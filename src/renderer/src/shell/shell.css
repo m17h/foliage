@@ -1,0 +1,49 @@
+/*
+ * Dock dividers. The element is a 1px line; react-resizable-panels extends
+ * the pointer hit area around it (resizeTargetMinimumSize) and reports the
+ * state in `data-separator` (inactive | hover | active | focus | disabled).
+ * The accent highlight is a 3px overlay so the layout never shifts.
+ */
+.dock-sep {
+  position: relative;
+  z-index: 20;
+  flex-shrink: 0;
+  background: var(--color-line);
+  outline: none;
+}
+.dock-sep-v {
+  width: 1px;
+}
+.dock-sep-h {
+  height: 1px;
+}
+.dock-sep::after {
+  content: '';
+  position: absolute;
+  background: var(--color-accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms var(--ease-out);
+}
+.dock-sep-v::after {
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 3px;
+}
+.dock-sep-h::after {
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 3px;
+}
+/* Short delay on hover so passing over a divider doesn't flash. */
+.dock-sep[data-separator='hover']::after {
+  opacity: 1;
+  transition-delay: 150ms;
+}
+.dock-sep[data-separator='active']::after,
+.dock-sep:focus-visible::after {
+  opacity: 1;
+  transition-delay: 0ms;
+}

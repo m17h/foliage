@@ -1,0 +1,190 @@
+/**
+ * Project store: the open project, recent projects and the project file
+ * tree. Opening a project also loads its main scene into the scene store.
+ */
+import { create } from 'zustand'
+import type { CreateProjectOptions, FileNode, ProjectInfo, RecentProject } from '@shared/project'
+import { bridge } from '@/lib/bridge'
+import { sceneStore } from './scene'
+
+export interface ProjectState {
+  project: ProjectInfo | null
+  recent: RecentProject[]
+  files: FileNode[]
+  /** True while a project is being opened or created. */
+  busy: boolean
+  /** Last open/create failure, user-presentable. */
+  error: string | null
+
+  refreshRecent(): Promise<void>
+  removeRecent(path: string): Promise<void>
+  refreshFiles(): Promise<void>
+  /** Opens the project folder at `path`. Resolves true on success. */
+  open(path: string): Promise<boolean>
+  /** Shows a folder picker, then opens the chosen project. */
+  openWithPicker(): Promise<boolean>
+  create(options: CreateProjectOptions): Promise<boolean>
+  close(): Promise<void>
+  /** Loads a scene file of the open project into the scene store. */
+  openScene(relativePath: string): Promise<boolean>
+  clearError(): void
+}
+
+export const useProjectStore = create<ProjectState>((set, get) => {
+  let sceneRequest = 0
+  const flush = async () => {
+    sceneStore.getState().endGesture('Edit')
+    const { flushPendingSave } = await import('./persistence')
+    await flushPendingSave()
+    const state = sceneStore.getState()
+    if (state.doc !== state.savedDoc) throw new Error(state.fileError ?? 'Could not save pending scene changes.')
+  }
+  const suspend = () => {
+    const previous = sceneStore.getState()
+    sceneRequest++
+    // No editor commands may modify the old document while IPC changes its project.
+    sceneStore.getState().unload()
+    return previous
+  }
+  const loadScene = async (relativePath: string): Promise<boolean> => {
+    const project = get().project
+    let previous: ReturnType<typeof sceneStore.getState> | null = null
+    const request = ++sceneRequest
+    try {
+      await flush()
+      if (request !== sceneRequest || get().project !== project) return false
+      previous = sceneStore.getState()
+      sceneStore.getState().unload()
+      const result = await bridge.invoke('project:readScene', relativePath)
+      if (request !== sceneRequest || get().project !== project) return false
+      if (!result.ok) throw new Error(`Could not open ${relativePath}:\n${result.error}`)
+      sceneStore.getState().load(result.doc, relativePath, result.text)
+      return true
+    } catch (err) {
+      if (request === sceneRequest && get().project === project) {
+        if (previous) sceneStore.setState(previous)
+        set({ error: String(err) })
+      }
+      return false
+    }
+  }
+  const enter = async (project: ProjectInfo): Promise<boolean> => {
+    sceneRequest++
+    sceneStore.getState().unload()
+    set({ project, error: null })
+    void get().refreshFiles()
+    void get().refreshRecent()
+    return loadScene(project.manifest.mainScene)
+  }
+
+  return {
+    project: null,
+    recent: [],
+    files: [],
+    busy: false,
+    error: null,
+
+    async refreshRecent() {
+      set({ recent: await bridge.invoke('project:listRecent') })
+    },
+
+    async removeRecent(path) {
+      set({ recent: await bridge.invoke('project:removeRecent', path) })
+    },
+
+    async refreshFiles() {
+      const project = get().project
+      if (!project) return
+      const files = await bridge.invoke('project:listFiles')
+      if (get().project === project) set({ files })
+    },
+
+    async open(path) {
+      if (get().busy) return false
+      set({ busy: true, error: null })
+      let previous: ReturnType<typeof sceneStore.getState> | null = null
+      try {
+        await flush()
+        previous = suspend()
+        const result = await bridge.invoke('project:open', path)
+        if (!result.ok) {
+          sceneStore.setState(previous)
+          set({ error: result.error })
+          void get().refreshRecent()
+          return false
+        }
+        return await enter(result.value)
+      } catch (err) {
+        if (previous) sceneStore.setState(previous)
+        set({ error: String(err) })
+        return false
+      } finally {
+        set({ busy: false })
+      }
+    },
+
+    async openWithPicker() {
+      const path = await bridge.invoke('project:pickDirectory', { title: 'Open project folder' })
+      return path ? get().open(path) : false
+    },
+
+    async create(options) {
+      if (get().busy) return false
+      set({ busy: true, error: null })
+      let previous: ReturnType<typeof sceneStore.getState> | null = null
+      try {
+        await flush()
+        previous = suspend()
+        const result = await bridge.invoke('project:create', options)
+        if (!result.ok) {
+          sceneStore.setState(previous)
+          set({ error: result.error })
+          return false
+        }
+        return await enter(result.value)
+      } catch (err) {
+        if (previous) sceneStore.setState(previous)
+        set({ error: String(err) })
+        return false
+      } finally {
+        set({ busy: false })
+      }
+    },
+
+    async close() {
+      if (get().busy) return
+      set({ busy: true })
+      let previous: ReturnType<typeof sceneStore.getState> | null = null
+      try {
+        await flush()
+        previous = suspend()
+        await bridge.invoke('project:close')
+        sceneStore.getState().unload()
+        set({ project: null, files: [], error: null })
+        void get().refreshRecent()
+      } catch (err) {
+        if (previous) sceneStore.setState(previous)
+        set({ error: String(err) })
+      } finally {
+        set({ busy: false })
+      }
+    },
+
+    async openScene(relativePath) {
+      if (get().busy) return false
+      set({ busy: true })
+      try {
+        return await loadScene(relativePath)
+      } finally {
+        set({ busy: false })
+      }
+    },
+
+    clearError() {
+      set({ error: null })
+    },
+  }
+})
+
+/** Non-React access to the project store. */
+export const projectStore = useProjectStore

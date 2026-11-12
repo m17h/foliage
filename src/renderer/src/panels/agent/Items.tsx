@@ -1,0 +1,103 @@
+/** Transcript items other than tool calls. All memoized by item reference. */
+import { memo } from 'react'
+import { ChevronRight, CircleAlert } from 'lucide-react'
+import { Icon } from '@/components/ui'
+import { cn } from '@/lib/cn'
+import type { ChatItem } from '@/store/agent'
+import { Markdown } from './Markdown'
+import { useAgentUi } from './lib/ui-store'
+
+type Of<K extends ChatItem['kind']> = Extract<ChatItem, { kind: K }>
+
+export const UserMessage = memo(function UserMessage({ item }: { item: Of<'user'> }) {
+  return (
+    <div className="flex justify-end">
+      <div className="selectable max-w-[88%] rounded-lg border border-line bg-raised px-3 py-2 text-base break-words whitespace-pre-wrap text-fg">
+        {item.text}
+      </div>
+    </div>
+  )
+})
+
+export const AssistantText = memo(function AssistantText({ item }: { item: Of<'text'> }) {
+  return <Markdown text={item.text} />
+})
+
+function preview(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim()
+  return line.length > 140 ? `${line.slice(0, 139)}…` : line
+}
+
+export const ThinkingBlock = memo(function ThinkingBlock({ item, active }: { item: Of<'thinking'>; active: boolean }) {
+  const open = useAgentUi((s) => s.expanded[item.id]) ?? false
+  const setExpanded = useAgentUi((s) => s.setExpanded)
+  return (
+    <div className="-mx-1.5">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setExpanded(item.id, !open)}
+        className="group/row flex h-6 w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-sm transition-colors duration-100 ease-out hover:bg-hover"
+      >
+        <span className="flex size-3.5 shrink-0 items-center justify-center text-fg-subtle">
+          <Icon
+            icon={ChevronRight}
+            size={14}
+            className={cn('transition-transform duration-150 ease-out', open && 'rotate-90')}
+          />
+        </span>
+        {active ? (
+          <span className="agent-shimmer shrink-0">Thinking</span>
+        ) : (
+          <span className="shrink-0 text-fg-subtle">Thought</span>
+        )}
+        {!open ? <span className="min-w-0 truncate text-xs text-fg-faint">{preview(item.text)}</span> : null}
+      </button>
+      {open ? (
+        <div className="agent-fade-in ml-3.5 border-l border-line py-1 pr-1.5 pl-3.5">
+          <p className="selectable text-sm break-words whitespace-pre-wrap text-fg-subtle">{item.text.trim()}</p>
+        </div>
+      ) : null}
+    </div>
+  )
+})
+
+export const Notice = memo(function Notice({ item }: { item: Of<'notice'> }) {
+  if (item.tone === 'info') {
+    return (
+      <div className="flex items-center gap-3 py-0.5 text-xs text-fg-subtle select-none" role="status">
+        <span className="h-px flex-1 bg-line" />
+        <span className="selectable">{item.text}</span>
+        <span className="h-px flex-1 bg-line" />
+      </div>
+    )
+  }
+  return (
+    <div role="alert" className="flex gap-2 rounded-md bg-danger-soft px-2.5 py-2 text-sm">
+      <Icon icon={CircleAlert} size={14} className="mt-px shrink-0 text-danger" />
+      <p className="selectable min-w-0 break-words whitespace-pre-wrap text-fg">
+        {item.text.split(/(`[^`\n]+`)/).map((part, index) =>
+          part.length > 2 && part.startsWith('`') && part.endsWith('`') ? (
+            <code key={index} className="rounded-sm bg-active px-1 font-mono text-xs">
+              {part.slice(1, -1)}
+            </code>
+          ) : (
+            part
+          ),
+        )}
+      </p>
+    </div>
+  )
+})
+
+/** Quiet live indicator while the agent works between visible outputs. */
+export function WorkingIndicator() {
+  return (
+    <div className="flex h-6 items-center gap-2 text-sm" role="status" aria-label="Claude Code is working">
+      <span className="flex size-3.5 shrink-0 items-center justify-center">
+        <span className="size-1.5 animate-pulse rounded-full bg-fg-subtle" />
+      </span>
+      <span className="agent-shimmer">Working</span>
+    </div>
+  )
+}

@@ -1,0 +1,78 @@
+/*
+ * Motion for floating layers. Radix toggles `data-state` and waits for exit
+ * animations before unmounting. Reduced motion is handled globally in theme.css.
+ */
+@keyframes ui-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes ui-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ui-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ui-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes ui-toast-out {
+  to {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+/* Menus, popovers, select lists */
+.ui-pop[data-state='open'],
+.ui-pop[data-state='delayed-open'] {
+  animation: ui-pop-in 140ms var(--ease-out);
+}
+.ui-pop[data-state='closed'] {
+  animation: ui-pop-out 90ms ease-in forwards;
+}
+/* Tooltips that open instantly while moving between targets only fade. */
+.ui-pop[data-state='instant-open'] {
+  animation: ui-fade-in 80ms ease-out;
+}
+
+/* Dialog overlay and content */
+.ui-fade[data-state='open'] {
+  animation: ui-fade-in 160ms var(--ease-out);
+}
+.ui-fade[data-state='closed'] {
+  animation: ui-fade-out 110ms ease-in forwards;
+}
+.ui-dialog[data-state='open'] {
+  animation: ui-pop-in 160ms var(--ease-out);
+}
+.ui-dialog[data-state='closed'] {
+  animation: ui-pop-out 110ms ease-in forwards;
+}
+
+/* Toasts */
+.ui-toast[data-state='open'] {
+  animation: ui-toast-in 160ms var(--ease-out);
+}
+.ui-toast[data-state='closed'] {
+  animation: ui-toast-out 140ms ease-in forwards;
+}
+
+/* Collapsible sections: no height animation (keeps inspector layout crisp), only a fade. */
+.ui-collapse[data-state='open'] {
+  animation: ui-fade-in 120ms var(--ease-out);
+}

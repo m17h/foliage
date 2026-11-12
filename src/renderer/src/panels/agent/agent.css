@@ -1,0 +1,207 @@
+/*
+ * Agent panel styles that are awkward as utilities: assistant markdown
+ * typography and the quiet activity animations. Only theme tokens are used.
+ */
+
+/* --- assistant markdown ---------------------------------------------------- */
+
+.agent-md {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  color: var(--color-fg);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.agent-md > * + * {
+  margin-top: 10px;
+}
+
+.agent-md :where(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6, pre, table) {
+  margin-bottom: 0;
+}
+
+.agent-md :where(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  color: var(--color-fg);
+  letter-spacing: -0.005em;
+}
+.agent-md h1 {
+  font-size: var(--text-md);
+  line-height: var(--text-md--line-height);
+}
+.agent-md :where(h2, h3) {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+}
+.agent-md :where(h4, h5, h6) {
+  font-size: var(--text-sm);
+  line-height: var(--text-base--line-height);
+  color: var(--color-fg-muted);
+}
+.agent-md > :where(h1, h2, h3, h4, h5, h6):not(:first-child) {
+  margin-top: 18px;
+}
+.agent-md > :where(h1, h2, h3, h4, h5, h6) + * {
+  margin-top: 4px;
+}
+
+.agent-md strong {
+  font-weight: 600;
+  color: var(--color-fg);
+}
+
+.agent-md :where(ul, ol) {
+  padding-left: 18px;
+}
+.agent-md ul {
+  list-style: disc;
+}
+.agent-md ul ul {
+  list-style: circle;
+}
+.agent-md ol {
+  list-style: decimal;
+}
+.agent-md li::marker {
+  color: var(--color-fg-subtle);
+}
+.agent-md ol > li::marker {
+  font-variant-numeric: tabular-nums;
+}
+.agent-md li {
+  padding-left: 2px;
+}
+.agent-md li + li,
+.agent-md li > :where(ul, ol) {
+  margin-top: 4px;
+}
+.agent-md li > p + p {
+  margin-top: 6px;
+}
+/* GFM task lists */
+.agent-md li:has(> input[type='checkbox']) {
+  list-style: none;
+  margin-left: -18px;
+}
+.agent-md li > input[type='checkbox'] {
+  margin: 0 6px 0 0;
+  vertical-align: -1px;
+  accent-color: var(--color-accent);
+}
+
+.agent-md a {
+  color: var(--color-accent-hover);
+  text-decoration: none;
+  cursor: pointer;
+}
+.agent-md a:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.agent-md :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--color-active);
+  color: var(--color-fg);
+  overflow-wrap: anywhere;
+}
+
+.agent-md blockquote {
+  border-left: 2px solid var(--color-line-strong);
+  padding-left: 10px;
+  color: var(--color-fg-muted);
+}
+
+.agent-md hr {
+  border: 0;
+  border-top: 1px solid var(--color-line);
+  margin-top: 14px;
+  margin-bottom: 14px;
+}
+
+.agent-md table {
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  width: max-content;
+  min-width: 100%;
+}
+.agent-md :where(th, td) {
+  border: 1px solid var(--color-line);
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+.agent-md th {
+  background: var(--color-raised);
+  font-weight: 600;
+  color: var(--color-fg);
+}
+.agent-md td {
+  color: var(--color-fg-muted);
+}
+.agent-md :where(th, td)[align='center'] {
+  text-align: center;
+}
+.agent-md :where(th, td)[align='right'] {
+  text-align: right;
+}
+
+/* --- activity --------------------------------------------------------------- */
+
+@keyframes agent-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* Live label ("Thinking", "Working"): a slow highlight sweeping over the text. */
+.agent-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-fg-subtle) 0%,
+    var(--color-fg-subtle) 35%,
+    var(--color-fg) 50%,
+    var(--color-fg-subtle) 65%,
+    var(--color-fg-subtle) 100%
+  );
+  background-size: 200% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: agent-shimmer 1.8s linear infinite;
+}
+
+@keyframes agent-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes agent-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.agent-fade-in {
+  animation: agent-fade-in 140ms var(--ease-out);
+}
+.agent-rise-in {
+  animation: agent-rise-in 160ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-shimmer {
+    animation: none;
+    background-image: none;
+    color: var(--color-fg-muted);
+  }
+}

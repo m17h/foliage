@@ -1,0 +1,107 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createEmptyScene } from '@shared/scene'
+import { addEntity, createEntity } from '@shared/scene-ops'
+import type { EngineRpcRequest, EngineRpcResponse } from '@shared/engine-rpc'
+import { sceneStore } from '@/store/scene'
+
+const viewport = vi.hoisted(() => ({ capture: vi.fn(), focusSelection: vi.fn() }))
+vi.mock('@/viewport/handle', () => ({ getViewportHandle: () => viewport }))
+let dispatch: (request: EngineRpcRequest) => void
+let stop: () => void
+const send = vi.fn()
+let id = 1
+async function call(method: string, params: unknown): Promise<EngineRpcResponse> {
+  dispatch({ id: id++, method, params } as EngineRpcRequest)
+  await vi.waitFor(() => expect(send).toHaveBeenCalled())
+  const response = send.mock.calls.at(-1)?.[1] as EngineRpcResponse
+  send.mockClear()
+  return response
+}
+beforeEach(async () => {
+  send.mockReset()
+  vi.stubGlobal('window', { bridge: {
+    on: (_channel: string, listener: typeof dispatch) => { dispatch = listener; return () => undefined },
+    send,
+  } })
+  let doc = createEmptyScene('Test')
+  doc = addEntity(doc, createEntity('box', { id: 'a' }))
+  doc = addEntity(doc, createEntity('empty', { id: 'b', parent: 'a' }))
+  sceneStore.getState().load(doc, 'main.scene.json', 'raw')
+  stop = (await import('./handler')).startEngineRpc()
+})
+afterEach(() => { stop(); sceneStore.getState().unload(); vi.unstubAllGlobals() })
+
+describe('untrusted Engine RPC', () => {
+  it.each([
+    ['scene.getEntities', { ids: 'a' }],
+    ['scene.deleteEntities', { ids: [1] }],
+    ['editor.select', { ids: ['a'], focus: 'true' }],
+    ['viewport.capture', { maxSize: -1 }],
+    ['viewport.capture', { maxSize: Infinity }],
+    ['scene.createEntity', { preset: 'eval' }],
+    ['scene.createEntity', { preset: 'box', transform: { position: [1, 2] } }],
+    ['scene.updateEntity', { id: 'a', patch: { id: 'changed' } }],
+    ['scene.updateEntity', { id: 'a', patch: { enabled: 'false' } }],
+    ['scene.updateEntity', { id: 'a', patch: null }],
+    ['scene.setEnvironment', { environment: { ambientIntensity: -1 } }],
+    ['scene.describe', []],
+    ['scene.describe', null],
+    ['constructor', {}],
+    ['__proto__', {}],
+  ])('rejects malformed params for %s without editing', async (method, params) => {
+    const doc = sceneStore.getState().doc
+    expect((await call(method as string, params)).ok).toBe(false)
+    expect(sceneStore.getState().doc).toBe(doc)
+    expect(sceneStore.getState().past).toEqual([])
+  })
+  it('rejects cyclic parenting and invalid built-in component replacements atomically', async () => {
+    const doc = sceneStore.getState().doc
+    expect((await call('scene.updateEntity', { id: 'a', patch: { name: 'bad' }, parent: 'b' })).ok).toBe(false)
+    expect(sceneStore.getState().doc).toBe(doc)
+    expect((await call('scene.updateEntity', { id: 'a', patch: { components: { mesh: { roughness: 9 } } } })).ok).toBe(false)
+    expect(sceneStore.getState().doc).toBe(doc)
+  })
+  it('installs validated defaults, not the unvalidated partial component', async () => {
+    const response = await call('scene.updateEntity', { id: 'a', patch: { components: { mesh: { shape: 'sphere' }, game: { nested: [1, true] } } } })
+    expect(response.ok).toBe(true)
+    expect(sceneStore.getState().doc?.entities[0]?.components.mesh).toMatchObject({ shape: 'sphere', roughness: 0.65, castShadow: true })
+    expect(sceneStore.getState().doc?.entities[0]?.components.game).toEqual({ nested: [1, true] })
+    sceneStore.getState().undo()
+    expect(sceneStore.getState().doc?.entities[0]?.components.mesh?.shape).toBe('box')
+  })
+  it('does not autosave empty updates or unchanged environments', async () => {
+    const doc = sceneStore.getState().doc
+    expect((await call('scene.updateEntity', { id: 'a', patch: {} })).ok).toBe(true)
+    expect((await call('scene.setEnvironment', { environment: {} })).ok).toBe(true)
+    expect(sceneStore.getState().doc).toBe(doc)
+    expect(sceneStore.getState().past).toEqual([])
+  })
+  it('reports no-scene errors and ignores unusable request ids', async () => {
+    sceneStore.getState().unload()
+    expect((await call('scene.describe', {})).ok).toBe(false)
+    dispatch({ id: NaN, method: 'scene.describe', params: {} })
+    await Promise.resolve()
+    expect(send).not.toHaveBeenCalled()
+  })
+})
+
+describe('partial RPC updates', () => {
+  it('does not reset omitted transform or environment fields through schema defaults', async () => {
+    const doc = sceneStore.getState().doc!
+    const edited = {
+      ...doc,
+      environment: { background: '#123456', ambientColor: '#abcdef', ambientIntensity: 0.7 },
+      entities: doc.entities.map((entity) => entity.id === 'a' ? {
+        ...entity, transform: { position: [1, 2, 3] as [number, number, number], rotation: [10, 20, 30] as [number, number, number], scale: [2, 3, 4] as [number, number, number] },
+      } : entity),
+    }
+    sceneStore.getState().load(edited, 'main.scene.json', 'raw')
+    expect((await call('scene.updateEntity', { id: 'a', patch: { transform: { position: [4, 5, 6] } } })).ok).toBe(true)
+    expect(sceneStore.getState().doc?.entities[0]?.transform).toEqual({ position: [4, 5, 6], rotation: [10, 20, 30], scale: [2, 3, 4] })
+    expect((await call('scene.setEnvironment', { environment: { ambientIntensity: 0.9 } })).ok).toBe(true)
+    expect(sceneStore.getState().doc?.environment).toEqual({ background: '#123456', ambientColor: '#abcdef', ambientIntensity: 0.9 })
+    const current = sceneStore.getState().doc
+    await call('scene.setEnvironment', { environment: {} })
+    expect(sceneStore.getState().doc).toBe(current)
+  })
+})

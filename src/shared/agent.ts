@@ -1,0 +1,134 @@
+/**
+ * Provider-agnostic contract between the agent host (main process) and the
+ * agent UI (renderer). Claude Code is the first provider; Codex plugs into the
+ * same shapes later.
+ *
+ * The host drives the user's own locally installed coding agent. The engine
+ * never handles credentials: authentication stays with that installation.
+ */
+
+export const AGENT_PROVIDERS = ['claude', 'codex'] as const
+export type AgentProviderId = (typeof AGENT_PROVIDERS)[number]
+
+export interface AgentModelOption {
+  /** Value to send back as `AgentSendRequest.model`. */
+  id: string
+  label: string
+  description: string | null
+}
+
+export interface AgentProviderStatus {
+  id: AgentProviderId
+  /** Human readable name, e.g. "Claude Code". */
+  label: string
+  /** True when the provider is implemented in this build of the engine. */
+  supported: boolean
+  /** True when a usable local installation was found. */
+  installed: boolean
+  executablePath: string | null
+  version: string | null
+  /** null = could not be determined. */
+  authenticated: boolean | null
+  /** Short user-presentable explanation when something is wrong. */
+  problem: string | null
+  /** Models the user can pick. Empty when unknown; the provider default is always available. */
+  models: AgentModelOption[]
+}
+
+/**
+ * How much the agent may do without asking.
+ * - ask: every file edit and command needs approval.
+ * - accept-edits: file edits inside the project are automatic, commands ask.
+ * - auto: nothing asks.
+ * Engine tools (scene/viewport) never ask.
+ */
+export const AGENT_PERMISSION_MODES = ['ask', 'accept-edits', 'auto'] as const
+export type AgentPermissionMode = (typeof AGENT_PERMISSION_MODES)[number]
+
+/** Editor state attached to a message so the agent knows what the user sees. */
+export interface AgentEditorContext {
+  /** Project-relative path of the open scene. */
+  scenePath: string | null
+  selection: { id: string; name: string }[]
+}
+
+export interface AgentSendRequest {
+  /** Conversation id chosen by the renderer. A new id starts a new session. */
+  threadId: string
+  provider: AgentProviderId
+  text: string
+  permissionMode: AgentPermissionMode
+  /** Provider model id/alias; null uses the provider default. */
+  model: string | null
+  context: AgentEditorContext | null
+}
+
+export type AgentToolKind = 'read' | 'edit' | 'command' | 'search' | 'web' | 'engine' | 'task' | 'other'
+
+export interface AgentUsage {
+  inputTokens: number
+  outputTokens: number
+  /** Null when the provider does not report it. */
+  costUsd: number | null
+  durationMs: number
+}
+
+export type AgentPermissionDecision = 'allow' | 'allow-always' | 'deny'
+
+export interface AgentPermissionResponse {
+  requestId: string
+  decision: AgentPermissionDecision
+  /** Optional note passed to the agent when denying. */
+  message?: string
+}
+
+/**
+ * Stream of events for one thread. Within a turn, text/thinking deltas with
+ * the same `blockId` belong to the same block and arrive in order; a new
+ * `blockId` starts a new block. Tool calls are separate blocks, ordered by
+ * the arrival of their `tool-started` event.
+ */
+export type AgentEvent = { threadId: string } & (
+  | { type: 'turn-started'; turnId: string }
+  /** The provider session backing this thread was created or resumed. */
+  | { type: 'session'; sessionId: string; model: string | null }
+  | { type: 'text-delta'; blockId: string; text: string }
+  | { type: 'thinking-delta'; blockId: string; text: string }
+  | {
+      type: 'tool-started'
+      toolCallId: string
+      /** Raw provider tool name, e.g. "Edit" or "mcp__engine__create_entity". */
+      name: string
+      kind: AgentToolKind
+      /** Short human readable summary, e.g. "Edit scenes/main.scene.json". */
+      title: string
+      input: unknown
+    }
+  | {
+      type: 'tool-finished'
+      toolCallId: string
+      ok: boolean
+      /** Plain-text output, truncated by the host to a reasonable size. */
+      output: string
+    }
+  | {
+      type: 'permission-request'
+      requestId: string
+      toolCallId: string | null
+      name: string
+      kind: AgentToolKind
+      title: string
+      input: unknown
+    }
+  | { type: 'permission-resolved'; requestId: string; decision: AgentPermissionDecision }
+  | {
+      type: 'turn-finished'
+      turnId: string
+      outcome: 'completed' | 'interrupted' | 'error'
+      /** Present when outcome is "error". */
+      error: string | null
+      usage: AgentUsage | null
+    }
+)
+
+export type AgentEventType = AgentEvent['type']

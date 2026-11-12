@@ -1,0 +1,211 @@
+/*
+ * Design tokens. This file is the single source of truth for the editor's
+ * look. Tailwind's default palette, type scale and radii are removed on
+ * purpose: components may only use the tokens defined here.
+ *
+ * Usage (Tailwind v4 utilities are generated from these):
+ *   surfaces   bg-app  bg-panel  bg-raised  bg-overlay  bg-hover  bg-active
+ *   borders    border-line  border-line-strong
+ *   text       text-fg  text-fg-muted  text-fg-subtle  text-fg-faint
+ *   accent     bg-accent  text-accent  border-accent  bg-accent-soft ...
+ *   status     text-success / warning / danger / info (+ bg-*-soft)
+ *   type       text-2xs(10) text-xs(11) text-sm(12) text-base(13) text-md(14)
+ *              text-lg(16) text-xl(20) text-2xl(24) text-3xl(32)
+ *   radius     rounded-sm(4) rounded-md(6) rounded-lg(8) rounded-xl(12)
+ *
+ * The editor is dense: 12px is the default UI text size, controls are 24-28px
+ * tall, panels are separated by 1px lines rather than gaps or shadows.
+ */
+@import 'tailwindcss';
+
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --font-*: initial;
+
+  /* Surfaces, darkest to lightest */
+  --color-app: #0c0d10; /* window background, gutters between panels */
+  --color-panel: #131519; /* panels, title bar, toolbars */
+  --color-raised: #1a1d22; /* inputs, cards, inset wells */
+  --color-overlay: #1e2127; /* menus, popovers, dialogs, tooltips */
+  --color-hover: #23262d; /* hovered rows and ghost buttons */
+  --color-active: #2b2f38; /* pressed / toggled-on neutral state */
+
+  /* Lines */
+  --color-line: #23262c;
+  --color-line-strong: #343842;
+
+  /* Text */
+  --color-fg: #e7e9ee;
+  --color-fg-muted: #a3a8b3;
+  --color-fg-subtle: #737984;
+  --color-fg-faint: #4d525b;
+
+  /* Accent */
+  --color-accent: #6e7bff;
+  --color-accent-hover: #8490ff;
+  --color-accent-active: #5a67f0;
+  --color-accent-fg: #ffffff;
+  --color-accent-soft: #6e7bff26; /* selected rows, subtle fills */
+  --color-accent-line: #6e7bff73; /* borders of accent-soft elements */
+
+  /* Status */
+  --color-success: #3fcf8e;
+  --color-success-soft: #3fcf8e24;
+  --color-warning: #f2b441;
+  --color-warning-soft: #f2b44124;
+  --color-danger: #f0555d;
+  --color-danger-soft: #f0555d24;
+  --color-info: #4fa8ff;
+  --color-info-soft: #4fa8ff24;
+
+  /* World axes (gizmos, vector fields) */
+  --color-axis-x: #f25468;
+  --color-axis-y: #7fd04a;
+  --color-axis-z: #4c8dff;
+
+  --color-white: #ffffff;
+  --color-black: #000000;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* Type */
+  --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+
+  --text-2xs: 10px;
+  --text-2xs--line-height: 14px;
+  --text-xs: 11px;
+  --text-xs--line-height: 16px;
+  --text-sm: 12px;
+  --text-sm--line-height: 16px;
+  --text-base: 13px;
+  --text-base--line-height: 20px;
+  --text-md: 14px;
+  --text-md--line-height: 20px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 32px;
+  --text-3xl--line-height: 40px;
+
+  /* Shape */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-full: 9999px;
+
+  /* Elevation: only floating layers (menus, dialogs) cast shadows */
+  --shadow-popover: 0 8px 24px -4px #00000080, 0 2px 6px #00000059, 0 0 0 1px #ffffff0a;
+  --shadow-dialog: 0 24px 64px -12px #000000b3, 0 8px 20px #00000066, 0 0 0 1px #ffffff0a;
+  --shadow-focus: 0 0 0 1px var(--color-app), 0 0 0 3px var(--color-accent-line);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+:root {
+  /* Layout constants shared with the main process (see TITLE_BAR_HEIGHT). */
+  --titlebar-height: 40px;
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--color-app);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    font-feature-settings: 'cv11', 'ss03', 'calt';
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    user-select: none;
+    cursor: default;
+  }
+
+  /* Text the user is expected to copy opts back in. */
+  .selectable,
+  input,
+  textarea,
+  [contenteditable='true'] {
+    user-select: text;
+  }
+
+  input,
+  textarea {
+    cursor: text;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-accent) 45%, transparent);
+  }
+
+  :focus {
+    outline: none;
+  }
+
+  :focus-visible {
+    outline: 1.5px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+
+  /* Thin, unobtrusive scrollbars */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-line-strong);
+    border: 3px solid transparent;
+    border-radius: var(--radius-full);
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-fg-faint);
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+}
+
+@layer utilities {
+  /* Window dragging (frameless title bar). Interactive children need app-no-drag. */
+  .app-drag {
+    -webkit-app-region: drag;
+  }
+  .app-no-drag {
+    -webkit-app-region: no-drag;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

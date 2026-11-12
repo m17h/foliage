@@ -1,0 +1,318 @@
+/**
+ * Contents of the current folder (or search results) as a virtualized grid of
+ * tiles or a list with columns. Keyboard: arrows move, Enter opens,
+ * Backspace goes up, typing jumps to the next name with that prefix.
+ */
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { KeyboardEvent, MouseEvent } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import type { FileNode } from '@shared/project'
+import { ICON_STROKE } from '@/components/ui'
+import { cn } from '@/lib/cn'
+import { KIND_INFO, fileKind, formatSize } from './file-types'
+import { parentFolder } from './file-index'
+import { MiddleTruncate } from './MiddleTruncate'
+
+export type ViewMode = 'grid' | 'list'
+
+const PAD = 8
+const GAP = 4
+const MIN_TILE = 88
+const TILE_H = 78
+const LIST_ROW = 24
+
+interface ItemProps {
+  node: FileNode
+  selected: boolean
+  focused: boolean
+  open: boolean
+  onPointerDown: (event: MouseEvent, path: string) => void
+  onOpen: (node: FileNode) => void
+}
+
+const Tile = memo(function Tile({ node, selected, focused, open, onPointerDown, onOpen, width, left, top }: ItemProps & { width: number; left: number; top: number }) {
+  const info = KIND_INFO[fileKind(node)]
+  const Icon = info.icon
+  return (
+    <div
+      role="option"
+      id={optionId(node.path)}
+      aria-selected={selected}
+      data-path={node.path}
+      data-kind={node.kind}
+      title={node.path}
+      onPointerDown={(event) => onPointerDown(event, node.path)}
+      onDoubleClick={() => onOpen(node)}
+      style={{ left, top, width, height: TILE_H }}
+      className={cn(
+        'absolute flex flex-col items-center gap-1.5 rounded-md px-1.5 pt-2.5',
+        selected ? 'bg-accent-soft' : 'hover:bg-hover',
+        focused && 'ring-1 ring-accent-line ring-inset',
+      )}
+    >
+      <div className={cn('relative flex size-10 shrink-0 items-center justify-center rounded-md', info.well)}>
+        <Icon size={20} strokeWidth={1.5} aria-hidden className={info.tone} />
+        {open ? (
+          <span
+            aria-label="Open in editor"
+            title="Open in editor"
+            className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-panel bg-accent"
+          />
+        ) : null}
+      </div>
+      <MiddleTruncate
+        text={node.name}
+        width={width - 12}
+        fontSize={11}
+        className={cn('max-w-full text-center text-xs', selected ? 'text-fg' : 'text-fg-muted')}
+      />
+    </div>
+  )
+})
+
+const ListRow = memo(function ListRow({
+  node,
+  selected,
+  focused,
+  open,
+  onPointerDown,
+  onOpen,
+  top,
+  nameWidth,
+  showFolder,
+}: ItemProps & { top: number; nameWidth: number; showFolder: boolean }) {
+  const kind = fileKind(node)
+  const info = KIND_INFO[kind]
+  const Icon = info.icon
+  return (
+    <div
+      role="option"
+      id={optionId(node.path)}
+      aria-selected={selected}
+      data-path={node.path}
+      data-kind={node.kind}
+      title={node.path}
+      onPointerDown={(event) => onPointerDown(event, node.path)}
+      onDoubleClick={() => onOpen(node)}
+      style={{ transform: `translateY(${top}px)`, height: LIST_ROW }}
+      className="absolute inset-x-0 top-0 px-1"
+    >
+      <div
+        className={cn(
+          'flex h-full items-center gap-2 rounded-sm px-2 text-sm',
+          selected ? 'bg-accent-soft text-fg' : 'text-fg hover:bg-hover',
+          focused && 'ring-1 ring-accent-line ring-inset',
+        )}
+      >
+        <Icon size={14} strokeWidth={ICON_STROKE} aria-hidden className={cn('shrink-0', info.tone)} />
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <MiddleTruncate text={node.name} width={nameWidth} fontSize={12} className="min-w-0" />
+          {open ? <span className="shrink-0 rounded-sm bg-accent-soft px-1.5 text-2xs leading-4 font-medium text-accent-hover">Open</span> : null}
+        </span>
+        {showFolder ? (
+          <span className="w-40 shrink-0 truncate text-xs text-fg-subtle" title={parentFolder(node.path) || '/'}>
+            {parentFolder(node.path) || '/'}
+          </span>
+        ) : null}
+        <span className="w-20 shrink-0 truncate text-xs text-fg-subtle">{info.label}</span>
+        <span className="w-16 shrink-0 text-right text-xs text-fg-subtle tabular">{node.kind === 'directory' ? '' : formatSize(node.size)}</span>
+      </div>
+    </div>
+  )
+})
+
+function optionId(path: string) {
+  return `asset-${path}`
+}
+
+export function FileView({
+  items,
+  mode,
+  selected,
+  openPath,
+  showFolder,
+  onSelect,
+  onOpen,
+  onUp,
+  ariaLabel,
+}: {
+  items: FileNode[]
+  mode: ViewMode
+  selected: string | null
+  /** Path of the scene open in the editor. */
+  openPath: string | null
+  /** Search results: show each item's folder. */
+  showFolder: boolean
+  onSelect: (path: string | null) => void
+  onOpen: (node: FileNode) => void
+  onUp: () => void
+  ariaLabel: string
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  const [focused, setFocused] = useState(false)
+  const typeahead = useRef({ text: '', at: 0 })
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    setWidth(el.clientWidth)
+    const observer = new ResizeObserver(() => setWidth(el.clientWidth))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const cols = mode === 'grid' ? Math.max(1, Math.floor((width - PAD * 2 + GAP) / (MIN_TILE + GAP))) : 1
+  const tileW = mode === 'grid' ? Math.floor((width - PAD * 2 - GAP * (cols - 1)) / cols) : 0
+  const rowCount = Math.ceil(items.length / cols)
+  const rowSize = mode === 'grid' ? TILE_H + GAP : LIST_ROW
+
+  const virtualizer = useVirtualizer({
+    count: rowCount,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => rowSize,
+    paddingStart: mode === 'grid' ? PAD : 4,
+    paddingEnd: PAD,
+    overscan: 6,
+  })
+  useEffect(() => virtualizer.measure(), [rowSize, virtualizer])
+
+  const at = selected ? items.findIndex((n) => n.path === selected) : -1
+  useEffect(() => {
+    if (at >= 0) virtualizer.scrollToIndex(Math.floor(at / cols), { align: 'auto' })
+  }, [at, cols, virtualizer])
+
+  const latest = useRef({ onSelect, onOpen })
+  latest.current = { onSelect, onOpen }
+  const [stable] = useState(() => ({
+    pointerDown: (event: MouseEvent, path: string) => {
+      if (event.button === 0 || event.button === 2) latest.current.onSelect(path)
+    },
+    open: (node: FileNode) => latest.current.onOpen(node),
+  }))
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const go = (i: number) => {
+      if (!items.length) return
+      const target = items[Math.max(0, Math.min(items.length - 1, i))]
+      if (target) onSelect(target.path)
+    }
+    const page = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? 200) / rowSize)) * cols
+    switch (event.key) {
+      case 'ArrowRight':
+        if (mode !== 'grid') return
+        go(at < 0 ? 0 : at + 1)
+        break
+      case 'ArrowLeft':
+        if (mode !== 'grid') return
+        go(at < 0 ? 0 : at - 1)
+        break
+      case 'ArrowDown':
+        go(at < 0 ? 0 : at + cols)
+        break
+      case 'ArrowUp':
+        go(at < 0 ? 0 : at - cols)
+        break
+      case 'PageDown':
+        go(at + page)
+        break
+      case 'PageUp':
+        go(at - page)
+        break
+      case 'Home':
+        go(0)
+        break
+      case 'End':
+        go(items.length - 1)
+        break
+      case 'Enter': {
+        const node = items[at]
+        if (!node) return
+        onOpen(node)
+        break
+      }
+      case 'Backspace':
+        onUp()
+        break
+      case 'Escape':
+        if (!selected) return
+        onSelect(null)
+        break
+      default: {
+        if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey || !items.length) return
+        // Type-ahead: jump to the next item whose name starts with the typed text.
+        const now = performance.now()
+        const t = typeahead.current
+        t.text = now - t.at > 700 ? event.key.toLowerCase() : t.text + event.key.toLowerCase()
+        t.at = now
+        const start = t.text.length === 1 ? at + 1 : Math.max(0, at)
+        for (let k = 0; k < items.length; k++) {
+          const node = items[(start + k) % items.length]!
+          if (node.name.toLowerCase().startsWith(t.text)) {
+            onSelect(node.path)
+            break
+          }
+        }
+      }
+    }
+    event.preventDefault()
+  }
+
+  const nameWidth = Math.max(40, width - 8 - 16 - 14 - 8 - 80 - 8 - 64 - 8 - (showFolder ? 168 : 0) - 48)
+
+  return (
+    <div
+      ref={scrollRef}
+      role="listbox"
+      aria-label={ariaLabel}
+      tabIndex={0}
+      aria-activedescendant={at >= 0 ? optionId(items[at]!.path) : undefined}
+      onKeyDown={onKeyDown}
+      onFocus={(event) => event.target === event.currentTarget && setFocused(true)}
+      onBlur={(event) => event.target === event.currentTarget && setFocused(false)}
+      onPointerDown={(event) => {
+        if (event.button === 0 && !(event.target as Element).closest('[data-path]')) onSelect(null)
+      }}
+      className="relative h-full min-w-0 overflow-x-hidden overflow-y-auto outline-none"
+    >
+      <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+        {width > 0
+          ? virtualizer.getVirtualItems().map((row) => {
+              if (mode === 'list') {
+                const node = items[row.index]!
+                return (
+                  <ListRow
+                    key={node.path}
+                    node={node}
+                    top={row.start}
+                    nameWidth={nameWidth}
+                    showFolder={showFolder}
+                    selected={node.path === selected}
+                    focused={focused && node.path === selected}
+                    open={node.path === openPath}
+                    onPointerDown={stable.pointerDown}
+                    onOpen={stable.open}
+                  />
+                )
+              }
+              const tiles = items.slice(row.index * cols, row.index * cols + cols)
+              return tiles.map((node, i) => (
+                <Tile
+                  key={node.path}
+                  node={node}
+                  width={tileW}
+                  left={PAD + i * (tileW + GAP)}
+                  top={row.start}
+                  selected={node.path === selected}
+                  focused={focused && node.path === selected}
+                  open={node.path === openPath}
+                  onPointerDown={stable.pointerDown}
+                  onOpen={stable.open}
+                />
+              ))
+            })
+          : null}
+      </div>
+    </div>
+  )
+}

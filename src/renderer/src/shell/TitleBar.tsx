@@ -1,0 +1,148 @@
+/**
+ * Custom 40px title bar. The whole bar is a window drag region; interactive
+ * children opt out with `app-no-drag`. Native window controls overlay the
+ * top-right on Windows/Linux (reserved, kept draggable) and the traffic
+ * lights sit top-left on macOS (padded).
+ */
+import {
+  BotMessageSquare,
+  CircleAlert,
+  MessageSquareDashed,
+  PanelBottom,
+  PanelBottomDashed,
+  PanelLeft,
+  PanelLeftDashed,
+  PanelRight,
+  PanelRightDashed,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { ICON_STROKE, Tooltip } from '@/components/ui'
+import { cn } from '@/lib/cn'
+import { useEditorStore, type PanelId } from '@/store/editor'
+import { useProjectStore } from '@/store/project'
+import { selectIsDirty, useSceneStore } from '@/store/scene'
+import { AppMenus } from './AppMenus'
+import { getCommand, shortcutOf, type CommandId } from './commands'
+import { useAppInfo } from './platform'
+import { ProductMark } from './ProductMark'
+
+/** Width of the native caption buttons on Windows (3 x 46px) plus a little air. */
+const WINDOW_CONTROLS_WIDTH = 140
+/** Traffic lights on macOS (position 14,13 in main) plus their width. */
+const TRAFFIC_LIGHTS_WIDTH = 78
+
+export function sceneDisplayName(path: string | null): string | null {
+  if (!path) return null
+  const base = path.split('/').pop() ?? path
+  return base.replace(/\.scene\.json$/i, '').replace(/\.json$/i, '')
+}
+
+function SceneTitle() {
+  const projectName = useProjectStore((s) => s.project?.name ?? null)
+  const scenePath = useSceneStore((s) => s.path)
+  const dirty = useSceneStore(selectIsDirty)
+  const fileError = useSceneStore((s) => s.fileError !== null)
+
+  if (!projectName) {
+    return null
+  }
+
+  const sceneName = sceneDisplayName(scenePath)
+  return (
+    <div className="flex min-w-0 items-center gap-1.5 text-sm">
+      <span className="truncate font-medium text-fg-muted">{projectName}</span>
+      {sceneName ? (
+        <>
+          <span className="text-fg-faint" aria-hidden>
+            /
+          </span>
+          <span className="truncate text-fg-subtle" title={scenePath ?? undefined}>
+            {sceneName}
+          </span>
+          <span className="app-no-drag flex w-3 shrink-0 items-center justify-center">
+            {fileError ? (
+              <Tooltip content="The scene file on disk is invalid. See the status bar." side="bottom">
+                <span className="flex text-danger" role="img" aria-label="Scene file error">
+                  <CircleAlert size={12} strokeWidth={2} />
+                </span>
+              </Tooltip>
+            ) : dirty ? (
+              <Tooltip content="Unsaved changes" side="bottom">
+                <span className="size-1.5 rounded-full bg-fg-subtle" role="img" aria-label="Unsaved changes" />
+              </Tooltip>
+            ) : null}
+          </span>
+        </>
+      ) : null}
+    </div>
+  )
+}
+
+const TOGGLES: { id: PanelId; command: CommandId; icon: LucideIcon; hiddenIcon: LucideIcon }[] = [
+  { id: 'hierarchy', command: 'panel.hierarchy', icon: PanelLeft, hiddenIcon: PanelLeftDashed },
+  { id: 'bottom', command: 'panel.bottom', icon: PanelBottom, hiddenIcon: PanelBottomDashed },
+  { id: 'inspector', command: 'panel.inspector', icon: PanelRight, hiddenIcon: PanelRightDashed },
+  { id: 'agent', command: 'panel.agent', icon: BotMessageSquare, hiddenIcon: MessageSquareDashed },
+]
+
+/** Quiet panel toggle: solid icon while the panel is shown, dashed and dimmed while hidden. */
+function PanelToggle({ id, command, icon: ShownIcon, hiddenIcon: HiddenIcon }: (typeof TOGGLES)[number]) {
+  const visible = useEditorStore((s) => s.panels[id])
+  const togglePanel = useEditorStore((s) => s.togglePanel)
+  const label = getCommand(command).label
+  const Icon = visible ? ShownIcon : HiddenIcon
+  return (
+    <Tooltip content={visible ? `Hide ${label}` : `Show ${label}`} shortcut={shortcutOf(command)} side="bottom">
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={visible}
+        onClick={() => togglePanel(id)}
+        className={cn(
+          'inline-flex size-7 items-center justify-center rounded-md transition-colors duration-100 ease-out',
+          'hover:bg-hover hover:text-fg active:bg-active',
+          visible ? 'text-fg-muted' : 'text-fg-faint',
+        )}
+      >
+        <Icon size={16} strokeWidth={ICON_STROKE} aria-hidden />
+      </button>
+    </Tooltip>
+  )
+}
+
+export function TitleBar() {
+  const platform = useAppInfo((s) => s.platform)
+  const editor = useProjectStore((s) => s.project !== null)
+  const mac = platform === 'darwin'
+
+  return (
+    <header
+      className="app-drag relative flex h-(--titlebar-height) shrink-0 items-center border-b border-line bg-panel select-none"
+      style={mac ? { paddingLeft: TRAFFIC_LIGHTS_WIDTH } : { paddingRight: WINDOW_CONTROLS_WIDTH }}
+    >
+      <div className={cn('flex h-full shrink-0 items-center gap-1', mac ? 'pl-1' : 'pl-2.5')}>
+        <div className="flex size-7 items-center justify-center" aria-hidden>
+          <ProductMark size={17} />
+        </div>
+        <AppMenus editor={editor} />
+      </div>
+
+      {/* Centered title; never overlaps the side groups because they are wider than its gutters. */}
+      <div className="pointer-events-none absolute inset-y-0 left-1/2 flex max-w-[40%] -translate-x-1/2 items-center">
+        <div className="pointer-events-auto min-w-0">
+          <SceneTitle />
+        </div>
+      </div>
+
+      <div className="ml-auto flex h-full shrink-0 items-center gap-0.5 pr-2">
+        {editor ? (
+          <div className="app-no-drag flex items-center gap-0.5">
+            {TOGGLES.map((toggle) => (
+              <PanelToggle key={toggle.id} {...toggle} />
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </header>
+  )
+}

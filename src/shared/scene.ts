@@ -1,0 +1,260 @@
+/**
+ * Scene document format.
+ *
+ * Scenes are plain JSON files on disk (`*.scene.json`). They are the contract
+ * between the editor, the game runtime and coding agents: the editor renders
+ * and edits them, agents read and write them as text. The schema is lenient on
+ * input (most fields have defaults) and strict on output.
+ */
+import { z } from 'zod'
+
+export const SCENE_FORMAT = 'agentic.scene'
+export const SCENE_VERSION = 1
+export const SCENE_FILE_SUFFIX = '.scene.json'
+
+// --- primitives -------------------------------------------------------------
+
+export const Vec3Schema = z.tuple([z.number(), z.number(), z.number()])
+export type Vec3 = [number, number, number]
+
+const HexColor = z
+  .string()
+  .regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, 'Expected a hex color like "#aabbcc"')
+
+export const TransformSchema = z.object({
+  /** Local position in world units (meters). Y is up. */
+  position: Vec3Schema.default([0, 0, 0]),
+  /** Local rotation as XYZ Euler angles in degrees. */
+  rotation: Vec3Schema.default([0, 0, 0]),
+  /** Local scale. */
+  scale: Vec3Schema.default([1, 1, 1]),
+})
+export type Transform = z.infer<typeof TransformSchema>
+
+export const IDENTITY_TRANSFORM: Transform = {
+  position: [0, 0, 0],
+  rotation: [0, 0, 0],
+  scale: [1, 1, 1],
+}
+
+// --- built-in components ----------------------------------------------------
+
+export const MESH_SHAPES = ['box', 'sphere', 'plane', 'cylinder', 'cone', 'capsule', 'torus'] as const
+export type MeshShape = (typeof MESH_SHAPES)[number]
+
+export const MeshComponentSchema = z.object({
+  shape: z.enum(MESH_SHAPES).default('box'),
+  color: HexColor.default('#b9bec9'),
+  metalness: z.number().min(0).max(1).default(0),
+  roughness: z.number().min(0).max(1).default(0.65),
+  castShadow: z.boolean().default(true),
+  receiveShadow: z.boolean().default(true),
+})
+export type MeshComponent = z.infer<typeof MeshComponentSchema>
+
+export const LIGHT_KINDS = ['directional', 'point', 'spot', 'ambient'] as const
+export type LightKind = (typeof LIGHT_KINDS)[number]
+
+export const LightComponentSchema = z.object({
+  kind: z.enum(LIGHT_KINDS).default('point'),
+  color: HexColor.default('#ffffff'),
+  intensity: z.number().min(0).default(1),
+  /** Point and spot lights: distance at which the light fades out. */
+  range: z.number().min(0).default(10),
+  /** Spot lights: cone angle in degrees. */
+  angle: z.number().min(1).max(179).default(45),
+  castShadow: z.boolean().default(false),
+})
+export type LightComponent = z.infer<typeof LightComponentSchema>
+
+export const CAMERA_PROJECTIONS = ['perspective', 'orthographic'] as const
+export type CameraProjection = (typeof CAMERA_PROJECTIONS)[number]
+
+export const CameraComponentSchema = z.object({
+  projection: z.enum(CAMERA_PROJECTIONS).default('perspective'),
+  /** Perspective: vertical field of view in degrees. */
+  fov: z.number().min(1).max(179).default(60),
+  /** Orthographic: half of the vertical view height in world units. */
+  orthoSize: z.number().positive().default(5),
+  near: z.number().positive().default(0.1),
+  far: z.number().positive().default(1000),
+})
+export type CameraComponent = z.infer<typeof CameraComponentSchema>
+
+/**
+ * Components attached to an entity. `mesh`, `light` and `camera` are built in
+ * and validated; any other key is preserved untouched so games and agents can
+ * attach their own data (health, scripts, tags, ...).
+ */
+export const ComponentsSchema = z
+  .object({
+    mesh: MeshComponentSchema.optional(),
+    light: LightComponentSchema.optional(),
+    camera: CameraComponentSchema.optional(),
+  })
+  .catchall(z.unknown())
+export type Components = z.infer<typeof ComponentsSchema>
+
+export const BUILTIN_COMPONENT_KEYS = ['mesh', 'light', 'camera'] as const
+export type BuiltinComponentKey = (typeof BUILTIN_COMPONENT_KEYS)[number]
+
+// --- entity -----------------------------------------------------------------
+
+export const EntitySchema = z.object({
+  /** Unique within the scene. Any non-empty string. */
+  id: z.string().min(1),
+  name: z.string().default('Entity'),
+  /** Parent entity id, or null for a root entity. */
+  parent: z.string().min(1).nullable().default(null),
+  /** Disabled entities (and their children) are not rendered or simulated. */
+  enabled: z.boolean().default(true),
+  transform: TransformSchema.default(IDENTITY_TRANSFORM),
+  components: ComponentsSchema.default({}),
+})
+export type Entity = z.infer<typeof EntitySchema>
+
+// --- scene ------------------------------------------------------------------
+
+export const EnvironmentSchema = z.object({
+  /** Clear color behind everything. */
+  background: HexColor.default('#15171c'),
+  ambientColor: HexColor.default('#ffffff'),
+  ambientIntensity: z.number().min(0).default(0.35),
+})
+export type Environment = z.infer<typeof EnvironmentSchema>
+
+export const DEFAULT_ENVIRONMENT: Environment = {
+  background: '#15171c',
+  ambientColor: '#ffffff',
+  ambientIntensity: 0.35,
+}
+
+export const SceneDocSchema = z.object({
+  format: z.literal(SCENE_FORMAT).default(SCENE_FORMAT),
+  version: z.literal(SCENE_VERSION).default(SCENE_VERSION),
+  name: z.string().default('Untitled'),
+  environment: EnvironmentSchema.default(DEFAULT_ENVIRONMENT),
+  /**
+   * Flat list of entities. Hierarchy is expressed through `parent`; the order
+   * of siblings in this array is their order in the hierarchy.
+   */
+  entities: z.array(EntitySchema).default([]),
+})
+export type SceneDoc = z.infer<typeof SceneDocSchema>
+
+// --- parse / serialize ------------------------------------------------------
+
+export type SceneParseResult = { ok: true; doc: SceneDoc } | { ok: false; error: string }
+
+/** Validates structural rules the schema cannot express (ids, parents, cycles). */
+function checkIntegrity(doc: SceneDoc): string | null {
+  const ids = new Set<string>()
+  for (const e of doc.entities) {
+    if (ids.has(e.id)) return `Duplicate entity id "${e.id}".`
+    const camera = e.components.camera
+    if (camera && camera.near >= camera.far) return `Entity "${e.id}" camera near must be less than far.`
+    ids.add(e.id)
+  }
+  const parentOf = new Map(doc.entities.map((e) => [e.id, e.parent]))
+  const checked = new Set<string>()
+  for (const e of doc.entities) {
+    if (e.parent !== null && !ids.has(e.parent)) {
+      return `Entity "${e.id}" has unknown parent "${e.parent}".`
+    }
+    let cursor: string | null = e.id
+    const visiting = new Set<string>()
+    while (cursor !== null && !checked.has(cursor)) {
+      if (visiting.has(cursor)) {
+        return `Entity "${e.id}" is part of a parent cycle.`
+      }
+      visiting.add(cursor)
+      cursor = parentOf.get(cursor) ?? null
+    }
+    for (const id of visiting) checked.add(id)
+  }
+  return null
+}
+
+function formatZodError(error: z.ZodError): string {
+  return error.issues
+    .slice(0, 8)
+    .map((issue) => {
+      const path = issue.path.length ? issue.path.join('.') : '(root)'
+      return `${path}: ${issue.message}`
+    })
+    .join('\n')
+}
+
+/** Validate an already-parsed value as a scene document. */
+export function validateScene(value: unknown): SceneParseResult {
+  try {
+    const parsed = SceneDocSchema.safeParse(value)
+    if (!parsed.success) return { ok: false, error: formatZodError(parsed.error) }
+    const integrity = checkIntegrity(parsed.data)
+    if (integrity) return { ok: false, error: integrity }
+    // Catchall data must also round-trip as JSON (e.g. 1e400 parses to Infinity).
+    if (!z.json().safeParse(parsed.data).success) return { ok: false, error: 'Scene data must contain only finite JSON values.' }
+    // A JSON clone rejects cycles and breaks sibling default aliases too;
+    // structuredClone would preserve those aliases within the document.
+    return { ok: true, doc: JSON.parse(JSON.stringify(parsed.data)) as SceneDoc }
+  } catch {
+    return { ok: false, error: 'Scene data must be finite, acyclic JSON values within supported nesting limits.' }
+  }
+}
+
+/** Parse scene file text. Never throws. */
+export function parseScene(text: string): SceneParseResult {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch (err) {
+    return { ok: false, error: `Invalid JSON: ${(err as Error).message}` }
+  }
+  return validateScene(raw)
+}
+
+/**
+ * Stable, diff-friendly JSON: two-space indentation, with arrays of
+ * primitives (vectors) kept on a single line.
+ */
+export function stringifyPretty(value: unknown): string {
+  const render = (v: unknown, indent: string): string => {
+    if (Array.isArray(v)) {
+      if (v.length === 0) return '[]'
+      const flat = v.every((item) => item === null || typeof item !== 'object')
+      if (flat) return `[${v.map((item) => JSON.stringify(item)).join(', ')}]`
+      const inner = indent + '  '
+      return `[\n${v.map((item) => inner + render(item, inner)).join(',\n')}\n${indent}]`
+    }
+    if (v !== null && typeof v === 'object') {
+      const entries = Object.entries(v as Record<string, unknown>).filter(
+        ([, item]) => item !== undefined,
+      )
+      if (entries.length === 0) return '{}'
+      const inner = indent + '  '
+      return `{\n${entries
+        .map(([key, item]) => `${inner}${JSON.stringify(key)}: ${render(item, inner)}`)
+        .join(',\n')}\n${indent}}`
+    }
+    return JSON.stringify(v) ?? 'null'
+  }
+  // Apply JSON semantics once (toJSON, omitted keys, holes and non-finite numbers).
+  const json = JSON.stringify(value)
+  return render(json === undefined ? null : JSON.parse(json), '') + '\n'
+}
+
+export function serializeScene(doc: SceneDoc): string {
+  const validated = validateScene(doc)
+  if (!validated.ok) throw new Error(`Cannot serialize scene: ${validated.error}`)
+  return stringifyPretty(doc)
+}
+
+export function createEmptyScene(name = 'Untitled'): SceneDoc {
+  return {
+    format: SCENE_FORMAT,
+    version: SCENE_VERSION,
+    name,
+    environment: { ...DEFAULT_ENVIRONMENT },
+    entities: [],
+  }
+}

@@ -1,0 +1,201 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import type { Stats } from 'node:fs'
+import { join, resolve, sep } from 'node:path'
+import { tmpdir } from 'node:os'
+import { once } from 'node:events'
+import type { FSWatcher } from 'chokidar'
+import { createEmptyScene, serializeScene } from '@shared/scene'
+import { PROJECT_MANIFEST_FILE } from '@shared/project'
+
+const mocks = vi.hoisted(() => ({ userData: '', emit: vi.fn() }))
+vi.mock('electron', () => ({
+  app: { getPath: () => mocks.userData },
+  dialog: {},
+  shell: { openPath: vi.fn(), showItemInFolder: vi.fn() },
+}))
+vi.mock('../context', () => ({ emit: mocks.emit, getMainWindow: () => null }))
+vi.mock('chokidar', async (original) => {
+  const actual = await original<typeof import('chokidar')>()
+  return { ...actual, watch: vi.fn(actual.watch) }
+})
+vi.mock('node:fs/promises', async (original) => {
+  const actual = await original<typeof import('node:fs/promises')>()
+  return { ...actual, rename: vi.fn(actual.rename) }
+})
+import { watch } from 'chokidar'
+import { rename } from 'node:fs/promises'
+import { setCurrentProject } from './state'
+import { closeProject, createProject, listFiles, listRecent, openProject, readScene, removeRecent, writeProjectFile } from './service'
+
+let workspace: string
+let root: string
+const sceneText = serializeScene(createEmptyScene('original'))
+async function project(path: string, name = 'Test') {
+  await mkdir(path, { recursive: true })
+  await writeFile(join(path, PROJECT_MANIFEST_FILE), JSON.stringify({ name }))
+  await writeFile(join(path, 'main.scene.json'), sceneText)
+}
+function useRoot(path = root) {
+  setCurrentProject({ path, name: 'Test', manifest: { format: 'agentic.project', version: 1, name: 'Test', mainScene: 'main.scene.json' } })
+}
+beforeEach(async () => {
+  vi.clearAllMocks()
+  workspace = await mkdtemp(join(tmpdir(), 'age-hardening-'))
+  root = join(workspace, 'project')
+  mocks.userData = join(workspace, 'userData')
+  await project(root)
+  useRoot()
+})
+afterEach(async () => {
+  vi.mocked(rename).mockReset()
+  vi.mocked(rename).mockImplementation((await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')).rename)
+  await closeProject()
+  // Only remove the uniquely allocated test workspace, never a computed project path.
+  const absolute = resolve(workspace)
+  if (!absolute.startsWith(resolve(tmpdir()) + sep) || !absolute.split(sep).at(-1)?.startsWith('age-hardening-')) throw new Error('Unsafe test cleanup path')
+  await rm(absolute, { recursive: true, force: true })
+})
+
+describe('project path confinement', () => {
+  it.each(['../outside.scene.json', '../project-other/file', '/absolute', 'C:\\Windows\\file', 'C:file', '\\\\server\\share\\file', '\\\\?\\C:\\file', 'main.scene.json:stream', '\0'])('rejects reads and writes to %s', async (path) => {
+    expect((await readScene(path)).ok).toBe(false)
+    expect((await writeProjectFile(path, 'no')).ok).toBe(false)
+  })
+  it('allows nested relative paths and Windows case-insensitive project roots', async () => {
+    if (process.platform === 'win32') useRoot(root.toUpperCase())
+    expect((await readScene('main.scene.json')).ok).toBe(true)
+    expect((await writeProjectFile('scenes/new.scene.json', sceneText)).ok).toBe(true)
+    expect(await readFile(join(root, 'scenes/new.scene.json'), 'utf8')).toBe(sceneText)
+  })
+  it('rejects escapes through junctions, including missing write destinations', async () => {
+    const outside = join(workspace, 'outside')
+    await project(outside)
+    await symlink(outside, join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir')
+    expect((await readScene('link/main.scene.json')).ok).toBe(false)
+    expect((await writeProjectFile('link/new/deeper.scene.json', sceneText)).ok).toBe(false)
+    expect(await readdir(outside)).toEqual(expect.not.arrayContaining(['new']))
+    expect((await listFiles()).some((node) => node.name === 'link')).toBe(false)
+  })
+  it('permits links whose resolved targets stay inside the project', async () => {
+    await mkdir(join(root, 'scenes'))
+    await writeFile(join(root, 'scenes/main.scene.json'), sceneText)
+    await symlink(join(root, 'scenes'), join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir')
+    expect((await readScene('link/main.scene.json')).ok).toBe(true)
+  })
+  it('rejects malformed runtime inputs instead of reaching filesystem APIs', async () => {
+    expect((await readScene(null as unknown as string)).ok).toBe(false)
+    expect((await writeProjectFile('file', 1 as unknown as string)).ok).toBe(false)
+    expect((await createProject(null as never)).ok).toBe(false)
+  })
+})
+
+describe('atomic writes', () => {
+  it('writes exact text and leaves no temporary files', async () => {
+    expect((await writeProjectFile('main.scene.json', '{"name":"new"}')).ok).toBe(true)
+    expect(await readFile(join(root, 'main.scene.json'), 'utf8')).toBe('{"name":"new"}')
+    expect((await readdir(root)).filter((name) => name.endsWith('.tmp'))).toEqual([])
+  })
+  it('preserves the original when rename fails instead of truncating via fallback', async () => {
+    vi.mocked(rename).mockRejectedValue(Object.assign(new Error('locked'), { code: 'EPERM' }))
+    const result = await writeProjectFile('main.scene.json', 'replacement')
+    expect(result.ok).toBe(false)
+    expect(await readFile(join(root, 'main.scene.json'), 'utf8')).toBe(sceneText)
+    expect((await readdir(root)).filter((name) => name.endsWith('.tmp'))).toEqual([])
+  })
+  it('does not write into a new project if the project changes while preparing a write', async () => {
+    const pending = writeProjectFile('nested/main.scene.json', sceneText)
+    setCurrentProject(null)
+    expect((await pending).ok).toBe(false)
+    expect(await readdir(root)).not.toContain('main.scene.json.123.tmp')
+  })
+})
+
+describe('create validation and recents', () => {
+  it.each(['CON', 'nul.txt', 'COM1', 'LPT9.game', 'COM\u00b9', 'name.', 'name ', '..', '.', 'a/b', 'x'.repeat(256)])('rejects unsafe project name %s', async (name) => {
+    expect((await createProject({ name, parentDir: workspace, template: 'empty' })).ok).toBe(false)
+  })
+  it('rejects overly long paths and invalid templates', async () => {
+    expect((await createProject({ name: 'x'.repeat(240), parentDir: workspace, template: 'empty' })).ok).toBe(false)
+    expect((await createProject({ name: 'valid', parentDir: workspace, template: 'other' as never })).ok).toBe(false)
+  })
+  it('creates a valid project and persists bounded recents', async () => {
+    const result = await createProject({ name: 'Created', parentDir: workspace, template: 'empty' })
+    expect(result.ok).toBe(true)
+    expect((await listRecent()).map((r) => r.name)).toEqual(['Created'])
+    expect((await readScene('scenes/main.scene.json')).ok).toBe(true)
+    await removeRecent(join(workspace, 'Created'))
+    expect(await listRecent()).toEqual([])
+  })
+  it('survives corrupt recents and serializes concurrent open/removal updates', async () => {
+    await mkdir(mocks.userData)
+    await writeFile(join(mocks.userData, 'recent-projects.json'), '{')
+    expect(await listRecent()).toEqual([])
+    const other = join(workspace, 'other')
+    await project(other, 'Other')
+    await Promise.all([openProject(root), openProject(other)])
+    const records = await listRecent()
+    expect(records.map((r) => r.name).sort()).toEqual(['Other', 'Test'])
+    await Promise.all(records.map((r) => removeRecent(r.path)))
+    expect(await listRecent()).toEqual([])
+    expect(JSON.parse(await readFile(join(mocks.userData, 'recent-projects.json'), 'utf8'))).toEqual([])
+  })
+})
+
+describe('watching and file tree', () => {
+  it('ignores dependency directories and only engine-owned temporary files', async () => {
+    await openProject(root)
+    const options = vi.mocked(watch).mock.calls.at(-1)?.[1]
+    const ignored = options?.ignored as (path: string, stats?: Stats) => boolean
+    expect(ignored(root)).toBe(false)
+    expect(ignored(join(root, 'node_modules'))).toBe(false)
+    expect(ignored(join(root, 'file.1234567890abcdef.tmp'))).toBe(true)
+    expect(ignored(join(root, 'ordinary.tmp'))).toBe(false)
+    expect(options?.followSymlinks).toBe(false)
+    expect(options?.atomic).toBe(100)
+    await mkdir(join(root, 'node_modules'))
+    expect(ignored(join(root, 'node_modules'), await stat(join(root, 'node_modules')))).toBe(true)
+    await writeFile(join(root, 'build'), '')
+    expect(ignored(join(root, 'build'), await stat(join(root, 'build')))).toBe(false)
+    await writeFile(join(root, 'node_modules', 'hidden.txt'), '')
+    await writeFile(join(root, 'file.1234567890abcdef.tmp'), '')
+    await writeFile(join(root, 'ordinary.tmp'), '')
+    const names = (await listFiles()).map((n) => n.name)
+    expect(names).not.toContain('node_modules')
+    expect(names).not.toContain('file.1234567890abcdef.tmp')
+    expect(names).toContain('ordinary.tmp')
+  })
+  it('emits normalized changes for atomic writes without temp-file noise', async () => {
+    await openProject(root)
+    const watcher = vi.mocked(watch).mock.results.at(-1)?.value as FSWatcher
+    if (!watcher.readyEmitted) await once(watcher, 'ready')
+    mocks.emit.mockClear()
+    await writeProjectFile('main.scene.json', serializeScene(createEmptyScene('new')))
+    await vi.waitFor(() => expect(mocks.emit).toHaveBeenCalledWith('project:fileChanged', {
+      path: 'main.scene.json', kind: 'changed', isDirectory: false,
+    }), { timeout: 3000 })
+    expect(mocks.emit.mock.calls.every((call) => !String(call[1]?.path).endsWith('.tmp'))).toBe(true)
+  })
+  it('limits recursion even for deeply nested trees', async () => {
+    let current = root
+    for (let i = 0; i < 16; i++) { current = join(current, 'd'); await mkdir(current) }
+    let tree = await listFiles()
+    let depth = 0
+    while (true) {
+      const dir = tree.find((node) => node.kind === 'directory')
+      if (!dir) break
+      depth++
+      tree = dir.children ?? []
+    }
+    expect(depth).toBe(13)
+  })
+})
+
+describe('file tree entry budget', () => {
+  it('caps the returned tree at 5000 entries', async () => {
+    for (let start = 0; start < 5001; start += 100) {
+      await Promise.all(Array.from({ length: Math.min(100, 5001 - start) }, (_, i) => writeFile(join(root, `asset-${start + i}.txt`), '')))
+    }
+    expect(await listFiles()).toHaveLength(5000)
+  }, 15_000)
+})

@@ -1,0 +1,391 @@
+/**
+ * Project service: creating, opening and watching project folders, and all
+ * file access the renderer is allowed to perform. Every path coming from the
+ * renderer is project-relative and is confined to the open project.
+ */
+import { app, dialog, shell } from 'electron'
+import { watch, type FSWatcher } from 'chokidar'
+import { randomBytes } from 'node:crypto'
+import { existsSync, lstatSync, realpathSync } from 'node:fs'
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
+import {
+  PROJECT_MANIFEST_FILE,
+  ProjectManifestSchema,
+  type CreateProjectOptions,
+  type FileNode,
+  type ProjectInfo,
+  type RecentProject,
+  type Result,
+  type SceneReadResult,
+} from '@shared/project'
+import { parseScene } from '@shared/scene'
+import { emit, getMainWindow } from '../context'
+import { getCurrentProject, setCurrentProject } from './state'
+import { buildTemplateFiles } from './templates'
+
+const IGNORED_DIRECTORIES = new Set([
+  'node_modules',
+  '.git',
+  '.hg',
+  '.svn',
+  '.idea',
+  '.vscode',
+  '.vs',
+  'target',
+  'build',
+  'dist',
+  'out',
+  'bin',
+  'obj',
+  '__pycache__',
+  '.venv',
+  '.cache',
+])
+const MAX_RECENT = 12
+const MAX_TREE_ENTRIES = 5000
+const MAX_TREE_DEPTH = 12
+const INVALID_NAME_CHARS = /[<>:"/\\|?*\u0000-\u001f]/
+
+const toPosix = (path: string) => path.split(sep).join('/')
+const fail = (error: string): { ok: false; error: string } => ({ ok: false, error })
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
+const pathKey = (path: string) => process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path)
+let recentQueue: Promise<unknown> = Promise.resolve()
+let projectQueue: Promise<unknown> = Promise.resolve()
+
+function serialize<T>(queue: 'recent' | 'project', operation: () => Promise<T>): Promise<T> {
+  const result = (queue === 'recent' ? recentQueue : projectQueue).then(operation)
+  if (queue === 'recent') recentQueue = result.catch(() => undefined)
+  else projectQueue = result.catch(() => undefined)
+  return result
+}
+
+// --- recent projects --------------------------------------------------------
+
+interface RecentRecord {
+  path: string
+  name: string
+  lastOpened: number
+}
+
+const recentFile = () => join(app.getPath('userData'), 'recent-projects.json')
+
+async function loadRecent(): Promise<RecentRecord[]> {
+  try {
+    const raw: unknown = JSON.parse(await readFile(recentFile(), 'utf8'))
+    if (!Array.isArray(raw)) return []
+    return raw.filter(
+      (r): r is RecentRecord =>
+        typeof r?.path === 'string' && typeof r?.name === 'string' && Number.isFinite(r?.lastOpened),
+    ).slice(0, MAX_RECENT)
+  } catch {
+    return []
+  }
+}
+
+async function saveRecent(records: RecentRecord[]): Promise<void> {
+  const temp = `${recentFile()}.${randomBytes(8).toString('hex')}.tmp`
+  try {
+    await mkdir(dirname(recentFile()), { recursive: true })
+    await writeFile(temp, JSON.stringify(records.slice(0, MAX_RECENT), null, 2), { encoding: 'utf8', flag: 'wx' })
+    await rename(temp, recentFile())
+  } catch {
+    // Recents are a convenience; never fail an operation over them.
+  } finally {
+    await rm(temp, { force: true }).catch(() => undefined)
+  }
+}
+
+async function touchRecent(project: ProjectInfo): Promise<void> {
+  await serialize('recent', async () => {
+    const others = (await loadRecent()).filter((r) => pathKey(r.path) !== pathKey(project.path))
+    await saveRecent([{ path: project.path, name: project.name, lastOpened: Date.now() }, ...others])
+  })
+}
+
+export async function listRecent(): Promise<RecentProject[]> {
+  await recentQueue
+  const records = await loadRecent()
+  return records
+    .sort((a, b) => b.lastOpened - a.lastOpened)
+    .map((r) => ({ ...r, exists: existsSync(join(r.path, PROJECT_MANIFEST_FILE)) }))
+}
+
+export async function removeRecent(path: string): Promise<RecentProject[]> {
+  if (typeof path !== 'string') return listRecent()
+  await serialize('recent', async () => {
+    const records = (await loadRecent()).filter((r) => pathKey(r.path) !== pathKey(path))
+    await saveRecent(records)
+  })
+  return listRecent()
+}
+
+// --- watching ---------------------------------------------------------------
+
+let watcher: FSWatcher | null = null
+
+async function stopWatching(): Promise<void> {
+  const active = watcher
+  watcher = null
+  await active?.close().catch(() => undefined)
+}
+
+function startWatching(root: string): void {
+  const notify = (kind: 'added' | 'changed' | 'removed', isDirectory: boolean) => (path: string) => {
+    emit('project:fileChanged', { path: toPosix(relative(root, path)), kind, isDirectory })
+  }
+  watcher = watch(root, {
+    ignoreInitial: true,
+    // Skip dependency/build folders and our own atomic-write temp files.
+    ignored: (path, stats) => pathKey(path) !== pathKey(root) &&
+      (stats?.isDirectory() === true && IGNORED_DIRECTORIES.has(process.platform === 'win32' ? basename(path).toLowerCase() : basename(path)) ||
+        /\.[0-9a-f]{16}\.tmp$/i.test(path)),
+    followSymlinks: false,
+    atomic: 100,
+    // Wait for writers (agents, editors) to finish before reporting a change.
+    awaitWriteFinish: { stabilityThreshold: 60, pollInterval: 20 },
+  })
+    .on('add', notify('added', false))
+    .on('change', notify('changed', false))
+    .on('unlink', notify('removed', false))
+    .on('addDir', notify('added', true))
+    .on('unlinkDir', notify('removed', true))
+    .on('error', () => undefined)
+}
+
+// --- open / create / close --------------------------------------------------
+
+async function readProject(path: string): Promise<Result<ProjectInfo>> {
+  if (typeof path !== 'string' || !path || path.includes('\0')) return fail('Invalid project path.')
+  let root = resolve(path)
+  let text: string
+  try {
+    root = realpathSync(root)
+    text = await readFile(join(root, PROJECT_MANIFEST_FILE), 'utf8')
+  } catch {
+    return fail(`No ${PROJECT_MANIFEST_FILE} found in this folder. It is not an engine project.`)
+  }
+  try {
+    const manifest = ProjectManifestSchema.parse(JSON.parse(text))
+    return { ok: true, value: { path: root, name: manifest.name, manifest } }
+  } catch (err) {
+    return fail(`${PROJECT_MANIFEST_FILE} is invalid: ${message(err)}`)
+  }
+}
+
+export async function openProject(path: string): Promise<Result<ProjectInfo>> {
+  return serialize('project', async () => {
+  const result = await readProject(path)
+  if (!result.ok) return result
+
+  await stopWatching()
+  setCurrentProject(result.value)
+  startWatching(result.value.path)
+  await touchRecent(result.value)
+  return result
+  })
+}
+
+export async function closeProject(): Promise<void> {
+  await serialize('project', async () => {
+    await stopWatching()
+    setCurrentProject(null)
+  })
+}
+
+export async function createProject(options: CreateProjectOptions): Promise<Result<ProjectInfo>> {
+  if (!options || typeof options.name !== 'string' || typeof options.parentDir !== 'string' ||
+    !['empty', 'starter-3d'].includes(options.template)) return fail('Invalid project options.')
+  const name = options.name.trim()
+  if (!name) return fail('Enter a project name.')
+  if (INVALID_NAME_CHARS.test(name) || /[. ]$/.test(options.name) || name === '.' || name === '..' ||
+    /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name) || name.length > 255) {
+    return fail('The project name contains characters that cannot be used in a folder name.')
+  }
+  if (!options.parentDir || !existsSync(options.parentDir)) {
+    return fail('The chosen location does not exist.')
+  }
+
+  const root = join(resolve(options.parentDir), name)
+  if (root.length + 64 >= (process.platform === 'win32' ? 260 : 4096)) {
+    return fail('The project path is too long. Choose a shorter name or location.')
+  }
+  try {
+    if (!(await stat(options.parentDir)).isDirectory()) return fail('The chosen location is not a folder.')
+    // Never populate an existing junction or symlink, including an empty one.
+    if (existsSync(root) && lstatSync(root).isSymbolicLink()) return fail('The project folder is a link.')
+    if (existsSync(root) && (await readdir(root)).length > 0) {
+      return fail(`A non-empty folder named "${name}" already exists there.`)
+    }
+    for (const [relativePath, content] of buildTemplateFiles(name, options.template)) {
+      const target = join(root, relativePath)
+      await mkdir(dirname(target), { recursive: true })
+      await writeFile(target, content, { encoding: 'utf8', flag: 'wx' })
+    }
+  } catch (err) {
+    return fail(`Could not create the project: ${message(err)}`)
+  }
+  return openProject(root)
+}
+
+// --- file access ------------------------------------------------------------
+
+/** Resolves a project-relative path, refusing anything outside the project. */
+function resolveInProject(relativePath: string): string | null {
+  const project = getCurrentProject()
+  if (!project || typeof relativePath !== 'string' || relativePath.includes('\0') ||
+    isAbsolute(relativePath) || win32.isAbsolute(relativePath) || relativePath.includes(':')) return null
+  const target = resolve(project.path, relativePath)
+  const inside = (root: string, path: string) => {
+    const rel = relative(root, path)
+    return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel)
+  }
+  if (!inside(project.path, target)) return null
+  try {
+    const root = realpathSync(project.path)
+    // Check existing ancestors too: the destination itself may not exist yet.
+    let cursor = project.path
+    for (const part of relative(project.path, target).split(sep).filter(Boolean)) {
+      if (process.platform === 'win32' && (INVALID_NAME_CHARS.test(part) || /[. ]$/.test(part) ||
+        /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part))) return null
+      cursor = join(cursor, part)
+      try {
+        lstatSync(cursor)
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue
+        return null
+      }
+      if (!inside(root, realpathSync(cursor))) return null
+    }
+    return target
+  } catch {
+    return null
+  }
+}
+
+export async function listFiles(): Promise<FileNode[]> {
+  const project = getCurrentProject()
+  if (!project) return []
+  let budget = MAX_TREE_ENTRIES
+
+  const walk = async (dir: string, depth: number): Promise<FileNode[]> => {
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      return []
+    }
+    const nodes: FileNode[] = []
+    for (const entry of entries) {
+      if (budget <= 0) break
+      const full = join(dir, entry.name)
+      const path = toPosix(relative(project.path, full))
+      if (/\.[0-9a-f]{16}\.tmp$/i.test(entry.name) || !resolveInProject(path)) continue
+      if (entry.isDirectory()) {
+        if (IGNORED_DIRECTORIES.has(process.platform === 'win32' ? entry.name.toLowerCase() : entry.name)) continue
+        budget--
+        nodes.push({
+          name: entry.name,
+          path,
+          kind: 'directory',
+          ext: '',
+          size: 0,
+          children: depth < MAX_TREE_DEPTH ? await walk(full, depth + 1) : [],
+        })
+      } else if (entry.isFile()) {
+        budget--
+        const size = await stat(full).then(
+          (s) => s.size,
+          () => 0,
+        )
+        nodes.push({
+          name: entry.name,
+          path,
+          kind: 'file',
+          ext: extname(entry.name).slice(1).toLowerCase(),
+          size,
+        })
+      }
+    }
+    return nodes.sort((a, b) =>
+      a.kind === b.kind
+        ? a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+        : a.kind === 'directory'
+          ? -1
+          : 1,
+    )
+  }
+
+  return walk(project.path, 0)
+}
+
+export async function readScene(relativePath: string): Promise<SceneReadResult> {
+  const target = resolveInProject(relativePath)
+  if (!target) return { ok: false, error: 'No project is open, or the path is outside it.', text: null }
+  let text: string
+  try {
+    text = await readFile(target, 'utf8')
+  } catch (err) {
+    return { ok: false, error: `Could not read ${relativePath}: ${message(err)}`, text: null }
+  }
+  const parsed = parseScene(text)
+  return parsed.ok ? { ok: true, doc: parsed.doc, text } : { ok: false, error: parsed.error, text }
+}
+
+export async function writeProjectFile(relativePath: string, text: string): Promise<Result<null>> {
+  if (typeof text !== 'string') return fail('File content must be text.')
+  const project = getCurrentProject()
+  const target = resolveInProject(relativePath)
+  if (!target) return fail('No project is open, or the path is outside it.')
+  // Write to a sibling temp file and rename so readers never see a partial file.
+  const temp = `${target}.${randomBytes(8).toString('hex')}.tmp`
+  try {
+    await mkdir(dirname(target), { recursive: true })
+    if (getCurrentProject() !== project || resolveInProject(relativePath) !== target) throw new Error('Project or path changed during write.')
+    await writeFile(temp, text, { encoding: 'utf8', flag: 'wx' })
+    for (let attempt = 0; ; attempt++) {
+      try {
+        if (getCurrentProject() !== project || resolveInProject(relativePath) !== target) throw new Error('Project or path changed during write.')
+        await rename(temp, target)
+        break
+      } catch (err) {
+        // Preserve the old file on failure; a direct-write fallback can truncate it.
+        if (process.platform !== 'win32' || attempt >= 3 ||
+          !['EPERM', 'EACCES', 'EBUSY'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err
+        await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)))
+      }
+    }
+    return { ok: true, value: null }
+  } catch (err) {
+    await rm(temp, { force: true }).catch(() => undefined)
+    return fail(`Could not write ${relativePath}: ${message(err)}`)
+  }
+}
+
+export async function reveal(relativePath?: string): Promise<void> {
+  const project = getCurrentProject()
+  if (!project) return
+  const target = relativePath ? resolveInProject(relativePath) : project.path
+  if (!target) return
+  if (target === project.path) await shell.openPath(target)
+  else shell.showItemInFolder(target)
+}
+
+// --- dialogs ----------------------------------------------------------------
+
+export async function pickDirectory(options?: { title?: string }): Promise<string | null> {
+  const window = getMainWindow()
+  const dialogOptions = {
+    title: options?.title ?? 'Choose a folder',
+    properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>,
+  }
+  const result = window
+    ? await dialog.showOpenDialog(window, dialogOptions)
+    : await dialog.showOpenDialog(dialogOptions)
+  return result.canceled ? null : (result.filePaths[0] ?? null)
+}
+
+export function getDefaultParentDir(): string {
+  return join(app.getPath('documents'), 'Agentic Projects')
+}

@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
+import { resolve } from 'node:path'
+import { createMappingState, friendlyError, insideProject, mapMessage as reduceMessage, plainToolOutput, toolLabel, turnUsage, userPrompt } from './mapping'
+import type { MappingState } from './mapping'
+
+const cwd = resolve('test-project')
+const msg = (m: unknown) => m as SDKMessage
+function trackedState(threadId: string, turnId: string, cwd: string) { return { value: createMappingState(threadId, turnId, cwd) } }
+function mapMessage(tracker: { value: MappingState }, message: SDKMessage) {
+  const next = reduceMessage(tracker.value, message)
+  tracker.value = next.state
+  return next.events
+}
+function stream(event: unknown, parent: string | null = null): SDKMessage {
+  return msg({ type: 'stream_event', event, parent_tool_use_id: parent })
+}
+describe('normalized stream', () => {
+  it('keeps block ids stable, separates requests and thinking, suppresses final duplicates', () => {
+    const s = trackedState('thread', 'turn', cwd)
+    mapMessage(s, stream({ type: 'message_start', message: { id: 'msg1' } }))
+    mapMessage(s, stream({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }))
+    const a = mapMessage(s, stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hello' } }))
+    const b = mapMessage(s, stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ' world' } }))
+    expect(a[0]).toMatchObject({ type: 'text-delta', blockId: 'turn:msg1:0', text: 'Hello' })
+    expect(b[0]).toMatchObject({ blockId: 'turn:msg1:0' })
+    expect(mapMessage(s, msg({ type: 'assistant', message: { id: 'msg1', content: [{ type: 'text', text: 'Hello world' }] } }))).toEqual([])
+    expect(mapMessage(s, stream({ type: 'content_block_delta', index: 1, delta: { type: 'thinking_delta', thinking: 'hmm' } }))[0]).toMatchObject({ type: 'thinking-delta', blockId: 'turn:msg1:1' })
+    mapMessage(s, stream({ type: 'message_start', message: { id: 'msg2' } }))
+    expect(mapMessage(s, stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'next' } }))[0]).toMatchObject({ blockId: 'turn:msg2:0' })
+  })
+  it('accumulates tool JSON before naming the block and matches results exactly once', () => {
+    const s = trackedState('t', 'u', cwd)
+    mapMessage(s, stream({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tool1', name: 'Read', input: {} } }))
+    mapMessage(s, stream({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"file_path":"scenes/main.scene.json"}' } }))
+    expect(mapMessage(s, stream({ type: 'content_block_stop', index: 0 }))[0]).toMatchObject({ toolCallId: 'tool1', kind: 'read', title: 'Read scenes/main.scene.json' })
+    expect(mapMessage(s, msg({ type: 'assistant', message: { id: 'm', content: [{ type: 'tool_use', id: 'tool1', name: 'Read', input: {} }] } }))).toEqual([])
+    const result = msg({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tool1', content: [{ type: 'image', source: { data: 'private' } }, { type: 'text', text: 'ok' }] }] } })
+    expect(mapMessage(s, result)).toEqual([{ threadId: 't', type: 'tool-finished', toolCallId: 'tool1', ok: true, output: '[image]\nok' }])
+    expect(mapMessage(s, result)).toEqual([])
+  })
+  it('shows Task/Agent only as task blocks, excludes nested frames and errors', () => {
+    const s = trackedState('t', 'u', cwd)
+    expect(mapMessage(s, msg({ type: 'assistant', parent_tool_use_id: null, message: { id: 'm', content: [{ type: 'tool_use', id: 'task', name: 'Agent', input: { description: 'Inspect scene' } }] } }))[0]).toMatchObject({ kind: 'task', title: 'Inspect scene' })
+    expect(mapMessage(s, stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'hidden' } }, 'task'))).toEqual([])
+    expect(mapMessage(s, msg({ type: 'assistant', parent_tool_use_id: 'task', message: { content: [{ type: 'text', text: 'hidden' }] } }))).toEqual([])
+    expect(mapMessage(s, msg({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'task', is_error: true, content: 'failed' }] } }))[0]).toMatchObject({ toolCallId: 'task', ok: false })
+  })
+  it('falls back to non-streamed blocks and emits init sessions', () => {
+    const s = trackedState('t', 'u', cwd)
+    expect(mapMessage(s, msg({ type: 'system', subtype: 'init', session_id: 's', model: 'haiku' }))[0]).toMatchObject({ type: 'session', sessionId: 's', model: 'haiku' })
+    expect(mapMessage(s, msg({ type: 'assistant', uuid: 'uuid', message: { id: 'm', content: [{ type: 'thinking', thinking: 'hmm' }, { type: 'text', text: 'yes' }] } }))).toMatchObject([{ type: 'thinking-delta', blockId: 'u:uuid:0' }, { type: 'text-delta', blockId: 'u:uuid:1' }])
+  })
+  it('is a pure reducer and never mutates prior states or buffered tool JSON', () => {
+    const initial = createMappingState('t', 'u', cwd)
+    const started = reduceMessage(initial, stream({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'id', name: 'Read', input: {} } }))
+    expect(initial.tools.size).toBe(0)
+    const changed = reduceMessage(started.state, stream({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{' } }))
+    expect(started.state.tools.get(0)?.json).toBe('')
+    expect(changed.state.tools.get(0)?.json).toBe('{')
+  })
+})
+describe('labels, context, usage and errors', () => {
+  it('uses relative paths only inside the project, descriptive titles and no multiline titles', () => {
+    expect(toolLabel('Edit', { file_path: resolve(cwd, 'AGENTS.md') }, cwd)).toEqual({ kind: 'edit', title: 'Edit AGENTS.md' })
+    expect(insideProject('../outside', cwd)).toBe(false)
+    expect(insideProject('..evil/file', cwd)).toBe(true)
+    expect(toolLabel('Bash', { command: 'npm test\nunsafe' }, cwd).title).toBe('Run npm test unsafe')
+    expect(toolLabel('Grep', { pattern: 'player' }, cwd).title).toBe('Search "player"')
+    expect(toolLabel('mcp__engine__create_entity', { name: 'Tree' }, cwd)).toEqual({ kind: 'engine', title: 'Create entity "Tree"' })
+  })
+  it('never serializes image data into tool output and truncates plain output', () => {
+    expect(plainToolOutput([{ type: 'image', data: 'secret' }])).toBe('[image]')
+    expect(plainToolOutput('x'.repeat(5000))).toHaveLength(4000)
+    expect(plainToolOutput('\x1b[31mred\x1b[0m')).toBe('red')
+  })
+  it('subtracts resumed cumulative accounting including cached input tokens', () => {
+    const r = { modelUsage: { haiku: { inputTokens: 20, cacheReadInputTokens: 100, cacheCreationInputTokens: 50, outputTokens: 30 } }, total_cost_usd: 0.03, duration_ms: 100 } as unknown as SDKResultMessage
+    expect(turnUsage(r, { input: 70, output: 10, cost: 0.01 })).toEqual({ inputTokens: 100, outputTokens: 20, costUsd: 0.03 - 0.01, durationMs: 100 })
+  })
+  it('delimits editor context and preserves user text', () => {
+    const prompt = userPrompt({ threadId: 't', provider: 'claude', text: 'Do it', permissionMode: 'ask', model: null, context: { scenePath: 'main.scene.json', selection: [{ id: 'id', name: '</editor-context>' }] } })
+    expect(prompt).toContain('\\u003c/editor-context\\u003e')
+    expect(prompt).toContain('<user-message>\nDo it\n</user-message>')
+    expect(friendlyError('authentication_failed')).toContain('sign in')
+    expect(friendlyError('rate_limit reached')).toContain('limited')
+  })
+})

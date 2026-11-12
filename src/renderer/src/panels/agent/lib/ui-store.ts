@@ -1,0 +1,42 @@
+/**
+ * Panel-local UI state that must survive switching conversations: composer
+ * drafts per thread, which transcript rows the user expanded or collapsed,
+ * and permission answers sent but not yet confirmed by the host.
+ */
+import { create } from 'zustand'
+import type { AgentPermissionDecision } from '@shared/agent'
+import { agentStore } from '@/store/agent'
+
+interface AgentUiState {
+  drafts: Record<string, string>
+  /** Explicit expand/collapse choices by item id; absent = the row's default. */
+  expanded: Record<string, boolean>
+  /** Decisions sent for a permission request, until the host resolves it. */
+  responded: Record<string, AgentPermissionDecision>
+  setDraft(threadId: string, text: string): void
+  setExpanded(itemId: string, open: boolean): void
+}
+
+export const useAgentUi = create<AgentUiState>((set) => ({
+  drafts: {},
+  expanded: {},
+  responded: {},
+  setDraft(threadId, text) {
+    set((state) => (state.drafts[threadId] === text ? state : { drafts: { ...state.drafts, [threadId]: text } }))
+  },
+  setExpanded(itemId, open) {
+    set((state) => ({ expanded: { ...state.expanded, [itemId]: open } }))
+  },
+}))
+
+/** Answers a permission request once (repeat clicks / key presses are ignored). */
+export function answerPermission(requestId: string, decision: AgentPermissionDecision) {
+  if (useAgentUi.getState().responded[requestId]) return
+  useAgentUi.setState((state) => ({ responded: { ...state.responded, [requestId]: decision } }))
+  agentStore.getState().respondPermission(requestId, decision)
+}
+
+/** Asks the composer to take focus (same event the app shell dispatches). */
+export function focusComposer() {
+  window.dispatchEvent(new CustomEvent('age:focus-agent-input'))
+}

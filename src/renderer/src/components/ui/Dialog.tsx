@@ -1,0 +1,181 @@
+import { useState } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
+import { X } from 'lucide-react'
+import { AlertDialog as AlertPrimitive, Dialog as DialogPrimitive } from 'radix-ui'
+import { cn } from '@/lib/cn'
+import { Button } from './Button'
+import { keepOpenForEditingEscape } from './styles'
+import { IconButton } from './IconButton'
+import './ui.css'
+
+export type DialogSize = 'sm' | 'md' | 'lg'
+
+const widths: Record<DialogSize, string> = {
+  sm: 'max-w-96',
+  md: 'max-w-120',
+  lg: 'max-w-160',
+}
+
+const overlayClass = 'ui-fade fixed inset-0 z-50 bg-black/55'
+const contentClass = cn(
+  'ui-dialog fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col',
+  'rounded-lg border border-line-strong bg-overlay text-sm text-fg shadow-dialog outline-none',
+)
+
+/** Modal dialog root (`open` / `onOpenChange`). */
+export const Dialog = DialogPrimitive.Root
+export const DialogTrigger = DialogPrimitive.Trigger
+/** Wrap a Button with `asChild` to close the dialog on click. */
+export const DialogClose = DialogPrimitive.Close
+
+export interface DialogContentProps extends Omit<ComponentProps<typeof DialogPrimitive.Content>, 'title'> {
+  /** Required for accessibility; rendered as the header title. */
+  title: ReactNode
+  description?: ReactNode
+  /** Footer actions, right-aligned (e.g. Cancel + primary Button). */
+  footer?: ReactNode
+  /** `sm` 384px, `md` 480px (default), `lg` 640px. */
+  size?: DialogSize
+  /** Hide the close button in the header. */
+  hideClose?: boolean
+  bodyClassName?: string
+}
+
+/**
+ * Dialog panel with header, scrollable body and footer. Escape and overlay
+ * click close it; focus is trapped while open.
+ */
+export function DialogContent({
+  title,
+  description,
+  footer,
+  size = 'md',
+  hideClose,
+  className,
+  bodyClassName,
+  children,
+  onEscapeKeyDown,
+  ...rest
+}: DialogContentProps) {
+  return (
+    <DialogPrimitive.Portal>
+      <DialogPrimitive.Overlay className={overlayClass} />
+      <DialogPrimitive.Content
+        className={cn(contentClass, widths[size], className)}
+        {...(description ? {} : { 'aria-describedby': undefined })}
+        onEscapeKeyDown={(event) => {
+          keepOpenForEditingEscape(event)
+          onEscapeKeyDown?.(event)
+        }}
+        {...rest}
+      >
+        <div className={cn('px-5 pt-4 pb-3', !hideClose && 'pr-12')}>
+          <div className="min-w-0">
+            <DialogPrimitive.Title className="text-md font-semibold text-fg">{title}</DialogPrimitive.Title>
+            {description ? (
+              <DialogPrimitive.Description className="mt-1 text-sm text-fg-muted">{description}</DialogPrimitive.Description>
+            ) : null}
+          </div>
+        </div>
+        {children ? <div className={cn('min-h-0 flex-1 overflow-y-auto px-5 pb-5', bodyClassName)}>{children}</div> : null}
+        {footer ? <DialogFooter>{footer}</DialogFooter> : null}
+        {/* Last in DOM order so initial focus lands on the first field, not on Close. */}
+        {hideClose ? null : (
+          <DialogPrimitive.Close asChild>
+            <IconButton label="Close" icon={X} className="absolute top-3.5 right-3" tooltip={false} />
+          </DialogPrimitive.Close>
+        )}
+      </DialogPrimitive.Content>
+    </DialogPrimitive.Portal>
+  )
+}
+
+/** Right-aligned action row with a top divider. Used by `DialogContent footer`. */
+export function DialogFooter({ className, ...rest }: ComponentProps<'div'>) {
+  return (
+    <div
+      className={cn('flex shrink-0 items-center justify-end gap-2 rounded-b-lg border-t border-line bg-panel px-5 py-3', className)}
+      {...rest}
+    />
+  )
+}
+
+// --- ConfirmDialog -----------------------------------------------------------
+
+export interface ConfirmDialogProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  title: ReactNode
+  description?: ReactNode
+  /** Default "Confirm". */
+  confirmLabel?: ReactNode
+  /** Default "Cancel". */
+  cancelLabel?: ReactNode
+  /** Red confirm button for destructive actions. */
+  danger?: boolean
+  /** May return a promise: the button shows a spinner and the dialog closes when it resolves (stays open if it rejects). */
+  onConfirm: () => void | Promise<unknown>
+  /** Optional extra body content. */
+  children?: ReactNode
+}
+
+/** Confirmation prompt. Overlay clicks do not dismiss it; Escape and Cancel do. */
+export function ConfirmDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
+  danger,
+  onConfirm,
+  children,
+}: ConfirmDialogProps) {
+  const [busy, setBusy] = useState(false)
+
+  const confirm = async () => {
+    try {
+      const result = onConfirm()
+      if (result instanceof Promise) {
+        setBusy(true)
+        await result
+      }
+      onOpenChange(false)
+    } catch {
+      /* keep the dialog open so the caller can show an error */
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AlertPrimitive.Root open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
+      <AlertPrimitive.Portal>
+        <AlertPrimitive.Overlay className={overlayClass} />
+        <AlertPrimitive.Content
+          className={cn(contentClass, widths.sm)}
+          onEscapeKeyDown={keepOpenForEditingEscape}
+          {...(description ? {} : { 'aria-describedby': undefined })}
+        >
+          <div className="px-5 pt-4 pb-4">
+            <AlertPrimitive.Title className="text-md font-semibold text-fg">{title}</AlertPrimitive.Title>
+            {description ? (
+              <AlertPrimitive.Description className="mt-1.5 text-sm text-fg-muted">{description}</AlertPrimitive.Description>
+            ) : null}
+            {children ? <div className="mt-3">{children}</div> : null}
+          </div>
+          <DialogFooter>
+            <AlertPrimitive.Cancel asChild>
+              <Button variant="ghost" disabled={busy}>
+                {cancelLabel}
+              </Button>
+            </AlertPrimitive.Cancel>
+            <Button variant={danger ? 'danger' : 'primary'} loading={busy} onClick={confirm}>
+              {confirmLabel}
+            </Button>
+          </DialogFooter>
+        </AlertPrimitive.Content>
+      </AlertPrimitive.Portal>
+    </AlertPrimitive.Root>
+  )
+}

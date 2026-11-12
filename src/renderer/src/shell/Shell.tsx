@@ -1,0 +1,61 @@
+/**
+ * Application shell: title bar, welcome screen or docked editor, status bar,
+ * shell dialogs, tooltip provider and toaster. Mounted once by `App`.
+ */
+import { useEffect } from 'react'
+import { Toaster, TooltipProvider, toast } from '@/components/ui'
+import { projectStore, useProjectStore } from '@/store/project'
+import { startLayoutPersistence } from './layout-store'
+import { NewProjectDialog } from './NewProjectDialog'
+import { loadAppInfo } from './platform'
+import { AboutDialog, ShortcutsDialog } from './ShellDialogs'
+import { useGlobalShortcuts } from './shortcuts'
+import { StatusBar } from './StatusBar'
+import { TitleBar } from './TitleBar'
+import { Welcome } from './Welcome'
+import { Workspace } from './Workspace'
+import './shell.css'
+
+// Restore panel visibility before the first render so the dock never jumps.
+startLayoutPersistence()
+
+/**
+ * Project open/create failures: the welcome screen and the New Project dialog
+ * show them inline; with a project open they become toasts.
+ */
+function useProjectErrorToasts() {
+  useEffect(
+    () =>
+      projectStore.subscribe((state, prev) => {
+        if (!state.error || state.error === prev.error || !state.project) return
+        toast.error('Could not open the project', { description: state.error, id: 'project-error' })
+        state.clearError()
+      }),
+    [],
+  )
+}
+
+export function Shell() {
+  const editor = useProjectStore((s) => s.project !== null)
+  useGlobalShortcuts()
+  useProjectErrorToasts()
+
+  useEffect(() => {
+    loadAppInfo()
+    void projectStore.getState().refreshRecent()
+  }, [])
+
+  return (
+    <TooltipProvider>
+      <div className="flex h-full flex-col overflow-hidden bg-app">
+        <TitleBar />
+        {editor ? <Workspace /> : <Welcome />}
+        {editor ? <StatusBar /> : null}
+      </div>
+      <NewProjectDialog />
+      <ShortcutsDialog />
+      <AboutDialog />
+      <Toaster />
+    </TooltipProvider>
+  )
+}

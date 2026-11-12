@@ -1,0 +1,159 @@
+import { isAbsolute, relative, resolve, sep } from 'node:path'
+import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { AgentEvent, AgentSendRequest, AgentToolKind, AgentUsage } from '../../shared/agent'
+
+type WithoutThread<T> = T extends { threadId: string } ? Omit<T, 'threadId'> : never
+type EventPayload = WithoutThread<AgentEvent>
+
+export function object(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : {}
+}
+function str(value: unknown): string { return typeof value === 'string' ? value : '' }
+export function insideProject(path: string, cwd: string): boolean {
+  const rel = relative(resolve(cwd), resolve(cwd, path))
+  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+}
+function displayPath(path: string, cwd: string): string {
+  return (insideProject(path, cwd) ? relative(cwd, resolve(cwd, path)) || '.' : path).replaceAll('\\', '/')
+}
+export function toolLabel(name: string, input: unknown, cwd: string): { kind: AgentToolKind; title: string } {
+  const p = object(input)
+  const file = displayPath(str(p.file_path ?? p.notebook_path ?? p.path), cwd)
+  let kind: AgentToolKind = 'other'
+  let title = name
+  if (name === 'Read') { kind = 'read'; title = `Read ${file}` }
+  else if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(name)) { kind = 'edit'; title = `${name === 'Write' ? 'Write' : 'Edit'} ${file}` }
+  else if (['Bash', 'PowerShell', 'BashOutput', 'KillShell'].includes(name)) { kind = 'command'; title = `Run ${str(p.command ?? p.description) || name}` }
+  else if (['Grep', 'Glob'].includes(name)) { kind = 'search'; title = `Search ${JSON.stringify(str(p.pattern ?? p.query))}` }
+  // Claude Code loading deferred tool definitions; not a search the user asked for.
+  else if (name === 'ToolSearch') { title = 'Load tools' }
+  else if (['Agent', 'Task'].includes(name)) { kind = 'task'; title = str(p.description) || 'Run sub-agent' }
+  else if (['WebSearch', 'WebFetch'].includes(name)) { kind = 'web'; title = `${name === 'WebSearch' ? 'Search web' : 'Fetch'} ${str(p.query ?? p.url)}` }
+  else if (name.startsWith('mcp__engine__')) {
+    kind = 'engine'
+    const action = name.slice('mcp__engine__'.length)
+    const labels: Record<string, string> = { describe_scene: 'Describe scene', get_entities: 'Get entities', create_entity: `Create entity ${JSON.stringify(p.name ?? p.preset ?? '')}`, update_entity: `Update entity ${JSON.stringify(p.id ?? '')}`, delete_entities: 'Delete entities', set_environment: 'Set environment', select_entities: 'Select entities', capture_viewport: 'Capture viewport' }
+    title = labels[action] ?? action
+  }
+  return { kind, title: title.replace(/[\r\n\t]+/g, ' ').slice(0, 180) }
+}
+
+export function plainToolOutput(content: unknown): string {
+  const render = (v: unknown): string => {
+    if (typeof v === 'string') return v
+    if (Array.isArray(v)) return v.map(render).join('\n')
+    const p = object(v)
+    if (p.type === 'image' || p.type === 'image_url') return '[image]'
+    if (typeof p.text === 'string') return p.text
+    if ('content' in p) return render(p.content)
+    return v == null ? '' : JSON.stringify(v)
+  }
+  const text = render(content).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '')
+  return text.length > 4000 ? text.slice(0, 3999) + '…' : text
+}
+
+interface PendingTool { id: string; name: string; input: unknown; json: string }
+export interface MappingState {
+  threadId: string
+  turnId: string
+  cwd: string
+  messageId: string
+  streamed: Set<string>
+  started: Set<string>
+  finished: Set<string>
+  tools: Map<number, PendingTool>
+}
+export function createMappingState(threadId: string, turnId: string, cwd: string): MappingState {
+  return { threadId, turnId, cwd, messageId: turnId, streamed: new Set(), started: new Set(), finished: new Set(), tools: new Map() }
+}
+
+/** Pure reducer: no I/O or mutation of the caller's state/message. Message id
+ * plus block index is stable across deltas and unique across API requests. */
+export function mapMessage(previous: MappingState, message: SDKMessage): { state: MappingState; events: AgentEvent[] } {
+  const state: MappingState = { ...previous,
+    streamed: new Set(previous.streamed), started: new Set(previous.started), finished: new Set(previous.finished),
+    tools: new Map([...previous.tools].map(([index, tool]) => [index, { ...tool }])),
+  }
+  const events: AgentEvent[] = []
+  const push = (event: EventPayload) => events.push({ ...event, threadId: state.threadId })
+  const startTool = (id: string, name: string, input: unknown) => {
+    if (state.started.has(id)) return
+    state.started.add(id)
+    push({ type: 'tool-started', toolCallId: id, name, ...toolLabel(name, input, state.cwd), input })
+  }
+  if ('parent_tool_use_id' in message && message.parent_tool_use_id) return { state, events }
+  if (message.type === 'system' && message.subtype === 'init') {
+    push({ type: 'session', sessionId: message.session_id, model: message.model })
+  } else if (message.type === 'stream_event') {
+    const e = message.event
+    if (e.type === 'message_start') { state.messageId = e.message.id; state.tools.clear() }
+    else if (e.type === 'content_block_start') {
+      const b = e.content_block
+      if (b.type === 'tool_use') state.tools.set(e.index, { id: b.id, name: b.name, input: b.input, json: '' })
+      if (b.type === 'text' || b.type === 'thinking') {
+        state.streamed.add(state.messageId)
+        const text = b.type === 'text' ? b.text : b.thinking
+        if (text) push({ type: b.type === 'text' ? 'text-delta' : 'thinking-delta', blockId: `${state.turnId}:${state.messageId}:${e.index}`, text })
+      }
+    } else if (e.type === 'content_block_delta') {
+      const d = e.delta
+      if (d.type === 'text_delta' || d.type === 'thinking_delta') {
+        state.streamed.add(state.messageId)
+        const text = d.type === 'text_delta' ? d.text : d.thinking
+        if (text) push({ type: d.type === 'text_delta' ? 'text-delta' : 'thinking-delta', blockId: `${state.turnId}:${state.messageId}:${e.index}`, text })
+      } else if (d.type === 'input_json_delta') {
+        const tool = state.tools.get(e.index)
+        if (tool) tool.json += d.partial_json
+      }
+    } else if (e.type === 'content_block_stop') {
+      const tool = state.tools.get(e.index)
+      if (tool) {
+        let input = tool.input
+        try { if (tool.json) input = JSON.parse(tool.json) } catch { /* retain original */ }
+        startTool(tool.id, tool.name, input)
+        state.tools.delete(e.index)
+      }
+    }
+  } else if (message.type === 'assistant') {
+    message.message.content.forEach((b, index) => {
+      if (b.type === 'tool_use') startTool(b.id, b.name, b.input)
+      if (!state.streamed.has(message.message.id) && (b.type === 'text' || b.type === 'thinking')) {
+        const text = b.type === 'text' ? b.text : b.thinking
+        if (text) push({ type: b.type === 'text' ? 'text-delta' : 'thinking-delta', blockId: `${state.turnId}:${message.uuid}:${index}`, text })
+      }
+    })
+  } else if (message.type === 'user' && Array.isArray(message.message.content)) {
+    for (const b of message.message.content) {
+      if (b.type === 'tool_result' && state.started.has(b.tool_use_id) && !state.finished.has(b.tool_use_id)) {
+        state.finished.add(b.tool_use_id)
+        push({ type: 'tool-finished', toolCallId: b.tool_use_id, ok: !b.is_error, output: plainToolOutput(b.content) })
+      }
+    }
+  }
+  return { state, events }
+}
+
+export interface UsageTotals { input: number; output: number; cost: number }
+export function resultTotals(result: SDKResultMessage): UsageTotals {
+  const models = Object.values(result.modelUsage)
+  return { input: models.length ? models.reduce((n, m) => n + m.inputTokens + m.cacheReadInputTokens + m.cacheCreationInputTokens, 0) : result.usage.input_tokens + (result.usage.cache_read_input_tokens ?? 0) + (result.usage.cache_creation_input_tokens ?? 0),
+    output: models.length ? models.reduce((n, m) => n + m.outputTokens, 0) : result.usage.output_tokens,
+    cost: result.total_cost_usd }
+}
+export function turnUsage(result: SDKResultMessage, previous: UsageTotals): AgentUsage {
+  const total = resultTotals(result)
+  // CLI modelUsage and cost may include the resumed transcript's totals.
+  const delta = (a: number, b: number) => a >= b ? a - b : a
+  return { inputTokens: delta(total.input, previous.input), outputTokens: delta(total.output, previous.output), costUsd: delta(total.cost, previous.cost), durationMs: result.duration_ms }
+}
+
+export function userPrompt(request: AgentSendRequest): string {
+  if (!request.context) return request.text
+  return `<editor-context>\n${JSON.stringify({ scenePath: request.context.scenePath, selection: request.context.selection }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
+}
+export function friendlyError(error: unknown): string {
+  const text = (error instanceof Error ? error.message : String(error)).slice(0, 1800)
+  if (/authenticat|not logged|sign.in|oauth|invalid.*token/i.test(text)) return `Open a terminal, run \`claude\`, and sign in. ${text}`
+  if (/rate.limit|usage.limit|hit your limit|out.of.credits|quota|overloaded|billing/i.test(text)) return `Claude Code usage is currently limited. ${text}`
+  return `Claude Code could not complete this turn. ${text}`
+}

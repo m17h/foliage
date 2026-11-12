@@ -1,0 +1,115 @@
+/**
+ * Visual identity of an entity (icon, tint, short type label), derived from
+ * its components. Shared by the hierarchy rows and the inspector header.
+ */
+import {
+  Box,
+  Circle,
+  Cone,
+  Cylinder,
+  Lightbulb,
+  Move3d,
+  Pill,
+  Puzzle,
+  Spotlight,
+  Square,
+  Sun,
+  SunDim,
+  Torus,
+  Video,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import type { Components, Entity, LightKind, MeshShape } from '@shared/scene'
+import { BUILTIN_COMPONENT_KEYS } from '@shared/scene'
+import type { EntityPreset } from '@shared/scene-ops'
+
+export const MESH_ICONS: Record<MeshShape, LucideIcon> = {
+  box: Box,
+  sphere: Circle,
+  plane: Square,
+  cylinder: Cylinder,
+  cone: Cone,
+  capsule: Pill,
+  torus: Torus,
+}
+
+export const LIGHT_ICONS: Record<LightKind, LucideIcon> = {
+  directional: Sun,
+  point: Lightbulb,
+  spot: Spotlight,
+  ambient: SunDim,
+}
+
+export const CAMERA_ICON = Video
+export const EMPTY_ICON = Move3d
+export const CUSTOM_ICON = Puzzle
+
+/** Icon tints (token classes only). */
+export const TONE = {
+  mesh: 'text-fg-muted',
+  light: 'text-warning',
+  camera: 'text-info',
+  empty: 'text-fg-subtle',
+  custom: 'text-fg-subtle',
+} as const
+
+export interface EntityVisual {
+  icon: LucideIcon
+  tone: string
+  /** Short type label, e.g. "Box mesh", "Point light". */
+  label: string
+}
+
+const MESH_LABEL: Record<MeshShape, string> = {
+  box: 'Box',
+  sphere: 'Sphere',
+  plane: 'Plane',
+  cylinder: 'Cylinder',
+  cone: 'Cone',
+  capsule: 'Capsule',
+  torus: 'Torus',
+}
+
+const LIGHT_LABEL: Record<LightKind, string> = {
+  directional: 'Directional light',
+  point: 'Point light',
+  spot: 'Spot light',
+  ambient: 'Ambient light',
+}
+
+/** Camera wins over light wins over mesh, mirroring how prominent each is in the scene. */
+export function entityVisual(entity: Entity): EntityVisual {
+  return componentsVisual(entity.components)
+}
+
+export function componentsVisual(components: Components): EntityVisual {
+  const { camera, light, mesh } = components
+  if (camera) return { icon: CAMERA_ICON, tone: TONE.camera, label: 'Camera' }
+  if (light) return { icon: LIGHT_ICONS[light.kind] ?? Lightbulb, tone: TONE.light, label: LIGHT_LABEL[light.kind] ?? 'Light' }
+  if (mesh) return { icon: MESH_ICONS[mesh.shape] ?? Box, tone: TONE.mesh, label: `${MESH_LABEL[mesh.shape] ?? 'Mesh'} mesh` }
+  const custom = Object.keys(components).some((key) => !(BUILTIN_COMPONENT_KEYS as readonly string[]).includes(key))
+  if (custom) return { icon: CUSTOM_ICON, tone: TONE.custom, label: 'Entity' }
+  return { icon: EMPTY_ICON, tone: TONE.empty, label: 'Empty' }
+}
+
+/** Entity presets grouped the way the Add menus show them. */
+export const PRESET_GROUPS: ReadonlyArray<{ label: string | null; items: ReadonlyArray<{ preset: EntityPreset; icon: LucideIcon; tone: string }> }> = [
+  { label: null, items: [{ preset: 'empty', icon: EMPTY_ICON, tone: TONE.empty }] },
+  {
+    label: 'Meshes',
+    items: (['box', 'sphere', 'plane', 'cylinder', 'cone', 'capsule', 'torus'] as const).map((shape) => ({
+      preset: shape,
+      icon: MESH_ICONS[shape],
+      tone: TONE.mesh,
+    })),
+  },
+  {
+    label: 'Lights',
+    items: [
+      { preset: 'directional-light', icon: LIGHT_ICONS.directional, tone: TONE.light },
+      { preset: 'point-light', icon: LIGHT_ICONS.point, tone: TONE.light },
+      { preset: 'spot-light', icon: LIGHT_ICONS.spot, tone: TONE.light },
+    ],
+  },
+  { label: null, items: [{ preset: 'camera', icon: CAMERA_ICON, tone: TONE.camera }] },
+]

@@ -1,0 +1,274 @@
+/**
+ * Screen-space selection and hover outlines.
+ *
+ * 1. A multisampled mask target is filled with:
+ *      depth  the depth of the whole scene (prepass, no color)
+ *      R      selected meshes where visible (depth-tested against the prepass)
+ *      G      selected meshes everywhere (silhouette, no depth test)
+ *      B / A  the same two channels for the hovered entity
+ *    Channels are combined with MAX blending; multisampling gives fractional
+ *    edge coverage, which keeps the inner edge of the outline anti-aliased.
+ * 2. A full-screen pass dilates the silhouettes by a constant pixel width
+ *    (distance-weighted, so the outer edge is anti-aliased too) and draws
+ *    the outline only outside the silhouette. Segments next to occluded parts
+ *    of the object are drawn with a dimmer style.
+ *
+ * Both passes are scissored to the screen-space bounds of the highlighted
+ * meshes, so a small selection costs little.
+ */
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  CustomBlending,
+  Mesh,
+  MeshBasicMaterial,
+  MaxEquation,
+  NoBlending,
+  OneFactor,
+  OrthographicCamera,
+  RGBAFormat,
+  Scene,
+  ShaderMaterial,
+  UnsignedByteType,
+  WebGLRenderTarget,
+  type Camera,
+  type WebGLRenderer,
+} from 'three'
+import { LAYER_HOVER, LAYER_SCENE, LAYER_SELECTED, THEME, hexToRgb } from './constants'
+
+function maskMaterial(r: number, g: number, b: number, a: number, depthTest: boolean): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({
+    color: new Color(r, g, b),
+    opacity: a,
+    depthTest,
+    depthWrite: false,
+    toneMapped: false,
+  })
+  material.blending = CustomBlending
+  material.blendEquation = MaxEquation
+  material.blendEquationAlpha = MaxEquation
+  material.blendSrc = OneFactor
+  material.blendDst = OneFactor
+  material.blendSrcAlpha = OneFactor
+  material.blendDstAlpha = OneFactor
+  return material
+}
+
+const compositeVertex = /* glsl */ `
+  void main() {
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`
+
+const compositeFragment = /* glsl */ `
+  uniform sampler2D tMask;
+  uniform vec3 uSelectColor;
+  uniform vec3 uHoverColor;
+  uniform float uSelectWidth;
+  uniform float uGapWidth;
+  uniform vec3 uGapColor;
+  uniform float uHoverWidth;
+  uniform float uOccludedAlpha;
+  uniform float uHoverAlpha;
+  const int MAX_R = 7;
+
+  void main() {
+    ivec2 size = textureSize(tMask, 0);
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec4 center = texelFetch(tMask, clamp(p, ivec2(0), size - 1), 0);
+    if (center.g >= 0.999 && center.a >= 0.999) discard;
+
+    // A thin dark band separates the silhouette from the accent stroke so the
+    // outline reads even on objects that share the accent color.
+    float rg = uGapWidth + 0.5;
+    float rs = uGapWidth + uSelectWidth + 0.5;
+    float rh = uHoverWidth + 0.5;
+    float rMax = max(rs, rh);
+    int R = int(ceil(rMax));
+
+    float selVis = 0.0;
+    float selAll = 0.0;
+    float gapVis = 0.0;
+    float gapAll = 0.0;
+    float hovVis = 0.0;
+    for (int y = -MAX_R; y <= MAX_R; y++) {
+      if (y < -R || y > R) continue;
+      for (int x = -MAX_R; x <= MAX_R; x++) {
+        if (x < -R || x > R) continue;
+        float d = length(vec2(float(x), float(y)));
+        if (d > rMax) continue;
+        vec4 m = texelFetch(tMask, clamp(p + ivec2(x, y), ivec2(0), size - 1), 0);
+        float ws = clamp(rs - d, 0.0, 1.0);
+        float wg = clamp(rg - d, 0.0, 1.0);
+        float wh = clamp(rh - d, 0.0, 1.0);
+        selVis = max(selVis, m.r * ws);
+        selAll = max(selAll, m.g * ws);
+        gapVis = max(gapVis, m.r * wg);
+        gapAll = max(gapAll, m.g * wg);
+        hovVis = max(hovVis, m.b * wh);
+      }
+    }
+
+    float outsideSel = 1.0 - center.g;
+    float sel = max(selVis, selAll * uOccludedAlpha) * outsideSel;
+    float gap = max(gapVis, gapAll * uOccludedAlpha) * outsideSel;
+    vec3 selColor = mix(uSelectColor, uGapColor, sel > 0.0 ? clamp(gap / sel, 0.0, 1.0) : 0.0);
+    float hov = hovVis * (1.0 - center.a) * (1.0 - center.g) * uHoverAlpha;
+    float alpha = sel + hov * (1.0 - sel);
+    if (alpha < 0.003) discard;
+    vec3 color = (selColor * sel + uHoverColor * hov * (1.0 - sel)) / alpha;
+    gl_FragColor = vec4(color, alpha);
+  }
+`
+
+export interface ScissorRect {
+  /** Device pixels, lower-left origin. */
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export class OutlinePass {
+  private readonly target: WebGLRenderTarget
+  private readonly depthMaterial = new MeshBasicMaterial({ colorWrite: false })
+  private readonly selectVisible = maskMaterial(1, 0, 0, 0, true)
+  private readonly selectAll = maskMaterial(0, 1, 0, 0, false)
+  private readonly hoverVisible = maskMaterial(0, 0, 1, 0, true)
+  private readonly hoverAll = maskMaterial(0, 0, 0, 1, false)
+  private readonly composite: ShaderMaterial
+  private readonly quadScene = new Scene()
+  private readonly quadCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  private readonly clearColor = new Color()
+
+  /** Outline widths in CSS pixels. */
+  selectWidth = 2
+  gapWidth = 1
+  hoverWidth = 1
+
+  constructor() {
+    this.target = new WebGLRenderTarget(1, 1, {
+      samples: 4,
+      format: RGBAFormat,
+      type: UnsignedByteType,
+      depthBuffer: true,
+      stencilBuffer: false,
+      generateMipmaps: false,
+    })
+    this.depthMaterial.blending = NoBlending
+
+    this.composite = new ShaderMaterial({
+      vertexShader: compositeVertex,
+      fragmentShader: compositeFragment,
+      uniforms: {
+        tMask: { value: this.target.texture },
+        uSelectColor: { value: hexToRgb(THEME.accent) },
+        uHoverColor: { value: hexToRgb('#b4bbff') },
+        uSelectWidth: { value: 2 },
+        uGapWidth: { value: 1 },
+        uGapColor: { value: hexToRgb('#0b0c10') },
+        uHoverWidth: { value: 1 },
+        uOccludedAlpha: { value: 0.38 },
+        uHoverAlpha: { value: 0.55 },
+      },
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    })
+    const geometry = new BufferGeometry()
+    // One triangle covering the screen.
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))
+    const quad = new Mesh(geometry, this.composite)
+    quad.frustumCulled = false
+    this.quadScene.add(quad)
+  }
+
+  /** Extra pixels (device) the outline extends beyond the silhouette. */
+  reach(pixelRatio: number): number {
+    return Math.ceil(Math.max(this.selectWidth + this.gapWidth, this.hoverWidth) * pixelRatio) + 2
+  }
+
+  setSize(width: number, height: number): void {
+    if (this.target.width !== width || this.target.height !== height) this.target.setSize(width, height)
+  }
+
+  /**
+   * Renders the mask and composites the outline over whatever is currently
+   * in the default framebuffer. `rect` limits the work (device pixels).
+   */
+  render(
+    renderer: WebGLRenderer,
+    scene: Scene,
+    camera: Camera,
+    pixelRatio: number,
+    rect: ScissorRect | null,
+  ): void {
+    const prevMask = camera.layers.mask
+    const prevOverride = scene.overrideMaterial
+    const prevAlpha = renderer.getClearAlpha()
+    renderer.getClearColor(this.clearColor)
+    const reach = this.reach(pixelRatio)
+
+    // --- mask
+    // The target's scissor is applied when it is bound, so set it first.
+    if (rect) {
+      this.target.scissor.set(rect.x - reach * 2, rect.y - reach * 2, rect.width + reach * 4, rect.height + reach * 4)
+      this.target.scissorTest = true
+    } else {
+      this.target.scissorTest = false
+    }
+    renderer.setRenderTarget(this.target)
+    renderer.setClearColor(0x000000, 0)
+    renderer.clear(true, true, false)
+
+    camera.layers.set(LAYER_SCENE)
+    scene.overrideMaterial = this.depthMaterial
+    renderer.render(scene, camera)
+
+    camera.layers.set(LAYER_SELECTED)
+    scene.overrideMaterial = this.selectVisible
+    renderer.render(scene, camera)
+    scene.overrideMaterial = this.selectAll
+    renderer.render(scene, camera)
+
+    camera.layers.set(LAYER_HOVER)
+    scene.overrideMaterial = this.hoverVisible
+    renderer.render(scene, camera)
+    scene.overrideMaterial = this.hoverAll
+    renderer.render(scene, camera)
+
+    scene.overrideMaterial = prevOverride
+    camera.layers.mask = prevMask
+    renderer.setClearColor(this.clearColor, prevAlpha)
+    renderer.setRenderTarget(null)
+
+    // --- composite
+    const u = this.composite.uniforms
+    u.uSelectWidth!.value = this.selectWidth * pixelRatio
+    u.uGapWidth!.value = this.gapWidth * pixelRatio
+    u.uHoverWidth!.value = this.hoverWidth * pixelRatio
+    if (rect) {
+      renderer.setScissor(
+        (rect.x - reach) / pixelRatio,
+        (rect.y - reach) / pixelRatio,
+        (rect.width + reach * 2) / pixelRatio,
+        (rect.height + reach * 2) / pixelRatio,
+      )
+      renderer.setScissorTest(true)
+    }
+    renderer.render(this.quadScene, this.quadCamera)
+    if (rect) renderer.setScissorTest(false)
+  }
+
+  dispose(): void {
+    this.target.dispose()
+    this.depthMaterial.dispose()
+    this.selectVisible.dispose()
+    this.selectAll.dispose()
+    this.hoverVisible.dispose()
+    this.hoverAll.dispose()
+    this.composite.dispose()
+    for (const child of this.quadScene.children) (child as Mesh).geometry.dispose()
+  }
+}

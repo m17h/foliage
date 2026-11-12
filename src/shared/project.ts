@@ -1,0 +1,77 @@
+/**
+ * Project model shared by the main process and the renderer.
+ *
+ * A project is a plain folder. It is identified by a manifest file at its
+ * root; everything else (scenes, assets, game code in any language) lives
+ * alongside it as ordinary files that agents can read and edit.
+ */
+import { z } from 'zod'
+import type { SceneDoc } from './scene'
+
+export const PROJECT_FORMAT = 'agentic.project'
+export const PROJECT_VERSION = 1
+export const PROJECT_MANIFEST_FILE = 'agentic.project.json'
+
+export const ProjectManifestSchema = z.object({
+  format: z.literal(PROJECT_FORMAT).default(PROJECT_FORMAT),
+  version: z.literal(PROJECT_VERSION).default(PROJECT_VERSION),
+  name: z.string().min(1),
+  /** Project-relative path (forward slashes) of the scene opened by default. */
+  mainScene: z.string().min(1).default('scenes/main.scene.json'),
+})
+export type ProjectManifest = z.infer<typeof ProjectManifestSchema>
+
+export interface ProjectInfo {
+  /** Absolute path of the project folder. */
+  path: string
+  name: string
+  manifest: ProjectManifest
+}
+
+export interface RecentProject {
+  path: string
+  name: string
+  /** Epoch milliseconds. */
+  lastOpened: number
+  /** False when the folder (or its manifest) no longer exists. */
+  exists: boolean
+}
+
+export const PROJECT_TEMPLATES = ['starter-3d', 'empty'] as const
+export type ProjectTemplate = (typeof PROJECT_TEMPLATES)[number]
+
+export interface CreateProjectOptions {
+  name: string
+  /** Absolute path of the folder the project folder is created in. */
+  parentDir: string
+  template: ProjectTemplate
+}
+
+export interface FileNode {
+  name: string
+  /** Project-relative path with forward slashes. */
+  path: string
+  kind: 'file' | 'directory'
+  /** Lower-case extension without the dot ("png"); empty for directories. */
+  ext: string
+  /** Bytes; 0 for directories. */
+  size: number
+  /** Present for directories. Directories first, then files, both A-Z. */
+  children?: FileNode[]
+}
+
+export type SceneReadResult =
+  /** `text` is the exact file content the document was parsed from. */
+  | { ok: true; doc: SceneDoc; text: string }
+  /** `text` is null when the file could not be read at all. */
+  | { ok: false; error: string; text: string | null }
+
+export interface FileChangeEvent {
+  /** Project-relative path with forward slashes. */
+  path: string
+  kind: 'added' | 'changed' | 'removed'
+  isDirectory: boolean
+}
+
+/** Result type for operations that can fail with a user-presentable message. */
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string }

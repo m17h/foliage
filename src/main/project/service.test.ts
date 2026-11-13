@@ -9,9 +9,9 @@ import { createEmptyScene, serializeScene } from '@shared/scene'
 import { PROJECT_MANIFEST_FILE, PROJECT_TEMPLATES } from '@shared/project'
 import { ENGINE_GUIDE_FILE, buildEngineGuideFile } from '@shared/agent-guide'
 
-const mocks = vi.hoisted(() => ({ userData: '', emit: vi.fn() }))
+const mocks = vi.hoisted(() => ({ userData: '', documents: '', emit: vi.fn() }))
 vi.mock('electron', () => ({
-  app: { getPath: () => mocks.userData },
+  app: { getPath: (name: string) => (name === 'documents' ? mocks.documents : mocks.userData) },
   dialog: {},
   shell: { openPath: vi.fn(), showItemInFolder: vi.fn() },
 }))
@@ -27,7 +27,7 @@ vi.mock('node:fs/promises', async (original) => {
 import { watch } from 'chokidar'
 import { rename } from 'node:fs/promises'
 import { setCurrentProject } from './state'
-import { closeProject, createProject, listFiles, listRecent, openProject, readScene, removeRecent, writeProjectFile } from './service'
+import { closeProject, copyDemo, createProject, findDemoCopy, getDemosDir, listFiles, listRecent, materializeProject, openProject, readScene, removeRecent, writeProjectFile } from './service'
 
 let workspace: string
 let root: string
@@ -45,6 +45,7 @@ beforeEach(async () => {
   workspace = await mkdtemp(join(tmpdir(), 'age-hardening-'))
   root = join(workspace, 'project')
   mocks.userData = join(workspace, 'userData')
+  mocks.documents = join(workspace, 'Documents')
   await project(root)
   useRoot()
 })
@@ -114,26 +115,34 @@ describe('atomic writes', () => {
 
 describe('create validation and recents', () => {
   it.each(['CON', 'nul.txt', 'COM1', 'LPT9.game', 'COM\u00b9', 'name.', 'name ', '..', '.', 'a/b', 'x'.repeat(256)])('rejects unsafe project name %s', async (name) => {
-    expect((await createProject({ name, parentDir: workspace, template: 'empty' })).ok).toBe(false)
+    expect((await createProject({ name, parentDir: workspace, template: '3d' })).ok).toBe(false)
   })
   it('rejects overly long paths and invalid templates', async () => {
-    expect((await createProject({ name: 'x'.repeat(240), parentDir: workspace, template: 'empty' })).ok).toBe(false)
+    expect((await createProject({ name: 'x'.repeat(240), parentDir: workspace, template: '3d' })).ok).toBe(false)
     expect((await createProject({ name: 'valid', parentDir: workspace, template: 'other' as never })).ok).toBe(false)
   })
   it('creates a valid project and persists bounded recents', async () => {
-    const result = await createProject({ name: 'Created', parentDir: workspace, template: 'empty' })
+    const result = await createProject({ name: 'Created', parentDir: workspace, template: '3d' })
     expect(result.ok).toBe(true)
     expect((await listRecent()).map((r) => r.name)).toEqual(['Created'])
     expect((await readScene('scenes/main.scene.json')).ok).toBe(true)
     await removeRecent(join(workspace, 'Created'))
     expect(await listRecent()).toEqual([])
   })
-  it.each(PROJECT_TEMPLATES)('creates a project from the %s template, including binary assets', async (template) => {
+  it.each(PROJECT_TEMPLATES)('creates a bare project from the %s template', async (template) => {
     const result = await createProject({ name: `From ${template}`, parentDir: workspace, template })
     expect(result.ok).toBe(true)
     expect((await readScene('scenes/main.scene.json')).ok).toBe(true)
-    if (template !== 'starter-2d') return
-    const assets = join(workspace, `From ${template}`, 'assets')
+    const folder = join(workspace, `From ${template}`)
+    // Bare: empty behaviors/ and assets/ folders, no plan board.
+    expect(await readdir(join(folder, 'behaviors'))).toEqual(['.gitkeep'])
+    expect(await readdir(join(folder, 'assets'))).toEqual(['.gitkeep'])
+    expect(await readdir(folder)).not.toContain('boards')
+  })
+  it('copies the 2D demo, including binary assets', async () => {
+    const result = await copyDemo('lantern-hollow', { name: 'Lantern', parentDir: workspace })
+    expect(result.ok).toBe(true)
+    const assets = join(workspace, 'Lantern', 'assets')
     const images = (await readdir(assets, { recursive: true })).filter((file) => file.endsWith('.png'))
     expect(images.length).toBeGreaterThan(0)
     for (const image of images) {
@@ -174,6 +183,39 @@ describe('create validation and recents', () => {
     await Promise.all(records.map((r) => removeRecent(r.path)))
     expect(await listRecent()).toEqual([])
     expect(JSON.parse(await readFile(join(mocks.userData, 'recent-projects.json'), 'utf8'))).toEqual([])
+  })
+})
+
+describe('demo copies', () => {
+  it('copies a demo into the Demos folder, never into an existing folder, and remembers the latest copy', async () => {
+    expect(await findDemoCopy('ring-runner')).toBeNull()
+    const first = await copyDemo('ring-runner')
+    expect(first.ok && first.value.path).toBe(join(mocks.documents, 'Agentic Projects', 'Demos', 'Ring Runner'))
+    expect(first.ok && first.value.name).toBe('Ring Runner')
+    expect(await findDemoCopy('ring-runner')).toEqual({ path: join(getDemosDir(), 'Ring Runner'), name: 'Ring Runner' })
+    expect(await findDemoCopy('lantern-hollow')).toBeNull()
+    // The user's edits stay: a fresh copy goes next to it.
+    await writeFile(join(getDemosDir(), 'Ring Runner', 'notes.txt'), 'mine')
+    await mkdir(join(getDemosDir(), 'Ring Runner 2'))
+    await writeFile(join(getDemosDir(), 'Ring Runner 2', 'other.txt'), 'not a project')
+    const second = await copyDemo('ring-runner')
+    expect(second.ok && second.value.name).toBe('Ring Runner 3')
+    expect(await readFile(join(getDemosDir(), 'Ring Runner', 'notes.txt'), 'utf8')).toBe('mine')
+    expect(await readdir(join(getDemosDir(), 'Ring Runner 2'))).toEqual(['other.txt'])
+    expect((await findDemoCopy('ring-runner'))?.name).toBe('Ring Runner 3')
+    expect((await listRecent()).map((r) => r.name)).toEqual(['Ring Runner 3', 'Ring Runner'])
+    // A copy the user deleted is not offered; the default-place copy is.
+    await rm(join(getDemosDir(), 'Ring Runner 3'), { recursive: true })
+    expect((await findDemoCopy('ring-runner'))?.name).toBe('Ring Runner')
+  })
+  it('rejects unknown demos and unsafe file paths', async () => {
+    expect((await copyDemo('other' as never)).ok).toBe(false)
+    expect(await findDemoCopy('other' as never)).toBeNull()
+    for (const path of ['../escape.txt', '/abs.txt', 'C:/x.txt', 'a/../../b.txt', 'a\b.txt', 'a//b.txt']) {
+      const result = await materializeProject({ name: 'Unsafe', parentDir: workspace }, () => new Map([[path, 'x']]))
+      expect(result.ok, path).toBe(false)
+    }
+    expect(await readdir(workspace)).not.toContain('escape.txt')
   })
 })
 

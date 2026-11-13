@@ -9,11 +9,13 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
-import { MousePointerClick, Pause } from 'lucide-react'
+import { MousePointerClick, Pause, SquareDashed } from 'lucide-react'
 import { ICON_STROKE, Kbd, Spinner } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { GameView } from '@/play'
 import { usePlayStore } from '@/store/play'
+import { useSceneStore } from '@/store/scene'
+import { isEmptyWorld } from '@shared/scene-ops'
 import { shortcutOf } from './commands'
 import { PanelBoundary } from './PanelBoundary'
 
@@ -73,6 +75,7 @@ export function PlayLayer() {
   const ref = useRef<HTMLDivElement>(null)
   const active = status !== 'stopped'
   const focused = useFocusWithin(ref, active)
+  const empty = useSceneStore((s) => isEmptyWorld(s.doc))
   if (!active) return null
 
   const starting = status === 'starting'
@@ -114,6 +117,11 @@ export function PlayLayer() {
       <Hint show={status === 'playing' && pointerLocked} placement="top">
         <Kbd keys="Esc" />
         releases the mouse
+      </Hint>
+      {/* A bare project plays fine but shows only its background: say why. */}
+      <Hint show={empty && status === 'playing'} placement="center">
+        <SquareDashed size={13} strokeWidth={ICON_STROKE} aria-hidden className="text-fg-subtle" />
+        Nothing in your world yet: stop the game and add something to see it here
       </Hint>
       <Hint show={paused} placement="center">
         <Pause size={12} strokeWidth={ICON_STROKE} fill="currentColor" aria-hidden className="text-warning" />

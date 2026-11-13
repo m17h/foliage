@@ -1,0 +1,65 @@
+/**
+ * What a brand-new world shows before anything is in it: a calm cue over the
+ * viewport pointing at the three ways to start (Add, your own images, the AI).
+ * It goes away as soon as the scene has something besides cameras and lights.
+ */
+import { Image, Plus, Sparkles } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ICON_STROKE } from '@/components/ui'
+import { isEmptyWorld } from '@shared/scene-ops'
+import { usePlayStore } from '@/store/play'
+import { useSceneStore } from '@/store/scene'
+import { importWithPicker } from '@/panels/assets/import'
+import { focusAgentInput } from './commands'
+
+function Row({ icon, children }: { icon: typeof Plus; children: ReactNode }) {
+  const Icon = icon
+  return (
+    <li className="flex items-center gap-2.5">
+      <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-line bg-raised text-fg-subtle" aria-hidden>
+        <Icon size={12} strokeWidth={ICON_STROKE} />
+      </span>
+      <span className="min-w-0">{children}</span>
+    </li>
+  )
+}
+
+export function EmptyWorldCue() {
+  const empty = useSceneStore((s) => isEmptyWorld(s.doc))
+  const flat = useSceneStore((s) => s.doc?.mode === '2d')
+  const playing = usePlayStore((s) => s.status !== 'stopped')
+  if (!empty || playing) return null
+  return (
+    // Never in the way: only the AI button takes the pointer, the viewport still orbits and pans underneath.
+    <div className="pointer-events-none absolute inset-x-0 bottom-6 z-[5] flex justify-center px-4" data-testid="empty-world-cue">
+      <div className="flex max-w-full flex-col gap-2.5 rounded-lg border border-line-strong bg-overlay/90 px-4 py-3 shadow-popover backdrop-blur-sm">
+        <p className="text-sm font-medium text-fg">Your {flat ? '2D' : '3D'} world is empty</p>
+        <ul className="flex flex-col gap-1.5 text-xs text-fg-muted">
+          <Row icon={Plus}>
+            <span className="font-medium text-fg">Add</span> shapes, sprites and lights from the toolbar
+          </Row>
+          <Row icon={Image}>
+            <button
+              type="button"
+              className="pointer-events-auto rounded-sm font-medium text-accent-hover underline-offset-2 transition-colors hover:text-fg hover:underline"
+              onClick={() => void importWithPicker('')}
+            >
+              Import your images
+            </button>{' '}
+            or drag them in from your files
+          </Row>
+          <Row icon={Sparkles}>
+            <button
+              type="button"
+              className="pointer-events-auto rounded-sm font-medium text-accent-hover underline-offset-2 transition-colors hover:text-fg hover:underline"
+              onClick={focusAgentInput}
+            >
+              Ask the AI
+            </button>{' '}
+            to build something for you
+          </Row>
+        </ul>
+      </div>
+    </div>
+  )
+}

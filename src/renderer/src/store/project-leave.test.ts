@@ -48,7 +48,7 @@ describe('leaving a project with unsaved work', () => {
     await vi.waitFor(() => expect(sheet.confirm).toHaveBeenCalledOnce())
     sheet.answer(false)
     expect(await opening).toBe(false)
-    const creating = projects.projectStore.getState().create({ name: 'New', parentDir: 'C:/', template: 'empty' })
+    const creating = projects.projectStore.getState().create({ name: 'New', parentDir: 'C:/', template: '3d' })
     await vi.waitFor(() => expect(sheet.confirm).toHaveBeenCalledTimes(2))
     sheet.answer(false)
     expect(await creating).toBe(false)

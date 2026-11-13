@@ -26,6 +26,7 @@ import { useEditorStore } from '@/store/editor'
 import { Viewport } from '@/viewport/Viewport'
 import { BottomDock } from './BottomDock'
 import { CoverScreen, useScreenLifecycle } from './CoverScreen'
+import { EmptyWorldCue } from './EmptyWorld'
 import {
   DOCK_SPECS,
   VIEWPORT_MIN_HEIGHT,
@@ -196,6 +197,7 @@ function ViewportArea() {
         <PanelBoundary name="Viewport">
           <Viewport />
         </PanelBoundary>
+        <EmptyWorldCue />
         <PlayLayer />
       </div>
     </div>

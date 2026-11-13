@@ -9,12 +9,14 @@ import type {
   AgentProviderStatus,
   AgentSendRequest,
 } from './agent'
+import type { DemoCopy, DemoId } from './demos'
 import type { EngineRpcRequest, EngineRpcResponse } from './engine-rpc'
 import type { BuildResult } from './play'
 import type {
   CreateProjectOptions,
   FileChangeEvent,
   FileNode,
+  ImportResult,
   ProjectInfo,
   RecentProject,
   Result,
@@ -60,6 +62,10 @@ export interface IpcInvokeMap {
   /** Default parent folder suggested for new projects. */
   'project:getDefaultParentDir': { args: []; result: string }
   'project:create': { args: [options: CreateProjectOptions]; result: Result<ProjectInfo> }
+  /** The copy of a demo made last time, if it still exists; null when there is none. */
+  'project:findDemoCopy': { args: [demo: DemoId]; result: DemoCopy | null }
+  /** Copies a demo into a new folder (never an existing one) under the default projects folder and opens it. */
+  'project:copyDemo': { args: [demo: DemoId]; result: Result<ProjectInfo> }
   /** Opens the project at `path` and makes it current. */
   'project:open': { args: [path: string]; result: Result<ProjectInfo> }
   'project:close': { args: []; result: void }
@@ -73,6 +79,14 @@ export interface IpcInvokeMap {
   'project:reveal': { args: [relativePath?: string]; result: void }
   /** Moves a project file (not a folder) to the system trash, so the user can still get it back. */
   'project:trashFile': { args: [relativePath: string]; result: Result<null> }
+  /** Shows the system file picker (several files). Resolves the chosen absolute paths; empty when cancelled. */
+  'project:pickFilesToImport': { args: []; result: string[] }
+  /**
+   * Copies files from this computer (absolute paths, from the picker or a drop)
+   * into a project folder: never overwriting, files already in the project are
+   * not copied again. Reports each file.
+   */
+  'project:importFiles': { args: [paths: string[], folder: string]; result: Result<ImportResult> }
 
   'agent:getStatus': { args: []; result: AgentProviderStatus[] }
   /** Resolves once the turn has been accepted; progress arrives as `agent:event`. */
@@ -133,6 +147,8 @@ export const IPC_INVOKE_CHANNELS = [
   'project:pickDirectory',
   'project:getDefaultParentDir',
   'project:create',
+  'project:findDemoCopy',
+  'project:copyDemo',
   'project:open',
   'project:close',
   'project:getCurrent',
@@ -141,6 +157,8 @@ export const IPC_INVOKE_CHANNELS = [
   'project:writeFile',
   'project:reveal',
   'project:trashFile',
+  'project:pickFilesToImport',
+  'project:importFiles',
   'agent:getStatus',
   'agent:send',
   'agent:interrupt',
@@ -171,4 +189,10 @@ export interface IpcBridge {
   /** Subscribes to a push event. Returns an unsubscribe function. */
   on<C extends IpcEventChannel>(channel: C, listener: (payload: IpcEventMap[C]) => void): () => void
   send<C extends IpcSendChannel>(channel: C, payload: IpcSendMap[C]): void
+  /**
+   * The path on this computer of a file dropped from the file manager (empty
+   * for files that have none, e.g. made in the page). The sandboxed page has
+   * no `File.path`; Electron's `webUtils.getPathForFile` provides it.
+   */
+  pathForFile(file: File): string
 }

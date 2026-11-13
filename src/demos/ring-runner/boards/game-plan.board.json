@@ -2,7 +2,7 @@
   "format": "agentic.board",
   "version": 1,
   "title": "Game plan",
-  "description": "What this starter game does, and ideas for what to build next. Cards marked Built are already in the game. Select an idea and choose Build with AI to make it real.",
+  "description": "What this demo game does, and ideas for what to build next. Cards marked Built are already in the game. Select an idea and choose Build with AI to make it real.",
   "cards": [
     {
       "id": "run-and-jump",

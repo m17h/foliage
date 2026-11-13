@@ -10,9 +10,9 @@ import { DEFAULT_CONTROLS, type Action } from '@shared/controls'
 import type { Entity } from './api'
 import { defineBehavior } from './behaviors'
 import { createTestGame, type TestGame } from './testing'
-import PlayerController from '../templates/starter-3d/behaviors/PlayerController'
-import FollowCamera from '../templates/starter-3d/behaviors/FollowCamera'
-import starterScene from '../templates/starter-3d/scenes/main.scene.json'
+import PlayerController from '../demos/ring-runner/behaviors/PlayerController'
+import FollowCamera from '../demos/ring-runner/behaviors/FollowCamera'
+import demoScene from '../demos/ring-runner/scenes/main.scene.json'
 
 let t: TestGame | null = null
 afterEach(() => {
@@ -125,9 +125,9 @@ describe('input at 240 Hz', () => {
     expect(counts.fixedSteps).toBeLessThan(16)
   })
 
-  it('makes the starter character jump on a single-frame tap at any phase', async () => {
+  it('makes the demo character jump on a single-frame tap at any phase', async () => {
     for (let phase = 0; phase < 4; phase++) {
-      t = await createTestGame(starterScene, [
+      t = await createTestGame(demoScene, [
         { path: 'behaviors/PlayerController.ts', exports: { default: PlayerController } },
         { path: 'behaviors/FollowCamera.ts', exports: { default: FollowCamera } },
       ])
@@ -280,7 +280,7 @@ describe('render interpolation at 240 Hz', () => {
   })
 
   it('shows a character moved in fixedUpdate smoothly, and the camera following it in lateUpdate sees that', async () => {
-    t = await createTestGame(starterScene, [
+    t = await createTestGame(demoScene, [
       { path: 'behaviors/PlayerController.ts', exports: { default: PlayerController } },
       { path: 'behaviors/FollowCamera.ts', exports: { default: FollowCamera } },
     ])

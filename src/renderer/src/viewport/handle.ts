@@ -22,6 +22,13 @@ export interface ViewportHandle {
   arrange(direction: ArrangeDirection): void
   /** Flat 2D view: zooms so one image pixel covers one screen pixel (100%), keeping the center. */
   zoomToActualSize(): void
+  /**
+   * Adds images or sprite sheets of the project to the world as sprites,
+   * placed exactly like a drop from Assets at `at` (viewport pixels; default
+   * the middle of the view), side by side when there are several. One undo
+   * step. Resolves the new entities' ids.
+   */
+  placeAssets(paths: string[], at?: { x: number; y: number }): Promise<string[]>
 }
 
 let current: ViewportHandle | null = null

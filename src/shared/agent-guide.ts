@@ -99,8 +99,9 @@ Built-in components:
 - \`collider\`: \`shape\` (${list(COLLIDER_SHAPES)}; default auto), \`size\`,
   \`offset\` [x, y, z], \`friction\` (0.5), \`bounciness\` 0-1 (0), \`trigger\`
   (false). \`auto\` fits the entity's mesh exactly; without a mesh it is a box
-  around the sprite's frame (0.5 m deep); with neither a box of \`size\`. \`size\`: box = full width, height, depth; sphere = [diameter];
-  capsule and cylinder = [diameter, total height]. \`mesh\` = the exact
+  around the sprite's frame (0.5 m deep); with neither a box of \`size\`. \`size\` is always [x, y, z]: box = full
+  width, height, depth; sphere = diameter first; capsule and cylinder =
+  diameter, total height first. \`mesh\` = the exact
   triangles, static and kinematic bodies only. Colliders scale with the
   entity. A collider without a \`body\` is static. Triggers detect overlaps;
   nothing collides with them.
@@ -182,7 +183,10 @@ export const PROJECT_LAYOUT_GUIDE = `## Project layout
 - \`assets/\` — models, textures, audio and other source assets.
 - \`boards/\` — plan boards (\`*.board.json\`, see Plan boards).
 - Game code is TypeScript on the engine's runtime (see Game code). Helper
-  modules can live anywhere and are imported with relative paths.`
+  modules can live anywhere and are imported with relative paths.
+- A new project starts empty: the main scene holds only a camera
+  (\`main-camera\`) and a light, \`behaviors/\` and \`assets/\` are empty. Build
+  what the user asks from this reference; there is no example code to copy.`
 
 export const GAME_CODE_GUIDE = `## Game code
 
@@ -376,23 +380,47 @@ only. In 2D scenes all of this happens on the z = 0 plane (see 2D scenes).
 Characters: give the entity \`"body": { "kind": "kinematic" }\` and a solid
 collider (capsule), then \`game.physics.addCharacter(entity, { stepHeight,
 maxSlope (radians), snapToGround, pushBodies }?)\`. It handles walls, slopes,
-steps and pushing; you supply velocity and gravity:
+steps and pushing; you supply velocity and gravity. A complete player that
+runs and jumps, \`behaviors/PlayerController.ts\`:
 
 \`\`\`ts
-setup({ entity, params, game }) {
-  const character = game.physics.addCharacter(entity)
-  const velocity = new THREE.Vector3()
-  return {
-    fixedUpdate(dt) {
-      velocity.x = game.input.move.x * params.speed
-      velocity.z = -game.input.move.y * params.speed
-      // On the ground keep y at 0 (snapToGround holds it on slopes); pushing into the ground stutters.
-      if (character.grounded) velocity.y = game.input.pressed('jump') ? params.jumpSpeed : 0
-      else velocity.y -= params.gravity * dt
-      character.move(velocity, dt)   // once per fixedUpdate; also: character.velocity
-    },
-  }
-}
+import * as THREE from 'three'
+import { defineBehavior } from 'engine'
+
+export default defineBehavior({
+  name: 'PlayerController',
+  description: 'Runs with the move action and jumps with the jump action.',
+  params: {
+    speed: { type: 'number', default: 5, min: 0, max: 15, unit: 'm/s', label: 'Run speed', description: 'How fast the player runs.' },
+    jumpHeight: { type: 'number', default: 1.2, min: 0, max: 5, unit: 'm', label: 'Jump height', description: 'How high a jump goes.' },
+    gravity: { type: 'number', default: 20, min: 1, max: 60, unit: 'm/s²', label: 'Gravity', description: 'Higher feels snappier, lower floatier.' },
+  },
+  setup({ entity, params, game }) {
+    const character = game.physics.addCharacter(entity)   // 2D side view: addCharacter(entity, { snapToGround: 0.2 })
+    const velocity = new THREE.Vector3()
+    return {
+      fixedUpdate(dt) {
+        velocity.x = game.input.move.x * params.speed
+        velocity.z = -game.input.move.y * params.speed      // forward is -Z; in 2D leave z at 0
+        // On the ground keep y at 0 (snapToGround holds it on slopes); pushing into the ground stutters.
+        if (character.grounded) velocity.y = game.input.pressed('jump') ? Math.sqrt(2 * params.gravity * params.jumpHeight) : 0
+        else velocity.y -= params.gravity * dt
+        character.move(velocity, dt)   // once per fixedUpdate; also: character.velocity
+      },
+    }
+  },
+})
+\`\`\`
+
+In the scene: the player, and something to stand on (any entity with a
+collider). A capsule mesh is 1 m tall before scaling:
+
+\`\`\`json
+{ "id": "player", "name": "Player", "transform": { "position": [0, 0.8, 0], "scale": [0.8, 1.6, 0.8] },
+  "components": { "mesh": { "shape": "capsule", "color": "#ff7a59" }, "body": { "kind": "kinematic" }, "collider": {},
+    "tags": ["player"], "behaviors": { "PlayerController": {} } } },
+{ "id": "ground", "name": "Ground", "transform": { "scale": [30, 1, 30] },
+  "components": { "mesh": { "shape": "plane", "color": "#3a3f4a" }, "collider": {} } }
 \`\`\`
 
 ### Sprites and 2D
@@ -409,9 +437,22 @@ Animations run on game time (pause, \`time.scale\`); \`clone()\` keeps changes.
 
 2D conventions: \`input.move.y\` is up; angles are \`rotation.z\` (radians,
 counter-clockwise); face left/right with \`flipX\`; "forward" of a ship drawn
-pointing up is \`getUp()\`. A side-view character is the character above with
-\`addCharacter(entity, { snapToGround: 0.2 })\`, \`velocity.x = move.x * speed\`
-and no Z, plus animation from a sheet with idle/run/jump/fall:
+pointing up is \`getUp()\`. A side-view platformer character is the
+PlayerController above with \`addCharacter(entity, { snapToGround: 0.2 })\` and
+\`velocity.z\` left at 0. Without art yet, a \`box\` mesh stands in (meshes work
+in 2D); with a sheet whose pivot is at the feet, offset the capsule up by half
+its height. Ground is a wide box (or tiles) with a collider:
+
+\`\`\`json
+{ "id": "player", "name": "Player", "transform": { "position": [0, 0, 0] },
+  "components": { "sprite": { "image": "assets/hero.sprite.json", "animation": "idle" }, "body": { "kind": "kinematic" },
+    "collider": { "shape": "capsule", "size": [0.7, 1.3, 0.7], "offset": [0, 0.65, 0] }, "tags": ["player"], "behaviors": { "PlayerController": {} } } },
+{ "id": "ground", "name": "Ground", "transform": { "position": [0, -1, 0], "scale": [20, 2, 1] },
+  "components": { "mesh": { "shape": "box", "color": "#3a3f4a" }, "collider": {} } }
+\`\`\`
+
+Animate from a sheet with idle/run/jump/fall animations (add \`update\` to the
+PlayerController):
 
 \`\`\`ts
 update() {
@@ -425,16 +466,46 @@ update() {
 Top-down: scene \`"gravity": [0, 0, 0]\`, and set both axes:
 \`velocity.set(move.x, move.y, 0).multiplyScalar(params.speed)\`.
 
+### Pickups and a counter
+
+\`\`\`ts
+import { defineBehavior } from 'engine'   // at the top of both files
+
+// behaviors/Coin.ts. The coin entity needs "collider": { "trigger": true }; the player is tagged "player".
+export default defineBehavior({
+  name: 'Coin',
+  description: 'Collected when the player touches it.',
+  params: { value: { type: 'number', default: 1, min: 1, max: 100, label: 'Value', description: 'Added to the count when collected.' } },
+  setup({ entity, params, game }) {
+    return {
+      onTriggerEnter(other) {
+        if (!other.hasTag('player')) return
+        game.events.emit('coin-collected', { value: params.value })
+        entity.destroy()
+      },
+    }
+  },
+})
+
+// behaviors/CoinCounter.ts. On one entity, e.g. an empty "Game" entity: { "id": "game", "components": { "behaviors": { "CoinCounter": {} } } }
+export default defineBehavior({
+  name: 'CoinCounter',
+  description: 'Shows how many coins the player has collected.',
+  setup({ game }) {
+    let coins = 0
+    const label = game.addUI('<div style="position:absolute; top:16px; left:16px; font-size:20px; color:#fff">Coins: 0</div>')
+    game.events.on('coin-collected', (e: { value: number }) => { coins += e.value; label.textContent = 'Coins: ' + coins })
+  },
+})
+\`\`\`
+
+A coin in the scene: \`{ "id": "coin-1", "name": "Coin", "transform": { "position": [2, 0.5, 0] },
+"components": { "mesh": { "shape": "cylinder", "color": "#ffc23d" }, "collider": { "trigger": true },
+"behaviors": { "Coin": {} } } }\`.
+
 ### More examples
 
 \`\`\`ts
-// Pickup: the entity has "collider": { "trigger": true }; the player is tagged "player".
-onTriggerEnter(other) {
-  if (!other.hasTag('player')) return
-  game.events.emit('coin-collected', { value: params.value })
-  entity.destroy()
-}
-
 // Spawn a projectile in front of the entity.
 const bullet = game.spawn({
   name: 'Bullet',
@@ -442,10 +513,6 @@ const bullet = game.spawn({
 }, { position: entity.getWorldPosition(new THREE.Vector3()).addScaledVector(entity.getForward(), 1) })
 bullet.scale.setScalar(0.2)
 bullet.body!.velocity.copy(entity.getForward()).multiplyScalar(params.bulletSpeed)
-
-// HUD label, removed with the entity.
-const label = game.addUI('<div style="position:absolute; top:16px; right:16px; font-size:20px"></div>')
-game.events.on('coin-collected', (e) => { coins += e.value; label.textContent = 'Coins: ' + coins })
 
 // Raycast down to find the ground under the entity.
 const hit = game.physics.raycast(entity.getWorldPosition(origin), DOWN, 50, { exclude: entity })

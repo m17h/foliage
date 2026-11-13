@@ -1,14 +1,14 @@
-/** Plays the Starter 2D template headlessly: real behaviors, real sheets and physics, synthetic input. */
+/** Plays the Lantern Hollow demo headlessly: real behaviors, real sheets and physics, synthetic input. */
 import { afterEach, describe, expect, it } from 'vitest'
 import { OrthographicCamera } from 'three'
-import CameraFollow2D, { clampView, viewHalfSize } from '../templates/starter-2d/behaviors/CameraFollow2D'
-import Gem from '../templates/starter-2d/behaviors/Gem'
-import GemCounter from '../templates/starter-2d/behaviors/GemCounter'
-import Parallax from '../templates/starter-2d/behaviors/Parallax'
-import PlatformerController from '../templates/starter-2d/behaviors/PlatformerController'
-import Portal from '../templates/starter-2d/behaviors/Portal'
-import Wisp from '../templates/starter-2d/behaviors/Wisp'
-import scene from '../templates/starter-2d/scenes/main.scene.json'
+import CameraFollow2D, { clampView, viewHalfSize } from '../demos/lantern-hollow/behaviors/CameraFollow2D'
+import Gem from '../demos/lantern-hollow/behaviors/Gem'
+import GemCounter from '../demos/lantern-hollow/behaviors/GemCounter'
+import Parallax from '../demos/lantern-hollow/behaviors/Parallax'
+import PlatformerController from '../demos/lantern-hollow/behaviors/PlatformerController'
+import Portal from '../demos/lantern-hollow/behaviors/Portal'
+import Wisp from '../demos/lantern-hollow/behaviors/Wisp'
+import scene from '../demos/lantern-hollow/scenes/main.scene.json'
 import { buildRegistry } from './behaviors'
 import type { SpriteAssetIO } from './render/sprites'
 import { createTestGame, type TestGame } from './testing'
@@ -18,9 +18,9 @@ import { CameraComponentSchema } from '@shared/scene'
 const behaviors = { CameraFollow2D, Gem, GemCounter, Parallax, PlatformerController, Portal, Wisp }
 const modules = Object.entries(behaviors).map(([name, definition]) => ({ path: `behaviors/${name}.ts`, exports: { default: definition } }))
 
-const sheets = import.meta.glob('../templates/starter-2d/assets/sprites/*.sprite.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-const images = import.meta.glob('../templates/starter-2d/assets/sprites/*.png', { query: '?inline', import: 'default', eager: true }) as Record<string, string>
-const local = (key: string) => key.replace('../templates/starter-2d/', '')
+const sheets = import.meta.glob('../demos/lantern-hollow/assets/sprites/*.sprite.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const images = import.meta.glob('../demos/lantern-hollow/assets/sprites/*.png', { query: '?inline', import: 'default', eager: true }) as Record<string, string>
+const local = (key: string) => key.replace('../demos/lantern-hollow/', '')
 
 /** Width and height from a PNG's header (bytes 16-23). */
 function pngSize(dataUrl: string): { width: number; height: number } {
@@ -48,7 +48,7 @@ afterEach(() => {
   t = null
 })
 
-describe('Starter 2D template', () => {
+describe('Lantern Hollow demo', () => {
   it('has valid behavior metadata with labels and ranges on every parameter', () => {
     const registry = buildRegistry(modules)
     expect(registry.problems).toEqual([])

@@ -2,8 +2,11 @@
 import type { ReactNode } from 'react'
 import { ArrowUpRight, CircleAlert, ExternalLink, RefreshCw } from 'lucide-react'
 import type { AgentProviderStatus } from '@shared/agent'
+import type { SceneMode } from '@shared/scene'
+import { isEmptyWorld } from '@shared/scene-ops'
 import { Button, Icon, Spinner, isMac } from '@/components/ui'
 import { useAgentStore } from '@/store/agent'
+import { useSceneStore } from '@/store/scene'
 import { CopyButton } from './CopyButton'
 import { ProviderGlyph } from './ProviderGlyph'
 import { focusComposer, useAgentUi } from './lib/ui-store'
@@ -143,8 +146,26 @@ const EXAMPLES = [
   'Walk me through how this scene is organized',
 ]
 
+/** First steps for a world with nothing in it yet (a new project). */
+const FIRST_STEPS: Record<SceneMode, string[]> = {
+  '3d': [
+    'Make a player I can run around and jump with',
+    'Build a small forest clearing with a campfire in the middle',
+    'Add coins to collect and a counter that shows how many I have',
+    'Suggest a few small 3D games I could make here',
+  ],
+  '2d': [
+    'Make a platformer character that runs and jumps',
+    'Build a first level with ground and a few platforms',
+    'Add gems to collect and a counter that shows how many I have',
+    'Suggest a few small 2D games I could make here',
+  ],
+}
+
 export function EmptyConversation({ threadId }: { threadId: string }) {
   const setDraft = useAgentUi((s) => s.setDraft)
+  const firstSteps = useSceneStore((s) => (isEmptyWorld(s.doc) ? FIRST_STEPS[s.doc!.mode] : null))
+  const examples = firstSteps ?? EXAMPLES
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="flex min-h-full flex-col justify-end gap-5 px-4 pt-8 pb-4">
@@ -160,7 +181,7 @@ export function EmptyConversation({ threadId }: { threadId: string }) {
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-2xs font-medium text-fg-subtle select-none">Try</span>
-          {EXAMPLES.map((example) => (
+          {examples.map((example) => (
             <button
               key={example}
               type="button"

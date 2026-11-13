@@ -43,19 +43,26 @@ src/renderer   The editor UI: shell, viewport (three.js), panels, stores,
                the play controller that hosts the running game
 src/runtime    The game runtime (three.js + Rapier physics): what a game is
                made of when it runs. Project code imports it as "engine"
-src/templates  Files copied into new projects: Starter 3D (a small
-               third-person game), Starter 2D (a lit pixel-art platformer)
+src/templates  The bare project templates (3D game, 2D game): a main scene
+               with a camera and a light, nothing else
+src/demos      Finished demo games, opened as copies: Ring Runner (a
+               third-person ring hunt), Lantern Hollow (a lit pixel-art
+               platformer); each folder is a project plus its card picture
 ```
 
 - **Projects are plain folders.** A project is identified by
   `agentic.project.json`; scenes are `*.scene.json` files, input actions
   live in `controls.json` and plans in `boards/*.board.json`. Game code is
   TypeScript running on the built-in runtime. New projects start from a
-  template: Starter 3D, Starter 2D or Empty. Inside the editor the agent
-  gets the engine reference in its system prompt; projects carry a short
-  `AGENTS.md` and, for agents working outside the editor, the full
-  reference in `.agentic/ENGINE_GUIDE.md` (rewritten on open when the engine
-  changed).
+  bare template, 3D game or 2D game: set up for that kind of game, with no
+  content, code or plan yet. Demos are finished games to play and take
+  apart: opening one copies it to `Agentic Projects/Demos/<name>` in
+  Documents (a new folder each time; when a copy exists the user chooses
+  between opening it and a fresh copy), after which it is an ordinary
+  project. Inside the editor the agent gets the engine reference in its
+  system prompt; projects carry a short `AGENTS.md` and, for agents working
+  outside the editor, the full reference in `.agentic/ENGINE_GUIDE.md`
+  (rewritten on open when the engine changed).
 - **One window, several screens.** The title-bar switcher moves between the
   World (the scene editor and the game), the Plan (Mod+B) and the Controls
   (Mod+6). Screens cover the scene editor but leave the agent panel beside
@@ -78,6 +85,13 @@ src/templates  Files copied into new projects: Starter 3D (a small
   actions (move, jump, ...) and what triggers them on keyboard, mouse and
   controllers. The Controls screen rebinds them, with a "try it" mode;
   changes reach a running game immediately.
+- **Your own files come in through Import…** (Assets panel, File menu,
+  the empty-world cue) or by dragging them from the file manager onto
+  Assets (into the folder under the pointer; `assets/` at the root) or onto
+  the viewport (into `assets/`, then placed like a drop from Assets). The
+  main process copies them into the project: never overwriting (a taken name
+  becomes "name 2.png"), without copying files already in the project, no
+  folders yet, at most 200 files, 200 MB each and 1 GB per import.
 - **Scenes sync both ways.** Edits in the editor autosave to the scene file;
   when an agent (or any tool) edits the file, the viewport reloads it as an
   undoable step.
@@ -96,9 +110,11 @@ src/templates  Files copied into new projects: Starter 3D (a small
 
 ## Development notes
 
-- `node scripts/shot.mjs --name <id> [--project <dir> [--template <id>]]
-  [--eval "<js>"]` builds the app into an isolated folder, launches it
-  (optionally creating the project from a template), runs the JavaScript and
+- `node scripts/shot.mjs --name <id> [--project <dir> [--template 3d|2d |
+  --demo <id>]] [--eval "<js>"]` builds the app into an isolated folder,
+  launches it (optionally creating the project from a template or a demo; new
+  projects and demo copies made in the app go to
+  `.shots/user-data/<id>/projects`, never Documents), runs the JavaScript and
   writes `.shots/<id>.png` and the result to `.shots/<id>.json`. Its builds
   expose the stores as `window.__age` (see `src/renderer/src/lib/dev-hooks.ts`;
   `npm run dev` has them too, normal production builds do not).
@@ -106,8 +122,8 @@ src/templates  Files copied into new projects: Starter 3D (a small
   including Engine RPC calls (the agent's tool path) without an agent.
 - `node scripts/runtime-harness.mjs --project <dir>` runs a project on the
   game runtime outside the editor, with scripted input and screenshots.
-- `node scripts/make-starter-2d-art.mjs` regenerates the Starter 2D pixel
-  art and sprite sheets (deterministic).
+- `node scripts/make-lantern-hollow-art.mjs` regenerates the Lantern Hollow
+  pixel art and sprite sheets (deterministic).
 - `node scripts/agent-smoke.mjs --live` runs a short end-to-end check of the
   agent host against your real Claude Code installation (uses a little of
   your subscription quota).

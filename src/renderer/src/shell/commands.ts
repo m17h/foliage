@@ -19,6 +19,7 @@ import { sheetEditorHandle } from '@/panels/sprites/editor-store'
 import { projectStore } from '@/store/project'
 import { sceneStore, selectCanRedo, selectCanUndo } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
+import { importWithPicker } from '@/panels/assets/import'
 import { layoutStore } from './layout-store'
 import { shellStore } from './shell-store'
 
@@ -219,6 +220,12 @@ export const COMMANDS = {
     keys: ['Mod+O'],
     global: true,
     run: () => void projectStore.getState().openWithPicker(),
+  },
+  'file.import': {
+    label: 'Import Files…',
+    category: 'File',
+    editor: true,
+    run: () => void importWithPicker(),
   },
   'file.reveal': {
     label: 'Reveal Project Folder',

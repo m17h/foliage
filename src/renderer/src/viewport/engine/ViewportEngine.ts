@@ -28,9 +28,11 @@
  *
  * Dropping an image or sprite sheet from the Assets panel creates a sprite
  * entity where it lands (Alt: replaces the image of the sprite under the cursor).
+ * Files dropped from the operating system's file manager are imported into
+ * assets/ first, then placed the same way.
  */
 import { Box3, Group, Plane, Quaternion, Ray, Scene, Sphere, Vector2, Vector3, type Mesh } from 'three'
-import { SpriteComponentSchema, type SceneDoc, type SpriteComponent, type Transform } from '@shared/scene'
+import { SpriteComponentSchema, type Entity, type SceneDoc, type SpriteComponent, type Transform } from '@shared/scene'
 import { addEntity, createEntity, descendantsOf, findEntity, topLevelOnly, updateEntity } from '@shared/scene-ops'
 import { DEFAULT_PIXELS_PER_UNIT } from '@shared/sprite'
 import { setSpritePixelSnap, SpriteView } from '@runtime/render/sprites'
@@ -38,6 +40,8 @@ import { toast } from '@/components/ui'
 import { clearAssetDrag, getAssetDrag, hasAssetDrag, peekAssetDrag } from '@/lib/asset-drag'
 import { bridge } from '@/lib/bridge'
 import { projectFileUrl } from '@/lib/project-files'
+import { droppedPaths, importPaths, isFileManagerDrag } from '@/panels/assets/import'
+import { DEFAULT_IMPORT_FOLDER } from '@/panels/assets/import-model'
 import { editorStore, type EditorState, type ViewMode } from '@/store/editor'
 import { projectStore } from '@/store/project'
 import { sceneStore, type SceneState } from '@/store/scene'
@@ -1582,6 +1586,12 @@ export class ViewportEngine implements ViewportHandle {
   // --- drag and drop from the Assets panel ----------------------------------------
 
   private onDragOver = (e: DragEvent) => {
+    if (isFileManagerDrag(e.dataTransfer) && sceneStore.getState().doc) {
+      // Files from the file manager: imported and placed on drop (no preview: they are not in the project yet).
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+      return
+    }
     if (!hasAssetDrag(e.dataTransfer) || !sceneStore.getState().doc) return
     const payload = peekAssetDrag()
     // Not an image or sprite sheet: not droppable here, quietly.
@@ -1602,6 +1612,17 @@ export class ViewportEngine implements ViewportHandle {
   }
 
   private onDrop = (e: DragEvent) => {
+    if (isFileManagerDrag(e.dataTransfer) && !hasAssetDrag(e.dataTransfer)) {
+      e.preventDefault()
+      if (!sceneStore.getState().doc) return
+      const [x, y] = this.localPoint(e)
+      const paths = droppedPaths(e.dataTransfer)
+      void importPaths(paths, DEFAULT_IMPORT_FOLDER, { offerNextStep: false }).then((imported) => {
+        const sprites = imported.filter(isSpriteAssetPath)
+        if (sprites.length && !this.disposed) void this.placeAssets(sprites, { x, y })
+      })
+      return
+    }
     if (!hasAssetDrag(e.dataTransfer)) return
     e.preventDefault()
     const payload = getAssetDrag(e.dataTransfer) ?? peekAssetDrag()
@@ -1636,6 +1657,53 @@ export class ViewportEngine implements ViewportHandle {
     }
     this.clearDropPreview()
     this.backend.canvas.focus({ preventScroll: true })
+  }
+
+  async placeAssets(paths: string[], at?: { x: number; y: number }): Promise<string[]> {
+    const sprites = paths.filter(isSpriteAssetPath)
+    if (!sprites.length || !sceneStore.getState().doc) return []
+    const x = at?.x ?? this.backend.width / 2
+    const y = at?.y ?? this.backend.height / 2
+    // Load each image first, so it lands like a drop from Assets (resting on the surface, edges on the grid).
+    const views = sprites.map((path) => {
+      const view = new SpriteView(this.sync.spriteAssets, { onChange: () => this.requestRender() })
+      view.apply(previewComponent(path))
+      return { path, view }
+    })
+    const started = performance.now()
+    while (views.some(({ view }) => view.state === 'loading') && performance.now() - started < 3000 && !this.disposed) {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+    if (this.disposed) {
+      for (const { view } of views) view.dispose()
+      return []
+    }
+    const entities: Entity[] = []
+    // Several: side by side to the right of the first, a quarter unit apart (edge to edge).
+    let rightEdge: number | null = null
+    for (const { path, view } of views) {
+      const position = this.dropPosition(x, y, view)
+      const width = view.sheet ? view.layout.width : 1
+      const center = view.sheet ? view.layout.centerX : 0
+      if (rightEdge !== null) position[0] = rightEdge + 0.25 + width / 2 - center
+      rightEdge = position[0] + center + width / 2
+      entities.push(
+        createEntity('empty', {
+          name: spriteNameFromPath(path),
+          transform: { position: position.map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number], rotation: [0, 0, 0], scale: [1, 1, 1] },
+          components: { sprite: SpriteComponentSchema.parse({ image: path }) },
+        }),
+      )
+      view.dispose()
+    }
+    const store = sceneStore.getState()
+    if (!store.doc) return []
+    store.commit(entities.length === 1 ? `Add ${entities[0]!.name}` : `Add ${entities.length} sprites`, (doc) =>
+      entities.reduce((next, entity) => addEntity(next, entity), doc),
+    )
+    store.select(entities.map((e) => e.id), 'replace')
+    this.requestRender()
+    return entities.map((e) => e.id)
   }
 
   /** The live preview of a drop: a translucent sprite under the cursor, or the sprite whose image Alt replaces. */

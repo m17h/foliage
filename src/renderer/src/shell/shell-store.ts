@@ -1,5 +1,6 @@
 /** Transient shell UI state: which shell-owned dialogs and views are open. */
 import { create } from 'zustand'
+import type { DemoCopy, DemoId } from '@shared/demos'
 
 /**
  * Full-size screens of the editor. `world` is the scene editor (hierarchy,
@@ -28,6 +29,8 @@ export function guardScreen(id: ScreenId, guard: ScreenGuard): () => void {
 
 interface ShellState {
   newProjectOpen: boolean
+  /** Opening a demo the user already has a copy of: asks whether to open that copy or start a fresh one. */
+  demoPrompt: { demo: DemoId; copy: DemoCopy } | null
   shortcutsOpen: boolean
   aboutOpen: boolean
   /** The screen in front. */
@@ -35,6 +38,7 @@ interface ShellState {
   /** What to reveal when the screen opened (e.g. an action id for Controls); null when nothing. */
   screenFocus: string | null
   setNewProjectOpen(open: boolean): void
+  setDemoPrompt(prompt: { demo: DemoId; copy: DemoCopy } | null): void
   setShortcutsOpen(open: boolean): void
   setAboutOpen(open: boolean): void
   /**
@@ -47,11 +51,13 @@ interface ShellState {
 
 export const useShellStore = create<ShellState>((set, get) => ({
   newProjectOpen: false,
+  demoPrompt: null,
   shortcutsOpen: false,
   aboutOpen: false,
   screen: 'world',
   screenFocus: null,
   setNewProjectOpen: (newProjectOpen) => set({ newProjectOpen }),
+  setDemoPrompt: (demoPrompt) => set({ demoPrompt }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   setAboutOpen: (aboutOpen) => set({ aboutOpen }),
   setScreen: (screen, focus = null, options) => {

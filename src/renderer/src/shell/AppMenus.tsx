@@ -14,6 +14,7 @@ import {
   FolderOpen,
   FolderPlus,
   FolderX,
+  Import,
   Info,
   Keyboard,
   LayoutPanelLeft,
@@ -55,6 +56,7 @@ import { useProjectStore } from '@/store/project'
 import { selectCanRedo, selectCanUndo, useSceneStore } from '@/store/scene'
 import { sheetEditorHandle } from '@/panels/sprites/editor-store'
 import { canRun, getCommand, runCommand, shortcutOf, type CommandId } from './commands'
+import { DemoSubmenu } from './Demos'
 import { PathText } from './PathText'
 import { fileManagerName, useAppInfo } from './platform'
 import { SCREENS } from './screens'
@@ -120,9 +122,11 @@ function FileMenu({ editor }: { editor: boolean }) {
       <CommandItem id="file.newProject" icon={FolderPlus} />
       <CommandItem id="file.openProject" icon={FolderOpen} />
       <RecentSubmenu />
+      <DemoSubmenu />
       {editor ? (
         <>
           <DropdownMenuSeparator />
+          <CommandItem id="file.import" icon={Import} />
           <CommandItem id="file.reveal" inset label={`Reveal in ${fileManagerName(platform)}`} />
           <DropdownMenuSeparator />
           <CommandItem id="file.closeProject" icon={FolderX} />

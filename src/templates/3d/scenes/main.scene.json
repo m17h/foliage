@@ -1,0 +1,23 @@
+{
+  "format": "agentic.scene",
+  "version": 1,
+  "name": "Main",
+  "mode": "3d",
+  "environment": { "background": "#15171c", "ambientColor": "#ffffff", "ambientIntensity": 0.35 },
+  "entities": [
+    {
+      "id": "main-camera",
+      "name": "Main Camera",
+      "transform": { "position": [0, 3, 8], "rotation": [-18, 0, 0] },
+      "components": {
+        "camera": { "projection": "perspective", "fov": 60, "near": 0.1, "far": 500 }
+      }
+    },
+    {
+      "id": "sun",
+      "name": "Sun",
+      "transform": { "position": [4, 8, 4], "rotation": [-50, 30, 0] },
+      "components": { "light": { "kind": "directional", "intensity": 1.5, "castShadow": true } }
+    }
+  ]
+}

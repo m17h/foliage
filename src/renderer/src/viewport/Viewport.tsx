@@ -7,12 +7,17 @@
  * menu with the arrange and edit commands; the engine dispatches the
  * `contextmenu` event only then, so right-drag panning never opens it.
  *
+ * Files dragged in from the file manager show a hint while over the view;
+ * the engine imports them into assets/ and places them where they land.
+ *
  * StrictMode-safe: every mount creates a fresh engine (with its own canvas)
  * and every unmount disposes it completely.
  */
 import { useEffect, useRef, useState } from 'react'
-import { BringToFront, Copy, ScanSearch, SendToBack, Trash2 } from 'lucide-react'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui'
+import { BringToFront, Copy, Import, ScanSearch, SendToBack, Trash2 } from 'lucide-react'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, ICON_STROKE } from '@/components/ui'
+import { cn } from '@/lib/cn'
+import { isFileManagerDrag } from '@/panels/assets/import'
 import { canRun, getCommand, runCommand, shortcutOf, type CommandId } from '@/shell/commands'
 import { ViewportEngine } from './engine/ViewportEngine'
 import { registerViewportHandle } from './handle'
@@ -56,6 +61,7 @@ export function Viewport() {
   const containerRef = useRef<HTMLDivElement>(null)
   // Re-render the menu each time it opens so enabled states are current.
   const [, setMenuOpen] = useState(false)
+  const [fileDrag, setFileDrag] = useState(false)
 
   useEffect(() => {
     const container = containerRef.current
@@ -79,7 +85,31 @@ export function Viewport() {
           ref={containerRef}
           className="relative h-full w-full min-h-0 min-w-0 overflow-hidden bg-app select-none"
           data-testid="viewport"
-        />
+          // The engine handles the drop itself; these only drive the hint.
+          onDragOver={(event) => {
+            if (isFileManagerDrag(event.dataTransfer)) setFileDrag(true)
+          }}
+          onDragLeave={(event) => {
+            const next = event.relatedTarget
+            if (!(next instanceof Node && event.currentTarget.contains(next))) setFileDrag(false)
+          }}
+          onDrop={() => setFileDrag(false)}
+        >
+          <div
+            aria-hidden={!fileDrag}
+            className={cn(
+              'pointer-events-none absolute inset-0 z-10 flex items-center justify-center transition-opacity duration-150',
+              'shadow-[inset_0_0_0_2px_var(--color-accent-line)]',
+              fileDrag ? 'opacity-100' : 'opacity-0',
+            )}
+            data-testid="viewport-file-drop"
+          >
+            <div className="flex h-8 items-center gap-2 rounded-full border border-line-strong bg-overlay/90 px-3.5 text-sm text-fg-muted shadow-popover backdrop-blur-sm">
+              <Import size={14} strokeWidth={ICON_STROKE} aria-hidden className="text-accent-hover" />
+              Drop to import into <span className="font-medium text-fg">assets</span> and add to your world
+            </div>
+          </div>
+        </div>
       </ContextMenuTrigger>
       <ViewportMenu />
     </ContextMenu>

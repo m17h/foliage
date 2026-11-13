@@ -7,6 +7,7 @@ import {
   descendantsOf,
   duplicateEntities,
   findEntity,
+  isEmptyWorld,
   removeEntities,
   reparentEntity,
   uniqueName,
@@ -247,5 +248,19 @@ describe('scene serialization integrity', () => {
   it('rejects inverted camera clipping planes', () => {
     expect(parseScene('{"entities":[{"id":"camera","components":{"camera":{"near":10,"far":1}}}]}').ok).toBe(false)
     expect(parseScene('{"entities":[{"id":"camera","components":{"camera":{"near":10,"far":10}}}]}').ok).toBe(false)
+  })
+})
+
+describe('isEmptyWorld', () => {
+  it('is true only when every entity is just a camera or a light', () => {
+    let doc = createEmptyScene('Main')
+    expect(isEmptyWorld(doc)).toBe(false) // nothing at all, not even a camera
+    doc = addEntity(doc, createEntity('camera', { id: 'cam' }))
+    doc = addEntity(doc, createEntity('directional-light', { id: 'sun' }))
+    expect(isEmptyWorld(doc)).toBe(true)
+    expect(isEmptyWorld(addEntity(doc, createEntity('box')))).toBe(false)
+    expect(isEmptyWorld(addEntity(doc, createEntity('empty')))).toBe(false)
+    expect(isEmptyWorld(updateEntity(doc, 'cam', { components: { behaviors: { Follow: {} } } }))).toBe(false)
+    expect(isEmptyWorld(null)).toBe(false)
   })
 })

@@ -2,6 +2,11 @@
  * Assets panel: project files browser for the bottom dock. Folder tree on the
  * left, contents of the selected folder (or project-wide search results) on
  * the right as a grid or list. Updates live as files change on disk.
+ *
+ * Files come in from the user's computer through Import… (header, empty
+ * folder, context menu, File menu) or by dragging them from the file manager
+ * onto a folder (or anywhere: the folder shown). At the project root they go
+ * to assets/. Afterwards they are shown and selected.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -11,13 +16,14 @@ import {
   FolderTree as FolderTreeIcon,
   GalleryThumbnails,
   Image as ImageIcon,
+  Import,
   LayoutGrid,
   List,
   Play,
   RefreshCw,
   SearchX,
 } from 'lucide-react'
-import type { MouseEvent, ReactNode } from 'react'
+import type { DragEvent, MouseEvent, ReactNode } from 'react'
 import type { FileNode } from '@shared/project'
 import {
   Button,
@@ -47,6 +53,12 @@ import { FileView } from './FileView'
 import type { ViewMode } from './FileView'
 import { FolderTree } from './FolderTree'
 import { Breadcrumb } from './Breadcrumb'
+import { useAssetsStore } from './assets-store'
+import { droppedPaths, importPaths, importWithPicker, isFileManagerDrag } from './import'
+import { importDestination } from './import-model'
+
+/** Placeholder files that keep empty folders in the project; not something to show a user. */
+const isPlaceholder = (node: FileNode) => node.kind === 'file' && node.name === '.gitkeep'
 
 const VIEW_KEY = 'assets.view'
 /** Below this panel width the folder tree is hidden to leave room for the files. */
@@ -83,6 +95,12 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   const [selected, setSelected] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(['']))
   const [contextPath, setContextPath] = useState<string | null>(null)
+  /** While files from the file manager are dragged over the panel: the folder they would land in. */
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
+  /** A file to select as soon as it shows up in the tree (after an import). */
+  const [pendingSelect, setPendingSelect] = useState<string | null>(null)
+  const revealRequest = useAssetsStore((s) => s.reveal)
+  const setStoreFolder = useAssetsStore((s) => s.setFolder)
   const [panelWidth, setPanelWidth] = useState(1000)
   const panelRef = useRef<HTMLElement>(null)
 
@@ -90,6 +108,23 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   const rootName = project?.name ?? 'Project'
   const currentFolder = existingFolder(index, folder)
   const searching = query.trim().length > 0
+
+  // Import… from elsewhere (File menu, empty-world cue) goes to the folder shown here.
+  useEffect(() => setStoreFolder(currentFolder), [currentFolder, setStoreFolder])
+
+  // Show and select imported files.
+  useEffect(() => {
+    if (!revealRequest) return
+    setQuery('')
+    setFolder(revealRequest.folder)
+    setPendingSelect(revealRequest.paths[0] ?? null)
+  }, [revealRequest])
+  useEffect(() => {
+    if (pendingSelect && index.byPath.has(pendingSelect)) {
+      setSelected(pendingSelect)
+      setPendingSelect(null)
+    }
+  }, [pendingSelect, index])
 
   // Reset when another project opens.
   useEffect(() => {
@@ -114,9 +149,9 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   }, [currentFolder])
 
   const items = useMemo(() => {
-    if (!searching) return childrenOf(index, currentFolder)
+    if (!searching) return childrenOf(index, currentFolder).filter((n) => !isPlaceholder(n))
     const needle = query.trim().toLowerCase()
-    return index.all.filter((n) => n.name.toLowerCase().includes(needle))
+    return index.all.filter((n) => !isPlaceholder(n) && n.name.toLowerCase().includes(needle))
   }, [index, currentFolder, searching, query])
 
   // Drop a selection that no longer exists (deleted on disk, or out of view).
@@ -195,6 +230,11 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
             <ContextMenuItem icon={node.kind === 'directory' ? FolderOpen : Play} onSelect={() => open(node)}>
               {node.kind === 'directory' ? 'Open folder' : node.path === scenePath ? 'Open (already open)' : 'Open scene'}
             </ContextMenuItem>
+            {node.kind === 'directory' ? (
+              <ContextMenuItem icon={Import} onSelect={() => void importWithPicker(node.path)}>
+                {node.path === '' ? 'Import into assets…' : 'Import here…'}
+              </ContextMenuItem>
+            ) : null}
             <ContextMenuSeparator />
           </>
         ) : null}
@@ -222,6 +262,10 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
       </>
     ) : (
       <>
+        <ContextMenuItem icon={Import} onSelect={() => void importWithPicker(folderPath)}>
+          {folderPath === '' ? 'Import into assets…' : 'Import here…'}
+        </ContextMenuItem>
+        <ContextMenuSeparator />
         <ContextMenuItem icon={ExternalLink} onSelect={() => void reveal(folderPath)}>
           Reveal folder in file manager
         </ContextMenuItem>
@@ -235,13 +279,44 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
       </>
     )
 
+  /** Where files dropped at this element land: the folder under the pointer, else the folder shown. */
+  const dropFolderAt = (target: EventTarget | null) => {
+    const el = target instanceof Element ? target.closest('[data-kind="directory"][data-path]') : null
+    return importDestination(el ? (el.getAttribute('data-path') ?? '') : currentFolder)
+  }
+  const onFileDragOver = (event: DragEvent) => {
+    if (!isFileManagerDrag(event.dataTransfer)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    const next = dropFolderAt(event.target)
+    if (next !== dropTarget) setDropTarget(next)
+  }
+  const onFileDragLeave = (event: DragEvent) => {
+    const next = event.relatedTarget
+    if (!(next instanceof Node && event.currentTarget.contains(next))) setDropTarget(null)
+  }
+  const onFileDrop = (event: DragEvent) => {
+    if (!isFileManagerDrag(event.dataTransfer)) return
+    event.preventDefault()
+    const destination = dropFolderAt(event.target)
+    setDropTarget(null)
+    void importPaths(droppedPaths(event.dataTransfer), destination)
+  }
+
   const contextTarget = (event: MouseEvent) => {
     const el = (event.target as Element).closest('[data-path]')
     setContextPath(el ? el.getAttribute('data-path') : null)
   }
 
   return (
-    <Panel ref={panelRef} aria-label="Assets">
+    <Panel
+      ref={panelRef}
+      aria-label="Assets"
+      className="relative"
+      onDragOver={onFileDragOver}
+      onDragLeave={onFileDragLeave}
+      onDrop={onFileDrop}
+    >
       <PanelHeader
         title="Assets"
         icon={FolderTreeIcon}
@@ -249,6 +324,12 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
         className="gap-3"
         actions={
           <>
+            <IconButton
+              label={currentFolder ? `Import files into ${currentFolder}…` : 'Import files into assets…'}
+              icon={Import}
+              className="mr-1"
+              onClick={() => void importWithPicker(currentFolder)}
+            />
             <span className="mr-1.5 text-xs whitespace-nowrap text-fg-subtle tabular">{countLabel}</span>
             <SearchInput
               value={query}
@@ -288,6 +369,7 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
                   expanded={expanded}
                   onSelect={navigate}
                   onExpandedChange={onExpandedChange}
+                  dropTarget={dropTarget}
                 />
               </div>
             </ContextMenuTrigger>
@@ -317,7 +399,12 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
                   <EmptyState
                     icon={FolderOpen}
                     title="This folder is empty"
-                    description="Files you or the agent add here show up automatically."
+                    description="Import images and other files, or drag them here from your file manager. Files the AI adds show up too."
+                    action={
+                      <Button size="sm" icon={Import} onClick={() => void importWithPicker(currentFolder)}>
+                        Import files…
+                      </Button>
+                    }
                     className="min-h-0"
                   />
                 )
@@ -332,6 +419,7 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
                   onOpen={open}
                   onUp={goUp}
                   ariaLabel={searching ? 'Search results' : `Contents of ${currentFolder || rootName}`}
+                  dropTarget={dropTarget}
                 />
               )}
               </div>
@@ -342,6 +430,21 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
           </ContextMenuTrigger>
           <ContextMenuContent className="min-w-52">{menuFor(contextNode, currentFolder)}</ContextMenuContent>
         </ContextMenu>
+      </div>
+      {/* Dragging files in from the file manager: where they will go. */}
+      <div
+        aria-hidden={dropTarget === null}
+        className={cn(
+          'pointer-events-none absolute inset-x-0 top-8 bottom-0 z-10 flex items-end justify-center pb-3 transition-opacity duration-150',
+          'shadow-[inset_0_0_0_2px_var(--color-accent-line)]',
+          dropTarget !== null ? 'opacity-100' : 'opacity-0',
+        )}
+        data-testid="assets-file-drop"
+      >
+        <div className="flex h-7 items-center gap-2 rounded-full border border-line-strong bg-overlay/90 px-3 text-xs text-fg-muted shadow-popover backdrop-blur-sm">
+          <Import size={13} strokeWidth={1.75} aria-hidden className="text-accent-hover" />
+          Drop to import into <span className="font-medium text-fg">{dropTarget || 'assets'}</span>
+        </div>
       </div>
     </Panel>
   )

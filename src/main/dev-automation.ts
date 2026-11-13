@@ -6,8 +6,12 @@
  *   AGE_SHOT_DELAY     milliseconds to wait before capturing (default 2500)
  *   AGE_SHOT_SIZE      window content size as "WIDTHxHEIGHT"
  *   AGE_OPEN_PROJECT   absolute path of a project folder to open after load
- *   AGE_CREATE_SAMPLE  when set, create a starter project at AGE_OPEN_PROJECT first
- *   AGE_TEMPLATE       template for AGE_CREATE_SAMPLE (default starter-3d)
+ *   AGE_CREATE_SAMPLE  when set, create the project at AGE_OPEN_PROJECT first, from AGE_DEMO or
+ *                      AGE_TEMPLATE (default: the ring-runner demo)
+ *   AGE_DEMO           demo copied by AGE_CREATE_SAMPLE (ring-runner, lantern-hollow)
+ *   AGE_TEMPLATE       bare template for AGE_CREATE_SAMPLE (3d, 2d) when AGE_DEMO is not set
+ *   AGE_DEFAULT_PARENT_DIR  absolute folder used instead of Documents/Agentic Projects for new
+ *                      projects and demo copies (read by the project service)
  *   AGE_ENGINE_CALLS   JSON array of [method, params] Engine RPC calls (the agent tool path)
  *                      made after the eval; results go into the eval JSON as "__engine",
  *                      images are saved as <shot>-<n>.jpg|png
@@ -24,9 +28,10 @@ import { app, type BrowserWindow } from 'electron'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
 import type { EngineRpcMethod } from '@shared/engine-rpc'
+import type { DemoId } from '@shared/demos'
 import type { ProjectTemplate } from '@shared/project'
 import { invokeEngine } from './engine-rpc'
-import { closeProject, createProject } from './project/service'
+import { closeProject, copyDemo, createProject } from './project/service'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -45,11 +50,10 @@ export function runDevAutomation(window: BrowserWindow): void {
       if (projectPath) {
         if (process.env.AGE_CREATE_SAMPLE) {
           await mkdir(dirname(projectPath), { recursive: true })
-          const created = await createProject({
-            name: basename(projectPath),
-            parentDir: dirname(projectPath),
-            template: (process.env.AGE_TEMPLATE as ProjectTemplate | undefined) || 'starter-3d',
-          })
+          const target = { name: basename(projectPath), parentDir: dirname(projectPath) }
+          const template = process.env.AGE_TEMPLATE as ProjectTemplate | undefined
+          const demo = (process.env.AGE_DEMO as DemoId | undefined) || (template ? null : 'ring-runner')
+          const created = demo ? await copyDemo(demo, target) : await createProject({ ...target, template: template! })
           if (!created.ok) throw new Error(created.error)
           await closeProject()
         }

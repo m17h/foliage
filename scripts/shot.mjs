@@ -14,8 +14,13 @@
  *   --name <id>        run id; output goes to .shots/<id>.png (default "shot")
  *   --project <dir>    project folder to open before capturing
  *   --sample           create (once) and open a sample project in .shots/sample-project
- *   --template <id>    with --project: create the project from this template (starter-3d,
- *                      starter-2d, empty) when the folder does not exist yet
+ *                      (a copy of the ring-runner demo)
+ *   --template <id>    with --project: create the project from this bare template (3d, 2d)
+ *                      when the folder does not exist yet
+ *   --demo <id>        with --project: create the project as a copy of this demo
+ *                      (ring-runner, lantern-hollow) when the folder does not exist yet
+ *   --projects <dir>   folder the app uses instead of Documents/Agentic Projects for new
+ *                      projects and demo copies (default .shots/user-data/<id>/projects)
  *   --delay <ms>       wait after load before capturing (default 2500)
  *   --size <WxH>       window content size (default 1600x980)
  *   --eval <js>        JavaScript to run in the page before the delay; its value (awaited)
@@ -78,8 +83,11 @@ const env = {
   AGE_USER_DATA: userData,
   AGE_EVAL: option('eval', ''),
   AGE_OPEN_PROJECT: project ? resolve(project) : '',
-  AGE_CREATE_SAMPLE: (flag('sample') || option('template', '')) && !existsSync(join(project, 'agentic.project.json')) ? '1' : '',
+  AGE_CREATE_SAMPLE: (flag('sample') || option('template', '') || option('demo', '')) && !existsSync(join(project, 'agentic.project.json')) ? '1' : '',
   AGE_TEMPLATE: option('template', ''),
+  AGE_DEMO: option('demo', ''),
+  // Never let automated runs write into the real Documents folder.
+  AGE_DEFAULT_PARENT_DIR: resolve(option('projects', join(userData, 'projects'))),
 }
 
 await run(electron, [join(outDir, 'main', 'index.js')], env)

@@ -36,60 +36,41 @@ function joinPath(parent: string, name: string, windows: boolean): string {
 
 const TEMPLATES: { id: ProjectTemplate; title: string; description: string }[] = [
   {
-    id: 'starter-3d',
-    title: 'Starter 3D game',
-    description: 'A small third-person game: run, jump and collect the glowing rings.',
+    id: '3d',
+    title: '3D game',
+    description: 'An empty 3D world with a camera and a sun, ready for your game.',
   },
   {
-    id: 'starter-2d',
-    title: 'Starter 2D platformer',
-    description: 'A lit pixel-art platformer: run, jump, collect gems and reach the portal.',
-  },
-  {
-    id: 'empty',
-    title: 'Empty',
-    description: 'A blank scene and the project structure, nothing else.',
+    id: '2d',
+    title: '2D game',
+    description: 'An empty 2D world for side-view or top-down games, set up for pixel art.',
   },
 ]
 
 function TemplatePreview({ template, selected }: { template: ProjectTemplate; selected: boolean }) {
   const line = selected ? 'var(--color-accent)' : 'var(--color-fg-faint)'
-  if (template === 'empty') {
+  const mark = selected ? 'var(--color-accent)' : 'var(--color-fg-muted)'
+  if (template === '2d') {
     return (
       <svg viewBox="0 0 120 64" className="h-full w-full" aria-hidden>
-        <path d="M24 40 60 22 96 40 60 58Z" fill="none" stroke={line} strokeOpacity={0.6} strokeDasharray="3 3" />
-      </svg>
-    )
-  }
-  if (template === 'starter-2d') {
-    return (
-      <svg viewBox="0 0 120 64" className="h-full w-full" aria-hidden>
-        {/* ground and platforms */}
-        <path d="M8 50h62v10H8z M80 50h32v10H80z" fill="var(--color-fg)" fillOpacity={0.08} stroke={line} strokeOpacity={0.5} />
-        <path d="M38 34h18v4H38z M78 26h22v4H78z" fill="var(--color-fg)" fillOpacity={0.08} stroke={line} strokeOpacity={0.5} />
-        {/* hero */}
-        <rect x="20" y="40" width="6" height="10" rx="1" fill={selected ? 'var(--color-accent)' : 'var(--color-fg-muted)'} />
-        {/* gems */}
-        <path d="M47 26l3 3-3 3-3-3z M89 18l3 3-3 3-3-3z" fill="none" stroke={line} strokeOpacity={0.9} />
-        {/* jump arc */}
-        <path d="M26 40q10-18 20-8" fill="none" stroke={line} strokeOpacity={0.6} strokeDasharray="2 2" />
+        {/* the camera's view, with a pixel grid */}
+        <path d="M24 12h72v42H24z" fill="var(--color-fg)" fillOpacity={0.04} stroke={line} strokeOpacity={0.6} />
+        <path d="M42 12v42M60 12v42M78 12v42M24 26h72M24 40h72" stroke={line} strokeOpacity={0.25} strokeDasharray="2 2" />
+        {/* light */}
+        <circle cx="12" cy="7" r="3.5" fill="none" stroke={mark} strokeOpacity={0.9} />
+        <path d="M16 11l5 5" stroke={mark} strokeOpacity={0.6} strokeDasharray="2 2" />
       </svg>
     )
   }
   return (
     <svg viewBox="0 0 120 64" className="h-full w-full" aria-hidden>
-      {/* ground */}
-      <path d="M14 42 60 19 106 42 60 64Z" fill="var(--color-fg)" fillOpacity={0.05} stroke={line} strokeOpacity={0.5} />
-      {/* cube */}
-      <g stroke="var(--color-panel)" strokeWidth={0.8} strokeLinejoin="round">
-        <path d="M60 22 72 28 60 34 48 28Z" fill={selected ? 'var(--color-accent)' : 'var(--color-fg-muted)'} />
-        <path d="M48 28 60 34V47L48 41Z" fill="var(--color-fg)" fillOpacity={0.7} />
-        <path d="M72 28 60 34V47L72 41Z" fill="var(--color-fg)" fillOpacity={0.4} />
-      </g>
+      {/* empty ground grid */}
+      <path d="M14 42 60 19 106 42 60 64Z" fill="var(--color-fg)" fillOpacity={0.04} stroke={line} strokeOpacity={0.5} strokeDasharray="3 3" />
+      <path d="M37 30.5 83 53.5M83 30.5 37 53.5" stroke={line} strokeOpacity={0.25} strokeDasharray="2 2" />
       {/* sun */}
-      <circle cx="94" cy="12" r="4" fill="none" stroke={line} strokeOpacity={0.9} />
+      <circle cx="94" cy="12" r="4" fill="none" stroke={mark} strokeOpacity={0.9} />
       {/* camera frustum */}
-      <path d="M22 18h8v6h-8z M30 21l6-3v6z" fill="none" stroke={line} strokeOpacity={0.8} strokeLinejoin="round" />
+      <path d="M22 18h8v6h-8z M30 21l6-3v6z" fill="none" stroke={mark} strokeOpacity={0.9} strokeLinejoin="round" />
     </svg>
   )
 }
@@ -107,7 +88,7 @@ function TemplateCards({ value, onChange }: { value: ProjectTemplate; onChange: 
     refs.current[next]?.focus()
   }
   return (
-    <div role="radiogroup" aria-label="Template" className="grid grid-cols-2 gap-2">
+    <div role="radiogroup" aria-label="Kind of game" className="grid grid-cols-2 gap-2">
       {TEMPLATES.map((template, index) => {
         const selected = template.id === value
         return (
@@ -150,7 +131,7 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
 
   const [name, setName] = useState('My Game')
   const [parentDir, setParentDir] = useState('')
-  const [template, setTemplate] = useState<ProjectTemplate>('starter-3d')
+  const [template, setTemplate] = useState<ProjectTemplate>('3d')
   const [touched, setTouched] = useState(false)
   const nameId = useId()
   const locationId = useId()
@@ -251,8 +232,9 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium text-fg-muted">Template</span>
+        <span className="text-sm font-medium text-fg-muted">Kind of game</span>
         <TemplateCards value={template} onChange={setTemplate} />
+        <p className="text-xs text-fg-faint">Both start empty. To explore a finished game first, open a demo from the File menu.</p>
       </div>
 
       <div className="rounded-md border border-line bg-panel px-3 py-2">

@@ -14,6 +14,7 @@ const FolderTreeRow = memo(function FolderTreeRow({
   row,
   index,
   selected,
+  dropTarget,
   focused,
   onSelect,
   onToggle,
@@ -21,6 +22,7 @@ const FolderTreeRow = memo(function FolderTreeRow({
   row: FolderRow
   index: number
   selected: boolean
+  dropTarget: boolean
   focused: boolean
   onSelect: (path: string) => void
   onToggle: (path: string) => void
@@ -43,8 +45,8 @@ const FolderTreeRow = memo(function FolderTreeRow({
       <div
         className={cn(
           'flex h-full items-center gap-1.5 rounded-sm pr-2 text-sm',
-          selected ? 'bg-accent-soft text-fg' : 'text-fg-muted hover:bg-hover hover:text-fg',
-          focused && 'ring-1 ring-accent-line ring-inset',
+          selected || dropTarget ? 'bg-accent-soft text-fg' : 'text-fg-muted hover:bg-hover hover:text-fg',
+          (focused || dropTarget) && 'ring-1 ring-accent-line ring-inset',
         )}
         style={{ paddingLeft: 4 + row.depth * INDENT }}
       >
@@ -76,9 +78,12 @@ export function FolderTree({
   expanded,
   onSelect,
   onExpandedChange,
+  dropTarget = null,
 }: {
   index: FileIndex
   rootName: string
+  /** Folder that files dragged in from the file manager would land in (highlighted). */
+  dropTarget?: string | null
   /** Selected folder ("" = project root, or null while searching). */
   folder: string | null
   expanded: ReadonlySet<string>
@@ -166,6 +171,7 @@ export function FolderTree({
               row={row}
               index={item.index}
               selected={row.path === folder}
+              dropTarget={row.path === dropTarget}
               focused={treeFocused && row.path === folder}
               onSelect={onSelect}
               onToggle={toggle}

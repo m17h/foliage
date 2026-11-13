@@ -1,15 +1,69 @@
 import { describe, expect, it } from 'vitest'
 import { parseScene } from '@shared/scene'
 import { DEFAULT_CONTROLS, parseControls } from '@shared/controls'
+import { DEMO_IDS } from '@shared/demos'
 import { PROJECT_TEMPLATES } from '@shared/project'
 import { BOARD_GUIDE, ENGINE_GUIDE_FILE, GAME_CODE_GUIDE, SCENE_FORMAT_GUIDE } from '@shared/agent-guide'
 import { parseSpriteSheet } from '@shared/sprite'
 import { parseBoard } from '@shared/board'
-import { buildTemplateFiles } from './templates'
+import { buildDemoFiles, buildTemplateFiles, type ProjectFiles } from './templates'
 
-describe('project templates', () => {
-  it('starter-3d contains a valid scene and the behaviors it uses', () => {
-    const files = buildTemplateFiles('Demo', 'starter-3d')
+const ALL: [string, () => ProjectFiles][] = [
+  ...PROJECT_TEMPLATES.map((t): [string, () => ProjectFiles] => [`template ${t}`, () => buildTemplateFiles('Demo', t)]),
+  ...DEMO_IDS.map((d): [string, () => ProjectFiles] => [`demo ${d}`, () => buildDemoFiles('Demo', d)]),
+]
+
+describe('bare templates', () => {
+  it.each(PROJECT_TEMPLATES)('%s: one main scene with only a camera and a light, nothing else', (template) => {
+    const files = buildTemplateFiles('My Game', template)
+    const scene = parseScene(files.get('scenes/main.scene.json') as string)
+    expect(scene.ok).toBe(true)
+    if (!scene.ok) return
+    expect(scene.doc.mode).toBe(template)
+    expect(scene.doc.entities.map((e) => Object.keys(e.components).sort())).toEqual([['camera'], ['light']])
+    const camera = scene.doc.entities[0]!.components.camera!
+    expect(camera.projection).toBe(template === '3d' ? 'perspective' : 'orthographic')
+    expect(scene.doc.entities[1]!.components.light!.kind).toBe('directional')
+    expect(JSON.parse(files.get('agentic.project.json') as string)).toMatchObject({ name: 'My Game', mainScene: 'scenes/main.scene.json' })
+  })
+
+  it.each(PROJECT_TEMPLATES)('%s: no behaviors, images or plan boards; empty behaviors/ and assets/ folders', (template) => {
+    const files = buildTemplateFiles('Demo', template)
+    expect([...files.keys()].sort()).toEqual([
+      '.agentic/ENGINE_GUIDE.md',
+      '.gitignore',
+      'AGENTS.md',
+      'CLAUDE.md',
+      'agentic.project.json',
+      'assets/.gitkeep',
+      'behaviors/.gitkeep',
+      'controls.json',
+      'scenes/main.scene.json',
+    ])
+    for (const content of files.values()) expect(typeof content).toBe('string')
+  })
+
+  it('2D: a pixel-perfect camera at 16 pixels per unit (320 x 180 art pixels) and light under which lit sprites keep their colors', () => {
+    const scene = parseScene(buildTemplateFiles('Demo', '2d').get('scenes/main.scene.json') as string)
+    if (!scene.ok) throw new Error(scene.error)
+    const [camera, light] = scene.doc.entities
+    expect(camera!.components.camera).toMatchObject({ pixelPerfect: true, pixelsPerUnit: 16, orthoSize: 5.625 })
+    expect(camera!.transform.rotation).toEqual([0, 0, 0])
+    expect(camera!.transform.position[2]).toBeGreaterThan(0)
+    // A lit sprite facing the camera (+Z) gets ambient + directional * cos(angle); three divides by pi.
+    const [rx, ry] = light!.transform.rotation.map((deg) => (deg * Math.PI) / 180) as [number, number]
+    const facing = Math.cos(rx) * Math.cos(ry)
+    const total = scene.doc.environment.ambientIntensity + light!.components.light!.intensity * facing
+    expect(total / Math.PI).toBeGreaterThan(0.9)
+    expect(total / Math.PI).toBeLessThan(1.05)
+    expect(scene.doc.environment.ambientColor).toBe('#ffffff')
+    expect(light!.components.light!.color).toBe('#ffffff')
+  })
+})
+
+describe('demos', () => {
+  it('ring-runner contains a valid scene and the behaviors it uses', () => {
+    const files = buildDemoFiles('Demo', 'ring-runner')
     const scene = parseScene(files.get('scenes/main.scene.json') as string)
     expect(scene.ok).toBe(true)
     if (!scene.ok) return
@@ -21,21 +75,11 @@ describe('project templates', () => {
       expect(source).toContain(`from 'engine'`)
     }
     for (const id of ['main-camera', 'sun', 'ground', 'cube']) expect(scene.doc.entities.some((e) => e.id === id)).toBe(true)
-    // The full reference lives in the engine's file; AGENTS.md (read on every agent turn through
-    // CLAUDE.md) stays short and points to it without importing it.
-    expect(files.get(ENGINE_GUIDE_FILE)).toContain(GAME_CODE_GUIDE)
-    expect(files.get(ENGINE_GUIDE_FILE)).toContain(SCENE_FORMAT_GUIDE)
-    expect(files.get(ENGINE_GUIDE_FILE)).toContain(BOARD_GUIDE)
-    const agents = files.get('AGENTS.md') as string
-    expect(agents).toContain(ENGINE_GUIDE_FILE)
-    expect(agents).not.toContain(GAME_CODE_GUIDE)
-    expect(agents).not.toMatch(/(^|\s)@\S/)
-    expect(agents.length).toBeLessThan(1200)
-    expect(files.get('CLAUDE.md')).toBe('@AGENTS.md\n')
+    expect(files.has('assets/.gitkeep')).toBe(true)
   })
 
-  it('starter-2d contains a 2D scene, its behaviors and every sprite sheet and image it uses', () => {
-    const files = buildTemplateFiles('Demo', 'starter-2d')
+  it('lantern-hollow contains a 2D scene, its behaviors and every sprite sheet and image it uses', () => {
+    const files = buildDemoFiles('Demo', 'lantern-hollow')
     const scene = parseScene(files.get('scenes/main.scene.json') as string)
     expect(scene.ok).toBe(true)
     if (!scene.ok) return
@@ -59,35 +103,48 @@ describe('project templates', () => {
     expect(files.has('assets/.gitkeep')).toBe(false)
   })
 
-  it('empty has no behaviors', () => {
-    const files = buildTemplateFiles('Demo', 'empty')
-    expect([...files.keys()].some((k) => k.startsWith('behaviors/'))).toBe(false)
-    expect(parseScene(files.get('scenes/main.scene.json') as string).ok).toBe(true)
+  it.each(DEMO_IDS)('%s: copies only the game, not its card preview, under the chosen name', (demo) => {
+    const files = buildDemoFiles('My Copy', demo)
+    expect([...files.keys()].some((path) => /preview/i.test(path))).toBe(false)
+    expect(JSON.parse(files.get('agentic.project.json') as string).name).toBe('My Copy')
+    expect(files.get('AGENTS.md')).toContain('# My Copy')
   })
 
-  it('every template has a plan board whose built cards link to things that exist', () => {
-    for (const template of PROJECT_TEMPLATES) {
-      const files = buildTemplateFiles('Demo', template)
-      const board = parseBoard(files.get('boards/game-plan.board.json') as string)
-      expect(board.ok && board.warnings, template).toEqual([])
-      if (!board.ok) continue
-      expect(board.doc.cards.some((c) => c.status === 'idea'), template).toBe(true)
-      const scene = parseScene(files.get('scenes/main.scene.json') as string)
-      for (const card of board.doc.cards) {
-        for (const link of card.links ?? []) {
-          const [kind, target] = link.split(':') as [string, string]
-          if (kind === 'behavior') expect(files.has(`behaviors/${target}.ts`), `${template} ${link}`).toBe(true)
-          if (kind === 'entity') expect(scene.ok && scene.doc.entities.some((e) => e.id === target), `${template} ${link}`).toBe(true)
-        }
-        if (card.status === 'built') expect(card.note, `${template} ${card.id}`).toBeTruthy()
+  it.each(DEMO_IDS)('%s: has a plan board whose built cards link to things that exist', (demo) => {
+    const files = buildDemoFiles('Demo', demo)
+    const board = parseBoard(files.get('boards/game-plan.board.json') as string)
+    expect(board.ok && board.warnings).toEqual([])
+    if (!board.ok) return
+    expect(board.doc.cards.some((c) => c.status === 'idea')).toBe(true)
+    const scene = parseScene(files.get('scenes/main.scene.json') as string)
+    for (const card of board.doc.cards) {
+      for (const link of card.links ?? []) {
+        const [kind, target] = link.split(':') as [string, string]
+        if (kind === 'behavior') expect(files.has(`behaviors/${target}.ts`), link).toBe(true)
+        if (kind === 'entity') expect(scene.ok && scene.doc.entities.some((e) => e.id === target), link).toBe(true)
       }
+      if (card.status === 'built') expect(card.note, card.id).toBeTruthy()
     }
   })
+})
 
-  it('every template writes the default controls to controls.json', () => {
-    for (const template of PROJECT_TEMPLATES) {
-      const parsed = parseControls((buildTemplateFiles('Demo', template).get('controls.json') as string | undefined) ?? '')
-      expect(parsed, template).toEqual({ ok: true, doc: DEFAULT_CONTROLS })
-    }
+describe('every project', () => {
+  it.each(ALL)('%s writes the default controls to controls.json', (_, build) => {
+    expect(parseControls((build().get('controls.json') as string | undefined) ?? '')).toEqual({ ok: true, doc: DEFAULT_CONTROLS })
+  })
+
+  it.each(ALL)('%s carries the agent instructions: a short AGENTS.md and the full reference', (_, build) => {
+    const files = build()
+    // The full reference lives in the engine's file; AGENTS.md (read on every agent turn through
+    // CLAUDE.md) stays short and points to it without importing it.
+    expect(files.get(ENGINE_GUIDE_FILE)).toContain(GAME_CODE_GUIDE)
+    expect(files.get(ENGINE_GUIDE_FILE)).toContain(SCENE_FORMAT_GUIDE)
+    expect(files.get(ENGINE_GUIDE_FILE)).toContain(BOARD_GUIDE)
+    const agents = files.get('AGENTS.md') as string
+    expect(agents).toContain(ENGINE_GUIDE_FILE)
+    expect(agents).not.toContain(GAME_CODE_GUIDE)
+    expect(agents).not.toMatch(/(^|\s)@\S/)
+    expect(agents.length).toBeLessThan(1200)
+    expect(files.get('CLAUDE.md')).toBe('@AGENTS.md\n')
   })
 })

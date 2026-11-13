@@ -42,6 +42,19 @@ export function uniqueName(base: string, taken: Iterable<string>): string {
 
 // --- queries ----------------------------------------------------------------
 
+/**
+ * Nothing to see or play yet: every entity is only a camera or a light, as in
+ * a new project made from a bare template. False for an empty entity list
+ * too (nothing at all, not even a camera, is a different situation).
+ */
+export function isEmptyWorld(doc: SceneDoc | null): boolean {
+  if (!doc || doc.entities.length === 0) return false
+  return doc.entities.every((entity) => {
+    const keys = (Object.keys(entity.components) as (keyof Components)[]).filter((key) => entity.components[key] !== undefined)
+    return keys.length > 0 && keys.every((key) => key === 'camera' || key === 'light')
+  })
+}
+
 export function findEntity(doc: SceneDoc, id: string): Entity | undefined {
   return doc.entities.find((e) => e.id === id)
 }

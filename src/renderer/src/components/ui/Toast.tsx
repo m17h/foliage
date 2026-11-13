@@ -118,7 +118,7 @@ function ToastView({ item, paused }: { item: ToastItem; paused: boolean }) {
       <Icon size={16} strokeWidth={ICON_STROKE} aria-hidden className={cn('mt-px shrink-0', className)} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="text-sm font-medium break-words text-fg">{item.message}</p>
-        {item.description ? <div className="text-xs break-words text-fg-muted">{item.description}</div> : null}
+        {item.description ? <div className="text-xs break-words whitespace-pre-line text-fg-muted">{item.description}</div> : null}
         {item.action ? (
           <div className="mt-1.5">
             <Button

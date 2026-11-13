@@ -22,10 +22,11 @@ import {
   type SceneReadResult,
 } from '@shared/project'
 import { ENGINE_GUIDE_FILE, buildEngineGuideFile } from '@shared/agent-guide'
+import { DEMOS_FOLDER, demoInfo, isDemoId, type DemoCopy, type DemoId } from '@shared/demos'
 import { parseScene } from '@shared/scene'
 import { emit, getMainWindow } from '../context'
 import { getCurrentProject, setCurrentProject } from './state'
-import { buildTemplateFiles } from './templates'
+import { buildDemoFiles, buildTemplateFiles } from './templates'
 
 const IGNORED_DIRECTORIES = new Set([
   'node_modules',
@@ -222,9 +223,23 @@ export async function closeProject(): Promise<void> {
   })
 }
 
-export async function createProject(options: CreateProjectOptions): Promise<Result<ProjectInfo>> {
-  if (!options || typeof options.name !== 'string' || typeof options.parentDir !== 'string' ||
-    !(PROJECT_TEMPLATES as readonly string[]).includes(options.template)) return fail('Invalid project options.')
+/** A project-relative path that stays inside the project: no absolute paths, drive letters, `..` or empty parts. */
+function isSafeRelativePath(path: string): boolean {
+  if (!path || path.includes('\0') || path.includes(':') || path.includes('\\') || isAbsolute(path) || win32.isAbsolute(path)) return false
+  return path.split('/').every((part) => part !== '' && part !== '.' && part !== '..' && !INVALID_NAME_CHARS.test(part))
+}
+
+/**
+ * Creates the folder `parentDir/name` and writes `files` into it (text as
+ * UTF-8, bytes as they are), refusing unusable names, missing locations, links
+ * and non-empty folders, and never overwriting a file. Templates and demos
+ * both create projects through here. Does not open the project.
+ */
+export async function materializeProject(
+  options: { name: string; parentDir: string },
+  files: (name: string) => ReadonlyMap<string, string | Uint8Array>,
+): Promise<Result<string>> {
+  if (!options || typeof options.name !== 'string' || typeof options.parentDir !== 'string') return fail('Invalid project options.')
   const name = options.name.trim()
   if (!name) return fail('Enter a project name.')
   if (INVALID_NAME_CHARS.test(name) || /[. ]$/.test(options.name) || name === '.' || name === '..' ||
@@ -246,15 +261,104 @@ export async function createProject(options: CreateProjectOptions): Promise<Resu
     if (existsSync(root) && (await readdir(root)).length > 0) {
       return fail(`A non-empty folder named "${name}" already exists there.`)
     }
-    for (const [relativePath, content] of buildTemplateFiles(name, options.template)) {
+    const entries = [...files(name)]
+    const unsafe = entries.find(([relativePath]) => !isSafeRelativePath(relativePath))
+    if (unsafe) return fail(`Could not create the project: "${unsafe[0]}" is not a path inside a project.`)
+    for (const [relativePath, content] of entries) {
       const target = join(root, relativePath)
       await mkdir(dirname(target), { recursive: true })
+      // 'wx': fail rather than replace anything that appeared meanwhile.
       await writeFile(target, content, { encoding: 'utf8', flag: 'wx' })
     }
   } catch (err) {
     return fail(`Could not create the project: ${message(err)}`)
   }
-  return openProject(root)
+  return { ok: true, value: root }
+}
+
+export async function createProject(options: CreateProjectOptions): Promise<Result<ProjectInfo>> {
+  if (!options || !(PROJECT_TEMPLATES as readonly string[]).includes(options.template)) return fail('Invalid project options.')
+  const created = await materializeProject(options, (name) => buildTemplateFiles(name, options.template))
+  return created.ok ? openProject(created.value) : created
+}
+
+// --- demos ------------------------------------------------------------------
+
+/** Where demo copies go by default: a "Demos" folder next to the user's own projects. */
+export function getDemosDir(): string {
+  return join(getDefaultParentDir(), DEMOS_FOLDER)
+}
+
+/** The demo copies made from this app: demo id -> folder of the latest copy. */
+const demoCopiesFile = () => join(app.getPath('userData'), 'demo-copies.json')
+
+async function loadDemoCopies(): Promise<Partial<Record<DemoId, string>>> {
+  try {
+    const raw: unknown = JSON.parse(await readFile(demoCopiesFile(), 'utf8'))
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+    return Object.fromEntries(Object.entries(raw).filter(([id, path]) => isDemoId(id) && typeof path === 'string'))
+  } catch {
+    return {}
+  }
+}
+
+async function rememberDemoCopy(demo: DemoId, path: string): Promise<void> {
+  await serialize('recent', async () => {
+    const records = { ...(await loadDemoCopies()), [demo]: path }
+    const temp = `${demoCopiesFile()}.${randomBytes(8).toString('hex')}.tmp`
+    try {
+      await mkdir(dirname(demoCopiesFile()), { recursive: true })
+      await writeFile(temp, JSON.stringify(records, null, 2), { encoding: 'utf8', flag: 'wx' })
+      await rename(temp, demoCopiesFile())
+    } catch {
+      // A convenience: at worst the next open makes another fresh copy.
+    } finally {
+      await rm(temp, { force: true }).catch(() => undefined)
+    }
+  })
+}
+
+const isProjectFolder = (path: string) => existsSync(join(path, PROJECT_MANIFEST_FILE))
+
+/**
+ * The user's copy of a demo, to offer before making another one: the latest
+ * copy made from this app if it still exists, else one in the default place.
+ */
+export async function findDemoCopy(demo: DemoId): Promise<DemoCopy | null> {
+  if (!isDemoId(demo)) return null
+  const recorded = (await loadDemoCopies())[demo]
+  const candidates = [recorded, join(getDemosDir(), demoInfo(demo).title)].filter((path): path is string => !!path)
+  for (const path of candidates) {
+    if (!isProjectFolder(path)) continue
+    const project = await readProject(path)
+    if (project.ok) return { path: project.value.path, name: project.value.name }
+  }
+  return null
+}
+
+/**
+ * Copies a demo into a new folder and opens it. By default the copy goes to
+ * the Demos folder, named after the demo ("Ring Runner", then "Ring Runner 2",
+ * ...): an existing folder is never reused or overwritten.
+ */
+export async function copyDemo(demo: DemoId, options?: { name?: string; parentDir?: string }): Promise<Result<ProjectInfo>> {
+  if (!isDemoId(demo)) return fail('Unknown demo.')
+  const parentDir = options?.parentDir ?? getDemosDir()
+  let name = options?.name
+  try {
+    await mkdir(parentDir, { recursive: true })
+    if (!name) {
+      const title = demoInfo(demo).title
+      name = title
+      for (let n = 2; existsSync(join(parentDir, name)); n++) name = `${title} ${n}`
+    }
+  } catch (err) {
+    return fail(`Could not create the demo's folder: ${message(err)}`)
+  }
+  const created = await materializeProject({ name, parentDir }, (projectName) => buildDemoFiles(projectName, demo))
+  if (!created.ok) return created
+  await rememberDemoCopy(demo, created.value)
+  return openProject(created.value)
 }
 
 // --- file access ------------------------------------------------------------
@@ -429,6 +533,21 @@ export async function pickDirectory(options?: { title?: string }): Promise<strin
   return result.canceled ? null : (result.filePaths[0] ?? null)
 }
 
+/** The system file picker for Import… (several files). Empty when cancelled. */
+export async function pickFilesToImport(): Promise<string[]> {
+  const window = getMainWindow()
+  const dialogOptions = {
+    title: 'Import files into the project',
+    buttonLabel: 'Import',
+    properties: ['openFile', 'multiSelections'] as Array<'openFile' | 'multiSelections'>,
+  }
+  const result = window ? await dialog.showOpenDialog(window, dialogOptions) : await dialog.showOpenDialog(dialogOptions)
+  return result.canceled ? [] : result.filePaths
+}
+
 export function getDefaultParentDir(): string {
+  // Automation (scripts/shot.mjs) keeps its projects out of the user's Documents folder.
+  const override = !app.isPackaged ? process.env.AGE_DEFAULT_PARENT_DIR : undefined
+  if (override && isAbsolute(override)) return override
   return join(app.getPath('documents'), 'Agentic Projects')
 }

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Draws the Starter 2D template's pixel art procedurally and writes PNG files
- * plus `*.sprite.json` sheets into src/templates/starter-2d/assets/sprites/.
+ * Draws the Lantern Hollow demo's pixel art procedurally and writes PNG files
+ * plus `*.sprite.json` sheets into src/demos/lantern-hollow/assets/sprites/.
  *
- *   node scripts/make-starter-2d-art.mjs
+ *   node scripts/make-lantern-hollow-art.mjs
  *
  * Everything is deterministic (seeded noise), so running it again gives the
  * same files. One palette for everything, a 1 px dark outline around
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { deflateSync } from 'node:zlib'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const outDir = join(root, 'src', 'templates', 'starter-2d', 'assets', 'sprites')
+const outDir = join(root, 'src', 'demos', 'lantern-hollow', 'assets', 'sprites')
 const PPU = 16
 
 // --- palette ----------------------------------------------------------------------
@@ -738,4 +738,4 @@ makeTerrain()
 makeSky()
 makeMountains()
 makeHills()
-console.log(`Wrote the Starter 2D art to ${outDir}`)
+console.log(`Wrote the Lantern Hollow art to ${outDir}`)

@@ -1,0 +1,24 @@
+{
+  "format": "agentic.scene",
+  "version": 1,
+  "name": "Main",
+  "mode": "2d",
+  "gravity": [0, -9.81, 0],
+  "environment": { "background": "#15171c", "ambientColor": "#ffffff", "ambientIntensity": 1.2 },
+  "entities": [
+    {
+      "id": "main-camera",
+      "name": "Main Camera",
+      "transform": { "position": [0, 0, 50] },
+      "components": {
+        "camera": { "projection": "orthographic", "orthoSize": 5.625, "near": 0.1, "far": 200, "pixelPerfect": true, "pixelsPerUnit": 16 }
+      }
+    },
+    {
+      "id": "light",
+      "name": "Light",
+      "transform": { "position": [0, 10, 10], "rotation": [-35, -25, 0] },
+      "components": { "light": { "kind": "directional", "intensity": 2.6, "castShadow": false } }
+    }
+  ]
+}

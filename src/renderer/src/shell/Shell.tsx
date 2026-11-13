@@ -5,6 +5,7 @@
 import { useEffect } from 'react'
 import { Toaster, TooltipProvider, toast } from '@/components/ui'
 import { projectStore, useProjectStore } from '@/store/project'
+import { DemoCopyDialog } from './Demos'
 import { startLayoutPersistence } from './layout-store'
 import { NewProjectDialog } from './NewProjectDialog'
 import { loadAppInfo } from './platform'
@@ -53,6 +54,7 @@ export function Shell() {
         {editor ? <StatusBar /> : null}
       </div>
       <NewProjectDialog />
+      <DemoCopyDialog />
       <ShortcutsDialog />
       <AboutDialog />
       <Toaster />

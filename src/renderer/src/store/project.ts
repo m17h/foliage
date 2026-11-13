@@ -3,7 +3,8 @@
  * tree. Opening a project also loads its main scene into the scene store.
  */
 import { create } from 'zustand'
-import type { CreateProjectOptions, FileNode, ProjectInfo, RecentProject } from '@shared/project'
+import type { DemoId } from '@shared/demos'
+import type { CreateProjectOptions, FileNode, ProjectInfo, RecentProject, Result } from '@shared/project'
 import { bridge } from '@/lib/bridge'
 import { sceneStore } from './scene'
 
@@ -55,6 +56,8 @@ export interface ProjectState {
   /** Shows a folder picker, then opens the chosen project. */
   openWithPicker(): Promise<boolean>
   create(options: CreateProjectOptions): Promise<boolean>
+  /** Makes a fresh copy of a demo (in a new folder, never over an existing one) and opens it. */
+  copyDemo(demo: DemoId): Promise<boolean>
   close(): Promise<void>
   /** Loads a scene file of the open project into the scene store. */
   openScene(relativePath: string): Promise<boolean>
@@ -97,6 +100,30 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         set({ error: String(err) })
       }
       return false
+    }
+  }
+  /** Creates a project in the main process (template or demo copy), then opens it in place of the current one. */
+  const replaceWithNew = async (createInMain: () => Promise<Result<ProjectInfo>>): Promise<boolean> => {
+    if (get().busy) return false
+    if (!(await confirmProjectLeave())) return false
+    set({ busy: true, error: null })
+    let previous: ReturnType<typeof sceneStore.getState> | null = null
+    try {
+      await flush()
+      previous = suspend()
+      const result = await createInMain()
+      if (!result.ok) {
+        sceneStore.setState(previous)
+        set({ error: result.error })
+        return false
+      }
+      return await enter(result.value)
+    } catch (err) {
+      if (previous) sceneStore.setState(previous)
+      set({ error: String(err) })
+      return false
+    } finally {
+      set({ busy: false })
     }
   }
   const enter = async (project: ProjectInfo): Promise<boolean> => {
@@ -160,28 +187,12 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       return path ? get().open(path) : false
     },
 
-    async create(options) {
-      if (get().busy) return false
-      if (!(await confirmProjectLeave())) return false
-      set({ busy: true, error: null })
-      let previous: ReturnType<typeof sceneStore.getState> | null = null
-      try {
-        await flush()
-        previous = suspend()
-        const result = await bridge.invoke('project:create', options)
-        if (!result.ok) {
-          sceneStore.setState(previous)
-          set({ error: result.error })
-          return false
-        }
-        return await enter(result.value)
-      } catch (err) {
-        if (previous) sceneStore.setState(previous)
-        set({ error: String(err) })
-        return false
-      } finally {
-        set({ busy: false })
-      }
+    create(options) {
+      return replaceWithNew(() => bridge.invoke('project:create', options))
+    },
+
+    copyDemo(demo) {
+      return replaceWithNew(() => bridge.invoke('project:copyDemo', demo))
     },
 
     async close() {

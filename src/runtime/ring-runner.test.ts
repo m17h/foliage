@@ -1,13 +1,13 @@
-/** Plays the Starter 3D template headlessly: real behaviors, real physics, synthetic input. */
+/** Plays the Ring Runner demo headlessly: real behaviors, real physics, synthetic input. */
 import { Vector3 } from 'three'
 import { afterEach, describe, expect, it } from 'vitest'
-import Collectible from '../templates/starter-3d/behaviors/Collectible'
-import FollowCamera from '../templates/starter-3d/behaviors/FollowCamera'
-import PlayerController from '../templates/starter-3d/behaviors/PlayerController'
-import ScoreDisplay from '../templates/starter-3d/behaviors/ScoreDisplay'
+import Collectible from '../demos/ring-runner/behaviors/Collectible'
+import FollowCamera from '../demos/ring-runner/behaviors/FollowCamera'
+import PlayerController from '../demos/ring-runner/behaviors/PlayerController'
+import ScoreDisplay from '../demos/ring-runner/behaviors/ScoreDisplay'
 import { buildRegistry } from './behaviors'
 import { createTestGame, type TestGame } from './testing'
-import scene from '../templates/starter-3d/scenes/main.scene.json'
+import scene from '../demos/ring-runner/scenes/main.scene.json'
 
 const modules = [
   { path: 'behaviors/Collectible.ts', exports: { default: Collectible } },
@@ -22,7 +22,7 @@ afterEach(() => {
   t = null
 })
 
-describe('Starter 3D template', () => {
+describe('Ring Runner demo', () => {
   it('has valid behavior metadata with labels and descriptions on every parameter', () => {
     const registry = buildRegistry(modules)
     expect(registry.problems).toEqual([])

@@ -37,7 +37,8 @@ export interface RecentProject {
   exists: boolean
 }
 
-export const PROJECT_TEMPLATES = ['starter-3d', 'starter-2d', 'empty'] as const
+/** Bare starting points for a new game: the project set up for a 3D or a 2D game, with no content yet. */
+export const PROJECT_TEMPLATES = ['3d', '2d'] as const
 export type ProjectTemplate = (typeof PROJECT_TEMPLATES)[number]
 
 export interface CreateProjectOptions {
@@ -71,6 +72,28 @@ export interface FileChangeEvent {
   path: string
   kind: 'added' | 'changed' | 'removed'
   isDirectory: boolean
+}
+
+/** How much one import (Import…, or files dragged in from the file manager) may bring in. */
+export const IMPORT_LIMITS = {
+  maxFiles: 200,
+  /** One file. */
+  maxFileBytes: 200 * 1024 * 1024,
+  /** All files of one import together. */
+  maxTotalBytes: 1024 * 1024 * 1024,
+} as const
+
+/** What happened to one file of an import. */
+export type ImportFileResult =
+  /** `path`: project-relative path of the copy (or of the file itself when it was already in the project). */
+  | { source: string; name: string; ok: true; path: string; alreadyInProject?: boolean }
+  | { source: string; name: string; ok: false; error: string }
+
+export interface ImportResult {
+  /** Project-relative folder the files were copied into. */
+  folder: string
+  /** One entry per requested file, in order. */
+  files: ImportFileResult[]
 }
 
 /** Result type for operations that can fail with a user-presentable message. */

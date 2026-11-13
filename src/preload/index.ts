@@ -2,7 +2,7 @@
  * Preload bridge. Runs sandboxed; exposes a minimal, allow-listed IPC surface
  * to the renderer as `window.bridge`. No Node APIs leak into the page.
  */
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import {
   IPC_EVENT_CHANNELS,
   IPC_INVOKE_CHANNELS,
@@ -34,6 +34,13 @@ const bridge: IpcBridge = {
   send(channel, payload) {
     if (!sendChannels.has(channel)) throw new Error(`Blocked IPC channel: ${channel}`)
     ipcRenderer.send(channel, payload)
+  },
+  pathForFile(file) {
+    try {
+      return webUtils.getPathForFile(file)
+    } catch {
+      return ''
+    }
   },
 }
 

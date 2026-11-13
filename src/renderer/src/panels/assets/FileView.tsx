@@ -28,6 +28,8 @@ const LIST_ROW = 24
 interface ItemProps {
   node: FileNode
   selected: boolean
+  /** Files dragged in from the file manager would land in this folder. */
+  dropTarget: boolean
   focused: boolean
   open: boolean
   onPointerDown: (event: MouseEvent, path: string) => void
@@ -35,7 +37,7 @@ interface ItemProps {
   onDragStart: (event: DragEvent, node: FileNode) => void
 }
 
-const Tile = memo(function Tile({ node, selected, focused, open, onPointerDown, onOpen, onDragStart, width, left, top }: ItemProps & { width: number; left: number; top: number }) {
+const Tile = memo(function Tile({ node, selected, dropTarget, focused, open, onPointerDown, onOpen, onDragStart, width, left, top }: ItemProps & { width: number; left: number; top: number }) {
   const info = KIND_INFO[fileKind(node)]
   const Icon = info.icon
   const picture = hasThumbnail(node)
@@ -55,8 +57,8 @@ const Tile = memo(function Tile({ node, selected, focused, open, onPointerDown, 
       style={{ left, top, width, height: TILE_H }}
       className={cn(
         'absolute flex flex-col items-center gap-1.5 rounded-md px-1.5 pt-2',
-        selected ? 'bg-accent-soft' : 'hover:bg-hover',
-        focused && 'ring-1 ring-accent-line ring-inset',
+        selected || dropTarget ? 'bg-accent-soft' : 'hover:bg-hover',
+        (focused || dropTarget) && 'ring-1 ring-accent-line ring-inset',
       )}
     >
       <div className="relative flex shrink-0 items-center justify-center" style={{ width: TILE_ART, height: TILE_ART }}>
@@ -88,6 +90,7 @@ const Tile = memo(function Tile({ node, selected, focused, open, onPointerDown, 
 const ListRow = memo(function ListRow({
   node,
   selected,
+  dropTarget,
   focused,
   open,
   onPointerDown,
@@ -119,8 +122,8 @@ const ListRow = memo(function ListRow({
       <div
         className={cn(
           'flex h-full items-center gap-2 rounded-sm px-2 text-sm',
-          selected ? 'bg-accent-soft text-fg' : 'text-fg hover:bg-hover',
-          focused && 'ring-1 ring-accent-line ring-inset',
+          selected || dropTarget ? 'bg-accent-soft text-fg' : 'text-fg hover:bg-hover',
+          (focused || dropTarget) && 'ring-1 ring-accent-line ring-inset',
         )}
       >
         {hasThumbnail(node) ? (
@@ -196,10 +199,13 @@ export function FileView({
   onOpen,
   onUp,
   ariaLabel,
+  dropTarget = null,
 }: {
   items: FileNode[]
   mode: ViewMode
   selected: string | null
+  /** Folder that files dragged in from the file manager would land in (highlighted). */
+  dropTarget?: string | null
   /** Path of the scene open in the editor. */
   openPath: string | null
   /** Search results: show each item's folder. */
@@ -350,6 +356,7 @@ export function FileView({
                     nameWidth={nameWidth}
                     showFolder={showFolder}
                     selected={node.path === selected}
+                    dropTarget={node.path === dropTarget}
                     focused={focused && node.path === selected}
                     open={node.path === openPath}
                     onPointerDown={stable.pointerDown}
@@ -367,6 +374,7 @@ export function FileView({
                   left={PAD + i * (tileW + GAP)}
                   top={row.start}
                   selected={node.path === selected}
+                  dropTarget={node.path === dropTarget}
                   focused={focused && node.path === selected}
                   open={node.path === openPath}
                   onPointerDown={stable.pointerDown}

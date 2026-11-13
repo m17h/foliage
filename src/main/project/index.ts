@@ -1,10 +1,14 @@
 import { mkdir } from 'node:fs/promises'
 import { handle } from '../context'
 import { getCurrentProject } from './state'
+import { importFiles } from './import'
 import {
   closeProject,
+  copyDemo,
   createProject,
+  findDemoCopy,
   getDefaultParentDir,
+  pickFilesToImport,
   listFiles,
   listRecent,
   openProject,
@@ -28,6 +32,8 @@ export function registerProjectIpc(): void {
     }
     return createProject(options)
   })
+  handle('project:findDemoCopy', (demo) => findDemoCopy(demo))
+  handle('project:copyDemo', (demo) => copyDemo(demo))
   handle('project:open', (path) => openProject(path))
   handle('project:close', () => closeProject())
   handle('project:getCurrent', () => getCurrentProject())
@@ -36,4 +42,6 @@ export function registerProjectIpc(): void {
   handle('project:writeFile', (relativePath, text) => writeProjectFile(relativePath, text))
   handle('project:reveal', (relativePath) => reveal(relativePath))
   handle('project:trashFile', (relativePath) => trashProjectFile(relativePath))
+  handle('project:pickFilesToImport', () => pickFilesToImport())
+  handle('project:importFiles', (paths, folder) => importFiles(paths, folder))
 }

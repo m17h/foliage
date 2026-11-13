@@ -1,6 +1,6 @@
 /**
  * Welcome screen, shown while no project is open: product intro, the two
- * primary actions and the recent projects list.
+ * primary actions, the recent projects list and the demos.
  */
 import { useState } from 'react'
 import { CircleAlert, Folder, FolderOpen, FolderPlus, FolderX, X } from 'lucide-react'
@@ -11,6 +11,7 @@ import { useProjectStore } from '@/store/project'
 import { shortcutOf, type CommandId } from './commands'
 import { useAppInfo } from './platform'
 import { ProductMark } from './ProductMark'
+import { DemoCards } from './Demos'
 import { useShellStore } from './shell-store'
 import { PathText } from './PathText'
 import { relativeTime } from './time'
@@ -189,7 +190,7 @@ export function Welcome() {
 
   return (
     <main className="relative min-h-0 flex-1 overflow-y-auto bg-app">
-      <div className="mx-auto flex min-h-full w-full max-w-[880px] items-center px-10 py-10">
+      <div className="mx-auto flex min-h-full w-full max-w-[880px] flex-col justify-center gap-10 px-10 py-10">
         <div className="grid w-full grid-cols-[minmax(240px,300px)_minmax(0,1fr)] items-start gap-14">
           {/* Intro and primary actions */}
           <div className="flex flex-col">
@@ -243,11 +244,14 @@ export function Welcome() {
           </div>
 
           {/* Recents */}
-          <div className="flex max-h-[calc(100vh-var(--titlebar-height)-80px)] min-h-0 flex-col pt-1">
+          {/* Room is left below for the demos. */}
+          <div className="flex max-h-[max(280px,calc(100vh-var(--titlebar-height)-300px))] min-h-0 flex-col pt-1">
             <ErrorBanner />
             <RecentList />
           </div>
         </div>
+
+        <DemoCards />
       </div>
     </main>
   )

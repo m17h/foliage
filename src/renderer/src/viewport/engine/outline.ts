@@ -15,6 +15,11 @@
  *
  * Both passes are scissored to the screen-space bounds of the highlighted
  * meshes, so a small selection costs little.
+ *
+ * Sprites are masked by their image: the mask materials sample the sprite's
+ * texture (set per object in `onBeforeRender`) and drop transparent texels,
+ * so outlines follow the visible shape, and see-through parts of sprites in
+ * front never hide what is behind them.
  */
 import {
   BufferAttribute,
@@ -22,7 +27,6 @@ import {
   Color,
   CustomBlending,
   Mesh,
-  MeshBasicMaterial,
   MaxEquation,
   NoBlending,
   OneFactor,
@@ -31,20 +35,71 @@ import {
   Scene,
   ShaderMaterial,
   UnsignedByteType,
+  Vector4,
   WebGLRenderTarget,
   type Camera,
+  type Material,
+  type Object3D,
+  type Texture,
   type WebGLRenderer,
 } from 'three'
 import { LAYER_HOVER, LAYER_SCENE, LAYER_SELECTED, THEME, hexToRgb } from './constants'
 
-function maskMaterial(r: number, g: number, b: number, a: number, depthTest: boolean): MeshBasicMaterial {
-  const material = new MeshBasicMaterial({
-    color: new Color(r, g, b),
-    opacity: a,
+const maskVertex = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`
+
+const maskFragment = /* glsl */ `
+  uniform vec4 uColor;
+  uniform sampler2D tMap;
+  uniform float uUseMap;
+  varying vec2 vUv;
+  void main() {
+    if (uUseMap > 0.5 && texture2D(tMap, vUv).a < 0.5) discard;
+    gl_FragColor = uColor;
+  }
+`
+
+/** Texture whose alpha masks the object (sprites), or null. */
+function spriteMap(object: Object3D): Texture | null {
+  if (!object.userData.sprite) return null
+  const material = (object as Mesh).material as Material & { map?: Texture | null }
+  return material.map ?? null
+}
+
+/** Mask material: a flat color, or the sprite's alpha shape for sprites. */
+function shapeMaterial(r: number, g: number, b: number, a: number, depthTest: boolean, colorWrite = true): ShaderMaterial {
+  const material = new ShaderMaterial({
+    vertexShader: maskVertex,
+    fragmentShader: maskFragment,
+    uniforms: {
+      uColor: { value: new Vector4(r, g, b, a) },
+      tMap: { value: null },
+      uUseMap: { value: 0 },
+    },
     depthTest,
-    depthWrite: false,
-    toneMapped: false,
+    depthWrite: !colorWrite,
+    colorWrite,
   })
+  material.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
+    const map = spriteMap(object)
+    const u = material.uniforms
+    if (u.tMap!.value !== map || u.uUseMap!.value !== (map ? 1 : 0)) {
+      u.tMap!.value = map
+      u.uUseMap!.value = map ? 1 : 0
+      material.uniformsNeedUpdate = true
+    }
+  }
+  return material
+}
+
+function maskMaterial(r: number, g: number, b: number, a: number, depthTest: boolean): ShaderMaterial {
+  const material = shapeMaterial(r, g, b, a, depthTest)
   material.blending = CustomBlending
   material.blendEquation = MaxEquation
   material.blendEquationAlpha = MaxEquation
@@ -132,7 +187,7 @@ export interface ScissorRect {
 
 export class OutlinePass {
   private readonly target: WebGLRenderTarget
-  private readonly depthMaterial = new MeshBasicMaterial({ colorWrite: false })
+  private readonly depthMaterial = shapeMaterial(0, 0, 0, 0, true, false)
   private readonly selectVisible = maskMaterial(1, 0, 0, 0, true)
   private readonly selectAll = maskMaterial(0, 1, 0, 0, false)
   private readonly hoverVisible = maskMaterial(0, 0, 1, 0, true)

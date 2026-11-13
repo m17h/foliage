@@ -1,64 +1,96 @@
 /**
  * Input: keyboard, mouse, wheel, pointer lock, gamepads, and synthetic input
  * from the editor (agents play-testing), all merged into one state so game
- * code cannot tell them apart.
+ * code cannot tell them apart. Game code reads the project's named actions
+ * (`controls.json`, see `@shared/controls` and `./bindings`); raw codes still
+ * work for the rare case that needs them.
  *
  * `pressed` / `released` are edges. Frame code (update) sees the edges since
  * the previous frame; fixed-step code (fixedUpdate) sees the edges since the
  * previous fixed step, so a jump press is never missed or doubled when a
- * frame runs zero or several fixed steps.
+ * frame runs zero or several fixed steps. Edges of actions are latched the
+ * moment one of their bindings changes, exactly like the edges of codes, so
+ * a tap that starts and ends between two frames is still seen once.
+ * Pixel-valued directions (with a `mouse` binding) and the wheel accumulate
+ * until a fixed step consumes them.
  */
 import { Vector2 } from 'three'
+import {
+  DEFAULT_CONTROLS,
+  GAMEPAD_BUTTONS,
+  gamepadLayoutFromId,
+  validateControls,
+  type Action,
+  type ControlSettings,
+  type ControlsDoc,
+  type GamepadLayout,
+} from '@shared/controls'
+import type { KeyPlatform } from '@shared/key-names'
+import { inputDisplayName } from '@shared/key-names'
 import type { SyntheticInput } from '@shared/play'
-import type { Input } from './api'
+import type { Input, InputDevice } from './api'
+import {
+  actionHint,
+  amountBase,
+  applyDeadzone,
+  compileControls,
+  directionBase,
+  KIND_READERS,
+  syntheticAsBoolean,
+  WHEEL_NOTCH,
+  type CompiledControls,
+  type HintDevice,
+  type InputSource,
+  type SyntheticActionValue,
+} from './bindings'
 
-/** Gamepad standard-mapping button index -> code. */
-export const GAMEPAD_BUTTONS = [
-  'GamepadA',
-  'GamepadB',
-  'GamepadX',
-  'GamepadY',
-  'GamepadLB',
-  'GamepadRB',
-  'GamepadLT',
-  'GamepadRT',
-  'GamepadBack',
-  'GamepadStart',
-  'GamepadLS',
-  'GamepadRS',
-  'GamepadUp',
-  'GamepadDown',
-  'GamepadLeft',
-  'GamepadRight',
-] as const
+export { applyDeadzone } from './bindings'
+export { GAMEPAD_BUTTONS } from '@shared/controls'
 
-const STICK_DEADZONE = 0.15
-/** Right stick look speed at full tilt, in "pixels" per second. */
-const STICK_LOOK_SPEED = 900
+/** Analog triggers count as pressed from this value, and as released again below `TRIGGER_RELEASE`. */
+export const TRIGGER_PRESS = 0.5
+export const TRIGGER_RELEASE = 0.4
+/** A stick pushed this far (after the dead zone) means the player picked up that controller. */
+const STICK_ACTIVITY = 0.5
+/** Mouse movement (pixels per event, pointer locked) that means the player is back on the mouse. */
+const MOUSE_ACTIVITY = 6
+const TRIGGER_INDICES = new Set([6, 7])
 
-const MOVE_KEYS = {
-  forward: ['KeyW', 'ArrowUp'],
-  back: ['KeyS', 'ArrowDown'],
-  left: ['KeyA', 'ArrowLeft'],
-  right: ['KeyD', 'ArrowRight'],
-} as const
-
-/** Applies a radial dead zone and rescales the rest to 0..1. */
-export function applyDeadzone(x: number, y: number, out: Vector2, deadzone = STICK_DEADZONE): Vector2 {
-  const length = Math.hypot(x, y)
-  if (length <= deadzone) return out.set(0, 0)
-  const scaled = Math.min(1, (length - deadzone) / (1 - deadzone))
-  return out.set((x / length) * scaled, (y / length) * scaled)
+/** What the runtime reads from a browser `Gamepad`; tests pass plain objects. */
+export interface GamepadLike {
+  readonly id: string
+  readonly index: number
+  readonly connected: boolean
+  readonly buttons: readonly { readonly pressed: boolean; readonly value: number }[]
+  readonly axes: readonly number[]
+  readonly vibrationActuator?: {
+    playEffect?(type: 'dual-rumble', params: { duration: number; startDelay?: number; strongMagnitude: number; weakMagnitude: number }): unknown
+  } | null
 }
 
+interface PadTrack {
+  id: string
+  buttons: boolean[]
+  sticks: boolean
+}
+
+const isActionName = (name: string) => /^[a-z]/.test(name)
+
 /** Platform-independent input state. The DOM binding feeds it; tests drive it directly. */
-export class InputState implements Input {
+export class InputState implements Input, InputSource {
   /** Codes held by real devices. */
   private readonly real = new Set<string>()
   /** Codes held through synthetic input. */
   private readonly synthetic = new Set<string>()
-  /** Codes held by the gamepad this frame. */
+  /** Codes held by the active gamepad. */
   private readonly pad = new Set<string>()
+  /** Analog values of the active gamepad's buttons, by code. */
+  private readonly padValues = new Map<string, number>()
+  /** Button actions currently held. */
+  private readonly actionsHeld = new Set<string>()
+  /** Values set by synthetic `action` input, by action id. */
+  private readonly syntheticActions = new Map<string, SyntheticActionValue>()
+  /** Edges of codes and of button actions (one namespace: action ids start lowercase, codes uppercase). */
   private readonly frameDown = new Set<string>()
   private readonly frameUp = new Set<string>()
   private readonly fixedDown = new Set<string>()
@@ -66,51 +98,197 @@ export class InputState implements Input {
   /** True while fixed-step code runs: edges then come from the fixed sets. */
   inFixedStep = false
 
-  readonly move = new Vector2()
-  /** Look delta of this frame; `look` returns the fixed-step one inside fixedUpdate. */
-  private readonly frameLook = new Vector2()
-  private readonly fixedLook = new Vector2()
-  /** Look not yet seen by a fixed step (frames can run without one). */
-  private readonly fixedLookPending = new Vector2()
+  private controls: CompiledControls = compileControls(DEFAULT_CONTROLS)
+  private settings: ControlSettings = DEFAULT_CONTROLS.settings
+  /** Direction values: frame values, and for pixel directions separate fixed-step values. */
+  private readonly frameDirections = new Map<string, Vector2>()
+  private readonly fixedDirections = new Map<string, Vector2>()
+  /** Stick pixels of pixel directions not yet seen by a fixed step. */
+  private readonly pendingDirections = new Map<string, Vector2>()
+  private readonly amounts = new Map<string, number>()
+  private readonly zero = new Vector2()
+  private readonly scratch = new Vector2()
+
+  /** Raw mouse movement (pixels, y down) of this frame / of the fixed step. */
+  private readonly frameMouse = new Vector2()
+  private readonly fixedMouse = new Vector2()
+  private readonly fixedMousePending = new Vector2()
   private frameWheel = 0
   private fixedWheel = 0
   private fixedWheelPending = 0
   readonly pointer = new Vector2()
   readonly pointerNdc = new Vector2()
   pointerLocked = false
-  gamepad: Gamepad | null = null
 
   /** Accumulated since the last frame. */
-  private readonly lookAccum = new Vector2()
+  private readonly mouseAccum = new Vector2()
   private wheelAccum = 0
+  /** Raw stick axes of the active gamepad (browser convention: y down). */
+  private readonly rawLeft = new Vector2()
+  private readonly rawRight = new Vector2()
   private readonly stickLeft = new Vector2()
   private readonly stickRight = new Vector2()
-  private readonly temp = new Vector2()
+
+  private readonly pads = new Map<number, PadTrack>()
+  private activePad: GamepadLike | null = null
+  private activeIndex: number | null = null
+  device: InputDevice = 'keyboard'
+  gamepadLayout: GamepadLayout | null = null
+  /** Key names follow the platform ("Option" on a Mac). */
+  platform: KeyPlatform = 'other'
 
   /** Set by the DOM binding. */
   requestLock: () => void = () => {}
   requestUnlock: () => void = () => {}
+  /** Where misuse of the input API is reported (once per distinct message). */
+  warn: (message: string) => void = (message) => console.warn(message)
+  private readonly warned = new Set<string>()
 
-  // --- queries ---------------------------------------------------------------
+  // --- controls ------------------------------------------------------------------
+
+  /** The controls in effect. */
+  get controlsDoc(): ControlsDoc {
+    return this.controls.doc
+  }
+
+  /**
+   * Replaces the controls. Button actions whose bindings are no longer held
+   * are released (with a `released` edge), so nothing stays stuck; actions
+   * that are held under the new bindings are pressed.
+   */
+  setControls(doc: ControlsDoc): void {
+    this.controls = compileControls(doc)
+    this.settings = doc.settings
+    // Vectors stay the same objects (code may hold on to `input.move`); values restart at zero.
+    for (const map of [this.frameDirections, this.fixedDirections, this.pendingDirections]) for (const v of map.values()) v.set(0, 0)
+    this.amounts.clear()
+    for (const id of [...this.actionsHeld]) this.refreshButton(id)
+    for (const action of doc.actions) if (action.kind === 'button') this.refreshButton(action.id)
+    this.applyDeadzones()
+    this.warned.clear()
+  }
+
+  /** Validates and applies controls from an untrusted source. Returns an error message, or null. */
+  setControlsFrom(value: unknown): string | null {
+    const result = validateControls(value)
+    if (!result.ok) return result.error
+    this.setControls(result.doc)
+    return null
+  }
+
+  private warnOnce(message: string): void {
+    if (this.warned.has(message)) return
+    if (this.warned.size < 200) this.warned.add(message)
+    this.warn(message)
+  }
+
+  private actionList(): string {
+    const ids = this.controls.doc.actions.map((a) => a.id)
+    return ids.length ? ids.join(', ') : '(none)'
+  }
+
+  /** The action `name` of `kind`, or undefined after warning once about what is wrong. */
+  private lookup(name: unknown, kind: Action['kind'] | null, caller: string): Action | undefined {
+    if (typeof name !== 'string' || !name) {
+      this.warnOnce(`input.${caller}() needs the name of an input action, such as "jump" (got ${JSON.stringify(name) ?? String(name)}).`)
+      return undefined
+    }
+    const action = this.controls.byId.get(name)
+    if (!action) {
+      this.warnOnce(
+        `input.${caller}("${name}"): there is no input action named "${name}". The project's actions are: ${this.actionList()}. ` +
+          `Add it in controls.json (or on the Controls screen), or fix the name. Raw key codes start with a capital letter, like "Space" or "KeyE".`,
+      )
+      return undefined
+    }
+    if (kind && action.kind !== kind) {
+      this.warnOnce(`input.${caller}("${name}"): "${name}" is a ${action.kind} action; read it with ${KIND_READERS[action.kind]}("${name}").`)
+      return undefined
+    }
+    return action
+  }
+
+  // --- queries -------------------------------------------------------------------
+
+  private codeHeld(code: string): boolean {
+    return this.real.has(code) || this.synthetic.has(code) || this.pad.has(code)
+  }
+
+  /** InputSource: 1 when held, else a controller button's analog value. */
+  codeValue(code: string): number {
+    if (this.real.has(code) || this.synthetic.has(code)) return 1
+    return this.padValues.get(code) ?? 0
+  }
+
+  /** InputSource: dead-zoned stick, y up. */
+  stick(which: 'left' | 'right'): Vector2 {
+    return which === 'left' ? this.stickLeft : this.stickRight
+  }
+
+  /** Resolves a button query: an action id or a raw code. Null when invalid (already warned). */
+  private buttonName(name: string, caller: string): string | null {
+    if (typeof name === 'string' && name && !isActionName(name)) return name
+    return this.lookup(name, 'button', caller) ? name : null
+  }
+
+  down(name: string): boolean {
+    const key = this.buttonName(name, 'down')
+    if (key === null) return false
+    return isActionName(key) ? this.actionsHeld.has(key) : this.codeHeld(key)
+  }
+
+  pressed(name: string): boolean {
+    const key = this.buttonName(name, 'pressed')
+    return key !== null && (this.inFixedStep ? this.fixedDown : this.frameDown).has(key)
+  }
+
+  released(name: string): boolean {
+    const key = this.buttonName(name, 'released')
+    return key !== null && (this.inFixedStep ? this.fixedUp : this.frameUp).has(key)
+  }
+
+  direction(name: string): Vector2 {
+    if (typeof name === 'string' && name && !isActionName(name)) {
+      this.warnOnce(`input.direction("${name}"): "${name}" is a key code; input.direction() reads a direction action such as "move". Use input.down("${name}") for a single key.`)
+      return this.zero.set(0, 0)
+    }
+    if (!this.lookup(name, 'direction', 'direction')) return this.zero.set(0, 0)
+    const map = this.inFixedStep && this.controls.pointerDirections.has(name) ? this.fixedDirections : this.frameDirections
+    return map.get(name) ?? this.zero.set(0, 0)
+  }
+
+  amount(name: string): number {
+    if (typeof name === 'string' && name && !isActionName(name)) return this.codeValue(name)
+    if (!this.lookup(name, 'amount', 'amount')) return 0
+    const base = this.amounts.get(name) ?? 0
+    if (!this.controls.wheelAmounts.has(name)) return base
+    // Wheel notches since the last frame (step), scrolling up is positive.
+    return base - (this.inFixedStep ? this.fixedWheel : this.frameWheel) / WHEEL_NOTCH
+  }
+
+  hint(name: string, device?: InputDevice): string {
+    const layout = this.gamepadLayout ?? 'xbox'
+    if (typeof name === 'string' && name && !isActionName(name)) return inputDisplayName(name, { layout, platform: this.platform })
+    const action = this.lookup(name, null, 'hint')
+    if (!action) return typeof name === 'string' ? name : ''
+    const target: HintDevice = device === 'gamepad' || device === 'keyboard' ? device : this.device
+    return actionHint(action, target, { layout, platform: this.platform })
+  }
+
+  get move(): Vector2 {
+    return this.direction('move')
+  }
 
   get look(): Vector2 {
-    return this.inFixedStep ? this.fixedLook : this.frameLook
+    return this.direction('look')
   }
 
   get wheel(): number {
     return this.inFixedStep ? this.fixedWheel : this.frameWheel
   }
 
-  down(code: string): boolean {
-    return this.real.has(code) || this.synthetic.has(code) || this.pad.has(code)
-  }
-
-  pressed(code: string): boolean {
-    return (this.inFixedStep ? this.fixedDown : this.frameDown).has(code)
-  }
-
-  released(code: string): boolean {
-    return (this.inFixedStep ? this.fixedUp : this.frameUp).has(code)
+  get gamepad(): Gamepad | null {
+    return this.activePad as Gamepad | null
   }
 
   lockPointer(): void {
@@ -121,34 +299,66 @@ export class InputState implements Input {
     this.requestUnlock()
   }
 
-  // --- feeding -----------------------------------------------------------------
+  vibrate(strength = 0.5, seconds = 0.2): void {
+    const pad = this.activePad
+    if (!this.settings.vibration || !pad || this.device !== 'gamepad') return
+    const magnitude = Number.isFinite(strength) ? Math.min(1, Math.max(0, strength)) : 0.5
+    const duration = Math.round((Number.isFinite(seconds) ? Math.min(5, Math.max(0, seconds)) : 0.2) * 1000)
+    if (magnitude === 0 || duration === 0) return
+    try {
+      const result = pad.vibrationActuator?.playEffect?.('dual-rumble', { startDelay: 0, duration, strongMagnitude: magnitude, weakMagnitude: magnitude })
+      if (result && typeof (result as Promise<unknown>).catch === 'function') (result as Promise<unknown>).catch(() => {})
+    } catch {
+      // Rumble is a nicety: unsupported controllers and browsers simply do not shake.
+    }
+  }
+
+  // --- feeding ---------------------------------------------------------------------
+
+  private latch(name: string, down: boolean): void {
+    if (down) {
+      this.frameDown.add(name)
+      this.fixedDown.add(name)
+    } else {
+      this.frameUp.add(name)
+      this.fixedUp.add(name)
+    }
+  }
 
   private setHeld(set: Set<string>, code: string, down: boolean): void {
-    const before = this.down(code)
+    const before = this.codeHeld(code)
     if (down) set.add(code)
     else set.delete(code)
-    const after = this.down(code)
+    const after = this.codeHeld(code)
     if (before === after) return
-    if (after) {
-      this.frameDown.add(code)
-      this.fixedDown.add(code)
-    } else {
-      this.frameUp.add(code)
-      this.fixedUp.add(code)
-    }
+    this.latch(code, after)
+    const ids = this.controls.buttonsByCode.get(code)
+    if (ids) for (const id of ids) this.refreshButton(id)
+  }
+
+  /** Recomputes whether a button action is held and latches the edge when that changed. */
+  private refreshButton(id: string): void {
+    const action = this.controls.byId.get(id)
+    const held =
+      action?.kind === 'button' && (action.bindings.some((code) => this.codeHeld(code)) || syntheticAsBoolean(this.syntheticActions.get(id)))
+    if (held === this.actionsHeld.has(id)) return
+    if (held) this.actionsHeld.add(id)
+    else this.actionsHeld.delete(id)
+    this.latch(id, held)
   }
 
   /** A real key or mouse button changed. */
   setReal(code: string, down: boolean): void {
+    if (down) this.device = 'keyboard'
     this.setHeld(this.real, code, down)
   }
 
   /** Mouse movement in CSS pixels. Counts as look only while the pointer is locked. */
   mouseMove(dx: number, dy: number): void {
-    if (this.pointerLocked) {
-      this.lookAccum.x += dx
-      this.lookAccum.y += dy
-    }
+    if (!this.pointerLocked) return
+    this.mouseAccum.x += dx
+    this.mouseAccum.y += dy
+    if (Math.abs(dx) + Math.abs(dy) >= MOUSE_ACTIVITY) this.device = 'keyboard'
   }
 
   pointerAt(x: number, y: number, width: number, height: number): void {
@@ -157,21 +367,52 @@ export class InputState implements Input {
   }
 
   addWheel(delta: number): void {
+    if (!Number.isFinite(delta)) return
     this.wheelAccum += delta
+    if (delta !== 0) this.device = 'keyboard'
   }
 
   /** Editor-injected input. Look moves count as look whether or not the pointer is locked. */
   applySynthetic(events: readonly SyntheticInput[]): void {
     for (const event of events) {
+      if (!event || typeof event !== 'object') continue
       if (event.kind === 'key') {
         if (typeof event.code === 'string' && event.code) this.setHeld(this.synthetic, event.code, event.down === true)
       } else if (event.kind === 'look') {
-        if (Number.isFinite(event.dx)) this.lookAccum.x += event.dx
-        if (Number.isFinite(event.dy)) this.lookAccum.y += event.dy
+        if (Number.isFinite(event.dx)) this.mouseAccum.x += event.dx
+        if (Number.isFinite(event.dy)) this.mouseAccum.y += event.dy
+      } else if (event.kind === 'action') {
+        this.setSyntheticAction(event.id, event.value)
       } else if (event.kind === 'release-all') {
         for (const code of [...this.synthetic]) this.setHeld(this.synthetic, code, false)
+        const ids = [...this.syntheticActions.keys()]
+        this.syntheticActions.clear()
+        for (const id of ids) this.refreshButton(id)
       }
     }
+  }
+
+  private setSyntheticAction(id: unknown, value: unknown): void {
+    if (typeof id !== 'string' || !isActionName(id)) {
+      this.warnOnce(`Synthetic input names an action by its id, such as "jump" (got ${JSON.stringify(id) ?? String(id)}).`)
+      return
+    }
+    let normalized: SyntheticActionValue | null = null
+    if (typeof value === 'boolean') normalized = value
+    else if (typeof value === 'number' && Number.isFinite(value)) normalized = value
+    else if (Array.isArray(value) && value.length === 2 && value.every((n) => typeof n === 'number' && Number.isFinite(n))) {
+      normalized = [value[0] as number, value[1] as number]
+    }
+    if (normalized === null) {
+      this.warnOnce(`Synthetic input for action "${id}" needs true/false (button), a number (amount) or [x, y] (direction).`)
+      return
+    }
+    if (!this.controls.byId.has(id)) {
+      this.warnOnce(`Synthetic input: there is no input action named "${id}". The project's actions are: ${this.actionList()}.`)
+    }
+    if (syntheticAsBoolean(normalized)) this.syntheticActions.set(id, normalized)
+    else this.syntheticActions.delete(id)
+    this.refreshButton(id)
   }
 
   /** The page lost focus: real keys and buttons can no longer be tracked, so release them. */
@@ -179,42 +420,141 @@ export class InputState implements Input {
     for (const code of [...this.real]) this.setHeld(this.real, code, false)
   }
 
-  /** Feeds the first gamepad's state (standard mapping), once per frame. */
-  updateGamepad(gamepad: Gamepad | null): void {
-    this.gamepad = gamepad
+  /** Feeds one gamepad (or none). Kept for callers that only have one. */
+  updateGamepad(gamepad: GamepadLike | null): void {
+    this.updateGamepads(gamepad ? [gamepad] : [])
+  }
+
+  /**
+   * Feeds the connected gamepads, once per frame (`navigator.getGamepads()`).
+   * The most recently used one drives the game; connecting, disconnecting and
+   * switching controllers while playing all work.
+   */
+  updateGamepads(list: ArrayLike<GamepadLike | null | undefined> | null | undefined): void {
+    const connected: GamepadLike[] = []
+    for (let i = 0; i < (list?.length ?? 0); i++) {
+      const pad = list![i]
+      if (pad && pad.connected !== false) connected.push(pad)
+    }
+    const seen = new Set<number>()
+    for (const pad of connected) {
+      seen.add(pad.index)
+      let track = this.pads.get(pad.index)
+      if (!track || track.id !== pad.id) {
+        // A new controller (or another one in the same slot).
+        track = { id: pad.id, buttons: [], sticks: false }
+        this.pads.set(pad.index, track)
+      }
+      let used = false
+      for (let i = 0; i < pad.buttons.length; i++) {
+        const button = pad.buttons[i]
+        const down = !!button && (button.pressed || button.value > TRIGGER_PRESS)
+        if (down && !track.buttons[i]) used = true
+        track.buttons[i] = down
+      }
+      const sticks = this.stickPushed(pad)
+      if (sticks && !track.sticks) used = true
+      track.sticks = sticks
+      if (used) {
+        this.activeIndex = pad.index
+        this.device = 'gamepad'
+      }
+    }
+    for (const index of [...this.pads.keys()]) if (!seen.has(index)) this.pads.delete(index)
+    if (this.activeIndex === null || !seen.has(this.activeIndex)) {
+      // The controller in use went away: fall back to another one, or to the keyboard.
+      this.activeIndex = connected[0]?.index ?? null
+      if (this.activeIndex === null && this.device === 'gamepad') this.device = 'keyboard'
+    }
+    const active = connected.find((pad) => pad.index === this.activeIndex) ?? null
+    this.activePad = active
+    this.gamepadLayout = active ? gamepadLayoutFromId(typeof active.id === 'string' ? active.id : '') : null
+    this.feedPad(active)
+  }
+
+  private stickPushed(pad: GamepadLike): boolean {
+    const v = this.scratch
+    const dz = this.settings.stickDeadzone
+    const left = applyDeadzone(pad.axes[0] ?? 0, pad.axes[1] ?? 0, v, dz).length()
+    const right = applyDeadzone(pad.axes[2] ?? 0, pad.axes[3] ?? 0, v, dz).length()
+    return left > STICK_ACTIVITY || right > STICK_ACTIVITY
+  }
+
+  private feedPad(pad: GamepadLike | null): void {
     for (let i = 0; i < GAMEPAD_BUTTONS.length; i++) {
       const code = GAMEPAD_BUTTONS[i]!
-      const button = gamepad?.buttons[i]
-      const pressed = button ? button.pressed || button.value > 0.5 : false
-      if (pressed !== this.pad.has(code)) this.setHeld(this.pad, code, pressed)
+      const button = pad?.buttons[i]
+      const value = button ? Math.min(1, Math.max(0, Number.isFinite(button.value) ? button.value : 0)) : 0
+      let held: boolean
+      if (!button) held = false
+      else if (TRIGGER_INDICES.has(i)) held = this.pad.has(code) ? value > TRIGGER_RELEASE : value >= TRIGGER_PRESS
+      else held = button.pressed || value > 0.5
+      // Digital buttons read 1 while held; triggers keep their partial value.
+      this.padValues.set(code, held && !TRIGGER_INDICES.has(i) ? 1 : value)
+      if (held !== this.pad.has(code)) this.setHeld(this.pad, code, held)
     }
-    const axes = gamepad?.axes
-    applyDeadzone(axes?.[0] ?? 0, axes?.[1] ?? 0, this.stickLeft)
-    applyDeadzone(axes?.[2] ?? 0, axes?.[3] ?? 0, this.stickRight)
+    const axes = pad?.axes
+    const axis = (i: number) => {
+      const n = axes?.[i] ?? 0
+      return Number.isFinite(n) ? n : 0
+    }
+    this.rawLeft.set(axis(0), axis(1))
+    this.rawRight.set(axis(2), axis(3))
+    this.applyDeadzones()
+  }
+
+  private applyDeadzones(): void {
+    const dz = this.settings.stickDeadzone
+    applyDeadzone(this.rawLeft.x, -this.rawLeft.y, this.stickLeft, dz)
+    applyDeadzone(this.rawRight.x, -this.rawRight.y, this.stickRight, dz)
   }
 
   // --- frame boundaries ------------------------------------------------------------
 
+  private vector(map: Map<string, Vector2>, id: string): Vector2 {
+    let v = map.get(id)
+    if (!v) {
+      v = new Vector2()
+      map.set(id, v)
+    }
+    return v
+  }
+
+  /** Adds mouse pixels with the sensitivity applied (pixel directions are screen space: y down). */
+  private addMouse(out: Vector2, mouse: Vector2): Vector2 {
+    const s = this.settings.mouseSensitivity
+    out.x += mouse.x * s
+    out.y += mouse.y * s
+    return out
+  }
+
   /** Computes the per-frame values. Call at the start of a frame, before any game code. */
   beginFrame(realDelta: number): void {
-    const x = this.anyHeld(MOVE_KEYS.right) - this.anyHeld(MOVE_KEYS.left) + this.stickLeft.x
-    // Stick up is negative Y in the standard mapping; forward is positive here.
-    const y = this.anyHeld(MOVE_KEYS.forward) - this.anyHeld(MOVE_KEYS.back) - this.stickLeft.y
-    this.move.set(x, y)
-    if (this.move.lengthSq() > 1) this.move.normalize()
-
-    this.frameLook.copy(this.lookAccum).add(this.temp.copy(this.stickRight).multiplyScalar(STICK_LOOK_SPEED * realDelta))
-    this.lookAccum.set(0, 0)
+    this.frameMouse.copy(this.mouseAccum)
+    this.mouseAccum.set(0, 0)
     this.frameWheel = this.wheelAccum
     this.wheelAccum = 0
     // Fixed steps see everything since the previous fixed step, however many frames that was.
-    this.fixedLookPending.add(this.frameLook)
+    this.fixedMousePending.add(this.frameMouse)
     this.fixedWheelPending += this.frameWheel
-  }
 
-  private anyHeld(codes: readonly string[]): number {
-    for (const code of codes) if (this.real.has(code) || this.synthetic.has(code)) return 1
-    return 0
+    const dt = Number.isFinite(realDelta) && realDelta > 0 ? realDelta : 0
+    for (const action of this.controls.doc.actions) {
+      if (action.kind === 'direction') {
+        const out = this.vector(this.frameDirections, action.id)
+        directionBase(action.bindings, this, this.syntheticActions.get(action.id), out)
+        if (!this.controls.pointerDirections.has(action.id)) continue
+        // Next to the mouse, sticks and keys count as `stickLookSpeed` pixels per second, in screen
+        // space like the mouse (y down): pushing up looks up.
+        out.y = -out.y
+        out.multiplyScalar(this.settings.stickLookSpeed * dt)
+        this.vector(this.pendingDirections, action.id).add(out)
+        this.addMouse(out, this.frameMouse)
+        if (this.settings.invertLookY) out.y = -out.y
+      } else if (action.kind === 'amount') {
+        this.amounts.set(action.id, amountBase(action.bindings, this, this.syntheticActions.get(action.id)))
+      }
+    }
   }
 
   /** Clears frame edges. Call at the end of a frame. */
@@ -225,10 +565,18 @@ export class InputState implements Input {
 
   beginFixedStep(): void {
     this.inFixedStep = true
-    this.fixedLook.copy(this.fixedLookPending)
-    this.fixedLookPending.set(0, 0)
+    this.fixedMouse.copy(this.fixedMousePending)
+    this.fixedMousePending.set(0, 0)
     this.fixedWheel = this.fixedWheelPending
     this.fixedWheelPending = 0
+    for (const id of this.controls.pointerDirections) {
+      const out = this.vector(this.fixedDirections, id)
+      const pending = this.vector(this.pendingDirections, id)
+      out.copy(pending)
+      pending.set(0, 0)
+      this.addMouse(out, this.fixedMouse)
+      if (this.settings.invertLookY) out.y = -out.y
+    }
   }
 
   /** Clears fixed-step edges. Call after each fixed step. */
@@ -255,6 +603,7 @@ export function bindDomInput(
 ): () => void {
   const win = window
   const doc = document
+  state.platform = /Macintosh|Mac OS X/.test(navigator.userAgent) ? 'mac' : 'other'
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.code && PREVENT_DEFAULT.has(e.code) && !isEditable(e.target)) e.preventDefault()
     if (e.repeat || isEditable(e.target)) return
@@ -330,9 +679,19 @@ function isEditable(target: EventTarget | null): boolean {
   return target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement
 }
 
-/** First connected standard gamepad, or null. */
+/** Every connected gamepad (the browser keeps empty slots as null). */
+export function pollGamepads(): readonly (Gamepad | null)[] {
+  try {
+    return typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : []
+  } catch {
+    // Not allowed in this document (permissions policy).
+    return []
+  }
+}
+
+/** First connected gamepad, or null. */
 export function pollGamepad(): Gamepad | null {
-  const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : []
-  for (const pad of pads) if (pad && pad.connected) return pad
+  for (const pad of pollGamepads()) if (pad && pad.connected) return pad
   return null
 }
+

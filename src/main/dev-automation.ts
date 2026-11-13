@@ -7,11 +7,15 @@
  *   AGE_SHOT_SIZE      window content size as "WIDTHxHEIGHT"
  *   AGE_OPEN_PROJECT   absolute path of a project folder to open after load
  *   AGE_CREATE_SAMPLE  when set, create a starter project at AGE_OPEN_PROJECT first
+ *   AGE_TEMPLATE       template for AGE_CREATE_SAMPLE (default starter-3d)
  *   AGE_ENGINE_CALLS   JSON array of [method, params] Engine RPC calls (the agent tool path)
  *                      made after the eval; results go into the eval JSON as "__engine",
  *                      images are saved as <shot>-<n>.jpg|png
  *   AGE_METRICS        when set, adds the app's processes and their CPU use (measured over
  *                      one second after the eval finished) to the eval JSON as "__processes"
+ *   AGE_CLOSE_EVAL     after the eval: closes the window the way its close button does, waits
+ *                      AGE_SHOT_DELAY, then evaluates this JavaScript (if the window is still
+ *                      open) and adds its value to the eval JSON as "__afterClose"
  *   AGE_EVAL           JavaScript evaluated in the page once the project is open; when it
  *                      evaluates to a value (or a promise of one), its JSON is written next
  *                      to the screenshot as <shot>.json (and printed when there is no shot)
@@ -20,6 +24,7 @@ import { app, type BrowserWindow } from 'electron'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
 import type { EngineRpcMethod } from '@shared/engine-rpc'
+import type { ProjectTemplate } from '@shared/project'
 import { invokeEngine } from './engine-rpc'
 import { closeProject, createProject } from './project/service'
 
@@ -43,7 +48,7 @@ export function runDevAutomation(window: BrowserWindow): void {
           const created = await createProject({
             name: basename(projectPath),
             parentDir: dirname(projectPath),
-            template: 'starter-3d',
+            template: (process.env.AGE_TEMPLATE as ProjectTemplate | undefined) || 'starter-3d',
           })
           if (!created.ok) throw new Error(created.error)
           await closeProject()
@@ -82,6 +87,12 @@ export function runDevAutomation(window: BrowserWindow): void {
           const processes = app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, name: m.name, cpu: Math.round(m.cpu.percentCPUUsage) }))
           result = { ...result, __processes: processes }
         }
+        if (process.env.AGE_CLOSE_EVAL) {
+          window.close()
+          await sleep(Number(process.env.AGE_SHOT_DELAY ?? 2500))
+          const after: unknown = window.isDestroyed() ? 'window closed' : await window.webContents.executeJavaScript(process.env.AGE_CLOSE_EVAL, true)
+          result = { ...(result && typeof result === 'object' ? result : { value: result }), __afterClose: after }
+        }
         if (result !== undefined) {
           const json = JSON.stringify(result, null, 2)
           if (shotPath) {
@@ -90,7 +101,7 @@ export function runDevAutomation(window: BrowserWindow): void {
           } else console.log(`[eval] ${json}`)
         }
       }
-      if (!shotPath) return
+      if (!shotPath || window.isDestroyed()) return
       await sleep(Number(process.env.AGE_SHOT_DELAY ?? 2500))
       const image = await window.webContents.capturePage()
       await mkdir(dirname(shotPath), { recursive: true })

@@ -11,6 +11,7 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/p
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
 import {
   PROJECT_MANIFEST_FILE,
+  PROJECT_TEMPLATES,
   ProjectManifestSchema,
   type CreateProjectOptions,
   type FileChangeEvent,
@@ -20,6 +21,7 @@ import {
   type Result,
   type SceneReadResult,
 } from '@shared/project'
+import { ENGINE_GUIDE_FILE, buildEngineGuideFile } from '@shared/agent-guide'
 import { parseScene } from '@shared/scene'
 import { emit, getMainWindow } from '../context'
 import { getCurrentProject, setCurrentProject } from './state'
@@ -42,6 +44,8 @@ const IGNORED_DIRECTORIES = new Set([
   '__pycache__',
   '.venv',
   '.cache',
+  // Engine-owned files (the agent reference): not part of the game or the Assets panel.
+  '.agentic',
 ])
 const MAX_RECENT = 12
 const MAX_TREE_ENTRIES = 5000
@@ -197,10 +201,18 @@ export async function openProject(path: string): Promise<Result<ProjectInfo>> {
 
   await stopWatching()
   setCurrentProject(result.value)
+  await refreshEngineGuide(result.value.path)
   startWatching(result.value.path)
   await touchRecent(result.value)
   return result
   })
+}
+
+/** Rewrites the project's copy of the engine reference when it differs from this engine version's. Never fails the open. */
+async function refreshEngineGuide(root: string): Promise<void> {
+  const text = buildEngineGuideFile()
+  const current = await readFile(join(root, ENGINE_GUIDE_FILE), 'utf8').catch(() => null)
+  if (current !== text) await writeProjectFile(ENGINE_GUIDE_FILE, text)
 }
 
 export async function closeProject(): Promise<void> {
@@ -212,7 +224,7 @@ export async function closeProject(): Promise<void> {
 
 export async function createProject(options: CreateProjectOptions): Promise<Result<ProjectInfo>> {
   if (!options || typeof options.name !== 'string' || typeof options.parentDir !== 'string' ||
-    !['empty', 'starter-3d'].includes(options.template)) return fail('Invalid project options.')
+    !(PROJECT_TEMPLATES as readonly string[]).includes(options.template)) return fail('Invalid project options.')
   const name = options.name.trim()
   if (!name) return fail('Enter a project name.')
   if (INVALID_NAME_CHARS.test(name) || /[. ]$/.test(options.name) || name === '.' || name === '..' ||
@@ -376,6 +388,21 @@ export async function writeProjectFile(relativePath: string, text: string): Prom
   } catch (err) {
     await rm(temp, { force: true }).catch(() => undefined)
     return fail(`Could not write ${relativePath}: ${message(err)}`)
+  }
+}
+
+/** Moves one project file to the system trash (recoverable by the user). Folders are refused. */
+export async function trashProjectFile(relativePath: string): Promise<Result<null>> {
+  const project = getCurrentProject()
+  const target = resolveInProject(relativePath)
+  if (!project || !target || target === project.path) return fail('No project is open, or the path is outside it.')
+  try {
+    const info = await stat(target)
+    if (!info.isFile()) return fail('Only files can be moved to the trash here.')
+    await shell.trashItem(target)
+    return { ok: true, value: null }
+  } catch (err) {
+    return fail(`Could not move the file to the trash: ${err instanceof Error ? err.message : String(err)}`)
   }
 }
 

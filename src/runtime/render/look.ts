@@ -25,13 +25,14 @@ import {
 } from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { LightComponent, LightKind, MeshComponent } from '@shared/scene'
+import { spriteDepthSort } from './sprites/math'
 
 /** Strength of the neutral studio environment used for PBR reflections. */
 export const ENVIRONMENT_INTENSITY = 0.32
 /** Maximum device pixel ratio used for rendering. */
 export const MAX_PIXEL_RATIO = 2
 
-/** Color space, tone mapping and shadow settings. Does not touch `shadowMap.autoUpdate`. */
+/** Color space, tone mapping, shadow settings and the draw order of see-through things (sprites). Does not touch `shadowMap.autoUpdate`. */
 export function configureRenderer(renderer: WebGLRenderer): void {
   renderer.outputColorSpace = SRGBColorSpace
   renderer.toneMapping = NeutralToneMapping
@@ -39,6 +40,8 @@ export function configureRenderer(renderer: WebGLRenderer): void {
   renderer.shadowMap.enabled = true
   // PCFShadowMap is the soft (Vogel disk) filter in current three; `radius` controls softness.
   renderer.shadowMap.type = PCFShadowMap
+  // Back to front by depth, then `renderOrder` (a sprite's `order`): see spriteDepthSort.
+  renderer.setTransparentSort(spriteDepthSort as Parameters<WebGLRenderer['setTransparentSort']>[0])
 }
 
 /** Neutral studio-like environment map. The caller owns (and disposes) the target. */

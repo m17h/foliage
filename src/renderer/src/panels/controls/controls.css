@@ -1,0 +1,158 @@
+/*
+ * Controls screen: states that change every frame (live input) or per hover
+ * are attributes on the elements, styled here, so they never re-render React.
+ *
+ *   [data-live="on"]   the action is being triggered right now ("Try it")
+ *   [data-hl]          linked to the hovered/selected action or diagram part
+ *   [data-on]          a diagram part is pressed right now
+ */
+
+/* --- action rows ---------------------------------------------------------- */
+
+.controls-row {
+  position: relative;
+  transition: background-color 120ms var(--ease-out);
+}
+.controls-row::before {
+  content: '';
+  position: absolute;
+  inset: 6px auto 6px 0;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--color-accent);
+  opacity: 0;
+  transition: opacity 80ms var(--ease-out);
+}
+.controls-row[data-live='on'] {
+  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
+}
+.controls-row[data-live='on']::before {
+  opacity: 1;
+}
+.controls-row[data-live='on'] .controls-row-name {
+  color: var(--color-accent-hover);
+}
+.controls-live-dot {
+  transition: background-color 80ms var(--ease-out), box-shadow 80ms var(--ease-out);
+}
+.controls-row[data-live='on'] .controls-live-dot {
+  background: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 25%, transparent);
+}
+
+/* Direction meter: a dot inside a small circle. */
+.controls-meter-dir {
+  --live-x: 0;
+  --live-y: 0;
+}
+.controls-meter-dir > span {
+  transform: translate(calc(var(--live-x) * 5px), calc(var(--live-y) * -5px));
+}
+/* Amount meter: a bar growing from the middle. */
+.controls-meter-amount {
+  --live-v: 0;
+}
+.controls-meter-amount > span {
+  transform-origin: left center;
+  transform: scaleX(max(var(--live-v), calc(var(--live-v) * -1)));
+}
+.controls-meter-amount[data-negative] > span {
+  left: 50%;
+  width: 50%;
+  transform-origin: left center;
+  transform: scaleX(var(--live-v));
+}
+
+/* --- binding chips ---------------------------------------------------------- */
+
+.controls-chip[data-hl] {
+  border-color: var(--color-accent-line);
+  background: var(--color-accent-soft);
+}
+
+/* --- controller diagram ------------------------------------------------------ */
+
+.pad-diagram {
+  --pad-body: var(--color-raised);
+  --pad-part: var(--color-active);
+  --pad-part-line: var(--color-line-strong);
+  --pad-label: var(--color-fg-muted);
+}
+.pad-diagram .pad-part {
+  cursor: default;
+}
+.pad-diagram .pad-shape {
+  fill: var(--pad-part);
+  stroke: var(--pad-part-line);
+  stroke-width: 1;
+  transition: fill 60ms linear, stroke 120ms var(--ease-out);
+}
+.pad-diagram .pad-label {
+  fill: var(--pad-label);
+  font-family: var(--font-sans);
+  font-weight: 600;
+  pointer-events: none;
+  transition: fill 60ms linear;
+}
+.pad-diagram .pad-glyph {
+  fill: none;
+  stroke: var(--pad-label);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.pad-diagram .pad-part:hover .pad-shape {
+  stroke: var(--color-fg-subtle);
+}
+.pad-diagram .pad-part[data-hl] .pad-shape {
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+  fill: color-mix(in srgb, var(--color-accent) 22%, var(--pad-part));
+}
+.pad-diagram .pad-part[data-on] .pad-shape,
+.pad-diagram .pad-part[data-on] .pad-fill {
+  fill: var(--color-accent);
+  stroke: var(--color-accent-hover);
+}
+.pad-diagram .pad-part[data-on] .pad-label {
+  fill: var(--color-accent-fg);
+}
+.pad-diagram .pad-part[data-on] .pad-glyph {
+  stroke: var(--color-accent-fg);
+}
+.pad-diagram .pad-fill {
+  fill: color-mix(in srgb, var(--color-accent) 70%, transparent);
+  pointer-events: none;
+}
+.pad-diagram .pad-stick-cap {
+  transition: fill 60ms linear;
+}
+.pad-diagram .pad-stick-trail {
+  stroke: var(--color-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0;
+  pointer-events: none;
+}
+.pad-diagram .pad-part[data-moved] .pad-stick-trail {
+  opacity: 0.8;
+}
+.pad-diagram .pad-part[data-moved] .pad-stick-base {
+  stroke: var(--color-accent-line);
+}
+
+/* Dead zone preview */
+.deadzone-dot {
+  transition: fill 60ms linear;
+}
+.deadzone-dot[data-inside] {
+  fill: var(--color-fg-subtle);
+}
+
+/* Shared columns of the header row and the action rows. */
+.controls-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(0, 1fr) minmax(0, 1fr) 32px;
+  column-gap: 12px;
+}

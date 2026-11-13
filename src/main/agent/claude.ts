@@ -5,7 +5,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent, AgentPermissionResponse, AgentSendRequest, AgentUsage } from '../../shared/agent'
 import type { Result } from '../../shared/project'
-import { ENGINE_TOOLS_GUIDE, GAME_CODE_GUIDE, PROJECT_LAYOUT_GUIDE, SCENE_FORMAT_GUIDE } from '../../shared/agent-guide'
+import { BOARD_GUIDE, ENGINE_TOOLS_GUIDE, GAME_CODE_GUIDE, PROJECT_LAYOUT_GUIDE, SCENE_FORMAT_GUIDE } from '../../shared/agent-guide'
 import { z } from 'zod'
 import { ClaudeDiscovery, childEnvironment, findNode } from './discovery'
 import { createEngineServer } from './engine-tools'
@@ -23,6 +23,12 @@ const requestSchema = z.object({
   context: z.object({
     scenePath: z.string().nullable(),
     selection: z.array(z.object({ id: z.string(), name: z.string() })),
+    board: z.object({
+      path: z.string().max(500),
+      title: z.string().max(200),
+      open: z.boolean(),
+      cards: z.array(z.object({ id: z.string().max(300), title: z.string().max(300), status: z.string().max(20) })).max(50),
+    }).nullable().optional(),
   }).nullable(),
 })
 interface Turn {
@@ -106,7 +112,7 @@ export class ClaudeProvider implements AgentProvider {
         ...(request.model ? { model: request.model } : {}),
         abortController: turn.abort, includePartialMessages: true,
         settingSources: ['user', 'project', 'local'],
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: [ENGINE_TOOLS_GUIDE, PROJECT_LAYOUT_GUIDE, SCENE_FORMAT_GUIDE, GAME_CODE_GUIDE].join('\n\n') },
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: [ENGINE_TOOLS_GUIDE, PROJECT_LAYOUT_GUIDE, SCENE_FORMAT_GUIDE, GAME_CODE_GUIDE, BOARD_GUIDE].join('\n\n') },
         env: childEnvironment(),
         permissionMode: request.permissionMode === 'auto' ? 'bypassPermissions' : 'default',
         allowDangerouslySkipPermissions: request.permissionMode === 'auto',

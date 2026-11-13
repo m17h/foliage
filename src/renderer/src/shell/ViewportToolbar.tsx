@@ -20,6 +20,7 @@ import {
   Cylinder,
   Globe,
   Grid3x3,
+  Image,
   Lightbulb,
   Magnet,
   MousePointer2,
@@ -45,6 +46,8 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Field,
@@ -54,14 +57,16 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  SegmentedControl,
   Switch,
   Tooltip,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { presetLabel, type EntityPreset } from '@shared/scene-ops'
-import { useEditorStore, type TransformTool } from '@/store/editor'
+import { editorStore, useEditorStore, type GridUnit, type TransformTool } from '@/store/editor'
 import { usePlayStore } from '@/store/play'
 import { sceneStore, selectCanRedo, selectCanUndo, useSceneStore } from '@/store/scene'
+import { getViewportHandle } from '@/viewport/handle'
 import { frameSelection, getCommand, shortcutOf, type CommandId } from './commands'
 import { PlayControls, PlaySessionStatus } from './PlayControls'
 
@@ -166,6 +171,123 @@ function SpaceToggle() {
 // --- Snapping ----------------------------------------------------------------
 
 function SnapControl() {
+  const flat = useEditorStore((s) => s.viewMode === '2d')
+  return flat ? <Snap2DControl /> : <Snap3DControl />
+}
+
+const GRID_UNITS = [
+  { value: 'px', label: 'px', tooltip: 'Image pixels, at the pixels per unit most of the scene’s sprites use' },
+  { value: 'm', label: 'm', tooltip: 'World units' },
+] as const
+
+/**
+ * 2D snapping: a grid (in image pixels or world units) and the edges and
+ * centers of other objects. Rotation and scale steps are shared with 3D.
+ */
+function Snap2DControl() {
+  const enabled = useEditorStore((s) => s.snap2dEnabled)
+  const toGrid = useEditorStore((s) => s.snap2dGrid)
+  const toObjects = useEditorStore((s) => s.snap2dObjects)
+  const size = useEditorStore((s) => s.grid2dSize)
+  const unit = useEditorStore((s) => s.grid2dUnit)
+  const snapRotate = useEditorStore((s) => s.snapRotate)
+  const snapScale = useEditorStore((s) => s.snapScale)
+  const setSnap2d = useEditorStore((s) => s.setSnap2d)
+  const setGrid2d = useEditorStore((s) => s.setGrid2d)
+  const setSnap = useEditorStore((s) => s.setSnap)
+  return (
+    <div className="flex shrink-0 items-center">
+      <IconButton
+        label={enabled ? 'Snapping on (hold Ctrl to move freely)' : 'Snapping off (hold Ctrl to snap)'}
+        icon={Magnet}
+        shortcut={shortcutOf('tool.toggleSnap')}
+        pressed={enabled}
+        onClick={() => setSnap2d({ snap2dEnabled: !enabled })}
+      />
+      <Popover>
+        <Tooltip content="2D snapping and grid">
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label="2D snapping and grid"
+              className={cn(
+                'inline-flex h-6 w-3.5 items-center justify-center rounded-r-md text-fg-subtle',
+                'transition-colors duration-100 ease-out hover:bg-hover hover:text-fg data-[state=open]:bg-active data-[state=open]:text-fg',
+              )}
+            >
+              <ChevronDown size={12} strokeWidth={ICON_STROKE} aria-hidden />
+            </button>
+          </PopoverTrigger>
+        </Tooltip>
+        <PopoverContent className="w-64" align="start">
+          <div className="flex flex-col gap-2 [--field-label-width:64px]">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold text-fg">Snapping</span>
+              <Switch checked={enabled} onCheckedChange={(value) => setSnap2d({ snap2dEnabled: value })} aria-label="Enable snapping" />
+            </div>
+            <Field label="Grid">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                <NumberField
+                  value={size}
+                  min={unit === 'px' ? 1 : 0.001}
+                  step={unit === 'px' ? 1 : 0.1}
+                  precision={unit === 'px' ? 0 : 3}
+                  onChange={(value) => setGrid2d({ grid2dSize: value })}
+                  className="min-w-0 flex-1"
+                  aria-label="Grid size"
+                />
+                <SegmentedControl
+                  aria-label="Grid unit"
+                  value={unit}
+                  options={GRID_UNITS}
+                  onValueChange={(value: GridUnit) =>
+                    setGrid2d({ grid2dUnit: value, grid2dSize: value === unit ? size : value === 'px' ? 16 : 1 })
+                  }
+                />
+              </div>
+            </Field>
+            <div className="flex items-center justify-between gap-2 text-sm text-fg-muted">
+              <span>Snap to grid</span>
+              <Switch checked={toGrid} onCheckedChange={(value) => setSnap2d({ snap2dGrid: value })} aria-label="Snap to grid" />
+            </div>
+            <div className="flex items-center justify-between gap-2 text-sm text-fg-muted">
+              <span>Snap to objects</span>
+              <Switch checked={toObjects} onCheckedChange={(value) => setSnap2d({ snap2dObjects: value })} aria-label="Snap to objects" />
+            </div>
+            <Field label="Rotate">
+              <NumberField
+                value={snapRotate}
+                min={0.1}
+                max={180}
+                step={5}
+                precision={1}
+                unit="°"
+                onChange={(value) => setSnap({ snapRotate: value })}
+                className="flex-1"
+              />
+            </Field>
+            <Field label="Scale">
+              <NumberField
+                value={snapScale}
+                min={0.001}
+                step={0.05}
+                precision={3}
+                onChange={(value) => setSnap({ snapScale: value })}
+                className="flex-1"
+              />
+            </Field>
+            <p className="text-xs leading-4 text-fg-subtle">
+              Arrows nudge one pixel, Shift+arrows one grid cell. While dragging, hold Ctrl to invert snapping and Shift to
+              lock the axis.
+            </p>
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
+  )
+}
+
+function Snap3DControl() {
   const snapEnabled = useEditorStore((s) => s.snapEnabled)
   const snapMove = useEditorStore((s) => s.snapMove)
   const snapRotate = useEditorStore((s) => s.snapRotate)
@@ -256,20 +378,80 @@ function GridToggle() {
   )
 }
 
-function ProjectionToggle() {
+type ViewChoice = '2d' | 'perspective' | 'orthographic'
+
+/**
+ * One control for how the viewport looks at the scene, replacing the former
+ * perspective / orthographic toggle. The button flips between the flat 2D
+ * view and the 3D view (a scene opens in its own mode); the chevron picks
+ * the 3D projection and, in 2D, zooms to 100%.
+ */
+function ViewControl() {
+  const viewMode = useEditorStore((s) => s.viewMode)
   const projection = useEditorStore((s) => s.projection)
-  const setProjection = useEditorStore((s) => s.setProjection)
-  const perspective = projection === 'perspective'
+  const flat = viewMode === '2d'
+  const choice: ViewChoice = flat ? '2d' : projection
+  const label = flat ? '2D' : projection === 'perspective' ? '3D' : '3D Ortho'
+  const choose = (value: ViewChoice) => {
+    const editor = editorStore.getState()
+    if (value === '2d') editor.setViewMode('2d')
+    else {
+      editor.setProjection(value)
+      editor.setViewMode('3d')
+    }
+  }
   return (
-    <div className="hidden @min-[400px]:flex">
-      <ToolbarTextButton
-        label={perspective ? 'Perspective' : 'Orthographic'}
-        shortLabel={perspective ? 'Persp' : 'Ortho'}
-        labelBreakpoint="always"
-        ariaLabel={`Projection: ${perspective ? 'Perspective' : 'Orthographic'}`}
-        tooltip={perspective ? 'Switch to orthographic' : 'Switch to perspective'}
-        onClick={() => setProjection(perspective ? 'orthographic' : 'perspective')}
-      />
+    <div className="hidden shrink-0 items-center @min-[400px]:flex">
+      <Tooltip
+        content={flat ? 'Flat 2D view (click for 3D)' : '3D view (click for the flat 2D view)'}
+        shortcut={shortcutOf('view.toggle2d')}
+      >
+        <button
+          type="button"
+          aria-label={`View: ${label}`}
+          onClick={() => choose(flat ? projection : '2d')}
+          className={cn(
+            'inline-flex h-6 min-w-7 shrink-0 items-center justify-center rounded-l-md px-1.5 text-sm text-fg-muted select-none',
+            'transition-colors duration-100 ease-out hover:bg-hover hover:text-fg active:bg-active',
+          )}
+        >
+          {label}
+        </button>
+      </Tooltip>
+      <DropdownMenu>
+        <Tooltip content="View">
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="Choose view"
+              className={cn(
+                'inline-flex h-6 w-3.5 items-center justify-center rounded-r-md text-fg-subtle',
+                'transition-colors duration-100 ease-out hover:bg-hover hover:text-fg data-[state=open]:bg-active data-[state=open]:text-fg',
+              )}
+            >
+              <ChevronDown size={12} strokeWidth={ICON_STROKE} aria-hidden />
+            </button>
+          </DropdownMenuTrigger>
+        </Tooltip>
+        <DropdownMenuContent align="start" className="min-w-48">
+          <DropdownMenuRadioGroup value={choice} onValueChange={(value) => choose(value as ViewChoice)}>
+            <DropdownMenuRadioItem value="2d">2D</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="perspective">3D Perspective</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="orthographic">3D Orthographic</DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+          {flat ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                shortcut={shortcutOf('view.zoomActualSize')}
+                onSelect={() => getViewportHandle()?.zoomToActualSize()}
+              >
+                Zoom to 100%
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   )
 }
@@ -285,6 +467,7 @@ const PRESET_ICONS: Record<EntityPreset, LucideIcon> = {
   cone: Cone,
   capsule: Pill,
   torus: Torus,
+  sprite: Image,
   'directional-light': Sun,
   'point-light': Lightbulb,
   'spot-light': Spotlight,
@@ -294,6 +477,7 @@ const PRESET_ICONS: Record<EntityPreset, LucideIcon> = {
 const PRESET_GROUPS: { label: string | null; presets: EntityPreset[] }[] = [
   { label: null, presets: ['empty'] },
   { label: 'Meshes', presets: ['box', 'sphere', 'plane', 'cylinder', 'cone', 'capsule', 'torus'] },
+  { label: '2D', presets: ['sprite'] },
   { label: 'Lights', presets: ['directional-light', 'point-light', 'spot-light'] },
   { label: 'Camera', presets: ['camera'] },
 ]
@@ -366,7 +550,7 @@ function EditingTools() {
       <SnapControl />
       <Divider />
       <GridToggle />
-      <ProjectionToggle />
+      <ViewControl />
       <IconButton
         label={getCommand('view.frameSelection').label}
         icon={ScanSearch}

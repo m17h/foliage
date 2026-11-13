@@ -2,15 +2,17 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createEmptyScene, type SceneDoc } from '@shared/scene'
 import { addEntity, createEntity, updateEntity } from '@shared/scene-ops'
 import type { ConsoleEntry } from '@shared/play'
+import { DEFAULT_CONTROLS } from '@shared/controls'
 
 let paramChanges: typeof import('./controller').paramChanges
+let controlsForReady: typeof import('./controller').controlsForReady
 let selectConsole: typeof import('./agent').selectConsole
 let toConsoleLine: typeof import('./agent').toConsoleLine
 
 beforeAll(async () => {
   // The controller reaches the main process through window.bridge; nothing here calls it.
   vi.stubGlobal('window', { bridge: { invoke: vi.fn(), on: () => () => undefined, send: vi.fn() } })
-  ;({ paramChanges } = await import('./controller'))
+  ;({ paramChanges, controlsForReady } = await import('./controller'))
   ;({ selectConsole, toConsoleLine } = await import('./agent'))
 })
 
@@ -20,6 +22,15 @@ function scene(): SceneDoc {
   doc = addEntity(doc, createEntity('box', { id: 'enemy', components: { behaviors: { Mover: { speed: 1 } } } as never }))
   return doc
 }
+
+describe('controls for a starting game', () => {
+  it('are sent when the editor has a controls file or edits, and not for untouched defaults (the game reads the same)', () => {
+    expect(controlsForReady({ doc: DEFAULT_CONTROLS, exists: false })).toBeNull()
+    expect(controlsForReady({ doc: DEFAULT_CONTROLS, exists: true })).toBe(DEFAULT_CONTROLS)
+    const edited = { ...DEFAULT_CONTROLS, actions: [] }
+    expect(controlsForReady({ doc: edited, exists: false })).toBe(edited)
+  })
+})
 
 describe('live parameter edits', () => {
   it('sends the full override map of each behavior whose values changed', () => {

@@ -90,6 +90,7 @@ import {
   TabsList,
   TabsTrigger,
   Textarea,
+  InlineText,
   Toaster,
   Tooltip,
   TooltipProvider,
@@ -258,8 +259,10 @@ function InputsDemo() {
   const [search, setSearch] = useState('cube')
   const [name, setName] = useState('Main Camera')
   const [prompt, setPrompt] = useState('Add a rotating cube above the ground plane and make it glow softly.')
+  const [label, setLabel] = useState('Open map')
+  const [note, setNote] = useState('')
   return (
-    <Card title="Input · SearchInput · Textarea">
+    <Card title="Input · SearchInput · Textarea · InlineText">
       <Row label="sizes">
         <Input size="sm" placeholder="Small (24)" className="w-36" />
         <Input size="md" placeholder="Medium (28)" className="w-36" />
@@ -277,6 +280,14 @@ function InputsDemo() {
       <Row label="search">
         <SearchInput value={search} onValueChange={setSearch} placeholder="Search hierarchy" className="w-56" />
         <SearchInput value="" onValueChange={() => {}} size="md" className="w-56" />
+      </Row>
+      <Row label="inline">
+        <div className="w-40">
+          <InlineText value={label} onCommit={setLabel} required className="text-sm font-medium text-fg" aria-label="Action name" />
+        </div>
+        <div className="w-52">
+          <InlineText value={note} onCommit={setNote} placeholder="Add a description" className="text-xs text-fg-subtle" aria-label="Description" />
+        </div>
       </Row>
       <Row label="textarea">
         <Textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} minRows={2} maxRows={5} className="max-w-96" />

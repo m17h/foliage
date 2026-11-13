@@ -163,11 +163,13 @@ export class GameRenderer {
     for (const light of lights) fitDirectionalShadow(light, _casters, _sceneSphere, this.stableShadows)
   }
 
-  render(camera: PerspectiveCamera | OrthographicCamera): void {
+  /** Draws the scene. `prepare` runs once world matrices are up to date (billboards turn to the camera there). */
+  render(camera: PerspectiveCamera | OrthographicCamera, prepare?: (camera: PerspectiveCamera | OrthographicCamera) => void): void {
     if (this.contextLost) return
     const renderer = this.renderer
     this.scene.updateMatrixWorld()
     camera.updateMatrixWorld()
+    prepare?.(camera)
     this.fitShadows(camera)
     renderer.setRenderTarget(null)
     renderer.setClearColor(this.background, 1)

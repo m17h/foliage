@@ -48,13 +48,17 @@ import {
 import type { IconSource } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useEditorStore, type ViewProjection } from '@/store/editor'
+import { useControlsStore } from '@/store/controls'
+import { useBoardsStore } from '@/store/boards'
 import { usePlayStore } from '@/store/play'
 import { useProjectStore } from '@/store/project'
 import { selectCanRedo, selectCanUndo, useSceneStore } from '@/store/scene'
+import { sheetEditorHandle } from '@/panels/sprites/editor-store'
 import { canRun, getCommand, runCommand, shortcutOf, type CommandId } from './commands'
 import { PathText } from './PathText'
 import { fileManagerName, useAppInfo } from './platform'
-import { shellStore } from './shell-store'
+import { SCREENS } from './screens'
+import { shellStore, useShellStore, type ScreenId } from './shell-store'
 
 type MenuId = 'file' | 'edit' | 'view' | 'play' | 'help'
 
@@ -129,10 +133,23 @@ function FileMenu({ editor }: { editor: boolean }) {
 }
 
 function EditMenu() {
-  const undoLabel = useSceneStore((s) => s.past[s.past.length - 1]?.label ?? null)
-  const redoLabel = useSceneStore((s) => s.future[s.future.length - 1]?.label ?? null)
-  const canUndo = useSceneStore(selectCanUndo)
-  const canRedo = useSceneStore(selectCanRedo)
+  // While the Plan, Controls or sprite sheet screen is open, undo / redo act on the board, the controls or the sheet.
+  const controls = useShellStore((s) => s.screen === 'controls')
+  const plan = useShellStore((s) => s.screen === 'plan')
+  const sheet = useShellStore((s) => s.screen === 'sprites')
+  const boardUndo = useBoardsStore((s) => (s.activePath ? (s.files[s.activePath]?.past.at(-1)?.label ?? null) : null))
+  const boardRedo = useBoardsStore((s) => (s.activePath ? (s.files[s.activePath]?.future.at(-1)?.label ?? null) : null))
+  const sceneUndo = useSceneStore((s) => s.past[s.past.length - 1]?.label ?? null)
+  const sceneRedo = useSceneStore((s) => s.future[s.future.length - 1]?.label ?? null)
+  const controlsUndo = useControlsStore((s) => s.past.at(-1)?.label ?? null)
+  const controlsRedo = useControlsStore((s) => s.future.at(-1)?.label ?? null)
+  const undoLabel = sheet ? null : plan ? boardUndo : controls ? controlsUndo : sceneUndo
+  const redoLabel = sheet ? null : plan ? boardRedo : controls ? controlsRedo : sceneRedo
+  const sceneCanUndo = useSceneStore(selectCanUndo)
+  const sceneCanRedo = useSceneStore(selectCanRedo)
+  // The sheet editor keeps its history to itself; read when the menu opens.
+  const canUndo = sheet ? !!sheetEditorHandle.current?.canUndo : plan ? boardUndo !== null : controls ? controlsUndo !== null : sceneCanUndo
+  const canRedo = sheet ? !!sheetEditorHandle.current?.canRedo : plan ? boardRedo !== null : controls ? controlsRedo !== null : sceneCanRedo
   return (
     <>
       <CommandItem id="edit.undo" icon={Undo2} disabled={!canUndo} label={undoLabel ? `Undo ${undoLabel}` : 'Undo'} />
@@ -156,6 +173,7 @@ const PANEL_ITEMS: { command: CommandId; shown: (s: { panels: Record<string, boo
 ]
 
 function ViewMenu() {
+  const screen = useShellStore((s) => s.screen)
   const panels = useEditorStore((s) => s.panels)
   const bottomTab = useEditorStore((s) => s.bottomTab)
   const playing = usePlayStore((s) => s.status !== 'stopped')
@@ -165,8 +183,21 @@ function ViewMenu() {
   const setShowGrid = useEditorStore((s) => s.setShowGrid)
   const setSnapEnabled = useEditorStore((s) => s.setSnapEnabled)
   const setProjection = useEditorStore((s) => s.setProjection)
+  const viewMode = useEditorStore((s) => s.viewMode)
+  const setViewMode = useEditorStore((s) => s.setViewMode)
+  const snap2dEnabled = useEditorStore((s) => s.snap2dEnabled)
+  const setSnap2d = useEditorStore((s) => s.setSnap2d)
   return (
     <>
+      <DropdownMenuLabel>Screens</DropdownMenuLabel>
+      <DropdownMenuRadioGroup value={screen} onValueChange={(value) => shellStore.getState().setScreen(value as ScreenId)}>
+        {SCREENS.filter((spec) => spec.inSwitcher).map((spec) => (
+          <DropdownMenuRadioItem key={spec.id} value={spec.id} shortcut={spec.command && shortcutOf(spec.command)}>
+            {spec.label}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+      <DropdownMenuSeparator />
       <DropdownMenuLabel>Panels</DropdownMenuLabel>
       {PANEL_ITEMS.map(({ command, shown }) => (
         <DropdownMenuCheckboxItem
@@ -193,20 +224,30 @@ function ViewMenu() {
         Show Grid
       </DropdownMenuCheckboxItem>
       <DropdownMenuCheckboxItem
-        checked={snapEnabled}
+        checked={viewMode === '2d' ? snap2dEnabled : snapEnabled}
         disabled={playing}
-        onCheckedChange={setSnapEnabled}
+        onCheckedChange={(value) => (viewMode === '2d' ? setSnap2d({ snap2dEnabled: value }) : setSnapEnabled(value))}
         onSelect={(event) => event.preventDefault()}
       >
         Snapping
       </DropdownMenuCheckboxItem>
       <DropdownMenuSeparator />
-      <DropdownMenuRadioGroup value={projection} onValueChange={(value) => setProjection(value as ViewProjection)}>
+      <DropdownMenuRadioGroup
+        value={viewMode === '2d' ? '2d' : projection}
+        onValueChange={(value) => {
+          if (value === '2d') return setViewMode('2d')
+          setProjection(value as ViewProjection)
+          setViewMode('3d')
+        }}
+      >
+        <DropdownMenuRadioItem value="2d" disabled={playing} shortcut={shortcutOf('view.toggle2d')}>
+          2D
+        </DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="perspective" disabled={playing}>
-          Perspective
+          3D Perspective
         </DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="orthographic" disabled={playing}>
-          Orthographic
+          3D Orthographic
         </DropdownMenuRadioItem>
       </DropdownMenuRadioGroup>
       <DropdownMenuSeparator />

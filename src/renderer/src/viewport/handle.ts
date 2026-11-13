@@ -3,6 +3,7 @@
  * (keyboard shortcuts, menus, Engine RPC). The Viewport component registers
  * itself here while mounted.
  */
+import type { ArrangeDirection } from './arrange'
 export interface ViewportCapture {
   mimeType: 'image/png' | 'image/jpeg'
   base64: string
@@ -17,6 +18,10 @@ export interface ViewportHandle {
   focusSelection(): void
   /** Returns the camera to the default overview of the scene. */
   resetView(): void
+  /** Brings the selected sprites forward / backward within their layer (their `order`). */
+  arrange(direction: ArrangeDirection): void
+  /** Flat 2D view: zooms so one image pixel covers one screen pixel (100%), keeping the center. */
+  zoomToActualSize(): void
 }
 
 let current: ViewportHandle | null = null

@@ -1,0 +1,11 @@
+{
+  "format": "agentic.sprite",
+  "version": 1,
+  "image": "hills.png",
+  "pixelsPerUnit": 16,
+  "filter": "pixel",
+  "pivot": [
+    0.5,
+    0
+  ]
+}

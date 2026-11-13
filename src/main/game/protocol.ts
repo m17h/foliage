@@ -221,7 +221,8 @@ async function serveProjectFile(relativePath: string, request: Request): Promise
   } catch {
     return text(404, 'Not found.')
   }
-  const headers = { ...baseHeaders(mimeType(target)), 'Accept-Ranges': 'bytes' }
+  // Project files are also read by the editor (textures, sprite sheets), which is another origin.
+  const headers = { ...baseHeaders(mimeType(target)), 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' }
   if (request.method === 'HEAD') return new Response(null, { status: 200, headers: { ...headers, 'Content-Length': String(size) } })
   const range = parseRange(request.headers.get('range'), size)
   if (range === 'unsatisfiable') {

@@ -1,8 +1,22 @@
 /**
  * DOM overlay for transient 2D feedback over the canvas: the marquee
- * rectangle, the value label shown while dragging a gizmo, and short toasts
- * (fly speed). Styled with the theme's CSS variables; never intercepts input.
+ * rectangle, the value label shown while dragging a gizmo, short toasts
+ * (fly speed), and the 2D view's alignment guides (thin SVG lines snapped
+ * to device pixels). Styled with the theme's CSS variables; never
+ * intercepts input.
  */
+const SVG_NS = 'http://www.w3.org/2000/svg'
+/** Alignment guides: a vivid magenta that reads on art of any color (the selection uses the accent). */
+const GUIDE_COLOR = '#ff3d9a'
+
+/** A guide in CSS pixels relative to the viewport. */
+export interface ScreenGuide {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
+
 function element(container: HTMLElement, css: Partial<CSSStyleDeclaration>): HTMLDivElement {
   const el = document.createElement('div')
   Object.assign(el.style, {
@@ -35,6 +49,9 @@ export class Overlay {
   private readonly label: HTMLDivElement
   private readonly toast: HTMLDivElement
   private toastTimer = 0
+  private readonly badge: HTMLDivElement
+  private readonly guides: SVGSVGElement
+  private readonly guideLines: SVGLineElement[] = []
 
   constructor(private readonly container: HTMLElement) {
     this.marquee = element(container, {
@@ -51,6 +68,73 @@ export class Overlay {
       fontFamily: 'var(--font-sans)',
       transition: 'opacity 160ms var(--ease-out)',
     })
+    this.badge = element(container, {
+      ...CHIP,
+      left: '8px',
+      bottom: '8px',
+      color: 'var(--color-fg-muted)',
+      background: 'color-mix(in srgb, var(--color-overlay) 82%, transparent)',
+      boxShadow: 'none',
+      fontSize: '10.5px',
+      zIndex: '2',
+    })
+    this.guides = document.createElementNS(SVG_NS, 'svg')
+    Object.assign(this.guides.style, {
+      position: 'absolute',
+      inset: '0',
+      width: '100%',
+      height: '100%',
+      pointerEvents: 'none',
+      zIndex: '2',
+      display: 'none',
+      overflow: 'visible',
+    })
+    container.appendChild(this.guides)
+  }
+
+  /** Shows alignment guides (replaces the previous set). */
+  showGuides(guides: readonly ScreenGuide[]): void {
+    if (guides.length === 0) return this.hideGuides()
+    const dpr = window.devicePixelRatio || 1
+    // Centered on a device pixel so a 1 px line stays crisp.
+    const crisp = (v: number) => (Math.round(v * dpr - 0.5) + 0.5) / dpr
+    while (this.guideLines.length < guides.length) {
+      const line = document.createElementNS(SVG_NS, 'line')
+      line.style.stroke = GUIDE_COLOR
+      line.setAttribute('stroke-width', String(1 / dpr))
+      line.setAttribute('shape-rendering', 'crispEdges')
+      this.guides.appendChild(line)
+      this.guideLines.push(line)
+    }
+    this.guideLines.forEach((line, i) => {
+      const g = guides[i]
+      if (!g) {
+        line.style.display = 'none'
+        return
+      }
+      line.style.display = ''
+      const vertical = Math.abs(g.x0 - g.x1) < 0.01
+      line.setAttribute('x1', String(vertical ? crisp(g.x0) : g.x0))
+      line.setAttribute('x2', String(vertical ? crisp(g.x1) : g.x1))
+      line.setAttribute('y1', String(vertical ? g.y0 : crisp(g.y0)))
+      line.setAttribute('y2', String(vertical ? g.y1 : crisp(g.y1)))
+      line.setAttribute('stroke-width', String(1 / dpr))
+    })
+    this.guides.style.display = 'block'
+  }
+
+  /** Small status chip in the bottom-left corner (2D zoom and grid). */
+  showBadge(text: string): void {
+    if (this.badge.textContent !== text) this.badge.textContent = text
+    this.badge.style.display = 'block'
+  }
+
+  hideBadge(): void {
+    this.badge.style.display = 'none'
+  }
+
+  hideGuides(): void {
+    this.guides.style.display = 'none'
   }
 
   showMarquee(x0: number, y0: number, x1: number, y1: number): void {
@@ -96,5 +180,7 @@ export class Overlay {
     this.marquee.remove()
     this.label.remove()
     this.toast.remove()
+    this.guides.remove()
+    this.badge.remove()
   }
 }

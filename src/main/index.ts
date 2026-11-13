@@ -8,6 +8,7 @@ import { registerEngineRpc } from './engine-rpc'
 import { registerGame, registerGameScheme, secureGameFrames, stopGameService } from './game'
 import { registerProjectIpc } from './project'
 import { closeProject } from './project/service'
+import { CloseHandshake } from './close-handshake'
 
 declare const __APP_VERSION__: string
 
@@ -28,23 +29,10 @@ app.setName(APP_NAME)
 // The game origin must be registered as privileged before the app is ready.
 registerGameScheme()
 
-/** How long the renderer gets to flush unsaved work before the window closes anyway. */
+/** How long the renderer gets to flush unsaved work before the window closes anyway (not counting time the user spends answering "Save your changes?"). */
 const CLOSE_FLUSH_TIMEOUT_MS = 3000
-let rendererFlushed: (() => void) | null = null
-
-/** Asks the renderer to save pending edits; resolves when it confirms or the timeout passes. */
-function flushRenderer(): Promise<void> {
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(done, CLOSE_FLUSH_TIMEOUT_MS)
-    function done() {
-      clearTimeout(timer)
-      rendererFlushed = null
-      resolve()
-    }
-    rendererFlushed = done
-    if (!emit('app:closeRequested', null)) done()
-  })
-}
+/** Asks the renderer to save pending edits (and the user about unsaved ones) before closing. */
+const closeHandshake = new CloseHandshake(() => emit('app:closeRequested', null), CLOSE_FLUSH_TIMEOUT_MS)
 
 function createMainWindow(): BrowserWindow {
   const window = new BrowserWindow({
@@ -85,8 +73,9 @@ function createMainWindow(): BrowserWindow {
     }
     event.preventDefault()
     closing = true
-    void flushRenderer().finally(() => {
-      if (!window.isDestroyed()) window.destroy()
+    void closeHandshake.request().then((outcome) => {
+      closing = false
+      if (outcome === 'close' && !window.isDestroyed()) window.destroy()
     })
   })
 
@@ -155,7 +144,9 @@ void app.whenReady().then(() => {
   installApplicationMenu()
 
   registerAppIpc()
-  listen('app:closeReady', () => rendererFlushed?.())
+  listen('app:closeReady', () => closeHandshake.ready())
+  listen('app:closeWaiting', () => closeHandshake.waiting())
+  listen('app:closeCancelled', () => closeHandshake.cancelled())
   registerEngineRpc()
   registerProjectIpc()
   registerAgentIpc()
@@ -184,7 +175,11 @@ app.on('before-quit', (event) => {
   if (quitting) return
   quitting = true
   event.preventDefault()
-  void flushRenderer()
-    .then(() => Promise.allSettled([shutdownAgents(), closeProject(), stopGameService()]))
-    .finally(() => app.quit())
+  void closeHandshake.request().then((outcome) => {
+    if (outcome === 'cancel') {
+      quitting = false
+      return
+    }
+    void Promise.allSettled([shutdownAgents(), closeProject(), stopGameService()]).finally(() => app.quit())
+  })
 })

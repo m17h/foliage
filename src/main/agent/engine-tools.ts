@@ -2,8 +2,9 @@ import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { EnvironmentSchema, Vec3Schema } from '../../shared/scene'
 import { ENTITY_PRESETS } from '../../shared/scene-ops'
-import { GAME_INPUT_LIMITS, KEY_CODE_PATTERN, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
+import { ACTION_ID_PATTERN, GAME_INPUT_LIMITS, KEY_CODE_PATTERN, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
 import type { EngineInvoker } from './types'
+import { boardTools } from './board-tools'
 
 const id = z.string().min(1).describe('Stable entity id, not its display name')
 const ids = z.array(id).describe('Entity ids; an empty list means no entities')
@@ -13,14 +14,19 @@ const transform = z.object({
   rotation: Vec3Schema.optional().describe('Local XYZ Euler rotation in degrees'),
   scale: Vec3Schema.optional().describe('Local XYZ scale factors'),
 }).strict()
+const axis = z.number().min(-1).max(1)
 const inputStep = z.object({
+  actions: z.record(z.string().regex(ACTION_ID_PATTERN), z.union([z.boolean(), axis, z.tuple([axis, axis])]))
+    .refine((actions) => Object.keys(actions).length <= GAME_INPUT_LIMITS.maxActions, `At most ${GAME_INPUT_LIMITS.maxActions} actions per step.`)
+    .optional()
+    .describe("PREFERRED. The project's input actions (ids from controls.json; defaults: move, look, jump, sprint, interact, primary, secondary, pause) held for the whole step, whatever keys or buttons they are bound to: true for a button, [x, y] for a direction (x right, y forward/up, each -1..1; look turns like a stick), a number -1..1 for an amount. Released at the end of the step."),
   keys: z.array(z.string().regex(KEY_CODE_PATTERN)).max(GAME_INPUT_LIMITS.maxKeys).optional()
-    .describe('Keys/buttons held down for the whole step, as KeyboardEvent.code values: "KeyW", "KeyA", "Space", "ShiftLeft", "ArrowUp", "Enter", or "Mouse0" (left), "Mouse1" (middle), "Mouse2" (right). Released at the end of the step.'),
+    .describe('Raw keys/buttons held down for the whole step, as KeyboardEvent.code values: "KeyW", "Space", "ShiftLeft", "Enter", or "Mouse0" (left), "Mouse1" (middle), "Mouse2" (right). Only for testing a specific key; prefer actions. Released at the end of the step.'),
   look: z.object({
     dx: z.number().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook).describe('Mouse movement right (+) / left (-) in pixels'),
     dy: z.number().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook).describe('Mouse movement down (+) / up (-) in pixels'),
   }).strict().optional().describe('Relative mouse movement spread evenly over the step (camera look in most games)'),
-  ms: z.number().min(0).max(GAME_INPUT_LIMITS.maxStepMs).describe('Duration of the step in milliseconds. A step with no keys and no look just waits. Keys are held at least 50 ms.'),
+  ms: z.number().min(0).max(GAME_INPUT_LIMITS.maxStepMs).describe('Duration of the step in milliseconds. A step with no actions, keys or look just waits. Actions and keys are held at least 50 ms.'),
 }).strict()
 const components = z.record(z.string(), z.unknown()).optional().describe('Merge component keys. Each supplied value REPLACES the entire component (no deep merge); null removes the key. Unspecified keys remain unchanged.')
 
@@ -54,7 +60,7 @@ export const engineSchemas = {
     entities: z.boolean().optional().describe('Include the live snapshot of entities (positions, velocities, behaviors). Default true.'),
   },
   send_game_input: {
-    steps: z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).describe(`Steps played in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total. Example: [{"keys":["KeyW"],"ms":1000},{"keys":["Space"],"ms":100},{"ms":500}]`),
+    steps: z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).describe(`Steps played in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total. Example: [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]`),
     consoleLimit: z.number().int().min(0).max(200).optional().describe('Maximum console lines logged during the input to return. Default 30.'),
   },
   capture_game: { maxSize: z.number().int().positive().max(4096).optional().describe('Maximum screenshot dimension in pixels. Default 1280.') },
@@ -89,7 +95,8 @@ export function createEngineServer(invoke: EngineInvoker) {
     tool('play_game', 'Start the game in the editor (or restart it when running) from the saved scene. Unsaved editor changes are saved first and the code is rebuilt when it changed. Resolves when the game is running or failed to start; returns ok, error, build errors, the first console lines, stats and an entity snapshot.', engineSchemas.play_game, (p) => engineToolCall(invoke, 'game.play', p)),
     tool('stop_game', 'Stop the running game and return to editing.', engineSchemas.stop_game, (p) => engineToolCall(invoke, 'game.stop', p)),
     tool('get_game_state', 'Report the running game: status, error and warning counts, fps and frame time, recent console lines (newest last, each with an id and the project file:line it came from), and a snapshot of entities with world position, rotation (degrees), velocity and behaviors. Use it to verify what happened without a screenshot.', engineSchemas.get_game_state, (p) => engineToolCall(invoke, 'game.state', p)),
-    tool('send_game_input', 'Play-test the running game with keyboard and mouse input: each step holds keys and/or moves the mouse for ms milliseconds. Everything is released at the end. Returns the game state afterwards (snapshot and the console lines logged meanwhile). The game must be running and not paused.', engineSchemas.send_game_input, (p) => engineToolCall(invoke, 'game.input', p)),
+    tool('send_game_input', 'Play-test the running game: each step holds input actions (preferred: "move", "jump" ... from controls.json, independent of key bindings), raw keys and/or moves the mouse for ms milliseconds. Everything is released at the end. Returns the game state afterwards (snapshot and the console lines logged meanwhile, including warnings about unknown actions). The game must be running and not paused.', engineSchemas.send_game_input, (p) => engineToolCall(invoke, 'game.input', p)),
     tool('capture_game', 'Screenshot of the running game exactly as the user sees it, including HUD and other HTML the game draws. The game must be running (use play_game first).', engineSchemas.capture_game, (p) => engineToolCall(invoke, 'game.capture', p)),
+    ...boardTools(invoke),
   ] })
 }

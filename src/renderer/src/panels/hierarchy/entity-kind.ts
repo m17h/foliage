@@ -7,6 +7,7 @@ import {
   Circle,
   Cone,
   Cylinder,
+  Image,
   Lightbulb,
   Move3d,
   Pill,
@@ -41,6 +42,7 @@ export const LIGHT_ICONS: Record<LightKind, LucideIcon> = {
 }
 
 export const CAMERA_ICON = Video
+export const SPRITE_ICON = Image
 export const EMPTY_ICON = Move3d
 export const CUSTOM_ICON = Puzzle
 
@@ -49,6 +51,7 @@ export const TONE = {
   mesh: 'text-fg-muted',
   light: 'text-warning',
   camera: 'text-info',
+  sprite: 'text-success',
   empty: 'text-fg-subtle',
   custom: 'text-fg-subtle',
 } as const
@@ -77,15 +80,16 @@ const LIGHT_LABEL: Record<LightKind, string> = {
   ambient: 'Ambient light',
 }
 
-/** Camera wins over light wins over mesh, mirroring how prominent each is in the scene. */
+/** Camera wins over light wins over sprite wins over mesh, mirroring how prominent each is in the scene. */
 export function entityVisual(entity: Entity): EntityVisual {
   return componentsVisual(entity.components)
 }
 
 export function componentsVisual(components: Components): EntityVisual {
-  const { camera, light, mesh } = components
+  const { camera, light, mesh, sprite } = components
   if (camera) return { icon: CAMERA_ICON, tone: TONE.camera, label: 'Camera' }
   if (light) return { icon: LIGHT_ICONS[light.kind] ?? Lightbulb, tone: TONE.light, label: LIGHT_LABEL[light.kind] ?? 'Light' }
+  if (sprite) return { icon: SPRITE_ICON, tone: TONE.sprite, label: sprite.image ? 'Sprite' : 'Sprite (no image)' }
   if (mesh) return { icon: MESH_ICONS[mesh.shape] ?? Box, tone: TONE.mesh, label: `${MESH_LABEL[mesh.shape] ?? 'Mesh'} mesh` }
   const custom = Object.keys(components).some((key) => !(BUILTIN_COMPONENT_KEYS as readonly string[]).includes(key))
   if (custom) return { icon: CUSTOM_ICON, tone: TONE.custom, label: 'Entity' }
@@ -103,6 +107,7 @@ export const PRESET_GROUPS: ReadonlyArray<{ label: string | null; items: Readonl
       tone: TONE.mesh,
     })),
   },
+  { label: '2D', items: [{ preset: 'sprite', icon: SPRITE_ICON, tone: TONE.sprite }] },
   {
     label: 'Lights',
     items: [

@@ -2,8 +2,9 @@
  * Collider derivation: turns a `collider` component (plus the entity's mesh
  * and world scale) into a concrete physics shape. Pure, so it is unit tested.
  *
- * `auto` fits the entity's mesh exactly (`size` is ignored), or is a box of
- * `size` when there is no mesh:
+ * `auto` fits the entity's mesh exactly (`size` is ignored); without a mesh
+ * it fits the sprite frame as a box `SPRITE_COLLIDER_DEPTH` deep; with
+ * neither it is a box of `size`. Mesh shapes:
  *   box       box
  *   sphere    sphere
  *   plane     a 0.1 m thick box whose top face is the plane
@@ -41,6 +42,17 @@ export interface ColliderPlan {
   label: Collider['shape']
   /** Something the author should know (the plan still works). */
   warning?: string
+}
+
+/** Depth (along Z) of the box fitted to a sprite. In 2D scenes physics ignores depth anyway. */
+export const SPRITE_COLLIDER_DEPTH = 0.5
+
+/** A sprite's quad in the entity's local space, before scale (see render/sprites quadLayout). */
+export interface SpriteBox {
+  width: number
+  height: number
+  centerX: number
+  centerY: number
 }
 
 /** Half thickness of the box used for planes. */
@@ -132,6 +144,7 @@ function box(sizeX: number, sizeY: number, sizeZ: number, s: Scale): ShapeDesc {
  *
  * @param scale     the entity's world scale
  * @param geometry  geometry of a mesh shape, used for `mesh` colliders and torus triangles
+ * @param sprite    the sprite's quad (the frame shown), used by `auto` when there is no mesh
  */
 export function planCollider(
   collider: ColliderComponent,
@@ -139,6 +152,7 @@ export function planCollider(
   scale: Scale,
   bodyKind: BodyKind,
   geometry: (shape: MeshShape) => BufferGeometry,
+  sprite?: SpriteBox | null,
 ): ColliderPlan {
   const s = scale
   const [ox, oy, oz] = collider.offset
@@ -147,6 +161,11 @@ export function planCollider(
   const dynamic = bodyKind === 'dynamic'
 
   if (collider.shape === 'auto') {
+    if (!mesh && sprite) {
+      offset[0] += sprite.centerX * s.x
+      offset[1] += sprite.centerY * s.y
+      return { shape: box(sprite.width, sprite.height, SPRITE_COLLIDER_DEPTH / Math.max(MIN_EXTENT, Math.abs(s.z)), s), offset, label: 'box' }
+    }
     if (!mesh) return { shape: box(w, h, d, s), offset, label: 'box' }
     switch (mesh.shape) {
       case 'box':

@@ -18,6 +18,7 @@ import type {
 } from '@shared/agent'
 import { findEntity } from '@shared/scene-ops'
 import { bridge } from '@/lib/bridge'
+import { boardContext, flushBoardSaves } from './boards'
 import { flushPendingSave } from './persistence'
 import { projectStore } from './project'
 import { sceneStore } from './scene'
@@ -368,7 +369,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
 
       try {
         // The agent reads scene files from disk; make sure they are current.
-        await flushPendingSave()
+        await Promise.all([flushPendingSave(), flushBoardSaves()])
         const scene = sceneStore.getState()
         const result = await bridge.invoke('agent:send', {
           threadId: thread.id,
@@ -384,6 +385,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
                   return entity ? [{ id, name: entity.name }] : []
                 })
               : [],
+            board: boardContext(),
           },
         })
         if (!result.ok) return fail(result.error)

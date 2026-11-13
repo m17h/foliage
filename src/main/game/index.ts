@@ -17,7 +17,7 @@ export function registerGameScheme(): void {
   protocol.registerSchemesAsPrivileged([
     {
       scheme: GAME_SCHEME,
-      privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true },
+      privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true },
     },
   ])
 }

@@ -1,0 +1,207 @@
+/*
+ * Plan board. Card colors are user data (like axis colors), derived from
+ * the theme where a token exists. States that change often (hover handles,
+ * flashes, drag) are attributes styled here so they never re-render React.
+ *
+ *   [data-selected]        card is selected
+ *   [data-dim]             card does not match the find text / status filter
+ *   [data-flash="added"]   card just added by someone else (the AI, a file edit)
+ *   [data-flash="changed"] card just changed by someone else
+ *   [data-drop]            card is the target while connecting
+ */
+
+.board-root {
+  --board-gray: #8b909a;
+  --board-red: var(--color-danger);
+  --board-orange: #f08a4b;
+  --board-yellow: var(--color-warning);
+  --board-green: var(--color-success);
+  --board-teal: #2fc2b5;
+  --board-blue: var(--color-info);
+  --board-purple: #a183ff;
+  --board-pink: #ee6fb3;
+}
+
+/* Dot grid; size and offset follow the camera (set from code). */
+.board-canvas {
+  background-color: var(--color-app);
+  background-image: radial-gradient(circle at center, color-mix(in srgb, var(--color-fg-faint) 70%, transparent) 1px, transparent 1.2px);
+}
+
+.board-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+/* --- cards ----------------------------------------------------------------------- */
+
+.board-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  contain: layout style;
+  transition:
+    box-shadow 160ms var(--ease-out),
+    border-color 120ms var(--ease-out),
+    opacity 160ms var(--ease-out);
+}
+.board-card:hover {
+  border-color: var(--color-fg-faint);
+}
+.board-card[data-selected] {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent), 0 6px 18px -8px #000000b0;
+}
+.board-card[data-dim] {
+  opacity: 0.28;
+}
+.board-card[data-drop] {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-line);
+}
+.board-card[data-dragging] {
+  box-shadow: 0 12px 28px -10px #000000c0, 0 0 0 1px var(--color-accent);
+}
+
+/* Connection handles: shown on hover / selection, never in the way of text. */
+.board-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--color-accent);
+  background: var(--color-panel);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 100ms var(--ease-out), transform 100ms var(--ease-out), background-color 100ms var(--ease-out);
+  cursor: crosshair;
+  z-index: 2;
+}
+.board-card:hover .board-handle,
+.board-card[data-selected] .board-handle {
+  opacity: 1;
+  transform: scale(1);
+}
+.board-handle:hover {
+  background: var(--color-accent);
+}
+.board-canvas[data-busy] .board-handle {
+  opacity: 0;
+}
+
+@keyframes board-card-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--x), var(--y)) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(var(--x), var(--y)) scale(1);
+  }
+}
+@keyframes board-glow {
+  0% {
+    box-shadow: 0 0 0 1px var(--color-accent), 0 0 0 6px color-mix(in srgb, var(--color-accent) 35%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 1px transparent, 0 0 0 14px transparent;
+  }
+}
+.board-card[data-flash='added'] {
+  animation:
+    board-card-in 360ms var(--ease-out),
+    board-glow 2400ms var(--ease-out) 120ms;
+}
+.board-card[data-flash='changed'] {
+  animation: board-glow 2400ms var(--ease-out);
+}
+
+/* Zoomed out: titles only, larger, so a big board stays readable; tiny: status colors only. */
+.board-canvas[data-zoom] .board-card-text,
+.board-canvas[data-zoom] .board-handle {
+  display: none;
+}
+.board-canvas[data-zoom='far'] .board-card-title p {
+  font-size: 21px;
+  line-height: 25px;
+  -webkit-line-clamp: 3;
+}
+.board-canvas[data-zoom='tiny'] .board-card-title,
+.board-canvas[data-zoom='tiny'] .board-card-footer {
+  visibility: hidden;
+}
+.board-canvas[data-zoom='tiny'] .board-card {
+  border-width: 3px;
+}
+.board-canvas[data-zoom='tiny'] .board-card[data-status='idea'] { border-color: var(--color-fg-faint); }
+.board-canvas[data-zoom='tiny'] .board-card[data-status='ready'] { border-color: var(--color-info); }
+.board-canvas[data-zoom='tiny'] .board-card[data-status='building'] { border-color: var(--color-accent); }
+.board-canvas[data-zoom='tiny'] .board-card[data-status='built'] { border-color: var(--color-success); }
+.board-canvas[data-zoom='tiny'] .board-card[data-status='changes'] { border-color: var(--color-warning); }
+.board-canvas[data-zoom='tiny'] .board-card[data-selected] { border-color: var(--color-accent-hover); }
+
+/* --- arrows ----------------------------------------------------------------------- */
+
+.board-arrow {
+  color: var(--color-fg-faint);
+  transition: color 120ms var(--ease-out);
+}
+.board-arrow[data-related] {
+  color: var(--color-fg-subtle);
+}
+.board-arrow:hover {
+  color: var(--color-fg-muted);
+}
+.board-arrow[data-selected] {
+  color: var(--color-accent);
+}
+.board-arrow[data-dim] {
+  opacity: 0.25;
+}
+.board-arrow-hit {
+  stroke: transparent;
+  stroke-width: 14px;
+  fill: none;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.board-arrow-end {
+  fill: var(--color-panel);
+  stroke: var(--color-accent);
+  stroke-width: 1.5px;
+  cursor: grab;
+}
+
+/* --- sections --------------------------------------------------------------------- */
+
+.board-section {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: var(--radius-xl);
+  border: 1px solid color-mix(in srgb, var(--section-color, var(--color-line-strong)) 55%, transparent);
+  background: color-mix(in srgb, var(--section-color, var(--color-fg)) 4%, transparent);
+}
+.board-section[data-drop] {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+
+/* Marquee. */
+.board-marquee {
+  position: absolute;
+  border: 1px solid var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-card[data-flash] {
+    animation: none;
+    box-shadow: 0 0 0 1px var(--color-accent);
+  }
+}

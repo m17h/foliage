@@ -40,8 +40,10 @@ export const ParamSpecSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('vec3'), default: Vec3Schema, ...common }),
   /** Reference to another entity in the scene, stored as its id. */
   z.object({ type: z.literal('entity'), default: z.string().nullable(), ...common }),
-  /** A keyboard key or mouse button, stored as a `KeyboardEvent.code` ("Space", "KeyE") or "Mouse0".."Mouse2". */
+  /** A keyboard key or mouse button, stored as a `KeyboardEvent.code` ("Space", "KeyE") or "Mouse0".."Mouse2". Prefer `action`. */
   z.object({ type: z.literal('key'), default: z.string(), ...common }),
+  /** One of the project's input actions (see controls.ts), stored as its id, e.g. "jump". */
+  z.object({ type: z.literal('action'), default: z.string(), kind: z.enum(['button', 'direction', 'amount']).optional(), ...common }),
 ])
 export type ParamSpec = z.infer<typeof ParamSpecSchema>
 export type ParamType = ParamSpec['type']
@@ -56,6 +58,7 @@ export interface ParamValueByType {
   vec3: [number, number, number]
   entity: string | null
   key: string
+  action: string
 }
 
 export const BehaviorInfoSchema = z.object({
@@ -88,6 +91,7 @@ export function resolveParam(spec: ParamSpec, stored: unknown): ParamValueByType
       return typeof stored === 'boolean' ? stored : spec.default
     case 'string':
     case 'key':
+    case 'action':
       return typeof stored === 'string' ? stored : spec.default
     case 'select': {
       const values = spec.options.map((option) => (typeof option === 'string' ? option : option.value))

@@ -34,7 +34,9 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
     const action = name.slice('mcp__engine__'.length)
     const labels: Record<string, string> = { describe_scene: 'Describe scene', get_entities: 'Get entities', create_entity: `Create entity ${JSON.stringify(p.name ?? p.preset ?? '')}`, update_entity: `Update entity ${JSON.stringify(p.id ?? '')}`, delete_entities: 'Delete entities', set_environment: 'Set environment', select_entities: 'Select entities', capture_viewport: 'Capture viewport',
       check_game_code: 'Check game code', list_behaviors: 'List behaviors', play_game: 'Play game', stop_game: 'Stop game',
-      get_game_state: 'Get game state', send_game_input: 'Send game input', capture_game: 'Capture game' }
+      get_game_state: 'Get game state', send_game_input: 'Send game input', capture_game: 'Capture game',
+      list_boards: 'List boards', read_board: `Read board ${JSON.stringify(p.board ?? '')}`, create_board: `Create board ${JSON.stringify(p.title ?? '')}`,
+      edit_board: `Edit board ${JSON.stringify(p.board ?? '')}`, set_card_status: `Update cards on ${JSON.stringify(p.board ?? '')}`, show_board: `Show board ${JSON.stringify(p.board ?? '')}` }
     title = labels[action] ?? action
   }
   return { kind, title: title.replace(/[\r\n\t]+/g, ' ').slice(0, 180) }
@@ -151,7 +153,12 @@ export function turnUsage(result: SDKResultMessage, previous: UsageTotals): Agen
 
 export function userPrompt(request: AgentSendRequest): string {
   if (!request.context) return request.text
-  return `<editor-context>\n${JSON.stringify({ scenePath: request.context.scenePath, selection: request.context.selection }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
+  const { scenePath, selection, board } = request.context
+  // The plan board only while the user looks at it or has cards selected, compactly.
+  const boardContext = board
+    ? { board: { path: board.path, title: board.title, ...(board.open ? { open: true } : {}), ...(board.cards.length ? { selectedCards: board.cards } : {}) } }
+    : {}
+  return `<editor-context>\n${JSON.stringify({ scenePath, selection, ...boardContext }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
 }
 export function friendlyError(error: unknown): string {
   const text = (error instanceof Error ? error.message : String(error)).slice(0, 1800)

@@ -40,6 +40,9 @@ function eventKey(event: KeyboardEvent): string {
     if (lower >= 'a' && lower <= 'z') return lower
     if (/^Digit\d$/.test(event.code)) return event.code.slice(5)
     if (event.code === 'Slash') return '/'
+    // Brackets by physical key, so Shift ({ }) still matches "Mod+Shift+]".
+    if (event.code === 'BracketLeft') return '['
+    if (event.code === 'BracketRight') return ']'
     // Non-latin layouts: fall back to the physical key.
     if (/^Key[A-Z]$/.test(event.code)) return event.code.slice(3).toLowerCase()
     return lower

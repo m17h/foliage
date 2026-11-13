@@ -14,6 +14,7 @@
  */
 import { create } from 'zustand'
 import { BOTTOM_TABS, PANEL_IDS, editorStore, type BottomTab, type PanelId } from '@/store/editor'
+import { DEV_HOOKS } from '@/lib/dev-hooks'
 
 export type DockPanelId = PanelId
 
@@ -120,7 +121,7 @@ declare global {
     __ageLayout?: (sizes: Partial<Record<DockPanelId, number>>) => void
   }
 }
-if (typeof window !== 'undefined') {
+if (DEV_HOOKS && typeof window !== 'undefined') {
   window.__ageLayout = (sizes) => {
     layoutStore.getState().setSizes(sizes)
     layoutStore.setState((state) => ({ revision: state.revision + 1 }))

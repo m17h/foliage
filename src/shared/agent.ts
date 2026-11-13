@@ -50,6 +50,18 @@ export interface AgentEditorContext {
   /** Project-relative path of the open scene. */
   scenePath: string | null
   selection: { id: string; name: string }[]
+  /** The plan board the user is looking at (Plan screen open) or has cards selected on; omitted otherwise. */
+  board?: AgentBoardContext | null
+}
+
+export interface AgentBoardContext {
+  /** Project-relative path of the board file. */
+  path: string
+  title: string
+  /** True while the Plan screen shows this board. */
+  open: boolean
+  /** Selected cards (at most 50). */
+  cards: { id: string; title: string; status: string }[]
 }
 
 export interface AgentSendRequest {

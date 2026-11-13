@@ -11,6 +11,7 @@ import { runFrame } from './frame'
 import { InputState } from './input'
 import { initPhysics, PhysicsWorld } from './physics/world'
 import { PrimitiveLibrary } from './render/primitives'
+import { SpriteAssets, type SpriteAssetIO } from './render/sprites'
 import { currentOwner, EventBus, Scope, setFallbackOwner, Timers } from './scope'
 import { SceneWorld } from './world'
 import type { ErrorOrigin } from '@shared/play'
@@ -37,6 +38,10 @@ export interface TestGame {
 export async function createTestGame(
   scene: unknown,
   modules: { path: string; exports: Record<string, unknown> }[] = [],
+  options: {
+    /** How sprite images and sheets are read (paths are project-relative). Default: every file is missing. */
+    spriteIO?: SpriteAssetIO
+  } = {},
 ): Promise<TestGame> {
   await initPhysics()
   const parsed = validateScene(scene)
@@ -48,6 +53,13 @@ export async function createTestGame(
     errors.push({ message: error instanceof Error ? error.message : String(error), origin })
   }
   const primitives = new PrimitiveLibrary()
+  const missing = () => Promise.reject(new Error('file not found'))
+  const sprites = new SpriteAssets({
+    url: (path) => path,
+    io: options.spriteIO ?? { fetchText: missing, loadImage: missing },
+    onError: (asset) => warnings.push(asset.error ?? asset.path),
+    onProblems: (asset, problems) => warnings.push(`${asset.path}: ${problems.join('; ')}`),
+  })
   const physics = new PhysicsWorld({ warn: (_e, message) => warnings.push(message), geometry: (shape) => primitives.get(shape) })
   const registry = buildRegistry(modules)
   for (const problem of registry.problems) errors.push({ message: problem.message })
@@ -61,6 +73,7 @@ export async function createTestGame(
   /** Stand-ins for HUD elements (there is no DOM in tests). */
   const ui: { textContent: string; style: Record<string, string>; removed: boolean }[] = []
   const game = {
+    sceneMode: doc.mode,
     get camera() {
       return world.cameraEntities.find((e) => e.active)?.camera ?? fallbackCamera
     },
@@ -86,10 +99,14 @@ export async function createTestGame(
     physics,
     registry,
     primitives,
+    sprites,
     game,
     report,
     warn: (message) => warnings.push(message),
   })
+  physics.planar = doc.mode === '2d'
+  physics.gravity.set(doc.gravity[0], doc.gravity[1], doc.gravity[2])
+  await world.preload(doc)
   world.load(doc)
   const parts = { clock, input, world, physics, timers }
   let now: number | null = null
@@ -124,6 +141,7 @@ export async function createTestGame(
       setFallbackOwner(null)
       physics.dispose()
       primitives.dispose()
+      sprites.dispose()
     },
   }
 }

@@ -40,3 +40,14 @@ export function hexToRgb(hex: string): [number, number, number] {
 
 /** Maximum device pixel ratio the renderer uses. */
 export const MAX_DPR = 2
+
+/**
+ * Render orders of editor overlays among see-through objects. Sprites sort by
+ * depth, then `order` (clamped to ±10000); editor objects use orders far
+ * outside that range and are kept out of the depth sort (see
+ * `editorTransparentSort`): the 3D grid draws before every sprite, helpers
+ * (icons, frames) after everything, and the flat 2D grid between the two.
+ */
+export const RENDER_ORDER_GRID_3D = -1e9
+export const RENDER_ORDER_GRID_FLAT = 1e9 - 1
+export const RENDER_ORDER_HELPERS = 1e9

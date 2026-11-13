@@ -10,20 +10,22 @@
  *   5. lateUpdate hooks (cameras)
  *   6. render
  */
-import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector3, type Mesh } from 'three'
+import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector2, Vector3, type Mesh } from 'three'
 import type { ErrorOrigin, HostMessage } from '@shared/play'
-import { parseScene, type CameraComponent, type Components, type SceneDoc } from '@shared/scene'
+import { parseScene, type CameraComponent, type Components, type SceneDoc, type SceneMode } from '@shared/scene'
 import type { Behavior, Entity, EntitySpec, Game, GameSetup, SpawnOptions } from './api'
 import type { Registry } from './behaviors'
 import { GameClock } from './clock'
 import { runFrame } from './frame'
 import { errorParts, type Host } from './host'
-import { bindDomInput, InputState, pollGamepad } from './input'
+import type { LoadedControls } from './controls'
+import { bindDomInput, InputState, pollGamepads } from './input'
 import { PhysicsWorld } from './physics/world'
 import { PrimitiveLibrary } from './render/primitives'
 import { GameRenderer } from './render/renderer'
+import { setSpritePixelSnap, SpriteAssets } from './render/sprites'
 import { currentOwner, EventBus, Scope, setFallbackOwner, Timers, withOwner } from './scope'
-import { EntityImpl, fitCameraToAspect, SceneWorld } from './world'
+import { EntityImpl, fitCameraToView, SceneWorld } from './world'
 
 const STATS_INTERVAL_MS = 500
 
@@ -57,10 +59,16 @@ export class GameRuntime implements Game {
   readonly world: SceneWorld
   readonly view: GameRenderer
   scenePath = ''
+  sceneMode: SceneMode = '3d'
+  /** Images and sprite sheets of sprites, shared by every scene of the game. */
+  readonly sprites: SpriteAssets
   private readonly host: Host
   private readonly persistent: Scope
   private readonly primitives = new PrimitiveLibrary()
   private readonly defaultCamera = new PerspectiveCamera(50, 1, 0.1, 2000)
+  /** 2D scenes without a camera are framed from the front by this one. */
+  private readonly defaultCamera2d = new OrthographicCamera(-5, 5, 5, -5, 0.1, 2000)
+  private readonly _pointerRay = { origin: new Vector3(), direction: new Vector3() }
   private active: PerspectiveCamera | OrthographicCamera = this.defaultCamera
   private activeComponent: CameraComponent | undefined
   private activeEntity: EntityImpl | null = null
@@ -101,16 +109,24 @@ export class GameRuntime implements Game {
       warn: (entity, message) => this.warn(`Entity "${entity.name}": ${message}`),
       geometry: (shape) => this.primitives.get(shape),
     })
+    this.sprites = new SpriteAssets({
+      url: projectUrl,
+      onError: (asset) => this.report(new Error(asset.error ?? `Sprite image "${asset.path}" could not be loaded.`), { hook: 'sprite' }),
+      onProblems: (asset, problems) => this.warn(`Sprite sheet "${asset.path}": ${problems.join('; ')}.`),
+      onChange: () => (this.needsRender = true),
+    })
     this.world = new SceneWorld({
       physics: this.physics,
       registry: options.registry,
       primitives: this.primitives,
+      sprites: this.sprites,
       game: this,
       report: (error, origin) => this.report(error, origin),
       warn: (message) => this.warn(message),
     })
     this.view.scene.add(this.world.root)
 
+    this.input.warn = (message) => this.warn(message)
     this.disposers.push(bindDomInput(this.input, this.view.canvas, (locked) => this.host.post({ type: 'pointer-lock', locked })))
     this.disposers.push(this.host.listen((message) => this.onHostMessage(message)))
     const onVisibility = () => {
@@ -193,8 +209,32 @@ export class GameRuntime implements Game {
     this.active = camera
     this.activeComponent = component
     this.activeEntity = entity
-    fitCameraToAspect(camera, this.view.aspect, component)
+    this.fitActiveCamera()
     this.needsRender = true
+  }
+
+  /** Fits the active camera to the view (pixel-perfect cameras work in device pixels). */
+  private fitActiveCamera(): void {
+    const ratio = this.view.renderer.getPixelRatio()
+    fitCameraToView(this.active, Math.floor(this.view.width * ratio), Math.floor(this.view.height * ratio), this.activeComponent)
+  }
+
+  pointerToWorld(target = new Vector3(), planeZ = 0): Vector3 {
+    const camera = this.active
+    const ndc = this.input.pointerNdc
+    const { origin, direction } = this._pointerRay
+    camera.updateMatrixWorld()
+    if (camera instanceof OrthographicCamera) {
+      origin.set(ndc.x, ndc.y, -1).unproject(camera)
+      direction.set(0, 0, -1).transformDirection(camera.matrixWorld)
+    } else {
+      origin.setFromMatrixPosition(camera.matrixWorld)
+      direction.set(ndc.x, ndc.y, 0.5).unproject(camera).sub(origin).normalize()
+    }
+    // Where the pointer's ray crosses the plane z = planeZ (or the point on the near plane when parallel).
+    if (Math.abs(direction.z) < 1e-9) return target.copy(origin)
+    const t = (planeZ - origin.z) / direction.z
+    return target.copy(origin).addScaledVector(direction, t)
   }
 
   getEntity(id: string): Entity | null {
@@ -272,6 +312,8 @@ export class GameRuntime implements Game {
       }
       const parsed = parseScene(text)
       if (!parsed.ok) throw new Error(`Scene "${path}" is not valid:\n${parsed.error}`)
+      // Sprites show (and `auto` colliders fit them) from the first frame.
+      await this.world.preload(parsed.doc)
       this.startScene(path, parsed.doc)
     } catch (error) {
       this.report(error, undefined, true)
@@ -284,6 +326,9 @@ export class GameRuntime implements Game {
   /** Builds a parsed scene and starts it. */
   startScene(path: string, doc: SceneDoc): void {
     this.scenePath = path
+    this.sceneMode = doc.mode
+    this.physics.planar = doc.mode === '2d'
+    this.physics.gravity.set(doc.gravity[0], doc.gravity[1], doc.gravity[2])
     this.view.setEnvironment(doc.environment)
     this.clock.reset()
     this.timers.rebase(0)
@@ -298,6 +343,11 @@ export class GameRuntime implements Game {
     const entity = this.world.cameraEntities.find((e) => e.active && e.camera)
     if (entity?.camera) {
       this.useCamera(entity.camera, (entity.components as Components).camera, entity)
+      return
+    }
+    if (this.sceneMode === '2d') {
+      this.frameDefaultCamera2d()
+      this.useCamera(this.defaultCamera2d, undefined, null)
       return
     }
     this.frameDefaultCamera()
@@ -327,8 +377,26 @@ export class GameRuntime implements Game {
     this.defaultCamera.far = Math.max(2000, distance * 4)
   }
 
-  private onResize(width: number, height: number): void {
-    fitCameraToAspect(this.active, width / Math.max(1, height), this.activeComponent)
+  /** 2D without a camera entity: look along -Z at everything, from the front. */
+  private frameDefaultCamera2d(): void {
+    const bounds = new Box3().setFromObject(this.world.root)
+    const center = bounds.isEmpty() ? new Vector3() : bounds.getCenter(new Vector3())
+    const size = bounds.isEmpty() ? new Vector3(10, 10, 0) : bounds.getSize(new Vector3())
+    const camera = this.defaultCamera2d
+    camera.position.set(center.x, center.y, Math.max(bounds.isEmpty() ? 0 : bounds.max.z, 0) + 100)
+    camera.quaternion.identity()
+    const half = Math.max(1, size.y / 2 + 0.5, (size.x / 2 + 0.5) / Math.max(0.1, this.view.aspect))
+    camera.top = half
+    camera.bottom = -half
+    camera.zoom = 1
+    camera.updateProjectionMatrix()
+  }
+
+  private onResize(_width: number, _height: number): void {
+    // GameRenderer reports its first size from inside its constructor, before `this.view` is set;
+    // cameras are fitted when they become active anyway.
+    if (!this.view) return
+    this.fitActiveCamera()
     this.needsRender = true
     if (this.running && !this.loading) this.render()
   }
@@ -352,6 +420,9 @@ export class GameRuntime implements Game {
           this.world.setParams(message.entityId, message.behavior, message.params ?? {})
         }
         break
+      case 'set-controls':
+        this.applyHostControls(message.controls)
+        break
       case 'input':
         if (Array.isArray(message.events)) this.input.applySynthetic(message.events)
         break
@@ -368,6 +439,26 @@ export class GameRuntime implements Game {
   // --- loop -------------------------------------------------------------------------------
 
   /** Runs the project's game.ts default export under the persistent owner. */
+  /** True once the editor sent the controls; they win over the copy of controls.json read at boot. */
+  private controlsFromHost = false
+
+  /** Controls sent by the editor (the Controls screen changed, or the game just started). */
+  applyHostControls(controls: unknown): void {
+    const error = this.input.setControlsFrom(controls)
+    if (error) {
+      this.warn(`The editor sent controls that are not valid; the previous controls stay in effect:
+${error}`)
+      return
+    }
+    this.controlsFromHost = true
+  }
+
+  /** Controls read from controls.json at boot, unless the editor already sent newer ones. */
+  useControlsFile(loaded: LoadedControls): void {
+    if (loaded.error) this.report(new Error(loaded.error), { hook: 'controls.json' })
+    if (!this.controlsFromHost) this.input.setControls(loaded.doc)
+  }
+
   async runEntry(entry: Record<string, unknown> | null): Promise<void> {
     const setup = entry?.default
     if (setup === undefined) return
@@ -436,17 +527,25 @@ export class GameRuntime implements Game {
       this.stepRequested = false
       plan = clock.singleStep()
     }
-    this.input.updateGamepad(pollGamepad())
+    this.input.updateGamepads(pollGamepads())
     if (!runFrame(this, plan, this.isLoading)) return
     this.render()
   }
+
+  private readonly _drawingBuffer = new Vector2()
+  /** Runs after world matrices are updated, right before drawing. */
+  private readonly prepareRender = (camera: PerspectiveCamera | OrthographicCamera) => this.world.faceCamera(camera)
 
   private render(): void {
     this.needsRender = false
     // The active camera's entity may be gone or disabled: fall back to another camera.
     if (this.activeEntity && (this.activeEntity.destroyed || !this.activeEntity.active)) this.pickCamera()
     try {
-      this.view.render(this.active)
+      const component = this.activeComponent
+      const snap = !!component && component.projection === 'orthographic' && component.pixelPerfect && this.active instanceof OrthographicCamera
+      const size = this.view.renderer.getDrawingBufferSize(this._drawingBuffer)
+      setSpritePixelSnap(snap, size.x, size.y)
+      this.view.render(this.active, this.prepareRender)
     } catch (error) {
       this.report(error, { hook: 'render' })
     }
@@ -462,6 +561,7 @@ export class GameRuntime implements Game {
     this.disposers = []
     this.physics.dispose()
     this.primitives.dispose()
+    this.sprites.dispose()
     this.view.dispose()
     this.ui.remove()
   }

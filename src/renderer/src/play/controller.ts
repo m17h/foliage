@@ -3,10 +3,12 @@
  * game in an isolated frame, reads the project's behaviors after each build,
  * and turns everything the game reports into console entries and stats.
  */
+import { DEFAULT_CONTROLS, type ControlsDoc } from '@shared/controls'
 import { BEHAVIORS_KEY, type SceneDoc } from '@shared/scene'
 import type { GameBuildInfo } from '@shared/ipc'
 import { GAME_ORIGIN, type GameSnapshot, type HostMessage, type SyntheticInput } from '@shared/play'
 import { bridge } from '@/lib/bridge'
+import { controlsStore } from '@/store/controls'
 import { playStore, type PlayActions, type PlayStartResult } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
@@ -339,6 +341,7 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
   if (!message) return
   switch (message.type) {
     case 'ready':
+      sendControlsOnReady(current)
       break
     case 'started': {
       const first = !current.started
@@ -559,6 +562,23 @@ function snapshot(): Promise<GameSnapshot | null> {
   })
 }
 
+// --- live controls ------------------------------------------------------------
+
+/**
+ * The game reads controls.json when it boots, but the editor may know newer
+ * controls (an edit not saved yet), so it answers "ready" with them; the game
+ * keeps them until its runtime exists. When the project uses the defaults
+ * (no file, nothing edited) the game already has the same thing.
+ */
+export function controlsForReady(state: { doc: ControlsDoc; exists: boolean }): ControlsDoc | null {
+  return state.exists || state.doc !== DEFAULT_CONTROLS ? state.doc : null
+}
+
+function sendControlsOnReady(target: PlaySession): void {
+  const controls = controlsForReady(controlsStore.getState())
+  if (controls) post(target, { type: 'set-controls', controls })
+}
+
 // --- live parameter edits ---------------------------------------------------
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -635,6 +655,10 @@ export function startController(): { actions: PlayActions; stop: () => void } {
   unsubscribers.push(bridge.on('game:built', (info) => applyBuild(info)))
   unsubscribers.push(projectStore.subscribe((state, previous) => {
     if (state.project !== previous.project) onProjectChanged(state.project?.path ?? null)
+  }))
+  // Controls edited while playing (Controls screen, an agent editing controls.json) apply at once.
+  unsubscribers.push(controlsStore.subscribe((state, previous) => {
+    if (session && state.doc !== previous.doc) post(session, { type: 'set-controls', controls: state.doc })
   }))
   unsubscribers.push(sceneStore.subscribe((state, previous) => {
     const current = session

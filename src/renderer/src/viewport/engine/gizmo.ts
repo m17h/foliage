@@ -9,6 +9,9 @@
  *
  * Drag math lives in `gizmoDrag.ts`; this file is only about how it looks and
  * which handle is under the pointer.
+ *
+ * In the flat 2D view (`flat`) only the in-plane handles remain: move X, Y
+ * and free (center square), rotate around Z, scale X, Y and uniform.
  */
 import {
   BoxGeometry,
@@ -46,6 +49,13 @@ const VIEW_RING_RADIUS = 1.04
 
 const AXES = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)] as const
 const AXIS_IDS = ['x', 'y', 'z'] as const
+
+/** Handles shown in the flat 2D view, per mode. */
+const FLAT_HANDLES: Record<GizmoMode, ReadonlySet<HandleId>> = {
+  move: new Set<HandleId>(['x', 'y', 'view']),
+  rotate: new Set<HandleId>(['z']),
+  scale: new Set<HandleId>(['x', 'y', 'xyz']),
+}
 
 const HOVER_MIX = new Color('#ffffff')
 const NEUTRAL = '#dfe2ea'
@@ -144,6 +154,8 @@ export class TransformGizmo {
   private readonly raycaster = new Raycaster()
 
   mode: GizmoMode = 'move'
+  /** Flat 2D view: only in-plane handles. */
+  flat = false
   hovered: HandleId | null = null
   active: HandleId | null = null
   /** World units per gizmo unit (constant screen size). */
@@ -412,7 +424,7 @@ export class TransformGizmo {
     const dragging = this.active !== null
     for (const handle of this.handles[this.mode]) {
       // View alignment fades (frozen while dragging so the active handle never disappears).
-      if (!dragging) handle.fade = this.alignmentFade(handle, toCamera)
+      if (!dragging) handle.fade = this.flat && !FLAT_HANDLES[this.mode].has(handle.id) ? 0 : this.alignmentFade(handle, toCamera)
       // Flip plane handles toward the camera.
       if (this.mode === 'move' && handle.id.length === 2 && !dragging) {
         const flip = _flip.set(1, 1, 1)

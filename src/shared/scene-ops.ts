@@ -8,6 +8,7 @@ import {
   IDENTITY_TRANSFORM,
   LightComponentSchema,
   MeshComponentSchema,
+  SpriteComponentSchema,
   type Components,
   type Entity,
   type LightKind,
@@ -105,6 +106,7 @@ export const ENTITY_PRESETS = [
   'cone',
   'capsule',
   'torus',
+  'sprite',
   'directional-light',
   'point-light',
   'spot-light',
@@ -121,6 +123,7 @@ const PRESET_NAMES: Record<EntityPreset, string> = {
   cone: 'Cone',
   capsule: 'Capsule',
   torus: 'Torus',
+  sprite: 'Sprite',
   'directional-light': 'Directional Light',
   'point-light': 'Point Light',
   'spot-light': 'Spot Light',
@@ -137,6 +140,8 @@ function presetComponents(preset: EntityPreset): Components {
       return {}
     case 'camera':
       return { camera: CameraComponentSchema.parse({}) }
+    case 'sprite':
+      return { sprite: SpriteComponentSchema.parse({}) }
     case 'directional-light':
     case 'point-light':
     case 'spot-light': {

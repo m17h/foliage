@@ -13,13 +13,18 @@
  *              never moves on its own.
  * A collider without a body gets a static body. Colliders scale with the
  * entity; a scale change rebuilds the shape.
+ *
+ * Planar mode (2D scenes): every body lives on the z = 0 plane of the physics
+ * world whatever its entity's Z (Z is only draw order), dynamic bodies move
+ * only along X and Y and turn only around Z, characters move in the plane,
+ * and queries are projected onto the plane.
  */
 import RAPIER from '@dimforge/rapier3d-compat'
 import { Matrix4, Object3D, Quaternion, Vector3, type BufferGeometry } from 'three'
 import type { BodyComponent, BodyKind, ColliderComponent, MeshShape } from '@shared/scene'
 import { BodyComponentSchema } from '@shared/scene'
 import type { Body, Character, CharacterOptions, Collider, Entity, Physics, QueryOptions, RaycastHit } from '../api'
-import { planCollider, type ColliderPlan } from './colliders'
+import { planCollider, type ColliderPlan, type SpriteBox } from './colliders'
 
 /** What physics needs to know about an entity. Implemented by the runtime's entity. */
 export interface PhysicsEntity {
@@ -30,6 +35,8 @@ export interface PhysicsEntity {
   readonly destroyed: boolean
   readonly api: Entity
   meshComponent(): import('@shared/scene').MeshComponent | undefined
+  /** The sprite's quad (local, before scale) for `auto` colliders, or null without a loaded sprite. */
+  spriteBox(): SpriteBox | null
 }
 
 let rapierReady: Promise<void> | null = null
@@ -151,7 +158,7 @@ export class BodyImpl implements Body {
   }
   set lockRotation(value: boolean) {
     this._lockRotation = value
-    this.raw.lockRotations(value, true)
+    this.physics.applyRotationLock(this)
   }
 
   get sleeping(): boolean {
@@ -164,6 +171,7 @@ export class BodyImpl implements Body {
 
   /** Applies pending velocity writes so an impulse adds to them. */
   private flushVelocity(): void {
+    this.physics.planarizeVelocity(this)
     if (!this.velocity.equals(this.syncedVelocity)) this.raw.setLinvel(this.velocity, true)
     if (!this.angularVelocity.equals(this.syncedAngularVelocity)) this.raw.setAngvel(this.angularVelocity, true)
   }
@@ -301,8 +309,11 @@ export class CharacterImpl implements Character {
     if (!collider || body.entity.destroyed || !body.entity.active || !(dt > 0)) return
     this.physics.syncCharacterStart(body)
     this.desired.copy(velocity).multiplyScalar(dt)
+    const planar = this.physics.planar
+    if (planar) this.desired.z = 0
     this.raw.computeColliderMovement(collider.raw, this.desired, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS)
-    const moved = this.raw.computedMovement()
+    const computed = this.raw.computedMovement()
+    const moved = { x: computed.x, y: computed.y, z: planar ? 0 : computed.z }
     this.grounded = this.raw.computedGrounded()
     this.velocity.set(moved.x / dt, moved.y / dt, moved.z / dt)
     this.physics.moveCharacterBy(body, moved)
@@ -330,6 +341,8 @@ export class PhysicsWorld implements Physics {
   readonly bodies = new Set<BodyImpl>()
   private readonly byCollider = new Map<number, BodyImpl>()
   private readonly teleports = new Set<BodyImpl>()
+  /** 2D scenes: bodies stay on the z = 0 plane (see the file comment). Set before bodies are created. */
+  planar = false
 
   constructor(private readonly callbacks: PhysicsCallbacks) {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
@@ -346,6 +359,7 @@ export class PhysicsWorld implements Physics {
     if (!bodyComponent && !colliderComponent) return null
     const component = bodyComponent ?? BodyComponentSchema.parse({ kind: 'static' })
     entity.object3D.matrixWorld.decompose(_pos, _quat, _scale)
+    if (this.planar) _pos.z = 0
     const desc = new RAPIER.RigidBodyDesc(RIGID_BODY_TYPE[component.kind])
       .setTranslation(_pos.x, _pos.y, _pos.z)
       .setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w })
@@ -353,6 +367,8 @@ export class PhysicsWorld implements Physics {
       .setLinearDamping(component.linearDamping)
       .setAngularDamping(component.angularDamping)
     if (component.lockRotation) desc.lockRotations()
+    else if (this.planar) desc.enabledRotations(false, false, true)
+    if (this.planar) desc.enabledTranslations(true, true, false)
     const raw = this.world.createRigidBody(desc)
     const body = new BodyImpl(this, entity, raw, component)
     body.syncedPosition.copy(entity.object3D.position)
@@ -366,8 +382,29 @@ export class PhysicsWorld implements Physics {
     return body
   }
 
+  /** Planar mode: velocities written by game code keep to the plane (Rapier would integrate a locked axis it is given). */
+  planarizeVelocity(body: BodyImpl): void {
+    if (!this.planar) return
+    body.velocity.z = 0
+    body.angularVelocity.x = 0
+    body.angularVelocity.y = 0
+  }
+
+  /** Physics rotation follows `lockRotation`; in planar mode an unlocked body turns only around Z. */
+  applyRotationLock(body: BodyImpl): void {
+    if (body.lockRotation) body.raw.lockRotations(true, true)
+    else if (this.planar) body.raw.setEnabledRotations(false, false, true, true)
+    else body.raw.lockRotations(false, true)
+  }
+
+  /** Rebuilds an `auto` collider (its sprite finished loading or changed image). */
+  refitCollider(body: BodyImpl): void {
+    if (!body.collider || !this.bodies.has(body) || body.collider.component.shape !== 'auto') return
+    this.buildCollider(body, body.collider.component, body.syncedScale)
+  }
+
   private buildCollider(body: BodyImpl, component: ColliderComponent, scale: Vector3): void {
-    const plan = planCollider(component, body.entity.meshComponent(), scale, body.kind, this.callbacks.geometry)
+    const plan = planCollider(component, body.entity.meshComponent(), scale, body.kind, this.callbacks.geometry, body.entity.spriteBox())
     if (plan.warning) this.callbacks.warn(body.entity, plan.warning)
     const desc = colliderDesc(plan)
     if (!desc) {
@@ -421,6 +458,7 @@ export class PhysicsWorld implements Physics {
   applyEntityPose(body: BodyImpl): void {
     const object = body.entity.object3D
     object.matrixWorld.decompose(_pos, _quat, _scale)
+    if (this.planar) _pos.z = 0
     if (body.kind === 'kinematic') {
       body.raw.setTranslation(_pos, true)
       body.raw.setRotation(_quat, true)
@@ -534,6 +572,7 @@ export class PhysicsWorld implements Physics {
           object.matrixWorld.decompose(_pos, _quat, _scale)
           if (!nearlyEqualVec(_scale, body.syncedScale)) this.rescale(body, _scale)
         }
+        this.planarizeVelocity(body)
         if (!body.velocity.equals(body.syncedVelocity)) {
           body.raw.setLinvel(body.velocity, true)
           body.syncedVelocity.copy(body.velocity)
@@ -544,6 +583,7 @@ export class PhysicsWorld implements Physics {
         }
       } else {
         object.matrixWorld.decompose(_pos, _quat, _scale)
+        if (this.planar) _pos.z = 0
         if (!nearlyEqualVec(_scale, body.syncedScale)) this.rescale(body, _scale)
         if (_pos.equals(body.syncedWorldPosition) && _quat.equals(body.syncedWorldQuaternion)) continue
         if (body.kind === 'kinematic') {
@@ -583,15 +623,17 @@ export class PhysicsWorld implements Physics {
       const r = body.raw.rotation()
       const object = body.entity.object3D
       const parent = object.parent
+      // Planar: physics runs at z = 0; the entity keeps its own Z (draw order).
+      const worldZ = this.planar ? object.matrixWorld.elements[14]! : t.z
       if (parent && !isIdentityRoot(parent)) {
-        _pos.set(t.x, t.y, t.z)
+        _pos.set(t.x, t.y, worldZ)
         _quat.set(r.x, r.y, r.z, r.w)
         _m.copy(parent.matrixWorld).invert()
         object.position.copy(_pos.applyMatrix4(_m))
         parent.matrixWorld.decompose(_v, _parentQuat, _scale)
         object.quaternion.copy(_parentQuat.invert().multiply(_quat))
       } else {
-        object.position.set(t.x, t.y, t.z)
+        object.position.set(t.x, t.y, worldZ)
         object.quaternion.set(r.x, r.y, r.z, r.w)
       }
       body.syncedPosition.copy(object.position)
@@ -691,6 +733,7 @@ export class PhysicsWorld implements Physics {
     const object = body.entity.object3D
     object.updateWorldMatrix(true, false)
     object.matrixWorld.decompose(_pos, _quat, _scale)
+    if (this.planar) _pos.z = 0
     body.raw.setTranslation(_pos, true)
     body.raw.setNextKinematicTranslation(_pos)
     this.world.propagateModifiedBodyPositionsToColliders()
@@ -703,6 +746,7 @@ export class PhysicsWorld implements Physics {
     const object = body.entity.object3D
     object.updateWorldMatrix(true, false)
     object.matrixWorld.decompose(_pos, _quat, _scale)
+    if (this.planar) _pos.z = 0
     const t = body.raw.translation()
     if (force || Math.abs(t.x - _pos.x) + Math.abs(t.y - _pos.y) + Math.abs(t.z - _pos.z) > 1e-6) {
       body.raw.setTranslation(_pos, true)
@@ -746,10 +790,14 @@ export class PhysicsWorld implements Physics {
   }
 
   raycast(origin: Vector3, direction: Vector3, maxDistance = 1000, options?: QueryOptions): RaycastHit | null {
-    const length = direction.length()
-    if (!(length > 0)) throw new RangeError('physics.raycast(origin, direction): direction must not be zero.')
-    const dir = { x: direction.x / length, y: direction.y / length, z: direction.z / length }
-    const ray = new RAPIER.Ray({ x: origin.x, y: origin.y, z: origin.z }, dir)
+    const planar = this.planar
+    const dz = planar ? 0 : direction.z
+    const length = Math.hypot(direction.x, direction.y, dz)
+    if (!(length > 0)) {
+      throw new RangeError(planar ? 'physics.raycast(origin, direction): in a 2D scene the direction needs an X or Y part.' : 'physics.raycast(origin, direction): direction must not be zero.')
+    }
+    const dir = { x: direction.x / length, y: direction.y / length, z: dz / length }
+    const ray = new RAPIER.Ray({ x: origin.x, y: origin.y, z: planar ? 0 : origin.z }, dir)
     const { flags, predicate } = this.filterFor(options)
     const hit = this.world.castRayAndGetNormal(ray, maxDistance, true, flags, undefined, undefined, undefined, predicate)
     if (!hit) return null
@@ -759,6 +807,7 @@ export class PhysicsWorld implements Physics {
     return {
       entity: body.entity.api,
       distance,
+      // Planar: the point keeps the origin's Z so it lines up with what is drawn there.
       point: new Vector3(origin.x + dir.x * distance, origin.y + dir.y * distance, origin.z + dir.z * distance),
       normal: new Vector3(hit.normal.x, hit.normal.y, hit.normal.z),
     }
@@ -769,7 +818,7 @@ export class PhysicsWorld implements Physics {
     const found = new Set<Entity>()
     const rot = rotation ? { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w } : { x: 0, y: 0, z: 0, w: 1 }
     this.world.intersectionsWithShape(
-      { x: center.x, y: center.y, z: center.z },
+      { x: center.x, y: center.y, z: this.planar ? 0 : center.z },
       rot,
       shape,
       (collider) => {
@@ -798,6 +847,25 @@ export class PhysicsWorld implements Physics {
       rotation,
       options,
     )
+  }
+
+  overlapPoint(point: Vector3, options?: QueryOptions): Entity[] {
+    const { flags, predicate } = this.filterFor(options)
+    const found = new Set<Entity>()
+    this.world.intersectionsWithPoint(
+      { x: point.x, y: point.y, z: this.planar ? 0 : point.z },
+      (collider) => {
+        const body = this.byCollider.get(collider.handle)
+        if (body) found.add(body.entity.api)
+        return true
+      },
+      flags,
+      undefined,
+      undefined,
+      undefined,
+      predicate,
+    )
+    return [...found]
   }
 
   dispose(): void {

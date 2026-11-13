@@ -5,7 +5,33 @@
  */
 import { WebGLRenderer, type Texture, type WebGLRenderTarget } from 'three'
 import { configureRenderer, createEnvironment } from '@runtime/render/look'
+import { spriteDepthSort, type SortItem } from '@runtime/render/sprites'
 import { MAX_DPR } from './constants'
+
+/** Render orders at or beyond this magnitude belong to editor overlays, not to sprites. */
+const EDITOR_ORDER = 1e8
+
+function band(renderOrder: number): number {
+  return renderOrder <= -EDITOR_ORDER ? 0 : renderOrder >= EDITOR_ORDER ? 2 : 1
+}
+
+/**
+ * The game's sprite sort (depth, then `order`) for scene content, with editor
+ * overlays kept apart: those with a very low render order draw first, those
+ * with a very high one last, ordered among themselves like three's default.
+ */
+export function editorTransparentSort(a: SortItem, b: SortItem): number {
+  if (a.groupOrder !== b.groupOrder) return a.groupOrder - b.groupOrder
+  const ba = band(a.renderOrder)
+  const bb = band(b.renderOrder)
+  if (ba !== bb) return ba - bb
+  if (ba === 1) return spriteDepthSort(a, b)
+  if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder
+  if (a.z !== b.z) return b.z - a.z
+  return a.id - b.id
+}
+
+type SortFunction = Parameters<WebGLRenderer['setTransparentSort']>[0]
 
 export interface BackendCallbacks {
   onContextLost(): void
@@ -42,6 +68,7 @@ export class RenderBackend {
     })
     // Same look as the running game (color space, tone mapping, shadow filter).
     configureRenderer(renderer)
+    renderer.setTransparentSort(editorTransparentSort as SortFunction)
     // Shadows only depend on the scene, not the editor camera: update them explicitly.
     renderer.shadowMap.autoUpdate = false
     renderer.autoClear = false
@@ -56,6 +83,16 @@ export class RenderBackend {
     this.envTarget?.dispose()
     this.envTarget = createEnvironment(this.renderer)
     this.environment = this.envTarget.texture
+  }
+
+  /** Renders `fn` with three's default transparent sort (the gizmo relies on render orders). */
+  withDefaultSort(fn: () => void): void {
+    this.renderer.setTransparentSort(null)
+    try {
+      fn()
+    } finally {
+      this.renderer.setTransparentSort(editorTransparentSort as SortFunction)
+    }
   }
 
   /** Sizes the drawing buffer to the CSS size of the canvas' container. */

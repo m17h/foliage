@@ -2,8 +2,8 @@
 
 An AI-first game engine and editor. You describe what you want to a coding
 agent; it builds the game in your project folder while you watch and adjust
-the world in a live 3D viewport, press Play to run it right there, and tune
-its mechanics with sliders instead of code.
+the world in a live viewport (3D or 2D), press Play to run it right there,
+and tune its mechanics with sliders instead of code.
 
 The first supported agent is **Claude Code**, driven through the Claude Agent
 SDK using the copy of Claude Code already installed and signed in on your
@@ -43,12 +43,23 @@ src/renderer   The editor UI: shell, viewport (three.js), panels, stores,
                the play controller that hosts the running game
 src/runtime    The game runtime (three.js + Rapier physics): what a game is
                made of when it runs. Project code imports it as "engine"
-src/templates  Files copied into new projects (starter scene and behaviors)
+src/templates  Files copied into new projects: Starter 3D (a small
+               third-person game), Starter 2D (a lit pixel-art platformer)
 ```
 
 - **Projects are plain folders.** A project is identified by
-  `agentic.project.json`; scenes are `*.scene.json` files. Game code is
-  TypeScript running on the built-in runtime.
+  `agentic.project.json`; scenes are `*.scene.json` files, input actions
+  live in `controls.json` and plans in `boards/*.board.json`. Game code is
+  TypeScript running on the built-in runtime. New projects start from a
+  template: Starter 3D, Starter 2D or Empty. Inside the editor the agent
+  gets the engine reference in its system prompt; projects carry a short
+  `AGENTS.md` and, for agents working outside the editor, the full
+  reference in `.agentic/ENGINE_GUIDE.md` (rewritten on open when the engine
+  changed).
+- **One window, several screens.** The title-bar switcher moves between the
+  World (the scene editor and the game), the Plan (Mod+B) and the Controls
+  (Mod+6). Screens cover the scene editor but leave the agent panel beside
+  them; the sprite sheet editor opens the same way for one image or sheet.
 - **Mechanics are behaviors.** A behavior is a module under the project's
   `behaviors/` folder, written by the agent and attached to entities. It
   declares its tunable parameters, and the inspector shows it as a card with
@@ -58,22 +69,45 @@ src/templates  Files copied into new projects (starter scene and behaviors)
   over the viewport. The page has its own origin and no access to the editor
   or to engine IPC. Its logs and errors appear in the Console panel, mapped
   back to project files.
+- **2D is a scene mode.** A 2D scene is laid out on the XY plane and edited
+  in a flat view with pixel-grid snapping; physics runs on the z = 0 plane
+  and Z is only draw order. Sprites are images or sprite sheets
+  (`*.sprite.json`: frames, animations, pivot, optional normal map for
+  lit pixel art), cut and animated in the sprite sheet editor.
+- **Games read actions, not keys.** `controls.json` names the game's
+  actions (move, jump, ...) and what triggers them on keyboard, mouse and
+  controllers. The Controls screen rebinds them, with a "try it" mode;
+  changes reach a running game immediately.
 - **Scenes sync both ways.** Edits in the editor autosave to the scene file;
   when an agent (or any tool) edits the file, the viewport reloads it as an
   undoable step.
+- **The plan lives on boards.** The Plan screen shows `boards/*.board.json`:
+  cards (story beats, quest steps, systems...) with statuses, joined by
+  arrows that can branch. The user and the agent both edit them; the agent
+  reads a board before building, marks cards built and notes what it made
+  and where. Nothing on a board runs.
 - **Agents can also drive the live editor** through engine tools
   (`mcp__engine__*`): describe the scene, create/update/delete entities,
   select things and capture the viewport. These go through the same command
   path as your own edits, so they show up instantly and can be undone. They
   can also check the game's code, play and stop the game, read its state and
-  console, send it input and capture what it shows, so an agent can test its
-  own work.
+  console, send it input actions and capture what it shows, so an agent can
+  test its own work. Board tools let it read and update the plan.
 
 ## Development notes
 
-- `node scripts/shot.mjs --name <id> [--sample] [--eval "<js>"]` builds the
-  app into an isolated folder, launches it, and writes a screenshot to
-  `.shots/<id>.png`. The stores are exposed as `window.__age` for scripting.
+- `node scripts/shot.mjs --name <id> [--project <dir> [--template <id>]]
+  [--eval "<js>"]` builds the app into an isolated folder, launches it
+  (optionally creating the project from a template), runs the JavaScript and
+  writes `.shots/<id>.png` and the result to `.shots/<id>.json`. Its builds
+  expose the stores as `window.__age` (see `src/renderer/src/lib/dev-hooks.ts`;
+  `npm run dev` has them too, normal production builds do not).
+  `src/main/dev-automation.ts` lists the environment variables behind it,
+  including Engine RPC calls (the agent's tool path) without an agent.
+- `node scripts/runtime-harness.mjs --project <dir>` runs a project on the
+  game runtime outside the editor, with scripted input and screenshots.
+- `node scripts/make-starter-2d-art.mjs` regenerates the Starter 2D pixel
+  art and sprite sheets (deterministic).
 - `node scripts/agent-smoke.mjs --live` runs a short end-to-end check of the
   agent host against your real Claude Code installation (uses a little of
   your subscription quota).

@@ -1,0 +1,76 @@
+/**
+ * The editor's full-size screens, in switcher order. See `CoverScreen.tsx`
+ * for how a screen is hosted and how to add one.
+ */
+import type { ReactNode } from 'react'
+import { Gamepad2, GalleryThumbnails, Globe, Waypoints } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { BoardScreen } from '@/panels/board'
+import { ControlsScreen } from '@/panels/controls'
+import { SpriteEditorHost } from '@/panels/sprites/SpriteEditorHost'
+import type { CommandId } from './commands'
+import type { ScreenId } from './shell-store'
+
+export interface ScreenSpec {
+  id: ScreenId
+  /** Short name in the title-bar switcher. */
+  label: string
+  icon: LucideIcon
+  /** Tooltip: what the screen is for, in plain words. */
+  description: string
+  /** Command that shows the screen (its shortcut is shown in the tooltip); none for screens opened for one file. */
+  command?: CommandId
+  /** Listed in the title-bar switcher (screens opened from elsewhere, like an editor for one file, are not). */
+  inSwitcher: boolean
+  /**
+   * Escape returns to the world (default true). Off for screens that use
+   * Escape themselves: Controls (Escape is a bindable key there) and editors
+   * with their own steps (cancel, deselect, then close).
+   */
+  escapeLeaves?: boolean
+  /** The screen's content; the world (scene editor) has none, it is always there. */
+  render?: () => ReactNode
+}
+
+export const SCREENS: readonly ScreenSpec[] = [
+  {
+    id: 'world',
+    label: 'World',
+    icon: Globe,
+    description: 'World: arrange your scene and play the game',
+    command: 'view.world',
+    inSwitcher: true,
+  },
+  {
+    id: 'plan',
+    label: 'Plan',
+    icon: Waypoints,
+    description: 'Plan: map out story, quests and systems on boards you and the AI share',
+    command: 'view.plan',
+    inSwitcher: true,
+    render: () => <BoardScreen />,
+  },
+  {
+    id: 'controls',
+    label: 'Controls',
+    icon: Gamepad2,
+    description: 'Controls: keys and controller buttons',
+    command: 'view.controls',
+    inSwitcher: true,
+    escapeLeaves: false,
+    render: () => <ControlsScreen />,
+  },
+  {
+    id: 'sprites',
+    label: 'Sprite sheet',
+    icon: GalleryThumbnails,
+    description: 'Sprite sheet: frames and animations of one image',
+    inSwitcher: false,
+    escapeLeaves: false,
+    render: () => <SpriteEditorHost />,
+  },
+]
+
+export function screenSpec(id: ScreenId): ScreenSpec {
+  return SCREENS.find((screen) => screen.id === id) ?? SCREENS[0]!
+}

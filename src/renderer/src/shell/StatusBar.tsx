@@ -4,16 +4,19 @@
  * the app version on the right. Every value is a primitive selector so the
  * bar only re-renders when what it shows changes.
  */
+import { useEffect } from 'react'
 import type { ReactNode } from 'react'
-import { Check, CircleAlert, FolderOpen, TriangleAlert } from 'lucide-react'
+import { Check, CircleAlert, FolderOpen, Gamepad2, TriangleAlert } from 'lucide-react'
 import { Button, Popover, PopoverContent, PopoverTrigger, Spinner, Tooltip } from '@/components/ui'
 import { useUnreadErrors } from '@/panels/console/console-store'
+import { useConnectedPads, watchGamepadConnections } from '@/panels/controls/gamepad'
 import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
+import { useControlsStore } from '@/store/controls'
 import type { SceneState } from '@/store/scene'
 import { usePlayStore } from '@/store/play'
 import { selectIsDirty, useSceneStore } from '@/store/scene'
-import { showConsole } from './commands'
+import { openControls, showConsole } from './commands'
 import { fileManagerName, useAppInfo } from './platform'
 
 function selectionSummary(state: SceneState): string {
@@ -155,6 +158,41 @@ function ConsoleIndicator() {
   )
 }
 
+/** A connected controller (or a broken controls.json); opens the Controls screen. Hidden otherwise. */
+function ControlsItem() {
+  const pad = useConnectedPads((s) => s.pads[0] ?? null)
+  const count = useConnectedPads((s) => s.pads.length)
+  const broken = useControlsStore((s) => s.error !== null)
+  useEffect(() => watchGamepadConnections(), [])
+  if (broken) {
+    return (
+      <Tooltip content="controls.json cannot be loaded, so the game uses the default controls. Click to see why." side="top">
+        <button
+          type="button"
+          onClick={() => openControls()}
+          className="flex h-full min-w-0 items-center gap-1.5 px-2 text-danger transition-colors duration-100 hover:bg-danger-soft"
+        >
+          <CircleAlert size={12} strokeWidth={2} aria-hidden className="shrink-0" />
+          <span className="truncate">Controls file problem</span>
+        </button>
+      </Tooltip>
+    )
+  }
+  if (!pad) return null
+  return (
+    <Tooltip content="Controller connected. Set up what its buttons do on the Controls screen." side="top">
+      <button
+        type="button"
+        onClick={() => openControls()}
+        className="flex h-full min-w-0 max-w-56 items-center gap-1.5 px-2 transition-colors duration-100 hover:bg-hover hover:text-fg-muted"
+      >
+        <Gamepad2 size={12} strokeWidth={2} aria-hidden className="shrink-0 text-success/90" />
+        <span className="truncate">{count > 1 ? `${count} controllers` : pad.name}</span>
+      </button>
+    </Tooltip>
+  )
+}
+
 export function StatusBar() {
   const path = useSceneStore((s) => s.path)
   const entityCount = useSceneStore((s) => s.doc?.entities.length ?? 0)
@@ -197,6 +235,7 @@ export function StatusBar() {
         )}
       </div>
       <div className="flex h-full shrink-0 items-center">
+        <ControlsItem />
         <PlayStateItem />
         <ConsoleIndicator />
         {version ? <Item className="shrink-0 tabular text-fg-faint">v{version}</Item> : null}

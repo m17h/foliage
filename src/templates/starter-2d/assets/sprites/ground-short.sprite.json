@@ -1,0 +1,12 @@
+{
+  "format": "agentic.sprite",
+  "version": 1,
+  "image": "ground-short.png",
+  "normalMap": "ground-short_n.png",
+  "pixelsPerUnit": 16,
+  "filter": "pixel",
+  "pivot": [
+    0.5,
+    1
+  ]
+}

@@ -4,7 +4,19 @@
  * the right as a grid or list. Updates live as files change on disk.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Copy, ExternalLink, FolderOpen, FolderTree as FolderTreeIcon, LayoutGrid, List, Play, RefreshCw, SearchX } from 'lucide-react'
+import {
+  Copy,
+  ExternalLink,
+  FolderOpen,
+  FolderTree as FolderTreeIcon,
+  GalleryThumbnails,
+  Image as ImageIcon,
+  LayoutGrid,
+  List,
+  Play,
+  RefreshCw,
+  SearchX,
+} from 'lucide-react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { FileNode } from '@shared/project'
 import {
@@ -27,7 +39,10 @@ import { useProjectStore } from '@/store/project'
 import { useSceneStore } from '@/store/scene'
 import { copyText } from '../hierarchy/commands'
 import { childrenOf, existingFolder, folderChain, getFileIndex, parentFolder } from './file-index'
-import { fileKind } from './file-types'
+import { assignSpriteImage } from '../sprites/assign'
+import { openSpriteEditor } from '../sprites/editor-store'
+import { fileKind, isSpriteSource } from './file-types'
+import { AssetInfoBar } from './AssetInfoBar'
 import { FileView } from './FileView'
 import type { ViewMode } from './FileView'
 import { FolderTree } from './FolderTree'
@@ -60,6 +75,7 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   const openScene = useProjectStore((s) => s.openScene)
   const refreshFiles = useProjectStore((s) => s.refreshFiles)
   const scenePath = useSceneStore((s) => s.path)
+  const sceneSelection = useSceneStore((s) => s.selection)
 
   const [folder, setFolder] = useState('')
   const [query, setQuery] = useState('')
@@ -134,6 +150,7 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
         return
       }
       setSelected(node.path)
+      if (isSpriteSource(node.path)) openSpriteEditor(node.path)
     },
     [navigate, openScene],
   )
@@ -177,6 +194,21 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
           <>
             <ContextMenuItem icon={node.kind === 'directory' ? FolderOpen : Play} onSelect={() => open(node)}>
               {node.kind === 'directory' ? 'Open folder' : node.path === scenePath ? 'Open (already open)' : 'Open scene'}
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+          </>
+        ) : null}
+        {node.kind === 'file' && isSpriteSource(node.path) ? (
+          <>
+            <ContextMenuItem icon={GalleryThumbnails} onSelect={() => openSpriteEditor(node.path)}>
+              Edit frames and animations…
+            </ContextMenuItem>
+            <ContextMenuItem
+              icon={ImageIcon}
+              disabled={!sceneSelection.length}
+              onSelect={() => void assignSpriteImage(sceneSelection, node.path, { addMissing: true })}
+            >
+              {sceneSelection.length > 1 ? `Use on the ${sceneSelection.length} selected objects` : 'Use on the selected object'}
             </ContextMenuItem>
             <ContextMenuSeparator />
           </>
@@ -266,7 +298,8 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
         ) : null}
         <ContextMenu>
           <ContextMenuTrigger asChild>
-            <div className="min-w-0 flex-1" onContextMenu={contextTarget}>
+            <div className="flex min-w-0 flex-1 flex-col" onContextMenu={contextTarget}>
+              <div className="min-h-0 flex-1">
               {items.length === 0 ? (
                 searching ? (
                   <EmptyState
@@ -301,6 +334,10 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
                   ariaLabel={searching ? 'Search results' : `Contents of ${currentFolder || rootName}`}
                 />
               )}
+              </div>
+              {effectiveSelected && selectedNode && selectedNode.kind === 'file' && isSpriteSource(selectedNode.path) ? (
+                <AssetInfoBar node={selectedNode} />
+              ) : null}
             </div>
           </ContextMenuTrigger>
           <ContextMenuContent className="min-w-52">{menuFor(contextNode, currentFolder)}</ContextMenuContent>

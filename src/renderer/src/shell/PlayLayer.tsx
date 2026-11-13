@@ -106,7 +106,8 @@ export function PlayLayer() {
         )}
       />
 
-      <Hint show={status === 'playing' && !focused && !pointerLocked}>
+      {/* At the top: games usually put their own prompts at the bottom. Never shown together with the Esc hint. */}
+      <Hint show={status === 'playing' && !focused && !pointerLocked} placement="top">
         <MousePointerClick size={13} strokeWidth={ICON_STROKE} aria-hidden className="text-accent-hover" />
         Click the game to control it
       </Hint>

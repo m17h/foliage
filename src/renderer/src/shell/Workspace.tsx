@@ -25,6 +25,7 @@ import { InspectorPanel } from '@/panels/inspector'
 import { useEditorStore } from '@/store/editor'
 import { Viewport } from '@/viewport/Viewport'
 import { BottomDock } from './BottomDock'
+import { CoverScreen, useScreenLifecycle } from './CoverScreen'
 import {
   DOCK_SPECS,
   VIEWPORT_MIN_HEIGHT,
@@ -35,6 +36,8 @@ import {
 } from './layout-store'
 import { PanelBoundary } from './PanelBoundary'
 import { PlayLayer } from './PlayLayer'
+import { SCREENS } from './screens'
+import { useShellStore } from './shell-store'
 import { ViewportToolbar } from './ViewportToolbar'
 
 const SEPARATOR_PX = 1
@@ -149,7 +152,7 @@ function DockSeparator({ orientation, resets }: { orientation: 'horizontal' | 'v
   )
 }
 
-function SidePanel({ id, name, children }: { id: DockPanelId; name: string; children: ReactNode }) {
+function SidePanel({ id, name, inert, children }: { id: DockPanelId; name: string; inert?: boolean; children: ReactNode }) {
   const spec = DOCK_SPECS[id]
   return (
     <Panel
@@ -161,7 +164,7 @@ function SidePanel({ id, name, children }: { id: DockPanelId; name: string; chil
       className="bg-panel"
       style={{ overflow: 'hidden' }}
     >
-      <div className="h-full min-h-0 min-w-0" data-dock-region={id}>
+      <div className="h-full min-h-0 min-w-0" data-dock-region={id} inert={inert}>
         <PanelBoundary name={name}>{children}</PanelBoundary>
       </div>
     </Panel>
@@ -231,6 +234,8 @@ function CenterColumn({ bottom }: { bottom: boolean }) {
 
 export function Workspace() {
   const panels = useEditorStore((s) => s.panels)
+  // Full-size screens (Plan, Controls...) cover everything but the agent panel; what they cover must not take focus.
+  const covered = useShellStore((s) => s.screen !== 'world')
   const rootRef = useRef<HTMLDivElement | null>(null)
   const sides: DockPanelId[] = []
   if (panels.hierarchy) sides.push('hierarchy')
@@ -239,6 +244,7 @@ export function Workspace() {
 
   const axis = useDockAxis({ orientation: 'horizontal', centerId: 'center', centerMin: VIEWPORT_MIN_WIDTH, sides })
   useDividerReset(rootRef)
+  useScreenLifecycle()
 
   return (
     <div ref={rootRef} className="relative min-h-0 flex-1">
@@ -252,17 +258,19 @@ export function Workspace() {
         className="h-full w-full"
       >
         {panels.hierarchy ? (
-          <SidePanel id="hierarchy" name="Hierarchy">
+          <SidePanel id="hierarchy" name="Hierarchy" inert={covered}>
             <HierarchyPanel />
           </SidePanel>
         ) : null}
         {panels.hierarchy ? <DockSeparator orientation="horizontal" resets="hierarchy" /> : null}
         <Panel id="center" minSize={VIEWPORT_MIN_WIDTH} style={{ overflow: 'hidden' }}>
-          <CenterColumn bottom={panels.bottom} />
+          <div className="h-full w-full" inert={covered}>
+            <CenterColumn bottom={panels.bottom} />
+          </div>
         </Panel>
         {panels.inspector ? <DockSeparator orientation="horizontal" resets="inspector" /> : null}
         {panels.inspector ? (
-          <SidePanel id="inspector" name="Inspector">
+          <SidePanel id="inspector" name="Inspector" inert={covered}>
             <InspectorPanel />
           </SidePanel>
         ) : null}
@@ -273,6 +281,13 @@ export function Workspace() {
           </SidePanel>
         ) : null}
       </Group>
+      {SCREENS.map((screen) =>
+        screen.render && screen.id !== 'world' ? (
+          <CoverScreen key={screen.id} id={screen.id}>
+            <PanelBoundary name={screen.label}>{screen.render()}</PanelBoundary>
+          </CoverScreen>
+        ) : null,
+      )}
     </div>
   )
 }

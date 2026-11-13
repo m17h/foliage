@@ -2,10 +2,10 @@ import * as THREE from 'three'
 import { defineBehavior } from 'engine'
 
 /**
- * Third-person camera: orbits around a target with the mouse (click the game
- * to capture the mouse, Esc to release it) or the right stick, zooms with the
- * wheel, and moves closer when a wall is in the way. Put it on the entity
- * that has the camera component.
+ * Third-person camera: orbits around a target with the "look" action (the
+ * mouse after clicking the game, Esc releases it; the right stick), zooms
+ * with the wheel, and moves closer when a wall is in the way. Put it on the
+ * entity that has the camera component.
  */
 export default defineBehavior({
   name: 'FollowCamera',
@@ -14,8 +14,7 @@ export default defineBehavior({
     target: { type: 'entity', label: 'Follow', description: 'The entity the camera follows.' },
     distance: { type: 'number', default: 6, min: 1, max: 30, step: 0.1, unit: 'm', label: 'Distance', description: 'How far behind the target the camera stays.' },
     lookHeight: { type: 'number', default: 1.2, min: 0, max: 5, step: 0.05, unit: 'm', label: 'Look height', description: 'How far above the target the camera aims.' },
-    sensitivity: { type: 'number', default: 0.15, min: 0.02, max: 1, step: 0.01, unit: '°/px', label: 'Mouse sensitivity', description: 'How far the camera turns per pixel of mouse movement.' },
-    invertY: { type: 'boolean', default: false, label: 'Invert up/down' },
+    sensitivity: { type: 'number', default: 0.15, min: 0.02, max: 1, step: 0.01, unit: '°/px', label: 'Turn speed', description: 'How far the camera turns per pixel of mouse (or stick) movement.' },
     smoothing: {
       type: 'number',
       default: 12,
@@ -53,11 +52,12 @@ export default defineBehavior({
         if (!target) return
         const input = game.input
 
-        // Click to capture the mouse for looking around.
+        // Click to capture the mouse for looking around (a raw code: this is about the mouse itself).
         if (input.pressed('Mouse0') && !input.pointerLocked) input.lockPointer()
 
+        // look is screen pixels (y down) from the mouse or right stick; invert up/down is a player setting in controls.json.
         yaw -= input.look.x * params.sensitivity * DEG
-        pitch += input.look.y * params.sensitivity * DEG * (params.invertY ? -1 : 1)
+        pitch += input.look.y * params.sensitivity * DEG
         pitch = THREE.MathUtils.clamp(pitch, -20 * DEG, 75 * DEG)
         zoom = THREE.MathUtils.clamp(zoom * Math.exp(input.wheel * 0.001), 0.3, 3)
 

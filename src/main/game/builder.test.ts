@@ -160,6 +160,7 @@ describe('change filter', () => {
     expect(isCodeChange(change('assets/data.json'), inputs)).toBe(false)
     expect(isCodeChange(change('types/env.d.ts'), inputs)).toBe(false)
     expect(isCodeChange(change('.claude/hooks/x.js'), inputs)).toBe(false)
+    expect(isCodeChange(change('.agentic/ENGINE_GUIDE.md'), inputs)).toBe(false)
     expect(isCodeChange(change('behaviors/sub', 'added', true), inputs)).toBe(true)
     expect(isCodeChange(change('data', 'removed', true), inputs)).toBe(true)
     expect(isCodeChange(change('assets', 'removed', true), inputs)).toBe(false)

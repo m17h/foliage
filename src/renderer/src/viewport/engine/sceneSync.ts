@@ -8,9 +8,13 @@
  *   - entity removed  -> remove and dispose its objects
  *   - parent changed  -> re-attach the group under its new parent
  *
- * Each entity is a Group holding its local transform; meshes and lights are
- * children of that group, child entities are child groups. `enabled: false`
- * hides the group, and with it the whole subtree.
+ * Each entity is a Group holding its local transform; meshes, sprites and
+ * lights are children of that group, child entities are child groups.
+ * `enabled: false` hides the group, and with it the whole subtree.
+ *
+ * Sprites come from the shared sprite module (`@runtime/render/sprites`),
+ * so they look exactly like in the running game. The editor shows the
+ * component's `frame`, or the first frame of its `animation` (no playback).
  */
 import {
   AmbientLight,
@@ -27,7 +31,9 @@ import {
   Vector3,
   type Light,
 } from 'three'
-import type { Entity, LightComponent, LightKind, MeshComponent, MeshShape, SceneDoc } from '@shared/scene'
+import type { Entity, LightComponent, LightKind, MeshComponent, MeshShape, SceneDoc, SpriteComponent } from '@shared/scene'
+import { SpriteAssets, SpriteView, type SpriteAsset, type SpriteAssetIO } from '@runtime/render/sprites'
+import type { Camera } from 'three'
 import { applyLightComponent, applyMeshComponent, createLight, fitDirectionalShadow } from '@runtime/render/look'
 import { LAYER_HOVER, LAYER_SELECTED } from './constants'
 import { PrimitiveLibrary } from './primitives'
@@ -41,6 +47,16 @@ export interface EntityView {
   light: Light | null
   lightKind: LightKind | null
   lightTarget: Object3D | null
+  sprite: SpriteView | null
+}
+
+export interface SceneSyncOptions {
+  /** URL of a project file (sprite images and sheets). */
+  url(path: string): string
+  /** How files are read (tests pass fakes). */
+  io?: SpriteAssetIO
+  /** A sprite asset finished loading, failed or reloaded: bounds and the picture changed. */
+  onAssetChange?(asset: SpriteAsset): void
 }
 
 const _meshBox = new Box3()
@@ -59,10 +75,22 @@ export class SceneSync {
   version = 0
 
   private readonly primitives = new PrimitiveLibrary()
+  /** Images and sprite sheets, shared by every sprite of the scene. */
+  readonly spriteAssets: SpriteAssets
+  /** Sprites that turn toward the camera (updated before every render). */
+  private readonly billboards = new Set<SpriteView>()
   private selected = new Set<string>()
   private hovered: string | null = null
 
-  constructor() {
+  constructor(options: SceneSyncOptions) {
+    this.spriteAssets = new SpriteAssets({
+      url: options.url,
+      io: options.io,
+      onChange: (asset) => {
+        this.version++
+        options.onAssetChange?.(asset)
+      },
+    })
     this.root.name = 'Entities'
     this.ambient.layers.enableAll()
   }
@@ -132,12 +160,14 @@ export class SceneSync {
       light: null,
       lightKind: null,
       lightTarget: null,
+      sprite: null,
     }
     this.applyTransform(view, entity)
     group.name = entity.name
     group.visible = entity.enabled
     this.applyMesh(view, entity.components.mesh)
     this.applyLight(view, entity.components.light)
+    this.applySprite(view, entity.components.sprite)
     return view
   }
 
@@ -150,6 +180,7 @@ export class SceneSync {
     if (prev.components !== entity.components) {
       if (prev.components.mesh !== entity.components.mesh) this.applyMesh(view, entity.components.mesh)
       if (prev.components.light !== entity.components.light) this.applyLight(view, entity.components.light)
+      if (prev.components.sprite !== entity.components.sprite) this.applySprite(view, entity.components.sprite)
     }
   }
 
@@ -216,10 +247,59 @@ export class SceneSync {
     applyLightComponent(view.light, light)
   }
 
+  private applySprite(view: EntityView, sprite: SpriteComponent | undefined): void {
+    if (!sprite) {
+      if (view.sprite) {
+        this.billboards.delete(view.sprite)
+        view.sprite.dispose()
+        view.sprite = null
+      }
+      return
+    }
+    if (!view.sprite) {
+      const spriteView = new SpriteView(this.spriteAssets)
+      spriteView.object.userData.entityId = view.id
+      spriteView.object.userData.sprite = spriteView
+      view.group.add(spriteView.object)
+      view.sprite = spriteView
+    }
+    // The editor never advances animations: an autoplaying animation shows its first frame, otherwise `frame`.
+    view.sprite.apply(sprite)
+    if (sprite.billboard !== 'none') this.billboards.add(view.sprite)
+    else this.billboards.delete(view.sprite)
+  }
+
+  /** Some sprite is still loading its first image. */
+  spritesLoading(): boolean {
+    for (const view of this.views.values()) if (view.sprite?.state === 'loading') return true
+    return false
+  }
+
+  hasBillboards(): boolean {
+    return this.billboards.size > 0
+  }
+
+  /** Turns billboard sprites toward the camera. Call after world matrices are current, before rendering. */
+  faceCamera(camera: Camera): void {
+    for (const sprite of this.billboards) sprite.faceCamera(camera)
+  }
+
+  /** Pixels per unit of every loaded sprite sheet in the scene. */
+  *spritePixelsPerUnit(): Generator<number> {
+    for (const view of this.views.values()) {
+      const sheet = view.sprite?.sheet
+      if (sheet) yield sheet.sheet.pixelsPerUnit
+    }
+  }
+
   private destroyView(view: EntityView): void {
     view.group.removeFromParent()
     if (view.mesh) view.mesh.material.dispose()
     view.light?.dispose()
+    if (view.sprite) {
+      this.billboards.delete(view.sprite)
+      view.sprite.dispose()
+    }
   }
 
   // --- queries --------------------------------------------------------------
@@ -316,9 +396,11 @@ export class SceneSync {
 
   private applyHighlightLayers(): void {
     for (const view of this.views.values()) {
-      if (!view.mesh) continue
-      view.mesh.layers.disable(LAYER_SELECTED)
-      view.mesh.layers.disable(LAYER_HOVER)
+      for (const object of [view.mesh, view.sprite?.object]) {
+        if (!object) continue
+        object.layers.disable(LAYER_SELECTED)
+        object.layers.disable(LAYER_HOVER)
+      }
     }
     for (const id of this.selected) {
       const view = this.views.get(id)
@@ -360,6 +442,7 @@ export class SceneSync {
     for (const view of this.views.values()) this.destroyView(view)
     this.views.clear()
     this.primitives.dispose()
+    this.spriteAssets.dispose()
     this.doc = null
   }
 }

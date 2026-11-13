@@ -29,17 +29,21 @@ import {
   type Entity as SceneEntity,
   type MeshComponent,
   type SceneDoc,
+  type SpriteComponent,
 } from '@shared/scene'
 import type { Behavior, BehaviorHooks, Entity, EntitySpec, Game, SpawnOptions } from './api'
 import { HOOK_NAMES, isBehavior, suspiciousHookNames, type HookName, type Registry, type RegisteredBehavior } from './behaviors'
 import { createLiveParams, type LiveParams } from './params'
+import type { SpriteBox } from './physics/colliders'
 import { BodyImpl, type CollisionEvent, type PhysicsEntity, type PhysicsWorld } from './physics/world'
 import { applyLightComponent, applyMeshComponent, createLight } from './render/look'
 import type { PrimitiveLibrary } from './render/primitives'
+import { pixelPerfectFit, type SpriteAssets } from './render/sprites'
 import { swapOwner, type ErrorReporter, type Owner } from './scope'
+import { SpriteImpl } from './sprite'
 
 /** Components the engine interprets; everything else is custom data. */
-const BUILTIN_KEYS = new Set(['mesh', 'light', 'camera', 'body', 'collider', BEHAVIORS_KEY])
+const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'light', 'camera', 'body', 'collider', BEHAVIORS_KEY])
 
 const _v = new Vector3()
 const _q = new Quaternion()
@@ -47,12 +51,15 @@ const _s = new Vector3()
 const _m = new Matrix4()
 const _euler = new Euler()
 const FORWARD = new Vector3(0, 0, -1)
+const RIGHT = new Vector3(1, 0, 0)
 const UP = new Vector3(0, 1, 0)
 
 export interface WorldServices {
   physics: PhysicsWorld
   registry: Registry
   primitives: PrimitiveLibrary
+  /** Images and sprite sheets of sprite components. */
+  sprites: SpriteAssets
   game: Game
   /** Reports an error once per call site. */
   report: ErrorReporter
@@ -118,6 +125,7 @@ export class EntityImpl implements Entity, PhysicsEntity {
   mesh: Mesh<BufferGeometry, MeshStandardMaterial> | null = null
   light: Light | null = null
   camera: PerspectiveCamera | OrthographicCamera | null = null
+  sprite: SpriteImpl | null = null
   body: BodyImpl | null = null
   parentEntity: EntityImpl | null = null
   readonly childEntities: EntityImpl[] = []
@@ -148,6 +156,11 @@ export class EntityImpl implements Entity, PhysicsEntity {
 
   meshComponent(): MeshComponent | undefined {
     return this.components.mesh as MeshComponent | undefined
+  }
+
+  spriteBox(): SpriteBox | null {
+    const sprite = this.sprite
+    return sprite && sprite.view.state === 'ready' ? sprite.view.layout : null
   }
 
   get name(): string {
@@ -216,6 +229,14 @@ export class EntityImpl implements Entity, PhysicsEntity {
 
   getForward(target = new Vector3()): Vector3 {
     return target.copy(FORWARD).applyQuaternion(this.object3D.getWorldQuaternion(_q))
+  }
+
+  getRight(target = new Vector3()): Vector3 {
+    return target.copy(RIGHT).applyQuaternion(this.object3D.getWorldQuaternion(_q))
+  }
+
+  getUp(target = new Vector3()): Vector3 {
+    return target.copy(UP).applyQuaternion(this.object3D.getWorldQuaternion(_q))
   }
 
   lookAt(target: Vector3 | Entity): void {
@@ -329,6 +350,8 @@ export class SceneWorld {
   private readonly missingBehaviors = new Set<string>()
   /** Entities with a camera component, in document order. */
   readonly cameraEntities: EntityImpl[] = []
+  /** Entities with a sprite component. */
+  private readonly spriteEntities = new Set<EntityImpl>()
 
   constructor(readonly services: WorldServices) {
     this.root.name = 'Entities'
@@ -344,6 +367,19 @@ export class SceneWorld {
   /** Builds every entity of a scene document, then runs their behaviors' setup and start. */
   load(doc: SceneDoc): void {
     this.createAll(doc.entities, null)
+  }
+
+  /**
+   * Loads the images and sheets of a scene's sprites (failures included), so
+   * sprites show and `auto` colliders fit their frames from the first frame.
+   */
+  preload(doc: SceneDoc): Promise<void> {
+    const paths = new Set<string>()
+    for (const entity of doc.entities) {
+      const image = entity.components.sprite?.image
+      if (image) paths.add(image)
+    }
+    return this.services.sprites.whenSettled(paths)
   }
 
   /** Creates entities (flat list with `parent` ids; unknown parents attach under `parentOverride` or the root). */
@@ -412,6 +448,19 @@ export class SceneWorld {
       object.add(light)
       if (target) object.add(target)
       entity.light = light
+    }
+    if (c.sprite) {
+      const sprite = new SpriteImpl(this.services.sprites, c.sprite as SpriteComponent, {
+        name: entity.name,
+        spriteChanged: () => {
+          if (entity.body && !entity.destroyed) this.services.physics.refitCollider(entity.body)
+        },
+        warn: (message) => this.services.warn(message, { entityId: entity.id, entityName: entity.name }),
+      })
+      sprite.object.userData.entityId = entity.id
+      object.add(sprite.object)
+      entity.sprite = sprite
+      this.spriteEntities.add(entity)
     }
     if (c.camera) {
       entity.camera = createCamera(c.camera)
@@ -529,6 +578,22 @@ export class SceneWorld {
 
   lateUpdate(dt: number): void {
     this.run(this.lateUpdaters, 'lateUpdate', dt)
+  }
+
+  /** Advances sprite animations by `dt` seconds of game time (after `update`, so `play()` there shows this frame). */
+  animateSprites(dt: number): void {
+    if (!(dt > 0)) return
+    for (const entity of this.spriteEntities) {
+      if (entity.active) entity.sprite!.view.update(dt)
+    }
+  }
+
+  /** Turns billboard sprites towards the camera. World matrices must be up to date. */
+  faceCamera(camera: PerspectiveCamera | OrthographicCamera): void {
+    for (const entity of this.spriteEntities) {
+      const view = entity.sprite!.view
+      if (view.component.billboard !== 'none' && entity.active) view.faceCamera(camera)
+    }
   }
 
   /** Delivers a physics step's collision and trigger events to both entities' behaviors. */
@@ -705,6 +770,10 @@ export class SceneWorld {
     }
     entity.object3D.removeFromParent()
     entity.mesh?.material.dispose()
+    if (entity.sprite) {
+      entity.sprite.dispose()
+      this.spriteEntities.delete(entity)
+    }
     entity.light?.dispose()
     for (const tag of entity.tags) this.tagIndex.get(tag)?.delete(entity)
     const cameraIndex = this.cameraEntities.indexOf(entity)
@@ -806,6 +875,25 @@ function createCamera(component: CameraComponent): PerspectiveCamera | Orthograp
     return new OrthographicCamera(-s, s, s, -s, component.near, component.far)
   }
   return new PerspectiveCamera(component.fov, 1, component.near, component.far)
+}
+
+/**
+ * Fits a camera to a view of `widthPx` x `heightPx` device pixels. Orthographic
+ * cameras show `2 * orthoSize` world units vertically (width follows the
+ * aspect); pixel-perfect ones use the largest whole zoom that still shows
+ * that much (see pixelPerfectFit), so art pixels cover whole screen pixels.
+ */
+export function fitCameraToView(camera: PerspectiveCamera | OrthographicCamera, widthPx: number, heightPx: number, component?: CameraComponent): void {
+  if (camera instanceof OrthographicCamera && component?.projection === 'orthographic' && component.pixelPerfect) {
+    const fit = pixelPerfectFit(widthPx, heightPx, component.orthoSize, component.pixelsPerUnit)
+    camera.left = -fit.halfWidth
+    camera.right = fit.halfWidth
+    camera.top = fit.halfHeight
+    camera.bottom = -fit.halfHeight
+    camera.updateProjectionMatrix()
+    return
+  }
+  fitCameraToAspect(camera, widthPx / Math.max(1, heightPx), component)
 }
 
 /** Updates a camera's projection for a viewport aspect ratio, using its camera component's settings when it has one. */

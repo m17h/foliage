@@ -21,7 +21,7 @@ const MAX_TEXT = 1000
 const STACK_LINES = 6
 const MAX_BUILD_MESSAGES = 20
 const LOOK_INTERVAL_MS = 50
-/** Shortest time a key is held, so a game that polls once per frame always sees it. */
+/** Shortest time a key or action is held, so a game that polls once per frame always sees it. */
 const MIN_KEY_MS = 50
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -128,8 +128,14 @@ export async function sendGameInput(params: { steps: GameInputStep[]; consoleLim
     for (const step of params.steps) {
       if (!alive()) throw new Error('The game stopped while input was being sent.')
       const keys = [...new Set(step.keys ?? [])]
-      const ms = keys.length ? Math.max(MIN_KEY_MS, step.ms) : step.ms
-      if (keys.length) send(keys.map((code) => ({ kind: 'key', code, down: true })))
+      const actions = Object.entries(step.actions ?? {})
+      const held = keys.length > 0 || actions.length > 0
+      const ms = held ? Math.max(MIN_KEY_MS, step.ms) : step.ms
+      const press: SyntheticInput[] = [
+        ...actions.map(([id, value]): SyntheticInput => ({ kind: 'action', id, value })),
+        ...keys.map((code): SyntheticInput => ({ kind: 'key', code, down: true })),
+      ]
+      if (press.length) send(press)
       const look = step.look && (step.look.dx !== 0 || step.look.dy !== 0) ? step.look : null
       if (look) {
         const parts = Math.max(1, Math.ceil(ms / LOOK_INTERVAL_MS))
@@ -145,7 +151,12 @@ export async function sendGameInput(params: { steps: GameInputStep[]; consoleLim
         }
         if (parts === 1) await sleep(ms)
       } else if (ms > 0) await sleep(ms)
-      if (keys.length && alive()) send(keys.map((code) => ({ kind: 'key', code, down: false })))
+      if (held && alive()) {
+        send([
+          ...actions.map(([id]): SyntheticInput => ({ kind: 'action', id, value: false })),
+          ...keys.map((code): SyntheticInput => ({ kind: 'key', code, down: false })),
+        ])
+      }
     }
   } finally {
     if (currentSession()) send([{ kind: 'release-all' }])

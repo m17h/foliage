@@ -37,7 +37,7 @@ export interface RecentProject {
   exists: boolean
 }
 
-export const PROJECT_TEMPLATES = ['starter-3d', 'empty'] as const
+export const PROJECT_TEMPLATES = ['starter-3d', 'starter-2d', 'empty'] as const
 export type ProjectTemplate = (typeof PROJECT_TEMPLATES)[number]
 
 export interface CreateProjectOptions {

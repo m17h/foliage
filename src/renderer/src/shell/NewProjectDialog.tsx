@@ -37,8 +37,13 @@ function joinPath(parent: string, name: string, windows: boolean): string {
 const TEMPLATES: { id: ProjectTemplate; title: string; description: string }[] = [
   {
     id: 'starter-3d',
-    title: 'Starter 3D scene',
-    description: 'Camera, sun light, ground and a cube. A ready stage for the agent to build on.',
+    title: 'Starter 3D game',
+    description: 'A small third-person game: run, jump and collect the glowing rings.',
+  },
+  {
+    id: 'starter-2d',
+    title: 'Starter 2D platformer',
+    description: 'A lit pixel-art platformer: run, jump, collect gems and reach the portal.',
   },
   {
     id: 'empty',
@@ -53,6 +58,21 @@ function TemplatePreview({ template, selected }: { template: ProjectTemplate; se
     return (
       <svg viewBox="0 0 120 64" className="h-full w-full" aria-hidden>
         <path d="M24 40 60 22 96 40 60 58Z" fill="none" stroke={line} strokeOpacity={0.6} strokeDasharray="3 3" />
+      </svg>
+    )
+  }
+  if (template === 'starter-2d') {
+    return (
+      <svg viewBox="0 0 120 64" className="h-full w-full" aria-hidden>
+        {/* ground and platforms */}
+        <path d="M8 50h62v10H8z M80 50h32v10H80z" fill="var(--color-fg)" fillOpacity={0.08} stroke={line} strokeOpacity={0.5} />
+        <path d="M38 34h18v4H38z M78 26h22v4H78z" fill="var(--color-fg)" fillOpacity={0.08} stroke={line} strokeOpacity={0.5} />
+        {/* hero */}
+        <rect x="20" y="40" width="6" height="10" rx="1" fill={selected ? 'var(--color-accent)' : 'var(--color-fg-muted)'} />
+        {/* gems */}
+        <path d="M47 26l3 3-3 3-3-3z M89 18l3 3-3 3-3-3z" fill="none" stroke={line} strokeOpacity={0.9} />
+        {/* jump arc */}
+        <path d="M26 40q10-18 20-8" fill="none" stroke={line} strokeOpacity={0.6} strokeDasharray="2 2" />
       </svg>
     )
   }

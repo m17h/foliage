@@ -24,6 +24,8 @@ import { selectIsDirty, useSceneStore } from '@/store/scene'
 import { AppMenus } from './AppMenus'
 import { getCommand, shortcutOf, type CommandId } from './commands'
 import { useAppInfo } from './platform'
+import { SCREENS } from './screens'
+import { useShellStore } from './shell-store'
 import { ProductMark } from './ProductMark'
 
 /** Width of the native caption buttons on Windows (3 x 46px) plus a little air. */
@@ -115,6 +117,40 @@ function PanelToggle({ id, command, icon: ShownIcon, hiddenIcon: HiddenIcon, lab
   )
 }
 
+/**
+ * Switches between the full-size screens (World, Plan, Controls...). Labels
+ * show when the window is wide enough; icons and tooltips always do.
+ */
+function ScreenSwitcher() {
+  const screen = useShellStore((s) => s.screen)
+  const setScreen = useShellStore((s) => s.setScreen)
+  return (
+    <nav aria-label="Screens" className="flex h-7 items-center gap-0.5 rounded-md border border-line bg-raised p-0.5">
+      {SCREENS.filter((spec) => spec.inSwitcher).map((spec) => {
+        const active = screen === spec.id
+        const Icon = spec.icon
+        return (
+          <Tooltip key={spec.id} content={spec.description} shortcut={spec.command && shortcutOf(spec.command)} side="bottom">
+            <button
+              type="button"
+              aria-label={spec.label}
+              aria-current={active ? 'page' : undefined}
+              onClick={() => setScreen(spec.id)}
+              className={cn(
+                'inline-flex h-full items-center gap-1.5 rounded-sm px-1.5 text-sm transition-colors duration-100 ease-out min-[1180px]:px-2',
+                active ? 'bg-active text-fg' : 'text-fg-subtle hover:text-fg',
+              )}
+            >
+              <Icon size={14} strokeWidth={ICON_STROKE} aria-hidden className={active && spec.id !== 'world' ? 'text-accent' : undefined} />
+              <span className="hidden min-[1180px]:inline">{spec.label}</span>
+            </button>
+          </Tooltip>
+        )
+      })}
+    </nav>
+  )
+}
+
 export function TitleBar() {
   const platform = useAppInfo((s) => s.platform)
   const editor = useProjectStore((s) => s.project !== null)
@@ -142,6 +178,8 @@ export function TitleBar() {
       <div className="ml-auto flex h-full shrink-0 items-center gap-0.5 pr-2">
         {editor ? (
           <div className="app-no-drag flex items-center gap-0.5">
+            <ScreenSwitcher />
+            <div className="mx-1 h-4 w-px bg-line" aria-hidden />
             {TOGGLES.map((toggle) => (
               <PanelToggle key={toggle.id} {...toggle} />
             ))}

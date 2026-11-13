@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { once } from 'node:events'
 import type { FSWatcher } from 'chokidar'
 import { createEmptyScene, serializeScene } from '@shared/scene'
-import { PROJECT_MANIFEST_FILE } from '@shared/project'
+import { PROJECT_MANIFEST_FILE, PROJECT_TEMPLATES } from '@shared/project'
+import { ENGINE_GUIDE_FILE, buildEngineGuideFile } from '@shared/agent-guide'
 
 const mocks = vi.hoisted(() => ({ userData: '', emit: vi.fn() }))
 vi.mock('electron', () => ({
@@ -126,6 +127,40 @@ describe('create validation and recents', () => {
     expect((await readScene('scenes/main.scene.json')).ok).toBe(true)
     await removeRecent(join(workspace, 'Created'))
     expect(await listRecent()).toEqual([])
+  })
+  it.each(PROJECT_TEMPLATES)('creates a project from the %s template, including binary assets', async (template) => {
+    const result = await createProject({ name: `From ${template}`, parentDir: workspace, template })
+    expect(result.ok).toBe(true)
+    expect((await readScene('scenes/main.scene.json')).ok).toBe(true)
+    if (template !== 'starter-2d') return
+    const assets = join(workspace, `From ${template}`, 'assets')
+    const images = (await readdir(assets, { recursive: true })).filter((file) => file.endsWith('.png'))
+    expect(images.length).toBeGreaterThan(0)
+    for (const image of images) {
+      // Written as bytes, not text: every image keeps the PNG signature.
+      const bytes = await readFile(join(assets, image))
+      expect([...bytes.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    }
+  })
+  it('keeps the engine reference current on open without touching AGENTS.md', async () => {
+    const guide = join(root, ENGINE_GUIDE_FILE)
+    await writeFile(join(root, 'AGENTS.md'), 'my own notes')
+    await openProject(root)
+    expect(await readFile(guide, 'utf8')).toBe(buildEngineGuideFile())
+    // Stale (an older engine wrote it): rewritten atomically, no temp files left.
+    await writeFile(guide, 'old reference')
+    await openProject(root)
+    expect(await readFile(guide, 'utf8')).toBe(buildEngineGuideFile())
+    expect((await readdir(join(root, '.agentic'))).filter((f) => f.endsWith('.tmp'))).toEqual([])
+    // Current: left alone.
+    const before = (await stat(guide)).mtimeMs
+    vi.mocked(rename).mockClear()
+    await openProject(root)
+    expect((await stat(guide)).mtimeMs).toBe(before)
+    expect(vi.mocked(rename).mock.calls.filter(([, to]) => String(to) === guide)).toEqual([])
+    expect(await readFile(join(root, 'AGENTS.md'), 'utf8')).toBe('my own notes')
+    // Not shown in the Assets panel.
+    expect((await listFiles()).map((n) => n.name)).not.toContain('.agentic')
   })
   it('survives corrupt recents and serializes concurrent open/removal updates', async () => {
     await mkdir(mocks.userData)

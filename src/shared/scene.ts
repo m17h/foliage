@@ -78,8 +78,51 @@ export const CameraComponentSchema = z.object({
   orthoSize: z.number().positive().default(5),
   near: z.number().positive().default(0.1),
   far: z.number().positive().default(1000),
+  /**
+   * Orthographic only, for pixel art: the view is scaled by a whole number
+   * of screen pixels per art pixel and snapped to the pixel grid, so pixels
+   * never blur or shimmer. `orthoSize` then is the minimum half height shown.
+   */
+  pixelPerfect: z.boolean().default(false),
+  /** With `pixelPerfect`: art pixels per world unit; use the same value as the sprite sheets. */
+  pixelsPerUnit: z.number().positive().default(16),
 })
 export type CameraComponent = z.infer<typeof CameraComponentSchema>
+
+export const SPRITE_BILLBOARDS = ['none', 'camera', 'upright'] as const
+export type SpriteBillboard = (typeof SPRITE_BILLBOARDS)[number]
+
+/**
+ * A flat image: characters, items and scenery of 2D games, or flat art inside
+ * a 3D world. It lies on the entity's local XY plane, facing +Z. Its size in
+ * world units is the frame's pixel size divided by the sheet's pixels per
+ * unit, times the entity scale. Depth order is the Z position; `order`
+ * breaks ties.
+ */
+export const SpriteComponentSchema = z.object({
+  /** Project-relative path of an image, or of a sprite sheet (`*.sprite.json`). Empty shows a placeholder. */
+  image: z.string().default(''),
+  /** Frame shown when no animation is playing: index, or name for hand-placed frames. */
+  frame: z.union([z.number().int().min(0), z.string().min(1)]).default(0),
+  /** Animation of the sheet to play; empty shows `frame`. */
+  animation: z.string().default(''),
+  /** Start playing `animation` when the game starts. */
+  autoplay: z.boolean().default(true),
+  /** Playback speed multiplier for animations. */
+  speed: z.number().min(0).max(100).default(1),
+  /** Tint multiplied with the image; white leaves it unchanged. */
+  color: HexColor.default('#ffffff'),
+  opacity: z.number().min(0).max(1).default(1),
+  flipX: z.boolean().default(false),
+  flipY: z.boolean().default(false),
+  /** Draw order among sprites at the same depth; higher is in front. */
+  order: z.number().int().min(-10000).max(10000).default(0),
+  /** Lit sprites are shaded by the scene's lights (and use the sheet's normal map); unlit sprites show the image as drawn. */
+  lit: z.boolean().default(false),
+  /** Turn towards the camera: `camera` faces it fully, `upright` only turns around the vertical axis (2.5D characters). */
+  billboard: z.enum(SPRITE_BILLBOARDS).default('none'),
+})
+export type SpriteComponent = z.infer<typeof SpriteComponentSchema>
 
 export const BODY_KINDS = ['dynamic', 'static', 'kinematic'] as const
 export type BodyKind = (typeof BODY_KINDS)[number]
@@ -111,8 +154,8 @@ export type ColliderShape = (typeof COLLIDER_SHAPES)[number]
 
 /**
  * Collision shape, in the entity's local space (it scales with the entity).
- *   auto      fits the entity's `mesh` shape exactly and ignores `size`
- *             (without a mesh it is a box of `size`)
+ *   auto      fits the entity's `mesh` shape (or its `sprite` frame) exactly
+ *             and ignores `size`; with neither it is a box of `size`
  *   box       `size` is the full width, height and depth
  *   sphere    `size[0]` is the diameter
  *   capsule   `size[0]` is the diameter, `size[1]` the total height (axis Y)
@@ -152,6 +195,7 @@ export const BEHAVIORS_KEY = 'behaviors'
 export const ComponentsSchema = z
   .object({
     mesh: MeshComponentSchema.optional(),
+    sprite: SpriteComponentSchema.optional(),
     light: LightComponentSchema.optional(),
     camera: CameraComponentSchema.optional(),
     body: BodyComponentSchema.optional(),
@@ -162,7 +206,7 @@ export const ComponentsSchema = z
 export type Components = z.infer<typeof ComponentsSchema>
 
 /** Built-in components edited as fixed property sections. `behaviors` is built in too but edited as cards. */
-export const BUILTIN_COMPONENT_KEYS = ['mesh', 'light', 'camera', 'body', 'collider'] as const
+export const BUILTIN_COMPONENT_KEYS = ['mesh', 'sprite', 'light', 'camera', 'body', 'collider'] as const
 export type BuiltinComponentKey = (typeof BUILTIN_COMPONENT_KEYS)[number]
 
 // --- entity -----------------------------------------------------------------
@@ -196,10 +240,22 @@ export const DEFAULT_ENVIRONMENT: Environment = {
   ambientIntensity: 0.35,
 }
 
+export const SCENE_MODES = ['3d', '2d'] as const
+export type SceneMode = (typeof SCENE_MODES)[number]
+
 export const SceneDocSchema = z.object({
   format: z.literal(SCENE_FORMAT).default(SCENE_FORMAT),
   version: z.literal(SCENE_VERSION).default(SCENE_VERSION),
   name: z.string().default('Untitled'),
+  /**
+   * `2d` scenes live on the XY plane (X right, Y up) and are viewed along
+   * -Z: the editor opens them in its flat 2D view, and physics keeps bodies
+   * on the plane (no movement along Z, rotation only around Z). Z is still
+   * used for depth order. `3d` scenes have no such restrictions.
+   */
+  mode: z.enum(SCENE_MODES).default('3d'),
+  /** World gravity in m/s². `[0, 0, 0]` suits top-down games where nothing falls. */
+  gravity: Vec3Schema.default([0, -9.81, 0]),
   environment: EnvironmentSchema.default(DEFAULT_ENVIRONMENT),
   /**
    * Flat list of entities. Hierarchy is expressed through `parent`; the order
@@ -316,11 +372,13 @@ export function serializeScene(doc: SceneDoc): string {
   return stringifyPretty(doc)
 }
 
-export function createEmptyScene(name = 'Untitled'): SceneDoc {
+export function createEmptyScene(name = 'Untitled', mode: SceneMode = '3d'): SceneDoc {
   return {
     format: SCENE_FORMAT,
     version: SCENE_VERSION,
     name,
+    mode,
+    gravity: [0, -9.81, 0],
     environment: { ...DEFAULT_ENVIRONMENT },
     entities: [],
   }

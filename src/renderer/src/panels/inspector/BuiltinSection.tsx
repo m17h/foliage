@@ -1,144 +1,36 @@
 /**
- * Sections for the built-in components (mesh, light, camera, physics body,
- * collider). Fields mirror the zod schemas in `@shared/scene`: ranges come
- * from the schemas, every edit is clamped and re-validated before it is
+ * Sections for the built-in components (mesh, sprite, light, camera, physics
+ * body, collider). Fields mirror the zod schemas in `@shared/scene`: ranges
+ * come from the schemas, every edit is clamped and re-validated before it is
  * written. Physics wording is for people who have never used an engine:
  * "Moves with physics" rather than "dynamic".
  */
 import { memo } from 'react'
-import type { ReactNode } from 'react'
-import { Box, BoxSelect, Ellipsis, Lightbulb, Plus, RotateCcw, Trash, TriangleAlert, Video, Weight } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
-import type { z } from 'zod'
-import {
-  BodyComponentSchema,
-  CAMERA_PROJECTIONS,
-  COLLIDER_SHAPES,
-  CameraComponentSchema,
-  ColliderComponentSchema,
-  LIGHT_KINDS,
-  LightComponentSchema,
-  MESH_SHAPES,
-  MeshComponentSchema,
-} from '@shared/scene'
+import { Plus } from 'lucide-react'
+import { CAMERA_PROJECTIONS, COLLIDER_SHAPES, LIGHT_KINDS, MESH_SHAPES } from '@shared/scene'
 import type {
   BodyComponent,
   BuiltinComponentKey,
   CameraComponent,
   ColliderComponent,
-  Components,
   Entity,
   LightComponent,
   MeshComponent,
   Vec3,
 } from '@shared/scene'
-import {
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  Field,
-  FieldRow,
-  IconButton,
-  Section,
-} from '@/components/ui'
+import { Button, Field, FieldRow } from '@/components/ui'
 import type { SelectOptionEntry } from '@/components/ui'
-import { cn } from '@/lib/cn'
 import { LIGHT_ICONS, MESH_ICONS } from '../hierarchy/entity-kind'
 import { BoundCheckbox, BoundColor, BoundNumber, BoundSelect, BoundSlider, BoundVector } from './bound-fields'
 import type { Apply } from './bound-fields'
-import { clampNumber, commitEntities, describeEntities, useEntitySlice } from './edit'
+import { useEntitySlice } from './edit'
+import { ComponentSectionShell, RANGE, SectionNote, addComponent, labelFor, resetComponent, setField } from './section-kit'
+import { SpriteSection } from './SpriteSection'
 
-// --- schema helpers ------------------------------------------------------------
-
-type NumberSchema = z.ZodDefault<z.ZodNumber>
-
-/** Inclusive range of a defaulted number schema. Exclusive bounds (`positive()`) use `epsilon`. */
-function rangeOf(schema: NumberSchema, epsilon = 0.001): { min?: number; max?: number } {
-  const inner = schema.unwrap()
-  const min = inner.minValue
-  const max = inner.maxValue
-  const exclusiveMin = inner.safeParse(min ?? 0).success === false && min !== null
-  return {
-    min: min === null || !Number.isFinite(min) ? undefined : exclusiveMin ? min + epsilon : min,
-    max: max === null || !Number.isFinite(max) ? undefined : max,
-  }
-}
-
-const MESH = MeshComponentSchema.shape
-const LIGHT = LightComponentSchema.shape
-const CAMERA = CameraComponentSchema.shape
-const BODY = BodyComponentSchema.shape
-const COLLIDER = ColliderComponentSchema.shape
-
-const RANGE = {
-  metalness: rangeOf(MESH.metalness),
-  roughness: rangeOf(MESH.roughness),
-  intensity: rangeOf(LIGHT.intensity),
-  range: rangeOf(LIGHT.range),
-  angle: rangeOf(LIGHT.angle),
-  fov: rangeOf(CAMERA.fov),
-  orthoSize: rangeOf(CAMERA.orthoSize),
-  near: rangeOf(CAMERA.near),
-  far: rangeOf(CAMERA.far),
-  mass: rangeOf(BODY.mass),
-  gravityScale: rangeOf(BODY.gravityScale),
-  linearDamping: rangeOf(BODY.linearDamping),
-  angularDamping: rangeOf(BODY.angularDamping),
-  friction: rangeOf(COLLIDER.friction),
-  bounciness: rangeOf(COLLIDER.bounciness),
-}
+export { BUILTIN_META, builtinDefaults } from './section-kit'
 
 /** Collider sizes have no schema bound, but a zero or negative size is never what anyone means. */
 const MIN_COLLIDER_SIZE = 0.001
-
-const SCHEMAS = {
-  mesh: MeshComponentSchema,
-  light: LightComponentSchema,
-  camera: CameraComponentSchema,
-  body: BodyComponentSchema,
-  collider: ColliderComponentSchema,
-} as const
-
-export const BUILTIN_META: Record<
-  BuiltinComponentKey,
-  { title: string; noun: string; icon: LucideIcon; group: 'Looks' | 'Physics'; description: string }
-> = {
-  mesh: { title: 'Mesh', noun: 'mesh', icon: Box, group: 'Looks', description: 'A visible 3D shape' },
-  light: { title: 'Light', noun: 'light', icon: Lightbulb, group: 'Looks', description: 'Lights up the scene' },
-  camera: { title: 'Camera', noun: 'camera', icon: Video, group: 'Looks', description: 'What the player sees through' },
-  body: { title: 'Physics Body', noun: 'physics body', icon: Weight, group: 'Physics', description: 'Falls, collides and can be pushed' },
-  collider: { title: 'Collider', noun: 'collider', icon: BoxSelect, group: 'Physics', description: 'The shape other things bump into' },
-}
-
-export function builtinDefaults(key: BuiltinComponentKey): Components[BuiltinComponentKey] {
-  return SCHEMAS[key].parse({})
-}
-
-/** Clamps numbers to the schema and fixes cross-field rules; null if the result is still invalid. */
-function sanitize(key: BuiltinComponentKey, value: Record<string, unknown>): Record<string, unknown> | null {
-  const out = { ...value }
-  for (const [field, range] of Object.entries(RANGE)) {
-    if (typeof out[field] === 'number') out[field] = clampNumber(out[field], range.min, range.max)
-  }
-  if (key === 'camera' && typeof out.near === 'number' && typeof out.far === 'number' && out.near >= out.far) {
-    return null
-  }
-  const parsed = SCHEMAS[key].safeParse(out)
-  return parsed.success ? out : null
-}
-
-function setField<K extends BuiltinComponentKey, F extends string, V>(key: K, field: F): Apply<V> {
-  return (entity: Entity, value: V) => {
-    const current = entity.components[key] as Record<string, unknown> | undefined
-    if (!current || current[field] === value) return null
-    const next = sanitize(key, { ...current, [field]: value })
-    if (!next || next[field] === current[field]) return null
-    return { components: { [key]: next } }
-  }
-}
 
 // --- options -------------------------------------------------------------------
 
@@ -160,68 +52,6 @@ const PROJECTION_OPTIONS: SelectOptionEntry<CameraComponent['projection']>[] = C
   value: p,
   label: cap(p),
 }))
-
-// --- section shell -----------------------------------------------------------------
-
-function ComponentSectionShell({
-  componentKey,
-  ids,
-  children,
-  onReset,
-}: {
-  componentKey: BuiltinComponentKey
-  ids: readonly string[]
-  children: ReactNode
-  onReset: () => void
-}) {
-  const meta = BUILTIN_META[componentKey]
-  const remove = () =>
-    commitEntities(
-      () => `Remove ${meta.noun} from ${describeEntities(ids)}`,
-      ids,
-      (e) => (e.components[componentKey] ? { components: { [componentKey]: null } } : null),
-    )
-  return (
-    <Section
-      title={meta.title}
-      icon={meta.icon}
-      storageKey={`inspector.${componentKey}`}
-      actions={
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <IconButton label={`${meta.title} options`} icon={Ellipsis} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem icon={RotateCcw} onSelect={onReset}>
-              Reset to defaults
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem icon={Trash} danger onSelect={remove}>
-              Remove component
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      }
-    >
-      {children}
-    </Section>
-  )
-}
-
-/** Resets to schema defaults but keeps the variant (shape / kind / projection), which is what users expect. */
-function resetComponent<K extends BuiltinComponentKey>(key: K, ids: readonly string[], keep: string) {
-  commitEntities(
-    () => `Reset ${describeEntities(ids)} ${BUILTIN_META[key].noun}`,
-    ids,
-    (e) => {
-      const current = e.components[key] as Record<string, unknown> | undefined
-      if (!current) return null
-      return { components: { [key]: { ...builtinDefaults(key), [keep]: current[keep] } } }
-    },
-  )
-}
-
-const labelFor = (ids: readonly string[], noun: string) => () => `Edit ${describeEntities(ids)} ${noun}`
 
 // --- mesh ----------------------------------------------------------------------------
 
@@ -299,6 +129,8 @@ const CameraSection = memo(function CameraSection({ ids }: { ids: readonly strin
   const has = (p: CameraComponent['projection']) => comps.some((c) => c.projection === p)
   const minFar = Math.max(...comps.map((c) => c.near))
   const maxNear = Math.min(...comps.map((c) => c.far))
+  const orthoOnly = comps.length > 0 && comps.every((c) => c.projection === 'orthographic')
+  const pixelPerfect = orthoOnly && comps.every((c) => c.pixelPerfect)
   return (
     <ComponentSectionShell componentKey="camera" ids={ids} onReset={() => resetComponent('camera', ids, 'projection')}>
       <Field label="Projection">
@@ -313,6 +145,20 @@ const CameraSection = memo(function CameraSection({ ids }: { ids: readonly strin
         <Field label="Size" hint="Half of the vertical view height in world units">
           <BoundNumber ids={ids} values={pick('orthoSize')} label={label} apply={setField('camera', 'orthoSize')} {...RANGE.orthoSize} step={0.5} scrubStep={0.02} unit=" m" aria-label="Orthographic size" />
         </Field>
+      ) : null}
+      {orthoOnly ? (
+        <>
+          <Field label="Pixel art" hint="Pixel-perfect: scales the view by whole screen pixels per art pixel and snaps it to the pixel grid">
+            <BoundCheckbox ids={ids} values={pick('pixelPerfect')} label={label} apply={setField('camera', 'pixelPerfect')} text="Pixel-perfect" aria-label="Pixel-perfect" />
+          </Field>
+          <SectionNote>For pixel art: keeps every pixel sharp and steady while the camera moves.</SectionNote>
+          {pixelPerfect ? (
+            <Field label="Pixels / unit" hint="Art pixels per meter. Use the same number as your sprite sheets.">
+              <BoundNumber ids={ids} values={pick('pixelsPerUnit')} label={label} apply={setField('camera', 'pixelsPerUnit')} {...RANGE.pixelsPerUnit} step={1} scrubStep={0.25} precision={2} aria-label="Pixels per unit" />
+            </Field>
+          ) : null}
+          {pixelPerfect ? <SectionNote>Use the same number as your sprite sheets.</SectionNote> : null}
+        </>
       ) : null}
       <Field label="Clip planes" hint="Near and far clipping distances">
         <FieldRow>
@@ -357,27 +203,6 @@ const BODY_KIND_HELP: Record<BodyComponent['kind'], string> = {
   dynamic: 'Falls, bounces and gets pushed around by other things.',
   static: 'Stays where it is. Other things bump into it, like floors and walls.',
   kinematic: 'Your behaviors move it. It pushes physics objects aside but is never pushed back.',
-}
-
-/** Muted explanatory line inside a section, aligned with the controls column. */
-function SectionNote({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted' | 'warning' }) {
-  return (
-    <div className="flex gap-2">
-      <span aria-hidden className="w-[var(--field-label-width,80px)] shrink-0" />
-      <p className={cn('flex min-w-0 flex-1 gap-1.5 pb-0.5 text-xs', tone === 'warning' ? 'text-warning' : 'text-fg-subtle')}>
-        {tone === 'warning' ? <TriangleAlert size={12} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" /> : null}
-        <span className="min-w-0">{children}</span>
-      </p>
-    </div>
-  )
-}
-
-function addComponent(key: BuiltinComponentKey, ids: readonly string[]) {
-  commitEntities(
-    () => `Add ${BUILTIN_META[key].noun} to ${describeEntities(ids)}`,
-    ids,
-    (e) => (e.components[key] ? null : { components: { [key]: builtinDefaults(key) } }),
-  )
 }
 
 const BodySection = memo(function BodySection({ ids }: { ids: readonly string[] }) {
@@ -443,8 +268,19 @@ const COLLIDER_SHAPE_LABELS: Record<ColliderComponent['shape'], string> = {
   mesh: 'Exact mesh shape',
 }
 
-const COLLIDER_SHAPE_OPTIONS: SelectOptionEntry<ColliderComponent['shape']>[] = [
-  { value: 'auto', label: COLLIDER_SHAPE_LABELS.auto },
+/** What the `auto` shape fits: the mesh, or the sprite's frame for flat images without a mesh. */
+type AutoFit = 'mesh' | 'image' | 'either'
+
+const AUTO_LABELS: Record<AutoFit, string> = { mesh: 'Match the mesh', image: 'Match the image', either: 'Match the mesh or image' }
+
+const AUTO_NOTES: Record<AutoFit, string> = {
+  mesh: 'Uses the shape of this object’s mesh (a box when it has none).',
+  image: 'Uses the size of this object’s image (its current frame).',
+  either: 'Uses each object’s mesh, or its image when it has no mesh (a box when it has neither).',
+}
+
+const colliderShapeOptions = (fit: AutoFit): SelectOptionEntry<ColliderComponent['shape']>[] => [
+  { value: 'auto', label: AUTO_LABELS[fit] },
   'separator',
   ...COLLIDER_SHAPES.filter((s) => s !== 'auto' && s !== 'mesh').map((shape) => ({
     value: shape,
@@ -484,6 +320,8 @@ function setSizeAxis(axis: 'diameter' | 'height'): Apply<number> {
 const ColliderSection = memo(function ColliderSection({ ids }: { ids: readonly string[] }) {
   const comps = useEntitySlice(ids, (e) => e.components.collider).filter((c): c is ColliderComponent => !!c)
   const bodyKinds = useEntitySlice(ids, (e) => e.components.body?.kind ?? null)
+  const fits = useEntitySlice(ids, (e) => (e.components.sprite && !e.components.mesh ? 'image' : 'mesh'))
+  const fit: AutoFit = fits.every((f) => f === 'image') ? 'image' : fits.some((f) => f === 'image') ? 'either' : 'mesh'
   const label = labelFor(ids, 'collider')
   const pick = <F extends keyof ColliderComponent>(f: F) => comps.map((c) => c[f])
   const shapes = pick('shape')
@@ -494,9 +332,9 @@ const ColliderSection = memo(function ColliderSection({ ids }: { ids: readonly s
   return (
     <ComponentSectionShell componentKey="collider" ids={ids} onReset={() => resetComponent('collider', ids, 'shape')}>
       <Field label="Shape" hint="The shape other things bump into. It doesn't have to match what you see.">
-        <BoundSelect ids={ids} values={shapes} label={label} apply={setField('collider', 'shape')} options={COLLIDER_SHAPE_OPTIONS} aria-label="Collider shape" />
+        <BoundSelect ids={ids} values={shapes} label={label} apply={setField('collider', 'shape')} options={colliderShapeOptions(fit)} aria-label="Collider shape" />
       </Field>
-      {sameShape && shape === 'auto' ? <SectionNote>Uses the shape of this object’s mesh (a box when it has none).</SectionNote> : null}
+      {sameShape && shape === 'auto' ? <SectionNote>{AUTO_NOTES[fit]}</SectionNote> : null}
       {exactOnMoving ? (
         <SectionNote tone="warning">An exact mesh shape only works on things that never move. Pick a simpler shape for moving objects.</SectionNote>
       ) : null}
@@ -533,6 +371,7 @@ const ColliderSection = memo(function ColliderSection({ ids }: { ids: readonly s
 
 export function BuiltinSection({ componentKey, ids }: { componentKey: BuiltinComponentKey; ids: readonly string[] }) {
   if (componentKey === 'mesh') return <MeshSection ids={ids} />
+  if (componentKey === 'sprite') return <SpriteSection ids={ids} />
   if (componentKey === 'light') return <LightSection ids={ids} />
   if (componentKey === 'body') return <BodySection ids={ids} />
   if (componentKey === 'collider') return <ColliderSection ids={ids} />

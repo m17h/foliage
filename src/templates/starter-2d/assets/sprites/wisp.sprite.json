@@ -1,0 +1,30 @@
+{
+  "format": "agentic.sprite",
+  "version": 1,
+  "image": "wisp.png",
+  "pixelsPerUnit": 16,
+  "filter": "pixel",
+  "pivot": [
+    0.5,
+    0.5
+  ],
+  "frames": {
+    "type": "grid",
+    "frameWidth": 12,
+    "frameHeight": 12
+  },
+  "animations": {
+    "glow": {
+      "frames": [
+        0,
+        1,
+        2,
+        3,
+        2,
+        1
+      ],
+      "fps": 8,
+      "loop": true
+    }
+  }
+}

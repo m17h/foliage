@@ -1,6 +1,6 @@
 /**
  * One behavior parameter as a plain control: slider, switch, text, list,
- * color, vector, entity picker or key capture, chosen by the parameter type
+ * color, vector, entity picker, key capture or input action, chosen by the parameter type
  * the behavior's code declared. Edits go through the scene store (one undo
  * step per commit or scrub) and are forwarded to the running game by the
  * play controller.
@@ -41,6 +41,8 @@ import {
 import type { Overrides } from './behavior-model'
 import { commitEntities, describeEntities } from './edit'
 import { EntityPicker } from './EntityPicker'
+import { ActionPicker } from '@/panels/controls'
+import { controlsStore } from '@/store/controls'
 
 type NumberSpec = Extract<ParamSpec, { type: 'number' }>
 
@@ -232,6 +234,8 @@ export const ParamRow = memo(function ParamRow({
         return <EntityPicker value={merged.value as string | null} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
       case 'key':
         return <KeyField value={merged.value as string} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
+      case 'action':
+        return <ActionPicker value={merged.value as string} kind={spec.kind} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
     }
   })()
 
@@ -287,6 +291,10 @@ function formatDefault(spec: ParamSpec): string {
       return spec.default ? `“${spec.default.length > 24 ? `${spec.default.slice(0, 23)}…` : spec.default}”` : 'empty'
     case 'key':
       return keyDisplayName(spec.default, isMac ? 'mac' : 'other')
+    case 'action': {
+      const action = controlsStore.getState().doc.actions.find((a) => a.id === spec.default)
+      return action ? `“${action.label || action.id}”` : spec.default ? `“${spec.default}”` : 'none'
+    }
     default:
       return formatStoredValue(spec.default)
   }

@@ -1,0 +1,137 @@
+{
+  "format": "agentic.board",
+  "version": 1,
+  "title": "Game plan",
+  "description": "What this starter game does, and ideas for what to build next. Cards marked Built are already in the game. Select an idea and choose Build with AI to make it real.",
+  "cards": [
+    {
+      "id": "run-and-jump",
+      "title": "Run and jump",
+      "text": "Classic platformer movement with arrow keys or A/D, Space to jump. The character is animated.",
+      "status": "built",
+      "kind": "system",
+      "section": "in-the-game",
+      "note": "PlatformerController behavior on the Player.",
+      "links": [
+        "behavior:PlatformerController",
+        "entity:player"
+      ]
+    },
+    {
+      "id": "camera",
+      "title": "Camera looks ahead",
+      "text": "The camera follows the player and leans in the direction they run. Sky, mountains and forest move at different speeds for depth.",
+      "status": "built",
+      "kind": "system",
+      "section": "in-the-game",
+      "note": "CameraFollow2D on the Main Camera; Parallax on the Sky, Mountains and Forest layers.",
+      "links": [
+        "behavior:CameraFollow2D",
+        "behavior:Parallax",
+        "entity:main-camera"
+      ]
+    },
+    {
+      "id": "find-gems",
+      "title": "Find the gems",
+      "text": "Eight gems float over the platforms. A counter shows how many are found.",
+      "status": "built",
+      "kind": "quest",
+      "section": "in-the-game",
+      "note": "Gem behavior on each gem; GemCounter on the Game object.",
+      "links": [
+        "behavior:Gem",
+        "behavior:GemCounter",
+        "entity:game"
+      ]
+    },
+    {
+      "id": "portal",
+      "title": "Reach the portal to finish",
+      "text": "A glowing ring at the end of the level. Stepping into it ends the level.",
+      "status": "built",
+      "kind": "story",
+      "section": "in-the-game",
+      "note": "Portal behavior on the Portal.",
+      "links": [
+        "behavior:Portal",
+        "entity:portal"
+      ]
+    },
+    {
+      "id": "patrolling-enemies",
+      "title": "Enemies that patrol",
+      "text": "A small creature walks back and forth on a platform. Touching it sends the player back to the start.",
+      "status": "idea",
+      "kind": "character",
+      "section": "ideas"
+    },
+    {
+      "id": "second-level",
+      "title": "A second level behind the portal",
+      "text": "The portal leads to a cave level with less light, so the wisps matter.",
+      "status": "idea",
+      "kind": "place",
+      "section": "ideas"
+    }
+  ],
+  "arrows": [
+    {
+      "from": "run-and-jump",
+      "to": "find-gems"
+    },
+    {
+      "from": "find-gems",
+      "to": "portal"
+    },
+    {
+      "from": "find-gems",
+      "to": "patrolling-enemies",
+      "label": "for more challenge"
+    },
+    {
+      "from": "portal",
+      "to": "second-level",
+      "label": "for more to explore"
+    }
+  ],
+  "sections": [
+    {
+      "id": "in-the-game",
+      "title": "In the game now"
+    },
+    {
+      "id": "ideas",
+      "title": "Ideas for next"
+    }
+  ],
+  "layout": {
+    "direction": "right",
+    "cards": {
+      "run-and-jump": [
+        0,
+        0
+      ],
+      "find-gems": [
+        304,
+        0
+      ],
+      "portal": [
+        608,
+        0
+      ],
+      "camera": [
+        0,
+        160
+      ],
+      "patrolling-enemies": [
+        304,
+        384
+      ],
+      "second-level": [
+        608,
+        384
+      ]
+    }
+  }
+}

@@ -4,12 +4,14 @@
  * Backspace goes up, typing jumps to the next name with that prefix.
  */
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, MouseEvent } from 'react'
+import type { DragEvent, KeyboardEvent, MouseEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { FileNode } from '@shared/project'
 import { ICON_STROKE } from '@/components/ui'
+import { clearAssetDrag, setAssetDrag } from '@/lib/asset-drag'
 import { cn } from '@/lib/cn'
-import { KIND_INFO, fileKind, formatSize } from './file-types'
+import { AssetThumb } from '../sprites/AssetThumb'
+import { KIND_INFO, fileKind, formatSize, hasThumbnail } from './file-types'
 import { parentFolder } from './file-index'
 import { MiddleTruncate } from './MiddleTruncate'
 
@@ -18,7 +20,9 @@ export type ViewMode = 'grid' | 'list'
 const PAD = 8
 const GAP = 4
 const MIN_TILE = 88
-const TILE_H = 78
+const TILE_H = 86
+/** Square area for the icon or picture at the top of a grid tile. */
+const TILE_ART = 48
 const LIST_ROW = 24
 
 interface ItemProps {
@@ -28,11 +32,13 @@ interface ItemProps {
   open: boolean
   onPointerDown: (event: MouseEvent, path: string) => void
   onOpen: (node: FileNode) => void
+  onDragStart: (event: DragEvent, node: FileNode) => void
 }
 
-const Tile = memo(function Tile({ node, selected, focused, open, onPointerDown, onOpen, width, left, top }: ItemProps & { width: number; left: number; top: number }) {
+const Tile = memo(function Tile({ node, selected, focused, open, onPointerDown, onOpen, onDragStart, width, left, top }: ItemProps & { width: number; left: number; top: number }) {
   const info = KIND_INFO[fileKind(node)]
   const Icon = info.icon
+  const picture = hasThumbnail(node)
   return (
     <div
       role="option"
@@ -43,20 +49,29 @@ const Tile = memo(function Tile({ node, selected, focused, open, onPointerDown, 
       title={node.path}
       onPointerDown={(event) => onPointerDown(event, node.path)}
       onDoubleClick={() => onOpen(node)}
+      draggable={node.kind === 'file'}
+      onDragStart={(event) => onDragStart(event, node)}
+      onDragEnd={clearAssetDrag}
       style={{ left, top, width, height: TILE_H }}
       className={cn(
-        'absolute flex flex-col items-center gap-1.5 rounded-md px-1.5 pt-2.5',
+        'absolute flex flex-col items-center gap-1.5 rounded-md px-1.5 pt-2',
         selected ? 'bg-accent-soft' : 'hover:bg-hover',
         focused && 'ring-1 ring-accent-line ring-inset',
       )}
     >
-      <div className={cn('relative flex size-10 shrink-0 items-center justify-center rounded-md', info.well)}>
-        <Icon size={20} strokeWidth={1.5} aria-hidden className={info.tone} />
+      <div className="relative flex shrink-0 items-center justify-center" style={{ width: TILE_ART, height: TILE_ART }}>
+        {picture ? (
+          <AssetThumb path={node.path} box={TILE_ART} className="rounded-md" />
+        ) : (
+          <span className={cn('flex size-10 items-center justify-center rounded-md', info.well)}>
+            <Icon size={20} strokeWidth={1.5} aria-hidden className={info.tone} />
+          </span>
+        )}
         {open ? (
           <span
             aria-label="Open in editor"
             title="Open in editor"
-            className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-panel bg-accent"
+            className="absolute top-0.5 right-0.5 size-2.5 rounded-full border-2 border-panel bg-accent"
           />
         ) : null}
       </div>
@@ -77,6 +92,7 @@ const ListRow = memo(function ListRow({
   open,
   onPointerDown,
   onOpen,
+  onDragStart,
   top,
   nameWidth,
   showFolder,
@@ -94,6 +110,9 @@ const ListRow = memo(function ListRow({
       title={node.path}
       onPointerDown={(event) => onPointerDown(event, node.path)}
       onDoubleClick={() => onOpen(node)}
+      draggable={node.kind === 'file'}
+      onDragStart={(event) => onDragStart(event, node)}
+      onDragEnd={clearAssetDrag}
       style={{ transform: `translateY(${top}px)`, height: LIST_ROW }}
       className="absolute inset-x-0 top-0 px-1"
     >
@@ -104,7 +123,11 @@ const ListRow = memo(function ListRow({
           focused && 'ring-1 ring-accent-line ring-inset',
         )}
       >
-        <Icon size={14} strokeWidth={ICON_STROKE} aria-hidden className={cn('shrink-0', info.tone)} />
+        {hasThumbnail(node) ? (
+          <AssetThumb path={node.path} box={16} badge={false} className="-mx-px" />
+        ) : (
+          <Icon size={14} strokeWidth={ICON_STROKE} aria-hidden className={cn('shrink-0', info.tone)} />
+        )}
         <span className="flex min-w-0 flex-1 items-center gap-2">
           <MiddleTruncate text={node.name} width={nameWidth} fontSize={12} className="min-w-0" />
           {open ? <span className="shrink-0 rounded-sm bg-accent-soft px-1.5 text-2xs leading-4 font-medium text-accent-hover">Open</span> : null}
@@ -120,6 +143,44 @@ const ListRow = memo(function ListRow({
     </div>
   )
 })
+
+/**
+ * Drag source for every file: images and sprite sheets can be dropped on the
+ * viewport and on inspector image fields. The drag image is a small chip
+ * with the file's picture (or icon) and name.
+ */
+function startDrag(event: DragEvent, node: FileNode) {
+  if (node.kind !== 'file') {
+    event.preventDefault()
+    return
+  }
+  setAssetDrag(event.dataTransfer, { path: node.path })
+  const chip = document.createElement('div')
+  chip.style.cssText =
+    'position:fixed;top:-1000px;left:-1000px;display:flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 4px;' +
+    'border-radius:6px;border:1px solid var(--color-line-strong);background:var(--color-overlay);color:var(--color-fg);' +
+    'font:12px/16px var(--font-sans);white-space:nowrap;max-width:240px;overflow:hidden;pointer-events:none'
+  const source = (event.currentTarget as HTMLElement).querySelector('canvas')
+  if (source && source.width > 0) {
+    const art = document.createElement('canvas')
+    art.width = 40
+    art.height = 40
+    art.style.cssText = 'width:20px;height:20px;border-radius:3px;image-rendering:pixelated'
+    const ctx = art.getContext('2d')
+    if (ctx) {
+      ctx.imageSmoothingEnabled = false
+      ctx.drawImage(source, 0, 0, 40, 40)
+    }
+    chip.append(art)
+  } else chip.style.paddingLeft = '10px'
+  const label = document.createElement('span')
+  label.textContent = node.name
+  label.style.cssText = 'overflow:hidden;text-overflow:ellipsis'
+  chip.append(label)
+  document.body.append(chip)
+  event.dataTransfer.setDragImage(chip, 14, 14)
+  setTimeout(() => chip.remove(), 0)
+}
 
 function optionId(path: string) {
   return `asset-${path}`
@@ -189,6 +250,7 @@ export function FileView({
       if (event.button === 0 || event.button === 2) latest.current.onSelect(path)
     },
     open: (node: FileNode) => latest.current.onOpen(node),
+    dragStart: startDrag,
   }))
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -292,6 +354,7 @@ export function FileView({
                     open={node.path === openPath}
                     onPointerDown={stable.pointerDown}
                     onOpen={stable.open}
+                    onDragStart={stable.dragStart}
                   />
                 )
               }
@@ -308,6 +371,7 @@ export function FileView({
                   open={node.path === openPath}
                   onPointerDown={stable.pointerDown}
                   onOpen={stable.open}
+                    onDragStart={stable.dragStart}
                 />
               ))
             })

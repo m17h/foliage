@@ -57,6 +57,11 @@ describe('untrusted Engine RPC', () => {
     ['game.input', { steps: [{ keys: ['notacode'], ms: 10 }] }],
     ['game.input', { steps: [{ ms: 5000 }, { ms: 5000 }, { ms: 5000 }, { ms: 1 }] }],
     ['game.input', { steps: [{ look: { dx: Infinity, dy: 0 }, ms: 10 }] }],
+    ['game.input', { steps: [{ actions: { Jump: true }, ms: 10 }] }],
+    ['game.input', { steps: [{ actions: { throttle: 2 }, ms: 10 }] }],
+    ['game.input', { steps: [{ actions: { move: [0, 1, 0] }, ms: 10 }] }],
+    ['game.input', { steps: [{ actions: { jump: 'yes' }, ms: 10 }] }],
+    ['game.input', { steps: [{ actions: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`a${i}`, true])), ms: 10 }] }],
     ['game.viewRect', { x: 1 }],
     ['__proto__', {}],
   ])('rejects malformed params for %s without editing', async (method, params) => {
@@ -121,6 +126,8 @@ describe('play mode RPC', () => {
   it('reports clear errors when the game is not running', async () => {
     expect(await call('game.viewRect', {})).toEqual({ id: expect.any(Number), ok: false, error: 'The game is not running. Start it with play_game first.' })
     expect(await call('game.input', { steps: [{ ms: 10 }] })).toMatchObject({ ok: false, error: expect.stringContaining('play_game') })
+    // Valid action steps pass validation (and then fail only because nothing is playing).
+    expect(await call('game.input', { steps: [{ actions: { move: [0, 1], jump: true, throttle: -0.5 }, ms: 10 }] })).toMatchObject({ ok: false, error: expect.stringContaining('play_game') })
     expect(await call('game.stop', {})).toMatchObject({ ok: true, result: { status: 'stopped', wasRunning: false } })
     expect(await call('game.state', { entities: false })).toMatchObject({ ok: true, result: { status: 'stopped', snapshot: null, console: [] } })
   })

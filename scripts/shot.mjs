@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * Builds the app into an isolated output folder, launches it, saves a
- * screenshot of the window and exits. Safe to run from several terminals at
+ * screenshot of the window and exits. The build includes the renderer's
+ * automation hooks (window.__age: the stores, and others; see
+ * src/renderer/src/lib/dev-hooks.ts). Safe to run from several terminals at
  * once as long as each run uses its own --name.
  *
  *   node scripts/shot.mjs --name shell
@@ -12,6 +14,8 @@
  *   --name <id>        run id; output goes to .shots/<id>.png (default "shot")
  *   --project <dir>    project folder to open before capturing
  *   --sample           create (once) and open a sample project in .shots/sample-project
+ *   --template <id>    with --project: create the project from this template (starter-3d,
+ *                      starter-2d, empty) when the folder does not exist yet
  *   --delay <ms>       wait after load before capturing (default 2500)
  *   --size <WxH>       window content size (default 1600x980)
  *   --eval <js>        JavaScript to run in the page before the delay; its value (awaited)
@@ -55,7 +59,8 @@ mkdirSync(shotsDir, { recursive: true })
 
 if (!flag('no-build')) {
   const cli = join(root, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js')
-  await run(process.execPath, [cli, 'build', '--outDir', outDir, '--logLevel', 'warn'])
+  // With the renderer's automation hooks (window.__age...), which normal production builds leave out.
+  await run(process.execPath, [cli, 'build', '--outDir', outDir, '--logLevel', 'warn'], { VITE_AGE_DEV_HOOKS: '1' })
 }
 
 let project = option('project', '')
@@ -73,7 +78,8 @@ const env = {
   AGE_USER_DATA: userData,
   AGE_EVAL: option('eval', ''),
   AGE_OPEN_PROJECT: project ? resolve(project) : '',
-  AGE_CREATE_SAMPLE: flag('sample') && !existsSync(join(project, 'agentic.project.json')) ? '1' : '',
+  AGE_CREATE_SAMPLE: (flag('sample') || option('template', '')) && !existsSync(join(project, 'agentic.project.json')) ? '1' : '',
+  AGE_TEMPLATE: option('template', ''),
 }
 
 await run(electron, [join(outDir, 'main', 'index.js')], env)

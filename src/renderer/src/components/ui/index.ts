@@ -44,6 +44,8 @@ export { SearchList } from './SearchList'
 export type { SearchListItem, SearchListProps } from './SearchList'
 export { Textarea } from './Textarea'
 export type { TextareaProps } from './Textarea'
+export { InlineText } from './InlineText'
+export type { InlineTextProps } from './InlineText'
 
 // Inspector fields
 export { NumberField } from './NumberField'

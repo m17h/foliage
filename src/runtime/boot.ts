@@ -7,9 +7,11 @@
  *
  * The mode and start scene come from the page URL (`?mode=play|inspect&scene=<path>`).
  */
+import { CONTROLS_FILE } from '@shared/controls'
 import type { GameBootOptions, GameMode } from '@shared/play'
 import { buildRegistry } from './behaviors'
-import { GameRuntime } from './game'
+import { loadControls } from './controls'
+import { GameRuntime, projectUrl } from './game'
 import { errorParts, forwardConsole, Host } from './host'
 import { initPhysics } from './physics/world'
 
@@ -32,8 +34,15 @@ export async function boot(options: GameBootOptions): Promise<void> {
     host.error(problem.message, undefined, problem.behavior ? { behavior: problem.behavior } : undefined)
   }
   for (const note of registry.notes) console.warn(`[game] ${note.message}`)
+  // The editor answers "ready" with the controls it has (they may be newer than the saved file);
+  // keep them until the runtime exists.
+  const early: { controls?: unknown } = {}
+  const stopEarlyListener = mode === 'play' ? host.listen((message) => {
+    if (message.type === 'set-controls') early.controls = message.controls
+  }) : () => {}
   host.post({ type: 'ready', mode, behaviors: registry.infos })
   if (mode === 'inspect') return
+  const controls = loadControls(projectUrl(CONTROLS_FILE))
 
   forwardConsole(host)
   let fatalReported = false
@@ -53,6 +62,8 @@ export async function boot(options: GameBootOptions): Promise<void> {
     await initPhysics()
     runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError })
     window.__game = runtime
+    stopEarlyListener()
+    if (early.controls !== undefined) runtime.applyHostControls(early.controls)
     window.addEventListener('error', (event) => {
       runtime.report(event.error ?? event.message, { hook: 'uncaught' })
     })
@@ -65,6 +76,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
     return
   }
 
+  runtime.useControlsFile(await controls)
   await runtime.runEntry(options.entry)
   const scene = query.get('scene') || options.mainScene
   try {

@@ -12,6 +12,10 @@ import { bridge } from '@/lib/bridge'
 import { editorStore, type BottomTab, type PanelId, type TransformTool } from '@/store/editor'
 import { playStore } from '@/store/play'
 import type { PlayStartResult } from '@/store/play'
+import { controlsStore, selectCanRedoControls, selectCanUndoControls } from '@/store/controls'
+import { boardsStore, selectCanRedoBoard, selectCanUndoBoard } from '@/store/boards'
+import { deleteBoardSelection, duplicateBoardSelection, hasBoardSelection } from '@/panels/board/actions'
+import { sheetEditorHandle } from '@/panels/sprites/editor-store'
 import { projectStore } from '@/store/project'
 import { sceneStore, selectCanRedo, selectCanUndo } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
@@ -20,7 +24,7 @@ import { shellStore } from './shell-store'
 
 export const FOCUS_AGENT_EVENT = 'age:focus-agent-input'
 
-export type CommandCategory = 'File' | 'Edit' | 'Tools' | 'View' | 'Play' | 'Panels' | 'Agent' | 'Help'
+export type CommandCategory = 'File' | 'Edit' | 'Tools' | 'View' | 'Play' | 'Screens' | 'Panels' | 'Agent' | 'Help'
 
 export interface Command {
   label: string
@@ -44,6 +48,64 @@ export function hasEditor(): boolean {
 }
 
 const hasSelection = () => scene().selection.length > 0
+
+/** Some selected entity is a sprite (arrange commands). */
+const hasSpriteSelection = () => {
+  const { doc, selection } = scene()
+  return !!doc && viewportInFront() && selection.some((id) => doc.entities.find((e) => e.id === id)?.components.sprite)
+}
+
+/** The Controls screen covers the scene: undo/redo act on the controls and scene tools are unavailable. */
+export const controlsScreenOpen = () => shellStore.getState().screen === 'controls'
+/** The Plan screen covers the scene: undo/redo and the Edit commands act on the open board. */
+export const planScreenOpen = () => shellStore.getState().screen === 'plan'
+/** The sprite sheet editor covers the scene: undo/redo act on the open sheet. */
+const spritesScreenOpen = () => shellStore.getState().screen === 'sprites'
+/** Some full-size screen covers the scene editor. */
+const worldCovered = () => shellStore.getState().screen !== 'world'
+/** The viewport is in front and not showing the game: viewport tools and view commands have something to act on. */
+const viewportInFront = () => !worldCovered() && notPlaying()
+
+interface UndoTarget {
+  canUndo: boolean
+  canRedo: boolean
+  undo(): void
+  redo(): void
+}
+
+/** What Undo / Redo act on: the screen in front (board, controls, sprite sheet), otherwise the scene. */
+function undoTarget(): UndoTarget {
+  if (planScreenOpen()) {
+    const boards = boardsStore.getState()
+    return { canUndo: selectCanUndoBoard(boards), canRedo: selectCanRedoBoard(boards), undo: boards.undo, redo: boards.redo }
+  }
+  if (controlsScreenOpen()) {
+    const controls = controlsStore.getState()
+    return { canUndo: selectCanUndoControls(controls), canRedo: selectCanRedoControls(controls), undo: controls.undo, redo: controls.redo }
+  }
+  if (spritesScreenOpen()) {
+    const sheet = sheetEditorHandle.current
+    return { canUndo: !!sheet?.canUndo, canRedo: !!sheet?.canRedo, undo: () => sheet?.undo(), redo: () => sheet?.redo() }
+  }
+  const doc = scene()
+  return { canUndo: selectCanUndo(doc), canRedo: selectCanRedo(doc), undo: doc.undo, redo: doc.redo }
+}
+
+/** Opens the Controls screen, optionally with one action selected. */
+export function openControls(actionId?: string | null): void {
+  shellStore.getState().setScreen('controls', actionId ?? null)
+}
+
+function toggleControls() {
+  const shell = shellStore.getState()
+  shell.setScreen(shell.screen === 'controls' ? 'world' : 'controls')
+}
+
+/** Shows the Plan screen, or returns to the world when it is already in front. */
+function togglePlan() {
+  const shell = shellStore.getState()
+  shell.setScreen(shell.screen === 'plan' ? 'world' : 'plan')
+}
 
 function setTool(tool: TransformTool) {
   editor().setTool(tool)
@@ -178,8 +240,8 @@ export const COMMANDS = {
     keys: ['Mod+Z'],
     editor: true,
     repeat: true,
-    enabled: () => selectCanUndo(scene()),
-    run: () => scene().undo(),
+    enabled: () => undoTarget().canUndo,
+    run: () => undoTarget().undo(),
   },
   'edit.redo': {
     label: 'Redo',
@@ -187,53 +249,58 @@ export const COMMANDS = {
     keys: ['Mod+Shift+Z', 'Mod+Y'],
     editor: true,
     repeat: true,
-    enabled: () => selectCanRedo(scene()),
-    run: () => scene().redo(),
+    enabled: () => undoTarget().canRedo,
+    run: () => undoTarget().redo(),
   },
+  // Duplicate / Delete / Deselect act on the scene in the world and on the board on the Plan screen.
   'edit.duplicate': {
     label: 'Duplicate',
     category: 'Edit',
     keys: ['Mod+D'],
     editor: true,
-    enabled: hasSelection,
-    run: () => scene().duplicateSelection(),
+    enabled: () => (planScreenOpen() ? hasBoardSelection() : !worldCovered() && hasSelection()),
+    run: () => (planScreenOpen() ? duplicateBoardSelection() : scene().duplicateSelection()),
   },
   'edit.delete': {
     label: 'Delete',
     category: 'Edit',
     keys: DELETE_KEYS,
     editor: true,
-    enabled: hasSelection,
-    run: () => scene().deleteSelection(),
+    enabled: () => (planScreenOpen() ? hasBoardSelection() : !worldCovered() && hasSelection()),
+    run: () => (planScreenOpen() ? deleteBoardSelection() : scene().deleteSelection()),
   },
   'edit.deselect': {
     label: 'Deselect All',
     category: 'Edit',
     keys: ['Escape'],
     editor: true,
-    enabled: hasSelection,
-    run: () => scene().clearSelection(),
+    enabled: () => (planScreenOpen() ? hasBoardSelection() : !worldCovered() && hasSelection()),
+    run: () => (planScreenOpen() ? boardsStore.getState().select([]) : scene().clearSelection()),
   },
 
   // --- Tools
-  // Viewport tools have nothing to act on while the game covers the viewport.
-  'tool.select': { label: 'Select', category: 'Tools', keys: ['Q'], editor: true, enabled: notPlaying, run: () => setTool('select') },
-  'tool.move': { label: 'Move', category: 'Tools', keys: ['W'], editor: true, enabled: notPlaying, run: () => setTool('move') },
-  'tool.rotate': { label: 'Rotate', category: 'Tools', keys: ['E'], editor: true, enabled: notPlaying, run: () => setTool('rotate') },
-  'tool.scale': { label: 'Scale', category: 'Tools', keys: ['R'], editor: true, enabled: notPlaying, run: () => setTool('scale') },
+  // Viewport tools have nothing to act on while the game or a screen covers the viewport.
+  'tool.select': { label: 'Select', category: 'Tools', keys: ['Q'], editor: true, enabled: viewportInFront, run: () => setTool('select') },
+  'tool.move': { label: 'Move', category: 'Tools', keys: ['W'], editor: true, enabled: viewportInFront, run: () => setTool('move') },
+  'tool.rotate': { label: 'Rotate', category: 'Tools', keys: ['E'], editor: true, enabled: viewportInFront, run: () => setTool('rotate') },
+  'tool.scale': { label: 'Scale', category: 'Tools', keys: ['R'], editor: true, enabled: viewportInFront, run: () => setTool('scale') },
   'tool.toggleSpace': {
     label: 'Toggle World / Local Space',
     category: 'Tools',
     keys: ['X'],
     editor: true,
-    enabled: notPlaying,
+    enabled: viewportInFront,
     run: () => editor().toggleSpace(),
   },
   'tool.toggleSnap': {
     label: 'Toggle Snapping',
     category: 'Tools',
     editor: true,
-    run: () => editor().setSnapEnabled(!editor().snapEnabled),
+    // The 2D view has its own snapping (pixel grid, objects).
+    run: () =>
+      editor().viewMode === '2d'
+        ? editor().setSnap2d({ snap2dEnabled: !editor().snap2dEnabled })
+        : editor().setSnapEnabled(!editor().snapEnabled),
   },
 
   // --- View
@@ -242,14 +309,14 @@ export const COMMANDS = {
     category: 'View',
     keys: ['F'],
     editor: true,
-    enabled: notPlaying,
+    enabled: viewportInFront,
     run: frameSelection,
   },
   'view.resetCamera': {
     label: 'Reset Camera',
     category: 'View',
     editor: true,
-    enabled: notPlaying,
+    enabled: viewportInFront,
     run: () => getViewportHandle()?.resetView(),
   },
   'view.toggleGrid': {
@@ -257,15 +324,65 @@ export const COMMANDS = {
     category: 'View',
     keys: ['G'],
     editor: true,
-    enabled: notPlaying,
+    enabled: viewportInFront,
     run: () => editor().setShowGrid(!editor().showGrid),
   },
   'view.toggleProjection': {
     label: 'Toggle Perspective / Orthographic',
     category: 'View',
     editor: true,
-    enabled: notPlaying,
+    enabled: viewportInFront,
     run: () => editor().setProjection(editor().projection === 'perspective' ? 'orthographic' : 'perspective'),
+  },
+  'view.toggle2d': {
+    label: 'Toggle 2D / 3D View',
+    category: 'View',
+    keys: ['2'],
+    editor: true,
+    enabled: viewportInFront,
+    run: () => editor().setViewMode(editor().viewMode === '2d' ? '3d' : '2d'),
+  },
+  'view.zoomActualSize': {
+    label: 'Zoom to 100%',
+    category: 'View',
+    keys: ['Shift+1'],
+    editor: true,
+    enabled: () => viewportInFront() && editor().viewMode === '2d',
+    run: () => getViewportHandle()?.zoomToActualSize(),
+  },
+
+  // --- Arrange (sprite draw order within a layer)
+  'arrange.forward': {
+    label: 'Bring Forward',
+    category: 'Edit',
+    keys: ['Mod+]'],
+    editor: true,
+    enabled: hasSpriteSelection,
+    run: () => getViewportHandle()?.arrange('forward'),
+  },
+  'arrange.backward': {
+    label: 'Send Backward',
+    category: 'Edit',
+    keys: ['Mod+['],
+    editor: true,
+    enabled: hasSpriteSelection,
+    run: () => getViewportHandle()?.arrange('backward'),
+  },
+  'arrange.front': {
+    label: 'Bring to Front',
+    category: 'Edit',
+    keys: ['Mod+Shift+]'],
+    editor: true,
+    enabled: hasSpriteSelection,
+    run: () => getViewportHandle()?.arrange('front'),
+  },
+  'arrange.back': {
+    label: 'Send to Back',
+    category: 'Edit',
+    keys: ['Mod+Shift+['],
+    editor: true,
+    enabled: hasSpriteSelection,
+    run: () => getViewportHandle()?.arrange('back'),
   },
   'view.resetLayout': {
     label: 'Reset Panel Layout',
@@ -364,6 +481,30 @@ export const COMMANDS = {
     global: true,
     run: () => toggleBottomTab('console'),
   },
+  // Full-size screens (see screens.tsx).
+  'view.world': {
+    label: 'World',
+    category: 'Screens',
+    editor: true,
+    global: true,
+    run: () => shellStore.getState().setScreen('world'),
+  },
+  'view.plan': {
+    label: 'Plan',
+    category: 'Screens',
+    keys: ['Mod+B'],
+    editor: true,
+    global: true,
+    run: togglePlan,
+  },
+  'view.controls': {
+    label: 'Controls',
+    category: 'Screens',
+    keys: ['Mod+6'],
+    editor: true,
+    global: true,
+    run: toggleControls,
+  },
   /** Opens the console without toggling (menus, status bar, "Show console" actions). */
   'panel.console.show': {
     label: 'Show Console',
@@ -403,9 +544,30 @@ export function shortcutOf(id: CommandId): string | undefined {
   return getCommand(id).keys?.[0]
 }
 
+/** Commands that act on the scene in the viewport; unavailable while a full-size screen covers it. */
+const SCENE_COMMANDS = new Set<CommandId>([
+  'tool.select',
+  'tool.move',
+  'tool.rotate',
+  'tool.scale',
+  'tool.toggleSpace',
+  'tool.toggleSnap',
+  'view.frameSelection',
+  'view.resetCamera',
+  'view.toggleGrid',
+  'view.toggleProjection',
+  'view.toggle2d',
+  'view.zoomActualSize',
+  'arrange.forward',
+  'arrange.backward',
+  'arrange.front',
+  'arrange.back',
+])
+
 export function canRun(id: CommandId): boolean {
   const command = getCommand(id)
   if (command.editor && !hasEditor()) return false
+  if (SCENE_COMMANDS.has(id) && worldCovered()) return false
   return command.enabled ? command.enabled() : true
 }
 

@@ -1,0 +1,135 @@
+{
+  "format": "agentic.board",
+  "version": 1,
+  "title": "Game plan",
+  "description": "What this starter game does, and ideas for what to build next. Cards marked Built are already in the game. Select an idea and choose Build with AI to make it real.",
+  "cards": [
+    {
+      "id": "run-and-jump",
+      "title": "Run and jump around",
+      "text": "The player runs with WASD or the left stick and jumps with Space. Running follows the camera's direction.",
+      "status": "built",
+      "kind": "system",
+      "section": "in-the-game",
+      "note": "PlayerController behavior on the Player.",
+      "links": [
+        "behavior:PlayerController",
+        "entity:player"
+      ]
+    },
+    {
+      "id": "camera",
+      "title": "Camera follows the player",
+      "text": "Move the mouse to look around, scroll to zoom. The camera moves closer when a wall is in the way.",
+      "status": "built",
+      "kind": "system",
+      "section": "in-the-game",
+      "note": "FollowCamera behavior on the Main Camera.",
+      "links": [
+        "behavior:FollowCamera",
+        "entity:main-camera"
+      ]
+    },
+    {
+      "id": "collect-rings",
+      "title": "Collect the glowing rings",
+      "text": "Five rings float around the level. Touching one picks it up.",
+      "status": "built",
+      "kind": "quest",
+      "section": "in-the-game",
+      "note": "Collectible behavior on each ring, grouped under Rings.",
+      "links": [
+        "behavior:Collectible",
+        "entity:rings"
+      ]
+    },
+    {
+      "id": "win",
+      "title": "Win when every ring is found",
+      "text": "The count shows in the corner; a message appears when the last ring is collected.",
+      "status": "built",
+      "kind": "story",
+      "section": "in-the-game",
+      "note": "ScoreDisplay behavior on the Game object.",
+      "links": [
+        "behavior:ScoreDisplay",
+        "entity:game"
+      ]
+    },
+    {
+      "id": "race-the-clock",
+      "title": "Race against the clock",
+      "text": "A countdown starts with the level. Find every ring before it runs out, or start again.",
+      "status": "idea",
+      "kind": "system",
+      "section": "ideas"
+    },
+    {
+      "id": "bigger-level",
+      "title": "A bigger level",
+      "text": "Moving platforms and a few rings that are hard to reach, so every jump matters.",
+      "status": "idea",
+      "kind": "place",
+      "section": "ideas"
+    }
+  ],
+  "arrows": [
+    {
+      "from": "run-and-jump",
+      "to": "collect-rings"
+    },
+    {
+      "from": "collect-rings",
+      "to": "win"
+    },
+    {
+      "from": "win",
+      "to": "race-the-clock",
+      "label": "for more challenge"
+    },
+    {
+      "from": "win",
+      "to": "bigger-level",
+      "label": "for more to explore"
+    }
+  ],
+  "sections": [
+    {
+      "id": "in-the-game",
+      "title": "In the game now"
+    },
+    {
+      "id": "ideas",
+      "title": "Ideas for next"
+    }
+  ],
+  "layout": {
+    "direction": "right",
+    "cards": {
+      "run-and-jump": [
+        0,
+        0
+      ],
+      "collect-rings": [
+        304,
+        0
+      ],
+      "win": [
+        608,
+        0
+      ],
+      "camera": [
+        0,
+        160
+      ],
+      "race-the-clock": [
+        304,
+        384
+      ],
+      "bigger-level": [
+        608,
+        384
+      ]
+    }
+  }
+}

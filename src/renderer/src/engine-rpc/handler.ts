@@ -4,6 +4,7 @@
  * they render immediately, autosave, and land in the user's undo history.
  */
 import {
+  ACTION_ID_PATTERN,
   GAME_INPUT_LIMITS,
   KEY_CODE_PATTERN,
   type EngineRpcMethods,
@@ -26,6 +27,7 @@ import { bridge } from '@/lib/bridge'
 import { sceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
 import { gameState, gameViewRect, listBehaviors, playGame, sendGameInput, stopGame } from '@/play/agent'
+import { boardHandlers, boardSchemas } from './board-handlers'
 
 type Handlers = {
   [M in RendererEngineRpcMethod]: (
@@ -193,9 +195,15 @@ const handlers: Handlers = {
   'game.state': (params) => gameState(params),
   'game.input': (params) => sendGameInput(params),
   'game.viewRect': () => gameViewRect(),
+  ...boardHandlers,
 }
 
+const axis = z.number().finite().min(-1).max(1)
+const actionValue = z.union([z.boolean(), axis, z.tuple([axis, axis])])
 const inputStep = z.strictObject({
+  actions: z.record(z.string().regex(ACTION_ID_PATTERN), actionValue)
+    .refine((actions) => Object.keys(actions).length <= GAME_INPUT_LIMITS.maxActions, `At most ${GAME_INPUT_LIMITS.maxActions} actions per step.`)
+    .optional(),
   keys: z.array(z.string().regex(KEY_CODE_PATTERN)).max(GAME_INPUT_LIMITS.maxKeys).optional(),
   look: z.strictObject({
     dx: z.number().finite().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook),
@@ -252,6 +260,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       }),
       'game.input': z.strictObject({ steps: inputSteps, consoleLimit: z.number().int().min(0).max(200).optional() }),
       'game.viewRect': z.strictObject({}),
+      ...boardSchemas,
     } satisfies Record<RendererEngineRpcMethod, z.ZodType>
     if (!Object.hasOwn(schemas, request.method)) throw new Error(`Unknown engine method "${request.method}".`)
     const method = request.method as RendererEngineRpcMethod

@@ -1,0 +1,30 @@
+{
+  "format": "agentic.sprite",
+  "version": 1,
+  "image": "gem.png",
+  "pixelsPerUnit": 16,
+  "filter": "pixel",
+  "pivot": [
+    0.5,
+    0.5
+  ],
+  "frames": {
+    "type": "grid",
+    "frameWidth": 12,
+    "frameHeight": 12
+  },
+  "animations": {
+    "spin": {
+      "frames": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "fps": 9,
+      "loop": true
+    }
+  }
+}

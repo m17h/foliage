@@ -4,6 +4,9 @@
  *   - when selected: camera frustums, point-light range spheres, spot cones and
  *     directional light rays
  *
+ * In the flat 2D view every camera also shows the area the player will see
+ * as a rectangle (for the viewport's aspect, which is what Play uses).
+ *
  * Helpers live in their own group (not under the entity transforms) so entity
  * scale never distorts them; their world placement is copied from the synced
  * entity objects after each scene sync.
@@ -23,7 +26,8 @@ import {
 } from 'three'
 import type { CameraComponent, LightComponent } from '@shared/scene'
 import type { CameraController } from './cameraController'
-import { LAYER_HELPERS } from './constants'
+import { pixelPerfectFit } from '@runtime/render/sprites'
+import { LAYER_HELPERS, RENDER_ORDER_HELPERS } from './constants'
 import { IconAtlas, type IconKind } from './icons'
 import type { SceneSync } from './sceneSync'
 
@@ -40,6 +44,9 @@ interface HelperEntry {
   shapeScreenPx: number
   visible: boolean
   tint: string
+  /** Flat view: the camera's visible area. */
+  frame: LineSegments<BufferGeometry, LineBasicMaterial> | null
+  frameKey: string
 }
 
 const LIGHT_HELPER_COLOR = '#f2d27a'
@@ -50,6 +57,29 @@ const _pos = new Vector3()
 const _quat = new Quaternion()
 const _scale = new Vector3()
 const _ndc = new Vector3()
+const _twist = new Quaternion()
+
+/**
+ * Half size of what a camera sees on the plane z = 0 for a viewport aspect:
+ * the orthographic size, or the perspective frustum at the camera's height
+ * above the plane (null when it looks away from it).
+ */
+export function cameraViewArea(camera: CameraComponent, cameraZ: number, aspect: number): { halfWidth: number; halfHeight: number } | null {
+  let halfHeight: number
+  if (camera.projection === 'orthographic') halfHeight = camera.orthoSize
+  else {
+    if (!(cameraZ > camera.near)) return null
+    halfHeight = Math.tan(MathUtils.degToRad(camera.fov / 2)) * cameraZ
+  }
+  return { halfWidth: halfHeight * aspect, halfHeight }
+}
+
+/** Rotation of `q` around world Z only (its twist), for flat-view placement. */
+export function twistAroundZ(q: Quaternion, out: Quaternion): Quaternion {
+  out.set(0, 0, q.z, q.w)
+  const length = Math.hypot(out.z, out.w)
+  return length < 1e-9 ? out.identity() : out.set(0, 0, out.z / length, out.w / length)
+}
 
 function circle(points: number[], radius: number, plane: 'xy' | 'xz' | 'yz', z = 0, segments = 96): void {
   for (let i = 0; i < segments; i++) {
@@ -151,6 +181,11 @@ export class HelperLayer {
   private hovered: string | null = null
   /** Capture mode renders icons unselected and hides selection-only helpers. */
   private captureMode = false
+  /** Flat view camera frames, for this viewport aspect (0 = off). */
+  private frameAspect = 0
+  private frameWidth = 0
+  private frameHeight = 0
+  private lastScene: SceneSync | null = null
 
   constructor() {
     this.group.name = 'EditorHelpers'
@@ -158,6 +193,7 @@ export class HelperLayer {
 
   /** Rebuilds helpers to match the synced scene. Call after every scene sync or selection change. */
   sync(scene: SceneSync, selected: readonly string[], hovered: string | null): void {
+    this.lastScene = scene
     this.selected = new Set(selected)
     this.hovered = hovered
     const alive = new Set<string>()
@@ -167,7 +203,7 @@ export class HelperLayer {
       let kind: IconKind | null = null
       if (components.camera) kind = 'camera'
       else if (components.light) kind = components.light.kind
-      else if (!components.mesh) kind = 'empty'
+      else if (!components.mesh && !components.sprite) kind = 'empty'
       if (!kind) continue
       alive.add(view.id)
 
@@ -220,7 +256,7 @@ export class HelperLayer {
           })
           const shape = new LineSegments(geometry, material)
           shape.layers.set(LAYER_HELPERS)
-          shape.renderOrder = 9
+          shape.renderOrder = RENDER_ORDER_HELPERS + 9
           shape.frustumCulled = false
           entry.shape = shape
           entry.shapeScreenPx = components.light?.kind === 'directional' ? 16 : 0
@@ -231,6 +267,7 @@ export class HelperLayer {
         entry.shape.position.copy(_pos)
         entry.shape.quaternion.copy(_quat)
       }
+      this.updateFrame(entry, components.camera ?? null)
     }
 
     for (const [id, entry] of this.entries) {
@@ -239,6 +276,73 @@ export class HelperLayer {
       this.entries.delete(id)
     }
     this.applyStyles()
+  }
+
+  /**
+   * Shows camera frames in the flat view for a game view of `width` x `height`
+   * device pixels (the viewport, where Play runs), or hides them (null).
+   */
+  setCameraFrames(view: { width: number; height: number } | null): void {
+    const width = view ? Math.max(1, view.width) : 0
+    const height = view ? Math.max(1, view.height) : 0
+    if (width === this.frameWidth && height === this.frameHeight) return
+    this.frameWidth = width
+    this.frameHeight = height
+    this.frameAspect = view ? width / height : 0
+    if (this.lastScene) this.sync(this.lastScene, [...this.selected], this.hovered)
+  }
+
+  private frameLines(halfWidth: number, halfHeight: number, opacity: number): LineSegments<BufferGeometry, LineBasicMaterial> {
+    const points: number[] = []
+    rect(points, halfWidth, halfHeight, 0)
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new Float32BufferAttribute(points, 3))
+    const material = new LineBasicMaterial({
+      color: CAMERA_HELPER_COLOR,
+      transparent: true,
+      opacity,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    })
+    const lines = new LineSegments(geometry, material)
+    lines.layers.set(LAYER_HELPERS)
+    lines.renderOrder = RENDER_ORDER_HELPERS + 8
+    lines.frustumCulled = false
+    return lines
+  }
+
+  /**
+   * Flat view camera frame: the guaranteed area (2 × orthoSize high) and, for
+   * pixel-perfect cameras, more faintly, what the game shows at the
+   * viewport's current size (whole-pixel zoom shows a bit more).
+   */
+  private updateFrame(entry: HelperEntry, camera: CameraComponent | null): void {
+    const area = camera && this.frameAspect > 0 ? cameraViewArea(camera, _pos.z, this.frameAspect) : null
+    const fit =
+      area && camera?.projection === 'orthographic' && camera.pixelPerfect
+        ? pixelPerfectFit(this.frameWidth, this.frameHeight, camera.orthoSize, camera.pixelsPerUnit)
+        : null
+    const outer = fit && (fit.halfHeight > area!.halfHeight + 1e-9 || fit.halfWidth > area!.halfWidth + 1e-9) ? fit : null
+    const key = area ? `${area.halfWidth}:${area.halfHeight}:${outer ? `${outer.halfWidth}:${outer.halfHeight}` : ''}` : ''
+    if (key !== entry.frameKey) {
+      entry.frameKey = key
+      this.disposeFrame(entry)
+      if (area) {
+        const frame = this.frameLines(area.halfWidth, area.halfHeight, 0.55)
+        if (outer) {
+          const margin = this.frameLines(outer.halfWidth, outer.halfHeight, 0.22)
+          margin.name = 'pixelPerfectArea'
+          frame.add(margin)
+        }
+        entry.frame = frame
+        this.group.add(frame)
+      }
+    }
+    if (entry.frame) {
+      entry.frame.position.set(_pos.x, _pos.y, 0)
+      entry.frame.quaternion.copy(twistAroundZ(_quat, _twist))
+    }
   }
 
   setHighlight(selected: readonly string[], hovered: string | null): void {
@@ -266,7 +370,13 @@ export class HelperLayer {
       const base = entry.kind === 'empty' ? 0.7 : 0.94
       entry.material.opacity = hovered || selected ? 1 : base
       entry.icon.visible = entry.visible
-      if (entry.shape) entry.shape.visible = entry.visible && selected
+      if (entry.shape) entry.shape.visible = entry.visible && selected && this.frameAspect === 0
+      if (entry.frame) {
+        entry.frame.visible = entry.visible && !this.captureMode
+        entry.frame.material.opacity = selected || hovered ? 0.95 : 0.55
+        const margin = entry.frame.children[0] as LineSegments<BufferGeometry, LineBasicMaterial> | undefined
+        if (margin) margin.material.opacity = selected || hovered ? 0.4 : 0.22
+      }
     }
   }
 
@@ -280,7 +390,7 @@ export class HelperLayer {
     })
     const icon = new Sprite(material)
     icon.layers.set(LAYER_HELPERS)
-    icon.renderOrder = 10
+    icon.renderOrder = RENDER_ORDER_HELPERS + 10
     icon.userData.entityId = id
     this.group.add(icon)
     return {
@@ -294,6 +404,8 @@ export class HelperLayer {
       shapeScreenPx: 0,
       visible: true,
       tint: '#ffffff',
+      frame: null,
+      frameKey: '',
     }
   }
 
@@ -305,6 +417,19 @@ export class HelperLayer {
       entry.shape.geometry.dispose()
       entry.shape.material.dispose()
     }
+    this.disposeFrame(entry)
+  }
+
+  private disposeFrame(entry: HelperEntry): void {
+    const frame = entry.frame
+    if (!frame) return
+    entry.frame = null
+    frame.removeFromParent()
+    frame.traverse((object) => {
+      const lines = object as LineSegments<BufferGeometry, LineBasicMaterial>
+      lines.geometry?.dispose()
+      lines.material?.dispose()
+    })
   }
 
   /** Keeps icons (and directional rays) at a constant pixel size. Call when the camera changes. */

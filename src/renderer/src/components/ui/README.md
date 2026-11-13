@@ -26,6 +26,8 @@ Mount once at the root: `<TooltipProvider>` (wrap the app) and `<Toaster />`.
   actions={[{ value: 'new', label: 'Create…', icon: Sparkles }]} selected={v} header={note} empty="Nothing here" aria-label="Behaviors" autoFocus maxHeight={280} />
   // searchable, keyboard-driven list for popovers (Up/Down/Enter); `actions` stay pinned below the list
 <Textarea minRows={2} maxRows={8} bare />
+<InlineText value={name} onCommit={rename} placeholder="Add a description" required autoEdit onEditingChange aria-label="Name" className="text-sm" />
+  // text that becomes a field on click / Enter / F2; Enter or blur saves, Esc reverts. Has 4px side padding: offset with -ml-1 to align
 
 <NumberField value={v} onChange={live} onCommit={commit} onScrubStart={begin} onScrubEnd={end}
   min max step={0.1} scrubStep precision={3} label="X" labelClassName="text-axis-x" unit="°" mixed size="sm|md" />

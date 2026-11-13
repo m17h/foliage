@@ -9,13 +9,15 @@ import {
   FileText,
   FileVolume,
   Folder,
+  GalleryThumbnails,
   Settings2,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { FileNode } from '@shared/project'
 import { SCENE_FILE_SUFFIX } from '@shared/scene'
+import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
 
-export type FileKind = 'folder' | 'scene' | 'image' | 'model' | 'audio' | 'code' | 'json' | 'config' | 'markdown' | 'other'
+export type FileKind = 'folder' | 'scene' | 'sprite' | 'image' | 'model' | 'audio' | 'code' | 'json' | 'config' | 'markdown' | 'other'
 
 export interface FileKindInfo {
   icon: LucideIcon
@@ -29,6 +31,7 @@ export interface FileKindInfo {
 export const KIND_INFO: Record<FileKind, FileKindInfo> = {
   folder: { icon: Folder, tone: 'text-fg-muted', well: 'bg-raised', label: 'Folder' },
   scene: { icon: Clapperboard, tone: 'text-accent-hover', well: 'bg-accent-soft', label: 'Scene' },
+  sprite: { icon: GalleryThumbnails, tone: 'text-success', well: 'bg-success-soft', label: 'Sprite sheet' },
   image: { icon: FileImage, tone: 'text-success', well: 'bg-success-soft', label: 'Image' },
   model: { icon: Box, tone: 'text-warning', well: 'bg-warning-soft', label: '3D model' },
   audio: { icon: FileVolume, tone: 'text-danger', well: 'bg-danger-soft', label: 'Audio' },
@@ -54,8 +57,23 @@ register('markdown', 'md mdx txt rst')
 export function fileKind(node: FileNode): FileKind {
   if (node.kind === 'directory') return 'folder'
   if (node.name.toLowerCase().endsWith(SCENE_FILE_SUFFIX)) return 'scene'
+  if (isSpriteSheetPath(node.name)) return 'sprite'
   const ext = node.ext || (node.name.startsWith('.') ? node.name.slice(1).toLowerCase() : '')
   return BY_EXT[ext] ?? 'other'
+}
+
+/**
+ * Files a sprite can show: images the game can load (PNG, JPEG, WebP, GIF)
+ * and sprite sheets. Other image formats (PSD, SVG...) are listed as images
+ * but cannot be put on a sprite.
+ */
+export function isSpriteSource(path: string): boolean {
+  return isSpriteSheetPath(path) || isImagePath(path)
+}
+
+/** Files that get a picture thumbnail in the browser instead of an icon. */
+export function hasThumbnail(node: Pick<FileNode, 'kind' | 'path'>): boolean {
+  return node.kind === 'file' && isSpriteSource(node.path)
 }
 
 export function formatSize(bytes: number): string {

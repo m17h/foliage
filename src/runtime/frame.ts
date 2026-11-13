@@ -7,7 +7,8 @@
  *   3. 0..5 fixed steps: fixedUpdate -> physics -> collision hooks
  *      (game code sees the simulation state)
  *   4. show interpolated poses of physics bodies (smooth at any refresh rate)
- *   5. timers, update, lateUpdate (game code sees what will be drawn)
+ *   5. timers, update, sprite animations, lateUpdate (game code sees what
+ *      will be drawn)
  *   6. the caller renders
  */
 import type { FramePlan, GameClock } from './clock'
@@ -42,6 +43,7 @@ export function runFrame(parts: FrameParts, plan: FramePlan, stop: () => boolean
   physics.showInterpolated(clock.alpha)
   timers.advance(clock.elapsed)
   world.update(plan.delta)
+  world.animateSprites(plan.delta)
   world.lateUpdate(plan.delta)
   input.endFrame()
   return !stop()

@@ -4,7 +4,7 @@
  * routes input, and renders on demand (no perpetual loop: a frame is only
  * scheduled when something changed or the camera is still easing).
  *
- * Bindings (also listed in the final report for the shell's hints):
+ * Bindings, 3D view (also listed in the final report for the shell's hints):
  *   LMB click                select (Shift / Ctrl / Cmd toggles), empty space clears
  *   LMB drag                 marquee select (Shift / Ctrl / Cmd adds)
  *   LMB drag on gizmo        transform (Ctrl / Cmd toggles snapping, Esc cancels)
@@ -13,29 +13,56 @@
  *   MMB / Shift+RMB / Shift+Alt+LMB drag   pan
  *   Wheel / pinch            zoom toward the cursor;  Ctrl+Alt+LMB drag  zoom
  *   RMB + W A S D Q E        fly (Shift = faster, wheel = fly speed)
+ *
+ * Flat 2D view (the scene's view mode is `2d`): no orbit and no fly.
+ *   LMB click / drag         select / marquee, as in 3D
+ *   LMB drag on an object    move it (and the rest of the selection) in the plane
+ *   Alt+LMB drag             marquee select, also when starting on an object
+ *   LMB drag on gizmo        2D move / rotate / scale
+ *     while moving: snapping to the grid and to other objects' edges and centers
+ *     (guides show alignments), Ctrl / Cmd inverts snapping, Shift locks the axis
+ *   MMB / RMB / Space+LMB drag   pan
+ *   Wheel / pinch            zoom toward the cursor
+ *   RMB click                context menu (arrange, frame, duplicate, delete)
+ *   Arrow keys               nudge the selection one pixel (Shift: one grid cell)
+ *
+ * Dropping an image or sprite sheet from the Assets panel creates a sprite
+ * entity where it lands (Alt: replaces the image of the sprite under the cursor).
  */
-import { Box3, Quaternion, Scene, Sphere, Vector2, Vector3, type Mesh } from 'three'
-import type { SceneDoc, Transform } from '@shared/scene'
-import { findEntity, topLevelOnly, updateEntity } from '@shared/scene-ops'
-import { editorStore, type EditorState } from '@/store/editor'
+import { Box3, Group, Plane, Quaternion, Ray, Scene, Sphere, Vector2, Vector3, type Mesh } from 'three'
+import { SpriteComponentSchema, type SceneDoc, type SpriteComponent, type Transform } from '@shared/scene'
+import { addEntity, createEntity, descendantsOf, findEntity, topLevelOnly, updateEntity } from '@shared/scene-ops'
+import { DEFAULT_PIXELS_PER_UNIT } from '@shared/sprite'
+import { setSpritePixelSnap, SpriteView } from '@runtime/render/sprites'
+import { toast } from '@/components/ui'
+import { clearAssetDrag, getAssetDrag, hasAssetDrag, peekAssetDrag } from '@/lib/asset-drag'
+import { bridge } from '@/lib/bridge'
+import { projectFileUrl } from '@/lib/project-files'
+import { editorStore, type EditorState, type ViewMode } from '@/store/editor'
+import { projectStore } from '@/store/project'
 import { sceneStore, type SceneState } from '@/store/scene'
+import { arrange, type ArrangeDirection, type ArrangeItem } from '../arrange'
 import type { ViewportCapture, ViewportHandle } from '../handle'
 import { RenderBackend } from './backend'
 import { captureView } from './capture'
 import { CameraController, type CameraPose } from './cameraController'
 import { LAYER_HELPERS, LAYER_SCENE } from './constants'
+import { flatDropPosition, isSpriteAssetPath, spriteNameFromPath, surfaceDropPosition, type DropLayout } from './drop'
+import { FlatMove, offsetTransforms, type FlatConstraint } from './flatMove'
 import { GIZMO_SIZE_PX, TransformGizmo, type HandleId } from './gizmo'
-import { GizmoDrag, dragEntity, type SnapSettings } from './gizmoDrag'
+import { GizmoDrag, dragEntity, type DragEntity, type SnapSettings } from './gizmoDrag'
 import { Grid } from './grid'
-import { HelperLayer } from './helpers'
+import { cameraViewArea, HelperLayer, twistAroundZ } from './helpers'
 import { vec3Equal } from './math'
 import { OrientationGizmo, type AxisDirection } from './orientationGizmo'
 import { OutlinePass, type ScissorRect } from './outline'
-import { Overlay } from './overlay'
+import { Overlay, type ScreenGuide } from './overlay'
 import { Picker } from './picking'
 import { SceneSync } from './sceneSync'
+import type { Box2, Guide, Snap2DOptions } from './snap2d'
+import { dominantPixelsPerUnit, gridWorldSize, zoomPercent } from './view2d'
 
-type DragKind = 'pending' | 'marquee' | 'orbit' | 'pan' | 'zoom' | 'rmb' | 'gizmo'
+type DragKind = 'pending' | 'pending-body' | 'marquee' | 'orbit' | 'pan' | 'zoom' | 'rmb' | 'gizmo' | 'flatmove'
 
 interface PointerDrag {
   kind: DragKind
@@ -48,9 +75,34 @@ interface PointerDrag {
   moved: boolean
   /** RMB drag became fly navigation (a fly key was pressed). */
   flying: boolean
+  /** Entity under the pointer at press (flat view direct drag). */
+  hitId: string | null
+  additive: boolean
+}
+
+interface FlatMoveState {
+  move: FlatMove
+  startWorld: Vector2
+  verb: string
+}
+
+interface NudgeState {
+  entities: DragEntity[]
+  dx: number
+  dy: number
+  keys: Set<string>
+  timer: number
+}
+
+interface DropPreview {
+  view: SpriteView
+  path: string | null
+  replaceId: string | null
 }
 
 const CLICK_SLOP_PX = 4
+/** Object snapping reach, CSS pixels. */
+const SNAP_PX = 6
 const FLY_KEYS: Record<string, [number, number, number]> = {
   KeyW: [0, 0, 1],
   KeyS: [0, 0, -1],
@@ -58,6 +110,12 @@ const FLY_KEYS: Record<string, [number, number, number]> = {
   KeyD: [1, 0, 0],
   KeyE: [0, 1, 0],
   KeyQ: [0, -1, 0],
+}
+const NUDGE_KEYS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, 1],
+  ArrowDown: [0, -1],
 }
 
 const DEFAULT_YAW = Math.PI / 4
@@ -72,14 +130,23 @@ const _q = new Quaternion()
 const _s = new Vector3()
 const _ndc = new Vector2()
 const _toCamera = new Vector3()
+const _ray = new Ray()
+const _ground = new Plane(new Vector3(0, 1, 0), 0)
 
-/** Editor camera per scene file, kept for the session (survives remounts). */
-const savedPoses = new Map<string, CameraPose>()
+/** Editor view per scene file of a project, kept for the session (survives remounts). Keyed by `viewKey`. */
+interface SavedView {
+  mode: ViewMode
+  projection: EditorState['projection']
+  poses: Partial<Record<ViewMode, CameraPose>>
+}
+const savedViews = new Map<string, SavedView>()
+/** Scene paths are project-relative and repeat across projects (scenes/main.scene.json). */
+const viewKey = (scenePath: string) => `${projectStore.getState().project?.path ?? ''}|${scenePath}`
 
 export class ViewportEngine implements ViewportHandle {
   private readonly backend: RenderBackend
   private readonly scene = new Scene()
-  private readonly sync = new SceneSync()
+  private readonly sync: SceneSync
   private readonly helpers = new HelperLayer()
   private readonly grid = new Grid()
   private readonly controller = new CameraController()
@@ -89,6 +156,7 @@ export class ViewportEngine implements ViewportHandle {
   private readonly overlay: Overlay
   private readonly picker: Picker
   private readonly highlightMeshes: Mesh[] = []
+  private readonly previewGroup = new Group()
 
   private disposed = false
   private rafId = 0
@@ -110,11 +178,29 @@ export class ViewportEngine implements ViewportHandle {
   private gizmoDrag: GizmoDrag | null = null
   private gizmoVerb = ''
   private modifierCtrl = false
+  private modifierShift = false
   private readonly flyKeys = new Set<string>()
 
-  // Camera memory per scene file
-  private currentPath: string | null = null
+  // Flat 2D view
+  private flat = false
+  private flatMove: FlatMoveState | null = null
+  private guides: Guide[] = []
+  private spaceDown = false
+  private nudge: NudgeState | null = null
+  /** Set while dispatching the 2D context menu event (other context menus are blocked). */
+  private openingMenu = false
+  private dropPreview: DropPreview | null = null
+  private ppuVersion = -1
+  private ppu = DEFAULT_PIXELS_PER_UNIT
+  /** Flat view framed everything while images were still loading: frame again once they are (until the user moves the view). */
+  private autoFit = false
+
+  // View memory per scene file
+  /** `viewKey` of the scene shown. */
+  private currentKey: string | null = null
   private hadDoc = false
+  private poses: Partial<Record<ViewMode, CameraPose>> = {}
+  private pendingViewRestore = false
 
   constructor(private readonly container: HTMLElement) {
     this.backend = new RenderBackend({
@@ -128,6 +214,10 @@ export class ViewportEngine implements ViewportHandle {
     const canvas = this.backend.canvas
     container.appendChild(canvas)
 
+    this.sync = new SceneSync({
+      url: (path) => projectFileUrl(path),
+      onAssetChange: () => this.onSpriteAssetChange(),
+    })
     this.overlay = new Overlay(container)
     this.orientation = new OrientationGizmo({
       snap: (dir) => this.snapView(dir),
@@ -141,7 +231,7 @@ export class ViewportEngine implements ViewportHandle {
     this.picker = new Picker(this.sync, this.helpers, this.controller)
 
     // Scene graph
-    this.scene.add(this.sync.root, this.sync.ambient, this.grid.mesh, this.helpers.group)
+    this.scene.add(this.sync.root, this.sync.ambient, this.grid.mesh, this.helpers.group, this.previewGroup)
     this.scene.environment = this.backend.environment
     this.scene.environmentIntensity = 0.32
     for (const camera of [this.controller.perspective, this.controller.orthographic]) {
@@ -152,6 +242,19 @@ export class ViewportEngine implements ViewportHandle {
     // Stores
     this.unsubscribers.push(sceneStore.subscribe((state, prev) => this.onSceneState(state, prev)))
     this.unsubscribers.push(editorStore.subscribe((state, prev) => this.onEditorState(state, prev)))
+    this.unsubscribers.push(
+      projectStore.subscribe((state, prev) => {
+        if (state.project?.path !== prev.project?.path) this.sync.spriteAssets.invalidateAll()
+      }),
+    )
+    if (typeof window !== 'undefined' && window.bridge) {
+      this.unsubscribers.push(
+        bridge.on('project:fileChanged', (event) => {
+          if (event.isDirectory) this.sync.spriteAssets.invalidateAll()
+          else this.sync.spriteAssets.invalidate(event.path)
+        }),
+      )
+    }
     const editor = editorStore.getState()
     this.controller.setProjection(editor.projection)
     this.grid.mesh.visible = editor.showGrid
@@ -167,7 +270,11 @@ export class ViewportEngine implements ViewportHandle {
     canvas.addEventListener('pointerleave', this.onPointerLeave)
     canvas.addEventListener('wheel', this.onWheel, { passive: false })
     canvas.addEventListener('dblclick', this.onDoubleClick)
-    canvas.addEventListener('contextmenu', this.onContextMenu)
+    container.addEventListener('contextmenu', this.onContextMenu, true)
+    container.addEventListener('dragenter', this.onDragOver)
+    container.addEventListener('dragover', this.onDragOver)
+    container.addEventListener('dragleave', this.onDragLeave)
+    container.addEventListener('drop', this.onDrop)
     window.addEventListener('keydown', this.onKeyDown, true)
     window.addEventListener('keyup', this.onKeyUp, true)
     window.addEventListener('blur', this.onWindowBlur)
@@ -186,7 +293,9 @@ export class ViewportEngine implements ViewportHandle {
     this.disposed = true
     cancelAnimationFrame(this.rafId)
     if (this.gizmoDrag) this.finishGizmoDrag(true)
-    this.rememberPose()
+    if (this.flatMove) this.finishFlatMove(true)
+    this.endNudge()
+    this.rememberView()
     for (const unsubscribe of this.unsubscribers) unsubscribe()
     this.resizeObserver.disconnect()
     this.dprQuery?.removeEventListener('change', this.onPixelRatioChange)
@@ -200,11 +309,16 @@ export class ViewportEngine implements ViewportHandle {
     canvas.removeEventListener('pointerleave', this.onPointerLeave)
     canvas.removeEventListener('wheel', this.onWheel)
     canvas.removeEventListener('dblclick', this.onDoubleClick)
-    canvas.removeEventListener('contextmenu', this.onContextMenu)
+    this.container.removeEventListener('contextmenu', this.onContextMenu, true)
+    this.container.removeEventListener('dragenter', this.onDragOver)
+    this.container.removeEventListener('dragover', this.onDragOver)
+    this.container.removeEventListener('dragleave', this.onDragLeave)
+    this.container.removeEventListener('drop', this.onDrop)
     window.removeEventListener('keydown', this.onKeyDown, true)
     window.removeEventListener('keyup', this.onKeyUp, true)
     window.removeEventListener('blur', this.onWindowBlur)
 
+    this.clearDropPreview()
     this.sync.dispose()
     this.helpers.dispose()
     this.grid.dispose()
@@ -220,11 +334,22 @@ export class ViewportEngine implements ViewportHandle {
     if (this.disposed) return
     const rect = this.container.getBoundingClientRect()
     this.backend.setSize(rect.width, rect.height)
+    this.controller.setBufferSize(this.backend.bufferWidth, this.backend.bufferHeight)
     this.controller.setAspect(this.backend.width, this.backend.height)
     this.picker.setSize(this.backend.width, this.backend.height)
     this.outline.setSize(this.backend.bufferWidth, this.backend.bufferHeight)
+    if (this.flat) this.helpers.setCameraFrames(this.gameViewSize())
     // Render synchronously so a resized canvas never shows a stretched frame.
     this.renderNow()
+  }
+
+  /** Device-pixel size of the game view when playing (Play covers this viewport). */
+  private gameViewSize(): { width: number; height: number } {
+    return { width: this.backend.bufferWidth, height: this.backend.bufferHeight }
+  }
+
+  private viewAspect(): number {
+    return this.backend.width / Math.max(1, this.backend.height)
   }
 
   private watchPixelRatio(): void {
@@ -244,7 +369,7 @@ export class ViewportEngine implements ViewportHandle {
     if (this.disposed) return
     let render = false
     if (!prev || state.doc !== prev.doc) {
-      this.applyDoc(state.doc, state.path)
+      this.applyDoc(state.doc, state.path, prev?.doc ?? null)
       render = true
     }
     if (!prev || state.selection !== prev.selection) {
@@ -255,53 +380,173 @@ export class ViewportEngine implements ViewportHandle {
     if (render) this.requestRender()
   }
 
-  private applyDoc(doc: SceneDoc | null, path: string | null): void {
-    // Remember the camera of the scene we are leaving.
-    if (path !== this.currentPath) {
-      this.rememberPose()
-      this.currentPath = path
+  private applyDoc(doc: SceneDoc | null, path: string | null, prevDoc: SceneDoc | null): void {
+    // Remember the view of the scene we are leaving.
+    const key = path ? viewKey(path) : null
+    if (key !== this.currentKey) {
+      this.rememberView()
+      this.currentKey = key
     }
     const changed = this.sync.sync(doc)
     if (changed) {
       this.helpers.sync(this.sync, sceneStore.getState().selection, this.hoveredId)
       this.sync.fitShadows()
       this.shadowsDirty = true
-      if (this.sync.contentBounds(_box)) _box.getBoundingSphere(this.controller.sceneSphere)
-      else this.controller.sceneSphere.set(_v.set(0, 0, 0), 10)
-      this.controller.apply()
+      this.updateSceneExtent()
       if (this.hoveredId && !this.sync.views.has(this.hoveredId)) this.setHovered(null)
     }
     const hasDoc = doc !== null
     if (hasDoc && (!this.hadDoc || this.pendingViewRestore)) {
       this.pendingViewRestore = false
-      const saved = path ? savedPoses.get(path) : undefined
-      if (saved) this.controller.setPose(saved, false)
-      else this.resetCamera(false)
+      const saved = key ? savedViews.get(key) : undefined
+      this.poses = saved ? { ...saved.poses } : {}
+      if (saved && saved.projection !== editorStore.getState().projection) editorStore.getState().setProjection(saved.projection)
+      const mode = saved?.mode ?? (doc!.mode === '2d' ? '2d' : '3d')
+      this.enterViewMode(mode, false)
+      editorStore.getState().setViewMode(mode)
+    } else if (doc && prevDoc && this.hadDoc && prevDoc.mode !== doc.mode) {
+      // The scene was switched between 2D and 3D (scene settings): follow it.
+      editorStore.getState().setViewMode(doc.mode === '2d' ? '2d' : '3d')
     }
     this.hadDoc = hasDoc
   }
 
-  private pendingViewRestore = false
+  /** Scene extent for clip planes and the flat view's pan limits. */
+  private updateSceneExtent(): void {
+    if (this.sync.contentBounds(_box)) {
+      _box.getBoundingSphere(this.controller.sceneSphere)
+      this.controller.contentBounds2D = { minX: _box.min.x, minY: _box.min.y, maxX: _box.max.x, maxY: _box.max.y }
+    } else {
+      this.controller.sceneSphere.set(_v.set(0, 0, 0), 10)
+      this.controller.contentBounds2D = null
+    }
+    this.controller.apply()
+  }
 
-  private rememberPose(): void {
-    if (this.currentPath && this.hadDoc) savedPoses.set(this.currentPath, this.controller.getPose())
+  private onSpriteAssetChange(): void {
+    if (this.disposed) return
+    this.sync.root.updateMatrixWorld(true)
+    this.sync.fitShadows()
+    this.shadowsDirty = true
+    this.updateSceneExtent()
+    if (this.autoFit && this.flat) this.resetCamera(false)
+    this.requestHover()
+    this.requestRender()
+  }
+
+  private rememberView(): void {
+    if (this.currentKey && this.hadDoc) {
+      const mode: ViewMode = this.flat ? '2d' : '3d'
+      savedViews.set(this.currentKey, {
+        mode,
+        projection: editorStore.getState().projection,
+        poses: { ...this.poses, [mode]: this.controller.getPose() },
+      })
+    }
     this.pendingViewRestore = true
+  }
+
+  /** Switches the camera between the 3D view and the flat 2D view, restoring the scene's pose for it. */
+  private enterViewMode(mode: ViewMode, keepCurrentPose: boolean): void {
+    const flat = mode === '2d'
+    const leaving = this.controller.getPose()
+    const fromFlat = this.flat && !flat && keepCurrentPose
+    if (flat !== this.flat && keepCurrentPose) this.poses[this.flat ? '2d' : '3d'] = leaving
+    if (this.gizmoDrag) this.finishGizmoDrag(false)
+    if (this.flatMove) this.finishFlatMove(false)
+    this.endNudge()
+    if (this.drag) this.endPointerDrag()
+    this.flat = flat
+    this.controller.setFlat(flat)
+    if (!flat) this.controller.setProjection(editorStore.getState().projection)
+    this.gizmo.flat = flat
+    this.orientation.element.style.display = flat ? 'none' : ''
+    this.helpers.setCameraFrames(flat ? this.gameViewSize() : null)
+    this.updateGridMode()
+    this.updateZoomBadge()
+    const pose = this.poses[mode]
+    if (pose) this.controller.setPose(pose, false)
+    else if (fromFlat) {
+      // First 3D look at a flat layout: a gentle three-quarter view of what the 2D view showed, to inspect depth.
+      this.controller.setPose({ target: leaving.target.clone(), yaw: 0.55, pitch: -0.32, distance: leaving.distance * 1.25 }, false)
+    } else this.resetCamera(false)
+    this.requestHover()
+    this.requestRender()
   }
 
   private onEditorState(state: EditorState, prev: EditorState): void {
     if (this.disposed) return
-    if (state.projection !== prev.projection) this.controller.setProjection(state.projection)
+    if (state.viewMode !== prev.viewMode && (state.viewMode === '2d') !== this.flat) this.enterViewMode(state.viewMode, true)
+    if (state.projection !== prev.projection && !this.flat) this.controller.setProjection(state.projection)
     if (state.showGrid !== prev.showGrid) this.grid.mesh.visible = state.showGrid
     if (state.tool !== prev.tool && this.gizmoDrag) this.finishGizmoDrag(false)
+    if (state.tool !== prev.tool && this.flatMove && !this.drag?.hitId) this.finishFlatMove(false)
+    if (state.grid2dSize !== prev.grid2dSize || state.grid2dUnit !== prev.grid2dUnit) {
+      this.updateGridMode()
+      this.updateZoomBadge()
+    }
     if (
       state.projection !== prev.projection ||
       state.showGrid !== prev.showGrid ||
       state.tool !== prev.tool ||
-      state.space !== prev.space
+      state.space !== prev.space ||
+      state.grid2dSize !== prev.grid2dSize ||
+      state.grid2dUnit !== prev.grid2dUnit
     ) {
       this.requestHover()
       this.requestRender()
     }
+  }
+
+  // --- flat view settings ---------------------------------------------------
+
+  /** Pixels per unit of the scene: the value most of its sprites use. */
+  private scenePixelsPerUnit(): number {
+    if (this.ppuVersion !== this.sync.version) {
+      this.ppuVersion = this.sync.version
+      this.ppu = dominantPixelsPerUnit(this.sync.spritePixelsPerUnit(), DEFAULT_PIXELS_PER_UNIT)
+    }
+    return this.ppu
+  }
+
+  /** 2D grid cell in world units. */
+  private gridCell(): number {
+    const { grid2dSize, grid2dUnit } = editorStore.getState()
+    return gridWorldSize(grid2dSize, grid2dUnit, this.scenePixelsPerUnit())
+  }
+
+  /** One image pixel in world units (the nudge step). */
+  private pixelSize(): number {
+    return 1 / this.scenePixelsPerUnit()
+  }
+
+  private updateGridMode(): void {
+    const unit = editorStore.getState().grid2dUnit
+    this.grid.setFlat(this.flat, this.gridCell(), unit === 'px' ? this.pixelSize() : 0)
+  }
+
+  private snap2dActive(): boolean {
+    return editorStore.getState().snap2dEnabled !== this.modifierCtrl
+  }
+
+  private flatSnapOptions(): Snap2DOptions | null {
+    if (!this.snap2dActive()) return null
+    const editor = editorStore.getState()
+    const wpp = this.controller.worldPerPixelAtTarget(this.controller.current, this.backend.height)
+    return {
+      grid: editor.snap2dGrid ? this.gridCell() : 0,
+      objects: editor.snap2dObjects,
+      threshold: SNAP_PX * wpp,
+    }
+  }
+
+  private updateZoomBadge(): void {
+    if (!this.flat) return this.overlay.hideBadge()
+    const wpp = this.controller.worldPerPixelAtTarget(this.controller.goal, this.backend.height)
+    const percent = zoomPercent(wpp, this.scenePixelsPerUnit())
+    const { grid2dSize, grid2dUnit } = editorStore.getState()
+    const zoom = percent >= 100 ? Math.round(percent) : percent >= 10 ? Math.round(percent) : Number(percent.toFixed(1))
+    this.overlay.showBadge(`${zoom}%  ·  grid ${grid2dSize} ${grid2dUnit}`)
   }
 
   // --- rendering ------------------------------------------------------------
@@ -350,15 +595,58 @@ export class ViewportEngine implements ViewportHandle {
     this.renderView(false)
   }
 
+  /** Frames rendered so far (scripted checks: the viewport must not render while idle). */
+  renderCount = 0
+
+  /** CSS-pixel position of a world point in the viewport (scripted checks). */
+  worldToScreen(x: number, y: number, z = 0): [number, number] {
+    _v.set(x, y, z).project(this.controller.camera)
+    return [(_v.x * 0.5 + 0.5) * this.backend.width, (-_v.y * 0.5 + 0.5) * this.backend.height]
+  }
+
+  /**
+   * Renders `frames` frames while panning and zooming, waiting for the GPU
+   * after each one; returns milliseconds per frame (scripted performance checks).
+   */
+  benchmark(frames = 60): { avg: number; p95: number; max: number } {
+    const gl = this.backend.renderer.getContext()
+    const pixel = new Uint8Array(4)
+    const times: number[] = []
+    const pose = this.controller.getPose()
+    for (let i = 0; i < frames; i++) {
+      this.controller.pan(Math.sin(i * 0.3) * 40, Math.cos(i * 0.2) * 25, this.backend.height)
+      this.controller.zoom(i % 20 < 10 ? 0.97 : 1.03, null)
+      this.controller.update(1)
+      const start = performance.now()
+      this.renderView(false)
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+      times.push(performance.now() - start)
+    }
+    this.controller.setPose(pose, false)
+    this.renderNow()
+    times.sort((a, b) => a - b)
+    const avg = times.reduce((a, b) => a + b, 0) / times.length
+    return { avg, p95: times[Math.floor(times.length * 0.95)] ?? avg, max: times[times.length - 1] ?? avg }
+  }
+
   private renderView(clean: boolean, pixelRatio = this.backend.pixelRatio): void {
+    this.renderCount++
     const renderer = this.backend.renderer
     const camera = this.controller.camera
     const viewHeight = this.backend.height
 
+    if (this.flat) this.updateGridMode()
     this.grid.update(camera, this.controller.current.distance, pixelRatio)
     this.helpers.setCaptureMode(clean)
     this.helpers.updateScreenSize(this.controller, viewHeight)
     const gizmoVisible = !clean && this.placeGizmo()
+    // Billboard sprites need current parent matrices, then face the camera.
+    if (this.sync.hasBillboards()) {
+      this.scene.updateMatrixWorld()
+      this.sync.faceCamera(camera)
+    }
+    // Pixel sprites land on whole device pixels in the flat view (as with the game's pixel-perfect camera).
+    setSpritePixelSnap(this.flat, renderer.domElement.width, renderer.domElement.height)
 
     if (this.shadowsDirty) {
       renderer.shadowMap.needsUpdate = true
@@ -375,9 +663,28 @@ export class ViewportEngine implements ViewportHandle {
     }
     if (gizmoVisible) {
       renderer.clearDepth()
-      renderer.render(this.gizmo.scene, camera)
+      this.backend.withDefaultSort(() => renderer.render(this.gizmo.scene, camera))
     }
-    if (!clean) this.orientation.draw(camera.quaternion)
+    if (!clean && !this.flat) this.orientation.draw(camera.quaternion)
+    if (!clean) this.drawGuides()
+    if (this.flat && !clean) this.updateZoomBadge()
+  }
+
+  private drawGuides(): void {
+    if (!this.guides.length || !this.flat) return this.overlay.hideGuides()
+    const camera = this.controller.camera
+    const w = this.backend.width
+    const h = this.backend.height
+    const toScreen = (x: number, y: number): [number, number] => {
+      _v.set(x, y, 0).project(camera)
+      return [(_v.x * 0.5 + 0.5) * w, (-_v.y * 0.5 + 0.5) * h]
+    }
+    const lines: ScreenGuide[] = this.guides.map((g) => {
+      const a = g.axis === 'x' ? toScreen(g.value, g.from) : toScreen(g.from, g.value)
+      const b = g.axis === 'x' ? toScreen(g.value, g.to) : toScreen(g.to, g.value)
+      return { x0: a[0], y0: a[1], x1: b[0], y1: b[1] }
+    })
+    this.overlay.showGuides(lines)
   }
 
   /** Screen rect (device px) covering highlighted meshes, null for full screen. */
@@ -440,7 +747,11 @@ export class ViewportEngine implements ViewportHandle {
     }
     this.gizmo.setMode(tool)
     view.group.matrixWorld.decompose(_v, _q, _s)
-    if (space === 'world' && tool !== 'scale') _q.identity()
+    if (this.flat) {
+      // In-plane axes only: the rotation around Z, or none in world space.
+      if (space === 'world' && tool !== 'scale') _q.identity()
+      else twistAroundZ(_q, _q)
+    } else if (space === 'world' && tool !== 'scale') _q.identity()
     const camera = this.controller.camera
     const scale = this.controller.worldPerPixelAt(_v, this.backend.height) * GIZMO_SIZE_PX
     this.toCamera(_v, _toCamera)
@@ -457,6 +768,14 @@ export class ViewportEngine implements ViewportHandle {
 
   private snapSettings(): SnapSettings {
     const editor = editorStore.getState()
+    if (this.flat) {
+      return {
+        enabled: this.snap2dActive(),
+        move: this.gridCell(),
+        rotate: editor.snapRotate,
+        scale: editor.snapScale,
+      }
+    }
     return {
       enabled: editor.snapEnabled !== this.modifierCtrl,
       move: editor.snapMove,
@@ -465,18 +784,16 @@ export class ViewportEngine implements ViewportHandle {
     }
   }
 
-  private startGizmoDrag(handle: HandleId, grabPoint: Vector3, x: number, y: number): boolean {
+  /** Drag entities for the current selection, primary first. */
+  private selectionDragEntities(): DragEntity[] {
     const store = sceneStore.getState()
     const doc = store.doc
     const primary = this.primaryView()
-    if (!doc || !primary) return false
-    const { tool, space } = editorStore.getState()
-    if (tool === 'select') return false
-
+    if (!doc || !primary) return []
     const ids = topLevelOnly(doc, store.selection)
     // Primary first: it defines the pivot and the displayed values.
-    const ordered = [primary.id, ...ids.filter((id) => id !== primary.id)]
-    const entities = []
+    const ordered = ids.includes(primary.id) ? [primary.id, ...ids.filter((id) => id !== primary.id)] : ids
+    const entities: DragEntity[] = []
     for (const id of ordered) {
       const view = this.sync.views.get(id)
       if (!view) continue
@@ -490,6 +807,28 @@ export class ViewportEngine implements ViewportHandle {
         ),
       )
     }
+    return entities
+  }
+
+  private startGizmoDrag(handle: HandleId, grabPoint: Vector3, x: number, y: number): boolean {
+    const store = sceneStore.getState()
+    const doc = store.doc
+    const primary = this.primaryView()
+    if (!doc || !primary) return false
+    const { tool, space } = editorStore.getState()
+    if (tool === 'select') return false
+
+    // Flat view, world-aligned move handles: 2D move with grid and object snapping.
+    if (this.flat && tool === 'move' && (handle === 'view' || this.gizmo.orientation.equals(_q.identity()))) {
+      const constraint: FlatConstraint = handle === 'x' ? 'x' : handle === 'y' ? 'y' : null
+      if (!this.startFlatMove(constraint, x, y)) return false
+      this.gizmo.active = handle
+      this.gizmo.hovered = null
+      this.gizmo.restyle()
+      return true
+    }
+
+    const entities = this.selectionDragEntities()
     if (entities.length === 0) return false
 
     this.gizmoDrag = new GizmoDrag(
@@ -504,6 +843,7 @@ export class ViewportEngine implements ViewportHandle {
         startY: y,
         viewWidth: this.backend.width,
         viewHeight: this.backend.height,
+        flat: this.flat,
       },
       entities,
       this.controller,
@@ -556,6 +896,174 @@ export class ViewportEngine implements ViewportHandle {
     this.requestRender()
   }
 
+  // --- flat view: moving ------------------------------------------------------
+
+  /** World XY point under a CSS-pixel position in the flat view. */
+  private flatPoint(x: number, y: number, out = new Vector2()): Vector2 {
+    const ray = this.picker.ray(x, y)
+    return out.set(ray.origin.x, ray.origin.y)
+  }
+
+  /** XY bounds of an entity subtree in the flat view; entities without visuals are a point at their position. */
+  private flatBounds(id: string): Box2 | null {
+    const view = this.sync.views.get(id)
+    if (!view) return null
+    const meshes = this.sync.collectMeshes(id)
+    if (meshes.length === 0) {
+      view.group.getWorldPosition(_v)
+      return { minX: _v.x, minY: _v.y, maxX: _v.x, maxY: _v.y }
+    }
+    _box.makeEmpty()
+    for (const mesh of meshes) {
+      const geometry = mesh.geometry
+      if (!geometry.boundingBox) geometry.computeBoundingBox()
+      _box2.copy(geometry.boundingBox!).applyMatrix4(mesh.matrixWorld)
+      _box.union(_box2)
+    }
+    return { minX: _box.min.x, minY: _box.min.y, maxX: _box.max.x, maxY: _box.max.y }
+  }
+
+  private startFlatMove(constraint: FlatConstraint, x: number, y: number): boolean {
+    const store = sceneStore.getState()
+    const doc = store.doc
+    const primary = this.primaryView()
+    if (!doc || !primary) return false
+    const entities = this.selectionDragEntities()
+    if (entities.length === 0) return false
+
+    // Everything that moves (with descendants), and its bounds.
+    const movingIds = new Set<string>()
+    let moving: Box2 | null = null
+    for (const entity of entities) {
+      movingIds.add(entity.id)
+      for (const d of descendantsOf(doc, entity.id)) movingIds.add(d)
+      const b = this.flatBounds(entity.id)
+      if (!b) continue
+      moving = moving
+        ? { minX: Math.min(moving.minX, b.minX), minY: Math.min(moving.minY, b.minY), maxX: Math.max(moving.maxX, b.maxX), maxY: Math.max(moving.maxY, b.maxY) }
+        : b
+    }
+    const pivotWorld = entities[0]!.startWorldPosition
+    moving ??= { minX: pivotWorld.x, minY: pivotWorld.y, maxX: pivotWorld.x, maxY: pivotWorld.y }
+
+    // Snap targets: visible objects near the view (far-away ones would only surprise).
+    const camera = this.controller.orthographic
+    const margin = (camera.right - camera.left) * 0.5
+    const view = {
+      minX: camera.position.x + camera.left - margin,
+      maxX: camera.position.x + camera.right + margin,
+      minY: camera.position.y + camera.bottom - margin,
+      maxY: camera.position.y + camera.top + margin,
+    }
+    const targets: Box2[] = []
+    for (const id of this.sync.views.keys()) {
+      if (movingIds.has(id) || !this.sync.isEffectivelyVisible(id)) continue
+      const b = this.flatBounds(id)
+      if (!b || b.maxX < view.minX || b.minX > view.maxX || b.maxY < view.minY || b.minY > view.maxY) continue
+      targets.push(b)
+    }
+
+    this.flatMove = {
+      move: new FlatMove(entities, moving, { x: pivotWorld.x, y: pivotWorld.y }, targets, constraint),
+      startWorld: this.flatPoint(x, y),
+      verb: entities.length === 1 ? `Move ${primary.entity.name}` : `Move ${entities.length} entities`,
+    }
+    store.beginGesture()
+    return true
+  }
+
+  private updateFlatMove(): void {
+    const state = this.flatMove
+    if (!state) return
+    const store = sceneStore.getState()
+    if (!store.gestureBase) {
+      this.finishFlatMove(false, false)
+      return
+    }
+    const point = this.flatPoint(this.pointerX, this.pointerY)
+    const result = state.move.update(point.x - state.startWorld.x, point.y - state.startWorld.y, this.flatSnapOptions(), this.modifierShift)
+    store.updateGesture((doc) => applyTransforms(doc, result.transforms))
+    this.guides = result.guides
+    this.overlay.showLabel(this.formatOffset(result.dx, result.dy), this.pointerX, this.pointerY)
+    this.requestRender()
+  }
+
+  private formatOffset(dx: number, dy: number): string {
+    const unit = editorStore.getState().grid2dUnit
+    const sign = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '')
+    if (unit === 'px') {
+      const ppu = this.scenePixelsPerUnit()
+      const px = (v: number) => {
+        const n = Math.round(v * ppu * 100) / 100
+        return `${sign(n)}${Math.abs(n)}`
+      }
+      return `${px(dx)}, ${px(dy)} px`
+    }
+    const m = (v: number) => `${sign(v)}${Math.abs(Number(v.toFixed(3)))}`
+    return `${m(dx)}, ${m(dy)} m`
+  }
+
+  private finishFlatMove(cancel: boolean, touchStore = true): void {
+    const state = this.flatMove
+    if (!state) return
+    this.flatMove = null
+    const store = sceneStore.getState()
+    if (touchStore && store.gestureBase) {
+      if (cancel) store.cancelGesture()
+      else store.endGesture(state.verb)
+    }
+    this.guides = []
+    this.overlay.hideGuides()
+    this.overlay.hideLabel()
+    if (this.gizmo.active) {
+      this.gizmo.active = null
+      this.gizmo.restyle()
+    }
+    if (this.drag?.kind === 'flatmove' || this.drag?.kind === 'gizmo') this.endPointerDrag()
+    this.hoverDirty = true
+    this.requestRender()
+  }
+
+  // --- flat view: nudging -------------------------------------------------------
+
+  private nudgeBy(dx: number, dy: number, key: string): void {
+    const store = sceneStore.getState()
+    if (!this.nudge) {
+      const entities = this.selectionDragEntities()
+      if (!entities.length) return
+      store.beginGesture()
+      this.nudge = { entities, dx: 0, dy: 0, keys: new Set(), timer: 0 }
+    }
+    const nudge = this.nudge
+    if (!store.gestureBase) {
+      this.nudge = null
+      return this.nudgeBy(dx, dy, key)
+    }
+    nudge.keys.add(key)
+    nudge.dx += dx
+    nudge.dy += dy
+    const transforms = offsetTransforms(nudge.entities, nudge.dx, nudge.dy, this.pixelSize())
+    store.updateGesture((doc) => applyTransforms(doc, transforms))
+    this.overlay.showLabel(this.formatOffset(nudge.dx, nudge.dy), this.pointerX, this.pointerY)
+    // Safety net when a key-up never arrives (focus moved away).
+    window.clearTimeout(nudge.timer)
+    nudge.timer = window.setTimeout(() => this.endNudge(), 1500)
+    this.requestRender()
+  }
+
+  private endNudge(): void {
+    const nudge = this.nudge
+    if (!nudge) return
+    this.nudge = null
+    window.clearTimeout(nudge.timer)
+    const store = sceneStore.getState()
+    if (store.gestureBase) {
+      const count = nudge.entities.length
+      store.endGesture(count === 1 ? `Nudge ${this.sync.views.get(nudge.entities[0]!.id)?.entity.name ?? 'entity'}` : `Nudge ${count} entities`)
+    }
+    this.overlay.hideLabel()
+  }
+
   // --- picking --------------------------------------------------------------
 
   private ndc(x: number, y: number): Vector2 {
@@ -573,9 +1081,9 @@ export class ViewportEngine implements ViewportHandle {
 
   private updateHover(): void {
     this.hoverDirty = false
-    if (this.drag || !this.pointerInside || this.gizmoDrag) {
+    if (this.drag || !this.pointerInside || this.gizmoDrag || this.flatMove) {
       this.setHoveredHandle(null)
-      this.setHovered(null)
+      if (!this.dropPreview?.replaceId) this.setHovered(null)
       return
     }
     this.placeGizmo()
@@ -604,7 +1112,7 @@ export class ViewportEngine implements ViewportHandle {
 
   // --- pointer input --------------------------------------------------------
 
-  private localPoint(e: PointerEvent | WheelEvent | MouseEvent): [number, number] {
+  private localPoint(e: PointerEvent | WheelEvent | MouseEvent | DragEvent): [number, number] {
     const rect = this.backend.canvas.getBoundingClientRect()
     return [e.clientX - rect.left, e.clientY - rect.top]
   }
@@ -619,19 +1127,40 @@ export class ViewportEngine implements ViewportHandle {
     const active = document.activeElement
     if (active instanceof HTMLElement && active !== canvas) active.blur()
     canvas.focus({ preventScroll: true })
+    this.endNudge()
 
     const [x, y] = this.localPoint(e)
     this.pointerX = x
     this.pointerY = y
     this.modifierCtrl = e.ctrlKey || e.metaKey
+    this.modifierShift = e.shiftKey
     let kind: DragKind | null = null
+    let hitId: string | null = null
 
-    if (e.button === 0) {
+    if (this.flat) {
+      if (e.button === 0) {
+        if (this.spaceDown) kind = 'pan'
+        // Alt: box-select even when the press lands on an object (big backgrounds would always be dragged).
+        else if (e.altKey) kind = 'pending'
+        else {
+          this.placeGizmo()
+          const handle = this.pickGizmo(x, y)
+          if (handle && this.startGizmoDrag(handle.id, handle.point, x, y)) kind = 'gizmo'
+          else {
+            hitId = this.pickEntity(x, y)?.id ?? null
+            kind = hitId ? 'pending-body' : 'pending'
+          }
+        }
+      } else if (e.button === 1 || e.button === 2) {
+        kind = 'pan'
+        if (e.button === 1) e.preventDefault()
+      }
+    } else if (e.button === 0) {
       if (e.altKey) kind = this.modifierCtrl ? 'zoom' : e.shiftKey ? 'pan' : 'orbit'
       else {
         this.placeGizmo()
         const handle = this.pickGizmo(x, y)
-        if (handle && this.startGizmoDrag(handle.id, handle.point, x, y)) kind = 'gizmo'
+        if (handle && this.startGizmoDrag(handle.id, handle.point, x, y)) kind = this.flatMove ? 'flatmove' : 'gizmo'
         else kind = 'pending'
       }
     } else if (e.button === 1) {
@@ -652,6 +1181,8 @@ export class ViewportEngine implements ViewportHandle {
       lastY: y,
       moved: false,
       flying: false,
+      hitId,
+      additive: e.shiftKey || e.ctrlKey || e.metaKey,
     }
     try {
       canvas.setPointerCapture(e.pointerId)
@@ -659,7 +1190,7 @@ export class ViewportEngine implements ViewportHandle {
       // Synthetic or already-released pointers cannot be captured; dragging still works inside the canvas.
     }
     this.setHoveredHandle(kind === 'gizmo' ? this.hoveredHandle : null)
-    if (kind !== 'gizmo' && kind !== 'pending') this.setHovered(null)
+    if (kind !== 'gizmo' && kind !== 'pending' && kind !== 'pending-body') this.setHovered(null)
     this.updateCursor()
   }
 
@@ -682,6 +1213,7 @@ export class ViewportEngine implements ViewportHandle {
     if (!drag.moved && Math.hypot(x - drag.startX, y - drag.startY) > CLICK_SLOP_PX) {
       drag.moved = true
       if (drag.kind === 'pending') drag.kind = 'marquee'
+      else if (drag.kind === 'pending-body') this.beginBodyDrag(drag)
       this.updateCursor()
     }
 
@@ -694,6 +1226,7 @@ export class ViewportEngine implements ViewportHandle {
         else this.controller.orbit(dx, dy)
         break
       case 'pan':
+        this.autoFit = false
         this.controller.pan(dx, dy, this.backend.height)
         break
       case 'zoom':
@@ -703,13 +1236,33 @@ export class ViewportEngine implements ViewportHandle {
         this.overlay.showMarquee(drag.startX, drag.startY, x, y)
         return
       case 'gizmo':
+      case 'flatmove':
         this.modifierCtrl = e.ctrlKey || e.metaKey
-        this.updateGizmoDrag()
+        this.modifierShift = e.shiftKey
+        if (this.flatMove) this.updateFlatMove()
+        else this.updateGizmoDrag()
         return
       case 'pending':
+      case 'pending-body':
         return
     }
     this.requestRender()
+  }
+
+  /** Flat view: the press on an object turned into a drag: select it if needed, then move the selection. */
+  private beginBodyDrag(drag: PointerDrag): void {
+    const id = drag.hitId
+    const store = sceneStore.getState()
+    if (!id || !store.doc) {
+      drag.kind = 'marquee'
+      return
+    }
+    if (!store.selection.includes(id)) store.select(id, drag.additive ? 'add' : 'replace')
+    if (this.startFlatMove(null, drag.startX, drag.startY)) {
+      drag.kind = 'flatmove'
+      this.setHovered(null)
+      this.updateFlatMove()
+    } else drag.kind = 'marquee'
   }
 
   private onPointerUp = (e: PointerEvent) => {
@@ -719,27 +1272,34 @@ export class ViewportEngine implements ViewportHandle {
     const additive = e.shiftKey || e.ctrlKey || e.metaKey
     switch (drag.kind) {
       case 'pending':
+      case 'pending-body':
         this.clickSelect(x, y, additive)
         break
       case 'marquee':
         this.marqueeSelect(drag.startX, drag.startY, x, y, additive)
         break
       case 'gizmo':
-        this.finishGizmoDrag(false)
+      case 'flatmove':
+        if (this.flatMove) this.finishFlatMove(false)
+        else this.finishGizmoDrag(false)
         break
     }
+    const menu = this.flat && drag.button === 2 && !drag.moved
     this.endPointerDrag()
+    if (menu) this.openContextMenu(e, x, y)
   }
 
   private onPointerCancel = (e: PointerEvent) => {
     if (!this.drag || e.pointerId !== this.drag.pointerId) return
-    if (this.drag.kind === 'gizmo') this.finishGizmoDrag(false)
+    if (this.flatMove) this.finishFlatMove(false)
+    else if (this.drag.kind === 'gizmo') this.finishGizmoDrag(false)
     this.endPointerDrag()
   }
 
   private onLostCapture = (e: PointerEvent) => {
     if (!this.drag || e.pointerId !== this.drag.pointerId) return
-    if (this.drag.kind === 'gizmo') this.finishGizmoDrag(false)
+    if (this.flatMove) this.finishFlatMove(false)
+    else if (this.drag.kind === 'gizmo') this.finishGizmoDrag(false)
     this.endPointerDrag()
   }
 
@@ -772,24 +1332,47 @@ export class ViewportEngine implements ViewportHandle {
     }
   }
 
-  private onContextMenu = (e: MouseEvent) => e.preventDefault()
+  /** Native context menus never open; the 2D view opens its own on a right click without drag. */
+  private onContextMenu = (e: MouseEvent) => {
+    if (this.openingMenu) return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
+  /** Right click in the flat view: select what is under the cursor, then let the React context menu open. */
+  private openContextMenu(e: PointerEvent, x: number, y: number): void {
+    const store = sceneStore.getState()
+    if (!store.doc) return
+    const hit = this.pickEntity(x, y)
+    if (hit && !store.selection.includes(hit.id)) store.select(hit.id, 'replace')
+    this.openingMenu = true
+    try {
+      this.backend.canvas.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY, button: 2 }),
+      )
+    } finally {
+      this.openingMenu = false
+    }
+  }
 
   private updateCursor(): void {
     const drag = this.drag
-    if (!drag) return this.setCursor('default')
+    if (!drag) return this.setCursor(this.spaceDown && this.flat ? 'grab' : 'default')
     switch (drag.kind) {
       case 'orbit':
         return this.setCursor(drag.moved ? 'grabbing' : 'grab')
       case 'rmb':
         return this.setCursor(drag.flying ? 'crosshair' : drag.moved ? 'grabbing' : 'default')
       case 'pan':
-        return this.setCursor('move')
+        return this.setCursor(this.flat ? 'grabbing' : 'move')
       case 'zoom':
         return this.setCursor('ns-resize')
       case 'marquee':
         return this.setCursor('crosshair')
       case 'gizmo':
         return this.setCursor('grabbing')
+      case 'flatmove':
+        return this.setCursor('move')
       default:
         return this.setCursor('default')
     }
@@ -797,7 +1380,8 @@ export class ViewportEngine implements ViewportHandle {
 
   private onWheel = (e: WheelEvent) => {
     e.preventDefault()
-    if (this.gizmoDrag) return
+    if (this.gizmoDrag || this.flatMove) return
+    this.autoFit = false
     const drag = this.drag
     if (drag && drag.kind === 'rmb') {
       // Fly speed while holding RMB.
@@ -861,15 +1445,33 @@ export class ViewportEngine implements ViewportHandle {
 
   // --- keyboard -------------------------------------------------------------
 
+  private keyboardTargetsViewport(e: KeyboardEvent): boolean {
+    const target = e.target
+    if (target === this.backend.canvas) return true
+    if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return false
+    return this.pointerInside && (target === document.body || target === document.documentElement)
+  }
+
   private onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Control' || e.key === 'Meta') {
-      if (this.gizmoDrag && !this.modifierCtrl) {
+      if ((this.gizmoDrag || this.flatMove) && !this.modifierCtrl) {
         this.modifierCtrl = true
-        this.updateGizmoDrag()
+        if (this.flatMove) this.updateFlatMove()
+        else this.updateGizmoDrag()
       }
       return
     }
+    if (e.key === 'Shift' && this.flatMove && !this.modifierShift) {
+      this.modifierShift = true
+      this.updateFlatMove()
+    }
     if (e.key === 'Escape') {
+      if (this.flatMove) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        this.finishFlatMove(true)
+        return
+      }
       if (this.gizmoDrag) {
         e.preventDefault()
         e.stopImmediatePropagation()
@@ -880,6 +1482,26 @@ export class ViewportEngine implements ViewportHandle {
         e.preventDefault()
         e.stopImmediatePropagation()
         this.endPointerDrag()
+        return
+      }
+    }
+    if (this.flat) {
+      if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey && this.keyboardTargetsViewport(e)) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        if (!this.spaceDown) {
+          this.spaceDown = true
+          this.updateCursor()
+        }
+        return
+      }
+      const nudge = NUDGE_KEYS[e.key]
+      if (nudge && !e.ctrlKey && !e.metaKey && !e.altKey && !this.drag && e.target === this.backend.canvas) {
+        if (sceneStore.getState().selection.length === 0) return
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        const step = e.shiftKey ? this.gridCell() : this.pixelSize()
+        this.nudgeBy(nudge[0] * step, nudge[1] * step, e.key)
         return
       }
     }
@@ -906,11 +1528,25 @@ export class ViewportEngine implements ViewportHandle {
 
   private onKeyUp = (e: KeyboardEvent) => {
     if (e.key === 'Control' || e.key === 'Meta') {
-      if (this.gizmoDrag && this.modifierCtrl) {
+      if ((this.gizmoDrag || this.flatMove) && this.modifierCtrl) {
         this.modifierCtrl = false
-        this.updateGizmoDrag()
+        if (this.flatMove) this.updateFlatMove()
+        else this.updateGizmoDrag()
       }
       return
+    }
+    if (e.key === 'Shift' && this.flatMove && this.modifierShift) {
+      this.modifierShift = false
+      this.updateFlatMove()
+    }
+    if (e.code === 'Space' && this.spaceDown) {
+      this.spaceDown = false
+      e.preventDefault()
+      this.updateCursor()
+    }
+    if (this.nudge && NUDGE_KEYS[e.key]) {
+      this.nudge.keys.delete(e.key)
+      if (this.nudge.keys.size === 0) this.endNudge()
     }
     if (e.key === 'Shift') this.controller.flyBoost = false
     if (this.flyKeys.delete(e.code)) {
@@ -925,7 +1561,11 @@ export class ViewportEngine implements ViewportHandle {
     this.flyKeys.clear()
     this.updateFlyInput()
     this.modifierCtrl = false
+    this.modifierShift = false
+    this.spaceDown = false
     if (this.gizmoDrag) this.finishGizmoDrag(false)
+    if (this.flatMove) this.finishFlatMove(false)
+    this.endNudge()
     this.endPointerDrag()
   }
 
@@ -939,9 +1579,123 @@ export class ViewportEngine implements ViewportHandle {
     }
   }
 
+  // --- drag and drop from the Assets panel ----------------------------------------
+
+  private onDragOver = (e: DragEvent) => {
+    if (!hasAssetDrag(e.dataTransfer) || !sceneStore.getState().doc) return
+    const payload = peekAssetDrag()
+    // Not an image or sprite sheet: not droppable here, quietly.
+    if (payload && !isSpriteAssetPath(payload.path)) return
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+    const [x, y] = this.localPoint(e)
+    this.pointerX = x
+    this.pointerY = y
+    this.pointerInside = true
+    this.updateDropPreview(payload?.path ?? null, x, y, e.altKey)
+  }
+
+  private onDragLeave = (e: DragEvent) => {
+    const next = e.relatedTarget
+    if (next instanceof Node && this.container.contains(next)) return
+    this.clearDropPreview()
+  }
+
+  private onDrop = (e: DragEvent) => {
+    if (!hasAssetDrag(e.dataTransfer)) return
+    e.preventDefault()
+    const payload = getAssetDrag(e.dataTransfer) ?? peekAssetDrag()
+    clearAssetDrag()
+    const [x, y] = this.localPoint(e)
+    const path = payload?.path ?? null
+    if (!path || !isSpriteAssetPath(path)) {
+      this.clearDropPreview()
+      return
+    }
+    this.updateDropPreview(path, x, y, e.altKey)
+    const preview = this.dropPreview
+    const store = sceneStore.getState()
+    if (preview?.replaceId) {
+      const target = store.doc && findEntity(store.doc, preview.replaceId)
+      const sprite = target?.components.sprite
+      if (target && sprite) {
+        store.commit(`Replace image of ${target.name}`, (doc) =>
+          updateEntity(doc, target.id, { components: { sprite: { ...sprite, image: path, frame: 0, animation: '' } } }),
+        )
+        store.select(target.id, 'replace')
+      }
+    } else if (preview) {
+      const position = preview.view.object.parent ? preview.view.object.parent.position.toArray() : [0, 0, 0]
+      const entity = createEntity('empty', {
+        name: spriteNameFromPath(path),
+        transform: { position: position.map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number], rotation: [0, 0, 0], scale: [1, 1, 1] },
+        components: { sprite: SpriteComponentSchema.parse({ image: path }) },
+      })
+      store.commit(`Add ${entity.name}`, (doc) => addEntity(doc, entity))
+      store.select(entity.id, 'replace')
+    }
+    this.clearDropPreview()
+    this.backend.canvas.focus({ preventScroll: true })
+  }
+
+  /** The live preview of a drop: a translucent sprite under the cursor, or the sprite whose image Alt replaces. */
+  private updateDropPreview(path: string | null, x: number, y: number, replace: boolean): void {
+    let preview = this.dropPreview
+    if (!preview || preview.path !== path) {
+      this.clearDropPreview()
+      const view = new SpriteView(this.sync.spriteAssets, { onChange: () => this.requestRender() })
+      const holder = new Group()
+      holder.add(view.object)
+      this.previewGroup.add(holder)
+      preview = { view, path, replaceId: null }
+      this.dropPreview = preview
+      view.apply(previewComponent(path ?? ''))
+    }
+    const holder = preview.view.object.parent!
+    // Alt over a sprite: replace its image (highlighted) instead of adding one.
+    const hit = replace ? this.pickEntity(x, y) : null
+    const target = hit && sceneStore.getState().doc ? findEntity(sceneStore.getState().doc!, hit.id) : undefined
+    preview.replaceId = target?.components.sprite ? target.id : null
+    holder.visible = preview.replaceId === null
+    this.setHovered(preview.replaceId)
+    if (holder.visible) {
+      const position = this.dropPosition(x, y, preview.view)
+      holder.position.set(position[0], position[1], position[2])
+      holder.updateMatrixWorld(true)
+    }
+    this.requestRender()
+  }
+
+  private dropPosition(x: number, y: number, view: SpriteView): [number, number, number] {
+    const layout: DropLayout | null = view.sheet ? view.layout : null
+    if (this.flat) {
+      const point = this.flatPoint(x, y)
+      const snap = this.snap2dActive() && editorStore.getState().snap2dGrid ? this.gridCell() : 0
+      return flatDropPosition(point.x, point.y, layout, snap)
+    }
+    const hit = this.pickEntity(x, y)
+    if (hit?.point) return surfaceDropPosition(hit.point, layout)
+    const ray = _ray.copy(this.picker.ray(x, y))
+    if (ray.intersectPlane(_ground, _v)) return surfaceDropPosition(_v, layout)
+    const at = this.controller.focalPointAt(this.ndc(x, y).x, this.ndc(x, y).y, _v)
+    return [at.x, at.y, at.z]
+  }
+
+  private clearDropPreview(): void {
+    const preview = this.dropPreview
+    if (!preview) return
+    this.dropPreview = null
+    const holder = preview.view.object.parent
+    preview.view.dispose()
+    holder?.removeFromParent()
+    if (preview.replaceId) this.setHovered(null)
+    this.requestRender()
+  }
+
   // --- view commands --------------------------------------------------------
 
   private snapView(dir: AxisDirection): void {
+    if (this.flat) return
     const goal = this.controller.goal
     const quarter = Math.PI / 2
     let yaw = goal.yaw
@@ -981,7 +1735,17 @@ export class ViewportEngine implements ViewportHandle {
   }
 
   private frameEntities(ids: readonly string[]): void {
+    this.autoFit = false
     _box.makeEmpty()
+    if (this.flat) {
+      for (const id of ids) {
+        const b = this.flatBounds(id)
+        if (b) _box.union(_box2.set(_v.set(b.minX, b.minY, 0), _v2.set(b.maxX, b.maxY, 0)))
+      }
+      if (_box.isEmpty()) return
+      this.frameFlatBox(_box, true)
+      return
+    }
     for (const id of ids) this.sync.expandByEntity(id, _box)
     if (_box.isEmpty()) return
     _box.getBoundingSphere(_sphere)
@@ -989,7 +1753,49 @@ export class ViewportEngine implements ViewportHandle {
     this.requestRender()
   }
 
+  private frameFlatBox(box: Box3, animate: boolean): void {
+    const width = box.max.x - box.min.x
+    const height = box.max.y - box.min.y
+    this.controller.frameFlat((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, Math.max(width, 0.5), Math.max(height, 0.5), animate)
+    this.requestRender()
+  }
+
+  /** Everything visible: content plus icons. */
+  private allBounds(box: Box3): Box3 {
+    box.makeEmpty()
+    this.sync.contentBounds(box)
+    this.helpers.forEachIcon((_id, position) => box.expandByPoint(position))
+    return box
+  }
+
+  /** Visible area of the scene's first enabled camera on the XY plane (what Play shows), if any. */
+  private mainCameraArea(): { x: number; y: number; width: number; height: number } | null {
+    for (const view of this.sync.views.values()) {
+      const camera = view.entity.components.camera
+      if (!camera || !this.sync.isEffectivelyVisible(view.id)) continue
+      view.group.getWorldPosition(_v)
+      const area = cameraViewArea(camera, _v.z, this.viewAspect())
+      if (area) return { x: _v.x, y: _v.y, width: area.halfWidth * 2, height: area.halfHeight * 2 }
+    }
+    return null
+  }
+
   private resetCamera(animate: boolean): void {
+    if (this.flat) {
+      // Frame what the player will see; without a camera, everything (again once images have loaded).
+      const area = this.mainCameraArea()
+      this.autoFit = false
+      if (area) {
+        this.controller.frameFlat(area.x, area.y, area.width, area.height, animate, 0.08)
+        this.requestRender()
+        return
+      }
+      this.allBounds(_box)
+      this.autoFit = this.sync.spritesLoading()
+      if (_box.isEmpty()) _box.setFromCenterAndSize(_v.set(0, 0, 0), _v2.set(10, 10, 0))
+      this.frameFlatBox(_box, animate)
+      return
+    }
     const target = new Vector3()
     let radius = 2
     if (this.sync.contentBounds(_box, { ignoreFlat: true })) {
@@ -1034,9 +1840,12 @@ export class ViewportEngine implements ViewportHandle {
       this.frameEntities(selection)
       return
     }
-    _box.makeEmpty()
-    this.sync.contentBounds(_box)
-    this.helpers.forEachIcon((_id, position) => _box.expandByPoint(position))
+    this.allBounds(_box)
+    if (this.flat) {
+      if (_box.isEmpty()) _box.setFromCenterAndSize(_v.set(0, 0, 0), _v2.set(10, 10, 0))
+      this.frameFlatBox(_box, true)
+      return
+    }
     if (_box.isEmpty()) _box.setFromCenterAndSize(_v.set(0, 0, 0), _v2.set(10, 10, 10))
     _box.getBoundingSphere(_sphere)
     this.controller.frame(_sphere, true)
@@ -1048,19 +1857,82 @@ export class ViewportEngine implements ViewportHandle {
     this.requestRender()
   }
 
+  zoomToActualSize(): void {
+    if (!this.flat) return
+    // 100%: one image pixel per CSS pixel. distance is proportional to world units per pixel.
+    const wppNow = this.controller.worldPerPixelAtTarget(this.controller.goal, this.backend.height)
+    const wppGoal = 1 / this.scenePixelsPerUnit()
+    this.controller.zoom(wppGoal / wppNow, null)
+    this.requestRender()
+  }
+
+  arrange(direction: ArrangeDirection): void {
+    const store = sceneStore.getState()
+    const doc = store.doc
+    if (!doc) return
+    const items: ArrangeItem[] = []
+    doc.entities.forEach((entity, index) => {
+      const view = this.sync.views.get(entity.id)
+      if (!view?.sprite || !entity.components.sprite || !this.sync.isEffectivelyVisible(entity.id)) return
+      const b = this.flatBounds(entity.id)
+      if (!b) return
+      view.group.getWorldPosition(_v)
+      items.push({ id: entity.id, z: _v.z, order: entity.components.sprite.order, index, ...b })
+    })
+    const selected = new Set(store.selection.filter((id) => findEntity(doc, id)?.components.sprite))
+    if (selected.size === 0) {
+      toast.info('Select a sprite to change its draw order')
+      return
+    }
+    const result = arrange(items, selected, direction)
+    if (result.orders.size === 0) {
+      if (result.blockedBy.length) {
+        const name = findEntity(doc, result.blockedBy[0]!)?.name ?? 'another sprite'
+        toast.info(`“${name}” is on a nearer layer`, { description: 'It has a higher Z. Lower its Z, or raise this sprite’s Z, to change which one is in front.' })
+      }
+      return
+    }
+    const labels: Record<ArrangeDirection, string> = {
+      forward: 'Bring Forward',
+      backward: 'Send Backward',
+      front: 'Bring to Front',
+      back: 'Send to Back',
+    }
+    store.commit(labels[direction], (current) => {
+      let next = current
+      for (const [id, order] of result.orders) {
+        const entity = findEntity(next, id)
+        const sprite = entity?.components.sprite
+        if (sprite) next = updateEntity(next, id, { components: { sprite: { ...sprite, order } } })
+      }
+      return next
+    })
+  }
+
   async capture(maxSize = 1280): Promise<ViewportCapture> {
     if (this.disposed || this.backend.contextLost) throw new Error('The viewport is not available.')
     // Make sure the view reflects the latest document even if no frame ran yet.
-    this.applyDoc(sceneStore.getState().doc, sceneStore.getState().path)
+    const state = sceneStore.getState()
+    this.applyDoc(state.doc, state.path, this.sync.doc)
     this.controller.apply()
     return captureView(this.backend, maxSize, {
-      render: (pixelRatio) => this.renderView(true, pixelRatio),
-      restore: () => this.renderNow(),
+      render: (pixelRatio) => {
+        this.controller.setBufferSize(this.backend.renderer.domElement.width, this.backend.renderer.domElement.height)
+        this.renderView(true, pixelRatio)
+      },
+      restore: () => {
+        this.controller.setBufferSize(this.backend.bufferWidth, this.backend.bufferHeight)
+        this.renderNow()
+      },
     })
   }
 }
 
 // --- helpers ------------------------------------------------------------------
+
+function previewComponent(path: string): SpriteComponent {
+  return SpriteComponentSchema.parse({ image: path, opacity: 0.75 })
+}
 
 function applyTransforms(doc: SceneDoc, transforms: Map<string, Partial<Transform>>): SceneDoc {
   let next = doc
@@ -1091,4 +1963,3 @@ function axisColor(handle: HandleId): string {
 function formatSpeed(speed: number): string {
   return `${speed < 1 ? speed.toFixed(2) : speed < 10 ? speed.toFixed(1) : Math.round(speed)} m/s`
 }
-

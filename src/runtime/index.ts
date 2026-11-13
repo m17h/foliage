@@ -10,6 +10,9 @@
  */
 export { defineBehavior, defineGame } from './behaviors'
 export type {
+  ActionKind,
+  ActionName,
+  AmountAction,
   Behavior,
   BehaviorApi,
   BehaviorConfig,
@@ -17,16 +20,20 @@ export type {
   BehaviorHooks,
   Body,
   BodyKind,
+  ButtonAction,
   Character,
   CharacterOptions,
   Collider,
   ColliderShape,
+  DirectionAction,
   Entity,
   EntitySpec,
   Events,
   Game,
+  GamepadLayout,
   GameSetup,
   Input,
+  InputDevice,
   ParamSpecInput,
   ParamSpecs,
   ParamValue,
@@ -34,7 +41,11 @@ export type {
   Physics,
   QueryOptions,
   RaycastHit,
+  SceneMode,
   SpawnOptions,
+  Sprite,
+  SpriteBillboard,
+  SpritePlayOptions,
   Time,
 } from './api'
 export type { BehaviorInfo, ParamSpec } from '@shared/behavior'

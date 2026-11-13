@@ -37,6 +37,8 @@ export interface DragSetup {
   startY: number
   viewWidth: number
   viewHeight: number
+  /** Flat 2D view: uniform scale only scales X and Y (depth stays as it is). */
+  flat?: boolean
 }
 
 export interface SnapSettings {
@@ -403,12 +405,15 @@ export class GizmoDrag {
       const start = entity.start.scale
       let f = factor
       if (step > 0) {
-        const largest = Math.max(Math.abs(start[0]), Math.abs(start[1]), Math.abs(start[2]))
+        const largest = this.setup.flat
+          ? Math.max(Math.abs(start[0]), Math.abs(start[1]))
+          : Math.max(Math.abs(start[0]), Math.abs(start[1]), Math.abs(start[2]))
         if (largest > 0) f = Math.max(step, snapTo(largest * factor, step)) / largest
       }
       if (index === 0) shown = f
+      const fz = this.setup.flat ? 1 : f
       transforms.set(entity.id, {
-        scale: cleanVec3(keep(start[0] * f), keep(start[1] * f), keep(start[2] * f)),
+        scale: cleanVec3(keep(start[0] * f), keep(start[1] * f), keep(start[2] * fz)),
       })
     })
     return { transforms, label: `× ${fmt(shown, 3)}`, arc: null, stretch: [shown, shown, shown] }

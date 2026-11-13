@@ -1,22 +1,65 @@
-/** Transient shell UI state: which shell-owned dialogs are open. */
+/** Transient shell UI state: which shell-owned dialogs and views are open. */
 import { create } from 'zustand'
+
+/**
+ * Full-size screens of the editor. `world` is the scene editor (hierarchy,
+ * viewport, inspector); every other screen covers it, leaving the agent
+ * panel beside it. Only one screen shows at a time. To add a screen, add
+ * its id here and register it in `screens.tsx`.
+ */
+export type ScreenId = 'world' | 'plan' | 'controls' | 'sprites'
+
+/**
+ * Asked before the screen in front closes for `next`. Returning false keeps
+ * it in front; the guard then finishes the change itself (for example after
+ * asking to save) with `setScreen(next, focus, { force: true })`.
+ */
+export type ScreenGuard = (next: ScreenId, focus: string | null) => boolean
+
+const guards = new Map<ScreenId, ScreenGuard>()
+
+/** Installs the leave guard of a screen while it shows; returns the uninstall function. */
+export function guardScreen(id: ScreenId, guard: ScreenGuard): () => void {
+  guards.set(id, guard)
+  return () => {
+    if (guards.get(id) === guard) guards.delete(id)
+  }
+}
 
 interface ShellState {
   newProjectOpen: boolean
   shortcutsOpen: boolean
   aboutOpen: boolean
+  /** The screen in front. */
+  screen: ScreenId
+  /** What to reveal when the screen opened (e.g. an action id for Controls); null when nothing. */
+  screenFocus: string | null
   setNewProjectOpen(open: boolean): void
   setShortcutsOpen(open: boolean): void
   setAboutOpen(open: boolean): void
+  /**
+   * Shows a screen (closing the one in front), optionally revealing something
+   * on it. The screen in front may hold the change back (unsaved work) unless
+   * `force` is set, as it is when the project changes.
+   */
+  setScreen(screen: ScreenId, focus?: string | null, options?: { force?: boolean }): void
 }
 
-export const useShellStore = create<ShellState>((set) => ({
+export const useShellStore = create<ShellState>((set, get) => ({
   newProjectOpen: false,
   shortcutsOpen: false,
   aboutOpen: false,
+  screen: 'world',
+  screenFocus: null,
   setNewProjectOpen: (newProjectOpen) => set({ newProjectOpen }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   setAboutOpen: (aboutOpen) => set({ aboutOpen }),
+  setScreen: (screen, focus = null, options) => {
+    const current = get().screen
+    const guard = guards.get(current)
+    if (current !== screen && guard && !options?.force && !guard(screen, focus)) return
+    set({ screen, screenFocus: screen === 'world' ? null : focus })
+  },
 }))
 
 export const shellStore = useShellStore

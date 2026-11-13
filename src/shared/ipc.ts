@@ -71,6 +71,8 @@ export interface IpcInvokeMap {
   'project:writeFile': { args: [relativePath: string, text: string]; result: Result<null> }
   /** Reveals a project-relative path (or the project root) in the OS file manager. */
   'project:reveal': { args: [relativePath?: string]; result: void }
+  /** Moves a project file (not a folder) to the system trash, so the user can still get it back. */
+  'project:trashFile': { args: [relativePath: string]; result: Result<null> }
 
   'agent:getStatus': { args: []; result: AgentProviderStatus[] }
   /** Resolves once the turn has been accepted; progress arrives as `agent:event`. */
@@ -102,7 +104,7 @@ export interface IpcEventMap {
   'project:fileChanged': FileChangeEvent
   'agent:event': AgentEvent
   'engine-rpc:request': EngineRpcRequest
-  /** The window is about to close: flush unsaved work, then send `app:closeReady`. */
+  /** The window is about to close: flush unsaved work, then send `app:closeReady` (or `app:closeWaiting` while asking the user, and `app:closeCancelled` if they keep working). */
   'app:closeRequested': null
   /** A build of the open project's game code started. */
   'game:buildStarted': { projectPath: string }
@@ -114,6 +116,10 @@ export interface IpcEventMap {
 export interface IpcSendMap {
   'engine-rpc:response': EngineRpcResponse
   'app:closeReady': null
+  /** Asking the user about unsaved changes before closing: no flush timeout until they answer. */
+  'app:closeWaiting': null
+  /** The user cancelled closing: the window stays open. */
+  'app:closeCancelled': null
 }
 
 export type IpcInvokeChannel = keyof IpcInvokeMap
@@ -134,6 +140,7 @@ export const IPC_INVOKE_CHANNELS = [
   'project:readScene',
   'project:writeFile',
   'project:reveal',
+  'project:trashFile',
   'agent:getStatus',
   'agent:send',
   'agent:interrupt',
@@ -153,7 +160,7 @@ export const IPC_EVENT_CHANNELS = [
   'game:built',
 ] as const satisfies readonly IpcEventChannel[]
 
-export const IPC_SEND_CHANNELS = ['engine-rpc:response', 'app:closeReady'] as const satisfies readonly IpcSendChannel[]
+export const IPC_SEND_CHANNELS = ['engine-rpc:response', 'app:closeReady', 'app:closeWaiting', 'app:closeCancelled'] as const satisfies readonly IpcSendChannel[]
 
 /** The object exposed on `window.bridge` by the preload script. */
 export interface IpcBridge {

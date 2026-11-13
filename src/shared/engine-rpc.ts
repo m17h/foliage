@@ -6,6 +6,7 @@
  * agent does to the scene appears instantly and can be undone.
  */
 import type { BehaviorInfo } from './behavior'
+import type { BoardRpcMethods } from './board-rpc'
 import type { BuildMessage, ErrorOrigin, GameSnapshot, GameStats, LogLevel, PlayStatus } from './play'
 import type { EntityPatch, EntityPreset } from './scene-ops'
 import type { Entity, Environment, Transform } from './scene'
@@ -69,8 +70,13 @@ export interface GamePlayReport extends GameStateReport {
   error?: string
 }
 
-/** One step of synthetic input: hold `keys` and move the mouse by `look` over `ms` milliseconds. */
+/** Value held for an input action during a step: a button, an amount (-1..1) or a direction [x, y] (each -1..1). */
+export type GameInputActionValue = boolean | number | [number, number]
+
+/** One step of synthetic input: hold `actions` and `keys` and move the mouse by `look` over `ms` milliseconds. */
 export interface GameInputStep {
+  /** The project's input actions (controls.json) by id, whatever they are bound to: `{ "move": [0, 1], "jump": true }`. */
+  actions?: Record<string, GameInputActionValue>
   /** `KeyboardEvent.code` values ("KeyW", "Space", "ShiftLeft", "ArrowUp") or "Mouse0".."Mouse2". */
   keys?: string[]
   /** Relative mouse movement in pixels, spread over the step. */
@@ -85,7 +91,8 @@ export interface EngineCapture {
   height: number
 }
 
-export interface EngineRpcMethods {
+/** Board methods are declared in `board-rpc.ts`. */
+export interface EngineRpcMethods extends BoardRpcMethods {
   /** Overview of the open scene. */
   'scene.describe': {
     params: Record<string, never>
@@ -183,8 +190,10 @@ export type RendererEngineRpcMethod = Exclude<EngineRpcMethod, MainEngineRpcMeth
 export type EngineRpcMethod = keyof EngineRpcMethods
 
 export const KEY_CODE_PATTERN = /^(?:Mouse[0-2]|(?!Mouse)[A-Z][A-Za-z0-9]{0,31})$/
+/** Input action ids are camelCase starting with a lowercase letter (see controls.ts). */
+export const ACTION_ID_PATTERN = /^[a-z][A-Za-z0-9]{0,39}$/
 /** Limits of `game.input`. */
-export const GAME_INPUT_LIMITS = { maxSteps: 50, maxStepMs: 5000, maxTotalMs: 15000, maxKeys: 8, maxLook: 5000 } as const
+export const GAME_INPUT_LIMITS = { maxSteps: 50, maxStepMs: 5000, maxTotalMs: 15000, maxKeys: 8, maxActions: 8, maxLook: 5000 } as const
 export type EngineRpcParams<M extends EngineRpcMethod> = EngineRpcMethods[M]['params']
 export type EngineRpcResult<M extends EngineRpcMethod> = EngineRpcMethods[M]['result']
 

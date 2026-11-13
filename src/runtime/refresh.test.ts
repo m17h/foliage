@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { Vector3 } from 'three'
+import { DEFAULT_CONTROLS, type Action } from '@shared/controls'
 import type { Entity } from './api'
 import { defineBehavior } from './behaviors'
 import { createTestGame, type TestGame } from './testing'
@@ -145,6 +146,101 @@ describe('input at 240 Hz', () => {
       t.dispose()
       t = null
     }
+  })
+})
+
+describe('input actions at 240 Hz', () => {
+  /** Counts edges of an action chosen through an `action` parameter, and reads the look action. */
+  function actionProbe(counts: Counts) {
+    return defineBehavior({
+      name: 'ActionProbe',
+      params: { trigger: { type: 'action', kind: 'button', default: 'jump', label: 'Trigger' } },
+      setup({ game, params }) {
+        return {
+          fixedUpdate() {
+            counts.fixedSteps++
+            if (game.input.pressed(params.trigger)) counts.fixedPressed++
+            if (game.input.released(params.trigger)) counts.fixedReleased++
+            counts.fixedLook += game.input.look.x
+          },
+          update() {
+            if (game.input.pressed(params.trigger)) counts.framePressed++
+            if (game.input.released(params.trigger)) counts.frameReleased++
+            counts.frameLook += game.input.look.x
+          },
+        }
+      },
+    })
+  }
+
+  async function probeGame(counts: Counts, params: Record<string, unknown> = {}) {
+    return createTestGame({ entities: [{ id: 'p', components: { behaviors: { ActionProbe: params } } }] }, [
+      { path: 'behaviors/ActionProbe.ts', exports: { default: actionProbe(counts) } },
+    ])
+  }
+
+  it('reports an action press and release exactly once to fixedUpdate and update, from any binding, at every phase', async () => {
+    const sources: [string, (down: boolean) => void][] = [
+      ['key', (down) => t!.input.setReal('Space', down)],
+      ['synthetic action', (down) => t!.input.applySynthetic([{ kind: 'action', id: 'jump', value: down }])],
+      ['synthetic key', (down) => t!.input.applySynthetic([{ kind: 'key', code: 'Space', down }])],
+    ]
+    for (const [name, set] of sources) {
+      for (let phase = 0; phase < 4; phase++) {
+        const counts = newCounts()
+        t = await probeGame(counts)
+        t.frames(240, 1 + phase)
+        set(true)
+        t.frames(240, 3)
+        set(false)
+        t.frames(240, 12)
+        expect(counts, `${name}, phase ${phase}`).toMatchObject({ fixedPressed: 1, fixedReleased: 1, framePressed: 1, frameReleased: 1 })
+        t.dispose()
+        t = null
+      }
+    }
+  })
+
+  it('does not lose an action tap that starts and ends between two frames', async () => {
+    for (let phase = 0; phase < 4; phase++) {
+      const counts = newCounts()
+      t = await probeGame(counts, { trigger: 'interact' })
+      t.frames(240, 1 + phase)
+      t.input.setReal('KeyE', true)
+      t.input.setReal('KeyE', false)
+      t.frames(240, 8)
+      expect(counts, `phase ${phase}`).toMatchObject({ fixedPressed: 1, fixedReleased: 1, framePressed: 1, frameReleased: 1 })
+      t.dispose()
+      t = null
+    }
+  })
+
+  it('accumulates stick look (pixels per second) until a fixed step consumes it', async () => {
+    const counts = newCounts()
+    t = await probeGame(counts)
+    t.frames(240, 3)
+    t.input.applySynthetic([{ kind: 'action', id: 'look', value: [1, 0] }])
+    t.frames(240, 120) // half a second at full tilt
+    t.input.applySynthetic([{ kind: 'release-all' }])
+    t.frames(240, 8)
+    expect(counts.frameLook).toBeCloseTo(900 * 0.5, 0)
+    expect(counts.fixedLook).toBeCloseTo(counts.frameLook, 6)
+  })
+
+  it('releases an action exactly once when the controls change while its key is held', async () => {
+    const counts = newCounts()
+    t = await probeGame(counts)
+    t.frames(240, 2)
+    t.input.setReal('Space', true)
+    t.frames(240, 5)
+    // The user rebinds jump to J on the Controls screen while Space is still held.
+    t.input.setControls({ ...DEFAULT_CONTROLS, actions: DEFAULT_CONTROLS.actions.map((a): Action => (a.id === 'jump' && a.kind === 'button' ? { ...a, bindings: ['KeyJ'] } : a)) })
+    t.frames(240, 12)
+    expect(counts).toMatchObject({ fixedPressed: 1, fixedReleased: 1, framePressed: 1, frameReleased: 1 })
+    t.input.setReal('Space', false) // no second release
+    t.input.setReal('KeyJ', true)
+    t.frames(240, 12)
+    expect(counts).toMatchObject({ fixedPressed: 2, fixedReleased: 1, framePressed: 2, frameReleased: 1 })
   })
 })
 

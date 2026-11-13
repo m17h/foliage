@@ -7,6 +7,37 @@ import type { CreateProjectOptions, FileNode, ProjectInfo, RecentProject } from 
 import { bridge } from '@/lib/bridge'
 import { sceneStore } from './scene'
 
+/**
+ * Something holding unsaved work that is not written automatically (the
+ * sprite sheet editor). Asked before the open project is closed or replaced,
+ * and before the window closes.
+ */
+export interface ProjectLeaveGuard {
+  /** There is unsaved work to ask about. */
+  pending(): boolean
+  /** Asks the user (save, don't save, cancel); resolves false to keep the project open. */
+  confirm(): Promise<boolean>
+}
+
+const leaveGuards = new Set<ProjectLeaveGuard>()
+
+/** Installs a guard; returns the uninstall function. */
+export function guardProjectLeave(guard: ProjectLeaveGuard): () => void {
+  leaveGuards.add(guard)
+  return () => leaveGuards.delete(guard)
+}
+
+/** Some guard will ask the user before the project can close. */
+export function projectLeaveNeedsConfirmation(): boolean {
+  return [...leaveGuards].some((guard) => guard.pending())
+}
+
+/** Asks every guard with unsaved work; false as soon as the user cancels. */
+export async function confirmProjectLeave(): Promise<boolean> {
+  for (const guard of [...leaveGuards]) if (guard.pending() && !(await guard.confirm())) return false
+  return true
+}
+
 export interface ProjectState {
   project: ProjectInfo | null
   recent: RecentProject[]
@@ -101,6 +132,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
     async open(path) {
       if (get().busy) return false
+      if (!(await confirmProjectLeave())) return false
       set({ busy: true, error: null })
       let previous: ReturnType<typeof sceneStore.getState> | null = null
       try {
@@ -130,6 +162,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
     async create(options) {
       if (get().busy) return false
+      if (!(await confirmProjectLeave())) return false
       set({ busy: true, error: null })
       let previous: ReturnType<typeof sceneStore.getState> | null = null
       try {
@@ -153,6 +186,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
     async close() {
       if (get().busy) return
+      if (!(await confirmProjectLeave())) return
       set({ busy: true })
       let previous: ReturnType<typeof sceneStore.getState> | null = null
       try {

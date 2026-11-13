@@ -11,6 +11,7 @@
  *   age-game://game/project/<relative path>             files of the open project (read only)
  */
 import type { BehaviorInfo } from './behavior'
+import type { ControlsDoc } from './controls'
 import type { Vec3 } from './scene'
 
 export const GAME_SCHEME = 'age-game'
@@ -140,7 +141,13 @@ export type SyntheticInput =
   | { kind: 'key'; code: string; down: boolean }
   /** Relative look/mouse movement in pixels. */
   | { kind: 'look'; dx: number; dy: number }
-  /** Releases every key and button held through synthetic input. */
+  /**
+   * Drives one of the project's input actions directly, whatever it is bound
+   * to: `true`/`false` for a button, a number for an amount, `[x, y]` for a
+   * direction. Stays in effect until changed or released.
+   */
+  | { kind: 'action'; id: string; value: boolean | number | [number, number] }
+  /** Releases every key, button and action held through synthetic input. */
   | { kind: 'release-all' }
 
 export type HostMessage =
@@ -154,6 +161,8 @@ export type HostMessage =
    * entity; the running behavior's `params` object updates in place.
    */
   | { type: 'set-params'; entityId: string; behavior: string; params: Record<string, unknown> }
+  /** The project's controls changed in the editor while playing; replaces the bindings in effect. */
+  | { type: 'set-controls'; controls: ControlsDoc }
   | { type: 'input'; events: SyntheticInput[] }
   | { type: 'snapshot'; requestId: number }
 

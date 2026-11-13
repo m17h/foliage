@@ -4,9 +4,11 @@
  * Keep it accurate to `scene.ts` and the runtime (`src/runtime`) — agents
  * treat it as the spec.
  */
+import { BOARD_STATUSES, BOARD_SUFFIX, BOARDS_DIR } from './board'
+import { CONTROLS_FILE, CONTROLS_FORMAT, CONTROLS_VERSION, DEFAULT_CONTROLS } from './controls'
 import { PROJECT_MANIFEST_FILE } from './project'
-import { ENTITY_PRESETS } from './scene-ops'
 import { BODY_KINDS, COLLIDER_SHAPES, LIGHT_KINDS, MESH_SHAPES, SCENE_FORMAT, SCENE_VERSION } from './scene'
+import { DEFAULT_PIXELS_PER_UNIT, SPRITE_FORMAT, SPRITE_VERSION } from './sprite'
 
 const list = (values: readonly string[]) => values.map((s) => `\`${s}\``).join(', ')
 
@@ -22,6 +24,8 @@ file before editing it, because the user may have changed it.
   "format": "${SCENE_FORMAT}",
   "version": ${SCENE_VERSION},
   "name": "Main",
+  "mode": "3d",
+  "gravity": [0, -9.81, 0],
   "environment": {
     "background": "#15171c",
     "ambientColor": "#ffffff",
@@ -56,6 +60,7 @@ Rules:
   local to the parent.
 - \`id\` must be unique in the scene and stable; other data refers to it. Any
   non-empty string works — prefer short readable ids for important entities.
+- \`mode\`: \`3d\` (default) or \`2d\` (see 2D scenes). \`gravity\`: m/s².
 - Every field except \`id\` has a default, so minimal entities are valid.
 - Colors are hex strings (\`"#rrggbb"\`).
 
@@ -65,22 +70,36 @@ Built-in components:
   \`metalness\` 0-1, \`roughness\` 0-1, \`castShadow\`, \`receiveShadow\`.
   Primitives are 1 unit in size and centered on their origin (a \`plane\` is a
   1x1 quad lying flat on XZ; scale it to make ground).
+- \`sprite\`: a flat image on the entity's local XY plane, facing +Z. \`image\`
+  (project path of a .png/.jpg/.webp/.gif or a \`*.sprite.json\` sheet; empty
+  shows a placeholder), \`frame\` (index, or name of a list frame) shown when no
+  animation plays, \`animation\` (a sheet animation) with \`autoplay\` (true:
+  plays from the start), \`speed\` (1), \`color\` tint ("#ffffff" = as drawn),
+  \`opacity\`, \`flipX\`/\`flipY\` (mirror around the pivot), \`order\` (among
+  sprites at the same Z, higher is in front), \`lit\` (false: exact image
+  colors; true: shaded by the lights, using the sheet's normal map; only lit
+  sprites cast and receive shadows), \`billboard\` (\`none\`, \`camera\`: faces
+  the camera, \`upright\`: turns only around Y, for 2.5D). Size = frame pixels
+  / \`pixelsPerUnit\` x entity scale. Sprites draw back to front by Z, then
+  \`order\`; opaque meshes hide sprites behind them.
 - \`light\`: \`kind\` (${LIGHT_KINDS.map((s) => `\`${s}\``).join(', ')}), \`color\`, \`intensity\`,
   \`range\` (point/spot), \`angle\` (spot: the full cone angle in degrees),
   \`castShadow\`. Directional and spot lights shine along the entity's local
   -Z axis. Intensities are physically based: roughly 1-3 for a directional
   sun, 5-50 for point and spot lights a few meters from what they light.
 - \`camera\`: \`projection\` (\`perspective\` | \`orthographic\`), \`fov\`,
-  \`orthoSize\`, \`near\`, \`far\`. Cameras look along local -Z. The game
-  renders from the first enabled camera.
+  \`orthoSize\` (orthographic: half the visible height, width follows the
+  window), \`near\`, \`far\`, \`pixelPerfect\` and \`pixelsPerUnit\` (16; see 2D
+  scenes). Cameras look along local -Z. The game renders from the first
+  enabled camera.
 - \`body\` (physics; simulated only while playing): \`kind\` (${list(BODY_KINDS)};
   default dynamic = moved by physics, kinematic = moved by code and pushes
   others, static = never moves), \`mass\` kg (1), \`gravityScale\` (1),
   \`linearDamping\` (0), \`angularDamping\` (0.05), \`lockRotation\` (false).
 - \`collider\`: \`shape\` (${list(COLLIDER_SHAPES)}; default auto), \`size\`,
   \`offset\` [x, y, z], \`friction\` (0.5), \`bounciness\` 0-1 (0), \`trigger\`
-  (false). \`auto\` fits the entity's mesh exactly (without a mesh: a box of
-  \`size\`). \`size\`: box = full width, height, depth; sphere = [diameter];
+  (false). \`auto\` fits the entity's mesh exactly; without a mesh it is a box
+  around the sprite's frame (0.5 m deep); with neither a box of \`size\`. \`size\`: box = full width, height, depth; sphere = [diameter];
   capsule and cylinder = [diameter, total height]. \`mesh\` = the exact
   triangles, static and kinematic bodies only. Colliders scale with the
   entity. A collider without a \`body\` is static. Triggers detect overlaps;
@@ -92,52 +111,76 @@ Built-in components:
 
 Any other key under \`components\` is custom game data, preserved exactly as
 written (e.g. \`"health": { "max": 100 }\`). \`"tags": ["enemy", ...]\` holds
-tags that game code can search for.`
+tags that game code can search for.
+
+### Sprite sheets
+
+\`<name>.sprite.json\` next to its image cuts it into frames and animations
+(image paths are relative to the sheet's folder):
+
+\`\`\`json
+{ "format": "${SPRITE_FORMAT}", "version": ${SPRITE_VERSION}, "image": "hero.png", "normalMap": "hero_n.png",
+  "pixelsPerUnit": 16, "filter": "pixel", "pivot": [0.5, 0],
+  "frames": { "type": "grid", "frameWidth": 24, "frameHeight": 24 },
+  "animations": { "run": { "frames": [4, 5, 6, 7], "fps": 12 }, "hit": { "frames": [8, 9], "fps": 10, "loop": false } } }
+\`\`\`
+
+- \`filter\`: \`pixel\` (crisp pixel art) or \`smooth\` (default, painted art).
+  \`pixelsPerUnit\` (${DEFAULT_PIXELS_PER_UNIT}): pixel art uses its tile size. \`pivot\`: the frame point on
+  the entity position, [0, 0] bottom-left, [0.5, 0.5] center (default),
+  [0.5, 0] feet.
+- Grid frames are numbered left to right, top to bottom from 0 (\`margin\`,
+  \`spacing\`, \`count\` optional). Or hand-placed:
+  \`{ "type": "list", "frames": [{ "name": "idle", "x": 0, "y": 0, "width": 24, "height": 24, "pivot": [0.5, 0] }] }\`
+  (pixels, top-left origin; animations may use the names). Without \`frames\`
+  the whole image is frame 0.
+- Animations: \`frames\` (indices or names), \`fps\` (10), \`loop\` (true).
+- \`normalMap\`: same layout, OpenGL style (green = up), used by lit sprites.
+- A sprite pointing at a plain image gets one frame, ${DEFAULT_PIXELS_PER_UNIT} px per unit, smooth,
+  centered.
+
+### 2D scenes
+
+\`"mode": "2d"\`: content lives on the XY plane (X right, Y up), seen along -Z
+by an orthographic camera (rotation [0, 0, 0], e.g. at z = 50). **Physics runs
+on the z = 0 plane: Z (and collider depth) never affects collisions, it is
+only draw order (larger Z in front).** A player at z = 0.5 lands on a platform
+at z = -2. Bodies move only along X/Y and turn only around Z; raycasts and
+overlaps are projected onto the plane. Scene \`"gravity"\` (m/s², default
+[0, -9.81, 0]; [0, 0, 0] for top-down games) sets \`physics.gravity\`.
+
+Pixel art: give the camera \`"pixelPerfect": true\` and the sheets'
+\`pixelsPerUnit\`. Every art pixel then covers a whole number of screen pixels
+(the largest zoom that still shows \`2 * orthoSize\` units vertically, so in
+between window sizes a little more is visible) and \`pixel\` sprites snap to
+screen pixels: no blur or shimmer. Keep entity scales whole numbers.`
 
 export const ENGINE_TOOLS_GUIDE = `## Working inside the engine
 
 You are running inside Agentic Game Engine, an AI-first game editor. The user
-is looking at a live 3D viewport of the open scene next to this conversation.
+sees a live viewport of the open scene (3D or 2D) next to this conversation.
 
-You have two ways to change the scene; use whichever fits:
+Change the scene with the **engine tools** (\`mcp__engine__*\`) for targeted
+edits: they act on the live editor, show instantly and the user can undo
+them. Edit scene files directly for large or bulk changes. After visual
+changes that matter, check them with \`capture_viewport\`. Keep replies short:
+the user can see the scene.
 
-1. **Engine tools** (\`mcp__engine__*\`) act on the live editor: describe the
-   scene, create/update/delete entities, change the selection, and capture a
-   screenshot of the viewport. Changes appear instantly and the user can undo
-   them. Prefer these for small, targeted scene edits and whenever you want to
-   see the result (\`capture_viewport\`).
-2. **Editing scene files** directly is better for large or bulk changes.
-
-Entity presets for \`create_entity\`: ${ENTITY_PRESETS.map((p) => `\`${p}\``).join(', ')}.
-
-After visual changes, capture the viewport to check your work when it
-matters. Keep replies short: the user can see the scene.
-
-### Testing game code
-
-The game runs inside the editor. Close the loop yourself after changing code
-(\`behaviors/\`, \`game.ts\`):
-
-1. \`check_game_code\` builds it and lists syntax and import errors with
-   file:line. Fix them all first.
-2. \`play_game\` starts (or restarts) the game from the saved scene and
-   returns \`ok\`/\`error\` plus its first console lines.
-3. Verify the result: \`get_game_state\` (entity positions and velocities,
-   console lines with file:line), \`send_game_input\` to play-test with keys
-   and mouse, \`capture_game\` to see exactly what the user sees.
-4. Fix and repeat; \`stop_game\` when you are done testing.
-
-While the game is running, saved code changes restart it automatically and
-behavior parameter edits apply live. \`list_behaviors\` shows the behaviors
-and parameters the editor offers the user.`
+**Test your own game code** after changing \`behaviors/\` or \`game.ts\`:
+\`check_game_code\` (fix every error first), \`play_game\`, then verify with
+\`get_game_state\`, \`send_game_input\` (input actions, not keys) and
+\`capture_game\`; fix and repeat, and \`stop_game\` when done. While the game
+runs, saved code changes restart it and parameter edits apply live.`
 
 export const PROJECT_LAYOUT_GUIDE = `## Project layout
 
 - \`${PROJECT_MANIFEST_FILE}\` — project manifest (name, main scene).
 - \`scenes/\` — scene files (\`*.scene.json\`).
+- \`${CONTROLS_FILE}\` — the game's input actions and what triggers them (see Input).
 - \`behaviors/\` — game mechanics, one TypeScript behavior per file.
 - \`game.ts\` — optional entry for game-wide systems.
 - \`assets/\` — models, textures, audio and other source assets.
+- \`boards/\` — plan boards (\`*.board.json\`, see Plan boards).
 - Game code is TypeScript on the engine's runtime (see Game code). Helper
   modules can live anywhere and are imported with relative paths.`
 
@@ -171,10 +214,14 @@ export default defineBehavior({
     speed: { type: 'number', default: 90, min: 0, max: 720, unit: '°/s', label: 'Speed', description: 'How fast it spins.' },
   },
   setup({ entity, params, game }) {
-    let turns = 0                        // private state lives in the closure
+    let spun = 0                         // private state lives in the closure
     return {
-      update(dt) { entity.rotation.y += THREE.MathUtils.degToRad(params.speed) * dt },
-      spinCount: () => turns,            // extra members are a public API
+      update(dt) {
+        const step = THREE.MathUtils.degToRad(params.speed) * dt
+        entity.rotation.y += step
+        spun += step
+      },
+      turns: () => spun / (2 * Math.PI),  // extra members are a public API
     }
   },
 })
@@ -206,7 +253,7 @@ automatically when its entity is destroyed; undo anything else in \`destroy\`.
 
 The user tunes behaviors through their parameters in the editor, never the
 code, so expose every value a designer would tweak (speeds, heights, times,
-counts, colors, keys) with a plain-language \`label\`, a one-sentence
+counts, colors) with a plain-language \`label\`, a one-sentence
 \`description\`, a \`unit\` and realistic \`min\`/\`max\` so sliders are useful.
 Optional \`group\` puts related ones under a heading. Types and runtime values:
 
@@ -216,7 +263,9 @@ Optional \`group\` puts related ones under a heading. Types and runtime values:
 - \`color\` (\`'#rrggbb'\`) -> string, e.g. \`material.color.set(params.tint)\`
 - \`vec3\` (\`default: [0, 1, 0]\`) -> \`THREE.Vector3\`
 - \`entity\` (no default) -> \`Entity | null\`; stored in scenes as an entity id
-- \`key\` (\`default: 'Space'\`; \`KeyboardEvent.code\` or \`'Mouse0'\`) -> string
+- \`action\` (\`default: 'jump'\`, optional \`kind: 'button' | 'direction' |
+  'amount'\`) -> an input action id the user picks, typed for its kind:
+  \`input.pressed(params.fireAction)\`. Only when the user should choose it.
 
 \`params\` is live: values change in place while the user drags a slider during
 play, so read \`params.x\` where you use it. Never assign to \`params\`.
@@ -226,11 +275,12 @@ play, so read \`params.x\` where you use it. Never assign to \`params\`.
 \`id\`, \`name\`, \`enabled\` (settable; disabled = hidden, no physics, no hooks),
 \`active\`, \`destroyed\`, \`parent\`, \`children\`, \`setParent(entity | null)\`.
 \`object3D\` (THREE.Group; add custom three.js objects here), \`mesh\` (own
-MeshStandardMaterial, safe to change), \`light\`, \`camera\`.
+MeshStandardMaterial, safe to change), \`light\`, \`camera\`, \`sprite\` (see
+Sprites).
 \`position\`, \`rotation\` (Euler, radians), \`quaternion\`, \`scale\`: local to the
 parent. \`getWorldPosition(v?)\`, \`getWorldQuaternion(q?)\`, \`getForward(v?)\`
-(world -Z), \`lookAt(point | entity)\` (points -Z at it; do not use three's
-\`object3D.lookAt\`, which points +Z).
+(world -Z), \`getRight(v?)\` (+X), \`getUp(v?)\` (+Y), \`lookAt(point | entity)\`
+(points -Z at it; do not use three's \`object3D.lookAt\`, which points +Z).
 \`body\`, \`collider\` (see Physics). \`data(key)\` / \`setData(key, value)\` for custom
 components, \`tags\`, \`hasTag\`, \`addTag\`, \`removeTag\`. \`behaviors\` (names),
 \`get(behavior)\`, \`destroy()\` (with children), \`clone(options?)\`.
@@ -239,15 +289,7 @@ components, \`tags\`, \`hasTag\`, \`addTag\`, \`removeTag\`. \`behaviors\` (name
 
 - \`time\`: \`delta\`, \`fixedDelta\`, \`elapsed\`, \`frame\`, \`scale\` (settable; 0
   freezes physics, update still runs), \`unscaledDelta\`.
-- \`input\`: \`down(code)\`, \`pressed(code)\` / \`released(code)\` (this frame; in
-  fixedUpdate since the last step), \`move\` (Vector2: x right, y forward;
-  WASD, arrows, left stick), \`look\` (Vector2 pixels this frame: mouse while
-  the pointer is locked, right stick), \`wheel\`, \`pointer\`, \`pointerNdc\`,
-  \`lockPointer()\` (call right after a click: \`pressed('Mouse0')\`),
-  \`unlockPointer()\`, \`pointerLocked\`, \`gamepad\`. Codes: \`'KeyW'\`, \`'Space'\`,
-  \`'ShiftLeft'\`, \`'Mouse0'\`-\`'Mouse2'\`, \`'GamepadA'\`, \`'GamepadB'\`, \`'GamepadX'\`,
-  \`'GamepadY'\`, \`'GamepadLB'\`, \`'GamepadRB'\`, \`'GamepadLT'\`, \`'GamepadRT'\`,
-  \`'GamepadStart'\`, \`'GamepadUp'\` ...
+- \`input\`: see Input.
 - Entities: \`entities\`, \`getEntity(id)\`, \`findByName(name)\`, \`findByTag(tag)\`,
   \`findByBehavior(Behavior | name)\`, \`spawn(spec | entity, { parent, position,
   rotation }?)\` (spec = scene-file entity format with optional \`children\`;
@@ -259,8 +301,55 @@ components, \`tags\`, \`hasTag\`, \`addTag\`, \`removeTag\`. \`behaviors\` (name
   ignores the mouse; set \`pointer-events: auto\` on buttons.
 - \`camera\`, \`setCamera(entity | THREE camera)\`, \`scene\` (THREE.Scene),
   \`renderer\`, \`loadScene(path)\`, \`url('assets/x.glb')\` for loaders,
-  \`physics\`, \`projectName\`, \`scenePath\`.
+  \`physics\`, \`projectName\`, \`scenePath\`, \`sceneMode\` ('3d' | '2d'),
+  \`pointerToWorld(v?, planeZ = 0)\` (the world point under the pointer on the
+  plane z = planeZ: aiming and clicking in 2D).
 - \`console.log\` / \`warn\` / \`error\` show in the editor console.
+
+### Input
+
+Game code reads named **actions**, never keys. \`${CONTROLS_FILE}\` says which
+keys, mouse buttons, controller buttons and sticks trigger each action; the
+user rebinds them on the Controls screen, and keyboard, mouse and any
+controller work with no extra code. **Do not hard-code keys.** Every project
+starts with ${list(DEFAULT_CONTROLS.actions.map((a) => a.id))} (also the
+defaults when the file is missing). \`game.input\`:
+
+- Buttons: \`down('jump')\` held; \`pressed('jump')\` / \`released('jump')\` this
+  frame (in fixedUpdate: since the last step, never missed or doubled).
+- \`direction('move')\` -> Vector2, x right, y forward/up, length <= 1.
+  Directions bound to the mouse (\`look\`) are screen pixels since the last
+  frame like mouse movement (x right, y DOWN; the right stick too). The mouse
+  counts only while locked: \`lockPointer()\` right after a click
+  (\`pressed('Mouse0')\`). Shorthands: \`input.move\`, \`input.look\`.
+- \`amount('throttle')\` -> -1..1.
+- Prompts: \`hint('jump')\` -> "Space", "A" or "Cross": what the device in use
+  (\`device\`: 'keyboard' | 'gamepad') calls it. Set prompt text in \`update\`
+  so it switches when the player picks up a controller.
+- Rumble: \`vibrate(strength 0..1, seconds)\`; harmless without a controller.
+
+To add an action, add it to the \`actions\` of \`${CONTROLS_FILE}\` (re-read the
+file, keep what is there) or ask the user to add it on the Controls screen:
+
+\`\`\`json
+{ "format": "${CONTROLS_FORMAT}", "version": ${CONTROLS_VERSION}, "settings": { ... }, "actions": [ ...,
+  { "kind": "button", "id": "dash", "label": "Dash", "description": "Quick burst forward.", "bindings": ["KeyQ", "GamepadB"] },
+  { "kind": "direction", "id": "aim", "label": "Aim", "bindings": [{ "type": "mouse" }, { "type": "stick", "stick": "right" }] },
+  { "kind": "amount", "id": "throttle", "label": "Throttle", "bindings": [{ "type": "keys", "positive": "KeyW", "negative": "KeyS" }, { "type": "stick", "stick": "left", "axis": "y" }] }
+] }
+\`\`\`
+
+Ids are camelCase. Direction bindings: \`keys\` (\`up\`, \`down\`, \`left\`,
+\`right\`), \`stick\`, \`dpad\`, \`mouse\`; amount: \`keys\` (\`positive\`, optional
+\`negative\`), \`stick\` + \`axis\`, \`wheel\`. Give each action a keyboard and a
+controller binding. \`settings\` (dead zone, mouse sensitivity, invert look,
+vibration) are the player's: leave them. Codes: \`KeyboardEvent.code\`
+("KeyQ", "Space", "ShiftLeft"), "Mouse0"-"Mouse2" (left, middle, right), and
+"Gamepad" + A (bottom face button), B, X, Y, LB, RB, LT, RT, Back, Start, LS,
+RS (stick clicks), Up, Down, Left, Right (D-pad). The button functions also
+take a raw code (\`down('KeyW')\`) for the rare case that needs one physical
+key. Raw mouse: \`wheel\`, \`pointer\`, \`pointerNdc\`, \`pointerLocked\`,
+\`unlockPointer()\`. \`gamepad\` is the controller in use.
 
 ### Physics
 
@@ -278,9 +367,11 @@ has \`kind\`, \`mass\`, \`gravityScale\`, \`linearDamping\`, \`angularDamping\`,
 \`bounciness\`, \`raw\`. \`game.physics\`: \`gravity\` (Vector3, default 0, -9.81, 0),
 \`raycast(origin, direction, maxDistance?, { exclude, includeTriggers }?)\` ->
 \`{ entity, point, normal, distance } | null\`, \`overlapSphere(center, radius)\`,
-\`overlapBox(center, size, rotation?)\` -> entities, \`world\` and \`RAPIER\` for
-joints and anything else. Contacts with static colliders are reported for
-dynamic and kinematic bodies only.
+\`overlapBox(center, size, rotation?)\`, \`overlapPoint(point)\` -> entities
+(all take \`{ exclude, includeTriggers }\`; queries see colliders from the
+first physics step on), \`world\` and \`RAPIER\` for joints and anything else.
+Contacts with static colliders are reported for dynamic and kinematic bodies
+only. In 2D scenes all of this happens on the z = 0 plane (see 2D scenes).
 
 Characters: give the entity \`"body": { "kind": "kinematic" }\` and a solid
 collider (capsule), then \`game.physics.addCharacter(entity, { stepHeight,
@@ -295,13 +386,44 @@ setup({ entity, params, game }) {
     fixedUpdate(dt) {
       velocity.x = game.input.move.x * params.speed
       velocity.z = -game.input.move.y * params.speed
-      if (character.grounded) velocity.y = game.input.pressed('Space') ? params.jumpSpeed : -1
+      // On the ground keep y at 0 (snapToGround holds it on slopes); pushing into the ground stutters.
+      if (character.grounded) velocity.y = game.input.pressed('jump') ? params.jumpSpeed : 0
       else velocity.y -= params.gravity * dt
       character.move(velocity, dt)   // once per fixedUpdate; also: character.velocity
     },
   }
 }
 \`\`\`
+
+### Sprites and 2D
+
+\`entity.sprite\` (null without a \`sprite\` component) has the component's
+fields as live properties (\`image\` loads another image or sheet, \`frame\`
+stops the animation) plus \`play(name, { restart, loop, onFinish }?)\`
+(repeating the playing animation does nothing, so call it every frame; false
+if the sheet has no such animation), \`stop()\`, \`animation\`, \`playing\`,
+\`finished\` (a one-shot animation ended), \`time\` (seconds into it,
+settable), \`animations\`, \`frameCount\`, \`ready\`, \`error\`, \`width\`/\`height\`
+(world units), \`object\` (the mesh; its material is shared, do not change it).
+Animations run on game time (pause, \`time.scale\`); \`clone()\` keeps changes.
+
+2D conventions: \`input.move.y\` is up; angles are \`rotation.z\` (radians,
+counter-clockwise); face left/right with \`flipX\`; "forward" of a ship drawn
+pointing up is \`getUp()\`. A side-view character is the character above with
+\`addCharacter(entity, { snapToGround: 0.2 })\`, \`velocity.x = move.x * speed\`
+and no Z, plus animation from a sheet with idle/run/jump/fall:
+
+\`\`\`ts
+update() {
+  const sprite = entity.sprite!
+  if (game.input.move.x !== 0) sprite.flipX = game.input.move.x < 0
+  if (!character.grounded) sprite.play(velocity.y > 0 ? 'jump' : 'fall')
+  else sprite.play(Math.abs(character.velocity.x) > 0.1 ? 'run' : 'idle')
+},
+\`\`\`
+
+Top-down: scene \`"gravity": [0, 0, 0]\`, and set both axes:
+\`velocity.set(move.x, move.y, 0).multiplyScalar(params.speed)\`.
 
 ### More examples
 
@@ -335,8 +457,9 @@ Template').clone({ position })\` then set \`enabled = true\` on the copy.
 
 ### Common mistakes
 
-- Degrees at runtime (\`rotation.y = 90\`): use radians.
-- New \`THREE.Vector3()\` every frame: create once in setup.
+- Degrees at runtime (\`rotation.y = 90\`), a new \`THREE.Vector3()\` every
+  frame, hard-coded keys (\`down('Space')\`, \`key\` parameters) instead of
+  actions, \`lockPointer()\` without a click first.
 - Moving a dynamic body by setting its position every frame (it teleports
   and ignores collisions): change \`velocity\` or apply forces. Move characters
   with \`character.move\`, not \`position\`.
@@ -347,19 +470,78 @@ Template').clone({ position })\` then set \`enabled = true\` on the copy.
 - A scene's behavior key that does not match the behavior's \`name\`, or two
   behaviors with the same name.
 - Keeping references to destroyed entities: check \`entity.destroyed\`.
-- \`lockPointer()\` without a click first (browsers refuse it).`
+- 2D: separating colliders by Z (all collide on the z = 0 plane), scaling
+  pixel art by fractions, or changing a sprite's shared material.`
 
-/** Content of the AGENTS.md written into new projects. */
-export function buildProjectAgentsFile(projectName: string): string {
-  return `# ${projectName}
+export const BOARD_GUIDE = `## Plan boards
 
-This is an Agentic Game Engine project. It is built and edited by coding
-agents working alongside the user in the engine's editor.
+The game's plan lives on boards (\`${BOARDS_DIR}/*${BOARD_SUFFIX}\`): cards, one idea
+each in plain words (a story beat, quest step, system, place, to-do), joined
+by arrows in the order things happen; a card with several labelled arrows
+branches ("if the player has the key" / "otherwise"). Statuses: ${BOARD_STATUSES.map((s) => `\`${s}\``).join(', ')}
+(needs changes: its \`feedback\` says what). Boards are the game's memory
+between conversations. Nothing on them runs; they describe intent.
+
+- Before building what a board describes, read it (\`read_board\`).
+  \`<editor-context>\` names the board the user has open and the cards they
+  selected; "this card" means those.
+- Building a card: set it \`building\`, then \`set_card_status\` \`built\` with
+  a short note of what you made and where, plus links (\`scene:<path>\`,
+  \`entity:<id>[@<scene>]\`, \`behavior:<Name>\`, \`file:<path>\`). For
+  \`changes\` cards, do what \`feedback\` says, then mark them built again.
+  Never mark cards built that you did not build.
+- When the user describes a plan bigger than one change (a cutscene, a quest,
+  several systems), offer to put it on a board, or do it when asked
+  (\`create_board\` / \`edit_board\`: new cards \`idea\`, short titles,
+  details in text, arrows in order, conditions as arrow labels).
+- Prefer the board tools to editing board files: the user sees the change
+  live and can undo it. Editing a file by hand, cards need only \`id\`,
+  \`title\`, \`text\`, \`status\`; leave \`layout\` alone (unplaced cards are
+  placed automatically). Don't rearrange the user's board unless asked.`
+
+/**
+ * Where the engine keeps the full reference inside a project, for agents
+ * working on it outside the editor (inside the editor it is part of the
+ * system prompt). Written when a project is created and rewritten when it is
+ * opened and differs, so it always matches the engine version.
+ */
+export const ENGINE_GUIDE_FILE = '.agentic/ENGINE_GUIDE.md'
+
+/** Content of `ENGINE_GUIDE_FILE`: the engine reference (project layout, scenes, game code, boards). */
+export function buildEngineGuideFile(): string {
+  return `# Agentic Game Engine reference
+
+Written by the engine and refreshed whenever the project is opened in it:
+do not edit (changes are overwritten).
 
 ${PROJECT_LAYOUT_GUIDE}
 
 ${SCENE_FORMAT_GUIDE}
 
 ${GAME_CODE_GUIDE}
+
+${BOARD_GUIDE}
+`
+}
+
+/**
+ * Content of the AGENTS.md written into new projects (CLAUDE.md imports it).
+ * Kept short and without imports: inside the editor the full reference is
+ * already in the agent's system prompt.
+ */
+export function buildProjectAgentsFile(projectName: string): string {
+  return `# ${projectName}
+
+This is an Agentic Game Engine project: a game made by coding agents working
+alongside the user in the engine's editor, written as TypeScript behaviors
+on the engine's runtime (three.js rendering, Rapier physics).
+
+- \`${PROJECT_MANIFEST_FILE}\`: project manifest (name, main scene)
+- \`scenes/\`: scenes (\`*.scene.json\`); \`behaviors/\`: game code, one behavior per file
+- \`${CONTROLS_FILE}\`: input actions; \`${BOARDS_DIR}/\`: plan boards; \`assets/\`: images and other assets
+
+When working on this project outside the engine's editor, read the full
+engine reference first: ${ENGINE_GUIDE_FILE} (scene format, runtime API,
+input, physics, sprites, plan boards).
 `
 }

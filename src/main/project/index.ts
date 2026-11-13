@@ -12,6 +12,7 @@ import {
   readScene,
   removeRecent,
   reveal,
+  trashProjectFile,
   writeProjectFile,
 } from './service'
 
@@ -34,4 +35,5 @@ export function registerProjectIpc(): void {
   handle('project:readScene', (relativePath) => readScene(relativePath))
   handle('project:writeFile', (relativePath, text) => writeProjectFile(relativePath, text))
   handle('project:reveal', (relativePath) => reveal(relativePath))
+  handle('project:trashFile', (relativePath) => trashProjectFile(relativePath))
 }

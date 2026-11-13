@@ -5,6 +5,11 @@
  * preserves framing (the orthographic view height matches the perspective
  * view at the target distance).
  *
+ * The flat 2D view (`setFlat(true)`) is the orthographic camera looking
+ * along -Z with no rotation: orbit and fly are disabled, zoom eases along
+ * the similarity path so the point under the cursor stays put, device pixels
+ * are exactly square, and panning is limited to the content.
+ *
  * Input code changes the *goal* state; `update(dt)` eases the *current* state
  * toward it and returns whether more frames are needed.
  */
@@ -20,6 +25,7 @@ import {
 } from 'three'
 import type { ViewProjection } from '@/store/editor'
 import { damp } from './math'
+import { clampCenter2D, easeView2D, type Bounds2D, type View2D } from './view2d'
 
 export interface CameraPose {
   target: Vector3
@@ -32,6 +38,9 @@ const FOV = 50
 const MIN_DISTANCE = 0.02
 const MAX_DISTANCE = 2e5
 const HALF_PI = Math.PI / 2
+/** Flat view zoom limits (camera distance; the view is about 0.93 × distance tall). */
+export const FLAT_MIN_DISTANCE = 0.03
+export const FLAT_MAX_DISTANCE = 1e5
 
 /** Damping rates (1/s): interactive input should feel immediate, transitions should glide. */
 const RATE_INTERACTIVE = 24
@@ -44,6 +53,7 @@ const _right = new Vector3()
 const _up = new Vector3()
 const _v = new Vector3()
 const _v2 = new Vector3()
+const _ease: View2D = { x: 0, y: 0, s: 1 }
 
 function clonePose(p: CameraPose): CameraPose {
   return { target: p.target.clone(), yaw: p.yaw, pitch: p.pitch, distance: p.distance }
@@ -69,12 +79,42 @@ export class CameraController {
 
   private aspect = 1
 
+  /** Flat 2D view: orthographic along -Z, no rotation. */
+  flat = false
+  /** Content bounds on the XY plane, for the flat view's pan limits. */
+  contentBounds2D: Bounds2D | null = null
+  private bufferWidth = 1
+  private bufferHeight = 1
+  /** Pixel-aligned center actually used by the flat camera this frame. */
+  private readonly flatCenter = new Vector3()
+
   get camera(): PerspectiveCamera | OrthographicCamera {
     return this.projection === 'perspective' ? this.perspective : this.orthographic
   }
 
   setAspect(width: number, height: number): void {
     this.aspect = width / Math.max(1, height)
+    this.apply()
+  }
+
+  /** Drawing buffer size in device pixels (the flat view aligns to it). */
+  setBufferSize(width: number, height: number): void {
+    this.bufferWidth = Math.max(1, width)
+    this.bufferHeight = Math.max(1, height)
+    this.apply()
+  }
+
+  /** Enters or leaves the flat 2D view. The caller restores the pose for the new mode. */
+  setFlat(flat: boolean): void {
+    if (flat === this.flat) return
+    this.flat = flat
+    this.flyInput.set(0, 0, 0)
+    this.flyVelocity.set(0, 0, 0)
+    if (flat) {
+      this.projection = 'orthographic'
+      this.goal.yaw = this.current.yaw = 0
+      this.goal.pitch = this.current.pitch = 0
+    }
     this.apply()
   }
 
@@ -92,6 +132,7 @@ export class CameraController {
 
   /** Orbit around the target by a screen-space delta in pixels. */
   orbit(dx: number, dy: number): void {
+    if (this.flat) return
     this.interactive()
     const speed = 0.0055
     this.goal.yaw -= dx * speed
@@ -100,6 +141,7 @@ export class CameraController {
 
   /** Rotates the camera in place (fly look); the target moves with it. Applied immediately. */
   look(dx: number, dy: number): void {
+    if (this.flat) return
     const speed = 0.0035
     const pos = this.positionOf(this.goal, _v)
     this.goal.yaw -= dx * speed
@@ -115,6 +157,16 @@ export class CameraController {
     const wpp = this.worldPerPixelAtTarget(this.goal, viewHeightPx)
     this.basisOf(this.goal, _right, _up, _fwd)
     this.goal.target.addScaledVector(_right, -dx * wpp).addScaledVector(_up, dy * wpp)
+    if (this.flat) this.clampFlatGoal()
+  }
+
+  /** Keeps the flat view's goal within the pan limits. */
+  private clampFlatGoal(): void {
+    const g = this.goal
+    const halfH = Math.tan(MathUtils.degToRad(FOV / 2)) * g.distance
+    const [x, y] = clampCenter2D(g.target.x, g.target.y, this.contentBounds2D, halfH * this.aspect, halfH)
+    g.target.x = x
+    g.target.y = y
   }
 
   /**
@@ -124,13 +176,16 @@ export class CameraController {
   zoom(factor: number, anchor: Vector3 | null): void {
     this.interactive()
     const g = this.goal
-    const next = MathUtils.clamp(g.distance * factor, MIN_DISTANCE, MAX_DISTANCE)
+    const next = this.flat
+      ? MathUtils.clamp(g.distance * factor, FLAT_MIN_DISTANCE, FLAT_MAX_DISTANCE)
+      : MathUtils.clamp(g.distance * factor, MIN_DISTANCE, MAX_DISTANCE)
     const s = next / g.distance
     if (anchor) {
       // Homothety about the anchor: the anchor keeps its screen position.
       g.target.sub(anchor).multiplyScalar(s).add(anchor)
     }
     g.distance = next
+    if (this.flat) this.clampFlatGoal()
   }
 
   /** Point under normalized device coordinates on the plane through the goal target facing the camera. */
@@ -157,6 +212,17 @@ export class CameraController {
         .normalize()
     } else {
       const h = halfH * pose.distance
+      if (this.flat) {
+        const wpp = (2 * h) / this.bufferHeight
+        const halfW = (wpp * this.bufferWidth) / 2
+        out.origin
+          .copy(pose === this.current ? this.flatCenter : pose.target)
+          .addScaledVector(_right, ndcX * halfW)
+          .addScaledVector(_up, ndcY * h)
+          .addScaledVector(_fwd, -this.orthoBackoff())
+        out.direction.copy(_fwd)
+        return out
+      }
       out.origin
         .copy(pose.target)
         .addScaledVector(_right, ndcX * h * this.aspect)
@@ -165,6 +231,22 @@ export class CameraController {
       out.direction.copy(_fwd)
     }
     return out
+  }
+
+  /** Flat view: frames an XY box (center and size in world units). */
+  frameFlat(cx: number, cy: number, width: number, height: number, animate = true, padding = 0.1): void {
+    const tan = Math.tan(MathUtils.degToRad(FOV / 2))
+    const half = Math.max(height / 2, width / 2 / Math.max(1e-6, this.aspect), 0.25) * (1 + padding * 2)
+    this.goal.target.set(cx, cy, 0)
+    this.goal.distance = MathUtils.clamp(half / tan, FLAT_MIN_DISTANCE, FLAT_MAX_DISTANCE)
+    this.goal.yaw = 0
+    this.goal.pitch = 0
+    this.transition(animate)
+  }
+
+  /** Flat view: world units per device pixel for a camera distance. */
+  flatWorldPerDevicePixel(distance = this.current.distance): number {
+    return (2 * Math.tan(MathUtils.degToRad(FOV / 2)) * distance) / this.bufferHeight
   }
 
   /** Smoothly frames a bounding sphere, keeping the current orientation. */
@@ -246,6 +328,16 @@ export class CameraController {
       Math.abs(dYaw) < 1e-5 && Math.abs(dPitch) < 1e-5 && Math.abs(dDist) < 1e-5 && dTarget < scale * 1e-5
     if (settled) {
       this.snapCurrentToGoal()
+    } else if (this.flat) {
+      _ease.x = c.target.x
+      _ease.y = c.target.y
+      _ease.s = c.distance
+      const next = easeView2D(_ease, { x: g.target.x, y: g.target.y, s: g.distance }, k, _ease)
+      c.target.set(next.x, next.y, g.target.z)
+      c.distance = next.s
+      c.yaw = g.yaw
+      c.pitch = g.pitch
+      moving = true
     } else {
       c.yaw += dYaw * k
       c.pitch += dPitch * k
@@ -279,12 +371,25 @@ export class CameraController {
 
     const o = this.orthographic
     const halfH = Math.tan(MathUtils.degToRad(FOV / 2)) * d
-    o.left = -halfH * this.aspect
-    o.right = halfH * this.aspect
-    o.top = halfH
-    o.bottom = -halfH
     const back = this.orthoBackoff()
-    o.position.copy(c.target).addScaledVector(_fwd, -back)
+    if (this.flat) {
+      // Exactly square device pixels. The view itself is not snapped to the pixel grid (that would
+      // make the point under the cursor drift while zooming); pixel sprites snap themselves.
+      const wpp = (2 * halfH) / this.bufferHeight
+      const halfW = (wpp * this.bufferWidth) / 2
+      o.left = -halfW
+      o.right = halfW
+      o.top = halfH
+      o.bottom = -halfH
+      this.flatCenter.copy(c.target)
+      o.position.copy(this.flatCenter).addScaledVector(_fwd, -back)
+    } else {
+      o.left = -halfH * this.aspect
+      o.right = halfH * this.aspect
+      o.top = halfH
+      o.bottom = -halfH
+      o.position.copy(c.target).addScaledVector(_fwd, -back)
+    }
     o.quaternion.copy(quaternion)
     o.near = 0
     o.far = back * 2

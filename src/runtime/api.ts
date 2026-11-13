@@ -12,6 +12,7 @@ import type {
   Euler,
   Group,
   Light,
+  Material,
   Mesh,
   MeshStandardMaterial,
   OrthographicCamera,
@@ -23,9 +24,11 @@ import type {
   WebGLRenderer,
 } from 'three'
 import type { input as ZodInput } from 'zod'
-import type { BodyKind, ColliderShape, ComponentsSchema } from '@shared/scene'
+import type { ActionKind, GamepadLayout } from '@shared/controls'
+import type { BodyKind, ColliderShape, ComponentsSchema, SceneMode, SpriteBillboard } from '@shared/scene'
 
-export type { BodyKind, ColliderShape } from '@shared/scene'
+export type { BodyKind, ColliderShape, SceneMode, SpriteBillboard } from '@shared/scene'
+export type { ActionKind, GamepadLayout } from '@shared/controls'
 
 // --- parameters ------------------------------------------------------------------
 
@@ -53,8 +56,14 @@ export type ParamSpecInput =
   | (ParamCommon & { type: 'vec3'; default: readonly [number, number, number] })
   /** Another entity of the scene; the value is that Entity (or null). Default is always null. */
   | (ParamCommon & { type: 'entity'; default?: null })
-  /** A keyboard key or mouse button code: "Space", "KeyE", "ShiftLeft", "Mouse0". */
+  /** A keyboard key or mouse button code: "Space", "KeyE", "ShiftLeft", "Mouse0". Prefer `action`. */
   | (ParamCommon & { type: 'key'; default: string })
+  /**
+   * One of the project's input actions (controls.json), e.g. "jump". The user picks it from a list.
+   * With `kind` only actions of that kind are offered, and the value is typed for it:
+   * `input.pressed(params.jumpAction)`, `input.direction(params.moveAction)`.
+   */
+  | (ParamCommon & { type: 'action'; default: string; kind?: ActionKind })
 
 export type ParamSpecs = Record<string, ParamSpecInput>
 
@@ -71,7 +80,11 @@ export type ParamValue<S> = S extends { type: 'number' }
         ? Vector3
         : S extends { type: 'entity' }
           ? Entity | null
-          : S extends { type: 'string' | 'color' | 'key' }
+          : S extends { type: 'action'; kind: infer K extends ActionKind }
+            ? ActionName<K>
+            : S extends { type: 'action' }
+              ? ActionName
+              : S extends { type: 'string' | 'color' | 'key' }
             ? string
             : never
 
@@ -162,6 +175,8 @@ export interface Entity {
   readonly mesh: Mesh<BufferGeometry, MeshStandardMaterial> | null
   readonly light: Light | null
   readonly camera: PerspectiveCamera | OrthographicCamera | null
+  /** The `sprite` component's image and animation player, or null without one. */
+  readonly sprite: Sprite | null
 
   /**
    * Local transform (relative to the parent), the same objects as `object3D.position` etc. Rotation in radians.
@@ -176,6 +191,10 @@ export interface Entity {
   getWorldQuaternion(target?: Quaternion): Quaternion
   /** World-space direction the entity faces (its local -Z axis), length 1. */
   getForward(target?: Vector3): Vector3
+  /** World-space direction of the entity's local +X axis (2D: "right" of a sprite), length 1. */
+  getRight(target?: Vector3): Vector3
+  /** World-space direction of the entity's local +Y axis (2D: "up" of a sprite; the nose of a top-down ship drawn pointing up), length 1. */
+  getUp(target?: Vector3): Vector3
   /** Turns the entity so it faces a world point or another entity (its -Z axis points at it). */
   lookAt(target: Vector3 | Entity): void
 
@@ -202,6 +221,66 @@ export interface Entity {
   destroy(): void
   /** Spawns a copy (components, behaviors with their parameters, current transform, children). */
   clone(options?: SpawnOptions): Entity
+}
+
+/** Options of `sprite.play`. */
+export interface SpritePlayOptions {
+  /** Start over even when this animation is already playing. Default false. */
+  restart?: boolean
+  /** Overrides the animation's own loop setting. */
+  loop?: boolean
+  /** Called once when a one-shot animation reaches its last frame (not when it is interrupted). */
+  onFinish?: () => void
+}
+
+/**
+ * A sprite's image and animation player. Animations follow game time (pause,
+ * `time.scale`). Changes apply immediately and are kept by `clone()`.
+ */
+export interface Sprite {
+  /** Project-relative image or sprite sheet path. Setting it loads the new image; until then the old one stays. */
+  image: string
+  /** True once the image is loaded and drawn (false while loading, without an image, or when it failed). */
+  readonly ready: boolean
+  /** Why the image could not be loaded, or null. */
+  readonly error: string | null
+  /** Plays an animation of the sheet. Repeated calls with the playing animation do nothing, so call it every frame if you like. False when there is no such animation. */
+  play(name: string, options?: SpritePlayOptions): boolean
+  /** Stops on the frame shown. */
+  stop(): void
+  /** Name of the current animation ('' when none). */
+  readonly animation: string
+  /** Seconds into the current animation (already multiplied by speed). Set it to start sprites at different points, e.g. `Math.random()`. */
+  time: number
+  /** An animation is running (false once a one-shot animation ended, after `stop()`, or when showing a single frame). */
+  readonly playing: boolean
+  /** The last one-shot animation reached its end. */
+  readonly finished: boolean
+  /** Animation names of the sheet (empty until loaded). */
+  readonly animations: readonly string[]
+  /** Frame shown (index). Setting it (index, or name for hand-placed frames) stops the animation. */
+  frame: number | string
+  /** Number of frames in the sheet (0 until loaded). */
+  readonly frameCount: number
+  /** Animation speed multiplier (1 = the sheet's frame rate). */
+  speed: number
+  /** Mirror horizontally / vertically around the pivot (face left / right). */
+  flipX: boolean
+  flipY: boolean
+  /** Tint multiplied with the image as a hex color ("#ffffff" leaves it unchanged). */
+  color: string
+  /** 0 invisible .. 1 opaque. */
+  opacity: number
+  /** Draw order among sprites at the same depth (Z); higher is in front. */
+  order: number
+  /** Shaded by the scene's lights (with the sheet's normal map) instead of showing the image as drawn. */
+  lit: boolean
+  billboard: SpriteBillboard
+  /** Size of the frame shown in world units (before the entity's scale): frame pixels / pixels per unit. */
+  readonly width: number
+  readonly height: number
+  /** The sprite's three.js mesh (its material is shared by every sprite of the sheet: do not change it). */
+  readonly object: Mesh<BufferGeometry, Material>
 }
 
 export interface Body {
@@ -304,6 +383,8 @@ export interface Physics {
   overlapSphere(center: Vector3, radius: number, options?: QueryOptions): Entity[]
   /** Entities whose colliders overlap a box; `size` is its full width, height and depth. */
   overlapBox(center: Vector3, size: Vector3, rotation?: Quaternion, options?: QueryOptions): Entity[]
+  /** Entities whose colliders contain a point (e.g. what is under the mouse: `overlapPoint(game.pointerToWorld())`). */
+  overlapPoint(point: Vector3, options?: QueryOptions): Entity[]
   /**
    * Turns an entity with a (non-trigger) collider into a character moved by
    * `character.move()`. Its body becomes kinematic (a dynamic body is an
@@ -317,36 +398,82 @@ export interface Physics {
 
 // --- input -----------------------------------------------------------------------
 
+declare const actionKind: unique symbol
 /**
- * Codes: keyboard `KeyboardEvent.code` ("KeyW", "Space", "ShiftLeft",
- * "ArrowUp", "Digit1", "Escape"), mouse "Mouse0" (left), "Mouse1" (middle),
- * "Mouse2" (right), gamepad "GamepadA", "GamepadB", "GamepadX", "GamepadY",
- * "GamepadLB", "GamepadRB", "GamepadLT", "GamepadRT", "GamepadBack",
- * "GamepadStart", "GamepadLS", "GamepadRS", "GamepadUp", "GamepadDown",
- * "GamepadLeft", "GamepadRight".
+ * Name of one of the project's input actions (controls.json), e.g. "jump".
+ * Plain strings work everywhere; the optional kind (from an `action`
+ * parameter with `kind`) lets TypeScript catch reading a button as a direction.
+ */
+export type ActionName<K extends ActionKind = ActionKind> = string & { readonly [actionKind]?: K }
+export type ButtonAction = ActionName<'button'>
+export type DirectionAction = ActionName<'direction'>
+export type AmountAction = ActionName<'amount'>
+
+/** What the player used last: the keyboard and mouse, or a controller. */
+export type InputDevice = 'keyboard' | 'gamepad'
+
+/**
+ * Game code reads the project's named actions, never raw keys: what triggers
+ * each action (keys, mouse, controller buttons and sticks) lives in
+ * controls.json, which the user edits on the Controls screen. Every project
+ * has `move`, `look`, `jump`, `sprint`, `interact`, `primary`, `secondary`
+ * and `pause` until it changes them. An unknown action name logs a warning
+ * listing the actions that exist.
+ *
+ * The button functions also accept raw codes, for the rare case that needs a
+ * fixed key: keyboard `KeyboardEvent.code` ("KeyW", "Space", "Digit1"),
+ * "Mouse0" (left), "Mouse1" (middle), "Mouse2" (right), controller
+ * "GamepadA", "GamepadB", "GamepadX", "GamepadY", "GamepadLB", "GamepadRB",
+ * "GamepadLT", "GamepadRT", "GamepadBack", "GamepadStart", "GamepadLS",
+ * "GamepadRS", "GamepadUp", "GamepadDown", "GamepadLeft", "GamepadRight".
+ * Action ids start with a lowercase letter, codes with a capital.
  */
 export interface Input {
-  /** Held right now. */
-  down(code: string): boolean
-  /** Went down since the last frame (in `fixedUpdate`: since the last fixed step). */
-  pressed(code: string): boolean
-  /** Went up since the last frame (in `fixedUpdate`: since the last fixed step). */
-  released(code: string): boolean
-  /** Movement intent: x = right, y = forward, length at most 1. From WASD, arrow keys and the left stick. */
+  /** A button action ("jump") is held right now. */
+  down(action: ButtonAction): boolean
+  /** A button action went down since the last frame (in `fixedUpdate`: since the last fixed step). */
+  pressed(action: ButtonAction): boolean
+  /** A button action went up since the last frame (in `fixedUpdate`: since the last fixed step). */
+  released(action: ButtonAction): boolean
+  /**
+   * A direction action ("move"): x = right, y = up/forward, length at most 1.
+   * Directions with a mouse binding ("look") are screen pixels instead, like
+   * mouse movement (x = right, y = DOWN): the movement since the last frame
+   * (in `fixedUpdate`: since the last fixed step), sticks counting as
+   * `stickLookSpeed` pixels per second. The Vector2 is updated in place every
+   * frame: read it, do not change it.
+   */
+  direction(action: DirectionAction): Vector2
+  /** An amount action ("throttle"): -1..1 (0..1 without a negative side). Wheel bindings add the notches scrolled since the last frame, up = +1. */
+  amount(action: AmountAction): number
+  /** `direction('move')`. */
   readonly move: Vector2
-  /** Look movement in pixels since the last frame (in `fixedUpdate`: since the last fixed step): x = right, y = down. From the mouse while the pointer is locked, and the right stick. */
+  /** `direction('look')`: screen pixels since the last frame, x = right, y = down (mouse and right stick). */
   readonly look: Vector2
-  /** Mouse wheel since the last frame (in `fixedUpdate`: since the last fixed step); positive = scrolled down / towards the user. */
+  /**
+   * What triggers an action on the device the player is using, for prompts:
+   * "Space", "E", "Left mouse button", "A", "Cross", "WASD", "Left stick".
+   * Changes when the player switches between keyboard and controller, and
+   * follows the controller's labels (Xbox, PlayStation, Switch).
+   */
+  hint(action: ActionName, device?: InputDevice): string
+  /** The device used last ('keyboard' includes the mouse). Prompts should follow it. */
+  readonly device: InputDevice
+  /** Labels of the controller in use: 'xbox', 'playstation' or 'switch'; null when none is connected. */
+  readonly gamepadLayout: GamepadLayout | null
+  /** Rumbles the controller in use: strength 0..1 (default 0.5) for `seconds` (default 0.2). Does nothing on the keyboard, without support, or when the player turned vibration off. */
+  vibrate(strength?: number, seconds?: number): void
+  /** Raw mouse wheel since the last frame (in `fixedUpdate`: since the last fixed step) in pixels; positive = scrolled down / towards the user. */
   readonly wheel: number
   /** Pointer position in CSS pixels from the top-left of the game view. */
   readonly pointer: Vector2
   /** Pointer position in normalized device coordinates (-1..1, y up), for THREE.Raycaster. */
   readonly pointerNdc: Vector2
   readonly pointerLocked: boolean
-  /** Captures the mouse for mouse-look (hides the cursor). Works right after a click, e.g. when `pressed('Mouse0')`. Esc releases it. */
+  /** Captures the mouse for mouse-look (hides the cursor). Works right after a click, e.g. when `pressed('primary')`. Esc releases it. */
   lockPointer(): void
   unlockPointer(): void
-  /** The first connected gamepad (standard mapping), for anything beyond the codes above. */
+  /** The controller in use (standard mapping), for anything beyond actions; null when none is connected. */
   readonly gamepad: Gamepad | null
 }
 
@@ -402,12 +529,19 @@ export interface Game {
   readonly projectName: string
   /** Project-relative path of the running scene. */
   readonly scenePath: string
+  /** The running scene's `mode`: in '2d' scenes physics runs on the z = 0 plane and Z is only draw order. */
+  readonly sceneMode: SceneMode
   readonly scene: Scene
   readonly renderer: WebGLRenderer
   /** The camera being rendered. */
   readonly camera: PerspectiveCamera | OrthographicCamera
   /** Renders from another camera: an entity with a `camera` component, or any three.js camera. */
   setCamera(camera: Entity | PerspectiveCamera | OrthographicCamera): void
+  /**
+   * World point under the pointer on the plane z = `planeZ` (default 0, the 2D game plane), seen from the
+   * current camera. Writes into `target` when given. Aim and click-to-move in 2D.
+   */
+  pointerToWorld(target?: Vector3, planeZ?: number): Vector3
   readonly time: Time
   readonly input: Input
   readonly physics: Physics

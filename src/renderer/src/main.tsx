@@ -9,13 +9,16 @@ import { startEngineRpc } from './engine-rpc/handler'
 import { bridge } from './lib/bridge'
 import { flushPendingSave, startPersistence } from './store/persistence'
 import { agentStore, startAgentEvents } from './store/agent'
+import { startPlay } from './play'
 import { editorStore } from './store/editor'
+import { playStore } from './store/play'
 import { projectStore } from './store/project'
 import { sceneStore } from './store/scene'
 
 startPersistence()
 startEngineRpc()
 startAgentEvents()
+startPlay()
 
 // The window is closing: write unsaved scene edits before it goes away.
 bridge.on('app:closeRequested', () => {
@@ -32,11 +35,12 @@ declare global {
       editor: typeof editorStore
       project: typeof projectStore
       agent: typeof agentStore
+      play: typeof playStore
     }
   }
 }
 window.__ageOpenProject = (path) => projectStore.getState().open(path)
-window.__age = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore }
+window.__age = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, play: playStore }
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

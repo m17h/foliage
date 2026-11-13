@@ -1,65 +1,6 @@
 /**
- * Shared geometries for the built-in mesh shapes. Every shape follows the
- * agent-guide conventions: 1 unit in size, centered on the origin.
- *
- *   box       1 x 1 x 1
- *   sphere    diameter 1
- *   plane     1 x 1 quad on XZ, facing +Y
- *   cylinder  diameter 1, height 1, axis Y
- *   cone      base diameter 1, height 1, axis Y, apex at +Y (centered: y in [-0.5, 0.5])
- *   capsule   diameter 0.5, total height 1 (radius 0.25 + 0.5 cylinder + radius 0.25), axis Y.
- *             Same 1:2 proportions as the common game-engine capsule, scaled into a 1-unit bound.
- *   torus     outer diameter 1 (ring radius 0.35, tube radius 0.15), lying flat on XZ (axis Y)
- *
- * Geometries are created lazily, shared by all meshes and disposed with the engine.
+ * Shared geometries for the built-in mesh shapes. They live in the game
+ * runtime so the editor viewport and the running game draw the same shapes;
+ * see `@runtime/render/primitives` for the shape conventions.
  */
-import {
-  BoxGeometry,
-  BufferGeometry,
-  CapsuleGeometry,
-  ConeGeometry,
-  CylinderGeometry,
-  PlaneGeometry,
-  SphereGeometry,
-  TorusGeometry,
-} from 'three'
-import type { MeshShape } from '@shared/scene'
-
-function build(shape: MeshShape): BufferGeometry {
-  switch (shape) {
-    case 'box':
-      return new BoxGeometry(1, 1, 1)
-    case 'sphere':
-      return new SphereGeometry(0.5, 64, 32)
-    case 'plane':
-      return new PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
-    case 'cylinder':
-      return new CylinderGeometry(0.5, 0.5, 1, 64)
-    case 'cone':
-      return new ConeGeometry(0.5, 1, 64)
-    case 'capsule':
-      return new CapsuleGeometry(0.25, 0.5, 12, 48)
-    case 'torus':
-      return new TorusGeometry(0.35, 0.15, 32, 96).rotateX(Math.PI / 2)
-  }
-}
-
-export class PrimitiveLibrary {
-  private readonly cache = new Map<MeshShape, BufferGeometry>()
-
-  get(shape: MeshShape): BufferGeometry {
-    let geometry = this.cache.get(shape)
-    if (!geometry) {
-      geometry = build(shape)
-      geometry.computeBoundingBox()
-      geometry.computeBoundingSphere()
-      this.cache.set(shape, geometry)
-    }
-    return geometry
-  }
-
-  dispose(): void {
-    for (const geometry of this.cache.values()) geometry.dispose()
-    this.cache.clear()
-  }
-}
+export { PrimitiveLibrary } from '@runtime/render/primitives'

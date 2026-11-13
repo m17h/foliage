@@ -28,6 +28,8 @@ import {
   Sparkles,
   Sun,
   Trash,
+  WandSparkles,
+  Zap,
 } from 'lucide-react'
 import type { Vec3Tuple } from './VectorField'
 import {
@@ -64,6 +66,7 @@ import {
   IconButton,
   Input,
   Kbd,
+  KeyField,
   NumberField,
   Panel,
   PanelBody,
@@ -73,6 +76,7 @@ import {
   PopoverContent,
   PopoverTrigger,
   SearchInput,
+  SearchList,
   Section,
   SegmentedControl,
   Select,
@@ -120,7 +124,7 @@ function ButtonsDemo() {
   const [loading, setLoading] = useState(false)
   return (
     <Card title="Button">
-      {(['primary', 'secondary', 'ghost', 'danger'] as const).map((variant) => (
+      {(['primary', 'secondary', 'ghost', 'danger', 'accent'] as const).map((variant) => (
         <Row key={variant} label={variant}>
           <Button variant={variant} size="sm">
             Small
@@ -151,6 +155,52 @@ function ButtonsDemo() {
         <Button trailingIcon={Ellipsis} variant="ghost">
           More
         </Button>
+        <Button variant="accent" size="sm" icon={WandSparkles}>
+          Fix with AI
+        </Button>
+      </Row>
+    </Card>
+  )
+}
+
+const PICK_ITEMS = [
+  { value: 'PlayerController', label: 'Player Controller', description: 'Walk, run and jump with the keyboard', icon: Zap, iconClassName: 'text-accent-hover' },
+  { value: 'Health', label: 'Health', description: 'Gives this object health', icon: Zap, iconClassName: 'text-accent-hover' },
+  { value: 'Spin', label: 'Spin', description: 'Spins the object around', icon: Zap, iconClassName: 'text-accent-hover' },
+  { value: 'Disabled', label: 'Already attached', icon: Zap, disabled: true },
+]
+
+function KeysPickersDemo() {
+  const [jump, setJump] = useState('Space')
+  const [fire, setFire] = useState('Mouse0')
+  const [picked, setPicked] = useState<string | null>(null)
+  return (
+    <Card title="KeyField · SearchList">
+      <Row label="key">
+        <div className="flex w-56">
+          <KeyField value={jump} onChange={setJump} aria-label="Jump" />
+        </div>
+        <div className="flex w-56">
+          <KeyField value={fire} onChange={setFire} aria-label="Fire" />
+        </div>
+      </Row>
+      <Row label="mixed">
+        <div className="flex w-56">
+          <KeyField value="KeyE" mixed onChange={() => {}} aria-label="Interact" />
+        </div>
+      </Row>
+      <Row label="list">
+        <div className="w-72 rounded-lg border border-line-strong bg-overlay shadow-popover">
+          <SearchList
+            items={PICK_ITEMS}
+            actions={[{ value: 'new', label: 'Create a new behavior…', icon: Sparkles }]}
+            selected={picked}
+            placeholder="Search behaviors"
+            aria-label="Behaviors"
+            autoFocus={false}
+            onSelect={setPicked}
+          />
+        </div>
       </Row>
     </Card>
   )
@@ -866,6 +916,7 @@ export function Gallery() {
                 <MenusDemo />
                 <OverlaysDemo />
                 <ColorDemo />
+                <KeysPickersDemo />
               </div>
             </div>
           </main>

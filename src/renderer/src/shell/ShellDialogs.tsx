@@ -5,12 +5,13 @@ import { useAppInfo } from './platform'
 import { ProductMark } from './ProductMark'
 import { useShellStore } from './shell-store'
 
-const CATEGORY_ORDER: CommandCategory[] = ['Tools', 'View', 'Agent', 'Edit', 'Panels', 'File', 'Help']
+const CATEGORY_ORDER: CommandCategory[] = ['Play', 'Tools', 'View', 'Agent', 'Edit', 'Panels', 'File', 'Help']
 
 const CATEGORY_TITLES: Record<CommandCategory, string> = {
   Tools: 'Transform tools',
   Edit: 'Edit',
   View: 'Viewport',
+  Play: 'Play the game',
   Panels: 'Show / hide panels',
   Agent: 'Agent',
   File: 'Project',

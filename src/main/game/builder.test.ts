@@ -1,0 +1,299 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { BuildResult } from '@shared/play'
+import { BuildQueue, createEsbuildRunner, isCodeChange, type BuildRunner, type RawBuild } from './builder'
+import type { EnginePaths } from './engine-paths'
+import { classifyImporter, isEnginePackage, isInside, packageName } from './resolve'
+
+const repo = resolve(import.meta.dirname, '../../..')
+const temps: string[] = []
+function dir(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'age-build-'))
+  temps.push(root)
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(root, path, '..'), { recursive: true })
+    writeFileSync(join(root, path), text)
+  }
+  return root
+}
+afterEach(() => {
+  vi.useRealTimers()
+  for (const path of temps.splice(0)) rmSync(path, { recursive: true, force: true })
+})
+
+/** A tiny engine runtime next to the repository's real shared folder and packages. */
+function engine(): EnginePaths {
+  const runtimeDir = dir({
+    'boot.ts': `import { GAME_CHANNEL } from '@shared/play'\nexport function boot(options: unknown) { (globalThis as any).booted = [GAME_CHANNEL, options] }\n`,
+    'index.ts': `export const defineBehavior = <T>(definition: T): T => definition\n`,
+  })
+  return { runtimeDir, sharedDir: join(repo, 'src', 'shared'), nodeModulesDir: join(repo, 'node_modules') }
+}
+
+async function build(files: Record<string, string>) {
+  const projectRoot = dir(files)
+  const runner = createEsbuildRunner({ projectRoot, projectName: 'Test', mainScene: 'scenes/main.scene.json', engine: engine() })
+  try {
+    return { projectRoot, result: await runner.run() }
+  } finally {
+    await runner.dispose()
+  }
+}
+
+describe('resolution rules', () => {
+  it('names packages of bare specifiers only', () => {
+    expect(packageName('three')).toBe('three')
+    expect(packageName('three/addons/controls/OrbitControls.js')).toBe('three')
+    expect(packageName('@dimforge/rapier3d-compat')).toBe('@dimforge/rapier3d-compat')
+    expect(packageName('@scope')).toBeNull()
+    for (const path of ['./a', '../b', '/abs', 'C:\\x', 'C:/x', 'https://cdn/x.js', 'data:text/javascript,1']) expect(packageName(path)).toBeNull()
+    expect(isEnginePackage('three/addons/x.js')).toBe(true)
+    expect(isEnginePackage('zod')).toBe(true)
+    expect(isEnginePackage('lodash')).toBe(false)
+  })
+
+  it('classifies importers and checks containment', () => {
+    const paths = { runtimeDir: '/e/runtime', sharedDir: '/e/shared', nodeModulesDir: '/e/node_modules' }
+    const ctx = { projectRoot: '/p', engine: paths }
+    expect(classifyImporter('/p/behaviors/a.ts', 'file', ctx)).toBe('project')
+    expect(classifyImporter('/e/runtime/boot.ts', 'file', ctx)).toBe('engine')
+    expect(classifyImporter('/e/node_modules/three/build/three.module.js', 'file', ctx)).toBe('engine')
+    expect(classifyImporter('entry', 'age', ctx)).toBe('project')
+    expect(classifyImporter('/elsewhere/x.ts', 'file', ctx)).toBe('other')
+    expect(isInside('/p', '/p')).toBe(true)
+    expect(isInside('/p', '/p2/x')).toBe(false)
+    expect(isInside('/p', '/p/../q')).toBe(false)
+  })
+})
+
+describe('esbuild runner', () => {
+  it('builds a project without behaviors or entry (it just renders the scene)', async () => {
+    const { result } = await build({ 'agentic.project.json': '{}' })
+    expect(result.ok).toBe(true)
+    expect(result.behaviorFiles).toEqual([])
+    expect(result.js).toContain('booted')
+    expect(result.js).toContain('"scenes/main.scene.json"')
+    const map = JSON.parse(result.map!) as { sources: string[] }
+    expect(map.sources.some((s) => s.endsWith('boot.ts'))).toBe(true)
+  })
+
+  it('bundles behaviors, the entry, project imports and engine packages once', async () => {
+    const { result, projectRoot } = await build({
+      'behaviors/Spin.ts': `import { defineBehavior } from 'engine'\nimport { Vector3 } from 'three'\nimport { helper } from '../lib/helper'\nexport default defineBehavior({ name: 'Spin', v: new Vector3(), helper })\n`,
+      'behaviors/Other.ts': `import * as THREE from 'three'\nimport { OrbitControls } from 'three/addons/controls/OrbitControls.js'\nexport default { THREE, OrbitControls }\n`,
+      'lib/helper.ts': `export const helper = 42\n`,
+      'game.ts': `export default () => {}\n`,
+    })
+    expect(result.errors).toEqual([])
+    expect(result.ok).toBe(true)
+    expect(result.behaviorFiles).toEqual(['behaviors/Other.ts', 'behaviors/Spin.ts'])
+    expect(result.inputs).toEqual(expect.arrayContaining(['behaviors/Spin.ts', 'behaviors/Other.ts', 'lib/helper.ts', 'game.ts']))
+    const map = JSON.parse(result.map!) as { sources: string[] }
+    const threeCopies = new Set(map.sources.filter((s) => /three[\\/]build[\\/]three\.(core|module)\.js$/.test(s)).map((s) => resolve(projectRoot, s).replace(/three\.(core|module)\.js$/, '')))
+    expect(threeCopies.size).toBe(1)
+    expect([...threeCopies][0]).toContain(join(repo, 'node_modules', 'three'))
+  })
+
+  it('reports syntax errors with project file, line, column and line text', async () => {
+    const { result } = await build({ 'behaviors/Broken.ts': `export const a = 1\nexport const b = (\n` })
+    expect(result.ok).toBe(false)
+    expect(result.js).toBeNull()
+    expect(result.errors[0]).toMatchObject({ file: 'behaviors/Broken.ts', line: 3, column: 1 })
+    expect(result.errors[0]!.text).toMatch(/Unexpected end of file/)
+  })
+
+  it('refuses imports that leave the project, absolute paths, engine internals and missing packages', async () => {
+    const { result } = await build({
+      'behaviors/Bad.ts': [
+        `import a from '../../outside'`,
+        `import b from 'definitely-not-installed-pkg'`,
+        `import { GAME_CHANNEL } from '@shared/play'`,
+        `import d from 'https://cdn.example.com/x.js'`,
+        `console.log(a, b, GAME_CHANNEL, d)`,
+      ].join('\n'),
+    })
+    expect(result.ok).toBe(false)
+    const byLine = Object.fromEntries(result.errors.map((e) => [e.line, e]))
+    expect(byLine[1]).toMatchObject({ file: 'behaviors/Bad.ts', text: expect.stringContaining('leaves the project folder') })
+    expect(byLine[2]?.text).toContain('Package "definitely-not-installed-pkg" was not found')
+    expect(byLine[3]?.text).toContain('internal to the engine')
+    expect(byLine[4]?.text).toContain('absolute path or URL')
+  })
+
+  it('allows packages from the project’s own node_modules, but not ones found above the project', async () => {
+    const { result } = await build({
+      'node_modules/tiny-pkg/package.json': JSON.stringify({ name: 'tiny-pkg', main: 'index.js' }),
+      'node_modules/tiny-pkg/index.js': `module.exports = 'tiny'\n`,
+      'behaviors/Uses.ts': `import tiny from 'tiny-pkg'\nexport default tiny\n`,
+    })
+    expect(result.errors).toEqual([])
+    expect(result.js).toContain(`"tiny"`)
+
+    // A package installed in a folder above the project must not be picked up.
+    const parent = dir({
+      'node_modules/above-pkg/package.json': JSON.stringify({ name: 'above-pkg', main: 'index.js' }),
+      'node_modules/above-pkg/index.js': `module.exports = 'above'\n`,
+      'game/behaviors/Uses.ts': `import above from 'above-pkg'\nexport default above\n`,
+    })
+    const runner = createEsbuildRunner({ projectRoot: join(parent, 'game'), projectName: 'Nested', mainScene: 'm', engine: engine() })
+    try {
+      const nested = await runner.run()
+      expect(nested.ok).toBe(false)
+      expect(nested.errors[0]).toMatchObject({ file: 'behaviors/Uses.ts', line: 1, text: expect.stringContaining(`"above-pkg" was not found in the project's node_modules`) })
+    } finally {
+      await runner.dispose()
+    }
+  })
+})
+
+describe('change filter', () => {
+  const change = (path: string, kind: 'added' | 'changed' | 'removed' = 'changed', isDirectory = false) => ({ path, kind, isDirectory })
+  it('rebuilds for code and bundled files, never for scenes or assets', () => {
+    const inputs = new Set(['behaviors/A.ts', 'data/config.json'])
+    expect(isCodeChange(change('behaviors/A.ts'), inputs)).toBe(true)
+    expect(isCodeChange(change('lib/new.ts', 'added'), inputs)).toBe(true)
+    expect(isCodeChange(change('data/config.json'), inputs)).toBe(true)
+    expect(isCodeChange(change('scenes/main.scene.json'), inputs)).toBe(false)
+    expect(isCodeChange(change('assets/tree.glb'), inputs)).toBe(false)
+    expect(isCodeChange(change('assets/data.json'), inputs)).toBe(false)
+    expect(isCodeChange(change('types/env.d.ts'), inputs)).toBe(false)
+    expect(isCodeChange(change('.claude/hooks/x.js'), inputs)).toBe(false)
+    expect(isCodeChange(change('behaviors/sub', 'added', true), inputs)).toBe(true)
+    expect(isCodeChange(change('data', 'removed', true), inputs)).toBe(true)
+    expect(isCodeChange(change('assets', 'removed', true), inputs)).toBe(false)
+  })
+})
+
+describe('build queue', () => {
+  function fakeRunner() {
+    const runs: Array<{ resolve: (raw: RawBuild) => void }> = []
+    let active = 0
+    let maxActive = 0
+    const runner: BuildRunner = {
+      run: () => new Promise<RawBuild>((resolve) => {
+        active++
+        maxActive = Math.max(maxActive, active)
+        runs.push({ resolve: (raw) => { active--; resolve(raw) } })
+      }),
+      dispose: vi.fn(async () => undefined),
+    }
+    const finish = (index: number, js = `js${index}`) =>
+      runs[index]!.resolve({ ok: true, errors: [], warnings: [], behaviorFiles: [], js, map: '{}', inputs: ['behaviors/A.ts'] })
+    return { runner, runs, finish, maxActive: () => maxActive }
+  }
+
+  it('never runs two builds at once and delivers results in order', async () => {
+    const fake = fakeRunner()
+    let id = 0
+    const ended: number[] = []
+    const queue = new BuildQueue(fake.runner, { nextId: () => ++id, onEnd: (result) => ended.push(result.id) })
+    const first = queue.request()
+    const second = queue.request({ force: true })
+    const third = queue.request({ force: true })
+    await vi.waitFor(() => expect(fake.runs).toHaveLength(1))
+    fake.finish(0)
+    expect((await first).id).toBe(1)
+    await vi.waitFor(() => expect(fake.runs).toHaveLength(2))
+    fake.finish(1)
+    const [a, b] = await Promise.all([second, third])
+    // Requests made while a build ran share the next build.
+    expect(a.id).toBe(2)
+    expect(b.id).toBe(2)
+    expect(ended).toEqual([1, 2])
+    expect(fake.maxActive()).toBe(1)
+  })
+
+  it('returns the last result when nothing changed, and rebuilds when forced', async () => {
+    const fake = fakeRunner()
+    let id = 0
+    const queue = new BuildQueue(fake.runner, { nextId: () => ++id })
+    const first = queue.request()
+    await vi.waitFor(() => expect(fake.runs).toHaveLength(1))
+    fake.finish(0)
+    const result = await first
+    expect(await queue.request()).toBe(result)
+    expect(fake.runs).toHaveLength(1)
+    const forced = queue.request({ force: true })
+    await vi.waitFor(() => expect(fake.runs).toHaveLength(2))
+    fake.finish(1)
+    expect((await forced).id).toBe(2)
+  })
+
+  it('debounces bursts of file changes into one build, ignoring scene edits', async () => {
+    vi.useFakeTimers()
+    const fake = fakeRunner()
+    let id = 0
+    const triggers: string[] = []
+    const queue = new BuildQueue(fake.runner, { nextId: () => ++id, debounceMs: 100, onStart: (t) => triggers.push(t) })
+    const open = queue.request({ trigger: 'open' })
+    await vi.advanceTimersByTimeAsync(0)
+    fake.finish(0)
+    await open
+    expect(queue.notifyChange({ path: 'scenes/main.scene.json', kind: 'changed', isDirectory: false })).toBe(false)
+    for (let i = 0; i < 5; i++) {
+      expect(queue.notifyChange({ path: 'behaviors/A.ts', kind: 'changed', isDirectory: false })).toBe(true)
+      await vi.advanceTimersByTimeAsync(50)
+    }
+    expect(fake.runs).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(fake.runs).toHaveLength(2)
+    expect(triggers).toEqual(['open', 'change'])
+  })
+
+  it('a request during the debounce builds at once and reflects the change', async () => {
+    vi.useFakeTimers()
+    const fake = fakeRunner()
+    let id = 0
+    const queue = new BuildQueue(fake.runner, { nextId: () => ++id, debounceMs: 1000 })
+    const open = queue.request()
+    await vi.advanceTimersByTimeAsync(0)
+    fake.finish(0)
+    await open
+    queue.notifyChange({ path: 'behaviors/A.ts', kind: 'changed', isDirectory: false })
+    const asked = queue.request()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fake.runs).toHaveLength(2)
+    fake.finish(1)
+    expect((await asked).id).toBe(2)
+  })
+
+  it('turns runner crashes into failed results and rejects waiters on dispose', async () => {
+    let id = 0
+    const crashing: BuildRunner = { run: async () => { throw new Error('esbuild died') }, dispose: async () => undefined }
+    const queue = new BuildQueue(crashing, { nextId: () => ++id })
+    const result: BuildResult = await queue.request()
+    expect(result).toMatchObject({ ok: false, errors: [{ text: 'The build failed: esbuild died' }] })
+
+    const fake = fakeRunner()
+    const other = new BuildQueue(fake.runner, { nextId: () => ++id })
+    const pending = other.request()
+    await vi.waitFor(() => expect(fake.runs).toHaveLength(1))
+    await other.dispose()
+    await expect(pending).rejects.toThrow('closed')
+    expect(fake.runner.dispose).toHaveBeenCalled()
+    await expect(other.request()).rejects.toThrow('closed')
+  })
+
+  it('gives identical bundles the same hash', async () => {
+    const fake = fakeRunner()
+    let id = 0
+    const hashes: Array<string | undefined> = []
+    const queue = new BuildQueue(fake.runner, { nextId: () => ++id, onEnd: (_r, output) => hashes.push(output?.hash) })
+    const a = queue.request()
+    await vi.waitFor(() => expect(fake.runs).toHaveLength(1))
+    fake.finish(0, 'same')
+    await a
+    const b = queue.request({ force: true })
+    await vi.waitFor(() => expect(fake.runs).toHaveLength(2))
+    fake.finish(1, 'same')
+    await b
+    const c = queue.request({ force: true })
+    await vi.waitFor(() => expect(fake.runs).toHaveLength(3))
+    fake.finish(2, 'different')
+    await c
+    expect(hashes[0]).toBe(hashes[1])
+    expect(hashes[2]).not.toBe(hashes[0])
+  })
+})

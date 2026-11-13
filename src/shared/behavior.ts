@@ -1,0 +1,112 @@
+/**
+ * Behaviors: game mechanics written as code (by an agent) and attached to
+ * entities. Each behavior declares its tunable parameters so the editor can
+ * show it as a card with plain controls; the user never has to read the code.
+ *
+ * The runtime evaluates the project's behavior modules and reports this
+ * metadata to the editor. It comes from project code, so the editor treats it
+ * as untrusted and validates it with the schemas below.
+ */
+import { z } from 'zod'
+import { Vec3Schema } from './scene'
+
+const common = {
+  /** Shown instead of the parameter key. */
+  label: z.string().max(80).optional(),
+  /** One plain sentence explaining what the parameter does. */
+  description: z.string().max(400).optional(),
+  /** Parameters with the same group are shown together under that heading. */
+  group: z.string().max(60).optional(),
+}
+
+const hex = z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/)
+const selectOption = z.union([z.string(), z.object({ value: z.string(), label: z.string().max(80) })])
+
+export const ParamSpecSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('number'),
+    default: z.number(),
+    min: z.number().optional(),
+    max: z.number().optional(),
+    step: z.number().positive().optional(),
+    /** Short unit shown after the value, e.g. "m/s" or "°". */
+    unit: z.string().max(12).optional(),
+    ...common,
+  }),
+  z.object({ type: z.literal('boolean'), default: z.boolean(), ...common }),
+  z.object({ type: z.literal('string'), default: z.string(), multiline: z.boolean().optional(), ...common }),
+  z.object({ type: z.literal('select'), default: z.string(), options: z.array(selectOption).min(1).max(100), ...common }),
+  z.object({ type: z.literal('color'), default: hex, ...common }),
+  z.object({ type: z.literal('vec3'), default: Vec3Schema, ...common }),
+  /** Reference to another entity in the scene, stored as its id. */
+  z.object({ type: z.literal('entity'), default: z.string().nullable(), ...common }),
+  /** A keyboard key or mouse button, stored as a `KeyboardEvent.code` ("Space", "KeyE") or "Mouse0".."Mouse2". */
+  z.object({ type: z.literal('key'), default: z.string(), ...common }),
+])
+export type ParamSpec = z.infer<typeof ParamSpecSchema>
+export type ParamType = ParamSpec['type']
+
+/** Stored value of a parameter of each type, as written into scene files. */
+export interface ParamValueByType {
+  number: number
+  boolean: boolean
+  string: string
+  select: string
+  color: string
+  vec3: [number, number, number]
+  entity: string | null
+  key: string
+}
+
+export const BehaviorInfoSchema = z.object({
+  /** Unique name, PascalCase by convention. This is the key stored in scene files. */
+  name: z.string().min(1).max(80),
+  /** Plain-language summary of what the behavior does, shown on its card. */
+  description: z.string().max(600).default(''),
+  /** Tunable parameters, in display order. */
+  params: z.record(z.string().min(1).max(60), ParamSpecSchema).default({}),
+  /** Project-relative path of the file that defines it. */
+  source: z.string().default(''),
+})
+export type BehaviorInfo = z.infer<typeof BehaviorInfoSchema>
+
+/**
+ * Value a parameter takes for an entity: the stored override when it is valid
+ * for the spec, otherwise the spec's default. Never throws.
+ */
+export function resolveParam(spec: ParamSpec, stored: unknown): ParamValueByType[ParamType] {
+  if (stored === undefined) return spec.default
+  switch (spec.type) {
+    case 'number': {
+      if (typeof stored !== 'number' || !Number.isFinite(stored)) return spec.default
+      let value = stored
+      if (spec.min !== undefined) value = Math.max(spec.min, value)
+      if (spec.max !== undefined) value = Math.min(spec.max, value)
+      return value
+    }
+    case 'boolean':
+      return typeof stored === 'boolean' ? stored : spec.default
+    case 'string':
+    case 'key':
+      return typeof stored === 'string' ? stored : spec.default
+    case 'select': {
+      const values = spec.options.map((option) => (typeof option === 'string' ? option : option.value))
+      return typeof stored === 'string' && values.includes(stored) ? stored : spec.default
+    }
+    case 'color':
+      return typeof stored === 'string' && hex.safeParse(stored).success ? stored : spec.default
+    case 'vec3': {
+      const parsed = Vec3Schema.safeParse(stored)
+      return parsed.success && parsed.data.every(Number.isFinite) ? parsed.data : spec.default
+    }
+    case 'entity':
+      return stored === null || (typeof stored === 'string' && stored.length > 0) ? stored : spec.default
+  }
+}
+
+/** All parameter values for one attached behavior: defaults overlaid with the stored overrides. */
+export function resolveParams(info: BehaviorInfo, stored: Record<string, unknown> | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [key, spec] of Object.entries(info.params)) out[key] = resolveParam(spec, stored?.[key])
+  return out
+}

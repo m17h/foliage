@@ -1,0 +1,163 @@
+/**
+ * Validation of messages from the game page. Everything the game sends is
+ * untrusted project output: messages are checked against the protocol in
+ * `@shared/play`, strings are capped and arrays bounded before use.
+ */
+import { z } from 'zod'
+import { BehaviorInfoSchema, type BehaviorInfo } from '@shared/behavior'
+import {
+  GAME_CHANNEL,
+  SNAPSHOT_ENTITY_LIMIT,
+  type ErrorOrigin,
+  type GameMessage,
+  type GameSnapshot,
+  type GameStats,
+  type HostMessage,
+  type LogLevel,
+} from '@shared/play'
+
+export const MAX_TEXT = 4000
+export const MAX_STACK = 8000
+const MAX_BEHAVIORS = 500
+const MAX_PARAMS = 100
+
+/** A string capped at `max` characters (longer ones are cut, not rejected). */
+const capped = (max: number) => z.string().transform((s) => (s.length > max ? `${s.slice(0, max)}…` : s))
+const finite = z.number().refine(Number.isFinite)
+const vec3 = z.tuple([finite, finite, finite])
+
+const OriginSchema = z.object({
+  behavior: capped(80).optional(),
+  hook: capped(40).optional(),
+  entityId: capped(200).optional(),
+  entityName: capped(200).optional(),
+}).transform((o): ErrorOrigin => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)))
+
+const StatsSchema = z.object({
+  fps: finite.min(0),
+  frameMs: finite.min(0),
+  entities: finite.min(0),
+  bodies: finite.min(0),
+})
+
+const SnapshotEntitySchema = z.object({
+  id: capped(200),
+  name: capped(200),
+  enabled: z.boolean(),
+  position: vec3,
+  rotation: vec3,
+  velocity: vec3.optional(),
+  behaviors: z.array(capped(80)).max(64),
+})
+
+const SnapshotSchema = z.object({
+  scene: capped(500),
+  time: finite,
+  frame: finite,
+  paused: z.boolean(),
+  entities: z.array(SnapshotEntitySchema).max(SNAPSHOT_ENTITY_LIMIT),
+  truncated: z.boolean(),
+})
+
+const LEVELS = ['debug', 'log', 'info', 'warn', 'error'] as const satisfies readonly LogLevel[]
+
+const MessageSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('ready'), mode: z.enum(['play', 'inspect']), behaviors: z.array(z.unknown()).max(MAX_BEHAVIORS) }),
+  z.object({ type: z.literal('started'), scene: capped(500) }),
+  z.object({ type: z.literal('log'), level: z.enum(LEVELS), text: capped(MAX_TEXT), stack: capped(MAX_STACK).optional() }),
+  z.object({
+    type: z.literal('error'),
+    message: capped(MAX_TEXT),
+    stack: capped(MAX_STACK).optional(),
+    origin: OriginSchema.optional(),
+    fatal: z.boolean().optional(),
+  }),
+  z.object({ type: z.literal('stats'), stats: StatsSchema }),
+  z.object({ type: z.literal('snapshot'), requestId: z.number().int().nonnegative(), snapshot: SnapshotSchema }),
+  z.object({ type: z.literal('pointer-lock'), locked: z.boolean() }),
+])
+
+/**
+ * Cheap look at an envelope before validating it, so floods of console output
+ * can be rate limited without parsing every message. Null when it is not one.
+ */
+export function peekGameMessage(data: unknown): { type: string; fatal: boolean } | null {
+  if (!data || typeof data !== 'object' || (data as { channel?: unknown }).channel !== GAME_CHANNEL) return null
+  const message = (data as { message?: unknown }).message
+  if (!message || typeof message !== 'object') return null
+  const type = (message as { type?: unknown }).type
+  if (typeof type !== 'string') return null
+  return { type, fatal: type === 'error' && (message as { fatal?: unknown }).fatal === true }
+}
+
+/** Console output (rate limited on its own budget); everything else is control traffic. */
+export function isConsoleMessage(type: string): boolean {
+  return type === 'log' || type === 'error'
+}
+
+/** A validated `ready` message: behaviors that failed validation are listed separately. */
+export type ParsedGameMessage =
+  | { type: 'ready'; mode: 'play' | 'inspect'; behaviors: BehaviorInfo[]; invalid: string[] }
+  | Exclude<GameMessage, { type: 'ready' }>
+
+/** Unwraps and validates an envelope; null for anything that is not a well-formed game message. */
+export function parseGameEnvelope(data: unknown): ParsedGameMessage | null {
+  if (!data || typeof data !== 'object' || (data as { channel?: unknown }).channel !== GAME_CHANNEL) return null
+  const parsed = MessageSchema.safeParse((data as { message?: unknown }).message)
+  if (!parsed.success) return null
+  const message = parsed.data
+  if (message.type !== 'ready') return message as ParsedGameMessage
+  const behaviors: BehaviorInfo[] = []
+  const invalid: string[] = []
+  const names = new Set<string>()
+  for (const raw of message.behaviors) {
+    const name = raw && typeof raw === 'object' && typeof (raw as { name?: unknown }).name === 'string'
+      ? String((raw as { name: string }).name).slice(0, 80)
+      : '(unnamed)'
+    const params = raw && typeof raw === 'object' ? (raw as { params?: unknown }).params : undefined
+    if (params && typeof params === 'object' && Object.keys(params).length > MAX_PARAMS) {
+      invalid.push(`${name}: more than ${MAX_PARAMS} parameters`)
+      continue
+    }
+    const result = BehaviorInfoSchema.safeParse(raw)
+    if (!result.success) {
+      const issue = result.error.issues[0]
+      invalid.push(`${name}: ${issue ? `${issue.path.join('.') || 'definition'} ${issue.message}` : 'invalid definition'}`)
+    } else if (names.has(result.data.name)) {
+      invalid.push(`${result.data.name}: defined more than once`)
+    } else {
+      names.add(result.data.name)
+      behaviors.push(result.data)
+    }
+  }
+  return { type: 'ready', mode: message.mode, behaviors, invalid }
+}
+
+export type { GameSnapshot, GameStats }
+
+export function envelope(message: HostMessage): { channel: typeof GAME_CHANNEL; message: HostMessage } {
+  return { channel: GAME_CHANNEL, message }
+}
+
+/**
+ * Token bucket: `rate` events per second with bursts up to `burst`.
+ * `take()` returns false when the event should be dropped.
+ */
+export class RateLimiter {
+  private tokens: number
+  private last: number
+
+  constructor(private readonly rate: number, private readonly burst: number, now = 0) {
+    this.tokens = burst
+    this.last = now
+  }
+
+  take(now: number): boolean {
+    const elapsed = Math.max(0, now - this.last) / 1000
+    this.last = now
+    this.tokens = Math.min(this.burst, this.tokens + elapsed * this.rate)
+    if (this.tokens < 1) return false
+    this.tokens -= 1
+    return true
+  }
+}

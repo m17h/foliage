@@ -7,6 +7,7 @@ import type {
   EngineRpcParams,
   EngineRpcResponse,
   EngineRpcResult,
+  MainEngineRpcMethod,
 } from '@shared/engine-rpc'
 import type { WebContents } from 'electron'
 import { emit, getMainWindow, listen } from './context'
@@ -19,6 +20,22 @@ interface Pending {
 }
 
 const pending = new Map<number, Pending>()
+
+type LocalHandler<M extends MainEngineRpcMethod> = (params: EngineRpcParams<M>) => Promise<EngineRpcResult<M>>
+const localHandlers = new Map<EngineRpcMethod, LocalHandler<MainEngineRpcMethod>>()
+
+/** Implements an engine method in the main process (it may call the renderer itself). */
+export function registerLocalEngineMethod<M extends MainEngineRpcMethod>(method: M, handler: LocalHandler<M>): void {
+  localHandlers.set(method, handler as unknown as LocalHandler<MainEngineRpcMethod>)
+}
+
+/** Play-mode calls build, start a game and wait for it, so they get longer than the default 15 s. */
+const DEFAULT_TIMEOUTS: Partial<Record<EngineRpcMethod, number>> = {
+  'game.play': 90_000,
+  'game.input': 40_000,
+  'game.listBehaviors': 30_000,
+  'game.state': 20_000,
+}
 let nextId = 1
 const observed = new WeakSet<WebContents>()
 
@@ -44,6 +61,8 @@ export function invokeEngine<M extends EngineRpcMethod>(
   params: EngineRpcParams<M>,
   options: { timeoutMs?: number } = {},
 ): Promise<EngineRpcResult<M>> {
+  const local = localHandlers.get(method)
+  if (local) return (local as unknown as (params: EngineRpcParams<M>) => Promise<EngineRpcResult<M>>)(params)
   return new Promise<EngineRpcResult<M>>((resolve, reject) => {
     const contents = getMainWindow()?.webContents
     if (!contents || contents.isDestroyed() || contents.isLoadingMainFrame()) {
@@ -74,7 +93,7 @@ export function invokeEngine<M extends EngineRpcMethod>(
     const timer = setTimeout(() => {
       pending.delete(id)
       reject(new Error(`Editor did not respond to "${method}" in time.`))
-    }, Number.isFinite(options.timeoutMs) ? Math.max(1, Math.min(options.timeoutMs!, 120_000)) : 15_000)
+    }, Number.isFinite(options.timeoutMs) ? Math.max(1, Math.min(options.timeoutMs!, 120_000)) : DEFAULT_TIMEOUTS[method] ?? 15_000)
 
     pending.set(id, {
       resolve: resolve as (value: unknown) => void,

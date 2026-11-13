@@ -3,11 +3,13 @@
  * tools) against the live editor. Scene edits go through the scene store, so
  * they render immediately, autosave, and land in the user's undo history.
  */
-import type {
-  EngineRpcMethod,
-  EngineRpcMethods,
-  EngineRpcRequest,
-  EntitySummary,
+import {
+  GAME_INPUT_LIMITS,
+  KEY_CODE_PATTERN,
+  type EngineRpcMethods,
+  type EngineRpcRequest,
+  type EntitySummary,
+  type RendererEngineRpcMethod,
 } from '@shared/engine-rpc'
 import { EnvironmentSchema, EntitySchema, Vec3Schema, type Entity, type SceneDoc } from '@shared/scene'
 import { z } from 'zod'
@@ -23,9 +25,10 @@ import {
 import { bridge } from '@/lib/bridge'
 import { sceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
+import { gameState, gameViewRect, listBehaviors, playGame, sendGameInput, stopGame } from '@/play/agent'
 
 type Handlers = {
-  [M in EngineRpcMethod]: (
+  [M in RendererEngineRpcMethod]: (
     params: EngineRpcMethods[M]['params'],
   ) => EngineRpcMethods[M]['result'] | Promise<EngineRpcMethods[M]['result']>
 }
@@ -183,7 +186,27 @@ const handlers: Handlers = {
     if (!viewport) throw new Error('The viewport is not visible right now.')
     return viewport.capture(maxSize ?? 1280)
   },
+
+  'game.listBehaviors': () => listBehaviors(),
+  'game.play': (params) => playGame(params),
+  'game.stop': () => stopGame(),
+  'game.state': (params) => gameState(params),
+  'game.input': (params) => sendGameInput(params),
+  'game.viewRect': () => gameViewRect(),
 }
+
+const inputStep = z.strictObject({
+  keys: z.array(z.string().regex(KEY_CODE_PATTERN)).max(GAME_INPUT_LIMITS.maxKeys).optional(),
+  look: z.strictObject({
+    dx: z.number().finite().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook),
+    dy: z.number().finite().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook),
+  }).optional(),
+  ms: z.number().finite().min(0).max(GAME_INPUT_LIMITS.maxStepMs),
+})
+const inputSteps = z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).refine(
+  (steps) => steps.reduce((total, step) => total + step.ms, 0) <= GAME_INPUT_LIMITS.maxTotalMs,
+  `The steps may last at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total.`,
+)
 
 async function dispatch(request: EngineRpcRequest): Promise<void> {
   if (!request || !Number.isSafeInteger(request.id) || request.id < 1) return
@@ -215,11 +238,26 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       }) }),
       'editor.select': z.strictObject({ ids, focus: z.boolean().optional() }),
       'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional() }),
-    }
+      'game.listBehaviors': z.strictObject({}),
+      'game.play': z.strictObject({
+        scene: z.string().min(1).max(500).optional(),
+        restart: z.boolean().optional(),
+        waitMs: z.number().int().min(0).max(10_000).optional(),
+      }),
+      'game.stop': z.strictObject({}),
+      'game.state': z.strictObject({
+        consoleLimit: z.number().int().min(0).max(200).optional(),
+        sinceConsoleId: z.number().int().min(0).optional(),
+        entities: z.boolean().optional(),
+      }),
+      'game.input': z.strictObject({ steps: inputSteps, consoleLimit: z.number().int().min(0).max(200).optional() }),
+      'game.viewRect': z.strictObject({}),
+    } satisfies Record<RendererEngineRpcMethod, z.ZodType>
     if (!Object.hasOwn(schemas, request.method)) throw new Error(`Unknown engine method "${request.method}".`)
-    const handler = handlers[request.method] as ((params: unknown) => unknown) | undefined
+    const method = request.method as RendererEngineRpcMethod
+    const handler = handlers[method] as ((params: unknown) => unknown) | undefined
     if (!handler) throw new Error(`Unknown engine method "${request.method}".`)
-    const params = schemas[request.method].parse(request.params)
+    const params = schemas[method].parse(request.params)
     const result = await handler(params)
     bridge.send('engine-rpc:response', { id: request.id, ok: true, result })
   } catch (err) {

@@ -10,6 +10,7 @@ import type {
   AgentSendRequest,
 } from './agent'
 import type { EngineRpcRequest, EngineRpcResponse } from './engine-rpc'
+import type { BuildResult } from './play'
 import type {
   CreateProjectOptions,
   FileChangeEvent,
@@ -26,6 +27,26 @@ export interface AppInfo {
   platform: 'win32' | 'darwin' | 'linux'
   /** True when running from the dev server. */
   dev: boolean
+}
+
+/** A finished build of the open project's game code. */
+export interface GameBuildInfo {
+  /** Absolute path of the project the build belongs to. */
+  projectPath: string
+  result: BuildResult
+  /** Content hash of the bundle; null when the build failed. Equal hashes mean the game did not change. */
+  hash: string | null
+  /** Id of the newest successful build (may be older than `result` when `result` failed); null when none. */
+  latestOkId: number | null
+  /** Why the build ran: the project opened, its code changed, or someone asked for it. */
+  trigger: 'open' | 'change' | 'request'
+}
+
+/** A stack trace with bundle positions mapped back to source files. */
+export interface MappedStack {
+  stack: string
+  /** First frame in project code. */
+  location: { file: string; line?: number; column?: number } | null
 }
 
 /** Renderer -> main, request/response (`ipcRenderer.invoke`). */
@@ -58,6 +79,22 @@ export interface IpcInvokeMap {
   'agent:respondPermission': { args: [response: AgentPermissionResponse]; result: void }
   /** Forgets a thread and stops anything it is running. */
   'agent:disposeThread': { args: [threadId: string]; result: void }
+
+  /**
+   * Builds the open project's game code. Without `force`, returns the latest
+   * build at once when no code changed since; otherwise waits for a fresh one.
+   * Null when no project is open.
+   */
+  'game:build': { args: [options?: { force?: boolean }]; result: GameBuildInfo | null }
+  /** Maps stack traces from a running game (bundle positions) back to project files. */
+  'game:mapStacks': { args: [buildId: number, stacks: string[]]; result: MappedStack[] }
+  /**
+   * Ends the renderer processes of removed game frames (by frame `name`) that
+   * stopped responding, e.g. stuck in an endless loop. Chromium would keep them
+   * running for seconds and could place the next game frame in them. Resolves
+   * once they have exited, with how many were ended.
+   */
+  'game:endFrames': { args: [names: string[]]; result: number }
 }
 
 /** Main -> renderer, push events (`webContents.send`). */
@@ -67,6 +104,10 @@ export interface IpcEventMap {
   'engine-rpc:request': EngineRpcRequest
   /** The window is about to close: flush unsaved work, then send `app:closeReady`. */
   'app:closeRequested': null
+  /** A build of the open project's game code started. */
+  'game:buildStarted': { projectPath: string }
+  /** A build finished (successfully or not). */
+  'game:built': GameBuildInfo
 }
 
 /** Renderer -> main, fire and forget (`ipcRenderer.send`). */
@@ -98,6 +139,9 @@ export const IPC_INVOKE_CHANNELS = [
   'agent:interrupt',
   'agent:respondPermission',
   'agent:disposeThread',
+  'game:build',
+  'game:mapStacks',
+  'game:endFrames',
 ] as const satisfies readonly IpcInvokeChannel[]
 
 export const IPC_EVENT_CHANNELS = [
@@ -105,6 +149,8 @@ export const IPC_EVENT_CHANNELS = [
   'agent:event',
   'engine-rpc:request',
   'app:closeRequested',
+  'game:buildStarted',
+  'game:built',
 ] as const satisfies readonly IpcEventChannel[]
 
 export const IPC_SEND_CHANNELS = ['engine-rpc:response', 'app:closeReady'] as const satisfies readonly IpcSendChannel[]

@@ -1,0 +1,223 @@
+/**
+ * Collider derivation: turns a `collider` component (plus the entity's mesh
+ * and world scale) into a concrete physics shape. Pure, so it is unit tested.
+ *
+ * `auto` fits the entity's mesh exactly (`size` is ignored), or is a box of
+ * `size` when there is no mesh:
+ *   box       box
+ *   sphere    sphere
+ *   plane     a 0.1 m thick box whose top face is the plane
+ *   cylinder  cylinder
+ *   cone      cone
+ *   capsule   capsule
+ *   torus     the exact triangles for static/kinematic bodies; for dynamic
+ *             bodies its convex hull (the hole is filled)
+ *
+ * Shapes scale with the entity. Physics shapes cannot be stretched unevenly,
+ * so a sphere, cylinder or cone scaled differently on its round axes becomes
+ * the convex hull of the stretched shape; a capsule keeps its height and uses
+ * the larger horizontal scale for its radius.
+ */
+import { ConeGeometry, CylinderGeometry, SphereGeometry, TorusGeometry, type BufferGeometry } from 'three'
+import type { BodyKind, ColliderComponent, MeshComponent, MeshShape } from '@shared/scene'
+import { CAPSULE_HEIGHT, CAPSULE_RADIUS, TORUS_RING_RADIUS, TORUS_TUBE_RADIUS } from '../render/primitives'
+import type { Collider } from '../api'
+
+export type ShapeDesc =
+  | { kind: 'cuboid'; hx: number; hy: number; hz: number }
+  | { kind: 'ball'; radius: number }
+  /** `halfHeight` is half the length of the straight middle part. */
+  | { kind: 'capsule'; halfHeight: number; radius: number }
+  | { kind: 'cylinder'; halfHeight: number; radius: number }
+  | { kind: 'cone'; halfHeight: number; radius: number }
+  | { kind: 'hull'; points: Float32Array }
+  | { kind: 'trimesh'; vertices: Float32Array; indices: Uint32Array }
+
+export interface ColliderPlan {
+  shape: ShapeDesc
+  /** Shape center relative to the body origin, already scaled. */
+  offset: [number, number, number]
+  /** Reported as `entity.collider.shape`. */
+  label: Collider['shape']
+  /** Something the author should know (the plan still works). */
+  warning?: string
+}
+
+/** Half thickness of the box used for planes. */
+export const PLANE_HALF_THICKNESS = 0.05
+const MIN_EXTENT = 1e-3
+
+type Scale = { x: number; y: number; z: number }
+
+/** Low-resolution geometries for convex hulls (the hull only needs the silhouette). */
+const hullSources = new Map<string, BufferGeometry>()
+function hullSource(kind: 'sphere' | 'cylinder' | 'cone' | 'torus'): BufferGeometry {
+  let geometry = hullSources.get(kind)
+  if (!geometry) {
+    switch (kind) {
+      case 'sphere':
+        geometry = new SphereGeometry(0.5, 16, 12)
+        break
+      case 'cylinder':
+        geometry = new CylinderGeometry(0.5, 0.5, 1, 24, 1)
+        break
+      case 'cone':
+        geometry = new ConeGeometry(0.5, 1, 24, 1)
+        break
+      case 'torus':
+        geometry = new TorusGeometry(TORUS_RING_RADIUS, TORUS_TUBE_RADIUS, 8, 24).rotateX(Math.PI / 2)
+        break
+    }
+    hullSources.set(kind, geometry)
+  }
+  return geometry
+}
+
+function scaledPoints(geometry: BufferGeometry, sx: number, sy: number, sz: number): Float32Array {
+  const position = geometry.getAttribute('position')
+  const out = new Float32Array(position.count * 3)
+  for (let i = 0; i < position.count; i++) {
+    out[i * 3] = position.getX(i) * sx
+    out[i * 3 + 1] = position.getY(i) * sy
+    out[i * 3 + 2] = position.getZ(i) * sz
+  }
+  return out
+}
+
+function trimeshOf(geometry: BufferGeometry, s: Scale): ShapeDesc {
+  const vertices = scaledPoints(geometry, s.x, s.y, s.z)
+  const index = geometry.getIndex()
+  let indices: Uint32Array
+  if (index) indices = Uint32Array.from(index.array as ArrayLike<number>)
+  else {
+    indices = new Uint32Array(vertices.length / 3)
+    for (let i = 0; i < indices.length; i++) indices[i] = i
+  }
+  return { kind: 'trimesh', vertices, indices }
+}
+
+const extent = (v: number) => Math.max(MIN_EXTENT, Math.abs(v))
+const nearlyEqual = (a: number, b: number) => Math.abs(a - b) <= 1e-4 * Math.max(Math.abs(a), Math.abs(b), 1e-6)
+
+/** A round shape of unit proportions (diameter `d`, height `h`) under scale `s`. */
+function roundShape(kind: 'ball' | 'cylinder' | 'cone', d: number, h: number, s: Scale): { shape: ShapeDesc; label: Collider['shape'] } {
+  const sx = extent(s.x)
+  const sy = extent(s.y)
+  const sz = extent(s.z)
+  if (kind === 'ball') {
+    if (nearlyEqual(sx, sy) && nearlyEqual(sy, sz)) return { shape: { kind: 'ball', radius: extent((d / 2) * sx) }, label: 'sphere' }
+    return { shape: { kind: 'hull', points: scaledPoints(hullSource('sphere'), d * sx, d * sy, d * sz) }, label: 'hull' }
+  }
+  if (nearlyEqual(sx, sz)) {
+    return {
+      shape: { kind, halfHeight: extent((h / 2) * sy), radius: extent((d / 2) * sx) },
+      label: kind === 'cone' ? 'cone' : 'cylinder',
+    }
+  }
+  return { shape: { kind: 'hull', points: scaledPoints(hullSource(kind), d * sx, h * sy, d * sz) }, label: 'hull' }
+}
+
+function capsule(d: number, h: number, s: Scale): ShapeDesc {
+  const radius = extent((d / 2) * Math.max(Math.abs(s.x), Math.abs(s.z)))
+  const half = Math.max(0, (h * Math.abs(s.y)) / 2 - radius)
+  return half <= MIN_EXTENT ? { kind: 'ball', radius } : { kind: 'capsule', halfHeight: half, radius }
+}
+
+function box(sizeX: number, sizeY: number, sizeZ: number, s: Scale): ShapeDesc {
+  return { kind: 'cuboid', hx: extent((sizeX * s.x) / 2), hy: extent((sizeY * s.y) / 2), hz: extent((sizeZ * s.z) / 2) }
+}
+
+/**
+ * Plans the collider for an entity.
+ *
+ * @param scale     the entity's world scale
+ * @param geometry  geometry of a mesh shape, used for `mesh` colliders and torus triangles
+ */
+export function planCollider(
+  collider: ColliderComponent,
+  mesh: MeshComponent | undefined,
+  scale: Scale,
+  bodyKind: BodyKind,
+  geometry: (shape: MeshShape) => BufferGeometry,
+): ColliderPlan {
+  const s = scale
+  const [ox, oy, oz] = collider.offset
+  const offset: [number, number, number] = [ox * s.x, oy * s.y, oz * s.z]
+  const [w, h, d] = collider.size
+  const dynamic = bodyKind === 'dynamic'
+
+  if (collider.shape === 'auto') {
+    if (!mesh) return { shape: box(w, h, d, s), offset, label: 'box' }
+    switch (mesh.shape) {
+      case 'box':
+        return { shape: box(1, 1, 1, s), offset, label: 'box' }
+      case 'plane':
+        offset[1] -= PLANE_HALF_THICKNESS
+        return {
+          shape: { kind: 'cuboid', hx: extent(s.x / 2), hy: PLANE_HALF_THICKNESS, hz: extent(s.z / 2) },
+          offset,
+          label: 'box',
+        }
+      case 'sphere':
+        return { ...roundShape('ball', 1, 1, s), offset }
+      case 'cylinder':
+        return { ...roundShape('cylinder', 1, 1, s), offset }
+      case 'cone':
+        return { ...roundShape('cone', 1, 1, s), offset }
+      case 'capsule':
+        return { shape: capsule(CAPSULE_RADIUS * 2, CAPSULE_HEIGHT, s), offset, label: 'capsule' }
+      case 'torus':
+        if (dynamic) return { shape: { kind: 'hull', points: scaledPoints(hullSource('torus'), s.x, s.y, s.z) }, offset, label: 'hull' }
+        return { shape: trimeshOf(geometry('torus'), s), offset, label: 'mesh' }
+    }
+  }
+
+  switch (collider.shape) {
+    case 'box':
+      return { shape: box(w, h, d, s), offset, label: 'box' }
+    case 'sphere':
+      return { ...roundShape('ball', w, w, s), offset }
+    case 'cylinder':
+      return { ...roundShape('cylinder', w, h, s), offset }
+    case 'capsule':
+      return { shape: capsule(w, h, s), offset, label: 'capsule' }
+    case 'mesh': {
+      if (!mesh) {
+        return {
+          shape: box(w, h, d, s),
+          offset,
+          label: 'box',
+          warning: 'collider shape "mesh" needs a mesh component on the same entity; using a box of the collider size instead.',
+        }
+      }
+      if (dynamic) {
+        return {
+          shape: { kind: 'hull', points: scaledPoints(geometry(mesh.shape), s.x, s.y, s.z) },
+          offset,
+          label: 'hull',
+          warning: 'collider shape "mesh" only works on static and kinematic bodies; this dynamic body uses the convex hull of its mesh. Use "auto" for dynamic bodies.',
+        }
+      }
+      return { shape: trimeshOf(geometry(mesh.shape), s), offset, label: 'mesh' }
+    }
+  }
+}
+
+/** Approximate volume of a planned shape (for tests and sanity checks). */
+export function shapeVolume(shape: ShapeDesc): number {
+  switch (shape.kind) {
+    case 'cuboid':
+      return 8 * shape.hx * shape.hy * shape.hz
+    case 'ball':
+      return (4 / 3) * Math.PI * shape.radius ** 3
+    case 'capsule':
+      return Math.PI * shape.radius ** 2 * (shape.halfHeight * 2) + (4 / 3) * Math.PI * shape.radius ** 3
+    case 'cylinder':
+      return Math.PI * shape.radius ** 2 * shape.halfHeight * 2
+    case 'cone':
+      return (Math.PI * shape.radius ** 2 * shape.halfHeight * 2) / 3
+    case 'hull':
+    case 'trimesh':
+      return NaN
+  }
+}

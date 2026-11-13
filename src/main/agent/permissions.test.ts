@@ -10,6 +10,10 @@ const cwd = resolve('project')
 describe('permission policy', () => {
   it('asks for every edit/command in ask, never for engine or read tools', () => {
     for (const name of ['Read', 'Grep', 'Glob', 'mcp__engine__create_entity']) expect(needsApproval(name, {}, 'ask', cwd)).toBe(false)
+    // Play mode only touches the in-editor game session (never files), like the other engine tools.
+    for (const tool of ['check_game_code', 'list_behaviors', 'play_game', 'stop_game', 'get_game_state', 'send_game_input', 'capture_game']) {
+      expect(needsApproval(`mcp__engine__${tool}`, {}, 'ask', cwd)).toBe(false)
+    }
     for (const name of ['Write', 'Edit', 'Bash', 'PowerShell', 'mcp__external__unknown']) expect(needsApproval(name, {}, 'ask', cwd)).toBe(true)
     expect(needsApproval('Write', { file_path: 'file.txt' }, 'accept-edits', cwd)).toBe(false)
     expect(needsApproval('Write', { file_path: '../other/file.txt' }, 'accept-edits', cwd)).toBe(true)

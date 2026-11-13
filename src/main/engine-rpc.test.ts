@@ -4,7 +4,7 @@ import type { EngineRpcRequest, EngineRpcResponse } from '@shared/engine-rpc'
 
 const mocks = vi.hoisted(() => ({ emit: vi.fn(), getMainWindow: vi.fn(), listen: vi.fn() }))
 vi.mock('./context', () => mocks)
-import { invokeEngine, registerEngineRpc } from './engine-rpc'
+import { invokeEngine, registerEngineRpc, registerLocalEngineMethod } from './engine-rpc'
 class Contents extends EventEmitter {
   isDestroyed = () => false
   isLoadingMainFrame = () => false
@@ -72,5 +72,20 @@ describe('main Engine RPC lifecycle', () => {
     mocks.emit.mockImplementationOnce(() => { throw new Error('send failed') })
     await expect(invokeEngine('scene.describe', {})).rejects.toThrow('send failed')
     expect(vi.getTimerCount()).toBe(0)
+  })
+  it('runs main-process methods locally without a renderer round trip', async () => {
+    const handler = vi.fn().mockResolvedValue({ ok: true, buildId: 1, durationMs: 1, errors: [], warnings: [], behaviorFiles: [] })
+    registerLocalEngineMethod('game.check', handler)
+    await expect(invokeEngine('game.check', {})).resolves.toMatchObject({ ok: true, buildId: 1 })
+    expect(handler).toHaveBeenCalledWith({})
+    expect(mocks.emit).not.toHaveBeenCalled()
+  })
+  it('gives play calls a longer default timeout', async () => {
+    const pending = invokeEngine('game.play', {})
+    const rejected = expect(pending).rejects.toThrow('in time')
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(75_000)
+    await rejected
   })
 })

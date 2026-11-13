@@ -10,6 +10,11 @@ export function Panel({ className, ...rest }: ComponentProps<'section'>) {
 
 export interface PanelHeaderProps extends Omit<ComponentProps<'header'>, 'title'> {
   title: ReactNode
+  /**
+   * Tab strip shown instead of the icon and title, for docks that host several
+   * panels (see the bottom dock). `title` stays the accessible name.
+   */
+  tabs?: ReactNode
   icon?: IconSource
   /** Muted count after the title (e.g. number of entities). */
   count?: ReactNode
@@ -20,14 +25,23 @@ export interface PanelHeaderProps extends Omit<ComponentProps<'header'>, 'title'
 }
 
 /** 32px panel title row with a bottom divider. */
-export function PanelHeader({ title, icon, count, badge, actions, className, children, ...rest }: PanelHeaderProps) {
+export function PanelHeader({ title, icon, count, badge, actions, tabs, className, children, ...rest }: PanelHeaderProps) {
   return (
     <header
       className={cn('flex h-8 shrink-0 items-center gap-2 border-b border-line pr-1 pl-3 select-none', className)}
       {...rest}
     >
-      {icon ? <span className="flex text-fg-subtle">{renderIcon(icon, 14)}</span> : null}
-      <h2 className="truncate text-sm font-semibold text-fg">{title}</h2>
+      {tabs ? (
+        <>
+          <h2 className="sr-only">{title}</h2>
+          {tabs}
+        </>
+      ) : (
+        <>
+          {icon ? <span className="flex text-fg-subtle">{renderIcon(icon, 14)}</span> : null}
+          <h2 className="truncate text-sm font-semibold text-fg">{title}</h2>
+        </>
+      )}
       {count != null ? <span className="text-xs text-fg-subtle tabular">{count}</span> : null}
       {badge}
       {children}

@@ -21,6 +21,8 @@ export interface SliderProps {
   step?: number
   /** Show a NumberField to the right of the track. */
   withInput?: boolean
+  /** Classes for the paired NumberField (default `w-14`), e.g. wider for long units. */
+  inputClassName?: string
   /** Precision of the paired input. */
   precision?: number
   unit?: string
@@ -41,6 +43,7 @@ export function Slider({
   max = 1,
   step = 0.01,
   withInput,
+  inputClassName,
   precision,
   unit,
   mixed,
@@ -100,7 +103,7 @@ export function Slider({
           mixed={mixed}
           disabled={disabled}
           aria-label={ariaLabel}
-          className="w-14 shrink-0"
+          className={cn(inputClassName ?? 'w-14', 'shrink-0')}
           onChange={onChange}
           onCommit={onCommit ?? onChange}
           onScrubStart={onChangeStart}

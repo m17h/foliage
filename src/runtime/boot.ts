@@ -1,0 +1,77 @@
+/**
+ * Entry point of the game page. The generated bundle entry imports the
+ * project's modules and calls `boot()` with them.
+ *
+ *   inspect mode: collect and report the behaviors, then stop (no WebGL, no physics)
+ *   play mode:    also run game.ts, load the scene and start the game loop
+ *
+ * The mode and start scene come from the page URL (`?mode=play|inspect&scene=<path>`).
+ */
+import type { GameBootOptions, GameMode } from '@shared/play'
+import { buildRegistry } from './behaviors'
+import { GameRuntime } from './game'
+import { errorParts, forwardConsole, Host } from './host'
+import { initPhysics } from './physics/world'
+
+declare global {
+  interface Window {
+    /** The running game, for debugging from the devtools console. */
+    __game?: GameRuntime
+  }
+}
+
+export async function boot(options: GameBootOptions): Promise<void> {
+  const host = new Host(window)
+  const printError = console.error.bind(console)
+  const query = new URLSearchParams(location.search)
+  const mode: GameMode = query.get('mode') === 'inspect' ? 'inspect' : 'play'
+
+  const registry = buildRegistry(options.modules ?? [])
+  for (const problem of registry.problems) {
+    printError(`[game] ${problem.message}`)
+    host.error(problem.message, undefined, problem.behavior ? { behavior: problem.behavior } : undefined)
+  }
+  for (const note of registry.notes) console.warn(`[game] ${note.message}`)
+  host.post({ type: 'ready', mode, behaviors: registry.infos })
+  if (mode === 'inspect') return
+
+  forwardConsole(host)
+  let fatalReported = false
+  const fatal = (error: unknown) => {
+    if (fatalReported) return
+    fatalReported = true
+    const { message, stack } = errorParts(error)
+    printError(`[game] ${message}`)
+    host.error(message, stack, undefined, true)
+  }
+
+  let runtime: GameRuntime
+  try {
+    const container = document.body
+    container.style.position = 'relative'
+    // Rapier's WebAssembly must be ready before the physics world exists.
+    await initPhysics()
+    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError })
+    window.__game = runtime
+    window.addEventListener('error', (event) => {
+      runtime.report(event.error ?? event.message, { hook: 'uncaught' })
+    })
+    window.addEventListener('unhandledrejection', (event) => {
+      runtime.report(event.reason, { hook: 'unhandled promise' })
+    })
+    window.addEventListener('pagehide', () => runtime.dispose(), { once: true })
+  } catch (error) {
+    fatal(new Error(`The game engine could not start: ${errorParts(error).message}`))
+    return
+  }
+
+  await runtime.runEntry(options.entry)
+  const scene = query.get('scene') || options.mainScene
+  try {
+    await runtime.loadScene(scene)
+  } catch {
+    // Already reported as fatal by loadScene.
+    return
+  }
+  runtime.start()
+}

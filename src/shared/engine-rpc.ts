@@ -5,6 +5,8 @@
  * through the same command path as the user's own edits, so everything an
  * agent does to the scene appears instantly and can be undone.
  */
+import type { BehaviorInfo } from './behavior'
+import type { BuildMessage, ErrorOrigin, GameSnapshot, GameStats, LogLevel, PlayStatus } from './play'
 import type { EntityPatch, EntityPreset } from './scene-ops'
 import type { Entity, Environment, Transform } from './scene'
 
@@ -17,6 +19,70 @@ export interface EntitySummary {
   /** Component keys present on the entity. */
   components: string[]
   position: [number, number, number]
+}
+
+// --- play mode ----------------------------------------------------------------
+
+/** A console line as reported to agents: compact, newest last. */
+export interface GameConsoleLine {
+  /** Increases with every entry; pass the last one seen as `sinceConsoleId` to get only newer lines. */
+  id: number
+  level: LogLevel
+  source: 'game' | 'build' | 'engine'
+  text: string
+  /** Project file and position, e.g. "behaviors/Player.ts:12:5". */
+  at?: string
+  origin?: ErrorOrigin
+  /** How many times this line repeated in a row. */
+  count: number
+  /** First frames of the stack, mapped to project files. Errors only. */
+  stack?: string
+}
+
+export interface GameBuildSummary {
+  status: 'idle' | 'building' | 'ok' | 'failed'
+  buildId: number | null
+  errors: BuildMessage[]
+  warnings: BuildMessage[]
+}
+
+export interface GameStateReport {
+  status: PlayStatus
+  /** Scene being played; null when stopped. */
+  scene: string | null
+  build: GameBuildSummary
+  /** Errors and warnings currently in the console. */
+  errorCount: number
+  warningCount: number
+  stats: GameStats | null
+  pointerLocked: boolean
+  console: GameConsoleLine[]
+  /** Matching console lines left out because of the limit (the oldest ones). */
+  consoleOmitted: number
+  /** Live state of the running game; null when not playing or it did not answer. */
+  snapshot: GameSnapshot | null
+}
+
+export interface GamePlayReport extends GameStateReport {
+  ok: boolean
+  /** Why the game did not start. */
+  error?: string
+}
+
+/** One step of synthetic input: hold `keys` and move the mouse by `look` over `ms` milliseconds. */
+export interface GameInputStep {
+  /** `KeyboardEvent.code` values ("KeyW", "Space", "ShiftLeft", "ArrowUp") or "Mouse0".."Mouse2". */
+  keys?: string[]
+  /** Relative mouse movement in pixels, spread over the step. */
+  look?: { dx: number; dy: number }
+  ms: number
+}
+
+export interface EngineCapture {
+  mimeType: 'image/png' | 'image/jpeg'
+  base64: string
+  width: number
+  height: number
 }
 
 export interface EngineRpcMethods {
@@ -67,11 +133,58 @@ export interface EngineRpcMethods {
   /** Screenshot of the scene viewport as the user currently sees it. */
   'viewport.capture': {
     params: { maxSize?: number }
-    result: { mimeType: 'image/png' | 'image/jpeg'; base64: string; width: number; height: number }
+    result: EngineCapture
+  }
+
+  /** Builds the project's game code now. Runs in the main process. */
+  'game.check': {
+    params: Record<string, never>
+    result: { ok: boolean; buildId: number | null; durationMs: number; errors: BuildMessage[]; warnings: BuildMessage[]; behaviorFiles: string[] }
+  }
+  'game.listBehaviors': {
+    params: Record<string, never>
+    result: { build: GameBuildSummary; behaviorsLoaded: boolean; behaviors: BehaviorInfo[] }
+  }
+  /** Starts the game (restarting it when already running); resolves once it runs or failed. */
+  'game.play': {
+    params: { scene?: string; restart?: boolean; waitMs?: number }
+    result: GamePlayReport
+  }
+  'game.stop': {
+    params: Record<string, never>
+    result: { status: PlayStatus; wasRunning: boolean }
+  }
+  'game.state': {
+    params: { consoleLimit?: number; sinceConsoleId?: number; entities?: boolean }
+    result: GameStateReport
+  }
+  /** Plays the steps, releases everything, then reports the state. */
+  'game.input': {
+    params: { steps: GameInputStep[]; consoleLimit?: number }
+    result: GameStateReport & { inputMs: number }
+  }
+  /** Where the game is shown, in CSS pixels of the editor page. Used by `game.capture`. */
+  'game.viewRect': {
+    params: Record<string, never>
+    result: { x: number; y: number; width: number; height: number }
+  }
+  /** Screenshot of the running game as the user sees it, HTML overlays included. Runs in the main process. */
+  'game.capture': {
+    params: { maxSize?: number }
+    result: EngineCapture
   }
 }
 
+/** Methods implemented by the main process itself instead of the editor renderer. */
+export const MAIN_ENGINE_METHODS = ['game.check', 'game.capture'] as const
+export type MainEngineRpcMethod = (typeof MAIN_ENGINE_METHODS)[number]
+export type RendererEngineRpcMethod = Exclude<EngineRpcMethod, MainEngineRpcMethod>
+
 export type EngineRpcMethod = keyof EngineRpcMethods
+
+export const KEY_CODE_PATTERN = /^(?:Mouse[0-2]|(?!Mouse)[A-Z][A-Za-z0-9]{0,31})$/
+/** Limits of `game.input`. */
+export const GAME_INPUT_LIMITS = { maxSteps: 50, maxStepMs: 5000, maxTotalMs: 15000, maxKeys: 8, maxLook: 5000 } as const
 export type EngineRpcParams<M extends EngineRpcMethod> = EngineRpcMethods[M]['params']
 export type EngineRpcResult<M extends EngineRpcMethod> = EngineRpcMethods[M]['result']
 

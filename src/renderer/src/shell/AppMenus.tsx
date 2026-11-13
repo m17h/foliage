@@ -7,6 +7,7 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import {
+  Ban,
   Box,
   Clock,
   Copy,
@@ -16,11 +17,17 @@ import {
   Info,
   Keyboard,
   LayoutPanelLeft,
+  Pause,
+  Play,
   Redo2,
   RotateCcw,
+  RotateCw,
   ScanSearch,
   Sparkles,
+  Square,
   SquareDashed,
+  SquareTerminal,
+  StepForward,
   Trash,
   Undo2,
 } from 'lucide-react'
@@ -40,7 +47,8 @@ import {
 } from '@/components/ui'
 import type { IconSource } from '@/components/ui'
 import { cn } from '@/lib/cn'
-import { useEditorStore, type PanelId, type ViewProjection } from '@/store/editor'
+import { useEditorStore, type ViewProjection } from '@/store/editor'
+import { usePlayStore } from '@/store/play'
 import { useProjectStore } from '@/store/project'
 import { selectCanRedo, selectCanUndo, useSceneStore } from '@/store/scene'
 import { canRun, getCommand, runCommand, shortcutOf, type CommandId } from './commands'
@@ -48,7 +56,7 @@ import { PathText } from './PathText'
 import { fileManagerName, useAppInfo } from './platform'
 import { shellStore } from './shell-store'
 
-type MenuId = 'file' | 'edit' | 'view' | 'help'
+type MenuId = 'file' | 'edit' | 'view' | 'play' | 'help'
 
 function CommandItem({
   id,
@@ -138,31 +146,34 @@ function EditMenu() {
   )
 }
 
-const PANEL_ITEMS: { id: PanelId; command: CommandId }[] = [
-  { id: 'hierarchy', command: 'panel.hierarchy' },
-  { id: 'bottom', command: 'panel.bottom' },
-  { id: 'inspector', command: 'panel.inspector' },
-  { id: 'agent', command: 'panel.agent' },
+/** Panels in the View menu. Assets and Console are the two tabs of the bottom dock. */
+const PANEL_ITEMS: { command: CommandId; shown: (s: { panels: Record<string, boolean>; bottomTab: string }) => boolean }[] = [
+  { command: 'panel.hierarchy', shown: (s) => s.panels.hierarchy === true },
+  { command: 'panel.bottom', shown: (s) => s.panels.bottom === true && s.bottomTab === 'assets' },
+  { command: 'panel.console', shown: (s) => s.panels.bottom === true && s.bottomTab === 'console' },
+  { command: 'panel.inspector', shown: (s) => s.panels.inspector === true },
+  { command: 'panel.agent', shown: (s) => s.panels.agent === true },
 ]
 
 function ViewMenu() {
   const panels = useEditorStore((s) => s.panels)
+  const bottomTab = useEditorStore((s) => s.bottomTab)
+  const playing = usePlayStore((s) => s.status !== 'stopped')
   const showGrid = useEditorStore((s) => s.showGrid)
   const snapEnabled = useEditorStore((s) => s.snapEnabled)
   const projection = useEditorStore((s) => s.projection)
-  const setPanelVisible = useEditorStore((s) => s.setPanelVisible)
   const setShowGrid = useEditorStore((s) => s.setShowGrid)
   const setSnapEnabled = useEditorStore((s) => s.setSnapEnabled)
   const setProjection = useEditorStore((s) => s.setProjection)
   return (
     <>
       <DropdownMenuLabel>Panels</DropdownMenuLabel>
-      {PANEL_ITEMS.map(({ id, command }) => (
+      {PANEL_ITEMS.map(({ command, shown }) => (
         <DropdownMenuCheckboxItem
-          key={id}
-          checked={panels[id]}
+          key={command}
+          checked={shown({ panels, bottomTab })}
           shortcut={shortcutOf(command)}
-          onCheckedChange={(checked) => setPanelVisible(id, checked)}
+          onCheckedChange={() => runCommand(command)}
           onSelect={(event) => event.preventDefault()}
         >
           {getCommand(command).label}
@@ -174,6 +185,7 @@ function ViewMenu() {
       <DropdownMenuLabel>Viewport</DropdownMenuLabel>
       <DropdownMenuCheckboxItem
         checked={showGrid}
+        disabled={playing}
         shortcut={shortcutOf('view.toggleGrid')}
         onCheckedChange={setShowGrid}
         onSelect={(event) => event.preventDefault()}
@@ -182,6 +194,7 @@ function ViewMenu() {
       </DropdownMenuCheckboxItem>
       <DropdownMenuCheckboxItem
         checked={snapEnabled}
+        disabled={playing}
         onCheckedChange={setSnapEnabled}
         onSelect={(event) => event.preventDefault()}
       >
@@ -189,12 +202,37 @@ function ViewMenu() {
       </DropdownMenuCheckboxItem>
       <DropdownMenuSeparator />
       <DropdownMenuRadioGroup value={projection} onValueChange={(value) => setProjection(value as ViewProjection)}>
-        <DropdownMenuRadioItem value="perspective">Perspective</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="orthographic">Orthographic</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="perspective" disabled={playing}>
+          Perspective
+        </DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="orthographic" disabled={playing}>
+          Orthographic
+        </DropdownMenuRadioItem>
       </DropdownMenuRadioGroup>
       <DropdownMenuSeparator />
       <CommandItem id="view.frameSelection" icon={ScanSearch} />
       <CommandItem id="view.resetCamera" icon={RotateCcw} />
+    </>
+  )
+}
+
+function PlayMenu() {
+  const status = usePlayStore((s) => s.status)
+  const hasConsole = usePlayStore((s) => s.console.length > 0)
+  const stopped = status === 'stopped'
+  return (
+    <>
+      <CommandItem
+        id="play.toggle"
+        icon={stopped ? Play : Square}
+        label={stopped ? 'Play' : status === 'starting' ? 'Stop (starting…)' : 'Stop'}
+      />
+      <CommandItem id="play.pause" icon={Pause} label={status === 'paused' ? 'Resume' : 'Pause'} />
+      <CommandItem id="play.step" icon={StepForward} />
+      <CommandItem id="play.restart" icon={RotateCw} />
+      <DropdownMenuSeparator />
+      <CommandItem id="panel.console.show" icon={SquareTerminal} label="Show Console" />
+      <CommandItem id="play.clearConsole" icon={Ban} disabled={!hasConsole} />
     </>
   )
 }
@@ -217,11 +255,11 @@ function HelpMenu() {
   )
 }
 
-const MENU_LABELS: Record<MenuId, string> = { file: 'File', edit: 'Edit', view: 'View', help: 'Help' }
+const MENU_LABELS: Record<MenuId, string> = { file: 'File', edit: 'Edit', view: 'View', play: 'Play', help: 'Help' }
 
 export function AppMenus({ editor }: { editor: boolean }) {
   const [open, setOpen] = useState<MenuId | null>(null)
-  const menus: MenuId[] = editor ? ['file', 'edit', 'view', 'help'] : ['file', 'help']
+  const menus: MenuId[] = editor ? ['file', 'edit', 'view', 'play', 'help'] : ['file', 'help']
 
   return (
     <nav className="app-no-drag flex items-center" aria-label="Application menu">
@@ -251,6 +289,7 @@ export function AppMenus({ editor }: { editor: boolean }) {
             {id === 'file' ? <FileMenu editor={editor} /> : null}
             {id === 'edit' ? <EditMenu /> : null}
             {id === 'view' ? <ViewMenu /> : null}
+            {id === 'play' ? <PlayMenu /> : null}
             {id === 'help' ? <HelpMenu /> : null}
           </DropdownMenuContent>
         </DropdownMenu>

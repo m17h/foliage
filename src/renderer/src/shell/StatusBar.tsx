@@ -1,15 +1,19 @@
 /**
  * Quiet 24px status bar: scene file, entity count, selection, save state and
- * scene file errors on the left; app version on the right. Every value is a
- * primitive selector so the bar only re-renders when what it shows changes.
+ * scene file errors on the left; play / build state, console problems and
+ * the app version on the right. Every value is a primitive selector so the
+ * bar only re-renders when what it shows changes.
  */
 import type { ReactNode } from 'react'
-import { Check, CircleAlert, FolderOpen } from 'lucide-react'
-import { Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
+import { Check, CircleAlert, FolderOpen, TriangleAlert } from 'lucide-react'
+import { Button, Popover, PopoverContent, PopoverTrigger, Spinner, Tooltip } from '@/components/ui'
+import { useUnreadErrors } from '@/panels/console/console-store'
 import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
 import type { SceneState } from '@/store/scene'
+import { usePlayStore } from '@/store/play'
 import { selectIsDirty, useSceneStore } from '@/store/scene'
+import { showConsole } from './commands'
 import { fileManagerName, useAppInfo } from './platform'
 
 function selectionSummary(state: SceneState): string {
@@ -71,6 +75,86 @@ function FileErrorItem({ error, path }: { error: string; path: string | null }) 
   )
 }
 
+/** Playing / Paused / Starting, or the state of the game's code when stopped. */
+function PlayStateItem() {
+  const status = usePlayStore((s) => s.status)
+  const buildStatus = usePlayStore((s) => s.buildStatus)
+  if (status !== 'stopped') {
+    const paused = status === 'paused'
+    return (
+      <Item className={paused ? 'text-warning' : 'text-fg-muted'}>
+        <span
+          aria-hidden
+          className={cn('size-1.5 rounded-full', paused ? 'bg-warning' : status === 'starting' ? 'bg-accent-line' : 'bg-accent')}
+        />
+        <span>{paused ? 'Paused' : status === 'starting' ? 'Starting…' : 'Playing'}</span>
+      </Item>
+    )
+  }
+  if (buildStatus === 'building') {
+    return (
+      <Item>
+        <Spinner size={10} label={null} />
+        <span>Preparing game code…</span>
+      </Item>
+    )
+  }
+  if (buildStatus === 'failed') {
+    return (
+      <Tooltip content="The game's code does not build right now. Open the console to see the problem." side="top">
+        <button
+          type="button"
+          onClick={showConsole}
+          className="flex h-full min-w-0 items-center gap-1.5 px-2 text-danger transition-colors duration-100 hover:bg-danger-soft"
+        >
+          <CircleAlert size={12} strokeWidth={2} aria-hidden className="shrink-0" />
+          <span className="truncate">Code problem</span>
+        </button>
+      </Tooltip>
+    )
+  }
+  return null
+}
+
+/** Error and warning counts of the console; opens it. Brighter while there are errors the user has not seen. */
+function ConsoleIndicator() {
+  const errors = usePlayStore((s) => s.errorCount)
+  const warnings = usePlayStore((s) => s.warningCount)
+  const unread = useUnreadErrors()
+  if (!errors && !warnings) return null
+  const parts = [
+    errors ? `${errors} ${errors === 1 ? 'error' : 'errors'}` : null,
+    warnings ? `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}` : null,
+  ].filter(Boolean)
+  const label = `${parts.join(', ')}${unread ? ` (${unread} new)` : ''}. Open the console.`
+  return (
+    <Tooltip content={label} side="top">
+      <button
+        type="button"
+        aria-label={label}
+        onClick={showConsole}
+        className={cn(
+          'flex h-full items-center gap-2 px-2 tabular transition-colors duration-100',
+          unread ? 'bg-danger-soft text-danger hover:brightness-125' : 'hover:bg-hover hover:text-fg-muted',
+        )}
+      >
+        {errors ? (
+          <span className={cn('flex items-center gap-1', !unread && 'text-fg-subtle')}>
+            <CircleAlert size={12} strokeWidth={2} aria-hidden className={unread ? undefined : 'text-danger/80'} />
+            {errors}
+          </span>
+        ) : null}
+        {warnings ? (
+          <span className="flex items-center gap-1 text-fg-subtle">
+            <TriangleAlert size={12} strokeWidth={2} aria-hidden className="text-warning/80" />
+            {warnings}
+          </span>
+        ) : null}
+      </button>
+    </Tooltip>
+  )
+}
+
 export function StatusBar() {
   const path = useSceneStore((s) => s.path)
   const entityCount = useSceneStore((s) => s.doc?.entities.length ?? 0)
@@ -112,7 +196,11 @@ export function StatusBar() {
           </Item>
         )}
       </div>
-      {version ? <Item className="shrink-0 tabular text-fg-faint">v{version}</Item> : null}
+      <div className="flex h-full shrink-0 items-center">
+        <PlayStateItem />
+        <ConsoleIndicator />
+        {version ? <Item className="shrink-0 tabular text-fg-faint">v{version}</Item> : null}
+      </div>
     </footer>
   )
 }

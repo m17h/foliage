@@ -81,21 +81,88 @@ export const CameraComponentSchema = z.object({
 })
 export type CameraComponent = z.infer<typeof CameraComponentSchema>
 
+export const BODY_KINDS = ['dynamic', 'static', 'kinematic'] as const
+export type BodyKind = (typeof BODY_KINDS)[number]
+
 /**
- * Components attached to an entity. `mesh`, `light` and `camera` are built in
- * and validated; any other key is preserved untouched so games and agents can
- * attach their own data (health, scripts, tags, ...).
+ * Physics body. Only simulated while the game is playing.
+ *   dynamic    moved by physics (gravity, collisions, forces)
+ *   static     never moves; other bodies collide with it
+ *   kinematic  moved by game code; pushes dynamic bodies but is not pushed back
+ * An entity with a `collider` but no `body` behaves as a static body.
+ */
+export const BodyComponentSchema = z.object({
+  kind: z.enum(BODY_KINDS).default('dynamic'),
+  /** Dynamic bodies: mass in kilograms. */
+  mass: z.number().positive().default(1),
+  /** Multiplier on world gravity; 0 makes the body float. */
+  gravityScale: z.number().default(1),
+  /** Slows linear motion over time (air resistance). */
+  linearDamping: z.number().min(0).default(0),
+  /** Slows spinning over time. */
+  angularDamping: z.number().min(0).default(0.05),
+  /** Keeps the body upright: physics never rotates it. */
+  lockRotation: z.boolean().default(false),
+})
+export type BodyComponent = z.infer<typeof BodyComponentSchema>
+
+export const COLLIDER_SHAPES = ['auto', 'box', 'sphere', 'capsule', 'cylinder', 'mesh'] as const
+export type ColliderShape = (typeof COLLIDER_SHAPES)[number]
+
+/**
+ * Collision shape, in the entity's local space (it scales with the entity).
+ *   auto      fits the entity's `mesh` shape exactly and ignores `size`
+ *             (without a mesh it is a box of `size`)
+ *   box       `size` is the full width, height and depth
+ *   sphere    `size[0]` is the diameter
+ *   capsule   `size[0]` is the diameter, `size[1]` the total height (axis Y)
+ *   cylinder  `size[0]` is the diameter, `size[1]` the height (axis Y)
+ *   mesh      the exact triangles of the entity's mesh (static and kinematic
+ *             bodies; dynamic bodies fall back to the mesh's convex hull)
+ */
+export const ColliderComponentSchema = z.object({
+  shape: z.enum(COLLIDER_SHAPES).default('auto'),
+  size: Vec3Schema.default([1, 1, 1]),
+  /** Center of the shape relative to the entity origin. */
+  offset: Vec3Schema.default([0, 0, 0]),
+  friction: z.number().min(0).default(0.5),
+  /** 0 does not bounce, 1 keeps all of its speed. */
+  bounciness: z.number().min(0).max(1).default(0),
+  /** Triggers detect overlaps and report them to behaviors, but nothing collides with them. */
+  trigger: z.boolean().default(false),
+})
+export type ColliderComponent = z.infer<typeof ColliderComponentSchema>
+
+/**
+ * Behaviors attached to an entity: behavior name -> parameter overrides.
+ * Only values the user changed are stored; everything else uses the default
+ * declared by the behavior's code. Order is execution order.
+ */
+export const BehaviorsComponentSchema = z.record(z.string().min(1), z.record(z.string(), z.unknown()))
+export type BehaviorsComponent = z.infer<typeof BehaviorsComponentSchema>
+
+/** Component key under which behaviors are stored. */
+export const BEHAVIORS_KEY = 'behaviors'
+
+/**
+ * Components attached to an entity. The keys below are built in and
+ * validated; any other key is preserved untouched so games and agents can
+ * attach their own data (health, tags, ...).
  */
 export const ComponentsSchema = z
   .object({
     mesh: MeshComponentSchema.optional(),
     light: LightComponentSchema.optional(),
     camera: CameraComponentSchema.optional(),
+    body: BodyComponentSchema.optional(),
+    collider: ColliderComponentSchema.optional(),
+    behaviors: BehaviorsComponentSchema.optional(),
   })
   .catchall(z.unknown())
 export type Components = z.infer<typeof ComponentsSchema>
 
-export const BUILTIN_COMPONENT_KEYS = ['mesh', 'light', 'camera'] as const
+/** Built-in components edited as fixed property sections. `behaviors` is built in too but edited as cards. */
+export const BUILTIN_COMPONENT_KEYS = ['mesh', 'light', 'camera', 'body', 'collider'] as const
 export type BuiltinComponentKey = (typeof BUILTIN_COMPONENT_KEYS)[number]
 
 // --- entity -----------------------------------------------------------------

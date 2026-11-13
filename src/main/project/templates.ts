@@ -7,55 +7,29 @@ import {
   type ProjectManifest,
   type ProjectTemplate,
 } from '@shared/project'
-import { createEmptyScene, serializeScene, stringifyPretty, type SceneDoc } from '@shared/scene'
-import { addEntity, createEntity } from '@shared/scene-ops'
+import { createEmptyScene, parseScene, serializeScene, stringifyPretty } from '@shared/scene'
+// The starter's game code lives in src/templates as real, type-checked files.
+import collectibleSource from '../../templates/starter-3d/behaviors/Collectible.ts?raw'
+import followCameraSource from '../../templates/starter-3d/behaviors/FollowCamera.ts?raw'
+import playerControllerSource from '../../templates/starter-3d/behaviors/PlayerController.ts?raw'
+import scoreDisplaySource from '../../templates/starter-3d/behaviors/ScoreDisplay.ts?raw'
+import starterSceneSource from '../../templates/starter-3d/scenes/main.scene.json?raw'
 
 const MAIN_SCENE = 'scenes/main.scene.json'
 
-function starterScene(): SceneDoc {
-  let doc = createEmptyScene('Main')
-  const add = (...args: Parameters<typeof createEntity>) => {
-    doc = addEntity(doc, createEntity(...args))
-  }
-
-  add('camera', {
-    id: 'main-camera',
-    name: 'Main Camera',
-    transform: { position: [0, 2.5, 7], rotation: [-14, 0, 0], scale: [1, 1, 1] },
-  })
-  add('directional-light', { id: 'sun', name: 'Sun' })
-  add('plane', {
-    id: 'ground',
-    name: 'Ground',
-    transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [20, 1, 20] },
-    components: {
-      mesh: {
-        shape: 'plane',
-        color: '#3a3f4a',
-        metalness: 0,
-        roughness: 0.9,
-        castShadow: false,
-        receiveShadow: true,
-      },
-    },
-  })
-  add('box', {
-    id: 'cube',
-    name: 'Cube',
-    transform: { position: [0, 0.5, 0], rotation: [0, 30, 0], scale: [1, 1, 1] },
-    components: {
-      mesh: {
-        shape: 'box',
-        color: '#6e7bff',
-        metalness: 0.1,
-        roughness: 0.45,
-        castShadow: true,
-        receiveShadow: true,
-      },
-    },
-  })
-  return doc
+/** Starter 3D: a third-person character, pushable boxes, a ramp and rings to collect. */
+function starterScene(): string {
+  const parsed = parseScene(starterSceneSource)
+  if (!parsed.ok) throw new Error(`The starter scene template is invalid: ${parsed.error}`)
+  return serializeScene(parsed.doc)
 }
+
+const STARTER_BEHAVIORS: ReadonlyMap<string, string> = new Map([
+  ['behaviors/PlayerController.ts', playerControllerSource],
+  ['behaviors/FollowCamera.ts', followCameraSource],
+  ['behaviors/Collectible.ts', collectibleSource],
+  ['behaviors/ScoreDisplay.ts', scoreDisplaySource],
+])
 
 const GITIGNORE = `node_modules/
 build/
@@ -72,11 +46,13 @@ export function buildTemplateFiles(name: string, template: ProjectTemplate): Map
     name,
     mainScene: MAIN_SCENE,
   }
-  const scene = template === 'starter-3d' ? starterScene() : createEmptyScene('Main')
+  const starter = template === 'starter-3d'
+  const scene = starter ? starterScene() : serializeScene(createEmptyScene('Main'))
 
   return new Map([
     [PROJECT_MANIFEST_FILE, stringifyPretty(manifest)],
-    [MAIN_SCENE, serializeScene(scene)],
+    [MAIN_SCENE, scene],
+    ...(starter ? [...STARTER_BEHAVIORS] : []),
     ['assets/.gitkeep', ''],
     ['AGENTS.md', buildProjectAgentsFile(name)],
     // Claude Code reads CLAUDE.md; point it at the shared agent instructions.

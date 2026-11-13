@@ -15,12 +15,16 @@ Mount once at the root: `<TooltipProvider>` (wrap the app) and `<Toaster />`.
 ## Cheat sheet
 
 ```tsx
-<Button variant="primary|secondary|ghost|danger" size="sm|md|lg" icon={Plus} trailingIcon={ChevronDown} loading fullWidth asChild />
+<Button variant="primary|secondary|ghost|danger|accent" size="sm|md|lg" icon={Plus} trailingIcon={ChevronDown} loading fullWidth asChild />
+  // accent: soft accent tint for actions handed to the agent ("Fix with AI"); fine to repeat in lists, unlike primary
 <IconButton label="Move" icon={Move} shortcut="W" pressed={on} variant="ghost|subtle" size="sm|md|lg" tooltipSide="bottom" tooltip={false} />
 <Tooltip content="Play" shortcut="Mod+P" side="bottom"><button /></Tooltip>      <Kbd keys="Mod+Shift+S" />   formatShortcut('Mod+S')
 
 <Input size="sm" icon={Search} trailing={<span>m</span>} invalid mono />
 <SearchInput value={q} onValueChange={setQ} placeholder="Search hierarchy" />
+<SearchList items={[{ value, label, description, icon, iconClassName, hint, keywords, disabled }]} onSelect={(v) => …}
+  actions={[{ value: 'new', label: 'Create…', icon: Sparkles }]} selected={v} header={note} empty="Nothing here" aria-label="Behaviors" autoFocus maxHeight={280} />
+  // searchable, keyboard-driven list for popovers (Up/Down/Enter); `actions` stay pinned below the list
 <Textarea minRows={2} maxRows={8} bare />
 
 <NumberField value={v} onChange={live} onCommit={commit} onScrubStart={begin} onScrubEnd={end}
@@ -29,11 +33,13 @@ Mount once at the root: `<TooltipProvider>` (wrap the app) and `<Toaster />`.
   lockable | locked={l} defaultLocked onLockedChange reserveLockSpace aria-label="Position" />
 <Field label="Scale" accessory={<VectorLockToggle locked={l} onLockedChange={setL} />}><VectorField locked={l} … /></Field>
 <ColorField value="#rrggbb" onChange onCommit onChangeStart onChangeEnd presets mixed />
+<KeyField value="Space" onChange={(code) => …} mixed allowMouse aria-label="Jump" />   // click, then press a key or mouse button; Esc cancels
+keyDisplayName('ShiftLeft') // "Left Shift" · keyDisplayName('Mouse0') // "Left mouse button" · mouseButtonCode(2) // "Mouse2"
 <ColorPicker value onChange onCommit onChangeStart onChangeEnd presets />
 
 <Checkbox checked={b | 'indeterminate'} onCheckedChange={(b) => …} label="Cast shadows" />
 <Switch checked onCheckedChange label="Auto-save" />
-<Slider value onChange onCommit onChangeStart onChangeEnd min={0} max={1} step={0.01} withInput unit />
+<Slider value onChange onCommit onChangeStart onChangeEnd min={0} max={1} step={0.01} withInput unit inputClassName="w-16" />
 <Select value onValueChange options={[{ value, label, icon, disabled }, 'separator', { group: 'Lights', options: [...] }]} size mixed placeholder />
   // composable: SelectRoot, SelectTrigger(size), SelectValue, SelectContent, SelectItem(icon), SelectGroup, SelectLabel, SelectSeparator
 <SegmentedControl value onValueChange options={[{ value, label, icon, tooltip, shortcut }]} size fullWidth />
@@ -52,7 +58,8 @@ Mount once at the root: `<TooltipProvider>` (wrap the app) and `<Toaster />`.
 toast('Saved') · toast.success / info / warning / error(message, { description, action: { label, onClick }, duration, id }) · toast.dismiss(id?)
 
 <Tabs value onValueChange><TabsList variant="underline|pill"><TabsTrigger value icon count /></TabsList><TabsContent value /></Tabs>
-<Panel><PanelHeader title icon count badge actions /><PanelToolbar /><PanelBody padded /><PanelFooter /></Panel>
+<Panel><PanelHeader title icon count badge actions tabs={<tablist/>} /><PanelToolbar /><PanelBody padded /><PanelFooter /></Panel>
+  // tabs: replaces icon + title (title stays as the accessible name), for docks hosting several panels
 <Section title icon actions defaultOpen open onOpenChange storageKey collapsible contentClassName>…Field rows…</Section>
 <Field label hint htmlFor alignTop accessory>control</Field>   <FieldRow>{two or more controls}</FieldRow>   // label width: --field-label-width (default 80px)
 <EmptyState icon title description action />   <Separator orientation />   <ScrollArea axis />   <Badge variant="neutral|accent|success|warning|danger|info" size dot />

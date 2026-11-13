@@ -13,6 +13,7 @@ import {
   PROJECT_MANIFEST_FILE,
   ProjectManifestSchema,
   type CreateProjectOptions,
+  type FileChangeEvent,
   type FileNode,
   type ProjectInfo,
   type RecentProject,
@@ -124,6 +125,13 @@ export async function removeRecent(path: string): Promise<RecentProject[]> {
 // --- watching ---------------------------------------------------------------
 
 let watcher: FSWatcher | null = null
+const fileListeners = new Set<(event: FileChangeEvent) => void>()
+
+/** In-process subscription to the project file watcher (the game build uses it). Returns an unsubscribe function. */
+export function onProjectFileChanged(listener: (event: FileChangeEvent) => void): () => void {
+  fileListeners.add(listener)
+  return () => fileListeners.delete(listener)
+}
 
 async function stopWatching(): Promise<void> {
   const active = watcher
@@ -133,7 +141,15 @@ async function stopWatching(): Promise<void> {
 
 function startWatching(root: string): void {
   const notify = (kind: 'added' | 'changed' | 'removed', isDirectory: boolean) => (path: string) => {
-    emit('project:fileChanged', { path: toPosix(relative(root, path)), kind, isDirectory })
+    const event: FileChangeEvent = { path: toPosix(relative(root, path)), kind, isDirectory }
+    emit('project:fileChanged', event)
+    for (const listener of fileListeners) {
+      try {
+        listener(event)
+      } catch {
+        // A listener must never break file watching.
+      }
+    }
   }
   watcher = watch(root, {
     ignoreInitial: true,
@@ -232,7 +248,7 @@ export async function createProject(options: CreateProjectOptions): Promise<Resu
 // --- file access ------------------------------------------------------------
 
 /** Resolves a project-relative path, refusing anything outside the project. */
-function resolveInProject(relativePath: string): string | null {
+export function resolveInProject(relativePath: string): string | null {
   const project = getCurrentProject()
   if (!project || typeof relativePath !== 'string' || relativePath.includes('\0') ||
     isAbsolute(relativePath) || win32.isAbsolute(relativePath) || relativePath.includes(':')) return null

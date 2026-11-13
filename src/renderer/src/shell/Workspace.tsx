@@ -5,7 +5,7 @@
  *   │ Hierarchy │ Viewport toolbar     │ Inspector │ Agent       │
  *   │           │ Viewport             │           │             │
  *   │           ├──────────────────────┤           │             │
- *   │           │ Assets (bottom)      │           │             │
+ *   │           │ Assets | Console     │           │             │
  *   └───────────┴──────────────────────┴───────────┴─────────────┘
  *
  * react-resizable-panels works in percentages; the shell keeps side panel
@@ -20,11 +20,11 @@ import { Group, Panel, Separator, useGroupRef } from 'react-resizable-panels'
 import type { GroupImperativeHandle, Layout, LayoutChangedMeta } from 'react-resizable-panels'
 import { cn } from '@/lib/cn'
 import { AgentPanel } from '@/panels/agent'
-import { AssetsPanel } from '@/panels/assets'
 import { HierarchyPanel } from '@/panels/hierarchy'
 import { InspectorPanel } from '@/panels/inspector'
 import { useEditorStore } from '@/store/editor'
 import { Viewport } from '@/viewport/Viewport'
+import { BottomDock } from './BottomDock'
 import {
   DOCK_SPECS,
   VIEWPORT_MIN_HEIGHT,
@@ -34,6 +34,7 @@ import {
   type DockPanelId,
 } from './layout-store'
 import { PanelBoundary } from './PanelBoundary'
+import { PlayLayer } from './PlayLayer'
 import { ViewportToolbar } from './ViewportToolbar'
 
 const SEPARATOR_PX = 1
@@ -192,6 +193,7 @@ function ViewportArea() {
         <PanelBoundary name="Viewport">
           <Viewport />
         </PanelBoundary>
+        <PlayLayer />
       </div>
     </div>
   )
@@ -219,8 +221,8 @@ function CenterColumn({ bottom }: { bottom: boolean }) {
       </Panel>
       {bottom ? <DockSeparator orientation="vertical" resets="bottom" /> : null}
       {bottom ? (
-        <SidePanel id="bottom" name="Assets">
-          <AssetsPanel />
+        <SidePanel id="bottom" name="Bottom panel">
+          <BottomDock />
         </SidePanel>
       ) : null}
     </Group>

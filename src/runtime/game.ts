@@ -1,0 +1,469 @@
+/**
+ * The running game: owns the renderer, physics, input, the scene world and
+ * the game loop, and implements the `Game` object handed to game code.
+ *
+ * Frame order:
+ *   1. input for this frame (keyboard/mouse/gamepad/synthetic)
+ *   2. 0..5 fixed steps: fixedUpdate hooks -> physics step -> collision hooks
+ *   3. timers (after/every)
+ *   4. update hooks
+ *   5. lateUpdate hooks (cameras)
+ *   6. render
+ */
+import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector3, type Mesh } from 'three'
+import type { ErrorOrigin, HostMessage } from '@shared/play'
+import { parseScene, type CameraComponent, type Components, type SceneDoc } from '@shared/scene'
+import type { Behavior, Entity, EntitySpec, Game, GameSetup, SpawnOptions } from './api'
+import type { Registry } from './behaviors'
+import { GameClock } from './clock'
+import { runFrame } from './frame'
+import { errorParts, type Host } from './host'
+import { bindDomInput, InputState, pollGamepad } from './input'
+import { PhysicsWorld } from './physics/world'
+import { PrimitiveLibrary } from './render/primitives'
+import { GameRenderer } from './render/renderer'
+import { currentOwner, EventBus, Scope, setFallbackOwner, Timers, withOwner } from './scope'
+import { EntityImpl, fitCameraToAspect, SceneWorld } from './world'
+
+const STATS_INTERVAL_MS = 500
+
+/** Project-relative path -> URL of the file served next to the game page. */
+export function projectUrl(path: string): string {
+  if (typeof path !== 'string' || !path) throw new TypeError('game.url(path) needs a project-relative path like "assets/hero.glb".')
+  const clean = path.replace(/\\/g, '/').replace(/^\.?\//, '')
+  if (clean.startsWith('/') || clean.split('/').includes('..')) {
+    throw new Error(`game.url("${path}"): use a path inside the project, relative to its folder (e.g. "assets/hero.glb").`)
+  }
+  return new URL(`project/${clean.split('/').map(encodeURIComponent).join('/')}`, document.baseURI).href
+}
+
+export interface GameRuntimeOptions {
+  projectName: string
+  registry: Registry
+  host: Host
+  container: HTMLElement
+  /** Prints to the real console without forwarding (errors are already sent as `error` messages). */
+  printError: (...args: unknown[]) => void
+}
+
+export class GameRuntime implements Game {
+  readonly projectName: string
+  readonly clock = new GameClock()
+  readonly input = new InputState()
+  readonly events = new EventBus()
+  readonly timers = new Timers()
+  readonly ui: HTMLDivElement
+  readonly physics: PhysicsWorld
+  readonly world: SceneWorld
+  readonly view: GameRenderer
+  scenePath = ''
+  private readonly host: Host
+  private readonly persistent: Scope
+  private readonly primitives = new PrimitiveLibrary()
+  private readonly defaultCamera = new PerspectiveCamera(50, 1, 0.1, 2000)
+  private active: PerspectiveCamera | OrthographicCamera = this.defaultCamera
+  private activeComponent: CameraComponent | undefined
+  private activeEntity: EntityImpl | null = null
+  private rafId = 0
+  private running = false
+  private loading = false
+  private stepRequested = false
+  private needsRender = true
+  private loadChain: Promise<void> = Promise.resolve()
+  private readonly reported = new Set<string>()
+  private statsStart = 0
+  private statsFrames = 0
+  private statsWork = 0
+  private disposers: (() => void)[] = []
+
+  constructor(private readonly options: GameRuntimeOptions) {
+    this.projectName = options.projectName
+    this.host = options.host
+    this.persistent = new Scope((error, origin) => this.report(error, origin))
+    setFallbackOwner(this.persistent)
+
+    const container = options.container
+    this.view = new GameRenderer(container, (width, height) => this.onResize(width, height))
+    this.ui = document.createElement('div')
+    this.ui.dataset.engineUi = ''
+    Object.assign(this.ui.style, {
+      position: 'absolute',
+      inset: '0',
+      overflow: 'hidden',
+      pointerEvents: 'none',
+      userSelect: 'none',
+      fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+      color: '#fff',
+    })
+    container.appendChild(this.ui)
+
+    this.physics = new PhysicsWorld({
+      warn: (entity, message) => this.warn(`Entity "${entity.name}": ${message}`),
+      geometry: (shape) => this.primitives.get(shape),
+    })
+    this.world = new SceneWorld({
+      physics: this.physics,
+      registry: options.registry,
+      primitives: this.primitives,
+      game: this,
+      report: (error, origin) => this.report(error, origin),
+      warn: (message) => this.warn(message),
+    })
+    this.view.scene.add(this.world.root)
+
+    this.disposers.push(bindDomInput(this.input, this.view.canvas, (locked) => this.host.post({ type: 'pointer-lock', locked })))
+    this.disposers.push(this.host.listen((message) => this.onHostMessage(message)))
+    const onVisibility = () => {
+      this.clock.resetFrameTime()
+      if (document.hidden) this.input.releaseReal()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    this.disposers.push(() => document.removeEventListener('visibilitychange', onVisibility))
+  }
+
+  // --- errors ---------------------------------------------------------------------------
+
+  /** Reports an error to the host (and the real console). Identical errors outside behaviors are reported once. */
+  report(error: unknown, origin?: ErrorOrigin, fatal = false): void {
+    const { message, stack } = errorParts(error)
+    if (!origin?.behavior || !origin.entityId) {
+      const key = `${message}\n${origin?.hook ?? ''}`
+      if (this.reported.has(key) && !fatal) return
+      if (this.reported.size < 500) this.reported.add(key)
+    }
+    const where = origin?.behavior
+      ? ` (behavior "${origin.behavior}"${origin.hook ? `, ${origin.hook}` : ''}${origin.entityName ? `, entity "${origin.entityName}"` : ''})`
+      : ''
+    this.options.printError(`[game] ${message}${where}`, error)
+    this.host.error(message, stack, origin, fatal)
+    if (fatal) this.showFatal(message)
+  }
+
+  warn(message: string): void {
+    console.warn(message)
+  }
+
+  private showFatal(message: string): void {
+    const box = document.createElement('div')
+    Object.assign(box.style, {
+      position: 'absolute',
+      left: '16px',
+      right: '16px',
+      bottom: '16px',
+      padding: '12px 14px',
+      borderRadius: '8px',
+      background: 'rgba(120, 20, 30, 0.85)',
+      font: '13px/1.45 ui-monospace, Consolas, monospace',
+      whiteSpace: 'pre-wrap',
+    })
+    box.textContent = `The game could not continue:\n${message}`
+    this.ui.appendChild(box)
+  }
+
+  // --- Game API -----------------------------------------------------------------------------
+
+  get scene() {
+    return this.view.scene
+  }
+  get renderer() {
+    return this.view.renderer
+  }
+  get camera(): PerspectiveCamera | OrthographicCamera {
+    return this.active
+  }
+  get time() {
+    return this.clock
+  }
+  get entities(): readonly Entity[] {
+    return [...this.world.list]
+  }
+
+  setCamera(camera: Entity | PerspectiveCamera | OrthographicCamera): void {
+    if (camera instanceof EntityImpl) {
+      if (!camera.camera) throw new Error(`game.setCamera: entity "${camera.name}" has no camera component.`)
+      this.useCamera(camera.camera, (camera.components as Components).camera, camera)
+    } else if (camera instanceof PerspectiveCamera || camera instanceof OrthographicCamera) {
+      this.useCamera(camera, undefined, null)
+    } else {
+      throw new TypeError('game.setCamera(camera) needs an entity with a camera component or a THREE.PerspectiveCamera / OrthographicCamera.')
+    }
+  }
+
+  private useCamera(camera: PerspectiveCamera | OrthographicCamera, component: CameraComponent | undefined, entity: EntityImpl | null): void {
+    this.active = camera
+    this.activeComponent = component
+    this.activeEntity = entity
+    fitCameraToAspect(camera, this.view.aspect, component)
+    this.needsRender = true
+  }
+
+  getEntity(id: string): Entity | null {
+    return this.world.getEntity(id)
+  }
+  findByName(name: string): Entity | null {
+    return this.world.findByName(name)
+  }
+  findByTag(tag: string): Entity[] {
+    return this.world.findByTag(tag)
+  }
+  findByBehavior(behavior: Behavior<any, any> | string): Entity[] {
+    return this.world.findByBehavior(behavior)
+  }
+  spawn(source: EntitySpec | Entity, options?: SpawnOptions): Entity {
+    return this.world.spawn(source, options)
+  }
+  after(seconds: number, fn: () => void): () => void {
+    return this.timers.after(seconds, fn)
+  }
+  every(seconds: number, fn: () => void): () => void {
+    return this.timers.every(seconds, fn)
+  }
+  url(path: string): string {
+    return projectUrl(path)
+  }
+
+  addUI(content: string | HTMLElement): HTMLElement {
+    let element: HTMLElement
+    if (typeof content === 'string') {
+      const template = document.createElement('template')
+      template.innerHTML = content.trim()
+      const first = template.content.firstElementChild
+      if (template.content.childElementCount === 1 && first instanceof HTMLElement) element = first
+      else {
+        element = document.createElement('div')
+        element.append(template.content)
+      }
+    } else if (content instanceof HTMLElement) {
+      element = content
+    } else {
+      throw new TypeError('game.addUI(content) needs an HTML string or an HTMLElement.')
+    }
+    this.ui.appendChild(element)
+    currentOwner()?.own(() => element.remove())
+    return element
+  }
+
+  // --- scenes -------------------------------------------------------------------------------
+
+  loadScene(path: string): Promise<void> {
+    if (typeof path !== 'string' || !path.endsWith('.scene.json')) {
+      return Promise.reject(new Error(`game.loadScene(path) needs a scene file path like "scenes/level2.scene.json" (got ${JSON.stringify(path)}).`))
+    }
+    this.loading = true
+    const run = this.loadChain.then(() => this.doLoad(path))
+    this.loadChain = run.catch(() => {})
+    return run
+  }
+
+  private async doLoad(path: string): Promise<void> {
+    // Let the current frame finish before tearing the scene down.
+    await Promise.resolve()
+    this.loading = true
+    try {
+      this.world.destroyAll()
+      this.activeEntity = null
+      let text: string
+      try {
+        const response = await fetch(projectUrl(path))
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        text = await response.text()
+      } catch (error) {
+        throw new Error(`Could not read scene "${path}": ${errorParts(error).message}. Check that the file exists.`)
+      }
+      const parsed = parseScene(text)
+      if (!parsed.ok) throw new Error(`Scene "${path}" is not valid:\n${parsed.error}`)
+      this.startScene(path, parsed.doc)
+    } catch (error) {
+      this.report(error, undefined, true)
+      throw error
+    } finally {
+      this.loading = false
+    }
+  }
+
+  /** Builds a parsed scene and starts it. */
+  startScene(path: string, doc: SceneDoc): void {
+    this.scenePath = path
+    this.view.setEnvironment(doc.environment)
+    this.clock.reset()
+    this.timers.rebase(0)
+    this.world.load(doc)
+    this.pickCamera()
+    this.needsRender = true
+    this.host.post({ type: 'started', scene: path })
+  }
+
+  /** First enabled camera entity in document order, else a default camera framing the scene. */
+  private pickCamera(): void {
+    const entity = this.world.cameraEntities.find((e) => e.active && e.camera)
+    if (entity?.camera) {
+      this.useCamera(entity.camera, (entity.components as Components).camera, entity)
+      return
+    }
+    this.frameDefaultCamera()
+    this.useCamera(this.defaultCamera, undefined, null)
+  }
+
+  private frameDefaultCamera(): void {
+    const box = new Box3()
+    const all = new Box3()
+    this.world.root.updateMatrixWorld(true)
+    this.world.root.traverseVisible((object) => {
+      const mesh = object as Mesh
+      if (!mesh.isMesh) return
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+      const b = mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld)
+      all.union(b)
+      const entity = this.world.getEntity(mesh.userData.entityId as string)
+      if ((entity?.components as Components | undefined)?.mesh?.shape !== 'plane') box.union(b)
+    })
+    const bounds = box.isEmpty() ? all : box
+    const sphere = bounds.isEmpty() ? new Sphere(new Vector3(), 5) : bounds.getBoundingSphere(new Sphere())
+    const radius = Math.max(1, sphere.radius)
+    const distance = radius / Math.sin((this.defaultCamera.fov * Math.PI) / 360) + 1
+    const direction = new Vector3(0.6, 0.5, 1).normalize()
+    this.defaultCamera.position.copy(sphere.center).addScaledVector(direction, distance)
+    this.defaultCamera.lookAt(sphere.center)
+    this.defaultCamera.far = Math.max(2000, distance * 4)
+  }
+
+  private onResize(width: number, height: number): void {
+    fitCameraToAspect(this.active, width / Math.max(1, height), this.activeComponent)
+    this.needsRender = true
+    if (this.running && !this.loading) this.render()
+  }
+
+  // --- host -------------------------------------------------------------------------------
+
+  private onHostMessage(message: HostMessage): void {
+    switch (message.type) {
+      case 'pause':
+        this.clock.paused = true
+        break
+      case 'resume':
+        this.clock.paused = false
+        this.clock.resetFrameTime()
+        break
+      case 'step':
+        if (this.clock.paused) this.stepRequested = true
+        break
+      case 'set-params':
+        if (typeof message.entityId === 'string' && typeof message.behavior === 'string') {
+          this.world.setParams(message.entityId, message.behavior, message.params ?? {})
+        }
+        break
+      case 'input':
+        if (Array.isArray(message.events)) this.input.applySynthetic(message.events)
+        break
+      case 'snapshot':
+        this.host.post({
+          type: 'snapshot',
+          requestId: message.requestId,
+          snapshot: this.world.snapshot(this.scenePath, this.clock.elapsed, this.clock.frame, this.clock.paused),
+        })
+        break
+    }
+  }
+
+  // --- loop -------------------------------------------------------------------------------
+
+  /** Runs the project's game.ts default export under the persistent owner. */
+  async runEntry(entry: Record<string, unknown> | null): Promise<void> {
+    const setup = entry?.default
+    if (setup === undefined) return
+    if (typeof setup !== 'function') {
+      this.report(new TypeError('game.ts must export a default function: export default defineGame((game) => { ... }).'), { hook: 'game.ts' })
+      return
+    }
+    try {
+      const cleanup = await withOwner(this.persistent, () => (setup as GameSetup)(this))
+      if (typeof cleanup === 'function') this.persistent.own(cleanup as () => void)
+    } catch (error) {
+      this.report(error, { hook: 'game.ts' })
+    }
+  }
+
+  start(): void {
+    if (this.running) return
+    this.running = true
+    this.statsStart = performance.now()
+    this.rafId = requestAnimationFrame(this.frame)
+  }
+
+  private readonly frame = (now: number): void => {
+    this.rafId = requestAnimationFrame(this.frame)
+    const started = performance.now()
+    try {
+      this.tick(now)
+    } catch (error) {
+      // Engine bug or an error outside any behavior: report once, keep going.
+      this.report(error, { hook: 'frame' })
+    }
+    this.statsWork += performance.now() - started
+    this.statsFrames++
+    if (started - this.statsStart >= STATS_INTERVAL_MS) this.sendStats(started)
+  }
+
+  private sendStats(now: number): void {
+    const seconds = (now - this.statsStart) / 1000
+    this.host.post({
+      type: 'stats',
+      stats: {
+        fps: Math.round((this.statsFrames / seconds) * 10) / 10,
+        frameMs: Math.round((this.statsWork / Math.max(1, this.statsFrames)) * 100) / 100,
+        entities: this.world.entities.size,
+        bodies: this.physics.bodies.size,
+      },
+    })
+    this.statsStart = now
+    this.statsFrames = 0
+    this.statsWork = 0
+  }
+
+  private readonly isLoading = () => this.loading
+
+  /** One frame of the game loop. Public for tests and tools. */
+  tick(now: number): void {
+    if (this.loading) return
+    const clock = this.clock
+    let plan = clock.advance(now)
+    if (clock.paused) {
+      if (!this.stepRequested) {
+        this.input.endFrame()
+        if (this.needsRender) this.render()
+        return
+      }
+      this.stepRequested = false
+      plan = clock.singleStep()
+    }
+    this.input.updateGamepad(pollGamepad())
+    if (!runFrame(this, plan, this.isLoading)) return
+    this.render()
+  }
+
+  private render(): void {
+    this.needsRender = false
+    // The active camera's entity may be gone or disabled: fall back to another camera.
+    if (this.activeEntity && (this.activeEntity.destroyed || !this.activeEntity.active)) this.pickCamera()
+    try {
+      this.view.render(this.active)
+    } catch (error) {
+      this.report(error, { hook: 'render' })
+    }
+  }
+
+  dispose(): void {
+    cancelAnimationFrame(this.rafId)
+    this.running = false
+    this.world.destroyAll()
+    this.persistent.disposeAll()
+    setFallbackOwner(null)
+    for (const dispose of this.disposers) dispose()
+    this.disposers = []
+    this.physics.dispose()
+    this.primitives.dispose()
+    this.view.dispose()
+    this.ui.remove()
+  }
+}
+

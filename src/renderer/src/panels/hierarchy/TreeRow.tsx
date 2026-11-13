@@ -1,8 +1,9 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent, MouseEvent, PointerEvent } from 'react'
-import { ChevronRight, Eye, EyeOff } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, Zap } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { ICON_STROKE } from '@/components/ui'
+import { humanizeBehaviorName } from '../inspector/behavior-model'
 import { entityVisual } from './entity-kind'
 import type { TreeRow as TreeRowModel } from './tree-model'
 
@@ -100,6 +101,7 @@ export const TreeRow = memo(function TreeRow({ row, index, selected, focused, re
   const visual = entityVisual(entity)
   const Icon = visual.icon
   const indent = ROW_PAD + depth * INDENT
+  const behaviors = entity.components.behaviors ? Object.keys(entity.components.behaviors) : []
 
   return (
     <div
@@ -169,6 +171,16 @@ export const TreeRow = memo(function TreeRow({ row, index, selected, focused, re
             <Name name={entity.name || 'Unnamed'} match={match} muted={context} />
           )}
         </span>
+        {behaviors.length ? (
+          <span
+            role="img"
+            aria-label={`Behaviors: ${behaviors.map(humanizeBehaviorName).join(', ')}`}
+            title={`Behaviors: ${behaviors.map(humanizeBehaviorName).join(', ')}`}
+            className={cn('ml-1 flex shrink-0', selected ? 'text-fg-subtle' : 'text-fg-faint', dimmed && 'opacity-45')}
+          >
+            <Zap size={11} strokeWidth={ICON_STROKE} aria-hidden />
+          </span>
+        ) : null}
         <button
           type="button"
           tabIndex={-1}

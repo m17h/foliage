@@ -12,6 +12,10 @@ export type ViewProjection = 'perspective' | 'orthographic'
 export const PANEL_IDS = ['hierarchy', 'inspector', 'bottom', 'agent'] as const
 export type PanelId = (typeof PANEL_IDS)[number]
 
+/** Tabs of the bottom dock. */
+export const BOTTOM_TABS = ['assets', 'console'] as const
+export type BottomTab = (typeof BOTTOM_TABS)[number]
+
 export interface EditorState {
   tool: TransformTool
   space: TransformSpace
@@ -23,6 +27,8 @@ export interface EditorState {
   showGrid: boolean
   projection: ViewProjection
   panels: Record<PanelId, boolean>
+  /** Active tab of the bottom dock (persisted by the shell). */
+  bottomTab: BottomTab
 
   setTool(tool: TransformTool): void
   setSpace(space: TransformSpace): void
@@ -33,6 +39,9 @@ export interface EditorState {
   setProjection(projection: ViewProjection): void
   setPanelVisible(panel: PanelId, visible: boolean): void
   togglePanel(panel: PanelId): void
+  setBottomTab(tab: BottomTab): void
+  /** Shows the bottom dock with the given tab active. */
+  showBottomTab(tab: BottomTab): void
 }
 
 export const useEditorStore = create<EditorState>((set) => ({
@@ -45,6 +54,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   showGrid: true,
   projection: 'perspective',
   panels: { hierarchy: true, inspector: true, bottom: true, agent: true },
+  bottomTab: 'assets',
 
   setTool: (tool) => set({ tool }),
   setSpace: (space) => set({ space }),
@@ -55,6 +65,9 @@ export const useEditorStore = create<EditorState>((set) => ({
   setProjection: (projection) => set({ projection }),
   setPanelVisible: (panel, visible) => set((s) => ({ panels: { ...s.panels, [panel]: visible } })),
   togglePanel: (panel) => set((s) => ({ panels: { ...s.panels, [panel]: !s.panels[panel] } })),
+  setBottomTab: (bottomTab) => set((s) => (s.bottomTab === bottomTab ? s : { bottomTab })),
+  showBottomTab: (bottomTab) =>
+    set((s) => (s.bottomTab === bottomTab && s.panels.bottom ? s : { bottomTab, panels: { ...s.panels, bottom: true } })),
 }))
 
 /** Non-React access to the editor store. */

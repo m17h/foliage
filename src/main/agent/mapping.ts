@@ -32,7 +32,9 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
   else if (name.startsWith('mcp__engine__')) {
     kind = 'engine'
     const action = name.slice('mcp__engine__'.length)
-    const labels: Record<string, string> = { describe_scene: 'Describe scene', get_entities: 'Get entities', create_entity: `Create entity ${JSON.stringify(p.name ?? p.preset ?? '')}`, update_entity: `Update entity ${JSON.stringify(p.id ?? '')}`, delete_entities: 'Delete entities', set_environment: 'Set environment', select_entities: 'Select entities', capture_viewport: 'Capture viewport' }
+    const labels: Record<string, string> = { describe_scene: 'Describe scene', get_entities: 'Get entities', create_entity: `Create entity ${JSON.stringify(p.name ?? p.preset ?? '')}`, update_entity: `Update entity ${JSON.stringify(p.id ?? '')}`, delete_entities: 'Delete entities', set_environment: 'Set environment', select_entities: 'Select entities', capture_viewport: 'Capture viewport',
+      check_game_code: 'Check game code', list_behaviors: 'List behaviors', play_game: 'Play game', stop_game: 'Stop game',
+      get_game_state: 'Get game state', send_game_input: 'Send game input', capture_game: 'Capture game' }
     title = labels[action] ?? action
   }
   return { kind, title: title.replace(/[\r\n\t]+/g, ' ').slice(0, 180) }

@@ -1,0 +1,129 @@
+/**
+ * Test helpers: a scene world with real physics and no DOM or WebGL.
+ * Used by the runtime's unit tests (Vitest, Node).
+ */
+import { PerspectiveCamera } from 'three'
+import { validateScene, type SceneDoc } from '@shared/scene'
+import type { Game } from './api'
+import { buildRegistry } from './behaviors'
+import { GameClock } from './clock'
+import { runFrame } from './frame'
+import { InputState } from './input'
+import { initPhysics, PhysicsWorld } from './physics/world'
+import { PrimitiveLibrary } from './render/primitives'
+import { currentOwner, EventBus, Scope, setFallbackOwner, Timers } from './scope'
+import { SceneWorld } from './world'
+import type { ErrorOrigin } from '@shared/play'
+
+export interface TestGame {
+  world: SceneWorld
+  physics: PhysicsWorld
+  game: Game
+  input: InputState
+  events: EventBus
+  timers: Timers
+  clock: GameClock
+  errors: { message: string; origin?: ErrorOrigin }[]
+  /** Elements added with game.addUI. */
+  ui: { textContent: string; style: Record<string, string>; removed: boolean }[]
+  warnings: string[]
+  /** Runs frames of exactly one fixed step each (alpha 1: shown poses equal simulation poses). */
+  step(count?: number): void
+  /** Runs frames at a refresh rate in Hz through the real clock (0..5 fixed steps per frame, interpolation). */
+  frames(hz: number, count: number): void
+  dispose(): void
+}
+
+export async function createTestGame(
+  scene: unknown,
+  modules: { path: string; exports: Record<string, unknown> }[] = [],
+): Promise<TestGame> {
+  await initPhysics()
+  const parsed = validateScene(scene)
+  if (!parsed.ok) throw new Error(parsed.error)
+  const doc: SceneDoc = parsed.doc
+  const errors: TestGame['errors'] = []
+  const warnings: string[] = []
+  const report = (error: unknown, origin?: ErrorOrigin) => {
+    errors.push({ message: error instanceof Error ? error.message : String(error), origin })
+  }
+  const primitives = new PrimitiveLibrary()
+  const physics = new PhysicsWorld({ warn: (_e, message) => warnings.push(message), geometry: (shape) => primitives.get(shape) })
+  const registry = buildRegistry(modules)
+  for (const problem of registry.problems) errors.push({ message: problem.message })
+  const input = new InputState()
+  const events = new EventBus()
+  const timers = new Timers()
+  const clock = new GameClock()
+  const persistent = new Scope(report)
+  setFallbackOwner(persistent)
+  const fallbackCamera = new PerspectiveCamera()
+  /** Stand-ins for HUD elements (there is no DOM in tests). */
+  const ui: { textContent: string; style: Record<string, string>; removed: boolean }[] = []
+  const game = {
+    get camera() {
+      return world.cameraEntities.find((e) => e.active)?.camera ?? fallbackCamera
+    },
+    addUI() {
+      const element = { textContent: '', style: {} as Record<string, string>, removed: false }
+      ui.push(element)
+      currentOwner()?.own(() => (element.removed = true))
+      return element
+    },
+    input,
+    events,
+    time: clock,
+    physics,
+    after: (s: number, fn: () => void) => timers.after(s, fn),
+    every: (s: number, fn: () => void) => timers.every(s, fn),
+    spawn: (...args: Parameters<SceneWorld['spawn']>) => world.spawn(...args),
+    getEntity: (id: string) => world.getEntity(id),
+    findByName: (name: string) => world.findByName(name),
+    findByTag: (tag: string) => world.findByTag(tag),
+    findByBehavior: (b: Parameters<SceneWorld['findByBehavior']>[0]) => world.findByBehavior(b),
+  } as unknown as Game
+  const world: SceneWorld = new SceneWorld({
+    physics,
+    registry,
+    primitives,
+    game,
+    report,
+    warn: (message) => warnings.push(message),
+  })
+  world.load(doc)
+  const parts = { clock, input, world, physics, timers }
+  let now: number | null = null
+  return {
+    world,
+    physics,
+    game,
+    input,
+    events,
+    timers,
+    clock,
+    errors,
+    warnings,
+    ui,
+    step(count = 1) {
+      for (let i = 0; i < count; i++) runFrame(parts, clock.singleStep())
+    },
+    frames(hz, count) {
+      const ms = 1000 / hz
+      if (now === null) {
+        now = 0
+        clock.advance(now)
+      }
+      for (let i = 0; i < count; i++) {
+        now += ms
+        runFrame(parts, clock.advance(now))
+      }
+    },
+    dispose() {
+      world.destroyAll()
+      persistent.disposeAll()
+      setFallbackOwner(null)
+      physics.dispose()
+      primitives.dispose()
+    },
+  }
+}

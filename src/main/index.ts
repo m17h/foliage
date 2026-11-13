@@ -5,6 +5,7 @@ import { registerAgentIpc, shutdownAgents } from './agent'
 import { emit, handle, listen, setMainWindow } from './context'
 import { runDevAutomation } from './dev-automation'
 import { registerEngineRpc } from './engine-rpc'
+import { registerGame, registerGameScheme, secureGameFrames, stopGameService } from './game'
 import { registerProjectIpc } from './project'
 import { closeProject } from './project/service'
 
@@ -24,6 +25,8 @@ let quitting = false
 if (process.env.AGE_USER_DATA) app.setPath('userData', process.env.AGE_USER_DATA)
 
 app.setName(APP_NAME)
+// The game origin must be registered as privileged before the app is ready.
+registerGameScheme()
 
 /** How long the renderer gets to flush unsaved work before the window closes anyway. */
 const CLOSE_FLUSH_TIMEOUT_MS = 3000
@@ -97,6 +100,7 @@ function createMainWindow(): BrowserWindow {
   })
   window.webContents.on('will-redirect', (event) => event.preventDefault())
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())
+  secureGameFrames(window)
 
   const devUrl = process.env.ELECTRON_RENDERER_URL
   if (isDev && devUrl) void window.loadURL(devUrl)
@@ -155,6 +159,7 @@ void app.whenReady().then(() => {
   registerEngineRpc()
   registerProjectIpc()
   registerAgentIpc()
+  registerGame()
 
   const open = () => {
     const window = createMainWindow()
@@ -180,6 +185,6 @@ app.on('before-quit', (event) => {
   quitting = true
   event.preventDefault()
   void flushRenderer()
-    .then(() => Promise.allSettled([shutdownAgents(), closeProject()]))
+    .then(() => Promise.allSettled([shutdownAgents(), closeProject(), stopGameService()]))
     .finally(() => app.quit())
 })

@@ -5,7 +5,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent, AgentPermissionResponse, AgentSendRequest, AgentUsage } from '../../shared/agent'
 import type { Result } from '../../shared/project'
-import { ENGINE_TOOLS_GUIDE, PROJECT_LAYOUT_GUIDE, SCENE_FORMAT_GUIDE } from '../../shared/agent-guide'
+import { ENGINE_TOOLS_GUIDE, GAME_CODE_GUIDE, PROJECT_LAYOUT_GUIDE, SCENE_FORMAT_GUIDE } from '../../shared/agent-guide'
 import { z } from 'zod'
 import { ClaudeDiscovery, childEnvironment, findNode } from './discovery'
 import { createEngineServer } from './engine-tools'
@@ -106,7 +106,7 @@ export class ClaudeProvider implements AgentProvider {
         ...(request.model ? { model: request.model } : {}),
         abortController: turn.abort, includePartialMessages: true,
         settingSources: ['user', 'project', 'local'],
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: [ENGINE_TOOLS_GUIDE, PROJECT_LAYOUT_GUIDE, SCENE_FORMAT_GUIDE].join('\n\n') },
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: [ENGINE_TOOLS_GUIDE, PROJECT_LAYOUT_GUIDE, SCENE_FORMAT_GUIDE, GAME_CODE_GUIDE].join('\n\n') },
         env: childEnvironment(),
         permissionMode: request.permissionMode === 'auto' ? 'bypassPermissions' : 'default',
         allowDangerouslySkipPermissions: request.permissionMode === 'auto',

@@ -1,0 +1,126 @@
+/**
+ * The running game over the viewport. The editor viewport stays mounted
+ * underneath (it renders on demand, so it costs nothing while covered) and
+ * stopping returns to exactly the same view.
+ *
+ * Play mode is marked by a thin frame around the game (accent while playing,
+ * amber while paused) and small hints: how to give the game control, and
+ * how to get the mouse back while the game has captured it.
+ */
+import { useEffect, useRef, useState } from 'react'
+import type { ReactNode, RefObject } from 'react'
+import { MousePointerClick, Pause } from 'lucide-react'
+import { ICON_STROKE, Kbd, Spinner } from '@/components/ui'
+import { cn } from '@/lib/cn'
+import { GameView } from '@/play'
+import { usePlayStore } from '@/store/play'
+import { shortcutOf } from './commands'
+import { PanelBoundary } from './PanelBoundary'
+
+/** Whether keyboard focus is inside the game (an iframe focus blurs the editor window). */
+function useFocusWithin(ref: RefObject<HTMLElement | null>, enabled: boolean): boolean {
+  const [focused, setFocused] = useState(false)
+  useEffect(() => {
+    if (!enabled) {
+      setFocused(false)
+      return
+    }
+    const update = () => {
+      const el = ref.current
+      const current = document.activeElement
+      setFocused(!!el && !!current && current !== document.body && el.contains(current))
+    }
+    // The iframe takes focus after the window's blur event: check on the next tick.
+    const deferred = () => setTimeout(update, 0)
+    const onPointerDown = (event: PointerEvent) => {
+      const el = ref.current
+      if (el && event.target instanceof Node && el.contains(event.target)) setFocused(true)
+    }
+    window.addEventListener('blur', deferred)
+    window.addEventListener('focus', deferred)
+    document.addEventListener('focusin', update)
+    document.addEventListener('pointerdown', onPointerDown, true)
+    update()
+    return () => {
+      window.removeEventListener('blur', deferred)
+      window.removeEventListener('focus', deferred)
+      document.removeEventListener('focusin', update)
+      document.removeEventListener('pointerdown', onPointerDown, true)
+    }
+  }, [ref, enabled])
+  return focused
+}
+
+function Hint({ show, children, placement = 'bottom' }: { show: boolean; children: ReactNode; placement?: 'top' | 'bottom' | 'center' }) {
+  return (
+    <div
+      aria-hidden={!show}
+      className={cn(
+        'pointer-events-none absolute left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-line-strong bg-overlay/90 px-3 text-xs whitespace-nowrap text-fg-muted shadow-popover backdrop-blur-sm',
+        'h-7 transition-opacity duration-200 ease-out',
+        placement === 'bottom' ? 'bottom-3' : placement === 'top' ? 'top-3' : 'top-1/2 -translate-y-1/2',
+        show ? 'opacity-100' : 'opacity-0',
+      )}
+    >
+      {children}
+    </div>
+  )
+}
+
+export function PlayLayer() {
+  const status = usePlayStore((s) => s.status)
+  const pointerLocked = usePlayStore((s) => s.pointerLocked)
+  const ref = useRef<HTMLDivElement>(null)
+  const active = status !== 'stopped'
+  const focused = useFocusWithin(ref, active)
+  if (!active) return null
+
+  const starting = status === 'starting'
+  const paused = status === 'paused'
+
+  return (
+    <div ref={ref} className="absolute inset-0 z-10 overflow-hidden" data-play-layer="" data-status={status}>
+      <div className={cn('absolute inset-0', starting ? 'bg-app/55' : 'bg-app')}>
+        <PanelBoundary name="Game">
+          <GameView />
+        </PanelBoundary>
+      </div>
+
+      {starting ? (
+        <div className="absolute inset-0 z-20 flex items-center justify-center" role="status">
+          <div className="flex h-9 items-center gap-2.5 rounded-lg border border-line-strong bg-overlay px-3.5 text-sm text-fg-muted shadow-popover">
+            <Spinner size={14} label={null} className="text-accent" />
+            Starting your game…
+          </div>
+        </div>
+      ) : null}
+
+      {/* Play-mode frame, above the game, never intercepting input. */}
+      <div
+        aria-hidden
+        className={cn(
+          'pointer-events-none absolute inset-0 z-20 transition-shadow duration-200',
+          paused
+            ? 'shadow-[inset_0_0_0_2px_color-mix(in_srgb,var(--color-warning)_55%,transparent)]'
+            : 'shadow-[inset_0_0_0_2px_var(--color-accent-line)]',
+        )}
+      />
+
+      <Hint show={status === 'playing' && !focused && !pointerLocked}>
+        <MousePointerClick size={13} strokeWidth={ICON_STROKE} aria-hidden className="text-accent-hover" />
+        Click the game to control it
+      </Hint>
+      <Hint show={status === 'playing' && pointerLocked} placement="top">
+        <Kbd keys="Esc" />
+        releases the mouse
+      </Hint>
+      <Hint show={paused} placement="center">
+        <Pause size={12} strokeWidth={ICON_STROKE} fill="currentColor" aria-hidden className="text-warning" />
+        Paused
+        <span className="text-fg-faint">·</span>
+        <Kbd keys={shortcutOf('play.pause') ?? 'F6'} />
+        resumes
+      </Hint>
+    </div>
+  )
+}

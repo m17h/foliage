@@ -1,0 +1,665 @@
+/**
+ * Play controller: implements the play store's actions, hosts the running
+ * game in an isolated frame, reads the project's behaviors after each build,
+ * and turns everything the game reports into console entries and stats.
+ */
+import { BEHAVIORS_KEY, type SceneDoc } from '@shared/scene'
+import type { GameBuildInfo } from '@shared/ipc'
+import { GAME_ORIGIN, type GameSnapshot, type HostMessage, type SyntheticInput } from '@shared/play'
+import { bridge } from '@/lib/bridge'
+import { playStore, type PlayActions, type PlayStartResult } from '@/store/play'
+import { projectStore } from '@/store/project'
+import { sceneStore } from '@/store/scene'
+import { flushPendingSave } from '@/store/persistence'
+import { appendConsole, buildEntries, formatBuildMessage, removeConsole, sameEntry, type ConsoleInput } from './console'
+import { createGameFrame, focusPlayFrame, gameUrl, mountInspectFrame, setPlayFrame } from './frames'
+import { envelope, isConsoleMessage, parseGameEnvelope, peekGameMessage, RateLimiter, type ParsedGameMessage } from './protocol'
+
+const START_TIMEOUT_MS = 20_000
+const INSPECT_TIMEOUT_MS = 15_000
+const SNAPSHOT_TIMEOUT_MS = 2_000
+/** Control messages (not console output) accepted from one frame per second (bursts up to twice that). */
+const MESSAGE_RATE = 2000
+/** Console lines accepted from the game per second (bursts up to `LOG_BURST`). */
+const LOG_RATE = 100
+const LOG_BURST = 300
+const STATS_RATE = 10
+const MAX_PENDING = 1000
+const MAX_INPUT_EVENTS = 500
+
+interface PlaySession {
+  token: number
+  frame: HTMLIFrameElement
+  buildId: number
+  hash: string | null
+  scene: string
+  started: boolean
+  /** `performance.now()` of the last message from the game (or of the frame's creation). */
+  lastMessageAt: number
+  settle: ((result: PlayStartResult) => void) | null
+  timer: ReturnType<typeof setTimeout> | undefined
+  messages: RateLimiter
+  logs: RateLimiter
+  stats: RateLimiter
+}
+
+interface InspectRun {
+  frame: HTMLIFrameElement
+  buildId: number
+  hash: string | null
+  timer: ReturnType<typeof setTimeout>
+  messages: RateLimiter
+  logs: RateLimiter
+}
+
+interface PendingEntry {
+  input: ConsoleInput
+  /** Build whose source map applies to `input.stack`. */
+  buildId: number | null
+}
+
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
+
+// --- state ------------------------------------------------------------------
+
+let session: PlaySession | null = null
+let token = 0
+let starting: Promise<PlayStartResult> | null = null
+let projectPath: string | null = null
+/** Bumped when the project changes; work started for an older project is dropped. */
+let generation = 0
+let lastAppliedBuild: number | null = null
+let latestOk: { id: number; hash: string | null } | null = null
+let inspect: InspectRun | null = null
+let inspectedHash: string | null | undefined
+let inspectWaiters: Array<() => void> = []
+let nextEntryId = 1
+let snapshotId = 0
+const snapshots = new Map<number, { session: PlaySession; resolve: (snapshot: GameSnapshot | null) => void; timer: ReturnType<typeof setTimeout> }>()
+
+/** No message from a playing game for this long means it is stuck (it posts stats twice a second). */
+const HUNG_AFTER_MS = 2000
+
+/** Resolves once the processes of hung frames have been ended; new frames wait for it. */
+let released: Promise<unknown> = Promise.resolve()
+
+/** Ends the process of a removed frame that stopped responding (see `game:endFrames`). */
+function endHungFrame(removed: HTMLIFrameElement): void {
+  const previous = released
+  released = previous.then(() => bridge.invoke('game:endFrames', [removed.name])).catch(() => 0)
+}
+
+// --- console pipeline -------------------------------------------------------
+
+let pending: PendingEntry[] = []
+let flushTimer: ReturnType<typeof setTimeout> | undefined
+let flushFrame: number | undefined
+let flushChain: Promise<void> = Promise.resolve()
+let dropped = 0
+let dropTimer: ReturnType<typeof setTimeout> | undefined
+
+/** Queues a console entry. Entries are mapped (stack → project file) and committed once per animation frame. */
+export function logEntry(input: ConsoleInput, buildId: number | null = null): void {
+  const last = pending.at(-1)
+  if (last && last.buildId === buildId && sameEntry(last.input, input)) {
+    last.input.count = (last.input.count ?? 1) + (input.count ?? 1)
+    last.input.time = input.time
+    return
+  }
+  if (pending.length >= MAX_PENDING) {
+    noteDropped()
+    return
+  }
+  pending.push({ input: { ...input }, buildId })
+  scheduleFlush()
+}
+
+export function logEngine(level: 'info' | 'warn' | 'error', text: string): void {
+  logEntry({ time: Date.now(), level, source: 'engine', text })
+}
+
+function noteDropped(): void {
+  dropped++
+  if (dropTimer) return
+  dropTimer = setTimeout(() => {
+    dropTimer = undefined
+    const count = dropped
+    dropped = 0
+    if (count > 0) logEngine('warn', `${count} message${count === 1 ? '' : 's'} from the game ${count === 1 ? 'was' : 'were'} dropped because it sent too many at once.`)
+  }, 1000)
+}
+
+function scheduleFlush(): void {
+  if (flushTimer !== undefined) return
+  const run = () => {
+    if (flushTimer !== undefined) clearTimeout(flushTimer)
+    if (flushFrame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(flushFrame)
+    flushTimer = undefined
+    flushFrame = undefined
+    void flushConsole()
+  }
+  // Animation frames pause while the window is hidden; the timer keeps the console moving.
+  flushTimer = setTimeout(run, 100)
+  if (typeof requestAnimationFrame === 'function') flushFrame = requestAnimationFrame(run)
+}
+
+/** Commits queued console entries. Resolves once everything queued so far is in the store. */
+export function flushConsole(): Promise<void> {
+  const batch = pending
+  pending = []
+  const batchGeneration = generation
+  flushChain = flushChain.then(() => commitBatch(batch, batchGeneration)).catch(() => undefined)
+  return flushChain
+}
+
+async function commitBatch(batch: PendingEntry[], batchGeneration: number): Promise<void> {
+  if (batch.length === 0) return
+  const groups = new Map<number, PendingEntry[]>()
+  for (const entry of batch) {
+    if (!entry.input.stack || entry.buildId === null) continue
+    const group = groups.get(entry.buildId) ?? []
+    group.push(entry)
+    groups.set(entry.buildId, group)
+  }
+  for (const [buildId, entries] of groups) {
+    try {
+      const mapped = await bridge.invoke('game:mapStacks', buildId, entries.map((e) => e.input.stack ?? ''))
+      entries.forEach((entry, i) => {
+        const result = mapped[i]
+        if (!result) return
+        entry.input.stack = result.stack
+        if (result.location && !entry.input.location) entry.input.location = result.location
+      })
+    } catch {
+      // Unmapped stacks are still useful.
+    }
+  }
+  if (batchGeneration !== generation) return
+  playStore.setState((state) => appendConsole(state, batch.map((e) => e.input), () => nextEntryId++))
+}
+
+/** Id the next console entry will get; entries with a greater or equal id are newer than now. */
+export function nextConsoleId(): number {
+  return nextEntryId
+}
+
+// --- builds -----------------------------------------------------------------
+
+function applyBuild(info: GameBuildInfo): void {
+  if (info.projectPath !== projectPath) return
+  const { result } = info
+  if (lastAppliedBuild !== null && result.id <= lastAppliedBuild) return
+  lastAppliedBuild = result.id
+  playStore.setState((state) => ({
+    ...appendConsole(
+      removeConsole(state, (entry) => entry.source === 'build'),
+      buildEntries(result.errors, result.warnings, Date.now()),
+      () => nextEntryId++,
+    ),
+    build: result,
+    buildStatus: result.ok ? 'ok' : 'failed',
+  }))
+  if (result.ok) {
+    latestOk = { id: result.id, hash: info.hash }
+    if (inspectedHash === undefined || info.hash !== inspectedHash || !playStore.getState().behaviorsLoaded) {
+      if (!inspect || inspect.hash !== info.hash) runInspect(result.id, info.hash)
+    }
+    const current = session
+    if (current && info.hash !== current.hash) void restartAfterChange()
+  } else {
+    if (playStore.getState().behaviorsLoaded === false && latestOk === null) playStore.setState({ behaviorsLoaded: true })
+    resolveInspectWaiters()
+    if (session) logEngine('warn', 'The code change has errors, so the game keeps running the previous version.')
+  }
+}
+
+async function restartAfterChange(): Promise<void> {
+  if (!session) return
+  logEngine('info', 'Game restarted after a code change.')
+  const result = await restart()
+  if (!result.ok && result.error) logEngine('error', `The game could not restart: ${result.error}`)
+}
+
+// --- behaviors (inspect mode) ----------------------------------------------
+
+function runInspect(buildId: number, hash: string | null): void {
+  cancelInspect()
+  const frame = createGameFrame(gameUrl({ mode: 'inspect', build: buildId }), 'inspect')
+  const run: InspectRun = {
+    frame,
+    buildId,
+    hash,
+    messages: new RateLimiter(MESSAGE_RATE, MESSAGE_RATE * 2, now()),
+    logs: new RateLimiter(LOG_RATE, LOG_BURST, now()),
+    timer: setTimeout(() => finishInspect(run, null, 'the game code did not finish loading within 15 seconds (an endless loop at the top of a module?)', true), INSPECT_TIMEOUT_MS),
+  }
+  inspect = run
+  // A frame created before a hung game process is ended could be placed in that process.
+  void released.then(() => {
+    if (inspect === run) mountInspectFrame(frame)
+  })
+}
+
+function cancelInspect(hung = false): void {
+  const run = inspect
+  inspect = null
+  if (!run) return
+  clearTimeout(run.timer)
+  run.frame.remove()
+  if (hung) endHungFrame(run.frame)
+}
+
+function finishInspect(run: InspectRun, message: Extract<ParsedGameMessage, { type: 'ready' }> | null, failure?: string, hung = false): void {
+  if (inspect !== run) return
+  cancelInspect(hung)
+  inspectedHash = run.hash
+  if (message) {
+    playStore.setState({ behaviors: message.behaviors, behaviorsLoaded: true })
+    for (const problem of message.invalid) logEngine('warn', `Behavior ignored, its definition is invalid: ${problem}`)
+  } else {
+    playStore.setState({ behaviorsLoaded: true })
+    logEngine('warn', `Could not read the project's behaviors: ${failure ?? 'unknown error'}.`)
+  }
+  resolveInspectWaiters()
+}
+
+function resolveInspectWaiters(): void {
+  const waiters = inspectWaiters
+  inspectWaiters = []
+  for (const resolve of waiters) resolve()
+}
+
+/** Resolves once the behaviors of the newest successful build are known (or after `timeoutMs`). */
+export function behaviorsSettled(timeoutMs: number): Promise<void> {
+  const settled = () => {
+    const state = playStore.getState()
+    return state.buildStatus !== 'building' && !inspect && (state.behaviorsLoaded || state.buildStatus === 'failed' || state.buildStatus === 'idle')
+  }
+  if (settled()) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, timeoutMs)
+    const unsubscribe = playStore.subscribe(() => {
+      if (settled()) done()
+    })
+    function done() {
+      clearTimeout(timer)
+      unsubscribe()
+      resolve()
+    }
+    inspectWaiters.push(() => {
+      if (settled()) done()
+    })
+  })
+}
+
+function handleInspectMessage(run: InspectRun, data: unknown): void {
+  const peek = peekGameMessage(data)
+  // Only "ready" and errors matter while reading behaviors.
+  if (!peek || (peek.type !== 'ready' && peek.type !== 'error')) return
+  const limiter = peek.type === 'error' && !peek.fatal ? run.logs : run.messages
+  if (!limiter.take(now())) return
+  const message = parseGameEnvelope(data)
+  if (!message) return
+  if (message.type === 'ready') finishInspect(run, message)
+  else if (message.type === 'error') {
+    logEntry({ time: Date.now(), level: 'error', source: 'game', text: message.message, stack: message.stack, origin: message.origin }, run.buildId)
+    if (message.fatal) finishInspect(run, null, message.message)
+  }
+}
+
+// --- play session -----------------------------------------------------------
+
+function post(target: PlaySession, message: HostMessage): void {
+  try {
+    target.frame.contentWindow?.postMessage(envelope(message), GAME_ORIGIN)
+  } catch {
+    // The frame is gone.
+  }
+}
+
+function settle(target: PlaySession, result: PlayStartResult): void {
+  const done = target.settle
+  target.settle = null
+  clearTimeout(target.timer)
+  done?.(result)
+}
+
+function handlePlayMessage(current: PlaySession, data: unknown): void {
+  const t = now()
+  const peek = peekGameMessage(data)
+  if (!peek) return
+  current.lastMessageAt = t
+  // Console output has its own budget, checked before parsing; fatal errors always get through.
+  const limiter = isConsoleMessage(peek.type) && !peek.fatal ? current.logs : current.messages
+  if (!limiter.take(t)) {
+    noteDropped()
+    return
+  }
+  const message = parseGameEnvelope(data)
+  if (!message) return
+  switch (message.type) {
+    case 'ready':
+      break
+    case 'started': {
+      const first = !current.started
+      current.started = true
+      const status = playStore.getState().status
+      playStore.setState({ status: status === 'paused' ? 'paused' : 'playing', scene: message.scene || current.scene })
+      if (first) {
+        focusPlayFrame()
+        settle(current, { ok: true })
+      }
+      break
+    }
+    case 'log':
+      logEntry({ time: Date.now(), level: message.level, source: 'game', text: message.text, stack: message.stack }, current.buildId)
+      break
+    case 'error':
+      logEntry({ time: Date.now(), level: 'error', source: 'game', text: message.message, stack: message.stack, origin: message.origin }, current.buildId)
+      if (message.fatal && !current.started) {
+        settle(current, { ok: false, error: message.message })
+        teardown(current)
+      }
+      break
+    case 'stats':
+      if (current.stats.take(t)) playStore.setState({ stats: message.stats })
+      break
+    case 'snapshot': {
+      const waiting = snapshots.get(message.requestId)
+      if (waiting && waiting.session === current) {
+        snapshots.delete(message.requestId)
+        clearTimeout(waiting.timer)
+        waiting.resolve(message.snapshot)
+      }
+      break
+    }
+    case 'pointer-lock':
+      playStore.setState({ pointerLocked: message.locked })
+      break
+  }
+}
+
+function onWindowMessage(event: MessageEvent): void {
+  if (event.origin !== GAME_ORIGIN || !event.source) return
+  const current = session
+  if (current && event.source === current.frame.contentWindow) handlePlayMessage(current, event.data)
+  else if (inspect && event.source === inspect.frame.contentWindow) handleInspectMessage(inspect, event.data)
+}
+
+/** Removes a session's frame and resets the play state, if it is still the current session. */
+function teardown(target: PlaySession): void {
+  if (session !== target) return
+  session = null
+  settle(target, { ok: false, error: 'Play was stopped.' })
+  // A game that stopped talking (and was not paused) is stuck; its process must not be reused.
+  const hung = playStore.getState().status !== 'paused' && now() - target.lastMessageAt > HUNG_AFTER_MS
+  setPlayFrame(null)
+  if (hung) endHungFrame(target.frame)
+  for (const [id, waiting] of snapshots) {
+    if (waiting.session !== target) continue
+    snapshots.delete(id)
+    clearTimeout(waiting.timer)
+    waiting.resolve(null)
+  }
+  playStore.setState({ status: 'stopped', scene: null, stats: null, pointerLocked: false })
+}
+
+function fail(myToken: number, error: string): PlayStartResult {
+  if (myToken === token && !session) playStore.setState({ status: 'stopped', scene: null, stats: null, pointerLocked: false })
+  return { ok: false, error }
+}
+
+async function doStart(): Promise<PlayStartResult> {
+  const myToken = ++token
+  const project = projectStore.getState().project
+  const scene = sceneStore.getState()
+  if (!project) return fail(myToken, 'Open a project before starting the game.')
+  if (!scene.doc || !scene.path) return fail(myToken, 'Open a scene before starting the game.')
+  const scenePath = scene.path
+  playStore.setState({ status: 'starting', scene: scenePath, stats: null, pointerLocked: false })
+
+  // The game loads the scene file from disk, so unsaved edits must be written first.
+  try {
+    if (sceneStore.getState().gestureBase) sceneStore.getState().endGesture('Edit')
+    await flushPendingSave()
+  } catch {
+    // Checked below.
+  }
+  if (myToken !== token) return { ok: false, error: 'Play was stopped.' }
+  const saved = sceneStore.getState()
+  if (projectStore.getState().project !== project || saved.path !== scenePath) {
+    return fail(myToken, 'The open scene changed while the game was starting.')
+  }
+  if (saved.doc !== saved.savedDoc) {
+    return fail(myToken, `The scene has unsaved changes that could not be saved${saved.fileError ? `: ${saved.fileError}` : '.'}`)
+  }
+
+  let info: GameBuildInfo | null
+  try {
+    info = await bridge.invoke('game:build')
+  } catch (err) {
+    return fail(myToken, `The game code could not be built: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  if (myToken !== token) return { ok: false, error: 'Play was stopped.' }
+  if (info) applyBuild(info)
+  if (!info || info.projectPath !== project.path) return fail(myToken, 'The project changed while the game was starting.')
+  const { result } = info
+  if (!result.ok) {
+    const first = result.errors[0]
+    const count = result.errors.length
+    return fail(myToken, `The game code has ${count} error${count === 1 ? '' : 's'}${first ? `. ${formatBuildMessage(first)}` : '.'}`)
+  }
+
+  await released
+  if (myToken !== token) return { ok: false, error: 'Play was stopped.' }
+  const frame = createGameFrame(gameUrl({ mode: 'play', build: result.id, scene: scenePath }), 'play')
+  const current: PlaySession = {
+    token: myToken,
+    frame,
+    buildId: result.id,
+    hash: info.hash,
+    scene: scenePath,
+    started: false,
+    lastMessageAt: now(),
+    settle: null,
+    timer: undefined,
+    messages: new RateLimiter(MESSAGE_RATE, MESSAGE_RATE * 2, now()),
+    logs: new RateLimiter(LOG_RATE, LOG_BURST, now()),
+    stats: new RateLimiter(STATS_RATE, STATS_RATE, now()),
+  }
+  session = current
+  const started = new Promise<PlayStartResult>((resolve) => {
+    current.settle = resolve
+    current.timer = setTimeout(() => {
+      const error = 'The game did not start within 20 seconds. Check the console for errors; an endless loop in game code also causes this.'
+      logEngine('error', error)
+      settle(current, { ok: false, error })
+      teardown(current)
+    }, START_TIMEOUT_MS)
+  })
+  setPlayFrame(frame)
+  return started
+}
+
+function start(): Promise<PlayStartResult> {
+  if (starting) return starting
+  if (session) return Promise.resolve({ ok: true })
+  const run = doStart().finally(() => {
+    if (starting === run) starting = null
+  })
+  starting = run
+  return run
+}
+
+function stop(): void {
+  token++
+  // A start in progress resolves on its own ("Play was stopped."); the next start begins afresh.
+  starting = null
+  const current = session
+  if (current) teardown(current)
+  else if (playStore.getState().status !== 'stopped') {
+    playStore.setState({ status: 'stopped', scene: null, stats: null, pointerLocked: false })
+  }
+}
+
+async function restart(): Promise<PlayStartResult> {
+  stop()
+  if (starting) await starting.catch(() => undefined)
+  return start()
+}
+
+function running(): PlaySession | null {
+  return session && session.started ? session : null
+}
+
+function pause(): void {
+  const current = running()
+  if (!current || playStore.getState().status !== 'playing') return
+  post(current, { type: 'pause' })
+  playStore.setState({ status: 'paused' })
+}
+
+function resume(): void {
+  const current = running()
+  if (!current || playStore.getState().status !== 'paused') return
+  post(current, { type: 'resume' })
+  playStore.setState({ status: 'playing' })
+  focusPlayFrame()
+}
+
+function step(): void {
+  const current = running()
+  if (!current || playStore.getState().status !== 'paused') return
+  post(current, { type: 'step' })
+}
+
+function clearConsole(): void {
+  pending = []
+  // Build errors describe the code as it is now; they stay until the next build.
+  playStore.setState((state) => removeConsole(state, (entry) => entry.source !== 'build'))
+}
+
+function sendInput(events: SyntheticInput[]): void {
+  const current = running()
+  if (!current || !Array.isArray(events) || events.length === 0) return
+  post(current, { type: 'input', events: events.slice(0, MAX_INPUT_EVENTS) })
+}
+
+function snapshot(): Promise<GameSnapshot | null> {
+  const current = running()
+  if (!current) return Promise.resolve(null)
+  const requestId = ++snapshotId
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      snapshots.delete(requestId)
+      resolve(null)
+    }, SNAPSHOT_TIMEOUT_MS)
+    snapshots.set(requestId, { session: current, resolve, timer })
+    post(current, { type: 'snapshot', requestId })
+  })
+}
+
+// --- live parameter edits ---------------------------------------------------
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
+
+function sameJson(a: unknown, b: unknown): boolean {
+  try {
+    return JSON.stringify(a) === JSON.stringify(b)
+  } catch {
+    return false
+  }
+}
+
+/** `set-params` messages for behavior parameter overrides that differ between two versions of a scene. */
+export function paramChanges(before: SceneDoc, after: SceneDoc): Extract<HostMessage, { type: 'set-params' }>[] {
+  if (before.entities === after.entities) return []
+  const previous = new Map(before.entities.map((entity) => [entity.id, entity]))
+  const changes: Extract<HostMessage, { type: 'set-params' }>[] = []
+  for (const entity of after.entities) {
+    const old = previous.get(entity.id)
+    if (!old || old === entity) continue
+    const was = (old.components as Record<string, unknown>)[BEHAVIORS_KEY]
+    const next = (entity.components as Record<string, unknown>)[BEHAVIORS_KEY]
+    if (was === next || !isRecord(was) || !isRecord(next)) continue
+    for (const [behavior, params] of Object.entries(next)) {
+      const oldParams = was[behavior]
+      if (oldParams === undefined || oldParams === params || !isRecord(params) || sameJson(oldParams, params)) continue
+      changes.push({ type: 'set-params', entityId: entity.id, behavior, params })
+    }
+  }
+  return changes
+}
+
+// --- lifecycle --------------------------------------------------------------
+
+function onProjectChanged(path: string | null): void {
+  stop()
+  cancelInspect()
+  generation++
+  pending = []
+  projectPath = path
+  lastAppliedBuild = null
+  latestOk = null
+  inspectedHash = undefined
+  resolveInspectWaiters()
+  playStore.setState({
+    buildStatus: path ? 'building' : 'idle',
+    build: null,
+    behaviors: [],
+    behaviorsLoaded: false,
+    console: [],
+    errorCount: 0,
+    warningCount: 0,
+    stats: null,
+    pointerLocked: false,
+  })
+  if (!path) return
+  // The project opened in the main process before this store heard about it; catch up with its build.
+  const myGeneration = generation
+  void bridge.invoke('game:build').then((info) => {
+    if (info && myGeneration === generation) applyBuild(info)
+  }, () => undefined)
+}
+
+const actions: PlayActions = { start, stop, restart, pause, resume, step, clearConsole, sendInput, snapshot }
+
+export function startController(): { actions: PlayActions; stop: () => void } {
+  const unsubscribers: Array<() => void> = []
+  window.addEventListener('message', onWindowMessage)
+  unsubscribers.push(() => window.removeEventListener('message', onWindowMessage))
+  unsubscribers.push(bridge.on('game:buildStarted', (event) => {
+    if (event.projectPath === projectPath) playStore.setState({ buildStatus: 'building' })
+  }))
+  unsubscribers.push(bridge.on('game:built', (info) => applyBuild(info)))
+  unsubscribers.push(projectStore.subscribe((state, previous) => {
+    if (state.project !== previous.project) onProjectChanged(state.project?.path ?? null)
+  }))
+  unsubscribers.push(sceneStore.subscribe((state, previous) => {
+    const current = session
+    if (!current) return
+    if (state.path !== current.scene) {
+      // Another scene was opened (or the scene was closed).
+      if (state.path !== previous.path) stop()
+      return
+    }
+    if (!current.started || !state.doc || !previous.doc || state.doc === previous.doc) return
+    for (const change of paramChanges(previous.doc, state.doc)) post(current, change)
+  }))
+  const project = projectStore.getState().project
+  if (project) onProjectChanged(project.path)
+  return {
+    actions,
+    stop: () => {
+      stop()
+      cancelInspect()
+      for (const unsubscribe of unsubscribers) unsubscribe()
+    },
+  }
+}
+
+/** For agent tools: the current play session's build id, or null. */
+export function currentSession(): { buildId: number; scene: string; started: boolean } | null {
+  return session ? { buildId: session.buildId, scene: session.scene, started: session.started } : null
+}

@@ -14,7 +14,8 @@
  *   --sample           create (once) and open a sample project in .shots/sample-project
  *   --delay <ms>       wait after load before capturing (default 2500)
  *   --size <WxH>       window content size (default 1600x980)
- *   --eval <js>        JavaScript to run in the page before the delay
+ *   --eval <js>        JavaScript to run in the page before the delay; its value (awaited)
+ *                      is written to .shots/<id>.json
  *   --no-build         reuse the previous build of this --name
  */
 import { spawn } from 'node:child_process'
@@ -63,6 +64,7 @@ if (flag('sample')) project = join(shotsDir, 'sample-project')
 const require = createRequire(import.meta.url)
 const electron = require('electron')
 rmSync(shotPath, { force: true })
+rmSync(shotPath.replace(/.png$/, '.json'), { force: true })
 
 const env = {
   AGE_SHOT: shotPath,

@@ -2,7 +2,8 @@
 
 An AI-first game engine and editor. You describe what you want to a coding
 agent; it builds the game in your project folder while you watch and adjust
-the world in a live 3D viewport.
+the world in a live 3D viewport, press Play to run it right there, and tune
+its mechanics with sliders instead of code.
 
 The first supported agent is **Claude Code**, driven through the Claude Agent
 SDK using the copy of Claude Code already installed and signed in on your
@@ -32,23 +33,41 @@ Requirements: Node.js 22.12+ and, for the agent panel, Claude Code
 
 ```
 src/shared     Contracts used by every process: scene format, pure scene
-               operations, IPC channels, agent events, engine RPC
+               operations, behaviors, play protocol, IPC channels, agent
+               events, engine RPC
 src/main       Electron main process: window, project files and watching,
-               the agent host (Claude Code via the Agent SDK)
+               building and serving the game, the agent host (Claude Code via
+               the Agent SDK)
 src/preload    Sandboxed bridge exposing the typed IPC surface
-src/renderer   The editor UI: shell, viewport (three.js), panels, stores
+src/renderer   The editor UI: shell, viewport (three.js), panels, stores,
+               the play controller that hosts the running game
+src/runtime    The game runtime (three.js + Rapier physics): what a game is
+               made of when it runs. Project code imports it as "engine"
+src/templates  Files copied into new projects (starter scene and behaviors)
 ```
 
 - **Projects are plain folders.** A project is identified by
-  `agentic.project.json`; scenes are `*.scene.json` files. Game code can live
-  anywhere in the folder in any language.
+  `agentic.project.json`; scenes are `*.scene.json` files. Game code is
+  TypeScript running on the built-in runtime.
+- **Mechanics are behaviors.** A behavior is a module under the project's
+  `behaviors/` folder, written by the agent and attached to entities. It
+  declares its tunable parameters, and the inspector shows it as a card with
+  plain controls. Parameter edits reach a running game immediately.
+- **Play runs the game in the editor.** The project's code is bundled with
+  the runtime (esbuild) and served to an isolated page (`age-game://`) shown
+  over the viewport. The page has its own origin and no access to the editor
+  or to engine IPC. Its logs and errors appear in the Console panel, mapped
+  back to project files.
 - **Scenes sync both ways.** Edits in the editor autosave to the scene file;
   when an agent (or any tool) edits the file, the viewport reloads it as an
   undoable step.
 - **Agents can also drive the live editor** through engine tools
   (`mcp__engine__*`): describe the scene, create/update/delete entities,
   select things and capture the viewport. These go through the same command
-  path as your own edits, so they show up instantly and can be undone.
+  path as your own edits, so they show up instantly and can be undone. They
+  can also check the game's code, play and stop the game, read its state and
+  console, send it input and capture what it shows, so an agent can test its
+  own work.
 
 ## Development notes
 

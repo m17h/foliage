@@ -7,11 +7,20 @@
  *   AGE_SHOT_SIZE      window content size as "WIDTHxHEIGHT"
  *   AGE_OPEN_PROJECT   absolute path of a project folder to open after load
  *   AGE_CREATE_SAMPLE  when set, create a starter project at AGE_OPEN_PROJECT first
- *   AGE_EVAL           JavaScript evaluated in the page once the project is open
+ *   AGE_ENGINE_CALLS   JSON array of [method, params] Engine RPC calls (the agent tool path)
+ *                      made after the eval; results go into the eval JSON as "__engine",
+ *                      images are saved as <shot>-<n>.jpg|png
+ *   AGE_METRICS        when set, adds the app's processes and their CPU use (measured over
+ *                      one second after the eval finished) to the eval JSON as "__processes"
+ *   AGE_EVAL           JavaScript evaluated in the page once the project is open; when it
+ *                      evaluates to a value (or a promise of one), its JSON is written next
+ *                      to the screenshot as <shot>.json (and printed when there is no shot)
  */
 import { app, type BrowserWindow } from 'electron'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
+import type { EngineRpcMethod } from '@shared/engine-rpc'
+import { invokeEngine } from './engine-rpc'
 import { closeProject, createProject } from './project/service'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -47,7 +56,39 @@ export function runDevAutomation(window: BrowserWindow): void {
       }
       if (evalCode) {
         await sleep(800)
-        await window.webContents.executeJavaScript(evalCode, true)
+        let result: unknown = await window.webContents.executeJavaScript(evalCode, true)
+        if (process.env.AGE_ENGINE_CALLS) {
+          const calls = JSON.parse(process.env.AGE_ENGINE_CALLS) as Array<[EngineRpcMethod, unknown]>
+          const engine: unknown[] = []
+          for (const [index, [method, params]] of calls.entries()) {
+            const started = Date.now()
+            try {
+              const value = await invokeEngine(method, params as never) as unknown
+              const image = value as { base64?: unknown; mimeType?: string }
+              if (shotPath && image && typeof image.base64 === 'string') {
+                const file = `${shotPath.replace(/.png$/i, '')}-${index}.${image.mimeType === 'image/png' ? 'png' : 'jpg'}`
+                await writeFile(file, Buffer.from(image.base64, 'base64'))
+                engine.push({ method, ms: Date.now() - started, result: { ...image, base64: undefined, file } })
+              } else engine.push({ method, ms: Date.now() - started, result: value })
+            } catch (err) {
+              engine.push({ method, ms: Date.now() - started, error: err instanceof Error ? err.message : String(err) })
+            }
+          }
+          result = { ...(result && typeof result === 'object' ? result : { value: result }), __engine: engine }
+        }
+        if (process.env.AGE_METRICS && result && typeof result === 'object') {
+          app.getAppMetrics()
+          await sleep(1000)
+          const processes = app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, name: m.name, cpu: Math.round(m.cpu.percentCPUUsage) }))
+          result = { ...result, __processes: processes }
+        }
+        if (result !== undefined) {
+          const json = JSON.stringify(result, null, 2)
+          if (shotPath) {
+            await mkdir(dirname(shotPath), { recursive: true })
+            await writeFile(shotPath.replace(/.png$/i, '') + '.json', json)
+          } else console.log(`[eval] ${json}`)
+        }
       }
       if (!shotPath) return
       await sleep(Number(process.env.AGE_SHOT_DELAY ?? 2500))
@@ -56,6 +97,7 @@ export function runDevAutomation(window: BrowserWindow): void {
       await writeFile(shotPath, image.toPNG())
     } catch (err) {
       console.error('[dev-automation]', err)
+      if (shotPath) await writeFile(shotPath.replace(/.png$/i, '') + '.json', JSON.stringify({ automationError: String(err) })).catch(() => undefined)
       process.exitCode = 1
     } finally {
       if (shotPath) app.exit(process.exitCode ? 1 : 0)

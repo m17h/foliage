@@ -31,6 +31,7 @@ export default defineConfig({
       alias: {
         ...alias,
         '@': resolve('src/renderer/src'),
+        '@runtime': resolve('src/runtime'),
       },
     },
     plugins: [react(), tailwindcss()],

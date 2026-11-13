@@ -1,0 +1,164 @@
+/**
+ * Game build service: one build queue per open project, the bundles kept in
+ * memory for the game origin, and stack mapping for the console.
+ */
+import type { BuildResult } from '@shared/play'
+import type { GameBuildInfo, MappedStack } from '@shared/ipc'
+import type { ProjectInfo } from '@shared/project'
+import { emit } from '../context'
+import { onProjectFileChanged } from '../project/service'
+import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
+import { BuildQueue, createEsbuildRunner, engineFolderLabels, type BuildOutput, type BuildTrigger } from './builder'
+import { getEnginePaths } from './engine-paths'
+import type { ServedBuild } from './protocol'
+import { SourceMapIndex, StackMapper } from './sourcemap'
+
+/** Successful builds kept for serving (a page may still be loading the previous one). */
+const KEEP_BUILDS = 2
+const MAX_STACKS = 200
+const MAX_STACK_LENGTH = 8000
+
+interface Session {
+  project: ProjectInfo
+  queue: BuildQueue | null
+  /** Set when the engine itself cannot be found. */
+  setupError: string | null
+  outputs: BuildOutput[]
+  mappers: Map<number, StackMapper>
+  latest: GameBuildInfo | null
+}
+
+let nextBuildId = 1
+let session: Session | null = null
+
+function failed(text: string): BuildResult {
+  return { id: nextBuildId++, ok: false, errors: [{ text }], warnings: [], durationMs: 0, behaviorFiles: [] }
+}
+
+function info(current: Session, result: BuildResult, hash: string | null, trigger: BuildTrigger): GameBuildInfo {
+  return {
+    projectPath: current.project.path,
+    result,
+    hash,
+    latestOkId: current.outputs.at(-1)?.id ?? null,
+    trigger,
+  }
+}
+
+function openSession(project: ProjectInfo): void {
+  const engine = getEnginePaths()
+  const current: Session = {
+    project,
+    queue: null,
+    setupError: engine ? null : 'The engine runtime files were not found, so game code cannot be built.',
+    outputs: [],
+    mappers: new Map(),
+    latest: null,
+  }
+  session = current
+  if (!engine) return
+  const runner = createEsbuildRunner({
+    projectRoot: project.path,
+    projectName: project.name,
+    mainScene: project.manifest.mainScene,
+    engine,
+  })
+  current.queue = new BuildQueue(runner, {
+    nextId: () => nextBuildId++,
+    onStart: () => {
+      if (session === current) emit('game:buildStarted', { projectPath: project.path })
+    },
+    onEnd: (result, output, trigger) => {
+      if (session !== current) return
+      if (output) {
+        current.outputs.push(output)
+        while (current.outputs.length > KEEP_BUILDS) {
+          const dropped = current.outputs.shift()
+          if (dropped) current.mappers.delete(dropped.id)
+        }
+      }
+      current.latest = info(current, result, output?.hash ?? null, trigger)
+      emit('game:built', current.latest)
+    },
+  })
+  void current.queue.request({ trigger: 'open' }).catch(() => undefined)
+}
+
+function closeSession(): void {
+  const previous = session
+  session = null
+  void previous?.queue?.dispose().catch(() => undefined)
+}
+
+/** Builds the open project (see `game:build`). Null when no project is open. */
+export async function buildGame(options: { force?: boolean } = {}): Promise<GameBuildInfo | null> {
+  const current = session
+  if (!current) return null
+  if (!current.queue) {
+    current.latest = info(current, failed(current.setupError ?? 'Game code cannot be built.'), null, 'request')
+    return current.latest
+  }
+  const result = await current.queue.request({ force: options.force === true })
+  if (session !== current) throw new Error('The project was closed during the build.')
+  if (current.latest?.result.id === result.id) return current.latest
+  return info(current, result, current.outputs.find((o) => o.id === result.id)?.hash ?? null, 'request')
+}
+
+/** The newest successful build, or a specific one while it is still kept. */
+export function getServedBuild(id: number | null): ServedBuild | null {
+  const current = session
+  if (!current || current.project !== getCurrentProject()) return null
+  const output = (id !== null ? current.outputs.find((o) => o.id === id) : undefined) ?? current.outputs.at(-1)
+  return output ? { id: output.id, js: output.js, map: output.map } : null
+}
+
+function mapperFor(current: Session, buildId: number): StackMapper | null {
+  const cached = current.mappers.get(buildId)
+  if (cached) return cached
+  const output = current.outputs.find((o) => o.id === buildId)
+  const engine = getEnginePaths()
+  if (!output || !engine) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(output.map)
+  } catch {
+    return null
+  }
+  const mapper = new StackMapper(new SourceMapIndex(parsed as { sources?: unknown; mappings?: unknown }), {
+    projectRoot: current.project.path,
+    engineFolders: engineFolderLabels(engine),
+  })
+  current.mappers.set(buildId, mapper)
+  return mapper
+}
+
+export function mapStacks(buildId: unknown, stacks: unknown): MappedStack[] {
+  if (!Array.isArray(stacks)) return []
+  const list = stacks.slice(0, MAX_STACKS).map((s) => (typeof s === 'string' ? s.slice(0, MAX_STACK_LENGTH) : ''))
+  const current = session
+  const mapper = current && typeof buildId === 'number' && Number.isSafeInteger(buildId) ? mapperFor(current, buildId) : null
+  return list.map((stack) => (mapper ? mapper.mapStack(stack) : { stack, location: null }))
+}
+
+export function startGameService(): () => void {
+  const unsubscribeProject = onCurrentProjectChanged((project) => {
+    closeSession()
+    if (project) openSession(project)
+  })
+  const unsubscribeFiles = onProjectFileChanged((event) => {
+    session?.queue?.notifyChange(event)
+  })
+  const project = getCurrentProject()
+  if (project) openSession(project)
+  return () => {
+    unsubscribeProject()
+    unsubscribeFiles()
+    closeSession()
+  }
+}
+
+export function stopGameService(): Promise<void> {
+  const previous = session
+  session = null
+  return previous?.queue?.dispose() ?? Promise.resolve()
+}

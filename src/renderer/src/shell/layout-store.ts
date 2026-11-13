@@ -10,9 +10,10 @@
  * localStorage keys:
  *   age.shell.layout.v1   { sizes: { hierarchy, inspector, agent, bottom } }
  *   age.shell.panels.v1   { hierarchy, inspector, bottom, agent } (booleans)
+ *   age.shell.bottomTab.v1  "assets" | "console"
  */
 import { create } from 'zustand'
-import { PANEL_IDS, editorStore, type PanelId } from '@/store/editor'
+import { BOTTOM_TABS, PANEL_IDS, editorStore, type BottomTab, type PanelId } from '@/store/editor'
 
 export type DockPanelId = PanelId
 
@@ -36,6 +37,7 @@ export const VIEWPORT_MIN_HEIGHT = 200
 
 const LAYOUT_KEY = 'age.shell.layout.v1'
 const PANELS_KEY = 'age.shell.panels.v1'
+const BOTTOM_TAB_KEY = 'age.shell.bottomTab.v1'
 
 type Sizes = Record<DockPanelId, number>
 
@@ -109,6 +111,22 @@ export const useLayoutStore = create<LayoutState>((set) => ({
 
 export const layoutStore = useLayoutStore
 
+/**
+ * Dev automation (`scripts/shot.mjs --eval`): sets panel sizes in pixels and
+ * re-applies them, e.g. `window.__ageLayout({ inspector: 240, bottom: 120 })`.
+ */
+declare global {
+  interface Window {
+    __ageLayout?: (sizes: Partial<Record<DockPanelId, number>>) => void
+  }
+}
+if (typeof window !== 'undefined') {
+  window.__ageLayout = (sizes) => {
+    layoutStore.getState().setSizes(sizes)
+    layoutStore.setState((state) => ({ revision: state.revision + 1 }))
+  }
+}
+
 let started = false
 
 /** Restores persisted panel visibility and starts saving layout and visibility. Idempotent. */
@@ -125,8 +143,20 @@ export function startLayoutPersistence(): void {
     }
   }
 
+  const rawTab = readJson(BOTTOM_TAB_KEY)
+  if ((BOTTOM_TABS as readonly unknown[]).includes(rawTab)) editorStore.getState().setBottomTab(rawTab as BottomTab)
+
   let savedPanels = editorStore.getState().panels
+  let savedTab = editorStore.getState().bottomTab
   editorStore.subscribe((state) => {
+    if (state.bottomTab !== savedTab) {
+      savedTab = state.bottomTab
+      try {
+        localStorage.setItem(BOTTOM_TAB_KEY, JSON.stringify(state.bottomTab))
+      } catch {
+        /* ignore */
+      }
+    }
     if (state.panels === savedPanels) return
     savedPanels = state.panels
     try {

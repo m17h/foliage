@@ -4,7 +4,7 @@
 injected event sink, engine RPC invoker, and project-directory getter.
 `claude.ts` has no Electron imports; it owns thread/turn/process lifecycles.
 `discovery.ts` probes the user's installed CLI; `permissions.ts` owns approval
-state; `engine-tools.ts` implements the eight in-process MCP tools;
+state; `engine-tools.ts` implements the in-process MCP tools (scene editing and play mode);
 `mapping.ts` normalizes streamed messages and accounting.
 
 ## Sessions and permissions

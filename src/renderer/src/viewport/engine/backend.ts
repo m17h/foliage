@@ -3,16 +3,8 @@
  * Everything renderer-specific that the rest of the engine needs goes through
  * here, so a WebGPU backend could replace it later.
  */
-import {
-  NeutralToneMapping,
-  PCFShadowMap,
-  PMREMGenerator,
-  SRGBColorSpace,
-  WebGLRenderer,
-  type Texture,
-  type WebGLRenderTarget,
-} from 'three'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { WebGLRenderer, type Texture, type WebGLRenderTarget } from 'three'
+import { configureRenderer, createEnvironment } from '@runtime/render/look'
 import { MAX_DPR } from './constants'
 
 export interface BackendCallbacks {
@@ -48,12 +40,8 @@ export class RenderBackend {
       powerPreference: 'high-performance',
       preserveDrawingBuffer: false,
     })
-    renderer.outputColorSpace = SRGBColorSpace
-    renderer.toneMapping = NeutralToneMapping
-    renderer.toneMappingExposure = 1
-    renderer.shadowMap.enabled = true
-    // PCFShadowMap is the soft (Vogel disk) filter in current three; `radius` controls softness.
-    renderer.shadowMap.type = PCFShadowMap
+    // Same look as the running game (color space, tone mapping, shadow filter).
+    configureRenderer(renderer)
     // Shadows only depend on the scene, not the editor camera: update them explicitly.
     renderer.shadowMap.autoUpdate = false
     renderer.autoClear = false
@@ -66,12 +54,8 @@ export class RenderBackend {
 
   private buildEnvironment(): void {
     this.envTarget?.dispose()
-    const pmrem = new PMREMGenerator(this.renderer)
-    const room = new RoomEnvironment()
-    this.envTarget = pmrem.fromScene(room, 0.04)
+    this.envTarget = createEnvironment(this.renderer)
     this.environment = this.envTarget.texture
-    room.dispose()
-    pmrem.dispose()
   }
 
   /** Sizes the drawing buffer to the CSS size of the canvas' container. */

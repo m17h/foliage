@@ -2,7 +2,7 @@ import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { EnvironmentSchema, Vec3Schema } from '../../shared/scene'
 import { ENTITY_PRESETS } from '../../shared/scene-ops'
-import type { EngineRpcMethod, EngineRpcParams } from '../../shared/engine-rpc'
+import { GAME_INPUT_LIMITS, KEY_CODE_PATTERN, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
 import type { EngineInvoker } from './types'
 
 const id = z.string().min(1).describe('Stable entity id, not its display name')
@@ -12,6 +12,15 @@ const transform = z.object({
   position: Vec3Schema.optional().describe('Local XYZ position in meters; Y-up, -Z forward'),
   rotation: Vec3Schema.optional().describe('Local XYZ Euler rotation in degrees'),
   scale: Vec3Schema.optional().describe('Local XYZ scale factors'),
+}).strict()
+const inputStep = z.object({
+  keys: z.array(z.string().regex(KEY_CODE_PATTERN)).max(GAME_INPUT_LIMITS.maxKeys).optional()
+    .describe('Keys/buttons held down for the whole step, as KeyboardEvent.code values: "KeyW", "KeyA", "Space", "ShiftLeft", "ArrowUp", "Enter", or "Mouse0" (left), "Mouse1" (middle), "Mouse2" (right). Released at the end of the step.'),
+  look: z.object({
+    dx: z.number().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook).describe('Mouse movement right (+) / left (-) in pixels'),
+    dy: z.number().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook).describe('Mouse movement down (+) / up (-) in pixels'),
+  }).strict().optional().describe('Relative mouse movement spread evenly over the step (camera look in most games)'),
+  ms: z.number().min(0).max(GAME_INPUT_LIMITS.maxStepMs).describe('Duration of the step in milliseconds. A step with no keys and no look just waits. Keys are held at least 50 ms.'),
 }).strict()
 const components = z.record(z.string(), z.unknown()).optional().describe('Merge component keys. Each supplied value REPLACES the entire component (no deep merge); null removes the key. Unspecified keys remain unchanged.')
 
@@ -31,13 +40,31 @@ export const engineSchemas = {
   }).strict() },
   select_entities: { ids, focus: z.boolean().optional().describe('Frame selection in the viewport') },
   capture_viewport: { maxSize: z.number().int().positive().max(4096).optional().describe('Maximum screenshot dimension in pixels') },
+  check_game_code: {},
+  list_behaviors: {},
+  play_game: {
+    scene: z.string().min(1).max(500).optional().describe('Project-relative scene file to play, e.g. "scenes/main.scene.json". Omitted plays the scene open in the editor (it is opened first when different).'),
+    restart: z.boolean().optional().describe('When the game is already running: true (default) restarts it so the latest code and saved scene are used; false leaves it running.'),
+    waitMs: z.number().int().min(0).max(10_000).optional().describe('How long to let the game run after it started before reporting, to collect its first logs and errors. Default 1500.'),
+  },
+  stop_game: {},
+  get_game_state: {
+    consoleLimit: z.number().int().min(0).max(200).optional().describe('Maximum console lines to return, newest last. Default 30.'),
+    sinceConsoleId: z.number().int().min(0).optional().describe('Only return console lines with an id greater than this (the last id you saw).'),
+    entities: z.boolean().optional().describe('Include the live snapshot of entities (positions, velocities, behaviors). Default true.'),
+  },
+  send_game_input: {
+    steps: z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).describe(`Steps played in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total. Example: [{"keys":["KeyW"],"ms":1000},{"keys":["Space"],"ms":100},{"ms":500}]`),
+    consoleLimit: z.number().int().min(0).max(200).optional().describe('Maximum console lines logged during the input to return. Default 30.'),
+  },
+  capture_game: { maxSize: z.number().int().positive().max(4096).optional().describe('Maximum screenshot dimension in pixels. Default 1280.') },
 }
 
 /** RPC failures become MCP tool errors, never escape a tool handler. */
 export async function engineToolCall<M extends EngineRpcMethod>(invoke: EngineInvoker, method: M, params: EngineRpcParams<M>) {
   try {
     const result = await invoke(method, params)
-    if (method === 'viewport.capture') {
+    if (method === 'viewport.capture' || method === 'game.capture') {
       const screenshot = result as { base64: string; mimeType: string }
       return { content: [{ type: 'image' as const, data: screenshot.base64, mimeType: screenshot.mimeType }] }
     }
@@ -57,5 +84,12 @@ export function createEngineServer(invoke: EngineInvoker) {
     tool('set_environment', 'Merge supplied scene environment fields. Colors are hex; ambientIntensity is nonnegative. Omitted fields remain unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p)),
     tool('select_entities', 'Set editor selection by id; [] clears selection. Optionally focus the viewport on it.', engineSchemas.select_entities, (p) => engineToolCall(invoke, 'editor.select', p)),
     tool('capture_viewport', 'Capture the current live viewport as an image. Use after visual changes to check the result.', engineSchemas.capture_viewport, (p) => engineToolCall(invoke, 'viewport.capture', p)),
+    tool('check_game_code', "Build the project's game code (behaviors/ and game.ts) right now and report syntax and import errors with file, line and column. Types are not checked. Call after editing code, before play_game.", engineSchemas.check_game_code, (p) => engineToolCall(invoke, 'game.check', p)),
+    tool('list_behaviors', "List the behaviors the project's code defines (name, description, parameters with types and defaults, source file) as the editor shows them, plus the build status. Behaviors are attached in scene files under components.behaviors.<Name>.", engineSchemas.list_behaviors, (p) => engineToolCall(invoke, 'game.listBehaviors', p)),
+    tool('play_game', 'Start the game in the editor (or restart it when running) from the saved scene. Unsaved editor changes are saved first and the code is rebuilt when it changed. Resolves when the game is running or failed to start; returns ok, error, build errors, the first console lines, stats and an entity snapshot.', engineSchemas.play_game, (p) => engineToolCall(invoke, 'game.play', p)),
+    tool('stop_game', 'Stop the running game and return to editing.', engineSchemas.stop_game, (p) => engineToolCall(invoke, 'game.stop', p)),
+    tool('get_game_state', 'Report the running game: status, error and warning counts, fps and frame time, recent console lines (newest last, each with an id and the project file:line it came from), and a snapshot of entities with world position, rotation (degrees), velocity and behaviors. Use it to verify what happened without a screenshot.', engineSchemas.get_game_state, (p) => engineToolCall(invoke, 'game.state', p)),
+    tool('send_game_input', 'Play-test the running game with keyboard and mouse input: each step holds keys and/or moves the mouse for ms milliseconds. Everything is released at the end. Returns the game state afterwards (snapshot and the console lines logged meanwhile). The game must be running and not paused.', engineSchemas.send_game_input, (p) => engineToolCall(invoke, 'game.input', p)),
+    tool('capture_game', 'Screenshot of the running game exactly as the user sees it, including HUD and other HTML the game draws. The game must be running (use play_game first).', engineSchemas.capture_game, (p) => engineToolCall(invoke, 'game.capture', p)),
   ] })
 }

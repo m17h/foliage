@@ -78,21 +78,26 @@ function SceneTitle() {
   )
 }
 
-const TOGGLES: { id: PanelId; command: CommandId; icon: LucideIcon; hiddenIcon: LucideIcon }[] = [
+const TOGGLES: { id: PanelId; command: CommandId; icon: LucideIcon; hiddenIcon: LucideIcon; label?: string }[] = [
   { id: 'hierarchy', command: 'panel.hierarchy', icon: PanelLeft, hiddenIcon: PanelLeftDashed },
-  { id: 'bottom', command: 'panel.bottom', icon: PanelBottom, hiddenIcon: PanelBottomDashed },
+  // The bottom dock holds the Assets and Console tabs; this button shows or hides the whole dock.
+  { id: 'bottom', command: 'panel.bottom', icon: PanelBottom, hiddenIcon: PanelBottomDashed, label: 'Bottom Panel' },
   { id: 'inspector', command: 'panel.inspector', icon: PanelRight, hiddenIcon: PanelRightDashed },
   { id: 'agent', command: 'panel.agent', icon: BotMessageSquare, hiddenIcon: MessageSquareDashed },
 ]
 
 /** Quiet panel toggle: solid icon while the panel is shown, dashed and dimmed while hidden. */
-function PanelToggle({ id, command, icon: ShownIcon, hiddenIcon: HiddenIcon }: (typeof TOGGLES)[number]) {
+function PanelToggle({ id, command, icon: ShownIcon, hiddenIcon: HiddenIcon, label: customLabel }: (typeof TOGGLES)[number]) {
   const visible = useEditorStore((s) => s.panels[id])
   const togglePanel = useEditorStore((s) => s.togglePanel)
-  const label = getCommand(command).label
+  const label = customLabel ?? getCommand(command).label
   const Icon = visible ? ShownIcon : HiddenIcon
   return (
-    <Tooltip content={visible ? `Hide ${label}` : `Show ${label}`} shortcut={shortcutOf(command)} side="bottom">
+    <Tooltip
+      content={visible ? `Hide ${label}` : `Show ${label}`}
+      shortcut={customLabel ? undefined : shortcutOf(command)}
+      side="bottom"
+    >
       <button
         type="button"
         aria-label={label}

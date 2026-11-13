@@ -1,0 +1,293 @@
+/**
+ * One behavior parameter as a plain control: slider, switch, text, list,
+ * color, vector, entity picker or key capture, chosen by the parameter type
+ * the behavior's code declared. Edits go through the scene store (one undo
+ * step per commit or scrub) and are forwarded to the running game by the
+ * play controller.
+ */
+import { memo, useState } from 'react'
+import type { KeyboardEvent } from 'react'
+import type { ParamSpec } from '@shared/behavior'
+import type { Entity, Vec3 } from '@shared/scene'
+import {
+  ColorField,
+  Field,
+  Input,
+  KeyField,
+  NumberField,
+  Select,
+  Slider,
+  Switch,
+  Textarea,
+  Tooltip,
+  decimalsOf,
+  formatNumber,
+  isMac,
+  keyDisplayName,
+} from '@/components/ui'
+import { BoundVector, useBoundGesture } from './bound-fields'
+import type { Apply } from './bound-fields'
+import {
+  defaultStep,
+  formatStoredValue,
+  mergeParam,
+  paramLabel,
+  paramValue,
+  removeParamsPatch,
+  selectOptions,
+  setParamPatch,
+  unitSuffix,
+} from './behavior-model'
+import type { Overrides } from './behavior-model'
+import { commitEntities, describeEntities } from './edit'
+import { EntityPicker } from './EntityPicker'
+
+type NumberSpec = Extract<ParamSpec, { type: 'number' }>
+
+function NumberParam({ spec, value, mixed, apply, ids, label }: ControlProps<number> & { spec: NumberSpec }) {
+  const gesture = useBoundGesture(ids, label, apply)
+  const step = defaultStep(spec)
+  const precision = Math.min(6, Math.max(decimalsOf(step), Number.isInteger(spec.default) ? 0 : decimalsOf(spec.default)))
+  const unit = unitSuffix(spec.unit)
+  const field = (
+    <NumberField
+      value={value}
+      mixed={mixed}
+      min={spec.min}
+      max={spec.max}
+      step={step}
+      scrubStep={step / 5}
+      precision={precision}
+      unit={unit}
+      className="flex-1"
+      aria-label={label.accessibleName}
+      onScrubStart={gesture.begin}
+      onChange={gesture.live}
+      onScrubEnd={gesture.end}
+      onCommit={gesture.commit}
+    />
+  )
+  if (spec.min !== undefined && spec.max !== undefined && spec.max > spec.min) {
+    // In a narrow inspector the track would be too short to use: show the (scrubbable) number alone.
+    return (
+      <>
+        <div className="flex min-w-0 flex-1 @max-[300px]:hidden">
+          <Slider
+            value={value}
+            mixed={mixed}
+            min={spec.min}
+            max={spec.max}
+            step={step}
+            precision={precision}
+            unit={unit}
+            withInput
+            // One width for every slider in a card so the tracks line up; fits values like "7.5 m/s".
+            inputClassName="w-16"
+            aria-label={label.accessibleName}
+            onChangeStart={gesture.begin}
+            onChange={gesture.live}
+            onChangeEnd={gesture.end}
+            onCommit={gesture.commit}
+          />
+        </div>
+        <div className="hidden min-w-0 flex-1 @max-[300px]:flex">{field}</div>
+      </>
+    )
+  }
+  return field
+}
+
+function TextParam({
+  value,
+  mixed,
+  multiline,
+  onCommit,
+  name,
+}: {
+  value: string
+  mixed: boolean
+  multiline: boolean
+  onCommit: (value: string) => void
+  name: string
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const commit = () => {
+    if (draft !== null && (draft !== value || mixed)) onCommit(draft)
+    setDraft(null)
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    event.stopPropagation()
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setDraft(null)
+      event.currentTarget.blur()
+    } else if (event.key === 'Enter' && (!multiline || event.ctrlKey || event.metaKey)) {
+      event.preventDefault()
+      commit()
+      event.currentTarget.blur()
+    }
+  }
+  const shared = {
+    value: draft ?? (mixed ? '' : value),
+    placeholder: mixed ? '—' : undefined,
+    'aria-label': name,
+    'data-ui-consume-escape': draft !== null ? '' : undefined,
+    onBlur: commit,
+    onKeyDown,
+  }
+  if (multiline) {
+    return <Textarea {...shared} minRows={2} maxRows={6} className="flex-1" onChange={(e) => setDraft(e.target.value)} />
+  }
+  return <Input {...shared} className="flex-1" onChange={(e) => setDraft(e.target.value)} />
+}
+
+interface LabelFn {
+  (): string
+  /** Accessible name of the control. */
+  accessibleName: string
+}
+
+interface ControlProps<V> {
+  ids: readonly string[]
+  value: V
+  mixed: boolean
+  apply: Apply<V>
+  label: LabelFn
+}
+
+/** Field row for one parameter: label (with a reset dot when changed), then the control. */
+export const ParamRow = memo(function ParamRow({
+  ids,
+  behavior,
+  behaviorTitle,
+  paramKey,
+  spec,
+  overridesList,
+}: {
+  ids: readonly string[]
+  /** Behavior name as stored. */
+  behavior: string
+  behaviorTitle: string
+  paramKey: string
+  spec: ParamSpec
+  /** Stored overrides of this behavior, one per selected entity (last = primary). */
+  overridesList: readonly (Overrides | undefined)[]
+}) {
+  const merged = mergeParam(spec, paramKey, overridesList)
+  const text = paramLabel(paramKey, spec)
+  const label: LabelFn = Object.assign(() => `Change ${text} (${behaviorTitle})`, { accessibleName: text })
+  const apply: Apply<unknown> = (entity: Entity, value: unknown) => setParamPatch(entity, behavior, paramKey, spec, value)
+  const reset = () =>
+    commitEntities(
+      () => `Reset ${text} (${behaviorTitle}) on ${describeEntities(ids)}`,
+      ids,
+      (e) => removeParamsPatch(e, behavior, [paramKey]),
+    )
+  const commitValue = (value: unknown) => commitEntities(label, ids, (e) => apply(e, value))
+
+  const control = (() => {
+    switch (spec.type) {
+      case 'number':
+        return <NumberParam ids={ids} spec={spec} value={merged.value as number} mixed={merged.mixed} apply={apply as Apply<number>} label={label} />
+      case 'boolean':
+        return (
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Switch
+              checked={!merged.mixed && merged.value === true}
+              aria-label={text}
+              onCheckedChange={(next) => commitValue(merged.mixed ? true : next)}
+            />
+            {merged.mixed ? <span className="text-xs text-fg-subtle">Mixed</span> : null}
+          </div>
+        )
+      case 'string':
+        return <TextParam value={merged.value as string} mixed={merged.mixed} multiline={!!spec.multiline} name={text} onCommit={commitValue} />
+      case 'select':
+        return (
+          <Select<string>
+            value={merged.mixed ? undefined : (merged.value as string)}
+            mixed={merged.mixed}
+            options={selectOptions(spec)}
+            className="flex-1"
+            aria-label={text}
+            onValueChange={commitValue}
+          />
+        )
+      case 'color':
+        return <ColorParam ids={ids} value={merged.value as string} mixed={merged.mixed} apply={apply as Apply<string>} label={label} />
+      case 'vec3':
+        return (
+          <BoundVector
+            ids={ids}
+            values={overridesList.map((o) => paramValue(spec, o, paramKey) as Vec3)}
+            label={label}
+            read={(e) => paramValue(spec, e.components.behaviors?.[behavior], paramKey) as Vec3}
+            write={(e, v) => setParamPatch(e, behavior, paramKey, spec, v)}
+            step={0.1}
+            scrubStep={0.01}
+            aria-label={text}
+          />
+        )
+      case 'entity':
+        return <EntityPicker value={merged.value as string | null} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
+      case 'key':
+        return <KeyField value={merged.value as string} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
+    }
+  })()
+
+  const defaultText = formatDefault(spec)
+  return (
+    <Field
+      label={<span className={merged.overridden ? 'text-fg' : undefined}>{text}</span>}
+      hint={spec.description ? `${text}: ${spec.description}` : text}
+      alignTop={spec.type === 'string' && !!spec.multiline}
+      accessory={
+        merged.overridden ? (
+          <Tooltip content={`Changed from the default (${defaultText}). Click to reset.`}>
+            <button
+              type="button"
+              aria-label={`Reset ${text} to its default, ${defaultText}`}
+              onClick={reset}
+              className="group/reset -mr-1 flex size-4 shrink-0 items-center justify-center rounded-sm hover:bg-hover"
+            >
+              <span aria-hidden className="size-1.5 rounded-full bg-accent transition-transform group-hover/reset:scale-125" />
+            </button>
+          </Tooltip>
+        ) : null
+      }
+    >
+      {control}
+    </Field>
+  )
+})
+
+function ColorParam({ ids, value, mixed, apply, label }: ControlProps<string>) {
+  const gesture = useBoundGesture(ids, label, apply)
+  return (
+    <ColorField
+      value={value}
+      mixed={mixed}
+      className="flex-1"
+      aria-label={label.accessibleName}
+      onChangeStart={gesture.begin}
+      onChange={gesture.live}
+      onChangeEnd={gesture.end}
+      onCommit={gesture.commit}
+    />
+  )
+}
+
+function formatDefault(spec: ParamSpec): string {
+  switch (spec.type) {
+    case 'number':
+      return `${formatNumber(spec.default, Math.max(decimalsOf(defaultStep(spec)), decimalsOf(spec.default)))}${unitSuffix(spec.unit) ?? ''}`
+    case 'select':
+      return selectOptions(spec).find((o) => o.value === spec.default)?.label ?? spec.default
+    case 'string':
+      return spec.default ? `“${spec.default.length > 24 ? `${spec.default.slice(0, 23)}…` : spec.default}”` : 'empty'
+    case 'key':
+      return keyDisplayName(spec.default, isMac ? 'mac' : 'other')
+    default:
+      return formatStoredValue(spec.default)
+  }
+}

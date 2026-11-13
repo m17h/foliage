@@ -7,10 +7,14 @@ import { Spinner } from './Spinner'
 import { controlIconSize } from './styles'
 import type { ControlSize } from './styles'
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent'
 
 export interface ButtonProps extends ComponentProps<'button'> {
-  /** Default `secondary`. Use `primary` once per surface for the main action. */
+  /**
+   * Default `secondary`. Use `primary` once per surface for the main action.
+   * `accent` is a soft accent tint for actions handed to the agent ("Fix with AI"):
+   * it stands out in lists where several rows offer it without shouting like `primary`.
+   */
   variant?: ButtonVariant
   /** `sm` 24px (panels), `md` 28px (default), `lg` 32px (dialogs, welcome screen). */
   size?: ControlSize
@@ -31,6 +35,8 @@ const variants: Record<ButtonVariant, string> = {
   secondary: 'border border-line-strong bg-raised text-fg hover:bg-hover active:bg-active',
   ghost: 'text-fg-muted hover:bg-hover hover:text-fg active:bg-active data-[state=open]:bg-active data-[state=open]:text-fg',
   danger: 'bg-danger text-white hover:brightness-110 active:brightness-95',
+  accent:
+    'border border-accent-line bg-accent-soft text-accent-hover hover:bg-[color-mix(in_srgb,var(--color-accent)_26%,transparent)] hover:text-fg active:bg-[color-mix(in_srgb,var(--color-accent)_32%,transparent)]',
 }
 
 const sizes: Record<ControlSize, string> = {

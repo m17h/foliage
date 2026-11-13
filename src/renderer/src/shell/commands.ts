@@ -9,7 +9,9 @@
  */
 import { isMac, toast } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
-import { editorStore, type PanelId, type TransformTool } from '@/store/editor'
+import { editorStore, type BottomTab, type PanelId, type TransformTool } from '@/store/editor'
+import { playStore } from '@/store/play'
+import type { PlayStartResult } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore, selectCanRedo, selectCanUndo } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
@@ -18,7 +20,7 @@ import { shellStore } from './shell-store'
 
 export const FOCUS_AGENT_EVENT = 'age:focus-agent-input'
 
-export type CommandCategory = 'File' | 'Edit' | 'Tools' | 'View' | 'Panels' | 'Agent' | 'Help'
+export type CommandCategory = 'File' | 'Edit' | 'Tools' | 'View' | 'Play' | 'Panels' | 'Agent' | 'Help'
 
 export interface Command {
   label: string
@@ -49,6 +51,71 @@ function setTool(tool: TransformTool) {
 
 function togglePanel(panel: PanelId) {
   editor().togglePanel(panel)
+}
+
+/** Shows the bottom dock on `tab`; hides the dock when that tab is already showing. */
+function toggleBottomTab(tab: BottomTab) {
+  const { panels, bottomTab } = editor()
+  if (panels.bottom && bottomTab === tab) editor().setPanelVisible('bottom', false)
+  else editor().showBottomTab(tab)
+}
+
+/** Shows the console tab (and the bottom dock) without moving keyboard focus. */
+export function showConsole(): void {
+  editor().showBottomTab('console')
+}
+
+// --- play --------------------------------------------------------------------
+
+const play = () => playStore.getState()
+const isPlaying = () => play().status !== 'stopped'
+const notPlaying = () => !isPlaying()
+
+function firstBuildProblem(): string | null {
+  const error = play().build?.errors[0]
+  if (!error) return null
+  const where = error.file ? (error.line !== undefined ? `Line ${error.line} of ${error.file}: ` : `${error.file}: `) : ''
+  const text = `${where}${error.text.split('\n')[0]?.trim() ?? error.text}`
+  return /[.!?]$/.test(text) ? text : `${text}.`
+}
+
+/** Explains a failed start in plain words, with a way to the details. Never silent. */
+function reportStartFailure(result: PlayStartResult) {
+  const codeProblem = play().buildStatus === 'failed'
+  toast.error(codeProblem ? "The game's code has a problem" : "The game couldn't start", {
+    id: 'play-start',
+    description: codeProblem
+      ? `${firstBuildProblem() ?? result.error ?? 'It does not build right now.'} Open the console to see it and ask the AI to fix it.`
+      : (result.error ?? 'Something went wrong while starting. The console may have more details.'),
+    action: { label: 'Show console', onClick: showConsole },
+    duration: 8000,
+  })
+}
+
+async function runStart(start: () => Promise<PlayStartResult>) {
+  toast.dismiss('play-start')
+  try {
+    const result = await start()
+    if (!result.ok) reportStartFailure(result)
+  } catch (err) {
+    reportStartFailure({ ok: false, error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
+/** Play when stopped; stop when playing, paused or still starting. */
+export function togglePlay(): void {
+  if (isPlaying()) play().stop()
+  else void runStart(() => play().start())
+}
+
+export function togglePause(): void {
+  const status = play().status
+  if (status === 'playing') play().pause()
+  else if (status === 'paused') play().resume()
+}
+
+export function restartPlay(): void {
+  void runStart(() => play().restart())
 }
 
 /** Shows the agent panel if needed, then asks it to focus its prompt. */
@@ -149,15 +216,17 @@ export const COMMANDS = {
   },
 
   // --- Tools
-  'tool.select': { label: 'Select', category: 'Tools', keys: ['Q'], editor: true, run: () => setTool('select') },
-  'tool.move': { label: 'Move', category: 'Tools', keys: ['W'], editor: true, run: () => setTool('move') },
-  'tool.rotate': { label: 'Rotate', category: 'Tools', keys: ['E'], editor: true, run: () => setTool('rotate') },
-  'tool.scale': { label: 'Scale', category: 'Tools', keys: ['R'], editor: true, run: () => setTool('scale') },
+  // Viewport tools have nothing to act on while the game covers the viewport.
+  'tool.select': { label: 'Select', category: 'Tools', keys: ['Q'], editor: true, enabled: notPlaying, run: () => setTool('select') },
+  'tool.move': { label: 'Move', category: 'Tools', keys: ['W'], editor: true, enabled: notPlaying, run: () => setTool('move') },
+  'tool.rotate': { label: 'Rotate', category: 'Tools', keys: ['E'], editor: true, enabled: notPlaying, run: () => setTool('rotate') },
+  'tool.scale': { label: 'Scale', category: 'Tools', keys: ['R'], editor: true, enabled: notPlaying, run: () => setTool('scale') },
   'tool.toggleSpace': {
     label: 'Toggle World / Local Space',
     category: 'Tools',
     keys: ['X'],
     editor: true,
+    enabled: notPlaying,
     run: () => editor().toggleSpace(),
   },
   'tool.toggleSnap': {
@@ -173,12 +242,14 @@ export const COMMANDS = {
     category: 'View',
     keys: ['F'],
     editor: true,
+    enabled: notPlaying,
     run: frameSelection,
   },
   'view.resetCamera': {
     label: 'Reset Camera',
     category: 'View',
     editor: true,
+    enabled: notPlaying,
     run: () => getViewportHandle()?.resetView(),
   },
   'view.toggleGrid': {
@@ -186,12 +257,14 @@ export const COMMANDS = {
     category: 'View',
     keys: ['G'],
     editor: true,
+    enabled: notPlaying,
     run: () => editor().setShowGrid(!editor().showGrid),
   },
   'view.toggleProjection': {
     label: 'Toggle Perspective / Orthographic',
     category: 'View',
     editor: true,
+    enabled: notPlaying,
     run: () => editor().setProjection(editor().projection === 'perspective' ? 'orthographic' : 'perspective'),
   },
   'view.resetLayout': {
@@ -202,6 +275,52 @@ export const COMMANDS = {
       for (const id of ['hierarchy', 'inspector', 'bottom', 'agent'] as const) editor().setPanelVisible(id, true)
       layoutStore.getState().resetSize()
     },
+  },
+
+  // --- Play
+  'play.toggle': {
+    label: 'Play / Stop',
+    category: 'Play',
+    keys: ['F5'],
+    editor: true,
+    // Function keys type nothing: they work while a text field has focus too.
+    global: true,
+    run: togglePlay,
+  },
+  'play.pause': {
+    label: 'Pause / Resume',
+    category: 'Play',
+    keys: ['F6'],
+    editor: true,
+    global: true,
+    enabled: () => play().status === 'playing' || play().status === 'paused',
+    run: togglePause,
+  },
+  'play.step': {
+    label: 'Step One Frame',
+    category: 'Play',
+    keys: ['F7'],
+    editor: true,
+    global: true,
+    repeat: true,
+    enabled: () => play().status === 'paused',
+    run: () => play().step(),
+  },
+  'play.restart': {
+    label: 'Restart',
+    category: 'Play',
+    keys: ['Shift+F5'],
+    editor: true,
+    global: true,
+    enabled: () => play().status === 'playing' || play().status === 'paused',
+    run: restartPlay,
+  },
+  'play.clearConsole': {
+    label: 'Clear Console',
+    category: 'Play',
+    editor: true,
+    enabled: () => play().console.length > 0,
+    run: () => play().clearConsole(),
   },
 
   // --- Panels (order matches the title-bar toggles, left to right)
@@ -219,7 +338,7 @@ export const COMMANDS = {
     keys: ['Mod+2'],
     editor: true,
     global: true,
-    run: () => togglePanel('bottom'),
+    run: () => toggleBottomTab('assets'),
   },
   'panel.inspector': {
     label: 'Inspector',
@@ -236,6 +355,21 @@ export const COMMANDS = {
     editor: true,
     global: true,
     run: () => togglePanel('agent'),
+  },
+  'panel.console': {
+    label: 'Console',
+    category: 'Panels',
+    keys: ['Mod+5'],
+    editor: true,
+    global: true,
+    run: () => toggleBottomTab('console'),
+  },
+  /** Opens the console without toggling (menus, status bar, "Show console" actions). */
+  'panel.console.show': {
+    label: 'Show Console',
+    category: 'Panels',
+    editor: true,
+    run: showConsole,
   },
 
   // --- Agent

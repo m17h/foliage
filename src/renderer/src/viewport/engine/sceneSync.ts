@@ -18,19 +18,17 @@ import {
   BufferGeometry,
   Color,
   DirectionalLight,
-  DoubleSide,
   Group,
   MathUtils,
   Mesh,
   MeshStandardMaterial,
   Object3D,
-  PointLight,
   Sphere,
-  SpotLight,
   Vector3,
   type Light,
 } from 'three'
 import type { Entity, LightComponent, LightKind, MeshComponent, MeshShape, SceneDoc } from '@shared/scene'
+import { applyLightComponent, applyMeshComponent, createLight, fitDirectionalShadow } from '@runtime/render/look'
 import { LAYER_HOVER, LAYER_SELECTED } from './constants'
 import { PrimitiveLibrary } from './primitives'
 
@@ -189,15 +187,8 @@ export class SceneSync {
       view.mesh.geometry = this.primitives.get(mesh.shape)
       view.meshShape = mesh.shape
     }
-    const object = view.mesh
-    const material = object.material
-    material.color.set(mesh.color)
-    material.metalness = mesh.metalness
-    material.roughness = mesh.roughness
-    // Single-sided quads still need both sides in the shadow pass to cast shadows.
-    material.shadowSide = mesh.shape === 'plane' ? DoubleSide : null
-    object.castShadow = mesh.castShadow
-    object.receiveShadow = mesh.receiveShadow
+    // Shared with the game runtime so both look the same.
+    applyMeshComponent(view.mesh, view.mesh.material, mesh)
   }
 
   private applyLight(view: EntityView, light: LightComponent | undefined): void {
@@ -212,68 +203,17 @@ export class SceneSync {
     if (!light) return
 
     if (!view.light) {
-      let object: Light
-      switch (light.kind) {
-        case 'directional': {
-          const dir = new DirectionalLight()
-          dir.shadow.mapSize.set(2048, 2048)
-          dir.shadow.radius = 3
-          object = dir
-          break
-        }
-        case 'spot': {
-          const spot = new SpotLight()
-          spot.penumbra = 0.2
-          spot.decay = 2
-          spot.shadow.mapSize.set(1024, 1024)
-          spot.shadow.radius = 2
-          spot.shadow.bias = -0.0004
-          spot.shadow.normalBias = 0.02
-          object = spot
-          break
-        }
-        case 'point': {
-          const point = new PointLight()
-          point.decay = 2
-          point.shadow.mapSize.set(1024, 1024)
-          point.shadow.radius = 2
-          point.shadow.bias = -0.0005
-          point.shadow.normalBias = 0.02
-          object = point
-          break
-        }
-        case 'ambient':
-          object = new AmbientLight()
-          break
-      }
-      // three places directional/spot lights at (0, 1, 0) by default; the entity transform is the light's.
-      object.position.set(0, 0, 0)
+      // Shared with the game runtime: shadow settings, and lights shine along the entity's local -Z axis.
+      const { light: object, target } = createLight(light.kind)
       object.layers.enableAll()
       object.userData.entityId = view.id
       view.group.add(object)
-      if (object instanceof DirectionalLight || object instanceof SpotLight) {
-        // Lights shine along the entity's local -Z axis.
-        const target = new Object3D()
-        target.position.set(0, 0, -1)
-        view.group.add(target)
-        object.target = target
-        view.lightTarget = target
-      }
+      if (target) view.group.add(target)
       view.light = object
       view.lightKind = light.kind
+      view.lightTarget = target
     }
-
-    const object = view.light
-    object.color.set(light.color)
-    object.intensity = light.intensity
-    if (object instanceof PointLight) {
-      object.distance = light.range
-    } else if (object instanceof SpotLight) {
-      object.distance = light.range
-      // The document stores the full cone angle; three uses the half angle.
-      object.angle = MathUtils.degToRad(Math.min(179, Math.max(1, light.angle)) / 2)
-    }
-    object.castShadow = light.kind !== 'ambient' && light.castShadow
+    applyLightComponent(view.light, light)
   }
 
   private destroyView(view: EntityView): void {
@@ -412,25 +352,7 @@ export class SceneSync {
     for (const view of this.views.values()) {
       const light = view.light
       if (!(light instanceof DirectionalLight)) continue
-      const shadow = light.shadow
-      const camera = shadow.camera
-      shadow.updateMatrices(light)
-      camera.updateMatrixWorld()
-      const inv = camera.matrixWorldInverse
-      const c = _v.copy(casterSphere.center).applyMatrix4(inv)
-      const half = Math.min(150, Math.max(3, casterSphere.radius * 1.05 + 0.25))
-      camera.left = c.x - half
-      camera.right = c.x + half
-      camera.bottom = c.y - half
-      camera.top = c.y + half
-      camera.near = -c.z - casterSphere.radius - 1
-      const s = new Vector3().copy(sceneSphere.center).applyMatrix4(inv)
-      camera.far = Math.max(-s.z + sceneSphere.radius + 1, -c.z + casterSphere.radius + 1)
-      camera.updateProjectionMatrix()
-
-      const texel = (half * 2) / shadow.mapSize.x
-      shadow.normalBias = texel * (shadow.radius + 1.5)
-      shadow.bias = -0.00015
+      fitDirectionalShadow(light, casterSphere, sceneSphere)
     }
   }
 

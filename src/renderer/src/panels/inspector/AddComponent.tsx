@@ -1,6 +1,11 @@
+/**
+ * Bottom of the inspector: "Add behavior" (what most users add most often:
+ * game mechanics written by the agent) next to "Add component" (built-in
+ * looks and physics, plus custom data for advanced use).
+ */
 import { useState } from 'react'
-import { Braces, Plus } from 'lucide-react'
-import { BUILTIN_COMPONENT_KEYS } from '@shared/scene'
+import { Braces, Plus, Sparkles, TriangleAlert, Zap } from 'lucide-react'
+import { BEHAVIORS_KEY, BUILTIN_COMPONENT_KEYS } from '@shared/scene'
 import type { BuiltinComponentKey } from '@shared/scene'
 import {
   Button,
@@ -13,17 +18,30 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  SearchList,
+  Spinner,
 } from '@/components/ui'
-import { BUILTIN_META, builtinDefaults } from './BuiltinSection'
-import { commitEntities, describeEntities, entityById, useEntitySlice } from './edit'
+import type { SearchListItem } from '@/components/ui'
+import { draftAgentRequest } from '@/shell/agent-handoff'
+import { usePlayStore } from '@/store/play'
 import { sceneStore } from '@/store/scene'
+import { BUILTIN_META, builtinDefaults } from './BuiltinSection'
+import { describeForAgent } from './BehaviorCard'
+import { addBehaviorPatch, addableBehaviors, humanizeBehaviorName } from './behavior-model'
+import { commitEntities, describeEntities, entityById, useEntitySlice } from './edit'
 
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype'])
+const CREATE = '\u0000create'
 
 function validateKey(key: string, ids: readonly string[]): string | null {
   const trimmed = key.trim()
   if (!trimmed) return 'Enter a key.'
-  if ((BUILTIN_COMPONENT_KEYS as readonly string[]).includes(trimmed)) return `"${trimmed}" is a built-in component.`
+  if ((BUILTIN_COMPONENT_KEYS as readonly string[]).includes(trimmed) || trimmed === BEHAVIORS_KEY) {
+    return `"${trimmed}" is a built-in component.`
+  }
   if (RESERVED.has(trimmed)) return `"${trimmed}" is not allowed.`
   const doc = sceneStore.getState().doc
   if (ids.some((id) => Object.hasOwn(entityById(doc, id)?.components ?? {}, trimmed))) {
@@ -32,7 +50,91 @@ function validateKey(key: string, ids: readonly string[]): string | null {
   return null
 }
 
-/** "Add component" menu at the bottom of the inspector. */
+function firstLine(text: string, max = 90): string {
+  const line = text.split('\n').find((l) => l.trim())?.trim() ?? ''
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line
+}
+
+function BehaviorList({ ids, onDone }: { ids: readonly string[]; onDone: () => void }) {
+  const behaviors = usePlayStore((s) => s.behaviors)
+  const loaded = usePlayStore((s) => s.behaviorsLoaded)
+  const buildStatus = usePlayStore((s) => s.buildStatus)
+  const attached = useEntitySlice(ids, (e) => e.components.behaviors)
+  const addable = addableBehaviors(behaviors, attached)
+
+  const items: SearchListItem[] = addable.map((info) => ({
+    value: info.name,
+    label: humanizeBehaviorName(info.name),
+    description: firstLine(info.description) || undefined,
+    icon: Zap,
+    iconClassName: 'text-accent-hover',
+    keywords: info.name,
+  }))
+
+  const add = (name: string) => {
+    onDone()
+    if (name === CREATE) {
+      draftAgentRequest(
+        `Create a new behavior and attach it to ${describeForAgent(ids)} in ${sceneStore.getState().path ?? 'the open scene'}. Give it settings I can tune in the inspector.\n\nWhat it should do: `,
+      )
+      return
+    }
+    commitEntities(() => `Add ${humanizeBehaviorName(name)} to ${describeEntities(ids)}`, ids, (e) => addBehaviorPatch(e, name))
+  }
+
+  const header =
+    !loaded || buildStatus === 'building' ? (
+      <div className="flex items-center gap-2 px-3 pb-1.5 text-xs text-fg-subtle">
+        <Spinner size={12} label={null} />
+        {loaded ? 'Updating the list…' : 'Loading your behaviors…'}
+      </div>
+    ) : buildStatus === 'failed' ? (
+      <div className="flex gap-1.5 px-3 pb-1.5 text-xs text-warning">
+        <TriangleAlert size={12} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />
+        The game’s code has a problem, so this list may be out of date.
+      </div>
+    ) : null
+
+  return (
+    <SearchList
+      items={items}
+      actions={[{ value: CREATE, label: 'Create a new behavior…', icon: Sparkles, iconClassName: 'text-accent-hover' }]}
+      placeholder="Search behaviors"
+      aria-label="Behaviors"
+      header={header}
+      empty={
+        !loaded
+          ? 'Looking for behaviors…'
+          : behaviors.length === 0
+            ? 'Your game has no behaviors yet. Describe one and the AI writes it.'
+            : addable.length === 0
+              ? 'Every behavior is already attached.'
+              : 'No behavior matches.'
+      }
+      maxHeight={300}
+      onSelect={add}
+    />
+  )
+}
+
+function AddBehavior({ ids }: { ids: readonly string[] }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="secondary" size="sm" icon={Zap} className="min-w-0 flex-1">
+          <span className="hidden @min-[300px]:inline">Add behavior</span>
+          <span className="@min-[300px]:hidden">Behavior</span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent padded={false} align="start" className="w-[min(320px,calc(100vw-32px))]">
+        {open ? <BehaviorList ids={ids} onDone={() => setOpen(false)} /> : null}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** "Add behavior" and "Add component" at the bottom of the inspector. */
 export function AddComponent({ ids }: { ids: readonly string[] }) {
   const components = useEntitySlice(ids, (e) => e.components)
   const [customOpen, setCustomOpen] = useState(false)
@@ -58,20 +160,35 @@ export function AddComponent({ ids }: { ids: readonly string[] }) {
     setCustomOpen(false)
   }
 
+  const groups = (['Looks', 'Physics'] as const).map((group) => ({
+    group,
+    keys: BUILTIN_COMPONENT_KEYS.filter((k) => BUILTIN_META[k].group === group),
+  }))
+
   return (
-    <div className="px-3 py-3">
+    <div className="flex gap-1.5 px-3 py-3">
+      <AddBehavior ids={ids} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="secondary" size="sm" icon={Plus} fullWidth>
-            Add component
+          <Button variant="secondary" size="sm" icon={Plus} className="min-w-0 flex-1">
+            <span className="hidden @min-[300px]:inline">Add component</span>
+            <span className="@min-[300px]:hidden">Component</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="center" className="w-(--radix-dropdown-menu-trigger-width) min-w-48">
-          <DropdownMenuLabel>Built-in</DropdownMenuLabel>
-          {BUILTIN_COMPONENT_KEYS.map((k) => (
-            <DropdownMenuItem key={k} icon={BUILTIN_META[k].icon} disabled={!missing.includes(k)} onSelect={() => addBuiltin(k)}>
-              {BUILTIN_META[k].title}
-            </DropdownMenuItem>
+        <DropdownMenuContent align="end" className="min-w-56">
+          {groups.map(({ group, keys }, index) => (
+            <div key={group} role="group" aria-label={group}>
+              {index > 0 ? <DropdownMenuSeparator /> : null}
+              <DropdownMenuLabel>{group}</DropdownMenuLabel>
+              {keys.map((k) => (
+                <DropdownMenuItem key={k} icon={BUILTIN_META[k].icon} disabled={!missing.includes(k)} onSelect={() => addBuiltin(k)}>
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <span className="shrink-0">{BUILTIN_META[k].title}</span>
+                    <span className="truncate text-xs text-fg-subtle">{BUILTIN_META[k].description}</span>
+                  </span>
+                </DropdownMenuItem>
+              ))}
+            </div>
           ))}
           <DropdownMenuSeparator />
           <DropdownMenuItem
@@ -82,7 +199,10 @@ export function AddComponent({ ids }: { ids: readonly string[] }) {
               setCustomOpen(true)
             }}
           >
-            Custom…
+            <span className="flex min-w-0 items-baseline gap-2">
+              <span className="shrink-0">Custom data…</span>
+              <span className="truncate text-xs text-fg-subtle">For game code and agents</span>
+            </span>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

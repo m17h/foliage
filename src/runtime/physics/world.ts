@@ -1,0 +1,834 @@
+/**
+ * Physics: the Rapier world, bodies and colliders created from `body` /
+ * `collider` components, transform sync, collision events, queries and the
+ * character controller.
+ *
+ * Transform rules (checked once per fixed step):
+ *   dynamic    physics moves the entity. If game code changed the entity's
+ *              transform since the last step, that is a teleport: the body
+ *              jumps there (velocity kept).
+ *   kinematic  follows the entity's transform (moved by game code); it pushes
+ *              dynamic bodies but is not pushed back.
+ *   static     follows the entity's transform when game code moves it; it
+ *              never moves on its own.
+ * A collider without a body gets a static body. Colliders scale with the
+ * entity; a scale change rebuilds the shape.
+ */
+import RAPIER from '@dimforge/rapier3d-compat'
+import { Matrix4, Object3D, Quaternion, Vector3, type BufferGeometry } from 'three'
+import type { BodyComponent, BodyKind, ColliderComponent, MeshShape } from '@shared/scene'
+import { BodyComponentSchema } from '@shared/scene'
+import type { Body, Character, CharacterOptions, Collider, Entity, Physics, QueryOptions, RaycastHit } from '../api'
+import { planCollider, type ColliderPlan } from './colliders'
+
+/** What physics needs to know about an entity. Implemented by the runtime's entity. */
+export interface PhysicsEntity {
+  readonly id: string
+  readonly name: string
+  readonly object3D: Object3D
+  readonly active: boolean
+  readonly destroyed: boolean
+  readonly api: Entity
+  meshComponent(): import('@shared/scene').MeshComponent | undefined
+}
+
+let rapierReady: Promise<void> | null = null
+
+/** Loads Rapier's WebAssembly once. */
+export function initPhysics(): Promise<void> {
+  rapierReady ??= RAPIER.init().then(() => undefined)
+  return rapierReady
+}
+
+const RIGID_BODY_TYPE: Record<BodyKind, RAPIER.RigidBodyType> = {
+  dynamic: RAPIER.RigidBodyType.Dynamic,
+  static: RAPIER.RigidBodyType.Fixed,
+  kinematic: RAPIER.RigidBodyType.KinematicPositionBased,
+}
+
+/** Gap the character controller keeps between the character and the world, in meters. */
+const CHARACTER_OFFSET = 0.02
+
+const _pos = new Vector3()
+const _quat = new Quaternion()
+const _scale = new Vector3()
+const _m = new Matrix4()
+const _parentQuat = new Quaternion()
+const _v = new Vector3()
+
+/** Physics state of one entity. Implements the public `Body` and `Collider`. */
+export class BodyImpl implements Body {
+  readonly velocity = new Vector3()
+  readonly angularVelocity = new Vector3()
+  collider: ColliderImpl | null = null
+  /** Values written by the last sync; a difference means game code changed them. */
+  readonly syncedPosition = new Vector3()
+  readonly syncedQuaternion = new Quaternion()
+  readonly syncedWorldPosition = new Vector3()
+  readonly syncedWorldQuaternion = new Quaternion()
+  readonly syncedScale = new Vector3(1, 1, 1)
+  readonly syncedVelocity = new Vector3()
+  readonly syncedAngularVelocity = new Vector3()
+  forced = false
+  enabled = true
+  character: CharacterImpl | null = null
+  /**
+   * Render interpolation (local transform). `sim*` is the simulation state
+   * after the last fixed step, `prev*` the state before it; between frames
+   * the entity shows a blend of both (`shown*`).
+   */
+  readonly prevPosition = new Vector3()
+  readonly prevQuaternion = new Quaternion()
+  readonly simPosition = new Vector3()
+  readonly simQuaternion = new Quaternion()
+  readonly shownPosition = new Vector3()
+  readonly shownQuaternion = new Quaternion()
+  /** The entity currently shows the blended pose. */
+  shown = false
+  /** At least one fixed step ran since the body was created. */
+  stepped = false
+  /** Jump to the current pose instead of blending from the previous one (teleport, spawn, enable). */
+  snap = true
+  private _kind: BodyKind
+  private _mass: number
+  private _lockRotation: boolean
+
+  constructor(
+    readonly physics: PhysicsWorld,
+    readonly entity: PhysicsEntity,
+    readonly raw: RAPIER.RigidBody,
+    component: BodyComponent,
+  ) {
+    this._kind = component.kind
+    this._mass = component.mass
+    this._lockRotation = component.lockRotation
+  }
+
+  get kind(): BodyKind {
+    return this._kind
+  }
+  set kind(kind: BodyKind) {
+    if (!(kind in RIGID_BODY_TYPE)) throw new TypeError(`body.kind must be "dynamic", "kinematic" or "static" (got ${String(kind)}).`)
+    if (kind === this._kind) return
+    if (this.character && kind === 'dynamic') throw new Error(`Entity "${this.entity.name}" is a character; its body must stay kinematic.`)
+    this._kind = kind
+    this.raw.setBodyType(RIGID_BODY_TYPE[kind], true)
+    this.physics.markTeleport(this)
+  }
+
+  get mass(): number {
+    return this._mass
+  }
+  set mass(mass: number) {
+    if (!(mass > 0)) throw new RangeError(`body.mass must be a positive number of kilograms (got ${String(mass)}).`)
+    this._mass = mass
+    this.collider?.raw.setMass(mass)
+  }
+
+  get gravityScale(): number {
+    return this.raw.gravityScale()
+  }
+  set gravityScale(value: number) {
+    this.raw.setGravityScale(value, true)
+  }
+
+  get linearDamping(): number {
+    return this.raw.linearDamping()
+  }
+  set linearDamping(value: number) {
+    this.raw.setLinearDamping(Math.max(0, value))
+  }
+
+  get angularDamping(): number {
+    return this.raw.angularDamping()
+  }
+  set angularDamping(value: number) {
+    this.raw.setAngularDamping(Math.max(0, value))
+  }
+
+  get lockRotation(): boolean {
+    return this._lockRotation
+  }
+  set lockRotation(value: boolean) {
+    this._lockRotation = value
+    this.raw.lockRotations(value, true)
+  }
+
+  get sleeping(): boolean {
+    return this.raw.isSleeping()
+  }
+
+  wakeUp(): void {
+    this.raw.wakeUp()
+  }
+
+  /** Applies pending velocity writes so an impulse adds to them. */
+  private flushVelocity(): void {
+    if (!this.velocity.equals(this.syncedVelocity)) this.raw.setLinvel(this.velocity, true)
+    if (!this.angularVelocity.equals(this.syncedAngularVelocity)) this.raw.setAngvel(this.angularVelocity, true)
+  }
+
+  private readVelocity(): void {
+    const v = this.raw.linvel()
+    this.velocity.set(v.x, v.y, v.z)
+    this.syncedVelocity.copy(this.velocity)
+    const w = this.raw.angvel()
+    this.angularVelocity.set(w.x, w.y, w.z)
+    this.syncedAngularVelocity.copy(this.angularVelocity)
+  }
+
+  applyImpulse(impulse: Vector3, worldPoint?: Vector3): void {
+    this.flushVelocity()
+    if (worldPoint) this.raw.applyImpulseAtPoint(impulse, worldPoint, true)
+    else this.raw.applyImpulse(impulse, true)
+    this.readVelocity()
+  }
+
+  applyForce(force: Vector3, worldPoint?: Vector3): void {
+    if (worldPoint) this.raw.addForceAtPoint(force, worldPoint, true)
+    else this.raw.addForce(force, true)
+    this.forced = true
+  }
+
+  applyTorqueImpulse(impulse: Vector3): void {
+    this.flushVelocity()
+    this.raw.applyTorqueImpulse(impulse, true)
+    this.readVelocity()
+  }
+
+  teleport(position: Vector3, rotation?: Quaternion): void {
+    const object = this.entity.object3D
+    const parent = object.parent
+    if (parent && !isIdentityRoot(parent)) {
+      parent.updateWorldMatrix(true, false)
+      object.position.copy(parent.worldToLocal(_v.copy(position)))
+      if (rotation) object.quaternion.copy(parent.getWorldQuaternion(_parentQuat).invert().multiply(rotation))
+    } else {
+      object.position.copy(position)
+      if (rotation) object.quaternion.copy(rotation)
+    }
+    object.updateMatrixWorld(true)
+    this.physics.applyEntityPose(this)
+  }
+
+  stop(): void {
+    this.velocity.set(0, 0, 0)
+    this.angularVelocity.set(0, 0, 0)
+    this.raw.setLinvel(this.velocity, true)
+    this.raw.setAngvel(this.angularVelocity, true)
+    this.syncedVelocity.set(0, 0, 0)
+    this.syncedAngularVelocity.set(0, 0, 0)
+  }
+}
+
+/** True for parents whose world matrix is the identity (the scene and the entity root group). */
+function isIdentityRoot(object: Object3D): boolean {
+  return object.userData.identityRoot === true
+}
+
+export class ColliderImpl implements Collider {
+  constructor(
+    public raw: RAPIER.Collider,
+    public shape: Collider['shape'],
+    readonly component: ColliderComponent,
+  ) {}
+
+  get trigger(): boolean {
+    return this.raw.isSensor()
+  }
+  set trigger(value: boolean) {
+    this.component.trigger = value
+    this.raw.setSensor(value)
+  }
+
+  get friction(): number {
+    return this.raw.friction()
+  }
+  set friction(value: number) {
+    this.component.friction = Math.max(0, value)
+    this.raw.setFriction(this.component.friction)
+  }
+
+  get bounciness(): number {
+    return this.raw.restitution()
+  }
+  set bounciness(value: number) {
+    this.component.bounciness = Math.min(1, Math.max(0, value))
+    this.raw.setRestitution(this.component.bounciness)
+  }
+}
+
+/**
+ * Besides the default pairs (dynamic with anything), kinematic bodies also
+ * interact with static and kinematic ones, so characters (kinematic) touch
+ * static triggers and walls. Static-static pairs never report.
+ */
+const COLLISION_TYPES =
+  RAPIER.ActiveCollisionTypes.DEFAULT | RAPIER.ActiveCollisionTypes.KINEMATIC_FIXED | RAPIER.ActiveCollisionTypes.KINEMATIC_KINEMATIC
+
+export class CharacterImpl implements Character {
+  grounded = false
+  readonly velocity = new Vector3()
+  private readonly desired = new Vector3()
+
+  constructor(
+    private readonly physics: PhysicsWorld,
+    readonly body: BodyImpl,
+    readonly raw: RAPIER.KinematicCharacterController,
+  ) {}
+
+  get entity(): Entity {
+    return this.body.entity.api
+  }
+
+  configure(options: CharacterOptions): void {
+    const step = options.stepHeight ?? 0.35
+    const slope = options.maxSlope ?? Math.PI / 4
+    const snap = options.snapToGround ?? 0.3
+    if (step > 0) this.raw.enableAutostep(step, 0.05, false)
+    else this.raw.disableAutostep()
+    this.raw.setMaxSlopeClimbAngle(slope)
+    this.raw.setMinSlopeSlideAngle(Math.min(Math.PI / 2, slope + 0.05))
+    if (snap > 0) this.raw.enableSnapToGround(snap)
+    else this.raw.disableSnapToGround()
+    this.raw.setApplyImpulsesToDynamicBodies(options.pushBodies ?? true)
+    this.raw.setCharacterMass(this.body.mass)
+  }
+
+  move(velocity: Vector3, dt: number): void {
+    const body = this.body
+    const collider = body.collider
+    if (!collider || body.entity.destroyed || !body.entity.active || !(dt > 0)) return
+    this.physics.syncCharacterStart(body)
+    this.desired.copy(velocity).multiplyScalar(dt)
+    this.raw.computeColliderMovement(collider.raw, this.desired, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS)
+    const moved = this.raw.computedMovement()
+    this.grounded = this.raw.computedGrounded()
+    this.velocity.set(moved.x / dt, moved.y / dt, moved.z / dt)
+    this.physics.moveCharacterBy(body, moved)
+  }
+}
+
+export interface CollisionEvent {
+  a: BodyImpl
+  b: BodyImpl
+  started: boolean
+  trigger: boolean
+}
+
+export interface PhysicsCallbacks {
+  warn(entity: PhysicsEntity, message: string): void
+  geometry(shape: MeshShape): BufferGeometry
+}
+
+export class PhysicsWorld implements Physics {
+  readonly RAPIER = RAPIER
+  readonly world: RAPIER.World
+  readonly gravity = new Vector3(0, -9.81, 0)
+  private readonly syncedGravity = new Vector3(0, -9.81, 0)
+  private readonly events: RAPIER.EventQueue
+  readonly bodies = new Set<BodyImpl>()
+  private readonly byCollider = new Map<number, BodyImpl>()
+  private readonly teleports = new Set<BodyImpl>()
+
+  constructor(private readonly callbacks: PhysicsCallbacks) {
+    this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
+    this.events = new RAPIER.EventQueue(true)
+  }
+
+  // --- creation ---------------------------------------------------------------------
+
+  /**
+   * Creates the body and collider of an entity from its components. The
+   * entity's world matrix must be up to date.
+   */
+  attach(entity: PhysicsEntity, bodyComponent: BodyComponent | undefined, colliderComponent: ColliderComponent | undefined): BodyImpl | null {
+    if (!bodyComponent && !colliderComponent) return null
+    const component = bodyComponent ?? BodyComponentSchema.parse({ kind: 'static' })
+    entity.object3D.matrixWorld.decompose(_pos, _quat, _scale)
+    const desc = new RAPIER.RigidBodyDesc(RIGID_BODY_TYPE[component.kind])
+      .setTranslation(_pos.x, _pos.y, _pos.z)
+      .setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w })
+      .setGravityScale(component.gravityScale)
+      .setLinearDamping(component.linearDamping)
+      .setAngularDamping(component.angularDamping)
+    if (component.lockRotation) desc.lockRotations()
+    const raw = this.world.createRigidBody(desc)
+    const body = new BodyImpl(this, entity, raw, component)
+    body.syncedPosition.copy(entity.object3D.position)
+    body.syncedQuaternion.copy(entity.object3D.quaternion)
+    body.syncedWorldPosition.copy(_pos)
+    body.syncedWorldQuaternion.copy(_quat)
+    body.syncedScale.copy(_scale)
+    if (colliderComponent) this.buildCollider(body, { ...colliderComponent }, _scale)
+    this.bodies.add(body)
+    if (!entity.active) this.setEnabled(body, false)
+    return body
+  }
+
+  private buildCollider(body: BodyImpl, component: ColliderComponent, scale: Vector3): void {
+    const plan = planCollider(component, body.entity.meshComponent(), scale, body.kind, this.callbacks.geometry)
+    if (plan.warning) this.callbacks.warn(body.entity, plan.warning)
+    const desc = colliderDesc(plan)
+    if (!desc) {
+      this.callbacks.warn(body.entity, 'could not build its collider shape; it has no collider.')
+      return
+    }
+    desc
+      .setTranslation(plan.offset[0], plan.offset[1], plan.offset[2])
+      .setFriction(component.friction)
+      .setRestitution(component.bounciness)
+      .setSensor(component.trigger)
+      .setMass(body.mass)
+      .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
+      .setActiveCollisionTypes(COLLISION_TYPES)
+    const raw = this.world.createCollider(desc, body.raw)
+    if (body.collider) {
+      this.byCollider.delete(body.collider.raw.handle)
+      this.world.removeCollider(body.collider.raw, true)
+      body.collider.raw = raw
+      body.collider.shape = plan.label
+    } else {
+      body.collider = new ColliderImpl(raw, plan.label, component)
+    }
+    this.byCollider.set(raw.handle, body)
+  }
+
+  detach(body: BodyImpl): void {
+    if (!this.bodies.delete(body)) return
+    if (body.character) {
+      this.world.removeCharacterController(body.character.raw)
+      body.character = null
+    }
+    if (body.collider) this.byCollider.delete(body.collider.raw.handle)
+    this.teleports.delete(body)
+    this.world.removeRigidBody(body.raw)
+  }
+
+  setEnabled(body: BodyImpl, enabled: boolean): void {
+    if (body.enabled === enabled) return
+    body.enabled = enabled
+    body.raw.setEnabled(enabled)
+    // Coming back: start from wherever the entity is now.
+    if (enabled) this.markTeleport(body)
+  }
+
+  markTeleport(body: BodyImpl): void {
+    this.teleports.add(body)
+  }
+
+  /** Moves the body to the entity's current world pose immediately. */
+  applyEntityPose(body: BodyImpl): void {
+    const object = body.entity.object3D
+    object.matrixWorld.decompose(_pos, _quat, _scale)
+    if (body.kind === 'kinematic') {
+      body.raw.setTranslation(_pos, true)
+      body.raw.setRotation(_quat, true)
+      body.raw.setNextKinematicTranslation(_pos)
+      body.raw.setNextKinematicRotation(_quat)
+    } else {
+      body.raw.setTranslation(_pos, true)
+      body.raw.setRotation(_quat, true)
+    }
+    body.syncedPosition.copy(object.position)
+    body.syncedQuaternion.copy(object.quaternion)
+    body.syncedWorldPosition.copy(_pos)
+    body.syncedWorldQuaternion.copy(_quat)
+    body.snap = true
+    if (!nearlyEqualVec(_scale, body.syncedScale)) this.rescale(body, _scale)
+  }
+
+  // --- render interpolation --------------------------------------------------------
+  //
+  // Physics runs at 60 steps per second; screens refresh faster. Bodies are
+  // drawn between their last two simulated poses so motion is smooth:
+  //   restorePoses()        start of a frame: put the simulation poses back
+  //   beginStepPoses()      before each fixed step: remember the pose
+  //   endStepPoses()        after each fixed step: record the new pose
+  //   showInterpolated(a)   after the fixed steps: show the blend for update,
+  //                         lateUpdate and rendering
+  // A transform written by game code while the blend is shown replaces the
+  // simulation pose and snaps (no glide).
+
+  restorePoses(): void {
+    for (const body of this.bodies) {
+      if (!body.shown) continue
+      body.shown = false
+      const object = body.entity.object3D
+      if (object.position.equals(body.shownPosition)) object.position.copy(body.simPosition)
+      else {
+        body.simPosition.copy(object.position)
+        body.prevPosition.copy(object.position)
+      }
+      if (object.quaternion.equals(body.shownQuaternion)) object.quaternion.copy(body.simQuaternion)
+      else {
+        body.simQuaternion.copy(object.quaternion)
+        body.prevQuaternion.copy(object.quaternion)
+      }
+    }
+  }
+
+  beginStepPoses(): void {
+    for (const body of this.bodies) {
+      if (!body.enabled) continue
+      const object = body.entity.object3D
+      body.prevPosition.copy(object.position)
+      body.prevQuaternion.copy(object.quaternion)
+    }
+  }
+
+  endStepPoses(): void {
+    for (const body of this.bodies) {
+      if (!body.enabled) continue
+      const object = body.entity.object3D
+      body.simPosition.copy(object.position)
+      body.simQuaternion.copy(object.quaternion)
+      if (body.snap || !body.stepped) {
+        body.prevPosition.copy(body.simPosition)
+        body.prevQuaternion.copy(body.simQuaternion)
+        body.snap = false
+      }
+      body.stepped = true
+    }
+  }
+
+  showInterpolated(alpha: number): void {
+    const t = Math.min(1, Math.max(0, alpha))
+    for (const body of this.bodies) {
+      if (!body.enabled || !body.stepped || body.entity.destroyed) continue
+      body.shownPosition.lerpVectors(body.prevPosition, body.simPosition, t)
+      body.shownQuaternion.slerpQuaternions(body.prevQuaternion, body.simQuaternion, t)
+      const object = body.entity.object3D
+      object.position.copy(body.shownPosition)
+      object.quaternion.copy(body.shownQuaternion)
+      body.shown = true
+    }
+  }
+
+  private rescale(body: BodyImpl, scale: Vector3): void {
+    body.syncedScale.copy(scale)
+    if (body.collider) this.buildCollider(body, body.collider.component, scale)
+  }
+
+  // --- stepping ----------------------------------------------------------------------
+
+  /** Writes game-code changes into the physics world. `root` is the object holding all entities. */
+  private beforeStep(root: Object3D): void {
+    root.updateMatrixWorld()
+    if (!this.gravity.equals(this.syncedGravity)) {
+      this.world.gravity = { x: this.gravity.x, y: this.gravity.y, z: this.gravity.z }
+      this.syncedGravity.copy(this.gravity)
+    }
+    for (const body of this.bodies) {
+      if (!body.enabled) continue
+      const object = body.entity.object3D
+      if (this.teleports.has(body)) {
+        this.applyEntityPose(body)
+        continue
+      }
+      if (body.kind === 'dynamic') {
+        if (!object.position.equals(body.syncedPosition) || !object.quaternion.equals(body.syncedQuaternion)) {
+          // Game code moved a dynamic body: teleport it.
+          this.applyEntityPose(body)
+        } else {
+          object.matrixWorld.decompose(_pos, _quat, _scale)
+          if (!nearlyEqualVec(_scale, body.syncedScale)) this.rescale(body, _scale)
+        }
+        if (!body.velocity.equals(body.syncedVelocity)) {
+          body.raw.setLinvel(body.velocity, true)
+          body.syncedVelocity.copy(body.velocity)
+        }
+        if (!body.angularVelocity.equals(body.syncedAngularVelocity)) {
+          body.raw.setAngvel(body.angularVelocity, true)
+          body.syncedAngularVelocity.copy(body.angularVelocity)
+        }
+      } else {
+        object.matrixWorld.decompose(_pos, _quat, _scale)
+        if (!nearlyEqualVec(_scale, body.syncedScale)) this.rescale(body, _scale)
+        if (_pos.equals(body.syncedWorldPosition) && _quat.equals(body.syncedWorldQuaternion)) continue
+        if (body.kind === 'kinematic') {
+          body.raw.setNextKinematicTranslation(_pos)
+          body.raw.setNextKinematicRotation(_quat)
+        } else {
+          body.raw.setTranslation(_pos, true)
+          body.raw.setRotation(_quat, true)
+        }
+        body.syncedWorldPosition.copy(_pos)
+        body.syncedWorldQuaternion.copy(_quat)
+        body.syncedPosition.copy(object.position)
+        body.syncedQuaternion.copy(object.quaternion)
+      }
+    }
+    this.teleports.clear()
+  }
+
+  /** Writes physics results back to the entities. */
+  private afterStep(): void {
+    for (const body of this.bodies) {
+      if (!body.enabled) continue
+      if (body.forced) {
+        body.raw.resetForces(false)
+        body.forced = false
+      }
+      if (body.kind !== 'dynamic') {
+        if (body.kind === 'kinematic') {
+          const v = body.raw.linvel()
+          body.velocity.set(v.x, v.y, v.z)
+          body.syncedVelocity.copy(body.velocity)
+        }
+        continue
+      }
+      if (body.raw.isSleeping()) continue
+      const t = body.raw.translation()
+      const r = body.raw.rotation()
+      const object = body.entity.object3D
+      const parent = object.parent
+      if (parent && !isIdentityRoot(parent)) {
+        _pos.set(t.x, t.y, t.z)
+        _quat.set(r.x, r.y, r.z, r.w)
+        _m.copy(parent.matrixWorld).invert()
+        object.position.copy(_pos.applyMatrix4(_m))
+        parent.matrixWorld.decompose(_v, _parentQuat, _scale)
+        object.quaternion.copy(_parentQuat.invert().multiply(_quat))
+      } else {
+        object.position.set(t.x, t.y, t.z)
+        object.quaternion.set(r.x, r.y, r.z, r.w)
+      }
+      body.syncedPosition.copy(object.position)
+      body.syncedQuaternion.copy(object.quaternion)
+      body.syncedWorldPosition.set(t.x, t.y, t.z)
+      body.syncedWorldQuaternion.set(r.x, r.y, r.z, r.w)
+      const v = body.raw.linvel()
+      body.velocity.set(v.x, v.y, v.z)
+      body.syncedVelocity.copy(body.velocity)
+      const w = body.raw.angvel()
+      body.angularVelocity.set(w.x, w.y, w.z)
+      body.syncedAngularVelocity.copy(body.angularVelocity)
+    }
+  }
+
+  /**
+   * One fixed step: sync game-code changes in, simulate, sync results out.
+   * Returns the collision events of this step (valid until the next step).
+   */
+  step(root: Object3D, dt: number): readonly CollisionEvent[] {
+    this.beforeStep(root)
+    this.world.timestep = dt
+    this.world.step(this.events)
+    this.afterStep()
+    const out = this.stepEvents
+    out.length = 0
+    this.events.drainCollisionEvents(this.onCollisionEvent)
+    return out
+  }
+
+  /** Pooled event objects and the reused list returned by `step`. */
+  private readonly eventPool: CollisionEvent[] = []
+  private readonly stepEvents: CollisionEvent[] = []
+  private readonly onCollisionEvent = (h1: number, h2: number, started: boolean) => {
+    const a = this.byCollider.get(h1)
+    const b = this.byCollider.get(h2)
+    if (!a || !b || a === b || !a.collider || !b.collider) return
+    const trigger = a.collider.raw.isSensor() || b.collider.raw.isSensor()
+    const index = this.stepEvents.length
+    let event = this.eventPool[index]
+    if (!event) this.eventPool.push((event = { a, b, started, trigger }))
+    else {
+      event.a = a
+      event.b = b
+      event.started = started
+      event.trigger = trigger
+    }
+    this.stepEvents.push(event)
+  }
+
+  // --- characters --------------------------------------------------------------------
+
+  addCharacter(entity: Entity, options: CharacterOptions = {}): Character {
+    const body = entity.body as BodyImpl | null
+    if (!body || !body.collider) {
+      throw new Error(
+        `physics.addCharacter: entity "${entity.name}" has no collider. Give it a collider component (e.g. "collider": { "shape": "capsule", "size": [0.5, 1.8, 0.5] }) and a kinematic body.`,
+      )
+    }
+    if (body.kind === 'dynamic') {
+      throw new Error(`physics.addCharacter: entity "${entity.name}" has a dynamic body. Characters need "body": { "kind": "kinematic" }.`)
+    }
+    if (body.collider.trigger) throw new Error(`physics.addCharacter: entity "${entity.name}" has a trigger collider; characters need a solid one.`)
+    if (body.kind === 'static') body.kind = 'kinematic'
+    if (!body.character) {
+      const raw = this.world.createCharacterController(CHARACTER_OFFSET)
+      raw.setUp({ x: 0, y: 1, z: 0 })
+      body.character = new CharacterImpl(this, body, raw)
+    }
+    body.character.configure(options)
+    this.syncCharacterStart(body, true)
+    return body.character
+  }
+
+  /**
+   * Rapier's character controller cannot recover when it starts touching or
+   * inside geometry, so a character placed (or teleported) into the ground is
+   * lifted until it is free; gravity and ground snapping put it back down.
+   */
+  private depenetrate(body: BodyImpl): void {
+    const collider = body.collider?.raw
+    if (!collider) return
+    const shape = collider.shape
+    const rotation = collider.rotation()
+    const base = collider.translation()
+    const STEP = 0.025
+    const MAX_STEPS = 60
+    let k = 0
+    for (; k < MAX_STEPS; k++) {
+      const position = { x: base.x, y: base.y + k * STEP, z: base.z }
+      const hit = this.world.intersectionWithShape(position, rotation, shape, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, collider, body.raw)
+      if (!hit) break
+    }
+    if (k === MAX_STEPS) return
+    const lift = k * STEP + CHARACTER_OFFSET * 2
+    this.moveCharacterBy(body, { x: 0, y: lift, z: 0 })
+    const object = body.entity.object3D
+    object.updateWorldMatrix(true, false)
+    object.matrixWorld.decompose(_pos, _quat, _scale)
+    body.raw.setTranslation(_pos, true)
+    body.raw.setNextKinematicTranslation(_pos)
+    this.world.propagateModifiedBodyPositionsToColliders()
+    body.syncedWorldPosition.copy(_pos)
+    body.syncedPosition.copy(object.position)
+  }
+
+  /** Puts the character's collider where its entity is before computing a move (game code may have moved it). */
+  syncCharacterStart(body: BodyImpl, force = false): void {
+    const object = body.entity.object3D
+    object.updateWorldMatrix(true, false)
+    object.matrixWorld.decompose(_pos, _quat, _scale)
+    const t = body.raw.translation()
+    if (force || Math.abs(t.x - _pos.x) + Math.abs(t.y - _pos.y) + Math.abs(t.z - _pos.z) > 1e-6) {
+      body.raw.setTranslation(_pos, true)
+      body.raw.setRotation(_quat, true)
+      this.world.propagateModifiedBodyPositionsToColliders()
+      this.depenetrate(body)
+    }
+  }
+
+  /** Moves a character entity by a world-space displacement. */
+  moveCharacterBy(body: BodyImpl, delta: { x: number; y: number; z: number }): void {
+    const object = body.entity.object3D
+    const parent = object.parent
+    if (parent && !isIdentityRoot(parent)) {
+      object.getWorldPosition(_pos)
+      _pos.x += delta.x
+      _pos.y += delta.y
+      _pos.z += delta.z
+      object.position.copy(parent.worldToLocal(_pos))
+    } else {
+      object.position.x += delta.x
+      object.position.y += delta.y
+      object.position.z += delta.z
+    }
+  }
+
+  // --- queries -----------------------------------------------------------------------
+
+  private filterFor(options: QueryOptions | undefined): {
+    flags: RAPIER.QueryFilterFlags | undefined
+    predicate: (collider: RAPIER.Collider) => boolean
+  } {
+    const exclude = options?.exclude
+    const excluded = exclude === undefined ? null : Array.isArray(exclude) ? (exclude as readonly Entity[]) : [exclude as Entity]
+    const predicate = (collider: RAPIER.Collider) => {
+      const body = this.byCollider.get(collider.handle)
+      if (!body || body.entity.destroyed) return false
+      return excluded === null || !excluded.includes(body.entity.api)
+    }
+    return { flags: options?.includeTriggers ? undefined : RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, predicate }
+  }
+
+  raycast(origin: Vector3, direction: Vector3, maxDistance = 1000, options?: QueryOptions): RaycastHit | null {
+    const length = direction.length()
+    if (!(length > 0)) throw new RangeError('physics.raycast(origin, direction): direction must not be zero.')
+    const dir = { x: direction.x / length, y: direction.y / length, z: direction.z / length }
+    const ray = new RAPIER.Ray({ x: origin.x, y: origin.y, z: origin.z }, dir)
+    const { flags, predicate } = this.filterFor(options)
+    const hit = this.world.castRayAndGetNormal(ray, maxDistance, true, flags, undefined, undefined, undefined, predicate)
+    if (!hit) return null
+    const body = this.byCollider.get(hit.collider.handle)
+    if (!body) return null
+    const distance = hit.timeOfImpact
+    return {
+      entity: body.entity.api,
+      distance,
+      point: new Vector3(origin.x + dir.x * distance, origin.y + dir.y * distance, origin.z + dir.z * distance),
+      normal: new Vector3(hit.normal.x, hit.normal.y, hit.normal.z),
+    }
+  }
+
+  private overlap(shape: RAPIER.Shape, center: Vector3, rotation: Quaternion | undefined, options?: QueryOptions): Entity[] {
+    const { flags, predicate } = this.filterFor(options)
+    const found = new Set<Entity>()
+    const rot = rotation ? { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w } : { x: 0, y: 0, z: 0, w: 1 }
+    this.world.intersectionsWithShape(
+      { x: center.x, y: center.y, z: center.z },
+      rot,
+      shape,
+      (collider) => {
+        const body = this.byCollider.get(collider.handle)
+        if (body) found.add(body.entity.api)
+        return true
+      },
+      flags,
+      undefined,
+      undefined,
+      undefined,
+      predicate,
+    )
+    return [...found]
+  }
+
+  overlapSphere(center: Vector3, radius: number, options?: QueryOptions): Entity[] {
+    if (!(radius > 0)) throw new RangeError(`physics.overlapSphere(center, radius): radius must be positive (got ${String(radius)}).`)
+    return this.overlap(new RAPIER.Ball(radius), center, undefined, options)
+  }
+
+  overlapBox(center: Vector3, size: Vector3, rotation?: Quaternion, options?: QueryOptions): Entity[] {
+    return this.overlap(
+      new RAPIER.Cuboid(Math.max(1e-4, Math.abs(size.x) / 2), Math.max(1e-4, Math.abs(size.y) / 2), Math.max(1e-4, Math.abs(size.z) / 2)),
+      center,
+      rotation,
+      options,
+    )
+  }
+
+  dispose(): void {
+    this.bodies.clear()
+    this.byCollider.clear()
+    this.teleports.clear()
+    this.events.free()
+    this.world.free()
+  }
+}
+
+function nearlyEqualVec(a: Vector3, b: Vector3): boolean {
+  return Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6 && Math.abs(a.z - b.z) < 1e-6
+}
+
+function colliderDesc(plan: ColliderPlan): RAPIER.ColliderDesc | null {
+  const s = plan.shape
+  switch (s.kind) {
+    case 'cuboid':
+      return RAPIER.ColliderDesc.cuboid(s.hx, s.hy, s.hz)
+    case 'ball':
+      return RAPIER.ColliderDesc.ball(s.radius)
+    case 'capsule':
+      return RAPIER.ColliderDesc.capsule(s.halfHeight, s.radius)
+    case 'cylinder':
+      return RAPIER.ColliderDesc.cylinder(s.halfHeight, s.radius)
+    case 'cone':
+      return RAPIER.ColliderDesc.cone(s.halfHeight, s.radius)
+    case 'hull':
+      return RAPIER.ColliderDesc.convexHull(s.points)
+    case 'trimesh':
+      return RAPIER.ColliderDesc.trimesh(s.vertices, s.indices)
+  }
+}

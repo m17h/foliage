@@ -1,0 +1,185 @@
+/**
+ * Play mode contracts: how the project's game code is built, how the running
+ * game (an isolated page) talks to the editor that hosts it, and what the
+ * editor records about a play session.
+ *
+ * The game page is served from its own origin and has no access to the
+ * editor or to engine IPC. Everything it sends is untrusted project output.
+ *
+ *   age-game://game/index.html?mode=play&scene=<path>   the game page
+ *   age-game://game/game.js                             bundle: engine runtime + project code
+ *   age-game://game/project/<relative path>             files of the open project (read only)
+ */
+import type { BehaviorInfo } from './behavior'
+import type { Vec3 } from './scene'
+
+export const GAME_SCHEME = 'age-game'
+export const GAME_ORIGIN = `${GAME_SCHEME}://game`
+/** Folder (project-relative) whose modules define the project's behaviors. */
+export const BEHAVIORS_DIR = 'behaviors'
+/** Optional project entry module, run once before the first scene loads. */
+export const GAME_ENTRY_FILES = ['game.ts', 'game.js'] as const
+
+export type GameMode =
+  /** Run the game. */
+  | 'play'
+  /** Only evaluate the project's code and report its behaviors; used by the editor to list them. */
+  | 'inspect'
+
+// --- build ------------------------------------------------------------------
+
+export interface BuildMessage {
+  text: string
+  /** Project-relative file, when the problem is in project code. */
+  file?: string
+  /** 1-based. */
+  line?: number
+  /** 1-based. */
+  column?: number
+  /** The offending source line. */
+  lineText?: string
+}
+
+export interface BuildResult {
+  /** Increases with every build; used to tell builds apart and bust caches. */
+  id: number
+  ok: boolean
+  errors: BuildMessage[]
+  warnings: BuildMessage[]
+  durationMs: number
+  /** Project-relative behavior modules included in the bundle. */
+  behaviorFiles: string[]
+}
+
+// --- boot -------------------------------------------------------------------
+
+/**
+ * Passed by the generated bundle entry to the runtime's `boot()`. The mode
+ * and start scene come from the page URL (`mode`, `scene` query parameters);
+ * `scene` falls back to `mainScene`.
+ */
+export interface GameBootOptions {
+  projectName: string
+  /** Project-relative path of the project's main scene. */
+  mainScene: string
+  /** Every module under `behaviors/`, already evaluated. */
+  modules: { path: string; exports: Record<string, unknown> }[]
+  /** Exports of the optional project entry module (`game.ts`). */
+  entry: Record<string, unknown> | null
+}
+
+// --- game -> editor ---------------------------------------------------------
+
+export type LogLevel = 'debug' | 'log' | 'info' | 'warn' | 'error'
+
+/** Where in the game an error happened, when the runtime knows. */
+export interface ErrorOrigin {
+  behavior?: string
+  /** Lifecycle hook that threw, e.g. "update". */
+  hook?: string
+  entityId?: string
+  entityName?: string
+}
+
+export interface GameStats {
+  fps: number
+  /** Average time spent per frame in game code and rendering, in milliseconds. */
+  frameMs: number
+  entities: number
+  bodies: number
+}
+
+export interface SnapshotEntity {
+  id: string
+  name: string
+  enabled: boolean
+  /** World position. */
+  position: Vec3
+  /** World rotation as XYZ Euler angles in degrees. */
+  rotation: Vec3
+  /** Linear velocity, for entities with a physics body. */
+  velocity?: Vec3
+  behaviors: string[]
+}
+
+/** State of the running game, for checking what actually happened without looking at pixels. */
+export interface GameSnapshot {
+  scene: string
+  /** Seconds of game time since the scene started. */
+  time: number
+  frame: number
+  paused: boolean
+  /** At most `SNAPSHOT_ENTITY_LIMIT` entities; `truncated` says whether more exist. */
+  entities: SnapshotEntity[]
+  truncated: boolean
+}
+export const SNAPSHOT_ENTITY_LIMIT = 200
+
+export type GameMessage =
+  /** Project code was evaluated. Sent once in every mode; in inspect mode nothing follows. */
+  | { type: 'ready'; mode: GameMode; behaviors: BehaviorInfo[] }
+  /** A scene finished loading and the game loop is running. Sent again after every scene change. */
+  | { type: 'started'; scene: string }
+  /** `console.*` output from game code. */
+  | { type: 'log'; level: LogLevel; text: string; stack?: string }
+  /**
+   * An uncaught error. When it came from a behavior hook the runtime stops
+   * calling that behavior on that entity and reports the error once.
+   * `fatal` means the game could not start or cannot continue.
+   */
+  | { type: 'error'; message: string; stack?: string; origin?: ErrorOrigin; fatal?: boolean }
+  /** About twice a second while playing. */
+  | { type: 'stats'; stats: GameStats }
+  | { type: 'snapshot'; requestId: number; snapshot: GameSnapshot }
+  | { type: 'pointer-lock'; locked: boolean }
+
+// --- editor -> game ---------------------------------------------------------
+
+/** Input injected by the editor (used by agents to play-test). Codes are `KeyboardEvent.code` or "Mouse0".."Mouse2". */
+export type SyntheticInput =
+  | { kind: 'key'; code: string; down: boolean }
+  /** Relative look/mouse movement in pixels. */
+  | { kind: 'look'; dx: number; dy: number }
+  /** Releases every key and button held through synthetic input. */
+  | { kind: 'release-all' }
+
+export type HostMessage =
+  | { type: 'pause' }
+  | { type: 'resume' }
+  /** While paused: advance the game by one fixed step. */
+  | { type: 'step' }
+  /**
+   * The user changed a behavior's parameters in the editor while playing.
+   * `params` is the full stored override map for that behavior on that
+   * entity; the running behavior's `params` object updates in place.
+   */
+  | { type: 'set-params'; entityId: string; behavior: string; params: Record<string, unknown> }
+  | { type: 'input'; events: SyntheticInput[] }
+  | { type: 'snapshot'; requestId: number }
+
+/** Envelope for `postMessage` in both directions, so unrelated messages are ignored. */
+export interface GameEnvelope<M> {
+  channel: 'age-game'
+  message: M
+}
+export const GAME_CHANNEL = 'age-game'
+
+// --- editor-side session state -----------------------------------------------
+
+export type PlayStatus = 'stopped' | 'starting' | 'playing' | 'paused'
+
+export interface ConsoleEntry {
+  id: number
+  /** Epoch milliseconds. */
+  time: number
+  level: LogLevel
+  /** `game`: output of game code. `build`: compile errors. `engine`: messages from the editor itself. */
+  source: 'game' | 'build' | 'engine'
+  text: string
+  stack?: string
+  /** Position in project code, when known. */
+  location?: { file: string; line?: number; column?: number }
+  origin?: ErrorOrigin
+  /** How many times this identical entry repeated in a row. */
+  count: number
+}

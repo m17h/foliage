@@ -3,6 +3,13 @@
  * panel headers of the neighboring columns and leaves the viewport itself
  * (and its orientation gizmo) unobstructed. Labels collapse to icons as the
  * viewport gets narrower (container queries).
+ *
+ * Play controls sit in the middle when the toolbar is wide enough for both
+ * them and the editing tools, otherwise just before undo / redo (the
+ * position depends only on width, never on play state, so nothing jumps
+ * when the game starts). While the game runs, the editing tools on
+ * the left (which act on the covered editor viewport) give way to the play
+ * session status; undo / redo stay, because the scene can still be edited.
  */
 import {
   Box,
@@ -53,8 +60,10 @@ import {
 import { cn } from '@/lib/cn'
 import { presetLabel, type EntityPreset } from '@shared/scene-ops'
 import { useEditorStore, type TransformTool } from '@/store/editor'
+import { usePlayStore } from '@/store/play'
 import { sceneStore, selectCanRedo, selectCanUndo, useSceneStore } from '@/store/scene'
 import { frameSelection, getCommand, shortcutOf, type CommandId } from './commands'
+import { PlayControls, PlaySessionStatus } from './PlayControls'
 
 function Divider() {
   return <div className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden />
@@ -347,13 +356,9 @@ function HistoryButtons() {
   )
 }
 
-export function ViewportToolbar() {
+function EditingTools() {
   return (
-    <div
-      role="toolbar"
-      aria-label="Viewport"
-      className="@container flex h-8 shrink-0 items-center gap-1 overflow-hidden border-b border-line bg-panel px-1.5 whitespace-nowrap"
-    >
+    <>
       <AddMenu />
       <Divider />
       <ToolPicker />
@@ -368,9 +373,36 @@ export function ViewportToolbar() {
         shortcut={shortcutOf('view.frameSelection')}
         onClick={frameSelection}
       />
-      <div className="ml-auto flex shrink-0 items-center">
-        <HistoryButtons />
+    </>
+  )
+}
+
+export function ViewportToolbar() {
+  const status = usePlayStore((s) => s.status)
+  const playing = status !== 'stopped'
+  return (
+    <div
+      role="toolbar"
+      aria-label="Viewport"
+      data-play={status}
+      className={cn(
+        '@container relative flex h-8 shrink-0 items-center gap-1 border-b px-1.5 whitespace-nowrap',
+        'transition-colors duration-200 ease-out',
+        !playing
+          ? 'border-line bg-panel'
+          : status === 'paused'
+            ? 'border-b-[color-mix(in_srgb,var(--color-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-warning)_5%,var(--color-panel))]'
+            : 'border-b-accent-line bg-[color-mix(in_srgb,var(--color-accent)_7%,var(--color-panel))]',
+      )}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">{playing ? <PlaySessionStatus /> : <EditingTools />}</div>
+      <div className="flex shrink-0 items-center @min-[1040px]:absolute @min-[1040px]:left-1/2 @min-[1040px]:-translate-x-1/2">
+        <PlayControls />
       </div>
+      <div className="hidden shrink-0 items-center @min-[440px]:flex @min-[1040px]:hidden">
+        <Divider />
+      </div>
+      <HistoryButtons />
     </div>
   )
 }

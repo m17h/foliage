@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Copy, ExternalLink, FolderOpen, FolderTree as FolderTreeIcon, LayoutGrid, List, Play, RefreshCw, SearchX } from 'lucide-react'
-import type { MouseEvent } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import type { FileNode } from '@shared/project'
 import {
   Button,
@@ -53,7 +53,8 @@ async function reveal(path: string) {
   }
 }
 
-export function AssetsPanel() {
+/** `tabs`: the bottom dock's tab strip, shown in place of the panel title. */
+export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   const project = useProjectStore((s) => s.project)
   const files = useProjectStore((s) => s.files)
   const openScene = useProjectStore((s) => s.openScene)
@@ -157,7 +158,7 @@ export function AssetsPanel() {
   if (!project) {
     return (
       <Panel aria-label="Assets">
-        <PanelHeader title="Assets" icon={FolderTreeIcon} />
+        <PanelHeader title="Assets" icon={FolderTreeIcon} tabs={tabs} />
         <EmptyState icon={FolderOpen} title="No project open" description="Open or create a project to browse its files." />
       </Panel>
     )
@@ -212,6 +213,7 @@ export function AssetsPanel() {
       <PanelHeader
         title="Assets"
         icon={FolderTreeIcon}
+        tabs={tabs}
         className="gap-3"
         actions={
           <>

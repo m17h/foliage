@@ -47,6 +47,17 @@ describe('untrusted Engine RPC', () => {
     ['scene.describe', []],
     ['scene.describe', null],
     ['constructor', {}],
+    ['game.check', {}],
+    ['game.capture', {}],
+    ['game.play', { waitMs: -1 }],
+    ['game.play', { scene: 5 }],
+    ['game.state', { consoleLimit: 201 }],
+    ['game.state', { extra: true }],
+    ['game.input', { steps: [] }],
+    ['game.input', { steps: [{ keys: ['notacode'], ms: 10 }] }],
+    ['game.input', { steps: [{ ms: 5000 }, { ms: 5000 }, { ms: 5000 }, { ms: 1 }] }],
+    ['game.input', { steps: [{ look: { dx: Infinity, dy: 0 }, ms: 10 }] }],
+    ['game.viewRect', { x: 1 }],
     ['__proto__', {}],
   ])('rejects malformed params for %s without editing', async (method, params) => {
     const doc = sceneStore.getState().doc
@@ -103,5 +114,14 @@ describe('partial RPC updates', () => {
     const current = sceneStore.getState().doc
     await call('scene.setEnvironment', { environment: {} })
     expect(sceneStore.getState().doc).toBe(current)
+  })
+})
+
+describe('play mode RPC', () => {
+  it('reports clear errors when the game is not running', async () => {
+    expect(await call('game.viewRect', {})).toEqual({ id: expect.any(Number), ok: false, error: 'The game is not running. Start it with play_game first.' })
+    expect(await call('game.input', { steps: [{ ms: 10 }] })).toMatchObject({ ok: false, error: expect.stringContaining('play_game') })
+    expect(await call('game.stop', {})).toMatchObject({ ok: true, result: { status: 'stopped', wasRunning: false } })
+    expect(await call('game.state', { entities: false })).toMatchObject({ ok: true, result: { status: 'stopped', snapshot: null, console: [] } })
   })
 })

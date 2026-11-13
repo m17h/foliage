@@ -6,6 +6,8 @@ export default defineConfig({
     alias: {
       '@shared': resolve('src/shared'),
       '@': resolve('src/renderer/src'),
+      '@runtime': resolve('src/runtime'),
+      engine: resolve('src/runtime/index.ts'),
     },
   },
   test: {

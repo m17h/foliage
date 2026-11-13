@@ -1,16 +1,18 @@
 /**
- * Inspector panel: properties of the selection (transform, built-in and
- * custom components, add component), or scene settings when nothing is
- * selected. Every section subscribes to its own slice of the selected
+ * Inspector panel: properties of the selection (transform, behavior cards,
+ * built-in components, custom components, add behavior / component),
+ * or scene settings when nothing is selected. Every section subscribes to its own slice of the selected
  * entities, so scrubbing one value re-renders only that section.
  */
 import { FolderOpen, SlidersHorizontal } from 'lucide-react'
-import { BUILTIN_COMPONENT_KEYS } from '@shared/scene'
+import { BEHAVIORS_KEY, BUILTIN_COMPONENT_KEYS } from '@shared/scene'
 import type { BuiltinComponentKey, SceneDoc } from '@shared/scene'
 import { EmptyState, Panel, PanelBody, PanelHeader } from '@/components/ui'
 import { useProjectStore } from '@/store/project'
 import { useSceneStore } from '@/store/scene'
 import { AddComponent } from './AddComponent'
+import { BehaviorCard } from './BehaviorCard'
+import { behaviorLayout } from './behavior-model'
 import { BuiltinSection } from './BuiltinSection'
 import { CustomSection } from './CustomSection'
 import { entityById } from './edit'
@@ -24,20 +26,32 @@ const NARROW_LABELS = '@max-[300px]:[--field-label-width:72px]'
 
 /**
  * Component keys shared by every selected entity (built-ins first, then custom
- * keys in the primary's order), plus how many keys only some entities have.
+ * keys in the primary's order), plus how many keys only some entities have,
+ * and the same for behaviors (shown as cards, never as a raw component).
  * Encoded as a string so the selector result is a stable primitive.
  */
 function componentLayout(doc: SceneDoc | null, selection: readonly string[]): string {
   const entities = selection.map((id) => entityById(doc, id)).filter((e) => e !== undefined)
   const primary = entities[entities.length - 1]
   if (!primary) return ''
-  const keySets = entities.map((e) => new Set(Object.keys(e.components)))
+  const keySets = entities.map((e) => new Set(Object.keys(e.components).filter((k) => k !== BEHAVIORS_KEY)))
   const all = new Set(keySets.flatMap((s) => [...s]))
   const shared = [...all].filter((k) => keySets.every((s) => s.has(k)))
   const builtins = BUILTIN_COMPONENT_KEYS.filter((k) => shared.includes(k))
   const primaryOrder = Object.keys(primary.components)
   const custom = primaryOrder.filter((k) => !BUILTIN.includes(k) && shared.includes(k))
-  return JSON.stringify([builtins, custom, all.size - shared.length])
+  const behaviors = behaviorLayout(entities.map((e) => e.components.behaviors))
+  return JSON.stringify([builtins, custom, all.size - shared.length, behaviors.shared, behaviors.unshared])
+}
+
+function hiddenNote(components: number, behaviors: number): string | null {
+  if (!components && !behaviors) return null
+  const parts = [
+    behaviors ? (behaviors === 1 ? '1 behavior' : `${behaviors} behaviors`) : null,
+    components ? (components === 1 ? '1 component' : `${components} components`) : null,
+  ].filter(Boolean)
+  const one = components + behaviors === 1
+  return `${parts.join(' and ')} ${one ? 'is' : 'are'} not shared by all selected entities and ${one ? 'is' : 'are'} hidden.`
 }
 
 export function InspectorPanel() {
@@ -74,7 +88,14 @@ export function InspectorPanel() {
     )
   }
 
-  const [builtins, custom, hidden] = JSON.parse(layout) as [BuiltinComponentKey[], string[], number]
+  const [builtins, custom, hidden, behaviors, hiddenBehaviors] = JSON.parse(layout) as [
+    BuiltinComponentKey[],
+    string[],
+    number,
+    string[],
+    number,
+  ]
+  const note = hiddenNote(hidden, hiddenBehaviors)
 
   return (
     <Panel aria-label="Inspector" className="@container">
@@ -82,18 +103,17 @@ export function InspectorPanel() {
       <EntityHeader ids={selection} />
       <PanelBody className={NARROW_LABELS}>
         <TransformSection ids={selection} />
+        {/* Behaviors (game mechanics) first: they are what users tune most. */}
+        {behaviors.map((name, index) => (
+          <BehaviorCard key={name} name={name} ids={selection} index={index} count={behaviors.length} />
+        ))}
         {builtins.map((key) => (
           <BuiltinSection key={key} componentKey={key} ids={selection} />
         ))}
         {custom.map((key) => (
           <CustomSection key={key} componentKey={key} ids={selection} />
         ))}
-        {hidden > 0 ? (
-          <p className="border-b border-line px-3 py-2 text-xs text-fg-subtle">
-            {hidden === 1 ? '1 component is' : `${hidden} components are`} not shared by all selected entities and
-            {hidden === 1 ? ' is' : ' are'} hidden.
-          </p>
-        ) : null}
+        {note ? <p className="border-b border-line px-3 py-2 text-xs text-fg-subtle">{note}</p> : null}
         <AddComponent ids={selection} />
       </PanelBody>
     </Panel>

@@ -22,4 +22,28 @@ describe('engine MCP tools', () => {
     expect(z.object(engineSchemas.set_environment).parse({ environment: { background: '#123456' } })).toEqual({ environment: { background: '#123456' } })
     expect(z.object(engineSchemas.capture_viewport).safeParse({ maxSize: -1 }).success).toBe(false)
   })
+  it('returns game screenshots as images and validates play-mode inputs', async () => {
+    const invoke = vi.fn().mockResolvedValue({ base64: 'jpg', mimeType: 'image/jpeg', width: 2, height: 2 }) as unknown as EngineInvoker
+    expect(await engineToolCall(invoke, 'game.capture', {})).toEqual({ content: [{ type: 'image', data: 'jpg', mimeType: 'image/jpeg' }] })
+    const fail = vi.fn().mockRejectedValue(new Error('The game is not running. Start it with play_game first.')) as unknown as EngineInvoker
+    expect(await engineToolCall(fail, 'game.capture', {})).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('play_game') }] })
+
+    const input = z.object(engineSchemas.send_game_input)
+    expect(input.safeParse({ steps: [{ keys: ['KeyW', 'Space', 'Mouse0', 'ShiftLeft'], ms: 500 }, { look: { dx: 40, dy: -10 }, ms: 200 }, { ms: 100 }] }).success).toBe(true)
+    expect(input.safeParse({ steps: [] }).success).toBe(false)
+    expect(input.safeParse({ steps: [{ keys: ['w'], ms: 100 }] }).success).toBe(false)
+    expect(input.safeParse({ steps: [{ keys: ['Mouse3'], ms: 100 }] }).success).toBe(false)
+    expect(input.safeParse({ steps: [{ ms: 6000 }] }).success).toBe(false)
+    expect(input.safeParse({ steps: [{ ms: 100, extra: 1 }] }).success).toBe(false)
+    expect(z.object(engineSchemas.play_game).safeParse({ scene: 'scenes/main.scene.json', restart: false, waitMs: 500 }).success).toBe(true)
+    expect(z.object(engineSchemas.play_game).safeParse({ waitMs: 60_000 }).success).toBe(false)
+    expect(z.object(engineSchemas.get_game_state).safeParse({ consoleLimit: 500 }).success).toBe(false)
+  })
+  it('forwards play-mode tools to their engine methods', async () => {
+    const invoke = vi.fn().mockResolvedValue({ status: 'playing' }) as unknown as EngineInvoker
+    for (const [method, params] of [['game.check', {}], ['game.listBehaviors', {}], ['game.play', { restart: true }], ['game.stop', {}], ['game.state', { consoleLimit: 5 }], ['game.input', { steps: [{ ms: 10 }] }]] as const) {
+      expect(await engineToolCall(invoke, method, params as never)).toEqual({ content: [{ type: 'text', text: '{"status":"playing"}' }] })
+      expect(invoke).toHaveBeenLastCalledWith(method, params)
+    }
+  })
 })

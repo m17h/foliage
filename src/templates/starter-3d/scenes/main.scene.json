@@ -1,0 +1,173 @@
+{
+  "format": "agentic.scene",
+  "version": 1,
+  "name": "Main",
+  "environment": { "background": "#15171c", "ambientColor": "#ffffff", "ambientIntensity": 0.35 },
+  "entities": [
+    {
+      "id": "main-camera",
+      "name": "Main Camera",
+      "transform": { "position": [0, 4, 9], "rotation": [-18, 0, 0] },
+      "components": {
+        "camera": { "projection": "perspective", "fov": 60, "near": 0.1, "far": 500 },
+        "behaviors": { "FollowCamera": { "target": "player" } }
+      }
+    },
+    {
+      "id": "sun",
+      "name": "Sun",
+      "transform": { "position": [4, 8, 4], "rotation": [-50, 30, 0] },
+      "components": { "light": { "kind": "directional", "intensity": 1.5, "castShadow": true } }
+    },
+    {
+      "id": "ground",
+      "name": "Ground",
+      "transform": { "scale": [30, 1, 30] },
+      "components": {
+        "mesh": { "shape": "plane", "color": "#3a3f4a", "roughness": 0.9, "castShadow": false },
+        "collider": {}
+      }
+    },
+    {
+      "id": "player",
+      "name": "Player",
+      "transform": { "position": [0, 0.8, 3], "scale": [1.2, 1.6, 1.2] },
+      "components": {
+        "mesh": { "shape": "capsule", "color": "#ff7a59", "roughness": 0.5 },
+        "body": { "kind": "kinematic" },
+        "collider": {},
+        "tags": ["player"],
+        "behaviors": { "PlayerController": {} }
+      }
+    },
+    {
+      "id": "player-visor",
+      "name": "Visor",
+      "parent": "player",
+      "transform": { "position": [0, 0.2, -0.23], "scale": [0.35, 0.07, 0.12] },
+      "components": { "mesh": { "shape": "box", "color": "#1d2230", "roughness": 0.3 } }
+    },
+    {
+      "id": "cube",
+      "name": "Cube",
+      "transform": { "position": [2.5, 0.5, -1], "rotation": [0, 30, 0] },
+      "components": {
+        "mesh": { "shape": "box", "color": "#6e7bff", "metalness": 0.1, "roughness": 0.45 },
+        "body": { "mass": 4 },
+        "collider": {}
+      }
+    },
+    {
+      "id": "crate-1",
+      "name": "Crate",
+      "transform": { "position": [-2.5, 0.4, -1.5], "rotation": [0, -15, 0], "scale": [0.8, 0.8, 0.8] },
+      "components": {
+        "mesh": { "shape": "box", "color": "#c98b4a", "roughness": 0.8 },
+        "body": { "mass": 2 },
+        "collider": {}
+      }
+    },
+    {
+      "id": "crate-2",
+      "name": "Crate 2",
+      "transform": { "position": [-2.4, 1.2, -1.45], "rotation": [0, 10, 0], "scale": [0.8, 0.8, 0.8] },
+      "components": {
+        "mesh": { "shape": "box", "color": "#b5773c", "roughness": 0.8 },
+        "body": { "mass": 2 },
+        "collider": {}
+      }
+    },
+    {
+      "id": "crate-3",
+      "name": "Crate 3",
+      "transform": { "position": [-3.4, 0.4, -0.6], "rotation": [0, 40, 0], "scale": [0.8, 0.8, 0.8] },
+      "components": {
+        "mesh": { "shape": "box", "color": "#d99a5b", "roughness": 0.8 },
+        "body": { "mass": 2 },
+        "collider": {}
+      }
+    },
+    {
+      "id": "platform",
+      "name": "Platform",
+      "transform": { "position": [6, 0.5, -6], "scale": [4, 1, 4] },
+      "components": {
+        "mesh": { "shape": "box", "color": "#4a5163", "roughness": 0.85 },
+        "collider": {}
+      }
+    },
+    {
+      "id": "ramp",
+      "name": "Ramp",
+      "transform": { "position": [2.7, 0.42, -6], "rotation": [0, 0, 20], "scale": [3.1, 0.2, 2] },
+      "components": {
+        "mesh": { "shape": "box", "color": "#566075", "roughness": 0.85 },
+        "collider": {}
+      }
+    },
+    {
+      "id": "game",
+      "name": "Game",
+      "components": { "behaviors": { "ScoreDisplay": {} } }
+    },
+    {
+      "id": "rings",
+      "name": "Rings"
+    },
+    {
+      "id": "ring-1",
+      "name": "Ring",
+      "parent": "rings",
+      "transform": { "position": [0, 1, -3.5], "rotation": [90, 0, 0], "scale": [0.7, 0.7, 0.7] },
+      "components": {
+        "mesh": { "shape": "torus", "color": "#ffc23d", "metalness": 0.6, "roughness": 0.3 },
+        "collider": { "shape": "sphere", "size": [1.4, 1.4, 1.4], "trigger": true },
+        "behaviors": { "Collectible": {} }
+      }
+    },
+    {
+      "id": "ring-2",
+      "name": "Ring 2",
+      "parent": "rings",
+      "transform": { "position": [-4.5, 1, 2], "rotation": [90, 0, 0], "scale": [0.7, 0.7, 0.7] },
+      "components": {
+        "mesh": { "shape": "torus", "color": "#ffc23d", "metalness": 0.6, "roughness": 0.3 },
+        "collider": { "shape": "sphere", "size": [1.4, 1.4, 1.4], "trigger": true },
+        "behaviors": { "Collectible": {} }
+      }
+    },
+    {
+      "id": "ring-3",
+      "name": "Ring 3",
+      "parent": "rings",
+      "transform": { "position": [4.5, 1, 3], "rotation": [90, 0, 0], "scale": [0.7, 0.7, 0.7] },
+      "components": {
+        "mesh": { "shape": "torus", "color": "#ffc23d", "metalness": 0.6, "roughness": 0.3 },
+        "collider": { "shape": "sphere", "size": [1.4, 1.4, 1.4], "trigger": true },
+        "behaviors": { "Collectible": {} }
+      }
+    },
+    {
+      "id": "ring-4",
+      "name": "Ring 4",
+      "parent": "rings",
+      "transform": { "position": [6, 2, -6], "rotation": [90, 0, 0], "scale": [0.7, 0.7, 0.7] },
+      "components": {
+        "mesh": { "shape": "torus", "color": "#ffc23d", "metalness": 0.6, "roughness": 0.3 },
+        "collider": { "shape": "sphere", "size": [1.4, 1.4, 1.4], "trigger": true },
+        "behaviors": { "Collectible": { "points": 5, "glowColor": "#7df0ff" } }
+      }
+    },
+    {
+      "id": "ring-5",
+      "name": "Ring 5",
+      "parent": "rings",
+      "transform": { "position": [-6, 1, -5], "rotation": [90, 0, 0], "scale": [0.7, 0.7, 0.7] },
+      "components": {
+        "mesh": { "shape": "torus", "color": "#ffc23d", "metalness": 0.6, "roughness": 0.3 },
+        "collider": { "shape": "sphere", "size": [1.4, 1.4, 1.4], "trigger": true },
+        "behaviors": { "Collectible": {} }
+      }
+    }
+  ]
+}

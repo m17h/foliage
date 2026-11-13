@@ -6,8 +6,10 @@
     "jsx": "react-jsx",
     "paths": {
       "@shared/*": ["./src/shared/*"],
+      "@runtime/*": ["./src/runtime/*"],
+      "engine": ["./src/runtime/index.ts"],
       "@/*": ["./src/renderer/src/*"]
     }
   },
-  "include": ["src/renderer/src/**/*", "src/shared/**/*"]
+  "include": ["src/renderer/src/**/*", "src/runtime/**/*", "src/templates/**/*", "src/shared/**/*"]
 }

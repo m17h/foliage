@@ -1,0 +1,105 @@
+/**
+ * One place that knows every project file kind the editor reads and checks a
+ * file's text the way the editor will. The agent host runs it after the
+ * agent writes or edits a file (a PostToolUse hook), so a wrong file is
+ * answered right where the agent reads its own tool results, naming the file,
+ * the field and what is allowed, instead of only showing in the editor.
+ */
+import { parseScene, SCENE_FILE_SUFFIX } from './scene'
+import { parseSliders, SLIDERS_FILE } from './sliders/format'
+import { MATERIAL_FILE_SUFFIX, parseMaterialFile } from './material'
+import { EFFECT_FILE_SUFFIX, parseEffect } from './effects/format'
+import { OBJECT_FILE_SUFFIX, parseObject } from './objects/format'
+import { parseTerrainDoc, TERRAIN_FILE_SUFFIX } from './terrain/format'
+import { parseSpriteSheet } from './sprite'
+import { parseRig, parseRigAnims, RIG_ANIMS_SUFFIX, RIG_FILE_SUFFIX } from './rig/format'
+import { BOARD_SUFFIX, parseBoard } from './board'
+import { CONTROLS_FILE, parseControls } from './controls'
+import { ANIMATOR_SUFFIX, parseAnimatorFile } from './animator/format'
+import { MOTION_SIDECAR_SUFFIX, parseSidecar } from './motion/format'
+import { parsePixelDoc, PIXEL_FILE_SUFFIX } from './pixel/format'
+import { BAKE_FILE_SUFFIX, parseBakeRecipe } from './bake/recipe'
+import { parseSound, SOUND_FILE_SUFFIX } from './sound/format'
+
+type Result = { ok: boolean; error?: string; warnings?: string[] }
+
+interface Kind {
+  name: string
+  /** Matches a project-relative path (forward slashes, any case). */
+  test(path: string): boolean
+  parse(text: string): Result
+  /** Where to read about it. */
+  topic?: string
+}
+
+const suffix = (s: string) => (path: string) => path.toLowerCase().endsWith(s)
+const rootFile = (name: string) => (path: string) => path.toLowerCase() === name
+
+const KINDS: Kind[] = [
+  { name: 'scene', test: suffix(SCENE_FILE_SUFFIX), parse: parseScene },
+  { name: 'sliders file', test: rootFile(SLIDERS_FILE), parse: parseSliders, topic: 'sliders' },
+  { name: 'material', test: suffix(MATERIAL_FILE_SUFFIX), parse: parseMaterialFile, topic: 'materials' },
+  { name: 'effect', test: suffix(EFFECT_FILE_SUFFIX), parse: parseEffect, topic: 'effects' },
+  { name: 'reusable object', test: suffix(OBJECT_FILE_SUFFIX), parse: parseObject, topic: 'objects' },
+  { name: 'terrain', test: suffix(TERRAIN_FILE_SUFFIX), parse: parseTerrainDoc, topic: 'terrain' },
+  { name: 'sprite sheet', test: suffix('.sprite.json'), parse: parseSpriteSheet, topic: 'sprites' },
+  { name: 'layered character', test: suffix(RIG_FILE_SUFFIX), parse: parseRig, topic: 'layered-characters' },
+  { name: 'animation set', test: suffix(RIG_ANIMS_SUFFIX), parse: parseRigAnims, topic: 'layered-characters' },
+  { name: 'board', test: suffix(BOARD_SUFFIX), parse: (text) => parseBoard(text), topic: 'boards' },
+  { name: 'controls file', test: rootFile(CONTROLS_FILE), parse: parseControls },
+  { name: 'animator file', test: suffix(ANIMATOR_SUFFIX), parse: parseAnimatorFile, topic: 'characters' },
+  { name: 'motion sidecar', test: suffix(MOTION_SIDECAR_SUFFIX), parse: parseSidecar, topic: 'models' },
+  { name: 'pixel document', test: suffix(PIXEL_FILE_SUFFIX), parse: (text) => parsePixelDoc(text), topic: 'pixel-art' },
+  { name: 'bake recipe', test: suffix(BAKE_FILE_SUFFIX), parse: parseBakeRecipe, topic: 'pixel-art-from-3d' },
+  { name: 'sound', test: suffix(SOUND_FILE_SUFFIX), parse: parseSound },
+]
+
+/** Paths of object fields in `raw` that are gone from what it was read as (at most 8). */
+export function droppedFields(raw: unknown, parsed: unknown, path = '', out: string[] = []): string[] {
+  if (out.length >= 8 || !raw || typeof raw !== 'object' || !parsed || typeof parsed !== 'object') return out
+  if (Array.isArray(raw)) {
+    if (Array.isArray(parsed) && parsed.length === raw.length) raw.forEach((item, i) => droppedFields(item, parsed[i], `${path}${path ? '.' : ''}${i}`, out))
+    return out
+  }
+  for (const [key, value] of Object.entries(raw)) {
+    const at = `${path}${path ? '.' : ''}${key}`
+    if (!Object.hasOwn(parsed, key)) { if (out.length < 8) out.push(at) }
+    else droppedFields(value, (parsed as Record<string, unknown>)[key], at, out)
+  }
+  return out
+}
+
+/** The kind of a project file the editor reads, or null for files it does not check. */
+export function projectFileKind(path: string): string | null {
+  const p = path.replaceAll('\\', '/').replace(/^\.\//, '')
+  return KINDS.find((k) => k.test(p))?.name ?? null
+}
+
+/**
+ * Checks a project file as the editor reads it. Null when it is fine or not a
+ * kind the editor reads; otherwise a message for the agent: which file, what
+ * is wrong, that the editor keeps the last good version, and where to read more.
+ */
+export function checkProjectFile(path: string, text: string): string | null {
+  const p = path.replaceAll('\\', '/').replace(/^\.\//, '')
+  const kind = KINDS.find((k) => k.test(p))
+  if (!kind) return null
+  let result: Result
+  try {
+    result = kind.parse(text)
+  } catch (error) {
+    result = { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+  if (result.ok) {
+    // Read, but fields it does not know are dropped and some values were fixed up: say so, or the agent
+    // believes a setting it wrote is in effect.
+    let raw: unknown = null
+    try { raw = JSON.parse(text) } catch { /* parsed already */ }
+    const parsed = Object.entries(result).find(([key, value]) => !['ok', 'error', 'warnings'].includes(key) && value && typeof value === 'object')?.[1]
+    const ignored = raw && parsed ? droppedFields(raw, parsed) : []
+    const notes = [...(ignored.length ? [`not part of the format, so ignored: ${ignored.join(', ')}`] : []), ...(result.warnings ?? []).slice(0, 6)]
+    return notes.length ? `${p} was read with changes: ${notes.join('; ')}.${kind.topic ? ` Fields: engine_reference("${kind.topic}").` : ''}` : null
+  }
+  const error = (result.error ?? 'it could not be read').trim()
+  return `${p} is not a valid ${kind.name}, so the editor cannot use it (it keeps showing the last good version): ${error}${kind.topic ? ` Fields: engine_reference("${kind.topic}").` : ''}`
+}

@@ -1,4 +1,5 @@
 import { memo, useMemo, useRef, useState } from 'react'
+import { SliderSource, transformSliderChoices } from '@/sliders/MakeSlider'
 import { Ellipsis, Move3d, RotateCcw } from 'lucide-react'
 import { IDENTITY_TRANSFORM } from '@shared/scene'
 import type { Transform, Vec3 } from '@shared/scene'
@@ -109,6 +110,7 @@ const VectorRow = memo(function VectorRow({
       hint={hint}
       accessory={onLockedChange ? <VectorLockToggle locked={!!locked} onLockedChange={onLockedChange} /> : undefined}
     >
+      <SliderSource address={{ on: ids.slice(0, 24).map((id) => `object:${id}`), field: `transform.${field}`, label: label ?? LABEL[field] }} choices={transformSliderChoices(ids, field, value, axes, label ?? LABEL[field])}>
       <div
         className="flex min-w-0 flex-1"
         onFocusCapture={(event) => {
@@ -141,6 +143,7 @@ const VectorRow = memo(function VectorRow({
           }}
         />
       </div>
+      </SliderSource>
     </Field>
   )
 })

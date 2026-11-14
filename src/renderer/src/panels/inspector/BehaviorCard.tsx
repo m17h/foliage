@@ -47,6 +47,7 @@ import {
 import type { Overrides } from './behavior-model'
 import { commitEntities, describeEntities, entityById, useEntitySlice } from './edit'
 import { ParamRow } from './ParamControl'
+import { ANIMATIONS_GROUP, AnimationChoices, CHARACTER_2D_BEHAVIORS, Character2DCardTop } from '@/characters2d/CharacterCard'
 
 /** `"Player" (id player)` for each entity, for requests to the agent. */
 export function describeForAgent(ids: readonly string[]): string {
@@ -330,7 +331,11 @@ function ReadyBody({
     <>
       {info.description ? <p className="pb-1 text-xs text-fg-subtle">{info.description}</p> : null}
       {groups.length === 0 ? <p className="text-xs text-fg-faint">This behavior has no settings to tune.</p> : null}
-      {groups.map((group) => {
+      {/* The engine's 2D characters: how they move, their art, which animation plays when (characters2d). */}
+      {(CHARACTER_2D_BEHAVIORS as readonly string[]).includes(name) && info.source.startsWith('engine:') ? <Character2DCardTop name={name} ids={ids} /> : null}
+      {[...groups].sort((a, b) => Number(a.title === ANIMATIONS_GROUP) - Number(b.title === ANIMATIONS_GROUP)).map((group) => {
+        if (group.title === ANIMATIONS_GROUP && (CHARACTER_2D_BEHAVIORS as readonly string[]).includes(name))
+          return <AnimationChoices key="animations" name={name} ids={ids} info={info} keys={group.keys} overridesList={overridesList} />
         const rows = group.keys.map((key) => (
           <ParamRow
             key={key}

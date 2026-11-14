@@ -113,7 +113,22 @@ export function groupParams(params: Record<string, ParamSpec>): ParamGroup[] {
   const out: ParamGroup[] = []
   if (ungrouped.length) out.push({ title: null, keys: ungrouped })
   for (const [title, keys] of groups) out.push({ title, keys })
-  return out
+  return firstView(out)
+}
+
+/** How many settings a card shows before More when its code does not say (the app's rule: the two or three people change most). */
+export const FIRST_VIEW = 3
+
+/**
+ * A card whose code names no "More" group and has more than four settings
+ * shows the first three (declared first: what matters most) and puts the rest
+ * of its ungrouped settings in More. Groups the code names stay as they are.
+ */
+export function firstView(groups: ParamGroup[]): ParamGroup[] {
+  if (groups.some((g) => g.title === 'More')) return groups
+  const ungrouped = groups.find((g) => g.title === null)
+  if (!ungrouped || ungrouped.keys.length <= FIRST_VIEW + 1) return groups
+  return [{ title: null, keys: ungrouped.keys.slice(0, FIRST_VIEW) }, ...groups.filter((g) => g !== ungrouped), { title: 'More', keys: ungrouped.keys.slice(FIRST_VIEW) }]
 }
 
 // --- values ----------------------------------------------------------------------------

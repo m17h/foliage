@@ -9,6 +9,8 @@
  * forward.
  */
 export { defineBehavior, defineGame } from './behaviors'
+// The engine's 2D characters' movement and animation helpers (builtin/PlatformerCharacter, TopDownCharacter...).
+export * from './character2d'
 export type {
   ActionKind,
   AnimationBlendOptions,
@@ -29,6 +31,7 @@ export type {
   BodyKind,
   ButtonAction,
   Character,
+  CharacterMoveOptions,
   CharacterOptions,
   Collider,
   ColliderShape,
@@ -59,5 +62,9 @@ export type {
   Time,
 } from './api'
 export type { Terrain, TerrainHit, TerrainObject } from './terrain/api'
+export type { EffectPlayer, Effects, SpawnedEffect, SpawnEffectOptions, WindSettings } from './effects/api'
+export type { AmbienceChoice, FootstepOptions, Music, MusicOptions, PlaySoundOptions, SoundGroup, SoundInstance, SoundPlace, SoundPlayer, Sounds, Surface } from './sound/api'
 export type { BehaviorInfo, ParamSpec } from '@shared/behavior'
 export type { SkyControl } from './sky-control'
+export type { Layer2DControl, Layers2D } from './layers-control'
+export type { Sliders, SliderInfo, SliderValue } from './sliders'

@@ -145,6 +145,11 @@ function ToastView({ item, paused }: { item: ToastItem; paused: boolean }) {
   )
 }
 
+/** How many toasts are showing (floating panels in the bottom right step over them). */
+export function useToastsShown(): number {
+  return useToastStore((state) => state.toasts.filter((t) => t.open).length)
+}
+
 /** Mount once at the app root. Toasts stack bottom-right; hovering pauses auto-dismiss. */
 export function Toaster() {
   const toasts = useToastStore((state) => state.toasts)

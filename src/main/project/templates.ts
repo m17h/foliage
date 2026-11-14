@@ -4,7 +4,8 @@
  * paths -> content (text, or bytes for images) that `materializeProject` in
  * the service writes to disk.
  */
-import { ENGINE_GUIDE_FILE, buildEngineGuideFile, buildProjectAgentsFile } from '@shared/agent-guide'
+import { ENGINE_GUIDE_FILE, buildProjectAgentsFile } from '@shared/agent-guide'
+import { engineGuideFileText } from '../agent/guide-file'
 import { parseBoard, serializeBoard } from '@shared/board'
 import { CONTROLS_FILE, DEFAULT_CONTROLS, serializeControls } from '@shared/controls'
 import { DEMO_IDS, type DemoId } from '@shared/demos'
@@ -75,7 +76,7 @@ function assembleProject(name: string, content: Iterable<[string, string | Uint8
     [CONTROLS_FILE, serializeControls(DEFAULT_CONTROLS)],
     ['AGENTS.md', buildProjectAgentsFile(name)],
     // The full engine reference, for agents working outside the editor (kept current on open).
-    [ENGINE_GUIDE_FILE, buildEngineGuideFile()],
+    [ENGINE_GUIDE_FILE, engineGuideFileText()],
     // Claude Code reads CLAUDE.md; point it at the shared agent instructions.
     ['CLAUDE.md', '@AGENTS.md\n'],
     ['.gitignore', GITIGNORE],

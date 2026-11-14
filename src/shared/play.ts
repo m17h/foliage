@@ -67,6 +67,8 @@ export interface GameBootOptions {
   modules: { path: string; exports: Record<string, unknown> }[]
   /** Exports of the optional project entry module (`game.ts`). */
   entry: Record<string, unknown> | null
+  /** Every reusable object file (`*.object.json`) of the project, read before the game starts. */
+  objectFiles?: string[]
 }
 
 // --- game -> editor ---------------------------------------------------------
@@ -90,6 +92,47 @@ export interface GameStats {
   bodies: number
   /** Frames drawn since the game started (keeps rising while the game runs). */
   frames?: number
+  /** Where the frame time goes (averages per frame since the last stats; runtime/perf/profile.ts). */
+  breakdown?: FrameBreakdown
+  /** Sound (runtime/sound): voices playing, what reaches the speakers (dBFS), the audio clock's state. */
+  audio?: AudioStats
+}
+
+export interface AudioStats {
+  voices: number
+  /** Loops too far to hear (or that gave way), waiting silently. */
+  virtual: number
+  rms: number
+  peak: number
+  /** "running", "suspended" (paused, or waiting for the first input) or "closed". */
+  state: string
+  music: string | null
+  ambience: string | null
+}
+
+/** A frame's cost, for people (the readout behind the fps) and the AI (game state). Milliseconds per frame. */
+export interface FrameBreakdown {
+  /** CPU time of the game's frame (game code, physics, preparing and submitting the drawing). */
+  cpuMs: number
+  /** GPU time (null: not measured; it is while the breakdown is open, where the browser can time it). */
+  gpuMs: number | null
+  /** CPU time by stage: physics, scripts (game code), animation, prepare, matrices, shadowFit, instancing, look, draw, shadows, effects, post. */
+  stages: Record<string, number>
+  /** GPU time by pass: shadows, scene, effects, post (null: not measured). */
+  gpuPasses: Record<string, number> | null
+  /** The most expensive CPU stage, in plain words. */
+  slowest: string
+  drawCalls: number
+  triangles: number
+  /** Time between frames: 95th percentile and slowest; hitches are frames over 50 ms. */
+  p95Ms: number
+  worstMs: number
+  hitches: number
+  /** JavaScript memory in use, MB (null where unknown). */
+  heapMb: number | null
+  /** Quality level in effect and the drawing size in pixels. */
+  quality: string
+  pixels: [number, number]
 }
 
 export interface SnapshotEntity {
@@ -105,6 +148,8 @@ export interface SnapshotEntity {
   behaviors: string[]
   /** Character animator (entities that use one): what it shows, the action playing, the clips with weight. */
   animator?: { state: string; action: string; clips: string[] }
+  /** Sprites that animate, face a direction or are flipped: what shows now (2D characters). */
+  sprite?: { animation: string; direction?: string; flipX?: boolean }
 }
 
 /** State of the running game, for checking what actually happened without looking at pixels. */
@@ -137,6 +182,8 @@ export type GameMessage =
   | { type: 'stats'; stats: GameStats }
   | { type: 'snapshot'; requestId: number; snapshot: GameSnapshot }
   | { type: 'pointer-lock'; locked: boolean }
+  /** Answer to `capture`: the game's canvas (no HTML over it), or null when it could not be read. */
+  | { type: 'capture'; requestId: number; image: { mimeType: 'image/jpeg'; base64: string; width: number; height: number } | null }
 
 // --- editor -> game ---------------------------------------------------------
 
@@ -165,12 +212,20 @@ export type HostMessage =
    * entity; the running behavior's `params` object updates in place.
    */
   | { type: 'set-params'; entityId: string; behavior: string; params: Record<string, unknown> }
+  /** The project's sliders (sliders.json, as the editor has them): sent when the game starts and whenever one moves; what moved is applied live. `live`: a drag is still going on (colliders follow when it ends). */
+  | { type: 'set-sliders'; sliders: unknown; live?: boolean }
   /** The project's controls changed in the editor while playing; replaces the bindings in effect. */
   | { type: 'set-controls'; controls: ControlsDoc }
   | { type: 'input'; events: SyntheticInput[] }
   | { type: 'snapshot'; requestId: number }
+  /** Render a frame now and send the canvas back (a picture when the editor window is covered and the compositor shows nothing). */
+  | { type: 'capture'; requestId: number; maxSize: number }
   /** Project images or sprite sheets changed on disk (e.g. pixel art re-exported): sprites using them reload. */
   | { type: 'files-changed'; paths: string[] }
+  /** Time GPU passes too (the frame breakdown is open); costs a little, so only while someone looks. */
+  | { type: 'profile'; gpu: boolean }
+  /** The editor's sound: muted (the speaker in the status bar) and its volume, on top of the game's own volumes. */
+  | { type: 'set-audio'; muted: boolean; volume?: number }
 
 /** Envelope for `postMessage` in both directions, so unrelated messages are ignored. */
 export interface GameEnvelope<M> {

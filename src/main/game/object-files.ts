@@ -1,0 +1,33 @@
+/**
+ * Every reusable object (`*.object.json`) of a project, for the game build:
+ * the game reads them all when it starts, so `game.spawn("assets/objects/crate")`
+ * works synchronously and a renamed object is still found by its id.
+ */
+import { readdir } from 'node:fs/promises'
+import { join, relative, sep } from 'node:path'
+import { OBJECT_FILE_SUFFIX } from '@shared/objects/format'
+
+const MAX_FILES = 5000
+const MAX_DEPTH = 16
+
+export async function scanObjectFiles(projectRoot: string): Promise<string[]> {
+  const found: string[] = []
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (depth > MAX_DEPTH || found.length >= MAX_FILES) return
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (found.length >= MAX_FILES) return
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) await walk(full, depth + 1)
+      else if (entry.isFile() && entry.name.toLowerCase().endsWith(OBJECT_FILE_SUFFIX)) found.push(relative(projectRoot, full).split(sep).join('/'))
+    }
+  }
+  await walk(projectRoot, 0)
+  return found.sort()
+}

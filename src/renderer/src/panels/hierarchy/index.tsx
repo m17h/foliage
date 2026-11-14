@@ -10,6 +10,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ChevronsDownUp,
   ChevronsUpDown,
+  ClipboardPaste,
   Copy,
   CopyPlus,
   Crosshair,
@@ -53,9 +54,12 @@ import { getViewportHandle } from '@/viewport/handle'
 import { copyText, createEmptyParent, moveEntities, setEnabled } from './commands'
 import { useCollapsed, useExpandedStore } from './expanded-store'
 import { AddMenuItems, addPresetByHand } from '@/shell/AddMenu'
+import { copySelection, pasteObjects } from '@/world/clipboard'
 import { CHEVRON, INDENT, LIST_PAD_TOP, ROW_HEIGHT, ROW_PAD, TreeRow } from './TreeRow'
 import type { RowHandlers } from './TreeRow'
 import { ancestorsOf, flattenTree, getTreeIndex, isWithin, topLevelInOrder } from './tree-model'
+import { ObjectMenuItems } from '@/world/ui/ObjectMenu'
+import { countObjects } from '@/world/keys'
 import type { TreeIndex, TreeRow as TreeRowModel } from './tree-model'
 
 const DRAG_MIME = 'application/x-foliage-entities'
@@ -552,7 +556,7 @@ export function HierarchyPanel() {
     <PanelHeader
       title={sceneName ?? 'Objects'}
       icon={ListTree}
-      count={entities ? entities.length : undefined}
+      count={entities ? countObjects(entities) : undefined}
       actions={
         entities ? (
           <>
@@ -710,6 +714,12 @@ export function HierarchyPanel() {
                 <ContextMenuItem icon={PencilLine} shortcut="F2" onSelect={() => startRename(contextEntity.id)}>
                   Rename
                 </ContextMenuItem>
+<ContextMenuItem icon={Copy} shortcut="Mod+C" onSelect={() => void copySelection()}>
+                  Copy
+                </ContextMenuItem>
+                <ContextMenuItem icon={ClipboardPaste} shortcut="Mod+V" onSelect={() => void pasteObjects()}>
+                  Paste
+                </ContextMenuItem>
                 <ContextMenuItem icon={CopyPlus} shortcut="Mod+D" onSelect={() => sceneStore.getState().duplicateSelection()}>
                   Duplicate
                 </ContextMenuItem>
@@ -726,6 +736,8 @@ export function HierarchyPanel() {
                 <ContextMenuItem icon={Group} onSelect={() => createEmptyParent(sceneStore.getState().selection)}>
                   Create empty parent
                 </ContextMenuItem>
+                {/* Reusable objects, placing, arranging, lock (world/ui/ObjectMenu). */}
+                <ObjectMenuItems where="objects" />
                 <ContextMenuSeparator />
                 <ContextMenuItem icon={Crosshair} shortcut="F" onSelect={frameSelection}>
                   Frame in viewport
@@ -741,7 +753,13 @@ export function HierarchyPanel() {
                 </ContextMenuItem>
               </>
             ) : (
-              <AddMenuItems menu="context" onPreset={addAtRoot} />
+              <>
+                <ContextMenuItem icon={ClipboardPaste} shortcut="Mod+V" onSelect={() => void pasteObjects()}>
+                  Paste
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <AddMenuItems menu="context" onPreset={addAtRoot} />
+              </>
             )}
           </ContextMenuContent>
         </ContextMenu>

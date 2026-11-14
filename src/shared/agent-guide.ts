@@ -8,7 +8,12 @@ import { PIXEL_GUIDE } from './pixel/guide'
 import { RIG_GUIDE } from './rig/guide'
 import { BAKE_GUIDE } from './bake/guide'
 import { LOOK_GUIDE } from './look/guide'
+import { LAYERS_GUIDE } from './layers2d/guide'
+import { EFFECTS_GUIDE } from './effects/guide'
+import { OBJECTS_GUIDE } from './objects/guide'
 import { CHARACTERS_GUIDE } from './animator/guide'
+import { SOUND_GUIDE } from './sound/guide'
+import { SLIDERS_REFERENCE } from './sliders/reference'
 import { BOARD_STATUSES, BOARD_SUFFIX, BOARDS_DIR } from './board'
 import { CONTROLS_FILE, CONTROLS_FORMAT, CONTROLS_VERSION, DEFAULT_CONTROLS } from './controls'
 import { PROJECT_DATA_DIR, PROJECT_MANIFEST_FILE } from './project'
@@ -77,21 +82,20 @@ Built-in components:
 - \`mesh\`: \`shape\` (${MESH_SHAPES.map((s) => `\`${s}\``).join(', ')}), \`color\`,
   \`metalness\` 0-1, \`roughness\` 0-1, \`castShadow\`, \`receiveShadow\`,
   \`material\` (\`"builtin:grass"\`, stone, wood, water, glass...; a
-  \`*.material.json\`; or an image path; see \`look\`).
+  \`*.material.json\`; or an image path). Rich looks: ready-made layered
+  materials (\`"builtin:mossy-stone"\`...), layers, decals: \`materials\`.
   Primitives are 1 unit in size and centered on their origin (a \`plane\` is a
   1x1 quad lying flat on XZ; scale it to make ground).
 - \`sprite\`: a flat image on the entity's local XY plane, facing +Z. \`image\`
-  (project path of a .png/.jpg/.webp/.gif or a \`*.sprite.json\` sheet; empty
-  shows a placeholder), \`frame\` (index, or name of a list frame) shown when no
-  animation plays, \`animation\` (a sheet animation) with \`autoplay\` (true:
-  plays from the start), \`speed\` (1), \`color\` tint ("#ffffff" = as drawn),
-  \`opacity\`, \`flipX\`/\`flipY\` (mirror around the pivot), \`order\` (among
-  sprites at the same Z, higher is in front), \`lit\` (false: exact image
-  colors; true: shaded by the lights, using the sheet's normal map; only lit
-  sprites cast and receive shadows), \`billboard\` (\`none\`, \`camera\`: faces
-  the camera, \`upright\`: turns only around Y, for 2.5D). Size = frame pixels
-  / \`pixelsPerUnit\` x entity scale. Sprites draw back to front by Z, then
-  \`order\`; opaque meshes hide sprites behind them.
+  (a .png/.jpg/.webp/.gif or a \`*.sprite.json\` sheet), \`frame\` (index or
+  name) shown when no animation plays, \`animation\` with \`autoplay\`,
+  \`speed\` (1), \`color\` tint, \`opacity\`, \`flipX\`/\`flipY\`, \`order\`
+  (among sprites at the same Z, higher in front), \`lit\` (true: shaded by the
+  lights with the sheet's normal map; only lit sprites cast and receive
+  shadows), \`billboard\` (\`none\`, \`camera\`, \`upright\`: turns only around
+  Y, for 2.5D). Size = frame pixels / \`pixelsPerUnit\` x entity scale.
+  Sprites draw back to front by Z, then \`order\`; opaque meshes hide sprites
+  behind them.
 - \`model\`: a glTF 3D model (\`.glb\`, or \`.gltf\` with its files): \`file\`,
   \`animation\` (a clip name; empty = rest pose) with \`autoplay\`, \`loop\`,
   \`speed\`, \`height\` (meters to scale it to; 0 = as authored), \`anchor\`
@@ -179,13 +183,19 @@ screen pixels: no blur or shimmer. Keep entity scales whole numbers.`
 export const ENGINE_TOOLS_GUIDE = `## Working inside the engine
 
 You are running inside Foliage, an AI-first game editor. The user
-sees a live viewport of the open scene (3D or 2D) next to this conversation.
+sees a live viewport of the open scene (3D or 2D) next to this conversation;
+\`<editor-context>\` says what they have open and selected (and, when it
+applies, the screen in front, play state, their latest undo steps as
+\`recent\` and console errors).
 
 Change the scene with the **engine tools** (\`mcp__engine__*\`) for targeted
 edits: they act on the live editor, show instantly and the user can undo
-them. Edit scene files directly for large or bulk changes. After visual
-changes that matter, check them with \`capture_viewport\`. Keep replies short:
-the user can see the scene.
+them. Edit project files directly for large or bulk changes; a file the
+editor cannot read is reported right after you write it: fix it. Check
+visual changes with \`capture_viewport\`; \`capture_editor\` pictures any
+screen, panel, dialog or inspector section (what the user sees, or interface
+work). Anything in a menu or Find (Ctrl+K) runs with \`editor_command\`
+(no id: what can run now). Keep replies short: the user can see the scene.
 
 **Test your own game code** after changing \`behaviors/\` or \`game.ts\`:
 \`check_game_code\` (fix every error first), \`play_game\`, then verify with
@@ -194,11 +204,15 @@ the user can see the scene.
 runs, saved code changes restart it and parameter edits apply live. Before
 using a 3D model, \`describe_model\` gives its animation and bone names.
 
-**Words the user sees.** The interface calls an entity an "object" (listed in
-the Objects panel), sky, light and fog settings the "Look", a mesh a "Shape",
-a body "Physics", a collider "Collision", motion libraries "animation packs"
-and a rig a "layered character". Use these words with the user; tool and file
-names are unchanged.`
+**Sliders.** When the user wants to tune something themselves, make a
+slider (\`sliders\` tool, after \`engine_reference("sliders")\`) instead of
+asking for a number; for "a bit foggier", move the slider that drives it.
+
+**Words the user sees.** The interface calls an entity an "object" (Objects
+panel), a placed reusable object a "copy", sky, light and fog settings the
+"Look", a mesh a "Shape", a body "Physics", a collider "Collision", a 2D draw
+level a "layer", motion libraries "animation packs" and a rig a "layered
+character". Use these words with the user; tool and file names are unchanged.`
 
 export const PROJECT_LAYOUT_GUIDE = `## Project layout
 
@@ -207,8 +221,10 @@ export const PROJECT_LAYOUT_GUIDE = `## Project layout
 - \`${CONTROLS_FILE}\` — the game's input actions and what triggers them (see Input).
 - \`behaviors/\` — game mechanics, one TypeScript behavior per file.
 - \`game.ts\` — optional entry for game-wide systems.
-- \`assets/\` — models, textures, audio and other source assets.
-- \`boards/\` — plan boards (\`*.board.json\`, see Plan boards).
+- \`assets/\` — models, textures, audio, \`*.material.json\`, \`*.effect.json\`;
+  reusable objects in \`assets/objects/\` (\`*.object.json\`).
+- \`terrains/\` — terrains; \`sliders.json\` — the user's sliders;
+  \`boards/\` — plan boards (\`*.board.json\`).
 - Game code is TypeScript on the engine's runtime (see Game code). Helper
   modules can live anywhere and are imported with relative paths.
 - A new project starts empty: the main scene holds only a camera
@@ -327,9 +343,10 @@ components, \`tags\`, \`hasTag\`, \`addTag\`, \`removeTag\`. \`behaviors\` (name
   freezes physics, update still runs), \`unscaledDelta\`.
 - \`input\`: see Input.
 - Entities: \`entities\`, \`getEntity(id)\`, \`findByName(name)\`, \`findByTag(tag)\`,
-  \`findByBehavior(Behavior | name)\`, \`spawn(spec | entity, { parent, position,
-  rotation }?)\` (spec = scene-file entity format with optional \`children\`;
-  returns the entity after its behaviors ran setup and start).
+  \`findByBehavior(Behavior | name)\`, \`spawn(spec | entity | 'assets/objects/x',
+  { parent, position, rotation }?)\` (spec = scene-file entity format with
+  optional \`children\`; returns the entity after its behaviors ran setup and
+  start). Also \`sliders\`, \`effects\`, \`terrain\`, \`layers\`, \`sky\` (topics).
 - \`events.on(name, fn)\` / \`once\` / \`emit(name, payload)\`: messages between
   behaviors. \`after(seconds, fn)\`, \`every(seconds, fn)\` on game time; both
   return a cancel function.
@@ -476,11 +493,14 @@ move at it while the animation plays.
 
 2D conventions: \`input.move.y\` is up; angles are \`rotation.z\` (radians,
 counter-clockwise); face left/right with \`flipX\`; "forward" of a ship drawn
-pointing up is \`getUp()\`. A side-view platformer character is the
+pointing up is \`getUp()\`. A player character is the engine's
+PlatformerCharacter or TopDownCharacter (\`engine_reference("characters")\`;
+\`set_up_character\`, or \`editor_command("add:playable-character")\` for one
+with ground and a following camera); without art yet its sprite image is
+\`builtin:sprout\`, a built-in animated character. Your own controller is the
 PlayerController above with \`addCharacter(entity, { snapToGround: 0.2 })\` and
-\`velocity.z\` left at 0. Without art yet, a \`box\` mesh stands in (meshes work
-in 2D); with a sheet whose pivot is at the feet, offset the capsule up by half
-its height. Ground is a wide box (or tiles) with a collider:
+\`velocity.z\` left at 0; with a sheet whose pivot is at the feet, offset the
+capsule up by half its height. Ground is a wide box (or tiles) with a collider:
 
 \`\`\`json
 { "id": "player", "name": "Player", "transform": { "position": [0, 0, 0] },
@@ -733,35 +753,54 @@ export const GUIDE_TOPICS: Record<string, string> = {
   'layered-characters': RIG_GUIDE,
   'pixel-art-from-3d': BAKE_GUIDE,
   look: LOOK_GUIDE,
+  layers: LAYERS_GUIDE,
+  effects: EFFECTS_GUIDE,
   characters: CHARACTERS_GUIDE,
+  objects: OBJECTS_GUIDE,
+  sound: SOUND_GUIDE,
 }
 
 /** How the agent reaches everything not in its instructions. */
 export const REFERENCE_INDEX = `## Reference (read when needed)
 
 Your instructions hold only the core. Before working on one of these, read
-its topic with \`mcp__engine__engine_reference\` (one call; the same text is in
-\`${ENGINE_GUIDE_FILE}\`):
+its topic with \`mcp__engine__engine_reference\` (several in one call):
 
+- \`look\`: a 3D place's mood ("golden hour", "night"), sky, sun and time of
+  day, fog, color grade, quality; lighting a room or cave; water, glass.
+- \`effects\`: rain, snow, wind and other weather (\`set_environment\`'s
+  \`weather\`); fire, smoke, sparks, magic, splashes (effect files, the
+  \`effect\` component, \`view_effect\`); \`game.effects\`.
+- \`materials\`: moss, dirt, snow, rust or wetness on surfaces (layered
+  materials placed by rules: on top, in cracks, by height...), decals
+  (puddles, cracks, signs), materials of a model's parts.
+- \`layers\`: dressing a 2D scene: layers at depths (parallax), washes, mist,
+  clouds, 2D light and glowing sprites, the 2D look and moods.
+- \`objects\`: anything placed more than once (props, enemies, pickups,
+  kit walls): a reusable object (\`.object.json\`), copies placed with
+  \`place_objects\`, spawned with \`game.spawn(path)\`.
+- \`terrain\`: outdoor ground (terrain_create, terrain_edit, terrain_view),
+  \`game.terrain\`.
+- \`characters\`: making a character playable (\`set_up_character\`), the
+  engine's character behaviors (2D: PlatformerCharacter, TopDownCharacter,
+  Patroller, FollowCamera2D; art without files: \`builtin:sprout\`),
+  \`entity.model.animator\`.
 - \`physics\`: bodies, colliders, the character controller (platformers,
   top-down), triggers, raycasts, forces.
-- \`sprites\`: the sprite API (play, facings with \`face(x, y)\`, \`speedOf\`
-  for walking speed), sprite sheets, pixel-perfect cameras.
-- \`models\`: \`entity.model\`, clips, bones, animation libraries.
-- \`characters\`: making a character playable (\`set_up_character\`), the engine's
-  character behaviors, \`entity.model.animator\`, animation layers.
-- \`look\`: moods, sky, sun and time of day, fog, color grade, quality,
-  materials and textures (water, glass).
-- \`terrain\`: before making or changing outdoor ground (terrain_create,
-  terrain_edit, terrain_view) and for \`game.terrain\` in code.
+- \`sprites\`: the sprite API (\`face(x, y)\`, \`speedOf\`), sprite sheets,
+  pixel-perfect cameras. \`models\`: \`entity.model\`, clips, bones.
+- \`sound\`: sounds of objects, effects and steps, ambience and music (the
+  \`sound\` component, \`*.sound.json\` recipes, \`describe_sound\`), \`game.sound\`.
 - \`examples\`: complete examples (pickups and a counter, more).
-- \`boards\`: before reading or changing a plan board, or when
-  \`<editor-context>\` names one.
-- \`pixel-art\`, \`layered-characters\`, \`pixel-art-from-3d\`: before making 2D
-  art that way.
+- \`sliders\`: a slider the user asks for ("grass density", "light hue"), or
+  moving one.
+- \`boards\`: plans, quests, story; when \`<editor-context>\` names a board.
+- \`pixel-art\`, \`layered-characters\`, \`pixel-art-from-3d\`: making 2D art
+  those ways.
 
-Tools with large inputs name the topic with their exact fields (\`pixel-ops\`,
-\`character-edit\`...); \`blender_reference\` documents the Blender helper.`
+Tools with large inputs name the topic with their exact fields;
+\`blender_reference\` documents the Blender helper. Every topic is also in
+\`${ENGINE_GUIDE_FILE}\`.`
 
 /** Which way to make art; the details are in the reference and the tool descriptions. */
 export const ART_TOOLS_GUIDE = `## Making art: which way
@@ -793,21 +832,26 @@ export function buildAgentSystemGuide(): string {
 }
 
 /** Content of `ENGINE_GUIDE_FILE`: the complete engine reference. */
-export function buildEngineGuideFile(): string {
+export function buildEngineGuideFile(extra: readonly string[] = []): string {
   return `# Foliage engine reference
 
 Written by the engine and refreshed whenever the project is opened in it:
 do not edit (changes are overwritten). Sections: Project layout; Scene files
-(Sprite sheets, 2D scenes); The look of 3D worlds (Materials and textures); Game code (Behaviors, Parameters, Entity, Game,
+(Sprite sheets, 2D scenes); The look of 3D worlds (Materials and textures); Effects and weather; Game code (Behaviors, Parameters, Entity, Game,
 Input, Physics, Sprites and 2D, 3D models, Shared motion, examples, Common
-mistakes); Plan boards; Pixel art; Layered characters; Pixel art from 3D
-models.
+mistakes); 2D layers; Effects and weather; Plan boards; Pixel art; Layered
+characters; Pixel art from 3D models; Characters; Reusable objects; Sliders;
+Sound; then the terrain and layered materials references.
 
 ${PROJECT_LAYOUT_GUIDE}
 
 ${SCENE_FORMAT_GUIDE}
 
 ${LOOK_GUIDE}
+
+${LAYERS_GUIDE}
+
+${EFFECTS_GUIDE}
 
 ${GAME_CODE_GUIDE}
 
@@ -820,7 +864,15 @@ ${RIG_GUIDE}
 ${BAKE_GUIDE}
 
 ${CHARACTERS_GUIDE}
-`
+
+${OBJECTS_GUIDE}
+
+${SLIDERS_REFERENCE}
+
+${SOUND_GUIDE}
+${extra.map((text) => `
+${text}
+`).join('')}`
 }
 
 /**

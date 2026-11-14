@@ -11,6 +11,8 @@ import { usePlayStore } from '@/store/play'
 import { useSceneStore } from '@/store/scene'
 import { importWithPicker } from '@/panels/assets/import'
 import { focusAgentInput } from './commands'
+import { useOccupyBottom, useZones } from '@/viewport/use-zones'
+import { useWorldInFront } from './shell-store'
 
 function Row({ icon, children }: { icon: typeof Plus; children: ReactNode }) {
   const Icon = icon
@@ -28,10 +30,19 @@ export function EmptyWorldCue() {
   const empty = useSceneStore((s) => isEmptyWorld(s.doc))
   const flat = useSceneStore((s) => s.doc?.mode === '2d')
   const playing = usePlayStore((s) => s.status !== 'stopped')
-  if (!empty || playing) return null
+  const worldInFront = useWorldInFront()
+  const shown = empty && !playing && worldInFront
+  // The bottom center of the view, clear of the Sliders panel and the 2D zoom readout (overlay-zones.ts).
+  useOccupyBottom('empty-world', shown ? 330 : null)
+  const zones = useZones()
+  if (!shown) return null
   return (
     // Never in the way: only the AI button takes the pointer, the viewport still orbits and pans underneath.
-    <div className="pointer-events-none absolute inset-x-0 bottom-6 z-[5] flex justify-center px-4" data-testid="empty-world-cue">
+    <div
+      className="pointer-events-none absolute z-[5] flex justify-center"
+      style={{ left: zones.bottom.left, right: zones.bottom.right, bottom: (zones.stack['empty-world'] ?? 8) + 8 }}
+      data-testid="empty-world-cue"
+    >
       <div className="flex max-w-full flex-col gap-2.5 rounded-lg border border-line-strong bg-overlay/90 px-4 py-3 shadow-popover backdrop-blur-sm">
         <p className="text-sm font-medium text-fg">Your {flat ? '2D' : '3D'} world is empty</p>
         <ul className="flex flex-col gap-1.5 text-xs text-fg-muted">

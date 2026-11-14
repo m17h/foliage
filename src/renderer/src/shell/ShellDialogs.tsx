@@ -4,11 +4,12 @@ import { COMMANDS, getCommand, type CommandCategory, type CommandId } from './co
 import { useAppInfo } from './platform'
 import { ProductMark } from './ProductMark'
 import { useShellStore } from './shell-store'
+import { viewportKeyGroups } from './shortcut-table'
 
 const CATEGORY_ORDER: CommandCategory[] = ['Play', 'Tools', 'View', 'Agent', 'Edit', 'Screens', 'Panels', 'File', 'Help']
 
 const CATEGORY_TITLES: Record<CommandCategory, string> = {
-  Tools: 'Transform tools',
+  Tools: 'Tools',
   Edit: 'Edit',
   View: 'Viewport',
   Play: 'Play the game',
@@ -79,6 +80,28 @@ export function ShortcutsDialog() {
               </ul>
             </section>
           ))}
+          {/* Keys that work while something is going on in the viewport (shortcut-table.ts). */}
+          <section aria-labelledby="shortcuts-viewport" className="mb-5 break-inside-avoid">
+            <h3 id="shortcuts-viewport" className="mb-1 border-b border-line pb-1.5 text-2xs font-semibold tracking-wide text-fg-subtle uppercase">
+              While you work in the viewport
+            </h3>
+            {viewportKeyGroups().map((group) => (
+              <div key={group.when}>
+                <p className="pt-1.5 text-xs text-fg-faint">{group.when}</p>
+                <ul>
+                  {group.keys.map((k) => (
+                    <li key={`${k.keys}-${k.label}`} className="flex h-7 items-center justify-between gap-3">
+                      <span className="truncate text-sm text-fg-muted">{k.label}</span>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        <Kbd keys={k.keys} />
+                        {k.also ? <Kbd keys={k.also} /> : null}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </section>
         </div>
         <p className="text-xs text-fg-faint">
           Single-key shortcuts are ignored while typing in a text field.

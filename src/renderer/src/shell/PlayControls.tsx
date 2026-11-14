@@ -12,6 +12,7 @@ import { usePlayStore } from '@/store/play'
 import { useSceneStore } from '@/store/scene'
 import { canRun, shortcutOf, togglePause, togglePlay } from './commands'
 import { sceneDisplayName } from './TitleBar'
+import { FrameTime } from '@/perf/FrameTime'
 
 function TransportButton({
   label,
@@ -133,11 +134,8 @@ function FrameRate() {
   const fps = usePlayStore((s) => (s.stats ? Math.round(s.stats.fps) : null))
   const paused = usePlayStore((s) => s.status === 'paused')
   if (fps === null || paused) return null
-  return (
-    <span className="hidden shrink-0 text-xs text-fg-subtle tabular @min-[460px]:inline" title="Frames per second">
-      {fps} fps
-    </span>
-  )
+  // A click shows where the frame time goes (perf/FrameTime.tsx).
+  return <FrameTime fps={fps} />
 }
 
 /** Left side of the toolbar while playing. */

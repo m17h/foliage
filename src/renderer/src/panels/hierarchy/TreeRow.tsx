@@ -1,10 +1,11 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent, MouseEvent, PointerEvent } from 'react'
-import { ChevronRight, Eye, EyeOff, Zap } from 'lucide-react'
+import { ChevronRight, Zap } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { ICON_STROKE } from '@/components/ui'
 import { humanizeBehaviorName } from '../inspector/behavior-model'
 import { entityVisual } from './entity-kind'
+import { HideToggle, RowMarks } from '@/world/ui/RowMarks'
 import type { TreeRow as TreeRowModel } from './tree-model'
 
 export const ROW_HEIGHT = 24
@@ -171,6 +172,8 @@ export const TreeRow = memo(function TreeRow({ row, index, selected, focused, re
             <Name name={entity.name || 'Unnamed'} match={match} muted={context} />
           )}
         </span>
+        {/* A copy of a reusable object (link) or a locked object (lock): world/ui/RowMarks. */}
+        <RowMarks entity={entity} selected={selected} dimmed={dimmed} />
         {behaviors.length ? (
           <span
             role="img"
@@ -181,29 +184,8 @@ export const TreeRow = memo(function TreeRow({ row, index, selected, focused, re
             <Zap size={11} strokeWidth={ICON_STROKE} aria-hidden />
           </span>
         ) : null}
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label={entity.enabled ? `Disable ${entity.name}` : `Enable ${entity.name}`}
-          title={entity.enabled ? 'Disable' : 'Enable'}
-          aria-pressed={!entity.enabled}
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation()
-            handlers.toggleEnabled(entity.id)
-          }}
-          onDoubleClick={(event) => event.stopPropagation()}
-          className={cn(
-            'ml-1 flex size-5 shrink-0 items-center justify-center rounded-sm text-fg-subtle hover:bg-active hover:text-fg',
-            entity.enabled ? 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100' : 'opacity-100',
-          )}
-        >
-          {entity.enabled ? (
-            <Eye size={13} strokeWidth={ICON_STROKE} aria-hidden />
-          ) : (
-            <EyeOff size={13} strokeWidth={ICON_STROKE} aria-hidden />
-          )}
-        </button>
+        {/* The eye hides in the editor only; the inspector's checkbox turns it off in the game (world/hidden.ts). */}
+        <HideToggle entity={entity} />
       </div>
     </div>
   )

@@ -70,7 +70,24 @@ const parsFragment = /* glsl */ `
 		uniform vec3 worldFogRayleigh;
 		uniform vec3 worldFogMie;
 		uniform vec3 worldFogSun;
+		uniform vec4 worldCloudShadow;
 		${WORLD_FOG_FUNCTIONS}
+		float worldCloudHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+		float worldCloudNoise( vec2 p ) {
+			vec2 i = floor( p );
+			vec2 f = fract( p );
+			f = f * f * ( 3.0 - 2.0 * f );
+			return mix( mix( worldCloudHash( i ), worldCloudHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( worldCloudHash( i + vec2( 0.0, 1.0 ) ), worldCloudHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+		}
+		// Shadows of the sky's clouds on the land: the cloud layer (900 m up) seen along the sun's ray, drifting with the sky.
+		float worldCloudShade( vec3 p ) {
+			vec3 s = worldFogSun;
+			vec2 q = p.xz + s.xz / max( s.y, 0.12 ) * max( 0.0, 900.0 - p.y );
+			// No texture (a sampler some materials would leave unbound): value noise, three octaves.
+			vec2 uv = ( q / 3000.0 + worldCloudShadow.yz ) * 4.0;
+			float n = worldCloudNoise( uv ) * 0.62 + worldCloudNoise( uv * 2.7 + 0.31 ) * 0.26 + worldCloudNoise( uv * 7.3 + 0.67 ) * 0.12;
+			return 1.0 - smoothstep( worldCloudShadow.w - 0.04, worldCloudShadow.w + 0.18, n ) * worldCloudShadow.x;
+		}
 	#else
 		uniform float fogNear;
 		uniform float fogFar;
@@ -100,7 +117,20 @@ export const worldFogUniforms = {
   worldFogRayleigh: { value: new Vector3() },
   worldFogMie: { value: new Vector3() },
   worldFogSun: { value: new Vector3(0, 1, 0) },
+  /** Cloud shadows: x strength (0 off), yz drift of the cloud layer, w the sky's cloud threshold (coverage). */
+  worldCloudShadow: { value: new Vector4(0, 0, 0, 0.5) },
 }
+
+/** Direct light (sun) is dimmed under the clouds' shadows; sky light stays. Only with world fog (the world position comes from it). */
+const cloudShadowLights = /* glsl */ `
+#if defined( USE_FOG ) && defined( FOG_EXP2 )
+	if ( worldCloudShadow.x > 0.0 ) {
+		float cloudShade = worldCloudShade( vFogWorld );
+		reflectedLight.directDiffuse *= cloudShade;
+		reflectedLight.directSpecular *= cloudShade;
+	}
+#endif
+`
 
 /** Adds the shared fog uniforms to a shader in `onBeforeCompile`. */
 export function injectWorldFog(shader: { uniforms: Record<string, { value: unknown }> }): void {
@@ -117,6 +147,7 @@ export function installWorldFog(): void {
   ShaderChunk.fog_vertex = vertex
   ShaderChunk.fog_pars_fragment = parsFragment
   ShaderChunk.fog_fragment = fragment
+  ShaderChunk.lights_fragment_end = ShaderChunk.lights_fragment_end + cloudShadowLights
   // The default (a no-op) of every material that does not set its own.
   Material.prototype.onBeforeCompile = function worldFogCompile(shader: { uniforms: Record<string, { value: unknown }> }) {
     Object.assign(shader.uniforms, worldFogUniforms)

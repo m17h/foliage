@@ -8,7 +8,11 @@
  */
 import type RAPIER from '@dimforge/rapier3d-compat'
 import type { SkyControl } from './sky-control'
+import type { Layers2D } from './layers-control'
+import type { Sliders } from './sliders'
 import type { Terrain } from './terrain/api'
+import type { EffectPlayer, Effects } from './effects/api'
+import type { Music, SoundPlayer, Sounds } from './sound/api'
 import type {
   BufferGeometry,
   Euler,
@@ -41,6 +45,8 @@ interface ParamCommon {
   description?: string
   /** Parameters with the same group are shown together under that heading. */
   group?: string
+  /** Id of a project slider (sliders.json) to follow: while it exists, the parameter has the slider's value, live. */
+  slider?: string
 }
 
 /** A tunable parameter. The editor shows it as a control on the behavior's card. */
@@ -70,6 +76,10 @@ export type ParamSpecInput =
    * `input.pressed(params.jumpAction)`, `input.direction(params.moveAction)`.
    */
   | (ParamCommon & { type: 'action'; default: string; kind?: ActionKind })
+  /** A reusable object of the project (its .object.json path; empty: none): `game.spawn(params.enemy)`. The user picks it from a list. */
+  | (ParamCommon & { type: 'object'; default: string })
+  /** A sound ("builtin:coin", a .sound.json or an audio file; empty: none): `game.sound.play(params.hit)`. The user picks it from a list. */
+  | (ParamCommon & { type: 'sound'; default: string })
 
 export type ParamSpecs = Record<string, ParamSpecInput>
 
@@ -90,7 +100,7 @@ export type ParamValue<S> = S extends { type: 'number' }
             ? ActionName<K>
             : S extends { type: 'action' }
               ? ActionName
-              : S extends { type: 'string' | 'color' | 'key' }
+              : S extends { type: 'string' | 'color' | 'key' | 'object' | 'sound' }
             ? string
             : never
 
@@ -195,10 +205,16 @@ export interface Entity {
   readonly camera: PerspectiveCamera | OrthographicCamera | null
   /** The `sprite` component's image and animation player, or null without one. */
   readonly sprite: Sprite | null
+  /** 2D scenes with layers: id of the layer it is drawn in (its own, else its parent's, else the default). Set it to move the object. */
+  layer: string
   /** The `model` component's 3D model and animation player, or null without one. */
   readonly model: Model | null
   /** The `terrain` component's ground: heights, paint layers, scattered objects (see engine_reference "terrain"). */
   readonly terrain: Terrain | null
+  /** The `effect` component's player: `play()`, `stop()`, `burst(30)`, `amount`, `speed` (see engine_reference "effects"). */
+  readonly effect: EffectPlayer | null
+  /** Sounds from this object: `entity.sound.play('door')`, the `sound` component's sound (see engine_reference "sound"). */
+  readonly sound: SoundPlayer
 
   /**
    * Local transform (relative to the parent), the same objects as `object3D.position` etc. Rotation in radians.
@@ -641,15 +657,22 @@ export interface CharacterOptions {
   pushBodies?: boolean
 }
 
+export interface CharacterMoveOptions {
+  /** Objects this move goes through (called for the objects it would touch). */
+  passThrough?: (entity: Entity) => boolean
+}
+
 /** Moves an entity with a collider the way a game character moves: blocked by walls, sliding along them, climbing slopes and steps. */
 export interface Character {
   readonly entity: Entity
   /**
    * Moves by `velocity * dt` (velocity in m/s, world space), resolving
    * collisions. Call it once per `fixedUpdate`. Gravity is not applied for
-   * you: add it to your vertical velocity.
+   * you: add it to your vertical velocity. `options.passThrough` lets it
+   * move through some objects for this move (one-way platforms: return true
+   * for a platform while the character is below its top or moving up).
    */
-  move(velocity: Vector3, dt: number): void
+  move(velocity: Vector3, dt: number, options?: CharacterMoveOptions): void
   /** True when the last move ended standing on ground. */
   readonly grounded: boolean
   /** The velocity actually achieved by the last move, after collisions (m/s). */
@@ -803,10 +826,14 @@ export interface EntitySpec {
 export interface SpawnOptions {
   /** Parent entity (default: the scene root, or the source's parent when cloning). */
   parent?: Entity | null
-  /** Local position, overriding the spec's transform. */
-  position?: Vector3
-  /** Local rotation, overriding the spec's transform. */
-  rotation?: Quaternion | Euler
+  /** Local position, overriding the spec's transform ([x, y, z] in meters works too). */
+  position?: Vector3 | [number, number, number]
+  /** Local rotation, overriding the spec's transform ([x, y, z] is in DEGREES, like scene files). */
+  rotation?: Quaternion | Euler | [number, number, number]
+  /** Local scale: a number multiplies the spec's scale; a vector or [x, y, z] replaces it. */
+  scale?: Vector3 | [number, number, number] | number
+  /** Name of the new entity (default: the spec's or the object's name). */
+  name?: string
 }
 
 export interface Game {
@@ -838,8 +865,13 @@ export interface Game {
   findByName(name: string): Entity | null
   findByTag(tag: string): Entity[]
   findByBehavior(behavior: Behavior<any, any> | string): Entity[]
-  /** Creates an entity from scene-format data, or clones an existing entity. Behaviors run `setup` and `start` before it returns. */
-  spawn(source: EntitySpec | Entity, options?: SpawnOptions): Entity
+  /**
+   * Creates an entity from scene-format data, clones an existing entity, or places a reusable
+   * object by its path (`game.spawn('assets/objects/crate', { position: [0, 2, 0] })`; the
+   * `.object.json` may be left out; behavior params of type `object` hold such a path).
+   * Behaviors run `setup` and `start` before it returns; `entity.destroy()` removes it again.
+   */
+  spawn(source: EntitySpec | Entity | string, options?: SpawnOptions): Entity
 
   /** Calls `fn` once after `seconds` of game time. Returns a cancel function. */
   after(seconds: number, fn: () => void): () => void
@@ -856,8 +888,30 @@ export interface Game {
   url(path: string): string
   /** The 3D world's time of day (turns the sun; sky, fog and shadows follow) and rendering quality. */
   readonly sky: SkyControl
+  /** 2D scenes with layers: each layer live (opacity, tint, mix, parallax, drift, offset, light, fill, `fade(to, seconds)`); see engine_reference "layers". */
+  readonly layers: Layers2D
   /** The scene's terrain (its first one), or null: `game.terrain?.heightAt(x, z)`, `layerAt(x, z)`, `raycast(origin, direction)`. */
   readonly terrain: Terrain | null
+  /**
+   * A shared material for a reference ("builtin:mossy-stone", a .material.json
+   * file, an image), with its layers: `entity.mesh.material = game.material('builtin:snowy-rock')`.
+   * Shared by everything that uses it: do not change its values. Decals are
+   * objects with a `decal` component: `game.spawn({ components: { decal: { image: 'builtin:scorch' } } })`.
+   */
+  material(ref: string): MeshStandardMaterial
+  /** Particle effects: `game.effects.spawn('explosion', position)` (one-shots clean themselves up), attach to objects and bones, `wind`. */
+  readonly effects: Effects
+  /** Sound: `game.sound.play('coin')`, `play('explosion', { at: position })`, footsteps, group volumes (see engine_reference "sound"). */
+  readonly sound: Sounds
+  /** Music: `game.music.play('assets/music/theme.ogg')`, `fadeTo(track, seconds)`, `stop()`. */
+  readonly music: Music
+  /**
+   * The project's sliders (sliders.json): `game.sliders.get('grass')`,
+   * `on('grass', (value) => ...)`, `set('grass', 0.5)` (for this run, e.g. a
+   * settings menu). What a slider drives follows by itself; read it in code
+   * to make a slider change anything else.
+   */
+  readonly sliders: Sliders
 }
 
 /** Default export of the optional `game.ts`: runs once before the first scene loads. May be async. */

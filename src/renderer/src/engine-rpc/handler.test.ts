@@ -132,3 +132,21 @@ describe('play mode RPC', () => {
     expect(await call('game.state', { entities: false })).toMatchObject({ ok: true, result: { status: 'stopped', snapshot: null, console: [] } })
   })
 })
+
+describe('parts of copies of reusable objects', () => {
+  it('refuses to move a part out of its copy and names Unlink, but still edits its settings', async () => {
+    let doc = createEmptyScene('Test')
+    doc = addEntity(doc, { ...createEntity('empty', { id: 'crate' }), name: 'Crate', components: { copyOf: { file: 'assets/objects/crate.object.json' } } } as never)
+    doc = addEntity(doc, { ...createEntity('box', { id: 'crate/lid', parent: 'crate' }), name: 'Lid' })
+    doc = addEntity(doc, createEntity('empty', { id: 'other' }))
+    sceneStore.getState().load(doc, 'main.scene.json', 'raw')
+    const moved = await call('scene.updateEntity', { id: 'crate/lid', patch: {}, parent: 'other' })
+    expect(moved).toMatchObject({ ok: false, error: expect.stringContaining('Unlink') })
+    expect(sceneStore.getState().doc?.entities.find((e) => e.id === 'crate/lid')?.parent).toBe('crate')
+    expect((await call('scene.updateEntity', { id: 'crate/lid', patch: {}, parent: null })).ok).toBe(false)
+    // Its own settings are differences the copy keeps.
+    expect((await call('scene.updateEntity', { id: 'crate/lid', patch: { name: 'Open lid' } })).ok).toBe(true)
+    // Moving the whole copy is fine.
+    expect((await call('scene.updateEntity', { id: 'crate', patch: {}, parent: 'other' })).ok).toBe(true)
+  })
+})

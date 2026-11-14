@@ -5,6 +5,11 @@ import { modelToolLabels } from './model-tools'
 import { characterToolLabels } from './character-tools'
 import { bakeToolLabels } from './bake-tools'
 import { terrainToolLabels } from './terrain-tools'
+import { effectToolLabels } from './effect-tools'
+import { soundToolLabels } from './sound-tools'
+import { surfaceToolLabels } from './surface-tools'
+import { sliderToolLabels } from './slider-tools'
+import { editorToolLabels } from './editor-tools'
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent, AgentSendRequest, AgentToolKind, AgentUsage } from '../../shared/agent'
 import { connectionToolTitle } from '../connections/titles'
@@ -51,6 +56,11 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
       ...characterToolLabels(p),
       ...bakeToolLabels(p),
       ...terrainToolLabels(p),
+      ...effectToolLabels(p),
+      ...soundToolLabels(p),
+      ...surfaceToolLabels(p),
+      ...sliderToolLabels(p),
+      ...editorToolLabels(p),
       import_pixellab_art: `Bring in PixelLab art ${JSON.stringify(p.name ?? '')}`,
       run_blender: blenderToolTitle(p), blender_reference: 'Blender · Read the helper reference',
       engine_reference: `Read the reference: ${Array.isArray(p.topics) ? p.topics.map(String).join(', ') : ''}` }
@@ -171,7 +181,7 @@ export function turnUsage(result: SDKResultMessage, previous: UsageTotals): Agen
 
 export function userPrompt(request: AgentSendRequest): string {
   if (!request.context) return request.text
-  const { scenePath, selection, board, pixel, character } = request.context
+  const { scenePath, selection, board, pixel, character, screen, play, recent, consoleErrors } = request.context
   // The plan board only while the user looks at it or has cards selected, compactly.
   const boardContext = board
     ? { board: { path: board.path, title: board.title, ...(board.open ? { open: true } : {}), ...(board.cards.length ? { selectedCards: board.cards } : {}) } }
@@ -180,7 +190,7 @@ export function userPrompt(request: AgentSendRequest): string {
   const pixelContext = pixel ? { pixelStudio: { doc: pixel.path, ...pixel, path: undefined } } : {}
   // The layered character open in the character editor (frames count from 0, as the character tools do).
   const characterContext = character ? { character } : {}
-  return `<editor-context>\n${JSON.stringify({ scenePath, selection, ...boardContext, ...pixelContext, ...characterContext }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
+  return `<editor-context>\n${JSON.stringify({ scenePath, selection, ...boardContext, ...pixelContext, ...characterContext, ...(screen ? { screen } : {}), ...(play ? { play } : {}), ...(recent?.length ? { recent } : {}), ...(consoleErrors ? { consoleErrors } : {}) }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
 }
 export function friendlyError(error: unknown): string {
   const text = (error instanceof Error ? error.message : String(error)).slice(0, 1800)

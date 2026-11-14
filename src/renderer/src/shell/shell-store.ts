@@ -74,3 +74,8 @@ export const useShellStore = create<ShellState>((set, get) => ({
 }))
 
 export const shellStore = useShellStore
+
+/** The World screen is in front: its floating panels and popovers show only then (another screen hides them). */
+export function useWorldInFront(): boolean {
+  return useShellStore((s) => s.screen === 'world')
+}

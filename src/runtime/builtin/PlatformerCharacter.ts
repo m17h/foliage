@@ -1,0 +1,343 @@
+import * as THREE from 'three'
+import { defineBehavior, PlatformerMotor, SpriteAnimator2D, colliderExtent, sideProbe, type Entity, type Situation2D } from 'engine'
+
+/**
+ * A side-view character the player runs and jumps with, ready to play:
+ * "move" runs left and right, "jump" jumps (higher while held), with a
+ * little grace after running off a ledge and before landing so jumps feel
+ * fair. Optional: jumps in the air, wall slides and wall jumps, a dash.
+ * It climbs objects with the Ladder behavior, drops through and lands on
+ * One-way platforms (down + jump drops), rides Moving platforms, walks up
+ * slopes, and starts over where it began when it falls off the world.
+ *
+ * The sprite animates by itself from the names its animations already have
+ * (idle, walk, run, jump, fall, land, climb, hurt...; "Which animation plays
+ * when" overrides them); walks keep pace with the ground. Steps, jumps and
+ * landings make sounds in scenes whose sound is automatic.
+ *
+ * Others call `entity.get(PlatformerCharacter)`: `hurt({ from })`,
+ * `bounce(height)`, `respawn()`, `velocity`, `on('jump' | 'land' |
+ * 'footstep' | 'hurt' | 'respawn', fn)`, `setInputEnabled(false)`.
+ *
+ * This file comes with the engine. To change how it works, copy it into the
+ * project's behaviors/ folder (the copy replaces the engine's everywhere).
+ */
+const ANIMS = 'Which animation plays when'
+
+export default defineBehavior({
+  name: 'PlatformerCharacter',
+  description: 'Runs and jumps like a classic platformer. Animates its sprite by itself.',
+  needs: { body: { kind: 'kinematic' }, collider: {} },
+  params: {
+    runSpeed: { type: 'number', default: 6.5, min: 0.5, max: 25, step: 0.1, unit: 'm/s', label: 'Run speed', description: 'Top running speed.' },
+    jumpHeight: { type: 'number', default: 3, min: 0.2, max: 15, step: 0.1, unit: 'm', label: 'Jump height', description: 'How high a full jump goes (holding jump). A tap makes a short hop.' },
+    airJumps: { type: 'number', default: 0, min: 0, max: 5, step: 1, label: 'Jumps in the air', description: '1 gives a double jump.' },
+    acceleration: { type: 'number', default: 70, min: 5, max: 300, step: 1, unit: 'm/s²', label: 'Acceleration', description: 'How quickly it reaches top speed. Lower feels slippery.', group: 'More' },
+    deceleration: { type: 'number', default: 90, min: 5, max: 300, step: 1, unit: 'm/s²', label: 'Stopping', description: 'How quickly it stops when you let go.', group: 'More' },
+    airControl: { type: 'number', default: 0.75, min: 0, max: 1, step: 0.05, unit: '×', label: 'Air control', description: 'How much you can steer in the air (1 = as on the ground).', group: 'More' },
+    gravity: { type: 'number', default: 40, min: 5, max: 150, step: 1, unit: 'm/s²', label: 'Gravity', description: 'How strongly it is pulled down while rising.', group: 'More' },
+    fallMultiplier: { type: 'number', default: 1.6, min: 1, max: 4, step: 0.05, unit: '×', label: 'Fall gravity', description: 'Extra gravity while falling, so jumps feel snappy instead of floaty.', group: 'More' },
+    jumpCut: { type: 'number', default: 0.45, min: 0, max: 1, step: 0.05, unit: '×', label: 'Short hop', description: 'Upward speed kept when jump is let go early. Lower gives more control over jump height.', group: 'More' },
+    coyoteTime: { type: 'number', default: 0.1, min: 0, max: 0.4, step: 0.01, unit: 's', label: 'Ledge grace', description: 'A jump still works this long after running off a ledge.', group: 'More' },
+    jumpBuffer: { type: 'number', default: 0.12, min: 0, max: 0.4, step: 0.01, unit: 's', label: 'Early jump', description: 'A jump pressed this long before landing happens on landing.', group: 'More' },
+    maxFallSpeed: { type: 'number', default: 20, min: 2, max: 80, step: 0.5, unit: 'm/s', label: 'Max fall speed', description: 'Falling never gets faster than this.', group: 'More' },
+    wallJump: { type: 'boolean', default: false, label: 'Wall jumps', description: 'Slides down walls it pushes against and jumps off them.', group: 'More' },
+    wallSlideSpeed: { type: 'number', default: 2.5, min: 0, max: 20, step: 0.1, unit: 'm/s', label: 'Wall slide speed', description: 'How fast it slides down a wall.', group: 'More' },
+    dashSpeed: { type: 'number', default: 0, min: 0, max: 60, step: 0.5, unit: 'm/s', label: 'Dash speed', description: 'A quick burst forward with the dash button (0: no dash). Once per jump.', group: 'More' },
+    dashAction: { type: 'action', kind: 'button', default: 'dodge', label: 'Dash with', group: 'More' },
+    climbSpeed: { type: 'number', default: 3.5, min: 0.2, max: 20, step: 0.1, unit: 'm/s', label: 'Climb speed', description: 'How fast it climbs objects with the Ladder behavior.', group: 'More' },
+    respawnBelow: { type: 'number', default: -15, min: -1000, max: 100, step: 0.5, unit: 'm', label: 'Respawn below', description: 'Falling below this height puts it back where it started.', group: 'More' },
+    safeAfterHit: { type: 'number', default: 1, min: 0, max: 5, step: 0.1, unit: 's', label: 'Safe after a hit', description: 'How long it blinks and can’t be hurt again after getting hurt.', group: 'More' },
+    footsteps: { type: 'boolean', default: true, label: 'Step sounds', description: 'Steps, jumps and landings make sounds that match the ground in scenes whose sound is automatic.', group: 'More' },
+    stepVolume: { type: 'number', default: 1, min: 0, max: 2, step: 0.05, label: 'Step volume', description: 'How loud the steps, jumps and landings are.', group: 'More' },
+    dust: { type: 'boolean', default: false, label: 'Dust puffs', description: 'A small puff when it jumps and lands hard.', group: 'More' },
+    playIdle: { type: 'string', default: '', label: 'Standing', group: ANIMS },
+    playWalk: { type: 'string', default: '', label: 'Walking', group: ANIMS },
+    playRun: { type: 'string', default: '', label: 'Running', group: ANIMS },
+    playJump: { type: 'string', default: '', label: 'Jumping up', group: ANIMS },
+    playFall: { type: 'string', default: '', label: 'Falling', group: ANIMS },
+    playLand: { type: 'string', default: '', label: 'Landing', group: ANIMS },
+    playClimb: { type: 'string', default: '', label: 'Climbing', group: ANIMS },
+    playWallSlide: { type: 'string', default: '', label: 'Sliding down a wall', group: ANIMS },
+    playDash: { type: 'string', default: '', label: 'Dashing', group: ANIMS },
+    playHurt: { type: 'string', default: '', label: 'Getting hurt', group: ANIMS },
+  },
+
+  setup({ entity, params, game }) {
+    if (!entity.collider) {
+      console.warn(`PlatformerCharacter: "${entity.name}" needs Collision to stand on things: in the inspector, Add, then Collision.`)
+      return {}
+    }
+    const character = game.physics.addCharacter(entity, { stepHeight: 0.2, maxSlope: THREE.MathUtils.degToRad(50), snapToGround: 0.2 })
+    const settings = () => ({
+      runSpeed: params.runSpeed,
+      acceleration: params.acceleration,
+      deceleration: params.deceleration,
+      airControl: params.airControl,
+      jumpHeight: params.jumpHeight,
+      gravity: params.gravity,
+      fallMultiplier: params.fallMultiplier,
+      jumpCut: params.jumpCut,
+      coyoteTime: params.coyoteTime,
+      jumpBuffer: params.jumpBuffer,
+      maxFallSpeed: params.maxFallSpeed,
+      airJumps: Math.round(params.airJumps),
+      wallJump: params.wallJump,
+      wallSlideSpeed: params.wallSlideSpeed,
+      wallJumpPush: Math.max(4, params.runSpeed * 1.1),
+      dashSpeed: params.dashSpeed,
+      dashTime: 0.18,
+      climbSpeed: params.climbSpeed,
+    })
+    const motor = new PlatformerMotor(settings())
+    const choices = (): Partial<Record<Situation2D, string>> => ({
+      idle: params.playIdle,
+      walk: params.playWalk,
+      run: params.playRun,
+      jump: params.playJump,
+      fall: params.playFall,
+      land: params.playLand,
+      climb: params.playClimb,
+      wallSlide: params.playWallSlide,
+      dash: params.playDash,
+      hurt: params.playHurt,
+    })
+    const anim = new SpriteAnimator2D(entity, choices)
+    const start = entity.position.clone()
+    const move = new THREE.Vector3()
+    const achieved = { x: 0, y: 0 }
+    const here = new THREE.Vector3()
+    const probe = new THREE.Vector3()
+    const feet = new THREE.Vector3()
+    const listeners = new Map<string, Set<(info: unknown) => void>>()
+    const emit = (name: string, info: unknown = {}) => {
+      for (const fn of [...(listeners.get(name) ?? [])]) fn(info)
+    }
+    let inputEnabled = true
+    let hurtFor = 0
+    let safeFor = 0
+    let landFor = 0
+    let dropFor = 0
+    let ground: Entity | null = null
+    const oneWay = new Set<Entity>()
+    const groundAt = new THREE.Vector3()
+    let wasOnGround = false
+    let wall: -1 | 0 | 1 = 0
+    let ladder = false
+    // Sounds: a step every stride (or on the art's footstep events), a whoosh on jumping, a thud on landing.
+    let stride = 0
+    let airborne = 0
+    let fall = 0
+    let lastStepEvent = -10
+    const sounds = () => params.footsteps && game.sound.automatic
+    const step = (volume: number) => {
+      entity.getWorldPosition(feet)
+      if (sounds()) game.sound.footstep(feet, { volume: volume * params.stepVolume, by: entity })
+      emit('footstep', { at: feet.clone() })
+    }
+    entity.sprite?.rig?.on('footstep', () => {
+      if (!character.grounded || Math.abs(character.velocity.x) < 0.6) return
+      lastStepEvent = game.time.elapsed
+      step(0.75)
+    })
+
+    const isOneWay = (e: Entity) => e.behaviors.includes('OneWayPlatform')
+    /** Top of an object's collider (world y). */
+    const topOf = (e: Entity) => {
+      const x = colliderExtent(e)
+      return e.getWorldPosition(probe).y + x.bottom + x.height
+    }
+    const extent = () => colliderExtent(entity)
+
+    /** What it stands on (for riding platforms and dropping through one-way ones). */
+    const findGround = (): Entity | null => {
+      if (motor.velocity.y > 0.01) return null
+      const e = extent()
+      entity.getWorldPosition(here)
+      for (const dx of [0, -e.halfWidth * 0.8, e.halfWidth * 0.8]) {
+        probe.set(here.x + dx, here.y + e.bottom + 0.1, 0)
+        const hit = game.physics.raycast(probe, new THREE.Vector3(0, -1, 0), 0.35, { exclude: entity })
+        if (hit) return hit.entity
+      }
+      return null
+    }
+    const inLadder = (): boolean => {
+      const e = extent()
+      entity.getWorldPosition(here)
+      probe.set(here.x, here.y + e.bottom + e.height * 0.45, 0)
+      return game.physics.overlapPoint(probe, { exclude: entity, includeTriggers: true }).some((o) => o.behaviors.includes('Ladder'))
+    }
+
+    const respawn = () => {
+      entity.position.copy(start)
+      motor.reset()
+      safeFor = Math.max(safeFor, 0.6)
+      emit('respawn')
+      game.events.emit('player-respawned', { entity })
+    }
+
+    const puff = (size: number) => {
+      if (!params.dust) return
+      entity.getWorldPosition(feet)
+      game.effects.spawn('footstep-dust', feet, { size, light: false })
+    }
+
+    return {
+      /** The velocity it moves with (m/s; x right, y up). */
+      get velocity() {
+        return motor.velocity
+      },
+      /** Horizontal speed it is moving at (m/s, + is right); cameras look ahead with it. */
+      speed: () => character.velocity.x,
+      /** 'ground', 'air', 'wall', 'climb' or 'dash'. */
+      get state() {
+        return motor.state
+      },
+      /** Stops reading the player's input (cutscenes, menus); it still falls and animates. */
+      setInputEnabled(enabled: boolean) {
+        inputEnabled = enabled
+      },
+      /** Knocks it back and makes it blink for a moment. Returns false while it is still safe from the last hit. */
+      hurt(options: { from?: Entity | THREE.Vector3; push?: number } = {}): boolean {
+        if (safeFor > 0) return false
+        entity.getWorldPosition(here)
+        const from = options.from instanceof THREE.Vector3 ? options.from : options.from?.getWorldPosition(new THREE.Vector3())
+        const away = from ? (here.x >= from.x ? 1 : -1) : -motor.facing
+        const push = options.push ?? 1
+        motor.launch(away * 6 * push, 7 * push)
+        hurtFor = 0.35
+        safeFor = params.safeAfterHit
+        if (sounds()) game.sound.play('hurt', { at: entity, volume: 0.8 * params.stepVolume })
+        emit('hurt', { from: options.from ?? null })
+        game.events.emit('player-hurt', { entity })
+        return true
+      },
+      /** Throws it up (stomping an enemy, a spring): `height` in meters. */
+      bounce(height = params.jumpHeight * 0.6) {
+        motor.launch(motor.velocity.x, Math.sqrt(2 * params.gravity * Math.max(0, height)))
+      },
+      /** Puts it back where it started. */
+      respawn,
+      /** Hears 'jump', 'land', 'footstep', 'hurt', 'respawn' (also 'air-jump', 'wall-jump', 'dash', 'climb'). Returns a function that stops it. */
+      on(event: string, fn: (info: unknown) => void) {
+        let set = listeners.get(event)
+        if (!set) listeners.set(event, (set = new Set()))
+        set.add(fn)
+        return () => set!.delete(fn)
+      },
+
+      start() {
+        // Side view: the sprite flips instead of facing directions (top-down art keeps its side frames).
+        if (entity.sprite && entity.sprite.direction) entity.sprite.direction = ''
+      },
+
+      fixedUpdate(dt) {
+        const input = game.input
+        motor.settings = settings()
+        hurtFor = Math.max(0, hurtFor - dt)
+        safeFor = Math.max(0, safeFor - dt)
+        landFor = Math.max(0, landFor - dt)
+        dropFor = Math.max(0, dropFor - dt)
+        const on = inputEnabled && hurtFor <= 0
+        const x = on ? input.move.x : 0
+        const y = on ? input.move.y : 0
+        let jumpPressed = on && input.pressed('jump')
+        // Down + jump on a one-way platform drops through it.
+        if (jumpPressed && y < -0.5 && ground && isOneWay(ground)) {
+          dropFor = 0.25
+          jumpPressed = false
+        }
+        if (params.wallJump && !character.grounded) wall = sideProbe(game, entity)
+        else wall = 0
+        ladder = inLadder()
+        motor.step(
+          { x, y, jumpPressed, jumpHeld: on && input.down('jump'), dashPressed: on && params.dashSpeed > 0 && !!params.dashAction && input.pressed(params.dashAction) },
+          { grounded: character.grounded, wall, ladder, achieved },
+          dt,
+        )
+        for (const event of motor.events) {
+          if (event === 'jump' || event === 'air-jump' || event === 'wall-jump') {
+            if (sounds()) game.sound.play('jump', { at: entity, volume: 0.7 * params.stepVolume })
+            puff(0.6)
+          }
+          if (event === 'land') landFor = 0.12
+          emit(event)
+        }
+
+        // Riding: what it stands on moved since the last step (moving platforms).
+        move.set(motor.velocity.x, motor.velocity.y, 0)
+        const standing = findGround()
+        if (standing && standing === ground && wasOnGround) {
+          // Carried along directly: the character controller would treat the platform's own motion as an obstacle.
+          standing.getWorldPosition(here)
+          entity.position.x += here.x - groundAt.x
+          entity.position.y += here.y - groundAt.y
+        }
+        ground = standing
+        wasOnGround = !!standing
+        if (standing) standing.getWorldPosition(groundAt)
+
+        // One-way platforms: solid only from above, and not while dropping or climbing.
+        // (Measured before the move: physics can't be asked anything while it moves the character.)
+        const ext = extent()
+        const feetY = entity.getWorldPosition(here).y + ext.bottom
+        const ghost = dropFor > 0 || motor.state === 'climb' || motor.velocity.y > 0
+        oneWay.clear()
+        for (const e of game.findByBehavior('OneWayPlatform')) if (ghost || feetY < topOf(e) - 0.05) oneWay.add(e)
+        const passThrough = (e: Entity) => oneWay.has(e)
+        const fallSpeed = -motor.velocity.y
+        character.move(move, dt, { passThrough })
+        achieved.x = character.velocity.x
+        achieved.y = character.velocity.y
+        motor.afterMove(achieved)
+
+        // Sounds and puffs on landing; steps while running.
+        entity.getWorldPosition(feet)
+        if (!character.grounded) {
+          airborne += dt
+          fall = Math.max(fall, fallSpeed)
+        } else {
+          if (airborne > 0.25) {
+            if (sounds()) {
+              game.sound.play('land', { at: feet, volume: Math.min(1.2, 0.4 + fall / 16) * params.stepVolume })
+              game.sound.footstep(feet, { volume: 0.8 * params.stepVolume, by: entity })
+            }
+            if (fall > 9) puff(Math.min(1.4, fall / 14))
+          }
+          airborne = 0
+          fall = 0
+          const speed = Math.abs(character.velocity.x)
+          stride += speed * dt
+          if (speed > 0.6 && stride > 0.5 + speed * 0.08) {
+            stride = 0
+            if (game.time.elapsed - lastStepEvent > 1.5) step(0.75)
+          }
+        }
+
+        if (entity.position.y < params.respawnBelow) respawn()
+      },
+
+      update() {
+        const sprite = entity.sprite
+        if (!sprite) return
+        // Blink while safe from hits.
+        const blink = safeFor > 0 && Math.floor(safeFor * 12) % 2 === 0
+        if (sprite.opacity !== (blink ? 0.35 : 1)) sprite.opacity = blink ? 0.35 : 1
+        const left = motor.facing < 0
+        const speed = Math.abs(character.velocity.x)
+        if (hurtFor > 0) anim.show('hurt', { left })
+        else if (motor.state === 'climb') {
+          anim.show('climb', { left: false, speed: Math.abs(motor.velocity.y) + Math.abs(motor.velocity.x) })
+          if (Math.abs(motor.velocity.y) + Math.abs(motor.velocity.x) < 0.1) sprite.speed = 0
+        } else if (motor.state === 'dash') anim.show('dash', { left })
+        else if (motor.state === 'wall') anim.show('wallSlide', { left: wall < 0 })
+        else if (motor.state !== 'ground') anim.show(motor.velocity.y > 0 ? 'jump' : 'fall', { left })
+        else if (speed > 0.4) {
+          const walking = Math.abs(game.input.move.x) < 0.6 && speed < params.runSpeed * 0.7
+          anim.show(walking ? 'walk' : 'run', { left, speed, drawnFor: walking ? params.runSpeed * 0.55 : params.runSpeed })
+        } else if (landFor > 0 && anim.current()?.land.how !== 'missing') anim.show('land', { left })
+        else anim.show('idle', { left })
+      },
+    }
+  },
+})

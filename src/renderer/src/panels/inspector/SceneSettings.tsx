@@ -9,6 +9,9 @@ import { CommitInput } from './EntityHeader'
 import { clampNumber, commitScene, makeGesture } from './edit'
 import { SectionNote } from './section-kit'
 import { LookSection } from './LookSection'
+import { WeatherFields, WindFields } from '@/effects/WeatherFields'
+import { SceneSoundSection } from '@/sound/SceneSoundSection'
+import { Look2DMoods, Look2DMore } from '@/layers2d/inspector'
 
 const INTENSITY_MIN = EnvironmentSchema.shape.ambientIntensity.unwrap().minValue ?? 0
 
@@ -141,6 +144,9 @@ export function SceneSettings() {
       </Section>
       {mode === '3d' ? <LookSection /> : null}
       {mode === '3d' ? null : <Section title="Look" icon={SunMedium} storageKey="inspector.environment">
+        {/* 2D moods (layers2d), then the weather: the same order as a 3D scene's Look. */}
+        <Look2DMoods />
+        <WeatherFields />
         <Field label="Background" hint="Clear color behind everything">
           <ColorField
             value={environment.background}
@@ -152,33 +158,38 @@ export function SceneSettings() {
             onCommit={background.commit}
           />
         </Field>
-        <Field label="Fill light" hint="Flat light everywhere (ambient light)">
-          <ColorField
-            value={environment.ambientColor}
-            aria-label="Fill light color"
-            className="flex-1"
-            onChangeStart={ambientColor.begin}
-            onChange={ambientColor.live}
-            onChangeEnd={ambientColor.end}
-            onCommit={ambientColor.commit}
-          />
+        <Field label="Fill light" hint="Flat light everywhere (ambient light): its color and how strong it is">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <ColorField
+              value={environment.ambientColor}
+              aria-label="Fill light color"
+              className="min-w-0 flex-1"
+              onChangeStart={ambientColor.begin}
+              onChange={ambientColor.live}
+              onChangeEnd={ambientColor.end}
+              onCommit={ambientColor.commit}
+            />
+            <NumberField
+              value={environment.ambientIntensity}
+              min={INTENSITY_MIN}
+              step={0.05}
+              scrubStep={0.005}
+              precision={2}
+              aria-label="Fill amount"
+              className="w-16"
+              onScrubStart={ambientIntensity.begin}
+              onChange={ambientIntensity.live}
+              onScrubEnd={ambientIntensity.end}
+              onCommit={ambientIntensity.commit}
+            />
+          </div>
         </Field>
-        <Field label="Fill amount" hint="How strong the flat light everywhere is">
-          <NumberField
-            value={environment.ambientIntensity}
-            min={INTENSITY_MIN}
-            step={0.05}
-            scrubStep={0.005}
-            precision={3}
-            aria-label="Fill amount"
-            className="flex-1"
-            onScrubStart={ambientIntensity.begin}
-            onChange={ambientIntensity.live}
-            onScrubEnd={ambientIntensity.end}
-            onCommit={ambientIntensity.commit}
-          />
-        </Field>
+        {/* Wind, then grade, glow, vignette, screen effects, how 2D light falls (layers2d). */}
+        <Look2DMore>
+          <WindFields />
+        </Look2DMore>
       </Section>}
+      <SceneSoundSection />
       <p className="px-3 py-3 text-xs text-fg-subtle">Select an object in the viewport or the Objects panel to change it.</p>
     </>
   )

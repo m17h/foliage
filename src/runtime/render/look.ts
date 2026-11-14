@@ -147,6 +147,8 @@ export function applyLightComponent(light: Light, component: LightComponent): vo
     light.angle = MathUtils.degToRad(Math.min(179, Math.max(1, component.angle)) / 2)
   }
   light.castShadow = component.kind !== 'ambient' && component.castShadow
+  // How the light falls in 2D scenes with layers (layers2d compositor).
+  light.userData.light2d = { softness: component.softness, flicker: component.flicker }
 }
 
 // --- directional shadows ---------------------------------------------------------

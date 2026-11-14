@@ -94,6 +94,12 @@ export const ScatterTypeSchema = z.object({
   /** Distance in meters where it fades out. */
   fadeDistance: z.number().min(5).max(5000).default(400),
   tint: HexColor.default('#ffffff'),
+  /**
+   * How many are drawn, as a multiple of what is planted: cover 0-4 (more or
+   * fewer blades), objects 0-1 (a share of them). Omitted: 1. Changes show
+   * at once without replanting (a "grass density" slider sets it).
+   */
+  density: z.number().min(0).max(4).optional(),
 })
 export type ScatterType = z.infer<typeof ScatterTypeSchema>
 
@@ -124,6 +130,8 @@ export const TerrainDocSchema = z.object({
   start: z.string().max(200).optional(),
   /** Level of detail: higher keeps full detail farther away (0.5 .. 4). */
   detail: z.number().min(0.5).max(4).default(1),
+  /** Low land drawn from the terrain's edge out to the horizon (terrains of 256 m and more), so the world does not end at a hard edge. */
+  horizon: z.boolean().default(true),
 })
 export type TerrainDoc = z.infer<typeof TerrainDocSchema>
 

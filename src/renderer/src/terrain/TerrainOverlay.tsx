@@ -48,7 +48,6 @@ import {
   Select,
   Slider,
   Tooltip,
-  floatingSurface,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useSceneStore } from '@/store/scene'
@@ -58,6 +57,8 @@ import { autoPaint, autoScatter } from './actions'
 import { currentBrush } from './brush-controller'
 import { useTerrainStore } from './store'
 import { MAX_RADIUS, MIN_RADIUS, railItems, stepRadius, useTerrainTools, terrainTools, type TerrainMode } from './tools'
+import { useWorldInFront } from '@/shell/shell-store'
+import { BarDone, BarMore, BarSlider, BrushBar, BrushKeysNote, BrushRail, RailDivider } from '@/viewport/brush-kit'
 
 /** Things to scatter shown on the rail (the rest are one click away, under "…"). */
 const RAIL_SCATTER = 4
@@ -102,7 +103,7 @@ const toSlider = (radius: number) => Math.log(radius / MIN_RADIUS) / Math.log(MA
 const fromSlider = (t: number) => Math.round(MIN_RADIUS * Math.pow(MAX_RADIUS / MIN_RADIUS, t) * 10) / 10
 const sizeText = (r: number) => (r >= 10 ? `${Math.round(r)} m` : `${r.toFixed(1)} m`)
 
-const Divider = () => <span aria-hidden className="my-0.5 h-px w-5 shrink-0 bg-line" />
+const Divider = RailDivider
 
 /** The selected object when it is a terrain. */
 function useSelectedTerrain(): { id: string; file: string } | null {
@@ -118,6 +119,7 @@ export function TerrainOverlay() {
   const selected = useSelectedTerrain()
   const playing = usePlayStore((s) => s.status !== 'stopped')
   const flat = useEditorStore((s) => s.viewMode === '2d')
+  const worldInFront = useWorldInFront()
   const mode = useTerrainTools((s) => (s.terrainId === selected?.id ? s.mode : null))
 
   // The brushes belong to the selected terrain: another selection puts them away.
@@ -126,9 +128,9 @@ export function TerrainOverlay() {
     if (state.terrainId && state.terrainId !== selected?.id) state.setMode(null, null)
   }, [selected?.id])
 
-  useTerrainKeys(!!selected && !!mode && !playing)
+  useTerrainKeys(!!selected && !!mode && !playing && worldInFront)
 
-  if (!selected || playing || flat) return null
+  if (!selected || playing || flat || !worldInFront) return null
   return (
     <>
       <Rail terrainId={selected.id} file={selected.file} mode={mode} />
@@ -140,11 +142,7 @@ export function TerrainOverlay() {
 function Rail({ terrainId, file, mode }: { terrainId: string; file: string; mode: TerrainMode | null }) {
   const setMode = useTerrainTools((s) => s.setMode)
   return (
-    <nav
-      aria-label="Terrain tools"
-      data-testid="terrain-rail"
-      className={cn(floatingSurface, 'pointer-events-auto absolute top-2 left-2 z-20 flex w-9 flex-col items-center gap-1 py-1.5 backdrop-blur-sm')}
-    >
+    <BrushRail label="Terrain tools" testId="terrain-rail">
       {MODES.map((m) => (
         <IconButton
           key={m.mode}
@@ -161,7 +159,7 @@ function Rail({ terrainId, file, mode }: { terrainId: string; file: string; mode
       {mode === 'sculpt' ? <SculptBrushes /> : null}
       {mode === 'paint' ? <PaintLayers file={file} /> : null}
       {mode === 'scatter' ? <ScatterTypes file={file} /> : null}
-    </nav>
+    </BrushRail>
   )
 }
 
@@ -311,7 +309,7 @@ function ScatterTypes({ file }: { file: string }) {
         </RailMore>
       ) : null}
       <Divider />
-      <IconButton label="Eraser: remove what you paint over (or hold Shift)" icon={Eraser} tooltipSide="right" pressed={erase} data-testid="terrain-scatter-erase" onClick={() => patch('scatter', { erase: !erase })} />
+      <IconButton label="Eraser: remove what you paint over (or hold Shift)" shortcut="E" icon={Eraser} tooltipSide="right" pressed={erase} data-testid="terrain-scatter-erase" onClick={() => patch('scatter', { erase: !erase })} />
     </>
   )
 }
@@ -320,60 +318,47 @@ function OptionsBar({ file, mode }: { file: string; mode: TerrainMode }) {
   const brush = useTerrainTools((s) => s[mode])
   const patch = useTerrainTools((s) => s.patch)
   const tool = useTerrainTools((s) => s.sculpt.tool)
+  const terrainId = useTerrainTools((s) => s.terrainId)
   const label = mode === 'sculpt' ? ([...MAIN_SCULPT, ...MORE_SCULPT].find((b) => b.tool === tool)?.label.split(' (')[0] ?? 'Sculpt') : mode === 'paint' ? 'Paint' : 'Scatter'
+  const strength = (compact: boolean) => (
+    <BarSlider label="Strength" hint="How strongly each stroke works" shortcut="Shift+[ ]" min={0.02} max={1} step={0.01} value={brush.strength} onChange={(v) => patch(mode, { strength: v })} text={`${Math.round(brush.strength * 100)}%`} width="w-16" compact={compact} />
+  )
   return (
-    <div
-      role="toolbar"
-      aria-label="Brush settings"
-      data-testid="terrain-options"
-      className={cn(floatingSurface, 'pointer-events-auto absolute top-2 left-1/2 z-20 flex h-9 -translate-x-1/2 items-center gap-2 px-2.5 backdrop-blur-sm')}
-    >
-      <span className="text-xs font-medium whitespace-nowrap text-fg">{label}</span>
-      <span aria-hidden className="h-4 w-px bg-line" />
-      <Tooltip content="Brush size" shortcut="[ ]">
-        <label className="flex items-center gap-1.5 text-xs text-fg-muted">
-          Size
-          <Slider aria-label="Brush size" className="w-24" min={0} max={1} step={0.002} value={toSlider(brush.radius)} onChange={(t) => patch(mode, { radius: fromSlider(t) })} />
-          <span className="w-10 text-right font-mono text-[11px] text-fg-subtle tabular-nums">{sizeText(brush.radius)}</span>
-        </label>
-      </Tooltip>
-      <Tooltip content="How strongly each stroke works" shortcut="Shift+[ ]">
-        <label className="flex items-center gap-1.5 text-xs text-fg-muted">
-          Strength
-          <Slider aria-label="Brush strength" className="w-20" min={0.02} max={1} step={0.01} value={brush.strength} onChange={(v) => patch(mode, { strength: v })} />
-          <span className="w-8 text-right font-mono text-[11px] text-fg-subtle tabular-nums">{Math.round(brush.strength * 100)}%</span>
-        </label>
-      </Tooltip>
-      {mode === 'paint' ? (
-        <Tooltip content="Paint the whole terrain by its shape: rock on steep slopes, snow up high, sand by the water">
-          <Button size="sm" variant="ghost" icon={WandSparkles} data-testid="terrain-auto-paint" onClick={() => autoPaint(file)}>Auto</Button>
-        </Tooltip>
-      ) : null}
-      {mode === 'scatter' ? (
-        <Tooltip content="Plant the whole terrain: forests below the snow line, rocks on slopes, grass on meadows">
-          <Button size="sm" variant="ghost" icon={WandSparkles} data-testid="terrain-auto-scatter" onClick={() => autoScatter(file)}>Auto</Button>
-        </Tooltip>
-      ) : null}
-      <MoreOptions mode={mode} />
-    </div>
+    <BrushBar title={label} testId="terrain-options">
+      {(compact) => (
+        <>
+          <BarSlider label="Size" hint="Brush size" shortcut="[ ]" value={toSlider(brush.radius)} onChange={(t) => patch(mode, { radius: fromSlider(t) })} text={sizeText(brush.radius)} compact={compact} />
+          {compact ? null : strength(false)}
+          {mode === 'paint' && !compact ? (
+            <Tooltip content="Paint the whole terrain by its shape: rock on steep slopes, snow up high, sand by the water">
+              <Button size="sm" variant="ghost" icon={WandSparkles} data-testid="terrain-auto-paint" onClick={() => autoPaint(file)}>Auto</Button>
+            </Tooltip>
+          ) : null}
+          {mode === 'scatter' && !compact ? (
+            <Tooltip content="Plant the whole terrain: forests below the snow line, rocks on slopes, grass on meadows">
+              <Button size="sm" variant="ghost" icon={WandSparkles} data-testid="terrain-auto-scatter" onClick={() => autoScatter(file)}>Auto</Button>
+            </Tooltip>
+          ) : null}
+          <MoreOptions mode={mode} file={file} compact={compact} strength={strength(false)} />
+          <BarDone onDone={() => terrainTools.getState().setMode(terrainId, null)} testId="terrain-done" />
+        </>
+      )}
+    </BrushBar>
   )
 }
 
-function MoreOptions({ mode }: { mode: TerrainMode }) {
+function MoreOptions({ mode, file, compact, strength }: { mode: TerrainMode; file: string; compact: boolean; strength: ReactNode }) {
   const state = useTerrainTools()
   const patch = state.patch
   const brush = state[mode]
   return (
-    <Popover>
-      <Tooltip content="More brush settings">
-        <PopoverTrigger asChild>
-          <button type="button" aria-label="More brush settings" data-testid="terrain-more" className="inline-flex size-6 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg data-[state=open]:bg-active">
-            <Ellipsis size={14} strokeWidth={1.75} aria-hidden />
-          </button>
-        </PopoverTrigger>
-      </Tooltip>
-      <PopoverContent align="end" className="w-64">
-        <div className="flex flex-col gap-2.5 text-xs text-fg-muted">
+    <BarMore testId="terrain-more">
+          {compact ? <Row label="Strength">{strength}</Row> : null}
+          {compact && mode !== 'sculpt' ? (
+            <Button size="sm" variant="ghost" icon={WandSparkles} data-testid={`terrain-auto-${mode}`} onClick={() => (mode === 'paint' ? autoPaint(file) : autoScatter(file))}>
+              {mode === 'paint' ? 'Paint it all by its shape' : 'Plant it all by its shape'}
+            </Button>
+          ) : null}
           <Row label="Softness" hint="Hard edge on the left, soft all the way on the right">
             <Slider aria-label="Softness" min={0} max={1} step={0.01} value={brush.falloff} onChange={(v) => patch(mode, { falloff: v })} />
           </Row>
@@ -416,10 +401,8 @@ function MoreOptions({ mode }: { mode: TerrainMode }) {
             </>
           ) : null}
           <Checkbox checked={state.pressureSize} onCheckedChange={(v) => state.setPressureSize(v === true)} label="Pen pressure changes the size too" />
-          <p className="leading-4 text-fg-subtle">Shift inverts while you paint. [ and ] change the size, Shift+[ and Shift+] the strength. Esc puts the brushes away.</p>
-        </div>
-      </PopoverContent>
-    </Popover>
+          <BrushKeysNote erase={mode === 'scatter'} />
+    </BarMore>
   )
 }
 
@@ -451,6 +434,11 @@ function useTerrainKeys(enabled: boolean) {
         const up = e.code === 'BracketRight'
         if (e.shiftKey) state.patch(mode, { strength: Math.min(1, Math.max(0.02, Math.round((state[mode].strength + (up ? 0.1 : -0.1)) * 100) / 100)) })
         else state.patch(mode, { radius: stepRadius(state[mode].radius, up ? 1 : -1) })
+        e.preventDefault()
+        e.stopPropagation()
+      } else if (e.code === 'KeyE' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && mode === 'scatter') {
+        // The brush family's eraser key (rotate is not a brush tool).
+        state.patch('scatter', { erase: !state.scatter.erase })
         e.preventDefault()
         e.stopPropagation()
       } else if (e.code === 'Escape' && !e.defaultPrevented) {

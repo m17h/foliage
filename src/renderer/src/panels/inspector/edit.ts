@@ -111,6 +111,8 @@ export function makeGesture<V>(options: {
 function sameContent(a: SceneDoc, b: SceneDoc | null): boolean {
   if (!b) return false
   if (a === b) return true
+  // 2D layers live beside the entities (shared/layers2d).
+  if (a.layers !== b.layers && JSON.stringify(a.layers) !== JSON.stringify(b.layers)) return false
   if (a.name !== b.name || a.environment !== b.environment) {
     return a.name === b.name && JSON.stringify(a.environment) === JSON.stringify(b.environment) && sameEntities(a, b)
   }

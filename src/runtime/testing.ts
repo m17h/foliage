@@ -18,6 +18,7 @@ import { currentOwner, EventBus, Scope, setFallbackOwner, Timers } from './scope
 import { SceneWorld } from './world'
 import { TerrainAssets } from './terrain/runtime'
 import type { ErrorOrigin } from '@shared/play'
+import { silentMusic, silentSounds } from './sound/silent'
 
 export interface TestGame {
   world: SceneWorld
@@ -103,6 +104,8 @@ export async function createTestGame(
     events,
     time: clock,
     physics,
+    sound: silentSounds(),
+    music: silentMusic(),
     after: (s: number, fn: () => void) => timers.after(s, fn),
     every: (s: number, fn: () => void) => timers.every(s, fn),
     spawn: (...args: Parameters<SceneWorld['spawn']>) => world.spawn(...args),

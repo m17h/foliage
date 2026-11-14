@@ -8,6 +8,7 @@
  * The mode and start scene come from the page URL (`?mode=play|inspect&scene=<path>`).
  */
 import { CONTROLS_FILE } from '@shared/controls'
+import { SLIDERS_FILE } from '@shared/sliders/format'
 import type { GameBootOptions, GameMode } from '@shared/play'
 import { buildRegistry } from './behaviors'
 import { BUILTIN_MODULES } from './builtin'
@@ -15,6 +16,7 @@ import { loadControls } from './controls'
 import { GameRuntime, projectUrl } from './game'
 import { errorParts, forwardConsole, Host } from './host'
 import { initPhysics } from './physics/world'
+import { loadSliders } from './sliders'
 
 declare global {
   interface Window {
@@ -37,13 +39,15 @@ export async function boot(options: GameBootOptions): Promise<void> {
   for (const note of registry.notes) console.warn(`[game] ${note.message}`)
   // The editor answers "ready" with the controls it has (they may be newer than the saved file);
   // keep them until the runtime exists.
-  const early: { controls?: unknown } = {}
+  const early: { controls?: unknown; sliders?: unknown } = {}
   const stopEarlyListener = mode === 'play' ? host.listen((message) => {
     if (message.type === 'set-controls') early.controls = message.controls
+    if (message.type === 'set-sliders') early.sliders = message.sliders
   }) : () => {}
   host.post({ type: 'ready', mode, behaviors: registry.infos })
   if (mode === 'inspect') return
   const controls = loadControls(projectUrl(CONTROLS_FILE))
+  const sliders = loadSliders(projectUrl(SLIDERS_FILE))
 
   forwardConsole(host)
   let fatalReported = false
@@ -78,6 +82,12 @@ export async function boot(options: GameBootOptions): Promise<void> {
   }
 
   runtime.useControlsFile(await controls)
+  const savedSliders = await sliders
+  if (savedSliders.error) runtime.warn(savedSliders.error)
+  runtime.sliders.useFile(savedSliders.doc)
+  if (early.sliders !== undefined) runtime.sliders.fromHost(early.sliders)
+  // Reusable objects first: game.ts and behaviors may spawn them right away.
+  await runtime.objects.load(options.objectFiles ?? [])
   await runtime.runEntry(options.entry)
   const scene = query.get('scene') || options.mainScene
   try {

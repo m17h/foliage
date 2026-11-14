@@ -78,7 +78,35 @@ Class recipes for custom controls: `fieldClass(state)`, `buttonFieldSurface`, `f
 ## Rules the whole app follows
 
 - First view of a section: what it is and the two or three things people change most. Everything else goes in one `More` at the bottom of that section.
-- One word per concept (object, Objects panel, Shape, Physics, Collision, Look, animation pack, layered character, AI). Sentence case for every label, menu item, button and title; proper names keep capitals (Foliage, Pixel Studio, Plan, Controls, Assets, Console, World, Look, Play).
+- One word per concept (object, Objects panel, Shape, Physics, Collision, Look, animation pack, layered character, AI; the full list is under Words below). Sentence case for every label, menu item, button and title; proper names keep capitals (Foliage, Pixel Studio, Plan, Controls, Assets, Console, World, Look, Play).
 - Empty states: say what is missing and offer one primary action.
 - Add menus come from `shell/add-items.ts` (mode-aware: a 2D scene leads with 2D); every command lives in `shell/commands.ts` and is found by the palette (Mod+K), which shows its shortcut and where else it lives.
 - Show only what applies now: hide (don't disable) controls that cannot matter in the current mode; keep their space when hiding them would move other controls.
+- The Add menu stays about six rows: a search field on top (type to find anything, kit pieces and the project's reusable objects included), the last three things added, then rows with families one step away in submenus (Shape, Light, Reusable objects, More). A new Add item registered in `ADD_ITEMS` and not placed lands in More by itself.
+- The viewport toolbar has three groups: make (Add), change (Select, Move, Rotate, Scale, the place brush, snapping with Tool options), see (Layers in 2D, the view button "3D ▾" holding grid, framing, camera). Rare things go in Tool options, the view button's menu or Find, never a new button.
+- Brushes are one family (`viewport/brush-kit.tsx`): a rail top left (what you paint with, then the eraser) and a bar (`<Doing> <what>`, Size, one other setting, More, Done). Same keys: [ ] size, Shift+[ ] strength, E eraser, Shift held erases or inverts, Esc is Done.
+- Floating things over the viewport take a zone (`viewport/overlay-zones.ts`): rail top left, one bar top center (moves to the bottom when there is no room), axis gizmo top right, zoom readout bottom left, editing bars, hints and the empty-world card bottom center, the Sliders panel in a corner. Register through `use-zones.ts`; never position by hand.
+- Keys that only work while something happens in the viewport are listed in `shell/shortcut-table.ts` (the Keyboard shortcuts dialog shows them); a test fails if one takes a command's key without saying so.
+
+### Words
+
+| Say | For | Not |
+| --- | --- | --- |
+| object | anything in a scene | entity, node, actor |
+| Duplicate (Mod+D) | a copy made right here | clone |
+| Copy, Cut, Paste (Mod+C, X, V) | through the clipboard; Paste puts things at the pointer; "Paste in place" where they were | |
+| reusable object | an object saved to `assets/objects` to place many times ("Save as reusable") | prefab, template |
+| copy (noun), "Copy of Crate" | a placed copy of a reusable object; its file is "the original" ("Edit original", "Unlink") | instance |
+| starter kit | the built-in reusable objects | |
+| layer | a 2D scene's layers (Layers panel), a material's layers (under Material), each in its own place | |
+| layered character | a 2D character made of parts | rig (in the interface) |
+| Light and color | a sprite's own glow, shadow, outline, mixing, recolor (was "Layering") | layering |
+| Mixing | how something mixes with what is behind it (blend mode); its menu says Normal, Multiply, Screen… | blend mode, How it mixes |
+| fill | what fills a 2D layer: color wash, gradient, mist, clouds, vignette, light shafts | |
+| Fill light | flat light everywhere (2D and 3D Look) | ambient |
+| effect | a particle effect object (Add > Effect…) | VFX, particle system |
+| weather, wind | the scene's weather (Look) and its wind (Look's More) | |
+| decal | an image or material projected onto surfaces | sticker, projector |
+| brush | anything you paint with in the viewport: place brush, terrain sculpt, paint and scatter, painting a layer on an object | |
+| Sits in the ground | a surface setting that sinks rocks and walls into terrain | |
+| slider | a project's own control (Sliders panel, "Make a slider for this") | |

@@ -13,6 +13,7 @@ import type { CameraController } from './cameraController'
 import type { HelperLayer } from './helpers'
 import type { SceneSync } from './sceneSync'
 import { isTerrainPart } from '@/terrain/terrain-views'
+import { shiftToDrawn } from '@/layers2d/picking'
 
 export interface EntityHit {
   id: string
@@ -60,6 +61,8 @@ export class Picker {
   private readonly meshes: Mesh[] = []
   width = 1
   height = 1
+  /** Entities that cannot be picked (locked in the editor); null: none. */
+  ignore: ((id: string) => boolean) | null = null
 
   constructor(
     private readonly sync: SceneSync,
@@ -86,9 +89,17 @@ export class Picker {
     this.raycaster.near = 0
     this.raycaster.far = Infinity
     this.raycaster.camera = this.controller.camera
-    const hits = this.raycaster.intersectObjects(this.sync.visibleMeshes(this.meshes), false)
+    // 2D layers: hits where objects are drawn (Depth preview moves them by their layer's parallax).
+    const unshift = shiftToDrawn(this.sync.root, this.controller.camera)
+    let hits: ReturnType<Raycaster['intersectObjects']>
+    try {
+      hits = this.raycaster.intersectObjects(this.sync.visibleMeshes(this.meshes), false)
+    } finally {
+      unshift()
+    }
     hits.sort(compareHits)
-    const hit = hits.find(visibleHit)
+    const ignore = this.ignore
+    const hit = hits.find((h) => visibleHit(h) && !(ignore && typeof h.object.userData.entityId === 'string' && ignore(h.object.userData.entityId)))
     if (!hit) return null
     const id = hit.object.userData.entityId as string | undefined
     return id ? { id, point: hit.point.clone() } : null
@@ -108,19 +119,24 @@ export class Picker {
       return sx >= rect.minX && sx <= rect.maxX && sy >= rect.minY && sy <= rect.maxY
     }
     const ids = new Set<string>()
-    for (const mesh of this.sync.visibleMeshes(this.meshes)) {
-      const id = mesh.userData.entityId as string
-      // A box drawn over the ground never grabs the terrain (a plain click on it does).
-      if (ids.has(id) || isTerrainPart(mesh)) continue
-      const positions = mesh.geometry.getAttribute('position')
-      const stride = Math.max(1, Math.floor(positions.count / MARQUEE_VERTEX_BUDGET))
-      for (let i = 0; i < positions.count; i += stride) {
-        _v.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld)
-        if (inside(_v)) {
-          ids.add(id)
-          break
+    const unshift = shiftToDrawn(this.sync.root, camera)
+    try {
+      for (const mesh of this.sync.visibleMeshes(this.meshes)) {
+        const id = mesh.userData.entityId as string
+        // A box drawn over the ground never grabs the terrain (a plain click on it does).
+        if (ids.has(id) || isTerrainPart(mesh) || this.ignore?.(id)) continue
+        const positions = mesh.geometry.getAttribute('position')
+        const stride = Math.max(1, Math.floor(positions.count / MARQUEE_VERTEX_BUDGET))
+        for (let i = 0; i < positions.count; i += stride) {
+          _v.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld)
+          if (inside(_v)) {
+            ids.add(id)
+            break
+          }
         }
       }
+    } finally {
+      unshift()
     }
     this.helpers.forEachIcon((id, position) => {
       if (inside(position)) ids.add(id)

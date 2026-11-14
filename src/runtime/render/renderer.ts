@@ -21,8 +21,12 @@ import {
 } from 'three'
 import type { Environment, SceneMode } from '@shared/scene'
 import { configureRenderer, createEnvironment, ENVIRONMENT_INTENSITY, fitDirectionalShadow, MAX_PIXEL_RATIO } from './look'
-import { findSunLight, WorldLook } from './world/world-look'
+import { sunAmong, WorldLook } from './world/world-look'
 import { advanceMaterialTime } from './materials/library'
+import { CrowdRenderer } from './crowd'
+import { matrixVersion, SceneScan, updateWorldMatrices, useFastMatrices } from './scan'
+import { frameProfile, STAGE } from '../perf/profile'
+import { beginRendererFrame, endRendererFrame, profileRenderer } from '../perf/renderer'
 
 export interface GameRendererOptions {
   /** URL of a project file (sky images). */
@@ -41,6 +45,30 @@ const _casters = new Sphere()
 const _sceneSphere = new Sphere()
 const _v = new Vector3()
 
+/** A mesh's world bounds, kept while its matrix version and geometry bounds stay the same (shadow fitting). */
+type BoxedMesh = Mesh & { __shadowBox?: Float64Array; __shadowGeometry?: unknown }
+
+function worldBox(mesh: Mesh, out: Box3): Box3 {
+  const geometry = mesh.geometry
+  if (!geometry.boundingBox) geometry.computeBoundingBox()
+  const g = geometry.boundingBox!
+  const m = mesh as BoxedMesh
+  const version = matrixVersion(mesh)
+  let c = m.__shadowBox
+  if (c && version >= 0 && c[0] === version && m.__shadowGeometry === geometry && c[1] === g.min.x && c[2] === g.min.y && c[3] === g.min.z && c[4] === g.max.x && c[5] === g.max.y && c[6] === g.max.z) {
+    out.min.set(c[7]!, c[8]!, c[9]!)
+    out.max.set(c[10]!, c[11]!, c[12]!)
+    return out
+  }
+  out.copy(g).applyMatrix4(mesh.matrixWorld)
+  c ??= m.__shadowBox = new Float64Array(13)
+  m.__shadowGeometry = geometry
+  c[0] = version
+  c[1] = g.min.x; c[2] = g.min.y; c[3] = g.min.z; c[4] = g.max.x; c[5] = g.max.y; c[6] = g.max.z
+  c[7] = out.min.x; c[8] = out.min.y; c[9] = out.min.z; c[10] = out.max.x; c[11] = out.max.y; c[12] = out.max.z
+  return out
+}
+
 export class GameRenderer {
   readonly canvas: HTMLCanvasElement
   readonly renderer: WebGLRenderer
@@ -56,12 +84,15 @@ export class GameRenderer {
   /** Quantize and texel-snap directional shadows so they do not shimmer while things move. */
   stableShadows = true
   private readonly directional: DirectionalLight[] = []
-  private readonly meshes: Mesh[] = []
+  /** One walk of the scene per frame: matrices, visible meshes and lights (scan.ts). */
+  readonly scan = new SceneScan()
   /** Sky, fog, sun, shadows and post-processing (shared with the editor). */
   readonly look: WorldLook
   private environment: Environment | null = null
   /** Radius of everything that casts shadows (true size; cascades take over past a threshold). */
   private casterRadius = 0
+  /** Alike meshes drawn instanced and a point-light budget, as in the editor (crowd.ts). */
+  readonly crowd: CrowdRenderer
   private lastRender = 0
 
   constructor(
@@ -85,6 +116,7 @@ export class GameRenderer {
     renderer.shadowMap.autoUpdate = true
     renderer.autoClear = false
     this.renderer = renderer
+    profileRenderer(renderer)
     this.look = new WorldLook(renderer, this.scene, {
       url: options.url ?? ((path) => path),
       onChange: () => options.onChange?.(),
@@ -95,6 +127,9 @@ export class GameRenderer {
     this.buildEnvironment()
     this.scene.add(this.ambient)
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY
+    this.crowd = new CrowdRenderer(this.scene, this.scene)
+    // WebGLRenderer updates the scene's matrices in every render(): only what moved is recomputed.
+    useFastMatrices(this.scene)
 
     canvas.addEventListener('webglcontextlost', this.handleContextLost, false)
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored, false)
@@ -127,7 +162,8 @@ export class GameRenderer {
     const rect = this.container.getBoundingClientRect()
     const width = Math.max(1, Math.floor(rect.width || window.innerWidth))
     const height = Math.max(1, Math.floor(rect.height || window.innerHeight))
-    const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO)
+    // Low quality draws one pixel per CSS pixel on high-DPI screens (a quarter of the pixels at 2x).
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO, this.look?.qualitySettings.maxPixelRatio ?? MAX_PIXEL_RATIO)
     if (width === this.width && height === this.height && dpr === this.renderer.getPixelRatio()) return
     this.width = width
     this.height = height
@@ -147,6 +183,14 @@ export class GameRenderer {
     this.ambient.intensity = environment.ambientIntensity
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY
     this.look.setEnvironment(environment, mode)
+    this.crowd.paused = mode === '2d'
+    this.applyQuality()
+  }
+
+  /** What the quality level sets outside the look itself: drawing resolution and the light budget. */
+  applyQuality(): void {
+    this.crowd.lightBudget = this.look.qualitySettings.lightBudget
+    this.resize()
   }
 
   /**
@@ -154,34 +198,23 @@ export class GameRenderer {
    * entirely (like the editor); large ones around the camera.
    */
   private fitShadows(camera: PerspectiveCamera | OrthographicCamera): void {
+    // What the frame's scan found (scan.ts): no walk of the scene here, and world bounds of meshes that did not move are kept.
     const lights = this.directional
-    const meshes = this.meshes
     lights.length = 0
-    meshes.length = 0
-    this.scene.traverseVisible((object: Object3D) => {
-      if ((object as DirectionalLight).isDirectionalLight && (object as DirectionalLight).castShadow) lights.push(object as DirectionalLight)
-      else if ((object as Mesh).isMesh) meshes.push(object as Mesh)
-    })
+    for (const light of this.scan.directional) if (light.castShadow) lights.push(light)
     if (lights.length === 0) return
+    const meshes = this.scan.meshes
     let hasCasters = false
     _box.makeEmpty()
     for (const mesh of meshes) {
       if (!mesh.castShadow) continue
-      const geometry = mesh.geometry
-      if (!geometry.boundingBox) geometry.computeBoundingBox()
-      _meshBox.copy(geometry.boundingBox!).applyMatrix4(mesh.matrixWorld)
-      _box.union(_meshBox)
+      _box.union(worldBox(mesh, _meshBox))
       hasCasters = true
     }
     if (hasCasters) _box.getBoundingSphere(_casters)
     else _casters.set(_v.set(0, 0, 0), 1)
     this.casterRadius = hasCasters ? _casters.radius : 0
-    for (const mesh of meshes) {
-      const geometry = mesh.geometry
-      if (!geometry.boundingBox) geometry.computeBoundingBox()
-      _meshBox.copy(geometry.boundingBox!).applyMatrix4(mesh.matrixWorld)
-      _box.union(_meshBox)
-    }
+    for (const mesh of meshes) _box.union(worldBox(mesh, _meshBox))
     if (_box.isEmpty()) _sceneSphere.copy(_casters)
     else _box.getBoundingSphere(_sceneSphere)
     if (_casters.radius > SHADOW_FOCUS_RADIUS) {
@@ -197,24 +230,91 @@ export class GameRenderer {
   render(camera: PerspectiveCamera | OrthographicCamera, prepare?: (camera: PerspectiveCamera | OrthographicCamera) => void): void {
     if (this.contextLost) return
     const renderer = this.renderer
-    this.scene.updateMatrixWorld()
+    const profile = frameProfile
+    beginRendererFrame(renderer)
+    let t = performance.now()
+    updateWorldMatrices(this.scene)
     camera.updateMatrixWorld()
+    let u = performance.now()
+    profile.add(STAGE.matrices, u - t)
     prepare?.(camera)
+    t = performance.now()
+    profile.add(STAGE.prepare, t - u)
+    // Again after prepare (it may move or show things), gathering what is visible for everything below.
+    this.scan.update(this.scene, this.crowd.group)
+    u = performance.now()
+    profile.add(STAGE.matrices, u - t)
+    t = u
     this.fitShadows(camera)
     const now = performance.now()
+    profile.add(STAGE.shadowFit, now - t)
     if (this.lastRender) {
       const seconds = Math.min(0.1, (now - this.lastRender) / 1000)
       this.look.advance(seconds)
       advanceMaterialTime(seconds)
     }
     this.lastRender = now
-    const sun = findSunLight(this.scene, this.environment?.sky?.sun)
+    const sun = sunAmong(this.scan.directional, this.environment?.sky?.sun)
     this.look.beginFrame(camera, sun, this.casterRadius, now)
+    t = performance.now()
+    profile.add(STAGE.look, t - now)
+    this.crowd.begin(camera, this.scan)
+    u = performance.now()
+    profile.add(STAGE.instancing, u - t)
+    // Matrices are current: the renderer need not walk the scene again for each pass.
+    const auto = this.scene.matrixWorldAutoUpdate
+    this.scene.matrixWorldAutoUpdate = false
     try {
       this.look.draw(camera, this.background)
     } finally {
+      this.scene.matrixWorldAutoUpdate = auto
+      t = performance.now()
+      profile.add(STAGE.draw, t - u)
       this.look.endFrame()
+      this.crowd.end()
+      profile.add(STAGE.instancing, performance.now() - t)
+      endRendererFrame(renderer)
     }
+  }
+
+  /**
+   * Compiles every shader the next frame needs, in the background (several at once where the browser
+   * can), before it is drawn: the frame is set up exactly as `render` sets it up (lights, cascades,
+   * instanced copies, the look's target), so the programs made are the ones drawing uses. A big world
+   * otherwise compiles them one by one on its first frame, freezing the page for seconds. Resolves
+   * when they are ready (or after `timeoutMs`).
+   */
+  async precompile(camera: PerspectiveCamera | OrthographicCamera, prepare?: (camera: PerspectiveCamera | OrthographicCamera) => void, timeoutMs = 120_000): Promise<{ programs: number; ms: number }> {
+    const started = performance.now()
+    const renderer = this.renderer
+    if (this.contextLost || typeof renderer.compileAsync !== 'function') return { programs: 0, ms: 0 }
+    const before = renderer.info.programs?.length ?? 0
+    updateWorldMatrices(this.scene)
+    camera.updateMatrixWorld()
+    prepare?.(camera)
+    this.scan.update(this.scene, this.crowd.group)
+    this.fitShadows(camera)
+    const sun = sunAmong(this.scan.directional, this.environment?.sky?.sun)
+    this.look.beginFrame(camera, sun, this.casterRadius, performance.now())
+    this.crowd.begin(camera, this.scan)
+    let pending: Promise<unknown> = Promise.resolve()
+    const saved = renderer.getRenderTarget()
+    try {
+      const target = this.look.frameTarget()
+      if (target !== undefined) {
+        renderer.setRenderTarget(target)
+        // Only the programs are made here; drawing waits until they are ready.
+        pending = renderer.compileAsync(this.scene, camera)
+      }
+    } finally {
+      renderer.setRenderTarget(saved)
+      this.look.endFrame()
+      this.crowd.end()
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([pending, new Promise((resolve) => (timer = setTimeout(resolve, timeoutMs)))])
+    clearTimeout(timer)
+    return { programs: (renderer.info.programs?.length ?? 0) - before, ms: performance.now() - started }
   }
 
   private readonly handleContextLost = (event: Event) => {
@@ -235,6 +335,7 @@ export class GameRenderer {
     this.canvas.removeEventListener('webglcontextlost', this.handleContextLost, false)
     this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored, false)
     this.envTarget?.dispose()
+    this.crowd.dispose()
     this.look.dispose()
     this.renderer.dispose()
     this.canvas.remove()

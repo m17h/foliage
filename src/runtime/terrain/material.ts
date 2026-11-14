@@ -6,8 +6,11 @@
  *
  *   - height blending: where two layers meet, the one whose texture is
  *     higher there wins (rock shows through grass at its cracks first)
- *   - no visible tiling: each layer is sampled at two scales and rotations,
- *     mixed more with distance, plus large, slow color variation
+ *   - no visible tiling: each layer is sampled from two differently shifted
+ *     copies chosen by smooth noise and, where they meet, by height (a stone
+ *     comes whole from one copy), plus a larger rotated sample mixed in with
+ *     distance, and slow color variation at two scales
+ *   - close-up grain: fine color and bump noise near the camera
  *   - steep ground samples from the side (no stretched cliffs)
  *   - bump detail from the layers' heights, fading with distance
  *   - the brush cursor drawn right on the ground (ring + falloff)
@@ -29,6 +32,7 @@ import {
 } from 'three'
 import { MAX_LAYERS } from '@shared/terrain/format'
 import { GRID } from './lod'
+import { injectWorldFog } from '../render/world/fog'
 
 export const MAX_LOD_LEVELS = 16
 
@@ -47,6 +51,8 @@ export interface TerrainUniforms {
   uLayerRough: { value: number[] }
   uLayerBump: { value: number[] }
   uLayerTint: { value: Color[] }
+  /** 1 where a layer is rock (beds show on its steep faces), 0 for soft ground. */
+  uLayerStrata: { value: number[] }
   /** Brush cursor: x, z (local), radius (0 hides it), falloff. */
   uBrush: { value: Vector4 }
   /** Brush color (rgb) and strength (a). */
@@ -69,6 +75,7 @@ export function createTerrainUniforms(): TerrainUniforms {
     uLayerRough: { value: new Array(MAX_LAYERS).fill(0.9) },
     uLayerBump: { value: new Array(MAX_LAYERS).fill(1) },
     uLayerTint: { value: Array.from({ length: MAX_LAYERS }, () => new Color(1, 1, 1)) },
+    uLayerStrata: { value: new Array(MAX_LAYERS).fill(0) },
     uBrush: { value: new Vector4(0, 0, 0, 0.5) },
     uBrushColor: { value: new Vector4(1, 1, 1, 1) },
     uBrushB: { value: new Vector3(0, 0, 0) },
@@ -128,6 +135,7 @@ uniform float uLayerTiling[${MAX_LAYERS}];
 uniform float uLayerRough[${MAX_LAYERS}];
 uniform float uLayerBump[${MAX_LAYERS}];
 uniform vec3 uLayerTint[${MAX_LAYERS}];
+uniform float uLayerStrata[${MAX_LAYERS}];
 uniform vec4 uBrush;
 uniform vec4 uBrushColor;
 uniform vec3 uBrushB;
@@ -148,23 +156,40 @@ float terrainValueNoise(vec2 p) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// Two differently shifted copies chosen by smooth noise; where they meet the higher texel wins (after Inigo Quilez).
+vec4 terrainNoRepeat(vec2 uv, float layer) {
+  vec2 dx = dFdx(uv);
+  vec2 dy = dFdy(uv);
+  float k = terrainValueNoise(uv * 0.45 + layer * 7.3) * 8.0;
+  float ia = floor(k);
+  float f = fract(k);
+  vec2 oa = sin(vec2(3.0, 7.0) * ia + layer);
+  vec2 ob = sin(vec2(3.0, 7.0) * (ia + 1.0) + layer);
+  vec4 a = textureGrad(tLayers, vec3(uv + oa, layer), dx, dy);
+  vec4 b = textureGrad(tLayers, vec3(uv + ob, layer), dx, dy);
+  float t = smoothstep(0.2, 0.8, f);
+  return mix(a, b, clamp((b.a - a.a) * 5.0 + (t - 0.5) * 6.0 + 0.5, 0.0, 1.0));
+}
+
 vec4 terrainSampleLayer(int i, vec3 p, vec3 n, float dist) {
   float tile = uLayerTiling[i];
   float layer = float(i);
   vec2 uv = p.xz / tile;
-  vec4 a = texture(tLayers, vec3(uv, layer));
+  vec4 a = terrainNoRepeat(uv, layer);
   // A second, larger and rotated sample hides the repeat; it takes over with distance.
   vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * p.xz / (tile * 3.7) + 0.37;
   vec4 b = texture(tLayers, vec3(uv2, layer));
   float far = smoothstep(tile * 3.0, tile * 20.0, dist);
   vec4 c = mix(a, b, 0.2 + 0.6 * far);
-  // Steep ground: project from the side instead of stretching from above.
-  float steep = smoothstep(0.45, 0.75, 1.0 - n.y);
+  // Steep ground: projected from the two sides it faces, blended (no stretching, no seam where a cliff turns).
+  float steep = smoothstep(0.35, 0.7, 1.0 - n.y);
   if (steep > 0.0) {
-    vec2 side = abs(n.x) > abs(n.z) ? p.zy : p.xy;
-    vec4 s = texture(tLayers, vec3(side / tile, layer));
-    vec4 s2 = texture(tLayers, vec3(side / (tile * 3.7) + 0.61, layer));
-    c = mix(c, mix(s, s2, 0.2 + 0.6 * far), steep);
+    vec2 wxz = pow(abs(n.xz) + 1e-3, vec2(4.0));
+    wxz /= wxz.x + wxz.y;
+    vec4 s = vec4(0.0);
+    if (wxz.x > 0.02) s += mix(texture(tLayers, vec3(p.zy / tile, layer)), texture(tLayers, vec3(p.zy / (tile * 3.7) + 0.61, layer)), 0.2 + 0.6 * far) * wxz.x;
+    if (wxz.y > 0.02) s += mix(texture(tLayers, vec3(p.xy / tile, layer)), texture(tLayers, vec3(p.xy / (tile * 3.7) + 0.61, layer)), 0.2 + 0.6 * far) * wxz.y;
+    c = mix(c, s, steep);
   }
   c.rgb *= uLayerTint[i];
   return c;
@@ -182,6 +207,7 @@ vec3 terrainPerturb(vec3 surfPos, vec3 surfNorm, vec2 dHdxy, float faceDirection
 
 float terrainRough = 0.9;
 float terrainBumpHeight = 0.0;
+float terrainStrata = 0.0;
 vec3 terrainLocalNormal = vec3(0.0, 1.0, 0.0);
 `
 
@@ -214,15 +240,42 @@ const MAP_FRAGMENT = /* glsl */ `
     color += samples[i].rgb * b;
     rough += uLayerRough[i] * b;
     bump += samples[i].a * uLayerBump[i] * b;
+    terrainStrata += uLayerStrata[i] * b;
     total += b;
   }
   color /= max(total, 1e-4);
   terrainRough = rough / max(total, 1e-4);
   terrainBumpHeight = bump / max(total, 1e-4);
-  // Large, slow variation in brightness and hue (breaks up big painted areas).
-  float macro = terrainValueNoise(vTerrainLocal.xz / 37.0) * 0.6 + terrainValueNoise(vTerrainLocal.xz / 131.0) * 0.4;
-  color *= mix(0.86, 1.12, macro);
-  color = mix(color, color * vec3(1.04, 1.0, 0.92), terrainValueNoise(vTerrainLocal.xz / 83.0 + 7.0) * 0.6);
+  terrainStrata /= max(total, 1e-4);
+  // Large, slow variation in brightness and hue (breaks up big painted areas), and a mid scale between.
+  // Variation in ground position bent by height: on steep faces it varies up the face too (no vertical streaks).
+  vec2 vq = vTerrainLocal.xz + vTerrainLocal.y * vec2(0.71, -0.69);
+  float macro = terrainValueNoise(vq / 37.0) * 0.6 + terrainValueNoise(vq / 131.0) * 0.4;
+  float mid = terrainValueNoise(vq / 7.0 + 3.1) * 0.65 + terrainValueNoise(vq / 2.3 + 9.7) * 0.35;
+  color *= mix(0.82, 1.14, macro) * mix(0.92, 1.07, mid);
+  color = mix(color, color * vec3(1.05, 1.0, 0.9), terrainValueNoise(vq / 83.0 + 7.0) * 0.7);
+  // Cliffs: rock beds meters thick running level along the face (bent a little), each its own shade, with dark seams between.
+  // (Faded with distance: far away the beds would read as contour lines.)
+  float cliffK = smoothstep(0.45, 0.8, 1.0 - terrainLocalNormal.y) * (1.0 - smoothstep(60.0, 220.0, dist)) * terrainStrata;
+  if (cliffK > 0.0) {
+    float yb = vTerrainLocal.y / 2.6 + terrainValueNoise(vTerrainLocal.xz / 23.0) * 2.2 + terrainValueNoise(vTerrainLocal.xz / 6.0) * 0.35;
+    float bed = terrainHash(vec2(floor(yb), 3.7));
+    float t = fract(yb);
+    float seam = smoothstep(0.07, 0.0, t) + smoothstep(0.93, 1.0, t) * 0.5;
+    // Beds break off along the face (not endless stripes).
+    float run = smoothstep(0.35, 0.6, terrainValueNoise(vec2(dot(vTerrainLocal.xz, vec2(0.7, 0.7)) / 9.0, floor(yb) * 1.7)));
+    color *= mix(1.0, (0.86 + bed * 0.24) * (1.0 - seam * 0.3 * run) * (0.95 + smoothstep(0.0, 0.25, t) * 0.07), cliffK);
+    color = mix(color, color * vec3(1.06, 1.0, 0.92), cliffK * step(0.7, bed) * 0.6);
+    terrainBumpHeight += (smoothstep(0.0, 0.2, t) - seam * 0.8) * 1.2 * cliffK;
+  }
+  // Close-up grain: fine speckle in color and relief, fading in near the camera.
+  float near = 1.0 - smoothstep(3.0, 18.0, dist);
+  if (near > 0.0) {
+    vec2 q = vq;
+    float grain = terrainValueNoise(q * 17.0) * 0.5 + terrainValueNoise(q * 41.0 + 5.0) * 0.32 + terrainValueNoise(q * 97.0 + 11.0) * 0.18;
+    color *= mix(1.0, 0.7 + grain * 0.6, near);
+    terrainBumpHeight += (grain - 0.5) * 1.5 * near;
+  }
   diffuseColor.rgb *= color;
 }
 `
@@ -231,9 +284,9 @@ const NORMAL_FRAGMENT = /* glsl */ `
 float faceDirection = gl_FrontFacing ? 1.0 : -1.0;
 vec3 normal = normalize((viewMatrix * vec4(terrainLocalNormal, 0.0)).xyz);
 {
-  float fade = 1.0 - smoothstep(8.0, 60.0, length(vViewPosition));
+  float fade = 1.0 - smoothstep(6.0, 60.0, length(vViewPosition));
   if (fade > 0.0) {
-    float bh = terrainBumpHeight * 0.035 * fade;
+    float bh = terrainBumpHeight * 0.05 * fade;
     normal = terrainPerturb(-vViewPosition, normal, vec2(dFdx(bh), dFdy(bh)), faceDirection);
   }
 }
@@ -279,6 +332,8 @@ export function createTerrainMaterial(uniforms: TerrainUniforms): MeshStandardMa
   material.name = 'Terrain'
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
+    // Ground fog and cloud shadows (shared world uniforms; this replaces the default onBeforeCompile that adds them).
+    injectWorldFog(shader)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_DECLS}`)
       .replace('#include <beginnormal_vertex>', 'vec3 terrainPos = terrainPosition();\nvec3 objectNormal = terrainNormalAt(terrainPos.xz);')
@@ -291,7 +346,7 @@ export function createTerrainMaterial(uniforms: TerrainUniforms): MeshStandardMa
       .replace('#include <normal_fragment_maps>', '')
       .replace('#include <emissivemap_fragment>', BRUSH_FRAGMENT)
   }
-  material.customProgramCacheKey = () => 'terrain-v1'
+  material.customProgramCacheKey = () => 'terrain-v3'
   return material
 }
 

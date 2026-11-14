@@ -29,7 +29,7 @@ import {
 import { bridge } from '@/lib/bridge'
 import { sceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
-import { gameState, gameViewRect, listBehaviors, playGame, sendGameInput, stopGame } from '@/play/agent'
+import { gameCanvasCapture, gameState, gameViewRect, listBehaviors, playGame, sendGameInput, stopGame } from '@/play/agent'
 import { boardHandlers, boardSchemas } from './board-handlers'
 import { pixelHandlers, pixelSchemas } from './pixel-handlers'
 import { pixelCraftHandlers, pixelCraftSchemas } from './pixel-craft-handlers'
@@ -37,7 +37,23 @@ import { rigHandlers, rigSchemas } from './rig-handlers'
 import { modelHandlers, modelSchemas } from './model-handlers'
 import { bakeHandlers, bakeSchemas } from './bake-handlers'
 import { terrainHandlers, terrainSchemas } from './terrain-handlers'
+import { effectHandlers, effectSchemas } from '@/effects/effect-handlers'
+import { soundHandlers, soundSchemas } from '@/sound/sound-handlers'
 import { characterHandlers, characterSchemas } from './character-handlers'
+import { slidersHandlers, slidersSchemas } from '@/sliders/handlers'
+import { worldHandlers, worldSchemas } from '@/world/rpc-handlers'
+import { surfaceHandlers, surfaceSchemas } from './surface-handlers'
+import { editorHandlers, editorSchemas } from './editor-handlers'
+import { applyMood2d, mood2dById } from '@shared/layers2d/moods'
+import { sceneLayers, setEntitiesLayer } from '@shared/layers2d/ops'
+import { light2dPreset } from '@/layers2d/placement'
+import { partMoveProblem } from '@/world/structure'
+
+/** A layer of the scene (2D scenes with layers), else an error naming the layers there are. */
+function requireLayer(doc: SceneDoc, layer: string): void {
+  const ids = doc.mode === '2d' ? sceneLayers(doc).map((l) => l.id) : []
+  if (!ids.includes(layer)) throw new Error(ids.length ? `No layer "${layer}". Layers: ${ids.join(', ')}.` : 'Layers are for 2D scenes.')
+}
 
 type Handlers = {
   [M in RendererEngineRpcMethod]: (
@@ -116,6 +132,8 @@ const handlers: Handlers = {
 
     const base = createEntity(params.preset, { parent })
     const components: Record<string, unknown> = { ...base.components }
+    // 2D scenes with layers: a soft pool a few units wide, in the scene's light units (as the Add menu makes).
+    if (doc.mode === '2d' && doc.layers && (params.preset === 'point-light' || params.preset === 'spot-light')) components.light = light2dPreset(params.preset)
     for (const [key, value] of Object.entries(params.components ?? {})) {
       if (value === null) delete components[key]
       else {
@@ -134,8 +152,9 @@ const handlers: Handlers = {
       components,
     })
 
+    if (params.layer !== undefined) requireLayer(doc, params.layer)
     const store = sceneStore.getState()
-    store.commit(`Agent: create ${entity.name}`, (d) => addEntity(d, entity))
+    store.commit(`Agent: create ${entity.name}`, (d) => (params.layer ? setEntitiesLayer(addEntity(d, entity), [entity.id], params.layer) : addEntity(d, entity)))
     if (params.select !== false) store.select(entity.id)
     return { entity: requireEntity(requireDoc(), entity.id) }
   },
@@ -147,8 +166,16 @@ const handlers: Handlers = {
       requireEntity(doc, parent)
     }
 
-    let next = updateEntity(doc, id, patch ?? {})
+    const { layer, ...rest } = patch ?? {}
+    if (layer) requireLayer(doc, layer)
+    let next = updateEntity(doc, id, rest)
+    // 2D layer: an id moves it there; null makes it inherit its parent's (or the default) layer.
+    if (layer) next = setEntitiesLayer(next, [id], layer)
+    else if (layer === null && current.layer) next = { ...next, entities: next.entities.map((e) => (e.id === id ? (({ layer: _drop, ...keep }) => keep)(e) : e)) }
     if (parent !== undefined && parent !== current.parent) {
+      // A part of a copy of a reusable object keeps the original's structure (world/structure.ts).
+      const problem = partMoveProblem(doc, id)
+      if (problem) throw new Error(problem)
       const moved = reparentEntity(next, id, parent)
       if (moved === next) throw new Error('That parent would create a cycle in the hierarchy.')
       next = moved
@@ -176,11 +203,15 @@ const handlers: Handlers = {
   },
 
   'scene.setEnvironment'({ environment }) {
-    const doc = requireDoc()
+    const base = requireDoc()
+    // 2D moods ("2d-dusk"...) set the fill light, look, lit layers and a wash (shared/layers2d/moods.ts).
+    const mood2d = mood2dById(environment.mood)
+    const doc = mood2d ? applyMood2d(base, mood2d.id) : base
+    if (mood2d) environment = { ...environment, mood: undefined }
     // Mood, sky / fog / look fields and the time of day in one undo step (shared/look/patch.ts).
     const next = patchEnvironment(doc, environment)
-    if (next === doc || JSON.stringify(next) === JSON.stringify(doc)) return { environment: doc.environment, timeOfDay: sceneTimeOfDay(doc) }
-    const label = environment.mood ? `Agent: ${environment.mood === 'none' ? 'plain look' : `${findMood(environment.mood)?.name ?? environment.mood} mood`}` : 'Agent: edit environment'
+    if (next === base || JSON.stringify(next) === JSON.stringify(base)) return { environment: base.environment, timeOfDay: sceneTimeOfDay(base) }
+    const label = mood2d ? `Agent: ${mood2d.label} mood` : environment.mood ? `Agent: ${environment.mood === 'none' ? 'plain look' : `${findMood(environment.mood)?.name ?? environment.mood} mood`}` : 'Agent: edit environment'
     sceneStore.getState().commit(label, () => next)
     return { environment: next.environment, timeOfDay: sceneTimeOfDay(next) }
   },
@@ -193,9 +224,10 @@ const handlers: Handlers = {
     return { selection: sceneStore.getState().selection }
   },
 
-  async 'viewport.capture'({ maxSize }) {
+  async 'viewport.capture'({ maxSize, view }) {
     const viewport = getViewportHandle()
     if (!viewport) throw new Error('The viewport is not visible right now.')
+    if (view) viewport.viewFrom?.(view.at, view.from, view.distance)
     return viewport.capture(maxSize ?? 1280)
   },
 
@@ -205,6 +237,7 @@ const handlers: Handlers = {
   'game.state': (params) => gameState(params),
   'game.input': (params) => sendGameInput(params),
   'game.viewRect': () => gameViewRect(),
+  'game.canvasCapture': (params) => gameCanvasCapture(params),
   ...boardHandlers,
   ...pixelHandlers,
   ...pixelCraftHandlers,
@@ -212,7 +245,13 @@ const handlers: Handlers = {
   ...modelHandlers,
   ...bakeHandlers,
   ...terrainHandlers,
+  ...effectHandlers,
+  ...soundHandlers,
   ...characterHandlers,
+  ...slidersHandlers,
+  ...worldHandlers,
+  ...surfaceHandlers,
+  ...editorHandlers,
 }
 
 const axis = z.number().finite().min(-1).max(1)
@@ -249,11 +288,11 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       'scene.getEntities': z.strictObject({ ids }),
       'scene.createEntity': z.strictObject({
         preset: z.enum(ENTITY_PRESETS), name: z.string().optional(), parent: id.nullable().optional(),
-        transform, components, select: z.boolean().optional(),
+        transform, components, select: z.boolean().optional(), layer: z.string().min(1).optional(),
       }),
       'scene.updateEntity': z.strictObject({
         id, parent: id.nullable().optional(),
-        patch: z.strictObject({ name: z.string().optional(), enabled: z.boolean().optional(), transform, components }),
+        patch: z.strictObject({ name: z.string().optional(), enabled: z.boolean().optional(), transform, components, layer: z.string().min(1).nullable().optional() }),
       }),
       'scene.deleteEntities': z.strictObject({ ids }),
       'scene.setEnvironment': z.strictObject({ environment: z.strictObject({
@@ -266,9 +305,10 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
         fog: z.record(z.string(), z.unknown()).nullable().optional(),
         look: z.record(z.string(), z.unknown()).nullable().optional(),
         quality: z.enum(QUALITY_LEVELS).nullable().optional(),
+        weather: z.record(z.string(), z.unknown()).nullable().optional(),
       }) }),
       'editor.select': z.strictObject({ ids, focus: z.boolean().optional() }),
-      'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional() }),
+      'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().max(100_000).optional() }).optional() }),
       'game.listBehaviors': z.strictObject({}),
       'game.play': z.strictObject({
         scene: z.string().min(1).max(500).optional(),
@@ -283,6 +323,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       }),
       'game.input': z.strictObject({ steps: inputSteps, consoleLimit: z.number().int().min(0).max(200).optional() }),
       'game.viewRect': z.strictObject({}),
+      'game.canvasCapture': z.strictObject({ maxSize: z.number().int().min(16).max(4096).optional() }),
       ...boardSchemas,
       ...pixelSchemas,
       ...pixelCraftSchemas,
@@ -290,7 +331,13 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       ...modelSchemas,
       ...bakeSchemas,
       ...terrainSchemas,
+      ...effectSchemas,
+      ...soundSchemas,
       ...characterSchemas,
+      ...slidersSchemas,
+      ...worldSchemas,
+      ...surfaceSchemas,
+      ...editorSchemas,
     } satisfies Record<RendererEngineRpcMethod, z.ZodType>
     if (!Object.hasOwn(schemas, request.method)) throw new Error(`Unknown engine method "${request.method}".`)
     const method = request.method as RendererEngineRpcMethod

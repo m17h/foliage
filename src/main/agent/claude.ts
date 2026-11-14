@@ -12,6 +12,7 @@ import { createEngineServer } from './engine-tools'
 import { createMappingState, friendlyError, mapMessage, object, resultTotals, turnUsage, userPrompt } from './mapping'
 import type { UsageTotals } from './mapping'
 import { ThreadPermissions } from './permissions'
+import { checkWrittenFile } from './file-check-hook'
 import type { AgentHostDependencies, AgentProvider } from './types'
 
 const requestSchema = z.object({
@@ -165,6 +166,12 @@ export class ClaudeProvider implements AgentProvider {
           }
           return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision:
             await thread.permissions.shouldAsk(input.tool_name, input.tool_input, request.permissionMode) ? 'ask' : 'allow' } }
+        }] }],
+        // A project file the agent just wrote that the editor cannot read (or reads with changes) is said right there.
+        PostToolUse: [{ matcher: 'Write|Edit|MultiEdit', hooks: [async (input) => {
+          if (input.hook_event_name !== 'PostToolUse') return {}
+          const problem = await checkWrittenFile(input.tool_name, input.tool_input, thread.cwd).catch(() => null)
+          return problem ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: problem } } : {}
         }] }] },
         spawnClaudeCodeProcess: (opts) => {
           // SDK launches native paths directly and JS via its runtime (normally

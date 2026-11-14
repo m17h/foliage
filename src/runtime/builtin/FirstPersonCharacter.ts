@@ -28,6 +28,8 @@ export default defineBehavior({
     gravity: { type: 'number', default: 22, min: 1, max: 80, step: 0.5, unit: 'm/s²', label: 'Gravity', group: 'More' },
     hideHead: { type: 'boolean', default: true, label: 'Hide own head', description: 'Hides the model’s head so it does not block the view.', group: 'More' },
     attackAction: { type: 'action', kind: 'button', default: 'primary', label: 'Attack with', group: 'More' },
+    footsteps: { type: 'boolean', default: true, label: 'Step sounds', description: 'Steps, jumps and landings make sounds that match the ground in scenes whose sound is automatic.', group: 'More' },
+    stepVolume: { type: 'number', default: 1, min: 0, max: 2, step: 0.05, label: 'Step volume', description: 'How loud the steps, jumps and landings are.', group: 'More' },
   },
 
   setup({ entity, params, game }) {
@@ -50,6 +52,11 @@ export default defineBehavior({
     // The facing, kept here: Euler angles read back from physics may come out as (180°, y, 180°).
     let yaw = Math.atan2(-entity.getForward(forward).x, -forward.z)
     let bob = 0
+    // Step sounds land with the bob: one each time it reaches the bottom (scenes with automatic sound).
+    const feet = new THREE.Vector3()
+    let lastStep = 0
+    let airborne = 0
+    const sounds = () => params.footsteps && game.sound.automatic
 
     // Footsteps of the walk animation keep the bob in step with the feet: a step lands at the bottom of the bob.
     if (entity.model) entity.model.on('footstep', () => (bob += (Math.round(bob / Math.PI) * Math.PI - bob) * 0.5))
@@ -83,9 +90,21 @@ export default defineBehavior({
         if (character.grounded && input.pressed('jump')) {
           velocity.y = Math.sqrt(2 * params.gravity * params.jumpHeight)
           entity.model?.animator.jump()
+          if (sounds()) game.sound.play('jump', { at: entity, volume: 0.7 * params.stepVolume })
         } else if (character.grounded && velocity.y <= 0) velocity.y = 0
         else velocity.y -= params.gravity * dt
+        const falling = -velocity.y
         character.move(velocity, dt)
+        if (!character.grounded) airborne += dt
+        else {
+          if (airborne > 0.28 && sounds()) {
+            entity.getWorldPosition(feet)
+            const hard = Math.min(1.3, 0.45 + falling / 14)
+            game.sound.play('land', { at: feet, volume: hard * params.stepVolume })
+            game.sound.footstep(feet, { volume: hard * 0.8 * params.stepVolume, by: entity })
+          }
+          airborne = 0
+        }
         const anim = entity.model?.animator
         if (anim) {
           flat.set(character.velocity.x, 0, character.velocity.z)
@@ -101,6 +120,14 @@ export default defineBehavior({
         const speed = Math.hypot(character.velocity.x, character.velocity.z)
         // Bob: one up-and-down per step.
         if (character.grounded) bob += (speed / Math.max(0.2, params.stepLength)) * Math.PI * dt
+        const steps = Math.floor(bob / Math.PI)
+        if (steps !== lastStep) {
+          lastStep = steps
+          if (character.grounded && speed > 0.5 && sounds()) {
+            entity.getWorldPosition(feet)
+            game.sound.footstep(feet, { volume: (speed > params.walkSpeed * 1.2 ? 1.1 : 0.85) * params.stepVolume, by: entity })
+          }
+        }
         const amount = character.grounded ? Math.min(1, speed / params.walkSpeed) * params.headBob : 0
         entity.getWorldPosition(eye)
         eye.y += params.eyeHeight + Math.abs(Math.sin(bob)) * amount - amount * 0.5

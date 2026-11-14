@@ -1,19 +1,27 @@
 /** Engine RPC for characters (agent tool `set_up_character`). */
 
-export const CHARACTER_KINDS = ['third-person', 'first-person', 'npc', 'none'] as const
+/** 3D models: third-person, first-person, npc (Wanderer). 2D sprites: platformer, top-down, npc (Patroller). */
+export const CHARACTER_KINDS = ['third-person', 'first-person', 'npc', 'none', 'platformer', 'top-down'] as const
 export type CharacterKind = (typeof CHARACTER_KINDS)[number]
 
 /** Engine behavior each kind of character gets. */
-export const KIND_BEHAVIOR: Record<Exclude<CharacterKind, 'none'>, string> = {
+export const KIND_BEHAVIOR: Record<Exclude<CharacterKind, 'none' | 'platformer' | 'top-down'>, string> = {
   'third-person': 'ThirdPersonCharacter',
   'first-person': 'FirstPersonCharacter',
   npc: 'Wanderer',
 }
 
+/** Engine behavior of each kind of 2D character (a sprite). */
+export const KIND_BEHAVIOR_2D: Record<'platformer' | 'top-down' | 'npc', string> = {
+  platformer: 'PlatformerCharacter',
+  'top-down': 'TopDownCharacter',
+  npc: 'Patroller',
+}
+
 export interface CharacterSetupParams {
-  /** Entity id showing a character model. */
+  /** Entity id showing a character model (3D) or a sprite (2D). */
   entity: string
-  /** What to make it; 'none' only sets up its animations. Default 'third-person'. */
+  /** What to make it; 'none' only sets up its animations. Default 'third-person' (3D), by the scene's gravity (2D sprites: platformer or top-down). */
   as?: CharacterKind
   /** Copy missing animations from the installed packs. Default true. */
   fill?: boolean
@@ -52,7 +60,7 @@ export interface CharacterRpcMethods {
 }
 
 /** Behaviors that come with the engine (src/runtime/builtin). A project file with the same name replaces one. */
-export const ENGINE_BEHAVIORS = ['ThirdPersonCharacter', 'ThirdPersonCamera', 'FirstPersonCharacter', 'Wanderer'] as const
+export const ENGINE_BEHAVIORS = ['ThirdPersonCharacter', 'ThirdPersonCamera', 'FirstPersonCharacter', 'Wanderer', 'Spawner', 'PlatformerCharacter', 'TopDownCharacter', 'FollowCamera2D', 'Patroller', 'OneWayPlatform', 'MovingPlatform', 'Ladder'] as const
 
 /** Registry source of engine behaviors ("engine:ThirdPersonCharacter.ts"). */
 export const isEngineSource = (source: string | undefined): boolean => !!source && source.startsWith('engine:')

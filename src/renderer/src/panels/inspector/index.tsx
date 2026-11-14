@@ -21,6 +21,14 @@ import { SceneSettings } from './SceneSettings'
 import { TransformSection } from './TransformSection'
 import { TagsSection } from './TagsSection'
 import { TerrainSection } from '@/terrain/TerrainSection'
+import { EffectSection } from '@/effects/EffectSection'
+import { SoundSection } from '@/sound/SoundSection'
+import { DecalSection } from '@/surfaces/DecalSection'
+import { ObjectLayerField, SpriteLayeringSection } from '@/layers2d/inspector'
+import { FieldScope } from '@/components/ui'
+import { CopyBar, CopyFieldMarks, useCopyKind } from '@/world/ui/CopyMarks'
+import { WORLD_COMPONENT_KEYS } from '@/world/keys'
+import { ObjectSettings, useEditingObject } from '@/world/ui/ObjectSettings'
 
 const BUILTIN = BUILTIN_COMPONENT_KEYS as readonly string[]
 /** Narrow docks give the label column less room so three-axis fields keep their values readable. */
@@ -61,6 +69,10 @@ export function InspectorPanel() {
   const hasDoc = useSceneStore((s) => s.doc !== null)
   const selection = useSceneStore((s) => s.selection)
   const layout = useSceneStore((s) => componentLayout(s.doc, s.selection))
+  // A reusable object open on its own: its own settings instead of the scene's (world/ui/ObjectSettings).
+  const editingObject = useEditingObject()
+  // "Copy of Crate" in the header's kind line for a copy of a reusable object.
+  const copyKind = useCopyKind(selection.length === 1 ? selection[0]! : null)
 
   const header = (
     <PanelHeader title="Inspector" icon={SlidersHorizontal} count={selection.length > 1 ? selection.length : undefined} />
@@ -84,7 +96,7 @@ export function InspectorPanel() {
       <Panel aria-label="Inspector" className="@container">
         {header}
         <PanelBody className={NARROW_LABELS}>
-          <SceneSettings />
+          {editingObject ? <ObjectSettings file={editingObject} /> : <SceneSettings />}
         </PanelBody>
       </Panel>
     )
@@ -102,20 +114,33 @@ export function InspectorPanel() {
   return (
     <Panel aria-label="Inspector" className="@container">
       {header}
-      <EntityHeader ids={selection} />
+      <EntityHeader ids={selection} kind={copyKind} />
+      {/* A copy of a reusable object: what it is a copy of, and marks where it differs (world/ui/CopyMarks). */}
+      <CopyBar ids={selection} />
+      <CopyFieldMarks ids={selection}>
       <PanelBody className={NARROW_LABELS}>
-        <TransformSection ids={selection} />
+        {/* 2D scenes: the layer the objects are in (layers2d). */}
+        <ObjectLayerField ids={selection} />
+        <FieldScope.Provider value="transform"><TransformSection ids={selection} /></FieldScope.Provider>
         {/* Behaviors (game mechanics) first: they are what users tune most. */}
         {behaviors.map((name, index) => (
-          <BehaviorCard key={name} name={name} ids={selection} index={index} count={behaviors.length} />
+          <FieldScope.Provider key={name} value={`behaviors.${name}`}><BehaviorCard name={name} ids={selection} index={index} count={behaviors.length} /></FieldScope.Provider>
         ))}
         {builtins.map((key) => (
-          <BuiltinSection key={key} componentKey={key} ids={selection} />
+          <FieldScope.Provider key={key} value={key}><BuiltinSection componentKey={key} ids={selection} /></FieldScope.Provider>
         ))}
+        {/* 2D sprites: mixing, glow, shadow, outline, recolor, extra images (layers2d). */}
+        {builtins.includes('sprite') ? <SpriteLayeringSection ids={selection} /> : null}
         {custom.map((key) =>
-          key === 'terrain' ? (
+          key === 'effect' ? (
+            <EffectSection key={key} ids={selection} />
+          ) : key === 'sound' ? (
+            <SoundSection key={key} ids={selection} />
+          ) : key === 'terrain' ? (
             <TerrainSection key={key} id={selection[selection.length - 1]!} />
-          ) : key === 'tags' ? null : (
+          ) : key === 'decal' ? (
+            <DecalSection key={key} ids={selection} />
+          ) : key === 'tags' || key === 'surface' || WORLD_COMPONENT_KEYS.has(key) ? null : (
             <CustomSection key={key} componentKey={key} ids={selection} />
           ),
         )}
@@ -124,6 +149,7 @@ export function InspectorPanel() {
         {note ? <p className="border-b border-line px-3 py-2 text-xs text-fg-subtle">{note}</p> : null}
         <AddComponent ids={selection} />
       </PanelBody>
+      </CopyFieldMarks>
     </Panel>
   )
 }

@@ -8,6 +8,8 @@
  * onto a folder (or anywhere: the folder shown). At the project root they go
  * to assets/. Afterwards they are shown and selected.
  */
+import { isSoundDropPath } from '@/sound/viewport'
+import { togglePreview } from '@/sound/preview'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Copy,
@@ -77,6 +79,9 @@ import { FolderTree } from './FolderTree'
 import { Breadcrumb } from './Breadcrumb'
 import { useAssetsStore } from './assets-store'
 import { droppedPaths, importPaths, importWithPicker, isFileManagerDrag } from './import'
+import { AssetObjectMenuItems, useStarterKitShown, withStarterKit } from '@/world/ui/AssetBits'
+import { isObjectPath } from '@shared/objects/format'
+import { editOriginal } from '@/world/actions'
 import { importDestination } from './import-model'
 
 /** Placeholder files that keep empty folders in the project; not something to show a user. */
@@ -106,7 +111,10 @@ async function reveal(path: string) {
 /** `tabs`: the bottom dock's tab strip, shown in place of the panel title. */
 export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   const project = useProjectStore((s) => s.project)
-  const files = useProjectStore((s) => s.files)
+  // The built-in starter kit shows as a folder of reusable objects (world/ui/AssetBits).
+  const projectFiles = useProjectStore((s) => s.files)
+  // The starter kit (3D Shapes) shows while a 3D scene is open, not in 2D (world/ui/AssetBits).
+  const files = withStarterKit(projectFiles, useStarterKitShown())
   const openScene = useProjectStore((s) => s.openScene)
   const refreshFiles = useProjectStore((s) => s.refreshFiles)
   const scenePath = useSceneStore((s) => s.path)
@@ -229,6 +237,9 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
       else if (fileKind(node) === 'pixel') openPixelStudio(node.path)
       else if (fileKind(node) === 'character') openCharacterEditor(node.path)
       else if (isSpriteSource(node.path)) openSpriteEditor(node.path)
+      else if (isObjectPath(node.path)) void editOriginal(node.path)
+      // Audio files and sound recipes: listen.
+      else if (isSoundDropPath(node.path)) togglePreview(node.path)
     },
     [navigate, openScene],
   )
@@ -299,6 +310,7 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
             <ContextMenuSeparator />
           </>
         ) : null}
+        <AssetObjectMenuItems node={node} />
         {node.kind === 'file' && isModelPath(node.path) ? (
           <>
             <ContextMenuItem icon={Sparkles} onSelect={() => void openBakeScreen({ modelPath: node.path })}>

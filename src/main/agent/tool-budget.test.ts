@@ -19,8 +19,14 @@ const EXCEPTION_LIMIT = 6_000
  * cannot crowd out the others: terrain 4,500, 3D look (moods, materials)
  * 2,500, character animator 3,000. Anything beyond that belongs in an
  * engine_reference topic, not in a tool definition.
+ *
+ * Raised from 70,000 for: sliders 1,500, surfaces (layered materials,
+ * decals) 1,500, 2D layers 1,200, effects 1,800, saved objects and placing
+ * 1,500, leaving about 3,800 for sound and the agent-coverage pass. Most of
+ * what the agent does in these areas goes through plain project files and
+ * engine_reference topics, which cost nothing here.
  */
-const TOTAL = 70_000
+const TOTAL = 76_000
 
 type Listed = { name: string; description?: string; inputSchema: unknown }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { ENGINE_BEHAVIORS } from '../../shared/animator/rpc'
 import { parseScene } from '@shared/scene'
 import { DEFAULT_CONTROLS, parseControls } from '@shared/controls'
 import { DEMO_IDS } from '@shared/demos'
@@ -86,7 +87,8 @@ describe('demos', () => {
     if (!scene.ok) return
     expect(scene.doc.mode).toBe('2d')
     const used = new Set(scene.doc.entities.flatMap((e) => Object.keys(e.components.behaviors ?? {})))
-    for (const name of used) expect(files.get(`behaviors/${name}.ts`), name).toContain(`name: '${name}'`)
+    // Its own behaviors ship with it; the engine's (PlatformerCharacter, FollowCamera2D) come with the engine.
+    for (const name of used) if (!(ENGINE_BEHAVIORS as readonly string[]).includes(name)) expect(files.get(`behaviors/${name}.ts`), name).toContain(`name: '${name}'`)
     for (const entity of scene.doc.entities) {
       const image = entity.components.sprite?.image
       if (!image) continue
@@ -133,7 +135,7 @@ describe('demos', () => {
     for (const card of board.doc.cards) {
       for (const link of card.links ?? []) {
         const [kind, target] = link.split(':') as [string, string]
-        if (kind === 'behavior') expect(files.has(`behaviors/${target}.ts`), link).toBe(true)
+        if (kind === 'behavior') expect(files.has(`behaviors/${target}.ts`) || (ENGINE_BEHAVIORS as readonly string[]).includes(target), link).toBe(true)
         if (kind === 'entity') expect(scene.ok && scene.doc.entities.some((e) => e.id === target), link).toBe(true)
       }
       if (card.status === 'built') expect(card.note, card.id).toBeTruthy()

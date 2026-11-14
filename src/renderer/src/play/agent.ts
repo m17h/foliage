@@ -14,7 +14,7 @@ import { playStore } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { formatLocation } from './console'
-import { behaviorsSettled, currentSession, flushConsole, nextConsoleId } from './controller'
+import { behaviorsSettled, captureGameCanvas, currentSession, flushConsole, nextConsoleId } from './controller'
 import { playFrameRect } from './frames'
 
 const MAX_TEXT = 1000
@@ -164,6 +164,11 @@ export async function sendGameInput(params: { steps: GameInputStep[]; consoleLim
   const inputMs = Math.round(performance.now() - started)
   const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: params.consoleLimit ?? 30 })
   return { ...report, inputMs }
+}
+
+export async function gameCanvasCapture(params: { maxSize?: number }) {
+  if (!currentSession()) throw new Error('The game is not running. Start it with play_game first.')
+  return captureGameCanvas(params.maxSize ?? 1280)
 }
 
 export function gameViewRect() {

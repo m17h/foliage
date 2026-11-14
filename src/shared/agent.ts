@@ -57,6 +57,14 @@ export interface AgentEditorContext {
   pixel?: AgentPixelContext | null
   /** The layered character open in the character editor; omitted otherwise. */
   character?: AgentCharacterContext | null
+  /** The screen in front when it is not the world (plan, controls, pixel, character, sprites, bake). */
+  screen?: string
+  /** Play state when not stopped (playing, paused, starting). */
+  play?: string
+  /** The user's latest undo steps, newest last (at most 5): what they just did. */
+  recent?: string[]
+  /** Errors in the console now. */
+  consoleErrors?: number
 }
 
 export interface AgentPixelContext {

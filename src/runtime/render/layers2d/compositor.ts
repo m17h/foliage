@@ -1,0 +1,1384 @@
+/**
+ * The 2D layer compositor: how a 2D scene with `layers` becomes pixels, one
+ * implementation for the game and the editor viewport (WorldLook hands 2D
+ * scenes with layers to it; every other scene keeps its own path).
+ *
+ * The picture is drawn straight into the canvas (or, for previews, a picture
+ * target that behaves like it: display colors, 8 bits), the way scenes
+ * without layers are drawn. Per frame, back to front (see ./plan.ts):
+ *   - plain layers (normal, opaque, untinted or tinted per sprite, unlit,
+ *     no fill) are drawn onto it with their objects' own materials; runs of
+ *     them share one render (each layer's parallax moves its objects for
+ *     that render), so a scene of plain layers costs and looks the same as
+ *     the same scene without layers;
+ *   - a layer that needs more gets a buffer of its own (linear,
+ *     premultiplied): its fill, its objects, its 2D light (light mask of
+ *     its sprites, the fill light and lights as pools and cones, light from
+ *     glowing sprites; other objects such as effects keep their own light
+ *     and are drawn over its sprites after), then it is mixed onto the
+ *     picture on display colors with its tint, opacity and mixing mode.
+ *     Light the buffer holds beyond what covers it (additive effects, light
+ *     brighter than the art) is added on top.
+ * Every layer gets a camera of its own: parallax from where the scene camera
+ * starts, its offset and drift, snapped to whole device pixels so its art
+ * and fills never shimmer. Then the halos of glowing sprites and bright
+ * light's bloom are added around the art (never over it), and the screen
+ * pass (exposure, grade, vignette, retro screen effects) when there is one.
+ *
+ * Objects are drawn from the scene graph: an object belongs to the layer
+ * named by `userData.layer2d` on it or its nearest parent that has one (else
+ * the scene's default layer). Everything else is hidden while a layer draws
+ * (visibility, materials, matrices and light intensities are restored
+ * before returning), so sorting inside a layer works as before.
+ *
+ * Light units: with `environment.light2d` present, light values are 2D
+ * units (1 = the art as drawn) and three's own lighting of lit sprites and
+ * meshes is scaled to match while drawing; older files without it keep
+ * three's units (pi = as drawn), so they look as they did.
+ */
+import {
+  AddEquation,
+  AdditiveBlending,
+  AmbientLight,
+  Box3,
+  Color,
+  CustomBlending,
+  DirectionalLight,
+  DstColorFactor,
+  FramebufferTexture,
+  HalfFloatType,
+  LinearFilter,
+  LinearSRGBColorSpace,
+  Mesh,
+  NearestFilter,
+  NoBlending,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  OneMinusSrcColorFactor,
+  OrthographicCamera,
+  PerspectiveCamera,
+  PlaneGeometry,
+  PointLight,
+  Quaternion,
+  RGBAFormat,
+  Scene,
+  ShaderMaterial,
+  UniformsUtils,
+  SpotLight,
+  SRGBColorSpace,
+  SrcAlphaFactor,
+  SrcColorFactor,
+  UnsignedByteType,
+  Vector2,
+  Vector3,
+  Vector4,
+  WebGLRenderTarget,
+  ZeroFactor,
+  type Blending,
+  type BlendingDstFactor,
+  type BlendingSrcFactor,
+  type Camera,
+  type Light,
+  type Material,
+  type Object3D,
+  type WebGLRenderer,
+} from 'three'
+import { mixIndex, type Fill, type Layer2D, FILL_KINDS } from '@shared/layers2d/format'
+import { defaultLayerId } from '@shared/layers2d/ops'
+import type { Environment, SceneMode } from '@shared/scene'
+import { DEFAULT_QUALITY, type Quality } from '@shared/look/schema'
+import { gradeParams } from '../world/settings'
+import { spriteDepthSort } from '../sprites/math'
+import type { SpriteView } from '../sprites'
+import {
+  APPLY_LIGHT_FRAGMENT,
+  BLOOM_ADD_FRAGMENT,
+  BLOOM_DOWN,
+  BLOOM_PREFILTER_DISPLAY,
+  BLOOM_UP,
+  BOUNDED_VERTEX,
+  COMPOSITE_ADVANCED_FRAGMENT,
+  COMPOSITE_SIMPLE_FRAGMENT,
+  COPY_FRAGMENT,
+  FILL_DIRECT_FRAGMENT,
+  FILL_FRAGMENT,
+  LIGHT_FRAGMENT,
+  QUAD_VERTEX,
+  SCREEN_FRAGMENT,
+  SOLO_FRAGMENT,
+} from './shaders'
+import { FxMaterial, GlowMaterials, MaskMaterials, needsFxMaterial, SpriteExtras, type LayeredSprite } from './sprite-fx'
+import { flickerAt, hashString, hexToLinear, layerCameraPosition, repeatOffsets, snapPosition, wrapShift, type Rect } from './math'
+import { generatedNormalTexture, textureGlowColor } from './normals'
+import { planLayers, type LayerFacts } from './plan'
+
+/** What the compositor needs to know about the scene beyond its environment. */
+export interface Flat2DScene {
+  layers: Layer2D[] | undefined
+  /** Where parallax is measured from (the scene camera's start). */
+  origin: [number, number]
+  /** Art pixels per world unit of the scene's pixel art (its pixel-perfect camera), 0 when it is not pixel art. */
+  pixelsPerUnit: number
+}
+
+export interface Flat2DDrawOptions {
+  /** Draw into this target (display colors) instead of the canvas. */
+  output?: WebGLRenderTarget | null
+}
+
+/** Counts of the last frame (scripted checks and benchmarks). */
+export interface Flat2DStats {
+  layers: number
+  objects: number
+  lights: number
+  litLayers: number
+  /** Layers drawn in a pass of their own. */
+  offscreenLayers: number
+  /** Renders of the scene graph this frame (plain runs, passes, masks, glows). */
+  renders: number
+}
+
+type AnyCamera = OrthographicCamera | PerspectiveCamera
+
+interface FrameLight {
+  kind: 0 | 1 | 2
+  /** Screen position (0..1) for point, cone and glow lights. */
+  screen: Vector2
+  radius: Vector2
+  color: Vector3
+  softness: number
+  dir: Vector2
+  cone: Vector2
+  dir3: Vector3
+}
+
+const QUALITY_BLOOM: Record<Quality, number> = { low: 3, medium: 4, high: 5 }
+/** three's light units: pi shows a matte surface as drawn. Files without `environment.light2d` use them. */
+const THREE_UNITS = Math.PI
+const LIGHT_HEIGHT = 0.35
+/** Mixing modes done with fixed-function blending (normal, multiply, screen, add). */
+const SIMPLE_MODES = [0, 1, 4, 6] as const
+
+const _v = new Vector3()
+const _w = new Vector3()
+const _box = new Box3()
+const _meshBox = new Box3()
+const _color = new Color()
+const _size = new Vector2()
+const _scale = new Vector3()
+const _q = new Quaternion()
+
+function quadMaterial(fragmentShader: string, uniforms: Record<string, { value: unknown }>, vertexShader = QUAD_VERTEX): ShaderMaterial {
+  return new ShaderMaterial({ vertexShader, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false, fog: false, blending: NoBlending })
+}
+
+function blend(material: ShaderMaterial, src: BlendingSrcFactor, dst: BlendingDstFactor, srcAlpha: BlendingSrcFactor = ZeroFactor, dstAlpha: BlendingDstFactor = OneFactor): ShaderMaterial {
+  material.blending = CustomBlending
+  material.blendEquation = AddEquation
+  material.blendEquationAlpha = AddEquation
+  material.blendSrc = src
+  material.blendDst = dst
+  material.blendSrcAlpha = srcAlpha
+  material.blendDstAlpha = dstAlpha
+  material.transparent = true
+  return material
+}
+
+const NO_RECT: Rect = { minX: 0, minY: 0, maxX: 0, maxY: 0 }
+const ONE_TILE: [number, number][] = [[0, 0]]
+
+const isRenderable = (o: Object3D) => (o as Mesh).isMesh || (o as { isLine?: boolean }).isLine || (o as { isPoints?: boolean }).isPoints || (o as { isSprite?: boolean }).isSprite
+
+function materialsOf(object: Object3D): Material[] {
+  const m = (object as Mesh).material
+  return !m ? [] : Array.isArray(m) ? m : [m]
+}
+
+/** Render targets of one size, made when first needed. */
+class Targets {
+  private readonly made = new Map<string, WebGLRenderTarget>()
+  private chain: WebGLRenderTarget[] = []
+  private copy: FramebufferTexture | null = null
+
+  constructor(
+    readonly width: number,
+    readonly height: number,
+  ) {}
+
+  private make(name: string, w: number, h: number, options: { depth?: boolean; bytes?: boolean; linear?: boolean }): WebGLRenderTarget {
+    let t = this.made.get(name)
+    if (t) return t
+    t = new WebGLRenderTarget(w, h, {
+      depthBuffer: options.depth ?? false,
+      type: options.bytes ? UnsignedByteType : HalfFloatType,
+      format: RGBAFormat,
+      minFilter: options.linear ? LinearFilter : NearestFilter,
+      magFilter: options.linear ? LinearFilter : NearestFilter,
+      generateMipmaps: false,
+    })
+    this.made.set(name, t)
+    return t
+  }
+
+  /**
+   * A layer's own picture (linear, premultiplied). three tone-maps into it
+   * as it does into the canvas (it passes for an output with linear
+   * colors), so lit meshes and sprites look the same in a plain layer and
+   * in a layer with its own pass.
+   */
+  get layer(): WebGLRenderTarget {
+    const fresh = !this.made.has('layer')
+    const t = this.make('layer', this.width, this.height, { depth: true })
+    if (fresh) {
+      t.texture.colorSpace = LinearSRGBColorSpace
+      ;(t as { isXRRenderTarget?: boolean }).isXRRenderTarget = true
+    }
+    return t
+  }
+  get mask(): WebGLRenderTarget {
+    return this.make('mask', this.width, this.height, { depth: true, bytes: true })
+  }
+  get light(): WebGLRenderTarget {
+    return this.make('light', this.width, this.height, {})
+  }
+  /** Halos of glowing sprites (color) and the art's coverage (alpha). */
+  get glow(): WebGLRenderTarget {
+    return this.make('glow', this.width, this.height, { linear: true })
+  }
+
+  /**
+   * A picture target that behaves like the canvas (previews, thumbnails):
+   * three writes display colors into it (it passes for an sRGB output) and
+   * it keeps 8 bits per channel like the canvas.
+   */
+  get picture(): WebGLRenderTarget {
+    let t = this.made.get('picture')
+    if (t) return t
+    t = this.make('picture', this.width, this.height, { depth: true, bytes: true })
+    t.texture.colorSpace = SRGBColorSpace
+    t.texture.internalFormat = 'RGBA8'
+    ;(t as { isXRRenderTarget?: boolean }).isXRRenderTarget = true
+    return t
+  }
+
+  bloom(levels: number): WebGLRenderTarget[] {
+    if (this.chain.length < levels) {
+      for (let i = this.chain.length, w = Math.max(1, this.width >> (i + 1)), h = Math.max(1, this.height >> (i + 1)); i < levels; i++, w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) {
+        this.chain.push(this.make(`bloom${i}`, w, h, { linear: true }))
+      }
+    }
+    return this.chain.slice(0, levels)
+  }
+
+  /** A copy of the picture so far (the bound picture: canvas or picture target). */
+  backdrop(): FramebufferTexture {
+    if (!this.copy) {
+      this.copy = new FramebufferTexture(this.width, this.height)
+      this.copy.minFilter = NearestFilter
+      this.copy.magFilter = NearestFilter
+    }
+    return this.copy
+  }
+
+  dispose(): void {
+    for (const t of this.made.values()) t.dispose()
+    this.made.clear()
+    this.chain = []
+    this.copy?.dispose()
+    this.copy = null
+  }
+}
+
+export class Flat2DRenderer {
+  private sceneInfo: Flat2DScene | null = null
+  /** Live copies of the scene's layers (game code changes these). */
+  private live: Layer2D[] = []
+  private drift = new Map<string, [number, number]>()
+  private environment: Environment | null = null
+  private mode: SceneMode = '3d'
+  private qualityName: Quality = DEFAULT_QUALITY
+  private qualityOverride: Quality | null = null
+  /** Show parallax (the editor turns it off while arranging). */
+  previewParallax = true
+  /** Seconds of game time (drift, mist, flicker). */
+  time = 0
+  /** Time passes (Play, and the editor while effects play). */
+  animate = true
+  /** Draw only this layer, as it is before mixing (layer thumbnails); null draws the scene. */
+  solo: string | null = null
+  /** Called first thing every frame (game code's layer fades). */
+  beforeDraw: (() => void) | null = null
+  /** Statistics of the last frame. */
+  stats: Flat2DStats = { layers: 0, objects: 0, lights: 0, litLayers: 0, offscreenLayers: 0, renders: 0 }
+
+  private readonly quadScene = new Scene()
+  private readonly quadCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  private readonly quad: Mesh
+  private readonly fillMaterial: ShaderMaterial
+  private readonly lightMaterial: ShaderMaterial
+  private readonly applyLightMaterial: ShaderMaterial
+  private readonly simpleMaterials = new Map<number, ShaderMaterial>()
+  /** Fill-only layers with a simple mix, drawn straight onto the picture (made when first needed). */
+  private readonly fillDirect = new Map<number, ShaderMaterial>()
+  private readonly advancedMaterial: ShaderMaterial
+  private readonly screenMaterial: ShaderMaterial
+  private readonly prefilterMaterial: ShaderMaterial
+  private readonly downMaterial: ShaderMaterial
+  private readonly upMaterial: ShaderMaterial
+  private readonly bloomAddMaterial: ShaderMaterial
+  private readonly soloMaterial: ShaderMaterial
+  private readonly copyMaterial: ShaderMaterial
+  private readonly masks = new MaskMaterials()
+  private readonly glows = new GlowMaterials()
+  private readonly fx = new Map<SpriteView, FxMaterial>()
+  private readonly extras = new SpriteExtras()
+  private readonly cameras: AnyCamera[] = []
+  /** Targets per size (the view and, now and then, a preview of another size). */
+  private targetSets: Targets[] = []
+  private targets: Targets | null = null
+  private width = 0
+  private height = 0
+  private readonly swapped: [Mesh, Material | Material[]][] = []
+  private readonly blendSaved: [Material, Blending, number, number, number, number, number, number][] = []
+  private readonly colorSaved: [Material & { color: Color }, number, number, number][] = []
+  /** Extra time of single layers (animated alone in the editor). */
+  private readonly ownTime = new Map<string, number>()
+  private readonly views: SpriteView[] = []
+  private glowStarted = false
+  private renders = 0
+  private shadowsDone = false
+  private lastTime = -1
+
+  constructor(
+    private readonly renderer: WebGLRenderer,
+    private readonly scene: Scene,
+  ) {
+    this.quad = new Mesh(new PlaneGeometry(1, 1))
+    this.quad.frustumCulled = false
+    this.quadScene.add(this.quad)
+    this.fillMaterial = blend(
+      quadMaterial(FILL_FRAGMENT, {
+        uKind: { value: 0 },
+        uRect: { value: new Vector4() },
+        uPixel: { value: 0 },
+        uTime: { value: 0 },
+        uColor: { value: new Vector3(1, 1, 1) },
+        uStops: { value: [0, 1, 2, 3, 4].map(() => new Vector3()) },
+        uStopCount: { value: 2 },
+        uAngle: { value: 0 },
+        uAmount: { value: 0.5 },
+        uScale: { value: 6 },
+        uHeight: { value: 0 },
+        uThickness: { value: 6 },
+        uSpeed: { value: 1 },
+        uSoft: { value: 0.5 },
+        uSeed: { value: 1 },
+        uAspect: { value: 1 },
+        uResolution: { value: new Vector2(1, 1) },
+      }),
+      OneFactor,
+      OneMinusSrcAlphaFactor,
+      OneFactor,
+      OneMinusSrcAlphaFactor,
+    )
+    this.lightMaterial = blend(
+      quadMaterial(
+        LIGHT_FRAGMENT,
+        {
+          uBounds: { value: new Vector4(-1, -1, 1, 1) },
+          tMask: { value: null },
+          uResolution: { value: new Vector2(1, 1) },
+          uRect: { value: new Vector4() },
+          uPixel: { value: 0 },
+          uPos: { value: new Vector2() },
+          uRadius: { value: new Vector2(1, 1) },
+          uColor: { value: new Vector3() },
+          uSoft: { value: 0.5 },
+          uBands: { value: 0 },
+          uShape: { value: 1 },
+          uHeight: { value: 1 },
+          uKind: { value: 0 },
+          uDir: { value: new Vector2(0, -1) },
+          uCone: { value: new Vector2(0.7, 0.9) },
+          uDir3: { value: new Vector3(0, 0, 1) },
+        },
+        BOUNDED_VERTEX,
+      ),
+      OneFactor,
+      OneFactor,
+    )
+    // The layer times its light: dst * src.
+    this.applyLightMaterial = blend(quadMaterial(APPLY_LIGHT_FRAGMENT, { tMask: { value: null }, tLight: { value: null } }), ZeroFactor, SrcColorFactor)
+    const simpleUniforms = () => ({ tLayer: { value: null }, uOpacity: { value: 1 }, uTint: { value: new Vector3(1, 1, 1) }, uMode: { value: 0 } })
+    for (const mode of SIMPLE_MODES) {
+      const m = quadMaterial(COMPOSITE_SIMPLE_FRAGMENT, simpleUniforms())
+      m.uniforms.uMode!.value = mode
+      if (mode === 1) blend(m, DstColorFactor, ZeroFactor)
+      else if (mode === 4) blend(m, OneFactor, OneMinusSrcColorFactor)
+      else if (mode === 6) blend(m, OneFactor, OneFactor)
+      else blend(m, OneFactor, OneMinusSrcAlphaFactor)
+      this.simpleMaterials.set(mode, m)
+    }
+    this.advancedMaterial = quadMaterial(COMPOSITE_ADVANCED_FRAGMENT, { tBackdrop: { value: null }, ...simpleUniforms() })
+    this.screenMaterial = quadMaterial(SCREEN_FRAGMENT, {
+      tAcc: { value: null },
+      tBloom: { value: null },
+      uResolution: { value: new Vector2(1, 1) },
+      uBloom: { value: 0 },
+      uExposure: { value: 1 },
+      uWhiteBalance: { value: new Vector3(1, 1, 1) },
+      uLift: { value: new Vector3() },
+      uGamma: { value: new Vector3(1, 1, 1) },
+      uGain: { value: new Vector3(1, 1, 1) },
+      uContrast: { value: 0 },
+      uSaturation: { value: 0 },
+      uVignette: { value: 0 },
+      uScanlines: { value: 0 },
+      uAberration: { value: 0 },
+      uGrain: { value: 0 },
+      uCurvature: { value: 0 },
+      uColors: { value: 0 },
+      uArtPixel: { value: 1 },
+      uTime: { value: 0 },
+    })
+    this.prefilterMaterial = quadMaterial(BLOOM_PREFILTER_DISPLAY, { tPicture: { value: null }, tGlow: { value: null }, uBright: { value: 0 }, uGlow: { value: 1 } })
+    this.downMaterial = quadMaterial(BLOOM_DOWN, { tSource: { value: null }, uTexel: { value: new Vector2() } })
+    this.upMaterial = blend(quadMaterial(BLOOM_UP, { tSource: { value: null }, uTexel: { value: new Vector2() } }), OneFactor, OneFactor)
+    this.bloomAddMaterial = blend(quadMaterial(BLOOM_ADD_FRAGMENT, { tBloom: { value: null }, tGlow: { value: null }, tPicture: { value: null }, uBright: { value: 0 }, uStrength: { value: 1 } }), OneFactor, OneFactor)
+    this.soloMaterial = quadMaterial(SOLO_FRAGMENT, { tLayer: { value: null } })
+    this.copyMaterial = quadMaterial(COPY_FRAGMENT, { tSource: { value: null } })
+  }
+
+  /** The scene is drawn by the compositor: a 2D scene with layers. */
+  get active(): boolean {
+    return this.mode === '2d' && !!this.sceneInfo?.layers
+  }
+
+  setEnvironment(environment: Environment, mode: SceneMode): void {
+    this.environment = environment
+    this.mode = mode
+    this.qualityName = environment.quality ?? DEFAULT_QUALITY
+  }
+
+  /** The scene's layers (a new scene or a changed file). Layers keep their drift; game-code changes are replaced. */
+  setScene(info: Flat2DScene): void {
+    this.sceneInfo = info
+    this.live = (info.layers ?? []).map((l) => structuredClone(l))
+    for (const id of [...this.drift.keys()]) if (!this.live.some((l) => l.id === id)) this.drift.delete(id)
+  }
+
+  /** Live layers, back to front (game code reads and changes them). */
+  get layers(): Layer2D[] {
+    return this.live
+  }
+
+  /** Overrides the scene's quality (game code, the editor); null uses the scene's. */
+  set quality(q: Quality | null) {
+    this.qualityOverride = q
+  }
+
+  advance(seconds: number): void {
+    if (!this.animate) return
+    this.tick(seconds)
+  }
+
+  /**
+   * Time passes (the editor's animation; Play goes through `advance`). With
+   * `only`, just that layer moves (its fill and drift: the layer whose
+   * settings are open); everything else stays still.
+   */
+  tick(seconds: number, only?: string): void {
+    if (!(seconds > 0)) return
+    if (only !== undefined) {
+      this.ownTime.set(only, (this.ownTime.get(only) ?? 0) + seconds)
+    } else this.time += seconds
+    for (const layer of this.live) {
+      if (only !== undefined && layer.id !== only) continue
+      if (!layer.drift[0] && !layer.drift[1]) continue
+      const d = this.drift.get(layer.id) ?? [0, 0]
+      d[0] += layer.drift[0] * seconds
+      d[1] += layer.drift[1] * seconds
+      this.drift.set(layer.id, d)
+    }
+  }
+
+  /** World shift (x, y) a layer's objects are drawn with this frame, relative to the scene camera (picking and outlines when Depth preview is on). */
+  layerShift(layerId: string, camera: Camera): [number, number] {
+    const i = this.live.findIndex((l) => l.id === layerId)
+    if (i < 0 || !this.sceneInfo) return [0, 0]
+    const layer = this.live[i]!
+    const base = camera as AnyCamera
+    base.updateMatrixWorld()
+    _v.setFromMatrixPosition(base.matrixWorld)
+    const period: [number, number] | null = layer.repeat !== 'none' && layer.repeatSize ? [layer.repeatSize[0], layer.repeatSize[1]] : null
+    const [x, y] = layerCameraPosition({
+      camera: [_v.x, _v.y],
+      origin: this.sceneInfo.origin,
+      parallax: layer.parallax,
+      shift: this.shiftOf(layer, period),
+      preview: this.previewParallax,
+    })
+    return [_v.x - x, _v.y - y]
+  }
+
+  // --- targets --------------------------------------------------------------------
+
+  private useTargets(width: number, height: number): Targets {
+    let t = this.targetSets.find((s) => s.width === width && s.height === height)
+    if (!t) {
+      t = new Targets(width, height)
+      this.targetSets.push(t)
+      // Keep the view's and one other size (a preview).
+      while (this.targetSets.length > 2) this.targetSets.shift()!.dispose()
+    } else {
+      this.targetSets = [...this.targetSets.filter((s) => s !== t), t]
+    }
+    this.targets = t
+    this.width = width
+    this.height = height
+    return t
+  }
+
+  private disposeTargets(): void {
+    for (const t of this.targetSets) t.dispose()
+    this.targetSets = []
+    this.targets = null
+  }
+
+  // --- helpers -----------------------------------------------------------------------
+
+  private drawQuad(material: ShaderMaterial, output: WebGLRenderTarget | null): void {
+    this.quad.material = material
+    this.renderer.setRenderTarget(output)
+    this.renderer.render(this.quadScene, this.quadCamera)
+  }
+
+  private clear(output: WebGLRenderTarget | null, r: number, g: number, b: number, a: number, depth = true): void {
+    this.renderer.setRenderTarget(output)
+    this.renderer.setClearColor(_color.setRGB(r, g, b), a)
+    this.renderer.clear(true, depth, false)
+  }
+
+  private setMaterial(mesh: Mesh, material: Material): void {
+    if (mesh.material === material) return
+    this.swapped.push([mesh, mesh.material])
+    mesh.material = material
+  }
+
+  private restoreMaterials(): void {
+    for (let i = this.swapped.length - 1; i >= 0; i--) {
+      const [mesh, material] = this.swapped[i]!
+      mesh.material = material
+    }
+    this.swapped.length = 0
+  }
+
+  /** Inside a layer's own buffer additive materials add light without covering anything (their alpha is left out). */
+  private keepAlpha(objects: readonly Object3D[]): void {
+    for (const object of objects) {
+      for (const m of materialsOf(object)) {
+        if (m.blending !== AdditiveBlending) continue
+        this.blendSaved.push([m, m.blending, m.blendSrc, m.blendDst, m.blendSrcAlpha ?? 0, m.blendDstAlpha ?? 0, m.blendEquation, m.blendEquationAlpha ?? 0])
+        m.blending = CustomBlending
+        m.blendEquation = AddEquation
+        m.blendEquationAlpha = AddEquation
+        m.blendSrc = m.premultipliedAlpha ? OneFactor : SrcAlphaFactor
+        m.blendDst = OneFactor
+        m.blendSrcAlpha = ZeroFactor
+        m.blendDstAlpha = OneFactor
+      }
+    }
+  }
+
+  private restoreBlending(): void {
+    for (let i = this.blendSaved.length - 1; i >= 0; i--) {
+      const [m, blending, src, dst, srcA, dstA, eq, eqA] = this.blendSaved[i]!
+      m.blending = blending
+      m.blendSrc = src as BlendingSrcFactor
+      m.blendDst = dst as BlendingDstFactor
+      m.blendSrcAlpha = srcA as BlendingSrcFactor
+      m.blendDstAlpha = dstA as BlendingDstFactor
+      m.blendEquation = eq as typeof m.blendEquation
+      m.blendEquationAlpha = eqA as typeof m.blendEquation
+    }
+    this.blendSaved.length = 0
+  }
+
+  /** A layer's tint taken by its sprites' own materials (plain layers). */
+  private tintMaterials(objects: readonly Object3D[], hex: string): void {
+    const [r, g, b] = hexToLinear(hex)
+    const seen = new Set<Material>()
+    for (const object of objects) {
+      for (const m of materialsOf(object)) {
+        const c = (m as { color?: Color }).color
+        if (!c || seen.has(m)) continue
+        seen.add(m)
+        this.colorSaved.push([m as Material & { color: Color }, c.r, c.g, c.b])
+        c.setRGB(c.r * r, c.g * g, c.b * b)
+      }
+    }
+  }
+
+  private restoreTint(): void {
+    for (const [m, r, g, b] of this.colorSaved) m.color.setRGB(r, g, b)
+    this.colorSaved.length = 0
+  }
+
+  /** World rectangle a camera sees on the z = 0 plane. */
+  private viewRect(camera: AnyCamera, out: Rect): Rect {
+    out.minX = Infinity
+    out.minY = Infinity
+    out.maxX = -Infinity
+    out.maxY = -Infinity
+    for (const x of [-1, 1]) {
+      for (const y of [-1, 1]) {
+        _v.set(x, y, -1).unproject(camera)
+        _w.set(x, y, 1).unproject(camera)
+        const dz = _v.z - _w.z
+        const t = Math.abs(dz) > 1e-9 ? _v.z / dz : 0
+        const px = _v.x + (_w.x - _v.x) * t
+        const py = _v.y + (_w.y - _v.y) * t
+        out.minX = Math.min(out.minX, px)
+        out.minY = Math.min(out.minY, py)
+        out.maxX = Math.max(out.maxX, px)
+        out.maxY = Math.max(out.maxY, py)
+      }
+    }
+    return out
+  }
+
+  /** World units per device pixel of the camera on the z = 0 plane. */
+  private unitsPerPixel(camera: AnyCamera): number {
+    if ((camera as OrthographicCamera).isOrthographicCamera) {
+      const c = camera as OrthographicCamera
+      return (c.top - c.bottom) / Math.max(1e-6, c.zoom) / Math.max(1, this.height)
+    }
+    const rect = this.viewRect(camera, { minX: 0, minY: 0, maxX: 0, maxY: 0 })
+    return (rect.maxY - rect.minY) / Math.max(1, this.height)
+  }
+
+  /** Shift (offset + drift) of a layer, wrapped into its repeat period when it repeats. */
+  private shiftOf(layer: Layer2D, period: [number, number] | null): [number, number] {
+    const d = this.drift.get(layer.id) ?? [0, 0]
+    let x = layer.offset[0] + d[0]
+    let y = layer.offset[1] + d[1]
+    if (period && (layer.repeat === 'x' || layer.repeat === 'both')) x = wrapShift(x, period[0])
+    if (period && (layer.repeat === 'y' || layer.repeat === 'both')) y = wrapShift(y, period[1])
+    return [x, y]
+  }
+
+  private layerCamera(index: number, base: AnyCamera, layer: Layer2D, period: [number, number] | null, step: number): AnyCamera {
+    let camera = this.cameras[index]
+    if (!camera || camera.type !== base.type) {
+      camera = (base as OrthographicCamera).isOrthographicCamera ? new OrthographicCamera() : new PerspectiveCamera()
+      this.cameras[index] = camera
+    }
+    camera.copy(base as never, false)
+    base.matrixWorld.decompose(camera.position, camera.quaternion, camera.scale)
+    const origin = this.sceneInfo?.origin ?? [0, 0]
+    const [x, y] = layerCameraPosition({
+      camera: [camera.position.x, camera.position.y],
+      origin,
+      parallax: layer.parallax,
+      shift: this.shiftOf(layer, period),
+      preview: this.previewParallax,
+    })
+    camera.position.x = snapPosition(x, step)
+    camera.position.y = snapPosition(y, step)
+    camera.updateMatrixWorld(true)
+    return camera
+  }
+
+  /** Renders the visible part of the scene with a camera, once per tile. */
+  private render(cam: AnyCamera, tiles: readonly [number, number][], target: WebGLRenderTarget | null): void {
+    const renderer = this.renderer
+    renderer.setRenderTarget(target)
+    const baseX = cam.position.x
+    const baseY = cam.position.y
+    for (const [ox, oy] of tiles) {
+      cam.position.set(baseX - ox, baseY - oy, cam.position.z)
+      cam.updateMatrixWorld(true)
+      renderer.render(this.scene, cam)
+      this.renders++
+      if (!this.shadowsDone) {
+        // Shadow maps (if any) are drawn once a frame, not once a layer.
+        this.shadowsDone = true
+        renderer.shadowMap.autoUpdate = false
+        renderer.shadowMap.needsUpdate = false
+      }
+    }
+    cam.position.set(baseX, baseY, cam.position.z)
+    cam.updateMatrixWorld(true)
+  }
+
+  /** Sprites with per-sprite effects draw through the compositor's materials; in lit layers lit sprites draw unlit (2D light shades them). */
+  private swapColorMaterials(group: readonly Object3D[], lit: boolean): void {
+    for (const object of group) {
+      const view = object.userData.spriteView as SpriteView | undefined
+      if (!view?.sheet) continue
+      const component = view.component as LayeredSprite
+      if (needsFxMaterial(component)) {
+        let fx = this.fx.get(view)
+        if (!fx) {
+          fx = new FxMaterial(view.sheet.texture, view.sheet.sheet.filter === 'pixel')
+          this.fx.set(view, fx)
+        }
+        fx.update(view.sheet.texture, component)
+        this.setMaterial(object as Mesh, fx.material)
+      } else if (lit && component.lit) {
+        const unlit = view.unlitMaterial()
+        if (unlit) this.setMaterial(object as Mesh, unlit)
+      }
+    }
+  }
+
+  /** Glowing sprites of a group into the glow buffer (their halo and coverage); whether any glowed. */
+  private drawGlows(group: readonly Object3D[], cam: AnyCamera, tiles: readonly [number, number][]): boolean {
+    const glowing: Object3D[] = []
+    for (const object of group) {
+      const view = object.userData.spriteView as SpriteView | undefined
+      const glow = view?.sheet ? (view.component as LayeredSprite).glow : undefined
+      if (view?.sheet && glow && glow.halo > 0) glowing.push(object)
+    }
+    if (!glowing.length) return false
+    const glowTarget = this.targets!.glow
+    if (!this.glowStarted) {
+      this.clear(glowTarget, 0, 0, 0, 0, false)
+      this.glowStarted = true
+    }
+    for (const object of glowing) {
+      const view = object.userData.spriteView as SpriteView
+      this.setMaterial(object as Mesh, this.glows.get(view.sheet!.texture, (view.component as LayeredSprite).glow!.halo))
+      object.visible = true
+    }
+    this.render(cam, tiles, glowTarget)
+    this.restoreMaterials()
+    for (const object of glowing) object.visible = false
+    return true
+  }
+
+  // --- drawing -----------------------------------------------------------------------
+
+  draw(camera: Camera, clearColor: Color, options: Flat2DDrawOptions = {}): void {
+    const renderer = this.renderer
+    const base = camera as AnyCamera
+    this.beforeDraw?.()
+    const info = this.sceneInfo
+    const layers = this.live
+    if (!info || !layers.length) return
+    const output = options.output ?? null
+    if (output) _size.set(output.width, output.height)
+    else renderer.getDrawingBufferSize(_size)
+    const T = this.useTargets(Math.max(1, Math.round(_size.x)), Math.max(1, Math.round(_size.y)))
+    const savedClear = renderer.getClearColor(new Color())
+    const savedAlpha = renderer.getClearAlpha()
+    const savedAutoClear = renderer.autoClear
+    const savedShadowAuto = renderer.shadowMap.autoUpdate
+    const savedShadowNeeds = renderer.shadowMap.needsUpdate
+    const savedMatrixAuto = this.scene.matrixWorldAutoUpdate
+    renderer.autoClear = false
+    this.renders = 0
+    this.shadowsDone = false
+    this.glowStarted = false
+    const dt = this.lastTime < 0 ? 0 : Math.max(0, Math.min(0.1, this.time - this.lastTime))
+    this.lastTime = this.time
+    const solo = this.solo
+    const env = this.environment
+    /** Light values are 2D units (1 = as drawn). */
+    const units2d = !!env?.light2d
+
+    // Extras (shadows, outlines, stacked images) follow their sprites; world matrices once a frame.
+    // Views first: syncing adds and removes children, which must not happen during the walk.
+    const views = this.views
+    views.length = 0
+    this.scene.traverse((object) => {
+      const view = object.userData.spriteView as SpriteView | undefined
+      if (view && !object.userData.layers2dFx) views.push(view)
+    })
+    for (const view of views) this.extras.sync(view, dt)
+    views.length = 0
+    this.extras.sweep()
+    this.scene.updateMatrixWorld()
+    base.updateMatrixWorld()
+    this.scene.matrixWorldAutoUpdate = false
+
+    // What is drawn, per layer.
+    const index = new Map(layers.map((l, i) => [l.id, i]))
+    const fallback = index.get(defaultLayerId(layers)) ?? 0
+    const groups: Object3D[][] = layers.map(() => [])
+    const lights: { light: Light; layer: number }[] = []
+    const glowSprites: { view: SpriteView; layer: number }[] = []
+    const layerOf = (object: Object3D): number => {
+      for (let o: Object3D | null = object; o; o = o.parent) {
+        const id = o.userData.layer2d
+        if (typeof id === 'string') return index.get(id) ?? fallback
+      }
+      return fallback
+    }
+    this.scene.traverseVisible((object) => {
+      if ((object as Light).isLight) {
+        lights.push({ light: object as Light, layer: layerOf(object) })
+        return
+      }
+      if (!isRenderable(object) || !object.layers.test(base.layers)) return
+      const layer = layerOf(object)
+      groups[layer]!.push(object)
+      const view = object.userData.spriteView as SpriteView | undefined
+      if (view?.sheet && (view.component as LayeredSprite).glow) glowSprites.push({ view, layer })
+    })
+    for (const group of groups) for (const object of group) object.visible = false
+    let lightsScaled = false
+    let stats: Flat2DStats = { layers: 0, objects: 0, lights: 0, litLayers: 0, offscreenLayers: 0, renders: 0 }
+    try {
+
+      // The camera of each layer this frame (tile 0), and what each layer holds.
+      const step = this.unitsPerPixel(base)
+      const ppu = info.pixelsPerUnit
+      const pixel = ppu > 0 ? 1 / ppu : 0
+      const cams: AnyCamera[] = []
+      const tiles: [number, number][][] = []
+      const rects: Rect[] = []
+      const facts: LayerFacts[] = []
+      layers.forEach((layer, i) => {
+        const group = groups[i]!
+        let content: Rect | null = null
+        if (layer.repeat !== 'none' && group.length) {
+          _box.makeEmpty()
+          for (const object of group) {
+            const geometry = (object as Mesh).geometry
+            if (!geometry) continue
+            if (!geometry.boundingBox) geometry.computeBoundingBox()
+            _meshBox.copy(geometry.boundingBox!).applyMatrix4(object.matrixWorld)
+            _box.union(_meshBox)
+          }
+          if (!_box.isEmpty()) content = { minX: _box.min.x, minY: _box.min.y, maxX: _box.max.x, maxY: _box.max.y }
+        }
+        const period: [number, number] | null =
+          layer.repeat === 'none' ? null : layer.repeatSize ? [layer.repeatSize[0], layer.repeatSize[1]] : content ? [content.maxX - content.minX, content.maxY - content.minY] : null
+        const cam = this.layerCamera(i, base, layer, period, step)
+        cams[i] = cam
+        // The world rectangle a layer sees: for repeats, fills and light only (plain layers skip it).
+        const rect = layer.repeat !== 'none' || layer.fill || layer.light ? this.viewRect(cam, { minX: 0, minY: 0, maxX: 0, maxY: 0 }) : NO_RECT
+        rects[i] = rect
+        tiles[i] = layer.repeat !== 'none' && content && period ? repeatOffsets(content, rect, period, layer.repeat) : ONE_TILE
+        let seeThrough = true
+        let tintable = true
+        for (const object of group) {
+          const view = object.userData.spriteView as SpriteView | undefined
+          if (!view || object.userData.layers2dFx || (view.sheet && needsFxMaterial(view.component as LayeredSprite))) tintable = false
+          const m = (object as Mesh).material
+          if (Array.isArray(m)) {
+            for (const x of m) {
+              if (!x.transparent || x.depthWrite) seeThrough = false
+              if (!(x as { color?: Color }).color) tintable = false
+            }
+          } else if (m) {
+            if (!m.transparent || m.depthWrite) seeThrough = false
+            if (!(m as { color?: Color }).color) tintable = false
+          }
+        }
+        const drawn = solo !== null ? layer.id === solo : layer.visible && layer.opacity > 0 && (group.length > 0 || !!layer.fill)
+        facts[i] = { drawn, seeThrough, tintable, tiled: tiles[i]!.length > 1 }
+      })
+
+      // three's own lighting (lit sprites and meshes) in the file's units while drawing.
+      if (units2d) for (const { light } of lights) light.intensity *= THREE_UNITS
+      lightsScaled = units2d
+
+      // Lights of the frame (2D light) when a layer is lit.
+      const anyLit = layers.some((l, i) => facts[i]!.drawn && l.light)
+      const frameLights = anyLit ? this.frameLights(lights, glowSprites, layers, cams) : []
+      const ambient = anyLit ? this.ambient(lights, units2d) : new Vector3()
+
+      // The picture: the canvas, or a target that behaves like it.
+      const picture = solo === null && output ? T.picture : null
+      if (solo === null) {
+        renderer.setRenderTarget(picture)
+        renderer.setClearColor(clearColor, 1)
+        renderer.clear(true, true, true)
+      }
+      stats = { layers: 0, objects: 0, lights: frameLights.length, litLayers: 0, offscreenLayers: 0, renders: 0 }
+      let glowUsed = false
+
+      const steps = solo !== null ? layers.flatMap((l, i) => (l.id === solo ? [{ kind: 'pass' as const, layer: i }] : [])) : planLayers(layers, facts)
+      for (const s of steps) {
+        if (s.kind === 'direct') {
+          // Plain layers: straight onto the picture, as without layers.
+          const first = s.layers[0]!
+          const cam = cams[first]!
+          _v.copy(cam.position)
+          const rank = new Map<Object3D, number>()
+          const shifted: [Object3D, number, number][] = []
+          s.layers.forEach((li, r) => {
+            const group = groups[li]!
+            stats.layers++
+            stats.objects += group.length
+            const dx = _v.x - cams[li]!.position.x
+            const dy = _v.y - cams[li]!.position.y
+            for (const object of group) {
+              object.visible = true
+              if (s.layers.length > 1) rank.set(object, r)
+              if (dx || dy) {
+                object.matrixWorld.elements[12]! += dx
+                object.matrixWorld.elements[13]! += dy
+                shifted.push([object, dx, dy])
+              }
+            }
+            this.swapColorMaterials(group, false)
+            if (s.tint) this.tintMaterials(group, s.tint)
+          })
+          if (rank.size) renderer.setTransparentSort(((a: { object: Object3D }, b: { object: Object3D }) => (rank.get(a.object) ?? 0) - (rank.get(b.object) ?? 0) || spriteDepthSort(a as never, b as never)) as never)
+          renderer.setRenderTarget(picture)
+          renderer.clear(false, true, false)
+          this.render(cam, tiles[first]!, picture)
+          if (rank.size) renderer.setTransparentSort(spriteDepthSort as never)
+          this.restoreTint()
+          this.restoreMaterials()
+          const all = s.layers.flatMap((li) => groups[li]!)
+          for (const object of all) object.visible = false
+          if (glowSprites.length) glowUsed = this.drawGlows(all, cam, tiles[first]!) || glowUsed
+          for (const [object, dx, dy] of shifted) {
+            object.matrixWorld.elements[12]! -= dx
+            object.matrixWorld.elements[13]! -= dy
+          }
+          continue
+        }
+
+        // A layer of its own: linear, premultiplied.
+        const i = s.layer
+        const layer = layers[i]!
+        const group = groups[i]!
+        const cam = cams[i]!
+        const rect = rects[i]!
+        stats.layers++
+        stats.objects += group.length
+        // Only a fill (a wash, mist, clouds...) with a simple mix: straight onto the picture, no buffer of its own.
+        if (layer.fill && group.length === 0 && !layer.light && solo === null && this.simpleMaterials.has(mixIndex(layer.mix))) {
+          this.drawFillDirect(layer, rect, pixel, picture, this.time + (this.ownTime.get(layer.id) ?? 0))
+          continue
+        }
+        stats.offscreenLayers++
+        const layerTarget = T.layer
+        this.clear(layerTarget, 0, 0, 0, 0)
+        if (layer.fill) this.drawFill(layer.fill, rect, pixel, layerTarget, this.time + (this.ownTime.get(layer.id) ?? 0))
+        // In a lit layer sprites are lit by 2D light; other objects (meshes, particles, effects) keep their own light and draw over them after.
+        const lit = layer.light
+        const sprites = lit ? group.filter((o) => o.userData.spriteView || o.userData.layers2dFx) : group
+        const others = lit ? group.filter((o) => !o.userData.spriteView && !o.userData.layers2dFx) : []
+        if (sprites.length) {
+          for (const object of sprites) object.visible = true
+          this.swapColorMaterials(sprites, lit)
+          this.keepAlpha(sprites)
+          this.render(cam, tiles[i]!, layerTarget)
+          this.restoreBlending()
+          this.restoreMaterials()
+          for (const object of sprites) object.visible = false
+        }
+        if (lit) {
+          stats.litLayers++
+          const maskTarget = T.mask
+          this.clear(maskTarget, 0.5, 0.5, 1, 0)
+          const masked: Object3D[] = []
+          for (const object of sprites) {
+            const fxKind = object.userData.layers2dFx
+            if (fxKind === 'shadow' || fxKind === 'outline') continue
+            const view = object.userData.spriteView as SpriteView | undefined
+            if (!view?.sheet) continue
+            const component = view.component as LayeredSprite
+            const sheet = view.sheet
+            const emissive = component.light === 'none' || !!component.glow
+            const mode = component.normals ?? 'auto'
+            const normal =
+              mode === 'flat' ? null : mode === 'art' ? generatedNormalTexture(sheet.texture) : (sheet.normalTexture ?? (sheet.sheet.filter === 'pixel' ? generatedNormalTexture(sheet.texture) : null))
+            this.setMaterial(object as Mesh, this.masks.get(sheet.texture, normal, emissive, sheet.sheet.filter === 'pixel'))
+            object.visible = true
+            masked.push(object)
+          }
+          if (masked.length) this.render(cam, tiles[i]!, maskTarget)
+          this.restoreMaterials()
+          for (const object of masked) object.visible = false
+          this.drawLights(frameLights, ambient, rect, pixel)
+          const u = this.applyLightMaterial.uniforms
+          u.tMask!.value = maskTarget.texture
+          u.tLight!.value = T.light.texture
+          this.drawQuad(this.applyLightMaterial, layerTarget)
+          if (others.length) {
+            for (const object of others) object.visible = true
+            this.keepAlpha(others)
+            this.render(cam, tiles[i]!, layerTarget)
+            this.restoreBlending()
+            for (const object of others) object.visible = false
+          }
+        }
+        if (solo !== null) {
+          this.clear(output, 0, 0, 0, 0)
+          this.soloMaterial.uniforms.tLayer!.value = layerTarget.texture
+          this.drawQuad(this.soloMaterial, output)
+          break
+        }
+        if (glowSprites.length) glowUsed = this.drawGlows(group, cam, tiles[i]!) || glowUsed
+        this.composite(layer, layerTarget, picture)
+      }
+
+      if (solo === null) {
+        const look = env?.look
+        // Halos of glowing sprites and the glow of bright light, around the art (never over it).
+        const bright = look ? look.bloom * 1.2 : 0
+        if (bright > 0 || glowUsed) this.drawBloom(picture, bright, glowUsed)
+        // The look: exposure, grade, vignette, screen effects.
+        const screen = env?.screen
+        const screenOn = !!screen && (screen.scanlines > 0 || screen.aberration > 0 || screen.grain > 0 || screen.curvature > 0 || screen.colors >= 2)
+        if (look || screenOn) this.drawScreen(picture, ppu, step)
+        if (picture && output) {
+          this.copyMaterial.uniforms.tSource!.value = picture.texture
+          this.drawQuad(this.copyMaterial, output)
+        }
+      }
+
+      // Effect materials of sprites that are gone.
+      for (const [view, fx] of this.fx) {
+        if (view.object.parent) continue
+        fx.dispose()
+        this.fx.delete(view)
+      }
+
+    } finally {
+      // Everything back as it was (also when something failed: objects never stay hidden).
+      this.restoreTint()
+      this.restoreBlending()
+      this.restoreMaterials()
+      renderer.setTransparentSort(spriteDepthSort as never)
+      if (lightsScaled) for (const { light } of lights) light.intensity /= THREE_UNITS
+      for (const group of groups) for (const object of group) object.visible = true
+      this.scene.matrixWorldAutoUpdate = savedMatrixAuto
+      renderer.autoClear = savedAutoClear
+      renderer.shadowMap.autoUpdate = savedShadowAuto
+      renderer.shadowMap.needsUpdate = savedShadowNeeds && !this.shadowsDone
+      renderer.setClearColor(savedClear, savedAlpha)
+      renderer.setRenderTarget(output)
+    }
+    stats.renders = this.renders
+    if (solo === null) this.stats = stats
+  }
+
+  /** Mixes a layer's own picture onto the picture below. */
+  private composite(layer: Layer2D, layerTarget: WebGLRenderTarget, picture: WebGLRenderTarget | null): void {
+    const mode = mixIndex(layer.mix)
+    const tint = hexToLinear(layer.tint)
+    const simple = this.simpleMaterials.get(mode)
+    if (simple) {
+      const u = simple.uniforms
+      u.tLayer!.value = layerTarget.texture
+      u.uOpacity!.value = layer.opacity
+      ;(u.uTint!.value as Vector3).fromArray(tint)
+      this.drawQuad(simple, picture)
+      return
+    }
+    const backdrop = this.copyPicture(picture)
+    const u = this.advancedMaterial.uniforms
+    u.tBackdrop!.value = backdrop
+    u.tLayer!.value = layerTarget.texture
+    u.uOpacity!.value = layer.opacity
+    ;(u.uTint!.value as Vector3).fromArray(tint)
+    u.uMode!.value = mode
+    this.drawQuad(this.advancedMaterial, picture)
+  }
+
+  /** A copy of the picture drawn so far (display colors). */
+  private copyPicture(picture: WebGLRenderTarget | null): FramebufferTexture {
+    const texture = this.targets!.backdrop()
+    this.renderer.setRenderTarget(picture)
+    this.renderer.copyFramebufferToTexture(texture)
+    return texture
+  }
+
+  /** The fill light: the scene's ambient light and ambient light objects, in 2D units. */
+  private ambient(lights: readonly { light: Light; layer: number }[], units2d: boolean): Vector3 {
+    const env = this.environment
+    // Light objects were scaled to three's units for this frame when the file is in 2D units.
+    const k = 1 / THREE_UNITS
+    const out = new Vector3()
+    if (env) out.fromArray(hexToLinear(env.ambientColor)).multiplyScalar(env.ambientIntensity * (units2d ? 1 : k))
+    for (const { light, layer } of lights) {
+      if (!(light as AmbientLight).isAmbientLight || !this.live[layer]?.visible || !(light.intensity > 0)) continue
+      _color.copy(light.color).multiplyScalar(light.intensity * k)
+      out.x += _color.r
+      out.y += _color.g
+      out.z += _color.b
+    }
+    return out
+  }
+
+  /** Lights of the frame (screen positions through their own layer's camera), in 2D units. */
+  private frameLights(
+    lights: readonly { light: Light; layer: number }[],
+    glowSprites: readonly { view: SpriteView; layer: number }[],
+    layers: readonly Layer2D[],
+    cams: readonly AnyCamera[],
+  ): FrameLight[] {
+    // Light objects carry three's units this frame (scaled up when the file is in 2D units).
+    const k = 1 / THREE_UNITS
+    const out: FrameLight[] = []
+    for (const { light, layer } of lights) {
+      if ((light as AmbientLight).isAmbientLight || !layers[layer]?.visible || !(light.intensity > 0)) continue
+      const extra = (light.userData.light2d ?? {}) as { softness?: number; flicker?: number }
+      const flicker = flickerAt(this.time, extra.flicker ?? 0, hashString(String(light.userData.entityId ?? light.uuid)))
+      _color.copy(light.color).multiplyScalar(light.intensity * flicker * k)
+      const entry: FrameLight = {
+        kind: 0,
+        screen: new Vector2(),
+        radius: new Vector2(1, 1),
+        color: new Vector3(_color.r, _color.g, _color.b),
+        softness: extra.softness ?? 0.5,
+        dir: new Vector2(0, -1),
+        cone: new Vector2(0.7, 0.9),
+        dir3: new Vector3(0, 0, 1),
+      }
+      if ((light as DirectionalLight).isDirectionalLight) {
+        const d = light as DirectionalLight
+        _v.setFromMatrixPosition(d.matrixWorld)
+        _w.setFromMatrixPosition(d.target.matrixWorld)
+        entry.kind = 2
+        entry.dir3.subVectors(_v, _w).normalize()
+        if (entry.dir3.z < 0.05) entry.dir3.z = 0.05
+        entry.dir3.normalize()
+        out.push(entry)
+        continue
+      }
+      const range = (light as PointLight).distance > 0 ? (light as PointLight).distance : 10
+      entry.radius.set(range, range)
+      _v.setFromMatrixPosition(light.matrixWorld).project(cams[layer]!)
+      entry.screen.set(_v.x * 0.5 + 0.5, _v.y * 0.5 + 0.5)
+      if ((light as SpotLight).isSpotLight) {
+        const s = light as SpotLight
+        entry.kind = 1
+        _w.set(0, -1, 0).transformDirection(light.matrixWorld)
+        entry.dir.set(_w.x, _w.y)
+        if (entry.dir.lengthSq() < 1e-8) entry.dir.set(0, -1)
+        entry.dir.normalize()
+        const inner = s.angle * (1 - (0.15 + 0.6 * entry.softness))
+        entry.cone.set(Math.cos(s.angle), Math.cos(Math.max(0, inner)))
+      }
+      out.push(entry)
+    }
+    for (const { view, layer } of glowSprites) {
+      const glow = (view.component as LayeredSprite).glow!
+      if (!(glow.light > 0) || !layers[layer]?.visible) continue
+      const mesh = view.object
+      mesh.matrixWorld.decompose(_v, _q, _scale)
+      const lin = glow.color === 'auto' ? displayToLinear(textureGlowColor(view.sheet!.texture)) : hexToLinear(glow.color)
+      _color.set(view.component.color)
+      const g = glow.light * view.component.opacity
+      const entry: FrameLight = {
+        kind: 0,
+        screen: new Vector2(),
+        radius: new Vector2(Math.abs(_scale.x) / 2 + glow.radius, Math.abs(_scale.y) / 2 + glow.radius),
+        color: new Vector3(lin[0] * _color.r * g, lin[1] * _color.g * g, lin[2] * _color.b * g),
+        softness: 0.85,
+        dir: new Vector2(0, -1),
+        cone: new Vector2(0, 0),
+        dir3: new Vector3(0, 0, 1),
+      }
+      _v.project(cams[layer]!)
+      entry.screen.set(_v.x * 0.5 + 0.5, _v.y * 0.5 + 0.5)
+      out.push(entry)
+    }
+    return out
+  }
+
+  private drawFillDirect(layer: Layer2D, rect: Rect, pixel: number, picture: WebGLRenderTarget | null, time: number): void {
+    const mode = mixIndex(layer.mix)
+    let material = this.fillDirect.get(mode)
+    if (!material) {
+      const fill = this.fillMaterial
+      const simple = this.simpleMaterials.get(mode)!
+      material = quadMaterial(FILL_DIRECT_FRAGMENT, { ...UniformsUtils.clone(fill.uniforms), uOpacity: { value: 1 }, uTint: { value: new Vector3(1, 1, 1) }, uMode: { value: mode } }, fill.vertexShader)
+      // The simple mix's own blending.
+      material.blending = simple.blending
+      material.blendEquation = simple.blendEquation
+      material.blendEquationAlpha = simple.blendEquationAlpha
+      material.blendSrc = simple.blendSrc
+      material.blendDst = simple.blendDst
+      material.blendSrcAlpha = simple.blendSrcAlpha
+      material.blendDstAlpha = simple.blendDstAlpha
+      material.transparent = simple.transparent
+      this.fillDirect.set(mode, material)
+    }
+    const u = material.uniforms
+    u.uOpacity!.value = layer.opacity
+    ;(u.uTint!.value as Vector3).fromArray(hexToLinear(layer.tint))
+    this.drawFill(layer.fill!, rect, pixel, picture, time, material)
+  }
+
+  private drawFill(fill: Fill, rect: Rect, pixel: number, output: WebGLRenderTarget | null, time: number, material: ShaderMaterial = this.fillMaterial): void {
+    const u = material.uniforms
+    u.uKind!.value = Math.max(0, FILL_KINDS.indexOf(fill.kind))
+    ;(u.uRect!.value as Vector4).set(rect.minX, rect.minY, rect.maxX - rect.minX, rect.maxY - rect.minY)
+    u.uPixel!.value = fill.pixelate ? pixel : 0
+    u.uTime!.value = time
+    ;(u.uColor!.value as Vector3).fromArray(displayRgb(fill.color))
+    const colors = fill.colors ?? [fill.color, fill.color]
+    const stops = u.uStops!.value as Vector3[]
+    colors.slice(0, 5).forEach((hex, i) => stops[i]!.fromArray(displayRgb(hex)))
+    u.uStopCount!.value = Math.min(5, colors.length)
+    u.uAngle!.value = fill.angle
+    u.uAmount!.value = fill.amount
+    u.uScale!.value = fill.scale
+    u.uHeight!.value = fill.height
+    u.uThickness!.value = fill.thickness
+    u.uSpeed!.value = fill.speed
+    u.uSoft!.value = fill.softness
+    u.uSeed!.value = fill.seed
+    u.uAspect!.value = this.width / Math.max(1, this.height)
+    ;(u.uResolution!.value as Vector2).set(this.width, this.height)
+    this.drawQuad(material, output)
+  }
+
+  private drawLights(lights: FrameLight[], ambient: Vector3, rect: Rect, pixel: number): void {
+    const settings = this.environment?.light2d
+    const T = this.targets!
+    const lightTarget = T.light
+    this.clear(lightTarget, ambient.x, ambient.y, ambient.z, 1, false)
+    const u = this.lightMaterial.uniforms
+    u.tMask!.value = T.mask.texture
+    ;(u.uResolution!.value as Vector2).set(this.width, this.height)
+    const w = rect.maxX - rect.minX
+    const h = rect.maxY - rect.minY
+    ;(u.uRect!.value as Vector4).set(rect.minX, rect.minY, w, h)
+    u.uPixel!.value = settings?.pixel === false ? 0 : pixel
+    u.uBands!.value = settings?.bands ?? 0
+    u.uShape!.value = settings?.shape ?? 1
+    for (const light of lights) {
+      ;(u.uColor!.value as Vector3).copy(light.color)
+      u.uKind!.value = light.kind
+      u.uSoft!.value = light.softness
+      const bounds = u.uBounds!.value as Vector4
+      if (light.kind === 2) {
+        ;(u.uDir3!.value as Vector3).copy(light.dir3)
+        bounds.set(-1, -1, 1, 1)
+      } else {
+        const px = rect.minX + light.screen.x * w
+        const py = rect.minY + light.screen.y * h
+        ;(u.uPos!.value as Vector2).set(px, py)
+        ;(u.uRadius!.value as Vector2).copy(light.radius)
+        ;(u.uDir!.value as Vector2).copy(light.dir)
+        ;(u.uCone!.value as Vector2).copy(light.cone)
+        u.uHeight!.value = Math.max(light.radius.x, light.radius.y) * LIGHT_HEIGHT + 0.25
+        const x0 = ((px - light.radius.x - rect.minX) / w) * 2 - 1
+        const x1 = ((px + light.radius.x - rect.minX) / w) * 2 - 1
+        const y0 = ((py - light.radius.y - rect.minY) / h) * 2 - 1
+        const y1 = ((py + light.radius.y - rect.minY) / h) * 2 - 1
+        if (x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) continue
+        bounds.set(Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1))
+      }
+      this.drawQuad(this.lightMaterial, lightTarget)
+    }
+  }
+
+  /** Bloom of bright light and glowing sprites' halos, added onto the picture around the art. */
+  private drawBloom(picture: WebGLRenderTarget | null, bright: number, glow: boolean): void {
+    const T = this.targets!
+    const levels = QUALITY_BLOOM[this.qualityOverride ?? this.qualityName] ?? 4
+    const chain = T.bloom(levels)
+    if (!glow) this.clear(T.glow, 0, 0, 0, 0, false)
+    const p = this.prefilterMaterial.uniforms
+    p.tPicture!.value = bright > 0 ? this.copyPicture(picture) : null
+    p.tGlow!.value = T.glow.texture
+    p.uBright!.value = bright
+    p.uGlow!.value = glow ? 1 : 0
+    this.drawQuad(this.prefilterMaterial, chain[0]!)
+    const d = this.downMaterial.uniforms
+    for (let i = 1; i < chain.length; i++) {
+      const source = chain[i - 1]!
+      d.tSource!.value = source.texture
+      ;(d.uTexel!.value as Vector2).set(1 / source.width, 1 / source.height)
+      this.drawQuad(this.downMaterial, chain[i]!)
+    }
+    const up = this.upMaterial.uniforms
+    for (let i = chain.length - 1; i > 0; i--) {
+      const source = chain[i]!
+      up.tSource!.value = source.texture
+      ;(up.uTexel!.value as Vector2).set(0.5 / source.width, 0.5 / source.height)
+      this.drawQuad(this.upMaterial, chain[i - 1]!)
+    }
+    const a = this.bloomAddMaterial.uniforms
+    a.tBloom!.value = chain[0]!.texture
+    a.tGlow!.value = T.glow.texture
+    a.tPicture!.value = p.tPicture!.value
+    a.uBright!.value = bright
+    a.uStrength!.value = 1
+    this.drawQuad(this.bloomAddMaterial, picture)
+  }
+
+  /** The look onto the finished picture. */
+  private drawScreen(picture: WebGLRenderTarget | null, ppu: number, step: number): void {
+    const env = this.environment
+    const look = env?.look
+    const u = this.screenMaterial.uniforms
+    u.tAcc!.value = this.copyPicture(picture)
+    u.tBloom!.value = null
+    u.uBloom!.value = 0
+    ;(u.uResolution!.value as Vector2).set(this.width, this.height)
+    const grade = look ? gradeParams(look) : null
+    u.uExposure!.value = look?.exposure ?? 1
+    ;(u.uWhiteBalance!.value as Vector3).fromArray(grade?.whiteBalance ?? [1, 1, 1])
+    ;(u.uLift!.value as Vector3).fromArray(grade?.lift ?? [0, 0, 0])
+    ;(u.uGamma!.value as Vector3).fromArray(grade?.gamma ?? [1, 1, 1])
+    ;(u.uGain!.value as Vector3).fromArray(grade?.gain ?? [1, 1, 1])
+    u.uContrast!.value = grade?.contrast ?? 0
+    u.uSaturation!.value = grade?.saturation ?? 0
+    u.uVignette!.value = look?.vignette ?? 0
+    const screen = env?.screen
+    u.uScanlines!.value = screen?.scanlines ?? 0
+    u.uAberration!.value = screen?.aberration ?? 0
+    u.uGrain!.value = screen?.grain ?? 0
+    u.uCurvature!.value = screen?.curvature ?? 0
+    u.uColors!.value = screen?.colors ?? 0
+    u.uArtPixel!.value = ppu > 0 && step > 0 ? 1 / (step * ppu) : 1
+    u.uTime!.value = this.time
+    this.drawQuad(this.screenMaterial, picture)
+  }
+
+  /** The GPU context came back: targets are rebuilt on the next frame. */
+  contextRestored(): void {
+    this.disposeTargets()
+  }
+
+  dispose(): void {
+    this.disposeTargets()
+    for (const fx of this.fx.values()) fx.dispose()
+    this.fx.clear()
+    this.extras.dispose()
+    this.masks.dispose()
+    this.glows.dispose()
+    const materials = [
+      this.fillMaterial,
+      this.lightMaterial,
+      this.applyLightMaterial,
+      this.advancedMaterial,
+      this.screenMaterial,
+      this.prefilterMaterial,
+      this.downMaterial,
+      this.upMaterial,
+      this.bloomAddMaterial,
+      this.soloMaterial,
+      this.copyMaterial,
+      ...this.simpleMaterials.values(),
+      ...this.fillDirect.values(),
+    ]
+    for (const m of materials) m.dispose()
+    this.quad.geometry.dispose()
+  }
+}
+
+/** "#rrggbb" to display RGB 0..1. */
+function displayRgb(hex: string): [number, number, number] {
+  let h = hex.replace('#', '')
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('')
+  const n = Number.parseInt(h, 16)
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
+}
+
+function displayToLinear(c: readonly [number, number, number]): [number, number, number] {
+  return c.map((v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))) as [number, number, number]
+}

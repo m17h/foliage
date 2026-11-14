@@ -3,11 +3,12 @@
  * origin that serves the running game, frame security for that origin, and
  * the main-process engine methods (`game.check`, `game.capture`).
  */
-import { protocol, session, webFrameMain, type BrowserWindow, type WebContents } from 'electron'
+import { nativeImage, protocol, session, webFrameMain, type BrowserWindow, type WebContents } from 'electron'
 import { GAME_ORIGIN, GAME_SCHEME } from '@shared/play'
 import type { EngineCapture } from '@shared/engine-rpc'
 import { getMainWindow, handle, listen } from '../context'
 import { invokeEngine, registerLocalEngineMethod } from '../engine-rpc'
+import { capturePageWithin, drawsNow, looksBlank } from '../editor-capture'
 import { handleGameRequest } from './protocol'
 import { endGameFrames, trackGameFrame } from './processes'
 import { setGameRunning } from './keep-running'
@@ -71,8 +72,26 @@ async function captureGame(maxSize = 1280): Promise<EngineCapture> {
     width: Math.max(1, Math.round(rect.width * zoom)),
     height: Math.max(1, Math.round(rect.height * zoom)),
   }
-  let image = await window.webContents.capturePage(area)
-  if (image.isEmpty()) throw new Error('The game could not be captured. Is the editor window minimized or hidden?')
+  // Only the game: editor overlays over it (the Sliders panel, play hints, menus, toasts) are hidden for the picture
+  // (renderer/src/shell/clean-capture.ts).
+  const contents = window.webContents
+  await contents.executeJavaScript(`document.documentElement.dataset.cleanCapture = ''; new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r(true))); setTimeout(() => r(false), 400) })`, true).catch(() => false)
+  let image: Electron.NativeImage
+  let current = true
+  try {
+    // A window that is not being drawn (covered or minimized) gives a black or an out-of-date picture.
+    current = await drawsNow(contents)
+    image = current ? await capturePageWithin(contents, area) : nativeImage.createEmpty()
+  } finally {
+    void contents.executeJavaScript('delete document.documentElement.dataset.cleanCapture', true).catch(() => undefined)
+  }
+  // A window covered, minimized or hidden when play began is not composited: its picture is empty or black
+  // although the game runs. Then the game renders a frame and sends its canvas (without its HTML).
+  if (!current || image.isEmpty() || looksBlank(image)) {
+    const canvas = await invokeEngine('game.canvasCapture', { maxSize: Math.max(16, Math.min(MAX_CAPTURE, Math.floor(maxSize))) }).catch(() => null)
+    if (canvas) return { ...canvas, note: 'The editor window is covered or minimized, so this is the picture the game renders, without HTML it draws over it (HUD, menus).' }
+    if (image.isEmpty()) throw new Error('The game could not be captured. Is the editor window minimized or hidden?')
+  }
   const limit = Math.max(16, Math.min(MAX_CAPTURE, Math.floor(maxSize)))
   const size = image.getSize()
   const scale = Math.min(1, limit / Math.max(size.width, size.height))

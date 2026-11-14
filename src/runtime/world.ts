@@ -18,8 +18,10 @@ import {
   type Box3,
   type BufferGeometry,
   type Light,
+  type Object3D,
   type WebGLRenderer,
 } from 'three'
+import { defaultLayerId, sceneLayers } from '@shared/layers2d/ops'
 import { resolveParams } from '@shared/behavior'
 import type { ErrorOrigin, GameSnapshot, SnapshotEntity } from '@shared/play'
 import { SNAPSHOT_ENTITY_LIMIT } from '@shared/play'
@@ -47,10 +49,15 @@ import { SpriteImpl } from './sprite'
 import { ModelImpl } from './model'
 import { fitPoint, type ModelAssets } from './render/models'
 import type { MaterialLibrary } from './render/materials/library'
+import type { SurfaceSystem } from './render/surfaces/system'
 import { TerrainImpl, type TerrainAssets } from './terrain/runtime'
+import { EffectImpl, type EffectContext } from './effects/runtime'
+import type { EntitySound, SoundSystem } from './sound/system'
+import type { SoundPlayer } from './sound/api'
+import { SILENT_PLAYER } from './sound/silent'
 
 /** Components the engine interprets; everything else is custom data. */
-const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'model', 'light', 'camera', 'body', 'collider', 'terrain', BEHAVIORS_KEY])
+const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'model', 'light', 'camera', 'body', 'collider', 'terrain', 'effect', 'sound', BEHAVIORS_KEY])
 
 const _v = new Vector3()
 const _q = new Quaternion()
@@ -71,8 +78,14 @@ export interface WorldServices {
   models?: ModelAssets
   /** Materials named by mesh components (optional: without it, meshes use their plain color). */
   materials?: MaterialLibrary
+  /** Decals, model material overrides, paint masks and ground blending (optional). */
+  surfaces?: SurfaceSystem
   /** Terrain files of terrain components (optional: without it, terrains show nothing). */
   terrains?: TerrainAssets
+  /** Effect files and the effects host (optional: without it, effect components show nothing). */
+  effects?: EffectContext
+  /** Sound (optional: without it, sound components and entity.sound are silent). */
+  sound?: SoundSystem
   /** Project file URLs (terrain layer images and scattered models). */
   url?(path: string): string
   game: Game
@@ -143,6 +156,10 @@ export class EntityImpl implements Entity, PhysicsEntity {
   sprite: SpriteImpl | null = null
   model: ModelImpl | null = null
   terrain: TerrainImpl | null = null
+  /** The `effect` component's player (`entity.effect`). */
+  effect: EffectImpl | null = null
+  /** Its sounds (`entity.sound`), made on first use or by a sound component. */
+  soundPlayer: EntitySound | null = null
   body: BodyImpl | null = null
   parentEntity: EntityImpl | null = null
   readonly childEntities: EntityImpl[] = []
@@ -169,6 +186,14 @@ export class EntityImpl implements Entity, PhysicsEntity {
 
   get api(): Entity {
     return this
+  }
+
+  /** `entity.sound`: the sound component and sounds played from this object. */
+  get sound(): SoundPlayer {
+    if (this.soundPlayer) return this.soundPlayer
+    const system = this.world.services.sound
+    if (!system || this.destroyed) return SILENT_PLAYER
+    return (this.soundPlayer = system.entitySound(this))
   }
 
   meshComponent(): MeshComponent | undefined {
@@ -206,6 +231,18 @@ export class EntityImpl implements Entity, PhysicsEntity {
   set name(value: string) {
     this._name = String(value)
     this.object3D.name = this._name
+  }
+
+  get layer(): string {
+    for (let o: Object3D | null = this.object3D; o; o = o.parent) {
+      const id = o.userData.layer2d
+      if (typeof id === 'string') return id
+    }
+    return this.world.defaultLayer
+  }
+  set layer(value: string) {
+    if (typeof value !== 'string' || !value) throw new TypeError('entity.layer needs the id of one of the scene\'s layers, like "foreground".')
+    this.object3D.userData.layer2d = value
   }
 
   get enabled(): boolean {
@@ -376,6 +413,8 @@ export class SceneWorld {
   /** Holds every entity's object. Its world matrix is always the identity. */
   readonly root = new Group()
   readonly entities = new Map<string, EntityImpl>()
+  /** 2D layers: where objects without a layer of their own are drawn (set on load). */
+  defaultLayer = 'world'
   private readonly tagIndex = new Map<string, Set<EntityImpl>>()
   private readonly updaters: BehaviorInstance[] = []
   private readonly fixedUpdaters: BehaviorInstance[] = []
@@ -393,6 +432,10 @@ export class SceneWorld {
   private readonly modelEntities = new Set<EntityImpl>()
   /** Entities with a terrain component. */
   readonly terrainEntities = new Set<EntityImpl>()
+  /** Entities with an effect component. */
+  readonly effectEntities = new Set<EntityImpl>()
+  /** Game time effects have not been stepped by yet (they step right before drawing, with current matrices). */
+  private effectTime = 0
 
   constructor(readonly services: WorldServices) {
     this.root.name = 'Entities'
@@ -407,6 +450,7 @@ export class SceneWorld {
 
   /** Builds every entity of a scene document, then runs their behaviors' setup and start. */
   load(doc: SceneDoc): void {
+    this.defaultLayer = defaultLayerId(sceneLayers(doc))
     this.createAll(doc.entities, null)
   }
 
@@ -418,6 +462,7 @@ export class SceneWorld {
     const paths = new Set<string>()
     const models = new Set<string>()
     const terrainFiles = new Set<string>()
+    const effectFiles = new Set<string>()
     for (const entity of doc.entities) {
       const image = entity.components.sprite?.image
       if (image) paths.add(image)
@@ -425,11 +470,14 @@ export class SceneWorld {
       if (file) models.add(file)
       const terrain = entity.components.terrain?.file
       if (terrain) terrainFiles.add(terrain)
+      const effect = (entity.components.effect as { effect?: unknown } | undefined)?.effect
+      if (typeof effect === 'string') effectFiles.add(effect)
     }
     const sprites = this.services.sprites.whenSettled(paths)
     const loaded = this.services.models && models.size ? this.services.models.whenSettled(models) : Promise.resolve()
     const terrains = this.services.terrains && terrainFiles.size ? this.services.terrains.whenSettled(terrainFiles) : Promise.resolve()
-    return Promise.all([sprites, loaded, terrains]).then(() => undefined)
+    const effects = this.services.effects && effectFiles.size ? this.services.effects.assets.whenSettled(effectFiles) : Promise.resolve()
+    return Promise.all([sprites, loaded, terrains, effects]).then(() => undefined)
   }
 
   /** Creates entities (flat list with `parent` ids; unknown parents attach under `parentOverride` or the root). */
@@ -449,11 +497,18 @@ export class SceneWorld {
     }
     const first = created[0]
     if (first && options) {
-      if (options.position) first.object3D.position.copy(options.position)
-      if (options.rotation) {
-        if (options.rotation instanceof Quaternion) first.object3D.quaternion.copy(options.rotation)
-        else first.object3D.rotation.copy(options.rotation)
+      const { position, rotation, scale } = options
+      if (Array.isArray(position)) first.object3D.position.set(position[0], position[1], position[2])
+      else if (position) first.object3D.position.copy(position)
+      if (Array.isArray(rotation)) first.object3D.rotation.set(MathUtils.degToRad(rotation[0]), MathUtils.degToRad(rotation[1]), MathUtils.degToRad(rotation[2]), 'XYZ')
+      else if (rotation) {
+        if (rotation instanceof Quaternion) first.object3D.quaternion.copy(rotation)
+        else first.object3D.rotation.copy(rotation)
       }
+      if (typeof scale === 'number') first.object3D.scale.multiplyScalar(scale)
+      else if (Array.isArray(scale)) first.object3D.scale.set(scale[0], scale[1], scale[2])
+      else if (scale) first.object3D.scale.copy(scale)
+      if (typeof options.name === 'string' && options.name) first.name = options.name
     }
     const createdSet = new Set(created)
     for (const entity of created) {
@@ -485,6 +540,8 @@ export class SceneWorld {
     object.position.set(position[0], position[1], position[2])
     object.rotation.set(MathUtils.degToRad(rotation[0]), MathUtils.degToRad(rotation[1]), MathUtils.degToRad(rotation[2]), 'XYZ')
     object.scale.set(scale[0], scale[1], scale[2])
+    // 2D layers: the layer compositor reads it (render/layers2d); game code changes it with entity.layer.
+    if (source.layer) object.userData.layer2d = source.layer
 
     const c = components as Components
     if (c.mesh) {
@@ -541,12 +598,18 @@ export class SceneWorld {
       object.add(entity.terrain.object)
       this.terrainEntities.add(entity)
     }
+    if (c.effect && this.services.effects) {
+      entity.effect = new EffectImpl(object, c.effect, this.services.effects, () => entity.model)
+      this.effectEntities.add(entity)
+    }
+    if ((c as { sound?: unknown }).sound && this.services.sound) entity.soundPlayer = this.services.sound.entitySound(entity)
     if (c.camera) {
       entity.camera = createCamera(c.camera)
       entity.camera.userData.entityId = entity.id
       object.add(entity.camera)
       this.cameraEntities.push(entity)
     }
+    this.services.surfaces?.apply({ id: entity.id, object, components: c, mesh: entity.mesh, model: entity.model?.view ?? null })
     this.entities.set(entity.id, entity)
     this.entityList = null
     const tags = components.tags
@@ -580,7 +643,10 @@ export class SceneWorld {
         }
         continue
       }
-      const params = createLiveParams(registered.info, stored, (id) => this.getEntity(id))
+      const params = createLiveParams(registered.info, stored, (id) => this.getEntity(id), (id) => {
+        const sliders = (this.services.game as { sliders?: { has(id: string): boolean; get(id: string): unknown } }).sliders
+        return sliders?.has(id) ? sliders.get(id) : null
+      })
       const instance = new BehaviorInstance(registered, entity, params, this.services.report)
       entity.instances.push(instance)
       const previous = swapOwner(instance)
@@ -697,6 +763,27 @@ export class SceneWorld {
   /** Rebuilds terrain colliders after terrain tiles reloaded. */
   flushTerrainPhysics(): void {
     for (const entity of this.terrainEntities) entity.terrain!.flushPhysics()
+  }
+
+  /** Effects: game time passes (called with the frame's delta, after animations); disabled effects stop. */
+  animateEffects(dt: number): void {
+    if (!this.services.effects) return
+    if (dt > 0) this.effectTime += dt
+    for (const entity of this.effectEntities) {
+      const effect = entity.effect!
+      effect.follow()
+      if (effect.view) effect.view.object.visible = entity.active
+    }
+  }
+
+  /** Effects step by the time that passed and copy their particles for `camera`. Call right before drawing (matrices current). */
+  stepEffects(): number {
+    const dt = Math.min(0.1, this.effectTime)
+    this.effectTime = 0
+    const effects = this.services.effects
+    if (!effects) return 0
+    if (dt > 0) effects.host.step(dt)
+    return dt
   }
 
   /** The first terrain of the scene (game.terrain). */
@@ -887,11 +974,20 @@ export class SceneWorld {
       entity.model.dispose()
       this.modelEntities.delete(entity)
     }
+    if (entity.effect) {
+      entity.effect.dispose()
+      this.effectEntities.delete(entity)
+    }
+    if (entity.soundPlayer) {
+      this.services.sound?.entityGone(entity.soundPlayer)
+      entity.soundPlayer = null
+    }
     if (entity.terrain) {
       entity.terrain.dispose()
       this.terrainEntities.delete(entity)
     }
     entity.light?.dispose()
+    this.services.surfaces?.remove(entity.id)
     for (const tag of entity.tags) this.tagIndex.get(tag)?.delete(entity)
     const cameraIndex = this.cameraEntities.indexOf(entity)
     if (cameraIndex >= 0) this.cameraEntities.splice(cameraIndex, 1)
@@ -982,6 +1078,8 @@ export class SceneWorld {
       }
       const animator = entity.model?.animatorIfAny
       if (animator) item.animator = { state: animator.state, action: animator.action, clips: animator.weights().map((w) => `${w.clip} ${w.weight}${w.layer === 'base' ? '' : ` (${w.layer})`}`) }
+      const sprite = entity.sprite
+      if (sprite && (sprite.animation || sprite.direction || sprite.flipX)) item.sprite = { animation: sprite.animation, ...(sprite.direction ? { direction: sprite.direction } : {}), ...(sprite.flipX ? { flipX: true } : {}) }
       entities.push(item)
     }
     return { scene, time: round(time, 3), frame, paused, entities, truncated: count > entities.length }

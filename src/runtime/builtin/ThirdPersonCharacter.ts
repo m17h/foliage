@@ -40,6 +40,9 @@ export default defineBehavior({
     dodgeAction: { type: 'action', kind: 'button', default: 'dodge', label: 'Dodge with', group: 'More' },
     interactAction: { type: 'action', kind: 'button', default: 'interact', label: 'Use with', group: 'More' },
     crouchAction: { type: 'action', kind: 'button', default: 'crouch', label: 'Crouch with', description: 'Held to crouch and sneak.', group: 'More' },
+    footstepDust: { type: 'boolean', default: true, label: 'Footstep dust', description: 'A small puff under each step on dusty ground (dirt, sand, gravel, paths) and snow of a terrain; nothing on other surfaces.', group: 'More' },
+    footsteps: { type: 'boolean', default: true, label: 'Step sounds', description: 'Steps, jumps and landings make sounds that match the ground (grass, stone, wood, water...) in scenes whose sound is automatic.', group: 'More' },
+    stepVolume: { type: 'number', default: 1, min: 0, max: 2, step: 0.05, label: 'Step volume', description: 'How loud the steps, jumps and landings are.', group: 'More' },
   },
 
   setup({ entity, params, game }) {
@@ -64,6 +67,96 @@ export default defineBehavior({
 
     const animator = () => entity.model?.animator ?? null
 
+    // Footstep dust (effects): only on terrain paint that is dusty (or snow), so it never looks wrong on floors.
+    // Animated models puff on their footstep events; characters without one, every stride of ground covered.
+    const stepAt = new THREE.Vector3()
+    let lastStep = -1
+    let lastEvent = -10
+    let stride = 0
+    const dusty = /dirt|sand|gravel|path|dust|soil|desert|road|trail|dry/
+    const footBone = (side: 'left' | 'right' | null): string | null => {
+      if (!side || !entity.model) return null
+      const want = side === 'left' ? /foot.?l|foot_l|left.?foot|l.?foot/i : /foot.?r|foot_r|right.?foot|r.?foot/i
+      return entity.model.bones.find((b) => want.test(b)) ?? null
+    }
+    const puff = (side: 'left' | 'right' | null) => {
+      if (!params.footstepDust || !character.grounded || velocity.lengthSq() < 1.5 || game.time.elapsed - lastStep < 0.12) return
+      const terrain = game.terrain
+      if (!terrain) return
+      const bone = footBone(side)
+      if (!(bone && entity.model?.boneWorldPosition(bone, stepAt))) entity.getWorldPosition(stepAt)
+      const layer = terrain.layerAt(stepAt.x, stepAt.z).toLowerCase()
+      const snow = layer.includes('snow')
+      if (!snow && !dusty.test(layer)) return
+      if (terrain.isUnderwater(stepAt)) return
+      lastStep = game.time.elapsed
+      stepAt.y = terrain.heightAt(stepAt.x, stepAt.z)
+      const fast = velocity.length() > params.runSpeed * 1.2
+      game.effects.spawn(snow ? 'snow-puff' : 'footstep-dust', stepAt, { size: snow ? 0.45 : fast ? 1.25 : 1, amount: fast ? 1.3 : 1, light: false })
+    }
+    // Step sounds (scenes with automatic sound): the ground under the foot picks the sound (game.sound.footstep).
+    const soundAt = new THREE.Vector3()
+    let lastSound = -1
+    let soundStride = 0
+    const stepSound = (side: 'left' | 'right' | null) => {
+      if (!params.footsteps || !game.sound.automatic || !character.grounded) return
+      const speed = Math.hypot(velocity.x, velocity.z)
+      if (speed < 0.5 || game.time.elapsed - lastSound < 0.16) return
+      lastSound = game.time.elapsed
+      const bone = footBone(side)
+      if (!(bone && entity.model?.boneWorldPosition(bone, soundAt))) entity.getWorldPosition(soundAt)
+      const loud = crouching ? 0.4 : speed > params.runSpeed * 1.2 ? 1.15 : speed < params.runSpeed * 0.5 ? 0.65 : 0.9
+      game.sound.footstep(soundAt, { volume: loud * params.stepVolume, by: entity })
+    }
+    if (entity.model) {
+      entity.model.on('footstep', (event) => {
+        lastEvent = game.time.elapsed
+        puff(event.foot)
+        stepSound(event.foot)
+      })
+    }
+    /** Without footstep events (no animated model): a puff and a step every stride. */
+    const strideDust = (dt: number) => {
+      if (game.time.elapsed - lastEvent < 1.5 || !character.grounded) return
+      const moved = Math.hypot(velocity.x, velocity.z) * dt
+      stride += moved
+      soundStride += moved
+      if (stride >= 0.8) {
+        stride = 0
+        puff(null)
+      }
+      // A step is longer the faster it runs.
+      if (soundStride >= 0.55 + 0.12 * Math.hypot(velocity.x, velocity.z)) {
+        soundStride = 0
+        stepSound(null)
+      }
+    }
+    /** Jumping and landing make a sound too (a landing in water splashes). */
+    let airborne = 0
+    let fallSpeed = 0
+    const jumpSound = () => {
+      if (params.footsteps && game.sound.automatic) game.sound.play('jump', { at: entity, volume: 0.8 * params.stepVolume })
+    }
+    const landing = (dt: number) => {
+      if (!character.grounded) {
+        airborne += dt
+        fallSpeed = Math.max(fallSpeed, -velocity.y)
+        return
+      }
+      if (airborne > 0.28 && params.footsteps && game.sound.automatic) {
+        entity.getWorldPosition(soundAt)
+        const hard = Math.min(1.3, 0.45 + fallSpeed / 14)
+        const surface = game.sound.surfaceAt(soundAt)
+        if (surface === 'water') game.sound.play('splash', { at: soundAt, volume: hard * 0.7 * params.stepVolume })
+        else {
+          game.sound.play('land', { at: soundAt, volume: hard * params.stepVolume })
+          game.sound.footstep(soundAt, { volume: hard * 0.8 * params.stepVolume, by: entity })
+        }
+      }
+      airborne = 0
+      fallSpeed = 0
+    }
+
     // The facing, kept here: Euler angles read back from physics may come out as (180°, y, 180°).
     let yaw = Math.atan2(-entity.getForward(rollDir).x, -rollDir.z)
     /** Turns the entity toward a yaw (radians) at the turn speed. */
@@ -85,9 +178,9 @@ export default defineBehavior({
       update() {
         const input = game.input
         const anim = animator()
+        // Buttons are read every frame so no press is missed (jumping works without an animated model too).
+        if (inputEnabled && !anim?.dead && input.pressed('jump')) sinceJumpPress = 0
         if (!anim || !inputEnabled || anim.dead) return
-        // Buttons are read every frame so no press is missed.
-        if (input.pressed('jump')) sinceJumpPress = 0
         if (params.attackAction && input.pressed(params.attackAction)) anim.do('attack')
         if (params.interactAction && input.pressed(params.interactAction)) anim.do('interact')
         if (params.dodgeAction && input.pressed(params.dodgeAction) && character.grounded && rolling <= 0 && anim.do('roll')) {
@@ -158,6 +251,7 @@ export default defineBehavior({
           sinceJumpPress = Infinity
           sinceGround = params.coyoteTime + 1
           anim?.jump()
+          jumpSound()
         } else if (character.grounded && velocity.y <= 0) {
           velocity.y = 0
           jumping = false
@@ -175,6 +269,8 @@ export default defineBehavior({
         }
 
         // Tell the animator what the body does (it picks and blends the clips).
+        strideDust(dt)
+        landing(dt)
         if (anim) {
           const achieved = character.velocity
           root.set(achieved.x, 0, achieved.z)

@@ -11,6 +11,9 @@ import {
   Image,
   Lightbulb,
   MountainSnow,
+  PaintbrushVertical,
+  Sparkles,
+  Stamp,
   Move3d,
   Pill,
   Puzzle,
@@ -20,6 +23,7 @@ import {
   SunDim,
   Torus,
   Video,
+  Volume2,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Components, Entity, LightKind, MeshShape } from '@shared/scene'
@@ -68,7 +72,7 @@ export interface EntityVisual {
 }
 
 const MESH_LABEL: Record<MeshShape, string> = {
-  box: 'Box',
+  box: 'Cube',
   sphere: 'Sphere',
   plane: 'Plane',
   cylinder: 'Cylinder',
@@ -84,6 +88,15 @@ const LIGHT_LABEL: Record<LightKind, string> = {
   ambient: 'Ambient light',
 }
 
+/** Component keys that are bookkeeping, not what an object is (tags, world building marks, surface settings). */
+const QUIET_KEYS = new Set(['tags', 'surface', 'copyOf', 'locked', 'paintedSources', 'objectAbout', '__placeholderPart', 'behaviors'])
+
+/** "playerStats" or "player_stats" -> "Player stats". */
+function sentence(key: string): string {
+  const words = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 /** Camera wins over light wins over sprite wins over model wins over mesh, mirroring how prominent each is in the scene. */
 export function entityVisual(entity: Entity): EntityVisual {
   return componentsVisual(entity.components)
@@ -97,8 +110,18 @@ export function componentsVisual(components: Components): EntityVisual {
   if (model) return { icon: MODEL_ICON, tone: TONE.model, label: model.file ? '3D model' : '3D model (no file)' }
   if (mesh) return { icon: MESH_ICONS[mesh.shape] ?? Box, tone: TONE.mesh, label: `${MESH_LABEL[mesh.shape] ?? 'Simple'} shape` }
   if ((components as Record<string, unknown>).terrain) return { icon: MountainSnow, tone: TONE.mesh, label: 'Terrain' }
-  const custom = Object.keys(components).some((key) => !(BUILTIN_COMPONENT_KEYS as readonly string[]).includes(key))
-  if (custom) return { icon: CUSTOM_ICON, tone: TONE.custom, label: 'Object' }
+  // Particle effects (renderer/src/effects): fire, smoke, magic...
+  if ((components as Record<string, unknown>).effect) return { icon: Sparkles, tone: TONE.light, label: 'Effect' }
+  // Sounds (renderer/src/sound): an object that plays a sound.
+  if ((components as Record<string, unknown>).sound) return { icon: Volume2, tone: TONE.camera, label: 'Sound' }
+  // Decals (renderer/src/surfaces): an image or material projected onto what is under it.
+  if ((components as Record<string, unknown>).decal) return { icon: Stamp, tone: TONE.mesh, label: 'Decal' }
+  // What the place brush painted (world building): a group of copies.
+  if ((components as Record<string, unknown>).paintedGroup) return { icon: PaintbrushVertical, tone: TONE.empty, label: 'Painted with the brush' }
+  // Anything else says what its own part is ("Sound", "Health"...), in sentence case; housekeeping keys do not count.
+  const custom = Object.keys(components).filter((key) => !(BUILTIN_COMPONENT_KEYS as readonly string[]).includes(key) && !QUIET_KEYS.has(key))
+  if (custom.length === 1) return { icon: CUSTOM_ICON, tone: TONE.custom, label: sentence(custom[0]!) }
+  if (custom.length) return { icon: CUSTOM_ICON, tone: TONE.custom, label: 'Object' }
   return { icon: EMPTY_ICON, tone: TONE.empty, label: 'Empty object' }
 }
 

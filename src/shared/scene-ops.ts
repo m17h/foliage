@@ -345,7 +345,16 @@ export function duplicateEntities(
 
   for (const rootId of roots) {
     const subtreeIds = [rootId, ...descendantsOf(doc, rootId)]
-    const idMap = new Map(subtreeIds.map((old) => [old, generateEntityId()]))
+    const idMap = new Map<string, string>()
+    // Parts of linked copies ("<copy id>/<part>") keep their path under the new copy's id.
+    for (const old of [...subtreeIds].sort((a, b) => a.length - b.length)) {
+      let mapped: string | null = null
+      for (let at = old.lastIndexOf('/'); at > 0 && mapped === null; at = old.lastIndexOf('/', at - 1)) {
+        const prefix = idMap.get(old.slice(0, at))
+        if (prefix) mapped = prefix + old.slice(at)
+      }
+      idMap.set(old, mapped ?? generateEntityId())
+    }
     const root = findEntity(doc, rootId)!
     const siblingNames = entities.filter((e) => e.parent === root.parent).map((e) => e.name)
 

@@ -120,7 +120,7 @@ export { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } 
 export type { PopoverContentProps } from './Popover'
 export { ConfirmDialog, Dialog, DialogClose, DialogContent, DialogFooter, DialogTrigger } from './Dialog'
 export type { ConfirmDialogProps, DialogContentProps, DialogSize } from './Dialog'
-export { Toaster, toast } from './Toast'
+export { Toaster, toast, useToastsShown } from './Toast'
 export type { ToastAction, ToastKind, ToastOptions } from './Toast'
 
 // Navigation and layout
@@ -134,6 +134,7 @@ export { More } from './More'
 export type { MoreProps } from './More'
 export { createDisclosureMemory, disclosureMemory } from './disclosure-memory'
 export { Field, FieldRow } from './Field'
+export { FieldMarks, FieldScope, useFieldMark, type FieldMarker } from './field-mark'
 export type { FieldProps } from './Field'
 export { EmptyState } from './EmptyState'
 export type { EmptyStateProps } from './EmptyState'

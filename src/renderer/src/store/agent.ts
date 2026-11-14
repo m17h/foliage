@@ -26,6 +26,7 @@ import { flushPixelSaves } from './pixel'
 import { flushPendingSave } from './persistence'
 import { projectStore } from './project'
 import { sceneStore } from './scene'
+import { editorStateContext } from './agent-editor-state'
 
 // --- chat model -------------------------------------------------------------
 
@@ -394,6 +395,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
             board: boardContext(),
             pixel: pixelStudioContext(),
             character: characterEditorContext(),
+            ...editorStateContext(),
           },
         })
         if (!result.ok) return fail(result.error)

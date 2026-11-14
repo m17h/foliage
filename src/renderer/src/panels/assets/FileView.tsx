@@ -13,9 +13,15 @@ import { cn } from '@/lib/cn'
 import { isModelPath } from '@shared/scene'
 import { AssetThumb } from '../sprites/AssetThumb'
 import { ModelThumb } from './ModelThumb'
+import { MaterialThumb } from '@/surfaces/MaterialThumb'
+import { isMaterialPath } from '@shared/material'
 import { KIND_INFO, fileKind, formatSize, hasThumbnail } from './file-types'
 import { parentFolder } from './file-index'
+import { ObjectThumb } from '@/world/ui/ObjectThumb'
+import { isObjectPath } from '@shared/objects/format'
 import { MiddleTruncate } from './MiddleTruncate'
+import { SoundThumb } from '@/sound/SoundThumb'
+import { isSoundDropPath } from '@/sound/viewport'
 
 export type ViewMode = 'grid' | 'list'
 
@@ -64,8 +70,14 @@ const Tile = memo(function Tile({ node, selected, dropTarget, focused, open, onP
       )}
     >
       <div className="relative flex shrink-0 items-center justify-center" style={{ width: TILE_ART, height: TILE_ART }}>
-        {node.kind === 'file' && isModelPath(node.path) ? (
+        {node.kind === 'file' && isObjectPath(node.path) ? (
+          <ObjectThumb path={node.path} box={TILE_ART} className="rounded-md bg-raised" />
+        ) : node.kind === 'file' && isModelPath(node.path) ? (
           <ModelThumb path={node.path} box={TILE_ART} className="rounded-md bg-raised" />
+        ) : node.kind === 'file' && isMaterialPath(node.path) ? (
+          <MaterialThumb path={node.path} box={TILE_ART} className="rounded-md bg-raised" />
+        ) : node.kind === 'file' && isSoundDropPath(node.path) ? (
+          <SoundThumb path={node.path} box={TILE_ART} />
         ) : picture ? (
           <AssetThumb path={node.path} box={TILE_ART} className="rounded-md" />
         ) : (
@@ -130,8 +142,12 @@ const ListRow = memo(function ListRow({
           (focused || dropTarget) && 'ring-1 ring-accent-line ring-inset',
         )}
       >
-        {node.kind === 'file' && isModelPath(node.path) ? (
+        {node.kind === 'file' && isObjectPath(node.path) ? (
+          <ObjectThumb path={node.path} box={16} className="-mx-px" />
+        ) : node.kind === 'file' && isModelPath(node.path) ? (
           <ModelThumb path={node.path} box={16} className="-mx-px" />
+        ) : node.kind === 'file' && isMaterialPath(node.path) ? (
+          <MaterialThumb path={node.path} box={16} className="-mx-px rounded-sm" />
         ) : hasThumbnail(node) ? (
           <AssetThumb path={node.path} box={16} badge={false} className="-mx-px" />
         ) : (

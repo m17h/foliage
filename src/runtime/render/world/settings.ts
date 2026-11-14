@@ -25,12 +25,16 @@ export interface QualitySettings {
   envSize: number
   /** Soft shadow filter radius. */
   shadowRadius: number
+  /** Most device pixels per CSS pixel the game draws (high-DPI screens; Low draws one per CSS pixel). */
+  maxPixelRatio: number
+  /** Point and spot lights that may shine at once (render/crowd.ts). */
+  lightBudget: number
 }
 
 export const QUALITY: Record<Quality, QualitySettings> = {
-  low: { msaa: 0, fxaa: true, ao: false, aoSamples: 0, bloomLevels: 4, shadowMapSize: 1024, cascadeMapSize: 1024, cascadeDistance: 70, envSize: 64, shadowRadius: 2 },
-  medium: { msaa: 4, fxaa: false, ao: true, aoSamples: 10, bloomLevels: 5, shadowMapSize: 2048, cascadeMapSize: 2048, cascadeDistance: 140, envSize: 128, shadowRadius: 3 },
-  high: { msaa: 4, fxaa: false, ao: true, aoSamples: 16, bloomLevels: 6, shadowMapSize: 4096, cascadeMapSize: 2048, cascadeDistance: 260, envSize: 128, shadowRadius: 3 },
+  low: { msaa: 0, fxaa: true, ao: false, aoSamples: 0, bloomLevels: 4, shadowMapSize: 1024, cascadeMapSize: 1024, cascadeDistance: 70, envSize: 64, shadowRadius: 2, maxPixelRatio: 1, lightBudget: 6 },
+  medium: { msaa: 4, fxaa: false, ao: true, aoSamples: 10, bloomLevels: 5, shadowMapSize: 2048, cascadeMapSize: 2048, cascadeDistance: 140, envSize: 128, shadowRadius: 3, maxPixelRatio: 2, lightBudget: 12 },
+  high: { msaa: 4, fxaa: false, ao: true, aoSamples: 16, bloomLevels: 6, shadowMapSize: 4096, cascadeMapSize: 2048, cascadeDistance: 260, envSize: 128, shadowRadius: 3, maxPixelRatio: 2, lightBudget: 12 },
 }
 
 /** Past this radius of the shadow casters, the sun uses cascaded shadows that follow the camera. */

@@ -1,11 +1,10 @@
 /** Plays the Lantern Hollow demo headlessly: real behaviors, real sheets and physics, synthetic input. */
 import { afterEach, describe, expect, it } from 'vitest'
 import { OrthographicCamera } from 'three'
-import CameraFollow2D, { clampView, viewHalfSize } from '../demos/lantern-hollow/behaviors/CameraFollow2D'
+import { clampView, viewHalfSize } from './builtin/FollowCamera2D'
 import Gem from '../demos/lantern-hollow/behaviors/Gem'
 import GemCounter from '../demos/lantern-hollow/behaviors/GemCounter'
 import Parallax from '../demos/lantern-hollow/behaviors/Parallax'
-import PlatformerController from '../demos/lantern-hollow/behaviors/PlatformerController'
 import Portal from '../demos/lantern-hollow/behaviors/Portal'
 import Wisp from '../demos/lantern-hollow/behaviors/Wisp'
 import scene from '../demos/lantern-hollow/scenes/main.scene.json'
@@ -16,7 +15,8 @@ import { fitCameraToView } from './world'
 import { CameraComponentSchema } from '@shared/scene'
 import { decodePng } from '@shared/pixel/png'
 
-const behaviors = { CameraFollow2D, Gem, GemCounter, Parallax, PlatformerController, Portal, Wisp }
+// Movement and camera are the engine's (PlatformerCharacter, FollowCamera2D).
+const behaviors = { Gem, GemCounter, Parallax, Portal, Wisp }
 const modules = Object.entries(behaviors).map(([name, definition]) => ({ path: `behaviors/${name}.ts`, exports: { default: definition } }))
 
 const sheets = import.meta.glob(['../demos/lantern-hollow/assets/**/*.sprite.json', '../demos/lantern-hollow/assets/**/*.rig.json'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>

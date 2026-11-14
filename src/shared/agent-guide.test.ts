@@ -4,7 +4,9 @@ import { BAKE_GUIDE, BOARD_GUIDE, GAME_CODE_GUIDE, GUIDE_TOPICS, PIXEL_GUIDE, RE
 describe('agent instructions', () => {
   it('keep the per-turn core small and point at every other section of the reference', () => {
     const core = buildAgentSystemGuide()
-    expect(core.length).toBeLessThan(22_000)
+    // Raised from 22,000 for sliders, surfaces, 2D layers, effects and saved objects: at most
+    // 350 characters of core each (when to use it and which topic to read); the rest is topics.
+    expect(core.length).toBeLessThan(23_500)
     expect(core).toContain('mcp__engine__')
     expect(core).toContain(REFERENCE_INDEX)
     expect(core).toContain('mcp__engine__engine_reference')

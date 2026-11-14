@@ -13,11 +13,14 @@ import {
   BUILTIN_INFO,
   BUILTIN_MATERIALS,
   BUILTIN_PREFIX,
+  LAYER_ONLY_BUILTINS,
   builtinName,
   isMaterialPath,
   isTextureImagePath,
   type BuiltinMaterial,
 } from '@shared/material'
+import { PRESET_INFO, PRESET_MATERIALS, presetName } from '@shared/surface/presets'
+import { refSwatch } from '@/surfaces/swatches'
 import type { FileNode } from '@shared/project'
 import { builtinPixels } from '@runtime/render/materials/builtin-textures'
 import { Popover, PopoverContent, PopoverTrigger, toast } from '@/components/ui'
@@ -67,11 +70,25 @@ export function materialLabel(ref: string | undefined): string {
   if (!ref) return 'Plain color'
   const builtin = builtinName(ref)
   if (builtin) return BUILTIN_INFO[builtin].label
+  const preset = presetName(ref)
+  if (preset) return PRESET_INFO[preset].label
   return fileName(ref)
 }
 
+/** Built-ins offered as whole materials (layer-only ones like cracks show in the layers list). */
+const OFFERED_BUILTINS = BUILTIN_MATERIALS.filter((name) => !LAYER_ONLY_BUILTINS.includes(name))
+
 function Swatch({ source: value, color, className }: { source?: string; color: string; className?: string }) {
-  const builtin = value ? builtinName(value) : null
+  const classic = value ? builtinName(value) : null
+  // Ready-made and built-in materials (but water and glass): lit pictures made from their layers.
+  const rich = value && (presetName(value) || (classic && classic !== 'water' && classic !== 'glass')) ? value : null
+  const builtin = rich ? null : classic
+  const [richUrl, setRichUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!rich) return
+    const id = window.setTimeout(() => setRichUrl(refSwatch(rich, 64)), 0)
+    return () => window.clearTimeout(id)
+  }, [rich])
   const [url, setUrl] = useState<string | null>(builtin ? (swatches.get(builtin) ?? null) : null)
   useEffect(() => {
     if (!builtin) return
@@ -85,6 +102,7 @@ function Swatch({ source: value, color, className }: { source?: string; color: s
   }, [builtin])
   const base = cn('shrink-0 rounded-sm border border-line bg-cover bg-center', className)
   if (!value) return <span aria-hidden className={base} style={{ background: color }} />
+  if (rich) return <span aria-hidden className={base} style={{ backgroundImage: richUrl ? `url(${richUrl})` : undefined, backgroundColor: '#555' }} />
   if (builtin) return <span aria-hidden className={base} style={{ backgroundImage: url ? `url(${url})` : undefined, backgroundColor: BUILTIN_INFO[builtin].fields.color }} />
   if (isTextureImagePath(value)) return <span aria-hidden className={base} style={{ backgroundImage: `url(${projectFileUrl(value)})` }} />
   return (
@@ -109,8 +127,11 @@ export function MaterialField({
   mixed,
   color,
   plain,
+  noneLabel = 'Plain color',
   onChange,
 }: {
+  /** What "no material" is called here (default "Plain color"). */
+  noneLabel?: string
   /** The primary selection's material reference (undefined: plain color). */
   value: string | undefined
   mixed: boolean
@@ -179,22 +200,41 @@ export function MaterialField({
             className="flex h-6 w-full min-w-0 items-center gap-2 rounded-md border border-line bg-raised px-1.5 text-left text-sm text-fg hover:border-line-strong"
           >
             <Swatch source={mixed ? undefined : value} color={color} className="size-4" />
-            <span className="min-w-0 flex-1 truncate">{mixed ? 'Mixed' : materialLabel(value)}</span>
+            <span className="min-w-0 flex-1 truncate">{mixed ? 'Mixed' : value ? materialLabel(value) : noneLabel}</span>
             <ChevronDown size={12} strokeWidth={2} aria-hidden className="shrink-0 text-fg-subtle" />
           </button>
         </PopoverTrigger>
-        <PopoverContent padded align="start" className="w-72">
+        <PopoverContent padded align="start" className="max-h-[min(640px,80vh)] w-72 overflow-y-auto">
           <button
             type="button"
             onClick={() => choose(undefined)}
             className={cn('mb-2 flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm hover:bg-raised', !value && !mixed && 'bg-accent-soft')}
           >
             <Palette size={14} strokeWidth={1.75} className="text-fg-subtle" aria-hidden />
-            Plain color
+            {noneLabel}
           </button>
+          <div className="pb-1 text-2xs font-medium uppercase tracking-wide text-fg-subtle">Ready-made</div>
+          <div className="grid grid-cols-4 gap-1.5 pb-2">
+            {PRESET_MATERIALS.map((name) => {
+              const ref = `${BUILTIN_PREFIX}${name}`
+              const checked = value === ref && !mixed
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  title={PRESET_INFO[name].description}
+                  onClick={() => choose(ref)}
+                  className={cn('flex min-w-0 flex-col items-center gap-1 rounded-md border p-1', checked ? 'border-accent bg-accent-soft' : 'border-transparent hover:border-line')}
+                >
+                  <Swatch source={ref} color={color} className="size-10" />
+                  <span className="line-clamp-2 w-full text-center text-2xs leading-tight text-fg-muted">{PRESET_INFO[name].label}</span>
+                </button>
+              )
+            })}
+          </div>
           <div className="pb-1 text-2xs font-medium uppercase tracking-wide text-fg-subtle">Built in</div>
           <div className="grid grid-cols-4 gap-1.5">
-            {BUILTIN_MATERIALS.map((name) => {
+            {OFFERED_BUILTINS.map((name) => {
               const ref = `${BUILTIN_PREFIX}${name}`
               const checked = value === ref && !mixed
               return (

@@ -47,6 +47,22 @@ interface HelperEntry {
   /** Flat view: the camera's visible area. */
   frame: LineSegments<BufferGeometry, LineBasicMaterial> | null
   frameKey: string
+  /** Opacity from selection and hover, before fading with distance. */
+  opacity: number
+  /** Drawn in the scene (not hidden or off). */
+  shown: boolean
+  /** The copy of a reusable object this helper is inside, if any. */
+  copy: string | null
+}
+
+/** Icons fade and shrink between these camera distances (meters), so a busy scene stays readable. */
+const FADE_NEAR = 30
+const FADE_FAR = 150
+
+/** The outermost copy a part belongs to (copy parts are "<copy id>/<part path>"), null for ordinary entities. */
+function copyRootOf(id: string): string | null {
+  const slash = id.indexOf('/')
+  return slash > 0 ? id.slice(0, slash) : null
 }
 
 const LIGHT_HELPER_COLOR = '#f2d27a'
@@ -203,7 +219,11 @@ export class HelperLayer {
       let kind: IconKind | null = null
       if (components.camera) kind = 'camera'
       else if (components.light) kind = components.light.kind
-      else if (!components.mesh && !components.sprite) kind = 'empty'
+      else if (components.effect && !components.mesh && !components.sprite && !components.model) kind = 'effect'
+      else if (components.sound && !components.mesh && !components.sprite && !components.model) kind = 'sound'
+      // A copy of a reusable object is picked by its parts: no pivot icon for its root (a painted forest would be all icons).
+      // Models are picked by their own meshes too (a painted field of rocks would be all icons).
+      else if (!components.mesh && !components.sprite && !components.model && !(components as Record<string, unknown>).copyOf) kind = 'empty'
       if (!kind) continue
       alive.add(view.id)
 
@@ -218,7 +238,12 @@ export class HelperLayer {
         this.entries.set(view.id, entry)
       }
 
-      entry.visible = scene.isEffectivelyVisible(view.id)
+      // Lights, cameras and effects inside a copy of a reusable object show only while that copy is selected.
+      entry.copy = copyRootOf(view.id)
+      entry.shown = scene.isEffectivelyVisible(view.id)
+      entry.visible = entry.shown && (!entry.copy || this.copySelected(entry.copy))
+      // A decal shows its icon only while selected (it is picked by clicking where it shows).
+      if ((components as Record<string, unknown>).decal && !this.selected.has(view.id)) entry.visible = false
       entry.tint = components.light && kind !== 'camera' ? components.light.color : '#ffffff'
       view.group.matrixWorld.decompose(_pos, _quat, _scale)
       entry.icon.position.copy(_pos)
@@ -348,7 +373,14 @@ export class HelperLayer {
   setHighlight(selected: readonly string[], hovered: string | null): void {
     this.selected = new Set(selected)
     this.hovered = hovered
+    for (const entry of this.entries.values()) if (entry.copy) entry.visible = entry.shown && this.copySelected(entry.copy)
     this.applyStyles()
+  }
+
+  /** True when the copy or one of its parts is selected. */
+  private copySelected(copy: string): boolean {
+    for (const id of this.selected) if (id === copy || id.startsWith(`${copy}/`)) return true
+    return false
   }
 
   setCaptureMode(on: boolean): void {
@@ -368,7 +400,8 @@ export class HelperLayer {
       }
       entry.material.color.set(selected ? '#ffffff' : entry.tint)
       const base = entry.kind === 'empty' ? 0.7 : 0.94
-      entry.material.opacity = hovered || selected ? 1 : base
+      entry.opacity = hovered || selected ? 1 : base
+      entry.material.opacity = entry.opacity
       entry.icon.visible = entry.visible
       if (entry.shape) entry.shape.visible = entry.visible && selected && this.frameAspect === 0
       if (entry.frame) {
@@ -403,6 +436,9 @@ export class HelperLayer {
       shapeKey: '',
       shapeScreenPx: 0,
       visible: true,
+      shown: true,
+      copy: null,
+      opacity: 1,
       tint: '#ffffff',
       frame: null,
       frameKey: '',
@@ -438,7 +474,14 @@ export class HelperLayer {
       if (!entry.visible) continue
       const wpp = controller.worldPerPixelAt(entry.icon.position, viewHeightPx)
       const hoverBoost = this.hovered === entry.id && !this.captureMode ? 1.08 : 1
-      entry.icon.scale.setScalar(wpp * entry.sizePx * hoverBoost)
+      // Far icons shrink and fade (not the selected or hovered one).
+      let fade = 1
+      if (controller.projection === 'perspective' && entry.opacity < 1) {
+        const d = controller.camera.position.distanceTo(entry.icon.position)
+        fade = 1 - MathUtils.clamp((d - FADE_NEAR) / (FADE_FAR - FADE_NEAR), 0, 1)
+      }
+      entry.material.opacity = entry.opacity * (0.3 + 0.7 * fade)
+      entry.icon.scale.setScalar(wpp * entry.sizePx * hoverBoost * (0.55 + 0.45 * fade))
       if (entry.shape && entry.shapeScreenPx > 0) entry.shape.scale.setScalar(wpp * entry.shapeScreenPx)
     }
   }

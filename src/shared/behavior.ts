@@ -17,6 +17,8 @@ const common = {
   description: z.string().max(400).optional(),
   /** Parameters with the same group are shown together under that heading. */
   group: z.string().max(60).optional(),
+  /** Id of a project slider (sliders.json) this parameter follows: while it exists, its value is the parameter's. */
+  slider: z.string().max(40).optional(),
 }
 
 const hex = z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/)
@@ -61,6 +63,10 @@ export const ParamSpecSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('key'), default: z.string(), ...common }),
   /** One of the project's input actions (see controls.ts), stored as its id, e.g. "jump". */
   z.object({ type: z.literal('action'), default: z.string(), kind: z.enum(['button', 'direction', 'amount']).optional(), ...common }),
+  /** A reusable object of the project, stored as its path ("assets/objects/enemy.object.json"); spawn it with `game.spawn(params.x)`. Empty: none. */
+  z.object({ type: z.literal('object'), default: z.string(), ...common }),
+  /** A sound ("builtin:coin", a .sound.json or an audio file path; empty: none): `game.sound.play(params.x)`. The user picks it from a list. */
+  z.object({ type: z.literal('sound'), default: z.string(), ...common }),
 ])
 export type ParamSpec = z.infer<typeof ParamSpecSchema>
 export type ParamType = ParamSpec['type']
@@ -76,6 +82,8 @@ export interface ParamValueByType {
   entity: string | null
   key: string
   action: string
+  object: string
+  sound: string
 }
 
 export const BehaviorInfoSchema = z.object({
@@ -120,6 +128,8 @@ export function resolveParam(spec: ParamSpec, stored: unknown): ParamValueByType
     case 'string':
     case 'key':
     case 'action':
+    case 'object':
+    case 'sound':
       return typeof stored === 'string' ? stored : spec.default
     case 'select': {
       const values = spec.options.map((option) => (typeof option === 'string' ? option : option.value))

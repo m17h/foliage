@@ -4,6 +4,7 @@
  * things to scatter (each a folded list), and in the section's "More" row
  * starting over, heightmaps, detail, collision and shadows.
  */
+import { SliderSource } from '@/sliders/MakeSlider'
 import { useMemo, useRef, useState } from 'react'
 import { Download, Mountain, Paintbrush, Plus, RotateCcw, Trash2, Trees, Upload } from 'lucide-react'
 import { BUILTIN_COVERS, BUILTIN_GROUND_MATERIALS, BUILTIN_OBJECTS, MAX_LAYERS, ScatterTypeSchema, TerrainLayerSchema, type BuiltinGroundMaterial, type TerrainComponent } from '@shared/terrain/format'
@@ -23,10 +24,13 @@ import { getTerrain, updateTerrainDoc, useTerrainStore, type OpenTerrain } from 
 import { terrainTools, useTerrainTools, type TerrainMode } from './tools'
 import { bridge } from '@/lib/bridge'
 import { bytesToBase64 } from '@shared/pixel/base64'
+import { PRESET_INFO } from '@shared/surface/presets'
 
 /** The engine's shared materials that make sense on the ground. */
-const ENGINE_MATERIALS = BUILTIN_MATERIALS.filter((m) => m !== 'water' && m !== 'glass')
-const MATERIAL_CHOICES = new Set<string>([...BUILTIN_GROUND_MATERIALS, ...ENGINE_MATERIALS.map((m) => `builtin:${m}`)])
+const ENGINE_MATERIALS = BUILTIN_MATERIALS.filter((m) => m !== 'water' && m !== 'glass' && m !== 'cracks')
+/** Ready-made layered materials that suit the ground (baked flat; the terrain paints by slope and height itself). */
+const GROUND_PRESETS = ['forest-floor', 'muddy-path', 'sandy-ground', 'wet-cobbles', 'frosted-grass', 'mossy-stone', 'snowy-rock'] as const
+const MATERIAL_CHOICES = new Set<string>([...BUILTIN_GROUND_MATERIALS, ...ENGINE_MATERIALS.map((m) => `builtin:${m}`), ...GROUND_PRESETS.map((m) => `builtin:${m}`)])
 
 const MATERIAL_LABELS: Record<BuiltinGroundMaterial, string> = {
   grass: 'Grass', meadow: 'Meadow', 'forest-floor': 'Forest floor', dirt: 'Dirt', mud: 'Mud', sand: 'Sand', gravel: 'Gravel', rock: 'Rock', cliff: 'Cliff', snow: 'Snow',
@@ -88,7 +92,9 @@ function Water({ terrain, y }: { terrain: OpenTerrain; y: number }) {
       </div>
       {water.enabled ? (
         <Field label="Level">
+          <SliderSource address={{ on: [`terrain:${terrain.path}`], field: 'water.level', label: 'Water level', unit: 'm' }}>
           <NumberField aria-label="Water level" value={Math.round((water.level + y) * 100) / 100} step={0.25} precision={2} unit=" m" onChange={(v) => set({ level: v - y })} className="flex-1" />
+          </SliderSource>
         </Field>
       ) : null}
     </div>
@@ -137,6 +143,7 @@ function Layers({ terrain }: { terrain: OpenTerrain }) {
               onValueChange={(v) => setLayer(i, { material: v })}
               options={[
                 { group: 'Ground', options: BUILTIN_GROUND_MATERIALS.map((m) => ({ value: m, label: MATERIAL_LABELS[m] })) },
+                { group: 'Ready-made', options: GROUND_PRESETS.map((m) => ({ value: `builtin:${m}`, label: PRESET_INFO[m].label })) },
                 { group: 'Engine materials', options: ENGINE_MATERIALS.map((m) => ({ value: `builtin:${m}`, label: BUILTIN_INFO[m].label })) },
                 ...(projectMaterials.length ? [{ group: 'Materials in this project', options: projectMaterials.map((m) => ({ value: m, label: fileName(m).replace(/\.material\.json$/, '') })) }] : []),
                 ...(projectImages.length ? [{ group: 'Images in this project', options: projectImages.map((m) => ({ value: m, label: fileName(m) })) }] : []),
@@ -182,13 +189,18 @@ function Scatter({ terrain }: { terrain: OpenTerrain }) {
     <Section title="Things to scatter" storageKey="inspector.terrain.scatter" defaultOpen={false}>
       <div className="flex flex-col gap-1 px-3 py-2">
         {types.map((type, i) => (
-          <div key={type.id} className="flex items-center gap-1.5">
+          <SliderSource
+            key={type.id}
+            className="items-center gap-1.5"
+            menuLabel={`Make a slider for ${type.name.toLowerCase()} density`}
+            address={{ on: [`terrain:${terrain.path}`], field: `scatter.${type.id}.density`, label: `${type.name} density`, min: 0, max: type.kind === 'cover' ? 3 : 1, step: 0.05, unit: '×' }}
+          >
             <span className="flex min-w-0 flex-1" title={type.source === type.name ? undefined : `From ${fileName(type.source)}`}>
               <InlineText aria-label="Name" value={type.name} required onCommit={(name) => setType(i, { name })} className="min-w-0 flex-1 text-sm" />
             </span>
             {type.kind === 'object' ? <Checkbox checked={type.collider} onCheckedChange={(v) => setType(i, { collider: v === true })} label="Collision" /> : <span className="w-[86px] text-xs whitespace-nowrap text-fg-subtle">ground cover</span>}
             <IconButton label={`Remove ${type.name}`} icon={Trash2} onClick={() => remove(i)} />
-          </div>
+          </SliderSource>
         ))}
         <div className="flex items-center gap-1.5 pt-1">
           <Select size="sm" aria-label="Add something to scatter" placeholder="Add something to scatter…" value={adding} onValueChange={(v) => add(v)} options={choices} className="min-w-0 flex-1" />
@@ -224,7 +236,7 @@ function MoreRow({ id, terrain, component }: { id: string; terrain: OpenTerrain;
       toast.error('Could not read that image', { description: error instanceof Error ? error.message : String(error) })
     }
   }
-  const changedFromDefault = !component.collider || !component.castShadow || terrain.doc.detail !== 1
+  const changedFromDefault = !component.collider || !component.castShadow || terrain.doc.detail !== 1 || !terrain.doc.horizon
   return (
     <More id="inspector.terrain" changed={changedFromDefault}>
       <div className="flex flex-col gap-2 pt-1 [--field-label-width:72px]">
@@ -243,6 +255,7 @@ function MoreRow({ id, terrain, component }: { id: string; terrain: OpenTerrain;
         <div className="flex flex-wrap gap-x-3 gap-y-1">
           <Checkbox checked={component.collider} onCheckedChange={(v) => setComponent({ collider: v === true }, 'Terrain collision')} label="Collision" />
           <Checkbox checked={component.castShadow} onCheckedChange={(v) => setComponent({ castShadow: v === true }, 'Terrain shadows')} label="Casts shadows" />
+          <Checkbox checked={terrain.doc.horizon} onCheckedChange={(v) => updateTerrainDoc(terrain.path, v === true ? 'Show land beyond the edge' : 'Hide land beyond the edge', (d) => ({ ...d, horizon: v === true }))} label="Land beyond the edge" />
         </div>
         <Field label="Heightmap">
           <div className="flex flex-1 items-center gap-1">

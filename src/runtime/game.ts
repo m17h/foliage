@@ -10,7 +10,7 @@
  *   5. lateUpdate hooks (cameras)
  *   6. render
  */
-import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector2, Vector3, type Mesh } from 'three'
+import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector2, Vector3, type Mesh, type MeshStandardMaterial } from 'three'
 import type { ErrorOrigin, HostMessage } from '@shared/play'
 import { parseScene, type CameraComponent, type Components, type Environment, type SceneDoc, type SceneMode } from '@shared/scene'
 import type { Behavior, Entity, EntitySpec, Game, GameSetup, SpawnOptions } from './api'
@@ -24,13 +24,27 @@ import { PhysicsWorld } from './physics/world'
 import { PrimitiveLibrary } from './render/primitives'
 import { GameRenderer } from './render/renderer'
 import { SkyControlImpl } from './sky-control'
+import { layerSceneInfo } from '@shared/layers2d/ops'
+import { LayersImpl } from './layers-control'
 import { MaterialLibrary } from './render/materials/library'
+import { SurfaceSystem } from './render/surfaces/system'
+import { setSurfaceQuality } from './render/surfaces/settings'
 import { setSpritePixelSnap, SpriteAssets } from './render/sprites'
 import { createModelDecoders, ModelAssets, type DisposableModelDecoders } from './render/models'
 import { currentOwner, EventBus, Scope, setFallbackOwner, Timers, withOwner } from './scope'
+import { SlidersImpl } from './sliders'
 import { EntityImpl, fitCameraToView, SceneWorld } from './world'
 import { TerrainAssets } from './terrain/runtime'
+import { EffectAssets } from './effects/assets'
+import { EffectsHost } from './effects/host'
+import { EffectsManager } from './effects/runtime'
 import type { Terrain } from './terrain/api'
+import { RuntimeObjects } from './objects'
+import { isObjectPath } from '@shared/objects/format'
+import { SoundSystem } from './sound/system'
+import type { Music, Sounds } from './sound/api'
+import { frameProfile, toBreakdown, type FrameSummary } from './perf/profile'
+import type { FrameBreakdown } from '@shared/play'
 
 const STATS_INTERVAL_MS = 500
 /**
@@ -81,9 +95,15 @@ export class GameRuntime implements Game {
   readonly ui: HTMLDivElement
   readonly physics: PhysicsWorld
   readonly world: SceneWorld
+  /** The project's reusable objects (`.object.json`): copies in scenes and `game.spawn(path)`. */
+  readonly objects = new RuntimeObjects(projectUrl, (message) => this.warn(message))
   readonly view: GameRenderer
   /** Time of day and quality for game code (`game.sky`). */
   readonly sky: SkyControlImpl
+  /** Layers of a 2D scene for game code (`game.layers`). */
+  readonly layers: LayersImpl
+  /** The project's sliders (sliders.json): values, change events, live targets. */
+  readonly sliders: SlidersImpl
   private environment: Environment | null = null
   scenePath = ''
   sceneMode: SceneMode = '3d'
@@ -93,8 +113,19 @@ export class GameRuntime implements Game {
   readonly models: ModelAssets
   /** Terrain files of the game's terrains, kept in step with the project while playing in the editor. */
   readonly terrains: TerrainAssets
+  /** Effect files (built-ins and the project's `*.effect.json`). */
+  readonly effectAssets: EffectAssets
+  /** Effects and weather of the running scene. */
+  readonly effectsHost: EffectsHost
+  /** `game.effects`: one-shots, wind. */
+  readonly effects: EffectsManager
+  /** Sound: the audio engine, ambience, music, what plays by itself (runtime/sound). */
+  readonly soundSystem: SoundSystem
+  private effectsEnvironment: Environment | null = null
   /** Materials named by mesh components (built-ins, material files, images). */
   readonly materials: MaterialLibrary
+  /** Decals, model material overrides, paint masks and objects sitting in the ground. */
+  readonly surfaces: SurfaceSystem
   /** meshopt, Draco and KTX2 decoders (from the engine's files on the game origin). */
   private readonly decoders: DisposableModelDecoders
   private readonly host: Host
@@ -136,6 +167,7 @@ export class GameRuntime implements Game {
       onError: (message) => this.warn(message),
     })
     this.sky = new SkyControlImpl(this.view, () => this.environment)
+    this.layers = new LayersImpl(this.view.look?.flat2d, () => this.clock.elapsed)
     this.ui = document.createElement('div')
     this.ui.dataset.engineUi = ''
     Object.assign(this.ui.style, {
@@ -173,8 +205,49 @@ export class GameRuntime implements Game {
       onChange: () => (this.needsRender = true),
       onError: (message) => this.warn(message),
     })
+    this.surfaces = new SurfaceSystem({
+      materials: this.materials,
+      url: projectUrl,
+      onChange: () => (this.needsRender = true),
+      onError: (message) => this.warn(message),
+      terrains: () => (this.world ? [...this.world.terrainEntities].filter((e) => e.active && e.terrain).map((e) => ({ uniforms: e.terrain!.view.uniforms, object: e.terrain!.view.object })) : []),
+    })
     this.terrains = new TerrainAssets({ url: projectUrl, onChange: () => (this.needsRender = true), warn: (message) => this.warn(message) })
+    this.effectAssets = new EffectAssets({ url: projectUrl, warn: (message) => this.warn(message), onChange: () => (this.needsRender = true) })
+    const effectContext = {
+      assets: this.effectAssets,
+      host: null as unknown as EffectsHost,
+      pixelsPerUnit: (style: 'auto' | 'smooth' | 'pixel') => (style === 'pixel' || (style === 'auto' && this.sceneMode === '2d') ? (this.activeComponent?.pixelsPerUnit ?? 16) : 0),
+      warn: (message: string) => this.warn(message),
+    }
+    this.soundSystem = new SoundSystem({
+      url: projectUrl,
+      warn: (message) => this.warn(message),
+      camera: () => this.active,
+      mode: () => this.sceneMode,
+      environment: () => this.environment,
+      quality: () => this.view.look?.quality ?? 'medium',
+      player: () => this.world.findByBehavior('ThirdPersonCharacter').find((e) => e.active) ?? this.world.findByBehavior('FirstPersonCharacter').find((e) => e.active) ?? this.world.findByTag('player').find((e) => e.active) ?? null,
+      terrain: () => this.world.firstTerrain(),
+      raycast: (origin, direction, max, ignore) => {
+        const exclude = ignore.map((o) => this.world.getEntity(o.userData.entityId as string)).filter((e): e is EntityImpl => !!e)
+        const hit = this.physics.raycast(origin, direction, max, { exclude })
+        return hit ? { distance: hit.distance, entity: hit.entity as unknown as EntityImpl } : null
+      },
+      effectCarriers: () => this.world.effectEntities,
+      effectSound: (ref) => {
+        const doc = this.effectAssets.get(ref)
+        return doc === undefined ? undefined : (doc?.sound ?? null)
+      },
+      on: (event, fn) => this.events.on(event, fn),
+      flash: (level) => {
+        if (this.view.look) this.view.look.flash = level
+        this.needsRender = true
+      },
+    })
     this.world = new SceneWorld({
+      sound: this.soundSystem,
+      effects: effectContext,
       terrains: this.terrains,
       url: projectUrl,
       physics: this.physics,
@@ -183,11 +256,36 @@ export class GameRuntime implements Game {
       sprites: this.sprites,
       models: this.models,
       materials: this.materials,
+      surfaces: this.surfaces,
       game: this,
       report: (error, origin) => this.report(error, origin),
       warn: (message) => this.warn(message),
     })
     this.view.scene.add(this.world.root)
+    effectContext.host = this.effectsHost = new EffectsHost(this.world.root)
+    // Effects light up after the frame's sun is final, and draw after the scene (soft, half resolution).
+    if (this.view.look) this.view.look.effects = { lights: (look) => this.effectsHost.lights(look), pass: this.effectsHost.pass }
+    // Lit particles take the lights the frame's walk found (no walk of their own).
+    this.effectsHost.lightList = () => this.view.scan?.lights ?? null
+    this.effects = new EffectsManager(effectContext, () => this.world.root)
+    this.effects.onSpawn = (effect, anchor, alive) => this.soundSystem.effectSpawned(effect, anchor, alive)
+    this.sliders = new SlidersImpl({
+      world: this.world,
+      terrains: this.terrains,
+      scenePath: () => this.scenePath,
+      environment: () => this.environment,
+      setEnvironment: (environment) => {
+        this.environment = environment
+        this.view.setEnvironment(environment, this.sceneMode)
+      },
+      setTimeOfDay: (hours) => {
+        this.sky.timeOfDay = hours
+      },
+      own: (dispose) => (currentOwner() ?? this.persistent).own(dispose),
+      warn: (message) => this.warn(message),
+      changed: () => (this.needsRender = true),
+      layers: () => this.view.look?.flat2d?.layers ?? null,
+    })
 
     this.input.warn = (message) => this.warn(message)
     this.disposers.push(bindDomInput(this.input, this.view.canvas, (locked) => this.host.post({ type: 'pointer-lock', locked })))
@@ -254,6 +352,32 @@ export class GameRuntime implements Game {
     return this.clock
   }
   /** The scene's terrain (the first one), or null. */
+  /** Effects and weather step by the game time that passed and get ready for `camera` (world matrices are current here). */
+  private prepareEffects(camera: PerspectiveCamera | OrthographicCamera): void {
+    // The environment may change from anywhere (scene load, sliders, the editor): weather and wind follow it.
+    if (this.environment && this.environment !== this.effectsEnvironment) {
+      this.effectsEnvironment = this.environment
+      this.effectsHost.setEnvironment(this.environment, this.sceneMode)
+    }
+    const dt = this.world.stepEffects()
+    this.effects.update(dt)
+    const component = this.activeComponent
+    const pixel = this.sceneMode === '2d' && !!component && component.projection === 'orthographic' && component.pixelPerfect ? component.pixelsPerUnit : 0
+    this.effectsHost.prepare(camera, { scene: this.view.scene, renderer: this.view.renderer, quality: this.view.look?.quality ?? 'medium', pixelsPerUnit: pixel, weatherTime: this.clock.elapsed, surfaceInterval: 1 })
+  }
+
+  material(ref: string): MeshStandardMaterial {
+    if (typeof ref !== 'string' || !ref) throw new TypeError('game.material(ref) needs a material reference like "builtin:mossy-stone" or "assets/materials/wall.material.json".')
+    return this.materials.get(ref)
+  }
+  /** `game.sound`. */
+  get sound(): Sounds {
+    return this.soundSystem
+  }
+  /** `game.music`. */
+  get music(): Music {
+    return this.soundSystem.music
+  }
   get terrain(): Terrain | null {
     return this.world.firstTerrain()
   }
@@ -316,8 +440,9 @@ export class GameRuntime implements Game {
   findByBehavior(behavior: Behavior<any, any> | string): Entity[] {
     return this.world.findByBehavior(behavior)
   }
-  spawn(source: EntitySpec | Entity, options?: SpawnOptions): Entity {
-    return this.world.spawn(source, options)
+  spawn(source: EntitySpec | Entity | string, options?: SpawnOptions): Entity {
+    // A string is a reusable object: "assets/objects/crate" (the .object.json may be left out).
+    return this.world.spawn(typeof source === 'string' ? this.objects.spec(source) : source, options)
   }
   after(seconds: number, fn: () => void): () => void {
     return this.timers.after(seconds, fn)
@@ -367,7 +492,9 @@ export class GameRuntime implements Game {
     await Promise.resolve()
     this.loading = true
     try {
+      this.effects.clear()
       this.world.destroyAll()
+      this.effectsHost.invalidate()
       this.activeEntity = null
       let text: string
       try {
@@ -377,11 +504,20 @@ export class GameRuntime implements Game {
       } catch (error) {
         throw new Error(`Could not read scene "${path}": ${errorParts(error).message}. Check that the file exists.`)
       }
+      const t0 = performance.now()
       const parsed = parseScene(text)
       if (!parsed.ok) throw new Error(`Scene "${path}" is not valid:\n${parsed.error}`)
+      // Copies of reusable objects become their root and parts (shared/objects/link.ts).
+      const doc = await this.objects.expandScene(parsed.doc)
+      const t1 = performance.now()
       // Sprites show (and `auto` colliders fit them) from the first frame.
-      await this.world.preload(parsed.doc)
-      this.startScene(path, parsed.doc)
+      await this.world.preload(doc)
+      const t2 = performance.now()
+      this.startScene(path, doc)
+      const t3 = performance.now()
+      // Shaders compile in the background, several at once, before the first frame (not one by one inside it).
+      const compiled = await this.view.precompile?.(this.active, this.prepareRender).catch(() => undefined)
+      this.lastLoad = { parseMs: t1 - t0, preloadMs: t2 - t1, buildMs: t3 - t2, compileMs: performance.now() - t3, programs: compiled?.programs ?? 0 }
     } catch (error) {
       this.report(error, undefined, true)
       throw error
@@ -397,11 +533,17 @@ export class GameRuntime implements Game {
     this.physics.planar = doc.mode === '2d'
     this.physics.gravity.set(doc.gravity[0], doc.gravity[1], doc.gravity[2])
     this.environment = doc.environment
+    this.effectsHost.setLayers(doc.mode === '2d' ? doc.layers : undefined)
     this.sky.reset()
     this.view.setEnvironment(doc.environment, doc.mode)
+    // 2D layers (parallax, light, mixing): see render/layers2d.
+    this.layers.reset()
+    this.view.look?.setLayers(layerSceneInfo(doc))
     this.clock.reset()
     this.timers.rebase(0)
     this.world.load(doc)
+    this.sliders.sceneStarted()
+    this.soundSystem.sceneStarted(doc.environment, doc.mode, this.world.findByBehavior('ThirdPersonCharacter').length + this.world.findByBehavior('FirstPersonCharacter').length > 0)
     this.pickCamera()
     this.needsRender = true
     this.host.post({ type: 'started', scene: path })
@@ -476,10 +618,15 @@ export class GameRuntime implements Game {
     switch (message.type) {
       case 'pause':
         this.clock.paused = true
+        this.soundSystem.setPaused(true)
         break
       case 'resume':
         this.clock.paused = false
         this.clock.resetFrameTime()
+        this.soundSystem.setPaused(false)
+        break
+      case 'set-audio':
+        this.soundSystem.setHost(message.muted === true, typeof message.volume === 'number' ? message.volume : 1)
         break
       case 'step':
         if (this.clock.paused) this.stepRequested = true
@@ -489,11 +636,19 @@ export class GameRuntime implements Game {
           this.world.setParams(message.entityId, message.behavior, message.params ?? {})
         }
         break
+      case 'set-sliders': {
+        const error = this.sliders.fromHost(message.sliders, message.live === true)
+        if (error) this.warn(`The editor sent sliders that are not valid: ${error}`)
+        break
+      }
       case 'set-controls':
         this.applyHostControls(message.controls)
         break
       case 'input':
         if (Array.isArray(message.events)) this.input.applySynthetic(message.events)
+        break
+      case 'profile':
+        frameProfile.gpu = message.gpu === true
         break
       case 'files-changed':
         if (Array.isArray(message.paths)) {
@@ -504,8 +659,14 @@ export class GameRuntime implements Game {
             if (this.terrains.concerns(path)) void this.terrains.invalidate(path).then(() => this.world.flushTerrainPhysics())
             else this.world.terrainFileChanged(path)
             this.materials.invalidate(path)
+            this.effectAssets.invalidate(path)
+            this.soundSystem.assets.invalidate(path)
+            if (isObjectPath(path)) void this.objects.invalidate(path)
           }
         }
+        break
+      case 'capture':
+        this.host.post({ type: 'capture', requestId: message.requestId, image: this.captureCanvas(message.maxSize) })
         break
       case 'snapshot':
         this.host.post({
@@ -584,13 +745,17 @@ ${error}`)
   private runFrame(now: number): void {
     this.schedule()
     const started = performance.now()
+    frameProfile.beginFrame(started)
     try {
       this.tick(now)
     } catch (error) {
       // Engine bug or an error outside any behavior: report once, keep going.
       this.report(error, { hook: 'frame' })
     }
-    this.statsWork += performance.now() - started
+    const ended = performance.now()
+    frameProfile.endFrame(ended)
+    if (this.totalFrames === 0) this.firstFrameAt = performance.timeOrigin + ended
+    this.statsWork += ended - started
     this.statsFrames++
     this.totalFrames++
     if (started - this.statsStart >= STATS_INTERVAL_MS) this.sendStats(started)
@@ -606,11 +771,26 @@ ${error}`)
         entities: this.world.entities.size,
         bodies: this.physics.bodies.size,
         frames: this.totalFrames,
+        breakdown: this.breakdown(seconds),
+        audio: this.soundSystem.stats() ?? undefined,
       },
     })
     this.statsStart = now
     this.statsFrames = 0
     this.statsWork = 0
+  }
+
+  /** The latest full frame summary (perf/profile.ts), for tools and benchmarks. */
+  lastProfile: FrameSummary | null = null
+  /** Where the last scene load spent its time (milliseconds), for benchmarks and the devtools console. */
+  lastLoad: { parseMs: number; preloadMs: number; buildMs: number; compileMs: number; programs: number } | null = null
+  /** When the first frame was drawn (epoch milliseconds; 0 before), for benchmarks. */
+  firstFrameAt = 0
+
+  private breakdown(seconds: number): FrameBreakdown {
+    const summary = (this.lastProfile = frameProfile.summary(seconds))
+    const size = this.view.renderer.getDrawingBufferSize(this._drawingBuffer)
+    return toBreakdown(summary, this.view.look.quality, [size.x, size.y])
   }
 
   private readonly isLoading = () => this.loading
@@ -639,6 +819,11 @@ ${error}`)
   private readonly prepareRender = (camera: PerspectiveCamera | OrthographicCamera) => {
     this.world.faceCamera(camera)
     this.world.prepareTerrains(camera, this.view.renderer, this.clock.elapsed)
+    setSurfaceQuality(this.view.look.quality)
+    this.surfaces.prepare()
+    this.prepareEffects(camera)
+    // Sound is placed with the final camera of this frame.
+    this.soundSystem.update(Math.min(0.1, this.clock.unscaledDelta))
   }
 
   private render(): void {
@@ -656,6 +841,26 @@ ${error}`)
     }
   }
 
+  /** Renders a frame and reads the canvas in the same task (the drawing buffer is intact until it is shown), scaled to maxSize, as JPEG. */
+  private captureCanvas(maxSize: number): { mimeType: 'image/jpeg'; base64: string; width: number; height: number } | null {
+    try {
+      if (this.running && !this.loading) this.render()
+      const source = this.view.canvas
+      if (!source.width || !source.height) return null
+      const scale = Math.min(1, Math.max(16, Math.min(4096, Math.floor(maxSize) || 1280)) / Math.max(source.width, source.height))
+      const out = document.createElement('canvas')
+      out.width = Math.max(1, Math.round(source.width * scale))
+      out.height = Math.max(1, Math.round(source.height * scale))
+      const context = out.getContext('2d')
+      if (!context) return null
+      context.drawImage(source, 0, 0, out.width, out.height)
+      const url = out.toDataURL('image/jpeg', 0.88)
+      return { mimeType: 'image/jpeg', base64: url.slice(url.indexOf(',') + 1), width: out.width, height: out.height }
+    } catch {
+      return null
+    }
+  }
+
   dispose(): void {
     cancelAnimationFrame(this.rafId)
     clearTimeout(this.timerId)
@@ -669,8 +874,10 @@ ${error}`)
     this.primitives.dispose()
     this.sprites.dispose()
     this.models.dispose()
+    this.surfaces.dispose()
     this.materials.dispose()
     this.decoders.dispose()
+    this.soundSystem.dispose()
     this.view.dispose()
     this.ui.remove()
   }

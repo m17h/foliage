@@ -38,6 +38,7 @@
  * Model previews (inspector) play animations here without changing the
  * document; the view then renders continuously until they end.
  */
+import { Raycaster } from 'three'
 import { Box3, Color, Group, MathUtils, Plane, Quaternion, Ray, Scene, Sphere, SRGBColorSpace, Vector2, Vector3, WebGLRenderTarget, type Mesh, PerspectiveCamera, type SkinnedMesh } from 'three'
 import { isMaterialPath } from '@shared/material'
 import { clearMood, findMood, moodEnvironment } from '@shared/look/moods'
@@ -65,7 +66,9 @@ import { RenderBackend } from './backend'
 import { captureView } from './capture'
 import { CameraController, type CameraPose } from './cameraController'
 import { LAYER_HELPERS, LAYER_SCENE, LAYER_SKY } from './constants'
-import { findSunLight, WorldLook } from '@runtime/render/world/world-look'
+import { findSunLight, sunAmong, WorldLook } from '@runtime/render/world/world-look'
+import { SceneScan, useFastMatrices } from '@runtime/render/scan'
+import { compileInBackground, uncompiledMaterials } from '@runtime/render/warmup'
 import { flatDropPosition, isSpriteAssetPath, spriteNameFromPath, surfaceDropPosition, type DropLayout } from './drop'
 import { FlatMove, offsetTransforms, type FlatConstraint } from './flatMove'
 import { GIZMO_SIZE_PX, TransformGizmo, type HandleId } from './gizmo'
@@ -78,12 +81,27 @@ import { OutlinePass, type ScissorRect } from './outline'
 import { Overlay, type ScreenGuide } from './overlay'
 import { Picker } from './picking'
 import { SceneSync } from './sceneSync'
+import { layerSceneInfo } from '@shared/layers2d/ops'
+import { registerLayersView, viewRendered } from '@/layers2d/bridge'
+import { intoActiveLayer } from '@/layers2d/placement'
+import { shiftToDrawn } from '@/layers2d/picking'
 import { TerrainBrushController } from '@/terrain/brush-controller'
+import { SurfacePaintController } from '@/surfaces/paint-controller'
+import { addDecal } from '@/surfaces/decal-actions'
+import { isTextureImagePath } from '@shared/material'
+import { WorldTools } from '@/world/viewport-tools'
+import { CrowdRenderer } from '@runtime/render/crowd'
+import { frameProfile, STAGE } from '@runtime/perf/profile'
+import { beginRendererFrame, endRendererFrame, profileRenderer } from '@runtime/perf/renderer'
+import { placeObject } from '@/world/actions'
+import { isObjectPath } from '@shared/objects/format'
+import { isSoundDropPath, soundDropTarget } from '@/sound/viewport'
+import { addSoundObject, attachSound } from '@/sound/actions'
 import { editorTerrainSource } from '@/terrain/store'
 import type { Box2, Guide, Snap2DOptions } from './snap2d'
 import { dominantPixelsPerUnit, gridWorldSize, zoomPercent } from './view2d'
 
-type DragKind = 'pending' | 'pending-body' | 'marquee' | 'orbit' | 'pan' | 'zoom' | 'rmb' | 'gizmo' | 'flatmove' | 'terrain'
+type DragKind = 'pending' | 'pending-body' | 'marquee' | 'orbit' | 'pan' | 'zoom' | 'rmb' | 'gizmo' | 'flatmove' | 'terrain' | 'world' | 'surface'
 
 interface PointerDrag {
   kind: DragKind
@@ -170,6 +188,11 @@ const viewKey = (scenePath: string) => `${projectStore.getState().project?.path 
 export class ViewportEngine implements ViewportHandle {
   private readonly backend: RenderBackend
   private readonly scene = new Scene()
+  /** The frame's one walk of the scene's objects (runtime/render/scan.ts). */
+  readonly scan = new SceneScan()
+  /** Shaders compiling in the background; the view is drawn when they are ready (runtime/render/warmup.ts). */
+  private compiling: Promise<void> | null = null
+  private warmSignature = 0
   private readonly sync: SceneSync
   private readonly helpers = new HelperLayer()
   private readonly grid = new Grid()
@@ -183,8 +206,14 @@ export class ViewportEngine implements ViewportHandle {
   private readonly previewGroup = new Group()
   /** Terrain brushes (sculpt, paint, scatter) while a terrain mode is on. */
   readonly terrainBrush: TerrainBrushController
+  /** World building: surfaces, riding and snapping while moving, the place brush, drops of reusable objects (world/viewport-tools.ts). */
+  readonly world: WorldTools
+  /** Painting a layer onto an object (surfaces/paint-controller.ts). */
+  readonly surfacePaint: SurfacePaintController
   /** Sky, fog, sun, cascaded shadows and post-processing: the same code as the game (see @runtime/render/world). */
   private readonly look: WorldLook
+  /** Alike meshes drawn instanced and a point-light budget, as in the game (@runtime/render/crowd). */
+  readonly crowd: CrowdRenderer
   /** The last frame was drawn the cheaper way while the camera moved: draw a full one when it stops. */
   private liteFrame = false
   private cameraMoving = false
@@ -269,6 +298,7 @@ export class ViewportEngine implements ViewportHandle {
       onModelChange: () => this.onSpriteAssetChange(),
       onMaterialChange: () => this.requestRender(),
       onMaterialError: (message) => console.warn(message),
+      onEffectChange: () => this.requestRender(),
       onTerrainChange: () => {
         // A terrain loaded or changed shape: what casts shadows changed (big terrains switch the sun to cascades).
         this.terrainShadowsDirty = true
@@ -292,11 +322,25 @@ export class ViewportEngine implements ViewportHandle {
     })
     container.appendChild(this.orientation.element)
     this.picker = new Picker(this.sync, this.helpers, this.controller)
+    this.world = new WorldTools({
+      sync: this.sync,
+      picker: this.picker,
+      controller: this.controller,
+      previewGroup: this.previewGroup,
+      flat: () => this.flat,
+      size: () => ({ width: this.backend.width, height: this.backend.height }),
+      requestRender: () => this.requestRender(),
+      refresh: () => this.helpers.sync(this.sync, sceneStore.getState().selection, this.hoveredId),
+    })
+    this.surfacePaint = new SurfacePaintController({ sync: this.sync, previewGroup: this.previewGroup, requestRender: () => this.requestRender() })
 
     // Scene graph
     this.scene.add(this.sync.root, this.sync.ambient, this.grid.mesh, this.helpers.group, this.previewGroup)
     this.scene.environment = this.backend.environment
     this.scene.environmentIntensity = 0.32
+    this.crowd = new CrowdRenderer(this.sync.root, this.scene)
+    // The renderer updates the scene's matrices in every render (scene, helpers, outlines): only what moved is recomputed.
+    useFastMatrices(this.scene)
     this.look = new WorldLook(this.backend.renderer, this.scene, {
       url: (path) => projectFileUrl(path),
       onChange: () => this.requestRender(),
@@ -304,6 +348,20 @@ export class ViewportEngine implements ViewportHandle {
       skyLayer: LAYER_SKY,
     })
     this.look.setLegacyEnvironment(this.backend.environment)
+    // Effects light up after the frame's sun is final, and draw after the scene (soft, half resolution).
+    this.look.effects = { lights: (look) => this.sync.effects.host.lights(look), pass: this.sync.effects.host.pass }
+    // 2D layers: the editor shows a still picture (no drift) and lets the Layers panel reach the compositor.
+    this.look.flat2d.animate = false
+    this.unsubscribers.push(
+      registerLayersView({
+        renderer: this.backend.renderer,
+        scene: this.scene,
+        look: this.look,
+        camera: () => this.controller.camera,
+        background: () => this.sync.background,
+        requestRender: () => this.requestRender(),
+      }),
+    )
     for (const camera of [this.controller.perspective, this.controller.orthographic]) {
       camera.layers.set(LAYER_SCENE)
       camera.layers.enable(LAYER_HELPERS)
@@ -327,6 +385,7 @@ export class ViewportEngine implements ViewportHandle {
             this.sync.spriteAssets.invalidate(event.path)
             this.sync.materials.invalidate(event.path)
             this.look.invalidateFile(event.path)
+            this.sync.effects.fileChanged(event.path)
           }
         }),
       )
@@ -398,6 +457,9 @@ export class ViewportEngine implements ViewportHandle {
     this.clearDropPreview()
     this.clearModelDrop()
     this.terrainBrush.dispose()
+    this.surfacePaint.dispose()
+    this.world.dispose()
+    this.crowd.dispose()
     this.sync.dispose()
     this.helpers.dispose()
     this.grid.dispose()
@@ -457,6 +519,8 @@ export class ViewportEngine implements ViewportHandle {
       this.helpers.setHighlight(state.selection, this.hoveredId)
       render = true
     }
+    // Selected effects play in the editor.
+    if (render) this.sync.effects.setPlaying(state.selection)
     if (render) this.requestRender()
   }
 
@@ -468,6 +532,8 @@ export class ViewportEngine implements ViewportHandle {
       this.currentKey = key
     }
     if (doc && (!prevDoc || !this.hadDoc || prevDoc.environment !== doc.environment || prevDoc.mode !== doc.mode)) this.look.setEnvironment(doc.environment, doc.mode)
+    // 2D layers: drawn by the layer compositor (render/layers2d); the camera's start is where parallax is measured from.
+    if (doc && (!prevDoc || !this.hadDoc || prevDoc.layers !== doc.layers || prevDoc.mode !== doc.mode || prevDoc.entities !== doc.entities)) this.look.setLayers(layerSceneInfo(doc))
     const changed = this.sync.sync(doc)
     if (changed) {
       this.helpers.sync(this.sync, sceneStore.getState().selection, this.hoveredId)
@@ -675,7 +741,10 @@ export class ViewportEngine implements ViewportHandle {
       this.needsRender = true
       this.shadowsDirty = true
     }
-    const previewing = this.previewIds.length > 0 || trying
+    // Effects of the selection (or all, when previewing them) play; nothing ticks when none is visible.
+    const effects = this.sync.effects.animating && this.sync.effects.tick(dt, this.controller.camera)
+    if (effects) this.needsRender = true
+    const previewing = this.previewIds.length > 0 || trying || effects
     if (this.previewIds.length > 0 && this.sync.animateModels(this.previewIds, dt)) {
       // Animated poses: redraw, and shadows follow.
       this.needsRender = true
@@ -742,6 +811,12 @@ export class ViewportEngine implements ViewportHandle {
     const renderer = this.backend.renderer
     const camera = this.controller.camera
     const viewHeight = this.backend.height
+    // Where the time goes (runtime/perf), as in Play.
+    const profile = frameProfile
+    profileRenderer(renderer)
+    const frameStart = performance.now()
+    profile.beginFrame(frameStart)
+    beginRendererFrame(renderer)
 
     if (this.flat) this.updateGridMode()
     this.grid.update(camera, this.controller.current.distance, pixelRatio)
@@ -756,6 +831,7 @@ export class ViewportEngine implements ViewportHandle {
     // Pixel sprites land on whole device pixels in the flat view (as with the game's pixel-perfect camera).
     setSpritePixelSnap(this.flat, renderer.domElement.width, renderer.domElement.height)
     this.sync.prepareTerrains(camera, renderer)
+    this.sync.effects.prepare(camera, renderer, this.scene, this.look.quality, this.flat ? this.scenePixelsPerUnit() : 0)
     if (this.terrainShadowsDirty) {
       this.terrainShadowsDirty = false
       this.sync.fitShadows()
@@ -771,15 +847,55 @@ export class ViewportEngine implements ViewportHandle {
     const separateHelpers = look.active
     const layers = camera.layers.mask
     if (separateHelpers) camera.layers.set(LAYER_SCENE)
-    const sun = findSunLight(this.sync.root, this.sync.doc?.environment.sky?.sun)
+    let t = performance.now()
+    profile.add(STAGE.prepare, t - frameStart)
+    // One walk of the scene's objects: matrices (only what moved), visible meshes and lights (runtime/render/scan.ts).
+    this.scan.update(this.sync.root)
+    let u = performance.now()
+    profile.add(STAGE.matrices, u - t)
+    const sun = sunAmong(this.scan.directional, this.sync.doc?.environment.sky?.sun)
     look.beginFrame(camera, sun, this.sync.casterRadius)
     if (look.shadowsFollowCamera) renderer.shadowMap.needsUpdate = true
     const lite = this.cameraMoving && !clean
     this.liteFrame = lite && look.usesPost
+    this.crowd.paused = this.flat || this.sync.doc?.mode === '2d'
+    // As in Play: lights that may shine at once follow the quality (Low: fewer).
+    this.crowd.lightBudget = look.qualitySettings.lightBudget
+    t = performance.now()
+    profile.add(STAGE.look, t - u)
+    this.crowd.begin(camera, this.scan)
+    u = performance.now()
+    profile.add(STAGE.instancing, u - t)
+    // New things whose shaders were never compiled (a scene opening, a model or terrain arriving): compile
+    // them in the background, several at once, and keep the last picture until they are ready, instead of
+    // freezing the window while the first frame compiles them one by one (runtime/render/warmup.ts).
+    if (!clean && !this.compiling && this.scan.signature !== this.warmSignature) {
+      this.warmSignature = this.scan.signature
+      const target = look.frameTarget()
+      if (target !== undefined && uncompiledMaterials(renderer, this.scan.meshes) > 0) {
+        this.compiling = compileInBackground(renderer, this.scene, camera, target).then(() => {
+          this.compiling = null
+          this.requestRender()
+        })
+      }
+    }
+    if (this.compiling && !clean) {
+      look.endFrame()
+      this.crowd.end()
+      camera.layers.mask = layers
+      this.needsRender = true
+      endRendererFrame(renderer)
+      profile.endFrame(performance.now())
+      return
+    }
     try {
       look.draw(camera, this.sync.background, { writeDepth: true, lite })
     } finally {
+      t = performance.now()
+      profile.add(STAGE.draw, t - u)
       look.endFrame()
+      this.crowd.end()
+      profile.add(STAGE.instancing, performance.now() - t)
     }
     if (separateHelpers) {
       const fog = this.scene.fog
@@ -791,8 +907,14 @@ export class ViewportEngine implements ViewportHandle {
     camera.layers.mask = layers
 
     if (!clean && this.sync.hasHighlight()) {
-      const rect = this.highlightRect()
-      if (rect !== 'offscreen') this.outline.render(renderer, this.scene, camera, pixelRatio, rect)
+      // 2D layers: outlines follow where objects are drawn with Depth preview on.
+      const unshift = shiftToDrawn(this.sync.root, camera)
+      try {
+        const rect = this.highlightRect()
+        if (rect !== 'offscreen') this.outline.render(renderer, this.scene, camera, pixelRatio, rect)
+      } finally {
+        unshift()
+      }
     }
     if (gizmoVisible) {
       renderer.clearDepth()
@@ -801,6 +923,10 @@ export class ViewportEngine implements ViewportHandle {
     if (!clean && !this.flat) this.orientation.draw(camera.quaternion)
     if (!clean) this.drawGuides()
     if (this.flat && !clean) this.updateZoomBadge()
+    // Overlays that follow the view (2D light handles).
+    if (!clean) viewRendered()
+    endRendererFrame(renderer)
+    profile.endFrame(performance.now())
   }
 
   private drawGuides(): void {
@@ -990,6 +1116,25 @@ export class ViewportEngine implements ViewportHandle {
     this.gizmo.hovered = null
     this.gizmo.restyle()
     store.beginGesture()
+    if (tool === 'move') this.world.beginMove(entities)
+    return true
+  }
+
+  /** Alt+drag on a move arrow: copies the selection (in the same undo step) and drags the copies. */
+  private startCopyDrag(x: number, y: number): boolean {
+    if (editorStore.getState().tool !== 'move' || this.flat) return false
+    this.placeGizmo()
+    const handle = this.pickGizmo(x, y)
+    const original = this.primaryView()?.entity.name ?? 'object'
+    if (!handle || !this.world.duplicateForDrag()) return false
+    this.sync.root.updateMatrixWorld(true)
+    this.placeGizmo()
+    if (!this.startGizmoDrag(handle.id, handle.point, x, y)) {
+      sceneStore.getState().cancelGesture()
+      return false
+    }
+    const count = sceneStore.getState().selection.length
+    this.gizmoVerb = count === 1 ? `Copy ${original}` : `Copy ${count} objects`
     return true
   }
 
@@ -1004,6 +1149,9 @@ export class ViewportEngine implements ViewportHandle {
     }
     const result = drag.update(this.pointerX, this.pointerY, this.snapSettings())
     if (!result) return
+    // Riding surfaces (Shift), sides snapping to neighbors, the distance moved (world/viewport-tools.ts).
+    const extra = this.world.adjustMove(result.transforms, this.pointerX, this.pointerY, this.modifierShift, this.modifierCtrl)
+    if (extra) result.label = extra
     store.updateGesture((doc) => applyTransforms(doc, result.transforms))
     const color = this.gizmo.active ? axisColor(this.gizmo.active) : '#ffffff'
     if (result.arc) this.gizmo.setArc(result.arc.axis, result.arc.from, result.arc.angle, color)
@@ -1016,6 +1164,7 @@ export class ViewportEngine implements ViewportHandle {
   private finishGizmoDrag(cancel: boolean, touchStore = true): void {
     if (!this.gizmoDrag) return
     this.gizmoDrag = null
+    this.world.endMove()
     const store = sceneStore.getState()
     if (touchStore && store.gestureBase) {
       if (cancel) store.cancelGesture()
@@ -1206,7 +1355,10 @@ export class ViewportEngine implements ViewportHandle {
   }
 
   private pickEntity(x: number, y: number) {
-    return this.picker.pickEntity(x, y)
+    const hit = this.picker.pickEntity(x, y)
+    // A decal is picked where it shows on a surface (it has no icon until selected).
+    const decal = hit?.point ? this.sync.surfaces.decalAt(hit.point) : null
+    return decal && hit ? { ...hit, id: decal } : hit
   }
 
   private pickGizmo(x: number, y: number) {
@@ -1291,7 +1443,11 @@ export class ViewportEngine implements ViewportHandle {
         if (e.button === 1) e.preventDefault()
       }
     } else if (e.button === 0) {
-      if (e.altKey) kind = this.modifierCtrl ? 'zoom' : e.shiftKey ? 'pan' : 'orbit'
+      // Alt+drag on the move arrows copies the selection and moves the copies (Alt elsewhere orbits).
+      if (e.altKey && !this.modifierCtrl && !e.shiftKey && this.startCopyDrag(x, y)) kind = 'gizmo'
+      else if (e.altKey) kind = this.modifierCtrl ? 'zoom' : e.shiftKey ? 'pan' : 'orbit'
+      else if (this.surfacePaint.begin(this.picker.ray(x, y), e)) kind = 'surface'
+      else if (this.world.brushDown(this.picker.ray(x, y), e)) kind = 'world'
       else if (this.terrainBrush.begin(this.picker.ray(x, y), e)) kind = 'terrain'
       else {
         this.placeGizmo()
@@ -1340,11 +1496,21 @@ export class ViewportEngine implements ViewportHandle {
         this.pointerInside = true
         this.requestHover()
         if (!this.flat) this.terrainBrush.hover(this.picker.ray(x, y), e.shiftKey)
+        if (!this.flat) this.world.brushHover(this.picker.ray(x, y), e.shiftKey)
+        if (!this.flat && this.surfacePaint.active) this.surfacePaint.hover(this.picker.ray(x, y))
       }
       return
     }
     if (drag.kind === 'terrain') {
       this.terrainBrush.move(this.picker.ray(x, y), e)
+      return
+    }
+    if (drag.kind === 'surface') {
+      this.surfacePaint.move(this.picker.ray(x, y))
+      return
+    }
+    if (drag.kind === 'world') {
+      this.world.brushMove(this.picker.ray(x, y))
       return
     }
     const dx = x - drag.lastX
@@ -1422,13 +1588,20 @@ export class ViewportEngine implements ViewportHandle {
       case 'terrain':
         this.terrainBrush.end(false)
         break
+      case 'world':
+        this.world.brushUp()
+        break
+      case 'surface':
+        this.surfacePaint.end()
+        break
       case 'gizmo':
       case 'flatmove':
         if (this.flatMove) this.finishFlatMove(false)
         else this.finishGizmoDrag(false)
         break
     }
-    const menu = this.flat && drag.button === 2 && !drag.moved
+    // A right click without dragging opens the object menu (3D too: dragging orbits or flies).
+    const menu = drag.button === 2 && !drag.moved && !drag.flying
     this.endPointerDrag()
     if (menu) this.openContextMenu(e, x, y)
   }
@@ -1436,6 +1609,8 @@ export class ViewportEngine implements ViewportHandle {
   private onPointerCancel = (e: PointerEvent) => {
     if (!this.drag || e.pointerId !== this.drag.pointerId) return
     if (this.drag.kind === 'terrain') this.terrainBrush.end(false)
+    if (this.drag.kind === 'world') this.world.brushUp()
+    if (this.drag.kind === 'surface') this.surfacePaint.end()
     if (this.flatMove) this.finishFlatMove(false)
     else if (this.drag.kind === 'gizmo') this.finishGizmoDrag(false)
     this.endPointerDrag()
@@ -1444,6 +1619,7 @@ export class ViewportEngine implements ViewportHandle {
   private onLostCapture = (e: PointerEvent) => {
     if (!this.drag || e.pointerId !== this.drag.pointerId) return
     if (this.drag.kind === 'terrain') this.terrainBrush.end(false)
+    if (this.drag.kind === 'world') this.world.brushUp()
     if (this.flatMove) this.finishFlatMove(false)
     else if (this.drag.kind === 'gizmo') this.finishGizmoDrag(false)
     this.endPointerDrag()
@@ -1474,6 +1650,8 @@ export class ViewportEngine implements ViewportHandle {
     this.pointerInside = false
     if (!this.drag) {
       this.terrainBrush.hideCursor()
+      this.world.hideBrushCursor()
+      this.surfacePaint.hideCursor()
       this.setHovered(null)
       this.setHoveredHandle(null)
     }
@@ -1504,7 +1682,7 @@ export class ViewportEngine implements ViewportHandle {
 
   private updateCursor(): void {
     const drag = this.drag
-    if (!drag) return this.setCursor(this.spaceDown && this.flat ? 'grab' : this.terrainBrush.active ? 'crosshair' : 'default')
+    if (!drag) return this.setCursor(this.spaceDown && this.flat ? 'grab' : this.terrainBrush.active || this.world.brushActive || this.surfacePaint.active ? 'crosshair' : 'default')
     switch (drag.kind) {
       case 'orbit':
         return this.setCursor(drag.moved ? 'grabbing' : 'grab')
@@ -1519,6 +1697,8 @@ export class ViewportEngine implements ViewportHandle {
       case 'gizmo':
         return this.setCursor('grabbing')
       case 'terrain':
+      case 'world':
+      case 'surface':
         return this.setCursor('crosshair')
       case 'flatmove':
         return this.setCursor('move')
@@ -1574,7 +1754,8 @@ export class ViewportEngine implements ViewportHandle {
   private clickSelect(x: number, y: number, additive: boolean): void {
     const store = sceneStore.getState()
     const hit = this.pickEntity(x, y)
-    if (hit) store.select(hit.id, additive ? 'toggle' : 'replace')
+    // A part of a copy selects the whole copy first; clicking again goes into it (world/viewport-tools.ts).
+    if (hit) store.select(this.world.selectTarget(hit.id), additive ? 'toggle' : 'replace')
     else if (!additive) store.clearSelection()
   }
 
@@ -1587,7 +1768,7 @@ export class ViewportEngine implements ViewportHandle {
     })
     const store = sceneStore.getState()
     const doc = store.doc
-    const ordered = doc ? doc.entities.filter((e) => ids.has(e.id)).map((e) => e.id) : [...ids]
+    const ordered = [...new Set((doc ? doc.entities.filter((e) => ids.has(e.id)).map((e) => e.id) : [...ids]).map((id) => this.world.selectTarget(id, true)))]
     if (ordered.length) store.select(ordered, additive ? 'add' : 'replace')
     else if (!additive) store.clearSelection()
   }
@@ -1739,6 +1920,14 @@ export class ViewportEngine implements ViewportHandle {
     }
     if (!hasAssetDrag(e.dataTransfer) || !sceneStore.getState().doc) return
     const payload = peekAssetDrag()
+    if (payload && isObjectPath(payload.path)) {
+      // A reusable object (or a starter kit piece): shown standing where it would land.
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+      const [x, y] = this.localPoint(e)
+      this.world.dragOver(payload.path, x, y)
+      return
+    }
     if (payload && isModelPath(payload.path)) {
       e.preventDefault()
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
@@ -1747,6 +1936,15 @@ export class ViewportEngine implements ViewportHandle {
       this.pointerY = y
       this.pointerInside = true
       this.updateModelDrop(payload.path, x, y, e.altKey)
+      return
+    }
+    if (payload && isSoundDropPath(payload.path)) {
+      // A sound: onto an object it plays from that object (highlighted); on the ground, a sound object there.
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+      const [x, y] = this.localPoint(e)
+      this.setHovered(soundDropTarget(this.pickEntity(x, y)?.id ?? null))
+      this.requestRender()
       return
     }
     if (payload && isMaterialPath(payload.path)) {
@@ -1775,6 +1973,7 @@ export class ViewportEngine implements ViewportHandle {
     if (next instanceof Node && this.container.contains(next)) return
     this.clearDropPreview()
     this.clearModelDrop()
+    this.world.clearPreview()
   }
 
   private onDrop = (e: DragEvent) => {
@@ -1795,8 +1994,41 @@ export class ViewportEngine implements ViewportHandle {
     clearAssetDrag()
     const [x, y] = this.localPoint(e)
     const path = payload?.path ?? null
+    if (path && isObjectPath(path)) {
+      this.world.clearPreview()
+      void placeObject(path, { x, y })
+      this.backend.canvas.focus({ preventScroll: true })
+      return
+    }
+    if (path && e.shiftKey && !this.flat && isTextureImagePath(path)) {
+      // Shift-drop an image on a surface: a decal there, lying on it.
+      this.clearDropPreview()
+      addDecal({ image: path, at: { x, y } })
+      this.backend.canvas.focus({ preventScroll: true })
+      return
+    }
     if (path && isModelPath(path)) {
       this.dropModel(path, x, y, e.altKey)
+      return
+    }
+    if (path && isSoundDropPath(path)) {
+      const hit = this.pickEntity(x, y)
+      const target = soundDropTarget(hit?.id ?? null)
+      this.setHovered(null)
+      if (target) {
+        attachSound([target], path)
+        sceneStore.getState().select(target, 'replace')
+      } else {
+        let at: [number, number, number]
+        if (this.flat) {
+          const p = this.flatPoint(x, y)
+          at = [p.x, p.y, 0]
+        } else if (hit?.point) at = [hit.point.x, hit.point.y + 0.5, hit.point.z]
+        else if (_ray.copy(this.picker.ray(x, y)).intersectPlane(_ground, _v)) at = [_v.x, _v.y + 0.5, _v.z]
+        else at = sceneStore.getState().doc ? this.groundAtViewCenter() : [0, 0, 0]
+        addSoundObject(path, at)
+      }
+      this.backend.canvas.focus({ preventScroll: true })
       return
     }
     if (path && isMaterialPath(path)) {
@@ -1896,26 +2128,54 @@ export class ViewportEngine implements ViewportHandle {
       for (const id of ids) {
         const mood = findMood(id)
         const env = mood ? moodEnvironment(mood, doc.environment) : clearMood(doc).environment
-        if (holder && sun && saved) {
-          if (mood) {
-            const r = sunRotationForTime(env.sky!.timeOfDay, env.sky!.heading)
-            holder.rotation.set(MathUtils.degToRad(r[0]), MathUtils.degToRad(r[1]), MathUtils.degToRad(r[2]), 'XYZ')
-            sun.color.set(mood.sunColor)
-            sun.intensity = mood.sunIntensity
-          } else {
-            holder.quaternion.copy(saved.quaternion)
-            sun.color.copy(saved.color)
-            sun.intensity = saved.intensity
+        const applyMood = () => {
+          if (holder && sun && saved) {
+            if (mood) {
+              const r = sunRotationForTime(env.sky!.timeOfDay, env.sky!.heading)
+              holder.rotation.set(MathUtils.degToRad(r[0]), MathUtils.degToRad(r[1]), MathUtils.degToRad(r[2]), 'XYZ')
+              sun.color.set(mood.sunColor)
+              sun.intensity = mood.sunIntensity
+            } else {
+              holder.quaternion.copy(saved.quaternion)
+              sun.color.copy(saved.color)
+              sun.intensity = saved.intensity
+            }
+            holder.updateMatrixWorld(true)
           }
-          holder.updateMatrixWorld(true)
+          this.look.setEnvironment(env, '3d')
         }
-        this.look.setEnvironment(env, '3d')
-        renderer.shadowMap.needsUpdate = true
+        // Each mood draws with shaders of its own (fog, sky light, output): compile them in the background
+        // first, with the editor's own look back in place while waiting (runtime/render/warmup.ts).
+        while (this.compiling) await this.compiling
+        applyMood()
+        // Alike objects are drawn instanced, as in the view (the same programs, far fewer draws).
+        this.scan.update(this.sync.root)
         this.look.beginFrame(camera, sun, this.sync.casterRadius)
+        this.crowd.begin(camera, this.scan)
+        const compiled = compileInBackground(renderer, this.scene, camera, this.look.previewTarget(linear, srgb))
+        this.crowd.end()
+        this.look.endFrame()
+        if (holder && sun && saved) {
+          holder.quaternion.copy(saved.quaternion)
+          holder.updateMatrixWorld(true)
+          sun.color.copy(saved.color)
+          sun.intensity = saved.intensity
+        }
+        const own = this.sync.doc ?? doc
+        this.look.setEnvironment(own.environment, own.mode)
+        await compiled
+        // The scene may have changed meanwhile: its own look stays.
+        if (this.disposed || this.backend.contextLost || this.sync.doc !== doc) break
+        applyMood()
+        renderer.shadowMap.needsUpdate = true
+        this.scan.update(this.sync.root)
+        this.look.beginFrame(camera, sun, this.sync.casterRadius)
+        this.crowd.begin(camera, this.scan)
         let target: WebGLRenderTarget
         try {
           target = this.look.drawPreview(camera, _previewClear.set(env.background), linear, srgb)
         } finally {
+          this.crowd.end()
           this.look.endFrame()
         }
         renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels)
@@ -1934,14 +2194,22 @@ export class ViewportEngine implements ViewportHandle {
       linear.dispose()
       srgb.dispose()
       renderer.setRenderTarget(null)
-      this.look.setEnvironment(doc.environment, doc.mode)
+      const current = this.sync.doc ?? doc
+      this.look.setEnvironment(current.environment, current.mode)
       this.shadowsDirty = true
       this.requestRender()
     }
+    while (out.length < ids.length) out.push(null)
     return out
   }
 
   async placeAssets(paths: string[], at?: { x: number; y: number }): Promise<string[]> {
+    const placedObjects: string[] = []
+    for (const path of paths.filter(isObjectPath)) {
+      const id = await placeObject(path, at)
+      if (id) placedObjects.push(id)
+    }
+    if (placedObjects.length && paths.every(isObjectPath)) return placedObjects
     const models = paths.filter(isModelPath)
     const placedModels = models.length ? await this.placeModels(models, at) : []
     const sprites = paths.filter(isSpriteAssetPath)
@@ -1983,7 +2251,10 @@ export class ViewportEngine implements ViewportHandle {
     const store = sceneStore.getState()
     if (!store.doc) return []
     store.commit(entities.length === 1 ? `Add ${entities[0]!.name}` : `Add ${entities.length} sprites`, (doc) =>
-      entities.reduce((next, entity) => addEntity(next, entity), doc),
+      intoActiveLayer(
+        entities.reduce((next, entity) => addEntity(next, entity), doc),
+        entities.map((e) => e.id),
+      ),
     )
     store.select([...placedModels, ...entities.map((e) => e.id)], 'replace')
     this.requestRender()
@@ -2026,7 +2297,10 @@ export class ViewportEngine implements ViewportHandle {
     const store = sceneStore.getState()
     if (!store.doc || !entities.length) return []
     store.commit(entities.length === 1 ? `Add ${entities[0]!.name}` : `Add ${entities.length} models`, (doc) =>
-      entities.reduce((next, entity) => addEntity(next, entity), doc),
+      intoActiveLayer(
+        entities.reduce((next, entity) => addEntity(next, entity), doc),
+        entities.map((e) => e.id),
+      ),
     )
     store.select(entities.map((e) => e.id), 'replace')
     this.requestRender()
@@ -2336,6 +2610,22 @@ export class ViewportEngine implements ViewportHandle {
     this.requestRender()
   }
 
+  /** The surface under the middle of the view (effects and other things placed "at the view centre"). */
+  groundAtViewCenter(): [number, number, number] {
+    const target = this.controller.current.target
+    if (this.flat) return [Math.round(target.x * 100) / 100, Math.round(target.y * 100) / 100, 0]
+    const ray = this.picker.ray(this.backend.width / 2, this.backend.height / 2)
+    const raycaster = new Raycaster(ray.origin, ray.direction, 0, 5000)
+    const hit = raycaster.intersectObjects(this.sync.visibleMeshes(), false).find((h) => !h.object.userData.effectPart)
+    if (hit) return [hit.point.x, hit.point.y, hit.point.z]
+    // The ground plane (y = 0) where the view looks down at it, else the point the view turns around.
+    if (ray.direction.y < -1e-3) {
+      const t = -ray.origin.y / ray.direction.y
+      if (t > 0 && t < 2000) return [ray.origin.x + ray.direction.x * t, 0, ray.origin.z + ray.direction.z * t]
+    }
+    return [target.x, Math.max(0, target.y), target.z]
+  }
+
   frameAround(center: [number, number, number], radius: number): void {
     if (this.flat) return
     this.autoFit = false
@@ -2347,6 +2637,27 @@ export class ViewportEngine implements ViewportHandle {
 
   resetView(): void {
     this.resetCamera(true)
+    this.requestRender()
+  }
+
+  /** The agent's capture_viewport "view": put the camera where it asks, without animating (handle.ts). */
+  viewFrom(at: [number, number, number], from?: [number, number, number], distance?: number): void {
+    this.autoFit = false
+    if (this.flat) {
+      const half = Math.max(0.5, distance ?? 5)
+      this.controller.frameFlat(at[0], at[1], half * 2 * Math.max(0.1, this.backend.width / Math.max(1, this.backend.height)), half * 2, false, 0)
+    } else {
+      const pose = this.controller.getPose()
+      pose.target.set(at[0], at[1], at[2])
+      if (from) {
+        const dir = new Vector3(at[0] - from[0], at[1] - from[1], at[2] - from[2])
+        pose.distance = Math.max(0.1, dir.length())
+        dir.normalize()
+        pose.pitch = Math.asin(MathUtils.clamp(dir.y, -1, 1))
+        pose.yaw = Math.atan2(-dir.x, -dir.z)
+      } else if (distance) pose.distance = Math.max(0.1, distance)
+      this.controller.setPose(pose, false)
+    }
     this.requestRender()
   }
 

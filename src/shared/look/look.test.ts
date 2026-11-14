@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyScene, parseScene, serializeScene, type SceneDoc } from '../scene'
-import { computeSkyTable, fogColorsFor, horizonColor, phaseMie, phaseRayleigh, skyRadiance, sunTransmittance } from './atmosphere'
+import { computeSkyTable, fogColorsFor, horizonColor, lightAdaptation, phaseMie, phaseRayleigh, skyRadiance, sunTransmittance } from './atmosphere'
 import { applyMood, clearMood, DEFAULT_MOOD_ID, findSunEntity, MOODS, sceneTimeOfDay, setTimeOfDay } from './moods'
 import { patchEnvironment } from './patch'
 import { FogSchema, LookSchema, SkySchema } from './schema'
@@ -192,5 +192,23 @@ describe('patchEnvironment', () => {
     expect(() => patchEnvironment(sceneWithSun(), { sky: { cloudiness: 1 } })).toThrow(/sky: unknown field cloudiness\. Allowed: kind, timeOfDay/)
     expect(() => patchEnvironment(sceneWithSun(), { look: { bloom: 3 } })).toThrow(/look\.bloom/)
     expect(() => patchEnvironment(sceneWithSun(), { mood: 'sunny' })).toThrow(/Moods: clear-day/)
+  })
+})
+
+describe('light adaptation', () => {
+  const at = (hours: number) => lightAdaptation(computeSkyTable(sunDirectionForTime(hours, 0), { haze: 0.25 }))
+  it('leaves a high sun and the night alone and lifts the land near sunset', () => {
+    expect(at(13)).toBe(1)
+    expect(at(23.5)).toBeCloseTo(1, 5)
+    expect(at(18.1)).toBeGreaterThan(2)
+    expect(at(18.1)).toBeLessThanOrEqual(2.6)
+  })
+  it('changes smoothly through the evening (no jumps on the time-of-day slider)', () => {
+    let previous = at(12)
+    for (let t = 12.05; t <= 22; t += 0.05) {
+      const next = at(t)
+      expect(Math.abs(next - previous), `at ${t.toFixed(2)}`).toBeLessThan(0.25)
+      previous = next
+    }
   })
 })

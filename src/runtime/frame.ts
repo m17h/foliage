@@ -17,6 +17,7 @@ import type { InputState } from './input'
 import type { PhysicsWorld } from './physics/world'
 import type { Timers } from './scope'
 import type { SceneWorld } from './world'
+import { frameProfile, STAGE } from './perf/profile'
 
 export interface FrameParts {
   clock: GameClock
@@ -29,23 +30,43 @@ export interface FrameParts {
 /** Runs a planned frame. Returns false when `stop()` became true midway (a scene change began). */
 export function runFrame(parts: FrameParts, plan: FramePlan, stop: () => boolean = () => false): boolean {
   const { clock, input, world, physics, timers } = parts
+  // Where the time goes (perf/profile.ts): physics, game code, animation.
+  const profile = frameProfile
   input.beginFrame(clock.unscaledDelta)
+  let t = performance.now()
   physics.restorePoses()
   for (let i = 0; i < plan.steps; i++) {
     input.beginFixedStep()
     physics.beginStepPoses()
+    let u = performance.now()
+    profile.add(STAGE.physics, u - t)
     world.fixedUpdate(FIXED_DELTA)
-    world.dispatchCollisions(physics.step(world.root, FIXED_DELTA))
+    t = performance.now()
+    profile.add(STAGE.scripts, t - u)
+    const events = physics.step(world.root, FIXED_DELTA)
+    u = performance.now()
+    profile.add(STAGE.physics, u - t)
+    world.dispatchCollisions(events)
+    t = performance.now()
+    profile.add(STAGE.scripts, t - u)
     physics.endStepPoses()
     input.endFixedStep()
     if (stop()) return false
   }
   physics.showInterpolated(clock.alpha)
+  let u = performance.now()
+  profile.add(STAGE.physics, u - t)
   timers.advance(clock.elapsed)
   world.update(plan.delta)
+  t = performance.now()
+  profile.add(STAGE.scripts, t - u)
   world.animateSprites(plan.delta)
   world.animateModels(plan.delta)
+  world.animateEffects(plan.delta)
+  u = performance.now()
+  profile.add(STAGE.animation, u - t)
   world.lateUpdate(plan.delta)
+  profile.add(STAGE.scripts, performance.now() - u)
   input.endFrame()
   return !stop()
 }

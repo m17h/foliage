@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { BUILTIN_COVERS, BUILTIN_GROUND_MATERIALS, BUILTIN_OBJECTS } from '@shared/terrain/format'
 import { builtinShape } from './builtins'
-import { groundMaterialPixels } from './textures'
+import { GROUND_TEXTURE_SIZE, groundMaterialPixels } from './textures'
 import { heightsFromNormals, layerLookNow, layerSwatch } from './layer-materials'
 
 describe('built-in scatter shapes and ground materials', () => {
@@ -23,9 +23,9 @@ describe('built-in scatter shapes and ground materials', () => {
   })
 
   it('resolves layer materials: ground materials and the shared built-ins', () => {
-    expect(layerLookNow('rock')?.pixels.length).toBe(256 * 256 * 4)
+    expect(layerLookNow('rock')?.pixels.length).toBe(GROUND_TEXTURE_SIZE * GROUND_TEXTURE_SIZE * 4)
     const stone = layerLookNow('builtin:stone')
-    expect(stone?.pixels.length).toBe(256 * 256 * 4)
+    expect(stone?.pixels.length).toBe(GROUND_TEXTURE_SIZE * GROUND_TEXTURE_SIZE * 4)
     expect(layerLookNow('assets/mossy.material.json')).toBeNull()
     expect(layerSwatch('builtin:sand')).toMatch(/^#/)
   })

@@ -89,6 +89,13 @@ describe('labels, context, usage and errors', () => {
     const withCharacter = userPrompt({ threadId: 't', provider: 'claude', text: 'Wave', permissionMode: 'ask', model: null, context: { scenePath: null, selection: [], character: { path: 'a/hero.rig.json', mode: 'animate', animation: 'wave', frame: 2, frames: 8, parts: ['armFront'] } } })
     expect(withCharacter).toContain('"character":{"path":"a/hero.rig.json","mode":"animate","animation":"wave","frame":2,"frames":8,"parts":["armFront"]}')
     expect(userPrompt({ threadId: 't', provider: 'claude', text: 'x', permissionMode: 'ask', model: null, context: { scenePath: null, selection: [], character: null } })).not.toContain('character')
+    // What else the user has in front of them, only when it is not the usual (world, stopped, nothing done).
+    const busy = userPrompt({ threadId: 't', provider: 'claude', text: 'x', permissionMode: 'ask', model: null, context: { scenePath: null, selection: [], screen: 'plan', play: 'paused', recent: ['Move Cube', 'Delete Lamp'], consoleErrors: 2 } })
+    expect(busy).toContain('"screen":"plan"')
+    expect(busy).toContain('"recent":["Move Cube","Delete Lamp"]')
+    expect(busy).toContain('"play":"paused"')
+    expect(busy).toContain('"consoleErrors":2')
+    expect(userPrompt({ threadId: 't', provider: 'claude', text: 'x', permissionMode: 'ask', model: null, context: { scenePath: null, selection: [] } })).not.toMatch(/screen|recent|consoleErrors/)
     expect(friendlyError('authentication_failed')).toContain('sign in')
     expect(friendlyError('rate_limit reached')).toContain('limited')
   })

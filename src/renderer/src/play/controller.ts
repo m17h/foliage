@@ -3,14 +3,17 @@
  * game in an isolated frame, reads the project's behaviors after each build,
  * and turns everything the game reports into console entries and stats.
  */
+import { useSoundSettings } from '@/sound/preview'
+import { isAudioPath, isSoundPath } from '@shared/sound/format'
 import { DEFAULT_CONTROLS, type ControlsDoc } from '@shared/controls'
 import { BEHAVIORS_KEY, type SceneDoc } from '@shared/scene'
 import type { GameBuildInfo } from '@shared/ipc'
-import { GAME_ORIGIN, type GameSnapshot, type HostMessage, type SyntheticInput } from '@shared/play'
+import { GAME_ORIGIN, type GameMessage, type GameSnapshot, type HostMessage, type SyntheticInput } from '@shared/play'
 import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
 import { isTerrainPath } from '@shared/terrain/format'
 import { bridge } from '@/lib/bridge'
 import { controlsStore } from '@/store/controls'
+import { slidersStore } from '@/sliders/store'
 import { playStore, type PlayActions, type PlayStartResult } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
@@ -314,6 +317,15 @@ function handleInspectMessage(run: InspectRun, data: unknown): void {
 
 // --- play session -----------------------------------------------------------
 
+/** The frame breakdown is open: the game times GPU passes too (also games started while it stays open). */
+let gpuProfiling = false
+
+export function setGameProfiling(gpu: boolean): void {
+  gpuProfiling = gpu
+  const current = running()
+  if (current) post(current, { type: 'profile', gpu })
+}
+
 function post(target: PlaySession, message: HostMessage): void {
   try {
     target.frame.contentWindow?.postMessage(envelope(message), GAME_ORIGIN)
@@ -355,6 +367,7 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
         focusPlayFrame()
         settle(current, { ok: true })
       }
+      if (gpuProfiling) post(current, { type: 'profile', gpu: true })
       break
     }
     case 'log':
@@ -382,6 +395,15 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'pointer-lock':
       playStore.setState({ pointerLocked: message.locked })
       break
+    case 'capture': {
+      const waiting = captures.get(message.requestId)
+      if (waiting && waiting.session === current) {
+        captures.delete(message.requestId)
+        clearTimeout(waiting.timer)
+        waiting.resolve(message.image)
+      }
+      break
+    }
   }
 }
 
@@ -404,6 +426,12 @@ function teardown(target: PlaySession): void {
   for (const [id, waiting] of snapshots) {
     if (waiting.session !== target) continue
     snapshots.delete(id)
+    clearTimeout(waiting.timer)
+    waiting.resolve(null)
+  }
+  for (const [id, waiting] of captures) {
+    if (waiting.session !== target) continue
+    captures.delete(id)
     clearTimeout(waiting.timer)
     waiting.resolve(null)
   }
@@ -553,6 +581,27 @@ function sendInput(events: SyntheticInput[]): void {
   post(current, { type: 'input', events: events.slice(0, MAX_INPUT_EVENTS) })
 }
 
+type CanvasImage = Extract<GameMessage, { type: 'capture' }>['image']
+const captures = new Map<number, { session: PlaySession; resolve: (image: CanvasImage) => void; timer: ReturnType<typeof setTimeout> }>()
+
+/**
+ * The running game's canvas as the game draws it (no HTML over it). Used when a picture of the window
+ * comes out empty: a covered or minimized window is not composited, but the game still renders.
+ */
+export function captureGameCanvas(maxSize: number): Promise<CanvasImage> {
+  const current = running()
+  if (!current) return Promise.resolve(null)
+  const requestId = ++snapshotId
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      captures.delete(requestId)
+      resolve(null)
+    }, SNAPSHOT_TIMEOUT_MS)
+    captures.set(requestId, { session: current, resolve, timer })
+    post(current, { type: 'capture', requestId, maxSize })
+  })
+}
+
 function snapshot(): Promise<GameSnapshot | null> {
   const current = running()
   if (!current) return Promise.resolve(null)
@@ -582,6 +631,11 @@ export function controlsForReady(state: { doc: ControlsDoc; exists: boolean }): 
 function sendControlsOnReady(target: PlaySession): void {
   const controls = controlsForReady(controlsStore.getState())
   if (controls) post(target, { type: 'set-controls', controls })
+  // The editor's sliders may be newer than the saved file.
+  const sliders = slidersStore.getState()
+  if (sliders.connected && !sliders.loading) post(target, { type: 'set-sliders', sliders: sliders.doc })
+  // The editor's mute (the speaker in the status bar).
+  post(target, { type: 'set-audio', muted: useSoundSettings.getState().muted })
 }
 
 // --- live parameter edits ---------------------------------------------------
@@ -665,6 +719,14 @@ export function startController(): { actions: PlayActions; stop: () => void } {
   unsubscribers.push(controlsStore.subscribe((state, previous) => {
     if (session && state.doc !== previous.doc) post(session, { type: 'set-controls', controls: state.doc })
   }))
+  // The editor's mute applies to a running game at once.
+  unsubscribers.push(useSoundSettings.subscribe((state, previous) => {
+    if (session && state.muted !== previous.muted) post(session, { type: 'set-audio', muted: state.muted })
+  }))
+  // Sliders moved while playing (by the user or the AI): the game applies what moved.
+  unsubscribers.push(slidersStore.subscribe((state, previous) => {
+    if (session && state.connected && (state.doc !== previous.doc || state.dragging !== previous.dragging)) post(session, { type: 'set-sliders', sliders: state.doc, live: state.dragging !== null })
+  }))
   unsubscribers.push(sceneStore.subscribe((state, previous) => {
     const current = session
     if (!current) return
@@ -682,7 +744,11 @@ export function startController(): { actions: PlayActions; stop: () => void } {
   let artTimer: ReturnType<typeof setTimeout> | null = null
   unsubscribers.push(bridge.on('project:fileChanged', (event) => {
     const terrainFile = isTerrainPath(event.path) || /\.terrain[\\/][hpco]-\d+-\d+\.bin$/.test(event.path)
-    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile)) return
+    // Material files too (a slider moving a material's roughness or color).
+    const materialFile = event.path.toLowerCase().endsWith('.material.json')
+    // Sounds too (the AI rewrote a recipe): the game renders it again.
+    const soundFile = isSoundPath(event.path) || isAudioPath(event.path)
+    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile || materialFile || soundFile)) return
     changedArt.push(event.path.replaceAll('\\', '/'))
     artTimer ??= setTimeout(() => {
       artTimer = null

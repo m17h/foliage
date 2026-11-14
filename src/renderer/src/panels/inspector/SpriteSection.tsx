@@ -9,6 +9,7 @@ import type { DragEvent, KeyboardEvent, ReactNode } from 'react'
 import { ChevronDown, GalleryThumbnails, ImagePlus, Pause, Play, TriangleAlert, WandSparkles, X, Brush } from 'lucide-react'
 import type { SpriteBillboard, SpriteComponent } from '@shared/scene'
 import { frameIndex } from '@shared/sprite'
+import { builtinSpriteName, isBuiltinSprite } from '@shared/character2d/placeholder'
 import type { FrameRect } from '@shared/sprite'
 import {
   Button,
@@ -280,7 +281,7 @@ function ImageField({
           >
             {image && !mixed ? <AssetThumb path={image} box={20} badge={false} /> : <span className="size-5 shrink-0" />}
             <span className={cn('min-w-0 flex-1 truncate', mixed || !image ? 'text-fg-subtle' : 'text-fg')}>
-              {mixed ? 'Mixed' : image ? basename(image) : 'Choose an image…'}
+              {mixed ? 'Mixed' : image ? (isBuiltinSprite(image) ? builtinSpriteName(image) : basename(image)) : 'Choose an image…'}
             </span>
             <ChevronDown size={14} strokeWidth={1.75} aria-hidden className="shrink-0 text-fg-subtle" />
           </button>
@@ -533,13 +534,13 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
         <SectionNote tone="warning">Frame {String(primary.frame)} doesn’t exist in this sheet; the first frame is used.</SectionNote>
       ) : null}
 
+      <More id="inspector.sprite" changed={changed('sprite', comps, ['color', 'opacity', 'order', 'lit', 'billboard', 'speed', 'autoplay', 'flipX', 'flipY'])}>
       <Field label="Flip" hint="Mirror the image, e.g. to make a character face the other way">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
           <BoundCheckbox ids={ids} values={pick('flipX')} label={label} apply={setField('sprite', 'flipX')} text="Horizontally" aria-label="Flip horizontally" />
           <BoundCheckbox ids={ids} values={pick('flipY')} label={label} apply={setField('sprite', 'flipY')} text="Vertically" aria-label="Flip vertically" />
         </div>
       </Field>
-      <More id="inspector.sprite" changed={changed('sprite', comps, ['color', 'opacity', 'order', 'lit', 'billboard', 'speed', 'autoplay'])}>
       {ready && animating && !missingAnimation ? (
         <>
           <Field label="Autoplay" hint="Start this animation as soon as the game starts">

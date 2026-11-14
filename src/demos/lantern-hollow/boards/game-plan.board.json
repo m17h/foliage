@@ -11,9 +11,9 @@
       "status": "built",
       "kind": "system",
       "section": "in-the-game",
-      "note": "PlatformerController behavior on the Player.",
+      "note": "The engine's Platformer Character behavior on the Player (run speed 7, jump height 3.2).",
       "links": [
-        "behavior:PlatformerController",
+        "behavior:PlatformerCharacter",
         "entity:player"
       ]
     },
@@ -24,9 +24,9 @@
       "status": "built",
       "kind": "system",
       "section": "in-the-game",
-      "note": "CameraFollow2D on the Main Camera; Parallax on the Sky, Mountains and Forest layers.",
+      "note": "The engine's Follow Camera 2D on the Main Camera; Parallax on the Sky, Mountains and Forest layers.",
       "links": [
-        "behavior:CameraFollow2D",
+        "behavior:FollowCamera2D",
         "behavior:Parallax",
         "entity:main-camera"
       ]

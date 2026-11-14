@@ -7,6 +7,7 @@
  * grouped by what it affects. The same fields are what the agent sets with
  * `set_environment`.
  */
+import { patchField, SliderSource } from '@/sliders/MakeSlider'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, SunMedium } from 'lucide-react'
 import { MOODS, findMood, sceneTimeOfDay, setTimeOfDay } from '@shared/look/moods'
@@ -23,6 +24,7 @@ import { CommitInput } from './EntityHeader'
 import { commitScene, makeGesture } from './edit'
 import { SectionNote } from './section-kit'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
+import { WeatherFields, WindFields, useWindChanged } from '@/effects/WeatherFields'
 
 // Scripted checks (scripts/shot.mjs --eval): change the look the way the inspector does.
 if (DEV_HOOKS && typeof window !== 'undefined') {
@@ -191,8 +193,10 @@ function LookSlider({ label, hint, value, patch, min = 0, max = 1, step = 0.01, 
   precision?: number
 }) {
   const gesture = useCommitPatch(undo)
+  const field = patchField(patch(min) as Record<string, unknown>)
   return (
     <Field label={label} hint={hint}>
+      <SliderSource address={field ? { on: ['environment'], field, label, min, max, step, unit } : null}>
       <Slider
         value={value}
         min={min}
@@ -208,6 +212,7 @@ function LookSlider({ label, hint, value, patch, min = 0, max = 1, step = 0.01, 
         onChangeEnd={(v) => gesture.end(patch(v))}
         onCommit={(v) => gesture.commit(patch(v))}
       />
+      </SliderSource>
     </Field>
   )
 }
@@ -219,6 +224,7 @@ function TimeOfDay({ hours }: { hours: number }) {
   )
   return (
     <Field label="Time of day" hint="Moves the sun; the sky, light, shadows and fog follow">
+      <SliderSource address={{ on: ['environment'], field: 'sky.timeOfDay', label: 'Time of day', min: 0, max: 24, step: 0.25, unit: 'h' }}>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <Slider
           value={hours}
@@ -234,6 +240,7 @@ function TimeOfDay({ hours }: { hours: number }) {
         />
         <span className="w-10 shrink-0 text-right text-xs text-fg-muted tabular">{formatTimeOfDay(hours)}</span>
       </div>
+      </SliderSource>
     </Field>
   )
 }
@@ -249,6 +256,7 @@ function Customize({ environment, hours }: { environment: Environment; hours: nu
   const lightRows = (
     <>
       <Field label="Fill light" hint="Flat light everywhere, on top of the light from the sky">
+        <SliderSource address={{ on: ['environment'], field: 'ambientColor', label: 'Fill light' }} color>
         <ColorField
           value={environment.ambientColor}
           aria-label="Fill light color"
@@ -258,10 +266,12 @@ function Customize({ environment, hours }: { environment: Environment; hours: nu
           onChangeEnd={(v) => ambientColor.end({ ambientColor: v })}
           onCommit={(v) => ambientColor.commit({ ambientColor: v })}
         />
+        </SliderSource>
       </Field>
       <LookSlider label="Fill amount" value={environment.ambientIntensity} max={2} undo="Edit fill light" patch={(v) => ({ ambientIntensity: v })} />
       {!active || sky.kind === 'color' ? (
         <Field label="Background" hint="Color behind everything">
+          <SliderSource address={{ on: ['environment'], field: 'background', label: 'Background' }} color>
           <ColorField
             value={environment.background}
             aria-label="Background color"
@@ -271,6 +281,7 @@ function Customize({ environment, hours }: { environment: Environment; hours: nu
             onChangeEnd={(v) => background.end({ background: v })}
             onCommit={(v) => background.commit({ background: v })}
           />
+          </SliderSource>
         </Field>
       ) : null}
     </>
@@ -369,6 +380,7 @@ export function LookSection() {
   const doc = useSceneStore((s) => s.doc)
   const [open, setOpen] = useState(true)
   const images = useMoodPreviews(doc, open)
+  const windChanged = useWindChanged()
   if (!doc) return null
   const environment = doc.environment
   const current = environment.mood && (environment.sky || environment.look) ? environment.mood : environment.sky || environment.fog || environment.look ? '' : PLAIN
@@ -376,7 +388,11 @@ export function LookSection() {
   return (
     <Section title="Look" icon={SunMedium} storageKey="inspector.look" onOpenChange={setOpen}>
       <MoodGrid current={current} images={images} />
-      <More id="inspector.look">
+      <div className="pt-1">
+        <WeatherFields />
+      </div>
+      <More id="inspector.look" changed={windChanged}>
+        <WindFields />
         <Customize environment={environment} hours={hours} />
       </More>
     </Section>

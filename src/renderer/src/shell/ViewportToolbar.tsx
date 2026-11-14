@@ -15,7 +15,6 @@ import {
   Box,
   ChevronDown,
   Globe,
-  Grid3x3,
   Magnet,
   MousePointer2,
   Move,
@@ -23,13 +22,13 @@ import {
   Redo2,
   Rotate3d,
   Scale3d,
-  ScanSearch,
   Undo2,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import {
   Button,
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
@@ -53,9 +52,16 @@ import { usePlayStore } from '@/store/play'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
 import { useTerrainStore, worldUndoTarget } from '@/terrain/store'
-import { frameSelection, getCommand, shortcutOf, type CommandId } from './commands'
+import { useSlidersStore } from '@/sliders/store'
+import { SlidersToolbarButton } from '@/sliders/SlidersPanel'
+import { canRun, frameSelection, getCommand, runCommand, shortcutOf, type CommandId } from './commands'
+import { effectsPreview } from '@/effects/preview'
+import { useToolOptions } from './tool-options'
+import { useWorldInFront } from './shell-store'
 import { PlayControls, PlaySessionStatus } from './PlayControls'
 import { AddMenuItems, addPresetByHand } from './AddMenu'
+import { LayersButton } from '@/layers2d/LayersPanel'
+import { BrushButton, PlacingOptions } from '@/world/ui/ToolbarControls'
 
 function Divider() {
   return <div className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden />
@@ -126,6 +132,9 @@ const GRID_UNITS = [
  * centers of other objects. Rotation and scale steps are shared with 3D.
  */
 function Snap2DControl() {
+  const toolOptionsOpen = useToolOptions((s) => s.open)
+  const setToolOptionsOpen = useToolOptions((s) => s.setOpen)
+  const worldInFront = useWorldInFront()
   const enabled = useEditorStore((s) => s.snap2dEnabled)
   const toGrid = useEditorStore((s) => s.snap2dGrid)
   const toObjects = useEditorStore((s) => s.snap2dObjects)
@@ -139,13 +148,13 @@ function Snap2DControl() {
   return (
     <div className="flex shrink-0 items-center">
       <IconButton
-        label={enabled ? 'Snapping on (hold Ctrl to move freely)' : 'Snapping off (hold Ctrl to snap)'}
+        label={enabled ? 'Snapping on (hold Ctrl while dragging to move freely)' : 'Snapping off (hold Ctrl while dragging to snap)'}
         icon={Magnet}
         shortcut={shortcutOf('tool.toggleSnap')}
         pressed={enabled}
         onClick={() => setSnap2d({ snap2dEnabled: !enabled })}
       />
-      <Popover>
+      <Popover open={toolOptionsOpen && worldInFront} onOpenChange={setToolOptionsOpen}>
         <Tooltip content="Tool options: snapping, grid and arrow directions">
           <PopoverTrigger asChild>
             <button
@@ -230,6 +239,9 @@ function Snap2DControl() {
 }
 
 function Snap3DControl() {
+  const toolOptionsOpen = useToolOptions((s) => s.open)
+  const setToolOptionsOpen = useToolOptions((s) => s.setOpen)
+  const worldInFront = useWorldInFront()
   const snapEnabled = useEditorStore((s) => s.snapEnabled)
   const snapMove = useEditorStore((s) => s.snapMove)
   const snapRotate = useEditorStore((s) => s.snapRotate)
@@ -240,13 +252,13 @@ function Snap3DControl() {
   return (
     <div className="flex shrink-0 items-center">
       <IconButton
-        label={snapEnabled ? 'Snapping on' : 'Snapping off'}
+        label={snapEnabled ? 'Snapping on (hold Ctrl while dragging to move freely)' : 'Snapping off (hold Ctrl while dragging to snap)'}
         icon={Magnet}
         shortcut={shortcutOf('tool.toggleSnap')}
         pressed={snapEnabled}
         onClick={() => setSnapEnabled(!snapEnabled)}
       />
-      <Popover>
+      <Popover open={toolOptionsOpen && worldInFront} onOpenChange={setToolOptionsOpen}>
         <Tooltip content="Tool options: snapping and arrow directions">
           <PopoverTrigger asChild>
             <button
@@ -264,6 +276,7 @@ function Snap3DControl() {
         <PopoverContent className="w-64" align="start">
           <div className="flex flex-col gap-2 [--field-label-width:64px]">
             <SpaceRow />
+            <PlacingOptions />
             <div className="flex items-center justify-between border-t border-line pt-2">
               <span className="text-sm font-semibold text-fg">Snapping</span>
               <Switch checked={snapEnabled} onCheckedChange={setSnapEnabled} aria-label="Enable snapping" />
@@ -308,34 +321,23 @@ function Snap3DControl() {
   )
 }
 
-function GridToggle() {
-  const showGrid = useEditorStore((s) => s.showGrid)
-  const setShowGrid = useEditorStore((s) => s.setShowGrid)
-  return (
-    <IconButton
-      label={showGrid ? 'Hide grid' : 'Show grid'}
-      icon={Grid3x3}
-      shortcut={shortcutOf('view.toggleGrid')}
-      pressed={showGrid}
-      onClick={() => setShowGrid(!showGrid)}
-    />
-  )
-}
-
 type ViewChoice = '2d' | 'perspective' | 'orthographic'
 
 /**
- * One control for how the viewport looks at the scene, replacing the former
- * perspective / orthographic toggle. The button flips between the flat 2D
- * view and the 3D view (a scene opens in its own mode); the chevron picks
- * the 3D projection and, in 2D, zooms to 100%.
+ * How the viewport looks at the scene, in one button: "3D ▾" or "2D ▾".
+ * Its menu holds the rest of the view: 2D or 3D (and the 3D projection),
+ * the grid, framing the selection, resetting the camera, 100% zoom (2D),
+ * playing effects and the 2D layers' depth preview. Each has its shortcut,
+ * the View menu and Find. The 2 key still flips 2D and 3D.
  */
 function ViewControl() {
   const viewMode = useEditorStore((s) => s.viewMode)
   const projection = useEditorStore((s) => s.projection)
+  const showGrid = useEditorStore((s) => s.showGrid)
+  const effectsAll = effectsPreview((s) => s.all)
   const flat = viewMode === '2d'
   const choice: ViewChoice = flat ? '2d' : projection
-  const label = flat ? '2D' : projection === 'perspective' ? '3D' : '3D Ortho'
+  const label = flat ? '2D' : projection === 'perspective' ? '3D' : '3D flat'
   const choose = (value: ViewChoice) => {
     const editor = editorStore.getState()
     if (value === '2d') editor.setViewMode('2d')
@@ -345,58 +347,50 @@ function ViewControl() {
     }
   }
   return (
-    <div className="hidden shrink-0 items-center @min-[400px]:flex">
-      <Tooltip
-        content={flat ? 'Flat 2D view (click for 3D)' : '3D view (click for the flat 2D view)'}
-        shortcut={shortcutOf('view.toggle2d')}
-      >
-        <button
-          type="button"
-          aria-label={`View: ${label}`}
-          onClick={() => choose(flat ? projection : '2d')}
-          className={cn(
-            'inline-flex h-6 min-w-7 shrink-0 items-center justify-center rounded-l-md px-1.5 text-sm text-fg-muted select-none',
-            'transition-colors duration-100 ease-out hover:bg-hover hover:text-fg active:bg-active',
-          )}
-        >
-          {label}
-        </button>
+    <DropdownMenu>
+      <Tooltip content="View: 2D or 3D, grid, framing" shortcut={shortcutOf('view.toggle2d')}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`View: ${label}`}
+            data-testid="toolbar-view"
+            className={cn(
+              'inline-flex h-6 shrink-0 items-center gap-0.5 rounded-md pr-1 pl-1.5 text-sm text-fg-muted select-none',
+              'transition-colors duration-100 ease-out hover:bg-hover hover:text-fg data-[state=open]:bg-active data-[state=open]:text-fg',
+            )}
+          >
+            {label}
+            <ChevronDown size={12} strokeWidth={ICON_STROKE} aria-hidden className="text-fg-subtle" />
+          </button>
+        </DropdownMenuTrigger>
       </Tooltip>
-      <DropdownMenu>
-        <Tooltip content="View">
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label="Choose view"
-              className={cn(
-                'inline-flex h-6 w-3.5 items-center justify-center rounded-r-md text-fg-subtle',
-                'transition-colors duration-100 ease-out hover:bg-hover hover:text-fg data-[state=open]:bg-active data-[state=open]:text-fg',
-              )}
-            >
-              <ChevronDown size={12} strokeWidth={ICON_STROKE} aria-hidden />
-            </button>
-          </DropdownMenuTrigger>
-        </Tooltip>
-        <DropdownMenuContent align="start" className="min-w-48">
-          <DropdownMenuRadioGroup value={choice} onValueChange={(value) => choose(value as ViewChoice)}>
-            <DropdownMenuRadioItem value="2d">2D</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="perspective">3D Perspective</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="orthographic">3D Orthographic</DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-          {flat ? (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                shortcut={shortcutOf('view.zoomActualSize')}
-                onSelect={() => getViewportHandle()?.zoomToActualSize()}
-              >
-                Zoom to 100%
-              </DropdownMenuItem>
-            </>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+      <DropdownMenuContent align="start" className="min-w-56">
+        <DropdownMenuRadioGroup value={choice} onValueChange={(value) => choose(value as ViewChoice)}>
+          <DropdownMenuRadioItem value="2d">2D</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="perspective">3D</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="orthographic">3D flat (no perspective)</DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem checked={showGrid} shortcut={shortcutOf('view.toggleGrid')} onCheckedChange={(on) => editorStore.getState().setShowGrid(on === true)}>
+          Show grid
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuItem inset shortcut={shortcutOf('view.frameSelection')} disabled={!canRun('view.frameSelection')} onSelect={frameSelection}>
+          {getCommand('view.frameSelection').label}
+        </DropdownMenuItem>
+        <DropdownMenuItem inset onSelect={() => runCommand('view.resetCamera')}>
+          {getCommand('view.resetCamera').label}
+        </DropdownMenuItem>
+        {flat ? (
+          <DropdownMenuItem inset shortcut={shortcutOf('view.zoomActualSize')} onSelect={() => getViewportHandle()?.zoomToActualSize()}>
+            Zoom to 100%
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem checked={effectsAll} onCheckedChange={(on) => effectsPreview.getState().setAll(on === true)}>
+          {getCommand('view.playEffects').label}
+        </DropdownMenuCheckboxItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -426,6 +420,7 @@ function HistoryButtons() {
   // Scene edits and terrain strokes share one history (see terrain/store worldUndoTarget).
   useSceneStore((s) => s.past.length * 10007 + s.future.length)
   useTerrainStore((s) => s.past.length * 10007 + s.future.length)
+  useSlidersStore((s) => s.historyVersion)
   const history = worldUndoTarget()
   const { canUndo, canRedo, undoLabel, redoLabel } = history
   return (
@@ -451,19 +446,17 @@ function HistoryButtons() {
 function EditingTools() {
   return (
     <>
+      {/* Make */}
       <AddMenu />
       <Divider />
+      {/* Change: the transform tools, the place brush (world/ui/ToolbarControls) and snapping. */}
       <ToolPicker />
+      <BrushButton />
       <SnapControl />
       <Divider />
-      <GridToggle />
+      {/* See: 2D scenes' Layers panel (layers2d), then the view (grid, framing, 2D or 3D). */}
+      <LayersButton />
       <ViewControl />
-      <IconButton
-        label={getCommand('view.frameSelection').label}
-        icon={ScanSearch}
-        shortcut={shortcutOf('view.frameSelection')}
-        onClick={frameSelection}
-      />
     </>
   )
 }
@@ -493,6 +486,7 @@ export function ViewportToolbar() {
       <div className="hidden shrink-0 items-center @min-[440px]:flex @min-[1040px]:hidden">
         <Divider />
       </div>
+      <SlidersToolbarButton />
       <HistoryButtons />
     </div>
   )

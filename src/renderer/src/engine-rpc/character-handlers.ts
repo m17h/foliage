@@ -18,6 +18,7 @@ import { sceneStore } from '@/store/scene'
 import { copyPackClips, describeAssignment, KIND_SITUATIONS, modelCandidates, packCandidates, planAnimator, readAnimatorFile, resolveChoice, writeAnimatorFile } from '@/panels/animator/animator-plan'
 import { characterSheet } from '@/panels/animator/preview-sheet'
 import { customizeBehavior } from '@/panels/animator/customize'
+import { setUpCharacter2D } from '@/characters2d/setup'
 
 type Handlers = { [M in keyof CharacterRpcMethods]: (params: CharacterRpcMethods[M]['params']) => Promise<CharacterRpcMethods[M]['result']> }
 
@@ -29,8 +30,11 @@ export const characterHandlers: Handlers = {
     if (!doc) throw new Error('No scene is open in the editor.')
     const entity = findEntity(doc, p.entity)
     if (!entity) throw new Error(`Entity "${p.entity}" does not exist.`)
+    // A sprite (2D): the engine's 2D characters (characters2d/setup.ts).
+    if (!entity.components.model && entity.components.sprite) return setUpCharacter2D(p, entity)
     const model = entity.components.model?.file
     if (!model || !isModelPath(model)) throw new Error(`Entity "${entity.name}" shows no 3D model: give it a model component with a .glb character first.`)
+    if (p.as === 'platformer' || p.as === 'top-down') throw new Error(`"${p.as}" is for 2D sprites; a 3D model is third-person, first-person or npc.`)
     const kind = p.as ?? 'third-person'
     const assets = editorModelAssets()
     await assets.whenSettled([model])

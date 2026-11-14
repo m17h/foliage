@@ -10,6 +10,7 @@
  * elsewhere.
  */
 import { create } from 'zustand'
+import { intoActiveLayer } from '@/layers2d/placement'
 import type { Entity, SceneDoc, Vec3 } from '@shared/scene'
 import {
   addEntity,
@@ -271,7 +272,8 @@ export const useSceneStore = create<SceneState>((set, get) => {
         transform: options.position ? { ...base.transform, position: [...options.position] as Vec3 } : base.transform,
         components: options.components ? { ...base.components, ...options.components } : base.components,
       }
-      get().commit(`Create ${entity.name}`, (doc) => addEntity(doc, entity))
+      // 2D layers: a new object goes into the active layer (layers2d/placement.ts).
+      get().commit(`Create ${entity.name}`, (doc) => intoActiveLayer(addEntity(doc, entity), [entity.id]))
       if (options.select !== false) get().select(entity.id)
       return entity.id
     },

@@ -4,222 +4,757 @@
   "name": "Main",
   "mode": "2d",
   "gravity": [0, -9.81, 0],
-  "environment": { "background": "#15203a", "ambientColor": "#9aa5dc", "ambientIntensity": 1.5 },
-  "entities": [
-    {
-      "id": "main-camera",
-      "name": "Main Camera",
-      "transform": { "position": [-1.75, 1.5, 50] },
-      "components": {
-        "camera": { "projection": "orthographic", "orthoSize": 5.5, "near": 0.1, "far": 200, "pixelPerfect": true, "pixelsPerUnit": 16 },
-        "behaviors": { "CameraFollow2D": { "target": "player", "useBounds": true, "minX": -6, "maxX": 64, "minY": -4, "maxY": 16 } }
-      }
+  "environment": {
+    "background": "#15203a",
+    "ambientColor": "#a9b2e6",
+    "ambientIntensity": 0.5,
+    "look": {
+      "grade": "none",
+      "temperature": 0.03,
+      "bloom": 0,
+      "vignette": 0.12,
+      "contrast": 0.04,
+      "saturation": 0.06
     },
-    {
-      "id": "moon-light",
-      "name": "Moonlight",
-      "transform": { "position": [0, 10, 10], "rotation": [-35, -25, 0] },
-      "components": { "light": { "kind": "directional", "color": "#b4c0ff", "intensity": 2.2 } }
+    "light2d": {
+      "pixel": true,
+      "bands": 0,
+      "shape": 1
     },
-    {
-      "id": "game",
-      "name": "Game",
-      "components": { "behaviors": { "GemCounter": {} } }
-    },
+    "sound": {
+      "ambience": "night",
+      "ambienceVolume": 0.55
+    }
+  },
+  "layers": [
     {
       "id": "sky",
       "name": "Sky",
-      "transform": { "position": [-1.75, 1.5, -30] },
-      "components": {
-        "sprite": { "image": "assets/sprites/sky.sprite.json" },
-        "behaviors": { "Parallax": { "followX": 0.97, "followY": 1 } }
+      "parallax": [0.03, 0]
+    },
+    {
+      "id": "aurora",
+      "name": "Sky glow",
+      "mix": "screen",
+      "parallax": [0.03, 0],
+      "opacity": 0.55,
+      "fill": {
+        "kind": "gradient",
+        "colors": ["#000000", "#000000", "#2a2f6e", "#5a4b8f"],
+        "angle": 0
+      }
+    },
+    {
+      "id": "clouds",
+      "name": "Clouds",
+      "parallax": [0.12, 0.08],
+      "drift": [0.15, 0],
+      "opacity": 0.32,
+      "fill": {
+        "kind": "clouds",
+        "color": "#7f86c8",
+        "amount": 0.38,
+        "scale": 10,
+        "height": 7.5,
+        "thickness": 6,
+        "softness": 0.4,
+        "seed": 4
       }
     },
     {
       "id": "mountains",
       "name": "Mountains",
-      "transform": { "position": [6, -3.5, -20] },
-      "components": {
-        "sprite": { "image": "assets/sprites/mountains.sprite.json" },
-        "behaviors": { "Parallax": { "followX": 0.8, "followY": 0.85 } }
+      "parallax": [0.2, 0.15],
+      "offset": [0, 1]
+    },
+    {
+      "id": "haze",
+      "name": "Far haze",
+      "mix": "screen",
+      "parallax": [0.3, 0.2],
+      "drift": [0.12, 0],
+      "opacity": 0.3,
+      "fill": {
+        "kind": "mist",
+        "color": "#5d64a8",
+        "amount": 0.55,
+        "scale": 9,
+        "height": -2.2,
+        "thickness": 5,
+        "softness": 0.85,
+        "seed": 2
       }
+    },
+    {
+      "id": "forest",
+      "name": "Forest",
+      "parallax": [0.45, 0.3],
+      "repeat": "x"
+    },
+    {
+      "id": "valley-mist",
+      "name": "Valley mist",
+      "mix": "screen",
+      "parallax": [0.6, 0.45],
+      "drift": [0.22, 0],
+      "opacity": 0.5,
+      "fill": {
+        "kind": "mist",
+        "color": "#7b78c4",
+        "amount": 0.5,
+        "scale": 8,
+        "height": -3.6,
+        "thickness": 3.5,
+        "softness": 0.8,
+        "seed": 9
+      }
+    },
+    {
+      "id": "world",
+      "name": "World",
+      "light": true
+    },
+    {
+      "id": "mist",
+      "name": "Front mist",
+      "mix": "screen",
+      "parallax": [1.35, 1.1],
+      "drift": [0.55, 0],
+      "opacity": 0.35,
+      "fill": {
+        "kind": "mist",
+        "color": "#8f96d8",
+        "amount": 0.45,
+        "scale": 6,
+        "height": -5.2,
+        "thickness": 2.6,
+        "softness": 0.85,
+        "seed": 7
+      }
+    }
+  ],
+  "entities": [
+    {
+      "id": "main-camera",
+      "name": "Main Camera",
+      "transform": {
+        "position": [-1.75, 1.5, 50]
+      },
+      "components": {
+        "camera": {
+          "projection": "orthographic",
+          "orthoSize": 5.5,
+          "near": 0.1,
+          "far": 200,
+          "pixelPerfect": true,
+          "pixelsPerUnit": 16
+        },
+        "behaviors": {
+          "FollowCamera2D": {
+            "target": "player",
+            "offset": [0, 1.5, 0],
+            "useBounds": true,
+            "minX": -6,
+            "maxX": 64,
+            "minY": -4,
+            "maxY": 16
+          }
+        }
+      }
+    },
+    {
+      "id": "moon-light",
+      "name": "Moonlight",
+      "transform": {
+        "position": [0, 10, 10],
+        "rotation": [-35, -25, 0]
+      },
+      "components": {
+        "light": {
+          "kind": "directional",
+          "color": "#b4c0ff",
+          "intensity": 0.55
+        }
+      }
+    },
+    {
+      "id": "game",
+      "name": "Game",
+      "components": {
+        "behaviors": {
+          "GemCounter": {}
+        }
+      }
+    },
+    {
+      "id": "sky",
+      "name": "Sky",
+      "transform": {
+        "position": [-1.75, 1.5, -30]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/sky.sprite.json"
+        }
+      },
+      "layer": "sky"
+    },
+    {
+      "id": "mountains",
+      "name": "Mountains",
+      "transform": {
+        "position": [6, -3.5, -20]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/mountains.sprite.json"
+        }
+      },
+      "layer": "mountains"
     },
     {
       "id": "hills",
       "name": "Forest",
-      "transform": { "position": [14, -5, -10] },
+      "transform": {
+        "position": [14, -5, -10]
+      },
       "components": {
-        "sprite": { "image": "assets/sprites/hills.sprite.json" },
-        "behaviors": { "Parallax": { "followX": 0.55, "followY": 0.7 } }
-      }
+        "sprite": {
+          "image": "assets/sprites/hills.sprite.json"
+        }
+      },
+      "layer": "forest"
     },
     {
       "id": "ground-1",
       "name": "Ground",
-      "transform": { "position": [6, 0, 0] },
-      "components": { "sprite": { "image": "assets/sprites/ground.sprite.json", "lit": true }, "collider": {} }
+      "transform": {
+        "position": [6, 0, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/ground.sprite.json",
+          "lit": true
+        },
+        "collider": {}
+      }
     },
     {
       "id": "ground-2",
       "name": "Ground 2",
-      "transform": { "position": [30, 0, 0] },
-      "components": { "sprite": { "image": "assets/sprites/ground-short.sprite.json", "lit": true }, "collider": {} }
+      "transform": {
+        "position": [30, 0, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/ground-short.sprite.json",
+          "lit": true
+        },
+        "collider": {}
+      }
     },
     {
       "id": "ground-3",
       "name": "Ground 3",
-      "transform": { "position": [52, 0, 0] },
-      "components": { "sprite": { "image": "assets/sprites/ground.sprite.json", "lit": true, "flipX": true }, "collider": {} }
+      "transform": {
+        "position": [52, 0, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/ground.sprite.json",
+          "lit": true,
+          "flipX": true
+        },
+        "collider": {}
+      }
     },
     {
       "id": "platform-1",
       "name": "Platform",
-      "transform": { "position": [5, 2.6, 0] },
-      "components": { "sprite": { "image": "assets/sprites/platform-3.sprite.json", "lit": true }, "collider": {} }
+      "transform": {
+        "position": [5, 2.6, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/platform-3.sprite.json",
+          "lit": true
+        },
+        "collider": {}
+      }
     },
     {
       "id": "platform-2",
       "name": "Platform 2",
-      "transform": { "position": [10.5, 4.8, 0] },
-      "components": { "sprite": { "image": "assets/sprites/platform-5.sprite.json", "lit": true }, "collider": {} }
+      "transform": {
+        "position": [10.5, 4.8, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/platform-5.sprite.json",
+          "lit": true
+        },
+        "collider": {}
+      }
     },
     {
       "id": "platform-3",
       "name": "Platform 3",
-      "transform": { "position": [20.5, 1.8, 0] },
-      "components": { "sprite": { "image": "assets/sprites/platform-3.sprite.json", "lit": true, "flipX": true }, "collider": {} }
+      "transform": {
+        "position": [20.5, 1.8, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/platform-3.sprite.json",
+          "lit": true,
+          "flipX": true
+        },
+        "collider": {}
+      }
     },
     {
       "id": "platform-4",
       "name": "Platform 4",
-      "transform": { "position": [29, 3.2, 0] },
-      "components": { "sprite": { "image": "assets/sprites/platform-5.sprite.json", "lit": true, "flipX": true }, "collider": {} }
+      "transform": {
+        "position": [29, 3.2, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/platform-5.sprite.json",
+          "lit": true,
+          "flipX": true
+        },
+        "collider": {}
+      }
     },
     {
       "id": "platform-5",
       "name": "Platform 5",
-      "transform": { "position": [33.5, 5.6, 0] },
-      "components": { "sprite": { "image": "assets/sprites/platform-3.sprite.json", "lit": true }, "collider": {} }
+      "transform": {
+        "position": [33.5, 5.6, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/platform-3.sprite.json",
+          "lit": true
+        },
+        "collider": {}
+      }
     },
     {
       "id": "platform-6",
       "name": "Platform 6",
-      "transform": { "position": [46, 2.6, 0] },
-      "components": { "sprite": { "image": "assets/sprites/platform-5.sprite.json", "lit": true }, "collider": {} }
+      "transform": {
+        "position": [46, 2.6, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/platform-5.sprite.json",
+          "lit": true
+        },
+        "collider": {}
+      }
     },
     {
       "id": "platform-7",
       "name": "Platform 7",
-      "transform": { "position": [51, 4.8, 0] },
-      "components": { "sprite": { "image": "assets/sprites/platform-3.sprite.json", "lit": true, "flipX": true }, "collider": {} }
+      "transform": {
+        "position": [51, 4.8, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/platform-3.sprite.json",
+          "lit": true,
+          "flipX": true
+        },
+        "collider": {}
+      }
     },
     {
       "id": "player",
       "name": "Player",
-      "transform": { "position": [-3, 0.05, 0] },
+      "transform": {
+        "position": [-3, 0.05, 0]
+      },
       "components": {
-        "sprite": { "image": "assets/characters/hero.rig.json",
-          "equip": { "item": "lantern" }, "animation": "idle", "lit": true, "order": 10 },
-        "body": { "kind": "kinematic" },
-        "collider": { "shape": "capsule", "size": [0.7, 1.3, 0.7], "offset": [0, 0.7, 0] },
+        "sprite": {
+          "image": "assets/characters/hero.rig.json",
+          "equip": {
+            "item": "lantern"
+          },
+          "animation": "idle",
+          "lit": true,
+          "order": 10,
+          "shadow": {
+            "color": "#120a24",
+            "opacity": 0.35,
+            "offset": [1, -1],
+            "blur": 1
+          }
+        },
+        "body": {
+          "kind": "kinematic"
+        },
+        "collider": {
+          "shape": "capsule",
+          "size": [0.7, 1.3, 0.7],
+          "offset": [0, 0.7, 0]
+        },
         "tags": ["player"],
-        "behaviors": { "PlatformerController": {} }
+        "behaviors": {
+          "PlatformerCharacter": {
+            "runSpeed": 7,
+            "jumpHeight": 3.2,
+            "airControl": 0.7,
+            "respawnBelow": -12
+          }
+        }
       }
     },
     {
       "id": "lantern",
       "name": "Lantern",
       "parent": "player",
-      "transform": { "position": [0.3, 0.9, 1.2] },
-      "components": { "light": { "kind": "point", "color": "#ffc477", "intensity": 6, "range": 8 } }
+      "transform": {
+        "position": [0.3, 0.9, 1.2]
+      },
+      "components": {
+        "light": {
+          "kind": "point",
+          "color": "#ffc477",
+          "intensity": 1.15,
+          "range": 7,
+          "softness": 0.45,
+          "flicker": 0.2
+        }
+      }
     },
     {
       "id": "gem-1",
       "name": "Gem",
-      "transform": { "position": [5, 3.6, 0] },
-      "components": { "sprite": { "image": "assets/sprites/gem.sprite.json", "animation": "spin", "order": 5 }, "collider": { "trigger": true }, "behaviors": { "Gem": {} } }
+      "transform": {
+        "position": [5, 3.6, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/gem.sprite.json",
+          "animation": "spin",
+          "order": 5,
+          "glow": {
+            "light": 0.25,
+            "radius": 0.6,
+            "halo": 0.8
+          }
+        },
+        "collider": {
+          "trigger": true
+        },
+        "behaviors": {
+          "Gem": {}
+        }
+      }
     },
     {
       "id": "gem-2",
       "name": "Gem 2",
-      "transform": { "position": [9.5, 5.9, 0] },
-      "components": { "sprite": { "image": "assets/sprites/gem.sprite.json", "animation": "spin", "order": 5 }, "collider": { "trigger": true }, "behaviors": { "Gem": {} } }
+      "transform": {
+        "position": [9.5, 5.9, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/gem.sprite.json",
+          "animation": "spin",
+          "order": 5,
+          "glow": {
+            "light": 0.25,
+            "radius": 0.6,
+            "halo": 0.8
+          }
+        },
+        "collider": {
+          "trigger": true
+        },
+        "behaviors": {
+          "Gem": {}
+        }
+      }
     },
     {
       "id": "gem-3",
       "name": "Gem 3",
-      "transform": { "position": [11.5, 5.9, 0] },
-      "components": { "sprite": { "image": "assets/sprites/gem.sprite.json", "animation": "spin", "order": 5 }, "collider": { "trigger": true }, "behaviors": { "Gem": {} } }
+      "transform": {
+        "position": [11.5, 5.9, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/gem.sprite.json",
+          "animation": "spin",
+          "order": 5,
+          "glow": {
+            "light": 0.25,
+            "radius": 0.6,
+            "halo": 0.8
+          }
+        },
+        "collider": {
+          "trigger": true
+        },
+        "behaviors": {
+          "Gem": {}
+        }
+      }
     },
     {
       "id": "gem-4",
       "name": "Gem 4",
-      "transform": { "position": [20.5, 3, 0] },
-      "components": { "sprite": { "image": "assets/sprites/gem.sprite.json", "animation": "spin", "order": 5 }, "collider": { "trigger": true }, "behaviors": { "Gem": {} } }
+      "transform": {
+        "position": [20.5, 3, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/gem.sprite.json",
+          "animation": "spin",
+          "order": 5,
+          "glow": {
+            "light": 0.25,
+            "radius": 0.6,
+            "halo": 0.8
+          }
+        },
+        "collider": {
+          "trigger": true
+        },
+        "behaviors": {
+          "Gem": {}
+        }
+      }
     },
     {
       "id": "gem-5",
       "name": "Gem 5",
-      "transform": { "position": [29, 4.3, 0] },
-      "components": { "sprite": { "image": "assets/sprites/gem.sprite.json", "animation": "spin", "order": 5 }, "collider": { "trigger": true }, "behaviors": { "Gem": {} } }
+      "transform": {
+        "position": [29, 4.3, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/gem.sprite.json",
+          "animation": "spin",
+          "order": 5,
+          "glow": {
+            "light": 0.25,
+            "radius": 0.6,
+            "halo": 0.8
+          }
+        },
+        "collider": {
+          "trigger": true
+        },
+        "behaviors": {
+          "Gem": {}
+        }
+      }
     },
     {
       "id": "gem-6",
       "name": "Gem 6",
-      "transform": { "position": [33.5, 6.7, 0] },
-      "components": { "sprite": { "image": "assets/sprites/gem.sprite.json", "animation": "spin", "order": 5 }, "collider": { "trigger": true }, "behaviors": { "Gem": {} } }
+      "transform": {
+        "position": [33.5, 6.7, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/gem.sprite.json",
+          "animation": "spin",
+          "order": 5,
+          "glow": {
+            "light": 0.25,
+            "radius": 0.6,
+            "halo": 0.8
+          }
+        },
+        "collider": {
+          "trigger": true
+        },
+        "behaviors": {
+          "Gem": {}
+        }
+      }
     },
     {
       "id": "gem-7",
       "name": "Gem 7",
-      "transform": { "position": [38.5, 1.6, 0] },
-      "components": { "sprite": { "image": "assets/sprites/gem.sprite.json", "animation": "spin", "order": 5 }, "collider": { "trigger": true }, "behaviors": { "Gem": {} } }
+      "transform": {
+        "position": [38.5, 1.6, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/gem.sprite.json",
+          "animation": "spin",
+          "order": 5,
+          "glow": {
+            "light": 0.25,
+            "radius": 0.6,
+            "halo": 0.8
+          }
+        },
+        "collider": {
+          "trigger": true
+        },
+        "behaviors": {
+          "Gem": {}
+        }
+      }
     },
     {
       "id": "gem-8",
       "name": "Gem 8",
-      "transform": { "position": [51, 6, 0] },
-      "components": { "sprite": { "image": "assets/sprites/gem.sprite.json", "animation": "spin", "order": 5 }, "collider": { "trigger": true }, "behaviors": { "Gem": {} } }
+      "transform": {
+        "position": [51, 6, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/gem.sprite.json",
+          "animation": "spin",
+          "order": 5,
+          "glow": {
+            "light": 0.25,
+            "radius": 0.6,
+            "halo": 0.8
+          }
+        },
+        "collider": {
+          "trigger": true
+        },
+        "behaviors": {
+          "Gem": {}
+        }
+      }
     },
     {
       "id": "wisp-1",
       "name": "Wisp",
-      "transform": { "position": [9, 3.2, 1] },
-      "components": { "sprite": { "image": "assets/sprites/wisp.sprite.json", "animation": "glow", "order": 20 }, "behaviors": { "Wisp": {} } }
+      "transform": {
+        "position": [9, 3.2, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/wisp.sprite.json",
+          "animation": "glow",
+          "order": 20,
+          "glow": {
+            "light": 0,
+            "radius": 0,
+            "halo": 0.75
+          }
+        },
+        "behaviors": {
+          "Wisp": {}
+        }
+      }
     },
     {
       "id": "wisp-1-light",
       "name": "Wisp Light",
       "parent": "wisp-1",
-      "components": { "light": { "kind": "point", "color": "#ffb85c", "intensity": 5, "range": 7 } }
+      "components": {
+        "light": {
+          "kind": "point",
+          "color": "#ffb85c",
+          "intensity": 1.1,
+          "range": 5.5,
+          "softness": 0.4
+        }
+      }
     },
     {
       "id": "wisp-2",
       "name": "Wisp 2",
-      "transform": { "position": [31, 4.4, 1] },
-      "components": { "sprite": { "image": "assets/sprites/wisp.sprite.json", "animation": "glow", "order": 20 }, "behaviors": { "Wisp": { "width": 5, "height": 1.5, "speed": 0.45 } } }
+      "transform": {
+        "position": [31, 4.4, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/wisp.sprite.json",
+          "animation": "glow",
+          "order": 20,
+          "glow": {
+            "light": 0,
+            "radius": 0,
+            "halo": 0.75
+          }
+        },
+        "behaviors": {
+          "Wisp": {
+            "width": 5,
+            "height": 1.5,
+            "speed": 0.45
+          }
+        }
+      }
     },
     {
       "id": "wisp-2-light",
       "name": "Wisp 2 Light",
       "parent": "wisp-2",
-      "components": { "light": { "kind": "point", "color": "#9fe8ff", "intensity": 5, "range": 7 } }
+      "components": {
+        "light": {
+          "kind": "point",
+          "color": "#9fe8ff",
+          "intensity": 1.1,
+          "range": 5.5,
+          "softness": 0.4
+        }
+      }
     },
     {
       "id": "portal",
       "name": "Portal",
-      "transform": { "position": [60, 1.6, 0], "rotation": [90, 0, 0], "scale": [2.2, 2.2, 2.2] },
+      "transform": {
+        "position": [60, 1.6, 0],
+        "rotation": [90, 0, 0],
+        "scale": [2.2, 2.2, 2.2]
+      },
       "components": {
-        "mesh": { "shape": "torus", "color": "#3a6f9a", "metalness": 0.6, "roughness": 0.25 },
-        "collider": { "shape": "box", "size": [0.8, 0.8, 0.8], "trigger": true },
-        "behaviors": { "Portal": {} }
+        "mesh": {
+          "shape": "torus",
+          "color": "#3a6f9a",
+          "metalness": 0.6,
+          "roughness": 0.25
+        },
+        "collider": {
+          "shape": "box",
+          "size": [0.8, 0.8, 0.8],
+          "trigger": true
+        },
+        "behaviors": {
+          "Portal": {}
+        },
+        "sound": {
+          "sound": "builtin:level-complete",
+          "autoplay": false,
+          "spatial": false,
+          "on": "goal-reached"
+        }
       }
     },
     {
       "id": "portal-light",
       "name": "Portal Light",
-      "transform": { "position": [60, 1.8, 1.5] },
-      "components": { "light": { "kind": "point", "color": "#8be9ff", "intensity": 6, "range": 8 } }
+      "transform": {
+        "position": [60, 1.8, 1.5]
+      },
+      "components": {
+        "light": {
+          "kind": "point",
+          "color": "#8be9ff",
+          "intensity": 1.5,
+          "range": 7,
+          "softness": 0.4
+        },
+        "sound": {
+          "sound": "builtin:portal",
+          "volume": 0.7,
+          "radius": 14
+        }
+      }
     }
   ]
 }

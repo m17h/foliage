@@ -1,6 +1,7 @@
 /** File type classification for the assets browser: icon, tint, label. */
 import {
   Box,
+  Boxes,
   Brush,
   Braces,
   Clapperboard,
@@ -20,7 +21,7 @@ import { SCENE_FILE_SUFFIX } from '@shared/scene'
 import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
 import { isRigPath } from '@shared/rig/format'
 
-export type FileKind = 'folder' | 'scene' | 'sprite' | 'character' | 'pixel' | 'image' | 'model' | 'audio' | 'code' | 'json' | 'config' | 'markdown' | 'other'
+export type FileKind = 'folder' | 'object' | 'scene' | 'sprite' | 'character' | 'pixel' | 'image' | 'model' | 'audio' | 'code' | 'json' | 'config' | 'markdown' | 'other'
 
 export interface FileKindInfo {
   icon: LucideIcon
@@ -34,6 +35,7 @@ export interface FileKindInfo {
 export const KIND_INFO: Record<FileKind, FileKindInfo> = {
   folder: { icon: Folder, tone: 'text-fg-muted', well: 'bg-raised', label: 'Folder' },
   scene: { icon: Clapperboard, tone: 'text-accent-hover', well: 'bg-accent-soft', label: 'Scene' },
+  object: { icon: Boxes, tone: 'text-info', well: 'bg-info-soft', label: 'Reusable object' },
   sprite: { icon: GalleryThumbnails, tone: 'text-success', well: 'bg-success-soft', label: 'Sprite sheet' },
   character: { icon: PersonStanding, tone: 'text-success', well: 'bg-success-soft', label: 'Layered character' },
   pixel: { icon: Brush, tone: 'text-success', well: 'bg-success-soft', label: 'Pixel art' },
@@ -62,9 +64,12 @@ register('markdown', 'md mdx txt rst')
 export function fileKind(node: FileNode): FileKind {
   if (node.kind === 'directory') return 'folder'
   if (node.name.toLowerCase().endsWith(SCENE_FILE_SUFFIX)) return 'scene'
+  if (node.path.toLowerCase().endsWith('.object.json')) return 'object'
   if (isSpriteSheetPath(node.name)) return 'sprite'
   if (isRigPath(node.name)) return 'character'
   if (node.name.toLowerCase().endsWith('.pixel.json')) return 'pixel'
+  // Sound recipes (shared/sound/format.ts) are sounds, like audio files.
+  if (node.name.toLowerCase().endsWith('.sound.json')) return 'audio'
   const ext = node.ext || (node.name.startsWith('.') ? node.name.slice(1).toLowerCase() : '')
   return BY_EXT[ext] ?? 'other'
 }

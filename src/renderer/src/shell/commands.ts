@@ -7,6 +7,7 @@
  * Ctrl on Windows/Linux and Cmd on macOS. The first entry of `keys` is the
  * one shown in menus and tooltips; the others are extra bindings.
  */
+import { effectsPreview } from '@/effects/preview'
 import { isMac, toast } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
 import { editorStore, type BottomTab, type PanelId, type TransformTool } from '@/store/editor'
@@ -23,12 +24,19 @@ import { openNewCharacterDialog } from '@/panels/character/character-store'
 import { newPixelArt } from '@/panels/pixel/NewPixelArtDialog'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
+import { addFillLayer, addObjectLayer, moveObjectsToLayer } from '@/layers2d/actions'
+import { activeLayerId, useLayersStore } from '@/layers2d/store'
 import { worldUndoTarget } from '@/terrain/store'
 import { getViewportHandle } from '@/viewport/handle'
 import { importWithPicker } from '@/panels/assets/import'
 import { openSettings } from '@/panels/connections/store'
 import { layoutStore } from './layout-store'
 import { shellStore } from './shell-store'
+import { WORLD_COMMANDS } from '@/world/commands'
+import { SOUND_COMMANDS } from '@/sound/commands'
+import { copySelection, hasTextSelection, pasteObjects } from '@/world/clipboard'
+import { openToolOptions } from './tool-options'
+import { openFrameTime } from '@/perf/FrameTime'
 
 export const FOCUS_AGENT_EVENT = 'foliage:focus-agent-input'
 
@@ -215,6 +223,9 @@ async function revealProject() {
 
 const DELETE_KEYS = isMac ? ['Backspace', 'Delete'] : ['Delete', 'Backspace']
 
+/** 2D scenes (layers, washes): the open scene is 2D. */
+const is2dScene = () => sceneStore.getState().doc?.mode === '2d'
+
 export const COMMANDS = {
   // --- File
   'file.newProject': {
@@ -288,6 +299,40 @@ export const COMMANDS = {
     enabled: () => undoTarget().canRedo,
     run: () => undoTarget().redo(),
   },
+  // Copy, Cut and Paste objects through the system clipboard (world/clipboard.ts). Text selected
+  // on the page (the AI's messages) keeps the usual copy; text fields keep theirs (not global).
+  'edit.copy': {
+    label: 'Copy',
+    category: 'Edit',
+    keys: ['Mod+C'],
+    editor: true,
+    enabled: () => !worldCovered() && hasSelection() && !hasTextSelection(),
+    run: () => void copySelection(),
+  },
+  'edit.cut': {
+    label: 'Cut',
+    category: 'Edit',
+    keys: ['Mod+X'],
+    editor: true,
+    enabled: () => !worldCovered() && hasSelection() && !hasTextSelection(),
+    run: () => void copySelection(true),
+  },
+  'edit.paste': {
+    label: 'Paste',
+    category: 'Edit',
+    keys: ['Mod+V'],
+    editor: true,
+    enabled: () => !worldCovered(),
+    run: () => void pasteObjects(),
+  },
+  'edit.pasteInPlace': {
+    label: 'Paste in place',
+    category: 'Edit',
+    keys: ['Mod+Shift+V'],
+    editor: true,
+    enabled: () => !worldCovered(),
+    run: () => void pasteObjects(true),
+  },
   // Duplicate / Delete / Deselect act on the scene in the world and on the board on the Plan screen.
   'edit.duplicate': {
     label: 'Duplicate',
@@ -328,6 +373,14 @@ export const COMMANDS = {
     enabled: viewportInFront,
     run: () => editor().toggleSpace(),
   },
+  // The grid size lives in Tool options (the chevron beside snapping); this opens it there.
+  'tool.gridSize': {
+    label: 'Grid size…',
+    category: 'Tools',
+    editor: true,
+    enabled: viewportInFront,
+    run: () => openToolOptions(),
+  },
   'tool.toggleSnap': {
     label: 'Snapping on or off',
     category: 'Tools',
@@ -355,6 +408,77 @@ export const COMMANDS = {
     enabled: viewportInFront,
     run: () => getViewportHandle()?.resetView(),
   },
+  // --- 2D layers (layers2d)
+  'view.layers': {
+    label: 'Layers',
+    category: 'View',
+    editor: true,
+    enabled: is2dScene,
+    run: () => useLayersStore.getState().setOpen(!useLayersStore.getState().open),
+  },
+  'view.layerDepth': {
+    label: 'Preview layer depth while panning',
+    category: 'View',
+    editor: true,
+    enabled: is2dScene,
+    run: () => useLayersStore.getState().setPreviewParallax(!useLayersStore.getState().previewParallax),
+  },
+  'layers.add': {
+    label: 'Add layer',
+    category: 'Edit',
+    editor: true,
+    enabled: is2dScene,
+    run: () => void addObjectLayer(),
+  },
+  'layers.add.color': {
+    label: 'Add color wash layer',
+    category: 'Edit',
+    editor: true,
+    enabled: is2dScene,
+    run: () => void addFillLayer('color'),
+  },
+  'layers.add.gradient': {
+    label: 'Add gradient layer',
+    category: 'Edit',
+    editor: true,
+    enabled: is2dScene,
+    run: () => void addFillLayer('gradient'),
+  },
+  'layers.add.mist': {
+    label: 'Add mist layer',
+    category: 'Edit',
+    editor: true,
+    enabled: is2dScene,
+    run: () => void addFillLayer('mist'),
+  },
+  'layers.add.clouds': {
+    label: 'Add clouds layer',
+    category: 'Edit',
+    editor: true,
+    enabled: is2dScene,
+    run: () => void addFillLayer('clouds'),
+  },
+  'layers.add.vignette': {
+    label: 'Add vignette layer',
+    category: 'Edit',
+    editor: true,
+    enabled: is2dScene,
+    run: () => void addFillLayer('vignette'),
+  },
+  'layers.add.shafts': {
+    label: 'Add light shafts layer',
+    category: 'Edit',
+    editor: true,
+    enabled: is2dScene,
+    run: () => void addFillLayer('shafts'),
+  },
+  'layers.moveSelection': {
+    label: 'Move selection to the active layer',
+    category: 'Edit',
+    editor: true,
+    enabled: () => is2dScene() && sceneStore.getState().selection.length > 0,
+    run: () => moveObjectsToLayer(sceneStore.getState().selection, activeLayerId()),
+  },
   'view.toggleGrid': {
     label: 'Show grid',
     category: 'View',
@@ -362,6 +486,13 @@ export const COMMANDS = {
     editor: true,
     enabled: viewportInFront,
     run: () => editor().setShowGrid(!editor().showGrid),
+  },
+  'view.playEffects': {
+    label: 'Play effects in the view',
+    category: 'View',
+    editor: true,
+    enabled: viewportInFront,
+    run: () => effectsPreview.getState().toggle(),
   },
   'view.toggleProjection': {
     label: 'Perspective or orthographic view',
@@ -468,6 +599,13 @@ export const COMMANDS = {
     enabled: () => play().status === 'playing' || play().status === 'paused',
     run: restartPlay,
   },
+  'play.frameTime': {
+    label: 'Frame time',
+    category: 'Play',
+    editor: true,
+    enabled: () => play().status === 'playing',
+    run: openFrameTime,
+  },
   'play.clearConsole': {
     label: 'Clear console',
     category: 'Play',
@@ -541,6 +679,13 @@ export const COMMANDS = {
     global: true,
     run: toggleControls,
   },
+  /** The project's sliders, floating over the world (shown with an empty state when there are none). */
+  'view.sliders': {
+    label: 'Sliders',
+    category: 'View',
+    editor: true,
+    run: () => void import('@/sliders/describe').then((m) => m.toggleSlidersPanel()),
+  },
   /** Opens the console without toggling (menus, status bar, "Show console" actions). */
   'panel.console.show': {
     label: 'Show console',
@@ -558,6 +703,11 @@ export const COMMANDS = {
     global: true,
     run: focusAgentInput,
   },
+
+  // --- World building (reusable objects, placing, arranging): world/commands.ts
+  ...WORLD_COMMANDS,
+  // --- Sound: sound/commands.ts
+  ...SOUND_COMMANDS,
 
   // --- Help
   'help.palette': {
@@ -598,6 +748,7 @@ const SCENE_COMMANDS = new Set<CommandId>([
   'view.frameSelection',
   'view.resetCamera',
   'view.toggleGrid',
+  'view.playEffects',
   'view.toggleProjection',
   'view.toggle2d',
   'view.zoomActualSize',

@@ -2,6 +2,7 @@ import { createSdkMcpServer, tool, type SdkMcpToolDefinition } from '@anthropic-
 import { z } from 'zod'
 import { EnvironmentSchema, Vec3Schema } from '../../shared/scene'
 import { MOOD_IDS } from '../../shared/look/patch'
+import { MOODS_2D } from '../../shared/layers2d/moods'
 import { QUALITY_LEVELS } from '../../shared/look/schema'
 import { ENTITY_PRESETS } from '../../shared/scene-ops'
 import { ACTION_ID_PATTERN, GAME_INPUT_LIMITS, KEY_CODE_PATTERN, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
@@ -14,7 +15,13 @@ import { rigTools } from './rig-tools'
 import { modelTools } from './model-tools'
 import { bakeTools } from './bake-tools'
 import { terrainTools } from './terrain-tools'
+import { effectTools } from './effect-tools'
+import { soundTools } from './sound-tools'
 import { characterTools } from './character-tools'
+import { worldTools } from './world-tools'
+import { surfaceTools } from './surface-tools'
+import { sliderTools } from './slider-tools'
+import { editorTools } from './editor-tools'
 
 const id = z.string().min(1).describe('Stable entity id, not its display name')
 const ids = z.array(id).describe('Entity ids; an empty list means no entities')
@@ -46,8 +53,8 @@ export const engineSchemas = {
   describe_scene: {},
   get_entities: { ids },
   create_entity: { preset: z.enum(ENTITY_PRESETS), name: z.string().min(1).optional(), parent,
-    transform: transform.optional(), components, select: z.boolean().optional() },
-  update_entity: { id, patch: z.object({ name: z.string().min(1).optional(), enabled: z.boolean().optional(), transform: transform.optional(), components }).strict(), parent },
+    transform: transform.optional(), components, select: z.boolean().optional(), layer: z.string().min(1).optional() },
+  update_entity: { id, patch: z.object({ name: z.string().min(1).optional(), enabled: z.boolean().optional(), transform: transform.optional(), components, layer: z.string().min(1).nullable().optional() }).strict(), parent },
   delete_entities: { ids },
   // Zod 4 partial() still applies inner defaults. Strip those defaults so a
   // background-only patch never resets the scene's ambient lighting.
@@ -55,13 +62,18 @@ export const engineSchemas = {
     background: EnvironmentSchema.shape.background.removeDefault().optional(),
     ambientColor: EnvironmentSchema.shape.ambientColor.removeDefault().optional(),
     ambientIntensity: EnvironmentSchema.shape.ambientIntensity.removeDefault().optional(),
-    mood: z.enum(MOOD_IDS.concat('none') as [string, ...string[]]).optional().describe('Sets sky, sun, fog, light and grade together; "none" = plain look'),
+    mood: z.enum(MOOD_IDS.concat('none', ...MOODS_2D.map((m) => m.id)) as [string, ...string[]]).optional().describe('Sets sky, sun, fog, light and grade together; "none" = plain look; 2d-*: 2D scenes'),
     timeOfDay: z.number().min(0).max(24).optional().describe('Hour; turns the sun'),
     sky: part, fog: part, look: part,
     quality: z.enum(QUALITY_LEVELS).nullable().optional(),
+    weather: part,
   }).strict() },
   select_entities: { ids, focus: z.boolean().optional().describe('Frame selection in the viewport') },
-  capture_viewport: { maxSize: z.number().int().positive().max(4096).optional().describe('Maximum screenshot dimension in pixels') },
+  capture_viewport: {
+    maxSize: z.number().int().positive().max(4096).optional().describe('Maximum screenshot dimension in pixels'),
+    view: z.object({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().optional() }).strict().optional()
+      .describe('Move the editor camera first (it stays): look at "at" from "from", or keep the direction at "distance" m (2D: half the height shown)'),
+  },
   check_game_code: {},
   list_behaviors: {},
   play_game: {
@@ -86,9 +98,9 @@ export const engineSchemas = {
 export async function engineToolCall<M extends EngineRpcMethod>(invoke: EngineInvoker, method: M, params: EngineRpcParams<M>) {
   try {
     const result = await invoke(method, params)
-    if (method === 'viewport.capture' || method === 'game.capture') {
-      const screenshot = result as { base64: string; mimeType: string }
-      return { content: [{ type: 'image' as const, data: screenshot.base64, mimeType: screenshot.mimeType }] }
+    if (method === 'viewport.capture' || method === 'game.capture' || method === 'editor.capture') {
+      const screenshot = result as { base64: string; mimeType: string; note?: string }
+      return { content: [{ type: 'image' as const, data: screenshot.base64, mimeType: screenshot.mimeType }, ...(screenshot.note ? [{ type: 'text' as const, text: screenshot.note }] : [])] }
     }
     return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
   } catch (error) {
@@ -101,8 +113,8 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
   return slimToolListing(createSdkMcpServer({ name: 'engine', version: '1.0.0', tools: [
     tool('describe_scene', 'Describe the live open scene: path, environment, compact entities and selection. Call before targeted edits.', engineSchemas.describe_scene, (p) => engineToolCall(invoke, 'scene.describe', p)),
     tool('get_entities', 'Get full entities by stable id including transform and all components; reports missing ids.', engineSchemas.get_entities, (p) => engineToolCall(invoke, 'scene.getEntities', p)),
-    tool('create_entity', `Create a live entity with undo support. Presets: ${ENTITY_PRESETS.join(', ')}. Transforms are local, meters, Y-up, right-handed, -Z forward, XYZ Euler degrees. Null parent is root; component overrides replace keys over the preset.`, engineSchemas.create_entity, (p) => engineToolCall(invoke, 'scene.createEntity', p)),
-    tool('update_entity', 'Update a live entity. Only supplied fields change. Transform merges by vector field; components merge by key, replacing entire supplied components, null deletes a key. Parent omitted preserves hierarchy; null reparents to root.', engineSchemas.update_entity, (p) => engineToolCall(invoke, 'scene.updateEntity', p)),
+    tool('create_entity', `Create a live entity with undo support. Presets: ${ENTITY_PRESETS.join(', ')}. Transforms are local, meters, Y-up, right-handed, -Z forward, XYZ Euler degrees. Null parent is root; component overrides replace keys over the preset. layer: 2D layer id.`, engineSchemas.create_entity, (p) => engineToolCall(invoke, 'scene.createEntity', p)),
+    tool('update_entity', 'Update a live entity. Only supplied fields change. Transform merges by vector field; components merge by key, replacing entire supplied components, null deletes a key. Parent omitted preserves hierarchy; null reparents to root. layer null: inherit.', engineSchemas.update_entity, (p) => engineToolCall(invoke, 'scene.updateEntity', p)),
     tool('delete_entities', 'Delete entities AND all descendants from the live scene. Undoable.', engineSchemas.delete_entities, (p) => engineToolCall(invoke, 'scene.deleteEntities', p)),
     tool('set_environment', 'Change the 3D look in one undoable step: mood first, then sky/fog/look fields merged over it (null removes; fields: engine_reference("look")), then timeOfDay. Colors hex. Omitted fields unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p)),
     tool('select_entities', 'Set editor selection by id; [] clears selection. Optionally focus the viewport on it.', engineSchemas.select_entities, (p) => engineToolCall(invoke, 'editor.select', p)),
@@ -121,7 +133,13 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
     ...modelTools(invoke),
     ...bakeTools(invoke),
     ...terrainTools(invoke),
+    ...effectTools(invoke),
+    ...soundTools(invoke),
     ...characterTools(invoke),
+    ...worldTools(invoke),
+    ...surfaceTools(invoke),
+    ...sliderTools(invoke),
+    ...editorTools(invoke),
     ...extra,
   ] }))
 }

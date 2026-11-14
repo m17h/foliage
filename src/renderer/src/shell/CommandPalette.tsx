@@ -8,16 +8,15 @@ import { useEffect, useMemo, useRef } from 'react'
 import { Command as CommandIcon, Plus } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { BUILTIN_COMPONENT_KEYS } from '@shared/scene'
-import type { EntityPreset } from '@shared/scene-ops'
 import { Dialog, DialogContent, SearchList, formatShortcut } from '@/components/ui'
 import type { SearchListItem } from '@/components/ui'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { BUILTIN_META, addComponent } from '@/panels/inspector/section-kit'
 import { allAddItems } from './add-items'
-import type { AddAction } from './add-items'
-import { addItemIcon, addPresetByHand, runAddAction, useSceneKind } from './AddMenu'
+import { addItemIcon, chooseAdd, useSceneKind } from './AddMenu'
 import { COMMANDS, canRun, getCommand, runCommand, type CommandCategory, type CommandId } from './commands'
 import { rankPalette, type PaletteEntry } from './palette'
+import { worldPaletteRows } from '@/world/palette'
 import { useShellStore } from './shell-store'
 
 /** Where each kind of command also lives, taught on every row. */
@@ -48,6 +47,7 @@ const KEYWORDS: Partial<Record<CommandId, string>> = {
   'tool.toggleSpace': 'world local space transform axes',
   'tool.toggleSnap': 'grid magnet',
   'play.toggle': 'run start test game',
+  'play.frameTime': 'fps frame rate performance speed slow lag stutter profiler cpu gpu draw calls',
   'file.reveal': 'explorer finder file manager',
   'file.import': 'bring in images models',
   'view.toggle2d': 'flat',
@@ -92,9 +92,11 @@ function useRows(open: boolean): Row[] {
           keywords: `add new create ${item.keywords}`,
           icon: addItemIcon(item.id),
           group: 'Add to the scene',
-          run: () => (item.preset ? addPresetByHand(item.id as EntityPreset) : runAddAction(item.id as AddAction)),
+          run: () => chooseAdd(item.id),
         })
       }
+      // Starter kit pieces and the project's reusable objects (world/palette.ts).
+      if (kind === '3d') rows.push(...worldPaletteRows())
       if (selection.length && components) {
         for (const key of BUILTIN_COMPONENT_KEYS) {
           if (components[key]) continue
@@ -119,7 +121,7 @@ function useRows(open: boolean): Row[] {
         id,
         label: command.label,
         where: WHERE[command.category],
-        keywords: KEYWORDS[id],
+        keywords: KEYWORDS[id] ?? (command as { keywords?: string }).keywords,
         shortcut: command.keys?.[0],
         group: GROUP_OF[command.category],
         run: command.run,

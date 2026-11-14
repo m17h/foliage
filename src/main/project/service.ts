@@ -23,7 +23,8 @@ import {
   type Result,
   type SceneReadResult,
 } from '@shared/project'
-import { ENGINE_GUIDE_FILE, buildEngineGuideFile } from '@shared/agent-guide'
+import { ENGINE_GUIDE_FILE } from '@shared/agent-guide'
+import { engineGuideFileText } from '../agent/guide-file'
 import { DEMOS_FOLDER, demoInfo, isDemoId, type DemoCopy, type DemoId } from '@shared/demos'
 import { LEGACY } from '@shared/naming'
 import { parseScene } from '@shared/scene'
@@ -227,7 +228,7 @@ export async function openProject(path: string): Promise<Result<ProjectInfo>> {
 
 /** Rewrites the project's copy of the engine reference when it differs from this engine version's. Never fails the open. */
 async function refreshEngineGuide(root: string): Promise<void> {
-  const text = buildEngineGuideFile()
+  const text = engineGuideFileText()
   const current = await readFile(join(root, ENGINE_GUIDE_FILE), 'utf8').catch(() => null)
   if (current !== text) await writeProjectFile(ENGINE_GUIDE_FILE, text)
 }

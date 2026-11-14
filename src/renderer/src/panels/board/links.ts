@@ -8,6 +8,7 @@ import { shellStore } from '@/shell/shell-store'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
+import { ENGINE_BEHAVIORS } from '@shared/animator/rpc'
 
 function findFile(nodes: readonly FileNode[], match: (path: string) => boolean): string | null {
   for (const node of nodes) {
@@ -64,7 +65,16 @@ export async function openLink(link: BoardLink): Promise<void> {
         return base === `${name}.ts` || base === `${name}.js`
       })
       if (path) await reveal(path)
-      else toast.warning(`No file for the behavior “${link.target}” was found`)
+      else if ((ENGINE_BEHAVIORS as readonly string[]).includes(link.target)) {
+        // An engine behavior has no file in the project: show the objects that use it.
+        const scene = sceneStore.getState()
+        const ids = scene.doc?.entities.filter((e) => (e.components.behaviors as Record<string, unknown> | undefined)?.[link.target]).map((e) => e.id) ?? []
+        if (ids.length) {
+          shellStore.getState().setScreen('world')
+          scene.select(ids)
+          requestAnimationFrame(() => getViewportHandle()?.focusSelection())
+        } else toast.info(`“${link.target}” comes with the engine`, { description: 'No object in the open scene uses it.' })
+      } else toast.warning(`No file for the behavior “${link.target}” was found`)
       return
     }
     case 'file':

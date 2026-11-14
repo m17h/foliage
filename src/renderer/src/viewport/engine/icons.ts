@@ -6,7 +6,7 @@
 import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace, type Texture } from 'three'
 import { THEME } from './constants'
 
-export type IconKind = 'camera' | 'directional' | 'point' | 'spot' | 'ambient' | 'empty'
+export type IconKind = 'camera' | 'directional' | 'point' | 'spot' | 'ambient' | 'empty' | 'effect' | 'sound'
 export type IconVariant = 'normal' | 'selected'
 
 interface Glyph {
@@ -57,6 +57,22 @@ const GLYPHS: Record<IconKind, Glyph> = {
       'M6.343 6.343h.01',
     ],
     circles: [[12, 12, 4]],
+  },
+  // Effects (particles): sparkles.
+  effect: {
+    paths: [
+      'M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z',
+      'M20 3v4',
+      'M22 5h-4',
+    ],
+  },
+  // Sounds: a speaker.
+  sound: {
+    paths: [
+      'M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z',
+      'M16 9a5 5 0 0 1 0 6',
+      'M19.364 18.364a9 9 0 0 0 0-12.728',
+    ],
   },
   empty: {
     paths: ['M12 3v6', 'M12 15v6', 'M3 12h6', 'M15 12h6'],

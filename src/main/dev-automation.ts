@@ -18,7 +18,8 @@
  *                      (an opaque window over the editor), uncover, wait, state, eval {code},
  *                      shot {code: name, ms?} (saves <shot>-<name>.png), key {key, modifiers?} or {text}
  *                      and click {x, y} (real input through Chromium),
- *                      or throttle {on};
+ *                      or throttle {on}, cpu {rate} (DevTools CPU throttling, game frames included)
+ *                      and gameEval {code} (JavaScript in the playing game's page);
  *                      made after the eval; results go into the eval JSON as "__engine",
  *                      images are saved as <shot>-<n>.jpg|png
  *   FOLIAGE_METRICS        when set, adds the app's processes and their CPU use (measured over
@@ -93,6 +94,28 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
       await settle()
       break
     }
+    // A real mouse drag (button held) from one point to another in steps, one per frame (sliders, gizmos).
+    case 'drag': {
+      // Points in window pixels, or fractions across an element: { selector, from: [fx, fy], to: [fx, fy] }.
+      const p = params as { from: [number, number]; to: [number, number]; steps?: number; selector?: string }
+      if (p.selector) {
+        const rect = await window.webContents.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(p.selector)})?.getBoundingClientRect(); return r ? [r.x, r.y, r.width, r.height] : null })()`, true) as [number, number, number, number] | null
+        if (!rect) throw new Error(`dev:drag: nothing matches ${p.selector}`)
+        p.from = [rect[0] + rect[2] * p.from[0], rect[1] + rect[3] * p.from[1]]
+        p.to = [rect[0] + rect[2] * p.to[0], rect[1] + rect[3] * p.to[1]]
+      }
+      const steps = Math.max(1, Math.min(240, p.steps ?? 30))
+      const at = (t: number) => ({ x: Math.round(p.from[0] + (p.to[0] - p.from[0]) * t), y: Math.round(p.from[1] + (p.to[1] - p.from[1]) * t) })
+      window.webContents.sendInputEvent({ type: 'mouseMove', ...at(0) })
+      window.webContents.sendInputEvent({ type: 'mouseDown', ...at(0), button: 'left', clickCount: 1 })
+      for (let i = 1; i <= steps; i++) {
+        await sleep(16)
+        window.webContents.sendInputEvent({ type: 'mouseMove', ...at(i / steps), modifiers: ['leftbuttondown'] })
+      }
+      window.webContents.sendInputEvent({ type: 'mouseUp', ...at(1), button: 'left', clickCount: 1 })
+      await settle()
+      break
+    }
     // Save a picture of the window mid-sequence as <shot>-<name>.png (several screens in one launch).
     case 'shot': {
       const shotPath = process.env.FOLIAGE_SHOT
@@ -106,6 +129,16 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
     case 'eval': return { value: await window.webContents.executeJavaScript(params?.code ?? 'null', true) as unknown }
     // Force throttling on or off (to show what a test sees without keep-running).
     case 'throttle': window.webContents.setBackgroundThrottling(params?.on !== false); await settle(); break
+    // Slow the CPU down (DevTools CPU throttling, `rate` x slower) for the editor and every game frame (benchmarks).
+    case 'cpu': return { rate: await throttleCpu(window, Number((params as { rate?: number } | undefined)?.rate ?? 1)) }
+    // A JavaScript CPU profile of the editor page ({ on: true } starts, { on: false, file } saves a .cpuprofile; game: true for the game page).
+    case 'cpuProfile': return await cpuProfile(window, params as { on?: boolean; file?: string; game?: boolean })
+    // Run JavaScript in the playing game's page (window.__game); its value is returned.
+    case 'gameEval': {
+      const frame = window.webContents.mainFrame.framesInSubtree.find((f) => f.url.startsWith('age-game:') && !f.url.includes('mode=inspect'))
+      if (!frame) return { error: 'no game frame' }
+      return { value: await frame.executeJavaScript(params?.code ?? 'null', true) as unknown }
+    }
     default: throw new Error('Unknown dev step "' + step + '".')
   }
   return {
@@ -114,6 +147,77 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
     visibility: await window.webContents.executeJavaScript('document.visibilityState', true).catch(() => 'unknown'),
     gameFrames: await Promise.all(window.webContents.mainFrame.framesInSubtree.filter((f) => f.url.startsWith('age-game:')).map((f) => f.executeJavaScript('[document.visibilityState, Math.round(performance.now())].join(" ")', true).catch((e: unknown) => String(e)))),
   }
+}
+
+let cpuRate = 1
+const throttledSessions = new Set<string>()
+
+/** DevTools CPU throttling for the window and every frame in its own process (game pages included, also ones that start later). */
+async function throttleCpu(window: BrowserWindow, rate: number): Promise<number> {
+  cpuRate = Math.max(1, Math.min(20, rate || 1))
+  const dbg = window.webContents.debugger
+  if (!dbg.isAttached()) {
+    dbg.attach('1.3')
+    dbg.on('message', (_event, method, params: { sessionId?: string; targetInfo?: { type?: string } }) => {
+      if (method !== 'Target.attachedToTarget' || !params.sessionId) return
+      const session = params.sessionId
+      throttledSessions.add(session)
+      void dbg.sendCommand('Emulation.setCPUThrottlingRate', { rate: cpuRate }, session).catch(() => undefined)
+      void dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, session).catch(() => undefined)
+    })
+    await dbg.sendCommand('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true })
+  }
+  await dbg.sendCommand('Emulation.setCPUThrottlingRate', { rate: cpuRate })
+  for (const session of throttledSessions) await dbg.sendCommand('Emulation.setCPUThrottlingRate', { rate: cpuRate }, session).catch(() => throttledSessions.delete(session))
+  return cpuRate
+}
+
+/** Session of the game page (an out-of-process frame), from auto-attach; undefined: the editor page. */
+async function gameSession(window: BrowserWindow): Promise<string | undefined> {
+  const dbg = window.webContents.debugger
+  if (!dbg.isAttached()) await throttleCpu(window, cpuRate)
+  const { targetInfos } = await dbg.sendCommand('Target.getTargets') as { targetInfos: { targetId: string; url: string; type: string }[] }
+  const game = targetInfos.find((t) => t.url.startsWith('age-game:') && !t.url.includes('mode=inspect'))
+  if (!game) return undefined
+  const { sessionId } = await dbg.sendCommand('Target.attachToTarget', { targetId: game.targetId, flatten: true }) as { sessionId: string }
+  return sessionId
+}
+
+const profiling = new Map<string, string | undefined>()
+
+async function cpuProfile(window: BrowserWindow, p: { on?: boolean; file?: string; game?: boolean; heap?: boolean } = {}): Promise<unknown> {
+  const dbg = window.webContents.debugger
+  if (!dbg.isAttached()) await throttleCpu(window, cpuRate)
+  const key = `${p.game ? 'game' : 'editor'}${p.heap ? '-heap' : ''}`
+  if (p.heap) {
+    // Allocations by function, collected garbage included (.heapprofile).
+    if (p.on !== false) {
+      const session = p.game ? await gameSession(window) : undefined
+      await dbg.sendCommand('HeapProfiler.enable', {}, session)
+      await dbg.sendCommand('HeapProfiler.startSampling', { samplingInterval: 8192, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true }, session)
+      profiling.set(key, session)
+      return { started: key }
+    }
+    const session = profiling.get(key)
+    profiling.delete(key)
+    const { profile } = await dbg.sendCommand('HeapProfiler.stopSampling', {}, session) as { profile: unknown }
+    if (p.file) await writeFile(p.file, JSON.stringify(profile))
+    return { saved: p.file ?? null }
+  }
+  if (p.on !== false) {
+    const session = p.game ? await gameSession(window) : undefined
+    // No separate target: the game page runs in the editor's process, profiled with it.
+    await dbg.sendCommand('Profiler.enable', {}, session)
+    await dbg.sendCommand('Profiler.setSamplingInterval', { interval: 200 }, session).catch(() => undefined)
+    await dbg.sendCommand('Profiler.start', {}, session)
+    profiling.set(key, session)
+    return { started: key }
+  }
+  const session = profiling.get(key)
+  profiling.delete(key)
+  const { profile } = await dbg.sendCommand('Profiler.stop', {}, session) as { profile: unknown }
+  if (p.file) await writeFile(p.file, JSON.stringify(profile))
+  return { saved: p.file ?? null }
 }
 
 /** Calls engine tools through the MCP server's own tools/call handler (SDK input validation included). */

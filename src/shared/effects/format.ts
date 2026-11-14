@@ -1,0 +1,445 @@
+/**
+ * Effect files (`*.effect.json`, format `foliage.effect`): fire, smoke,
+ * sparks, rain splashes, magic... A readable recipe a person or the AI can
+ * write: an effect is one or more emitters, each with a shape it spawns
+ * particles from, how many (a rate and bursts), how long they live, how they
+ * move (speed, forces), how they change over their life (size, color,
+ * opacity) and how they are drawn. The built-in library (`./library`) is
+ * written in exactly this format, so any built-in can be copied into a
+ * project and edited.
+ *
+ *   {
+ *     "format": "foliage.effect", "version": 1,
+ *     "name": "Campfire", "category": "fire", "color": "#ff7a1f",
+ *     "emitters": [{
+ *       "name": "flames", "shape": { "type": "disc", "radius": 0.25 },
+ *       "rate": 45, "lifetime": [0.5, 0.9], "speed": [0.6, 1.2],
+ *       "size": [0.35, 0.55], "sizeOverLife": [0.6, 1, 0.2],
+ *       "color": ["#fff2b0", "#ff8a2a", "#c2300a"], "opacity": [0, 1, 0],
+ *       "brightness": 4, "forces": { "gravity": -1.5, "turbulence": 0.6 },
+ *       "render": { "shape": "flame", "blend": "add" }
+ *     }],
+ *     "light": { "color": "#ff9440", "intensity": 6, "range": 7, "flicker": 0.35 }
+ *   }
+ *
+ * Numbers that vary per particle take a value or a `[min, max]` range.
+ * Curves over a particle's life take evenly spaced values (`[0, 1, 0]`: up
+ * then down) or `[time, value]` pairs. Colors over life take hex colors,
+ * evenly spaced, or `[time, "#hex"]` pairs. Units: meters, seconds,
+ * degrees. Y is up.
+ */
+import { z } from 'zod'
+import { formatField } from '../naming'
+
+export const EFFECT_FORMAT = 'foliage.effect'
+export const EFFECT_VERSION = 1
+export const EFFECT_FILE_SUFFIX = '.effect.json'
+/** Built-in effects are named `builtin:<id>` (see ./library). */
+export const BUILTIN_EFFECT_PREFIX = 'builtin:'
+
+export const EFFECT_CATEGORIES = ['fire', 'smoke', 'water', 'magic', 'nature', 'impacts', 'other'] as const
+export type EffectCategory = (typeof EFFECT_CATEGORIES)[number]
+
+export const EMITTER_SHAPES = ['point', 'sphere', 'box', 'cone', 'disc', 'circle', 'line'] as const
+export type EmitterShapeKind = (typeof EMITTER_SHAPES)[number]
+
+/** Particle pictures, all drawn by the engine (no image files). */
+export const PARTICLE_SHAPES = [
+  'soft', 'glow', 'spark', 'streak', 'smoke', 'flame', 'ring', 'star', 'leaf', 'drop', 'snow', 'bubble', 'confetti', 'square', 'heart', 'cross', 'petal', 'shard',
+] as const
+export type ParticleShape = (typeof PARTICLE_SHAPES)[number]
+
+export const BLEND_MODES = ['add', 'normal'] as const
+export type BlendMode = (typeof BLEND_MODES)[number]
+
+/**
+ * How a particle faces: `camera` (a billboard), `velocity` (stretched along
+ * its motion: rain, sparks), `ground` (lying flat: ripples, scorch marks),
+ * `upright` (turns only around the vertical: flames seen from above stay
+ * standing).
+ */
+export const PARTICLE_ALIGNS = ['camera', 'velocity', 'ground', 'upright'] as const
+export type ParticleAlign = (typeof PARTICLE_ALIGNS)[number]
+
+export const SPACES = ['world', 'local'] as const
+export const SUB_EVENTS = ['death', 'collide', 'birth'] as const
+export type SubEvent = (typeof SUB_EVENTS)[number]
+
+const HexColor = z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, 'Expected a hex color like "#aabbcc"')
+const finite = z.number()
+
+/** A value, or a [min, max] range picked per particle. */
+export const RangeSchema = z.union([finite, z.tuple([finite, finite])])
+export type Range = z.infer<typeof RangeSchema>
+
+/** A curve over life: evenly spaced values, or [time 0..1, value] pairs. */
+export const CurveSchema = z.union([
+  finite,
+  z.array(finite).min(1).max(32),
+  z.array(z.tuple([z.number().min(0).max(1), finite])).min(1).max(32),
+])
+export type Curve = z.infer<typeof CurveSchema>
+
+/** Colors over life: one color, evenly spaced colors, or [time 0..1, color] pairs. */
+export const GradientSchema = z.union([
+  HexColor,
+  z.array(HexColor).min(1).max(16),
+  z.array(z.tuple([z.number().min(0).max(1), HexColor])).min(1).max(16),
+])
+export type Gradient = z.infer<typeof GradientSchema>
+
+export const Vec3 = z.tuple([finite, finite, finite])
+
+export const EmitterShapeSchema = z.strictObject({
+  type: z.enum(EMITTER_SHAPES).default('point'),
+  /** sphere, cone, disc, circle: radius in meters. */
+  radius: z.number().min(0).max(1000).default(0.5),
+  /** box: full size; line: length along X (first value). */
+  size: Vec3.default([1, 1, 1]),
+  /** cone: half angle in degrees (0 a straight jet, 90 a half sphere). */
+  angle: z.number().min(0).max(180).default(25),
+  /** Spawn only on the surface (sphere shell, circle rim, box faces) instead of inside. */
+  surface: z.boolean().default(false),
+  /** Offset of the shape from the object, local meters. */
+  offset: Vec3.default([0, 0, 0]),
+})
+export type EmitterShape = z.infer<typeof EmitterShapeSchema>
+
+export const BurstSchema = z.strictObject({
+  /** Seconds into the effect's cycle. */
+  time: z.number().min(0).default(0),
+  count: z.number().int().min(1).max(5000),
+  /** Repeat this many times... */
+  cycles: z.number().int().min(1).max(100).default(1),
+  /** ...this many seconds apart. */
+  interval: z.number().min(0.01).max(60).default(0.1),
+  /** 0..1: chance that this burst happens each cycle. */
+  chance: z.number().min(0).max(1).default(1),
+})
+export type Burst = z.infer<typeof BurstSchema>
+
+export const TurbulenceSchema = z.union([
+  z.number().min(0).max(100),
+  z.strictObject({ strength: z.number().min(0).max(100).default(1), scale: z.number().min(0.01).max(100).default(1), speed: z.number().min(0).max(20).default(1) }),
+])
+
+export const ForcesSchema = z.strictObject({
+  /** Acceleration down (m/s²); negative floats up (hot air). 9.8 falls like a stone. */
+  gravity: finite.default(0),
+  /** Air resistance: how fast particles lose speed (per second). */
+  drag: z.number().min(0).max(100).default(0),
+  /** How much the scene's wind carries them (0 not at all, 1 like a leaf). */
+  wind: z.number().min(0).max(4).default(0),
+  /** Swirling noise (a number for strength, or { strength, scale, speed }). */
+  turbulence: TurbulenceSchema.default(0),
+  /** Pull toward a point (local to the object): positive pulls in, negative pushes out. */
+  attract: z.strictObject({ point: Vec3.default([0, 0, 0]), strength: finite.default(1) }).optional(),
+  /** Spin around the object's vertical axis, degrees per second (portals, whirls). */
+  orbit: finite.default(0),
+  /** Constant acceleration, m/s² (local axes when space is local). */
+  acceleration: Vec3.default([0, 0, 0]),
+})
+export type Forces = z.infer<typeof ForcesSchema>
+
+export const CollideSchema = z.strictObject({
+  /** 0 stops dead, 1 bounces back with all its speed. */
+  bounce: z.number().min(0).max(1).default(0.3),
+  /** Speed kept along the ground on a hit (0..1). */
+  friction: z.number().min(0).max(1).default(0.6),
+  /** Particles end when they touch the ground (rain drops). */
+  die: z.boolean().default(false),
+  /** Extra height above the ground that counts as touching it (meters). */
+  offset: z.number().min(-10).max(10).default(0),
+})
+
+export const TrailSchema = z.strictObject({
+  /** Seconds of motion the ribbon follows behind each particle. */
+  length: z.number().min(0.02).max(5).default(0.4),
+  /** Width at the particle (meters); it narrows to nothing at the tail. */
+  width: z.number().min(0.001).max(10).default(0.05),
+  /** Points per ribbon (more is smoother). */
+  points: z.number().int().min(3).max(24).default(10),
+  color: GradientSchema.optional(),
+})
+
+export const RenderSchema = z.strictObject({
+  shape: z.enum(PARTICLE_SHAPES).default('soft'),
+  /** `add` glows (fire, sparks, magic); `normal` covers (smoke, dust, leaves). */
+  blend: z.enum(BLEND_MODES).default('add'),
+  align: z.enum(PARTICLE_ALIGNS).default('camera'),
+  /** With align velocity: seconds of motion a particle stretches over (rain ~0.03). */
+  stretch: z.number().min(0).max(2).default(0.04),
+  /** Shaded by the scene's light (smoke and dust take the sun's and the sky's color). */
+  lit: z.boolean().default(false),
+  /** Fades out within this many meters of the ground instead of cutting into it. */
+  soft: z.number().min(0).max(20).default(0.25),
+  /** Flipbook speed for animated shapes (smoke, flame): plays this many times over a particle's life. */
+  frames: z.number().min(0).max(20).default(1),
+  /** Ribbons behind each particle. */
+  trail: TrailSchema.optional(),
+  /** Draw order among effects that overlap (higher is drawn later, on top). */
+  order: z.number().int().min(-100).max(100).default(0),
+})
+export type Render = z.infer<typeof RenderSchema>
+
+export const SubEmitterSchema = z.strictObject({
+  /** When: a particle dies, hits the ground, or is born. */
+  on: z.enum(SUB_EVENTS).default('death'),
+  /** Name of another emitter of this effect; it then only emits through this. */
+  emitter: z.string().min(1).max(60),
+  count: RangeSchema.default(10),
+  /** 0..1 chance per particle. */
+  chance: z.number().min(0).max(1).default(1),
+  /** Share of the particle's velocity the new particles start with. */
+  inherit: z.number().min(0).max(1).default(0),
+})
+
+export const EmitterSchema = z.strictObject({
+  name: z.string().min(1).max(60).default('main'),
+  shape: EmitterShapeSchema.default(EmitterShapeSchema.parse({})),
+  /** Particles per second while the effect plays. */
+  rate: z.number().min(0).max(20_000).default(10),
+  /** Extra particles per meter the object moves (trails behind moving things). */
+  ratePerMeter: z.number().min(0).max(1000).default(0),
+  bursts: z.array(BurstSchema).max(16).default([]),
+  /** Seconds into each cycle before this emitter starts. */
+  delay: z.number().min(0).max(600).default(0),
+  /** Seconds it emits in each cycle (omitted: the whole cycle). */
+  duration: z.number().min(0).max(600).optional(),
+  /** Most particles alive at once. */
+  max: z.number().int().min(1).max(20_000).default(500),
+  /** Seconds a particle lives. */
+  lifetime: RangeSchema.default([1, 1.5]),
+  /** Start speed along the emission direction (m/s). */
+  speed: RangeSchema.default([1, 2]),
+  /** Emission direction (local). Spheres emit outward; cones open around this direction. */
+  direction: Vec3.default([0, 1, 0]),
+  /** Random spread around the direction, degrees. */
+  spread: z.number().min(0).max(180).default(0),
+  /** Extra start velocity (m/s, local). */
+  velocity: Vec3.default([0, 0, 0]),
+  /** Share of the object's own velocity new particles take (0..1). */
+  inherit: z.number().min(0).max(1).default(0),
+  /** Start size (meters). */
+  size: RangeSchema.default([0.2, 0.3]),
+  /** Size multiplier over life. */
+  sizeOverLife: CurveSchema.default(1),
+  /** Width / height of a particle (1 square, 2 twice as wide). */
+  aspect: z.number().min(0.05).max(20).default(1),
+  /** Start rotation (degrees) and spin (degrees per second). */
+  rotation: RangeSchema.default([0, 360]),
+  spin: RangeSchema.default(0),
+  /** Color over life. */
+  color: GradientSchema.default('#ffffff'),
+  /** Each particle picks one of these colors (multiplied with the color over life): confetti, autumn leaves. */
+  palette: z.array(HexColor).min(1).max(16).optional(),
+  /** Randomly mixes each particle's color toward this one (0..1 of the way, per particle). */
+  colorVariation: z.strictObject({ color: HexColor, amount: z.number().min(0).max(1).default(1) }).optional(),
+  /** Opacity over life. */
+  opacity: CurveSchema.default([0, 1, 1, 0]),
+  /** Multiplies the color: above 1 glows through bloom (fire, magic). */
+  brightness: z.number().min(0).max(100).default(1),
+  /** Rapid on/off twinkle (0..1). */
+  flicker: z.number().min(0).max(1).default(0),
+  forces: ForcesSchema.default(ForcesSchema.parse({})),
+  /** Collide with the ground (terrain, or the floor under the effect). */
+  collide: CollideSchema.optional(),
+  /** `world`: particles stay where they were born when the object moves (smoke behind a torch); `local`: they move with it. */
+  space: z.enum(SPACES).default('world'),
+  render: RenderSchema.default(RenderSchema.parse({})),
+  subEmitters: z.array(SubEmitterSchema).max(6).default([]),
+})
+export type Emitter = z.infer<typeof EmitterSchema>
+export type EmitterInput = z.input<typeof EmitterSchema>
+
+export const EffectLightSchema = z.strictObject({
+  color: HexColor.default('#ffffff'),
+  /** Brightness (like a point light's intensity). */
+  intensity: z.number().min(0).max(1000).default(4),
+  /** Reach in meters. */
+  range: z.number().min(0.1).max(500).default(6),
+  /** 0 steady, 1 flickers strongly (fire). */
+  flicker: z.number().min(0).max(1).default(0),
+  /** Light follows how much the emitters emit: on for bursts (explosions flash then fade). */
+  followBursts: z.boolean().default(false),
+  /** Seconds the light takes to fade after a burst. */
+  fade: z.number().min(0.01).max(30).default(0.4),
+  offset: Vec3.default([0, 0.4, 0]),
+})
+export type EffectLight = z.infer<typeof EffectLightSchema>
+
+/** How the 2D pixel-art version differs (all optional): it always snaps to pixels and uses few colors. */
+export const PixelVariantSchema = z.strictObject({
+  /** Particle size multiplier in pixel art. */
+  size: z.number().min(0.05).max(20).default(1),
+  /** Colors per gradient in pixel art (the gradient's stops, at most this many). */
+  colors: z.number().int().min(2).max(8).default(4),
+  /** Pixels per meter of the art (omitted: the scene's camera, else 16). */
+  pixelsPerUnit: z.number().min(1).max(512).optional(),
+})
+
+/** Scenery an effect brings in 3D (generated): logs with coals, a ring of stones, a torch stick, a brazier. */
+export const EFFECT_PROPS = ['logs', 'stones', 'torch', 'brazier'] as const
+export type EffectProp = (typeof EFFECT_PROPS)[number]
+
+export const EffectFieldsSchema = z.strictObject({
+  name: z.string().min(1).max(80).default('Effect'),
+  description: z.string().max(400).default(''),
+  category: z.enum(EFFECT_CATEGORIES).default('other'),
+  /** Seconds of one cycle: bursts and delays count from its start. */
+  duration: z.number().min(0.05).max(600).default(2),
+  /** Plays again and again (fire, fountains) or once (explosions, hits). */
+  loop: z.boolean().default(true),
+  /** Starts as if it had been playing a while (fire is already burning). */
+  prewarm: z.boolean().default(false),
+  /** The effect's main color: choosing another color recolors the whole effect around it. */
+  color: HexColor.default('#ffffff'),
+  /** How big the effect is (meters across), for placing and previews. */
+  extent: z.number().min(0.05).max(1000).default(1.5),
+  emitters: z.array(EmitterSchema).min(1).max(12),
+  light: EffectLightSchema.optional(),
+  /** Scenery it comes with in 3D (the component's `props: false` hides it). */
+  props: z.array(z.enum(EFFECT_PROPS)).max(4).default([]),
+  /** The sound it carries (a built-in or project sound) in scenes with automatic sound; loops while it plays, one-shots when it starts. */
+  sound: z.string().min(1).max(500).optional(),
+  pixel: PixelVariantSchema.default(PixelVariantSchema.parse({})),
+})
+
+export const EffectDocSchema = EffectFieldsSchema.extend({
+  format: formatField(EFFECT_FORMAT),
+  version: z.literal(EFFECT_VERSION).default(EFFECT_VERSION),
+})
+export type EffectDoc = z.infer<typeof EffectDocSchema>
+export type EffectDocInput = z.input<typeof EffectDocSchema>
+
+// --- the effect component --------------------------------------------------------------
+
+export const EFFECT_STYLES = ['auto', 'smooth', 'pixel'] as const
+export type EffectStyle = (typeof EFFECT_STYLES)[number]
+
+/**
+ * The `effect` component: plays an effect file or a built-in at the object.
+ * Only `effect` is needed; the rest scale and recolor it.
+ */
+export const EffectComponentSchema = z.object({
+  /** `builtin:<id>` or a project `*.effect.json` path. */
+  effect: z.string().min(1).max(500).default('builtin:campfire'),
+  /** Starts when the scene starts (the editor plays it while the object is selected). */
+  autoplay: z.boolean().default(true),
+  /** Overrides the effect's own looping (omitted: as the effect says). */
+  loop: z.boolean().optional(),
+  /** How many particles (multiplies every rate and burst). */
+  amount: z.number().min(0).max(10).default(1),
+  /** Size multiplier (particles, shapes and speeds together). */
+  size: z.number().min(0.01).max(100).default(1),
+  /** Time multiplier (2 plays twice as fast). */
+  speed: z.number().min(0).max(10).default(1),
+  /** Recolors the whole effect around this color (omitted: its own colors). */
+  color: HexColor.optional(),
+  /** Its light (if the effect has one). */
+  light: z.boolean().default(true),
+  /** The scenery it comes with in 3D (a campfire's logs and stones). */
+  props: z.boolean().default(true),
+  /** `auto` draws pixel art in 2D scenes and smooth particles in 3D. */
+  style: z.enum(EFFECT_STYLES).default('auto'),
+  /** Bone of the object's model to follow (e.g. "hand_r"): the effect moves with it. */
+  bone: z.string().min(1).max(100).optional(),
+  /** Fixed random seed: the effect plays the same way every time. */
+  seed: z.number().int().min(0).max(2 ** 31 - 1).optional(),
+  /** The sound it carries: omitted, the effect's own (scenes with automatic sound); `false` silent; a sound ("builtin:fire", a .sound.json or audio file) instead. */
+  sound: z.union([z.boolean(), z.string().min(1).max(500)]).optional(),
+  /** Volume of the sound it carries (0..2, omitted: 1). */
+  soundVolume: z.number().min(0).max(2).optional(),
+})
+export type EffectComponent = z.infer<typeof EffectComponentSchema>
+
+// --- parsing -----------------------------------------------------------------------------
+
+export type EffectParseResult = { ok: true; doc: EffectDoc; warnings: string[] } | { ok: false; error: string }
+
+function issues(error: z.ZodError): string {
+  return error.issues
+    .slice(0, 6)
+    .map((issue) => {
+      const path = issue.path.length ? issue.path.join('.') : '(root)'
+      let message = issue.message
+      if (issue.code === 'unrecognized_keys') message = `unknown field${issue.keys.length > 1 ? 's' : ''} ${issue.keys.join(', ')}`
+      return `${path}: ${message}`
+    })
+    .join('\n')
+}
+
+/** Checks what the schema cannot: sub-emitter names, loops of sub-emitters. */
+function integrity(doc: EffectDoc): { error: string | null; warnings: string[] } {
+  const names = new Set<string>()
+  const warnings: string[] = []
+  for (const e of doc.emitters) {
+    if (names.has(e.name)) return { error: `emitters: two emitters are named "${e.name}"; names must differ.`, warnings }
+    names.add(e.name)
+  }
+  for (const e of doc.emitters) {
+    for (const sub of e.subEmitters) {
+      if (!names.has(sub.emitter)) return { error: `emitters.${e.name}.subEmitters: no emitter is named "${sub.emitter}". Emitters: ${[...names].join(', ')}.`, warnings }
+      if (sub.emitter === e.name) return { error: `emitters.${e.name}.subEmitters: an emitter cannot trigger itself.`, warnings }
+    }
+  }
+  // A chain of sub-emitters must end (rocket -> burst -> glitter, never back).
+  const subsOf = new Map(doc.emitters.map((e) => [e.name, e.subEmitters.map((s) => s.emitter)]))
+  const visit = (name: string, path: string[]): string | null => {
+    if (path.includes(name)) return `emitters: sub-emitters loop (${[...path, name].join(' -> ')}).`
+    for (const next of subsOf.get(name) ?? []) {
+      const found = visit(next, [...path, name])
+      if (found) return found
+    }
+    return null
+  }
+  for (const e of doc.emitters) {
+    const loop = visit(e.name, [])
+    if (loop) return { error: loop, warnings }
+  }
+  const triggered = new Set(doc.emitters.flatMap((e) => e.subEmitters.map((s) => s.emitter)))
+  if (doc.emitters.every((e) => triggered.has(e.name))) return { error: 'emitters: every emitter is a sub-emitter, so nothing starts the effect.', warnings }
+  for (const e of doc.emitters) {
+    if (!triggered.has(e.name) && e.rate === 0 && e.bursts.length === 0 && e.ratePerMeter === 0) warnings.push(`Emitter "${e.name}" has no rate, ratePerMeter or bursts, so it never emits.`)
+    const life = Array.isArray(e.lifetime) ? Math.max(...e.lifetime) : e.lifetime
+    if (life <= 0) return { error: `emitters.${e.name}.lifetime: particles must live longer than 0 seconds.`, warnings }
+  }
+  return { error: null, warnings }
+}
+
+/** Validates an already parsed value as an effect. Errors name the field and what is allowed. */
+export function validateEffect(value: unknown): EffectParseResult {
+  const parsed = EffectDocSchema.safeParse(value)
+  if (!parsed.success) return { ok: false, error: issues(parsed.error) }
+  const { error, warnings } = integrity(parsed.data)
+  if (error) return { ok: false, error }
+  return { ok: true, doc: parsed.data, warnings }
+}
+
+/** Parses effect file text. Never throws. */
+export function parseEffect(text: string): EffectParseResult {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch (err) {
+    return { ok: false, error: `Invalid JSON: ${(err as Error).message}` }
+  }
+  return validateEffect(raw)
+}
+
+export function isEffectPath(path: string): boolean {
+  return path.toLowerCase().endsWith(EFFECT_FILE_SUFFIX)
+}
+
+export function isBuiltinEffect(ref: string): boolean {
+  return ref.startsWith(BUILTIN_EFFECT_PREFIX)
+}
+
+/** The value or the middle of a range. */
+export function rangeMid(range: Range): number {
+  return typeof range === 'number' ? range : (range[0] + range[1]) / 2
+}
+
+export function rangeMax(range: Range): number {
+  return typeof range === 'number' ? range : Math.max(range[0], range[1])
+}

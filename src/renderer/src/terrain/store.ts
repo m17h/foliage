@@ -22,6 +22,7 @@ import { bridge } from '@/lib/bridge'
 import { projectFileUrl } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
 import { sceneStore, selectCanRedo, selectCanUndo } from '@/store/scene'
+import { installGroundMaker } from './ground-maker'
 
 export interface OpenTerrain {
   path: string
@@ -77,18 +78,19 @@ async function readBytes(path: string): Promise<Uint8Array | null> {
 
 // --- files we wrote ourselves (the watcher reports them back) -------------------------------
 
-const ownWrites = new Map<string, number>()
-function noteOwnWrite(path: string): void {
-  ownWrites.set(path, Date.now() + 5000)
+// Recognised by content, not by time: what we last wrote to each path (length and FNV-1a hash), so the
+// echo of our own save is skipped whenever it arrives and anyone else's change is read at once.
+const ownWrites = new Map<string, string>()
+function fingerprint(bytes: Uint8Array): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i]!, 0x01000193)
+  return `${bytes.length}:${(h >>> 0).toString(36)}`
 }
-function isOwnWrite(path: string): boolean {
-  const until = ownWrites.get(path)
-  if (until === undefined) return false
-  if (Date.now() > until) {
-    ownWrites.delete(path)
-    return false
-  }
-  return true
+function noteOwnWrite(path: string, bytes: Uint8Array): void {
+  ownWrites.set(path, fingerprint(bytes))
+}
+function isOwnWrite(path: string, bytes: Uint8Array | null): boolean {
+  return bytes !== null && ownWrites.get(path) === fingerprint(bytes)
 }
 
 /** Writes project files through the main process (atomically: temp file + rename). */
@@ -100,12 +102,12 @@ export interface TerrainWriter {
 
 const bridgeWriter: TerrainWriter = {
   async text(path, text) {
-    noteOwnWrite(path)
+    noteOwnWrite(path, new TextEncoder().encode(text))
     const result = await bridge.invoke('project:writeFile', path, text)
     if (!result.ok) throw new Error(result.error)
   },
   async base64(path, base64) {
-    noteOwnWrite(path)
+    noteOwnWrite(path, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)))
     const result = await bridge.invoke('project:writeBytes', path, base64)
     if (!result.ok) throw new Error(result.error)
   },
@@ -431,8 +433,40 @@ export function terrainRedo(): boolean {
 }
 
 /**
+ * Changes a terrain's description without an undo step of its own: for
+ * sliders, which keep their own steps in the world's history (see
+ * `registerWorldHistory`). False when the terrain is not open.
+ */
+export function setTerrainDocQuietly(path: string, doc: TerrainDoc): boolean {
+  const terrain = getTerrain(path)
+  if (!terrain) return false
+  if (terrain.doc !== doc) {
+    setDoc(terrain, doc)
+    markUnsaved(path)
+  }
+  return true
+}
+
+/** The terrain store's history length (sliders record it with their steps). */
+export function terrainSteps(): number {
+  return terrainStore.getState().past.length
+}
+
+/** Another history sharing the world's Ctrl+Z (sliders): its steps record the scene's and terrain's lengths when made. */
+export interface WorldHistory {
+  lastUndo(): { label: string; sceneSteps: number; terrainSteps: number } | null
+  nextRedo(): { label: string; sceneSteps: number; terrainSteps: number } | null
+  undo(): void
+  redo(): void
+}
+let otherHistory: WorldHistory | null = null
+export function registerWorldHistory(history: WorldHistory | null): void {
+  otherHistory = history
+}
+
+/**
  * Undo / redo for the world screen: the last change, whether a terrain
- * stroke or a scene edit.
+ * stroke, a slider or a scene edit.
  */
 export function worldUndoTarget(): { canUndo: boolean; canRedo: boolean; undo(): void; redo(): void; undoLabel: string | null; redoLabel: string | null } {
   const scene = sceneStore.getState()
@@ -441,17 +475,25 @@ export function worldUndoTarget(): { canUndo: boolean; canRedo: boolean; undo():
   const nextTerrain = future[future.length - 1]
   const terrainFirstUndo = !!lastTerrain && lastTerrain.sceneSteps >= scene.past.length
   const terrainFirstRedo = !!nextTerrain && nextTerrain.sceneSteps <= scene.past.length && (nextTerrain.sceneSteps === scene.past.length || !selectCanRedo(scene))
+  // A slider step made after the last scene and terrain steps goes first (and is redone first when nothing came between).
+  const other = otherHistory
+  const lastOther = other?.lastUndo() ?? null
+  const nextOther = other?.nextRedo() ?? null
+  const otherFirstUndo = !!lastOther && lastOther.sceneSteps >= scene.past.length && lastOther.terrainSteps >= past.length
+  const otherFirstRedo = !!nextOther && nextOther.sceneSteps === scene.past.length && nextOther.terrainSteps === past.length
   return {
-    canUndo: selectCanUndo(scene) || !!lastTerrain,
-    canRedo: selectCanRedo(scene) || !!nextTerrain,
-    undoLabel: terrainFirstUndo ? lastTerrain!.label : (scene.past[scene.past.length - 1]?.label ?? lastTerrain?.label ?? null),
-    redoLabel: terrainFirstRedo ? nextTerrain!.label : (scene.future[scene.future.length - 1]?.label ?? nextTerrain?.label ?? null),
+    canUndo: selectCanUndo(scene) || !!lastTerrain || !!lastOther,
+    canRedo: selectCanRedo(scene) || !!nextTerrain || otherFirstRedo,
+    undoLabel: otherFirstUndo ? lastOther!.label : terrainFirstUndo ? lastTerrain!.label : (scene.past[scene.past.length - 1]?.label ?? lastTerrain?.label ?? lastOther?.label ?? null),
+    redoLabel: otherFirstRedo ? nextOther!.label : terrainFirstRedo ? nextTerrain!.label : (scene.future[scene.future.length - 1]?.label ?? nextTerrain?.label ?? null),
     undo: () => {
-      if (terrainFirstUndo || !selectCanUndo(scene)) terrainUndo()
+      if (otherFirstUndo || (!selectCanUndo(scene) && !lastTerrain)) other?.undo()
+      else if (terrainFirstUndo || !selectCanUndo(scene)) terrainUndo()
       else scene.undo()
     },
     redo: () => {
-      if (terrainFirstRedo || !selectCanRedo(scene)) terrainRedo()
+      if (otherFirstRedo) other?.redo()
+      else if (terrainFirstRedo || !selectCanRedo(scene)) terrainRedo()
       else scene.redo()
     },
   }
@@ -461,11 +503,13 @@ export function worldUndoTarget(): { canUndo: boolean; canRedo: boolean; undo():
 
 /** A project file changed on disk (not by us): reload the part of a terrain it holds. */
 async function fileChanged(path: string, kind: 'added' | 'changed' | 'removed'): Promise<void> {
-  if (isOwnWrite(path)) return
+  const read = kind === 'removed' ? null : await readBytes(path)
+  if (isOwnWrite(path, read)) return
+  if (kind === 'removed') ownWrites.delete(path)
   const terrains = terrainStore.getState().terrains
   if (isTerrainPath(path) && terrains[path]) {
     if (kind === 'removed') return
-    const raw = await readBytes(path)
+    const raw = read
     const parsed = raw ? parseTerrainDoc(new TextDecoder().decode(raw)) : null
     if (!parsed?.ok) return
     const terrain = terrains[path]!
@@ -486,7 +530,7 @@ async function fileChanged(path: string, kind: 'added' | 'changed' | 'removed'):
   for (const terrain of Object.values(terrains)) {
     const tile = parseTilePath(terrain.path, path)
     if (!tile) continue
-    const bytes = kind === 'removed' ? null : await readBytes(path)
+    const bytes = read
     try {
       if (bytes) {
         decodeTile(terrain.data, tile.kind, tile.tx, tile.tz, bytes)
@@ -510,6 +554,8 @@ async function fileChanged(path: string, kind: 'added' | 'changed' | 'removed'):
 }
 
 export function startTerrainSync(): () => void {
+  // Ground textures are made in a worker (ground-maker.ts).
+  installGroundMaker()
   void import('./dev').then((m) => m.installTerrainDevHooks())
   const reset = () => {
     for (const timer of [...timers.values(), ...packTimers.values()]) clearTimeout(timer)

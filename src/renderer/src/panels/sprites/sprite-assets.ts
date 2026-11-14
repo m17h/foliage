@@ -24,6 +24,7 @@ import { thumbnailDecodeSize } from './sheet-geometry'
 import { basename, normalizePath, resolveFrom } from './sheet-model'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { isRigPath } from '@shared/rig/format'
+import { builtinSpriteSheet, isBuiltinSprite } from '@shared/character2d/placeholder'
 import { composeForEditor } from '@/lib/rig-source'
 
 // --- file versions -----------------------------------------------------------------
@@ -219,6 +220,19 @@ export interface LoadedImage {
 
 const imageCache = new Lru<Promise<LoadedImage>>(24)
 
+const builtinBitmaps = new Map<string, Promise<ImageBitmap>>()
+/** The image of a built-in sprite (`builtin:sprout`), decoded once. */
+export function builtinBitmap(path: string): Promise<ImageBitmap> {
+  let bitmap = builtinBitmaps.get(path)
+  if (!bitmap) {
+    const built = builtinSpriteSheet(path)
+    if (!built) return Promise.reject(new Error(`"${path}" is not a built-in sprite.`))
+    bitmap = createImageBitmap(new ImageData(new Uint8ClampedArray(built.image.data), built.image.width, built.image.height))
+    builtinBitmaps.set(path, bitmap)
+  }
+  return bitmap
+}
+
 /** The full image, decoded off the main thread. Rejects with `MissingFileError` when it does not exist. */
 export function loadImage(path: string, version: string): Promise<LoadedImage> {
   const key = `${keyOf(path)}|${version}`
@@ -311,6 +325,17 @@ export function useSpriteSource(path: string): SpriteSource {
       return
     }
     const isSheet = isSpriteSheetPath(normalized)
+    if (isBuiltinSprite(normalized)) {
+      // The engine's own character, drawn by code (shared/character2d/placeholder).
+      const built = builtinSpriteSheet(normalized)!
+      void builtinBitmap(normalized).then((bitmap) => {
+        const sheet = SpriteSheetSchema.parse(built.sheet)
+        done({ status: 'ready', path: normalized, kind: 'sheet', sheet, imagePath: normalized, image: { bitmap, width: bitmap.width, height: bitmap.height }, frames: sheetFrames(sheet, bitmap.width, bitmap.height) })
+      })
+      return () => {
+        live = false
+      }
+    }
     if (isRigPath(normalized)) {
       // A layered character: composed into a sheet in memory.
       composeForEditor(normalized, sheetVersion).then(

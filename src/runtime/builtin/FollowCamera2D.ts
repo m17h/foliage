@@ -1,0 +1,172 @@
+import * as THREE from 'three'
+import { defineBehavior } from 'engine'
+
+/**
+ * A 2D camera that follows the player smoothly: it looks ahead the way they
+ * run, ignores small hops (a vertical dead zone), can keep the view inside
+ * the level's edges whatever the window size, and moves in whole screen
+ * pixels so pixel art never shimmers. Put it on the object with the camera.
+ * "Follow" on Automatic finds the player character.
+ *
+ * Shake the screen from anywhere: `game.events.emit('camera-shake', {
+ * strength: 0.3, seconds: 0.4 })`, or `entity.get(FollowCamera2D).shake()`.
+ *
+ * This file comes with the engine. To change how it works, copy it into the
+ * project's behaviors/ folder (the copy replaces the engine's everywhere).
+ */
+
+/** Camera center along one axis that keeps a view reaching `half` to each side inside [min, max]. A level smaller than the view is centered. */
+export function clampView(center: number, half: number, min: number, max: number): number {
+  if (max - min <= 2 * half) return (min + max) / 2
+  return THREE.MathUtils.clamp(center, min + half, max - half)
+}
+
+/** Half the visible width and height in world units at `distance` from the camera. */
+export function viewHalfSize(camera: THREE.Camera, distance: number, target = new THREE.Vector2()): THREE.Vector2 {
+  if (camera instanceof THREE.OrthographicCamera) return target.set((camera.right - camera.left) / 2 / camera.zoom, (camera.top - camera.bottom) / 2 / camera.zoom)
+  if (camera instanceof THREE.PerspectiveCamera) {
+    const half = (Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.abs(distance)) / camera.zoom
+    return target.set(half * camera.aspect, half)
+  }
+  return target.set(0, 0)
+}
+
+export default defineBehavior({
+  name: 'FollowCamera2D',
+  description: 'Follows the player smoothly, looking ahead where they run. Pixel art stays crisp while it moves.',
+  params: {
+    target: { type: 'entity', label: 'Follow', description: 'Who the camera follows (empty: the player character).', auto: { behaviors: ['PlatformerCharacter', 'TopDownCharacter'], tag: 'player' } },
+    smoothing: { type: 'number', default: 6, min: 1, max: 30, step: 0.5, label: 'Follow sharpness', description: 'Higher follows tightly; lower lags behind smoothly.' },
+    lookAhead: { type: 'number', default: 2.5, min: 0, max: 10, step: 0.1, unit: 'm', label: 'Look ahead', description: 'How far ahead of a running player the camera aims.' },
+    offset: { type: 'vec3', default: [0, 1, 0], label: 'Aim', description: 'Where the camera aims relative to the player’s feet (meters; Z is ignored).', group: 'More' },
+    lookAheadSmoothing: { type: 'number', default: 2, min: 0.5, max: 10, step: 0.1, label: 'Look-ahead sharpness', description: 'How quickly the look-ahead swings around when the player turns.', group: 'More' },
+    deadZone: { type: 'number', default: 1, min: 0, max: 6, step: 0.1, unit: 'm', label: 'Dead zone', description: 'The camera does not move up or down (and seen from above, sideways) while the player stays this close to its aim, so hops don’t shake the view.', group: 'More' },
+    pixelSnap: { type: 'boolean', default: true, label: 'Move in whole pixels', description: 'Keeps pixel art from shimmering while the camera moves.', group: 'More' },
+    useBounds: { type: 'boolean', default: false, label: 'Stay inside the level', group: 'Level edges', description: 'Keeps the whole view inside the edges below, so nothing past the level shows, whatever the window size. A level smaller than the view is centered.' },
+    minX: { type: 'number', default: -50, min: -10000, max: 10000, step: 0.5, unit: 'm', label: 'Left edge', group: 'Level edges' },
+    maxX: { type: 'number', default: 50, min: -10000, max: 10000, step: 0.5, unit: 'm', label: 'Right edge', group: 'Level edges' },
+    minY: { type: 'number', default: -10, min: -10000, max: 10000, step: 0.5, unit: 'm', label: 'Bottom edge', group: 'Level edges' },
+    maxY: { type: 'number', default: 30, min: -10000, max: 10000, step: 0.5, unit: 'm', label: 'Top edge', group: 'Level edges' },
+  },
+
+  setup({ entity, params, game }) {
+    const goal = new THREE.Vector3()
+    const half = new THREE.Vector2()
+    const eye = new THREE.Vector3()
+    const buffer = new THREE.Vector2()
+    /** Where the camera is before snapping and shaking (smoothing works on this). */
+    const smooth = new THREE.Vector2()
+    let ahead = 0 // look-ahead in meters, + is right
+    let aheadY = 0 // seen from above: up and down too
+    let aimX = 0
+    let aimY = 0
+    let lastX = 0
+    let lastY = 0
+    let shakeLeft = 0
+    let shakeTime = 0
+    let shakeStrength = 0
+    const target = () => params.target ?? game.findByBehavior('PlatformerCharacter')[0] ?? game.findByBehavior('TopDownCharacter')[0] ?? game.findByTag('player')[0] ?? null
+    /** Seen from above (nothing falls): look ahead and keep a dead zone both ways. */
+    const fromAbove = () => game.physics.gravity.lengthSq() < 1e-6
+
+    /** Size of one screen pixel in world units (0 when unknown). */
+    const pixel = () => {
+      const camera = entity.camera ?? game.camera
+      if (!(camera instanceof THREE.OrthographicCamera)) return 0
+      const size = game.renderer?.getDrawingBufferSize?.(buffer)
+      if (!size || !(size.y > 0)) return 0
+      return (camera.top - camera.bottom) / camera.zoom / size.y
+    }
+
+    /** Moves the camera to (x, y): inside the level edges when asked, shaken, in whole pixels. */
+    const place = (x: number, y: number, dt: number) => {
+      if (params.useBounds) {
+        // Measured every frame: the window (and with pixel-perfect cameras the zoom) can change any time.
+        viewHalfSize(entity.camera ?? game.camera, entity.getWorldPosition(eye).z, half)
+        x = clampView(x, half.x, params.minX, params.maxX)
+        y = clampView(y, half.y, params.minY, params.maxY)
+      }
+      smooth.set(x, y)
+      if (shakeLeft > 0) {
+        shakeLeft = Math.max(0, shakeLeft - dt)
+        shakeTime += dt
+        const fade = shakeLeft / Math.max(1e-3, shakeTime + shakeLeft)
+        x += Math.sin(shakeTime * 71) * shakeStrength * fade
+        y += Math.cos(shakeTime * 57) * shakeStrength * fade
+      }
+      const step = params.pixelSnap ? pixel() : 0
+      entity.position.x = step > 0 ? Math.round(x / step) * step : x
+      entity.position.y = step > 0 ? Math.round(y / step) * step : y
+    }
+
+    const shake = (strength = 0.25, seconds = 0.35) => {
+      shakeStrength = Math.max(shakeLeft > 0 ? shakeStrength : 0, strength)
+      shakeLeft = Math.max(shakeLeft, seconds)
+      shakeTime = 0
+    }
+    game.events.on('camera-shake', (payload: { strength?: number; seconds?: number } | undefined) => shake(payload?.strength, payload?.seconds))
+
+    return {
+      /** Shakes the view: `strength` in meters, for `seconds`. */
+      shake,
+      /** Jumps straight to the player (after a respawn or a door). */
+      snap() {
+        const t = target()
+        if (!t) return
+        t.getWorldPosition(goal).add(params.offset)
+        aimX = goal.x
+        aimY = goal.y
+        lastX = goal.x
+        lastY = goal.y
+        ahead = 0
+        aheadY = 0
+        place(goal.x, goal.y, 0)
+      },
+
+      start() {
+        const t = target()
+        if (!t) return console.warn('FollowCamera2D: choose who to follow in "Follow" (or give the player the "player" tag).')
+        t.getWorldPosition(goal).add(params.offset)
+        aimX = goal.x
+        aimY = goal.y
+        lastX = goal.x
+        lastY = goal.y
+        place(goal.x, goal.y, 0)
+      },
+
+      lateUpdate(dt) {
+        const t = target()
+        if (!t || dt <= 0) return
+        t.getWorldPosition(goal).add(params.offset)
+        const vx = (goal.x - lastX) / dt
+        const vy = (goal.y - lastY) / dt
+        lastX = goal.x
+        lastY = goal.y
+        const blendAhead = 1 - Math.exp(-params.lookAheadSmoothing * dt)
+        const blend = 1 - Math.exp(-params.smoothing * dt)
+        if (fromAbove()) {
+          // Seen from above: look ahead the way it walks, and a dead zone around the aim both ways.
+          const speed = Math.hypot(vx, vy)
+          const wantX = speed > 0.5 ? (vx / speed) * params.lookAhead * 0.6 : 0
+          const wantY = speed > 0.5 ? (vy / speed) * params.lookAhead * 0.6 : 0
+          ahead += (wantX - ahead) * blendAhead
+          aheadY += (wantY - aheadY) * blendAhead
+          if (goal.x > aimX + params.deadZone) aimX = goal.x - params.deadZone
+          else if (goal.x < aimX - params.deadZone) aimX = goal.x + params.deadZone
+          if (goal.y > aimY + params.deadZone) aimY = goal.y - params.deadZone
+          else if (goal.y < aimY - params.deadZone) aimY = goal.y + params.deadZone
+          place(smooth.x + (aimX + ahead - smooth.x) * blend, smooth.y + (aimY + aheadY - smooth.y) * blend, dt)
+          return
+        }
+        // Side view: look ahead the way it faces while it moves.
+        const facing = t.sprite?.flipX ? -1 : 1
+        const wantedAhead = Math.abs(vx) > 0.5 ? Math.sign(vx) * params.lookAhead : facing * params.lookAhead * 0.5
+        ahead += (wantedAhead - ahead) * blendAhead
+        // Only follow vertically once the player leaves the dead zone.
+        if (goal.y > aimY + params.deadZone) aimY = goal.y - params.deadZone
+        else if (goal.y < aimY - params.deadZone) aimY = goal.y + params.deadZone
+        place(smooth.x + (goal.x + ahead - smooth.x) * blend, smooth.y + (aimY - smooth.y) * blend, dt)
+      },
+    }
+  },
+})

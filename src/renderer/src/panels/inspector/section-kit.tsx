@@ -132,13 +132,15 @@ export function changed(key: BuiltinComponentKey, comps: readonly object[], fiel
 }
 
 export function setField<K extends BuiltinComponentKey, F extends string, V>(key: K, field: F): Apply<V> {
-  return (entity: Entity, value: V) => {
+  const apply = (entity: Entity, value: V) => {
     const current = entity.components[key] as Record<string, unknown> | undefined
     if (!current || current[field] === value) return null
     const next = sanitize(key, { ...current, [field]: value })
     if (!next || next[field] === current[field]) return null
     return { components: { [key]: next } }
   }
+  // Says what it writes, so the field offers "Make a slider for this" (sliders/MakeSlider.tsx).
+  return Object.assign(apply, { sliderField: { component: key, field } })
 }
 
 export function ComponentSectionShell({

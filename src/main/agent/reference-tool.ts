@@ -14,10 +14,12 @@ import { pixelCraftSchemas } from '../../shared/pixel/craft-schema'
 import { partInput, rigEditInput } from '../../shared/rig/tool-schemas'
 import { referenceText } from './compact-tools'
 import { terrainReference } from './terrain-tools'
+import { materialsReference } from './surface-tools'
 import { boardEditInput } from './board-tools'
 import { bakeSettingsInput } from './bake-tools'
 import { PIXEL_ANIMATE_NOTES, PIXEL_GENERATE_NOTES, PIXEL_SCRIPT_API } from './pixel-tools'
 import { MOTION_INFO } from '../../shared/rig/motions'
+import { SLIDERS_REFERENCE } from '../../shared/sliders/reference'
 
 /** Tool topics: name -> text (built on first use). */
 const TOOL_TOPICS: Record<string, () => string> = {
@@ -31,6 +33,8 @@ const TOOL_TOPICS: Record<string, () => string> = {
 Starter motions (fitted to the character): ${Object.entries(MOTION_INFO).map(([name, info]) => `${name} (${info})`).join('; ')}`,
   'board-edit': () => referenceText('Board edit (edit_board edit, create_board edit)', boardEditInput),
   terrain: () => terrainReference(),
+  materials: () => materialsReference(),
+  sliders: () => SLIDERS_REFERENCE,
   'bake-settings': () => referenceText('Pixel art bake settings (model_to_pixel_art settings, adjust_pixel_art settings: null restores the default)', bakeSettingsInput),
 }
 
@@ -45,7 +49,7 @@ export function referenceFor(topic: string): string | null {
 export function referenceTool() {
   return tool(
     'engine_reference',
-    'Read part of the engine reference: guide topics (physics, sprites, models, characters, look, examples, boards, pixel-art, layered-characters, pixel-art-from-3d) and the exact input fields of tools with large inputs (pixel-ops, pixel-structure, pixel-script, pixel-animate, pixel-generate, character-parts, character-edit, board-edit, bake-settings, terrain). Several topics in one call.',
+    'Read topics of the engine reference: what each covers is in the reference index of your instructions (look, effects, materials, layers, objects, terrain, sliders, sound...); tools with large inputs name the topic with their exact fields (pixel-ops, character-edit...). Several topics in one call.',
     { topics: z.array(z.enum(REFERENCE_TOPICS as [string, ...string[]])).min(1).max(6) },
     async ({ topics }) => ({ content: [{ type: 'text' as const, text: topics.map((t) => referenceFor(t)).join('\n\n') }] }),
     // The instructions send the agent here before most work: listed up front even when tool search defers the rest.

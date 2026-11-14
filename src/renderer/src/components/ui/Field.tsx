@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { useFieldMark } from './field-mark'
 
 export interface FieldProps extends Omit<ComponentProps<'div'>, 'children'> {
   label: ReactNode
@@ -20,6 +21,7 @@ export interface FieldProps extends Omit<ComponentProps<'div'>, 'children'> {
  * set it once on a container to change every row inside.
  */
 export function Field({ label, htmlFor, hint, alignTop, accessory, className, children, ...rest }: FieldProps) {
+  const mark = useFieldMark(label, (rest as Record<string, unknown>)['data-field'] as string | undefined)
   return (
     <div className={cn('flex min-h-6 min-w-0 gap-2', alignTop ? 'items-start' : 'items-center', className)} {...rest}>
       <div className={cn('flex w-[var(--field-label-width,80px)] shrink-0 items-center gap-1', alignTop && 'pt-1')}>
@@ -30,6 +32,7 @@ export function Field({ label, htmlFor, hint, alignTop, accessory, className, ch
         >
           {label}
         </label>
+        {mark}
         {accessory}
       </div>
       <div className="flex min-w-0 flex-1 items-center gap-1">{children}</div>

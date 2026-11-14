@@ -38,6 +38,7 @@ import {
   type SpriteSheet,
 } from '@shared/sprite'
 import type { PixelImage } from '@shared/rig/image'
+import { builtinSpriteSheet, isBuiltinSprite } from '@shared/character2d/placeholder'
 import { resolveClip, type FrameUv, type ResolvedClip } from './math'
 import { browserPixels, imageSource, isRigAssetKey, parseRigAssetKey, RigLibrary, type RigSheetInfo } from './rig'
 import { prepareSheet, type SpriteImage } from './textures'
@@ -415,6 +416,7 @@ export class SpriteAssets {
     const fail = (error: string) => ({ data: null, error, files })
     if (!path) return { data: null, error: null, files }
     if (isRigAssetKey(path)) return this.buildRig(path)
+    if (isBuiltinSprite(path)) return this.buildBuiltin(path)
     let sheet: SpriteSheet
     let imagePath: string
     let normalMapPath: string | null = null
@@ -497,6 +499,27 @@ export class SpriteAssets {
       },
       error: null,
       files,
+    }
+  }
+
+  /** A sheet the engine draws itself (`builtin:sprout`, the built-in character). */
+  private buildBuiltin(path: string): { data: SpriteSheetData | null; error: string | null; files: string[] } {
+    const built = builtinSpriteSheet(path)
+    if (!built) return { data: null, error: `"${path}" is not a built-in sprite.`, files: [] }
+    const sheet = SpriteSheetSchema.parse(built.sheet)
+    const frames = sheetFrames(sheet, built.image.width, built.image.height)
+    const problems: string[] = []
+    const lookup = (frame: number | string) => sheetFrameIndex(sheet, frame, frames.length)
+    const clips = new Map<string, ResolvedClip>()
+    for (const [name, clip] of Object.entries(sheet.animations)) {
+      const resolved = resolveClip(name, clip, lookup, problems)
+      if (resolved) clips.set(name, resolved)
+    }
+    const prepared = prepareSheet(imageSource(built.image), null, frames, sheet.filter)
+    return {
+      data: { sheet, imagePath: path, normalMapPath: null, imageWidth: built.image.width, imageHeight: built.image.height, frames, uvs: prepared.uvs, clips, texture: prepared.texture, normalTexture: null, problems, frameIndex: lookup },
+      error: null,
+      files: [],
     }
   }
 

@@ -113,6 +113,7 @@ export class SkyDome {
         uMode: { value: 0 },
         uStylized: { value: 0 },
         uEnvPass: { value: 0 },
+        uEnvSaturation: { value: 1 },
         uRayleigh: { value: rayleigh },
         uMie: { value: mie },
         uBaseZenith: { value: new Vector3() },

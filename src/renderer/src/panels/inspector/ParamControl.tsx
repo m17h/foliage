@@ -5,6 +5,7 @@
  * step per commit or scrub) and are forwarded to the running game by the
  * play controller.
  */
+import { SliderSource } from '@/sliders/MakeSlider'
 import { memo, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { ParamSpec } from '@shared/behavior'
@@ -42,6 +43,8 @@ import type { Overrides } from './behavior-model'
 import { commitEntities, describeEntities } from './edit'
 import { EntityPicker } from './EntityPicker'
 import { ActionPicker } from '@/panels/controls'
+import { ObjectParamPicker } from '@/world/ui/ObjectParamPicker'
+import { SoundParamPicker } from '@/sound/SoundParamPicker'
 import { controlsStore } from '@/store/controls'
 
 type NumberSpec = Extract<ParamSpec, { type: 'number' }>
@@ -236,12 +239,17 @@ export const ParamRow = memo(function ParamRow({
         return <KeyField value={merged.value as string} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
       case 'action':
         return <ActionPicker value={merged.value as string} kind={spec.kind} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
+      case 'object':
+        return <ObjectParamPicker value={merged.value as string} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
+      case 'sound':
+        return <SoundParamPicker value={merged.value as string} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
     }
   })()
 
   const defaultText = formatDefault(spec)
   return (
     <Field
+      data-field={paramKey}
       label={<span className={merged.overridden ? 'text-fg' : undefined}>{text}</span>}
       hint={spec.description ? `${text}: ${spec.description}` : text}
       alignTop={spec.type === 'string' && !!spec.multiline}
@@ -260,10 +268,19 @@ export const ParamRow = memo(function ParamRow({
         ) : null
       }
     >
-      {control}
+      {SLIDABLE.has(spec.type) ? (
+        <SliderSource address={{ on: ids.slice(0, 24).map((id) => `object:${id}`), field: `behaviors.${behavior}.${paramKey}`, label: text, ...(spec.type === 'number' ? { min: spec.min, max: spec.max, step: spec.step, unit: spec.unit } : {}) }} color={spec.type === 'color'}>
+          {control}
+        </SliderSource>
+      ) : (
+        control
+      )}
     </Field>
   )
 })
+
+/** Parameter types a slider can drive (numbers, on/off, colors, lists). */
+const SLIDABLE = new Set(['number', 'boolean', 'color', 'select'])
 
 function ColorParam({ ids, value, mixed, apply, label }: ControlProps<string>) {
   const gesture = useBoundGesture(ids, label, apply)

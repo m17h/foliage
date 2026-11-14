@@ -33,22 +33,23 @@ export const CAPSULE_HEIGHT = 1
 export const TORUS_RING_RADIUS = 0.35
 export const TORUS_TUBE_RADIUS = 0.15
 
-export function buildPrimitive(shape: MeshShape): BufferGeometry {
+/** `low`: fewer segments, for many copies seen from afar (render/crowd.ts); box and plane have no lower detail. */
+export function buildPrimitive(shape: MeshShape, low = false): BufferGeometry {
   switch (shape) {
     case 'box':
       return new BoxGeometry(1, 1, 1)
     case 'sphere':
-      return new SphereGeometry(0.5, 64, 32)
+      return low ? new SphereGeometry(0.5, 16, 10) : new SphereGeometry(0.5, 64, 32)
     case 'plane':
       return new PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
     case 'cylinder':
-      return new CylinderGeometry(0.5, 0.5, 1, 64)
+      return new CylinderGeometry(0.5, 0.5, 1, low ? 16 : 64)
     case 'cone':
-      return new ConeGeometry(0.5, 1, 64)
+      return new ConeGeometry(0.5, 1, low ? 16 : 64)
     case 'capsule':
-      return new CapsuleGeometry(CAPSULE_RADIUS, CAPSULE_HEIGHT - 2 * CAPSULE_RADIUS, 12, 48)
+      return new CapsuleGeometry(CAPSULE_RADIUS, CAPSULE_HEIGHT - 2 * CAPSULE_RADIUS, low ? 4 : 12, low ? 12 : 48)
     case 'torus':
-      return new TorusGeometry(TORUS_RING_RADIUS, TORUS_TUBE_RADIUS, 32, 96).rotateX(Math.PI / 2)
+      return new TorusGeometry(TORUS_RING_RADIUS, TORUS_TUBE_RADIUS, low ? 10 : 32, low ? 24 : 96).rotateX(Math.PI / 2)
   }
 }
 
@@ -59,6 +60,8 @@ export class PrimitiveLibrary {
     let geometry = this.cache.get(shape)
     if (!geometry) {
       geometry = buildPrimitive(shape)
+      // Which shape it is (crowd.ts draws far copies with a lower-detail one).
+      geometry.userData.primitive = shape
       geometry.computeBoundingBox()
       geometry.computeBoundingSphere()
       this.cache.set(shape, geometry)

@@ -5,91 +5,86 @@
  * a height in A (used to blend layers by height, so rock pokes through grass
  * at its cracks, and for bump detail).
  *
- * TODO(3D look): when the shared material pipeline lands, a layer's
- * `material` will name one of its materials; `groundMaterialPixels` is the
- * single place to switch.
+ * They are drawn with the same generators as the engine's built-in
+ * materials (render/surfaces/surface-textures.ts: blades of grass, leaves,
+ * clods, ripples, fractured rock...) over the ground's own tile size (the
+ * default tiling, in meters), so a rock on a rocky slope and the slope are
+ * one family. Cliffs get their own strata, joints and ledges; meadows add
+ * flowers and clover; forest floors moss and damp patches. Every material is
+ * brought to a chosen mean color (value structure between layers is set
+ * here, not by chance) keeping its own detail.
+ *
+ * Generating one takes 20-250 ms: the terrain view shows a flat stand-in
+ * (`groundPlaceholderPixels`) and gets them through ground-cache.ts (kept
+ * in IndexedDB, made in the editor's worker).
  */
 import type { BuiltinGroundMaterial } from '@shared/terrain/format'
+import type { BuiltinMaterial } from '@shared/material'
+import { fbmTile, rng } from '../render/world/noise'
+import { cellsTile, stretch, stroke, surfaceField, type Field } from '../render/surfaces/surface-textures'
 
-export const GROUND_TEXTURE_SIZE = 256
+export const GROUND_TEXTURE_SIZE = 512
+/** Bumped whenever the generators change what they draw (kept copies in IndexedDB are made again). */
+export const GROUND_TEXTURE_VERSION = 4
 
 /** Surface response of a material: roughness and how strongly its height shows as bumps. */
 export const GROUND_SURFACE: Record<BuiltinGroundMaterial, { roughness: number; bump: number }> = {
-  grass: { roughness: 0.95, bump: 0.6 },
-  meadow: { roughness: 0.95, bump: 0.5 },
-  'forest-floor': { roughness: 0.95, bump: 0.8 },
-  dirt: { roughness: 0.92, bump: 0.9 },
-  mud: { roughness: 0.55, bump: 0.5 },
-  sand: { roughness: 0.9, bump: 0.4 },
-  gravel: { roughness: 0.88, bump: 1.2 },
-  rock: { roughness: 0.82, bump: 1.6 },
-  cliff: { roughness: 0.85, bump: 1.8 },
-  snow: { roughness: 0.6, bump: 0.35 },
+  grass: { roughness: 0.95, bump: 0.7 },
+  meadow: { roughness: 0.95, bump: 0.6 },
+  'forest-floor': { roughness: 0.92, bump: 0.9 },
+  dirt: { roughness: 0.93, bump: 1.0 },
+  mud: { roughness: 0.66, bump: 0.6 },
+  sand: { roughness: 0.92, bump: 0.35 },
+  gravel: { roughness: 0.88, bump: 1.3 },
+  rock: { roughness: 0.84, bump: 1.7 },
+  cliff: { roughness: 0.86, bump: 2.0 },
+  snow: { roughness: 0.62, bump: 0.45 },
 }
 
-// --- periodic noise ---------------------------------------------------------------------
-
-function hashInt(x: number, y: number, seed: number): number {
-  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041)) | 0
-  h = Math.imul(h ^ (h >>> 13), 1274126177)
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+/** Meters one texture covers (the layer's default tiling): sizes of blades, stones and leaves are real at it. */
+export const GROUND_TILE_METERS: Record<BuiltinGroundMaterial, number> = {
+  grass: 5,
+  meadow: 6,
+  'forest-floor': 4,
+  dirt: 4,
+  mud: 4,
+  sand: 4,
+  gravel: 5,
+  rock: 8,
+  cliff: 12,
+  snow: 6,
 }
 
-const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10)
+type RGB = [number, number, number]
 
-/** Value noise with period `p` lattice cells (tiles seamlessly), [0, 1]. */
-function vnoise(x: number, y: number, p: number, seed: number): number {
-  const xi = Math.floor(x)
-  const yi = Math.floor(y)
-  const fx = fade(x - xi)
-  const fy = fade(y - yi)
-  const m = (v: number) => ((v % p) + p) % p
-  const a = hashInt(m(xi), m(yi), seed)
-  const b = hashInt(m(xi + 1), m(yi), seed)
-  const c = hashInt(m(xi), m(yi + 1), seed)
-  const d = hashInt(m(xi + 1), m(yi + 1), seed)
-  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy
+/** Mean linear color of each material: lawn green, warm earth, pale sand, gray-brown rock... */
+const MEAN: Record<BuiltinGroundMaterial, RGB> = {
+  grass: [0.15, 0.235, 0.07],
+  meadow: [0.215, 0.27, 0.095],
+  // Olive-brown litter (warm reds read maroon in blue shade).
+  'forest-floor': [0.15, 0.122, 0.068],
+  dirt: [0.235, 0.165, 0.1],
+  mud: [0.13, 0.1, 0.074],
+  sand: [0.5, 0.415, 0.29],
+  gravel: [0.27, 0.255, 0.23],
+  // The same as the engine's built-in rock (#878178): rocks scattered on a slope match it.
+  rock: [0.242, 0.216, 0.188],
+  cliff: [0.235, 0.21, 0.185],
+  snow: [0.8, 0.84, 0.9],
 }
 
-/** Fractal value noise over a unit tile (u, v in [0, 1)), base period `p` cells. */
-function fbm(u: number, v: number, p: number, octaves: number, seed: number, gain = 0.5): number {
-  let sum = 0
-  let amp = 1
-  let norm = 0
-  let period = p
-  for (let o = 0; o < octaves; o++) {
-    sum += amp * vnoise(u * period, v * period, period, seed + o * 13)
-    norm += amp
-    amp *= gain
-    period *= 2
-  }
-  return sum / norm
-}
-
-/** Periodic cellular noise: distance to the nearest and second-nearest feature point (in cells) and the nearest cell's id. */
-function worley(u: number, v: number, p: number, seed: number): [number, number, number] {
-  const x = u * p
-  const y = v * p
-  const xi = Math.floor(x)
-  const yi = Math.floor(y)
-  let f1 = 9
-  let f2 = 9
-  let id = 0
-  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-    const cx = xi + dx
-    const cy = yi + dy
-    const mx = ((cx % p) + p) % p
-    const my = ((cy % p) + p) % p
-    const px = cx + hashInt(mx, my, seed)
-    const py = cy + hashInt(mx, my, seed + 7)
-    const d = Math.hypot(px - x, py - y)
-    if (d < f1) {
-      f2 = f1
-      f1 = d
-      id = hashInt(mx, my, seed + 3)
-    } else if (d < f2) f2 = d
-  }
-  return [f1, f2, id]
+/** How much a material's own detail is kept around its mean (1 as generated). */
+const CONTRAST: Record<BuiltinGroundMaterial, number> = {
+  grass: 1.25,
+  meadow: 1.15,
+  'forest-floor': 1.1,
+  dirt: 1.4,
+  mud: 1.2,
+  sand: 1.2,
+  gravel: 1.15,
+  rock: 1.2,
+  cliff: 1.2,
+  snow: 1.2,
 }
 
 const clamp = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
@@ -98,154 +93,384 @@ const smooth = (a: number, b: number, v: number) => {
   const t = clamp((v - a) / (b - a))
   return t * t * (3 - 2 * t)
 }
+const fract = (v: number) => v - Math.floor(v)
+const wrap = (v: number, S: number) => ((v % S) + S) % S
 
-type Pixel = [number, number, number, number]
+/** A built-in's generator over a tile of `meters` (smaller than the ground tile: its details drawn bigger). */
+function base(name: BuiltinMaterial, S: number, meters: number): Field {
+  return surfaceField(name, S, [meters, meters])
+}
 
-/** Color (linear-ish 0..1, written as sRGB-ish bytes) and height of one material at (u, v). */
-function shade(material: BuiltinGroundMaterial, u: number, v: number, out: Pixel): void {
-  switch (material) {
-    case 'grass':
-    case 'meadow': {
-      const meadow = material === 'meadow'
-      const patch = fbm(u, v, 3, 4, 11)
-      const blades = fbm(u * 1, v * 1, 48, 2, 21)
-      const streak = vnoise(u * 160, v * 40, 160, 5) * 0.5 + vnoise(u * 40, v * 160, 160, 6) * 0.5
-      const dry = smooth(0.62, 0.8, fbm(u, v, 6, 3, 31))
-      const base: Pixel = meadow ? [0.42, 0.5, 0.2, 0] : [0.27, 0.4, 0.14, 0]
-      const light = 0.78 + patch * 0.38 + (blades - 0.5) * 0.22 + (streak - 0.5) * 0.2
-      out[0] = mix(base[0] * light, 0.55, dry * 0.35)
-      out[1] = mix(base[1] * light, 0.5, dry * 0.25)
-      out[2] = mix(base[2] * light, 0.22, dry * 0.3)
-      if (meadow) {
-        // A few specks of small flowers.
-        const [f1, , id] = worley(u, v, 40, 77)
-        if (f1 < 0.09 && id > 0.55) {
-          const yellow = id > 0.8
-          out[0] = yellow ? 0.92 : 0.95
-          out[1] = yellow ? 0.82 : 0.95
-          out[2] = yellow ? 0.25 : 0.9
-        }
+/** Round spots (flowers, clover leaves) laid on top. */
+function dot(f: Field, S: number, cx: number, cy: number, r: number, col: RGB, level: number): void {
+  const m = Math.ceil(r + 1)
+  for (let dy = -m; dy <= m; dy++) {
+    for (let dx = -m; dx <= m; dx++) {
+      const d = Math.hypot(dx + 0.5 - fract(cx), dy + 0.5 - fract(cy))
+      const cov = clamp(r - d + 0.5)
+      if (cov <= 0) continue
+      const i = wrap(Math.floor(cy) + dy, S) * S + wrap(Math.floor(cx) + dx, S)
+      const shade = 1 - (d / Math.max(r, 0.5)) * 0.25
+      f.r[i] = mix(f.r[i]!, col[0] * shade, cov)
+      f.g[i] = mix(f.g[i]!, col[1] * shade, cov)
+      f.b[i] = mix(f.b[i]!, col[2] * shade, cov)
+      f.height[i] = mix(f.height[i]!, level, cov)
+    }
+  }
+}
+
+function grass(S: number, meters: number, meadow: boolean): Field {
+  // Blades over soil at about 1.4x real size (they read from standing height), then lusher and drier patches.
+  const f = base('grass', S, meters / 1.4)
+  const lush = stretch(fbmTile(S, { cells: 3, octaves: 4, seed: meadow ? 611 : 601 }))
+  const clumps = stretch(fbmTile(S, { cells: 12, octaves: 3, seed: meadow ? 612 : 602 }))
+  for (let i = 0; i < S * S; i++) {
+    // Lush: deeper, bluer green; dry: yellower. Clumps: light tops and darker gaps between.
+    const l = lush[i]!
+    const k = 0.84 + clumps[i]! * 0.3
+    f.r[i] = f.r[i]! * k * mix(1.18, 0.86, l)
+    f.g[i] = f.g[i]! * k * mix(1.04, 1.0, l)
+    f.b[i] = f.b[i]! * k * mix(0.8, 1.12, l)
+    f.height[i] = f.height[i]! + clumps[i]! * 0.2
+  }
+  const next = rng(meadow ? 621 : 631)
+  const pxm = S / meters
+  if (meadow) {
+    // Clover, then small flowers in loose drifts (white, yellow, a little violet).
+    const drift = stretch(fbmTile(S, { cells: 4, octaves: 3, seed: 641 }))
+    for (let k = 0; k < Math.round(70 * meters * meters); k++) {
+      const x = next() * S
+      const y = next() * S
+      const c: RGB = [0.11 + next() * 0.04, 0.22 + next() * 0.06, 0.06]
+      for (let leaf = 0; leaf < 3; leaf++) {
+        const a = (leaf / 3) * Math.PI * 2 + next()
+        dot(f, S, x + Math.cos(a) * 0.012 * pxm, y + Math.sin(a) * 0.012 * pxm, 0.011 * pxm, c, 0.75)
       }
-      out[3] = clamp(0.35 + blades * 0.35 + streak * 0.2)
-      break
     }
-    case 'forest-floor': {
-      const n = fbm(u, v, 4, 4, 41)
-      const [f1, , id] = worley(u, v, 18, 43)
-      const leaf = f1 < 0.32 ? 1 : 0
-      const needles = vnoise(u * 120, v * 30, 120, 44) * 0.5 + vnoise(u * 30, v * 120, 120, 45) * 0.5
-      const tone = 0.7 + n * 0.5
-      out[0] = (leaf ? mix(0.34, 0.45, id) : 0.21) * tone + (needles - 0.5) * 0.06
-      out[1] = (leaf ? mix(0.22, 0.3, id) : 0.19) * tone + (needles - 0.5) * 0.05
-      out[2] = (leaf ? 0.1 : 0.1) * tone
-      out[3] = clamp(0.3 + (leaf ? 0.25 : 0) + n * 0.3 + needles * 0.15)
-      break
+    const colors: RGB[] = [[0.85, 0.84, 0.78], [0.86, 0.68, 0.12], [0.85, 0.84, 0.78], [0.42, 0.26, 0.6], [0.86, 0.7, 0.16]]
+    for (let k = 0; k < Math.round(60 * meters * meters); k++) {
+      const x = next() * S
+      const y = next() * S
+      if (drift[wrap(Math.floor(y), S) * S + wrap(Math.floor(x), S)]! < 0.45 + next() * 0.3) continue
+      const c = colors[Math.floor(next() * colors.length)]!
+      const r = (0.006 + next() * 0.006) * pxm
+      dot(f, S, x, y, Math.max(0.7, r), c, 0.98)
+      dot(f, S, x, y, Math.max(0.4, r * 0.35), [0.8, 0.62, 0.15], 1)
     }
-    case 'dirt':
-    case 'mud': {
-      const mud = material === 'mud'
-      const n = fbm(u, v, 4, 5, mud ? 51 : 61)
-      const [f1, f2, id] = worley(u, v, mud ? 10 : 28, mud ? 53 : 63)
-      // A few pebbles of different sizes, not a pattern of dots.
-      const pebble = mud ? 0 : smooth(0.18 + id * 0.22, 0.1 + id * 0.15, f1) * (id > 0.72 ? 1 : 0)
-      const crack = mud ? smooth(0.08, 0.0, f2 - f1) * 0.6 : 0
-      const tone = 0.75 + n * 0.45
-      const base: Pixel = mud ? [0.22, 0.16, 0.11, 0] : [0.37, 0.28, 0.19, 0]
-      out[0] = mix(base[0] * tone, 0.5 + id * 0.1, pebble * 0.6) * (1 - crack * 0.5)
-      out[1] = mix(base[1] * tone, 0.46 + id * 0.08, pebble * 0.6) * (1 - crack * 0.5)
-      out[2] = mix(base[2] * tone, 0.4 + id * 0.06, pebble * 0.6) * (1 - crack * 0.5)
-      out[3] = clamp(0.25 + n * 0.35 + pebble * 0.4 - crack * 0.3)
-      break
+  } else {
+    // A few brown dead blades and bare spots of soil.
+    for (let k = 0; k < Math.round(40 * meters * meters); k++) {
+      stroke(f, S, next() * S, next() * S, next() * Math.PI * 2, (0.04 + next() * 0.05) * pxm, Math.max(1, 0.004 * pxm), [0.3, 0.24, 0.12], 0.9, { rise: 0.1, dark: 0.3 })
     }
-    case 'sand': {
-      const n = fbm(u, v, 4, 3, 71)
-      const grain = hashInt(Math.floor(u * 512), Math.floor(v * 512), 72)
-      const ripple = Math.sin((u * 14 + fbm(u, v, 3, 3, 73) * 2.5) * Math.PI * 2) * 0.5 + 0.5
-      const tone = 0.88 + n * 0.2 + (grain - 0.5) * 0.08 + ripple * 0.05
-      out[0] = 0.76 * tone
-      out[1] = 0.67 * tone
-      out[2] = 0.5 * tone
-      out[3] = clamp(0.3 + ripple * 0.3 + n * 0.2)
-      break
+  }
+  return f
+}
+
+function forestFloor(S: number, meters: number): Field {
+  const f = base('leaves', S, meters / 1.3)
+  const moss = stretch(fbmTile(S, { cells: 5, octaves: 5, seed: 651 }))
+  const damp = stretch(fbmTile(S, { cells: 3, octaves: 4, seed: 652 }))
+  const fuzz = fbmTile(S, { cells: 160, octaves: 2, seed: 653 })
+  for (let i = 0; i < S * S; i++) {
+    // Moss in the hollows, darker damp patches, the litter drier on top.
+    const m = smooth(0.62, 0.8, moss[i]!) * smooth(0.75, 0.3, f.height[i]!)
+    const c: RGB = [0.07 + fuzz[i]! * 0.04, 0.12 + fuzz[i]! * 0.06, 0.035]
+    f.r[i] = mix(f.r[i]!, c[0], m * 0.85)
+    f.g[i] = mix(f.g[i]!, c[1], m * 0.85)
+    f.b[i] = mix(f.b[i]!, c[2], m * 0.85)
+    const d = 1 - smooth(0.55, 0.9, damp[i]!) * 0.3
+    f.r[i] = f.r[i]! * d
+    f.g[i] = f.g[i]! * d
+    f.b[i] = f.b[i]! * d
+    f.height[i] = f.height[i]! + m * 0.15
+    // Fewer red leaves: pull reds toward brown-olive.
+    const avg = (f.r[i]! + f.g[i]!) * 0.5
+    f.r[i] = mix(f.r[i]!, avg, 0.35)
+    f.g[i] = f.g[i]! * 1.04
+  }
+  return f
+}
+
+/** Cliff rock: sediment strata of uneven thickness (horizontal: the texture's V is up on steep ground), vertical joints, ledges, lichen. */
+function cliff(S: number): Field {
+  const f = base('rock', S, 6)
+  const warp = fbmTile(S, { cells: 4, octaves: 4, seed: 661 })
+  const fine = fbmTile(S, { cells: 90, octaves: 3, seed: 662 })
+  const lichen = stretch(fbmTile(S, { cells: 6, octaves: 4, seed: 663 }))
+  const joints = cellsTile(S, 7, 664, 1)
+  const next = rng(665)
+  // Bands: random thicknesses summing to the tile.
+  const edges: number[] = [0]
+  while (edges[edges.length - 1]! < 1) edges.push(edges[edges.length - 1]! + 0.035 + next() * 0.11)
+  const scale = 1 / edges[edges.length - 1]!
+  const bands = edges.map((e) => e * scale)
+  const tones = bands.map(() => 0.86 + next() * 0.28)
+  const hues = bands.map(() => next())
+  const hard = bands.map(() => next())
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const i = y * S + x
+      // Bands bend a little; a band's own position 0 (top) .. 1 (bottom) makes a ledge at its top.
+      const v = fract(y / S + (warp[i]! - 0.5) * 0.06)
+      let b = 0
+      while (b < bands.length - 2 && v >= bands[b + 1]!) b++
+      const t = (v - bands[b]!) / (bands[b + 1]! - bands[b]!)
+      const ledge = smooth(0.0, 0.12, t) * (1 - smooth(0.7, 1.0, t) * (0.6 - hard[b]! * 0.4))
+      const seam = smooth(0.06, 0.0, Math.min(t, 1 - t) * (bands[b + 1]! - bands[b]!) * 8)
+      // Joints: a network of cracks, only in harder bands.
+      const jx = Math.abs(joints.f2[i]! - joints.f1[i]! + (fine[i]! - 0.5) * 0.05)
+      const joint = smooth(0.03, 0.0, jx) * smooth(0.45, 0.75, hard[b]!) * smooth(0.45, 0.65, lichen[(i + S * (S >> 1)) % (S * S)]!)
+      const h = f.height[i]! * 0.45 + ledge * 0.45 + fine[i]! * 0.1 - seam * 0.3 - joint * 0.35
+      f.height[i] = h
+      const tone = tones[b]! * (0.86 + ledge * 0.18) * (1 - seam * 0.22) * (1 - joint * 0.32) * (0.9 + fine[i]! * 0.2)
+      const warm = hues[b]! * 0.12
+      f.r[i] = f.r[i]! * tone * (1 + warm)
+      f.g[i] = f.g[i]! * tone * (1 + warm * 0.5)
+      f.b[i] = f.b[i]! * tone * (1 - warm * 0.4)
+      // Lichen on the ledges' tops: pale gray-green and a little ochre.
+      const l = smooth(0.66, 0.82, lichen[i]!) * smooth(0.4, 0.8, ledge)
+      f.r[i] = mix(f.r[i]!, fine[i]! > 0.55 ? 0.42 : 0.3, l * 0.5)
+      f.g[i] = mix(f.g[i]!, fine[i]! > 0.55 ? 0.38 : 0.33, l * 0.5)
+      f.b[i] = mix(f.b[i]!, fine[i]! > 0.55 ? 0.18 : 0.24, l * 0.5)
     }
-    case 'gravel': {
-      const [f1, f2, id] = worley(u, v, 26, 81)
-      const stone = smooth(0.05, 0.16, f2 - f1)
-      const n = fbm(u, v, 6, 3, 82)
-      const tone = (0.38 + id * 0.25) * (0.6 + stone * 0.5) * (0.85 + n * 0.3)
-      out[0] = tone * 1.02
-      out[1] = tone * 0.98
-      out[2] = tone * 0.92
-      out[3] = clamp(stone * 0.8 * (1 - f1) + 0.1)
-      break
+  }
+  return f
+}
+
+/** Earth (dirt, mud): mottled at the meter scale, damp darker hollows, pebbles 2-6 cm. */
+/** Mud drying out: on its higher, drier parts the crust cracks into plates; the hollows stay wet and smooth. */
+function mudCracks(f: Field, S: number, meters: number): Field {
+  const plates = cellsTile(S, Math.round(meters * 4), 761, 0.9)
+  const small = cellsTile(S, Math.round(meters * 9), 762, 1)
+  const wobble = fbmTile(S, { cells: 30, octaves: 2, seed: 763 })
+  let lo = Infinity
+  let hi = -Infinity
+  for (let i = 0; i < S * S; i++) {
+    lo = Math.min(lo, f.height[i]!)
+    hi = Math.max(hi, f.height[i]!)
+  }
+  for (let i = 0; i < S * S; i++) {
+    const h = (f.height[i]! - lo) / Math.max(1e-4, hi - lo)
+    const dry = smooth(0.22, 0.45, h)
+    const w = (wobble[i]! - 0.5) * 0.06
+    const crack = Math.max(smooth(0.09, 0.0, plates.f2[i]! - plates.f1[i]! + w), smooth(0.06, 0.0, small.f2[i]! - small.f1[i]! + w) * 0.55) * dry
+    // Plates: lighter, dusty, a little curled up at their edges.
+    const plate = dry * (1 - crack)
+    const k = (1 + plate * 0.18 + smooth(0.12, 0.02, plates.f2[i]! - plates.f1[i]!) * dry * 0.08) * (1 - crack * 0.7)
+    f.r[i] = f.r[i]! * k * (1 + plate * 0.04)
+    f.g[i] = f.g[i]! * k
+    f.b[i] = f.b[i]! * k * (1 - plate * 0.04)
+    f.height[i] = f.height[i]! - crack * 0.35 * (hi - lo)
+    f.rough[i] = mix(f.rough[i]!, 1.15, plate)
+  }
+  return f
+}
+
+function earth(f: Field, S: number, meters: number, seed: number): Field {
+  const mottle = stretch(fbmTile(S, { cells: 4, octaves: 5, seed }))
+  const hollows = stretch(fbmTile(S, { cells: 9, octaves: 4, seed: seed + 1 }))
+  for (let i = 0; i < S * S; i++) {
+    const k = (0.82 + mottle[i]! * 0.34) * (1 - smooth(0.6, 0.95, 1 - hollows[i]!) * 0.16)
+    f.r[i] = f.r[i]! * k * (1 + (mottle[i]! - 0.5) * 0.08)
+    f.g[i] = f.g[i]! * k
+    f.b[i] = f.b[i]! * k * (1 - (mottle[i]! - 0.5) * 0.08)
+    f.height[i] = f.height[i]! * 0.7 + hollows[i]! * 0.3
+  }
+  const next = rng(seed + 2)
+  const pxm = S / meters
+  const avg = [0, 0, 0]
+  for (let i = 0; i < S * S; i++) { avg[0] = avg[0]! + f.r[i]!; avg[1] = avg[1]! + f.g[i]!; avg[2] = avg[2]! + f.b[i]! }
+  for (let k = 0; k < Math.round(12 * meters * meters); k++) {
+    const r = (0.006 + next() * next() * 0.02) * pxm
+    const g = (0.9 + next() * 0.6) / (S * S)
+    dot(f, S, next() * S, next() * S, r, [avg[0]! * g, avg[1]! * g, avg[2]! * g * 0.97], 0.9 + next() * 0.1)
+  }
+  return f
+}
+
+/** Sand: ripples a little stronger, darker damp streaks, a few shells and pebbles. */
+function sand(S: number, meters: number): Field {
+  const f = base('sand', S, meters)
+  const damp = stretch(fbmTile(S, { cells: 3, octaves: 5, seed: 721 }))
+  for (let i = 0; i < S * S; i++) {
+    const k = 1 - smooth(0.55, 0.95, damp[i]!) * 0.12
+    f.r[i] = f.r[i]! * k
+    f.g[i] = f.g[i]! * k * 0.99
+    f.b[i] = f.b[i]! * k * 0.97
+  }
+  const next = rng(722)
+  const pxm = S / meters
+  for (let k = 0; k < Math.round(5 * meters * meters); k++) {
+    const pale = next() < 0.6
+    dot(f, S, next() * S, next() * S, (0.004 + next() * 0.007) * pxm, pale ? [0.72, 0.68, 0.6] : [0.42, 0.36, 0.3], 0.9)
+  }
+  return f
+}
+
+/** Loose gravel and scree: stones 3-12 cm of mixed tones, lit tops, darker grit and gaps between (not paving). */
+function gravel(S: number, meters: number): Field {
+  const f = base('dirt', S, meters / 2)
+  const pxm = S / meters
+  const big = cellsTile(S, Math.round(meters * 6), 731, 1)
+  const small = cellsTile(S, Math.round(meters * 15), 732, 1)
+  const fine = fbmTile(S, { cells: 120, octaves: 2, seed: 733 })
+  for (let i = 0; i < S * S; i++) {
+    f.r[i] = f.r[i]! * 0.75
+    f.g[i] = f.g[i]! * 0.75
+    f.b[i] = f.b[i]! * 0.78
+    f.height[i] = f.height[i]! * 0.2
+    for (const [cells, keep, lift] of [[small, 0.35, 0.55], [big, 0.45, 1]] as const) {
+      if (cells.id[i]! < keep) continue
+      const r = 0.48 + cells.id[i]! * 0.16
+      const dome = smooth(r, r * 0.35, cells.f1[i]! + (fine[i]! - 0.5) * 0.08)
+      if (dome <= 0) continue
+      const tone = 0.2 + fract(cells.id[i]! * 13.7) * 0.2
+      const warm = fract(cells.id[i]! * 7.1) < 0.35 ? 1.1 : 1.02
+      const lit = 0.75 + dome * 0.35 + (fine[i]! - 0.5) * 0.15
+      const cov = smooth(0, 0.25, dome)
+      f.r[i] = mix(f.r[i]!, tone * warm * lit, cov)
+      f.g[i] = mix(f.g[i]!, tone * lit, cov)
+      f.b[i] = mix(f.b[i]!, tone * (2 - warm) * 0.9 * lit, cov)
+      f.height[i] = Math.max(f.height[i]!, dome * lift)
     }
-    case 'rock':
-    case 'cliff': {
-      const cliff = material === 'cliff'
-      const seed = cliff ? 91 : 101
-      const n = fbm(u, v, 4, 6, seed, 0.55)
-      const fine = fbm(u, v, 32, 3, seed + 1, 0.5)
-      // Veins: thin dark lines where a noise crosses its middle (no cell pattern).
-      const veinNoise = fbm(u, v, 5, 4, seed + 2, 0.5)
-      const vein = smooth(0.018, 0.0, Math.abs(veinNoise - 0.5)) * smooth(0.4, 0.65, fbm(u, v, 3, 3, seed + 4))
-      const strata = Math.sin((v * (cliff ? 7 : 4) + n * 2.2) * Math.PI * 2) * 0.5 + 0.5
-      const lichen = smooth(0.6, 0.74, fbm(u, v, 5, 3, seed + 5)) * (cliff ? 0.25 : 0.5)
-      const tone = (cliff ? 0.33 : 0.4) * (0.6 + n * 0.6 + (fine - 0.5) * 0.3 + strata * 0.1) * (1 - vein * 0.18)
-      out[0] = mix(tone * 1.04, 0.4, lichen * 0.4)
-      out[1] = mix(tone * 1.0, 0.43, lichen * 0.4)
-      out[2] = mix(tone * 0.93, 0.28, lichen * 0.4)
-      out[3] = clamp(0.3 + n * 0.5 + (fine - 0.5) * 0.25 + strata * 0.08 - vein * 0.5)
-      break
-    }
-    case 'snow': {
-      const n = fbm(u, v, 3, 4, 111)
-      const sparkle = hashInt(Math.floor(u * 256), Math.floor(v * 256), 112) > 0.985 ? 0.06 : 0
-      const tone = 0.88 + n * 0.12 + sparkle
-      out[0] = 0.9 * tone
-      out[1] = 0.93 * tone
-      out[2] = 0.98 * tone
-      out[3] = clamp(0.3 + n * 0.4)
-      break
-    }
+  }
+  void pxm
+  return f
+}
+
+/** Ground rock: weathered, ridged rock at several scales, crevices darker, scattered cracks, lichen (no paving plates). */
+function rock(S: number): Field {
+  const n = S * S
+  const f: Field = { r: new Float32Array(n), g: new Float32Array(n), b: new Float32Array(n), height: new Float32Array(n), rough: new Float32Array(n).fill(1), bump: 3.6 }
+  const broad = stretch(fbmTile(S, { cells: 3, octaves: 6, seed: 746, gain: 0.55 }))
+  const ridgeN = stretch(fbmTile(S, { cells: 7, octaves: 6, seed: 747, gain: 0.55 }))
+  const cracks = cellsTile(S, 14, 741, 1)
+  const keep = stretch(fbmTile(S, { cells: 5, octaves: 3, seed: 742 }))
+  const mottle = stretch(fbmTile(S, { cells: 10, octaves: 5, seed: 743 }))
+  const lichen = stretch(fbmTile(S, { cells: 14, octaves: 3, seed: 744 }))
+  const fine = fbmTile(S, { cells: 140, octaves: 2, seed: 745 })
+  for (let i = 0; i < n; i++) {
+    const ridge = 1 - Math.abs(ridgeN[i]! * 2 - 1)
+    const crack = smooth(0.03, 0.0, Math.abs(cracks.f2[i]! - cracks.f1[i]! + (fine[i]! - 0.5) * 0.05)) * smooth(0.45, 0.7, keep[i]!)
+    const h = broad[i]! * 0.35 + ridge * 0.4 + mottle[i]! * 0.15 + fine[i]! * 0.1 - crack * 0.35
+    f.height[i] = h
+    const k = (0.62 + h * 0.6) * (1 - crack * 0.45) * (0.93 + fine[i]! * 0.14)
+    const warm = (mottle[i]! - 0.5) * 0.12
+    f.r[i] = 0.242 * k * (1 + warm)
+    f.g[i] = 0.216 * k
+    f.b[i] = 0.188 * k * (1 - warm)
+    const l = smooth(0.72, 0.84, lichen[i]!) * smooth(0.45, 0.7, h)
+    f.r[i] = mix(f.r[i]!, 0.36, l * 0.45)
+    f.g[i] = mix(f.g[i]!, 0.35, l * 0.45)
+    f.b[i] = mix(f.b[i]!, 0.2, l * 0.45)
+  }
+  return f
+}
+
+/** Snow: drifts and wind crust, hollows a little blue, brighter crests. */
+function snow(S: number, meters: number): Field {
+  const f = base('snow', S, meters)
+  const crest = stretch(fbmTile(S, { cells: 6, octaves: 4, seed: 751 }))
+  let lo = Infinity
+  let hi = -Infinity
+  for (let i = 0; i < S * S; i++) {
+    lo = Math.min(lo, f.height[i]!)
+    hi = Math.max(hi, f.height[i]!)
+  }
+  for (let i = 0; i < S * S; i++) {
+    const h = (f.height[i]! - lo) / Math.max(1e-4, hi - lo)
+    const k = 0.9 + h * 0.12 + crest[i]! * 0.04
+    const blue = smooth(0.45, 0.1, h)
+    f.r[i] = f.r[i]! * k * (1 - blue * 0.035)
+    f.g[i] = f.g[i]! * k * (1 - blue * 0.015)
+    f.b[i] = f.b[i]! * k
+  }
+  return f
+}
+
+function generate(material: BuiltinGroundMaterial, S: number): Field {
+  const m = GROUND_TILE_METERS[material]
+  switch (material) {
+    case 'grass': return grass(S, m, false)
+    case 'meadow': return grass(S, m, true)
+    case 'forest-floor': return forestFloor(S, m)
+    // Clods, stones and twigs about 1.3x real size: they read from standing height.
+    case 'dirt': return earth(base('dirt', S, m / 1.3), S, m, 701)
+    case 'mud': return mudCracks(earth(base('mud', S, m / 1.2), S, m, 711), S, m)
+    case 'sand': return sand(S, m)
+    case 'gravel': return gravel(S, m)
+    case 'rock': return rock(S)
+    case 'cliff': return cliff(S)
+    case 'snow': return snow(S, m)
   }
 }
 
 const cache = new Map<string, Uint8Array>()
 
-/** RGBA bytes (RGB sRGB-ish color, A height) of a built-in material, `size` x `size`, cached. */
+/** Puts pixels made elsewhere (a worker, the page's storage) into the cache. */
+export function rememberGroundPixels(material: BuiltinGroundMaterial, size: number, pixels: Uint8Array): void {
+  cache.set(`${material}:${size}`, pixels)
+}
+
+/** True when a material's pixels are made already (asking for them costs nothing). */
+export function groundMaterialReady(material: BuiltinGroundMaterial, size = GROUND_TEXTURE_SIZE): boolean {
+  return cache.has(`${material}:${size}`)
+}
+
+/** RGBA bytes (RGB sRGB color, A height) of a built-in material, `size` x `size`, cached. */
 export function groundMaterialPixels(material: BuiltinGroundMaterial, size = GROUND_TEXTURE_SIZE): Uint8Array {
   const key = `${material}:${size}`
   const hit = cache.get(key)
   if (hit) return hit
-  const out = new Uint8Array(size * size * 4)
-  const px: Pixel = [0, 0, 0, 0]
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      shade(material, x / size, y / size, px)
-      const o = (y * size + x) * 4
-      // Linear-ish values to sRGB bytes.
-      out[o] = Math.round(Math.pow(clamp(px[0]), 1 / 2.2) * 255)
-      out[o + 1] = Math.round(Math.pow(clamp(px[1]), 1 / 2.2) * 255)
-      out[o + 2] = Math.round(Math.pow(clamp(px[2]), 1 / 2.2) * 255)
-      out[o + 3] = Math.round(clamp(px[3]) * 255)
+  const f = generate(material, size)
+  const n = size * size
+  // Bring the mean to the material's color; contrast around it as chosen.
+  let sr = 0
+  let sg = 0
+  let sb = 0
+  let lo = Infinity
+  let hi = -Infinity
+  for (let i = 0; i < n; i++) {
+    sr += f.r[i]!
+    sg += f.g[i]!
+    sb += f.b[i]!
+    lo = Math.min(lo, f.height[i]!)
+    hi = Math.max(hi, f.height[i]!)
+  }
+  const target = MEAN[material]
+  const mean: RGB = [sr / n, sg / n, sb / n]
+  const k = CONTRAST[material]
+  const span = Math.max(1e-5, hi - lo)
+  const out = new Uint8Array(n * 4)
+  const enc = (v: number) => Math.round(Math.pow(clamp(v), 1 / 2.2) * 255)
+  for (let i = 0; i < n; i++) {
+    const c = [f.r[i]!, f.g[i]!, f.b[i]!]
+    for (let ch = 0; ch < 3; ch++) {
+      const rel = c[ch]! / Math.max(1e-4, mean[ch]!)
+      out[i * 4 + ch] = enc(target[ch]! * Math.max(0, 1 + (rel - 1) * k))
     }
+    out[i * 4 + 3] = Math.round(((f.height[i]! - lo) / span) * 255)
   }
   cache.set(key, out)
   return out
 }
 
-/** Average color (sRGB hex) of a built-in material, for maps and swatches. */
-export function groundMaterialColor(material: BuiltinGroundMaterial): string {
-  const pixels = groundMaterialPixels(material)
-  let r = 0
-  let g = 0
-  let b = 0
-  const count = pixels.length / 4
-  for (let i = 0; i < pixels.length; i += 4) {
-    r += pixels[i]!
-    g += pixels[i + 1]!
-    b += pixels[i + 2]!
+/** A flat stand-in (the material's mean color, mid height) shown while its pixels are made. */
+export function groundPlaceholderPixels(material: BuiltinGroundMaterial, size = GROUND_TEXTURE_SIZE): Uint8Array {
+  const out = new Uint8Array(size * size * 4)
+  const c = MEAN[material].map((v) => Math.round(Math.pow(clamp(v), 1 / 2.2) * 255))
+  for (let i = 0; i < size * size; i++) {
+    out[i * 4] = c[0]!
+    out[i * 4 + 1] = c[1]!
+    out[i * 4 + 2] = c[2]!
+    out[i * 4 + 3] = 128
   }
-  const hex = (v: number) => Math.round(v / count).toString(16).padStart(2, '0')
+  return out
+}
+
+/** Average color (sRGB hex) of a built-in material, for maps and swatches (no pixels needed). */
+export function groundMaterialColor(material: BuiltinGroundMaterial): string {
+  const hex = (v: number) => Math.round(Math.pow(clamp(v), 1 / 2.2) * 255).toString(16).padStart(2, '0')
+  const [r, g, b] = MEAN[material]
   return `#${hex(r)}${hex(g)}${hex(b)}`
 }

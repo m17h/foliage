@@ -8,6 +8,7 @@
  * columns along X, stored column by column: height(row i, column j) is
  * `heights[i + j * (rows + 1)]` (checked in physics.test.ts).
  */
+import { keptAtDensity } from '@shared/terrain/density'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { TILE, type TerrainDoc } from '@shared/terrain/format'
 import { tileKey, type SampleRect, type TerrainData, type TileKey } from '@shared/terrain/data'
@@ -79,6 +80,15 @@ export class TerrainPhysics {
     }
   }
 
+  /** A new description whose object colliders may differ (a density slider settled): rebuilds only the objects. */
+  setObjects(doc: TerrainDoc): void {
+    const data = this.data
+    this.doc = doc
+    if (!data) return
+    for (let tz = 0; tz < data.tilesPerSide; tz++) for (let tx = 0; tx < data.tilesPerSide; tx++) this.pendingObjects.add(tileKey(tx, tz))
+    this.flush()
+  }
+
   /** Rebuilds what changed. Cheap when nothing did; call before each physics step. */
   flush(): void {
     const data = this.data
@@ -139,6 +149,8 @@ export class TerrainPhysics {
     for (const o of list) {
       const type = types.get(o.type)
       if (!type?.collider || type.kind !== 'object') continue
+      // Hidden by the type's density: not there to bump into either.
+      if (!keptAtDensity(type, o.x, o.z)) continue
       const shape = this.options.colliderOf?.(type.id) ?? builtinShape(type.source)?.collider ?? null
       if (!shape) continue
       const y = data.heightAt(o.x, o.z)

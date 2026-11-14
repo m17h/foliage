@@ -19,6 +19,8 @@ import { selectIsDirty, useSceneStore } from '@/store/scene'
 import { useTerrainStore } from '@/terrain/store'
 import { openControls, showConsole } from './commands'
 import { fileManagerName, useAppInfo } from './platform'
+import { countObjects } from '@/world/keys'
+import { SoundMuteItem } from '@/sound/MuteButton'
 
 function selectionSummary(state: SceneState): string {
   const { selection, doc } = state
@@ -196,7 +198,8 @@ function ControlsItem() {
 
 export function StatusBar() {
   const path = useSceneStore((s) => s.path)
-  const entityCount = useSceneStore((s) => s.doc?.entities.length ?? 0)
+  // A copy of a reusable object counts once (world/keys.ts).
+  const entityCount = useSceneStore((s) => (s.doc ? countObjects(s.doc.entities) : 0))
   const selection = useSceneStore(selectionSummary)
   const hasSelection = useSceneStore((s) => s.selection.length > 0)
   const dirty = useSceneStore(selectIsDirty)
@@ -238,6 +241,7 @@ export function StatusBar() {
         )}
       </div>
       <div className="flex h-full shrink-0 items-center">
+        <SoundMuteItem />
         <ControlsItem />
         <PlayStateItem />
         <ConsoleIndicator />

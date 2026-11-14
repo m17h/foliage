@@ -79,6 +79,8 @@ export interface EntryOptions {
   behaviorFiles: readonly string[]
   /** Project-relative path of the project entry (`game.ts`), if any. */
   entryFile: string | null
+  /** Reusable object files (`*.object.json`), read by the game when it starts. */
+  objectFiles?: readonly string[]
 }
 
 /** Picks the project entry module among `GAME_ENTRY_FILES`, given the files that exist. */
@@ -126,7 +128,7 @@ export function generateEntrySource(options: EntryOptions): string {
     `}`,
     `if (__foliageRuntime) {`,
     `  try {`,
-    `    Promise.resolve(__foliageRuntime.boot({ projectName: ${literal(options.projectName)}, mainScene: ${literal(options.mainScene)}, modules: __foliageModules, entry: __foliageEntry })).catch(__foliageFailed)`,
+    `    Promise.resolve(__foliageRuntime.boot({ projectName: ${literal(options.projectName)}, mainScene: ${literal(options.mainScene)}, modules: __foliageModules, entry: __foliageEntry, objectFiles: ${JSON.stringify(options.objectFiles ?? [])} })).catch(__foliageFailed)`,
     `  } catch (error) {`,
     `    __foliageFailed(error)`,
     `  }`,

@@ -1,16 +1,28 @@
 /**
  * Everything the Add menus can put in a scene, in one list: the toolbar's
- * Add, the Objects panel's +, its right-click "Add child" and the command
- * palette all read it, so they never disagree. The order follows the
- * scene's kind: a 2D scene leads with sprites and pixel art and tucks 3D
- * shapes into "3D"; a 3D scene leads with shapes and tucks 2D into "2D".
+ * Add, the Objects panel's +, its right-click menus and Find (Mod+K) all
+ * read it, so they never disagree.
+ *
+ * The menu is short on purpose (about six rows, Procreate-calm): what this
+ * kind of scene is made of first, families one step away in submenus
+ * (Shape, Light, Reusable objects, More), the last three things added on
+ * top, and a search field that finds every item, including the starter kit
+ * and the project's own reusable objects. A 3D scene tucks 2D into More and
+ * a 2D scene tucks 3D into More. Import lives in Assets and the File menu;
+ * typing "import" in Add still finds it.
+ *
+ * Pure (no React, no stores) so the layout and the search are tested.
  */
 import type { EntityPreset } from '@shared/scene-ops'
+import { rankPalette } from './palette'
 
 export type SceneKind = '2d' | '3d'
 
-/** Something that is not a preset: it opens a dialog or a picker. */
-export type AddAction = 'playable-character' | 'terrain' | 'pixel-art' | 'layered-character' | 'import'
+/** Items that only make sense in a 3D scene (left out of 2D menus): decals project onto 3D surfaces. */
+export const ONLY_3D: readonly string[] = ['decal']
+
+/** Something that is not a preset: it opens a dialog or a picker, or makes several objects. */
+export type AddAction = 'playable-character' | 'terrain' | 'pixel-art' | 'layered-character' | 'import' | 'effect' | 'decal' | 'sound'
 
 export type AddItemId = EntityPreset | AddAction
 
@@ -31,14 +43,21 @@ export interface AddGroup {
   items: AddItem[]
 }
 
+/** Submenus of the Add menu. "objects" is filled by the renderer (the starter kit and the project's reusable objects). */
+export type AddSubmenuId = 'shape' | 'light' | 'objects' | 'more'
+
+export type AddEntry =
+  | { kind: 'item'; item: AddItem }
+  | { kind: 'submenu'; id: AddSubmenuId; label: string; groups: AddGroup[]; nested?: { label: string; groups: AddGroup[] } }
+
 export interface AddMenuLayout {
-  /** Shown at the top level of the menu. */
-  main: AddGroup[]
-  /** One submenu for the other kind of scene ("3D" in a 2D scene, "2D" in a 3D one). */
-  other: { label: string; groups: AddGroup[] }
+  /** The top level, in order. */
+  entries: AddEntry[]
+  /** Found by typing in Add (and by Find through its own command), never listed. */
+  searchOnly: AddItem[]
 }
 
-const ACTIONS: readonly string[] = ['playable-character', 'terrain', 'pixel-art', 'layered-character', 'import']
+const ACTIONS: readonly string[] = ['playable-character', 'terrain', 'pixel-art', 'layered-character', 'import', 'effect', 'decal', 'sound']
 
 const item = (id: AddItemId, label: string, keywords = ''): AddItem => ({
   id,
@@ -49,7 +68,7 @@ const item = (id: AddItemId, label: string, keywords = ''): AddItem => ({
 })
 
 export const ADD_ITEMS: Record<AddItemId, AddItem> = {
-  'playable-character': item('playable-character', 'Playable character', 'player hero controller run jump third person ready'),
+  'playable-character': item('playable-character', 'Playable character', 'player hero controller run jump third person platformer top-down ready'),
   empty: item('empty', 'Empty object', 'group folder parent pivot nothing'),
   box: item('box', 'Cube', 'box block shape mesh'),
   sphere: item('sphere', 'Sphere', 'ball shape mesh'),
@@ -60,11 +79,14 @@ export const ADD_ITEMS: Record<AddItemId, AddItem> = {
   torus: item('torus', 'Torus', 'ring donut shape mesh'),
   model: item('model', '3D model', 'glb gltf mesh character prop'),
   terrain: item('terrain', 'Terrain…', 'landscape ground hills island mountains'),
+  decal: item('decal', 'Decal', 'sticker puddle crack stain scorch leaves moss path blood sign projected image'),
+  effect: item('effect', 'Effect…', 'particles fire smoke sparks explosion magic rain splash dust fireflies leaves vfx'),
+  sound: item('sound', 'Sound…', 'audio sfx noise music ambience crackle footsteps water birds wind speaker'),
   sprite: item('sprite', 'Sprite', 'image picture 2d'),
   'pixel-art': item('pixel-art', 'New pixel art…', 'draw paint sprite image pixel studio'),
   'layered-character': item('layered-character', 'New layered character…', 'rig parts animate character 2d'),
   'directional-light': item('directional-light', 'Directional light', 'sun sunlight daylight'),
-  'point-light': item('point-light', 'Point light', 'lamp bulb torch light'),
+  'point-light': item('point-light', 'Point light', 'lamp bulb torch lantern light'),
   'spot-light': item('spot-light', 'Spot light', 'spotlight cone light'),
   camera: item('camera', 'Camera', 'view'),
   import: item('import', 'Import files…', 'image png model glb sound bring in'),
@@ -72,36 +94,147 @@ export const ADD_ITEMS: Record<AddItemId, AddItem> = {
 
 const pick = (...ids: AddItemId[]) => ids.map((id) => ADD_ITEMS[id])
 
-const SHAPES_MAIN = pick('box', 'sphere', 'plane', 'cylinder', 'cone', 'capsule', 'torus')
+export const SHAPE_IDS: readonly AddItemId[] = ['box', 'sphere', 'plane', 'cylinder', 'cone', 'capsule', 'torus']
+
+/** In 2D a playable character starts as a layered character (drawn once, animated by posing). */
+const sub = (id: AddSubmenuId, label: string, groups: AddGroup[], nested?: { label: string; groups: AddGroup[] }): AddEntry => ({ kind: 'submenu', id, label, groups, nested })
+const row = (entry: AddItem): AddEntry => ({ kind: 'item', item: entry })
+
+/** Ids placed by the layouts below; anything else registered in ADD_ITEMS lands in More, so a new item is never lost. */
+const PLACED = new Set<string>([
+  'playable-character', 'layered-character', 'empty', ...SHAPE_IDS, 'model', 'terrain', 'decal', 'effect', 'sprite', 'pixel-art',
+  'directional-light', 'point-light', 'spot-light', 'camera', 'import',
+])
+
+function unplaced(kind: SceneKind): AddItem[] {
+  return Object.values(ADD_ITEMS).filter((i) => !PLACED.has(i.id) && (kind === '3d' || !ONLY_3D.includes(i.id)))
+}
 
 export function addMenuLayout(kind: SceneKind): AddMenuLayout {
-  const lights2d = { label: 'Lights', items: pick('point-light', 'spot-light', 'directional-light') }
-  const lights3d = { label: 'Lights', items: pick('directional-light', 'point-light', 'spot-light') }
+  const extra = unplaced(kind)
   if (kind === '2d') {
     return {
-      main: [
-        // In 2D a playable character starts as a layered character (drawn once, animated by posing).
-        { label: null, items: [{ ...ADD_ITEMS['layered-character'], label: 'Playable character…', keywords: `${ADD_ITEMS['layered-character'].keywords} player hero playable` }, ...pick('sprite', 'pixel-art')] },
-        lights2d,
-        { label: null, items: pick('camera', 'empty', 'import') },
+      entries: [
+        row(ADD_ITEMS['playable-character']),
+        row(ADD_ITEMS.sprite),
+        row(ADD_ITEMS['pixel-art']),
+        sub('light', 'Light', [{ label: null, items: pick('point-light', 'spot-light', 'directional-light') }]),
+        row(ADD_ITEMS.effect),
+        sub(
+          'more',
+          'More',
+          [{ label: null, items: [...pick('layered-character', 'camera', 'empty'), ...extra] }],
+          // The other kind of scene, one more step away: rarely what a 2D scene is made of.
+          { label: '3D', groups: [{ label: null, items: pick('playable-character') }, { label: 'Shapes', items: pick(...SHAPE_IDS) }, { label: null, items: pick('model', 'terrain') }] },
+        ),
       ],
-      other: { label: '3D', groups: [{ label: null, items: pick('playable-character') }, { label: 'Shapes', items: SHAPES_MAIN }, { label: null, items: pick('model', 'terrain') }] },
+      searchOnly: pick('import'),
     }
   }
   return {
-    main: [
-      { label: null, items: pick('playable-character') },
-      { label: 'Shapes', items: SHAPES_MAIN },
-      { label: null, items: pick('model', 'terrain') },
-      lights3d,
-      { label: null, items: pick('camera', 'empty', 'import') },
+    entries: [
+      row(ADD_ITEMS['playable-character']),
+      sub('shape', 'Shape', [{ label: null, items: pick(...SHAPE_IDS) }]),
+      sub('objects', 'Reusable objects', []),
+      sub('light', 'Light', [{ label: null, items: pick('directional-light', 'point-light', 'spot-light') }]),
+      row(ADD_ITEMS.effect),
+      row(ADD_ITEMS.terrain),
+      sub('more', 'More', [
+        { label: null, items: [...pick('decal', 'model', 'camera', 'empty'), ...extra] },
+        { label: '2D', items: pick('sprite', 'pixel-art', 'layered-character') },
+      ]),
     ],
-    other: { label: '2D', groups: [{ label: null, items: pick('sprite', 'pixel-art', 'layered-character') }] },
+    searchOnly: pick('import'),
   }
 }
 
-/** Every item once, main first, for search (the palette). */
+function groupsOf(entry: AddEntry): AddGroup[] {
+  if (entry.kind === 'item') return [{ label: null, items: [entry.item] }]
+  return [...entry.groups, ...(entry.nested?.groups ?? [])]
+}
+
+/** Every listed item once, top level first (Find, tests). Search-only rows are left out: they have their own commands. */
 export function allAddItems(kind: SceneKind): AddItem[] {
+  const seen = new Set<string>()
+  const out: AddItem[] = []
+  for (const entry of addMenuLayout(kind).entries) {
+    for (const group of groupsOf(entry)) {
+      for (const i of group.items) {
+        if (seen.has(i.id)) continue
+        seen.add(i.id)
+        out.push(i)
+      }
+    }
+  }
+  return out
+}
+
+// --- recent -------------------------------------------------------------------------------------
+
+/** Keys of things added recently: an item id, or "object:<path>" for a reusable object or kit piece. */
+export type RecentKey = string
+
+export const RECENT_SHOWN = 3
+
+/** The recent keys that apply to this kind of scene, newest first, at most three. */
+export function recentFor(kind: SceneKind, recent: readonly RecentKey[], objectExists: (path: string) => boolean): RecentKey[] {
+  const listed = new Set(allAddItems(kind).map((i) => i.id as string))
+  const out: RecentKey[] = []
+  for (const key of recent) {
+    if (out.includes(key)) continue
+    if (key.startsWith('object:') ? objectExists(key.slice(7)) : listed.has(key)) out.push(key)
+    if (out.length >= RECENT_SHOWN) break
+  }
+  return out
+}
+
+/** Puts a key first (dropping its older place); keeps at most ten. */
+export function pushRecent(recent: readonly RecentKey[], key: RecentKey): RecentKey[] {
+  return [key, ...recent.filter((k) => k !== key)].slice(0, 10)
+}
+
+// --- search -------------------------------------------------------------------------------------
+
+/** One row the Add search can find: an item, or a reusable object passed in by the renderer. */
+export interface AddSearchRow {
+  key: RecentKey
+  label: string
+  /** Where it lives in the menu ("Shape", "Starter kit"...), shown on the row. */
+  where: string
+  keywords?: string
+}
+
+function whereOf(kind: SceneKind, id: string): string {
+  for (const entry of addMenuLayout(kind).entries) {
+    if (entry.kind === 'item') {
+      if (entry.item.id === id) return ''
+      continue
+    }
+    if (entry.groups.some((g) => g.items.some((i) => i.id === id))) {
+      const group = entry.groups.find((g) => g.items.some((i) => i.id === id))
+      return group?.label ? `${entry.label}, ${group.label}` : entry.label
+    }
+    if (entry.nested?.groups.some((g) => g.items.some((i) => i.id === id))) return `${entry.label}, ${entry.nested.label}`
+  }
+  return ''
+}
+
+/** Every searchable row of the Add menu for this kind of scene (items, search-only rows, then `extra`). */
+export function addSearchRows(kind: SceneKind, extra: readonly AddSearchRow[] = []): AddSearchRow[] {
   const layout = addMenuLayout(kind)
-  return [...layout.main, ...layout.other.groups].flatMap((group) => group.items)
+  const rows: AddSearchRow[] = allAddItems(kind).map((i) => ({ key: i.id, label: i.label, where: whereOf(kind, i.id), keywords: `${i.keywords} ${i.id}` }))
+  for (const i of layout.searchOnly) rows.push({ key: i.id, label: i.label, where: i.id === 'import' ? 'Assets' : '', keywords: i.keywords })
+  return [...rows, ...extra]
+}
+
+/** Rows matching every word of `query`, best first (the same ranking as Find), at most `limit`. */
+export function searchAdd(kind: SceneKind, query: string, extra: readonly AddSearchRow[] = [], limit = 12): AddSearchRow[] {
+  if (!query.trim()) return []
+  const rows = addSearchRows(kind, extra)
+  const ranked = rankPalette(
+    rows.map((r) => ({ id: r.key, label: r.label, where: r.where, keywords: r.keywords })),
+    query,
+  )
+  const byKey = new Map(rows.map((r) => [r.key, r]))
+  return ranked.slice(0, limit).map((r) => byKey.get(r.id)!)
 }

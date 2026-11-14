@@ -1,5 +1,6 @@
 /** Keeps editor edits and external scene files in sync without normalizing disk loads. */
-import { serializeScene, type SceneDoc } from '@shared/scene'
+import type { SceneDoc } from '@shared/scene'
+import { readForEditor, serializeForDisk } from '@/world/scene-io'
 import { bridge } from '@/lib/bridge'
 import { projectStore } from './project'
 import { sceneStore } from './scene'
@@ -17,6 +18,12 @@ let blocked = false
 let running = false
 let failedDoc: SceneDoc | null = null
 let inFlight: { generation: number; revision: number; text: string; promise: Promise<void> } | null = null
+/**
+ * The last text this editor wrote to the open file, and the document it came from.
+ * A watcher event whose file holds exactly this text is our own write coming back
+ * (recognised by content, not by when it arrives), never an external change.
+ */
+let written: { generation: number; path: string; text: string; doc: SceneDoc } | null = null
 
 async function saveNow(): Promise<void> {
   if (inFlight) return inFlight.promise
@@ -27,7 +34,7 @@ async function saveNow(): Promise<void> {
   const current = () => session === generation && sceneStore.getState().path === path
   let text: string
   try {
-    text = serializeScene(doc)
+    text = serializeForDisk(path, doc)
   } catch (err) {
     sceneStore.getState().setFileError(String(err))
     failedDoc = doc
@@ -41,6 +48,7 @@ async function saveNow(): Promise<void> {
       if (result.ok) {
         success = true
         failedDoc = null
+        written = { generation: session, path, text, doc }
         if (revision === diskRevision) sceneStore.getState().markSaved(doc, text)
         else await reloadFromDisk(path)
       } else {
@@ -79,7 +87,7 @@ async function reloadFromDisk(path: string): Promise<void> {
   reading = true
   clearTimeout(saveTimer)
   try {
-    const result = await bridge.invoke('project:readScene', path)
+    const result = await readForEditor(path)
     const state = sceneStore.getState()
     if (session !== generation || id !== readId || state.path !== path) return
     // A watcher echo can arrive before the write acknowledgement. Keep newer local edits.
@@ -87,6 +95,14 @@ async function reloadFromDisk(path: string): Promise<void> {
       (inFlight?.generation === session && inFlight.revision === diskRevision && result.text === inFlight.text))) {
       blocked = false
       state.setFileError(null)
+      return
+    }
+    // Our own last write, whenever its echo arrives: the file holds that document. Never an external change;
+    // if the editor has moved on since (an undo), the document it shows is written after this read.
+    if (result.ok && written && written.generation === session && written.path === path && result.text === written.text) {
+      blocked = false
+      state.setFileError(null)
+      if (state.savedText !== written.text) state.markSaved(written.doc, written.text)
       return
     }
     diskRevision++
@@ -119,6 +135,7 @@ export function startPersistence(): () => void {
   const reset = () => {
     generation++
     readId++
+    written = null
     reading = false
     blocked = false
     failedDoc = null
@@ -126,8 +143,10 @@ export function startPersistence(): () => void {
   }
   reset()
   const unsubscribeStore = sceneStore.subscribe((state, previous) => {
+    // A document loaded anew (no history either way). Undoing back to the loaded document is not one:
+    // it leaves something to redo, and a write of the undone edit may still be on its way.
     if (state.path !== previous.path || !state.doc ||
-      (state.doc !== previous.doc && state.savedDoc === state.doc && !state.past.length)) reset()
+      (state.doc !== previous.doc && state.savedDoc === state.doc && !state.past.length && !state.future.length)) reset()
     if (state.doc === previous.doc && state.gestureBase === previous.gestureBase) return
     clearTimeout(saveTimer)
     if (state.doc && state.doc !== state.savedDoc && !state.gestureBase) scheduleSave()

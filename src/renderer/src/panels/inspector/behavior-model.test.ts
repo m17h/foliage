@@ -273,3 +273,21 @@ describe('tags', () => {
     expect(isTagList({ a: 1 })).toBe(false)
   })
 })
+
+describe('first view of a behavior card', () => {
+  const spec = (group?: string) => ({ type: 'number', default: 1, ...(group ? { group } : {}) }) as never
+  it('shows the first three settings and puts the rest in More when the code does not group them', async () => {
+    const { groupParams } = await import('./behavior-model')
+    const six = Object.fromEntries(['run', 'sprint', 'jump', 'gravity', 'turn', 'controls'].map((k) => [k, spec()]))
+    expect(groupParams(six)).toEqual([{ title: null, keys: ['run', 'sprint', 'jump'] }, { title: 'More', keys: ['gravity', 'turn', 'controls'] }])
+    const four = Object.fromEntries(['a', 'b', 'c', 'd'].map((k) => [k, spec()]))
+    expect(groupParams(four)).toEqual([{ title: null, keys: ['a', 'b', 'c', 'd'] }])
+  })
+  it('leaves cards whose code names its groups or its More alone', async () => {
+    const { groupParams } = await import('./behavior-model')
+    const named = { a: spec(), b: spec(), c: spec(), d: spec(), e: spec(), f: spec('More') }
+    expect(groupParams(named)).toEqual([{ title: null, keys: ['a', 'b', 'c', 'd', 'e'] }, { title: 'More', keys: ['f'] }])
+    const grouped = { a: spec(), b: spec(), c: spec(), d: spec(), e: spec(), x: spec('Jumping') }
+    expect(groupParams(grouped)).toEqual([{ title: null, keys: ['a', 'b', 'c'] }, { title: 'Jumping', keys: ['x'] }, { title: 'More', keys: ['d', 'e'] }])
+  })
+})

@@ -39,12 +39,16 @@ import type { Entity, LightComponent, LightKind, MeshComponent, MeshShape, Model
 import { ModelAssets, ModelView, type ModelAssetIO } from '@runtime/render/models'
 import { KIND_BEHAVIOR } from '@shared/animator/rpc'
 import { SpriteAssets, SpriteView, type SpriteAsset, type SpriteAssetIO } from '@runtime/render/sprites'
+import { layerPickFilter } from '@/layers2d/picking'
 import type { Camera, WebGLRenderer } from 'three'
 import { applyLightComponent, applyMeshComponent, createLight, fitDirectionalShadow } from '@runtime/render/look'
 import { LAYER_HOVER, LAYER_SELECTED } from './constants'
 import { PrimitiveLibrary } from './primitives'
 import { isSharedMaterial, MaterialLibrary } from '@runtime/render/materials/library'
 import { EditorTerrains, isTerrainPart, type TerrainSource } from '@/terrain/terrain-views'
+import { EditorEffects } from '@/effects/editor-effects'
+import { SurfaceSystem } from '@runtime/render/surfaces/system'
+import { setSurfaceQuality } from '@runtime/render/surfaces/settings'
 
 export interface EntityView {
   readonly id: string
@@ -75,6 +79,8 @@ export interface SceneSyncOptions {
   /** A named material or one of its textures loaded or changed. */
   onMaterialChange?(): void
   onMaterialError?(message: string): void
+  /** An effect file loaded or changed: draw again. */
+  onEffectChange?(): void
   /** A terrain loaded or changed (brush strokes, agent edits): draw again. */
   onTerrainChange?(): void
   /** Where terrains come from (the terrain store); without it terrains are not shown (tests). */
@@ -111,6 +117,8 @@ export class SceneSync {
   readonly terrains: EditorTerrains
   /** Materials named by mesh components (built-ins, material files, images), shared with the game's code. */
   readonly materials: MaterialLibrary
+  /** Hidden in the editor only (H, the eye in Objects): not drawn or picked here, unchanged in the game (world/hidden.ts). */
+  private editorHidden: ReadonlySet<string> = new Set()
   /** Images and sprite sheets, shared by every sprite of the scene. */
   readonly spriteAssets: SpriteAssets
   /** Sprites that turn toward the camera (updated before every render). */
@@ -151,8 +159,41 @@ export class SceneSync {
       },
       onError: options.onMaterialError,
     })
+    // Decals, model material overrides, paint masks, objects sitting in the ground (render/surfaces).
+    this.surfaces = new SurfaceSystem({
+      materials: this.materials,
+      url: options.url,
+      editor: true,
+      onChange: () => {
+        this.version++
+        options.onMaterialChange?.()
+      },
+      onError: (message) => options.onMaterialError?.(message),
+      terrains: () => this.terrains.ids().flatMap((id) => {
+        const view = this.terrains.view(id)
+        return view ? [{ uniforms: view.uniforms, object: view.object }] : []
+      }),
+    })
+    // Particle effects and weather (renderer/src/effects), drawn by the runtime like in Play.
+    this.effects = new EditorEffects(this.root, {
+      url: options.url,
+      onChange: () => {
+        this.version++
+        options.onEffectChange?.()
+      },
+    })
     this.root.name = 'Entities'
     this.ambient.layers.enableAll()
+  }
+
+  /** Effects of `effect` components, and the weather. */
+  readonly effects: EditorEffects
+
+  /** Surfaces of the scene (decals, overrides, paint, ground blending). */
+  readonly surfaces: SurfaceSystem
+
+  private surfaceInput(view: EntityView) {
+    return { id: view.id, object: view.group, components: view.entity.components, mesh: view.mesh, model: view.model }
   }
 
   /** Reconciles with `doc`. Returns true when something changed. */
@@ -173,9 +214,13 @@ export class SceneSync {
       this.background.set(env.background)
       this.ambient.color.set(env.ambientColor)
       this.ambient.intensity = env.ambientIntensity
+      if (doc.mode === '3d') setSurfaceQuality(env.quality ?? 'medium')
     }
 
+    this.effects.setScene(doc.environment, doc.mode, scenePixelsPerUnit(doc))
+    this.effects.host.setLayers(doc.mode === '2d' ? doc.layers : undefined)
     if (prev && prev.entities === doc.entities) return true
+    this.effects.sceneChanged()
 
     // Create / update.
     const alive = new Set<string>()
@@ -201,6 +246,7 @@ export class SceneSync {
       if (view.group.parent !== desired) desired.add(view.group)
     }
 
+    this.surfaces.setOrder(doc.entities.map((e) => e.id))
     this.applyHighlightLayers()
     this.root.updateMatrixWorld(true)
     return true
@@ -225,13 +271,17 @@ export class SceneSync {
     }
     this.applyTransform(view, entity)
     group.name = entity.name
-    group.visible = entity.enabled
+    group.visible = entity.enabled && !this.editorHidden.has(entity.id)
+    // 2D layers: the layer compositor reads it (render/layers2d).
+    if (entity.layer) group.userData.layer2d = entity.layer
     this.applyMesh(view, entity.components.mesh)
     this.applyLight(view, entity.components.light)
     this.applySprite(view, entity.components.sprite)
     this.applyModel(view, entity.components.model)
     view.model?.setStanding(isCharacter(entity))
     this.terrains.apply(view.id, view.group, entity.components.terrain)
+    this.effects.apply(view.id, view.group, entity.components.effect, () => view.model)
+    this.surfaces.apply(this.surfaceInput(view))
     return view
   }
 
@@ -240,7 +290,11 @@ export class SceneSync {
     view.entity = entity
     if (prev.transform !== entity.transform) this.applyTransform(view, entity)
     if (prev.name !== entity.name) view.group.name = entity.name
-    if (prev.enabled !== entity.enabled) view.group.visible = entity.enabled
+    if (prev.enabled !== entity.enabled) view.group.visible = entity.enabled && !this.editorHidden.has(entity.id)
+    if (prev.layer !== entity.layer) {
+      if (entity.layer) view.group.userData.layer2d = entity.layer
+      else delete view.group.userData.layer2d
+    }
     if (prev.components !== entity.components) {
       if (prev.components.mesh !== entity.components.mesh) this.applyMesh(view, entity.components.mesh)
       if (prev.components.light !== entity.components.light) this.applyLight(view, entity.components.light)
@@ -248,7 +302,10 @@ export class SceneSync {
       if (prev.components.model !== entity.components.model) this.applyModel(view, entity.components.model)
       view.model?.setStanding(isCharacter(entity))
       if (prev.components.terrain !== entity.components.terrain) this.terrains.apply(view.id, view.group, entity.components.terrain)
+      if (prev.components.effect !== entity.components.effect) this.effects.apply(view.id, view.group, entity.components.effect, () => view.model)
+      this.surfaces.apply(this.surfaceInput(view))
     }
+    if (prev.transform !== entity.transform) this.surfaces.moved(view.id)
   }
 
   private applyTransform(view: EntityView, entity: Entity): void {
@@ -399,6 +456,7 @@ export class SceneSync {
   /** Terrains choose their detail for the camera; call right before rendering. */
   prepareTerrains(camera: Camera, renderer: WebGLRenderer): void {
     if (this.terrains.size) this.terrains.prepare(camera, renderer)
+    this.surfaces.prepare()
   }
 
   hasBillboards(): boolean {
@@ -428,11 +486,31 @@ export class SceneSync {
     }
     view.model?.dispose()
     this.terrains.remove(view.id)
+    this.effects.remove(view.id)
+    this.surfaces.remove(view.id)
   }
 
   // --- queries --------------------------------------------------------------
 
   /** True when the entity and all of its ancestors are enabled. */
+  /** Entities hidden in the editor only. Returns true when something changed. */
+  setEditorHidden(ids: ReadonlySet<string>): boolean {
+    const before = this.editorHidden
+    this.editorHidden = ids
+    let changed = false
+    for (const id of new Set([...before, ...ids])) {
+      const view = this.views.get(id)
+      if (!view) continue
+      const visible = view.entity.enabled && !ids.has(id)
+      if (view.group.visible !== visible) {
+        view.group.visible = visible
+        changed = true
+      }
+    }
+    if (changed) this.version++
+    return changed
+  }
+
   isEffectivelyVisible(id: string): boolean {
     let object: Object3D | null = this.views.get(id)?.group ?? null
     if (!object) return false
@@ -456,8 +534,10 @@ export class SceneSync {
   /** All visible entity meshes (for picking). */
   visibleMeshes(out: Mesh[] = []): Mesh[] {
     out.length = 0
+    // 2D layers: hidden and locked layers are not picked (layers2d/picking.ts).
+    const pickable = layerPickFilter(this.doc)
     this.root.traverseVisible((object) => {
-      if ((object as Mesh).isMesh) out.push(object as Mesh)
+      if ((object as Mesh).isMesh && (!pickable || pickable(object))) out.push(object as Mesh)
     })
     return out
   }
@@ -537,6 +617,7 @@ export class SceneSync {
     if (same) return
     this.selected = nextSelected
     this.hovered = hovered
+    this.surfaces.setSelection(nextSelected)
     this.applyHighlightLayers()
   }
 
@@ -559,13 +640,13 @@ export class SceneSync {
     for (const id of this.selected) {
       const view = this.views.get(id)
       view?.group.traverse((object) => {
-        if ((object as Mesh).isMesh && !isTerrainPart(object)) object.layers.enable(LAYER_SELECTED)
+        if ((object as Mesh).isMesh && !isTerrainPart(object) && !object.userData.effectPart) object.layers.enable(LAYER_SELECTED)
       })
     }
     if (this.hovered && !this.selected.has(this.hovered)) {
       const view = this.views.get(this.hovered)
       view?.group.traverse((object) => {
-        if ((object as Mesh).isMesh && !object.layers.isEnabled(LAYER_SELECTED) && !isTerrainPart(object)) object.layers.enable(LAYER_HOVER)
+        if ((object as Mesh).isMesh && !object.layers.isEnabled(LAYER_SELECTED) && !isTerrainPart(object) && !object.userData.effectPart) object.layers.enable(LAYER_HOVER)
       })
     }
   }
@@ -599,8 +680,18 @@ export class SceneSync {
     this.primitives.dispose()
     this.materials.dispose()
     this.terrains.dispose()
+    this.effects.dispose()
     this.spriteAssets.dispose()
     if (this.ownsModels) this.modelAssets.dispose()
     this.doc = null
   }
+}
+
+/** Art pixels per meter of a 2D scene: its first camera's, else 16 (pixel-art effects snap to it). */
+function scenePixelsPerUnit(doc: SceneDoc): number {
+  for (const entity of doc.entities) {
+    const camera = entity.components.camera
+    if (camera && camera.projection === 'orthographic') return camera.pixelsPerUnit
+  }
+  return 16
 }

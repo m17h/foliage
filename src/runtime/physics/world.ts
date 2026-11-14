@@ -23,8 +23,9 @@ import RAPIER from '@dimforge/rapier3d-compat'
 import { Matrix4, Object3D, Quaternion, Vector3, type BufferGeometry } from 'three'
 import type { BodyComponent, BodyKind, ColliderComponent, MeshShape } from '@shared/scene'
 import { BodyComponentSchema } from '@shared/scene'
-import type { Body, Character, CharacterOptions, Collider, Entity, Physics, QueryOptions, RaycastHit } from '../api'
+import type { Body, Character, CharacterMoveOptions, CharacterOptions, Collider, Entity, Physics, QueryOptions, RaycastHit } from '../api'
 import { planCollider, type ColliderPlan, type ModelShape, type SpriteBox } from './colliders'
+import { beginChains, matrixVersion, updateChain } from '../render/scan'
 
 /** What physics needs to know about an entity. Implemented by the runtime's entity. */
 export interface PhysicsEntity {
@@ -78,6 +79,8 @@ export class BodyImpl implements Body {
   readonly syncedScale = new Vector3(1, 1, 1)
   readonly syncedVelocity = new Vector3()
   readonly syncedAngularVelocity = new Vector3()
+  /** World matrix version (render/scan.ts) the synced values were read from; -1: read again. */
+  syncedMatrixVersion = -1
   forced = false
   enabled = true
   character: CharacterImpl | null = null
@@ -305,7 +308,7 @@ export class CharacterImpl implements Character {
     this.raw.setCharacterMass(this.body.mass)
   }
 
-  move(velocity: Vector3, dt: number): void {
+  move(velocity: Vector3, dt: number, options?: CharacterMoveOptions): void {
     const body = this.body
     const collider = body.collider
     if (!collider || body.entity.destroyed || !body.entity.active || !(dt > 0)) return
@@ -313,7 +316,14 @@ export class CharacterImpl implements Character {
     this.desired.copy(velocity).multiplyScalar(dt)
     const planar = this.physics.planar
     if (planar) this.desired.z = 0
-    this.raw.computeColliderMovement(collider.raw, this.desired, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS)
+    const through = options?.passThrough
+    const filter = through
+      ? (other: RAPIER.Collider) => {
+          const owner = this.physics.bodyOfCollider(other)
+          return !owner || !through(owner.entity.api)
+        }
+      : undefined
+    this.raw.computeColliderMovement(collider.raw, this.desired, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, filter)
     const computed = this.raw.computedMovement()
     const moved = { x: computed.x, y: computed.y, z: planar ? 0 : computed.z }
     this.grounded = this.raw.computedGrounded()
@@ -544,6 +554,7 @@ export class PhysicsWorld implements Physics {
     body.syncedQuaternion.copy(object.quaternion)
     body.syncedWorldPosition.copy(_pos)
     body.syncedWorldQuaternion.copy(_quat)
+    body.syncedMatrixVersion = matrixVersion(object)
     body.snap = true
     if (!nearlyEqualVec(_scale, body.syncedScale)) this.rescale(body, _scale)
   }
@@ -606,6 +617,8 @@ export class PhysicsWorld implements Physics {
     const t = Math.min(1, Math.max(0, alpha))
     for (const body of this.bodies) {
       if (!body.enabled || !body.stepped || body.entity.destroyed) continue
+      // Nothing moved (fixed and sleeping bodies): the entity already shows that pose.
+      if (body.prevPosition.equals(body.simPosition) && body.prevQuaternion.equals(body.simQuaternion)) continue
       body.shownPosition.lerpVectors(body.prevPosition, body.simPosition, t)
       body.shownQuaternion.slerpQuaternions(body.prevQuaternion, body.simQuaternion, t)
       const object = body.entity.object3D
@@ -624,7 +637,10 @@ export class PhysicsWorld implements Physics {
 
   /** Writes game-code changes into the physics world. `root` is the object holding all entities. */
   private beforeStep(root: Object3D): void {
-    root.updateMatrixWorld()
+    // World matrices of the bodies (and what they hang from) only: the rest of the scene is updated
+    // before drawing. Only what moved is recomputed; each recomputed matrix gets a new version (render/scan.ts).
+    beginChains()
+    for (const body of this.bodies) if (body.enabled) updateChain(body.entity.object3D, root)
     if (!this.gravity.equals(this.syncedGravity)) {
       this.world.gravity = { x: this.gravity.x, y: this.gravity.y, z: this.gravity.z }
       this.syncedGravity.copy(this.gravity)
@@ -636,13 +652,15 @@ export class PhysicsWorld implements Physics {
         this.applyEntityPose(body)
         continue
       }
+      const version = matrixVersion(object)
       if (body.kind === 'dynamic') {
         if (!object.position.equals(body.syncedPosition) || !object.quaternion.equals(body.syncedQuaternion)) {
           // Game code moved a dynamic body: teleport it.
           this.applyEntityPose(body)
-        } else {
+        } else if (version < 0 || version !== body.syncedMatrixVersion) {
           object.matrixWorld.decompose(_pos, _quat, _scale)
           if (!nearlyEqualVec(_scale, body.syncedScale)) this.rescale(body, _scale)
+          body.syncedMatrixVersion = version
         }
         this.planarizeVelocity(body)
         if (!body.velocity.equals(body.syncedVelocity)) {
@@ -654,6 +672,9 @@ export class PhysicsWorld implements Physics {
           body.syncedAngularVelocity.copy(body.angularVelocity)
         }
       } else {
+        // Fixed and kinematic bodies whose world matrix did not change since the last sync: nothing to write.
+        if (version >= 0 && version === body.syncedMatrixVersion) continue
+        body.syncedMatrixVersion = version
         object.matrixWorld.decompose(_pos, _quat, _scale)
         if (this.planar) _pos.z = 0
         if (this.customShapes.has(body)) _quat.set(0, 0, 0, 1)
@@ -729,7 +750,7 @@ export class PhysicsWorld implements Physics {
   step(root: Object3D, dt: number): readonly CollisionEvent[] {
     this.beforeStep(root)
     this.world.timestep = dt
-    this.world.step(this.events)
+    stepWorld(this.world, this.events)
     this.afterStep()
     const out = this.stepEvents
     out.length = 0
@@ -862,6 +883,11 @@ export class PhysicsWorld implements Physics {
     return { flags: options?.includeTriggers ? undefined : RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, predicate }
   }
 
+  /** The body a Rapier collider belongs to (character move filters). */
+  bodyOfCollider(collider: RAPIER.Collider): BodyImpl | null {
+    return this.byCollider.get(collider.handle) ?? null
+  }
+
   raycast(origin: Vector3, direction: Vector3, maxDistance = 1000, options?: QueryOptions): RaycastHit | null {
     const planar = this.planar
     const dz = planar ? 0 : direction.z
@@ -948,6 +974,23 @@ export class PhysicsWorld implements Physics {
     this.events.free()
     this.world.free()
   }
+}
+
+/**
+ * One simulation step. Rapier's `World.step` also walks every body and collider afterwards (a call from
+ * WebAssembly into JavaScript for each) to find ones Rapier made by itself; this engine makes and removes
+ * them all through the world, which keeps those lists current, so with thousands of colliders (fixed
+ * objects, terrain trees) that walk was most of a step. The pipeline is stepped directly where its
+ * signature is the known one; otherwise the world steps as usual.
+ */
+export function stepWorld(world: RAPIER.World, events: RAPIER.EventQueue): void {
+  const w = world as unknown as Record<string, unknown> & { physicsPipeline?: { step?: (...args: unknown[]) => void } }
+  const pipeline = w.physicsPipeline
+  if (pipeline && typeof pipeline.step === 'function' && pipeline.step.length === 13 && 'softBodies' in w) {
+    pipeline.step(w.gravity, w.integrationParameters, w.islands, w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies, w.impulseJoints, w.multibodyJoints, w.ccdSolver, events, undefined)
+    return
+  }
+  world.step(events)
 }
 
 function nearlyEqualVec(a: Vector3, b: Vector3): boolean {

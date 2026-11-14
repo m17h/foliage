@@ -32,15 +32,22 @@ import {
 import {
   builtinMaterial,
   builtinName,
+  isRichMaterial,
   plainMaterial,
+  resolveMaterialFields,
   resolveMaterialRef,
   TEXTURE_SLOTS,
   type BuiltinMaterial,
   type MaterialDesc,
   type TextureSlot,
 } from '@shared/material'
+import { presetName, PRESET_INFO } from '@shared/surface/presets'
 import { injectWorldFog } from '../world/fog'
 import { builtinPixels, type BuiltinPixels } from './builtin-textures'
+import { buildRichTextures, createRichUniforms, imagePixelsAt, richSignature, richSlices, writeRichValues, type RichUniforms } from '../surfaces/rich'
+import { richFragment, richVertex, type RichSignature } from '../surfaces/shader'
+import { ensureSurfaceVaryings, featuresKey, injectSurfaceFeatures, type SurfaceFeatures } from '../surfaces/features'
+import { onSurfaceQuality, richTextureSize } from '../surfaces/settings'
 
 /** Seconds of game time for animated materials (water). Shared by every material. */
 export const materialTime = { value: 0 }
@@ -168,8 +175,13 @@ varying vec3 vTriNormal;
 `
 
 const triVertex = /* glsl */ `
+#ifdef USE_INSTANCING
+vTriPos = ( modelMatrix * instanceMatrix * vec4( transformed, 1.0 ) ).xyz;
+vTriNormal = normalize( mat3( modelMatrix ) * mat3( instanceMatrix ) * objectNormal );
+#else
 vTriPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
 vTriNormal = normalize( mat3( modelMatrix ) * objectNormal );
+#endif
 `
 
 const triFragmentPars = /* glsl */ `
@@ -303,9 +315,22 @@ export interface MaterialLibraryOptions {
   anisotropy?: number
 }
 
+/** Per-object copies of a shared material (painted objects, objects sitting in the ground). */
+export interface MaterialVariant {
+  /** Unique per object, e.g. its entity id. */
+  key: string
+  /** The object's paint mask and how it maps onto the object. */
+  paint?: { texture: Texture; mode: 'uv' | 'box' } | null
+  features?: SurfaceFeatures
+}
+
 interface Entry {
   ref: string
   plane: boolean
+  variant: MaterialVariant | null
+  rich: RichUniforms | null
+  richKey: string
+  richToken: number
   material: MeshStandardMaterial
   desc: MaterialDesc
   scale: { value: Vector2 }
@@ -320,8 +345,14 @@ export class MaterialLibrary {
   readonly textures: TextureCache
   private readonly entries = new Map<string, Entry>()
   private readonly reported = new Set<string>()
+  private readonly richTextures = new Map<string, Promise<{ albedo: Texture; data: Texture }>>()
+  private readonly offQuality: () => void
 
   constructor(private readonly options: MaterialLibraryOptions) {
+    this.offQuality = onSurfaceQuality(() => {
+      this.richTextures.clear()
+      for (const entry of this.entries.values()) if (entry.rich) this.apply(entry)
+    })
     this.textures = new TextureCache({
       url: options.url,
       anisotropy: options.anisotropy,
@@ -339,22 +370,79 @@ export class MaterialLibrary {
     this.options.onError?.(message)
   }
 
-  /** The shared material for a reference. `plane`: single-sided quads also cast shadows from their back. */
-  get(ref: string, plane = false): MeshStandardMaterial {
-    const key = `${plane ? 'p' : 'm'}|${ref}`
+  /**
+   * The shared material for a reference. `plane`: single-sided quads also cast shadows from their back.
+   * `variant`: an object's own copy (its paint mask, ground blending); updated in place when called again.
+   */
+  get(ref: string, plane = false, variant: MaterialVariant | null = null): MeshStandardMaterial {
+    const key = `${plane ? 'p' : 'm'}|${ref}${variant ? `|${variant.key}` : ''}`
     let entry = this.entries.get(key)
     if (!entry) {
       const material = new MeshStandardMaterial()
       material.name = ref
       material.userData.sharedMaterial = true
-      entry = { ref, plane, material, desc: FALLBACK, scale: { value: new Vector2(1, 1) }, files: new Set([ref]), loading: 0 }
+      entry = { ref, plane, variant, rich: null, richKey: '', richToken: 0, material, desc: FALLBACK, scale: { value: new Vector2(1, 1) }, files: new Set([ref]), loading: 0 }
       this.entries.set(key, entry)
       const builtin = builtinName(ref)
+      const preset = presetName(ref)
       if (builtin) entry.desc = builtinMaterial(builtin)
+      else if (preset) entry.desc = resolveMaterialFields(PRESET_INFO[preset].fields)
       this.apply(entry)
-      if (!builtin) void this.load(entry)
+      if (!builtin && !preset) void this.load(entry)
+    } else if (variant) {
+      const before = `${entry.variant?.paint?.mode ?? ''}|${featuresKey(entry.variant?.features)}`
+      entry.variant = variant
+      if (entry.rich && variant.paint) entry.rich.tSurfPaint.value = variant.paint.texture
+      if (before !== `${variant.paint?.mode ?? ''}|${featuresKey(variant.features)}`) this.apply(entry)
     }
     return entry.material
+  }
+
+  private decals = false
+  /** Bumped whenever a material file finished loading (descriptions may have changed). */
+  revision = 0
+
+  /** Decals are in the scene: every material draws them (or no longer). */
+  setDecals(on: boolean): void {
+    if (this.decals === on) return
+    this.decals = on
+    for (const entry of this.entries.values()) this.apply(entry)
+  }
+
+  private features(entry: Entry): SurfaceFeatures | undefined {
+    const ground = entry.variant?.features?.ground ?? null
+    // An object's own copy says itself whether it takes decals (moving things do not).
+    const decals = entry.variant?.features ? entry.variant.features.decals && this.decals : this.decals
+    // Every lit surface takes the weather's wetness; water and glass are wet already.
+    const wet = entry.desc.kind === 'standard'
+    if (!decals && !ground && !wet) return undefined
+    return { decals, ground, wet }
+  }
+
+  /** Drops an object's copy of a material (the object went away or no longer needs one). */
+  release(ref: string, plane: boolean, variantKey: string): void {
+    const key = `${plane ? 'p' : 'm'}|${ref}|${variantKey}`
+    const entry = this.entries.get(key)
+    if (!entry) return
+    entry.richToken++
+    entry.material.dispose()
+    this.entries.delete(key)
+  }
+
+  /** True once a reference's material is fully built (its file read, its layer textures made). */
+  isReady(ref: string): boolean {
+    for (const entry of this.entries.values()) {
+      if (entry.ref !== ref || entry.variant) continue
+      if (entry.desc === FALLBACK && !builtinName(ref) && !presetName(ref)) return false
+      return !entry.rich || entry.richKey !== ''
+    }
+    return false
+  }
+
+  /** The description a reference resolved to (null until it is known). */
+  describe(ref: string): MaterialDesc | null {
+    for (const entry of this.entries.values()) if (entry.ref === ref && entry.desc !== FALLBACK) return entry.desc
+    return null
   }
 
   private async load(entry: Entry): Promise<void> {
@@ -369,12 +457,19 @@ export class MaterialLibrary {
     if (error) this.report(error)
     entry.desc = desc
     this.apply(entry)
+    this.revision++
     this.options.onChange?.()
   }
 
   /** Writes a description into the entry's material. */
   private apply(entry: Entry): void {
+    if (isRichMaterial(entry.desc)) {
+      this.applyRich(entry)
+      return
+    }
+    entry.rich = null
     const { material, desc } = entry
+    material.userData.surfaceFeatures = this.features(entry)
     const water = desc.kind === 'water'
     const glass = desc.kind === 'glass'
     material.color.set(desc.color)
@@ -438,7 +533,7 @@ export class MaterialLibrary {
     material.aoMap = aoMap
     material.emissiveMap = emissiveMap
     entry.files = files
-    const programKey = `${world ? 'world' : 'uv'}|${desc.kind}`
+    const programKey = `${world ? 'world' : 'uv'}|${desc.kind}${featuresKey(this.features(entry))}`
     const after = [map, normalMap, roughnessMap, metalnessMap, aoMap, emissiveMap].map((t) => t?.uuid ?? '')
     if (material.userData.programKey !== programKey || before.some((b, i) => (b === '') !== (after[i] === ''))) material.needsUpdate = true
     material.userData.programKey = programKey
@@ -447,19 +542,118 @@ export class MaterialLibrary {
     material.onBeforeCompile = (shader) => {
       injectWorldFog(shader as unknown as Shader)
       if (world) patchWorldMapping(shader as unknown as Shader, scale, water)
+      injectSurfaceFeatures(shader, this.features(entry))
     }
+  }
+
+  /** Layered (rich) materials: texture arrays and the surface shader. */
+  private applyRich(entry: Entry): void {
+    const { material, desc } = entry
+    const paintMode: RichSignature['paint'] = entry.variant?.paint ? entry.variant.paint.mode : 'none'
+    const { layers, signature, key } = richSignature(desc, paintMode)
+    const rich = (entry.rich ??= createRichUniforms())
+    if (entry.variant?.paint) rich.tSurfPaint.value = entry.variant.paint.texture
+    material.userData.surfaceFeatures = this.features(entry)
+    for (const slot of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap'] as const) {
+      if (material[slot]) material.needsUpdate = true
+      material[slot] = null
+    }
+    material.color.set('#ffffff')
+    material.roughness = 1
+    material.metalness = 1
+    material.emissive.set(desc.emissive)
+    material.emissiveIntensity = desc.emissiveIntensity
+    material.opacity = desc.opacity
+    material.transparent = desc.opacity < 1
+    material.depthWrite = true
+    material.alphaTest = desc.alphaCutoff
+    material.side = desc.doubleSided ? DoubleSide : FrontSide
+    material.shadowSide = entry.plane || desc.doubleSided ? DoubleSide : null
+    material.envMapIntensity = 1
+    const programKey = `${key}${featuresKey(this.features(entry))}`
+    if (material.userData.programKey !== programKey) material.needsUpdate = true
+    material.userData.programKey = programKey
+    material.customProgramCacheKey = () => programKey
+    const vertex = richVertex(signature)
+    const fragment = richFragment(signature)
+    material.onBeforeCompile = (shader) => {
+      injectWorldFog(shader as unknown as Shader)
+      Object.assign(shader.uniforms, rich)
+      ensureSurfaceVaryings(shader)
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${vertex.pars}`)
+        .replace('/* surf-vertex */', `/* surf-vertex */\n${vertex.main}`)
+      shader.fragmentShader = shader.fragmentShader
+        .replace('void main() {', `${fragment.pars}\nvoid main() {`)
+        .replace('#include <map_fragment>', fragment.main)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = surfRoughOut;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = surfMetalOut;')
+        .replace('#include <normal_fragment_maps>', 'normal = normalize( ( viewMatrix * vec4( surfNormalOut, 0.0 ) ).xyz );')
+        .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= surfAoOut;\n#include <aomap_fragment>')
+      injectSurfaceFeatures(shader, this.features(entry))
+    }
+    // Values now; textures when their pixels are ready (files read, images drawn).
+    const token = ++entry.richToken
+    const read = this.options.read ?? (async (path: string) => {
+      const response = await fetch(this.options.url(path), { cache: 'no-store' })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.text()
+    })
+    void (async () => {
+      const slices = await richSlices(desc, layers, read, (m) => this.report(m))
+      if (token !== entry.richToken) return
+      const files = new Set<string>([entry.ref])
+      for (const s of slices) for (const p of [s.desc.map, s.desc.normalMap, s.desc.roughnessMap, s.desc.heightMap]) if (p) files.add(p)
+      for (const l of layers) if (l.material) files.add(l.material)
+      entry.files = files
+      writeRichValues(rich, desc, layers, slices)
+      const size = richTextureSize()
+      const texKey = `${size}|${JSON.stringify(slices.map((s) => [s.desc.builtin, s.desc.map, s.desc.normalMap, s.desc.roughnessMap, s.desc.heightMap]))}`
+      let textures = this.richTextures.get(texKey)
+      if (!textures) {
+        textures = buildRichTextures(slices, size, async (path, px) => {
+          try {
+            return await imagePixelsAt(versionedUrl(this.options.url(path), this.textureVersion(path)), px)
+          } catch (error) {
+            this.report(`Texture "${path}" could not be loaded: ${(error as Error).message}`)
+            return null
+          }
+        }, this.options.anisotropy ?? 8)
+        this.richTextures.set(texKey, textures)
+      }
+      const built = await textures
+      if (token !== entry.richToken) return
+      rich.tSurfAlbedo.value = built.albedo as never
+      rich.tSurfData.value = built.data as never
+      entry.richKey = texKey
+      this.options.onChange?.()
+    })().catch((error) => this.report(`Material "${entry.ref}" could not be built: ${(error as Error).message}`))
+  }
+
+  private readonly fileVersions = new Map<string, number>()
+  private textureVersion(path: string): number {
+    return this.fileVersions.get(path) ?? 0
   }
 
   /** A project file changed: materials and textures that use it load again. */
   invalidate(path: string): void {
     const texture = this.textures.invalidate(path)
+    const quoted = JSON.stringify(path)
+    let rich = false
+    for (const key of [...this.richTextures.keys()]) {
+      if (!key.includes(quoted)) continue
+      this.richTextures.delete(key)
+      rich = true
+    }
+    if (rich) this.fileVersions.set(path, (this.fileVersions.get(path) ?? 0) + 1)
     for (const entry of this.entries.values()) {
       if (entry.ref === path) void this.load(entry)
-      else if (texture && entry.files.has(path)) this.apply(entry)
+      else if ((texture || entry.rich) && entry.files.has(path)) this.apply(entry)
     }
   }
 
   dispose(): void {
+    this.offQuality()
     for (const entry of this.entries.values()) entry.material.dispose()
     this.entries.clear()
     this.textures.dispose()

@@ -40,10 +40,12 @@ import {
   type Camera,
   type Scene,
   type WebGLRenderer,
+  type DepthTexture as DepthTextureType,
 } from 'three'
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import type { Look } from '@shared/look/schema'
 import { bloomStrength, gradeParams, TONE_MAPPING_INDEX, type QualitySettings } from './settings'
+import { frameProfile, GPU, STAGE } from '../../perf/profile'
 
 const quadVertex = /* glsl */ `
   varying vec2 vUv;
@@ -269,6 +271,10 @@ export interface PostRenderOptions {
   writeDepth?: boolean
   /** Draw into this target (sRGB values in a linear 8-bit target) instead of the screen. */
   output?: WebGLRenderTarget | null
+  /** Effects (runtime/effects/pass.ts): step aside before the scene is drawn... */
+  beforeScene?(): void
+  /** ...and are drawn after it, reading its depth, before bloom. */
+  afterScene?(target: WebGLRenderTarget, depth: DepthTextureType): void
 }
 
 export class PostStack {
@@ -339,6 +345,9 @@ export class PostStack {
     this.final.blending = NoBlending
   }
 
+  /** Lightning: extra exposure, 0 none (set every frame by WorldLook.flash). */
+  flash = 0
+
   configure(look: Look, quality: QualitySettings): void {
     this.look = look
     this.quality = quality
@@ -354,6 +363,12 @@ export class PostStack {
     u.uSaturation!.value = grade.saturation
     u.uVignette!.value = look.vignette
     u.uAO!.value = look.ao
+  }
+
+  /** The HDR target the scene is drawn into at this size (made if needed): shaders compiled for it match the frame's. */
+  sceneTargetFor(width: number, height: number): WebGLRenderTarget {
+    this.ensureTargets(Math.max(1, Math.floor(width)), Math.max(1, Math.floor(height)))
+    return this.sceneTarget!
   }
 
   private ensureTargets(width: number, height: number): void {
@@ -403,6 +418,8 @@ export class PostStack {
   /** Renders `scene` through the stack to the screen (the default framebuffer). */
   render(renderer: WebGLRenderer, scene: Scene, camera: Camera, clearColor: { r: number; g: number; b: number }, options: PostRenderOptions = {}): void {
     if (!this.look || !this.quality) throw new Error('PostStack.configure must be called before render.')
+    // A brief brightening (lightning, runtime/sound): multiplies the exposure while it lasts.
+    this.final.uniforms.uExposure!.value = this.look.exposure * (1 + this.flash)
     const output = options.output ?? null
     const size = output ? _size.set(output.width, output.height) : renderer.getDrawingBufferSize(_size)
     const width = Math.max(1, Math.floor(size.x))
@@ -417,7 +434,16 @@ export class PostStack {
     renderer.setRenderTarget(sceneTarget)
     renderer.setClearColor(_clear.set(clearColor.r, clearColor.g, clearColor.b), 1)
     renderer.clear(true, true, true)
+    options.beforeScene?.()
+    frameProfile.beginGpu(GPU.scene)
     renderer.render(scene, camera)
+    if (options.afterScene) {
+      const t = performance.now()
+      frameProfile.beginGpu(GPU.effects)
+      options.afterScene(sceneTarget, depth)
+      frameProfile.add(STAGE.effects, performance.now() - t)
+    }
+    frameProfile.beginGpu(GPU.post)
     const submitted = performance.now()
 
     // Ambient occlusion.
@@ -496,7 +522,9 @@ export class PostStack {
       this.fxaa.depthFunc = AlwaysDepth
       this.pass(renderer, this.fxaa, output, false)
     }
+    frameProfile.endGpu()
     this.lastSubmitMs = performance.now() - submitted
+    frameProfile.add(STAGE.post, this.lastSubmitMs)
   }
 
   private disposeTargets(): void {

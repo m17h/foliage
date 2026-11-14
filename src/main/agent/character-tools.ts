@@ -12,12 +12,12 @@ import type { EngineInvoker } from './types'
 
 export const characterToolSchemas = {
   set_up_character: {
-    entity: z.string().min(1).describe('Entity id showing the character model'),
-    as: z.enum(CHARACTER_KINDS).optional().describe('Default third-person; npc wanders/chases; none: animations only'),
+    entity: z.string().min(1).describe('Entity id showing a character model or a sprite (2D)'),
+    as: z.enum(CHARACTER_KINDS).optional().describe('3D default third-person; 2D default by gravity (platformer/top-down); npc wanders (3D) or patrols (2D); none: animations only'),
     fill: z.boolean().optional().describe('Copy missing animations from installed packs (default true)'),
     camera: z.boolean().optional().describe('Third-person: the scene camera follows it (default true)'),
     params: z.record(z.string(), z.unknown()).optional().describe('Behavior parameters, e.g. {"runSpeed":6}'),
-    clips: z.record(z.string(), z.string().max(700)).optional().describe('Situation -> clip name, pack clip, or words to search ("heavy sword swing"); "" none'),
+    clips: z.record(z.string(), z.string().max(700)).optional().describe('Situation -> clip name, pack clip, or words to search ("heavy sword swing"); 2D: sheet animation; "" none'),
     eject: z.boolean().optional().describe('Copy the behavior code into behaviors/ to change it'),
     preview: z.boolean().optional().describe('Also return a contact sheet: stand, walk, run, sprint, jump, attack, hit, stop'),
   },
@@ -39,7 +39,7 @@ export function characterTools(invoke: EngineInvoker) {
   return [
     tool(
       'set_up_character',
-      'Make an entity with a character model playable in one call: copies the animations it lacks from installed packs, adds a kinematic body, a fitted capsule and the engine behavior (third-person run/jump/attack/dodge + following camera; first-person; npc), and reports the clip of each situation. Call again with clips to change choices. engine_reference("characters") has the animator API.',
+      'Make an entity with a character model playable in one call: copies the animations it lacks from installed packs, adds a kinematic body, a fitted capsule and the engine behavior (third-person run/jump/attack/dodge + following camera; first-person; npc), and reports the clip of each situation. A sprite gets PlatformerCharacter/TopDownCharacter/Patroller and FollowCamera2D. Call again with clips to change choices. engine_reference("characters") has the animator API and 2D.',
       characterToolSchemas.set_up_character,
       async (p) => {
         try {

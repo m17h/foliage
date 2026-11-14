@@ -229,7 +229,7 @@ function MakePlayable({ ids }: { ids: readonly string[] }) {
 }
 
 function AnimatorList({ ids, model, template, version, kind }: { ids: readonly string[]; model: string; template: ModelTemplate; version: number; kind: CharacterKind }) {
-  const wanted = kind === 'none' ? KIND_SITUATIONS['third-person'] : KIND_SITUATIONS[kind]
+  const wanted = kind === 'none' || kind === 'platformer' || kind === 'top-down' ? KIND_SITUATIONS['third-person'] : KIND_SITUATIONS[kind]
   // What plays now (the model's own clips and its file), and what the packs could add.
   const now = useMemo(() => assignClips(modelCandidates(template), template.animatorFile, wanted), [template, wanted])
   const [plan, setPlan] = useState<AnimatorPlan | null>(null)

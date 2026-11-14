@@ -1,3 +1,4 @@
+import * as THREE from 'three'
 import { defineBehavior } from 'engine'
 
 /**
@@ -12,6 +13,7 @@ export default defineBehavior({
     points: { type: 'number', default: 1, min: 0, max: 100, step: 1, label: 'Points', description: 'How much picking this up adds to the score.' },
     bobHeight: { type: 'number', default: 0.12, min: 0, max: 1, step: 0.01, unit: 'm', label: 'Bob height', description: 'How far the gem floats up and down.' },
     bobSpeed: { type: 'number', default: 2.5, min: 0, max: 10, step: 0.1, unit: 'rad/s', label: 'Bob speed', description: 'How fast the gem floats up and down.' },
+    sound: { type: 'sound', default: 'builtin:gem', label: 'Pickup sound', description: 'Plays when the gem is picked up.' },
   },
 
   setup({ entity, params, game }) {
@@ -30,6 +32,7 @@ export default defineBehavior({
         if (collected || !other.hasTag('player')) return
         collected = true
         game.events.emit('collected', { points: params.points })
+        game.sound.play(params.sound, { at: entity.getWorldPosition(new THREE.Vector3()) })
         entity.destroy()
       },
     }

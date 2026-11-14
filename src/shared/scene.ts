@@ -8,8 +8,16 @@
  */
 import { z } from 'zod'
 import { LookEnvironmentShape } from './look/schema'
+import { WeatherSchema } from './effects/weather'
 import { formatField } from './naming'
 import { TerrainComponentSchema } from './terrain/format'
+import { EffectComponentSchema } from './effects/format'
+import { Layers2DEnvironmentShape, LayersSchema, Light2DShape, SpriteLayeringShape } from './layers2d/format'
+import { checkLayers } from './layers2d/ops'
+import { SurfaceComponentSchema } from './surface/component'
+import { DecalComponentSchema } from './surface/decal'
+import { SoundComponentSchema } from './sound/format'
+import { SceneSoundSchema } from './sound/scene'
 
 export const SCENE_FORMAT = 'foliage.scene'
 export const SCENE_VERSION = 1
@@ -72,6 +80,8 @@ export const LightComponentSchema = z.object({
   /** Spot lights: cone angle in degrees. */
   angle: z.number().min(1).max(179).default(45),
   castShadow: z.boolean().default(false),
+  // 2D light: softness, flicker (see layers2d/format.ts).
+  ...Light2DShape,
 })
 export type LightComponent = z.infer<typeof LightComponentSchema>
 
@@ -136,6 +146,8 @@ export const SpriteComponentSchema = z.object({
   billboard: z.enum(SPRITE_BILLBOARDS).default('none'),
   /** Layered characters (`*.rig.json`): part -> variant it shows whatever the animations say (equipment, another look). */
   equip: z.record(z.string(), z.string()).optional(),
+  // Per-sprite layering: mix, shadow, outline, overlay, gradient map, stacked images, glow (see layers2d/format.ts).
+  ...SpriteLayeringShape,
 })
 export type SpriteComponent = z.infer<typeof SpriteComponentSchema>
 
@@ -271,6 +283,14 @@ export const ComponentsSchema = z
     collider: ColliderComponentSchema.optional(),
     /** Terrain: ground sculpted and painted in the editor (see shared/terrain/format.ts). */
     terrain: TerrainComponentSchema.optional(),
+    /** Particle effect: fire, smoke, sparks, magic... (see shared/effects/format.ts). */
+    effect: EffectComponentSchema.optional(),
+    /** Per-object surface settings: model material overrides, paint mask, sitting in the ground (shared/surface/component.ts). */
+    surface: SurfaceComponentSchema.optional(),
+    /** Decal: projects an image or material onto what is under it (shared/surface/decal.ts). */
+    decal: DecalComponentSchema.optional(),
+    /** Sound: plays a sound at the object or everywhere (shared/sound/format.ts). */
+    sound: SoundComponentSchema.optional(),
     behaviors: BehaviorsComponentSchema.optional(),
   })
   .catchall(z.unknown())
@@ -292,6 +312,8 @@ export const EntitySchema = z.object({
   enabled: z.boolean().default(true),
   transform: TransformSchema.default(IDENTITY_TRANSFORM),
   components: ComponentsSchema.default({}),
+  /** 2D scenes with layers: id of the layer it is drawn in. Omitted: its parent's, else the "world" layer (else the first). */
+  layer: z.string().min(1).max(60).optional(),
 })
 export type Entity = z.infer<typeof EntitySchema>
 
@@ -304,6 +326,12 @@ export const EnvironmentSchema = z.object({
   ambientIntensity: z.number().min(0).default(0.35),
   // Sky, fog, look (post-processing), mood and quality: optional, see look/schema.ts.
   ...LookEnvironmentShape,
+  /** Rain, snow, leaves, dust or mist, and the scene's wind (see effects/weather.ts). Omitted: clear and calm. */
+  weather: WeatherSchema.optional(),
+  /** Ambience, music and automatic sounds (see sound/scene.ts). Omitted: the scene makes no sound by itself. */
+  sound: SceneSoundSchema.optional(),
+  // 2D scenes with layers: screen effects and how 2D light falls (see layers2d/format.ts).
+  ...Layers2DEnvironmentShape,
 })
 export type Environment = z.infer<typeof EnvironmentSchema>
 
@@ -335,6 +363,11 @@ export const SceneDocSchema = z.object({
    * of siblings in this array is their order in the hierarchy.
    */
   entities: z.array(EntitySchema).default([]),
+  /**
+   * 2D scenes: layers, back to front (see layers2d/format.ts). Omitted: one
+   * implicit layer, drawn exactly as scenes always were.
+   */
+  layers: LayersSchema.optional(),
 })
 export type SceneDoc = z.infer<typeof SceneDocSchema>
 
@@ -352,9 +385,12 @@ function checkIntegrity(doc: SceneDoc): string | null {
     ids.add(e.id)
   }
   const parentOf = new Map(doc.entities.map((e) => [e.id, e.parent]))
+  // A part of a linked copy ("<copy id>/<part>") exists once the copy is expanded (shared/objects/link.ts).
+  const copies = new Set(doc.entities.filter((e) => (e.components as Record<string, unknown>).copyOf).map((e) => e.id))
+  const isPart = (id: string) => copies.size > 0 && [...id.matchAll(/\//g)].some((m) => copies.has(id.slice(0, m.index)))
   const checked = new Set<string>()
   for (const e of doc.entities) {
-    if (e.parent !== null && !ids.has(e.parent)) {
+    if (e.parent !== null && !ids.has(e.parent) && !isPart(e.parent)) {
       return `Entity "${e.id}" has unknown parent "${e.parent}".`
     }
     let cursor: string | null = e.id
@@ -388,6 +424,8 @@ export function validateScene(value: unknown): SceneParseResult {
     if (!parsed.success) return { ok: false, error: formatZodError(parsed.error) }
     const integrity = checkIntegrity(parsed.data)
     if (integrity) return { ok: false, error: integrity }
+    const layers = checkLayers(parsed.data)
+    if (layers) return { ok: false, error: layers }
     // Catchall data must also round-trip as JSON (e.g. 1e400 parses to Infinity).
     if (!z.json().safeParse(parsed.data).success) return { ok: false, error: 'Scene data must contain only finite JSON values.' }
     // A JSON clone rejects cycles and breaks sibling default aliases too;

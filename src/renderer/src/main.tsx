@@ -21,7 +21,9 @@ import { startRigSync } from './store/rig-sync'
 import { flushPixelSaves, pixelStore } from './store/pixel'
 import { startPixelSync } from './store/pixel-sync'
 import { flushTerrainSaves, startTerrainSync } from './terrain/store'
+import { flushSlidersSave, startSlidersSync } from './sliders/sync'
 import { startBakeSync } from './bake/controller'
+import { startWorldBuilding } from './world'
 import { installBakeDevHook } from './bake/dev'
 import { bakeStore } from './store/bake'
 import { shellStore } from './shell/shell-store'
@@ -44,7 +46,9 @@ startBoardsSync()
 startRigSync()
 startPixelSync()
 startTerrainSync()
+startSlidersSync()
 startBakeSync()
+startWorldBuilding()
 // Another project: the character open in the editor belonged to the old one.
 projectStore.subscribe((state, previous) => {
   if (state.project?.path !== previous.project?.path && characterStore.getState().target) characterStore.getState().close()
@@ -58,7 +62,7 @@ bridge.on('app:closeRequested', () => {
     () => {
       // Fields that save when they lose focus (board cards, inline names) save now.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves(), flushTerrainSaves()])
+      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves(), flushTerrainSaves(), flushSlidersSave()])
     },
   )
 })

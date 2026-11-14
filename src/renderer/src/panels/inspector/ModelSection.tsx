@@ -26,6 +26,7 @@ import { openBakeScreen } from '../bake/session'
 import { BoundCheckbox, BoundColor, BoundNumber, BoundSelect, useBoundGesture } from './bound-fields'
 import { commitEntities, describeEntities, useEntitySlice } from './edit'
 import { ComponentSectionShell, RANGES, SectionNote, changed, labelFor, resetComponent, setField } from './section-kit'
+import { GroundFields, ModelMaterials } from '@/surfaces/SurfaceFields'
 
 const R = RANGES.model
 const NONE = '\u0000none'
@@ -365,6 +366,9 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
       </Field>
       {sameFile && template?.skinned ? <AnimatorArea ids={ids} model={file} template={template} version={version} /> : null}
       <More id="inspector.model" changed={changed('model', comps, ['anchor', 'color', 'speed', 'loop', 'autoplay', 'inPlace'])}>
+      {/* Materials by part and sitting in the ground (surfaces/SurfaceFields). */}
+      {ids.length === 1 ? <ModelMaterials id={ids[0]!} /> : null}
+      <GroundFields ids={ids} />
       {animation && sameAnimation && !missing ? (
         <>
           <Field label="Autoplay" hint="Start this animation as soon as the game starts">

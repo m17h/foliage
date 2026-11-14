@@ -23,6 +23,8 @@ export function createLiveParams(
   info: BehaviorInfo,
   stored: Record<string, unknown> | undefined,
   lookupEntity: (id: string) => Entity | null,
+  /** A project slider's value, for parameters declared with `slider` (null: no such slider). */
+  sliderValue?: (id: string) => unknown,
 ): LiveParams {
   const values: Record<string, unknown> = {}
   const entityIds: Record<string, string | null> = {}
@@ -44,7 +46,9 @@ export function createLiveParams(
 
   const update = (next: Record<string, unknown> | undefined) => {
     for (const [key, spec] of Object.entries(info.params)) {
-      const value = resolveParam(spec, next?.[key])
+      // A parameter that follows a slider takes the slider's value while the slider exists.
+      const follow = spec.slider && sliderValue ? sliderValue(spec.slider) : null
+      const value = resolveParam(spec, follow ?? next?.[key])
       if (spec.type === 'vec3') {
         const [x, y, z] = value as [number, number, number]
         ;(values[key] as Vector3).set(x, y, z)

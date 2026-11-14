@@ -9,6 +9,7 @@ import type { EntityPatch } from '@shared/scene-ops'
 import { Checkbox, ColorField, NumberField, Select, Slider, VectorField } from '@/components/ui'
 import type { SelectOptionEntry, Vec3Tuple } from '@/components/ui'
 import { applyToEntities, makeGesture } from './edit'
+import { boundAddress, SliderSource } from '@/sliders/MakeSlider'
 import type { Gesture } from './edit'
 
 export type Apply<V> = (entity: Entity, value: V) => EntityPatch | null
@@ -71,6 +72,7 @@ export function BoundNumber({
   const { value, mixed } = primaryAndMixed(values, 0)
   const gesture = useBoundGesture(ids, label, apply)
   return (
+    <SliderSource address={boundAddress(ids, apply, ariaLabel)} className={className ?? 'flex-1'}>
     <NumberField
       value={value}
       mixed={mixed}
@@ -89,6 +91,7 @@ export function BoundNumber({
       onScrubEnd={gesture.end}
       onCommit={gesture.commit}
     />
+    </SliderSource>
   )
 }
 
@@ -106,6 +109,7 @@ export function BoundSlider({
   const { value, mixed } = primaryAndMixed(values, 0)
   const gesture = useBoundGesture(ids, label, apply)
   return (
+    <SliderSource address={boundAddress(ids, apply, ariaLabel)}>
     <Slider
       value={value}
       mixed={mixed}
@@ -121,6 +125,7 @@ export function BoundSlider({
       onChangeEnd={gesture.end}
       onCommit={gesture.commit}
     />
+    </SliderSource>
   )
 }
 
@@ -128,6 +133,7 @@ export function BoundColor({ ids, values, label, apply, disabled, 'aria-label': 
   const { value, mixed } = primaryAndMixed(values, '#000000')
   const gesture = useBoundGesture(ids, label, apply)
   return (
+    <SliderSource address={boundAddress(ids, apply, ariaLabel)} color>
     <ColorField
       value={value}
       mixed={mixed}
@@ -139,6 +145,7 @@ export function BoundColor({ ids, values, label, apply, disabled, 'aria-label': 
       onChangeEnd={gesture.end}
       onCommit={gesture.commit}
     />
+    </SliderSource>
   )
 }
 
@@ -154,6 +161,7 @@ export function BoundSelect<T extends string>({
   const { value, mixed } = primaryAndMixed<T | undefined>(values, undefined)
   const gesture = useBoundGesture(ids, label, apply)
   return (
+    <SliderSource address={boundAddress(ids, apply, ariaLabel)}>
     <Select<T>
       value={value}
       mixed={mixed}
@@ -163,6 +171,7 @@ export function BoundSelect<T extends string>({
       aria-label={ariaLabel}
       onValueChange={(next) => gesture.commit(next)}
     />
+    </SliderSource>
   )
 }
 
@@ -178,6 +187,7 @@ export function BoundCheckbox({
   const { value, mixed } = primaryAndMixed(values, false)
   const gesture = useBoundGesture(ids, label, apply)
   return (
+    <SliderSource address={boundAddress(ids, apply, text ?? ariaLabel)} className="flex-none">
     <Checkbox
       checked={mixed ? 'indeterminate' : value}
       label={text}
@@ -185,6 +195,7 @@ export function BoundCheckbox({
       aria-label={text ? undefined : ariaLabel}
       onCheckedChange={(next) => gesture.commit(mixed ? true : next)}
     />
+    </SliderSource>
   )
 }
 

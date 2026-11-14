@@ -14,17 +14,27 @@
  * and every unmount disposes it completely.
  */
 import { useEffect, useRef, useState } from 'react'
-import { BringToFront, Copy, Import, ScanSearch, SendToBack, Trash2 } from 'lucide-react'
+import { BringToFront, ClipboardPaste, Copy, CopyPlus, Import, ScanSearch, SendToBack, Trash2 } from 'lucide-react'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, ICON_STROKE } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { isFileManagerDrag } from '@/panels/assets/import'
 import { canRun, getCommand, runCommand, shortcutOf, type CommandId } from '@/shell/commands'
 import { ViewportEngine } from './engine/ViewportEngine'
 import { registerViewportHandle } from './handle'
+import { setViewportSize } from './overlay-zones'
+import { trackViewportPointer } from './pointer'
 import { CharacterTryOverlay } from './CharacterTryOverlay'
 import { TerrainOverlay } from '@/terrain/TerrainOverlay'
+import { PaintBar } from '@/surfaces/PaintBar'
 import { NewTerrainDialog } from '@/terrain/NewTerrainDialog'
+import { EffectPicker } from '@/effects/EffectPicker'
+import { SoundPicker } from '@/sound/SoundPicker'
+import { SoundRingHandle } from '@/sound/RingHandle'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
+import { useEditorStore } from '@/store/editor'
+import { ObjectMenuItems } from '@/world/ui/ObjectMenu'
+import { WorldOverlays } from '@/world/ui/WorldOverlays'
+import { LightHandles2D } from '@/layers2d/LightHandles'
 
 const MENU: Array<{ id: CommandId; icon?: typeof Copy; danger?: boolean } | 'separator'> = [
   { id: 'arrange.front', icon: BringToFront },
@@ -33,14 +43,18 @@ const MENU: Array<{ id: CommandId; icon?: typeof Copy; danger?: boolean } | 'sep
   { id: 'arrange.back', icon: SendToBack },
   'separator',
   { id: 'view.frameSelection', icon: ScanSearch },
-  { id: 'edit.duplicate', icon: Copy },
+  { id: 'edit.copy', icon: Copy },
+  { id: 'edit.paste', icon: ClipboardPaste },
+  { id: 'edit.duplicate', icon: CopyPlus },
   { id: 'edit.delete', icon: Trash2, danger: true },
 ]
 
 function ViewportMenu() {
+  const flat = useEditorStore((st) => st.viewMode === '2d')
   return (
     <ContextMenuContent className="min-w-52">
-      {MENU.map((item, index) =>
+      {/* Sprite draw order is a 2D matter; 3D starts at Frame selection. */}
+      {(flat ? MENU : MENU.slice(MENU.indexOf('separator') + 1)).map((item, index) =>
         item === 'separator' ? (
           <ContextMenuSeparator key={`sep-${index}`} />
         ) : (
@@ -56,6 +70,7 @@ function ViewportMenu() {
           </ContextMenuItem>
         ),
       )}
+      <ObjectMenuItems where="viewport" />
     </ContextMenuContent>
   )
 }
@@ -71,10 +86,18 @@ export function Viewport() {
     if (!container) return
     const engine = new ViewportEngine(container)
     const unregister = registerViewportHandle(engine)
+    // The floating things over the view lay themselves out from its size (overlay-zones.ts).
+    const sizes = new ResizeObserver(() => setViewportSize(container.clientWidth, container.clientHeight))
+    sizes.observe(container)
+    // Paste puts things where the pointer is (world/clipboard.ts).
+    const stopPointer = trackViewportPointer(container)
+    setViewportSize(container.clientWidth, container.clientHeight)
     // For scripted checks (scripts/shot.mjs): positions, render counts, benchmarks.
     const debug = window as unknown as { __foliageViewport?: ViewportEngine }
     if (DEV_HOOKS) debug.__foliageViewport = engine
     return () => {
+      sizes.disconnect()
+      stopPointer()
       unregister()
       if (debug.__foliageViewport === engine) delete debug.__foliageViewport
       engine.dispose()
@@ -113,8 +136,14 @@ export function Viewport() {
             </div>
           </div>
           <CharacterTryOverlay />
+          <WorldOverlays />
+          <LightHandles2D />
           <TerrainOverlay />
+          <PaintBar />
           <NewTerrainDialog />
+          <EffectPicker />
+          <SoundPicker />
+          <SoundRingHandle />
         </div>
       </ContextMenuTrigger>
       <ViewportMenu />

@@ -8,7 +8,8 @@
     "mood": "clear-day",
     "sky": { "timeOfDay": 15.5, "haze": 0.2, "clouds": 0.25, "cloudShade": 0.2 },
     "fog": { "amount": 0.06 },
-    "look": { "exposure": 1.12, "contrast": 0.06, "saturation": 0.08, "bloom": 0.2, "ao": 0.55, "vignette": 0.12 }
+    "look": { "exposure": 1.12, "contrast": 0.06, "saturation": 0.08, "bloom": 0.2, "ao": 0.55, "vignette": 0.12 },
+    "sound": {}
   },
   "entities": [
     {

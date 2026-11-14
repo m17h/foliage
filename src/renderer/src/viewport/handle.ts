@@ -20,6 +20,8 @@ export interface ViewportHandle {
   frameAround(center: [number, number, number], radius: number): void
   /** Returns the camera to the default overview of the scene. */
   resetView(): void
+  /** Puts the editor camera at once: looking at \`at\` from \`from\`, or keeping its direction at \`distance\` meters (2D: centered, \`distance\` half the height shown). */
+  viewFrom?(at: [number, number, number], from?: [number, number, number], distance?: number): void
   /** Brings the selected sprites forward / backward within their layer (their `order`). */
   arrange(direction: ArrangeDirection): void
   /** Flat 2D view: zooms so one image pixel covers one screen pixel (100%), keeping the center. */
@@ -31,6 +33,8 @@ export interface ViewportHandle {
    * step. Resolves the new entities' ids.
    */
   placeAssets(paths: string[], at?: { x: number; y: number }): Promise<string[]>
+  /** Where something placed "at the view centre" goes: the surface (ground, terrain, objects) under the middle of the view. */
+  groundAtViewCenter(): [number, number, number]
   /** Small JPEG data URLs of the scene from the current view with each mood ("none" = plain) applied. */
   renderMoodPreviews(ids: string[], width: number, height: number): Promise<(string | null)[]>
 }

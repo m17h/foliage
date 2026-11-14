@@ -166,13 +166,15 @@ interface NewCharacterDialogState {
   sprite: string | null
   /** Folder the new character goes to (default: beside the sprite, else assets/characters). */
   folder: string | null
+  /** Called with the new character's path once it is made (e.g. to put it on an object). */
+  onCreated: ((path: string) => void) | null
   set(patch: Partial<Omit<NewCharacterDialogState, 'set'>>): void
 }
 
 /** The "New layered character" dialog (shown by the character screen and the app shell). */
-export const useNewCharacterDialog = create<NewCharacterDialogState>((set) => ({ open: false, sprite: null, folder: null, set: (patch) => set(patch) }))
+export const useNewCharacterDialog = create<NewCharacterDialogState>((set) => ({ open: false, sprite: null, folder: null, onCreated: null, set: (patch) => set(patch) }))
 
 /** Opens the "New layered character" dialog; with a sprite it starts from splitting that sprite. */
-export function openNewCharacterDialog(options: { sprite?: string | null; folder?: string | null } = {}): void {
-  useNewCharacterDialog.getState().set({ open: true, sprite: options.sprite ?? null, folder: options.folder ?? null })
+export function openNewCharacterDialog(options: { sprite?: string | null; folder?: string | null; onCreated?: (path: string) => void } = {}): void {
+  useNewCharacterDialog.getState().set({ open: true, sprite: options.sprite ?? null, folder: options.folder ?? null, onCreated: options.onCreated ?? null })
 }

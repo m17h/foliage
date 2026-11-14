@@ -39,6 +39,7 @@ export default defineBehavior({
         if (collected || !other.hasTag('player')) return
         collected = true
         game.events.emit('collected', { points: params.points, item: entity })
+        game.sound.play('pickup', { at: entity.getWorldPosition(new THREE.Vector3()) })
         entity.destroy()
       },
     }

@@ -33,12 +33,33 @@ const OriginSchema = z.object({
   entityName: capped(200).optional(),
 }).transform((o): ErrorOrigin => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)))
 
+/** Named numbers (stage or pass timings): at most 32 of them, names capped. */
+const timings = z.record(capped(40), finite.min(0)).refine((r) => Object.keys(r).length <= 32)
+
+const BreakdownSchema = z.object({
+  cpuMs: finite.min(0),
+  gpuMs: finite.min(0).nullable(),
+  stages: timings,
+  gpuPasses: timings.nullable(),
+  slowest: capped(80),
+  drawCalls: finite.min(0),
+  triangles: finite.min(0),
+  p95Ms: finite.min(0),
+  worstMs: finite.min(0),
+  hitches: finite.min(0),
+  heapMb: finite.min(0).nullable(),
+  quality: capped(20),
+  pixels: z.tuple([finite.min(0), finite.min(0)]),
+})
+
 const StatsSchema = z.object({
   fps: finite.min(0),
   frameMs: finite.min(0),
   entities: finite.min(0),
   bodies: finite.min(0),
   frames: finite.min(0).optional(),
+  // An older or broken game page may send something else: the readout then shows only the fps.
+  breakdown: BreakdownSchema.optional().catch(undefined),
 })
 
 const SnapshotEntitySchema = z.object({
@@ -50,6 +71,7 @@ const SnapshotEntitySchema = z.object({
   velocity: vec3.optional(),
   behaviors: z.array(capped(80)).max(64),
   animator: z.object({ state: capped(40), action: capped(80), clips: z.array(capped(200)).max(8) }).optional(),
+  sprite: z.object({ animation: capped(80), direction: capped(40).optional(), flipX: z.boolean().optional() }).optional(),
 })
 
 const SnapshotSchema = z.object({
@@ -77,6 +99,11 @@ const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('stats'), stats: StatsSchema }),
   z.object({ type: z.literal('snapshot'), requestId: z.number().int().nonnegative(), snapshot: SnapshotSchema }),
   z.object({ type: z.literal('pointer-lock'), locked: z.boolean() }),
+  z.object({
+    type: z.literal('capture'),
+    requestId: z.number().int().nonnegative(),
+    image: z.object({ mimeType: z.literal('image/jpeg'), base64: z.string().max(24_000_000).regex(/^[A-Za-z0-9+/=]*$/), width: z.number().int().min(1).max(4096), height: z.number().int().min(1).max(4096) }).nullable(),
+  }),
 ])
 
 /**

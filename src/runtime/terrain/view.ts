@@ -12,6 +12,7 @@
  */
 import {
   Box2,
+  Color,
   Box3,
   BufferAttribute,
   ClampToEdgeWrapping,
@@ -45,9 +46,12 @@ import { MAX_LAYERS, type TerrainDoc } from '@shared/terrain/format'
 import type { SampleRect, TerrainData, TileKey } from '@shared/terrain/data'
 import { GRID, HeightTree, lodRanges, morphRanges, selectChunks, type LodChunk } from './lod'
 import { createTerrainDepthMaterial, createTerrainDistanceMaterial, createTerrainMaterial, createTerrainUniforms, MAX_LOD_LEVELS, type TerrainUniforms } from './material'
-import { GROUND_SURFACE, GROUND_TEXTURE_SIZE, groundMaterialPixels } from './textures'
-import { layerLookNow, loadLayerLook, type LayerLook } from './layer-materials'
+import { GROUND_SURFACE, GROUND_TEXTURE_SIZE, groundMaterialPixels, groundMaterialReady, groundPlaceholderPixels } from './textures'
+import { requestGroundPixels } from './ground-cache'
+import { groundTextureSize } from './quality'
+import { isGroundMaterial, layerLookNow, layerSwatch, loadLayerLook, type LayerLook } from './layer-materials'
 import { createWater } from './water'
+import { TerrainHorizon } from './horizon'
 import { ScatterView } from './scatter-view'
 import type { ModelAssets } from '../render/models'
 
@@ -110,6 +114,7 @@ function chunkGeometry(): InstancedBufferGeometry {
 }
 
 const _cam = new Vector3()
+const _tint = new Color()
 const _origin = new Vector3()
 const _frustum = new Frustum()
 const _pm = new Matrix4()
@@ -151,6 +156,8 @@ export class TerrainView {
   readonly uniforms: TerrainUniforms = createTerrainUniforms()
   readonly scatter: ScatterView
   private readonly water = createWater()
+  /** Distant land around the terrain out to the horizon (terrains of 256 m and more). */
+  private readonly horizon = new TerrainHorizon(this.uniforms)
   private readonly geometry = chunkGeometry()
   private chunkAttribute: InstancedBufferAttribute
   private readonly chunks: LodChunk[] = []
@@ -168,6 +175,8 @@ export class TerrainView {
   private uploaded = false
   private ranges: number[] = []
   private layerKey = ''
+  /** Pixels per side of the layer textures now (Quality: groundTextureSize). */
+  private layerSize = GROUND_TEXTURE_SIZE
   private readonly listener = (kind: 'h' | 'p' | 'c' | 'o', rect: SampleRect | null, key?: TileKey) => this.onDataChange(kind, rect, key)
   private disposed = false
   /** Chunks drawn last frame. */
@@ -175,6 +184,8 @@ export class TerrainView {
 
   constructor(private readonly options: TerrainViewOptions) {
     this.object.name = 'Terrain'
+    // Effects and weather find terrains (ground heights) by this.
+    this.object.userData.terrainView = this
     const material = createTerrainMaterial(this.uniforms)
     this.chunkAttribute = new InstancedBufferAttribute(new Float32Array(4 * 1024), 4)
     this.geometry.setAttribute('chunk', this.chunkAttribute)
@@ -188,7 +199,7 @@ export class TerrainView {
     this.ground.customDistanceMaterial = createTerrainDistanceMaterial(this.uniforms)
     this.ground.raycast = (raycaster, intersects) => this.raycast(raycaster, intersects)
     this.scatter = new ScatterView({ url: options.url, models: options.models, onChange: () => options.onChange?.(), warn: options.warn })
-    this.object.add(this.ground, this.water.mesh, this.scatter.group)
+    this.object.add(this.ground, this.horizon.mesh, this.water.mesh, this.water.underwater, this.scatter.group)
   }
 
   get terrainData(): TerrainData | null {
@@ -222,8 +233,15 @@ export class TerrainView {
     this.uniforms.uTerrain.value.set(data.n, data.cell, data.half, GRID)
     this.updateLayers(doc)
     this.water.uniforms.tHeight.value = this.heightTexture
+    const u = this.uniforms
+    Object.assign(this.water.uniforms.bed, { tSplat0: u.tSplat0, tSplat1: u.tSplat1, tLayers: u.tLayers, uLayerTiling: u.uLayerTiling, uLayerTint: u.uLayerTint })
     this.water.uniforms.uTerrain.value.copy(this.uniforms.uTerrain.value)
     this.water.apply(doc.water, doc.size)
+    {
+      const [lo, hi] = data.cachedBounds()
+      this.horizon.set(data.half, lo, hi - lo)
+      this.horizon.mesh.visible = doc.horizon && doc.size >= 256
+    }
     this.scatter.setTerrain(doc, data)
     this.updateBounds()
     this.options.onChange?.()
@@ -272,22 +290,33 @@ export class TerrainView {
   private updateLayers(doc: TerrainDoc): void {
     const u = this.uniforms
     const looks: (LayerLook | null)[] = []
+    // Ground materials not made yet show a flat stand-in and arrive one at a time after (ground-cache.ts: no long hitch).
+    const size = groundTextureSize()
+    const pending: number[] = []
     for (let i = 0; i < MAX_LAYERS; i++) {
       const layer = doc.layers[i]
-      const look = layerLookNow(layer?.material ?? 'grass')
+      const ref = layer?.material ?? 'grass'
+      const ground = isGroundMaterial(ref)
+      const wait = ground && !groundMaterialReady(ref, size)
+      if (wait) pending.push(i)
+      const look = ground ? { pixels: wait ? groundPlaceholderPixels(ref, size) : groundMaterialPixels(ref, size), ...GROUND_SURFACE[ref] } : layerLookNow(ref)
       looks.push(look)
       u.uLayerTiling.value[i] = layer?.tiling ?? 4
       u.uLayerRough.value[i] = look?.roughness ?? GROUND_SURFACE.grass.roughness
       u.uLayerBump.value[i] = look?.bump ?? 1
       u.uLayerTint.value[i]!.set(layer?.tint ?? '#ffffff')
+      u.uLayerStrata.value[i] = /(^|:)(rock|cliff|stone|mossy-stone|cracks)$/.test(ref) ? 1 : 0
     }
-    const key = doc.layers.map((l) => l.material).join('|')
+    // Ground cover takes the first layer's color at its base.
+    const first = doc.layers[0]
+    this.scatter.shared.groundTint.value.set(layerSwatch(first?.material ?? 'grass')).multiply(_tint.set(first?.tint ?? '#ffffff')).multiplyScalar(0.85)
+    const key = `${size}|${doc.layers.map((l) => l.material).join('|')}`
     if (key === this.layerKey && this.layerTexture) return
     this.layerKey = key
-    const size = GROUND_TEXTURE_SIZE
+    this.layerSize = size
     const pixels = new Uint8Array(size * size * 4 * MAX_LAYERS)
     for (let i = 0; i < MAX_LAYERS; i++) {
-      pixels.set(looks[i]?.pixels ?? groundMaterialPixels('grass', size), i * size * size * 4)
+      pixels.set(fitPixels(looks[i]?.pixels ?? groundPlaceholderPixels('grass', size), size), i * size * size * 4)
       const ref = doc.layers[i]?.material
       if (ref && !looks[i]) this.loadLayer(i, ref, key)
     }
@@ -304,6 +333,25 @@ export class TerrainView {
     texture.needsUpdate = true
     this.layerTexture = texture
     u.tLayers.value = texture
+    if (pending.length) this.makeGroundLater(pending, doc, key)
+  }
+
+  /** Gets the pending ground materials one after another (found or made off this frame), each drawn into its slot when ready. */
+  private makeGroundLater(slots: number[], doc: TerrainDoc, key: string): void {
+    const size = this.layerSize
+    void (async () => {
+      for (const slot of slots) {
+        if (this.disposed || this.layerKey !== key) return
+        const ref = doc.layers[slot]?.material ?? 'grass'
+        if (!isGroundMaterial(ref)) continue
+        const pixels = await requestGroundPixels(ref, size)
+        const texture = this.layerTexture
+        if (this.disposed || this.layerKey !== key || !texture) return
+        ;(texture.image.data as Uint8Array).set(pixels, slot * size * size * 4)
+        texture.needsUpdate = true
+        this.options.onChange?.()
+      }
+    })()
   }
 
   /** A project material or image as a layer: drawn into its slot once loaded. */
@@ -319,8 +367,8 @@ export class TerrainView {
       if (error) this.options.warn?.(`${error} The layer shows grass.`)
       const texture = this.layerTexture
       if (!look || !texture || this.disposed || this.layerKey !== key) return
-      const size = GROUND_TEXTURE_SIZE
-      ;(texture.image.data as Uint8Array).set(look.pixels, slot * size * size * 4)
+      const size = this.layerSize
+      ;(texture.image.data as Uint8Array).set(fitPixels(look.pixels, size), slot * size * size * 4)
       texture.needsUpdate = true
       this.uniforms.uLayerRough.value[slot] = look.roughness
       this.options.onChange?.()
@@ -465,6 +513,8 @@ export class TerrainView {
     camera.updateMatrixWorld()
     _cam.setFromMatrixPosition(camera.matrixWorld).sub(_origin)
     this.flush(renderer)
+    // Quality changed the ground textures' size: the layers again at the new size.
+    if (this.doc && groundTextureSize() !== this.layerSize) this.updateLayers(this.doc)
     if (renderer) this.uploaded = true
     _pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     _frustum.setFromProjectionMatrix(_pm)
@@ -498,6 +548,7 @@ export class TerrainView {
       this.scatter.shared.time.value = time
       this.water.uniforms.uTime.value = time
     }
+    this.water.follow(_cam)
     this.scatter.update(_cam, _frustum, _origin)
   }
 
@@ -550,9 +601,30 @@ export class TerrainView {
     this.splat?.forEach((t) => t.dispose())
     this.layerTexture?.dispose()
     this.water.mesh.geometry.dispose()
+    this.water.underwater.geometry.dispose()
+    this.horizon.dispose()
+    ;(this.water.underwater.material as { dispose(): void }).dispose()
     ;(this.water.mesh.material as { dispose(): void }).dispose()
     this.scatter.dispose()
   }
+}
+
+/** RGBA pixels of a square texture at `size` (box-filtered down by powers of two; the same array when it fits). */
+function fitPixels(pixels: Uint8Array, size: number): Uint8Array {
+  let from = Math.round(Math.sqrt(pixels.length / 4))
+  let out = pixels
+  while (from > size) {
+    const half = from >> 1
+    const next = new Uint8Array(half * half * 4)
+    for (let y = 0; y < half; y++) for (let x = 0; x < half; x++) {
+      const a = ((y * 2) * from + x * 2) * 4
+      const b = a + from * 4
+      for (let c = 0; c < 4; c++) next[(y * half + x) * 4 + c] = (out[a + c]! + out[a + 4 + c]! + out[b + c]! + out[b + 4 + c]! + 2) >> 2
+    }
+    out = next
+    from = half
+  }
+  return out
 }
 
 function union(a: SampleRect | null, b: SampleRect): SampleRect {

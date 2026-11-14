@@ -1,0 +1,325 @@
+/**
+ * Effects while the game runs: the `effect` component of an entity
+ * (`entity.effect`) and `game.effects` (one-shots spawned by code that clean
+ * themselves up, effects attached to moving things or a character's bone).
+ * Both draw through EffectsHost, like the editor.
+ */
+import { Group, Vector3, type Object3D } from 'three'
+import { EffectComponentSchema, type EffectComponent, type EffectDoc } from '@shared/effects/format'
+import { BUILTIN_EFFECT_IDS } from '@shared/effects/library'
+import { MAX_WIND } from '@shared/effects/weather'
+import type { EffectAssets } from './assets'
+import type { EffectsHost } from './host'
+import { EffectView } from './view'
+import type { Effects, EffectPlayer, SpawnedEffect, SpawnEffectOptions, WindSettings } from './api'
+
+/** Resolves "explosion" to "builtin:explosion"; paths stay as they are. */
+export function effectRef(name: string): string {
+  if (typeof name !== 'string' || !name) throw new TypeError('An effect name is needed: a built-in like "explosion" or a project file like "effects/fire.effect.json".')
+  if (name.startsWith('builtin:') || name.includes('/') || name.endsWith('.json')) return name
+  return `builtin:${name}`
+}
+
+export interface EffectContext {
+  assets: EffectAssets
+  host: EffectsHost
+  /** Pixels per meter for pixel-art effects (2D scenes), 0 for smooth ones. */
+  pixelsPerUnit(style: EffectComponent['style']): number
+  warn(message: string): void
+}
+
+/** Finds a model bone of an object (entity.model.bone), or null. */
+type BoneSource = { bone(name: string): Object3D | null } | null | undefined
+
+/** Plays one effect: makes its view when the document is ready, keeps it attached, and stops/starts it. */
+export class EffectPlayback implements EffectPlayer {
+  view: EffectView | null = null
+  private doc: EffectDoc | null = null
+  private wantPlaying: boolean
+  private unsubscribe: (() => void) | null = null
+  private disposed = false
+  /** Holds the view under the owner (or its bone). */
+  readonly anchor = new Group()
+  private _amount: number
+  private _speed: number
+  /** Called after the view is (re)built (the editor makes its still frame here). */
+  onView: ((view: EffectView) => void) | null = null
+
+  constructor(
+    readonly name: string,
+    private readonly owner: Object3D,
+    private settings: EffectComponent,
+    private readonly context: EffectContext,
+    private readonly bones: () => BoneSource,
+    autoplay: boolean,
+  ) {
+    this.anchor.name = 'Effect'
+    this.anchor.userData.effectPart = true
+    this.wantPlaying = autoplay
+    this._amount = settings.amount
+    this._speed = settings.speed
+    owner.add(this.anchor)
+    const ref = name
+    const cached = context.assets.get(ref)
+    if (cached !== undefined) this.useDoc(cached)
+    else void context.assets.load(ref).then((doc) => this.useDoc(doc))
+    this.unsubscribe = context.assets.subscribe(ref, (doc) => this.useDoc(doc))
+  }
+
+  private useDoc(doc: EffectDoc | null): void {
+    if (this.disposed) return
+    this.doc = doc
+    this.rebuild()
+  }
+
+  private rebuild(): void {
+    if (this.view) {
+      this.context.host.remove(this.view)
+      this.view.dispose()
+      this.view = null
+    }
+    const doc = this.doc
+    if (!doc) return
+    const s = this.settings
+    const view = new EffectView(doc, {
+      amount: this._amount,
+      size: s.size,
+      color: s.color,
+      loop: s.loop,
+      seed: s.seed ?? (Math.random() * 2 ** 31) | 0,
+      light: s.light,
+      props: s.props,
+      pooledLight: true,
+      pixelsPerUnit: this.context.pixelsPerUnit(s.style),
+    })
+    this.anchor.add(view.object)
+    view.timeScale = this._speed
+    this.view = view
+    this.context.host.add(view, doc.extent * s.size)
+    if (!this.wantPlaying) view.sim.stop()
+    else if (doc.prewarm && doc.loop) {
+      this.anchor.updateWorldMatrix(true, false)
+      this.context.host.warm(view, Math.min(6, Math.max(doc.duration, maxLifetime(doc))))
+    }
+    this.onView?.(view)
+  }
+
+  /** Keeps the view on its bone (models load later and may be replaced). */
+  follow(): void {
+    const bone = this.settings.bone
+    if (!bone) return
+    const target = this.bones()?.bone(bone) ?? this.owner
+    if (this.anchor.parent !== target) target.add(this.anchor)
+  }
+
+  get playing(): boolean {
+    return !!this.view?.sim.playing
+  }
+
+  get particles(): number {
+    return this.view?.sim.alive ?? 0
+  }
+
+  get finished(): boolean {
+    return !!this.view && this.view.sim.finished
+  }
+
+  get amount(): number {
+    return this._amount
+  }
+
+  set amount(value: number) {
+    const v = Number(value)
+    if (!Number.isFinite(v) || v < 0) throw new RangeError('effect.amount must be 0 or more.')
+    this._amount = v
+    if (this.view) (this.view.sim as { amount: number }).amount = v
+  }
+
+  get speed(): number {
+    return this._speed
+  }
+
+  set speed(value: number) {
+    const v = Number(value)
+    if (!Number.isFinite(v) || v < 0) throw new RangeError("effect.speed must be 0 or more.")
+    this._speed = v
+    if (this.view) this.view.timeScale = v
+  }
+
+  play(): void {
+    this.wantPlaying = true
+    if (!this.view) return
+    if (!this.view.sim.playing || !this.view.doc.loop) this.view.sim.restart()
+  }
+
+  stop(): void {
+    this.wantPlaying = false
+    this.view?.sim.stop()
+  }
+
+  clear(): void {
+    this.view?.sim.clear()
+  }
+
+  burst(count = 20): void {
+    const n = Number(count)
+    if (!Number.isFinite(n) || n < 0) throw new RangeError('effect.burst(count) needs a count of 0 or more.')
+    if (!this.view) return
+    this.anchor.updateWorldMatrix(true, false)
+    this.context.host.burst(this.view, Math.min(5000, n))
+  }
+
+  /** Changes the component's settings (game code or a hot reload). */
+  apply(settings: EffectComponent): void {
+    const rebuild = settings.size !== this.settings.size || settings.color !== this.settings.color || settings.style !== this.settings.style || settings.light !== this.settings.light || settings.loop !== this.settings.loop || settings.props !== this.settings.props
+    this.settings = settings
+    this._amount = settings.amount
+    this._speed = settings.speed
+    if (this.view) this.view.timeScale = settings.speed
+    if (rebuild) this.rebuild()
+    else if (this.view) (this.view.sim as { amount: number }).amount = settings.amount
+  }
+
+  dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    this.unsubscribe?.()
+    if (this.view) {
+      this.context.host.remove(this.view)
+      this.view.dispose()
+      this.view = null
+    }
+    this.anchor.removeFromParent()
+  }
+}
+
+export function maxLifetime(doc: EffectDoc): number {
+  let m = 0
+  for (const e of doc.emitters) m = Math.max(m, typeof e.lifetime === 'number' ? e.lifetime : Math.max(...e.lifetime))
+  return m
+}
+
+/** The `effect` component of an entity: `entity.effect`. */
+export class EffectImpl extends EffectPlayback {
+  constructor(owner: Object3D, component: unknown, context: EffectContext, bones: () => BoneSource) {
+    const parsed = EffectComponentSchema.safeParse(component ?? {})
+    const settings = parsed.success ? parsed.data : EffectComponentSchema.parse({})
+    if (!parsed.success) context.warn(`The effect component is not valid (${parsed.error.issues[0]?.message ?? 'bad value'}); using the defaults.`)
+    super(settings.effect, owner, settings, context, bones, settings.autoplay)
+  }
+}
+
+// --- game.effects ---------------------------------------------------------------------------------
+
+class Spawned extends EffectPlayback implements SpawnedEffect {
+  destroyed = false
+  remaining: number
+
+  constructor(name: string, owner: Object3D, settings: EffectComponent, context: EffectContext, bones: () => BoneSource, duration: number | undefined) {
+    super(name, owner, settings, context, bones, true)
+    this.remaining = duration ?? Infinity
+  }
+
+  destroy(): void {
+    if (this.destroyed) return
+    this.destroyed = true
+    this.dispose()
+  }
+}
+
+export class EffectsManager implements Effects {
+  private readonly spawned = new Set<Spawned>()
+  readonly builtins = BUILTIN_EFFECT_IDS.map((id) => `builtin:${id}`)
+  private windOverride: WindSettings | null = null
+  /** Called for every effect code spawns (sound plays the sound the effect carries). */
+  onSpawn: ((effect: string, anchor: Object3D, alive: () => boolean) => void) | null = null
+
+  constructor(
+    private readonly context: EffectContext,
+    /** Where spawned effects without an object to follow go (the scene root). */
+    private readonly root: () => Object3D,
+  ) {}
+
+  get count(): number {
+    return this.context.host.size
+  }
+
+  get wind(): WindSettings {
+    if (this.windOverride) return { ...this.windOverride }
+    const w = this.context.host.wind
+    const speed = Math.hypot(w.x, w.z)
+    return { strength: w.strength, direction: speed > 0 ? (Math.atan2(w.x, -w.z) * 180) / Math.PI : 0 }
+  }
+
+  set wind(value: WindSettings) {
+    if (!value || typeof value !== 'object') throw new TypeError('game.effects.wind = { strength: 0..1, direction: degrees }')
+    const strength = Math.min(1, Math.max(0, Number(value.strength) || 0))
+    const direction = Number(value.direction) || 0
+    this.windOverride = { strength, direction }
+    const speed = strength * strength * MAX_WIND
+    const a = (direction * Math.PI) / 180
+    this.context.host.setWind({ x: Math.sin(a) * speed, z: -Math.cos(a) * speed, strength })
+  }
+
+  spawn(effect: string, positionOrOptions?: Vector3 | [number, number, number] | SpawnEffectOptions, maybeOptions?: SpawnEffectOptions): SpawnedEffect {
+    const ref = effectRef(effect)
+    let options: SpawnEffectOptions = maybeOptions ?? {}
+    if (positionOrOptions instanceof Vector3 || Array.isArray(positionOrOptions)) options = { ...options, position: positionOrOptions }
+    else if (positionOrOptions && typeof positionOrOptions === 'object') options = { ...positionOrOptions, ...options }
+    const settings = EffectComponentSchema.parse({
+      effect: ref,
+      size: options.size ?? 1,
+      amount: options.amount ?? 1,
+      speed: options.speed ?? 1,
+      ...(options.color ? { color: options.color } : {}),
+      ...(options.loop !== undefined ? { loop: options.loop } : {}),
+      light: options.light ?? true,
+      ...(options.bone ? { bone: options.bone } : {}),
+      ...(options.seed !== undefined ? { seed: options.seed } : {}),
+    })
+    const attach = options.attach ?? null
+    const owner = attach?.object3D ?? this.root()
+    const model = attach?.model as BoneSource
+    const spawned = new Spawned(ref, owner, settings, this.context, () => model, options.duration)
+    const anchor = spawned.anchor
+    if (options.position) {
+      const p = options.position instanceof Vector3 ? options.position : new Vector3(...options.position)
+      if (attach) {
+        // A world position next to an attached object: keep it as an offset from the object.
+        owner.updateWorldMatrix(true, false)
+        anchor.position.copy(owner.worldToLocal(p.clone()))
+      } else anchor.position.copy(p)
+    }
+    if (options.rotation) anchor.rotation.set(options.rotation[0], options.rotation[1], options.rotation[2])
+    anchor.updateMatrixWorld(true)
+    this.spawned.add(spawned)
+    this.onSpawn?.(ref, anchor, () => !spawned.destroyed && (spawned.playing || spawned.particles > 0))
+    return spawned
+  }
+
+  /** Each frame: follow bones, time limits, and remove finished one-shots. */
+  update(dt: number): void {
+    for (const s of this.spawned) {
+      if (s.destroyed) {
+        this.spawned.delete(s)
+        continue
+      }
+      s.follow()
+      if (Number.isFinite(s.remaining)) {
+        s.remaining -= dt
+        if (s.remaining <= 0 && s.playing) s.stop()
+      }
+      if (s.finished) {
+        s.destroy()
+        this.spawned.delete(s)
+      }
+    }
+  }
+
+  /** The scene ended. */
+  clear(): void {
+    for (const s of this.spawned) s.destroy()
+    this.spawned.clear()
+    this.windOverride = null
+  }
+}

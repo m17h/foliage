@@ -73,7 +73,7 @@ describe('generated entry', () => {
     }
     const window = { parent: { postMessage: (message: unknown) => posted.push(message) } }
     new Function('require', 'window', source)((id: string) => modules[id]!(), window)
-    expect(booted).toEqual({ projectName: 'P', mainScene: 'm.scene.json', modules: [{ path: 'behaviors/Ok.ts', exports: { default: 'ok' } }], entry: null })
+    expect(booted).toEqual({ projectName: 'P', mainScene: 'm.scene.json', modules: [{ path: 'behaviors/Ok.ts', exports: { default: 'ok' } }], entry: null, objectFiles: [] })
     expect(posted).toHaveLength(1)
     expect(posted[0]).toMatchObject({ channel: 'age-game', message: { type: 'error', message: 'behaviors/Bad.ts failed to load: top-level failure', fatal: false } })
   })

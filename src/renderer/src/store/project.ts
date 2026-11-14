@@ -92,7 +92,8 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       if (request !== sceneRequest || get().project !== project) return false
       previous = sceneStore.getState()
       sceneStore.getState().unload()
-      const result = await bridge.invoke('project:readScene', relativePath)
+      const { readForEditor } = await import('@/world/scene-io')
+      const result = await readForEditor(relativePath)
       if (request !== sceneRequest || get().project !== project) return false
       if (!result.ok) throw new Error(`Could not open ${relativePath}:\n${result.error}`)
       sceneStore.getState().load(result.doc, relativePath, result.text)

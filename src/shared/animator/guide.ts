@@ -111,4 +111,68 @@ flinch). A layer: \`play(clip, { fade, curve, loop, speed, from, then:
 legs follow), \`stop(fade)\`. \`entity.model.blend(...)\` is the base layer's.
 Root motion: play with \`rootMotion: true\` and move the character by
 \`entity.model.rootMotion()\` (world meters this frame). Everything runs on
-game time.`
+game time.
+
+### 2D characters (sprites)
+
+A sprite becomes a character with the engine's 2D behaviors (attach like
+your own; \`set_up_character\` on a sprite does it all: kinematic body,
+capsule fitted to the art, behavior, "player" tag, camera; or
+\`editor_command("add:playable-character", { as?: "platformer" | "top-down" })\`
+makes one with the built-in art, ground if nothing is solid, and the camera).
+Kind by default: the scene's gravity (falls: platformer; none: top-down).
+
+- **PlatformerCharacter**: \`runSpeed\` 6.5, \`jumpHeight\` 3 (held; a tap
+  hops: \`jumpCut\`), \`airJumps\` (1 = double jump), \`acceleration\`,
+  \`deceleration\`, \`airControl\`, \`gravity\` 40, \`fallMultiplier\` 1.6,
+  \`coyoteTime\` 0.1, \`jumpBuffer\` 0.12, \`maxFallSpeed\`, \`wallJump\`
+  (slides and jumps off walls), \`wallSlideSpeed\`, \`dashSpeed\` (0 none,
+  \`dashAction\` 'dodge'), \`climbSpeed\`, \`respawnBelow\` -15, \`safeAfterHit\`,
+  \`footsteps\`, \`stepVolume\`, \`dust\`. It climbs objects with **Ladder** (a
+  trigger), stands on **OneWayPlatform** from above (jumps up through; down +
+  jump drops), rides **MovingPlatform** (\`move\` [x, y, 0], \`speed\`,
+  \`wait\`) and walks slopes. API: \`entity.get('PlatformerCharacter')\`:
+  \`hurt({ from })\` (knockback, blinks), \`bounce(height)\`, \`respawn()\`,
+  \`velocity\`, \`state\` ('ground' 'air' 'wall' 'climb' 'dash'),
+  \`setInputEnabled(b)\`, \`on('jump' | 'land' | 'footstep' | 'hurt' |
+  'respawn' | 'air-jump' | 'wall-jump' | 'dash' | 'climb', fn)\`. Game events:
+  \`player-hurt\`, \`player-respawned\`.
+- **TopDownCharacter**: \`walkSpeed\` 3.5, \`directions\` '8' | '4' | 'grid'
+  (tile by tile, \`tileSize\`), \`runSpeed\` (\`runAction\` 'sprint'),
+  \`acceleration\`, \`deceleration\`, \`interactAction\` 'interact' (calls
+  \`interact(by)\` on the behaviors of what is in front, \`reach\`; event
+  \`interact\` { entity, target }), \`facing\`, \`inFront()\`, \`hurt()\`.
+- **Patroller** (2D enemy): \`mode\` 'patrol' | 'chase', \`walkSpeed\`,
+  \`chaseSpeed\`, \`distance\` (0: turns only at walls and ledges),
+  \`turnAtLedges\`, \`sight\`, \`hurts\` (touching hurts the player),
+  \`stompable\` (landing on it defeats it: event \`enemy-defeated\`), \`axis\`
+  ('x' | 'y', top-down). \`defeat()\`.
+- **FollowCamera2D** (on the camera; Follow automatic finds the player):
+  \`smoothing\`, \`lookAhead\`, \`deadZone\`, \`offset\`, \`pixelSnap\` (moves
+  in whole screen pixels: no shimmer), \`useBounds\` + \`minX\` \`maxX\`
+  \`minY\` \`maxY\`. Shake: \`game.events.emit('camera-shake', { strength: 0.3,
+  seconds: 0.4 })\` or \`.get('FollowCamera2D').shake()\`.
+
+Animations are chosen by the names the art already has (generous: "walk",
+"Walking", "move_down", "walk-s", "WalkUp", "run@left"; sheets with
+\`directions\` turn with "walk@down"; names with down/up/side/left/right are
+used per facing, a missing side mirrored); walks and runs play at the speed
+\`sprite.speedOf\` gives so feet don't slide; art without animations just
+flips. Override per situation with the behavior's \`play…\` settings (an
+animation name, "-" for none): \`playIdle\`, \`playWalk\`, \`playRun\`,
+\`playJump\`, \`playFall\`, \`playLand\`, \`playClimb\`, \`playWallSlide\`,
+\`playDash\`, \`playHurt\` (top-down also \`playInteract\`; Patroller
+\`playDie\`); \`set_up_character\` clips map onto them. Built-in art:
+\`builtin:sprout\` (side view and down/up/side facings, 20 x 22 px at 16 px
+per meter: capsule size [0.62, 0.92, 0.62], offset [0, 0.47, 0]),
+\`builtin:ground\` (24 m of grass, top edge at its position; give it a box
+collider size [24, 1.8, 1], offset [0, -0.9, 0]), \`builtin:meadow\`
+(top-down floor). Game code reuses the parts: \`import { PlatformerMotor,
+TopDownMotor, SpriteAnimator2D, planAnimations } from 'engine'\`.
+
+\`\`\`json
+{ "id": "player", "name": "Player", "transform": { "position": [0, 0, 0] },
+  "components": { "sprite": { "image": "builtin:sprout", "animation": "idle", "order": 10 }, "body": { "kind": "kinematic" },
+    "collider": { "shape": "capsule", "size": [0.62, 0.92, 0.62], "offset": [0, 0.47, 0] }, "tags": ["player"],
+    "behaviors": { "PlatformerCharacter": { "airJumps": 1, "playRun": "sprint" } } } }
+\`\`\``

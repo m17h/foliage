@@ -5,6 +5,7 @@ import { addEntity, createEntity, reparentEntity, updateEntity } from '@shared/s
 import { sceneStore } from '@/store/scene'
 import { toast } from '@/components/ui'
 import { getTreeIndex, isWithin, topLevelInOrder } from './tree-model'
+import { blocksPartMove } from '@/world/structure'
 
 function describe(ids: readonly string[]): string {
   const doc = sceneStore.getState().doc
@@ -26,6 +27,8 @@ export function moveEntities(ids: readonly string[], parent: string | null, befo
   const index = getTreeIndex(state.doc.entities)
   const moving = topLevelInOrder(index, ids)
   if (!moving.length) return false
+  // Parts of a copy of a reusable object keep the original's structure (world/structure.ts).
+  if (blocksPartMove(moving)) return false
   const movingSet = new Set(moving)
   if (parent !== null && isWithin(index, parent, movingSet)) return false
   if (beforeId !== null && movingSet.has(beforeId)) return false
@@ -52,7 +55,7 @@ export function createEmptyParent(ids: readonly string[]): string | null {
   const index = getTreeIndex(state.doc.entities)
   const targets = topLevelInOrder(index, ids)
   const first = targets[0] ? index.byId.get(targets[0]) : undefined
-  if (!first) return null
+  if (!first || blocksPartMove(targets)) return null
   const parentId = first.parent !== null && index.byId.has(first.parent) ? first.parent : null
   const siblings = index.children.get(parentId) ?? []
   const group = createEntity('empty', { parent: parentId, name: 'Group' })

@@ -32,6 +32,7 @@ export const skyFragment = /* glsl */ `
   uniform int uMode;              // 0 procedural, 1 equirect image, 2 cube image, 3 flat color
   uniform int uStylized;
   uniform float uEnvPass;         // 1 while capturing the environment: no sun disc, no stars twinkle
+  uniform float uEnvSaturation;   // saturation of the captured light (low suns: a softer, less purple fill)
   uniform vec3 uRayleigh[ SKY_SAMPLES ];
   uniform vec3 uMie[ SKY_SAMPLES ];
   uniform vec3 uBaseZenith;
@@ -199,6 +200,7 @@ export const skyFragment = /* glsl */ `
       vec3 tint = worldFogTint( uFogBase, dir, uSunDir, uFogRayleigh, uFogMie );
       col = mix( col, tint, 1.0 - exp( - tau ) );
     }
+    if ( uEnvPass > 0.5 ) col = mix( vec3( dot( col, vec3( 0.2126, 0.7152, 0.0722 ) ) ), col, uEnvSaturation );
     gl_FragColor = vec4( col, 1.0 );
   }
 `

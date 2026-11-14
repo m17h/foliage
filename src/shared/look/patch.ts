@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { EnvironmentSchema, type SceneDoc } from '../scene'
 import { applyMood, clearMood, MOODS, setTimeOfDay } from './moods'
 import { FogSchema, LookSchema, QUALITY_LEVELS, SkySchema } from './schema'
+import { WeatherSchema } from '../effects/weather'
 
 export const MOOD_IDS = MOODS.map((m) => m.id)
 
@@ -24,6 +25,8 @@ export interface EnvironmentPatch {
   fog?: Record<string, unknown> | null
   look?: Record<string, unknown> | null
   quality?: (typeof QUALITY_LEVELS)[number] | null
+  /** Weather fields merged (kind, amount, wind, windDirection, wet); null clears it. */
+  weather?: Record<string, unknown> | null
 }
 
 function describeFields(schema: z.ZodObject): string {
@@ -59,6 +62,12 @@ export function patchEnvironment(doc: SceneDoc, patch: EnvironmentPatch): SceneD
   else if (patch.fog) env.fog = mergePart('fog', FogSchema, env.fog, patch.fog)
   if (patch.look === null) delete env.look
   else if (patch.look) env.look = mergePart('look', LookSchema, env.look, patch.look)
+  if (patch.weather === null) delete env.weather
+  else if (patch.weather) {
+    // Weather set by hand is the user's own: the next mood keeps it.
+    const { fromMood: _fromMood, ...current } = env.weather ?? {}
+    env.weather = mergePart('weather', WeatherSchema, current, patch.weather)
+  }
   if (patch.quality === null) delete env.quality
   else if (patch.quality !== undefined) env.quality = patch.quality
   const parsed = EnvironmentSchema.safeParse(env)

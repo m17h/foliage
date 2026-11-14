@@ -70,5 +70,6 @@ export class SkyControlImpl implements SkyControl {
   set quality(value: Quality) {
     if (!(QUALITY_LEVELS as readonly string[]).includes(value)) throw new TypeError(`game.sky.quality must be one of ${QUALITY_LEVELS.join(', ')}.`)
     this.view.look.setQuality(value)
+    this.view.applyQuality?.()
   }
 }

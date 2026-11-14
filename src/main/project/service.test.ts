@@ -7,7 +7,8 @@ import { once } from 'node:events'
 import type { FSWatcher } from 'chokidar'
 import { createEmptyScene, serializeScene } from '@shared/scene'
 import { PROJECT_MANIFEST_FILE, PROJECT_TEMPLATES } from '@shared/project'
-import { ENGINE_GUIDE_FILE, buildEngineGuideFile } from '@shared/agent-guide'
+import { ENGINE_GUIDE_FILE } from '@shared/agent-guide'
+import { engineGuideFileText } from '../agent/guide-file'
 import { LEGACY, legacyFormat } from '@shared/naming'
 
 const mocks = vi.hoisted(() => ({ userData: '', documents: '', emit: vi.fn() }))
@@ -156,11 +157,11 @@ describe('create validation and recents', () => {
     const guide = join(root, ENGINE_GUIDE_FILE)
     await writeFile(join(root, 'AGENTS.md'), 'my own notes')
     await openProject(root)
-    expect(await readFile(guide, 'utf8')).toBe(buildEngineGuideFile())
+    expect(await readFile(guide, 'utf8')).toBe(engineGuideFileText())
     // Stale (an older engine wrote it): rewritten atomically, no temp files left.
     await writeFile(guide, 'old reference')
     await openProject(root)
-    expect(await readFile(guide, 'utf8')).toBe(buildEngineGuideFile())
+    expect(await readFile(guide, 'utf8')).toBe(engineGuideFileText())
     expect((await readdir(join(root, '.foliage'))).filter((f) => f.endsWith('.tmp'))).toEqual([])
     // Current: left alone.
     const before = (await stat(guide)).mtimeMs

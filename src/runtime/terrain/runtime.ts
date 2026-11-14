@@ -27,7 +27,8 @@ export interface TerrainAssetsOptions {
   warn?(message: string): void
 }
 
-type Listener = (terrain: LoadedTerrain) => void
+/** `live`: a slider is still being dragged (colliders wait until it settles). */
+type Listener = (terrain: LoadedTerrain, options?: { live?: boolean }) => void
 
 /** Terrain files of a game, by path, loaded once and kept in step with the files. */
 export class TerrainAssets {
@@ -132,8 +133,32 @@ export class TerrainAssets {
     }
   }
 
-  private emit(terrain: LoadedTerrain): void {
-    for (const fn of this.listeners.get(terrain.path) ?? []) fn(terrain)
+  /**
+   * A new description for a loaded terrain, from the running game itself
+   * (a slider moved): drawn at once; colliders rebuild only when something
+   * they depend on changed.
+   */
+  setDescription(path: string, doc: TerrainDoc, live = false): void {
+    const current = this.ready.get(path)
+    if (!current || current.doc === doc) return
+    current.doc = doc
+    this.emit(current, { live })
+  }
+
+  private readonly settleListeners = new Set<() => void>()
+
+  /** A slider drag ended: colliders that waited catch up. */
+  settle(): void {
+    for (const fn of [...this.settleListeners]) fn()
+  }
+
+  onSettle(fn: () => void): () => void {
+    this.settleListeners.add(fn)
+    return () => void this.settleListeners.delete(fn)
+  }
+
+  private emit(terrain: LoadedTerrain, options?: { live?: boolean }): void {
+    for (const fn of this.listeners.get(terrain.path) ?? []) fn(terrain, options)
     this.options.onChange?.()
   }
 
@@ -146,6 +171,16 @@ export class TerrainAssets {
 }
 
 const _n: [number, number, number] = [0, 1, 0]
+
+/** What a terrain's colliders depend on in its description. */
+function groundKey(doc: TerrainDoc): string {
+  return JSON.stringify([doc.size, doc.resolution, doc.heightRange])
+}
+
+/** What object colliders depend on (density included: hidden objects do not collide). */
+function objectsKey(doc: TerrainDoc): string {
+  return JSON.stringify(doc.scatter.map((t) => [t.id, t.kind, t.collider, t.scale, t.source, t.kind === 'object' ? t.density : undefined]))
+}
 
 export interface TerrainEntityServices {
   assets: TerrainAssets
@@ -163,6 +198,12 @@ export class TerrainImpl implements Terrain {
   private loaded: LoadedTerrain | null = null
   private unsubscribe: (() => void) | null = null
   private disposed = false
+  private groundKey = ''
+  private objectsKey = ''
+  private physicsData: TerrainData | null = null
+  /** Object colliders wait for a slider drag to end. */
+  private objectsStale = false
+  private stopSettle: (() => void) | null = null
 
   constructor(
     private readonly entity: PhysicsEntity,
@@ -178,7 +219,13 @@ export class TerrainImpl implements Terrain {
   start(): void {
     const file = this.component.file
     if (!file || this.unsubscribe || this.disposed) return
-    this.unsubscribe = this.services.assets.subscribe(file, (t) => !this.disposed && this.use(t))
+    this.unsubscribe = this.services.assets.subscribe(file, (t, options) => !this.disposed && this.use(t, options?.live === true))
+    this.stopSettle = this.services.assets.onSettle(() => {
+      if (this.disposed || !this.objectsStale || !this.loaded) return
+      this.objectsStale = false
+      this.objectsKey = objectsKey(this.loaded.doc)
+      this.physics?.setObjects(this.loaded.doc)
+    })
     const now = this.services.assets.get(file)
     if (now) this.use(now)
     else void this.services.assets.load(file).then((t) => t && !this.disposed && this.use(t))
@@ -193,9 +240,28 @@ export class TerrainImpl implements Terrain {
     return this.view.object
   }
 
-  private use(terrain: LoadedTerrain): void {
+  private use(terrain: LoadedTerrain, live = false): void {
+    const sameGround = this.loaded === terrain && this.groundKey === groundKey(terrain.doc) && this.physicsData === terrain.data
+    const sameObjects = this.objectsKey === objectsKey(terrain.doc)
     this.loaded = terrain
     this.view.setTerrain(terrain.doc, terrain.data)
+    this.physicsData = terrain.data
+    this.groundKey = groundKey(terrain.doc)
+    if (sameGround && this.physics) {
+      // Only the description changed (a slider: density, tints, water color): the ground stays;
+      // object colliders follow the density once the drag ends.
+      if (sameObjects) return
+      if (live) {
+        this.objectsStale = true
+        return
+      }
+      this.objectsStale = false
+      this.objectsKey = objectsKey(terrain.doc)
+      this.physics.setObjects(terrain.doc)
+      return
+    }
+    this.objectsKey = objectsKey(terrain.doc)
+    this.objectsStale = false
     if (this.services.physics && this.component.collider !== false) {
       this.physics ??= new TerrainPhysics(this.services.physics, this.entity, { ground: true, colliderOf: (id) => this.view.scatter.colliderOf(id) })
       this.physics.setTerrain(terrain.doc, terrain.data)
@@ -306,6 +372,7 @@ export class TerrainImpl implements Terrain {
     if (this.disposed) return
     this.disposed = true
     this.unsubscribe?.()
+    this.stopSettle?.()
     this.physics?.dispose()
     this.view.dispose()
   }

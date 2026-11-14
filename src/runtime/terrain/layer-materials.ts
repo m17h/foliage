@@ -11,9 +11,12 @@
  *
  * Unknown or broken references fall back to grass with a warning.
  */
-import { builtinName, isMaterialPath, isTextureImagePath, resolveMaterialRef, BUILTIN_INFO, builtinMaterial, type MaterialDesc } from '@shared/material'
+import { builtinName, isMaterialPath, isTextureImagePath, resolveMaterialRef, resolveMaterialFields, BUILTIN_INFO, builtinMaterial, type MaterialDesc } from '@shared/material'
+import { PRESET_INFO, presetName } from '@shared/surface/presets'
+import { flatMaterialPixels } from '../render/surfaces/flat-preview'
 import { BUILTIN_GROUND_MATERIALS, type BuiltinGroundMaterial } from '@shared/terrain/format'
 import { builtinPixels } from '../render/materials/builtin-textures'
+import { surfacePixels } from '../render/surfaces/surface-textures'
 import { GROUND_SURFACE, GROUND_TEXTURE_SIZE, groundMaterialColor as groundMaterialColorOf, groundMaterialPixels } from './textures'
 
 export interface LayerLook {
@@ -38,16 +41,22 @@ function fromDesc(desc: MaterialDesc): LayerLook {
   const size = GROUND_TEXTURE_SIZE
   const out = new Uint8Array(size * size * 4)
   const [r, g, b] = hexRgb(desc.color)
-  const detail = desc.builtin ? builtinPixels(desc.builtin).color : null
+  const built = desc.builtin ? builtinPixels(desc.builtin) : null
+  const detail = built ? built.color : null
+  // The built-in's own heights (stones stand up, gaps sit low), so layers meet along them.
+  const heights = desc.builtin && desc.builtin !== 'water' && desc.builtin !== 'glass' ? surfacePixels(desc.builtin, size).albedo : null
   for (let i = 0; i < size * size; i++) {
-    const d = detail ? [detail[i * 4]! / 0.8 / 255, detail[i * 4 + 1]! / 0.8 / 255, detail[i * 4 + 2]! / 0.8 / 255] : [1, 1, 1]
+    // The detail texture may be smaller than the layer: sampled with wrapping.
+    const ds = built?.size ?? size
+    const j = (Math.floor(((i / size) | 0) * ds / size) % ds) * ds + (Math.floor((i % size) * ds / size) % ds)
+    const d = detail ? [detail[j * 4]! / 0.8 / 255, detail[j * 4 + 1]! / 0.8 / 255, detail[j * 4 + 2]! / 0.8 / 255] : [1, 1, 1]
     out[i * 4] = Math.min(255, Math.round(r * d[0]!))
     out[i * 4 + 1] = Math.min(255, Math.round(g * d[1]!))
     out[i * 4 + 2] = Math.min(255, Math.round(b * d[2]!))
     // Brighter detail stands higher.
-    out[i * 4 + 3] = Math.min(255, Math.round(((d[0]! + d[1]! + d[2]!) / 3) * 150))
+    out[i * 4 + 3] = heights ? Math.round(heights[i * 4 + 3]! * 0.75) : Math.min(255, Math.round(((d[0]! + d[1]! + d[2]!) / 3) * 150))
   }
-  return { pixels: out, roughness: desc.roughness, bump: 1 }
+  return { pixels: out, roughness: desc.roughness, bump: heights ? 1.4 : 1 }
 }
 
 /** Looks known without reading files (the terrain's own and `builtin:` materials), or null. */
@@ -55,7 +64,25 @@ export function layerLookNow(ref: string): LayerLook | null {
   if (isGroundMaterial(ref)) return { pixels: groundMaterialPixels(ref), ...GROUND_SURFACE[ref] }
   const builtin = builtinName(ref)
   if (builtin && BUILTIN_INFO[builtin]) return fromDesc(builtinMaterial(builtin))
+  // Ready-made layered materials: baked flat (the terrain paints by slope and height itself).
+  const preset = presetName(ref)
+  if (preset) return fromLayered(resolveMaterialFields(PRESET_INFO[preset].fields))
   return null
+}
+
+/** A layered material baked into one seamless ground texture (heights in alpha). */
+function fromLayered(desc: MaterialDesc): LayerLook {
+  const size = GROUND_TEXTURE_SIZE
+  const meters = Math.max(2, desc.tileSize[0] * 2)
+  const px = flatMaterialPixels(desc, { size, meters, tileable: true, textureSize: 256 })
+  const out = new Uint8Array(px.length)
+  for (let i = 0; i < size * size; i++) {
+    out[i * 4] = px[i * 4]!
+    out[i * 4 + 1] = px[i * 4 + 1]!
+    out[i * 4 + 2] = px[i * 4 + 2]!
+    out[i * 4 + 3] = Math.round(px[i * 4 + 3]! * 0.6)
+  }
+  return { pixels: out, roughness: desc.roughness, bump: 1.2 }
 }
 
 /** Resolves a project material or image: pixels (drawn through a canvas for images), or an error. */
@@ -68,6 +95,7 @@ export async function loadLayerLook(ref: string, options: { url(path: string): s
     const resolved = await resolveMaterialRef(ref, options.readText)
     if (resolved.error) return { look: null, error: resolved.error }
     desc = resolved.desc
+    if (desc.layers.length && !desc.map) return { look: fromLayered(desc), error: null }
     image = desc.map
   } else return { look: null, error: `Terrain layer material "${ref}" is not a ground material (${BUILTIN_GROUND_MATERIALS.join(', ')}), "builtin:<name>", a .material.json file or an image.` }
   if (!image) return { look: desc ? fromDesc(desc) : null, error: null }

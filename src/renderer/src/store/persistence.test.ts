@@ -111,6 +111,30 @@ describe('scene persistence', () => {
     expect(write).toHaveBeenCalledTimes(2)
     expect(state().savedDoc).toBe(state().doc)
   })
+  it('keeps an undo made while the edit is still being written, and writes the undone document', async () => {
+    // A slow write: the user undoes back to the loaded document before it is acknowledged.
+    const pending = deferred<unknown>()
+    write.mockReturnValueOnce(pending.promise)
+    const loaded = state().doc!
+    edit('edited')
+    await waitSave()
+    expect(write).toHaveBeenCalledTimes(1)
+    const editedText = write.mock.calls[0]![1] as string
+    state().undo()
+    expect(state().doc).toBe(loaded)
+    pending.resolve({ ok: true, value: null })
+    await settle()
+    // The watcher's echo of our own (now undone) write must not come back as an "External change".
+    diskRead.mockResolvedValue(read(createEmptyScene('edited'), editedText))
+    changed()
+    await waitSave()
+    expect(state().doc?.name).toBe('original')
+    expect(state().past.map((entry) => entry.label)).not.toContain('External change')
+    // The file holds the edit, so the undone document is written back.
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(String(write.mock.calls[1]![1])).not.toBe(editedText)
+    expect(state().savedDoc).toBe(state().doc)
+  })
   it('does not let a late save acknowledgement replace a newer external baseline', async () => {
     const pending = deferred<unknown>()
     write.mockReturnValueOnce(pending.promise)

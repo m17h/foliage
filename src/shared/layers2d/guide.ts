@@ -1,0 +1,131 @@
+/**
+ * The `layers` reference topic (engine_reference("layers")): 2D layers,
+ * fills, per-sprite layering, 2D light, the 2D look and moods, game code,
+ * and a worked example of dressing a flat scene. Lists come from the
+ * schemas so the text never drifts.
+ */
+import { FILL_KINDS, FILL_MIX, MIX_INFO, MIX_MODES, SPRITE_MIX_MODES } from './format'
+import { MOODS_2D } from './moods'
+
+const code = (values: readonly string[]) => values.map((v) => `\`${v}\``).join(', ')
+
+export const LAYERS_GUIDE = `## 2D layers, light and look
+
+Rich 2D scenes are made of layers: far and near backgrounds moving at
+different speeds, washes of color and light over the world, glows, shadows
+under things, mist in front, a vignette. All of it is plain scene-file
+fields; check the result with \`capture_viewport\` (and \`capture_game\` while
+playing: drift, mist and flicker move only in the game).
+
+**Layers.** A 2D scene's top-level \`"layers"\` lists them back to front.
+Without it the scene is one implicit layer drawn exactly as before (and
+per-sprite effects, fills, 2D light and the 2D look do nothing), so add
+\`layers\` first. Fields (all optional except \`id\`):
+- \`id\` (lowercase, digits, -, _), \`name\`, \`visible\`, \`locked\` (not pickable
+  in the viewport), \`opacity\` 0-1, \`tint\` (hex, multiplies the layer).
+- \`mix\`: how it mixes with what is below, on display colors like drawing
+  apps: ${MIX_MODES.map((m) => `\`${m}\` (${MIX_INFO[m].line.toLowerCase()})`).join(', ')}.
+- \`parallax\` [x, y]: how much it moves with the camera. 1 = with the world,
+  0 = fixed to the screen, 0.2-0.8 = far backgrounds, 1.2-1.6 = foreground.
+  Measured from where the scene's first camera starts (what that camera
+  shows at the start is where you place things).
+- \`drift\` [x, y] world units/s (clouds, mist; while playing), \`offset\` [x, y].
+- \`repeat\`: \`none\` | \`x\` | \`y\` | \`both\`: repeats the layer's contents forever
+  (spacing \`repeatSize\` [w, h], default the contents' size). One wide
+  background image + \`"repeat": "x"\` tiles endlessly.
+- \`light\`: true = lit by 2D light (below); false shows the art as drawn.
+- \`fill\`: a generated picture drawn before the layer's objects, no image
+  needed: \`kind\` ${code(FILL_KINDS)}; \`color\`, \`colors\` (gradient, 2-5, top to
+  bottom), \`angle\` (gradient direction / shaft lean, degrees), \`amount\` 0-1,
+  \`scale\` (puff or beam size, world units), \`height\` + \`thickness\` (the band
+  of world Y it covers; 0 = everywhere), \`speed\` (churn), \`softness\` 0-1,
+  \`pixelate\` (in art pixels; default true), \`seed\`. \`color\`, \`gradient\` and
+  \`vignette\` cover the screen (give them parallax [0, 0]); mist, clouds and
+  shafts live in the layer's world. Usual mixes: ${FILL_KINDS.map((k) => `${k} \`${FILL_MIX[k]}\``).join(', ')}.
+
+An object's layer is \`"layer": "<id>"\` on the entity (beside \`name\`);
+children inherit their parent's; objects without one are in the layer with
+id \`world\` (else the first). Draw order inside a layer is as before (Z,
+then sprite \`order\`). Unknown layer ids are an error in the scene file.
+
+**Per-sprite layering** (sprite component fields, layered scenes):
+- \`mix\`: ${code(SPRITE_MIX_MODES)} (with what is before it in its layer;
+  \`add\` for fire and magic, \`multiply\` for shadow blobs).
+- \`glow\`: { \`light\` (light it gives off in lit layers, 0-10), \`radius\` (reach
+  past the art), \`color\` (\`"auto"\` = the art's colors), \`halo\` (soft bloom
+  around it) }. Glowing sprites are not darkened by light.
+- \`shadow\`: { \`color\`, \`opacity\`, \`offset\` [x, y] art px, \`blur\` art px (0 crisp) }.
+- \`outline\`: { \`color\`, \`width\` 1-4 art px, \`opacity\` }.
+- \`overlay\`: { \`color\`, \`amount\` } (hit flash, silhouette);
+  \`gradientMap\`: { \`colors\` dark to light, \`amount\` } (recolor by brightness).
+- \`stack\`: up to 8 extra images drawn with it, no extra objects: { \`image\`,
+  \`behind\`, \`offset\` [x, y], \`scale\` [x, y], \`color\`, \`opacity\`, \`mix\`,
+  \`animation\` (own; empty follows the sprite's frame when the sheets match),
+  \`glow\` }.
+- \`light\`: \`"none"\` = shows as drawn in a lit layer; \`normals\`: \`auto\` (the
+  sheet's normal map, else one made from pixel art automatically), \`art\`
+  (always made from the art), \`flat\`.
+
+**2D light.** In layers with \`"light": true\` the picture is the art times
+(the fill light + lights). Units: 1 = the art as drawn, when
+\`environment.light2d\` is present (write it, \`{}\` is enough, whenever a layer
+is lit; without it values are read in three's 3D units, pi = as drawn; the
+editor converts when light first comes on). Fill light =
+\`environment.ambientColor\` x \`ambientIntensity\` (1 = as drawn; 0.35 = night;
+0.15 = cave). Lights are the
+usual \`light\` objects: \`point\` (a pool of radius \`range\`), \`spot\` (a cone
+pointing along the object's local -Y, i.e. down at rotation 0; rotate Z to
+aim; \`angle\` = cone width), \`directional\` (even light; shapes normal-mapped
+art from its direction), \`ambient\` (adds to the fill light). \`intensity\` 1
+adds the light's full color at its middle (0.6-2 typical; a glow's \`light\` 1 does). 2D extras:
+\`softness\` 0-1 (crisp pool .. long fade, default 0.5), \`flicker\` 0-1 (a flame;
+while playing). A light acts at its spot on screen, in every lit layer.
+\`environment.light2d\`: { \`pixel\` (light changes in whole art pixels,
+default true), \`bands\` (0 smooth, 2-8 steps), \`shape\` (0-2, how strongly
+normal-mapped art reacts) }. Light does not cast shadows from sprites (use
+\`shadow\` on sprites, or a \`multiply\` layer).
+
+**2D look** (layered scenes): \`environment.look\` as in 3D, using
+\`exposure\`, \`grade\`, \`temperature\`, \`tint\`, \`contrast\`, \`saturation\`, \`bloom\`
+(glow of bright light and of glowing sprites) and \`vignette\` (2D art is
+never softened: no blur, no anti-aliasing). \`environment.screen\` (retro):
+\`scanlines\`, \`aberration\`, \`grain\`, \`curvature\` (0-1), \`colors\` (0 = all, else
+levels per channel, dithered in art pixels). Without \`look\` nothing is graded.
+
+**Moods** (one choice: fill light, look, which layers are lit, a "Mood" wash
+layer \`mood-wash\` at the front). The Look section's swatches apply them; by
+file, write the same fields:
+${MOODS_2D.map((m) => `- ${m.label} (\`${m.id}\`): fill \`${m.ambientColor}\` x ${m.ambientIntensity}, layers lit: ${m.lit ? 'yes' : 'no'}${m.wash ? `, wash ${m.wash.fill.kind} \`${m.wash.mix}\` at ${m.wash.opacity}` : ''}; look ${JSON.stringify(m.look)}.`).join('\n')}
+
+**Game code.** \`game.layers.get('mist')\` (id or name) gives the live layer:
+\`visible\`, \`opacity\`, \`tint\`, \`mix\`, \`parallax\`, \`drift\`, \`offset\`, \`light\`,
+\`fill\` (change its fields in place) and \`await layer.fade(0, 2)\` (opacity over
+2 s of game time). \`game.layers.list\`. \`entity.layer = 'foreground'\` moves an
+object. Lights flicker by code with \`entity.light.intensity = ...\`; a glow
+sprite's light by \`entity.sprite\`'s component is in the scene file only.
+Changes last until the scene loads again.
+
+**Worked example: dressing a flat scene.** A 2D platformer with ground and
+a player (16 px per unit, pixel-perfect camera at [0, 2, 50]):
+\`\`\`json
+"layers": [
+  { "id": "sky", "name": "Sky", "parallax": [0, 0],
+    "fill": { "kind": "gradient", "colors": ["#1d2550", "#6d4c8f", "#f08a5d"] } },
+  { "id": "far", "name": "Far hills", "parallax": [0.3, 0.5], "repeat": "x", "tint": "#8b86c9" },
+  { "id": "near", "name": "Near trees", "parallax": [0.65, 0.8], "repeat": "x", "light": true },
+  { "id": "world", "name": "World", "light": true },
+  { "id": "dusk", "name": "Dusk", "mix": "softLight", "opacity": 0.5, "parallax": [0, 0],
+    "fill": { "kind": "gradient", "colors": ["#5a4aa8", "#ff9466"] } },
+  { "id": "mist", "name": "Mist", "mix": "screen", "parallax": [1.3, 1.1], "drift": [0.4, 0], "opacity": 0.7,
+    "fill": { "kind": "mist", "color": "#c9d6ff", "amount": 0.4, "height": -0.5, "thickness": 3 } },
+  { "id": "vignette", "name": "Vignette", "mix": "multiply", "parallax": [0, 0],
+    "fill": { "kind": "vignette", "color": "#000000", "amount": 0.5 } }
+]
+\`\`\`
+Put the hill sprites in \`"layer": "far"\`, the trees in \`"near"\`. Set
+\`"ambientColor": "#ffb48a", "ambientIntensity": 0.6, "light2d": {}\`, then a
+lantern: a child of the player with \`"light": { "kind": "point", "color":
+"#ffc477", "intensity": 1.4, "range": 6, "softness": 0.3, "flicker": 0.3 }\`, and
+\`"glow": { "light": 0, "halo": 1.2 }\` on the lantern sprite. Add
+\`"look": { "bloom": 0.45, "vignette": 0.2, "grade": "warm" }\` to the
+environment. \`capture_viewport\` and adjust.`

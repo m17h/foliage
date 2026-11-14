@@ -1,0 +1,33 @@
+/**
+ * Scripted checks (scripts/shot.mjs, `npm run dev`): `window.__foliageEffects`
+ * renders contact sheets and thumbnail strips of any effect, and reaches the
+ * viewport's effects (play all, counts). Left out of normal production
+ * builds (DEV_HOOKS).
+ */
+import { DEV_HOOKS } from '@/lib/dev-hooks'
+import { BUILTIN_EFFECT_IDS, builtinEffect } from '@shared/effects/library'
+import { renderContactSheet, renderThumbnailStrip, type ContactSheetOptions } from './stage'
+import { loadEffectFresh } from './effect-handlers'
+import { effectsPreview } from './preview'
+import { addEffect, makeOwnEffect } from './actions'
+import { openEffectPicker } from './EffectPicker'
+
+export function installEffectsDevHooks(): void {
+  if (!DEV_HOOKS || typeof window === 'undefined') return
+  ;(window as unknown as { __foliageEffects?: unknown }).__foliageEffects = {
+    ids: () => [...BUILTIN_EFFECT_IDS],
+    /** A contact sheet as a PNG data URL. */
+    async sheet(ref: string, options: ContactSheetOptions = {}) {
+      const doc = ref.startsWith('builtin:') ? builtinEffect(ref.slice(8)) : (await loadEffectFresh(ref)).doc
+      if (!doc) throw new Error(`No effect ${ref}`)
+      return renderContactSheet(doc, options).toDataURL('image/png')
+    },
+    strip(id: string, width = 120, height = 90, frames = 12) {
+      return renderThumbnailStrip(builtinEffect(id)!, width, height, frames).url
+    },
+    preview: effectsPreview,
+    add: addEffect,
+    makeOwn: makeOwnEffect,
+    openPicker: () => openEffectPicker(),
+  }
+}

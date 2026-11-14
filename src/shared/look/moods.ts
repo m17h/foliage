@@ -9,6 +9,7 @@ import { LightComponentSchema } from '../scene'
 import { addEntity, generateEntityId, updateEntity } from '../scene-ops'
 import { FogSchema, LookSchema, SkySchema, type Fog, type Look, type Sky } from './schema'
 import { lightDirectionForRotation, sunRotationForTime, timeForSunDirection, type Vec3 } from './sun'
+import { weatherForMood } from '../effects/weather'
 
 export interface MoodPreset {
   id: string
@@ -42,12 +43,13 @@ export const MOODS: readonly MoodPreset[] = [
     id: 'golden-hour',
     name: 'Golden hour',
     description: 'Low warm sun, long shadows, glowing haze.',
-    sky: { timeOfDay: 18.1, haze: 0.22, clouds: 0.3, cloudShade: 0.1 },
-    fog: { amount: 0.04 },
-    look: { exposure: 1.3, temperature: 0.04, bloom: 0.4, ao: 0.5, vignette: 0.18, contrast: 0.08, saturation: 0.12 },
-    // Cool fill: shadows lit by the blue sky overhead, against the warm low sun.
-    ambientColor: '#9db6ea',
-    ambientIntensity: 0.14,
+    sky: { timeOfDay: 18.1, haze: 0.3, clouds: 0.3, cloudShade: 0.1 },
+    // A little more haze than by day: it glows toward the sun (lit haze) and softens the distance.
+    fog: { amount: 0.06 },
+    look: { exposure: 1.2, temperature: 0.05, bloom: 0.45, ao: 0.5, vignette: 0.18, contrast: 0.08, saturation: 0.1 },
+    // Cool fill: shadows lit by the sky overhead, against the warm low sun (gentle: warm ground under blue light turns purple).
+    ambientColor: '#b9c3e0',
+    ambientIntensity: 0.1,
     sunColor: '#ffffff',
     sunIntensity: 3.6,
   },
@@ -68,7 +70,7 @@ export const MOODS: readonly MoodPreset[] = [
     name: 'Foggy morning',
     description: 'Early sun through mist pooling on the ground.',
     sky: { timeOfDay: 7.6, haze: 0.8, clouds: 0.45, cloudShade: 0.2 },
-    fog: { amount: 0.4, ground: 0.65, height: 5 },
+    fog: { amount: 0.4, ground: 0.5, height: 5 },
     look: { exposure: 1.1, grade: 'cool', temperature: -0.05, bloom: 0.35, ao: 0.5, vignette: 0.15, contrast: -0.05 },
     ambientColor: '#eef2ff',
     ambientIntensity: 0.08,
@@ -93,7 +95,7 @@ export const MOODS: readonly MoodPreset[] = [
     description: 'Dark heavy clouds, dim light, thick air.',
     sky: { timeOfDay: 16, haze: 0.7, clouds: 1, cloudShade: 0.9, lighting: 1.2 },
     fog: { amount: 0.22, ground: 0.1, height: 10 },
-    look: { exposure: 1, grade: 'cinematic', contrast: 0.15, saturation: -0.3, bloom: 0.15, ao: 0.65, vignette: 0.3 },
+    look: { exposure: 1.1, grade: 'cinematic', contrast: 0.15, saturation: -0.3, bloom: 0.15, ao: 0.65, vignette: 0.3 },
     ambientColor: '#c9d2dc',
     ambientIntensity: 0.1,
     sunColor: '#e9eef5',
@@ -123,8 +125,12 @@ export function findMood(id: string): MoodPreset | undefined {
 /** The environment a mood gives, keeping the scene's background and quality. */
 export function moodEnvironment(mood: MoodPreset, current: Environment): Environment {
   const sky = SkySchema.parse({ ...mood.sky, heading: current.sky?.heading ?? 0, ...(current.sky?.sun ? { sun: current.sky.sun } : {}) })
+  // Stormy brings rain and wind, Foggy morning mist; weather chosen by hand stays (effects/weather.ts).
+  const { weather: previous, ...rest } = current
+  const weather = weatherForMood(mood.id, previous)
   return {
-    ...current,
+    ...rest,
+    ...(weather ? { weather } : {}),
     ambientColor: mood.ambientColor,
     ambientIntensity: mood.ambientIntensity,
     sky,
@@ -194,6 +200,7 @@ export function applyMood(doc: SceneDoc, moodId: string): SceneDoc {
 
 /** Back to the plain look: no sky, fog or post-processing (the environment's background color and ambient light). */
 export function clearMood(doc: SceneDoc): SceneDoc {
-  const { sky: _sky, fog: _fog, look: _look, mood: _mood, ...rest } = doc.environment
-  return { ...doc, environment: rest }
+  const { sky: _sky, fog: _fog, look: _look, mood: _mood, weather, ...rest } = doc.environment
+  // Weather a mood brought goes with it; weather chosen by hand stays.
+  return { ...doc, environment: weather && !weather.fromMood ? { ...rest, weather } : rest }
 }

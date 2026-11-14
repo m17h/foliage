@@ -6,6 +6,7 @@ import { registerConnectionsIpc } from './connections'
 import { emit, handle, listen, setMainWindow } from './context'
 import { DEV_SEAMS } from './dev-seams'
 import { registerEngineRpc } from './engine-rpc'
+import { registerEditorCapture } from './editor-capture'
 import { registerGame, registerGameScheme, secureGameFrames, stopGameService } from './game'
 import { registerPixelIpc, shutdownPaintSandbox } from './pixel'
 import { registerMotionIpc } from './motion'
@@ -178,6 +179,7 @@ void app.whenReady().then(() => {
   listen('app:closeWaiting', () => closeHandshake.waiting())
   listen('app:closeCancelled', () => closeHandshake.cancelled())
   registerEngineRpc()
+  registerEditorCapture()
   registerProjectIpc()
   registerAgentIpc()
   registerConnectionsIpc()

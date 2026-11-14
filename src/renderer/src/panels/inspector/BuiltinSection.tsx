@@ -25,12 +25,13 @@ import { BoundCheckbox, BoundColor, BoundNumber, BoundSelect, BoundSlider, Bound
 import type { Apply } from './bound-fields'
 import { commitEntities, describeEntities, useEntitySlice } from './edit'
 import { MaterialField } from './MaterialField'
-import { MaterialFileFields } from './material-files'
-import { isMaterialPath } from '@shared/material'
+import { LayersList } from '@/surfaces/LayersList'
+import { GroundFields } from '@/surfaces/SurfaceFields'
 import { findSunEntity } from '@shared/look/moods'
 import { useSceneStore } from '@/store/scene'
 import { ComponentSectionShell, RANGE, SectionNote, addComponent, changed, labelFor, resetComponent, setField } from './section-kit'
 import { SpriteSection } from './SpriteSection'
+import { Light2DFields } from '@/layers2d/inspector'
 import { ModelSection } from './ModelSection'
 
 export { BUILTIN_META, builtinDefaults } from './section-kit'
@@ -45,7 +46,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 const SHAPE_OPTIONS: SelectOptionEntry<MeshComponent['shape']>[] = MESH_SHAPES.map((shape) => ({
   value: shape,
-  label: shape === 'box' ? 'Box' : cap(shape),
+  label: shape === 'box' ? 'Cube' : cap(shape),
   icon: MESH_ICONS[shape],
 }))
 
@@ -85,7 +86,17 @@ const MeshSection = memo(function MeshSection({ ids }: { ids: readonly string[] 
           })}
         />
       </Field>
-      {ids.length === 1 && comps[0]?.material && isMaterialPath(comps[0].material) ? <MaterialFileFields path={comps[0].material} /> : null}
+      {/* Layers of the material, and its own settings under the base (surfaces/LayersList). */}
+      {ids.length === 1 && comps[0]?.material ? (
+        <LayersList
+          material={comps[0].material}
+          entityId={ids[0]!}
+          retarget={(path) => commitEntities(() => `Use ${path.slice(path.lastIndexOf('/') + 1)} on ${describeEntities(ids)}`, ids, (entity) => {
+            const mesh = entity.components.mesh
+            return mesh && mesh.material !== path ? { components: { mesh: { ...mesh, material: path } } } : null
+          })}
+        />
+      ) : null}
       {comps.some((c) => !c.material) ? (
         <>
           <Field label="Color">
@@ -110,6 +121,7 @@ const MeshSection = memo(function MeshSection({ ids }: { ids: readonly string[] 
             <BoundCheckbox ids={ids} values={pick('receiveShadow')} label={label} apply={setField('mesh', 'receiveShadow')} text="Receive" aria-label="Receive shadows" />
           </div>
         </Field>
+        <GroundFields ids={ids} />
       </More>
     </ComponentSectionShell>
   )
@@ -151,6 +163,8 @@ const LightSection = memo(function LightSection({ ids }: { ids: readonly string[
           <Field label="Shadows">
             <BoundCheckbox ids={ids} values={pick('castShadow')} label={label} apply={setField('light', 'castShadow')} text="Cast" aria-label="Cast shadows" />
           </Field>
+          {/* 2D scenes: softness and flicker (layers2d). */}
+          <Light2DFields ids={ids} />
         </More>
       ) : null}
     </ComponentSectionShell>

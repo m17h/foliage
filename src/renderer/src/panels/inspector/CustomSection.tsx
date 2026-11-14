@@ -3,6 +3,7 @@
  * of primitives get typed rows; anything deeper is shown as read-only JSON
  * with an "Edit as JSON" dialog.
  */
+import { LazySliderSource as SliderSource } from '@/sliders/LazySliderSource'
 import { memo, useEffect, useMemo, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Braces, Copy, Ellipsis, FileBraces, PencilLine, Trash } from 'lucide-react'
@@ -101,19 +102,23 @@ function ValueEditor({ ids, componentKey, prop, values }: ValueEditorProps) {
       </span>
     )
   }
+  const address = { on: ids.slice(0, 24).map((id) => `object:${id}`), field: prop ? `${componentKey}.${prop}` : componentKey, label: name }
   if (kind === 'boolean') {
     return (
+      <SliderSource address={address} className="flex-none">
       <Checkbox
         checked={mixed ? 'indeterminate' : (primary as boolean)}
         aria-label={name}
         onCheckedChange={(next) => apply(mixed ? true : next)}
       />
+      </SliderSource>
     )
   }
   if (kind === 'number') {
     const n = primary as number
     const integer = values.every((v) => Number.isInteger(v))
     return (
+      <SliderSource address={address}>
       <NumberField
         value={n}
         mixed={mixed}
@@ -127,6 +132,7 @@ function ValueEditor({ ids, componentKey, prop, values }: ValueEditorProps) {
         onScrubEnd={(v) => gesture.end(integer ? Math.round(v) : v)}
         onCommit={gesture.commit}
       />
+      </SliderSource>
     )
   }
   return <StringEditor value={mixed ? '' : (primary as string)} mixed={mixed} name={name} onCommit={apply} />

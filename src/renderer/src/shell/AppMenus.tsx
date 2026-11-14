@@ -4,13 +4,17 @@
  * handler. Menus are non-modal so hovering across triggers switches menus,
  * like a native menu bar.
  */
+import { SlidersMenuItem } from '@/sliders/SlidersPanel'
+import { EffectsMenuItem } from '@/effects/EffectsMenuItem'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Ban,
   Box,
+  ClipboardPaste,
   Clock,
   Copy,
+  CopyPlus,
   FolderOpen,
   FolderPlus,
   FolderX,
@@ -28,6 +32,7 @@ import {
   RotateCcw,
   RotateCw,
   ScanSearch,
+  Scissors,
   Sparkles,
   Square,
   SquareDashed,
@@ -167,7 +172,11 @@ function EditMenu() {
       <CommandItem id="edit.undo" icon={Undo2} disabled={!canUndo} label={undoLabel ? `Undo ${undoLabel}` : 'Undo'} />
       <CommandItem id="edit.redo" icon={Redo2} disabled={!canRedo} label={redoLabel ? `Redo ${redoLabel}` : 'Redo'} />
       <DropdownMenuSeparator />
-      <CommandItem id="edit.duplicate" icon={Copy} />
+      <CommandItem id="edit.cut" icon={Scissors} />
+      <CommandItem id="edit.copy" icon={Copy} />
+      <CommandItem id="edit.paste" icon={ClipboardPaste} />
+      <CommandItem id="edit.pasteInPlace" />
+      <CommandItem id="edit.duplicate" icon={CopyPlus} />
       <CommandItem id="edit.delete" icon={Trash} />
       <DropdownMenuSeparator />
       <CommandItem id="edit.deselect" icon={SquareDashed} />
@@ -222,6 +231,7 @@ function ViewMenu() {
           {getCommand(command).label}
         </DropdownMenuCheckboxItem>
       ))}
+      <SlidersMenuItem />
       <CommandItem id="agent.focus" icon={Sparkles} />
       <CommandItem id="view.resetLayout" icon={LayoutPanelLeft} />
       <DropdownMenuSeparator />
@@ -243,6 +253,7 @@ function ViewMenu() {
       >
         Snapping
       </DropdownMenuCheckboxItem>
+      <EffectsMenuItem disabled={playing} />
       <DropdownMenuSeparator />
       <DropdownMenuRadioGroup
         value={viewMode === '2d' ? '2d' : projection}

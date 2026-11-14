@@ -14,7 +14,13 @@ import type { BlenderRpcMethods } from './blender'
 import type { ModelRpcMethods } from './model-rpc'
 import type { BakeRpcMethods } from './bake/rpc'
 import type { TerrainRpcMethods } from './terrain/rpc'
+import type { EffectRpcMethods } from './effects/rpc'
+import type { SoundRpcMethods } from './sound/rpc'
+import type { SlidersRpcMethods } from './sliders/rpc'
 import type { CharacterRpcMethods } from './animator/rpc'
+import type { WorldRpcMethods } from './objects/rpc'
+import type { SurfaceRpcMethods } from './surface/rpc'
+import type { EditorRpcMethods } from './editor-rpc'
 import type { BuildMessage, ErrorOrigin, GameSnapshot, GameStats, LogLevel, PlayStatus } from './play'
 import type { EntityPatch, EntityPreset } from './scene-ops'
 import type { Entity, Environment, Transform } from './scene'
@@ -97,10 +103,12 @@ export interface EngineCapture {
   base64: string
   width: number
   height: number
+  /** Said to the agent next to the picture (e.g. what it leaves out). */
+  note?: string
 }
 
 /** Board methods are declared in `board-rpc.ts`. */
-export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, PixelCraftRpcMethods, RigRpcMethods, BlenderRpcMethods, ModelRpcMethods, BakeRpcMethods, CharacterRpcMethods, TerrainRpcMethods {
+export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, PixelCraftRpcMethods, RigRpcMethods, BlenderRpcMethods, ModelRpcMethods, BakeRpcMethods, CharacterRpcMethods, TerrainRpcMethods, SlidersRpcMethods, EffectRpcMethods, SoundRpcMethods, WorldRpcMethods, SurfaceRpcMethods, EditorRpcMethods {
   /** Overview of the open scene. */
   'scene.describe': {
     params: Record<string, never>
@@ -126,11 +134,14 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
       /** Merged over the preset's components; null removes a key. */
       components?: Record<string, unknown | null>
       select?: boolean
+      /** 2D layer id (2D scenes with layers). */
+      layer?: string
     }
     result: { entity: Entity }
   }
   'scene.updateEntity': {
-    params: { id: string; patch: EntityPatch; parent?: string | null }
+    /** patch.layer: a 2D layer id, or null to inherit the parent's (or the default) layer. */
+    params: { id: string; patch: EntityPatch & { layer?: string | null }; parent?: string | null }
     result: { entity: Entity }
   }
   'scene.deleteEntities': {
@@ -148,7 +159,8 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   }
   /** Screenshot of the scene viewport as the user currently sees it. */
   'viewport.capture': {
-    params: { maxSize?: number }
+    /** view: put the editor camera first (it stays there): look at \`at\` from \`from\`, or at \`distance\`. */
+    params: { maxSize?: number; view?: { at: [number, number, number]; from?: [number, number, number]; distance?: number } }
     result: EngineCapture
   }
 
@@ -184,6 +196,11 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     params: Record<string, never>
     result: { x: number; y: number; width: number; height: number }
   }
+  /** The running game's canvas, rendered on demand (no HTML over it): what game.capture falls back to when the window shows nothing. */
+  'game.canvasCapture': {
+    params: { maxSize?: number }
+    result: EngineCapture | null
+  }
   /** Screenshot of the running game as the user sees it, HTML overlays included. Runs in the main process. */
   'game.capture': {
     params: { maxSize?: number }
@@ -192,7 +209,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
 }
 
 /** Methods implemented by the main process itself instead of the editor renderer. */
-export const MAIN_ENGINE_METHODS = ['game.check', 'game.capture', 'blender.run', 'blender.status'] as const
+export const MAIN_ENGINE_METHODS = ['game.check', 'game.capture', 'blender.run', 'blender.status', 'editor.capture'] as const
 export type MainEngineRpcMethod = (typeof MAIN_ENGINE_METHODS)[number]
 export type RendererEngineRpcMethod = Exclude<EngineRpcMethod, MainEngineRpcMethod>
 

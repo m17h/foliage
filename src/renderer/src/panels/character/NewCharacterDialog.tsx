@@ -69,7 +69,7 @@ export function NewCharacterDialog() {
   }, [open, initialSprite])
   useEffect(() => setFacings(body === 'topdown' ? 'four' : 'side'), [body])
 
-  const close = () => useNewCharacterDialog.getState().set({ open: false, sprite: null })
+  const close = () => useNewCharacterDialog.getState().set({ open: false, sprite: null, onCreated: null })
   const saveFolder = initialFolder ?? (sprite ? sprite.slice(0, sprite.lastIndexOf('/')) : 'assets/characters')
   const splitTemplate = body === 'quadruped' ? 'quadruped' : body === 'blob' ? 'blob' : 'humanoid'
   const canCreate = !!name.trim() && !busy && (start !== 'sprite' || !!sprite) && (start !== 'parts' || !!partsFolder)
@@ -81,6 +81,7 @@ export function NewCharacterDialog() {
       const path = await freeCharacterPath(saveFolder || 'assets/characters', name)
       if (start === 'empty') {
         if (await createCharacter(path, emptyRig(name.trim(), [size, size], facings))) {
+          useNewCharacterDialog.getState().onCreated?.(path)
           characterStore.getState().setMode('rest')
           openCharacterEditor(path)
           close()
@@ -100,6 +101,7 @@ export function NewCharacterDialog() {
         const views = emptyRig(name, [size, size], facings)
         doc = { ...doc, ...(views.views ? { views: views.views, defaultView: views.defaultView } : {}) }
         if (await createCharacter(path, doc)) {
+          useNewCharacterDialog.getState().onCreated?.(path)
           characterStore.getState().setMode('rest')
           openCharacterEditor(path)
           toast.info('Drag the parts into place', { description: 'In the rest pose, drag each part where it belongs and its yellow joint dot to where it bends. Then animate.', duration: 9000 })
@@ -109,6 +111,7 @@ export function NewCharacterDialog() {
         const pixels = await readSprite(sprite)
         const { doc, split } = await splitToDoc(pixels, sprite, path, { template: splitTemplate, name: name.trim(), starter, facings: facings === 'side' ? undefined : facings })
         if (await createCharacter(path, doc)) {
+          useNewCharacterDialog.getState().onCreated?.(path)
           openCharacterEditor(path, { review: { image: sprite } })
           const invented = split.parts.reduce((n, p) => n + p.filled, 0)
           toast.success(`Split into ${split.parts.length} parts`, { description: invented ? `${invented} hidden pixels were filled in; they are striped on the stage.` : 'Check the joints (yellow dots) in the rest pose.' })

@@ -37,6 +37,7 @@ import {
 } from './layout-store'
 import { PanelBoundary } from './PanelBoundary'
 import { PlayLayer } from './PlayLayer'
+import { SlidersPanel } from '@/sliders/SlidersPanel'
 import { SCREENS } from './screens'
 import { useShellStore } from './shell-store'
 import { ViewportToolbar } from './ViewportToolbar'
@@ -199,6 +200,9 @@ function ViewportArea() {
         </PanelBoundary>
         <EmptyWorldCue />
         <PlayLayer />
+        <PanelBoundary name="Sliders">
+          <SlidersPanel />
+        </PanelBoundary>
       </div>
     </div>
   )

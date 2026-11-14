@@ -83,7 +83,9 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   (`app:shortcut`), so it works from every state, the running game included.
   Add > Playable character (3D) makes a Capsule with Third Person Character,
   a ground if nothing is solid yet, and a following camera, in one undo step;
-  shapes added by hand come with Collision. Behaviors declare the built-in
+  in a 2D scene it is the built-in character (see 2D characters below), a
+  platformer or top-down by the scene's gravity; shapes added by hand come
+  with Collision. Behaviors declare the built-in
   parts they need (`needs: { body, collider }`), which come with them when
   added in the editor, and entity parameters can say what empty means
   (`auto`), shown as "Automatic". The character editor and Pixel Studio have
@@ -108,6 +110,40 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   `entity.sprite.speedOf('walk')` gives the ground speed (world units per
   second) at which a walk's feet don't slide, for baked sheets and layered
   characters alike.
+- **2D characters come ready-made.** Engine behaviors (`src/runtime/builtin`):
+  PlatformerCharacter (run, variable jump, ledge grace and early jump,
+  optional air jumps, wall slides and jumps, dash; climbs Ladder, lands on
+  OneWayPlatform, rides MovingPlatform; respawns below the world; hurt,
+  bounce, events), TopDownCharacter (8 or 4 directions or tile by tile,
+  run, interact), Patroller (a 2D enemy that turns at walls and ledges,
+  chases, hurts, can be stomped) and FollowCamera2D (look-ahead, dead zone,
+  level edges, whole-pixel moves, `camera-shake`). They pick the sprite's
+  animations by name (`src/shared/character2d/animations.ts`; overridden
+  on the card's "Which animation plays when"), keep walks in step with
+  `speedOf` and turn the art to face where they go. `builtin:sprout` (with
+  `builtin:ground` and `builtin:meadow`) is a character drawn by the
+  engine's code, so Add > Playable character in a 2D scene runs on Play
+  with no art; "Use my own art…" on its card swaps in a sheet, a layered
+  character or a redrawn copy and refits Collision. The AI uses
+  `set_up_character` on a sprite and `engine_reference("characters")`;
+  game code can reuse the parts (`PlatformerMotor`, `SpriteAnimator2D`...
+  from `engine`). See `src/runtime/character2d`, `src/renderer/src/characters2d`.
+- **2D scenes have layers.** A 2D scene's `layers` (back to front) each
+  have a depth (parallax from where the camera starts), drift, repeat,
+  opacity, tint, a mixing mode (17, on display colors) and optionally a
+  generated fill (color or gradient wash, mist, clouds, vignette, light
+  shafts); objects say which layer they are in (`layer`). Layers can be lit
+  by 2D light (the fill light and `light` objects as pools and cones, glowing
+  sprites, normal maps made from pixel art automatically; light values read
+  1 = the art as drawn, marked by `environment.light2d`); sprites can mix,
+  glow, cast a soft shadow, have an outline, be recolored and stack extra
+  images. A 2D look (grade, bloom, vignette, retro screen effects) and five
+  2D moods finish it. One compositor draws it in the editor and in Play,
+  always in whole pixels; scenes without `layers` draw exactly as before.
+  The Layers button in the viewport toolbar (2D scenes) opens the panel;
+  the AI reads `engine_reference("layers")`; game code uses `game.layers`
+  and `entity.layer`. See `src/shared/layers2d`, `src/runtime/render/layers2d`
+  and `src/renderer/src/layers2d`.
 - **Terrain is painted.** A `terrain` component points at
   `terrains/<name>.terrain.json` (size, layers, scatter types, water) and its
   folder of 128 x 128 tiles (heights, paint, ground cover, objects), each
@@ -120,11 +156,44 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   rocks, grass and any model or image; one undo step per stroke, shared
   with the scene's undo. The ground is drawn in CDLOD chunks with
   morphing, objects and grass instanced with wind and fades, and it stands
-  in physics as tiled heightfields (plus trunk and rock colliders). Up to
+  in physics as tiled heightfields (plus trunk and rock colliders). The
+  built-in ground materials are drawn by the same generators as the engine's
+  materials (one family: the rock layer matches scattered rocks), cliffs show
+  rock beds and are projected from the sides they face; trees, bushes and
+  rocks come in three low-poly variants each (`plants.ts`), grass takes the
+  ground's color under each blade, and both vary per instance, let light through against the sun and cross-fade between
+  their near and far models; water has depth color, shore foam, wind-driven
+  waves, flowing rivers, rain rings and an underwater tint, and reaches the
+  horizon, as does a ring of distant land around terrains of 256 m and more
+  ("Land beyond the edge" under the terrain's More); ground textures are
+  made in a worker and kept in IndexedDB (`ground-cache.ts`), 256 px at Low
+  (`src/runtime/terrain/textures.ts`, `water.ts`, `horizon.ts`). Up to
   4096 x 4096 samples (4 km at 1 m, or larger at coarser spacing). The agent
   does the same with `terrain_create`, `terrain_edit` and `terrain_view`
   (maps with coordinates); game code reads `game.terrain`. See
   `src/shared/terrain`, `src/runtime/terrain` and `src/renderer/src/terrain`.
+- **Reusable objects are made once and placed many times.** "Save as
+  reusable" (an object's menu) writes it with its children, behaviors and
+  settings to `assets/objects/<name>.object.json`; copies placed from Assets
+  (drag, with a 3D thumbnail), Add or the place brush stay linked: change the
+  original ("Edit original" opens it on its own, or "Apply to the original"
+  from a copy) and every copy follows, except settings a copy changed itself,
+  which are marked on the field ("Use the original's value"). A scene file
+  stores a copy as one entity with `copyOf` (file, id, changes); the editor
+  and the game expand it into its parts (`<copy id>/<part>`). Copies nest,
+  "Unlink" makes ordinary objects, and a renamed or moved file is found again
+  by its id. Game code spawns them: `game.spawn('assets/objects/crate')`
+  (every object file is read when the game starts); behavior parameters of
+  type `object` pick one. A built-in starter kit (crate, barrel, wall, floor,
+  door frame, stairs, platform, ramp, fence, torch post, sign; Shapes and
+  materials only) is copied into `assets/objects/kit/` when first used.
+  Things put down stand on what is under the cursor (terrain, Shapes,
+  models); while moving, Shift slides along surfaces, sides snap to nearby
+  objects (walls click together) and Alt+drag on the arrows copies; Repeat,
+  align, distribute, random turn and size, Drop to ground (End), group (Mod+G),
+  lock and the place brush (B) are in the object menu, Tool options and Find.
+  The agent uses the files, `place_objects` and `engine_reference("objects")`.
+  See `src/shared/objects`, `src/runtime/objects.ts` and `src/renderer/src/world`.
 - **3D models are glTF.** A `model` component shows a `.glb` (or a `.gltf`
   with its files; meshopt, Draco and KTX2 compression included) with its
   skeleton and animations, the same in the viewport, Assets thumbnails and
@@ -137,11 +206,78 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   image), fog that matches the horizon, cascaded sun shadows for big worlds
   and a post-processing look (tone mapping, bloom, color grade, ambient
   occlusion, vignette), drawn identically in the viewport and in Play
-  (`src/runtime/render/world`). Moods set them all at once (scene settings,
+  (`src/runtime/render/world`). The land's light adapts to a low sun as an
+  eye does (`lightAdaptation` in `src/shared/look/atmosphere.ts`), a soft
+  fill keeps shade readable in every mood (cool moonlight at night), a closed
+  cloud cover spreads the sun, broken clouds cast moving shadows on the
+  land, and standing water mirrors the sky. Moods set them all at once (scene settings,
   or the agent's `set_environment`); a Quality choice scales the costly
   parts. Meshes take materials (`builtin:grass`, `*.material.json` files or
   images; `src/shared/material.ts`, `src/runtime/render/materials`).
   Scenes without them render exactly as before.
+- **Surfaces are layered.** A material can carry layers (moss, dirt, snow,
+  rust, water...) that show where rules say: on top, by slope or height, in
+  crevices, on edges, in patches or where painted by hand, settling into
+  the cracks of what is below; close-up grain, large-scale variation and
+  hidden tiling make big surfaces rich (every built-in but water and glass,
+  drawn at real-world scale: a brick about 21 cm long, a board 18 cm wide;
+  terrain layers get grain and variation too). Twelve ready-made layered materials
+  (`builtin:mossy-stone`, `wet-cobbles`...) come built in, along with moss,
+  dirt, mud, gravel, cobbles, leaves, rust, concrete and cracks. Decals are
+  objects with a `decal` component that project an image (13 built in) onto
+  Shapes, models and terrain, drawn inside their materials so they change
+  color, bumps and shine. The `surface` component gives a model's parts
+  Foliage materials, holds a Shape's or model's paint mask (the viewport
+  brush, one undo step per stroke) and sits rocks and walls in the terrain
+  under them. Layer and material edits are steps of the world's undo.
+  `setSurfaceWetness(0..1, { rain })` (runtime/render/surfaces/wetness.ts) makes
+  every surface wet: darker, glossy, puddles in low flat places, rings in rain.
+  The layers list is under the material in the Shape section; Add > Decal,
+  or Shift-drop an image on a surface. The agent reads
+  `engine_reference("materials")` and sees materials with `material_preview`.
+  See `src/shared/surface`, `src/runtime/render/surfaces`,
+  `src/renderer/src/surfaces`.
+- **Things move in the air.** An `effect` component plays a particle
+  effect: a built-in (`builtin:campfire`, explosion, rain splash, magic,
+  fireflies... 26 of them) or a project `*.effect.json` (emitters with
+  shapes, rates and bursts, forces, ground collision, sub-emitters, ribbons,
+  flickering lights; the built-ins are the same format and copy into the
+  project with "Make my own from this…"). Add > Effect… shows them moving;
+  the inspector's Effect section scales and recolors them. Particles are
+  simulated on the CPU in typed arrays and drawn instanced, the same in the
+  editor (selected effects play; View > Play effects plays all; nothing
+  runs while idle) and in Play, smooth in 3D and as pixel art in 2D.
+  `environment.weather` (next to the mood) adds rain, heavy rain with
+  splashes, snow, leaves, dust or mist around the camera (GPU-only, kept out
+  from under roofs by a small top-down height map) and the wind that
+  effects, grass and trees follow. Game code: `entity.effect`,
+  `game.effects.spawn()`. The AI writes effect files and checks them with
+  `view_effect` (a contact sheet over time). See `src/shared/effects`,
+  `src/runtime/effects` and `src/renderer/src/effects`.
+- **Things make sound.** A Web Audio engine in the runtime plays the same in
+  Play and in exported games: mix groups (effects, ambience, music, voices,
+  interface) under a master with ducking and a limiter, 3D sound placed on
+  objects (distance, air, panning, muffled behind walls by raycasts; the ears
+  are the player character turned like the camera, else the camera), 2D sound
+  panned by screen position, at most 16/24/32 voices by Quality (the least
+  heard gives way; far loops wait silently), pausing with the game, starting
+  on the first input in browsers. Sounds are `builtin:<id>` (about 70, made by
+  the engine's synthesizer from recipes: footsteps by surface, impacts,
+  pickups, fire, weather, water, nature, magic, interface), project
+  `*.sound.json` recipes (or lists of audio files) and wav/mp3/ogg/flac/m4a
+  files (long ones stream). A `sound` component plays one at an object (Add >
+  Sound…, or drop an audio file in the world or onto an object); scenes'
+  `environment.sound` holds the music, the ambience (Automatic follows the
+  weather, mood and time of day) and whether effects, weather, terrain shores
+  and the engine characters' footsteps make their own sounds. Scenes made
+  before sound have no `environment.sound` and stay silent until Scene
+  settings > Sound turns it on; new scenes have `"sound": {}`. Nothing plays
+  in the editor except previews (play buttons); the speaker in the status bar
+  mutes previews and Play. Game code: `game.sound`, `game.music`,
+  `entity.sound`; behavior parameters of type `sound` show a picker. The AI
+  writes recipes and checks them with `describe_sound` (measurements and a
+  spectrogram; `engine_reference("sound")`). See `src/shared/sound`,
+  `src/runtime/sound` and `src/renderer/src/sound`.
 - **Animations are shared.** A model also plays the animations of libraries
   listed in its `<model>.motion.json`, retargeted to its skeleton (any
   humanoid: the engine's convention, Mixamo, Rigify, VRM... with rest-pose
@@ -210,6 +346,21 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   actions (move, jump, ...) and what triggers them on keyboard, mouse and
   controllers. The Controls screen rebinds them, with a "try it" mode;
   changes reach a running game immediately.
+- **Sliders are the project's own controls.** `sliders.json`
+  (`foliage.sliders`) holds sliders the AI makes on request ("a slider for
+  grass density") or the user makes from any setting (right-click → Make a
+  slider for this): a label, a range and what it drives (the scene's look,
+  object fields and behavior parameters by object, tag, behavior or kind, 2D layers,
+  terrain scatter density and water, material files), each with a mapping
+  (set, blend, multiply, add, hue...). Moving one writes those real settings
+  (one undo step per drag; heavy ones a few times a second) and a running
+  game follows live; removing one keeps the look or puts it back. A driven
+  setting shows a small mark; editing it by hand makes that value the
+  slider's new starting point. Game code
+  reads them (`game.sliders.get('grass')`, `on`, `set`) and behavior
+  parameters can follow one (`slider: 'jump'`). The panel floats over the
+  world; the AI uses the `sliders` tool and `engine_reference("sliders")`.
+  See `src/shared/sliders`, `src/renderer/src/sliders`, `src/runtime/sliders`.
 - **Your own files come in through Import…** (Assets panel, File menu,
   the empty-world cue) or by dragging them from the file manager onto
   Assets (into the folder under the pointer; `assets/` at the root) or onto
@@ -217,6 +368,15 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   main process copies them into the project: never overwriting (a taken name
   becomes "name 2.png"), without copying files already in the project, no
   folders yet, at most 200 files, 200 MB each and 1 GB per import.
+- **Objects copy and paste through the clipboard.** Copy, Cut and Paste
+  (Mod+C, Mod+X, Mod+V; Paste in place Mod+Shift+V; Edit menu, right-click
+  menus, Find) put objects on the system clipboard as text
+  (`foliage.clipboard`): they paste where the pointer is, standing on the
+  surface under it, in the same scene, another one or another project opened
+  later, as one undo step. Copies of reusable objects stay copies (their
+  originals travel along and are added to a project that lacks them), and the
+  files they use are brought over from the project they came from. See
+  `src/renderer/src/world/clipboard.ts`.
 - **Scenes sync both ways.** Edits in the editor autosave to the scene file;
   when an agent (or any tool) edits the file, the viewport reloads it as an
   undoable step.
@@ -252,6 +412,19 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   can also check the game's code, play and stop the game, read its state and
   console, send it input actions and capture what it shows, so an agent can
   test its own work. Board tools let it read and update the plan.
+- **Frames are measured.** The runtime's frame profiler (`src/runtime/perf`)
+  adds up CPU time per stage (physics, game code, animation, moving objects,
+  shadows, drawing, particles, the look) and, with timer queries, GPU time per
+  pass, plus draw calls, triangles and stutters. A click on the fps number
+  while playing (or Find: "Frame time") shows it; the game's stats carry it as
+  `breakdown`, so the AI's game state has the same numbers. One walk of the
+  scene per frame (`render/scan.ts`) recomputes only what moved and gathers
+  what shadows, the sun, instancing and lights need; shaders compile in the
+  background, several at once (`render/warmup.ts`), before the first frame of
+  Play and when new things appear in the editor. Low quality also draws one
+  pixel per CSS pixel and lets 6 lights shine at once. The benchmark (big
+  worlds, 10,000 objects, busy 2D, demos, a mid-range stand-in) is
+  `node .shots/speed/bench.mjs` in a working copy (`.shots` is not committed).
 
 ## The name
 

@@ -14,6 +14,7 @@ import type { BuildMessage, BuildResult } from '@shared/play'
 import type { FileChangeEvent } from '@shared/project'
 import type { EnginePaths } from './engine-paths'
 import { ENTRY_SPECIFIER, generateEntrySource, pickEntryFile, scanBehaviorFiles } from './entry'
+import { scanObjectFiles } from './object-files'
 import { toBuildMessages, type MessageContext } from './messages'
 import { gamePlugin, isInside } from './resolve'
 
@@ -98,6 +99,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
         mainScene: options.mainScene,
         behaviorFiles,
         entryFile,
+        objectFiles: await scanObjectFiles(projectRoot),
       })
       const esbuild = await load()
       if (!ctx) {
@@ -171,6 +173,9 @@ export function isCodeChange(event: FileChangeEvent, inputs: ReadonlySet<string>
   const lower = path.toLowerCase()
   if (!path || path.split('/').some((part) => part.startsWith('.') || part === 'node_modules')) return false
   if (lower.endsWith('.scene.json')) return false
+  // Reusable objects: the build lists them (object-files.ts) and the game reads them when it starts,
+  // so a new or removed one needs a new list; an edited one does not.
+  if (!event.isDirectory && lower.endsWith('.object.json')) return event.kind !== 'changed'
   if (event.isDirectory) {
     if (lower === 'behaviors' || lower.startsWith('behaviors/')) return true
     if (event.kind !== 'removed' || !inputs) return false

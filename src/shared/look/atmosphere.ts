@@ -302,6 +302,33 @@ export function horizonColor(sky: SkyTable): Vec3 {
   return skyRadiance(sky, Math.abs(sky.sunDir[1]) > 0.999 ? [1, 0, 0] : right)
 }
 
+/** Light falling on open ground (relative units): direct sun on flat ground plus the sky's mean glow. */
+export function groundKeyLight(sky: SkyTable): number {
+  const lum = (v: Vec3) => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+  const sun = 0.9 * sky.sunStrength * Math.max(0, sky.sunDir[1]) * lum(sky.sunColor)
+  return sun + 0.5 * (lum(skyRadiance(sky, [0, 1, 0])) + lum(horizonColor(sky)))
+}
+
+/** Ground key light of a clear afternoon: what adaptation brings lower suns toward. */
+const KEY_REFERENCE = 0.75
+/** At most this much more light on the land (low sun), and how strongly it compensates (1 = fully). */
+const MAX_ADAPTATION = 2.6
+const ADAPTATION_POWER = 0.65
+
+/**
+ * How much the land's light (sun and sky fill, not the sky itself) is raised
+ * for this sky, as an eye adapts: 1 for a sun high in the sky, up to about
+ * 2.6 near sunset, when the light on the ground is four times weaker while
+ * the sky still glows, then back to 1 through twilight into night (night
+ * looks are lit by the moon and their own exposure). Without it a golden
+ * hour landscape is darker than a moonlit one.
+ */
+export function lightAdaptation(sky: SkyTable): number {
+  const key = groundKeyLight(sky)
+  const day = Math.min(MAX_ADAPTATION, Math.max(1, Math.pow(KEY_REFERENCE / Math.max(1e-4, key), ADAPTATION_POWER)))
+  return 1 + (day - 1) * (1 - sky.night)
+}
+
 /** Linear RGB -> "#rrggbb" (sRGB). */
 export function linearToHex(c: readonly number[]): string {
   const enc = (v: number) => {

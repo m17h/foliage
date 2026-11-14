@@ -12,8 +12,10 @@ import { projectFileUrl } from '@/lib/project-files'
 import { currentBrush } from './brush-controller'
 import { terrainTools } from './tools'
 import { drawTerrainMap, canvasPngBase64 } from './map-image'
+import { setGroundPixelMaker } from '@runtime/terrain/ground-cache'
+import { installGroundMaker } from './ground-maker'
 
 export function installTerrainDevHooks(): void {
   if (!DEV_HOOKS) return
-  ;(window as unknown as { __foliageTerrain?: unknown }).__foliageTerrain = { store, actions, tiles, worker, fileUrl: projectFileUrl, tools: terrainTools, brush: currentBrush, drawTerrainMap, canvasPngBase64 }
+  ;(window as unknown as { __foliageTerrain?: unknown }).__foliageTerrain = { store, actions, tiles, worker, fileUrl: projectFileUrl, tools: terrainTools, brush: currentBrush, drawTerrainMap, canvasPngBase64, ground: { workerOff: () => setGroundPixelMaker(null), installGroundMaker } }
 }

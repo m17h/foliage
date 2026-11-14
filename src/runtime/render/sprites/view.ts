@@ -32,6 +32,9 @@ import { directionFromVector, quadLayout, SpriteAnimator, writeQuadUvs, type Qua
 import { directionalAnimation } from '@shared/sprite'
 import { rigAssetKey, type RigOverridesSpec } from './rig'
 import { isRigPath } from '@shared/rig/format'
+import { SpriteLayeringShape } from '@shared/layers2d/format'
+
+const SPRITE_LAYERING_KEYS = Object.keys(SpriteLayeringShape)
 
 // Shared quad: 1 x 1, centered, facing +Z. Vertex order: top-left, top-right, bottom-left, bottom-right.
 const QUAD_POSITIONS = new Float32BufferAttribute([-0.5, 0.5, 0, 0.5, 0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 0], 3)
@@ -125,11 +128,13 @@ export class SpriteView {
   private directionFlip = false
 
   constructor(
-    private readonly assets: SpriteAssets,
+    readonly assets: SpriteAssets,
     private readonly options: SpriteViewOptions = {},
   ) {
     this.object = new Mesh(createSpriteGeometry(), assets.placeholder('empty'))
     this.object.name = 'Sprite'
+    // The 2D layer compositor finds the sprite of a mesh here (layers2d).
+    this.object.userData.spriteView = this
     this.object.visible = false
   }
 
@@ -145,6 +150,11 @@ export class SpriteView {
 
   get error(): string | null {
     return this.asset?.error ?? null
+  }
+
+  /** The sheet's unlit material (2D-lit layers draw lit sprites with it; layers2d), or null while not loaded. */
+  unlitMaterial(): Material | null {
+    return this.asset?.material(false) ?? null
   }
 
   /** Index of the frame shown, or -1 while nothing is shown. */
@@ -166,6 +176,8 @@ export class SpriteView {
     Object.assign(this.component, component)
     if (!component.equip) delete this.component.equip
     if (!component.direction) delete this.component.direction
+    // 2D layering fields (shadow, glow, mix...) that were removed go too (layers2d).
+    for (const key of SPRITE_LAYERING_KEYS) if (!(key in component)) delete (this.component as Record<string, unknown>)[key]
     if (imageChanged) this.setImage(component.image)
     const equip = JSON.stringify(component.equip ?? {})
     if (equip !== this.shownEquip) {

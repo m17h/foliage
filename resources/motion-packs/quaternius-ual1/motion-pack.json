@@ -1,0 +1,15 @@
+{
+  "id": "quaternius-ual1",
+  "name": "Universal Animation Library",
+  "author": "Quaternius",
+  "authorUrl": "https://quaternius.com",
+  "license": "CC0 1.0 Universal (public domain dedication)",
+  "licenseSource": "License.txt (inside the pack)",
+  "homepage": "https://quaternius.itch.io/universal-animation-library",
+  "version": "",
+  "files": [
+    "UAL1_Standard_RM.glb",
+    "UAL1_Standard.glb"
+  ],
+  "description": ""
+}

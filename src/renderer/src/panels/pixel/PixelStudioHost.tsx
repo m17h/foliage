@@ -6,8 +6,9 @@
  * the screen hands over).
  */
 import { useEffect } from 'react'
-import { Brush } from 'lucide-react'
-import { EmptyState } from '@/components/ui'
+import { Brush, Plus } from 'lucide-react'
+import { Button, EmptyState } from '@/components/ui'
+import { newPixelArt } from './NewPixelArtDialog'
 import { flushPixelSaves } from '@/store/pixel'
 import { PixelStudio } from './PixelStudio'
 import './dev-hook'
@@ -23,7 +24,16 @@ export function PixelStudioHost() {
         <PixelStudio key={target.path} path={target.path} returnTo={target.returnTo} />
       ) : (
         <div className="flex h-full items-center justify-center bg-panel">
-          <EmptyState icon={Brush} title="No pixel art open" description="Open a .pixel.json file from Assets, or choose “New pixel art…” there." />
+          <EmptyState
+            icon={Brush}
+            title="No pixel art open"
+            description="Start a new drawing, or double-click pixel art in Assets."
+            action={
+              <Button size="sm" variant="primary" icon={Plus} onClick={() => newPixelArt()}>
+                New pixel art…
+              </Button>
+            }
+          />
         </div>
       )}
     </div>

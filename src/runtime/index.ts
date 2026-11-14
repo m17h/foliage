@@ -11,6 +11,13 @@
 export { defineBehavior, defineGame } from './behaviors'
 export type {
   ActionKind,
+  AnimationBlendOptions,
+  AnimationEvent,
+  AnimationLayer,
+  AnimationMask,
+  AnimationPlayOptions,
+  CharacterAnimator,
+  CharacterState,
   ActionName,
   AmountAction,
   Behavior,
@@ -51,4 +58,6 @@ export type {
   SpriteRig,
   Time,
 } from './api'
+export type { Terrain, TerrainHit, TerrainObject } from './terrain/api'
 export type { BehaviorInfo, ParamSpec } from '@shared/behavior'
+export type { SkyControl } from './sky-control'

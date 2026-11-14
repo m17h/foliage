@@ -1,9 +1,15 @@
 {
-  "format": "agentic.scene",
+  "format": "foliage.scene",
   "version": 1,
   "name": "Main",
   "mode": "3d",
-  "environment": { "background": "#15171c", "ambientColor": "#ffffff", "ambientIntensity": 0.35 },
+  "environment": {
+    "background": "#15171c", "ambientColor": "#ffffff", "ambientIntensity": 0.1,
+    "mood": "clear-day",
+    "sky": { "timeOfDay": 15.5, "haze": 0.2, "clouds": 0.25, "cloudShade": 0.2 },
+    "fog": { "amount": 0.06 },
+    "look": { "exposure": 1.12, "contrast": 0.06, "saturation": 0.08, "bloom": 0.2, "ao": 0.55, "vignette": 0.12 }
+  },
   "entities": [
     {
       "id": "main-camera",
@@ -16,8 +22,8 @@
     {
       "id": "sun",
       "name": "Sun",
-      "transform": { "position": [4, 8, 4], "rotation": [-50, 30, 0] },
-      "components": { "light": { "kind": "directional", "intensity": 1.5, "castShadow": true } }
+      "transform": { "position": [4, 8, 4], "rotation": [-69.25, -50.9, -63.97] },
+      "components": { "light": { "kind": "directional", "color": "#fffaf2", "intensity": 3, "castShadow": true } }
     }
   ]
 }

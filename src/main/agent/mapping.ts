@@ -2,7 +2,9 @@ import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { pixelToolLabels } from './pixel-tools'
 import { rigToolLabels } from './rig-tools'
 import { modelToolLabels } from './model-tools'
+import { characterToolLabels } from './character-tools'
 import { bakeToolLabels } from './bake-tools'
+import { terrainToolLabels } from './terrain-tools'
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent, AgentSendRequest, AgentToolKind, AgentUsage } from '../../shared/agent'
 import { connectionToolTitle } from '../connections/titles'
@@ -46,7 +48,9 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
       ...pixelToolLabels(p),
       ...rigToolLabels(p),
       ...modelToolLabels(p),
+      ...characterToolLabels(p),
       ...bakeToolLabels(p),
+      ...terrainToolLabels(p),
       import_pixellab_art: `Bring in PixelLab art ${JSON.stringify(p.name ?? '')}`,
       run_blender: blenderToolTitle(p), blender_reference: 'Blender · Read the helper reference',
       engine_reference: `Read the reference: ${Array.isArray(p.topics) ? p.topics.map(String).join(', ') : ''}` }

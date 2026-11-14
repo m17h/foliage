@@ -80,7 +80,7 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (name: stri
     <input
       ref={ref}
       value={value}
-      aria-label="Entity name"
+      aria-label="Object name"
       spellCheck={false}
       autoComplete="off"
       data-ui-consume-escape=""

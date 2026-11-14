@@ -139,4 +139,4 @@ export function isActive(status: ConnectionStatus | undefined): boolean {
   return !!status && status.connected && status.enabled && !status.unreadable
 }
 
-if (DEV_HOOKS) (window as unknown as { __ageConnections?: typeof connectionsStore }).__ageConnections = connectionsStore
+if (DEV_HOOKS) (window as unknown as { __foliageConnections?: typeof connectionsStore }).__foliageConnections = connectionsStore

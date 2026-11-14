@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { Copy } from 'lucide-react'
-import { Checkbox, IconButton, Input } from '@/components/ui'
+import { Checkbox, Input } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { sceneStore } from '@/store/scene'
-import { copyText, setEnabled } from '../hierarchy/commands'
+import { setEnabled } from '../hierarchy/commands'
 import { componentsVisual } from '../hierarchy/entity-kind'
 import { useEntitySlice } from './edit'
 
@@ -54,7 +53,11 @@ export function CommitInput({
   )
 }
 
-/** Enabled toggle, name and id of the selection. */
+/**
+ * Enabled toggle, name, and what the selection is in plain words ("Capsule
+ * shape", "Sprite"). The id is one step away: Copy ID in the Objects panel's
+ * right-click menu, or hover the type line.
+ */
 export function EntityHeader({ ids }: { ids: readonly string[] }) {
   // Narrow slices: transform scrubs must not re-render the header.
   const names = useEntitySlice(ids, (e) => e.name)
@@ -75,19 +78,19 @@ export function EntityHeader({ ids }: { ids: readonly string[] }) {
       <div className="flex items-center gap-2">
         <Checkbox
           checked={enabledMixed ? 'indeterminate' : primaryEnabled}
-          aria-label={multi ? 'Enable selected entities' : 'Enabled'}
-          title={primaryEnabled ? 'Enabled' : 'Disabled'}
+          aria-label={multi ? 'Enable selected objects' : 'Enabled'}
+          title={primaryEnabled ? 'Enabled: shown and running. Click to turn off.' : 'Disabled: hidden and paused. Click to turn on.'}
           onCheckedChange={(next) => setEnabled(ids, enabledMixed ? true : next)}
         />
         {multi ? (
           <div className="flex h-6 min-w-0 flex-1 items-center px-0.5 text-sm font-medium text-fg">
-            <span className="truncate">{ids.length} entities selected</span>
+            <span className="truncate">{ids.length} objects selected</span>
           </div>
         ) : (
           <CommitInput
             key={primaryId}
             value={name}
-            aria-label="Entity name"
+            aria-label="Name"
             className="flex-1"
             onCommit={(next) => sceneStore.getState().renameEntity(primaryId, next)}
           />
@@ -100,19 +103,9 @@ export function EntityHeader({ ids }: { ids: readonly string[] }) {
             {summarize(components.map((c) => componentsVisual(c).label))}
           </span>
         ) : (
-          <>
-            <span className="shrink-0">{visual.label}</span>
-            <span aria-hidden className="text-fg-faint">·</span>
-            <span className="selectable min-w-0 truncate font-mono text-2xs" title={primaryId}>
-              {primaryId}
-            </span>
-            <IconButton
-              label="Copy entity ID"
-              icon={Copy}
-              className="-my-1 ml-auto size-5!"
-              onClick={() => void copyText(primaryId, 'entity ID')}
-            />
-          </>
+          <span className="truncate" title={`ID: ${primaryId}`}>
+            {visual.label}
+          </span>
         )}
       </div>
     </div>

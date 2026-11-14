@@ -1,5 +1,5 @@
 /**
- * `window.__ageBake` (dev builds): bake from scripts (`scripts/shot.mjs
+ * `window.__foliageBake` (dev builds): bake from scripts (`scripts/shot.mjs
  * --eval`) and get contact sheets back as PNG data URLs, plus the
  * before/after views of the temporal-stability pass.
  */
@@ -20,7 +20,7 @@ function sheetsOf(p: PreparedBake, sequences: readonly SequenceOut[], scale: num
 
 export function installBakeDevHook(): void {
   const c = bakeController()
-  ;(window as unknown as { __ageBake: unknown }).__ageBake = {
+  ;(window as unknown as { __foliageBake: unknown }).__foliageBake = {
     controller: c,
     /** Creates (or replaces the settings of) a recipe for a model and bakes it. */
     async bake(modelPath: string, input: Omit<BakeRecipeInput, 'model'> & { name?: string }, options: { scale?: number } = {}) {

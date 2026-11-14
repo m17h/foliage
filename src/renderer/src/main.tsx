@@ -1,3 +1,5 @@
+// First: brings localStorage keys saved under the product's old name over before any store reads them.
+import './lib/storage-migration'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
 import './styles/theme.css'
@@ -18,6 +20,7 @@ import { flushRigSaves, rigsStore } from './store/rig'
 import { startRigSync } from './store/rig-sync'
 import { flushPixelSaves, pixelStore } from './store/pixel'
 import { startPixelSync } from './store/pixel-sync'
+import { flushTerrainSaves, startTerrainSync } from './terrain/store'
 import { startBakeSync } from './bake/controller'
 import { installBakeDevHook } from './bake/dev'
 import { bakeStore } from './store/bake'
@@ -30,6 +33,7 @@ import { answerCloseRequest } from './store/close-request'
 import { sceneStore } from './store/scene'
 import { DEV_HOOKS } from './lib/dev-hooks'
 import { characterStore, useNewCharacterDialog } from './panels/character/character-store'
+import { useMotionBrowser } from './panels/motion/motion-store'
 
 startPersistence()
 startEngineRpc()
@@ -39,6 +43,7 @@ startControlsSync()
 startBoardsSync()
 startRigSync()
 startPixelSync()
+startTerrainSync()
 startBakeSync()
 // Another project: the character open in the editor belonged to the old one.
 projectStore.subscribe((state, previous) => {
@@ -53,7 +58,7 @@ bridge.on('app:closeRequested', () => {
     () => {
       // Fields that save when they lose focus (board cards, inline names) save now.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves()])
+      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves(), flushTerrainSaves()])
     },
   )
 })
@@ -61,9 +66,9 @@ bridge.on('app:closeRequested', () => {
 declare global {
   interface Window {
     /** Dev automation hook (see src/main/dev-automation.ts). */
-    __ageOpenProject?: (path: string) => Promise<boolean>
+    __foliageOpenProject?: (path: string) => Promise<boolean>
     /** Stores, exposed for dev automation (`scripts/shot.mjs --eval`) and debugging. */
-    __age?: {
+    __foliage?: {
       scene: typeof sceneStore
       editor: typeof editorStore
       project: typeof projectStore
@@ -78,12 +83,13 @@ declare global {
       bake?: typeof bakeStore
       characters?: typeof characterStore
       newCharacter?: typeof useNewCharacterDialog
+      motion?: typeof useMotionBrowser
     }
   }
 }
 if (DEV_HOOKS) {
-  window.__ageOpenProject = (path) => projectStore.getState().open(path)
-  window.__age = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor, rigs: rigsStore, pixel: pixelStore, bake: bakeStore, characters: characterStore, newCharacter: useNewCharacterDialog }
+  window.__foliageOpenProject = (path) => projectStore.getState().open(path)
+  window.__foliage = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor, rigs: rigsStore, pixel: pixelStore, bake: bakeStore, characters: characterStore, newCharacter: useNewCharacterDialog, motion: useMotionBrowser }
   installBakeDevHook()
 }
 

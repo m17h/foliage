@@ -15,7 +15,7 @@ describe('behavior registry', () => {
 
   it('collects default and named exports once and sets the source path', () => {
     const r = buildRegistry([{ path: 'behaviors/A.ts', exports: { default: A, A, other: 42 } }])
-    expect(r.infos).toEqual([{ name: 'A', description: '', params: { n: { type: 'number', default: 1 } }, source: 'behaviors/A.ts' }])
+    expect(r.infos).toEqual([{ name: 'A', description: '', params: { n: { type: 'number', default: 1 } }, source: 'behaviors/A.ts', needs: {} }])
     expect(r.problems).toEqual([])
   })
 

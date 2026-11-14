@@ -14,9 +14,10 @@ import {
   PanelLeftDashed,
   PanelRight,
   PanelRightDashed,
+  Search,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { ICON_STROKE, Tooltip } from '@/components/ui'
+import { ICON_STROKE, Tooltip, formatShortcut } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useEditorStore, type PanelId } from '@/store/editor'
 import { useProjectStore } from '@/store/project'
@@ -83,7 +84,7 @@ function SceneTitle() {
 const TOGGLES: { id: PanelId; command: CommandId; icon: LucideIcon; hiddenIcon: LucideIcon; label?: string }[] = [
   { id: 'hierarchy', command: 'panel.hierarchy', icon: PanelLeft, hiddenIcon: PanelLeftDashed },
   // The bottom dock holds the Assets and Console tabs; this button shows or hides the whole dock.
-  { id: 'bottom', command: 'panel.bottom', icon: PanelBottom, hiddenIcon: PanelBottomDashed, label: 'Bottom Panel' },
+  { id: 'bottom', command: 'panel.bottom', icon: PanelBottom, hiddenIcon: PanelBottomDashed, label: 'Assets and Console' },
   { id: 'inspector', command: 'panel.inspector', icon: PanelRight, hiddenIcon: PanelRightDashed },
   { id: 'agent', command: 'panel.agent', icon: BotMessageSquare, hiddenIcon: MessageSquareDashed },
 ]
@@ -151,6 +152,32 @@ function ScreenSwitcher() {
   )
 }
 
+/**
+ * The way in to everything: a search over every command, thing to add and
+ * screen (Mod+K). The only always-visible addition of the simplicity pass;
+ * it replaces hunting through menus for anyone who knows what they want.
+ */
+function FindButton() {
+  const setOpen = useShellStore((s) => s.setPaletteOpen)
+  return (
+    <Tooltip content="Find anything: commands, things to add, screens" shortcut={shortcutOf('help.palette')} side="bottom">
+      <button
+        type="button"
+        aria-label="Find anything"
+        onClick={() => setOpen(true)}
+        className={cn(
+          'inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised pr-1.5 pl-2 text-sm text-fg-subtle',
+          'transition-colors duration-100 ease-out hover:border-line-strong hover:text-fg',
+        )}
+      >
+        <Search size={14} strokeWidth={ICON_STROKE} aria-hidden />
+        <span className="hidden min-[1380px]:inline">Find</span>
+        <kbd className="hidden font-sans text-2xs text-fg-faint tabular min-[1380px]:inline">{formatShortcut(shortcutOf('help.palette') ?? '')}</kbd>
+      </button>
+    </Tooltip>
+  )
+}
+
 export function TitleBar() {
   const platform = useAppInfo((s) => s.platform)
   const editor = useProjectStore((s) => s.project !== null)
@@ -176,6 +203,9 @@ export function TitleBar() {
       </div>
 
       <div className="ml-auto flex h-full shrink-0 items-center gap-0.5 pr-2">
+        <div className="app-no-drag mr-1.5 flex items-center">
+          <FindButton />
+        </div>
         {editor ? (
           <div className="app-no-drag flex items-center gap-0.5">
             <ScreenSwitcher />

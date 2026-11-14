@@ -33,12 +33,16 @@ export interface AnimationPickerProps {
   onPick(name: string): void
   /** Opens the motion browser (search with facts and previews). */
   onBrowse?(): void
+  /** What "no animation" means here. Default "None (rest pose)". */
+  emptyLabel?: string
+  /** Shown instead of the name when nothing is chosen (e.g. what plays automatically). */
+  emptyValueLabel?: string
 }
 
-export function AnimationPicker({ template, value, missing, onPick, onBrowse }: AnimationPickerProps) {
+export function AnimationPicker({ template, value, missing, onPick, onBrowse, emptyLabel = 'None (rest pose)', emptyValueLabel }: AnimationPickerProps) {
   const [open, setOpen] = useState(false)
   const current = value === undefined ? null : value
-  const label = value === undefined ? 'Mixed' : value === '' ? 'None (rest pose)' : missing ? `${value} (missing)` : value
+  const label = value === undefined ? 'Mixed' : value === '' ? (emptyValueLabel ?? emptyLabel) : missing ? `${value} (missing)` : value
   const info = template.clipInfo.find((c) => c.name === value)
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -58,6 +62,7 @@ export function AnimationPicker({ template, value, missing, onPick, onBrowse }: 
           <ClipList
             template={template}
             value={current}
+            emptyLabel={emptyLabel}
             onPick={(name) => {
               setOpen(false)
               onPick(name)
@@ -77,7 +82,7 @@ export function AnimationPicker({ template, value, missing, onPick, onBrowse }: 
   )
 }
 
-function ClipList({ template, value, onPick, onBrowse }: { template: ModelTemplate; value: string | null; onPick(name: string): void; onBrowse?: () => void }) {
+function ClipList({ template, value, onPick, onBrowse, emptyLabel }: { template: ModelTemplate; value: string | null; onPick(name: string): void; onBrowse?: () => void; emptyLabel: string }) {
   const [query, setQuery] = useState('')
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -92,7 +97,7 @@ function ClipList({ template, value, onPick, onBrowse }: { template: ModelTempla
       list.push(clip)
       groups.set(source, list)
     }
-    const out: Row[] = needle ? [] : [{ kind: 'none', value: NONE, label: 'None (rest pose)' }]
+    const out: Row[] = needle ? [] : [{ kind: 'none', value: NONE, label: emptyLabel }]
     let total = 0
     const several = groups.size > 1 || (groups.size === 1 && !groups.has(''))
     for (const [source, clips] of groups) {
@@ -104,7 +109,7 @@ function ClipList({ template, value, onPick, onBrowse }: { template: ModelTempla
       }
     }
     return { rows: out, total }
-  }, [template, needle])
+  }, [template, needle, emptyLabel])
   const selectable = rows.map((r, i) => (r.kind === 'group' ? -1 : i)).filter((i) => i >= 0)
   const [active, setActive] = useState(() => Math.max(0, rows.findIndex((r) => (value === '' ? r.kind === 'none' : r.value === value))))
   useEffect(() => setActive(selectable[0] ?? 0), [needle]) // eslint-disable-line react-hooks/exhaustive-deps

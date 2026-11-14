@@ -1,0 +1,203 @@
+/**
+ * Find anything (Mod+K): one searchable list of every command, everything
+ * the Add menu can make, what can be added to the selected object and every
+ * screen. Each row teaches its shortcut and where it also lives, so the
+ * palette is a way in to the app's depth, never the only way to a feature.
+ */
+import { useEffect, useMemo, useRef } from 'react'
+import { Command as CommandIcon, Plus } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { BUILTIN_COMPONENT_KEYS } from '@shared/scene'
+import type { EntityPreset } from '@shared/scene-ops'
+import { Dialog, DialogContent, SearchList, formatShortcut } from '@/components/ui'
+import type { SearchListItem } from '@/components/ui'
+import { sceneStore, useSceneStore } from '@/store/scene'
+import { BUILTIN_META, addComponent } from '@/panels/inspector/section-kit'
+import { allAddItems } from './add-items'
+import type { AddAction } from './add-items'
+import { addItemIcon, addPresetByHand, runAddAction, useSceneKind } from './AddMenu'
+import { COMMANDS, canRun, getCommand, runCommand, type CommandCategory, type CommandId } from './commands'
+import { rankPalette, type PaletteEntry } from './palette'
+import { useShellStore } from './shell-store'
+
+/** Where each kind of command also lives, taught on every row. */
+const WHERE: Record<CommandCategory, string> = {
+  File: 'File menu',
+  Edit: 'Edit menu',
+  Tools: 'Toolbar',
+  View: 'View menu',
+  Play: 'Play menu and toolbar',
+  Screens: 'Title bar',
+  Panels: 'View menu and title bar',
+  Agent: 'View menu',
+  Help: 'Help menu',
+}
+
+/** Words people may type for a command, beyond its label. */
+const KEYWORDS: Partial<Record<CommandId, string>> = {
+  'panel.hierarchy': 'hierarchy tree scene list objects panel',
+  'panel.bottom': 'files project folder browser',
+  'panel.console': 'log errors output messages',
+  'panel.inspector': 'properties settings details',
+  'panel.agent': 'agent chat claude assistant',
+  'agent.focus': 'agent chat claude prompt',
+  'view.plan': 'board story quests ideas cards',
+  'view.controls': 'keys input bindings controller gamepad keyboard',
+  'view.world': 'scene editor viewport',
+  'app.settings': 'preferences connections blender pixellab token',
+  'tool.toggleSpace': 'world local space transform axes',
+  'tool.toggleSnap': 'grid magnet',
+  'play.toggle': 'run start test game',
+  'file.reveal': 'explorer finder file manager',
+  'file.import': 'bring in images models',
+  'view.toggle2d': 'flat',
+}
+
+const PALETTE_SKIP = new Set<CommandId>(['help.palette', 'panel.console.show'])
+
+interface Row extends PaletteEntry {
+  icon?: LucideIcon
+  group: string
+  run: () => void
+}
+
+/** Headings of the list before anything is typed, in this order. */
+const GROUP_ORDER = ['Play', 'Screens', 'Add to the scene', 'Add to the selection', 'Edit', 'Tools', 'View', 'Panels', 'AI', 'Project', 'Help']
+const GROUP_OF: Record<CommandCategory, string> = {
+  Play: 'Play',
+  Screens: 'Screens',
+  Edit: 'Edit',
+  Tools: 'Tools',
+  View: 'View',
+  Panels: 'Panels',
+  Agent: 'AI',
+  File: 'Project',
+  Help: 'Help',
+}
+
+function useRows(open: boolean): Row[] {
+  const kind = useSceneKind()
+  const hasScene = useSceneStore((s) => s.doc !== null)
+  const selection = useSceneStore((s) => s.selection)
+  const components = useSceneStore((s) => (s.selection.length ? s.doc?.entities.find((e) => e.id === s.selection[s.selection.length - 1])?.components : undefined))
+  return useMemo(() => {
+    if (!open) return []
+    const rows: Row[] = []
+    if (hasScene) {
+      for (const item of allAddItems(kind)) {
+        rows.push({
+          id: `add:${item.id}`,
+          label: item.preset ? `Add ${item.label.charAt(0).toLowerCase()}${item.label.slice(1)}` : item.label,
+          where: 'Add menu',
+          keywords: `add new create ${item.keywords}`,
+          icon: addItemIcon(item.id),
+          group: 'Add to the scene',
+          run: () => (item.preset ? addPresetByHand(item.id as EntityPreset) : runAddAction(item.id as AddAction)),
+        })
+      }
+      if (selection.length && components) {
+        for (const key of BUILTIN_COMPONENT_KEYS) {
+          if (components[key]) continue
+          const meta = BUILTIN_META[key]
+          rows.push({
+            id: `component:${key}`,
+            label: `Add ${meta.noun} to the selection`,
+            where: 'Inspector, Add',
+            keywords: `${key} component ${meta.description}`,
+            icon: meta.icon,
+            group: 'Add to the selection',
+            run: () => addComponent(key, sceneStore.getState().selection),
+          })
+        }
+      }
+    }
+    for (const id of Object.keys(COMMANDS) as CommandId[]) {
+      // What can't run right now is left out: the palette lists what you can do.
+      if (PALETTE_SKIP.has(id) || !canRun(id)) continue
+      const command = getCommand(id)
+      rows.push({
+        id,
+        label: command.label,
+        where: WHERE[command.category],
+        keywords: KEYWORDS[id],
+        shortcut: command.keys?.[0],
+        group: GROUP_OF[command.category],
+        run: command.run,
+      })
+    }
+    return rows.sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group))
+  }, [open, kind, hasScene, selection, components])
+}
+
+const rank = (items: readonly SearchListItem[], needle: string) => {
+  const byId = new Map(items.map((item) => [item.value, item]))
+  const entries = items.map((item) => ({ id: item.value, label: item.label, where: item.description ?? '', keywords: item.keywords, disabled: item.disabled }))
+  return rankPalette(entries, needle).map((entry) => byId.get(entry.id)!)
+}
+
+/**
+ * Where focus was when the palette opened (a field, the game's frame...),
+ * read synchronously as the store changes, before the dialog takes focus.
+ */
+let focusBeforeOpen: HTMLElement | null = null
+useShellStore.subscribe((state, prev) => {
+  if (!state.paletteOpen || prev.paletteOpen) return
+  const active = document.activeElement
+  focusBeforeOpen = active instanceof HTMLElement && active !== document.body ? active : null
+})
+
+export function CommandPalette() {
+  const open = useShellStore((s) => s.paletteOpen)
+  const setOpen = useShellStore((s) => s.setPaletteOpen)
+  const rows = useRows(open)
+  const ran = useRef(false)
+  useEffect(() => {
+    if (open) ran.current = false
+  }, [open])
+  const items: SearchListItem[] = rows.map((row) => ({
+    value: row.id,
+    label: row.label,
+    description: row.where,
+    keywords: row.keywords,
+    hint: row.shortcut ? formatShortcut(row.shortcut) : undefined,
+    icon: row.icon ?? (row.id.startsWith('add:') ? Plus : CommandIcon),
+    group: row.group,
+  }))
+  const choose = (value: string) => {
+    const row = rows.find((r) => r.id === value)
+    ran.current = true
+    setOpen(false)
+    // After the dialog has closed, so focus and menus behave as if clicked.
+    if (!row) return
+    requestAnimationFrame(() => (row.id in COMMANDS ? runCommand(row.id as CommandId) : row.run()))
+  }
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent
+        title="Find anything"
+        size="md"
+        hideClose
+        bodyClassName="px-2 pb-2"
+        onCloseAutoFocus={(event) => {
+          // A command that ran decides where focus goes; closing without one returns it.
+          const target = focusBeforeOpen
+          if (ran.current || !target || !target.isConnected) return
+          event.preventDefault()
+          target.focus({ preventScroll: true })
+        }}
+      >
+        {open ? (
+          <SearchList
+            items={items}
+            rank={rank}
+            onSelect={choose}
+            placeholder="Type what you want to do: add a light, play, show console…"
+            aria-label="Commands"
+            empty={`Nothing matches. Try another word, or ask the AI (${formatShortcut('Mod+L')}).`}
+            maxHeight={380}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  )
+}

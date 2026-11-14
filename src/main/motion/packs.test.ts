@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { buildHero, buildMotionLibrary } from '../../../scripts/test-models.mjs'
-import { GltfMotionSource, parseSidecar } from '../../shared/motion'
+import { GltfMotionSource, parseSidecar, writeMotionGlb } from '../../shared/motion'
 import { licenseName, PackStore, packIdFrom, useClip, type ProjectFiles } from './packs'
 import { readZip } from './zip'
 
-const root = mkdtempSync(join(tmpdir(), 'age-motion-'))
+const root = mkdtempSync(join(tmpdir(), 'foliage-motion-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 /** A stored (uncompressed) zip, enough to test the reader. */
@@ -150,11 +150,23 @@ describe('copying clips into a project', () => {
     expect(again).toMatchObject({ added: false, clips: 2 })
     const lib = GltfMotionSource.fromBytes(project.files.get('assets/motion/basic-motion-pack.glb')!)
     expect(lib.clips.map((c) => c.name)).toEqual(['Walk_Loop', 'Attack_Heavy_TwoHanded'])
-    expect(lib.json.asset?.extras).toMatchObject({ agePack: 'basic-motion-pack' })
+    expect(lib.json.asset?.extras).toMatchObject({ foliagePack: 'basic-motion-pack' })
     const sidecar = parseSidecar(new TextDecoder().decode(project.files.get('assets/hero.motion.json')!))
     expect(sidecar).toMatchObject({ ok: true, sidecar: { libraries: ['assets/motion/basic-motion-pack.glb'] } })
     // Much smaller than the pack file: only two clips, rest-pose tracks dropped, no mesh.
     expect(project.files.get('assets/motion/basic-motion-pack.glb')!.byteLength).toBeLessThan(buildMotionLibrary().byteLength / 2)
+  })
+
+  it('extends a library written before the rename to Foliage (asset.extras.agePack)', async () => {
+    const project = memoryProject()
+    await useClip(store, project, { ref: ref('Walk_Loop') })
+    const path = 'assets/motion/basic-motion-pack.glb'
+    const current = GltfMotionSource.fromBytes(project.files.get(path)!)
+    const legacy = writeMotionGlb({ rig: current.rig, clips: current.clips.map((c) => current.clip(c.index)), extras: { agePack: 'basic-motion-pack', agePackFile: 'Basic.glb' } })
+    project.files.set(path, legacy)
+    const result = await useClip(store, project, { ref: ref('Idle_Loop') })
+    expect(result).toMatchObject({ library: path, added: true, clips: 2 })
+    expect(GltfMotionSource.fromBytes(project.files.get(path)!).json.asset?.extras).toMatchObject({ foliagePack: 'basic-motion-pack' })
   })
 
   it('never replaces another file, and keeps the sidecar settings', async () => {

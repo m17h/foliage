@@ -19,6 +19,8 @@ export interface SearchListItem {
   /** Muted trailing text, e.g. a type label. */
   hint?: string
   disabled?: boolean
+  /** Heading the item is listed under while nothing is typed (consecutive items share it). */
+  group?: string
 }
 
 export interface SearchListProps {
@@ -39,6 +41,8 @@ export interface SearchListProps {
   maxHeight?: number
   /** Focus the search field on mount (default true, for popovers). */
   autoFocus?: boolean
+  /** Custom filtering and ordering of a typed search (default: items containing the text, in order). */
+  rank?: (items: readonly SearchListItem[], needle: string) => SearchListItem[]
 }
 
 function matches(item: SearchListItem, needle: string): boolean {
@@ -64,13 +68,17 @@ export function SearchList({
   className,
   maxHeight = 280,
   autoFocus = true,
+  rank,
 }: SearchListProps) {
   const [query, setQuery] = useState('')
   const listId = useId()
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const needle = query.trim().toLowerCase()
-  const visible = useMemo(() => items.filter((item) => matches(item, needle)), [items, needle])
+  const visible = useMemo(
+    () => (needle && rank ? rank(items, needle) : items.filter((item) => matches(item, needle))),
+    [items, needle, rank],
+  )
   const rows = useMemo(() => [...visible, ...actions].filter((item) => !item.disabled), [visible, actions])
   const [active, setActive] = useState(0)
 
@@ -180,7 +188,16 @@ export function SearchList({
       <div ref={listRef} id={listId} role="listbox" aria-label={ariaLabel} className="flex min-h-0 flex-col">
         <div className="overflow-y-auto px-1 pb-1" style={{ maxHeight }}>
           {visible.length ? (
-            visible.map((item) => renderRow(item, false))
+            visible.map((item, index) =>
+              !needle && item.group && item.group !== visible[index - 1]?.group ? (
+                <div key={`g:${item.group}:${item.value}`} role="presentation">
+                  <div className="px-2 pt-2 pb-1 text-2xs font-semibold tracking-wide text-fg-subtle uppercase select-none">{item.group}</div>
+                  {renderRow(item, false)}
+                </div>
+              ) : (
+                renderRow(item, false)
+              ),
+            )
           ) : (
             <div role="presentation" className="px-2 py-3 text-center text-xs text-fg-subtle">
               {empty ?? (needle ? 'Nothing matches.' : 'Nothing here yet.')}

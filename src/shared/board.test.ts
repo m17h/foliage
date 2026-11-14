@@ -89,8 +89,8 @@ describe('board files', () => {
   it('refuses things that are not boards, and newer versions', () => {
     expect(parseBoard('{ nope').ok).toBe(false)
     expect(parseBoard('[]').ok).toBe(false)
-    expect(parseBoard(JSON.stringify({ format: 'agentic.scene', cards: [] })).ok).toBe(false)
-    const newer = parseBoard(JSON.stringify({ format: 'agentic.board', version: 9, cards: [] }))
+    expect(parseBoard(JSON.stringify({ format: 'foliage.scene', cards: [] })).ok).toBe(false)
+    const newer = parseBoard(JSON.stringify({ format: 'foliage.board', version: 9, cards: [] }))
     expect(!newer.ok && newer.error).toContain('newer version')
   })
 

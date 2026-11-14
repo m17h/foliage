@@ -16,6 +16,8 @@ export interface ViewportHandle {
   capture(maxSize?: number): Promise<ViewportCapture>
   /** Frames the current selection (or the whole scene when nothing is selected). */
   focusSelection(): void
+  /** 3D view: looks at a place in the world so a sphere of `radius` meters around it fills the view. */
+  frameAround(center: [number, number, number], radius: number): void
   /** Returns the camera to the default overview of the scene. */
   resetView(): void
   /** Brings the selected sprites forward / backward within their layer (their `order`). */
@@ -29,6 +31,8 @@ export interface ViewportHandle {
    * step. Resolves the new entities' ids.
    */
   placeAssets(paths: string[], at?: { x: number; y: number }): Promise<string[]>
+  /** Small JPEG data URLs of the scene from the current view with each mood ("none" = plain) applied. */
+  renderMoodPreviews(ids: string[], width: number, height: number): Promise<(string | null)[]>
 }
 
 let current: ViewportHandle | null = null

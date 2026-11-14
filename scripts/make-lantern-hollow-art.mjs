@@ -726,7 +726,7 @@ function write(name, img) {
 }
 
 function writeSheet(name, sheet) {
-  const ordered = { format: 'agentic.sprite', version: 1, ...sheet }
+  const ordered = { format: 'foliage.sprite', version: 1, ...sheet }
   writeFileSync(join(outDir, name), JSON.stringify(ordered, null, 2) + '\n')
 }
 

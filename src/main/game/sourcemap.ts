@@ -167,7 +167,7 @@ const toPosix = (path: string) => path.split(sep).join('/')
 
 /** Display label for a source map entry, and whether it is project code. */
 export function describeSource(source: string, options: StackMapperOptions): { label: string; project: boolean } {
-  if (!source || source.startsWith('age:')) return { label: 'game entry', project: false }
+  if (!source || source.startsWith('foliage:')) return { label: 'game entry', project: false }
   const absolute = isAbsolute(source) ? source : resolve(options.projectRoot, source)
   for (const [label, dir] of Object.entries(options.engineFolders)) {
     if (isInside(dir, absolute)) {

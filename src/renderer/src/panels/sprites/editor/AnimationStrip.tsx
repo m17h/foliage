@@ -11,7 +11,7 @@ import { cn } from '@/lib/cn'
 import { FrameView } from '../FrameView'
 
 const CHIP = 72
-const STRIP_TYPE = 'application/x-age-strip'
+const STRIP_TYPE = 'application/x-foliage-strip'
 
 export function AnimationStrip({
   image,

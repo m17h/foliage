@@ -37,3 +37,15 @@ describe('file classification', () => {
     expect(hasThumbnail({ ...file('x.png'), kind: 'directory' })).toBe(false)
   })
 })
+
+describe('project housekeeping files', () => {
+  it('hides notes for agents, the project file, settings and dotfiles, only where the project keeps them', async () => {
+    const { isProjectInternal } = await import('./file-types')
+    for (const path of ['AGENTS.md', 'CLAUDE.md', 'foliage.project.json', 'controls.json', '.gitignore', 'assets/.gitkeep', 'tsconfig.json']) {
+      expect(isProjectInternal(file(path)), path).toBe(true)
+    }
+    for (const path of ['assets/hero.png', 'notes/AGENTS.md', 'data/controls.json', 'scenes/main.scene.json', 'README.md']) {
+      expect(isProjectInternal(file(path)), path).toBe(false)
+    }
+  })
+})

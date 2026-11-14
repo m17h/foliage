@@ -22,7 +22,7 @@ import { gamePageHtml, GAME_PAGE_CSP, handleGameRequest, mimeType, parseRange, r
 
 let root = ''
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'age-protocol-')))
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'foliage-protocol-')))
   mkdirSync(join(root, 'assets'), { recursive: true })
   mkdirSync(join(root, '.git'), { recursive: true })
   writeFileSync(join(root, 'assets', 'clip.ogg'), Buffer.from('0123456789'))

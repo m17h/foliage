@@ -13,6 +13,9 @@ import {
   type RendererEngineRpcMethod,
 } from '@shared/engine-rpc'
 import { EnvironmentSchema, EntitySchema, Vec3Schema, type Entity, type SceneDoc } from '@shared/scene'
+import { patchEnvironment } from '@shared/look/patch'
+import { findMood, sceneTimeOfDay } from '@shared/look/moods'
+import { QUALITY_LEVELS } from '@shared/look/schema'
 import { z } from 'zod'
 import {
   ENTITY_PRESETS,
@@ -33,6 +36,8 @@ import { pixelCraftHandlers, pixelCraftSchemas } from './pixel-craft-handlers'
 import { rigHandlers, rigSchemas } from './rig-handlers'
 import { modelHandlers, modelSchemas } from './model-handlers'
 import { bakeHandlers, bakeSchemas } from './bake-handlers'
+import { terrainHandlers, terrainSchemas } from './terrain-handlers'
+import { characterHandlers, characterSchemas } from './character-handlers'
 
 type Handlers = {
   [M in RendererEngineRpcMethod]: (
@@ -172,12 +177,12 @@ const handlers: Handlers = {
 
   'scene.setEnvironment'({ environment }) {
     const doc = requireDoc()
-    const parsed = EnvironmentSchema.safeParse({ ...doc.environment, ...environment })
-    if (!parsed.success) throw new Error(`Invalid environment: ${parsed.error.issues[0]?.message ?? 'unknown'}`)
-    if (parsed.data.background === doc.environment.background && parsed.data.ambientColor === doc.environment.ambientColor &&
-      parsed.data.ambientIntensity === doc.environment.ambientIntensity) return { environment: doc.environment }
-    sceneStore.getState().commit('Agent: edit environment', (d) => ({ ...d, environment: parsed.data }))
-    return { environment: parsed.data }
+    // Mood, sky / fog / look fields and the time of day in one undo step (shared/look/patch.ts).
+    const next = patchEnvironment(doc, environment)
+    if (next === doc || JSON.stringify(next) === JSON.stringify(doc)) return { environment: doc.environment, timeOfDay: sceneTimeOfDay(doc) }
+    const label = environment.mood ? `Agent: ${environment.mood === 'none' ? 'plain look' : `${findMood(environment.mood)?.name ?? environment.mood} mood`}` : 'Agent: edit environment'
+    sceneStore.getState().commit(label, () => next)
+    return { environment: next.environment, timeOfDay: sceneTimeOfDay(next) }
   },
 
   'editor.select'({ ids, focus }) {
@@ -206,6 +211,8 @@ const handlers: Handlers = {
   ...rigHandlers,
   ...modelHandlers,
   ...bakeHandlers,
+  ...terrainHandlers,
+  ...characterHandlers,
 }
 
 const axis = z.number().finite().min(-1).max(1)
@@ -253,6 +260,12 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
         background: EnvironmentSchema.shape.background.removeDefault().optional(),
         ambientColor: EnvironmentSchema.shape.ambientColor.removeDefault().optional(),
         ambientIntensity: EnvironmentSchema.shape.ambientIntensity.removeDefault().optional(),
+        mood: z.string().optional(),
+        timeOfDay: z.number().min(0).max(24).optional(),
+        sky: z.record(z.string(), z.unknown()).nullable().optional(),
+        fog: z.record(z.string(), z.unknown()).nullable().optional(),
+        look: z.record(z.string(), z.unknown()).nullable().optional(),
+        quality: z.enum(QUALITY_LEVELS).nullable().optional(),
       }) }),
       'editor.select': z.strictObject({ ids, focus: z.boolean().optional() }),
       'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional() }),
@@ -276,6 +289,8 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       ...rigSchemas,
       ...modelSchemas,
       ...bakeSchemas,
+      ...terrainSchemas,
+      ...characterSchemas,
     } satisfies Record<RendererEngineRpcMethod, z.ZodType>
     if (!Object.hasOwn(schemas, request.method)) throw new Error(`Unknown engine method "${request.method}".`)
     const method = request.method as RendererEngineRpcMethod

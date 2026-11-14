@@ -18,7 +18,7 @@ describe('import destination', () => {
 describe('drags from the file manager', () => {
   it('are recognized by their Files type; test paths only with dev hooks', () => {
     expect(isOsFileDrag(['Files'], false)).toBe(true)
-    expect(isOsFileDrag(['application/x-age-asset'], true)).toBe(false)
+    expect(isOsFileDrag(['application/x-foliage-asset'], true)).toBe(false)
     expect(isOsFileDrag(['text/plain'], false)).toBe(false)
     expect(isOsFileDrag([TEST_PATHS_TYPE], true)).toBe(true)
     expect(isOsFileDrag([TEST_PATHS_TYPE], false)).toBe(false)

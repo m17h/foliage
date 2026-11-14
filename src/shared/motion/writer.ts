@@ -17,7 +17,7 @@ export interface MotionFile {
   /** Names of the skin's joints (default: every node marked as a bone). */
   joints?: string[]
   clips: MotionClip[]
-  /** Stored in `asset.extras` (e.g. `{ agePack: "quaternius-ual1" }`). */
+  /** Stored in `asset.extras` (e.g. `{ foliagePack: "quaternius-ual1" }`). */
   extras?: Record<string, unknown>
 }
 
@@ -137,7 +137,7 @@ export function writeMotionGlb(file: MotionFile): Uint8Array {
   const jointNames = file.joints ?? nodes.filter((n) => n.bone).map((n) => n.name)
   const joints = jointNames.map((n) => index.get(n)).filter((i): i is number => i !== undefined)
   const json: Record<string, unknown> = {
-    asset: { version: '2.0', generator: 'Agentic Game Engine motion library', ...(file.extras ? { extras: file.extras } : {}) },
+    asset: { version: '2.0', generator: 'Foliage motion library', ...(file.extras ? { extras: file.extras } : {}) },
     scene: 0,
     scenes: [{ nodes: roots }],
     nodes: jsonNodes,

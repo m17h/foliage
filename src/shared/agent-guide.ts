@@ -7,9 +7,11 @@
 import { PIXEL_GUIDE } from './pixel/guide'
 import { RIG_GUIDE } from './rig/guide'
 import { BAKE_GUIDE } from './bake/guide'
+import { LOOK_GUIDE } from './look/guide'
+import { CHARACTERS_GUIDE } from './animator/guide'
 import { BOARD_STATUSES, BOARD_SUFFIX, BOARDS_DIR } from './board'
 import { CONTROLS_FILE, CONTROLS_FORMAT, CONTROLS_VERSION, DEFAULT_CONTROLS } from './controls'
-import { PROJECT_MANIFEST_FILE } from './project'
+import { PROJECT_DATA_DIR, PROJECT_MANIFEST_FILE } from './project'
 import { BODY_KINDS, COLLIDER_SHAPES, LIGHT_KINDS, MESH_SHAPES, SCENE_FORMAT, SCENE_VERSION } from './scene'
 import { DEFAULT_PIXELS_PER_UNIT, SPRITE_FORMAT, SPRITE_VERSION } from './sprite'
 
@@ -66,11 +68,16 @@ Rules:
 - \`mode\`: \`3d\` (default) or \`2d\` (see 2D scenes). \`gravity\`: m/s².
 - Every field except \`id\` has a default, so minimal entities are valid.
 - Colors are hex strings (\`"#rrggbb"\`).
+- 3D scenes look like a place with a \`mood\` (sky, sun, fog, color grade):
+  \`set_environment({ environment: { mood: "golden-hour" } })\`; read \`look\`
+  before changing \`environment.sky\`, \`fog\` or \`look\` by hand.
 
 Built-in components:
 
 - \`mesh\`: \`shape\` (${MESH_SHAPES.map((s) => `\`${s}\``).join(', ')}), \`color\`,
-  \`metalness\` 0-1, \`roughness\` 0-1, \`castShadow\`, \`receiveShadow\`.
+  \`metalness\` 0-1, \`roughness\` 0-1, \`castShadow\`, \`receiveShadow\`,
+  \`material\` (\`"builtin:grass"\`, stone, wood, water, glass...; a
+  \`*.material.json\`; or an image path; see \`look\`).
   Primitives are 1 unit in size and centered on their origin (a \`plane\` is a
   1x1 quad lying flat on XZ; scale it to make ground).
 - \`sprite\`: a flat image on the entity's local XY plane, facing +Z. \`image\`
@@ -171,7 +178,7 @@ screen pixels: no blur or shimmer. Keep entity scales whole numbers.`
 
 export const ENGINE_TOOLS_GUIDE = `## Working inside the engine
 
-You are running inside Agentic Game Engine, an AI-first game editor. The user
+You are running inside Foliage, an AI-first game editor. The user
 sees a live viewport of the open scene (3D or 2D) next to this conversation.
 
 Change the scene with the **engine tools** (\`mcp__engine__*\`) for targeted
@@ -185,7 +192,13 @@ the user can see the scene.
 \`get_game_state\`, \`send_game_input\` (input actions, not keys) and
 \`capture_game\`; fix and repeat, and \`stop_game\` when done. While the game
 runs, saved code changes restart it and parameter edits apply live. Before
-using a 3D model, \`describe_model\` gives its animation and bone names.`
+using a 3D model, \`describe_model\` gives its animation and bone names.
+
+**Words the user sees.** The interface calls an entity an "object" (listed in
+the Objects panel), sky, light and fog settings the "Look", a mesh a "Shape",
+a body "Physics", a collider "Collision", motion libraries "animation packs"
+and a rig a "layered character". Use these words with the user; tool and file
+names are unchanged.`
 
 export const PROJECT_LAYOUT_GUIDE = `## Project layout
 
@@ -273,7 +286,10 @@ The user tunes behaviors through their parameters in the editor, never the
 code, so expose every value a designer would tweak (speeds, heights, times,
 counts, colors) with a plain-language \`label\`, a one-sentence
 \`description\`, a \`unit\` and realistic \`min\`/\`max\` so sliders are useful.
-Optional \`group\` puts related ones under a heading. Types and runtime values:
+Optional \`group\` puts related ones under a heading (\`group: 'More'\` folds
+rarely tuned ones away). A behavior that needs built-in parts declares them,
+e.g. \`needs: { body: { kind: 'kinematic' }, collider: {} }\`: adding it in the
+editor adds the missing ones. Types and runtime values:
 
 - \`number\` (\`default\`, \`min\`, \`max\`, \`step\`, \`unit\`) -> number
 - \`boolean\` -> boolean; \`string\` (\`multiline\`) -> string
@@ -281,6 +297,8 @@ Optional \`group\` puts related ones under a heading. Types and runtime values:
 - \`color\` (\`'#rrggbb'\`) -> string, e.g. \`material.color.set(params.tint)\`
 - \`vec3\` (\`default: [0, 1, 0]\`) -> \`THREE.Vector3\`
 - \`entity\` (no default) -> \`Entity | null\`; stored in scenes as an entity id
+  (add \`auto: { behaviors: ['ThirdPersonCharacter'], tag: 'player' }\` when your
+  code finds one itself if empty: the editor shows "Automatic" and its name)
 - \`action\` (\`default: 'jump'\`, optional \`kind: 'button' | 'direction' |
   'amount'\`) -> an input action id the user picks, typed for its kind:
   \`input.pressed(params.fireAction)\`. Only when the user should choose it.
@@ -551,9 +569,22 @@ Build characters on the engine's skeleton so clips need no mapping:
 \`root\` › \`pelvis\` › \`spine_01\`-\`spine_03\` › \`neck_01\` › \`Head\`; from
 \`spine_03\`: \`clavicle_l\` › \`upperarm_l\` › \`lowerarm_l\` › \`hand_l\`; from
 \`pelvis\`: \`thigh_l\` › \`calf_l\` › \`foot_l\` › \`ball_l\` (and \`_r\`); T-pose,
-facing +Z, meters (Blender's \`age.humanoid()\` makes exactly this). Other
+facing +Z, meters (Blender's \`foliage.humanoid()\` makes exactly this). Other
 skeletons (Mixamo, Rigify, VRM...) are mapped automatically;
 \`describe_model\` reports what is not ("left arm not mapped").
+
+### Terrain
+
+Outdoor ground is a terrain (a \`terrain\` component pointing at
+\`terrains/<name>.terrain.json\`): sculpted, painted with ground layers,
+planted with trees, rocks and grass, with water, in the editor by brushes
+or by \`terrain_create\`, \`terrain_edit\` and \`terrain_view\` (fields and how to
+work: \`engine_reference("terrain")\`). Characters and bodies stand on it.
+Game code reads it: \`game.terrain?.heightAt(x, z)\` (put things on the
+ground), \`normalAt\`, \`slopeAt\`, \`layerAt(x, z)\` ("grass", "mud": footstep
+sounds, slower on mud), \`raycast(origin, direction)\`, \`objectsNear(x, z,
+radius, type?)\`, \`waterLevel\`, \`isUnderwater(point)\`. Never edit the tile
+files in a terrain's folder by hand.
 
 ### Pickups and a counter
 
@@ -669,7 +700,7 @@ export { BAKE_GUIDE }
  * Written when a project is created and rewritten when it is opened and
  * differs, so it always matches the engine version.
  */
-export const ENGINE_GUIDE_FILE = '.agentic/ENGINE_GUIDE.md'
+export const ENGINE_GUIDE_FILE = `${PROJECT_DATA_DIR}/ENGINE_GUIDE.md`
 
 /** Sections of a guide by heading ("### Physics" -> "Physics"); the text before the first one is "". */
 function sectionsOf(guide: string): Map<string, string> {
@@ -701,6 +732,8 @@ export const GUIDE_TOPICS: Record<string, string> = {
   'pixel-art': PIXEL_GUIDE,
   'layered-characters': RIG_GUIDE,
   'pixel-art-from-3d': BAKE_GUIDE,
+  look: LOOK_GUIDE,
+  characters: CHARACTERS_GUIDE,
 }
 
 /** How the agent reaches everything not in its instructions. */
@@ -715,6 +748,12 @@ its topic with \`mcp__engine__engine_reference\` (one call; the same text is in
 - \`sprites\`: the sprite API (play, facings with \`face(x, y)\`, \`speedOf\`
   for walking speed), sprite sheets, pixel-perfect cameras.
 - \`models\`: \`entity.model\`, clips, bones, animation libraries.
+- \`characters\`: making a character playable (\`set_up_character\`), the engine's
+  character behaviors, \`entity.model.animator\`, animation layers.
+- \`look\`: moods, sky, sun and time of day, fog, color grade, quality,
+  materials and textures (water, glass).
+- \`terrain\`: before making or changing outdoor ground (terrain_create,
+  terrain_edit, terrain_view) and for \`game.terrain\` in code.
 - \`examples\`: complete examples (pickups and a counter, more).
 - \`boards\`: before reading or changing a plan board, or when
   \`<editor-context>\` names one.
@@ -732,7 +771,7 @@ export const ART_TOOLS_GUIDE = `## Making art: which way
   character (\`create_character\`, or \`character_from_image\` from a sprite).
 - Many animations or 4/8 directions with consistent volume and light
   (top-down and isometric characters, buildings): a 3D model (Blender's
-  \`run_blender\` on \`age.humanoid()\`, animations from \`search_motion\` +
+  \`run_blender\` on \`foliage.humanoid()\`, animations from \`search_motion\` +
   \`use_motion\`) turned into sprites with \`model_to_pixel_art\`.
 - In 3D games, use models directly (\`model\` component).`
 
@@ -755,11 +794,11 @@ export function buildAgentSystemGuide(): string {
 
 /** Content of `ENGINE_GUIDE_FILE`: the complete engine reference. */
 export function buildEngineGuideFile(): string {
-  return `# Agentic Game Engine reference
+  return `# Foliage engine reference
 
 Written by the engine and refreshed whenever the project is opened in it:
 do not edit (changes are overwritten). Sections: Project layout; Scene files
-(Sprite sheets, 2D scenes); Game code (Behaviors, Parameters, Entity, Game,
+(Sprite sheets, 2D scenes); The look of 3D worlds (Materials and textures); Game code (Behaviors, Parameters, Entity, Game,
 Input, Physics, Sprites and 2D, 3D models, Shared motion, examples, Common
 mistakes); Plan boards; Pixel art; Layered characters; Pixel art from 3D
 models.
@@ -767,6 +806,8 @@ models.
 ${PROJECT_LAYOUT_GUIDE}
 
 ${SCENE_FORMAT_GUIDE}
+
+${LOOK_GUIDE}
 
 ${GAME_CODE_GUIDE}
 
@@ -777,6 +818,8 @@ ${PIXEL_GUIDE}
 ${RIG_GUIDE}
 
 ${BAKE_GUIDE}
+
+${CHARACTERS_GUIDE}
 `
 }
 
@@ -788,7 +831,7 @@ ${BAKE_GUIDE}
 export function buildProjectAgentsFile(projectName: string): string {
   return `# ${projectName}
 
-This is an Agentic Game Engine project: a game made by coding agents working
+This is a Foliage project: a game made by coding agents working
 alongside the user in the engine's editor, written as TypeScript behaviors
 on the engine's runtime (three.js rendering, Rapier physics).
 

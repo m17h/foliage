@@ -8,10 +8,11 @@
  * mouse and controllers all work before anyone configures anything.
  */
 import { z } from 'zod'
+import { formatField } from './naming'
 import { stringifyPretty } from './scene'
 
 export const CONTROLS_FILE = 'controls.json'
-export const CONTROLS_FORMAT = 'agentic.controls'
+export const CONTROLS_FORMAT = 'foliage.controls'
 export const CONTROLS_VERSION = 1
 
 // --- input codes --------------------------------------------------------------
@@ -197,7 +198,7 @@ export const DEFAULT_CONTROL_SETTINGS: ControlSettings = {
 }
 
 export const ControlsDocSchema = z.object({
-  format: z.literal(CONTROLS_FORMAT).default(CONTROLS_FORMAT),
+  format: formatField(CONTROLS_FORMAT),
   version: z.literal(CONTROLS_VERSION).default(CONTROLS_VERSION),
   settings: ControlSettingsSchema.default(DEFAULT_CONTROL_SETTINGS),
   /** In display order. Ids are unique. */
@@ -235,6 +236,8 @@ export const DEFAULT_CONTROLS: ControlsDoc = {
     { kind: 'button', id: 'interact', label: 'Interact', description: 'Use, talk, pick up.', bindings: ['KeyE', 'GamepadX'] },
     { kind: 'button', id: 'primary', label: 'Primary action', description: 'Attack, shoot or use the held item.', bindings: ['Mouse0', 'GamepadRT'] },
     { kind: 'button', id: 'secondary', label: 'Secondary action', description: 'Aim, block or alternate use.', bindings: ['Mouse2', 'GamepadLT'] },
+    { kind: 'button', id: 'crouch', label: 'Crouch', description: 'Hold to crouch and sneak.', bindings: ['KeyC', 'GamepadB'] },
+    { kind: 'button', id: 'dodge', label: 'Dodge', description: 'Roll or dash out of the way.', bindings: ['KeyQ', 'GamepadRB'] },
     { kind: 'button', id: 'pause', label: 'Pause', description: 'Open the pause menu.', bindings: ['Escape', 'GamepadStart'] },
   ],
 }

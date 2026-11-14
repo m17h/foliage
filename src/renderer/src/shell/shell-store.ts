@@ -33,6 +33,8 @@ interface ShellState {
   demoPrompt: { demo: DemoId; copy: DemoCopy } | null
   shortcutsOpen: boolean
   aboutOpen: boolean
+  /** The command palette (Mod+K): search every command, thing to add and screen. */
+  paletteOpen: boolean
   /** The screen in front. */
   screen: ScreenId
   /** What to reveal when the screen opened (e.g. an action id for Controls); null when nothing. */
@@ -41,6 +43,7 @@ interface ShellState {
   setDemoPrompt(prompt: { demo: DemoId; copy: DemoCopy } | null): void
   setShortcutsOpen(open: boolean): void
   setAboutOpen(open: boolean): void
+  setPaletteOpen(open: boolean): void
   /**
    * Shows a screen (closing the one in front), optionally revealing something
    * on it. The screen in front may hold the change back (unsaved work) unless
@@ -54,12 +57,14 @@ export const useShellStore = create<ShellState>((set, get) => ({
   demoPrompt: null,
   shortcutsOpen: false,
   aboutOpen: false,
+  paletteOpen: false,
   screen: 'world',
   screenFocus: null,
   setNewProjectOpen: (newProjectOpen) => set({ newProjectOpen }),
   setDemoPrompt: (demoPrompt) => set({ demoPrompt }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   setAboutOpen: (aboutOpen) => set({ aboutOpen }),
+  setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   setScreen: (screen, focus = null, options) => {
     const current = get().screen
     const guard = guards.get(current)

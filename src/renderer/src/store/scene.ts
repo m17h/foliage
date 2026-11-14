@@ -10,7 +10,7 @@
  * elsewhere.
  */
 import { create } from 'zustand'
-import type { Entity, SceneDoc } from '@shared/scene'
+import type { Entity, SceneDoc, Vec3 } from '@shared/scene'
 import {
   addEntity,
   createEntity,
@@ -79,7 +79,8 @@ export interface SceneState {
   clearSelection(): void
 
   // --- convenience commands (each is one undo step)
-  createFromPreset(preset: EntityPreset, options?: { parent?: string | null; select?: boolean }): string | null
+  /** `components` adds parts to the preset's own (the manual Add menus give shapes Collision, for one). `position` places it. */
+  createFromPreset(preset: EntityPreset, options?: { parent?: string | null; select?: boolean; components?: Partial<Entity['components']>; position?: Vec3; name?: string }): string | null
   deleteEntities(ids: readonly string[]): void
   deleteSelection(): void
   duplicateSelection(): void
@@ -263,7 +264,13 @@ export const useSceneStore = create<SceneState>((set, get) => {
 
     createFromPreset(preset, options = {}) {
       if (!get().doc) return null
-      const entity: Entity = createEntity(preset, { parent: options.parent ?? null })
+      const base: Entity = createEntity(preset, { parent: options.parent ?? null })
+      const entity: Entity = {
+        ...base,
+        ...(options.name ? { name: options.name } : {}),
+        transform: options.position ? { ...base.transform, position: [...options.position] as Vec3 } : base.transform,
+        components: options.components ? { ...base.components, ...options.components } : base.components,
+      }
       get().commit(`Create ${entity.name}`, (doc) => addEntity(doc, entity))
       if (options.select !== false) get().select(entity.id)
       return entity.id
@@ -274,7 +281,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
       if (!doc) return
       const targets = ids.filter((id) => findEntity(doc, id))
       if (!targets.length) return
-      const label = targets.length === 1 ? `Delete ${findEntity(doc, targets[0]!)!.name}` : `Delete ${targets.length} entities`
+      const label = targets.length === 1 ? `Delete ${findEntity(doc, targets[0]!)!.name}` : `Delete ${targets.length} objects`
       get().commit(label, (d) => removeEntities(d, targets))
     },
 
@@ -287,7 +294,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
       if (!doc || !selection.length) return
       const result = duplicateEntities(doc, topLevelOnly(doc, selection))
       if (!result.newIds.length) return
-      get().commit(result.newIds.length === 1 ? 'Duplicate entity' : 'Duplicate entities', () => result.doc)
+      get().commit(result.newIds.length === 1 ? 'Duplicate object' : 'Duplicate objects', () => result.doc)
       get().select(result.newIds)
     },
 
@@ -295,15 +302,15 @@ export const useSceneStore = create<SceneState>((set, get) => {
       const trimmed = name.trim()
       const current = get().doc && findEntity(get().doc!, id)
       if (!current || !trimmed || trimmed === current.name) return
-      get().commit('Rename entity', (doc) => updateEntity(doc, id, { name: trimmed }))
+      get().commit('Rename object', (doc) => updateEntity(doc, id, { name: trimmed }))
     },
 
-    patchEntity(id, patch, label = 'Edit entity') {
+    patchEntity(id, patch, label = 'Edit object') {
       get().commit(label, (doc) => updateEntity(doc, id, patch))
     },
 
     moveEntity(id, parent, beforeId) {
-      get().commit('Move entity', (doc) => reparentEntity(doc, id, parent, beforeId))
+      get().commit('Move object', (doc) => reparentEntity(doc, id, parent, beforeId))
     },
   }
 })

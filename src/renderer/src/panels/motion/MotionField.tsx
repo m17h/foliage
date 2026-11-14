@@ -64,14 +64,14 @@ export function MotionField({ model, template, onBrowse }: { model: string; temp
   }
   const addLibrary = (path: string) => {
     setAdding(false)
-    void write((s) => ({ ...s, libraries: s.libraries.includes(path) ? s.libraries : [...s.libraries, path] }), 'add the library')
+    void write((s) => ({ ...s, libraries: s.libraries.includes(path) ? s.libraries : [...s.libraries, path] }), 'add the animations')
   }
-  const removeLibrary = (path: string) => void write((s) => ({ ...s, libraries: s.libraries.filter((l) => l !== path) }), 'remove the library')
+  const removeLibrary = (path: string) => void write((s) => ({ ...s, libraries: s.libraries.filter((l) => l !== path) }), 'remove the animations')
   const retarget = motion?.sidecar?.retarget ?? {}
 
   return (
     <>
-      <Field label="Libraries" hint={`Animation files this model also plays (any character on the same kind of skeleton). Saved in ${sidecarPathFor(model).split('/').pop()}.`} alignTop>
+      <Field label="Animation packs" hint={`Animation files this model also plays, like the ones copied from animation packs (any character on the same kind of skeleton). Saved in ${sidecarPathFor(model).split('/').pop()}.`} alignTop>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           {libraries.map((path) => {
             const lib = loaded.find((l) => l.path === path)

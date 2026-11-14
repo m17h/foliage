@@ -18,7 +18,7 @@ export function importDestination(folder: string): string {
  * drop from the file manager) carry absolute paths as JSON under this type.
  * Only honored in builds with the development hooks.
  */
-export const TEST_PATHS_TYPE = 'application/x-age-test-paths'
+export const TEST_PATHS_TYPE = 'application/x-folifoliage-test-paths'
 
 /** The drag carries files from the operating system's file manager (or, with dev hooks, test paths). */
 export function isOsFileDrag(types: readonly string[] | null | undefined, devHooks: boolean): boolean {

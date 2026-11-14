@@ -18,8 +18,8 @@
 ;(async () => {
   const opts = Object.assign({ scenario: 'full', select: 1 }, window.__mock || {})
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const age = window.__age
-  const a = age.agent
+  const foliage = window.__foliage
+  const a = foliage.agent
 
   // Let the real status check finish so it cannot overwrite the mock.
   for (let i = 0; i < 60 && (a.getState().statusLoading || a.getState().providers === null); i++) await sleep(100)
@@ -205,7 +205,7 @@ light.intensity = base + Math.sin(t * 9) * 0.35
   }
 
   // Opening the project resets conversations; wait for it so the mock sticks.
-  for (let i = 0; i < 60 && !(age.project.getState().project && age.scene.getState().doc); i++) await sleep(100)
+  for (let i = 0; i < 60 && !(foliage.project.getState().project && foliage.scene.getState().doc); i++) await sleep(100)
   await sleep(300)
 
   const apply = () => {
@@ -218,7 +218,7 @@ light.intensity = base + Math.sin(t * 9) * 0.35
   if (a.getState().activeThreadId !== active) apply()
 
   // Scene selection for the context chips.
-  const scene = age.scene.getState()
+  const scene = foliage.scene.getState()
   if (scene.doc && opts.select) {
     const ids = scene.doc.entities.slice(0, opts.select).map((e) => e.id)
     scene.select(ids)

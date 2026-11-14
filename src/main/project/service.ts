@@ -11,6 +11,7 @@ import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
 import {
+  PROJECT_DATA_DIRS,
   PROJECT_MANIFEST_FILE,
   PROJECT_TEMPLATES,
   ProjectManifestSchema,
@@ -24,8 +25,10 @@ import {
 } from '@shared/project'
 import { ENGINE_GUIDE_FILE, buildEngineGuideFile } from '@shared/agent-guide'
 import { DEMOS_FOLDER, demoInfo, isDemoId, type DemoCopy, type DemoId } from '@shared/demos'
+import { LEGACY } from '@shared/naming'
 import { parseScene } from '@shared/scene'
 import { emit, getMainWindow } from '../context'
+import { manifestPathOf, migrateProject } from './migrate'
 import { getCurrentProject, setCurrentProject } from './state'
 import { buildDemoFiles, buildTemplateFiles } from './templates'
 
@@ -47,7 +50,7 @@ const IGNORED_DIRECTORIES = new Set([
   '.venv',
   '.cache',
   // Engine-owned files (the agent reference): not part of the game or the Assets panel.
-  '.agentic',
+  ...PROJECT_DATA_DIRS,
 ])
 const MAX_RECENT = 12
 const MAX_TREE_ENTRIES = 5000
@@ -116,7 +119,7 @@ export async function listRecent(): Promise<RecentProject[]> {
   const records = await loadRecent()
   return records
     .sort((a, b) => b.lastOpened - a.lastOpened)
-    .map((r) => ({ ...r, exists: existsSync(join(r.path, PROJECT_MANIFEST_FILE)) }))
+    .map((r) => ({ ...r, exists: manifestPathOf(r.path) !== null }))
 }
 
 export async function removeRecent(path: string): Promise<RecentProject[]> {
@@ -182,24 +185,36 @@ async function readProject(path: string): Promise<Result<ProjectInfo>> {
   if (typeof path !== 'string' || !path || path.includes('\0')) return fail('Invalid project path.')
   let root = resolve(path)
   let text: string
+  let manifestPath: string | null
   try {
     root = realpathSync(root)
-    text = await readFile(join(root, PROJECT_MANIFEST_FILE), 'utf8')
+    // Projects made before the rename to Foliage still have the old manifest name until opened.
+    manifestPath = manifestPathOf(root)
+    if (!manifestPath) throw new Error('no manifest')
+    text = await readFile(manifestPath, 'utf8')
   } catch {
-    return fail(`No ${PROJECT_MANIFEST_FILE} found in this folder. It is not an engine project.`)
+    return fail(`No ${PROJECT_MANIFEST_FILE} found in this folder. It is not a Foliage project.`)
   }
   try {
     const manifest = ProjectManifestSchema.parse(JSON.parse(text))
     return { ok: true, value: { path: root, name: manifest.name, manifest } }
   } catch (err) {
-    return fail(`${PROJECT_MANIFEST_FILE} is invalid: ${message(err)}`)
+    return fail(`${basename(manifestPath)} is invalid: ${message(err)}`)
   }
 }
 
 export async function openProject(path: string): Promise<Result<ProjectInfo>> {
   return serialize('project', async () => {
-  const result = await readProject(path)
+  let result = await readProject(path)
   if (!result.ok) return result
+  // A project from before the rename to Foliage: moved to the new names in place, or left as it was if that fails.
+  const migration = await migrateProject(result.value.path)
+  if (migration.state === 'migrated') {
+    const again = await readProject(result.value.path)
+    if (again.ok) result = again
+  } else if (migration.state === 'kept-legacy') {
+    console.warn(`Kept the project's names from before the rename to Foliage: ${migration.error}`)
+  }
 
   await stopWatching()
   setCurrentProject(result.value)
@@ -319,7 +334,7 @@ async function rememberDemoCopy(demo: DemoId, path: string): Promise<void> {
   })
 }
 
-const isProjectFolder = (path: string) => existsSync(join(path, PROJECT_MANIFEST_FILE))
+const isProjectFolder = (path: string) => manifestPathOf(path) !== null
 
 /**
  * The user's copy of a demo, to offer before making another one: the latest
@@ -328,7 +343,8 @@ const isProjectFolder = (path: string) => existsSync(join(path, PROJECT_MANIFEST
 export async function findDemoCopy(demo: DemoId): Promise<DemoCopy | null> {
   if (!isDemoId(demo)) return null
   const recorded = (await loadDemoCopies())[demo]
-  const candidates = [recorded, join(getDemosDir(), demoInfo(demo).title)].filter((path): path is string => !!path)
+  const legacy = legacyParentDir()
+  const candidates = [recorded, join(getDemosDir(), demoInfo(demo).title), legacy && join(legacy, DEMOS_FOLDER, demoInfo(demo).title)].filter((path): path is string => !!path)
   for (const path of candidates) {
     if (!isProjectFolder(path)) continue
     const project = await readProject(path)
@@ -558,7 +574,22 @@ export async function pickFilesToImport(): Promise<string[]> {
 
 export function getDefaultParentDir(): string {
   // Automation (scripts/shot.mjs) keeps its projects out of the user's Documents folder.
-  const override = DEV_SEAMS && !app.isPackaged ? process.env.AGE_DEFAULT_PARENT_DIR : undefined
+  const override = DEV_SEAMS && !app.isPackaged ? process.env.FOLIAGE_DEFAULT_PARENT_DIR : undefined
   if (override && isAbsolute(override)) return override
-  return join(app.getPath('documents'), 'Agentic Projects')
+  return join(app.getPath('documents'), 'Foliage Projects')
+}
+
+/**
+ * The default projects folder from before the rename to Foliage, where demo
+ * copies made then still are (projects there keep working where they are).
+ * Automation that moves the default folder elsewhere gets none, unless it
+ * names one (FOLIAGE_LEGACY_PARENT_DIR).
+ */
+function legacyParentDir(): string | null {
+  if (DEV_SEAMS && !app.isPackaged) {
+    const legacy = process.env.FOLIAGE_LEGACY_PARENT_DIR
+    if (legacy && isAbsolute(legacy)) return legacy
+    if (process.env.FOLIAGE_DEFAULT_PARENT_DIR) return null
+  }
+  return join(app.getPath('documents'), LEGACY.projectsFolder)
 }

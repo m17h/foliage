@@ -81,6 +81,8 @@ export const PackManifestSchema = z.object({
   id: z.string().regex(PACK_ID_PATTERN),
   name: z.string().min(1).max(120),
   author: z.string().max(120).default(''),
+  /** The author's own page (credits link to it). */
+  authorUrl: z.string().max(500).default(''),
   /** License name as stated by the pack ("CC0 1.0 Universal"). */
   license: z.string().max(200).default(''),
   /** Where the license was read (a file of the pack, or a page). */

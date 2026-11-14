@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
-  define: { __AGE_DEV_SEAMS__: 'true', __APP_VERSION__: '"0.0.0-test"' },
+  define: { __FOLIAGE_DEV_SEAMS__: 'true', __APP_VERSION__: '"0.0.0-test"' },
   resolve: {
     alias: {
       '@shared': resolve('src/shared'),

@@ -36,7 +36,7 @@ export function EmptyWorldCue() {
         <p className="text-sm font-medium text-fg">Your {flat ? '2D' : '3D'} world is empty</p>
         <ul className="flex flex-col gap-1.5 text-xs text-fg-muted">
           <Row icon={Plus}>
-            <span className="font-medium text-fg">Add</span> shapes, sprites and lights from the toolbar
+            <span className="font-medium text-fg">Add</span> {flat ? 'sprites, pixel art and lights' : 'shapes, models and lights'} from the toolbar
           </Row>
           <Row icon={Image}>
             <button

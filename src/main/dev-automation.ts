@@ -2,33 +2,35 @@
  * Development-only automation driven by environment variables. Used by
  * `scripts/shot.mjs` to take screenshots of the running app:
  *
- *   AGE_SHOT           absolute path of a PNG to write; the app then quits
- *   AGE_SHOT_DELAY     milliseconds to wait before capturing (default 2500)
- *   AGE_SHOT_SIZE      window content size as "WIDTHxHEIGHT"
- *   AGE_OPEN_PROJECT   absolute path of a project folder to open after load
- *   AGE_CREATE_SAMPLE  when set, create the project at AGE_OPEN_PROJECT first, from AGE_DEMO or
- *                      AGE_TEMPLATE (default: the ring-runner demo)
- *   AGE_DEMO           demo copied by AGE_CREATE_SAMPLE (ring-runner, lantern-hollow)
- *   AGE_TEMPLATE       bare template for AGE_CREATE_SAMPLE (3d, 2d) when AGE_DEMO is not set
- *   AGE_DEFAULT_PARENT_DIR  absolute folder used instead of Documents/Agentic Projects for new
+ *   FOLIAGE_SHOT           absolute path of a PNG to write; the app then quits
+ *   FOLIAGE_SHOT_DELAY     milliseconds to wait before capturing (default 2500)
+ *   FOLIAGE_SHOT_SIZE      window content size as "WIDTHxHEIGHT"
+ *   FOLIAGE_OPEN_PROJECT   absolute path of a project folder to open after load
+ *   FOLIAGE_CREATE_SAMPLE  when set, create the project at FOLIAGE_OPEN_PROJECT first, from FOLIAGE_DEMO or
+ *                      FOLIAGE_TEMPLATE (default: the ring-runner demo)
+ *   FOLIAGE_DEMO           demo copied by FOLIAGE_CREATE_SAMPLE (ring-runner, lantern-hollow)
+ *   FOLIAGE_TEMPLATE       bare template for FOLIAGE_CREATE_SAMPLE (3d, 2d) when FOLIAGE_DEMO is not set
+ *   FOLIAGE_DEFAULT_PARENT_DIR  absolute folder used instead of Documents/Foliage Projects for new
  *                      projects and demo copies (read by the project service)
- *   AGE_ENGINE_CALLS   JSON array of [method, params] Engine RPC calls, or ["tool:<name>", input]
+ *   FOLIAGE_ENGINE_CALLS   JSON array of [method, params] Engine RPC calls, or ["tool:<name>", input]
  *                      to call an engine tool through its MCP server as Claude Code does, or
  *                      ["dev:<step>", {ms?}] with step minimize, restore, hide, show, cover
- *                      (an opaque window over the editor), uncover, wait, state, eval {code}
+ *                      (an opaque window over the editor), uncover, wait, state, eval {code},
+ *                      shot {code: name, ms?} (saves <shot>-<name>.png), key {key, modifiers?} or {text}
+ *                      and click {x, y} (real input through Chromium),
  *                      or throttle {on};
  *                      made after the eval; results go into the eval JSON as "__engine",
  *                      images are saved as <shot>-<n>.jpg|png
- *   AGE_METRICS        when set, adds the app's processes and their CPU use (measured over
+ *   FOLIAGE_METRICS        when set, adds the app's processes and their CPU use (measured over
  *                      one second after the eval finished) to the eval JSON as "__processes"
- *   AGE_CLOSE_EVAL     after the eval: closes the window the way its close button does, waits
- *                      AGE_SHOT_DELAY, then evaluates this JavaScript (if the window is still
+ *   FOLIAGE_CLOSE_EVAL     after the eval: closes the window the way its close button does, waits
+ *                      FOLIAGE_SHOT_DELAY, then evaluates this JavaScript (if the window is still
  *                      open) and adds its value to the eval JSON as "__afterClose"
- *   AGE_PIXELLAB_FAKE  "1": Connections use a local PixelLab fake (src/main/connections/fake);
+ *   FOLIAGE_PIXELLAB_FAKE  "1": Connections use a local PixelLab fake (src/main/connections/fake);
  *                      tokens "fake-pixellab-token" (works), "slow-fake-pixellab-token",
  *                      anything starting with "offline" (connection drops), others refused
- *   AGE_FAKE_NO_SECURE_STORAGE  "1": behave as if the system had no secure storage
- *   AGE_EVAL           JavaScript evaluated in the page once the project is open; when it
+ *   FOLIAGE_FAKE_NO_SECURE_STORAGE  "1": behave as if the system had no secure storage
+ *   FOLIAGE_EVAL           JavaScript evaluated in the page once the project is open; when it
  *                      evaluates to a value (or a promise of one), its JSON is written next
  *                      to the screenshot as <shot>.json (and printed when there is no shot)
  */
@@ -67,6 +69,39 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
     case 'uncover': cover?.destroy(); cover = null; await settle(); break
     case 'wait': await sleep(Math.min(params?.ms ?? 1000, 60_000)); break
     case 'state': break
+    // Real input through Chromium (reaches whichever frame has focus, the game's included).
+    case 'key': {
+      const p = params as { key?: string; modifiers?: string[]; text?: string } | undefined
+      if (p?.text) {
+        for (const ch of p.text) window.webContents.sendInputEvent({ type: 'char', keyCode: ch })
+      } else {
+        const keyCode = p?.key ?? 'Escape'
+        const modifiers = (p?.modifiers ?? []) as Electron.InputEvent['modifiers']
+        window.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers })
+        if (keyCode.length === 1 && !modifiers?.length) window.webContents.sendInputEvent({ type: 'char', keyCode, modifiers })
+        window.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
+      }
+      await settle()
+      break
+    }
+    case 'click': {
+      const p = params as { x: number; y: number }
+      const base = { x: Math.round(p.x), y: Math.round(p.y), button: 'left' as const, clickCount: 1 }
+      window.webContents.sendInputEvent({ type: 'mouseMove', x: base.x, y: base.y })
+      window.webContents.sendInputEvent({ ...base, type: 'mouseDown' })
+      window.webContents.sendInputEvent({ ...base, type: 'mouseUp' })
+      await settle()
+      break
+    }
+    // Save a picture of the window mid-sequence as <shot>-<name>.png (several screens in one launch).
+    case 'shot': {
+      const shotPath = process.env.FOLIAGE_SHOT
+      if (!shotPath) throw new Error('dev:shot needs FOLIAGE_SHOT.')
+      await settle()
+      const file = `${shotPath.replace(/.png$/i, '')}-${(params?.code ?? 'shot').replace(/[^a-z0-9_-]/gi, '_')}.png`
+      await writeFile(file, (await window.webContents.capturePage()).toPNG())
+      return { file }
+    }
     // Run page JavaScript mid-sequence (e.g. press Play as the user does); its value is returned.
     case 'eval': return { value: await window.webContents.executeJavaScript(params?.code ?? 'null', true) as unknown }
     // Force throttling on or off (to show what a test sees without keep-running).
@@ -95,37 +130,37 @@ async function toolCaller(): Promise<ToolCaller> {
 
 export function runDevAutomation(window: BrowserWindow): void {
   if (app.isPackaged) return
-  const shotPath = process.env.AGE_SHOT
-  const projectPath = process.env.AGE_OPEN_PROJECT
-  const evalCode = process.env.AGE_EVAL
+  const shotPath = process.env.FOLIAGE_SHOT
+  const projectPath = process.env.FOLIAGE_OPEN_PROJECT
+  const evalCode = process.env.FOLIAGE_EVAL
   if (!shotPath && !projectPath && !evalCode) return
 
-  const size = /^(\d+)x(\d+)$/.exec(process.env.AGE_SHOT_SIZE ?? '')
+  const size = /^(\d+)x(\d+)$/.exec(process.env.FOLIAGE_SHOT_SIZE ?? '')
   if (size) window.setContentSize(Number(size[1]), Number(size[2]))
 
   window.webContents.once('did-finish-load', async () => {
     try {
       if (projectPath) {
-        if (process.env.AGE_CREATE_SAMPLE) {
+        if (process.env.FOLIAGE_CREATE_SAMPLE) {
           await mkdir(dirname(projectPath), { recursive: true })
           const target = { name: basename(projectPath), parentDir: dirname(projectPath) }
-          const template = process.env.AGE_TEMPLATE as ProjectTemplate | undefined
-          const demo = (process.env.AGE_DEMO as DemoId | undefined) || (template ? null : 'ring-runner')
+          const template = process.env.FOLIAGE_TEMPLATE as ProjectTemplate | undefined
+          const demo = (process.env.FOLIAGE_DEMO as DemoId | undefined) || (template ? null : 'ring-runner')
           const created = demo ? await copyDemo(demo, target) : await createProject({ ...target, template: template! })
           if (!created.ok) throw new Error(created.error)
           await closeProject()
         }
         await sleep(300)
         await window.webContents.executeJavaScript(
-          `window.__ageOpenProject?.(${JSON.stringify(projectPath)})`,
+          `window.__foliageOpenProject?.(${JSON.stringify(projectPath)})`,
           true,
         )
       }
       if (evalCode) {
         await sleep(800)
         let result: unknown = await window.webContents.executeJavaScript(evalCode, true)
-        if (process.env.AGE_ENGINE_CALLS) {
-          const calls = JSON.parse(process.env.AGE_ENGINE_CALLS) as Array<[EngineRpcMethod, unknown]>
+        if (process.env.FOLIAGE_ENGINE_CALLS) {
+          const calls = JSON.parse(process.env.FOLIAGE_ENGINE_CALLS) as Array<[EngineRpcMethod, unknown]>
           const engine: unknown[] = []
           let tools: ToolCaller | null = null
           for (const [index, [method, params]] of calls.entries()) {
@@ -165,16 +200,16 @@ export function runDevAutomation(window: BrowserWindow): void {
           }
           result = { ...(result && typeof result === 'object' ? result : { value: result }), __engine: engine }
         }
-        if (process.env.AGE_METRICS && result && typeof result === 'object') {
+        if (process.env.FOLIAGE_METRICS && result && typeof result === 'object') {
           app.getAppMetrics()
           await sleep(1000)
           const processes = app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, name: m.name, cpu: Math.round(m.cpu.percentCPUUsage) }))
           result = { ...result, __processes: processes }
         }
-        if (process.env.AGE_CLOSE_EVAL) {
+        if (process.env.FOLIAGE_CLOSE_EVAL) {
           window.close()
-          await sleep(Number(process.env.AGE_SHOT_DELAY ?? 2500))
-          const after: unknown = window.isDestroyed() ? 'window closed' : await window.webContents.executeJavaScript(process.env.AGE_CLOSE_EVAL, true)
+          await sleep(Number(process.env.FOLIAGE_SHOT_DELAY ?? 2500))
+          const after: unknown = window.isDestroyed() ? 'window closed' : await window.webContents.executeJavaScript(process.env.FOLIAGE_CLOSE_EVAL, true)
           result = { ...(result && typeof result === 'object' ? result : { value: result }), __afterClose: after }
         }
         if (result !== undefined) {
@@ -186,7 +221,7 @@ export function runDevAutomation(window: BrowserWindow): void {
         }
       }
       if (!shotPath || window.isDestroyed()) return
-      await sleep(Number(process.env.AGE_SHOT_DELAY ?? 2500))
+      await sleep(Number(process.env.FOLIAGE_SHOT_DELAY ?? 2500))
       const image = await window.webContents.capturePage()
       await mkdir(dirname(shotPath), { recursive: true })
       await writeFile(shotPath, image.toPNG())

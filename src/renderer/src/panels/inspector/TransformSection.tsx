@@ -10,11 +10,13 @@ import {
   DropdownMenuTrigger,
   Field,
   IconButton,
+  More,
   Section,
   VectorField,
   VectorLockToggle,
 } from '@/components/ui'
 import type { Vec3Tuple } from '@/components/ui'
+import { useSceneStore } from '@/store/scene'
 import { applyToEntities, commitEntities, describeEntities, makeGesture, useEntitySlice } from './edit'
 
 type TransformKey = keyof Transform
@@ -50,16 +52,25 @@ function readScaleLock(): boolean {
   }
 }
 
+type Axis = 0 | 1 | 2
+
 const VectorRow = memo(function VectorRow({
   ids,
   field,
   locked,
   onLockedChange,
+  axes,
+  label,
+  hint,
 }: {
   ids: readonly string[]
   field: TransformKey
   locked?: boolean
   onLockedChange?: (locked: boolean) => void
+  /** Components shown (2D scenes show X and Y, and turn around Z). */
+  axes?: readonly Axis[]
+  label?: string
+  hint?: string
 }) {
   const values = useEntitySlice(ids, (e) => e.transform[field])
   const value = values[values.length - 1] ?? IDENTITY_TRANSFORM[field]
@@ -94,7 +105,8 @@ const VectorRow = memo(function VectorRow({
 
   return (
     <Field
-      label={LABEL[field]}
+      label={label ?? LABEL[field]}
+      hint={hint}
       accessory={onLockedChange ? <VectorLockToggle locked={!!locked} onLockedChange={onLockedChange} /> : undefined}
     >
       <div
@@ -112,7 +124,10 @@ const VectorRow = memo(function VectorRow({
           precision={field === 'rotation' ? 2 : 3}
           unit={field === 'rotation' ? '°' : undefined}
           locked={locked}
-          aria-label={LABEL[field]}
+          axes={axes}
+          labels={axes?.length === 1 && field === 'rotation' && axes[0] === 2 ? ['X', 'Y', '↻'] : undefined}
+          axisNames={['X', 'Y', 'Z']}
+          aria-label={label ?? LABEL[field]}
           onScrubStart={() => {
             base.current = shown.current
             gesture.begin()
@@ -130,8 +145,26 @@ const VectorRow = memo(function VectorRow({
   )
 })
 
-/** Position / rotation (degrees) / scale, editing every selected entity. */
+const XY: readonly Axis[] = [0, 1]
+const Z: readonly Axis[] = [2]
+
+/** In a 2D scene: tilt or depth scale set on some selected object (axes the flat view hides). Primitive, so scrubs don't re-render the section. */
+function selectTilted(ids: readonly string[]) {
+  return (s: { doc: { entities: readonly { id: string; transform: { rotation: readonly number[]; scale: readonly number[] } }[] } | null }) =>
+    ids.some((id) => {
+      const t = s.doc?.entities.find((e) => e.id === id)?.transform
+      return !!t && (t.rotation[0] !== 0 || t.rotation[1] !== 0 || t.scale[2] !== 1)
+    })
+}
+
+/**
+ * Position / rotation (degrees) / scale, editing every selected object. A 2D
+ * scene shows what a flat world uses (X and Y, one turn); depth, tilt and
+ * depth scale are under More.
+ */
 export function TransformSection({ ids }: { ids: readonly string[] }) {
+  const flat = useSceneStore((s) => s.doc?.mode === '2d')
+  const tilted = useSceneStore(useMemo(() => selectTilted(ids), [ids]))
   const [scaleLocked, setScaleLocked] = useState(readScaleLock)
   const onLockedChange = (locked: boolean) => {
     setScaleLocked(locked)
@@ -179,9 +212,24 @@ export function TransformSection({ ids }: { ids: readonly string[] }) {
         </DropdownMenu>
       }
     >
-      <VectorRow ids={ids} field="position" />
-      <VectorRow ids={ids} field="rotation" />
-      <VectorRow ids={ids} field="scale" locked={scaleLocked} onLockedChange={onLockedChange} />
+      {flat ? (
+        <>
+          <VectorRow ids={ids} field="position" axes={XY} />
+          <VectorRow ids={ids} field="rotation" axes={Z} hint="Turn, in degrees" />
+          <VectorRow ids={ids} field="scale" axes={XY} locked={scaleLocked} onLockedChange={onLockedChange} />
+          <More id="inspector.transform2d" changed={tilted}>
+            <VectorRow ids={ids} field="position" axes={Z} label="Depth" hint="Z: nearer the camera is drawn in front (see also Draw order)" />
+            <VectorRow ids={ids} field="rotation" axes={XY} label="Tilt" hint="Turning around X and Y, out of the flat view" />
+            <VectorRow ids={ids} field="scale" axes={Z} label="Depth scale" hint="Scale along Z" />
+          </More>
+        </>
+      ) : (
+        <>
+          <VectorRow ids={ids} field="position" />
+          <VectorRow ids={ids} field="rotation" />
+          <VectorRow ids={ids} field="scale" locked={scaleLocked} onLockedChange={onLockedChange} />
+        </>
+      )}
     </Section>
   )
 }

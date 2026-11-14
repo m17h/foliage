@@ -52,7 +52,7 @@ export function AgentPanel() {
   const ready = state === 'ready'
 
   return (
-    <Panel className="@container" data-agent-panel="" aria-label="Agent" onKeyDown={onPanelKeyDown}>
+    <Panel className="@container" data-agent-panel="" aria-label="AI" onKeyDown={onPanelKeyDown}>
       <AgentHeader thread={thread} provider={provider} ready={ready} />
       {state === 'checking' ? <CheckingState /> : null}
       {state === 'missing' ? <NotInstalledState provider={provider} /> : null}

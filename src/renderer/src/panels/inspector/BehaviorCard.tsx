@@ -9,7 +9,9 @@
  */
 import { memo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, MessageSquareText, RotateCcw, Trash, TriangleAlert, WandSparkles, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, FileCode, MessageSquareText, RotateCcw, Trash, TriangleAlert, WandSparkles, Zap } from 'lucide-react'
+import { ENGINE_BEHAVIORS, isEngineSource } from '@shared/animator/rpc'
+import { customizeBehavior } from '../animator/customize'
 import type { BehaviorInfo } from '@shared/behavior'
 import {
   Button,
@@ -23,6 +25,8 @@ import {
   Section,
   Skeleton,
   Spinner,
+  More,
+  toast,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { draftAgentRequest } from '@/shell/agent-handoff'
@@ -177,6 +181,16 @@ export const BehaviorCard = memo(function BehaviorCard({
   const remove = () => commitEntities(() => `Remove ${title} from ${describeEntities(ids)}`, ids, (e) => removeBehaviorPatch(e, name))
   const move = (direction: -1 | 1) =>
     commitEntities(() => `Move ${title} ${direction < 0 ? 'up' : 'down'}`, ids, (e) => moveBehaviorPatch(e, name, direction))
+  const fromEngine = isEngineSource(info?.source)
+  const customized = !!info && !fromEngine && (ENGINE_BEHAVIORS as readonly string[]).includes(name)
+  const customize = () =>
+    void customizeBehavior(name).then(
+      (r) =>
+        r.created
+          ? toast.success(`${title} now belongs to this project`, { description: `Its code is in ${r.path}. Change it there (or ask the AI); this project uses it instead of the engine’s.` })
+          : toast.info(`${r.path} already exists`, { description: 'The project’s own version is used; it was left as it is.' }),
+      (error: unknown) => toast.error('The behavior could not be copied', { description: error instanceof Error ? error.message : String(error) }),
+    )
   const askToChange = () =>
     draftAgentRequest(
       `Change the ${name} behavior${info?.source ? ` (${info.source})` : ''}, used by ${describeForAgent(ids)} in ${scenePath()}.\n\nWhat I want: `,
@@ -205,6 +219,11 @@ export const BehaviorCard = memo(function BehaviorCard({
               <DropdownMenuItem icon={MessageSquareText} disabled={state !== 'ready'} onSelect={askToChange}>
                 Ask AI to change it…
               </DropdownMenuItem>
+              {fromEngine ? (
+                <DropdownMenuItem icon={FileCode} onSelect={customize}>
+                  Customize this behavior
+                </DropdownMenuItem>
+              ) : null}
               {count > 1 && ids.length === 1 ? (
                 <>
                   <DropdownMenuSeparator />
@@ -228,7 +247,14 @@ export const BehaviorCard = memo(function BehaviorCard({
       contentClassName="[--field-label-width:clamp(80px,38%,112px)] @max-[300px]:[--field-label-width:42%]"
     >
       {state === 'ready' && info ? (
-        <ReadyBody info={info} name={name} title={title} ids={ids} overridesList={overridesList} unused={unused} />
+        <>
+          {customized ? (
+            <p className="text-2xs text-fg-subtle" title={`${info.source} replaces the ${name} that comes with the engine`}>
+              Customized in this project · {info.source}
+            </p>
+          ) : null}
+          <ReadyBody info={info} name={name} title={title} ids={ids} overridesList={overridesList} unused={unused} />
+        </>
       ) : state === 'loading' ? (
         <div className="flex flex-col gap-2 py-0.5" aria-busy>
           <div className="flex items-center gap-2 text-xs text-fg-subtle">
@@ -304,22 +330,32 @@ function ReadyBody({
     <>
       {info.description ? <p className="pb-1 text-xs text-fg-subtle">{info.description}</p> : null}
       {groups.length === 0 ? <p className="text-xs text-fg-faint">This behavior has no settings to tune.</p> : null}
-      {groups.map((group) => (
-        <div key={group.title ?? ''} role={group.title ? 'group' : undefined} aria-label={group.title ?? undefined} className="flex flex-col gap-1">
-          {group.title ? <GroupHeading>{group.title}</GroupHeading> : null}
-          {group.keys.map((key) => (
-            <ParamRow
-              key={key}
-              ids={ids}
-              behavior={name}
-              behaviorTitle={title}
-              paramKey={key}
-              spec={info.params[key]!}
-              overridesList={overridesList}
-            />
-          ))}
-        </div>
-      ))}
+      {groups.map((group) => {
+        const rows = group.keys.map((key) => (
+          <ParamRow
+            key={key}
+            ids={ids}
+            behavior={name}
+            behaviorTitle={title}
+            paramKey={key}
+            spec={info.params[key]!}
+            overridesList={overridesList}
+          />
+        ))
+        if (group.title === 'More')
+          return (
+            // A group the code names "More": the app's one disclosure, remembered per behavior.
+            <More key="more-settings" id={`behavior.${name}`} count={group.keys.length}>
+              {rows}
+            </More>
+          )
+        return (
+          <div key={group.title ?? ''} role={group.title ? 'group' : undefined} aria-label={group.title ?? undefined} className="flex flex-col gap-1">
+            {group.title ? <GroupHeading>{group.title}</GroupHeading> : null}
+            {rows}
+          </div>
+        )
+      })}
       <UnusedValues ids={ids} name={name} keys={unused} overrides={primary} />
     </>
   )

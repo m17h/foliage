@@ -10,7 +10,7 @@ import { classifyImporter, isEnginePackage, isInside, packageName } from './reso
 const repo = resolve(import.meta.dirname, '../../..')
 const temps: string[] = []
 function dir(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), 'age-build-'))
+  const root = mkdtempSync(join(tmpdir(), 'foliage-build-'))
   temps.push(root)
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(root, path, '..'), { recursive: true })
@@ -60,7 +60,7 @@ describe('resolution rules', () => {
     expect(classifyImporter('/p/behaviors/a.ts', 'file', ctx)).toBe('project')
     expect(classifyImporter('/e/runtime/boot.ts', 'file', ctx)).toBe('engine')
     expect(classifyImporter('/e/node_modules/three/build/three.module.js', 'file', ctx)).toBe('engine')
-    expect(classifyImporter('entry', 'age', ctx)).toBe('project')
+    expect(classifyImporter('entry', 'foliage', ctx)).toBe('project')
     expect(classifyImporter('/elsewhere/x.ts', 'file', ctx)).toBe('other')
     expect(isInside('/p', '/p')).toBe(true)
     expect(isInside('/p', '/p2/x')).toBe(false)
@@ -70,7 +70,7 @@ describe('resolution rules', () => {
 
 describe('esbuild runner', () => {
   it('builds a project without behaviors or entry (it just renders the scene)', async () => {
-    const { result } = await build({ 'agentic.project.json': '{}' })
+    const { result } = await build({ 'foliage.project.json': '{}' })
     expect(result.ok).toBe(true)
     expect(result.behaviorFiles).toEqual([])
     expect(result.js).toContain('booted')
@@ -160,7 +160,7 @@ describe('change filter', () => {
     expect(isCodeChange(change('assets/data.json'), inputs)).toBe(false)
     expect(isCodeChange(change('types/env.d.ts'), inputs)).toBe(false)
     expect(isCodeChange(change('.claude/hooks/x.js'), inputs)).toBe(false)
-    expect(isCodeChange(change('.agentic/ENGINE_GUIDE.md'), inputs)).toBe(false)
+    expect(isCodeChange(change('.foliage/ENGINE_GUIDE.md'), inputs)).toBe(false)
     expect(isCodeChange(change('behaviors/sub', 'added', true), inputs)).toBe(true)
     expect(isCodeChange(change('data', 'removed', true), inputs)).toBe(true)
     expect(isCodeChange(change('assets', 'removed', true), inputs)).toBe(false)

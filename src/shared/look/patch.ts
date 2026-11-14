@@ -1,0 +1,72 @@
+/**
+ * One change to a scene's look, as the agent's `set_environment` and scripted
+ * edits send it: a mood first (all of sky, sun, fog and grade), then fields
+ * merged over it, then the time of day (which turns the sun). Pure; the
+ * caller commits the result as one undo step.
+ */
+import { z } from 'zod'
+import { EnvironmentSchema, type SceneDoc } from '../scene'
+import { applyMood, clearMood, MOODS, setTimeOfDay } from './moods'
+import { FogSchema, LookSchema, QUALITY_LEVELS, SkySchema } from './schema'
+
+export const MOOD_IDS = MOODS.map((m) => m.id)
+
+export interface EnvironmentPatch {
+  background?: string
+  ambientColor?: string
+  ambientIntensity?: number
+  /** A mood id, or "none" for the plain look (no sky, fog or post-processing). */
+  mood?: string
+  /** Hour 0-24: turns the sun light. */
+  timeOfDay?: number
+  /** Fields merged into the sky / fog / look; null removes that part. */
+  sky?: Record<string, unknown> | null
+  fog?: Record<string, unknown> | null
+  look?: Record<string, unknown> | null
+  quality?: (typeof QUALITY_LEVELS)[number] | null
+}
+
+function describeFields(schema: z.ZodObject): string {
+  return Object.keys(schema.shape).join(', ')
+}
+
+function mergePart<S extends z.ZodObject>(name: string, schema: S, current: unknown, patch: Record<string, unknown>): z.infer<S> {
+  const unknown = Object.keys(patch).filter((key) => !(key in schema.shape))
+  if (unknown.length) throw new Error(`${name}: unknown field${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')}. Allowed: ${describeFields(schema)}.`)
+  const parsed = schema.safeParse({ ...((current as object | undefined) ?? {}), ...patch })
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!
+    throw new Error(`${name}.${issue.path.join('.')}: ${issue.message}`)
+  }
+  return parsed.data
+}
+
+/** Applies a patch. Throws a readable error (what is wrong and what is allowed) on a bad field. */
+export function patchEnvironment(doc: SceneDoc, patch: EnvironmentPatch): SceneDoc {
+  let next = doc
+  if (patch.mood !== undefined) {
+    if (patch.mood === 'none') next = clearMood(next)
+    else if (!MOOD_IDS.includes(patch.mood)) throw new Error(`Unknown mood "${patch.mood}". Moods: ${MOOD_IDS.join(', ')}, or "none".`)
+    else next = applyMood(next, patch.mood)
+  }
+  const env = { ...next.environment }
+  if (patch.background !== undefined) env.background = patch.background
+  if (patch.ambientColor !== undefined) env.ambientColor = patch.ambientColor
+  if (patch.ambientIntensity !== undefined) env.ambientIntensity = patch.ambientIntensity
+  if (patch.sky === null) delete env.sky
+  else if (patch.sky) env.sky = mergePart('sky', SkySchema, env.sky, patch.sky)
+  if (patch.fog === null) delete env.fog
+  else if (patch.fog) env.fog = mergePart('fog', FogSchema, env.fog, patch.fog)
+  if (patch.look === null) delete env.look
+  else if (patch.look) env.look = mergePart('look', LookSchema, env.look, patch.look)
+  if (patch.quality === null) delete env.quality
+  else if (patch.quality !== undefined) env.quality = patch.quality
+  const parsed = EnvironmentSchema.safeParse(env)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!
+    throw new Error(`${issue.path.join('.') || 'environment'}: ${issue.message}`)
+  }
+  next = { ...next, environment: parsed.data }
+  if (patch.timeOfDay !== undefined) next = setTimeOfDay(next, patch.timeOfDay)
+  return next
+}

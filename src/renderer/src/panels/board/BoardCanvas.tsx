@@ -694,7 +694,7 @@ export function BoardCanvas({ path, doc, readOnly }: BoardCanvasProps) {
       if (readOnly || isTypingTarget(event.target)) return
       event.preventDefault()
       const point = pointerRef.current ?? handle.center()
-      const clip = event.clipboardData?.getData('web application/x-agentic-board') || undefined
+      const clip = event.clipboardData?.getData('web application/x-foliage-board') || undefined
       const text = event.clipboardData?.getData('text/plain') ?? ''
       if (clip || text) pasteData(point, clip, text)
       else void pasteAt(point)
@@ -992,7 +992,7 @@ export function BoardCanvas({ path, doc, readOnly }: BoardCanvasProps) {
 }
 
 function selectDoc(path: string): BoardDoc {
-  return boardsStore.getState().files[path]?.doc ?? { format: 'agentic.board', version: 1, title: '', cards: [], arrows: [], sections: [], layout: { direction: 'right', cards: {} } }
+  return boardsStore.getState().files[path]?.doc ?? { format: 'foliage.board', version: 1, title: '', cards: [], arrows: [], sections: [], layout: { direction: 'right', cards: {} } }
 }
 
 // --- pieces -------------------------------------------------------------------------------------------------

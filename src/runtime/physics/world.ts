@@ -434,7 +434,75 @@ export class PhysicsWorld implements Physics {
     this.byCollider.set(raw.handle, body)
   }
 
+  /**
+   * A static body for an entity whose colliders are added one by one with
+   * `addShape` (terrains: heightfield tiles, tree trunks and rocks). Raycasts
+   * and collisions report the entity like any other.
+   */
+  attachStatic(entity: PhysicsEntity): BodyImpl {
+    entity.object3D.updateWorldMatrix(true, false)
+    entity.object3D.matrixWorld.decompose(_pos, _quat, _scale)
+    const raw = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(_pos.x, _pos.y, _pos.z))
+    const body = new BodyImpl(this, entity, raw, BodyComponentSchema.parse({ kind: 'static' }))
+    body.syncedPosition.copy(entity.object3D.position)
+    body.syncedQuaternion.copy(entity.object3D.quaternion)
+    body.syncedWorldPosition.copy(_pos)
+    // Only the position is followed (shapes are axis-aligned): never resync rotation or scale.
+    body.syncedWorldQuaternion.set(0, 0, 0, 1)
+    body.syncedScale.copy(_scale)
+    this.bodies.add(body)
+    this.customShapes.add(body)
+    if (!entity.active) this.setEnabled(body, false)
+    return body
+  }
+
+  /** Bodies made by `attachStatic`: their shapes are never rebuilt from components. */
+  private readonly customShapes = new Set<BodyImpl>()
+
+  /** Adds a collider to a body (in the body's space). */
+  addShape(body: BodyImpl, desc: RAPIER.ColliderDesc): RAPIER.Collider {
+    desc.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS).setActiveCollisionTypes(COLLISION_TYPES)
+    const raw = this.world.createCollider(desc, body.raw)
+    this.byCollider.set(raw.handle, body)
+    return raw
+  }
+
+  removeShape(collider: RAPIER.Collider): void {
+    this.byCollider.delete(collider.handle)
+    this.world.removeCollider(collider, false)
+  }
+
+  /** Wakes every dynamic body (the ground under resting ones changed). */
+  wakeAll(): void {
+    for (const body of this.bodies) if (body.raw.isDynamic()) body.raw.wakeUp()
+  }
+
+  /**
+   * Ground rose under bodies (a terrain edit while playing): moving bodies
+   * inside `area` (world x/z) whose bottom is now below `groundAt` stand on it
+   * instead of staying buried.
+   */
+  liftOnto(area: { minX: number; minZ: number; maxX: number; maxZ: number }, groundAt: (x: number, z: number) => number | null): void {
+    for (const body of this.bodies) {
+      const raw = body.raw
+      if (raw.isFixed() || this.customShapes.has(body)) continue
+      const p = raw.translation()
+      if (p.x < area.minX || p.x > area.maxX || p.z < area.minZ || p.z > area.maxZ) continue
+      const ground = groundAt(p.x, p.z)
+      if (ground === null) continue
+      let below = 0.5
+      const c = raw.numColliders() ? raw.collider(0) : null
+      const shape = c?.shape as { type?: number; radius?: number; halfHeight?: number; halfExtents?: { y: number } } | undefined
+      if (shape?.type === RAPIER.ShapeType.Ball) below = shape.radius!
+      else if (shape?.type === RAPIER.ShapeType.Capsule) below = shape.halfHeight! + shape.radius!
+      else if (shape?.type === RAPIER.ShapeType.Cuboid) below = shape.halfExtents!.y
+      if (p.y - below >= ground - 0.02) continue
+      raw.setTranslation({ x: p.x, y: ground + below + 0.02, z: p.z }, true)
+    }
+  }
+
   detach(body: BodyImpl): void {
+    if (this.customShapes.delete(body)) for (const [handle, owner] of this.byCollider) if (owner === body) this.byCollider.delete(handle)
     if (!this.bodies.delete(body)) return
     if (body.character) {
       this.world.removeCharacterController(body.character.raw)
@@ -462,6 +530,7 @@ export class PhysicsWorld implements Physics {
     const object = body.entity.object3D
     object.matrixWorld.decompose(_pos, _quat, _scale)
     if (this.planar) _pos.z = 0
+    if (this.customShapes.has(body)) _quat.set(0, 0, 0, 1)
     if (body.kind === 'kinematic') {
       body.raw.setTranslation(_pos, true)
       body.raw.setRotation(_quat, true)
@@ -587,6 +656,7 @@ export class PhysicsWorld implements Physics {
       } else {
         object.matrixWorld.decompose(_pos, _quat, _scale)
         if (this.planar) _pos.z = 0
+        if (this.customShapes.has(body)) _quat.set(0, 0, 0, 1)
         if (!nearlyEqualVec(_scale, body.syncedScale)) this.rescale(body, _scale)
         if (_pos.equals(body.syncedWorldPosition) && _quat.equals(body.syncedWorldQuaternion)) continue
         if (body.kind === 'kinematic') {

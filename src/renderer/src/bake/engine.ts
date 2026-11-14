@@ -405,7 +405,7 @@ export class BakeEngine {
       const kind = actionKind(clip.name)
       const source = findClip(base.clips, c.clip)
       const travel = source && (kind === 'walk' || kind === 'run') ? rootTravel(source, base.roots) : 0
-      // In-place cycles (most libraries, age.walk): the planted foot sweeps back at ground speed.
+      // In-place cycles (most libraries, foliage.walk): the planted foot sweeps back at ground speed.
       const groundSpeed = travel > 0 && clip.duration > 0 ? travel / clip.duration : kind === 'walk' || kind === 'run' ? plantedFootSpeed(template, clip, restHeight) : 0
       const speed = groundSpeed > 0 ? Math.round(groundSpeed * ppu * 10) / 10 : undefined
       plans.set(name, { clip: c.clip, plan: planFrames(motion, count, loop), speed, kind })

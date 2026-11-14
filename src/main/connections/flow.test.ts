@@ -67,8 +67,8 @@ function scriptedQuery() {
 
 beforeAll(async () => {
   fake = await startFakePixelLab({ tokens: [TOKEN], pollsUntilReady: 1 })
-  userData = await mkdtemp(join(tmpdir(), 'age-conn-user-'))
-  project = await mkdtemp(join(tmpdir(), 'age-conn-project-'))
+  userData = await mkdtemp(join(tmpdir(), 'foliage-conn-user-'))
+  project = await mkdtemp(join(tmpdir(), 'foliage-conn-project-'))
   setCurrentProject({ path: project, name: 'Flow', manifest: {} as never })
 })
 afterAll(async () => {
@@ -111,7 +111,7 @@ describe('PixelLab end to end (local fake)', () => {
   })
 
   it('refuses to connect when secure storage is unavailable', async () => {
-    const locked = new ConnectionsService({ store: new TokenStore(await mkdtemp(join(tmpdir(), 'age-conn-locked-')), fakeCipher({ available: false }), 'darwin'), adapters: [], emit: () => undefined })
+    const locked = new ConnectionsService({ store: new TokenStore(await mkdtemp(join(tmpdir(), 'foliage-conn-locked-')), fakeCipher({ available: false }), 'darwin'), adapters: [], emit: () => undefined })
     expect((await locked.state()).secureStorage).toBe(false)
     expect(await locked.setToken('pixellab', TOKEN)).toMatchObject({ ok: false, error: expect.stringContaining('secure storage') })
   })

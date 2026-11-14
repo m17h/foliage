@@ -20,9 +20,10 @@
  * project, so `{ "model": "hero.glb" }` is a complete recipe.
  */
 import { z } from 'zod'
+import { formatField } from '../naming'
 
 export const BAKE_FILE_SUFFIX = '.bake.json'
-export const BAKE_FORMAT = 'agentic.bake'
+export const BAKE_FORMAT = 'foliage.bake'
 export const BAKE_VERSION = 1
 
 export const BAKE_VIEWS = ['side', 'topdown', 'isometric', 'overhead'] as const
@@ -84,7 +85,7 @@ export const BakeColorSchema = z.strictObject({
 export type BakeColor = z.infer<typeof BakeColorSchema>
 
 export const BakeRecipeSchema = z.strictObject({
-  format: z.literal(BAKE_FORMAT).default(BAKE_FORMAT),
+  format: formatField(BAKE_FORMAT),
   version: z.literal(BAKE_VERSION).default(BAKE_VERSION),
   /** The model, relative to this file's folder (or project-relative when it starts with "/"). */
   model: z.string().min(1).max(400),

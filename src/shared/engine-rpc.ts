@@ -6,12 +6,15 @@
  * agent does to the scene appears instantly and can be undone.
  */
 import type { BehaviorInfo } from './behavior'
+import type { EnvironmentPatch } from './look/patch'
 import type { BoardRpcMethods } from './board-rpc'
 import type { PixelCraftRpcMethods, PixelRpcMethods } from './pixel/rpc'
 import type { RigRpcMethods } from './rig/rpc'
 import type { BlenderRpcMethods } from './blender'
 import type { ModelRpcMethods } from './model-rpc'
 import type { BakeRpcMethods } from './bake/rpc'
+import type { TerrainRpcMethods } from './terrain/rpc'
+import type { CharacterRpcMethods } from './animator/rpc'
 import type { BuildMessage, ErrorOrigin, GameSnapshot, GameStats, LogLevel, PlayStatus } from './play'
 import type { EntityPatch, EntityPreset } from './scene-ops'
 import type { Entity, Environment, Transform } from './scene'
@@ -97,7 +100,7 @@ export interface EngineCapture {
 }
 
 /** Board methods are declared in `board-rpc.ts`. */
-export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, PixelCraftRpcMethods, RigRpcMethods, BlenderRpcMethods, ModelRpcMethods, BakeRpcMethods {
+export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, PixelCraftRpcMethods, RigRpcMethods, BlenderRpcMethods, ModelRpcMethods, BakeRpcMethods, CharacterRpcMethods, TerrainRpcMethods {
   /** Overview of the open scene. */
   'scene.describe': {
     params: Record<string, never>
@@ -135,8 +138,9 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     result: { deleted: string[] }
   }
   'scene.setEnvironment': {
-    params: { environment: Partial<Environment> }
-    result: { environment: Environment }
+    /** Mood, environment fields, sky / fog / look parts (merged; null removes) and time of day: see look/patch.ts. */
+    params: { environment: EnvironmentPatch }
+    result: { environment: Environment; timeOfDay: number }
   }
   'editor.select': {
     params: { ids: string[]; focus?: boolean }

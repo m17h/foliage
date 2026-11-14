@@ -14,7 +14,13 @@ const PER_TOOL = 3_000
 /** A few tools may justify more; name them here with the reason. */
 const EXCEPTIONS: Record<string, string> = {}
 const EXCEPTION_LIMIT = 6_000
-const TOTAL = 60_000
+/**
+ * Raised from 60,000 for the 3D areas. Each area has an allotment so one
+ * cannot crowd out the others: terrain 4,500, 3D look (moods, materials)
+ * 2,500, character animator 3,000. Anything beyond that belongs in an
+ * engine_reference topic, not in a tool definition.
+ */
+const TOTAL = 70_000
 
 type Listed = { name: string; description?: string; inputSchema: unknown }
 

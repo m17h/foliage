@@ -186,15 +186,15 @@ export function ConnectionCard({ info, status, secure, secureProblem }: { info: 
 
             <div className="flex flex-col gap-2 border-t border-line pt-3">
               <SettingRow
-                label={`Let the agent use ${info.name}`}
-                hint={status.enabled ? 'The agent can offer it when you ask for art its own tools can’t easily make.' : `Paused: the agent doesn’t see ${info.name} at all.`}
+                label={`Let the AI use ${info.name}`}
+                hint={status.enabled ? 'The AI can offer it when you ask for art its own tools can’t easily make.' : `Paused: the AI doesn’t see ${info.name} at all.`}
                 checked={status.enabled}
                 onChange={(enabled) => void setOptions(info.id, { enabled })}
               />
               <SettingRow
                 label="Ask before using credits"
                 hint={status.askBeforeSpending
-                  ? 'Every request that spends credits waits for your OK, whatever the agent’s mode.'
+                  ? 'Every request that spends credits waits for your OK, whatever the AI’s mode.'
                   : '“Edit automatically” and “Full auto” can spend without asking. “Ask first” still asks.'}
                 checked={status.askBeforeSpending}
                 disabled={!status.enabled}
@@ -208,7 +208,7 @@ export function ConnectionCard({ info, status, secure, secureProblem }: { info: 
         open={confirmRemove}
         onOpenChange={setConfirmRemove}
         title={`Remove ${info.name}?`}
-        description={`The token is deleted from this computer and the agent stops using ${info.name}. Art already in your projects stays. Your ${info.name} account isn’t changed.`}
+        description={`The token is deleted from this computer and the AI stops using ${info.name}. Art already in your projects stays. Your ${info.name} account isn’t changed.`}
         confirmLabel="Remove"
         danger
         onConfirm={() => remove(info.id)}

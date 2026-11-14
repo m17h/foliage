@@ -47,7 +47,7 @@ function ConnectionsSection() {
       <div>
         <h2 className="text-sm font-semibold text-fg">Connections</h2>
         <p className="mt-1 text-sm text-fg-muted">
-          Optional things outside the engine that the agent can use for what its own tools don’t do. The engine works
+          Optional things outside the engine that the AI can use for what its own tools don’t do. The engine works
           fully without them.
         </p>
       </div>
@@ -69,7 +69,7 @@ function ConnectionsSection() {
         <p className="flex items-start gap-1.5 text-xs text-fg-subtle">
           <Icon icon={ShieldCheck} size={13} className="mt-px shrink-0" />
           <span>
-            Tokens are saved for you on this computer, encrypted by your system, and never in your projects. The agent
+            Tokens are saved for you on this computer, encrypted by your system, and never in your projects. The AI
             never sees them.
           </span>
         </p>
@@ -100,6 +100,8 @@ export function SettingsDialog() {
         }}
       >
         <div className="flex min-h-0 flex-1 border-t border-line">
+          {/* The list of sections appears once there is more than one. */}
+          {SECTIONS.length > 1 ? (
           <nav aria-label="Settings sections" className="w-40 shrink-0 border-r border-line bg-panel/50 p-2">
             {SECTIONS.map((item) => (
               <button
@@ -117,6 +119,7 @@ export function SettingsDialog() {
               </button>
             ))}
           </nav>
+          ) : null}
           <div className="min-w-0 flex-1 overflow-y-auto px-5 py-4" data-settings-section={section}>
             {section === 'connections' ? <ConnectionsSection /> : null}
           </div>

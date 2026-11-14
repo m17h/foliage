@@ -8,7 +8,7 @@ import { usePlayStore } from '@/store/play'
 import { LEVEL_BUCKETS, countUnreadErrors } from './console-model'
 import type { LevelBucket } from './console-model'
 
-const LEVELS_KEY = 'age.console.levels.v1'
+const LEVELS_KEY = 'foliage.console.levels.v1'
 
 function loadLevels(): ReadonlySet<LevelBucket> {
   try {

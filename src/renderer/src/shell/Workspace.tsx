@@ -213,7 +213,7 @@ function CenterColumn({ bottom }: { bottom: boolean }) {
   })
   return (
     <Group
-      id="age-dock-center"
+      id="foliage-dock-center"
       orientation="vertical"
       groupRef={axis.groupRef as RefObject<GroupImperativeHandle | null>}
       elementRef={axis.elementRef}
@@ -251,7 +251,7 @@ export function Workspace() {
   return (
     <div ref={rootRef} className="relative min-h-0 flex-1">
       <Group
-        id="age-dock"
+        id="foliage-dock"
         orientation="horizontal"
         groupRef={axis.groupRef as RefObject<GroupImperativeHandle | null>}
         elementRef={axis.elementRef}
@@ -260,7 +260,7 @@ export function Workspace() {
         className="h-full w-full"
       >
         {panels.hierarchy ? (
-          <SidePanel id="hierarchy" name="Hierarchy" inert={covered}>
+          <SidePanel id="hierarchy" name="Objects" inert={covered}>
             <HierarchyPanel />
           </SidePanel>
         ) : null}
@@ -278,7 +278,7 @@ export function Workspace() {
         ) : null}
         {panels.agent ? <DockSeparator orientation="horizontal" resets="agent" /> : null}
         {panels.agent ? (
-          <SidePanel id="agent" name="Agent">
+          <SidePanel id="agent" name="AI">
             <AgentPanel />
           </SidePanel>
         ) : null}

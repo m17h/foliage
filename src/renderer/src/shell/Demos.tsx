@@ -141,7 +141,7 @@ export function DemoSubmenu() {
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger icon={Gamepad2} disabled={busy}>
-        Open Demo
+        Open demo
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="max-w-96">
         {DEMOS.map((demo) => (

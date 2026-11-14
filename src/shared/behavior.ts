@@ -39,7 +39,24 @@ export const ParamSpecSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('color'), default: hex, ...common }),
   z.object({ type: z.literal('vec3'), default: Vec3Schema, ...common }),
   /** Reference to another entity in the scene, stored as its id. */
-  z.object({ type: z.literal('entity'), default: z.string().nullable(), ...common }),
+  z.object({
+    type: z.literal('entity'),
+    default: z.string().nullable(),
+    /**
+     * What an empty value means when the behavior finds the entity itself:
+     * the first entity with one of these behaviors, else with this tag, else
+     * with this component. The editor shows it as "Automatic" with that
+     * entity's name. Omitted: empty means none.
+     */
+    auto: z
+      .object({
+        behaviors: z.array(z.string().max(80)).max(8).optional(),
+        tag: z.string().max(60).optional(),
+        component: z.enum(['camera', 'light', 'model', 'sprite', 'mesh', 'body', 'collider']).optional(),
+      })
+      .optional(),
+    ...common,
+  }),
   /** A keyboard key or mouse button, stored as a `KeyboardEvent.code` ("Space", "KeyE") or "Mouse0".."Mouse2". Prefer `action`. */
   z.object({ type: z.literal('key'), default: z.string(), ...common }),
   /** One of the project's input actions (see controls.ts), stored as its id, e.g. "jump". */
@@ -70,6 +87,17 @@ export const BehaviorInfoSchema = z.object({
   params: z.record(z.string().min(1).max(60), ParamSpecSchema).default({}),
   /** Project-relative path of the file that defines it. */
   source: z.string().default(''),
+  /**
+   * Built-in parts the behavior needs on its entity (e.g. `collider: {}` or
+   * `body: { kind: 'kinematic' }`). Adding the behavior in the editor adds the
+   * missing ones with these settings, in the same undo step.
+   */
+  needs: z
+    .object({
+      body: z.record(z.string(), z.unknown()).optional(),
+      collider: z.record(z.string(), z.unknown()).optional(),
+    })
+    .default({}),
 })
 export type BehaviorInfo = z.infer<typeof BehaviorInfoSchema>
 
@@ -113,4 +141,35 @@ export function resolveParams(info: BehaviorInfo, stored: Record<string, unknown
   const out: Record<string, unknown> = {}
   for (const [key, spec] of Object.entries(info.params)) out[key] = resolveParam(spec, stored?.[key])
   return out
+}
+
+/** Entity parameter rule for an empty value (see `auto` on entity params). */
+export type EntityAuto = NonNullable<Extract<ParamSpec, { type: 'entity' }>['auto']>
+
+/**
+ * The entity an empty entity parameter stands for, as its behavior finds it
+ * when the game runs: first with one of `auto.behaviors` (in that order),
+ * then with `auto.tag`, then with `auto.component`. The asking entity itself
+ * is never the answer. Null when nothing matches (or there is no rule).
+ */
+export function resolveAutoEntity<E extends { id: string; components: Record<string, unknown> }>(
+  auto: EntityAuto | undefined,
+  entities: readonly E[],
+  self?: string,
+): E | null {
+  if (!auto) return null
+  const others = entities.filter((e) => e.id !== self)
+  for (const name of auto.behaviors ?? []) {
+    const hit = others.find((e) => !!(e.components.behaviors as Record<string, unknown> | undefined)?.[name])
+    if (hit) return hit
+  }
+  if (auto.tag) {
+    const hit = others.find((e) => Array.isArray(e.components.tags) && (e.components.tags as unknown[]).includes(auto.tag))
+    if (hit) return hit
+  }
+  if (auto.component) {
+    const hit = others.find((e) => !!e.components[auto.component!])
+    if (hit) return hit
+  }
+  return null
 }

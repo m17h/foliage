@@ -49,6 +49,7 @@ const SnapshotEntitySchema = z.object({
   rotation: vec3,
   velocity: vec3.optional(),
   behaviors: z.array(capped(80)).max(64),
+  animator: z.object({ state: capped(40), action: capped(80), clips: z.array(capped(200)).max(8) }).optional(),
 })
 
 const SnapshotSchema = z.object({

@@ -2,7 +2,7 @@
 /**
  * Builds the app into an isolated output folder, launches it, saves a
  * screenshot of the window and exits. The build includes the renderer's
- * automation hooks (window.__age: the stores, and others; see
+ * automation hooks (window.__foliage: the stores, and others; see
  * src/renderer/src/lib/dev-hooks.ts). Safe to run from several terminals at
  * once as long as each run uses its own --name.
  *
@@ -19,7 +19,7 @@
  *                      when the folder does not exist yet
  *   --demo <id>        with --project: create the project as a copy of this demo
  *                      (ring-runner, lantern-hollow) when the folder does not exist yet
- *   --projects <dir>   folder the app uses instead of Documents/Agentic Projects for new
+ *   --projects <dir>   folder the app uses instead of Documents/Foliage Projects for new
  *                      projects and demo copies (default .shots/user-data/<id>/projects)
  *   --delay <ms>       wait after load before capturing (default 2500)
  *   --size <WxH>       window content size (default 1600x980)
@@ -64,8 +64,8 @@ mkdirSync(shotsDir, { recursive: true })
 
 if (!flag('no-build')) {
   const cli = join(root, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js')
-  // With the renderer's automation hooks (window.__age...), which normal production builds leave out.
-  await run(process.execPath, [cli, 'build', '--outDir', outDir, '--logLevel', 'warn'], { VITE_AGE_DEV_HOOKS: '1' })
+  // With the renderer's automation hooks (window.__foliage...), which normal production builds leave out.
+  await run(process.execPath, [cli, 'build', '--outDir', outDir, '--logLevel', 'warn'], { VITE_FOLIAGE_DEV_HOOKS: '1' })
 }
 
 let project = option('project', '')
@@ -77,17 +77,17 @@ rmSync(shotPath, { force: true })
 rmSync(shotPath.replace(/.png$/, '.json'), { force: true })
 
 const env = {
-  AGE_SHOT: shotPath,
-  AGE_SHOT_DELAY: option('delay', '2500'),
-  AGE_SHOT_SIZE: option('size', '1600x980'),
-  AGE_USER_DATA: userData,
-  AGE_EVAL: option('eval', ''),
-  AGE_OPEN_PROJECT: project ? resolve(project) : '',
-  AGE_CREATE_SAMPLE: (flag('sample') || option('template', '') || option('demo', '')) && !existsSync(join(project, 'agentic.project.json')) ? '1' : '',
-  AGE_TEMPLATE: option('template', ''),
-  AGE_DEMO: option('demo', ''),
+  FOLIAGE_SHOT: shotPath,
+  FOLIAGE_SHOT_DELAY: option('delay', '2500'),
+  FOLIAGE_SHOT_SIZE: option('size', '1600x980'),
+  FOLIAGE_USER_DATA: userData,
+  FOLIAGE_EVAL: option('eval', ''),
+  FOLIAGE_OPEN_PROJECT: project ? resolve(project) : '',
+  FOLIAGE_CREATE_SAMPLE: (flag('sample') || option('template', '') || option('demo', '')) && !['foliage.project.json', 'agentic.project.json'].some((name) => existsSync(join(project, name))) ? '1' : '',
+  FOLIAGE_TEMPLATE: option('template', ''),
+  FOLIAGE_DEMO: option('demo', ''),
   // Never let automated runs write into the real Documents folder.
-  AGE_DEFAULT_PARENT_DIR: resolve(option('projects', join(userData, 'projects'))),
+  FOLIAGE_DEFAULT_PARENT_DIR: resolve(option('projects', join(userData, 'projects'))),
 }
 
 await run(electron, [join(outDir, 'main', 'index.js')], env)

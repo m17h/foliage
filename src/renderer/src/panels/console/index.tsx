@@ -124,7 +124,7 @@ function OriginEntity({ id, name }: { id?: string; name?: string }) {
   return (
     <button
       type="button"
-      title="Select this entity"
+      title="Select this object"
       onClick={(event) => {
         event.stopPropagation()
         sceneStore.getState().select(id)

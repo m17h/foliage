@@ -22,6 +22,7 @@ import {
   LayoutPanelLeft,
   Pause,
   Play,
+  Search,
   Redo2,
   Settings,
   RotateCcw,
@@ -102,7 +103,7 @@ function RecentSubmenu() {
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger icon={Clock} disabled={items.length === 0}>
-        Open Recent
+        Open recent
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="max-w-96">
         {items.map((item) => (
@@ -132,7 +133,7 @@ function FileMenu({ editor }: { editor: boolean }) {
           <CommandItem id="file.import" icon={Import} />
           <CommandItem id="file.newPixelArt" icon={Brush} />
           <CommandItem id="file.newCharacter" icon={PersonStanding} />
-          <CommandItem id="file.reveal" inset label={`Reveal in ${fileManagerName(platform)}`} />
+          <CommandItem id="file.reveal" inset label={`Show in ${fileManagerName(platform)}`} />
           <DropdownMenuSeparator />
           <CommandItem id="file.closeProject" icon={FolderX} />
         </>
@@ -232,7 +233,7 @@ function ViewMenu() {
         onCheckedChange={setShowGrid}
         onSelect={(event) => event.preventDefault()}
       >
-        Show Grid
+        Show grid
       </DropdownMenuCheckboxItem>
       <DropdownMenuCheckboxItem
         checked={viewMode === '2d' ? snap2dEnabled : snapEnabled}
@@ -255,10 +256,10 @@ function ViewMenu() {
           2D
         </DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="perspective" disabled={playing}>
-          3D Perspective
+          3D perspective
         </DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="orthographic" disabled={playing}>
-          3D Orthographic
+          3D orthographic
         </DropdownMenuRadioItem>
       </DropdownMenuRadioGroup>
       <DropdownMenuSeparator />
@@ -283,7 +284,7 @@ function PlayMenu() {
       <CommandItem id="play.step" icon={StepForward} />
       <CommandItem id="play.restart" icon={RotateCw} />
       <DropdownMenuSeparator />
-      <CommandItem id="panel.console.show" icon={SquareTerminal} label="Show Console" />
+      <CommandItem id="panel.console.show" icon={SquareTerminal} label="Show console" />
       <CommandItem id="play.clearConsole" icon={Ban} disabled={!hasConsole} />
     </>
   )
@@ -293,15 +294,16 @@ function HelpMenu() {
   const dev = useAppInfo((s) => s.info?.dev ?? false)
   return (
     <>
+      <CommandItem id="help.palette" icon={Search} />
       <CommandItem id="help.shortcuts" icon={Keyboard} />
       {dev ? (
         <DropdownMenuItem icon={Box} onSelect={() => (window.location.hash = '#gallery')}>
-          Component Gallery
+          Component gallery
         </DropdownMenuItem>
       ) : null}
       <DropdownMenuSeparator />
       <DropdownMenuItem icon={Info} onSelect={() => shellStore.getState().setAboutOpen(true)}>
-        About Agentic Game Engine
+        About Foliage
       </DropdownMenuItem>
     </>
   )

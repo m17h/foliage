@@ -75,7 +75,7 @@ function linear(hex) {
 // --- glTF builder ----------------------------------------------------------------------
 
 class Gltf {
-  constructor(generator = 'Agentic Game Engine test models') {
+  constructor(generator = 'Foliage test models') {
     this.json = { asset: { version: '2.0', generator }, scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [] }
     this.chunks = []
     this.length = 0

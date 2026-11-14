@@ -11,6 +11,7 @@ import { classifyChanges, diffSnapshots, MANIFEST_PATH, readManifest, replaceabl
 import { runProcess, type SpawnFn } from './process'
 import { disposeRun, runBlender } from './run'
 import type { BlenderInstall } from '../../shared/blender'
+import { LEGACY } from '../../shared/naming'
 
 const install: BlenderInstall = { path: 'C:\\Blender\\blender.exe', version: '4.5.3 LTS', parts: [4, 5, 3], source: 'registry' }
 
@@ -51,9 +52,9 @@ async function report(config: any, patch: Record<string, unknown>) {
 let root: string
 let work: string
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'age-blender-project-'))
-  work = await mkdtemp(join(tmpdir(), 'age-blender-work-'))
-  await writeFile(join(root, 'agentic.project.json'), '{}')
+  root = await mkdtemp(join(tmpdir(), 'foliage-blender-project-'))
+  work = await mkdtemp(join(tmpdir(), 'foliage-blender-work-'))
+  await writeFile(join(root, 'foliage.project.json'), '{}')
 })
 afterEach(async () => {
   await rm(root, { recursive: true, force: true })
@@ -79,11 +80,11 @@ describe('output', () => {
     expect(scriptLog('', 'x'.repeat(10_000), 500).length).toBeLessThan(600)
   })
   it('names the script line and the call chain', () => {
-    const text = formatScriptError({ type: 'NameError', message: "name 'wod' is not defined", line: 3, code: 'age.box("a", material=wod)',
-      frames: [{ file: 'assets/models/a.blender.py', line: 7, func: 'build', code: 'part()' }, { file: 'assets/models/a.blender.py', line: 3, func: 'part', code: 'age.box("a", material=wod)' }] }, 'a.blender.py')
-    expect(text).toMatch(/^Line 3 of a\.blender\.py: NameError: name 'wod' is not defined\n {2}3 \| age\.box/)
+    const text = formatScriptError({ type: 'NameError', message: "name 'wod' is not defined", line: 3, code: 'foliage.box("a", material=wod)',
+      frames: [{ file: 'assets/models/a.blender.py', line: 7, func: 'build', code: 'part()' }, { file: 'assets/models/a.blender.py', line: 3, func: 'part', code: 'foliage.box("a", material=wod)' }] }, 'a.blender.py')
+    expect(text).toMatch(/^Line 3 of a\.blender\.py: NameError: name 'wod' is not defined\n {2}3 \| foliage\.box/)
     expect(text).toMatch(/a\.blender\.py line 7 in build: part\(\)/)
-    const syntax = formatScriptError({ type: 'SyntaxError', message: "'(' was never closed", line: 2, code: 'age.box((1, 2', column: 8, frames: [] }, 'a.blender.py')
+    const syntax = formatScriptError({ type: 'SyntaxError', message: "'(' was never closed", line: 2, code: 'foliage.box((1, 2', column: 8, frames: [] }, 'a.blender.py')
     expect(syntax).toContain('       ^')
   })
 })
@@ -101,6 +102,13 @@ describe('outputs and the replace-only-own-files rule', () => {
     // Someone edited the file since: no longer replaceable.
     await writeFile(join(root, 'assets/models/sword.glb'), 'edited by hand')
     expect(await replaceableOutputs(root, manifest, 'assets/models/sword.blender.py')).toEqual([])
+  })
+  it('reads the record of a project not yet migrated from before the rename to Foliage (.agentic/blender.json)', async () => {
+    await mkdir(join(root, LEGACY.projectDataDir), { recursive: true })
+    const record = { version: 1, scripts: { 'assets/models/old.blender.py': { outputs: { 'assets/models/old.glb': 'abc' }, at: 1 } } }
+    await writeFile(join(root, LEGACY.projectDataDir, 'blender.json'), JSON.stringify(record))
+    expect(await readManifest(root)).toEqual(record)
+    expect(MANIFEST_PATH).toBe('.foliage/blender.json')
   })
   it('sorts changes into produced, unexpected and removed', () => {
     const before = new Map([['a.glb', { size: 1, mtimeMs: 1 }], ['b.png', { size: 1, mtimeMs: 1 }], ['s.blender.py', { size: 1, mtimeMs: 1 }], ['gone.txt', { size: 1, mtimeMs: 1 }]])
@@ -143,21 +151,21 @@ describe('runBlender', () => {
   it('saves the script, runs it in the project, reports created then replaced files', async () => {
     const calls: { args: string[]; env: NodeJS.ProcessEnv; cwd: string }[] = []
     const spawnFn = fakeSpawn(async (config, child) => {
-      expect(config).toMatchObject({ scriptRel: 'assets/models/crate.blender.py', stem: 'crate', previews: true, protected: ['agentic.project.json', '.agentic', '.git'] })
+      expect(config).toMatchObject({ scriptRel: 'assets/models/crate.blender.py', stem: 'crate', previews: true, protected: ['foliage.project.json', LEGACY.manifestFile, '.foliage', LEGACY.projectDataDir, '.git'] })
       await mkdir(join(root, 'assets/models'), { recursive: true })
       await writeFile(join(root, 'assets/models/crate.glb'), `glb ${Math.random()}`)
       await report(config, { exports: [{ path: 'assets/models/crate.glb', file: join(root, 'assets/models/crate.glb') }], replaceable: config.replaceable })
       child.stdout.write(`${SCRIPT_START}\nbuilt\n${SCRIPT_END}\n`)
       child.exit(0)
     }, calls)
-    const first = await runBlender({ purpose: 'Make crate', scriptPath: 'assets/models/crate.blender.py', script: 'age.box()' }, deps(spawnFn))
+    const first = await runBlender({ purpose: 'Make crate', scriptPath: 'assets/models/crate.blender.py', script: 'foliage.box()' }, deps(spawnFn))
     expect(first).toMatchObject({ ok: true, summary: 'Made assets/models/crate.glb.', files: { created: ['assets/models/crate.glb'], replaced: [] }, log: 'built' })
-    expect(await readFile(join(root, 'assets/models/crate.blender.py'), 'utf8')).toBe('age.box()\n')
+    expect(await readFile(join(root, 'assets/models/crate.blender.py'), 'utf8')).toBe('foliage.box()\n')
     expect(calls[0]!.cwd).toBe(root)
     const manifest = JSON.parse(await readFile(join(root, MANIFEST_PATH), 'utf8'))
     expect(Object.keys(manifest.scripts['assets/models/crate.blender.py'].outputs)).toEqual(['assets/models/crate.glb'])
     // Re-run (edited file, no script): replaces its own model instead of making "crate 2.glb".
-    await writeFile(join(root, 'assets/models/crate.blender.py'), 'age.box(size=2)\n')
+    await writeFile(join(root, 'assets/models/crate.blender.py'), 'foliage.box(size=2)\n')
     const second = await runBlender({ purpose: 'Bigger', scriptPath: 'assets/models/crate.blender.py' }, deps(spawnFn))
     expect(second).toMatchObject({ ok: true, files: { created: [], replaced: ['assets/models/crate.glb'] }, summary: expect.stringMatching(/replacing the previous version/) })
     await disposeRun(second)

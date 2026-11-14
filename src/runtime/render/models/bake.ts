@@ -104,6 +104,12 @@ export interface BakeRequest {
   time?: number
   /** Remove horizontal root motion (as the game does by default). Default true. */
   inPlace?: boolean
+  /**
+   * Poses the copy yourself instead of `clip` / `time` (a blended pose from an
+   * animation stack): called with the copy's root in its rest pose. Bakes that
+   * don't set it are unchanged.
+   */
+  pose?: (instance: Object3D) => void
   view: BakeView
   /** Output size in pixels (buffers are `samples`× larger). */
   width: number
@@ -238,6 +244,8 @@ interface Prepared {
   materials: string[]
   partsKey: string
   parts: string[]
+  /** Rest transforms of every node, kept once a `pose` hook moved them (restored before the next bake). */
+  rest?: { object: Object3D; values: number[] }[]
 }
 
 const _v = new Vector3()
@@ -536,6 +544,16 @@ export class ModelBaker {
     const mixer = p.mixer
     mixer.stopAllAction()
     mixer.update(0)
+    if (p.rest) for (const { object, values } of p.rest) object.position.fromArray(values, 0), object.quaternion.fromArray(values, 3), object.scale.fromArray(values, 7)
+    if (request.pose) {
+      if (!p.rest) {
+        const rest: { object: Object3D; values: number[] }[] = []
+        p.instance.traverse((object) => rest.push({ object, values: [...object.position.toArray(), ...object.quaternion.toArray(), ...object.scale.toArray()] }))
+        p.rest = rest
+      }
+      request.pose(p.instance)
+      return 0
+    }
     const name = request.clip ?? ''
     if (!name) return 0
     const clip = p.template.clip(name, request.inPlace ?? true)

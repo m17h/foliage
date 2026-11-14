@@ -98,13 +98,13 @@ export const BUILTIN_META: Record<
   BuiltinComponentKey,
   { title: string; noun: string; icon: LucideIcon; group: 'Looks' | 'Physics'; description: string }
 > = {
-  mesh: { title: 'Mesh', noun: 'mesh', icon: Box, group: 'Looks', description: 'A visible 3D shape' },
+  mesh: { title: 'Shape', noun: 'shape', icon: Box, group: 'Looks', description: 'A visible 3D shape (a mesh)' },
   sprite: { title: 'Sprite', noun: 'sprite', icon: Image, group: 'Looks', description: 'A flat image or animation' },
   model: { title: 'Model', noun: 'model', icon: Cuboid, group: 'Looks', description: 'A 3D model from a file, with its animations' },
   light: { title: 'Light', noun: 'light', icon: Lightbulb, group: 'Looks', description: 'Lights up the scene' },
   camera: { title: 'Camera', noun: 'camera', icon: Video, group: 'Looks', description: 'What the player sees through' },
-  body: { title: 'Physics Body', noun: 'physics body', icon: Weight, group: 'Physics', description: 'Falls, collides and can be pushed' },
-  collider: { title: 'Collider', noun: 'collider', icon: BoxSelect, group: 'Physics', description: 'The shape other things bump into' },
+  body: { title: 'Physics', noun: 'physics', icon: Weight, group: 'Physics', description: 'Falls, collides and can be pushed (a physics body)' },
+  collider: { title: 'Collision', noun: 'collision', icon: BoxSelect, group: 'Physics', description: 'The shape other things bump into. Also called a collider.' },
 }
 
 export function builtinDefaults(key: BuiltinComponentKey): Components[BuiltinComponentKey] {
@@ -123,6 +123,12 @@ export function sanitize(key: BuiltinComponentKey, value: Record<string, unknown
   }
   const parsed = SCHEMAS[key].safeParse(out)
   return parsed.success ? out : null
+}
+
+/** Some selected component has one of these fields away from its default: its More shows open. */
+export function changed(key: BuiltinComponentKey, comps: readonly object[], fields: readonly string[]): boolean {
+  const defaults = builtinDefaults(key) as unknown as Record<string, unknown>
+  return comps.some((c) => fields.some((f) => JSON.stringify((c as Record<string, unknown>)[f]) !== JSON.stringify(defaults[f])))
 }
 
 export function setField<K extends BuiltinComponentKey, F extends string, V>(key: K, field: F): Apply<V> {
@@ -155,7 +161,7 @@ export function ComponentSectionShell({
     )
   return (
     <Section
-      title={meta.title}
+      title={<span title={meta.description}>{meta.title}</span>}
       icon={meta.icon}
       storageKey={`inspector.${componentKey}`}
       actions={
@@ -169,7 +175,7 @@ export function ComponentSectionShell({
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem icon={Trash} danger onSelect={remove}>
-              Remove component
+              Remove {meta.noun}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

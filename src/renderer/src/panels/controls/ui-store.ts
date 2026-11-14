@@ -6,7 +6,7 @@
 import { create } from 'zustand'
 import { GAMEPAD_LAYOUTS, type GamepadLayout } from '@shared/controls'
 
-const LAYOUT_KEY = 'age.controls.previewLayout'
+const LAYOUT_KEY = 'foliage.controls.previewLayout'
 
 function storedLayout(): GamepadLayout {
   try {

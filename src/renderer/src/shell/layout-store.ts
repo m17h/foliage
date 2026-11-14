@@ -8,9 +8,10 @@
  * column (viewport) always takes the remaining space.
  *
  * localStorage keys:
- *   age.shell.layout.v1   { sizes: { hierarchy, inspector, agent, bottom } }
- *   age.shell.panels.v1   { hierarchy, inspector, bottom, agent } (booleans)
- *   age.shell.bottomTab.v1  "assets" | "console"
+ *   foliage.shell.layout.v1   { sizes: { hierarchy, inspector, agent, bottom } }
+ *   foliage.shell.panels.v1   { hierarchy, inspector, bottom, agent } (booleans)
+ *   foliage.shell.bottomTab.v1  "assets" | "console"
+ * (Keys saved under the product's old name are copied over by lib/storage-migration.ts.)
  */
 import { create } from 'zustand'
 import { BOTTOM_TABS, PANEL_IDS, editorStore, type BottomTab, type PanelId } from '@/store/editor'
@@ -36,9 +37,9 @@ export const DOCK_SPECS: Record<DockPanelId, DockSpec> = {
 export const VIEWPORT_MIN_WIDTH = 320
 export const VIEWPORT_MIN_HEIGHT = 200
 
-const LAYOUT_KEY = 'age.shell.layout.v1'
-const PANELS_KEY = 'age.shell.panels.v1'
-const BOTTOM_TAB_KEY = 'age.shell.bottomTab.v1'
+const LAYOUT_KEY = 'foliage.shell.layout.v1'
+const PANELS_KEY = 'foliage.shell.panels.v1'
+const BOTTOM_TAB_KEY = 'foliage.shell.bottomTab.v1'
 
 type Sizes = Record<DockPanelId, number>
 
@@ -114,15 +115,15 @@ export const layoutStore = useLayoutStore
 
 /**
  * Dev automation (`scripts/shot.mjs --eval`): sets panel sizes in pixels and
- * re-applies them, e.g. `window.__ageLayout({ inspector: 240, bottom: 120 })`.
+ * re-applies them, e.g. `window.__foliageLayout({ inspector: 240, bottom: 120 })`.
  */
 declare global {
   interface Window {
-    __ageLayout?: (sizes: Partial<Record<DockPanelId, number>>) => void
+    __foliageLayout?: (sizes: Partial<Record<DockPanelId, number>>) => void
   }
 }
 if (DEV_HOOKS && typeof window !== 'undefined') {
-  window.__ageLayout = (sizes) => {
+  window.__foliageLayout = (sizes) => {
     layoutStore.getState().setSizes(sizes)
     layoutStore.setState((state) => ({ revision: state.revision + 1 }))
   }

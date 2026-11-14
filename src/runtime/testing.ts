@@ -6,6 +6,7 @@ import { PerspectiveCamera } from 'three'
 import { validateScene, type SceneDoc } from '@shared/scene'
 import type { Game } from './api'
 import { buildRegistry } from './behaviors'
+import { BUILTIN_MODULES } from './builtin'
 import { GameClock } from './clock'
 import { runFrame } from './frame'
 import { InputState } from './input'
@@ -15,6 +16,7 @@ import { SpriteAssets, type SpriteAssetIO } from './render/sprites'
 import { ModelAssets, type ModelAssetIO } from './render/models'
 import { currentOwner, EventBus, Scope, setFallbackOwner, Timers } from './scope'
 import { SceneWorld } from './world'
+import { TerrainAssets } from './terrain/runtime'
 import type { ErrorOrigin } from '@shared/play'
 
 export interface TestGame {
@@ -44,6 +46,8 @@ export async function createTestGame(
     spriteIO?: SpriteAssetIO
     /** How model files are read (paths are project-relative). Default: every file is missing. */
     modelIO?: ModelAssetIO
+    /** Project files for terrains (terrain descriptions and tiles) by path. */
+    files?: ReadonlyMap<string, Uint8Array>
   } = {},
 ): Promise<TestGame> {
   await initPhysics()
@@ -70,7 +74,7 @@ export async function createTestGame(
     onProblems: (asset, problems) => warnings.push(`${asset.path}: ${problems.join('; ')}`),
   })
   const physics = new PhysicsWorld({ warn: (_e, message) => warnings.push(message), geometry: (shape) => primitives.get(shape) })
-  const registry = buildRegistry(modules)
+  const registry = buildRegistry([...modules, ...BUILTIN_MODULES])
   for (const problem of registry.problems) errors.push({ message: problem.message })
   const input = new InputState()
   const events = new EventBus()
@@ -85,6 +89,9 @@ export async function createTestGame(
     sceneMode: doc.mode,
     get camera() {
       return world.cameraEntities.find((e) => e.active)?.camera ?? fallbackCamera
+    },
+    get terrain() {
+      return world.firstTerrain()
     },
     addUI() {
       const element = { textContent: '', style: {} as Record<string, string>, removed: false }
@@ -110,6 +117,7 @@ export async function createTestGame(
     primitives,
     sprites,
     models,
+    terrains: new TerrainAssets({ url: (path) => path, read: async (path) => options.files?.get(path) ?? null, warn: (message) => warnings.push(message) }),
     game,
     report,
     warn: (message) => warnings.push(message),

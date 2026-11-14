@@ -343,7 +343,7 @@ describe('warnings', () => {
       })
     }
     expect(warnings).toHaveLength(6)
-    expect(warnings[0]).toMatch(/no input action named "jmup".*move, look, jump, sprint, interact, primary, secondary, pause/)
+    expect(warnings[0]).toMatch(/no input action named "jmup".*move, look, jump, sprint, interact, primary, secondary, crouch, dodge, pause/)
     expect(warnings[1]).toContain('"jump" is a button action; read it with input.down / input.pressed / input.released("jump")')
     expect(warnings[2]).toContain('"move" is a direction action; read it with input.direction("move")')
     expect(warnings[3]).toContain('Raw key codes start with a capital letter, like "Space"')

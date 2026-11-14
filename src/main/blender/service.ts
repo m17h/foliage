@@ -3,7 +3,9 @@
  *
  * - Settings live per user in the app's user-data folder (`blender.json`):
  *   the installation the user picked (if any), "Let the agent use Blender",
- *   "Use Blender without asking", and the last detection result.
+ *   "Ask before running Blender scripts" (off by default), and the last
+ *   detection result. Version 1 files had "allowWithoutAsking" (off by
+ *   default); it is not carried over, so every user starts without asking.
  * - The first status runs full detection (or trusts the cached result when the
  *   executable is unchanged: same size and modification time).
  * - Every use re-checks cheaply (does the file still look the same?); a run
@@ -23,14 +25,14 @@ export const BLENDER_SETTINGS_FILE = 'blender.json'
 const RESCAN_MISSING_MS = 30_000
 
 interface Settings {
-  version: 1
+  version: 2
   choice: string | null
   enabled: boolean
-  allowWithoutAsking: boolean
+  askBeforeRunning: boolean
   cache: (BlenderInstall & { size: number; mtimeMs: number; checkedAt: number }) | null
 }
 
-const DEFAULTS: Settings = { version: 1, choice: null, enabled: true, allowWithoutAsking: false, cache: null }
+const DEFAULTS: Settings = { version: 2, choice: null, enabled: true, askBeforeRunning: false, cache: null }
 
 export interface BlenderServiceDeps {
   system: DetectSystem
@@ -65,12 +67,13 @@ export class BlenderService {
   private async load(): Promise<Settings> {
     if (this.settings) return this.settings
     try {
-      const raw = JSON.parse(await readFile(join(this.deps.dir, BLENDER_SETTINGS_FILE), 'utf8')) as Partial<Settings>
+      const raw = JSON.parse(await readFile(join(this.deps.dir, BLENDER_SETTINGS_FILE), 'utf8')) as Partial<Omit<Settings, 'version'>> & { version?: number }
       this.settings = {
-        version: 1,
+        version: 2,
         choice: typeof raw.choice === 'string' && raw.choice ? raw.choice : null,
         enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
-        allowWithoutAsking: raw.allowWithoutAsking === true,
+        // Only a choice made with this setting counts (version 1's "allowWithoutAsking" is dropped).
+        askBeforeRunning: raw.version === 2 && raw.askBeforeRunning === true,
         cache: raw.cache && typeof raw.cache.path === 'string' && Array.isArray(raw.cache.parts) ? raw.cache : null,
       }
     } catch { this.settings = { ...DEFAULTS } }
@@ -97,7 +100,7 @@ export class BlenderService {
   }
 
   private base(settings: Settings): Omit<ProgramStatus, 'state' | 'install' | 'problem' | 'candidates' | 'checkedAt'> {
-    return { id: 'blender', choice: settings.choice, enabled: settings.enabled, allowWithoutAsking: settings.allowWithoutAsking }
+    return { id: 'blender', choice: settings.choice, enabled: settings.enabled, askBeforeRunning: settings.askBeforeRunning }
   }
 
   /** The status, detecting on first use (or trusting an unchanged cached result). */
@@ -211,7 +214,7 @@ export class BlenderService {
   async setOptions(options: ProgramOptions): Promise<ProgramStatus> {
     const patch: Partial<Settings> = {}
     if (typeof options?.enabled === 'boolean') patch.enabled = options.enabled
-    if (typeof options?.allowWithoutAsking === 'boolean') patch.allowWithoutAsking = options.allowWithoutAsking
+    if (typeof options?.askBeforeRunning === 'boolean') patch.askBeforeRunning = options.askBeforeRunning
     await this.save(patch)
     const settings = await this.load()
     const status = this.current ?? await this.status()

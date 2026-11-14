@@ -318,7 +318,7 @@ export async function copySelection(cut = false): Promise<void> {
     await navigator.clipboard.write([
       new ClipboardItem({
         'text/plain': new Blob([text], { type: 'text/plain' }),
-        'web application/x-agentic-board': new Blob([JSON.stringify(clip)], { type: 'web application/x-agentic-board' }),
+        'web application/x-foliage-board': new Blob([JSON.stringify(clip)], { type: 'web application/x-foliage-board' }),
       }),
     ])
   } catch {
@@ -339,7 +339,7 @@ export async function pasteAt(point: Point, data?: { clip?: string; text?: strin
     try {
       const items = await navigator.clipboard.read()
       for (const item of items) {
-        if (item.types.includes('web application/x-agentic-board')) clipText = await (await item.getType('web application/x-agentic-board')).text()
+        if (item.types.includes('web application/x-foliage-board')) clipText = await (await item.getType('web application/x-foliage-board')).text()
         else if (item.types.includes('text/plain')) text = await (await item.getType('text/plain')).text()
       }
     } catch {

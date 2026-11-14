@@ -55,6 +55,8 @@ import { cn } from '@/lib/cn'
 import { projectFileUrl } from '@/lib/project-files'
 import { handOff as draftAgentRequest } from './handoff'
 import { shellStore } from '@/shell/shell-store'
+import { PlaceInSceneButton } from '@/shell/PlaceInScene'
+import { resolveDocRelative } from '@shared/pixel/compose'
 import { flushPixelSaves, openPixelDoc, pixelView, setPixelView, usePixelStore } from '@/store/pixel'
 import { useAgentStore } from '@/store/agent'
 import { activeFrame, activeLayerId, userUndo, userRedo } from './actions'
@@ -445,6 +447,9 @@ function Header({ path, returnTo, onClose }: { path: string; returnTo?: StudioRe
     </Tooltip>
   )
 
+  // What the scene uses: the exported sprite sheet (or image), written when the picture saves.
+  const exp = file?.doc?.export
+  const placePath = exp ? (exp.enabled && exp.sheet ? resolveDocRelative(path, exp.sheet) : resolveDocRelative(path, exp.image)) : null
   const ask = (kind: QuickRequest | 'about') => {
     const target = currentTarget(path)
     if (!target) return
@@ -473,6 +478,7 @@ function Header({ path, returnTo, onClose }: { path: string; returnTo?: StudioRe
       {status}
       <span className="flex-1" />
       <AiWorking />
+      <PlaceInSceneButton path={placePath} before={() => flushPixelSaves()} disabled={!file?.doc} />
       <DropdownMenu>
         <Tooltip content="Ask the AI for help with this picture (fills the chat, you send it)">
           <DropdownMenuTrigger asChild>

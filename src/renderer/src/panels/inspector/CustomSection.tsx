@@ -265,7 +265,12 @@ export const CustomSection = memo(function CustomSection({ componentKey, ids }: 
 
   return (
     <Section
-      title={<span className="font-mono text-xs font-medium">{componentKey}</span>}
+      title={
+        <span title="Custom data: a named value that game code and the AI read">
+          <span className="font-mono text-xs font-medium">{componentKey}</span>
+          <span className="ml-1.5 text-xs font-normal text-fg-faint">custom data</span>
+        </span>
+      }
       icon={Braces}
       storageKey={`inspector.custom.${componentKey}`}
       actions={
@@ -282,7 +287,7 @@ export const CustomSection = memo(function CustomSection({ componentKey, ids }: 
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem icon={Trash} danger onSelect={remove}>
-              Remove component
+              Remove
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

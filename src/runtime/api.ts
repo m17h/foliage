@@ -7,6 +7,8 @@
  *   - units are meters, seconds, kilograms; Y is up; -Z is forward
  */
 import type RAPIER from '@dimforge/rapier3d-compat'
+import type { SkyControl } from './sky-control'
+import type { Terrain } from './terrain/api'
 import type {
   BufferGeometry,
   Euler,
@@ -54,8 +56,12 @@ export type ParamSpecInput =
   /** Hex color string like "#ffcc00". */
   | (ParamCommon & { type: 'color'; default: string })
   | (ParamCommon & { type: 'vec3'; default: readonly [number, number, number] })
-  /** Another entity of the scene; the value is that Entity (or null). Default is always null. */
-  | (ParamCommon & { type: 'entity'; default?: null })
+  /**
+   * Another entity of the scene; the value is that Entity (or null). Default is always null.
+   * `auto` says what an empty value means when the behavior finds one itself (first with one of
+   * these behaviors, else this tag, else this component): the editor then shows "Automatic: <name>".
+   */
+  | (ParamCommon & { type: 'entity'; default?: null; auto?: { behaviors?: string[]; tag?: string; component?: 'camera' | 'light' | 'model' | 'sprite' | 'mesh' | 'body' | 'collider' } })
   /** A keyboard key or mouse button code: "Space", "KeyE", "ShiftLeft", "Mouse0". Prefer `action`. */
   | (ParamCommon & { type: 'key'; default: string })
   /**
@@ -131,6 +137,11 @@ export interface BehaviorConfig<P extends ParamSpecs, I extends BehaviorHooks> {
   /** Tunable parameters, in display order. */
   params?: P
   /**
+   * Built-in parts the entity must have, e.g. `{ collider: {} }` or `{ body: { kind: 'kinematic' }, collider: {} }`
+   * (settings as in scene files; `{}` is the defaults). Adding the behavior in the editor adds the missing ones.
+   */
+  needs?: BehaviorNeeds
+  /**
    * Runs once when the entity is created. Keep private state in local
    * variables and return the hooks, plus any functions other behaviors may
    * call through `entity.get(...)`.
@@ -140,11 +151,18 @@ export interface BehaviorConfig<P extends ParamSpecs, I extends BehaviorHooks> {
 
 declare const behaviorBrand: unique symbol
 
+/** Built-in parts a behavior needs on its entity (see `BehaviorConfig.needs`). */
+export interface BehaviorNeeds {
+  body?: { kind?: 'dynamic' | 'static' | 'kinematic'; [setting: string]: unknown }
+  collider?: { shape?: 'auto' | 'box' | 'sphere' | 'capsule' | 'cylinder' | 'mesh'; [setting: string]: unknown }
+}
+
 /** A behavior definition, created by `defineBehavior`. */
 export interface Behavior<P extends ParamSpecs = ParamSpecs, I extends BehaviorHooks = BehaviorHooks> {
   readonly name: string
   readonly description: string
   readonly params: P
+  readonly needs: BehaviorNeeds
   readonly setup: (context: BehaviorContext<P>) => I | void
   readonly [behaviorBrand]: true
 }
@@ -179,6 +197,8 @@ export interface Entity {
   readonly sprite: Sprite | null
   /** The `model` component's 3D model and animation player, or null without one. */
   readonly model: Model | null
+  /** The `terrain` component's ground: heights, paint layers, scattered objects (see engine_reference "terrain"). */
+  readonly terrain: Terrain | null
 
   /**
    * Local transform (relative to the parent), the same objects as `object3D.position` etc. Rotation in radians.
@@ -414,7 +434,138 @@ export interface Model {
   readonly size: Vector3
   /** The model's three.js objects (materials are shared by every copy of the file unless tinted: do not change them). */
   readonly object: import('three').Object3D | null
+  // --- character animation (see engine_reference "characters") ---
+  /**
+   * The character animator: give it intent each frame (`move(velocity)`, `grounded`, `do('attack')`,
+   * `hit()`, `die()`) and it picks, blends and layers the clips itself. Clips are assigned
+   * automatically from the model's animations; `<model>.animator.json` overrides them. Created on first use.
+   */
+  readonly animator: CharacterAnimator
+  /**
+   * A layer of animation over the others, created on first use ("base" is what `play` uses).
+   * `mask`: 'full' (default), 'upperBody', 'lowerBody', 'arms', 'leftArm', 'rightArm', 'head', 'spine',
+   * or bone names. `mode`: 'override' (default) or 'additive' (adds the clip's change from its first frame).
+   */
+  layer(name: string, options?: { mask?: AnimationMask; mode?: 'override' | 'additive'; weight?: number }): AnimationLayer
+  /** A weighted mix of clips on the base layer, e.g. `{ Walk: 0.7, Run: 0.3 }` (normalized; cycles kept in step unless `sync: false`). Call it every frame. */
+  blend(weights: Readonly<Record<string, number>>, options?: AnimationBlendOptions): boolean
+  /** Calls `fn` on animation events: "footstep" (with `foot`), "hit" (an attack's strike), "jump", "land", or names from the animator file. "*" for all. Returns a function that stops it. */
+  on(event: string, fn: (event: AnimationEvent) => void): () => void
+  /** World-space travel (meters) of this frame's root-motion clips (played with `rootMotion: true`): move the character by it. */
+  rootMotion(target?: Vector3): Vector3
 }
+
+/** Which bones a layer moves: a body part, or bone names (each with everything under it). */
+export type AnimationMask = 'full' | 'upperBody' | 'lowerBody' | 'arms' | 'leftArm' | 'rightArm' | 'head' | 'spine' | readonly string[]
+
+export interface AnimationPlayOptions {
+  /** Seconds to blend from what the layer plays. Default 0.2. */
+  fade?: number
+  /** Shape of the blend: 'smooth' (default), 'linear', 'easeIn', 'easeOut'. */
+  curve?: 'linear' | 'smooth' | 'easeIn' | 'easeOut'
+  /** Default true. */
+  loop?: boolean
+  /** Negative plays backward. Default 1. */
+  speed?: number
+  restart?: boolean
+  /** Seconds into the clip to start from. */
+  from?: number
+  /** After a one-shot: 'return' (default on layers: fade out; base: back to what played before) or 'hold' its last frame. */
+  then?: 'hold' | 'return'
+  /** Seconds to blend back when returning. */
+  fadeOut?: number
+  /** Report the root's travel (`model.rootMotion()`) instead of keeping the clip in place. */
+  rootMotion?: boolean
+  onFinish?: () => void
+}
+
+export interface AnimationBlendOptions {
+  /** Keep cycles in step (walk, run). Default true. */
+  sync?: boolean
+  fade?: number
+  speed?: number
+}
+
+/** One layer of a model's animation (see `model.layer`). */
+export interface AnimationLayer {
+  readonly name: string
+  mask: AnimationMask
+  readonly mode: 'override' | 'additive'
+  /** 0..1; setting it jumps, `fadeTo` blends. */
+  weight: number
+  fadeTo(weight: number, seconds?: number): void
+  /** How much the legs follow this layer, 0..1 (0: an upper-body action while the legs keep running). */
+  lowerBody: number
+  /** Plays a clip, crossfading. Repeating the playing clip does nothing. False when there is no such clip. */
+  play(clip: string, options?: AnimationPlayOptions): boolean
+  blend(weights: Readonly<Record<string, number>>, options?: AnimationBlendOptions): boolean
+  /** Fades the layer out (the base layer holds its pose). */
+  stop(fade?: number): void
+  /** The clip with the most weight ('' when none). */
+  readonly clip: string
+  time: number
+  readonly duration: number
+  speed: number
+  readonly finished: boolean
+}
+
+export interface AnimationEvent {
+  name: string
+  clip: string
+  layer: string
+  foot: 'left' | 'right' | null
+}
+
+/** What a character animator shows: 'idle', 'walk', 'run', 'sprint', 'crouch', 'sneak', 'jump', 'fall', 'land', 'swim', 'dead'. */
+export type CharacterState = 'idle' | 'walk' | 'run' | 'sprint' | 'crouch' | 'sneak' | 'jump' | 'fall' | 'land' | 'swim' | 'dead'
+
+/**
+ * Turns plain intent into animation (`entity.model.animator`). Set the intent every frame;
+ * the animator blends idle → walk → run → sprint by speed with feet that don't slide, plays
+ * jumps from the push-off and landings from the contact, actions over the body (the legs keep
+ * running when the character moves), flinches, deaths.
+ *
+ *   animator.move(character.velocity)     // world velocity, m/s
+ *   animator.grounded = character.grounded
+ *   animator.verticalSpeed = velocity.y
+ *   if (input.pressed('primary')) animator.do('attack')
+ */
+export interface CharacterAnimator {
+  /** Ground velocity in world space (m/s); only the horizontal part counts. */
+  move(velocity: Vector3): void
+  grounded: boolean
+  /** Up (+) / down (-) speed, m/s. */
+  verticalSpeed: number
+  crouching: boolean
+  swimming: boolean
+  /** The character took off: plays the jump from its push-off. */
+  jump(): void
+  /**
+   * An action: 'attack' (variants in turn: a combo), 'roll', 'cast', 'interact' or one named in the
+   * animator file. False when there is no clip for it or something more important plays (then it is
+   * remembered for 0.3 s).
+   */
+  do(action: string, options?: { speed?: number; body?: 'auto' | 'upper' | 'full'; onEnd?: () => void }): boolean
+  /** A flinch on the upper body (the legs keep going); `heavy` for a full-body hit that stops the action. */
+  hit(options?: { heavy?: boolean }): boolean
+  die(): void
+  revive(): void
+  readonly state: CharacterState
+  /** The action playing ('' when none). */
+  readonly action: string
+  /** Steering should stop (a roll, a heavy hit, using something, dead). */
+  readonly locked: boolean
+  readonly dead: boolean
+  /** Ground speed (m/s, at the entity's scale) at which the feet of walk, run or sprint don't slide; 0 without such a clip. */
+  speedOf(gait: 'walk' | 'run' | 'sprint' | 'sneak' | 'swim'): number
+  /** The clips chosen for each situation (idle, walk, run, jump, attack...). Empty until the model loads. */
+  readonly clips: Readonly<Record<string, readonly string[]>>
+  /** Plain warnings: "No jump animation found: it will use the standing one." */
+  readonly warnings: readonly string[]
+  /** Clips showing now with their weights, heaviest first. */
+  weights(): { clip: string; layer: string; weight: number }[]
+}
+
 
 export interface Body {
   /** dynamic: moved by physics. kinematic: moved by your code, pushes others. static: never moves. */
@@ -549,8 +700,8 @@ export type InputDevice = 'keyboard' | 'gamepad'
  * Game code reads the project's named actions, never raw keys: what triggers
  * each action (keys, mouse, controller buttons and sticks) lives in
  * controls.json, which the user edits on the Controls screen. Every project
- * has `move`, `look`, `jump`, `sprint`, `interact`, `primary`, `secondary`
- * and `pause` until it changes them. An unknown action name logs a warning
+ * has `move`, `look`, `jump`, `sprint`, `interact`, `primary`, `secondary`,
+ * `crouch`, `dodge` and `pause` until it changes them. An unknown action name logs a warning
  * listing the actions that exist.
  *
  * The button functions also accept raw codes, for the rare case that needs a
@@ -703,6 +854,10 @@ export interface Game {
   loadScene(path: string): Promise<void>
   /** URL of a project file (e.g. "assets/hero.glb") for loaders and fetch. */
   url(path: string): string
+  /** The 3D world's time of day (turns the sun; sky, fog and shadows follow) and rendering quality. */
+  readonly sky: SkyControl
+  /** The scene's terrain (its first one), or null: `game.terrain?.heightAt(x, z)`, `layerAt(x, z)`, `raycast(origin, direction)`. */
+  readonly terrain: Terrain | null
 }
 
 /** Default export of the optional `game.ts`: runs once before the first scene loads. May be async. */

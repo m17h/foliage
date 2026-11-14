@@ -4,6 +4,7 @@
  * user's in-flight edits coexist. Nothing here touches files or stores.
  */
 import { z } from 'zod'
+import { isFormat } from './naming'
 import {
   BOARD_ID_PATTERN,
   BOARD_STATUSES,
@@ -202,7 +203,7 @@ export function duplicateCards(
 
 // --- clipboard -----------------------------------------------------------------------
 
-export const BOARD_CLIPBOARD_FORMAT = 'agentic.board.clip'
+export const BOARD_CLIPBOARD_FORMAT = 'foliage.board.clip'
 
 export interface BoardClip {
   format: typeof BOARD_CLIPBOARD_FORMAT
@@ -255,8 +256,8 @@ export function pasteCards(
 export function parseClip(text: string): BoardClip | null {
   try {
     const raw = JSON.parse(text) as BoardClip
-    if (raw?.format !== BOARD_CLIPBOARD_FORMAT || !Array.isArray(raw.cards)) return null
-    return raw
+    if (!isFormat(raw?.format, BOARD_CLIPBOARD_FORMAT) || !Array.isArray(raw.cards)) return null
+    return { ...raw, format: BOARD_CLIPBOARD_FORMAT }
   } catch {
     return null
   }

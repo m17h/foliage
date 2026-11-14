@@ -128,9 +128,9 @@ describe('reading libraries', () => {
   it('writes motion-only files that read back the same, leaving out tracks that never move', () => {
     const walk = clipOf('Walk_Loop')
     const idle = clipOf('Idle_Loop')
-    const bytes = writeMotionGlb({ rig: library.rig, clips: [compactClip(walk, library.rig), compactClip(idle, library.rig)], extras: { agePack: 'test' } })
+    const bytes = writeMotionGlb({ rig: library.rig, clips: [compactClip(walk, library.rig), compactClip(idle, library.rig)], extras: { foliagePack: 'test' } })
     const back = GltfMotionSource.fromBytes(bytes)
-    expect(back.json.asset?.extras?.agePack).toBe('test')
+    expect(back.json.asset?.extras?.foliagePack).toBe('test')
     expect(back.json.meshes).toBeUndefined()
     expect(back.clips.map((c) => c.name)).toEqual(['Walk_Loop', 'Idle_Loop'])
     expect(back.rig.nodes.map((n) => n.name)).toEqual(library.rig.nodes.map((n) => n.name))

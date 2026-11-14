@@ -11,11 +11,14 @@ import { startLayoutPersistence } from './layout-store'
 import { NewProjectDialog } from './NewProjectDialog'
 import { loadAppInfo } from './platform'
 import { AboutDialog, ShortcutsDialog } from './ShellDialogs'
+import { CommandPalette } from './CommandPalette'
 import { NewCharacterDialog } from '@/panels/character/NewCharacterDialog'
 import { NewPixelArtDialog } from '@/panels/pixel/NewPixelArtDialog'
 import { SheetCutDialog } from '@/panels/pixel/SheetCutDialog'
 import { MotionBrowser } from '@/panels/motion/MotionBrowser'
 import { useGlobalShortcuts } from './shortcuts'
+import { bridge } from '@/lib/bridge'
+import { shellStore } from './shell-store'
 import { StatusBar } from './StatusBar'
 import { TitleBar } from './TitleBar'
 import { Welcome } from './Welcome'
@@ -46,6 +49,17 @@ export function Shell() {
   useGlobalShortcuts()
   useProjectErrorToasts()
 
+  // Mod+K comes from the main process so it works from every state, the running game included.
+  useEffect(
+    () =>
+      bridge.on('app:shortcut', ({ command }) => {
+        if (command !== 'palette') return
+        const shell = shellStore.getState()
+        shell.setPaletteOpen(!shell.paletteOpen)
+      }),
+    [],
+  )
+
   useEffect(() => {
     loadAppInfo()
     void projectStore.getState().refreshRecent()
@@ -61,6 +75,7 @@ export function Shell() {
       <NewProjectDialog />
       <DemoCopyDialog />
       <ShortcutsDialog />
+      <CommandPalette />
       <AboutDialog />
       <NewCharacterDialog />
       <NewPixelArtDialog />

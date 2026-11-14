@@ -25,6 +25,9 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { findClip, makeInPlace, skeletonRoots, type ClipInfo } from './animation'
 import type { GltfInfo } from './gltf-info'
 import type { ModelMotion, MotionClipInfo } from './motion'
+import { assignClips, type AnimatorFile } from '@shared/animator'
+import { AnimRig } from './anim/rig'
+import { ClipSampler, Pose } from './anim/sampler'
 
 export interface ModelTemplateSource {
   /** The file's default scene as three.js objects. */
@@ -54,6 +57,8 @@ export class ModelTemplate {
    * Their clips play, preview and bake like the file's own.
    */
   motion: ModelMotion | null = null
+  /** The character animator's overrides from `<model>.animator.json` (null without the file). */
+  animatorFile: AnimatorFile | null = null
   readonly info: GltfInfo
   /** Bounds of the rest pose in the file's coordinates (skinning applied). */
   readonly bounds = new Box3()
@@ -67,6 +72,7 @@ export class ModelTemplate {
   readonly names: readonly string[]
   private readonly inPlace = new Map<AnimationClip, AnimationClip>()
   private triangles: ModelTriangles | null = null
+  private standing: Box3 | null = null
   private disposed = false
 
   constructor(source: ModelTemplateSource) {
@@ -142,6 +148,111 @@ export class ModelTemplate {
   instantiate(): Object3D {
     if (this.disposed) throw new Error('This model was unloaded.')
     return cloneSkinned(this.scene)
+  }
+
+  /**
+   * Bounds of the model standing as a character stands (file coordinates;
+   * cached): the first frame of its standing (idle) clip when it has one,
+   * otherwise the rest pose with the arms let down (a T-pose's arms don't
+   * count, only the shoulders). Characters' automatic colliders fit this, so
+   * a T-posed file doesn't get a capsule as wide as its arm span. Models
+   * without a skeleton: the rest bounds.
+   */
+  standingBounds(target = new Box3()): Box3 {
+    if (this.standing) return target.copy(this.standing)
+    let box = this.bounds.clone()
+    if (this.skinned && !this.disposed) {
+      try {
+        box = this.measureStanding() ?? box
+      } catch {
+        // The rest bounds are a safe answer.
+      }
+    }
+    this.standing = box
+    return target.copy(box)
+  }
+
+  /** The clip a character stands with (its animator's "Standing"), or null. */
+  standingClip(): string | null {
+    if (!this.skinned) return null
+    const names = this.clipInfo.map((c) => ({ name: c.name, duration: c.duration, available: true }))
+    return assignClips(names, this.animatorFile, ['idle']).clips.idle[0] ?? null
+  }
+
+  private measureStanding(): Box3 | null {
+    const slots = this.motion?.mapping.slots ?? {}
+    const armRoots = ['upperarm_l', 'upperarm_r'].map((n) => slots[n]).filter((n): n is string => !!n)
+    const legRoots = ['thigh_l', 'thigh_r'].map((n) => slots[n]).filter((n): n is string => !!n)
+    if (armRoots.length < 2) return null
+    const instance = this.instantiate()
+    // The standing clip's first frame, when there is one.
+    const idle = this.standingClip()
+    const clip = idle ? this.clip(idle, true) : null
+    if (clip) {
+      // The engine's own sampler: tracks for bones this model lacks (fingers) are skipped quietly.
+      const rig = new AnimRig(instance, this.motion?.mapping ?? null)
+      const pose = new ClipSampler(clip, rig).sample(0, new Pose(rig.count))
+      rig.nodes.forEach((node, i) => {
+        node.position.fromArray(pose.t, i * 3)
+        node.quaternion.fromArray(pose.r, i * 4)
+        node.scale.fromArray(pose.s, i * 3)
+      })
+    }
+    instance.updateMatrixWorld(true)
+    // Width and depth: the trunk (not the arms, which swing and stick out in a T-pose, nor the legs, which
+    // stride) plus the shoulders and a hanging arm's thickness. Height: the whole body but the arms.
+    const arm = new Set<string>()
+    for (const root of armRoots) instance.getObjectByName(root)?.traverse((o) => o.name && arm.add(o.name))
+    const leg = new Set<string>()
+    for (const root of legRoots) instance.getObjectByName(root)?.traverse((o) => o.name && leg.add(o.name))
+    const box = new Box3()
+    const trunk = new Box3()
+    instance.traverse((object) => {
+      const mesh = object as SkinnedMesh
+      if (!mesh.isMesh) return
+      const position = mesh.geometry.getAttribute('position')
+      const index = mesh.geometry.getAttribute('skinIndex')
+      const weight = mesh.geometry.getAttribute('skinWeight')
+      const bones = mesh.isSkinnedMesh ? mesh.skeleton.bones : null
+      if (!position) return
+      const stride = Math.max(1, Math.floor(position.count / BOUNDS_VERTEX_BUDGET))
+      for (let i = 0; i < position.count; i += stride) {
+        if (bones && index && weight) {
+          let best = 0
+          let bw = -1
+          for (let k = 0; k < 4; k++) {
+            const w = weight.getComponent(i, k)
+            if (w > bw) {
+              bw = w
+              best = index.getComponent(i, k)
+            }
+          }
+          const name = bones[best]?.name ?? ''
+          if (arm.has(name)) continue
+          mesh.getVertexPosition(i, _v).applyMatrix4(mesh.matrixWorld)
+          box.expandByPoint(_v)
+          if (!leg.has(name)) trunk.expandByPoint(_v)
+          continue
+        }
+        mesh.getVertexPosition(i, _v)
+        box.expandByPoint(_v.applyMatrix4(mesh.matrixWorld))
+        trunk.expandByPoint(_v)
+      }
+    })
+    if (!trunk.isEmpty()) {
+      box.min.x = trunk.min.x
+      box.max.x = trunk.max.x
+      box.min.z = trunk.min.z
+      box.max.z = trunk.max.z
+    }
+    if (!box.isEmpty()) {
+      const height = box.max.y - box.min.y
+      for (const root of armRoots) {
+        const shoulder = instance.getObjectByName(root)!.getWorldPosition(_v)
+        box.expandByPoint(_v.set(shoulder.x + Math.sign(shoulder.x || 1) * height * 0.04, box.min.y + height * 0.5, shoulder.z))
+      }
+    }
+    return box.isEmpty() ? null : box
   }
 
   /** Every triangle of the rest pose, merged, in the file's coordinates. Cached. */

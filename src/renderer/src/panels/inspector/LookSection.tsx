@@ -1,0 +1,384 @@
+/**
+ * Scene settings for a 3D world's look. What most people touch is the row
+ * of moods (small pictures of this scene from the current view, each with
+ * that mood applied): one click sets sky, sun, fog, light and grade together
+ * as one undo step. Everything stays adjustable under "More": time of
+ * day (the sun follows), clouds, fog and the color look first, then the rest
+ * grouped by what it affects. The same fields are what the agent sets with
+ * `set_environment`.
+ */
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronRight, SunMedium } from 'lucide-react'
+import { MOODS, findMood, sceneTimeOfDay, setTimeOfDay } from '@shared/look/moods'
+import { patchEnvironment, type EnvironmentPatch } from '@shared/look/patch'
+import { computeSkyTable, horizonColor, linearToHex, skyRadiance } from '@shared/look/atmosphere'
+import { formatTimeOfDay, sunDirectionForTime } from '@shared/look/sun'
+import { GRADES, QUALITY_LEVELS, SKY_KINDS, defaultFog, defaultLook, defaultSky, type GradeName, type Quality, type SkyKind } from '@shared/look/schema'
+import type { Environment, SceneDoc } from '@shared/scene'
+import { ColorField, Field, More, Section, SegmentedControl, Select, Slider, Tooltip } from '@/components/ui'
+import { cn } from '@/lib/cn'
+import { useSceneStore } from '@/store/scene'
+import { getViewportHandle } from '@/viewport/handle'
+import { CommitInput } from './EntityHeader'
+import { commitScene, makeGesture } from './edit'
+import { SectionNote } from './section-kit'
+import { DEV_HOOKS } from '@/lib/dev-hooks'
+
+// Scripted checks (scripts/shot.mjs --eval): change the look the way the inspector does.
+if (DEV_HOOKS && typeof window !== 'undefined') {
+  ;(window as unknown as { __foliageLook: unknown }).__foliageLook = {
+    patch: (patch: EnvironmentPatch) => commitScene('Change the look', (doc) => patchEnvironment(doc, patch)),
+    moods: () => MOODS.map((m) => m.id),
+  }
+}
+
+const TILE_W = 96
+const TILE_H = 60
+const PLAIN = 'none'
+
+const TILES = [...MOODS.map((m) => ({ id: m.id, name: m.name, description: m.description })), { id: PLAIN, name: 'Plain', description: 'No sky or effects: a flat background color and studio light, for blocking out.' }]
+
+const GRADE_LABELS: Record<GradeName, string> = {
+  none: 'Natural',
+  warm: 'Warm',
+  cool: 'Cool',
+  vivid: 'Vivid',
+  muted: 'Muted',
+  cinematic: 'Cinematic',
+  noir: 'Black and white',
+  storybook: 'Storybook',
+}
+const SKY_LABELS: Record<SkyKind, string> = { procedural: 'Sky with sun', image: 'Image', color: 'Flat color' }
+const QUALITY_LABELS: Record<Quality, string> = { low: 'Low', medium: 'Medium', high: 'High' }
+
+/** A gradient that stands in for a mood's picture until the viewport has drawn it. */
+function placeholder(id: string): string {
+  const mood = findMood(id)
+  if (!mood) return '#1c1f26'
+  if (mood.sky.style === 'stylized' && mood.sky.top && mood.sky.horizon) return `linear-gradient(${mood.sky.top}, ${mood.sky.horizon} 70%, #4b5a3c 72%)`
+  const table = computeSkyTable(sunDirectionForTime(mood.sky.timeOfDay ?? 14), { haze: mood.sky.haze ?? 0.25 })
+  const top = linearToHex(skyRadiance(table, [0, 1, 0]))
+  const horizon = linearToHex(horizonColor(table))
+  return `linear-gradient(${top}, ${horizon} 70%, #3a3a34 72%)`
+}
+
+function useCommitPatch(label: string) {
+  return useMemo(
+    () =>
+      makeGesture<EnvironmentPatch>({
+        label: () => label,
+        apply: (doc, patch) => {
+          try {
+            return patchEnvironment(doc, patch)
+          } catch {
+            return doc
+          }
+        },
+      }),
+    [label],
+  )
+}
+
+/** Pictures of this scene in every mood, redrawn a moment after the scene changes. */
+function useMoodPreviews(doc: SceneDoc | null, open: boolean): Record<string, string> {
+  const [images, setImages] = useState<Record<string, string>>({})
+  const busy = useRef(false)
+  useEffect(() => {
+    if (!open || !doc || doc.mode !== '3d') return
+    const timer = window.setTimeout(async () => {
+      const handle = getViewportHandle()
+      if (!handle || busy.current) return
+      busy.current = true
+      try {
+        const ids = TILES.map((t) => t.id)
+        const urls = await handle.renderMoodPreviews(ids, TILE_W * 2, TILE_H * 2)
+        const next: Record<string, string> = {}
+        ids.forEach((id, i) => {
+          const url = urls[i]
+          if (url) next[id] = url
+        })
+        setImages(next)
+      } catch {
+        // The viewport is not drawable right now; the placeholders stay.
+      } finally {
+        busy.current = false
+      }
+    }, 650)
+    return () => window.clearTimeout(timer)
+  }, [doc?.entities, doc?.environment, doc?.mode, open])
+  return images
+}
+
+/** Short tile labels that fit a quarter of the inspector; the tooltip has the full name. */
+const SHORT: Record<string, string> = {
+  'clear-day': 'Clear',
+  'golden-hour': 'Golden',
+  overcast: 'Cloudy',
+  'foggy-morning': 'Misty',
+  night: 'Night',
+  stormy: 'Storm',
+  stylized: 'Toon',
+  [PLAIN]: 'Plain',
+}
+
+const MoodGrid = memo(function MoodGrid({ current, images }: { current: string; images: Record<string, string> }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [columns, setColumns] = useState(4)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => setColumns(el.clientWidth >= 236 ? 4 : 3)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <div ref={ref} role="radiogroup" aria-label="Mood" className="grid gap-1" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+      {TILES.map((tile) => {
+        const checked = tile.id === current
+        const image = images[tile.id]
+        return (
+          <Tooltip key={tile.id} content={`${tile.name}: ${tile.description}`} side="left">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              data-mood={tile.id}
+              onClick={() => {
+                if (checked && tile.id !== PLAIN) return
+                commitScene(tile.id === PLAIN ? 'Use the plain look' : `Change mood to ${tile.name}`, (doc) => patchEnvironment(doc, { mood: tile.id }))
+              }}
+              className={cn(
+                'group flex min-w-0 flex-col overflow-hidden rounded-md border text-left transition-colors duration-100 ease-out',
+                checked ? 'border-accent ring-1 ring-accent' : 'border-line hover:border-line-strong',
+              )}
+            >
+              <span
+                aria-hidden
+                className="block aspect-[8/5] w-full bg-cover bg-center"
+                style={{ backgroundImage: image ? `url(${image})` : placeholder(tile.id) }}
+              />
+              <span className={cn('px-1 py-px text-center text-2xs leading-4 whitespace-nowrap', checked ? 'bg-accent-soft text-fg' : 'bg-raised text-fg-muted group-hover:text-fg')}>{SHORT[tile.id] ?? tile.name}</span>
+            </button>
+          </Tooltip>
+        )
+      })}
+    </div>
+  )
+})
+
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <>
+      <div className="pt-2.5 pb-0.5 text-2xs font-medium uppercase tracking-wide text-fg-subtle">{title}</div>
+      {children}
+    </>
+  )
+}
+
+/** A slider bound to one field of the look; one undo step per drag. */
+function LookSlider({ label, hint, value, patch, min = 0, max = 1, step = 0.01, undo, unit, precision = 2 }: {
+  label: string
+  hint?: string
+  value: number
+  patch: (value: number) => EnvironmentPatch
+  min?: number
+  max?: number
+  step?: number
+  undo: string
+  unit?: string
+  precision?: number
+}) {
+  const gesture = useCommitPatch(undo)
+  return (
+    <Field label={label} hint={hint}>
+      <Slider
+        value={value}
+        min={min}
+        max={max}
+        step={step}
+        withInput
+        precision={precision}
+        unit={unit}
+        className="flex-1"
+        aria-label={label}
+        onChangeStart={gesture.begin}
+        onChange={(v) => gesture.live(patch(v))}
+        onChangeEnd={(v) => gesture.end(patch(v))}
+        onCommit={(v) => gesture.commit(patch(v))}
+      />
+    </Field>
+  )
+}
+
+function TimeOfDay({ hours }: { hours: number }) {
+  const gesture = useMemo(
+    () => makeGesture<number>({ label: () => 'Change time of day', apply: (doc: SceneDoc, value: number) => setTimeOfDay(doc, value) }),
+    [],
+  )
+  return (
+    <Field label="Time of day" hint="Moves the sun; the sky, light, shadows and fog follow">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <Slider
+          value={hours}
+          min={0}
+          max={24}
+          step={0.25}
+          className="flex-1"
+          aria-label="Time of day"
+          onChangeStart={gesture.begin}
+          onChange={gesture.live}
+          onChangeEnd={gesture.end}
+          onCommit={gesture.commit}
+        />
+        <span className="w-10 shrink-0 text-right text-xs text-fg-muted tabular">{formatTimeOfDay(hours)}</span>
+      </div>
+    </Field>
+  )
+}
+
+function Customize({ environment, hours }: { environment: Environment; hours: number }) {
+  const sky = environment.sky ?? defaultSky()
+  const fog = environment.fog ?? { ...defaultFog(), amount: 0 }
+  const look = environment.look ?? defaultLook()
+  const active = !!(environment.sky || environment.fog || environment.look)
+  const background = useCommitPatch('Edit background color')
+  const ambientColor = useCommitPatch('Edit fill light color')
+
+  const lightRows = (
+    <>
+      <Field label="Fill light" hint="Flat light everywhere, on top of the light from the sky">
+        <ColorField
+          value={environment.ambientColor}
+          aria-label="Fill light color"
+          className="flex-1"
+          onChangeStart={ambientColor.begin}
+          onChange={(v) => ambientColor.live({ ambientColor: v })}
+          onChangeEnd={(v) => ambientColor.end({ ambientColor: v })}
+          onCommit={(v) => ambientColor.commit({ ambientColor: v })}
+        />
+      </Field>
+      <LookSlider label="Fill amount" value={environment.ambientIntensity} max={2} undo="Edit fill light" patch={(v) => ({ ambientIntensity: v })} />
+      {!active || sky.kind === 'color' ? (
+        <Field label="Background" hint="Color behind everything">
+          <ColorField
+            value={environment.background}
+            aria-label="Background color"
+            className="flex-1"
+            onChangeStart={background.begin}
+            onChange={(v) => background.live({ background: v })}
+            onChangeEnd={(v) => background.end({ background: v })}
+            onCommit={(v) => background.commit({ background: v })}
+          />
+        </Field>
+      ) : null}
+    </>
+  )
+
+  if (!active) {
+    return (
+      <>
+        {lightRows}
+        <SectionNote>Pick a mood above to give this world a sky, sunlight and fog.</SectionNote>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <TimeOfDay hours={hours} />
+      <LookSlider label="Clouds" value={sky.clouds} undo="Change clouds" patch={(v) => ({ sky: { clouds: v } })} />
+      <LookSlider label="Fog" value={fog.amount} undo="Change fog" patch={(v) => ({ fog: { amount: v } })} />
+      <Field label="Colors" hint="Color grading of the whole picture">
+        <Select<GradeName>
+          value={look.grade}
+          options={GRADES.map((g) => ({ value: g, label: GRADE_LABELS[g] }))}
+          className="flex-1"
+          aria-label="Color look"
+          onValueChange={(grade) => commitScene(`Use the ${GRADE_LABELS[grade]} look`, (doc) => patchEnvironment(doc, { look: { grade } }))}
+        />
+      </Field>
+
+      <Group title="Sky">
+        <Field label="Sky">
+          <Select<SkyKind>
+            value={sky.kind}
+            options={SKY_KINDS.map((k) => ({ value: k, label: SKY_LABELS[k] }))}
+            className="flex-1"
+            aria-label="Kind of sky"
+            onValueChange={(kind) => commitScene('Change the sky', (doc) => patchEnvironment(doc, { sky: { kind } }))}
+          />
+        </Field>
+        {sky.kind === 'image' ? (
+          <Field label="Image" hint="A 2:1 panorama from the project (.hdr, .exr, .png, .jpg, .webp)">
+            <CommitInput
+              value={typeof sky.image === 'string' ? sky.image : sky.image.join(', ')}
+              aria-label="Sky image"
+              placeholder="assets/sky.hdr"
+              className="flex-1"
+              onCommit={(next) => commitScene('Change the sky image', (doc) => patchEnvironment(doc, { sky: { image: next.trim() } }))}
+            />
+          </Field>
+        ) : null}
+        {sky.kind === 'procedural' ? (
+          <>
+            <LookSlider label="Haze" hint="Crisp and deep blue (0) to milky and pale (1)" value={sky.haze} undo="Change haze" patch={(v) => ({ sky: { haze: v } })} />
+            <LookSlider label="Storm clouds" hint="How dark the clouds' undersides are" value={sky.cloudShade} undo="Change cloud darkness" patch={(v) => ({ sky: { cloudShade: v } })} />
+            <LookSlider label="Stars" value={sky.stars} undo="Change stars" patch={(v) => ({ sky: { stars: v } })} />
+          </>
+        ) : null}
+        {sky.kind === 'image' ? <LookSlider label="Rotation" value={sky.rotation} min={-180} max={180} step={1} precision={0} unit="°" undo="Turn the sky image" patch={(v) => ({ sky: { rotation: v } })} /> : null}
+        <LookSlider label="Sky light" hint="How much the sky lights objects (reflections and soft light from all around)" value={sky.lighting} max={3} undo="Change sky light" patch={(v) => ({ sky: { lighting: v } })} />
+        {lightRows}
+      </Group>
+
+      <Group title="Fog">
+        <LookSlider label="Ground fog" hint="Mist that gathers low down" value={fog.ground} undo="Change ground fog" patch={(v) => ({ fog: { ground: v } })} />
+        {fog.ground > 0 ? <LookSlider label="Fog height" value={fog.height} min={0.5} max={60} step={0.5} precision={1} unit=" m" undo="Change fog height" patch={(v) => ({ fog: { height: v } })} /> : null}
+      </Group>
+
+      <Group title="Camera">
+        <LookSlider label="Brightness" hint="Exposure" value={look.exposure} min={0.25} max={3} undo="Change brightness" patch={(v) => ({ look: { exposure: v } })} />
+        <LookSlider label="Glow" hint="Bloom around bright things" value={look.bloom} undo="Change glow" patch={(v) => ({ look: { bloom: v } })} />
+        <LookSlider label="Contrast" value={look.contrast} min={-1} max={1} undo="Change contrast" patch={(v) => ({ look: { contrast: v } })} />
+        <LookSlider label="Saturation" value={look.saturation} min={-1} max={1} undo="Change saturation" patch={(v) => ({ look: { saturation: v } })} />
+        <LookSlider label="Warmth" hint="Cooler (-) or warmer (+)" value={look.temperature} min={-1} max={1} undo="Change warmth" patch={(v) => ({ look: { temperature: v } })} />
+        <LookSlider label="Contact shadows" hint="Soft shading in corners and creases (ambient occlusion)" value={look.ao} undo="Change contact shadows" patch={(v) => ({ look: { ao: v } })} />
+        <LookSlider label="Vignette" hint="Darker corners" value={look.vignette} undo="Change vignette" patch={(v) => ({ look: { vignette: v } })} />
+      </Group>
+
+      <Group title="Performance">
+        <Field label="Quality" hint="Scales shadows, contact shadows, glow and smoothing. Medium suits most computers.">
+          <SegmentedControl<Quality>
+            value={environment.quality ?? 'medium'}
+            options={QUALITY_LEVELS.map((q) => ({ value: q, label: QUALITY_LABELS[q] }))}
+            fullWidth
+            className="flex-1"
+            aria-label="Quality"
+            onValueChange={(quality) => commitScene(`Use ${QUALITY_LABELS[quality].toLowerCase()} quality`, (doc) => patchEnvironment(doc, { quality }))}
+          />
+        </Field>
+      </Group>
+    </>
+  )
+}
+
+/** The Look section of a 3D scene's settings. */
+export function LookSection() {
+  const doc = useSceneStore((s) => s.doc)
+  const [open, setOpen] = useState(true)
+  const images = useMoodPreviews(doc, open)
+  if (!doc) return null
+  const environment = doc.environment
+  const current = environment.mood && (environment.sky || environment.look) ? environment.mood : environment.sky || environment.fog || environment.look ? '' : PLAIN
+  const hours = sceneTimeOfDay(doc)
+  return (
+    <Section title="Look" icon={SunMedium} storageKey="inspector.look" onOpenChange={setOpen}>
+      <MoodGrid current={current} images={images} />
+      <More id="inspector.look">
+        <Customize environment={environment} hours={hours} />
+      </More>
+    </Section>
+  )
+}

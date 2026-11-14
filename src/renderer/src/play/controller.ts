@@ -8,12 +8,14 @@ import { BEHAVIORS_KEY, type SceneDoc } from '@shared/scene'
 import type { GameBuildInfo } from '@shared/ipc'
 import { GAME_ORIGIN, type GameSnapshot, type HostMessage, type SyntheticInput } from '@shared/play'
 import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
+import { isTerrainPath } from '@shared/terrain/format'
 import { bridge } from '@/lib/bridge'
 import { controlsStore } from '@/store/controls'
 import { playStore, type PlayActions, type PlayStartResult } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { flushPendingSave } from '@/store/persistence'
+import { flushTerrainSaves } from '@/terrain/store'
 import { appendConsole, buildEntries, formatBuildMessage, removeConsole, sameEntry, type ConsoleInput } from './console'
 import { createGameFrame, focusPlayFrame, gameUrl, mountInspectFrame, setPlayFrame } from './frames'
 import { envelope, isConsoleMessage, parseGameEnvelope, peekGameMessage, RateLimiter, type ParsedGameMessage } from './protocol'
@@ -426,6 +428,8 @@ async function doStart(): Promise<PlayStartResult> {
   try {
     if (sceneStore.getState().gestureBase) sceneStore.getState().endGesture('Edit')
     await flushPendingSave()
+    // Terrain tiles too (strokes save a moment after the change).
+    await flushTerrainSaves()
   } catch {
     // Checked below.
   }
@@ -673,10 +677,12 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     for (const change of paramChanges(previous.doc, state.doc)) post(current, change)
   }))
   // Art changed on disk (a pixel document re-exported, an image replaced): the running game reloads those sprites.
+  // Terrain tiles too (a stroke or an agent edit while playing): the game reloads those tiles and their colliders.
   let changedArt: string[] = []
   let artTimer: ReturnType<typeof setTimeout> | null = null
   unsubscribers.push(bridge.on('project:fileChanged', (event) => {
-    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path))) return
+    const terrainFile = isTerrainPath(event.path) || /\.terrain[\\/][hpco]-\d+-\d+\.bin$/.test(event.path)
+    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile)) return
     changedArt.push(event.path.replaceAll('\\', '/'))
     artTimer ??= setTimeout(() => {
       artTimer = null

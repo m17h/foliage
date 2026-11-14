@@ -54,7 +54,7 @@ describe('GameRuntime', () => {
     const host = { post: (m: unknown) => posts.push(m), listen: () => () => {}, error: () => {} } as unknown as Host
     const runtime = new GameRuntime({ projectName: 'Demo', registry: buildRegistry([]), host, container: { appendChild() {} } as never, printError: () => {} })
     runtime.startScene('scenes/main.scene.json', {
-      format: 'agentic.scene',
+      format: 'foliage.scene',
       version: 1,
       name: 'Main',
       mode: '2d',

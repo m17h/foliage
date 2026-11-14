@@ -129,7 +129,7 @@ const iso = { 'down-right': {}, 'up-right': {}, 'down-left': { mirror: 'down-rig
 
 const animations = motionsForRig({ parts: parts.map((p) => ({ variants: {}, points: {}, ...p })) })
 const rig = (name, views, defaultView) => ({
-  format: 'agentic.rig',
+  format: 'foliage.rig',
   version: 1,
   name,
   size: [24, 30],

@@ -7,7 +7,7 @@ import { fakeCipher } from './test-helpers'
 
 const TOKEN = 'pl_live_7f3a9c2e1b8d4f60a1b2c3d4'
 let dir: string
-beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'age-conn-store-')) })
+beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'foliage-conn-store-')) })
 afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 
 describe('token store (per user, encrypted, never plain text)', () => {

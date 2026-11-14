@@ -4,6 +4,8 @@ import type { ParamSpec } from '@shared/behavior'
 import type { Entity } from '@shared/scene'
 import {
   addBehaviorPatch,
+  addBehaviorWithNeedsPatch,
+  missingNeeds,
   addableBehaviors,
   behaviorLayout,
   cardState,
@@ -233,5 +235,41 @@ describe('numbers', () => {
     expect(unitSuffix('°/s')).toBe('°/s')
     expect(unitSuffix('×')).toBe('×')
     expect(unitSuffix(undefined)).toBeUndefined()
+  })
+})
+
+describe('behaviors bring what they need', () => {
+  const bare = (components: Record<string, unknown> = {}) => ({ ...entity('a'), components } as unknown as Parameters<typeof addBehaviorWithNeedsPatch>[0])
+  const needs = { needs: { body: { kind: 'kinematic' }, collider: {} } }
+
+  it('adds the missing parts with the declared settings, with the behavior, in one patch', () => {
+    const patch = addBehaviorWithNeedsPatch(bare(), 'ThirdPersonCharacter', needs)
+    expect(patch?.components?.behaviors).toEqual({ ThirdPersonCharacter: {} })
+    expect((patch?.components?.body as { kind: string }).kind).toBe('kinematic')
+    expect((patch?.components?.collider as { shape: string }).shape).toBe('auto')
+    expect(missingNeeds(bare(), needs)).toEqual(['body', 'collider'])
+  })
+
+  it('leaves parts the object already has alone', () => {
+    const own = { body: { kind: 'dynamic' }, collider: { shape: 'box' } }
+    const patch = addBehaviorWithNeedsPatch(bare(own), 'ThirdPersonCharacter', needs)
+    expect(patch?.components).toEqual({ behaviors: { ThirdPersonCharacter: {} } })
+    expect(missingNeeds(bare(own), needs)).toEqual([])
+  })
+
+  it('needs nothing when nothing is declared, and falls back to defaults for bad settings', () => {
+    expect(addBehaviorWithNeedsPatch(bare(), 'Spin', undefined)?.components).toEqual({ behaviors: { Spin: {} } })
+    const patch = addBehaviorWithNeedsPatch(bare(), 'X', { needs: { body: { kind: 'flying' } } })
+    expect((patch?.components?.body as { kind: string }).kind).toBe('dynamic')
+  })
+})
+
+describe('tags', () => {
+  it('reads a comma-separated list into clean names', async () => {
+    const { parseTags, isTagList } = await import('./TagsSection')
+    expect(parseTags(' player, enemy , ,player,boss ')).toEqual(['player', 'enemy', 'boss'])
+    expect(parseTags('')).toEqual([])
+    expect(isTagList(['a'])).toBe(true)
+    expect(isTagList({ a: 1 })).toBe(false)
   })
 })

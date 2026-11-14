@@ -142,7 +142,7 @@ export class ClaudeProvider implements AgentProvider {
         ...(request.model ? { model: request.model } : {}),
         abortController: turn.abort, includePartialMessages: true,
         settingSources: ['user', 'project', 'local'],
-        // The core only: the rest of the engine reference is read on demand from .agentic/ENGINE_GUIDE.md.
+        // The core only: the rest of the engine reference is read on demand from .foliage/ENGINE_GUIDE.md.
         systemPrompt: { type: 'preset', preset: 'claude_code', append: [SYSTEM_GUIDE, ...(connections?.guide ? [connections.guide] : [])].join('\n\n') },
         env: childEnvironment(),
         permissionMode: request.permissionMode === 'auto' ? 'bypassPermissions' : 'default',

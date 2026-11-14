@@ -1,15 +1,14 @@
-import { useMemo, useState } from 'react'
-import type { KeyboardEvent } from 'react'
-import { ChevronRight, Clapperboard, Globe } from 'lucide-react'
+import { useMemo } from 'react'
+import { Clapperboard, SunMedium } from 'lucide-react'
 import { EnvironmentSchema, SCENE_MODES } from '@shared/scene'
 import type { Environment, SceneDoc, SceneMode, Vec3 } from '@shared/scene'
-import { ColorField, Field, NumberField, Section, Select, VectorField } from '@/components/ui'
+import { ColorField, Field, More, NumberField, Section, SegmentedControl, Select, VectorField } from '@/components/ui'
 import type { Vec3Tuple } from '@/components/ui'
-import { cn } from '@/lib/cn'
 import { useSceneStore } from '@/store/scene'
 import { CommitInput } from './EntityHeader'
 import { clampNumber, commitScene, makeGesture } from './edit'
 import { SectionNote } from './section-kit'
+import { LookSection } from './LookSection'
 
 const INTENSITY_MIN = EnvironmentSchema.shape.ambientIntensity.unwrap().minValue ?? 0
 
@@ -43,51 +42,10 @@ function setMode(mode: SceneMode) {
   commitScene(`Make the scene ${MODE_INFO[mode].title}`, (doc) => (doc.mode === mode ? doc : { ...doc, mode }))
 }
 
-/** Two radio cards, each with its one-line explanation, so the choice is understood without trying it. */
+/** 2D or 3D, one compact choice; each option's tooltip says what it means. */
 function ModeChoice({ value }: { value: SceneMode }) {
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
-    event.preventDefault()
-    const next = MODE_ORDER[(MODE_ORDER.indexOf(value) + 1) % MODE_ORDER.length]!
-    setMode(next)
-    ;(event.currentTarget.querySelector(`[data-mode="${next}"]`) as HTMLElement | null)?.focus()
-  }
-  return (
-    <div role="radiogroup" aria-label="Kind of world" onKeyDown={onKeyDown} className="flex min-w-0 flex-1 flex-col gap-1">
-      {MODE_ORDER.filter((m) => SCENE_MODES.includes(m)).map((mode) => {
-        const checked = mode === value
-        return (
-          <button
-            key={mode}
-            type="button"
-            role="radio"
-            data-mode={mode}
-            aria-checked={checked}
-            tabIndex={checked ? 0 : -1}
-            onClick={() => setMode(mode)}
-            className={cn(
-              'flex min-w-0 items-start gap-2 rounded-md border px-2 py-1.5 text-left transition-colors duration-100 ease-out',
-              checked ? 'border-accent-line bg-accent-soft' : 'border-line bg-raised hover:border-line-strong',
-            )}
-          >
-            <span
-              aria-hidden
-              className={cn(
-                'mt-0.5 flex size-3 shrink-0 items-center justify-center rounded-full border',
-                checked ? 'border-accent bg-accent' : 'border-line-strong',
-              )}
-            >
-              {checked ? <span className="size-1 rounded-full bg-accent-fg" /> : null}
-            </span>
-            <span className="flex min-w-0 flex-col">
-              <span className={cn('text-sm font-medium', checked ? 'text-fg' : 'text-fg-muted')}>{MODE_INFO[mode].title}</span>
-              <span className="text-xs text-fg-subtle">{MODE_INFO[mode].line}</span>
-            </span>
-          </button>
-        )
-      })}
-    </div>
-  )
+  const options = MODE_ORDER.filter((m) => SCENE_MODES.includes(m)).map((mode) => ({ value: mode, label: MODE_INFO[mode].title, tooltip: MODE_INFO[mode].line }))
+  return <SegmentedControl aria-label="Kind of world" value={value} options={options} onValueChange={(next: SceneMode) => setMode(next)} fullWidth />
 }
 
 // --- gravity --------------------------------------------------------------------------------
@@ -118,7 +76,6 @@ function setGravity(doc: SceneDoc, value: readonly number[]): SceneDoc {
 
 function GravityFields({ gravity }: { gravity: Vec3 }) {
   const preset = gravityPreset(gravity)
-  const [advanced, setAdvanced] = useState(preset === 'custom')
   const gesture = useMemo(() => makeGesture<readonly number[]>({ label: () => 'Edit gravity', apply: setGravity }), [])
   return (
     <>
@@ -134,20 +91,7 @@ function GravityFields({ gravity }: { gravity: Vec3 }) {
           }}
         />
       </Field>
-      <div className="flex gap-2">
-        <span aria-hidden className="w-[var(--field-label-width,80px)] shrink-0" />
-        <button
-          type="button"
-          aria-expanded={advanced}
-          onClick={() => setAdvanced((a) => !a)}
-          className="flex items-center gap-1 rounded-sm text-xs text-fg-subtle hover:text-fg-muted"
-        >
-          <ChevronRight size={12} strokeWidth={2} aria-hidden className={cn('transition-transform duration-150', advanced && 'rotate-90')} />
-          Exact values
-        </button>
-      </div>
-      {advanced ? (
-        <>
+      <More id="inspector.scene" changed={preset === 'custom'}>
           <Field label="Pull" hint="Gravity in meters per second squared along X, Y and Z. Earth is 0, -9.81, 0.">
             <VectorField
               value={gravity}
@@ -163,8 +107,7 @@ function GravityFields({ gravity }: { gravity: Vec3 }) {
             />
           </Field>
           <SectionNote>Meters per second², per axis. Earth is 0, −9.81, 0 (Y is up).</SectionNote>
-        </>
-      ) : null}
+      </More>
     </>
   )
 }
@@ -175,7 +118,6 @@ export function SceneSettings() {
   const mode = useSceneStore((s) => s.doc?.mode ?? '3d')
   const gravity = useSceneStore((s) => s.doc?.gravity ?? EARTH)
   const environment = useSceneStore((s) => s.doc?.environment ?? null)
-  const count = useSceneStore((s) => s.doc?.entities.length ?? 0)
   const background = useEnvironmentGesture('background', 'Edit background color')
   const ambientColor = useEnvironmentGesture('ambientColor', 'Edit ambient color')
   const ambientIntensity = useEnvironmentGesture('ambientIntensity', 'Edit ambient intensity')
@@ -192,15 +134,13 @@ export function SceneSettings() {
             onCommit={(next) => commitScene('Rename scene', (doc) => (doc.name === next.trim() ? doc : { ...doc, name: next.trim() }))}
           />
         </Field>
-        <Field label="World" hint="Whether this scene is a flat 2D world or a 3D world with depth" alignTop>
+        <Field label="World" hint="Whether this scene is a flat 2D world or a 3D world with depth">
           <ModeChoice value={mode} />
         </Field>
         <GravityFields gravity={gravity} />
-        <Field label="Entities">
-          <span className="text-sm text-fg-muted tabular">{count}</span>
-        </Field>
       </Section>
-      <Section title="Environment" icon={Globe} storageKey="inspector.environment">
+      {mode === '3d' ? <LookSection /> : null}
+      {mode === '3d' ? null : <Section title="Look" icon={SunMedium} storageKey="inspector.environment">
         <Field label="Background" hint="Clear color behind everything">
           <ColorField
             value={environment.background}
@@ -212,10 +152,10 @@ export function SceneSettings() {
             onCommit={background.commit}
           />
         </Field>
-        <Field label="Ambient" hint="Ambient light color">
+        <Field label="Fill light" hint="Flat light everywhere (ambient light)">
           <ColorField
             value={environment.ambientColor}
-            aria-label="Ambient color"
+            aria-label="Fill light color"
             className="flex-1"
             onChangeStart={ambientColor.begin}
             onChange={ambientColor.live}
@@ -223,14 +163,14 @@ export function SceneSettings() {
             onCommit={ambientColor.commit}
           />
         </Field>
-        <Field label="Intensity" hint="Ambient light intensity">
+        <Field label="Fill amount" hint="How strong the flat light everywhere is">
           <NumberField
             value={environment.ambientIntensity}
             min={INTENSITY_MIN}
             step={0.05}
             scrubStep={0.005}
             precision={3}
-            aria-label="Ambient intensity"
+            aria-label="Fill amount"
             className="flex-1"
             onScrubStart={ambientIntensity.begin}
             onChange={ambientIntensity.live}
@@ -238,8 +178,8 @@ export function SceneSettings() {
             onCommit={ambientIntensity.commit}
           />
         </Field>
-      </Section>
-      <p className="px-3 py-3 text-xs text-fg-subtle">Select an entity in the viewport or hierarchy to edit its properties.</p>
+      </Section>}
+      <p className="px-3 py-3 text-xs text-fg-subtle">Select an object in the viewport or the Objects panel to change it.</p>
     </>
   )
 }

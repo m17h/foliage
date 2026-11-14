@@ -19,6 +19,8 @@ import { entityById } from './edit'
 import { EntityHeader } from './EntityHeader'
 import { SceneSettings } from './SceneSettings'
 import { TransformSection } from './TransformSection'
+import { TagsSection } from './TagsSection'
+import { TerrainSection } from '@/terrain/TerrainSection'
 
 const BUILTIN = BUILTIN_COMPONENT_KEYS as readonly string[]
 /** Narrow docks give the label column less room so three-axis fields keep their values readable. */
@@ -48,10 +50,10 @@ function hiddenNote(components: number, behaviors: number): string | null {
   if (!components && !behaviors) return null
   const parts = [
     behaviors ? (behaviors === 1 ? '1 behavior' : `${behaviors} behaviors`) : null,
-    components ? (components === 1 ? '1 component' : `${components} components`) : null,
+    components ? (components === 1 ? '1 other setting' : `${components} other settings`) : null,
   ].filter(Boolean)
   const one = components + behaviors === 1
-  return `${parts.join(' and ')} ${one ? 'is' : 'are'} not shared by all selected entities and ${one ? 'is' : 'are'} hidden.`
+  return `${parts.join(' and ')} ${one ? 'is' : 'are'} not on every selected object and ${one ? 'is' : 'are'} hidden.`
 }
 
 export function InspectorPanel() {
@@ -71,7 +73,7 @@ export function InspectorPanel() {
         <EmptyState
           icon={FolderOpen}
           title={project ? 'No scene open' : 'No project open'}
-          description={project ? 'Open a scene to inspect its entities.' : 'Open or create a project to get started.'}
+          description={project ? 'Open a scene to see its objects here.' : 'Open or create a project to get started.'}
         />
       </Panel>
     )
@@ -110,9 +112,15 @@ export function InspectorPanel() {
         {builtins.map((key) => (
           <BuiltinSection key={key} componentKey={key} ids={selection} />
         ))}
-        {custom.map((key) => (
-          <CustomSection key={key} componentKey={key} ids={selection} />
-        ))}
+        {custom.map((key) =>
+          key === 'terrain' ? (
+            <TerrainSection key={key} id={selection[selection.length - 1]!} />
+          ) : key === 'tags' ? null : (
+            <CustomSection key={key} componentKey={key} ids={selection} />
+          ),
+        )}
+        {/* Tags: a quiet last section, in plain words. */}
+        {custom.includes('tags') ? <TagsSection ids={selection} /> : null}
         {note ? <p className="border-b border-line px-3 py-2 text-xs text-fg-subtle">{note}</p> : null}
         <AddComponent ids={selection} />
       </PanelBody>

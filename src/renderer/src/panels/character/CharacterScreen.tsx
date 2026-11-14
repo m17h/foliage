@@ -39,6 +39,7 @@ import { Timeline, RestBar } from './timeline/Timeline'
 import { openNewCharacterDialog } from './character-store'
 import { SplitReviewBanner } from './SplitReview'
 import { screenKeyDown } from './keyboard'
+import { PlaceInSceneButton } from '@/shell/PlaceInScene'
 import './character.css'
 
 export function CharacterScreen() {
@@ -295,6 +296,7 @@ function Header({ s, path, compact }: { s: Session | null; path: string; compact
           </span>
         </Tooltip>
       ) : null}
+      {s ? <PlaceInSceneButton path={path} /> : null}
       {s ? <AskAiMenu s={s} compact={compact} /> : null}
       <span aria-hidden className="mx-0.5 h-4 w-px bg-line" />
       <IconButton label={undoLabel ? `Undo ${undoLabel}` : 'Nothing to undo'} icon={Undo2} shortcut={shortcutOf('edit.undo')} disabled={!canUndo} onClick={() => rigsStore.getState().undo(path)} />

@@ -55,7 +55,7 @@ describe('game message validation', () => {
     expect(ready?.type).toBe('ready')
     if (ready?.type !== 'ready') return
     expect(ready.behaviors.map((b) => b.name)).toEqual(['Spin'])
-    expect(ready.behaviors[0]).toEqual({ name: 'Spin', description: 'Spins', params: { speed: { type: 'number', default: 1, min: 0 } }, source: 'behaviors/Spin.ts' })
+    expect(ready.behaviors[0]).toEqual({ name: 'Spin', description: 'Spins', params: { speed: { type: 'number', default: 1, min: 0 } }, source: 'behaviors/Spin.ts', needs: {} })
     expect(ready.invalid).toHaveLength(4)
     expect(ready.invalid[0]).toMatch(/^Broken: params\.size\.default/)
     expect(ready.invalid[1]).toBe('Spin: defined more than once')

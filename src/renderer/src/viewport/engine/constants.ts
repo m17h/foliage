@@ -12,6 +12,8 @@ export const LAYER_SELECTED = 1
 export const LAYER_HOVER = 2
 /** Editor-only helpers (grid, icons, light/camera helpers). */
 export const LAYER_HELPERS = 3
+/** The sky dome (kept out of the outline's depth prepass). */
+export const LAYER_SKY = 4
 
 export const THEME = {
   accent: '#6e7bff',

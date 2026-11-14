@@ -30,7 +30,7 @@ export const PIXELLAB_ENDPOINTS: PixelLabEndpoints = {
   allowLoopbackHttp: false,
 }
 
-/** Endpoints of a local fake (tests, `AGE_PIXELLAB_FAKE`). */
+/** Endpoints of a local fake (tests, `FOLIAGE_PIXELLAB_FAKE`). */
 export function loopbackEndpoints(origin: string): PixelLabEndpoints {
   return {
     mcpUrl: `${origin}/mcp`,

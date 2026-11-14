@@ -9,7 +9,7 @@ import type { DragEvent, KeyboardEvent } from 'react'
 import { Check, ChevronDown, CircleSlash, Cuboid, Pause, Play, Sparkles, TriangleAlert, X } from 'lucide-react'
 import { isModelPath, MODEL_ANCHORS, type ModelAnchor, type ModelComponent } from '@shared/scene'
 import { describeClips, gltfSummary, modelFit } from '@runtime/render/models'
-import { Field, IconButton, Popover, PopoverContent, PopoverTrigger, SearchInput, Select, Spinner, buttonFieldSurface, toast } from '@/components/ui'
+import { Field, IconButton, More, Popover, PopoverContent, PopoverTrigger, SearchInput, Select, Spinner, buttonFieldSurface, toast } from '@/components/ui'
 import type { SelectOptionEntry } from '@/components/ui'
 import { getAssetDrag, hasAssetDrag, peekAssetDrag } from '@/lib/asset-drag'
 import { cn } from '@/lib/cn'
@@ -19,12 +19,13 @@ import { useModelPreview } from '@/viewport/model-preview'
 import { getFileIndex, parentFolder } from '../assets/file-index'
 import { AnimationPicker } from '../motion/AnimationPicker'
 import { MotionField } from '../motion/MotionField'
+import { AnimatorArea } from '../animator/AnimatorArea'
 import { useMotionBrowser } from '../motion/motion-store'
 import { ModelThumb } from '../assets/ModelThumb'
 import { openBakeScreen } from '../bake/session'
 import { BoundCheckbox, BoundColor, BoundNumber, BoundSelect, useBoundGesture } from './bound-fields'
 import { commitEntities, describeEntities, useEntitySlice } from './edit'
-import { ComponentSectionShell, RANGES, SectionNote, labelFor, resetComponent, setField } from './section-kit'
+import { ComponentSectionShell, RANGES, SectionNote, changed, labelFor, resetComponent, setField } from './section-kit'
 
 const R = RANGES.model
 const NONE = '\u0000none'
@@ -218,7 +219,7 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
   const files = pick('file')
   const file = primary?.file ?? ''
   const sameFile = files.every((f) => f === file)
-  const { asset, state } = useModelAsset(sameFile && file ? file : null)
+  const { asset, state, version } = useModelAsset(sameFile && file ? file : null)
   const template = asset?.data ?? null
   const [pickerOpen, setPickerOpen] = useState(false)
   const drop = useModelDrop((path) => assignModel(ids, path))
@@ -359,6 +360,11 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
         </Field>
       ) : null}
       {missing ? <SectionNote tone="warning">The model has no animation called “{animation}”, so it shows its rest pose. It has: {describeClips(clips.slice(0, 12))}{clips.length > 12 ? `, and ${clips.length - 12} more` : ''}.</SectionNote> : null}
+      <Field label="Height" hint="Scale the model so it is this many meters tall. 0 keeps the size it has in the file.">
+        <BoundNumber ids={ids} values={heights} label={label} apply={setField('model', 'height')} {...R.height} step={0.1} scrubStep={0.01} precision={2} unit=" m" aria-label="Model height" />
+      </Field>
+      {sameFile && template?.skinned ? <AnimatorArea ids={ids} model={file} template={template} version={version} /> : null}
+      <More id="inspector.model" changed={changed('model', comps, ['anchor', 'color', 'speed', 'loop', 'autoplay', 'inPlace'])}>
       {animation && sameAnimation && !missing ? (
         <>
           <Field label="Autoplay" hint="Start this animation as soon as the game starts">
@@ -373,10 +379,6 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
         </>
       ) : null}
 
-      <Field label="Height" hint="Scale the model so it is this many meters tall. 0 keeps the size it has in the file.">
-        <BoundNumber ids={ids} values={heights} label={label} apply={setField('model', 'height')} {...R.height} step={0.1} scrubStep={0.01} precision={2} unit=" m" aria-label="Model height" />
-      </Field>
-      {heights.every((h) => h === 0) ? <SectionNote>0 keeps the model’s own size.</SectionNote> : null}
       <Field label="Origin" hint="Which point of the model sits at the object’s position">
         <BoundSelect ids={ids} values={anchors} label={label} apply={setField('model', 'anchor')} options={ANCHOR_OPTIONS} aria-label="Model origin" />
       </Field>
@@ -399,6 +401,7 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
           {pick('inPlace').every((v) => !v) ? <SectionNote>The model walks away from the object as animated; the object itself does not move.</SectionNote> : null}
         </>
       ) : null}
+      </More>
     </ComponentSectionShell>
   )
 })

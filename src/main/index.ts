@@ -12,10 +12,13 @@ import { registerMotionIpc } from './motion'
 import { registerProjectIpc } from './project'
 import { closeProject } from './project/service'
 import { CloseHandshake } from './close-handshake'
+import { applyDevDockIcon, devWindowIcon } from './app-icon'
+import { migrateUserData } from './user-data-migration'
+import { LEGACY } from '@shared/naming'
 
 declare const __APP_VERSION__: string
 
-const APP_NAME = 'Agentic Game Engine'
+const APP_NAME = 'Foliage'
 /** Must match --color-app in the renderer theme to avoid a flash on startup. */
 const WINDOW_BACKGROUND = '#0c0d10'
 /** Height of the custom title bar; the native window controls are sized to it. */
@@ -26,9 +29,16 @@ const isDev = !app.isPackaged && Boolean(process.env.ELECTRON_RENDERER_URL)
 let quitting = false
 
 // Dev automation (screenshots) can run several instances side by side.
-if (DEV_SEAMS && !app.isPackaged && process.env.AGE_USER_DATA) app.setPath('userData', process.env.AGE_USER_DATA)
+if (DEV_SEAMS && !app.isPackaged && process.env.FOLIAGE_USER_DATA) app.setPath('userData', process.env.FOLIAGE_USER_DATA)
 
 app.setName(APP_NAME)
+// Settings saved under the product's old name are copied over on the first start (automation: only from FOLIAGE_LEGACY_USER_DATA).
+{
+  const automated = DEV_SEAMS && !app.isPackaged && process.env.FOLIAGE_USER_DATA
+  const legacy = automated ? process.env.FOLIAGE_LEGACY_USER_DATA : join(app.getPath('appData'), LEGACY.productName)
+  const migrated = legacy ? migrateUserData(legacy, app.getPath('userData')) : null
+  if (migrated?.state === 'failed') console.warn(`Could not copy the settings saved under the old name: ${migrated.error}`)
+}
 // The game origin must be registered as privileged before the app is ready.
 registerGameScheme()
 
@@ -45,6 +55,7 @@ function createMainWindow(): BrowserWindow {
     minHeight: 640,
     show: false,
     title: APP_NAME,
+    ...devWindowIcon(),
     backgroundColor: WINDOW_BACKGROUND,
     // Custom title bar with native window controls on both platforms.
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
@@ -131,6 +142,21 @@ function enableDevToolsShortcut(window: BrowserWindow): void {
   })
 }
 
+/**
+ * Mod+K (Find anything) from anywhere in the window: text fields, open menus,
+ * dialogs and the running game's frame (whose keys never reach the editor
+ * page). Handled here once, so it behaves the same in every state.
+ */
+function forwardAppShortcuts(window: BrowserWindow): void {
+  window.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.isAutoRepeat) return
+    const mod = process.platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta
+    if (!mod || input.shift || input.alt || input.key.toLowerCase() !== 'k') return
+    event.preventDefault()
+    emit('app:shortcut', { command: 'palette' })
+  })
+}
+
 function registerAppIpc(): void {
   handle('app:getInfo', (): AppInfo => ({
     name: APP_NAME,
@@ -144,6 +170,7 @@ function registerAppIpc(): void {
 
 void app.whenReady().then(() => {
   nativeTheme.themeSource = 'dark'
+  applyDevDockIcon()
   installApplicationMenu()
 
   registerAppIpc()
@@ -161,6 +188,7 @@ void app.whenReady().then(() => {
   const open = () => {
     const window = createMainWindow()
     enableDevToolsShortcut(window)
+    forwardAppShortcuts(window)
     setMainWindow(window)
     window.on('closed', () => setMainWindow(null))
     return window

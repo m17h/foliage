@@ -161,9 +161,9 @@ export function PermissionCard({ item, shortcuts }: { item: ToolItem; shortcuts:
         </Tooltip>
         <Tooltip
           content={connection?.program
-            ? `Let the agent run ${connection.service} scripts for the rest of this conversation without asking`
+            ? `Let the AI run ${connection.service} scripts for the rest of this conversation without asking`
             : connection
-            ? `Let the agent ${connection.spends ? `use ${connection.service} credits` : `change your ${connection.service} library`} for the rest of this conversation without asking`
+            ? `Let the AI ${connection.spends ? `use ${connection.service} credits` : `change your ${connection.service} library`} for the rest of this conversation without asking`
             : 'Allow this and similar actions for the rest of this conversation'}
           shortcut={shortcuts ? PERMISSION_SHORTCUTS.always : undefined}
         >
@@ -176,7 +176,7 @@ export function PermissionCard({ item, shortcuts }: { item: ToolItem; shortcuts:
             {connection ? 'Allow for this conversation' : 'Always allow'}
           </Button>
         </Tooltip>
-        <Tooltip content="Deny and let the agent know" shortcut={shortcuts ? PERMISSION_SHORTCUTS.deny : undefined}>
+        <Tooltip content="Deny and let the AI know" shortcut={shortcuts ? PERMISSION_SHORTCUTS.deny : undefined}>
           <Button
             variant="ghost"
             size="sm"

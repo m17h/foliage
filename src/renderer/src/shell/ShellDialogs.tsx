@@ -14,7 +14,7 @@ const CATEGORY_TITLES: Record<CommandCategory, string> = {
   Play: 'Play the game',
   Screens: 'Screens',
   Panels: 'Show / hide panels',
-  Agent: 'Agent',
+  Agent: 'AI',
   File: 'Project',
   Help: 'Help',
 }
@@ -102,7 +102,7 @@ export function AboutDialog() {
             <ProductMark size={24} />
           </div>
           <div className="min-w-0">
-            <p className="text-md font-semibold text-fg">Agentic Game Engine</p>
+            <p className="text-md font-semibold text-fg">Foliage</p>
             <p className="text-xs text-fg-subtle selectable">
               Version {info?.version ?? '—'} · {platformName}
               {info?.dev ? ' · Development build' : ''}

@@ -18,13 +18,18 @@ import type {
   MeshComponent,
   Vec3,
 } from '@shared/scene'
-import { Button, Field, FieldRow } from '@/components/ui'
+import { Button, Field, FieldRow, More } from '@/components/ui'
 import type { SelectOptionEntry } from '@/components/ui'
 import { LIGHT_ICONS, MESH_ICONS } from '../hierarchy/entity-kind'
 import { BoundCheckbox, BoundColor, BoundNumber, BoundSelect, BoundSlider, BoundVector } from './bound-fields'
 import type { Apply } from './bound-fields'
-import { useEntitySlice } from './edit'
-import { ComponentSectionShell, RANGE, SectionNote, addComponent, labelFor, resetComponent, setField } from './section-kit'
+import { commitEntities, describeEntities, useEntitySlice } from './edit'
+import { MaterialField } from './MaterialField'
+import { MaterialFileFields } from './material-files'
+import { isMaterialPath } from '@shared/material'
+import { findSunEntity } from '@shared/look/moods'
+import { useSceneStore } from '@/store/scene'
+import { ComponentSectionShell, RANGE, SectionNote, addComponent, changed, labelFor, resetComponent, setField } from './section-kit'
 import { SpriteSection } from './SpriteSection'
 import { ModelSection } from './ModelSection'
 
@@ -36,6 +41,7 @@ const MIN_COLLIDER_SIZE = 0.001
 // --- options -------------------------------------------------------------------
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
 
 const SHAPE_OPTIONS: SelectOptionEntry<MeshComponent['shape']>[] = MESH_SHAPES.map((shape) => ({
   value: shape,
@@ -65,21 +71,46 @@ const MeshSection = memo(function MeshSection({ ids }: { ids: readonly string[] 
       <Field label="Shape">
         <BoundSelect ids={ids} values={pick('shape')} label={label} apply={setField('mesh', 'shape')} options={SHAPE_OPTIONS} aria-label="Shape" />
       </Field>
-      <Field label="Color">
-        <BoundColor ids={ids} values={pick('color')} label={label} apply={setField('mesh', 'color')} aria-label="Mesh color" />
+      <Field label="Material" hint="What the surface is made of: a built-in material, a material file or an image">
+        <MaterialField
+          value={comps[comps.length - 1]?.material}
+          mixed={new Set(comps.map((c) => c.material ?? '')).size > 1}
+          color={comps[comps.length - 1]?.color ?? '#b9bec9'}
+          plain={comps[comps.length - 1]}
+          onChange={(ref) => commitEntities(() => `${ref ? 'Use' : 'Remove'} material on ${describeEntities(ids)}`, ids, (entity) => {
+            const mesh = entity.components.mesh
+            if (!mesh || mesh.material === ref) return null
+            const { material: _material, ...rest } = mesh
+            return { components: { mesh: ref ? { ...rest, material: ref } : rest } }
+          })}
+        />
       </Field>
-      <Field label="Metalness">
-        <BoundSlider ids={ids} values={pick('metalness')} label={label} apply={setField('mesh', 'metalness')} {...RANGE.metalness} aria-label="Metalness" />
-      </Field>
-      <Field label="Roughness">
-        <BoundSlider ids={ids} values={pick('roughness')} label={label} apply={setField('mesh', 'roughness')} {...RANGE.roughness} aria-label="Roughness" />
-      </Field>
-      <Field label="Shadows">
-        <div className="flex flex-1 items-center gap-4">
-          <BoundCheckbox ids={ids} values={pick('castShadow')} label={label} apply={setField('mesh', 'castShadow')} text="Cast" aria-label="Cast shadows" />
-          <BoundCheckbox ids={ids} values={pick('receiveShadow')} label={label} apply={setField('mesh', 'receiveShadow')} text="Receive" aria-label="Receive shadows" />
-        </div>
-      </Field>
+      {ids.length === 1 && comps[0]?.material && isMaterialPath(comps[0].material) ? <MaterialFileFields path={comps[0].material} /> : null}
+      {comps.some((c) => !c.material) ? (
+        <>
+          <Field label="Color">
+            <BoundColor ids={ids} values={pick('color')} label={label} apply={setField('mesh', 'color')} aria-label="Mesh color" />
+          </Field>
+        </>
+      ) : null}
+      <More id="inspector.mesh">
+        {comps.some((c) => !c.material) ? (
+          <>
+            <Field label="Metalness" hint="0 looks like plastic or stone, 1 like bare metal">
+              <BoundSlider ids={ids} values={pick('metalness')} label={label} apply={setField('mesh', 'metalness')} {...RANGE.metalness} aria-label="Metalness" />
+            </Field>
+            <Field label="Roughness" hint="0 is glossy and mirror-like, 1 is matte">
+              <BoundSlider ids={ids} values={pick('roughness')} label={label} apply={setField('mesh', 'roughness')} {...RANGE.roughness} aria-label="Roughness" />
+            </Field>
+          </>
+        ) : null}
+        <Field label="Shadows">
+          <div className="flex flex-1 items-center gap-4">
+            <BoundCheckbox ids={ids} values={pick('castShadow')} label={label} apply={setField('mesh', 'castShadow')} text="Cast" aria-label="Cast shadows" />
+            <BoundCheckbox ids={ids} values={pick('receiveShadow')} label={label} apply={setField('mesh', 'receiveShadow')} text="Receive" aria-label="Receive shadows" />
+          </div>
+        </Field>
+      </More>
     </ComponentSectionShell>
   )
 })
@@ -91,6 +122,8 @@ const LightSection = memo(function LightSection({ ids }: { ids: readonly string[
   const label = labelFor(ids, 'light')
   const pick = <F extends keyof LightComponent>(f: F) => comps.map((c) => c[f])
   const has = (...kinds: LightComponent['kind'][]) => comps.some((c) => kinds.includes(c.kind))
+  const sunId = useSceneStore((s) => (s.doc && s.doc.mode === '3d' && s.doc.environment.sky?.kind === 'procedural' ? findSunEntity(s.doc)?.id : undefined))
+  const litBySky = ids.length === 1 && ids[0] === sunId
   return (
     <ComponentSectionShell componentKey="light" ids={ids} onReset={() => resetComponent('light', ids, 'kind')}>
       <Field label="Type">
@@ -112,10 +145,13 @@ const LightSection = memo(function LightSection({ ids }: { ids: readonly string[
           <BoundNumber ids={ids} values={pick('angle')} label={label} apply={setField('light', 'angle')} {...RANGE.angle} step={1} scrubStep={0.5} precision={1} unit="°" aria-label="Cone angle" />
         </Field>
       ) : null}
+      {litBySky ? <SectionNote>This is the sun: the sky warms and dims it near the horizon, and the moon shines instead at night. Set the time of day in the scene’s Look.</SectionNote> : null}
       {has('directional', 'point', 'spot') ? (
-        <Field label="Shadows">
-          <BoundCheckbox ids={ids} values={pick('castShadow')} label={label} apply={setField('light', 'castShadow')} text="Cast" aria-label="Cast shadows" />
-        </Field>
+        <More id="inspector.light">
+          <Field label="Shadows">
+            <BoundCheckbox ids={ids} values={pick('castShadow')} label={label} apply={setField('light', 'castShadow')} text="Cast" aria-label="Cast shadows" />
+          </Field>
+        </More>
       ) : null}
     </ComponentSectionShell>
   )
@@ -161,7 +197,8 @@ const CameraSection = memo(function CameraSection({ ids }: { ids: readonly strin
           {pixelPerfect ? <SectionNote>Use the same number as your sprite sheets.</SectionNote> : null}
         </>
       ) : null}
-      <Field label="Clip planes" hint="Near and far clipping distances">
+      <More id="inspector.camera" changed={changed('camera', comps, ['near', 'far'])}>
+      <Field label="Clip planes" hint="The camera sees nothing nearer than N or farther than F (near and far clipping)">
         <FieldRow>
           <BoundNumber
             ids={ids}
@@ -188,6 +225,7 @@ const CameraSection = memo(function CameraSection({ ids }: { ids: readonly strin
           />
         </FieldRow>
       </Field>
+      </More>
     </ComponentSectionShell>
   )
 })
@@ -224,6 +262,10 @@ const BodySection = memo(function BodySection({ ids }: { ids: readonly string[] 
       {kind && !mixedKind ? <SectionNote>{BODY_KIND_HELP[kind]}</SectionNote> : null}
       {moves ? (
         <>
+          <Field label="Upright" hint="Physics never rotates it, so it can't tip over (useful for characters)">
+            <BoundCheckbox ids={ids} values={pick('lockRotation')} label={label} apply={setField('body', 'lockRotation')} text="Never tip over" aria-label="Keep upright" />
+          </Field>
+          <More id="inspector.body" changed={changed('body', comps, ['mass', 'gravityScale', 'linearDamping', 'angularDamping'])}>
           <Field label="Mass" hint="How heavy it is. Heavier things push lighter things around.">
             <BoundNumber ids={ids} values={pick('mass')} label={label} apply={setField('body', 'mass')} {...RANGE.mass} step={0.1} scrubStep={0.02} unit=" kg" aria-label="Mass" />
           </Field>
@@ -236,9 +278,7 @@ const BodySection = memo(function BodySection({ ids }: { ids: readonly string[] 
           <Field label="Spin drag" hint="Slows down spinning over time">
             <BoundNumber ids={ids} values={pick('angularDamping')} label={label} apply={setField('body', 'angularDamping')} {...RANGE.angularDamping} step={0.05} scrubStep={0.005} aria-label="Spin drag" />
           </Field>
-          <Field label="Upright" hint="Physics never rotates it, so it can't tip over (useful for characters)">
-            <BoundCheckbox ids={ids} values={pick('lockRotation')} label={label} apply={setField('body', 'lockRotation')} text="Never tip over" aria-label="Keep upright" />
-          </Field>
+          </More>
         </>
       ) : null}
       {missingCollider ? (
@@ -246,10 +286,10 @@ const BodySection = memo(function BodySection({ ids }: { ids: readonly string[] 
           <span aria-hidden className="w-[var(--field-label-width,80px)] shrink-0" />
           <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
             <p className="text-xs text-fg-subtle">
-              {ids.length > 1 ? 'Some of these have no collider, so they' : 'It has no collider, so it'} can’t touch anything yet.
+              {ids.length > 1 ? 'Some of these have no collision shape, so they' : 'It has no collision shape, so it'} can’t touch anything yet.
             </p>
             <Button size="sm" variant="secondary" icon={Plus} onClick={() => addComponent('collider', ids)}>
-              Add collider
+              Add collision
             </Button>
           </div>
         </div>
@@ -261,23 +301,23 @@ const BodySection = memo(function BodySection({ ids }: { ids: readonly string[] 
 // --- collider ---------------------------------------------------------------------------
 
 const COLLIDER_SHAPE_LABELS: Record<ColliderComponent['shape'], string> = {
-  auto: 'Match the mesh',
+  auto: 'Match the shape',
   box: 'Box',
   sphere: 'Sphere',
   capsule: 'Capsule',
   cylinder: 'Cylinder',
-  mesh: 'Exact mesh shape',
+  mesh: 'Exact visible shape',
 }
 
 /** What the `auto` shape fits: the mesh, or the sprite's frame for flat images without a mesh. */
 type AutoFit = 'mesh' | 'image' | 'either'
 
-const AUTO_LABELS: Record<AutoFit, string> = { mesh: 'Match the mesh', image: 'Match the image', either: 'Match the mesh or image' }
+const AUTO_LABELS: Record<AutoFit, string> = { mesh: 'Match the shape', image: 'Match the image', either: 'Match the shape or image' }
 
 const AUTO_NOTES: Record<AutoFit, string> = {
-  mesh: 'Uses the shape of this object’s mesh (a box when it has none).',
+  mesh: 'Follows the object’s visible shape (a box when it has none).',
   image: 'Uses the size of this object’s image (its current frame).',
-  either: 'Uses each object’s mesh, or its image when it has no mesh (a box when it has neither).',
+  either: 'Follows each object’s visible shape, or its image when it has none (a box when it has neither).',
 }
 
 const colliderShapeOptions = (fit: AutoFit): SelectOptionEntry<ColliderComponent['shape']>[] => [
@@ -333,29 +373,33 @@ const ColliderSection = memo(function ColliderSection({ ids }: { ids: readonly s
   return (
     <ComponentSectionShell componentKey="collider" ids={ids} onReset={() => resetComponent('collider', ids, 'shape')}>
       <Field label="Shape" hint="The shape other things bump into. It doesn't have to match what you see.">
-        <BoundSelect ids={ids} values={shapes} label={label} apply={setField('collider', 'shape')} options={colliderShapeOptions(fit)} aria-label="Collider shape" />
+        <BoundSelect ids={ids} values={shapes} label={label} apply={setField('collider', 'shape')} options={colliderShapeOptions(fit)} aria-label="Collision shape" />
       </Field>
       {sameShape && shape === 'auto' ? <SectionNote>{AUTO_NOTES[fit]}</SectionNote> : null}
       {exactOnMoving ? (
-        <SectionNote tone="warning">An exact mesh shape only works on things that never move. Pick a simpler shape for moving objects.</SectionNote>
+        <SectionNote tone="warning">An exact visible shape only works on things that never move. Pick a simpler shape for moving objects.</SectionNote>
       ) : null}
       {sameShape && shape === 'box' ? (
         <Field label="Size" hint="Width, height and depth of the box">
-          <BoundVector ids={ids} values={sizes} label={label} read={readSize} write={writeColliderVector('size')} step={0.1} scrubStep={0.01} aria-label="Collider size" />
+          <BoundVector ids={ids} values={sizes} label={label} read={readSize} write={writeColliderVector('size')} step={0.1} scrubStep={0.01} aria-label="Collision size" />
         </Field>
       ) : null}
       {sameShape && (shape === 'sphere' || shape === 'capsule' || shape === 'cylinder') ? (
         <Field label="Diameter" hint="How wide the shape is">
-          <BoundNumber ids={ids} values={sizes.map((v) => v[0])} label={label} apply={setSizeAxis('diameter')} min={MIN_COLLIDER_SIZE} step={0.1} scrubStep={0.01} unit=" m" aria-label="Collider diameter" />
+          <BoundNumber ids={ids} values={sizes.map((v) => v[0])} label={label} apply={setSizeAxis('diameter')} min={MIN_COLLIDER_SIZE} step={0.1} scrubStep={0.01} unit=" m" aria-label="Collision diameter" />
         </Field>
       ) : null}
       {sameShape && (shape === 'capsule' || shape === 'cylinder') ? (
         <Field label="Height" hint="How tall the shape is, end to end">
-          <BoundNumber ids={ids} values={sizes.map((v) => v[1])} label={label} apply={setSizeAxis('height')} min={MIN_COLLIDER_SIZE} step={0.1} scrubStep={0.01} unit=" m" aria-label="Collider height" />
+          <BoundNumber ids={ids} values={sizes.map((v) => v[1])} label={label} apply={setSizeAxis('height')} min={MIN_COLLIDER_SIZE} step={0.1} scrubStep={0.01} unit=" m" aria-label="Collision height" />
         </Field>
       ) : null}
+      <Field label="Trigger" hint="Nothing bumps into a trigger; behaviors are told when something enters it (a finish line, a pickup)">
+        <BoundCheckbox ids={ids} values={pick('trigger')} label={label} apply={setField('collider', 'trigger')} text="Detect only" aria-label="Trigger zone" />
+      </Field>
+      <More id="inspector.collider" changed={changed('collider', comps, ['offset', 'friction', 'bounciness'])}>
       <Field label="Offset" hint="Moves the shape away from the object's center">
-        <BoundVector ids={ids} values={pick('offset')} label={label} read={readOffset} write={writeColliderVector('offset')} step={0.1} scrubStep={0.01} aria-label="Collider offset" />
+        <BoundVector ids={ids} values={pick('offset')} label={label} read={readOffset} write={writeColliderVector('offset')} step={0.1} scrubStep={0.01} aria-label="Collision offset" />
       </Field>
       <Field label="Friction" hint="How much it grips surfaces it slides on. 0 is like ice.">
         <BoundNumber ids={ids} values={pick('friction')} label={label} apply={setField('collider', 'friction')} {...RANGE.friction} step={0.05} scrubStep={0.005} aria-label="Friction" />
@@ -363,9 +407,7 @@ const ColliderSection = memo(function ColliderSection({ ids }: { ids: readonly s
       <Field label="Bounciness" hint="0 doesn't bounce at all, 1 bounces back with all its speed">
         <BoundSlider ids={ids} values={pick('bounciness')} label={label} apply={setField('collider', 'bounciness')} {...RANGE.bounciness} aria-label="Bounciness" />
       </Field>
-      <Field label="Trigger" hint="Nothing bumps into a trigger; behaviors are told when something enters it (a finish line, a pickup)">
-        <BoundCheckbox ids={ids} values={pick('trigger')} label={label} apply={setField('collider', 'trigger')} text="Detect only" aria-label="Trigger zone" />
-      </Field>
+      </More>
     </ComponentSectionShell>
   )
 })

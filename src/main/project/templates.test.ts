@@ -25,20 +25,20 @@ describe('bare templates', () => {
     const camera = scene.doc.entities[0]!.components.camera!
     expect(camera.projection).toBe(template === '3d' ? 'perspective' : 'orthographic')
     expect(scene.doc.entities[1]!.components.light!.kind).toBe('directional')
-    expect(JSON.parse(files.get('agentic.project.json') as string)).toMatchObject({ name: 'My Game', mainScene: 'scenes/main.scene.json' })
+    expect(JSON.parse(files.get('foliage.project.json') as string)).toMatchObject({ format: 'foliage.project', name: 'My Game', mainScene: 'scenes/main.scene.json' })
   })
 
   it.each(PROJECT_TEMPLATES)('%s: no behaviors, images or plan boards; empty behaviors/ and assets/ folders', (template) => {
     const files = buildTemplateFiles('Demo', template)
     expect([...files.keys()].sort()).toEqual([
-      '.agentic/ENGINE_GUIDE.md',
+      '.foliage/ENGINE_GUIDE.md',
       '.gitignore',
       'AGENTS.md',
       'CLAUDE.md',
-      'agentic.project.json',
       'assets/.gitkeep',
       'behaviors/.gitkeep',
       'controls.json',
+      'foliage.project.json',
       'scenes/main.scene.json',
     ])
     for (const content of files.values()) expect(typeof content).toBe('string')
@@ -119,7 +119,7 @@ describe('demos', () => {
   it.each(DEMO_IDS)('%s: copies only the game, not its card preview, under the chosen name', (demo) => {
     const files = buildDemoFiles('My Copy', demo)
     expect([...files.keys()].some((path) => /preview/i.test(path))).toBe(false)
-    expect(JSON.parse(files.get('agentic.project.json') as string).name).toBe('My Copy')
+    expect(JSON.parse(files.get('foliage.project.json') as string).name).toBe('My Copy')
     expect(files.get('AGENTS.md')).toContain('# My Copy')
   })
 

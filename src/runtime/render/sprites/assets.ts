@@ -140,7 +140,7 @@ function patchSpriteShader(material: Material, lit: boolean, pixelSnap: boolean)
     }
     if (lit) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', '')
   }
-  const key = `age-sprite${lit ? '-lit' : ''}${pixelSnap ? '-snap' : ''}`
+  const key = `foliage-sprite${lit ? '-lit' : ''}${pixelSnap ? '-snap' : ''}`
   material.customProgramCacheKey = () => key
 }
 

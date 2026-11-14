@@ -13,14 +13,14 @@ afterAll(() => {
 
 /** Bundles a small project with esbuild exactly like the game build does (external map, paths relative to the project). */
 async function bundle(files: Record<string, string>, entry: string) {
-  const root = mkdtempSync(join(tmpdir(), 'age-map-'))
+  const root = mkdtempSync(join(tmpdir(), 'foliage-map-'))
   temps.push(root)
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(root, path, '..'), { recursive: true })
     writeFileSync(join(root, path), text)
   }
   const result = await build({
-    entryPoints: [join(root, entry)], absWorkingDir: root, outfile: join(root, '__age_game__.js'), bundle: true,
+    entryPoints: [join(root, entry)], absWorkingDir: root, outfile: join(root, '__foliage_game__.js'), bundle: true,
     write: false, format: 'esm', sourcemap: 'external', logLevel: 'silent',
   })
   const js = result.outputFiles.find((f) => f.path.endsWith('.js'))!.text
@@ -86,7 +86,7 @@ describe('source map lookup', () => {
     expect(describeSource('../e/runtime/boot.ts', options)).toEqual({ label: 'engine/runtime/boot.ts', project: false })
     expect(describeSource('../e/node_modules/three/build/three.module.js', options)).toEqual({ label: 'engine/packages/three/build/three.module.js', project: false })
     expect(describeSource('node_modules/x/index.js', options)).toEqual({ label: 'node_modules/x/index.js', project: false })
-    expect(describeSource('age:entry', options)).toEqual({ label: 'game entry', project: false })
+    expect(describeSource('foliage:entry', options)).toEqual({ label: 'game entry', project: false })
   })
 })
 

@@ -11,23 +11,23 @@ const alias = {
 }
 
 // Main-process development seams (src/main/dev-seams.ts): in `electron-vite dev` and automation builds only.
-const devSeams = process.env.VITE_AGE_DEV_HOOKS === '1'
+const devSeams = process.env.VITE_FOLIAGE_DEV_HOOKS === '1'
 /** Normal builds: the dev-only modules become empty (they are unreachable there, but would still be emitted as files). */
 const stripDevSeams = {
-  name: 'age-strip-dev-seams',
+  name: 'foliage-strip-dev-seams',
   enforce: 'pre' as const,
   resolveId(id: string) {
-    return /(^|\/)(dev-automation|fake\/pixellab-fake)$/.test(id) ? '\0age-dev-seam' : null
+    return /(^|\/)(dev-automation|fake\/pixellab-fake)$/.test(id) ? '\0foliage-dev-seam' : null
   },
   load(id: string) {
-    return id === '\0age-dev-seam' ? 'export {}' : null
+    return id === '\0foliage-dev-seam' ? 'export {}' : null
   },
 }
 
 export default defineConfig(({ command }) => ({
   main: {
     resolve: { alias },
-    define: { __APP_VERSION__: JSON.stringify(pkg.version), __AGE_DEV_SEAMS__: JSON.stringify(command === 'serve' || devSeams) },
+    define: { __APP_VERSION__: JSON.stringify(pkg.version), __FOLIAGE_DEV_SEAMS__: JSON.stringify(command === 'serve' || devSeams) },
     plugins: command === 'serve' || devSeams ? [] : [stripDevSeams],
   },
   preload: {

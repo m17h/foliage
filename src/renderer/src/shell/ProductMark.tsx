@@ -1,23 +1,16 @@
 /**
- * Product mark: an isometric block whose top face carries the accent. The
- * three faces are separated by hairline gaps (stroked in the surface color)
- * so it stays crisp at 16px.
+ * Product mark: the Foliage tree (see logo/FoliageLogo.tsx). Small sizes use
+ * trees drawn for 16, 24 and 32 px; the art snaps to whole device pixels.
  */
+import { FoliageMark } from './logo/FoliageLogo'
+
 export interface ProductMarkProps {
   size?: number
   className?: string
-  /** Color used for the face gaps; should match the surface behind the mark. */
+  /** No longer used (the mark needs no knock-out gaps); kept so existing callers compile. */
   surface?: string
 }
 
-export function ProductMark({ size = 18, className, surface = 'var(--color-panel)' }: ProductMarkProps) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 20 20" className={className} aria-hidden focusable="false">
-      <g stroke={surface} strokeWidth={1.1} strokeLinejoin="round">
-        <path d="M10 1.6 17.6 5.9 10 10.2 2.4 5.9Z" fill="var(--color-accent)" />
-        <path d="M2.4 5.9 10 10.2V18.6L2.4 14.3Z" fill="var(--color-fg)" fillOpacity={0.88} />
-        <path d="M17.6 5.9 10 10.2V18.6L17.6 14.3Z" fill="var(--color-fg)" fillOpacity={0.5} />
-      </g>
-    </svg>
-  )
+export function ProductMark({ size = 18, className }: ProductMarkProps) {
+  return <FoliageMark size={size} className={className} />
 }

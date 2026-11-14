@@ -6,7 +6,7 @@
  * or replaced in the project, model facts and preview images.
  *
  * No Electron imports: tested with a fake process, and run for real by the
- * live test (`AGE_BLENDER_LIVE=1`).
+ * live test (`FOLIAGE_BLENDER_LIVE=1`).
  */
 import { randomBytes } from 'node:crypto'
 import { access, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -18,14 +18,15 @@ import { blenderArgs, blenderEnv, type RunPaths } from './command'
 import { formatScriptError, scriptLog, type ScriptError } from './output'
 import { classifyChanges, diffSnapshots, readManifest, recordFor, replaceableOutputs, snapshot, updateRecord, writeManifest } from './outputs'
 import { runProcess, type KillTreeFn, type SpawnFn } from './process'
-import ageSource from './python/age.py?raw'
+import { PROJECT_DATA_DIRS, PROJECT_MANIFEST_FILES } from '../../shared/project'
+import foliageSource from './python/foliage.py?raw'
 import bootstrapSource from './python/bootstrap.py?raw'
 import previewSource from './python/preview.py?raw'
 
 export const RUN_LIMITS = { defaultSeconds: 120, maxSeconds: 600, maxScriptBytes: 200_000, maxImports: 8 } as const
 const IMPORTABLE = /\.(glb|gltf|fbx|obj|stl|ply|usd|usda|usdc|usdz)$/i
-/** Engine files a script must never write, even new ones. */
-const PROTECTED = ['agentic.project.json', '.agentic', '.git']
+/** Engine files a script must never write, even new ones (with their names from before the rename to Foliage). */
+const PROTECTED = [...PROJECT_MANIFEST_FILES, ...PROJECT_DATA_DIRS, '.git']
 
 export interface BlenderRunRequest {
   /** What the run makes, in a few words ("Make sword.glb"). Shown to the user. */
@@ -214,7 +215,7 @@ export async function runBlender(request: BlenderRunRequest, deps: RunDeps): Pro
   const reportPath = join(runDir, 'report.json')
   await Promise.all([
     writeFile(paths.bootstrap, bootstrapSource, 'utf8'),
-    writeFile(join(lib, 'age.py'), ageSource, 'utf8'),
+    writeFile(join(lib, 'foliage.py'), foliageSource, 'utf8'),
     writeFile(join(lib, 'preview.py'), previewSource, 'utf8'),
     writeFile(paths.config, JSON.stringify({
       project: resolve(root), script: scriptAbs, scriptRel, stem: blenderScriptStem(scriptRel), lib, report: reportPath,
@@ -270,7 +271,7 @@ export async function runBlender(request: BlenderRunRequest, deps: RunDeps): Pro
   const ok = !error
   const made = [...exports, ...saved]
   const summary = ok
-    ? made.length ? `Made ${made.join(', ')}${replaced.length ? ' (replacing the previous version)' : ''}.` : 'The script ran, but exported nothing (call age.export_glb()).'
+    ? made.length ? `Made ${made.join(', ')}${replaced.length ? ' (replacing the previous version)' : ''}.` : 'The script ran, but exported nothing (call foliage.export_glb()).'
     : error!.split('\n')[0]!
 
   const ended = now()

@@ -3,7 +3,7 @@
  *
  * - `readPads()` reads the current state; the source is injectable
  *   (`setGamepadSource`) so tests and screenshot runs can feed fake pads.
- *   `window.__ageGamepads` exposes that for dev automation.
+ *   `window.__foliageGamepads` exposes that for dev automation.
  * - `onFrame(cb)` runs `cb` once per animation frame while anyone listens;
  *   the Controls screen uses it for the live diagram without React state.
  * - `useConnectedPads()` lists connected controllers for the status bar
@@ -173,12 +173,12 @@ export function fakeGamepad(fake: FakePad, fallbackIndex = 0): GamepadLike {
 declare global {
   interface Window {
     /** Dev automation: feed fake controllers (`set([...])`) or go back to real ones (`reset()`). */
-    __ageGamepads?: { set(pads: FakePad[]): void; reset(): void }
+    __foliageGamepads?: { set(pads: FakePad[]): void; reset(): void }
   }
 }
 
 if (DEV_HOOKS && typeof window !== 'undefined') {
-  window.__ageGamepads = {
+  window.__foliageGamepads = {
     set: (pads) => {
       const list = pads.map((p, i) => fakeGamepad(p, i))
       setGamepadSource(() => list)

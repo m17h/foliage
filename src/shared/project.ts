@@ -6,14 +6,21 @@
  * alongside it as ordinary files that agents can read and edit.
  */
 import { z } from 'zod'
+import { formatField, LEGACY } from './naming'
 import type { SceneDoc } from './scene'
 
-export const PROJECT_FORMAT = 'agentic.project'
+export const PROJECT_FORMAT = 'foliage.project'
 export const PROJECT_VERSION = 1
-export const PROJECT_MANIFEST_FILE = 'agentic.project.json'
+export const PROJECT_MANIFEST_FILE = 'foliage.project.json'
+/** The engine's own folder in a project: the engine reference, Blender run records. Not part of the game. */
+export const PROJECT_DATA_DIR = '.foliage'
+/** Manifest names a project folder is recognized by, the current one first (projects made before the rename to Foliage have the second until opened). */
+export const PROJECT_MANIFEST_FILES = [PROJECT_MANIFEST_FILE, LEGACY.manifestFile] as const
+/** Engine folder names, the current one first. */
+export const PROJECT_DATA_DIRS = [PROJECT_DATA_DIR, LEGACY.projectDataDir] as const
 
 export const ProjectManifestSchema = z.object({
-  format: z.literal(PROJECT_FORMAT).default(PROJECT_FORMAT),
+  format: formatField(PROJECT_FORMAT),
   version: z.literal(PROJECT_VERSION).default(PROJECT_VERSION),
   name: z.string().min(1),
   /** Project-relative path (forward slashes) of the scene opened by default. */

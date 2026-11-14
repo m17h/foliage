@@ -5,8 +5,9 @@
  * (`assets/models/sword.blender.py` makes `assets/models/sword.glb`). Running
  * the same script again replaces the files it made last time, instead of
  * creating "sword 2.glb". To keep that safe the engine remembers, per script,
- * which files it produced and their content hash (`.agentic/blender.json`,
- * hidden from Assets). A run may replace a file only when that same script
+ * which files it produced and their content hash (`.foliage/blender.json`,
+ * hidden from Assets; `.agentic/blender.json` in projects not yet migrated
+ * from before the rename to Foliage is read the same way). A run may replace a file only when that same script
  * made it and nobody changed it since; everything else in the project can't be
  * overwritten (new files are fine).
  */
@@ -14,11 +15,14 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
+import { PROJECT_DATA_DIR, PROJECT_DATA_DIRS } from '../../shared/project'
 
-export const MANIFEST_PATH = '.agentic/blender.json'
+export const MANIFEST_PATH = `${PROJECT_DATA_DIR}/blender.json`
+/** Where the record is read from: the current engine folder first, then the one from before the rename to Foliage. */
+const MANIFEST_PATHS = PROJECT_DATA_DIRS.map((dir) => `${dir}/blender.json`)
 
 /** Folders that are never part of a run's outputs (same as the project watcher's). */
-const SKIP = new Set(['node_modules', '.git', '.hg', '.svn', '.idea', '.vscode', '.vs', 'target', 'build', 'dist', 'out', 'bin', 'obj', '__pycache__', '.venv', '.cache', '.agentic'])
+const SKIP = new Set(['node_modules', '.git', '.hg', '.svn', '.idea', '.vscode', '.vs', 'target', 'build', 'dist', 'out', 'bin', 'obj', '__pycache__', '.venv', '.cache', ...PROJECT_DATA_DIRS])
 const MAX_FILES = 20_000
 
 export interface FileStamp { size: number; mtimeMs: number }
@@ -86,10 +90,12 @@ export interface Manifest { version: 1; scripts: Record<string, ScriptRecord> }
 const caseKey = (path: string) => (process.platform === 'win32' || process.platform === 'darwin' ? path.toLowerCase() : path)
 
 export async function readManifest(root: string): Promise<Manifest> {
-  try {
-    const parsed = JSON.parse(await readFile(join(root, MANIFEST_PATH), 'utf8')) as Partial<Manifest>
-    if (parsed && parsed.version === 1 && parsed.scripts && typeof parsed.scripts === 'object') return { version: 1, scripts: parsed.scripts }
-  } catch { /* none yet, or unreadable: nothing is replaceable */ }
+  for (const path of MANIFEST_PATHS) {
+    try {
+      const parsed = JSON.parse(await readFile(join(root, path), 'utf8')) as Partial<Manifest>
+      if (parsed && parsed.version === 1 && parsed.scripts && typeof parsed.scripts === 'object') return { version: 1, scripts: parsed.scripts }
+    } catch { /* none yet, or unreadable: nothing is replaceable */ }
+  }
   return { version: 1, scripts: {} }
 }
 

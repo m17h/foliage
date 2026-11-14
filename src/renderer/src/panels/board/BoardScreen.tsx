@@ -253,7 +253,7 @@ function Header({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-64">
-            <DropdownMenuLabel>The request opens in the agent panel for you to send</DropdownMenuLabel>
+            <DropdownMenuLabel>The request opens in the AI panel for you to send</DropdownMenuLabel>
             <DropdownMenuItem icon={Wrench} disabled={!doc || !selectionCount} onSelect={() => buildWithAi()}>
               {selectionCount > 1 ? `Build the ${selectionCount} selected cards` : 'Build the selected card'}
             </DropdownMenuItem>

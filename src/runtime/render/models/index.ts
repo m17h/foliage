@@ -69,3 +69,4 @@ export { contactSheet, hashBytes, idColor, PART_FLAG_THIN, resolveModelBuffers, 
 export { expandByVertices, ModelTemplate, type ModelTemplateSource, type ModelTriangles } from './template'
 export { ModelView, type ModelPlayOptions, type ModelViewOptions } from './view'
 export { ModelMotion, MotionLibraries, MotionLibrary, registerPreviewLibrary, rigFromObject, toAnimationClip, type MotionClipInfo, type MotionReader } from './motion'
+export * from './anim'

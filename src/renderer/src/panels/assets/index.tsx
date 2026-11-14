@@ -36,6 +36,14 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   EmptyState,
   IconButton,
   Panel,
@@ -55,7 +63,7 @@ import { openBakeScreen } from '../bake/session'
 import { bakeRecipeFor, isBakeRecipePath } from '@shared/bake'
 import { useMotionBrowser } from '../motion/motion-store'
 import { editorModelAssets } from '@/lib/model-assets'
-import { fileKind, isSpriteSource } from './file-types'
+import { fileKind, isProjectInternal, isSpriteSource } from './file-types'
 import { openPixelStudio } from '../pixel/studio-store'
 import { openCharacterEditor, openNewCharacterDialog } from '../character/character-store'
 import { newPixelArt } from '../pixel/NewPixelArtDialog'
@@ -75,6 +83,7 @@ import { importDestination } from './import-model'
 const isPlaceholder = (node: FileNode) => node.kind === 'file' && node.name === '.gitkeep'
 
 const VIEW_KEY = 'assets.view'
+const SHOW_INTERNAL_KEY = 'assets.showProjectFiles'
 /** Below this panel width the folder tree is hidden to leave room for the files. */
 const TREE_MIN_PANEL_WIDTH = 460
 
@@ -106,6 +115,22 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   const [folder, setFolder] = useState('')
   const [query, setQuery] = useState('')
   const [view, setViewState] = useState<ViewMode>(readView)
+  // Housekeeping files (notes for agents, the project file, dotfiles) are one step away, under View options.
+  const [showInternal, setShowInternalState] = useState(() => {
+    try {
+      return localStorage.getItem(SHOW_INTERNAL_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const setShowInternal = (show: boolean) => {
+    setShowInternalState(show)
+    try {
+      localStorage.setItem(SHOW_INTERNAL_KEY, show ? '1' : '0')
+    } catch {
+      /* storage unavailable */
+    }
+  }
   const [selected, setSelected] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(['']))
   const [contextPath, setContextPath] = useState<string | null>(null)
@@ -163,10 +188,11 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   }, [currentFolder])
 
   const items = useMemo(() => {
-    if (!searching) return childrenOf(index, currentFolder).filter((n) => !isPlaceholder(n))
+    const shown = (n: FileNode) => !isPlaceholder(n) && (showInternal || !isProjectInternal(n))
+    if (!searching) return childrenOf(index, currentFolder).filter(shown)
     const needle = query.trim().toLowerCase()
-    return index.all.filter((n) => !isPlaceholder(n) && n.name.toLowerCase().includes(needle))
-  }, [index, currentFolder, searching, query])
+    return index.all.filter((n) => shown(n) && n.name.toLowerCase().includes(needle))
+  }, [index, currentFolder, searching, query, showInternal])
 
   // Drop a selection that no longer exists (deleted on disk, or out of view).
   const selectedNode = selected ? index.byPath.get(selected) : undefined
@@ -250,7 +276,7 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
         {recipe ? (
           <>
             <ContextMenuItem icon={Sparkles} onSelect={() => void openBakeScreen({ recipePath: recipe })}>
-              {node.path === recipe ? 'Open in Pixel art…' : 'Made from a 3D model: open its pixel art…'}
+              {node.path === recipe ? 'Open its pixel art…' : 'Made from a 3D model: open its pixel art…'}
             </ContextMenuItem>
             <ContextMenuSeparator />
           </>
@@ -326,7 +352,7 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
           </>
         ) : null}
         <ContextMenuItem icon={ExternalLink} onSelect={() => void reveal(node.path)}>
-          Reveal in file manager
+          Show in file manager
         </ContextMenuItem>
         <ContextMenuItem icon={Copy} onSelect={() => void copyText(node.path, 'path')}>
           Copy path
@@ -345,7 +371,7 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem icon={ExternalLink} onSelect={() => void reveal(folderPath)}>
-          Reveal folder in file manager
+          Show folder in file manager
         </ContextMenuItem>
         <ContextMenuItem icon={Copy} disabled={!folderPath} onSelect={() => void copyText(folderPath, 'path')}>
           Copy path
@@ -420,8 +446,23 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
               aria-label="Search project files"
               className="mr-1 w-44"
             />
-            <IconButton label="Grid view" icon={LayoutGrid} pressed={view === 'grid'} onClick={() => setView('grid')} />
-            <IconButton label="List view" icon={List} pressed={view === 'list'} onClick={() => setView('list')} />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton label="View options" icon={view === 'grid' ? LayoutGrid : List} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-52">
+                <DropdownMenuLabel>Show files as</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={view} onValueChange={(value) => setView(value as ViewMode)}>
+                  <DropdownMenuRadioItem value="grid">Grid</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="list">List</DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem checked={showInternal} onCheckedChange={setShowInternal}>
+                  Show project files
+                </DropdownMenuCheckboxItem>
+                <p className="max-w-56 px-2 pb-1.5 text-xs text-fg-subtle">Notes for the AI, the project file and settings the app keeps.</p>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </>
         }
       >

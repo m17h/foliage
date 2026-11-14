@@ -27,7 +27,9 @@
  *   Arrow keys               nudge the selection one pixel (Shift: one grid cell)
  *
  * Dropping an image or sprite sheet from the Assets panel creates a sprite
- * entity where it lands (Alt: replaces the image of the sprite under the cursor).
+ * entity where it lands (Alt: replaces the image of the sprite under the cursor;
+ * over a 3D mesh, Alt makes the image the mesh's material). A material file
+ * (`*.material.json`) dropped on a mesh becomes its material.
  * Files dropped from the operating system's file manager are imported into
  * assets/ first, then placed the same way. A 3D model (.glb / .gltf) dropped
  * the same way creates a model entity standing on the surface under the
@@ -36,11 +38,15 @@
  * Model previews (inspector) play animations here without changing the
  * document; the view then renders continuously until they end.
  */
-import { Box3, Group, Plane, Quaternion, Ray, Scene, Sphere, Vector2, Vector3, type Mesh, type SkinnedMesh } from 'three'
+import { Box3, Color, Group, MathUtils, Plane, Quaternion, Ray, Scene, Sphere, SRGBColorSpace, Vector2, Vector3, WebGLRenderTarget, type Mesh, PerspectiveCamera, type SkinnedMesh } from 'three'
+import { isMaterialPath } from '@shared/material'
+import { clearMood, findMood, moodEnvironment } from '@shared/look/moods'
+import { sunRotationForTime } from '@shared/look/sun'
 import { isModelPath, ModelComponentSchema, SpriteComponentSchema, type Entity, type SceneDoc, type SpriteComponent, type Transform } from '@shared/scene'
 import { modelNameFromPath, ModelView } from '@runtime/render/models'
 import { editorModelAssets } from '@/lib/model-assets'
 import { modelPreviewStore } from '../model-preview'
+import { CharacterTryDriver, characterTryStore } from '../character-try'
 import { addEntity, createEntity, descendantsOf, findEntity, topLevelOnly, updateEntity } from '@shared/scene-ops'
 import { DEFAULT_PIXELS_PER_UNIT } from '@shared/sprite'
 import { setSpritePixelSnap, SpriteView } from '@runtime/render/sprites'
@@ -58,7 +64,8 @@ import type { ViewportCapture, ViewportHandle } from '../handle'
 import { RenderBackend } from './backend'
 import { captureView } from './capture'
 import { CameraController, type CameraPose } from './cameraController'
-import { LAYER_HELPERS, LAYER_SCENE } from './constants'
+import { LAYER_HELPERS, LAYER_SCENE, LAYER_SKY } from './constants'
+import { findSunLight, WorldLook } from '@runtime/render/world/world-look'
 import { flatDropPosition, isSpriteAssetPath, spriteNameFromPath, surfaceDropPosition, type DropLayout } from './drop'
 import { FlatMove, offsetTransforms, type FlatConstraint } from './flatMove'
 import { GIZMO_SIZE_PX, TransformGizmo, type HandleId } from './gizmo'
@@ -71,10 +78,12 @@ import { OutlinePass, type ScissorRect } from './outline'
 import { Overlay, type ScreenGuide } from './overlay'
 import { Picker } from './picking'
 import { SceneSync } from './sceneSync'
+import { TerrainBrushController } from '@/terrain/brush-controller'
+import { editorTerrainSource } from '@/terrain/store'
 import type { Box2, Guide, Snap2DOptions } from './snap2d'
 import { dominantPixelsPerUnit, gridWorldSize, zoomPercent } from './view2d'
 
-type DragKind = 'pending' | 'pending-body' | 'marquee' | 'orbit' | 'pan' | 'zoom' | 'rmb' | 'gizmo' | 'flatmove'
+type DragKind = 'pending' | 'pending-body' | 'marquee' | 'orbit' | 'pan' | 'zoom' | 'rmb' | 'gizmo' | 'flatmove' | 'terrain'
 
 interface PointerDrag {
   kind: DragKind
@@ -132,6 +141,8 @@ const NUDGE_KEYS: Record<string, [number, number]> = {
 
 const DEFAULT_YAW = Math.PI / 4
 const DEFAULT_PITCH = -0.52
+/** An empty 3D scene: looking slightly down, so the horizon sits in the upper third. */
+const EMPTY_PITCH = -0.17
 
 const _box = new Box3()
 const _box2 = new Box3()
@@ -144,6 +155,7 @@ const _ndc = new Vector2()
 const _toCamera = new Vector3()
 const _ray = new Ray()
 const _ground = new Plane(new Vector3(0, 1, 0), 0)
+const _previewClear = new Color()
 
 /** Editor view per scene file of a project, kept for the session (survives remounts). Keyed by `viewKey`. */
 interface SavedView {
@@ -169,12 +181,20 @@ export class ViewportEngine implements ViewportHandle {
   private readonly picker: Picker
   private readonly highlightMeshes: Mesh[] = []
   private readonly previewGroup = new Group()
+  /** Terrain brushes (sculpt, paint, scatter) while a terrain mode is on. */
+  readonly terrainBrush: TerrainBrushController
+  /** Sky, fog, sun, cascaded shadows and post-processing: the same code as the game (see @runtime/render/world). */
+  private readonly look: WorldLook
+  /** The last frame was drawn the cheaper way while the camera moved: draw a full one when it stops. */
+  private liteFrame = false
+  private cameraMoving = false
 
   private disposed = false
   private rafId = 0
   private needsRender = false
   private lastFrameTime = 0
   private shadowsDirty = true
+  private terrainShadowsDirty = false
   private readonly unsubscribers: Array<() => void> = []
   private readonly resizeObserver: ResizeObserver
   private dprQuery: MediaQueryList | null = null
@@ -206,6 +226,16 @@ export class ViewportEngine implements ViewportHandle {
   private modelDrop: { view: ModelView; holder: Group; path: string; replaceId: string | null } | null = null
   /** Entities whose models preview their animation. */
   private previewIds: readonly string[] = []
+  /** "Try it" on a character (Model section): drives its animator in the view. */
+  private readonly characterTry = new CharacterTryDriver(
+    (id) => this.sync.views.get(id)?.model ?? null,
+    () => this.controller.camera,
+    (delta) => {
+      this.controller.goal.target.add(delta)
+      this.controller.current.target.add(delta)
+      this.controller.apply()
+    },
+  )
   private ppuVersion = -1
   private ppu = DEFAULT_PIXELS_PER_UNIT
   /** Flat view framed everything while images were still loading: frame again once they are (until the user moves the view). */
@@ -223,6 +253,8 @@ export class ViewportEngine implements ViewportHandle {
       onContextLost: () => cancelAnimationFrame(this.rafId),
       onContextRestored: () => {
         this.scene.environment = this.backend.environment
+        this.look.contextRestored()
+        this.look.setLegacyEnvironment(this.backend.environment)
         this.shadowsDirty = true
         this.requestRender()
       },
@@ -235,7 +267,20 @@ export class ViewportEngine implements ViewportHandle {
       onAssetChange: () => this.onSpriteAssetChange(),
       models: editorModelAssets(),
       onModelChange: () => this.onSpriteAssetChange(),
+      onMaterialChange: () => this.requestRender(),
+      onMaterialError: (message) => console.warn(message),
+      onTerrainChange: () => {
+        // A terrain loaded or changed shape: what casts shadows changed (big terrains switch the sun to cascades).
+        this.terrainShadowsDirty = true
+        this.requestRender()
+      },
+      terrains: editorTerrainSource,
     })
+    this.terrainBrush = new TerrainBrushController(this.sync.terrains, () => this.requestRender())
+    this.terrainBrush.rayFor = (event) => {
+      const [px, py] = this.localPoint(event)
+      return this.picker.ray(px, py)
+    }
     this.overlay = new Overlay(container)
     this.orientation = new OrientationGizmo({
       snap: (dir) => this.snapView(dir),
@@ -252,6 +297,13 @@ export class ViewportEngine implements ViewportHandle {
     this.scene.add(this.sync.root, this.sync.ambient, this.grid.mesh, this.helpers.group, this.previewGroup)
     this.scene.environment = this.backend.environment
     this.scene.environmentIntensity = 0.32
+    this.look = new WorldLook(this.backend.renderer, this.scene, {
+      url: (path) => projectFileUrl(path),
+      onChange: () => this.requestRender(),
+      onError: (message) => console.warn(message),
+      skyLayer: LAYER_SKY,
+    })
+    this.look.setLegacyEnvironment(this.backend.environment)
     for (const camera of [this.controller.perspective, this.controller.orthographic]) {
       camera.layers.set(LAYER_SCENE)
       camera.layers.enable(LAYER_HELPERS)
@@ -261,6 +313,7 @@ export class ViewportEngine implements ViewportHandle {
     this.unsubscribers.push(sceneStore.subscribe((state, prev) => this.onSceneState(state, prev)))
     this.unsubscribers.push(editorStore.subscribe((state, prev) => this.onEditorState(state, prev)))
     this.unsubscribers.push(modelPreviewStore.subscribe((state) => this.onModelPreview(state.ids, state.clips)))
+    this.unsubscribers.push(characterTryStore.subscribe(() => this.schedule()))
     this.unsubscribers.push(
       projectStore.subscribe((state, prev) => {
         if (state.project?.path !== prev.project?.path) this.sync.spriteAssets.invalidateAll()
@@ -270,7 +323,11 @@ export class ViewportEngine implements ViewportHandle {
       this.unsubscribers.push(
         bridge.on('project:fileChanged', (event) => {
           if (event.isDirectory) this.sync.spriteAssets.invalidateAll()
-          else this.sync.spriteAssets.invalidate(event.path)
+          else {
+            this.sync.spriteAssets.invalidate(event.path)
+            this.sync.materials.invalidate(event.path)
+            this.look.invalidateFile(event.path)
+          }
         }),
       )
     }
@@ -311,6 +368,7 @@ export class ViewportEngine implements ViewportHandle {
     if (this.disposed) return
     this.disposed = true
     cancelAnimationFrame(this.rafId)
+    this.characterTry.end()
     if (this.gizmoDrag) this.finishGizmoDrag(true)
     if (this.flatMove) this.finishFlatMove(true)
     this.endNudge()
@@ -339,6 +397,7 @@ export class ViewportEngine implements ViewportHandle {
 
     this.clearDropPreview()
     this.clearModelDrop()
+    this.terrainBrush.dispose()
     this.sync.dispose()
     this.helpers.dispose()
     this.grid.dispose()
@@ -346,6 +405,7 @@ export class ViewportEngine implements ViewportHandle {
     this.gizmo.dispose()
     this.orientation.dispose()
     this.overlay.dispose()
+    this.look.dispose()
     this.scene.clear()
     this.backend.dispose()
   }
@@ -407,6 +467,7 @@ export class ViewportEngine implements ViewportHandle {
       this.rememberView()
       this.currentKey = key
     }
+    if (doc && (!prevDoc || !this.hadDoc || prevDoc.environment !== doc.environment || prevDoc.mode !== doc.mode)) this.look.setEnvironment(doc.environment, doc.mode)
     const changed = this.sync.sync(doc)
     if (changed) {
       this.helpers.sync(this.sync, sceneStore.getState().selection, this.hoveredId)
@@ -606,8 +667,16 @@ export class ViewportEngine implements ViewportHandle {
     const dt = this.lastFrameTime ? Math.min(0.1, Math.max(0, (time - this.lastFrameTime) / 1000)) : 1 / 60
     this.lastFrameTime = time
     const moving = this.controller.update(dt)
-    const previewing = this.previewIds.length > 0
-    if (previewing && this.sync.animateModels(this.previewIds, dt)) {
+    this.cameraMoving = moving
+    // A cheaper frame was shown while the camera moved: the still view gets the full look.
+    if (!moving && this.liteFrame) this.needsRender = true
+    const trying = this.characterTry.update(dt)
+    if (trying) {
+      this.needsRender = true
+      this.shadowsDirty = true
+    }
+    const previewing = this.previewIds.length > 0 || trying
+    if (this.previewIds.length > 0 && this.sync.animateModels(this.previewIds, dt)) {
       // Animated poses: redraw, and shadows follow.
       this.needsRender = true
       this.shadowsDirty = true
@@ -686,15 +755,40 @@ export class ViewportEngine implements ViewportHandle {
     }
     // Pixel sprites land on whole device pixels in the flat view (as with the game's pixel-perfect camera).
     setSpritePixelSnap(this.flat, renderer.domElement.width, renderer.domElement.height)
+    this.sync.prepareTerrains(camera, renderer)
+    if (this.terrainShadowsDirty) {
+      this.terrainShadowsDirty = false
+      this.sync.fitShadows()
+      this.shadowsDirty = true
+    }
 
     if (this.shadowsDirty) {
       renderer.shadowMap.needsUpdate = true
       this.shadowsDirty = false
     }
-    renderer.setRenderTarget(null)
-    renderer.setClearColor(this.sync.background, 1)
-    renderer.clear(true, true, true)
-    renderer.render(this.scene, camera)
+    // Scene, sky, fog and look as in Play (WorldLook); editor helpers on top, never graded or fogged.
+    const look = this.look
+    const separateHelpers = look.active
+    const layers = camera.layers.mask
+    if (separateHelpers) camera.layers.set(LAYER_SCENE)
+    const sun = findSunLight(this.sync.root, this.sync.doc?.environment.sky?.sun)
+    look.beginFrame(camera, sun, this.sync.casterRadius)
+    if (look.shadowsFollowCamera) renderer.shadowMap.needsUpdate = true
+    const lite = this.cameraMoving && !clean
+    this.liteFrame = lite && look.usesPost
+    try {
+      look.draw(camera, this.sync.background, { writeDepth: true, lite })
+    } finally {
+      look.endFrame()
+    }
+    if (separateHelpers) {
+      const fog = this.scene.fog
+      this.scene.fog = null
+      camera.layers.set(LAYER_HELPERS)
+      renderer.render(this.scene, camera)
+      this.scene.fog = fog
+    }
+    camera.layers.mask = layers
 
     if (!clean && this.sync.hasHighlight()) {
       const rect = this.highlightRect()
@@ -782,7 +876,7 @@ export class ViewportEngine implements ViewportHandle {
   private placeGizmo(): boolean {
     const { tool, space } = editorStore.getState()
     const view = this.primaryView()
-    if (tool === 'select' || !view) {
+    if (tool === 'select' || !view || this.terrainBrush.active) {
       this.gizmo.setMode(null)
       return false
     }
@@ -1198,6 +1292,7 @@ export class ViewportEngine implements ViewportHandle {
       }
     } else if (e.button === 0) {
       if (e.altKey) kind = this.modifierCtrl ? 'zoom' : e.shiftKey ? 'pan' : 'orbit'
+      else if (this.terrainBrush.begin(this.picker.ray(x, y), e)) kind = 'terrain'
       else {
         this.placeGizmo()
         const handle = this.pickGizmo(x, y)
@@ -1244,7 +1339,12 @@ export class ViewportEngine implements ViewportHandle {
       if (!drag) {
         this.pointerInside = true
         this.requestHover()
+        if (!this.flat) this.terrainBrush.hover(this.picker.ray(x, y), e.shiftKey)
       }
+      return
+    }
+    if (drag.kind === 'terrain') {
+      this.terrainBrush.move(this.picker.ray(x, y), e)
       return
     }
     const dx = x - drag.lastX
@@ -1319,6 +1419,9 @@ export class ViewportEngine implements ViewportHandle {
       case 'marquee':
         this.marqueeSelect(drag.startX, drag.startY, x, y, additive)
         break
+      case 'terrain':
+        this.terrainBrush.end(false)
+        break
       case 'gizmo':
       case 'flatmove':
         if (this.flatMove) this.finishFlatMove(false)
@@ -1332,6 +1435,7 @@ export class ViewportEngine implements ViewportHandle {
 
   private onPointerCancel = (e: PointerEvent) => {
     if (!this.drag || e.pointerId !== this.drag.pointerId) return
+    if (this.drag.kind === 'terrain') this.terrainBrush.end(false)
     if (this.flatMove) this.finishFlatMove(false)
     else if (this.drag.kind === 'gizmo') this.finishGizmoDrag(false)
     this.endPointerDrag()
@@ -1339,6 +1443,7 @@ export class ViewportEngine implements ViewportHandle {
 
   private onLostCapture = (e: PointerEvent) => {
     if (!this.drag || e.pointerId !== this.drag.pointerId) return
+    if (this.drag.kind === 'terrain') this.terrainBrush.end(false)
     if (this.flatMove) this.finishFlatMove(false)
     else if (this.drag.kind === 'gizmo') this.finishGizmoDrag(false)
     this.endPointerDrag()
@@ -1368,6 +1473,7 @@ export class ViewportEngine implements ViewportHandle {
   private onPointerLeave = () => {
     this.pointerInside = false
     if (!this.drag) {
+      this.terrainBrush.hideCursor()
       this.setHovered(null)
       this.setHoveredHandle(null)
     }
@@ -1398,7 +1504,7 @@ export class ViewportEngine implements ViewportHandle {
 
   private updateCursor(): void {
     const drag = this.drag
-    if (!drag) return this.setCursor(this.spaceDown && this.flat ? 'grab' : 'default')
+    if (!drag) return this.setCursor(this.spaceDown && this.flat ? 'grab' : this.terrainBrush.active ? 'crosshair' : 'default')
     switch (drag.kind) {
       case 'orbit':
         return this.setCursor(drag.moved ? 'grabbing' : 'grab')
@@ -1412,6 +1518,8 @@ export class ViewportEngine implements ViewportHandle {
         return this.setCursor('crosshair')
       case 'gizmo':
         return this.setCursor('grabbing')
+      case 'terrain':
+        return this.setCursor('crosshair')
       case 'flatmove':
         return this.setCursor('move')
       default:
@@ -1641,6 +1749,16 @@ export class ViewportEngine implements ViewportHandle {
       this.updateModelDrop(payload.path, x, y, e.altKey)
       return
     }
+    if (payload && isMaterialPath(payload.path)) {
+      const [x, y] = this.localPoint(e)
+      const target = this.flat ? null : this.meshUnder(x, y)
+      this.setHovered(target)
+      this.requestRender()
+      if (!target) return
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+      return
+    }
     // Not an image, sprite sheet or model: not droppable here, quietly.
     if (payload && !isSpriteAssetPath(payload.path)) return
     e.preventDefault()
@@ -1681,6 +1799,19 @@ export class ViewportEngine implements ViewportHandle {
       this.dropModel(path, x, y, e.altKey)
       return
     }
+    if (path && isMaterialPath(path)) {
+      const id = this.flat ? null : this.meshUnder(x, y)
+      const store = sceneStore.getState()
+      const target = id && store.doc ? findEntity(store.doc, id) : undefined
+      const mesh = target?.components.mesh
+      if (target && mesh) {
+        store.commit(`Use ${spriteNameFromPath(path)} on ${target.name}`, (doc) => updateEntity(doc, target.id, { components: { mesh: { ...mesh, material: path } } }))
+        store.select(target.id, 'replace')
+      }
+      this.setHovered(null)
+      this.clearDropPreview()
+      return
+    }
     if (!path || !isSpriteAssetPath(path)) {
       this.clearDropPreview()
       return
@@ -1691,7 +1822,11 @@ export class ViewportEngine implements ViewportHandle {
     if (preview?.replaceId) {
       const target = store.doc && findEntity(store.doc, preview.replaceId)
       const sprite = target?.components.sprite
-      if (target && sprite) {
+      const mesh = target?.components.mesh
+      if (target && !sprite && mesh) {
+        store.commit(`Use ${spriteNameFromPath(path)} on ${target.name}`, (doc) => updateEntity(doc, target.id, { components: { mesh: { ...mesh, material: path } } }))
+        store.select(target.id, 'replace')
+      } else if (target && sprite) {
         store.commit(`Replace image of ${target.name}`, (doc) =>
           updateEntity(doc, target.id, { components: { sprite: { ...sprite, image: path, frame: 0, animation: '' } } }),
         )
@@ -1709,6 +1844,101 @@ export class ViewportEngine implements ViewportHandle {
     }
     this.clearDropPreview()
     this.backend.canvas.focus({ preventScroll: true })
+  }
+
+  /** Entity with a mesh under a viewport point, if any. */
+  private meshUnder(x: number, y: number): string | null {
+    const hit = this.pickEntity(x, y)
+    const doc = sceneStore.getState().doc
+    const entity = hit && doc ? findEntity(doc, hit.id) : undefined
+    return entity?.components.mesh ? entity.id : null
+  }
+
+  /**
+   * Small pictures of the scene from the current view with each mood applied
+   * (scene settings' mood row). `ids` are mood ids or "none" (the plain look).
+   * JPEG data URLs; null where it could not be drawn (2D, no view yet).
+   */
+  async renderMoodPreviews(ids: string[], width: number, height: number): Promise<(string | null)[]> {
+    const doc = this.sync.doc
+    if (this.disposed || this.backend.contextLost || this.flat || !doc || doc.mode === '2d') return ids.map(() => null)
+    const renderer = this.backend.renderer
+    // A fixed, pleasant framing (not the current view): the scene from a 3/4 angle with the sky behind it,
+    // so every mood reads in a small picture whatever the editor camera looks at.
+    const camera = new PerspectiveCamera(42, width / height, 0.1, 4000)
+    const target = new Vector3(0, 0.4, 0)
+    let distance = 10
+    if (this.sync.contentBounds(_box, { ignoreFlat: true })) {
+      _box.getBoundingSphere(_sphere)
+      target.copy(_sphere.center)
+      distance = Math.max(4, (_sphere.radius / Math.sin((21 * Math.PI) / 180)) * 1.05)
+    }
+    const yaw = this.defaultYaw()
+    const pitch = -0.2
+    camera.position.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(distance).add(target)
+    camera.lookAt(target)
+    camera.layers.set(LAYER_SCENE)
+    camera.updateMatrixWorld()
+    const linear = new WebGLRenderTarget(width, height, { samples: 4 })
+    const srgb = new WebGLRenderTarget(width, height, { samples: 4 })
+    srgb.texture.colorSpace = SRGBColorSpace
+    const sun = findSunLight(this.sync.root, doc.environment.sky?.sun)
+    const holder = sun?.parent ?? null
+    const saved = sun && holder ? { quaternion: holder.quaternion.clone(), color: sun.color.clone(), intensity: sun.intensity } : null
+    const pixels = new Uint8Array(width * height * 4)
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')!
+    const image = ctx.createImageData(width, height)
+    const out: (string | null)[] = []
+    try {
+      for (const id of ids) {
+        const mood = findMood(id)
+        const env = mood ? moodEnvironment(mood, doc.environment) : clearMood(doc).environment
+        if (holder && sun && saved) {
+          if (mood) {
+            const r = sunRotationForTime(env.sky!.timeOfDay, env.sky!.heading)
+            holder.rotation.set(MathUtils.degToRad(r[0]), MathUtils.degToRad(r[1]), MathUtils.degToRad(r[2]), 'XYZ')
+            sun.color.set(mood.sunColor)
+            sun.intensity = mood.sunIntensity
+          } else {
+            holder.quaternion.copy(saved.quaternion)
+            sun.color.copy(saved.color)
+            sun.intensity = saved.intensity
+          }
+          holder.updateMatrixWorld(true)
+        }
+        this.look.setEnvironment(env, '3d')
+        renderer.shadowMap.needsUpdate = true
+        this.look.beginFrame(camera, sun, this.sync.casterRadius)
+        let target: WebGLRenderTarget
+        try {
+          target = this.look.drawPreview(camera, _previewClear.set(env.background), linear, srgb)
+        } finally {
+          this.look.endFrame()
+        }
+        renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels)
+        // Rows come bottom-up.
+        for (let row = 0; row < height; row++) image.data.set(pixels.subarray((height - 1 - row) * width * 4, (height - row) * width * 4), row * width * 4)
+        ctx.putImageData(image, 0, 0)
+        out.push(canvas.toDataURL('image/jpeg', 0.85))
+      }
+    } finally {
+      if (holder && sun && saved) {
+        holder.quaternion.copy(saved.quaternion)
+        holder.updateMatrixWorld(true)
+        sun.color.copy(saved.color)
+        sun.intensity = saved.intensity
+      }
+      linear.dispose()
+      srgb.dispose()
+      renderer.setRenderTarget(null)
+      this.look.setEnvironment(doc.environment, doc.mode)
+      this.shadowsDirty = true
+      this.requestRender()
+    }
+    return out
   }
 
   async placeAssets(paths: string[], at?: { x: number; y: number }): Promise<string[]> {
@@ -1902,7 +2132,8 @@ export class ViewportEngine implements ViewportHandle {
     // Alt over a sprite: replace its image (highlighted) instead of adding one.
     const hit = replace ? this.pickEntity(x, y) : null
     const target = hit && sceneStore.getState().doc ? findEntity(sceneStore.getState().doc!, hit.id) : undefined
-    preview.replaceId = target?.components.sprite ? target.id : null
+    // In 3D, Alt over a mesh uses the image as its material.
+    preview.replaceId = target && (target.components.sprite || (!this.flat && target.components.mesh)) ? target.id : null
     holder.visible = preview.replaceId === null
     this.setHovered(preview.replaceId)
     if (holder.visible) {
@@ -2045,10 +2276,16 @@ export class ViewportEngine implements ViewportHandle {
     }
     const target = new Vector3()
     let radius = 2
-    if (this.sync.contentBounds(_box, { ignoreFlat: true })) {
+    const content = this.sync.contentBounds(_box, { ignoreFlat: true })
+    if (content) {
       _box.getBoundingSphere(_sphere)
       target.copy(_sphere.center)
       radius = _sphere.radius
+    }
+    if (!content) {
+      // Nothing to frame yet: a calm eye-level view with the horizon in the upper third, sky above and the ground grid below.
+      this.controller.setPose({ target: target.set(0, 0.4, 0), yaw: this.defaultYaw(), pitch: EMPTY_PITCH, distance: 10 }, animate)
+      return
     }
     const fit = (radius / Math.sin((25 * Math.PI) / 180)) * 1.15
     this.controller.setPose(
@@ -2095,6 +2332,15 @@ export class ViewportEngine implements ViewportHandle {
     }
     if (_box.isEmpty()) _box.setFromCenterAndSize(_v.set(0, 0, 0), _v2.set(10, 10, 10))
     _box.getBoundingSphere(_sphere)
+    this.controller.frame(_sphere, true)
+    this.requestRender()
+  }
+
+  frameAround(center: [number, number, number], radius: number): void {
+    if (this.flat) return
+    this.autoFit = false
+    _sphere.center.set(center[0], center[1], center[2])
+    _sphere.radius = radius
     this.controller.frame(_sphere, true)
     this.requestRender()
   }

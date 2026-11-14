@@ -1,7 +1,7 @@
 /**
- * Quiet 24px status bar: scene file, entity count, selection, save state and
- * scene file errors on the left; play / build state, console problems and
- * the app version on the right. Every value is a primitive selector so the
+ * Quiet 24px status bar: object count, selection, save state and scene file
+ * errors on the left; play / build state, controllers and console problems
+ * on the right. Every value is a primitive selector so the
  * bar only re-renders when what it shows changes.
  */
 import { useEffect } from 'react'
@@ -16,6 +16,7 @@ import { useControlsStore } from '@/store/controls'
 import type { SceneState } from '@/store/scene'
 import { usePlayStore } from '@/store/play'
 import { selectIsDirty, useSceneStore } from '@/store/scene'
+import { useTerrainStore } from '@/terrain/store'
 import { openControls, showConsole } from './commands'
 import { fileManagerName, useAppInfo } from './platform'
 
@@ -57,7 +58,7 @@ function FileErrorItem({ error, path }: { error: string; path: string | null }) 
           <div className="min-w-0">
             <p className="text-sm font-medium text-fg">The scene file on disk could not be loaded</p>
             <p className="mt-0.5 text-xs text-fg-subtle">
-              The editor keeps showing the last valid version. Fix the file (or ask the agent to) and it reloads
+              The editor keeps showing the last valid version. Fix the file (or ask the AI to) and it reloads
               automatically.
             </p>
           </div>
@@ -200,18 +201,15 @@ export function StatusBar() {
   const hasSelection = useSceneStore((s) => s.selection.length > 0)
   const dirty = useSceneStore(selectIsDirty)
   const fileError = useSceneStore((s) => s.fileError)
-  const version = useAppInfo((s) => s.version)
+  // Terrains save themselves in the background a moment after each change.
+  const terrainSaving = useTerrainStore((s) => Object.keys(s.saving).length > 0 || Object.keys(s.unsaved).length > 0)
 
   return (
     <footer className="flex h-6 shrink-0 items-center border-t border-line bg-panel text-xs text-fg-subtle select-none">
       <div className="flex h-full min-w-0 flex-1 items-center">
-        {path ? (
-          <Item className="max-w-80 font-mono text-2xs" title={path}>
-            <span className="truncate">{path}</span>
-          </Item>
-        ) : null}
-        <Item className="tabular">
-          {entityCount} {entityCount === 1 ? 'entity' : 'entities'}
+        {/* The scene's name is in the title bar (its file path on hover); the version is in Help, About. */}
+        <Item className="tabular" title={path ?? undefined}>
+          {entityCount} {entityCount === 1 ? 'object' : 'objects'}
         </Item>
         <Item className={cn('max-w-56', hasSelection && 'text-fg-muted')}>
           <span className="truncate">{selection}</span>
@@ -220,7 +218,12 @@ export function StatusBar() {
           <FileErrorItem error={fileError} path={path} />
         ) : (
           <Item>
-            {dirty ? (
+            {terrainSaving ? (
+              <>
+                <Spinner size={10} label={null} />
+                <span>Saving…</span>
+              </>
+            ) : dirty ? (
               <>
                 <span className="size-1.5 rounded-full bg-fg-subtle" aria-hidden />
                 <span>Unsaved changes</span>
@@ -238,7 +241,6 @@ export function StatusBar() {
         <ControlsItem />
         <PlayStateItem />
         <ConsoleIndicator />
-        {version ? <Item className="shrink-0 tabular text-fg-faint">v{version}</Item> : null}
       </div>
     </footer>
   )

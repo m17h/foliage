@@ -35,6 +35,7 @@ import type { ModelAsset, ModelAssets } from './assets'
 import { fitBounds, modelFit, type ModelFit } from './fit'
 import { sanitizeName } from './gltf-info'
 import type { ModelTemplate } from './template'
+import { AnimationStack } from './anim/stack'
 
 export interface ModelPlayOptions {
   /** Seconds to blend from what is playing into this clip. Default 0.2 (0 when nothing plays yet). */
@@ -109,6 +110,14 @@ export class ModelView {
   private readonly tinted = new Map<Material, Material>()
   private readonly reported = new Set<string>()
   private disposed = false
+  /** Layers, blends and the character animator (see anim/stack.ts); replaces the mixer once used. */
+  private animStack: AnimationStack | null = null
+  private engaged = false
+  /** Show a character's standing pose instead of the rest pose when the component has no animation (the editor). */
+  private standing = false
+  private showingStanding = false
+  /** Runs before the stack each frame (the character animator turning intent into blends). */
+  driver: { update(dt: number): void } | null = null
 
   constructor(
     private readonly assets: ModelAssets,
@@ -149,25 +158,34 @@ export class ModelView {
 
   /** Name of the clip playing or shown ('' for the rest pose). */
   get animation(): string {
+    if (this.engaged) return this.animStack!.base.clip
     return this.current?.name ?? this.pending?.name ?? ''
   }
 
   /** A clip is advancing (false when paused, stopped, finished or showing the rest pose). */
   get playing(): boolean {
+    if (this.engaged) return !this.paused && this.animStack!.base.active && !this.animStack!.base.finished && this.animStack!.base.speed !== 0
     return !!this.current && !this.paused && !this._finished && this.current.action.isRunning()
   }
 
   /** The last one-shot clip reached its end. */
   get finished(): boolean {
+    if (this.engaged) return this.animStack!.base.finished
     return this._finished
   }
 
   /** Seconds into the current clip (0..duration). */
   get time(): number {
+    if (this.engaged) return this.animStack!.base.time
     return this.current?.action.time ?? 0
   }
 
   set time(seconds: number) {
+    if (this.engaged) {
+      this.animStack!.base.time = seconds
+      this.animStack!.update(0)
+      return
+    }
     const current = this.current
     if (!current || !this.mixer) return
     const duration = current.clip.duration
@@ -180,7 +198,56 @@ export class ModelView {
 
   /** Duration of the current clip in seconds (0 without one). */
   get duration(): number {
+    if (this.engaged) return this.animStack!.base.duration
     return this.current?.clip.duration ?? 0
+  }
+
+  // --- layers -------------------------------------------------------------------------------
+
+  /**
+   * The animation stack (layers, blends, events, root motion). Using it
+   * takes over from the single-clip player: `play()` then plays on its base
+   * layer, and `rest()` (or `releaseStack()`) hands back.
+   */
+  get stack(): AnimationStack {
+    if (!this.animStack) {
+      this.animStack = new AnimationStack({
+        clip: (name, inPlace) => this.template?.clip(name, inPlace && this.component.inPlace) ?? null,
+        problem: (message) => this.problem(`"${this.component.file}" has ${message}`),
+        run: (fn) => (this.options.runCallback ? this.options.runCallback(fn) : fn()),
+      })
+      if (this.instance) this.animStack.bind(this.instance, this.template?.motion?.mapping ?? null)
+    }
+    if (!this.engaged) {
+      this.engaged = true
+      // The mixer lets go of the bones (back to rest) and the stack drives them from now on.
+      this.mixer?.stopAllAction()
+      this.current = null
+      this.pending = null
+      this._finished = false
+      this.paused = false
+      this.showingStanding = false
+    }
+    return this.animStack
+  }
+
+  /** The stack drives the bones. */
+  get stackActive(): boolean {
+    return this.engaged
+  }
+
+  /** Hands the bones back to the single-clip player (rest pose until the next `play`). */
+  releaseStack(): void {
+    if (!this.engaged) return
+    this.engaged = false
+    this.animStack!.reset()
+    this.paused = false
+  }
+
+  /** Root travel of this frame's root-motion clips in the entity's local space (meters before the entity's scale). */
+  rootDelta(target = new Vector3()): Vector3 {
+    if (!this.engaged) return target.set(0, 0, 0)
+    return target.copy(this.animStack!.rootDelta).applyQuaternion(this.pivot.quaternion).multiplyScalar(this.fit.scale)
   }
 
   // --- component -----------------------------------------------------------------------
@@ -210,9 +277,28 @@ export class ModelView {
     this.startComponentAnimation()
   }
 
+  /**
+   * Characters (the editor says which: a character behavior, or an animator
+   * file) stand in their Standing clip's first pose instead of the file's rest
+   * pose (often a T-pose) when the component plays no animation of its own.
+   */
+  setStanding(on: boolean): void {
+    if (on === this.standing) return
+    this.standing = on
+    if (!this.component.animation && !this.engaged) this.startComponentAnimation()
+  }
+
   private startComponentAnimation(): void {
+    // Code drives the stack (layers, the character animator): the component's own animation waits.
+    if (this.engaged) return
     const c = this.component
+    this.showingStanding = false
     if (!c.animation) {
+      const name = (this.standing || this.template?.animatorFile) && this.template ? this.template.standingClip() : null
+      if (name && this.pose(name, 0)) {
+        this.showingStanding = true
+        return
+      }
       this.rest()
       return
     }
@@ -236,7 +322,7 @@ export class ModelView {
     const data = this.asset?.data ?? null
     if (data !== this.template) {
       // Remember what plays so the new copy continues it.
-      const replay = this.current
+      const replay = this.current && !this.showingStanding
         ? { name: this.current.name, options: { loop: this.current.loop, onFinish: this.current.onFinish ?? undefined, restart: true, fade: 0 }, paused: this.paused, time: this.current.action.time }
         : this.pending
           ? { ...this.pending, time: 0 }
@@ -254,6 +340,7 @@ export class ModelView {
         })
         this.instance = instance
         this.pivot.add(instance)
+        this.animStack?.bind(instance, data.motion?.mapping ?? null)
         this.mixer = new AnimationMixer(instance)
         this.mixer.timeScale = this.component.speed
         this.mixer.addEventListener('finished', this.onMixerFinished)
@@ -265,7 +352,7 @@ export class ModelView {
             if (replay.time) this.time = replay.time
             if (replay.paused) this.pause()
           }
-        }
+        } else if (!this.component.animation && (this.standing || data.animatorFile)) this.startComponentAnimation()
       } else if (replay) {
         this.pending = { name: replay.name, options: replay.options, paused: replay.paused }
       }
@@ -276,6 +363,7 @@ export class ModelView {
   }
 
   private clearInstance(): void {
+    this.animStack?.bind(null)
     if (this.mixer) {
       this.mixer.removeEventListener('finished', this.onMixerFinished)
       this.mixer.stopAllAction()
@@ -360,6 +448,12 @@ export class ModelView {
    * has no such clip.
    */
   play(name: string, options: ModelPlayOptions = {}): boolean {
+    this.showingStanding = false
+    if (this.engaged) {
+      const ok = this.animStack!.base.play(name, { fade: options.fade, loop: options.loop, speed: options.speed, restart: options.restart, onFinish: options.onFinish ?? null, then: 'hold' })
+      if (ok) this.paused = false
+      return ok || !this.template
+    }
     const template = this.template
     const mixer = this.mixer
     if (!template || !mixer) {
@@ -404,6 +498,10 @@ export class ModelView {
 
   /** Holds the pose shown (the clip stays selected; `resume()` continues it). */
   pause(): void {
+    if (this.engaged) {
+      this.paused = true
+      return
+    }
     if (this.pending) this.pending.paused = true
     if (!this.current) return
     this.current.action.paused = true
@@ -411,6 +509,10 @@ export class ModelView {
   }
 
   resume(): void {
+    if (this.engaged) {
+      this.paused = false
+      return
+    }
     if (this.pending) this.pending.paused = false
     if (!this.current) return
     this.current.action.paused = false
@@ -425,6 +527,7 @@ export class ModelView {
 
   /** Stops every clip and shows the model's rest pose. */
   rest(): void {
+    this.releaseStack()
     this.pending = null
     this.current = null
     this.paused = false
@@ -459,6 +562,11 @@ export class ModelView {
 
   /** Advances animations by `dt` seconds. Returns true when the pose may have changed. */
   update(dt: number): boolean {
+    if (this.engaged) {
+      if (this.paused || !(dt > 0)) return false
+      this.driver?.update(dt)
+      return this.animStack!.update(dt)
+    }
     const mixer = this.mixer
     if (!mixer || !(dt > 0) || !this.current) return false
     mixer.update(dt)
@@ -484,6 +592,14 @@ export class ModelView {
     const t = this.template
     if (!t || t.bounds.isEmpty()) return target.set(new Vector3(-0.5, 0, -0.5), new Vector3(0.5, 1, 0.5))
     const b = fitBounds(this.fit, t.bounds)
+    return target.set(new Vector3(...b.min), new Vector3(...b.max))
+  }
+
+  /** Bounds standing as a character (see ModelTemplate.standingBounds) in the entity's local space; the rest bounds for other models. */
+  standingBounds(target = new Box3()): Box3 {
+    const t = this.template
+    if (!t || t.bounds.isEmpty()) return this.localBounds(target)
+    const b = fitBounds(this.fit, t.standingBounds())
     return target.set(new Vector3(...b.min), new Vector3(...b.max))
   }
 

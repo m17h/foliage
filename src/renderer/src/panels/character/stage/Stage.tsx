@@ -604,8 +604,8 @@ export function Stage() {
   // Scripted checks: where art pixels are on screen and where parts are.
   useEffect(() => {
     if (!DEV_HOOKS) return
-    const w = window as unknown as { __ageCharacterStage?: unknown }
-    w.__ageCharacterStage = {
+    const w = window as unknown as { __foliageCharacterStage?: unknown }
+    w.__foliageCharacterStage = {
       artToClient: (x: number, y: number) => {
         const rect = canvasRef.current!.getBoundingClientRect()
         const p = [x, y]

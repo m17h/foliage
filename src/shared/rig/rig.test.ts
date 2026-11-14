@@ -63,7 +63,7 @@ describe('rig format', () => {
     expect(parsed.warnings.join('\n')).toMatch(/parent "ghost" does not exist/)
     expect(parsed.warnings.join('\n')).toMatch(/already exists/)
     expect(parsed.warnings.join('\n')).toMatch(/unknown property "nonsense"/)
-    expect(parseRig('{"format":"agentic.sprite"}').ok).toBe(false)
+    expect(parseRig('{"format":"foliage.sprite"}').ok).toBe(false)
     expect(parseRig('not json').ok).toBe(false)
   })
 

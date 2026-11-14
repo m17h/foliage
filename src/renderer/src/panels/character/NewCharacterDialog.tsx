@@ -39,6 +39,7 @@ export function spriteName(path: string): string {
 export function NewCharacterDialog() {
   const { open, sprite: initialSprite, folder: initialFolder } = useNewCharacterDialog()
   const files = useProjectStore((s) => s.files)
+  const [pickerOpen, setPickerOpen] = useState(false)
   const [name, setName] = useState('Hero')
   const [body, setBody] = useState<BodyType>('humanoid')
   const [facings, setFacings] = useState<Facings>('side')
@@ -197,7 +198,7 @@ export function NewCharacterDialog() {
           {start === 'sprite' ? (
             <>
               <Field label="Sprite" hint="One frame of the character standing, with a clear outline works best">
-                <Popover>
+                <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
                   <PopoverTrigger asChild>
                     <button type="button" className="flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-line bg-raised px-2 text-left text-sm text-fg-muted hover:border-line-strong" data-testid="pick-sprite">
                       {sprite ? <AssetThumb path={sprite} box={22} /> : <ImageIcon size={14} aria-hidden />}
@@ -205,7 +206,12 @@ export function NewCharacterDialog() {
                     </button>
                   </PopoverTrigger>
                   <PopoverContent align="start" className="w-80 p-0">
-                    <ImagePicker value={sprite} sheets={false} aria-label="Sprite to split" onPick={(p) => p && !isRigPath(p) && setSprite(p)} />
+                    <ImagePicker value={sprite} sheets={false} aria-label="Sprite to split" onPick={(p) => {
+                        if (!p || isRigPath(p)) return
+                        setSprite(p)
+                        setPickerOpen(false)
+                      }}
+                    />
                   </PopoverContent>
                 </Popover>
               </Field>

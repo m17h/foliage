@@ -87,7 +87,7 @@ function toDataUrl(image: RgbaImage): string {
 }
 
 /**
- * `window.__ageModels` (dev builds): the model cache, the off-screen test
+ * `window.__foliageModels` (dev builds): the model cache, the off-screen test
  * bench (contact sheets as PNG data URLs, with timings) and a determinism check.
  */
 function installDevHook(assets: ModelAssets): void {
@@ -98,7 +98,7 @@ function installDevHook(assets: ModelAssets): void {
     if (!asset.data) throw new Error(asset.error ?? `Model "${path}" did not load.`)
     return asset.data
   }
-  ;(window as unknown as { __ageModels: unknown }).__ageModels = {
+  ;(window as unknown as { __foliageModels: unknown }).__foliageModels = {
     assets,
     async bench(path: string, options: BenchOptions = {}) {
       baker ??= new ModelBaker()

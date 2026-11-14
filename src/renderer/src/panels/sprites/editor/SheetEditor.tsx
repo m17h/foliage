@@ -493,7 +493,7 @@ export function SheetEditor({
     if (!sheetPath || !imagePath) return
     if (dirty && !errors.length) await save()
     draftAgentRequest(
-      `Sprite sheet: ${sheetPath} (image: ${imagePath}). ${isNew && dirty ? 'It is not saved yet. ' : ''}Keep the sprite sheet format (agentic.sprite).\n\nWhat I’d like: `,
+      `Sprite sheet: ${sheetPath} (image: ${imagePath}). ${isNew && dirty ? 'It is not saved yet. ' : ''}Keep the sprite sheet format (foliage.sprite).\n\nWhat I’d like: `,
     )
   }
 

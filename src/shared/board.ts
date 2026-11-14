@@ -22,9 +22,10 @@
  * - Ids are stable, short and readable; arrows and links refer to them.
  */
 import { z } from 'zod'
+import { isFormat } from './naming'
 import { stringifyPretty } from './scene'
 
-export const BOARD_FORMAT = 'agentic.board'
+export const BOARD_FORMAT = 'foliage.board'
 export const BOARD_VERSION = 1
 /** Folder new boards are created in. Boards anywhere in the project are found by suffix. */
 export const BOARDS_DIR = 'boards'
@@ -326,7 +327,7 @@ export function normalizeBoard(input: unknown, fallbackTitle = 'Board'): BoardPa
     return { ok: false, error: 'A board file must contain a JSON object with a "cards" list.' }
   }
   const raw = input as Record<string, unknown>
-  if (raw.format !== undefined && raw.format !== BOARD_FORMAT) {
+  if (raw.format !== undefined && !isFormat(raw.format, BOARD_FORMAT)) {
     return { ok: false, error: `This is not a board file (its "format" is ${JSON.stringify(raw.format)}, expected "${BOARD_FORMAT}").` }
   }
   if (typeof raw.version === 'number' && raw.version > BOARD_VERSION) {

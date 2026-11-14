@@ -6,10 +6,11 @@
  * one frame, with the defaults below) or at a sprite sheet file.
  */
 import { z } from 'zod'
+import { formatField } from './naming'
 import { stringifyPretty } from './scene'
 
 export const SPRITE_FILE_SUFFIX = '.sprite.json'
-export const SPRITE_FORMAT = 'agentic.sprite'
+export const SPRITE_FORMAT = 'foliage.sprite'
 export const SPRITE_VERSION = 1
 
 export const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'] as const
@@ -79,7 +80,7 @@ export const SpriteAnimationSchema = z.object({
 export type SpriteAnimation = z.infer<typeof SpriteAnimationSchema>
 
 export const SpriteSheetSchema = z.object({
-  format: z.literal(SPRITE_FORMAT).default(SPRITE_FORMAT),
+  format: formatField(SPRITE_FORMAT),
   version: z.literal(SPRITE_VERSION).default(SPRITE_VERSION),
   /** Image path relative to this file's folder. */
   image: z.string().min(1),

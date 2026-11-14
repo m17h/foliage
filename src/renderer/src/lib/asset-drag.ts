@@ -14,7 +14,7 @@
  *                              drag in flight. Also done automatically by window-level `dragend`
  *                              and `drop` listeners, so a stale payload never outlives its drag.
  */
-export const ASSET_DRAG_TYPE = 'application/x-age-asset'
+export const ASSET_DRAG_TYPE = 'application/x-foliage-asset'
 
 export interface AssetDragPayload {
   /** Project-relative path. */

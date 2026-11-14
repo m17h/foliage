@@ -38,8 +38,8 @@ export function useEntitySlice<T>(ids: readonly string[], pick: (entity: Entity)
 
 /** "Cube" for one entity, "3 entities" for several. */
 export function describeEntities(ids: readonly string[]): string {
-  if (ids.length === 1) return entityById(sceneStore.getState().doc, ids[0]!)?.name ?? 'entity'
-  return `${ids.length} entities`
+  if (ids.length === 1) return entityById(sceneStore.getState().doc, ids[0]!)?.name ?? 'object'
+  return `${ids.length} objects`
 }
 
 export type EntityUpdater = (entity: Entity) => EntityPatch | null

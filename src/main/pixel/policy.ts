@@ -2,8 +2,8 @@
  * The isolation rules of the paint-script sandbox, as pure functions so
  * they can be tested without Electron (see policy.test.ts).
  *
- * The sandbox page lives at `https://age-paint.invalid/` in its own
- * in-memory session (partition `age-paint-sandbox`), whose `https`
+ * The sandbox page lives at `https://foliage-paint.invalid/` in its own
+ * in-memory session (partition `foliage-paint-sandbox`), whose `https`
  * protocol is handled by us: only the two files below exist, every other
  * request in that session is refused before it reaches any network.
  */
@@ -20,8 +20,8 @@ export const SCRIPT_LIMITS = {
   maxOutputBytes: 96 * 1024 * 1024,
 } as const
 
-export const SANDBOX_PARTITION = 'age-paint-sandbox'
-export const SANDBOX_ORIGIN = 'https://age-paint.invalid'
+export const SANDBOX_PARTITION = 'foliage-paint-sandbox'
+export const SANDBOX_ORIGIN = 'https://foliage-paint.invalid'
 export const SANDBOX_PAGE = `${SANDBOX_ORIGIN}/index.html`
 export const SANDBOX_RUNTIME = `${SANDBOX_ORIGIN}/runtime.js`
 

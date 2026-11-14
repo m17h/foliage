@@ -33,7 +33,7 @@ export function isInside(root: string, path: string): boolean {
 export type ImporterKind = 'project' | 'engine' | 'other'
 
 export function classifyImporter(importer: string, namespace: string, ctx: ResolveContext): ImporterKind {
-  if (namespace === 'age') return 'project'
+  if (namespace === 'foliage') return 'project'
   if (!importer) return 'other'
   const { runtimeDir, sharedDir, nodeModulesDir } = ctx.engine
   if (isInside(runtimeDir, importer) || isInside(sharedDir, importer) || isInside(nodeModulesDir, importer)) return 'engine'
@@ -55,7 +55,7 @@ export function isEnginePackage(specifier: string): boolean {
   return name !== null && (ENGINE_PACKAGES as readonly string[]).includes(name)
 }
 
-const SKIP = { ageSkip: true }
+const SKIP = { foliageSkip: true }
 const PROVIDED = ENGINE_PACKAGES.join(', ')
 
 export interface GamePluginOptions extends ResolveContext {
@@ -66,17 +66,17 @@ export interface GamePluginOptions extends ResolveContext {
 export function gamePlugin(options: GamePluginOptions): Plugin {
   const { projectRoot, engine } = options
   return {
-    name: 'age-game',
+    name: 'foliage-game',
     setup(build) {
-      build.onResolve({ filter: /^age:entry$/ }, () => ({ path: ENTRY_SPECIFIER.slice(4), namespace: 'age' }))
-      build.onLoad({ filter: /.*/, namespace: 'age' }, () => ({
+      build.onResolve({ filter: /^foliage:entry$/ }, () => ({ path: ENTRY_SPECIFIER.slice('foliage:'.length), namespace: 'foliage' }))
+      build.onLoad({ filter: /.*/, namespace: 'foliage' }, () => ({
         contents: options.entrySource(),
         loader: 'js',
         resolveDir: projectRoot,
       }))
 
       build.onResolve({ filter: /.*/ }, async (args) => {
-        if ((args.pluginData as typeof SKIP | undefined)?.ageSkip || args.kind === 'entry-point') return undefined
+        if ((args.pluginData as typeof SKIP | undefined)?.foliageSkip || args.kind === 'entry-point') return undefined
         const from = classifyImporter(args.importer, args.namespace, options)
         const again = (path: string, resolveDir: string) =>
           build.resolve(path, { kind: args.kind, resolveDir, importer: args.importer, pluginData: SKIP })

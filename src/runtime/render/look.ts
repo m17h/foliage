@@ -26,6 +26,8 @@ import {
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { LightComponent, LightKind, MeshComponent } from '@shared/scene'
 import { spriteDepthSort } from './sprites/math'
+// World fog replaces three's fog chunks before any material compiles (no effect without scene fog).
+import './world/fog'
 
 /** Strength of the neutral studio environment used for PBR reflections. */
 export const ENVIRONMENT_INTENSITY = 0.32
@@ -56,8 +58,15 @@ export function createEnvironment(renderer: WebGLRenderer): WebGLRenderTarget {
 
 // --- meshes -------------------------------------------------------------------
 
-/** Applies a `mesh` component's material and shadow flags. */
+/**
+ * Applies a `mesh` component's material and shadow flags. A material owned
+ * by a MaterialLibrary (the component names `material`) is shared and keeps
+ * its own values: only the shadow flags apply.
+ */
 export function applyMeshComponent(mesh: Mesh, material: MeshStandardMaterial, component: MeshComponent): void {
+  mesh.castShadow = component.castShadow
+  mesh.receiveShadow = component.receiveShadow
+  if (material.userData.sharedMaterial) return
   material.color.set(component.color)
   material.metalness = component.metalness
   material.roughness = component.roughness

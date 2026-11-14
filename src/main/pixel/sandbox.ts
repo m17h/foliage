@@ -7,7 +7,7 @@
  *    shown, no preload, `sandbox: true`, context isolation, no Node in the
  *    page or its workers, no devtools, no dialogs, no webviews, no popups,
  *    no navigation away from the sandbox page).
- * 2. Its own in-memory session (`age-paint-sandbox`): no cookies, storage
+ * 2. Its own in-memory session (`foliage-paint-sandbox`): no cookies, storage
  *    or cache shared with the editor or the game; every permission request
  *    is denied; downloads are cancelled.
  * 3. That session's `https` protocol is answered by us: only the sandbox

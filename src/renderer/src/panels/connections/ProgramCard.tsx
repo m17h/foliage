@@ -110,19 +110,19 @@ export function ProgramCard({ info, status }: { info: ProgramInfo; status: Progr
 
         <div className="flex flex-col gap-2 border-t border-line pt-3">
           <SettingRow
-            label={`Let the agent use ${info.name}`}
-            hint={status.enabled ? `The agent can make 3D models with ${info.name} when you ask for them.` : `Paused: the agent doesn’t use ${info.name} at all.`}
+            label={`Let the AI use ${info.name}`}
+            hint={status.enabled ? `The AI can make 3D models with ${info.name} when you ask for them.` : `Paused: the AI doesn’t use ${info.name} at all.`}
             checked={status.enabled}
             onChange={(enabled) => void setOptions(info.id, { enabled })}
           />
           <SettingRow
-            label={`Run ${info.name} scripts without asking`}
-            hint={status.allowWithoutAsking
-              ? '“Edit automatically” runs them without asking. “Ask first” still asks.'
-              : 'The agent asks before its first script in each conversation; you can allow the rest. “Full auto” never asks.'}
-            checked={status.allowWithoutAsking}
+            label={`Ask before running ${info.name} scripts`}
+            hint={status.askBeforeRunning
+              ? '“Edit automatically” asks before the first script in each conversation. “Full auto” never asks.'
+              : 'Scripts run without asking. “Ask first” mode still asks, as it does for every action.'}
+            checked={status.askBeforeRunning}
             disabled={!status.enabled}
-            onChange={(allowWithoutAsking) => void setOptions(info.id, { allowWithoutAsking })}
+            onChange={(askBeforeRunning) => void setOptions(info.id, { askBeforeRunning })}
           />
         </div>
       </div>

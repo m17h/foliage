@@ -28,19 +28,19 @@ let outside: string
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
 
 beforeEach(async () => {
-  workspace = await mkdtemp(join(tmpdir(), 'age-import-'))
+  workspace = await mkdtemp(join(tmpdir(), 'foliage-import-'))
   root = join(workspace, 'project')
   outside = join(workspace, 'Downloads')
   await mkdir(root)
   await mkdir(outside)
   await writeFile(join(root, PROJECT_MANIFEST_FILE), JSON.stringify({ name: 'Test' }))
-  setCurrentProject({ path: root, name: 'Test', manifest: { format: 'agentic.project', version: 1, name: 'Test', mainScene: 'main.scene.json' } })
+  setCurrentProject({ path: root, name: 'Test', manifest: { format: 'foliage.project', version: 1, name: 'Test', mainScene: 'main.scene.json' } })
 })
 afterEach(async () => {
   fakeSizes.clear()
   setCurrentProject(null)
   const absolute = resolve(workspace)
-  if (!absolute.startsWith(resolve(tmpdir()) + sep) || !absolute.split(sep).at(-1)?.startsWith('age-import-')) throw new Error('Unsafe test cleanup path')
+  if (!absolute.startsWith(resolve(tmpdir()) + sep) || !absolute.split(sep).at(-1)?.startsWith('foliage-import-')) throw new Error('Unsafe test cleanup path')
   await rm(absolute, { recursive: true, force: true })
 })
 

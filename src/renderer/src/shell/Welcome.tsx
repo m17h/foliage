@@ -10,7 +10,7 @@ import { cn } from '@/lib/cn'
 import { useProjectStore } from '@/store/project'
 import { shortcutOf, type CommandId } from './commands'
 import { useAppInfo } from './platform'
-import { ProductMark } from './ProductMark'
+import { FoliageLockup } from './logo/FoliageLogo'
 import { DemoCards } from './Demos'
 import { useShellStore } from './shell-store'
 import { PathText } from './PathText'
@@ -144,15 +144,15 @@ function RecentList() {
 const FIRST_RUN_STEPS = [
   {
     title: 'Create a project',
-    body: 'A plain folder of scenes, assets and code that agents can read and edit.',
+    body: 'A plain folder of scenes, art and code that you and the AI both work on.',
   },
   {
     title: 'Describe what you want',
-    body: 'The agent builds it while you watch the viewport update live.',
+    body: 'The AI builds it while you watch the viewport update live.',
   },
   {
     title: 'Adjust anything',
-    body: 'Select, move and tweak entities directly. Every change can be undone.',
+    body: 'Select, move and tweak anything directly. Every change can be undone.',
   },
 ]
 
@@ -194,12 +194,12 @@ export function Welcome() {
         <div className="grid w-full grid-cols-[minmax(240px,300px)_minmax(0,1fr)] items-start gap-14">
           {/* Intro and primary actions */}
           <div className="flex flex-col">
-            <div className="mb-5 flex size-11 items-center justify-center rounded-xl border border-line bg-panel">
-              <ProductMark size={24} />
-            </div>
-            <h1 className="text-xl font-semibold text-fg">Agentic Game Engine</h1>
+            {/* The logo is the heading; its accessible name is the product name. */}
+            <h1 className="mb-3">
+              <FoliageLockup maxWidth={300} motion="intro" />
+            </h1>
             <p className="mt-1.5 text-sm text-fg-subtle">
-              Build games with coding agents. Describe what you want, then watch and adjust the world live.
+              Build games with AI. Describe what you want, then watch and adjust the world live.
             </p>
 
             <div className="mt-7 flex flex-col gap-2">

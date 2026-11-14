@@ -12,7 +12,7 @@
  */
 import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector2, Vector3, type Mesh } from 'three'
 import type { ErrorOrigin, HostMessage } from '@shared/play'
-import { parseScene, type CameraComponent, type Components, type SceneDoc, type SceneMode } from '@shared/scene'
+import { parseScene, type CameraComponent, type Components, type Environment, type SceneDoc, type SceneMode } from '@shared/scene'
 import type { Behavior, Entity, EntitySpec, Game, GameSetup, SpawnOptions } from './api'
 import type { Registry } from './behaviors'
 import { GameClock } from './clock'
@@ -23,10 +23,14 @@ import { bindDomInput, InputState, pollGamepads } from './input'
 import { PhysicsWorld } from './physics/world'
 import { PrimitiveLibrary } from './render/primitives'
 import { GameRenderer } from './render/renderer'
+import { SkyControlImpl } from './sky-control'
+import { MaterialLibrary } from './render/materials/library'
 import { setSpritePixelSnap, SpriteAssets } from './render/sprites'
 import { createModelDecoders, ModelAssets, type DisposableModelDecoders } from './render/models'
 import { currentOwner, EventBus, Scope, setFallbackOwner, Timers, withOwner } from './scope'
 import { EntityImpl, fitCameraToView, SceneWorld } from './world'
+import { TerrainAssets } from './terrain/runtime'
+import type { Terrain } from './terrain/api'
 
 const STATS_INTERVAL_MS = 500
 /**
@@ -78,12 +82,19 @@ export class GameRuntime implements Game {
   readonly physics: PhysicsWorld
   readonly world: SceneWorld
   readonly view: GameRenderer
+  /** Time of day and quality for game code (`game.sky`). */
+  readonly sky: SkyControlImpl
+  private environment: Environment | null = null
   scenePath = ''
   sceneMode: SceneMode = '3d'
   /** Images and sprite sheets of sprites, shared by every scene of the game. */
   readonly sprites: SpriteAssets
   /** glTF models of model components, shared by every scene of the game. */
   readonly models: ModelAssets
+  /** Terrain files of the game's terrains, kept in step with the project while playing in the editor. */
+  readonly terrains: TerrainAssets
+  /** Materials named by mesh components (built-ins, material files, images). */
+  readonly materials: MaterialLibrary
   /** meshopt, Draco and KTX2 decoders (from the engine's files on the game origin). */
   private readonly decoders: DisposableModelDecoders
   private readonly host: Host
@@ -119,7 +130,12 @@ export class GameRuntime implements Game {
     setFallbackOwner(this.persistent)
 
     const container = options.container
-    this.view = new GameRenderer(container, (width, height) => this.onResize(width, height))
+    this.view = new GameRenderer(container, (width, height) => this.onResize(width, height), {
+      url: projectUrl,
+      onChange: () => (this.needsRender = true),
+      onError: (message) => this.warn(message),
+    })
+    this.sky = new SkyControlImpl(this.view, () => this.environment)
     this.ui = document.createElement('div')
     this.ui.dataset.engineUi = ''
     Object.assign(this.ui.style, {
@@ -151,12 +167,22 @@ export class GameRuntime implements Game {
       onProblems: (asset, problems) => this.warn(`Model "${asset.path}": ${problems.join('; ')}.`),
       onChange: () => (this.needsRender = true),
     })
+    this.materials = new MaterialLibrary({
+      url: projectUrl,
+      anisotropy: Math.min(8, this.view.renderer.capabilities?.getMaxAnisotropy?.() ?? 8),
+      onChange: () => (this.needsRender = true),
+      onError: (message) => this.warn(message),
+    })
+    this.terrains = new TerrainAssets({ url: projectUrl, onChange: () => (this.needsRender = true), warn: (message) => this.warn(message) })
     this.world = new SceneWorld({
+      terrains: this.terrains,
+      url: projectUrl,
       physics: this.physics,
       registry: options.registry,
       primitives: this.primitives,
       sprites: this.sprites,
       models: this.models,
+      materials: this.materials,
       game: this,
       report: (error, origin) => this.report(error, origin),
       warn: (message) => this.warn(message),
@@ -226,6 +252,10 @@ export class GameRuntime implements Game {
   }
   get time() {
     return this.clock
+  }
+  /** The scene's terrain (the first one), or null. */
+  get terrain(): Terrain | null {
+    return this.world.firstTerrain()
   }
   get entities(): readonly Entity[] {
     return [...this.world.list]
@@ -366,7 +396,9 @@ export class GameRuntime implements Game {
     this.sceneMode = doc.mode
     this.physics.planar = doc.mode === '2d'
     this.physics.gravity.set(doc.gravity[0], doc.gravity[1], doc.gravity[2])
-    this.view.setEnvironment(doc.environment)
+    this.environment = doc.environment
+    this.sky.reset()
+    this.view.setEnvironment(doc.environment, doc.mode)
     this.clock.reset()
     this.timers.rebase(0)
     this.world.load(doc)
@@ -464,7 +496,16 @@ export class GameRuntime implements Game {
         if (Array.isArray(message.events)) this.input.applySynthetic(message.events)
         break
       case 'files-changed':
-        if (Array.isArray(message.paths)) for (const path of message.paths.slice(0, 200)) if (typeof path === 'string') this.sprites.invalidate(path)
+        if (Array.isArray(message.paths)) {
+          for (const path of message.paths.slice(0, 200)) {
+            if (typeof path !== 'string') continue
+            this.sprites.invalidate(path)
+            this.view.look.invalidateFile(path)
+            if (this.terrains.concerns(path)) void this.terrains.invalidate(path).then(() => this.world.flushTerrainPhysics())
+            else this.world.terrainFileChanged(path)
+            this.materials.invalidate(path)
+          }
+        }
         break
       case 'snapshot':
         this.host.post({
@@ -595,7 +636,10 @@ ${error}`)
 
   private readonly _drawingBuffer = new Vector2()
   /** Runs after world matrices are updated, right before drawing. */
-  private readonly prepareRender = (camera: PerspectiveCamera | OrthographicCamera) => this.world.faceCamera(camera)
+  private readonly prepareRender = (camera: PerspectiveCamera | OrthographicCamera) => {
+    this.world.faceCamera(camera)
+    this.world.prepareTerrains(camera, this.view.renderer, this.clock.elapsed)
+  }
 
   private render(): void {
     this.needsRender = false
@@ -625,6 +669,7 @@ ${error}`)
     this.primitives.dispose()
     this.sprites.dispose()
     this.models.dispose()
+    this.materials.dispose()
     this.decoders.dispose()
     this.view.dispose()
     this.ui.remove()

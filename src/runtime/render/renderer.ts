@@ -1,7 +1,8 @@
 /**
  * The game's renderer: canvas, WebGL renderer, environment lighting, sizing,
  * directional shadows that follow moving things, and context loss. Looks the
- * same as the editor viewport (see ./look).
+ * same as the editor viewport (see ./look). Sky, fog, cascaded sun shadows
+ * and post-processing come from ./world (WorldLook), shared with the editor.
  */
 import {
   AmbientLight,
@@ -18,8 +19,18 @@ import {
   WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three'
-import type { Environment } from '@shared/scene'
+import type { Environment, SceneMode } from '@shared/scene'
 import { configureRenderer, createEnvironment, ENVIRONMENT_INTENSITY, fitDirectionalShadow, MAX_PIXEL_RATIO } from './look'
+import { findSunLight, WorldLook } from './world/world-look'
+import { advanceMaterialTime } from './materials/library'
+
+export interface GameRendererOptions {
+  /** URL of a project file (sky images). */
+  url?(path: string): string
+  /** Something the look needs finished loading. */
+  onChange?(): void
+  onError?(message: string): void
+}
 
 /** Past this caster radius, directional shadows cover the area around the camera instead of everything. */
 const SHADOW_FOCUS_RADIUS = 40
@@ -46,10 +57,17 @@ export class GameRenderer {
   stableShadows = true
   private readonly directional: DirectionalLight[] = []
   private readonly meshes: Mesh[] = []
+  /** Sky, fog, sun, shadows and post-processing (shared with the editor). */
+  readonly look: WorldLook
+  private environment: Environment | null = null
+  /** Radius of everything that casts shadows (true size; cascades take over past a threshold). */
+  private casterRadius = 0
+  private lastRender = 0
 
   constructor(
     private readonly container: HTMLElement,
     private readonly onResize: (width: number, height: number) => void,
+    options: GameRendererOptions = {},
   ) {
     const canvas = document.createElement('canvas')
     canvas.style.display = 'block'
@@ -67,6 +85,13 @@ export class GameRenderer {
     renderer.shadowMap.autoUpdate = true
     renderer.autoClear = false
     this.renderer = renderer
+    this.look = new WorldLook(renderer, this.scene, {
+      url: options.url ?? ((path) => path),
+      onChange: () => options.onChange?.(),
+      onError: options.onError,
+    })
+    // The sun may move every frame (a day cycle): refresh its light from the sky at most 10 times a second.
+    this.look.captureInterval = 0.1
     this.buildEnvironment()
     this.scene.add(this.ambient)
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY
@@ -84,6 +109,7 @@ export class GameRenderer {
     this.envTarget?.dispose()
     this.envTarget = createEnvironment(this.renderer)
     this.scene.environment = this.envTarget.texture
+    this.look?.setLegacyEnvironment(this.envTarget.texture)
   }
 
   private watchPixelRatio(): void {
@@ -114,10 +140,13 @@ export class GameRenderer {
     return this.width / Math.max(1, this.height)
   }
 
-  setEnvironment(environment: Environment): void {
+  setEnvironment(environment: Environment, mode: SceneMode = '3d'): void {
+    this.environment = environment
     this.background.set(environment.background)
     this.ambient.color.set(environment.ambientColor)
     this.ambient.intensity = environment.ambientIntensity
+    this.scene.environmentIntensity = ENVIRONMENT_INTENSITY
+    this.look.setEnvironment(environment, mode)
   }
 
   /**
@@ -146,6 +175,7 @@ export class GameRenderer {
     }
     if (hasCasters) _box.getBoundingSphere(_casters)
     else _casters.set(_v.set(0, 0, 0), 1)
+    this.casterRadius = hasCasters ? _casters.radius : 0
     for (const mesh of meshes) {
       const geometry = mesh.geometry
       if (!geometry.boundingBox) geometry.computeBoundingBox()
@@ -171,10 +201,20 @@ export class GameRenderer {
     camera.updateMatrixWorld()
     prepare?.(camera)
     this.fitShadows(camera)
-    renderer.setRenderTarget(null)
-    renderer.setClearColor(this.background, 1)
-    renderer.clear(true, true, true)
-    renderer.render(this.scene, camera)
+    const now = performance.now()
+    if (this.lastRender) {
+      const seconds = Math.min(0.1, (now - this.lastRender) / 1000)
+      this.look.advance(seconds)
+      advanceMaterialTime(seconds)
+    }
+    this.lastRender = now
+    const sun = findSunLight(this.scene, this.environment?.sky?.sun)
+    this.look.beginFrame(camera, sun, this.casterRadius, now)
+    try {
+      this.look.draw(camera, this.background)
+    } finally {
+      this.look.endFrame()
+    }
   }
 
   private readonly handleContextLost = (event: Event) => {
@@ -184,6 +224,7 @@ export class GameRenderer {
 
   private readonly handleContextRestored = () => {
     this.contextLost = false
+    this.look.contextRestored()
     this.buildEnvironment()
   }
 
@@ -194,6 +235,7 @@ export class GameRenderer {
     this.canvas.removeEventListener('webglcontextlost', this.handleContextLost, false)
     this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored, false)
     this.envTarget?.dispose()
+    this.look.dispose()
     this.renderer.dispose()
     this.canvas.remove()
   }

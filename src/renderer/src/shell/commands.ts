@@ -22,14 +22,15 @@ import { bakeUndoTarget } from '@/panels/bake/undo-target'
 import { openNewCharacterDialog } from '@/panels/character/character-store'
 import { newPixelArt } from '@/panels/pixel/NewPixelArtDialog'
 import { projectStore } from '@/store/project'
-import { sceneStore, selectCanRedo, selectCanUndo } from '@/store/scene'
+import { sceneStore } from '@/store/scene'
+import { worldUndoTarget } from '@/terrain/store'
 import { getViewportHandle } from '@/viewport/handle'
 import { importWithPicker } from '@/panels/assets/import'
 import { openSettings } from '@/panels/connections/store'
 import { layoutStore } from './layout-store'
 import { shellStore } from './shell-store'
 
-export const FOCUS_AGENT_EVENT = 'age:focus-agent-input'
+export const FOCUS_AGENT_EVENT = 'foliage:focus-agent-input'
 
 export type CommandCategory = 'File' | 'Edit' | 'Tools' | 'View' | 'Play' | 'Screens' | 'Panels' | 'Agent' | 'Help'
 
@@ -97,8 +98,8 @@ function undoTarget(): UndoTarget {
   if (shellStore.getState().screen === 'pixel') return pixelStudioUndoTarget()
   if (shellStore.getState().screen === 'character') return characterUndoTarget()
   if (shellStore.getState().screen === 'bake') return bakeUndoTarget()
-  const doc = scene()
-  return { canUndo: selectCanUndo(doc), canRedo: selectCanRedo(doc), undo: doc.undo, redo: doc.redo }
+  // The world: scene edits and terrain strokes share one history.
+  return worldUndoTarget()
 }
 
 /** Opens the Controls screen, optionally with one action selected. */
@@ -217,39 +218,39 @@ const DELETE_KEYS = isMac ? ['Backspace', 'Delete'] : ['Delete', 'Backspace']
 export const COMMANDS = {
   // --- File
   'file.newProject': {
-    label: 'New Project…',
+    label: 'New project…',
     category: 'File',
     keys: ['Mod+N'],
     global: true,
     run: () => shellStore.getState().setNewProjectOpen(true),
   },
   'file.openProject': {
-    label: 'Open Project…',
+    label: 'Open project…',
     category: 'File',
     keys: ['Mod+O'],
     global: true,
     run: () => void projectStore.getState().openWithPicker(),
   },
   'file.import': {
-    label: 'Import Files…',
+    label: 'Import files…',
     category: 'File',
     editor: true,
     run: () => void importWithPicker(),
   },
   'file.newPixelArt': {
-    label: 'New Pixel Art…',
+    label: 'New pixel art…',
     category: 'File',
     editor: true,
     run: () => newPixelArt(),
   },
   'file.newCharacter': {
-    label: 'New Layered Character…',
+    label: 'New layered character…',
     category: 'File',
     editor: true,
     run: () => openNewCharacterDialog(),
   },
   'file.reveal': {
-    label: 'Reveal Project Folder',
+    label: 'Show project folder',
     category: 'File',
     editor: true,
     run: () => void revealProject(),
@@ -262,7 +263,7 @@ export const COMMANDS = {
     run: () => openSettings(),
   },
   'file.closeProject': {
-    label: 'Close Project',
+    label: 'Close project',
     category: 'File',
     editor: true,
     run: () => void projectStore.getState().close(),
@@ -305,7 +306,7 @@ export const COMMANDS = {
     run: () => (planScreenOpen() ? deleteBoardSelection() : scene().deleteSelection()),
   },
   'edit.deselect': {
-    label: 'Deselect All',
+    label: 'Deselect all',
     category: 'Edit',
     keys: ['Escape'],
     editor: true,
@@ -320,7 +321,7 @@ export const COMMANDS = {
   'tool.rotate': { label: 'Rotate', category: 'Tools', keys: ['E'], editor: true, enabled: viewportInFront, run: () => setTool('rotate') },
   'tool.scale': { label: 'Scale', category: 'Tools', keys: ['R'], editor: true, enabled: viewportInFront, run: () => setTool('scale') },
   'tool.toggleSpace': {
-    label: 'Toggle World / Local Space',
+    label: 'Arrows: global or local',
     category: 'Tools',
     keys: ['X'],
     editor: true,
@@ -328,7 +329,7 @@ export const COMMANDS = {
     run: () => editor().toggleSpace(),
   },
   'tool.toggleSnap': {
-    label: 'Toggle Snapping',
+    label: 'Snapping on or off',
     category: 'Tools',
     editor: true,
     // The 2D view has its own snapping (pixel grid, objects).
@@ -340,7 +341,7 @@ export const COMMANDS = {
 
   // --- View
   'view.frameSelection': {
-    label: 'Frame Selection',
+    label: 'Frame selection',
     category: 'View',
     keys: ['F'],
     editor: true,
@@ -348,14 +349,14 @@ export const COMMANDS = {
     run: frameSelection,
   },
   'view.resetCamera': {
-    label: 'Reset Camera',
+    label: 'Reset camera',
     category: 'View',
     editor: true,
     enabled: viewportInFront,
     run: () => getViewportHandle()?.resetView(),
   },
   'view.toggleGrid': {
-    label: 'Show Grid',
+    label: 'Show grid',
     category: 'View',
     keys: ['G'],
     editor: true,
@@ -363,14 +364,14 @@ export const COMMANDS = {
     run: () => editor().setShowGrid(!editor().showGrid),
   },
   'view.toggleProjection': {
-    label: 'Toggle Perspective / Orthographic',
+    label: 'Perspective or orthographic view',
     category: 'View',
     editor: true,
     enabled: viewportInFront,
     run: () => editor().setProjection(editor().projection === 'perspective' ? 'orthographic' : 'perspective'),
   },
   'view.toggle2d': {
-    label: 'Toggle 2D / 3D View',
+    label: '2D or 3D view',
     category: 'View',
     keys: ['2'],
     editor: true,
@@ -388,7 +389,7 @@ export const COMMANDS = {
 
   // --- Arrange (sprite draw order within a layer)
   'arrange.forward': {
-    label: 'Bring Forward',
+    label: 'Bring forward',
     category: 'Edit',
     keys: ['Mod+]'],
     editor: true,
@@ -396,7 +397,7 @@ export const COMMANDS = {
     run: () => getViewportHandle()?.arrange('forward'),
   },
   'arrange.backward': {
-    label: 'Send Backward',
+    label: 'Send backward',
     category: 'Edit',
     keys: ['Mod+['],
     editor: true,
@@ -404,7 +405,7 @@ export const COMMANDS = {
     run: () => getViewportHandle()?.arrange('backward'),
   },
   'arrange.front': {
-    label: 'Bring to Front',
+    label: 'Bring to front',
     category: 'Edit',
     keys: ['Mod+Shift+]'],
     editor: true,
@@ -412,7 +413,7 @@ export const COMMANDS = {
     run: () => getViewportHandle()?.arrange('front'),
   },
   'arrange.back': {
-    label: 'Send to Back',
+    label: 'Send to back',
     category: 'Edit',
     keys: ['Mod+Shift+['],
     editor: true,
@@ -420,7 +421,7 @@ export const COMMANDS = {
     run: () => getViewportHandle()?.arrange('back'),
   },
   'view.resetLayout': {
-    label: 'Reset Panel Layout',
+    label: 'Reset panel layout',
     category: 'View',
     editor: true,
     run: () => {
@@ -431,7 +432,7 @@ export const COMMANDS = {
 
   // --- Play
   'play.toggle': {
-    label: 'Play / Stop',
+    label: 'Play or stop',
     category: 'Play',
     keys: ['F5'],
     editor: true,
@@ -440,7 +441,7 @@ export const COMMANDS = {
     run: togglePlay,
   },
   'play.pause': {
-    label: 'Pause / Resume',
+    label: 'Pause or resume',
     category: 'Play',
     keys: ['F6'],
     editor: true,
@@ -449,7 +450,7 @@ export const COMMANDS = {
     run: togglePause,
   },
   'play.step': {
-    label: 'Step One Frame',
+    label: 'Step one frame',
     category: 'Play',
     keys: ['F7'],
     editor: true,
@@ -468,7 +469,7 @@ export const COMMANDS = {
     run: restartPlay,
   },
   'play.clearConsole': {
-    label: 'Clear Console',
+    label: 'Clear console',
     category: 'Play',
     editor: true,
     enabled: () => play().console.length > 0,
@@ -477,7 +478,7 @@ export const COMMANDS = {
 
   // --- Panels (order matches the title-bar toggles, left to right)
   'panel.hierarchy': {
-    label: 'Hierarchy',
+    label: 'Objects',
     category: 'Panels',
     keys: ['Mod+1'],
     editor: true,
@@ -501,7 +502,7 @@ export const COMMANDS = {
     run: () => togglePanel('inspector'),
   },
   'panel.agent': {
-    label: 'Agent',
+    label: 'AI',
     category: 'Panels',
     keys: ['Mod+4'],
     editor: true,
@@ -542,7 +543,7 @@ export const COMMANDS = {
   },
   /** Opens the console without toggling (menus, status bar, "Show console" actions). */
   'panel.console.show': {
-    label: 'Show Console',
+    label: 'Show console',
     category: 'Panels',
     editor: true,
     run: showConsole,
@@ -550,7 +551,7 @@ export const COMMANDS = {
 
   // --- Agent
   'agent.focus': {
-    label: 'Ask the Agent',
+    label: 'Ask the AI',
     category: 'Agent',
     keys: ['Mod+L'],
     editor: true,
@@ -559,8 +560,15 @@ export const COMMANDS = {
   },
 
   // --- Help
+  'help.palette': {
+    label: 'Find anything…',
+    category: 'Help',
+    keys: ['Mod+K'],
+    global: true,
+    run: () => shellStore.getState().setPaletteOpen(true),
+  },
   'help.shortcuts': {
-    label: 'Keyboard Shortcuts',
+    label: 'Keyboard shortcuts',
     category: 'Help',
     keys: ['Mod+/'],
     global: true,

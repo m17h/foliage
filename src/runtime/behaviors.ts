@@ -5,7 +5,7 @@
 import { BehaviorInfoSchema, type BehaviorInfo } from '@shared/behavior'
 import type { Behavior, BehaviorConfig, BehaviorHooks, GameSetup, ParamSpecs } from './api'
 
-const BRAND = Symbol.for('agentic-game-engine.behavior')
+const BRAND = Symbol.for('foliage.behavior')
 
 /** Hook names a behavior's `setup` may return, in no particular order. */
 export const HOOK_NAMES = [
@@ -49,6 +49,7 @@ export function defineBehavior<const P extends ParamSpecs = {}, I extends Behavi
     name: config.name,
     description: config.description ?? '',
     params: params as P,
+    needs: config.needs ?? {},
     setup: config.setup,
     [BRAND]: true,
   }
@@ -132,6 +133,7 @@ export function buildRegistry(modules: readonly { path: string; exports: Record<
         name: value.name,
         description: value.description,
         params: value.params,
+        needs: value.needs,
         source: module.path,
       })
       if (!parsed.success) {
@@ -144,6 +146,8 @@ export function buildRegistry(modules: readonly { path: string; exports: Record<
       }
       const info = parsed.data
       const existing = byName.get(info.name)
+      // An engine behavior the project has its own copy of: the project's is used, silently.
+      if (existing && module.path.startsWith('engine:')) continue
       if (existing) {
         problems.push({
           file: module.path,

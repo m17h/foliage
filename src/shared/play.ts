@@ -103,6 +103,8 @@ export interface SnapshotEntity {
   /** Linear velocity, for entities with a physics body. */
   velocity?: Vec3
   behaviors: string[]
+  /** Character animator (entities that use one): what it shows, the action playing, the clips with weight. */
+  animator?: { state: string; action: string; clips: string[] }
 }
 
 /** State of the running game, for checking what actually happened without looking at pixels. */

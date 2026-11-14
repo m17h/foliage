@@ -84,7 +84,7 @@ export const modelHandlers: Handlers = {
     // Pack clips the model already has (copied into assets/motion/<pack>.glb) are listed once, as attached.
     const attached = new Set(items.map((i) => `${i.source.replace(/^.*\//, '').replace(/\.(glb|gltf)$/i, '')}#${i.facts.name}`))
     for (const pack of packs) {
-      searched.push({ source: `pack ${pack.manifest.name} (${pack.manifest.license || 'license not stated'})`, clips: pack.clips })
+      searched.push({ source: `pack ${pack.manifest.name}${pack.manifest.author ? ` by ${pack.manifest.author}` : ''} (${pack.manifest.license || 'license not stated'}${pack.bundled ? ', comes with Foliage' : ''})`, clips: pack.clips })
       for (const c of pack.index?.clips ?? []) if (!attached.has(`${pack.manifest.id}#${c.name}`)) items.push({ facts: c, source: `pack:${pack.manifest.id}/${c.file}`, clip: packClipRef(pack.manifest.id, c.file, c.name), attached: false })
     }
     if (!packs.length) notes.push('No animation packs are installed (the user installs one in Assets: right-click the model › Add animations… › Animation packs).')

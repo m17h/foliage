@@ -1,7 +1,8 @@
-"""age: the engine's helper for Blender scripts (Agentic Game Engine).
+"""foliage: the engine's helper for Blender scripts (Foliage).
 
 Already imported in every script, together with bpy, bmesh, math, random,
-Vector, Euler and Matrix. Conventions (the engine's, so models drop in as-is):
+Vector, Euler and Matrix (also as `age`, its name before the rename to
+Foliage, so scripts saved in projects earlier keep running). Conventions (the engine's, so models drop in as-is):
 
 - 1 Blender unit = 1 meter. +Z is up in Blender (+Y up after export).
 - The model faces -Y in Blender (Blender's "front" view), its left is +X.
@@ -101,7 +102,7 @@ def import_file(path):
     elif ext in (".usd", ".usda", ".usdc", ".usdz"):
         bpy.ops.wm.usd_import(filepath=path)
     else:
-        raise ValueError(f"age.import_file can't read {ext} files")
+        raise ValueError(f"foliage.import_file can't read {ext} files")
     names = [o.name for o in bpy.data.objects if o not in before]
     _REPORT["imports"].append({"file": _rel(path), "objects": names})
     return names
@@ -329,7 +330,7 @@ class Palette:
 
 
 def palette(colors, name="Palette", roughness=0.85, metallic=0.0, emissive=None):
-    """age.palette({"bark": "#6b4a2b", "leaf": "#4f8f3a"}) -> Palette."""
+    """foliage.palette({"bark": "#6b4a2b", "leaf": "#4f8f3a"}) -> Palette."""
     return Palette(colors, name, roughness, metallic, emissive)
 
 
@@ -737,7 +738,7 @@ def humanoid(height=1.8, name="Rig", shoulders=None, hips_width=None, arm_length
     and rolls as the engine's motion libraries, so their clips play on it as made.
     `shoulders` / `hips_width`: half-widths as a share of height (default 0.107 / 0.049);
     `arm_length` / `leg_length`: multipliers. Build body parts around rig.head()/tail()/mid(),
-    then age.bind() (old bone names such as "upper_arm.L" still work)."""
+    then foliage.bind() (old bone names such as "upper_arm.L" still work)."""
     k = float(height) / 1.8
     table = {b[0]: b for b in _HUMANOID}
     leg = float(leg_length)
@@ -787,7 +788,7 @@ def _attach(obj, rig):
 
 def bind(obj, rig, bone):
     """Rigidly attaches a whole body part to one bone (it moves with that bone). The most robust
-    skinning for low-poly characters: build each part separately, bind it, then age.join() them."""
+    skinning for low-poly characters: build each part separately, bind it, then foliage.join() them."""
     bone = rig._bone(bone).name
     group = obj.vertex_groups.get(bone) or obj.vertex_groups.new(name=bone)
     group.add([v.index for v in obj.data.vertices], 1.0, "REPLACE")
@@ -891,7 +892,7 @@ def action(target, name, keys, length=None, loop=True, fps=None):
     forward, spine/neck/head bend forward, feet toes up), +z swings it away from the body
     (out to its side; -z brings T-pose arms down to the sides), y twists. The same on every
     rig, whatever its bone rolls; _r / .R bones are mirrored. Bone "loc" is an offset in meters
-    from rest along the scene axes (z up). Object "rot"/"loc"/"scale" are absolute, like age.place.
+    from rest along the scene axes (z up). Object "rot"/"loc"/"scale" are absolute, like foliage.place.
     Frames start at 0; `length` (default: last key) ends the clip; loop=True makes the last
     frame equal the first so the clip repeats seamlessly. 24 frames = 1 second."""
     ob = _keyable(target)
@@ -970,10 +971,10 @@ def _arms_down(rig):
 
 
 def walk(rig, name="Walk", length=24, stride=1.0, arms=1.0, bob=1.0):
-    """A looping walk cycle for age.humanoid rigs (in place: the game moves the character).
+    """A looping walk cycle for foliage.humanoid rigs (in place: the game moves the character).
     `length` frames per two steps (24 = one second), `stride`/`arms`/`bob` scale the motion.
     For more and better motion (run, jumps, attacks, emotes), use the engine's motion libraries:
-    a character built with age.humanoid plays their clips as is."""
+    a character built with foliage.humanoid plays their clips as is."""
     s, a = 28 * stride, 22 * arms
     h = rig.head("pelvis").z
     lift = 0.03 * h * bob
@@ -1090,7 +1091,7 @@ def _gltf_options(op):
 def _may_write(abs_path):
     if _allowed is not None and not _allowed(abs_path):
         rel = _rel(abs_path)
-        raise PermissionError(f"{rel} already exists and was not made by this script (or is outside the project). Export to a new name, e.g. age.export_glb('{NAME}_v2.glb').")
+        raise PermissionError(f"{rel} already exists and was not made by this script (or is outside the project). Export to a new name, e.g. foliage.export_glb('{NAME}_v2.glb').")
 
 
 def export_glb(path=None, objects=None, animations=True, check_model=True):

@@ -73,7 +73,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
     if (!metafile) return []
     const out: string[] = []
     for (const input of Object.keys(metafile.inputs)) {
-      if (input.startsWith('age:')) continue
+      if (input.startsWith('foliage:')) continue
       const absolute = resolve(projectRoot, input)
       if (isInside(projectRoot, absolute) && !isInside(join(projectRoot, 'node_modules'), absolute)) {
         out.push(toPosix(relative(projectRoot, absolute)))
@@ -105,7 +105,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
           entryPoints: [ENTRY_SPECIFIER],
           absWorkingDir: projectRoot,
           // Never written: only used so source map paths are relative to the project.
-          outfile: join(projectRoot, '__age_game__.js'),
+          outfile: join(projectRoot, '__foliage_game__.js'),
           bundle: true,
           write: false,
           metafile: true,

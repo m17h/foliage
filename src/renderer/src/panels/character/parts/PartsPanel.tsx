@@ -139,7 +139,7 @@ export function PartsPanel({ onClose }: { onClose?: () => void }) {
   const onDropAt = async (event: DragEvent, target: string | null, place: 'on' | 'above' | 'below') => {
     event.preventDefault()
     setDrop(null)
-    const moving = event.dataTransfer.getData('application/x-age-rig-part')
+    const moving = event.dataTransfer.getData('application/x-foliage-rig-part')
     if (moving) {
       if (moving === target) return
       if (order === 'draw' && target) reorder(s, moving, target, place === 'below' ? 'below' : 'above')
@@ -260,7 +260,7 @@ export function PartsPanel({ onClose }: { onClose?: () => void }) {
         onKeyDown={onKeyDown}
         className="min-h-0 flex-1 overflow-y-auto py-1 outline-none"
         onDragOver={(e) => {
-          if (hasAssetDrag(e.dataTransfer) || isFileManagerDrag(e.dataTransfer) || e.dataTransfer.types.includes('application/x-age-rig-part')) {
+          if (hasAssetDrag(e.dataTransfer) || isFileManagerDrag(e.dataTransfer) || e.dataTransfer.types.includes('application/x-foliage-rig-part')) {
             e.preventDefault()
             if (e.target === e.currentTarget) setDrop({ part: null, place: 'on' })
           }
@@ -390,19 +390,19 @@ const PartRow = memo(function PartRow({
           data-part={part.name}
           draggable={!renaming}
           onDragStart={(e) => {
-            e.dataTransfer.setData('application/x-age-rig-part', part.name)
+            e.dataTransfer.setData('application/x-foliage-rig-part', part.name)
             e.dataTransfer.effectAllowed = 'move'
           }}
           onDragOver={(e) => {
-            if (!(hasAssetDrag(e.dataTransfer) || isFileManagerDrag(e.dataTransfer) || e.dataTransfer.types.includes('application/x-age-rig-part'))) return
+            if (!(hasAssetDrag(e.dataTransfer) || isFileManagerDrag(e.dataTransfer) || e.dataTransfer.types.includes('application/x-foliage-rig-part'))) return
             e.preventDefault()
             e.stopPropagation()
-            const external = !e.dataTransfer.types.includes('application/x-age-rig-part')
+            const external = !e.dataTransfer.types.includes('application/x-foliage-rig-part')
             onDropState(external ? 'on' : placeAt(e))
           }}
           onDrop={(e) => {
             e.stopPropagation()
-            const external = !e.dataTransfer.types.includes('application/x-age-rig-part')
+            const external = !e.dataTransfer.types.includes('application/x-foliage-rig-part')
             onDrop(e, external ? 'on' : placeAt(e))
           }}
           onClick={(e) => onSelect(part.name, e)}

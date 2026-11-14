@@ -20,6 +20,7 @@ import { readGltfInfo, unsupportedMessage, type GltfInfo } from './gltf-info'
 import { ModelTemplate } from './template'
 import { MotionLibraries, ModelMotion, type MotionLibrary, type MotionReader } from './motion'
 import { parseSidecar, sidecarPathFor, type MotionSidecar } from '@shared/motion'
+import { animatorPathFor, parseAnimatorFile } from '@shared/animator'
 
 // --- io ----------------------------------------------------------------------------------
 
@@ -303,6 +304,20 @@ export class ModelAssets {
       for (const file of library.files) files.push(file)
       if (library.error) problems.push(`animation library ${library.error}`)
       if (library.source) libraries.push(library)
+    }
+    // The character animator's overrides (`<model>.animator.json`), when there are any.
+    const animatorPath = animatorPathFor(path)
+    files.push(animatorPath)
+    template.animatorFile = null
+    try {
+      const text = await this.readOptional(animatorPath, version)
+      if (text) {
+        const parsed = parseAnimatorFile(new TextDecoder().decode(text))
+        if (parsed.ok) template.animatorFile = parsed.file
+        else problems.push(`"${animatorPath}" can't be used: ${parsed.error}`)
+      }
+    } catch (error) {
+      problems.push(`"${animatorPath}" could not be read (${message(error)})`)
     }
     return new ModelMotion(template.scene, sidecar, libraries, problems, new Set(template.ownClipInfo.map((c) => c.name)))
   }

@@ -180,7 +180,7 @@ export class PackStore {
    * animations (embedded data only) and the license text. Installing the same
    * pack again returns the installed one.
    */
-  async install(path: string, options: { id?: string; name?: string; homepage?: string } = {}): Promise<MotionPackInfo> {
+  async install(path: string, options: { id?: string; name?: string; author?: string; authorUrl?: string; homepage?: string } = {}): Promise<MotionPackInfo> {
     const st = await stat(path).catch(() => null)
     if (!st) throw new Error(`"${path}" does not exist.`)
     const candidates: Candidate[] = []
@@ -241,7 +241,8 @@ export class PackStore {
     const manifest: PackManifest = PackManifestSchema.parse({
       id: finalId,
       name: options.name ?? label,
-      author: '',
+      author: options.author ?? '',
+      authorUrl: options.authorUrl ?? '',
       license: license ? licenseName(license.text) : '',
       licenseSource: license ? `${license.name} (inside the pack)` : '',
       homepage: options.homepage ?? '',
@@ -301,11 +302,11 @@ export interface UseClipResult {
   sidecar: string | null
 }
 
-/** Pack id stored in a project library file (its `asset.extras.agePack`), or null. */
+/** Pack id stored in a project library file (its `asset.extras.foliagePack`; `agePack` in files written before the rename to Foliage), or null. */
 function packOf(bytes: Uint8Array): string | null {
   try {
     const source = GltfMotionSource.fromBytes(bytes)
-    const pack = source.json.asset?.extras?.agePack
+    const pack = source.json.asset?.extras?.foliagePack ?? source.json.asset?.extras?.agePack
     return typeof pack === 'string' ? pack : null
   } catch {
     return null
@@ -356,7 +357,7 @@ export async function useClip(store: PackStore, project: ProjectFiles, request: 
     const out = writeMotionGlb({
       rig: source.rig,
       clips,
-      extras: { agePack: ref.id, agePackFile: ref.file },
+      extras: { foliagePack: ref.id, foliagePackFile: ref.file },
     })
     await project.write(library, out)
     bytes = out.byteLength

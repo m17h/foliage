@@ -1,6 +1,6 @@
 /**
  * A local stand-in for PixelLab, for tests and the development seam
- * (`AGE_PIXELLAB_FAKE=1` in a development build). It follows PixelLab's
+ * (`FOLIAGE_PIXELLAB_FAKE=1` in a development build). It follows PixelLab's
  * published behavior (https://api.pixellab.ai/mcp/docs, /v2/llms.txt):
  *
  * - `GET /v2/balance` with `Authorization: Bearer <token>`: the documented

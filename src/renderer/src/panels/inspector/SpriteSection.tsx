@@ -14,6 +14,7 @@ import {
   Button,
   Field,
   IconButton,
+  More,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -43,7 +44,7 @@ import { useSpriteSource } from '../sprites/sprite-assets'
 import type { SpriteSource } from '../sprites/sprite-assets'
 import { BoundCheckbox, BoundColor, BoundNumber, BoundSlider, useBoundGesture } from './bound-fields'
 import { useEntitySlice } from './edit'
-import { ComponentSectionShell, RANGES, SectionNote, labelFor, resetComponent, setField } from './section-kit'
+import { ComponentSectionShell, RANGES, SectionNote, changed, labelFor, resetComponent, setField } from './section-kit'
 
 const R = RANGES.sprite
 const NONE = '\u0000none'
@@ -516,16 +517,6 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
         </Field>
       ) : null}
       {missingAnimation ? <SectionNote tone="warning">The sheet has no animation called “{animation}”, so the frame below is shown.</SectionNote> : null}
-      {ready && animating && !missingAnimation ? (
-        <>
-          <Field label="Autoplay" hint="Start this animation as soon as the game starts">
-            <BoundCheckbox ids={ids} values={autoplays} label={label} apply={setField('sprite', 'autoplay')} text="Play when the game starts" aria-label="Autoplay" />
-          </Field>
-          <Field label="Speed" hint="Playback speed: 1 is the speed set in the sheet, 2 is twice as fast, 0 is stopped">
-            <BoundNumber ids={ids} values={pick('speed')} label={label} apply={setField('sprite', 'speed')} {...R.speed} step={0.1} scrubStep={0.01} precision={2} unit="×" aria-label="Animation speed" />
-          </Field>
-        </>
-      ) : null}
       {showFrame && ready ? (
         <Field label="Frame" hint="Frame shown when no animation is playing" alignTop>
           <FramePicker
@@ -542,22 +533,32 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
         <SectionNote tone="warning">Frame {String(primary.frame)} doesn’t exist in this sheet; the first frame is used.</SectionNote>
       ) : null}
 
-      <Field label="Tint" hint="Color multiplied with the image. White shows it unchanged.">
-        <BoundColor ids={ids} values={pick('color')} label={label} apply={setField('sprite', 'color')} aria-label="Tint" />
-      </Field>
-      <Field label="Opacity" hint="0 is invisible, 1 is fully solid">
-        <BoundSlider ids={ids} values={pick('opacity')} label={label} apply={setField('sprite', 'opacity')} {...R.opacity} aria-label="Opacity" />
-      </Field>
       <Field label="Flip" hint="Mirror the image, e.g. to make a character face the other way">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
           <BoundCheckbox ids={ids} values={pick('flipX')} label={label} apply={setField('sprite', 'flipX')} text="Horizontally" aria-label="Flip horizontally" />
           <BoundCheckbox ids={ids} values={pick('flipY')} label={label} apply={setField('sprite', 'flipY')} text="Vertically" aria-label="Flip vertically" />
         </div>
       </Field>
+      <More id="inspector.sprite" changed={changed('sprite', comps, ['color', 'opacity', 'order', 'lit', 'billboard', 'speed', 'autoplay'])}>
+      {ready && animating && !missingAnimation ? (
+        <>
+          <Field label="Autoplay" hint="Start this animation as soon as the game starts">
+            <BoundCheckbox ids={ids} values={autoplays} label={label} apply={setField('sprite', 'autoplay')} text="Play when the game starts" aria-label="Autoplay" />
+          </Field>
+          <Field label="Speed" hint="Playback speed: 1 is the speed set in the sheet, 2 is twice as fast, 0 is stopped">
+            <BoundNumber ids={ids} values={pick('speed')} label={label} apply={setField('sprite', 'speed')} {...R.speed} step={0.1} scrubStep={0.01} precision={2} unit="×" aria-label="Animation speed" />
+          </Field>
+        </>
+      ) : null}
+      <Field label="Tint" hint="Color multiplied with the image. White shows it unchanged.">
+        <BoundColor ids={ids} values={pick('color')} label={label} apply={setField('sprite', 'color')} aria-label="Tint" />
+      </Field>
+      <Field label="Opacity" hint="0 is invisible, 1 is fully solid">
+        <BoundSlider ids={ids} values={pick('opacity')} label={label} apply={setField('sprite', 'opacity')} {...R.opacity} aria-label="Opacity" />
+      </Field>
       <Field label="Draw order" hint="In front of or behind other sprites at the same depth: higher numbers are drawn in front">
         <BoundNumber ids={ids} values={pick('order')} label={label} apply={setField('sprite', 'order')} {...R.order} step={1} scrubStep={0.2} precision={0} aria-label="Draw order" />
       </Field>
-      <SectionNote>Higher numbers are drawn in front of sprites at the same depth.</SectionNote>
       <Field label="Lighting" hint="Lit sprites are shaded by the scene’s lights; unlit sprites look exactly as drawn">
         <BoundCheckbox ids={ids} values={pick('lit')} label={label} apply={setField('sprite', 'lit')} text="Affected by lights" aria-label="Affected by lights" />
       </Field>
@@ -569,6 +570,7 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
           {facing && billboards.every((b) => b === facing) ? <SectionNote>{BILLBOARD_HELP[facing]}</SectionNote> : null}
         </>
       ) : null}
+      </More>
     </ComponentSectionShell>
   )
 })

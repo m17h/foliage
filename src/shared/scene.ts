@@ -7,8 +7,11 @@
  * input (most fields have defaults) and strict on output.
  */
 import { z } from 'zod'
+import { LookEnvironmentShape } from './look/schema'
+import { formatField } from './naming'
+import { TerrainComponentSchema } from './terrain/format'
 
-export const SCENE_FORMAT = 'agentic.scene'
+export const SCENE_FORMAT = 'foliage.scene'
 export const SCENE_VERSION = 1
 export const SCENE_FILE_SUFFIX = '.scene.json'
 
@@ -49,6 +52,11 @@ export const MeshComponentSchema = z.object({
   roughness: z.number().min(0).max(1).default(0.65),
   castShadow: z.boolean().default(true),
   receiveShadow: z.boolean().default(true),
+  /**
+   * Material: "builtin:<name>" (see material.ts) or a project `*.material.json`.
+   * Omitted: a plain material from `color`, `metalness` and `roughness`.
+   */
+  material: z.string().min(1).max(500).optional(),
 })
 export type MeshComponent = z.infer<typeof MeshComponentSchema>
 
@@ -261,6 +269,8 @@ export const ComponentsSchema = z
     camera: CameraComponentSchema.optional(),
     body: BodyComponentSchema.optional(),
     collider: ColliderComponentSchema.optional(),
+    /** Terrain: ground sculpted and painted in the editor (see shared/terrain/format.ts). */
+    terrain: TerrainComponentSchema.optional(),
     behaviors: BehaviorsComponentSchema.optional(),
   })
   .catchall(z.unknown())
@@ -292,6 +302,8 @@ export const EnvironmentSchema = z.object({
   background: HexColor.default('#15171c'),
   ambientColor: HexColor.default('#ffffff'),
   ambientIntensity: z.number().min(0).default(0.35),
+  // Sky, fog, look (post-processing), mood and quality: optional, see look/schema.ts.
+  ...LookEnvironmentShape,
 })
 export type Environment = z.infer<typeof EnvironmentSchema>
 
@@ -305,7 +317,7 @@ export const SCENE_MODES = ['3d', '2d'] as const
 export type SceneMode = (typeof SCENE_MODES)[number]
 
 export const SceneDocSchema = z.object({
-  format: z.literal(SCENE_FORMAT).default(SCENE_FORMAT),
+  format: formatField(SCENE_FORMAT),
   version: z.literal(SCENE_VERSION).default(SCENE_VERSION),
   name: z.string().default('Untitled'),
   /**

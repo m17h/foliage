@@ -73,7 +73,7 @@ const entity = (id: string, sprite: Record<string, unknown>) => ({
   components: { sprite },
 })
 const scene = {
-  format: 'agentic.scene', version: 1, name: 'Directions', mode: '2d',
+  format: 'foliage.scene', version: 1, name: 'Directions', mode: '2d',
   entities: [
     entity('walker', { image: 'assets/walker.sprite.json', animation: 'walk', direction: 'up' }),
     entity('hero', { image: 'assets/hero.rig.json', animation: 'walk', direction: 'down' }),

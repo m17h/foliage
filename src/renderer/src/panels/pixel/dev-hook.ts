@@ -1,5 +1,5 @@
 /**
- * Development hook `window.__agePixelStudio` (with `npm run dev` and
+ * Development hook `window.__foliagePixelStudio` (with `npm run dev` and
  * shot.mjs builds only): the studio's store and commands for scripted
  * checks, so tests can open documents, pick tools and colors and read what
  * the AI hand-off would put in the chat.
@@ -17,10 +17,10 @@ import { openPixelStudio, useStudio } from './studio-store'
 
 declare global {
   interface Window {
-    __agePixelStudio?: Record<string, unknown>
+    __foliagePixelStudio?: Record<string, unknown>
   }
 }
 
 if (DEV_HOOKS && typeof window !== 'undefined') {
-  window.__agePixelStudio = { studio: useStudio, openPixelStudio, commands, pixel, requests, currentTarget, context: pixelStudioContext, activity: useAiActivity, newPixelArt, newDialog: useNewPixelArt, handlers: pixelHandlers }
+  window.__foliagePixelStudio = { studio: useStudio, openPixelStudio, commands, pixel, requests, currentTarget, context: pixelStudioContext, activity: useAiActivity, newPixelArt, newDialog: useNewPixelArt, handlers: pixelHandlers }
 }

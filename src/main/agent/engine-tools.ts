@@ -1,6 +1,8 @@
 import { createSdkMcpServer, tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { EnvironmentSchema, Vec3Schema } from '../../shared/scene'
+import { MOOD_IDS } from '../../shared/look/patch'
+import { QUALITY_LEVELS } from '../../shared/look/schema'
 import { ENTITY_PRESETS } from '../../shared/scene-ops'
 import { ACTION_ID_PATTERN, GAME_INPUT_LIMITS, KEY_CODE_PATTERN, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
 import type { EngineInvoker } from './types'
@@ -11,6 +13,8 @@ import { pixelTools } from './pixel-tools'
 import { rigTools } from './rig-tools'
 import { modelTools } from './model-tools'
 import { bakeTools } from './bake-tools'
+import { terrainTools } from './terrain-tools'
+import { characterTools } from './character-tools'
 
 const id = z.string().min(1).describe('Stable entity id, not its display name')
 const ids = z.array(id).describe('Entity ids; an empty list means no entities')
@@ -25,7 +29,7 @@ const inputStep = z.object({
   actions: z.record(z.string().regex(ACTION_ID_PATTERN), z.union([z.boolean(), axis, z.tuple([axis, axis])]))
     .refine((actions) => Object.keys(actions).length <= GAME_INPUT_LIMITS.maxActions, `At most ${GAME_INPUT_LIMITS.maxActions} actions per step.`)
     .optional()
-    .describe("PREFERRED. Input actions from controls.json (defaults: move, look, jump, sprint, interact, primary, secondary, pause) held for the step, whatever they are bound to: true for a button, [x, y] for a direction (x right, y forward/up, -1..1; look turns like a stick), -1..1 for an amount."),
+    .describe("PREFERRED. Input actions from controls.json (defaults: move, look, jump, sprint, interact, primary, secondary, crouch, dodge, pause) held for the step, whatever they are bound to: true for a button, [x, y] for a direction (x right, y forward/up, -1..1; look turns like a stick), -1..1 for an amount."),
   keys: z.array(z.string().regex(KEY_CODE_PATTERN)).max(GAME_INPUT_LIMITS.maxKeys).optional()
     .describe('Raw keys held for the step, as KeyboardEvent.code ("KeyW", "Space", "ShiftLeft") or Mouse0/1/2 (left/middle/right). Only to test a specific key; prefer actions.'),
   look: z.object({
@@ -34,6 +38,8 @@ const inputStep = z.object({
   }).strict().optional().describe('Relative mouse movement spread evenly over the step (camera look in most games)'),
   ms: z.number().min(0).max(GAME_INPUT_LIMITS.maxStepMs).describe('Duration of the step in milliseconds. A step with no actions, keys or look just waits. Actions and keys are held at least 50 ms.'),
 }).strict()
+/** Loose on the wire; checked field by field in the editor (engine_reference("look")). */
+const part = z.record(z.string(), z.unknown()).nullable().optional()
 const components = z.record(z.string(), z.unknown()).optional().describe('Merge component keys. Each supplied value REPLACES the entire component (no deep merge); null removes the key. Unspecified keys remain unchanged.')
 
 export const engineSchemas = {
@@ -49,6 +55,10 @@ export const engineSchemas = {
     background: EnvironmentSchema.shape.background.removeDefault().optional(),
     ambientColor: EnvironmentSchema.shape.ambientColor.removeDefault().optional(),
     ambientIntensity: EnvironmentSchema.shape.ambientIntensity.removeDefault().optional(),
+    mood: z.enum(MOOD_IDS.concat('none') as [string, ...string[]]).optional().describe('Sets sky, sun, fog, light and grade together; "none" = plain look'),
+    timeOfDay: z.number().min(0).max(24).optional().describe('Hour; turns the sun'),
+    sky: part, fog: part, look: part,
+    quality: z.enum(QUALITY_LEVELS).nullable().optional(),
   }).strict() },
   select_entities: { ids, focus: z.boolean().optional().describe('Frame selection in the viewport') },
   capture_viewport: { maxSize: z.number().int().positive().max(4096).optional().describe('Maximum screenshot dimension in pixels') },
@@ -94,7 +104,7 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
     tool('create_entity', `Create a live entity with undo support. Presets: ${ENTITY_PRESETS.join(', ')}. Transforms are local, meters, Y-up, right-handed, -Z forward, XYZ Euler degrees. Null parent is root; component overrides replace keys over the preset.`, engineSchemas.create_entity, (p) => engineToolCall(invoke, 'scene.createEntity', p)),
     tool('update_entity', 'Update a live entity. Only supplied fields change. Transform merges by vector field; components merge by key, replacing entire supplied components, null deletes a key. Parent omitted preserves hierarchy; null reparents to root.', engineSchemas.update_entity, (p) => engineToolCall(invoke, 'scene.updateEntity', p)),
     tool('delete_entities', 'Delete entities AND all descendants from the live scene. Undoable.', engineSchemas.delete_entities, (p) => engineToolCall(invoke, 'scene.deleteEntities', p)),
-    tool('set_environment', 'Merge supplied scene environment fields. Colors are hex; ambientIntensity is nonnegative. Omitted fields remain unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p)),
+    tool('set_environment', 'Change the 3D look in one undoable step: mood first, then sky/fog/look fields merged over it (null removes; fields: engine_reference("look")), then timeOfDay. Colors hex. Omitted fields unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p)),
     tool('select_entities', 'Set editor selection by id; [] clears selection. Optionally focus the viewport on it.', engineSchemas.select_entities, (p) => engineToolCall(invoke, 'editor.select', p)),
     tool('capture_viewport', 'Capture the current live viewport as an image. Use after visual changes to check the result.', engineSchemas.capture_viewport, (p) => engineToolCall(invoke, 'viewport.capture', p)),
     tool('check_game_code', "Build the project's game code (behaviors/ and game.ts) right now and report syntax and import errors with file, line and column. Types are not checked. Call after editing code, before play_game.", engineSchemas.check_game_code, (p) => engineToolCall(invoke, 'game.check', p)),
@@ -110,6 +120,8 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
     ...rigTools(invoke),
     ...modelTools(invoke),
     ...bakeTools(invoke),
+    ...terrainTools(invoke),
+    ...characterTools(invoke),
     ...extra,
   ] }))
 }

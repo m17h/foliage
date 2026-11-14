@@ -13,6 +13,7 @@ import { useProjectStore } from '@/store/project'
 import { getFileIndex, parentFolder } from '../assets/file-index'
 import { isSpriteSource } from '../assets/file-types'
 import { AssetThumb } from './AssetThumb'
+import { characterParts } from './character-parts'
 
 const NONE = '\u0000none'
 
@@ -36,6 +37,14 @@ export function ImagePicker({
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
+  // A layered character's part images are folded under it (search still finds them).
+  const parts = useMemo(() => characterParts(getFileIndex(files).all.map((n) => n.path)), [files])
+  const partCount = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const rig of parts.values()) counts.set(rig, (counts.get(rig) ?? 0) + 1)
+    return counts
+  }, [parts])
+
   const all = useMemo(() => {
     const index = getFileIndex(files)
     return index.all
@@ -46,9 +55,9 @@ export function ImagePicker({
 
   const needle = query.trim().toLowerCase()
   const rows = useMemo(() => {
-    const matching = all.filter((n) => !needle || n.path.toLowerCase().includes(needle)).map((n) => n.path)
+    const matching = all.filter((n) => (needle ? n.path.toLowerCase().includes(needle) : !parts.has(n.path) || n.path === value)).map((n) => n.path)
     return allowNone && !needle ? [NONE, ...matching] : matching
-  }, [all, needle, allowNone])
+  }, [all, needle, allowNone, parts, value])
 
   const [active, setActive] = useState(() => Math.max(0, rows.indexOf(value ?? (allowNone ? NONE : ''))))
   useEffect(() => setActive(0), [needle])
@@ -124,8 +133,8 @@ export function ImagePicker({
                   <span className="truncate text-sm text-fg">{name}</span>
                   {none ? null : (
                     <span className="truncate text-xs text-fg-subtle">
-                      {isSpriteSheetPath(path) ? 'Sprite sheet' : 'Image'}
-                      {folder ? ` · ${folder}` : ''}
+                      {/.rig.json$/i.test(path) ? 'Layered character' : isSpriteSheetPath(path) ? 'Sprite sheet' : parts.has(path) ? 'Part of a layered character' : 'Image'}
+                      {partCount.get(path) ? ` · ${partCount.get(path)} parts (search to pick one)` : folder ? ` · ${folder}` : ''}
                     </span>
                   )}
                 </span>

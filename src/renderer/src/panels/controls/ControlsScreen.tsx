@@ -176,7 +176,7 @@ function Header() {
             // The request went to the agent composer: keep the focus there.
             onCloseAutoFocus={(event) => event.preventDefault()}
           >
-            <DropdownMenuLabel>The request opens in the agent panel for you to send</DropdownMenuLabel>
+            <DropdownMenuLabel>The request opens in the AI panel for you to send</DropdownMenuLabel>
             {AI_REQUESTS.map((request) => (
               <DropdownMenuItem key={request.label} onSelect={() => draftAgentRequest(request.text)}>
                 {request.label}

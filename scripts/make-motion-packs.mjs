@@ -24,19 +24,19 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
 const outIndex = args.indexOf('--out')
 const out = resolve(outIndex >= 0 ? args[outIndex + 1] : join(root, 'resources', 'motion-packs'))
-const sources = args.filter((a, i) => !a.startsWith('--') && i !== outIndex + 1)
+const sources = args.filter((a, i) => !a.startsWith('--') && (outIndex < 0 || i !== outIndex + 1))
 if (sources.length !== 2) {
   console.error('Usage: node scripts/make-motion-packs.mjs <UAL1 .zip or folder> <UAL2 .zip or folder> [--out <dir>]')
   process.exit(1)
 }
 
 const PACKS = [
-  { id: 'quaternius-ual1', name: 'Universal Animation Library (Quaternius)', homepage: 'https://quaternius.itch.io/universal-animation-library' },
-  { id: 'quaternius-ual2', name: 'Universal Animation Library 2 (Quaternius)', homepage: 'https://quaternius.com/packs/universalanimationlibrary2.html' },
+  { id: 'quaternius-ual1', name: 'Universal Animation Library', author: 'Quaternius', authorUrl: 'https://quaternius.com', homepage: 'https://quaternius.itch.io/universal-animation-library' },
+  { id: 'quaternius-ual2', name: 'Universal Animation Library 2', author: 'Quaternius', authorUrl: 'https://quaternius.com', homepage: 'https://quaternius.com/packs/universalanimationlibrary2.html' },
 ]
 
 // The engine's own glTF reader and writer are TypeScript: bundle a tiny entry with esbuild.
-const work = mkdtempSync(join(tmpdir(), 'age-motion-packs-'))
+const work = mkdtempSync(join(tmpdir(), 'foliage-motion-packs-'))
 try {
   const entry = join(work, 'entry.mjs')
   await build({
@@ -97,14 +97,14 @@ try {
       const motion = GltfMotionSource.fromBytes(bytes)
       if (!motion.clips.length) continue
       const clips = motion.clips.map((h) => compactClip(motion.clip(h.index), motion.rig))
-      const glb = writeMotionGlb({ rig: motion.rig, clips, extras: { agePack: pack.id } })
+      const glb = writeMotionGlb({ rig: motion.rig, clips, extras: { foliagePack: pack.id } })
       await writeFile(join(stripped, f.name), glb)
       before += bytes.byteLength
       after += glb.byteLength
     }
     await writeFile(join(stripped, 'License.txt'), licenseText)
     if (await store.info(pack.id)) await store.remove(pack.id)
-    const info = await store.install(stripped, { id: pack.id, name: pack.name, homepage: pack.homepage })
+    const info = await store.install(stripped, { id: pack.id, name: pack.name, author: pack.author, authorUrl: pack.authorUrl, homepage: pack.homepage })
     console.log(`${pack.id}: ${info.manifest.files.length} files, ${info.clips} clips, ${(before / 1048576).toFixed(1)} MB -> ${(after / 1048576).toFixed(1)} MB (${info.manifest.license})`)
   }
   let total = 0

@@ -1,5 +1,5 @@
 /**
- * Hierarchy panel: the scene tree. Virtualized rows, filter, multi-selection
+ * Objects panel (the hierarchy): the scene tree. Virtualized rows, filter, multi-selection
  * synced with the scene store, inline rename, drag and drop to reorder and
  * reparent, context menu. Delete / duplicate / undo are global shortcuts
  * owned by the shell and are deliberately not handled here.
@@ -52,13 +52,13 @@ import { sceneStore, selectPrimaryId, useSceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
 import { copyText, createEmptyParent, moveEntities, setEnabled } from './commands'
 import { useCollapsed, useExpandedStore } from './expanded-store'
-import { PresetMenuItems } from './menus'
+import { AddMenuItems, addPresetByHand } from '@/shell/AddMenu'
 import { CHEVRON, INDENT, LIST_PAD_TOP, ROW_HEIGHT, ROW_PAD, TreeRow } from './TreeRow'
 import type { RowHandlers } from './TreeRow'
 import { ancestorsOf, flattenTree, getTreeIndex, isWithin, topLevelInOrder } from './tree-model'
 import type { TreeIndex, TreeRow as TreeRowModel } from './tree-model'
 
-const DRAG_MIME = 'application/x-age-entities'
+const DRAG_MIME = 'application/x-foliage-entities'
 /** Room below the last row, so there is always somewhere to drop at the root. */
 const LIST_PAD_BOTTOM = 24
 /** Height of the before/after drop zones at the top and bottom of a row. */
@@ -430,7 +430,7 @@ export function HierarchyPanel() {
         dragIds.current = ids
         event.dataTransfer.effectAllowed = 'move'
         event.dataTransfer.setData(DRAG_MIME, JSON.stringify(ids))
-        const label = ids.length === 1 ? (idx.byId.get(ids[0]!)?.name ?? '1 entity') : `${ids.length} entities`
+        const label = ids.length === 1 ? (idx.byId.get(ids[0]!)?.name ?? '1 object') : `${ids.length} objects`
         event.dataTransfer.setDragImage(makeDragGhost(label), -10, -6)
         setDraggingIds(new Set(ids))
       },
@@ -530,10 +530,10 @@ export function HierarchyPanel() {
 
   // --- render -------------------------------------------------------------------
 
-  const addAtRoot = (preset: EntityPreset) => sceneStore.getState().createFromPreset(preset, { parent: null })
+  const addAtRoot = (preset: EntityPreset) => addPresetByHand(preset, { parent: null })
   const addChild = (preset: EntityPreset) => {
     const parent = selectPrimaryId(sceneStore.getState())
-    const id = sceneStore.getState().createFromPreset(preset, { parent })
+    const id = addPresetByHand(preset, { parent })
     if (id && parent) setExpanded([parent], true)
   }
 
@@ -543,23 +543,23 @@ export function HierarchyPanel() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-48">
-        <PresetMenuItems menu="dropdown" onPick={addAtRoot} />
+        <AddMenuItems menu="dropdown" onPreset={addAtRoot} />
       </DropdownMenuContent>
     </DropdownMenu>
   )
 
   const header = (
     <PanelHeader
-      title={sceneName ?? 'Hierarchy'}
+      title={sceneName ?? 'Objects'}
       icon={ListTree}
       count={entities ? entities.length : undefined}
       actions={
         entities ? (
           <>
-            {addMenu(<IconButton label="Add entity" icon={Plus} />)}
+            {addMenu(<IconButton label="Add object" icon={Plus} />)}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <IconButton label="Hierarchy options" icon={Ellipsis} />
+                <IconButton label="Objects options" icon={Ellipsis} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem icon={ChevronsUpDown} disabled={!!query} onSelect={() => setExpanded(allParents, true)}>
@@ -578,7 +578,7 @@ export function HierarchyPanel() {
 
   if (!project || !entities) {
     return (
-      <Panel aria-label="Hierarchy">
+      <Panel aria-label="Objects">
         {header}
         <EmptyState
           icon={FolderOpen}
@@ -593,7 +593,7 @@ export function HierarchyPanel() {
   const primaryEntity = primary && index ? index.byId.get(primary) : undefined
 
   return (
-    <Panel aria-label="Hierarchy">
+    <Panel aria-label="Objects">
       {header}
       <PanelToolbar className="px-2">
         <SearchInput
@@ -601,7 +601,7 @@ export function HierarchyPanel() {
           value={query}
           onValueChange={setQuery}
           placeholder="Filter by name"
-          aria-label="Filter hierarchy"
+          aria-label="Filter objects"
           className="flex-1"
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'Enter') {
@@ -617,10 +617,10 @@ export function HierarchyPanel() {
         <EmptyState
           icon={Shapes}
           title="This scene is empty"
-          description="Add an entity, or ask the agent to build something."
+          description="Add an object, or ask the AI to build something."
           action={addMenu(
             <Button size="sm" variant="secondary" icon={Plus}>
-              Add entity
+              Add object
             </Button>,
           )}
         />
@@ -634,7 +634,7 @@ export function HierarchyPanel() {
             <div
               ref={scrollRef}
               role="tree"
-              aria-label="Scene hierarchy"
+              aria-label="Objects in this scene"
               aria-multiselectable
               aria-activedescendant={primary && selectedSet.has(primary) ? `hierarchy-row-${primary}` : undefined}
               tabIndex={0}
@@ -662,7 +662,7 @@ export function HierarchyPanel() {
                 <EmptyState
                   icon={SearchX}
                   title="No matches"
-                  description={`No entity name contains “${query.trim()}”.`}
+                  description={`No object name contains “${query.trim()}”.`}
                   action={
                     <Button size="sm" variant="ghost" onClick={() => setQuery('')}>
                       Clear filter
@@ -714,13 +714,13 @@ export function HierarchyPanel() {
                   Duplicate
                 </ContextMenuItem>
                 <ContextMenuItem icon={Trash} shortcut="Delete" danger onSelect={() => sceneStore.getState().deleteSelection()}>
-                  {selection.length > 1 ? `Delete ${selection.length} entities` : 'Delete'}
+                  {selection.length > 1 ? `Delete ${selection.length} objects` : 'Delete'}
                 </ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuSub>
                   <ContextMenuSubTrigger icon={Plus}>Add child</ContextMenuSubTrigger>
                   <ContextMenuSubContent className="min-w-48">
-                    <PresetMenuItems menu="context" onPick={addChild} />
+                    <AddMenuItems menu="context" onPreset={addChild} presetsOnly />
                   </ContextMenuSubContent>
                 </ContextMenuSub>
                 <ContextMenuItem icon={Group} onSelect={() => createEmptyParent(sceneStore.getState().selection)}>
@@ -736,12 +736,12 @@ export function HierarchyPanel() {
                 >
                   {primaryEntity?.enabled === false ? 'Enable' : 'Disable'}
                 </ContextMenuItem>
-                <ContextMenuItem icon={Copy} onSelect={() => void copyText(contextEntity.id, 'entity ID')}>
+                <ContextMenuItem icon={Copy} onSelect={() => void copyText(contextEntity.id, 'object ID')}>
                   Copy ID
                 </ContextMenuItem>
               </>
             ) : (
-              <PresetMenuItems menu="context" onPick={addAtRoot} />
+              <AddMenuItems menu="context" onPreset={addAtRoot} />
             )}
           </ContextMenuContent>
         </ContextMenu>

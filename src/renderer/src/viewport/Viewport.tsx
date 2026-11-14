@@ -21,6 +21,9 @@ import { isFileManagerDrag } from '@/panels/assets/import'
 import { canRun, getCommand, runCommand, shortcutOf, type CommandId } from '@/shell/commands'
 import { ViewportEngine } from './engine/ViewportEngine'
 import { registerViewportHandle } from './handle'
+import { CharacterTryOverlay } from './CharacterTryOverlay'
+import { TerrainOverlay } from '@/terrain/TerrainOverlay'
+import { NewTerrainDialog } from '@/terrain/NewTerrainDialog'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 
 const MENU: Array<{ id: CommandId; icon?: typeof Copy; danger?: boolean } | 'separator'> = [
@@ -69,11 +72,11 @@ export function Viewport() {
     const engine = new ViewportEngine(container)
     const unregister = registerViewportHandle(engine)
     // For scripted checks (scripts/shot.mjs): positions, render counts, benchmarks.
-    const debug = window as unknown as { __ageViewport?: ViewportEngine }
-    if (DEV_HOOKS) debug.__ageViewport = engine
+    const debug = window as unknown as { __foliageViewport?: ViewportEngine }
+    if (DEV_HOOKS) debug.__foliageViewport = engine
     return () => {
       unregister()
-      if (debug.__ageViewport === engine) delete debug.__ageViewport
+      if (debug.__foliageViewport === engine) delete debug.__foliageViewport
       engine.dispose()
     }
   }, [])
@@ -109,6 +112,9 @@ export function Viewport() {
               Drop to import into <span className="font-medium text-fg">assets</span> and add to your world
             </div>
           </div>
+          <CharacterTryOverlay />
+          <TerrainOverlay />
+          <NewTerrainDialog />
         </div>
       </ContextMenuTrigger>
       <ViewportMenu />

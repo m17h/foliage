@@ -15,8 +15,10 @@ import {
   PerspectiveCamera,
   Quaternion,
   Vector3,
+  type Box3,
   type BufferGeometry,
   type Light,
+  type WebGLRenderer,
 } from 'three'
 import { resolveParams } from '@shared/behavior'
 import type { ErrorOrigin, GameSnapshot, SnapshotEntity } from '@shared/play'
@@ -44,9 +46,11 @@ import { swapOwner, type ErrorReporter, type Owner } from './scope'
 import { SpriteImpl } from './sprite'
 import { ModelImpl } from './model'
 import { fitPoint, type ModelAssets } from './render/models'
+import type { MaterialLibrary } from './render/materials/library'
+import { TerrainImpl, type TerrainAssets } from './terrain/runtime'
 
 /** Components the engine interprets; everything else is custom data. */
-const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'model', 'light', 'camera', 'body', 'collider', BEHAVIORS_KEY])
+const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'model', 'light', 'camera', 'body', 'collider', 'terrain', BEHAVIORS_KEY])
 
 const _v = new Vector3()
 const _q = new Quaternion()
@@ -65,6 +69,12 @@ export interface WorldServices {
   sprites: SpriteAssets
   /** glTF models of model components (optional: without it, models show nothing). */
   models?: ModelAssets
+  /** Materials named by mesh components (optional: without it, meshes use their plain color). */
+  materials?: MaterialLibrary
+  /** Terrain files of terrain components (optional: without it, terrains show nothing). */
+  terrains?: TerrainAssets
+  /** Project file URLs (terrain layer images and scattered models). */
+  url?(path: string): string
   game: Game
   /** Reports an error once per call site. */
   report: ErrorReporter
@@ -132,6 +142,7 @@ export class EntityImpl implements Entity, PhysicsEntity {
   camera: PerspectiveCamera | OrthographicCamera | null = null
   sprite: SpriteImpl | null = null
   model: ModelImpl | null = null
+  terrain: TerrainImpl | null = null
   body: BodyImpl | null = null
   parentEntity: EntityImpl | null = null
   readonly childEntities: EntityImpl[] = []
@@ -179,6 +190,7 @@ export class EntityImpl implements Entity, PhysicsEntity {
       min: [box.min.x, box.min.y, box.min.z],
       max: [box.max.x, box.max.y, box.max.z],
       skinned: template.skinned,
+      ...(template.skinned ? { standing: boundsArrays(view.standingBounds()) } : {}),
       triangles: () => {
         const source = template.collisionTriangles()
         const vertices = new Float32Array(source.vertices.length)
@@ -379,6 +391,8 @@ export class SceneWorld {
   private readonly spriteEntities = new Set<EntityImpl>()
   /** Entities with a model component. */
   private readonly modelEntities = new Set<EntityImpl>()
+  /** Entities with a terrain component. */
+  readonly terrainEntities = new Set<EntityImpl>()
 
   constructor(readonly services: WorldServices) {
     this.root.name = 'Entities'
@@ -403,15 +417,19 @@ export class SceneWorld {
   preload(doc: SceneDoc): Promise<void> {
     const paths = new Set<string>()
     const models = new Set<string>()
+    const terrainFiles = new Set<string>()
     for (const entity of doc.entities) {
       const image = entity.components.sprite?.image
       if (image) paths.add(image)
       const file = entity.components.model?.file
       if (file) models.add(file)
+      const terrain = entity.components.terrain?.file
+      if (terrain) terrainFiles.add(terrain)
     }
     const sprites = this.services.sprites.whenSettled(paths)
     const loaded = this.services.models && models.size ? this.services.models.whenSettled(models) : Promise.resolve()
-    return Promise.all([sprites, loaded]).then(() => undefined)
+    const terrains = this.services.terrains && terrainFiles.size ? this.services.terrains.whenSettled(terrainFiles) : Promise.resolve()
+    return Promise.all([sprites, loaded, terrains]).then(() => undefined)
   }
 
   /** Creates entities (flat list with `parent` ids; unknown parents attach under `parentOverride` or the root). */
@@ -446,6 +464,10 @@ export class SceneWorld {
     for (const entity of created) {
       const components = entity.components as Components
       entity.body = this.services.physics.attach(entity, components.body, components.collider)
+      if (entity.terrain) {
+        entity.terrain.start()
+        entity.body ??= entity.terrain.body
+      }
     }
 
     const instances: BehaviorInstance[] = []
@@ -466,7 +488,8 @@ export class SceneWorld {
 
     const c = components as Components
     if (c.mesh) {
-      const material = new MeshStandardMaterial()
+      // A named material is shared (MaterialLibrary); otherwise the mesh has its own plain one.
+      const material = c.mesh.material && this.services.materials ? this.services.materials.get(c.mesh.material, c.mesh.shape === 'plane') : new MeshStandardMaterial()
       const mesh = new Mesh(this.services.primitives.get(c.mesh.shape), material)
       mesh.userData.entityId = entity.id
       applyMeshComponent(mesh, material, c.mesh)
@@ -501,10 +524,22 @@ export class SceneWorld {
           if (entity.body && !entity.destroyed) this.services.physics.refitCollider(entity.body)
         },
         warn: (message) => this.services.warn(message, { entityId: entity.id, entityName: entity.name }),
+        entity,
       }, entity.id)
       object.add(model.view.object)
       entity.model = model
       this.modelEntities.add(entity)
+    }
+    if (c.terrain && this.services.terrains) {
+      entity.terrain = new TerrainImpl(entity, c.terrain, {
+        assets: this.services.terrains,
+        physics: this.services.physics,
+        models: this.services.models,
+        url: (path) => this.services.url?.(path) ?? path,
+        warn: (message) => this.services.warn(message, { entityId: entity.id, entityName: entity.name }),
+      })
+      object.add(entity.terrain.object)
+      this.terrainEntities.add(entity)
     }
     if (c.camera) {
       entity.camera = createCamera(c.camera)
@@ -647,6 +682,27 @@ export class SceneWorld {
       const view = entity.sprite!.view
       if (view.component.billboard !== 'none' && entity.active) view.faceCamera(camera)
     }
+  }
+
+  /** Terrains pick their level of detail and scattered things for the camera; `time` (seconds) animates wind and water. */
+  prepareTerrains(camera: PerspectiveCamera | OrthographicCamera, renderer: WebGLRenderer | null, time: number): void {
+    for (const entity of this.terrainEntities) if (entity.active) entity.terrain!.prepare(camera, renderer, time)
+  }
+
+  /** A project file changed: terrains reload layer materials, images and models made from it. */
+  terrainFileChanged(path: string): void {
+    for (const entity of this.terrainEntities) entity.terrain!.view.reloadFile(path)
+  }
+
+  /** Rebuilds terrain colliders after terrain tiles reloaded. */
+  flushTerrainPhysics(): void {
+    for (const entity of this.terrainEntities) entity.terrain!.flushPhysics()
+  }
+
+  /** The first terrain of the scene (game.terrain). */
+  firstTerrain(): TerrainImpl | null {
+    for (const entity of this.terrainEntities) if (entity.active) return entity.terrain
+    return null
   }
 
   /** Delivers a physics step's collision and trigger events to both entities' behaviors. */
@@ -822,7 +878,7 @@ export class SceneWorld {
       if (index >= 0) parent.childEntities.splice(index, 1)
     }
     entity.object3D.removeFromParent()
-    entity.mesh?.material.dispose()
+    if (entity.mesh && !entity.mesh.material.userData.sharedMaterial) entity.mesh.material.dispose()
     if (entity.sprite) {
       entity.sprite.dispose()
       this.spriteEntities.delete(entity)
@@ -830,6 +886,10 @@ export class SceneWorld {
     if (entity.model) {
       entity.model.dispose()
       this.modelEntities.delete(entity)
+    }
+    if (entity.terrain) {
+      entity.terrain.dispose()
+      this.terrainEntities.delete(entity)
     }
     entity.light?.dispose()
     for (const tag of entity.tags) this.tagIndex.get(tag)?.delete(entity)
@@ -920,10 +980,16 @@ export class SceneWorld {
         const v = entity.body.velocity
         item.velocity = [round(v.x), round(v.y), round(v.z)]
       }
+      const animator = entity.model?.animatorIfAny
+      if (animator) item.animator = { state: animator.state, action: animator.action, clips: animator.weights().map((w) => `${w.clip} ${w.weight}${w.layer === 'base' ? '' : ` (${w.layer})`}`) }
       entities.push(item)
     }
     return { scene, time: round(time, 3), frame, paused, entities, truncated: count > entities.length }
   }
+}
+
+function boundsArrays(box: Box3): { min: [number, number, number]; max: [number, number, number] } {
+  return { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] }
 }
 
 function createCamera(component: CameraComponent): PerspectiveCamera | OrthographicCamera {

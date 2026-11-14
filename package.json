@@ -1,6 +1,6 @@
 {
-  "name": "agentic-game-engine",
-  "productName": "Agentic Game Engine",
+  "name": "foliage",
+  "productName": "Foliage",
   "version": "0.1.0",
   "description": "An AI-first game engine and editor driven by coding agents.",
   "private": true,

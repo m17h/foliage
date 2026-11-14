@@ -26,6 +26,13 @@ export interface VectorFieldProps {
   unit?: string
   /** Component labels. Default X / Y / Z. */
   labels?: readonly [string, string, string]
+  /** Spoken names of the components when the labels are symbols. Default: the labels. */
+  axisNames?: readonly [string, string, string]
+  /**
+   * Components shown, e.g. [0, 1] for X and Y in a 2D scene. Hidden ones keep
+   * their value (callbacks still get the full tuple) and the lock ignores them.
+   */
+  axes?: readonly (0 | 1 | 2)[]
   /** Show a toggle that keeps proportions when one component changes (uniform scale). */
   lockable?: boolean
   /** Controlled lock state. */
@@ -80,7 +87,7 @@ export function VectorField(props: VectorFieldProps) {
     const out: Vec3Tuple = [from[0] ?? 0, from[1] ?? 0, from[2] ?? 0]
     if (isLocked) {
       const ref = out[axis]
-      for (const i of [0, 1, 2] as const) {
+      for (const i of latest.current.props.axes ?? ([0, 1, 2] as const)) {
         if (i === axis) continue
         out[i] = roundTo(ref !== 0 ? out[i] * (next / ref) : out[i] + (next - ref), prec)
       }
@@ -124,7 +131,7 @@ export function VectorField(props: VectorFieldProps) {
 
   return (
     <div className={cn('flex min-w-0 flex-1 items-center gap-1', className)}>
-      {([0, 1, 2] as const).map((axis) => {
+      {(props.axes ?? ([0, 1, 2] as const)).map((axis) => {
         const h = handlers[axis]!
         const isMixed = Array.isArray(mixed) ? !!mixed[axis] : !!mixed
         return (
@@ -134,7 +141,7 @@ export function VectorField(props: VectorFieldProps) {
             mixed={isMixed}
             label={labels[axis]}
             labelClassName={AXIS_CLASS[axis]}
-            aria-label={prefix ? `${prefix} ${labels[axis]}` : labels[axis]}
+            aria-label={prefix ? `${prefix} ${(props.axisNames ?? labels)[axis]}` : (props.axisNames ?? labels)[axis]}
             min={min}
             max={max}
             step={step}

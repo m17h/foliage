@@ -10,6 +10,7 @@
 import { CONTROLS_FILE } from '@shared/controls'
 import type { GameBootOptions, GameMode } from '@shared/play'
 import { buildRegistry } from './behaviors'
+import { BUILTIN_MODULES } from './builtin'
 import { loadControls } from './controls'
 import { GameRuntime, projectUrl } from './game'
 import { errorParts, forwardConsole, Host } from './host'
@@ -28,7 +29,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
   const query = new URLSearchParams(location.search)
   const mode: GameMode = query.get('mode') === 'inspect' ? 'inspect' : 'play'
 
-  const registry = buildRegistry(options.modules ?? [])
+  const registry = buildRegistry([...(options.modules ?? []), ...BUILTIN_MODULES])
   for (const problem of registry.problems) {
     printError(`[game] ${problem.message}`)
     host.error(problem.message, undefined, problem.behavior ? { behavior: problem.behavior } : undefined)

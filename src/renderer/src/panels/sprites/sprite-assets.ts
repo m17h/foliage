@@ -167,9 +167,9 @@ export interface ThumbStats {
   maxMs: number
 }
 
-/** Decode timings, for measuring scroll performance (`window.__ageThumbStats`). */
+/** Decode timings, for measuring scroll performance (`window.__foliageThumbStats`). */
 export const thumbStats: ThumbStats = { decoded: 0, totalMs: 0, maxMs: 0 }
-if (DEV_HOOKS && typeof window !== 'undefined') (window as unknown as { __ageThumbStats?: ThumbStats }).__ageThumbStats = thumbStats
+if (DEV_HOOKS && typeof window !== 'undefined') (window as unknown as { __foliageThumbStats?: ThumbStats }).__foliageThumbStats = thumbStats
 
 const thumbCache = new Lru<Thumbnail | Promise<Thumbnail>>(600)
 

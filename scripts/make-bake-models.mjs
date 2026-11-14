@@ -52,7 +52,7 @@ function linear(hex) {
 
 class Gltf {
   constructor() {
-    this.json = { asset: { version: '2.0', generator: 'Agentic Game Engine bake models' }, scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [] }
+    this.json = { asset: { version: '2.0', generator: 'Foliage bake models' }, scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [] }
     this.chunks = []
     this.length = 0
   }

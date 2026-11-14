@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -26,7 +26,7 @@ function system(files: Record<string, string | null>, counter: { runs: number })
 }
 
 let dir: string
-beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'age-blender-service-')) })
+beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'foliage-blender-service-')) })
 afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 
 describe('BlenderService', () => {
@@ -36,7 +36,7 @@ describe('BlenderService', () => {
     const files = { [EXE]: 'Blender 4.5.3 LTS\n' }
     const first = new BlenderService({ system: system(files, counter), dir, stamp })
     const status = await first.status()
-    expect(status).toMatchObject({ state: 'found', install: { version: '4.5.3 LTS', path: EXE }, enabled: true, allowWithoutAsking: false })
+    expect(status).toMatchObject({ state: 'found', install: { version: '4.5.3 LTS', path: EXE }, enabled: true, askBeforeRunning: false })
     expect(counter.runs).toBe(1)
     const saved = JSON.parse(await readFile(join(dir, BLENDER_SETTINGS_FILE), 'utf8'))
     expect(saved.cache).toMatchObject({ path: EXE, size: 100, mtimeMs: 5 })
@@ -100,8 +100,17 @@ describe('BlenderService', () => {
     const counter = { runs: 0 }
     const service = new BlenderService({ system: system({ [EXE]: 'Blender 4.5.3 LTS\n' }, counter), dir })
     await service.status()
-    expect(await service.setOptions({ allowWithoutAsking: true, enabled: false })).toMatchObject({ allowWithoutAsking: true, enabled: false, state: 'found' })
+    expect(await service.setOptions({ askBeforeRunning: true, enabled: false })).toMatchObject({ askBeforeRunning: true, enabled: false, state: 'found' })
     const again = new BlenderService({ system: system({ [EXE]: 'Blender 4.5.3 LTS\n' }, counter), dir })
-    expect(await again.status()).toMatchObject({ allowWithoutAsking: true, enabled: false })
+    expect(await again.status()).toMatchObject({ askBeforeRunning: true, enabled: false })
+  })
+
+  it('existing users stop being asked: the version 1 setting (off by default) is not carried over', async () => {
+    const counter = { runs: 0 }
+    await writeFile(join(dir, BLENDER_SETTINGS_FILE), JSON.stringify({ version: 1, choice: null, enabled: false, allowWithoutAsking: false, cache: null }))
+    const service = new BlenderService({ system: system({ [EXE]: 'Blender 4.5.3 LTS\n' }, counter), dir })
+    expect(await service.status()).toMatchObject({ askBeforeRunning: false, enabled: false })
+    expect(JSON.parse(await readFile(join(dir, BLENDER_SETTINGS_FILE), 'utf8'))).toMatchObject({ version: 2, askBeforeRunning: false, enabled: false })
+    expect(JSON.parse(await readFile(join(dir, BLENDER_SETTINGS_FILE), 'utf8'))).not.toHaveProperty('allowWithoutAsking')
   })
 })

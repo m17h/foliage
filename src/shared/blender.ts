@@ -4,7 +4,8 @@
  * headlessly through one engine tool, and never downloads or installs it.
  *
  * Settings are per user (never in a project): an optional installation the
- * user picked, and whether the AI may use Blender without asking.
+ * user picked, and whether the agent asks before running Blender (it doesn't
+ * by default).
  */
 import type { ProgramInstall, ProgramStatus } from './connections'
 

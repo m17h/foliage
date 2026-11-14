@@ -4,7 +4,7 @@
  * three.js, Rapier and zod, so the build needs real files on disk.
  *
  * Lookup order:
- *   1. `AGE_ENGINE_ROOT` (a folder laid out like the repository: `src/runtime`,
+ *   1. `FOLIAGE_ENGINE_ROOT` (a folder laid out like the repository: `src/runtime`,
  *      `src/shared`, `node_modules`), for tests and unusual setups.
  *   2. Packaged app: `<resources>/engine` with `runtime/`, `shared/` and
  *      `node_modules/` (see `packagedLayout`). Must be outside the asar
@@ -70,8 +70,8 @@ export function setEnginePaths(paths: EnginePaths | null): void {
 export function findEnginePaths(options: { fromDir?: string; env?: NodeJS.ProcessEnv; resourcesPath?: string } = {}): EnginePaths | null {
   if (override) return override
   const env = options.env ?? process.env
-  if (env.AGE_ENGINE_ROOT) {
-    const found = complete(repoLayout(env.AGE_ENGINE_ROOT))
+  if (env.FOLIAGE_ENGINE_ROOT) {
+    const found = complete(repoLayout(env.FOLIAGE_ENGINE_ROOT))
     if (found) return found
   }
   if (options.resourcesPath) {

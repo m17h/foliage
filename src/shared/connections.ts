@@ -168,15 +168,15 @@ export interface ProgramStatus {
   candidates: ProgramCandidate[]
   /** The agent gets the program's tools. */
   enabled: boolean
-  /** Runs don't ask first in "Edit automatically" mode ("Ask first" still asks; "Full auto" never asks). Off by default. */
-  allowWithoutAsking: boolean
+  /** "Edit automatically" asks before the first run in each conversation. Off by default: runs don't ask ("Ask first" always asks; "Full auto" never does). */
+  askBeforeRunning: boolean
   /** Epoch milliseconds of the last full check; null when never. */
   checkedAt: number | null
 }
 
 export interface ProgramOptions {
   enabled?: boolean
-  allowWithoutAsking?: boolean
+  askBeforeRunning?: boolean
 }
 
 /** The connection whose agent tools include `toolName`, if any. */

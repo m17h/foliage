@@ -11,7 +11,7 @@
  */
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Download, FolderOpen, Library, Package, Pause, Play, Search, Trash2 } from 'lucide-react'
+import { Download, ExternalLink, FolderOpen, Library, Package, Pause, Play, Search, Trash2 } from 'lucide-react'
 import { MOTION_CATEGORIES, packClipRef, preferInPlace, searchMotion, wantsRootMotion, type ClipFacts, type MotionCategory, type MotionPackInfo } from '@shared/motion'
 import type { ModelTemplate, MotionLibrary } from '@runtime/render/models'
 import { Badge, Button, ConfirmDialog, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, SearchInput, Select, Spinner, toast } from '@/components/ui'
@@ -170,7 +170,7 @@ function BrowserBody({ model, ids }: { model: string; ids: readonly string[] }) 
   return (
     <DialogContent
       title={`Animations for ${model.split('/').pop()}`}
-      description="Animations from this model’s libraries and the animation packs on this computer, previewed on this character."
+      description="Animations this model already plays and the animation packs on this computer, previewed on this character."
       size="lg"
       className="max-w-[980px]! h-[min(760px,85vh)]"
       bodyClassName="flex flex-col gap-2 px-5! pb-3!"
@@ -252,7 +252,10 @@ function BrowserBody({ model, ids }: { model: string; ids: readonly string[] }) 
   )
 }
 
-/** Animation packs on this computer: install another, remove one (packs that come with the app stay). */
+/** A pack's license in a few words ("CC0 (public domain)"). */
+const licenseLabel = (license: string) => (/^CC0\b/i.test(license) ? 'CC0 (public domain)' : license)
+
+/** Animation packs on this computer: install another, remove one (packs that come with the app stay, credited to their author). */
 function PacksMenu({ install }: { install(how: 'zip' | 'folder'): void }) {
   const packs = usePacks()
   const [removing, setRemoving] = useState<MotionPackInfo | null>(null)
@@ -265,12 +268,22 @@ function PacksMenu({ install }: { install(how: 'zip' | 'folder'): void }) {
             Animation packs
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="min-w-72">
+        <DropdownMenuContent align="start" className="min-w-72 max-w-md">
           {packs.packs.length ? <DropdownMenuLabel>On this computer</DropdownMenuLabel> : null}
           {packs.packs.map((p) =>
             p.bundled ? (
-              <DropdownMenuItem key={p.manifest.id} icon={Library} disabled>
-                {p.manifest.name} · {p.clips} · comes with the app
+              <DropdownMenuItem
+                key={p.manifest.id}
+                icon={Library}
+                disabled={!(p.manifest.authorUrl || p.manifest.homepage)}
+                title={`Comes with Foliage: ${p.clips} animations${p.manifest.author ? ` by ${p.manifest.author}` : ''}${p.manifest.license ? `, ${p.manifest.license}` : ''}. Opens ${p.manifest.authorUrl || p.manifest.homepage}`}
+                onSelect={() => window.open(p.manifest.authorUrl || p.manifest.homepage, '_blank')}
+              >
+                <span className="flex items-center gap-2">
+                  <span className="min-w-0 truncate">{p.manifest.name}{p.manifest.author ? ` · ${p.manifest.author}` : ''}</span>
+                  {p.manifest.license ? <span className="shrink-0 text-xs text-fg-subtle">{licenseLabel(p.manifest.license)}</span> : null}
+                  <ExternalLink size={12} className="ml-auto shrink-0 text-fg-subtle" />
+                </span>
               </DropdownMenuItem>
             ) : (
               <DropdownMenuItem key={p.manifest.id} icon={Trash2} danger onSelect={() => setRemoving(p)}>

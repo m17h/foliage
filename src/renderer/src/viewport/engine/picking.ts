@@ -12,6 +12,7 @@ import { alphaAt } from './alphaMask'
 import type { CameraController } from './cameraController'
 import type { HelperLayer } from './helpers'
 import type { SceneSync } from './sceneSync'
+import { isTerrainPart } from '@/terrain/terrain-views'
 
 export interface EntityHit {
   id: string
@@ -109,7 +110,8 @@ export class Picker {
     const ids = new Set<string>()
     for (const mesh of this.sync.visibleMeshes(this.meshes)) {
       const id = mesh.userData.entityId as string
-      if (ids.has(id)) continue
+      // A box drawn over the ground never grabs the terrain (a plain click on it does).
+      if (ids.has(id) || isTerrainPart(mesh)) continue
       const positions = mesh.geometry.getAttribute('position')
       const stride = Math.max(1, Math.floor(positions.count / MARQUEE_VERTEX_BUDGET))
       for (let i = 0; i < positions.count; i += stride) {

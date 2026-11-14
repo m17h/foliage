@@ -56,7 +56,7 @@ afterEach(() => files.clear())
 describe('pixel.import keeps the user’s files', () => {
   it('importing hero.png leaves hero.png and an existing hero.sprite.json byte-identical', async () => {
     const png = picture()
-    const sheet = '{ "format": "agentic.sprite", "version": 1, "image": "hero.png", "animations": {} }\n'
+    const sheet = '{ "format": "foliage.sprite", "version": 1, "image": "hero.png", "animations": {} }\n'
     files.set('art/hero.png', png)
     files.set('art/hero.sprite.json', sheet)
     const before = png.slice()

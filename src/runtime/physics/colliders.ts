@@ -15,7 +15,8 @@
  *             bodies its convex hull (the hole is filled)
  *
  * A `model` (without a mesh) is fitted from its rest-pose bounds: a capsule
- * standing in them when it has a skeleton (characters), else a box; `mesh`
+ * standing in its standing pose when it has a skeleton (characters: the idle
+ * clip's first frame, or arms down; never a T-pose's arm span), else a box; `mesh`
  * uses its exact triangles (convex hull for dynamic bodies).
  *
  * Shapes scale with the entity. Physics shapes cannot be stretched unevenly,
@@ -65,6 +66,8 @@ export interface ModelShape {
   max: [number, number, number]
   /** Has a skeleton (a character): `auto` uses a capsule. */
   skinned: boolean
+  /** Characters: bounds standing (idle pose, or arms down), which `auto` fits instead of a T-pose's. */
+  standing?: { min: [number, number, number]; max: [number, number, number] }
   /** Triangles in the entity's local space before scale (for `mesh` colliders and hulls). */
   triangles(): { vertices: Float32Array; indices: Uint32Array }
 }
@@ -255,6 +258,7 @@ export function planCollider(
 }
 
 function modelCenter(model: ModelShape): [number, number, number] {
+  if (model.skinned && model.standing) model = { ...model, ...model.standing }
   return [(model.min[0] + model.max[0]) / 2, (model.min[1] + model.max[1]) / 2, (model.min[2] + model.max[2]) / 2]
 }
 
@@ -264,11 +268,12 @@ function addOffset(offset: [number, number, number], local: [number, number, num
 
 /** `auto` for a model: a capsule standing in its bounds (characters), else its bounding box. */
 function modelAuto(model: ModelShape, s: Scale): { shape: ShapeDesc; label: Collider['shape'] } {
+  if (model.skinned && model.standing) model = { ...model, ...model.standing }
   const w = Math.max(MIN_EXTENT, model.max[0] - model.min[0])
   const h = Math.max(MIN_EXTENT, model.max[1] - model.min[1])
   const d = Math.max(MIN_EXTENT, model.max[2] - model.min[2])
   if (model.skinned) {
-    // Arms stretched sideways make the box wide: the capsule takes the mean of width and depth, at most the height.
+    // Standing bounds (arms down): the capsule takes the mean of width and depth, at most the height.
     const diameter = Math.min(h, (w + d) / 2)
     return { shape: capsule(diameter, h, s), label: 'capsule' }
   }

@@ -94,3 +94,16 @@ export function formatSize(bytes: number): string {
   }
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`
 }
+
+/** Files at the project's root that the app and the AI keep, not art or game content (shown with "Show project files"). */
+const ROOT_INTERNALS = new Set(['agents.md', 'claude.md', 'foliage.project.json', 'controls.json', 'tsconfig.json', 'package.json', 'package-lock.json'])
+
+/**
+ * Housekeeping files a player of the editor never needs to see: notes for
+ * agents, the project file, controls.json (edited on the Controls screen),
+ * TypeScript settings and anything starting with a dot. Still one step away.
+ */
+export function isProjectInternal(node: Pick<FileNode, 'name' | 'path'>): boolean {
+  if (node.name.startsWith('.')) return true
+  return !node.path.includes('/') && ROOT_INTERNALS.has(node.name.toLowerCase())
+}

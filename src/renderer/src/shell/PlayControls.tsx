@@ -21,6 +21,7 @@ function TransportButton({
   className,
   children,
   busy,
+  hidden,
 }: {
   label: string
   shortcut?: string
@@ -29,7 +30,10 @@ function TransportButton({
   className?: string
   children: ReactNode
   busy?: boolean
+  /** Not useful right now: keeps its place (so nothing moves when the game starts) but is not shown. */
+  hidden?: boolean
 }) {
+  if (hidden) return <span aria-hidden className="inline-flex size-6 shrink-0" />
   return (
     <Tooltip content={label} shortcut={shortcut}>
       <button
@@ -105,6 +109,7 @@ export function PlayControls() {
         label={paused ? 'Resume' : 'Pause'}
         shortcut={shortcutOf('play.pause')}
         disabled={!canRun('play.pause')}
+        hidden={stopped}
         onClick={togglePause}
         className={paused ? 'bg-warning-soft text-warning hover:brightness-125' : undefined}
       >
@@ -114,6 +119,7 @@ export function PlayControls() {
         label="Step one frame"
         shortcut={shortcutOf('play.step')}
         disabled={!paused}
+        hidden={!paused}
         onClick={() => usePlayStore.getState().step()}
       >
         <StepForward size={14} strokeWidth={ICON_STROKE} aria-hidden />

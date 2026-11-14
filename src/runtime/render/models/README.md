@@ -81,7 +81,7 @@ thumbnails. `visualize(frame, 'depth' | 'parts' | 'materials' | 'light')`
 and `contactSheet(rows)` make pictures; `hashBytes` checks determinism.
 
 **Determinism.** Same request, same pixels (shadows are off, nothing
-depends on time or earlier calls); `__ageModels.determinism(...)` in dev
+depends on time or earlier calls); `__foliageModels.determinism(...)` in dev
 builds renders twice with another render between and compares hashes.
 
 **Speed** (measured on the development machine, all five passes, 4x4 supersampling): ~4.6 ms per
@@ -91,7 +91,7 @@ CPU resolve. 8 directions x 12 clips x 12 frames (1,152 frames) ≈ 5.3 s.
 **Test bench.** `benchModel(baker, template, { directions, frames, height, preset, yScale, show })`
 returns contact sheets (rows = directions, columns = frames) per clip, a
 sheet of every buffer for one pose, and timings. In dev builds:
-`await __ageModels.bench('assets/hero.glb', { directions: 8, frames: 12 })`
+`await __foliageModels.bench('assets/hero.glb', { directions: 8, frames: 12 })`
 (PNG data URLs).
 
 ## Shared motion (`motion.ts`, `@shared/motion`)
@@ -132,3 +132,35 @@ sidecar, `hero.glb` → `hero.motion.json`:
   clip's first frame; Y still bobs. The entity never follows root motion.
 - The editor shows a clip's first frame; previews advance it without
   touching the document.
+
+## Character animation (`anim/`)
+
+`view.stack` (an `AnimationStack`) takes over from the single-clip mixer the
+first time it is used; `view.play()` then plays on its base layer and
+`view.rest()` / `releaseStack()` hand the bones back. The baker never uses it
+(a bake request may pass `pose` to pose its copy itself).
+
+| File | What it does |
+| --- | --- |
+| `rig.ts` | `AnimRig`: the driven bones as flat rest arrays; body-part masks (`upperBody`, `lowerBody`, `arms`, `leftArm`, `rightArm`, `head`, `spine`) from the humanoid slots through the bone mapping; unmapped bones inherit their parent's weight. |
+| `sampler.ts` | `ClipSampler`: a clip sampled into a `Pose` with three's interpolants (no allocation). |
+| `analysis.ts` | `analyzeClip`: ground speed from the planted foot (feet don't slide at it), travel direction, footsteps, take-off and touchdown of jumps, the strike of an attack. Cached per clip. |
+| `blendspace.ts` | `weights1D` (by speed), `BlendSpace2D` (direction and speed, still clips shared, nearest direction when one is missing). |
+| `stack.ts` | Layers (override / additive, mask, weight with fades, `lowerBody`), motions (a clip, or a weighted blend synchronized on the left foot's plant), crossfades with curves, one-shots that hold or return, events (`footstep`, `hit`, your own), root motion (`rootDelta`). Pose buffers and motions are reused: nothing is allocated per frame. |
+| `character.ts` | `CharacterAnimator`: intent (`move`, `grounded`, `verticalSpeed`, `crouching`, `swimming`, `jump()`, `do()`, `hit()`, `die()`) to blends and layers, with clips from `@shared/animator`'s automatic assignment and `<model>.animator.json`. |
+
+Measured on the development machine (Node, UAL clips on the 23-bone test
+character, locomotion blend + upper-body attacks + flinches, `anim/bench.test.ts`):
+about 0.03 ms per frame for 1 character, 0.15 ms for 20, 0.8 ms for 100
+(CPU; skinning is on the GPU). First use of a model's clips (retarget and
+analysis) about 75 ms once per model file.
+
+Characters (models with a skeleton) also have `template.standingBounds()`:
+the trunk (no arms, no striding legs) in the Standing clip's first frame (or
+the rest pose), plus the shoulders; `auto` colliders fit it, so a T-posed
+file gets a shoulder-wide capsule. In the editor `view.setStanding(true)`
+(characters: a character behavior or an animator file) shows the Standing
+clip's first pose instead of the rest pose when the component plays nothing.
+Gaits blend with `gaitBlend`: one gait at a time played 0.6–1.5× so its feet
+keep up, two only in a narrow band where they meet, standing below the
+slowest step.

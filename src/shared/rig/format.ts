@@ -18,11 +18,12 @@
  * still loads. `serializeRig` writes the canonical, diff-friendly form.
  */
 import { z } from 'zod'
+import { isFormat } from '../naming'
 
 export const RIG_FILE_SUFFIX = '.rig.json'
 export const RIG_ANIMS_SUFFIX = '.anims.json'
-export const RIG_FORMAT = 'agentic.rig'
-export const RIG_ANIMS_FORMAT = 'agentic.rig-animations'
+export const RIG_FORMAT = 'foliage.rig'
+export const RIG_ANIMS_FORMAT = 'foliage.rig-animations'
 export const RIG_VERSION = 1
 
 /**
@@ -714,7 +715,7 @@ export type RigParseResult = { ok: true; rig: RigDoc; warnings: string[] } | { o
 /** Reads a rig from parsed JSON. Only fails when it is not a rig at all. */
 export function readRig(raw: unknown): RigParseResult {
   if (!isObject(raw)) return { ok: false, error: 'A layered character file must be a JSON object.' }
-  if (raw.format !== undefined && raw.format !== RIG_FORMAT) return { ok: false, error: `"format" must be "${RIG_FORMAT}" (got ${JSON.stringify(raw.format)}).` }
+  if (raw.format !== undefined && !isFormat(raw.format, RIG_FORMAT)) return { ok: false, error: `"format" must be "${RIG_FORMAT}" (got ${JSON.stringify(raw.format)}).` }
   const warnings: string[] = []
   const warn: Warn = (m) => {
     if (warnings.length < 200) warnings.push(m)
@@ -824,7 +825,7 @@ export function parseRigAnims(text: string): RigAnimsParseResult {
 
 export function readRigAnims(raw: unknown): RigAnimsParseResult {
   if (!isObject(raw)) return { ok: false, error: 'An animation set file must be a JSON object.' }
-  if (raw.format !== undefined && raw.format !== RIG_ANIMS_FORMAT) return { ok: false, error: `"format" must be "${RIG_ANIMS_FORMAT}" (got ${JSON.stringify(raw.format)}).` }
+  if (raw.format !== undefined && !isFormat(raw.format, RIG_ANIMS_FORMAT)) return { ok: false, error: `"format" must be "${RIG_ANIMS_FORMAT}" (got ${JSON.stringify(raw.format)}).` }
   const warnings: string[] = []
   const warn: Warn = (m) => {
     if (warnings.length < 200) warnings.push(m)

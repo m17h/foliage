@@ -37,11 +37,14 @@ import {
 } from 'three'
 import type { Entity, LightComponent, LightKind, MeshComponent, MeshShape, ModelComponent, SceneDoc, SpriteComponent } from '@shared/scene'
 import { ModelAssets, ModelView, type ModelAssetIO } from '@runtime/render/models'
+import { KIND_BEHAVIOR } from '@shared/animator/rpc'
 import { SpriteAssets, SpriteView, type SpriteAsset, type SpriteAssetIO } from '@runtime/render/sprites'
-import type { Camera } from 'three'
+import type { Camera, WebGLRenderer } from 'three'
 import { applyLightComponent, applyMeshComponent, createLight, fitDirectionalShadow } from '@runtime/render/look'
 import { LAYER_HOVER, LAYER_SELECTED } from './constants'
 import { PrimitiveLibrary } from './primitives'
+import { isSharedMaterial, MaterialLibrary } from '@runtime/render/materials/library'
+import { EditorTerrains, isTerrainPart, type TerrainSource } from '@/terrain/terrain-views'
 
 export interface EntityView {
   readonly id: string
@@ -69,10 +72,24 @@ export interface SceneSyncOptions {
   modelIO?: ModelAssetIO
   /** A model of the scene finished loading, failed or reloaded. */
   onModelChange?(view: ModelView): void
+  /** A named material or one of its textures loaded or changed. */
+  onMaterialChange?(): void
+  onMaterialError?(message: string): void
+  /** A terrain loaded or changed (brush strokes, agent edits): draw again. */
+  onTerrainChange?(): void
+  /** Where terrains come from (the terrain store); without it terrains are not shown (tests). */
+  terrains?: TerrainSource
 }
 
 const _meshBox = new Box3()
 const _modelBox = new Box3()
+
+/** Entities whose model is a character (it stands in its Standing pose in the editor). */
+const CHARACTER_BEHAVIORS = Object.values(KIND_BEHAVIOR)
+function isCharacter(entity: Entity): boolean {
+  const behaviors = entity.components.behaviors
+  return !!behaviors && CHARACTER_BEHAVIORS.some((name) => name in behaviors)
+}
 const _sphere = new Sphere()
 const _v = new Vector3()
 
@@ -86,8 +103,14 @@ export class SceneSync {
   doc: SceneDoc | null = null
   /** Bumped whenever anything that affects rendering changed. */
   version = 0
+  /** Radius of everything that casts shadows (from the last `fitShadows`); big worlds get cascaded sun shadows. */
+  casterRadius = 0
 
   private readonly primitives = new PrimitiveLibrary()
+  /** Terrains of `terrain` components (see renderer/src/terrain). */
+  readonly terrains: EditorTerrains
+  /** Materials named by mesh components (built-ins, material files, images), shared with the game's code. */
+  readonly materials: MaterialLibrary
   /** Images and sprite sheets, shared by every sprite of the scene. */
   readonly spriteAssets: SpriteAssets
   /** Sprites that turn toward the camera (updated before every render). */
@@ -111,6 +134,23 @@ export class SceneSync {
     this.ownsModels = !options.models
     this.modelAssets = options.models ?? new ModelAssets({ url: options.url, io: options.modelIO })
     this.onModelChange = options.onModelChange
+    this.terrains = new EditorTerrains({
+      url: options.url,
+      models: this.modelAssets,
+      source: options.terrains ?? null,
+      onChange: () => {
+        this.version++
+        options.onTerrainChange?.()
+      },
+    })
+    this.materials = new MaterialLibrary({
+      url: options.url,
+      onChange: () => {
+        this.version++
+        options.onMaterialChange?.()
+      },
+      onError: options.onMaterialError,
+    })
     this.root.name = 'Entities'
     this.ambient.layers.enableAll()
   }
@@ -190,6 +230,8 @@ export class SceneSync {
     this.applyLight(view, entity.components.light)
     this.applySprite(view, entity.components.sprite)
     this.applyModel(view, entity.components.model)
+    view.model?.setStanding(isCharacter(entity))
+    this.terrains.apply(view.id, view.group, entity.components.terrain)
     return view
   }
 
@@ -204,6 +246,8 @@ export class SceneSync {
       if (prev.components.light !== entity.components.light) this.applyLight(view, entity.components.light)
       if (prev.components.sprite !== entity.components.sprite) this.applySprite(view, entity.components.sprite)
       if (prev.components.model !== entity.components.model) this.applyModel(view, entity.components.model)
+      view.model?.setStanding(isCharacter(entity))
+      if (prev.components.terrain !== entity.components.terrain) this.terrains.apply(view.id, view.group, entity.components.terrain)
     }
   }
 
@@ -224,22 +268,31 @@ export class SceneSync {
     if (!mesh) {
       if (view.mesh) {
         view.mesh.removeFromParent()
-        view.mesh.material.dispose()
+        if (!isSharedMaterial(view.mesh.material)) view.mesh.material.dispose()
         view.mesh = null
         view.meshShape = null
       }
       return
     }
+    // A named material is shared (MaterialLibrary); otherwise the mesh has its own plain one.
+    const wanted = mesh.material ? this.materials.get(mesh.material, mesh.shape === 'plane') : null
     if (!view.mesh) {
-      const material = new MeshStandardMaterial()
+      const material = wanted ?? new MeshStandardMaterial()
       const object = new Mesh(this.primitives.get(mesh.shape), material)
       object.userData.entityId = view.id
       view.group.add(object)
       view.mesh = object
       view.meshShape = mesh.shape
-    } else if (view.meshShape !== mesh.shape) {
-      view.mesh.geometry = this.primitives.get(mesh.shape)
-      view.meshShape = mesh.shape
+    } else {
+      if (view.meshShape !== mesh.shape) {
+        view.mesh.geometry = this.primitives.get(mesh.shape)
+        view.meshShape = mesh.shape
+      }
+      const current = view.mesh.material
+      if (wanted && current !== wanted) {
+        if (!isSharedMaterial(current)) current.dispose()
+        view.mesh.material = wanted
+      } else if (!wanted && isSharedMaterial(current)) view.mesh.material = new MeshStandardMaterial()
     }
     // Shared with the game runtime so both look the same.
     applyMeshComponent(view.mesh, view.mesh.material, mesh)
@@ -343,6 +396,11 @@ export class SceneSync {
     this.version++
   }
 
+  /** Terrains choose their detail for the camera; call right before rendering. */
+  prepareTerrains(camera: Camera, renderer: WebGLRenderer): void {
+    if (this.terrains.size) this.terrains.prepare(camera, renderer)
+  }
+
   hasBillboards(): boolean {
     return this.billboards.size > 0
   }
@@ -362,13 +420,14 @@ export class SceneSync {
 
   private destroyView(view: EntityView): void {
     view.group.removeFromParent()
-    if (view.mesh) view.mesh.material.dispose()
+    if (view.mesh && !isSharedMaterial(view.mesh.material)) view.mesh.material.dispose()
     view.light?.dispose()
     if (view.sprite) {
       this.billboards.delete(view.sprite)
       view.sprite.dispose()
     }
     view.model?.dispose()
+    this.terrains.remove(view.id)
   }
 
   // --- queries --------------------------------------------------------------
@@ -441,6 +500,8 @@ export class SceneSync {
       }
       const mesh = object as Mesh
       if (!mesh.isMesh || mesh.userData.modelMesh) return
+      // A terrain counts by its ground (its water reaches far beyond, scattered things are instanced).
+      if (isTerrainPart(mesh) && mesh.userData.entityId === undefined) return
       if (options.castersOnly && !mesh.castShadow) return
       const view = this.views.get(mesh.userData.entityId as string)
       if (options.ignoreFlat && view?.meshShape === 'plane') return
@@ -498,13 +559,13 @@ export class SceneSync {
     for (const id of this.selected) {
       const view = this.views.get(id)
       view?.group.traverse((object) => {
-        if ((object as Mesh).isMesh) object.layers.enable(LAYER_SELECTED)
+        if ((object as Mesh).isMesh && !isTerrainPart(object)) object.layers.enable(LAYER_SELECTED)
       })
     }
     if (this.hovered && !this.selected.has(this.hovered)) {
       const view = this.views.get(this.hovered)
       view?.group.traverse((object) => {
-        if ((object as Mesh).isMesh && !object.layers.isEnabled(LAYER_SELECTED)) object.layers.enable(LAYER_HOVER)
+        if ((object as Mesh).isMesh && !object.layers.isEnabled(LAYER_SELECTED) && !isTerrainPart(object)) object.layers.enable(LAYER_HOVER)
       })
     }
   }
@@ -522,6 +583,7 @@ export class SceneSync {
     const hasCasters = this.contentBounds(casters, { castersOnly: true })
     this.contentBounds(all)
     const casterSphere = hasCasters ? casters.getBoundingSphere(new Sphere()) : new Sphere(new Vector3(), 1)
+    this.casterRadius = hasCasters ? casterSphere.radius : 0
     const sceneSphere = all.isEmpty() ? casterSphere.clone() : all.getBoundingSphere(_sphere)
 
     for (const view of this.views.values()) {
@@ -535,6 +597,8 @@ export class SceneSync {
     for (const view of this.views.values()) this.destroyView(view)
     this.views.clear()
     this.primitives.dispose()
+    this.materials.dispose()
+    this.terrains.dispose()
     this.spriteAssets.dispose()
     if (this.ownsModels) this.modelAssets.dispose()
     this.doc = null

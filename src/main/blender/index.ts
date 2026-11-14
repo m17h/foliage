@@ -4,7 +4,7 @@
  * agent). Status, options and the "Choose installation…" dialog go through
  * Connections IPC (`src/main/connections/index.ts`).
  *
- * Development seam (never in a packaged app): `AGE_BLENDER_FAKE=missing`
+ * Development seam (never in a packaged app): `FOLIAGE_BLENDER_FAKE=missing`
  * makes detection see a computer without Blender.
  */
 import { app } from 'electron'
@@ -24,7 +24,7 @@ let changed: () => void = () => undefined
 
 /** Created on first use, after `userData` has its final location. */
 export function blenderService(): BlenderService {
-  const missing = DEV_SEAMS && !app.isPackaged && process.env.AGE_BLENDER_FAKE === 'missing'
+  const missing = DEV_SEAMS && !app.isPackaged && process.env.FOLIAGE_BLENDER_FAKE === 'missing'
   const system = nodeSystem()
   service ??= new BlenderService({
     system: missing ? { ...system, env: {}, isFile: async () => false, listDir: async () => [], run: async () => ({ ok: false, stdout: '', stderr: '' }) } : system,
@@ -34,7 +34,7 @@ export function blenderService(): BlenderService {
   return service
 }
 
-const deps = () => ({ service: blenderService(), projectDir: () => getCurrentProject()?.path ?? null, workRoot: join(tmpdir(), 'agentic-game-engine', 'blender') })
+const deps = () => ({ service: blenderService(), projectDir: () => getCurrentProject()?.path ?? null, workRoot: join(tmpdir(), 'foliage', 'blender') })
 
 /** Blender for Connections; `onChange` pushes the new state to the renderer. */
 export function blenderProgram(onChange: () => void): ProgramAdapter {

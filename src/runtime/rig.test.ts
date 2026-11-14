@@ -28,7 +28,7 @@ const io: SpriteAssetIO = {
 }
 
 const scene = {
-  format: 'agentic.scene',
+  format: 'foliage.scene',
   version: 1,
   name: 'Rig test',
   mode: '2d',

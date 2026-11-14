@@ -10,6 +10,7 @@ import {
   Cylinder,
   Image,
   Lightbulb,
+  MountainSnow,
   Move3d,
   Pill,
   Puzzle,
@@ -62,7 +63,7 @@ export const TONE = {
 export interface EntityVisual {
   icon: LucideIcon
   tone: string
-  /** Short type label, e.g. "Box mesh", "Point light". */
+  /** Short type label, e.g. "Box shape", "Point light". */
   label: string
 }
 
@@ -94,17 +95,18 @@ export function componentsVisual(components: Components): EntityVisual {
   if (light) return { icon: LIGHT_ICONS[light.kind] ?? Lightbulb, tone: TONE.light, label: LIGHT_LABEL[light.kind] ?? 'Light' }
   if (sprite) return { icon: SPRITE_ICON, tone: TONE.sprite, label: sprite.image ? 'Sprite' : 'Sprite (no image)' }
   if (model) return { icon: MODEL_ICON, tone: TONE.model, label: model.file ? '3D model' : '3D model (no file)' }
-  if (mesh) return { icon: MESH_ICONS[mesh.shape] ?? Box, tone: TONE.mesh, label: `${MESH_LABEL[mesh.shape] ?? 'Mesh'} mesh` }
+  if (mesh) return { icon: MESH_ICONS[mesh.shape] ?? Box, tone: TONE.mesh, label: `${MESH_LABEL[mesh.shape] ?? 'Simple'} shape` }
+  if ((components as Record<string, unknown>).terrain) return { icon: MountainSnow, tone: TONE.mesh, label: 'Terrain' }
   const custom = Object.keys(components).some((key) => !(BUILTIN_COMPONENT_KEYS as readonly string[]).includes(key))
-  if (custom) return { icon: CUSTOM_ICON, tone: TONE.custom, label: 'Entity' }
-  return { icon: EMPTY_ICON, tone: TONE.empty, label: 'Empty' }
+  if (custom) return { icon: CUSTOM_ICON, tone: TONE.custom, label: 'Object' }
+  return { icon: EMPTY_ICON, tone: TONE.empty, label: 'Empty object' }
 }
 
 /** Entity presets grouped the way the Add menus show them. */
 export const PRESET_GROUPS: ReadonlyArray<{ label: string | null; items: ReadonlyArray<{ preset: EntityPreset; icon: LucideIcon; tone: string }> }> = [
   { label: null, items: [{ preset: 'empty', icon: EMPTY_ICON, tone: TONE.empty }] },
   {
-    label: 'Meshes',
+    label: 'Shapes',
     items: (['box', 'sphere', 'plane', 'cylinder', 'cone', 'capsule', 'torus'] as const).map((shape) => ({
       preset: shape,
       icon: MESH_ICONS[shape],

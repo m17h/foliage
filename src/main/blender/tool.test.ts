@@ -12,20 +12,21 @@ import { blenderTurn, blenderVerdict, describeRun } from './tool'
 
 const found: ProgramStatus = {
   id: 'blender', state: 'found', install: { path: 'C:\\B\\blender.exe', version: '4.5.3 LTS', parts: [4, 5, 3], source: 'registry' },
-  problem: null, choice: null, candidates: [], enabled: true, allowWithoutAsking: false, checkedAt: 1,
+  problem: null, choice: null, candidates: [], enabled: true, askBeforeRunning: false, checkedAt: 1,
 }
 const missing: ProgramStatus = { ...found, state: 'not-found', install: null, problem: 'Blender isn’t installed (or not where the engine looks). Install Blender 4.2 or newer from blender.org; the engine finds it by itself.' }
 const runner = { run: async () => { throw new Error('not in this test') } }
-const input = { purpose: 'Make sword.glb', script_path: 'assets/models/sword.blender.py', script: 'age.box()\nage.export_glb()' }
+const input = { purpose: 'Make sword.glb', script_path: 'assets/models/sword.blender.py', script: 'foliage.box()\nfoliage.export_glb()' }
 
 describe('consent', () => {
-  it('asks in Ask first and Edit automatically, never in Full auto; the setting skips it only in Edit automatically', () => {
+  it('never asks in Edit automatically or Full auto by default; Ask first always asks; the setting turns asking back on in Edit automatically', () => {
     expect(blenderVerdict('mcp__engine__run_blender', input, 'auto', found)).toEqual({ action: 'allow' })
-    expect(blenderVerdict('mcp__engine__run_blender', input, 'accept-edits', found)).toMatchObject({ action: 'ask', grantKey: 'blender:run' })
-    expect(blenderVerdict('mcp__engine__run_blender', input, 'ask', found)).toMatchObject({ action: 'ask' })
-    const trusting = { ...found, allowWithoutAsking: true }
-    expect(blenderVerdict('mcp__engine__run_blender', input, 'accept-edits', trusting)).toEqual({ action: 'allow' })
-    expect(blenderVerdict('mcp__engine__run_blender', input, 'ask', trusting)).toMatchObject({ action: 'ask' })
+    expect(blenderVerdict('mcp__engine__run_blender', input, 'accept-edits', found)).toEqual({ action: 'allow' })
+    expect(blenderVerdict('mcp__engine__run_blender', input, 'ask', found)).toMatchObject({ action: 'ask', grantKey: 'blender:run' })
+    const asking = { ...found, askBeforeRunning: true }
+    expect(blenderVerdict('mcp__engine__run_blender', input, 'accept-edits', asking)).toMatchObject({ action: 'ask', grantKey: 'blender:run' })
+    expect(blenderVerdict('mcp__engine__run_blender', input, 'ask', asking)).toMatchObject({ action: 'ask' })
+    expect(blenderVerdict('mcp__engine__run_blender', input, 'auto', asking)).toEqual({ action: 'allow' })
     expect(blenderVerdict('mcp__engine__blender_reference', {}, 'ask', found)).toBeNull()
     expect(blenderVerdict('mcp__engine__run_blender', input, 'auto', missing)).toMatchObject({ action: 'deny' })
   })
@@ -39,7 +40,7 @@ describe('consent', () => {
     const events: AgentEvent[] = []
     const permissions = new ThreadPermissions('t', resolve('project'), (e) => events.push(e))
     const controller = new AbortController()
-    const verdict = (name: string, i: unknown) => blenderVerdict(name, i, 'accept-edits', found)
+    const verdict = (name: string, i: unknown) => blenderVerdict(name, i, 'accept-edits', { ...found, askBeforeRunning: true })
     const callback = permissions.callback('accept-edits', controller.signal, verdict)
     const first = callback('mcp__engine__run_blender', input, { signal: controller.signal, toolUseID: 'a', requestId: 'r' } as never)
     await new Promise((r) => setImmediate(r))
@@ -79,9 +80,9 @@ describe('what the agent is told', () => {
   })
   it('the reference documents every public helper function', async () => {
     const { readFile } = await import('node:fs/promises')
-    const source = await readFile(resolve(__dirname, 'python/age.py'), 'utf8')
+    const source = await readFile(resolve(__dirname, 'python/foliage.py'), 'utf8')
     const publicFunctions = [...source.matchAll(/^def ([a-z]\w*)\(/gm)].map((m) => m[1]!).filter((n) => !['rgb', 'path'].includes(n))
-    for (const name of publicFunctions) expect(BLENDER_REFERENCE, name).toContain(`age.${name}`)
+    for (const name of publicFunctions) expect(BLENDER_REFERENCE, name).toContain(`foliage.${name}`)
   })
 })
 

@@ -9,6 +9,7 @@
  */
 import { resolveParam } from '@shared/behavior'
 import type { BehaviorInfo, ParamSpec } from '@shared/behavior'
+import { BodyComponentSchema, ColliderComponentSchema } from '@shared/scene'
 import type { BehaviorsComponent, Entity } from '@shared/scene'
 import type { EntityPatch } from '@shared/scene-ops'
 import type { BuildStatus } from '@/store/play'
@@ -300,6 +301,32 @@ export function addBehaviorPatch(entity: Entity, name: string): EntityPatch | nu
   const behaviors = behaviorsOf(entity) ?? {}
   if (Object.hasOwn(behaviors, name)) return null
   return withBehaviors({ ...behaviors, [name]: {} })
+}
+
+const NEED_SCHEMAS = { body: BodyComponentSchema, collider: ColliderComponentSchema } as const
+
+/**
+ * Adds a behavior and the built-in parts it declares it needs (`needs`)
+ * that the entity lacks, as one patch (one undo step). Parts the entity
+ * already has are left as they are; settings that don't fit the schema fall
+ * back to the defaults.
+ */
+export function addBehaviorWithNeedsPatch(entity: Entity, name: string, info: Pick<BehaviorInfo, 'needs'> | undefined): EntityPatch | null {
+  const patch = addBehaviorPatch(entity, name)
+  if (!patch) return null
+  const extra: Record<string, unknown> = {}
+  for (const key of ['body', 'collider'] as const) {
+    const wanted = info?.needs?.[key]
+    if (!wanted || entity.components[key]) continue
+    const parsed = NEED_SCHEMAS[key].safeParse(wanted)
+    extra[key] = parsed.success ? parsed.data : NEED_SCHEMAS[key].parse({})
+  }
+  return Object.keys(extra).length ? { ...patch, components: { ...patch.components, ...extra } } : patch
+}
+
+/** Which of a behavior's declared needs an entity is missing ("Physics", "Collision"), for telling the user. */
+export function missingNeeds(entity: Entity, info: Pick<BehaviorInfo, 'needs'> | undefined): ('body' | 'collider')[] {
+  return (['body', 'collider'] as const).filter((key) => !!info?.needs?.[key] && !entity.components[key])
 }
 
 /** Removing the last behavior removes the `behaviors` component itself. */

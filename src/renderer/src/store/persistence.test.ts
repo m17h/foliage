@@ -234,7 +234,7 @@ describe('persistence during project transitions', () => {
     write.mockReturnValueOnce(pending.promise)
     edit('old edit')
     await waitSave()
-    const project = { path: '/new', name: 'New', manifest: { format: 'agentic.project', version: 1, name: 'New', mainScene: 'main.scene.json' } }
+    const project = { path: '/new', name: 'New', manifest: { format: 'foliage.project', version: 1, name: 'New', mainScene: 'main.scene.json' } }
     otherInvoke.mockImplementation(async (channel) => channel === 'project:open' ? { ok: true, value: project } : [])
     const opened = projects.projectStore.getState().open('/new')
     await settle()
@@ -260,7 +260,7 @@ describe('persistence during project transitions', () => {
     const pending = deferred<unknown>()
     diskRead.mockReturnValueOnce(pending.promise)
     changed()
-    projects.projectStore.setState({ project: { path: '/new', name: 'New', manifest: { format: 'agentic.project', version: 1, name: 'New', mainScene: 'main.scene.json' } } })
+    projects.projectStore.setState({ project: { path: '/new', name: 'New', manifest: { format: 'foliage.project', version: 1, name: 'New', mainScene: 'main.scene.json' } } })
     const doc = createEmptyScene('new project')
     state().load(doc, 'main.scene.json', 'new text')
     pending.resolve(read(createEmptyScene('old response')))
@@ -272,7 +272,7 @@ describe('persistence during project transitions', () => {
 
 describe('watcher path normalization', () => {
   it('matches Windows path casing and relative aliases without changing the saved path', async () => {
-    projects.projectStore.setState({ project: { path: 'C:\\Projects\\Example', name: 'Example', manifest: { format: 'agentic.project', version: 1, name: 'Example', mainScene: 'Scenes/main.scene.json' } } })
+    projects.projectStore.setState({ project: { path: 'C:\\Projects\\Example', name: 'Example', manifest: { format: 'foliage.project', version: 1, name: 'Example', mainScene: 'Scenes/main.scene.json' } } })
     state().load(createEmptyScene(), 'Scenes/./sub/../Main.scene.json', 'original')
     event({ path: 'scenes/main.scene.json', kind: 'changed', isDirectory: false })
     await waitSave()

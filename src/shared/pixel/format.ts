@@ -20,12 +20,13 @@
  * indices shown to users and agents are these pixel values.
  */
 import { z } from 'zod'
+import { formatField } from '../naming'
 import { base64ToBytes, bytesToBase64 } from './base64'
 import { isHexColor, parseHex, toHex, type Rgba } from './color'
 import { deflate, inflate } from './zlib'
 
 export const PIXEL_FILE_SUFFIX = '.pixel.json'
-export const PIXEL_FORMAT = 'agentic.pixel'
+export const PIXEL_FORMAT = 'foliage.pixel'
 export const PIXEL_VERSION = 1
 
 export const PIXEL_LIMITS = {
@@ -265,7 +266,7 @@ const Hex = z.string().refine(isHexColor, 'must be a hex color like #3b8f86')
 const finite = z.number()
 
 const FileSchema = z.object({
-  format: z.literal(PIXEL_FORMAT).default(PIXEL_FORMAT),
+  format: formatField(PIXEL_FORMAT),
   version: z.number().int().min(1).max(PIXEL_VERSION).default(PIXEL_VERSION),
   width: z.number().int().min(1).max(PIXEL_LIMITS.maxSize),
   height: z.number().int().min(1).max(PIXEL_LIMITS.maxSize),

@@ -6,8 +6,9 @@
  */
 import { Box3, Matrix4, Quaternion, Vector3, type Object3D } from 'three'
 import type { ModelComponent } from '@shared/scene'
-import type { Entity, Model, ModelPlayOptions } from './api'
-import { ModelView, type ModelAssets } from './render/models'
+import type { AnimationBlendOptions, AnimationEvent, AnimationLayer, AnimationMask, CharacterAnimator, Entity, Model, ModelPlayOptions } from './api'
+import { CharacterAnimator as Animator, ModelView, type MaskInput, type ModelAssets } from './render/models'
+import { CharacterAnimatorApi, LayerApi, owned, unitScaleOf } from './animator'
 import { currentOwner, runAs } from './scope'
 
 export interface ModelHost {
@@ -15,6 +16,8 @@ export interface ModelHost {
   /** The model finished loading or changed file: refit an `auto` collider. */
   modelChanged(): void
   warn(message: string): void
+  /** The entity showing the model (the animator needs its facing and scale). */
+  entity?: Entity
 }
 
 interface Follower {
@@ -26,11 +29,15 @@ interface Follower {
 const _m = new Matrix4()
 const _parent = new Matrix4()
 const _box = new Box3()
+const _q = new Quaternion()
+const _s = new Vector3()
 
 export class ModelImpl implements Model {
   readonly view: ModelView
   private readonly followers: Follower[] = []
   private readonly _size = new Vector3()
+  private readonly layerApis = new Map<string, LayerApi>()
+  private animatorApi: CharacterAnimatorApi | null = null
 
   constructor(
     assets: ModelAssets,
@@ -214,7 +221,54 @@ export class ModelImpl implements Model {
     return this.view.instance
   }
 
+  // --- character animation -------------------------------------------------------------------
+
+  get animator(): CharacterAnimator {
+    if (!this.animatorApi) {
+      const entity = this.host.entity
+      if (!entity) throw new Error('model.animator needs the model to be on an entity.')
+      const animator = new Animator(this.view, { unitScale: unitScaleOf(entity, () => this.view.fit.scale) })
+      this.animatorApi = new CharacterAnimatorApi(animator, entity)
+    }
+    return this.animatorApi
+  }
+
+  /** The character animator when one was made (snapshots), else null. */
+  get animatorIfAny(): CharacterAnimatorApi | null {
+    return this.animatorApi
+  }
+
+  layer(name: string, options: { mask?: AnimationMask; mode?: 'override' | 'additive'; weight?: number } = {}): AnimationLayer {
+    if (typeof name !== 'string' || !name) throw new TypeError('model.layer(name) needs a layer name, e.g. "upper".')
+    let api = this.layerApis.get(name)
+    if (!api) {
+      const layer = this.view.stack.layer(name, { mask: options.mask as MaskInput | undefined, mode: options.mode, weight: options.weight })
+      api = new LayerApi(layer)
+      this.layerApis.set(name, api)
+    }
+    return api
+  }
+
+  blend(weights: Readonly<Record<string, number>>, options?: AnimationBlendOptions): boolean {
+    return this.layer('base').blend(weights, options)
+  }
+
+  on(event: string, fn: (event: AnimationEvent) => void): () => void {
+    if (typeof event !== 'string' || typeof fn !== 'function') throw new TypeError('model.on(event, fn) needs an event name ("footstep", "hit", "jump", "land") and a function.')
+    const off = this.view.stack.on(event, owned(fn, 'animation event'))
+    currentOwner()?.own(off)
+    return off
+  }
+
+  rootMotion(target = new Vector3()): Vector3 {
+    this.view.rootDelta(target)
+    const object = this.host.entity?.object3D
+    if (object) target.applyQuaternion(object.getWorldQuaternion(_q)).multiply(object.getWorldScale(_s))
+    return target
+  }
+
   dispose(): void {
+    this.animatorApi?.animator.dispose()
     this.followers.length = 0
     this.view.dispose()
   }

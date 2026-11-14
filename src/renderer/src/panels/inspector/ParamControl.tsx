@@ -231,7 +231,7 @@ export const ParamRow = memo(function ParamRow({
           />
         )
       case 'entity':
-        return <EntityPicker value={merged.value as string | null} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
+        return <EntityPicker value={merged.value as string | null} mixed={merged.mixed} aria-label={text} onChange={commitValue} auto={spec.auto} self={ids[ids.length - 1]} />
       case 'key':
         return <KeyField value={merged.value as string} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
       case 'action':

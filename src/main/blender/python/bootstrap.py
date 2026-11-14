@@ -5,7 +5,8 @@
 #    same script made before) and this run's own folder. They stop mistakes;
 #    they are not a sandbox (the user consents to running the script).
 # 2. Starts from an empty scene (or opens / imports the requested files).
-# 3. Runs the agent's script with the `age` helper and bpy already imported,
+# 3. Runs the agent's script with the `foliage` helper (also `age`, its name
+#    before the rename to Foliage, for scripts saved earlier) and bpy already imported,
 #    so tracebacks point at the script's own lines.
 # 4. Renders preview sheets of every exported model and records its facts.
 # 5. Writes run report JSON for the engine. Output on stdout is just logging.
@@ -139,9 +140,9 @@ try:
 except Exception:
     pass
 
-import age  # noqa: E402
+import foliage  # noqa: E402
 
-age._init(CFG, REPORT, allowed_write)
+foliage._init(CFG, REPORT, allowed_write)
 
 SCRIPT_NAME = CFG["scriptRel"]
 
@@ -152,8 +153,8 @@ def frames_for(tb, source_lines):
         if fr.filename == SCRIPT_NAME:
             code = source_lines[fr.lineno - 1].strip() if fr.lineno and 0 < fr.lineno <= len(source_lines) else (fr.line or "")
             frames.append({"file": SCRIPT_NAME, "line": fr.lineno, "func": fr.name, "code": code})
-        elif os.path.basename(fr.filename) == "age.py":
-            frames.append({"file": "age helper", "line": fr.lineno, "func": fr.name, "code": fr.line or ""})
+        elif os.path.basename(fr.filename) == "foliage.py":
+            frames.append({"file": "foliage helper", "line": fr.lineno, "func": fr.name, "code": fr.line or ""})
     return frames
 
 
@@ -185,7 +186,7 @@ except Exception as exc:  # noqa: BLE001
 lines = source.splitlines()
 if REPORT["error"] is None:
     try:
-        age._prepare_scene(CFG.get("open"), CFG.get("imports") or [])
+        foliage._prepare_scene(CFG.get("open"), CFG.get("imports") or [])
     except Exception as exc:  # noqa: BLE001
         REPORT["error"] = {"type": type(exc).__name__, "message": f"Opening the input files failed: {exc}", "line": None, "code": None, "frames": frames_for(exc.__traceback__, lines)}
 
@@ -198,9 +199,11 @@ if REPORT["error"] is None:
     scope = {
         "__name__": "__main__", "__file__": CFG["script"], "__builtins__": builtins,
         "bpy": bpy, "bmesh": bmesh, "math": math, "random": random, "mathutils": mathutils,
-        "Vector": mathutils.Vector, "Euler": mathutils.Euler, "Matrix": mathutils.Matrix, "age": age,
+        "Vector": mathutils.Vector, "Euler": mathutils.Euler, "Matrix": mathutils.Matrix, "foliage": foliage,
+        # The helper's name before the rename to Foliage: scripts saved in projects earlier still run.
+        "age": foliage,
     }
-    print("\x1eAGE-SCRIPT-START", flush=True)
+    print("\x1eFOLIAGE-SCRIPT-START", flush=True)
     REPORT["scriptStartedAt"] = time.time() * 1000
     try:
         exec(compile(source, SCRIPT_NAME, "exec"), scope)
@@ -210,7 +213,7 @@ if REPORT["error"] is None:
         REPORT["error"] = describe_error(exc, lines)
     REPORT["scriptEndedAt"] = time.time() * 1000
     sys.stdout.flush()
-    print("\x1eAGE-SCRIPT-END", flush=True)
+    print("\x1eFOLIAGE-SCRIPT-END", flush=True)
 
 write_report()
 

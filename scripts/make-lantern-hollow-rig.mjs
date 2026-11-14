@@ -279,7 +279,7 @@ const fall = [0, 1].map((i) => pose(i, {
 const starters = motionsForRig({ parts: heroParts.map((part) => ({ variants: {}, points: {}, at: [0, 0], ...part })) }, undefined, ['attack', 'hurt', 'land', 'cast', 'die'])
 
 const hero = {
-  format: 'agentic.rig',
+  format: 'foliage.rig',
   version: 1,
   name: 'Hero',
   size: [24, 24],
@@ -323,7 +323,7 @@ const warden = {
 for (const [name, rows] of Object.entries(warden)) write(name, art(rows, KW))
 
 const wardenRig = {
-  format: 'agentic.rig',
+  format: 'foliage.rig',
   version: 1,
   name: 'Warden',
   size: [32, 32],

@@ -16,15 +16,15 @@ import { disposeRun, RUN_LIMITS, type BlenderRunRequest, type BlenderRunResult }
 
 export const blenderSchema = {
   purpose: z.string().min(1).max(120).describe('What this run makes or changes, in a few words, shown to the user: "Make sword.glb", "Longer blade", "Add walk cycle".'),
-  script_path: z.string().min(1).max(300).describe('Project-relative script file. Convention: "assets/models/<name>.blender.py"; age.export_glb() then writes "assets/models/<name>.glb" next to it.'),
+  script_path: z.string().min(1).max(300).describe('Project-relative script file. Convention: "assets/models/<name>.blender.py"; foliage.export_glb() then writes "assets/models/<name>.glb" next to it.'),
   script: z.string().min(1).max(RUN_LIMITS.maxScriptBytes).optional().describe('The full Python script, saved to script_path (replacing the previous version of that script). Omit to run the saved file as it is, e.g. after editing it.'),
   open: z.string().max(300).optional().describe('Project-relative .blend file to start from instead of an empty scene.'),
-  imports: z.array(z.string().max(300)).max(RUN_LIMITS.maxImports).optional().describe('Project-relative model files (.glb, .gltf, .fbx, .obj, .stl, .ply, .usd) imported before the script runs; their objects are listed in age.inputs.'),
+  imports: z.array(z.string().max(300)).max(RUN_LIMITS.maxImports).optional().describe('Project-relative model files (.glb, .gltf, .fbx, .obj, .stl, .ply, .usd) imported before the script runs; their objects are listed in foliage.inputs.'),
   timeout_seconds: z.number().int().min(5).max(RUN_LIMITS.maxSeconds).optional().describe(`Time limit (default ${RUN_LIMITS.defaultSeconds} s). Typical runs take a few seconds.`),
   previews: z.boolean().optional().describe('Render preview images of the exported models (default true).'),
 }
 
-export const BLENDER_TOOL_DESCRIPTION = `Make 3D models with the Blender installed on this computer: runs a Blender Python script headlessly (empty scene, factory settings, no network) and returns the files written, facts per exported model (size, triangles, materials, bones, clips), warnings, printed output, a readable error with the script line, and preview images (4 sides, 4 frames per clip). Scripts get the \`age\` helper (read mcp__engine__blender_reference first): age.material / age.palette, age.box / cylinder / cone / sphere / lathe / rock, age.join, age.humanoid + age.bind + age.walk / age.idle / age.action, age.export_glb(). Conventions: meters, model faces -Y in Blender, base on z = 0. The script is saved at script_path next to its model; re-run it (edited) to replace that model's files. Writes only inside the project; never overwrites files it didn't make.`
+export const BLENDER_TOOL_DESCRIPTION = `Make 3D models with the Blender installed on this computer: runs a Blender Python script headlessly (empty scene, factory settings, no network) and returns the files written, facts per exported model (size, triangles, materials, bones, clips), warnings, printed output, a readable error with the script line, and preview images (4 sides, 4 frames per clip). Scripts get the \`foliage\` helper (read mcp__engine__blender_reference first): foliage.material / foliage.palette, foliage.box / cylinder / cone / sphere / lathe / rock, foliage.join, foliage.humanoid + foliage.bind + foliage.walk / foliage.idle / foliage.action, foliage.export_glb(). Conventions: meters, model faces -Y in Blender, base on z = 0. The script is saved at script_path next to its model; re-run it (edited) to replace that model's files. Writes only inside the project; never overwrites files it didn't make.`
 
 export function toRequest(p: z.infer<z.ZodObject<typeof blenderSchema>>): BlenderRunRequest {
   return { purpose: p.purpose, scriptPath: p.script_path, script: p.script, open: p.open || undefined, imports: p.imports, timeoutSeconds: p.timeout_seconds, previews: p.previews }
@@ -70,7 +70,7 @@ export function blenderVerdict(name: string, input: unknown, mode: AgentPermissi
   if (name !== BLENDER_TOOL) return null
   if (!status.enabled || status.state !== 'found') return { action: 'deny', reason: 'Blender is not available right now. Tell the user; they can check Settings → Connections.' }
   if (mode === 'auto') return { action: 'allow' }
-  if (mode === 'accept-edits' && status.allowWithoutAsking) return { action: 'allow' }
+  if (mode === 'accept-edits' && !status.askBeforeRunning) return { action: 'allow' }
   return { action: 'ask', notice: blenderNotice(input, status.install!), grantKey: 'blender:run' }
 }
 
@@ -116,7 +116,7 @@ export function blenderTools(runner: BlenderRunner, signal: AbortSignal | undefi
         if (result) await disposeRun(result)
       }
     }),
-    tool('blender_reference', 'The full reference for run_blender scripts: conventions, every `age` helper function, and working examples (prop, character with clips). Read it once before your first Blender script.', {},
+    tool('blender_reference', 'The full reference for run_blender scripts: conventions, every `foliage` helper function, and working examples (prop, character with clips). Read it once before your first Blender script.', {},
       async () => ({ content: [{ type: 'text' as const, text: BLENDER_REFERENCE }] })),
   ]
 }

@@ -53,8 +53,8 @@ function ContextChips() {
   const path = useSceneStore((s) => s.path)
   const selection = useSceneStore((s) => {
     if (!s.doc || !s.selection.length) return null
-    if (s.selection.length === 1) return findEntity(s.doc, s.selection[0]!)?.name ?? '1 entity'
-    return `${s.selection.length} entities`
+    if (s.selection.length === 1) return findEntity(s.doc, s.selection[0]!)?.name ?? '1 object'
+    return `${s.selection.length} objects`
   })
   const multiple = useSceneStore((s) => s.selection.length > 1)
   if (!path && !selection) return null
@@ -95,8 +95,8 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
         el.focus()
         el.setSelectionRange(el.value.length, el.value.length)
       })
-    window.addEventListener('age:focus-agent-input', focus)
-    return () => window.removeEventListener('age:focus-agent-input', focus)
+    window.addEventListener('foliage:focus-agent-input', focus)
+    return () => window.removeEventListener('foliage:focus-agent-input', focus)
   }, [])
 
   const submit = async () => {

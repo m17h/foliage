@@ -6,7 +6,7 @@ import { compareModulePaths, generateEntrySource, isBehaviorFile, pickEntryFile,
 
 const temps: string[] = []
 function project(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), 'age-entry-'))
+  const root = mkdtempSync(join(tmpdir(), 'foliage-entry-'))
   temps.push(root)
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(root, path, '..'), { recursive: true })

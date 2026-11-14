@@ -21,18 +21,18 @@ let store: PackStore | null = null
  * Packs that come with the app (read-only, listed as pre-installed):
  * `<resources>/motion-packs` in a packaged app, `resources/motion-packs` of
  * the repository in development (made by scripts/make-motion-packs.mjs).
- * Automation may point it elsewhere with AGE_BUNDLED_PACKS.
+ * Automation may point it elsewhere with FOLIAGE_BUNDLED_PACKS.
  */
 export function bundledPacksDir(): string | null {
   if (app.isPackaged) return join(process.resourcesPath, 'motion-packs')
-  if (DEV_SEAMS && !app.isPackaged && process.env.AGE_BUNDLED_PACKS !== undefined) return process.env.AGE_BUNDLED_PACKS || null
+  if (DEV_SEAMS && !app.isPackaged && process.env.FOLIAGE_BUNDLED_PACKS !== undefined) return process.env.FOLIAGE_BUNDLED_PACKS || null
   const engine = getEnginePaths()
   return engine ? join(dirname(dirname(engine.runtimeDir)), 'resources', 'motion-packs') : null
 }
 
-/** The packs folder: `<user data>/motion-packs` (automation may point it elsewhere with AGE_MOTION_PACKS), plus the bundled packs. */
+/** The packs folder: `<user data>/motion-packs` (automation may point it elsewhere with FOLIAGE_MOTION_PACKS), plus the bundled packs. */
 export function packStore(): PackStore {
-  const override = DEV_SEAMS && !app.isPackaged ? process.env.AGE_MOTION_PACKS : undefined
+  const override = DEV_SEAMS && !app.isPackaged ? process.env.FOLIAGE_MOTION_PACKS : undefined
   store ??= new PackStore(override || join(app.getPath('userData'), 'motion-packs'), bundledPacksDir())
   return store
 }

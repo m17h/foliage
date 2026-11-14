@@ -270,7 +270,7 @@ export function NewProjectDialog() {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         title="New project"
-        description="Projects are plain folders that you and your agents work in."
+        description="Projects are plain folders that you and the AI work in."
         size="lg"
         footer={
           <>

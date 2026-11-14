@@ -29,7 +29,7 @@ export function useChecks(s: Session | null): MotionCheck[] | null {
       } catch {
         result = []
       }
-      if (DEV_HOOKS) (window as unknown as { __ageCharacterChecksMs?: number }).__ageCharacterChecksMs = performance.now() - started
+      if (DEV_HOOKS) (window as unknown as { __foliageCharacterChecksMs?: number }).__foliageCharacterChecksMs = performance.now() - started
       checkCache.set(doc, result)
       setChecks(result)
     }, 450)

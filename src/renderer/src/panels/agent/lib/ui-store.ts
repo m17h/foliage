@@ -38,5 +38,5 @@ export function answerPermission(requestId: string, decision: AgentPermissionDec
 
 /** Asks the composer to take focus (same event the app shell dispatches). */
 export function focusComposer() {
-  window.dispatchEvent(new CustomEvent('age:focus-agent-input'))
+  window.dispatchEvent(new CustomEvent('foliage:focus-agent-input'))
 }

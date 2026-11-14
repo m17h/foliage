@@ -3,8 +3,8 @@
  * storage, opening the service's pages in the browser, the file dialog for
  * choosing a program's installation, and IPC.
  *
- * Development seam (never in a packaged app): `AGE_PIXELLAB_FAKE=1` runs a
- * local PixelLab fake and points everything at it; `AGE_FAKE_NO_SECURE_STORAGE=1`
+ * Development seam (never in a packaged app): `FOLIAGE_PIXELLAB_FAKE=1` runs a
+ * local PixelLab fake and points everything at it; `FOLIAGE_FAKE_NO_SECURE_STORAGE=1`
  * pretends the OS has no secure storage.
  */
 import { app, dialog, safeStorage, shell } from 'electron'
@@ -21,14 +21,14 @@ import { TokenStore, type SecretCipher } from './token-store'
 
 let pixelLabEndpoints: Promise<PixelLabEndpoints> | null = null
 function endpoints(): Promise<PixelLabEndpoints> {
-  pixelLabEndpoints ??= DEV_SEAMS && !app.isPackaged && process.env.AGE_PIXELLAB_FAKE === '1'
+  pixelLabEndpoints ??= DEV_SEAMS && !app.isPackaged && process.env.FOLIAGE_PIXELLAB_FAKE === '1'
     ? import('./fake/pixellab-fake').then(({ startFakePixelLab }) => startFakePixelLab({ tokens: ['fake-pixellab-token', 'slow-fake-pixellab-token'] })).then((fake) => loopbackEndpoints(fake.origin))
     : Promise.resolve(PIXELLAB_ENDPOINTS)
   return pixelLabEndpoints
 }
 
 function cipher(): SecretCipher {
-  if (DEV_SEAMS && !app.isPackaged && process.env.AGE_FAKE_NO_SECURE_STORAGE === '1') {
+  if (DEV_SEAMS && !app.isPackaged && process.env.FOLIAGE_FAKE_NO_SECURE_STORAGE === '1') {
     const unavailable = () => Promise.reject(new Error('unavailable'))
     return { isAsyncEncryptionAvailable: async () => false, encryptStringAsync: unavailable, decryptStringAsync: unavailable }
   }

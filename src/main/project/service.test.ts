@@ -8,6 +8,7 @@ import type { FSWatcher } from 'chokidar'
 import { createEmptyScene, serializeScene } from '@shared/scene'
 import { PROJECT_MANIFEST_FILE, PROJECT_TEMPLATES } from '@shared/project'
 import { ENGINE_GUIDE_FILE, buildEngineGuideFile } from '@shared/agent-guide'
+import { LEGACY, legacyFormat } from '@shared/naming'
 
 const mocks = vi.hoisted(() => ({ userData: '', documents: '', emit: vi.fn() }))
 vi.mock('electron', () => ({
@@ -38,11 +39,11 @@ async function project(path: string, name = 'Test') {
   await writeFile(join(path, 'main.scene.json'), sceneText)
 }
 function useRoot(path = root) {
-  setCurrentProject({ path, name: 'Test', manifest: { format: 'agentic.project', version: 1, name: 'Test', mainScene: 'main.scene.json' } })
+  setCurrentProject({ path, name: 'Test', manifest: { format: 'foliage.project', version: 1, name: 'Test', mainScene: 'main.scene.json' } })
 }
 beforeEach(async () => {
   vi.clearAllMocks()
-  workspace = await mkdtemp(join(tmpdir(), 'age-hardening-'))
+  workspace = await mkdtemp(join(tmpdir(), 'foliage-hardening-'))
   root = join(workspace, 'project')
   mocks.userData = join(workspace, 'userData')
   mocks.documents = join(workspace, 'Documents')
@@ -55,7 +56,7 @@ afterEach(async () => {
   await closeProject()
   // Only remove the uniquely allocated test workspace, never a computed project path.
   const absolute = resolve(workspace)
-  if (!absolute.startsWith(resolve(tmpdir()) + sep) || !absolute.split(sep).at(-1)?.startsWith('age-hardening-')) throw new Error('Unsafe test cleanup path')
+  if (!absolute.startsWith(resolve(tmpdir()) + sep) || !absolute.split(sep).at(-1)?.startsWith('foliage-hardening-')) throw new Error('Unsafe test cleanup path')
   await rm(absolute, { recursive: true, force: true })
 })
 
@@ -160,7 +161,7 @@ describe('create validation and recents', () => {
     await writeFile(guide, 'old reference')
     await openProject(root)
     expect(await readFile(guide, 'utf8')).toBe(buildEngineGuideFile())
-    expect((await readdir(join(root, '.agentic'))).filter((f) => f.endsWith('.tmp'))).toEqual([])
+    expect((await readdir(join(root, '.foliage'))).filter((f) => f.endsWith('.tmp'))).toEqual([])
     // Current: left alone.
     const before = (await stat(guide)).mtimeMs
     vi.mocked(rename).mockClear()
@@ -169,7 +170,36 @@ describe('create validation and recents', () => {
     expect(vi.mocked(rename).mock.calls.filter(([, to]) => String(to) === guide)).toEqual([])
     expect(await readFile(join(root, 'AGENTS.md'), 'utf8')).toBe('my own notes')
     // Not shown in the Assets panel.
-    expect((await listFiles()).map((n) => n.name)).not.toContain('.agentic')
+    expect((await listFiles()).map((n) => n.name)).not.toContain('.foliage')
+  })
+  it('opens a project made before the rename to Foliage, migrates it, and opens it again afterwards', async () => {
+    const old = join(workspace, 'old')
+    await mkdir(join(old, LEGACY.projectDataDir), { recursive: true })
+    await writeFile(join(old, LEGACY.manifestFile), JSON.stringify({ format: legacyFormat('foliage.project'), version: 1, name: 'Old Game', mainScene: 'main.scene.json', notes: 'kept' }))
+    await writeFile(join(old, LEGACY.projectDataDir, 'blender.json'), '{"version":1,"scripts":{}}')
+    await writeFile(join(old, 'main.scene.json'), sceneText.replace('"foliage.scene"', `"${legacyFormat('foliage.scene')}"`))
+    expect((await listRecent()).length).toBe(0)
+    const opened = await openProject(old)
+    expect(opened.ok && opened.value).toMatchObject({ name: 'Old Game', manifest: { format: 'foliage.project', mainScene: 'main.scene.json' } })
+    expect(JSON.parse(await readFile(join(old, PROJECT_MANIFEST_FILE), 'utf8'))).toMatchObject({ format: 'foliage.project', name: 'Old Game', notes: 'kept' })
+    expect((await readdir(old)).sort()).toEqual(['.foliage', 'foliage.project.json', 'main.scene.json'])
+    expect((await readdir(join(old, '.foliage'))).sort()).toEqual(['ENGINE_GUIDE.md', 'blender.json'])
+    // The scene keeps its old format id until it is next saved, and reads as the new one.
+    const scene = await readScene('main.scene.json')
+    expect(scene.ok && scene.doc.format).toBe('foliage.scene')
+    expect(scene.text).toContain(legacyFormat('foliage.scene'))
+    await closeProject()
+    const again = await openProject(old)
+    expect(again.ok && again.value.name).toBe('Old Game')
+    expect((await listRecent()).map((r) => ({ name: r.name, exists: r.exists }))).toEqual([{ name: 'Old Game', exists: true }])
+  })
+  it('lists recent projects still on the old names as existing', async () => {
+    const old = join(workspace, 'old')
+    await mkdir(old, { recursive: true })
+    await writeFile(join(old, LEGACY.manifestFile), JSON.stringify({ name: 'Old Game' }))
+    await mkdir(mocks.userData, { recursive: true })
+    await writeFile(join(mocks.userData, 'recent-projects.json'), JSON.stringify([{ path: old, name: 'Old Game', lastOpened: 1 }, { path: join(workspace, 'gone'), name: 'Gone', lastOpened: 0 }]))
+    expect((await listRecent()).map((r) => r.exists)).toEqual([true, false])
   })
   it('survives corrupt recents and serializes concurrent open/removal updates', async () => {
     await mkdir(mocks.userData)
@@ -190,7 +220,7 @@ describe('demo copies', () => {
   it('copies a demo into the Demos folder, never into an existing folder, and remembers the latest copy', async () => {
     expect(await findDemoCopy('ring-runner')).toBeNull()
     const first = await copyDemo('ring-runner')
-    expect(first.ok && first.value.path).toBe(join(mocks.documents, 'Agentic Projects', 'Demos', 'Ring Runner'))
+    expect(first.ok && first.value.path).toBe(join(mocks.documents, 'Foliage Projects', 'Demos', 'Ring Runner'))
     expect(first.ok && first.value.name).toBe('Ring Runner')
     expect(await findDemoCopy('ring-runner')).toEqual({ path: join(getDemosDir(), 'Ring Runner'), name: 'Ring Runner' })
     expect(await findDemoCopy('lantern-hollow')).toBeNull()
@@ -207,6 +237,13 @@ describe('demo copies', () => {
     // A copy the user deleted is not offered; the default-place copy is.
     await rm(join(getDemosDir(), 'Ring Runner 3'), { recursive: true })
     expect((await findDemoCopy('ring-runner'))?.name).toBe('Ring Runner')
+  })
+  it('still finds a demo copy made before the rename to Foliage in the old projects folder', async () => {
+    const old = join(mocks.documents, LEGACY.projectsFolder, 'Demos', 'Lantern Hollow')
+    await mkdir(old, { recursive: true })
+    await writeFile(join(old, LEGACY.manifestFile), JSON.stringify({ name: 'Lantern Hollow' }))
+    expect(await findDemoCopy('lantern-hollow')).toEqual({ path: old, name: 'Lantern Hollow' })
+    expect(await findDemoCopy('ring-runner')).toBeNull()
   })
   it('rejects unknown demos and unsafe file paths', async () => {
     expect((await copyDemo('other' as never)).ok).toBe(false)

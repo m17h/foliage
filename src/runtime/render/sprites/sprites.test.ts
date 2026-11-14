@@ -186,7 +186,7 @@ function fakeIO(files: Record<string, string | { width: number; height: number }
 }
 
 const heroSheet = JSON.stringify({
-  format: 'agentic.sprite',
+  format: 'foliage.sprite',
   version: 1,
   image: 'hero.png',
   normalMap: 'hero_n.png',

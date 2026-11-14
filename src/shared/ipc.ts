@@ -156,6 +156,11 @@ export interface IpcEventMap {
   'game:buildStarted': { projectPath: string }
   /** A build finished (successfully or not). */
   'game:built': GameBuildInfo
+  /**
+   * An app-wide shortcut pressed anywhere in the window, including inside the
+   * running game's frame, which editor key listeners never see (Mod+K: Find anything).
+   */
+  'app:shortcut': { command: 'palette' }
 }
 
 /** Renderer -> main, fire and forget (`ipcRenderer.send`). */
@@ -229,6 +234,7 @@ export const IPC_EVENT_CHANNELS = [
   'app:closeRequested',
   'game:buildStarted',
   'game:built',
+  'app:shortcut',
 ] as const satisfies readonly IpcEventChannel[]
 
 export const IPC_SEND_CHANNELS = ['engine-rpc:response', 'app:closeReady', 'app:closeWaiting', 'app:closeCancelled', 'game:running'] as const satisfies readonly IpcSendChannel[]

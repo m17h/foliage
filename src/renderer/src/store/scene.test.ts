@@ -122,7 +122,7 @@ describe('gestures', () => {
     state().beginGesture()
     state().updateGesture((d) => updateEntity(d, 'a', { name: 'drag' }))
     rename('committed')
-    expect(state().past.map((e) => e.label)).toEqual(['Edit', 'Rename entity'])
+    expect(state().past.map((e) => e.label)).toEqual(['Edit', 'Rename object'])
     state().beginGesture()
     state().updateGesture((d) => updateEntity(d, 'b', { name: 'preview' }))
     state().undo()

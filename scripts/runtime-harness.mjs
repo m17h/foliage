@@ -44,8 +44,10 @@ else await runLauncher()
 
 async function runLauncher() {
   const project = resolve(option('project', ''))
-  if (!existsSync(join(project, 'agentic.project.json'))) {
-    console.error('--project must be a project folder (with agentic.project.json).')
+  // Projects made before the rename to Foliage still have agentic.project.json until opened in the editor.
+  const manifestFile = ['foliage.project.json', 'agentic.project.json'].map((name) => join(project, name)).find((path) => existsSync(path))
+  if (!manifestFile) {
+    console.error('--project must be a project folder (with foliage.project.json).')
     process.exit(1)
   }
   const name = option('name', 'runtime-harness').replace(/[^a-z0-9_-]/gi, '_')
@@ -58,7 +60,7 @@ async function runLauncher() {
   rmSync(outDir, { recursive: true, force: true })
   mkdirSync(siteDir, { recursive: true })
 
-  const manifest = JSON.parse(readFileSync(join(project, 'agentic.project.json'), 'utf8'))
+  const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
   const behaviorsDir = join(project, 'behaviors')
   const behaviorFiles = existsSync(behaviorsDir)
     ? readdirSync(behaviorsDir, { recursive: true })
@@ -131,7 +133,7 @@ async function runLauncher() {
   const child = spawn(electron, [fileURLToPath(import.meta.url), ...args], {
     cwd: root,
     stdio: 'inherit',
-    env: { ...process.env, AGE_HARNESS_SITE: siteDir, AGE_HARNESS_PROJECT: project, AGE_HARNESS_OUT: outDir },
+    env: { ...process.env, FOLIAGE_HARNESS_SITE: siteDir, FOLIAGE_HARNESS_PROJECT: project, FOLIAGE_HARNESS_OUT: outDir },
   })
   child.on('exit', (code) => process.exit(code ?? 1))
 }
@@ -140,17 +142,17 @@ async function runLauncher() {
 
 async function runElectron() {
   const { app, BrowserWindow, net, protocol } = await import('electron')
-  const siteDir = process.env.AGE_HARNESS_SITE
-  const projectDir = process.env.AGE_HARNESS_PROJECT
-  const outDir = process.env.AGE_HARNESS_OUT
+  const siteDir = process.env.FOLIAGE_HARNESS_SITE
+  const projectDir = process.env.FOLIAGE_HARNESS_PROJECT
+  const outDir = process.env.FOLIAGE_HARNESS_OUT
   const [width, height] = option('size', '1280x720').split('x').map(Number)
   const script = JSON.parse(option('script', '[{"wait":2500},{"shot":"game"}]'))
   const consoleLines = []
 
-  protocol.registerSchemesAsPrivileged([{ scheme: 'age-test', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
+  protocol.registerSchemesAsPrivileged([{ scheme: 'foliage-test', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
   app.commandLine.appendSwitch('disable-renderer-backgrounding')
   await app.whenReady()
-  protocol.handle('age-test', (request) => {
+  protocol.handle('foliage-test', (request) => {
     const url = new URL(request.url)
     const path = decodeURIComponent(url.pathname)
     const file = path.startsWith('/project/') ? join(projectDir, path.slice('/project/'.length)) : join(siteDir, path)
@@ -171,7 +173,7 @@ async function runElectron() {
   win.webContents.on('console-message', (event) => {
     consoleLines.push(`[${event.level}] ${event.message}`)
   })
-  await win.loadURL('age-test://game/host.html')
+  await win.loadURL('foliage-test://game/host.html')
   const gameFrame = () => win.webContents.mainFrame.frames.find((f) => f.url.includes('index.html'))
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 

@@ -1,7 +1,7 @@
 /** Turning Blender's console output and Python errors into something short and readable. Pure. */
 
-export const SCRIPT_START = '\x1eAGE-SCRIPT-START'
-export const SCRIPT_END = '\x1eAGE-SCRIPT-END'
+export const SCRIPT_START = '\x1eFOLIAGE-SCRIPT-START'
+export const SCRIPT_END = '\x1eFOLIAGE-SCRIPT-END'
 
 /** Blender and exporter chatter that says nothing about the script. */
 const NOISE = [
@@ -84,14 +84,14 @@ export function formatScriptError(error: ScriptError, scriptName: string): strin
     if (error.column && error.column > 0) parts.push(`  ${' '.repeat(String(error.line ?? '').length)} | ${' '.repeat(error.column - 1)}^`)
   }
   // The script's own frames (the failing line is already shown), then the helper function it called.
-  const own = error.frames.filter((f) => f.file !== 'age helper')
+  const own = error.frames.filter((f) => f.file !== 'foliage helper')
   const lastOwn = error.frames.lastIndexOf(own[own.length - 1]!)
-  const helper = error.frames.slice(lastOwn + 1).find((f) => f.file === 'age helper')
+  const helper = error.frames.slice(lastOwn + 1).find((f) => f.file === 'foliage helper')
   const chain = own.filter((f, i) => !(i === own.length - 1 && f.line === error.line))
   if (chain.length || helper) {
     parts.push('Called from:')
     for (const f of chain) parts.push(`  ${scriptName} line ${f.line}${f.func === '<module>' ? '' : ` in ${f.func}`}: ${f.code.trim()}`)
-    if (helper) parts.push(`  inside age.${helper.func}`)
+    if (helper) parts.push(`  inside foliage.${helper.func}`)
   }
   if (error.internal) parts.push(`Inside Blender:\n${headTail(error.internal.trim(), 1200)}`)
   return headTail(parts.join('\n'), 2500)

@@ -18,8 +18,8 @@ describe('paint sandbox policy', () => {
     expect(routeSandboxRequest('GET', `${SANDBOX_ORIGIN}/index.html`)).toBe('page')
     expect(routeSandboxRequest('GET', `${SANDBOX_ORIGIN}/index.js`)).toBe('page-script')
     expect(routeSandboxRequest('GET', `${SANDBOX_ORIGIN}/runtime.js`)).toBe('runtime')
-    for (const url of [`${SANDBOX_ORIGIN}/other.js`, `${SANDBOX_ORIGIN}/index.html?x=1`, 'https://example.com/index.html', 'https://age-paint.invalid.evil.com/index.html',
-      `https://user:pw@age-paint.invalid/index.html`, 'http://age-paint.invalid/index.html', 'file:///C:/Windows/win.ini', 'age-game://game/project/x.png']) {
+    for (const url of [`${SANDBOX_ORIGIN}/other.js`, `${SANDBOX_ORIGIN}/index.html?x=1`, 'https://example.com/index.html', 'https://foliage-paint.invalid.evil.com/index.html',
+      `https://user:pw@foliage-paint.invalid/index.html`, 'http://foliage-paint.invalid/index.html', 'file:///C:/Windows/win.ini', 'age-game://game/project/x.png']) {
       expect(routeSandboxRequest('GET', url)).toBeNull()
       expect(allowSandboxRequest(url)).toBe(false)
     }

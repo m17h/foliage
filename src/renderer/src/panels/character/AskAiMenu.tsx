@@ -40,7 +40,7 @@ export function AskAiMenu({ s, compact }: { s: Session; compact?: boolean }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-72" onCloseAutoFocus={(event) => handedOff.current && (event.preventDefault(), (handedOff.current = false))}>
-        <DropdownMenuLabel>The request opens in the agent panel for you to send</DropdownMenuLabel>
+        <DropdownMenuLabel>The request opens in the AI panel for you to send</DropdownMenuLabel>
         <DropdownMenuItem icon={MessageSquareText} onSelect={() => draft(selectionRequest(ref, focusOf(s, keys)))}>
           Ask about what’s selected…
         </DropdownMenuItem>

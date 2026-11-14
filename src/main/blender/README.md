@@ -17,7 +17,7 @@ Blender appears in Settings → Connections under "On this computer".
 | `outputs.ts` | Project snapshot, produced files, the replace-only-own-files manifest |
 | `tool.ts`, `guide.ts`, `reference.ts` | The agent tools, the per-turn guide, the helper reference |
 | `adapter.ts`, `index.ts` | Connections program adapter; Electron wiring and the `blender.run` / `blender.status` Engine RPC methods |
-| `python/` | `bootstrap.py` (guard rails, scene, script, report), `age.py` (the helper), `preview.py` (sheets and facts) |
+| `python/` | `bootstrap.py` (guard rails, scene, script, report), `foliage.py` (the helper; scripts also see it as `age`, its name before the rename to Foliage), `preview.py` (sheets and facts) |
 
 ## Detection
 
@@ -50,16 +50,17 @@ or written.
 -noaudio --python-exit-code 3 --python bootstrap.py -- run.json`, working
 directory the project, with `BLENDER_USER_*` pointing at an empty engine-owned
 profile, Python's user site and startup variables removed, temp files in the
-run folder (`<tmp>/agentic-game-engine/blender/runs/…`, pruned after a day).
+run folder (`<tmp>/foliage/blender/runs/…`, pruned after a day).
 
 `bootstrap.py` installs a Python audit hook before running anything else: no
 network, no other programs, writes only to new files in the project (never
-`agentic.project.json`, `.agentic/`, `.git/`), to files this same script made
+`foliage.project.json`, `.foliage/`, `.git/`, and their names from before the
+rename to Foliage), to files this same script made
 before (unchanged since), and to the run folder. This stops mistakes; it is
 not a sandbox (C code inside Blender can still write anywhere, so the run also
 compares the project before and after and reports unexpected changes). Then
 it starts from an empty scene (or opens/imports the requested project files),
-runs the script with `age`, `bpy`, `bmesh`, `math`, `random`, `Vector`,
+runs the script with `foliage`, `bpy`, `bmesh`, `math`, `random`, `Vector`,
 `Euler`, `Matrix` already imported (compiled under the script's project path,
 so tracebacks name its lines), re-imports every exported `.glb` into an empty
 scene and renders previews with Cycles on the CPU (no GPU needed): a 2×2 sheet
@@ -74,7 +75,7 @@ Windows, the process group elsewhere).
 ## Regenerating
 
 `assets/models/sword.blender.py` makes `assets/models/sword.glb` (and
-`sword.blend` with `age.save_blend()`). `.agentic/blender.json` records, per
+`sword.blend` with `foliage.save_blend()`). `.foliage/blender.json` records, per
 script, the files it produced and their content hash. A run may replace a
 file only if the same script made it and it is unchanged since; anything else
 existing is never overwritten (export to a new name). A script file that
@@ -82,19 +83,24 @@ exists but wasn't written by a run is never replaced either.
 
 ## Consent
 
-Like a shell command: "Full auto" never asks; "Edit automatically" asks once
-per conversation ("Allow for this conversation" covers every later run in the
-thread) unless the user turned on "Run Blender scripts without asking";
-"Ask first" always asks (the conversation grant still applies). The consent
-card shows Blender's version, what the run makes, the script path, and the
-script on demand.
+Blender runs without asking in "Edit automatically" and "Full auto" (the
+owner's call: the agent should never have to ask to use Blender). "Ask first"
+is the mode where the user approves every action, so it asks for Blender runs
+too ("Allow for this conversation" covers every later run in the thread).
+Settings → Connections → Blender has "Ask before running Blender scripts"
+(off by default) for anyone who wants it back: then "Edit automatically" asks
+once per conversation; "Full auto" still never asks. The setting lives in the
+user's `blender.json` (version 2; version 1's `allowWithoutAsking` is not
+carried over, so existing users stop being asked too). The consent card shows
+Blender's version, what the run makes, the script path, and the script on
+demand.
 
 ## Checks
 
 ```sh
 npx vitest run src/main/blender
-AGE_BLENDER_LIVE=1 AGE_BLENDER_SCRIPTS=crate,forest,hero npx vitest run src/main/blender/live.test.ts
-AGE_BLENDER_LIVE=1 AGE_BLENDER_INSTALLS=1 npx vitest run src/main/blender/live.test.ts -t installation
+FOLIAGE_BLENDER_LIVE=1 FOLIAGE_BLENDER_SCRIPTS=crate,forest,hero npx vitest run src/main/blender/live.test.ts
+FOLIAGE_BLENDER_LIVE=1 FOLIAGE_BLENDER_INSTALLS=1 npx vitest run src/main/blender/live.test.ts -t installation
 ```
 
 The live test reads scripts from `.shots/blender-live/scripts/<name>.py`.

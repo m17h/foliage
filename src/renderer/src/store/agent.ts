@@ -237,7 +237,7 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
             kind: 'notice',
             id: localId('notice'),
             tone: 'error',
-            text: event.error ?? 'The agent stopped unexpectedly.',
+            text: event.error ?? 'The AI stopped unexpectedly.',
           },
         ]
       } else if (event.outcome === 'interrupted') {
@@ -284,7 +284,7 @@ export interface AgentState {
   reset(): void
 }
 
-const PREFS_KEY = 'age.agent.prefs'
+const PREFS_KEY = 'foliage.agent.prefs'
 
 function loadPrefs(): { permissionMode: AgentPermissionMode; model: string | null } {
   try {

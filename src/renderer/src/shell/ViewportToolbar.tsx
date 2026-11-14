@@ -13,41 +13,25 @@
  */
 import {
   Box,
-  Camera,
   ChevronDown,
-  Circle,
-  Cone,
-  Cuboid,
-  Cylinder,
   Globe,
   Grid3x3,
-  Image,
-  Lightbulb,
   Magnet,
   MousePointer2,
   Move,
-  Pill,
   Plus,
   Redo2,
   Rotate3d,
   Scale3d,
   ScanSearch,
-  Spotlight,
-  Square,
-  SquareDashed,
-  Sun,
-  Torus,
   Undo2,
-  Brush,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -64,14 +48,14 @@ import {
   Tooltip,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
-import { presetLabel, type EntityPreset } from '@shared/scene-ops'
 import { editorStore, useEditorStore, type GridUnit, type TransformTool } from '@/store/editor'
 import { usePlayStore } from '@/store/play'
-import { newPixelArt } from '@/panels/pixel/NewPixelArtDialog'
-import { sceneStore, selectCanRedo, selectCanUndo, useSceneStore } from '@/store/scene'
+import { sceneStore, useSceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
+import { useTerrainStore, worldUndoTarget } from '@/terrain/store'
 import { frameSelection, getCommand, shortcutOf, type CommandId } from './commands'
 import { PlayControls, PlaySessionStatus } from './PlayControls'
+import { AddMenuItems, addPresetByHand } from './AddMenu'
 
 function Divider() {
   return <div className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden />
@@ -110,67 +94,21 @@ function ToolPicker() {
   )
 }
 
-/** Compact ghost toggle with an icon and a label that hides in narrow viewports. */
-function ToolbarTextButton({
-  icon: Icon,
-  label,
-  shortLabel,
-  ariaLabel,
-  tooltip,
-  shortcut,
-  onClick,
-  labelBreakpoint = 'wide',
-}: {
-  icon?: LucideIcon
-  label: string
-  shortLabel?: string
-  ariaLabel: string
-  tooltip: string
-  shortcut?: string
-  onClick: () => void
-  labelBreakpoint?: 'wide' | 'always'
-}) {
-  return (
-    <Tooltip content={tooltip} shortcut={shortcut}>
-      <button
-        type="button"
-        aria-label={ariaLabel}
-        onClick={onClick}
-        className={cn(
-          'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-sm text-fg-muted select-none',
-          'transition-colors duration-100 ease-out hover:bg-hover hover:text-fg active:bg-active',
-        )}
-      >
-        {Icon ? <Icon size={14} strokeWidth={ICON_STROKE} aria-hidden /> : null}
-        {labelBreakpoint === 'always' ? (
-          <>
-            <span className="hidden @min-[820px]:inline">{label}</span>
-            <span className="@min-[820px]:hidden">{shortLabel ?? label}</span>
-          </>
-        ) : (
-          <span className="hidden @min-[600px]:inline">{label}</span>
-        )}
-      </button>
-    </Tooltip>
-  )
-}
+const SPACE_OPTIONS = [
+  { value: 'world', label: 'Global', icon: Globe, tooltip: 'Arrows follow the scene: up is always up', shortcut: 'X' },
+  { value: 'local', label: 'Local', icon: Box, tooltip: 'Arrows follow the object as it is turned', shortcut: 'X' },
+] as const
 
-function SpaceToggle() {
+/** Which way the move, rotate and scale arrows point (X switches). One step away, in the tool options. */
+function SpaceRow() {
   const space = useEditorStore((s) => s.space)
-  const toggleSpace = useEditorStore((s) => s.toggleSpace)
-  const world = space === 'world'
+  const setSpace = useEditorStore((s) => s.setSpace)
   return (
-    <ToolbarTextButton
-      icon={world ? Globe : Box}
-      label={world ? 'World' : 'Local'}
-      ariaLabel={`Transform space: ${world ? 'World' : 'Local'}`}
-      tooltip={world ? 'World space (click for local)' : 'Local space (click for world)'}
-      shortcut={shortcutOf('tool.toggleSpace')}
-      onClick={toggleSpace}
-    />
+    <Field label="Arrows" hint="Global: along the scene. Local: along the object as it is turned. X switches.">
+      <SegmentedControl aria-label="Arrow directions" value={space} options={SPACE_OPTIONS} onValueChange={setSpace} fullWidth />
+    </Field>
   )
 }
-
 // --- Snapping ----------------------------------------------------------------
 
 function SnapControl() {
@@ -208,11 +146,11 @@ function Snap2DControl() {
         onClick={() => setSnap2d({ snap2dEnabled: !enabled })}
       />
       <Popover>
-        <Tooltip content="2D snapping and grid">
+        <Tooltip content="Tool options: snapping, grid and arrow directions">
           <PopoverTrigger asChild>
             <button
               type="button"
-              aria-label="2D snapping and grid"
+              aria-label="Tool options"
               className={cn(
                 'inline-flex h-6 w-3.5 items-center justify-center rounded-r-md text-fg-subtle',
                 'transition-colors duration-100 ease-out hover:bg-hover hover:text-fg data-[state=open]:bg-active data-[state=open]:text-fg',
@@ -224,7 +162,8 @@ function Snap2DControl() {
         </Tooltip>
         <PopoverContent className="w-64" align="start">
           <div className="flex flex-col gap-2 [--field-label-width:64px]">
-            <div className="flex items-center justify-between">
+            <SpaceRow />
+            <div className="flex items-center justify-between border-t border-line pt-2">
               <span className="text-sm font-semibold text-fg">Snapping</span>
               <Switch checked={enabled} onCheckedChange={(value) => setSnap2d({ snap2dEnabled: value })} aria-label="Enable snapping" />
             </div>
@@ -303,15 +242,16 @@ function Snap3DControl() {
       <IconButton
         label={snapEnabled ? 'Snapping on' : 'Snapping off'}
         icon={Magnet}
+        shortcut={shortcutOf('tool.toggleSnap')}
         pressed={snapEnabled}
         onClick={() => setSnapEnabled(!snapEnabled)}
       />
       <Popover>
-        <Tooltip content="Snap increments">
+        <Tooltip content="Tool options: snapping and arrow directions">
           <PopoverTrigger asChild>
             <button
               type="button"
-              aria-label="Snap increments"
+              aria-label="Tool options"
               className={cn(
                 'inline-flex h-6 w-3.5 items-center justify-center rounded-r-md text-fg-subtle',
                 'transition-colors duration-100 ease-out hover:bg-hover hover:text-fg data-[state=open]:bg-active data-[state=open]:text-fg',
@@ -321,9 +261,10 @@ function Snap3DControl() {
             </button>
           </PopoverTrigger>
         </Tooltip>
-        <PopoverContent className="w-60" align="start">
+        <PopoverContent className="w-64" align="start">
           <div className="flex flex-col gap-2 [--field-label-width:64px]">
-            <div className="flex items-center justify-between">
+            <SpaceRow />
+            <div className="flex items-center justify-between border-t border-line pt-2">
               <span className="text-sm font-semibold text-fg">Snapping</span>
               <Switch checked={snapEnabled} onCheckedChange={setSnapEnabled} aria-label="Enable snapping" />
             </div>
@@ -461,63 +402,19 @@ function ViewControl() {
 
 // --- Add menu ----------------------------------------------------------------
 
-const PRESET_ICONS: Record<EntityPreset, LucideIcon> = {
-  empty: SquareDashed,
-  box: Box,
-  sphere: Circle,
-  plane: Square,
-  cylinder: Cylinder,
-  cone: Cone,
-  capsule: Pill,
-  torus: Torus,
-  model: Cuboid,
-  sprite: Image,
-  'directional-light': Sun,
-  'point-light': Lightbulb,
-  'spot-light': Spotlight,
-  camera: Camera,
-}
-
-const PRESET_GROUPS: { label: string | null; presets: EntityPreset[] }[] = [
-  { label: null, presets: ['empty'] },
-  { label: 'Meshes', presets: ['box', 'sphere', 'plane', 'cylinder', 'cone', 'capsule', 'torus'] },
-  { label: '3D models', presets: ['model'] },
-  { label: '2D', presets: ['sprite'] },
-  { label: 'Lights', presets: ['directional-light', 'point-light', 'spot-light'] },
-  { label: 'Camera', presets: ['camera'] },
-]
-
+/** Add: what this kind of scene is made of first; the other kind one step away (see add-items.ts). */
 function AddMenu() {
   return (
     <DropdownMenu>
-      <Tooltip content="Add an entity to the scene">
+      <Tooltip content="Add an object to the scene">
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="sm" icon={Plus} trailingIcon={ChevronDown} aria-label="Add">
             <span className="hidden @min-[480px]:inline">Add</span>
           </Button>
         </DropdownMenuTrigger>
       </Tooltip>
-      <DropdownMenuContent align="start" className="min-w-48">
-        {PRESET_GROUPS.map((group, index) => (
-          <DropdownMenuGroup key={group.label ?? 'root'}>
-            {index > 0 ? <DropdownMenuSeparator /> : null}
-            {group.label ? <DropdownMenuLabel>{group.label}</DropdownMenuLabel> : null}
-            {group.presets.map((preset) => (
-              <DropdownMenuItem
-                key={preset}
-                icon={PRESET_ICONS[preset]}
-                onSelect={() => sceneStore.getState().createFromPreset(preset)}
-              >
-                {presetLabel(preset)}
-              </DropdownMenuItem>
-            ))}
-            {group.label === '2D' ? (
-              <DropdownMenuItem icon={Brush} onSelect={() => newPixelArt()}>
-                New pixel art…
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuGroup>
-        ))}
+      <DropdownMenuContent align="start" className="min-w-52">
+        <AddMenuItems menu="dropdown" onPreset={(preset) => addPresetByHand(preset)} />
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -526,10 +423,11 @@ function AddMenu() {
 // --- Undo / redo ---------------------------------------------------------------
 
 function HistoryButtons() {
-  const canUndo = useSceneStore(selectCanUndo)
-  const canRedo = useSceneStore(selectCanRedo)
-  const undoLabel = useSceneStore((s) => s.past[s.past.length - 1]?.label ?? null)
-  const redoLabel = useSceneStore((s) => s.future[s.future.length - 1]?.label ?? null)
+  // Scene edits and terrain strokes share one history (see terrain/store worldUndoTarget).
+  useSceneStore((s) => s.past.length * 10007 + s.future.length)
+  useTerrainStore((s) => s.past.length * 10007 + s.future.length)
+  const history = worldUndoTarget()
+  const { canUndo, canRedo, undoLabel, redoLabel } = history
   return (
     <div className="hidden shrink-0 items-center gap-0.5 @min-[440px]:flex">
       <IconButton
@@ -537,14 +435,14 @@ function HistoryButtons() {
         icon={Undo2}
         shortcut={shortcutOf('edit.undo')}
         disabled={!canUndo}
-        onClick={() => sceneStore.getState().undo()}
+        onClick={() => worldUndoTarget().undo()}
       />
       <IconButton
         label={redoLabel ? `Redo ${redoLabel}` : 'Nothing to redo'}
         icon={Redo2}
         shortcut={shortcutOf('edit.redo')}
         disabled={!canRedo}
-        onClick={() => sceneStore.getState().redo()}
+        onClick={() => worldUndoTarget().redo()}
       />
     </div>
   )
@@ -556,7 +454,6 @@ function EditingTools() {
       <AddMenu />
       <Divider />
       <ToolPicker />
-      <SpaceToggle />
       <SnapControl />
       <Divider />
       <GridToggle />

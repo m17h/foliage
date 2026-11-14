@@ -3,6 +3,8 @@ import { SpriteComponentSchema } from '@shared/scene'
 import { isSpriteSheetPath } from '@shared/sprite'
 import { commitEntities, describeEntities } from '../inspector/edit'
 import { readSheet } from './sprite-assets'
+import { isRigPath } from '@shared/rig/format'
+import { rigAnimationNames } from '@/lib/rig-source'
 import { basename } from './sheet-model'
 
 /**
@@ -15,7 +17,7 @@ export async function assignSpriteImage(ids: readonly string[], path: string, op
   if (path && isSpriteSheetPath(path)) {
     const read = await readSheet(path)
     if (read.ok) animations = Object.keys(read.sheet.animations)
-  }
+  } else if (path && isRigPath(path)) animations = await rigAnimationNames(path)
   commitEntities(
     () => (path ? `Use ${basename(path)} on ${describeEntities(ids)}` : `Clear ${describeEntities(ids)} image`),
     ids,

@@ -34,6 +34,8 @@ export type {
   GameSetup,
   Input,
   InputDevice,
+  Model,
+  ModelPlayOptions,
   ParamSpecInput,
   ParamSpecs,
   ParamValue,
@@ -46,6 +48,7 @@ export type {
   Sprite,
   SpriteBillboard,
   SpritePlayOptions,
+  SpriteRig,
   Time,
 } from './api'
 export type { BehaviorInfo, ParamSpec } from '@shared/behavior'

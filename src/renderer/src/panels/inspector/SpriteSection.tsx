@@ -6,7 +6,7 @@
  */
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react'
-import { ChevronDown, GalleryThumbnails, ImagePlus, Pause, Play, TriangleAlert, WandSparkles, X } from 'lucide-react'
+import { ChevronDown, GalleryThumbnails, ImagePlus, Pause, Play, TriangleAlert, WandSparkles, X, Brush } from 'lucide-react'
 import type { SpriteBillboard, SpriteComponent } from '@shared/scene'
 import { frameIndex } from '@shared/sprite'
 import type { FrameRect } from '@shared/sprite'
@@ -31,6 +31,10 @@ import { isSpriteSource } from '../assets/file-types'
 import { assignSpriteImage } from '../sprites/assign'
 import { AssetThumb } from '../sprites/AssetThumb'
 import { openSpriteEditor } from '../sprites/editor-store'
+import { openCharacterEditor } from '../character/character-store'
+import { openPixelStudio } from '../pixel/studio-store'
+import { usePixelDocForSprite } from '../pixel/sprite-link'
+import { animationNames, directionalClip, sheetDirections, spriteEditAction } from './sprite-model'
 import { FrameView, useAnimationClock } from '../sprites/FrameView'
 import { ImagePicker } from '../sprites/ImagePicker'
 import { metersLabel } from '../sprites/sheet-geometry'
@@ -138,7 +142,8 @@ function Preview({
   const [ref, width] = useWidth<HTMLDivElement>()
   const [playing, setPlaying] = useState(true)
   const ready = source.status === 'ready' ? source : null
-  const clip = ready && sprite?.animation ? ready.sheet.animations[sprite.animation] : undefined
+  // The clip for the facing direction (or its mirror source), like the game plays it.
+  const clip = ready && sprite?.animation ? directionalClip(ready.sheet, sprite.animation, sprite.direction) : undefined
   const clipFrames = clip && ready ? resolveRefs(ready.sheet, clip.frames, frames.length).filter((i) => i >= 0) : []
   const speed = sprite?.speed ?? 1
   const [step] = useAnimationClock(clipFrames.length, (clip?.fps ?? 0) * speed, playing && speed > 0, clip?.loop ?? true, `${sprite?.animation}|${source.status === 'ready' ? source.path : ''}`)
@@ -253,6 +258,7 @@ function ImageField({
   setOpen: (open: boolean) => void
   dropState: DropState
 }) {
+  const pixelDoc = usePixelDocForSprite(image && !mixed ? image : null)
   const pick = (path: string | null) => {
     setOpen(false)
     void assignSpriteImage(ids, path ?? '')
@@ -284,11 +290,8 @@ function ImageField({
       </Popover>
       {image && !mixed ? (
         <>
-          <IconButton
-            label="Edit frames and animations…"
-            icon={GalleryThumbnails}
-            onClick={() => openSpriteEditor(image, { entityIds: ids })}
-          />
+          {pixelDoc ? <IconButton label="Edit pixel art…" icon={Brush} onClick={() => openPixelStudio(pixelDoc)} /> : null}
+          <IconButton label={spriteEditAction(image).label} icon={GalleryThumbnails} onClick={() => editSprite(image, ids)} />
           <IconButton label="Clear image" icon={X} onClick={() => pick(null)} />
         </>
       ) : null}
@@ -391,6 +394,12 @@ function FramePicker({
 
 // --- section ---------------------------------------------------------------------------------
 
+/** Opens the frame editor, or the character editor for a layered character. */
+function editSprite(path: string, ids: readonly string[]) {
+  if (spriteEditAction(path).rig) openCharacterEditor(path)
+  else openSpriteEditor(path, { entityIds: [...ids] })
+}
+
 function useSpriteGesture<V>(ids: readonly string[], field: keyof SpriteComponent) {
   return useBoundGesture<V>(ids, labelFor(ids, 'sprite'), setField('sprite', field))
 }
@@ -410,7 +419,14 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
   const [pickerOpen, setPickerOpen] = useState(false)
   const drop = useImageDrop((path) => void assignSpriteImage(ids, path))
 
-  const animations = ready ? Object.keys(ready.sheet.animations) : []
+  // Clips drawn per facing ("walk@up") are one animation here; the Direction field picks the facing.
+  const directions = ready ? sheetDirections(ready.sheet) : []
+  const animations = ready ? animationNames(ready.sheet, directions) : []
+  const clipOf = (name: string) => (ready ? directionalClip(ready.sheet, name, null) : undefined)
+  const directionValues = pick('direction').map((d) => d ?? '')
+  const direction = directionValues[0] ?? ''
+  const sameDirection = directionValues.every((d) => d === direction)
+  const directionGesture = useSpriteGesture<string | undefined>(ids, 'direction')
   const animationValues = pick('animation')
   const animation = primary?.animation ?? ''
   const sameAnimation = animationValues.every((a) => a === animation)
@@ -459,8 +475,8 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
               <Button size="sm" variant="accent" icon={WandSparkles} onClick={() => fixWithAi(`can't be read: ${source.error}`)}>
                 Fix with AI
               </Button>
-              <Button size="sm" variant="secondary" onClick={() => openSpriteEditor(image, { entityIds: ids })}>
-                Edit frames and animations…
+              <Button size="sm" variant="secondary" onClick={() => editSprite(image, ids)}>
+                {spriteEditAction(image).label}
               </Button>
             </div>
           </div>
@@ -476,7 +492,7 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
               { value: NONE, label: 'None (one frame)' },
               ...(animations.length ? (['separator'] as const) : []),
               ...animations.map((name) => {
-                const clip = ready.sheet.animations[name]!
+                const clip = clipOf(name)!
                 return { value: name, label: `${name}  ·  ${clip.frames.length} fr, ${clip.fps} fps` }
               }),
               ...(missingAnimation ? [{ value: animation, label: `${animation} (missing)`, disabled: true }] : []),
@@ -484,6 +500,18 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
             className="flex-1"
             aria-label="Animation"
             onValueChange={(next) => animationGesture.commit(next === NONE ? '' : next)}
+          />
+        </Field>
+      ) : null}
+      {ready && directions.length ? (
+        <Field label="Direction" hint="Which way the character faces; game code can turn it with sprite.direction or sprite.face(x, y)">
+          <Select<string>
+            value={sameDirection ? direction || NONE : undefined}
+            mixed={!sameDirection}
+            options={[{ value: NONE, label: 'Default' }, 'separator' as const, ...directions.map((d) => ({ value: d, label: ready.sheet.mirror?.[d] ? `${d} (mirrored)` : d }))]}
+            className="flex-1"
+            aria-label="Direction"
+            onValueChange={(next) => directionGesture.commit(next === NONE ? undefined : next)}
           />
         </Field>
       ) : null}

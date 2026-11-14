@@ -118,7 +118,8 @@
       "name": "Player",
       "transform": { "position": [-3, 0.05, 0] },
       "components": {
-        "sprite": { "image": "assets/sprites/hero.sprite.json", "animation": "idle", "lit": true, "order": 10 },
+        "sprite": { "image": "assets/characters/hero.rig.json",
+          "equip": { "item": "lantern" }, "animation": "idle", "lit": true, "order": 10 },
         "body": { "kind": "kinematic" },
         "collider": { "shape": "capsule", "size": [0.7, 1.3, 0.7], "offset": [0, 0.7, 0] },
         "tags": ["player"],

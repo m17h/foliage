@@ -409,3 +409,15 @@ export function readingOrder<T extends Rect>(rects: readonly T[]): T[] {
   }
   return rows.sort((a, b) => a.top - b.top).flatMap((r) => r.items.sort((a, b) => a.x - b.x))
 }
+
+/**
+ * The cut the sheet editor makes on its own for a new sheet: the best grid,
+ * only when it is confirmed by clean transparent cuts and gives more than
+ * one frame (trailing empty cells left out). Null for a single picture.
+ */
+export function autoCut(image: { width: number; height: number; data: ArrayLike<number> }): { grid: GridSuggestion; frames: Rect[] } | null {
+  const best = suggestGrids(image.width, image.height, maskFromRgba(image.data, image.width, image.height))[0]
+  if (!best || best.basis !== 'gutters') return null
+  const frames = gridRects(best).slice(0, best.count ?? best.columns * best.rows)
+  return frames.length > 1 ? { grid: best, frames } : null
+}

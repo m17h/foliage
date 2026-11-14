@@ -16,10 +16,16 @@ import { controlsStore, selectCanRedoControls, selectCanUndoControls } from '@/s
 import { boardsStore, selectCanRedoBoard, selectCanUndoBoard } from '@/store/boards'
 import { deleteBoardSelection, duplicateBoardSelection, hasBoardSelection } from '@/panels/board/actions'
 import { sheetEditorHandle } from '@/panels/sprites/editor-store'
+import { pixelStudioUndoTarget } from '@/panels/pixel/undo-target'
+import { characterUndoTarget } from '@/panels/character/undo-target'
+import { bakeUndoTarget } from '@/panels/bake/undo-target'
+import { openNewCharacterDialog } from '@/panels/character/character-store'
+import { newPixelArt } from '@/panels/pixel/NewPixelArtDialog'
 import { projectStore } from '@/store/project'
 import { sceneStore, selectCanRedo, selectCanUndo } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
 import { importWithPicker } from '@/panels/assets/import'
+import { openSettings } from '@/panels/connections/store'
 import { layoutStore } from './layout-store'
 import { shellStore } from './shell-store'
 
@@ -88,6 +94,9 @@ function undoTarget(): UndoTarget {
     const sheet = sheetEditorHandle.current
     return { canUndo: !!sheet?.canUndo, canRedo: !!sheet?.canRedo, undo: () => sheet?.undo(), redo: () => sheet?.redo() }
   }
+  if (shellStore.getState().screen === 'pixel') return pixelStudioUndoTarget()
+  if (shellStore.getState().screen === 'character') return characterUndoTarget()
+  if (shellStore.getState().screen === 'bake') return bakeUndoTarget()
   const doc = scene()
   return { canUndo: selectCanUndo(doc), canRedo: selectCanRedo(doc), undo: doc.undo, redo: doc.redo }
 }
@@ -227,11 +236,30 @@ export const COMMANDS = {
     editor: true,
     run: () => void importWithPicker(),
   },
+  'file.newPixelArt': {
+    label: 'New Pixel Art…',
+    category: 'File',
+    editor: true,
+    run: () => newPixelArt(),
+  },
+  'file.newCharacter': {
+    label: 'New Layered Character…',
+    category: 'File',
+    editor: true,
+    run: () => openNewCharacterDialog(),
+  },
   'file.reveal': {
     label: 'Reveal Project Folder',
     category: 'File',
     editor: true,
     run: () => void revealProject(),
+  },
+  'app.settings': {
+    label: 'Settings…',
+    category: 'File',
+    keys: ['Mod+,'],
+    global: true,
+    run: () => openSettings(),
   },
   'file.closeProject': {
     label: 'Close Project',

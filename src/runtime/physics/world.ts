@@ -24,7 +24,7 @@ import { Matrix4, Object3D, Quaternion, Vector3, type BufferGeometry } from 'thr
 import type { BodyComponent, BodyKind, ColliderComponent, MeshShape } from '@shared/scene'
 import { BodyComponentSchema } from '@shared/scene'
 import type { Body, Character, CharacterOptions, Collider, Entity, Physics, QueryOptions, RaycastHit } from '../api'
-import { planCollider, type ColliderPlan, type SpriteBox } from './colliders'
+import { planCollider, type ColliderPlan, type ModelShape, type SpriteBox } from './colliders'
 
 /** What physics needs to know about an entity. Implemented by the runtime's entity. */
 export interface PhysicsEntity {
@@ -37,6 +37,8 @@ export interface PhysicsEntity {
   meshComponent(): import('@shared/scene').MeshComponent | undefined
   /** The sprite's quad (local, before scale) for `auto` colliders, or null without a loaded sprite. */
   spriteBox(): SpriteBox | null
+  /** The model's rest pose (local, before scale) for `auto` and `mesh` colliders, or null without a loaded model. */
+  modelShape?(): ModelShape | null
 }
 
 let rapierReady: Promise<void> | null = null
@@ -397,14 +399,15 @@ export class PhysicsWorld implements Physics {
     else body.raw.lockRotations(false, true)
   }
 
-  /** Rebuilds an `auto` collider (its sprite finished loading or changed image). */
+  /** Rebuilds an `auto` collider (its sprite finished loading or changed image), or a model's `mesh` collider. */
   refitCollider(body: BodyImpl): void {
-    if (!body.collider || !this.bodies.has(body) || body.collider.component.shape !== 'auto') return
+    const shape = body.collider?.component.shape
+    if (!body.collider || !this.bodies.has(body) || (shape !== 'auto' && !(shape === 'mesh' && body.entity.modelShape))) return
     this.buildCollider(body, body.collider.component, body.syncedScale)
   }
 
   private buildCollider(body: BodyImpl, component: ColliderComponent, scale: Vector3): void {
-    const plan = planCollider(component, body.entity.meshComponent(), scale, body.kind, this.callbacks.geometry, body.entity.spriteBox())
+    const plan = planCollider(component, body.entity.meshComponent(), scale, body.kind, this.callbacks.geometry, body.entity.spriteBox(), body.entity.modelShape?.() ?? null)
     if (plan.warning) this.callbacks.warn(body.entity, plan.warning)
     const desc = colliderDesc(plan)
     if (!desc) {

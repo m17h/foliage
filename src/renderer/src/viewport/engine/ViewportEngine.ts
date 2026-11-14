@@ -29,10 +29,18 @@
  * Dropping an image or sprite sheet from the Assets panel creates a sprite
  * entity where it lands (Alt: replaces the image of the sprite under the cursor).
  * Files dropped from the operating system's file manager are imported into
- * assets/ first, then placed the same way.
+ * assets/ first, then placed the same way. A 3D model (.glb / .gltf) dropped
+ * the same way creates a model entity standing on the surface under the
+ * cursor (Alt: replaces the file of the model under the cursor).
+ *
+ * Model previews (inspector) play animations here without changing the
+ * document; the view then renders continuously until they end.
  */
-import { Box3, Group, Plane, Quaternion, Ray, Scene, Sphere, Vector2, Vector3, type Mesh } from 'three'
-import { SpriteComponentSchema, type Entity, type SceneDoc, type SpriteComponent, type Transform } from '@shared/scene'
+import { Box3, Group, Plane, Quaternion, Ray, Scene, Sphere, Vector2, Vector3, type Mesh, type SkinnedMesh } from 'three'
+import { isModelPath, ModelComponentSchema, SpriteComponentSchema, type Entity, type SceneDoc, type SpriteComponent, type Transform } from '@shared/scene'
+import { modelNameFromPath, ModelView } from '@runtime/render/models'
+import { editorModelAssets } from '@/lib/model-assets'
+import { modelPreviewStore } from '../model-preview'
 import { addEntity, createEntity, descendantsOf, findEntity, topLevelOnly, updateEntity } from '@shared/scene-ops'
 import { DEFAULT_PIXELS_PER_UNIT } from '@shared/sprite'
 import { setSpritePixelSnap, SpriteView } from '@runtime/render/sprites'
@@ -194,6 +202,10 @@ export class ViewportEngine implements ViewportHandle {
   /** Set while dispatching the 2D context menu event (other context menus are blocked). */
   private openingMenu = false
   private dropPreview: DropPreview | null = null
+  /** A model dragged from Assets: shown where it would land, or the model whose file Alt replaces. */
+  private modelDrop: { view: ModelView; holder: Group; path: string; replaceId: string | null } | null = null
+  /** Entities whose models preview their animation. */
+  private previewIds: readonly string[] = []
   private ppuVersion = -1
   private ppu = DEFAULT_PIXELS_PER_UNIT
   /** Flat view framed everything while images were still loading: frame again once they are (until the user moves the view). */
@@ -221,6 +233,8 @@ export class ViewportEngine implements ViewportHandle {
     this.sync = new SceneSync({
       url: (path) => projectFileUrl(path),
       onAssetChange: () => this.onSpriteAssetChange(),
+      models: editorModelAssets(),
+      onModelChange: () => this.onSpriteAssetChange(),
     })
     this.overlay = new Overlay(container)
     this.orientation = new OrientationGizmo({
@@ -246,6 +260,7 @@ export class ViewportEngine implements ViewportHandle {
     // Stores
     this.unsubscribers.push(sceneStore.subscribe((state, prev) => this.onSceneState(state, prev)))
     this.unsubscribers.push(editorStore.subscribe((state, prev) => this.onEditorState(state, prev)))
+    this.unsubscribers.push(modelPreviewStore.subscribe((state) => this.onModelPreview(state.ids, state.clips)))
     this.unsubscribers.push(
       projectStore.subscribe((state, prev) => {
         if (state.project?.path !== prev.project?.path) this.sync.spriteAssets.invalidateAll()
@@ -323,6 +338,7 @@ export class ViewportEngine implements ViewportHandle {
     window.removeEventListener('blur', this.onWindowBlur)
 
     this.clearDropPreview()
+    this.clearModelDrop()
     this.sync.dispose()
     this.helpers.dispose()
     this.grid.dispose()
@@ -398,6 +414,8 @@ export class ViewportEngine implements ViewportHandle {
       this.shadowsDirty = true
       this.updateSceneExtent()
       if (this.hoveredId && !this.sync.views.has(this.hoveredId)) this.setHovered(null)
+      // Previews of models that are gone (or no longer have a model) end.
+      for (const id of this.previewIds) if (!this.sync.views.get(id)?.model) modelPreviewStore.getState().set(id, false)
     }
     const hasDoc = doc !== null
     if (hasDoc && (!this.hadDoc || this.pendingViewRestore)) {
@@ -435,6 +453,17 @@ export class ViewportEngine implements ViewportHandle {
     this.updateSceneExtent()
     if (this.autoFit && this.flat) this.resetCamera(false)
     this.requestHover()
+    this.requestRender()
+  }
+
+  /** Model previews started or ended: ended ones show their first frame again. */
+  private onModelPreview(ids: readonly string[], clips: Readonly<Record<string, string>> = {}): void {
+    if (this.disposed) return
+    for (const id of this.previewIds) if (!ids.includes(id)) this.sync.resetModel(id)
+    // The motion browser previews another clip than the component's.
+    for (const id of ids) if (clips[id]) this.sync.views.get(id)?.model?.play(clips[id], { fade: 0.15 })
+    this.previewIds = ids
+    this.shadowsDirty = true
     this.requestRender()
   }
 
@@ -577,10 +606,16 @@ export class ViewportEngine implements ViewportHandle {
     const dt = this.lastFrameTime ? Math.min(0.1, Math.max(0, (time - this.lastFrameTime) / 1000)) : 1 / 60
     this.lastFrameTime = time
     const moving = this.controller.update(dt)
+    const previewing = this.previewIds.length > 0
+    if (previewing && this.sync.animateModels(this.previewIds, dt)) {
+      // Animated poses: redraw, and shadows follow.
+      this.needsRender = true
+      this.shadowsDirty = true
+    }
     if (moving) {
       this.needsRender = true
       this.hoverDirty = this.pointerInside
-    } else {
+    } else if (!previewing) {
       // Next interaction starts with a fresh dt.
       this.lastFrameTime = 0
     }
@@ -589,7 +624,7 @@ export class ViewportEngine implements ViewportHandle {
       this.needsRender = false
       this.renderView(false)
     }
-    if (moving) this.schedule()
+    if (moving || previewing) this.schedule()
   }
 
   /** Immediate render outside the frame loop (resize, capture restore). */
@@ -708,6 +743,8 @@ export class ViewportEngine implements ViewportHandle {
     if (meshes.length === 0) return 'offscreen'
     const perspective = this.controller.projection === 'perspective'
     for (const mesh of meshes) {
+      // Animated skinned meshes move outside their geometry's (bind pose) box: outline the whole view.
+      if ((mesh as SkinnedMesh).isSkinnedMesh) return null
       const geometry = mesh.geometry
       if (!geometry.boundingBox) geometry.computeBoundingBox()
       _box2.copy(geometry.boundingBox!)
@@ -1594,7 +1631,17 @@ export class ViewportEngine implements ViewportHandle {
     }
     if (!hasAssetDrag(e.dataTransfer) || !sceneStore.getState().doc) return
     const payload = peekAssetDrag()
-    // Not an image or sprite sheet: not droppable here, quietly.
+    if (payload && isModelPath(payload.path)) {
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+      const [x, y] = this.localPoint(e)
+      this.pointerX = x
+      this.pointerY = y
+      this.pointerInside = true
+      this.updateModelDrop(payload.path, x, y, e.altKey)
+      return
+    }
+    // Not an image, sprite sheet or model: not droppable here, quietly.
     if (payload && !isSpriteAssetPath(payload.path)) return
     e.preventDefault()
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
@@ -1609,6 +1656,7 @@ export class ViewportEngine implements ViewportHandle {
     const next = e.relatedTarget
     if (next instanceof Node && this.container.contains(next)) return
     this.clearDropPreview()
+    this.clearModelDrop()
   }
 
   private onDrop = (e: DragEvent) => {
@@ -1618,8 +1666,8 @@ export class ViewportEngine implements ViewportHandle {
       const [x, y] = this.localPoint(e)
       const paths = droppedPaths(e.dataTransfer)
       void importPaths(paths, DEFAULT_IMPORT_FOLDER, { offerNextStep: false }).then((imported) => {
-        const sprites = imported.filter(isSpriteAssetPath)
-        if (sprites.length && !this.disposed) void this.placeAssets(sprites, { x, y })
+        const placeable = imported.filter((p) => isSpriteAssetPath(p) || isModelPath(p))
+        if (placeable.length && !this.disposed) void this.placeAssets(placeable, { x, y })
       })
       return
     }
@@ -1629,6 +1677,10 @@ export class ViewportEngine implements ViewportHandle {
     clearAssetDrag()
     const [x, y] = this.localPoint(e)
     const path = payload?.path ?? null
+    if (path && isModelPath(path)) {
+      this.dropModel(path, x, y, e.altKey)
+      return
+    }
     if (!path || !isSpriteAssetPath(path)) {
       this.clearDropPreview()
       return
@@ -1660,8 +1712,10 @@ export class ViewportEngine implements ViewportHandle {
   }
 
   async placeAssets(paths: string[], at?: { x: number; y: number }): Promise<string[]> {
+    const models = paths.filter(isModelPath)
+    const placedModels = models.length ? await this.placeModels(models, at) : []
     const sprites = paths.filter(isSpriteAssetPath)
-    if (!sprites.length || !sceneStore.getState().doc) return []
+    if (!sprites.length || !sceneStore.getState().doc) return placedModels
     const x = at?.x ?? this.backend.width / 2
     const y = at?.y ?? this.backend.height / 2
     // Load each image first, so it lands like a drop from Assets (resting on the surface, edges on the grid).
@@ -1701,9 +1755,134 @@ export class ViewportEngine implements ViewportHandle {
     store.commit(entities.length === 1 ? `Add ${entities[0]!.name}` : `Add ${entities.length} sprites`, (doc) =>
       entities.reduce((next, entity) => addEntity(next, entity), doc),
     )
+    store.select([...placedModels, ...entities.map((e) => e.id)], 'replace')
+    this.requestRender()
+    return [...placedModels, ...entities.map((e) => e.id)]
+  }
+
+  // --- models dropped into the world --------------------------------------------------
+
+  /** Places models like a drop at (x, y): loaded first, standing on the surface, side by side. One undo step. */
+  private async placeModels(paths: string[], at?: { x: number; y: number }): Promise<string[]> {
+    if (!sceneStore.getState().doc) return []
+    const x = at?.x ?? this.backend.width / 2
+    const y = at?.y ?? this.backend.height / 2
+    const views = paths.map((path) => {
+      const view = new ModelView(this.sync.modelAssets)
+      view.apply(ModelComponentSchema.parse({ file: path }))
+      return { path, view }
+    })
+    const started = performance.now()
+    while (views.some(({ view }) => view.state === 'loading') && performance.now() - started < 5000 && !this.disposed) {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+    const entities: Entity[] = []
+    let rightEdge: number | null = null
+    for (const { path, view } of views) {
+      if (this.disposed) break
+      const position = this.modelDropPosition(x, y, view)
+      const box = view.localBounds(_box)
+      if (rightEdge !== null) position[0] = rightEdge + 0.25 - box.min.x
+      rightEdge = position[0] + box.max.x
+      entities.push(
+        createEntity('empty', {
+          name: modelNameFromPath(path),
+          transform: { position: position.map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number], rotation: [0, 0, 0], scale: [1, 1, 1] },
+          components: { model: ModelComponentSchema.parse({ file: path }) },
+        }),
+      )
+    }
+    for (const { view } of views) view.dispose()
+    const store = sceneStore.getState()
+    if (!store.doc || !entities.length) return []
+    store.commit(entities.length === 1 ? `Add ${entities[0]!.name}` : `Add ${entities.length} models`, (doc) =>
+      entities.reduce((next, entity) => addEntity(next, entity), doc),
+    )
     store.select(entities.map((e) => e.id), 'replace')
     this.requestRender()
     return entities.map((e) => e.id)
+  }
+
+  /** Where a model dropped at (x, y) stands: its lowest point on the surface (3D) or at the point (2D). */
+  private modelDropPosition(x: number, y: number, view: ModelView): [number, number, number] {
+    const bottom = view.model ? view.localBounds(_box2).min.y : 0
+    if (this.flat) {
+      const point = this.flatPoint(x, y)
+      const snap = this.snap2dActive() && editorStore.getState().snap2dGrid ? this.gridCell() : 0
+      const p = flatDropPosition(point.x, point.y, null, snap)
+      return [p[0], p[1] - bottom, 0]
+    }
+    const hit = this.pickEntity(x, y)
+    if (hit?.point) return [hit.point.x, hit.point.y - bottom, hit.point.z]
+    const ray = _ray.copy(this.picker.ray(x, y))
+    if (ray.intersectPlane(_ground, _v)) return [_v.x, _v.y - bottom, _v.z]
+    const point = this.controller.focalPointAt(this.ndc(x, y).x, this.ndc(x, y).y, _v)
+    return [point.x, point.y - bottom, point.z]
+  }
+
+  /** The live preview of a model drop: the model where it would stand, or (Alt) the model whose file it replaces. */
+  private updateModelDrop(path: string, x: number, y: number, replace: boolean): void {
+    let drop = this.modelDrop
+    if (!drop || drop.path !== path) {
+      this.clearModelDrop()
+      const view = new ModelView(this.sync.modelAssets, {
+        onChange: () => {
+          if (this.modelDrop?.view === view) this.updateModelDrop(path, this.pointerX, this.pointerY, this.modelDrop.replaceId !== null)
+        },
+      })
+      view.apply(ModelComponentSchema.parse({ file: path }))
+      const holder = new Group()
+      holder.add(view.object)
+      this.previewGroup.add(holder)
+      drop = { view, holder, path, replaceId: null }
+      this.modelDrop = drop
+    }
+    const hit = replace ? this.pickEntity(x, y) : null
+    const doc = sceneStore.getState().doc
+    const target = hit && doc ? findEntity(doc, hit.id) : undefined
+    drop.replaceId = target?.components.model ? target.id : null
+    drop.holder.visible = drop.replaceId === null
+    this.setHovered(drop.replaceId)
+    if (drop.holder.visible) {
+      drop.holder.position.set(...this.modelDropPosition(x, y, drop.view))
+      drop.holder.updateMatrixWorld(true)
+    }
+    this.requestRender()
+  }
+
+  private dropModel(path: string, x: number, y: number, replace: boolean): void {
+    this.updateModelDrop(path, x, y, replace)
+    const drop = this.modelDrop
+    const store = sceneStore.getState()
+    if (drop?.replaceId) {
+      const target = store.doc && findEntity(store.doc, drop.replaceId)
+      const model = target?.components.model
+      if (target && model) {
+        store.commit(`Replace model of ${target.name}`, (doc) => updateEntity(doc, target.id, { components: { model: { ...model, file: path, animation: '' } } }))
+        store.select(target.id, 'replace')
+      }
+    } else if (drop) {
+      const p = drop.holder.position
+      const entity = createEntity('empty', {
+        name: modelNameFromPath(path),
+        transform: { position: [p.x, p.y, p.z].map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number], rotation: [0, 0, 0], scale: [1, 1, 1] },
+        components: { model: ModelComponentSchema.parse({ file: path }) },
+      })
+      store.commit(`Add ${entity.name}`, (doc) => addEntity(doc, entity))
+      store.select(entity.id, 'replace')
+    }
+    this.clearModelDrop()
+    this.backend.canvas.focus({ preventScroll: true })
+  }
+
+  private clearModelDrop(): void {
+    const drop = this.modelDrop
+    if (!drop) return
+    this.modelDrop = null
+    drop.view.dispose()
+    drop.holder.removeFromParent()
+    if (drop.replaceId) this.setHovered(null)
+    this.requestRender()
   }
 
   /** The live preview of a drop: a translucent sprite under the cursor, or the sprite whose image Alt replaces. */

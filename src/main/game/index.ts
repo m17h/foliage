@@ -6,10 +6,11 @@
 import { protocol, session, webFrameMain, type BrowserWindow, type WebContents } from 'electron'
 import { GAME_ORIGIN, GAME_SCHEME } from '@shared/play'
 import type { EngineCapture } from '@shared/engine-rpc'
-import { getMainWindow, handle } from '../context'
+import { getMainWindow, handle, listen } from '../context'
 import { invokeEngine, registerLocalEngineMethod } from '../engine-rpc'
 import { handleGameRequest } from './protocol'
 import { endGameFrames, trackGameFrame } from './processes'
+import { setGameRunning } from './keep-running'
 import { buildGame, getServedBuild, mapStacks, startGameService, stopGameService } from './service'
 
 /** Must run before the app is ready. */
@@ -88,6 +89,10 @@ export function registerGame(): () => void {
   installPermissionPolicy()
   handle('game:build', (options) => buildGame({ force: options?.force === true }))
   handle('game:mapStacks', (buildId, stacks) => mapStacks(buildId, stacks))
+  listen('game:running', (value) => {
+    const contents = getMainWindow()?.webContents
+    if (contents) setGameRunning(contents, value === true)
+  })
   // Give the browser a moment to process the frame removal the renderer just made.
   handle('game:endFrames', (names) => endGameFrames(Array.isArray(names) ? names : [], getMainWindow()?.webContents.getOSProcessId() ?? -1))
   registerLocalEngineMethod('game.check', async () => {

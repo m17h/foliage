@@ -125,6 +125,6 @@ function summarize(labels: string[]): string {
   for (const l of labels) counts.set(l, (counts.get(l) ?? 0) + 1)
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1])
-    .map(([label, n]) => `${n} ${label.toLowerCase()}`)
+    .map(([label, n]) => `${n} ${label.charAt(0).toLowerCase()}${label.slice(1)}`)
     .join(', ')
 }

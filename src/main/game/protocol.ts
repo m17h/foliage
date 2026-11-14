@@ -4,6 +4,7 @@
  *   index.html               minimal page that loads the bundle
  *   game.js, game.js.map     the latest successful build (or `?build=<id>`)
  *   project/<path>           files of the open project, read only
+ *   engine/decoders/<file>   decoders for compressed models, from the engine (see decoders.ts)
  *
  * Responses are never cached and carry a strict CSP. Nothing is served when
  * no project is open.
@@ -16,6 +17,8 @@ import { GAME_SCHEME } from '@shared/play'
 import { getCurrentProject } from '../project/state'
 import { resolveInProject } from '../project/service'
 import { isInside } from './resolve'
+import { DECODER_ROUTE, decoderFile } from './decoders'
+import { getEnginePaths } from './engine-paths'
 
 /** CSP of the game page: only its own origin plus data:/blob:, Wasm for Rapier, no remote network. */
 export const GAME_PAGE_CSP = [
@@ -39,6 +42,7 @@ export type GameRoute =
   | { kind: 'bundle'; build: number | null }
   | { kind: 'map'; build: number | null }
   | { kind: 'project'; path: string }
+  | { kind: 'decoder'; name: string }
   | { kind: 'not-found' }
 
 const BUILD_PARAM = /^[1-9][0-9]{0,15}$/
@@ -81,6 +85,7 @@ export function routeGameUrl(raw: string): GameRoute {
   if (path === '/' || path === '/index.html') return { kind: 'index', build: buildParam(url) }
   if (path === '/game.js') return { kind: 'bundle', build: buildParam(url) }
   if (path === '/game.js.map') return { kind: 'map', build: buildParam(url) }
+  if (path.startsWith(DECODER_ROUTE)) return { kind: 'decoder', name: path.slice(DECODER_ROUTE.length) }
   if (path.startsWith('/project/')) {
     const relativePath = safeProjectPath(path.slice('/project/'.length).split('/'))
     return relativePath ? { kind: 'project', path: relativePath } : { kind: 'not-found' }
@@ -241,6 +246,22 @@ async function serveProjectFile(relativePath: string, request: Request): Promise
   })
 }
 
+/** A decoder file of the engine (exact names only; the editor reads them too, so cross-origin is allowed). */
+async function serveDecoder(name: string, request: Request): Promise<Response> {
+  const engine = getEnginePaths()
+  const file = engine ? decoderFile(name, engine.nodeModulesDir) : null
+  if (!file) return text(404, 'Not found.')
+  try {
+    const info = await stat(file.path)
+    if (!info.isFile()) return text(404, 'Not found.')
+    const headers = { ...baseHeaders(file.type), 'Access-Control-Allow-Origin': '*', 'Content-Length': String(info.size) }
+    if (request.method === 'HEAD') return new Response(null, { status: 200, headers })
+    return new Response(Readable.toWeb(createReadStream(file.path)) as ReadableStream<Uint8Array>, { status: 200, headers })
+  } catch {
+    return text(404, 'Not found.')
+  }
+}
+
 /** Handles one request to the game origin. */
 export async function handleGameRequest(request: Request, source: GameProtocolSource): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return text(405, 'Method not allowed.')
@@ -265,6 +286,8 @@ export async function handleGameRequest(request: Request, source: GameProtocolSo
     }
     case 'project':
       return serveProjectFile(route.path, request)
+    case 'decoder':
+      return serveDecoder(route.name, request)
     case 'not-found':
       return text(404, 'Not found.')
   }

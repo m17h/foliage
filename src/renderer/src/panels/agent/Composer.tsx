@@ -13,6 +13,7 @@ import { cn } from '@/lib/cn'
 import { agentStore, useAgentStore } from '@/store/agent'
 import type { AgentThread } from '@/store/agent'
 import { useSceneStore } from '@/store/scene'
+import { ConnectionsChip } from '@/panels/connections/ConnectionsChip'
 import { OptionMenu } from './OptionMenu'
 import type { MenuOption } from './OptionMenu'
 import { prettyModel } from './lib/format'
@@ -178,6 +179,7 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
             options={modelOptions}
             onValueChange={(value) => setModel(value === DEFAULT_MODEL ? null : value)}
           />
+          <ConnectionsChip />
           <span className="min-w-2 flex-1" />
           {running ? (
             <Tooltip content="Stop" shortcut="Esc">

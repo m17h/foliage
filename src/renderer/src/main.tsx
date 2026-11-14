@@ -14,6 +14,13 @@ import { controlsStore } from './store/controls'
 import { flushControlsSave, startControlsSync } from './store/controls-sync'
 import { boardsStore, flushBoardSaves } from './store/boards'
 import { startBoardsSync } from './store/boards-sync'
+import { flushRigSaves, rigsStore } from './store/rig'
+import { startRigSync } from './store/rig-sync'
+import { flushPixelSaves, pixelStore } from './store/pixel'
+import { startPixelSync } from './store/pixel-sync'
+import { startBakeSync } from './bake/controller'
+import { installBakeDevHook } from './bake/dev'
+import { bakeStore } from './store/bake'
 import { shellStore } from './shell/shell-store'
 import { useSpriteEditor } from './panels/sprites/editor-store'
 import { editorStore } from './store/editor'
@@ -22,6 +29,7 @@ import { projectStore } from './store/project'
 import { answerCloseRequest } from './store/close-request'
 import { sceneStore } from './store/scene'
 import { DEV_HOOKS } from './lib/dev-hooks'
+import { characterStore, useNewCharacterDialog } from './panels/character/character-store'
 
 startPersistence()
 startEngineRpc()
@@ -29,6 +37,13 @@ startAgentEvents()
 startPlay()
 startControlsSync()
 startBoardsSync()
+startRigSync()
+startPixelSync()
+startBakeSync()
+// Another project: the character open in the editor belonged to the old one.
+projectStore.subscribe((state, previous) => {
+  if (state.project?.path !== previous.project?.path && characterStore.getState().target) characterStore.getState().close()
+})
 
 // The window is closing: write unsaved scene edits before it goes away.
 // Unsaved work that is not written automatically (a sprite sheet) asks first; Cancel keeps the window open.
@@ -38,7 +53,7 @@ bridge.on('app:closeRequested', () => {
     () => {
       // Fields that save when they lose focus (board cards, inline names) save now.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves()])
+      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves()])
     },
   )
 })
@@ -58,12 +73,18 @@ declare global {
       boards: typeof boardsStore
       shell: typeof shellStore
       sprites: typeof useSpriteEditor
+      rigs?: typeof rigsStore
+      pixel?: typeof pixelStore
+      bake?: typeof bakeStore
+      characters?: typeof characterStore
+      newCharacter?: typeof useNewCharacterDialog
     }
   }
 }
 if (DEV_HOOKS) {
   window.__ageOpenProject = (path) => projectStore.getState().open(path)
-  window.__age = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor }
+  window.__age = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor, rigs: rigsStore, pixel: pixelStore, bake: bakeStore, characters: characterStore, newCharacter: useNewCharacterDialog }
+  installBakeDevHook()
 }
 
 createRoot(document.getElementById('root')!).render(

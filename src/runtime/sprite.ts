@@ -4,12 +4,23 @@
  * in step, so `clone()` and snapshots see the current image, flips, tint and
  * animation.
  */
-import type { BufferGeometry, Material, Mesh } from 'three'
+import { Vector3, type BufferGeometry, type Material, type Mesh } from 'three'
+import { isRigPath, rigOrigin } from '@shared/rig/format'
+import { directionalAnimation } from '@shared/sprite'
 import type { SpriteBillboard, SpriteComponent } from '@shared/scene'
 import { SPRITE_BILLBOARDS } from '@shared/scene'
-import type { Sprite, SpritePlayOptions } from './api'
+import type { Sprite, SpritePlayOptions, SpriteRig } from './api'
 import { SpriteView, type SpriteAssets } from './render/sprites'
-import { currentOwner, runAs } from './scope'
+import { currentOwner, runAs, type Owner } from './scope'
+
+const scratch = new Vector3()
+
+interface RigListener {
+  event: string
+  fn: (event: string, animation: string) => void
+  owner: Owner | null
+  removed: boolean
+}
 
 export interface SpriteHost {
   readonly name: string
@@ -20,6 +31,8 @@ export interface SpriteHost {
 
 export class SpriteImpl implements Sprite {
   readonly view: SpriteView
+  private rigListeners: RigListener[] = []
+  private rigApi: SpriteRig | null = null
 
   constructor(
     assets: SpriteAssets,
@@ -38,6 +51,14 @@ export class SpriteImpl implements Sprite {
         }
       },
       onProblem: (_view, message) => host.warn(`Entity "${host.name}" sprite: ${message}.`),
+      onEvent: (_view, event, animation) => {
+        for (const listener of [...this.rigListeners]) {
+          if (listener.removed || (listener.event !== '*' && listener.event !== event)) continue
+          const call = () => listener.fn(event, animation)
+          if (listener.owner) runAs(listener.owner, 'sprite event', call)
+          else call()
+        }
+      },
     })
     this.view.apply(data)
     const l = this.view.layout
@@ -48,7 +69,7 @@ export class SpriteImpl implements Sprite {
     return this.view.object
   }
 
-  private sync(): void {
+  sync(): void {
     const c = this.view.component
     Object.assign(this.data, c)
     // A clone restarts what is playing now.
@@ -91,7 +112,27 @@ export class SpriteImpl implements Sprite {
   }
 
   get animation(): string {
-    return this.view.animator.clip?.name ?? ''
+    return this.view.animationName
+  }
+
+  get direction(): string {
+    return this.view.component.direction ?? ''
+  }
+  set direction(value: string) {
+    if (typeof value !== 'string') throw new TypeError('sprite.direction must be a direction name like "down" or "up-left" (or "" for none).')
+    const known = this.view.directions
+    if (value && known.length && !known.includes(value)) throw new Error(`sprite.direction: "${this.image}" has no direction "${value}" (it has: ${known.join(', ')}).`)
+    this.view.setDirection(value)
+    this.sync()
+  }
+  get directions(): readonly string[] {
+    return this.view.directions
+  }
+  face(x: number, y: number): string {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new TypeError('sprite.face(x, y) needs a direction as numbers: x right, y up (e.g. the movement vector).')
+    const out = this.view.face(x, y)
+    this.sync()
+    return out
   }
   get time(): number {
     return this.view.animator.time
@@ -107,7 +148,7 @@ export class SpriteImpl implements Sprite {
     return this.view.animator.finished
   }
   get animations(): readonly string[] {
-    return [...(this.view.sheet?.clips.keys() ?? [])]
+    return this.view.animationNames()
   }
 
   get frame(): number {
@@ -132,6 +173,27 @@ export class SpriteImpl implements Sprite {
     this.view.component.speed = speed
     this.view.animator.speed = speed
     this.sync()
+  }
+
+  speedOf(animation: string = this.animation): number {
+    const data = this.view.sheet
+    if (!data || typeof animation !== 'string' || !animation) return 0
+    // The facing's own clip, else its mirror source, else the plain animation.
+    const direction = this.direction
+    const mirror = direction ? data.sheet.mirror?.[direction] : undefined
+    const names = [direction && directionalAnimation(animation, direction), mirror && directionalAnimation(animation, mirror), animation].filter(Boolean) as string[]
+    // Art pixels per second: a sheet's animation (baked sheets), else a layered character's animation.
+    const rig = data.rig?.loaded.animations
+    let pixels = 0
+    for (const name of names) {
+      pixels = data.sheet.animations?.[name]?.speed ?? rig?.[name]?.speed ?? 0
+      if (pixels) break
+    }
+    if (!pixels) return 0
+    const ppu = data.rig?.composed.pixelsPerUnit || data.sheet.pixelsPerUnit || 1
+    const parent = this.view.object.parent
+    const scale = parent ? Math.abs(parent.getWorldScale(scratch).x) || 1 : 1
+    return (pixels / ppu) * this.view.component.speed * scale
   }
 
   private set(key: 'flipX' | 'flipY' | 'lit', value: boolean): void {
@@ -204,7 +266,94 @@ export class SpriteImpl implements Sprite {
     return this.view.layout.height
   }
 
+  get rig(): SpriteRig | null {
+    if (!isRigPath(this.view.component.image)) return null
+    return (this.rigApi ??= this.createRigApi())
+  }
+
+  private createRigApi(): SpriteRig {
+    const view = this.view
+    const info = () => view.sheet?.rig ?? null
+    const part = (name: string) => info()?.loaded.rig.parts.find((p) => p.name === name) ?? null
+    const checkPart = (name: string, method: string) => {
+      if (typeof name !== 'string' || !name) throw new TypeError(`sprite.rig.${method} needs a part name, e.g. "item".`)
+      const rig = info()
+      if (rig && !part(name)) throw new Error(`sprite.rig.${method}: "${view.component.image}" has no part "${name}" (parts: ${rig.loaded.rig.parts.map((p) => p.name).join(', ')}).`)
+    }
+    const placed = (name: string) => {
+      const rig = info()
+      if (!rig) return null
+      const clip = view.animator.clip
+      return rig.parts(clip?.name ?? '', clip ? view.animator.step : 0)[name] ?? null
+    }
+    const self = this
+    return {
+      get parts() {
+        return info()?.loaded.rig.parts.map((p) => p.name) ?? []
+      },
+      variants: (name) => Object.keys(part(name)?.variants ?? {}),
+      equipped: (name) => view.rigOverrides.variants?.[name] ?? null,
+      equip(name, variant) {
+        checkPart(name, 'equip')
+        if (variant !== null && typeof variant !== 'string') throw new TypeError('sprite.rig.equip(part, variant): variant is a variant name, "" for the part’s own image, or null.')
+        const p = part(name)
+        if (p && variant && !p.variants[variant]) throw new Error(`sprite.rig.equip: part "${name}" has no variant "${variant}" (it has: ${Object.keys(p.variants).join(', ') || 'none'}).`)
+        const variants = { ...(view.rigOverrides.variants ?? {}) }
+        if (variant === null) delete variants[name]
+        else variants[name] = variant
+        view.component.equip = variants
+        view.setRigOverrides({ ...view.rigOverrides, variants })
+        self.sync()
+      },
+      setPartImage(name, image) {
+        checkPart(name, 'setPartImage')
+        if (image !== null && typeof image !== 'string') throw new TypeError('sprite.rig.setPartImage(part, image): image is a project-relative path, "" to hide the part, or null to restore it.')
+        const images = { ...(view.rigOverrides.images ?? {}) }
+        if (image === null) delete images[name]
+        else images[name] = image
+        view.setRigOverrides({ ...view.rigOverrides, images })
+      },
+      on(event, fn) {
+        if (typeof event !== 'string' || !event || typeof fn !== 'function') throw new TypeError('sprite.rig.on(event, fn) needs an event name ("footstep", or "*" for all) and a function.')
+        const listener: RigListener = { event, fn, owner: currentOwner(), removed: false }
+        self.rigListeners.push(listener)
+        return () => {
+          listener.removed = true
+          self.rigListeners = self.rigListeners.filter((l) => l !== listener)
+        }
+      },
+      point(name, target = new Vector3()) {
+        const rig = info()
+        if (!rig || typeof name !== 'string') return null
+        const dot = name.indexOf('.')
+        const p = placed(dot < 0 ? name : name.slice(0, dot))
+        if (!p) return null
+        const at = dot < 0 ? p.pivot : p.points[name.slice(dot + 1)]
+        if (!at) return null
+        const origin = rigOrigin(rig.loaded.rig)
+        const ppu = rig.composed.pixelsPerUnit || 1
+        const c = view.component
+        target.set(((at[0] - origin[0]) / ppu) * (c.flipX ? -1 : 1), ((origin[1] - at[1]) / ppu) * (c.flipY ? -1 : 1), 0)
+        const parent = view.object.parent
+        if (parent) {
+          parent.updateWorldMatrix(true, false)
+          parent.localToWorld(target)
+        }
+        return target
+      },
+      speed: (animation) => self.speedOf(animation),
+      angle(name) {
+        const p = placed(name)
+        if (!p) return null
+        // Frame angles turn clockwise (y down); scene angles counter-clockwise.
+        const a = (-p.angle * Math.PI) / 180
+        return view.component.flipX ? Math.PI - a : a
+      },
+    }
+  }
+
   dispose(): void {
+    this.rigListeners = []
     this.view.dispose()
   }
 

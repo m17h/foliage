@@ -45,12 +45,19 @@ import {
 } from 'three'
 import { LAYER_HOVER, LAYER_SCENE, LAYER_SELECTED, THEME, hexToRgb } from './constants'
 
+// Skinning and morph chunks: animated models are outlined in their current pose, not their bind pose.
 const maskVertex = /* glsl */ `
+  #include <common>
+  #include <morphtarget_pars_vertex>
+  #include <skinning_pars_vertex>
   varying vec2 vUv;
   void main() {
     vUv = uv;
-    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-    gl_Position = projectionMatrix * mvPosition;
+    #include <skinbase_vertex>
+    #include <begin_vertex>
+    #include <morphtarget_vertex>
+    #include <skinning_vertex>
+    #include <project_vertex>
   }
 `
 

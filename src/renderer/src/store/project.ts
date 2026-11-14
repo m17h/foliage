@@ -69,6 +69,9 @@ export const useProjectStore = create<ProjectState>((set, get) => {
   const flush = async () => {
     sceneStore.getState().endGesture('Edit')
     const { flushPendingSave } = await import('./persistence')
+    // Debounced saves of the other editors go to the project they were made in, before it changes.
+    const [{ flushControlsSave }, { flushBoardSaves }, { flushRigSaves }, { flushPixelSaves }] = await Promise.all([import('./controls-sync'), import('./boards'), import('./rig'), import('./pixel')])
+    await Promise.allSettled([flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves()])
     await flushPendingSave()
     const state = sceneStore.getState()
     if (state.doc !== state.savedDoc) throw new Error(state.fileError ?? 'Could not save pending scene changes.')

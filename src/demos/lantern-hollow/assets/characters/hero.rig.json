@@ -1,0 +1,1875 @@
+{
+  "format": "agentic.rig",
+  "version": 1,
+  "name": "Hero",
+  "size": [
+    24,
+    24
+  ],
+  "origin": [
+    12,
+    24
+  ],
+  "pixelsPerUnit": 16,
+  "style": "pixel",
+  "outline": {
+    "mode": "character",
+    "color": "#1c1626"
+  },
+  "parts": [
+    {
+      "name": "torso",
+      "parent": null,
+      "image": "hero/torso.png",
+      "pivot": [
+        3,
+        6
+      ],
+      "at": [
+        0,
+        -6
+      ],
+      "order": 30
+    },
+    {
+      "name": "head",
+      "parent": "torso",
+      "image": "hero/head.png",
+      "pivot": [
+        3.5,
+        8
+      ],
+      "at": [
+        0.5,
+        -7
+      ],
+      "order": 40,
+      "variants": {
+        "blink": "hero/head-blink.png"
+      }
+    },
+    {
+      "name": "hat",
+      "parent": "head",
+      "image": "",
+      "at": [
+        0.5,
+        -6
+      ],
+      "order": 42,
+      "variants": {
+        "pointed": {
+          "image": "hero/hat.png",
+          "pivot": [
+            4,
+            5
+          ]
+        }
+      }
+    },
+    {
+      "name": "scarf",
+      "parent": "torso",
+      "image": "hero/scarf.png",
+      "pivot": [
+        3,
+        1
+      ],
+      "at": [
+        1,
+        -6
+      ],
+      "order": 45,
+      "variants": {
+        "wool": "hero/scarf-wool.png"
+      }
+    },
+    {
+      "name": "scarfTail1",
+      "parent": "scarf",
+      "image": "hero/scarf-tail-1.png",
+      "pivot": [
+        3,
+        1
+      ],
+      "at": [
+        -4,
+        0
+      ],
+      "rotation": -8,
+      "order": 44,
+      "variants": {
+        "wool": "hero/scarf-wool-tail.png"
+      },
+      "spring": {
+        "stiffness": 0.3,
+        "damping": 0.25,
+        "gravity": 0.06,
+        "drag": 1.2
+      }
+    },
+    {
+      "name": "scarfTail2",
+      "parent": "scarfTail1",
+      "image": "hero/scarf-tail-2.png",
+      "pivot": [
+        3,
+        1
+      ],
+      "at": [
+        -3,
+        0
+      ],
+      "rotation": 4,
+      "order": 44,
+      "variants": {
+        "wool": "hero/scarf-wool-tail.png"
+      },
+      "points": {
+        "end": [
+          0,
+          1
+        ]
+      },
+      "spring": {
+        "stiffness": 0.22,
+        "damping": 0.2,
+        "gravity": 0.06,
+        "drag": 1.4
+      }
+    },
+    {
+      "name": "armBack",
+      "parent": "torso",
+      "image": "hero/arm-back.png",
+      "pivot": [
+        1,
+        1
+      ],
+      "at": [
+        0,
+        -4
+      ],
+      "order": 10,
+      "points": {
+        "hand": [
+          1,
+          5.5
+        ]
+      }
+    },
+    {
+      "name": "armFront",
+      "parent": "torso",
+      "image": "hero/arm-front.png",
+      "pivot": [
+        1,
+        1
+      ],
+      "at": [
+        2,
+        -5
+      ],
+      "order": 60,
+      "variants": {
+        "fist": "hero/arm-front-fist.png"
+      },
+      "points": {
+        "hand": [
+          1,
+          5.5
+        ]
+      }
+    },
+    {
+      "name": "item",
+      "parent": "armFront",
+      "image": "",
+      "at": [
+        0,
+        4.5
+      ],
+      "order": 61,
+      "variants": {
+        "lantern": {
+          "image": "hero/lantern.png",
+          "pivot": [
+            1.5,
+            0.5
+          ]
+        },
+        "sword": {
+          "image": "hero/sword.png",
+          "pivot": [
+            1.5,
+            8
+          ]
+        }
+      }
+    },
+    {
+      "name": "thighBack",
+      "parent": "torso",
+      "image": "hero/thigh-back.png",
+      "pivot": [
+        1,
+        0
+      ],
+      "at": [
+        -1,
+        0
+      ],
+      "order": 20
+    },
+    {
+      "name": "shinBack",
+      "parent": "thighBack",
+      "image": "hero/shin-back.png",
+      "pivot": [
+        1,
+        0
+      ],
+      "at": [
+        0,
+        2
+      ],
+      "order": 20
+    },
+    {
+      "name": "footBack",
+      "parent": "shinBack",
+      "image": "hero/foot-back.png",
+      "pivot": [
+        1,
+        0
+      ],
+      "at": [
+        0,
+        2
+      ],
+      "order": 21
+    },
+    {
+      "name": "thighFront",
+      "parent": "torso",
+      "image": "hero/thigh-front.png",
+      "pivot": [
+        1,
+        0
+      ],
+      "at": [
+        1,
+        0
+      ],
+      "order": 25
+    },
+    {
+      "name": "shinFront",
+      "parent": "thighFront",
+      "image": "hero/shin-front.png",
+      "pivot": [
+        1,
+        0
+      ],
+      "at": [
+        0,
+        2
+      ],
+      "order": 25
+    },
+    {
+      "name": "footFront",
+      "parent": "shinFront",
+      "image": "hero/foot-front.png",
+      "pivot": [
+        1,
+        0
+      ],
+      "at": [
+        0,
+        2
+      ],
+      "order": 26
+    }
+  ],
+  "animations": {
+    "idle": {
+      "fps": 4,
+      "frames": 4,
+      "loop": true,
+      "ease": "step",
+      "poses": [
+        {
+          "f": 0,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "y": 0
+            },
+            "head": {
+              "variant": ""
+            },
+            "armBack": 14,
+            "armFront": 0,
+            "shinBack": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "footFront": {
+              "worldRot": 0
+            }
+          }
+        },
+        {
+          "f": 1,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "y": 0
+            },
+            "head": {
+              "variant": ""
+            },
+            "armBack": 14,
+            "armFront": 0,
+            "shinBack": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "footFront": {
+              "worldRot": 0
+            }
+          }
+        },
+        {
+          "f": 2,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "y": 1
+            },
+            "head": {
+              "variant": ""
+            },
+            "armBack": 14,
+            "armFront": 0,
+            "shinBack": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "footFront": {
+              "worldRot": 0
+            }
+          }
+        },
+        {
+          "f": 3,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "y": 1
+            },
+            "head": {
+              "variant": "blink"
+            },
+            "armBack": 14,
+            "armFront": 0,
+            "shinBack": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "footFront": {
+              "worldRot": 0
+            }
+          }
+        }
+      ]
+    },
+    "run": {
+      "fps": 14,
+      "frames": 8,
+      "loop": true,
+      "ease": "step",
+      "poses": [
+        {
+          "f": 0,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "x": 1,
+              "y": 0
+            },
+            "armBack": 45,
+            "armFront": -45,
+            "shinBack": {
+              "reach": [
+                -2,
+                0
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                4,
+                0
+              ]
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "footFront": {
+              "worldRot": 0
+            }
+          }
+        },
+        {
+          "f": 1,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "x": 1,
+              "y": 1
+            },
+            "armBack": 33.7,
+            "armFront": -33.7,
+            "shinBack": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                3,
+                -2
+              ]
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "footFront": {
+              "worldRot": 20
+            }
+          }
+        },
+        {
+          "f": 2,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "x": 1,
+              "y": 1
+            },
+            "armBack": 0,
+            "armFront": 0,
+            "shinBack": {
+              "reach": [
+                2,
+                0
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                0,
+                -3
+              ]
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "footFront": {
+              "worldRot": 20
+            }
+          }
+        },
+        {
+          "f": 3,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "x": 1,
+              "y": 1
+            },
+            "armBack": -33.7,
+            "armFront": 33.7,
+            "shinBack": {
+              "reach": [
+                5,
+                0
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                -3,
+                -2
+              ]
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "footFront": {
+              "worldRot": 20
+            }
+          }
+        },
+        {
+          "f": 4,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "x": 1,
+              "y": 0
+            },
+            "armBack": -45,
+            "armFront": 45,
+            "shinBack": {
+              "reach": [
+                6,
+                0
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                -4,
+                0
+              ]
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "footFront": {
+              "worldRot": 0
+            }
+          }
+        },
+        {
+          "f": 5,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "x": 1,
+              "y": 1
+            },
+            "armBack": -33.7,
+            "armFront": 33.7,
+            "shinBack": {
+              "reach": [
+                5,
+                -2
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                -3,
+                0
+              ]
+            },
+            "footBack": {
+              "worldRot": 20
+            },
+            "footFront": {
+              "worldRot": 0
+            }
+          }
+        },
+        {
+          "f": 6,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "x": 1,
+              "y": 1
+            },
+            "armBack": 0,
+            "armFront": 0,
+            "shinBack": {
+              "reach": [
+                2,
+                -3
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footBack": {
+              "worldRot": 20
+            },
+            "footFront": {
+              "worldRot": 0
+            }
+          }
+        },
+        {
+          "f": 7,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "x": 1,
+              "y": 1
+            },
+            "armBack": 33.7,
+            "armFront": -33.7,
+            "shinBack": {
+              "reach": [
+                -1,
+                -2
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                3,
+                0
+              ]
+            },
+            "footBack": {
+              "worldRot": 20
+            },
+            "footFront": {
+              "worldRot": 0
+            }
+          }
+        }
+      ],
+      "events": [
+        [
+          2,
+          "footstep"
+        ],
+        [
+          6,
+          "footstep"
+        ]
+      ],
+      "speed": 112
+    },
+    "jump": {
+      "fps": 8,
+      "frames": 2,
+      "loop": false,
+      "ease": "step",
+      "poses": [
+        {
+          "f": 0,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "x": 1,
+              "y": -1
+            },
+            "armBack": 71.6,
+            "armFront": -146.3,
+            "shinBack": {
+              "reach": [
+                -1,
+                -2
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                3,
+                -3
+              ]
+            },
+            "footBack": {
+              "worldRot": 25
+            },
+            "footFront": {
+              "worldRot": 0
+            }
+          }
+        },
+        {
+          "f": 1,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "x": 1,
+              "y": -1
+            },
+            "armBack": 71.6,
+            "armFront": -146.3,
+            "shinBack": {
+              "reach": [
+                -1,
+                -2
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                3,
+                -2
+              ]
+            },
+            "footBack": {
+              "worldRot": 25
+            },
+            "footFront": {
+              "worldRot": 0
+            }
+          }
+        }
+      ]
+    },
+    "fall": {
+      "fps": 8,
+      "frames": 2,
+      "loop": true,
+      "ease": "step",
+      "poses": [
+        {
+          "f": 0,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "y": 0
+            },
+            "armBack": 135,
+            "armFront": -143.1,
+            "shinBack": {
+              "reach": [
+                -2,
+                0
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                2,
+                -1
+              ]
+            },
+            "footBack": {
+              "worldRot": 15
+            },
+            "footFront": {
+              "worldRot": 0
+            }
+          }
+        },
+        {
+          "f": 1,
+          "ease": "step",
+          "parts": {
+            "torso": {
+              "y": 0
+            },
+            "armBack": 135,
+            "armFront": -135,
+            "shinBack": {
+              "reach": [
+                -2,
+                0
+              ]
+            },
+            "shinFront": {
+              "reach": [
+                2,
+                -1
+              ]
+            },
+            "footBack": {
+              "worldRot": 15
+            },
+            "footFront": {
+              "worldRot": 0
+            }
+          }
+        }
+      ]
+    },
+    "land": {
+      "fps": 12,
+      "frames": 4,
+      "loop": false,
+      "ease": "step",
+      "poses": [
+        {
+          "f": 0,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                1,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "y": 2,
+              "squash": 0.2,
+              "rot": 10
+            },
+            "head": {
+              "rot": 8
+            },
+            "armFront": {
+              "rot": -35
+            },
+            "armBack": {
+              "rot": 40
+            }
+          }
+        },
+        {
+          "f": 1,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                1,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "y": 1,
+              "squash": 0.12,
+              "rot": 7
+            },
+            "head": {
+              "rot": 4
+            },
+            "armFront": {
+              "rot": -25
+            },
+            "armBack": {
+              "rot": 25
+            }
+          }
+        },
+        {
+          "f": 2,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "y": 1,
+              "rot": 2
+            },
+            "armFront": {
+              "rot": -8
+            },
+            "armBack": {
+              "rot": 10
+            }
+          }
+        },
+        {
+          "f": 3,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "y": 0
+            },
+            "armFront": {
+              "rot": 0
+            },
+            "armBack": {
+              "rot": 4
+            }
+          }
+        }
+      ],
+      "tracks": {},
+      "events": [
+        [
+          0,
+          "land"
+        ]
+      ],
+      "holds": [
+        2,
+        2,
+        1,
+        1
+      ]
+    },
+    "attack": {
+      "fps": 16,
+      "frames": 7,
+      "loop": false,
+      "ease": "step",
+      "poses": [
+        {
+          "f": 0,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": -1,
+              "rot": -6
+            },
+            "head": {
+              "rot": -6
+            },
+            "armFront": {
+              "rot": 120,
+              "smear": 0
+            },
+            "armBack": {
+              "rot": -30
+            }
+          }
+        },
+        {
+          "f": 1,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                -2,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": -2,
+              "y": 0,
+              "rot": -12,
+              "squash": -0.05
+            },
+            "head": {
+              "rot": -10
+            },
+            "armFront": {
+              "rot": 170,
+              "smear": 0
+            },
+            "armBack": {
+              "rot": -45
+            }
+          }
+        },
+        {
+          "f": 2,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                4,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": 2,
+              "y": 1,
+              "rot": 8
+            },
+            "head": {
+              "rot": -3
+            },
+            "armFront": {
+              "rot": 280,
+              "smear": 130
+            },
+            "armBack": {
+              "rot": 55
+            }
+          }
+        },
+        {
+          "f": 3,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                4,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": 3,
+              "y": 2,
+              "rot": 10,
+              "squash": 0.08
+            },
+            "head": {
+              "rot": -4
+            },
+            "armFront": {
+              "rot": 325,
+              "smear": 0
+            },
+            "armBack": {
+              "rot": 60
+            }
+          }
+        },
+        {
+          "f": 4,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                4,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": 3,
+              "y": 2,
+              "rot": 8
+            },
+            "head": {
+              "rot": -3
+            },
+            "armFront": {
+              "rot": 340,
+              "smear": 0
+            },
+            "armBack": {
+              "rot": 45
+            }
+          }
+        },
+        {
+          "f": 5,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                2,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": 1,
+              "y": 1,
+              "rot": 3
+            },
+            "head": {
+              "rot": -1
+            },
+            "armFront": {
+              "rot": 350,
+              "smear": 0
+            },
+            "armBack": {
+              "rot": 20
+            }
+          }
+        },
+        {
+          "f": 6,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": 0,
+              "y": 0,
+              "rot": 0
+            },
+            "head": {
+              "rot": 0
+            },
+            "armFront": {
+              "rot": 360,
+              "smear": 0
+            },
+            "armBack": {
+              "rot": 6
+            }
+          }
+        }
+      ],
+      "tracks": {},
+      "events": [
+        [
+          2,
+          "hit"
+        ]
+      ],
+      "holds": [
+        1,
+        3,
+        1,
+        2,
+        2,
+        1,
+        2
+      ]
+    },
+    "cast": {
+      "fps": 10,
+      "frames": 5,
+      "loop": false,
+      "ease": "step",
+      "poses": [
+        {
+          "f": 0,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": -1,
+              "y": 1,
+              "rot": -4
+            },
+            "head": {
+              "rot": 4
+            },
+            "armFront": {
+              "rot": -40
+            },
+            "armBack": {
+              "rot": -30
+            }
+          }
+        },
+        {
+          "f": 1,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": -1,
+              "y": -1,
+              "rot": -8,
+              "squash": -0.08
+            },
+            "head": {
+              "rot": -8
+            },
+            "armFront": {
+              "rot": -170
+            },
+            "armBack": {
+              "rot": -160
+            },
+            "item": {
+              "flash": 0.5
+            }
+          }
+        },
+        {
+          "f": 2,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                3,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": 2,
+              "y": 1,
+              "rot": 10
+            },
+            "head": {
+              "rot": 6
+            },
+            "armFront": {
+              "rot": -95
+            },
+            "armBack": {
+              "rot": -85
+            },
+            "item": {
+              "flash": 1
+            }
+          }
+        },
+        {
+          "f": 3,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                3,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": 2,
+              "y": 1,
+              "rot": 8
+            },
+            "head": {
+              "rot": 4
+            },
+            "armFront": {
+              "rot": -90
+            },
+            "armBack": {
+              "rot": -80
+            },
+            "item": {
+              "flash": 0.4
+            }
+          }
+        },
+        {
+          "f": 4,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": 0,
+              "y": 0,
+              "rot": 0
+            },
+            "head": {
+              "rot": 0
+            },
+            "armFront": {
+              "rot": -10
+            },
+            "armBack": {
+              "rot": 4
+            },
+            "item": {
+              "flash": 0
+            }
+          }
+        }
+      ],
+      "tracks": {},
+      "events": [
+        [
+          2,
+          "cast"
+        ]
+      ],
+      "holds": [
+        2,
+        3,
+        1,
+        3,
+        2
+      ]
+    },
+    "hurt": {
+      "fps": 12,
+      "frames": 4,
+      "loop": false,
+      "ease": "step",
+      "poses": [
+        {
+          "f": 0,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                -2,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": -3,
+              "y": 1,
+              "rot": -15,
+              "flash": 1
+            },
+            "head": {
+              "rot": -15
+            },
+            "armFront": {
+              "rot": -60
+            },
+            "armBack": {
+              "rot": 60
+            }
+          }
+        },
+        {
+          "f": 1,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                -2,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": -2,
+              "y": 1,
+              "rot": -11,
+              "flash": 0
+            },
+            "head": {
+              "rot": -10
+            },
+            "armFront": {
+              "rot": -40
+            },
+            "armBack": {
+              "rot": 45
+            }
+          }
+        },
+        {
+          "f": 2,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": -1,
+              "y": 0,
+              "rot": -4,
+              "flash": 0
+            },
+            "head": {
+              "rot": -3
+            },
+            "armFront": {
+              "rot": -12
+            },
+            "armBack": {
+              "rot": 15
+            }
+          }
+        },
+        {
+          "f": 3,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": 0,
+              "y": 0,
+              "rot": 0,
+              "flash": 0
+            },
+            "head": {
+              "rot": 0
+            },
+            "armFront": {
+              "rot": 0
+            },
+            "armBack": {
+              "rot": 4
+            }
+          }
+        }
+      ],
+      "tracks": {},
+      "events": [],
+      "holds": [
+        2,
+        2,
+        1,
+        1
+      ]
+    },
+    "die": {
+      "fps": 10,
+      "frames": 5,
+      "loop": false,
+      "ease": "step",
+      "poses": [
+        {
+          "f": 0,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                -2,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": -2,
+              "y": 1,
+              "rot": -14,
+              "flash": 1
+            },
+            "head": {
+              "rot": -14
+            },
+            "armFront": {
+              "rot": -60
+            },
+            "armBack": {
+              "rot": 60
+            }
+          }
+        },
+        {
+          "f": 1,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                -1,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": 0
+            },
+            "footBack": {
+              "worldRot": 0
+            },
+            "torso": {
+              "x": -2,
+              "y": 2,
+              "rot": -10,
+              "flash": 0
+            },
+            "head": {
+              "rot": 10
+            },
+            "armFront": {
+              "rot": -20
+            },
+            "armBack": {
+              "rot": 25
+            }
+          }
+        },
+        {
+          "f": 2,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                0,
+                2
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                -2,
+                2
+              ]
+            },
+            "footFront": {
+              "worldRot": -45
+            },
+            "footBack": {
+              "worldRot": -45
+            },
+            "torso": {
+              "x": -4,
+              "y": 3,
+              "rot": -45
+            },
+            "head": {
+              "rot": -10
+            },
+            "armFront": {
+              "rot": -90
+            },
+            "armBack": {
+              "rot": 40
+            }
+          }
+        },
+        {
+          "f": 3,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                -2,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": -88
+            },
+            "footBack": {
+              "worldRot": -88
+            },
+            "torso": {
+              "x": -5,
+              "y": 4,
+              "rot": -88,
+              "squash": 0.08
+            },
+            "head": {
+              "rot": 5
+            },
+            "armFront": {
+              "rot": -150
+            },
+            "armBack": {
+              "rot": -20
+            }
+          }
+        },
+        {
+          "f": 4,
+          "parts": {
+            "shinFront": {
+              "reach": [
+                0,
+                0
+              ]
+            },
+            "shinBack": {
+              "reach": [
+                -2,
+                0
+              ]
+            },
+            "footFront": {
+              "worldRot": -90
+            },
+            "footBack": {
+              "worldRot": -90
+            },
+            "torso": {
+              "x": -5,
+              "y": 4,
+              "rot": -90
+            },
+            "head": {
+              "rot": 0
+            },
+            "armFront": {
+              "rot": -160
+            },
+            "armBack": {
+              "rot": -10
+            }
+          }
+        }
+      ],
+      "tracks": {},
+      "events": [
+        [
+          3,
+          "thud"
+        ]
+      ],
+      "holds": [
+        2,
+        1,
+        1,
+        2,
+        4
+      ]
+    }
+  }
+}

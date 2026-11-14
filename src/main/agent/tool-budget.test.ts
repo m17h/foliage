@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest'
+import { blenderTools } from '../blender/tool'
+import { pixelLabImportTool } from '../connections/pixellab/adapter'
+import { createEngineServer } from './engine-tools'
+import { referenceFor, REFERENCE_TOPICS } from './reference-tool'
+
+/**
+ * Every tool definition is sent to the model in every turn that loads it,
+ * so the tool layer has a budget: description plus JSON schema, exactly as
+ * the engine's MCP server lists them, with every connection's tools
+ * (Blender, PixelLab) included.
+ */
+const PER_TOOL = 3_000
+/** A few tools may justify more; name them here with the reason. */
+const EXCEPTIONS: Record<string, string> = {}
+const EXCEPTION_LIMIT = 6_000
+const TOTAL = 60_000
+
+type Listed = { name: string; description?: string; inputSchema: unknown }
+
+/** The tool definitions exactly as the engine's MCP server lists them to Claude Code. */
+async function listedTools(): Promise<Listed[]> {
+  const extra = [
+    ...blenderTools({ run: async () => { throw new Error('not in tests') } }, undefined),
+    pixelLabImportTool({} as never, (async () => { throw new Error('not in tests') }) as never),
+  ]
+  const server = createEngineServer(async () => null as never, extra) as unknown as { instance: { server: { _requestHandlers: Map<string, (request: unknown, extra: unknown) => Promise<{ tools: Listed[] }>> } } }
+  const handler = server.instance.server._requestHandlers.get('tools/list')!
+  return (await handler({ method: 'tools/list', params: {} }, {})).tools
+}
+
+export async function toolSizes(): Promise<{ name: string; size: number }[]> {
+  return (await listedTools()).map((t) => ({ name: t.name, size: JSON.stringify(t).length })).sort((a, b) => b.size - a.size)
+}
+
+describe('tool definition budget', () => {
+  it(`keeps every tool under ${PER_TOOL} characters (exceptions under ${EXCEPTION_LIMIT}) and all of them under ${TOTAL}`, async () => {
+    const sizes = await toolSizes()
+    const fs = await import('node:fs')
+    const total = sizes.reduce((s, t) => s + t.size, 0)
+    // TOOL_SIZES=<file> / TOOL_DUMP=<file> write the measurements for a report.
+    if (process.env.TOOL_SIZES) fs.writeFileSync(process.env.TOOL_SIZES, JSON.stringify({ total, count: sizes.length, sizes, topics: Object.fromEntries(REFERENCE_TOPICS.map((t) => [t, referenceFor(t)?.length ?? 0])) }, null, 1))
+    if (process.env.TOOL_DUMP) fs.writeFileSync(process.env.TOOL_DUMP, JSON.stringify(await listedTools(), null, 1))
+    expect(sizes.length).toBeGreaterThan(40)
+    const over = sizes.filter((t) => t.size > (t.name in EXCEPTIONS ? EXCEPTION_LIMIT : PER_TOOL))
+    expect(over, 'Move reference detail into engine_reference topics (reference-tool.ts) or use compactTool').toEqual([])
+    expect(total).toBeLessThanOrEqual(TOTAL)
+  })
+
+  it('lists schemas without size-only keywords', async () => {
+    const text = JSON.stringify(await listedTools())
+    expect(text).not.toContain('"$schema"')
+    expect(text).not.toContain('maxLength')
+    expect(text).not.toContain('9007199254740991')
+  })
+
+  it('serves every reference topic the tools and the guide name', async () => {
+    const text = JSON.stringify(await listedTools())
+    const named = new Set([...text.matchAll(/engine_reference\(\\"([a-z-]+)\\"\)/g)].map((m) => m[1]))
+    expect(named.size).toBeGreaterThan(5)
+    for (const topic of named) expect(REFERENCE_TOPICS, topic).toContain(topic)
+    for (const topic of REFERENCE_TOPICS) expect(referenceFor(topic)?.length ?? 0, topic).toBeGreaterThan(200)
+    expect(referenceFor('nope')).toBeNull()
+  })
+})

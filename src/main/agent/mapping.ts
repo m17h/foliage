@@ -1,6 +1,12 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { pixelToolLabels } from './pixel-tools'
+import { rigToolLabels } from './rig-tools'
+import { modelToolLabels } from './model-tools'
+import { bakeToolLabels } from './bake-tools'
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent, AgentSendRequest, AgentToolKind, AgentUsage } from '../../shared/agent'
+import { connectionToolTitle } from '../connections/titles'
+import { blenderToolTitle } from '../../shared/blender'
 
 type WithoutThread<T> = T extends { threadId: string } ? Omit<T, 'threadId'> : never
 type EventPayload = WithoutThread<AgentEvent>
@@ -36,9 +42,17 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
       check_game_code: 'Check game code', list_behaviors: 'List behaviors', play_game: 'Play game', stop_game: 'Stop game',
       get_game_state: 'Get game state', send_game_input: 'Send game input', capture_game: 'Capture game',
       list_boards: 'List boards', read_board: `Read board ${JSON.stringify(p.board ?? '')}`, create_board: `Create board ${JSON.stringify(p.title ?? '')}`,
-      edit_board: `Edit board ${JSON.stringify(p.board ?? '')}`, set_card_status: `Update cards on ${JSON.stringify(p.board ?? '')}`, show_board: `Show board ${JSON.stringify(p.board ?? '')}` }
+      edit_board: `Edit board ${JSON.stringify(p.board ?? '')}`, set_card_status: `Update cards on ${JSON.stringify(p.board ?? '')}`, show_board: `Show board ${JSON.stringify(p.board ?? '')}`,
+      ...pixelToolLabels(p),
+      ...rigToolLabels(p),
+      ...modelToolLabels(p),
+      ...bakeToolLabels(p),
+      import_pixellab_art: `Bring in PixelLab art ${JSON.stringify(p.name ?? '')}`,
+      run_blender: blenderToolTitle(p), blender_reference: 'Blender · Read the helper reference',
+      engine_reference: `Read the reference: ${Array.isArray(p.topics) ? p.topics.map(String).join(', ') : ''}` }
     title = labels[action] ?? action
   }
+  else title = connectionToolTitle(name, input) ?? title
   return { kind, title: title.replace(/[\r\n\t]+/g, ' ').slice(0, 180) }
 }
 
@@ -153,12 +167,16 @@ export function turnUsage(result: SDKResultMessage, previous: UsageTotals): Agen
 
 export function userPrompt(request: AgentSendRequest): string {
   if (!request.context) return request.text
-  const { scenePath, selection, board } = request.context
+  const { scenePath, selection, board, pixel, character } = request.context
   // The plan board only while the user looks at it or has cards selected, compactly.
   const boardContext = board
     ? { board: { path: board.path, title: board.title, ...(board.open ? { open: true } : {}), ...(board.cards.length ? { selectedCards: board.cards } : {}) } }
     : {}
-  return `<editor-context>\n${JSON.stringify({ scenePath, selection, ...boardContext }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
+  // The pixel document open in the Pixel Studio (frames count from 0, as the pixel tools do).
+  const pixelContext = pixel ? { pixelStudio: { doc: pixel.path, ...pixel, path: undefined } } : {}
+  // The layered character open in the character editor (frames count from 0, as the character tools do).
+  const characterContext = character ? { character } : {}
+  return `<editor-context>\n${JSON.stringify({ scenePath, selection, ...boardContext, ...pixelContext, ...characterContext }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
 }
 export function friendlyError(error: unknown): string {
   const text = (error instanceof Error ? error.message : String(error)).slice(0, 1800)

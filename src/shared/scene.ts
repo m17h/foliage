@@ -106,6 +106,11 @@ export const SpriteComponentSchema = z.object({
   frame: z.union([z.number().int().min(0), z.string().min(1)]).default(0),
   /** Animation of the sheet to play; empty shows `frame`. */
   animation: z.string().default(''),
+  /**
+   * Facing direction for art drawn in several directions (see `directions` in
+   * sprite sheets), e.g. "down" or "up-left". Omitted: the art has one facing.
+   */
+  direction: z.string().max(40).optional(),
   /** Start playing `animation` when the game starts. */
   autoplay: z.boolean().default(true),
   /** Playback speed multiplier for animations. */
@@ -121,8 +126,61 @@ export const SpriteComponentSchema = z.object({
   lit: z.boolean().default(false),
   /** Turn towards the camera: `camera` faces it fully, `upright` only turns around the vertical axis (2.5D characters). */
   billboard: z.enum(SPRITE_BILLBOARDS).default('none'),
+  /** Layered characters (`*.rig.json`): part -> variant it shows whatever the animations say (equipment, another look). */
+  equip: z.record(z.string(), z.string()).optional(),
 })
 export type SpriteComponent = z.infer<typeof SpriteComponentSchema>
+
+/** File extensions of 3D models the `model` component can show (glTF 2.0). */
+export const MODEL_FILE_EXTENSIONS = ['.glb', '.gltf'] as const
+
+/** True for a glTF model path (`.glb`, or `.gltf` with its buffers and textures beside it). */
+export function isModelPath(path: string): boolean {
+  const lower = path.toLowerCase()
+  return MODEL_FILE_EXTENSIONS.some((ext) => lower.endsWith(ext))
+}
+
+export const MODEL_ANCHORS = ['file', 'bottom', 'center'] as const
+export type ModelAnchor = (typeof MODEL_ANCHORS)[number]
+
+/**
+ * A 3D model from a glTF file (`.glb` or `.gltf`), with its materials,
+ * skeleton and animations. The model's front (+Z in glTF) faces the entity's
+ * forward (-Z), so `lookAt` and `getForward` agree with what is drawn.
+ */
+export const ModelComponentSchema = z.object({
+  /** Project-relative path of a `.glb` or `.gltf` file. Empty shows a placeholder box. */
+  file: z.string().default(''),
+  /** Animation (clip) of the file to play; empty shows the model's rest pose. */
+  animation: z.string().default(''),
+  /** Start playing `animation` when the game starts (the editor shows its first frame). */
+  autoplay: z.boolean().default(true),
+  /** Repeat `animation`; off plays it once and holds the last frame. */
+  loop: z.boolean().default(true),
+  /** Playback speed multiplier. */
+  speed: z.number().min(0).max(100).default(1),
+  /**
+   * Height in meters to scale the model to (uniformly, before the entity's
+   * scale). 0 keeps the file's own size.
+   */
+  height: z.number().min(0).max(10000).default(0),
+  /**
+   * Where the entity's origin sits on the model: `file` as authored,
+   * `bottom` the center of its base (feet on the ground), `center` its middle.
+   */
+  anchor: z.enum(MODEL_ANCHORS).default('file'),
+  /** Tint multiplied with the model's colors; white leaves it unchanged. */
+  color: HexColor.default('#ffffff'),
+  castShadow: z.boolean().default(true),
+  receiveShadow: z.boolean().default(true),
+  /**
+   * Keep animations in place: the skeleton's root does not wander off
+   * horizontally (walk cycles stay over the entity, which game code moves).
+   * Off plays the file's root motion as authored (the entity does not follow).
+   */
+  inPlace: z.boolean().default(true),
+})
+export type ModelComponent = z.infer<typeof ModelComponentSchema>
 
 export const BODY_KINDS = ['dynamic', 'static', 'kinematic'] as const
 export type BodyKind = (typeof BODY_KINDS)[number]
@@ -155,13 +213,15 @@ export type ColliderShape = (typeof COLLIDER_SHAPES)[number]
 /**
  * Collision shape, in the entity's local space (it scales with the entity).
  *   auto      fits the entity's `mesh` shape (or its `sprite` frame) exactly
- *             and ignores `size`; with neither it is a box of `size`
+ *             and ignores `size`; a `model` gets a capsule around it when it
+ *             has a skeleton (characters), otherwise a box around it; with
+ *             none of them it is a box of `size`
  *   box       `size` is the full width, height and depth
  *   sphere    `size[0]` is the diameter
  *   capsule   `size[0]` is the diameter, `size[1]` the total height (axis Y)
  *   cylinder  `size[0]` is the diameter, `size[1]` the height (axis Y)
- *   mesh      the exact triangles of the entity's mesh (static and kinematic
- *             bodies; dynamic bodies fall back to the mesh's convex hull)
+ *   mesh      the exact triangles of the entity's mesh or model (static and
+ *             kinematic bodies; dynamic bodies fall back to the convex hull)
  */
 export const ColliderComponentSchema = z.object({
   shape: z.enum(COLLIDER_SHAPES).default('auto'),
@@ -196,6 +256,7 @@ export const ComponentsSchema = z
   .object({
     mesh: MeshComponentSchema.optional(),
     sprite: SpriteComponentSchema.optional(),
+    model: ModelComponentSchema.optional(),
     light: LightComponentSchema.optional(),
     camera: CameraComponentSchema.optional(),
     body: BodyComponentSchema.optional(),
@@ -206,7 +267,7 @@ export const ComponentsSchema = z
 export type Components = z.infer<typeof ComponentsSchema>
 
 /** Built-in components edited as fixed property sections. `behaviors` is built in too but edited as cards. */
-export const BUILTIN_COMPONENT_KEYS = ['mesh', 'sprite', 'light', 'camera', 'body', 'collider'] as const
+export const BUILTIN_COMPONENT_KEYS = ['mesh', 'model', 'sprite', 'light', 'camera', 'body', 'collider'] as const
 export type BuiltinComponentKey = (typeof BUILTIN_COMPONENT_KEYS)[number]
 
 // --- entity -----------------------------------------------------------------

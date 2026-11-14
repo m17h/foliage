@@ -17,6 +17,7 @@ import {
   ChevronDown,
   Circle,
   Cone,
+  Cuboid,
   Cylinder,
   Globe,
   Grid3x3,
@@ -37,6 +38,7 @@ import {
   Sun,
   Torus,
   Undo2,
+  Brush,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -65,6 +67,7 @@ import { cn } from '@/lib/cn'
 import { presetLabel, type EntityPreset } from '@shared/scene-ops'
 import { editorStore, useEditorStore, type GridUnit, type TransformTool } from '@/store/editor'
 import { usePlayStore } from '@/store/play'
+import { newPixelArt } from '@/panels/pixel/NewPixelArtDialog'
 import { sceneStore, selectCanRedo, selectCanUndo, useSceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
 import { frameSelection, getCommand, shortcutOf, type CommandId } from './commands'
@@ -467,6 +470,7 @@ const PRESET_ICONS: Record<EntityPreset, LucideIcon> = {
   cone: Cone,
   capsule: Pill,
   torus: Torus,
+  model: Cuboid,
   sprite: Image,
   'directional-light': Sun,
   'point-light': Lightbulb,
@@ -477,6 +481,7 @@ const PRESET_ICONS: Record<EntityPreset, LucideIcon> = {
 const PRESET_GROUPS: { label: string | null; presets: EntityPreset[] }[] = [
   { label: null, presets: ['empty'] },
   { label: 'Meshes', presets: ['box', 'sphere', 'plane', 'cylinder', 'cone', 'capsule', 'torus'] },
+  { label: '3D models', presets: ['model'] },
   { label: '2D', presets: ['sprite'] },
   { label: 'Lights', presets: ['directional-light', 'point-light', 'spot-light'] },
   { label: 'Camera', presets: ['camera'] },
@@ -506,6 +511,11 @@ function AddMenu() {
                 {presetLabel(preset)}
               </DropdownMenuItem>
             ))}
+            {group.label === '2D' ? (
+              <DropdownMenuItem icon={Brush} onSelect={() => newPixelArt()}>
+                New pixel art…
+              </DropdownMenuItem>
+            ) : null}
           </DropdownMenuGroup>
         ))}
       </DropdownMenuContent>

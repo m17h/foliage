@@ -38,6 +38,7 @@ const StatsSchema = z.object({
   frameMs: finite.min(0),
   entities: finite.min(0),
   bodies: finite.min(0),
+  frames: finite.min(0).optional(),
 })
 
 const SnapshotEntitySchema = z.object({

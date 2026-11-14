@@ -4,6 +4,9 @@
  * Keep it accurate to `scene.ts` and the runtime (`src/runtime`) — agents
  * treat it as the spec.
  */
+import { PIXEL_GUIDE } from './pixel/guide'
+import { RIG_GUIDE } from './rig/guide'
+import { BAKE_GUIDE } from './bake/guide'
 import { BOARD_STATUSES, BOARD_SUFFIX, BOARDS_DIR } from './board'
 import { CONTROLS_FILE, CONTROLS_FORMAT, CONTROLS_VERSION, DEFAULT_CONTROLS } from './controls'
 import { PROJECT_MANIFEST_FILE } from './project'
@@ -82,6 +85,15 @@ Built-in components:
   the camera, \`upright\`: turns only around Y, for 2.5D). Size = frame pixels
   / \`pixelsPerUnit\` x entity scale. Sprites draw back to front by Z, then
   \`order\`; opaque meshes hide sprites behind them.
+- \`model\`: a glTF 3D model (\`.glb\`, or \`.gltf\` with its files): \`file\`,
+  \`animation\` (a clip name; empty = rest pose) with \`autoplay\`, \`loop\`,
+  \`speed\`, \`height\` (meters to scale it to; 0 = as authored), \`anchor\`
+  (\`file\`, \`bottom\`: feet on the entity origin, \`center\`), \`color\` tint,
+  \`castShadow\`, \`receiveShadow\`, \`inPlace\` (true: walk cycles stay over the
+  entity). Its front faces the entity's -Z. \`describe_model\` lists clip and
+  bone names. A model also plays the clips of the animation libraries in
+  its sidecar \`<model>.motion.json\` (\`{ "libraries": ["assets/motion/x.glb"] }\`),
+  retargeted to its skeleton (see Shared motion).
 - \`light\`: \`kind\` (${LIGHT_KINDS.map((s) => `\`${s}\``).join(', ')}), \`color\`, \`intensity\`,
   \`range\` (point/spot), \`angle\` (spot: the full cone angle in degrees),
   \`castShadow\`. Directional and spot lights shine along the entity's local
@@ -98,8 +110,9 @@ Built-in components:
   \`linearDamping\` (0), \`angularDamping\` (0.05), \`lockRotation\` (false).
 - \`collider\`: \`shape\` (${list(COLLIDER_SHAPES)}; default auto), \`size\`,
   \`offset\` [x, y, z], \`friction\` (0.5), \`bounciness\` 0-1 (0), \`trigger\`
-  (false). \`auto\` fits the entity's mesh exactly; without a mesh it is a box
-  around the sprite's frame (0.5 m deep); with neither a box of \`size\`. \`size\` is always [x, y, z]: box = full
+  (false). \`auto\` fits the entity's mesh exactly; a model gets a capsule
+  (skinned) or box around it, a sprite a box around its frame (0.5 m deep);
+  otherwise a box of \`size\`. \`size\` is always [x, y, z]: box = full
   width, height, depth; sphere = diameter first; capsule and cylinder =
   diameter, total height first. \`mesh\` = the exact
   triangles, static and kinematic bodies only. Colliders scale with the
@@ -171,7 +184,8 @@ the user can see the scene.
 \`check_game_code\` (fix every error first), \`play_game\`, then verify with
 \`get_game_state\`, \`send_game_input\` (input actions, not keys) and
 \`capture_game\`; fix and repeat, and \`stop_game\` when done. While the game
-runs, saved code changes restart it and parameter edits apply live.`
+runs, saved code changes restart it and parameter edits apply live. Before
+using a 3D model, \`describe_model\` gives its animation and bone names.`
 
 export const PROJECT_LAYOUT_GUIDE = `## Project layout
 
@@ -280,7 +294,7 @@ play, so read \`params.x\` where you use it. Never assign to \`params\`.
 \`active\`, \`destroyed\`, \`parent\`, \`children\`, \`setParent(entity | null)\`.
 \`object3D\` (THREE.Group; add custom three.js objects here), \`mesh\` (own
 MeshStandardMaterial, safe to change), \`light\`, \`camera\`, \`sprite\` (see
-Sprites).
+Sprites), \`model\` (see 3D models).
 \`position\`, \`rotation\` (Euler, radians), \`quaternion\`, \`scale\`: local to the
 parent. \`getWorldPosition(v?)\`, \`getWorldQuaternion(q?)\`, \`getForward(v?)\`
 (world -Z), \`getRight(v?)\` (+X), \`getUp(v?)\` (+Y), \`lookAt(point | entity)\`
@@ -434,6 +448,13 @@ if the sheet has no such animation), \`stop()\`, \`animation\`, \`playing\`,
 settable), \`animations\`, \`frameCount\`, \`ready\`, \`error\`, \`width\`/\`height\`
 (world units), \`object\` (the mesh; its material is shared, do not change it).
 Animations run on game time (pause, \`time.scale\`); \`clone()\` keeps changes.
+Art drawn in several directions (baked sheets, layered characters):
+\`face(x, y)\` turns toward a vector (x right, y up; no flicker between two
+facings) and returns the facing, \`direction\` sets one by name, \`directions\`
+lists them; \`play('walk')\` then shows "walk@<facing>". **\`speedOf(name?)\`**:
+the ground speed in world units per second (with \`speed\` and the entity's
+scale) at which that walk or run's feet don't slide, 0 when the art has none;
+move at it while the animation plays.
 
 2D conventions: \`input.move.y\` is up; angles are \`rotation.z\` (radians,
 counter-clockwise); face left/right with \`flipX\`; "forward" of a ship drawn
@@ -464,7 +485,75 @@ update() {
 \`\`\`
 
 Top-down: scene \`"gravity": [0, 0, 0]\`, and set both axes:
-\`velocity.set(move.x, move.y, 0).multiplyScalar(params.speed)\`.
+\`velocity.set(move.x, move.y, 0).multiplyScalar(params.speed)\`. A walker for
+art with "walk" and "idle" in several directions, moving at the art's own
+stride:
+
+\`\`\`ts
+import * as THREE from 'three'
+import { defineBehavior } from 'engine'
+
+export default defineBehavior({
+  name: 'Walker',
+  description: 'Walks where the move input points, facing that way.',
+  params: {
+    speed: { type: 'number', default: 1.5, min: 0, max: 10, unit: 'm/s', label: 'Speed', description: 'Used when the art has no stride of its own.' },
+  },
+  setup({ entity, params, game }) {
+    const step = new THREE.Vector3()
+    return {
+      update(dt) {
+        const sprite = entity.sprite!
+        const move = game.input.move
+        if (move.lengthSq() < 0.01) return void sprite.play('idle')
+        sprite.face(move.x, move.y)
+        sprite.play('walk')
+        step.set(move.x, move.y, 0).normalize().multiplyScalar((sprite.speedOf('walk') || params.speed) * dt)
+        entity.position.add(step)
+      },
+    }
+  },
+})
+\`\`\`
+
+### 3D models
+
+\`entity.model\` (null without a \`model\` component): \`play(name, { fade, loop,
+speed, restart, onFinish }?)\` blends from the current clip (repeating the
+playing clip does nothing; it loops unless \`loop: false\`, which holds the
+last frame), \`stop()\`, \`rest()\`, \`animation\`, \`animations\`, \`clips\`
+(name, duration), \`time\`, \`duration\`, \`playing\`, \`finished\`, \`speed\`,
+\`color\`, \`file\`, \`ready\`, \`error\`, \`size\`, \`bones\`, \`bone(name)\`
+(THREE.Object3D), \`boneWorldPosition(name, v?)\`, \`attach(entity, bone)\` /
+\`detach(entity)\` (the entity follows the bone: a sword in a hand),
+\`object\`. Clips run on game time. A model character is the PlayerController
+above with \`"model": { "file": "assets/hero.glb", "anchor": "bottom" }\`
+instead of the mesh and scale (\`"collider": {}\` fits a capsule), plus:
+
+\`\`\`ts
+update() {
+  const model = entity.model!
+  if (!character.grounded) model.play('Jump', { loop: false })
+  else model.play(character.velocity.lengthSq() > 0.5 ? 'Run' : 'Idle', { fade: 0.15 })
+  if (velocity.x !== 0 || velocity.z !== 0) entity.rotation.y = Math.atan2(-velocity.x, -velocity.z)   // face where it runs
+},
+\`\`\`
+
+### Shared motion
+
+Animations made once play on any humanoid. Find clips by description with
+\`search_motion\` ("heavy two-handed swing", "walk left", "idle loop"; it
+searches the model's libraries and the motion packs installed on this
+computer and returns facts: loops, speed, stride, hands busy), then
+\`use_motion\` with the result's \`clip\` (it copies pack clips into
+\`assets/motion/\` and lists them in the model's sidecar); play it by name.
+Build characters on the engine's skeleton so clips need no mapping:
+\`root\` › \`pelvis\` › \`spine_01\`-\`spine_03\` › \`neck_01\` › \`Head\`; from
+\`spine_03\`: \`clavicle_l\` › \`upperarm_l\` › \`lowerarm_l\` › \`hand_l\`; from
+\`pelvis\`: \`thigh_l\` › \`calf_l\` › \`foot_l\` › \`ball_l\` (and \`_r\`); T-pose,
+facing +Z, meters (Blender's \`age.humanoid()\` makes exactly this). Other
+skeletons (Mixamo, Rigify, VRM...) are mapped automatically;
+\`describe_model\` reports what is not ("left arm not mapped").
 
 ### Pickups and a counter
 
@@ -567,19 +656,113 @@ between conversations. Nothing on them runs; they describe intent.
   placed automatically). Don't rearrange the user's board unless asked.`
 
 /**
- * Where the engine keeps the full reference inside a project, for agents
- * working on it outside the editor (inside the editor it is part of the
- * system prompt). Written when a project is created and rewritten when it is
- * opened and differs, so it always matches the engine version.
+ * The art sections (sent on demand, with the tools that need them).
+ */
+export { PIXEL_GUIDE }
+export { RIG_GUIDE }
+export { BAKE_GUIDE }
+
+/**
+ * Where the engine keeps the complete reference inside a project: read on
+ * demand by the agent in the editor (its system prompt holds only the core,
+ * see `buildAgentSystemGuide`) and by agents working outside the editor.
+ * Written when a project is created and rewritten when it is opened and
+ * differs, so it always matches the engine version.
  */
 export const ENGINE_GUIDE_FILE = '.agentic/ENGINE_GUIDE.md'
 
-/** Content of `ENGINE_GUIDE_FILE`: the engine reference (project layout, scenes, game code, boards). */
+/** Sections of a guide by heading ("### Physics" -> "Physics"); the text before the first one is "". */
+function sectionsOf(guide: string): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const part of guide.split(/\n(?=### )/)) {
+    const end = part.indexOf('\n')
+    out.set(part.startsWith('### ') ? part.slice(4, end < 0 ? undefined : end).trim() : '', part)
+  }
+  return out
+}
+function pick(guide: string, headings: string[]): string {
+  const sections = sectionsOf(guide)
+  return headings
+    .map((h) => {
+      const text = sections.get(h)
+      if (text === undefined) throw new Error(`The agent guide has no section "${h}".`)
+      return text
+    })
+    .join('\n')
+}
+
+/** Sections of the reference the agent reads on demand (\`engine_reference(topic)\`, or ENGINE_GUIDE_FILE). */
+export const GUIDE_TOPICS: Record<string, string> = {
+  physics: pick(GAME_CODE_GUIDE, ['Physics']),
+  sprites: pick(GAME_CODE_GUIDE, ['Sprites and 2D']) + '\n\n' + pick(SCENE_FORMAT_GUIDE, ['Sprite sheets']),
+  models: pick(GAME_CODE_GUIDE, ['3D models', 'Shared motion']),
+  examples: pick(GAME_CODE_GUIDE, ['Pickups and a counter', 'More examples']),
+  boards: BOARD_GUIDE,
+  'pixel-art': PIXEL_GUIDE,
+  'layered-characters': RIG_GUIDE,
+  'pixel-art-from-3d': BAKE_GUIDE,
+}
+
+/** How the agent reaches everything not in its instructions. */
+export const REFERENCE_INDEX = `## Reference (read when needed)
+
+Your instructions hold only the core. Before working on one of these, read
+its topic with \`mcp__engine__engine_reference\` (one call; the same text is in
+\`${ENGINE_GUIDE_FILE}\`):
+
+- \`physics\`: bodies, colliders, the character controller (platformers,
+  top-down), triggers, raycasts, forces.
+- \`sprites\`: the sprite API (play, facings with \`face(x, y)\`, \`speedOf\`
+  for walking speed), sprite sheets, pixel-perfect cameras.
+- \`models\`: \`entity.model\`, clips, bones, animation libraries.
+- \`examples\`: complete examples (pickups and a counter, more).
+- \`boards\`: before reading or changing a plan board, or when
+  \`<editor-context>\` names one.
+- \`pixel-art\`, \`layered-characters\`, \`pixel-art-from-3d\`: before making 2D
+  art that way.
+
+Tools with large inputs name the topic with their exact fields (\`pixel-ops\`,
+\`character-edit\`...); \`blender_reference\` documents the Blender helper.`
+
+/** Which way to make art; the details are in the reference and the tool descriptions. */
+export const ART_TOOLS_GUIDE = `## Making art: which way
+
+- Tiles, items, effects and small sprites: pixel documents (\`pixel_*\`).
+- A 2D-drawn character with gear and several animations: a layered
+  character (\`create_character\`, or \`character_from_image\` from a sprite).
+- Many animations or 4/8 directions with consistent volume and light
+  (top-down and isometric characters, buildings): a 3D model (Blender's
+  \`run_blender\` on \`age.humanoid()\`, animations from \`search_motion\` +
+  \`use_motion\`) turned into sprites with \`model_to_pixel_art\`.
+- In 3D games, use models directly (\`model\` component).`
+
+/**
+ * What the agent host appends to the system prompt of every turn: how to work
+ * in the editor, the project layout, the scene format and the core of game
+ * code. Everything else is read on demand from ENGINE_GUIDE_FILE (see
+ * REFERENCE_INDEX), so the per-turn text stays small.
+ */
+export function buildAgentSystemGuide(): string {
+  return [
+    ENGINE_TOOLS_GUIDE,
+    REFERENCE_INDEX,
+    ART_TOOLS_GUIDE,
+    PROJECT_LAYOUT_GUIDE,
+    pick(SCENE_FORMAT_GUIDE, ['', '2D scenes']),
+    pick(GAME_CODE_GUIDE, ['', 'Behaviors', 'Parameters', 'Entity', 'Game', 'Input', 'Common mistakes']),
+  ].join('\n\n')
+}
+
+/** Content of `ENGINE_GUIDE_FILE`: the complete engine reference. */
 export function buildEngineGuideFile(): string {
   return `# Agentic Game Engine reference
 
 Written by the engine and refreshed whenever the project is opened in it:
-do not edit (changes are overwritten).
+do not edit (changes are overwritten). Sections: Project layout; Scene files
+(Sprite sheets, 2D scenes); Game code (Behaviors, Parameters, Entity, Game,
+Input, Physics, Sprites and 2D, 3D models, Shared motion, examples, Common
+mistakes); Plan boards; Pixel art; Layered characters; Pixel art from 3D
+models.
 
 ${PROJECT_LAYOUT_GUIDE}
 
@@ -588,13 +771,19 @@ ${SCENE_FORMAT_GUIDE}
 ${GAME_CODE_GUIDE}
 
 ${BOARD_GUIDE}
+
+${PIXEL_GUIDE}
+
+${RIG_GUIDE}
+
+${BAKE_GUIDE}
 `
 }
 
 /**
  * Content of the AGENTS.md written into new projects (CLAUDE.md imports it).
- * Kept short and without imports: inside the editor the full reference is
- * already in the agent's system prompt.
+ * Kept short and without imports: inside the editor the core of the reference is
+ * in the agent's system prompt and the rest is read on demand.
  */
 export function buildProjectAgentsFile(projectName: string): string {
   return `# ${projectName}

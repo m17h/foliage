@@ -88,6 +88,8 @@ export interface GameStats {
   frameMs: number
   entities: number
   bodies: number
+  /** Frames drawn since the game started (keeps rising while the game runs). */
+  frames?: number
 }
 
 export interface SnapshotEntity {
@@ -165,6 +167,8 @@ export type HostMessage =
   | { type: 'set-controls'; controls: ControlsDoc }
   | { type: 'input'; events: SyntheticInput[] }
   | { type: 'snapshot'; requestId: number }
+  /** Project images or sprite sheets changed on disk (e.g. pixel art re-exported): sprites using them reload. */
+  | { type: 'files-changed'; paths: string[] }
 
 /** Envelope for `postMessage` in both directions, so unrelated messages are ignored. */
 export interface GameEnvelope<M> {

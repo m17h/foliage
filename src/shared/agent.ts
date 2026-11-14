@@ -6,6 +6,7 @@
  * The host drives the user's own locally installed coding agent. The engine
  * never handles credentials: authentication stays with that installation.
  */
+import type { AgentConnectionNotice } from './connections'
 
 export const AGENT_PROVIDERS = ['claude', 'codex'] as const
 export type AgentProviderId = (typeof AGENT_PROVIDERS)[number]
@@ -52,6 +53,45 @@ export interface AgentEditorContext {
   selection: { id: string; name: string }[]
   /** The plan board the user is looking at (Plan screen open) or has cards selected on; omitted otherwise. */
   board?: AgentBoardContext | null
+  /** The pixel art document open in the Pixel Studio; omitted otherwise. */
+  pixel?: AgentPixelContext | null
+  /** The layered character open in the character editor; omitted otherwise. */
+  character?: AgentCharacterContext | null
+}
+
+export interface AgentPixelContext {
+  /** Project-relative path of the `*.pixel.json` document. */
+  path: string
+  size: [number, number]
+  /** Frame on the canvas (from 0) and how many frames there are. */
+  frame: number
+  frames: number
+  /** Layer being drawn on. */
+  layer: { id: string; name: string } | null
+  /** Frames selected in the timeline, when more than one. */
+  selectedFrames?: number[]
+  /** Bounds of the selected pixels, when something is selected. */
+  selection?: { x: number; y: number; w: number; h: number }
+  /** Animation the current frame belongs to. */
+  animation?: string
+}
+
+export interface AgentCharacterContext {
+  /** Project-relative path of the `*.rig.json` file. */
+  path: string
+  /** "rest" while the rest pose is being edited, "animate" while animating. */
+  mode: 'rest' | 'animate'
+  /** Animation shown and the entry edits go to (e.g. "walk@up"), when animating. */
+  animation?: string
+  /** Frame shown (from 0) and the animation's length. */
+  frame?: number
+  frames?: number
+  /** Facing shown, for characters with facings. */
+  facing?: string
+  /** Selected parts (at most 30). */
+  parts?: string[]
+  /** Frames of selected keys (first, last), when keys are selected in the timeline. */
+  frameRange?: [number, number]
 }
 
 export interface AgentBoardContext {
@@ -131,6 +171,8 @@ export type AgentEvent = { threadId: string } & (
       kind: AgentToolKind
       title: string
       input: unknown
+      /** Present when the call goes to a connected outside service (e.g. it may spend PixelLab credits). */
+      connection?: AgentConnectionNotice
     }
   | { type: 'permission-resolved'; requestId: string; decision: AgentPermissionDecision }
   | {

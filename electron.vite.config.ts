@@ -10,10 +10,25 @@ const alias = {
   '@shared': resolve('src/shared'),
 }
 
-export default defineConfig({
+// Main-process development seams (src/main/dev-seams.ts): in `electron-vite dev` and automation builds only.
+const devSeams = process.env.VITE_AGE_DEV_HOOKS === '1'
+/** Normal builds: the dev-only modules become empty (they are unreachable there, but would still be emitted as files). */
+const stripDevSeams = {
+  name: 'age-strip-dev-seams',
+  enforce: 'pre' as const,
+  resolveId(id: string) {
+    return /(^|\/)(dev-automation|fake\/pixellab-fake)$/.test(id) ? '\0age-dev-seam' : null
+  },
+  load(id: string) {
+    return id === '\0age-dev-seam' ? 'export {}' : null
+  },
+}
+
+export default defineConfig(({ command }) => ({
   main: {
     resolve: { alias },
-    define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+    define: { __APP_VERSION__: JSON.stringify(pkg.version), __AGE_DEV_SEAMS__: JSON.stringify(command === 'serve' || devSeams) },
+    plugins: command === 'serve' || devSeams ? [] : [stripDevSeams],
   },
   preload: {
     resolve: { alias },
@@ -36,4 +51,4 @@ export default defineConfig({
     },
     plugins: [react(), tailwindcss()],
   },
-})
+}))

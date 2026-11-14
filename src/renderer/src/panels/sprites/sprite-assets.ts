@@ -23,6 +23,8 @@ import type { AlphaMask } from './sheet-analysis'
 import { thumbnailDecodeSize } from './sheet-geometry'
 import { basename, normalizePath, resolveFrom } from './sheet-model'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
+import { isRigPath } from '@shared/rig/format'
+import { composeForEditor } from '@/lib/rig-source'
 
 // --- file versions -----------------------------------------------------------------
 
@@ -309,6 +311,16 @@ export function useSpriteSource(path: string): SpriteSource {
       return
     }
     const isSheet = isSpriteSheetPath(normalized)
+    if (isRigPath(normalized)) {
+      // A layered character: composed into a sheet in memory.
+      composeForEditor(normalized, sheetVersion).then(
+        (rig) => done({ status: 'ready', path: normalized, kind: 'sheet', sheet: rig.sheet, imagePath: normalized, image: { bitmap: rig.bitmap, width: rig.bitmap.width, height: rig.bitmap.height }, frames: rig.frames }),
+        (error) => done(/not found/.test(String(error)) ? { status: 'missing', path: normalized, what: 'file' } : { status: 'invalid', path: normalized, error: error instanceof Error ? error.message : String(error) }),
+      )
+      return () => {
+        live = false
+      }
+    }
     if (!isSheet && !isImagePath(normalized)) {
       done({ status: 'unsupported', path: normalized })
       return

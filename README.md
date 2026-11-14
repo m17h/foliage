@@ -59,10 +59,17 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   apart: opening one copies it to `Agentic Projects/Demos/<name>` in
   Documents (a new folder each time; when a copy exists the user chooses
   between opening it and a fresh copy), after which it is an ordinary
-  project. Inside the editor the agent gets the engine reference in its
-  system prompt; projects carry a short `AGENTS.md` and, for agents working
-  outside the editor, the full reference in `.agentic/ENGINE_GUIDE.md`
-  (rewritten on open when the engine changed).
+  project. Inside the editor the agent's system prompt holds only the core of
+  the engine reference (how to work in the editor, project layout, scenes,
+  behaviors, input, which way to make art: about 20,000 characters); the
+  complete reference is `.agentic/ENGINE_GUIDE.md` (rewritten on open when
+  the engine changed). The agent reads a section when it needs physics,
+  sprites, models, boards or art details with the `engine_reference` tool,
+  which also gives the exact fields of tools with large inputs (pixel ops,
+  character edits, bake settings...): tool definitions stay small (under
+  60,000 characters for all of them, checked by a test), and a wrong field
+  is answered with what is allowed there. Projects also carry a short
+  `AGENTS.md` for agents working outside the editor.
 - **One window, several screens.** The title-bar switcher moves between the
   World (the scene editor and the game), the Plan (Mod+B) and the Controls
   (Mod+6). Screens cover the scene editor but leave the agent panel beside
@@ -75,12 +82,73 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   the runtime (esbuild) and served to an isolated page (`age-game://`) shown
   over the viewport. The page has its own origin and no access to the editor
   or to engine IPC. Its logs and errors appear in the Console panel, mapped
-  back to project files.
+  back to project files. While a game plays (started by the user or the
+  agent) it keeps running at full speed when the window is covered, hidden
+  or minimized; normal background throttling returns as soon as play stops.
 - **2D is a scene mode.** A 2D scene is laid out on the XY plane and edited
   in a flat view with pixel-grid snapping; physics runs on the z = 0 plane
   and Z is only draw order. Sprites are images or sprite sheets
   (`*.sprite.json`: frames, animations, pivot, optional normal map for
-  lit pixel art), cut and animated in the sprite sheet editor.
+  lit pixel art), cut and animated in the sprite sheet editor. Art drawn in
+  several directions turns with `entity.sprite.face(x, y)`, and
+  `entity.sprite.speedOf('walk')` gives the ground speed (world units per
+  second) at which a walk's feet don't slide, for baked sheets and layered
+  characters alike.
+- **3D models are glTF.** A `model` component shows a `.glb` (or a `.gltf`
+  with its files; meshopt, Draco and KTX2 compression included) with its
+  skeleton and animations, the same in the viewport, Assets thumbnails and
+  Play. The same module renders any model off-screen in any pose and view
+  into raw buffers (colors, normals, depth, part ids) for pixel-art bakes;
+  see `src/runtime/render/models/README.md`. `node scripts/test-models.mjs`
+  writes the procedural test models.
+- **Animations are shared.** A model also plays the animations of libraries
+  listed in its `<model>.motion.json`, retargeted to its skeleton (any
+  humanoid: the engine's convention, Mixamo, Rigify, VRM... with rest-pose
+  correction, hip scaling and foot IK). Animation packs (a .zip of .glb
+  files) are installed once per computer, or come with the app
+  (`resources/motion-packs`, read-only; see `scripts/make-motion-packs.mjs`),
+  and are browsed with previews from the model's Assets menu ("Add
+  animations…"), the Model section or the pixel-art screen (a virtualized
+  grid; previews are cached per clip and character); using one copies
+  just that animation into `assets/motion/<pack>.glb`. The agent does the
+  same with `search_motion` and `use_motion`. See `src/shared/motion` and
+  `src/main/motion`.
+- **3D models become pixel art.** "Turn into pixel art…" (a model's Assets
+  menu, the Model section) or the agent's `model_to_pixel_art` bakes a model
+  and its animations, its own and its libraries', into a directional sprite
+  sheet (side, top-down 4/8 directions, isometric) with a normal map and the
+  walk speed, from a `*.bake.json` recipe that re-bakes by itself when the
+  model, a library or the recipe changes (re-running the model's Blender
+  script included). See `src/shared/bake` and `src/renderer/src/bake`.
+- **Characters can be layered.** A `*.rig.json` file is a character made of
+  parts (head, arms, legs, a held item...) drawn once and animated by numbers
+  (key poses, IK for feet, events, shared animation sets). The engine composes
+  clean pixel-art frames from it (RotSprite-style rotation, whole-pixel
+  joints, outline drawn after turning) into an in-memory sprite sheet, so it
+  works anywhere a sheet does; game code can swap parts and find where a part
+  is (`entity.sprite.rig`). One flat sprite can be split into such a
+  character automatically (agent tool `character_from_image`). Characters
+  can face directions (top-down: draw down, up, right and the diagonals,
+  mirror the rest); any sprite turns with `sprite.direction` or
+  `sprite.face(x, y)`, and "walk" then plays "walk@<direction>".
+  The character editor (open a `.rig.json` from Assets or the inspector, or
+  File → New Layered Character…) builds and animates them by hand: parts
+  tree, posing on the stage (move, turn, reach), a timeline with holds,
+  easing and events, craft actions, motion checks and facings, beside the
+  agent panel. See `src/renderer/src/panels/character`.
+- **Pixel art lives in pixel documents** (`*.pixel.json`: palette with
+  ramps, layers, frames, animations, references, saved paint scripts).
+  Saving exports the sprite sheet (`*.sprite.json`, PNG, optional normal
+  map) that scenes use, and running games pick up the change. Agents draw
+  with the `pixel_*` tools (shapes, text grids, clean-up helpers, paint
+  scripts run in an isolated sandbox, previews, reference matching); see
+  `src/shared/pixel/` and `src/renderer/src/store/pixel.ts`. People draw
+  and animate them in the **Pixel Studio** screen (open a `*.pixel.json`
+  from Assets, "New pixel art…", or "Edit as pixel art" on an image; a
+  sprite sheet image comes in with its frames, from its `*.sprite.json` or,
+  after the user confirms it, the sheet editor's automatic cut),
+  beside the agent panel and on the same document, so the AI's changes
+  appear live and are undoable; see `src/renderer/src/panels/pixel`.
 - **Games read actions, not keys.** `controls.json` names the game's
   actions (move, jump, ...) and what triggers them on keyboard, mouse and
   controllers. The Controls screen rebinds them, with a "try it" mode;
@@ -100,6 +168,25 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   arrows that can branch. The user and the agent both edit them; the agent
   reads a board before building, marks cards built and notes what it made
   and where. Nothing on a board runs.
+- **Connections are optional outside services** (Settings, Mod+,). The first
+  is PixelLab, an AI pixel art service: with the user's own PixelLab token the
+  agent can ask it for detailed characters, animations and tilesets, asking
+  before anything spends credits, and bring results in as images and sprite
+  sheets. Tokens are per user, encrypted with the system's secure storage in
+  the app's user-data folder, never in a project and never shown to the agent.
+  Nothing about a connection reaches the agent until one is connected.
+- **Programs on this computer are connections too.** Blender (4.2 or newer)
+  is found by itself (registry, install folders, Steam, Store, `PATH`; on
+  macOS and Linux their usual places) and verified by running it; Settings →
+  Connections shows it, can check again or use another installation. The
+  agent then makes 3D models with one tool, `run_blender`: a Python script
+  with the engine's `age` helper runs headlessly in Blender (factory
+  settings, offline, writing only inside the project), the script is saved
+  next to its model (`assets/models/sword.blender.py` makes `sword.glb`, and
+  re-running it replaces only that model's files), and the agent gets preview
+  pictures and facts (size in meters, triangles, clips) back. It asks once per
+  conversation unless the user allows Blender without asking. See
+  `src/main/blender/README.md`.
 - **Agents can also drive the live editor** through engine tools
   (`mcp__engine__*`): describe the scene, create/update/delete entities,
   select things and capture the viewport. These go through the same command
@@ -119,12 +206,47 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   expose the stores as `window.__age` (see `src/renderer/src/lib/dev-hooks.ts`;
   `npm run dev` has them too, normal production builds do not).
   `src/main/dev-automation.ts` lists the environment variables behind it,
-  including Engine RPC calls (the agent's tool path) without an agent.
+  including Engine RPC calls (the agent's tool path) without an agent. The
+  main process's development seams (that automation, the PixelLab fake,
+  other pack and project folders) are compiled out of normal builds
+  (`src/main/dev-seams.ts`, `electron.vite.config.ts`).
 - `node scripts/runtime-harness.mjs --project <dir>` runs a project on the
   game runtime outside the editor, with scripted input and screenshots.
+- `node scripts/test-models.mjs` writes the procedural test models;
+  `node scripts/make-bake-models.mjs [--out <folder>]` the models the pixel-art bake
+  is checked on.
+- `node scripts/make-motion-packs.mjs <UAL1 .zip> <UAL2 .zip>` builds the
+  animation packs the app ships pre-installed (Quaternius' Universal
+  Animation Library 1 and 2, CC0) into `resources/motion-packs`: animation
+  only (no mannequin mesh, unchanged tracks dropped), with each pack's
+  license text, clip index and manifest; about 5.8 MB for 172 animations.
 - `node scripts/make-lantern-hollow-art.mjs` regenerates the Lantern Hollow
-  pixel art and sprite sheets (deterministic).
+  pixel art and sprite sheets (deterministic);
+  `node scripts/make-lantern-hollow-rig.mjs` its layered hero and Warden;
+  `node scripts/make-topdown-ranger.mjs <folder>` a top-down layered
+  character in 8, 4 and isometric directions.
+- `RIG_BENCH=1 npx vitest run src/main/rig-dev/bench.test.ts` renders the
+  layered-character contact sheets (rotation sweeps, hero comparison, starter
+  motions, splits of flat sprites, timings, directions) into `.shots/rig-bench`
+  and prints the motion checks.
 - `node scripts/agent-smoke.mjs --live` runs a short end-to-end check of the
   agent host against your real Claude Code installation (uses a little of
   your subscription quota).
 - Set `location.hash = '#gallery'` in the app to see the UI component gallery.
+- **Packaging** (no installer is configured yet). Besides `out/`, a
+  packaged app needs, outside the asar archive:
+  - `<resources>/engine/` with `runtime/` (src/runtime), `shared/`
+    (src/shared) and a `node_modules/` holding three, @dimforge/rapier3d-compat
+    and zod: Play bundles game code from these real files
+    (`src/main/game/engine-paths.ts`);
+  - esbuild with its native binary for the platform, unpacked (it reads
+    files directly; it builds the game code);
+  - the five decoder files for compressed models, inside that engine
+    `node_modules`: `three/examples/jsm/libs/draco/draco_wasm_wrapper.js`,
+    `draco_decoder.wasm`, `draco_decoder.js` and
+    `three/examples/jsm/libs/basis/basis_transcoder.js`,
+    `basis_transcoder.wasm` (`src/main/game/decoders.ts`; meshopt needs none);
+  - `<resources>/motion-packs/` for the pre-installed animation packs, when
+    shipped (see make-motion-packs above).
+  The Blender helper (`src/main/blender/python/*.py`) and the paint-script
+  sandbox page are bundled into the main process and need nothing extra.

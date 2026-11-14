@@ -5,11 +5,16 @@
 import { useEffect } from 'react'
 import { Toaster, TooltipProvider, toast } from '@/components/ui'
 import { projectStore, useProjectStore } from '@/store/project'
+import { SettingsDialog } from '@/panels/connections'
 import { DemoCopyDialog } from './Demos'
 import { startLayoutPersistence } from './layout-store'
 import { NewProjectDialog } from './NewProjectDialog'
 import { loadAppInfo } from './platform'
 import { AboutDialog, ShortcutsDialog } from './ShellDialogs'
+import { NewCharacterDialog } from '@/panels/character/NewCharacterDialog'
+import { NewPixelArtDialog } from '@/panels/pixel/NewPixelArtDialog'
+import { SheetCutDialog } from '@/panels/pixel/SheetCutDialog'
+import { MotionBrowser } from '@/panels/motion/MotionBrowser'
 import { useGlobalShortcuts } from './shortcuts'
 import { StatusBar } from './StatusBar'
 import { TitleBar } from './TitleBar'
@@ -57,6 +62,11 @@ export function Shell() {
       <DemoCopyDialog />
       <ShortcutsDialog />
       <AboutDialog />
+      <NewCharacterDialog />
+      <NewPixelArtDialog />
+      <SheetCutDialog />
+      <SettingsDialog />
+      {editor ? <MotionBrowser /> : null}
       <Toaster />
     </TooltipProvider>
   )

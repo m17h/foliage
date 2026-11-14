@@ -9,8 +9,11 @@ import type {
   AgentProviderStatus,
   AgentSendRequest,
 } from './agent'
+import type { ConnectionId, ConnectionOptions, ConnectionsState, ProgramId, ProgramOptions } from './connections'
 import type { DemoCopy, DemoId } from './demos'
 import type { EngineRpcRequest, EngineRpcResponse } from './engine-rpc'
+import type { PaintRunRequest, PaintRunResult } from './pixel/rpc'
+import type { MotionPackInfo } from './motion/format'
 import type { BuildResult } from './play'
 import type {
   CreateProjectOptions,
@@ -75,6 +78,8 @@ export interface IpcInvokeMap {
   'project:readScene': { args: [relativePath: string]; result: SceneReadResult }
   /** Writes exact text to a project-relative path, creating folders. */
   'project:writeFile': { args: [relativePath: string, text: string]; result: Result<null> }
+  /** Writes binary content (base64) to a project-relative path, creating folders. */
+  'project:writeBytes': { args: [relativePath: string, base64: string]; result: Result<null> }
   /** Reveals a project-relative path (or the project root) in the OS file manager. */
   'project:reveal': { args: [relativePath?: string]; result: void }
   /** Moves a project file (not a folder) to the system trash, so the user can still get it back. */
@@ -95,6 +100,32 @@ export interface IpcInvokeMap {
   'agent:respondPermission': { args: [response: AgentPermissionResponse]; result: void }
   /** Forgets a thread and stops anything it is running. */
   'agent:disposeThread': { args: [threadId: string]; result: void }
+
+  /** Motion packs installed on this computer (src/main/motion): list, install (path, or a picker for a .zip or a folder), remove, read a file, copy one clip into the project (and list it in a model's sidecar), show the folder. */
+  'motion:listPacks': { args: []; result: MotionPackInfo[] }
+  'motion:installPack': { args: [path?: string | null, how?: 'zip' | 'folder']; result: Result<MotionPackInfo | null> }
+  'motion:removePack': { args: [id: string]; result: Result<null> }
+  'motion:readPackFile': { args: [id: string, file: string]; result: Uint8Array }
+  'motion:useClip': { args: [request: { ref: string; model?: string | null }]; result: Result<{ library: string; clip: string; added: boolean; clips: number; bytes: number; sidecar: string | null }> }
+  'motion:revealPacks': { args: []; result: void }
+
+  /** Runs a paint script in the isolated paint sandbox (see src/main/pixel/sandbox.ts). */
+  'pixel:runScript': { args: [request: PaintRunRequest]; result: PaintRunResult }
+
+  /** Optional outside services (per user). The renderer never receives a token back. */
+  'connections:getState': { args: []; result: ConnectionsState }
+  /** Encrypts and saves a pasted token, then checks it. */
+  'connections:setToken': { args: [id: ConnectionId, token: string]; result: Result<ConnectionsState> }
+  'connections:check': { args: [id: ConnectionId]; result: ConnectionsState }
+  'connections:remove': { args: [id: ConnectionId]; result: ConnectionsState }
+  'connections:setOptions': { args: [id: ConnectionId, options: ConnectionOptions]; result: ConnectionsState }
+  /** Opens the service's token page or home page in the browser. */
+  'connections:openPage': { args: [id: ConnectionId, page: 'token' | 'home']; result: void }
+  /** Programs on this computer: look again, pick an installation (file dialog) or go back to automatic, options, pages. */
+  'connections:checkProgram': { args: [id: ProgramId]; result: ConnectionsState }
+  'connections:chooseProgram': { args: [id: ProgramId, how: 'pick' | 'automatic']; result: Result<ConnectionsState> }
+  'connections:setProgramOptions': { args: [id: ProgramId, options: ProgramOptions]; result: ConnectionsState }
+  'connections:openProgramPage': { args: [id: ProgramId, page: 'download' | 'home']; result: void }
 
   /**
    * Builds the open project's game code. Without `force`, returns the latest
@@ -117,6 +148,7 @@ export interface IpcInvokeMap {
 export interface IpcEventMap {
   'project:fileChanged': FileChangeEvent
   'agent:event': AgentEvent
+  'connections:changed': ConnectionsState
   'engine-rpc:request': EngineRpcRequest
   /** The window is about to close: flush unsaved work, then send `app:closeReady` (or `app:closeWaiting` while asking the user, and `app:closeCancelled` if they keep working). */
   'app:closeRequested': null
@@ -134,6 +166,8 @@ export interface IpcSendMap {
   'app:closeWaiting': null
   /** The user cancelled closing: the window stays open. */
   'app:closeCancelled': null
+  /** A game is starting or playing (true) or not (false): while it is, the window keeps full speed when covered or minimized. */
+  'game:running': boolean
 }
 
 export type IpcInvokeChannel = keyof IpcInvokeMap
@@ -155,6 +189,7 @@ export const IPC_INVOKE_CHANNELS = [
   'project:listFiles',
   'project:readScene',
   'project:writeFile',
+  'project:writeBytes',
   'project:reveal',
   'project:trashFile',
   'project:pickFilesToImport',
@@ -164,6 +199,23 @@ export const IPC_INVOKE_CHANNELS = [
   'agent:interrupt',
   'agent:respondPermission',
   'agent:disposeThread',
+  'motion:listPacks',
+  'motion:installPack',
+  'motion:removePack',
+  'motion:readPackFile',
+  'motion:useClip',
+  'motion:revealPacks',
+  'pixel:runScript',
+  'connections:getState',
+  'connections:setToken',
+  'connections:check',
+  'connections:remove',
+  'connections:setOptions',
+  'connections:openPage',
+  'connections:checkProgram',
+  'connections:chooseProgram',
+  'connections:setProgramOptions',
+  'connections:openProgramPage',
   'game:build',
   'game:mapStacks',
   'game:endFrames',
@@ -172,13 +224,14 @@ export const IPC_INVOKE_CHANNELS = [
 export const IPC_EVENT_CHANNELS = [
   'project:fileChanged',
   'agent:event',
+  'connections:changed',
   'engine-rpc:request',
   'app:closeRequested',
   'game:buildStarted',
   'game:built',
 ] as const satisfies readonly IpcEventChannel[]
 
-export const IPC_SEND_CHANNELS = ['engine-rpc:response', 'app:closeReady', 'app:closeWaiting', 'app:closeCancelled'] as const satisfies readonly IpcSendChannel[]
+export const IPC_SEND_CHANNELS = ['engine-rpc:response', 'app:closeReady', 'app:closeWaiting', 'app:closeCancelled', 'game:running'] as const satisfies readonly IpcSendChannel[]
 
 /** The object exposed on `window.bridge` by the preload script. */
 export interface IpcBridge {

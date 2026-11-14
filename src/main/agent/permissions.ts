@@ -3,6 +3,7 @@ import { realpath } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import type { CanUseTool, PermissionResult } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent, AgentPermissionMode, AgentPermissionResponse } from '../../shared/agent'
+import type { ConnectionVerdict } from '../connections/agent-types'
 import { insideProject, object, toolLabel } from './mapping'
 
 const READ_ONLY = new Set([
@@ -48,6 +49,9 @@ export class ThreadPermissions {
   // Exact tool+input approvals, not broad persistent settings. Deliberately
   // survives resumed processes but never thread disposal/project switches.
   private allowed = new Set<string>()
+  // "Allow for this conversation" on a connection's call (e.g. "pixellab:spend"): covers
+  // that kind of call to that service until the thread is disposed, not just identical input.
+  private grants = new Set<string>()
   constructor(private readonly threadId: string, private readonly cwd: string, private readonly emit: (event: AgentEvent) => void) {}
   needsApproval(name: string, input: unknown, mode: AgentPermissionMode): boolean {
     return needsApproval(name, input, mode, this.cwd) && !this.allowed.has(this.key(name, input))
@@ -63,10 +67,16 @@ export class ThreadPermissions {
     return false
   }
   private key(name: string, input: unknown): string { return `${name}:${JSON.stringify(input)}` }
-  callback(mode: AgentPermissionMode, turnSignal: AbortSignal): CanUseTool {
+  granted(grantKey: string): boolean { return this.grants.has(grantKey) }
+  /** `verdict` decides calls to connected services (PixelLab, ...) before the usual rules. */
+  callback(mode: AgentPermissionMode, turnSignal: AbortSignal, verdict?: (name: string, input: unknown) => ConnectionVerdict | null): CanUseTool {
     return async (name, input, options): Promise<PermissionResult> => {
       if (turnSignal.aborted || options.signal.aborted) return { behavior: 'deny', message: 'Turn interrupted.' }
-      if (!await this.shouldAsk(name, input, mode)) return { behavior: 'allow', updatedInput: input }
+      const connection = verdict?.(name, input) ?? null
+      if (connection?.action === 'deny') return { behavior: 'deny', message: connection.reason }
+      if (connection ? connection.action === 'allow' || this.grants.has(connection.grantKey) : !await this.shouldAsk(name, input, mode)) {
+        return { behavior: 'allow', updatedInput: input }
+      }
       // Filesystem checks above can yield while the turn is being cancelled.
       if (turnSignal.aborted || options.signal.aborted) return { behavior: 'deny', message: 'Turn interrupted.' }
       const requestId = randomUUID()
@@ -77,14 +87,18 @@ export class ThreadPermissions {
       turnSignal.addEventListener('abort', cancel, { once: true })
       options.signal.addEventListener('abort', cancel, { once: true })
       this.emit({ threadId: this.threadId, type: 'permission-request', requestId,
-        toolCallId: options.toolUseID || null, name, ...toolLabel(name, input, this.cwd), input })
+        toolCallId: options.toolUseID || null, name, ...toolLabel(name, input, this.cwd), input,
+        ...(connection?.action === 'ask' ? { connection: connection.notice } : {}) })
       const answer = await response
       this.pending.delete(requestId)
       turnSignal.removeEventListener('abort', cancel)
       options.signal.removeEventListener('abort', cancel)
       const decision = turnSignal.aborted || options.signal.aborted ? 'deny' : answer.decision
       this.emit({ threadId: this.threadId, type: 'permission-resolved', requestId, decision })
-      if (decision === 'allow-always') this.allowed.add(this.key(name, input))
+      if (decision === 'allow-always') {
+        if (connection?.action === 'ask') this.grants.add(connection.grantKey)
+        else this.allowed.add(this.key(name, input))
+      }
       return decision === 'deny' ? { behavior: 'deny', message: answer.message || 'The user denied this action.' } : { behavior: 'allow', updatedInput: input }
     }
   }

@@ -1,0 +1,230 @@
+/**
+ * "New layered character…": name, body type, frame size, facings, and what
+ * to start from (one sprite split into parts automatically, a folder of
+ * part images, or nothing). Also opened by "Turn this sprite into a layered
+ * character…" with the sprite filled in.
+ */
+import { useEffect, useMemo, useState } from 'react'
+import { Dog, Droplet, FolderOpen, Image as ImageIcon, PersonStanding, Sparkles, SquareDashed, Footprints } from 'lucide-react'
+import { Button, Checkbox, Dialog, DialogContent, Field, Input, Popover, PopoverContent, PopoverTrigger, SegmentedControl, Select, toast } from '@/components/ui'
+import { cn } from '@/lib/cn'
+import { draftAgentRequest } from '@/shell/agent-handoff'
+import { useProjectStore } from '@/store/project'
+import { getFileIndex } from '@/panels/assets/file-index'
+import { ImagePicker } from '@/panels/sprites/ImagePicker'
+import { AssetThumb } from '@/panels/sprites/AssetThumb'
+import { isRigPath, type Vec2 } from '@shared/rig/format'
+import { characterStore, openCharacterEditor, useNewCharacterDialog } from './character-store'
+
+export { openNewCharacterDialog, useNewCharacterDialog } from './character-store'
+import { createCharacter, emptyRig, freeCharacterPath, readSprite, rigFromImages, splitToDoc, type BodyType, type Facings } from './split-flow'
+import { characterStem, partNameFromFile } from './model/paths'
+
+type Start = 'sprite' | 'parts' | 'empty'
+
+
+const BODIES: { value: BodyType; label: string; icon: typeof PersonStanding; hint: string }[] = [
+  { value: 'humanoid', label: 'Person', icon: PersonStanding, hint: 'Seen from the side: head, body, arms, legs' },
+  { value: 'topdown', label: 'Top-down', icon: Footprints, hint: 'An RPG character seen from above, facing several ways' },
+  { value: 'quadruped', label: 'Animal', icon: Dog, hint: 'Four legs and a tail, from the side' },
+  { value: 'blob', label: 'Blob', icon: Droplet, hint: 'A slime or a ghost: a body that squashes and hops' },
+]
+
+/** A character name from a sprite file ("hero-standing.png" -> "Hero Standing"). */
+export function spriteName(path: string): string {
+  const stem = path.slice(path.lastIndexOf('/') + 1).replace(/.[^.]+$/, '')
+  return stem.replace(/[-_.]+/g, ' ').trim().replace(/w/g, (c) => c.toUpperCase()) || 'Character'
+}
+
+export function NewCharacterDialog() {
+  const { open, sprite: initialSprite, folder: initialFolder } = useNewCharacterDialog()
+  const files = useProjectStore((s) => s.files)
+  const [name, setName] = useState('Hero')
+  const [body, setBody] = useState<BodyType>('humanoid')
+  const [facings, setFacings] = useState<Facings>('side')
+  const [size, setSize] = useState(32)
+  const [start, setStart] = useState<Start>('sprite')
+  const [sprite, setSprite] = useState<string | null>(null)
+  const [partsFolder, setPartsFolder] = useState<string>('')
+  const [starter, setStarter] = useState(true)
+  const [busy, setBusy] = useState(false)
+
+  const index = useMemo(() => getFileIndex(files), [files])
+  const imageFolders = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const n of index.all) if (n.kind === 'file' && /\.png$/i.test(n.path)) {
+      const folder = n.path.slice(0, n.path.lastIndexOf('/'))
+      counts.set(folder, (counts.get(folder) ?? 0) + 1)
+    }
+    return [...counts].filter(([, c]) => c >= 2 && c <= 64).map(([f, c]) => ({ value: f, label: `${f} (${c} images)` })).sort((a, b) => a.value.localeCompare(b.value))
+  }, [index])
+
+  useEffect(() => {
+    if (!open) return
+    setSprite(initialSprite)
+    setStart(initialSprite ? 'sprite' : 'sprite')
+    if (initialSprite) setName(spriteName(initialSprite))
+    setBusy(false)
+  }, [open, initialSprite])
+  useEffect(() => setFacings(body === 'topdown' ? 'four' : 'side'), [body])
+
+  const close = () => useNewCharacterDialog.getState().set({ open: false, sprite: null })
+  const saveFolder = initialFolder ?? (sprite ? sprite.slice(0, sprite.lastIndexOf('/')) : 'assets/characters')
+  const splitTemplate = body === 'quadruped' ? 'quadruped' : body === 'blob' ? 'blob' : 'humanoid'
+  const canCreate = !!name.trim() && !busy && (start !== 'sprite' || !!sprite) && (start !== 'parts' || !!partsFolder)
+
+  const createIt = async () => {
+    if (!canCreate) return
+    setBusy(true)
+    try {
+      const path = await freeCharacterPath(saveFolder || 'assets/characters', name)
+      if (start === 'empty') {
+        if (await createCharacter(path, emptyRig(name.trim(), [size, size], facings))) {
+          characterStore.getState().setMode('rest')
+          openCharacterEditor(path)
+          close()
+        }
+      } else if (start === 'parts') {
+        const images = index.all.filter((n) => n.kind === 'file' && /\.png$/i.test(n.path) && n.path.slice(0, n.path.lastIndexOf('/')) === partsFolder).map((n) => n.path)
+        const sizes: Record<string, Vec2> = {}
+        for (const image of images) {
+          try {
+            const px = await readSprite(image)
+            sizes[partNameFromFile(image)] = [px.width, px.height]
+          } catch {
+            /* unreadable images get a default size */
+          }
+        }
+        let doc = rigFromImages(path, name.trim(), [size, size], images, sizes)
+        const views = emptyRig(name, [size, size], facings)
+        doc = { ...doc, ...(views.views ? { views: views.views, defaultView: views.defaultView } : {}) }
+        if (await createCharacter(path, doc)) {
+          characterStore.getState().setMode('rest')
+          openCharacterEditor(path)
+          toast.info('Drag the parts into place', { description: 'In the rest pose, drag each part where it belongs and its yellow joint dot to where it bends. Then animate.', duration: 9000 })
+          close()
+        }
+      } else if (sprite) {
+        const pixels = await readSprite(sprite)
+        const { doc, split } = await splitToDoc(pixels, sprite, path, { template: splitTemplate, name: name.trim(), starter, facings: facings === 'side' ? undefined : facings })
+        if (await createCharacter(path, doc)) {
+          openCharacterEditor(path, { review: { image: sprite } })
+          const invented = split.parts.reduce((n, p) => n + p.filled, 0)
+          toast.success(`Split into ${split.parts.length} parts`, { description: invented ? `${invented} hidden pixels were filled in; they are striped on the stage.` : 'Check the joints (yellow dots) in the rest pose.' })
+          close()
+        }
+      }
+    } catch (err) {
+      toast.error('Could not make the character', { description: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && !busy && close()}>
+      <DialogContent
+        title="New layered character"
+        description="Drawn once as parts, animated by posing them: new animations need no redrawing."
+        size="md"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              icon={Sparkles}
+              className="mr-auto"
+              onClick={() => {
+                close()
+                draftAgentRequest(`Create a layered character "${name.trim() || 'Hero'}" (${BODIES.find((b) => b.value === body)!.hint.toLowerCase()}), about ${size}×${size} pixels${facings !== 'side' ? `, facing ${facings === 'four' ? '4 directions' : facings === 'eight' ? '8 directions' : 'the 4 isometric diagonals'}` : ''}: draw its parts as PNGs in ${saveFolder || 'assets/characters'}, make it with create_character with starter motions, and check it with view_character.\nWhat it looks like: `)
+              }}
+            >
+              Ask AI to draw it
+            </Button>
+            <Button variant="ghost" onClick={close} disabled={busy}>
+              Cancel
+            </Button>
+            <Button variant="primary" loading={busy} disabled={!canCreate} onClick={() => void createIt()} data-testid="create-character">
+              Create
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3 [--field-label-width:96px]">
+          <Field label="Name">
+            <Input autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} aria-label="Character name" />
+          </Field>
+          <Field label="Body" alignTop>
+            <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Body type">
+              {BODIES.map((b) => (
+                <button
+                  key={b.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={body === b.value}
+                  title={b.hint}
+                  onClick={() => setBody(b.value)}
+                  className={cn('flex flex-col items-center gap-1 rounded-md border px-1 py-2 text-xs transition-colors duration-100', body === b.value ? 'border-accent-line bg-accent-soft text-fg' : 'border-line bg-raised text-fg-muted hover:border-line-strong hover:text-fg')}
+                >
+                  <b.icon size={18} strokeWidth={1.75} aria-hidden />
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          </Field>
+          <Field label="Directions" hint={facings === 'side' ? 'Faces right; the game mirrors it to face left' : 'Some directions are drawn by mirroring others'}>
+            <Select
+              value={facings}
+              onValueChange={(v) => setFacings(v as Facings)}
+              options={[
+                { value: 'side', label: 'Side view (one facing)' },
+                { value: 'four', label: '4 directions' },
+                { value: 'eight', label: '8 directions' },
+                { value: 'iso', label: 'Isometric (4 diagonals)' },
+              ]}
+            />
+          </Field>
+          <Field label="Start from">
+            <SegmentedControl<Start>
+              value={start}
+              onValueChange={setStart}
+              options={[
+                { value: 'sprite', label: 'One sprite', icon: ImageIcon, tooltip: 'Split a finished sprite into parts automatically' },
+                { value: 'parts', label: 'Part images', icon: FolderOpen, tooltip: 'A folder with one image per part (head.png, arm-front.png…)' },
+                { value: 'empty', label: 'Empty', icon: SquareDashed, tooltip: 'Add parts yourself, or let the AI draw them' },
+              ]}
+            />
+          </Field>
+          {start === 'sprite' ? (
+            <>
+              <Field label="Sprite" hint="One frame of the character standing, with a clear outline works best">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button type="button" className="flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-line bg-raised px-2 text-left text-sm text-fg-muted hover:border-line-strong" data-testid="pick-sprite">
+                      {sprite ? <AssetThumb path={sprite} box={22} /> : <ImageIcon size={14} aria-hidden />}
+                      <span className="min-w-0 flex-1 truncate">{sprite ?? 'Pick an image…'}</span>
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-80 p-0">
+                    <ImagePicker value={sprite} sheets={false} aria-label="Sprite to split" onPick={(p) => p && !isRigPath(p) && setSprite(p)} />
+                  </PopoverContent>
+                </Popover>
+              </Field>
+              <Field label="Animations">
+                <Checkbox checked={starter} onCheckedChange={(v) => setStarter(v === true)} label="Add starter motions fitted to it (walk, run, attack…)" />
+              </Field>
+            </>
+          ) : start === 'parts' ? (
+            <Field label="Images in" hint="Each image becomes a part named after its file; you drag them into place">
+              <Select value={partsFolder} onValueChange={setPartsFolder} placeholder={imageFolders.length ? 'Pick a folder' : 'No folder with part images yet'} options={imageFolders} />
+            </Field>
+          ) : (
+            <Field label="Frame size" hint="Size of every frame of the character, in pixels">
+              <Select value={String(size)} onValueChange={(v) => setSize(Number(v))} options={[16, 24, 32, 48, 64, 96, 128].map((n) => ({ value: String(n), label: `${n} × ${n}` }))} />
+            </Field>
+          )}
+          <p className="text-xs text-fg-subtle">Saved as {saveFolder || 'assets/characters'}/{name.trim() ? name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') : 'character'}.rig.json</p>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

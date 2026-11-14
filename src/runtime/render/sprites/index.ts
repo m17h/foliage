@@ -30,6 +30,7 @@ export {
   type SpriteSheetData,
 } from './assets'
 export {
+  directionFromVector,
   frameUv,
   pixelPerfectFit,
   PIXEL_INSET,
@@ -47,3 +48,4 @@ export {
 } from './math'
 export { ATLAS_PADDING, dilateAlpha, planPaddedAtlas, prepareSheet, type SpriteImage } from './textures'
 export { SpriteView, type PlayOptions, type SpriteViewOptions } from './view'
+export { browserPixels, imageSource, isRigAssetKey, parseRigAssetKey, RigLibrary, rigAssetKey, type RigOverridesSpec, type RigSheetInfo } from './rig'

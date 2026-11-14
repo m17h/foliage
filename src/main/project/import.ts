@@ -51,7 +51,7 @@ const inside = (root: string, path: string) => {
  * a hard link fails when the name is taken (and makes the file appear whole);
  * on file systems without hard links, a rename after checking the name.
  */
-async function placeWithoutOverwrite(temp: string, folder: string, name: string): Promise<string> {
+export async function placeWithoutOverwrite(temp: string, folder: string, name: string): Promise<string> {
   for (let n = 1; n < 1000; n++) {
     const candidate = n === 1 ? name : numberedName(name, n)
     const target = join(folder, candidate)

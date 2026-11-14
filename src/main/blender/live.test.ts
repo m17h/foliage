@@ -1,0 +1,75 @@
+/**
+ * Real Blender runs through the same run path the agent tool uses. Skipped
+ * unless `AGE_BLENDER_LIVE=1` (it needs Blender installed):
+ *
+ *   AGE_BLENDER_LIVE=1 AGE_BLENDER_SCRIPTS=crate,tree npx vitest run src/main/blender/live.test.ts
+ *
+ * Scripts come from `examples/<name>.blender.py` (crate, forest, hero) or
+ * `.shots/blender-live/scripts/<name>.py`; each runs as
+ * `assets/models/<name>.blender.py` in the scratch project
+ * `.shots/blender-live/project`. Results go to `.shots/blender-live/<name>.json`
+ * and previews to `.shots/blender-live/<name>-*.png`.
+ */
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { detect } from './detect'
+import { nodeSystem } from './system'
+import { disposeRun, runBlender } from './run'
+
+const live = process.env.AGE_BLENDER_LIVE === '1'
+const base = resolve(__dirname, '../../../.shots/blender-live')
+
+describe.skipIf(!live)('Blender live', () => {
+  it('detects and runs scripts', async () => {
+    const found = await detect(nodeSystem())
+    console.log('detected', JSON.stringify(found.checked.map((c) => ({ path: c.path, source: c.source, version: c.version?.label, usable: c.usable }))))
+    expect(found.best).not.toBeNull()
+    const project = join(base, 'project')
+    await mkdir(project, { recursive: true })
+    if (!existsSync(join(project, 'agentic.project.json'))) await writeFile(join(project, 'agentic.project.json'), JSON.stringify({ name: 'blender-live', version: 1 }))
+    const names = (process.env.AGE_BLENDER_SCRIPTS ?? '').split(',').filter(Boolean)
+    for (const name of names) {
+      const example = join(__dirname, 'examples', `${name}.blender.py`)
+      const script = await readFile(existsSync(example) ? example : join(base, 'scripts', `${name}.py`), 'utf8')
+      const timeout = Number(process.env.AGE_BLENDER_TIMEOUT ?? 120)
+      const controller = new AbortController()
+      if (process.env.AGE_BLENDER_CANCEL_MS) setTimeout(() => controller.abort(), Number(process.env.AGE_BLENDER_CANCEL_MS))
+      const result = await runBlender({ purpose: `Make ${name}`, scriptPath: process.env.AGE_BLENDER_PATH ?? `assets/models/${name}.blender.py`, script, timeoutSeconds: timeout },
+        { install: found.best!, projectDir: project, workRoot: join(tmpdir(), 'age-blender-live'), signal: controller.signal })
+      for (const [i, model] of result.models.entries()) {
+        for (const [j, p] of model.previews.entries()) await copyFile(p.file, join(base, `${name}-${i}-${j}-${p.kind}.png`))
+      }
+      await writeFile(join(base, `${name}.json`), JSON.stringify(result, null, 2))
+      console.log(name, JSON.stringify({ ok: result.ok, summary: result.summary, error: result.error, warnings: result.warnings, files: result.files, timing: result.timing, facts: result.models.map((m) => m.facts), log: result.log }, null, 1))
+      await disposeRun(result)
+    }
+  }, 900_000)
+})
+
+describe.skipIf(!live || process.env.AGE_BLENDER_INSTALLS !== '1')('Blender live: installation problems', () => {
+  it('reports a chosen Blender that is missing or broken, and goes back to automatic', async () => {
+    const { mkdtemp } = await import('node:fs/promises')
+    const { BlenderService, BLENDER_SETTINGS_FILE } = await import('./service')
+    const dir = await mkdtemp(join(tmpdir(), 'age-blender-installs-'))
+    // An override pointing nowhere (as if the chosen Blender was deleted).
+    await writeFile(join(dir, BLENDER_SETTINGS_FILE), JSON.stringify({ version: 1, choice: 'D:/Gone/blender.exe', enabled: true, allowWithoutAsking: false, cache: null }))
+    const service = new BlenderService({ system: nodeSystem(), dir })
+    const gone = await service.status()
+    console.log('override nowhere', JSON.stringify({ state: gone.state, problem: gone.problem }))
+    expect(gone.state).toBe('broken')
+    // A "Blender" that is some other program: where.exe renamed.
+    const fakeDir = await mkdtemp(join(tmpdir(), 'age-fake-blender-'))
+    await copyFile('C:/Windows/System32/where.exe', join(fakeDir, 'blender.exe'))
+    const picked = await service.choose(join(fakeDir, 'blender.exe'))
+    console.log('choose broken', JSON.stringify(picked))
+    expect(picked.ok).toBe(false)
+    const auto = await service.choose(null)
+    console.log('automatic', JSON.stringify(auto.ok && { state: auto.value.state, version: auto.value.install?.version, candidates: auto.value.candidates }))
+    expect(auto.ok && auto.value.state).toBe('found')
+    const { blenderGuide } = await import('./guide')
+    console.log('guide when broken:', blenderGuide(gone))
+  }, 120_000)
+})

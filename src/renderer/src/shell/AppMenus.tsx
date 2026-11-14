@@ -15,12 +15,15 @@ import {
   FolderPlus,
   FolderX,
   Import,
+  PersonStanding,
+  Brush,
   Info,
   Keyboard,
   LayoutPanelLeft,
   Pause,
   Play,
   Redo2,
+  Settings,
   RotateCcw,
   RotateCw,
   ScanSearch,
@@ -127,11 +130,15 @@ function FileMenu({ editor }: { editor: boolean }) {
         <>
           <DropdownMenuSeparator />
           <CommandItem id="file.import" icon={Import} />
+          <CommandItem id="file.newPixelArt" icon={Brush} />
+          <CommandItem id="file.newCharacter" icon={PersonStanding} />
           <CommandItem id="file.reveal" inset label={`Reveal in ${fileManagerName(platform)}`} />
           <DropdownMenuSeparator />
           <CommandItem id="file.closeProject" icon={FolderX} />
         </>
       ) : null}
+      <DropdownMenuSeparator />
+      <CommandItem id="app.settings" icon={Settings} />
     </>
   )
 }

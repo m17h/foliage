@@ -3,11 +3,14 @@
  * for how a screen is hosted and how to add one.
  */
 import type { ReactNode } from 'react'
-import { Gamepad2, GalleryThumbnails, Globe, Waypoints } from 'lucide-react'
+import { Brush, Gamepad2, GalleryThumbnails, Globe, Sparkles, Waypoints, PersonStanding } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { BoardScreen } from '@/panels/board'
 import { ControlsScreen } from '@/panels/controls'
 import { SpriteEditorHost } from '@/panels/sprites/SpriteEditorHost'
+import { BakeScreen } from '@/panels/bake'
+import { PixelStudioHost } from '@/panels/pixel/PixelStudioHost'
+import { CharacterScreen } from '@/panels/character'
 import type { CommandId } from './commands'
 import type { ScreenId } from './shell-store'
 
@@ -68,6 +71,32 @@ export const SCREENS: readonly ScreenSpec[] = [
     inSwitcher: false,
     escapeLeaves: false,
     render: () => <SpriteEditorHost />,
+  },
+  {
+    id: 'bake',
+    label: 'Pixel art',
+    icon: Sparkles,
+    description: 'Pixel art from a 3D model: animated sprites in every direction',
+    inSwitcher: false,
+    render: () => <BakeScreen />,
+  },
+  {
+    id: 'pixel',
+    label: 'Pixel Studio',
+    icon: Brush,
+    description: 'Pixel Studio: draw and animate pixel art, with the AI drawing beside you',
+    inSwitcher: false,
+    escapeLeaves: false,
+    render: () => <PixelStudioHost />,
+  },
+  {
+    id: 'character',
+    label: 'Character',
+    icon: PersonStanding,
+    description: 'Character: build a layered character from parts and animate it',
+    inSwitcher: false,
+    escapeLeaves: false,
+    render: () => <CharacterScreen />,
   },
 ]
 

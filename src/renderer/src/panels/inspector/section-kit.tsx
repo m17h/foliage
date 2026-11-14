@@ -4,7 +4,7 @@
  * reset / remove, and explanatory notes.
  */
 import type { ReactNode } from 'react'
-import { Box, Ellipsis, Image, Lightbulb, RotateCcw, Trash, TriangleAlert, Video, Weight } from 'lucide-react'
+import { Box, Cuboid, Ellipsis, Image, Lightbulb, RotateCcw, Trash, TriangleAlert, Video, Weight } from 'lucide-react'
 import { BoxSelect } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { z } from 'zod'
@@ -14,6 +14,7 @@ import {
   ColliderComponentSchema,
   LightComponentSchema,
   MeshComponentSchema,
+  ModelComponentSchema,
   SpriteComponentSchema,
 } from '@shared/scene'
 import type { BuiltinComponentKey, Components, Entity } from '@shared/scene'
@@ -46,6 +47,7 @@ export function rangeOf(schema: NumberSchema, epsilon = 0.001): { min?: number; 
 
 const MESH = MeshComponentSchema.shape
 const SPRITE = SpriteComponentSchema.shape
+const MODEL = ModelComponentSchema.shape
 const LIGHT = LightComponentSchema.shape
 const CAMERA = CameraComponentSchema.shape
 const BODY = BodyComponentSchema.shape
@@ -55,6 +57,7 @@ const COLLIDER = ColliderComponentSchema.shape
 export const RANGES = {
   mesh: { metalness: rangeOf(MESH.metalness), roughness: rangeOf(MESH.roughness) },
   sprite: { speed: rangeOf(SPRITE.speed), opacity: rangeOf(SPRITE.opacity), order: rangeOf(SPRITE.order) },
+  model: { speed: rangeOf(MODEL.speed), height: rangeOf(MODEL.height) },
   light: { intensity: rangeOf(LIGHT.intensity), range: rangeOf(LIGHT.range), angle: rangeOf(LIGHT.angle) },
   camera: {
     fov: rangeOf(CAMERA.fov),
@@ -84,6 +87,7 @@ export const RANGE = {
 const SCHEMAS = {
   mesh: MeshComponentSchema,
   sprite: SpriteComponentSchema,
+  model: ModelComponentSchema,
   light: LightComponentSchema,
   camera: CameraComponentSchema,
   body: BodyComponentSchema,
@@ -96,6 +100,7 @@ export const BUILTIN_META: Record<
 > = {
   mesh: { title: 'Mesh', noun: 'mesh', icon: Box, group: 'Looks', description: 'A visible 3D shape' },
   sprite: { title: 'Sprite', noun: 'sprite', icon: Image, group: 'Looks', description: 'A flat image or animation' },
+  model: { title: 'Model', noun: 'model', icon: Cuboid, group: 'Looks', description: 'A 3D model from a file, with its animations' },
   light: { title: 'Light', noun: 'light', icon: Lightbulb, group: 'Looks', description: 'Lights up the scene' },
   camera: { title: 'Camera', noun: 'camera', icon: Video, group: 'Looks', description: 'What the player sees through' },
   body: { title: 'Physics Body', noun: 'physics body', icon: Weight, group: 'Physics', description: 'Falls, collides and can be pushed' },

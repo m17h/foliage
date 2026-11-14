@@ -18,6 +18,7 @@ import {
   reveal,
   trashProjectFile,
   writeProjectFile,
+  writeProjectBytes,
 } from './service'
 
 export function registerProjectIpc(): void {
@@ -40,6 +41,7 @@ export function registerProjectIpc(): void {
   handle('project:listFiles', () => listFiles())
   handle('project:readScene', (relativePath) => readScene(relativePath))
   handle('project:writeFile', (relativePath, text) => writeProjectFile(relativePath, text))
+  handle('project:writeBytes', (relativePath, base64) => writeProjectBytes(relativePath, base64))
   handle('project:reveal', (relativePath) => reveal(relativePath))
   handle('project:trashFile', (relativePath) => trashProjectFile(relativePath))
   handle('project:pickFilesToImport', () => pickFilesToImport())

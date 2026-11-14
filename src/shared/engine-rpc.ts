@@ -7,6 +7,11 @@
  */
 import type { BehaviorInfo } from './behavior'
 import type { BoardRpcMethods } from './board-rpc'
+import type { PixelCraftRpcMethods, PixelRpcMethods } from './pixel/rpc'
+import type { RigRpcMethods } from './rig/rpc'
+import type { BlenderRpcMethods } from './blender'
+import type { ModelRpcMethods } from './model-rpc'
+import type { BakeRpcMethods } from './bake/rpc'
 import type { BuildMessage, ErrorOrigin, GameSnapshot, GameStats, LogLevel, PlayStatus } from './play'
 import type { EntityPatch, EntityPreset } from './scene-ops'
 import type { Entity, Environment, Transform } from './scene'
@@ -92,7 +97,7 @@ export interface EngineCapture {
 }
 
 /** Board methods are declared in `board-rpc.ts`. */
-export interface EngineRpcMethods extends BoardRpcMethods {
+export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, PixelCraftRpcMethods, RigRpcMethods, BlenderRpcMethods, ModelRpcMethods, BakeRpcMethods {
   /** Overview of the open scene. */
   'scene.describe': {
     params: Record<string, never>
@@ -183,7 +188,7 @@ export interface EngineRpcMethods extends BoardRpcMethods {
 }
 
 /** Methods implemented by the main process itself instead of the editor renderer. */
-export const MAIN_ENGINE_METHODS = ['game.check', 'game.capture'] as const
+export const MAIN_ENGINE_METHODS = ['game.check', 'game.capture', 'blender.run', 'blender.status'] as const
 export type MainEngineRpcMethod = (typeof MAIN_ENGINE_METHODS)[number]
 export type RendererEngineRpcMethod = Exclude<EngineRpcMethod, MainEngineRpcMethod>
 

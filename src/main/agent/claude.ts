@@ -5,7 +5,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent, AgentPermissionResponse, AgentSendRequest, AgentUsage } from '../../shared/agent'
 import type { Result } from '../../shared/project'
-import { BOARD_GUIDE, ENGINE_TOOLS_GUIDE, GAME_CODE_GUIDE, PROJECT_LAYOUT_GUIDE, SCENE_FORMAT_GUIDE } from '../../shared/agent-guide'
+import { buildAgentSystemGuide } from '../../shared/agent-guide'
 import { z } from 'zod'
 import { ClaudeDiscovery, childEnvironment, findNode } from './discovery'
 import { createEngineServer } from './engine-tools'
@@ -29,8 +29,30 @@ const requestSchema = z.object({
       open: z.boolean(),
       cards: z.array(z.object({ id: z.string().max(300), title: z.string().max(300), status: z.string().max(20) })).max(50),
     }).nullable().optional(),
+    pixel: z.object({
+      path: z.string().max(500),
+      size: z.tuple([z.number().int(), z.number().int()]),
+      frame: z.number().int().min(0),
+      frames: z.number().int().min(1),
+      layer: z.object({ id: z.string().max(40), name: z.string().max(80) }).nullable(),
+      selectedFrames: z.array(z.number().int().min(0)).max(256).optional(),
+      selection: z.object({ x: z.number().int(), y: z.number().int(), w: z.number().int(), h: z.number().int() }).optional(),
+      animation: z.string().max(60).optional(),
+    }).nullable().optional(),
+    character: z.object({
+      path: z.string().max(500),
+      mode: z.enum(['rest', 'animate']),
+      animation: z.string().max(100).optional(),
+      frame: z.number().int().min(0).optional(),
+      frames: z.number().int().min(0).optional(),
+      facing: z.string().max(40).optional(),
+      parts: z.array(z.string().max(80)).max(30).optional(),
+      frameRange: z.tuple([z.number().int(), z.number().int()]).optional(),
+    }).nullable().optional(),
   }).nullable(),
 })
+const SYSTEM_GUIDE = buildAgentSystemGuide()
+
 interface Turn {
   id: string
   abort: AbortController
@@ -65,7 +87,8 @@ export class ClaudeProvider implements AgentProvider {
   status() { return this.discovery.status() }
   private emit(event: AgentEvent): void {
     // Renderer teardown must never break the SDK or leave a permission parked.
-    try { this.host.emit(event) } catch { /* window is closing */ }
+    // Connection tokens never leave the main process, even if a tool echoed one.
+    try { this.host.emit(this.host.connections ? this.host.connections.redact(event) : event) } catch { /* window is closing */ }
   }
   async send(request: AgentSendRequest): Promise<Result<null>> {
     try {
@@ -105,27 +128,41 @@ export class ClaudeProvider implements AgentProvider {
       if (turn.abort.signal.aborted) return
       if (!status.installed || !status.executablePath || status.authenticated === false) throw new Error(status.problem ?? 'Claude Code is not installed.')
       const executable = /\.[cm]?js$/i.test(status.executablePath) ? await findNode() : undefined
-      const canUseTool = thread.permissions.callback(request.permissionMode, turn.abort.signal)
+      // Connected outside services (PixelLab, ...) and programs on this computer (Blender).
+      const connections = await this.host.connections?.forTurn(request.permissionMode, turn.abort.signal).catch(() => null) ?? null
+      if (turn.abort.signal.aborted) return
+      const canUseTool = thread.permissions.callback(request.permissionMode, turn.abort.signal, connections?.verdict)
+      const engine = createEngineServer((method, params) => {
+        if (turn.abort.signal.aborted || this.host.getProjectDir() !== thread.cwd) return Promise.reject(new Error('The project or turn is no longer active.'))
+        return this.host.invokeEngine(method, params)
+      }, connections?.tools)
       const options: Options = {
         cwd: thread.cwd, pathToClaudeCodeExecutable: status.executablePath,
         ...(thread.session ? { resume: thread.session } : {}),
         ...(request.model ? { model: request.model } : {}),
         abortController: turn.abort, includePartialMessages: true,
         settingSources: ['user', 'project', 'local'],
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: [ENGINE_TOOLS_GUIDE, PROJECT_LAYOUT_GUIDE, SCENE_FORMAT_GUIDE, GAME_CODE_GUIDE, BOARD_GUIDE].join('\n\n') },
+        // The core only: the rest of the engine reference is read on demand from .agentic/ENGINE_GUIDE.md.
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: [SYSTEM_GUIDE, ...(connections?.guide ? [connections.guide] : [])].join('\n\n') },
         env: childEnvironment(),
         permissionMode: request.permissionMode === 'auto' ? 'bypassPermissions' : 'default',
         allowDangerouslySkipPermissions: request.permissionMode === 'auto',
-        ...(request.permissionMode === 'auto' ? {} : { canUseTool }),
-        mcpServers: { engine: createEngineServer((method, params) => {
-          if (turn.abort.signal.aborted || this.host.getProjectDir() !== thread.cwd) return Promise.reject(new Error('The project or turn is no longer active.'))
-          return this.host.invokeEngine(method, params)
-        }) },
+        // Full access still routes connection calls that need consent (spending credits) to the user.
+        ...(request.permissionMode === 'auto' && !connections ? {} : { canUseTool }),
+        // Remote connection servers are added after start (setMcpServers below), over the
+        // control channel: their auth header never appears on the CLI's command line.
+        mcpServers: { engine },
         // Default mode alone auto-allows safe commands and settings allow-rules.
         // Force an ask via the SDK callback for EVERY non-read action our mode
         // requires, even if a user/project permission rule otherwise allows it.
         hooks: { PreToolUse: [{ onFailure: 'block', hooks: [async (input) => {
           if (input.hook_event_name !== 'PreToolUse') return {}
+          const connection = connections?.verdict(input.tool_name, input.tool_input) ?? null
+          if (connection) {
+            return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: connection.action === 'deny' ? 'deny'
+              : connection.action === 'allow' || thread.permissions.granted(connection.grantKey) ? 'allow' : 'ask',
+            ...(connection.action === 'deny' ? { permissionDecisionReason: connection.reason } : {}) } }
+          }
           return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision:
             await thread.permissions.shouldAsk(input.tool_name, input.tool_input, request.permissionMode) ? 'ask' : 'allow' } }
         }] }] },
@@ -163,11 +200,23 @@ export class ClaudeProvider implements AgentProvider {
       // without keeping idle subprocesses alive. Streaming input stays open until
       // result so MCP and permission control requests retain their transport.
       const prompt = userPrompt(request)
+      let releasePrompt!: () => void
+      const promptReady = new Promise<void>((r) => { releasePrompt = r })
       async function* input(): AsyncGenerator<SDKUserMessage> {
+        // Connection servers are in place before the model sees the message.
+        await promptReady
         yield { type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null, session_id: thread.session ?? '' }
         await inputDone
       }
       turn.query = query({ prompt: input(), options })
+      if (connections && Object.keys(connections.servers).length) {
+        // A connection that fails to start never blocks the turn: the agent just lacks its tools.
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          await Promise.race([turn.query.setMcpServers({ engine, ...connections.servers }), new Promise((r) => { timer = setTimeout(r, 20_000) })])
+        } catch { /* the guide tells the agent what to say */ } finally { clearTimeout(timer) }
+      }
+      releasePrompt()
       let assistantError: string | undefined
       for await (const message of turn.query) {
         if (turn.finished || turn.abort.signal.aborted) break

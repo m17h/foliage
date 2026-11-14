@@ -9,17 +9,18 @@
  *                 the bottom of the sprite resting on that point
  */
 import { isImagePath, isSpriteSheetPath, SPRITE_FILE_SUFFIX } from '@shared/sprite'
+import { isRigPath, RIG_FILE_SUFFIX } from '@shared/rig/format'
 import { gridDelta } from './snap2d'
 
 export function isSpriteAssetPath(path: string): boolean {
-  return isImagePath(path) || isSpriteSheetPath(path)
+  return isImagePath(path) || isSpriteSheetPath(path) || isRigPath(path)
 }
 
 /** "art/Hero Idle.sprite.json" -> "Hero Idle"; "tiles/grass_01.png" -> "grass_01". */
 export function spriteNameFromPath(path: string): string {
   const file = path.replace(/\\/g, '/').split('/').pop() ?? path
   const lower = file.toLowerCase()
-  let base = lower.endsWith(SPRITE_FILE_SUFFIX) ? file.slice(0, -SPRITE_FILE_SUFFIX.length) : file.replace(/\.[^.]+$/, '')
+  let base = lower.endsWith(SPRITE_FILE_SUFFIX) ? file.slice(0, -SPRITE_FILE_SUFFIX.length) : lower.endsWith(RIG_FILE_SUFFIX) ? file.slice(0, -RIG_FILE_SUFFIX.length) : file.replace(/\.[^.]+$/, '')
   base = base.trim()
   return base || 'Sprite'
 }

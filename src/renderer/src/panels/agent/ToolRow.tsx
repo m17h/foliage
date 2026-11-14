@@ -45,7 +45,7 @@ function PathTarget({ path }: { path: string }) {
 function PermissionMarker({ item }: { item: ToolItem }) {
   const state = item.permission?.state
   if (!state || state === 'pending') return null
-  const label = state === 'allow' ? 'Allowed' : state === 'allow-always' ? 'Always allowed' : 'Denied'
+  const label = state === 'allow' ? 'Allowed' : state === 'allow-always' ? (item.permission?.connection ? 'Allowed for this chat' : 'Always allowed') : 'Denied'
   return (
     <span className={cn('text-2xs select-none', state === 'deny' ? 'text-danger' : 'text-fg-subtle')}>{label}</span>
   )

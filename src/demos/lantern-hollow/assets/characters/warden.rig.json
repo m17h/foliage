@@ -1,0 +1,263 @@
+{
+  "format": "agentic.rig",
+  "version": 1,
+  "name": "Warden",
+  "size": [
+    32,
+    32
+  ],
+  "origin": [
+    16,
+    32
+  ],
+  "pixelsPerUnit": 16,
+  "style": "pixel",
+  "outline": {
+    "mode": "character",
+    "color": "#1c1626"
+  },
+  "use": [
+    {
+      "file": "hero.rig.json",
+      "map": {
+        "scarfTail1": "cape1",
+        "scarfTail2": "cape2"
+      },
+      "only": [
+        "idle",
+        "run",
+        "jump",
+        "fall",
+        "attack",
+        "hurt",
+        "land",
+        "cast",
+        "die"
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "name": "torso",
+      "parent": null,
+      "image": "warden/torso.png",
+      "pivot": [
+        4.5,
+        9
+      ],
+      "at": [
+        0,
+        -9
+      ],
+      "order": 30
+    },
+    {
+      "name": "head",
+      "parent": "torso",
+      "image": "warden/head.png",
+      "pivot": [
+        4.5,
+        10
+      ],
+      "at": [
+        0.5,
+        -9
+      ],
+      "order": 40,
+      "variants": {
+        "blink": "warden/head-blink.png"
+      }
+    },
+    {
+      "name": "cape1",
+      "parent": "torso",
+      "image": "warden/cape-1.png",
+      "pivot": [
+        3,
+        0
+      ],
+      "at": [
+        -2,
+        -8
+      ],
+      "order": 5,
+      "rotation": 8,
+      "spring": {
+        "stiffness": 0.25,
+        "damping": 0.3,
+        "gravity": 0.25,
+        "drag": 1
+      }
+    },
+    {
+      "name": "cape2",
+      "parent": "cape1",
+      "image": "warden/cape-2.png",
+      "pivot": [
+        3,
+        0
+      ],
+      "at": [
+        0,
+        4
+      ],
+      "order": 5,
+      "points": {
+        "end": [
+          1.5,
+          4
+        ]
+      },
+      "spring": {
+        "stiffness": 0.2,
+        "damping": 0.25,
+        "gravity": 0.25,
+        "drag": 1.2
+      }
+    },
+    {
+      "name": "armBack",
+      "parent": "torso",
+      "image": "warden/arm-back.png",
+      "pivot": [
+        1,
+        1
+      ],
+      "at": [
+        -1,
+        -7
+      ],
+      "order": 10,
+      "points": {
+        "hand": [
+          1,
+          8.5
+        ]
+      }
+    },
+    {
+      "name": "armFront",
+      "parent": "torso",
+      "image": "warden/arm-front.png",
+      "pivot": [
+        1,
+        1
+      ],
+      "at": [
+        3,
+        -7
+      ],
+      "order": 60,
+      "points": {
+        "hand": [
+          1,
+          8.5
+        ]
+      }
+    },
+    {
+      "name": "item",
+      "parent": "armFront",
+      "image": "",
+      "at": [
+        0,
+        7.5
+      ],
+      "order": 61,
+      "variants": {
+        "lantern": {
+          "image": "hero/lantern.png",
+          "pivot": [
+            1.5,
+            0.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "thighBack",
+      "parent": "torso",
+      "image": "warden/thigh-back.png",
+      "pivot": [
+        1,
+        0
+      ],
+      "at": [
+        -1,
+        0
+      ],
+      "order": 20
+    },
+    {
+      "name": "shinBack",
+      "parent": "thighBack",
+      "image": "warden/shin-back.png",
+      "pivot": [
+        1,
+        0
+      ],
+      "at": [
+        0,
+        4
+      ],
+      "order": 20
+    },
+    {
+      "name": "footBack",
+      "parent": "shinBack",
+      "image": "warden/foot-back.png",
+      "pivot": [
+        1,
+        0
+      ],
+      "at": [
+        0,
+        4
+      ],
+      "order": 21
+    },
+    {
+      "name": "thighFront",
+      "parent": "torso",
+      "image": "warden/thigh-front.png",
+      "pivot": [
+        1,
+        0
+      ],
+      "at": [
+        2,
+        0
+      ],
+      "order": 25
+    },
+    {
+      "name": "shinFront",
+      "parent": "thighFront",
+      "image": "warden/shin-front.png",
+      "pivot": [
+        1,
+        0
+      ],
+      "at": [
+        0,
+        4
+      ],
+      "order": 25
+    },
+    {
+      "name": "footFront",
+      "parent": "shinFront",
+      "image": "warden/foot-front.png",
+      "pivot": [
+        1,
+        0
+      ],
+      "at": [
+        0,
+        4
+      ],
+      "order": 26
+    }
+  ],
+  "animations": {}
+}

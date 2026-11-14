@@ -24,10 +24,21 @@ import { PhysicsWorld } from './physics/world'
 import { PrimitiveLibrary } from './render/primitives'
 import { GameRenderer } from './render/renderer'
 import { setSpritePixelSnap, SpriteAssets } from './render/sprites'
+import { createModelDecoders, ModelAssets, type DisposableModelDecoders } from './render/models'
 import { currentOwner, EventBus, Scope, setFallbackOwner, Timers, withOwner } from './scope'
 import { EntityImpl, fitCameraToView, SceneWorld } from './world'
 
 const STATS_INTERVAL_MS = 500
+/**
+ * The browser stops (or slows to about one a second) animation frames in
+ * the game's frame while the editor window is minimized, even with the
+ * editor kept at full speed. A game that is playing must not stall then (the
+ * agent may be play-testing it): when no animation frame came for this
+ * long, frames come from a timer instead, until animation frames return.
+ */
+const FRAME_FALLBACK_MS = 50
+/** Frame interval while frames come from the timer (about 60 per second; Windows rounds timers to ~15.6 ms). */
+const TIMER_FRAME_MS = 15
 
 /** Project-relative path -> URL of the file served next to the game page. */
 export function projectUrl(path: string): string {
@@ -37,6 +48,15 @@ export function projectUrl(path: string): string {
     throw new Error(`game.url("${path}"): use a path inside the project, relative to its folder (e.g. "assets/hero.glb").`)
   }
   return new URL(`project/${clean.split('/').map(encodeURIComponent).join('/')}`, document.baseURI).href
+}
+
+/** The engine's decoder folder on the game origin (meshopt needs none; without a page URL only meshopt works). */
+function decoderBaseUrl(): string | null {
+  try {
+    return new URL('engine/decoders/', document.baseURI).href
+  } catch {
+    return null
+  }
 }
 
 export interface GameRuntimeOptions {
@@ -62,6 +82,10 @@ export class GameRuntime implements Game {
   sceneMode: SceneMode = '3d'
   /** Images and sprite sheets of sprites, shared by every scene of the game. */
   readonly sprites: SpriteAssets
+  /** glTF models of model components, shared by every scene of the game. */
+  readonly models: ModelAssets
+  /** meshopt, Draco and KTX2 decoders (from the engine's files on the game origin). */
+  private readonly decoders: DisposableModelDecoders
   private readonly host: Host
   private readonly persistent: Scope
   private readonly primitives = new PrimitiveLibrary()
@@ -73,6 +97,9 @@ export class GameRuntime implements Game {
   private activeComponent: CameraComponent | undefined
   private activeEntity: EntityImpl | null = null
   private rafId = 0
+  private timerId: ReturnType<typeof setTimeout> | undefined
+  /** Frames come from the fallback timer (animation frames stopped). */
+  private timerFrames = false
   private running = false
   private loading = false
   private stepRequested = false
@@ -81,6 +108,7 @@ export class GameRuntime implements Game {
   private readonly reported = new Set<string>()
   private statsStart = 0
   private statsFrames = 0
+  private totalFrames = 0
   private statsWork = 0
   private disposers: (() => void)[] = []
 
@@ -115,11 +143,20 @@ export class GameRuntime implements Game {
       onProblems: (asset, problems) => this.warn(`Sprite sheet "${asset.path}": ${problems.join('; ')}.`),
       onChange: () => (this.needsRender = true),
     })
+    this.decoders = createModelDecoders({ baseUrl: decoderBaseUrl(), renderer: this.view.renderer })
+    this.models = new ModelAssets({
+      url: projectUrl,
+      decoders: this.decoders,
+      onError: (asset) => this.report(new Error(asset.error ?? `Model "${asset.path}" could not be loaded.`), { hook: 'model' }),
+      onProblems: (asset, problems) => this.warn(`Model "${asset.path}": ${problems.join('; ')}.`),
+      onChange: () => (this.needsRender = true),
+    })
     this.world = new SceneWorld({
       physics: this.physics,
       registry: options.registry,
       primitives: this.primitives,
       sprites: this.sprites,
+      models: this.models,
       game: this,
       report: (error, origin) => this.report(error, origin),
       warn: (message) => this.warn(message),
@@ -426,6 +463,9 @@ export class GameRuntime implements Game {
       case 'input':
         if (Array.isArray(message.events)) this.input.applySynthetic(message.events)
         break
+      case 'files-changed':
+        if (Array.isArray(message.paths)) for (const path of message.paths.slice(0, 200)) if (typeof path === 'string') this.sprites.invalidate(path)
+        break
       case 'snapshot':
         this.host.post({
           type: 'snapshot',
@@ -478,11 +518,30 @@ ${error}`)
     if (this.running) return
     this.running = true
     this.statsStart = performance.now()
+    this.schedule()
+  }
+
+  /** Asks for the next frame: an animation frame, or the timer when those stop coming. */
+  private schedule(): void {
     this.rafId = requestAnimationFrame(this.frame)
+    clearTimeout(this.timerId)
+    this.timerId = setTimeout(this.timerFrame, this.timerFrames ? TIMER_FRAME_MS : FRAME_FALLBACK_MS)
   }
 
   private readonly frame = (now: number): void => {
-    this.rafId = requestAnimationFrame(this.frame)
+    this.timerFrames = false
+    this.runFrame(now)
+  }
+
+  private readonly timerFrame = (): void => {
+    if (!this.running) return
+    cancelAnimationFrame(this.rafId)
+    this.timerFrames = true
+    this.runFrame(performance.now())
+  }
+
+  private runFrame(now: number): void {
+    this.schedule()
     const started = performance.now()
     try {
       this.tick(now)
@@ -492,6 +551,7 @@ ${error}`)
     }
     this.statsWork += performance.now() - started
     this.statsFrames++
+    this.totalFrames++
     if (started - this.statsStart >= STATS_INTERVAL_MS) this.sendStats(started)
   }
 
@@ -504,6 +564,7 @@ ${error}`)
         frameMs: Math.round((this.statsWork / Math.max(1, this.statsFrames)) * 100) / 100,
         entities: this.world.entities.size,
         bodies: this.physics.bodies.size,
+        frames: this.totalFrames,
       },
     })
     this.statsStart = now
@@ -553,6 +614,7 @@ ${error}`)
 
   dispose(): void {
     cancelAnimationFrame(this.rafId)
+    clearTimeout(this.timerId)
     this.running = false
     this.world.destroyAll()
     this.persistent.disposeAll()
@@ -562,6 +624,8 @@ ${error}`)
     this.physics.dispose()
     this.primitives.dispose()
     this.sprites.dispose()
+    this.models.dispose()
+    this.decoders.dispose()
     this.view.dispose()
     this.ui.remove()
   }

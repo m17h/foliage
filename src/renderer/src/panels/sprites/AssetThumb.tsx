@@ -7,6 +7,8 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ImageOff } from 'lucide-react'
 import { isSpriteSheetPath, sheetFrames } from '@shared/sprite'
+import { isRigPath } from '@shared/rig/format'
+import { rigThumbnail } from '@/lib/rig-source'
 import { cn } from '@/lib/cn'
 import { drawFrame } from './FrameView'
 import { HEADER_BYTES, readImageSize } from './image-header'
@@ -160,6 +162,35 @@ const ImageThumb = memo(function ImageThumb({
   return <canvas ref={canvasRef} aria-hidden style={{ width: box0, height: box0 }} className={cn('block', !thumb && 'opacity-0')} />
 })
 
+/** A layered character at rest, fitted crisply in the box. */
+const RigThumb = memo(function RigThumb({ path, box }: { path: string; box: number }) {
+  const version = useFileVersion(path)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [state, setState] = useState<{ key: string; bitmap: ImageBitmap | null } | null>(null)
+  const key = `${path}|${version}`
+  useEffect(() => {
+    let live = true
+    rigThumbnail(path, version).then(
+      (bitmap) => live && setState({ key, bitmap }),
+      () => live && setState({ key, bitmap: null }),
+    )
+    return () => {
+      live = false
+    }
+  }, [path, version, key])
+  const bitmap = state?.key === key ? state.bitmap : undefined
+  useLayoutEffect(() => {
+    if (bitmap && canvasRef.current) drawFrame(canvasRef.current, bitmap, null, box, box, { pixelArt: true })
+  }, [bitmap, box])
+  if (bitmap === null)
+    return (
+      <span className="flex items-center justify-center text-fg-faint" style={{ width: box, height: box }}>
+        <ImageOff size={Math.min(20, box * 0.5)} strokeWidth={1.5} aria-hidden />
+      </span>
+    )
+  return <canvas ref={canvasRef} aria-hidden style={{ width: box, height: box }} className={cn('block', !bitmap && 'opacity-0')} />
+})
+
 /**
  * Thumbnail for an image or sprite sheet path. Sheets with several frames
  * show their first frame; `badge` shows the frame count in the corner.
@@ -178,14 +209,17 @@ export const AssetThumb = memo(function AssetThumb({
   checker?: boolean
 }) {
   const sheet = isSpriteSheetPath(path)
+  const rig = isRigPath(path)
   const info = useSheetInfo(sheet ? path : null)
-  const imagePath = sheet ? (info?.imagePath ?? null) : path
+  const imagePath = sheet ? (info?.imagePath ?? null) : rig ? null : path
   return (
     <span
       className={cn('relative flex shrink-0 items-center justify-center overflow-hidden rounded-sm', checker && 'sprite-checker sprite-checker-sm', className)}
       style={{ width: box, height: box }}
     >
-      {imagePath ? (
+      {rig ? (
+        <RigThumb path={path} box={box} />
+      ) : imagePath ? (
         <ImageThumb
           path={imagePath}
           box={box}

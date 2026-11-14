@@ -1,5 +1,5 @@
 /**
- * Sections for the built-in components (mesh, sprite, light, camera, physics
+ * Sections for the built-in components (mesh, model, sprite, light, camera, physics
  * body, collider). Fields mirror the zod schemas in `@shared/scene`: ranges
  * come from the schemas, every edit is clamped and re-validated before it is
  * written. Physics wording is for people who have never used an engine:
@@ -26,6 +26,7 @@ import type { Apply } from './bound-fields'
 import { useEntitySlice } from './edit'
 import { ComponentSectionShell, RANGE, SectionNote, addComponent, labelFor, resetComponent, setField } from './section-kit'
 import { SpriteSection } from './SpriteSection'
+import { ModelSection } from './ModelSection'
 
 export { BUILTIN_META, builtinDefaults } from './section-kit'
 
@@ -372,6 +373,7 @@ const ColliderSection = memo(function ColliderSection({ ids }: { ids: readonly s
 export function BuiltinSection({ componentKey, ids }: { componentKey: BuiltinComponentKey; ids: readonly string[] }) {
   if (componentKey === 'mesh') return <MeshSection ids={ids} />
   if (componentKey === 'sprite') return <SpriteSection ids={ids} />
+  if (componentKey === 'model') return <ModelSection ids={ids} />
   if (componentKey === 'light') return <LightSection ids={ids} />
   if (componentKey === 'body') return <BodySection ids={ids} />
   if (componentKey === 'collider') return <ColliderSection ids={ids} />

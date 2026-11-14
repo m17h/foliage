@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest'
+import { describeModelText, modelToolLabels, searchMotionText, useMotionText } from './model-tools'
+
+describe('describe_model', () => {
+  it('lists exact clip and bone names, size and problems', () => {
+    const text = describeModelText({
+      path: 'assets/hero.glb',
+      ok: true,
+      error: null,
+      clips: [{ name: 'Idle', duration: 2 }, { name: 'Run', duration: 0.6 }],
+      bones: ['Root', 'HandR'],
+      nodes: ['Hero'],
+      skinned: true,
+      triangles: 288,
+      materials: 1,
+      textures: 0,
+      size: [0.7, 1.97, 0.42],
+      bottom: 0,
+      externalFiles: [],
+      notes: [],
+    })
+    expect(text).toContain('animations: Idle (2.00 s), Run (0.60 s)')
+    expect(text).toContain('bones: Root, HandR')
+    expect(text).toContain('0.7 x 1.97 x 0.42')
+    expect(text).not.toContain('anchor "bottom"')
+    const broken = describeModelText({ path: 'a.glb', ok: false, error: 'uses Draco', clips: [], bones: [], nodes: [], skinned: false, triangles: 0, materials: 0, textures: 0, size: null, bottom: null, externalFiles: [], notes: [] })
+    expect(broken).toMatch(/CAN'T BE SHOWN: uses Draco/)
+    expect(modelToolLabels({ path: 'assets/models/hero.glb' }).describe_model).toBe('Describe model "hero.glb"')
+  })
+})
+
+describe('shared motion tools', () => {
+  it('describes library clips, skeleton and retargeting warnings', () => {
+    const text = describeModelText({
+      path: 'assets/knight.glb', ok: true, error: null,
+      clips: [{ name: 'Idle', duration: 2 }, { name: 'Walk_Loop', duration: 1.1, source: 'assets/motion/ual.glb' }],
+      bones: ['pelvis'], nodes: [], skinned: true, triangles: 10, materials: 1, textures: 0, size: [1, 1.8, 0.5], bottom: 0, externalFiles: [], notes: [],
+      motion: { sidecar: 'assets/knight.motion.json', libraries: [{ path: 'assets/motion/ual.glb', clips: 43, error: null }], scheme: 'Mixamo', humanoid: true, missing: ['left arm'], summary: 'Retargeted from A to B.', warnings: ['Left arm not mapped on the model (it will not move).'], problems: [] },
+    })
+    expect(text).toContain('animations: Idle (2.00 s)')
+    expect(text).toContain('from library assets/motion/ual.glb (1): Walk_Loop')
+    expect(text).toContain('skeleton: Mixamo, humanoid (not found: left arm)')
+    expect(text).toContain('warning: Left arm not mapped')
+  })
+
+  it('lists search candidates with the value to pass to use_motion', () => {
+    const text = searchMotionText({
+      results: [{ name: 'Sword_Heavy_Combo', clip: 'pack:ual2/UAL2_Standard.glb#Sword_Heavy_Combo', source: 'pack:ual2/UAL2_Standard.glb', attached: false, summary: 'combat, plays once, 4.33 s, hands busy', score: 5, why: ['name has "heavy"'] }],
+      searched: [{ source: 'pack UAL2 (CC0)', clips: 43 }],
+      note: null,
+    })
+    expect(text).toContain('1. Sword_Heavy_Combo — combat')
+    expect(text).toContain('clip: "pack:ual2/UAL2_Standard.glb#Sword_Heavy_Combo"')
+    expect(useMotionText({ model: 'assets/k.glb', clip: 'Sword_Heavy_Combo', library: 'assets/motion/ual2.glb', copied: true, entities: ['e1'], summary: null, warnings: [] })).toContain('entity.model.play("Sword_Heavy_Combo")')
+    expect(modelToolLabels({ clip: 'pack:a/b.glb#Walk' }).use_motion).toBe('Use motion "Walk"')
+  })
+})

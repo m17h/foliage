@@ -5,6 +5,7 @@ import { DEMO_IDS } from '@shared/demos'
 import { PROJECT_TEMPLATES } from '@shared/project'
 import { BOARD_GUIDE, ENGINE_GUIDE_FILE, GAME_CODE_GUIDE, SCENE_FORMAT_GUIDE } from '@shared/agent-guide'
 import { parseSpriteSheet } from '@shared/sprite'
+import { isRigPath, parseRig, rigSources, sourcePath } from '@shared/rig/format'
 import { parseBoard } from '@shared/board'
 import { buildDemoFiles, buildTemplateFiles, type ProjectFiles } from './templates'
 
@@ -89,6 +90,18 @@ describe('demos', () => {
     for (const entity of scene.doc.entities) {
       const image = entity.components.sprite?.image
       if (!image) continue
+      if (isRigPath(image)) {
+        // A layered character: every part image it uses ships with the demo.
+        const rig = parseRig(files.get(image) as string)
+        expect(rig.ok, image).toBe(true)
+        if (!rig.ok) continue
+        const folder = image.slice(0, image.lastIndexOf('/') + 1)
+        for (const source of rigSources(rig.rig)) {
+          const bytes = files.get(folder + sourcePath(source))
+          expect(bytes, folder + sourcePath(source)).toBeInstanceOf(Uint8Array)
+        }
+        continue
+      }
       const sheet = parseSpriteSheet(files.get(image) as string)
       expect(sheet.ok, image).toBe(true)
       if (!sheet.ok) continue

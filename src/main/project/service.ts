@@ -4,6 +4,7 @@
  * renderer is project-relative and is confined to the open project.
  */
 import { app, dialog, shell } from 'electron'
+import { DEV_SEAMS } from '../dev-seams'
 import { watch, type FSWatcher } from 'chokidar'
 import { randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
@@ -467,6 +468,16 @@ export async function readScene(relativePath: string): Promise<SceneReadResult> 
 
 export async function writeProjectFile(relativePath: string, text: string): Promise<Result<null>> {
   if (typeof text !== 'string') return fail('File content must be text.')
+  return writeProjectData(relativePath, text)
+}
+
+/** Writes binary content given as base64 (images made in the editor, e.g. layered character parts). */
+export async function writeProjectBytes(relativePath: string, base64: string): Promise<Result<null>> {
+  if (typeof base64 !== 'string' || base64.length > 64 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) return fail('File content must be base64 (at most 48 MB).')
+  return writeProjectData(relativePath, Buffer.from(base64, 'base64'))
+}
+
+async function writeProjectData(relativePath: string, text: string | Buffer): Promise<Result<null>> {
   const project = getCurrentProject()
   const target = resolveInProject(relativePath)
   if (!target) return fail('No project is open, or the path is outside it.')
@@ -475,7 +486,7 @@ export async function writeProjectFile(relativePath: string, text: string): Prom
   try {
     await mkdir(dirname(target), { recursive: true })
     if (getCurrentProject() !== project || resolveInProject(relativePath) !== target) throw new Error('Project or path changed during write.')
-    await writeFile(temp, text, { encoding: 'utf8', flag: 'wx' })
+    await writeFile(temp, text, typeof text === 'string' ? { encoding: 'utf8', flag: 'wx' } : { flag: 'wx' })
     for (let attempt = 0; ; attempt++) {
       try {
         if (getCurrentProject() !== project || resolveInProject(relativePath) !== target) throw new Error('Project or path changed during write.')
@@ -547,7 +558,7 @@ export async function pickFilesToImport(): Promise<string[]> {
 
 export function getDefaultParentDir(): string {
   // Automation (scripts/shot.mjs) keeps its projects out of the user's Documents folder.
-  const override = !app.isPackaged ? process.env.AGE_DEFAULT_PARENT_DIR : undefined
+  const override = DEV_SEAMS && !app.isPackaged ? process.env.AGE_DEFAULT_PARENT_DIR : undefined
   if (override && isAbsolute(override)) return override
   return join(app.getPath('documents'), 'Agentic Projects')
 }

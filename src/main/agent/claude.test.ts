@@ -73,6 +73,16 @@ describe('Claude provider lifecycle (no Electron or live model requests)', () =>
     expect(h.events.at(-1)).toMatchObject({ type: 'turn-finished', outcome: 'completed', usage: { inputTokens: 10, outputTokens: 1 } })
     await h.provider.shutdown()
   })
+
+  it('passes the open screens’ context to the agent, including the character editor’s', async () => {
+    const h = harness()
+    const q = setQuery()
+    const character = { path: 'assets/hero.rig.json', mode: 'animate' as const, animation: 'walk@up', frame: 2, frames: 8, facing: 'up', parts: ['head'] }
+    expect(await h.provider.send({ ...request, context: { scenePath: 'scenes/main.scene.json', selection: [], character } })).toEqual({ ok: true, value: null })
+    await tick()
+    expect(JSON.stringify(q.prompts[0]?.message.content)).toContain('walk@up')
+    await h.provider.shutdown()
+  })
   it('returns Result for malformed requests/no project, emits friendly missing install/auth errors', async () => {
     const h = harness()
     expect(await h.provider.send({ ...request, text: '' })).toMatchObject({ ok: false })

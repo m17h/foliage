@@ -37,7 +37,9 @@ import {
   type FrameRect,
   type SpriteSheet,
 } from '@shared/sprite'
+import type { PixelImage } from '@shared/rig/image'
 import { resolveClip, type FrameUv, type ResolvedClip } from './math'
+import { browserPixels, imageSource, isRigAssetKey, parseRigAssetKey, RigLibrary, type RigSheetInfo } from './rig'
 import { prepareSheet, type SpriteImage } from './textures'
 
 // --- paths -------------------------------------------------------------------------
@@ -71,6 +73,8 @@ export interface SpriteAssetIO {
   fetchText(url: string): Promise<string>
   /** A decoded image. Rejects when it cannot be loaded or decoded. */
   loadImage(url: string): Promise<SpriteImage>
+  /** Pixels of an image (layered characters compose from them). Default: `loadImage` drawn into a canvas. */
+  loadPixels?(url: string): Promise<PixelImage>
 }
 
 export const browserSpriteIO: SpriteAssetIO = {
@@ -201,6 +205,8 @@ export interface SpriteSheetData {
   readonly problems: readonly string[]
   /** Frame index by index or name; -1 when it does not exist. */
   frameIndex(frame: number | string): number
+  /** Set for layered characters (`*.rig.json`): events and part positions per frame. */
+  readonly rig?: RigSheetInfo
 }
 
 export class SpriteAsset {
@@ -290,14 +296,33 @@ export class SpriteAssets {
   private readonly io: SpriteAssetIO
   private placeholders: { empty: Material; error: Material; textures: Texture[] } | null = null
   private disposed = false
+  private readonly rigs: RigLibrary
+  private rigReload = 0
 
   constructor(private readonly options: SpriteAssetsOptions) {
     this.io = options.io ?? browserSpriteIO
+    const io = this.io
+    this.rigs = new RigLibrary({
+      readText: (path) => io.fetchText(withVersion(options.url(path), this.rigReload)),
+      readImage: (path) => {
+        const url = withVersion(options.url(path), this.rigReload)
+        return io.loadPixels ? io.loadPixels(url) : browserPixels(() => io.loadImage(url))
+      },
+    })
+  }
+
+  /** Normalised cache key of a path (layered-character keys keep their runtime changes). */
+  private keyOf(path: string): string {
+    if (isRigAssetKey(path) && path.includes('#rig=')) {
+      const at = path.indexOf('#rig=')
+      return (normalizePath(path.slice(0, at)) ?? path.slice(0, at)) + path.slice(at)
+    }
+    return normalizePath(path) ?? path
   }
 
   /** The asset for a project-relative image or sprite sheet path; starts loading it the first time. */
   get(path: string): SpriteAsset {
-    const key = normalizePath(path) ?? path
+    const key = this.keyOf(path)
     let asset = this.cache.get(key)
     if (!asset) {
       asset = new SpriteAsset(key)
@@ -321,6 +346,8 @@ export class SpriteAssets {
   /** Reloads every asset built from `path` (a sheet, image or normal map that changed on disk). */
   invalidate(path: string): void {
     const key = normalizePath(path) ?? path
+    this.rigs.forget(key)
+    this.rigReload++
     for (const asset of this.cache.values()) {
       if (asset.files.has(key)) this.load(asset, ++this.reloads)
     }
@@ -328,6 +355,8 @@ export class SpriteAssets {
 
   /** Reloads everything. */
   invalidateAll(): void {
+    this.rigs.clear()
+    this.rigReload++
     for (const asset of this.cache.values()) this.load(asset, ++this.reloads)
   }
 
@@ -385,6 +414,7 @@ export class SpriteAssets {
     const files: string[] = []
     const fail = (error: string) => ({ data: null, error, files })
     if (!path) return { data: null, error: null, files }
+    if (isRigAssetKey(path)) return this.buildRig(path)
     let sheet: SpriteSheet
     let imagePath: string
     let normalMapPath: string | null = null
@@ -467,6 +497,57 @@ export class SpriteAssets {
       },
       error: null,
       files,
+    }
+  }
+
+  /** Loads and composes a layered character into sheet data. Never rejects. */
+  private async buildRig(key: string): Promise<{ data: SpriteSheetData | null; error: string | null; files: string[] }> {
+    const { path } = parseRigAssetKey(key)
+    let built: Awaited<ReturnType<RigLibrary['build']>>
+    try {
+      built = await this.rigs.build(key)
+    } catch (error) {
+      return { data: null, error: `Layered character "${path}" could not be loaded: ${message(error)}`, files: [path] }
+    }
+    const composed = built.info.composed
+    const animations: SpriteSheet['animations'] = {}
+    for (const [name, clip] of Object.entries(composed.clips)) animations[name] = { frames: clip.frames, fps: clip.fps, loop: clip.loop }
+    const sheet = SpriteSheetSchema.parse({
+      image: path.slice(path.lastIndexOf('/') + 1),
+      pixelsPerUnit: composed.pixelsPerUnit,
+      filter: composed.smooth ? 'smooth' : 'pixel',
+      pivot: composed.pivot,
+      frames: { type: 'grid', frameWidth: composed.frameWidth, frameHeight: composed.frameHeight, count: composed.frameCount },
+      animations,
+      ...(composed.directions.length ? { directions: composed.directions, mirror: Object.keys(composed.mirror).length ? composed.mirror : undefined } : {}),
+    })
+    const frames = sheetFrames(sheet, composed.image.width, composed.image.height)
+    const problems = built.warnings.slice(0, 20)
+    const lookup = (frame: number | string) => sheetFrameIndex(sheet, frame, frames.length)
+    const clips = new Map<string, ResolvedClip>()
+    for (const [name, clip] of Object.entries(sheet.animations)) {
+      const resolved = resolveClip(name, clip, lookup, problems)
+      if (resolved) clips.set(name, resolved)
+    }
+    const prepared = prepareSheet(imageSource(composed.image), composed.normal ? imageSource(composed.normal) : null, frames, sheet.filter)
+    return {
+      data: {
+        sheet,
+        imagePath: path,
+        normalMapPath: composed.normal ? path : null,
+        imageWidth: composed.image.width,
+        imageHeight: composed.image.height,
+        frames,
+        uvs: prepared.uvs,
+        clips,
+        texture: prepared.texture,
+        normalTexture: prepared.normalTexture,
+        problems,
+        frameIndex: lookup,
+        rig: built.info,
+      },
+      error: null,
+      files: built.files,
     }
   }
 

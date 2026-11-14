@@ -1,0 +1,52 @@
+/**
+ * `engine_reference(topic)`: the parts of the engine reference an agent reads
+ * when it needs them, instead of carrying them in every turn's instructions
+ * or every tool's description. Guide topics are the sections of
+ * `.agentic/ENGINE_GUIDE.md`; tool topics are the exact input fields of the
+ * tools with large inputs, generated from the same zod schemas the tools
+ * validate with (so they never drift).
+ */
+import { tool } from '@anthropic-ai/claude-agent-sdk'
+import { z } from 'zod'
+import { GUIDE_TOPICS } from '../../shared/agent-guide'
+import { DrawOrFixOpSchema, StructureOpSchemas } from '../../shared/pixel/ops-schema'
+import { pixelCraftSchemas } from '../../shared/pixel/craft-schema'
+import { partInput, rigEditInput } from '../../shared/rig/tool-schemas'
+import { referenceText } from './compact-tools'
+import { boardEditInput } from './board-tools'
+import { bakeSettingsInput } from './bake-tools'
+import { PIXEL_ANIMATE_NOTES, PIXEL_GENERATE_NOTES, PIXEL_SCRIPT_API } from './pixel-tools'
+import { MOTION_INFO } from '../../shared/rig/motions'
+
+/** Tool topics: name -> text (built on first use). */
+const TOOL_TOPICS: Record<string, () => string> = {
+  'pixel-ops': () => referenceText('pixel_draw ops: {op, ...fields}; every op also takes layer?, frames?', z.array(DrawOrFixOpSchema), { discriminator: 'op', omit: ['layer', 'frames', 'size', 'shape', 'mirror', 'lockAlpha', 'behind', 'within'], intro: 'Every op also takes layer? (id or name) and frames? (index, list, "all", {from,to}, "2-5" or an animation name). Drawing ops (pixels..replace, grid) take paint options: size? (brush), shape? "square"|"round", mirror? "x"|"y"|"xy" (across the canvas center), lockAlpha? (only over drawn pixels), behind? (only into empty pixels), within? {rect?, colors?}. Colors: palette index, color name, grid key or exact hex; 0 / "." / "transparent" erases. Points are [x, y], x right, y down from the top-left.' }),
+  'pixel-structure': () => referenceText('pixel_edit ops: {op, ...fields}', z.array(z.discriminatedUnion('op', [...StructureOpSchemas])), { discriminator: 'op' }),
+  'pixel-script': () => `## Paint scripts (pixel_script)\n${PIXEL_SCRIPT_API}`,
+  'pixel-animate': () => referenceText('pixel_animate input', pixelCraftSchemas['pixel.animate'], { intro: PIXEL_ANIMATE_NOTES }),
+  'pixel-generate': () => referenceText('pixel_generate input (fields by kind)', pixelCraftSchemas['pixel.generate'], { intro: PIXEL_GENERATE_NOTES }),
+  'character-parts': () => referenceText('Character parts (create_character parts[], edit_character addParts/updateParts)', partInput),
+  'character-edit': () => `${referenceText('edit_character edit', rigEditInput)}
+Starter motions (fitted to the character): ${Object.entries(MOTION_INFO).map(([name, info]) => `${name} (${info})`).join('; ')}`,
+  'board-edit': () => referenceText('Board edit (edit_board edit, create_board edit)', boardEditInput),
+  'bake-settings': () => referenceText('Pixel art bake settings (model_to_pixel_art settings, adjust_pixel_art settings: null restores the default)', bakeSettingsInput),
+}
+
+export const REFERENCE_TOPICS = [...Object.keys(GUIDE_TOPICS), ...Object.keys(TOOL_TOPICS)]
+
+export function referenceFor(topic: string): string | null {
+  if (Object.hasOwn(GUIDE_TOPICS, topic)) return GUIDE_TOPICS[topic]!
+  if (Object.hasOwn(TOOL_TOPICS, topic)) return TOOL_TOPICS[topic]!()
+  return null
+}
+
+export function referenceTool() {
+  return tool(
+    'engine_reference',
+    'Read part of the engine reference: guide topics (physics, sprites, models, examples, boards, pixel-art, layered-characters, pixel-art-from-3d) and the exact input fields of tools with large inputs (pixel-ops, pixel-structure, pixel-script, pixel-animate, pixel-generate, character-parts, character-edit, board-edit, bake-settings). Several topics in one call.',
+    { topics: z.array(z.enum(REFERENCE_TOPICS as [string, ...string[]])).min(1).max(6) },
+    async ({ topics }) => ({ content: [{ type: 'text' as const, text: topics.map((t) => referenceFor(t)).join('\n\n') }] }),
+    // The instructions send the agent here before most work: listed up front even when tool search defers the rest.
+    { alwaysLoad: true, annotations: { readOnlyHint: true } },
+  )
+}

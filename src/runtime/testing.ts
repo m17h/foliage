@@ -12,6 +12,7 @@ import { InputState } from './input'
 import { initPhysics, PhysicsWorld } from './physics/world'
 import { PrimitiveLibrary } from './render/primitives'
 import { SpriteAssets, type SpriteAssetIO } from './render/sprites'
+import { ModelAssets, type ModelAssetIO } from './render/models'
 import { currentOwner, EventBus, Scope, setFallbackOwner, Timers } from './scope'
 import { SceneWorld } from './world'
 import type { ErrorOrigin } from '@shared/play'
@@ -41,6 +42,8 @@ export async function createTestGame(
   options: {
     /** How sprite images and sheets are read (paths are project-relative). Default: every file is missing. */
     spriteIO?: SpriteAssetIO
+    /** How model files are read (paths are project-relative). Default: every file is missing. */
+    modelIO?: ModelAssetIO
   } = {},
 ): Promise<TestGame> {
   await initPhysics()
@@ -57,6 +60,12 @@ export async function createTestGame(
   const sprites = new SpriteAssets({
     url: (path) => path,
     io: options.spriteIO ?? { fetchText: missing, loadImage: missing },
+    onError: (asset) => warnings.push(asset.error ?? asset.path),
+    onProblems: (asset, problems) => warnings.push(`${asset.path}: ${problems.join('; ')}`),
+  })
+  const models = new ModelAssets({
+    url: (path) => path,
+    io: options.modelIO ?? { fetchBinary: missing },
     onError: (asset) => warnings.push(asset.error ?? asset.path),
     onProblems: (asset, problems) => warnings.push(`${asset.path}: ${problems.join('; ')}`),
   })
@@ -100,6 +109,7 @@ export async function createTestGame(
     registry,
     primitives,
     sprites,
+    models,
     game,
     report,
     warn: (message) => warnings.push(message),
@@ -142,6 +152,7 @@ export async function createTestGame(
       physics.dispose()
       primitives.dispose()
       sprites.dispose()
+      models.dispose()
     },
   }
 }

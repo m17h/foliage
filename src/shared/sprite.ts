@@ -17,6 +17,19 @@ export const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'] as co
 /** World units are meters; a 16 px tile at 16 pixels per unit is 1 m wide. */
 export const DEFAULT_PIXELS_PER_UNIT = 100
 
+/** Conventional facing names: "down" faces the viewer, then clockwise as seen on screen. */
+export const SPRITE_DIRECTIONS = ['down', 'down-left', 'left', 'up-left', 'up', 'up-right', 'right', 'down-right'] as const
+export type SpriteDirection = (typeof SPRITE_DIRECTIONS)[number]
+/** The four straight directions, for 4-direction top-down art. */
+export const SPRITE_DIRECTIONS_4 = ['down', 'left', 'up', 'right'] as const
+/** The four diagonals, for 4-direction isometric art. */
+export const SPRITE_DIRECTIONS_ISO_4 = ['down-left', 'up-left', 'up-right', 'down-right'] as const
+
+/** Name of the clip that shows `animation` for a facing direction. */
+export function directionalAnimation(animation: string, direction: string): string {
+  return direction ? `${animation}@${direction}` : animation
+}
+
 export const SPRITE_FILTERS = ['smooth', 'pixel'] as const
 export type SpriteFilter = (typeof SPRITE_FILTERS)[number]
 
@@ -60,6 +73,8 @@ export const SpriteAnimationSchema = z.object({
   /** Frames per second. */
   fps: z.number().positive().max(240).default(10),
   loop: z.boolean().default(true),
+  /** Ground speed in art pixels per second at which planted feet do not slide (walk and run cycles); the entity should move at speed / pixelsPerUnit units per second. */
+  speed: z.number().min(0).max(100000).optional(),
 })
 export type SpriteAnimation = z.infer<typeof SpriteAnimationSchema>
 
@@ -78,8 +93,24 @@ export const SpriteSheetSchema = z.object({
   pivot: Vec2.default([0.5, 0.5]),
   /** Omitted: the whole image is frame 0. */
   frames: z.discriminatedUnion('type', [GridFramesSchema, ListFramesSchema]).optional(),
-  /** Animation name -> clip. */
+  /**
+   * Animation name -> clip. A clip drawn for one facing direction is named
+   * "<animation>@<direction>", e.g. "walk@down-left" (see `directions`).
+   */
   animations: z.record(z.string().min(1).max(60), SpriteAnimationSchema).default({}),
+  /**
+   * Facing directions this art exists for, for characters seen from above or
+   * in isometric view. When a sprite faces a direction, playing "walk" shows
+   * "walk@<direction>" if the sheet has it and plain "walk" otherwise.
+   * Conventional names (`SPRITE_DIRECTIONS`): "down" faces the viewer, then
+   * clockwise on screen. Side-view art needs none of this: it flips.
+   */
+  directions: z.array(z.string().min(1).max(40)).max(32).optional(),
+  /**
+   * Directions shown by mirroring another one left-to-right instead of having
+   * their own frames: `{ "left": "right" }` draws "right" flipped for "left".
+   */
+  mirror: z.record(z.string().min(1).max(40), z.string().min(1).max(40)).optional(),
 })
 export type SpriteSheet = z.infer<typeof SpriteSheetSchema>
 

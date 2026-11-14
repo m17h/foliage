@@ -11,6 +11,7 @@ import {
   Globe,
   ListChecks,
   MousePointer2,
+  Palette,
   Search,
   SquareTerminal,
   Sun,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { AgentToolKind } from '@shared/agent'
+import { connectionForTool } from '@shared/connections'
 import type { ChatItem } from '@/store/agent'
 import { diffLines } from './diff'
 import type { DiffResult } from './diff'
@@ -61,6 +63,7 @@ export function toolIcon(item: ToolItem): LucideIcon {
     if (action === 'select_entities') return MousePointer2
   }
   if (item.name === 'TodoWrite') return ListChecks
+  if (connectionForTool(item.name) || item.name.endsWith('__import_pixellab_art')) return Palette
   return KIND_ICONS[item.toolKind] ?? Wrench
 }
 

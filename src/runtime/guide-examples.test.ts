@@ -99,6 +99,24 @@ describe('agent guide examples', () => {
     expect(t.warnings.filter((w) => !w.includes('hero.sprite.json'))).toEqual([])
   })
 
+  it('2D top-down: the Walker walks where move points, facing that way, at its speed', async () => {
+    const walkerEntity = { id: 'walker', name: 'Walker', parent: null, enabled: true,
+      transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+      components: { sprite: { image: '' }, behaviors: { Walker: {} } } }
+    const scene = { ...withEntities(scene2d, [walkerEntity]), gravity: [0, 0, 0] }
+    t = await createTestGame(scene, [asModule('Walker', load(block('ts', "name: 'Walker'")))])
+    const walker = t.world.getEntity('walker')!
+    t.input.applySynthetic([{ kind: 'action', id: 'move', value: [0, 1] }])
+    t.step(60)
+    // No art here: speedOf is 0, so the Speed parameter (1.5 m/s) is used.
+    expect(walker.position.y).toBeCloseTo(1.5, 1)
+    expect(walker.position.x).toBeCloseTo(0, 5)
+    t.input.applySynthetic([{ kind: 'release-all' }])
+    t.step(10)
+    expect(walker.position.y).toBeCloseTo(1.5, 1)
+    expect(t.errors).toEqual([])
+  })
+
   it('a coin from the guide is collected by the player and counted', async () => {
     const [coinSource, counterSource] = COINS.split(/\n(?=\/\/ behaviors\/CoinCounter)/) as [string, string]
     const header = "import { defineBehavior } from 'engine'\n"

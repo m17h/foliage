@@ -253,3 +253,35 @@ export function pixelPerfectFit(widthPx: number, heightPx: number, orthoSize: nu
   const unitsPerScreenPixel = 1 / (ppu * zoom)
   return { zoom, halfHeight: (h * unitsPerScreenPixel) / 2, halfWidth: (w * unitsPerScreenPixel) / 2 }
 }
+
+// --- facing directions --------------------------------------------------------------------
+
+/** Angle (degrees, counter-clockwise from right, y up as in game code) of each conventional direction. */
+const DIRECTION_ANGLES: Record<string, number> = { right: 0, 'up-right': 45, up: 90, 'up-left': 135, left: 180, 'down-left': -135, down: -90, 'down-right': -45 }
+
+const angleGap = (a: number, b: number) => {
+  const d = Math.abs(a - b) % 360
+  return d > 180 ? 360 - d : d
+}
+
+/**
+ * The facing nearest a vector (x right, y up) among `available` directions
+ * (any of the 8 conventional names: 4 straight, 4 isometric diagonals or 8).
+ * The current facing is kept until the vector is `hysteresis` degrees past
+ * the boundary to its neighbour, so walking at a boundary angle does not
+ * flicker. Null for a zero vector or no known direction.
+ */
+export function directionFromVector(x: number, y: number, available: readonly string[], current: string | null, hysteresis = 12): string | null {
+  const known = available.filter((d) => d in DIRECTION_ANGLES)
+  if (!known.length || Math.hypot(x, y) < 1e-6) return current
+  const angle = (Math.atan2(y, x) * 180) / Math.PI
+  let best = known[0]!
+  for (const d of known) if (angleGap(angle, DIRECTION_ANGLES[d]!) < angleGap(angle, DIRECTION_ANGLES[best]!)) best = d
+  if (current && current !== best && current in DIRECTION_ANGLES && known.includes(current)) {
+    // Half the gap between neighbouring directions, plus the margin.
+    let gap = 360
+    for (const a of known) for (const b of known) if (a !== b) gap = Math.min(gap, angleGap(DIRECTION_ANGLES[a]!, DIRECTION_ANGLES[b]!))
+    if (angleGap(angle, DIRECTION_ANGLES[current]!) <= gap / 2 + hysteresis) return current
+  }
+  return best
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { contentBounds, detectIslands, emptyFrames, gridRects, maskFromRgba, maskFromRows, readingOrder, suggestGrids } from './sheet-analysis'
+import { autoCut, contentBounds, detectIslands, emptyFrames, gridRects, maskFromRgba, maskFromRows, readingOrder, suggestGrids } from './sheet-analysis'
 import type { AlphaMask } from './sheet-analysis'
 
 /** A sheet of `cols` × `rows` cells, each with a square blob of `blob` px centered in it. */
@@ -124,5 +124,31 @@ describe('readingOrder', () => {
       { x: 10, y: 0, width: 10, height: 14 },
     ]
     expect(readingOrder(rects).map((r) => r.x)).toEqual([10, 50, 0])
+  })
+})
+
+describe('autoCut', () => {
+  const rgba = (rows: readonly string[]) => {
+    const width = rows[0]!.length
+    const data = new Uint8ClampedArray(width * rows.length * 4)
+    rows.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '.') data.set([200, 50, 50, 255], (y * width + x) * 4) }))
+    return { width, height: rows.length, data }
+  }
+  it('cuts a strip of drawings along the empty space between them', () => {
+    const strip = rgba([
+      '........................',
+      '.####....####....####...',
+      '.####....####....####...',
+      '..##......##......##....',
+      '........................',
+      '........................',
+    ])
+    const cut = autoCut(strip)
+    expect(cut?.frames.length).toBe(3)
+    expect(cut?.frames[0]).toEqual({ x: 0, y: 0, width: 8, height: 6 })
+    expect(cut?.frames[2]?.x).toBe(16)
+  })
+  it('leaves a single picture alone', () => {
+    expect(autoCut(rgba(['......', '.####.', '.####.', '......']))).toBeNull()
   })
 })

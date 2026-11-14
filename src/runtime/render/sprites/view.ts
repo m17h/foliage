@@ -28,7 +28,10 @@ import {
 } from 'three'
 import { SpriteComponentSchema, type SpriteBillboard, type SpriteComponent } from '@shared/scene'
 import type { SpriteAsset, SpriteAssets, SpriteSheetData } from './assets'
-import { quadLayout, SpriteAnimator, writeQuadUvs, type QuadLayout } from './math'
+import { directionFromVector, quadLayout, SpriteAnimator, writeQuadUvs, type QuadLayout, type ResolvedClip } from './math'
+import { directionalAnimation } from '@shared/sprite'
+import { rigAssetKey, type RigOverridesSpec } from './rig'
+import { isRigPath } from '@shared/rig/format'
 
 // Shared quad: 1 x 1, centered, facing +Z. Vertex order: top-left, top-right, bottom-left, bottom-right.
 const QUAD_POSITIONS = new Float32BufferAttribute([-0.5, 0.5, 0, 0.5, 0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 0], 3)
@@ -84,6 +87,8 @@ export interface SpriteViewOptions {
   runCallback?(fn: () => void): void
   /** Something is wrong with how the sprite uses its sheet (unknown animation or frame). Reported once per message. */
   onProblem?(view: SpriteView, message: string): void
+  /** A layered character's animation reached a frame with an event ("footstep", "hit"). */
+  onEvent?(view: SpriteView, event: string, animation: string): void
 }
 
 export class SpriteView {
@@ -107,6 +112,17 @@ export class SpriteView {
   private onFinish: (() => void) | null = null
   private readonly reported = new Set<string>()
   private disposed = false
+  /** Runtime changes of a layered character (equipment, faces). */
+  private rigSpec: RigOverridesSpec = {}
+  /** Asset being loaded to replace the shown one without a gap (a recomposed character). */
+  private incoming: { asset: SpriteAsset; unsubscribe: () => void } | null = null
+  /** Steps passed since the animation started (unwrapped), for events; -1 before the first. */
+  private eventStep = -1
+  private shownEquip = '{}'
+  /** Animation asked for by name ("walk"); the clip played may be "walk@up". */
+  private baseAnimation = ''
+  /** The clip shown is another direction's, drawn flipped (a mirrored direction). */
+  private directionFlip = false
 
   constructor(
     private readonly assets: SpriteAssets,
@@ -146,8 +162,16 @@ export class SpriteView {
     const first = this.asset === null
     const imageChanged = first || previous.image !== component.image
     const animationChanged = previous.animation !== component.animation || previous.autoplay !== component.autoplay
+    const directionChanged = (previous.direction ?? '') !== (component.direction ?? '')
     Object.assign(this.component, component)
+    if (!component.equip) delete this.component.equip
+    if (!component.direction) delete this.component.direction
     if (imageChanged) this.setImage(component.image)
+    const equip = JSON.stringify(component.equip ?? {})
+    if (equip !== this.shownEquip) {
+      this.shownEquip = equip
+      if (isRigPath(component.image)) this.setRigOverrides({ ...this.rigSpec, variants: { ...(component.equip ?? {}) } })
+    }
     if (first || imageChanged || animationChanged || previous.frame !== component.frame) {
       this.animator.clip = null
       this.animator.playing = false
@@ -158,14 +182,48 @@ export class SpriteView {
       if (component.animation && component.autoplay) this.play(component.animation, { restart: true })
     }
     this.animator.speed = component.speed
-    this.refresh()
+    if (directionChanged) this.reresolve()
+    else this.refresh()
   }
 
   /** Switches to another image or sprite sheet (project-relative path). Keeps the animation name if the new sheet has it. */
   setImage(path: string): void {
+    if (path !== this.component.image) this.rigSpec = { variants: { ...(this.component.equip ?? {}) } }
     this.component.image = path
-    const asset = this.assets.get(path)
+    this.switchTo(this.assets.get(isRigPath(path) ? rigAssetKey(path, this.rigSpec) : path), false)
+  }
+
+  /** Runtime changes of a layered character: variants shown per part, replaced part images. */
+  get rigOverrides(): Readonly<RigOverridesSpec> {
+    return this.rigSpec
+  }
+
+  /**
+   * Shows a layered character with other parts (an equipped sword, a
+   * changed face). The character is composed again in the background; the
+   * current look stays on screen until the new one is ready.
+   */
+  setRigOverrides(spec: RigOverridesSpec): void {
+    this.rigSpec = { variants: { ...(spec.variants ?? {}) }, images: { ...(spec.images ?? {}) } }
+    if (!isRigPath(this.component.image)) return
+    this.switchTo(this.assets.get(rigAssetKey(this.component.image, this.rigSpec)), true)
+  }
+
+  private switchTo(asset: SpriteAsset, keepWhileLoading: boolean): void {
+    this.incoming?.unsubscribe()
+    this.incoming = null
     if (asset === this.asset) return
+    if (keepWhileLoading && this.asset?.data && !asset.data) {
+      const unsubscribe = asset.subscribe(() => {
+        if (this.incoming?.asset !== asset || asset.state === 'loading') return
+        this.incoming.unsubscribe()
+        this.incoming = null
+        this.switchTo(asset, false)
+        this.options.onChange?.(this)
+      })
+      this.incoming = { asset, unsubscribe }
+      return
+    }
     this.unsubscribe?.()
     this.asset = asset
     this.shownVersion = -1
@@ -186,16 +244,19 @@ export class SpriteView {
         this.play(pending.name, { restart: true, loop: pending.loop ?? undefined, onFinish: pending.onFinish ?? undefined })
       } else if (current) {
         // Reloaded sheet: keep playing the same animation (its frames may have changed).
-        const clip = data.clips.get(current.name)
-        if (clip) this.animator.clip = clip
-        else {
+        const resolved = this.resolveDirectional(this.baseAnimation || current.name)
+        if (resolved) {
+          this.animator.clip = resolved.clip
+          this.directionFlip = resolved.flip
+        } else {
           this.animator.clip = null
-          this.problem(`the sheet has no animation "${current.name}" any more`)
+          this.problem(`the sheet has no animation "${this.baseAnimation || current.name}" any more`)
         }
       }
     }
     this.shownVersion = -1
-    this.refresh()
+    if (this.component.direction) this.reresolve()
+    else this.refresh()
     if (notify) this.options.onChange?.(this)
   }
 
@@ -232,9 +293,10 @@ export class SpriteView {
       this.component.animation = name
       return true
     }
-    const clip = data.clips.get(name)
+    const resolved = this.resolveDirectional(name)
+    const clip = resolved?.clip
     if (!clip) {
-      const known = [...data.clips.keys()]
+      const known = this.animationNames()
       this.problem(`"${this.component.image}" has no animation "${name}"${known.length ? ` (it has: ${known.join(', ')})` : ' (it has no animations)'}`)
       return false
     }
@@ -244,10 +306,107 @@ export class SpriteView {
       return true
     }
     animator.play(clip, loop)
+    this.directionFlip = resolved!.flip
+    this.baseAnimation = name
+    this.eventStep = -1
     this.onFinish = options.onFinish ?? null
     this.component.animation = name
     this.refresh()
     return true
+  }
+
+  /** Animation names a game plays (direction clips "walk@up" and internal ones folded away). */
+  animationNames(): string[] {
+    const data = this.asset?.data
+    if (!data) return []
+    const names = new Set<string>()
+    for (const key of data.clips.keys()) {
+      if (key.startsWith('_')) continue
+      const at = key.lastIndexOf('@')
+      names.add(at > 0 && this.directions.includes(key.slice(at + 1)) ? key.slice(0, at) : key)
+    }
+    return [...names]
+  }
+
+  /** Name of the animation playing as asked for ("walk", not "walk@up"). */
+  get animationName(): string {
+    return this.animator.clip ? this.baseAnimation || this.animator.clip.name : ''
+  }
+
+  /** Facing directions the art has (drawn or mirrored), empty for one-direction art. */
+  get directions(): string[] {
+    const sheet = this.asset?.data?.sheet
+    if (!sheet?.directions?.length) return []
+    return [...new Set([...sheet.directions, ...Object.keys(sheet.mirror ?? {})])]
+  }
+
+  /**
+   * The clip that shows `name` for the current direction: "name@direction",
+   * else the mirror source's clip (drawn flipped), else plain "name".
+   */
+  private resolveDirectional(name: string): { clip: ResolvedClip; flip: boolean } | null {
+    const data = this.asset?.data
+    if (!data) return null
+    const direction = this.component.direction ?? ''
+    if (direction) {
+      const own = data.clips.get(directionalAnimation(name, direction))
+      if (own) return { clip: own, flip: false }
+      const source = data.sheet.mirror?.[direction]
+      const mirrored = source ? data.clips.get(directionalAnimation(name, source)) : undefined
+      if (mirrored) return { clip: mirrored, flip: true }
+    }
+    const plain = data.clips.get(name)
+    return plain ? { clip: plain, flip: !!direction && !data.sheet.directions?.includes(direction) && !!data.sheet.mirror?.[direction] } : null
+  }
+
+  /**
+   * Turns the sprite to face a direction ("down", "up-left"...; '' for none).
+   * A playing animation switches to that direction's clip and keeps its time.
+   */
+  setDirection(direction: string): void {
+    if ((this.component.direction ?? '') === direction) return
+    if (direction) this.component.direction = direction
+    else delete this.component.direction
+    this.reresolve()
+  }
+
+  /**
+   * Faces the direction nearest a vector (x right, y up), keeping the current
+   * one near the boundary between two so it does not flicker. Art without
+   * directions turns left or right with flipX instead. Returns the facing.
+   */
+  face(x: number, y: number): string {
+    const directions = this.directions
+    if (!directions.length) {
+      if (x < -1e-3) this.component.flipX = true
+      else if (x > 1e-3) this.component.flipX = false
+      this.refresh()
+      return this.component.flipX ? 'left' : 'right'
+    }
+    const next = directionFromVector(x, y, directions, this.component.direction ?? null)
+    if (next) this.setDirection(next)
+    return this.component.direction ?? ''
+  }
+
+  /** After a direction or sheet change: show the right clip for the animation, at the same time. */
+  private reresolve(): void {
+    const data = this.asset?.data
+    if (data && this.animator.clip && this.baseAnimation) {
+      const resolved = this.resolveDirectional(this.baseAnimation)
+      if (resolved) {
+        this.animator.clip = resolved.clip
+        this.directionFlip = resolved.flip
+      }
+    } else if (data) {
+      this.directionFlip = false
+      const direction = this.component.direction ?? ''
+      const rest = direction ? data.clips.get('_rest@' + direction) ?? data.clips.get('_rest@' + (data.sheet.mirror?.[direction] ?? '')) : undefined
+      if (rest) {
+        this.staticFrame = rest.frames[0]!
+        this.directionFlip = !data.clips.get('_rest@' + direction)
+      } else if (direction && data.sheet.mirror?.[direction]) this.directionFlip = true
+    }
+    this.refresh()
   }
 
   /** Stops the animation on the frame it shows. */
@@ -278,6 +437,7 @@ export class SpriteView {
     const finished = this.animator.advance(dt)
     const before = this.shownFrame
     this.refresh()
+    this.fireEvents()
     if (finished && this.onFinish) {
       const fn = this.onFinish
       this.onFinish = null
@@ -285,6 +445,31 @@ export class SpriteView {
       else fn()
     }
     return this.shownFrame !== before
+  }
+
+  /** Fires the events of every step reached since the last call (layered characters). */
+  private fireEvents(): void {
+    const rig = this.asset?.data?.rig
+    const clip = this.animator.clip
+    if (!rig || !clip || !this.options.onEvent) return
+    const count = clip.frames.length
+    const raw = Math.floor(this.animator.time * clip.fps + 1e-9)
+    const reached = this.animator.loop ? raw : Math.min(count - 1, raw)
+    if (reached <= this.eventStep) return
+    const from = Math.max(this.eventStep + 1, reached - 64)
+    this.eventStep = reached
+    for (let step = from; step <= reached; step++) {
+      for (const event of rig.events(clip.name, ((step % count) + count) % count)) {
+        const fn = () => this.options.onEvent?.(this, event, this.baseAnimation || clip.name)
+        if (this.options.runCallback) this.options.runCallback(fn)
+        else fn()
+      }
+    }
+  }
+
+  /** Step of the animation shown (0-based), or -1 without an animation. */
+  get step(): number {
+    return this.animator.clip ? this.animator.step : -1
   }
 
   // --- drawing --------------------------------------------------------------------
@@ -315,18 +500,19 @@ export class SpriteView {
       mesh.visible = true
       const material = asset!.material(component.lit)!
       if (mesh.material !== material) mesh.material = material
+      const flipX = component.flipX !== this.directionFlip
       let index = this.animator.clip ? this.animator.frameIndex : this.staticFrame
       if (index < 0 || index >= data.frames.length) index = 0
       if (
         index !== this.shownFrame ||
-        component.flipX !== this.shownFlipX ||
+        flipX !== this.shownFlipX ||
         component.flipY !== this.shownFlipY ||
         this.shownVersion !== asset!.version
       ) {
-        writeQuadUvs(data.uvs[index]!, component.flipX, component.flipY, uv.array as Float32Array)
+        writeQuadUvs(data.uvs[index]!, flipX, component.flipY, uv.array as Float32Array)
         uv.needsUpdate = true
         this.shownFrame = index
-        this.shownFlipX = component.flipX
+        this.shownFlipX = flipX
         this.shownFlipY = component.flipY
         this.shownVersion = asset!.version
       }
@@ -406,6 +592,8 @@ export class SpriteView {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    this.incoming?.unsubscribe()
+    this.incoming = null
     this.unsubscribe?.()
     this.unsubscribe = null
     this.object.removeFromParent()

@@ -15,6 +15,10 @@
  * Sprites come from the shared sprite module (`@runtime/render/sprites`),
  * so they look exactly like in the running game. The editor shows the
  * component's `frame`, or the first frame of its `animation` (no playback).
+ *
+ * Models come from the shared model module (`@runtime/render/models`) the
+ * same way: the editor shows the chosen animation's first frame; previews
+ * advance it (`animateModels`) without changing the document.
  */
 import {
   AmbientLight,
@@ -31,7 +35,8 @@ import {
   Vector3,
   type Light,
 } from 'three'
-import type { Entity, LightComponent, LightKind, MeshComponent, MeshShape, SceneDoc, SpriteComponent } from '@shared/scene'
+import type { Entity, LightComponent, LightKind, MeshComponent, MeshShape, ModelComponent, SceneDoc, SpriteComponent } from '@shared/scene'
+import { ModelAssets, ModelView, type ModelAssetIO } from '@runtime/render/models'
 import { SpriteAssets, SpriteView, type SpriteAsset, type SpriteAssetIO } from '@runtime/render/sprites'
 import type { Camera } from 'three'
 import { applyLightComponent, applyMeshComponent, createLight, fitDirectionalShadow } from '@runtime/render/look'
@@ -48,6 +53,7 @@ export interface EntityView {
   lightKind: LightKind | null
   lightTarget: Object3D | null
   sprite: SpriteView | null
+  model: ModelView | null
 }
 
 export interface SceneSyncOptions {
@@ -57,9 +63,16 @@ export interface SceneSyncOptions {
   io?: SpriteAssetIO
   /** A sprite asset finished loading, failed or reloaded: bounds and the picture changed. */
   onAssetChange?(asset: SpriteAsset): void
+  /** Model cache to use (the editor shares one); created (and disposed) by the sync when omitted. */
+  models?: ModelAssets
+  /** How model files are read when the sync creates its own cache (tests). */
+  modelIO?: ModelAssetIO
+  /** A model of the scene finished loading, failed or reloaded. */
+  onModelChange?(view: ModelView): void
 }
 
 const _meshBox = new Box3()
+const _modelBox = new Box3()
 const _sphere = new Sphere()
 const _v = new Vector3()
 
@@ -79,6 +92,10 @@ export class SceneSync {
   readonly spriteAssets: SpriteAssets
   /** Sprites that turn toward the camera (updated before every render). */
   private readonly billboards = new Set<SpriteView>()
+  /** Glb / gltf models, shared by every model of the scene. */
+  readonly modelAssets: ModelAssets
+  private readonly ownsModels: boolean
+  private readonly onModelChange: ((view: ModelView) => void) | undefined
   private selected = new Set<string>()
   private hovered: string | null = null
 
@@ -91,6 +108,9 @@ export class SceneSync {
         options.onAssetChange?.(asset)
       },
     })
+    this.ownsModels = !options.models
+    this.modelAssets = options.models ?? new ModelAssets({ url: options.url, io: options.modelIO })
+    this.onModelChange = options.onModelChange
     this.root.name = 'Entities'
     this.ambient.layers.enableAll()
   }
@@ -161,6 +181,7 @@ export class SceneSync {
       lightKind: null,
       lightTarget: null,
       sprite: null,
+      model: null,
     }
     this.applyTransform(view, entity)
     group.name = entity.name
@@ -168,6 +189,7 @@ export class SceneSync {
     this.applyMesh(view, entity.components.mesh)
     this.applyLight(view, entity.components.light)
     this.applySprite(view, entity.components.sprite)
+    this.applyModel(view, entity.components.model)
     return view
   }
 
@@ -181,6 +203,7 @@ export class SceneSync {
       if (prev.components.mesh !== entity.components.mesh) this.applyMesh(view, entity.components.mesh)
       if (prev.components.light !== entity.components.light) this.applyLight(view, entity.components.light)
       if (prev.components.sprite !== entity.components.sprite) this.applySprite(view, entity.components.sprite)
+      if (prev.components.model !== entity.components.model) this.applyModel(view, entity.components.model)
     }
   }
 
@@ -269,10 +292,55 @@ export class SceneSync {
     else this.billboards.delete(view.sprite)
   }
 
-  /** Some sprite is still loading its first image. */
+  private applyModel(view: EntityView, model: ModelComponent | undefined): void {
+    if (!model) {
+      if (view.model) {
+        view.model.dispose()
+        view.model = null
+        this.applyHighlightLayers()
+      }
+      return
+    }
+    if (!view.model) {
+      const modelView = new ModelView(this.modelAssets, {
+        entityId: view.id,
+        onChange: (changed) => {
+          this.version++
+          // A new copy of the model: its meshes need the highlight layers again.
+          this.applyHighlightLayers()
+          this.onModelChange?.(changed)
+        },
+      })
+      view.group.add(modelView.object)
+      view.model = modelView
+    }
+    // The editor shows the first frame of the animation (previews advance it without changing the document).
+    view.model.apply(model)
+  }
+
+  /** Some sprite or model is still loading its first file. */
   spritesLoading(): boolean {
-    for (const view of this.views.values()) if (view.sprite?.state === 'loading') return true
+    for (const view of this.views.values()) if (view.sprite?.state === 'loading' || view.model?.state === 'loading') return true
     return false
+  }
+
+  /** Advances the animations of previewed models by `dt` seconds. Returns true when any pose changed. */
+  animateModels(ids: Iterable<string>, dt: number): boolean {
+    let any = false
+    for (const id of ids) {
+      const model = this.views.get(id)?.model
+      if (model && this.isEffectivelyVisible(id) && model.update(dt)) any = true
+    }
+    if (any) this.version++
+    return any
+  }
+
+  /** Shows a model's chosen animation from its first frame again (its preview ended). */
+  resetModel(id: string): void {
+    const model = this.views.get(id)?.model
+    if (!model) return
+    model.restart()
+    this.version++
   }
 
   hasBillboards(): boolean {
@@ -300,6 +368,7 @@ export class SceneSync {
       this.billboards.delete(view.sprite)
       view.sprite.dispose()
     }
+    view.model?.dispose()
   }
 
   // --- queries --------------------------------------------------------------
@@ -338,7 +407,8 @@ export class SceneSync {
   expandByEntity(id: string, box: Box3): boolean {
     const view = this.views.get(id)
     if (!view) return false
-    const meshes = this.collectMeshes(id)
+    const meshes = this.collectMeshes(id).filter((mesh) => !mesh.userData.modelMesh)
+    if (this.isEffectivelyVisible(id) && this.expandByModels(view.group, box) && meshes.length === 0) return true
     if (meshes.length === 0) {
       view.group.getWorldPosition(_v)
       box.expandByPoint(_v.clone().addScalar(-0.5))
@@ -362,8 +432,15 @@ export class SceneSync {
     box.makeEmpty()
     let any = false
     this.root.traverseVisible((object) => {
+      const model = object.userData.model as ModelView | undefined
+      if (model) {
+        if (options.castersOnly && !(model.instance && model.component.castShadow)) return
+        box.union(model.localBounds(_modelBox).applyMatrix4(model.object.matrixWorld))
+        any = true
+        return
+      }
       const mesh = object as Mesh
-      if (!mesh.isMesh) return
+      if (!mesh.isMesh || mesh.userData.modelMesh) return
       if (options.castersOnly && !mesh.castShadow) return
       const view = this.views.get(mesh.userData.entityId as string)
       if (options.ignoreFlat && view?.meshShape === 'plane') return
@@ -374,6 +451,18 @@ export class SceneSync {
     })
     if (!any && options.ignoreFlat) return this.contentBounds(box, { castersOnly: options.castersOnly })
     return any
+  }
+
+  /** Adds the rest-pose world bounds of every visible model under `group`. Returns whether there was one. */
+  private expandByModels(group: Object3D, box: Box3): boolean {
+    let found = false
+    group.traverseVisible((object) => {
+      const model = object.userData.model as ModelView | undefined
+      if (!model) return
+      box.union(model.localBounds(_modelBox).applyMatrix4(model.object.matrixWorld))
+      found = true
+    })
+    return found
   }
 
   // --- highlight layers -----------------------------------------------------
@@ -401,6 +490,10 @@ export class SceneSync {
         object.layers.disable(LAYER_SELECTED)
         object.layers.disable(LAYER_HOVER)
       }
+      view.model?.object.traverse((object) => {
+        object.layers.disable(LAYER_SELECTED)
+        object.layers.disable(LAYER_HOVER)
+      })
     }
     for (const id of this.selected) {
       const view = this.views.get(id)
@@ -443,6 +536,7 @@ export class SceneSync {
     this.views.clear()
     this.primitives.dispose()
     this.spriteAssets.dispose()
+    if (this.ownsModels) this.modelAssets.dispose()
     this.doc = null
   }
 }

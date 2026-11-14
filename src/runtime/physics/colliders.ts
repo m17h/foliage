@@ -14,6 +14,10 @@
  *   torus     the exact triangles for static/kinematic bodies; for dynamic
  *             bodies its convex hull (the hole is filled)
  *
+ * A `model` (without a mesh) is fitted from its rest-pose bounds: a capsule
+ * standing in them when it has a skeleton (characters), else a box; `mesh`
+ * uses its exact triangles (convex hull for dynamic bodies).
+ *
  * Shapes scale with the entity. Physics shapes cannot be stretched unevenly,
  * so a sphere, cylinder or cone scaled differently on its round axes becomes
  * the convex hull of the stretched shape; a capsule keeps its height and uses
@@ -53,6 +57,16 @@ export interface SpriteBox {
   height: number
   centerX: number
   centerY: number
+}
+
+/** A model's rest pose in the entity's local space, before scale (see render/models). */
+export interface ModelShape {
+  min: [number, number, number]
+  max: [number, number, number]
+  /** Has a skeleton (a character): `auto` uses a capsule. */
+  skinned: boolean
+  /** Triangles in the entity's local space before scale (for `mesh` colliders and hulls). */
+  triangles(): { vertices: Float32Array; indices: Uint32Array }
 }
 
 /** Half thickness of the box used for planes. */
@@ -145,6 +159,7 @@ function box(sizeX: number, sizeY: number, sizeZ: number, s: Scale): ShapeDesc {
  * @param scale     the entity's world scale
  * @param geometry  geometry of a mesh shape, used for `mesh` colliders and torus triangles
  * @param sprite    the sprite's quad (the frame shown), used by `auto` when there is no mesh
+ * @param model     the model's rest-pose bounds and triangles, used when there is no mesh
  */
 export function planCollider(
   collider: ColliderComponent,
@@ -153,6 +168,7 @@ export function planCollider(
   bodyKind: BodyKind,
   geometry: (shape: MeshShape) => BufferGeometry,
   sprite?: SpriteBox | null,
+  model?: ModelShape | null,
 ): ColliderPlan {
   const s = scale
   const [ox, oy, oz] = collider.offset
@@ -161,6 +177,7 @@ export function planCollider(
   const dynamic = bodyKind === 'dynamic'
 
   if (collider.shape === 'auto') {
+    if (!mesh && model) return { ...modelAuto(model, s), offset: addOffset(offset, modelCenter(model), s) }
     if (!mesh && sprite) {
       offset[0] += sprite.centerX * s.x
       offset[1] += sprite.centerY * s.y
@@ -201,12 +218,27 @@ export function planCollider(
     case 'capsule':
       return { shape: capsule(w, h, s), offset, label: 'capsule' }
     case 'mesh': {
+      if (!mesh && model) {
+        const tris = model.triangles()
+        if (tris.indices.length >= 3) {
+          const vertices = scaleArray(tris.vertices, s)
+          if (dynamic) {
+            return {
+              shape: { kind: 'hull', points: vertices },
+              offset,
+              label: 'hull',
+              warning: 'collider shape "mesh" only works on static and kinematic bodies; this dynamic body uses the convex hull of its model. Use "auto" for dynamic bodies.',
+            }
+          }
+          return { shape: { kind: 'trimesh', vertices, indices: tris.indices }, offset, label: 'mesh' }
+        }
+      }
       if (!mesh) {
         return {
           shape: box(w, h, d, s),
           offset,
           label: 'box',
-          warning: 'collider shape "mesh" needs a mesh component on the same entity; using a box of the collider size instead.',
+          warning: 'collider shape "mesh" needs a mesh or a loaded model on the same entity; using a box of the collider size instead.',
         }
       }
       if (dynamic) {
@@ -220,6 +252,37 @@ export function planCollider(
       return { shape: trimeshOf(geometry(mesh.shape), s), offset, label: 'mesh' }
     }
   }
+}
+
+function modelCenter(model: ModelShape): [number, number, number] {
+  return [(model.min[0] + model.max[0]) / 2, (model.min[1] + model.max[1]) / 2, (model.min[2] + model.max[2]) / 2]
+}
+
+function addOffset(offset: [number, number, number], local: [number, number, number], s: Scale): [number, number, number] {
+  return [offset[0] + local[0] * s.x, offset[1] + local[1] * s.y, offset[2] + local[2] * s.z]
+}
+
+/** `auto` for a model: a capsule standing in its bounds (characters), else its bounding box. */
+function modelAuto(model: ModelShape, s: Scale): { shape: ShapeDesc; label: Collider['shape'] } {
+  const w = Math.max(MIN_EXTENT, model.max[0] - model.min[0])
+  const h = Math.max(MIN_EXTENT, model.max[1] - model.min[1])
+  const d = Math.max(MIN_EXTENT, model.max[2] - model.min[2])
+  if (model.skinned) {
+    // Arms stretched sideways make the box wide: the capsule takes the mean of width and depth, at most the height.
+    const diameter = Math.min(h, (w + d) / 2)
+    return { shape: capsule(diameter, h, s), label: 'capsule' }
+  }
+  return { shape: box(w, h, d, s), label: 'box' }
+}
+
+function scaleArray(points: Float32Array, s: Scale): Float32Array {
+  const out = new Float32Array(points.length)
+  for (let i = 0; i < points.length; i += 3) {
+    out[i] = points[i]! * s.x
+    out[i + 1] = points[i + 1]! * s.y
+    out[i + 2] = points[i + 2]! * s.z
+  }
+  return out
 }
 
 /** Approximate volume of a planned shape (for tests and sanity checks). */

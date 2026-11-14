@@ -5,6 +5,7 @@
  * what a model reads most reliably.
  */
 import { tool } from '@anthropic-ai/claude-agent-sdk'
+import { compactTool } from './compact-tools'
 import { z } from 'zod'
 import { BOARD_ID_PATTERN, BOARD_STATUSES, CARD_COLORS, STATUS_INFO } from '../../shared/board'
 import type { BoardListing } from '../../shared/board-rpc'
@@ -18,7 +19,7 @@ const color = z.enum(CARD_COLORS)
 const links = z.array(z.string().min(1).max(400)).max(50)
   .describe('What was built, as "scene:<path>", "entity:<id>" (in the main scene) or "entity:<id>@<scene path>", "behavior:<Name>", "file:<path>". Replaces the card\'s links.')
 
-const edit = z.strictObject({
+export const boardEditInput = z.strictObject({
   title: z.string().min(1).max(200).optional().describe('New board title'),
   description: z.string().max(5000).optional().describe('What the board is for; empty clears it'),
   sections: z.array(z.strictObject({
@@ -70,10 +71,10 @@ export const boardSchemas = {
   create_board: {
     title: z.string().min(1).max(200).describe('Board title, e.g. "Intro cutscene"; the file name comes from it'),
     description: z.string().max(5000).optional(),
-    edit: edit.optional().describe('Cards, arrows and sections to start with (same shape as edit_board)'),
+    edit: boardEditInput.optional().describe('Cards, arrows and sections to start with (same shape as edit_board)'),
     show: z.boolean().optional().describe('Open the board on the user\'s screen. Default false.'),
   },
-  edit_board: { board, edit },
+  edit_board: { board, edit: boardEditInput },
   set_card_status: {
     board,
     cards: z.array(z.strictObject({
@@ -118,9 +119,9 @@ export function boardTools(invoke: EngineInvoker) {
       (p) => call(invoke, 'board.list', p, renderListing)),
     tool('read_board', 'Read a plan board as an outline: each card\'s id, [status, kind], title, text, what needs to change, what was built (note, links) and its arrows ("-> id (condition)"), in reading order and grouped by section. Read the relevant board before building what it describes.', boardSchemas.read_board,
       (p) => call(invoke, 'board.read', p, (r) => (r.warnings.length ? `${r.outline}\n\nRepaired when the file was read: ${r.warnings.join(' ')}` : r.outline))),
-    tool('create_board', 'Create a plan board (boards/<name>.board.json), optionally with cards, arrows and sections in one go. Cards need no positions. Use it when the user asks to map out a plan; start new cards as status idea.', boardSchemas.create_board,
+    compactTool('create_board', 'Create a plan board (boards/<name>.board.json), optionally with cards, arrows and sections in one go. Cards need no positions. Use it when the user asks to map out a plan; start new cards as status idea.', boardSchemas.create_board, { loose: { edit: 'Cards, arrows and sections to start with, same shape as edit_board edit' }, topic: 'board-edit' },
       (p) => call(invoke, 'board.create', p, (r) => `Created ${r.path}. ${r.summary}${r.added.length ? `\nCard ids: ${r.added.map((a) => a.id).join(', ')}` : ''}`)),
-    tool('edit_board', 'Change a plan board in one undoable step: add cards (connected with "after"), update or remove cards, add/remove/label arrows, manage sections. Cards are referenced by id or exact title, including cards added earlier in the same call. Fails without changing anything when a reference is wrong.', boardSchemas.edit_board,
+    compactTool('edit_board', 'Change a plan board in one undoable step: add cards (connected with "after"), update or remove cards, add/remove/label arrows, manage sections. Cards are referenced by id or exact title, including cards added earlier in the same call. Fails without changing anything when a reference is wrong. Exact fields: engine_reference("board-edit").', boardSchemas.edit_board, { shallow: ['edit'], topic: 'board-edit' },
       (p) => call(invoke, 'board.edit', p, (r) => `${r.summary}${r.added.length ? `\nNew card ids: ${r.added.map((a) => `${a.id} (${a.title})`).join(', ')}` : ''}`)),
     tool('set_card_status', 'Report progress on board cards: set status (building while you work, built when done) and, when built, note what you made and where with links (scene, entity, behavior, file). The user sees it on the card.', boardSchemas.set_card_status,
       (p) => call(invoke, 'board.setStatus', p, (r) => `${r.summary} (${r.path})`)),

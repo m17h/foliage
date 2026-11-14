@@ -7,6 +7,7 @@ import { DEFAULT_CONTROLS, type ControlsDoc } from '@shared/controls'
 import { BEHAVIORS_KEY, type SceneDoc } from '@shared/scene'
 import type { GameBuildInfo } from '@shared/ipc'
 import { GAME_ORIGIN, type GameSnapshot, type HostMessage, type SyntheticInput } from '@shared/play'
+import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
 import { bridge } from '@/lib/bridge'
 import { controlsStore } from '@/store/controls'
 import { playStore, type PlayActions, type PlayStartResult } from '@/store/play'
@@ -670,6 +671,19 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     }
     if (!current.started || !state.doc || !previous.doc || state.doc === previous.doc) return
     for (const change of paramChanges(previous.doc, state.doc)) post(current, change)
+  }))
+  // Art changed on disk (a pixel document re-exported, an image replaced): the running game reloads those sprites.
+  let changedArt: string[] = []
+  let artTimer: ReturnType<typeof setTimeout> | null = null
+  unsubscribers.push(bridge.on('project:fileChanged', (event) => {
+    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path))) return
+    changedArt.push(event.path.replaceAll('\\', '/'))
+    artTimer ??= setTimeout(() => {
+      artTimer = null
+      const paths = [...new Set(changedArt)]
+      changedArt = []
+      if (session) post(session, { type: 'files-changed', paths })
+    }, 60)
   }))
   const project = projectStore.getState().project
   if (project) onProjectChanged(project.path)

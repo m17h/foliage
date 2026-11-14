@@ -1,10 +1,16 @@
-import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
+import { createSdkMcpServer, tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { EnvironmentSchema, Vec3Schema } from '../../shared/scene'
 import { ENTITY_PRESETS } from '../../shared/scene-ops'
 import { ACTION_ID_PATTERN, GAME_INPUT_LIMITS, KEY_CODE_PATTERN, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
 import type { EngineInvoker } from './types'
 import { boardTools } from './board-tools'
+import { referenceTool } from './reference-tool'
+import { slimToolListing } from './compact-tools'
+import { pixelTools } from './pixel-tools'
+import { rigTools } from './rig-tools'
+import { modelTools } from './model-tools'
+import { bakeTools } from './bake-tools'
 
 const id = z.string().min(1).describe('Stable entity id, not its display name')
 const ids = z.array(id).describe('Entity ids; an empty list means no entities')
@@ -19,9 +25,9 @@ const inputStep = z.object({
   actions: z.record(z.string().regex(ACTION_ID_PATTERN), z.union([z.boolean(), axis, z.tuple([axis, axis])]))
     .refine((actions) => Object.keys(actions).length <= GAME_INPUT_LIMITS.maxActions, `At most ${GAME_INPUT_LIMITS.maxActions} actions per step.`)
     .optional()
-    .describe("PREFERRED. The project's input actions (ids from controls.json; defaults: move, look, jump, sprint, interact, primary, secondary, pause) held for the whole step, whatever keys or buttons they are bound to: true for a button, [x, y] for a direction (x right, y forward/up, each -1..1; look turns like a stick), a number -1..1 for an amount. Released at the end of the step."),
+    .describe("PREFERRED. Input actions from controls.json (defaults: move, look, jump, sprint, interact, primary, secondary, pause) held for the step, whatever they are bound to: true for a button, [x, y] for a direction (x right, y forward/up, -1..1; look turns like a stick), -1..1 for an amount."),
   keys: z.array(z.string().regex(KEY_CODE_PATTERN)).max(GAME_INPUT_LIMITS.maxKeys).optional()
-    .describe('Raw keys/buttons held down for the whole step, as KeyboardEvent.code values: "KeyW", "Space", "ShiftLeft", "Enter", or "Mouse0" (left), "Mouse1" (middle), "Mouse2" (right). Only for testing a specific key; prefer actions. Released at the end of the step.'),
+    .describe('Raw keys held for the step, as KeyboardEvent.code ("KeyW", "Space", "ShiftLeft") or Mouse0/1/2 (left/middle/right). Only to test a specific key; prefer actions.'),
   look: z.object({
     dx: z.number().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook).describe('Mouse movement right (+) / left (-) in pixels'),
     dy: z.number().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook).describe('Mouse movement down (+) / up (-) in pixels'),
@@ -80,8 +86,9 @@ export async function engineToolCall<M extends EngineRpcMethod>(invoke: EngineIn
   }
 }
 
-export function createEngineServer(invoke: EngineInvoker) {
-  return createSdkMcpServer({ name: 'engine', version: '1.0.0', tools: [
+/** `extra`: tools from connections (bringing PixelLab results into the project), when connected. */
+export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefinition<any>[] = []) {
+  return slimToolListing(createSdkMcpServer({ name: 'engine', version: '1.0.0', tools: [
     tool('describe_scene', 'Describe the live open scene: path, environment, compact entities and selection. Call before targeted edits.', engineSchemas.describe_scene, (p) => engineToolCall(invoke, 'scene.describe', p)),
     tool('get_entities', 'Get full entities by stable id including transform and all components; reports missing ids.', engineSchemas.get_entities, (p) => engineToolCall(invoke, 'scene.getEntities', p)),
     tool('create_entity', `Create a live entity with undo support. Presets: ${ENTITY_PRESETS.join(', ')}. Transforms are local, meters, Y-up, right-handed, -Z forward, XYZ Euler degrees. Null parent is root; component overrides replace keys over the preset.`, engineSchemas.create_entity, (p) => engineToolCall(invoke, 'scene.createEntity', p)),
@@ -97,6 +104,12 @@ export function createEngineServer(invoke: EngineInvoker) {
     tool('get_game_state', 'Report the running game: status, error and warning counts, fps and frame time, recent console lines (newest last, each with an id and the project file:line it came from), and a snapshot of entities with world position, rotation (degrees), velocity and behaviors. Use it to verify what happened without a screenshot.', engineSchemas.get_game_state, (p) => engineToolCall(invoke, 'game.state', p)),
     tool('send_game_input', 'Play-test the running game: each step holds input actions (preferred: "move", "jump" ... from controls.json, independent of key bindings), raw keys and/or moves the mouse for ms milliseconds. Everything is released at the end. Returns the game state afterwards (snapshot and the console lines logged meanwhile, including warnings about unknown actions). The game must be running and not paused.', engineSchemas.send_game_input, (p) => engineToolCall(invoke, 'game.input', p)),
     tool('capture_game', 'Screenshot of the running game exactly as the user sees it, including HUD and other HTML the game draws. The game must be running (use play_game first).', engineSchemas.capture_game, (p) => engineToolCall(invoke, 'game.capture', p)),
+    referenceTool(),
     ...boardTools(invoke),
-  ] })
+    ...pixelTools(invoke),
+    ...rigTools(invoke),
+    ...modelTools(invoke),
+    ...bakeTools(invoke),
+    ...extra,
+  ] }))
 }

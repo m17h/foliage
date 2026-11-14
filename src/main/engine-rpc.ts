@@ -35,6 +35,13 @@ const DEFAULT_TIMEOUTS: Partial<Record<EngineRpcMethod, number>> = {
   'game.input': 40_000,
   'game.listBehaviors': 30_000,
   'game.state': 20_000,
+  'rig.fromImage': 60_000,
+  'rig.view': 30_000,
+  'rig.create': 30_000,
+  'bake.create': 120_000,
+  'bake.update': 120_000,
+  'bake.preview': 60_000,
+  'bake.touchUp': 90_000,
 }
 let nextId = 1
 const observed = new WeakSet<WebContents>()

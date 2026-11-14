@@ -1,0 +1,11 @@
+/* Pixel Studio: a checkerboard for "transparent" swatches and chips. */
+.pixel-transparent {
+  background-color: #23262c;
+  background-image: conic-gradient(#3a3f49 25%, transparent 0 50%, #3a3f49 0 75%, transparent 0);
+  background-size: 8px 8px;
+}
+
+/* Real-size previews: never smoothed. */
+.pixel-crisp {
+  image-rendering: pixelated;
+}

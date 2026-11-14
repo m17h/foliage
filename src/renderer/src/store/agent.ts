@@ -16,9 +16,13 @@ import type {
   AgentToolKind,
   AgentUsage,
 } from '@shared/agent'
+import type { AgentConnectionNotice } from '@shared/connections'
 import { findEntity } from '@shared/scene-ops'
 import { bridge } from '@/lib/bridge'
+import { pixelStudioContext } from '@/panels/pixel/agent-context'
+import { characterEditorContext } from '@/panels/character/agent-context'
 import { boardContext, flushBoardSaves } from './boards'
+import { flushPixelSaves } from './pixel'
 import { flushPendingSave } from './persistence'
 import { projectStore } from './project'
 import { sceneStore } from './scene'
@@ -31,6 +35,8 @@ export type PermissionState = 'pending' | AgentPermissionDecision
 export interface ToolPermission {
   requestId: string
   state: PermissionState
+  /** The call goes to a connected service (PixelLab, ...): what it does and whether it spends credits. */
+  connection?: AgentConnectionNotice
 }
 
 export type ChatItem =
@@ -167,7 +173,7 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
     }
 
     case 'permission-request': {
-      const permission: ToolPermission = { requestId: event.requestId, state: 'pending' }
+      const permission: ToolPermission = { requestId: event.requestId, state: 'pending', ...(event.connection ? { connection: event.connection } : {}) }
       const index = event.toolCallId ? findItem(thread.items, 'tool', event.toolCallId) : -1
       const existing = thread.items[index]
       if (existing && existing.kind === 'tool') {
@@ -369,7 +375,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
 
       try {
         // The agent reads scene files from disk; make sure they are current.
-        await Promise.all([flushPendingSave(), flushBoardSaves()])
+        await Promise.all([flushPendingSave(), flushBoardSaves(), flushPixelSaves()])
         const scene = sceneStore.getState()
         const result = await bridge.invoke('agent:send', {
           threadId: thread.id,
@@ -386,6 +392,8 @@ export const useAgentStore = create<AgentState>((set, get) => {
                 })
               : [],
             board: boardContext(),
+            pixel: pixelStudioContext(),
+            character: characterEditorContext(),
           },
         })
         if (!result.ok) return fail(result.error)

@@ -1,0 +1,190 @@
+/**
+ * Layered characters (`*.rig.json`) as sprite assets: the rig is loaded with
+ * its parts and animation sets, composed into an ordinary sprite sheet in
+ * memory (shared/rig/compose.ts) and handed to the sprite system like any
+ * sheet, plus what layered characters add (animation events, where each
+ * part is in each frame).
+ *
+ * Runtime changes (an equipped sword, another face) are asset keys of their
+ * own: `rigAssetKey(path, { variants: { item: 'sword' } })`. They share the
+ * loaded rig and the composer's caches with the plain character, so only the
+ * changed part is turned again; composing yields between animations so a
+ * swap never stalls a frame for long.
+ */
+import { RigComposer, type ComposedSheet, type PlacedPart, type RigOverrides } from '@shared/rig/compose'
+import { isRigPath } from '@shared/rig/format'
+import type { PixelImage } from '@shared/rig/image'
+import { loadRig, type LoadedRig, type RigLoadIO } from '@shared/rig/load'
+
+/** Serializable runtime changes of a character. */
+export interface RigOverridesSpec {
+  /** Part -> variant name ('' shows the part's own image). */
+  variants?: Record<string, string>
+  /** Part -> project-relative image shown instead ('' hides the part). */
+  images?: Record<string, string>
+}
+
+const KEY_MARK = '#rig='
+
+/** Asset key of a character with runtime changes (the plain path when there are none). */
+export function rigAssetKey(path: string, spec: RigOverridesSpec | null | undefined): string {
+  const variants = Object.entries(spec?.variants ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  const images = Object.entries(spec?.images ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  if (!variants.length && !images.length) return path
+  return `${path}${KEY_MARK}${JSON.stringify({ v: Object.fromEntries(variants), i: Object.fromEntries(images) })}`
+}
+
+export function parseRigAssetKey(key: string): { path: string; spec: RigOverridesSpec } {
+  const at = key.indexOf(KEY_MARK)
+  if (at < 0) return { path: key, spec: {} }
+  try {
+    const raw = JSON.parse(key.slice(at + KEY_MARK.length)) as { v?: Record<string, string>; i?: Record<string, string> }
+    return { path: key.slice(0, at), spec: { variants: raw.v ?? {}, images: raw.i ?? {} } }
+  } catch {
+    return { path: key.slice(0, at), spec: {} }
+  }
+}
+
+export function isRigAssetKey(key: string): boolean {
+  return isRigPath(key) || (key.includes(KEY_MARK) && isRigPath(key.slice(0, key.indexOf(KEY_MARK))))
+}
+
+/** What a composed character adds to an ordinary sheet. */
+export interface RigSheetInfo {
+  readonly path: string
+  readonly loaded: LoadedRig
+  readonly composed: ComposedSheet
+  readonly spec: RigOverridesSpec
+  /** Event names fired when step `step` of animation `clip` is shown. */
+  events(clip: string, step: number): readonly string[]
+  /** Where each part is at a step of an animation (or the rest pose for '' / unknown). */
+  parts(clip: string, step: number): Readonly<Record<string, PlacedPart>>
+}
+
+function info(path: string, loaded: LoadedRig, composed: ComposedSheet, spec: RigOverridesSpec): RigSheetInfo {
+  const events = new Map<string, Map<number, string[]>>()
+  for (const [name, clip] of Object.entries(composed.clips)) {
+    const byStep = new Map<number, string[]>()
+    for (const [step, event] of clip.events) byStep.set(step, [...(byStep.get(step) ?? []), event])
+    events.set(name, byStep)
+  }
+  return {
+    path,
+    loaded,
+    composed,
+    spec,
+    events: (clip, step) => events.get(clip)?.get(step) ?? [],
+    parts: (clip, step) => composed.clips[clip]?.parts[step] ?? composed.rest,
+  }
+}
+
+interface Base {
+  promise: Promise<LoadedRig>
+  composer: RigComposer | null
+  files: Set<string>
+}
+
+const yieldToFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+/**
+ * Loaded rigs shared by every asset key of the same character, and their
+ * composers. `forget(file)` drops rigs built from a file that changed.
+ */
+export class RigLibrary {
+  private bases = new Map<string, Base>()
+
+  constructor(private readonly io: RigLoadIO) {}
+
+  forget(file: string): void {
+    for (const [path, base] of this.bases) if (base.files.has(file) || path === file) this.bases.delete(path)
+  }
+
+  clear(): void {
+    this.bases.clear()
+  }
+
+  private base(path: string): Base {
+    let base = this.bases.get(path)
+    if (!base) {
+      const files = new Set<string>([path])
+      const promise = loadRig(path, this.io).then((loaded) => {
+        for (const f of loaded.files) files.add(f)
+        return loaded
+      })
+      base = { promise, composer: null, files }
+      this.bases.set(path, base)
+      promise.catch(() => {
+        if (this.bases.get(path) === base) this.bases.delete(path)
+      })
+    }
+    return base
+  }
+
+  /** Loads and composes a character (rejects when the rig file cannot be read or parsed). */
+  async build(key: string): Promise<{ info: RigSheetInfo; files: string[]; warnings: string[] }> {
+    const { path, spec } = parseRigAssetKey(key)
+    const base = this.base(path)
+    const loaded = await base.promise
+    const composer = (base.composer ??= new RigComposer(loaded.lookup))
+    const warnings = [...loaded.warnings]
+    const overrides: RigOverrides = {}
+    if (spec.variants && Object.keys(spec.variants).length) overrides.variants = spec.variants
+    const files = new Set(base.files)
+    if (spec.images && Object.keys(spec.images).length) {
+      overrides.images = {}
+      for (const [part, image] of Object.entries(spec.images)) {
+        if (!image) {
+          overrides.images[part] = null
+          continue
+        }
+        files.add(image)
+        try {
+          overrides.images[part] = await this.io.readImage(image)
+        } catch (error) {
+          warnings.push(`image "${image}" for part "${part}" could not be loaded (${error instanceof Error ? error.message : String(error)})`)
+        }
+      }
+    }
+    for (const [part, variant] of Object.entries(spec.variants ?? {})) {
+      const p = loaded.rig.parts.find((x) => x.name === part)
+      if (!p) warnings.push(`it has no part "${part}"`)
+      else if (variant && !p.variants[variant]) warnings.push(`part "${part}" has no variant "${variant}" (it has: ${Object.keys(p.variants).join(', ') || 'none'})`)
+    }
+    // Compose one animation at a time, giving the frame back in between.
+    const names = Object.keys(loaded.animations)
+    if (names.length > 2) {
+      for (const name of names) {
+        composer.composeSheet(loaded.rig, { [name]: loaded.animations[name]! }, { overrides })
+        await yieldToFrame()
+      }
+    }
+    const composed = composer.composeSheet(loaded.rig, loaded.animations, { overrides })
+    return { info: info(path, loaded, composed, spec), files: [...files], warnings }
+  }
+}
+
+/** Something three.js can upload from a composed image: a canvas in browsers, the pixels themselves elsewhere. */
+export function imageSource(image: PixelImage): { width: number; height: number } {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return image
+  const canvas = document.createElement('canvas')
+  canvas.width = image.width
+  canvas.height = image.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return image
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0)
+  return canvas
+}
+
+/** Pixels of an image loaded by the browser. */
+export async function browserPixels(load: () => Promise<{ width: number; height: number }>): Promise<PixelImage> {
+  const image = await load()
+  if (typeof document === 'undefined') throw new Error('pixels cannot be read here')
+  const canvas = document.createElement('canvas')
+  canvas.width = image.width
+  canvas.height = image.height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) throw new Error('no canvas')
+  ctx.drawImage(image as CanvasImageSource, 0, 0)
+  const data = ctx.getImageData(0, 0, image.width, image.height).data
+  return { width: image.width, height: image.height, data }
+}

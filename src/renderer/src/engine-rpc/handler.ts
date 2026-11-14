@@ -28,6 +28,11 @@ import { sceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
 import { gameState, gameViewRect, listBehaviors, playGame, sendGameInput, stopGame } from '@/play/agent'
 import { boardHandlers, boardSchemas } from './board-handlers'
+import { pixelHandlers, pixelSchemas } from './pixel-handlers'
+import { pixelCraftHandlers, pixelCraftSchemas } from './pixel-craft-handlers'
+import { rigHandlers, rigSchemas } from './rig-handlers'
+import { modelHandlers, modelSchemas } from './model-handlers'
+import { bakeHandlers, bakeSchemas } from './bake-handlers'
 
 type Handlers = {
   [M in RendererEngineRpcMethod]: (
@@ -196,6 +201,11 @@ const handlers: Handlers = {
   'game.input': (params) => sendGameInput(params),
   'game.viewRect': () => gameViewRect(),
   ...boardHandlers,
+  ...pixelHandlers,
+  ...pixelCraftHandlers,
+  ...rigHandlers,
+  ...modelHandlers,
+  ...bakeHandlers,
 }
 
 const axis = z.number().finite().min(-1).max(1)
@@ -261,6 +271,11 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       'game.input': z.strictObject({ steps: inputSteps, consoleLimit: z.number().int().min(0).max(200).optional() }),
       'game.viewRect': z.strictObject({}),
       ...boardSchemas,
+      ...pixelSchemas,
+      ...pixelCraftSchemas,
+      ...rigSchemas,
+      ...modelSchemas,
+      ...bakeSchemas,
     } satisfies Record<RendererEngineRpcMethod, z.ZodType>
     if (!Object.hasOwn(schemas, request.method)) throw new Error(`Unknown engine method "${request.method}".`)
     const method = request.method as RendererEngineRpcMethod

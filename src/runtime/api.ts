@@ -177,6 +177,8 @@ export interface Entity {
   readonly camera: PerspectiveCamera | OrthographicCamera | null
   /** The `sprite` component's image and animation player, or null without one. */
   readonly sprite: Sprite | null
+  /** The `model` component's 3D model and animation player, or null without one. */
+  readonly model: Model | null
 
   /**
    * Local transform (relative to the parent), the same objects as `object3D.position` etc. Rotation in radians.
@@ -250,6 +252,20 @@ export interface Sprite {
   stop(): void
   /** Name of the current animation ('' when none). */
   readonly animation: string
+  /**
+   * Facing direction for art drawn in several directions ("down", "up-left"...; '' for none).
+   * Playing "walk" then shows "walk@<direction>" (or its mirror, flipped) and plain "walk" otherwise;
+   * a playing animation keeps its time when the facing changes.
+   */
+  direction: string
+  /** Directions the art has (empty for one-direction art). */
+  readonly directions: readonly string[]
+  /**
+   * Faces the direction nearest a vector (x right, y up; e.g. the movement), for 4, 8 or isometric
+   * directions, without flickering at the boundary between two. One-direction art turns with flipX.
+   * Returns the facing. A zero vector keeps the current one.
+   */
+  face(x: number, y: number): string
   /** Seconds into the current animation (already multiplied by speed). Set it to start sprites at different points, e.g. `Math.random()`. */
   time: number
   /** An animation is running (false once a one-shot animation ended, after `stop()`, or when showing a single frame). */
@@ -264,6 +280,13 @@ export interface Sprite {
   readonly frameCount: number
   /** Animation speed multiplier (1 = the sheet's frame rate). */
   speed: number
+  /**
+   * Ground speed of an animation (default: the one playing) in world units (meters) per second at which
+   * planted feet do not slide: the sheet's stride for the current facing, times `speed` and the entity's
+   * scale. Baked sheets and layered characters have it for walk and run cycles; 0 when the art has none.
+   * Move the entity at this speed while the animation plays.
+   */
+  speedOf(animation?: string): number
   /** Mirror horizontally / vertically around the pivot (face left / right). */
   flipX: boolean
   flipY: boolean
@@ -281,6 +304,116 @@ export interface Sprite {
   readonly height: number
   /** The sprite's three.js mesh (its material is shared by every sprite of the sheet: do not change it). */
   readonly object: Mesh<BufferGeometry, Material>
+  /** Layered characters (`*.rig.json`): swap parts, hear animation events, find where parts are. Null for plain images and sheets. */
+  readonly rig: SpriteRig | null
+}
+
+/**
+ * A layered character's parts at runtime. Part swaps recompose the
+ * character in the background; the old look stays until the new one is ready.
+ *
+ *   entity.sprite.rig.equip('item', 'sword')          // show the "sword" variant of the item part
+ *   entity.sprite.rig.on('hit', () => dealDamage())   // an animation event
+ *   const tip = entity.sprite.rig.point('item.tip')   // world position of a named point
+ */
+export interface SpriteRig {
+  /** Part names (empty until loaded). */
+  readonly parts: readonly string[]
+  /** Variant names of a part (empty when it has none or is unknown). */
+  variants(part: string): readonly string[]
+  /** Variant a part is forced to show, or null when the animations decide. */
+  equipped(part: string): string | null
+  /** Shows a variant of a part whatever the animations say ('' shows the part's own image); null gives the part back to the animations. */
+  equip(part: string, variant: string | null): void
+  /** Shows another project image as a part ('' hides the part); null restores the part's own images. */
+  setPartImage(part: string, image: string | null): void
+  /** Calls `fn` when an animation reaches a frame with this event ("*" for every event). Returns a function that stops listening. */
+  on(event: string, fn: (event: string, animation: string) => void): () => void
+  /**
+   * World position of a part's joint ("armFront") or of one of its named points
+   * ("item.tip", "armFront.hand") in the frame shown now, or null when there is
+   * no such part or point (or the character is still loading).
+   */
+  point(name: string, target?: Vector3): Vector3 | null
+  /** Rotation of a part in the frame shown, in radians (counter-clockwise, like `rotation.z`), mirrored with `flipX`. Null when unknown. */
+  angle(part: string): number | null
+  /** The same as `sprite.speedOf(animation)`. */
+  speed(animation: string): number
+}
+
+/** Options of `model.play`. */
+export interface ModelPlayOptions {
+  /** Seconds to blend from the clip playing now. Default 0.2. */
+  fade?: number
+  /** Repeat the clip. Default true; false plays it once and holds its last frame. */
+  loop?: boolean
+  /** Speed of this clip (times `model.speed`). Default 1. */
+  speed?: number
+  /** Start over even when this clip is already playing. Default false. */
+  restart?: boolean
+  /** Called once when a one-shot clip (`loop: false`) reaches its end (not when it is interrupted). */
+  onFinish?: () => void
+}
+
+/**
+ * A 3D model and its animation player. Animations follow game time (pause,
+ * `time.scale`). Changes apply immediately and are kept by `clone()`.
+ *
+ *   entity.model.play('Run', { fade: 0.2 })
+ *   entity.model.play('Jump', { loop: false, onFinish: () => entity.model.play('Idle') })
+ *   entity.model.attach(sword, 'Hand.R')     // the sword entity follows the hand
+ */
+export interface Model {
+  /** Project-relative `.glb` / `.gltf` path. Setting it loads the new model; until then the old one stays. */
+  file: string
+  /** True once the model is loaded and drawn. */
+  readonly ready: boolean
+  /** Why the model could not be loaded, or null. */
+  readonly error: string | null
+  /** Plays an animation of the file, blending from the current one. Repeated calls with the playing clip do nothing, so calling it every frame is fine. False when there is no such clip. */
+  play(name: string, options?: ModelPlayOptions): boolean
+  /** Holds the pose shown. */
+  stop(): void
+  /** Stops every animation and shows the model's rest pose. */
+  rest(): void
+  /** Name of the current animation ('' when none). */
+  readonly animation: string
+  /** Animation names of the file (empty until loaded). */
+  readonly animations: readonly string[]
+  /** Animations with their length in seconds. */
+  readonly clips: readonly { readonly name: string; readonly duration: number }[]
+  /** Seconds into the current animation. Set it to jump (e.g. start models at different points). */
+  time: number
+  /** Length of the current animation in seconds (0 without one). */
+  readonly duration: number
+  /** An animation is advancing (false after `stop()`, once a one-shot ended, or in the rest pose). */
+  readonly playing: boolean
+  /** The last one-shot animation reached its end. */
+  readonly finished: boolean
+  /** Playback speed multiplier of every animation (1 = as authored). */
+  speed: number
+  /** Tint multiplied with the model's colors as a hex color ("#ffffff" leaves it unchanged). */
+  color: string
+  /** Bone names of the model's skeleton (empty until loaded or without a skeleton). */
+  readonly bones: readonly string[]
+  /** A bone or named node of the model (e.g. "Hand.R"), to read or move; null when there is none. */
+  bone(name: string): import('three').Object3D | null
+  /** World position of a bone or named node, or null when there is none. */
+  boneWorldPosition(name: string, target?: Vector3): Vector3 | null
+  /** World rotation of a bone or named node, or null when there is none. */
+  boneWorldQuaternion(name: string, target?: Quaternion): Quaternion | null
+  /**
+   * Makes another entity follow a bone every frame (a sword in a hand, a hat
+   * on a head). Its current local position, rotation and scale become its
+   * offset from the bone. For entities without a dynamic body.
+   */
+  attach(entity: Entity, bone: string): void
+  /** Stops an entity following a bone (it stays where it is). */
+  detach(entity: Entity): void
+  /** Size of the model's rest pose in meters, before the entity's scale (zero until loaded). */
+  readonly size: Vector3
+  /** The model's three.js objects (materials are shared by every copy of the file unless tinted: do not change them). */
+  readonly object: import('three').Object3D | null
 }
 
 export interface Body {

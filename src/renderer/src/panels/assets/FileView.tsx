@@ -10,7 +10,9 @@ import type { FileNode } from '@shared/project'
 import { ICON_STROKE } from '@/components/ui'
 import { clearAssetDrag, setAssetDrag } from '@/lib/asset-drag'
 import { cn } from '@/lib/cn'
+import { isModelPath } from '@shared/scene'
 import { AssetThumb } from '../sprites/AssetThumb'
+import { ModelThumb } from './ModelThumb'
 import { KIND_INFO, fileKind, formatSize, hasThumbnail } from './file-types'
 import { parentFolder } from './file-index'
 import { MiddleTruncate } from './MiddleTruncate'
@@ -62,7 +64,9 @@ const Tile = memo(function Tile({ node, selected, dropTarget, focused, open, onP
       )}
     >
       <div className="relative flex shrink-0 items-center justify-center" style={{ width: TILE_ART, height: TILE_ART }}>
-        {picture ? (
+        {node.kind === 'file' && isModelPath(node.path) ? (
+          <ModelThumb path={node.path} box={TILE_ART} className="rounded-md bg-raised" />
+        ) : picture ? (
           <AssetThumb path={node.path} box={TILE_ART} className="rounded-md" />
         ) : (
           <span className={cn('flex size-10 items-center justify-center rounded-md', info.well)}>
@@ -126,7 +130,9 @@ const ListRow = memo(function ListRow({
           (focused || dropTarget) && 'ring-1 ring-accent-line ring-inset',
         )}
       >
-        {hasThumbnail(node) ? (
+        {node.kind === 'file' && isModelPath(node.path) ? (
+          <ModelThumb path={node.path} box={16} className="-mx-px" />
+        ) : hasThumbnail(node) ? (
           <AssetThumb path={node.path} box={16} badge={false} className="-mx-px" />
         ) : (
           <Icon size={14} strokeWidth={ICON_STROKE} aria-hidden className={cn('shrink-0', info.tone)} />

@@ -2,9 +2,10 @@ import type { AgentProviderStatus } from '../../shared/agent'
 import { emit, handle } from '../context'
 import { invokeEngine } from '../engine-rpc'
 import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
+import { agentConnections } from '../connections'
 import { ClaudeProvider } from './claude'
 
-const claude = new ClaudeProvider({ emit: (event) => { emit('agent:event', event) }, invokeEngine, getProjectDir: () => getCurrentProject()?.path ?? null })
+const claude = new ClaudeProvider({ emit: (event) => { emit('agent:event', event) }, invokeEngine, getProjectDir: () => getCurrentProject()?.path ?? null, connections: agentConnections })
 const codex: AgentProviderStatus = { id: 'codex', label: 'Codex', supported: false, installed: false,
   executablePath: null, version: null, authenticated: null, problem: 'Codex support is coming later.', models: [] }
 let registered = false

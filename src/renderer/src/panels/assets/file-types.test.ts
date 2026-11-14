@@ -32,6 +32,8 @@ describe('file classification', () => {
   it('gives pictures to sprite sources only', () => {
     expect(hasThumbnail(file('a.gif'))).toBe(true)
     expect(hasThumbnail(file('a.psd'))).toBe(false)
+    // Layered characters show their rest pose.
+    expect(hasThumbnail(file('hero.rig.json'))).toBe(true)
     expect(hasThumbnail({ ...file('x.png'), kind: 'directory' })).toBe(false)
   })
 })

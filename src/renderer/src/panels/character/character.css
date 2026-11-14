@@ -1,0 +1,33 @@
+/* Calm highlight of something the AI (or an outside edit) just changed: a soft accent wash that fades. */
+@keyframes char-flash {
+  0% {
+    background-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.char-flash-row {
+  animation: char-flash 2.4s var(--ease-out) 2;
+}
+
+.char-flash-timeline {
+  box-shadow: inset 0 2px 0 var(--color-accent-line);
+  transition: box-shadow 1.2s var(--ease-out);
+}
+
+@keyframes char-flash-banner {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.char-flash-banner {
+  animation: char-flash-banner 0.24s var(--ease-out);
+}

@@ -28,22 +28,25 @@ import {
   type Components,
   type Entity as SceneEntity,
   type MeshComponent,
+  type ModelComponent,
   type SceneDoc,
   type SpriteComponent,
 } from '@shared/scene'
 import type { Behavior, BehaviorHooks, Entity, EntitySpec, Game, SpawnOptions } from './api'
 import { HOOK_NAMES, isBehavior, suspiciousHookNames, type HookName, type Registry, type RegisteredBehavior } from './behaviors'
 import { createLiveParams, type LiveParams } from './params'
-import type { SpriteBox } from './physics/colliders'
+import type { ModelShape, SpriteBox } from './physics/colliders'
 import { BodyImpl, type CollisionEvent, type PhysicsEntity, type PhysicsWorld } from './physics/world'
 import { applyLightComponent, applyMeshComponent, createLight } from './render/look'
 import type { PrimitiveLibrary } from './render/primitives'
 import { pixelPerfectFit, type SpriteAssets } from './render/sprites'
 import { swapOwner, type ErrorReporter, type Owner } from './scope'
 import { SpriteImpl } from './sprite'
+import { ModelImpl } from './model'
+import { fitPoint, type ModelAssets } from './render/models'
 
 /** Components the engine interprets; everything else is custom data. */
-const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'light', 'camera', 'body', 'collider', BEHAVIORS_KEY])
+const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'model', 'light', 'camera', 'body', 'collider', BEHAVIORS_KEY])
 
 const _v = new Vector3()
 const _q = new Quaternion()
@@ -60,6 +63,8 @@ export interface WorldServices {
   primitives: PrimitiveLibrary
   /** Images and sprite sheets of sprite components. */
   sprites: SpriteAssets
+  /** glTF models of model components (optional: without it, models show nothing). */
+  models?: ModelAssets
   game: Game
   /** Reports an error once per call site. */
   report: ErrorReporter
@@ -126,6 +131,7 @@ export class EntityImpl implements Entity, PhysicsEntity {
   light: Light | null = null
   camera: PerspectiveCamera | OrthographicCamera | null = null
   sprite: SpriteImpl | null = null
+  model: ModelImpl | null = null
   body: BodyImpl | null = null
   parentEntity: EntityImpl | null = null
   readonly childEntities: EntityImpl[] = []
@@ -161,6 +167,25 @@ export class EntityImpl implements Entity, PhysicsEntity {
   spriteBox(): SpriteBox | null {
     const sprite = this.sprite
     return sprite && sprite.view.state === 'ready' ? sprite.view.layout : null
+  }
+
+  modelShape(): ModelShape | null {
+    const view = this.model?.view
+    const template = view?.model
+    if (!view || !template || view.state !== 'ready') return null
+    const box = view.localBounds()
+    const fit = view.fit
+    return {
+      min: [box.min.x, box.min.y, box.min.z],
+      max: [box.max.x, box.max.y, box.max.z],
+      skinned: template.skinned,
+      triangles: () => {
+        const source = template.collisionTriangles()
+        const vertices = new Float32Array(source.vertices.length)
+        for (let i = 0; i < vertices.length; i += 3) vertices.set(fitPoint(fit, source.vertices[i]!, source.vertices[i + 1]!, source.vertices[i + 2]!), i)
+        return { vertices, indices: source.indices }
+      },
+    }
   }
 
   get name(): string {
@@ -352,6 +377,8 @@ export class SceneWorld {
   readonly cameraEntities: EntityImpl[] = []
   /** Entities with a sprite component. */
   private readonly spriteEntities = new Set<EntityImpl>()
+  /** Entities with a model component. */
+  private readonly modelEntities = new Set<EntityImpl>()
 
   constructor(readonly services: WorldServices) {
     this.root.name = 'Entities'
@@ -375,11 +402,16 @@ export class SceneWorld {
    */
   preload(doc: SceneDoc): Promise<void> {
     const paths = new Set<string>()
+    const models = new Set<string>()
     for (const entity of doc.entities) {
       const image = entity.components.sprite?.image
       if (image) paths.add(image)
+      const file = entity.components.model?.file
+      if (file) models.add(file)
     }
-    return this.services.sprites.whenSettled(paths)
+    const sprites = this.services.sprites.whenSettled(paths)
+    const loaded = this.services.models && models.size ? this.services.models.whenSettled(models) : Promise.resolve()
+    return Promise.all([sprites, loaded]).then(() => undefined)
   }
 
   /** Creates entities (flat list with `parent` ids; unknown parents attach under `parentOverride` or the root). */
@@ -461,6 +493,18 @@ export class SceneWorld {
       object.add(sprite.object)
       entity.sprite = sprite
       this.spriteEntities.add(entity)
+    }
+    if (c.model && this.services.models) {
+      const model = new ModelImpl(this.services.models, c.model as ModelComponent, {
+        name: entity.name,
+        modelChanged: () => {
+          if (entity.body && !entity.destroyed) this.services.physics.refitCollider(entity.body)
+        },
+        warn: (message) => this.services.warn(message, { entityId: entity.id, entityName: entity.name }),
+      }, entity.id)
+      object.add(model.view.object)
+      entity.model = model
+      this.modelEntities.add(entity)
     }
     if (c.camera) {
       entity.camera = createCamera(c.camera)
@@ -586,6 +630,15 @@ export class SceneWorld {
     for (const entity of this.spriteEntities) {
       if (entity.active) entity.sprite!.view.update(dt)
     }
+  }
+
+  /** Advances model animations by `dt` seconds of game time, then moves entities attached to bones. */
+  animateModels(dt: number): void {
+    if (this.modelEntities.size === 0) return
+    for (const entity of this.modelEntities) {
+      if (entity.active && dt > 0) entity.model!.view.update(dt)
+    }
+    for (const entity of this.modelEntities) if (entity.active) entity.model!.updateFollowers()
   }
 
   /** Turns billboard sprites towards the camera. World matrices must be up to date. */
@@ -773,6 +826,10 @@ export class SceneWorld {
     if (entity.sprite) {
       entity.sprite.dispose()
       this.spriteEntities.delete(entity)
+    }
+    if (entity.model) {
+      entity.model.dispose()
+      this.modelEntities.delete(entity)
     }
     entity.light?.dispose()
     for (const tag of entity.tags) this.tagIndex.get(tag)?.delete(entity)

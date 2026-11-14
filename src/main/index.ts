@@ -2,10 +2,13 @@ import { app, BrowserWindow, Menu, nativeTheme, shell } from 'electron'
 import { join } from 'node:path'
 import type { AppInfo } from '@shared/ipc'
 import { registerAgentIpc, shutdownAgents } from './agent'
+import { registerConnectionsIpc } from './connections'
 import { emit, handle, listen, setMainWindow } from './context'
-import { runDevAutomation } from './dev-automation'
+import { DEV_SEAMS } from './dev-seams'
 import { registerEngineRpc } from './engine-rpc'
 import { registerGame, registerGameScheme, secureGameFrames, stopGameService } from './game'
+import { registerPixelIpc, shutdownPaintSandbox } from './pixel'
+import { registerMotionIpc } from './motion'
 import { registerProjectIpc } from './project'
 import { closeProject } from './project/service'
 import { CloseHandshake } from './close-handshake'
@@ -23,7 +26,7 @@ const isDev = !app.isPackaged && Boolean(process.env.ELECTRON_RENDERER_URL)
 let quitting = false
 
 // Dev automation (screenshots) can run several instances side by side.
-if (process.env.AGE_USER_DATA) app.setPath('userData', process.env.AGE_USER_DATA)
+if (DEV_SEAMS && !app.isPackaged && process.env.AGE_USER_DATA) app.setPath('userData', process.env.AGE_USER_DATA)
 
 app.setName(APP_NAME)
 // The game origin must be registered as privileged before the app is ready.
@@ -150,7 +153,10 @@ void app.whenReady().then(() => {
   registerEngineRpc()
   registerProjectIpc()
   registerAgentIpc()
+  registerConnectionsIpc()
   registerGame()
+  registerPixelIpc()
+  registerMotionIpc()
 
   const open = () => {
     const window = createMainWindow()
@@ -160,7 +166,7 @@ void app.whenReady().then(() => {
     return window
   }
   const window = open()
-  runDevAutomation(window)
+  if (DEV_SEAMS && !app.isPackaged) void import('./dev-automation').then((m) => m.runDevAutomation(window))
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) open()
@@ -180,6 +186,7 @@ app.on('before-quit', (event) => {
       quitting = false
       return
     }
+    shutdownPaintSandbox()
     void Promise.allSettled([shutdownAgents(), closeProject(), stopGameService()]).finally(() => app.quit())
   })
 })

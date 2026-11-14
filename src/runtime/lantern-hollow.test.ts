@@ -14,12 +14,13 @@ import type { SpriteAssetIO } from './render/sprites'
 import { createTestGame, type TestGame } from './testing'
 import { fitCameraToView } from './world'
 import { CameraComponentSchema } from '@shared/scene'
+import { decodePng } from '@shared/pixel/png'
 
 const behaviors = { CameraFollow2D, Gem, GemCounter, Parallax, PlatformerController, Portal, Wisp }
 const modules = Object.entries(behaviors).map(([name, definition]) => ({ path: `behaviors/${name}.ts`, exports: { default: definition } }))
 
-const sheets = import.meta.glob('../demos/lantern-hollow/assets/sprites/*.sprite.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-const images = import.meta.glob('../demos/lantern-hollow/assets/sprites/*.png', { query: '?inline', import: 'default', eager: true }) as Record<string, string>
+const sheets = import.meta.glob(['../demos/lantern-hollow/assets/**/*.sprite.json', '../demos/lantern-hollow/assets/**/*.rig.json'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const images = import.meta.glob('../demos/lantern-hollow/assets/**/*.png', { query: '?inline', import: 'default', eager: true }) as Record<string, string>
 const local = (key: string) => key.replace('../demos/lantern-hollow/', '')
 
 /** Width and height from a PNG's header (bytes 16-23). */
@@ -39,6 +40,12 @@ const spriteIO: SpriteAssetIO = {
     const url = Object.entries(images).find(([key]) => local(key) === path)?.[1]
     if (url === undefined) throw new Error('file not found')
     return pngSize(url)
+  },
+  // The hero is a layered character: composed from the pixels of its parts.
+  async loadPixels(path) {
+    const url = Object.entries(images).find(([key]) => local(key) === path)?.[1]
+    if (url === undefined) throw new Error('file not found')
+    return decodePng(Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0)))
   },
 }
 

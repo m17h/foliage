@@ -19,9 +19,13 @@ import {
   Import,
   LayoutGrid,
   List,
+  PersonStanding,
   Play,
   RefreshCw,
   SearchX,
+  Sparkles,
+  Library,
+  Brush,
 } from 'lucide-react'
 import type { DragEvent, MouseEvent, ReactNode } from 'react'
 import type { FileNode } from '@shared/project'
@@ -47,7 +51,17 @@ import { copyText } from '../hierarchy/commands'
 import { childrenOf, existingFolder, folderChain, getFileIndex, parentFolder } from './file-index'
 import { assignSpriteImage } from '../sprites/assign'
 import { openSpriteEditor } from '../sprites/editor-store'
+import { openBakeScreen } from '../bake/session'
+import { bakeRecipeFor, isBakeRecipePath } from '@shared/bake'
+import { useMotionBrowser } from '../motion/motion-store'
+import { editorModelAssets } from '@/lib/model-assets'
 import { fileKind, isSpriteSource } from './file-types'
+import { openPixelStudio } from '../pixel/studio-store'
+import { openCharacterEditor, openNewCharacterDialog } from '../character/character-store'
+import { newPixelArt } from '../pixel/NewPixelArtDialog'
+import { isImagePath } from '@shared/sprite'
+import { isModelPath } from '@shared/scene'
+import { ModelInfoBar } from './ModelInfoBar'
 import { AssetInfoBar } from './AssetInfoBar'
 import { FileView } from './FileView'
 import type { ViewMode } from './FileView'
@@ -185,7 +199,10 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
         return
       }
       setSelected(node.path)
-      if (isSpriteSource(node.path)) openSpriteEditor(node.path)
+      if (isBakeRecipePath(node.path)) void openBakeScreen({ recipePath: node.path })
+      else if (fileKind(node) === 'pixel') openPixelStudio(node.path)
+      else if (fileKind(node) === 'character') openCharacterEditor(node.path)
+      else if (isSpriteSource(node.path)) openSpriteEditor(node.path)
     },
     [navigate, openScene],
   )
@@ -222,9 +239,22 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
     ? `${items.length} ${items.length === 1 ? 'result' : 'results'}`
     : `${items.length} ${items.length === 1 ? 'item' : 'items'}`
 
-  const menuFor = (node: FileNode | undefined, folderPath: string) =>
-    node ? (
+  // Files a pixel-art recipe makes (re-baked: edit the recipe, not them) and normal maps (not art to draw on).
+  const recipeOf = (path: string) => bakeRecipeFor(path, (p) => index.byPath.has(p))
+  const menuFor = (node: FileNode | undefined, folderPath: string) => {
+    const recipe = node?.kind === 'file' ? (isBakeRecipePath(node.path) ? node.path : recipeOf(node.path)) : null
+    const normalMap = !!node && /(.normal|_n).png$/i.test(node.path)
+    const art = node?.kind === 'file' && !recipe && !normalMap
+    return node ? (
       <>
+        {recipe ? (
+          <>
+            <ContextMenuItem icon={Sparkles} onSelect={() => void openBakeScreen({ recipePath: recipe })}>
+              {node.path === recipe ? 'Open in Pixel art…' : 'Made from a 3D model: open its pixel art…'}
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+          </>
+        ) : null}
         {node.kind === 'directory' || fileKind(node) === 'scene' ? (
           <>
             <ContextMenuItem icon={node.kind === 'directory' ? FolderOpen : Play} onSelect={() => open(node)}>
@@ -235,14 +265,56 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
                 {node.path === '' ? 'Import into assets…' : 'Import here…'}
               </ContextMenuItem>
             ) : null}
+            {node.kind === 'directory' ? (
+              <ContextMenuItem icon={Brush} onSelect={() => newPixelArt(node.path)}>
+                New pixel art here…
+              </ContextMenuItem>
+            ) : null}
             <ContextMenuSeparator />
           </>
         ) : null}
-        {node.kind === 'file' && isSpriteSource(node.path) ? (
+        {node.kind === 'file' && isModelPath(node.path) ? (
           <>
-            <ContextMenuItem icon={GalleryThumbnails} onSelect={() => openSpriteEditor(node.path)}>
-              Edit frames and animations…
+            <ContextMenuItem icon={Sparkles} onSelect={() => void openBakeScreen({ modelPath: node.path })}>
+              Turn into pixel art…
             </ContextMenuItem>
+            {editorModelAssets().peek(node.path)?.data?.skinned === false ? null : (
+              <ContextMenuItem icon={Library} onSelect={() => useMotionBrowser.getState().show({ ids: [], model: node.path })}>
+                Add animations…
+              </ContextMenuItem>
+            )}
+            <ContextMenuSeparator />
+          </>
+        ) : null}
+        {node.kind === 'file' && fileKind(node) === 'pixel' ? (
+          <>
+            <ContextMenuItem icon={Brush} onSelect={() => openPixelStudio(node.path)}>
+              Open in Pixel Studio
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+          </>
+        ) : null}
+        {art && isImagePath(node.path) ? (
+          <ContextMenuItem icon={Brush} onSelect={() => openPixelStudio(node.path)}>
+            Edit as pixel art
+          </ContextMenuItem>
+        ) : null}
+        {art && isImagePath(node.path) ? (
+          <ContextMenuItem icon={PersonStanding} onSelect={() => openNewCharacterDialog({ sprite: node.path })}>
+            Turn this sprite into a layered character…
+          </ContextMenuItem>
+        ) : null}
+        {node.kind === 'file' && isSpriteSource(node.path) && !normalMap ? (
+          <>
+            {fileKind(node) === 'character' ? (
+              <ContextMenuItem icon={PersonStanding} onSelect={() => openCharacterEditor(node.path)}>
+                Edit layered character…
+              </ContextMenuItem>
+            ) : art ? (
+              <ContextMenuItem icon={GalleryThumbnails} onSelect={() => openSpriteEditor(node.path)}>
+                Edit frames and animations…
+              </ContextMenuItem>
+            ) : null}
             <ContextMenuItem
               icon={ImageIcon}
               disabled={!sceneSelection.length}
@@ -265,6 +337,12 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
         <ContextMenuItem icon={Import} onSelect={() => void importWithPicker(folderPath)}>
           {folderPath === '' ? 'Import into assets…' : 'Import here…'}
         </ContextMenuItem>
+        <ContextMenuItem icon={Brush} onSelect={() => newPixelArt(folderPath || 'art')}>
+          New pixel art…
+        </ContextMenuItem>
+        <ContextMenuItem icon={PersonStanding} onSelect={() => openNewCharacterDialog({ folder: folderPath || 'assets/characters' })}>
+          New layered character…
+        </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem icon={ExternalLink} onSelect={() => void reveal(folderPath)}>
           Reveal folder in file manager
@@ -278,6 +356,7 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
         </ContextMenuItem>
       </>
     )
+  }
 
   /** Where files dropped at this element land: the folder under the pointer, else the folder shown. */
   const dropFolderAt = (target: EventTarget | null) => {
@@ -423,7 +502,9 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
                 />
               )}
               </div>
-              {effectiveSelected && selectedNode && selectedNode.kind === 'file' && isSpriteSource(selectedNode.path) ? (
+              {effectiveSelected && selectedNode && selectedNode.kind === 'file' && isModelPath(selectedNode.path) ? (
+                <ModelInfoBar node={selectedNode} />
+              ) : effectiveSelected && selectedNode && selectedNode.kind === 'file' && isSpriteSource(selectedNode.path) ? (
                 <AssetInfoBar node={selectedNode} />
               ) : null}
             </div>

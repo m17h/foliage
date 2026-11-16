@@ -8,6 +8,7 @@
  */
 import { EntitySchema, type Entity } from '../scene'
 import { OBJECTS_DIR, type ObjectDoc } from './format'
+import { isKit2dPath, kit2dDefaults, kit2dDocAt, kit2dProjectPath, parseKitObjectPath } from '../kit2d/catalog'
 
 /** Virtual paths of kit objects (the Assets panel shows them as a folder, the Add menu): "Starter kit/crate.object.json". */
 export const KIT_PREFIX = 'Starter kit/'
@@ -189,11 +190,12 @@ export interface KitItem {
 export const KIT_ITEMS: readonly KitItem[] = PIECES.map((p) => ({ path: `${KIT_PREFIX}${p.id}.object.json`, file: `${p.id}.object.json`, name: p.name, description: p.description, keywords: p.keywords }))
 
 export function isKitPath(path: string): boolean {
-  return path.startsWith(KIT_PREFIX)
+  return path.startsWith(KIT_PREFIX) || isKit2dPath(path)
 }
 
 /** The kit object at a virtual path, or null. */
 export function kitDoc(path: string): ObjectDoc | null {
+  if (isKit2dPath(path)) return kit2dDocAt(path)
   const cached = DOCS.get(path)
   if (cached) return cached
   const piece = PIECES.find((p) => `${KIT_PREFIX}${p.id}.object.json` === path)
@@ -205,5 +207,7 @@ export function kitDoc(path: string): ObjectDoc | null {
 
 /** Where a kit object goes in a project: "assets/objects/kit/crate.object.json". */
 export function kitProjectPath(path: string): string {
+  const ref = isKit2dPath(path) ? parseKitObjectPath(path, kit2dDefaults()) : null
+  if (ref) return kit2dProjectPath(ref)
   return `${KIT_DIR}/${path.slice(KIT_PREFIX.length)}`
 }

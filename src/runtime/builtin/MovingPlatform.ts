@@ -13,6 +13,7 @@ import { defineBehavior } from 'engine'
 export default defineBehavior({
   name: 'MovingPlatform',
   description: 'Moves back and forth and carries whoever stands on it.',
+  category: 'Things',
   needs: { body: { kind: 'kinematic' }, collider: {} },
   params: {
     move: { type: 'vec3', default: [4, 0, 0], label: 'Moves by', description: 'Where it goes from its start, in meters (x right, y up).' },

@@ -1,8 +1,9 @@
 import { useMemo } from 'react'
 import { Clapperboard, SunMedium } from 'lucide-react'
+import { HelpButton } from '@/learn/HelpButton'
 import { EnvironmentSchema, SCENE_MODES } from '@shared/scene'
 import type { Environment, SceneDoc, SceneMode, Vec3 } from '@shared/scene'
-import { ColorField, Field, More, NumberField, Section, SegmentedControl, Select, VectorField } from '@/components/ui'
+import { ColorField, Field, More, NumberField, Section, SegmentedControl, Select, Switch, VectorField } from '@/components/ui'
 import type { Vec3Tuple } from '@/components/ui'
 import { useSceneStore } from '@/store/scene'
 import { CommitInput } from './EntityHeader'
@@ -115,6 +116,26 @@ function GravityFields({ gravity }: { gravity: Vec3 }) {
   )
 }
 
+/** 2D: "Sort by where things stand" (sort2d): things lower on screen draw in front, for top-down games. */
+function StandSortField() {
+  const on = useSceneStore((s) => s.doc?.sort2d === 'feet')
+  return (
+    <Field label="Draw order" hint="Seen from above, things lower on the screen draw in front of things behind them, by where they stand. No z to set.">
+      <Switch
+        checked={on}
+        label="Sort by where things stand"
+        onCheckedChange={(next) =>
+          commitScene(next ? 'Sort by where things stand' : 'Sort by depth', (doc) => {
+            if (next) return doc.sort2d === 'feet' ? doc : { ...doc, sort2d: 'feet' }
+            const { sort2d: _sort, ...rest } = doc
+            return rest as SceneDoc
+          })
+        }
+      />
+    </Field>
+  )
+}
+
 /** Shown when nothing is selected: scene name, kind of world, gravity and environment. */
 export function SceneSettings() {
   const name = useSceneStore((s) => s.doc?.name ?? '')
@@ -128,7 +149,7 @@ export function SceneSettings() {
 
   return (
     <>
-      <Section title="Scene" icon={Clapperboard} storageKey="inspector.scene">
+      <Section title="Scene" icon={Clapperboard} storageKey="inspector.scene" help={<HelpButton topic="place.scene" />}>
         <Field label="Name">
           <CommitInput
             value={name}
@@ -141,9 +162,10 @@ export function SceneSettings() {
           <ModeChoice value={mode} />
         </Field>
         <GravityFields gravity={gravity} />
+        {mode === '2d' ? <StandSortField /> : null}
       </Section>
       {mode === '3d' ? <LookSection /> : null}
-      {mode === '3d' ? null : <Section title="Look" icon={SunMedium} storageKey="inspector.environment">
+      {mode === '3d' ? null : <Section title="Look" icon={SunMedium} storageKey="inspector.environment" help={<HelpButton topic="place.look" />}>
         {/* 2D moods (layers2d), then the weather: the same order as a 3D scene's Look. */}
         <Look2DMoods />
         <WeatherFields />

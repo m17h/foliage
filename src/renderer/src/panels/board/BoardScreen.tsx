@@ -4,6 +4,7 @@
  * beside the agent panel.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { HelpButton } from '@/learn/HelpButton'
 import {
   BookOpen,
   Check,
@@ -201,6 +202,7 @@ function Header({
     <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
       <Waypoints size={16} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0 text-fg-subtle" />
       <h2 className="shrink-0 text-md font-semibold text-fg">Plan</h2>
+        <HelpButton topic="place.plan" quiet={false} />
       {connected ? <BoardPicker doc={doc} path={path} /> : null}
       <div className="ml-auto flex min-w-0 shrink items-center gap-0.5">
         {doc ? (

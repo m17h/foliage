@@ -58,6 +58,8 @@ export interface SoundSystemHost {
   quality(): 'low' | 'medium' | 'high'
   /** The player character (the first with an engine character behavior, else tagged "player"). */
   player(): SoundEntity | null
+  /** 2D tilemaps: the footstep surface at a world point ('' where the map has none). */
+  tileSurface?(x: number, y: number): string
   terrain(): { heightAt(x: number, z: number): number; layerAt(x: number, z: number): string; contains(x: number, z: number): boolean; readonly waterLevel: number | null; isUnderwater(p: Vector3): boolean; objectsNear(x: number, z: number, r: number): { type: string }[] } | null
   /** A ray through the physics world; `ignore` objects are skipped. */
   raycast(origin: Vector3, direction: Vector3, max: number, ignore: readonly Object3D[]): { distance: number; entity: SoundEntity | null } | null
@@ -680,12 +682,20 @@ export class SoundSystem implements Sounds {
         return surfaceFromName(terrain.layerAt(position.x, position.z)) ?? 'grass'
       }
     }
+    // 2D tilemaps: the tile under the feet says what it sounds like.
+    if (this.host.mode() === '2d' && this.host.tileSurface) {
+      const s = this.host.tileSurface(position.x, position.y - 0.05)
+      if (s && (SURFACES as readonly string[]).includes(s)) return s as Surface
+    }
     const origin = position.clone()
     origin.y += 0.5
     // 2D: a platform right under the feet; a top-down floor has nothing below in Y, so steps there are on plain ground.
     const flat = this.host.mode() === '2d'
     const hit = this.host.raycast(origin, DOWN, flat ? 0.9 : 2.5, ignore ? [ignore] : [])
     if (!hit) return flat ? 'dirt' : terrain ? 'grass' : null
+    // A splat: its painted regions, else its own surface (runtime/splats).
+    const splat = (hit.entity as { splatWorld?: { surfaceAt(p: Vector3): string } | null } | null)?.splatWorld
+    if (splat) return surfaceFromName(splat.surfaceAt(origin.clone().addScaledVector(DOWN, hit.distance))) ?? 'stone'
     return surfaceOfEntity(hit.entity) ?? 'stone'
   }
 

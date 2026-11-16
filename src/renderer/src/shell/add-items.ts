@@ -19,10 +19,14 @@ import { rankPalette } from './palette'
 export type SceneKind = '2d' | '3d'
 
 /** Items that only make sense in a 3D scene (left out of 2D menus): decals project onto 3D surfaces. */
-export const ONLY_3D: readonly string[] = ['decal']
+export const ONLY_3D: readonly string[] = ['decal', 'splat']
 
 /** Something that is not a preset: it opens a dialog or a picker, or makes several objects. */
-export type AddAction = 'playable-character' | 'terrain' | 'pixel-art' | 'layered-character' | 'import' | 'effect' | 'decal' | 'sound'
+export type AddAction = 'playable-character' | 'terrain' | 'tilemap' | 'pixel-art' | 'layered-character' | 'import' | 'effect' | 'decal' | 'sound' | 'pixel-from-3d' | 'splat' | GameplayAddAction
+
+/** The gameplay kit's things that need no art (gameplay/add.ts). */
+export type GameplayAddAction = 'enemy' | 'hud' | 'trigger-area' | 'checkpoint' | 'hazard-area' | 'camera-zone' | 'timer' | 'day-night'
+export const GAMEPLAY_ITEMS: readonly GameplayAddAction[] = ['enemy', 'hud', 'trigger-area', 'checkpoint', 'hazard-area', 'camera-zone', 'timer', 'day-night']
 
 export type AddItemId = EntityPreset | AddAction
 
@@ -57,7 +61,7 @@ export interface AddMenuLayout {
   searchOnly: AddItem[]
 }
 
-const ACTIONS: readonly string[] = ['playable-character', 'terrain', 'pixel-art', 'layered-character', 'import', 'effect', 'decal', 'sound']
+const ACTIONS: readonly string[] = ['playable-character', 'terrain', 'tilemap', 'pixel-art', 'layered-character', 'import', 'effect', 'decal', 'sound', 'pixel-from-3d', 'splat', ...GAMEPLAY_ITEMS]
 
 const item = (id: AddItemId, label: string, keywords = ''): AddItem => ({
   id,
@@ -79,17 +83,31 @@ export const ADD_ITEMS: Record<AddItemId, AddItem> = {
   torus: item('torus', 'Torus', 'ring donut shape mesh'),
   model: item('model', '3D model', 'glb gltf mesh character prop'),
   terrain: item('terrain', 'Terrain…', 'landscape ground hills island mountains'),
+  tilemap: item('tilemap', 'Tilemap…', 'map tiles tileset level world ground grass path water rpg village dungeon platformer autotile'),
   decal: item('decal', 'Decal', 'sticker puddle crack stain scorch leaves moss path blood sign projected image'),
   effect: item('effect', 'Effect…', 'particles fire smoke sparks explosion magic rain splash dust fireflies leaves vfx'),
+  // Gaussian splats (renderer/src/splats): a captured or generated place or object.
+  splat: item('splat', 'Splat…', 'gaussian splat scan capture photogrammetry 3dgs ply spz point cloud photo world place statue'),
   sound: item('sound', 'Sound…', 'audio sfx noise music ambience crackle footsteps water birds wind speaker'),
   sprite: item('sprite', 'Sprite', 'image picture 2d'),
   'pixel-art': item('pixel-art', 'New pixel art…', 'draw paint sprite image pixel studio'),
   'layered-character': item('layered-character', 'New layered character…', 'rig parts animate character 2d'),
+  // The guided flow (learn/flows/PixelFlow.tsx): a 3D model baked into a playable pixel-art character.
+  'pixel-from-3d': item('pixel-from-3d', 'Pixel character from a 3D model…', 'bake 3d to sprite 2d dead cells prerendered model directions pixel art'),
   'directional-light': item('directional-light', 'Directional light', 'sun sunlight daylight'),
   'point-light': item('point-light', 'Point light', 'lamp bulb torch lantern light'),
   'spot-light': item('spot-light', 'Spot light', 'spotlight cone light'),
   camera: item('camera', 'Camera', 'view'),
   import: item('import', 'Import files…', 'image png model glb sound bring in'),
+  // The gameplay kit (gameplay/add.ts).
+  enemy: item('enemy', 'Enemy', 'monster foe slime goblin chase attack ai npc patrol guard bad guy creature'),
+  hud: item('hud', 'HUD', 'hearts health bar counters coins score interface ui overlay screen'),
+  'trigger-area': item('trigger-area', 'Trigger area', 'zone region event area enter leave message cutscene'),
+  checkpoint: item('checkpoint', 'Checkpoint', 'respawn save point flag'),
+  'hazard-area': item('hazard-area', 'Hazard', 'spikes lava pit damage hurt danger fire acid kill zone'),
+  'camera-zone': item('camera-zone', 'Camera zone', 'room bounds view area camera limits'),
+  timer: item('timer', 'Timer', 'countdown clock stopwatch time limit race'),
+  'day-night': item('day-night', 'Day and night', 'time of day clock night cycle sun dusk'),
 }
 
 const pick = (...ids: AddItemId[]) => ids.map((id) => ADD_ITEMS[id])
@@ -102,8 +120,8 @@ const row = (entry: AddItem): AddEntry => ({ kind: 'item', item: entry })
 
 /** Ids placed by the layouts below; anything else registered in ADD_ITEMS lands in More, so a new item is never lost. */
 const PLACED = new Set<string>([
-  'playable-character', 'layered-character', 'empty', ...SHAPE_IDS, 'model', 'terrain', 'decal', 'effect', 'sprite', 'pixel-art',
-  'directional-light', 'point-light', 'spot-light', 'camera', 'import',
+  'playable-character', 'layered-character', 'pixel-from-3d', 'empty', ...SHAPE_IDS, 'model', 'terrain', 'tilemap', 'decal', 'effect', 'sprite', 'pixel-art',
+  'directional-light', 'point-light', 'spot-light', 'camera', 'import', ...GAMEPLAY_ITEMS,
 ])
 
 function unplaced(kind: SceneKind): AddItem[] {
@@ -116,6 +134,8 @@ export function addMenuLayout(kind: SceneKind): AddMenuLayout {
     return {
       entries: [
         row(ADD_ITEMS['playable-character']),
+        // 2D worlds are made of tilemaps.
+        row(ADD_ITEMS.tilemap),
         row(ADD_ITEMS.sprite),
         row(ADD_ITEMS['pixel-art']),
         sub('light', 'Light', [{ label: null, items: pick('point-light', 'spot-light', 'directional-light') }]),
@@ -123,7 +143,7 @@ export function addMenuLayout(kind: SceneKind): AddMenuLayout {
         sub(
           'more',
           'More',
-          [{ label: null, items: [...pick('layered-character', 'camera', 'empty'), ...extra] }],
+          [{ label: null, items: [...pick('pixel-from-3d', 'layered-character', 'camera', 'empty'), ...extra] }, { label: 'Gameplay', items: pick(...GAMEPLAY_ITEMS) }],
           // The other kind of scene, one more step away: rarely what a 2D scene is made of.
           { label: '3D', groups: [{ label: null, items: pick('playable-character') }, { label: 'Shapes', items: pick(...SHAPE_IDS) }, { label: null, items: pick('model', 'terrain') }] },
         ),
@@ -141,7 +161,8 @@ export function addMenuLayout(kind: SceneKind): AddMenuLayout {
       row(ADD_ITEMS.terrain),
       sub('more', 'More', [
         { label: null, items: [...pick('decal', 'model', 'camera', 'empty'), ...extra] },
-        { label: '2D', items: pick('sprite', 'pixel-art', 'layered-character') },
+        { label: 'Gameplay', items: pick(...GAMEPLAY_ITEMS) },
+        { label: '2D', items: pick('tilemap', 'sprite', 'pixel-art', 'layered-character', 'pixel-from-3d') },
       ]),
     ],
     searchOnly: pick('import'),

@@ -16,7 +16,7 @@ import type { FileNode } from '@shared/project'
 import type { Entity, Vec3 } from '@shared/scene'
 import { descendantsOf, findEntity, generateEntityId, topLevelOnly } from '@shared/scene-ops'
 import { serializeObject, type ObjectDoc } from '@shared/objects/format'
-import { KIT_PREFIX } from '@shared/objects/kit'
+import { isKitPath } from '@shared/objects/kit'
 import { viewportPointer } from '@/viewport/pointer'
 import { CLIPBOARD_FORMAT, CLIPBOARD_VERSION, anchorOf, entitiesForPaste, nestedFiles, objectFilesUsed, parseClipboard, referencedFiles, serializeClipboard, type ClipboardDoc } from './clipboard-format'
 import { readProjectText } from '@/lib/project-files'
@@ -98,7 +98,7 @@ export function clipboardForSelection(): ClipboardDoc | null {
   const resolve = (file: string) => linkContext().source.resolve({ file })
   for (const file of objectFilesUsed(entities, (f) => resolve(f)?.doc)) {
     // The starter kit is built in everywhere.
-    if (file.startsWith(KIT_PREFIX)) continue
+    if (isKitPath(file)) continue
     const found = resolve(file)
     if (found) objects[found.path] = found.doc
   }
@@ -226,7 +226,7 @@ export async function pasteObjects(inPlace = false): Promise<string[]> {
   }
   const moved = await bringObjects(clip.objects)
   const missingFiles = await bringFiles(clip)
-  await ensureObjects([...new Set([...Object.keys(clip.objects).map((p) => moved.get(p) ?? p), ...objectFilesUsed(clip.entities, () => undefined).filter((f) => f.startsWith(KIT_PREFIX))])])
+  await ensureObjects([...new Set([...Object.keys(clip.objects).map((p) => moved.get(p) ?? p), ...objectFilesUsed(clip.entities, () => undefined).filter((f) => isKitPath(f))])])
   const flat = sceneStore.getState().doc?.mode === '2d'
   const viewport = worldViewport()
   let offset: Vec3 = [0, 0, 0]

@@ -25,10 +25,16 @@ import { setViewportSize } from './overlay-zones'
 import { trackViewportPointer } from './pointer'
 import { CharacterTryOverlay } from './CharacterTryOverlay'
 import { TerrainOverlay } from '@/terrain/TerrainOverlay'
+import { ShapingOverlay } from '@/splats/edit/ShapingOverlay'
 import { PaintBar } from '@/surfaces/PaintBar'
 import { NewTerrainDialog } from '@/terrain/NewTerrainDialog'
+import { NewTilemapDialog } from '@/tilemap/NewTilemapDialog'
+import { TileOverlay } from '@/tilemap/TileOverlay'
 import { EffectPicker } from '@/effects/EffectPicker'
+import { KitPicker } from '@/kit2d/KitPicker'
+import { SetDialog } from '@/kit2d/SetDialog'
 import { SoundPicker } from '@/sound/SoundPicker'
+import { SplatPicker } from '@/splats/SplatPicker'
 import { SoundRingHandle } from '@/sound/RingHandle'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { useEditorStore } from '@/store/editor'
@@ -139,10 +145,16 @@ export function Viewport() {
           <WorldOverlays />
           <LightHandles2D />
           <TerrainOverlay />
+          <ShapingOverlay />
+          <TileOverlay />
           <PaintBar />
           <NewTerrainDialog />
+          <NewTilemapDialog />
           <EffectPicker />
+          <KitPicker />
+          <SetDialog />
           <SoundPicker />
+          <SplatPicker />
           <SoundRingHandle />
         </div>
       </ContextMenuTrigger>

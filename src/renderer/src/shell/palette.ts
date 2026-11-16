@@ -46,6 +46,24 @@ function tokenScore(token: string, entry: PaletteEntry): number {
   return 0
 }
 
+/**
+ * How strongly an entry matches `query`, from 0 (some word does not match) to
+ * 1 (the label starts with the whole query); used to weigh commands against
+ * how-to answers in Find (learn/find.ts).
+ */
+export function paletteStrength(entry: PaletteEntry, query: string): number {
+  const tokens = words(query)
+  if (!tokens.length) return 0
+  let score = 0
+  for (const token of tokens) {
+    const s = tokenScore(token, entry)
+    if (!s) return 0
+    score += s
+  }
+  if (norm(entry.label).startsWith(norm(query.trim()))) score += 25
+  return score / (tokens.length * 100 + 25)
+}
+
 /** Entries matching every word of `query`, best first; ties keep the given order. Disabled entries sink. */
 export function rankPalette<T extends PaletteEntry>(entries: readonly T[], query: string): T[] {
   const tokens = words(query)

@@ -577,7 +577,14 @@ export class PhysicsWorld implements Physics {
       body.shown = false
       const object = body.entity.object3D
       if (object.position.equals(body.shownPosition)) object.position.copy(body.simPosition)
-      else {
+      else if (this.planar && object.position.x === body.shownPosition.x && object.position.y === body.shownPosition.y) {
+        // 2D: only z (draw order) was written. The simulation keeps its own x and y; taking the shown
+        // (blended) ones would move the body and push it out of what it touches (it slid upward).
+        this.zWritten(body)
+        object.position.set(body.simPosition.x, body.simPosition.y, object.position.z)
+        body.simPosition.z = object.position.z
+        body.prevPosition.z = object.position.z
+      } else {
         body.simPosition.copy(object.position)
         body.prevPosition.copy(object.position)
       }
@@ -589,10 +596,22 @@ export class PhysicsWorld implements Physics {
     }
   }
 
+  private zWarned = false
+  /** Game code changed a body's z in a 2D scene: physics ignores it (z = 0 plane); said once per game. */
+  private zWritten(body: BodyImpl): void {
+    if (this.zWarned) return
+    this.zWarned = true
+    this.callbacks.warn(
+      body.entity,
+      'changed its z in a 2D scene. Physics stays on the z = 0 plane, so only what draws in front changed. To draw things lower on screen in front, turn on "Sort by where things stand" (scene "sort2d": "feet") instead of changing z.',
+    )
+  }
+
   beginStepPoses(): void {
     for (const body of this.bodies) {
       if (!body.enabled) continue
       const object = body.entity.object3D
+      if (this.planar && body.stepped && object.position.z !== body.simPosition.z) this.zWritten(body)
       body.prevPosition.copy(object.position)
       body.prevQuaternion.copy(object.quaternion)
     }

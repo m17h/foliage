@@ -61,7 +61,7 @@ describe('Claude provider lifecycle (no Electron or live model requests)', () =>
     expect(await h.provider.send(request)).toMatchObject({ ok: false, error: expect.stringContaining('still running') })
     await tick()
     expect(h.events.map((e) => e.type)).toEqual(['turn-started', 'session', 'turn-finished'])
-    expect(q.options()).toMatchObject({ cwd, pathToClaudeCodeExecutable: status.executablePath, includePartialMessages: true, permissionMode: 'default', settingSources: ['user', 'project', 'local'], model: 'haiku', systemPrompt: { type: 'preset', preset: 'claude_code', append: expect.stringContaining('mcp__engine__') } })
+    expect(q.options()).toMatchObject({ cwd, pathToClaudeCodeExecutable: status.executablePath, includePartialMessages: true, permissionMode: 'default', settingSources: ['user', 'project', 'local'], strictMcpConfig: true, env: expect.objectContaining({ ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }), model: 'haiku', systemPrompt: { type: 'preset', preset: 'claude_code', append: expect.stringContaining('mcp__engine__') } })
     expect(q.options().resume).toBeUndefined()
     expect(q.close).toHaveBeenCalledOnce()
     setQuery([init, result(2)])

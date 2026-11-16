@@ -14,6 +14,7 @@
  * game update at once); undo and redo are the store's, per character.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { HelpButton } from '@/learn/HelpButton'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { CircleAlert, Clapperboard, FolderOpen, Info, PersonStanding, Plus, Redo2, Sparkles, TriangleAlert, Undo2, X } from 'lucide-react'
 import { Button, EmptyState, ICON_STROKE, IconButton, SegmentedControl, Spinner, Tooltip, toast } from '@/components/ui'
@@ -274,6 +275,7 @@ function Header({ s, path, compact }: { s: Session | null; path: string; compact
       <PersonStanding size={16} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0 text-success" />
       <div className="flex min-w-0 items-baseline gap-2">
         <h2 className="truncate text-md font-semibold text-fg">{name}</h2>
+        <HelpButton topic="place.character" quiet={false} />
         <span className="hidden truncate text-xs text-fg-subtle @min-[1050px]/char:inline">{path}</span>
       </div>
       {s ? (

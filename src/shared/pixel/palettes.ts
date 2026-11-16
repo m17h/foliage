@@ -147,3 +147,20 @@ export const LANTERN_HOLLOW_PALETTE = {
     ['pants', '#3d3756'], ['pantsDark', '#29243d'], ['boots', '#6b4532'], ['bootsDark', '#45291f'], ['belt', '#d8a94e'],
   ].map(([name, color]) => ({ name: name!, color: color! })),
 }
+
+/** Base colors for ramps a game often wants but a palette may lack (used to say how to add one). */
+const MATERIAL_BASES: Record<string, string> = {
+  dirt: '#7a5232', earth: '#7a5232', soil: '#6b4a2e', mud: '#5c4030', path: '#9a7448', sand: '#d6b46a', grass: '#5aa83a', moss: '#5f8a3a',
+  water: '#3d7fc4', sea: '#2f6fb0', stone: '#8a8a8f', rock: '#7d7a78', brick: '#a0482e', wood: '#8b5a2b', bark: '#6a4428', snow: '#e8eef5',
+  ice: '#9fd3e6', lava: '#e0502a', fire: '#f08a24', metal: '#9aa3ad', steel: '#9aa3ad', gold: '#e2b23a', cloth: '#b0413e', roof: '#9c3b30',
+}
+
+/**
+ * The message for a ramp a document lacks: the ramps it has, the closest
+ * names, and the exact call that adds it (pixel_edit addRamp) with a
+ * sensible base color.
+ */
+export function missingRampMessage(name: string, ramps: readonly string[], didYouMean: (name: string, candidates: readonly string[]) => string): string {
+  const base = MATERIAL_BASES[name.toLowerCase()] ?? '#808080'
+  return `No ramp "${name}" in the palette. Ramps: ${ramps.join(', ') || 'none'}.${didYouMean(name, ramps)} Use one of them, or add it first: pixel_edit {doc, ops: [{op: "addRamp", name: "${name}", base: "${base}"}]} (a hue-shifted ramp around the base color).`
+}

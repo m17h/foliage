@@ -6,6 +6,6 @@ export { PlatformerMotor, PLATFORMER_DEFAULTS, TopDownMotor, TOP_DOWN_DEFAULTS, 
 export type { PlatformerSettings, PlatformerInput, PlatformerContact, PlatformerState, PlatformerEvent, TopDownSettings } from './motor'
 export { SpriteAnimator2D } from './animator'
 export type { ShowOptions } from './animator'
-export { planAnimations, facingFromVector, clipForFacing, describePlan, SITUATIONS_2D, SITUATION_LABELS, NONE_CHOICE } from '@shared/character2d/animations'
+export { planAnimations, facingFromVector, clipForFacing, describePlan, comboClips, SITUATIONS_2D, SITUATION_LABELS, NONE_CHOICE } from '@shared/character2d/animations'
 export type { AnimationPlan, Situation2D, SituationPlan, ClipChoice } from '@shared/character2d/animations'
 export { touching, sideProbe, colliderExtent } from './probe'

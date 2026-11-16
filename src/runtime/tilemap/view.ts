@@ -1,0 +1,424 @@
+/**
+ * How a tilemap is drawn, the same in the editor and in Play: per chunk of
+ * 32 x 32 cells and per layer, one mesh of quads per atlas and slot (so a
+ * full screen of several layers is a few dozen draw calls), built when a
+ * chunk first comes into view and rebuilt only when its cells change.
+ *
+ * Crisp at every zoom: nearest sampling from an atlas whose pictures carry
+ * an extruded border (no bleeding), quads on whole cells (no seams), and the
+ * whole map snapped to screen pixels with pixel-perfect cameras like
+ * sprites (no shimmer while the camera moves). Animated tiles (water,
+ * torches, swaying grass) swap their frames on the CPU only for chunks in
+ * view, so every material (2D light masks included) sees them.
+ *
+ * For the 2D compositor and "sort by where things stand": every mesh says
+ * `userData.sort2d` ('below' | 'above'), `userData.sortOrder` and
+ * `userData.tileChunk` ({ map, normalMap }: lit layers light tiles with the
+ * atlas's normal map). Without a sorter, renderOrder keeps below layers
+ * under objects and above layers over them.
+ */
+import {
+  BufferAttribute,
+  BufferGeometry,
+  DataTexture,
+  DoubleSide,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  NearestFilter,
+  OrthographicCamera,
+  RGBAFormat,
+  SRGBColorSpace,
+  LinearSRGBColorSpace,
+  UnsignedByteType,
+  Vector3,
+  type Camera,
+  type Material,
+} from 'three'
+import { CHUNK, type TilemapDoc } from '@shared/tilemap/format'
+import { chunkKey, chunkOf, type ChunkKey, type TilemapData } from '@shared/tilemap/data'
+import { builtinAtlasReady, type TileAtlas } from '@shared/tilemap/art/atlas'
+import { chunkQuads, frameOf, MapResolver, variationColor, type Quad } from '@shared/tilemap/autotile'
+import { spritePixelSnap } from '../render/sprites'
+import { sheetsOf } from '@shared/tilemap/imported'
+import { atlasSource, loadSheet, type ReadBytes } from './sheets'
+import { requestBuiltinAtlas } from './atlas-cache'
+
+/** Below-slot meshes draw under objects (order 0), above-slot meshes over them. */
+export const TILE_BELOW_ORDER = -1000
+export const TILE_ABOVE_ORDER = 1000
+
+interface AtlasTextures {
+  map: DataTexture
+  normalMap: DataTexture
+}
+
+const textures = new Map<TileAtlas, AtlasTextures>()
+
+export function atlasTextures(atlas: TileAtlas): AtlasTextures {
+  let t = textures.get(atlas)
+  if (!t) {
+    const make = (data: Uint8ClampedArray, color: boolean) => {
+      const tex = new DataTexture(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), atlas.width, atlas.height, RGBAFormat, UnsignedByteType)
+      tex.magFilter = NearestFilter
+      tex.minFilter = NearestFilter
+      tex.generateMipmaps = false
+      tex.flipY = false
+      tex.colorSpace = color ? SRGBColorSpace : LinearSRGBColorSpace
+      tex.needsUpdate = true
+      tex.name = `tiles-${atlas.look}-${atlas.view}${color ? '' : '-normal'}`
+      return tex
+    }
+    t = { map: make(atlas.pixels, true), normalMap: make(atlas.normals, false) }
+    textures.set(atlas, t)
+  }
+  return t
+}
+
+const SNAP = /* glsl */ `#include <project>
+if ( spriteSnap.x > 0.5 && projectionMatrix[ 3 ][ 3 ] == 1.0 ) {
+	// The map's origin lands on a screen pixel: every tile edge then does too.
+	vec4 tileOrigin = projectionMatrix * modelViewMatrix * vec4( 0.0, 0.0, 0.0, 1.0 );
+	vec2 tilePx = ( tileOrigin.xy * 0.5 + 0.5 ) * spriteSnap.yz;
+	gl_Position.xy += ( floor( tilePx + 0.5 ) - tilePx ) / spriteSnap.yz * 2.0 * gl_Position.w;
+}`
+
+const materials = new Map<string, MeshBasicMaterial>()
+
+/** Unlit, pixel-snapped tile material per atlas texture and opacity (shared). */
+export function tileMaterial(map: DataTexture, opacity: number): MeshBasicMaterial {
+  const o = Math.round(opacity * 100) / 100
+  const key = `${map.uuid}|${o}`
+  let m = materials.get(key)
+  if (!m) {
+    m = new MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, alphaTest: 0.004, toneMapped: false, opacity: o })
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.spriteSnap = spritePixelSnap
+      shader.vertexShader = 'uniform vec3 spriteSnap;\n' + shader.vertexShader.replace('#include <project>', SNAP)
+    }
+    m.customProgramCacheKey = () => 'foliage-tiles'
+    m.name = 'Tiles'
+    materials.set(key, m)
+  }
+  return m
+}
+
+interface ChunkMesh {
+  mesh: Mesh<BufferGeometry, Material>
+  /** Animated quads: [quad index, atlas pic]. */
+  animated: [number, number][]
+  atlas: TileAtlas
+  frameKey: number
+}
+
+interface ChunkEntry {
+  meshes: ChunkMesh[]
+}
+
+export interface TilemapViewOptions {
+  onChange?(): void
+  /** Reads project files (outside tilesets the map uses); without it only built-in tiles show. */
+  read?: ReadBytes
+}
+
+const _v = new Vector3()
+
+export class TilemapView {
+  readonly object = new Group()
+  private doc: TilemapDoc | null = null
+  private data: TilemapData | null = null
+  resolver: MapResolver | null = null
+  /** The built-in atlas is on its way: nothing draws yet. */
+  waiting = false
+  private atlases: TileAtlas[] = []
+  private readonly sheets = new Map<string, TileAtlas>()
+  private readonly loading = new Set<string>()
+  /** Built chunks: key -> per layer. */
+  private readonly built = new Map<ChunkKey, ChunkEntry[]>()
+  private readonly stale = new Set<ChunkKey>()
+  private readonly listener = (keys: ReadonlySet<ChunkKey>) => {
+    for (const k of keys) if (this.built.has(k)) this.stale.add(k)
+    this.options.onChange?.()
+  }
+  private time = 0
+  /** Chunks built in the last prepare (stats). */
+  lastBuilt = 0
+  private disposed = false
+
+  constructor(private readonly options: TilemapViewOptions = {}) {
+    this.object.name = 'Tilemap'
+  }
+
+  get mapDoc(): TilemapDoc | null {
+    return this.doc
+  }
+
+  get mapData(): TilemapData | null {
+    return this.data
+  }
+
+  /** Shows a map (or the same map with a changed description). */
+  setMap(doc: TilemapDoc, data: TilemapData): void {
+    if (this.data !== data) {
+      this.data?.listeners.delete(this.listener)
+      data.listeners.add(this.listener)
+    }
+    this.doc = doc
+    this.data = data
+    // Outside tilesets: those loaded draw now, the others when they arrive.
+    const wanted = this.options.read ? sheetsOf(doc.terrains, doc.tiles) : []
+    for (const path of wanted) {
+      if (this.sheets.has(path) || this.loading.has(path)) continue
+      this.loading.add(path)
+      void loadSheet(path, doc, this.options.read!).then((atlas) => {
+        this.loading.delete(path)
+        if (!atlas || this.disposed) return
+        this.sheets.set(path, atlas)
+        if (this.doc && this.data) this.setMap(this.doc, this.data)
+      })
+    }
+    // The built-in atlas: here already, or on its way (meanings resolve now; chunks draw when it arrives).
+    this.waiting = !builtinAtlasReady(doc.look, doc.view)
+    if (this.waiting) {
+      void requestBuiltinAtlas(doc.look, doc.view).then(() => {
+        if (!this.disposed && this.waiting && this.doc && this.data) this.setMap(this.doc, this.data)
+      })
+    }
+    const source = atlasSource(doc, this.sheets, this.waiting)
+    this.atlases = source.atlases
+    this.resolver = new MapResolver(doc, source)
+    this.clear()
+    this.options.onChange?.()
+  }
+
+  private clear(): void {
+    for (const entries of this.built.values()) for (const e of entries) for (const m of e.meshes) this.removeMesh(m)
+    this.built.clear()
+    this.stale.clear()
+  }
+
+  private removeMesh(m: ChunkMesh): void {
+    m.mesh.removeFromParent()
+    m.mesh.geometry.dispose()
+  }
+
+  /** Builds chunks in view, rebuilds changed ones and steps animations. Call before drawing. */
+  prepare(camera: Camera | null, time: number, budget = 64): void {
+    const doc = this.doc
+    const data = this.data
+    if (!doc || !data || this.disposed || this.waiting) return
+    this.time = time
+    this.lastBuilt = 0
+    const want = this.visibleChunks(camera, data)
+    // Changed chunks in view first.
+    for (const key of [...this.stale]) {
+      this.stale.delete(key)
+      if (!want || want.has(key)) this.build(key)
+      else this.drop(key)
+    }
+    if (want) {
+      for (const key of want) {
+        if (this.built.has(key)) continue
+        if (this.lastBuilt >= budget) {
+          this.options.onChange?.()
+          break
+        }
+        this.build(key)
+      }
+      // Far chunks are let go (memory), with a margin so panning back is free.
+      if (this.built.size > want.size * 3 + 64) for (const key of [...this.built.keys()]) if (!want.has(key)) this.drop(key)
+    }
+    this.animate(want)
+  }
+
+  /** Chunks the camera sees (null: all of them, for cameras we cannot bound). */
+  private visibleChunks(camera: Camera | null, data: TilemapData): Set<ChunkKey> | null {
+    const all = () => {
+      const s = new Set<ChunkKey>()
+      for (let cy = 0; cy < data.chunksY; cy++) for (let cx = 0; cx < data.chunksX; cx++) s.add(chunkKey(cx, cy))
+      return s
+    }
+    if (!camera || !(camera as OrthographicCamera).isOrthographicCamera) return data.chunksX * data.chunksY <= 256 ? all() : all()
+    const cam = camera as OrthographicCamera
+    cam.updateMatrixWorld()
+    this.object.updateWorldMatrix(true, false)
+    // View rectangle in world units, then in map cells (map local: x right, -y down).
+    const zoom = cam.zoom || 1
+    const halfW = (cam.right - cam.left) / 2 / zoom
+    const halfH = (cam.top - cam.bottom) / 2 / zoom
+    const cx = (cam.right + cam.left) / 2 / zoom
+    const cy = (cam.top + cam.bottom) / 2 / zoom
+    _v.set(cx, cy, 0).applyMatrix4(cam.matrixWorld)
+    const inv = this.object.matrixWorld.clone().invert()
+    const a = new Vector3(_v.x - halfW, _v.y - halfH, 0).applyMatrix4(inv)
+    const b = new Vector3(_v.x + halfW, _v.y + halfH, 0).applyMatrix4(inv)
+    const margin = 4
+    const x0 = Math.floor((Math.min(a.x, b.x) - margin) / CHUNK)
+    const x1 = Math.floor((Math.max(a.x, b.x) + margin) / CHUNK)
+    // Objects reach up into the chunk above them: look one chunk further down.
+    const y0 = Math.floor((-Math.max(a.y, b.y) - margin) / CHUNK)
+    const y1 = Math.floor((-Math.min(a.y, b.y) + margin + 4) / CHUNK)
+    const out = new Set<ChunkKey>()
+    for (let y = Math.max(0, y0); y <= Math.min(data.chunksY - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(data.chunksX - 1, x1); x++) out.add(chunkKey(x, y))
+    return out
+  }
+
+  private drop(key: ChunkKey): void {
+    const entries = this.built.get(key)
+    if (!entries) return
+    for (const e of entries) for (const m of e.meshes) this.removeMesh(m)
+    this.built.delete(key)
+  }
+
+  private build(key: ChunkKey): void {
+    const doc = this.doc!
+    const data = this.data!
+    const resolver = this.resolver!
+    this.drop(key)
+    this.lastBuilt++
+    const [cx, cy] = chunkOf(key)
+    const entries: ChunkEntry[] = []
+    doc.layers.forEach((layer, li) => {
+      const entry: ChunkEntry = { meshes: [] }
+      entries.push(entry)
+      if (!layer.visible) return
+      const quads = chunkQuads(doc, data, resolver, li, cx, cy, [])
+      if (!quads.length) return
+      // Group by atlas and slot.
+      const groups = new Map<string, Quad[]>()
+      for (const q of quads) {
+        const slot = q.slot === 1 || layer.slot === 'above' ? 1 : 0
+        const k = `${q.atlas}|${slot}`
+        let g = groups.get(k)
+        if (!g) groups.set(k, (g = []))
+        g.push(q)
+      }
+      for (const [k, list] of groups) {
+        const [ai, slot] = k.split('|').map(Number) as [number, number]
+        const atlas = this.atlases[ai]
+        if (!atlas) continue
+        entry.meshes.push(this.makeMesh(atlas, list, slot, li, layer.opacity, layer.slot === 'above' ? 'above' : 'below'))
+      }
+    })
+    this.built.set(key, entries)
+  }
+
+  private makeMesh(atlas: TileAtlas, quads: readonly Quad[], slot: number, layer: number, opacity: number, layerSlot: string): ChunkMesh {
+    const n = quads.length
+    const pos = new Float32Array(n * 12)
+    const uv = new Float32Array(n * 8)
+    const col = new Uint8Array(n * 16)
+    const index = n * 4 > 65535 ? new Uint32Array(n * 6) : new Uint16Array(n * 6)
+    const animated: [number, number][] = []
+    quads.forEach((q, i) => {
+      const x0 = q.x
+      const x1 = q.x + q.w
+      const yTop = -q.y
+      const yBottom = -(q.y + q.h)
+      pos.set([x0, yBottom, 0, x1, yBottom, 0, x1, yTop, 0, x0, yTop, 0], i * 12)
+      const pic = atlas.pics[q.pic]!
+      if (pic.frames.length > 1 && pic.fps > 0) animated.push([i, q.pic])
+      this.writeUv(uv, i, atlas, q, frameOf(pic, this.time))
+      if (q.shade) {
+        const [top, bottom] = q.shade.map((v) => Math.max(0, Math.min(255, Math.round(255 * v))))
+        col.set([bottom!, bottom!, bottom!, 255, bottom!, bottom!, bottom!, 255, top!, top!, top!, 255, top!, top!, top!, 255], i * 16)
+      } else if (q.vary > 0) {
+        // Corners: bottom-left, bottom-right, top-right, top-left (cells grow down).
+        const corners: [number, number][] = [[q.x, q.y + q.h], [q.x + q.w, q.y + q.h], [q.x + q.w, q.y], [q.x, q.y]]
+        corners.forEach(([cx, cy], k) => {
+          const [r, g, b] = variationColor(q.vary, this.doc!.seed, cx, cy).map((v) => Math.max(0, Math.min(255, Math.round(255 * v))))
+          col.set([r!, g!, b!, 255], i * 16 + k * 4)
+        })
+      } else {
+        const l = Math.max(0, Math.min(255, Math.round(255 * Math.min(1, q.light))))
+        for (let k = 0; k < 4; k++) col.set([l, l, l, 255], i * 16 + k * 4)
+      }
+      const b = i * 4
+      index.set([b, b + 1, b + 2, b, b + 2, b + 3], i * 6)
+    })
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new BufferAttribute(pos, 3))
+    geometry.setAttribute('uv', new BufferAttribute(uv, 2))
+    geometry.setAttribute('color', new BufferAttribute(col, 4, true))
+    geometry.setIndex(new BufferAttribute(index, 1))
+    geometry.userData.quads = quads
+    geometry.computeBoundingBox()
+    geometry.computeBoundingSphere()
+    const tex = atlasTextures(atlas)
+    const mesh = new Mesh(geometry, tileMaterial(tex.map, opacity))
+    const above = slot === 1 || layerSlot === 'above'
+    mesh.renderOrder = (above ? TILE_ABOVE_ORDER : TILE_BELOW_ORDER) + layer
+    mesh.userData.sort2d = above ? 'above' : 'below'
+    // The Gameplay kit's sorter (scene sort2d 'feet') reads sortSlot.
+    mesh.userData.sortSlot = above ? 'above' : 'below'
+    mesh.userData.sortOrder = layer
+    mesh.userData.tileChunk = { map: tex.map, normalMap: tex.normalMap }
+    mesh.userData.entityId = this.object.userData.entityId
+    mesh.name = `tiles ${layer}${above ? ' above' : ''}`
+    this.object.add(mesh)
+    return { mesh, animated, atlas, frameKey: -1 }
+  }
+
+  private writeUv(uv: Float32Array, i: number, atlas: TileAtlas, q: Quad, slotIndex: number): void {
+    const s = atlas.slots[slotIndex]!
+    const W = atlas.width
+    const H = atlas.height
+    const u0 = (s.x + q.u0 * s.w) / W
+    const u1 = (s.x + q.u1 * s.w) / W
+    const vTop = (s.y + q.v0 * s.h) / H
+    const vBottom = (s.y + q.v1 * s.h) / H
+    // Corners: bottom-left, bottom-right, top-right, top-left (texture rows grow downwards).
+    uv.set([u0, vBottom, u1, vBottom, u1, vTop, u0, vTop], i * 8)
+  }
+
+  private animate(want: Set<ChunkKey> | null): void {
+    for (const [key, entries] of this.built) {
+      if (want && !want.has(key)) continue
+      for (const e of entries) for (const m of e.meshes) {
+        if (!m.animated.length) continue
+        const frameKey = Math.floor(this.time * 24)
+        if (frameKey === m.frameKey) continue
+        m.frameKey = frameKey
+        const attr = m.mesh.geometry.getAttribute('uv') as BufferAttribute
+        const arr = attr.array as Float32Array
+        const quads = m.mesh.geometry.userData.quads as Quad[]
+        let changed = false
+        for (const [i, picId] of m.animated) {
+          const pic = m.atlas.pics[picId]!
+          const before = arr[i * 8]!
+          const beforeV = arr[i * 8 + 1]!
+          this.writeUv(arr, i, m.atlas, quads[i]!, frameOf(pic, this.time))
+          if (arr[i * 8] !== before || arr[i * 8 + 1] !== beforeV) changed = true
+        }
+        if (changed) {
+          attr.needsUpdate = true
+          this.options.onChange?.()
+        }
+      }
+    }
+  }
+
+  /** Is anything animated in view (the editor redraws for it only then)? */
+  get animating(): boolean {
+    for (const entries of this.built.values()) for (const e of entries) for (const m of e.meshes) if (m.animated.length) return true
+    return false
+  }
+
+  /** Counts for stats: chunks built, meshes, quads. */
+  stats(): { chunks: number; meshes: number; quads: number } {
+    let meshes = 0
+    let quads = 0
+    for (const entries of this.built.values()) for (const e of entries) for (const m of e.meshes) {
+      meshes++
+      quads += (m.mesh.geometry.userData.quads as Quad[]).length
+    }
+    return { chunks: this.built.size, meshes, quads }
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.data?.listeners.delete(this.listener)
+    this.clear()
+    this.object.removeFromParent()
+  }
+}

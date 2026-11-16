@@ -130,6 +130,10 @@ export class CharacterAnimatorApi implements CharacterAnimator {
     if (typeof action !== 'string' || !action) throw new TypeError("animator.do(action) needs an action name: 'attack', 'roll', 'cast', 'interact' or one from the animator file.")
     return this.animator.do(action, { ...options, onEnd: options.onEnd ? owned(options.onEnd, 'animator onEnd') : undefined })
   }
+  hold(action: string, on: boolean, at?: number): void {
+    if (typeof action !== 'string' || !action) throw new TypeError("animator.hold(action, on) needs an action name, such as 'block'.")
+    this.animator.hold(action, !!on, at)
+  }
   hit(options?: { heavy?: boolean }): boolean {
     return this.animator.hit(options)
   }

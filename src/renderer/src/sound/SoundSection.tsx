@@ -7,6 +7,7 @@
  * making your own copy of a built-in.
  */
 import { useMemo } from 'react'
+import { HelpButton } from '@/learn/HelpButton'
 import { Volume2 } from 'lucide-react'
 import { isBuiltinSound, SOUND_GROUPS, SoundComponentSchema, type SoundComponent, type SoundGroup } from '@shared/sound/format'
 import { builtinSound } from '@shared/sound/library'
@@ -91,7 +92,7 @@ export function SoundSection({ ids }: { ids: readonly string[] }) {
   const changed = c.radius !== undefined || c.pitch !== 1 || !c.autoplay || c.fadeIn > 0 || !c.muffle || !!c.on || !!c.group
 
   return (
-    <Section title="Sound" icon={Volume2} storageKey="inspector.sound" actions={<PlayButton sound={c.sound} label="Listen" className="mr-1" />}>
+    <Section title="Sound" icon={Volume2} storageKey="inspector.sound" help={<HelpButton topic="place.sound" />} actions={<PlayButton sound={c.sound} label="Listen" className="mr-1" />}>
       <div className="pt-1 pb-1">
         <button
           type="button"

@@ -8,6 +8,7 @@
  * build right now) or ask the AI to create the behavior (no such behavior).
  */
 import { memo, useState } from 'react'
+import { HelpButton } from '@/learn/HelpButton'
 import type { ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, FileCode, MessageSquareText, RotateCcw, Trash, TriangleAlert, WandSparkles, Zap } from 'lucide-react'
 import { ENGINE_BEHAVIORS, isEngineSource } from '@shared/animator/rpc'
@@ -39,6 +40,9 @@ import {
   formatStoredValue,
   groupParams,
   humanizeBehaviorName,
+  isMoreGroup,
+  moreHeading,
+  paramShown,
   moveBehaviorPatch,
   removeBehaviorPatch,
   removeParamsPatch,
@@ -47,6 +51,7 @@ import {
 import type { Overrides } from './behavior-model'
 import { commitEntities, describeEntities, entityById, useEntitySlice } from './edit'
 import { ParamRow } from './ParamControl'
+import { LinksList } from './LinksList'
 import { ANIMATIONS_GROUP, AnimationChoices, CHARACTER_2D_BEHAVIORS, Character2DCardTop } from '@/characters2d/CharacterCard'
 
 /** `"Player" (id player)` for each entity, for requests to the agent. */
@@ -202,6 +207,7 @@ export const BehaviorCard = memo(function BehaviorCard({
       title={title}
       icon={<Zap size={14} strokeWidth={ICON_STROKE} className="text-accent-hover" aria-hidden />}
       storageKey={`inspector.behavior.${name}`}
+      help={<HelpButton topic="place.behavior" />}
       actions={
         <>
           {changedCount > 0 ? (
@@ -325,15 +331,23 @@ function ReadyBody({
   overridesList: readonly (Overrides | undefined)[]
   unused: string[]
 }) {
-  const groups = groupParams(info.params)
   const primary = overridesList[overridesList.length - 1]
+  // Settings that don't apply now (their `when`) are hidden; groups named "More: …" go inside the one More.
+  const groups = groupParams(info.params)
+    .map((g) => ({ ...g, keys: g.keys.filter((k) => paramShown(info.params[k]!, info.params, primary)) }))
+    .filter((g) => g.keys.length > 0)
+  const moreGroups = groups.filter((g) => isMoreGroup(g.title))
+  const moreCount = moreGroups.reduce((n, g) => n + g.keys.length, 0)
+  const firstMore = groups.findIndex((g) => isMoreGroup(g.title))
+  const shown = groups.filter((g, i) => !isMoreGroup(g.title) || i === firstMore)
+  const row = (key: string) => <ParamRow key={key} ids={ids} behavior={name} behaviorTitle={title} paramKey={key} spec={info.params[key]!} overridesList={overridesList} />
   return (
     <>
       {info.description ? <p className="pb-1 text-xs text-fg-subtle">{info.description}</p> : null}
       {groups.length === 0 ? <p className="text-xs text-fg-faint">This behavior has no settings to tune.</p> : null}
       {/* The engine's 2D characters: how they move, their art, which animation plays when (characters2d). */}
       {(CHARACTER_2D_BEHAVIORS as readonly string[]).includes(name) && info.source.startsWith('engine:') ? <Character2DCardTop name={name} ids={ids} /> : null}
-      {[...groups].sort((a, b) => Number(a.title === ANIMATIONS_GROUP) - Number(b.title === ANIMATIONS_GROUP)).map((group) => {
+      {[...shown].sort((a, b) => Number(a.title === ANIMATIONS_GROUP) - Number(b.title === ANIMATIONS_GROUP)).map((group) => {
         if (group.title === ANIMATIONS_GROUP && (CHARACTER_2D_BEHAVIORS as readonly string[]).includes(name))
           return <AnimationChoices key="animations" name={name} ids={ids} info={info} keys={group.keys} overridesList={overridesList} />
         const rows = group.keys.map((key) => (
@@ -347,11 +361,20 @@ function ReadyBody({
             overridesList={overridesList}
           />
         ))
-        if (group.title === 'More')
+        if (isMoreGroup(group.title))
           return (
-            // A group the code names "More": the app's one disclosure, remembered per behavior.
-            <More key="more-settings" id={`behavior.${name}`} count={group.keys.length}>
-              {rows}
+            // Groups the code names "More" (and "More: Fighting"...): the app's one disclosure, remembered per behavior.
+            <More key="more-settings" id={`behavior.${name}`} count={moreCount}>
+              {[...moreGroups].sort((a, b) => Number(a.title !== 'More') - Number(b.title !== 'More')).map((g) =>
+                g.title === 'More' ? (
+                  g.keys.map(row)
+                ) : (
+                  <div key={g.title} role="group" aria-label={moreHeading(g.title) ?? undefined} className="flex flex-col gap-1 pt-1">
+                    <GroupHeading>{moreHeading(g.title)}</GroupHeading>
+                    {g.keys.map(row)}
+                  </div>
+                ),
+              )}
             </More>
           )
         return (
@@ -361,6 +384,7 @@ function ReadyBody({
           </div>
         )
       })}
+      <LinksList ids={ids} info={info} />
       <UnusedValues ids={ids} name={name} keys={unused} overrides={primary} />
     </>
   )

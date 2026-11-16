@@ -31,6 +31,12 @@ let quitting = false
 
 // Dev automation (screenshots) can run several instances side by side.
 if (DEV_SEAMS && !app.isPackaged && process.env.FOLIAGE_USER_DATA) app.setPath('userData', process.env.FOLIAGE_USER_DATA)
+// Quiet capture runs live off-screen: Chromium must not treat the window as hidden (frames, workers, uploads keep going).
+if (DEV_SEAMS && !app.isPackaged && process.env.FOLIAGE_SHOT_QUIET === '1') {
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+  app.commandLine.appendSwitch('disable-renderer-backgrounding')
+}
 
 app.setName(APP_NAME)
 // Settings saved under the product's old name are copied over on the first start (automation: only from FOLIAGE_LEGACY_USER_DATA).
@@ -77,7 +83,17 @@ function createMainWindow(): BrowserWindow {
     },
   })
 
-  window.once('ready-to-show', () => window.show())
+  window.once('ready-to-show', () => {
+    // Automated capture runs (scripts/shot.mjs, FOLIAGE_SHOT_QUIET=1): never take the user's focus or screen:
+    // shown without activating, far off-screen, and kept drawing at full speed there.
+    if (DEV_SEAMS && process.env.FOLIAGE_SHOT && process.env.FOLIAGE_SHOT_QUIET === '1') {
+      window.webContents.setBackgroundThrottling(false)
+      window.setPosition(-32000, -32000)
+      window.showInactive()
+      return
+    }
+    window.show()
+  })
 
   // Closing waits for the renderer to write unsaved scene edits to disk.
   let closing = false

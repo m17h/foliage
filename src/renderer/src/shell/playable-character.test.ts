@@ -15,14 +15,18 @@ describe('playable character', () => {
     const r = addPlayableCharacter(empty())
     const player = r.doc.entities.find((e) => e.id === r.player)!
     expect(player.name).toBe('Player')
-    expect(player.components.behaviors).toEqual({ ThirdPersonCharacter: {} })
+    expect(player.components.behaviors).toEqual({ ThirdPersonCharacter: {}, Health: { max: 5 } })
     expect(player.components.body?.kind).toBe('kinematic')
     expect(player.components.collider).toBeTruthy()
     expect(player.components.tags).toEqual(['player'])
+    // The built-in hero, standing on the ground (no capsule mesh).
+    expect(player.components.model?.file).toBe('builtin:hero')
+    expect(player.components.model?.anchor).toBe('bottom')
+    expect(player.components.mesh).toBeUndefined()
     expect(r.ground).not.toBeNull()
     expect(r.doc.entities.find((e) => e.id === r.ground)!.components.collider).toBeTruthy()
     expect(r.cameraAdded).toBe(false)
-    expect(r.doc.entities.find((e) => e.id === r.camera)!.components.behaviors).toEqual({ ThirdPersonCamera: {} })
+    expect(r.doc.entities.find((e) => e.id === r.camera)!.components.behaviors).toEqual({ ThirdPersonCamera: {}, Hud: { health: 'bar', counters: '' } })
     // Valid scene: survives a round trip through the schema.
     expect(SceneDocSchema.safeParse(r.doc).success).toBe(true)
   })
@@ -43,7 +47,7 @@ describe('playable character', () => {
     doc = addEntity(doc, { ...land, name: 'Hills', components: { ...land.components, terrain: { file: 'terrains/hills.terrain.json', collider: true, castShadow: true, receiveShadow: true } } })
     const r = addPlayableCharacter(doc, { standAt: [12, 30, -6] })
     expect(r.ground).toBeNull()
-    expect(r.doc.entities.find((e) => e.id === r.player)!.transform.position).toEqual([12, 31, -6])
+    expect(r.doc.entities.find((e) => e.id === r.player)!.transform.position).toEqual([12, 30, -6])
     // The camera is lifted out of the hill, behind and above the character.
     expect(r.doc.entities.find((e) => e.id === r.camera)!.transform.position).toEqual([12, 33, 2])
     expect(SceneDocSchema.safeParse(r.doc).success).toBe(true)

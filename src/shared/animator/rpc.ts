@@ -8,14 +8,16 @@ export type CharacterKind = (typeof CHARACTER_KINDS)[number]
 export const KIND_BEHAVIOR: Record<Exclude<CharacterKind, 'none' | 'platformer' | 'top-down'>, string> = {
   'third-person': 'ThirdPersonCharacter',
   'first-person': 'FirstPersonCharacter',
-  npc: 'Wanderer',
+  // The gameplay kit's enemy (guard, patrol or wander, then chase and fight; Health added with it). Wanderer still works by hand.
+  npc: 'Enemy',
 }
 
 /** Engine behavior of each kind of 2D character (a sprite). */
 export const KIND_BEHAVIOR_2D: Record<'platformer' | 'top-down' | 'npc', string> = {
   platformer: 'PlatformerCharacter',
   'top-down': 'TopDownCharacter',
-  npc: 'Patroller',
+  // The gameplay kit's enemy brain (guard, patrol, wander, chase, attack); Patroller still works when attached by hand.
+  npc: 'Enemy',
 }
 
 export interface CharacterSetupParams {
@@ -60,7 +62,7 @@ export interface CharacterRpcMethods {
 }
 
 /** Behaviors that come with the engine (src/runtime/builtin). A project file with the same name replaces one. */
-export const ENGINE_BEHAVIORS = ['ThirdPersonCharacter', 'ThirdPersonCamera', 'FirstPersonCharacter', 'Wanderer', 'Spawner', 'PlatformerCharacter', 'TopDownCharacter', 'FollowCamera2D', 'Patroller', 'OneWayPlatform', 'MovingPlatform', 'Ladder'] as const
+export const ENGINE_BEHAVIORS = ['ThirdPersonCharacter', 'ThirdPersonCamera', 'FirstPersonCharacter', 'Wanderer', 'Spawner', 'PlatformerCharacter', 'TopDownCharacter', 'FollowCamera2D', 'Patroller', 'OneWayPlatform', 'MovingPlatform', 'Ladder', 'Health', 'Enemy', 'Companion', 'Projectile', 'Hazard', 'Pickup', 'Door', 'Switch', 'Chest', 'Breakable', 'Checkpoint', 'TriggerArea', 'Talk', 'Sign', 'Teleport', 'CameraZone', 'Timer', 'DayNightClock', 'Hud'] as const
 
 /** Registry source of engine behaviors ("engine:ThirdPersonCharacter.ts"). */
 export const isEngineSource = (source: string | undefined): boolean => !!source && source.startsWith('engine:')

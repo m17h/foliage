@@ -37,6 +37,7 @@ import { rigHandlers, rigSchemas } from './rig-handlers'
 import { modelHandlers, modelSchemas } from './model-handlers'
 import { bakeHandlers, bakeSchemas } from './bake-handlers'
 import { terrainHandlers, terrainSchemas } from './terrain-handlers'
+import { tilemapHandlers, tilemapSchemas } from './tilemap-handlers'
 import { effectHandlers, effectSchemas } from '@/effects/effect-handlers'
 import { soundHandlers, soundSchemas } from '@/sound/sound-handlers'
 import { characterHandlers, characterSchemas } from './character-handlers'
@@ -44,6 +45,8 @@ import { slidersHandlers, slidersSchemas } from '@/sliders/handlers'
 import { worldHandlers, worldSchemas } from '@/world/rpc-handlers'
 import { surfaceHandlers, surfaceSchemas } from './surface-handlers'
 import { editorHandlers, editorSchemas } from './editor-handlers'
+import { splatMakeHandlers, splatMakeSchemas } from '@/splats/make/rpc-handlers'
+import { splatWorldHandlers, splatWorldSchemas } from '@/splats/world/rpc-handlers'
 import { applyMood2d, mood2dById } from '@shared/layers2d/moods'
 import { sceneLayers, setEntitiesLayer } from '@shared/layers2d/ops'
 import { light2dPreset } from '@/layers2d/placement'
@@ -96,6 +99,63 @@ function validated(entity: Entity): Entity {
   return parsed.data
 }
 
+/** The entity a create call makes (validated), without committing it. */
+function buildEntity(doc: SceneDoc, params: EngineRpcMethods['scene.createEntity']['params']): Entity {
+  if (!ENTITY_PRESETS.includes(params.preset)) {
+    throw new Error(`Unknown preset "${params.preset}". Use one of: ${ENTITY_PRESETS.join(', ')}.`)
+  }
+  const parent = params.parent ?? null
+  if (parent !== null) requireEntity(doc, parent)
+
+  if (params.id !== undefined && findEntity(doc, params.id)) throw new Error(`The id "${params.id}" is taken: pick another or leave it out.`)
+  const base = createEntity(params.preset, { parent, ...(params.id ? { id: params.id } : {}) })
+  const components: Record<string, unknown> = { ...base.components }
+  // 2D scenes with layers: a soft pool a few units wide, in the scene's light units (as the Add menu makes).
+  if (doc.mode === '2d' && doc.layers && (params.preset === 'point-light' || params.preset === 'spot-light')) components.light = light2dPreset(params.preset)
+  for (const [key, value] of Object.entries(params.components ?? {})) {
+    if (value === null) delete components[key]
+    else {
+      const current = components[key]
+      const merged =
+        current && typeof current === 'object' && value && typeof value === 'object'
+          ? { ...current, ...value }
+          : value
+      Object.defineProperty(components, key, { value: merged, enumerable: true, configurable: true, writable: true })
+    }
+  }
+  const entity = validated({
+    ...base,
+    name: params.name?.trim() || base.name,
+    transform: { ...base.transform, ...params.transform },
+    components,
+  })
+  if (params.layer !== undefined) requireLayer(doc, params.layer)
+  return entity
+}
+
+/** The scene after an update call (the same doc when nothing changes), without committing it. */
+function applyUpdate(doc: SceneDoc, { id, patch, parent }: EngineRpcMethods['scene.updateEntity']['params']): SceneDoc {
+  const current = requireEntity(doc, id)
+  if (parent !== undefined && parent !== null) requireEntity(doc, parent)
+  const { layer, ...rest } = patch ?? {}
+  if (layer) requireLayer(doc, layer)
+  let next = updateEntity(doc, id, rest)
+  // 2D layer: an id moves it there; null makes it inherit its parent's (or the default) layer.
+  if (layer) next = setEntitiesLayer(next, [id], layer)
+  else if (layer === null && current.layer) next = { ...next, entities: next.entities.map((e) => (e.id === id ? (({ layer: _drop, ...keep }) => keep)(e) : e)) }
+  if (parent !== undefined && parent !== current.parent) {
+    // A part of a copy of a reusable object keeps the original's structure (world/structure.ts).
+    const problem = partMoveProblem(doc, id)
+    if (problem) throw new Error(problem)
+    const moved = reparentEntity(next, id, parent)
+    if (moved === next) throw new Error('That parent would create a cycle in the hierarchy.')
+    next = moved
+  }
+  if (next === doc) return doc
+  const entity = validated(requireEntity(next, id))
+  return { ...next, entities: next.entities.map((e) => (e.id === id ? entity : e)) }
+}
+
 const handlers: Handlers = {
   'scene.describe'() {
     const state = sceneStore.getState()
@@ -124,68 +184,41 @@ const handlers: Handlers = {
 
   'scene.createEntity'(params) {
     const doc = requireDoc()
-    if (!ENTITY_PRESETS.includes(params.preset)) {
-      throw new Error(`Unknown preset "${params.preset}". Use one of: ${ENTITY_PRESETS.join(', ')}.`)
-    }
-    const parent = params.parent ?? null
-    if (parent !== null) requireEntity(doc, parent)
-
-    const base = createEntity(params.preset, { parent })
-    const components: Record<string, unknown> = { ...base.components }
-    // 2D scenes with layers: a soft pool a few units wide, in the scene's light units (as the Add menu makes).
-    if (doc.mode === '2d' && doc.layers && (params.preset === 'point-light' || params.preset === 'spot-light')) components.light = light2dPreset(params.preset)
-    for (const [key, value] of Object.entries(params.components ?? {})) {
-      if (value === null) delete components[key]
-      else {
-        const current = components[key]
-        const merged =
-          current && typeof current === 'object' && value && typeof value === 'object'
-            ? { ...current, ...value }
-            : value
-        Object.defineProperty(components, key, { value: merged, enumerable: true, configurable: true, writable: true })
-      }
-    }
-    const entity = validated({
-      ...base,
-      name: params.name?.trim() || base.name,
-      transform: { ...base.transform, ...params.transform },
-      components,
-    })
-
-    if (params.layer !== undefined) requireLayer(doc, params.layer)
+    const entity = buildEntity(doc, params)
     const store = sceneStore.getState()
     store.commit(`Agent: create ${entity.name}`, (d) => (params.layer ? setEntitiesLayer(addEntity(d, entity), [entity.id], params.layer) : addEntity(d, entity)))
     if (params.select !== false) store.select(entity.id)
     return { entity: requireEntity(requireDoc(), entity.id) }
   },
 
-  'scene.updateEntity'({ id, patch, parent }) {
+  'scene.batch'({ create = [], update = [] }) {
     const doc = requireDoc()
-    const current = requireEntity(doc, id)
-    if (parent !== undefined && parent !== null) {
-      requireEntity(doc, parent)
+    if (!create.length && !update.length) throw new Error('Nothing to do: give entities to create or updates.')
+    let next = doc
+    const created: { id: string; name: string }[] = []
+    for (const [i, params] of create.entries()) {
+      try {
+        // Parents may be entities created earlier in the same call.
+        const entity = buildEntity(next, params)
+        next = params.layer ? setEntitiesLayer(addEntity(next, entity), [entity.id], params.layer) : addEntity(next, entity)
+        created.push({ id: entity.id, name: entity.name })
+      } catch (error) { throw new Error(`entities[${i}]: ${error instanceof Error ? error.message : String(error)} (nothing was changed)`) }
     }
+    for (const [i, params] of update.entries()) {
+      try { next = applyUpdate(next, params) } catch (error) { throw new Error(`updates[${i}] (${params.id}): ${error instanceof Error ? error.message : String(error)} (nothing was changed)`) }
+    }
+    const label = create.length && update.length ? `Agent: create ${create.length} and edit ${update.length} objects` : create.length ? (create.length === 1 ? `Agent: create ${created[0]!.name}` : `Agent: create ${create.length} objects`) : `Agent: edit ${update.length} objects`
+    if (next !== doc) sceneStore.getState().commit(label, () => next)
+    return { created, updated: update.map((u) => u.id) }
+  },
 
-    const { layer, ...rest } = patch ?? {}
-    if (layer) requireLayer(doc, layer)
-    let next = updateEntity(doc, id, rest)
-    // 2D layer: an id moves it there; null makes it inherit its parent's (or the default) layer.
-    if (layer) next = setEntitiesLayer(next, [id], layer)
-    else if (layer === null && current.layer) next = { ...next, entities: next.entities.map((e) => (e.id === id ? (({ layer: _drop, ...keep }) => keep)(e) : e)) }
-    if (parent !== undefined && parent !== current.parent) {
-      // A part of a copy of a reusable object keeps the original's structure (world/structure.ts).
-      const problem = partMoveProblem(doc, id)
-      if (problem) throw new Error(problem)
-      const moved = reparentEntity(next, id, parent)
-      if (moved === next) throw new Error('That parent would create a cycle in the hierarchy.')
-      next = moved
-    }
+  'scene.updateEntity'(params) {
+    const doc = requireDoc()
+    const current = requireEntity(doc, params.id)
+    const next = applyUpdate(doc, params)
     if (next === doc) return { entity: current }
-    const entity = validated(requireEntity(next, id))
-    next = { ...next, entities: next.entities.map((e) => e.id === id ? entity : e) }
-
     sceneStore.getState().commit(`Agent: edit ${current.name}`, () => next)
-    return { entity: requireEntity(requireDoc(), id) }
+    return { entity: requireEntity(requireDoc(), params.id) }
   },
 
   'scene.deleteEntities'({ ids }) {
@@ -245,6 +278,7 @@ const handlers: Handlers = {
   ...modelHandlers,
   ...bakeHandlers,
   ...terrainHandlers,
+  ...tilemapHandlers,
   ...effectHandlers,
   ...soundHandlers,
   ...characterHandlers,
@@ -252,6 +286,8 @@ const handlers: Handlers = {
   ...worldHandlers,
   ...surfaceHandlers,
   ...editorHandlers,
+  ...splatMakeHandlers,
+  ...splatWorldHandlers,
 }
 
 const axis = z.number().finite().min(-1).max(1)
@@ -283,17 +319,20 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
     const transform = z.strictObject({
       position: Vec3Schema.optional(), rotation: Vec3Schema.optional(), scale: Vec3Schema.optional(),
     }).optional()
+    const createParams = z.strictObject({
+      preset: z.enum(ENTITY_PRESETS), id: z.string().min(1).max(100).optional(), name: z.string().optional(), parent: id.nullable().optional(),
+      transform, components, select: z.boolean().optional(), layer: z.string().min(1).optional(),
+    })
+    const updateParams = z.strictObject({
+      id, parent: id.nullable().optional(),
+      patch: z.strictObject({ name: z.string().optional(), enabled: z.boolean().optional(), transform, components, layer: z.string().min(1).nullable().optional() }),
+    })
     const schemas = {
       'scene.describe': z.strictObject({}),
       'scene.getEntities': z.strictObject({ ids }),
-      'scene.createEntity': z.strictObject({
-        preset: z.enum(ENTITY_PRESETS), name: z.string().optional(), parent: id.nullable().optional(),
-        transform, components, select: z.boolean().optional(), layer: z.string().min(1).optional(),
-      }),
-      'scene.updateEntity': z.strictObject({
-        id, parent: id.nullable().optional(),
-        patch: z.strictObject({ name: z.string().optional(), enabled: z.boolean().optional(), transform, components, layer: z.string().min(1).nullable().optional() }),
-      }),
+      'scene.createEntity': createParams,
+      'scene.updateEntity': updateParams,
+      'scene.batch': z.strictObject({ create: z.array(createParams).max(500).optional(), update: z.array(updateParams).max(1000).optional() }),
       'scene.deleteEntities': z.strictObject({ ids }),
       'scene.setEnvironment': z.strictObject({ environment: z.strictObject({
         background: EnvironmentSchema.shape.background.removeDefault().optional(),
@@ -331,6 +370,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       ...modelSchemas,
       ...bakeSchemas,
       ...terrainSchemas,
+      ...tilemapSchemas,
       ...effectSchemas,
       ...soundSchemas,
       ...characterSchemas,
@@ -338,6 +378,8 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       ...worldSchemas,
       ...surfaceSchemas,
       ...editorSchemas,
+      ...splatMakeSchemas,
+      ...splatWorldSchemas,
     } satisfies Record<RendererEngineRpcMethod, z.ZodType>
     if (!Object.hasOwn(schemas, request.method)) throw new Error(`Unknown engine method "${request.method}".`)
     const method = request.method as RendererEngineRpcMethod

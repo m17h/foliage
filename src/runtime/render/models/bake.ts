@@ -69,6 +69,8 @@ import { createEnvironment, ENVIRONMENT_INTENSITY } from '../look'
 import { bakeCamera, type BakeCameraSetup, type BakeView } from './bake-camera'
 import { modelFit, type ModelFit } from './fit'
 import { sanitizeName } from './gltf-info'
+import { CloakChain } from './cloak'
+import { HeldBlade } from './grip'
 import type { ModelTemplate } from './template'
 
 export type BakePass = 'ids' | 'normalDepth' | 'lightRest' | 'albedo' | 'lit'
@@ -246,6 +248,10 @@ interface Prepared {
   parts: string[]
   /** Rest transforms of every node, kept once a `pose` hook moved them (restored before the next bake). */
   rest?: { object: Object3D; values: number[] }[]
+  /** A cloak hanging toward the ground in every pose (models with `cloak_01`... bones). */
+  cloak?: CloakChain | null
+  /** The built-in hero's sword kept pointing down in clips for empty hands. */
+  grip?: HeldBlade | null
 }
 
 const _v = new Vector3()
@@ -555,7 +561,12 @@ export class ModelBaker {
       return 0
     }
     const name = request.clip ?? ''
-    if (!name) return 0
+    if (p.cloak === undefined) p.cloak = CloakChain.attach(p.instance)
+    if (p.grip === undefined) p.grip = p.template.bladeBone ? HeldBlade.attach(p.instance, p.template.bladeBone) : null
+    if (!name) {
+      p.cloak?.settle()
+      return 0
+    }
     const clip = p.template.clip(name, request.inPlace ?? true)
     if (!clip) throw new Error(`The model has no animation "${name}" (it has: ${p.template.clipInfo.slice(0, 40).map((c) => c.name).join(', ') || 'none'}${p.template.clipInfo.length > 40 ? ', ...' : ''}).`)
     const action = mixer.clipAction(clip)
@@ -566,6 +577,8 @@ export class ModelBaker {
     const time = Math.min(clip.duration, Math.max(0, request.time ?? 0))
     action.time = time
     mixer.update(0)
+    p.grip?.settle(HeldBlade.holds(name))
+    p.cloak?.settle()
     return time
   }
 

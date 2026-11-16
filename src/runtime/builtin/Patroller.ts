@@ -20,6 +20,7 @@ const ANIMS = 'Which animation plays when'
 export default defineBehavior({
   name: 'Patroller',
   description: 'Walks back and forth, turning at walls and ledges; can chase the player and hurt them on touch.',
+  category: 'Enemies',
   needs: { body: { kind: 'kinematic' }, collider: {} },
   params: {
     mode: { type: 'select', default: 'patrol', options: [{ value: 'patrol', label: 'Patrol' }, { value: 'chase', label: 'Patrol and chase' }], label: 'Does', description: 'Walks back and forth, or also chases the player it sees.' },

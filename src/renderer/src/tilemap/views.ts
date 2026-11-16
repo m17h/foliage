@@ -1,0 +1,147 @@
+/**
+ * The editor viewport's tilemaps: one `TilemapView` (the same drawing code
+ * as the game) per entity with a `tilemap` component, fed from the tilemap
+ * store, so painting and AI edits show as they happen.
+ */
+import type { Camera, Group } from 'three'
+import type { TilemapComponent, TilemapDoc } from '@shared/tilemap/format'
+import type { TilemapData } from '@shared/tilemap/data'
+import { TilemapView } from '@runtime/tilemap/view'
+import { TERRAIN_PART } from '@/terrain/terrain-views'
+import { projectFileUrl } from '@/lib/project-files'
+
+/** Project files as bytes (outside tilesets). */
+export async function readProjectBytes(path: string): Promise<Uint8Array | null> {
+  try {
+    const r = await fetch(projectFileUrl(path), { cache: 'no-store' })
+    return r.ok ? new Uint8Array(await r.arrayBuffer()) : null
+  } catch {
+    return null
+  }
+}
+
+export interface OpenTilemapLike {
+  path: string
+  doc: TilemapDoc
+  data: TilemapData
+}
+
+export interface TilemapSource {
+  open(path: string): Promise<OpenTilemapLike | null>
+  get(path: string): OpenTilemapLike | null
+  subscribe(fn: () => void): () => void
+}
+
+interface Entry {
+  view: TilemapView
+  file: string
+  map: OpenTilemapLike | null
+  doc: TilemapDoc | null
+  /** What the view was last given (the description changes in place, so compare a copy). */
+  sig: string
+}
+
+export class EditorTilemaps {
+  private readonly entries = new Map<string, Entry>()
+  private readonly unsubscribe: () => void
+  private readonly timer: ReturnType<typeof setInterval>
+  private readonly started = performance.now()
+
+  constructor(private readonly options: { onChange(): void; source: TilemapSource | null }) {
+    this.unsubscribe = options.source?.subscribe(() => this.refresh()) ?? (() => {})
+    // Water, torches and grass keep moving in the editor (a few redraws a second, only while some are in view).
+    this.timer = setInterval(() => {
+      for (const e of this.entries.values()) if (e.view.animating && e.view.object.parent?.visible !== false) {
+        this.options.onChange()
+        return
+      }
+    }, 125)
+  }
+
+  apply(id: string, group: Group, component: TilemapComponent | undefined): void {
+    const entry = this.entries.get(id)
+    const source = this.options.source
+    if (!component?.file || !source) {
+      if (entry) this.remove(id)
+      return
+    }
+    if (entry && entry.file === component.file) return
+    if (entry) this.remove(id)
+    const view = new TilemapView({ onChange: () => this.options.onChange(), read: readProjectBytes })
+    view.object.userData.entityId = id
+    // Like terrains: never outlined as a whole, never grabbed by a box selection.
+    view.object.userData[TERRAIN_PART] = true
+    group.add(view.object)
+    const next: Entry = { view, file: component.file, map: null, doc: null, sig: '' }
+    this.entries.set(id, next)
+    void source.open(component.file).then((map) => {
+      if (this.entries.get(id) !== next || !map) return
+      this.show(next, map)
+    })
+  }
+
+  private show(entry: Entry, map: OpenTilemapLike): void {
+    entry.map = map
+    entry.doc = map.doc
+    entry.sig = docSignature(map.doc)
+    entry.view.setMap(map.doc, map.data)
+    this.options.onChange()
+  }
+
+  private refresh(): void {
+    const source = this.options.source
+    if (!source) return
+    for (const entry of this.entries.values()) {
+      const map = source.get(entry.file)
+      if (!map) {
+        if (entry.map) {
+          entry.map = null
+          void source.open(entry.file).then((m) => m && this.show(entry, m))
+        }
+        continue
+      }
+      // A new map object, or its description changed (terrains added, layers shown or hidden).
+      if (map !== entry.map || map.doc !== entry.doc || docSignature(map.doc) !== entry.sig) this.show(entry, map)
+    }
+  }
+
+  view(id: string): TilemapView | null {
+    return this.entries.get(id)?.view ?? null
+  }
+
+  file(id: string): string | null {
+    return this.entries.get(id)?.file ?? null
+  }
+
+  ids(): string[] {
+    return [...this.entries.keys()]
+  }
+
+  get size(): number {
+    return this.entries.size
+  }
+
+  remove(id: string): void {
+    const entry = this.entries.get(id)
+    if (!entry) return
+    entry.view.dispose()
+    this.entries.delete(id)
+  }
+
+  prepare(camera: Camera): void {
+    const time = (performance.now() - this.started) / 1000
+    for (const e of this.entries.values()) if (e.view.object.parent?.visible !== false) e.view.prepare(camera, time)
+  }
+
+  dispose(): void {
+    clearInterval(this.timer)
+    this.unsubscribe()
+    for (const e of this.entries.values()) e.view.dispose()
+    this.entries.clear()
+  }
+}
+
+/** The parts of a description that change how chunks draw. */
+function docSignature(doc: TilemapDoc): string {
+  return `${JSON.stringify(doc.layers)}|${JSON.stringify(doc.terrains)}|${JSON.stringify(doc.tiles ?? null)}|${doc.look}|${doc.seed}`
+}

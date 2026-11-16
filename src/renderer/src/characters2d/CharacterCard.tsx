@@ -10,7 +10,8 @@
  *     by name), the first few shown, the rest under More.
  */
 import { memo, useMemo, useState } from 'react'
-import { Brush, ImagePlus, PersonStanding, Sparkles } from 'lucide-react'
+import { Brush, ImagePlus, PersonStanding, Sparkles, UserRoundPlus } from 'lucide-react'
+import { startFlow } from '@/learn/flows/store'
 import type { BehaviorInfo } from '@shared/behavior'
 import { clipForFacing, NONE_CHOICE, planAnimations, SITUATION_LABELS, type Situation2D } from '@shared/character2d/animations'
 import { builtinSpriteName, isBuiltinSprite } from '@shared/character2d/placeholder'
@@ -39,7 +40,7 @@ import { characterKindOf, setCharacterKind } from './actions'
 import { drawOverBuiltin, startLayeredCharacter, swapArt } from './art'
 
 /** Behaviors whose cards get these parts. */
-export const CHARACTER_2D_BEHAVIORS = ['PlatformerCharacter', 'TopDownCharacter', 'Patroller'] as const
+export const CHARACTER_2D_BEHAVIORS = ['PlatformerCharacter', 'TopDownCharacter', 'Patroller', 'Enemy', 'Companion'] as const
 export const ANIMATIONS_GROUP = 'Which animation plays when'
 
 /** Situation of each "play…" parameter. */
@@ -56,9 +57,12 @@ const PARAM_SITUATION: Record<string, Situation2D> = {
   playHurt: 'hurt',
   playInteract: 'interact',
   playDie: 'die',
+  playAttack: 'attack',
+  playShoot: 'shoot',
+  playBlock: 'block',
 }
 /** Shown before More: what everyone sees the character do. */
-const FIRST: readonly string[] = ['playIdle', 'playWalk', 'playRun', 'playJump', 'playFall']
+const FIRST: readonly string[] = ['playIdle', 'playWalk', 'playRun', 'playJump', 'playFall', 'playAttack']
 
 const AUTO = '\u0000auto'
 
@@ -113,6 +117,9 @@ function ArtRow({ ids, image }: { ids: readonly string[]; image: string }) {
             </DropdownMenuItem>
             <DropdownMenuItem icon={Brush} onSelect={() => void drawOverBuiltin(ids, image)}>
               Redraw this one in Pixel Studio
+            </DropdownMenuItem>
+            <DropdownMenuItem icon={UserRoundPlus} onSelect={() => startFlow('pixel-from-3d', { characterIds: [...ids] })}>
+              Bake it from a 3D model…
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

@@ -12,6 +12,7 @@ import { defineBehavior } from 'engine'
 export default defineBehavior({
   name: 'Ladder',
   description: 'Characters climb it with up and down; jump lets go. It never blocks anyone.',
+  category: 'Things',
   needs: { collider: { trigger: true } },
   params: {},
   setup() {

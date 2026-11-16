@@ -11,6 +11,7 @@
  *   animator.crouching / swimming
  *   animator.jump()                 the character took off (plays the jump from its push-off)
  *   animator.do('attack')           an action: attack (variants in turn), roll, cast, interact, your own
+ *   animator.hold('block', on)      an action held at its pose while on (a raised guard), finished when released
  *   animator.hit() / hit({ heavy }) a flinch that keeps the legs going, or a full-body hit
  *   animator.die() / revive()
  *
@@ -297,6 +298,21 @@ export class CharacterAnimator {
     if (def.clips.length > 1 && name === this.lastAction && (this.action ? this.actionName === name : this.clock - this.lastActionEnded < 0.45)) index = (this.actionIndex + 1) % def.clips.length
     this.start(name, def, index, options)
     return true
+  }
+
+  /**
+   * Holds an action at its pose while `on` (a raised guard: "block"): starts it,
+   * stops it `at` of the way through, and lets it play out when released.
+   * Does nothing when the character has no such action.
+   */
+  hold(name: string, on: boolean, at = 0.35): void {
+    const layer = this.actionLayer
+    if (!on) {
+      if (this.actionName === name && layer.speed === 0) layer.speed = this.action?.speed || 1
+      return
+    }
+    if (this.actionName !== name && !this.do(name)) return
+    if (this.actionName === name && layer.speed !== 0 && layer.time >= layer.duration * at) layer.speed = 0
   }
 
   private start(name: string, def: ActionDef, index: number, options: ActionOptions): void {

@@ -16,17 +16,20 @@ import { customizeBehavior } from '@/panels/animator/customize'
 import { fileVersion, readSheet } from '@/panels/sprites/sprite-assets'
 import { sceneStore } from '@/store/scene'
 import { fitColliderToArt } from './art'
-import { kindForGravity, switchCharacterKind } from './playable'
+import { tilemapPlayerStart } from '@/tilemap/actions'
+import { kindForGravity, playerStartFor, switchCharacterKind } from './playable'
 
 /** The situations each 2D behavior animates (its play… settings). */
 export const BEHAVIOR_SITUATIONS: Record<string, readonly Situation2D[]> = {
-  PlatformerCharacter: ['idle', 'walk', 'run', 'jump', 'fall', 'land', 'climb', 'wallSlide', 'dash', 'hurt'],
-  TopDownCharacter: ['idle', 'walk', 'run', 'interact', 'hurt'],
+  PlatformerCharacter: ['idle', 'walk', 'run', 'jump', 'fall', 'land', 'climb', 'wallSlide', 'dash', 'hurt', 'attack', 'shoot', 'block'],
+  TopDownCharacter: ['idle', 'walk', 'run', 'attack', 'shoot', 'block', 'dash', 'interact', 'hurt', 'die'],
   Patroller: ['idle', 'walk', 'run', 'hurt', 'die'],
+  Enemy: ['idle', 'walk', 'run', 'attack', 'shoot', 'hurt', 'die'],
+  Companion: ['idle', 'walk', 'run'],
 }
 
 /** Words the AI may use for a situation (the 3D animator's names included). */
-const ALIASES: Record<string, Situation2D> = { hit: 'hurt', death: 'die', sprint: 'run', wall: 'wallSlide', wallslide: 'wallSlide', roll: 'dash', attack: 'interact', use: 'interact' }
+const ALIASES: Record<string, Situation2D> = { hit: 'hurt', death: 'die', sprint: 'run', wall: 'wallSlide', wallslide: 'wallSlide', roll: 'dash', dodge: 'dash', slash: 'attack', swing: 'attack', cast: 'shoot', fire: 'shoot', guard: 'block', use: 'interact' }
 
 export const playParam = (s: Situation2D) => `play${s.charAt(0).toUpperCase()}${s.slice(1)}`
 
@@ -79,6 +82,11 @@ export async function setUpCharacter2D(p: CharacterSetupParams, entity: Entity):
     const player = kind !== 'npc'
     const camera = player && p.camera !== false ? doc.entities.find((e) => e.components.camera && e.id !== entity.id) ?? null : null
     cameraId = camera?.id ?? null
+    // The player's hearts on screen (the gameplay kit's HUD rides on the camera), unless the scene has a HUD already.
+    const hud = !!camera && !doc.entities.some((e) => (e.components.behaviors as Record<string, unknown> | undefined)?.Hud)
+    // A player made after the tile map and never placed stands on the map's start, not in its middle.
+    const had = (entity.components.behaviors as Record<string, unknown> | undefined) ?? {}
+    const start = player ? playerStartFor(entity.transform.position, !!(had.PlatformerCharacter || had.TopDownCharacter), tilemapPlayerStart()) : null
     store.commit(`Agent: make ${entity.name} a ${kind} character`, (d) => ({
       ...d,
       entities: d.entities.map((e) => {
@@ -103,6 +111,11 @@ export async function setUpCharacter2D(p: CharacterSetupParams, entity: Entity):
           const behaviors = { ...((c.behaviors as Record<string, Record<string, unknown>> | undefined) ?? {}) }
           if (!behaviors[behavior]) changed.push(`${behavior} behavior`)
           behaviors[behavior] = { ...(behaviors[behavior] ?? {}), ...params }
+          // It can take hits (gameplay kit): the player three hearts, an enemy two.
+          if (!behaviors.Health) {
+            behaviors.Health = { max: player ? 3 : 2 }
+            changed.push(`Health (${player ? 3 : 2}: hits hurt it, at zero ${player ? 'it comes back at the checkpoint' : 'it is removed'})`)
+          }
           c.behaviors = behaviors
           if (player) {
             const tags = Array.isArray(c.tags) ? (c.tags as string[]) : []
@@ -114,18 +127,28 @@ export async function setUpCharacter2D(p: CharacterSetupParams, entity: Entity):
             const { direction: _facing, ...rest } = sprite
             c.sprite = rest
           }
+          if (start) {
+            next = { ...next, transform: { ...next.transform, position: [start[0], start[1], next.transform.position[2] ?? 0] } }
+            changed.push(`moved to the tile map's player start [${start[0]}, ${start[1]}]`)
+          }
           return { ...next, components: c as Entity['components'] }
         }
         if (camera && e.id === camera.id) {
           const behaviors: Record<string, Record<string, unknown>> = { ...((e.components.behaviors as Record<string, Record<string, unknown>> | undefined) ?? {}) }
           if (!behaviors.FollowCamera2D) changed.push(`${e.name} follows ${entity.name} (FollowCamera2D)`)
           behaviors.FollowCamera2D = { ...(behaviors.FollowCamera2D ?? {}), target: entity.id }
+          if (hud) {
+            behaviors.Hud = { counters: '' }
+            changed.push('Hud on ' + e.name + ' (hearts)')
+          }
           return { ...e, components: { ...e.components, behaviors } }
         }
         return e
       }),
     }))
     if (kind !== 'npc' && p.camera !== false && !camera) warnings.push('The scene has no camera to follow the character: add one (orthographic, pixelPerfect for pixel art) with FollowCamera2D.')
+    if (kind === 'top-down') changed.push('fights: primary swings a 3-hit combo, dodge rolls (safe at its start), interact uses what is in front (TopDownCharacter attack/dodge/block; engine_reference("gameplay"))')
+    if (kind === 'npc') changed.push('Enemy: patrols, sees within 6 m, chases around walls, attacks close up, hurts on touch (does/attack/sight on its card)')
     const others = Object.keys((entity.components.behaviors as Record<string, unknown> | undefined) ?? {}).filter((b) => b !== behavior && /controller|player|movement|character/i.test(b) && b !== 'PlatformerCharacter' && b !== 'TopDownCharacter')
     if (others.length) warnings.push(`${entity.name} also has ${others.join(', ')}; two controllers fight over the character, so remove one.`)
   } else if (Object.keys(params).length) warnings.push('"none" changes nothing on a sprite: choose platformer, top-down or npc to set its animations.')

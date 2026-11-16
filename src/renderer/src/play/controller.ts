@@ -19,9 +19,11 @@ import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { flushPendingSave } from '@/store/persistence'
 import { flushTerrainSaves } from '@/terrain/store'
+import { flushTilemapSaves } from '@/tilemap/store'
 import { appendConsole, buildEntries, formatBuildMessage, removeConsole, sameEntry, type ConsoleInput } from './console'
 import { createGameFrame, focusPlayFrame, gameUrl, mountInspectFrame, setPlayFrame } from './frames'
 import { envelope, isConsoleMessage, parseGameEnvelope, peekGameMessage, RateLimiter, type ParsedGameMessage } from './protocol'
+import { editorSplats } from '@/splats/actions'
 
 const START_TIMEOUT_MS = 20_000
 const INSPECT_TIMEOUT_MS = 15_000
@@ -458,10 +460,16 @@ async function doStart(): Promise<PlayStartResult> {
     await flushPendingSave()
     // Terrain tiles too (strokes save a moment after the change).
     await flushTerrainSaves()
+    await flushTilemapSaves()
   } catch {
     // Checked below.
   }
   if (myToken !== token) return { ok: false, error: 'Play was stopped.' }
+  // An edit can land just after the flush (a tool's last step, a reload): save again before giving up.
+  for (let i = 0; i < 3 && sceneStore.getState().doc !== sceneStore.getState().savedDoc && !sceneStore.getState().fileError; i++) {
+    await new Promise((r) => setTimeout(r, 150))
+    try { await flushPendingSave() } catch { /* checked below */ }
+  }
   const saved = sceneStore.getState()
   if (projectStore.getState().project !== project || saved.path !== scenePath) {
     return fail(myToken, 'The open scene changed while the game was starting.')
@@ -636,6 +644,8 @@ function sendControlsOnReady(target: PlaySession): void {
   if (sliders.connected && !sliders.loading) post(target, { type: 'set-sliders', sliders: sliders.doc })
   // The editor's mute (the speaker in the status bar).
   post(target, { type: 'set-audio', muted: useSoundSettings.getState().muted })
+  // Splats the editor already decoded: Play shows them at once (runtime/render/splats/provided.ts).
+  for (const { key, data } of editorSplats()?.system.readyClouds() ?? []) post(target, { type: 'splat-data', key, data })
 }
 
 // --- live parameter edits ---------------------------------------------------
@@ -748,7 +758,9 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     const materialFile = event.path.toLowerCase().endsWith('.material.json')
     // Sounds too (the AI rewrote a recipe): the game renders it again.
     const soundFile = isSoundPath(event.path) || isAudioPath(event.path)
-    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile || materialFile || soundFile)) return
+    // Splat collision and edits too (rebuilt or shaped while playing).
+    const splatFile = /.(collision.json|collision.bin|collider.glb|edits.json)$/i.test(event.path)
+    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile || materialFile || soundFile || splatFile)) return
     changedArt.push(event.path.replaceAll('\\', '/'))
     artTimer ??= setTimeout(() => {
       artTimer = null

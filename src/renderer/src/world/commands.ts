@@ -189,8 +189,8 @@ export const WORLD_COMMANDS = {
     category: 'Tools',
     keys: ['B'],
     editor: true,
-    keywords: 'paint scatter stamp spray objects many forest village props',
-    enabled: in3d,
+    keywords: 'paint scatter stamp spray objects many forest village props 2d kit',
+    enabled: inWorld,
     run: () => {
       const placing = placingStore.getState()
       if (placing.brush) placing.closeBrush()

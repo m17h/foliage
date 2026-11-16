@@ -1,5 +1,8 @@
 import * as THREE from 'three'
-import { defineBehavior } from 'engine'
+import { defineBehavior, CharacterActions, FIGHT_PARAMS, gameplayUI, healthOf, usableInFront, usableOf, type FightValues, type HurtEvent } from 'engine'
+
+// Fighting on its card (its roll is its dodge; it keeps its own "Attack with").
+const { dodge: _dodge, dodgeDistance: _dd, dodgeTime: _dt, dodgeSafe: _ds, dodgeAction: _da, attackAction: _aa, ...FIGHT } = FIGHT_PARAMS
 
 /**
  * A third-person character, ready to play: "move" runs relative to the
@@ -20,11 +23,23 @@ import { defineBehavior } from 'engine'
 export default defineBehavior({
   name: 'ThirdPersonCharacter',
   description: 'A character the player runs, jumps, attacks and dodges with. Movement follows the camera.',
+  category: 'Characters',
   needs: { body: { kind: 'kinematic' }, collider: {} },
+  events: [
+    { name: 'attack', label: 'Attacks' },
+    { name: 'shoot', label: 'Shoots' },
+  ],
+  actions: [
+    { name: 'freeze', label: 'Stop the player’s control' },
+    { name: 'unfreeze', label: 'Give control back' },
+  ],
   params: {
     runSpeed: { type: 'number', default: 5, min: 0.5, max: 20, step: 0.1, unit: 'm/s', label: 'Run speed', description: 'How fast the character runs with the stick or keys pushed all the way.' },
     sprintSpeed: { type: 'number', default: 8, min: 0.5, max: 30, step: 0.1, unit: 'm/s', label: 'Sprint speed', description: 'How fast it runs while sprint is held.' },
     jumpHeight: { type: 'number', default: 1.2, min: 0, max: 6, step: 0.05, unit: 'm', label: 'Jump height', description: 'How high a jump goes.' },
+    ...FIGHT,
+    swingTime: { ...FIGHT_PARAMS.swingTime, default: 0.5 },
+    rollSafe: { type: 'number', default: 0.35, min: 0, max: 2, step: 0.01, unit: 's', label: 'Safe while rolling', description: 'How long at the start of a dodge it can’t be hurt.', group: 'More' },
     turnSpeed: { type: 'number', default: 720, min: 60, max: 2000, step: 10, unit: '°/s', label: 'Turn speed', description: 'How quickly the character turns to face where it runs.', group: 'More' },
     acceleration: { type: 'number', default: 40, min: 1, max: 200, step: 1, unit: 'm/s²', label: 'Acceleration', description: 'How quickly it gets up to speed and stops. Lower feels heavier.', group: 'More' },
     airControl: { type: 'number', default: 0.4, min: 0, max: 1, step: 0.05, label: 'Air control', description: 'How much it can steer in the air (0 none, 1 as on the ground).', group: 'More' },
@@ -63,7 +78,44 @@ export default defineBehavior({
     let jumping = false
     let rolling = 0
     let inputEnabled = true
+    const useFrom = new THREE.Vector3()
+    const useDir = new THREE.Vector3()
+    const useTurn = new THREE.Quaternion()
     let crouching = false
+
+    // Fighting: swings that hit (a combo through the animator), shots, the block; Health hits stagger it.
+    const center = new THREE.Vector3()
+    const actions = new CharacterActions(
+      {
+        game,
+        entity,
+        plane: '3d',
+        facing: (out) => entity.getForward(out).setY(0).normalize(),
+        body: (c) => {
+          entity.getWorldPosition(c)
+          c.y += 0.9
+          return { height: 1.8, halfWidth: 0.4 }
+        },
+        speed: () => params.runSpeed,
+      },
+      () => ({ ...(params as unknown as FightValues), dodge: false, dodgeDistance: 0, dodgeTime: 0.3, dodgeSafe: 0, dodgeAction: '' }),
+    )
+    let listening = false
+    const listen = () => {
+      const health = healthOf(entity)
+      if (!health || listening) return
+      listening = true
+      health.on('hurt', (info: HurtEvent) => {
+        actions.cancel()
+        entity.model?.animator.hit({ heavy: info.knockback > 1.2 })
+        if (info.knockback > 0) {
+          velocity.x += info.push.x * 5 * info.knockback
+          velocity.z += info.push.z * 5 * info.knockback
+        }
+        game.events.emit('player-hurt', { entity })
+      })
+    }
+    void center
 
     const animator = () => entity.model?.animator ?? null
 
@@ -173,6 +225,19 @@ export default defineBehavior({
       /** Stops reading the player's input (cutscenes, menus); the character still falls and animates. */
       setInputEnabled(enabled: boolean) {
         inputEnabled = enabled
+        if (!enabled) actions.cancel()
+      },
+      /** Its fighting: `state`, `attack()`, `shoot()` (see engine_reference "gameplay"). */
+      actions,
+      freeze() {
+        inputEnabled = false
+        actions.cancel()
+      },
+      unfreeze() {
+        inputEnabled = true
+      },
+      start() {
+        listen()
       },
 
       update() {
@@ -180,10 +245,29 @@ export default defineBehavior({
         const anim = animator()
         // Buttons are read every frame so no press is missed (jumping works without an animated model too).
         if (inputEnabled && !anim?.dead && input.pressed('jump')) sinceJumpPress = 0
-        if (!anim || !inputEnabled || anim.dead) return
-        if (params.attackAction && input.pressed(params.attackAction)) anim.do('attack')
-        if (params.interactAction && input.pressed(params.interactAction)) anim.do('interact')
+        // Using things in front (doors, chests, signs, levers, people): a prompt, and the button.
+        let used = false
+        if (params.interactAction && inputEnabled && !anim?.dead && !healthOf(entity)?.defeated && !gameplayUI(game).dialogOpen) {
+          entity.getWorldPosition(useFrom).y += 0.9
+          useDir.set(0, 0, -1).applyQuaternion(entity.getWorldQuaternion(useTurn)).setY(0)
+          const thing = usableInFront(game, entity, useFrom, useDir, 1.6)
+          const uses = usableOf(thing, entity)
+          const text = uses.find((u) => u.text)?.text
+          if (text) {
+            gameplayUI(game).prompt(text, params.interactAction)
+            gameplayUI(game).tick()
+          }
+          if (input.pressed(params.interactAction)) {
+            for (const u of uses) u.api.interact(entity)
+            game.events.emit('interact', { entity, target: thing })
+            used = true
+          }
+        }
+        if (!anim || !inputEnabled || anim.dead || healthOf(entity)?.defeated || gameplayUI(game).dialogOpen) return
+        if (used) anim.do('interact')
         if (params.dodgeAction && input.pressed(params.dodgeAction) && character.grounded && rolling <= 0 && anim.do('roll')) {
+          actions.cancel()
+          healthOf(entity)?.makeSafe(params.rollSafe)
           // Dodge where the stick points (or straight ahead), facing it at once.
           rollDir.copy(wanted).setY(0)
           if (rollDir.lengthSq() < 1e-4) entity.getForward(rollDir).setY(0)
@@ -198,7 +282,26 @@ export default defineBehavior({
       fixedUpdate(dt) {
         const input = game.input
         const anim = animator()
-        const dead = anim?.dead ?? false
+        listen()
+        const dead = (anim?.dead ?? false) || !!healthOf(entity)?.defeated
+        // Swings and shots: each swing of the combo plays the animator's next attack.
+        const fighting = inputEnabled && !dead && rolling <= 0 && !gameplayUI(game).dialogOpen
+        if (fighting && params.attackAction && params.attack !== 'none' && params.attack !== 'ranged' && input.pressed(params.attackAction)) actions.attack()
+        if (fighting && (params.attack === 'ranged' || params.attack === 'both')) {
+          const shootWith = params.attack === 'both' ? params.shootAction : params.attackAction
+          if (shootWith && input.pressed(shootWith)) actions.shoot()
+        }
+        actions.setBlocking(fighting && params.block && !actions.combo.attacking && !!params.blockAction && input.down(params.blockAction))
+        // The guard pose (a "block" clip, such as Sword_Block) held while blocking.
+        anim?.hold('block', actions.blocking)
+        actions.step(dt, wanted, false)
+        for (const e of actions.events) {
+          if (e.kind === 'swing') anim?.do('attack', { speed: Math.max(0.5, Math.min(2, 0.5 / Math.max(0.1, params.swingTime))) })
+          if (e.kind === 'shoot') anim?.do('cast')
+        }
+        if (actions.state === 'attack' && !anim) {
+          // Without an animated model the swing still steps forward a little.
+        }
 
         // Camera-relative directions on the ground.
         game.camera.getWorldDirection(forward)

@@ -1,0 +1,84 @@
+/** Engine RPC handlers for tilemaps (see shared/tilemap/rpc). Edits go through the tilemap store: live and undoable. */
+import { tilemapRpcSchemas, type TilemapRpcMethods } from '@shared/tilemap/rpc'
+import { tilemapSummary } from '@shared/tilemap/summary'
+import { cellInfo } from '@shared/tilemap/query'
+import { loadedResolver } from '@runtime/tilemap/sheets'
+import { readProjectBytes } from '@/tilemap/views'
+import { startInfo } from '@shared/tilemap/generate'
+import type { TilemapOp } from '@shared/tilemap/ops'
+import type { EngineCapture } from '@shared/engine-rpc'
+import { canvasPngBase64 } from '@/terrain/map-image'
+import { createTilemap, dressPlaces, resizeTilemapEdges, runTilemapOps, sceneTilemaps, tilemapOfEntity } from '@/tilemap/actions'
+import { getTilemap, openTilemap, type OpenTilemap } from '@/tilemap/store'
+import { drawMapPicture } from '@/tilemap/map-picture'
+
+type Handlers = { [M in keyof TilemapRpcMethods]: (params: TilemapRpcMethods[M]['params']) => Promise<TilemapRpcMethods[M]['result']> }
+
+export const tilemapSchemas = tilemapRpcSchemas
+
+async function resolve(id: string | undefined): Promise<{ id: string; name: string; map: OpenTilemap; origin: [number, number, number] }> {
+  let target = id ? tilemapOfEntity(id) : null
+  if (id && !target) throw new Error(`Entity "${id}" has no tilemap. Tilemaps in the scene: ${sceneTilemaps().map((t) => t.entity.id).join(', ') || 'none (make one with tilemap_create)'}.`)
+  if (!target) {
+    const all = sceneTilemaps()
+    if (!all.length) throw new Error('The scene has no tilemap. Make one with tilemap_create.')
+    if (all.length > 1) throw new Error(`The scene has ${all.length} tilemaps; say which (map): ${all.map((t) => `${t.entity.id} (${t.entity.name})`).join(', ')}.`)
+    target = all[0]!
+  }
+  const map = await openTilemap(target.file)
+  if (!map) throw new Error(`Tilemap "${target.file}" could not be opened.`)
+  const p = target.entity.transform.position
+  return { id: target.entity.id, name: target.entity.name, map, origin: [p[0], p[1], p[2]] }
+}
+
+async function picture(map: OpenTilemap, region?: { x: number; y: number; w: number; h: number }, marks?: [number, number][]): Promise<{ map: EngineCapture; caption: string }> {
+  const resolver = await loadedResolver(map.doc, readProjectBytes)
+  const pic = drawMapPicture(map.doc, map.data, { region, marks, resolver })
+  return { caption: pic.caption, map: { mimeType: 'image/png', base64: canvasPngBase64(pic.canvas), width: pic.canvas.width, height: pic.canvas.height } }
+}
+
+export const tilemapHandlers: Handlers = {
+  async 'tilemap.create'(p) {
+    const made = await createTilemap({ start: p.start, name: p.name, size: p.size, look: p.look, seed: p.seed, dress: p.dress, select: false })
+    const map = getTilemap(made.file)!
+    const entity = tilemapOfEntity(made.id)!.entity
+    const origin = entity.transform.position as [number, number, number]
+    const { map: shot } = await picture(map)
+    const d = made.dress
+    const dressed = d ? `
+Dressed: ${d.placed.length} of ${d.asked} 2D kit things placed on the marked places${d.placed.length ? ` (${[...new Set(d.placed.map((x) => x.name))].slice(0, 12).join(', ')})` : ''}.${d.missing.length ? ` Could not place: ${d.missing.slice(0, 6).join('; ')}.` : ''}` : ''
+    const startLine = `
+Player start: world [${made.start[0]}, ${made.start[1]}]; the player (TopDownCharacter or PlatformerCharacter) and the FollowCamera2D camera were moved there, the camera kept inside the map.`
+    return { summary: `${tilemapSummary(entity.name, made.id, made.file, map.doc, map.data, origin)}${dressed}${startLine}\nStarting map: ${startInfo(p.start)?.description ?? p.start}`, id: made.id, file: made.file, map: shot }
+  },
+
+  async 'tilemap.edit'(p) {
+    const t = await resolve(p.map)
+    const ops = (p.ops ?? []) as TilemapOp[]
+    if (!ops.length && !p.grow) throw new Error('Give ops, grow, or both.')
+    const grown = p.grow ? await resizeTilemapEdges(t.map.path, p.grow) : null
+    const tileOps = ops.filter((o) => o.op !== 'populate')
+    const lines = tileOps.length ? await runTilemapOps(t.map.path, tileOps, `AI: edit ${t.name}`) : []
+    if (grown) lines.unshift(`grow: now ${grown.size[0]} x ${grown.size[1]} cells (new space has the main ground; the map object moved when the left or top edge did)`)
+    for (const op of ops) {
+      if (op.op !== 'populate') continue
+      const r = await dressPlaces(t.id, { kinds: op.kind, tag: op.tag, object: op.object, seed: op.seed })
+      lines.push(`populate: ${r.placed.length} of ${r.asked} placed${r.placed.length ? ` (${[...new Set(r.placed.map((x) => x.name))].slice(0, 8).join(', ')})` : r.asked ? '' : ' (no matching places)'}${r.missing.length ? `; could not place ${r.missing.slice(0, 6).join('; ')}` : ''}`)
+    }
+    const map = getTilemap(t.map.path)!
+    return { summary: tilemapSummary(t.name, t.id, map.path, map.doc, map.data, t.origin, 30), lines, map: p.view ? (await picture(map)).map : null }
+  },
+
+  async 'tilemap.view'(p) {
+    const t = await resolve(p.map)
+    const region = p.region ? { x: p.region[0], y: p.region[1], w: p.region[2], h: p.region[3] } : undefined
+    const { map, caption } = await picture(t.map, region, p.probe as [number, number][] | undefined)
+    const resolver = await loadedResolver(t.map.doc, readProjectBytes)
+    const probes = (p.probe ?? []).map(([x, y]) => {
+      const info = cellInfo(t.map.doc, t.map.data, resolver, Math.floor(x), Math.floor(y), false)
+      const flags = ['blocks', 'oneWay', 'ladder', 'water', 'hazard'].filter((k) => info[k as 'blocks'])
+      return `${x},${y}: ${info.layers.map((l) => `${l.layer} ${l.terrain}`).join(', ') || 'empty'}${flags.length ? ` (${flags.join(', ')})` : ''}`
+    })
+    return { summary: tilemapSummary(t.name, t.id, t.map.path, t.map.doc, t.map.data, t.origin), caption, map, probes }
+  },
+}

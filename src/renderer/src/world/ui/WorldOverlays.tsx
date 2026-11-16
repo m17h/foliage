@@ -31,6 +31,9 @@ import { useProjectStore } from '@/store/project'
 import { isModelPath } from '@shared/scene'
 import { isObjectPath, objectNameFromPath } from '@shared/objects/format'
 import { KIT_ITEMS, kitDoc } from '@shared/objects/kit'
+import { itemsForView } from '@shared/kit2d/catalog'
+import { kitPathFor, useSceneKit } from '@/kit2d/actions'
+import { useSceneStore } from '@/store/scene'
 import type { FileNode } from '@shared/project'
 import { ModelThumb } from '@/panels/assets/ModelThumb'
 import { useObjectLibrary } from '../library'
@@ -86,7 +89,10 @@ function SourcePicker({ onPick, chosen }: { onPick: (source: string, add: boolea
   const models = modelFiles(files).slice(0, 60)
   const objects = Object.entries(docs).sort((a, b) => a[1].name.localeCompare(b[1].name))
   const kitIds = new Set(Object.values(docs).map((d) => d.id))
-  const kit = KIT_ITEMS.filter((k) => !kitIds.has(kitDoc(k.path)?.id))
+  const flat2d = useSceneStore((s) => s.doc?.mode === '2d')
+  const kit2d = useSceneKit()
+  const kit = flat2d ? [] : KIT_ITEMS.filter((k) => !kitIds.has(kitDoc(k.path)?.id))
+  const kitRows2d = flat2d ? itemsForView(kit2d.view).map((d) => ({ path: kitPathFor(d.id, kit2d), name: d.name })) : []
   const row = (source: string, label: string) => (
     <button
       key={source}
@@ -107,8 +113,10 @@ function SourcePicker({ onPick, chosen }: { onPick: (source: string, add: boolea
       {objects.map(([path, d]) => row(path, d.name || objectNameFromPath(path)))}
       {kit.length ? heading('Starter kit') : null}
       {kit.map((k) => row(k.path, k.name))}
-      {models.length ? heading('Models') : null}
-      {models.map((m) => row(m, sourceLabel(m)))}
+      {kitRows2d.length ? heading('2D kit') : null}
+      {kitRows2d.map((k) => row(k.path, k.name))}
+      {models.length && !flat2d ? heading('Models') : null}
+      {flat2d ? null : models.map((m) => row(m, sourceLabel(m)))}
       {heading('Shapes')}
       {SHAPES.map((s) => row(s, s === 'box' ? 'Cube' : sourceLabel(s)))}
       <p className="px-1.5 pt-1 pb-0.5 text-xs text-fg-subtle">Shift+click to mix several.</p>
@@ -237,7 +245,8 @@ function PlaceBrush() {
   const brush = usePlacing((s) => s.brush)
   const playing = usePlayStore((s) => s.status !== 'stopped')
   const flat = useEditorStore((s) => s.viewMode === '2d')
-  const active = brush && !playing && !flat
+  const active = brush && !playing
+  void flat
   useBrushKeys(active)
   useEffect(() => {
     if (active) void worldViewport()?.readyBrush()

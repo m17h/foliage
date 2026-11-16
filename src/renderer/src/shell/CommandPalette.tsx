@@ -4,8 +4,8 @@
  * screen. Each row teaches its shortcut and where it also lives, so the
  * palette is a way in to the app's depth, never the only way to a feature.
  */
-import { useEffect, useMemo, useRef } from 'react'
-import { Command as CommandIcon, Plus } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Command as CommandIcon, Lightbulb, Plus } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { BUILTIN_COMPONENT_KEYS } from '@shared/scene'
 import { Dialog, DialogContent, SearchList, formatShortcut } from '@/components/ui'
@@ -15,9 +15,14 @@ import { BUILTIN_META, addComponent } from '@/panels/inspector/section-kit'
 import { allAddItems } from './add-items'
 import { addItemIcon, chooseAdd, useSceneKind } from './AddMenu'
 import { COMMANDS, canRun, getCommand, runCommand, type CommandCategory, type CommandId } from './commands'
-import { rankPalette, type PaletteEntry } from './palette'
+import type { PaletteEntry } from './palette'
 import { worldPaletteRows } from '@/world/palette'
 import { useShellStore } from './shell-store'
+// How-to answers to questions ("dead cells", "make it rain"): learn/find.ts.
+import { findAll } from '@/learn/find'
+import { allHowTos, howTo, type HowTo } from '@/learn/howto'
+import { FindAnswer } from '@/learn/FindAnswer'
+import '@/learn/entries'
 
 /** Where each kind of command also lives, taught on every row. */
 const WHERE: Record<CommandCategory, string> = {
@@ -41,6 +46,7 @@ const KEYWORDS: Partial<Record<CommandId, string>> = {
   'panel.agent': 'agent chat claude assistant',
   'agent.focus': 'agent chat claude prompt',
   'view.plan': 'board story quests ideas cards',
+  'view.make': 'make create build gallery features everything possible what can i start new ideas',
   'view.controls': 'keys input bindings controller gamepad keyboard',
   'view.world': 'scene editor viewport',
   'app.settings': 'preferences connections blender pixellab token',
@@ -131,10 +137,15 @@ function useRows(open: boolean): Row[] {
   }, [open, kind, hasScene, selection, components])
 }
 
-const rank = (items: readonly SearchListItem[], needle: string) => {
+/** Commands ranked as before, with how-to answers among them (learn/find.ts). */
+const rankWithAnswers = (kind: '2d' | '3d' | null) => (items: readonly SearchListItem[], needle: string) => {
   const byId = new Map(items.map((item) => [item.value, item]))
   const entries = items.map((item) => ({ id: item.value, label: item.label, where: item.description ?? '', keywords: item.keywords, disabled: item.disabled }))
-  return rankPalette(entries, needle).map((entry) => byId.get(entry.id)!)
+  return findAll(entries, allHowTos(), needle, kind).map((found): SearchListItem =>
+    found.kind === 'command'
+      ? byId.get(found.row.id)!
+      : { value: `howto:${found.entry.id}`, label: found.entry.title, description: `How to · ${found.entry.where}`, icon: Lightbulb, iconClassName: 'text-accent', hint: 'Answer' },
+  )
 }
 
 /**
@@ -153,8 +164,12 @@ export function CommandPalette() {
   const setOpen = useShellStore((s) => s.setPaletteOpen)
   const rows = useRows(open)
   const ran = useRef(false)
+  const [answer, setAnswer] = useState<HowTo | null>(null)
+  const kind = useSceneStore((s) => (s.doc ? (s.doc.mode === '2d' ? '2d' : '3d') : null))
+  const rank = useCallback((list: readonly SearchListItem[], needle: string) => rankWithAnswers(kind)(list, needle), [kind])
   useEffect(() => {
     if (open) ran.current = false
+    else setAnswer(null)
   }, [open])
   const items: SearchListItem[] = rows.map((row) => ({
     value: row.id,
@@ -166,6 +181,10 @@ export function CommandPalette() {
     group: row.group,
   }))
   const choose = (value: string) => {
+    if (value.startsWith('howto:')) {
+      setAnswer(howTo(value.slice(6)) ?? null)
+      return
+    }
     const row = rows.find((r) => r.id === value)
     ran.current = true
     setOpen(false)
@@ -180,6 +199,12 @@ export function CommandPalette() {
         size="md"
         hideClose
         bodyClassName="px-2 pb-2"
+        onEscapeKeyDown={(event) => {
+          // Esc on an answer goes back to the results, the question still typed.
+          if (!answer) return
+          event.preventDefault()
+          setAnswer(null)
+        }}
         onCloseAutoFocus={(event) => {
           // A command that ran decides where focus goes; closing without one returns it.
           const target = focusBeforeOpen
@@ -188,16 +213,28 @@ export function CommandPalette() {
           target.focus({ preventScroll: true })
         }}
       >
+        {open && answer ? (
+          <FindAnswer
+            entry={answer}
+            onBack={() => setAnswer(null)}
+            onDone={() => {
+              ran.current = true
+              setOpen(false)
+            }}
+          />
+        ) : null}
         {open ? (
+          <div className={answer ? 'hidden' : undefined}>
           <SearchList
             items={items}
             rank={rank}
             onSelect={choose}
-            placeholder="Type what you want to do: add a light, play, show console…"
+            placeholder="Type what you want to do, or ask: add a light, make it rain, 3D to sprite…"
             aria-label="Commands"
             empty={`Nothing matches. Try another word, or ask the AI (${formatShortcut('Mod+L')}).`}
             maxHeight={380}
           />
+          </div>
         ) : null}
       </DialogContent>
     </Dialog>

@@ -43,7 +43,7 @@ import { metersLabel } from '../sprites/sheet-geometry'
 import { basename, resolveRefs } from '../sprites/sheet-model'
 import { useSpriteSource } from '../sprites/sprite-assets'
 import type { SpriteSource } from '../sprites/sprite-assets'
-import { BoundCheckbox, BoundColor, BoundNumber, BoundSlider, useBoundGesture } from './bound-fields'
+import { BoundCheckbox, BoundColor, BoundNumber, BoundSelect, BoundSlider, useBoundGesture } from './bound-fields'
 import { useEntitySlice } from './edit'
 import { ComponentSectionShell, RANGES, SectionNote, changed, labelFor, resetComponent, setField } from './section-kit'
 
@@ -409,6 +409,7 @@ function useSpriteGesture<V>(ids: readonly string[], field: keyof SpriteComponen
 export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonly string[] }) {
   const comps = useEntitySlice(ids, (e) => e.components.sprite).filter((c): c is SpriteComponent => !!c)
   const sceneMode = useSceneStore((s) => s.doc?.mode ?? '3d')
+  const standSorted = useSceneStore((s) => s.doc?.mode === '2d' && s.doc?.sort2d === 'feet')
   const label = labelFor(ids, 'sprite')
   const pick = <F extends keyof SpriteComponent>(f: F) => comps.map((c) => c[f])
   const primary = comps[comps.length - 1] ?? null
@@ -557,6 +558,16 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
       <Field label="Opacity" hint="0 is invisible, 1 is fully solid">
         <BoundSlider ids={ids} values={pick('opacity')} label={label} apply={setField('sprite', 'opacity')} {...R.opacity} aria-label="Opacity" />
       </Field>
+      {standSorted ? (
+        <>
+          <Field label="Stands" hint="In a scene sorted by where things stand: standing things lower on screen draw in front; flat things lie under them">
+            <BoundSelect ids={ids} values={pick('sort').map((v) => v ?? 'feet')} label={label} apply={setField('sprite', 'sort')} aria-label="Stands" options={[{ value: 'feet', label: 'Upright (sorted by its feet)' }, { value: 'flat', label: 'Flat on the ground' }, { value: 'none', label: 'Not sorted' }]} />
+          </Field>
+          <Field label="Stand line" hint="Moves the line it stands on above (+) or below (-) its pivot, in meters (for art whose pivot is not at its feet)">
+            <BoundNumber ids={ids} values={pick('sortOffset').map((v) => v ?? 0)} label={label} apply={setField('sprite', 'sortOffset')} step={0.05} scrubStep={0.01} precision={2} unit=" m" aria-label="Stand line" />
+          </Field>
+        </>
+      ) : null}
       <Field label="Draw order" hint="In front of or behind other sprites at the same depth: higher numbers are drawn in front">
         <BoundNumber ids={ids} values={pick('order')} label={label} apply={setField('sprite', 'order')} {...R.order} step={1} scrubStep={0.2} precision={0} aria-label="Draw order" />
       </Field>

@@ -7,10 +7,13 @@
  */
 import { SliderSource } from '@/sliders/MakeSlider'
 import { memo, useState } from 'react'
+import { Wand2 } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
 import type { ParamSpec } from '@shared/behavior'
 import type { Entity, Vec3 } from '@shared/scene'
 import {
+  Button,
+  IconButton,
   ColorField,
   Field,
   Input,
@@ -49,7 +52,32 @@ import { controlsStore } from '@/store/controls'
 
 type NumberSpec = Extract<ParamSpec, { type: 'number' }>
 
-function NumberParam({ spec, value, mixed, apply, ids, label }: ControlProps<number> & { spec: NumberSpec }) {
+function NumberParam(props: ControlProps<number> & { spec: NumberSpec }) {
+  const { spec, value, mixed, apply, ids, label } = props
+  const set = useBoundGesture(ids, label, apply)
+  // A value the behavior works out itself at 0 ("Automatic"): the word, and a way to pick a number.
+  if (spec.zero && value === 0 && !mixed) {
+    const range = (spec.max ?? 10) - (spec.min ?? 0)
+    const step = defaultStep(spec)
+    const start = Math.max(spec.min ?? 0, Math.min(10, Math.round((range * 0.1) / step) * step || step))
+    return (
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span className="min-w-0 flex-1 truncate pl-1 text-sm text-fg-subtle">{spec.zero}</span>
+        <Button size="sm" variant="ghost" onClick={() => set.commit(start)}>
+          Set
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-1">
+      <NumberParamField {...props} />
+      {spec.zero && !mixed ? <IconButton size="sm" variant="ghost" icon={Wand2} label={`Back to ${spec.zero.toLowerCase()}`} onClick={() => set.commit(0)} /> : null}
+    </div>
+  )
+}
+
+function NumberParamField({ spec, value, mixed, apply, ids, label }: ControlProps<number> & { spec: NumberSpec }) {
   const gesture = useBoundGesture(ids, label, apply)
   const step = defaultStep(spec)
   const precision = Math.min(6, Math.max(decimalsOf(step), Number.isInteger(spec.default) ? 0 : decimalsOf(spec.default)))

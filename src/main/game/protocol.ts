@@ -5,6 +5,7 @@
  *   game.js, game.js.map     the latest successful build (or `?build=<id>`)
  *   project/<path>           files of the open project, read only
  *   engine/decoders/<file>   decoders for compressed models, from the engine (see decoders.ts)
+ *   engine/motion-packs/<id>/<file>   files of installed or bundled motion packs, read only (the built-in hero's clips)
  *
  * Responses are never cached and carry a strict CSP. Nothing is served when
  * no project is open.
@@ -43,7 +44,10 @@ export type GameRoute =
   | { kind: 'map'; build: number | null }
   | { kind: 'project'; path: string }
   | { kind: 'decoder'; name: string }
+  | { kind: 'pack'; id: string; file: string }
   | { kind: 'not-found' }
+
+const PACK_ROUTE = '/engine/motion-packs/'
 
 const BUILD_PARAM = /^[1-9][0-9]{0,15}$/
 
@@ -86,6 +90,10 @@ export function routeGameUrl(raw: string): GameRoute {
   if (path === '/game.js') return { kind: 'bundle', build: buildParam(url) }
   if (path === '/game.js.map') return { kind: 'map', build: buildParam(url) }
   if (path.startsWith(DECODER_ROUTE)) return { kind: 'decoder', name: path.slice(DECODER_ROUTE.length) }
+  if (path.startsWith(PACK_ROUTE)) {
+    const parts = safeProjectPath(path.slice(PACK_ROUTE.length).split('/'))?.split('/') ?? []
+    return parts.length >= 2 ? { kind: 'pack', id: parts[0]!, file: parts.slice(1).join('/') } : { kind: 'not-found' }
+  }
   if (path.startsWith('/project/')) {
     const relativePath = safeProjectPath(path.slice('/project/'.length).split('/'))
     return relativePath ? { kind: 'project', path: relativePath } : { kind: 'not-found' }
@@ -209,6 +217,8 @@ export interface ServedBuild {
 export interface GameProtocolSource {
   /** The requested build if it is still kept, otherwise the newest successful one; null when none. */
   getBuild(id: number | null): ServedBuild | null
+  /** Bytes of a motion pack file (installed or bundled); rejects when there is no such file. */
+  readPackFile?(id: string, file: string): Promise<Uint8Array>
 }
 
 async function serveProjectFile(relativePath: string, request: Request): Promise<Response> {
@@ -262,6 +272,20 @@ async function serveDecoder(name: string, request: Request): Promise<Response> {
   }
 }
 
+/** A file of a motion pack (the pack store checks the id and that the file is one of the pack's). */
+async function servePackFile(id: string, file: string, request: Request, source: GameProtocolSource): Promise<Response> {
+  if (!source.readPackFile) return text(404, 'Not found.')
+  let bytes: Uint8Array
+  try {
+    bytes = await source.readPackFile(id, file)
+  } catch {
+    return text(404, 'Not found.')
+  }
+  const headers = { ...baseHeaders(mimeType(file)), 'Access-Control-Allow-Origin': '*', 'Content-Length': String(bytes.byteLength) }
+  if (request.method === 'HEAD') return new Response(null, { status: 200, headers })
+  return new Response(new Blob([bytes as Uint8Array<ArrayBuffer>]), { status: 200, headers })
+}
+
 /** Handles one request to the game origin. */
 export async function handleGameRequest(request: Request, source: GameProtocolSource): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return text(405, 'Method not allowed.')
@@ -288,6 +312,8 @@ export async function handleGameRequest(request: Request, source: GameProtocolSo
       return serveProjectFile(route.path, request)
     case 'decoder':
       return serveDecoder(route.name, request)
+    case 'pack':
+      return servePackFile(route.id, route.file, request, source)
     case 'not-found':
       return text(404, 'Not found.')
   }

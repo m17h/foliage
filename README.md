@@ -60,8 +60,11 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   Documents (a new folder each time; when a copy exists the user chooses
   between opening it and a fresh copy), after which it is an ordinary
   project. Inside the editor the agent's system prompt holds only the core of
-  the engine reference (how to work in the editor, project layout, scenes,
-  behaviors, input, which way to make art: about 20,000 characters); the
+  the engine reference (how to work fast in the editor, playbooks with the
+  shortest path for common requests, project layout, scenes, game code: about
+  13,000 characters, `src/shared/agent-core.ts`); every engine tool is loaded
+  from the first turn, and the session leaves out the user's own connectors,
+  MCP servers and plugins (`src/main/agent/session-options.ts`); the
   complete reference is `.foliage/ENGINE_GUIDE.md` (rewritten on open when
   the engine changed). The agent reads a section when it needs physics,
   sprites, models, boards or art details with the `engine_reference` tool,
@@ -81,9 +84,17 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   "object" for an entity and "Objects" for the hierarchy (the UI kit's README
   lists the words and rules). Mod+K is caught by the main process
   (`app:shortcut`), so it works from every state, the running game included.
-  Add > Playable character (3D) makes a Capsule with Third Person Character,
-  a ground if nothing is solid yet, and a following camera, in one undo step;
-  in a 2D scene it is the built-in character (see 2D characters below), a
+  Add > Playable character (3D) makes the built-in hero (`builtin:hero`: a
+  rigged, animated character made by the engine's code in `src/shared/hero3d`,
+  served to the model loader as if it were a .glb; it moves with the bundled
+  motion packs' clips read in place (sword combo, block, roll, hurt, death...;
+  its own simpler clips when the packs are missing), a cloak that swings with
+  its movement (`src/runtime/render/models/cloak.ts`); colors and gear on its
+  Model card, "Use my own model…" swaps in a project model) with Third
+  Person Character, a ground if nothing is solid yet, and a following camera (which steers
+  around terrain tree crowns through `terrain.objectsNear`), in one undo step;
+  in a 2D scene it is the built-in character (see 2D characters below; on a
+  tile map the 2D kit knight in the map's look), a
   platformer or top-down by the scene's gravity; shapes added by hand come
   with Collision. Behaviors declare the built-in
   parts they need (`needs: { body, collider }`), which come with them when
@@ -128,6 +139,27 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   `set_up_character` on a sprite and `engine_reference("characters")`;
   game code can reuse the parts (`PlatformerMotor`, `SpriteAnimator2D`...
   from `engine`). See `src/runtime/character2d`, `src/renderer/src/characters2d`.
+- **Gameplay comes ready-made too (the gameplay kit).** Engine behaviors for
+  what almost every game has, 2D and 3D: fighting on the characters (a sword
+  combo with a hit area that follows the facing, shots, a guard, a dodge roll
+  or dash that can't be hit at its start; on `primary`, `secondary`, `dodge`),
+  Health (teams, a moment of safety, knockback, flash, defeat, drops, coming
+  back at the Checkpoint), Enemy (one brain: guard, patrol, wander, sees and
+  hears, chases around walls with grid path finding, melee or ranged, flees,
+  goes home, boss bar; the same physics character as the player), Companion,
+  Projectile, Hazard, Pickup (counters in `game.inventory`), Door, Switch,
+  Chest, Breakable, TriggerArea, Talk and Sign (a dialog box with pages and
+  choices), Teleport, CameraZone, Timer, DayNightClock and Hud (hearts or a
+  bar, counters, prompts, messages, boss bar; pixel, clean or storybook,
+  drawn in the game's UI layer). Objects link without code through a `links`
+  list ("when on → open the gate") edited on the card under "When this
+  happens". Top-down scenes sort by where things stand (`sort2d: "feet"`:
+  lower on screen draws in front, by pivot and `sortOffset`; draw order only,
+  and 2D physics ignores z). The inspector's Add groups behaviors as
+  Characters, Enemies, Things, Rules and HUD; Add › More › Gameplay makes
+  the art-free ones. The AI reads `engine_reference("gameplay")`; 2D kit
+  objects get their behaviors from `src/shared/gameplay/kit-defaults.ts`.
+  See `src/runtime/gameplay`, `src/shared/gameplay`, `src/runtime/render/sprites/stand-sort.ts`.
 - **2D scenes have layers.** A 2D scene's `layers` (back to front) each
   have a depth (parallax from where the camera starts), drift, repeat,
   opacity, tint, a mixing mode (17, on display colors) and optionally a
@@ -254,6 +286,111 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   `game.effects.spawn()`. The AI writes effect files and checks them with
   `view_effect` (a contact sheet over time). See `src/shared/effects`,
   `src/runtime/effects` and `src/renderer/src/effects`.
+- **Places and objects can be Gaussian splats.** A `splat` component shows a
+  splat file from the project, as capture and training tools write them: 3DGS
+  `.ply` (Brush, Nerfstudio/gsplat, Postshot, Polycam, Luma) and SuperSplat's
+  compressed `.ply`, `.spz` versions 1 to 4 (Scaniverse, Marble), `.sog`
+  (PlayCanvas/SuperSplat), `.splat`, `.ksplat` and glTF/GLB with
+  `KHR_gaussian_splatting`; read by `src/shared/splat/io.ts` (and `formats/`)
+  into one in-memory `SplatCloud` (`src/shared/splat/data.ts`), written as
+  `.ply`, `.spz` or `.splat`. The file stays as it is on disk: the
+  component's `fix` (which axis is up, turn, mirror, real size, base centre
+  on the object's origin) stands it right, and `followMood`, `tint`,
+  `brightness`, `saturation`, `opacity` and `detail` tune it. Which way is up
+  is guessed when a file is placed (`src/shared/splat/orient.ts`: the file's
+  own hint, flat splats, light from above, things resting on the ground);
+  COLMAP-frame captures can lean or stand upside down, which "Stands the
+  wrong way up?" and "Make this a level" fix. Turn and Real size keep the
+  splat standing where it stood, from sliders too. Foliage draws splats with
+  its own WebGL2 renderer (`src/runtime/render/splats`; three's own splat
+  object needs WebGPU), the same in the editor and in Play: a preprocessing
+  pass works each splat out once per frame (its shape on screen, its
+  view-dependent colour from the file's spherical harmonics, the mood's light
+  and fog), then every splat object of a scene draws in one call, sorted by
+  distance together in a worker; one-off pictures (thumbnails, mood
+  previews, bakes, captures) are sorted for their own camera. Colours pass
+  through the inverse of the tone curve so they show as captured, then take
+  the mood's light, exposure, fog and grade like everything else; mostly
+  opaque splats write depth after their colour (flat ones along their own
+  plane, so a floor does not cover the feet standing on it), so water,
+  particles, sprites, ambient occlusion and selection outlines sort with
+  them. A level-of-detail tree (`src/shared/splat/lod.ts`, ~20% extra
+  splats) keeps each Quality level inside its splat budget (Low 1 M without
+  view-dependent colour, Medium 2.5 M with its first order, High 6 M with all
+  of it). Big files decode in a worker (editor), show a coarse version first
+  and go to the GPU a slice per frame; Play receives what the editor already
+  decoded and reads the rest itself. Add > More > Splat…, dragging a splat
+  file from Assets (real thumbnails) or from the computer into the world,
+  the inspector's Splat section and the frame-time
+  readout (splats drawn, GPU memory) are the hand path; game code uses
+  `entity.splat` (opacity, tint, fades, `dissolve`, `reveal`, `wind`, swap
+  `file`). Test content is made by `scripts/make-test-splats.mjs` (no
+  third-party splats in the repository). Collision, shaping and making splats
+  live next to it (`src/runtime/splats`, `src/renderer/src/splats/make`).
+- **Splats become places to play in.** "Make this a level" (the splat's
+  "Play in it" section, Find, the AI's `splat.world`) cleans the capture up,
+  finds the floor and which way is up (the thinnest axes of flat splats,
+  then RANSAC), stands it level with the floor at the object's feet, sizes
+  it from its ceiling when the units are clearly off, builds its collision
+  and puts a playable character on the floor with the camera inside, in one
+  undo step. Collision is built in a worker with progress and Cancel
+  (`src/shared/splat/collision`): an opacity field of the Gaussians on
+  voxels, floaters found as small solid parts and left out, holes closed,
+  floors thickened, then surface nets and quadric simplification per chunk
+  (a walking mesh and a smoother one for the camera), saved as
+  `<name>.collision.json` (settings, floor, light probes' grid) and
+  `<name>.collision.bin` next to the splat (a `<name>.collider.glb` that came
+  with it is used instead); it is rebuilt by itself when the splat's edits
+  or its settings change, and a later change of the fix only moves it. In
+  Play it is one Rapier trimesh per chunk (characters, stairs, enemies' path
+  finding, projectiles, Drop to ground and the place brush in the editor);
+  hand-made blockers, painted-away places and footstep regions are settings.
+  Meshes inside a splat are lit by it, per pixel: its light probes (made
+  from the splat's own colours, turned into scene light like the splat
+  itself and tinted by the mood) become a three.js light probe volume, so a
+  character in a warm lamp-lit room is warm and in a dim one dim but
+  readable; under a roof the scene's own lights drop to 15%, open to the sky
+  the sun stays; faint soft shadows sit under each foot and the body, with a
+  long one away from a strong light (`src/runtime/splats/lighting.ts`).
+  A collider that came with the splat (`<name>.collider.glb`) is what
+  characters walk on; trained captures' fuzzy floors are found with a
+  robust plane fit and snapped flat. The shaping tools (crop,
+  clean up with before/after, erase, lasso with delete, hide or split off,
+  paint away collision, blockers, "this is the floor", real size from two
+  points, pivot on the floor, save as a new file, merge) are in the brush
+  family and write `<name>.edits.json` (`foliage.splat-edits`, analytic
+  shapes in the file's frame, `src/shared/splat/edit-ops.ts`), never the
+  file itself. Game code: `splatRaycast`, `splatGround`, `splatLightAt`.
+- **Splats are mostly imported** (PLY, SPZ, SOG and more from capture apps:
+  Add › Splat…, the main road). **Foliage can also make them three ways.**
+  From the project's own content with
+  nothing installed: "Turn into a splat…" (Find; an expert tool for vistas,
+  not on the Make screen) or the
+  AI's `make_splat` photographs objects or the whole scene from planned
+  cameras with the viewport's own drawing (no fog, depth too), fuses the
+  pictures into flat oriented Gaussians on the surfaces in a worker
+  (`src/shared/splat/from-mesh.ts`; optional view-dependent colour), and at
+  Good and Best trains that result further with Brush on the same pictures
+  (cameras known exactly), prunes it to the true surfaces (no floaters or
+  needles) and keeps it only when it looks closer to the source than the
+  direct result from eight viewpoints neither was made from; the splat is saved as `assets/splats/<name>.spz`
+  with `<name>.collider.glb` of the solid parts, placed where the content
+  stood with `followMood: false`, the originals turned off (one undo step;
+  moving and playing objects stay). From photos or a video (experimental:
+  Find and the AI only, not on Make or Add; right near where the photos were
+  taken, smeared elsewhere; pruned against its cameras, and a poor capture is
+  reported): "Splat from photos…" trains on this computer with Brush (Apache-2.0), after COLMAP
+  works out the cameras when the photos have none; video frames are taken by
+  Chromium itself (evenly spaced, the sharpest of each stretch). Foliage
+  gets pinned releases of both from their official GitHub pages into its own
+  user-data folder, checked against SHA-256 values in the code
+  (`src/main/splat/managed.ts`; COLMAP after one OK); a copy the user
+  installed is used too. From a prompt: an optional World Labs connection
+  (the user's own key, asked before every world; `src/main/splat/worlds`).
+  Long work runs as jobs in the main process with progress, preview pictures
+  and Stop (`src/main/splat/jobs.ts`). The AI: `make_splat`, `view_splat`
+  (pictures plus floor, size, a top-down map and a clear place to stand),
+  `splat_world`, `engine_reference("splats")`. See `src/main/splat/README.md`.
 - **Things make sound.** A Web Audio engine in the runtime plays the same in
   Play and in exported games: mix groups (effects, ambience, music, voices,
   interface) under a master with ducking and a limiter, 3D sound placed on
@@ -380,6 +517,23 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
 - **Scenes sync both ways.** Edits in the editor autosave to the scene file;
   when an agent (or any tool) edits the file, the viewport reloads it as an
   undoable step.
+- **What Foliage can do is found where people look.** One list of how-to
+  entries (title, one sentence, where it lives, how to start it by hand, the
+  request for the AI, the words newcomers use, a picture drawn by the engine)
+  feeds the Make screen (title bar: everything you can make, 2D or 3D first,
+  each with "Make it" and "Ask the AI", which only fills the chat box), Find's
+  answers to questions ("dead cells", "make it rain", "why is it dark"), the
+  "?" in each inspector section and screen header (one sentence, a picture,
+  "Show me" pointing at the controls in turn, "Ask the AI about this"), and
+  the AI panel's suggestions (fitted to the game and the selection) and its
+  "Yours to change by hand" line after each turn. Guided flows join places
+  for things with several steps: "Pixel character from a 3D model" (a model,
+  including a built-in adventurer made by `src/shared/bake/adventurer.ts`, its
+  animations, the look with a live bake, baking, made playable) starts from
+  Add, a 2D character's "Use my own art…", a model's menu, Find and Make. The
+  first run offers a demo, a 2D game and a 3D game, one click each, ending in
+  Play. Areas add entries in `src/renderer/src/learn/entries/` (format in
+  `src/renderer/src/learn/README.md`).
 - **The plan lives on boards.** The Plan screen shows `boards/*.board.json`:
   cards (story beats, quest steps, systems...) with statuses, joined by
   arrows that can branch. The user and the agent both edit them; the agent
@@ -459,6 +613,16 @@ Library and Universal Animation Library 2 (Standard) by
 domain); each pack's own license text ships next to it in
 `resources/motion-packs/<pack>/LICENSE.txt`.
 
+Splats from photos use two programs Foliage downloads on first use from
+their official releases, keeps in its own folder and runs as separate
+processes (never inside Foliage or a project), each with its licence text
+next to it: [Brush](https://github.com/ArthurBrussee/brush) 0.3.0 by Arthur
+Brussee and contributors, Apache License 2.0; and
+[COLMAP](https://colmap.github.io) 4.2.1 by Johannes L. Schönberger and
+contributors, BSD 3-Clause, whose official Windows build ships third-party
+libraries under their own licences as its authors distribute them (among
+them Qt and GMP/MPFR under the LGPL and parts of SuiteSparse under the GPL).
+
 ## Development notes
 
 - `node scripts/shot.mjs --name <id> [--project <dir> [--template 3d|2d |
@@ -468,7 +632,9 @@ domain); each pack's own license text ships next to it in
   `.shots/user-data/<id>/projects`, never Documents), runs the JavaScript and
   writes `.shots/<id>.png` and the result to `.shots/<id>.json`. Its builds
   expose the stores as `window.__foliage` (see `src/renderer/src/lib/dev-hooks.ts`;
-  `npm run dev` has them too, normal production builds do not).
+  `npm run dev` has them too, normal production builds do not). With
+  `FOLIAGE_SHOT_QUIET=1` in its environment the window opens off-screen without
+  taking focus and keeps drawing there (capture runs that leave the screen alone).
   `src/main/dev-automation.ts` lists the environment variables behind it,
   including Engine RPC calls (the agent's tool path) without an agent. The
   main process's development seams (that automation, the PixelLab fake,

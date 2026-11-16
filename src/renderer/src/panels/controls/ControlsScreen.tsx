@@ -8,6 +8,7 @@
  * an `action` parameter in a behavior card.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { HelpButton } from '@/learn/HelpButton'
 import {
   CircleAlert,
   FolderOpen,
@@ -145,6 +146,7 @@ function Header() {
     <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
       <Gamepad2 size={16} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0 text-fg-subtle" />
       <h2 className="shrink-0 text-md font-semibold text-fg">Controls</h2>
+        <HelpButton topic="place.controls" quiet={false} />
       <p className="hidden min-w-0 truncate text-sm text-fg-subtle @min-[760px]/controls:block">
         What players press to play your game
       </p>

@@ -11,6 +11,7 @@ import { bridge } from '@/lib/bridge'
 import { ConnectionGlyph } from './ConnectionGlyph'
 import { Note, SettingRow, ago } from './ConnectionCard'
 import { useConnectionsStore } from './store'
+import { ManagedToolRow } from '@/splats/make/ManagedToolRow'
 
 function statusBadge(status: ProgramStatus): { label: string; variant: BadgeVariant } {
   switch (status.state) {
@@ -89,7 +90,8 @@ export function ProgramCard({ info, status }: { info: ProgramInfo; status: Progr
         </div>
         {error ? <Note tone="danger">{error}</Note> : null}
         {status.problem && !checking && !found ? <Note tone="warning">{status.problem}</Note> : null}
-        {!found && !checking ? (
+        {info.managed && (info.id === 'brush' || info.id === 'colmap') ? <ManagedToolRow id={info.id} /> : null}
+        {!found && !checking && !info.managed ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <dl className="grid min-w-0 flex-1 grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
               <dt className="text-fg-subtle">You need</dt>
@@ -111,11 +113,11 @@ export function ProgramCard({ info, status }: { info: ProgramInfo; status: Progr
         <div className="flex flex-col gap-2 border-t border-line pt-3">
           <SettingRow
             label={`Let the AI use ${info.name}`}
-            hint={status.enabled ? `The AI can make 3D models with ${info.name} when you ask for them.` : `Paused: the AI doesn’t use ${info.name} at all.`}
+            hint={status.enabled ? info.aiUse ?? `The AI can make 3D models with ${info.name} when you ask for them.` : `Paused: the AI doesn’t use ${info.name} at all.`}
             checked={status.enabled}
             onChange={(enabled) => void setOptions(info.id, { enabled })}
           />
-          <SettingRow
+          {info.askable === false ? null : <SettingRow
             label={`Ask before running ${info.name} scripts`}
             hint={status.askBeforeRunning
               ? '“Edit automatically” asks before the first script in each conversation. “Full auto” never asks.'
@@ -123,7 +125,7 @@ export function ProgramCard({ info, status }: { info: ProgramInfo; status: Progr
             checked={status.askBeforeRunning}
             disabled={!status.enabled}
             onChange={(askBeforeRunning) => void setOptions(info.id, { askBeforeRunning })}
-          />
+          />}
         </div>
       </div>
     </section>

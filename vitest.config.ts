@@ -14,5 +14,9 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    // The default 5 s is too tight when the machine is busy (several app
+    // launches while the suite runs): tests that pass alone timed out in full
+    // runs. A slow test is still caught by its own assertions on time.
+    testTimeout: 20_000,
   },
 })

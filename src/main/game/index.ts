@@ -10,6 +10,7 @@ import { getMainWindow, handle, listen } from '../context'
 import { invokeEngine, registerLocalEngineMethod } from '../engine-rpc'
 import { capturePageWithin, drawsNow, looksBlank } from '../editor-capture'
 import { handleGameRequest } from './protocol'
+import { packStore } from '../motion'
 import { endGameFrames, trackGameFrame } from './processes'
 import { setGameRunning } from './keep-running'
 import { buildGame, getServedBuild, mapStacks, startGameService, stopGameService } from './service'
@@ -104,7 +105,7 @@ async function captureGame(maxSize = 1280): Promise<EngineCapture> {
 
 /** Call once the app is ready. Returns a function that stops the build service. */
 export function registerGame(): () => void {
-  protocol.handle(GAME_SCHEME, (request) => handleGameRequest(request, { getBuild: getServedBuild }))
+  protocol.handle(GAME_SCHEME, (request) => handleGameRequest(request, { getBuild: getServedBuild, readPackFile: (id, file) => packStore().read(id, file) }))
   installPermissionPolicy()
   handle('game:build', (options) => buildGame({ force: options?.force === true }))
   handle('game:mapStacks', (buildId, stacks) => mapStacks(buildId, stacks))

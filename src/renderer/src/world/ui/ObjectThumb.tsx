@@ -3,6 +3,8 @@ import { memo, useEffect, useState } from 'react'
 import { Boxes } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { isKitPath } from '@shared/objects/kit'
+import { parseKitObjectPath, type KitRef } from '@shared/kit2d/catalog'
+import { KitThumb } from '@/kit2d/KitPicker'
 import { useObjectLibrary } from '../library'
 import { cachedObjectThumb, requestObjectThumb } from '../object-thumbs'
 
@@ -12,6 +14,20 @@ function renderSize(box: number): number {
 }
 
 export const ObjectThumb = memo(function ObjectThumb({ path, box, className }: { path: string; box: number; className?: string }) {
+  const kit = kitRefOfObject(path)
+  if (kit) return <KitThumb kitRef={kit} box={box} className={cn('rounded-sm', className)} />
+  return <ModelObjectThumb path={path} box={box} className={className} />
+})
+
+/** A 2D kit object, virtual ("2D kit/rich/top/oak.object.json") or copied into the project (assets/objects/kit2d/rich-top/oak.object.json). */
+function kitRefOfObject(path: string): KitRef | null {
+  const direct = parseKitObjectPath(path)
+  if (direct) return direct
+  const m = path.match(/^assets\/objects\/kit2d\/(classic|rich)-(top|side)\/([a-z0-9-]+)\.object\.json$/)
+  return m ? parseKitObjectPath(`2D kit/${m[1]}/${m[2]}/${m[3]}.object.json`) : null
+}
+
+const ModelObjectThumb = memo(function ModelObjectThumb({ path, box, className }: { path: string; box: number; className?: string }) {
   // Redraw when the object file changes (and once it is read: 0 before).
   const version = useObjectLibrary((s) => (isKitPath(path) ? 1 : s.docs[path] ? 1 + (s.fileVersions[path] ?? 0) : 0))
   const size = renderSize(box)

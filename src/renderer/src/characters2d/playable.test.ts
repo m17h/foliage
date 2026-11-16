@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { SceneDocSchema, serializeScene } from '@shared/scene'
 import template from '../../../templates/2d/scenes/main.scene.json'
-import { addPlayableCharacter2D, kindForGravity, switchCharacterKind, switchSceneKind } from './playable'
+import { addPlayableCharacter2D, kindForGravity, playerStartFor, switchCharacterKind, switchSceneKind } from './playable'
 
 const fresh = (gravity?: [number, number, number]) => SceneDocSchema.parse({ ...template, ...(gravity ? { gravity } : {}) })
+
+describe('where a new player stands on a tile map', () => {
+  it('goes to the map start when it was never placed, and stays where it was put', () => {
+    expect(playerStartFor([0, 0, 0], false, [-12.5, 6.5])).toEqual([-12.5, 6.5])
+    // Placed on purpose, already a character, or no map start: left alone.
+    expect(playerStartFor([3, -2, 0], false, [-12.5, 6.5])).toBeNull()
+    expect(playerStartFor([0, 0, 0], true, [-12.5, 6.5])).toBeNull()
+    expect(playerStartFor([0, 0, 0], false, null)).toBeNull()
+  })
+})
 
 describe('playable character in 2D', () => {
   it('in a new 2D project: a platformer on grassy ground, the camera follows it', () => {
@@ -11,7 +21,9 @@ describe('playable character in 2D', () => {
     expect(r.kind).toBe('platformer')
     const player = r.doc.entities.find((e) => e.id === r.player)!
     expect(player.components.sprite?.image).toBe('builtin:sprout')
-    expect(player.components.behaviors).toEqual({ PlatformerCharacter: {} })
+    // Ready to play and to take hits: it dashes and has three hearts (gameplay kit).
+    expect(player.components.behaviors).toEqual({ PlatformerCharacter: { dashSpeed: 14 }, Health: { max: 3 } })
+    expect(r.doc.sort2d).toBeUndefined()
     expect(player.components.body?.kind).toBe('kinematic')
     expect(player.components.collider?.shape).toBe('capsule')
     expect(player.components.tags).toEqual(['player'])
@@ -20,15 +32,28 @@ describe('playable character in 2D', () => {
     expect(ground.components.sprite?.image).toBe('builtin:ground')
     expect(ground.components.collider?.size).toEqual([24, 1.8, 1])
     expect(r.cameraAdded).toBe(false)
-    expect(r.doc.entities.find((e) => e.id === r.camera)!.components.behaviors).toEqual({ FollowCamera2D: {} })
+    expect(r.doc.entities.find((e) => e.id === r.camera)!.components.behaviors).toEqual({ FollowCamera2D: {}, Hud: { counters: '' } })
     expect(SceneDocSchema.safeParse(r.doc).success).toBe(true)
+  })
+
+  it('on a tile map: the 2D kit knight in the look and view of the map', () => {
+    const base = fresh()
+    const withMap = (ppu: number, gravity: [number, number, number]) => {
+      const doc = SceneDocSchema.parse({ ...base, gravity, entities: [...base.entities.map((e) => (e.components.camera ? { ...e, components: { ...e.components, camera: { ...e.components.camera, pixelsPerUnit: ppu } } } : e)), { id: 'map', name: 'Map', transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, components: { tilemap: { file: 'tilemaps/m.tilemap.json' } } }] })
+      const r = addPlayableCharacter2D(doc)
+      return r.doc.entities.find((e) => e.id === r.player)!.components.sprite?.image
+    }
+    expect(withMap(16, [0, -9.81, 0])).toBe('builtin:kit/classic/side/knight')
+    expect(withMap(32, [0, 0, 0])).toBe('builtin:kit/rich/top/knight')
   })
 
   it('with gravity off: top-down, facing down, on a meadow that is not solid', () => {
     const r = addPlayableCharacter2D(fresh([0, 0, 0]))
     expect(r.kind).toBe('top-down')
     const player = r.doc.entities.find((e) => e.id === r.player)!
-    expect(player.components.behaviors).toEqual({ TopDownCharacter: {} })
+    expect(player.components.behaviors).toEqual({ TopDownCharacter: {}, Health: { max: 3 } })
+    expect(r.doc.sort2d).toBe('feet')
+    expect(r.doc.entities.find((e) => e.id === r.camera)!.components.behaviors).toMatchObject({ FollowCamera2D: {}, Hud: { counters: '' } })
     expect(player.components.sprite?.direction).toBe('down')
     const meadow = r.doc.entities.find((e) => e.id === r.ground)!
     expect(meadow.components.sprite?.image).toBe('builtin:meadow')
@@ -71,7 +96,8 @@ describe('playable character in 2D', () => {
     const meadow = top.entities.find((e) => e.id === r.ground)!
     expect(meadow.components.sprite?.image).toBe('builtin:meadow')
     expect(meadow.components.collider).toBeUndefined()
-    expect(top.entities.find((e) => e.id === r.player)!.components.behaviors).toEqual({ TopDownCharacter: {} })
+    expect(top.entities.find((e) => e.id === r.player)!.components.behaviors).toMatchObject({ TopDownCharacter: { dashSpeed: 14 }, Health: { max: 3 } })
+    expect(top.sort2d).toBe('feet')
     expect(() => serializeScene(top)).not.toThrow()
     const side = switchSceneKind(top, ids, 'platformer')
     expect(side.gravity).toEqual([0, -9.81, 0])

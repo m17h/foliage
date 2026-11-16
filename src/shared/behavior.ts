@@ -19,6 +19,8 @@ const common = {
   group: z.string().max(60).optional(),
   /** Id of a project slider (sliders.json) this parameter follows: while it exists, its value is the parameter's. */
   slider: z.string().max(40).optional(),
+  /** Shown on the card only while other parameters have one of these values: . */
+  when: z.record(z.string().max(60), z.array(z.union([z.string(), z.boolean(), z.number()])).max(20)).optional(),
 }
 
 const hex = z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/)
@@ -33,6 +35,8 @@ export const ParamSpecSchema = z.discriminatedUnion('type', [
     step: z.number().positive().optional(),
     /** Short unit shown after the value, e.g. "m/s" or "°". */
     unit: z.string().max(12).optional(),
+    /** What a value of 0 means when the behavior works it out itself (shown instead of 0), e.g. "Automatic". */
+    zero: z.string().max(40).optional(),
     ...common,
   }),
   z.object({ type: z.literal('boolean'), default: z.boolean(), ...common }),
@@ -86,6 +90,15 @@ export interface ParamValueByType {
   sound: string
 }
 
+/** An event or action a behavior offers to links: its name in code and how the card says it. */
+export const LinkPointSchema = z.object({
+  name: z.string().min(1).max(40),
+  label: z.string().max(80).optional(),
+  /** Actions: what `value` means for it ("Message", "Amount"), when it takes one. */
+  value: z.string().max(40).optional(),
+})
+export type LinkPoint = z.infer<typeof LinkPointSchema>
+
 export const BehaviorInfoSchema = z.object({
   /** Unique name, PascalCase by convention. This is the key stored in scene files. */
   name: z.string().min(1).max(80),
@@ -104,8 +117,16 @@ export const BehaviorInfoSchema = z.object({
     .object({
       body: z.record(z.string(), z.unknown()).optional(),
       collider: z.record(z.string(), z.unknown()).optional(),
+      /** Other behaviors that come with it (Enemy brings Health). */
+      behaviors: z.array(z.string().min(1).max(80)).max(8).optional(),
     })
     .default({}),
+  /** Where the inspector's Add list puts it: Characters, Enemies, Things, Rules, HUD (else with the project's own). */
+  category: z.string().max(40).optional(),
+  /** Things that happen to it that other objects can be linked to ("pulled", "opened", "defeated"). */
+  events: z.array(LinkPointSchema).max(24).optional(),
+  /** Things it can be told to do by a link ("open", "toggle", "heal"). */
+  actions: z.array(LinkPointSchema).max(24).optional(),
 })
 export type BehaviorInfo = z.infer<typeof BehaviorInfoSchema>
 

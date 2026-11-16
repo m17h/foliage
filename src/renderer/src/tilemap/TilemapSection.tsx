@@ -1,0 +1,139 @@
+/**
+ * The inspector's Tilemap section: the painter lives in the viewport; here
+ * is what the map is (size, look, layers and what they hold) and, under
+ * More, collision, the marked places and dressing them with the 2D kit.
+ */
+import { useState } from 'react'
+import { HelpButton } from '@/learn/HelpButton'
+import { Brush, Grid3x3, Shirt } from 'lucide-react'
+import { updateEntity } from '@shared/scene-ops'
+import type { TilemapComponent } from '@shared/tilemap/format'
+import { Button, Checkbox, Field, More, NumberField, Section, Select, toast } from '@/components/ui'
+import { sceneStore, useSceneStore } from '@/store/scene'
+import { useEditorStore } from '@/store/editor'
+import { dressPlaces, resizeTilemapEdges, setTilemapLayerVisible, type MapEdges } from './actions'
+import { tileTools, useTileTools } from './painter'
+import { useTilemapStore } from './store'
+
+export function TilemapSection({ id }: { id: string }) {
+  const component = useSceneStore((s) => s.doc?.entities.find((e) => e.id === id)?.components.tilemap as TilemapComponent | undefined)
+  useTilemapStore((s) => s.version)
+  const map = useTilemapStore((s) => (component?.file ? s.maps[component.file] : undefined))
+  const error = useTilemapStore((s) => (component?.file ? s.errors[component.file] : undefined))
+  const painting = useTileTools((s) => s.mapId === id && !!s.tool)
+  const flat = useEditorStore((s) => s.viewMode === '2d')
+  const [dressing, setDressing] = useState(false)
+  if (!component) return null
+  const places = map?.doc.places ?? []
+  const counts = new Map<string, number>()
+  for (const p of places) counts.set(p.kind, (counts.get(p.kind) ?? 0) + 1)
+  return (
+    <Section title="Tilemap" icon={Grid3x3} storageKey="inspector.tilemap" help={<HelpButton topic="world.tile-painter" />}>
+      <div className="flex flex-col gap-2 px-3 py-2">
+        {error ? <p className="text-xs text-danger">{error}</p> : null}
+        {!map && !error ? <p className="text-xs text-fg-subtle">Loading {component.file}…</p> : null}
+        {map ? (
+          <p className="text-xs text-fg-muted" data-testid="tilemap-facts">
+            {map.doc.size[0]} x {map.doc.size[1]} tiles, {map.doc.look === 'rich' ? 'rich (32 px)' : 'classic (16 px)'} look, {map.doc.view === 'top' ? 'seen from above' : 'side view'}.
+          </p>
+        ) : null}
+        <Button
+          size="sm"
+          variant={painting ? 'secondary' : 'primary'}
+          icon={Brush}
+          fullWidth
+          data-testid="tilemap-paint"
+          disabled={!map}
+          onClick={() => {
+            if (!flat) useEditorStore.getState().setViewMode('2d')
+            tileTools.getState().setTool(id, painting ? null : 'paint')
+          }}
+        >
+          {painting ? 'Stop painting' : 'Paint tiles'}
+        </Button>
+        {map ? (
+          <div className="flex flex-col gap-1">
+            {map.doc.layers.map((l, i) => (
+              <Checkbox
+                key={l.id}
+                checked={l.visible}
+                label={`${l.name}${l.slot === 'above' ? ' (above characters)' : ''}`}
+                onCheckedChange={(v) => setTilemapLayerVisible(map.path, i, v === true)}
+              />
+            ))}
+          </div>
+        ) : null}
+        <More id="inspector.tilemap" count={3}>
+          {map ? <SizeRow file={map.path} size={map.doc.size} /> : null}
+          <Checkbox
+            checked={component.collider !== false}
+            label="Tiles collide"
+            onCheckedChange={(v) => sceneStore.getState().commit(v ? 'Tiles collide' : 'Tiles do not collide', (d) => updateEntity(d, id, { components: { tilemap: { ...component, collider: v === true } } }))}
+          />
+          {places.length ? (
+            <div className="flex flex-col gap-1.5">
+              <p className="text-xs text-fg-subtle">
+                Marked places: {[...counts].map(([k, n]) => `${n} ${k}`).join(', ')}.
+              </p>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={Shirt}
+                loading={dressing}
+                data-testid="tilemap-dress"
+                onClick={async () => {
+                  setDressing(true)
+                  try {
+                    const placed = (await dressPlaces(id, {})).placed
+                    toast(placed.length ? `Placed ${placed.length} things` : 'Nothing to place yet', { description: placed.length ? 'Houses, props and trees on the marked places. Undo takes them away.' : 'The 2D kit has nothing for these places yet.' })
+                  } finally {
+                    setDressing(false)
+                  }
+                }}
+              >
+                Dress the marked places
+              </Button>
+            </div>
+          ) : null}
+          <p className="text-xs text-fg-subtle">File: {component.file}</p>
+        </More>
+      </div>
+    </Section>
+  )
+}
+
+const SIDES: { value: keyof MapEdges | 'all'; label: string }[] = [
+  { value: 'right', label: 'Right' },
+  { value: 'bottom', label: 'Bottom' },
+  { value: 'left', label: 'Left' },
+  { value: 'top', label: 'Top' },
+  { value: 'all', label: 'All sides' },
+]
+
+/** Size: add or take away tiles on any side (what is painted stays where it is; new space gets the map's main ground). */
+function SizeRow({ file, size }: { file: string; size: [number, number] }) {
+  const [side, setSide] = useState<keyof MapEdges | 'all'>('right')
+  const [n, setN] = useState(8)
+  const change = (sign: 1 | -1) => {
+    const k = sign * Math.max(1, Math.round(n))
+    const edges: MapEdges = side === 'all' ? { left: k, right: k, top: k, bottom: k } : { [side]: k }
+    void resizeTilemapEdges(file, edges).then((r) => {
+      if (r) toast(`The map is ${r.size[0]} x ${r.size[1]} tiles`, { description: sign > 0 ? 'The new space has the main ground of the map. Undo takes it back.' : 'What was past the new edge is gone. Undo brings it back.' })
+    })
+  }
+  return (
+    <Field label="Size">
+      <div className="flex flex-1 flex-wrap items-center gap-1.5" data-testid="tilemap-size">
+        <span className="text-xs text-fg-muted">{size[0]} x {size[1]}</span>
+        <Select size="sm" aria-label="Which side" value={side} onValueChange={(v) => setSide(v as keyof MapEdges | 'all')} options={SIDES} />
+        <NumberField aria-label="Tiles" value={n} min={1} max={1024} step={1} precision={0} onChange={(v) => setN(Math.round(v))} className="w-14" />
+        <Button size="sm" variant="secondary" data-testid="tilemap-grow" onClick={() => change(1)}>
+          Grow
+        </Button>
+        <Button size="sm" variant="ghost" data-testid="tilemap-shrink" disabled={side === 'left' || side === 'right' ? size[0] - n < 4 : side === 'top' || side === 'bottom' ? size[1] - n < 4 : size[0] - 2 * n < 4 || size[1] - 2 * n < 4} onClick={() => change(-1)}>
+          Shrink
+        </Button>
+      </div>
+    </Field>
+  )
+}

@@ -285,6 +285,8 @@ export function freshOutputs(recipePath: string, taken: ReadonlySet<string>): { 
 
 /** A recipe path for a model and view that is not taken: "assets/hero-side.bake.json". */
 export function recipePathFor(modelPath: string, view: BakeViewName, taken: ReadonlySet<string>): string {
+  // A built-in model (builtin:hero) has no folder: its sheets go to assets/sprites.
+  if (modelPath.startsWith('builtin:')) return recipePathFor(`assets/sprites/${modelPath.slice(8).split('?')[0]}.glb`, view, taken)
   const dir = dirOf(modelPath)
   const stem = baseOf(modelPath).replace(/\.(glb|gltf)$/i, '')
   const at = (file: string) => (dir ? `${dir}/${file}` : file)

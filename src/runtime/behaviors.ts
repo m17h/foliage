@@ -50,6 +50,9 @@ export function defineBehavior<const P extends ParamSpecs = {}, I extends Behavi
     description: config.description ?? '',
     params: params as P,
     needs: config.needs ?? {},
+    ...(config.category ? { category: config.category } : {}),
+    ...(config.events ? { events: config.events } : {}),
+    ...(config.actions ? { actions: config.actions } : {}),
     setup: config.setup,
     [BRAND]: true,
   }
@@ -134,6 +137,9 @@ export function buildRegistry(modules: readonly { path: string; exports: Record<
         description: value.description,
         params: value.params,
         needs: value.needs,
+        category: value.category,
+        events: value.events,
+        actions: value.actions,
         source: module.path,
       })
       if (!parsed.success) {

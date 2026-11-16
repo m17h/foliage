@@ -52,6 +52,11 @@ function firstLine(text: string, max = 90): string {
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line
 }
 
+/** How the engine's behaviors are grouped in the Add list (their `category`), in order. */
+const BEHAVIOR_GROUPS: readonly string[] = ['Characters', 'Enemies', 'Things', 'Rules', 'HUD']
+const ONLY_3D_BEHAVIORS = new Set(['ThirdPersonCharacter', 'ThirdPersonCamera', 'FirstPersonCharacter', 'Wanderer'])
+const ONLY_2D_BEHAVIORS = new Set(['PlatformerCharacter', 'TopDownCharacter', 'FollowCamera2D', 'Patroller', 'OneWayPlatform', 'MovingPlatform', 'Ladder'])
+
 const BUILTIN_PREFIX = '\u0000builtin:'
 const CUSTOM = '\u0000custom'
 const GROUP_TITLES = { Looks: 'Looks', Physics: 'Physics' } as const
@@ -66,15 +71,22 @@ function AddList({ ids, onDone, onCustom }: { ids: readonly string[]; onDone: ()
   // Built-ins missing from at least one selected object; ones every object has are left out of the list.
   const missing = BUILTIN_COMPONENT_KEYS.filter((k) => components.some((c) => !c[k]))
 
+  // The game's own behaviors first, then the engine's by kind (Characters, Enemies, Things, Rules, HUD).
+  const groupOf = (info: (typeof addable)[number]) => (info.source.startsWith('engine:') ? (info.category && BEHAVIOR_GROUPS.includes(info.category) ? info.category : 'More behaviors') : 'Your game’s')
+  const rank = (g: string) => (g === 'Your game’s' ? -1 : BEHAVIOR_GROUPS.includes(g) ? BEHAVIOR_GROUPS.indexOf(g) : BEHAVIOR_GROUPS.length)
+  // Within a group, the behaviors made for the other kind of scene come last (still found by typing).
+  const mode = sceneStore.getState().doc?.mode ?? '3d'
+  const otherKind = (name: string) => (mode === '2d' ? ONLY_3D_BEHAVIORS.has(name) : ONLY_2D_BEHAVIORS.has(name))
+  const sorted = [...addable].sort((a, b) => rank(groupOf(a)) - rank(groupOf(b)) || Number(otherKind(a.name)) - Number(otherKind(b.name)))
   const items: SearchListItem[] = [
-    ...addable.map((info) => ({
+    ...sorted.map((info) => ({
       value: info.name,
       label: humanizeBehaviorName(info.name),
       description: firstLine(info.description) || undefined,
       icon: Zap,
       iconClassName: 'text-accent-hover',
-      keywords: `${info.name} behavior`,
-      group: 'Behaviors',
+      keywords: `${info.name} behavior ${info.category ?? ''} ${(info.events ?? []).map((e) => e.label ?? e.name).join(' ')}`,
+      group: groupOf(info),
     })),
     ...(['Looks', 'Physics'] as const).flatMap((group) =>
       missing
@@ -114,10 +126,11 @@ function AddList({ ids, onDone, onCustom }: { ids: readonly string[]; onDone: ()
     // What the behavior declares it needs (Physics, Collision) comes with it, in the same undo step.
     const info = behaviors.find((b) => b.name === name)
     const doc = sceneStore.getState().doc
-    const brought = new Set(ids.flatMap((id) => { const e = entityById(doc, id); return e ? missingNeeds(e, info) : [] }))
+    const brought = new Set<string>(ids.flatMap((id) => { const e = entityById(doc, id); return e ? missingNeeds(e, info) : [] }))
+    for (const other of info?.needs?.behaviors ?? []) if (ids.some((id) => !entityById(doc, id)?.components.behaviors?.[other])) brought.add(`behavior:${other}`)
     commitEntities(() => `Add ${humanizeBehaviorName(name)} to ${describeEntities(ids)}`, ids, (e) => addBehaviorWithNeedsPatch(e, name, info))
     if (brought.size) {
-      const parts = [...brought].map((k) => BUILTIN_META[k].title)
+      const parts = [...brought].map((k) => (k.startsWith('behavior:') ? humanizeBehaviorName(k.slice(9)) : BUILTIN_META[k as 'body' | 'collider'].title))
       toast(`${humanizeBehaviorName(name)} added with ${parts.join(' and ')}`, { description: 'It needs them to work. Undo removes all of it; each can be removed on its own from its ⋯ menu.' })
     }
   }

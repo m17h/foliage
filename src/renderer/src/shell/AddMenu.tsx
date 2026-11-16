@@ -7,7 +7,9 @@
  */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentType, KeyboardEvent, ReactNode } from 'react'
-import { Boxes, Brush, Ellipsis, Gamepad2, Import, Lightbulb, MountainSnow, PersonStanding, Search, Shapes, Sparkles, Stamp, Volume2 } from 'lucide-react'
+import { Boxes, Brush, Grid3x3, Ellipsis, Gamepad2, Import, LayoutGrid, Lightbulb, Trees, MountainSnow, PersonStanding, Search, Shapes, Sparkles, Stamp, UserRoundPlus, Volume2, Skull, Heart, SquareDashed, Flag, Flame, Scan, Timer, SunMoon, Sparkle } from 'lucide-react'
+import { addGameplayThing, isGameplayAdd } from '@/gameplay/add'
+import { startFlow } from '@/learn/flows/store'
 import { addDecal } from '@/surfaces/decal-actions'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -31,14 +33,22 @@ import { ColliderComponentSchema } from '@shared/scene'
 import type { Entity } from '@shared/scene'
 import type { EntityPreset } from '@shared/scene-ops'
 import { KIT_ITEMS } from '@shared/objects/kit'
+import { itemsForView } from '@shared/kit2d/catalog'
+import { amendKitScene, kitPathFor, useSceneKit } from '@/kit2d/actions'
+import { openKitPicker } from '@/kit2d/KitPicker'
+import { openSetDialog } from '@/kit2d/SetDialog'
 import { importWithPicker } from '@/panels/assets/import'
 import { openNewCharacterDialog } from '@/panels/character/character-store'
 import { newPixelArt } from '@/panels/pixel/NewPixelArtDialog'
 import { PRESET_GROUPS } from '@/panels/hierarchy/entity-kind'
 import { newTerrain } from '@/terrain/NewTerrainDialog'
+import { newTilemap } from '@/tilemap/NewTilemapDialog'
 import { openEffectPicker } from '@/effects/EffectPicker'
+import { openSplatPicker } from '@/splats/SplatPicker'
 import { openSoundPicker } from '@/sound/SoundPicker'
 import { terrainStandPoint } from '@/terrain/actions'
+import { editorSplatWorlds } from '@/splats/world/actions'
+import { splatStandPoint } from '@/splats/world/stand'
 import { getViewportHandle } from '@/viewport/handle'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { light2dPreset } from '@/layers2d/placement'
@@ -55,12 +65,23 @@ import { cn } from '@/lib/cn'
 const ACTION_ICONS: Record<AddAction, LucideIcon> = {
   'playable-character': Gamepad2,
   terrain: MountainSnow,
+  tilemap: Grid3x3,
   effect: Sparkles,
   sound: Volume2,
   'pixel-art': Brush,
   'layered-character': PersonStanding,
   import: Import,
   decal: Stamp,
+  'pixel-from-3d': UserRoundPlus,
+  splat: Sparkle,
+  enemy: Skull,
+  hud: Heart,
+  'trigger-area': SquareDashed,
+  checkpoint: Flag,
+  'hazard-area': Flame,
+  'camera-zone': Scan,
+  timer: Timer,
+  'day-night': SunMoon,
 }
 
 const SUBMENU_ICONS: Record<string, LucideIcon> = { shape: Shapes, light: Lightbulb, objects: Boxes, more: Ellipsis }
@@ -101,15 +122,17 @@ export function addPlayableCharacterByHand(): void {
     addPlayable2DByHand()
     return
   }
-  const standAt = terrainStandPoint()
+  // On a terrain, else on a splat's floor with the camera inside the room (splats/world/stand.ts).
+  const inSplat = terrainStandPoint() ? null : splatStandPoint(editorSplatWorlds())
+  const standAt = terrainStandPoint() ?? inSplat?.feet
   let result: ReturnType<typeof addPlayableCharacter> | null = null
-  store.commit('Add playable character', (doc) => (result = addPlayableCharacter(doc, { standAt })).doc)
+  store.commit('Add playable character', (doc) => (result = addPlayableCharacter(doc, { standAt, cameraAt: inSplat?.camera })).doc)
   const done = result as ReturnType<typeof addPlayableCharacter> | null
   if (!done) return
   store.select(done.player)
   // On a terrain the view may be far away or under a hill: look at the new character.
   if (standAt) getViewportHandle()?.frameAround([standAt[0], standAt[1] + 1, standAt[2]], 7)
-  const where = done.ground ? 'It has a ground to run on' : standAt ? 'It stands on the terrain' : 'It is at the middle of the scene'
+  const where = done.ground ? 'It has a ground to run on' : inSplat ? 'It stands on the floor of the splat' : standAt ? 'It stands on the terrain' : 'It is at the middle of the scene'
   const camera = done.cameraAdded ? 'a new camera follows it' : 'the camera follows it'
   toast('Player added', { description: `${where} and ${camera}. Press Play to run around (WASD or a controller).` })
 }
@@ -118,11 +141,15 @@ export function addPlayableCharacterByHand(): void {
 export function runAddAction(id: AddAction): void {
   if (id === 'playable-character') addPlayableCharacterByHand()
   else if (id === 'terrain') newTerrain()
+  else if (id === 'tilemap') newTilemap()
   else if (id === 'effect') openEffectPicker()
   else if (id === 'sound') openSoundPicker()
   else if (id === 'pixel-art') newPixelArt()
   else if (id === 'layered-character') openNewCharacterDialog()
   else if (id === 'decal') addDecal()
+  else if (id === 'pixel-from-3d') startFlow('pixel-from-3d')
+  else if (id === 'splat') openSplatPicker()
+  else if (isGameplayAdd(id)) addGameplayThing(id)
   else void importWithPicker()
 }
 
@@ -132,7 +159,10 @@ export function runAddAction(id: AddAction): void {
  * `onPreset` places presets somewhere else (Add child).
  */
 export function chooseAdd(key: RecentKey, onPreset: (preset: EntityPreset) => void = (preset) => void addPresetByHand(preset)): void {
-  if (key.startsWith('object:')) void placeObject(key.slice(7))
+  if (key.startsWith('object:')) {
+    const kit = key.startsWith('object:2D kit/')
+    void placeObject(key.slice(7)).then((id) => (id && kit ? amendKitScene() : undefined))
+  }
   else {
     const entry = ADD_ITEMS[key as AddItemId]
     if (!entry) return
@@ -180,22 +210,28 @@ interface ObjectRow {
   key: RecentKey
   path: string
   name: string
-  group: 'In this project' | 'Starter kit'
+  group: 'In this project' | 'Starter kit' | '2D kit'
   keywords: string
 }
 
 /** The project's own reusable objects (by name), then the starter kit. */
 function useObjectRows(): ObjectRow[] {
   const docs = useObjectLibrary((s) => s.docs)
+  const kind = useSceneKind()
+  const kit2d = useSceneKit()
   return useMemo(() => {
     const kitIds = new Set(KIT_ITEMS.map((k) => k.path))
     const own = Object.entries(docs)
-      .filter(([path]) => !path.startsWith('assets/objects/kit/') && !kitIds.has(path))
+      .filter(([path]) => !path.startsWith('assets/objects/kit/') && !path.startsWith('assets/objects/kit2d/') && !kitIds.has(path))
       .sort((a, b) => a[1].name.localeCompare(b[1].name))
       .map(([path, doc]): ObjectRow => ({ key: `object:${path}`, path, name: doc.name, group: 'In this project', keywords: `reusable ${doc.description ?? ''}` }))
-    const kit = KIT_ITEMS.map((k): ObjectRow => ({ key: `object:${k.path}`, path: k.path, name: k.name, group: 'Starter kit', keywords: `starter kit ${k.keywords}` }))
+    // 2D scenes: the 2D kit in the scene's look and view; 3D scenes: the starter kit.
+    const kit =
+      kind === '2d'
+        ? itemsForView(kit2d.view).map((d): ObjectRow => { const path = kitPathFor(d.id, kit2d); return { key: `object:${path}`, path, name: d.name, group: '2D kit', keywords: `2d kit ${d.tags.join(' ')}` } })
+        : KIT_ITEMS.map((k): ObjectRow => ({ key: `object:${k.path}`, path: k.path, name: k.name, group: 'Starter kit', keywords: `starter kit ${k.keywords}` }))
     return [...own, ...kit]
-  }, [docs])
+  }, [docs, kind, kit2d.look, kit2d.view])
 }
 
 function ObjectRowItem({ parts, row, onDone }: { parts: Parts; row: ObjectRow; onDone?: () => void }) {
@@ -223,7 +259,8 @@ function ObjectsSubmenu({ parts, rows, label }: { parts: Parts; rows: ObjectRow[
   const needle = query.trim().toLowerCase()
   const shown = needle ? rows.filter((r) => `${r.name} ${r.keywords}`.toLowerCase().includes(needle)) : rows
   const own = shown.filter((r) => r.group === 'In this project')
-  const kit = shown.filter((r) => r.group === 'Starter kit')
+  const kit = shown.filter((r) => r.group === 'Starter kit' || r.group === '2D kit')
+  const kitLabel = rows.some((r) => r.group === '2D kit') ? '2D kit' : 'Starter kit'
   return (
     <Sub>
       <SubTrigger icon={SUBMENU_ICONS.objects} data-testid="add-objects">
@@ -235,7 +272,17 @@ function ObjectsSubmenu({ parts, rows, label }: { parts: Parts; rows: ObjectRow[
           {own.map((r) => (
             <ObjectRowItem key={r.key} parts={parts} row={r} />
           ))}
-          {kit.length ? <Label>Starter kit</Label> : null}
+          {kitLabel === '2D kit' && !needle ? (
+            <parts.Item icon={LayoutGrid} onSelect={() => openKitPicker()} data-testid="add-kit2d-browse">
+              Browse the 2D kit…
+            </parts.Item>
+          ) : null}
+          {kitLabel === '2D kit' && !needle ? (
+            <parts.Item icon={Trees} onSelect={() => openSetDialog()} data-testid="add-kit2d-sets">
+              Dress an area with a set…
+            </parts.Item>
+          ) : null}
+          {kit.length ? <Label>{kitLabel}</Label> : null}
           {kit.map((r) => (
             <ObjectRowItem key={r.key} parts={parts} row={r} />
           ))}
@@ -433,8 +480,9 @@ export function AddMenuItems({ menu, onPreset, presetsOnly }: { menu: 'dropdown'
   // 2D: reusable objects appear once the project has its own (the starter kit is made of 3D shapes).
   const ownObjects = objects.filter((o) => o.group === 'In this project')
   const entries: AddEntry[] =
-    kind === '2d' && ownObjects.length ? [...layout.entries.slice(0, -1), { kind: 'submenu', id: 'objects', label: 'Reusable objects', groups: [] }, layout.entries.at(-1)!] : layout.entries
-  const menuObjects = kind === '2d' ? ownObjects : objects
+    kind === '2d' && !layout.entries.some((e) => e.kind === 'submenu' && e.id === 'objects') ? [...layout.entries.slice(0, -1), { kind: 'submenu', id: 'objects', label: 'Reusable objects', groups: [] }, layout.entries.at(-1)!] : layout.entries
+  void ownObjects
+  const menuObjects = objects
   const exists = (path: string) => menuObjects.some((o) => o.path === path)
   const recent = presetsOnly ? [] : recentFor(kind, recentKeys, exists)
   const searchRows = useMemo(() => menuObjects.map((o): AddSearchRow => ({ key: o.key, label: o.name, where: `Reusable objects, ${o.group}`, keywords: o.keywords })), [menuObjects])

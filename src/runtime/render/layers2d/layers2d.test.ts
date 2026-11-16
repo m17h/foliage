@@ -152,3 +152,22 @@ describe('drawing plan', () => {
     expect(lit).toEqual([{ kind: 'direct', layers: [0], tint: null }, { kind: 'pass', layer: 1 }, { kind: 'direct', layers: [2], tint: null }])
   })
 })
+
+describe('light cap', () => {
+  const light = (x: number, y: number, kind = 0) => {
+    const color = { k: 1, multiplyScalar(k: number) { this.k *= k; return this } }
+    return { kind, screen: { x, y }, color }
+  }
+
+  it('keeps the lights nearest the middle of the view, fades the last ones kept, and always keeps the sun', async () => {
+    const { capLights } = await import('./compositor')
+    const lights = [light(0.5, 0.5, 2), ...Array.from({ length: 40 }, (_, i) => light(0.5 + i * 0.05, 0.5))]
+    const kept = capLights(lights, 16)
+    expect(kept.length).toBe(17)
+    expect(kept.filter((l) => l.kind === 2).length).toBe(1)
+    expect(Math.max(...kept.map((l) => l.screen.x))).toBeCloseTo(0.5 + 15 * 0.05)
+    expect(kept.find((l) => l.screen.x === 0.5 && l.kind === 0)!.color.k).toBe(1)
+    expect(kept.at(-1)!.color.k).toBeLessThan(0.5)
+    expect(capLights(lights.slice(0, 5), 16)).toHaveLength(5)
+  })
+})

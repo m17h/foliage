@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, PlatformerMotor, SpriteAnimator2D, colliderExtent, sideProbe, type Entity, type Situation2D } from 'engine'
+import { defineBehavior, CharacterActions, FIGHT_PARAMS, PlatformerMotor, SpriteAnimator2D, colliderExtent, comboClips, gameplayUI, healthOf, sideProbe, usableInFront, usableOf, type Entity, type FightValues, type HurtEvent, type Situation2D } from 'engine'
 
 /**
  * A side-view character the player runs and jumps with, ready to play:
@@ -24,14 +24,32 @@ import { defineBehavior, PlatformerMotor, SpriteAnimator2D, colliderExtent, side
  */
 const ANIMS = 'Which animation plays when'
 
+// Fighting on its card: the same as every engine character, off by default (its dash is its dodge).
+const { dodge: _dodge, dodgeDistance: _dd, dodgeTime: _dt, dodgeSafe: _ds, dodgeAction: _da, ...FIGHT } = FIGHT_PARAMS
+
 export default defineBehavior({
   name: 'PlatformerCharacter',
-  description: 'Runs and jumps like a classic platformer. Animates its sprite by itself.',
+  description: 'Runs and jumps like a classic platformer; can attack and dash. Animates its sprite by itself.',
+  category: 'Characters',
   needs: { body: { kind: 'kinematic' }, collider: {} },
+  events: [
+    { name: 'jump', label: 'Jumps' },
+    { name: 'land', label: 'Lands' },
+    { name: 'attack', label: 'Attacks' },
+    { name: 'respawn', label: 'Starts over' },
+  ],
+  actions: [
+    { name: 'freeze', label: 'Stop the player’s control' },
+    { name: 'unfreeze', label: 'Give control back' },
+    { name: 'respawn', label: 'Start over' },
+  ],
   params: {
     runSpeed: { type: 'number', default: 6.5, min: 0.5, max: 25, step: 0.1, unit: 'm/s', label: 'Run speed', description: 'Top running speed.' },
     jumpHeight: { type: 'number', default: 3, min: 0.2, max: 15, step: 0.1, unit: 'm', label: 'Jump height', description: 'How high a full jump goes (holding jump). A tap makes a short hop.' },
     airJumps: { type: 'number', default: 0, min: 0, max: 5, step: 1, label: 'Jumps in the air', description: '1 gives a double jump.' },
+    ...FIGHT,
+    attack: { ...FIGHT_PARAMS.attack, default: 'none' },
+    dashSafe: { type: 'number', default: 0.2, min: 0, max: 2, step: 0.01, unit: 's', label: 'Safe while dashing', description: 'How long at the start of a dash it can’t be hurt.', group: 'More' },
     acceleration: { type: 'number', default: 70, min: 5, max: 300, step: 1, unit: 'm/s²', label: 'Acceleration', description: 'How quickly it reaches top speed. Lower feels slippery.', group: 'More' },
     deceleration: { type: 'number', default: 90, min: 5, max: 300, step: 1, unit: 'm/s²', label: 'Stopping', description: 'How quickly it stops when you let go.', group: 'More' },
     airControl: { type: 'number', default: 0.75, min: 0, max: 1, step: 0.05, unit: '×', label: 'Air control', description: 'How much you can steer in the air (1 = as on the ground).', group: 'More' },
@@ -45,6 +63,7 @@ export default defineBehavior({
     wallSlideSpeed: { type: 'number', default: 2.5, min: 0, max: 20, step: 0.1, unit: 'm/s', label: 'Wall slide speed', description: 'How fast it slides down a wall.', group: 'More' },
     dashSpeed: { type: 'number', default: 0, min: 0, max: 60, step: 0.5, unit: 'm/s', label: 'Dash speed', description: 'A quick burst forward with the dash button (0: no dash). Once per jump.', group: 'More' },
     dashAction: { type: 'action', kind: 'button', default: 'dodge', label: 'Dash with', group: 'More' },
+    interactAction: { type: 'action', kind: 'button', default: 'interact', label: 'Use with', description: 'Opens doors and chests, talks, reads signs, pulls levers in front of it.', group: 'More' },
     climbSpeed: { type: 'number', default: 3.5, min: 0.2, max: 20, step: 0.1, unit: 'm/s', label: 'Climb speed', description: 'How fast it climbs objects with the Ladder behavior.', group: 'More' },
     respawnBelow: { type: 'number', default: -15, min: -1000, max: 100, step: 0.5, unit: 'm', label: 'Respawn below', description: 'Falling below this height puts it back where it started.', group: 'More' },
     safeAfterHit: { type: 'number', default: 1, min: 0, max: 5, step: 0.1, unit: 's', label: 'Safe after a hit', description: 'How long it blinks and can’t be hurt again after getting hurt.', group: 'More' },
@@ -61,6 +80,9 @@ export default defineBehavior({
     playWallSlide: { type: 'string', default: '', label: 'Sliding down a wall', group: ANIMS },
     playDash: { type: 'string', default: '', label: 'Dashing', group: ANIMS },
     playHurt: { type: 'string', default: '', label: 'Getting hurt', group: ANIMS },
+    playAttack: { type: 'string', default: '', label: 'Attacking', group: ANIMS },
+    playShoot: { type: 'string', default: '', label: 'Shooting', group: ANIMS },
+    playBlock: { type: 'string', default: '', label: 'Blocking', group: ANIMS },
   },
 
   setup({ entity, params, game }) {
@@ -101,6 +123,9 @@ export default defineBehavior({
       wallSlide: params.playWallSlide,
       dash: params.playDash,
       hurt: params.playHurt,
+      attack: params.playAttack,
+      shoot: params.playShoot,
+      block: params.playBlock,
     })
     const anim = new SpriteAnimator2D(entity, choices)
     const start = entity.position.clone()
@@ -114,6 +139,8 @@ export default defineBehavior({
       for (const fn of [...(listeners.get(name) ?? [])]) fn(info)
     }
     let inputEnabled = true
+    const useFrom = new THREE.Vector3()
+    const useDir = new THREE.Vector3()
     let hurtFor = 0
     let safeFor = 0
     let landFor = 0
@@ -176,6 +203,45 @@ export default defineBehavior({
       game.events.emit('player-respawned', { entity })
     }
 
+    // Fighting (attacks, shots, the block): the same parts as every engine character.
+    const fightValues = (): FightValues => ({ ...(params as unknown as FightValues), dodge: false, dodgeDistance: 0, dodgeTime: 0.3, dodgeSafe: 0, dodgeAction: '' })
+    const actions = new CharacterActions(
+      {
+        game,
+        entity,
+        plane: '2d',
+        sideView: true,
+        facing: (out) => out.set(motor.facing < 0 ? -1 : 1, 0, 0),
+        body: (center) => {
+          const e = extent()
+          entity.getWorldPosition(center)
+          center.y += e.bottom + e.height / 2
+          center.z = 0
+          return { height: e.height, halfWidth: e.halfWidth }
+        },
+        speed: () => params.runSpeed,
+      },
+      fightValues,
+    )
+    const lunge = new THREE.Vector3()
+    let swings = 0
+    let shownSwing = -1
+    let listening = false
+    const listen = () => {
+      const health = healthOf(entity)
+      if (!health || listening) return
+      listening = true
+      health.on('hurt', (info: HurtEvent) => {
+        const away = info.push.x !== 0 ? Math.sign(info.push.x) : -motor.facing
+        const k = info.knockback
+        if (k > 0) motor.launch(away * 6 * k, 7 * Math.min(1.2, k))
+        hurtFor = 0.35
+        actions.cancel()
+        emit('hurt', { from: info.from })
+        game.events.emit('player-hurt', { entity })
+      })
+    }
+
     const puff = (size: number) => {
       if (!params.dust) return
       entity.getWorldPosition(feet)
@@ -199,6 +265,8 @@ export default defineBehavior({
       },
       /** Knocks it back and makes it blink for a moment. Returns false while it is still safe from the last hit. */
       hurt(options: { from?: Entity | THREE.Vector3; push?: number } = {}): boolean {
+        const health = healthOf(entity)
+        if (health) return health.damage({ amount: 1, from: options.from ?? null, knockback: options.push ?? 1, kind: 'touch' }) !== 'safe'
         if (safeFor > 0) return false
         entity.getWorldPosition(here)
         const from = options.from instanceof THREE.Vector3 ? options.from : options.from?.getWorldPosition(new THREE.Vector3())
@@ -226,7 +294,18 @@ export default defineBehavior({
         return () => set!.delete(fn)
       },
 
+      /** Its fighting: `state`, `attack()`, `shoot()` (see engine_reference "gameplay"). */
+      actions,
+      freeze() {
+        inputEnabled = false
+        actions.cancel()
+      },
+      unfreeze() {
+        inputEnabled = true
+      },
+
       start() {
+        listen()
         // Side view: the sprite flips instead of facing directions (top-down art keeps its side frames).
         if (entity.sprite && entity.sprite.direction) entity.sprite.direction = ''
       },
@@ -238,8 +317,12 @@ export default defineBehavior({
         safeFor = Math.max(0, safeFor - dt)
         landFor = Math.max(0, landFor - dt)
         dropFor = Math.max(0, dropFor - dt)
-        const on = inputEnabled && hurtFor <= 0
-        const x = on ? input.move.x : 0
+        listen()
+        const defeated = !!healthOf(entity)?.defeated
+        const on = inputEnabled && hurtFor <= 0 && !defeated && !gameplayUI(game).dialogOpen
+        actions.step(dt, lunge.set(0, 0, 0), on)
+        for (const e of actions.events) if (e.kind === 'swing') swings++
+        const x = on ? input.move.x * actions.moveScale : 0
         const y = on ? input.move.y : 0
         let jumpPressed = on && input.pressed('jump')
         // Down + jump on a one-way platform drops through it.
@@ -261,6 +344,7 @@ export default defineBehavior({
             puff(0.6)
           }
           if (event === 'land') landFor = 0.12
+          if (event === 'dash' && params.dashSafe > 0) healthOf(entity)?.makeSafe(params.dashSafe)
           emit(event)
         }
 
@@ -286,6 +370,8 @@ export default defineBehavior({
         for (const e of game.findByBehavior('OneWayPlatform')) if (ghost || feetY < topOf(e) - 0.05) oneWay.add(e)
         const passThrough = (e: Entity) => oneWay.has(e)
         const fallSpeed = -motor.velocity.y
+        actions.velocity(lunge)
+        move.x += lunge.x
         character.move(move, dt, { passThrough })
         achieved.x = character.velocity.x
         achieved.y = character.velocity.y
@@ -318,14 +404,42 @@ export default defineBehavior({
       },
 
       update() {
+        // Using things in front (doors, chests, signs, levers, people): a prompt, and the button.
+        if (params.interactAction && inputEnabled && !healthOf(entity)?.defeated && !gameplayUI(game).dialogOpen) {
+          const e = colliderExtent(entity)
+          entity.getWorldPosition(useFrom)
+          useFrom.y += e.bottom + e.height * 0.5
+          const thing = usableInFront(game, entity, useFrom, useDir.set(motor.facing < 0 ? -1 : 1, 0, 0), e.halfWidth + 0.7)
+          const uses = usableOf(thing, entity)
+          const text = uses.find((u) => u.text)?.text
+          if (text) {
+            gameplayUI(game).prompt(text, params.interactAction)
+            gameplayUI(game).tick()
+          }
+          if (game.input.pressed(params.interactAction)) {
+            for (const u of uses) u.api.interact(entity)
+            game.events.emit('interact', { entity, target: thing })
+          }
+        }
         const sprite = entity.sprite
         if (!sprite) return
-        // Blink while safe from hits.
-        const blink = safeFor > 0 && Math.floor(safeFor * 12) % 2 === 0
-        if (sprite.opacity !== (blink ? 0.35 : 1)) sprite.opacity = blink ? 0.35 : 1
+        // Blink while safe from hits (Health blinks by itself).
+        if (!healthOf(entity)) {
+          const blink = safeFor > 0 && Math.floor(safeFor * 12) % 2 === 0
+          if (sprite.opacity !== (blink ? 0.35 : 1)) sprite.opacity = blink ? 0.35 : 1
+        } else if (healthOf(entity)!.defeated) return
+        const plan = anim.current()
+        const has = (s: Situation2D) => !!plan && plan[s].how !== 'missing' && plan[s].how !== 'fallback'
+        const acting = actions.state
         const left = motor.facing < 0
         const speed = Math.abs(character.velocity.x)
         if (hurtFor > 0) anim.show('hurt', { left })
+        else if (acting === 'attack' && has('attack')) {
+          const clips = comboClips(sprite.animations, plan!.attack.animation, sprite.directions)
+          anim.show('attack', { left, fit: actions.combo.swingTime(), restart: shownSwing !== swings, clip: clips.length > 1 ? clips[actions.combo.step % clips.length] : undefined })
+          shownSwing = swings
+        } else if (acting === 'shoot' && (has('shoot') || has('attack'))) anim.show('shoot', { left })
+        else if (acting === 'block' && has('block')) anim.show('block', { left })
         else if (motor.state === 'climb') {
           anim.show('climb', { left: false, speed: Math.abs(motor.velocity.y) + Math.abs(motor.velocity.x) })
           if (Math.abs(motor.velocity.y) + Math.abs(motor.velocity.x) < 0.1) sprite.speed = 0

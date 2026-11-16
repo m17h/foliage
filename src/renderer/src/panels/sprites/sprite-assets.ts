@@ -25,6 +25,7 @@ import { basename, normalizePath, resolveFrom } from './sheet-model'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { isRigPath } from '@shared/rig/format'
 import { builtinSpriteSheet, isBuiltinSprite } from '@shared/character2d/placeholder'
+import { kitSheetAsync, parseKitSprite } from '@shared/kit2d/catalog'
 import { composeForEditor } from '@/lib/rig-source'
 
 // --- file versions -----------------------------------------------------------------
@@ -225,12 +226,23 @@ const builtinBitmaps = new Map<string, Promise<ImageBitmap>>()
 export function builtinBitmap(path: string): Promise<ImageBitmap> {
   let bitmap = builtinBitmaps.get(path)
   if (!bitmap) {
-    const built = builtinSpriteSheet(path)
-    if (!built) return Promise.reject(new Error(`"${path}" is not a built-in sprite.`))
-    bitmap = createImageBitmap(new ImageData(new Uint8ClampedArray(built.image.data), built.image.width, built.image.height))
+    bitmap = builtinSheetAsync(path).then((built) => {
+      if (!built) throw new Error(`"${path}" is not a built-in sprite.`)
+      return createImageBitmap(new ImageData(new Uint8ClampedArray(built.image.data), built.image.width, built.image.height))
+    })
     builtinBitmaps.set(path, bitmap)
   }
   return bitmap
+}
+
+/** A built-in sheet; 2D kit items are drawn without blocking the editor. */
+export async function builtinSheetAsync(path: string): Promise<ReturnType<typeof builtinSpriteSheet>> {
+  const kit = parseKitSprite(path)
+  if (kit) {
+    const built = await kitSheetAsync(kit)
+    return { image: built.image, sheet: built.sheet, normal: built.normal }
+  }
+  return builtinSpriteSheet(path)
 }
 
 /** The full image, decoded off the main thread. Rejects with `MissingFileError` when it does not exist. */
@@ -327,9 +339,8 @@ export function useSpriteSource(path: string): SpriteSource {
     const isSheet = isSpriteSheetPath(normalized)
     if (isBuiltinSprite(normalized)) {
       // The engine's own character, drawn by code (shared/character2d/placeholder).
-      const built = builtinSpriteSheet(normalized)!
-      void builtinBitmap(normalized).then((bitmap) => {
-        const sheet = SpriteSheetSchema.parse(built.sheet)
+      void Promise.all([builtinSheetAsync(normalized), builtinBitmap(normalized)]).then(([built, bitmap]) => {
+        const sheet = SpriteSheetSchema.parse(built!.sheet)
         done({ status: 'ready', path: normalized, kind: 'sheet', sheet, imagePath: normalized, image: { bitmap, width: bitmap.width, height: bitmap.height }, frames: sheetFrames(sheet, bitmap.width, bitmap.height) })
       })
       return () => {

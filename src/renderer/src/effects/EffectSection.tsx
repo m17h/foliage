@@ -7,6 +7,7 @@
  * in the viewport while it is selected.
  */
 import { useMemo } from 'react'
+import { HelpButton } from '@/learn/HelpButton'
 import { ChevronDown, Play, Sparkles } from 'lucide-react'
 import { EffectComponentSchema, EFFECT_STYLES, isBuiltinEffect, type EffectComponent, type EffectStyle } from '@shared/effects/format'
 import { builtinEffect } from '@shared/effects/library'
@@ -104,6 +105,7 @@ export function EffectSection({ ids }: { ids: readonly string[] }) {
       title="Effect"
       icon={Sparkles}
       storageKey="inspector.effect"
+      help={<HelpButton topic="place.effect" />}
       actions={<IconButton label="Play from the start" icon={Play} onClick={replay} />}
     >
       {/* The picker row every section uses (Material, Image...): a thumbnail, the name, a chevron; it opens the effect picker. */}

@@ -6,14 +6,14 @@ const top = (kind: '2d' | '3d') => addMenuLayout(kind).entries.map((e: AddEntry)
 describe('add menu layout', () => {
   it('is short: about six rows at the top level, families one step away', () => {
     expect(top('3d')).toEqual(['Playable character', 'Shape ▸', 'Reusable objects ▸', 'Light ▸', 'Effect…', 'Terrain…', 'More ▸'])
-    expect(top('2d')).toEqual(['Playable character', 'Sprite', 'New pixel art…', 'Light ▸', 'Effect…', 'More ▸'])
+    expect(top('2d')).toEqual(['Playable character', 'Tilemap…', 'Sprite', 'New pixel art…', 'Light ▸', 'Effect…', 'More ▸'])
   })
 
   it('leads with what the kind of scene is made of, the other kind tucked into More', () => {
     const more2d = addMenuLayout('2d').entries.at(-1)!
     expect(more2d.kind === 'submenu' && more2d.nested?.label).toBe('3D')
     const more3d = addMenuLayout('3d').entries.at(-1)!
-    expect(more3d.kind === 'submenu' && more3d.groups.map((g) => g.label)).toEqual([null, '2D'])
+    expect(more3d.kind === 'submenu' && more3d.groups.map((g) => g.label)).toEqual([null, 'Gameplay', '2D'])
   })
 
   it('keeps every item one step away in either kind of scene, each once; Import is found by typing', () => {

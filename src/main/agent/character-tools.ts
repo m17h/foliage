@@ -13,7 +13,7 @@ import type { EngineInvoker } from './types'
 export const characterToolSchemas = {
   set_up_character: {
     entity: z.string().min(1).describe('Entity id showing a character model or a sprite (2D)'),
-    as: z.enum(CHARACTER_KINDS).optional().describe('3D default third-person; 2D default by gravity (platformer/top-down); npc wanders (3D) or patrols (2D); none: animations only'),
+    as: z.enum(CHARACTER_KINDS).optional().describe('3D default third-person; 2D default by gravity (platformer/top-down); npc: an Enemy with Health (patrols, chases, fights); none: animations only'),
     fill: z.boolean().optional().describe('Copy missing animations from installed packs (default true)'),
     camera: z.boolean().optional().describe('Third-person: the scene camera follows it (default true)'),
     params: z.record(z.string(), z.unknown()).optional().describe('Behavior parameters, e.g. {"runSpeed":6}'),
@@ -24,14 +24,14 @@ export const characterToolSchemas = {
 }
 
 export function characterSetupText(r: CharacterSetupResult): string {
-  const lines = [`${r.entity} (${r.model})${r.behavior ? ` uses ${r.behavior}` : ''}${r.camera ? `; camera ${r.camera} follows it (ThirdPersonCamera)` : ''}. ${r.seconds} s.`]
+  const lines = [`${r.entity} (${r.model})${r.behavior ? ` uses ${r.behavior}` : ''}${r.camera ? `; camera ${r.camera} follows it (${/2D|Platformer|TopDown|Patroller/.test(r.behavior ?? '') ? 'FollowCamera2D' : 'ThirdPersonCamera'})` : ''}. ${r.seconds} s.`]
   if (r.copied.length) lines.push(`copied from packs: ${r.copied.join(', ')}`)
   lines.push(`plays: ${r.clips.map((c) => `${c.situation} ${c.clips.length ? c.clips.join('/') : c.how === 'off' ? 'off' : `none${c.fallback ? ` (uses ${c.fallback})` : ''}`}`).join('; ')}`)
   if (r.changed.length) lines.push(`changed: ${r.changed.join('; ')}`)
   if (r.animatorFile) lines.push(`choices in ${r.animatorFile}`)
   for (const w of r.warnings) lines.push(`warning: ${w}`)
   if (r.preview) lines.push(`sheet: ${r.preview.frames.map((f, i) => `${i + 1} ${f.label}: ${f.state}${f.action ? `+${f.action}` : ''} [${f.clips}]`).join('; ')}`)
-  lines.push('Test: play_game, send_game_input (move, sprint, jump, primary, dodge, crouch); get_game_state shows each animator.')
+  lines.push('Test in one call: play_game with input steps (move, sprint, jump, primary, dodge...) and watch: positions and animations after each step.')
   return lines.join('\n')
 }
 

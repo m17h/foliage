@@ -1159,3 +1159,11 @@ def save_blend(path=None):
     _REPORT["saved"].append({"path": rel, "file": target})
     print(f"Saved {rel}")
     return rel
+
+
+# --- ready-made models (builders.py) ----------------------------------------------------------
+# foliage.character(...), foliage.building(...), foliage.tree(...), foliage.bush(...), foliage.rocks(...),
+# foliage.fence / well / barrel / crate / table / chair / bench / shelf / bed / sign / lamp, and
+# foliage.kit([...]) to make many in one run. Imported last: they are built from the functions above.
+from builders import (STYLE, BUILDERS, character, building, tree, bush, rocks, fence, well, barrel, crate,  # noqa: E402,F401
+                      table, chair, bench, shelf, bed, sign, lamp, kit)

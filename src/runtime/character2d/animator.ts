@@ -23,6 +23,10 @@ export interface ShowOptions {
   drawnFor?: number
   /** Start the animation over even if it is playing. */
   restart?: boolean
+  /** Play this clip of the sheet instead of the situation's own (a combo's next swing). */
+  clip?: string
+  /** Plays a one-shot so it lasts this many seconds (an attack fitted to its swing time). */
+  fit?: number
 }
 
 export class SpriteAnimator2D {
@@ -99,6 +103,7 @@ export class SpriteAnimator2D {
     }
     if (flip !== null && sprite.flipX !== flip) sprite.flipX = flip
 
+    if (options.clip) clip = options.clip
     this.situation = situation
     if (!clip || !this.names.length) {
       this.clip = ''
@@ -110,6 +115,10 @@ export class SpriteAnimator2D {
       const drawn = sprite.speed > 0 ? sprite.speedOf(clip) / sprite.speed : 0
       if (drawn > 0) rate = clamp(options.speed / drawn, 0.3, 3)
       else if (options.drawnFor) rate = clamp(options.speed / options.drawnFor, 0.5, 1.5)
+    }
+    if (options.fit && options.fit > 0) {
+      const length = sprite.durationOf(clip)
+      if (length > 0) rate = clamp(length / options.fit, 0.2, 5)
     }
     if (Math.abs(sprite.speed - rate) > 1e-3) sprite.speed = rate
     if (sprite.animation !== clip || options.restart || (!sprite.playing && sprite.animation !== clip)) {

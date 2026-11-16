@@ -133,6 +133,8 @@ export interface FrameBreakdown {
   /** Quality level in effect and the drawing size in pixels. */
   quality: string
   pixels: [number, number]
+  /** Gaussian splats (scenes with splats only): drawn this frame of all loaded, GPU memory they use (MB), last sort time (ms). */
+  splats?: { drawn: number; total: number; gpuMb: number; sortMs: number }
 }
 
 export interface SnapshotEntity {
@@ -226,6 +228,8 @@ export type HostMessage =
   | { type: 'profile'; gpu: boolean }
   /** The editor's sound: muted (the speaker in the status bar) and its volume, on top of the game's own volumes. */
   | { type: 'set-audio'; muted: boolean; volume?: number }
+  /** Splats the editor already decoded (runtime/render/splats/provided.ts), sent after "ready": Play shows them without decoding again. `data` is a DecodedSplat. */
+  | { type: 'splat-data'; key: string; data: unknown }
 
 /** Envelope for `postMessage` in both directions, so unrelated messages are ignored. */
 export interface GameEnvelope<M> {

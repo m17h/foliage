@@ -12,6 +12,8 @@ import { AssistantText, Notice, ThinkingBlock, UserMessage, WorkingIndicator } f
 import { ToolRow } from './ToolRow'
 import { usageSummary } from './lib/format'
 import { prefersReducedMotion, useStickToBottom } from './useStickToBottom'
+// After a turn: where what the AI made lives and how to change it by hand (learn/AgentWhere.tsx).
+import { WhereItLives } from '@/learn/AgentWhere'
 
 const isActivity = (item: ChatItem | undefined) => item?.kind === 'tool' || item?.kind === 'thinking'
 
@@ -147,6 +149,7 @@ export function Transcript({ thread }: { thread: AgentThread }) {
               <WorkingIndicator />
             </div>
           ) : null}
+          <WhereItLives thread={thread} />
           {usage ? (
             <p className="mt-3 flex gap-1.5 text-2xs text-fg-faint tabular select-none" aria-label="Last turn usage">
               {usage.map((part, index) => (

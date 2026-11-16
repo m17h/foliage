@@ -15,6 +15,7 @@ import { defineBehavior, type Entity } from 'engine'
 export default defineBehavior({
   name: 'Spawner',
   description: 'Makes copies of a reusable object around itself over time: enemies, pickups, crates.',
+  category: 'Rules',
   params: {
     thing: { type: 'object', default: '', label: 'Spawns', description: 'The reusable object it makes copies of.' },
     count: { type: 'number', default: 10, min: 0, max: 5000, step: 1, label: 'How many', description: 'How many it makes in all (0: it never stops).' },

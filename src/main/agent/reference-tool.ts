@@ -14,12 +14,19 @@ import { pixelCraftSchemas } from '../../shared/pixel/craft-schema'
 import { partInput, rigEditInput } from '../../shared/rig/tool-schemas'
 import { referenceText } from './compact-tools'
 import { terrainReference } from './terrain-tools'
+import { tilemapReference } from './tilemap-tools'
 import { materialsReference } from './surface-tools'
 import { boardEditInput } from './board-tools'
 import { bakeSettingsInput } from './bake-tools'
 import { PIXEL_ANIMATE_NOTES, PIXEL_GENERATE_NOTES, PIXEL_SCRIPT_API } from './pixel-tools'
 import { MOTION_INFO } from '../../shared/rig/motions'
 import { SLIDERS_REFERENCE } from '../../shared/sliders/reference'
+import { kit2dReference } from '../../shared/kit2d/reference'
+import { GAMEPLAY_REFERENCE } from '../../shared/gameplay/reference'
+import { SPLATS_REFERENCE } from '../../shared/splat/reference'
+import { splatWorldRpcSchemas } from '../../shared/splat/world-rpc'
+import { PLAYBOOKS_GUIDE } from '../../shared/agent-core'
+import { answerQuestion, sectionsOf, type Section } from './reference-search'
 
 /** Tool topics: name -> text (built on first use). */
 const TOOL_TOPICS: Record<string, () => string> = {
@@ -33,8 +40,13 @@ const TOOL_TOPICS: Record<string, () => string> = {
 Starter motions (fitted to the character): ${Object.entries(MOTION_INFO).map(([name, info]) => `${name} (${info})`).join('; ')}`,
   'board-edit': () => referenceText('Board edit (edit_board edit, create_board edit)', boardEditInput),
   terrain: () => terrainReference(),
+  tilemaps: () => tilemapReference(),
   materials: () => materialsReference(),
   sliders: () => SLIDERS_REFERENCE,
+  kit2d: () => kit2dReference(),
+  gameplay: () => GAMEPLAY_REFERENCE,
+  splats: () => `${SPLATS_REFERENCE}
+${referenceText('splat_world options (besides entity and action)', splatWorldRpcSchemas['splat.world'].omit({ entity: true, action: true }))}`,
   'bake-settings': () => referenceText('Pixel art bake settings (model_to_pixel_art settings, adjust_pixel_art settings: null restores the default)', bakeSettingsInput),
 }
 
@@ -46,12 +58,26 @@ export function referenceFor(topic: string): string | null {
   return null
 }
 
+let sections: Section[] | null = null
+/** Every section of every topic, plus the playbooks (built on first use). */
+export function referenceSections(): Section[] {
+  sections ??= [...sectionsOf('playbooks', PLAYBOOKS_GUIDE), ...REFERENCE_TOPICS.flatMap((t) => sectionsOf(t, referenceFor(t) ?? ''))]
+  return sections
+}
+
+/** The answer to a plain question: the best sections, each under its topic and heading. */
+export function referenceAnswer(question: string): string {
+  const hits = answerQuestion(question, referenceSections())
+  if (!hits.length) return `Nothing in the reference matches "${question}". Topics: ${REFERENCE_TOPICS.join(', ')}.`
+  return hits.map((h) => `[${h.topic} > ${h.heading}]\n${h.text}`).join('\n\n')
+}
+
 export function referenceTool() {
   return tool(
     'engine_reference',
-    'Read topics of the engine reference: what each covers is in the reference index of your instructions (look, effects, materials, layers, objects, terrain, sliders, sound...); tools with large inputs name the topic with their exact fields (pixel-ops, character-edit...). Several topics in one call.',
-    { topics: z.array(z.enum(REFERENCE_TOPICS as [string, ...string[]])).min(1).max(6) },
-    async ({ topics }) => ({ content: [{ type: 'text' as const, text: topics.map((t) => referenceFor(t)).join('\n\n') }] }),
+    'Read the engine reference: topics by name (the index in your instructions; tools with large inputs name theirs, e.g. pixel-ops), several in one call, or a question in plain words ("how do I make a top-down character attack?") answered with the sections that cover it.',
+    { topics: z.array(z.enum(REFERENCE_TOPICS as [string, ...string[]])).max(6).optional(), question: z.string().min(3).max(300).optional() },
+    async ({ topics, question }) => ({ content: [{ type: 'text' as const, text: [...(topics ?? []).map((t) => referenceFor(t)), ...(question ? [referenceAnswer(question)] : [])].join('\n\n') || `Give topics or a question. Topics: ${REFERENCE_TOPICS.join(', ')}.` }] }),
     // The instructions send the agent here before most work: listed up front even when tool search defers the rest.
     { alwaysLoad: true, annotations: { readOnlyHint: true } },
   )

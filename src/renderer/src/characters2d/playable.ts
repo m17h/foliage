@@ -19,6 +19,20 @@ export type Character2DKind = 'platformer' | 'top-down'
 /** Engine behavior of each kind. */
 export const KIND_2D_BEHAVIOR: Record<Character2DKind, string> = { platformer: 'PlatformerCharacter', 'top-down': 'TopDownCharacter' }
 
+/**
+ * Where an object that has just been made the player should stand when the
+ * scene has a tile map: the map's player start, if the object was never
+ * placed (it is still at the origin, where create_entity and Add put things).
+ * The middle of a generated map is rarely free: in a village it is the well.
+ * Null: leave it where it is (it was put somewhere on purpose, it was a
+ * character already, or there is no map start).
+ */
+export function playerStartFor(position: readonly number[], alreadyCharacter: boolean, mapStart: readonly [number, number] | null): [number, number] | null {
+  if (!mapStart || alreadyCharacter) return null
+  const untouched = Math.abs(position[0] ?? 0) < 1e-6 && Math.abs(position[1] ?? 0) < 1e-6
+  return untouched ? [mapStart[0], mapStart[1]] : null
+}
+
 export interface Playable2DResult {
   doc: SceneDoc
   player: string
@@ -42,6 +56,8 @@ export function kindForGravity(gravity: readonly number[]): Character2DKind {
 }
 
 function isSolid(entity: Entity): boolean {
+  // A tilemap's tiles are ground to stand on.
+  if (entity.components.tilemap?.file && entity.components.tilemap.collider !== false) return true
   const collider = entity.components.collider
   return !!collider && !collider.trigger
 }
@@ -93,14 +109,22 @@ export function addPlayableCharacter2D(doc: SceneDoc, options: Playable2DOptions
     ground = entity.id
   }
 
+  // On a tile map, the 2D kit's knight in the map's look (its camera shows 32 px tiles: rich, 16: classic); else the sprout.
+  const ppu = doc.entities.find((e) => e.components.camera)?.components.camera?.pixelsPerUnit
+  const look = doc.entities.some((e) => (e.components as Record<string, unknown>).tilemap) ? (ppu === 32 ? 'rich' : ppu === 16 ? 'classic' : null) : null
+  const art = look ? `builtin:kit/${look}/${kind === 'platformer' ? 'side' : 'top'}/knight` : 'builtin:sprout'
   const player = spriteEntity(next, 'Player', [x, y + (kind === 'platformer' ? 0.02 : 0), 0], {
-    sprite: SpriteComponentSchema.parse({ image: 'builtin:sprout', animation: 'idle', order: 10, ...(kind === 'top-down' ? { direction: 'down' } : {}) }),
+    sprite: SpriteComponentSchema.parse({ image: art, animation: 'idle', order: 10, ...(kind === 'top-down' ? { direction: 'down' } : {}) }),
     body: BodyComponentSchema.parse({ kind: 'kinematic' }),
     collider: ColliderComponentSchema.parse(PLACEHOLDER_COLLIDER),
     tags: ['player'],
-    behaviors: { [KIND_2D_BEHAVIOR[kind]]: {} },
+    // Ready to fight (gameplay kit): top-down swings a sword and rolls by default; a platformer dashes; both have three hearts.
+    behaviors: { [KIND_2D_BEHAVIOR[kind]]: kind === 'platformer' ? { dashSpeed: 14 } : {}, Health: { max: 3 } },
   })
   next = addEntity(next, player)
+  // Seen from above, things lower on screen draw in front.
+  if (kind === 'top-down' && next.sort2d === undefined) next = { ...next, sort2d: 'feet' }
+  const hud = !next.entities.some((e) => (e.components.behaviors as Record<string, unknown> | undefined)?.Hud)
 
   const existing = next.entities.find((e) => e.components.camera)
   let camera: string
@@ -113,6 +137,8 @@ export function addPlayableCharacter2D(doc: SceneDoc, options: Playable2DOptions
         if (e.id !== existing.id) return e
         const behaviors = { ...((e.components.behaviors as Record<string, Record<string, unknown>> | undefined) ?? {}) }
         if (!behaviors.FollowCamera2D && !behaviors.CameraFollow2D) behaviors.FollowCamera2D = {}
+        // The hearts on screen (the HUD rides on the camera object).
+        if (hud && !behaviors.Hud) behaviors.Hud = { counters: '' }
         // Start looking at the character.
         const transform = { ...e.transform, position: [x, y + 1, e.transform.position[2] || 50] as [number, number, number] }
         return { ...e, transform, components: { ...e.components, behaviors } }
@@ -126,7 +152,7 @@ export function addPlayableCharacter2D(doc: SceneDoc, options: Playable2DOptions
       components: {
         ...cam.components,
         camera: CameraComponentSchema.parse({ projection: 'orthographic', orthoSize: 5.625, near: 0.1, far: 200, pixelPerfect: true, pixelsPerUnit: 16 }),
-        behaviors: { FollowCamera2D: {} },
+        behaviors: { FollowCamera2D: {}, ...(hud ? { Hud: { counters: '' } } : {}) },
       } as Entity['components'],
     }
     next = addEntity(next, entity)
@@ -195,5 +221,8 @@ export function switchSceneKind(doc: SceneDoc, ids: ReadonlySet<string>, to: Cha
     }
     return e
   })
-  return { ...doc, gravity, entities }
+  // Seen from above, things lower on screen draw in front; seen from the side, the plain order.
+  if (to === 'top-down') return { ...doc, gravity, entities, sort2d: doc.sort2d ?? 'feet' }
+  const { sort2d: _sort, ...rest } = doc
+  return { ...rest, gravity, entities } as SceneDoc
 }

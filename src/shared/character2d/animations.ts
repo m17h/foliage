@@ -15,7 +15,7 @@
  */
 
 /** Situations of a 2D character, in the order the card lists them. */
-export const SITUATIONS_2D = ['idle', 'walk', 'run', 'jump', 'fall', 'land', 'climb', 'wallSlide', 'dash', 'hurt', 'interact', 'die'] as const
+export const SITUATIONS_2D = ['idle', 'walk', 'run', 'jump', 'fall', 'land', 'climb', 'wallSlide', 'dash', 'hurt', 'interact', 'die', 'attack', 'shoot', 'block'] as const
 export type Situation2D = (typeof SITUATIONS_2D)[number]
 
 /** How the card names each situation. */
@@ -32,6 +32,9 @@ export const SITUATION_LABELS: Record<Situation2D, string> = {
   hurt: 'Getting hurt',
   interact: 'Using things',
   die: 'Defeated',
+  attack: 'Attacking',
+  shoot: 'Shooting',
+  block: 'Blocking',
 }
 
 /** Words that name each situation in animation names (the first is the conventional name). */
@@ -46,8 +49,11 @@ const WORDS: Record<Situation2D, readonly string[]> = {
   wallSlide: ['wallslide', 'wall', 'slide', 'sliding', 'cling', 'wallgrab', 'grab'],
   dash: ['dash', 'dashing', 'roll', 'rolling', 'dodge', 'evade'],
   hurt: ['hurt', 'hit', 'damage', 'damaged', 'ouch', 'pain', 'flinch', 'knockback', 'stagger'],
-  interact: ['interact', 'use', 'action', 'pickup', 'talk', 'open', 'attack'],
+  interact: ['interact', 'use', 'action', 'pickup', 'talk', 'open'],
   die: ['die', 'death', 'dead', 'dying', 'defeat', 'defeated', 'ko'],
+  attack: ['attack', 'slash', 'swing', 'strike', 'melee', 'sword', 'punch', 'combo', 'stab', 'chop', 'bite', 'claw'],
+  shoot: ['shoot', 'shot', 'fire', 'bow', 'throw', 'cast', 'spell', 'ranged', 'spit'],
+  block: ['block', 'guard', 'shield', 'parry', 'defend', 'defense'],
 }
 
 /** What a situation uses when the art has nothing for it ('' = keep what plays). */
@@ -64,6 +70,9 @@ const FALLBACKS: Record<Situation2D, readonly Situation2D[]> = {
   hurt: ['idle'],
   interact: ['idle'],
   die: ['hurt', 'idle'],
+  attack: ['idle'],
+  shoot: ['attack', 'idle'],
+  block: ['idle'],
 }
 
 /** Direction words in names, to the engine's direction names. */
@@ -302,6 +311,20 @@ export function planAnimations(names: readonly string[], options: PlanOptions = 
     }
   }
   return plan
+}
+
+/**
+ * The clips of a combo: the animation chosen for a situation and its numbered
+ * siblings ("attack", "attack2", "attack_3"...), in order. One clip when it has none.
+ */
+export function comboClips(names: readonly string[], animation: string, directions: readonly string[] = []): string[] {
+  if (!animation) return []
+  const bases = directions.length ? baseAnimationNames(names, directions) : names.filter((n) => !n.startsWith('_'))
+  const stem = (n: string) => n.replace(/[\s_-]*\d+$/, '').toLowerCase()
+  const num = (n: string) => Number(/(\d+)$/.exec(n)?.[1] ?? 1)
+  const want = stem(animation)
+  const list = bases.filter((n) => stem(n) === want).sort((a, b) => num(a) - num(b))
+  return list.length ? list : [animation]
 }
 
 /** Facing names (x right, y up), nearest first: a direction of 4 or 8. */

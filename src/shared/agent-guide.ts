@@ -14,6 +14,7 @@ import { OBJECTS_GUIDE } from './objects/guide'
 import { CHARACTERS_GUIDE } from './animator/guide'
 import { SOUND_GUIDE } from './sound/guide'
 import { SLIDERS_REFERENCE } from './sliders/reference'
+import { BUILD_FAST_GUIDE, CODE_CORE, LAYOUT_CORE, PLAYBOOKS_GUIDE, REFERENCE_INDEX_CORE, SCENE_CORE, WORKING_GUIDE } from './agent-core'
 import { BOARD_STATUSES, BOARD_SUFFIX, BOARDS_DIR } from './board'
 import { CONTROLS_FILE, CONTROLS_FORMAT, CONTROLS_VERSION, DEFAULT_CONTROLS } from './controls'
 import { PROJECT_DATA_DIR, PROJECT_MANIFEST_FILE } from './project'
@@ -758,49 +759,13 @@ export const GUIDE_TOPICS: Record<string, string> = {
   characters: CHARACTERS_GUIDE,
   objects: OBJECTS_GUIDE,
   sound: SOUND_GUIDE,
+  // The full texts the per-turn core condenses (agent-core.ts).
+  code: pick(GAME_CODE_GUIDE, ['', 'Behaviors', 'Parameters', 'Entity', 'Game', 'Input', 'Common mistakes']),
+  scenes: pick(SCENE_FORMAT_GUIDE, ['', '2D scenes']),
 }
 
-/** How the agent reaches everything not in its instructions. */
-export const REFERENCE_INDEX = `## Reference (read when needed)
-
-Your instructions hold only the core. Before working on one of these, read
-its topic with \`mcp__engine__engine_reference\` (several in one call):
-
-- \`look\`: a 3D place's mood ("golden hour", "night"), sky, sun and time of
-  day, fog, color grade, quality; lighting a room or cave; water, glass.
-- \`effects\`: rain, snow, wind and other weather (\`set_environment\`'s
-  \`weather\`); fire, smoke, sparks, magic, splashes (effect files, the
-  \`effect\` component, \`view_effect\`); \`game.effects\`.
-- \`materials\`: moss, dirt, snow, rust or wetness on surfaces (layered
-  materials placed by rules: on top, in cracks, by height...), decals
-  (puddles, cracks, signs), materials of a model's parts.
-- \`layers\`: dressing a 2D scene: layers at depths (parallax), washes, mist,
-  clouds, 2D light and glowing sprites, the 2D look and moods.
-- \`objects\`: anything placed more than once (props, enemies, pickups,
-  kit walls): a reusable object (\`.object.json\`), copies placed with
-  \`place_objects\`, spawned with \`game.spawn(path)\`.
-- \`terrain\`: outdoor ground (terrain_create, terrain_edit, terrain_view),
-  \`game.terrain\`.
-- \`characters\`: making a character playable (\`set_up_character\`), the
-  engine's character behaviors (2D: PlatformerCharacter, TopDownCharacter,
-  Patroller, FollowCamera2D; art without files: \`builtin:sprout\`),
-  \`entity.model.animator\`.
-- \`physics\`: bodies, colliders, the character controller (platformers,
-  top-down), triggers, raycasts, forces.
-- \`sprites\`: the sprite API (\`face(x, y)\`, \`speedOf\`), sprite sheets,
-  pixel-perfect cameras. \`models\`: \`entity.model\`, clips, bones.
-- \`sound\`: sounds of objects, effects and steps, ambience and music (the
-  \`sound\` component, \`*.sound.json\` recipes, \`describe_sound\`), \`game.sound\`.
-- \`examples\`: complete examples (pickups and a counter, more).
-- \`sliders\`: a slider the user asks for ("grass density", "light hue"), or
-  moving one.
-- \`boards\`: plans, quests, story; when \`<editor-context>\` names a board.
-- \`pixel-art\`, \`layered-characters\`, \`pixel-art-from-3d\`: making 2D art
-  those ways.
-
-Tools with large inputs name the topic with their exact fields;
-\`blender_reference\` documents the Blender helper. Every topic is also in
-\`${ENGINE_GUIDE_FILE}\`.`
+/** How the agent reaches everything not in its instructions (the per-turn core's index, agent-core.ts). */
+export const REFERENCE_INDEX = REFERENCE_INDEX_CORE
 
 /** Which way to make art; the details are in the reference and the tool descriptions. */
 export const ART_TOOLS_GUIDE = `## Making art: which way
@@ -821,14 +786,7 @@ export const ART_TOOLS_GUIDE = `## Making art: which way
  * REFERENCE_INDEX), so the per-turn text stays small.
  */
 export function buildAgentSystemGuide(): string {
-  return [
-    ENGINE_TOOLS_GUIDE,
-    REFERENCE_INDEX,
-    ART_TOOLS_GUIDE,
-    PROJECT_LAYOUT_GUIDE,
-    pick(SCENE_FORMAT_GUIDE, ['', '2D scenes']),
-    pick(GAME_CODE_GUIDE, ['', 'Behaviors', 'Parameters', 'Entity', 'Game', 'Input', 'Common mistakes']),
-  ].join('\n\n')
+  return [WORKING_GUIDE, BUILD_FAST_GUIDE, PLAYBOOKS_GUIDE, REFERENCE_INDEX, LAYOUT_CORE, SCENE_CORE, CODE_CORE].join('\n\n')
 }
 
 /** Content of `ENGINE_GUIDE_FILE`: the complete engine reference. */

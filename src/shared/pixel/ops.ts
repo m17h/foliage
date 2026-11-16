@@ -33,7 +33,8 @@ import { outline, shade, removeStrays, fixJaggies, removeAntiAliasing, type Outl
 import { buildPaletteModel } from './palette-model'
 import { ensureRampsFor, polishRampsNeeded, polishRaster, tuneRampColors } from './polish'
 import { cleanupRaster } from './craft'
-import { builtinPalette } from './palettes'
+import { builtinPalette, missingRampMessage } from './palettes'
+import { didYouMean } from '../nearest'
 import {
   Pen,
   clearRect,
@@ -797,7 +798,7 @@ function applyStructure(work: Work, op: StructureOp): string {
       return `Pivot ${op.pivot.join(', ')}.`
     case 'tuneRamp': {
       const ramp = doc.ramps.find((r) => r.name === op.name)
-      if (!ramp) throw new Error(`No ramp "${op.name}". Ramps: ${doc.ramps.map((r) => r.name).join(', ') || 'none'}.`)
+      if (!ramp) throw new Error(missingRampMessage(op.name, doc.ramps.map((r) => r.name), didYouMean))
       const tuned = tuneRampColors(ramp.colors.map((v) => doc.palette[v - 1]!.color), { hueShift: op.hueShift, even: op.even })
       const palette = doc.palette.slice()
       ramp.colors.forEach((v, k) => (palette[v - 1] = { ...palette[v - 1]!, color: tuned[k]! }))

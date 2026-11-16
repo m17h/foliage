@@ -153,7 +153,7 @@ def frames_for(tb, source_lines):
         if fr.filename == SCRIPT_NAME:
             code = source_lines[fr.lineno - 1].strip() if fr.lineno and 0 < fr.lineno <= len(source_lines) else (fr.line or "")
             frames.append({"file": SCRIPT_NAME, "line": fr.lineno, "func": fr.name, "code": code})
-        elif os.path.basename(fr.filename) == "foliage.py":
+        elif os.path.basename(fr.filename) in ("foliage.py", "builders.py"):
             frames.append({"file": "foliage helper", "line": fr.lineno, "func": fr.name, "code": fr.line or ""})
     return frames
 

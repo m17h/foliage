@@ -245,6 +245,9 @@ export class WorldTools {
       const n = data.normalAt(hit.x, hit.z)
       best = { point: new Vector3(hit.x, hit.y, hit.z).add(origin), normal: new Vector3(n[0], n[1], n[2]).normalize(), id, distance: hit.distance }
     }
+    // Splats: their collision (renderer/src/splats/world).
+    const splatHit = sync.splatWorlds?.raycast(ray, exclude, (id) => sync.isEffectivelyVisible(id))
+    if (splatHit && (!best || splatHit.distance < best.distance)) best = splatHit
     this.raycaster.ray.copy(ray)
     this.raycaster.near = 0
     this.raycaster.far = best ? best.distance : Infinity
@@ -266,6 +269,8 @@ export class WorldTools {
 
   /** What the brush paints on: any surface, else the ground grid (a scene without a ground or terrain yet). */
   private brushSurface(ray: Ray, exclude?: ReadonlySet<string>): SurfaceHit | null {
+    // The flat 2D view paints on the scene's plane (x right, y up).
+    if (this.host.flat()) return { point: new Vector3(ray.origin.x, ray.origin.y, 0), normal: new Vector3(0, 0, 1), id: null, distance: 0 }
     const hit = this.surface(ray, exclude)
     if (hit || this.host.sync.terrains.size > 0) return hit
     const at = ray.intersectPlane(_ground, new Vector3())
@@ -513,7 +518,7 @@ export class WorldTools {
   // --- the place brush ----------------------------------------------------------------------------
 
   get brushActive(): boolean {
-    return placingStore.getState().brush && !this.host.flat()
+    return placingStore.getState().brush
   }
 
   /** Bounds of a source at size 1, standing on its origin (cached). */
@@ -605,7 +610,8 @@ export class WorldTools {
     // Spacing holds against everything painted, whichever set it is in.
     const sets = new Set(doc.entities.filter(isPaintedSet).map((x) => x.id))
     const existing: [number, number][] = []
-    for (const child of doc.entities) if (child.parent && sets.has(child.parent)) existing.push([child.transform.position[0], child.transform.position[2]])
+    const depth = this.host.flat() ? 1 : 2
+    for (const child of doc.entities) if (child.parent && sets.has(child.parent)) existing.push([child.transform.position[0], child.transform.position[depth]])
     store.beginGesture()
     this.stroke = { erase: placing.erase || e.shiftKey, rng: random((Date.now() ^ (Math.random() * 1e9)) >>> 0), existing, placed: 0, removed: 0, last: hit.point.clone(), groupId, exclude }
     this.dab(hit)
@@ -651,18 +657,20 @@ export class WorldTools {
       const sets = new Set(doc.entities.filter(isPaintedSet).map((e) => e.id))
       if (!sets.size) return
       const r2 = placing.radius * placing.radius
-      const doomed = doc.entities.filter((e) => e.parent && sets.has(e.parent) && (e.transform.position[0] - hit.point.x) ** 2 + (e.transform.position[2] - hit.point.z) ** 2 <= r2).map((e) => e.id)
+      const flat = this.host.flat()
+      const doomed = doc.entities.filter((e) => e.parent && sets.has(e.parent) && (e.transform.position[0] - hit.point.x) ** 2 + (flat ? e.transform.position[1] - hit.point.y : e.transform.position[2] - hit.point.z) ** 2 <= r2).map((e) => e.id)
       if (!doomed.length) return
       stroke.removed += doomed.length
       const gone = new Set(doomed)
       const emptied = [...sets].filter((set) => !doc.entities.some((e) => e.parent === set && !gone.has(e.id)))
       store.updateGesture((d) => removeEntities(d, [...doomed, ...emptied]))
-      stroke.existing = stroke.existing.filter(([x, z]) => (x - hit.point.x) ** 2 + (z - hit.point.z) ** 2 > r2)
+      stroke.existing = stroke.existing.filter(([x, z]) => (x - hit.point.x) ** 2 + (z - (flat ? hit.point.y : hit.point.z)) ** 2 > r2)
       return
     }
     const area = Math.PI * placing.radius * placing.radius
     const count = Math.max(1, Math.min(10, Math.round(area / (placing.spacing * placing.spacing * 3))))
-    const points = scatterPoints([hit.point.x, hit.point.z], placing.radius, placing.spacing, count, stroke.existing, stroke.rng)
+    const flat = this.host.flat()
+    const points = scatterPoints([hit.point.x, flat ? hit.point.y : hit.point.z], placing.radius, placing.spacing, count, stroke.existing, stroke.rng)
     if (!points.length) return
     const groups: Entity[][] = []
     if (!stroke.groupId) {
@@ -678,9 +686,17 @@ export class WorldTools {
         void this.measure(source).then(() => this.rememberFile(source))
         continue
       }
+      const size = randomSize(placing.sizeMin, placing.sizeMax, stroke.rng)
+      if (flat) {
+        // 2D: things stand at their feet on the plane, upright (no turning).
+        const made2d = entitiesFor(file, { position: [round(x), round(z), 0], scale: [size, size, 1] }, stroke.groupId)
+        if (!made2d) continue
+        groups.push(made2d)
+        stroke.existing.push([x, z])
+        continue
+      }
       const under = this.surfaceBelow(x, z, hit.point.y + placing.radius + 4, stroke.exclude)
       if (!under) continue
-      const size = randomSize(placing.sizeMin, placing.sizeMax, stroke.rng)
       const box = this.measured.get(source) ?? null
       const bottom = box ? box.min[1] * size : 0
       const turn = randomTurn(placing.turn, stroke.rng)

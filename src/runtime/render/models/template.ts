@@ -59,6 +59,8 @@ export class ModelTemplate {
   motion: ModelMotion | null = null
   /** The character animator's overrides from `<model>.animator.json` (null without the file). */
   animatorFile: AnimatorFile | null = null
+  /** A bone holding a blade along its +Z that clips for empty hands should keep pointing down (the built-in hero's sword hand), or null. */
+  bladeBone: string | null = null
   readonly info: GltfInfo
   /** Bounds of the rest pose in the file's coordinates (skinning applied). */
   readonly bounds = new Box3()

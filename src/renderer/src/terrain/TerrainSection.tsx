@@ -5,6 +5,7 @@
  * starting over, heightmaps, detail, collision and shadows.
  */
 import { SliderSource } from '@/sliders/MakeSlider'
+import { HelpButton } from '@/learn/HelpButton'
 import { useMemo, useRef, useState } from 'react'
 import { Download, Mountain, Paintbrush, Plus, RotateCcw, Trash2, Trees, Upload } from 'lucide-react'
 import { BUILTIN_COVERS, BUILTIN_GROUND_MATERIALS, BUILTIN_OBJECTS, MAX_LAYERS, ScatterTypeSchema, TerrainLayerSchema, type BuiltinGroundMaterial, type TerrainComponent } from '@shared/terrain/format'
@@ -44,7 +45,7 @@ export function TerrainSection({ id }: { id: string }) {
   const error = useTerrainStore((s) => (component?.file ? s.errors[component.file] : undefined))
   if (!component) return null
   return (
-    <Section title="Terrain" icon={Mountain} storageKey="inspector.terrain">
+    <Section title="Terrain" icon={Mountain} storageKey="inspector.terrain" help={<HelpButton topic="place.terrain" />}>
       <div className="flex flex-col gap-2 px-3 py-2">
         {error ? <p className="text-xs text-danger">{error}</p> : null}
         {!terrain && !error ? <p className="text-xs text-fg-subtle">Loading {component.file}…</p> : null}

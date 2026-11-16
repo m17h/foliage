@@ -8,6 +8,7 @@
  * `set_environment`.
  */
 import { patchField, SliderSource } from '@/sliders/MakeSlider'
+import { HelpButton } from '@/learn/HelpButton'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, SunMedium } from 'lucide-react'
 import { MOODS, findMood, sceneTimeOfDay, setTimeOfDay } from '@shared/look/moods'
@@ -386,7 +387,7 @@ export function LookSection() {
   const current = environment.mood && (environment.sky || environment.look) ? environment.mood : environment.sky || environment.fog || environment.look ? '' : PLAIN
   const hours = sceneTimeOfDay(doc)
   return (
-    <Section title="Look" icon={SunMedium} storageKey="inspector.look" onOpenChange={setOpen}>
+    <Section title="Look" icon={SunMedium} storageKey="inspector.look" onOpenChange={setOpen} help={<HelpButton topic="place.look" />}>
       <MoodGrid current={current} images={images} />
       <div className="pt-1">
         <WeatherFields />

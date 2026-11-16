@@ -11,6 +11,7 @@
  * survive re-bakes while that frame's pose is unchanged.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { HelpButton } from '@/learn/HelpButton'
 import type { ReactNode } from 'react'
 import {
   Brush,
@@ -339,6 +340,7 @@ function Workspace({ session }: { session: BakeSession }) {
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
         <Sparkles size={16} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0 text-fg-subtle" />
         <h2 className="shrink-0 text-md font-semibold text-fg">Pixel art</h2>
+        <HelpButton topic="place.bake" quiet={false} />
         <p className="min-w-0 truncate text-sm text-fg-subtle" title={recipePath ?? modelPath}>
           from {modelName}
         </p>

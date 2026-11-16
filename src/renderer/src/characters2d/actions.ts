@@ -3,6 +3,7 @@
  * characters in the editor: add one that runs on Play, switch how it moves,
  * swap its art. Every change is one undo step.
  */
+import { tilemapPlayerStart, withMapCameraBounds } from '@/tilemap/actions'
 import { toast } from '@/components/ui'
 import { sceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
@@ -20,9 +21,12 @@ export function addPlayable2DByHand(kind?: Character2DKind): string | null {
   const store = sceneStore.getState()
   if (!store.doc) return null
   const center = getViewportHandle()?.groundAtViewCenter?.()
-  const at: [number, number] = center ? [snap(center[0]), snap(center[1])] : [0, 0]
+  // On a tilemap: its marked player start.
+  const start = tilemapPlayerStart()
+  const at: [number, number] = start ?? (center ? [snap(center[0]), snap(center[1])] : [0, 0])
   let result: ReturnType<typeof addPlayableCharacter2D> | null = null
-  store.commit('Add playable character', (doc) => (result = addPlayableCharacter2D(doc, { at, kind })).doc)
+  // On a tilemap, its camera keeps inside the map (no void past the edge).
+  store.commit('Add playable character', (doc) => withMapCameraBounds((result = addPlayableCharacter2D(doc, { at, kind })).doc))
   const done = result as ReturnType<typeof addPlayableCharacter2D> | null
   if (!done) return null
   store.select(done.player)

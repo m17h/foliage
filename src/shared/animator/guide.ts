@@ -13,6 +13,22 @@ returns a contact sheet (stand → walk → run → sprint → jump → attack �
 → stop). Check in play with \`send_game_input\` and \`get_game_state\` (each
 entity's animator: state, action, clips with weights).
 
+**The built-in hero** (\`builtin:hero\`) is a 3D character made by the
+engine's code, no file needed: a rigged adventurer (tunic, cloak, sword) on
+the engine skeleton. It moves with the bundled animation packs' clips (read
+in place, nothing copied): idle, walk, run (Jog_Fwd_Loop), sprint, jump,
+fall, land, a three-swing sword combo (Sword_Regular_A/B/C) for "attack",
+Hit_Chest/Hit_Head, Death01, Roll, Spell_Simple_Shoot for "cast", and the
+actions \`do("block")\` (Sword_Block), \`do("dash")\`, \`do("throw")\`, \`do("heavy")\`;
+without the packs it has its own simpler clips. Its cloak swings with its
+movement and the sword stays in hand in every clip. Add
+> Playable character (\`editor_command("add:playable-character")\`) uses it.
+As a model component: \`{ "file": "builtin:hero", "anchor": "bottom" }\`;
+colors and gear ride in the path (hex without #): \`builtin:hero?cloth=3a6ea5&
+cloak=b0302f&hair=5a3420&skin=e9b48e&pants=4a3b30&boots=3a2a22&cape=0&sword=0&
+hairstyle=long\` (only what differs). Its Model card changes them, and "Use
+my own model…" swaps in a project model (behaviors stay).
+
 Engine behaviors (attach them like the project's own; a project file with
 the same name replaces one, and \`eject: true\`, or "Customize this
 behavior" on its card, copies its code into \`behaviors/\` to change it; the
@@ -27,7 +43,8 @@ Standing clip in the editor:
   speed, acceleration, air control, gravity, dodge distance, slopes, steps,
   buttons. \`entity.get(ThirdPersonCharacter)\`: \`velocity\`, \`setInputEnabled(b)\`.
 - \`ThirdPersonCamera\` (on the camera): follows the player (or \`target\`),
-  \`look\` orbits, wheel zooms, comes in front of walls.
+  \`look\` orbits, wheel zooms, comes in front of walls and steers around
+  terrain tree crowns.
 - \`FirstPersonCharacter\`: look, walk, sprint, jump, attack; head bob in step;
   the camera rides at eye height; hides the model's head.
 - \`Wanderer\`: wanders around its start; \`mode\` "chase" also chases and
@@ -73,7 +90,8 @@ export default defineBehavior({
 'roll', 'cast', 'interact' or an action of the animator file; false when
 there is no clip or something more important plays (death 9, heavy hit 4,
 roll 3, attack and cast 2, others 1; a press is remembered 0.3 s; the same
-attack late in the previous one continues the combo). \`hit()\` flinches the
+attack late in the previous one continues the combo). \`hold('block', on)\`
+holds an action at its pose while \`on\` (a raised guard). \`hit()\` flinches the
 upper body (the legs keep going), \`hit({ heavy: true })\` stops everything;
 \`die()\`, \`revive()\`. Read: \`state\` ('idle', 'walk', 'run', 'sprint',
 'crouch', 'sneak', 'jump', 'fall', 'land', 'swim', 'dead'), \`action\`,

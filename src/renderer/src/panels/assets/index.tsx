@@ -28,6 +28,9 @@ import {
   Sparkles,
   Library,
   Brush,
+  MapPin,
+  UserRoundPlus,
+  Gamepad2,
 } from 'lucide-react'
 import type { DragEvent, MouseEvent, ReactNode } from 'react'
 import type { FileNode } from '@shared/project'
@@ -56,7 +59,10 @@ import {
 import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
 import { useProjectStore } from '@/store/project'
-import { useSceneStore } from '@/store/scene'
+import { sceneStore, useSceneStore } from '@/store/scene'
+import { placeObject } from '@/world/actions'
+import { startFlow } from '@/learn/flows/store'
+import { makeModelPlayable } from '@/learn/run'
 import { copyText } from '../hierarchy/commands'
 import { childrenOf, existingFolder, folderChain, getFileIndex, parentFolder } from './file-index'
 import { assignSpriteImage } from '../sprites/assign'
@@ -80,6 +86,7 @@ import { Breadcrumb } from './Breadcrumb'
 import { useAssetsStore } from './assets-store'
 import { droppedPaths, importPaths, importWithPicker, isFileManagerDrag } from './import'
 import { AssetObjectMenuItems, useStarterKitShown, withStarterKit } from '@/world/ui/AssetBits'
+import { useSceneKit } from '@/kit2d/actions'
 import { isObjectPath } from '@shared/objects/format'
 import { editOriginal } from '@/world/actions'
 import { importDestination } from './import-model'
@@ -114,7 +121,7 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   // The built-in starter kit shows as a folder of reusable objects (world/ui/AssetBits).
   const projectFiles = useProjectStore((s) => s.files)
   // The starter kit (3D Shapes) shows while a 3D scene is open, not in 2D (world/ui/AssetBits).
-  const files = withStarterKit(projectFiles, useStarterKitShown())
+  const files = withStarterKit(projectFiles, useStarterKitShown(), useSceneKit())
   const openScene = useProjectStore((s) => s.openScene)
   const refreshFiles = useProjectStore((s) => s.refreshFiles)
   const scenePath = useSceneStore((s) => s.path)
@@ -313,8 +320,20 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
         <AssetObjectMenuItems node={node} />
         {node.kind === 'file' && isModelPath(node.path) ? (
           <>
+            {/* What a model can become, all in one place (learn/: "Finding things"). */}
+            <ContextMenuItem icon={MapPin} disabled={!sceneStore.getState().doc} onSelect={() => void placeObject(node.path)}>
+              Place in the world
+            </ContextMenuItem>
             <ContextMenuItem icon={Sparkles} onSelect={() => void openBakeScreen({ modelPath: node.path })}>
               Turn into pixel art…
+            </ContextMenuItem>
+            {sceneStore.getState().doc?.mode === '2d' ? null : (
+              <ContextMenuItem icon={Gamepad2} disabled={!sceneStore.getState().doc} onSelect={() => void makeModelPlayable(node.path)}>
+                Make it the playable character
+              </ContextMenuItem>
+            )}
+            <ContextMenuItem icon={UserRoundPlus} onSelect={() => startFlow('pixel-from-3d', { model: node.path })}>
+              Make a playable pixel character…
             </ContextMenuItem>
             {editorModelAssets().peek(node.path)?.data?.skinned === false ? null : (
               <ContextMenuItem icon={Library} onSelect={() => useMotionBrowser.getState().show({ ids: [], model: node.path })}>

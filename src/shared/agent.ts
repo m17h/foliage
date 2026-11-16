@@ -131,6 +131,8 @@ export interface AgentUsage {
   /** Null when the provider does not report it. */
   costUsd: number | null
   durationMs: number
+  /** Model requests in the turn (the SDK's num_turns), when reported. */
+  turns?: number
 }
 
 export type AgentPermissionDecision = 'allow' | 'allow-always' | 'deny'

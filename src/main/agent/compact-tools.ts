@@ -174,7 +174,10 @@ function keyList(s: Json | undefined): string {
   const props = s.properties as Record<string, Json> | undefined
   if (props && Object.keys(props).length) {
     const required = new Set((s.required as string[] | undefined) ?? [])
-    return '{' + Object.keys(props).map((k) => k + (required.has(k) ? '' : '?')).join(', ') + '}'
+    // Required fields first; long lists stop at nine names (the reference topic and a wrong field's error list them all).
+    const keys = Object.keys(props).sort((a, b) => Number(required.has(b)) - Number(required.has(a)))
+    const shown = keys.length > 10 ? keys.slice(0, 9) : keys
+    return '{' + shown.map((k) => k + (required.has(k) ? '' : '?')).join(', ') + (shown.length < keys.length ? ', …' : '') + '}'
   }
   if (s.additionalProperties && typeof s.additionalProperties === 'object') {
     const inner = keyList(s.additionalProperties as Json)
@@ -291,6 +294,12 @@ export function slimSchema(value: unknown): unknown {
     if ((key === 'minimum' || key === 'maximum') && typeof v === 'number' && Math.abs(v) >= UNBOUNDED) continue
     if (key === 'propertyNames' && v && typeof v === 'object' && Object.keys(v).length === 1 && (v as Json).type === 'string') continue
     if (key === 'additionalProperties' && v && typeof v === 'object' && !Object.keys(v).length) continue
+    // Strictness stays in the handler's check (an unknown field is answered with the allowed ones).
+    if (key === 'additionalProperties' && v === false) continue
+    // Tuples: the SDK lists zod tuples in the draft-07 form (`items: [..]`), which is not valid
+    // JSON Schema 2020-12. Claude Code drops a tool whose schema fails the 2020-12 meta-schema, so
+    // every tool with a [x, y, z] field (create_entity, send_game_input...) was missing from sessions.
+    if (key === 'items' && Array.isArray(v)) { out.prefixItems = v.map(slimSchema); continue }
     out[key] = key === 'properties' || key === '$defs' || key === 'definitions'
       ? Object.fromEntries(Object.entries(v as Json).map(([k, s]) => [k, slimSchema(s)]))
       : slimSchema(v)

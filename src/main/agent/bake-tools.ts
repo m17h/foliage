@@ -46,9 +46,11 @@ const nullable = z.object(Object.fromEntries(Object.entries(bakeSettingsInput.sh
 
 export const bakeToolSchemas = {
   model_to_pixel_art: {
-    model: z.string().min(1).max(500).describe('Project-relative .glb or .gltf, e.g. "assets/models/hero.glb"'),
+    model: z.string().min(1).max(500).optional().describe('Project-relative .glb or .gltf, e.g. "assets/models/hero.glb"'),
     name: z.string().min(1).max(300).optional().describe('Recipe path without suffix (default "<model folder>/<model>-<view>")'),
     settings: bakeSettingsInput.optional().describe('Leave out for good defaults; set only what the game needs (view, directions, height, style)'),
+    models: z.array(z.object({ model: z.string().min(1).max(500), name: z.string().min(1).max(300).optional(), settings: bakeSettingsInput.optional() }).strict()).min(1).max(40).optional()
+      .describe('Several models in one call (props of a set): each {model, name?, settings?}; top-level settings apply to all, their own on top'),
   },
   adjust_pixel_art: {
     recipe: z.string().min(1).max(500).describe('The *.bake.json recipe'),
@@ -82,13 +84,38 @@ async function bakeCall<M extends EngineRpcMethod>(invoke: EngineInvoker, method
   }
 }
 
+type Item = { model: string; name?: string; settings?: z.infer<typeof bakeSettingsInput> }
+
+/** Several bakes in one call: every report, and each result's real-size picture (one per model). */
+export async function bakeMany(invoke: EngineInvoker, items: Item[], shared?: z.infer<typeof bakeSettingsInput>): Promise<{ content: Content[]; isError?: boolean }> {
+  const content: Content[] = []
+  let failed = 0
+  for (const item of items) {
+    const settings = shared || item.settings ? { ...shared, ...item.settings } : undefined
+    const one = await bakeCall(invoke, 'bake.create', { model: item.model, name: item.name, settings })
+    if (one.isError) failed++
+    const text = one.content.find((c) => c.type === 'text') as { text: string } | undefined
+    content.push({ type: 'text', text: `${one.isError ? 'FAILED ' : ''}${item.model}: ${text?.text ?? ''}` })
+    const picture = one.content.find((c) => c.type === 'image')
+    if (picture) content.push(picture)
+  }
+  content.unshift({ type: 'text', text: `Baked ${items.length - failed} of ${items.length} models${failed ? ` (${failed} failed: fix and call again with just those)` : ''}. Place them with place_objects (2D: the .sprite.json paths).` })
+  return { content, ...(failed === items.length ? { isError: true } : {}) }
+}
+
 export function bakeTools(invoke: EngineInvoker) {
   return [
     compactTool(
       'model_to_pixel_art',
-      'Turn a 3D model (.glb/.gltf, ideally rigged and animated) into finished pixel-art sprite sheets: every animation, in every direction the view needs, shaded in clean color ramps, outlined, flicker-free, with a normal map. Writes <name>.bake.json (the recipe) and its outputs <name>.png, <name>.normal.png, <name>.sprite.json beside it; when the model, recipe or style changes later, the editor re-bakes by itself. Returns facts (frame size, animations, directions, colors, warnings) and pictures at real size and enlarged; look at them before using the sprite. Good defaults: pass only what the game needs. Settings: engine_reference("bake-settings").',
-      bakeToolSchemas.model_to_pixel_art, { loose: { settings: 'Leave out for good defaults; set only what the game needs (view, directions, height, style).' }, topic: 'bake-settings' },
-      (p) => bakeCall(invoke, 'bake.create', { model: p.model, name: p.name, settings: p.settings }),
+      'Turn 3D models (.glb/.gltf; one, or many with models) into finished pixel-art sprite sheets: every animation, in every direction the view needs, shaded in clean color ramps, outlined, flicker-free, with a normal map. Writes <name>.bake.json (the recipe) and its outputs <name>.png, <name>.normal.png, <name>.sprite.json beside it; when the model, recipe or style changes later, the editor re-bakes by itself. Returns facts (frame size, animations, directions, colors, warnings) and pictures at real size and enlarged; look at them before using the sprite. Good defaults: pass only what the game needs. Settings: engine_reference("bake-settings").',
+      bakeToolSchemas.model_to_pixel_art, { loose: { settings: 'Leave out for good defaults; set only what the game needs (view, directions, height, style). With models: applies to all.', models: 'Several models in ONE call (every prop of a set): [{model, name?, settings?}]' }, topic: 'bake-settings' },
+      async (p) => {
+        if (!p.models) {
+          if (!p.model) return { isError: true, content: [{ type: 'text', text: 'Give model (one) or models (several).' }] }
+          return bakeCall(invoke, 'bake.create', { model: p.model, name: p.name, settings: p.settings })
+        }
+        return bakeMany(invoke, [...(p.model ? [{ model: p.model, name: p.name }] : []), ...p.models], p.settings)
+      },
     ),
     compactTool(
       'adjust_pixel_art',
@@ -114,7 +141,7 @@ export function bakeTools(invoke: EngineInvoker) {
 export function bakeToolLabels(p: Record<string, unknown>): Record<string, string> {
   const file = (v: unknown) => JSON.stringify(typeof v === 'string' ? v.split('/').pop() : '')
   return {
-    model_to_pixel_art: `Pixel art from ${file(p.model)}`,
+    model_to_pixel_art: Array.isArray(p.models) ? `Pixel art from ${p.models.length + (p.model ? 1 : 0)} models` : `Pixel art from ${file(p.model)}`,
     adjust_pixel_art: `Adjust pixel art ${file(p.recipe)}`,
     preview_pixel_art: `Look at pixel art ${file(p.recipe)}`,
     touch_up_pixel_art: `Touch up pixel art ${file(p.recipe)}`,

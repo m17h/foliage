@@ -88,7 +88,7 @@ import { defaultLayerId } from '@shared/layers2d/ops'
 import type { Environment, SceneMode } from '@shared/scene'
 import { DEFAULT_QUALITY, type Quality } from '@shared/look/schema'
 import { gradeParams } from '../world/settings'
-import { spriteDepthSort } from '../sprites/math'
+import { standAwareSort } from '../sprites/stand-sort'
 import type { SpriteView } from '../sprites'
 import {
   APPLY_LIGHT_FRAGMENT,
@@ -153,6 +153,24 @@ interface FrameLight {
 }
 
 const QUALITY_BLOOM: Record<Quality, number> = { low: 3, medium: 4, high: 5 }
+/** Point and spot lights that shine at once by quality (a village of torches); past it the ones nearest the view's middle shine, sprites keep their glow. */
+const QUALITY_LIGHTS: Record<Quality, number> = { low: 16, medium: 32, high: 64 }
+/**
+ * Keeps at most `max` point and spot lights (directional ones always stay):
+ * the nearest to the middle of the view. The farthest quarter of those kept
+ * fades toward the cut so lights do not pop as the camera moves.
+ */
+export function capLights<T extends { kind: number; screen: { x: number; y: number }; color: { multiplyScalar(k: number): unknown } }>(lights: T[], max: number): T[] {
+  const local = lights.filter((l) => l.kind !== 2)
+  if (local.length <= max) return lights
+  const far = (l: T) => (l.screen.x - 0.5) ** 2 + (l.screen.y - 0.5) ** 2
+  local.sort((a, b) => far(a) - far(b))
+  const kept = local.slice(0, max)
+  const fadeFrom = Math.floor(max * 0.75)
+  for (let i = fadeFrom; i < kept.length; i++) kept[i]!.color.multiplyScalar((max - i) / (max - fadeFrom + 1))
+  return [...lights.filter((l) => l.kind === 2), ...kept]
+}
+
 /** three's light units: pi shows a matte surface as drawn. Files without `environment.light2d` use them. */
 const THREE_UNITS = Math.PI
 const LIGHT_HEIGHT = 0.35
@@ -927,11 +945,11 @@ export class Flat2DRenderer {
             this.swapColorMaterials(group, false)
             if (s.tint) this.tintMaterials(group, s.tint)
           })
-          if (rank.size) renderer.setTransparentSort(((a: { object: Object3D }, b: { object: Object3D }) => (rank.get(a.object) ?? 0) - (rank.get(b.object) ?? 0) || spriteDepthSort(a as never, b as never)) as never)
+          if (rank.size) renderer.setTransparentSort(((a: { object: Object3D }, b: { object: Object3D }) => (rank.get(a.object) ?? 0) - (rank.get(b.object) ?? 0) || standAwareSort(a as never, b as never)) as never)
           renderer.setRenderTarget(picture)
           renderer.clear(false, true, false)
           this.render(cam, tiles[first]!, picture)
-          if (rank.size) renderer.setTransparentSort(spriteDepthSort as never)
+          if (rank.size) renderer.setTransparentSort(standAwareSort as never)
           this.restoreTint()
           this.restoreMaterials()
           const all = s.layers.flatMap((li) => groups[li]!)
@@ -963,8 +981,8 @@ export class Flat2DRenderer {
         if (layer.fill) this.drawFill(layer.fill, rect, pixel, layerTarget, this.time + (this.ownTime.get(layer.id) ?? 0))
         // In a lit layer sprites are lit by 2D light; other objects (meshes, particles, effects) keep their own light and draw over them after.
         const lit = layer.light
-        const sprites = lit ? group.filter((o) => o.userData.spriteView || o.userData.layers2dFx) : group
-        const others = lit ? group.filter((o) => !o.userData.spriteView && !o.userData.layers2dFx) : []
+        const sprites = lit ? group.filter((o) => o.userData.spriteView || o.userData.layers2dFx || o.userData.tileChunk) : group
+        const others = lit ? group.filter((o) => !o.userData.spriteView && !o.userData.layers2dFx && !o.userData.tileChunk) : []
         if (sprites.length) {
           for (const object of sprites) object.visible = true
           this.swapColorMaterials(sprites, lit)
@@ -980,6 +998,14 @@ export class Flat2DRenderer {
           this.clear(maskTarget, 0.5, 0.5, 1, 0)
           const masked: Object3D[] = []
           for (const object of sprites) {
+            // Tilemap chunks: lit like pixel-art sprites, with their atlas's normal map (runtime/tilemap/view.ts).
+            const tiles = object.userData.tileChunk as { map: import('three').Texture; normalMap: import('three').Texture | null } | undefined
+            if (tiles) {
+              this.setMaterial(object as Mesh, this.masks.get(tiles.map, tiles.normalMap, false, true))
+              object.visible = true
+              masked.push(object)
+              continue
+            }
             const fxKind = object.userData.layers2dFx
             if (fxKind === 'shadow' || fxKind === 'outline') continue
             const view = object.userData.spriteView as SpriteView | undefined
@@ -1047,7 +1073,7 @@ export class Flat2DRenderer {
       this.restoreTint()
       this.restoreBlending()
       this.restoreMaterials()
-      renderer.setTransparentSort(spriteDepthSort as never)
+      renderer.setTransparentSort(standAwareSort as never)
       if (lightsScaled) for (const { light } of lights) light.intensity /= THREE_UNITS
       for (const group of groups) for (const object of group) object.visible = true
       this.scene.matrixWorldAutoUpdate = savedMatrixAuto
@@ -1183,7 +1209,7 @@ export class Flat2DRenderer {
       entry.screen.set(_v.x * 0.5 + 0.5, _v.y * 0.5 + 0.5)
       out.push(entry)
     }
-    return out
+    return capLights(out, QUALITY_LIGHTS[this.qualityOverride ?? this.qualityName] ?? 32)
   }
 
   private drawFillDirect(layer: Layer2D, rect: Rect, pixel: number, picture: WebGLRenderTarget | null, time: number): void {

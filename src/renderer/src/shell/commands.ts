@@ -34,6 +34,9 @@ import { layoutStore } from './layout-store'
 import { shellStore } from './shell-store'
 import { WORLD_COMMANDS } from '@/world/commands'
 import { SOUND_COMMANDS } from '@/sound/commands'
+import { KIT2D_COMMANDS } from '@/kit2d/commands'
+import { SPLAT_MAKE_COMMANDS } from '@/splats/make/commands'
+import { SPLAT_WORLD_COMMANDS } from '@/splats/world/commands'
 import { copySelection, hasTextSelection, pasteObjects } from '@/world/clipboard'
 import { openToolOptions } from './tool-options'
 import { openFrameTime } from '@/perf/FrameTime'
@@ -663,6 +666,17 @@ export const COMMANDS = {
     global: true,
     run: () => shellStore.getState().setScreen('world'),
   },
+  // Everything a person can make (learn/MakeScreen.tsx); shows the world again when already in front.
+  'view.make': {
+    label: 'Make',
+    category: 'Screens',
+    editor: true,
+    global: true,
+    run: () => {
+      const shell = shellStore.getState()
+      shell.setScreen(shell.screen === 'make' ? 'world' : 'make')
+    },
+  },
   'view.plan': {
     label: 'Plan',
     category: 'Screens',
@@ -708,6 +722,11 @@ export const COMMANDS = {
   ...WORLD_COMMANDS,
   // --- Sound: sound/commands.ts
   ...SOUND_COMMANDS,
+  // --- 2D kit: kit2d/commands.ts
+  ...KIT2D_COMMANDS,
+  // --- Making splats: splats/make/commands.ts
+  ...SPLAT_MAKE_COMMANDS,
+  ...SPLAT_WORLD_COMMANDS,
 
   // --- Help
   'help.palette': {

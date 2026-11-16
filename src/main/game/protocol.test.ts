@@ -130,6 +130,22 @@ describe('game request handler', () => {
     expect((await get('age-game://game/project/assets/clip.ogg', {}, 'POST')).status).toBe(405)
   })
 
+  it('serves motion pack files through the pack store only', async () => {
+    expect(routeGameUrl('age-game://game/engine/motion-packs/quaternius-ual1/UAL1_Standard.glb')).toEqual({ kind: 'pack', id: 'quaternius-ual1', file: 'UAL1_Standard.glb' })
+    expect(routeGameUrl('age-game://game/engine/motion-packs/quaternius-ual1')).toEqual({ kind: 'not-found' })
+    expect(routeGameUrl('age-game://game/engine/motion-packs/../x/y.glb').kind).not.toBe('pack')
+    const read = vi.fn(async (id: string, file: string) => {
+      if (id === 'p' && file === 'a.glb') return new Uint8Array([1, 2, 3])
+      throw new Error('no such file')
+    })
+    const ok = await handleGameRequest(new Request('age-game://game/engine/motion-packs/p/a.glb'), { ...source, readPackFile: read })
+    expect(ok.status).toBe(200)
+    expect(ok.headers.get('content-type')).toBe('model/gltf-binary')
+    expect(new Uint8Array(await ok.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]))
+    expect((await handleGameRequest(new Request('age-game://game/engine/motion-packs/p/b.glb'), { ...source, readPackFile: read })).status).toBe(404)
+    expect((await get('age-game://game/engine/motion-packs/p/a.glb')).status).toBe(404)
+  })
+
   it('serves nothing when no project is open', async () => {
     state.project = null
     expect((await get('age-game://game/index.html')).status).toBe(404)

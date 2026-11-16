@@ -6,6 +6,7 @@ import { useEffect } from 'react'
 import { Toaster, TooltipProvider, toast } from '@/components/ui'
 import { projectStore, useProjectStore } from '@/store/project'
 import { SettingsDialog } from '@/panels/connections'
+import { SplatDialogs } from '@/splats/make/SplatDialogs'
 import { DemoCopyDialog } from './Demos'
 import { startLayoutPersistence } from './layout-store'
 import { NewProjectDialog } from './NewProjectDialog'
@@ -16,6 +17,8 @@ import { NewCharacterDialog } from '@/panels/character/NewCharacterDialog'
 import { NewPixelArtDialog } from '@/panels/pixel/NewPixelArtDialog'
 import { SheetCutDialog } from '@/panels/pixel/SheetCutDialog'
 import { MotionBrowser } from '@/panels/motion/MotionBrowser'
+import { PixelFlow } from '@/learn/flows/PixelFlow'
+import { TourLayer } from '@/learn/Tour'
 import { useGlobalShortcuts } from './shortcuts'
 import { bridge } from '@/lib/bridge'
 import { shellStore } from './shell-store'
@@ -82,6 +85,9 @@ export function Shell() {
       <SheetCutDialog />
       <SettingsDialog />
       {editor ? <MotionBrowser /> : null}
+      {editor ? <PixelFlow /> : null}
+      {editor ? <SplatDialogs /> : null}
+      <TourLayer />
       <Toaster />
     </TooltipProvider>
   )

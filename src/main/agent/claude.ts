@@ -13,6 +13,7 @@ import { createMappingState, friendlyError, mapMessage, object, resultTotals, tu
 import type { UsageTotals } from './mapping'
 import { ThreadPermissions } from './permissions'
 import { checkWrittenFile } from './file-check-hook'
+import { isolationOptions } from './session-options'
 import type { AgentHostDependencies, AgentProvider } from './types'
 
 const requestSchema = z.object({
@@ -142,10 +143,11 @@ export class ClaudeProvider implements AgentProvider {
         ...(thread.session ? { resume: thread.session } : {}),
         ...(request.model ? { model: request.model } : {}),
         abortController: turn.abort, includePartialMessages: true,
-        settingSources: ['user', 'project', 'local'],
+        // The user's login, provider and model settings and the project's CLAUDE.md; not their
+        // connectors, MCP servers, plugins or skills (session-options.ts).
+        ...isolationOptions(childEnvironment()),
         // The core only: the rest of the engine reference is read on demand from .foliage/ENGINE_GUIDE.md.
         systemPrompt: { type: 'preset', preset: 'claude_code', append: [SYSTEM_GUIDE, ...(connections?.guide ? [connections.guide] : [])].join('\n\n') },
-        env: childEnvironment(),
         permissionMode: request.permissionMode === 'auto' ? 'bypassPermissions' : 'default',
         allowDangerouslySkipPermissions: request.permissionMode === 'auto',
         // Full access still routes connection calls that need consent (spending credits) to the user.

@@ -39,6 +39,7 @@ import {
 } from '@shared/sprite'
 import type { PixelImage } from '@shared/rig/image'
 import { builtinSpriteSheet, isBuiltinSprite } from '@shared/character2d/placeholder'
+import { kitSheetAsync, kitSpriteProblem, parseKitSprite } from '@shared/kit2d/catalog'
 import { resolveClip, type FrameUv, type ResolvedClip } from './math'
 import { browserPixels, imageSource, isRigAssetKey, parseRigAssetKey, RigLibrary, type RigSheetInfo } from './rig'
 import { prepareSheet, type SpriteImage } from './textures'
@@ -417,6 +418,8 @@ export class SpriteAssets {
     if (!path) return { data: null, error: null, files }
     if (isRigAssetKey(path)) return this.buildRig(path)
     if (isBuiltinSprite(path)) return this.buildBuiltin(path)
+    const kitProblem = kitSpriteProblem(path)
+    if (kitProblem) return fail(kitProblem)
     let sheet: SpriteSheet
     let imagePath: string
     let normalMapPath: string | null = null
@@ -503,8 +506,10 @@ export class SpriteAssets {
   }
 
   /** A sheet the engine draws itself (`builtin:sprout`, the built-in character). */
-  private buildBuiltin(path: string): { data: SpriteSheetData | null; error: string | null; files: string[] } {
-    const built = builtinSpriteSheet(path)
+  private async buildBuiltin(path: string): Promise<{ data: SpriteSheetData | null; error: string | null; files: string[] }> {
+    // 2D kit items are drawn on first use, off the current frame (a character takes a second or two).
+    const kit = parseKitSprite(path)
+    const built = kit ? await kitSheetAsync(kit).then((s) => ({ image: s.image, sheet: s.sheet, normal: s.normal })) : builtinSpriteSheet(path)
     if (!built) return { data: null, error: `"${path}" is not a built-in sprite.`, files: [] }
     const sheet = SpriteSheetSchema.parse(built.sheet)
     const frames = sheetFrames(sheet, built.image.width, built.image.height)
@@ -515,9 +520,9 @@ export class SpriteAssets {
       const resolved = resolveClip(name, clip, lookup, problems)
       if (resolved) clips.set(name, resolved)
     }
-    const prepared = prepareSheet(imageSource(built.image), null, frames, sheet.filter)
+    const prepared = prepareSheet(imageSource(built.image), built.normal ? imageSource(built.normal) : null, frames, sheet.filter)
     return {
-      data: { sheet, imagePath: path, normalMapPath: null, imageWidth: built.image.width, imageHeight: built.image.height, frames, uvs: prepared.uvs, clips, texture: prepared.texture, normalTexture: null, problems, frameIndex: lookup },
+      data: { sheet, imagePath: path, normalMapPath: built.normal ? path : null, imageWidth: built.image.width, imageHeight: built.image.height, frames, uvs: prepared.uvs, clips, texture: prepared.texture, normalTexture: prepared.normalTexture, problems, frameIndex: lookup },
       error: null,
       files: [],
     }

@@ -22,6 +22,7 @@ import { PROJECT_DATA_DIRS, PROJECT_MANIFEST_FILES } from '../../shared/project'
 import foliageSource from './python/foliage.py?raw'
 import bootstrapSource from './python/bootstrap.py?raw'
 import previewSource from './python/preview.py?raw'
+import buildersSource from './python/builders.py?raw'
 
 export const RUN_LIMITS = { defaultSeconds: 120, maxSeconds: 600, maxScriptBytes: 200_000, maxImports: 8 } as const
 const IMPORTABLE = /\.(glb|gltf|fbx|obj|stl|ply|usd|usda|usdc|usdz)$/i
@@ -217,6 +218,7 @@ export async function runBlender(request: BlenderRunRequest, deps: RunDeps): Pro
     writeFile(paths.bootstrap, bootstrapSource, 'utf8'),
     writeFile(join(lib, 'foliage.py'), foliageSource, 'utf8'),
     writeFile(join(lib, 'preview.py'), previewSource, 'utf8'),
+    writeFile(join(lib, 'builders.py'), buildersSource, 'utf8'),
     writeFile(paths.config, JSON.stringify({
       project: resolve(root), script: scriptAbs, scriptRel, stem: blenderScriptStem(scriptRel), lib, report: reportPath,
       previewDir: join(runDir, 'previews'), previews: request.previews !== false,

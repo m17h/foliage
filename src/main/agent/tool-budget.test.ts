@@ -26,7 +26,8 @@ const EXCEPTION_LIMIT = 6_000
  * what the agent does in these areas goes through plain project files and
  * engine_reference topics, which cost nothing here.
  */
-const TOTAL = 76_000
+// 79,000 since the tilemap tools (2,500). The aim is fewer, larger steps, not more tools.
+const TOTAL = 79_000
 
 type Listed = { name: string; description?: string; inputSchema: unknown }
 
@@ -42,7 +43,8 @@ async function listedTools(): Promise<Listed[]> {
 }
 
 export async function toolSizes(): Promise<{ name: string; size: number }[]> {
-  return (await listedTools()).map((t) => ({ name: t.name, size: JSON.stringify(t).length })).sort((a, b) => b.size - a.size)
+  // What the model reads: name, description and input schema (not _meta, annotations or execution hints, which stay in Claude Code).
+  return (await listedTools()).map((t) => ({ name: t.name, size: JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema }).length })).sort((a, b) => b.size - a.size)
 }
 
 describe('tool definition budget', () => {
@@ -64,6 +66,28 @@ describe('tool definition budget', () => {
     expect(text).not.toContain('"$schema"')
     expect(text).not.toContain('maxLength')
     expect(text).not.toContain('9007199254740991')
+  })
+
+  // Claude Code leaves out (silently, for the model) a tool whose input schema is not valid JSON Schema
+  // 2020-12 or has a top-level property name outside [A-Za-z0-9_.-]{1,64}. Until this was checked, 11 engine
+  // tools with [x, y, z] fields (draft-07 tuples) were missing from every session.
+  it('lists only schemas Claude Code accepts (JSON Schema 2020-12)', async () => {
+    const problems: string[] = []
+    const walk = (s: unknown, where: string): void => {
+      if (Array.isArray(s)) return s.forEach((v, i) => walk(v, `${where}[${i}]`))
+      if (!s || typeof s !== 'object') return
+      for (const [k, v] of Object.entries(s as Record<string, unknown>)) {
+        if (k === 'items' && Array.isArray(v)) problems.push(`${where}: items as a list (use prefixItems)`)
+        if (k === 'additionalItems' || k === 'definitions' || k === 'dependencies') problems.push(`${where}: draft-07 keyword ${k}`)
+        if ((k === 'exclusiveMinimum' || k === 'exclusiveMaximum') && typeof v !== 'number') problems.push(`${where}: ${k} must be a number`)
+        walk(v, k === 'properties' ? where : `${where}.${k}`)
+      }
+    }
+    for (const t of await listedTools()) {
+      walk(t.inputSchema, t.name)
+      for (const key of Object.keys((t.inputSchema as { properties?: object }).properties ?? {})) if (!/^[A-Za-z0-9_.-]{1,64}$/.test(key)) problems.push(`${t.name}: property name "${key}"`)
+    }
+    expect(problems).toEqual([])
   })
 
   it('serves every reference topic the tools and the guide name', async () => {

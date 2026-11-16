@@ -138,12 +138,12 @@ function ScreenSwitcher() {
               aria-current={active ? 'page' : undefined}
               onClick={() => setScreen(spec.id)}
               className={cn(
-                'inline-flex h-full items-center gap-1.5 rounded-sm px-1.5 text-sm transition-colors duration-100 ease-out min-[1180px]:px-2',
+                'inline-flex h-full items-center gap-1.5 rounded-sm px-1.5 text-sm transition-colors duration-100 ease-out min-[1280px]:px-2',
                 active ? 'bg-active text-fg' : 'text-fg-subtle hover:text-fg',
               )}
             >
               <Icon size={14} strokeWidth={ICON_STROKE} aria-hidden className={active && spec.id !== 'world' ? 'text-accent' : undefined} />
-              <span className="hidden min-[1180px]:inline">{spec.label}</span>
+              <span className="hidden min-[1280px]:inline">{spec.label}</span>
             </button>
           </Tooltip>
         )

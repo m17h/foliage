@@ -14,6 +14,7 @@ import { defineBehavior } from 'engine'
 export default defineBehavior({
   name: 'FirstPersonCharacter',
   description: 'Walk, look around and jump through the character’s own eyes.',
+  category: 'Characters',
   needs: { body: { kind: 'kinematic' }, collider: {} },
   params: {
     walkSpeed: { type: 'number', default: 4, min: 0.5, max: 20, step: 0.1, unit: 'm/s', label: 'Walk speed' },

@@ -11,6 +11,7 @@ import { app, dialog, safeStorage, shell } from 'electron'
 import { DEV_SEAMS } from '../dev-seams'
 import { connectionInfo, isConnectionId, isProgramId, programInfo } from '../../shared/connections'
 import { blenderProgram, registerBlenderRpc } from '../blender'
+import { registerSplatIpc, splatPrograms, worldLabsAdapter } from '../splat'
 import { emit, getMainWindow, handle } from '../context'
 import type { AgentConnections } from './agent-types'
 import { createPixelLabAdapter } from './pixellab/adapter'
@@ -45,8 +46,8 @@ let service: ConnectionsService | null = null
 export function connections(): ConnectionsService {
   service ??= new ConnectionsService({
     store: new TokenStore(app.getPath('userData'), cipher()),
-    adapters: [createPixelLabAdapter(endpoints)],
-    programs: [blenderProgram(() => { void service?.refresh() })],
+    adapters: [createPixelLabAdapter(endpoints), worldLabsAdapter(() => service?.tokenFor('worldlabs') ?? Promise.resolve(null))],
+    programs: [blenderProgram(() => { void service?.refresh() }), ...splatPrograms(() => { void service?.refresh() })],
     emit: (state) => { emit('connections:changed', state) },
   })
   return service
@@ -67,6 +68,7 @@ export function registerConnectionsIpc(): void {
   if (registered) return
   registered = true
   registerBlenderRpc()
+  registerSplatIpc()
   handle('connections:getState', () => connections().state())
   handle('connections:setToken', (id, token) => connections().setToken(id, token))
   handle('connections:check', (id) => connections().check(id))

@@ -7,6 +7,7 @@
  * expanded template is turned into a spawn spec once and reused, so
  * spawning hundreds of projectiles or pickups costs only creating them.
  */
+import { isKit2dPath, kit2dDefaultsFor, kit2dDocAt, setKit2dDefaults } from '@shared/kit2d/catalog'
 import type { Entity as SceneEntity, SceneDoc } from '@shared/scene'
 import { copyOfEntity, isObjectPath, normalizeObjectPath, parseObject, type ObjectDoc } from '@shared/objects/format'
 import { LinkContext, linkedFiles, type ObjectSource, type Template } from '@shared/objects/link'
@@ -25,6 +26,11 @@ export class RuntimeObjects implements ObjectSource {
   ) {}
 
   resolve(link: { file: string; id?: string }): { path: string; doc: ObjectDoc } | null {
+    // 2D kit objects placed without being copied into the project (the engine draws them).
+    if (isKit2dPath(link.file)) {
+      const kit = kit2dDocAt(link.file)
+      if (kit) return { path: link.file, doc: kit }
+    }
     const path = normalizeObjectPath(link.file)
     const doc = this.docs.get(path)
     if (doc) return { path, doc }
@@ -34,7 +40,7 @@ export class RuntimeObjects implements ObjectSource {
 
   /** Reads object files (the build lists every one in the project). */
   async load(paths: readonly string[]): Promise<void> {
-    const wanted = [...new Set(paths.map(normalizeObjectPath))].filter((p) => !this.docs.has(p) && !this.failed.has(p))
+    const wanted = [...new Set(paths.filter((p) => !isKit2dPath(p)).map(normalizeObjectPath))].filter((p) => !this.docs.has(p) && !this.failed.has(p))
     await Promise.all(wanted.map((path) => this.read(path)))
     this.changed()
   }
@@ -69,6 +75,8 @@ export class RuntimeObjects implements ObjectSource {
 
   /** A scene with every copy expanded into its root and parts (objects it names are read first). */
   async expandScene(doc: SceneDoc): Promise<SceneDoc> {
+    // Short 2D kit paths ("2D kit/oak") take this scene's view and look.
+    if (doc.mode === '2d') setKit2dDefaults(kit2dDefaultsFor(doc as never))
     const files = linkedFiles(doc.entities)
     if (!files.length) return doc
     // Nested objects: keep reading what the loaded ones name until nothing is missing.

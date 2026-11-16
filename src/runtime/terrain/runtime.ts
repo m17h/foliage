@@ -346,8 +346,10 @@ export class TerrainImpl implements Terrain {
     const t = this.loaded
     if (!t) return []
     const o = this.origin()
+    const sources = new Map(t.doc.scatter.map((s) => [s.id, s.source]))
     return t.data.objectsNear(x - o.x, z - o.z, radius, type ? new Set([type]) : undefined).map((item) => ({
       type: item.type,
+      source: sources.get(item.type) ?? item.type,
       position: new Vector3(item.x + o.x, t.data.heightAt(item.x, item.z) + o.y, item.z + o.z),
       rotation: item.rot,
       scale: item.scale,

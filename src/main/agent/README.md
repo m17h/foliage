@@ -26,9 +26,23 @@ them under 60,000. Three things keep it there:
   listing (string and list lengths, zod's ±2^53 integer range, `$schema`);
   calls are still validated against them.
 
-The SDK defers MCP tools behind tool search when the CLI enables it
-(`alwaysLoad` on the server or per tool overrides that, see `sdk.d.ts`); the
-engine server leaves the default, except `engine_reference`.
+Every engine tool is in the prompt from the first turn. Claude Code's tool
+search is on by default (`ENABLE_TOOL_SEARCH` unset) and defers every MCP
+tool, whatever the size; the engine server is created with `alwaysLoad: true`
+(the SDK sets `_meta['anthropic/alwaysLoad']` on each tool). Claude Code also
+drops, without telling the model, any tool whose input schema is not valid
+JSON Schema 2020-12: zod tuples are listed in the draft-07 form, so
+`slimSchema` rewrites `items: [..]` as `prefixItems`, and the budget test
+checks every listed schema. The budget counts what the model reads (name,
+description, input schema), not `_meta`.
+
+Big jobs are one call: `create_entity` `entities` and `update_entity`
+`updates` (`scene.batch`, one undo step, ids the caller chooses),
+`place_objects` (2D too: kit items, sheets, images; rule-based scatter with
+`avoid`), `model_to_pixel_art` `models`, `search_motion` with a list and
+`use`, `play_game` with `input`/`watch`/`capture`/`stop` (`play-test.ts`).
+`engine_reference({ question })` answers with the matching sections
+(`reference-search.ts`).
 
 ## Sessions and permissions
 
@@ -40,8 +54,13 @@ is finishing are rejected as busy. Interrupted sessions can also be resumed.
 
 SDK options: `cwd`, `pathToClaudeCodeExecutable`, `resume` (continuations only),
 `model` (when selected), `abortController`, `includePartialMessages: true`,
-`settingSources: ['user', 'project', 'local']`, `systemPrompt` using the
-`claude_code` preset with all three shared guides appended, sanitized `env`,
+`systemPrompt` using the `claude_code` preset with the guide appended, and
+the isolation options of `session-options.ts`: `settingSources: ['user',
+'project', 'local']` (the user's login, provider and model settings and the
+project's CLAUDE.md/AGENTS.md), `strictMcpConfig` (only our servers),
+`settings` (claude.ai connectors off, synced plugins and skills hidden, the
+user's enabled plugins off for this session) and `env` with
+`ENABLE_CLAUDEAI_MCP_SERVERS=false`;
 `permissionMode`, `allowDangerouslySkipPermissions`, `canUseTool` (non-auto
 modes), `mcpServers: { engine }`, `hooks.PreToolUse` with `onFailure: 'block'`,
 and `spawnClaudeCodeProcess`.

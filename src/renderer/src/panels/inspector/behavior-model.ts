@@ -116,6 +116,35 @@ export function groupParams(params: Record<string, ParamSpec>): ParamGroup[] {
   return firstView(out)
 }
 
+/** Groups named "More: Fighting" are shown inside the card's one More, under their own heading. */
+export const MORE_PREFIX = 'More: '
+
+export function isMoreGroup(title: string | null): boolean {
+  return title === 'More' || (!!title && title.startsWith(MORE_PREFIX))
+}
+
+/** The heading of a group inside More ("Fighting"), or null for the plain More group. */
+export function moreHeading(title: string | null): string | null {
+  return title && title.startsWith(MORE_PREFIX) ? title.slice(MORE_PREFIX.length).trim() || null : null
+}
+
+/**
+ * A parameter's `when`: it is shown only while the other parameters it names
+ * have one of the listed values (hidden ones keep their value). Unknown names
+ * are ignored.
+ */
+export function paramShown(spec: ParamSpec, params: Record<string, ParamSpec>, overrides: Overrides | undefined): boolean {
+  const when = spec.when
+  if (!when) return true
+  for (const [key, values] of Object.entries(when)) {
+    const other = params[key]
+    if (!other) continue
+    const value = resolveParam(other, overrides?.[key])
+    if (!(values as readonly unknown[]).includes(value)) return false
+  }
+  return true
+}
+
 /** How many settings a card shows before More when its code does not say (the app's rule: the two or three people change most). */
 export const FIRST_VIEW = 3
 
@@ -327,8 +356,13 @@ const NEED_SCHEMAS = { body: BodyComponentSchema, collider: ColliderComponentSch
  * back to the defaults.
  */
 export function addBehaviorWithNeedsPatch(entity: Entity, name: string, info: Pick<BehaviorInfo, 'needs'> | undefined): EntityPatch | null {
-  const patch = addBehaviorPatch(entity, name)
+  let patch = addBehaviorPatch(entity, name)
   if (!patch) return null
+  // Behaviors it brings along (Enemy brings Health), after it.
+  for (const other of info?.needs?.behaviors ?? []) {
+    const current = (patch.components?.behaviors ?? {}) as BehaviorsComponent
+    if (!Object.hasOwn(current, other) && !Object.hasOwn(entity.components.behaviors ?? {}, other)) patch = withBehaviors({ ...current, [other]: {} })
+  }
   const extra: Record<string, unknown> = {}
   for (const key of ['body', 'collider'] as const) {
     const wanted = info?.needs?.[key]

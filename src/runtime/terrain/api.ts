@@ -17,6 +17,8 @@ export interface TerrainHit {
 export interface TerrainObject {
   /** Scatter type id ("pine", "rock"...). */
   type: string
+  /** What it is made of: a built-in shape ("pine", "oak", "rock"...) or a model path. */
+  source: string
   /** World position (on the ground). */
   position: Vector3
   /** Turn around the vertical axis, radians. */

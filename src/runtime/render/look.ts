@@ -25,7 +25,7 @@ import {
 } from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { LightComponent, LightKind, MeshComponent } from '@shared/scene'
-import { spriteDepthSort } from './sprites/math'
+import { makeTransparentSort } from './sprites/stand-sort'
 // World fog replaces three's fog chunks before any material compiles (no effect without scene fog).
 import './world/fog'
 
@@ -43,7 +43,8 @@ export function configureRenderer(renderer: WebGLRenderer): void {
   // PCFShadowMap is the soft (Vogel disk) filter in current three; `radius` controls softness.
   renderer.shadowMap.type = PCFShadowMap
   // Back to front by depth, then `renderOrder` (a sprite's `order`): see spriteDepthSort.
-  renderer.setTransparentSort(spriteDepthSort as Parameters<WebGLRenderer['setTransparentSort']>[0])
+  // Scenes sorted by where things stand (`sort2d: "feet"`) sort by stand lines first: see stand-sort.ts.
+  renderer.setTransparentSort(makeTransparentSort(renderer) as unknown as Parameters<WebGLRenderer['setTransparentSort']>[0])
 }
 
 /** Neutral studio-like environment map. The caller owns (and disposes) the target. */

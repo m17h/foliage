@@ -15,6 +15,8 @@ import { DemoCards } from './Demos'
 import { useShellStore } from './shell-store'
 import { PathText } from './PathText'
 import { relativeTime } from './time'
+// The first run: play a demo, start a 2D game, start a 3D game (learn/QuickStart.tsx).
+import { QuickStart } from '@/learn/QuickStart'
 
 function ShortcutHint({ id }: { id: CommandId }) {
   const shortcut = shortcutOf(id)
@@ -116,7 +118,7 @@ function RecentList() {
     void open(path)
   }
 
-  if (recent.length === 0) return <FirstRun />
+  if (recent.length === 0) return <QuickStart />
 
   return (
     <section aria-labelledby="recent-heading" className="flex min-h-0 flex-col">
@@ -137,46 +139,6 @@ function RecentList() {
           />
         ))}
       </ul>
-    </section>
-  )
-}
-
-const FIRST_RUN_STEPS = [
-  {
-    title: 'Create a project',
-    body: 'A plain folder of scenes, art and code that you and the AI both work on.',
-  },
-  {
-    title: 'Describe what you want',
-    body: 'The AI builds it while you watch the viewport update live.',
-  },
-  {
-    title: 'Adjust anything',
-    body: 'Select, move and tweak anything directly. Every change can be undone.',
-  },
-]
-
-function FirstRun() {
-  return (
-    <section aria-label="Getting started" className="flex flex-col">
-      <h2 className="mb-2 px-1 text-xs font-semibold tracking-wide text-fg-subtle uppercase">How it works</h2>
-      <ol className="flex flex-col rounded-lg border border-line bg-panel">
-        {FIRST_RUN_STEPS.map((step, index) => (
-          <li key={step.title} className={cn('flex gap-3 px-4 py-3.5', index > 0 && 'border-t border-line')}>
-            <span
-              className="flex size-5 shrink-0 items-center justify-center rounded-full border border-line-strong text-2xs font-semibold text-fg-muted tabular"
-              aria-hidden
-            >
-              {index + 1}
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-fg">{step.title}</p>
-              <p className="mt-0.5 text-xs text-fg-subtle">{step.body}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-      <p className="mt-3 px-1 text-xs text-fg-faint">Projects you create or open will be listed here.</p>
     </section>
   )
 }

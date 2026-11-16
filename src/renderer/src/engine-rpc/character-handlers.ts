@@ -176,6 +176,11 @@ function characterEntity(e: Entity, behavior: string, params: Record<string, unk
   const behaviors = { ...((c.behaviors as Record<string, unknown> | undefined) ?? {}) }
   if (!behaviors[behavior]) changed.push(`${behavior} behavior`)
   behaviors[behavior] = { ...((behaviors[behavior] as Record<string, unknown>) ?? {}), ...params }
+  // It can take hits (gameplay kit): the player three hearts, an enemy two.
+  if ((player || behavior === 'Enemy') && !behaviors.Health) {
+    behaviors.Health = { max: player ? 3 : 2 }
+    changed.push(`Health (${player ? 3 : 2})`)
+  }
   c.behaviors = behaviors
   if (player) {
     const tags = Array.isArray(c.tags) ? (c.tags as string[]) : []

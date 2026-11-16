@@ -6,6 +6,8 @@
  * store (one undo step per call), like the other pixel handlers.
  */
 import { animateParts } from '@shared/pixel/animate'
+import { missingRampMessage } from '@shared/pixel/palettes'
+import { didYouMean } from '@shared/nearest'
 import { originLabel, originOf } from './origin'
 import { craftReport, deflickerCels, formatCraft } from '@shared/pixel/craft'
 import { addDirectionalClips, type DirectionSet } from '@shared/pixel/directions'
@@ -56,7 +58,7 @@ async function makeDoc(path: string, width: number, height: number, palette: str
 async function tileSource(src: TileSource, size: number, doc: PixelDoc): Promise<Raster> {
   if ('texture' in src) {
     const ramp = doc.ramps.find((r) => r.name === src.ramp)
-    if (!ramp) throw new Error(`No ramp "${src.ramp}" in the palette. Ramps: ${doc.ramps.map((r) => r.name).join(', ')}.`)
+    if (!ramp) throw new Error(missingRampMessage(src.ramp, doc.ramps.map((r) => r.name), didYouMean))
     return makeTexture(size, ramp.colors, src.texture, src.seed ?? 1)
   }
   const { doc: from } = src.doc ? await openDoc(src.doc) : { doc }

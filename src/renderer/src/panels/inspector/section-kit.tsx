@@ -3,6 +3,7 @@
  * groups), schema ranges, clamped field setters, the section shell with
  * reset / remove, and explanatory notes.
  */
+import { HelpButton } from '@/learn/HelpButton'
 import type { ReactNode } from 'react'
 import { Box, Cuboid, Ellipsis, Image, Lightbulb, RotateCcw, Trash, TriangleAlert, Video, Weight } from 'lucide-react'
 import { BoxSelect } from 'lucide-react'
@@ -166,6 +167,7 @@ export function ComponentSectionShell({
       title={<span title={meta.description}>{meta.title}</span>}
       icon={meta.icon}
       storageKey={`inspector.${componentKey}`}
+      help={<HelpButton topic={`place.${componentKey}`} />}
       actions={
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

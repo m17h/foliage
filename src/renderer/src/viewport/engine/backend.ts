@@ -5,7 +5,8 @@
  */
 import { WebGLRenderer, type Texture, type WebGLRenderTarget } from 'three'
 import { configureRenderer, createEnvironment } from '@runtime/render/look'
-import { spriteDepthSort, type SortItem } from '@runtime/render/sprites'
+import { type SortItem } from '@runtime/render/sprites'
+import { standAwareSort, type StandSortItem } from '@runtime/render/sprites/stand-sort'
 import { MAX_DPR } from './constants'
 
 /** Render orders at or beyond this magnitude belong to editor overlays, not to sprites. */
@@ -25,7 +26,8 @@ export function editorTransparentSort(a: SortItem, b: SortItem): number {
   const ba = band(a.renderOrder)
   const bb = band(b.renderOrder)
   if (ba !== bb) return ba - bb
-  if (ba === 1) return spriteDepthSort(a, b)
+  // Scene content: the game's own sort (by feet in scenes sorted by where things stand).
+  if (ba === 1) return standAwareSort(a as StandSortItem, b as StandSortItem)
   if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder
   if (a.z !== b.z) return b.z - a.z
   return a.id - b.id

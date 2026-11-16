@@ -34,6 +34,7 @@ export function viewHalfSize(camera: THREE.Camera, distance: number, target = ne
 export default defineBehavior({
   name: 'FollowCamera2D',
   description: 'Follows the player smoothly, looking ahead where they run. Pixel art stays crisp while it moves.',
+  category: 'Characters',
   params: {
     target: { type: 'entity', label: 'Follow', description: 'Who the camera follows (empty: the player character).', auto: { behaviors: ['PlatformerCharacter', 'TopDownCharacter'], tag: 'player' } },
     smoothing: { type: 'number', default: 6, min: 1, max: 30, step: 0.5, label: 'Follow sharpness', description: 'Higher follows tightly; lower lags behind smoothly.' },
@@ -63,6 +64,8 @@ export default defineBehavior({
     let lastX = 0
     let lastY = 0
     let shakeLeft = 0
+    /** A camera zone the player is in (CameraZone): the view stays inside it. */
+    let zone: { minX: number; maxX: number; minY: number; maxY: number } | null = null
     let shakeTime = 0
     let shakeStrength = 0
     const target = () => params.target ?? game.findByBehavior('PlatformerCharacter')[0] ?? game.findByBehavior('TopDownCharacter')[0] ?? game.findByTag('player')[0] ?? null
@@ -85,6 +88,11 @@ export default defineBehavior({
         viewHalfSize(entity.camera ?? game.camera, entity.getWorldPosition(eye).z, half)
         x = clampView(x, half.x, params.minX, params.maxX)
         y = clampView(y, half.y, params.minY, params.maxY)
+      }
+      if (zone) {
+        viewHalfSize(entity.camera ?? game.camera, entity.getWorldPosition(eye).z, half)
+        x = clampView(x, half.x, zone.minX, zone.maxX)
+        y = clampView(y, half.y, zone.minY, zone.maxY)
       }
       smooth.set(x, y)
       if (shakeLeft > 0) {
@@ -109,6 +117,10 @@ export default defineBehavior({
     return {
       /** Shakes the view: `strength` in meters, for `seconds`. */
       shake,
+      /** Keeps the view inside a rectangle (a CameraZone), or not (null). */
+      setZone(rect: { minX: number; maxX: number; minY: number; maxY: number } | null) {
+        zone = rect
+      },
       /** Jumps straight to the player (after a respawn or a door). */
       snap() {
         const t = target()

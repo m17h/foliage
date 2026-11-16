@@ -1,0 +1,41 @@
+/* Finding things: the Make place, help and "Show me". Colors come from the theme. */
+
+.learn-card {
+  transition: border-color 100ms ease-out;
+}
+.learn-card:hover,
+.learn-card:focus-within {
+  border-color: var(--color-line-strong);
+}
+
+/* The ring of "Show me": a calm pulse, still for people who prefer less motion. */
+.learn-ring {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 25%, transparent);
+  animation: learn-ring 1.6s ease-in-out infinite;
+}
+@keyframes learn-ring {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 30%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 7px color-mix(in srgb, var(--color-accent) 10%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .learn-ring {
+    animation: none;
+  }
+}
+
+/* A section's "?" shows while its header is hovered or has focus, so it never adds to the calm view. */
+.learn-reveal {
+  opacity: 0;
+  transition: opacity 100ms ease-out;
+}
+:where(.group\/section, .learn-host):hover .learn-reveal,
+.learn-reveal:focus-within,
+.learn-reveal[data-state='open'],
+.learn-reveal:has([data-state='open']) {
+  opacity: 1;
+}

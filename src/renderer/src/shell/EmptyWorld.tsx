@@ -3,7 +3,7 @@
  * viewport pointing at the three ways to start (Add, your own images, the AI).
  * It goes away as soon as the scene has something besides cameras and lights.
  */
-import { Image, Plus, Sparkles } from 'lucide-react'
+import { Image, Plus, Sparkles, Wand2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { ICON_STROKE } from '@/components/ui'
 import { isEmptyWorld } from '@shared/scene-ops'
@@ -12,7 +12,7 @@ import { useSceneStore } from '@/store/scene'
 import { importWithPicker } from '@/panels/assets/import'
 import { focusAgentInput } from './commands'
 import { useOccupyBottom, useZones } from '@/viewport/use-zones'
-import { useWorldInFront } from './shell-store'
+import { shellStore, useWorldInFront } from './shell-store'
 
 function Row({ icon, children }: { icon: typeof Plus; children: ReactNode }) {
   const Icon = icon
@@ -68,6 +68,16 @@ export function EmptyWorldCue() {
               Ask the AI
             </button>{' '}
             to build something for you
+          </Row>
+          <Row icon={Wand2}>
+            <button
+              type="button"
+              className="pointer-events-auto rounded-sm font-medium text-accent-hover underline-offset-2 transition-colors hover:text-fg hover:underline"
+              onClick={() => shellStore.getState().setScreen('make')}
+            >
+              See everything you can make
+            </button>{' '}
+            with pictures
           </Row>
         </ul>
       </div>

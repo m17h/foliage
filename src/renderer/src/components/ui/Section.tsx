@@ -12,6 +12,8 @@ export interface SectionProps {
   icon?: IconSource
   /** Right side of the header (IconButtons, a DropdownMenu trigger). Clicks don't toggle the section. */
   actions?: ReactNode
+  /** The section's "?" (learn/Help.tsx `HelpButton`), before the actions; it shows while the section is hovered or focused. */
+  help?: ReactNode
   /** Initial open state when uncontrolled. Default true. */
   defaultOpen?: boolean
   open?: boolean
@@ -41,6 +43,7 @@ export function Section({
   title,
   icon,
   actions,
+  help,
   defaultOpen = true,
   open: openProp,
   onOpenChange,
@@ -94,7 +97,12 @@ export function Section({
         ) : (
           <div className="flex h-full min-w-0 flex-1 items-center gap-1.5 pl-1">{heading}</div>
         )}
-        {actions ? <div className="flex shrink-0 items-center gap-0.5">{actions}</div> : null}
+        {actions || help ? (
+          <div className="flex shrink-0 items-center gap-0.5">
+            {help}
+            {actions}
+          </div>
+        ) : null}
       </div>
       <Collapsible.Content className={cn('ui-collapse flex flex-col gap-1 px-3 pt-0.5 pb-3', contentClassName)}>
         {children}

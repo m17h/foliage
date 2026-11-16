@@ -36,6 +36,8 @@ import { fitBounds, modelFit, type ModelFit } from './fit'
 import { sanitizeName } from './gltf-info'
 import type { ModelTemplate } from './template'
 import { AnimationStack } from './anim/stack'
+import { CloakChain } from './cloak'
+import { HeldBlade } from './grip'
 
 export interface ModelPlayOptions {
   /** Seconds to blend from what is playing into this clip. Default 0.2 (0 when nothing plays yet). */
@@ -118,6 +120,10 @@ export class ModelView {
   private showingStanding = false
   /** Runs before the stack each frame (the character animator turning intent into blends). */
   driver: { update(dt: number): void } | null = null
+  /** A cloak's swing on top of the animation (models with `cloak_01`... bones), or null. */
+  private cloak: CloakChain | null = null
+  /** A blade kept pointing down while clips for empty hands play (the built-in hero's sword), or null. */
+  private grip: HeldBlade | null = null
 
   constructor(
     private readonly assets: ModelAssets,
@@ -184,6 +190,7 @@ export class ModelView {
     if (this.engaged) {
       this.animStack!.base.time = seconds
       this.animStack!.update(0)
+      this.afterPose(0)
       return
     }
     const current = this.current
@@ -194,6 +201,7 @@ export class ModelView {
     current.action.time = t
     this._finished = false
     this.mixer.update(0)
+    this.afterPose(0)
   }
 
   /** Duration of the current clip in seconds (0 without one). */
@@ -340,6 +348,8 @@ export class ModelView {
         })
         this.instance = instance
         this.pivot.add(instance)
+        this.cloak = CloakChain.attach(instance)
+        this.grip = data.bladeBone ? HeldBlade.attach(instance, data.bladeBone) : null
         this.animStack?.bind(instance, data.motion?.mapping ?? null)
         this.mixer = new AnimationMixer(instance)
         this.mixer.timeScale = this.component.speed
@@ -373,6 +383,8 @@ export class ModelView {
     this.current = null
     this._finished = false
     this.paused = false
+    this.cloak = null
+    this.grip = null
     if (this.instance) {
       this.instance.removeFromParent()
       this.instance = null
@@ -565,12 +577,36 @@ export class ModelView {
     if (this.engaged) {
       if (this.paused || !(dt > 0)) return false
       this.driver?.update(dt)
-      return this.animStack!.update(dt)
+      const moved = this.animStack!.update(dt)
+      this.afterPose(dt)
+      return moved || !!this.cloak
     }
     const mixer = this.mixer
     if (!mixer || !(dt > 0) || !this.current) return false
     mixer.update(dt)
+    this.afterPose(dt)
     return true
+  }
+
+  /** Is a clip that holds the blade itself (an attack, the block) showing? */
+  private bladeClipShowing(): boolean {
+    if (!this.engaged) return !HeldBlade.holds(this.current?.name ?? '')
+    let showing = false
+    for (const layer of this.animStack!.layers) layer.forEachWeight((clip, weight) => {
+      if (weight > 0.3 && !HeldBlade.holds(clip)) showing = true
+    })
+    return showing
+  }
+
+  /** What moves on top of the animation: the held blade, then the cloak (dt 0: a still pose). */
+  private afterPose(dt: number): void {
+    if (this.grip) {
+      const holds = !this.bladeClipShowing()
+      if (dt > 0) this.grip.update(dt, holds)
+      else this.grip.settle(holds)
+    }
+    if (dt > 0) this.cloak?.update(dt)
+    else this.cloak?.settle()
   }
 
   // --- bones and bounds ---------------------------------------------------------------------

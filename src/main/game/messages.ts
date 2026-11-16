@@ -3,6 +3,7 @@ import type { Message } from 'esbuild'
 import { relative, resolve, sep } from 'node:path'
 import type { BuildMessage } from '@shared/play'
 import { isInside } from './resolve'
+import { explainMissingEngineImport } from './engine-exports'
 
 export const MAX_BUILD_MESSAGES = 100
 const MAX_TEXT = 2000
@@ -21,6 +22,9 @@ export function toBuildMessage(message: Message, context: MessageContext): Build
   // esbuild puts useful hints ("Did you mean ...?", "The file was not found") in notes.
   const note = message.notes?.find((n) => n.text && !n.location)?.text
   if (note) text = `${text}. ${note}`
+  // import { X } from 'engine' that does not exist: what does, and how engine behaviors are used.
+  const runtime = context.engineFolders['engine/runtime']
+  if (runtime) text = explainMissingEngineImport(text, runtime) ?? text
   text = text.slice(0, MAX_TEXT)
   const location = message.location
   if (!location || !location.file) return { text }

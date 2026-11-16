@@ -14,6 +14,7 @@ import {
   GalleryThumbnails,
   PersonStanding,
   Settings2,
+  Sparkle,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { FileNode } from '@shared/project'
@@ -21,7 +22,7 @@ import { SCENE_FILE_SUFFIX } from '@shared/scene'
 import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
 import { isRigPath } from '@shared/rig/format'
 
-export type FileKind = 'folder' | 'object' | 'scene' | 'sprite' | 'character' | 'pixel' | 'image' | 'model' | 'audio' | 'code' | 'json' | 'config' | 'markdown' | 'other'
+export type FileKind = 'folder' | 'object' | 'scene' | 'sprite' | 'character' | 'pixel' | 'image' | 'model' | 'splat' | 'audio' | 'code' | 'json' | 'config' | 'markdown' | 'other'
 
 export interface FileKindInfo {
   icon: LucideIcon
@@ -41,6 +42,7 @@ export const KIND_INFO: Record<FileKind, FileKindInfo> = {
   pixel: { icon: Brush, tone: 'text-success', well: 'bg-success-soft', label: 'Pixel art' },
   image: { icon: FileImage, tone: 'text-success', well: 'bg-success-soft', label: 'Image' },
   model: { icon: Box, tone: 'text-warning', well: 'bg-warning-soft', label: '3D model' },
+  splat: { icon: Sparkle, tone: 'text-warning', well: 'bg-warning-soft', label: 'Splat' },
   audio: { icon: FileVolume, tone: 'text-danger', well: 'bg-danger-soft', label: 'Audio' },
   code: { icon: FileCode, tone: 'text-info', well: 'bg-info-soft', label: 'Script' },
   json: { icon: Braces, tone: 'text-fg-muted', well: 'bg-raised', label: 'JSON' },
@@ -54,7 +56,9 @@ const register = (kind: FileKind, exts: string) => {
   for (const ext of exts.split(' ')) BY_EXT[ext] = kind
 }
 register('image', 'png jpg jpeg gif webp bmp tga tif tiff hdr exr svg ktx ktx2 dds avif ico psd')
-register('model', 'glb gltf fbx obj dae blend stl ply usd usda usdz 3ds')
+register('model', 'glb gltf fbx obj dae blend stl usd usda usdz 3ds')
+// Gaussian splats (runtime/render/splats). A .ply here is a splat: Foliage reads meshes as .glb/.gltf.
+register('splat', 'ply spz splat ksplat sog')
 register('audio', 'wav mp3 ogg flac m4a aac opus aif aiff')
 register('code', 'ts tsx js jsx mjs cjs py lua cs cpp cc c h hpp rs go gd gdscript java kt swift rb php sh ps1 glsl wgsl hlsl frag vert shader html css scss')
 register('json', 'json jsonc json5')

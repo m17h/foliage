@@ -10,6 +10,7 @@
  *   5. lateUpdate hooks (cameras)
  *   6. render
  */
+import { noteSplatFrame } from './splats/lighting'
 import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector2, Vector3, type Mesh, type MeshStandardMaterial } from 'three'
 import type { ErrorOrigin, HostMessage } from '@shared/play'
 import { parseScene, type CameraComponent, type Components, type Environment, type SceneDoc, type SceneMode } from '@shared/scene'
@@ -35,6 +36,8 @@ import { currentOwner, EventBus, Scope, setFallbackOwner, Timers, withOwner } fr
 import { SlidersImpl } from './sliders'
 import { EntityImpl, fitCameraToView, SceneWorld } from './world'
 import { TerrainAssets } from './terrain/runtime'
+import { TilemapAssets } from './tilemap/runtime'
+import type { Tilemap } from './tilemap/api'
 import { EffectAssets } from './effects/assets'
 import { EffectsHost } from './effects/host'
 import { EffectsManager } from './effects/runtime'
@@ -43,7 +46,11 @@ import { RuntimeObjects } from './objects'
 import { isObjectPath } from '@shared/objects/format'
 import { SoundSystem } from './sound/system'
 import type { Music, Sounds } from './sound/api'
+import { inventoryOf } from './gameplay/kit'
+import type { Inventory } from './gameplay/types'
 import { frameProfile, toBreakdown, type FrameSummary } from './perf/profile'
+import { SplatSystem } from './render/splats/system'
+import { splatFrame } from './render/splats/frame'
 import type { FrameBreakdown } from '@shared/play'
 
 const STATS_INTERVAL_MS = 500
@@ -66,6 +73,11 @@ export function projectUrl(path: string): string {
     throw new Error(`game.url("${path}"): use a path inside the project, relative to its folder (e.g. "assets/hero.glb").`)
   }
   return new URL(`project/${clean.split('/').map(encodeURIComponent).join('/')}`, document.baseURI).href
+}
+
+/** A file of a bundled motion pack on the game origin (the built-in hero's clips). */
+function motionPackUrl(id: string, file: string): string {
+  return new URL(`engine/motion-packs/${encodeURIComponent(id)}/${file.split('/').map(encodeURIComponent).join('/')}`, document.baseURI).href
 }
 
 /** The engine's decoder folder on the game origin (meshopt needs none; without a page URL only meshopt works). */
@@ -113,6 +125,10 @@ export class GameRuntime implements Game {
   readonly models: ModelAssets
   /** Terrain files of the game's terrains, kept in step with the project while playing in the editor. */
   readonly terrains: TerrainAssets
+  /** Gaussian splats of the scene, drawn together (render/splats). */
+  readonly splats: SplatSystem
+  /** Map files of the game's tilemaps, kept in step with the project while playing in the editor. */
+  readonly tilemaps: TilemapAssets
   /** Effect files (built-ins and the project's `*.effect.json`). */
   readonly effectAssets: EffectAssets
   /** Effects and weather of the running scene. */
@@ -195,6 +211,7 @@ export class GameRuntime implements Game {
     this.models = new ModelAssets({
       url: projectUrl,
       decoders: this.decoders,
+      packUrl: motionPackUrl,
       onError: (asset) => this.report(new Error(asset.error ?? `Model "${asset.path}" could not be loaded.`), { hook: 'model' }),
       onProblems: (asset, problems) => this.warn(`Model "${asset.path}": ${problems.join('; ')}.`),
       onChange: () => (this.needsRender = true),
@@ -213,6 +230,7 @@ export class GameRuntime implements Game {
       terrains: () => (this.world ? [...this.world.terrainEntities].filter((e) => e.active && e.terrain).map((e) => ({ uniforms: e.terrain!.view.uniforms, object: e.terrain!.view.object })) : []),
     })
     this.terrains = new TerrainAssets({ url: projectUrl, onChange: () => (this.needsRender = true), warn: (message) => this.warn(message) })
+    this.tilemaps = new TilemapAssets({ url: projectUrl, onChange: () => (this.needsRender = true), warn: (message) => this.warn(message) })
     this.effectAssets = new EffectAssets({ url: projectUrl, warn: (message) => this.warn(message), onChange: () => (this.needsRender = true) })
     const effectContext = {
       assets: this.effectAssets,
@@ -229,6 +247,12 @@ export class GameRuntime implements Game {
       quality: () => this.view.look?.quality ?? 'medium',
       player: () => this.world.findByBehavior('ThirdPersonCharacter').find((e) => e.active) ?? this.world.findByBehavior('FirstPersonCharacter').find((e) => e.active) ?? this.world.findByTag('player').find((e) => e.active) ?? null,
       terrain: () => this.world.firstTerrain(),
+      tileSurface: (x, y) => {
+        const map = this.world.firstTilemap()
+        if (!map?.ready) return ''
+        // Top-down: the cell under the feet; side view: the cell just below them.
+        return map.kind === 'side' ? map.infoAt(x, y - 0.5).surface : map.infoAt(x, y).surface
+      },
       raycast: (origin, direction, max, ignore) => {
         const exclude = ignore.map((o) => this.world.getEntity(o.userData.entityId as string)).filter((e): e is EntityImpl => !!e)
         const hit = this.physics.raycast(origin, direction, max, { exclude })
@@ -245,10 +269,25 @@ export class GameRuntime implements Game {
         this.needsRender = true
       },
     })
+    this.splats = new SplatSystem({
+      read: async (path) => {
+        try {
+          const r = await fetch(projectUrl(path), { cache: 'no-store' })
+          return r.ok ? new Uint8Array(await r.arrayBuffer()) : null
+        } catch {
+          return null
+        }
+      },
+      onChange: () => (this.needsRender = true),
+      warn: (message) => this.warn(message),
+    })
+    this.view.scene.add(this.splats.object)
     this.world = new SceneWorld({
+      splatRender: this.splats,
       sound: this.soundSystem,
       effects: effectContext,
       terrains: this.terrains,
+      tilemaps: this.tilemaps,
       url: projectUrl,
       physics: this.physics,
       registry: options.registry,
@@ -378,8 +417,16 @@ export class GameRuntime implements Game {
   get music(): Music {
     return this.soundSystem.music
   }
+  /** `game.inventory`: the gameplay kit's counters and items, kept for the whole run (gameplay/kit.ts). */
+  get inventory(): Inventory {
+    return inventoryOf(this)
+  }
   get terrain(): Terrain | null {
     return this.world.firstTerrain()
+  }
+  /** The scene's tilemap (the first one), or null. */
+  get tilemap(): Tilemap | null {
+    return this.world.firstTilemap()
   }
   get entities(): readonly Entity[] {
     return [...this.world.list]
@@ -532,6 +579,8 @@ export class GameRuntime implements Game {
     this.sceneMode = doc.mode
     this.physics.planar = doc.mode === '2d'
     this.physics.gravity.set(doc.gravity[0], doc.gravity[1], doc.gravity[2])
+    // "Sort by where things stand" (render/sprites/stand-sort.ts): draw order only.
+    this.view.scene.userData.sort2d = doc.mode === '2d' && doc.sort2d === 'feet' ? 'feet' : 'depth'
     this.environment = doc.environment
     this.effectsHost.setLayers(doc.mode === '2d' ? doc.layers : undefined)
     this.sky.reset()
@@ -656,10 +705,13 @@ export class GameRuntime implements Game {
             if (typeof path !== 'string') continue
             this.sprites.invalidate(path)
             this.view.look.invalidateFile(path)
+            if (this.tilemaps.concerns(path)) void this.tilemaps.invalidate(path)
             if (this.terrains.concerns(path)) void this.terrains.invalidate(path).then(() => this.world.flushTerrainPhysics())
             else this.world.terrainFileChanged(path)
             this.materials.invalidate(path)
             this.effectAssets.invalidate(path)
+            this.splats.fileChanged(path)
+            this.world.splatFileChanged(path)
             this.soundSystem.assets.invalidate(path)
             if (isObjectPath(path)) void this.objects.invalidate(path)
           }
@@ -790,7 +842,12 @@ ${error}`)
   private breakdown(seconds: number): FrameBreakdown {
     const summary = (this.lastProfile = frameProfile.summary(seconds))
     const size = this.view.renderer.getDrawingBufferSize(this._drawingBuffer)
-    return toBreakdown(summary, this.view.look.quality, [size.x, size.y])
+    const breakdown = toBreakdown(summary, this.view.look.quality, [size.x, size.y])
+    if (this.splats.size) {
+      const s = this.splats.stats()
+      breakdown.splats = { drawn: s.drawn, total: s.splats, gpuMb: Math.round((s.gpuBytes / 1048576) * 10) / 10, sortMs: Math.round(s.sortMs * 10) / 10 }
+    }
+    return breakdown
   }
 
   private readonly isLoading = () => this.loading
@@ -819,9 +876,18 @@ ${error}`)
   private readonly prepareRender = (camera: PerspectiveCamera | OrthographicCamera) => {
     this.world.faceCamera(camera)
     this.world.prepareTerrains(camera, this.view.renderer, this.clock.elapsed)
+    this.world.prepareTilemaps(camera, this.clock.elapsed)
     setSurfaceQuality(this.view.look.quality)
     this.surfaces.prepare()
     this.prepareEffects(camera)
+    // Splats: level of detail and back-to-front order for this camera.
+    if (this.splats.size) {
+      const splatLook = splatFrame(this.view.look, this.view.look?.quality ?? 'medium', this.clock.elapsed, this.view.renderer)
+      this.splats.prepare(camera, splatLook)
+      // Meshes in splats take the light the same way (runtime/splats/lighting.ts).
+      noteSplatFrame(splatLook)
+      if (this.splats.animating) this.needsRender = true
+    }
     // Sound is placed with the final camera of this frame.
     this.soundSystem.update(Math.min(0.1, this.clock.unscaledDelta))
   }
@@ -878,6 +944,7 @@ ${error}`)
     this.materials.dispose()
     this.decoders.dispose()
     this.soundSystem.dispose()
+    this.splats.dispose()
     this.view.dispose()
     this.ui.remove()
   }

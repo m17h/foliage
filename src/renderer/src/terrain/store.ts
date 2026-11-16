@@ -43,6 +43,8 @@ interface HistoryItem {
   docAfter: TerrainDoc
   /** The scene's history length when this step was made. */
   sceneSteps: number
+  /** Another kind of world step sharing this history (tilemap strokes): undone and redone by itself. */
+  custom?: { undo(): void; redo(): void }
 }
 
 export interface TerrainStoreState {
@@ -406,12 +408,31 @@ export function updateTerrainDoc(path: string, label: string, update: (doc: Terr
 }
 
 function applyItem(item: HistoryItem, direction: 'undo' | 'redo'): void {
+  if (item.custom) {
+    if (direction === 'undo') item.custom.undo()
+    else item.custom.redo()
+    return
+  }
   const terrain = getTerrain(item.path)
   if (!terrain) return
   if (item.patch) (direction === 'undo' ? undoPatch : redoPatch)(terrain.data, item.patch)
   const doc = direction === 'undo' ? item.docBefore : item.docAfter
   if (doc !== terrain.doc) setDoc(terrain, doc)
   markUnsaved(item.path)
+}
+
+/**
+ * Records a world step made elsewhere (a tilemap stroke) in this history, so
+ * Ctrl+Z takes steps in the order they were made whatever they changed.
+ */
+export function pushWorldStep(path: string, label: string, custom: { undo(): void; redo(): void }, bytes = 0): void {
+  const doc = Object.values(terrainStore.getState().terrains)[0]?.doc
+  pushHistory({ path, label, patch: bytes ? { label, before: [], after: [], bytes } : null, docBefore: doc as TerrainDoc, docAfter: doc as TerrainDoc, sceneSteps: sceneStore.getState().past.length, custom })
+}
+
+/** Drops the world steps of one file (it was reloaded from disk; its steps no longer apply). */
+export function dropWorldSteps(path: string): void {
+  terrainStore.setState((s) => ({ past: s.past.filter((h) => h.path !== path), future: s.future.filter((h) => h.path !== path) }))
 }
 
 export function terrainUndo(): boolean {

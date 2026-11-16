@@ -17,6 +17,8 @@ import { GameRuntime, projectUrl } from './game'
 import { errorParts, forwardConsole, Host } from './host'
 import { initPhysics } from './physics/world'
 import { loadSliders } from './sliders'
+import { provideSplatData, setSplatsHosted } from './render/splats/provided'
+import type { DecodedSplat } from './render/splats/decode'
 
 declare global {
   interface Window {
@@ -40,6 +42,12 @@ export async function boot(options: GameBootOptions): Promise<void> {
   // The editor answers "ready" with the controls it has (they may be newer than the saved file);
   // keep them until the runtime exists.
   const early: { controls?: unknown; sliders?: unknown } = {}
+  // Splats the editor already decoded arrive right after "ready" (runtime/render/splats/provided.ts).
+  if (mode === 'play') setSplatsHosted(true)
+  const stopSplatListener = mode === 'play' ? host.listen((message) => {
+    if (message.type === 'splat-data') provideSplatData(message.key, message.data as DecodedSplat)
+  }) : () => {}
+  void stopSplatListener
   const stopEarlyListener = mode === 'play' ? host.listen((message) => {
     if (message.type === 'set-controls') early.controls = message.controls
     if (message.type === 'set-sliders') early.sliders = message.sliders

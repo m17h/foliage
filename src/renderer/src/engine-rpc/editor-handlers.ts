@@ -51,6 +51,7 @@ const INSTEAD: Record<string, string> = {
   'file.newCharacter': 'Use create_character (or character_from_image), then file.open to show it in the character editor.',
   'add:layered-character': 'Use create_character (or character_from_image), then file.open to show it in the character editor.',
   'add:terrain': 'Use terrain_create.',
+  'add:tilemap': 'Use tilemap_create.',
   'add:effect': 'Add an object with an "effect" component (create_entity; built-ins and files: engine_reference("effects")) and check it with view_effect.',
   'help.palette': 'Find is for people; list commands with editor_command() instead.',
   'help.shortcuts': 'That window is for people; every command and its shortcut is in editor_command().',

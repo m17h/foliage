@@ -142,6 +142,7 @@ function Facts({ b, objects }: { b: FrameBreakdown; objects: number }) {
     ['Objects', count(objects)],
     ['Stutters', b.hitches ? `${b.hitches} (slowest ${ms(b.worstMs)} ms)` : 'None'],
     ['Quality', `${b.quality[0]!.toUpperCase()}${b.quality.slice(1)} · ${b.pixels[0]} × ${b.pixels[1]}`],
+    ...(b.splats ? ([['Splats', `${count(b.splats.drawn)} of ${count(b.splats.total)}`], ['Splat memory', `${b.splats.gpuMb} MB on the GPU`]] as [string, string][]) : []),
   ]
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-t border-line pt-2 text-xs">

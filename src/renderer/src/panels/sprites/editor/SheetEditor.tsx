@@ -6,6 +6,7 @@
  * the editor reloads; unsaved edits are never replaced without asking.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { HelpButton } from '@/learn/HelpButton'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import {
   Anchor,
@@ -562,6 +563,7 @@ export function SheetEditor({
       <GalleryThumbnails size={16} strokeWidth={1.75} aria-hidden className="shrink-0 text-success" />
       <div className="flex min-w-0 items-baseline gap-2">
         <h2 className="truncate text-md font-semibold text-fg">{title}</h2>
+        <HelpButton topic="place.sprites" quiet={false} />
         {sheetPath ? <span className="hidden truncate text-xs text-fg-subtle @min-[900px]:inline">{sheetPath}</span> : null}
       </div>
       {isNew ? <Badge variant="accent" size="sm">New, not saved yet</Badge> : dirty ? <Badge variant="neutral" size="sm" dot>Unsaved changes</Badge> : null}

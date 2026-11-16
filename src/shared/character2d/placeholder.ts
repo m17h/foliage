@@ -14,6 +14,10 @@ import type { PixelImage } from '../rig/image'
 import { createImage } from '../rig/image'
 import type { SpriteSheet } from '../sprite'
 import { groundSheet, meadowSheet } from './ground'
+import { backdropSheet, parseBackdropSprite } from '../tilemap/backdrop'
+import { kit2dItem, kitSheet, parseKitSprite } from '../kit2d/catalog'
+
+const kitItemName = (id: string) => kit2dItem(id)?.name ?? id
 
 /** Prefix of sprite images the engine draws itself. */
 export const BUILTIN_SPRITE_PREFIX = 'builtin:'
@@ -23,11 +27,13 @@ export const BUILTIN_SPRITES = ['builtin:sprout', 'builtin:ground', 'builtin:mea
 export type BuiltinSprite = (typeof BUILTIN_SPRITES)[number]
 
 export function isBuiltinSprite(path: string): path is BuiltinSprite {
-  return (BUILTIN_SPRITES as readonly string[]).includes(path)
+  return (BUILTIN_SPRITES as readonly string[]).includes(path) || parseKitSprite(path) !== null || parseBackdropSprite(path) !== null
 }
 
 /** Display name of a built-in sprite. */
 export function builtinSpriteName(path: string): string {
+  const kit = parseKitSprite(path)
+  if (kit) return `${kitItemName(kit.id)} (2D kit)`
   return path === 'builtin:sprout' ? 'Sprout (built-in character)' : path === 'builtin:ground' ? 'Grassy ground (built-in)' : path === 'builtin:meadow' ? 'Meadow (built-in)' : path
 }
 
@@ -381,6 +387,8 @@ export interface PlaceholderSheet {
   image: PixelImage
   /** The `*.sprite.json` content (its `image` names `sprout.png`). */
   sheet: SpriteSheet
+  /** Normal map (same layout), when the art has one (2D kit items). */
+  normal?: PixelImage
 }
 
 let cached: PlaceholderSheet | null = null
@@ -434,9 +442,17 @@ export function placeholderSheet(): PlaceholderSheet {
 
 /** The built-in sheet by sprite value, or null. */
 export function builtinSpriteSheet(path: string): PlaceholderSheet | null {
+  const kit = parseKitSprite(path)
+  if (kit) {
+    const built = kitSheet(kit)
+    return { image: built.image, sheet: built.sheet, normal: built.normal }
+  }
   if (path === 'builtin:sprout') return placeholderSheet()
   if (path === 'builtin:ground') return groundSheet()
   if (path === 'builtin:meadow') return meadowSheet()
+  // Side-view backdrops of tilemaps (shared/tilemap/backdrop.ts).
+  const backdrop = backdropSheet(path)
+  if (backdrop) return backdrop
   return null
 }
 

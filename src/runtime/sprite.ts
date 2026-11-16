@@ -196,6 +196,19 @@ export class SpriteImpl implements Sprite {
     return (pixels / ppu) * this.view.component.speed * scale
   }
 
+  durationOf(animation: string = this.animation): number {
+    const data = this.view.sheet
+    if (!data || typeof animation !== 'string' || !animation) return 0
+    const direction = this.direction
+    const mirror = direction ? data.sheet.mirror?.[direction] : undefined
+    const names = [direction && directionalAnimation(animation, direction), mirror && directionalAnimation(animation, mirror), animation].filter(Boolean) as string[]
+    for (const name of names) {
+      const clip = data.sheet.animations?.[name]
+      if (clip && clip.frames.length && clip.fps > 0) return clip.frames.length / clip.fps
+    }
+    return 0
+  }
+
   private set(key: 'flipX' | 'flipY' | 'lit', value: boolean): void {
     this.view.component[key] = Boolean(value)
     this.view.refresh()

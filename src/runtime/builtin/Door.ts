@@ -1,0 +1,190 @@
+import * as THREE from 'three'
+import { defineBehavior, needsCollision, findPlayer, fire, gameplayUI, inventoryOf, variantArt, type Entity } from 'engine'
+
+/**
+ * A door, gate or wall that blocks the way until it opens: by hand (the
+ * player uses it), with a key from the inventory, when a switch or another
+ * link opens it, or by itself when the player comes near. Opening plays the
+ * art's "open" animation (or frame) if it has one, else it slides away
+ * (3D sinks or swings, 2D fades); once open it no longer blocks. It can
+ * close again after a while.
+ *
+ * Others: `open(by)`, `close()`, `toggle()`, `unlock()`, `opened`.
+ *
+ * This file comes with the engine. To change how it works, copy it into the
+ * project's behaviors/ folder (the copy replaces the engine's everywhere).
+ */
+export default defineBehavior({
+  name: 'Door',
+  description: 'Blocks the way until it opens: by hand, with a key, by a switch or link, or when the player comes near.',
+  category: 'Things',
+  needs: { collider: {} },
+  events: [
+    { name: 'opened', label: 'Opens' },
+    { name: 'closed', label: 'Closes' },
+    { name: 'locked', label: 'Is tried while locked' },
+  ],
+  actions: [
+    { name: 'open', label: 'Open' },
+    { name: 'close', label: 'Close' },
+    { name: 'toggle', label: 'Open or close' },
+    { name: 'unlock', label: 'Unlock' },
+  ],
+  params: {
+    opensWith: { type: 'select', default: 'hand', options: [{ value: 'hand', label: 'By hand' }, { value: 'key', label: 'A key' }, { value: 'link', label: 'Only a switch or link' }, { value: 'near', label: 'By itself when near' }], label: 'Opens with' },
+    key: { type: 'string', default: 'key', label: 'Key', description: 'The counter it needs ("key", "gold key").', when: { opensWith: ['key'] } },
+    usesKey: { type: 'boolean', default: true, label: 'Uses up the key', when: { opensWith: ['key'] } },
+    closesAfter: { type: 'number', default: 0, min: 0, max: 600, step: 0.5, unit: 's', zero: 'Never', label: 'Closes after' },
+    how: { type: 'select', default: 'auto', options: [{ value: 'auto', label: 'Automatic' }, { value: 'slide', label: 'Slides away' }, { value: 'swing', label: 'Swings (3D)' }, { value: 'fade', label: 'Fades' }, { value: 'art', label: 'Its art only' }], label: 'Opens by', description: 'Automatic: the art’s "open" animation if it has one, else it sinks (3D) or fades (2D).', group: 'More' },
+    near: { type: 'number', default: 1.5, min: 0.2, max: 50, step: 0.1, unit: 'm', label: 'Opens within', group: 'More', when: { opensWith: ['near'] } },
+    lockedMessage: { type: 'string', default: 'It’s locked.', label: 'Locked message', group: 'More' },
+    sound: { type: 'sound', default: 'builtin:door', label: 'Sound', group: 'More' },
+    startsOpen: { type: 'boolean', default: false, label: 'Starts open', group: 'More' },
+  },
+
+  setup({ entity, params, game }) {
+    needsCollision(entity, 'Door', 'the player can’t use it and it blocks nothing')
+    let opened = false
+    let locked = params.opensWith === 'key'
+    let t = 0 // 0 closed .. 1 open
+    let closeIn = 0
+    const flat = game.sceneMode === '2d'
+    const base = entity.position.clone()
+    const baseRot = entity.rotation.y
+    const here = new THREE.Vector3()
+    const there = new THREE.Vector3()
+    const sprite = entity.sprite
+    // The 2D kit's open door is its own item ("door-open"): shown instead while open.
+    const closedImage = sprite?.image ?? ''
+    const openImage = variantArt(closedImage, '-open')
+    const artOpen = () => sprite?.animations.find((a) => /^open(ing)?$/i.test(a)) ?? null
+    const artClosed = () => sprite?.animations.find((a) => /^close(d|ing)?$/i.test(a)) ?? null
+    const how = () => (params.how !== 'auto' ? params.how : artOpen() || openImage ? 'art' : flat ? 'fade' : 'slide')
+    let height = 2
+    const measure = () => {
+      if (entity.sprite) height = entity.sprite.height * entity.scale.y
+      else if (entity.model) height = entity.model.size.y * entity.scale.y
+      else height = entity.scale.y
+    }
+
+    const setOpen = (open: boolean, by?: Entity | null) => {
+      if (open === opened) return
+      opened = open
+      if (entity.collider) entity.collider.trigger = open
+      if (params.sound) game.sound.play(params.sound, { at: entity })
+      if (how() === 'art' && sprite && openImage) sprite.image = open ? openImage : closedImage
+      else if (how() === 'art' && sprite) {
+        const clip = open ? artOpen() : artClosed()
+        if (clip) sprite.play(clip, { restart: true, loop: false })
+        else if (!open) sprite.stop()
+      }
+      fire(game, entity, open ? 'opened' : 'closed', { by: by ?? null })
+      closeIn = open && params.closesAfter > 0 ? params.closesAfter : 0
+    }
+
+    const tryOpen = (by: Entity | null) => {
+      if (opened) return
+      if (locked) {
+        if (params.opensWith === 'key' && params.key && inventoryOf(game).has(params.key)) {
+          if (params.usesKey) inventoryOf(game).take(params.key)
+          locked = false
+        } else {
+          if (params.lockedMessage) gameplayUI(game).message(params.lockedMessage, 1.6)
+          game.sound.play('builtin:thud', { at: entity, volume: 0.6 })
+          fire(game, entity, 'locked', { by })
+          return
+        }
+      }
+      setOpen(true, by)
+    }
+
+    return {
+      get opened() {
+        return opened
+      },
+      get locked() {
+        return locked
+      },
+      open(by?: Entity) {
+        locked = false
+        setOpen(true, by ?? null)
+      },
+      close() {
+        setOpen(false)
+      },
+      toggle(by?: Entity) {
+        if (opened) setOpen(false)
+        else {
+          locked = false
+          setOpen(true, by ?? null)
+        }
+      },
+      unlock() {
+        locked = false
+      },
+      /** The player uses it ("interact"). */
+      interact(by: Entity) {
+        if (params.opensWith === 'link') {
+          if (!opened && params.lockedMessage) gameplayUI(game).message(params.lockedMessage, 1.6)
+          return
+        }
+        if (opened && params.closesAfter === 0 && params.opensWith === 'hand') setOpen(false)
+        else tryOpen(by)
+      },
+      /** What the prompt says. */
+      prompt() {
+        if (params.opensWith === 'near') return null
+        if (opened) return params.opensWith === 'hand' && params.closesAfter === 0 ? 'Close' : null
+        if (params.opensWith === 'link') return null
+        if (locked) return inventoryOf(game).has(params.key) ? `Unlock` : 'Locked'
+        return 'Open'
+      },
+
+      start() {
+        measure()
+        if (params.startsOpen) {
+          opened = true
+          locked = false
+          t = 1
+          if (entity.collider) entity.collider.trigger = true
+        }
+      },
+
+      update(dt: number) {
+        if (params.opensWith === 'near') {
+          const player = findPlayer(game)
+          if (player) {
+            entity.getWorldPosition(here)
+            player.getWorldPosition(there)
+            const d = flat ? Math.hypot(there.x - here.x, there.y - here.y) : Math.hypot(there.x - here.x, there.z - here.z)
+            if (d < params.near && !opened) setOpen(true, player)
+            else if (d > params.near * 1.4 && opened && params.closesAfter === 0) setOpen(false)
+          }
+        }
+        if (closeIn > 0) {
+          closeIn -= dt
+          if (closeIn <= 0) setOpen(false)
+        }
+        // Moves between closed and open.
+        const target = opened ? 1 : 0
+        if (t !== target) {
+          t = Math.max(0, Math.min(1, t + (target > t ? dt : -dt) / 0.45))
+          const e = t * t * (3 - 2 * t)
+          const way = how()
+          if (way === 'slide') {
+            if (flat) entity.position.x = base.x + e * (entity.sprite?.width ?? 1) * entity.scale.x
+            else entity.position.y = base.y - e * height * 0.98
+          } else if (way === 'swing' && !flat) entity.rotation.y = baseRot + e * THREE.MathUtils.degToRad(100)
+          else if (way === 'fade') {
+            if (entity.sprite) entity.sprite.opacity = 1 - e
+            else if (entity.mesh) {
+              const m = entity.mesh.material
+              m.transparent = true
+              m.opacity = 1 - e
+            }
+          }
+        }
+      },
+    }
+  },
+})

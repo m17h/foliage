@@ -14,10 +14,12 @@
  *                      projects and demo copies (read by the project service)
  *   FOLIAGE_ENGINE_CALLS   JSON array of [method, params] Engine RPC calls, or ["tool:<name>", input]
  *                      to call an engine tool through its MCP server as Claude Code does, or
+ *                      ["dev:agent", {text, timeoutMs?, model?}] (ONE real turn of the user's
+ *                      Claude Code, spending their subscription: needs FOLIAGE_LIVE_AGENT=1), or
  *                      ["dev:<step>", {ms?}] with step minimize, restore, hide, show, cover
  *                      (an opaque window over the editor), uncover, wait, state, eval {code},
  *                      shot {code: name, ms?} (saves <shot>-<name>.png), key {key, modifiers?} or {text}
- *                      and click {x, y} (real input through Chromium),
+ *                      and click {x, y}, drag {from, to, steps?} or {path: [[x, y]...], modifiers?} (real input through Chromium),
  *                      or throttle {on}, cpu {rate} (DevTools CPU throttling, game frames included)
  *                      and gameEval {code} (JavaScript in the playing game's page);
  *                      made after the eval; results go into the eval JSON as "__engine",
@@ -97,7 +99,22 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
     // A real mouse drag (button held) from one point to another in steps, one per frame (sliders, gizmos).
     case 'drag': {
       // Points in window pixels, or fractions across an element: { selector, from: [fx, fy], to: [fx, fy] }.
-      const p = params as { from: [number, number]; to: [number, number]; steps?: number; selector?: string }
+      const p = params as { from: [number, number]; to: [number, number]; steps?: number; selector?: string; path?: [number, number][]; modifiers?: ('shift' | 'control' | 'alt')[] }
+      // A path (a lasso): through these points in order, a few moves between each.
+      if (p.path && p.path.length > 1) {
+        const mods = p.modifiers ?? []
+        const pts = p.path.map(([x, y]) => ({ x: Math.round(x), y: Math.round(y) }))
+        window.webContents.sendInputEvent({ type: 'mouseMove', ...pts[0]!, modifiers: mods })
+        window.webContents.sendInputEvent({ type: 'mouseDown', ...pts[0]!, button: 'left', clickCount: 1, modifiers: mods })
+        for (let i = 1; i < pts.length; i++) for (let k = 1; k <= 4; k++) {
+          await sleep(16)
+          const a0 = pts[i - 1]!, b0 = pts[i]!
+          window.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(a0.x + ((b0.x - a0.x) * k) / 4), y: Math.round(a0.y + ((b0.y - a0.y) * k) / 4), modifiers: ['leftbuttondown', ...mods] })
+        }
+        window.webContents.sendInputEvent({ type: 'mouseUp', ...pts[pts.length - 1]!, button: 'left', clickCount: 1, modifiers: mods })
+        await settle()
+        break
+      }
       if (p.selector) {
         const rect = await window.webContents.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(p.selector)})?.getBoundingClientRect(); return r ? [r.x, r.y, r.width, r.height] : null })()`, true) as [number, number, number, number] | null
         if (!rect) throw new Error(`dev:drag: nothing matches ${p.selector}`)
@@ -272,6 +289,16 @@ export function runDevAutomation(window: BrowserWindow): void {
             try {
               // "tool:<name>": through the agent's MCP server exactly as Claude Code calls it.
               // "dev:<step>": do to the window what a user might (minimize, cover it with another window...).
+              // "dev:agent" {text, timeoutMs?, model?}: ONE real turn of the user's Claude Code through the
+              // chat panel's provider. Spends their subscription, so it needs FOLIAGE_LIVE_AGENT=1.
+              if ((method as string) === 'dev:agent') {
+                if (process.env.FOLIAGE_LIVE_AGENT !== '1') throw new Error('dev:agent runs a real (paid) turn: set FOLIAGE_LIVE_AGENT=1 to allow it.')
+                const { devAgentTurn } = await import('./agent')
+                const p = (params ?? {}) as { text?: string; timeoutMs?: number; model?: string | null }
+                const result = await devAgentTurn(String(p.text ?? ''), { timeoutMs: p.timeoutMs, model: p.model ?? null })
+                engine.push({ method, ms: Date.now() - started, result })
+                continue
+              }
               if (method.startsWith('dev:')) {
                 engine.push({ method, ms: 0, result: await windowStep(window, method.slice(4), params as never) })
                 continue

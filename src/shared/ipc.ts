@@ -11,6 +11,7 @@ import type {
 } from './agent'
 import type { ConnectionId, ConnectionOptions, ConnectionsState, ProgramId, ProgramOptions } from './connections'
 import type { DemoCopy, DemoId } from './demos'
+import type { ManagedToolInfo, SplatJobStatus, SplatJobStartParams, SplatRefineParams, SplatSourceInfo } from './splat/jobs'
 import type { EngineRpcRequest, EngineRpcResponse } from './engine-rpc'
 import type { PaintRunRequest, PaintRunResult } from './pixel/rpc'
 import type { MotionPackInfo } from './motion/format'
@@ -126,6 +127,20 @@ export interface IpcInvokeMap {
   'connections:chooseProgram': { args: [id: ProgramId, how: 'pick' | 'automatic']; result: Result<ConnectionsState> }
   'connections:setProgramOptions': { args: [id: ProgramId, options: ProgramOptions]; result: ConnectionsState }
   'connections:openProgramPage': { args: [id: ProgramId, page: 'download' | 'home']; result: void }
+  /** Splats from photos / from a prompt (src/main/splat): long jobs, one at a time per kind. */
+  'splat:jobs': { args: []; result: SplatJobStatus[] }
+  'splat:startJob': { args: [params: SplatJobStartParams]; result: Result<SplatJobStatus> }
+  'splat:cancelJob': { args: [id: string]; result: SplatJobStatus | null }
+  /** Picks photos (a folder) or a video for "Splat from photos…"; null when cancelled. */
+  'splat:pickSource': { args: [what: 'folder' | 'video' | 'images']; result: string[] | null }
+  /** What a photos source holds (photo count, video, camera data) before starting. */
+  'splat:inspectSource': { args: [path: string]; result: Result<SplatSourceInfo> }
+  /** "Turn into a splat" at Good / Best: trains on the editor's own views from its direct result (SPZ bytes back). */
+  'splat:refine': { args: [params: SplatRefineParams]; result: Result<{ bytes: Uint8Array; count: number; seconds: number; pruned?: { before: number; kept: number; offSurface: number; faint: number; needles: number; clamped: number } | null }> }
+  /** Tools Foliage manages for splats (Brush, COLMAP): installed or not, version, licence. */
+  'splat:tools': { args: []; result: ManagedToolInfo[] }
+  'splat:installTool': { args: [id: 'brush' | 'colmap']; result: Result<ManagedToolInfo[]> }
+  'splat:removeTool': { args: [id: 'brush' | 'colmap']; result: ManagedToolInfo[] }
 
   /**
    * Builds the open project's game code. Without `force`, returns the latest
@@ -149,6 +164,8 @@ export interface IpcEventMap {
   'project:fileChanged': FileChangeEvent
   'agent:event': AgentEvent
   'connections:changed': ConnectionsState
+  'splat:jobChanged': SplatJobStatus
+  'splat:toolProgress': { id: 'brush' | 'colmap'; step: string; fraction: number }
   'engine-rpc:request': EngineRpcRequest
   /** The window is about to close: flush unsaved work, then send `app:closeReady` (or `app:closeWaiting` while asking the user, and `app:closeCancelled` if they keep working). */
   'app:closeRequested': null
@@ -221,6 +238,15 @@ export const IPC_INVOKE_CHANNELS = [
   'connections:chooseProgram',
   'connections:setProgramOptions',
   'connections:openProgramPage',
+  'splat:jobs',
+  'splat:startJob',
+  'splat:cancelJob',
+  'splat:pickSource',
+  'splat:inspectSource',
+  'splat:refine',
+  'splat:tools',
+  'splat:installTool',
+  'splat:removeTool',
   'game:build',
   'game:mapStacks',
   'game:endFrames',
@@ -230,6 +256,8 @@ export const IPC_EVENT_CHANNELS = [
   'project:fileChanged',
   'agent:event',
   'connections:changed',
+  'splat:jobChanged',
+  'splat:toolProgress',
   'engine-rpc:request',
   'app:closeRequested',
   'game:buildStarted',

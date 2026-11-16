@@ -238,6 +238,15 @@ export class ConnectionsService implements AgentConnections {
     }
   }
 
+  /** The saved token of a connected, enabled connection, for main-process work (never leaves this process). */
+  async tokenFor(id: ConnectionId): Promise<string | null> {
+    const saved = await this.deps.store.get(id)
+    if (!saved.token || !saved.enabled) return null
+    const { token } = await this.deps.store.readToken(id)
+    if (token) this.secrets.add(token)
+    return token
+  }
+
   redact<T>(value: T): T {
     return redactSecrets(value, this.secrets)
   }

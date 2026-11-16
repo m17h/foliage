@@ -6,8 +6,9 @@
  */
 import { buildEngineGuideFile } from '../../shared/agent-guide'
 import { terrainReference } from './terrain-tools'
+import { tilemapReference } from './tilemap-tools'
 import { materialsReference } from './surface-tools'
 
 export function engineGuideFileText(): string {
-  return buildEngineGuideFile([terrainReference(), materialsReference()])
+  return buildEngineGuideFile([terrainReference(), tilemapReference(), materialsReference()])
 }

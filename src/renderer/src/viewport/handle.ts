@@ -37,6 +37,14 @@ export interface ViewportHandle {
   groundAtViewCenter(): [number, number, number]
   /** Small JPEG data URLs of the scene from the current view with each mood ("none" = plain) applied. */
   renderMoodPreviews(ids: string[], width: number, height: number): Promise<(string | null)[]>
+  /** Colour (no fog) and depth pictures of the scene, or of some objects, for making a splat (splats/make/capture.ts). */
+  captureForSplat?(request: import('@/splats/make/capture').SplatCaptureRequest): Promise<import('@shared/splat/from-mesh').CaptureView[]>
+  /** World-space box of objects (with their children), or of everything drawn; null when empty. */
+  boundsOf?(ids: string[] | null): { min: [number, number, number]; max: [number, number, number] } | null
+  /** The visible meshes of an object and its children (world matrices current). */
+  meshesOf?(id: string): import('three').Mesh[]
+  /** A terrain object's ground as world-space triangles (for a splat's collider); null when it has none loaded. */
+  terrainHeights?(id: string): { positions: Float32Array; indices: number[] } | null
 }
 
 let current: ViewportHandle | null = null

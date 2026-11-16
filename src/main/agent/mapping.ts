@@ -5,9 +5,11 @@ import { modelToolLabels } from './model-tools'
 import { characterToolLabels } from './character-tools'
 import { bakeToolLabels } from './bake-tools'
 import { terrainToolLabels } from './terrain-tools'
+import { tilemapToolLabels } from './tilemap-tools'
 import { effectToolLabels } from './effect-tools'
 import { soundToolLabels } from './sound-tools'
 import { surfaceToolLabels } from './surface-tools'
+import { splatToolLabels } from './splat-tools'
 import { sliderToolLabels } from './slider-tools'
 import { editorToolLabels } from './editor-tools'
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -56,9 +58,11 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
       ...characterToolLabels(p),
       ...bakeToolLabels(p),
       ...terrainToolLabels(p),
+      ...tilemapToolLabels(p),
       ...effectToolLabels(p),
       ...soundToolLabels(p),
       ...surfaceToolLabels(p),
+      ...splatToolLabels(p),
       ...sliderToolLabels(p),
       ...editorToolLabels(p),
       import_pixellab_art: `Bring in PixelLab art ${JSON.stringify(p.name ?? '')}`,
@@ -176,7 +180,7 @@ export function turnUsage(result: SDKResultMessage, previous: UsageTotals): Agen
   const total = resultTotals(result)
   // CLI modelUsage and cost may include the resumed transcript's totals.
   const delta = (a: number, b: number) => a >= b ? a - b : a
-  return { inputTokens: delta(total.input, previous.input), outputTokens: delta(total.output, previous.output), costUsd: delta(total.cost, previous.cost), durationMs: result.duration_ms }
+  return { inputTokens: delta(total.input, previous.input), outputTokens: delta(total.output, previous.output), costUsd: delta(total.cost, previous.cost), durationMs: result.duration_ms, ...(typeof result.num_turns === 'number' ? { turns: result.num_turns } : {}) }
 }
 
 export function userPrompt(request: AgentSendRequest): string {

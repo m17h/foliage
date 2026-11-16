@@ -3,7 +3,8 @@
  * for how a screen is hosted and how to add one.
  */
 import type { ReactNode } from 'react'
-import { Brush, Gamepad2, GalleryThumbnails, Globe, Sparkles, Waypoints, PersonStanding } from 'lucide-react'
+import { Brush, Gamepad2, GalleryThumbnails, Globe, Sparkles, Waypoints, PersonStanding, Wand2 } from 'lucide-react'
+import { MakeScreen } from '@/learn/MakeScreen'
 import type { LucideIcon } from 'lucide-react'
 import { BoardScreen } from '@/panels/board'
 import { ControlsScreen } from '@/panels/controls'
@@ -43,6 +44,16 @@ export const SCREENS: readonly ScreenSpec[] = [
     description: 'World: arrange your scene and play the game',
     command: 'view.world',
     inSwitcher: true,
+  },
+  {
+    // Everything a person can make, with "Make it" and "Ask the AI" (learn/MakeScreen.tsx).
+    id: 'make',
+    label: 'Make',
+    icon: Wand2,
+    description: 'Make: see everything you can make, start it yourself or hand it to the AI',
+    command: 'view.make',
+    inSwitcher: true,
+    render: () => <MakeScreen />,
   },
   {
     id: 'plan',

@@ -12,6 +12,7 @@ import { defineBehavior } from 'engine'
 export default defineBehavior({
   name: 'OneWayPlatform',
   description: 'Characters jump up through it from below and stand on it; down + jump drops through.',
+  category: 'Things',
   needs: { collider: {} },
   params: {},
   setup() {

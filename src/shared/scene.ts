@@ -11,6 +11,7 @@ import { LookEnvironmentShape } from './look/schema'
 import { WeatherSchema } from './effects/weather'
 import { formatField } from './naming'
 import { TerrainComponentSchema } from './terrain/format'
+import { TilemapComponentSchema } from './tilemap/format'
 import { EffectComponentSchema } from './effects/format'
 import { Layers2DEnvironmentShape, LayersSchema, Light2DShape, SpriteLayeringShape } from './layers2d/format'
 import { checkLayers } from './layers2d/ops'
@@ -18,6 +19,8 @@ import { SurfaceComponentSchema } from './surface/component'
 import { DecalComponentSchema } from './surface/decal'
 import { SoundComponentSchema } from './sound/format'
 import { SceneSoundSchema } from './sound/scene'
+import { LinksSchema } from './gameplay/links'
+import { SplatComponentSchema } from './splat/component'
 
 export const SCENE_FORMAT = 'foliage.scene'
 export const SCENE_VERSION = 1
@@ -140,6 +143,15 @@ export const SpriteComponentSchema = z.object({
   flipY: z.boolean().default(false),
   /** Draw order among sprites at the same depth; higher is in front. */
   order: z.number().int().min(-10000).max(10000).default(0),
+  /**
+   * Scenes sorted by where things stand (`sort2d: "feet"`): `feet` sorts by its pivot's height on
+   * screen (lower draws in front), `flat` lies on the ground under everything standing (rugs, paths,
+   * pressure plates), `none` keeps the plain order (Z, then `order`). Omitted: `flat` below z = -0.25
+   * (ground), else `feet`.
+   */
+  sort: z.enum(['feet', 'flat', 'none']).optional(),
+  /** Moves the line it stands on this many meters above (+) or below (-) its pivot. */
+  sortOffset: z.number().min(-1000).max(1000).optional(),
   /** Lit sprites are shaded by the scene's lights (and use the sheet's normal map); unlit sprites show the image as drawn. */
   lit: z.boolean().default(false),
   /** Turn towards the camera: `camera` faces it fully, `upright` only turns around the vertical axis (2.5D characters). */
@@ -156,6 +168,8 @@ export const MODEL_FILE_EXTENSIONS = ['.glb', '.gltf'] as const
 
 /** True for a glTF model path (`.glb`, or `.gltf` with its buffers and textures beside it). */
 export function isModelPath(path: string): boolean {
+  // Models the engine makes in code (shared/hero3d): builtin:hero, with its options after "?".
+  if (path === 'builtin:hero' || path.startsWith('builtin:hero?')) return true
   const lower = path.toLowerCase()
   return MODEL_FILE_EXTENSIONS.some((ext) => lower.endsWith(ext))
 }
@@ -283,6 +297,8 @@ export const ComponentsSchema = z
     collider: ColliderComponentSchema.optional(),
     /** Terrain: ground sculpted and painted in the editor (see shared/terrain/format.ts). */
     terrain: TerrainComponentSchema.optional(),
+    /** Tilemap: a 2D world painted with tiles (see shared/tilemap/format.ts). */
+    tilemap: TilemapComponentSchema.optional(),
     /** Particle effect: fire, smoke, sparks, magic... (see shared/effects/format.ts). */
     effect: EffectComponentSchema.optional(),
     /** Per-object surface settings: model material overrides, paint mask, sitting in the ground (shared/surface/component.ts). */
@@ -291,6 +307,10 @@ export const ComponentsSchema = z
     decal: DecalComponentSchema.optional(),
     /** Sound: plays a sound at the object or everywhere (shared/sound/format.ts). */
     sound: SoundComponentSchema.optional(),
+    /** Links without code: "when this does X, do Y to that" (shared/gameplay/links.ts). */
+    links: LinksSchema.optional(),
+    /** Gaussian splat: a captured or generated place or object drawn as soft blobs (shared/splat/component.ts). */
+    splat: SplatComponentSchema.optional(),
     behaviors: BehaviorsComponentSchema.optional(),
   })
   .catchall(z.unknown())
@@ -357,6 +377,13 @@ export const SceneDocSchema = z.object({
   mode: z.enum(SCENE_MODES).default('3d'),
   /** World gravity in m/s². `[0, 0, 0]` suits top-down games where nothing falls. */
   gravity: Vec3Schema.default([0, -9.81, 0]),
+  /**
+   * 2D draw order inside each layer. `feet` ("Sort by where things stand", top-down games):
+   * standing things lower on screen draw in front (by pivot + sprite `sortOffset`), `flat` sprites
+   * under them, `below`/`above` tile layers before/after them; z is never changed. Omitted or
+   * `depth`: Z, then `order`, as always.
+   */
+  sort2d: z.enum(['depth', 'feet']).optional(),
   environment: EnvironmentSchema.default(DEFAULT_ENVIRONMENT),
   /**
    * Flat list of entities. Hierarchy is expressed through `parent`; the order

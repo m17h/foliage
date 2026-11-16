@@ -1,0 +1,91 @@
+/**
+ * Agent tools for tilemaps (2D worlds): make one from a starting map, change
+ * it in bulk, and look at it with coordinates. They run in the live editor
+ * (undoable, visible at once). Op fields, terrains, files and game code:
+ * engine_reference("tilemaps").
+ */
+import { z } from 'zod'
+import { tilemapRpcSchemas, type TilemapRpcMethods } from '../../shared/tilemap/rpc'
+import { TilemapOpSchema } from '../../shared/tilemap/ops'
+import { STARTS } from '../../shared/tilemap/generate'
+import { BUILTIN_TERRAINS } from '../../shared/tilemap/terrains'
+import { compactTool, referenceText } from './compact-tools'
+import type { EngineInvoker } from './types'
+
+type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
+
+async function call(fn: () => Promise<Content[]>) {
+  try {
+    return { content: await fn() }
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text' as const, text: error instanceof Error ? error.message : String(error) }] }
+  }
+}
+
+const image = (map: { base64: string; mimeType: string } | null): Content[] => (map ? [{ type: 'image', data: map.base64, mimeType: map.mimeType }] : [])
+
+const terrainList = (view: 'top' | 'side') =>
+  BUILTIN_TERRAINS.filter((t) => t.view === view)
+    .map((t) => `${t.id}${t.kind === 'ground' || t.kind === 'solid' ? '' : ` (${t.kind})`}${[t.blocks && 'blocks', t.oneWay && 'one-way', t.ladder && 'ladder', t.water && 'water', t.hazard && 'hazard'].filter(Boolean).map((f) => `, ${f}`).join('')}`)
+    .join('; ')
+
+export const TILEMAP_REFERENCE_INTRO = `2D worlds are tilemaps: an object with a \`tilemap\` component pointing at tilemaps/<name>.tilemap.json (size, look classic 16 px | rich 32 px tiles, view top|side, layers, terrains used, marked places) and its folder of 32x32 chunk files. One cell = 1 world meter. Cells: x right, y DOWN from the top-left cell (as text grids read); the object sits at the map's top-left corner, so world x = objX + x + 0.5, world y = objY - y - 0.5.
+Paint TERRAINS, not tiles: edges, corners, transitions between any terrains, variants and animation are chosen when drawing. Ground terrains blend by priority (grass over path over dirt over sand over water). Walls (stone-wall, wood-wall, plaster-wall, cave-wall) get a face on their south side and a top drawn above characters; make the top row of a room's wall face-height + 1 thick (the room op does). Cliffs: plateau tops are walkable, faces block. Objects (oak, pine, birch, palm, boulder) cover several cells from their anchor (bottom center): trunk below characters, canopy above. Decor (flowers, tufts, pebbles, mushrooms, reeds, lilies, crops, torch...) goes on the details layer.
+Layers (top-down): ground, details, walls (below characters), above (over them). Side view: back (no collision), ground, details, front. A terrain goes to its usual layer unless layer is given.
+Top-down terrains: ${terrainList('top')}.
+Side-view terrains: ${terrainList('side')}.
+Starting maps: ${STARTS.map((s) => `${s.id} (${s.view}, ${s.size.join('x')}): ${s.description}`).join(' ')}
+Marked places (map file "places", cells): player-start, building (rect, facing = door side), door, yard, plaza, path (points), forest-edge, room, camp, field, water-edge, clearing, tree, prop, enemy, item, chest, spawn, exit. tilemap_create dresses them with the 2D kit; the populate op does it again or puts one object (object: "2D kit/<id>" or a reusable object path) on each matching place.
+Collision comes from tiles: solid tiles are merged boxes; one-way tiles act as OneWayPlatform, ladders as Ladder, water and hazard tiles are triggers tagged water / hazard; PlatformerCharacter and TopDownCharacter work on them as they are. Footsteps sound like the tile underfoot.
+Game code (game.tilemap): infoAt(x, y) {terrain, blocks, oneWay, ladder, water, hazard, slope, surface, cost}, terrainAt(x, y, layer?), isWalkable(x, y), blocked(x, y), findPath(from, to, {diagonal?, avoid?}) -> Vector3[] | null (enemies, click-to-move), setTerrain(x, y, terrain, layer?) and fillCells(cx, cy, w, h, terrain, layer?) while playing (doors, crops), places(kind?, tag?) -> {id, kind, tags, cell, world, size, points}, place(id), findSpot({size, near, radius, on, avoid, kind, tag}), markBlocked(x, y, size), cellAt(x, y), cellToWorld(cx, cy), onChange(fn). x, y are world meters.
+Files by hand: the chunk text is 32 rows of 32 two-character cells ("01" = the map's first terrain, ".." empty) under "@<layer>" lines; prefer tilemap_edit (grid op for exact layouts).
+Make a big detailed level in 2-3 calls: tilemap_create (a starting map, size like [160, 120]), then one tilemap_edit with many ops (paths between places, a river with bank:"sand", rooms with doors, scatter decor and trees, a grid for a special spot, populate), then tilemap_view (region to zoom) to check.`
+
+export function tilemapReference(): string {
+  return referenceText('tilemap_edit ops: {op, ...fields}', z.array(TilemapOpSchema), { discriminator: 'op', intro: TILEMAP_REFERENCE_INTRO })
+}
+
+export function tilemapTools(invoke: EngineInvoker) {
+  const s = tilemapRpcSchemas
+  return [
+    compactTool(
+      'tilemap_create',
+      'Make a 2D world (tilemap): a large, detailed starting map with paths, water, walls, decor and marked places (player start, building plots), dressed with 2D kit things. Returns facts and a picture with cell coordinates.',
+      s['tilemap.create'].shape,
+      {},
+      (p) => call(async () => {
+        const r = (await invoke('tilemap.create', p)) as TilemapRpcMethods['tilemap.create']['result']
+        return [{ type: 'text', text: r.summary }, ...image(r.map)]
+      }),
+    ),
+    compactTool(
+      'tilemap_edit',
+      'Change a tilemap in one undoable step, ops in order: fill, erase, replace, path (roads, rivers), room (walls, doors), scatter, stamp, grid (text rows + legend), place/unplace, populate; grow resizes first. Cells x right, y down. Fields: engine_reference("tilemaps").',
+      s['tilemap.edit'].shape,
+      { loose: { ops: 'Ops {op, ...}' }, topic: 'tilemaps' },
+      (p) => call(async () => {
+        const r = (await invoke('tilemap.edit', p)) as TilemapRpcMethods['tilemap.edit']['result']
+        return [{ type: 'text', text: `${r.lines.join('\n')}\n${r.summary}` }, ...image(r.map)]
+      }),
+    ),
+    compactTool(
+      'tilemap_view',
+      'See a tilemap as drawn, with cell coordinates and marked places; region zooms; probe says what is at cells.',
+      s['tilemap.view'].shape,
+      {},
+      (p) => call(async () => {
+        const r = (await invoke('tilemap.view', p)) as TilemapRpcMethods['tilemap.view']['result']
+        return [{ type: 'text', text: `${r.caption}\n${r.summary}${r.probes.length ? `\nprobes: ${r.probes.join('; ')}` : ''}` }, ...image(r.map)]
+      }),
+    ),
+  ]
+}
+
+export function tilemapToolLabels(p: Record<string, unknown>): Record<string, string> {
+  const ops = Array.isArray(p.ops) ? p.ops.map((o) => (o && typeof o === 'object' ? String((o as { op?: unknown }).op ?? '') : '')).filter(Boolean) : []
+  return {
+    tilemap_create: `Create map ${JSON.stringify(typeof p.name === 'string' ? p.name : typeof p.start === 'string' ? p.start : '')}`,
+    tilemap_edit: `Edit map: ${ops.slice(0, 4).join(', ')}${ops.length > 4 ? '…' : ''}`,
+    tilemap_view: 'View map',
+  }
+}

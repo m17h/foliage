@@ -21,6 +21,7 @@ import { ModelTemplate } from './template'
 import { MotionLibraries, ModelMotion, type MotionLibrary, type MotionReader } from './motion'
 import { parseSidecar, sidecarPathFor, type MotionSidecar } from '@shared/motion'
 import { animatorPathFor, parseAnimatorFile } from '@shared/animator'
+import { BUILTIN_MODELS, builtinModelBytes, heroPackAnimator, HERO_MOTION_PACKS, HERO_PACK_REPLACES, isBuiltinModel, parseHeroPath } from '@shared/hero3d'
 
 // --- io ----------------------------------------------------------------------------------
 
@@ -124,6 +125,11 @@ export interface ModelAssetsOptions {
    * The editor adds installed motion packs (`pack:` references) this way.
    */
   motionReader?: MotionReader
+  /**
+   * URL of a file of a bundled motion pack (the game page serves them), for
+   * `pack:<id>/<file>` libraries with the default reader. Without it they are not read.
+   */
+  packUrl?(id: string, file: string): string
 }
 
 export class ModelAssets {
@@ -138,7 +144,20 @@ export class ModelAssets {
 
   constructor(private readonly options: ModelAssetsOptions) {
     this.io = options.io ?? browserModelIO
-    this.libraries = new MotionLibraries(options.motionReader ?? ((path) => this.readOptional(path, 0)))
+    this.libraries = new MotionLibraries(options.motionReader ?? ((path) => this.readDefault(path)))
+  }
+
+  /** Project files through `url`; `pack:<id>/<file>` through `packUrl` when there is one. */
+  private async readDefault(path: string): Promise<Uint8Array | null> {
+    if (!path.startsWith('pack:')) return this.readOptional(path, 0)
+    const m = /^pack:([^/]+)\/(.+)$/.exec(path)
+    if (!m || !this.options.packUrl) return null
+    try {
+      return new Uint8Array(await this.io.fetchBinary(this.options.packUrl(m[1]!, m[2]!)))
+    } catch (error) {
+      if (/not found|404/i.test(message(error))) return null
+      throw error
+    }
   }
 
   /** Bytes of a project file, or null when it does not exist. */
@@ -229,7 +248,14 @@ export class ModelAssets {
     let info: GltfInfo | null = null
     const fail = (error: string) => ({ data: null, error, info, files })
     if (!path) return { data: null, error: null, info, files }
-    const lower = path.toLowerCase()
+    // Models the engine makes in code (builtin:hero): parsed like a file, nothing read from disk.
+    const builtin = isBuiltinModel(path)
+    let builtinBytes: Uint8Array | null = null
+    if (builtin) {
+      builtinBytes = builtinModelBytes(path)
+      if (!builtinBytes) return fail(`"${path}" is not a built-in model. Built-in models: ${BUILTIN_MODELS.join(', ')}.`)
+    }
+    const lower = builtin ? '.glb' : path.toLowerCase()
     if (!lower.endsWith('.glb') && !lower.endsWith('.gltf')) {
       const ext = lower.includes('.') ? lower.slice(lower.lastIndexOf('.')) : ''
       const hint = ['.fbx', '.obj', '.blend', '.dae', '.stl', '.ply', '.usdz', '.3ds'].includes(ext)
@@ -238,10 +264,13 @@ export class ModelAssets {
       return fail(`"${path}" is not a glTF model (.glb or .gltf).${hint}`)
     }
     let buffer: ArrayBuffer
-    try {
-      buffer = await this.io.fetchBinary(withVersion(this.options.url(path), version))
-    } catch (error) {
-      return fail(`Model "${path}" could not be read (${message(error)}).`)
+    if (builtinBytes) buffer = builtinBytes.slice().buffer
+    else {
+      try {
+        buffer = await this.io.fetchBinary(withVersion(this.options.url(path), version))
+      } catch (error) {
+        return fail(`Model "${path}" could not be read (${message(error)}).`)
+      }
     }
     const bytes = new Uint8Array(buffer)
     const read = readGltfInfo(bytes)
@@ -268,11 +297,29 @@ export class ModelAssets {
     }
     const scene: Group | undefined = gltf.scene ?? gltf.scenes?.[0]
     if (!scene) return fail(`Model "${path}" has no scene to show.`)
-    const animations: AnimationClip[] = gltf.animations ?? []
+    let animations: AnimationClip[] = gltf.animations ?? []
+    // The built-in hero moves with the bundled pack clips where they have one (its own clips are the fallback).
+    const packs = builtin ? await this.heroPacks() : []
+    const packHas = (name: string) => packs.some((l) => l.clips.some((c) => c.name === name))
+    if (packs.length) animations = animations.filter((clip) => !packHas(HERO_PACK_REPLACES[clip.name] ?? '\u0000'))
     const template = new ModelTemplate({ scene, animations, info })
-    template.attachMotion(await this.motionFor(path, template, version, files))
+    if (packs.length) template.animatorFile = heroPackAnimator(packHas)
+    if (builtin && parseHeroPath(path)?.sword) template.bladeBone = 'hand_r'
+    template.attachMotion(builtin
+      ? new ModelMotion(template.scene, null, packs, [], new Set(template.ownClipInfo.map((c) => c.name)))
+      : await this.motionFor(path, template, version, files))
     if (this.disposed) template.dispose()
     return { data: template, error: null, info, files }
+  }
+
+  /** The bundled packs the built-in hero takes its clips from (those that could be read). */
+  private async heroPacks(): Promise<MotionLibrary[]> {
+    const out: MotionLibrary[] = []
+    for (const path of HERO_MOTION_PACKS) {
+      const library = await this.libraries.get(path)
+      if (library.source) out.push(library)
+    }
+    return out
   }
 
   /** Reads the model's motion sidecar and the libraries it lists (shared with other models). */

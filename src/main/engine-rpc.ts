@@ -42,6 +42,10 @@ const DEFAULT_TIMEOUTS: Partial<Record<EngineRpcMethod, number>> = {
   'bake.update': 120_000,
   'bake.preview': 60_000,
   'bake.touchUp': 90_000,
+  // Turn into a splat: pictures and fusion take seconds; Good / Best train with Brush for minutes.
+  'splat.make': 3_600_000,
+  'splat.view': 90_000,
+  'splat.place': 60_000,
 }
 let nextId = 1
 const observed = new WeakSet<WebContents>()

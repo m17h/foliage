@@ -1,0 +1,369 @@
+/**
+ * The built-in tile atlas of a look and view: every picture of every
+ * built-in terrain packed into one image (one texture, so a whole chunk of a
+ * layer is one draw call), with a normal map made from it for 2D light.
+ *
+ * Each picture sits in a slot with a 1 px border copied from its own edge
+ * (extruded), so sampling never picks up a neighbour in the atlas: no
+ * bleeding or seams at any zoom.
+ *
+ * Built by code on first use (a few hundred milliseconds), the same for a
+ * given look and view everywhere (the editor, Play, exported games).
+ */
+import type { TilemapLook, TilemapView } from '../format'
+import { tileLook, type TileLook } from '../look'
+import { BUILTIN_TERRAINS, type TerrainSpec } from '../terrains'
+import { Img } from './canvas'
+import { groundField, tonesOf } from './ground'
+import { BLOB_MASKS, darken, edgeTile, fenceTile, reduceMask, sideTile, slopeTile, wallFace, wallTop, type EdgeStyle } from './shapes'
+import { decorFrames, objectFrames } from './sprites'
+
+export interface AtlasSlot {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** A picture: one or more frames (slots), its size in cells and how many bottom rows draw below. */
+export interface AtlasPic {
+  frames: number[]
+  fps: number
+  w: number
+  h: number
+  below: number
+}
+
+export interface TerrainPics {
+  id: string
+  spec: TerrainSpec
+  /** Ground / solid: texture pieces (period x period, row-major) and the edge picture per reduced mask (-1 none). */
+  period: number
+  full: number[]
+  blob: Int32Array
+  /** Edge variants (blobs[0] is blob): picked per cell, so no edge repeats along a shore. */
+  blobs: Int32Array[]
+  /** Walls and cliffs: face pictures [row][col: single, left end, middle, right end]. */
+  face: number[][]
+  /** Fences: per NESW bit set (16). */
+  links: number[]
+  /** Decor and objects: variants. */
+  variants: number[]
+  /** Slopes. */
+  single: number
+}
+
+export interface TileAtlas {
+  look: TilemapLook
+  view: TilemapView
+  tile: number
+  width: number
+  height: number
+  pixels: Uint8ClampedArray
+  normals: Uint8ClampedArray
+  slots: AtlasSlot[]
+  pics: AtlasPic[]
+  terrains: Map<string, TerrainPics>
+  /** Milliseconds it took to build (diagnostics). */
+  buildMs: number
+}
+
+const GUTTER = 1
+
+class Packer {
+  readonly images: Img[] = []
+  readonly pics: AtlasPic[] = []
+
+  slot(img: Img): number {
+    this.images.push(img)
+    return this.images.length - 1
+  }
+
+  pic(frames: Img[], fps = 0, w = 1, h = 1, below = h): number {
+    this.pics.push({ frames: frames.map((f) => this.slot(f)), fps, w, h, below })
+    return this.pics.length - 1
+  }
+
+  /** Shelf-packs every slot into one image. */
+  pack(tile: number): { width: number; height: number; pixels: Uint8ClampedArray; slots: AtlasSlot[] } {
+    const order = this.images.map((img, i) => ({ img, i })).sort((a, b) => b.img.height - a.img.height || b.img.width - a.img.width)
+    const area = this.images.reduce((n, img) => n + (img.width + 2 * GUTTER) * (img.height + 2 * GUTTER), 0)
+    let width = 256
+    while (width * width < area * 1.15 && width < 4096) width *= 2
+    const slots: AtlasSlot[] = new Array(this.images.length)
+    let x = 0
+    let y = 0
+    let shelf = 0
+    for (const { img, i } of order) {
+      const w = img.width + 2 * GUTTER
+      const h = img.height + 2 * GUTTER
+      if (x + w > width) {
+        x = 0
+        y += shelf
+        shelf = 0
+      }
+      slots[i] = { x: x + GUTTER, y: y + GUTTER, w: img.width, h: img.height }
+      x += w
+      shelf = Math.max(shelf, h)
+    }
+    y += shelf
+    let height = Math.max(tile, 1)
+    while (height < y) height *= 2
+    const pixels = new Uint8ClampedArray(width * height * 4)
+    const put = (px: number, py: number, src: Uint8ClampedArray, si: number) => {
+      const o = (py * width + px) * 4
+      pixels[o] = src[si]!
+      pixels[o + 1] = src[si + 1]!
+      pixels[o + 2] = src[si + 2]!
+      pixels[o + 3] = src[si + 3]!
+    }
+    this.images.forEach((img, i) => {
+      const s = slots[i]!
+      for (let yy = -GUTTER; yy < img.height + GUTTER; yy++) {
+        for (let xx = -GUTTER; xx < img.width + GUTTER; xx++) {
+          const sx = Math.max(0, Math.min(img.width - 1, xx))
+          const sy = Math.max(0, Math.min(img.height - 1, yy))
+          put(s.x + xx, s.y + yy, img.data, (sy * img.width + sx) * 4)
+        }
+      }
+    })
+    return { width, height, pixels, slots }
+  }
+}
+
+function edgeStyleOf(spec: TerrainSpec): EdgeStyle {
+  switch (spec.art ?? spec.id) {
+    case 'grass':
+    case 'tall-grass':
+      return 'grass'
+    case 'snow':
+      return 'snow'
+    case 'worn':
+      return 'dither'
+    case 'stone-floor':
+    case 'wood-floor':
+    case 'bridge':
+    case 'carpet':
+    case 'cave-back':
+    case 'brick-back':
+    case 'wood-back':
+      return 'hard'
+    default:
+      return 'soft'
+  }
+}
+
+function emptyPics(spec: TerrainSpec): TerrainPics {
+  const blob = new Int32Array(256).fill(-1)
+  return { id: spec.id, spec, period: 1, full: [], blob, blobs: [blob], face: [], links: [], variants: [], single: -1 }
+}
+
+let hash = 0
+function seedOf(id: string): number {
+  hash = 2166136261
+  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619)
+  return (hash >>> 0) % 100000
+}
+
+function buildTerrain(p: Packer, spec: TerrainSpec, look: TileLook): TerrainPics {
+  const t = look.tile
+  const rich = t >= 32
+  const out = emptyPics(spec)
+  const art = spec.art ?? spec.id
+  const seed = seedOf(spec.id)
+  const tones = tonesOf(look, spec.material)
+  const frames = Math.max(1, spec.frames ?? 1)
+  const fps = spec.fps ?? 0
+  switch (spec.kind) {
+    case 'ground':
+    case 'solid': {
+      // Side-view ground fills big areas: a longer period so stones and strata never line up.
+      // Long periods: a field's tufts and patches repeat only every 6 (rich) or 10 (classic) tiles.
+      const period = spec.kind === 'solid' ? (rich ? 8 : 10) : rich ? 6 : 10
+      out.period = period
+      const backdrop = art === 'cave-back' || art === 'brick-back' || art === 'wood-back'
+      const fieldArt = art === 'earth' ? 'earth' : art === 'cave-back' ? 'cave' : art === 'brick-back' ? 'bricks' : art === 'side-water' ? 'water' : art
+      const fields = Array.from({ length: frames }, (_, f) => {
+        let img = groundField({ art: fieldArt, look, material: spec.material, size: period * t, seed, frame: f, frames })
+        if (backdrop) img = darken(img, 0.45)
+        return img
+      })
+      const water = art === 'side-water' || art === 'lava'
+      for (let j = 0; j < period; j++) for (let i = 0; i < period; i++) {
+        const pieces = fields.map((field) => field.crop(i * t, j * t, t, t))
+        if (art === 'side-water') for (const piece of pieces) for (let k = 3; k < piece.data.length; k += 4) piece.data[k] = 200
+        out.full.push(p.pic(pieces, fps))
+      }
+      const lip = spec.kind === 'solid' && spec.material2 ? tonesOf(look, spec.material2) : null
+      // Variation terrains (light and dark grass, worn dirt) fade into what they lie on.
+      const variation = ['grass-dark', 'grass-light', 'dirt-light', 'path-worn'].includes(spec.id)
+      const style: EdgeStyle = variation ? 'dither' : water ? 'rim' : edgeStyleOf(spec)
+      const variantCount = spec.kind === 'solid' || frames > 1 || backdrop ? 1 : 3
+      out.blobs = []
+      for (let v = 0; v < variantCount; v++) {
+        // Each variant takes its texture from a different piece of the field, so shores do not repeat either.
+        const pi = (v * 7) % (period * period)
+        const base = fields.map((field) => field.crop((pi % period) * t, Math.floor(pi / period) * t, t, t))
+        const blob = new Int32Array(256).fill(-1)
+        for (const mask of BLOB_MASKS) {
+          if (mask === 255) {
+            blob[mask] = out.full[0]!
+            continue
+          }
+          const pics = base.map((tex) => {
+            if (spec.kind === 'solid') return sideTile(look, tex, tones, lip, mask, seed)
+            const img = edgeTile(look, tex, tones, mask, style, seed, v)
+            if (art === 'side-water') for (let k = 3; k < img.data.length; k += 4) if (img.data[k]! > 200) img.data[k] = 200
+            return img
+          })
+          blob[mask] = p.pic(pics, fps)
+        }
+        for (let m = 0; m < 256; m++) blob[m] = blob[reduceMask(m)]!
+        out.blobs.push(blob)
+      }
+      out.blob = out.blobs[0]!
+      break
+    }
+    case 'wall':
+    case 'cliff': {
+      const cliff = spec.kind === 'cliff'
+      const height = spec.height ?? 2
+      const topTones = tonesOf(look, spec.material)
+      const faceTones = tonesOf(look, spec.material2 ?? spec.material)
+      const period = rich ? 4 : 8
+      const topField = groundField({ art: cliff ? 'grass' : 'calm', look, material: spec.material, size: period * t, seed })
+      const topTex = topField.crop(0, 0, t, t)
+      const faceArt = art === 'stone-wall' ? 'bricks' : art === 'wood-wall' ? 'wood' : art === 'plaster-wall' ? 'plaster' : 'rock'
+      const faceTex = groundField({ art: faceArt === 'plaster' ? 'snow' : faceArt, look, material: spec.material2 ?? spec.material, size: t, seed: seed + 1 })
+      for (const mask of BLOB_MASKS) out.blob[mask] = p.pic([cliff ? edgeTile(look, topTex, topTones, mask, 'grass', seed) : wallTop(look, topTex, topTones, mask, seed)])
+      for (let m = 0; m < 256; m++) out.blob[m] = out.blob[reduceMask(m)]!
+      out.blobs = [out.blob]
+      out.period = period
+      out.full = []
+      for (let j = 0; j < period; j++) for (let i = 0; i < period; i++) {
+        const piece = topField.crop(i * t, j * t, t, t)
+        out.full.push(p.pic([cliff ? piece : wallTop(look, piece, topTones, 255, seed)]))
+      }
+      const style = cliff ? 'cliff' : art === 'wood-wall' ? 'wood' : art === 'plaster-wall' ? 'plaster' : art === 'cave-wall' ? 'rock' : 'stone'
+      for (let row = 0; row < height; row++) {
+        const cols: number[] = []
+        for (let col = 0; col < 4; col++) cols.push(p.pic([wallFace(look, faceTex, faceTones, topTones, row, height, col, style, seed + row * 4 + col)]))
+        out.face.push(cols)
+      }
+      break
+    }
+    case 'fence': {
+      const style = art === 'hedge' ? 'hedge' : art === 'platform' ? 'platform' : art === 'ladder' ? 'ladder' : 'fence'
+      const tex = style === 'platform' ? groundField({ art: 'wood', look, material: spec.material, size: t, seed }) : undefined
+      for (let bits = 0; bits < 16; bits++) out.links.push(p.pic([fenceTile(look, tones, bits, style, seed + bits, tex)]))
+      break
+    }
+    case 'decor': {
+      for (const v of decorFrames(art, look, spec.material, frames, seed)) out.variants.push(p.pic(v, fps))
+      break
+    }
+    case 'object': {
+      const fp = spec.footprint ?? [1, 1]
+      for (const v of objectFrames(art, look, spec.material, spec.material2, fp, seed)) out.variants.push(p.pic(v, fps, fp[0], fp[1], spec.below ?? 1))
+      break
+    }
+    case 'slope': {
+      const tex = groundField({ art, look, material: spec.material, size: t, seed })
+      const lip = spec.material2 ? tonesOf(look, spec.material2) : null
+      out.single = p.pic([slopeTile(look, tex, tones, lip, spec.rises ?? 'right')])
+      break
+    }
+  }
+  return out
+}
+
+/** Normal map of the atlas (OpenGL: green up): ground relief from brightness, raised forms rounded at their edges. */
+function normalsOf(width: number, height: number, pixels: Uint8ClampedArray, slots: readonly AtlasSlot[]): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(width * height * 4)
+  for (let i = 0; i < out.length; i += 4) {
+    out[i] = 128
+    out[i + 1] = 128
+    out[i + 2] = 255
+    out[i + 3] = 255
+  }
+  const luma = (x: number, y: number) => {
+    const o = (y * width + x) * 4
+    return (0.3 * pixels[o]! + 0.59 * pixels[o + 1]! + 0.11 * pixels[o + 2]!) / 255
+  }
+  const alpha = (x: number, y: number) => pixels[(y * width + x) * 4 + 3]! / 255
+  for (const s of slots) {
+    const h = (x: number, y: number) => {
+      // Clamped inside the slot: tiles meet flat, so no grid shows in the light.
+      const cx = Math.max(s.x, Math.min(s.x + s.w - 1, x))
+      const cy = Math.max(s.y, Math.min(s.y + s.h - 1, y))
+      return luma(cx, cy) * 0.9 + alpha(cx, cy) * 1.4
+    }
+    for (let y = s.y - GUTTER; y < s.y + s.h + GUTTER; y++) {
+      for (let x = s.x - GUTTER; x < s.x + s.w + GUTTER; x++) {
+        const dx = h(x + 1, y) - h(x - 1, y)
+        const dy = h(x, y + 1) - h(x, y - 1)
+        let nx = -dx * 1.6
+        let ny = -dy * 1.6
+        let nz = 1
+        const l = Math.hypot(nx, ny, nz)
+        nx /= l
+        ny /= l
+        nz /= l
+        const o = (y * width + x) * 4
+        out[o] = Math.round((nx * 0.5 + 0.5) * 255)
+        out[o + 1] = Math.round((ny * 0.5 + 0.5) * 255)
+        out[o + 2] = Math.round((nz * 0.5 + 0.5) * 255)
+        out[o + 3] = 255
+      }
+    }
+  }
+  return out
+}
+
+const cache = new Map<string, TileAtlas>()
+
+/**
+ * The art's version: atlases kept from an earlier session are used only when
+ * it matches. Bump it whenever the built-in pictures change (the atlas test
+ * checks fingerprints against it, so a change without a bump fails).
+ */
+export const ATLAS_VERSION = 7
+
+/** Is the built-in atlas of a look and view in this page already (no building)? */
+export function builtinAtlasReady(look: TilemapLook, view: TilemapView): boolean {
+  return cache.has(`${look}|${view}`)
+}
+
+/** Keeps an atlas made elsewhere (a worker, or an earlier session) as this page's built-in one. */
+export function rememberBuiltinAtlas(atlas: TileAtlas): void {
+  cache.set(`${atlas.look}|${atlas.view}`, atlas)
+}
+
+/** The built-in atlas of a look and view (built once per page; see the runtime's atlas cache for getting it without a stall). */
+export function builtinAtlas(look: TilemapLook, view: TilemapView): TileAtlas {
+  const key = `${look}|${view}`
+  let atlas = cache.get(key)
+  if (atlas) return atlas
+  const started = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  const tl = tileLook(look)
+  const p = new Packer()
+  const terrains = new Map<string, TerrainPics>()
+  for (const spec of BUILTIN_TERRAINS) if (spec.view === view) terrains.set(spec.id, buildTerrain(p, spec, tl))
+  const packed = p.pack(tl.tile)
+  const normals = normalsOf(packed.width, packed.height, packed.pixels, packed.slots)
+  atlas = {
+    look,
+    view,
+    tile: tl.tile,
+    width: packed.width,
+    height: packed.height,
+    pixels: packed.pixels,
+    normals,
+    slots: packed.slots,
+    pics: p.pics,
+    terrains,
+    buildMs: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - started),
+  }
+  cache.set(key, atlas)
+  return atlas
+}

@@ -14,6 +14,7 @@ import type { BlenderRpcMethods } from './blender'
 import type { ModelRpcMethods } from './model-rpc'
 import type { BakeRpcMethods } from './bake/rpc'
 import type { TerrainRpcMethods } from './terrain/rpc'
+import type { TilemapRpcMethods } from './tilemap/rpc'
 import type { EffectRpcMethods } from './effects/rpc'
 import type { SoundRpcMethods } from './sound/rpc'
 import type { SlidersRpcMethods } from './sliders/rpc'
@@ -21,6 +22,9 @@ import type { CharacterRpcMethods } from './animator/rpc'
 import type { WorldRpcMethods } from './objects/rpc'
 import type { SurfaceRpcMethods } from './surface/rpc'
 import type { EditorRpcMethods } from './editor-rpc'
+import type { SplatMakeRpcMethods } from './splat/make-rpc'
+import type { SplatJobRpcMethods } from './splat/jobs'
+import type { SplatWorldRpcMethods } from './splat/world-rpc'
 import type { BuildMessage, ErrorOrigin, GameSnapshot, GameStats, LogLevel, PlayStatus } from './play'
 import type { EntityPatch, EntityPreset } from './scene-ops'
 import type { Entity, Environment, Transform } from './scene'
@@ -108,7 +112,7 @@ export interface EngineCapture {
 }
 
 /** Board methods are declared in `board-rpc.ts`. */
-export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, PixelCraftRpcMethods, RigRpcMethods, BlenderRpcMethods, ModelRpcMethods, BakeRpcMethods, CharacterRpcMethods, TerrainRpcMethods, SlidersRpcMethods, EffectRpcMethods, SoundRpcMethods, WorldRpcMethods, SurfaceRpcMethods, EditorRpcMethods {
+export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, PixelCraftRpcMethods, RigRpcMethods, BlenderRpcMethods, ModelRpcMethods, BakeRpcMethods, CharacterRpcMethods, TerrainRpcMethods, TilemapRpcMethods, SlidersRpcMethods, EffectRpcMethods, SoundRpcMethods, WorldRpcMethods, SurfaceRpcMethods, EditorRpcMethods, SplatMakeRpcMethods, SplatJobRpcMethods, SplatWorldRpcMethods {
   /** Overview of the open scene. */
   'scene.describe': {
     params: Record<string, never>
@@ -128,6 +132,8 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   'scene.createEntity': {
     params: {
       preset: EntityPreset
+      /** A readable id chosen by the caller (unique in the scene); default generated. */
+      id?: string
       name?: string
       parent?: string | null
       transform?: Partial<Transform>
@@ -143,6 +149,11 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     /** patch.layer: a 2D layer id, or null to inherit the parent's (or the default) layer. */
     params: { id: string; patch: EntityPatch & { layer?: string | null }; parent?: string | null }
     result: { entity: Entity }
+  }
+  /** Many creations and edits in ONE undo step (create_entity entities, update_entity updates). */
+  'scene.batch': {
+    params: { create?: EngineRpcMethods['scene.createEntity']['params'][]; update?: EngineRpcMethods['scene.updateEntity']['params'][] }
+    result: { created: { id: string; name: string }[]; updated: string[] }
   }
   'scene.deleteEntities': {
     params: { ids: string[] }
@@ -209,7 +220,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
 }
 
 /** Methods implemented by the main process itself instead of the editor renderer. */
-export const MAIN_ENGINE_METHODS = ['game.check', 'game.capture', 'blender.run', 'blender.status', 'editor.capture'] as const
+export const MAIN_ENGINE_METHODS = ['game.check', 'game.capture', 'blender.run', 'blender.status', 'editor.capture', 'splat.job.start', 'splat.job.status', 'splat.job.cancel'] as const
 export type MainEngineRpcMethod = (typeof MAIN_ENGINE_METHODS)[number]
 export type RendererEngineRpcMethod = Exclude<EngineRpcMethod, MainEngineRpcMethod>
 

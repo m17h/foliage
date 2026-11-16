@@ -10,8 +10,11 @@ import type RAPIER from '@dimforge/rapier3d-compat'
 import type { SkyControl } from './sky-control'
 import type { Layers2D } from './layers-control'
 import type { Sliders } from './sliders'
+import type { HealthApi, Inventory } from './gameplay/types'
 import type { Terrain } from './terrain/api'
+import type { Tilemap } from './tilemap/api'
 import type { EffectPlayer, Effects } from './effects/api'
+import type { SplatPlayer } from './render/splats/api'
 import type { Music, SoundPlayer, Sounds } from './sound/api'
 import type {
   BufferGeometry,
@@ -47,11 +50,14 @@ interface ParamCommon {
   group?: string
   /** Id of a project slider (sliders.json) to follow: while it exists, the parameter has the slider's value, live. */
   slider?: string
+  /** Shown only while other parameters have one of these values, e.g. `{ attack: ['melee', 'both'] }` (hidden settings keep their value). */
+  when?: Readonly<Record<string, readonly (string | boolean | number)[]>>
 }
 
 /** A tunable parameter. The editor shows it as a control on the behavior's card. */
 export type ParamSpecInput =
-  | (ParamCommon & { type: 'number'; default: number; min?: number; max?: number; step?: number; unit?: string })
+  /** `zero`: what 0 means when the behavior works the value out itself (the card shows it instead of 0, e.g. "Automatic"). */
+  | (ParamCommon & { type: 'number'; default: number; min?: number; max?: number; step?: number; unit?: string; zero?: string })
   | (ParamCommon & { type: 'boolean'; default: boolean })
   | (ParamCommon & { type: 'string'; default: string; multiline?: boolean })
   | (ParamCommon & {
@@ -151,6 +157,12 @@ export interface BehaviorConfig<P extends ParamSpecs, I extends BehaviorHooks> {
    * (settings as in scene files; `{}` is the defaults). Adding the behavior in the editor adds the missing ones.
    */
   needs?: BehaviorNeeds
+  /** Where the inspector's Add list puts it: "Characters", "Enemies", "Things", "Rules", "HUD". Omitted: with the project's own behaviors. */
+  category?: string
+  /** Things that happen to it that links can follow (`fire(game, entity, "opened")` from engine), e.g. [{ name: "opened", label: "Opened" }]. */
+  events?: readonly LinkPointInput[]
+  /** Members of its API a link can call (`api.open(by)`), e.g. [{ name: "open", label: "Open" }]. */
+  actions?: readonly LinkPointInput[]
   /**
    * Runs once when the entity is created. Keep private state in local
    * variables and return the hooks, plus any functions other behaviors may
@@ -165,6 +177,16 @@ declare const behaviorBrand: unique symbol
 export interface BehaviorNeeds {
   body?: { kind?: 'dynamic' | 'static' | 'kinematic'; [setting: string]: unknown }
   collider?: { shape?: 'auto' | 'box' | 'sphere' | 'capsule' | 'cylinder' | 'mesh'; [setting: string]: unknown }
+  /** Other behaviors that come with it when it is added in the editor (Enemy brings Health). */
+  behaviors?: readonly string[]
+}
+
+/** An event or action offered to links: its name and how the card says it. */
+export interface LinkPointInput {
+  name: string
+  label?: string
+  /** Actions that take a value: what it means ("Message", "Amount"). */
+  value?: string
 }
 
 /** A behavior definition, created by `defineBehavior`. */
@@ -173,6 +195,9 @@ export interface Behavior<P extends ParamSpecs = ParamSpecs, I extends BehaviorH
   readonly description: string
   readonly params: P
   readonly needs: BehaviorNeeds
+  readonly category?: string
+  readonly events?: readonly LinkPointInput[]
+  readonly actions?: readonly LinkPointInput[]
   readonly setup: (context: BehaviorContext<P>) => I | void
   readonly [behaviorBrand]: true
 }
@@ -211,10 +236,16 @@ export interface Entity {
   readonly model: Model | null
   /** The `terrain` component's ground: heights, paint layers, scattered objects (see engine_reference "terrain"). */
   readonly terrain: Terrain | null
+  /** The `tilemap` component's map: cells, meaning, places, paths (see engine_reference "tilemaps"). */
+  readonly tilemap: Tilemap | null
   /** The `effect` component's player: `play()`, `stop()`, `burst(30)`, `amount`, `speed` (see engine_reference "effects"). */
   readonly effect: EffectPlayer | null
+  /** The `splat` component's Gaussian splat: `opacity`, `tint`, `fadeIn()`, `dissolve(0.5)`, `file` (see engine_reference "splats"). */
+  readonly splat: SplatPlayer | null
   /** Sounds from this object: `entity.sound.play('door')`, the `sound` component's sound (see engine_reference "sound"). */
   readonly sound: SoundPlayer
+  /** Its Health behavior (gameplay kit): `amount`, `damage(1)`, `heal(1)`, `on('defeated', fn)`; null without one. */
+  readonly health: HealthApi | null
 
   /**
    * Local transform (relative to the parent), the same objects as `object3D.position` etc. Rotation in radians.
@@ -323,6 +354,8 @@ export interface Sprite {
    * Move the entity at this speed while the animation plays.
    */
   speedOf(animation?: string): number
+  /** Length of an animation (default: the one playing) in seconds at speed 1, for the current facing; 0 when there is none. */
+  durationOf(animation?: string): number
   /** Mirror horizontally / vertically around the pivot (face left / right). */
   flipX: boolean
   flipY: boolean
@@ -562,6 +595,8 @@ export interface CharacterAnimator {
    * remembered for 0.3 s).
    */
   do(action: string, options?: { speed?: number; body?: 'auto' | 'upper' | 'full'; onEnd?: () => void }): boolean
+  /** Holds an action at its pose while `on` (a raised guard: `hold('block', blocking)`), played out when released. */
+  hold(action: string, on: boolean, at?: number): void
   /** A flinch on the upper body (the legs keep going); `heavy` for a full-body hit that stops the action. */
   hit(options?: { heavy?: boolean }): boolean
   die(): void
@@ -892,6 +927,8 @@ export interface Game {
   readonly layers: Layers2D
   /** The scene's terrain (its first one), or null: `game.terrain?.heightAt(x, z)`, `layerAt(x, z)`, `raycast(origin, direction)`. */
   readonly terrain: Terrain | null
+  /** The scene's tilemap (its first one), or null: `game.tilemap?.infoAt(x, y)`, `findPath(from, to)`, `places('building')`, `setTerrain(x, y, 'path')`. */
+  readonly tilemap: Tilemap | null
   /**
    * A shared material for a reference ("builtin:mossy-stone", a .material.json
    * file, an image), with its layers: `entity.mesh.material = game.material('builtin:snowy-rock')`.
@@ -912,6 +949,8 @@ export interface Game {
    * to make a slider change anything else.
    */
   readonly sliders: Sliders
+  /** The player's counters and items for the whole run: `game.inventory.add('coins')`, `has('gold key')`, `on('coins', fn)` (see engine_reference "gameplay"). */
+  readonly inventory: Inventory
 }
 
 /** Default export of the optional `game.ts`: runs once before the first scene loads. May be async. */

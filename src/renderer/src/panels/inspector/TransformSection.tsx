@@ -1,5 +1,6 @@
 import { memo, useMemo, useRef, useState } from 'react'
 import { SliderSource, transformSliderChoices } from '@/sliders/MakeSlider'
+import { HelpButton } from '@/learn/HelpButton'
 import { Ellipsis, Move3d, RotateCcw } from 'lucide-react'
 import { IDENTITY_TRANSFORM } from '@shared/scene'
 import type { Transform, Vec3 } from '@shared/scene'
@@ -192,6 +193,7 @@ export function TransformSection({ ids }: { ids: readonly string[] }) {
       title="Transform"
       icon={Move3d}
       storageKey="inspector.transform"
+      help={<HelpButton topic="place.transform" />}
       actions={
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

@@ -28,14 +28,16 @@ export type { SettingAddress }
 
 /** Marks a field setter with the component field it writes (the inspector's `setField`). */
 export interface SliderFieldTag {
-  sliderField?: { component: string; field: string }
+  /** The range a slider made from it starts with, when the value alone cannot say (a turn at 0°). */
+  sliderField?: { component: string; field: string; min?: number; max?: number; step?: number; unit?: string }
 }
 
 /** The address of a bound inspector field, when its setter says what it writes. */
 export function boundAddress(ids: readonly string[], apply: unknown, label: string): SettingAddress | null {
   const tag = (apply as SliderFieldTag | null)?.sliderField
   if (!tag || !ids.length) return null
-  return { on: ids.slice(0, 24).map((id) => `object:${id}`), field: `${tag.component}.${tag.field}`, label }
+  const { min, max, step, unit } = tag
+  return { on: ids.slice(0, 24).map((id) => `object:${id}`), field: `${tag.component}.${tag.field}`, label, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ...(step !== undefined ? { step } : {}), ...(unit !== undefined ? { unit } : {}) }
 }
 
 /** The dotted field an environment patch writes ({ fog: { amount } } -> "fog.amount"). */

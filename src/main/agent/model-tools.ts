@@ -14,10 +14,11 @@ import type { EngineInvoker } from './types'
 export const modelToolSchemas = {
   describe_model: { path: z.string().min(1).max(500).describe('Project-relative .glb or .gltf path, e.g. "assets/hero.glb"') },
   search_motion: {
-    query: z.string().max(500).describe('What the motion should look like, in plain words: "heavy two-handed swing", "walk left", "idle loop", "death fall backward"'),
+    query: z.union([z.string().max(500), z.array(z.string().max(500)).min(1).max(16)]).describe('What the motion should look like, in plain words: "heavy two-handed swing", "walk left", "idle loop", "death fall backward"; or a list (every clip a character needs) searched in one call'),
     model: z.string().min(1).max(500).optional().describe('The character model (project path) the clip is for: its animation libraries are searched too'),
     category: z.enum(['idle', 'locomotion', 'jump', 'combat', 'reaction', 'interaction', 'emote', 'pose', 'other']).optional(),
-    limit: z.number().int().min(1).max(50).optional().describe('Most results to return (default 12)'),
+    limit: z.number().int().min(1).max(50).optional().describe('Most results per query (default 12; 4 for a list)'),
+    use: z.boolean().optional().describe('With model: also give the model the best clip of each query now (use_motion), reported with the names to bake or play'),
   },
   use_motion: {
     model: z.string().min(1).max(500).describe('Project path of the character model, e.g. "assets/knight.glb"'),
@@ -76,6 +77,40 @@ export function useMotionText(r: UseResult): string {
   return lines.join('\n')
 }
 
+/** Words that change what a clip is: picked with use only when the query asks for them ("idle" is not "crouch idle"). */
+const MODIFIERS = ['crouch', 'sneak', 'injured', 'hurt', 'drunk', 'zombie', 'female', 'sit', 'sitting', 'prone', 'swim', 'carry', 'ladder', 'pistol', 'rifle', 'gun', 'spell', 'magic', 'backward', 'back', 'left', 'right', 'strafe', 'turn', 'kneel', 'lie', 'lying', 'crawl', 'push', 'climb']
+
+/** The first result whose name adds no modifier the query did not ask for (else the first). */
+export function bestMatch<T extends { name: string }>(query: string, results: readonly T[]): T | undefined {
+  const asked = new Set(query.toLowerCase().split(/[^a-z]+/))
+  const clean = results.slice(0, 6).find((r) => !r.name.toLowerCase().split(/[^a-z]+/).some((w) => MODIFIERS.includes(w) && !asked.has(w)))
+  return clean ?? results[0]
+}
+
+type SearchParams = { query: string | string[]; model?: string; category?: z.infer<typeof modelToolSchemas.search_motion.category>; limit?: number; use?: boolean }
+
+/** One or several searches; with use, the best clip of each is given to the model in the same call. */
+export async function searchMany(invoke: EngineInvoker, p: SearchParams): Promise<string> {
+  const queries = Array.isArray(p.query) ? p.query : [p.query]
+  const many = queries.length > 1
+  if (p.use && !p.model) throw new Error('use needs model (the character the clips are for).')
+  const parts: string[] = []
+  const chosen: string[] = []
+  for (const query of queries) {
+    const r = (await invoke('motion.search', { query, ...(p.model ? { model: p.model } : {}), ...(p.category ? { category: p.category } : {}), limit: p.limit ?? (many ? 4 : 12) })) as SearchResult
+    let text = searchMotionText(many ? { ...r, searched: [] } : r)
+    const best = bestMatch(query, r.results)
+    if (p.use && best && p.model) {
+      const used = (await invoke('motion.use', { model: p.model, clip: best.clip })) as UseResult
+      chosen.push(`"${query}" -> "${used.clip}"`)
+      text += `\n   USED #1: the model plays it as "${used.clip}"${used.warnings.length ? ` (warning: ${used.warnings.join('; ')})` : ''}`
+    }
+    parts.push(many ? `## ${query}\n${text}` : text)
+  }
+  if (chosen.length) parts.push(`Clips now on ${p.model}: ${chosen.join(', ')}. Bake or play them by these names (model_to_pixel_art settings.clips: [{clip, name: "walk"}...]); swap one with use_motion if a pick is wrong.`)
+  return parts.join('\n\n')
+}
+
 async function call<T>(fn: () => Promise<T>, text: (value: T) => string) {
   try {
     return { content: [{ type: 'text' as const, text: text(await fn()) }] }
@@ -94,9 +129,9 @@ export function modelTools(invoke: EngineInvoker) {
     ),
     tool(
       'search_motion',
-      'Find animation clips by description among the model\'s animation libraries and the motion packs installed on this computer (hundreds of clips): returns ranked candidates with facts (kind, direction, loops or not, duration, speed, stride, hands free or busy, two-handed) and the "clip" value to pass to use_motion. Clips work on any humanoid; they are retargeted to the model\'s skeleton.',
+      'Find animation clips by description among the model\'s animation libraries and the motion packs installed on this computer (hundreds of clips): returns ranked candidates with facts (kind, direction, loops or not, duration, speed, stride, hands free or busy, two-handed) and the "clip" value for use_motion. Clips work on any humanoid (retargeted). Every clip a character needs in ONE call: query as a list, plus model and use: true to give it the best of each.',
       modelToolSchemas.search_motion,
-      (p) => call(async () => (await invoke('motion.search', p)) as SearchResult, searchMotionText),
+      (p) => call(() => searchMany(invoke, p), (text) => text),
     ),
     tool(
       'use_motion',
@@ -117,7 +152,7 @@ export function modelToolLabels(p: Record<string, unknown>): Record<string, stri
   const clip = Array.isArray(p.clip) ? p.clip.map(name).join('", "') : name(p.clip)
   return {
     describe_model: `Describe model ${JSON.stringify(typeof p.path === 'string' ? p.path.split('/').pop() : '')}`,
-    search_motion: `Search motion ${JSON.stringify(typeof p.query === 'string' ? p.query : '')}`,
+    search_motion: Array.isArray(p.query) ? `Search motion (${p.query.length} kinds)` : `Search motion ${JSON.stringify(typeof p.query === 'string' ? p.query : '')}`,
     use_motion: `Use motion ${JSON.stringify(clip)}`,
   }
 }

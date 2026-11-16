@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeModelText, modelToolLabels, searchMotionText, useMotionText } from './model-tools'
+import { bestMatch, describeModelText, modelToolLabels, searchMany, searchMotionText, useMotionText } from './model-tools'
 
 describe('describe_model', () => {
   it('lists exact clip and bone names, size and problems', () => {
@@ -53,5 +53,14 @@ describe('shared motion tools', () => {
     expect(text).toContain('clip: "pack:ual2/UAL2_Standard.glb#Sword_Heavy_Combo"')
     expect(useMotionText({ model: 'assets/k.glb', clip: 'Sword_Heavy_Combo', library: 'assets/motion/ual2.glb', copied: true, entities: ['e1'], summary: null, warnings: [] })).toContain('entity.model.play("Sword_Heavy_Combo")')
     expect(modelToolLabels({ clip: 'pack:a/b.glb#Walk' }).use_motion).toBe('Use motion "Walk"')
+  })
+})
+
+describe('the clip use: true picks', () => {
+  it('skips a clip that adds what the query did not ask for', () => {
+    const results = [{ name: 'Crouch_Idle_Loop' }, { name: 'Idle_Loop' }, { name: 'Idle_Talking' }]
+    expect(bestMatch('idle loop', results)?.name).toBe('Idle_Loop')
+    expect(bestMatch('crouch idle', results)?.name).toBe('Crouch_Idle_Loop')
+    expect(bestMatch('walk', [{ name: 'Walk_Back' }])?.name).toBe('Walk_Back')
   })
 })

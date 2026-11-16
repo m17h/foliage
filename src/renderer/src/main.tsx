@@ -21,6 +21,7 @@ import { startRigSync } from './store/rig-sync'
 import { flushPixelSaves, pixelStore } from './store/pixel'
 import { startPixelSync } from './store/pixel-sync'
 import { flushTerrainSaves, startTerrainSync } from './terrain/store'
+import { flushTilemapSaves, startTilemapSync } from './tilemap/store'
 import { flushSlidersSave, startSlidersSync } from './sliders/sync'
 import { startBakeSync } from './bake/controller'
 import { startWorldBuilding } from './world'
@@ -46,6 +47,7 @@ startBoardsSync()
 startRigSync()
 startPixelSync()
 startTerrainSync()
+startTilemapSync()
 startSlidersSync()
 startBakeSync()
 startWorldBuilding()
@@ -62,7 +64,7 @@ bridge.on('app:closeRequested', () => {
     () => {
       // Fields that save when they lose focus (board cards, inline names) save now.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves(), flushTerrainSaves(), flushSlidersSave()])
+      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves(), flushTerrainSaves(), flushTilemapSaves(), flushSlidersSave()])
     },
   )
 })

@@ -1,0 +1,231 @@
+/**
+ * engine_reference("gameplay"): every engine behavior of the gameplay kit with its
+ * parameters, events and actions, the rules (sorting, teams, links, feel numbers)
+ * and four worked scene snippets. The behavior listing is checked against the
+ * behaviors' own metadata by runtime/gameplay-kit.test.ts, so it never drifts.
+ */
+export const GAMEPLAY_REFERENCE = `## Gameplay kit: engine behaviors, ready to use or to start from
+
+Character controllers, enemy AI, health, pickups, doors, dialog and a HUD exist as engine behaviors. Use one as it is, copy it and change it, or write your own: your judgment, by what the user asked for. The quick way is to attach them in the scene file (\`components.behaviors.<Name>: { params }\`, only values that differ from the defaults) and tune them. They work in 2D (top-down and side view) and 3D. \`list_behaviors\` lists them with every parameter; \`set_up_character\` sets up a player or an enemy from a sprite or model. When its parameters cannot do what is asked, copy one into \`behaviors/\` (the card's "Customize this behavior", or write the file with the same name) and change it, or write a behavior of your own. Adding one in the editor brings what it needs (body, collider, and other behaviors: Enemy brings Health); in a scene file add them yourself (the listing says what each needs; triggers: \`"collider": { "trigger": true }\`).
+
+Common requests:
+- Top-down hero that fights: sprite (baked 8/4-direction sheet with \`directions\`, a layered character or any sheet) + body kinematic + collider + \`TopDownCharacter\` (attack "melee" by default: a 3-hit combo on primary, dodge roll on dodge, interact on interact) + \`Health\` { max: 3 }. Speeds are automatic from the view (walkSpeed 0); set walkSpeed in m/s only when asked.
+- Platformer hero: \`PlatformerCharacter\` (+ \`dashSpeed: 14\` for a dash, \`attack: "melee"\` for a sword) + \`Health\`. Stomping enemies works by itself.
+- 3D hero: \`ThirdPersonCharacter\` (its swings hit with attack "melee"; roll on dodge) + \`Health\`; the model animates itself.
+- Enemy: \`Enemy\` + \`Health\` (+ body, collider, the art). does "guard" | "patrol" | "wander"; attack "melee" | "ranged" | "none"; it sees within \`sight\`, hears within \`hearing\`, chases around walls, winds up before swinging (\`windup\`), can flee (\`fleeBelow\`), go home (\`leash\`), be a boss (\`boss: true\` shows a bar). Same in 3D (uses the model's animator).
+- Friendly character: \`Companion\` (follow | stand | route) + \`Talk\`.
+- Coins, gems, keys, hearts: \`Pickup\` (gives "counter" with name "coins"/"key"/"gold key", or "health"). A key opens a \`Door\` { opensWith: "key", key: "key" } or a \`Chest\` { needsKey: "key" }.
+- Levers, buttons, plates: \`Switch\` linked to a Door ("links" below). Signs: \`Sign\`. Talking: \`Talk\` (pages separated by an empty line, "> Yes" lines are choices).
+- Spikes, lava, pits: \`Hazard\` (pits: sendBack true). Checkpoints: \`Checkpoint\`. Crates and pots: \`Breakable\`. Portals, doors between scenes: \`Teleport\`. Rooms the camera stays in: \`CameraZone\`. Countdowns: \`Timer\`. Day and night: \`DayNightClock\`.
+- HUD: one \`Hud\` on any object (the camera is fine): hearts or a bar, counters ("coins, keys"), prompts, messages, dialog, boss bar; look "pixel" (2D), "clean" (3D) or "storybook". Prompts and dialogs show even without a Hud.
+
+## Drawing top-down scenes in the right order
+
+Top-down 2D scenes set \`"sort2d": "feet"\` on the scene (new top-down scenes and Add > Playable character do): inside each layer, standing things lower on screen draw in front, by their pivot (put a sheet's pivot at the feet). Never change z for this: in 2D physics z is ignored (one console warning) and only draw order changes. Sprite fields: \`sort\` "feet" (default; sprites below z = -0.25 count as flat ground) | "flat" (rugs, paths, plates: under everything standing) | "none" (plain Z, then \`order\`); \`sortOffset\` moves the stand line (meters, + up). Children (held items, hats) sort with their parent. Flat ground goes at a lower Z or in a ground layer; tilemap layers are drawn below or above the sorted things.
+
+## Health, teams, damage
+
+Health { max, atZero: "auto" (the player comes back at the checkpoint, others are removed) | "remove" | "respawn" | "restart" | "stay" | "event", team: "auto" }. Things on the same team never hurt each other (enemies don't hurt enemies; an empty team hurts and is hurt by all; hazards hurt all). After a hit it flashes, is pushed back and is safe a moment (player 0.8 s). Game code: \`entity.health.amount\`, \`.damage(1)\`, \`.heal(1)\`, \`.kill()\`, \`.revive()\`, \`.on('hurt' | 'healed' | 'defeated', fn)\`; \`damage(game, target, { amount, from, knockback })\`, \`healthOf(e)\`, \`teamOf(e)\`, \`hitArea(game, center, size)\` from engine; the game hears \`hurt\`, \`healed\`, \`defeated\` ({ entity, ... }).
+
+Inventory (kept for the whole run): \`game.inventory.add('coins', 5)\`, \`count('coins')\`, \`has('key')\`, \`take('key')\`, \`on('coins', (n) => ...)\`. Checkpoints: \`setCheckpoint(game, position)\`.
+
+## Linking things without code
+
+Any object can carry \`"links": [{ "when": <event of its behaviors>, "do": <action>, "target": <object id>, "value": ... }]\`. Events and actions of each behavior are in the listing below. Game actions need no target: "message" (value: text), "sound" (value: sound), "effect", "spawn" (value: object path), "scene" (value: scene path), "slider" (value: "id = 0.5"), "give" (value: "coins 5"), "checkpoint"; with a target: "enable", "disable", "destroy". Example: a lever \`{ "when": "on", "do": "open", "target": "gate" }, { "when": "off", "do": "close", "target": "gate" }\`. Game code fires its own: \`fire(game, entity, 'opened')\`.
+
+## Fighting feel (defaults)
+
+Melee: a swing takes 0.34 s (swingTime), the blade hits from 22% to 62% of it, a press during the last 60% chains the next (3 in a combo, the last 1.35x longer, 1.5x damage and push), the combo starts over after 0.45 s idle; a small step forward (lunge 1.5 m/s) and a camera shake on hits. Enemies wind up 0.3 s before the blade lands. Dodge: 0.36 s, safe for the first 0.25 s, distance automatic (1.6x walk speed x time), 0.25 s rest. Attack animations are fitted to the swing time and pick "attack", "attack2", "attack3" for a combo; the dodge plays "roll"/"dash" fitted to its time.
+
+## The behaviors
+
+### TopDownCharacter (needs body, collider)
+Walks around seen from above in 8 or 4 directions or tile by tile, attacks, dodges and uses things. Animates its sprite by itself.
+Params: walkSpeed=0 (0 automatic); directions="8" (8|4|grid); attack="melee" (melee|ranged|both|none); dodge=true; block=false; damage=1; combo=3; swingTime=0.34; attackReach=0 (0 automatic); lunge=1.5; knockback=1; shot=""; shotSpeed=12; shotDamage=1; shotRest=0.35; dodgeDistance=0 (0 automatic); dodgeTime=0.36; dodgeSafe=0.25; attackAction="primary"; shootAction="secondary"; blockAction="secondary"; dodgeAction="dodge"; attackSound="builtin:swing"; hitSound="builtin:hit"; hitEffect="hit-spark"; runSpeed=0 (0 automatic); acceleration=40; deceleration=50; tileSize=1; runAction="sprint"; interactAction="interact"; reach=0.8; prompts=true; footsteps=true; stepVolume=1; animations: playIdle, playWalk, playRun, playAttack, playShoot, playBlock, playDash, playInteract, playHurt, playDie
+Events: attack, dodge, interact
+Actions: freeze, unfreeze
+
+### PlatformerCharacter (needs body, collider)
+Runs and jumps like a classic platformer; can attack and dash. Animates its sprite by itself.
+Params: runSpeed=6.5; jumpHeight=3; airJumps=0; attack="none" (melee|ranged|both|none); block=false; damage=1; combo=3; swingTime=0.34; attackReach=0 (0 automatic); lunge=1.5; knockback=1; shot=""; shotSpeed=12; shotDamage=1; shotRest=0.35; attackAction="primary"; shootAction="secondary"; blockAction="secondary"; attackSound="builtin:swing"; hitSound="builtin:hit"; hitEffect="hit-spark"; dashSafe=0.2; acceleration=70; deceleration=90; airControl=0.75; gravity=40; fallMultiplier=1.6; jumpCut=0.45; coyoteTime=0.1; jumpBuffer=0.12; maxFallSpeed=20; wallJump=false; wallSlideSpeed=2.5; dashSpeed=0; dashAction="dodge"; interactAction="interact"; climbSpeed=3.5; respawnBelow=-15; safeAfterHit=1; footsteps=true; stepVolume=1; dust=false; animations: playIdle, playWalk, playRun, playJump, playFall, playLand, playClimb, playWallSlide, playDash, playHurt, playAttack, playShoot, playBlock
+Events: jump, land, attack, respawn
+Actions: freeze, unfreeze, respawn
+
+### ThirdPersonCharacter (needs body, collider)
+A character the player runs, jumps, attacks and dodges with. Movement follows the camera.
+Params: runSpeed=5; sprintSpeed=8; jumpHeight=1.2; attack="melee" (melee|ranged|both|none); block=false; damage=1; combo=3; swingTime=0.5; attackReach=0 (0 automatic); lunge=1.5; knockback=1; shot=""; shotSpeed=12; shotDamage=1; shotRest=0.35; shootAction="secondary"; blockAction="secondary"; attackSound="builtin:swing"; hitSound="builtin:hit"; hitEffect="hit-spark"; rollSafe=0.35; turnSpeed=720; acceleration=40; airControl=0.4; gravity=22; coyoteTime=0.12; jumpBuffer=0.15; rollDistance=4; crouchSpeed=2; maxSlope=50; stepHeight=0.35; faceCamera=false; attackAction="primary"; dodgeAction="dodge"; interactAction="interact"; crouchAction="crouch"; footstepDust=true; footsteps=true; stepVolume=1
+Events: attack, shoot
+Actions: freeze, unfreeze
+
+### Health
+Can be hurt and defeated: hearts or hit points, a moment of safety after a hit, what happens at zero.
+Params: max=3; atZero="auto" (auto|remove|respawn|restart|stay|event); team="auto" (auto|player|enemy|neutral); safeAfterHit=0 (0 automatic); knockback=1; flash=true; drop=""; dropChance=1; removeAfter=0.9; hurtSound="builtin:hurt"; defeatSound="builtin:defeat"; hurtEffect=""; defeatEffect="dust-puff"; start=0 (0 full)
+Events: hurt, healed, defeated, revived
+Actions: healFull, healBy(value), hurtBy(value), kill, revive
+
+### Enemy (needs body, collider, Health)
+Guards, patrols or wanders; chases the player it sees or hears and attacks close up or from range. 2D and 3D.
+Params: does="patrol" (guard|patrol|wander); attack="melee" (melee|ranged|none); speed=0 (0 automatic); touchDamage=1; sight=6; hearing=2.5; giveUp=3; leash=0 (0 never); fleeBelow=0 (0 never); reaction=0.35; distance=3; axis="x" (x|y|forward); route=id; range=4; target=id; damage=1; attackRange=0 (0 automatic); attackRest=1; windup=0.3; shot=""; shotSpeed=8; stomp=true; boss=false; footsteps=true; animations: playIdle, playWalk, playRun, playAttack, playShoot, playHurt, playDie
+Events: noticed, gave-up, attack
+Actions: provoke, calm
+
+### Companion (needs body, collider)
+A friendly character: follows the player, stands, or walks a route. 2D and 3D.
+Params: does="follow" (follow|stand|route); speed=0 (0 automatic); distance=1.5; route=id; wait=1.5; catchUp=15; target=id; animations: playIdle, playWalk, playRun
+Actions: follow, stay
+
+### Projectile (needs body, collider (trigger))
+Flies straight and hurts what it hits: arrows, fireballs, bullets.
+Params: speed=12; damage=1; life=2.5; team="auto" (auto|player|enemy|neutral); knockback=1; pierce=false; hitEffect="impact"; hitSound="builtin:hit"; gravity=0
+Events: hit
+
+### Hazard (needs collider (trigger))
+Hurts what touches it: spikes, lava, thorns, a pit.
+Params: damage=1; hurts="all" (all|player|enemies); sendBack=false; every=0.6; knockback=1; on=true; sound=""
+Events: touched
+Actions: turnOn, turnOff, toggle
+
+### Pickup (needs collider (trigger))
+Picked up on touch: adds to a counter (coins, keys) or heals. Bobs, makes a sound.
+Params: gives="counter" (counter|health|both); name="coins"; amount=1; heals=1; icon=""; bob=true; sound="builtin:coin"; effect="magic-sparkle"; comesBack=0 (0 never); onlyWhenHurt=true
+Events: collected
+Actions: respawn
+
+### Door (needs collider)
+Blocks the way until it opens: by hand, with a key, by a switch or link, or when the player comes near.
+Params: opensWith="hand" (hand|key|link|near); key="key"; usesKey=true; closesAfter=0 (0 never); how="auto" (auto|slide|swing|fade|art); near=1.5; lockedMessage="It’s locked."; sound="builtin:door"; startsOpen=false
+Events: opened, closed, locked
+Actions: open, close, toggle, unlock
+
+### Switch (needs collider)
+A lever, button or pressure plate. Link it to what it works: "When on → open that door".
+Params: kind="lever" (lever|button|plate); once=false; backAfter=1; pressedBy="anything" (anything|player); startsOn=false; sound="builtin:switch"
+Events: on, off, pressed
+Actions: turnOn, turnOff, toggle
+
+### Chest (needs collider)
+Opened by the player: gives what is inside (coins, a key, an item) or spawns something. Can need a key.
+Params: gives="coins"; amount=10; needsKey=""; spawns=""; icon=""; message="You found {amount} {name}!"; sound="builtin:creak"; effect="confetti"
+Events: opened, locked
+Actions: open, unlock
+
+### Breakable (needs collider)
+Breaks after a few hits: crates, pots, cracked walls. Can drop something.
+Params: hits=1; drop=""; dropChance=1; sound="builtin:thud"; effect="dust-puff"
+Events: hit, broken
+Actions: shatter
+
+### Checkpoint (needs collider (trigger))
+Where the player comes back after a defeat or a fall. Touching it saves the place.
+Params: heals=true; sound="builtin:sparkle"; effect="magic-sparkle"; message=""
+Events: reached
+Actions: use
+
+### TriggerArea (needs collider (trigger))
+Does things when the player (or anything) comes in, stays or leaves: messages, sounds, doors, spawns, scenes.
+Params: who="player" (player|enemies|anything); message=""; once=false; every=1; on=true
+Events: entered, left, stayed
+Actions: turnOn, turnOff
+
+### Talk (needs collider)
+Talks when the player uses it: a dialog box with pages, a name, a portrait and choices.
+Params: name=""; text="Hello there, traveler!\\n\\nThe road east is dangerous. Take care."; later=""; portrait=""; faces=true; sound="builtin:ui-confirm"
+Events: talked, finished, choice-1, choice-2, choice-3
+Actions: talk
+
+### Sign (needs collider)
+Read by the player with "interact": its text in the dialog box.
+Params: text="← Village\\n→ Old forest"
+Events: read
+
+### Teleport (needs collider (trigger))
+Takes the player to another place or another scene, on touch or when used.
+Params: to=id; scene=""; arriveAt=""; on="touch" (touch|use); sound="builtin:portal"; effect="portal"
+Events: used
+Actions: send
+
+### CameraZone (needs collider (trigger))
+While the player is in it, the view stays inside it (2D) or another camera shows it.
+Params: view=id; keepInside=true
+Events: entered, left
+
+### Timer
+Counts down (or up) and says when time runs out; can repeat and show on the HUD.
+Params: seconds=30; starts="scene" (scene|link); repeat=false; show=false; countUp=false
+Events: finished, second
+Actions: begin, pause, reset, addTime(value)
+
+### DayNightClock
+Time of day passes while playing: turns the sun in 3D, tints the scene in 2D.
+Params: dayLength=6; startAt=9; nightTint="#4a5a9a"; duskTint="#ffb07a"; paused=false
+Events: morning, evening, night
+Actions: setHour(value)
+
+### Hud
+Shows hearts or a health bar, counters with icons, prompts, messages, dialogs and a boss bar.
+Params: look="auto" (auto|pixel|clean|storybook); health="hearts" (hearts|bar|none); counters="coins, keys"; corner="top-left" (top-left|top-right|bottom-left|bottom-right); perHeart=1; boss=true; target=id
+Actions: show, hide
+
+## Scene snippets
+
+1. A top-down hero with a sword, and a slime that chases (scene: "mode": "2d", "gravity": [0, 0, 0], "sort2d": "feet"):
+\`\`\`json
+{ "id": "hero", "name": "Knight", "transform": { "position": [0, 0, 0] }, "components": {
+    "sprite": { "image": "assets/sprites/knight.sprite.json", "animation": "idle", "direction": "down" },
+    "body": { "kind": "kinematic" }, "collider": { "shape": "capsule", "size": [0.5, 0.9, 0.5], "offset": [0, 0.45, 0] },
+    "tags": ["player"], "behaviors": { "TopDownCharacter": {}, "Health": { "max": 3 } } } },
+{ "id": "slime", "name": "Slime", "transform": { "position": [5, 2, 0] }, "components": {
+    "sprite": { "image": "assets/sprites/slime.sprite.json", "animation": "idle" },
+    "body": { "kind": "kinematic" }, "collider": { "shape": "box", "size": [0.7, 0.5, 1], "offset": [0, 0.25, 0] },
+    "behaviors": { "Enemy": { "does": "wander", "sight": 5 }, "Health": { "max": 2, "drop": "assets/objects/coin.object.json", "dropChance": 0.5 } } } },
+{ "id": "cam", "name": "Camera", "transform": { "position": [0, 0, 50] }, "components": {
+    "camera": { "projection": "orthographic", "orthoSize": 5.625, "pixelPerfect": true, "pixelsPerUnit": 16 },
+    "behaviors": { "FollowCamera2D": {}, "Hud": { "counters": "coins" } } } }
+\`\`\`
+
+2. A platformer with coins, a checkpoint and spikes (scene gravity [0, -9.81, 0]):
+\`\`\`json
+{ "id": "hero", "name": "Hero", "components": { "sprite": { "image": "builtin:sprout", "animation": "idle" }, "body": { "kind": "kinematic" },
+    "collider": { "shape": "capsule", "size": [0.5, 0.9, 0.5], "offset": [0, 0.45, 0] }, "tags": ["player"],
+    "behaviors": { "PlatformerCharacter": { "dashSpeed": 14 }, "Health": { "max": 3 } } } },
+{ "id": "coin-1", "name": "Coin", "transform": { "position": [4, 1.5, 0] }, "components": { "sprite": { "image": "assets/sprites/coin.png" },
+    "collider": { "shape": "box", "size": [0.5, 0.5, 1], "trigger": true }, "behaviors": { "Pickup": { "name": "coins" } } } },
+{ "id": "spikes", "name": "Spikes", "transform": { "position": [9, 0.25, 0] }, "components": { "sprite": { "image": "assets/sprites/spikes.png" },
+    "collider": { "shape": "box", "size": [2, 0.5, 1], "trigger": true }, "behaviors": { "Hazard": { "damage": 1 } } } },
+{ "id": "pit", "name": "Pit", "transform": { "position": [14, -3, 0] }, "components": {
+    "collider": { "shape": "box", "size": [4, 1, 1], "trigger": true }, "behaviors": { "Hazard": { "sendBack": true } } } },
+{ "id": "flag", "name": "Checkpoint", "transform": { "position": [12, 0, 0] }, "components": { "sprite": { "image": "assets/sprites/flag.png" },
+    "collider": { "shape": "box", "size": [0.6, 1.2, 1], "offset": [0, 0.6, 0], "trigger": true }, "behaviors": { "Checkpoint": {} } } },
+{ "id": "cam", "name": "Camera", "components": { "camera": { "projection": "orthographic", "orthoSize": 5.625, "pixelPerfect": true, "pixelsPerUnit": 16 },
+    "behaviors": { "FollowCamera2D": {}, "Hud": { "counters": "coins" } } } }
+\`\`\`
+
+3. A door, its key, a chest and a lever:
+\`\`\`json
+{ "id": "key", "name": "Key", "components": { "sprite": { "image": "assets/sprites/key.png" }, "collider": { "shape": "box", "size": [0.5, 0.5, 1], "trigger": true },
+    "behaviors": { "Pickup": { "name": "key", "sound": "builtin:gem" } } } },
+{ "id": "door", "name": "Door", "components": { "sprite": { "image": "assets/sprites/door.sprite.json" }, "collider": { "shape": "box", "size": [1, 1, 1] },
+    "behaviors": { "Door": { "opensWith": "key", "key": "key" } } } },
+{ "id": "chest", "name": "Chest", "components": { "sprite": { "image": "assets/sprites/chest.sprite.json" }, "collider": { "shape": "box", "size": [0.9, 0.7, 1] },
+    "behaviors": { "Chest": { "gives": "coins", "amount": 25 } } } },
+{ "id": "lever", "name": "Lever", "components": { "sprite": { "image": "assets/sprites/lever.png" }, "collider": { "shape": "box", "size": [0.5, 0.6, 1] },
+    "behaviors": { "Switch": { "kind": "lever" } },
+    "links": [ { "when": "on", "do": "open", "target": "gate" }, { "when": "off", "do": "close", "target": "gate" } ] } },
+{ "id": "gate", "name": "Gate", "components": { "collider": { "shape": "box", "size": [2, 1, 1] }, "behaviors": { "Door": { "opensWith": "link" } } } }
+\`\`\`
+In 3D the same works with Shapes or models (a Door slides into the ground or swings: \`how\`).
+
+4. A villager who talks and gives a reward when you say yes:
+\`\`\`json
+{ "id": "villager", "name": "Mira", "components": { "sprite": { "image": "assets/sprites/villager.sprite.json", "animation": "idle" },
+    "body": { "kind": "kinematic" }, "collider": { "shape": "capsule", "size": [0.5, 0.9, 0.5], "offset": [0, 0.45, 0] },
+    "behaviors": {
+      "Companion": { "does": "stand" },
+      "Talk": { "text": "The well has run dry since the storm.\\n\\nCould you clear the rocks from it?\\n> I'll do it\\n> Not now", "later": "Thank you again, friend!" } },
+    "links": [ { "when": "choice-1", "do": "give", "value": "coins 10" }, { "when": "choice-1", "do": "message", "value": "Mira gave you 10 coins." } ] } }
+\`\`\`
+
+## Checking it
+
+\`play_game\`, then \`send_game_input\` with the actions (move, primary to attack, dodge, interact, secondary) and \`get_game_state\`: the game state lists each enemy's behaviors; the console says when something is missing (a behavior without Collision, a link to a missing object).
+`

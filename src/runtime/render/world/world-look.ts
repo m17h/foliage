@@ -134,6 +134,14 @@ export class WorldLook {
   /** Lightning in storms (runtime/sound): extra exposure for a moment, 0 none. */
   flash = 0
   effects: { lights(look: WorldLook): void; pass: { before(): void; after(renderer: WebGLRenderer, scene: Scene, camera: Camera, target: WebGLRenderTarget, depth: DepthTexture, quality: Quality): void } | null } | null = null
+  /** Light on open flat ground this frame (sun or moon, sky, ambient; linear, as a multiple of albedo), when there is a sky. */
+  readonly groundLight = new Color()
+  hasGroundLight = false
+  /** What splats need from the look each frame (tone curve, exposure); the mood comes from `groundLight`. */
+  splatLook(): { usesPost: boolean; toneMapping: string; exposure: number } {
+    const look = this.lookSettings
+    return { usesPost: this.usesPost && !this.flat2d.active, toneMapping: look?.toneMapping ?? 'neutral', exposure: (look?.exposure ?? 1) * (1 + this.flash) }
+  }
   /** Light from the sky this frame (linear; null without a sky): lit smoke takes it. */
   readonly skyLight = new Color()
   hasSkyLight = false
@@ -607,6 +615,7 @@ export class WorldLook {
    * contrast. Cool moonlight at night. Only with a procedural sky (other scenes as before).
    */
   private updateShadeFill(sun: DirectionalLight | null, table: SkyTable | null, lighting: number): void {
+    this.hasGroundLight = false
     if (!table || lighting <= 0) {
       if (this.fill.parent) this.fill.removeFromParent()
       return
@@ -626,6 +635,18 @@ export class WorldLook {
     const ambient = this.environment ? (lum(...hexToLinear(this.environment.ambientColor)) * this.environment.ambientIntensity) / Math.PI : 0
     const exposure = this.lookSettings?.exposure ?? 1
     const lit = direct + skyUp + ambient
+    // Splats (pre-lit) follow this light, relative to a clear day (runtime/render/splats).
+    {
+      const sy = sun ? Math.max(0, table.sunStrength > 0.001 || table.moonStrength <= 0.001 ? this.sunDirection.y : table.moonDir[1]) : 0
+      const k = sun ? (sun.intensity * sy) / Math.PI : 0
+      const amb = this.environment ? hexToLinear(this.environment.ambientColor).map((v) => (v * this.environment!.ambientIntensity) / Math.PI) : [0, 0, 0]
+      this.groundLight.setRGB(
+        (sun ? sun.color.r * k : 0) + envK * (0.6 * up[0] + 0.4 * h[0]) + amb[0]!,
+        (sun ? sun.color.g * k : 0) + envK * (0.6 * up[1] + 0.4 * h[1]) + amb[1]!,
+        (sun ? sun.color.b * k : 0) + envK * (0.6 * up[2] + 0.4 * h[2]) + amb[2]!,
+      )
+      this.hasGroundLight = true
+    }
     // Shares of the open ground's light, and a minimum through the exposure (an albedo 0.18 surface at about 25% gray).
     const floorUp = Math.max(0.5 * lit, 0.34 / exposure)
     const floorDown = Math.max(0.3 * lit, 0.24 / exposure)

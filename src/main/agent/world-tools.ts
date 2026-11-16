@@ -12,9 +12,9 @@ export function worldTools(invoke: EngineInvoker) {
   return [
     compactTool(
       'place_objects',
-      'Put copies of reusable objects (.object.json), models or Shapes into the live 3D scene, each standing on what is below (terrain, Shapes, models), at points or scattered, in one undo step; or arrange: ground, align, distribute, save as reusable, unlink. Formats, linking, spawning: engine_reference("objects").',
+      'Put many things into the live scene in one undo step, at points or scattered by rules (an area, a spacing, avoid paths/buildings/each other): 3D: reusable objects, models, Shapes standing on what is below; 2D: also 2D kit/<id>, sprite sheets, images, builtin: art, at [x, y], drawn lower-in-front in top-down scenes, solid: base colliders. Never compute positions in a script. arrange (3D): ground, align, distribute, save as reusable, unlink. engine_reference("objects").',
       worldRpcSchemas['world.place'].shape,
-      { topic: 'objects', loose: { scatter: '{center: [x, z], radius, count, spacing?, seed?}', arrange: 'Act on existing: {ids, do: ground|align|distribute|save|unlink, axis?, edge?: min|center|max, file?}' } },
+      { topic: 'objects', loose: { scatter: '{rect: [x0, y0, x1, y1] | center: [x, y] + radius, count, spacing?, seed?}', arrange: '{ids, do: ground|align|distribute|save|unlink, axis?, edge?, file?}' } },
       async (p) => {
         try {
           const r = (await invoke('world.place', p)) as WorldRpcMethods['world.place']['result']

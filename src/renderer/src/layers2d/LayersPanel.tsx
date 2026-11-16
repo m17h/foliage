@@ -11,6 +11,7 @@
  * be dragged onto it); Escape or the button closes it.
  */
 import './animate'
+import { HelpButton } from '@/learn/HelpButton'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useWorldInFront } from '@/shell/shell-store'
 import { Eye, EyeOff, Layers as LayersIcon, Lock, LockOpen, Plus, Trash2 } from 'lucide-react'
@@ -130,6 +131,7 @@ export function LayersPanel() {
     <div className="flex max-h-[min(640px,calc(100vh-120px))] flex-col">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-3">
         <span className="text-sm font-medium text-fg">Layers</span>
+        <HelpButton topic="place.layers" quiet={false} />
         <div className="flex-1" />
         <Tooltip content="Layers move at their own depth when you pan the view. Turn off while arranging.">
           <span>

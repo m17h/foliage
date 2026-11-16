@@ -1,0 +1,49 @@
+/**
+ * The gameplay kit for game code (`engine`): health and damage, teams, hit
+ * areas, fighting for characters, the enemy brain, path finding, the
+ * inventory, checkpoints, links between objects and the HUD / dialog UI.
+ * The engine behaviors (builtin/Health, Enemy, Pickup, Door, Talk, Hud...)
+ * are made of these parts; a project's own behaviors can use them too.
+ */
+export { canHurt, HealthModel, MeleeCombo, MELEE_DEFAULTS, Dodge, DODGE_DEFAULTS, Cooldown } from './rules'
+export type { DamageOutcome, HealthSettings, MeleeSettings, MeleeEvent, DodgeSettings } from './rules'
+export { Brain, BRAIN_DEFAULTS } from './brain'
+export type { BrainSettings, BrainSenses, BrainState, BrainIntent, BrainMove, IdleMode, AttackMode } from './brain'
+export { findGridPath, OpenCache } from './nav'
+export type { GridSearch, Point } from './nav'
+export {
+  PLAYER_BEHAVIORS,
+  findPlayer,
+  needsCollision,
+  usableOf,
+  usableInFront,
+  type Usable,
+  healthOf,
+  damageOwner,
+  teamOf,
+  damage,
+  heal,
+  hitArea,
+  iconFor,
+  inventoryOf,
+  setCheckpoint,
+  checkpointOf,
+  GAME_ACTIONS,
+  onEvent,
+  fire,
+  linkTarget,
+  runLink,
+} from './kit'
+export { CharacterActions, FIGHT_PARAMS, spawnShot } from './actions'
+export type { ActionHost, ActionState, ActionEvent, FightValues, ShotOptions } from './actions'
+export { gameplayUI, GameplayUI, HUD_LOOKS, HUD_CORNERS } from './ui'
+export type { HudLook, HudCorner, HudSettings, DialogPage } from './ui'
+export { iconSvg, BUILTIN_ICONS, isBuiltinIcon } from './icons'
+export { NavAgent } from './agent'
+export { variantArt } from './art'
+export { DialogDriver, parsePages, holdPlayer } from './dialog'
+export { arriveAt, takeArrival } from './travel'
+export { Mover } from './mover'
+export type { MoverOptions, MoverPlane } from './mover'
+export type { NavAgentOptions } from './agent'
+export type { DamageInfo, HurtEvent, HealthApi, Inventory, InventoryItem, Link } from './types'

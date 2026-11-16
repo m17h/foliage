@@ -51,13 +51,21 @@ import { fitPoint, type ModelAssets } from './render/models'
 import type { MaterialLibrary } from './render/materials/library'
 import type { SurfaceSystem } from './render/surfaces/system'
 import { TerrainImpl, type TerrainAssets } from './terrain/runtime'
+import { TilemapImpl, type TilemapAssets } from './tilemap/runtime'
 import { EffectImpl, type EffectContext } from './effects/runtime'
+import { SplatImpl } from './render/splats/entity'
+import type { SplatSystem } from './render/splats/system'
+import { SplatWorld } from './splats/world'
+import { collisionAssetsFor, type SplatCollisionAssets } from './splats/assets'
+import { updatePlaySplatLighting } from './splats/lighting'
+import { normalizeSplat } from '@shared/splat/component'
 import type { EntitySound, SoundSystem } from './sound/system'
 import type { SoundPlayer } from './sound/api'
+import type { HealthApi } from './gameplay/types'
 import { SILENT_PLAYER } from './sound/silent'
 
 /** Components the engine interprets; everything else is custom data. */
-const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'model', 'light', 'camera', 'body', 'collider', 'terrain', 'effect', 'sound', BEHAVIORS_KEY])
+const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'model', 'light', 'camera', 'body', 'collider', 'terrain', 'tilemap', 'effect', 'sound', 'splat', BEHAVIORS_KEY])
 
 const _v = new Vector3()
 const _q = new Quaternion()
@@ -82,12 +90,18 @@ export interface WorldServices {
   surfaces?: SurfaceSystem
   /** Terrain files of terrain components (optional: without it, terrains show nothing). */
   terrains?: TerrainAssets
+  /** Map files of tilemap components (optional: without it, tilemaps show nothing). */
+  tilemaps?: TilemapAssets
   /** Effect files and the effects host (optional: without it, effect components show nothing). */
   effects?: EffectContext
+  /** Gaussian splats of splat components, drawn together (runtime/render/splats; optional: without it, splats show nothing). */
+  splatRender?: SplatSystem
   /** Sound (optional: without it, sound components and entity.sound are silent). */
   sound?: SoundSystem
   /** Project file URLs (terrain layer images and scattered models). */
   url?(path: string): string
+  /** Splat collision files (optional: by default read through `url`). */
+  splats?: SplatCollisionAssets
   game: Game
   /** Reports an error once per call site. */
   report: ErrorReporter
@@ -156,8 +170,13 @@ export class EntityImpl implements Entity, PhysicsEntity {
   sprite: SpriteImpl | null = null
   model: ModelImpl | null = null
   terrain: TerrainImpl | null = null
+  tilemap: TilemapImpl | null = null
+  /** A splat's collision, footstep surfaces and light (runtime/splats). */
+  splatWorld: SplatWorld | null = null
   /** The `effect` component's player (`entity.effect`). */
   effect: EffectImpl | null = null
+  /** The `splat` component's splat (`entity.splat`). */
+  splat: SplatImpl | null = null
   /** Its sounds (`entity.sound`), made on first use or by a sound component. */
   soundPlayer: EntitySound | null = null
   body: BodyImpl | null = null
@@ -371,6 +390,11 @@ export class EntityImpl implements Entity, PhysicsEntity {
     return this.instances.map((i) => i.name)
   }
 
+  /** The Health behavior's API (gameplay kit), or null. */
+  get health(): HealthApi | null {
+    return (this.get('Health') as HealthApi | null) ?? null
+  }
+
   get(behavior: Behavior<any, any> | string): any {
     const name = typeof behavior === 'string' ? behavior : isBehavior(behavior) ? behavior.name : null
     if (name === null) throw new TypeError('entity.get(behavior) needs a behavior name or an imported behavior definition.')
@@ -432,6 +456,8 @@ export class SceneWorld {
   private readonly modelEntities = new Set<EntityImpl>()
   /** Entities with a terrain component. */
   readonly terrainEntities = new Set<EntityImpl>()
+  /** Entities with a tilemap component. */
+  readonly tilemapEntities = new Set<EntityImpl>()
   /** Entities with an effect component. */
   readonly effectEntities = new Set<EntityImpl>()
   /** Game time effects have not been stepped by yet (they step right before drawing, with current matrices). */
@@ -463,6 +489,7 @@ export class SceneWorld {
     const models = new Set<string>()
     const terrainFiles = new Set<string>()
     const effectFiles = new Set<string>()
+    const tilemapFiles = new Set<string>()
     for (const entity of doc.entities) {
       const image = entity.components.sprite?.image
       if (image) paths.add(image)
@@ -470,6 +497,8 @@ export class SceneWorld {
       if (file) models.add(file)
       const terrain = entity.components.terrain?.file
       if (terrain) terrainFiles.add(terrain)
+      const tilemap = (entity.components as { tilemap?: { file?: string } }).tilemap?.file
+      if (tilemap) tilemapFiles.add(tilemap)
       const effect = (entity.components.effect as { effect?: unknown } | undefined)?.effect
       if (typeof effect === 'string') effectFiles.add(effect)
     }
@@ -477,7 +506,12 @@ export class SceneWorld {
     const loaded = this.services.models && models.size ? this.services.models.whenSettled(models) : Promise.resolve()
     const terrains = this.services.terrains && terrainFiles.size ? this.services.terrains.whenSettled(terrainFiles) : Promise.resolve()
     const effects = this.services.effects && effectFiles.size ? this.services.effects.assets.whenSettled(effectFiles) : Promise.resolve()
-    return Promise.all([sprites, loaded, terrains, effects]).then(() => undefined)
+    const tilemaps = this.services.tilemaps && tilemapFiles.size ? this.services.tilemaps.whenSettled(tilemapFiles) : Promise.resolve()
+    // Splat collision: the player must not fall through the floor on the first frame.
+    const splatFiles = doc.entities.flatMap((e) => ((e.components as { splat?: { file?: unknown; collision?: unknown } }).splat?.collision !== false && typeof (e.components as { splat?: { file?: unknown } }).splat?.file === 'string' ? [(e.components as { splat: { file: string } }).splat.file] : []))
+    const splatAssets = this.services.splats ?? (this.services.url ? collisionAssetsFor(this.services.url, (m) => this.services.warn(m)) : null)
+    const splats = splatFiles.length && splatAssets ? splatAssets.whenSettled(splatFiles) : Promise.resolve()
+    return Promise.all([sprites, loaded, terrains, effects, tilemaps, splats]).then(() => undefined)
   }
 
   /** Creates entities (flat list with `parent` ids; unknown parents attach under `parentOverride` or the root). */
@@ -522,6 +556,14 @@ export class SceneWorld {
       if (entity.terrain) {
         entity.terrain.start()
         entity.body ??= entity.terrain.body
+      }
+      if (entity.tilemap) {
+        entity.tilemap.start()
+        entity.body ??= entity.tilemap.body
+      }
+      if (entity.splatWorld) {
+        entity.splatWorld.start()
+        entity.body ??= entity.splatWorld.body
       }
     }
 
@@ -598,11 +640,39 @@ export class SceneWorld {
       object.add(entity.terrain.object)
       this.terrainEntities.add(entity)
     }
+    const splat = (c as { splat?: unknown }).splat ? normalizeSplat((c as { splat?: unknown }).splat) : null
+    const splatAssets = this.services.splats ?? (this.services.url ? collisionAssetsFor(this.services.url) : null)
+    if (splat && splatAssets) {
+      const warn = (message: string) => this.services.warn(message, { entityId: entity.id, entityName: entity.name })
+      entity.splatWorld = new SplatWorld(entity, splat, { physics: this.services.physics, assets: splatAssets, warn })
+    }
+    if (c.tilemap && this.services.tilemaps) {
+      entity.tilemap = new TilemapImpl(entity, c.tilemap, {
+        assets: this.services.tilemaps,
+        physics: this.services.physics,
+        spawn: (spec, parent) => this.spawn(spec, { parent }),
+        destroy: (e) => this.destroyEntity(e as EntityImpl),
+        read: async (path) => {
+          try {
+            const r = await fetch(this.services.url?.(path) ?? path, { cache: 'no-store' })
+            return r.ok ? new Uint8Array(await r.arrayBuffer()) : null
+          } catch {
+            return null
+          }
+        },
+        warn: (message) => this.services.warn(message, { entityId: entity.id, entityName: entity.name }),
+      })
+      object.add(entity.tilemap.object)
+      this.tilemapEntities.add(entity)
+    }
     if (c.effect && this.services.effects) {
       entity.effect = new EffectImpl(object, c.effect, this.services.effects, () => entity.model)
       this.effectEntities.add(entity)
     }
     if ((c as { sound?: unknown }).sound && this.services.sound) entity.soundPlayer = this.services.sound.entitySound(entity)
+    if ((c as { splat?: unknown }).splat && this.services.splatRender) {
+      entity.splat = new SplatImpl(this.services.splatRender, object, (c as { splat?: unknown }).splat, entity.id, () => this.services.game.time.elapsed, (message) => this.services.warn(message, { entityId: entity.id, entityName: entity.name }))
+    }
     if (c.camera) {
       entity.camera = createCamera(c.camera)
       entity.camera.userData.entityId = entity.id
@@ -753,11 +823,18 @@ export class SceneWorld {
   /** Terrains pick their level of detail and scattered things for the camera; `time` (seconds) animates wind and water. */
   prepareTerrains(camera: PerspectiveCamera | OrthographicCamera, renderer: WebGLRenderer | null, time: number): void {
     for (const entity of this.terrainEntities) if (entity.active) entity.terrain!.prepare(camera, renderer, time)
+    // Splats: light for meshes inside them and their contact shadows (runtime/splats/lighting.ts).
+    updatePlaySplatLighting(this, camera, time)
   }
 
   /** A project file changed: terrains reload layer materials, images and models made from it. */
   terrainFileChanged(path: string): void {
     for (const entity of this.terrainEntities) entity.terrain!.view.reloadFile(path)
+  }
+
+  /** A project file changed: splats whose collision it is reload it (a rebuild while playing reaches the game). */
+  splatFileChanged(path: string): void {
+    for (const entity of this.entities.values()) entity.splatWorld?.fileChanged(path)
   }
 
   /** Rebuilds terrain colliders after terrain tiles reloaded. */
@@ -784,6 +861,22 @@ export class SceneWorld {
     if (!effects) return 0
     if (dt > 0) effects.host.step(dt)
     return dt
+  }
+
+  /** Tilemaps build the chunks in view, step animated tiles and catch their colliders up. */
+  prepareTilemaps(camera: PerspectiveCamera | OrthographicCamera | null, time: number): void {
+    for (const entity of this.tilemapEntities) if (entity.active) entity.tilemap!.prepare(camera, time)
+  }
+
+  /** Colliders of changed tilemap chunks (before a physics step). */
+  flushTilemapPhysics(): void {
+    for (const entity of this.tilemapEntities) if (entity.active) entity.tilemap!.flushPhysics()
+  }
+
+  /** The first tilemap of the scene (game.tilemap). */
+  firstTilemap(): TilemapImpl | null {
+    for (const entity of this.tilemapEntities) if (entity.active) return entity.tilemap
+    return null
   }
 
   /** The first terrain of the scene (game.terrain). */
@@ -978,6 +1071,10 @@ export class SceneWorld {
       entity.effect.dispose()
       this.effectEntities.delete(entity)
     }
+    if (entity.splat) {
+      entity.splat.dispose()
+      entity.splat = null
+    }
     if (entity.soundPlayer) {
       this.services.sound?.entityGone(entity.soundPlayer)
       entity.soundPlayer = null
@@ -985,6 +1082,14 @@ export class SceneWorld {
     if (entity.terrain) {
       entity.terrain.dispose()
       this.terrainEntities.delete(entity)
+    }
+    if (entity.tilemap) {
+      entity.tilemap.dispose()
+      this.tilemapEntities.delete(entity)
+    }
+    if (entity.splatWorld) {
+      entity.splatWorld.dispose()
+      entity.splatWorld = null
     }
     entity.light?.dispose()
     this.services.surfaces?.remove(entity.id)
@@ -1058,7 +1163,12 @@ export class SceneWorld {
   snapshot(scene: string, time: number, frame: number, paused: boolean): GameSnapshot {
     const entities: SnapshotEntity[] = []
     let count = 0
-    for (const entity of this.entities.values()) {
+    // Within the limit, what a play test watches comes first: characters and the player, then objects
+    // with behaviors or moving bodies, then scenery (a dressed map has hundreds of props).
+    const rank = (e: { instances: { name: string }[]; body?: { kind: string } | null; hasTag?: (t: string) => boolean }) =>
+      e.instances.some((i) => /Character$|^Enemy$|Patroller|Wanderer/.test(i.name)) || e.hasTag?.('player') ? 0 : e.instances.length || (e.body && e.body.kind !== 'static') ? 1 : 2
+    const ordered = this.entities.size > SNAPSHOT_ENTITY_LIMIT ? [...this.entities.values()].sort((a, b) => rank(a as never) - rank(b as never)) : this.entities.values()
+    for (const entity of ordered) {
       count++
       if (entities.length >= SNAPSHOT_ENTITY_LIMIT) continue
       entity.object3D.updateWorldMatrix(true, false)

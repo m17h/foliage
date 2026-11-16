@@ -4,6 +4,7 @@
  * or scene settings when nothing is selected. Every section subscribes to its own slice of the selected
  * entities, so scrubbing one value re-renders only that section.
  */
+import { Fragment } from 'react'
 import { FolderOpen, SlidersHorizontal } from 'lucide-react'
 import { BEHAVIORS_KEY, BUILTIN_COMPONENT_KEYS } from '@shared/scene'
 import type { BuiltinComponentKey, SceneDoc } from '@shared/scene'
@@ -21,9 +22,12 @@ import { SceneSettings } from './SceneSettings'
 import { TransformSection } from './TransformSection'
 import { TagsSection } from './TagsSection'
 import { TerrainSection } from '@/terrain/TerrainSection'
+import { TilemapSection } from '@/tilemap/TilemapSection'
 import { EffectSection } from '@/effects/EffectSection'
 import { SoundSection } from '@/sound/SoundSection'
 import { DecalSection } from '@/surfaces/DecalSection'
+import { SplatSection } from '@/splats/SplatSection'
+import { SplatWorldSection } from '@/splats/world/SplatWorldSection'
 import { ObjectLayerField, SpriteLayeringSection } from '@/layers2d/inspector'
 import { FieldScope } from '@/components/ui'
 import { CopyBar, CopyFieldMarks, useCopyKind } from '@/world/ui/CopyMarks'
@@ -138,9 +142,17 @@ export function InspectorPanel() {
             <SoundSection key={key} ids={selection} />
           ) : key === 'terrain' ? (
             <TerrainSection key={key} id={selection[selection.length - 1]!} />
+          ) : key === 'tilemap' ? (
+            <TilemapSection key={key} id={selection[selection.length - 1]!} />
           ) : key === 'decal' ? (
             <DecalSection key={key} ids={selection} />
-          ) : key === 'tags' || key === 'surface' || WORLD_COMPONENT_KEYS.has(key) ? null : (
+          ) : key === 'splat' ? (
+            <Fragment key={key}>
+              <SplatSection ids={selection} />
+              {/* Walking on it, collision, light for objects, shaping (splats/world). */}
+              <SplatWorldSection ids={selection} />
+            </Fragment>
+          ) : key === 'tags' || key === 'surface' || key === 'links' || WORLD_COMPONENT_KEYS.has(key) ? null : (
             <CustomSection key={key} componentKey={key} ids={selection} />
           ),
         )}

@@ -27,6 +27,7 @@ import { BoundCheckbox, BoundColor, BoundNumber, BoundSelect, useBoundGesture } 
 import { commitEntities, describeEntities, useEntitySlice } from './edit'
 import { ComponentSectionShell, RANGES, SectionNote, changed, labelFor, resetComponent, setField } from './section-kit'
 import { GroundFields, ModelMaterials } from '@/surfaces/SurfaceFields'
+import { HeroLook, HeroMore, isHeroModel } from './HeroFields'
 
 const R = RANGES.model
 const NONE = '\u0000none'
@@ -220,6 +221,8 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
   const files = pick('file')
   const file = primary?.file ?? ''
   const sameFile = files.every((f) => f === file)
+  // The built-in hero (every selected object shows it, whatever its colors).
+  const hero = files.length > 0 && files.every(isHeroModel)
   const { asset, state, version } = useModelAsset(sameFile && file ? file : null)
   const template = asset?.data ?? null
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -332,7 +335,7 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
               >
                 {file && sameFile ? <ModelThumb path={file} box={20} className="bg-raised" /> : <span className="size-5 shrink-0" />}
                 <span className={cn('min-w-0 flex-1 truncate', !sameFile || !file ? 'text-fg-subtle' : 'text-fg')}>
-                  {!sameFile ? 'Mixed' : file ? basename(file) : 'Choose a model…'}
+                  {!sameFile ? (hero ? 'Built-in hero' : 'Mixed') : file ? (hero ? 'Built-in hero' : basename(file)) : 'Choose a model…'}
                 </span>
                 <ChevronDown size={14} strokeWidth={1.75} aria-hidden className="shrink-0 text-fg-subtle" />
               </button>
@@ -345,6 +348,7 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
         </Field>
       </div>
       {!sameFile ? <SectionNote>These objects show different models. Animations are set per model.</SectionNote> : null}
+      {hero ? <HeroLook ids={ids} files={files} label={label} onUseOwn={() => setPickerOpen(true)} /> : null}
       {sameFile && template && asset?.info ? <SectionNote>{gltfSummary(asset.info)}</SectionNote> : null}
       {sameFile && state === 'error' && asset?.error ? <SectionNote tone="warning">{asset.error}</SectionNote> : null}
       {sameFile && template && asset?.info?.notes.length ? <SectionNote>Note: {asset.info.notes.join('; ')}.</SectionNote> : null}
@@ -366,6 +370,7 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
       </Field>
       {sameFile && template?.skinned ? <AnimatorArea ids={ids} model={file} template={template} version={version} /> : null}
       <More id="inspector.model" changed={changed('model', comps, ['anchor', 'color', 'speed', 'loop', 'autoplay', 'inPlace'])}>
+      {hero ? <HeroMore ids={ids} files={files} label={label} /> : null}
       {/* Materials by part and sitting in the ground (surfaces/SurfaceFields). */}
       {ids.length === 1 ? <ModelMaterials id={ids[0]!} /> : null}
       <GroundFields ids={ids} />

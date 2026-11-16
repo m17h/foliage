@@ -204,6 +204,12 @@ export class OutlinePass {
   private readonly quadCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
   private readonly clearColor = new Color()
 
+  /**
+   * Things drawn by their own code that a material override cannot draw (Gaussian splats): called
+   * after each mask pass with the channel's colour and whether that pass is depth tested.
+   */
+  extraMasks: ((renderer: WebGLRenderer, camera: Camera, channel: 'select' | 'hover', color: [number, number, number, number], depthTest: boolean) => void) | null = null
+
   /** Outline widths in CSS pixels. */
   selectWidth = 2
   gapWidth = 1
@@ -293,12 +299,16 @@ export class OutlinePass {
     renderer.render(scene, camera)
     scene.overrideMaterial = this.selectAll
     renderer.render(scene, camera)
+    this.extraMasks?.(renderer, camera, 'select', [1, 0, 0, 0], true)
+    this.extraMasks?.(renderer, camera, 'select', [0, 1, 0, 0], false)
 
     camera.layers.set(LAYER_HOVER)
     scene.overrideMaterial = this.hoverVisible
     renderer.render(scene, camera)
     scene.overrideMaterial = this.hoverAll
     renderer.render(scene, camera)
+    this.extraMasks?.(renderer, camera, 'hover', [0, 0, 1, 0], true)
+    this.extraMasks?.(renderer, camera, 'hover', [0, 0, 0, 1], false)
 
     scene.overrideMaterial = prevOverride
     camera.layers.mask = prevMask

@@ -19,6 +19,7 @@
     "@dimforge/rapier3d-compat": "^0.21.0",
     "chokidar": "^6.0.0",
     "esbuild": "^0.28.2",
+    "fzstd": "^0.1.1",
     "three": "^0.187.0",
     "zod": "^4.6.7"
   },

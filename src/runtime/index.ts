@@ -11,6 +11,10 @@
 export { defineBehavior, defineGame } from './behaviors'
 // The engine's 2D characters' movement and animation helpers (builtin/PlatformerCharacter, TopDownCharacter...).
 export * from './character2d'
+// The gameplay kit: health, damage, teams, fighting, the enemy brain, path finding, inventory, links, HUD (builtin/Health, Enemy, Pickup...).
+export * from './gameplay'
+// Splat worlds: rays, ground and light of the scene's Gaussian splats (runtime/splats).
+export { splatRaycast, splatGround, splatLightAt } from './splats'
 export type {
   ActionKind,
   AnimationBlendOptions,
@@ -62,7 +66,9 @@ export type {
   Time,
 } from './api'
 export type { Terrain, TerrainHit, TerrainObject } from './terrain/api'
+export type { Tilemap, TileInfo, MapPlace, FindSpotOptions as TilemapSpotOptions, PathOptions as TilemapPathOptions } from './tilemap/api'
 export type { EffectPlayer, Effects, SpawnedEffect, SpawnEffectOptions, WindSettings } from './effects/api'
+export type { SplatPlayer } from './render/splats/api'
 export type { AmbienceChoice, FootstepOptions, Music, MusicOptions, PlaySoundOptions, SoundGroup, SoundInstance, SoundPlace, SoundPlayer, Sounds, Surface } from './sound/api'
 export type { BehaviorInfo, ParamSpec } from '@shared/behavior'
 export type { SkyControl } from './sky-control'

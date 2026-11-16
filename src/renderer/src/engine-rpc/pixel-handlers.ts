@@ -76,7 +76,12 @@ export async function openDoc(ref: string): Promise<{ path: string; doc: PixelDo
     return { path, doc: await openPixelDoc(path) }
   } catch (err) {
     const known = pixelStore.getState().paths
-    throw new Error(`${err instanceof Error ? err.message : String(err)}${known.length ? ` Documents: ${known.slice(0, 20).join(', ')}.` : ' Create one with pixel_create.'}`)
+    const message = err instanceof Error ? err.message : String(err)
+    // A document that exists but does not read was almost always edited by hand: say which tool does it.
+    const handEdited = !/not (exist|found)|ENOENT|no such/i.test(message)
+      ? ' Pixel documents are written only by the pixel tools (cels are compressed): do not edit .pixel.json by hand or with scripts. A blank document of any size: pixel_create {path, width, height, palette: "<other doc>" to share colors, layers: [...]}; layers, frames, size: pixel_edit; drawing: pixel_draw or pixel_script.'
+      : ''
+    throw new Error(`${message}${handEdited}${known.length ? ` Documents: ${known.slice(0, 20).join(', ')}.` : ' Create one with pixel_create.'}`)
   }
 }
 

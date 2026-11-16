@@ -1,6 +1,6 @@
 /** Setup and onboarding states: checking, not installed, not signed in, and an empty conversation. */
 import type { ReactNode } from 'react'
-import { ArrowUpRight, CircleAlert, ExternalLink, RefreshCw } from 'lucide-react'
+import { CircleAlert, ExternalLink, RefreshCw } from 'lucide-react'
 import type { AgentProviderStatus } from '@shared/agent'
 import type { SceneMode } from '@shared/scene'
 import { isEmptyWorld } from '@shared/scene-ops'
@@ -10,6 +10,8 @@ import { useSceneStore } from '@/store/scene'
 import { CopyButton } from './CopyButton'
 import { ProviderGlyph } from './ProviderGlyph'
 import { focusComposer, useAgentUi } from './lib/ui-store'
+// Suggestions that fit the project and the selection (learn/suggest.ts).
+import { SuggestionButton, useSuggestions } from '@/learn/AgentWhere'
 
 const SETUP_GUIDE_URL = 'https://code.claude.com/docs/en/setup'
 
@@ -165,7 +167,8 @@ const FIRST_STEPS: Record<SceneMode, string[]> = {
 export function EmptyConversation({ threadId }: { threadId: string }) {
   const setDraft = useAgentUi((s) => s.setDraft)
   const firstSteps = useSceneStore((s) => (isEmptyWorld(s.doc) ? FIRST_STEPS[s.doc!.mode] : null))
-  const examples = firstSteps ?? EXAMPLES
+  const fitted = useSuggestions()
+  const examples = fitted.length ? fitted : (firstSteps ?? EXAMPLES)
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="flex min-h-full flex-col justify-end gap-5 px-4 pt-8 pb-4">
@@ -175,29 +178,21 @@ export function EmptyConversation({ threadId }: { threadId: string }) {
             <h2 className="text-md font-semibold text-fg">What should we build?</h2>
             <p className="text-sm text-fg-muted">
               Describe a change and Claude Code makes it in this project. Watch the scene update in the viewport as it
-              works.
+              works; everything it makes stays yours to change by hand.
             </p>
           </div>
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-2xs font-medium text-fg-subtle select-none">Try</span>
           {examples.map((example) => (
-            <button
+            <SuggestionButton
               key={example}
-              type="button"
-              onClick={() => {
-                setDraft(threadId, example)
+              text={example}
+              onPick={(text) => {
+                setDraft(threadId, text)
                 focusComposer()
               }}
-              className="group/ex flex min-h-8 items-center gap-2 rounded-md border border-line bg-raised px-2.5 py-1.5 text-left text-sm text-fg-muted transition-colors duration-100 ease-out hover:border-line-strong hover:bg-hover hover:text-fg"
-            >
-              <span className="min-w-0 flex-1">{example}</span>
-              <Icon
-                icon={ArrowUpRight}
-                size={13}
-                className="shrink-0 text-fg-faint opacity-0 transition-opacity duration-100 group-hover/ex:opacity-100"
-              />
-            </button>
+            />
           ))}
         </div>
       </div>

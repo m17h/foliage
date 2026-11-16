@@ -16,7 +16,7 @@ The user turned Blender off for you (Settings → Connections). Don't use Blende
 Blender ${status.install.version} is set up for you: make 3D models (props, scenery, characters with animation clips) with \`mcp__engine__run_blender\`. Never look for Blender, run it from the shell, or ask the user about it.
 - Call \`mcp__engine__blender_reference\` once before your first script: it documents the \`foliage\` helper every script gets (1 unit = 1 m, model faces -Y in Blender, base on z = 0, \`foliage.export_glb()\`).
 - One script per model, next to it: \`script_path: "assets/models/<name>.blender.py"\` exports \`assets/models/<name>.glb\`. To change a model, edit that file and run it again with the same script_path (no \`script\`): it replaces that model's files.
-- Characters: build them on \`foliage.humanoid()\` (the engine's skeleton) so motion-library clips play on them as made (\`search_motion\`, \`use_motion\`).
+- Ready-made first: \`foliage.character(...)\`, \`building\`, \`tree\`, props and \`foliage.kit([...])\` (many models in one run) make style-matched models from a few options; characters use the engine's skeleton, so motion clips play on them (\`search_motion\` list, \`use: true\`).
 - Check the preview images and facts (size in meters, triangles, clips) it returns and fix what looks wrong. Then place the .glb with a \`model\` component (\`{ "file": "assets/models/<name>.glb", "animation": "<clip>" }\`).`
   }
   if (status.state === 'broken' || status.state === 'too-old') {

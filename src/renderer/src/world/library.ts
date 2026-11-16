@@ -11,7 +11,7 @@ import { create } from 'zustand'
 import type { SceneDoc } from '@shared/scene'
 import { copyOfEntity, isObjectPath, normalizeObjectPath, parseObject, type ObjectDoc } from '@shared/objects/format'
 import { LinkContext, linkedFiles, rebase, type LinkProblem, type ObjectSource } from '@shared/objects/link'
-import { KIT_PREFIX, kitDoc } from '@shared/objects/kit'
+import { isKitPath, kitDoc } from '@shared/objects/kit'
 import type { FileNode } from '@shared/project'
 import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
@@ -39,7 +39,7 @@ function sourceFor(docs: Record<string, ObjectDoc>): ObjectSource {
   for (const [path, doc] of Object.entries(docs)) if (doc.id && !byId.has(doc.id)) byId.set(doc.id, path)
   return {
     resolve(link) {
-      if (link.file.startsWith(KIT_PREFIX)) {
+      if (isKitPath(link.file)) {
         const doc = kitDoc(link.file)
         return doc ? { path: link.file, doc } : null
       }
@@ -134,7 +134,7 @@ export async function ensureObjects(paths: readonly string[]): Promise<void> {
   const docs = { ...objectLibrary.getState().docs }
   const errors = { ...objectLibrary.getState().errors }
   const changed: string[] = []
-  let queue = [...new Set(paths.filter((p) => !p.startsWith(KIT_PREFIX)).map(normalizeObjectPath))].filter((p) => !docs[p] && !errors[p])
+  let queue = [...new Set(paths.filter((p) => !isKitPath(p)).map(normalizeObjectPath))].filter((p) => !docs[p] && !errors[p])
   for (let round = 0; round < 12 && queue.length; round++) {
     const results = await Promise.all(queue.map(async (path) => [path, await readObject(path)] as const))
     if (session !== generation) return
@@ -146,7 +146,7 @@ export async function ensureObjects(paths: readonly string[]): Promise<void> {
         delete errors[path]
         for (const file of linkedFiles(result.doc.entities)) {
           const nested = normalizeObjectPath(file)
-          if (!file.startsWith(KIT_PREFIX) && !docs[nested] && !errors[nested] && !queue.includes(nested)) next.push(nested)
+          if (!isKitPath(file) && !docs[nested] && !errors[nested] && !queue.includes(nested)) next.push(nested)
         }
       } else {
         errors[path] = result.error

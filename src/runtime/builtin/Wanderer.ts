@@ -15,6 +15,7 @@ import { defineBehavior, type Entity } from 'engine'
 export default defineBehavior({
   name: 'Wanderer',
   description: 'Walks around on its own; can chase and attack the player when it comes near.',
+  category: 'Enemies',
   needs: { body: { kind: 'kinematic' }, collider: {} },
   params: {
     mode: { type: 'select', default: 'wander', options: [{ value: 'wander', label: 'Wander' }, { value: 'chase', label: 'Wander and chase' }, { value: 'guard', label: 'Stand and chase' }], label: 'Does', description: 'What it does on its own.' },

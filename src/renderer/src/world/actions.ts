@@ -10,6 +10,7 @@ import { addEntity, descendantsOf, findEntity, generateEntityId, removeEntities,
 import { COPY_KEY, OBJECTS_DIR, copyOfEntity, generateObjectId, isObjectPath, objectNameFromPath, objectRoot, parseObject, serializeObject, slugify, type ObjectDoc } from '@shared/objects/format'
 import { changeKey, ownersOf, partId, readSetting, splitChangeKey, writeSetting, type Template } from '@shared/objects/link'
 import { isKitPath, kitDoc, kitProjectPath } from '@shared/objects/kit'
+import { isKit2dPath } from '@shared/kit2d/catalog'
 import { isModelPath } from '@shared/scene'
 import { modelNameFromPath } from '@runtime/render/models'
 import { toast } from '@/components/ui'
@@ -121,6 +122,7 @@ async function writeText(path: string, text: string): Promise<boolean> {
 export async function materializeObject(path: string): Promise<string | null> {
   if (!isKitPath(path)) return path
   const doc = kitDoc(path)
+  if (!doc && isKit2dPath(path)) throw new Error(`"${path}" is not in the 2D kit. Use "2D kit/<id>" or "2D kit/<look>/<view>/<id>.object.json" with an id from engine_reference("kit2d").`)
   if (!doc) return null
   const existing = Object.entries(objectLibrary.getState().docs).find(([, d]) => d.id === doc.id)
   if (existing) return existing[0]

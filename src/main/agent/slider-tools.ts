@@ -13,7 +13,7 @@ export function sliderTools(invoke: EngineInvoker) {
   return [
     compactTool(
       'sliders',
-      'The project\'s sliders: controls the user drags to tune the game, in the editor and while playing (fields, targets, examples: engine_reference("sliders")). make: add or replace by id; values: move them like the user, {id: value}; remove: ids (putBack: what they drove goes back). Returns each slider with what every target drives now, or why it matches nothing. No input: list.',
+      'The project\'s sliders: controls the user drags to tune the game, in the editor and while playing (fields, targets, examples: engine_reference("sliders")). make: add or replace by id; values: move them like the user, {id: value}; remove: ids (putBack: what they drove goes back). Returns each slider with what every target drives now, or why it matches nothing. No input: list. Locked targets refuse.',
       slidersRpcSchemas['sliders.edit'].shape,
       { loose: { make: 'Sliders {id, label, min, max, targets: [{on, field, map}]...}' }, topic: 'sliders' },
       async (p) => {

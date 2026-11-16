@@ -3,9 +3,13 @@
  * `splat-walk` guided flow's opener are registered by `splats/make` when the
  * editor starts (previews.ts, SplatDialogs.tsx).
  */
-import { registerHowTos, type HowTo } from '../howto'
+import { howTosChanged, registerHowTos, type HowTo } from '../howto'
+import { onSplatsEnabled, splatsEnabled } from '@/lib/app-settings'
 
-export const SPLAT_HOWTOS: HowTo[] = [
+/** Splats are experimental: shown only while Settings › Experimental › Gaussian splats is on. */
+const hidden = () => !splatsEnabled()
+
+export const SPLAT_HOWTOS: HowTo[] = ([
   {
     id: 'world.splat-walk',
     group: 'world',
@@ -76,6 +80,7 @@ export const SPLAT_HOWTOS: HowTo[] = [
     preview: { kind: 'drawn', id: 'splat-prompt' },
     since: '2026-11-15',
   },
-]
+] satisfies HowTo[]).map((entry) => ({ ...entry, hidden }))
 
 registerHowTos(SPLAT_HOWTOS)
+onSplatsEnabled(() => howTosChanged())

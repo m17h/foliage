@@ -28,6 +28,9 @@ import { fakeSpawn } from './fake/fake-tools'
 import { createFakeMarble } from './fake/marble-fake'
 import { marbleGenerator, type Fetch } from './worlds/marble'
 import { splatVerdict, WORLDLABS_GUIDE } from './consent'
+import { appSettings } from '../app-settings'
+import { SPLAT_PLAYBOOK } from '../../shared/agent-core'
+import type { AgentConnectionsTurn } from '../connections/agent-types'
 import type { TrainerFlags } from './trainers/types'
 
 const dev = () => DEV_SEAMS && !app.isPackaged
@@ -100,9 +103,22 @@ export function worldLabsAdapter(readKey: () => Promise<string | null>): Connect
         : { state: r.rejected ? 'rejected' : 'offline', at: Date.now(), message: r.message, balance: null }
     },
     async turn(_token, mode, options) {
+      // Splats switched off in Settings: the AI has no splat tools, so nothing to say about World Labs.
+      if (!appSettings().experimentalSplats) return { servers: {}, guide: '', tools: [], verdict: () => null }
       return { servers: {}, guide: WORLDLABS_GUIDE, tools: [], verdict: (name, input) => splatVerdict(name, input, mode, options) }
     },
   }
+}
+
+/**
+ * Splats are experimental (Settings › Experimental): while they are on, each
+ * turn's instructions get the splat playbook (the tools come with the engine
+ * server, engine-tools.ts). Added to what connections give the turn.
+ */
+export function withSplatGuide(turn: AgentConnectionsTurn | null): AgentConnectionsTurn | null {
+  if (!appSettings().experimentalSplats) return turn
+  if (!turn) return { servers: {}, guide: SPLAT_PLAYBOOK, tools: [], verdict: () => null }
+  return { ...turn, guide: [SPLAT_PLAYBOOK, turn.guide].filter(Boolean).join('\n\n') }
 }
 
 // ------------------------------------------------------------------ jobs

@@ -104,6 +104,7 @@ export const rigEditInput = z.strictObject({
 })
 
 export const rigToolSchemas = {
+  /** rig.describe (the AI reaches it as view_character with facts: true). */
   describe_character: { character: characterPath },
   create_character: {
     path: characterPath,

@@ -418,8 +418,9 @@ function AddMenu() {
 
 function HistoryButtons() {
   // Scene edits and terrain strokes share one history (see terrain/store worldUndoTarget).
-  useSceneStore((s) => s.past.length * 10007 + s.future.length)
-  useTerrainStore((s) => s.past.length * 10007 + s.future.length)
+  // Stamps, not lengths: a full history keeps its length when a step is added.
+  useSceneStore((s) => `${s.past.at(-1)?.stamp ?? 0}:${s.future.at(-1)?.stamp ?? 0}`)
+  useTerrainStore((s) => `${s.past.at(-1)?.stamp ?? 0}:${s.future.at(-1)?.stamp ?? 0}`)
   useSlidersStore((s) => s.historyVersion)
   const history = worldUndoTarget()
   const { canUndo, canRedo, undoLabel, redoLabel } = history

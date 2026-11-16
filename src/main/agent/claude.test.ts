@@ -209,3 +209,55 @@ describe('Claude provider lifecycle (no Electron or live model requests)', () =>
     }
   }, 15000)
 })
+
+describe('restore points and the file check after commands', () => {
+  it('saves a restore point before the turn works on the project, and says when that fails without stopping it', async () => {
+    const order: string[] = []
+    const events: AgentEvent[] = []
+    const create = vi.fn(async () => { order.push('checkpoint'); return 'cp-1' })
+    const provider = new ClaudeProvider({ emit: (e) => events.push(e), invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => cwd, checkpoints: { create } })
+    setQuery()
+    const impl = mock.query.getMockImplementation()!
+    mock.query.mockImplementation((args) => { order.push('query'); return impl(args) })
+    await provider.send(request)
+    await tick()
+    expect(create).toHaveBeenCalledWith(cwd)
+    expect(order).toEqual(['checkpoint', 'query'])
+    expect(events.map((e) => e.type)).toEqual(['turn-started', 'checkpoint', 'session', 'turn-finished'])
+    expect(events[1]).toMatchObject({ type: 'checkpoint', checkpointId: 'cp-1', error: null })
+
+    create.mockRejectedValueOnce(new Error('The disk is full.'))
+    events.length = 0
+    await provider.send(request)
+    await tick()
+    expect(events[1]).toMatchObject({ type: 'checkpoint', checkpointId: null, error: 'The disk is full.' })
+    expect(events.at(-1)).toMatchObject({ type: 'turn-finished', outcome: 'completed' })
+    await provider.shutdown()
+  })
+
+  it('checks the project files a shell command changed, like a file Claude writes', async () => {
+    const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { SHELL_START_TOOLS, SHELL_TOOLS } = await import('./shell-file-check')
+    const dir = await mkdtemp(join(tmpdir(), 'foliage-claude-shell-'))
+    try {
+      await mkdir(join(dir, 'scenes'))
+      const provider = new ClaudeProvider({ emit: () => undefined, invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => dir })
+      const q = setQuery()
+      await provider.send(request)
+      await tick()
+      const hooks = q.options().hooks!
+      const pre = hooks.PreToolUse?.find((m) => m.matcher === SHELL_START_TOOLS.source)?.hooks[0]
+      const post = hooks.PostToolUse?.find((m) => m.matcher === SHELL_TOOLS.source)?.hooks[0]
+      expect(pre && post).toBeTruthy()
+      const opts = { signal: new AbortController().signal }
+      const base = { tool_use_id: 'b1', session_id: 's', transcript_path: '', cwd: dir, tool_name: 'Bash', tool_input: { command: 'node rewrite.js' } } as const
+      await pre!({ ...base, hook_event_name: 'PreToolUse' }, 'b1', opts)
+      await writeFile(join(dir, 'scenes', 'level.scene.json'), '{ "entities": [ }')
+      const answer = await post!({ ...base, hook_event_name: 'PostToolUse', tool_response: '' }, 'b1', opts)
+      expect(answer).toMatchObject({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: expect.stringContaining('scenes/level.scene.json') } })
+      await provider.shutdown()
+    } finally { await rm(dir, { recursive: true, force: true }) }
+  })
+})

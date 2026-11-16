@@ -12,6 +12,7 @@ import { surfaceToolLabels } from './surface-tools'
 import { splatToolLabels } from './splat-tools'
 import { sliderToolLabels } from './slider-tools'
 import { editorToolLabels } from './editor-tools'
+import { exportToolLabels } from './export-tools'
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent, AgentSendRequest, AgentToolKind, AgentUsage } from '../../shared/agent'
 import { connectionToolTitle } from '../connections/titles'
@@ -31,6 +32,13 @@ export function insideProject(path: string, cwd: string): boolean {
 function displayPath(path: string, cwd: string): string {
   return (insideProject(path, cwd) ? relative(cwd, resolve(cwd, path)) || '.' : path).replaceAll('\\', '/')
 }
+/** What a play_game call does, in the words the old separate tools used. */
+function playLabel(p: Record<string, unknown>): string {
+  if (p.mode === 'stop') return 'Stop game'
+  if (p.mode === 'running') return p.input ? 'Send game input' : p.capture && !p.stop ? 'Capture game' : p.stop ? 'Stop game' : 'Get game state'
+  return p.input ? 'Play and test game' : 'Play game'
+}
+
 export function toolLabel(name: string, input: unknown, cwd: string): { kind: AgentToolKind; title: string } {
   const p = object(input)
   const file = displayPath(str(p.file_path ?? p.notebook_path ?? p.path), cwd)
@@ -47,11 +55,10 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
   else if (name.startsWith('mcp__engine__')) {
     kind = 'engine'
     const action = name.slice('mcp__engine__'.length)
-    const labels: Record<string, string> = { describe_scene: 'Describe scene', get_entities: 'Get entities', create_entity: `Create entity ${JSON.stringify(p.name ?? p.preset ?? '')}`, update_entity: `Update entity ${JSON.stringify(p.id ?? '')}`, delete_entities: 'Delete entities', set_environment: 'Set environment', select_entities: 'Select entities', capture_viewport: 'Capture viewport',
-      check_game_code: 'Check game code', list_behaviors: 'List behaviors', play_game: 'Play game', stop_game: 'Stop game',
-      get_game_state: 'Get game state', send_game_input: 'Send game input', capture_game: 'Capture game',
-      list_boards: 'List boards', read_board: `Read board ${JSON.stringify(p.board ?? '')}`, create_board: `Create board ${JSON.stringify(p.title ?? '')}`,
-      edit_board: `Edit board ${JSON.stringify(p.board ?? '')}`, set_card_status: `Update cards on ${JSON.stringify(p.board ?? '')}`, show_board: `Show board ${JSON.stringify(p.board ?? '')}`,
+    const labels: Record<string, string> = { describe_scene: Array.isArray(p.ids) ? 'Get entities' : 'Describe scene', create_entity: `Create entity ${JSON.stringify(p.name ?? p.preset ?? '')}`, update_entity: `Update entity ${JSON.stringify(p.id ?? '')}`, delete_entities: 'Delete entities', set_environment: 'Set environment', select_entities: 'Select entities', capture_viewport: 'Capture viewport',
+      check_game_code: p.behaviors ? 'Check game code and list behaviors' : 'Check game code', play_game: playLabel(p),
+      read_board: p.board === undefined ? 'List boards' : `${p.show ? 'Show' : 'Read'} board ${JSON.stringify(p.board)}`, create_board: `Create board ${JSON.stringify(p.title ?? '')}`,
+      edit_board: `Edit board ${JSON.stringify(p.board ?? '')}`, set_card_status: `Update cards on ${JSON.stringify(p.board ?? '')}`,
       ...pixelToolLabels(p),
       ...rigToolLabels(p),
       ...modelToolLabels(p),
@@ -65,6 +72,7 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
       ...splatToolLabels(p),
       ...sliderToolLabels(p),
       ...editorToolLabels(p),
+      ...exportToolLabels(p),
       import_pixellab_art: `Bring in PixelLab art ${JSON.stringify(p.name ?? '')}`,
       run_blender: blenderToolTitle(p), blender_reference: 'Blender · Read the helper reference',
       engine_reference: `Read the reference: ${Array.isArray(p.topics) ? p.topics.map(String).join(', ') : ''}` }

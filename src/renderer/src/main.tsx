@@ -9,7 +9,8 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { startEngineRpc } from './engine-rpc/handler'
 import { bridge } from './lib/bridge'
-import { flushPendingSave, startPersistence } from './store/persistence'
+import { flushPendingSave, onUnsavedEditsReplaced, startPersistence } from './store/persistence'
+import { toast } from './components/ui'
 import { agentStore, startAgentEvents } from './store/agent'
 import { startPlay } from './play'
 import { controlsStore } from './store/controls'
@@ -39,6 +40,12 @@ import { characterStore, useNewCharacterDialog } from './panels/character/charac
 import { useMotionBrowser } from './panels/motion/motion-store'
 
 startPersistence()
+// A change from disk (Claude, a restore, another program) replaced edits that were not saved yet: say so, and how to get them back.
+onUnsavedEditsReplaced(({ undo }) => toast.warning('The scene was changed outside the editor', {
+  description: 'It replaced your latest changes, which were not saved yet. Undo brings your version back.',
+  action: { label: 'Bring mine back', onClick: undo },
+  duration: 12000,
+}))
 startEngineRpc()
 startAgentEvents()
 startPlay()

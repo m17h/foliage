@@ -14,7 +14,7 @@ export const LAYERS_GUIDE = `## 2D layers, light and look
 Rich 2D scenes are made of layers: far and near backgrounds moving at
 different speeds, washes of color and light over the world, glows, shadows
 under things, mist in front, a vignette. All of it is plain scene-file
-fields; check the result with \`capture_viewport\` (and \`capture_game\` while
+fields; check the result with \`capture_viewport\` (and \`play_game\` \`capture\` while
 playing: drift, mist and flicker move only in the game).
 
 **Layers.** A 2D scene's top-level \`"layers"\` lists them back to front.

@@ -38,7 +38,10 @@ import { materialFileText, parseMaterialFile, type MaterialFields } from '@share
 import { parseScene, serializeScene, type SceneDoc } from '@shared/scene'
 import { findBehavior, playStore } from '@/store/play'
 import { sceneStore } from '@/store/scene'
-import { getTerrain, openTerrain, registerWorldHistory, setTerrainDocQuietly, terrainSteps, terrainStore } from '@/terrain/store'
+import { getTerrain, openTerrain, registerWorldHistory, setTerrainDocQuietly, terrainStore } from '@/terrain/store'
+import { newEditStamp, nextHistoryStamp } from '@/store/history-stamp'
+import { isAiEdit } from '@/store/ai-edits'
+import { lockProblems, lockRefusal } from '@shared/scene-locks'
 
 const MAX_HISTORY = 200
 /** Throttles (ms) per kind of target while dragging; the scene is written every frame. */
@@ -53,8 +56,8 @@ export interface SlidersStep {
   /** Removed sliders whose targets go back to their bases when this step is (re)done / undone. */
   putBackForward: string[]
   putBackBackward: string[]
-  sceneSteps: number
-  terrainSteps: number
+  /** When this step last moved (made, undone or redone), on the clock the world's histories share (store/history-stamp.ts). */
+  stamp: number
 }
 
 export interface SlidersState {
@@ -170,6 +173,12 @@ function writeScene(writes: readonly TargetWrite[]): void {
   const doc = applyToScene(state.doc, writes)
   const gestureBase = state.gestureBase ? applyToScene(state.gestureBase, writes) : null
   if (doc !== state.doc || gestureBase !== state.gestureBase) sceneStore.setState({ doc, ...(gestureBase ? { gestureBase } : {}) })
+}
+
+/** Puts the open scene back to `doc` without an undo step (a refused AI slider change). */
+function writeSceneDoc(doc: SceneDoc): void {
+  const state = sceneStore.getState()
+  if (state.doc) sceneStore.setState({ doc })
 }
 
 function writeTerrains(writes: readonly TargetWrite[]): void {
@@ -371,9 +380,9 @@ function bumpHistory(): void {
   slidersStore.setState((s) => ({ historyVersion: s.historyVersion + 1 }))
 }
 
-function pushStep(step: Omit<SlidersStep, 'sceneSteps' | 'terrainSteps'>): void {
+function pushStep(step: Omit<SlidersStep, 'stamp'>): void {
   const state = slidersStore.getState()
-  const full: SlidersStep = { ...step, sceneSteps: sceneStore.getState().past.length, terrainSteps: terrainSteps() }
+  const full: SlidersStep = { ...step, stamp: newEditStamp() }
   slidersStore.setState({ past: [...state.past, full].slice(-MAX_HISTORY), future: [] })
   bumpHistory()
 }
@@ -389,7 +398,18 @@ export function commitSliders(label: string, next: SlidersDoc, options: { putBac
   const checked = validateSliders(next)
   if (!checked.ok) throw new Error(checked.error)
   const before = state.doc
+  const sceneBefore = sceneStore.getState().doc
   const after = transition(before, fillScenes(checked.doc), options.putBack ?? [], { quiet: options.quiet })
+  // The AI's sliders never move what the user locked in the open scene: put everything back and say why.
+  const sceneAfter = sceneStore.getState().doc
+  if (isAiEdit() && sceneBefore && sceneAfter && sceneAfter !== sceneBefore) {
+    const problems = lockProblems(sceneBefore, sceneAfter)
+    if (problems.length) {
+      transition(after, before, options.putBackOnUndo ?? [], { live: true })
+      if (sceneStore.getState().doc !== sceneBefore) writeSceneDoc(sceneBefore)
+      throw new Error(lockRefusal(problems))
+    }
+  }
   setDocQuietly(after)
   pushStep({ label, before, after, putBackForward: options.putBack ?? [], putBackBackward: options.putBackOnUndo ?? [] })
   return after
@@ -402,7 +422,7 @@ function undoStep(): void {
   dragging = null
   const restored = transition(doc, step.before, step.putBackBackward)
   setDocQuietly(restored)
-  slidersStore.setState({ past: past.slice(0, -1), future: [...future, step] })
+  slidersStore.setState({ past: past.slice(0, -1), future: [...future, { ...step, stamp: nextHistoryStamp() }] })
   bumpHistory()
 }
 
@@ -413,7 +433,7 @@ function redoStep(): void {
   dragging = null
   const after = transition(doc, step.after, step.putBackForward)
   setDocQuietly(after)
-  slidersStore.setState({ past: [...past, { ...step, sceneSteps: sceneStore.getState().past.length, terrainSteps: terrainSteps() }], future: future.slice(0, -1) })
+  slidersStore.setState({ past: [...past, { ...step, stamp: nextHistoryStamp() }], future: future.slice(0, -1) })
   bumpHistory()
 }
 

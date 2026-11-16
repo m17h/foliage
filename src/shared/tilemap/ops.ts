@@ -2,17 +2,24 @@
  * Editing a tilemap in bulk: the AI's `tilemap_edit` operations, the
  * starting-map generators and the painter's tools all come down to these.
  * Coordinates are cells (x right, y down from the top-left cell).
+ *
+ * One request must never freeze the editor: coordinates and sizes are bounded
+ * by the schema, and `checkTilemapOps` refuses operations that would visit
+ * more cells than `TILEMAP_OP_LIMITS` (before anything changes).
  */
 import { z } from 'zod'
-import { PLACE_KINDS, PlaceSchema, type Place, type TilemapDoc } from './format'
+import { MAX_TILEMAP_SIZE, PLACE_KINDS, PlaceSchema, type Place, type TilemapDoc } from './format'
 import { EMPTY, TILE_BASE, type TilemapData } from './data'
 import { builtinTerrain, BUILTIN_TERRAINS } from './terrains'
 
-const P = z.tuple([z.number(), z.number()])
-const Rect = z.tuple([z.number().int(), z.number().int(), z.number().int().min(1), z.number().int().min(1)]).describe('[x, y, w, h] cells')
+/** Cells as far as this from the map's corner are allowed (twice the largest map); further makes no sense. */
+const MAX_COORD = MAX_TILEMAP_SIZE * 2
+const Coord = z.number().min(-MAX_COORD).max(MAX_COORD)
+const P = z.tuple([Coord, Coord])
+const Rect = z.tuple([Coord.int(), Coord.int(), z.number().int().min(1).max(MAX_COORD), z.number().int().min(1).max(MAX_COORD)]).describe('[x, y, w, h] cells')
 const Area = {
   rect: Rect.optional(),
-  circle: z.tuple([z.number(), z.number(), z.number().min(0.5)]).optional().describe('[x, y, radius] cells'),
+  circle: z.tuple([Coord, Coord, z.number().min(0.5).max(MAX_COORD)]).optional().describe('[x, y, radius] cells'),
   polygon: z.array(P).min(3).max(200).optional().describe('[[x, y], ...] cells'),
 }
 const Terrain = z.string().min(1).max(500).describe('Terrain id: grass, path, water, stone-wall, cliff, oak... or a tileset terrain')
@@ -225,8 +232,93 @@ export interface OpResult {
   changed: number
 }
 
-/** Applies operations to a map (the description is changed in place: new terrains, places). */
+/**
+ * How much one request may do, in cell visits (a cell looked at on three
+ * layers counts three). Generous for real levels: one operation may cover a
+ * whole layer of the largest map (4096 x 4096).
+ */
+export const TILEMAP_OP_LIMITS = {
+  cellsPerOp: 16_777_216,
+  cellsPerCall: 33_554_432,
+} as const
+
+function areaSize(data: TilemapData, a: AreaSpec): number {
+  try {
+    const r = areaCells(data, a)
+    return Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0)
+  } catch {
+    return 0
+  }
+}
+
+/** Roughly how many cells an operation visits (see `TILEMAP_OP_LIMITS`). */
+export function opCost(doc: TilemapDoc, data: TilemapData, op: TilemapOp): number {
+  const layers = Math.max(1, doc.layers.length)
+  const shape = (a: { polygon?: unknown[] }) => (a.polygon ? Math.max(1, Math.ceil(a.polygon.length / 8)) : 1)
+  switch (op.op) {
+    case 'fill':
+      return areaSize(data, op) * (shape(op) + (op.on ? layers : 0))
+    case 'erase':
+      return areaSize(data, op) * (shape(op) + (op.layer ? 1 : layers))
+    case 'replace':
+      return areaSize(data, { ...op, all: !op.rect && !op.circle && !op.polygon }) * (shape(op) + (op.layer ? 1 : layers))
+    case 'scatter':
+      return areaSize(data, { ...op, all: op.all ?? (!op.rect && !op.circle && !op.polygon) }) * (shape(op) + 1 + (op.on || op.avoid ? layers : 0))
+    case 'path': {
+      let points = 0
+      for (let i = 0; i < op.points.length - 1; i++) {
+        const [ax, ay] = op.points[i]!
+        const [bx, by] = op.points[i + 1]!
+        points += Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 2)) + 1
+      }
+      const reach = ((op.width ?? 2) / 2 + (op.bank ? 1.2 : 0.5)) * 1.3
+      const wet = builtinTerrain(op.terrain)?.water === true
+      const passes = 1 + (op.bank ? 1 : 0) + (wet ? layers + 1 : 0)
+      return points * (2 * reach + 3) ** 2 * passes
+    }
+    case 'room': {
+      const [rx, ry, rw, rh] = op.rect
+      const area = Math.max(0, Math.min(data.width, rx + rw) - Math.max(0, rx)) * Math.max(0, Math.min(data.height, ry + rh) - Math.max(0, ry))
+      return area * (op.floor ? 2 : 1)
+    }
+    case 'stamp':
+      return op.at.length
+    case 'grid': {
+      const width = Math.max(0, ...op.rows.map((r) => r.length))
+      const erases = !op.layer && Object.values(op.legend).some((v) => !v)
+      return width * op.rows.length * (erases ? layers : 1)
+    }
+    default:
+      return 1
+  }
+}
+
+const count = (n: number) => Math.round(n).toLocaleString('en-US')
+
+/** Throws, naming the limit, when operations would do too much at once (call before changing anything). */
+export function checkTilemapOps(doc: TilemapDoc, data: TilemapData, ops: readonly TilemapOp[]): void {
+  let total = 0
+  for (const [i, op] of ops.entries()) {
+    const cost = opCost(doc, data, op)
+    if (cost > TILEMAP_OP_LIMITS.cellsPerOp) {
+      throw new Error(`Operation ${i + 1} (${op.op}) is too big: it would touch about ${count(cost)} cells, and the limit is ${count(TILEMAP_OP_LIMITS.cellsPerOp)} cells per operation. Split it into smaller areas${op.op === 'path' ? ', or make the path shorter or narrower' : ''}.`)
+    }
+    total += cost
+  }
+  if (total > TILEMAP_OP_LIMITS.cellsPerCall) {
+    throw new Error(`These operations are too big together: about ${count(total)} cells, and the limit is ${count(TILEMAP_OP_LIMITS.cellsPerCall)} cells per call. Send them in several calls.`)
+  }
+}
+
+/**
+ * Applies operations to a map (the description is changed in place: new
+ * terrains, places). Refuses oversized operations before changing anything
+ * (`checkTilemapOps`); an operation that fails part-way leaves earlier ones
+ * applied, so callers that need all-or-nothing work on copies (see the
+ * editor's `runTilemapOps`).
+ */
 export function applyOps(doc: TilemapDoc, data: TilemapData, ops: readonly TilemapOp[]): OpResult {
+  checkTilemapOps(doc, data, ops)
   const lines: string[] = []
   let changed = 0
   data.batch(() => {
@@ -312,16 +404,21 @@ export function applyOps(doc: TilemapDoc, data: TilemapData, ops: readonly Tilem
           const wallId = op.wall ?? (doc.view === 'side' ? 'bricks' : 'stone-wall')
           const wall = terrainValue(doc, wallId)
           const wl = layerIndex(doc, op.layer, wallId)
+          // Only the cells on the map are visited (the rest could not change).
+          const xs = Math.max(0, rx)
+          const xe = Math.min(data.width, rx + rw)
+          const ys = Math.max(0, ry)
+          const ye = Math.min(data.height, ry + rh)
           if (op.floor) {
             const floor = terrainValue(doc, op.floor)
             const fl = layerIndex(doc, undefined, op.floor)
-            for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) set(fl, x, y, floor)
+            for (let y = ys; y < ye; y++) for (let x = xs; x < xe; x++) set(fl, x, y, floor)
           }
           const doors = new Set((op.doors ?? []).map(([x, y]) => `${Math.round(x)},${Math.round(y)}`))
           const spec = builtinTerrain(wallId)
           // Walls: the top row is as thick as the wall's face so its front shows; the sides and bottom one cell.
           const top = doc.view === 'top' ? (spec?.height ?? 2) + 1 : 1
-          for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) {
+          for (let y = ys; y < ye; y++) for (let x = xs; x < xe; x++) {
             const edge = x === rx || x === rx + rw - 1 || y < ry + top || y === ry + rh - 1
             if (!edge) {
               set(wl, x, y, EMPTY)
@@ -354,11 +451,29 @@ export function applyOps(doc: TilemapDoc, data: TilemapData, ops: readonly Tilem
             ;[cells[i], cells[j]] = [cells[j]!, cells[i]!]
           }
           const taken: [number, number][] = []
+          // Spacing checks only look at nearby placements (buckets as wide as the spacing).
+          const size = Math.max(1, Math.ceil(spacing))
+          const buckets = new Map<number, [number, number][]>()
+          const bucket = (bx: number, by: number) => by * 65536 + bx
+          const crowded = (x: number, y: number) => {
+            const bx = Math.floor(x / size)
+            const by = Math.floor(y / size)
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+              if (buckets.get(bucket(bx + dx, by + dy))?.some(([tx, ty]) => Math.abs(tx - x) < spacing && Math.abs(ty - y) < spacing)) return true
+            }
+            return false
+          }
           for (const [x, y] of cells) {
             if (taken.length >= want) break
-            if (spacing > 0 && taken.some(([tx, ty]) => Math.abs(tx - x) < spacing && Math.abs(ty - y) < spacing)) continue
+            if (spacing > 0 && crowded(x, y)) continue
             set(layer, x, y, v)
             taken.push([x, y])
+            if (spacing > 0) {
+              const key = bucket(Math.floor(x / size), Math.floor(y / size))
+              const list = buckets.get(key)
+              if (list) list.push([x, y])
+              else buckets.set(key, [[x, y]])
+            }
           }
           lines.push(`scatter ${op.terrain}: ${taken.length} placed`)
           break

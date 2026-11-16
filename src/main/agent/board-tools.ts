@@ -62,11 +62,11 @@ export const boardEditInput = z.strictObject({
 })
 
 export const boardSchemas = {
-  list_boards: {},
   read_board: {
-    board,
-    cards: z.array(z.string().min(1).max(300)).max(500).optional().describe('Only these card ids (with what leads to and from them)'),
+    board: board.optional().describe('Board file path (e.g. "boards/intro.board.json") or its exact title; omit to list the boards'),
+    cards: z.array(z.string().min(1).max(300)).max(500).optional().describe('Only these card ids (with what leads to and from them); with show: the cards to select and bring into view'),
     brief: z.boolean().optional().describe('Titles, statuses and arrows only (for large boards)'),
+    show: z.boolean().optional().describe('Instead of reading: open the board on the user\'s Plan screen, selecting and framing cards'),
   },
   create_board: {
     title: z.string().min(1).max(200).describe('Board title, e.g. "Intro cutscene"; the file name comes from it'),
@@ -84,10 +84,6 @@ export const boardSchemas = {
       links: links.optional(),
       feedback: z.string().max(10_000).optional().describe('Only with status "changes": what still needs to change; empty clears it'),
     })).min(1).max(500),
-  },
-  show_board: {
-    board,
-    cards: z.array(z.string().min(1).max(300)).max(500).optional().describe('Cards to select and bring into view'),
   },
 }
 
@@ -115,17 +111,23 @@ export function renderListing(result: EngineRpcResult<'board.list'>): string {
 
 export function boardTools(invoke: EngineInvoker) {
   return [
-    tool('list_boards', 'List the project\'s plan boards (story, quests, systems...) with card counts by status, and which board the user has open.', boardSchemas.list_boards,
-      (p) => call(invoke, 'board.list', p, renderListing)),
-    tool('read_board', 'Read a plan board as an outline: each card\'s id, [status, kind], title, text, what needs to change, what was built (note, links) and its arrows ("-> id (condition)"), in reading order and grouped by section. Read the relevant board before building what it describes.', boardSchemas.read_board,
-      (p) => call(invoke, 'board.read', p, (r) => (r.warnings.length ? `${r.outline}\n\nRepaired when the file was read: ${r.warnings.join(' ')}` : r.outline))),
+    tool('read_board', 'Read a plan board as an outline: each card\'s id, [status, kind], title, text, what needs to change, what was built (note, links) and its arrows ("-> id (condition)"), in reading order and grouped by section. Read the relevant board before building what it describes. No board: lists the project\'s boards (story, quests, systems...) with card counts by status and which one the user has open. show: open it for the user instead.', boardSchemas.read_board,
+      ({ board: path, cards, brief, show }) => {
+        if (!path) {
+          if (cards || brief || show) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'Give board for cards, brief or show (no board lists the boards).' }] })
+          return call(invoke, 'board.list', {}, renderListing)
+        }
+        if (show) {
+          if (brief) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'show opens the board for the user; brief is for reading it. Give one of them.' }] })
+          return call(invoke, 'board.show', { board: path, cards }, (r) => `Showing ${r.path}${r.selection.length ? ` with ${r.selection.join(', ')} selected` : ''}.`)
+        }
+        return call(invoke, 'board.read', { board: path, cards, brief }, (r) => (r.warnings.length ? `${r.outline}\n\nRepaired when the file was read: ${r.warnings.join(' ')}` : r.outline))
+      }),
     compactTool('create_board', 'Create a plan board (boards/<name>.board.json), optionally with cards, arrows and sections in one go. Cards need no positions. Use it when the user asks to map out a plan; start new cards as status idea.', boardSchemas.create_board, { loose: { edit: 'Cards, arrows and sections to start with, same shape as edit_board edit' }, topic: 'board-edit' },
       (p) => call(invoke, 'board.create', p, (r) => `Created ${r.path}. ${r.summary}${r.added.length ? `\nCard ids: ${r.added.map((a) => a.id).join(', ')}` : ''}`)),
     compactTool('edit_board', 'Change a plan board in one undoable step: add cards (connected with "after"), update or remove cards, add/remove/label arrows, manage sections. Cards are referenced by id or exact title, including cards added earlier in the same call. Fails without changing anything when a reference is wrong. Exact fields: engine_reference("board-edit").', boardSchemas.edit_board, { shallow: ['edit'], topic: 'board-edit' },
       (p) => call(invoke, 'board.edit', p, (r) => `${r.summary}${r.added.length ? `\nNew card ids: ${r.added.map((a) => `${a.id} (${a.title})`).join(', ')}` : ''}`)),
     tool('set_card_status', 'Report progress on board cards: set status (building while you work, built when done) and, when built, note what you made and where with links (scene, entity, behavior, file). The user sees it on the card.', boardSchemas.set_card_status,
       (p) => call(invoke, 'board.setStatus', p, (r) => `${r.summary} (${r.path})`)),
-    tool('show_board', 'Open a board on the Plan screen for the user, selecting and framing the given cards.', boardSchemas.show_board,
-      (p) => call(invoke, 'board.show', p, (r) => `Showing ${r.path}${r.selection.length ? ` with ${r.selection.join(', ')} selected` : ''}.`)),
   ]
 }

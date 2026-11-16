@@ -344,7 +344,7 @@ export class WorldTools {
     const store = sceneStore.getState()
     const doc = store.doc
     if (!doc || this.host.flat()) return
-    const before = store.past.length
+    const before = store.past.at(-1)?.id
     const lean = options.lean ?? placingStore.getState().lean
     let next = doc
     let moved = 0
@@ -375,7 +375,7 @@ export class WorldTools {
     const state = sceneStore.getState()
     if (options.amend) {
       // Only when nothing else happened since the objects were added.
-      if (state.doc === doc && state.past.length === before && !state.gestureBase) sceneStore.setState({ doc: next })
+      if (state.doc === doc && state.past.at(-1)?.id === before && !state.gestureBase) sceneStore.setState({ doc: next })
       return
     }
     state.commit(options.label ?? (moved === 1 ? 'Drop to ground' : `Drop ${moved} objects to ground`), () => next)

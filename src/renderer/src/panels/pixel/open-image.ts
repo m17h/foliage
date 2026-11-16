@@ -2,7 +2,7 @@
  * Opening an ordinary image in the Pixel Studio. An image that a pixel
  * document beside it already exports is edited through that document.
  * Otherwise a document is made from the image through the core's import
- * (the AI's `pixel_import` path):
+ * (the AI's `pixel_create` with a source):
  *
  * - `writeBack` (parts of layered characters, touch-ups, small pixel art):
  *   the document exports to that same image, so the file keeps its name and

@@ -1,16 +1,17 @@
 /**
  * Scene steps that also changed a file (Apply to the original, Save as
  * reusable): undoing the step writes the file back as it was, redoing it
- * writes it again. The step is found by its place in the history and its
- * label, so it survives documents being rebased.
+ * writes it again. The step is found by its identity in the history (`id`,
+ * kept while it is undone, redone and rebased), never by its place: a full
+ * history keeps its length when a step is added.
  */
 import { bridge } from '@/lib/bridge'
 import { sceneStore, type SceneState } from '@/store/scene'
 import { reloadObject } from './library'
 
 interface FileStep {
-  /** `past.length` right after the step was made. */
-  index: number
+  /** The scene history step's `id`. */
+  id: number
   label: string
   path: string
   /** Text before the step; null when the step created the file. */
@@ -35,9 +36,10 @@ export function commitWithFile(label: string, update: (doc: NonNullable<SceneSta
     const next = update(doc)
     return next === doc ? { ...doc } : next
   })
-  const index = sceneStore.getState().past.length
-  steps = steps.filter((s) => s.index < index)
-  steps.push({ index, label, ...file })
+  const id = sceneStore.getState().past.at(-1)?.id
+  if (id === undefined) return
+  steps = steps.filter((s) => s.id !== id)
+  steps.push({ id, label, ...file })
 }
 
 export function startFileUndo(): () => void {
@@ -46,17 +48,23 @@ export function startFileUndo(): () => void {
       steps = []
       return
     }
-    const undone = state.past.length === previous.past.length - 1 && state.future.length === previous.future.length + 1
-    const redone = state.past.length === previous.past.length + 1 && state.future.length === previous.future.length - 1
+    if (state.past === previous.past && state.future === previous.future) return
+    const lastBefore = previous.past.at(-1)
+    const nextNow = state.future.at(-1)
+    const nextBefore = previous.future.at(-1)
+    const lastNow = state.past.at(-1)
+    const undone = !!lastBefore && nextNow?.id === lastBefore.id && nextBefore?.id !== lastBefore.id
+    const redone = !!nextBefore && lastNow?.id === nextBefore.id && lastBefore?.id !== nextBefore.id
     if (undone) {
-      const step = steps.find((s) => s.index === previous.past.length && s.label === state.future[state.future.length - 1]?.label)
+      const step = steps.find((s) => s.id === lastBefore.id)
       if (step) void write(step.path, step.before)
     } else if (redone) {
-      const step = steps.find((s) => s.index === state.past.length && s.label === state.past[state.past.length - 1]?.label)
+      const step = steps.find((s) => s.id === nextBefore.id)
       if (step) void write(step.path, step.after)
     } else if (state.future.length === 0 && previous.future.length > 0) {
-      // A new step replaced what could be redone.
-      steps = steps.filter((s) => s.index <= state.past.length)
+      // A new step replaced what could be redone: forget steps no longer in the history.
+      const kept = new Set(state.past.map((e) => e.id))
+      steps = steps.filter((s) => kept.has(s.id))
     }
   })
 }

@@ -244,7 +244,7 @@ export function addDirections(path: string, animation: string, set: DirectionSet
 /**
  * "Make a layered character from these layers": the document's part layers
  * (`part:<name>` tags) become part images and a `*.rig.json` through the same
- * tools the AI uses (pixel_parts, then create_character with starter
+ * tools the AI uses (pixel_export with parts, then create_character with starter
  * motions), and the character editor opens it.
  */
 export async function makeCharacterFromParts(path: string, untagged: 'skip' | 'body' = 'skip'): Promise<boolean> {

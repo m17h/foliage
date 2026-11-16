@@ -298,7 +298,7 @@ export function slimSchema(value: unknown): unknown {
     if (key === 'additionalProperties' && v === false) continue
     // Tuples: the SDK lists zod tuples in the draft-07 form (`items: [..]`), which is not valid
     // JSON Schema 2020-12. Claude Code drops a tool whose schema fails the 2020-12 meta-schema, so
-    // every tool with a [x, y, z] field (create_entity, send_game_input...) was missing from sessions.
+    // every tool with a [x, y, z] field (create_entity, place_objects...) was missing from sessions.
     if (key === 'items' && Array.isArray(v)) { out.prefixItems = v.map(slimSchema); continue }
     out[key] = key === 'properties' || key === '$defs' || key === 'definitions'
       ? Object.fromEntries(Object.entries(v as Json).map(([k, s]) => [k, slimSchema(s)]))

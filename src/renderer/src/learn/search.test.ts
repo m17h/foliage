@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { allHowTos } from './howto'
 import { concepts, searchHowTos } from './search'
+import { useAppSettings } from '@/lib/app-settings'
+import { DEFAULT_APP_SETTINGS } from '@shared/app-settings'
 import './entries'
 
 /**
@@ -133,7 +135,18 @@ const PHRASINGS: [string, string | string[], ('2d' | '3d')?][] = [
   ['raini', 'look.weather'],
 ]
 
+describe('experimental entries', () => {
+  it('leaves splats out of Make, Find and Learn until they are switched on in Settings', () => {
+    useAppSettings.setState({ settings: { ...DEFAULT_APP_SETTINGS } })
+    expect(allHowTos().some((e) => e.id.startsWith('world.splat'))).toBe(false)
+    useAppSettings.setState({ settings: { ...DEFAULT_APP_SETTINGS, experimentalSplats: true } })
+    expect(allHowTos().filter((e) => e.id.startsWith('world.splat'))).toHaveLength(5)
+  })
+})
+
 describe('how-to search', () => {
+  // Every entry, experimental ones included (Settings › Experimental switched on).
+  useAppSettings.setState({ settings: { ...DEFAULT_APP_SETTINGS, experimentalSplats: true } })
   const entries = allHowTos()
 
   it('has every entry it is asked about', () => {

@@ -5,7 +5,7 @@
  */
 import type { Camera, Group } from 'three'
 import type { TilemapComponent, TilemapDoc } from '@shared/tilemap/format'
-import type { TilemapData } from '@shared/tilemap/data'
+import { TilemapData } from '@shared/tilemap/data'
 import { TilemapView } from '@runtime/tilemap/view'
 import { TERRAIN_PART } from '@/terrain/terrain-views'
 import { projectFileUrl } from '@/lib/project-files'
@@ -96,7 +96,15 @@ export class EditorTilemaps {
       if (!map) {
         if (entry.map) {
           entry.map = null
-          void source.open(entry.file).then((m) => m && this.show(entry, m))
+          const doc = entry.doc
+          void source.open(entry.file).then((m) => {
+            if (m) this.show(entry, m)
+            else if (doc && !entry.map) {
+              // The file is gone (deleted, or an undo of Claude's changes took it away): show nothing.
+              entry.view.setMap(doc, TilemapData.forDoc(doc))
+              this.options.onChange()
+            }
+          })
         }
         continue
       }

@@ -6,7 +6,7 @@
  */
 export const GAMEPLAY_REFERENCE = `## Gameplay kit: engine behaviors, ready to use or to start from
 
-Character controllers, enemy AI, health, pickups, doors, dialog and a HUD exist as engine behaviors. Use one as it is, copy it and change it, or write your own: your judgment, by what the user asked for. The quick way is to attach them in the scene file (\`components.behaviors.<Name>: { params }\`, only values that differ from the defaults) and tune them. They work in 2D (top-down and side view) and 3D. \`list_behaviors\` lists them with every parameter; \`set_up_character\` sets up a player or an enemy from a sprite or model. When its parameters cannot do what is asked, copy one into \`behaviors/\` (the card's "Customize this behavior", or write the file with the same name) and change it, or write a behavior of your own. Adding one in the editor brings what it needs (body, collider, and other behaviors: Enemy brings Health); in a scene file add them yourself (the listing says what each needs; triggers: \`"collider": { "trigger": true }\`).
+Character controllers, enemy AI, health, pickups, doors, dialog and a HUD exist as engine behaviors. Use one as it is, copy it and change it, or write your own: your judgment, by what the user asked for. The quick way is to attach them in the scene file (\`components.behaviors.<Name>: { params }\`, only values that differ from the defaults) and tune them. They work in 2D (top-down and side view) and 3D. \`check_game_code\` with \`behaviors: true\` lists them with every parameter; \`set_up_character\` sets up a player or an enemy from a sprite or model. When its parameters cannot do what is asked, copy one into \`behaviors/\` (the card's "Customize this behavior", or write the file with the same name) and change it, or write a behavior of your own. Adding one in the editor brings what it needs (body, collider, and other behaviors: Enemy brings Health); in a scene file add them yourself (the listing says what each needs; triggers: \`"collider": { "trigger": true }\`).
 
 Common requests:
 - Top-down hero that fights: sprite (baked 8/4-direction sheet with \`directions\`, a layered character or any sheet) + body kinematic + collider + \`TopDownCharacter\` (attack "melee" by default: a 3-hit combo on primary, dodge roll on dodge, interact on interact) + \`Health\` { max: 3 }. Speeds are automatic from the view (walkSpeed 0); set walkSpeed in m/s only when asked.
@@ -227,5 +227,5 @@ In 3D the same works with Shapes or models (a Door slides into the ground or swi
 
 ## Checking it
 
-\`play_game\`, then \`send_game_input\` with the actions (move, primary to attack, dodge, interact, secondary) and \`get_game_state\`: the game state lists each enemy's behaviors; the console says when something is missing (a behavior without Collision, a link to a missing object).
+\`play_game\` with \`input\` steps of the actions (move, primary to attack, dodge, interact, secondary) and \`watch\`, then \`play_game({mode: "running"})\`: its report lists each enemy's behaviors; the console says when something is missing (a behavior without Collision, a link to a missing object).
 `

@@ -1,5 +1,5 @@
 /**
- * Pictures of the game (the AI's `capture_game`, and any capture the main
+ * Pictures of the game (the AI's `play_game` capture, and any capture the main
  * process takes of the game view) show only the game: while
  * `<html data-clean-capture>` is set, editor overlays over the game are
  * hidden: anything marked `data-editor-overlay` (the Sliders panel), the

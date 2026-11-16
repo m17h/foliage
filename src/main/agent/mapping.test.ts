@@ -68,9 +68,10 @@ describe('labels, context, usage and errors', () => {
     expect(toolLabel('Bash', { command: 'npm test\nunsafe' }, cwd).title).toBe('Run npm test unsafe')
     expect(toolLabel('Grep', { pattern: 'player' }, cwd).title).toBe('Search "player"')
     expect(toolLabel('mcp__engine__create_entity', { name: 'Tree' }, cwd)).toEqual({ kind: 'engine', title: 'Create entity "Tree"' })
-    for (const [tool, title] of [['check_game_code', 'Check game code'], ['list_behaviors', 'List behaviors'], ['play_game', 'Play game'], ['stop_game', 'Stop game'],
-      ['get_game_state', 'Get game state'], ['send_game_input', 'Send game input'], ['capture_game', 'Capture game']]) {
-      expect(toolLabel(`mcp__engine__${tool}`, {}, cwd)).toEqual({ kind: 'engine', title })
+    for (const [tool, input, title] of [['check_game_code', {}, 'Check game code'], ['check_game_code', { behaviors: true }, 'Check game code and list behaviors'], ['play_game', {}, 'Play game'],
+      ['play_game', { mode: 'stop' }, 'Stop game'], ['play_game', { mode: 'running' }, 'Get game state'], ['play_game', { mode: 'running', input: [] }, 'Send game input'],
+      ['play_game', { mode: 'running', capture: true }, 'Capture game'], ['describe_scene', { ids: ['a'] }, 'Get entities'], ['read_board', {}, 'List boards']] as const) {
+      expect(toolLabel(`mcp__engine__${tool}`, input, cwd)).toEqual({ kind: 'engine', title })
     }
   })
   it('never serializes image data into tool output and truncates plain output', () => {

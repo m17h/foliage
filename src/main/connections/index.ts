@@ -11,7 +11,7 @@ import { app, dialog, safeStorage, shell } from 'electron'
 import { DEV_SEAMS } from '../dev-seams'
 import { connectionInfo, isConnectionId, isProgramId, programInfo } from '../../shared/connections'
 import { blenderProgram, registerBlenderRpc } from '../blender'
-import { registerSplatIpc, splatPrograms, worldLabsAdapter } from '../splat'
+import { registerSplatIpc, splatPrograms, withSplatGuide, worldLabsAdapter } from '../splat'
 import { emit, getMainWindow, handle } from '../context'
 import type { AgentConnections } from './agent-types'
 import { createPixelLabAdapter } from './pixellab/adapter'
@@ -59,7 +59,8 @@ export function connections(): ConnectionsService {
  * automation moves it before the app is ready).
  */
 export const agentConnections: AgentConnections = {
-  forTurn: (mode, signal) => connections().forTurn(mode, signal),
+  // Settings are read at every turn: switching splats on or off applies from the next message.
+  forTurn: async (mode, signal) => withSplatGuide(await connections().forTurn(mode, signal)),
   redact: (value) => (service ? service.redact(value) : value),
 }
 

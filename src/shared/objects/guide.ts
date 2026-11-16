@@ -52,7 +52,7 @@ original) and the place brush.
   <component> (whole; null removes it), <component>.<field>,
   behaviors.<Name> (whole; null removes it), behaviors.<Name>.<param>.
   \`removed\`: part paths this copy does not have.
-- In the live editor (describe_scene, get_entities, update_entity) copies
+- In the live editor (describe_scene, update_entity) copies
   are expanded: the root plus one entity per part with the id
   "<copy id>/<part>" (e_k3/body). Edit them like any entity; what differs
   from the original is stored as changes when the scene saves. Ordinary

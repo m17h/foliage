@@ -157,10 +157,10 @@ const MATERIAL_BASES: Record<string, string> = {
 
 /**
  * The message for a ramp a document lacks: the ramps it has, the closest
- * names, and the exact call that adds it (pixel_edit addRamp) with a
+ * names, and the exact call that adds it (pixel_draw op addRamp) with a
  * sensible base color.
  */
 export function missingRampMessage(name: string, ramps: readonly string[], didYouMean: (name: string, candidates: readonly string[]) => string): string {
   const base = MATERIAL_BASES[name.toLowerCase()] ?? '#808080'
-  return `No ramp "${name}" in the palette. Ramps: ${ramps.join(', ') || 'none'}.${didYouMean(name, ramps)} Use one of them, or add it first: pixel_edit {doc, ops: [{op: "addRamp", name: "${name}", base: "${base}"}]} (a hue-shifted ramp around the base color).`
+  return `No ramp "${name}" in the palette. Ramps: ${ramps.join(', ') || 'none'}.${didYouMean(name, ramps)} Use one of them, or add it first: pixel_draw {doc, ops: [{op: "addRamp", name: "${name}", base: "${base}"}]} (a hue-shifted ramp around the base color).`
 }

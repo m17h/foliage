@@ -61,7 +61,7 @@ export function explainMissingEngineImport(text: string, runtimeDir: string): st
   if (from !== 'engine' && !/runtime[\\/]index\.ts$/.test(from!)) return null
   const { names, behaviors } = engineExports(runtimeDir)
   if (behaviors.includes(name!)) {
-    return `${text}. ${name} is an engine behavior, not an export: attach it to an object in the scene ("behaviors": { "${name}": {} }, or set_up_character), and read its parameters with list_behaviors; game code reaches it with entity.get('${name}').`
+    return `${text}. ${name} is an engine behavior, not an export: attach it to an object in the scene ("behaviors": { "${name}": {} }, or set_up_character), and read its parameters with check_game_code({behaviors: true}); game code reaches it with entity.get('${name}').`
   }
   const near = nearestNames(name!, names, 5)
   return `${text}. "engine" has no export "${name}".${near.length ? ` Closest exports: ${near.join(', ')}.` : ''} The engine's behaviors (${behaviors.join(', ')}) are attached in scenes, not imported. Do not read the engine's source to find out: engine_reference("characters") and engine_reference("physics") describe what game code can use.`

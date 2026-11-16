@@ -10,6 +10,7 @@ import { cn } from '@/lib/cn'
 import type { AgentThread, ChatItem } from '@/store/agent'
 import { AssistantText, Notice, ThinkingBlock, UserMessage, WorkingIndicator } from './Items'
 import { ToolRow } from './ToolRow'
+import { ReplyUndo } from './ReplyUndo'
 import { usageSummary } from './lib/format'
 import { prefersReducedMotion, useStickToBottom } from './useStickToBottom'
 // After a turn: where what the AI made lives and how to change it by hand (learn/AgentWhere.tsx).
@@ -24,6 +25,7 @@ function gapBefore(prev: ChatItem | undefined, item: ChatItem): string {
   if (isActivity(item) && isActivity(prev)) return ''
   if (prev.kind === 'user') return 'mt-4'
   if (item.kind === 'notice') return 'mt-3'
+  if (item.kind === 'reply-end') return 'mt-1.5'
   return isActivity(item) || isActivity(prev) ? 'mt-2.5' : 'mt-3'
 }
 
@@ -119,6 +121,8 @@ export function Transcript({ thread }: { thread: AgentThread }) {
       >
         <div ref={contentRef} className="flex min-w-0 flex-col px-3 pt-3 pb-4">
           {items.map((item, index) => {
+            // "Undo Claude's changes" only under replies that changed files.
+            if (item.kind === 'reply-end' && !item.redo && !item.changed) return null
             const gap = gapBefore(items[index - 1], item)
             let node
             switch (item.kind) {
@@ -136,6 +140,9 @@ export function Transcript({ thread }: { thread: AgentThread }) {
                 break
               case 'notice':
                 node = <Notice item={item} />
+                break
+              case 'reply-end':
+                node = <ReplyUndo threadId={thread.id} item={item} />
                 break
             }
             return (

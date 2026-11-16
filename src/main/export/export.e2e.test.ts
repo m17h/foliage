@@ -1,0 +1,140 @@
+/**
+ * End to end, opt in (it copies ~300 MB per game and opens game windows):
+ *
+ *   FOLIAGE_EXPORT_E2E=<output folder> npx vitest run src/main/export/export.e2e.test.ts
+ *
+ * Exports both demos with the real Electron program files, starts each
+ * exported program in check mode (FOLIAGE_GAME_CHECK) and checks that the
+ * game ran: its scene loaded, time passed, nothing tried to reach the network.
+ * Leaves screenshot.png, console.log and check.json per demo in the output folder.
+ * Runs on the system it is on (Windows, macOS or Linux).
+ */
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { DEMO_IDS, demoInfo } from '@shared/demos'
+import type { ExportPlatform } from '@shared/export'
+import { PROJECT_MANIFEST_FILE } from '@shared/project'
+import { repoLayout } from '../game/engine-paths'
+import { PackStore } from '../motion/packs'
+import { buildDemoFiles } from '../project/templates'
+import { exportGame } from './run'
+import { readWindowsExeInfo } from './exe-resources'
+import { findRuntimeSource } from './runtime-files'
+
+const out = process.env.FOLIAGE_EXPORT_E2E
+const repo = resolve(import.meta.dirname, '../../..')
+const engine = repoLayout(repo)
+const platform = (process.platform === 'win32' || process.platform === 'darwin' ? process.platform : 'linux') as ExportPlatform
+const work = out ? mkdtempSync(join(tmpdir(), 'foliage-export-e2e-')) : ''
+afterAll(() => {
+  if (work) rmSync(work, { recursive: true, force: true })
+})
+
+function runGame(program: string, checkDir: string, ms: number): Promise<number | null> {
+  const executable = platform === 'darwin' ? join(program, 'Contents', 'MacOS', 'Electron') : program
+  return new Promise((resolvePromise, reject) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, FOLIAGE_GAME_CHECK: checkDir, FOLIAGE_GAME_CHECK_MS: String(ms) }
+    // Set by some hosts (editors, tools built on Electron); it would make the game's program act as Node.
+    delete env.ELECTRON_RUN_AS_NODE
+    const child = spawn(executable, [], { env, stdio: 'ignore' })
+    const timer = setTimeout(() => {
+      child.kill()
+      reject(new Error('The exported game did not finish its check in time.'))
+    }, ms + 60_000)
+    child.on('error', reject)
+    child.on('exit', (code) => {
+      clearTimeout(timer)
+      resolvePromise(code)
+    })
+  })
+}
+
+/** Game code that tries to reach the internet: the export must stop all of it, and the game must still run. */
+const NETWORK_PROBE = `console.log('probe: start')
+fetch('https://example.com/').then(() => console.log('probe: NETWORK REACHED')).catch(() => console.log('probe: fetch blocked'))
+const img = new Image()
+img.onload = () => console.log('probe: IMAGE LOADED')
+img.onerror = () => console.log('probe: image blocked')
+img.src = 'http://example.com/pixel.png'
+try { const ws = new WebSocket('wss://example.com/'); ws.onopen = () => console.log('probe: SOCKET OPEN') } catch { console.log('probe: socket blocked') }
+export {}
+`
+
+describe.skipIf(!out)('exported games run on their own', () => {
+  it.each([...DEMO_IDS, 'network-probe'] as const)('%s', async (which) => {
+    const demo = which === 'network-probe' ? 'ring-runner' : which
+    const title = demoInfo(demo).title
+    const project = join(work, 'projects', which)
+    for (const [path, data] of buildDemoFiles(title, demo)) {
+      mkdirSync(dirname(join(project, path)), { recursive: true })
+      writeFileSync(join(project, path), data)
+    }
+    if (which === 'network-probe') writeFileSync(join(project, 'behaviors', 'NetworkProbe.ts'), NETWORK_PROBE)
+    const manifest = JSON.parse(readFileSync(join(project, PROJECT_MANIFEST_FILE), 'utf8'))
+    const runtime = findRuntimeSource({ platform, nodeModulesDir: engine.nodeModulesDir, execPath: process.execPath })
+    expect(runtime?.origin).toBe('electron-dist')
+    const packs = new PackStore(join(work, 'user-packs'), join(repo, 'resources', 'motion-packs'))
+    const result = await exportGame({ folder: join(work, 'exports', which), web: true }, {
+      project: { path: project, name: title, manifest },
+      engine,
+      runtime,
+      platform,
+      documentsDir: work,
+      readPackFile: (id, file) => packs.read(id, file),
+    })
+    if (!result.ok) throw new Error(result.error)
+    const s = result.summary
+    const checkDir = join(out!, which)
+    rmSync(checkDir, { recursive: true, force: true })
+    const code = await runGame(s.program, checkDir, 9000)
+    expect(code).toBe(0)
+    const check = JSON.parse(readFileSync(join(checkDir, 'check.json'), 'utf8'))
+    const log = readFileSync(join(checkDir, 'console.log'), 'utf8')
+    writeFileSync(join(checkDir, 'summary.json'), JSON.stringify({ ...s, checkedAt: new Date().toISOString() }, null, 2))
+    expect(check.title).toBe(title)
+    expect(check.url).toBe('age-game://game/index.html')
+    expect(check.state?.scene).toBe('scenes/main.scene.json')
+    expect(check.state?.time?.elapsed).toBeGreaterThan(1)
+    expect(check.state?.time?.frame).toBeGreaterThan(30)
+    expect(check.state?.entities).toBeGreaterThan(3)
+    expect(check.state?.canvas).toBe(true)
+    // The CSP stops requests before they leave the page; anything past it would be listed here.
+    expect(check.blocked).toEqual([])
+    if (which === 'network-probe') {
+      expect(log).toContain('probe: start')
+      expect(log).toContain('probe: fetch blocked')
+      expect(log).toContain('probe: image blocked')
+      expect(log).not.toMatch(/NETWORK REACHED|IMAGE LOADED|SOCKET OPEN/)
+      expect(log).toMatch(/Content Security Policy/)
+    } else {
+      expect(log).not.toMatch(/\[error\]|Refused to|Content Security Policy|net::ERR/i)
+    }
+    expect(existsSync(join(checkDir, 'screenshot.png'))).toBe(true)
+    if (platform === 'win32') {
+      // Explorer shows the game's name and icon, not Electron's.
+      const info = await readWindowsExeInfo(s.program)
+      writeFileSync(join(checkDir, 'exe-info.json'), JSON.stringify({ strings: info.strings, iconSizes: info.iconSizes }, null, 2))
+      if (info.largestIcon) writeFileSync(join(checkDir, 'exe-icon-256.png'), info.largestIcon)
+      expect(info.strings).toMatchObject({ ProductName: title, FileDescription: title, OriginalFilename: `${title}.exe` })
+      expect(JSON.stringify(info.strings)).not.toMatch(/Electron|GitHub/i)
+      expect(info.iconSizes).toEqual([16, 32, 48, 256])
+      expect(s.notes).toEqual([])
+      // And as Windows itself reads them: the file's version info and the icon Explorer shows.
+      const quote = (path: string) => `'${path.replaceAll("'", "''")}'`
+      const script = [
+        `$f = ${quote(s.program)}`,
+        'Add-Type -AssemblyName System.Drawing',
+        `[System.Drawing.Icon]::ExtractAssociatedIcon($f).ToBitmap().Save(${quote(join(checkDir, 'explorer-icon.png'))})`,
+        '(Get-Item $f).VersionInfo | Select-Object ProductName, FileDescription, CompanyName, LegalCopyright, OriginalFilename, ProductVersion | ConvertTo-Json',
+      ].join('; ')
+      const windows = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8' }))
+      writeFileSync(join(checkDir, 'windows-version-info.json'), JSON.stringify(windows, null, 2))
+      expect(windows).toMatchObject({ ProductName: title, FileDescription: title, OriginalFilename: `${title}.exe` })
+      expect(windows.CompanyName || null).toBeNull()
+      expect(windows.LegalCopyright || null).toBeNull()
+    }
+  }, 300_000)
+})

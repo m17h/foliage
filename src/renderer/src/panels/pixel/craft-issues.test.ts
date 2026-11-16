@@ -10,7 +10,7 @@ describe('craft findings in plain words', () => {
   it('drops tool names, op hints and coordinate lists', () => {
     expect(cleanCraftMessage('3 orphan pixels (matching none of their neighbours) at (1,2) (3,4): they read as noise. Fix: pixel_draw op cleanup (auto).')).toBe('3 orphan pixels (matching none of their neighbours): they read as noise.')
     expect(cleanCraftMessage('Pillow shading: lightness follows the edge. Re-shade from the light: pixel_draw op polish.')).toBe('Pillow shading: lightness follows the edge. Re-shade from the light.')
-    expect(cleanCraftMessage('Ramp "skin" is straight. Shift shadows toward cool (pixel_edit op tuneRamp, or addRamp with hueShift).')).toBe('Ramp "skin" is straight. Shift shadows toward cool.')
+    expect(cleanCraftMessage('Ramp "skin" is straight. Shift shadows toward cool (pixel_draw op tuneRamp, or addRamp with hueShift).')).toBe('Ramp "skin" is straight. Shift shadows toward cool.')
   })
 
   it('titles by rule, says where, and offers the safe fix', () => {

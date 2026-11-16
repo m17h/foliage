@@ -10,8 +10,9 @@ to the model and an engine behavior, and lets the scene camera follow it.
 only). \`clips\` changes what plays in a situation by name, pack clip or
 description: \`{ "attack": "heavy two-handed swing", "roll": "" }\`; \`preview\`
 returns a contact sheet (stand → walk → run → sprint → jump → attack → hit
-→ stop). Check in play with \`send_game_input\` and \`get_game_state\` (each
-entity's animator: state, action, clips with weights).
+→ stop). Check in play with \`play_game\` \`input\` and \`watch\`, or the full report
+of \`play_game({mode: "running"})\` (each entity's animator: state, action,
+clips with weights).
 
 **The built-in hero** (\`builtin:hero\`) is a 3D character made by the
 engine's code, no file needed: a rigged adventurer (tunic, cloak, sword) on

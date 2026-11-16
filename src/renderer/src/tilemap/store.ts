@@ -294,6 +294,39 @@ export class TilemapEdit {
     for (let cy = 0; cy < d.chunksY; cy++) for (let cx = 0; cx < d.chunksX; cx++) this.touch(chunkKey(cx, cy))
   }
 
+  private watching: { previous: TilemapData['beforeWrite'] } | null = null
+
+  /**
+   * Remembers each chunk just before it is first written, until `unwatch`:
+   * only what changes is copied (a whole 1024 x 1024 map would be megabytes).
+   */
+  watch(): void {
+    if (this.watching) return
+    const data = this.map.data
+    const previous = data.beforeWrite
+    this.watching = { previous }
+    data.beforeWrite = (key) => {
+      previous?.(key)
+      this.touch(key)
+    }
+  }
+
+  unwatch(): void {
+    if (!this.watching) return
+    this.map.data.beforeWrite = this.watching.previous
+    this.watching = null
+  }
+
+  /** Puts back every remembered chunk as it was (a failed edit changes nothing). No undo step. */
+  rollback(): void {
+    this.unwatch()
+    const data = this.map.data
+    data.batch(() => {
+      for (const [key, cells] of this.before) data.restoreChunk(key, cells)
+    })
+    this.before.clear()
+  }
+
   commit(): boolean {
     const map = this.map
     const after = new Map<ChunkKey, (Uint16Array | null)[]>()
@@ -354,7 +387,35 @@ export function tilemapDocChanged(path: string): void {
 
 // --- syncing with the project ----------------------------------------------------------------------
 
+/**
+ * Closes a map whose file is gone (deleted elsewhere, or an undo of Claude's
+ * changes took it away): nothing of it stays in memory to be saved back, and
+ * its undo steps go. Views find it missing and stop showing it.
+ */
+function closeTilemap(path: string): void {
+  for (const pending of [timers, packTimers]) {
+    const t = pending.get(path)
+    if (t) clearTimeout(t)
+    pending.delete(path)
+  }
+  docDirty.delete(path)
+  ownWrites.delete(path)
+  tilemapStore.setState((s) => {
+    const maps = { ...s.maps }
+    delete maps[path]
+    const unsaved = { ...s.unsaved }
+    delete unsaved[path]
+    return { maps, unsaved, version: s.version + 1 }
+  })
+  dropWorldSteps(path)
+}
+
 async function fileChanged(path: string, kind: 'added' | 'changed' | 'removed'): Promise<void> {
+  if (kind === 'removed' && isTilemapPath(path) && getTilemap(path)) {
+    // Gone for good (not replaced at once, as a save by rename does): close it.
+    if ((await readText(path)) === null && getTilemap(path)) closeTilemap(path)
+    return
+  }
   const text = kind === 'removed' ? null : await readText(path)
   if (text !== null && ownWrites.get(path) === text) return
   const maps = tilemapStore.getState().maps

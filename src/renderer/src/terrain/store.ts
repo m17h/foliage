@@ -9,9 +9,10 @@
  * in editing, and everything is written at once before Play and closing.
  *
  * Undo is shared with the scene's: Ctrl+Z undoes whichever came last, a
- * brush stroke or a scene edit. Each terrain step remembers how long the
- * scene's history was when it was made; undo takes the terrain step when
- * no scene step was made after it (see `worldUndoTarget`).
+ * brush stroke or a scene edit. Every step carries a stamp from one shared
+ * clock (store/history-stamp.ts), renewed when it is undone or redone; undo
+ * takes the step with the newest stamp (see `worldUndoTarget`). Never the
+ * histories' lengths: those stop growing once a history is full.
  */
 import { create } from 'zustand'
 import { isTerrainPath, parseTerrainDoc, parseTilePath, serializeTerrainDoc, terrainDataDir, tileFileName, tilePackPath, type TerrainDoc } from '@shared/terrain/format'
@@ -22,6 +23,7 @@ import { bridge } from '@/lib/bridge'
 import { projectFileUrl } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
 import { sceneStore, selectCanRedo, selectCanUndo } from '@/store/scene'
+import { lastEditStamp, newEditStamp, nextHistoryStamp } from '@/store/history-stamp'
 import { installGroundMaker } from './ground-maker'
 
 export interface OpenTerrain {
@@ -41,8 +43,8 @@ interface HistoryItem {
   patch: TerrainPatch | null
   docBefore: TerrainDoc
   docAfter: TerrainDoc
-  /** The scene's history length when this step was made. */
-  sceneSteps: number
+  /** When this step last moved (made, undone or redone), on the clock all world histories share. */
+  stamp: number
   /** Another kind of world step sharing this history (tilemap strokes): undone and redone by itself. */
   custom?: { undo(): void; redo(): void }
 }
@@ -362,7 +364,8 @@ export async function flushTerrainSaves(): Promise<void> {
 
 // --- editing ----------------------------------------------------------------------------
 
-function pushHistory(item: HistoryItem): void {
+function pushHistory(fields: Omit<HistoryItem, 'stamp'>): void {
+  const item: HistoryItem = { ...fields, stamp: newEditStamp() }
   terrainStore.setState((s) => {
     const past = [...s.past, item]
     // Keep memory bounded: drop the oldest steps.
@@ -387,7 +390,7 @@ export function commitEdit(path: string, edit: TerrainEdit | null, doc?: Terrain
   const docAfter = doc ?? terrain.doc
   if (!patch && docAfter === docBefore) return
   if (docAfter !== docBefore) setDoc(terrain, docAfter)
-  pushHistory({ path, label: edit?.label ?? 'Terrain settings', patch, docBefore, docAfter, sceneSteps: sceneStore.getState().past.length })
+  pushHistory({ path, label: edit?.label ?? 'Terrain settings', patch, docBefore, docAfter })
   markUnsaved(path)
 }
 
@@ -427,7 +430,7 @@ function applyItem(item: HistoryItem, direction: 'undo' | 'redo'): void {
  */
 export function pushWorldStep(path: string, label: string, custom: { undo(): void; redo(): void }, bytes = 0): void {
   const doc = Object.values(terrainStore.getState().terrains)[0]?.doc
-  pushHistory({ path, label, patch: bytes ? { label, before: [], after: [], bytes } : null, docBefore: doc as TerrainDoc, docAfter: doc as TerrainDoc, sceneSteps: sceneStore.getState().past.length, custom })
+  pushHistory({ path, label, patch: bytes ? { label, before: [], after: [], bytes } : null, docBefore: doc as TerrainDoc, docAfter: doc as TerrainDoc, custom })
 }
 
 /** Drops the world steps of one file (it was reloaded from disk; its steps no longer apply). */
@@ -440,7 +443,7 @@ export function terrainUndo(): boolean {
   const item = past[past.length - 1]
   if (!item) return false
   applyItem(item, 'undo')
-  terrainStore.setState({ past: past.slice(0, -1), future: [...future, item] })
+  terrainStore.setState({ past: past.slice(0, -1), future: [...future, { ...item, stamp: nextHistoryStamp() }] })
   return true
 }
 
@@ -449,7 +452,7 @@ export function terrainRedo(): boolean {
   const item = future[future.length - 1]
   if (!item) return false
   applyItem(item, 'redo')
-  terrainStore.setState({ past: [...past, item], future: future.slice(0, -1) })
+  terrainStore.setState({ past: [...past, { ...item, stamp: nextHistoryStamp() }], future: future.slice(0, -1) })
   return true
 }
 
@@ -468,15 +471,24 @@ export function setTerrainDocQuietly(path: string, doc: TerrainDoc): boolean {
   return true
 }
 
-/** The terrain store's history length (sliders record it with their steps). */
-export function terrainSteps(): number {
-  return terrainStore.getState().past.length
+/**
+ * Takes back the last step and forgets it (no redo): for an AI call that made
+ * a step and then failed, so the call changes nothing. False when the last
+ * step is not one of `path`'s.
+ */
+export function discardLastWorldStep(path: string): boolean {
+  const { past } = terrainStore.getState()
+  const item = past[past.length - 1]
+  if (!item || item.path !== path) return false
+  applyItem(item, 'undo')
+  terrainStore.setState({ past: past.slice(0, -1) })
+  return true
 }
 
-/** Another history sharing the world's Ctrl+Z (sliders): its steps record the scene's and terrain's lengths when made. */
+/** Another history sharing the world's Ctrl+Z (sliders): its steps carry stamps from the shared clock (store/history-stamp.ts). */
 export interface WorldHistory {
-  lastUndo(): { label: string; sceneSteps: number; terrainSteps: number } | null
-  nextRedo(): { label: string; sceneSteps: number; terrainSteps: number } | null
+  lastUndo(): { label: string; stamp: number } | null
+  nextRedo(): { label: string; stamp: number } | null
   undo(): void
   redo(): void
 }
@@ -494,14 +506,17 @@ export function worldUndoTarget(): { canUndo: boolean; canRedo: boolean; undo():
   const { past, future } = terrainStore.getState()
   const lastTerrain = past[past.length - 1]
   const nextTerrain = future[future.length - 1]
-  const terrainFirstUndo = !!lastTerrain && lastTerrain.sceneSteps >= scene.past.length
-  const terrainFirstRedo = !!nextTerrain && nextTerrain.sceneSteps <= scene.past.length && (nextTerrain.sceneSteps === scene.past.length || !selectCanRedo(scene))
-  // A slider step made after the last scene and terrain steps goes first (and is redone first when nothing came between).
+  // Undo takes the step that moved last (newest stamp); redo the one undone last.
+  const lastScene = scene.past[scene.past.length - 1]
+  const nextScene = scene.future[scene.future.length - 1]
+  const terrainFirstUndo = !!lastTerrain && (!lastScene || lastTerrain.stamp > lastScene.stamp)
+  const terrainFirstRedo = !!nextTerrain && (!nextScene || nextTerrain.stamp > nextScene.stamp)
+  // A slider step goes first when it is newer than the scene's and terrain's (and is redone only when no edit came after it was undone).
   const other = otherHistory
   const lastOther = other?.lastUndo() ?? null
   const nextOther = other?.nextRedo() ?? null
-  const otherFirstUndo = !!lastOther && lastOther.sceneSteps >= scene.past.length && lastOther.terrainSteps >= past.length
-  const otherFirstRedo = !!nextOther && nextOther.sceneSteps === scene.past.length && nextOther.terrainSteps === past.length
+  const otherFirstUndo = !!lastOther && lastOther.stamp > Math.max(lastScene?.stamp ?? 0, lastTerrain?.stamp ?? 0)
+  const otherFirstRedo = !!nextOther && nextOther.stamp > lastEditStamp() && nextOther.stamp > Math.max(nextScene?.stamp ?? 0, nextTerrain?.stamp ?? 0)
   return {
     canUndo: selectCanUndo(scene) || !!lastTerrain || !!lastOther,
     canRedo: selectCanRedo(scene) || !!nextTerrain || otherFirstRedo,
@@ -523,13 +538,40 @@ export function worldUndoTarget(): { canUndo: boolean; canRedo: boolean; undo():
 // --- syncing with the project ---------------------------------------------------------------
 
 /** A project file changed on disk (not by us): reload the part of a terrain it holds. */
+/**
+ * Closes a terrain whose file is gone (deleted elsewhere, or an undo of
+ * Claude's changes took it away): nothing of it stays in memory to be saved
+ * back, and its undo steps go. Views find it missing and stop editing it.
+ */
+function closeTerrain(path: string): void {
+  for (const pending of [timers, packTimers]) {
+    const t = pending.get(path)
+    if (t) clearTimeout(t)
+    pending.delete(path)
+  }
+  packDirty.delete(path)
+  docDirty.delete(path)
+  ownWrites.delete(path)
+  terrainStore.setState((s) => {
+    const terrains = { ...s.terrains }
+    delete terrains[path]
+    const unsaved = { ...s.unsaved }
+    delete unsaved[path]
+    return { terrains, unsaved, past: s.past.filter((h) => h.path !== path), future: s.future.filter((h) => h.path !== path), docVersion: s.docVersion + 1 }
+  })
+}
+
 async function fileChanged(path: string, kind: 'added' | 'changed' | 'removed'): Promise<void> {
   const read = kind === 'removed' ? null : await readBytes(path)
   if (isOwnWrite(path, read)) return
   if (kind === 'removed') ownWrites.delete(path)
   const terrains = terrainStore.getState().terrains
   if (isTerrainPath(path) && terrains[path]) {
-    if (kind === 'removed') return
+    if (kind === 'removed') {
+      // Gone for good (not replaced at once, as a save by rename does): close it.
+      if ((await readBytes(path)) === null && getTerrain(path)) closeTerrain(path)
+      return
+    }
     const raw = read
     const parsed = raw ? parseTerrainDoc(new TextDecoder().decode(raw)) : null
     if (!parsed?.ok) return

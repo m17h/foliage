@@ -169,7 +169,7 @@ export async function setUpCharacter2D(p: CharacterSetupParams, entity: Entity):
       changed.push(`copied the ${behavior} behavior into ${r.path} (it replaces the engine's)`)
     }
   }
-  if (p.preview) warnings.push('preview is for 3D models; see a 2D character with play_game and capture_game.')
+  if (p.preview) warnings.push('preview is for 3D models; see a 2D character with play_game (capture: true).')
   if (p.fill === true) warnings.push('fill copies 3D animation packs; a sprite’s animations come from its own art.')
 
   return {

@@ -14,7 +14,7 @@ describe('nearest names', () => {
 })
 
 describe('a missing ramp says how to add it', () => {
-  it('lists the ramps, the closest names and the exact pixel_edit call with a fitting base color', async () => {
+  it('lists the ramps, the closest names and the exact pixel_draw call with a fitting base color', async () => {
     const { missingRampMessage } = await import('./pixel/palettes')
     const text = missingRampMessage('dirt', ['skin', 'red', 'gold', 'leaf', 'sky', 'violet', 'wood', 'stone'], didYouMean)
     expect(text).toContain('Ramps: skin, red, gold, leaf, sky, violet, wood, stone.')

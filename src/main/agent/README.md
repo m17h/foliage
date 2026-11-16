@@ -44,6 +44,29 @@ Big jobs are one call: `create_entity` `entities` and `update_entity`
 `engine_reference({ question })` answers with the matching sections
 (`reference-search.ts`).
 
+One tool per job, not one per variation: the model chooses better among
+fewer tools, so closely related actions share a tool and a field picks the
+variation. `play_game` starts, tests, acts on the running game (`mode:
+"running"`: input, picture, full report) or stops it (`mode: "stop"`);
+`describe_scene` with `ids` returns entities in full; `check_game_code` with
+`behaviors` lists the behaviors; `pixel_create` with `source` imports;
+`pixel_draw` takes draw, fix and structure ops and `undo`/`redo`;
+`pixel_view` gives facts (`info`), the craft review (`check`) or pictures;
+`pixel_export` with `parts` hands art to layered characters;
+`model_to_pixel_art` with `recipe` changes a bake; `baked_pixel_art` looks
+at or touches up a bake; `read_board` lists (no board) or opens (`show`)
+boards; `view_character` with `facts` describes in words. Fields that do not
+fit the chosen variation are refused with what it takes, never ignored.
+Tools are never hidden behind on-demand loading (the model then concludes
+a tool is missing); merging is how the count goes down.
+
+Experimental features are off unless the user switches them on in Settings
+› Experimental (`src/main/app-settings.ts`, read when each turn starts).
+Gaussian splats: while off, `make_splat`, `view_splat` and `splat_world`
+are not on the engine server, `engine_reference` has no `splats` topic, and
+the splat playbook (`SPLAT_PLAYBOOK`) and World Labs guide are not in the
+instructions (`connections/index.ts` adds them per turn).
+
 ## Sessions and permissions
 
 Each accepted turn uses a new SDK `query` with streaming input and an explicit
@@ -92,6 +115,33 @@ Usage includes cached input tokens and model totals (including subagents).
 SDK resumed totals are cumulative, so previous completed totals are subtracted.
 Interrupted turns report null usage when aborted before a result; their
 unreported spend can appear in the next completed turn's cumulative delta.
+
+## Restore points ("Undo Claude's changes")
+
+`checkpoints.ts` saves the project's own files before every turn (the
+renderer writes all pending editor edits first, `store/flush-editor.ts`) and,
+from the renderer, after it (`agent:saveCheckpoint`, once the edits Claude
+made through engine tools are written). Contents are content-addressed and
+deduplicated in `<userData>/checkpoints/<project key>/`: outside the project,
+so Claude's commands can't delete them and a git or synced project does not
+grow. Dependency/build folders, `.git`, the engine reference and temp files
+are left out; files over 64 MB are listed but not copied (never deleted
+without the system trash). The newest 40 are kept, fewer past 2 GB.
+
+Undoing a reply restores only the files that differ between its before and
+after checkpoints, after saving the project as it is (that save is the
+"Bring them back" point). Files changed again since are listed in the
+confirmation (`laterEdits`). Refused while any turn runs; a send waits for a
+restore in progress. The editor shows the result through the file watcher.
+
+## The file check after commands
+
+`file-check-hook.ts` checks a project file Claude wrote with Write/Edit;
+`shell-file-check.ts` does the same for files a command changed: a
+PreToolUse hook lists the files the editor reads (size and time only) before
+Bash/PowerShell, the PostToolUse (and PostToolUseFailure) hook lists them
+again and checks the new or different ones. BashOutput compares with the list
+after the previous command, so background jobs are checked too.
 
 ## Connections (optional outside services)
 

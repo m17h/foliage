@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type { EngineInvoker } from './types'
-import { engineSchemas, engineToolCall } from './engine-tools'
+import { createEngineServer, engineSchemas, engineToolCall, playGame } from './engine-tools'
 
 describe('engine MCP tools', () => {
   it('forwards typed RPC JSON and converts failures to tool errors', async () => {
@@ -28,7 +28,8 @@ describe('engine MCP tools', () => {
     const fail = vi.fn().mockRejectedValue(new Error('The game is not running. Start it with play_game first.')) as unknown as EngineInvoker
     expect(await engineToolCall(fail, 'game.capture', {})).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('play_game') }] })
 
-    const input = z.object(engineSchemas.send_game_input)
+    const play = z.object(engineSchemas.play_game)
+    const input = { safeParse: (v: { steps: unknown }) => play.safeParse({ mode: 'running', input: v.steps }) }
     expect(input.safeParse({ steps: [{ keys: ['KeyW', 'Space', 'Mouse0', 'ShiftLeft'], ms: 500 }, { look: { dx: 40, dy: -10 }, ms: 200 }, { ms: 100 }] }).success).toBe(true)
     expect(input.safeParse({ steps: [] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ keys: ['w'], ms: 100 }] }).success).toBe(false)
@@ -40,15 +41,45 @@ describe('engine MCP tools', () => {
     expect(input.safeParse({ steps: [{ actions: { move: [0, 2] }, ms: 100 }] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ actions: { jump: 'press' }, ms: 100 }] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ actions: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`a${i}`, true])), ms: 100 }] }).success).toBe(false)
-    expect(z.object(engineSchemas.play_game).safeParse({ scene: 'scenes/main.scene.json', restart: false, waitMs: 500 }).success).toBe(true)
-    expect(z.object(engineSchemas.play_game).safeParse({ waitMs: 60_000 }).success).toBe(false)
-    expect(z.object(engineSchemas.get_game_state).safeParse({ consoleLimit: 500 }).success).toBe(false)
+    expect(play.safeParse({ scene: 'scenes/main.scene.json', restart: false, waitMs: 500 }).success).toBe(true)
+    expect(play.safeParse({ waitMs: 60_000 }).success).toBe(false)
+    expect(play.safeParse({ mode: 'running', consoleLimit: 500 }).success).toBe(false)
+    expect(play.safeParse({ mode: 'pause' }).success).toBe(false)
   })
-  it('forwards play-mode tools to their engine methods', async () => {
+  it('play_game: start, act on the running game (input, picture, report) or stop, each to its engine method', async () => {
     const invoke = vi.fn().mockResolvedValue({ status: 'playing' }) as unknown as EngineInvoker
-    for (const [method, params] of [['game.check', {}], ['game.listBehaviors', {}], ['game.play', { restart: true }], ['game.stop', {}], ['game.state', { consoleLimit: 5 }], ['game.input', { steps: [{ ms: 10 }] }]] as const) {
-      expect(await engineToolCall(invoke, method, params as never)).toEqual({ content: [{ type: 'text', text: '{"status":"playing"}' }] })
-      expect(invoke).toHaveBeenLastCalledWith(method, params)
+    const cases: [Parameters<typeof playGame>[1], string, unknown][] = [
+      [{ restart: true }, 'game.play', { restart: true }],
+      [{ mode: 'stop' }, 'game.stop', {}],
+      [{ mode: 'running', consoleLimit: 5 }, 'game.state', { consoleLimit: 5 }],
+      [{ mode: 'running', input: [{ ms: 10 }] }, 'game.input', { steps: [{ ms: 10 }] }],
+      [{ mode: 'running', capture: true, maxSize: 800 }, 'game.capture', { maxSize: 800 }],
+      [{ mode: 'running', stop: true }, 'game.stop', {}],
+    ]
+    for (const [args, method, params] of cases) {
+      await playGame(invoke, args)
+      expect(invoke).toHaveBeenLastCalledWith(method, expect.objectContaining(params as object))
     }
+  })
+
+  it('play_game refuses fields that do not fit the mode, saying what the mode takes', async () => {
+    const invoke = vi.fn() as unknown as EngineInvoker
+    expect(await playGame(invoke, { mode: 'stop', capture: true })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('takes no other fields') }] })
+    expect(await playGame(invoke, { mode: 'running', scene: 'scenes/a.scene.json' })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('start a game') }] })
+    expect(await playGame(invoke, { sinceConsoleId: 3 })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('mode: "running"') }] })
+    expect(await playGame(invoke, { mode: 'running', watch: ['player'] })).toMatchObject({ isError: true })
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('describe_scene gives the summary, or the asked entities in full; check_game_code can list behaviors too', async () => {
+    const calls: [string, unknown][] = []
+    const invoke = (async (m: string, p: unknown) => { calls.push([m, p]); return { ok: true } }) as unknown as EngineInvoker
+    const server = createEngineServer(invoke) as unknown as { instance: { server: { _requestHandlers: Map<string, (r: unknown, e: unknown) => Promise<{ content: { text?: string }[] }>> } } }
+    const call = (name: string, args: unknown) => server.instance.server._requestHandlers.get('tools/call')!({ method: 'tools/call', params: { name, arguments: args } }, {})
+    await call('describe_scene', {})
+    await call('describe_scene', { ids: ['tree'] })
+    const checked = await call('check_game_code', { behaviors: true })
+    expect(calls).toEqual([['scene.describe', {}], ['scene.getEntities', { ids: ['tree'] }], ['game.check', {}], ['game.listBehaviors', {}]])
+    expect(checked.content).toHaveLength(2)
   })
 })

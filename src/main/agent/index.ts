@@ -1,17 +1,43 @@
-import type { AgentEvent, AgentProviderStatus, AgentUsage } from '../../shared/agent'
+import { join } from 'node:path'
+import { app, shell } from 'electron'
+import type { AgentEvent, AgentProviderStatus, AgentRestoreRequest, AgentUsage } from '../../shared/agent'
+import type { Result } from '../../shared/project'
 import { emit, handle } from '../context'
 import { invokeEngine } from '../engine-rpc'
 import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
 import { agentConnections } from '../connections'
 import { ClaudeProvider } from './claude'
+import { CheckpointError, CheckpointManager } from './checkpoints'
 
 /** Local listeners of agent events (the development live benchmark); the chat panel gets them over IPC. */
 const listeners = new Set<(event: AgentEvent) => void>()
-const claude = new ClaudeProvider({ emit: (event) => { emit('agent:event', event); for (const listener of listeners) listener(event) }, invokeEngine, getProjectDir: () => getCurrentProject()?.path ?? null, connections: agentConnections })
+/** Restore points of each project (checkpoints.ts), in the app's user data; created on first use, after userData has its final location. */
+let checkpointManager: CheckpointManager | null = null
+const checkpoints = () => (checkpointManager ??= new CheckpointManager(join(app.getPath('userData'), 'checkpoints'), {
+  // A file too large to keep a copy of is never deleted outright: it goes to the system trash.
+  trash: (path) => shell.trashItem(path),
+}))
+const claude = new ClaudeProvider({ emit: (event) => { emit('agent:event', event); for (const listener of listeners) listener(event) }, invokeEngine, getProjectDir: () => getCurrentProject()?.path ?? null, connections: agentConnections,
+  checkpoints: { create: async (projectDir) => (await checkpoints().for(projectDir).create('before-reply')).id } })
 const codex: AgentProviderStatus = { id: 'codex', label: 'Codex', supported: false, installed: false,
   executablePath: null, version: null, authenticated: null, problem: 'Codex support is coming later.', models: [] }
 let registered = false
 let projectReset: Promise<void> = Promise.resolve()
+/** A restore in progress: a new message waits for it. */
+let restoring: Promise<unknown> = Promise.resolve()
+
+const checkpointFailure = (error: unknown): { ok: false; error: string } => ({ ok: false, error: error instanceof CheckpointError
+  ? error.message : `Couldn't read the restore point: ${error instanceof Error ? error.message : String(error)}` })
+const isRestoreRequest = (r: unknown): r is AgentRestoreRequest => {
+  const o = r as Partial<Record<keyof AgentRestoreRequest, unknown>> | null
+  const id = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length < 100
+  return !!o && id(o.target) && id(o.from) && (o.to === null || id(o.to)) && (o.expected === null || id(o.expected))
+}
+async function withCheckpoints<T>(run: (store: ReturnType<CheckpointManager['for']>) => Promise<T>): Promise<Result<T>> {
+  const project = getCurrentProject()
+  if (!project) return { ok: false, error: 'Open a project first.' }
+  try { return { ok: true, value: await run(checkpoints().for(project.path)) } } catch (error) { return checkpointFailure(error) }
+}
 
 export function registerAgentIpc(): void {
   if (registered) return
@@ -21,12 +47,27 @@ export function registerAgentIpc(): void {
   handle('agent:send', async (request) => {
     try {
       await projectReset
+      await restoring
       return request?.provider === 'claude' ? await claude.send(request) : { ok: false, error: 'Codex support is coming later.' }
     } catch { return { ok: false, error: 'The agent host could not accept this message.' } }
   })
   handle('agent:interrupt', async (id) => { await claude.interrupt(id).catch(() => undefined) })
   handle('agent:respondPermission', (response) => { claude.respondPermission(response) })
   handle('agent:disposeThread', async (id) => { await claude.disposeThread(id).catch(() => undefined) })
+  // "Undo Claude's changes": the renderer saves a checkpoint after each reply (once its own edits are written),
+  // asks what a restore would change, then restores. Never while Claude works: files would change under it.
+  handle('agent:saveCheckpoint', (since) => withCheckpoints(async (store) => {
+    const saved = await store.create('after-reply')
+    return { id: saved.id, changed: typeof since === 'string' && (await store.has(since)) ? (await store.changes(since, saved.id)).length : 0 }
+  }))
+  handle('agent:planRestore', (request) => isRestoreRequest(request) ? withCheckpoints((store) => store.plan(request)) : { ok: false, error: 'Invalid restore request.' })
+  handle('agent:restore', async (request) => {
+    if (!isRestoreRequest(request)) return { ok: false, error: 'Invalid restore request.' }
+    if (claude.busy()) return { ok: false, error: 'Claude is still working. Wait for it to finish, or press Stop, then try again.' }
+    const result = withCheckpoints((store) => store.restore(request))
+    restoring = result
+    return result
+  })
 }
 
 export async function shutdownAgents(): Promise<void> {

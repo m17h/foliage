@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { BoardEditSchema } from '../../shared/board-ops'
 import { BOARD_GUIDE, buildEngineGuideFile } from '../../shared/agent-guide'
-import { boardSchemas, renderListing } from './board-tools'
+import { boardSchemas, boardTools, renderListing } from './board-tools'
 import { toolLabel, userPrompt } from './mapping'
 import { needsApproval } from './permissions'
 
@@ -26,6 +26,17 @@ describe('board tools', () => {
     const status = z.object(boardSchemas.set_card_status)
     expect(status.safeParse({ board: 'b', cards: [] }).success).toBe(false)
     expect(status.safeParse({ board: 'b', cards: [{ id: 'a', status: 'built', note: 'n', links: ['entity:player'] }] }).success).toBe(true)
+  })
+
+  it('read_board lists the boards without a board, reads one, or opens it for the user', async () => {
+    const calls: [string, unknown][] = []
+    const invoke = (async (m: string, params: unknown) => { calls.push([m, params]); return m === 'board.list' ? { boards: [], open: null, selection: [] } : m === 'board.show' ? { path: 'boards/a.board.json', selection: ['x'] } : { outline: 'A', warnings: [] } }) as never
+    const read = boardTools(invoke).find((t) => t.name === 'read_board')!.handler as (a: unknown, e: unknown) => Promise<{ isError?: boolean; content: { text: string }[] }>
+    expect((await read({}, {})).content[0]!.text).toMatch(/no boards yet/)
+    await read({ board: 'A', brief: true }, {})
+    expect((await read({ board: 'A', show: true, cards: ['x'] }, {})).content[0]!.text).toBe('Showing boards/a.board.json with x selected.')
+    expect((await read({ cards: ['x'] }, {})).isError).toBe(true)
+    expect(calls).toEqual([['board.list', {}], ['board.read', { board: 'A', brief: true }], ['board.show', { board: 'A', cards: ['x'] }]])
   })
 
   it('render listings as short text', () => {

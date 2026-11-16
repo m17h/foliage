@@ -1,4 +1,14 @@
-/** Keeps editor edits and external scene files in sync without normalizing disk loads. */
+/**
+ * Keeps editor edits and external scene files in sync without normalizing disk loads.
+ *
+ * A change made to the scene file elsewhere (Claude writing it, a restore, another
+ * program) replaces the open scene, never silently:
+ * - while the user is dragging, it waits until the drag ends (nothing is saved meanwhile,
+ *   so the file's new content is not written over);
+ * - it is an undo step ("External change"): Undo brings back what the editor showed;
+ * - when it replaces edits that were not saved yet, listeners of
+ *   `onUnsavedEditsReplaced` are told (the app shows a short notice).
+ */
 import type { SceneDoc } from '@shared/scene'
 import { readForEditor, serializeForDisk } from '@/world/scene-io'
 import { bridge } from '@/lib/bridge'
@@ -24,11 +34,25 @@ let inFlight: { generation: number; revision: number; text: string; promise: Pro
  * (recognised by content, not by when it arrives), never an external change.
  */
 let written: { generation: number; path: string; text: string; doc: SceneDoc } | null = null
+/** A changed scene file read during a drag: reloaded when the drag ends (saving waits for it). */
+let pendingReload: string | null = null
+
+export interface UnsavedEditsReplaced {
+  /** Undoes the reload (brings the user's version back) while it is still the last step. */
+  undo(): void
+}
+const replacedListeners = new Set<(event: UnsavedEditsReplaced) => void>()
+
+/** Called whenever a change from disk replaces edits the editor had not saved yet. */
+export function onUnsavedEditsReplaced(listener: (event: UnsavedEditsReplaced) => void): () => void {
+  replacedListeners.add(listener)
+  return () => replacedListeners.delete(listener)
+}
 
 async function saveNow(): Promise<void> {
   if (inFlight) return inFlight.promise
   const { doc, path, savedDoc, gestureBase } = sceneStore.getState()
-  if (!doc || !path || doc === savedDoc || gestureBase || blocked || reading) return
+  if (!doc || !path || doc === savedDoc || gestureBase || blocked || reading || pendingReload) return
   const session = generation
   const revision = diskRevision
   const current = () => session === generation && sceneStore.getState().path === path
@@ -75,7 +99,7 @@ async function saveNow(): Promise<void> {
 
 function scheduleSave(): void {
   clearTimeout(saveTimer)
-  if (running && !blocked && !reading && sceneStore.getState().doc !== failedDoc &&
+  if (running && !blocked && !reading && !pendingReload && sceneStore.getState().doc !== failedDoc &&
     !projectStore.getState().busy) saveTimer = setTimeout(() => void saveNow(), AUTOSAVE_DELAY_MS)
 }
 
@@ -113,7 +137,24 @@ async function reloadFromDisk(path: string): Promise<void> {
     }
     blocked = false
     failedDoc = null
+    if (state.gestureBase) {
+      // Never cut a drag short: the file is read again when it ends.
+      pendingReload = path
+      return
+    }
+    pendingReload = null
+    const unsaved = !!state.doc && state.doc !== state.savedDoc
     state.replaceFromDisk(result.doc, result.text)
+    const step = sceneStore.getState().past.at(-1)
+    if (unsaved && step) {
+      const event: UnsavedEditsReplaced = {
+        undo: () => {
+          const now = sceneStore.getState()
+          if (now.path === path && now.past.at(-1)?.id === step.id) now.undo()
+        },
+      }
+      for (const listener of replacedListeners) listener(event)
+    }
   } catch (err) {
     if (session === generation && id === readId) {
       blocked = true
@@ -139,6 +180,7 @@ export function startPersistence(): () => void {
     reading = false
     blocked = false
     failedDoc = null
+    pendingReload = null
     clearTimeout(saveTimer)
   }
   reset()
@@ -147,6 +189,14 @@ export function startPersistence(): () => void {
     // it leaves something to redo, and a write of the undone edit may still be on its way.
     if (state.path !== previous.path || !state.doc ||
       (state.doc !== previous.doc && state.savedDoc === state.doc && !state.past.length && !state.future.length)) reset()
+    if (pendingReload && !state.gestureBase && state.path === pendingReload) {
+      // The drag that held back a change from disk is over: apply it now, before anything is saved.
+      const path = pendingReload
+      pendingReload = null
+      clearTimeout(saveTimer)
+      void reloadFromDisk(path)
+      return
+    }
     if (state.doc === previous.doc && state.gestureBase === previous.gestureBase) return
     clearTimeout(saveTimer)
     if (state.doc && state.doc !== state.savedDoc && !state.gestureBase) scheduleSave()
@@ -204,6 +254,6 @@ export async function flushPendingSave(): Promise<void> {
     await saveNow()
     const state = sceneStore.getState()
     if (session !== generation || !state.doc || state.doc === state.savedDoc ||
-      state.doc === failedDoc || state.gestureBase || blocked || reading) return
+      state.doc === failedDoc || state.gestureBase || blocked || reading || pendingReload) return
   } while (true)
 }

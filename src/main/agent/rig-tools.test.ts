@@ -45,6 +45,17 @@ describe('layered character tools', () => {
     expect(result).toEqual({ isError: true, content: [{ type: 'text', text: 'There is no part "x".' }] })
   })
 
+  it('view_character shows the pictures, or with facts the description in words', async () => {
+    const calls: string[] = []
+    const view = rigTools((async (method: string) => { calls.push(method); return { text: 'ok', images: [] } }) as never).find((t) => t.name === 'view_character')!
+    const handler = view.handler as unknown as (args: unknown, extra: unknown) => Promise<{ isError?: boolean }>
+    await handler({ character: 'a.rig.json', onion: true }, {})
+    await handler({ character: 'a.rig.json', facts: true }, {})
+    expect((await handler({ character: 'a.rig.json', facts: true, bones: true }, {})).isError).toBe(true)
+    expect(calls).toEqual(['rig.view', 'rig.describe'])
+    expect(toolLabel('mcp__engine__view_character', { character: 'a/b.rig.json', facts: true }, '/p').title).toBe('Describe character "b.rig.json"')
+  })
+
   it('are engine tools: titled, never asking for permission', () => {
     expect(toolLabel('mcp__engine__view_character', { character: 'art/hero/hero.rig.json' }, '/p')).toEqual({ kind: 'engine', title: 'View character "hero.rig.json"' })
     expect(toolLabel('mcp__engine__character_from_image', { image: 'art/fox.png' }, '/p').title).toBe('Make a character from "fox.png"')

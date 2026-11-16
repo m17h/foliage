@@ -1,6 +1,6 @@
 /**
  * Automatic checks of a character's motion, in plain words for the agent
- * (shown with describe_character and view_character): feet that slide
+ * (shown with view_character, facts and pictures): feet that slide
  * against the ground speed, key poses too alike to read, loops that jump
  * when they wrap, and attacks with even timing.
  */

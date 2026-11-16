@@ -1,9 +1,8 @@
 /**
  * Agent tools for "3D to pixel art": one call from a model file to finished,
- * animated sprite sheets in every direction (`model_to_pixel_art`), then
- * adjusting the recipe (`adjust_pixel_art`), looking closely
- * (`preview_pixel_art`) and painting corrections on single frames
- * (`touch_up_pixel_art`). Every call answers with facts and pictures
+ * animated sprite sheets in every direction, or adjusting a recipe and baking
+ * again (`model_to_pixel_art`), then looking closely at one animation and
+ * painting corrections on single frames (`baked_pixel_art`). Every call answers with facts and pictures
  * (contact sheets at real size and enlarged), so the agent can judge the
  * result the way an artist would.
  */
@@ -18,7 +17,7 @@ import type { EngineInvoker } from './types'
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/)
 
-/** Recipe settings (all optional; null in adjust_pixel_art restores the default). */
+/** Recipe settings (all optional; when changing a recipe, null restores the default). */
 export const bakeSettingsInput = z
   .object({
     clips: z.array(z.object({ clip: z.string().describe('Animation of the model'), name: z.string().optional().describe('Name in the sheet, as game code plays it (default: the clip\'s), e.g. { "clip": "Walk_Loop", "name": "walk" }'), frames: z.number().int().min(1).max(48).optional().describe('Drawings (default: from key poses)'), loop: z.boolean().optional() }).strict()).optional().describe('Animations to bake (default: all of the model\'s, including clips from its motion libraries). List them to bake only what the game uses, under the names its code plays'),
@@ -48,29 +47,26 @@ export const bakeToolSchemas = {
   model_to_pixel_art: {
     model: z.string().min(1).max(500).optional().describe('Project-relative .glb or .gltf, e.g. "assets/models/hero.glb"'),
     name: z.string().min(1).max(300).optional().describe('Recipe path without suffix (default "<model folder>/<model>-<view>")'),
-    settings: bakeSettingsInput.optional().describe('Leave out for good defaults; set only what the game needs (view, directions, height, style)'),
+    recipe: z.string().min(1).max(500).optional().describe('Instead of model: an existing *.bake.json to change with settings and bake again now'),
+    settings: nullable.optional().describe('Leave out for good defaults; set only what the game needs (view, directions, height, style). With recipe: the fields to change, null restores the default'),
     models: z.array(z.object({ model: z.string().min(1).max(500), name: z.string().min(1).max(300).optional(), settings: bakeSettingsInput.optional() }).strict()).min(1).max(40).optional()
       .describe('Several models in one call (props of a set): each {model, name?, settings?}; top-level settings apply to all, their own on top'),
   },
-  adjust_pixel_art: {
+  baked_pixel_art: {
     recipe: z.string().min(1).max(500).describe('The *.bake.json recipe'),
-    settings: nullable.describe('Fields to change; null restores the default'),
+    animation: z.string().min(1).max(60).optional().describe('Look: default walk/run or the first. Touch-up: required'),
+    direction: z.string().max(40).optional().describe('One direction only (default: all as rows); touch-up: the direction ("" or omitted for one-facing art), not a mirrored one'),
+    scale: z.number().int().min(1).max(12).optional().describe('Look: enlargement (default fits ~1500 px)'),
+    stability: z.boolean().optional().describe('Look: also the frames without the anti-flicker pass (top) vs as baked (bottom)'),
+    frame: z.number().int().min(0).max(255).optional().describe('Touch-up: drawing index within the animation (0-based, left to right on the contact sheet)'),
+    pixels: z.array(z.tuple([z.number().int().min(0), z.number().int().min(0), z.string()])).max(4096).optional().describe('Touch-up: [x, y, "#rrggbb"] (or "" to erase), frame coordinates from the top-left'),
+    clear: z.boolean().optional().describe('Touch-up: remove this drawing\'s touch-ups instead'),
   },
-  preview_pixel_art: {
-    recipe: z.string().min(1).max(500),
-    animation: z.string().max(60).optional().describe('Default: walk/run or the first'),
-    direction: z.string().max(40).optional().describe('One direction only (default: all as rows)'),
-    scale: z.number().int().min(1).max(12).optional().describe('Enlargement (default fits ~1500 px)'),
-    stability: z.boolean().optional().describe('Also show the frames without the anti-flicker pass (top) vs as baked (bottom)'),
-  },
-  touch_up_pixel_art: {
-    recipe: z.string().min(1).max(500),
-    animation: z.string().min(1).max(60),
-    direction: z.string().max(40).optional().describe('Direction name ("" or omitted for one-facing art); not a mirrored one'),
-    frame: z.number().int().min(0).max(255).describe('Drawing index within the animation (0-based, as the contact sheet shows them left to right)'),
-    pixels: z.array(z.tuple([z.number().int().min(0), z.number().int().min(0), z.string()])).max(4096).optional().describe('[x, y, "#rrggbb"] (or "" to erase), frame coordinates from the top-left'),
-    clear: z.boolean().optional().describe('Remove this drawing\'s touch-ups instead'),
-  },
+}
+
+/** Settings for a new bake: null (= the default) is the same as leaving the field out. */
+function withoutNulls(settings: Record<string, unknown> | undefined): z.infer<typeof bakeSettingsInput> | undefined {
+  return settings ? Object.fromEntries(Object.entries(settings).filter(([, v]) => v !== null)) as z.infer<typeof bakeSettingsInput> : undefined
 }
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
@@ -107,33 +103,33 @@ export function bakeTools(invoke: EngineInvoker) {
   return [
     compactTool(
       'model_to_pixel_art',
-      'Turn 3D models (.glb/.gltf; one, or many with models) into finished pixel-art sprite sheets: every animation, in every direction the view needs, shaded in clean color ramps, outlined, flicker-free, with a normal map. Writes <name>.bake.json (the recipe) and its outputs <name>.png, <name>.normal.png, <name>.sprite.json beside it; when the model, recipe or style changes later, the editor re-bakes by itself. Returns facts (frame size, animations, directions, colors, warnings) and pictures at real size and enlarged; look at them before using the sprite. Good defaults: pass only what the game needs. Settings: engine_reference("bake-settings").',
-      bakeToolSchemas.model_to_pixel_art, { loose: { settings: 'Leave out for good defaults; set only what the game needs (view, directions, height, style). With models: applies to all.', models: 'Several models in ONE call (every prop of a set): [{model, name?, settings?}]' }, topic: 'bake-settings' },
+      'Turn 3D models (.glb/.gltf; one, or many with models) into finished pixel-art sprite sheets: every animation, in every direction the view needs, shaded in clean color ramps, outlined, flicker-free, with a normal map. Writes <name>.bake.json (the recipe) and its outputs <name>.png, <name>.normal.png, <name>.sprite.json beside it; when the model, recipe or style changes later, the editor re-bakes by itself. With recipe instead of model: change that recipe\'s settings (one or two at a time, then compare) and bake again now. Returns facts (frame size, animations, directions, colors, warnings) and pictures at real size and enlarged; look at them before using the sprite. Good defaults: pass only what the game needs. Settings: engine_reference("bake-settings").',
+      bakeToolSchemas.model_to_pixel_art, { loose: { settings: 'Leave out for good defaults; set only what the game needs (view, directions, height, style). With models: applies to all. With recipe: fields to change, null restores the default.', models: 'Several models in ONE call (every prop of a set): [{model, name?, settings?}]' }, topic: 'bake-settings' },
       async (p) => {
-        if (!p.models) {
-          if (!p.model) return { isError: true, content: [{ type: 'text', text: 'Give model (one) or models (several).' }] }
-          return bakeCall(invoke, 'bake.create', { model: p.model, name: p.name, settings: p.settings })
+        if (p.recipe) {
+          if (p.model || p.models || p.name) return { isError: true, content: [{ type: 'text', text: 'Give recipe (change an existing bake) or model/models (a new bake), not both.' }] }
+          if (!p.settings) return { isError: true, content: [{ type: 'text', text: 'With recipe, give settings: the fields to change (null restores a default). To look at a bake, use baked_pixel_art.' }] }
+          return bakeCall(invoke, 'bake.update', { recipe: p.recipe, settings: p.settings as Record<string, unknown> })
         }
-        return bakeMany(invoke, [...(p.model ? [{ model: p.model, name: p.name }] : []), ...p.models], p.settings)
+        const settings = withoutNulls(p.settings as Record<string, unknown> | undefined)
+        if (!p.models) {
+          if (!p.model) return { isError: true, content: [{ type: 'text', text: 'Give model (one), models (several) or recipe (change an existing bake).' }] }
+          return bakeCall(invoke, 'bake.create', { model: p.model, name: p.name, settings })
+        }
+        return bakeMany(invoke, [...(p.model ? [{ model: p.model, name: p.name }] : []), ...p.models], settings)
       },
     ),
-    compactTool(
-      'adjust_pixel_art',
-      'Change a pixel-art bake recipe (size, view, directions, style, outline, shading, detail, colors, animations and their drawing counts...) and bake again now. Same report and pictures as model_to_pixel_art. Change one or two things at a time and compare. Settings: engine_reference("bake-settings").',
-      bakeToolSchemas.adjust_pixel_art, { loose: { settings: 'Fields to change; null restores the default.' }, topic: 'bake-settings' },
-      (p) => bakeCall(invoke, 'bake.update', { recipe: p.recipe, settings: p.settings as Record<string, unknown> }),
-    ),
     tool(
-      'preview_pixel_art',
-      'Look closely at one animation of a bake: rows = directions, drawings left to right, real size on top and enlarged below; per direction the flicker repaired, boil and pose fingerprints. stability: true adds the same frames without the anti-flicker pass for comparison.',
-      bakeToolSchemas.preview_pixel_art,
-      (p) => bakeCall(invoke, 'bake.preview', p),
-    ),
-    tool(
-      'touch_up_pixel_art',
-      'Paint pixel corrections on one drawing of a baked animation (a face, a hand, a weapon smear). Kept in the recipe and reapplied on every re-bake while that drawing\'s pose is unchanged (reported as stale otherwise). Returns the drawing before and after, enlarged.',
-      bakeToolSchemas.touch_up_pixel_art,
-      (p) => bakeCall(invoke, 'bake.touchUp', p),
+      'baked_pixel_art',
+      'Look closely at one animation of a bake, or touch up one drawing of it. Look (no frame): rows = directions, drawings left to right, real size on top and enlarged below; per direction the flicker repaired, boil and pose fingerprints; stability adds the frames without the anti-flicker pass. Touch-up (animation, frame, pixels or clear): paint corrections (a face, a hand, a weapon smear), kept in the recipe and reapplied on every re-bake while that drawing\'s pose is unchanged (reported as stale otherwise); returns the drawing before and after.',
+      bakeToolSchemas.baked_pixel_art,
+      (p) => {
+        const { recipe, animation, direction, scale, stability, frame, pixels, clear } = p
+        if (frame === undefined && pixels === undefined && clear === undefined) return bakeCall(invoke, 'bake.preview', { recipe, animation, direction, scale, stability })
+        if (!animation || frame === undefined) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'A touch-up needs animation and frame (plus pixels, or clear: true). Without frame, pixels and clear it shows the animation.' }] })
+        if (scale !== undefined || stability !== undefined) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'scale and stability are for looking (no frame); a touch-up takes animation, direction, frame, pixels, clear.' }] })
+        return bakeCall(invoke, 'bake.touchUp', { recipe, animation, direction, frame, pixels, clear })
+      },
     ),
   ]
 }
@@ -142,8 +138,7 @@ export function bakeToolLabels(p: Record<string, unknown>): Record<string, strin
   const file = (v: unknown) => JSON.stringify(typeof v === 'string' ? v.split('/').pop() : '')
   return {
     model_to_pixel_art: Array.isArray(p.models) ? `Pixel art from ${p.models.length + (p.model ? 1 : 0)} models` : `Pixel art from ${file(p.model)}`,
-    adjust_pixel_art: `Adjust pixel art ${file(p.recipe)}`,
-    preview_pixel_art: `Look at pixel art ${file(p.recipe)}`,
-    touch_up_pixel_art: `Touch up pixel art ${file(p.recipe)}`,
+    ...(p.recipe ? { model_to_pixel_art: `Adjust pixel art ${file(p.recipe)}` } : {}),
+    baked_pixel_art: `${p.frame === undefined && p.pixels === undefined && p.clear === undefined ? 'Look at' : 'Touch up'} pixel art ${file(p.recipe)}`,
   }
 }

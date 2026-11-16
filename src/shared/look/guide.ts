@@ -52,7 +52,7 @@ shadows, ambient occlusion, bloom, anti-aliasing; default medium).
 
 Examples: \`{ mood: "night", fog: { amount: 0.2 } }\`; \`{ timeOfDay: 7 }\`;
 \`{ sky: { clouds: 0.8 }, look: { grade: "cinematic" } }\`; \`{ fog: null }\`.
-Check with \`capture_viewport\` (it shows the look) or \`capture_game\`.
+Check with \`capture_viewport\` (it shows the look) or \`play_game\` with \`capture\`.
 
 ## Materials and textures
 

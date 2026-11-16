@@ -27,7 +27,8 @@ import {
   updateEntity,
 } from '@shared/scene-ops'
 import { bridge } from '@/lib/bridge'
-import { sceneStore } from '@/store/scene'
+import { sceneStore, waitForGestureEnd } from '@/store/scene'
+import { runAsAi } from '@/store/ai-edits'
 import { getViewportHandle } from '@/viewport/handle'
 import { gameCanvasCapture, gameState, gameViewRect, listBehaviors, playGame, sendGameInput, stopGame } from '@/play/agent'
 import { boardHandlers, boardSchemas } from './board-handlers'
@@ -386,7 +387,12 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
     const handler = handlers[method] as ((params: unknown) => unknown) | undefined
     if (!handler) throw new Error(`Unknown engine method "${request.method}".`)
     const params = schemas[method].parse(request.params)
-    const result = await handler(params)
+    // Never cut off a drag the user is making: wait for it to end (calls keep their order).
+    // Edits made while the call runs are the AI's: they respect locks (store/scene.ts).
+    // Play calls (long, and they edit nothing) are left out, so the user's edits meanwhile stay theirs.
+    const play = method.startsWith('game.')
+    if (!play) await waitForGestureEnd()
+    const result = play ? await handler(params) : await runAsAi(() => handler(params))
     bridge.send('engine-rpc:response', { id: request.id, ok: true, result })
   } catch (err) {
     bridge.send('engine-rpc:response', {

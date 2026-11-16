@@ -8,7 +8,7 @@ import { SpriteComponentSchema, type Entity, type SceneDoc } from '@shared/scene
 import { backdropSize, backdropSprite, type BackdropKind } from '@shared/tilemap/backdrop'
 import { TILEMAPS_DIR, tilePixels, type Place, type TilemapDoc, type TilemapLook } from '@shared/tilemap/format'
 import { generateMap, startInfo, type StartId } from '@shared/tilemap/generate'
-import { applyOps, type TilemapOp } from '@shared/tilemap/ops'
+import { applyOps, checkTilemapOps, type TilemapOp } from '@shared/tilemap/ops'
 import { cellInfo } from '@shared/tilemap/query'
 import { MapResolver } from '@shared/tilemap/autotile'
 import { atlasSource } from '@runtime/tilemap/sheets'
@@ -164,18 +164,45 @@ export async function createTilemap(options: CreateTilemapOptions): Promise<{ id
   return { id: placed.id, file, doc, placed: count, dress, start: startPoint(doc, position) }
 }
 
-/** Runs operations on a map as one undo step; returns what each did. */
+/**
+ * Runs operations on a map as one undo step; returns what each did. All or
+ * nothing: oversized operations are refused before anything changes, and
+ * when one fails part-way the map is put back as it was. Only the chunks the
+ * operations write are copied for undo.
+ */
 export async function runTilemapOps(file: string, ops: readonly TilemapOp[], label = 'Edit tilemap'): Promise<string[]> {
   const map = await openTilemap(file)
   if (!map) throw new Error(`Tilemap "${file}" could not be opened.`)
+  try {
+    checkTilemapOps(map.doc, map.data, ops)
+  } catch (error) {
+    throw new Error(`${error instanceof Error ? error.message : String(error)} (Nothing was changed.)`)
+  }
   const edit = beginTilemapEdit(file, label)!
-  edit.touchAll()
-  const terrains = map.doc.terrains.length
-  const places = JSON.stringify(map.doc.places)
-  const result = applyOps(map.doc, map.data, ops)
-  if (map.doc.terrains.length !== terrains || JSON.stringify(map.doc.places) !== places) tilemapDocChanged(file)
+  // The operations change the description in place (new terrains, places): they work on a copy, kept only when all succeed.
+  const doc = structuredClone(map.doc)
+  const before = JSON.stringify(map.doc)
+  let lines: string[] = []
+  edit.watch()
+  try {
+    // One batch: views redraw once, after the map has its new description.
+    map.data.batch(() => {
+      try {
+        lines = applyOps(doc, map.data, ops).lines
+      } catch (error) {
+        edit.rollback()
+        throw error
+      }
+      if (JSON.stringify(doc) !== before) map.doc = doc
+    })
+  } catch (error) {
+    throw new Error(`${error instanceof Error ? error.message : String(error)} (Nothing was changed.)`)
+  } finally {
+    edit.unwatch()
+  }
+  if (map.doc === doc) tilemapDocChanged(file)
   edit.commit()
-  return result.lines
+  return lines
 }
 
 /** A map's places as the 2D kit's marks (world meters, y up). */
@@ -367,11 +394,12 @@ export async function resizeTilemapEdges(file: string, edges: MapEdges): Promise
   const label = `${what} the map to ${nw} x ${nh}`
   // The map object moves when the left or top edge does, so the painted world stays put.
   const entity = sceneTilemaps().find((t) => t.file === file)?.entity
-  let moved = -1
+  // The scene step that moved it (by identity: a full history keeps its length).
+  let moved: number | null = null
   if (entity && (left || top)) {
     const [x, y, z] = entity.transform.position
     sceneStore.getState().commit(label, (d) => ({ ...d, entities: d.entities.map((e) => (e.id === entity.id ? { ...e, transform: { ...e.transform, position: [x - left, y + top, z] } } : e)) }))
-    moved = sceneStore.getState().past.length
+    moved = sceneStore.getState().past.at(-1)?.id ?? null
   }
   swap(after)
   pushWorldStep(file, label, {
@@ -379,11 +407,11 @@ export async function resizeTilemapEdges(file: string, edges: MapEdges): Promise
     undo: () => {
       swap(before)
       const scene = sceneStore.getState()
-      if (moved > 0 && scene.past.length === moved) scene.undo()
+      if (moved !== null && scene.past.at(-1)?.id === moved) scene.undo()
     },
     redo: () => {
       const scene = sceneStore.getState()
-      if (moved > 0 && scene.past.length === moved - 1) scene.redo()
+      if (moved !== null && scene.future.at(-1)?.id === moved) scene.redo()
       swap(after)
     },
   })

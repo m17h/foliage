@@ -5,6 +5,7 @@
  */
 import { app, dialog, shell } from 'electron'
 import { DEV_SEAMS } from '../dev-seams'
+import { heldBack } from './file-event-hold'
 import { watch, type FSWatcher } from 'chokidar'
 import { randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
@@ -152,6 +153,12 @@ async function stopWatching(): Promise<void> {
 function startWatching(root: string): void {
   const notify = (kind: 'added' | 'changed' | 'removed', isDirectory: boolean) => (path: string) => {
     const event: FileChangeEvent = { path: toPosix(relative(root, path)), kind, isDirectory }
+    // A scene Claude's shell command may have changed against the user's locks waits until it is checked (agent/shell-file-check.ts).
+    if (!heldBack(event, send)) send(event)
+  }
+  const send = (event: FileChangeEvent) => {
+    // Held events of a project that has since closed are dropped.
+    if (watcher !== own) return
     emit('project:fileChanged', event)
     for (const listener of fileListeners) {
       try {
@@ -178,6 +185,7 @@ function startWatching(root: string): void {
     .on('addDir', notify('added', true))
     .on('unlinkDir', notify('removed', true))
     .on('error', () => undefined)
+  const own = watcher
 }
 
 // --- open / create / close --------------------------------------------------

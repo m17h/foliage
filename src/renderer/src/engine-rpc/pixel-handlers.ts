@@ -79,7 +79,7 @@ export async function openDoc(ref: string): Promise<{ path: string; doc: PixelDo
     const message = err instanceof Error ? err.message : String(err)
     // A document that exists but does not read was almost always edited by hand: say which tool does it.
     const handEdited = !/not (exist|found)|ENOENT|no such/i.test(message)
-      ? ' Pixel documents are written only by the pixel tools (cels are compressed): do not edit .pixel.json by hand or with scripts. A blank document of any size: pixel_create {path, width, height, palette: "<other doc>" to share colors, layers: [...]}; layers, frames, size: pixel_edit; drawing: pixel_draw or pixel_script.'
+      ? ' Pixel documents are written only by the pixel tools (cels are compressed): do not edit .pixel.json by hand or with scripts. A blank document of any size: pixel_create {path, width, height, palette: "<other doc>" to share colors, layers: [...]}; drawing, layers, frames, size: pixel_draw (or pixel_script).'
       : ''
     throw new Error(`${message}${handEdited}${known.length ? ` Documents: ${known.slice(0, 20).join(', ')}.` : ' Create one with pixel_create.'}`)
   }
@@ -219,7 +219,7 @@ function scoreText(c: Awaited<ReturnType<typeof scoreAgainstReference>>): string
   const lines: string[] = []
   const prev = history.length > 1 ? history[history.length - 2]! : null
   lines.push(`Match ${r.score}/100 (silhouette ${r.silhouette}, tone ${r.tone}, detail ${r.detail})${prev !== null ? `, ${r.score >= prev ? '+' : ''}${(r.score - prev).toFixed(1)} since the last score` : ''}. Progress: ${history.map((s) => s.toFixed(0)).join(' > ')}.`)
-  lines.push(`At ${'this size'} a faithful sprite can reach about ${ceiling.ceiling} (${Math.round(ceiling.lostShare * 100)}% of the reference's detail is finer than one canvas pixel).${ceiling.suggestedSize ? ` For more detail use about ${ceiling.suggestedSize[0]}x${ceiling.suggestedSize[1]} (pixel_edit resize, then pixel_reference action "start" again).` : ''}`)
+  lines.push(`At ${'this size'} a faithful sprite can reach about ${ceiling.ceiling} (${Math.round(ceiling.lostShare * 100)}% of the reference's detail is finer than one canvas pixel).${ceiling.suggestedSize ? ` For more detail use about ${ceiling.suggestedSize[0]}x${ceiling.suggestedSize[1]} (pixel_draw op resize, then pixel_reference action "start" again).` : ''}`)
   if (r.regions.length) {
     lines.push('Regions that differ most (canvas coordinates; boxed and numbered in the image):')
     for (const g of r.regions) lines.push(`${g.rank}. [${g.kind}, ${Math.round(g.weight * 100)}% of the difference] ${g.message}`)
@@ -228,7 +228,7 @@ function scoreText(c: Awaited<ReturnType<typeof scoreAgainstReference>>): string
   const target = Math.min(90, ceiling.ceiling - 3)
   const stalled = history.length >= 3 && history[history.length - 1]! - history[history.length - 3]! < 1
   if (r.score >= target && c.craft.length) lines.push(`The match is good (${r.score} >= ${target.toFixed(0)}). Fix the craft notes above while keeping the score above ${(target - 3).toFixed(0)}, then animate.`)
-  else if (r.score >= target) lines.push(`STOP: the score is at or above ${target.toFixed(0)}, the practical target at this size. Polish by eye (pixel_preview), then animate.`)
+  else if (r.score >= target) lines.push(`STOP: the score is at or above ${target.toFixed(0)}, the practical target at this size. Polish by eye (pixel_view pictures), then animate.`)
   else if (stalled) lines.push('STOP or change approach: the last two fixes gained less than 1 point. Look at the comparison image: the remaining difference may be the style simplification pixel art needs; judge by eye.')
   else lines.push(`Next: fix region 1 (and 2 if quick) with pixel_draw, then pixel_reference action "score". Target ${target.toFixed(0)}.`)
   return lines.join('\n')
@@ -240,7 +240,7 @@ export const pixelHandlers: Handlers = {
   async 'pixel.list'() {
     const { paths, connected } = pixelStore.getState()
     if (!connected) throw new Error('No project is open in the editor.')
-    const lines = [paths.length ? `Pixel documents: ${paths.join(', ')}` : 'No pixel documents yet. Create one with pixel_create (or pixel_import / pixel_reference from an image).']
+    const lines = [paths.length ? `Pixel documents: ${paths.join(', ')}` : 'No pixel documents yet. Create one with pixel_create (also from an image with source) or pixel_reference.']
     lines.push(`Built-in palettes: ${BUILTIN_PALETTES.map((p) => `${p.name} (${p.colors.length} colors) ${p.mood}`).join(' | ')}`)
     lines.push(`Built-in styles (pixel_create style): ${BUILTIN_STYLES.map((s) => `${s.name}: ${s.description}`).join(' | ')}`)
     return { text: lines.join('\n') }

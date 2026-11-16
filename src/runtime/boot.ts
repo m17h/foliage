@@ -43,7 +43,8 @@ export async function boot(options: GameBootOptions): Promise<void> {
   // keep them until the runtime exists.
   const early: { controls?: unknown; sliders?: unknown } = {}
   // Splats the editor already decoded arrive right after "ready" (runtime/render/splats/provided.ts).
-  if (mode === 'play') setSplatsHosted(true)
+  // Only inside the editor: an exported game has no host and decodes its splats itself without waiting.
+  if (mode === 'play' && host.connected) setSplatsHosted(true)
   const stopSplatListener = mode === 'play' ? host.listen((message) => {
     if (message.type === 'splat-data') provideSplatData(message.key, message.data as DecodedSplat)
   }) : () => {}

@@ -13,6 +13,8 @@ import { createMappingState, friendlyError, mapMessage, object, resultTotals, tu
 import type { UsageTotals } from './mapping'
 import { ThreadPermissions } from './permissions'
 import { checkWrittenFile } from './file-check-hook'
+import { SHELL_START_TOOLS, SHELL_TOOLS, ShellFileCheck } from './shell-file-check'
+import { SceneWriteGuard } from './scene-lock-guard'
 import { isolationOptions } from './session-options'
 import type { AgentHostDependencies, AgentProvider } from './types'
 
@@ -123,9 +125,21 @@ export class ClaudeProvider implements AgentProvider {
   }
   private async run(thread: Thread, turn: Turn, request: AgentSendRequest): Promise<void> {
     let state = createMappingState(request.threadId, turn.id, thread.cwd)
+    // Project file checks after writes and commands; scenes the user locked things in are guarded (scene-lock-guard.ts).
+    const shellCheck = new ShellFileCheck(thread.cwd)
+    const sceneWrites = new SceneWriteGuard(thread.cwd)
     let releaseInput!: () => void
     const inputDone = new Promise<void>((r) => { releaseInput = r })
     try {
+      // A restore point of the project before Claude works on it ("Undo Claude's changes").
+      // The renderer wrote its unsaved edits before sending. A failure is said, never blocks the turn.
+      if (this.host.checkpoints) {
+        let checkpointId: string | null = null
+        let checkpointError: string | null = null
+        try { checkpointId = await this.host.checkpoints.create(thread.cwd) } catch (error) { checkpointError = error instanceof Error ? error.message : String(error) }
+        this.emit({ threadId: request.threadId, type: 'checkpoint', turnId: turn.id, checkpointId, error: checkpointError })
+      }
+      if (turn.abort.signal.aborted) return
       const status = await this.discovery.status()
       if (turn.abort.signal.aborted) return
       if (!status.installed || !status.executablePath || status.authenticated === false) throw new Error(status.problem ?? 'Claude Code is not installed.')
@@ -168,12 +182,42 @@ export class ClaudeProvider implements AgentProvider {
           }
           return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision:
             await thread.permissions.shouldAsk(input.tool_name, input.tool_input, request.permissionMode) ? 'ask' : 'allow' } }
+        }] },
+        // Lists the project files the editor reads before a command, to check the ones it changes (shell-file-check.ts).
+        { matcher: SHELL_START_TOOLS.source, hooks: [async (input) => {
+          if (input.hook_event_name === 'PreToolUse') await shellCheck.start(input.tool_use_id)
+          return {}
+        }] },
+        // A write to a scene that would change what the user locked is refused before it touches the disk.
+        { matcher: 'Write|Edit|MultiEdit', hooks: [async (input) => {
+          if (input.hook_event_name !== 'PreToolUse') return {}
+          const refusal = await sceneWrites.before(input.tool_use_id, input.tool_name, input.tool_input).catch(() => null)
+          return refusal ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: refusal } } : {}
         }] }],
         // A project file the agent just wrote that the editor cannot read (or reads with changes) is said right there.
         PostToolUse: [{ matcher: 'Write|Edit|MultiEdit', hooks: [async (input) => {
           if (input.hook_event_name !== 'PostToolUse') return {}
-          const problem = await checkWrittenFile(input.tool_name, input.tool_input, thread.cwd).catch(() => null)
+          // One that got through anyway (its result could not be worked out beforehand) is put back.
+          const refused = await sceneWrites.after(input.tool_use_id).catch(() => null)
+          const problem = refused ?? await checkWrittenFile(input.tool_name, input.tool_input, thread.cwd).catch(() => null)
           return problem ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: problem } } : {}
+        }] },
+        // The same check for project files a command changed (a script rewriting a scene, ...).
+        { matcher: SHELL_TOOLS.source, hooks: [async (input) => {
+          if (input.hook_event_name !== 'PostToolUse') return {}
+          const problem = await shellCheck.finish(input.tool_use_id).catch(() => null)
+          return problem ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: problem } } : {}
+        }] }],
+        // A command that failed may still have changed files.
+        PostToolUseFailure: [{ matcher: SHELL_TOOLS.source, hooks: [async (input) => {
+          if (input.hook_event_name !== 'PostToolUseFailure') return {}
+          const problem = await shellCheck.finish(input.tool_use_id).catch(() => null)
+          return problem ? { hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: problem } } : {}
+        }] },
+        { matcher: 'Write|Edit|MultiEdit', hooks: [async (input) => {
+          if (input.hook_event_name !== 'PostToolUseFailure') return {}
+          const refused = await sceneWrites.after(input.tool_use_id).catch(() => null)
+          return refused ? { hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: refused } } : {}
         }] }] },
         spawnClaudeCodeProcess: (opts) => {
           // SDK launches native paths directly and JS via its runtime (normally
@@ -261,6 +305,8 @@ export class ClaudeProvider implements AgentProvider {
     } finally {
       releaseInput()
       thread.permissions.denyPending()
+      shellCheck.dispose()
+      sceneWrites.dispose()
       try { turn.query?.close() } catch { /* still reap our child */ }
       await this.reap(turn)
       if (thread.turn === turn) thread.turn = undefined
@@ -278,6 +324,11 @@ export class ClaudeProvider implements AgentProvider {
       await exitedWithin(turn.exited, 1000)
     }
     await turn.treeKill
+  }
+  /** True while any conversation has a turn running or stopping (restoring files then is refused). */
+  busy(): boolean {
+    for (const thread of this.threads.values()) if (thread.turn) return true
+    return false
   }
   async interrupt(threadId: string): Promise<void> {
     const thread = this.threads.get(threadId)

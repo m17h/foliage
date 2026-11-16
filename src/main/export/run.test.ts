@@ -1,0 +1,246 @@
+/**
+ * The whole export on real demo projects, with the real engine and bundler,
+ * and a stand-in for Electron's program files (the real ones are copied in
+ * the end-to-end check, see the report). Launching the result is not part of
+ * unit tests.
+ */
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { DEMO_IDS, type DemoId } from '@shared/demos'
+import type { ExportProgress } from '@shared/export'
+import { PROJECT_MANIFEST_FILE, type ProjectInfo } from '@shared/project'
+import { readZip } from '../motion/zip'
+import { buildDemoFiles } from '../project/templates'
+import { repoLayout } from '../game/engine-paths'
+import { collectProjectFiles } from './collect'
+import { EXPORT_MARKER, exportGame, gameFolderOf, type ExportDeps } from './run'
+import type { RuntimeSource } from './runtime-files'
+import { readWindowsExeInfo } from './exe-resources'
+import { encodePng, pngSize } from './icons'
+
+const repo = resolve(import.meta.dirname, '../../..')
+const engine = repoLayout(repo)
+const temps: string[] = []
+const temp = (prefix = 'foliage-export-') => {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  temps.push(dir)
+  return dir
+}
+afterEach(() => {
+  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+function writeFiles(root: string, files: Map<string, string | Uint8Array> | Record<string, string>) {
+  for (const [path, data] of files instanceof Map ? files : Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true })
+    writeFileSync(join(root, path), data)
+  }
+}
+
+function demoProject(demo: DemoId, extra: Record<string, string> = {}): ProjectInfo {
+  const path = temp('foliage-export-project-')
+  writeFiles(path, buildDemoFiles('Demo', demo))
+  writeFiles(path, extra)
+  const manifest = JSON.parse(readFileSync(join(path, PROJECT_MANIFEST_FILE), 'utf8'))
+  return { path, name: demo === 'ring-runner' ? 'Ring Runner' : 'Lantern Hollow', manifest }
+}
+
+/** A real (small) Windows program, standing in for electron.exe so its icon and name can be set. */
+const standInExe = resolve(repo, 'node_modules/@esbuild/win32-x64/esbuild.exe')
+
+/** Looks like Electron's dist folder for Windows. */
+function fakeRuntime(): RuntimeSource {
+  const dir = temp('foliage-export-runtime-')
+  writeFiles(dir, {
+    'electron.exe': 'MZ fake program',
+    'ffmpeg.dll': 'dll',
+    'LICENSES.chromium.html': '<html>licenses</html>',
+    'locales/en-US.pak': 'en',
+    'locales/de.pak': 'de',
+    'resources/default_app.asar': 'default app',
+  })
+  if (existsSync(standInExe)) copyFileSync(standInExe, join(dir, 'electron.exe'))
+  return { dir, executable: 'electron.exe', origin: 'electron-dist' }
+}
+
+function deps(project: ProjectInfo, progress: ExportProgress[] = []): ExportDeps {
+  return {
+    project,
+    engine,
+    runtime: fakeRuntime(),
+    platform: 'win32',
+    documentsDir: temp('foliage-export-docs-'),
+    readPackFile: async () => {
+      throw new Error('no packs in tests')
+    },
+    onProgress: (p) => progress.push(p),
+  }
+}
+
+describe('export game', () => {
+  it.each(DEMO_IDS)('exports the %s demo as a Windows program with only the game files', async (demo) => {
+    const project = demoProject(demo)
+    const progress: ExportProgress[] = []
+    const d = deps(project, progress)
+    const result = await exportGame({ web: true }, d)
+    if (!result.ok) throw new Error(result.error)
+    const s = result.summary
+    expect(s.folder).toBe(join(d.documentsDir, 'Foliage Exports', project.name))
+    expect(s.program).toBe(join(s.folder, project.name, `${project.name}.exe`))
+    if (existsSync(standInExe)) {
+      // The program file carries the game's name and the neutral icon, not the stand-in's.
+      const info = await readWindowsExeInfo(s.program)
+      expect(info.strings).toMatchObject({ ProductName: project.name, FileDescription: project.name, OriginalFilename: `${project.name}.exe` })
+      expect(info.strings.CompanyName).toBeUndefined()
+      expect(info.iconSizes).toEqual([16, 32, 48, 256])
+      expect(s.notes).toEqual([])
+    }
+    const appRoot = join(s.folder, project.name)
+    // Electron without its default app and with English only; the README goes along.
+    expect(readdirSync(appRoot).sort()).toEqual([`${project.name}.exe`, 'LICENSES.chromium.html', 'README.txt', 'ffmpeg.dll', 'locales', 'resources'].sort())
+    expect(readdirSync(join(appRoot, 'locales'))).toEqual(['en-US.pak'])
+    expect(readdirSync(join(appRoot, 'resources'))).toEqual(['app'])
+    const app = join(appRoot, 'resources', 'app')
+    expect(readdirSync(app).sort()).toEqual(['files.json', 'game', 'game.json', 'icon.png', 'main.js', 'package.json'])
+    const main = readFileSync(join(app, 'main.js'), 'utf8')
+    expect(main).toContain('registerSchemesAsPrivileged')
+    expect(main).toMatch(/if \(true\) start\(\)|start\(\);?\s*$/m)
+    expect(JSON.parse(readFileSync(join(app, 'package.json'), 'utf8')).main).toBe('main.js')
+    expect(JSON.parse(readFileSync(join(app, 'game.json'), 'utf8')).title).toBe(project.name)
+
+    const game = gameFolderOf(appRoot, 'win32')
+    const served: string[] = JSON.parse(readFileSync(join(app, 'files.json'), 'utf8'))
+    expect(served).toContain('index.html')
+    expect(served).toContain('game.js')
+    expect(served).toContain('project/scenes/main.scene.json')
+    expect(served).toContain('project/controls.json')
+    for (const file of served) expect(existsSync(join(game, ...file.split('/')))).toBe(true)
+    // No editor files, plans or source code.
+    expect(served.some((f) => /boards\/|\.board\.json|AGENTS\.md|CLAUDE\.md|foliage\.project\.json|\.foliage|\.ts$|behaviors\//.test(f))).toBe(false)
+    // The code: minified, no source map, the demo's behaviors inside.
+    const js = readFileSync(join(game, 'game.js'), 'utf8')
+    expect(js).not.toContain('sourceMappingURL')
+    expect(js.length).toBeGreaterThan(100_000)
+    expect(js).toContain(demo === 'ring-runner' ? 'behaviors/Collectible.ts' : 'behaviors/Gem.ts')
+    expect(s.codeBytes).toBe(Buffer.byteLength(js))
+    if (demo === 'lantern-hollow') expect(served).toContain('project/assets/sprites/hero.png')
+
+    // The .zip holds the same program, the web folder the same game.
+    expect(s.zipPath).toBe(join(s.folder, `${project.name} (Windows).zip`))
+    const names = readZip(new Uint8Array(readFileSync(s.zipPath!))).map((e) => e.name)
+    expect(names).toContain(`${project.name}/${project.name}.exe`)
+    expect(names).toContain(`${project.name}/resources/app/game/game.js`)
+    expect(readFileSync(join(s.folder, 'web', 'index.html'), 'utf8')).toContain('src="game.js"')
+    expect(existsSync(join(s.folder, EXPORT_MARKER))).toBe(true)
+    expect(progress.at(-1)).toMatchObject({ step: 'done', fraction: 1 })
+    // Nothing left over next to the export.
+    expect(readdirSync(dirname(s.folder))).toEqual([project.name])
+
+    // Exporting again replaces the earlier export.
+    const again = await exportGame({ zip: false }, d)
+    expect(again.ok).toBe(true)
+    expect(existsSync(join(s.folder, 'web'))).toBe(false)
+  }, 120_000)
+
+  it('refuses while the game code has an error, and says where', async () => {
+    const project = demoProject('ring-runner', { 'behaviors/Broken.ts': 'export const x = (\n' })
+    const d = deps(project)
+    const result = await exportGame({}, d)
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error).toMatch(/^The game's code has an error: behaviors\/Broken\.ts line \d+: .+ Fix it, then export again\.$/)
+    expect(existsSync(join(d.documentsDir, 'Foliage Exports'))).toBe(false)
+  }, 60_000)
+
+  it('never replaces a folder it did not make, nor exports into the project', async () => {
+    const project = demoProject('ring-runner')
+    const d = deps(project)
+    const busy = join(temp(), 'My Stuff')
+    writeFiles(busy, { 'thesis.docx': 'important' })
+    const refused = await exportGame({ folder: busy }, d)
+    expect(refused).toEqual({ ok: false, error: `The folder "${busy}" already has other files in it. Choose an empty folder or another name.` })
+    expect(readFileSync(join(busy, 'thesis.docx'), 'utf8')).toBe('important')
+    expect((await exportGame({ folder: join(project.path, 'export') }, d)).ok).toBe(false)
+    expect((await exportGame({ folder: 'relative/folder' }, d)).ok).toBe(false)
+    expect((await exportGame({ name: 'a/b' }, d)).ok).toBe(false)
+  })
+
+  it('brings the built-in hero its motion packs (and their license) and the model decoders', async () => {
+    const project = demoProject('ring-runner', { 'assets/objects/hero.object.json': JSON.stringify({ model: { path: 'builtin:hero?skin=%23ffffff' } }) })
+    const d = deps(project)
+    const read: string[] = []
+    d.readPackFile = async (id, file) => {
+      read.push(`${id}/${file}`)
+      if (id === 'quaternius-ual2' && file !== 'LICENSE.txt') throw new Error('not installed')
+      return new TextEncoder().encode(`${id}/${file}`)
+    }
+    d.packExtras = async () => ['LICENSE.txt']
+    const result = await exportGame({ zip: false }, d)
+    if (!result.ok) throw new Error(result.error)
+    const app = join(result.summary.appPath, 'resources', 'app')
+    const served: string[] = JSON.parse(readFileSync(join(app, 'files.json'), 'utf8'))
+    expect(served).toContain('engine/motion-packs/quaternius-ual1/UAL1_Standard.glb')
+    expect(served).toContain('engine/motion-packs/quaternius-ual1/LICENSE.txt')
+    expect(served.some((f) => f.startsWith('engine/motion-packs/quaternius-ual2/'))).toBe(false)
+    expect(served).toContain('engine/decoders/draco/draco_decoder.wasm')
+    expect(result.summary.notes.join(' ')).toMatch(/quaternius-ual2\/UAL2_Standard\.glb/)
+  }, 60_000)
+
+  it("uses the project's icon.png for the program and the window", async () => {
+    const project = demoProject('ring-runner')
+    writeFileSync(join(project.path, 'icon.png'), 'stands for an image')
+    const red = (size: number) => encodePng(new Uint8Array(size * size * 4).map((_, i) => (i % 4 === 0 || i % 4 === 3 ? 255 : 0)), size, size)
+    const d = deps(project)
+    const asked: string[] = []
+    d.iconPngs = (path, sizes) => {
+      asked.push(path)
+      return sizes.map((size) => ({ size, png: red(size) }))
+    }
+    const result = await exportGame({ zip: false }, d)
+    if (!result.ok) throw new Error(result.error)
+    expect(asked).toEqual([join(project.path, 'icon.png')])
+    const app = join(result.summary.appPath, 'resources', 'app')
+    expect(readFileSync(join(app, 'icon.png')).equals(red(256))).toBe(true)
+    expect(JSON.parse(readFileSync(join(app, 'game.json'), 'utf8')).icon).toBe('icon.png')
+    if (existsSync(standInExe)) {
+      const info = await readWindowsExeInfo(result.summary.program)
+      expect(pngSize(info.largestIcon!)).toEqual({ width: 256, height: 256 })
+      expect(Buffer.from(info.largestIcon!).equals(red(256))).toBe(true)
+    }
+  }, 60_000)
+
+  it('says so when the game has no scene to start', async () => {
+    const project = demoProject('ring-runner')
+    rmSync(join(project.path, 'scenes', 'main.scene.json'))
+    const result = await exportGame({}, deps(project))
+    expect(result.ok ? '' : result.error).toMatch(/first scene \(scenes\/main\.scene\.json\) is missing/)
+  }, 60_000)
+})
+
+describe('collecting project files', () => {
+  it('never follows links out of the project', async () => {
+    const outside = temp('foliage-export-outside-')
+    writeFiles(outside, { 'secret.txt': 'secret', 'more/data.json': '{}' })
+    const project = temp('foliage-export-links-')
+    writeFiles(project, { 'scenes/main.scene.json': '{}', 'assets/inside.png': 'png', '.git/HEAD': 'x', 'node_modules/a/b.js': 'x' })
+    let linked = true
+    try {
+      // Junctions need no special rights on Windows; elsewhere this is a normal folder link.
+      symlinkSync(join(outside, 'more'), join(project, 'assets', 'escape'), 'junction')
+      symlinkSync(join(project, 'assets'), join(project, 'assets-again'), 'junction')
+    } catch {
+      linked = false
+    }
+    const { files } = await collectProjectFiles(project)
+    const paths = files.map((f) => f.path).sort()
+    expect(paths).toContain('assets/inside.png')
+    expect(paths).toContain('scenes/main.scene.json')
+    expect(paths.some((p) => p.includes('secret') || p.includes('escape') || p.startsWith('.git') || p.startsWith('node_modules'))).toBe(false)
+    if (linked) {
+      // A link inside the project is fine, but a folder is only walked once.
+      expect(paths.filter((p) => p.endsWith('inside.png')).length).toBe(1)
+    }
+  })
+})

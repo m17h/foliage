@@ -68,7 +68,7 @@ async function pictureOf(contents: WebContents, area: Electron.Rectangle | undef
   // Let a part just scrolled into view, a screen just opened or a menu just shown paint first.
   // (No frames come while the window is hidden: never wait longer than a moment.)
   await contents.executeJavaScript('new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r(true))); setTimeout(() => r(false), 400) })', true).catch(() => false)
-  const unseen = `Could not picture ${label}: the editor window is minimized or covered, so the interface is not drawn right now (a picture would be out of date). capture_viewport and capture_game still work; ask the user to bring the editor to the front for pictures of the interface.`
+  const unseen = `Could not picture ${label}: the editor window is minimized or covered, so the interface is not drawn right now (a picture would be out of date). capture_viewport and play_game capture still work; ask the user to bring the editor to the front for pictures of the interface.`
   if (hidden && !(await drawsNow(contents))) throw new Error(unseen)
   let image = await capturePageWithin(contents, area)
   if (image.isEmpty() || looksBlank(image)) {

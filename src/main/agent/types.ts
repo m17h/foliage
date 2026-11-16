@@ -10,6 +10,8 @@ export interface AgentHostDependencies {
   getProjectDir: () => string | null
   /** Optional outside services (PixelLab, ...); absent in tests and smoke runs. */
   connections?: AgentConnections
+  /** Saves a restore point of the project before each turn; resolves its id. Absent in tests and smoke runs. */
+  checkpoints?: { create(projectDir: string): Promise<string> }
 }
 export interface AgentProvider {
   status(): Promise<AgentProviderStatus>

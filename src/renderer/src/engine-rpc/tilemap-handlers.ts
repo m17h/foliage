@@ -11,6 +11,8 @@ import { canvasPngBase64 } from '@/terrain/map-image'
 import { createTilemap, dressPlaces, resizeTilemapEdges, runTilemapOps, sceneTilemaps, tilemapOfEntity } from '@/tilemap/actions'
 import { getTilemap, openTilemap, type OpenTilemap } from '@/tilemap/store'
 import { drawMapPicture } from '@/tilemap/map-picture'
+import { discardLastWorldStep } from '@/terrain/store'
+import { refuseLockedForAi } from './locks'
 
 type Handlers = { [M in keyof TilemapRpcMethods]: (params: TilemapRpcMethods[M]['params']) => Promise<TilemapRpcMethods[M]['result']> }
 
@@ -56,9 +58,18 @@ Player start: world [${made.start[0]}, ${made.start[1]}]; the player (TopDownCha
     const t = await resolve(p.map)
     const ops = (p.ops ?? []) as TilemapOp[]
     if (!ops.length && !p.grow) throw new Error('Give ops, grow, or both.')
+    // A map object the user locked (or that sits in a locked group or on a locked layer) keeps its tiles.
+    refuseLockedForAi(p, t.id, 'its tiles were not changed')
     const grown = p.grow ? await resizeTilemapEdges(t.map.path, p.grow) : null
     const tileOps = ops.filter((o) => o.op !== 'populate')
-    const lines = tileOps.length ? await runTilemapOps(t.map.path, tileOps, `AI: edit ${t.name}`) : []
+    let lines: string[] = []
+    try {
+      lines = tileOps.length ? await runTilemapOps(t.map.path, tileOps, `AI: edit ${t.name}`) : []
+    } catch (error) {
+      // All or nothing: the growing goes too.
+      if (grown) discardLastWorldStep(t.map.path)
+      throw error
+    }
     if (grown) lines.unshift(`grow: now ${grown.size[0]} x ${grown.size[1]} cells (new space has the main ground; the map object moved when the left or top edge did)`)
     for (const op of ops) {
       if (op.op !== 'populate') continue

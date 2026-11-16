@@ -82,7 +82,7 @@ export function heavierRequest(ref: CharacterRef, animation: string): string {
 
 /** Fix what the motion checks found. */
 export function fixChecksRequest(ref: CharacterRef, checks: readonly Pick<MotionCheck, 'animation' | 'text'>[]): string {
-  if (!checks.length) return `Check the animations of ${who(ref)} with describe_character and view_character and fix anything that reads badly.`
+  if (!checks.length) return `Check the animations of ${who(ref)} with view_character (facts and pictures) and fix anything that reads badly.`
   return [
     `Fix what the motion checks found in ${who(ref)}:`,
     ...checks.slice(0, 12).map((c) => `- ${c.text}`),

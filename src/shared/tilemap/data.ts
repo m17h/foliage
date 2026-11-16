@@ -26,6 +26,8 @@ export class TilemapData {
   readonly listeners = new Set<ChunkListener>()
   /** Bumped on every change (cheap "did anything change" checks). */
   version = 0
+  /** Called once before each write to a chunk's cells (undo snapshots taken only of what changes). */
+  beforeWrite: ((key: ChunkKey) => void) | null = null
   private pending: Set<ChunkKey> | null = null
   private batchDepth = 0
 
@@ -68,10 +70,13 @@ export class TilemapData {
     const i = (y & 31) * CHUNK + (x & 31)
     if (!chunk) {
       if (value === EMPTY) return false
+      this.beforeWrite?.(key)
       chunk = new Uint16Array(CHUNK * CHUNK)
       map.set(key, chunk)
+    } else {
+      if (chunk[i] === value) return false
+      this.beforeWrite?.(key)
     }
-    if (chunk[i] === value) return false
     chunk[i] = value
     this.changed(key)
     // Pictures depend on neighbours: a cell on a chunk border changes the next chunk's pictures too.
@@ -91,6 +96,7 @@ export class TilemapData {
   setChunk(layer: number, key: ChunkKey, cells: Uint16Array | null): void {
     const map = this.layers[layer]
     if (!map) return
+    this.beforeWrite?.(key)
     if (!cells || cells.every((v) => v === EMPTY)) map.delete(key)
     else map.set(key, cells)
     this.changed(key)

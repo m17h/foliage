@@ -60,7 +60,7 @@ export function tilemapTools(invoke: EngineInvoker) {
     ),
     compactTool(
       'tilemap_edit',
-      'Change a tilemap in one undoable step, ops in order: fill, erase, replace, path (roads, rivers), room (walls, doors), scatter, stamp, grid (text rows + legend), place/unplace, populate; grow resizes first. Cells x right, y down. Fields: engine_reference("tilemaps").',
+      'Change a tilemap in one undoable step, ops in order: fill, erase, replace, path (roads, rivers), room (walls, doors), scatter, stamp, grid (text rows + legend), place/unplace, populate; grow resizes first. Cells x right, y down, within ±8192; at most 16,777,216 cells per op and 33,554,432 per call; a failed call changes nothing; locked maps refuse. Fields: engine_reference("tilemaps").',
       s['tilemap.edit'].shape,
       { loose: { ops: 'Ops {op, ...}' }, topic: 'tilemaps' },
       (p) => call(async () => {

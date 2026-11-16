@@ -286,8 +286,12 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   `game.effects.spawn()`. The AI writes effect files and checks them with
   `view_effect` (a contact sheet over time). See `src/shared/effects`,
   `src/runtime/effects` and `src/renderer/src/effects`.
-- **Places and objects can be Gaussian splats.** A `splat` component shows a
-  splat file from the project, as capture and training tools write them: 3DGS
+- **Places and objects can be Gaussian splats (experimental).** Making and
+  adding splats is off until the user switches on Settings › Experimental ›
+  Gaussian splats (`src/main/app-settings.ts`); while off, Add, Find, Make,
+  Learn and the AI (its splat tools, playbook and reference topic) leave them
+  out, and projects that already contain splats still open, show and play.
+  A `splat` component shows a splat file from the project, as capture and training tools write them: 3DGS
   `.ply` (Brush, Nerfstudio/gsplat, Postshot, Polycam, Luma) and SuperSplat's
   compressed `.ply`, `.spz` versions 1 to 4 (Scaniverse, Marble), `.sog`
   (PlayCanvas/SuperSplat), `.splat`, `.ksplat` and glTF/GLB with

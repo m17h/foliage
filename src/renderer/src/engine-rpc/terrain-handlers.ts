@@ -6,6 +6,7 @@ import { createTerrain, runTerrainOps, sceneTerrains, terrainOfEntity } from '@/
 import { getTerrain, openTerrain, type OpenTerrain } from '@/terrain/store'
 import { canvasPngBase64, drawTerrainMap } from '@/terrain/map-image'
 import type { MapKind } from '@shared/terrain/maps'
+import { refuseLockedForAi } from './locks'
 
 type Handlers = { [M in keyof TerrainRpcMethods]: (params: TerrainRpcMethods[M]['params']) => Promise<TerrainRpcMethods[M]['result']> }
 
@@ -54,6 +55,8 @@ export const terrainHandlers: Handlers = {
 
   async 'terrain.edit'(p) {
     const t = await resolve(p.terrain)
+    // A terrain object the user locked (or that sits in a locked group or on a locked layer) keeps its ground.
+    refuseLockedForAi(p, t.id, 'the ground was not changed')
     const lines = await runTerrainOps(t.terrain.path, p.ops, t.origin)
     const terrain = getTerrain(t.terrain.path)!
     return {

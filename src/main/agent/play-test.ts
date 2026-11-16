@@ -1,6 +1,6 @@
 /**
- * Testing a game in one call (play_game with input, send_game_input with
- * watch): play, hold inputs step by step, report after every step where the
+ * Testing a game in one call (play_game with input and watch, from the start
+ * or on the running game): play, hold inputs step by step, report after every step where the
  * watched objects are, which way they face and what animation shows, then
  * the console, a picture and stopping. The AI never edits game code to fake
  * input or to print positions.
@@ -18,6 +18,8 @@ export interface PlayTestOptions {
   capture?: boolean
   stop?: boolean
   consoleLimit?: number
+  /** Screenshot size limit in px. */
+  maxSize?: number
 }
 
 const r2 = (v: number) => Math.round(v * 100) / 100
@@ -75,7 +77,7 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
     }
     if (last) out.push(`end: ${stateText(last, options.watch).split('\n')[0]}`)
     if (options.capture) {
-      const shot = (await invoke('game.capture', {})) as EngineCapture & { note?: string }
+      const shot = (await invoke('game.capture', options.maxSize ? { maxSize: options.maxSize } : {})) as EngineCapture & { note?: string }
       content.push({ type: 'image', data: shot.base64, mimeType: shot.mimeType })
     }
   } catch (error) {

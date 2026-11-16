@@ -1,0 +1,77 @@
+# Export game
+
+Makes a standalone copy of the open project that runs on another computer
+without Foliage: File › Export game… (also in the Play menu and Find), or the
+agent's `export_game` tool (engine method `game.export`).
+
+## What an export is
+
+    <folder>/                        default: Documents/Foliage Exports/<Game Name>
+      <Game Name>/                   Windows/Linux: Electron + the game
+        <Game Name>.exe              Electron's executable, renamed
+        resources/app/               main.js (shell/main.ts compiled), package.json,
+                                     game.json (title, window size, icon), files.json
+                                     (everything the game may load), icon.png
+          game/                      index.html, game.js (minified, no source map),
+                                     project/<files>, engine/decoders/*,
+                                     engine/motion-packs/<id>/<file>
+        README.txt
+      <Game Name>.app                macOS instead (game in Contents/Resources/app)
+      <Game Name> (Windows).zip      the same, to send
+      web/                           optional: the game folder for a web host
+      README.txt, .foliage-export    marker: only folders with it are ever replaced
+
+The game boots exactly as in Play mode (the runtime reads `controls.json`,
+`sliders.json`, scenes and object files from `project/`; with no editor
+around, `Host` sends nothing and the game uses the saved files). The shell
+serves `age-game://game/` like `src/main/game/protocol.ts`, with the same CSP,
+cancels every request that is not the game's own origin, data: or blob:, and
+has no preload, Node or IPC in the page. F11 / Alt+Enter: full screen.
+
+Which project files go (plan.ts): everything except dot folders, node_modules,
+boards, source code, the manifest and agent files; editor work files
+(.pixel.json, .bake.json, art-program files, notes, build folders) only when a
+scene or the code names them. Links that lead out of the project are never
+followed. Motion packs: every `pack:<id>/<file>` named in the game's JSON or
+code, plus the hero's packs when `builtin:hero` is used, with the pack's
+license. Decoders: when the project has .glb/.gltf/.ktx2/.basis files or packs.
+
+## Where Electron comes from (runtime-files.ts)
+
+1. `FOLIAGE_EXPORT_RUNTIME` (a folder laid out like Electron's `dist`).
+2. Packaged editor: `<resources>/game-runtime/` — **ship a pristine copy of
+   Electron's dist there** (electron-builder `extraResources`). The editor's own
+   executable may carry fuses (`OnlyLoadAppFromAsar`, asar integrity) that would
+   stop it from loading `resources/app/`, and it has Foliage's icon and version
+   info.
+3. Development: `node_modules/electron/dist`.
+4. Fallback: the running editor's own files (its executable and the Electron
+   files beside it, without `resources/`, other `.exe`s or most locales). Works
+   for an unfused packaged editor; the game then shows Foliage's file icon.
+
+## Icon and name
+
+The project's `icon.png` (or `assets/icon.png`, .jpg, .webp; the middle square
+of a non-square picture), else a neutral built-in icon (icons.ts), becomes:
+- Windows: the .exe's icon (a .ico with 16, 32, 48 and 256 px PNGs) and version
+  info (ProductName, FileDescription, InternalName, OriginalFilename = the game;
+  version 1.0.0; Electron's CompanyName, LegalCopyright, SquirrelAwareVersion
+  removed), written with resedit (exe-resources.ts);
+- macOS: `Contents/Resources/icon.icns` (16 to 512 px), named in Info.plist;
+- the window icon (`resources/app/icon.png`).
+
+## Checking an export
+
+`FOLIAGE_GAME_CHECK=<folder>` (and `FOLIAGE_GAME_CHECK_MS`, default 8000) makes
+an exported game write `screenshot.png`, `console.log` and `check.json`, then
+quit. `FOLIAGE_EXPORT_E2E=<folder> npx vitest run src/main/export/export.e2e.test.ts`
+exports both demos (and one whose code tries the network) and runs them that way.
+
+## Limits
+
+- Builds for the system Foliage runs on only.
+- Windows: not code-signed, so SmartScreen may warn (README says how).
+- macOS (untested here): Info.plist gets the game's name; the app is signed ad hoc
+  with `codesign`, zipped with `ditto`. Not notarized, so Gatekeeper asks the
+  first time (README explains Open / Open Anyway).
+- No ZIP64: a game over 4 GB cannot be zipped.

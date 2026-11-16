@@ -1,6 +1,6 @@
 /**
  * Regression: importing a user's image must never write over it, nor over a
- * sprite sheet made for it (pixel_import used to export "<name>.png" next to
+ * sprite sheet made for it (pixel_create from a source used to export "<name>.png" next to
  * "<name>.png").
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'

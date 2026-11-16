@@ -45,6 +45,7 @@ import { newTerrain } from '@/terrain/NewTerrainDialog'
 import { newTilemap } from '@/tilemap/NewTilemapDialog'
 import { openEffectPicker } from '@/effects/EffectPicker'
 import { openSplatPicker } from '@/splats/SplatPicker'
+import { splatsEnabled } from '@/lib/app-settings'
 import { openSoundPicker } from '@/sound/SoundPicker'
 import { terrainStandPoint } from '@/terrain/actions'
 import { editorSplatWorlds } from '@/splats/world/actions'
@@ -148,7 +149,7 @@ export function runAddAction(id: AddAction): void {
   else if (id === 'layered-character') openNewCharacterDialog()
   else if (id === 'decal') addDecal()
   else if (id === 'pixel-from-3d') startFlow('pixel-from-3d')
-  else if (id === 'splat') openSplatPicker()
+  else if (id === 'splat') { if (splatsEnabled()) openSplatPicker() }
   else if (isGameplayAdd(id)) addGameplayThing(id)
   else void importWithPicker()
 }

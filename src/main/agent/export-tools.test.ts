@@ -1,0 +1,44 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { ExportResult, ExportSummary } from '../../shared/export'
+import { describeExport, exportToolLabels, exportTools } from './export-tools'
+
+const summary: ExportSummary = {
+  name: 'Ring Runner', platform: 'win32', platformLabel: 'Windows', folder: 'C:\\E\\Ring Runner',
+  program: 'C:\\E\\Ring Runner\\Ring Runner\\Ring Runner.exe', appPath: 'C:\\E\\Ring Runner\\Ring Runner',
+  zipPath: 'C:\\E\\Ring Runner\\Ring Runner (Windows).zip', webFolder: null, appBytes: 330 * 1024 * 1024,
+  zipBytes: 144 * 1024 * 1024, projectFiles: 2, projectBytes: 15_000, codeBytes: 7 * 1024 * 1024, notes: ['A note.'], durationMs: 8600,
+}
+
+type Handler = (args: Record<string, unknown>, extra: unknown) => Promise<{ isError?: boolean; content: { type: string; text?: string }[] }>
+
+describe('export_game tool', () => {
+  it('has a short description within the tool budget', () => {
+    const [def] = exportTools(vi.fn())
+    expect(def!.name).toBe('export_game')
+    expect(def!.description.length).toBeLessThan(500)
+    expect(JSON.stringify(def!.inputSchema).length + def!.description.length).toBeLessThan(3000)
+  })
+
+  it('calls game.export and reports where the game is', async () => {
+    const invoke = vi.fn(async () => ({ ok: true, summary }) satisfies ExportResult)
+    const [def] = exportTools(invoke as never)
+    const out = await (def!.handler as unknown as Handler)({ name: 'Ring Runner', web: true }, {})
+    expect(invoke).toHaveBeenCalledWith('game.export', { name: 'Ring Runner', web: true })
+    expect(out.isError).toBeUndefined()
+    expect(out.content[0]!.text).toBe(describeExport(summary))
+    expect(out.content[0]!.text).toContain('To send: C:\\E\\Ring Runner\\Ring Runner (Windows).zip (144 MB)')
+    expect(out.content[0]!.text).toContain('Note: A note.')
+  })
+
+  it('passes a refusal on as an error in plain words', async () => {
+    const [def] = exportTools((async () => ({ ok: false, error: "The game's code has an error: x. Fix it, then export again." })) as never)
+    const out = await (def!.handler as unknown as Handler)({}, {})
+    expect(out.isError).toBe(true)
+    expect(out.content[0]!.text).toMatch(/Fix it, then export again/)
+  })
+
+  it('labels the call for the transcript', () => {
+    expect(exportToolLabels({ name: 'Ring Runner', web: true }).export_game).toBe('Export game · Ring Runner (and web)')
+    expect(exportToolLabels({}).export_game).toBe('Export game')
+  })
+})

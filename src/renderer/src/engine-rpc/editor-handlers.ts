@@ -11,7 +11,7 @@ import { BUILTIN_COMPONENT_KEYS, SCENE_FILE_SUFFIX } from '@shared/scene'
 import type { EntityPreset } from '@shared/scene-ops'
 import { editorRpcSchemas, type EditorCommandRow, type EditorRpcMethods, type EditorStateSummary } from '@shared/editor-rpc'
 import { rankPalette } from '@/shell/palette'
-import { COMMANDS, canRun, getCommand, runCommand, type CommandId } from '@/shell/commands'
+import { COMMANDS, canRun, getCommand, isCommandHidden, runCommand, type CommandId } from '@/shell/commands'
 import { allAddItems, type AddAction } from '@/shell/add-items'
 import { addPresetByHand, chooseAdd, runAddAction } from '@/shell/AddMenu'
 import { addPlayable2DByHand } from '@/characters2d/actions'
@@ -56,6 +56,7 @@ const INSTEAD: Record<string, string> = {
   'help.palette': 'Find is for people; list commands with editor_command() instead.',
   'help.shortcuts': 'That window is for people; every command and its shortcut is in editor_command().',
   'world.brush': 'The place brush follows the user\'s mouse; place many things with place_objects.',
+  'game.export': 'Use export_game.',
 }
 
 /** Commands taking arguments, and what they are. */
@@ -77,7 +78,7 @@ interface Row extends EditorCommandRow { keywords?: string; run(args: Record<str
 
 /** Commands that exist but cannot run now (wrong selection, screen or scene kind): found by words only. */
 function unavailable(): EditorCommandRow[] {
-  return (Object.keys(COMMANDS) as CommandId[]).filter((id) => id !== 'panel.console.show' && !canRun(id)).map((id) => {
+  return (Object.keys(COMMANDS) as CommandId[]).filter((id) => id !== 'panel.console.show' && !isCommandHidden(id) && !canRun(id)).map((id) => {
     const command = getCommand(id)
     return { id, label: `${command.label} (not now: needs a selection, scene or screen)`, where: `${command.category} menu`, keywords: (command as { keywords?: string }).keywords } as EditorCommandRow & { keywords?: string }
   })

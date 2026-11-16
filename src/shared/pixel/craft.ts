@@ -229,7 +229,7 @@ export function checkRamps(ramps: readonly { name: string; colors: readonly numb
         span += Math.abs(d)
         worst = Math.max(worst, Math.abs(d))
       }
-      if (vals.length >= 4 && span < 8) out.push({ id: 'P4', severity: 'warn', fix: 'suggest', metric: Math.round(span), threshold: 8, message: `Ramp "${ramp.name}" is straight: its hue moves only ${span.toFixed(0)}° from dark to light. Shift shadows toward cool/purple and highlights toward warm/yellow (pixel_edit op tuneRamp, or addRamp with hueShift).` })
+      if (vals.length >= 4 && span < 8) out.push({ id: 'P4', severity: 'warn', fix: 'suggest', metric: Math.round(span), threshold: 8, message: `Ramp "${ramp.name}" is straight: its hue moves only ${span.toFixed(0)}° from dark to light. Shift shadows toward cool/purple and highlights toward warm/yellow (pixel_draw op tuneRamp, or addRamp with hueShift).` })
       else if (worst > 40) out.push({ id: 'P4', severity: 'warn', fix: 'suggest', metric: Math.round(worst), threshold: 40, message: `Ramp "${ramp.name}" jumps ${worst.toFixed(0)}° in hue between two steps; it may read as two different colors.` })
     }
     const steps: number[] = []
@@ -281,7 +281,7 @@ export function checkRasterCraft(r: Raster, model: PaletteModel, options: Raster
 
   // P2 colour budget.
   const budget = options.colors ?? colorBudget(w, h)
-  if (used.size > budget) add({ id: 'P2', severity: 'warn', fix: 'suggest', metric: used.size, threshold: budget, message: `${used.size} colors${tag} for a ${w}x${h} sprite (budget ${budget}). Merge the least-used colors into their nearest neighbours: pixel_draw op remap {"rare": "near"} on every frame, then pixel_edit removeColor.` })
+  if (used.size > budget) add({ id: 'P2', severity: 'warn', fix: 'suggest', metric: used.size, threshold: budget, message: `${used.size} colors${tag} for a ${w}x${h} sprite (budget ${budget}). Merge the least-used colors into their nearest neighbours: pixel_draw op remap {"rare": "near"} on every frame, then pixel_draw op removeColor.` })
 
   // P7 eye-burn.
   const burn = [...used.keys()].filter((v) => {
@@ -633,7 +633,7 @@ export function checkAnimationCraft(name: string, frames: Raster[], durations: n
     })
     let opaque = 0
     for (const v of cur) if (v) opaque++
-    if (small.length > Math.max(1, opaque * 0.005)) out.push({ id: 'A2', severity: 'warn', fix: 'auto', frame: frameIds[t], metric: small.length, pixels: small.slice(0, 4).map((i) => xy(i, w)), message: `"${name}" frame ${frameIds[t]}: ${small.length} pixels flicker (differ for this frame only) at ${fmt(small.map((i) => xy(i, w)))}. Fix: pixel_check with fix: true (automatic).` })
+    if (small.length > Math.max(1, opaque * 0.005)) out.push({ id: 'A2', severity: 'warn', fix: 'auto', frame: frameIds[t], metric: small.length, pixels: small.slice(0, 4).map((i) => xy(i, w)), message: `"${name}" frame ${frameIds[t]}: ${small.length} pixels flicker (differ for this frame only) at ${fmt(small.map((i) => xy(i, w)))}. Fix: pixel_view mode "check" with fix: true (automatic).` })
   }
   // A3 mass conservation.
   const mass = frames.map((f) => f.data.reduce((s, v) => s + (v ? 1 : 0), 0))

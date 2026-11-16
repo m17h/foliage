@@ -7,10 +7,14 @@ import type {
   AgentEvent,
   AgentPermissionResponse,
   AgentProviderStatus,
+  AgentRestorePlan,
+  AgentRestoreRequest,
   AgentSendRequest,
 } from './agent'
 import type { ConnectionId, ConnectionOptions, ConnectionsState, ProgramId, ProgramOptions } from './connections'
 import type { DemoCopy, DemoId } from './demos'
+import type { ExportDefaults, ExportOptions, ExportProgress, ExportResult } from './export'
+import type { AppSettings } from './app-settings'
 import type { ManagedToolInfo, SplatJobStatus, SplatJobStartParams, SplatRefineParams, SplatSourceInfo } from './splat/jobs'
 import type { EngineRpcRequest, EngineRpcResponse } from './engine-rpc'
 import type { PaintRunRequest, PaintRunResult } from './pixel/rpc'
@@ -58,6 +62,9 @@ export interface MappedStack {
 /** Renderer -> main, request/response (`ipcRenderer.invoke`). */
 export interface IpcInvokeMap {
   'app:getInfo': { args: []; result: AppInfo }
+  /** App-wide preferences (Settings dialog; shared/app-settings.ts). */
+  'settings:get': { args: []; result: AppSettings }
+  'settings:set': { args: [patch: Partial<AppSettings>]; result: AppSettings }
 
   'project:listRecent': { args: []; result: RecentProject[] }
   'project:removeRecent': { args: [path: string]; result: RecentProject[] }
@@ -101,6 +108,12 @@ export interface IpcInvokeMap {
   'agent:respondPermission': { args: [response: AgentPermissionResponse]; result: void }
   /** Forgets a thread and stops anything it is running. */
   'agent:disposeThread': { args: [threadId: string]; result: void }
+  /** Saves the project as it is now (after a reply, once the editor has written its edits). `changed`: files that differ from checkpoint `since`. */
+  'agent:saveCheckpoint': { args: [since: string | null]; result: Result<{ id: string; changed: number }> }
+  /** What restoring a checkpoint would change ("Undo Claude's changes"), without changing anything. */
+  'agent:planRestore': { args: [request: AgentRestoreRequest]; result: Result<AgentRestorePlan> }
+  /** Restores, after saving the project as it is (`savedAs`, to bring the changes back). Refused while Claude is working. */
+  'agent:restore': { args: [request: AgentRestoreRequest]; result: Result<{ plan: AgentRestorePlan; savedAs: string; failed: string[] }> }
 
   /** Motion packs installed on this computer (src/main/motion): list, install (path, or a picker for a .zip or a folder), remove, read a file, copy one clip into the project (and list it in a model's sidecar), show the folder. */
   'motion:listPacks': { args: []; result: MotionPackInfo[] }
@@ -157,6 +170,13 @@ export interface IpcInvokeMap {
    * once they have exited, with how many were ended.
    */
   'game:endFrames': { args: [names: string[]]; result: number }
+
+  /** Export game (src/main/export): the dialog's starting values; null when no project is open. */
+  'export:defaults': { args: []; result: ExportDefaults | null }
+  /** Exports the open project as a standalone game; progress arrives as `export:progress`. */
+  'export:run': { args: [options: ExportOptions]; result: ExportResult }
+  /** Shows a finished export in the file manager (only paths of exports made in this session). */
+  'export:reveal': { args: [path: string]; result: void }
 }
 
 /** Main -> renderer, push events (`webContents.send`). */
@@ -164,6 +184,7 @@ export interface IpcEventMap {
   'project:fileChanged': FileChangeEvent
   'agent:event': AgentEvent
   'connections:changed': ConnectionsState
+  'settings:changed': AppSettings
   'splat:jobChanged': SplatJobStatus
   'splat:toolProgress': { id: 'brush' | 'colmap'; step: string; fraction: number }
   'engine-rpc:request': EngineRpcRequest
@@ -178,6 +199,10 @@ export interface IpcEventMap {
    * running game's frame, which editor key listeners never see (Mod+K: Find anything).
    */
   'app:shortcut': { command: 'palette' }
+  /** How far an export is (Export game, from the dialog or the AI). */
+  'export:progress': ExportProgress
+  /** An export started by the AI: write unsaved edits now, then answer `export:flushed` with the id. */
+  'export:flushRequest': { id: number }
 }
 
 /** Renderer -> main, fire and forget (`ipcRenderer.send`). */
@@ -190,6 +215,8 @@ export interface IpcSendMap {
   'app:closeCancelled': null
   /** A game is starting or playing (true) or not (false): while it is, the window keeps full speed when covered or minimized. */
   'game:running': boolean
+  /** Answer to `export:flushRequest`: the editor's edits are on disk. */
+  'export:flushed': { id: number }
 }
 
 export type IpcInvokeChannel = keyof IpcInvokeMap
@@ -198,6 +225,8 @@ export type IpcSendChannel = keyof IpcSendMap
 
 export const IPC_INVOKE_CHANNELS = [
   'app:getInfo',
+  'settings:get',
+  'settings:set',
   'project:listRecent',
   'project:removeRecent',
   'project:pickDirectory',
@@ -221,6 +250,9 @@ export const IPC_INVOKE_CHANNELS = [
   'agent:interrupt',
   'agent:respondPermission',
   'agent:disposeThread',
+  'agent:saveCheckpoint',
+  'agent:planRestore',
+  'agent:restore',
   'motion:listPacks',
   'motion:installPack',
   'motion:removePack',
@@ -250,12 +282,16 @@ export const IPC_INVOKE_CHANNELS = [
   'game:build',
   'game:mapStacks',
   'game:endFrames',
+  'export:defaults',
+  'export:run',
+  'export:reveal',
 ] as const satisfies readonly IpcInvokeChannel[]
 
 export const IPC_EVENT_CHANNELS = [
   'project:fileChanged',
   'agent:event',
   'connections:changed',
+  'settings:changed',
   'splat:jobChanged',
   'splat:toolProgress',
   'engine-rpc:request',
@@ -263,9 +299,11 @@ export const IPC_EVENT_CHANNELS = [
   'game:buildStarted',
   'game:built',
   'app:shortcut',
+  'export:progress',
+  'export:flushRequest',
 ] as const satisfies readonly IpcEventChannel[]
 
-export const IPC_SEND_CHANNELS = ['engine-rpc:response', 'app:closeReady', 'app:closeWaiting', 'app:closeCancelled', 'game:running'] as const satisfies readonly IpcSendChannel[]
+export const IPC_SEND_CHANNELS = ['engine-rpc:response', 'app:closeReady', 'app:closeWaiting', 'app:closeCancelled', 'game:running', 'export:flushed'] as const satisfies readonly IpcSendChannel[]
 
 /** The object exposed on `window.bridge` by the preload script. */
 export interface IpcBridge {

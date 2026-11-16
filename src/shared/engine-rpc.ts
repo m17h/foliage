@@ -25,6 +25,7 @@ import type { EditorRpcMethods } from './editor-rpc'
 import type { SplatMakeRpcMethods } from './splat/make-rpc'
 import type { SplatJobRpcMethods } from './splat/jobs'
 import type { SplatWorldRpcMethods } from './splat/world-rpc'
+import type { ExportRpcMethods } from './export'
 import type { BuildMessage, ErrorOrigin, GameSnapshot, GameStats, LogLevel, PlayStatus } from './play'
 import type { EntityPatch, EntityPreset } from './scene-ops'
 import type { Entity, Environment, Transform } from './scene'
@@ -112,7 +113,7 @@ export interface EngineCapture {
 }
 
 /** Board methods are declared in `board-rpc.ts`. */
-export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, PixelCraftRpcMethods, RigRpcMethods, BlenderRpcMethods, ModelRpcMethods, BakeRpcMethods, CharacterRpcMethods, TerrainRpcMethods, TilemapRpcMethods, SlidersRpcMethods, EffectRpcMethods, SoundRpcMethods, WorldRpcMethods, SurfaceRpcMethods, EditorRpcMethods, SplatMakeRpcMethods, SplatJobRpcMethods, SplatWorldRpcMethods {
+export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, PixelCraftRpcMethods, RigRpcMethods, BlenderRpcMethods, ModelRpcMethods, BakeRpcMethods, CharacterRpcMethods, TerrainRpcMethods, TilemapRpcMethods, SlidersRpcMethods, EffectRpcMethods, SoundRpcMethods, WorldRpcMethods, SurfaceRpcMethods, EditorRpcMethods, SplatMakeRpcMethods, SplatJobRpcMethods, SplatWorldRpcMethods, ExportRpcMethods {
   /** Overview of the open scene. */
   'scene.describe': {
     params: Record<string, never>
@@ -220,7 +221,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
 }
 
 /** Methods implemented by the main process itself instead of the editor renderer. */
-export const MAIN_ENGINE_METHODS = ['game.check', 'game.capture', 'blender.run', 'blender.status', 'editor.capture', 'splat.job.start', 'splat.job.status', 'splat.job.cancel'] as const
+export const MAIN_ENGINE_METHODS = ['game.check', 'game.capture', 'blender.run', 'blender.status', 'editor.capture', 'splat.job.start', 'splat.job.status', 'splat.job.cancel', 'game.export'] as const
 export type MainEngineRpcMethod = (typeof MAIN_ENGINE_METHODS)[number]
 export type RendererEngineRpcMethod = Exclude<EngineRpcMethod, MainEngineRpcMethod>
 

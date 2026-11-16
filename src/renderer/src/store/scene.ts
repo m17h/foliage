@@ -6,12 +6,22 @@
  * Engine RPC — go through `commit` (one undo step) or a gesture (many live
  * updates collapsed into one undo step, e.g. dragging a gizmo).
  *
+ * The AI's edits (see `ai-edits.ts`) are held to two rules: they never change
+ * what the user locked (`@shared/scene-locks`; the edit is refused with a
+ * message the AI can act on), and they never cut off a drag the user is in
+ * the middle of (Engine RPC waits for the drag to end, see
+ * `waitForGestureEnd`; one that still arrives mid-drag lands as its own undo
+ * step and the drag carries on).
+ *
  * Use `useSceneStore(selector)` in components and `sceneStore.getState()`
  * elsewhere.
  */
 import { create } from 'zustand'
 import { intoActiveLayer } from '@/layers2d/placement'
 import type { Entity, SceneDoc, Vec3 } from '@shared/scene'
+import { lockProblems, lockRefusal } from '@shared/scene-locks'
+import { isAiEdit } from './ai-edits'
+import { newEditStamp, nextHistoryStamp } from './history-stamp'
 import {
   addEntity,
   createEntity,
@@ -31,6 +41,10 @@ export interface HistoryEntry {
   label: string
   doc: SceneDoc
   selection: string[]
+  /** The step's identity: the same while it is undone and redone. */
+  id: number
+  /** When the step last moved (made, undone or redone): orders it against other histories (`history-stamp.ts`). */
+  stamp: number
 }
 
 export type SelectMode = 'replace' | 'add' | 'toggle'
@@ -90,6 +104,12 @@ export interface SceneState {
   moveEntity(id: string, parent: string | null, beforeId?: string | null): void
 }
 
+/** Throws (nothing changes) when an AI edit would change something the user locked. */
+function guardLocks(before: SceneDoc, after: SceneDoc): void {
+  const problems = lockProblems(before, after)
+  if (problems.length) throw new Error(lockRefusal(problems))
+}
+
 function pruneSelection(doc: SceneDoc | null, selection: string[]): string[] {
   if (!doc) return []
   const next = selection.filter((id) => findEntity(doc, id))
@@ -101,7 +121,8 @@ export const useSceneStore = create<SceneState>((set, get) => {
   /** Pushes the current state onto the undo stack and installs `doc`. */
   const pushHistory = (label: string, base: SceneDoc, doc: SceneDoc, selection?: string[]) => {
     const state = get()
-    const entry: HistoryEntry = { label, doc: base, selection: gestureSelection ?? state.selection }
+    const stamp = newEditStamp()
+    const entry: HistoryEntry = { label, doc: base, selection: gestureSelection ?? state.selection, id: stamp, stamp }
     gestureSelection = null
     set({
       doc,
@@ -159,10 +180,11 @@ export const useSceneStore = create<SceneState>((set, get) => {
       const base = state.gestureBase ?? state.doc
       const selection = gestureSelection ?? state.selection
       gestureSelection = null
+      const stamp = newEditStamp()
       set({
         doc, savedDoc: doc, savedText: text, fileError: null, gestureBase: null,
         selection: pruneSelection(doc, state.selection),
-        past: [...state.past, { label: 'External change', doc: base, selection }].slice(-MAX_HISTORY),
+        past: [...state.past, { label: 'External change', doc: base, selection, id: stamp, stamp }].slice(-MAX_HISTORY),
         future: [],
       })
     },
@@ -179,10 +201,25 @@ export const useSceneStore = create<SceneState>((set, get) => {
     commit(label, update) {
       const state = get()
       if (!state.doc) return
+      const ai = isAiEdit()
+      if (state.gestureBase && ai) {
+        // The user is mid-drag: the AI's change becomes its own step between the drag's
+        // part so far and the rest of it, and the drag carries on from the changed scene.
+        const current = state.doc
+        const next = update(current)
+        if (next === current) return
+        guardLocks(current, next)
+        get().endGesture('Edit')
+        pushHistory(label, current, next)
+        gestureSelection = get().selection
+        set({ gestureBase: next })
+        return
+      }
       if (state.gestureBase) get().endGesture('Edit')
       const base = get().doc!
       const next = update(base)
       if (next === base) return
+      if (ai) guardLocks(base, next)
       pushHistory(label, base, next)
     },
 
@@ -217,15 +254,19 @@ export const useSceneStore = create<SceneState>((set, get) => {
 
     undo() {
       const state = get()
+      const ai = isAiEdit()
+      if (state.gestureBase && ai) throw new Error('Not done: the user is dragging something right now. Try again in a moment.')
       if (state.gestureBase) get().cancelGesture()
       const { doc, past, future, selection } = get()
       const entry = past[past.length - 1]
       if (!doc || !entry) return
+      // The AI's undo is a change like any other: it cannot unlock or change what the user locked.
+      if (ai) guardLocks(doc, entry.doc)
       set({
         doc: entry.doc,
         selection: pruneSelection(entry.doc, entry.selection),
         past: past.slice(0, -1),
-        future: [...future, { label: entry.label, doc, selection }],
+        future: [...future, { label: entry.label, doc, selection, id: entry.id, stamp: nextHistoryStamp() }],
       })
     },
 
@@ -233,10 +274,11 @@ export const useSceneStore = create<SceneState>((set, get) => {
       const { doc, past, future, selection, gestureBase } = get()
       const entry = future[future.length - 1]
       if (!doc || !entry || gestureBase) return
+      if (isAiEdit()) guardLocks(doc, entry.doc)
       set({
         doc: entry.doc,
         selection: pruneSelection(entry.doc, entry.selection),
-        past: [...past, { label: entry.label, doc, selection }],
+        past: [...past, { label: entry.label, doc, selection, id: entry.id, stamp: nextHistoryStamp() }],
         future: future.slice(0, -1),
       })
     },
@@ -319,6 +361,33 @@ export const useSceneStore = create<SceneState>((set, get) => {
 
 /** Non-React access to the scene store. */
 export const sceneStore = useSceneStore
+
+/**
+ * How long an AI call waits for the user to finish a drag before it goes ahead
+ * (its edit then lands mid-drag as its own step, and the drag carries on). Well
+ * under the main process's usual 15 s limit for a call, so a call that waited
+ * still answers in time.
+ */
+export const AI_GESTURE_WAIT_MS = 5_000
+
+/**
+ * Resolves once no gesture (drag) is in progress, or after `maxMs`. Waiters
+ * resume in the order they started waiting.
+ */
+export function waitForGestureEnd(maxMs = AI_GESTURE_WAIT_MS): Promise<void> {
+  if (!useSceneStore.getState().gestureBase) return Promise.resolve()
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      unsubscribe()
+      resolve()
+    }
+    const unsubscribe = useSceneStore.subscribe((state) => {
+      if (!state.gestureBase) done()
+    })
+    const timer = setTimeout(done, maxMs)
+  })
+}
 
 // --- selectors --------------------------------------------------------------
 

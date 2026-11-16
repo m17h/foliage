@@ -56,7 +56,7 @@ describe('compact tools: the call is checked against the full schema', () => {
   })
 
   it('structure ops, character edits, board edits and bake settings answer the same way', async () => {
-    const edit = find(pixelTools(invoke), 'pixel_edit')
+    const edit = find(pixelTools(invoke), 'pixel_draw')
     expect(text(await edit.handler({ doc: 'a', ops: [{ op: 'addLayer', title: 'x' }] }, {}))).toMatch(/Allowed here: \{ op: "addLayer", name: string/)
 
     const character = find(rigTools(invoke), 'edit_character')
@@ -68,7 +68,7 @@ describe('compact tools: the call is checked against the full schema', () => {
     const board = find(boardTools(invoke), 'edit_board')
     expect(text(await board.handler({ board: 'b', edit: { add: [{ name: 'x' }] } }, {}))).toMatch(/edit\.add\[0\].*title/)
 
-    const bake = find(bakeTools(invoke), 'adjust_pixel_art')
+    const bake = find(bakeTools(invoke), 'model_to_pixel_art')
     const b = text(await bake.handler({ recipe: 'r.bake.json', settings: { heigth: 32 } }, {}))
     expect(b).toMatch(/Allowed here: .*\bheight\?/)
   })
@@ -88,7 +88,7 @@ describe('engine_reference', () => {
   it('returns the topics asked for, generated from the schemas', async () => {
     const ref = referenceTool() as unknown as Def
     const out = text(await ref.handler({ topics: ['pixel-ops', 'bake-settings'] }, {}))
-    expect(out).toContain('## pixel_draw ops')
+    expect(out).toContain('## pixel_draw draw and fix ops')
     expect(out).toMatch(/- rect: Rectangle\n {4}x: number/)
     expect(out).toContain('- dither')
     expect(out).toContain('## Pixel art bake settings')

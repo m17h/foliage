@@ -3,11 +3,13 @@ import { join } from 'node:path'
 import type { AppInfo } from '@shared/ipc'
 import { registerAgentIpc, shutdownAgents } from './agent'
 import { registerConnectionsIpc } from './connections'
+import { registerAppSettingsIpc } from './app-settings-ipc'
 import { emit, handle, listen, setMainWindow } from './context'
 import { DEV_SEAMS } from './dev-seams'
 import { registerEngineRpc } from './engine-rpc'
 import { registerEditorCapture } from './editor-capture'
 import { registerGame, registerGameScheme, secureGameFrames, stopGameService } from './game'
+import { registerExport } from './export'
 import { registerPixelIpc, shutdownPaintSandbox } from './pixel'
 import { registerMotionIpc } from './motion'
 import { registerProjectIpc } from './project'
@@ -191,6 +193,8 @@ void app.whenReady().then(() => {
   installApplicationMenu()
 
   registerAppIpc()
+  // Before the agent and connections: they read the settings when a turn starts.
+  registerAppSettingsIpc()
   listen('app:closeReady', () => closeHandshake.ready())
   listen('app:closeWaiting', () => closeHandshake.waiting())
   listen('app:closeCancelled', () => closeHandshake.cancelled())
@@ -200,6 +204,7 @@ void app.whenReady().then(() => {
   registerAgentIpc()
   registerConnectionsIpc()
   registerGame()
+  registerExport()
   registerPixelIpc()
   registerMotionIpc()
 

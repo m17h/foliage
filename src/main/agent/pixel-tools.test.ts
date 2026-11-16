@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { PIXEL_GUIDE, buildEngineGuideFile } from '../../shared/agent-guide'
-import { PIXEL_SCRIPT_API, pixelCall, pixelSchemas } from './pixel-tools'
+import { PIXEL_SCRIPT_API, pixelCall, pixelSchemas, pixelTools } from './pixel-tools'
 import { referenceFor } from './reference-tool'
 import { toolLabel } from './mapping'
 import { needsApproval } from './permissions'
@@ -26,14 +26,55 @@ describe('pixel tools', () => {
     expect(draw.safeParse({ doc: 'a', ops: [] }).success).toBe(false)
     expect(draw.safeParse({ doc: 'a', ops: [{ op: 'rect', x: 0, y: 0, w: 1, h: 1 }] }).success).toBe(false)
     expect(draw.safeParse({ doc: 'a', ops: [{ op: 'rect', x: 0, y: 0, w: 1, h: 1, color: 1, extra: true }] }).success).toBe(false)
-    expect(draw.safeParse({ doc: 'a', ops: [{ op: 'addLayer', name: 'x' }] }).success).toBe(false)
+    expect(draw.safeParse({ doc: 'a', ops: [{ op: 'addLayer' }] }).success).toBe(false)
     expect(draw.safeParse({ doc: 'a', ops: [{ op: 'line', from: [0], to: [1, 1], color: 1 }] }).success).toBe(false)
-    const edit = z.object(pixelSchemas.pixel_edit)
-    expect(edit.safeParse({ doc: 'a', ops: [{ op: 'addFrames', count: 3, copyOf: 0 }, { op: 'setAnimation', name: 'run', from: 1, to: 3 }, { op: 'updateLayer', layer: 'l1', tags: ['part:arm-left'] }] }).success).toBe(true)
-    expect(edit.safeParse({ doc: 'a', ops: [{ op: 'rect', x: 0, y: 0, w: 1, h: 1, color: 1 }] }).success).toBe(false)
+    // Structure ops (layers, frames, palette) go in the same list.
+    expect(draw.safeParse({ doc: 'a', ops: [{ op: 'addFrames', count: 3, copyOf: 0 }, { op: 'setAnimation', name: 'run', from: 1, to: 3 }, { op: 'updateLayer', layer: 'l1', tags: ['part:arm-left'] }, { op: 'rect', x: 0, y: 0, w: 1, h: 1, color: 1 }] }).success).toBe(true)
+    expect(draw.safeParse({ doc: 'a', undo: 2 }).success).toBe(true)
     expect(z.object(pixelSchemas.pixel_create).safeParse({ path: 'art/x', width: 0, height: 8 }).success).toBe(false)
     expect(z.object(pixelSchemas.pixel_reference).safeParse({ image: 'refs/knight.png', doc: 'art/knight', width: 32, height: 32, palette: 'meadow' }).success).toBe(true)
-    expect(z.object(pixelSchemas.pixel_preview).safeParse({ doc: 'a', mode: 'onion', frames: { from: 0, to: 3 } }).success).toBe(true)
+    expect(z.object(pixelSchemas.pixel_view).safeParse({ doc: 'a', mode: 'onion', frames: { from: 0, to: 3 } }).success).toBe(true)
+    expect(z.object(pixelSchemas.pixel_view).safeParse({ doc: 'a', mode: 'check', fix: true }).success).toBe(true)
+    expect(z.object(pixelSchemas.pixel_create).safeParse({ source: 'refs/hero.png', width: 32 }).success).toBe(true)
+  })
+
+  it('send each merged action to its editor method, and refuse fields of another action with what is allowed', async () => {
+    const calls: [string, unknown][] = []
+    const invoke = (async (m: string, params: unknown) => { calls.push([m, params]); return { text: 'ok' } }) as unknown as EngineInvoker
+    const tools = Object.fromEntries(pixelTools(invoke).map((t) => [t.name, t.handler as (args: unknown, extra: unknown) => Promise<{ isError?: boolean; content: { text?: string }[] }>]))
+    const run = (name: string, args: unknown) => tools[name]!(args, {})
+    await run('pixel_create', { path: 'art/a.pixel.json', width: 16, height: 16 })
+    await run('pixel_create', { source: 'refs/hero.png', width: 32, palette: 'meadow' })
+    await run('pixel_draw', { doc: 'a', ops: [{ op: 'addLayer', name: 'Arm' }] })
+    await run('pixel_draw', { doc: 'a', ops: [{ op: 'rect', x: 0, y: 0, w: 1, h: 1, color: 1 }] })
+    await run('pixel_draw', { doc: 'a', undo: 2 })
+    await run('pixel_view', {})
+    await run('pixel_view', { doc: 'a', rows: { frame: 0 } })
+    await run('pixel_view', { doc: 'a', mode: 'onion', frames: 'all' })
+    await run('pixel_view', { doc: 'a', mode: 'check', fix: true })
+    await run('pixel_export', { doc: 'a', parts: true })
+    await run('pixel_export', { doc: 'a', gif: true, parts: { untagged: 'body' } })
+    expect(calls).toEqual([
+      ['pixel.create', { path: 'art/a.pixel.json', width: 16, height: 16 }],
+      ['pixel.import', { source: 'refs/hero.png', width: 32, palette: 'meadow' }],
+      ['pixel.apply', { doc: 'a', ops: [{ op: 'addLayer', name: 'Arm' }], preview: false }],
+      ['pixel.apply', { doc: 'a', ops: [{ op: 'rect', x: 0, y: 0, w: 1, h: 1, color: 1 }] }],
+      ['pixel.history', { doc: 'a', undo: 2 }],
+      ['pixel.list', {}],
+      ['pixel.inspect', { doc: 'a', grid: { frame: 0 } }],
+      ['pixel.preview', { doc: 'a', mode: 'onion', frames: 'all' }],
+      ['pixel.check', { doc: 'a', fix: true }],
+      ['pixel.parts', { doc: 'a' }],
+      ['pixel.export', { doc: 'a', gif: true }],
+      ['pixel.parts', { doc: 'a', untagged: 'body' }],
+    ].map(([m, params]) => [m, expect.objectContaining(params as object)]))
+    const n = calls.length
+    expect(await run('pixel_view', { doc: 'a', mode: 'onion', fix: true })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('fix: not for mode "onion". It takes frames, layers, region') }] })
+    expect(await run('pixel_create', { source: 'refs/a.png', layers: ['x'] })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('only for a blank document') }] })
+    expect(await run('pixel_create', { path: 'art/b' })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('path, width and height') }] })
+    expect(await run('pixel_draw', { doc: 'a', ops: [{ op: 'nope' }] })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('addLayer') }] })
+    expect(await run('pixel_draw', { doc: 'a', ops: [{ op: 'clear' }], undo: 1 })).toMatchObject({ isError: true })
+    expect(calls).toHaveLength(n)
   })
 
   it('return text and the preview image, and turn failures into tool errors', async () => {

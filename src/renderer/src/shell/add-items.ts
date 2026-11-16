@@ -11,9 +11,11 @@
  * a 2D scene tucks 3D into More. Import lives in Assets and the File menu;
  * typing "import" in Add still finds it.
  *
- * Pure (no React, no stores) so the layout and the search are tested.
+ * Pure (no React; only the app settings, for experimental items) so the
+ * layout and the search are tested.
  */
 import type { EntityPreset } from '@shared/scene-ops'
+import { splatsEnabled } from '@/lib/app-settings'
 import { rankPalette } from './palette'
 
 export type SceneKind = '2d' | '3d'
@@ -124,8 +126,13 @@ const PLACED = new Set<string>([
   'directional-light', 'point-light', 'spot-light', 'camera', 'import', ...GAMEPLAY_ITEMS,
 ])
 
+/** An item of an experimental feature switched off in Settings (Gaussian splats): in no menu, search or command. */
+export function isAddItemHidden(id: string): boolean {
+  return id === 'splat' && !splatsEnabled()
+}
+
 function unplaced(kind: SceneKind): AddItem[] {
-  return Object.values(ADD_ITEMS).filter((i) => !PLACED.has(i.id) && (kind === '3d' || !ONLY_3D.includes(i.id)))
+  return Object.values(ADD_ITEMS).filter((i) => !PLACED.has(i.id) && !isAddItemHidden(i.id) && (kind === '3d' || !ONLY_3D.includes(i.id)))
 }
 
 export function addMenuLayout(kind: SceneKind): AddMenuLayout {

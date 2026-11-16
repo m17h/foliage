@@ -1,6 +1,6 @@
 /**
  * Engine RPC methods of pixel-art bakes (agent tools `model_to_pixel_art`,
- * `adjust_pixel_art`, `preview_pixel_art`, `touch_up_pixel_art`). They run in
+ * `model_to_pixel_art` with a recipe, `baked_pixel_art`). They run in
  * the editor, which owns the GPU renderer, and answer with a text report and
  * pictures (contact sheets at real size and enlarged).
  */

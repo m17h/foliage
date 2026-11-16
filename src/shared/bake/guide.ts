@@ -13,8 +13,8 @@ recipe, never the PNG.
   props in isometric. Draw by hand (\`pixel_*\`) for tiles, effects and tiny
   sprites; use layered characters for 2D-designed heroes with swappable gear.
 - Defaults are good: pass only view, directions and height the game needs;
-  then look at the pictures, adjust one thing at a time (\`adjust_pixel_art\`),
-  and fix single frames with \`touch_up_pixel_art\` (faces, hands).
+  then look at the pictures, adjust one thing at a time (\`model_to_pixel_art\` with \`recipe\`),
+  and fix single frames with \`baked_pixel_art\` (faces, hands).
 - Models that bake well: low detail, flat colors (one material per color),
   nothing thinner than two output pixels (blades and straps are kept, but
   fingers are mush: mitten hands), bold proportions (big head and hands,

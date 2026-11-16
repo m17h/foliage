@@ -40,6 +40,7 @@ import {
   StepForward,
   Trash,
   Undo2,
+  Package,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -139,6 +140,8 @@ function FileMenu({ editor }: { editor: boolean }) {
           <CommandItem id="file.newPixelArt" icon={Brush} />
           <CommandItem id="file.newCharacter" icon={PersonStanding} />
           <CommandItem id="file.reveal" inset label={`Show in ${fileManagerName(platform)}`} />
+          <DropdownMenuSeparator />
+          <CommandItem id="game.export" icon={Package} />
           <DropdownMenuSeparator />
           <CommandItem id="file.closeProject" icon={FolderX} />
         </>
@@ -294,6 +297,8 @@ function PlayMenu() {
       <CommandItem id="play.pause" icon={Pause} label={status === 'paused' ? 'Resume' : 'Pause'} />
       <CommandItem id="play.step" icon={StepForward} />
       <CommandItem id="play.restart" icon={RotateCw} />
+      <DropdownMenuSeparator />
+      <CommandItem id="game.export" icon={Package} />
       <DropdownMenuSeparator />
       <CommandItem id="panel.console.show" icon={SquareTerminal} label="Show console" />
       <CommandItem id="play.clearConsole" icon={Ban} disabled={!hasConsole} />

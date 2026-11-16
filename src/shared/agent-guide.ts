@@ -199,9 +199,11 @@ work). Anything in a menu or Find (Ctrl+K) runs with \`editor_command\`
 (no id: what can run now). Keep replies short: the user can see the scene.
 
 **Test your own game code** after changing \`behaviors/\` or \`game.ts\`:
-\`check_game_code\` (fix every error first), \`play_game\`, then verify with
-\`get_game_state\`, \`send_game_input\` (input actions, not keys) and
-\`capture_game\`; fix and repeat, and \`stop_game\` when done. While the game
+\`check_game_code\` (fix every error first), then \`play_game\` with \`input\`
+steps (input actions, not keys), \`watch\` and \`capture\` in the same call
+(\`mode: "running"\` acts on the game already running; with nothing else it
+reports the console and every entity); fix and repeat, and
+\`play_game({mode: "stop"})\` when done. While the game
 runs, saved code changes restart it and parameter edits apply live. Before
 using a 3D model, \`describe_model\` gives its animation and bone names.
 

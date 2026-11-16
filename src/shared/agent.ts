@@ -135,6 +135,35 @@ export interface AgentUsage {
   turns?: number
 }
 
+/**
+ * Putting files back from a restore point (main/agent/checkpoints.ts). The
+ * files that differ between checkpoints `from` and `to` (`to` null: as they
+ * are now) are restored as they are in `target`. Undoing a reply: target =
+ * from = before it, to = expected = after it. Bringing it back: target = the
+ * checkpoint saved by the undo, from/to as before, expected = before.
+ */
+export interface AgentRestoreRequest {
+  target: string
+  from: string
+  to: string | null
+  /** How those files should be now; ones that differ were changed again since (listed in `laterEdits`). */
+  expected: string | null
+}
+
+/** What a restore does, by project-relative path. */
+export interface AgentRestorePlan {
+  /** Changed files that go back to how they were. */
+  revert: string[]
+  /** Deleted files that come back. */
+  recreate: string[]
+  /** New files that are removed. */
+  remove: string[]
+  /** Files (among the above) changed again since: those later changes are undone too. */
+  laterEdits: string[]
+  /** Files that can't be put back (too large to keep a copy of, or in the way). */
+  unavailable: string[]
+}
+
 export type AgentPermissionDecision = 'allow' | 'allow-always' | 'deny'
 
 export interface AgentPermissionResponse {
@@ -152,6 +181,11 @@ export interface AgentPermissionResponse {
  */
 export type AgentEvent = { threadId: string } & (
   | { type: 'turn-started'; turnId: string }
+  /**
+   * The project was saved before the turn worked on it (a restore point for
+   * "Undo Claude's changes"). `checkpointId` is null when that failed (`error`).
+   */
+  | { type: 'checkpoint'; turnId: string; checkpointId: string | null; error: string | null }
   /** The provider session backing this thread was created or resumed. */
   | { type: 'session'; sessionId: string; model: string | null }
   | { type: 'text-delta'; blockId: string; text: string }

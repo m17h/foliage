@@ -454,3 +454,11 @@ _(none yet)_
   heroes keep theirs). Saved games using PlatformerCharacter play with the new defaults.
   Ledge grace default being raised (to ~0.12 s) so small heroes don't lose reach.
 - 2026-11-17: Ledge grace default 0.1 → 0.12 s; restores old reach for small heroes (kit/large gain 0.1 m). P1–P8, P10, P13 done.
+- 2026-11-17: Platformer pilot rerun after P1–P8/P10/P13. All four section 8 checks
+  PASS (1 run each, so not yet conclusive): Foliage build 1.8 min vs plain 1.9 min;
+  Foliage 16 tool calls / 0 errors (was 47 / 4 before the fixes), $1.17 vs plain $0.77;
+  both kept 5/5 hand edits; both play. Claude in Foliage added the double jump during
+  the build, so the follow-up correctly changed nothing and named the user's recent
+  edits as untouched (N1 visible). Benchmark note: the platformer follow-up must ask for
+  something not built by default (e.g. a moving platform) or the undo step tests nothing.
+  First run's projects kept as `*-before` in %TEMP%\foliage-live-bench.

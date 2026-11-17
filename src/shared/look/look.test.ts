@@ -193,6 +193,15 @@ describe('patchEnvironment', () => {
     expect(() => patchEnvironment(sceneWithSun(), { look: { bloom: 3 } })).toThrow(/look\.bloom/)
     expect(() => patchEnvironment(sceneWithSun(), { mood: 'sunny' })).toThrow(/Moods: clear-day/)
   })
+
+  it('turns the scene sound on, merges its fields and turns it off (B17)', () => {
+    const on = patchEnvironment(sceneWithSun(), { sound: {} })
+    expect(on.environment.sound).toMatchObject({ automatic: true, ambience: 'auto' })
+    const night = patchEnvironment(on, { sound: { ambience: 'night', volume: 0.5 }, mood: 'night' })
+    expect(night.environment.sound).toMatchObject({ automatic: true, ambience: 'night', volume: 0.5 })
+    expect(patchEnvironment(night, { sound: null }).environment.sound).toBeUndefined()
+    expect(() => patchEnvironment(on, { sound: { loud: true } })).toThrow(/sound: unknown field loud/)
+  })
 })
 
 describe('light adaptation', () => {

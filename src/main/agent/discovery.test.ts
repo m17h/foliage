@@ -56,6 +56,29 @@ describe('local installation discovery (no real CLI/network)', () => {
     await d.status()
     expect(mock.exec.mock.calls.length).toBe(count + 2)
   })
+  it('keeps a good answer for the app session and checks again only on refresh or failure', async () => {
+    mock.files.add(native)
+    const d = new ClaudeDiscovery()
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now')
+    try {
+      clock.mockReturnValue(now)
+      expect(await d.status()).toMatchObject({ installed: true, problem: null })
+      expect(mock.exec).toHaveBeenCalledTimes(2)
+      // An hour later: no new Claude Code processes before the turn.
+      clock.mockReturnValue(now + 60 * 60_000)
+      await d.status()
+      await d.status()
+      expect(mock.exec).toHaveBeenCalledTimes(2)
+      // The user asks to check again.
+      await d.status(true)
+      expect(mock.exec).toHaveBeenCalledTimes(4)
+      // A failed turn invalidates it.
+      d.invalidate()
+      await d.status()
+      expect(mock.exec).toHaveBeenCalledTimes(6)
+    } finally { clock.mockRestore() }
+  })
   it('supports old auth commands, missing installs and failed version probes', async () => {
     const d = new ClaudeDiscovery()
     expect(await d.status()).toMatchObject({ installed: false, executablePath: null, problem: expect.stringContaining('Install Claude Code') })

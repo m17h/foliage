@@ -1,0 +1,140 @@
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { editorWriteSeq, noteEditorWrite, resetEditorWrites } from '../project/editor-writes'
+import { CheckpointStore } from './checkpoints'
+import { ReplyLedger } from './reply-ledger'
+import { ShellFileCheck } from './shell-file-check'
+
+let root = ''
+beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'foliage-ledger-')) })
+afterEach(async () => {
+  resetEditorWrites()
+  await rm(root, { recursive: true, force: true })
+})
+
+describe("whose changes a reply's undo covers (by stamps)", () => {
+  it("restores Claude's files, offers ones the user changed too, leaves the user's own, and offers what no stamp explains", () => {
+    const ledger = new ReplyLedger()
+    ledger.start('t1', editorWriteSeq())
+    ledger.noteClaudeWrites('t1', ['scripts/bat.ts'], 'w1', 'Write')
+    ledger.action('t1', { id: 'b1', kind: 'command', tool: 'Bash', summary: 'node gen.js', files: ['art/made.png'] })
+    // The editor saves: the scene (Claude's engine edit, and the user's drag), a tile map (the user's), a pixel doc (written inside Claude's call).
+    noteEditorWrite('scenes/main.scene.json', '{}')
+    noteEditorWrite('maps/cave.tilemap.json', '{}')
+    noteEditorWrite('art/hero.pixel.json', '{}', { reply: 't1', action: 'e2' })
+    ledger.finish('t1', editorWriteSeq(), { ai: ['scenes/main.scene.json'], user: ['scenes/main.scene.json', 'maps/cave.tilemap.json'], actions: { e1: ['scenes/main.scene.json'] } })
+    const changed = ['art/hero.pixel.json', 'art/made.png', 'maps/cave.tilemap.json', 'scenes/main.scene.json', 'scripts/bat.ts', 'docs/notes.md', 'art/new-from-elsewhere.png']
+    expect(ledger.scope('t1', changed, () => true)).toEqual({
+      claude: ['art/hero.pixel.json', 'art/made.png', 'scripts/bat.ts'],
+      conflicts: [{ path: 'scenes/main.scene.json', reason: 'both' }, { path: 'docs/notes.md', reason: 'unknown' }, { path: 'art/new-from-elsewhere.png', reason: 'unknown' }],
+      kept: ['maps/cave.tilemap.json'],
+    })
+  })
+
+  it("is unsure of the editor's saves when it never reported, and ignores saves after the reply", () => {
+    const ledger = new ReplyLedger()
+    ledger.start('t1', editorWriteSeq())
+    noteEditorWrite('scenes/main.scene.json', '{}')
+    ledger.finish('t1', editorWriteSeq(), null)
+    noteEditorWrite('maps/cave.tilemap.json', '{}')
+    expect(ledger.scope('t1', ['scenes/main.scene.json', 'maps/cave.tilemap.json'], () => true)).toEqual({
+      claude: [],
+      conflicts: [{ path: 'scenes/main.scene.json', reason: 'unsure' }, { path: 'maps/cave.tilemap.json', reason: 'unknown' }],
+      kept: [],
+    })
+  })
+
+  it('knows nothing of a reply it never saw: every file is a choice of unknown origin, none is taken', () => {
+    expect(new ReplyLedger().scope('gone', ['a.ts'], () => true)).toEqual({ claude: [], conflicts: [{ path: 'a.ts', reason: 'unknown' }], kept: [] })
+  })
+
+  it('lists every action of a reply with its files, keeps them on disk, and finds them again after a restart', async () => {
+    const dirFor = (projectDir: string) => join(projectDir, '.store', 'replies')
+    const ledger = new ReplyLedger()
+    ledger.configure(dirFor)
+    ledger.start('t1', editorWriteSeq(), root)
+    ledger.action('t1', { id: 'e1', kind: 'engine', tool: 'scene.createEntity', summary: 'Tree', objects: ['tree-1'] })
+    ledger.noteClaudeWrites('t1', ['scripts/bat.ts'], 'w1', 'Write')
+    ledger.finish('t1', editorWriteSeq(), { ai: ['scenes/main.scene.json'], user: [], actions: { e1: ['scenes/main.scene.json'] } })
+    ledger.setUndone('t1', ['scripts/bat.ts'])
+    await ledger.flush()
+    const listed = ledger.actions('t1').map(({ at: _at, ...a }) => a)
+    expect(listed).toEqual([
+      { id: 'e1', kind: 'engine', tool: 'scene.createEntity', summary: 'Tree', files: ['scenes/main.scene.json'], objects: ['tree-1'] },
+      { id: 'w1', kind: 'file', tool: 'Write', summary: 'scripts/bat.ts', files: ['scripts/bat.ts'], objects: [] },
+    ])
+    expect(JSON.parse(await readFile(join(dirFor(root), 't1.json'), 'utf8'))).toMatchObject({ id: 't1', undone: ['scripts/bat.ts'] })
+    // A new app session: nothing in memory, read back from disk.
+    const later = new ReplyLedger()
+    later.configure(dirFor)
+    expect(later.actions('t1')).toEqual([])
+    expect(await later.load(root, 't1')).toBe(true)
+    expect(later.actions('t1').map((a) => a.id)).toEqual(['e1', 'w1'])
+    expect(later.undone('t1')).toEqual(['scripts/bat.ts'])
+    expect(later.scope('t1', ['scenes/main.scene.json', 'scripts/bat.ts'], () => true).claude).toEqual(['scenes/main.scene.json', 'scripts/bat.ts'])
+    expect(await later.load(root, 'not-there')).toBe(false)
+  })
+
+  it('an engine edit, a file write and a shell write are all attributed; a user edit between them never is; undo restores only those', async () => {
+    const project = join(root, 'game')
+    const put = async (path: string, text: string) => {
+      await mkdir(join(project, path, '..'), { recursive: true })
+      await writeFile(join(project, path), text)
+    }
+    const read = (path: string) => readFile(join(project, path), 'utf8')
+    await put('scenes/main.scene.json', '{"v":0}')
+    await put('scripts/player.ts', 'speed = 1')
+    await put('notes.md', 'mine')
+    await put('maps/cave.tilemap.json', '{"v":0}')
+    const store = new CheckpointStore({ dir: join(root, 'store'), projectDir: project })
+    const ledger = new ReplyLedger()
+    const shell = new ShellFileCheck(project)
+
+    ledger.start('t1', editorWriteSeq())
+    const before = (await store.create('before-reply')).id
+    // 1. Claude's engine edit: the editor autosaves the scene (no origin on autosave; the step is stamped e1).
+    await put('scenes/main.scene.json', '{"v":1}')
+    noteEditorWrite('scenes/main.scene.json', '{"v":1}')
+    // 2. The user edits the tile map by hand in between (the editor saves it, unstamped).
+    await put('maps/cave.tilemap.json', '{"v":"mine"}')
+    noteEditorWrite('maps/cave.tilemap.json', '{"v":"mine"}')
+    // 3. Claude's Write.
+    await put('scripts/player.ts', 'speed = 5')
+    ledger.noteClaudeWrites('t1', ['scripts/player.ts'], 'w1', 'Write')
+    // 4. Claude's shell command writes a new file.
+    await shell.start('b1')
+    await put('scripts/enemy.ts', 'export {}')
+    const command = await shell.finish('b1')
+    ledger.action('t1', { id: 'b1', kind: 'command', tool: 'Bash', summary: 'node gen.js', files: command.changed })
+    // The editor's report when the reply ends: the scene step stamped e1 is Claude's, the tile map step unstamped is the user's.
+    ledger.finish('t1', editorWriteSeq(), { ai: ['scenes/main.scene.json'], user: ['maps/cave.tilemap.json'], actions: { e1: ['scenes/main.scene.json'] } })
+    const after = (await store.create('after-reply')).id
+
+    expect(command.changed).toEqual(['scripts/enemy.ts'])
+    const scope = (changed: string[], existed: (path: string) => boolean) => ledger.scope('t1', changed, existed)
+    const plan = await store.plan({ target: before, from: before, to: after, expected: after }, scope)
+    expect(plan.revert.sort()).toEqual(['scenes/main.scene.json', 'scripts/player.ts'])
+    expect(plan.remove).toEqual(['scripts/enemy.ts'])
+    expect(plan.kept).toEqual(['maps/cave.tilemap.json'])
+    expect(plan.conflicts).toEqual([])
+    const result = await store.restore({ target: before, from: before, to: after, expected: after, seen: plan.seen }, scope)
+    expect(result.stale).toBe(false)
+    expect(await read('scenes/main.scene.json')).toBe('{"v":0}')
+    expect(await read('scripts/player.ts')).toBe('speed = 1')
+    await expect(read('scripts/enemy.ts')).rejects.toThrow()
+    // The user's edit and their other files stay.
+    expect(await read('maps/cave.tilemap.json')).toBe('{"v":"mine"}')
+    expect(await read('notes.md')).toBe('mine')
+  })
+
+  it('remembers what an undo put back, for bringing it back', () => {
+    const ledger = new ReplyLedger()
+    ledger.start('t1', 0)
+    ledger.setUndone('t1', ['scripts/bat.ts'])
+    expect(ledger.undone('t1')).toEqual(['scripts/bat.ts'])
+    ledger.setUndone('t1', null)
+    expect(ledger.undone('t1')).toBeNull()
+  })
+})

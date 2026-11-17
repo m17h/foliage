@@ -1,18 +1,16 @@
 /**
- * The first time Foliage opens (no projects yet): three ways to something
- * moving on screen in under a minute, each one click. Play a demo (it opens
- * and plays), start a 2D game or a 3D game (a project is made in the usual
- * place, a playable character added and the game started). Each ends with a
- * note pointing at Make in the title bar.
+ * The first time Foliage opens (no projects yet): two ways to something
+ * moving on screen in under a minute, each one click: start a 2D game or a
+ * 3D game (a project is made in the usual place, a playable character added
+ * and the game started). The demos are the cards below them (Welcome). Each
+ * ends with a note pointing at Make in the title bar.
  */
 import { useState } from 'react'
-import { Box, Gamepad2, Play, Square } from 'lucide-react'
+import { Box, Play, Square } from 'lucide-react'
 import { Spinner, toast } from '@/components/ui'
-import type { DemoId } from '@shared/demos'
 import { cn } from '@/lib/cn'
 import { bridge } from '@/lib/bridge'
 import { chooseAdd } from '@/shell/AddMenu'
-import { openDemo } from '@/shell/Demos'
 import { togglePlay } from '@/shell/commands'
 import { shellStore } from '@/shell/shell-store'
 import { playStore } from '@/store/play'
@@ -20,10 +18,9 @@ import { projectStore, useProjectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { HowToPicture } from './Preview'
 
-type Start = 'demo' | '2d' | '3d'
+type Start = '2d' | '3d'
 
 const KEYS: Record<Start, string> = {
-  demo: 'Arrows or A and D run, Space jumps.',
   '2d': 'A and D (or the arrows) run, Space jumps.',
   '3d': 'WASD runs, Space jumps, the mouse looks around.',
 }
@@ -64,18 +61,14 @@ async function createQuick(template: '2d' | '3d'): Promise<boolean> {
   return false
 }
 
-export async function quickStart(start: Start, demo: DemoId = 'lantern-hollow'): Promise<void> {
-  if (start === 'demo') {
-    await openDemo(demo)
-    // A copy that exists already asks first (open it, or a fresh one); playing waits for that answer.
-  } else if (!(await createQuick(start))) return
+export async function quickStart(start: Start): Promise<void> {
+  if (!(await createQuick(start))) return
   if (!(await sceneReady())) return
-  if (start !== 'demo') chooseAdd('playable-character')
+  chooseAdd('playable-character')
   await playAndTell(start)
 }
 
 const CHOICES: { id: Start; title: string; line: string; icon: typeof Play }[] = [
-  { id: 'demo', title: 'Play a demo', line: 'A finished little pixel platformer. Play it, then take it apart.', icon: Gamepad2 },
   { id: '2d', title: 'Start a 2D game', line: 'A new project with a character you can run and jump with.', icon: Square },
   { id: '3d', title: 'Start a 3D game', line: 'A new 3D project with a character to run around.', icon: Box },
 ]
@@ -103,7 +96,7 @@ export function QuickStart() {
               className={cn('group/quick flex items-center gap-3 rounded-lg border border-line bg-panel p-2 text-left transition-colors', 'hover:border-line-strong hover:bg-hover disabled:opacity-70')}
             >
               <HowToPicture
-                preview={choice.id === 'demo' ? { kind: 'demo', id: 'lantern-hollow' } : choice.id === '2d' ? { kind: 'drawn', id: 'play' } : { kind: 'mood', id: 'golden-hour' }}
+                preview={choice.id === '2d' ? { kind: 'drawn', id: 'play' } : { kind: 'mood', id: 'golden-hour' }}
                 className="aspect-video w-28 shrink-0 rounded-md border border-line"
               />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">

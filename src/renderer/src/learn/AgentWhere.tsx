@@ -16,7 +16,7 @@ import { editorStore } from '@/store/editor'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { shellStore } from '@/shell/shell-store'
 import { whereItLives, type WhereLine } from './changes'
-import { attacksOf, selectedKind, suggestRequests, type GameKind } from './suggest'
+import { describeSelection, hasPlayer, suggestRequests, type GameKind } from './suggest'
 import { findTarget, pointAt } from './Tour'
 
 // --- what each turn made ---------------------------------------------------------------------------
@@ -89,20 +89,20 @@ export function WhereItLives({ thread }: { thread: AgentThread }) {
 /** Requests that fit the open project and selection (suggest.ts). */
 export function useSuggestions(): string[] {
   const doc = useSceneStore((s) => s.doc)
-  const selected = useSceneStore((s) => s.selection[s.selection.length - 1] ?? null)
+  const selection = useSceneStore((s) => s.selection)
   return useMemo(() => {
     if (!doc) return []
     const kind: GameKind = doc.mode === '2d' ? kindForGravity(doc.gravity) : '3d'
-    const entity = selected ? doc.entities.find((e) => e.id === selected) : undefined
-    const hasPlayer = doc.entities.some((e) => selectedKind(e.components as Record<string, unknown>) === 'player')
+    const entities = doc.entities as unknown as { id: string; name: string; components: Record<string, unknown> }[]
+    const selected = selection.map((id) => entities.find((e) => e.id === id)).filter((e) => e !== undefined)
     return suggestRequests({
       kind,
       empty: isEmptyWorld(doc),
-      hasPlayer,
+      hasPlayer: hasPlayer(entities),
       hasTerrain: doc.entities.some((e) => e.components.terrain),
-      selection: entity ? { name: entity.name, kind: selectedKind(entity.components as Record<string, unknown>), attacks: attacksOf(entity.components as Record<string, unknown>) } : null,
+      selection: describeSelection(selected),
     })
-  }, [doc, selected])
+  }, [doc, selection])
 }
 
 export function SuggestionButton({ text, onPick }: { text: string; onPick(text: string): void }) {

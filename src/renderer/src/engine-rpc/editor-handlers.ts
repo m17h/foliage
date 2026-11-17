@@ -25,6 +25,7 @@ import { sceneStore } from '@/store/scene'
 import { playStore } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { worldUndoTarget } from '@/terrain/store'
+import { isAiStamp } from '@/store/history-stamp'
 import { openPixelStudio } from '@/panels/pixel/studio-store'
 import { openCharacterEditor } from '@/panels/character/character-store'
 import { openSpriteEditor } from '@/panels/sprites/editor-store'
@@ -57,6 +58,27 @@ const INSTEAD: Record<string, string> = {
   'help.shortcuts': 'That window is for people; every command and its shortcut is in editor_command().',
   'world.brush': 'The place brush follows the user\'s mouse; place many things with place_objects.',
   'game.export': 'Use export_game.',
+}
+
+/** Screens whose undo history is not the world's (shell/commands.ts undoTarget): the AI cannot tell its steps there from the user's. */
+const OWN_UNDO_SCREENS = new Set(['plan', 'controls', 'sprites', 'pixel', 'character', 'bake'])
+
+/**
+ * Undo and redo are shared with the user: the AI may take back (or redo) only
+ * its own last step, never the user's. Throws with what to do instead.
+ */
+function checkAiUndo(undo: boolean): void {
+  const verb = undo ? 'undo' : 'redo'
+  if (OWN_UNDO_SCREENS.has(shellStore.getState().screen)) {
+    throw new Error(`Not done: ${verb} on this screen would act on the user's own steps. Fix it forward with your tools, or ask the user to ${verb}.`)
+  }
+  const target = worldUndoTarget()
+  const stamp = undo ? target.undoStamp : target.redoStamp
+  if (stamp === null) throw new Error(`Nothing to ${verb}.`)
+  if (!isAiStamp(stamp)) {
+    const label = undo ? target.undoLabel : target.redoLabel
+    throw new Error(`Not done: the step to ${verb}${label ? ` ("${label}")` : ''} is the user's, not yours. Fix it forward with your tools (describe_scene, update_entity...), or ask the user to ${verb} it.`)
+  }
 }
 
 /** Commands taking arguments, and what they are. */
@@ -217,6 +239,7 @@ export const editorHandlers: Handlers = {
 
   async 'editor.run'({ id, args = {} }) {
     if (Object.hasOwn(INSTEAD, id)) throw new Error(INSTEAD[id]!)
+    if (id === 'edit.undo' || id === 'edit.redo') checkAiUndo(id === 'edit.undo')
     const before = new Set(toastTexts())
     let ran = await runWithArgs(id, args)
     if (!ran) {

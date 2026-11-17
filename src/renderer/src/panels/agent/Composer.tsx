@@ -20,7 +20,7 @@ import { prettyModel } from './lib/format'
 import { useAgentUi } from './lib/ui-store'
 
 export const PERMISSION_MODE_OPTIONS: readonly MenuOption<AgentPermissionMode>[] = [
-  { value: 'ask', label: 'Ask first', description: 'Approve every file edit and command.', icon: Hand },
+  { value: 'ask', label: 'Ask first', description: "Asks before file edits and commands. Foliage's own tools (scene, art, play tests) don't ask.", icon: Hand },
   {
     value: 'accept-edits',
     label: 'Edit automatically',
@@ -84,7 +84,9 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
   const send = useAgentStore((s) => s.send)
   const interrupt = useAgentStore((s) => s.interrupt)
   const running = thread.running
-  const canSend = !running && draft.trim().length > 0
+  // One reply changes the project at a time: another conversation working (or saving its reply) holds this one.
+  const elsewhere = useAgentStore((s) => s.threads.some((t) => t.id !== thread.id && t.running))
+  const canSend = !running && !thread.finishing && !elsewhere && draft.trim().length > 0
 
   useEffect(() => {
     const focus = () =>
@@ -101,15 +103,15 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
 
   const submit = async () => {
     const text = draft.trim()
-    if (!text || running) return
+    if (!text || running || elsewhere) return
     const before = thread.items.length
     setDraft(thread.id, '')
     textareaRef.current?.focus()
     const accepted = await send(text)
     if (!accepted) {
-      // Put the text back if the message never made it into the conversation.
+      // Put the text back if the message never made it into the conversation (a notice may say why).
       const now = agentStore.getState().threads.find((t) => t.id === thread.id)
-      if (now && now.items.length === before && !useAgentUi.getState().drafts[thread.id]) setDraft(thread.id, text)
+      if (now && !now.items.slice(before).some((i) => i.kind === 'user') && !useAgentUi.getState().drafts[thread.id]) setDraft(thread.id, text)
     }
   }
 
@@ -159,7 +161,7 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
           value={draft}
           onChange={(event) => setDraft(thread.id, event.target.value)}
           onKeyDown={onKeyDown}
-          placeholder={running ? 'Claude Code is working…' : 'Describe what to build or change'}
+          placeholder={running ? 'Claude Code is working…' : elsewhere ? 'Claude is working in another conversation…' : 'Describe what to build or change'}
           aria-label="Message Claude Code"
           className="px-2.5 py-2"
         />
@@ -192,7 +194,7 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
               </Button>
             </Tooltip>
           ) : (
-            <Tooltip content="Send" shortcut="Enter">
+            <Tooltip content={elsewhere ? 'Claude is working in another conversation. Wait for it to finish, or stop it there.' : 'Send'} shortcut={elsewhere ? undefined : 'Enter'}>
               <Button
                 variant="primary"
                 size="sm"

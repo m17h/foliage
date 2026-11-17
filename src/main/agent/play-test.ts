@@ -3,7 +3,8 @@
  * or on the running game): play, hold inputs step by step, report after every step where the
  * watched objects are, which way they face and what animation shows, then
  * the console, a picture and stopping. The AI never edits game code to fake
- * input or to print positions.
+ * input or to print positions. Runtime errors during the test and watched
+ * objects that are not in the game make it fail, said at the top.
  */
 import type { EngineCapture, GameInputStep, GamePlayReport, GameStateReport } from '../../shared/engine-rpc'
 import type { SnapshotEntity } from '../../shared/play'
@@ -41,6 +42,11 @@ export function pickWatched(entities: readonly SnapshotEntity[], watch?: readonl
   return (player.length ? player : entities.filter((e) => e.behaviors.length)).slice(0, 6)
 }
 
+/** Asked watch targets (ids or names) that match nothing in the running game. */
+export function missingWatched(entities: readonly SnapshotEntity[], watch?: readonly string[]): string[] {
+  return (watch ?? []).filter((w) => !entities.some((e) => e.id === w || e.name === w))
+}
+
 function stateText(r: GameStateReport, watch?: readonly string[]): string {
   const lines = [`status ${r.status}${r.stats ? `, ${Math.round(r.stats.fps)} fps` : ''}, ${r.errorCount} errors, ${r.warningCount} warnings`]
   if (r.build.errors.length) lines.push(...r.build.errors.slice(0, 8).map((e) => `build error: ${typeof e === 'string' ? e : JSON.stringify(e)}`))
@@ -60,17 +66,45 @@ function consoleText(r: GameStateReport): string {
 export async function playTest(invoke: EngineInvoker, start: { scene?: string; restart?: boolean; waitMs?: number } | null, options: PlayTestOptions): Promise<{ content: Content[]; isError?: boolean }> {
   const content: Content[] = []
   const out: string[] = []
-  let failed = false
+  const failures: string[] = []
+  let started = true
+  // Each report's console holds only lines new since its call, so error lines count once;
+  // the rise in errorCount also catches errors that fell outside the console limit.
+  const errorTexts: string[] = []
+  let errorLines = 0
+  let baseErrors: number | null = null
+  let lastErrors = 0
+  let entities: SnapshotEntity[] | null = null
+  const seen = (r: GameStateReport) => {
+    const errors = r.console.filter((l) => l.level === 'error')
+    errorLines += errors.length
+    for (const l of errors) if (errorTexts.length < 3) errorTexts.push(`${l.text}${l.at ? ` (${l.at})` : ''}`)
+    if (baseErrors === null) baseErrors = r.errorCount - errors.length
+    lastErrors = r.errorCount
+    if (r.snapshot) entities = r.snapshot.entities
+  }
+  const finish = () => {
+    const runtime = Math.max(errorLines, lastErrors - (baseErrors ?? lastErrors))
+    if (runtime > 0) failures.push(`${runtime} runtime error${runtime === 1 ? '' : 's'} while playing${errorTexts.length ? `: ${errorTexts.join(' | ')}` : ''}`)
+    if (started && options.watch?.length) {
+      const missing = entities ? missingWatched(entities, options.watch) : options.watch
+      if (missing.length) failures.push(entities ? `watched ${missing.map((m) => `"${m}"`).join(', ')} not in the running game` : 'the watched objects could not be seen (the game did not answer)')
+    }
+    const text = [...failures.map((f) => `FAILED: ${f}`), ...out].join('\n')
+    return { content: [{ type: 'text' as const, text }, ...content], ...(failures.length ? { isError: true } : {}) }
+  }
   try {
     if (start) {
       const played = (await invoke('game.play', start)) as GamePlayReport
+      seen(played)
       out.push(`play: ${played.ok ? 'running' : `FAILED: ${played.error ?? 'did not start'}`}`, stateText(played, options.watch))
-      if (!played.ok) { failed = true; out.push(consoleText(played)); return { content: [{ type: 'text', text: out.join('\n') }], isError: true } }
+      if (!played.ok) { started = false; failures.push(`the game did not start: ${played.error ?? 'no reason given'}`); out.push(consoleText(played)); return finish() }
       if (!options.steps?.length && played.console.length) out.push(consoleText(played))
     }
     let last: GameStateReport | null = null
     for (const [i, step] of (options.steps ?? []).entries()) {
       last = (await invoke('game.input', { steps: [step], consoleLimit: options.consoleLimit ?? 30 })) as GameStateReport
+      seen(last)
       const what = [step.actions ? Object.entries(step.actions).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ') : '', step.keys?.join('+') ?? '', step.look ? `look ${step.look.dx},${step.look.dy}` : ''].filter(Boolean).join(' ') || 'wait'
       out.push(`after step ${i + 1} (${what}, ${step.ms} ms): ${stateText(last, options.watch).split('\n').slice(1).join('; ') || 'no watched objects'}`)
       if (last.console.length) out.push(consoleText(last))
@@ -81,12 +115,12 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
       content.push({ type: 'image', data: shot.base64, mimeType: shot.mimeType })
     }
   } catch (error) {
-    failed = true
-    out.push(`ERROR: ${error instanceof Error ? error.message : String(error)}`)
+    started = false
+    failures.push(error instanceof Error ? error.message : String(error))
   } finally {
     if (options.stop) {
       try { await invoke('game.stop', {}); out.push('stopped') } catch { /* already stopped */ }
     }
   }
-  return { content: [{ type: 'text', text: out.join('\n') }, ...content], ...(failed ? { isError: true } : {}) }
+  return finish()
 }

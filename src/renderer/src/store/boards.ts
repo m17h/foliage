@@ -25,7 +25,8 @@ import {
   type BoardStatus,
 } from '@shared/board'
 import { diffCards, materializeLayout, mergeBoards } from '@shared/board-ops'
-import type { AgentBoardContext } from '@shared/agent'
+import type { AgentBoardContext, EditOrigin } from '@shared/agent'
+import { currentAiOrigin } from './ai-edits'
 
 const MAX_HISTORY = 200
 /** Consecutive commits with the same merge key within this time form one undo step (typing). */
@@ -37,6 +38,8 @@ export interface BoardHistoryEntry {
   label: string
   /** The board before the change. */
   doc: BoardDoc
+  /** The reply and action of Claude's that made this step (ai-edits.ts); absent for the user's. */
+  origin?: EditOrigin | null
 }
 
 export interface BoardFile {
@@ -169,7 +172,7 @@ export const useBoardsStore = create<BoardsState>((set, get) => {
     const entry = from[from.length - 1]
     if (!entry) return
     lastMerge = null
-    const opposite: BoardHistoryEntry = { label: entry.label, doc: file.doc }
+    const opposite: BoardHistoryEntry = { label: entry.label, doc: file.doc, origin: entry.origin }
     patchFile(target, direction === 'undo'
       ? { doc: entry.doc, past: file.past.slice(0, -1), future: [...file.future, opposite] }
       : { doc: entry.doc, future: file.future.slice(0, -1), past: [...file.past, opposite] })
@@ -229,7 +232,7 @@ export const useBoardsStore = create<BoardsState>((set, get) => {
       const undone = canMerge && JSON.stringify(file.past[file.past.length - 1]!.doc) === JSON.stringify(checked.doc)
       patchFile(path, {
         doc: checked.doc,
-        past: undone ? file.past.slice(0, -1) : canMerge ? file.past : [...file.past, { label, doc: file.doc }].slice(-MAX_HISTORY),
+        past: undone ? file.past.slice(0, -1) : canMerge ? file.past : [...file.past, { label, doc: file.doc, origin: currentAiOrigin() }].slice(-MAX_HISTORY),
         future: [],
       })
       if (options.source === 'ai') {

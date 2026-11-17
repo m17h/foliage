@@ -181,42 +181,6 @@ Pixel art: give the camera \`"pixelPerfect": true\` and the sheets'
 between window sizes a little more is visible) and \`pixel\` sprites snap to
 screen pixels: no blur or shimmer. Keep entity scales whole numbers.`
 
-export const ENGINE_TOOLS_GUIDE = `## Working inside the engine
-
-You are running inside Foliage, an AI-first game editor. The user
-sees a live viewport of the open scene (3D or 2D) next to this conversation;
-\`<editor-context>\` says what they have open and selected (and, when it
-applies, the screen in front, play state, their latest undo steps as
-\`recent\` and console errors).
-
-Change the scene with the **engine tools** (\`mcp__engine__*\`) for targeted
-edits: they act on the live editor, show instantly and the user can undo
-them. Edit project files directly for large or bulk changes; a file the
-editor cannot read is reported right after you write it: fix it. Check
-visual changes with \`capture_viewport\`; \`capture_editor\` pictures any
-screen, panel, dialog or inspector section (what the user sees, or interface
-work). Anything in a menu or Find (Ctrl+K) runs with \`editor_command\`
-(no id: what can run now). Keep replies short: the user can see the scene.
-
-**Test your own game code** after changing \`behaviors/\` or \`game.ts\`:
-\`check_game_code\` (fix every error first), then \`play_game\` with \`input\`
-steps (input actions, not keys), \`watch\` and \`capture\` in the same call
-(\`mode: "running"\` acts on the game already running; with nothing else it
-reports the console and every entity); fix and repeat, and
-\`play_game({mode: "stop"})\` when done. While the game
-runs, saved code changes restart it and parameter edits apply live. Before
-using a 3D model, \`describe_model\` gives its animation and bone names.
-
-**Sliders.** When the user wants to tune something themselves, make a
-slider (\`sliders\` tool, after \`engine_reference("sliders")\`) instead of
-asking for a number; for "a bit foggier", move the slider that drives it.
-
-**Words the user sees.** The interface calls an entity an "object" (Objects
-panel), a placed reusable object a "copy", sky, light and fog settings the
-"Look", a mesh a "Shape", a body "Physics", a collider "Collision", a 2D draw
-level a "layer", motion libraries "animation packs" and a rig a "layered
-character". Use these words with the user; tool and file names are unchanged.`
-
 export const PROJECT_LAYOUT_GUIDE = `## Project layout
 
 - \`${PROJECT_MANIFEST_FILE}\` — project manifest (name, main scene).
@@ -768,18 +732,6 @@ export const GUIDE_TOPICS: Record<string, string> = {
 
 /** How the agent reaches everything not in its instructions (the per-turn core's index, agent-core.ts). */
 export const REFERENCE_INDEX = REFERENCE_INDEX_CORE
-
-/** Which way to make art; the details are in the reference and the tool descriptions. */
-export const ART_TOOLS_GUIDE = `## Making art: which way
-
-- Tiles, items, effects and small sprites: pixel documents (\`pixel_*\`).
-- A 2D-drawn character with gear and several animations: a layered
-  character (\`create_character\`, or \`character_from_image\` from a sprite).
-- Many animations or 4/8 directions with consistent volume and light
-  (top-down and isometric characters, buildings): a 3D model (Blender's
-  \`run_blender\` on \`foliage.humanoid()\`, animations from \`search_motion\` +
-  \`use_motion\`) turned into sprites with \`model_to_pixel_art\`.
-- In 3D games, use models directly (\`model\` component).`
 
 /**
  * What the agent host appends to the system prompt of every turn: how to work

@@ -29,6 +29,8 @@ and code. New scenes come with \`"sound": {}\`.
 
 ### Scene sound (environment.sound)
 
+Set it live with \`set_environment\` \`sound\` (fields merged; \`{}\` turns it on, null off).
+
 \`\`\`json
 "sound": { "automatic": true, "ambience": "auto", "ambienceVolume": 0.6,
            "music": "assets/music/theme.ogg", "musicVolume": 0.6, "volume": 1 }

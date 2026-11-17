@@ -6,7 +6,8 @@
  *     copied area), Copy; the recent terrains as swatches
  *     and "…" for every terrain (visual, searchable); the eraser
  *   - bar: "<Paint> <Grass> on <Ground>", Size, Layer, More (show
- *     collision, layers shown, keys), Done
+ *     collision, layers shown, keys), Done; with no tool on, "Tile tools
+ *     off" (a drag on the map then selects, never paints or moves it)
  *
  * Keys: [ and ] size, E eraser, Shift held erases, Esc puts the tools away.
  */
@@ -127,8 +128,21 @@ export function TileOverlay() {
   return (
     <>
       <Rail mapId={selected.id} tool={tool} atlas={atlas} view={info.view} />
-      {tool ? <OptionsBar tool={tool} atlas={atlas} layers={info.layers} look={info.look} view={info.view} /> : null}
+      {tool ? <OptionsBar tool={tool} atlas={atlas} layers={info.layers} look={info.look} view={info.view} /> : <ToolsOffBar />}
     </>
+  )
+}
+
+/** No tile tool on: said plainly, so the rail never looks like painting is on (and a drag on the map never paints or moves it). */
+function ToolsOffBar() {
+  return (
+    <BrushBar title="Tile tools off" testId="tile-tools-off" label="Tile tools">
+      {(compact) => (
+        <span className="min-w-0 truncate text-xs text-fg-muted">
+          {compact ? 'Pick a tool to paint' : 'Pick a tool on the left to paint. Move the map with its arrows.'}
+        </span>
+      )}
+    </BrushBar>
   )
 }
 

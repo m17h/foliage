@@ -52,18 +52,20 @@ const inputStep = z.object({
 }).strict()
 /** Loose on the wire; checked field by field in the editor (engine_reference("look")). */
 const part = z.record(z.string(), z.unknown()).nullable().optional()
-const components = z.record(z.string(), z.unknown()).optional().describe('Merge component keys. Each supplied value REPLACES the entire component (no deep merge); null removes the key. Unspecified keys remain unchanged.')
+const components = z.record(z.string(), z.unknown()).optional().describe('Merged into what is there: behaviors per name and parameter, other components field by field; null removes a component, behavior, parameter or field. Unmentioned values stay.')
+const replace = z.boolean().optional().describe('Replace each supplied component whole instead of merging')
 
 /** play_game modes: start (default) or restart, act on the running game, stop it. */
 export const PLAY_MODES = ['start', 'running', 'stop'] as const
 
 export const engineSchemas = {
-  describe_scene: { ids: ids.optional().describe('These entities in full (transform, every component) instead of the scene summary; reports missing ids') },
+  describe_scene: { ids: ids.optional().describe('These entities in full (transform, every component) instead of the scene summary; reports missing ids'),
+    find: z.string().max(200).optional().describe('Only entities whose name, id, tag or behavior contains these words') },
   create_entity: { preset: z.enum(ENTITY_PRESETS).optional(), id: z.string().min(1).max(100).optional().describe('A short readable id ("player"); default generated'), name: z.string().min(1).optional(), parent,
-    transform: transform.optional(), components, select: z.boolean().optional(), layer: z.string().min(1).optional(),
+    transform: transform.optional(), components, select: z.boolean().optional().describe('Select it (default: the user\'s selection stays)'), layer: z.string().min(1).optional(),
     entities: z.array(z.record(z.string(), z.unknown())).min(1).max(500).optional().describe('Many in ONE undo step instead: [{preset, id?, name?, parent?, transform?, components?, layer?}, ...]; parent may be an id given earlier in the list') },
-  update_entity: { id: id.optional(), patch: z.object({ name: z.string().min(1).optional(), enabled: z.boolean().optional(), transform: transform.optional(), components, layer: z.string().min(1).nullable().optional() }).strict().optional(), parent,
-    updates: z.array(z.record(z.string(), z.unknown())).min(1).max(1000).optional().describe('Many in ONE undo step instead: [{id, patch, parent?}, ...]') },
+  update_entity: { id: id.optional(), patch: z.object({ name: z.string().min(1).optional(), enabled: z.boolean().optional(), transform: transform.optional(), components, layer: z.string().min(1).nullable().optional() }).strict().optional(), parent, replace,
+    updates: z.array(z.record(z.string(), z.unknown())).min(1).max(1000).optional().describe('Many in ONE undo step instead: [{id, patch, parent?, replace?}, ...]') },
   delete_entities: { ids },
   // Zod 4 partial() still applies inner defaults. Strip those defaults so a
   // background-only patch never resets the scene's ambient lighting.
@@ -76,12 +78,13 @@ export const engineSchemas = {
     sky: part, fog: part, look: part,
     quality: z.enum(QUALITY_LEVELS).nullable().optional(),
     weather: part,
+    sound: part.describe('Scene sound merged: {} = on (ambience follows the mood); fields: engine_reference("sound"); null = silent'),
   }).strict() },
   select_entities: { ids, focus: z.boolean().optional().describe('Frame selection in the viewport') },
   capture_viewport: {
     maxSize: z.number().int().positive().max(4096).optional().describe('Maximum screenshot dimension in pixels'),
     view: z.object({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().optional() }).strict().optional()
-      .describe('Move the editor camera first (it stays): look at "at" from "from", or keep the direction at "distance" m (2D: half the height shown)'),
+      .describe('Picture from here (the user\'s view is put back after): look at "at" from "from", or keep the direction at "distance" m (2D: half the height shown)'),
   },
   check_game_code: {
     behaviors: z.boolean().optional().describe('Also list the behaviors the code defines (name, description, parameters with types and defaults, source file) as the editor shows them'),
@@ -117,7 +120,7 @@ export async function engineToolCall<M extends EngineRpcMethod>(invoke: EngineIn
 }
 
 const createItem = z.object({ preset: z.enum(ENTITY_PRESETS), id: z.string().min(1).max(100).optional(), name: z.string().min(1).optional(), parent, transform: transform.optional(), components, layer: z.string().min(1).optional() }).strict()
-const updateItem = z.object({ id, patch: engineSchemas.update_entity.patch.unwrap(), parent }).strict()
+const updateItem = z.object({ id, patch: engineSchemas.update_entity.patch.unwrap(), parent, replace }).strict()
 
 /** Many creations or edits in one undo step: each item checked first, so a mistake changes nothing. */
 async function batchCall(invoke: EngineInvoker, kind: 'create' | 'update', items: Record<string, unknown>[], first: Record<string, unknown>[]) {
@@ -181,21 +184,21 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
   // alwaysLoad: Claude Code defers MCP tools behind ToolSearch by default; the engine's are in the
   // prompt from the first turn, so the model never concludes one is missing (session-options.ts).
   return slimToolListing(createSdkMcpServer({ name: 'engine', version: '1.0.0', alwaysLoad: true, tools: [
-    tool('describe_scene', 'Describe the live open scene: path, environment, compact entities and selection; with ids, those entities in full (transform and every component). Call before targeted edits.', engineSchemas.describe_scene, (p) => (p.ids ? engineToolCall(invoke, 'scene.getEntities', { ids: p.ids }) : engineToolCall(invoke, 'scene.describe', {}))),
+    tool('describe_scene', 'Describe the live open scene: path, environment, compact entities (with behavior names, at most 150; "more" counts the rest: narrow with find) and selection; with ids, those entities in full (transform and every component). Call before targeted edits.', engineSchemas.describe_scene, (p) => (p.ids ? engineToolCall(invoke, 'scene.getEntities', { ids: p.ids }) : engineToolCall(invoke, 'scene.describe', p.find ? { find: p.find } : {}))),
     tool('create_entity', `Create live entities (undoable): one, or many in one step with entities. Presets: ${ENTITY_PRESETS.join(', ')}. Transforms are local, meters, Y-up, -Z forward, XYZ Euler degrees. Null parent is root; components merge over the preset. layer: 2D layer id. Many sprites or props: place_objects.`, engineSchemas.create_entity, (p) => {
       const { entities, ...one } = p
       if (entities) return batchCall(invoke, 'create', entities, one.preset ? [one] : [])
       if (!one.preset) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'Give preset (one entity) or entities (several).' }] })
       return engineToolCall(invoke, 'scene.createEntity', one as EngineRpcParams<'scene.createEntity'>)
     }),
-    tool('update_entity', 'Update live entities: one, or many in one undo step with updates. Only supplied fields change; locked objects refuse. Transform merges by vector field; components merge by key, replacing entire supplied components, null deletes a key. Parent omitted keeps; null reparents to root. layer null: inherit.', engineSchemas.update_entity, (p) => {
+    tool('update_entity', 'Update live entities: one, or many in one undo step with updates. Only supplied fields change; locked objects refuse. Transform merges by vector field; components merge (behaviors per parameter), null deletes; replace: true swaps whole components. Parent omitted keeps; null reparents to root. layer null: inherit.', engineSchemas.update_entity, (p) => {
       const { updates, ...one } = p
       if (updates) return batchCall(invoke, 'update', updates, one.id ? [one] : [])
       if (!one.id || !one.patch) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'Give id and patch (one entity) or updates (several).' }] })
       return engineToolCall(invoke, 'scene.updateEntity', one as EngineRpcParams<'scene.updateEntity'>)
     }),
     tool('delete_entities', 'Delete entities AND all descendants from the live scene. Undoable; locked objects refuse.', engineSchemas.delete_entities, (p) => engineToolCall(invoke, 'scene.deleteEntities', p)),
-    tool('set_environment', 'Change the 3D look in one undoable step: mood first, then sky/fog/look fields merged over it (null removes; fields: engine_reference("look")), then timeOfDay. Colors hex. Omitted fields unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p)),
+    tool('set_environment', 'Change the 3D look in one undoable step: mood first, then sky/fog/look fields merged over it (null removes; fields: engine_reference("look")), then timeOfDay; sound. Colors hex. Omitted fields unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p)),
     tool('select_entities', 'Set editor selection by id; [] clears selection. Optionally focus the viewport on it.', engineSchemas.select_entities, (p) => engineToolCall(invoke, 'editor.select', p)),
     tool('capture_viewport', 'Capture the current live viewport as an image. Use after visual changes to check the result.', engineSchemas.capture_viewport, (p) => engineToolCall(invoke, 'viewport.capture', p)),
     tool('check_game_code', "Build the project's game code (behaviors/ and game.ts) now and report syntax and import errors with file, line and column (types are not checked). behaviors: true also lists the behaviors it defines with their parameters (attached in scene files under components.behaviors.<Name>). Call after editing code, before play_game.", engineSchemas.check_game_code, async (p) => {

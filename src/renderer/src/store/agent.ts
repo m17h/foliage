@@ -16,6 +16,7 @@ import type {
   AgentRestorePlan,
   AgentRestoreRequest,
   AgentToolKind,
+  AgentUndoNote,
   AgentUsage,
 } from '@shared/agent'
 import type { Result } from '@shared/project'
@@ -25,7 +26,8 @@ import { bridge } from '@/lib/bridge'
 import { pixelStudioContext } from '@/panels/pixel/agent-context'
 import { characterEditorContext } from '@/panels/character/agent-context'
 import { boardContext } from './boards'
-import { flushEditorSaves } from './flush-editor'
+import { describeUnsaved, flushEditorSaves } from './flush-editor'
+import { beginTurnEdits, cancelTurnEdits, finishTurnEdits, startTurnEdits, type TurnEdits } from './turn-edits'
 import { projectStore } from './project'
 import { sceneStore } from './scene'
 import { editorStateContext } from './agent-editor-state'
@@ -81,6 +83,8 @@ export interface ReplyEnd {
   changed: number | null
   /** Set once undone: the restore point saved just before undoing, which brings the changes back. */
   redo: string | null
+  /** The editor could not save after the reply (why), so no restore point was taken yet: "Try again". */
+  blocked?: string | null
 }
 
 export interface AgentThread {
@@ -91,6 +95,10 @@ export interface AgentThread {
   items: ChatItem[]
   /** True from sending a message until its turn finishes. */
   running: boolean
+  /** After the turn: until the editor saved and the restore point after it is taken (no other message starts meanwhile). */
+  finishing: boolean
+  /** Replies the user undid or brought back since the last message: told to Claude with the next one. */
+  undoNotes: AgentUndoNote[]
   turnId: string | null
   sessionId: string | null
   /** Model reported by the provider for this session. */
@@ -113,6 +121,8 @@ export function createThread(provider: AgentProviderId = 'claude'): AgentThread 
     title: 'New conversation',
     items: [],
     running: false,
+    finishing: false,
+    undoNotes: [],
     turnId: null,
     sessionId: null,
     activeModel: null,
@@ -156,6 +166,9 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
 
     case 'session':
       return { ...thread, sessionId: event.sessionId, activeModel: event.model ?? thread.activeModel }
+
+    case 'notice':
+      return { ...thread, items: [...thread.items, { kind: 'notice', id: localId('notice'), tone: event.tone, text: event.text }] }
 
     case 'text-delta':
     case 'thinking-delta': {
@@ -287,6 +300,8 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
         checkpoint: null,
         items,
         running: false,
+        // Until the editor has saved and the restore point after the reply is taken (finishReply).
+        finishing: true,
         turnId: null,
         lastUsage: usage ?? thread.lastUsage,
         totalCostUsd: thread.totalCostUsd + (usage?.costUsd ?? 0),
@@ -308,7 +323,8 @@ export interface AgentState {
   /** Provider model id/alias, or null for the provider default. */
   model: string | null
 
-  refreshStatus(): Promise<void>
+  /** Claude Code's installation (`refresh`: check it again now, not the answer kept for the session). */
+  refreshStatus(refresh?: boolean): Promise<void>
   /** Sends a message in the active thread. Resolves false if it was not accepted. */
   send(text: string): Promise<boolean>
   interrupt(): Promise<void>
@@ -325,8 +341,13 @@ export interface AgentState {
   finishReply(threadId: string, turnId: string): Promise<void>
   /** What undoing a reply (or bringing its changes back, once undone) would change. */
   planReplyRestore(threadId: string, itemId: string): Promise<Result<AgentRestorePlan>>
-  /** Undoes a reply's changes to the project, or brings them back once undone. */
-  restoreReply(threadId: string, itemId: string): Promise<Result<{ failed: string[] }>>
+  /**
+   * Undoes a reply's changes to the project, or brings them back once undone,
+   * as the user confirmed them (`confirmed`: the plan they saw, and the
+   * conflicts they chose). `stale`: the files changed since; nothing was
+   * written, review the new plan.
+   */
+  restoreReply(threadId: string, itemId: string, confirmed: { plan: AgentRestorePlan; include: string[] }): Promise<Result<{ stale: AgentRestorePlan } | { failed: string[] }>>
 }
 
 /**
@@ -335,9 +356,28 @@ export interface AgentState {
  * the same files go to the restore point saved by the undo.
  */
 export function replyRestoreRequest(item: ReplyEnd): AgentRestoreRequest {
+  // Only the files Claude changed in this reply (main/agent/reply-ledger.ts).
   return item.redo
-    ? { target: item.redo, from: item.before, to: item.after, expected: item.before }
-    : { target: item.before, from: item.before, to: item.after, expected: item.after }
+    ? { target: item.redo, from: item.before, to: item.after, expected: item.before, reply: item.turnId, redo: true }
+    : { target: item.before, from: item.before, to: item.after, expected: item.after, reply: item.turnId }
+}
+
+/** What the editor did during each reply (turn id), kept to send again when saving after it is retried. */
+const replyReports = new Map<string, TurnEdits | null>()
+
+/** Resolves once no conversation is finishing a reply (or after `ms`). */
+function noneFinishing(ms = 30_000): Promise<void> {
+  const busy = () => agentStore.getState().threads.some((t) => t.finishing)
+  if (!busy()) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { stop(); resolve() }, ms)
+    const stop = agentStore.subscribe(() => {
+      if (busy()) return
+      clearTimeout(timer)
+      stop()
+      resolve()
+    })
+  })
 }
 
 const PREFS_KEY = 'foliage.agent.prefs'
@@ -407,11 +447,11 @@ export const useAgentStore = create<AgentState>((set, get) => {
     activeThreadId: initialThread.id,
     ...loadPrefs(),
 
-    async refreshStatus() {
+    async refreshStatus(refresh = false) {
       if (get().statusLoading) return
       set({ statusLoading: true })
       try {
-        set({ providers: await bridge.invoke('agent:getStatus') })
+        set({ providers: await bridge.invoke('agent:getStatus', refresh) })
       } finally {
         set({ statusLoading: false })
       }
@@ -421,28 +461,40 @@ export const useAgentStore = create<AgentState>((set, get) => {
       const trimmed = text.trim()
       const state = get()
       const thread = state.threads.find((t) => t.id === state.activeThreadId)
-      if (!trimmed || !thread || thread.running) return false
+      if (!trimmed || !thread || thread.running || thread.finishing) return false
+      const notice = (error: string) => {
+        updateThread(thread.id, (t) => ({ ...t, running: false, items: [...t.items, { kind: 'notice', id: localId('notice'), tone: 'error', text: error }] }))
+        return false
+      }
+      // One reply changes the project at a time.
+      if (state.threads.some((t) => t.id !== thread.id && t.running)) {
+        return notice('Claude is working in another conversation. Wait for it to finish (or stop it there), then send again.')
+      }
+
+      updateThread(thread.id, (t) => ({ ...t, running: true }))
+      // Another conversation's reply is still being saved: wait for it.
+      await noneFinishing()
+      // The agent reads project files from disk, and the restore point saved before it works
+      // must hold what the user sees: write every edit the editor still holds, or don't send.
+      const saves = await flushEditorSaves().catch((err: unknown) => ({ ok: false, unsaved: [{ what: 'your work', path: null, error: err instanceof Error ? err.message : String(err) }] }))
+      if (!saves.ok) {
+        return notice(`${describeUnsaved(saves)} Your message wasn't sent: Claude would work on files that don't match what you see. Fix that, then press Send again.`)
+      }
 
       updateThread(thread.id, (t) => ({
         ...t,
-        running: true,
         title: t.items.length === 0 ? titleFrom(trimmed) : t.title,
         items: [...t.items, { kind: 'user', id: localId('user'), text: trimmed }],
       }))
 
       const fail = (error: string) => {
-        updateThread(thread.id, (t) => ({
-          ...t,
-          running: false,
-          items: [...t.items, { kind: 'notice', id: localId('notice'), tone: 'error', text: error }],
-        }))
-        return false
+        cancelTurnEdits(thread.id)
+        return notice(error)
       }
 
       try {
-        // The agent reads project files from disk, and the restore point saved before it works
-        // must hold what the user sees: write every edit the editor still holds.
-        await flushEditorSaves()
+        beginTurnEdits(thread.id)
+        const undone = get().threads.find((t) => t.id === thread.id)?.undoNotes ?? []
         const scene = sceneStore.getState()
         const result = await bridge.invoke('agent:send', {
           threadId: thread.id,
@@ -462,9 +514,12 @@ export const useAgentStore = create<AgentState>((set, get) => {
             pixel: pixelStudioContext(),
             character: characterEditorContext(),
             ...editorStateContext(),
+            // Claude is told which of its replies the user undid since (and which files are back).
+            ...(undone.length ? { undone } : {}),
           },
         })
         if (!result.ok) return fail(result.error)
+        if (undone.length) updateThread(thread.id, (t) => ({ ...t, undoNotes: t.undoNotes.filter((n) => !undone.includes(n)) }))
         return true
       } catch (err) {
         return fail(err instanceof Error ? err.message : String(err))
@@ -525,39 +580,70 @@ export const useAgentStore = create<AgentState>((set, get) => {
     },
 
     async finishReply(threadId, turnId) {
+      // What the editor changed for Claude, and for the user by hand, during the reply (kept for a retry).
+      const tracked = finishTurnEdits(threadId, turnId)
+      if (tracked || !replyReports.has(turnId)) replyReports.set(turnId, tracked)
+      while (replyReports.size > 100) replyReports.delete(replyReports.keys().next().value!)
+      const report = replyReports.get(turnId) ?? null
       const item = get().threads.find((t) => t.id === threadId)?.items.findLast((i) => i.kind === 'reply-end' && i.turnId === turnId)
-      if (item?.kind !== 'reply-end') return
+      let saving = false
       try {
+        if (item?.kind !== 'reply-end') return
         // What Claude did through the editor (engine tools) is in the editor's stores until written.
-        await flushEditorSaves()
-        const saved = await bridge.invoke('agent:saveCheckpoint', item.before)
+        const saves = await flushEditorSaves()
+        if (!saves.ok) {
+          // The restore point after the reply must hold what the user sees: not taken until saving works.
+          updateReply(threadId, item.id, { blocked: `${describeUnsaved(saves)} The undo point after this reply can't be saved until it is.` })
+          return
+        }
+        saving = true
+        const saved = await bridge.invoke('agent:saveCheckpoint', item.before, { turnId, ai: report?.ai ?? null, user: report?.user ?? [], actions: report?.actions ?? {} })
         // Unknown (null) when it failed: the undo then compares with the files as they are.
-        updateReply(threadId, item.id, saved.ok ? { after: saved.value.id, changed: saved.value.changed } : { changed: -1 })
+        updateReply(threadId, item.id, saved.ok ? { after: saved.value.id, changed: saved.value.changed, blocked: null } : { changed: -1, blocked: null })
       } catch {
-        updateReply(threadId, item.id, { changed: -1 })
+        if (item?.kind === 'reply-end') updateReply(threadId, item.id, { changed: -1 })
+      } finally {
+        // Main holds other conversations until then (it is told by saving the restore point, or here).
+        if (!saving) void bridge.invoke('agent:replyFinished', turnId)?.catch?.(() => undefined)
+        updateThread(threadId, (t) => (t.finishing ? { ...t, finishing: false } : t))
       }
     },
 
     async planReplyRestore(threadId, itemId) {
       const item = findReply(threadId, itemId)
       if (!item) return { ok: false, error: 'This reply is no longer in the conversation.' }
-      await flushEditorSaves()
+      // The preview must show the files as the user sees them.
+      const saves = await flushEditorSaves()
+      if (!saves.ok) return { ok: false, error: `${describeUnsaved(saves)} Fix that, then try again.` }
       try { return await bridge.invoke('agent:planRestore', replyRestoreRequest(item)) } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) }
       }
     },
 
-    async restoreReply(threadId, itemId) {
+    async restoreReply(threadId, itemId, confirmed) {
       const item = findReply(threadId, itemId)
       if (!item) return { ok: false, error: 'This reply is no longer in the conversation.' }
-      if (get().threads.some((t) => t.running)) return { ok: false, error: 'Claude is still working. Wait for it to finish, or press Stop, then try again.' }
-      // Nothing the editor still holds may be written over the files put back.
-      await flushEditorSaves()
+      if (get().threads.some((t) => t.running || t.finishing)) return { ok: false, error: 'Claude is still working. Wait for it to finish, or press Stop, then try again.' }
+      // Nothing the editor still holds may be written over the files put back, and none of it may be lost.
+      const saves = await flushEditorSaves()
+      if (!saves.ok) return { ok: false, error: `${describeUnsaved(saves)} Nothing was changed. Fix that, then try again.` }
       try {
-        const result = await bridge.invoke('agent:restore', replyRestoreRequest(item))
+        // Bound to what the user confirmed: if the files moved on since, nothing is written.
+        const result = await bridge.invoke('agent:restore', { ...replyRestoreRequest(item), include: confirmed.include, seen: confirmed.plan.seen })
         if (!result.ok) return result
-        updateReply(threadId, itemId, { redo: item.redo ? null : result.value.savedAs })
-        return { ok: true, value: { failed: result.value.failed } }
+        if (result.value.stale) return { ok: true, value: { stale: result.value.plan } }
+        const { restored, failed, savedAs } = result.value
+        updateReply(threadId, itemId, { redo: item.redo ? null : savedAs })
+        // Told to Claude with the next message: which reply, and which files are as they were.
+        if (restored.length) {
+          updateThread(threadId, (t) => {
+            const index = t.items.findIndex((i) => i.id === itemId)
+            const reply = t.items.slice(0, index).filter((i) => i.kind === 'user').length || 1
+            const note: AgentUndoNote = { reply, action: item.redo ? 'brought back' : 'undone', files: restored.slice(0, 40), ...(restored.length > 40 ? { more: restored.length - 40 } : {}) }
+            return { ...t, undoNotes: [...t.undoNotes.filter((n) => n.reply !== reply), note] }
+          })
+        }
+        return { ok: true, value: { failed } }
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) }
       }
@@ -580,6 +666,8 @@ export const selectProvider = (state: AgentState, id: AgentProviderId = 'claude'
 export function startAgentEvents(): () => void {
   let queue: AgentEvent[] = []
   let scheduled = false
+  // What the editor changes for Claude and for the user during each reply (store/turn-edits.ts).
+  const stopTurnEdits = startTurnEdits()
 
   const flush = () => {
     scheduled = false
@@ -619,5 +707,6 @@ export function startAgentEvents(): () => void {
   return () => {
     unsubscribeEvents()
     unsubscribeProject()
+    stopTurnEdits()
   }
 }

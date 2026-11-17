@@ -9,6 +9,7 @@ import { EnvironmentSchema, type SceneDoc } from '../scene'
 import { applyMood, clearMood, MOODS, setTimeOfDay } from './moods'
 import { FogSchema, LookSchema, QUALITY_LEVELS, SkySchema } from './schema'
 import { WeatherSchema } from '../effects/weather'
+import { SceneSoundSchema } from '../sound/scene'
 
 export const MOOD_IDS = MOODS.map((m) => m.id)
 
@@ -27,6 +28,8 @@ export interface EnvironmentPatch {
   quality?: (typeof QUALITY_LEVELS)[number] | null
   /** Weather fields merged (kind, amount, wind, windDirection, wet); null clears it. */
   weather?: Record<string, unknown> | null
+  /** Scene sound fields merged ({} = everything automatic; see sound/scene.ts); null makes the scene silent. */
+  sound?: Record<string, unknown> | null
 }
 
 function describeFields(schema: z.ZodObject): string {
@@ -68,6 +71,8 @@ export function patchEnvironment(doc: SceneDoc, patch: EnvironmentPatch): SceneD
     const { fromMood: _fromMood, ...current } = env.weather ?? {}
     env.weather = mergePart('weather', WeatherSchema, current, patch.weather)
   }
+  if (patch.sound === null) delete env.sound
+  else if (patch.sound) env.sound = mergePart('sound', SceneSoundSchema, env.sound, patch.sound)
   if (patch.quality === null) delete env.quality
   else if (patch.quality !== undefined) env.quality = patch.quality
   const parsed = EnvironmentSchema.safeParse(env)

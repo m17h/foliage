@@ -69,12 +69,13 @@ export const TILEMAP_HOWTOS: HowTo[] = [
     since: '2026-11-14',
   },
   {
-    // Takes over the core placeholder: in 2D the map's size is the world's size.
+    // 2D only: the map's size is the world's size (3D: core.ts, "world.bigger-3d").
     id: 'world.bigger',
     group: 'world',
+    modes: ['2d'],
     title: 'Make the world bigger',
-    sentence: 'Grow or shrink a tile map on any side from the Tilemap section (More › Size), or make a terrain bigger when you create it (up to 4 km).',
-    where: '2D: select the tile map › Tilemap › More › Size. 3D: Add › Terrain… › Size',
+    sentence: 'Grow or shrink a tile map on any side from the Tilemap section (More › Size), then paint the new space or ask the AI to fill it.',
+    where: 'Select the tile map › Tilemap › More › Size',
     asks: ['make the map bigger', 'bigger world', 'more space', 'extend the level', 'make the level longer', 'map is too small', 'level is too small', 'resize the map', 'world size', 'bigger map'],
     keywords: 'size extend grow bounds edges resize',
     make: { open: 'tilemap-size' },

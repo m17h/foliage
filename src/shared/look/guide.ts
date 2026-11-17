@@ -61,7 +61,7 @@ Check with \`capture_viewport\` (it shows the look) or \`play_game\` with \`capt
 \`*.material.json\`, or an image path (its colors, repeating every meter).
 Built-ins need no files and are tileable in world meters (seamless across
 blocks of any size): ${BUILTIN_MATERIALS.map((name) => `\`${name}\` (${BUILTIN_INFO[name].description.toLowerCase()})`).join(', ')}.
-Use \`update_entity\` with the whole mesh component:
+Use \`update_entity\` (the fields you give merge into the mesh):
 \`{ "mesh": { "shape": "plane", "material": "builtin:grass" } }\`.
 
 A material file (every field optional):

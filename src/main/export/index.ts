@@ -24,22 +24,25 @@ let running: Promise<ExportResult> | null = null
 const made = new Set<string>()
 
 let nextFlushId = 1
-const flushWaiters = new Map<number, () => void>()
+const flushWaiters = new Map<number, (error: string | null) => void>()
 
-/** Asks the editor to write its unsaved edits (the AI path; the dialog saves before it asks). Gives up after 10 s. */
-function flushEditor(): Promise<void> {
+/**
+ * Asks the editor to write its unsaved edits (the AI path; the dialog saves before it asks).
+ * Resolves why some could not be written, else null. Gives up waiting after 10 s.
+ */
+function flushEditor(): Promise<string | null> {
   const id = nextFlushId++
-  return new Promise<void>((resolve) => {
+  return new Promise<string | null>((resolve) => {
     const timer = setTimeout(() => {
       flushWaiters.delete(id)
-      resolve()
+      resolve(null)
     }, 10_000)
-    flushWaiters.set(id, () => {
+    flushWaiters.set(id, (error) => {
       clearTimeout(timer)
       flushWaiters.delete(id)
-      resolve()
+      resolve(error)
     })
-    if (!emit('export:flushRequest', { id })) flushWaiters.get(id)?.()
+    if (!emit('export:flushRequest', { id })) flushWaiters.get(id)?.(null)
   })
 }
 
@@ -103,7 +106,7 @@ export function registerExport(): void {
     shell.showItemInFolder(path)
   })
   listen('export:flushed', (payload) => {
-    if (payload && typeof payload.id === 'number') flushWaiters.get(payload.id)?.()
+    if (payload && typeof payload.id === 'number') flushWaiters.get(payload.id)?.(typeof payload.error === 'string' ? payload.error.slice(0, 2000) : null)
   })
   registerLocalEngineMethod('game.export', async (params) => {
     if (!getMainWindow()) return { ok: false, error: 'The editor window is not available.' }

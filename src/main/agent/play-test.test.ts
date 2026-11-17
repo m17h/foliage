@@ -45,6 +45,37 @@ describe('testing a game in one call', () => {
     expect(calls).toEqual(['game.input', 'game.stop'])
   })
 
+  it('fails on runtime errors during the test, said first (B13)', async () => {
+    const err = { id: 3, level: 'error', source: 'game', text: 'TypeError: x is undefined', at: 'behaviors/Coin.ts:4:2', count: 1 }
+    const invoke = (async (m: string) => {
+      if (m === 'game.play') return { ok: true, ...state([knight(0, 'idle')]) }
+      if (m === 'game.input') return { ...state([knight(2, 'walk')], [err]), errorCount: 1 }
+      return { status: 'stopped' }
+    }) as unknown as EngineInvoker
+    const r = await playTest(invoke, {}, { steps: [{ ms: 100 }], stop: true })
+    expect(r.isError).toBe(true)
+    const text = (r.content[0] as { text: string }).text
+    expect(text.split('\n')[0]).toBe('FAILED: 1 runtime error while playing: TypeError: x is undefined (behaviors/Coin.ts:4:2)')
+    // Errors already in the console before the test do not count; only new ones do.
+    const old = (async (m: string) => (m === 'game.capture' ? { base64: 'P', mimeType: 'image/png' } : { ok: true, ...state([knight(0, 'idle')]), errorCount: 2 })) as unknown as EngineInvoker
+    expect((await playTest(old, null, { steps: [{ ms: 100 }], capture: true })).isError).toBeUndefined()
+    // An error that fell outside the console limit still shows in the count.
+    let n = 0
+    const hidden = (async () => ({ ...state([knight(0, 'idle')]), errorCount: n++ })) as unknown as EngineInvoker
+    expect((await playTest(hidden, null, { steps: [{ ms: 100 }, { ms: 100 }] })).isError).toBe(true)
+  })
+
+  it('fails when a watched object is not in the game (B13)', async () => {
+    const { invoke } = fake()
+    const r = await playTest(invoke, {}, { steps: [{ ms: 100 }], watch: ['Hero', 'Oak'] })
+    expect(r.isError).toBe(true)
+    expect((r.content[0] as { text: string }).text.split('\n')[0]).toBe('FAILED: watched "Hero" not in the running game')
+    const ok = await playTest(fake().invoke, {}, { steps: [{ ms: 100 }], watch: ['player', 'Oak'] })
+    expect(ok.isError).toBeUndefined()
+    const blind = (async (m: string) => (m === 'game.play' ? { ok: true, ...state([]), snapshot: null } : { ...state([]), snapshot: null })) as unknown as EngineInvoker
+    expect(((await playTest(blind, {}, { steps: [{ ms: 100 }], watch: ['player'] })).content[0] as { text: string }).text).toMatch(/^FAILED: the watched objects could not be seen/)
+  })
+
   it('follows asked objects by id or name, else the player', () => {
     const all = [knight(0, 'idle'), tree] as never[]
     expect(pickWatched(all).map((e: { id: string }) => e.id)).toEqual(['player'])

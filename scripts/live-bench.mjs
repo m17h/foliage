@@ -4,7 +4,9 @@
  * real agent path (the chat panel's provider, every engine tool), one fresh scratch project per
  * prompt, and records per prompt: wall time, model requests ("turns"), tool calls, characters the
  * AI wrote (tool inputs: scripts, files, calls; and text to the user), errors, whether the game
- * plays (a scripted play test afterwards), and pictures of the result. One report:
+ * plays (a scripted play test afterwards, judged from the engine's structured play reports by
+ * scripts/bench-checks.mjs: started, no runtime errors, the player exists and moved, an enemy
+ * closes in), and pictures of the result. One report:
  * .shots/live-bench/report.md (+ report.json, pictures).
  *
  *   node scripts/live-bench.mjs              explains what it would do and what it costs; runs nothing
@@ -21,6 +23,7 @@
 import { spawn, execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { playOutcome } from './bench-checks.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
@@ -36,7 +39,7 @@ const PROMPTS = [
   { id: 'chaser', template: '3d', text: 'Add an enemy that chases me.',
     // An empty 3D project has no player: this prompt runs after a playable character exists.
     setup: [['tool:editor_command', { id: 'add:playable-character' }]],
-    test: [{ ms: 3000 }] },
+    test: [{ ms: 3000 }], expect: 'chase' },
 ]
 
 const only = option('only', '').split(',').filter(Boolean)
@@ -76,7 +79,11 @@ function runShot(prompt, built) {
   const calls = [
     ...(prompt.setup ?? []),
     ['dev:agent', { text: prompt.text, timeoutMs: minutes * 60_000, ...(model ? { model } : {}) }],
-    ['tool:play_game', { waitMs: 2000, input: prompt.test, capture: true, stop: true }],
+    // Raw engine calls, so the checks read structured reports (positions, errors), not text.
+    ['game.play', { waitMs: 2000 }],
+    ['game.input', { steps: prompt.test, consoleLimit: 50 }],
+    ['game.capture', { maxSize: 1400 }],
+    ['game.stop', {}],
     ['tool:capture_viewport', { maxSize: 1400 }],
   ]
   const shotArgs = ['scripts/shot.mjs', '--name', 'live-bench', '--project', project, '--template', prompt.template, '--size', '1600x1000', '--eval', 'true', '--delay', '1500', ...(built ? ['--no-build'] : [])]
@@ -103,18 +110,22 @@ for (const prompt of chosen) {
   try { engine = JSON.parse(readFileSync(resultFile, 'utf8')).__engine ?? [] } catch { /* no result */ }
   const offset = (prompt.setup ?? []).length
   const turn = engine[offset]?.result ?? null
-  const play = engine[offset + 1] ?? null
-  const view = engine[offset + 2] ?? null
+  const start = engine[offset + 1]?.result ?? null
+  const after = engine[offset + 2]?.result ?? null
+  const gameShot = engine[offset + 3] ?? null
+  const view = engine[offset + 5] ?? null
+  const check = playOutcome(start, after, prompt.expect ?? 'move')
   const pictures = []
-  for (const [label, entry] of [['game', play], ['editor', view]]) {
+  for (const [label, entry] of [['game', { images: gameShot?.result?.file ? [gameShot.result.file] : [] }], ['editor', view]]) {
     for (const [n, file] of (entry?.images ?? []).entries()) {
       const target = join(out, 'pictures', `${prompt.id}-${label}${n ? `-${n}` : ''}${file.slice(file.lastIndexOf('.'))}`)
       try { copyFileSync(file, target); pictures.push(target) } catch { /* missing */ }
     }
   }
   const tools = turn?.tools ?? []
-  const playText = play?.text ?? ''
-  const moved = /after step 1[^\n]*moving/.test(playText)
+  const playErrors = [engine[offset + 1], engine[offset + 2]].map((e) => e?.error).filter(Boolean)
+  const playReport = [...playErrors.map((e) => `error: ${e}`), ...check.failures.map((f) => `FAILED: ${f}`),
+    ...(after?.console ?? start?.console ?? []).slice(-15).map((l) => `${l.level}: ${l.text}`)].join('\n')
   rows.push({
     id: prompt.id, exit: code, runMs: Date.now() - started, outcome: turn?.outcome ?? 'no result', error: turn?.error ?? null,
     wallMs: turn?.wallMs ?? null, modelTurns: turn?.usage?.turns ?? null, costUsd: turn?.usage?.costUsd ?? null,
@@ -122,7 +133,8 @@ for (const prompt of chosen) {
     toolCalls: tools.length, charsWritten: turn?.inputChars ?? null, textChars: turn?.textChars ?? null,
     toolErrors: tools.filter((t) => t.ok === false).map((t) => `${t.name}: ${t.error ?? ''}`.slice(0, 200)),
     byTool: Object.entries(tools.reduce((m, t) => ({ ...m, [t.name]: (m[t.name] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]),
-    plays: !!play && !play.isError && /0 errors/.test(playText), playerMoved: moved, playReport: playText.slice(0, 1500), pictures,
+    plays: check.plays, pass: check.pass && !playErrors.length, runtimeErrors: check.runtimeErrors, playerFound: check.playerFound,
+    playerMoved: check.playerMoved, enemyCloser: check.enemyCloser, checkFailures: check.failures, playReport: playReport.slice(0, 1500), pictures,
     log: code ? log.slice(-2000) : undefined,
   })
   console.log(`[${prompt.id}] ${rows.at(-1).outcome}, ${Math.round((rows.at(-1).wallMs ?? 0) / 1000)} s, ${rows.at(-1).toolCalls} tool calls`)
@@ -130,13 +142,13 @@ for (const prompt of chosen) {
 
 const minutesOf = (ms) => (ms == null ? '-' : `${(ms / 60_000).toFixed(1)} min`)
 const md = [`# Live benchmark (${new Date().toISOString()})`, '', 'Through the app\'s real agent path with the user\'s Claude Code, one fresh scratch project per prompt.', '',
-  '| Prompt | Outcome | Wall time | Model requests | Tool calls | Chars written (tools / text) | Tool errors | Plays | Player moved |', '|---|---|---|---|---|---|---|---|---|',
-  ...rows.map((r) => `| ${r.id} | ${r.outcome} | ${minutesOf(r.wallMs)} | ${r.modelTurns ?? '-'} | ${r.toolCalls} | ${r.charsWritten ?? '-'} / ${r.textChars ?? '-'} | ${r.toolErrors.length} | ${r.plays ? 'yes' : 'no'} | ${r.playerMoved ? 'yes' : 'no'} |`),
+  '| Prompt | Outcome | Wall time | Model requests | Tool calls | Chars written (tools / text) | Tool errors | Plays | Runtime errors | Player moved | Passed |', '|---|---|---|---|---|---|---|---|---|---|---|',
+  ...rows.map((r) => `| ${r.id} | ${r.outcome} | ${minutesOf(r.wallMs)} | ${r.modelTurns ?? '-'} | ${r.toolCalls} | ${r.charsWritten ?? '-'} / ${r.textChars ?? '-'} | ${r.toolErrors.length} | ${r.plays ? 'yes' : 'no'} | ${r.runtimeErrors} | ${r.playerMoved ? 'yes' : 'no'} | ${r.pass ? 'yes' : 'no'} |`),
   '', 'Reference (the owner\'s real session, first answer): 13 min, 73 tool calls, 83,071 characters written, 4 tool errors; glitchy movement.', '',
   ...rows.flatMap((r) => [`## ${r.id}`, '', `Tools: ${r.byTool.map(([n, c]) => `${n} ${c}`).join(', ') || 'none'}`, '',
     ...(r.toolErrors.length ? ['Errors:', ...r.toolErrors.map((e) => `- ${e}`), ''] : []),
     ...(r.error ? [`Turn error: ${r.error}`, ''] : []),
-    'Play test:', '```', r.playReport || '(none)', '```', '', ...r.pictures.map((p) => `![${r.id}](${p.replace(out, '.').replace(/\\/g, '/')})`), '']),
+    'Play test:', ...(r.checkFailures.length ? [`Failed: ${r.checkFailures.join('; ')}`] : ['Passed every check.']), '```', r.playReport || '(none)', '```', '', ...r.pictures.map((p) => `![${r.id}](${p.replace(out, '.').replace(/\\/g, '/')})`), '']),
 ].join('\n')
 writeFileSync(join(out, 'report.md'), md)
 writeFileSync(join(out, 'report.json'), JSON.stringify(rows, null, 1))

@@ -59,6 +59,8 @@ describe('the game page and the shell settings', () => {
     expect(exportReadme('Ring Runner', 'win32')).toContain('double-click "Ring Runner.exe"')
     expect(exportReadme('Ring Runner', 'darwin')).toContain('Open Anyway')
     expect(exportReadme('Ring Runner', 'win32', { web: true })).toContain('web host')
+    // The runtime has no save system: the README must not promise saved progress (B20).
+    for (const platform of ['win32', 'darwin', 'linux'] as const) expect(exportReadme('Ring Runner', platform)).not.toMatch(/saved progress|user folder/i)
   })
 })
 

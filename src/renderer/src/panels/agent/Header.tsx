@@ -181,7 +181,7 @@ export function AgentHeader({
                   Copy conversation
                 </DropdownMenuItem>
               ) : null}
-              <DropdownMenuItem icon={RefreshCw} disabled={statusLoading} onSelect={() => void refreshStatus()}>
+              <DropdownMenuItem icon={RefreshCw} disabled={statusLoading} onSelect={() => void refreshStatus(true)}>
                 Check Claude Code installation
               </DropdownMenuItem>
               {ready ? (

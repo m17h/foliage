@@ -9,6 +9,10 @@ import type {
   AgentProviderStatus,
   AgentRestorePlan,
   AgentRestoreRequest,
+  AgentRestoreOutcome,
+  AgentReplyReport,
+  ReplyAction,
+  EditOrigin,
   AgentSendRequest,
 } from './agent'
 import type { ConnectionId, ConnectionOptions, ConnectionsState, ProgramId, ProgramOptions } from './connections'
@@ -16,7 +20,7 @@ import type { DemoCopy, DemoId } from './demos'
 import type { ExportDefaults, ExportOptions, ExportProgress, ExportResult } from './export'
 import type { AppSettings } from './app-settings'
 import type { ManagedToolInfo, SplatJobStatus, SplatJobStartParams, SplatRefineParams, SplatSourceInfo } from './splat/jobs'
-import type { EngineRpcRequest, EngineRpcResponse } from './engine-rpc'
+import type { EngineRpcCancel, EngineRpcRequest, EngineRpcResponse } from './engine-rpc'
 import type { PaintRunRequest, PaintRunResult } from './pixel/rpc'
 import type { MotionPackInfo } from './motion/format'
 import type { BuildResult } from './play'
@@ -85,13 +89,13 @@ export interface IpcInvokeMap {
   'project:listFiles': { args: []; result: FileNode[] }
   'project:readScene': { args: [relativePath: string]; result: SceneReadResult }
   /** Writes exact text to a project-relative path, creating folders. */
-  'project:writeFile': { args: [relativePath: string, text: string]; result: Result<null> }
+  'project:writeFile': { args: [relativePath: string, text: string, origin?: EditOrigin | null]; result: Result<null> }
   /** Writes binary content (base64) to a project-relative path, creating folders. */
-  'project:writeBytes': { args: [relativePath: string, base64: string]; result: Result<null> }
+  'project:writeBytes': { args: [relativePath: string, base64: string, origin?: EditOrigin | null]; result: Result<null> }
   /** Reveals a project-relative path (or the project root) in the OS file manager. */
   'project:reveal': { args: [relativePath?: string]; result: void }
   /** Moves a project file (not a folder) to the system trash, so the user can still get it back. */
-  'project:trashFile': { args: [relativePath: string]; result: Result<null> }
+  'project:trashFile': { args: [relativePath: string, origin?: EditOrigin | null]; result: Result<null> }
   /** Shows the system file picker (several files). Resolves the chosen absolute paths; empty when cancelled. */
   'project:pickFilesToImport': { args: []; result: string[] }
   /**
@@ -101,7 +105,8 @@ export interface IpcInvokeMap {
    */
   'project:importFiles': { args: [paths: string[], folder: string]; result: Result<ImportResult> }
 
-  'agent:getStatus': { args: []; result: AgentProviderStatus[] }
+  /** Claude Code's installation and sign-in (checked once per app session; `refresh`: check again now). */
+  'agent:getStatus': { args: [refresh?: boolean]; result: AgentProviderStatus[] }
   /** Resolves once the turn has been accepted; progress arrives as `agent:event`. */
   'agent:send': { args: [request: AgentSendRequest]; result: Result<null> }
   'agent:interrupt': { args: [threadId: string]; result: void }
@@ -109,11 +114,15 @@ export interface IpcInvokeMap {
   /** Forgets a thread and stops anything it is running. */
   'agent:disposeThread': { args: [threadId: string]; result: void }
   /** Saves the project as it is now (after a reply, once the editor has written its edits). `changed`: files that differ from checkpoint `since`. */
-  'agent:saveCheckpoint': { args: [since: string | null]; result: Result<{ id: string; changed: number }> }
+  'agent:saveCheckpoint': { args: [since: string | null, report?: AgentReplyReport | null]; result: Result<{ id: string; changed: number }> }
   /** What restoring a checkpoint would change ("Undo Claude's changes"), without changing anything. */
   'agent:planRestore': { args: [request: AgentRestoreRequest]; result: Result<AgentRestorePlan> }
-  /** Restores, after saving the project as it is (`savedAs`, to bring the changes back). Refused while Claude is working. */
-  'agent:restore': { args: [request: AgentRestoreRequest]; result: Result<{ plan: AgentRestorePlan; savedAs: string; failed: string[] }> }
+  /** Restores, after saving the project as it is (`savedAs`, to bring the changes back). Refused while Claude is working; `stale` when the files changed since the preview (nothing written). */
+  'agent:restore': { args: [request: AgentRestoreRequest]; result: Result<AgentRestoreOutcome> }
+  /** A reply's end is handled without a restore point after it (none before it, or saving failed): other conversations may start. */
+  'agent:replyFinished': { args: [turnId: string]; result: void }
+  /** Everything Claude did in a reply (its turn id), action by action: tool, summary, files and objects touched. */
+  'agent:replyActions': { args: [replyId: string]; result: Result<ReplyAction[]> }
 
   /** Motion packs installed on this computer (src/main/motion): list, install (path, or a picker for a .zip or a folder), remove, read a file, copy one clip into the project (and list it in a model's sidecar), show the folder. */
   'motion:listPacks': { args: []; result: MotionPackInfo[] }
@@ -188,6 +197,8 @@ export interface IpcEventMap {
   'splat:jobChanged': SplatJobStatus
   'splat:toolProgress': { id: 'brush' | 'colmap'; step: string; fraction: number }
   'engine-rpc:request': EngineRpcRequest
+  /** Main gave up on a request (the turn was stopped, or it timed out): the editor must not apply it if it has not yet. */
+  'engine-rpc:cancel': EngineRpcCancel
   /** The window is about to close: flush unsaved work, then send `app:closeReady` (or `app:closeWaiting` while asking the user, and `app:closeCancelled` if they keep working). */
   'app:closeRequested': null
   /** A build of the open project's game code started. */
@@ -215,8 +226,8 @@ export interface IpcSendMap {
   'app:closeCancelled': null
   /** A game is starting or playing (true) or not (false): while it is, the window keeps full speed when covered or minimized. */
   'game:running': boolean
-  /** Answer to `export:flushRequest`: the editor's edits are on disk. */
-  'export:flushed': { id: number }
+  /** Answer to `export:flushRequest`: the editor's edits are on disk, or `error`: why some are not (the export stops). */
+  'export:flushed': { id: number; error?: string }
 }
 
 export type IpcInvokeChannel = keyof IpcInvokeMap
@@ -253,6 +264,8 @@ export const IPC_INVOKE_CHANNELS = [
   'agent:saveCheckpoint',
   'agent:planRestore',
   'agent:restore',
+  'agent:replyFinished',
+  'agent:replyActions',
   'motion:listPacks',
   'motion:installPack',
   'motion:removePack',
@@ -295,6 +308,7 @@ export const IPC_EVENT_CHANNELS = [
   'splat:jobChanged',
   'splat:toolProgress',
   'engine-rpc:request',
+  'engine-rpc:cancel',
   'app:closeRequested',
   'game:buildStarted',
   'game:built',

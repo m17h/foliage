@@ -39,6 +39,8 @@ export interface EntitySummary {
   /** Component keys present on the entity. */
   components: string[]
   position: [number, number, number]
+  /** Behavior names attached (components.behaviors), when any. */
+  behaviors?: string[]
 }
 
 // --- play mode ----------------------------------------------------------------
@@ -116,14 +118,20 @@ export interface EngineCapture {
 export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, PixelCraftRpcMethods, RigRpcMethods, BlenderRpcMethods, ModelRpcMethods, BakeRpcMethods, CharacterRpcMethods, TerrainRpcMethods, TilemapRpcMethods, SlidersRpcMethods, EffectRpcMethods, SoundRpcMethods, WorldRpcMethods, SurfaceRpcMethods, EditorRpcMethods, SplatMakeRpcMethods, SplatJobRpcMethods, SplatWorldRpcMethods, ExportRpcMethods {
   /** Overview of the open scene. */
   'scene.describe': {
-    params: Record<string, never>
+    /** find: only entities whose name, id, tag or behavior contains these words. */
+    params: { find?: string }
     result: {
       path: string | null
       name: string
       environment: Environment
       entityCount: number
+      /** At most `DESCRIBE_LIMIT`; `more` says how many were left out. */
       entities: EntitySummary[]
       selection: string[]
+      /** Entities matched but not listed (over the limit). */
+      more?: number
+      /** Entities that matched `find`. */
+      matched?: number
     }
   }
   'scene.getEntities': {
@@ -140,6 +148,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
       transform?: Partial<Transform>
       /** Merged over the preset's components; null removes a key. */
       components?: Record<string, unknown | null>
+      /** Select the new entity (default false: the user's selection stays). */
       select?: boolean
       /** 2D layer id (2D scenes with layers). */
       layer?: string
@@ -147,8 +156,12 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     result: { entity: Entity }
   }
   'scene.updateEntity': {
-    /** patch.layer: a 2D layer id, or null to inherit the parent's (or the default) layer. */
-    params: { id: string; patch: EntityPatch & { layer?: string | null }; parent?: string | null }
+    /**
+     * patch.layer: a 2D layer id, or null to inherit the parent's (or the default) layer.
+     * patch.components merge (behaviors per name and parameter, see `mergeComponentPatch`);
+     * replace: true replaces each supplied component whole instead.
+     */
+    params: { id: string; patch: EntityPatch & { layer?: string | null }; parent?: string | null; replace?: boolean }
     result: { entity: Entity }
   }
   /** Many creations and edits in ONE undo step (create_entity entities, update_entity updates). */
@@ -171,7 +184,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   }
   /** Screenshot of the scene viewport as the user currently sees it. */
   'viewport.capture': {
-    /** view: put the editor camera first (it stays there): look at \`at\` from \`from\`, or at \`distance\`. */
+    /** view: picture from here (the user's camera is put back after): look at \`at\` from \`from\`, or at \`distance\`. */
     params: { maxSize?: number; view?: { at: [number, number, number]; from?: [number, number, number]; distance?: number } }
     result: EngineCapture
   }
@@ -235,11 +248,33 @@ export const GAME_INPUT_LIMITS = { maxSteps: 50, maxStepMs: 5000, maxTotalMs: 15
 export type EngineRpcParams<M extends EngineRpcMethod> = EngineRpcMethods[M]['params']
 export type EngineRpcResult<M extends EngineRpcMethod> = EngineRpcMethods[M]['result']
 
+/**
+ * Who a call is for: one operation of one agent turn. The editor applies an
+ * operation at most once, and not at all after main cancelled it (Stop, a
+ * timeout) or when the scene or project it reached changed while it waited.
+ */
+export interface EngineOp {
+  /** Unique per call; a repeat of the same id is never applied twice. */
+  id: string
+  /** The agent turn that made the call. */
+  turn: string
+}
+
 export interface EngineRpcRequest {
   id: number
   method: EngineRpcMethod
   params: unknown
+  /** Present for calls from an agent turn. */
+  op?: EngineOp
 }
+
+/** Main no longer waits for request `id`: the editor refuses it if it has not started changing things. */
+export interface EngineRpcCancel {
+  id: number
+}
+
+/** What an agent is told when a call timed out: it may or may not have happened. */
+export const ENGINE_TIMEOUT_HINT = 'The outcome is unknown: check with describe_scene (or the matching view tool) before retrying.'
 
 export type EngineRpcResponse =
   | { id: number; ok: true; result: unknown }

@@ -154,6 +154,14 @@ describe('export game', () => {
     expect(existsSync(join(d.documentsDir, 'Foliage Exports'))).toBe(false)
   }, 60_000)
 
+  it('stops before building when the editor could not save the latest changes', async () => {
+    const project = demoProject('ring-runner')
+    const d = { ...deps(project), flushEditor: async () => "Couldn't save the scene scenes/main.scene.json (disk full)." }
+    const result = await exportGame({}, d)
+    expect(result).toEqual({ ok: false, error: "Couldn't save the scene scenes/main.scene.json (disk full)." })
+    expect(existsSync(join(d.documentsDir, 'Foliage Exports'))).toBe(false)
+  })
+
   it('never replaces a folder it did not make, nor exports into the project', async () => {
     const project = demoProject('ring-runner')
     const d = deps(project)

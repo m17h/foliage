@@ -1,5 +1,5 @@
 /** Plain words for what "Undo Claude's changes" (or bringing them back) will do. */
-import type { AgentRestorePlan } from '@shared/agent'
+import type { AgentRestoreConflict, AgentRestorePlan } from '@shared/agent'
 
 export type RestoreMode = 'undo' | 'redo'
 
@@ -38,3 +38,26 @@ export function restoreRows(plan: AgentRestorePlan, mode: RestoreMode): { path: 
 }
 
 export const isEmptyPlan = (plan: AgentRestorePlan) => !plan.revert.length && !plan.remove.length && !plan.recreate.length
+
+/** Why a file is offered rather than restored (a conflict), in plain words. */
+export function conflictReason(reason: AgentRestoreConflict['reason'], mode: RestoreMode): string {
+  if (reason === 'both') return mode === 'undo' ? 'You changed it too during the reply. Undoing puts back your edits as well.' : 'You changed it too.'
+  if (reason === 'unknown') return 'Unknown origin: changed during the reply, but nothing shows Claude did it (another program, a background job?).'
+  return 'Saved by the editor during the reply; it isn’t known whether by you or for Claude.'
+}
+
+/** What restoring the chosen conflicts too does to the counts. */
+export function withChosen(plan: AgentRestorePlan, chosen: ReadonlySet<string>): AgentRestorePlan {
+  const picked = plan.conflicts.filter((c) => c.change && chosen.has(c.path))
+  const of = (change: 'revert' | 'remove' | 'recreate') => picked.filter((c) => c.change === change).map((c) => c.path)
+  return {
+    ...plan,
+    revert: [...plan.revert, ...of('revert')],
+    remove: [...plan.remove, ...of('remove')],
+    recreate: [...plan.recreate, ...of('recreate')],
+    laterEdits: [...plan.laterEdits, ...picked.filter((c) => c.later).map((c) => c.path)],
+  }
+}
+
+/** Honest about how it works: whole files go back, not single edits. */
+export const WHOLE_FILES_NOTE = 'Whole files go back as they were, so anything else changed in them goes too.'

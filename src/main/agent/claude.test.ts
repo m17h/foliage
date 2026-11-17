@@ -235,6 +235,82 @@ describe('restore points and the file check after commands', () => {
     await provider.shutdown()
   })
 
+  it('lets one conversation change a project at a time, until the reply after it is saved', async () => {
+    const events: AgentEvent[] = []
+    const h = { events, provider: new ClaudeProvider({ emit: (e) => events.push(e), invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => cwd, checkpoints: { create: async () => 'cp' } }) }
+    // A turn that stays open until released.
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    mock.query.mockImplementation((args: { prompt: AsyncIterable<SDKUserMessage> }) => Object.assign((async function* () {
+      await args.prompt[Symbol.asyncIterator]().next()
+      yield init
+      await held
+      yield result()
+    })(), { close: vi.fn(), supportedModels: vi.fn().mockResolvedValue([]) }))
+    expect(await h.provider.send({ ...request, threadId: 'a' })).toEqual({ ok: true, value: null })
+    await tick()
+    const busy = await h.provider.send({ ...request, threadId: 'b' })
+    expect(busy).toMatchObject({ ok: false, error: expect.stringContaining('another conversation') })
+    release()
+    await tick()
+    await tick()
+    // Finished, but the editor has not saved the restore point after it yet: still held.
+    const turnId = (h.events.find((e) => e.type === 'turn-finished') as { turnId: string }).turnId
+    expect(await h.provider.send({ ...request, threadId: 'b' })).toMatchObject({ ok: false, error: expect.stringContaining('finishing a reply') })
+    expect(h.provider.busy()).toBe(true)
+    h.provider.replyFinished(turnId)
+    setQuery()
+    expect(await h.provider.send({ ...request, threadId: 'b' })).toEqual({ ok: true, value: null })
+    await tick()
+    await h.provider.shutdown()
+  })
+
+  it('tells Claude which of its replies the user undid, and which files are back', async () => {
+    const h = harness()
+    const q = setQuery()
+    const undone = [{ reply: 2, action: 'undone' as const, files: ['scenes/main.scene.json', 'scripts/bat.ts'] }]
+    expect(await h.provider.send({ ...request, context: { scenePath: null, selection: [], undone, recent: ['Move'] } })).toEqual({ ok: true, value: null })
+    await tick()
+    const text = JSON.stringify(q.prompts[0]?.message.content)
+    expect(text).toContain('The user undid your reply 2; these files are back as they were before it: scenes/main.scene.json, scripts/bat.ts.')
+    // The editor's other context reaches Claude too (it used to be dropped).
+    expect(text).toContain('Move')
+    await h.provider.shutdown()
+  })
+
+  it('refuses a scene write whose locks cannot be checked, records what Claude wrote, and tells the user', async () => {
+    const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { replyLedger } = await import('./reply-ledger')
+    const dir = await mkdtemp(join(tmpdir(), 'foliage-claude-locks-'))
+    try {
+      // A folder where a scene should be: reading it fails (not "missing").
+      await mkdir(join(dir, 'scenes', 'odd.scene.json'), { recursive: true })
+      const events: AgentEvent[] = []
+      const provider = new ClaudeProvider({ emit: (e) => events.push(e), invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => dir, checkpoints: { create: async () => 'cp' } })
+      const q = setQuery()
+      await provider.send(request)
+      await tick()
+      const hooks = q.options().hooks!
+      const pre = hooks.PreToolUse?.find((m) => m.matcher === 'Write|Edit|MultiEdit')?.hooks[0]
+      const post = hooks.PostToolUse?.find((m) => m.matcher === 'Write|Edit|MultiEdit')?.hooks[0]
+      const opts = { signal: new AbortController().signal }
+      const write = { tool_use_id: 'w1', session_id: 's', transcript_path: '', cwd: dir, tool_name: 'Write', tool_input: { file_path: join(dir, 'scenes', 'odd.scene.json'), content: '{}' } } as const
+      expect(await pre!({ ...write, hook_event_name: 'PreToolUse' }, 'w1', opts)).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('could not be checked') } })
+      expect(events.some((e) => e.type === 'notice' && /couldn't be checked/.test(e.text))).toBe(true)
+      // A write that went through is Claude's (for "Undo Claude's changes").
+      await writeFile(join(dir, 'notes.md'), 'by Claude')
+      const note = { ...write, tool_use_id: 'w2', tool_input: { file_path: join(dir, 'notes.md'), content: 'by Claude' } }
+      await post!({ ...note, hook_event_name: 'PostToolUse', tool_response: '' }, 'w2', opts)
+      const turnId = (events.find((e) => e.type === 'turn-started') as { turnId: string }).turnId
+      replyLedger.finish(turnId, 0, { ai: [], user: [] })
+      expect(replyLedger.scope(turnId, ['notes.md', 'other.md'], () => true)).toEqual({ claude: ['notes.md'], conflicts: [{ path: 'other.md', reason: 'unknown' }], kept: [] })
+      expect(replyLedger.actions(turnId).map((a) => [a.id, a.kind, a.tool, a.files])).toEqual([['w2', 'file', 'Write', ['notes.md']]])
+      await provider.shutdown()
+    } finally { await rm(dir, { recursive: true, force: true }) }
+  })
+
   it('checks the project files a shell command changed, like a file Claude writes', async () => {
     const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')
     const { tmpdir } = await import('node:os')

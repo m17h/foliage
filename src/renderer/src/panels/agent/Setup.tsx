@@ -70,7 +70,7 @@ function CheckAgain() {
   const refreshStatus = useAgentStore((s) => s.refreshStatus)
   const loading = useAgentStore((s) => s.statusLoading)
   return (
-    <Button variant="primary" icon={RefreshCw} loading={loading} onClick={() => void refreshStatus()}>
+    <Button variant="primary" icon={RefreshCw} loading={loading} onClick={() => void refreshStatus(true)}>
       Check again
     </Button>
   )

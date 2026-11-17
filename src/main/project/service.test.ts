@@ -29,7 +29,7 @@ vi.mock('node:fs/promises', async (original) => {
 import { watch } from 'chokidar'
 import { rename } from 'node:fs/promises'
 import { setCurrentProject } from './state'
-import { closeProject, copyDemo, createProject, findDemoCopy, getDemosDir, listFiles, listRecent, materializeProject, openProject, readScene, removeRecent, writeProjectFile } from './service'
+import { closeProject, copyDemo, createProject, findDemoCopy, getDemosDir, listFiles, listRecent, MAX_TREE_ENTRIES, materializeProject, openProject, readScene, removeRecent, writeProjectFile } from './service'
 
 let workspace: string
 let root: string
@@ -307,10 +307,17 @@ describe('watching and file tree', () => {
 })
 
 describe('file tree entry budget', () => {
-  it('caps the returned tree at 5000 entries', async () => {
-    for (let start = 0; start < 5001; start += 100) {
-      await Promise.all(Array.from({ length: Math.min(100, 5001 - start) }, (_, i) => writeFile(join(root, `asset-${start + i}.txt`), '')))
-    }
-    expect(await listFiles()).toHaveLength(5000)
-  }, 15_000)
+  it('caps the returned tree at 5000 entries, files and folders together', async () => {
+    // The budget is 5000; the cap itself is exercised with a small one so the test
+    // does not create 5000 files (slow under full-suite load on Windows).
+    expect(MAX_TREE_ENTRIES).toBe(5000)
+    await mkdir(join(root, 'folder'))
+    await Promise.all(Array.from({ length: 40 }, (_, i) => writeFile(join(root, `asset-${i}.txt`), '')))
+    await Promise.all(Array.from({ length: 10 }, (_, i) => writeFile(join(root, 'folder', `inner-${i}.txt`), '')))
+    const count = (nodes: Awaited<ReturnType<typeof listFiles>>): number => nodes.reduce((n, node) => n + 1 + count(node.children ?? []), 0)
+    const all = count(await listFiles())
+    expect(count(await listFiles(30))).toBe(30)
+    expect(count(await listFiles(all - 1))).toBe(all - 1)
+    expect(count(await listFiles(all))).toBe(all)
+  })
 })

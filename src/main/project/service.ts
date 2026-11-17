@@ -6,6 +6,8 @@
 import { app, dialog, shell } from 'electron'
 import { DEV_SEAMS } from '../dev-seams'
 import { heldBack } from './file-event-hold'
+import { editOrigin, noteEditorWrite } from './editor-writes'
+import type { EditOrigin } from '../../shared/agent'
 import { watch, type FSWatcher } from 'chokidar'
 import { randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
@@ -55,7 +57,8 @@ const IGNORED_DIRECTORIES = new Set([
   ...PROJECT_DATA_DIRS,
 ])
 const MAX_RECENT = 12
-const MAX_TREE_ENTRIES = 5000
+/** Entries the file tree lists at most (files and folders together). */
+export const MAX_TREE_ENTRIES = 5000
 const MAX_TREE_DEPTH = 12
 const INVALID_NAME_CHARS = /[<>:"/\\|?*\u0000-\u001f]/
 
@@ -422,10 +425,11 @@ export function resolveInProject(relativePath: string): string | null {
   }
 }
 
-export async function listFiles(): Promise<FileNode[]> {
+/** The project's file tree, at most `maxEntries` entries (`MAX_TREE_ENTRIES`; smaller in tests). */
+export async function listFiles(maxEntries = MAX_TREE_ENTRIES): Promise<FileNode[]> {
   const project = getCurrentProject()
   if (!project) return []
-  let budget = MAX_TREE_ENTRIES
+  let budget = maxEntries
 
   const walk = async (dir: string, depth: number): Promise<FileNode[]> => {
     let entries
@@ -491,18 +495,19 @@ export async function readScene(relativePath: string): Promise<SceneReadResult> 
   return parsed.ok ? { ok: true, doc: parsed.doc, text } : { ok: false, error: parsed.error, text }
 }
 
-export async function writeProjectFile(relativePath: string, text: string): Promise<Result<null>> {
+/** `origin`: the reply and action of Claude's that asked for this write (an engine call), for "Undo Claude's changes". */
+export async function writeProjectFile(relativePath: string, text: string, origin: unknown = null): Promise<Result<null>> {
   if (typeof text !== 'string') return fail('File content must be text.')
-  return writeProjectData(relativePath, text)
+  return writeProjectData(relativePath, text, editOrigin(origin))
 }
 
 /** Writes binary content given as base64 (images made in the editor, e.g. layered character parts). */
-export async function writeProjectBytes(relativePath: string, base64: string): Promise<Result<null>> {
+export async function writeProjectBytes(relativePath: string, base64: string, origin: unknown = null): Promise<Result<null>> {
   if (typeof base64 !== 'string' || base64.length > 64 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) return fail('File content must be base64 (at most 48 MB).')
-  return writeProjectData(relativePath, Buffer.from(base64, 'base64'))
+  return writeProjectData(relativePath, Buffer.from(base64, 'base64'), editOrigin(origin))
 }
 
-async function writeProjectData(relativePath: string, text: string | Buffer): Promise<Result<null>> {
+async function writeProjectData(relativePath: string, text: string | Buffer, origin: EditOrigin | null = null): Promise<Result<null>> {
   const project = getCurrentProject()
   const target = resolveInProject(relativePath)
   if (!target) return fail('No project is open, or the path is outside it.')
@@ -524,6 +529,8 @@ async function writeProjectData(relativePath: string, text: string | Buffer): Pr
         await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)))
       }
     }
+    // The editor's own write (Claude's undo and the lock guards never put back over it).
+    if (project) noteEditorWrite(toPosix(relative(project.path, target)), text, origin)
     return { ok: true, value: null }
   } catch (err) {
     await rm(temp, { force: true }).catch(() => undefined)
@@ -532,7 +539,7 @@ async function writeProjectData(relativePath: string, text: string | Buffer): Pr
 }
 
 /** Moves one project file to the system trash (recoverable by the user). Folders are refused. */
-export async function trashProjectFile(relativePath: string): Promise<Result<null>> {
+export async function trashProjectFile(relativePath: string, origin: unknown = null): Promise<Result<null>> {
   const project = getCurrentProject()
   const target = resolveInProject(relativePath)
   if (!project || !target || target === project.path) return fail('No project is open, or the path is outside it.')
@@ -540,6 +547,7 @@ export async function trashProjectFile(relativePath: string): Promise<Result<nul
     const info = await stat(target)
     if (!info.isFile()) return fail('Only files can be moved to the trash here.')
     await shell.trashItem(target)
+    noteEditorWrite(toPosix(relative(project.path, target)), null, editOrigin(origin))
     return { ok: true, value: null }
   } catch (err) {
     return fail(`Could not move the file to the trash: ${err instanceof Error ? err.message : String(err)}`)

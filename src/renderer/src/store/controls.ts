@@ -10,6 +10,8 @@
  * `controls-sync.ts` does that with the real bridge. Tests pass a fake `io`.
  */
 import { create } from 'zustand'
+import type { EditOrigin } from '@shared/agent'
+import { currentAiOrigin } from './ai-edits'
 import {
   CONTROLS_FILE,
   DEFAULT_CONTROLS,
@@ -29,6 +31,8 @@ export interface ControlsHistoryEntry {
   doc: ControlsDoc
   /** Whether `controls.json` existed before the change. */
   exists: boolean
+  /** The reply and action of Claude's that made this step (ai-edits.ts); absent for the user's. */
+  origin?: EditOrigin | null
 }
 
 export interface ControlsState {
@@ -94,7 +98,7 @@ export const useControlsStore = create<ControlsState>((set, get) => {
     const canMerge =
       merge && lastMerge !== null && lastMerge.label === label && now - lastMerge.at < MERGE_WINDOW_MS && state.past.length > 0
     lastMerge = merge ? { label, at: now } : null
-    const entry: ControlsHistoryEntry = { label, doc: state.doc, exists: state.exists }
+    const entry: ControlsHistoryEntry = { label, doc: state.doc, exists: state.exists, origin: currentAiOrigin() }
     set({
       doc: checked.doc,
       exists: true,
@@ -126,7 +130,7 @@ export const useControlsStore = create<ControlsState>((set, get) => {
         exists: true,
         error: null,
         past: past.slice(0, -1),
-        future: [...future, { label: entry.label, doc, exists }],
+        future: [...future, { label: entry.label, doc, exists, origin: entry.origin }],
       })
       saver?.(entry.doc)
     },
@@ -140,7 +144,7 @@ export const useControlsStore = create<ControlsState>((set, get) => {
         doc: entry.doc,
         exists: true,
         error: null,
-        past: [...past, { label: entry.label, doc, exists }],
+        past: [...past, { label: entry.label, doc, exists, origin: entry.origin }],
         future: future.slice(0, -1),
       })
       saver?.(entry.doc)

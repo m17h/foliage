@@ -6,6 +6,7 @@ import { createEmptyScene, serializeScene } from '../../shared/scene'
 import { addEntity, createEntity, updateEntity } from '../../shared/scene-ops'
 import type { FileChangeEvent } from '../../shared/project'
 import { heldBack } from '../project/file-event-hold'
+import { noteEditorWrite, resetEditorWrites } from '../project/editor-writes'
 import { SHELL_START_TOOLS, SHELL_TOOLS, ShellFileCheck, listCheckable, takeSnapshot } from './shell-file-check'
 
 let dir = ''
@@ -20,7 +21,10 @@ beforeEach(async () => {
   await put('assets/old-broken.material.json', JSON.stringify({ base: 'bricks' }))
   await put('notes.md', 'anything')
 })
-afterEach(() => rm(dir, { recursive: true, force: true }))
+afterEach(async () => {
+  resetEditorWrites()
+  await rm(dir, { recursive: true, force: true })
+})
 
 describe('the file check after a shell command', () => {
   it('matches the shell tools', () => {
@@ -42,7 +46,9 @@ describe('the file check after a shell command', () => {
     await put('scenes/level.scene.json', '{ "entities": [ }')
     await put('sliders.json', '{ "sliders": [ }')
     await put('assets/ok.material.json', JSON.stringify({ base: 'brick', tint: '#ff0000' }))
-    const problem = await check.finish('call-1')
+    const result = await check.finish('call-1')
+    const problem = result.message
+    expect(result.changed).toEqual(['assets/ok.material.json', 'scenes/level.scene.json', 'sliders.json'])
     expect(problem).toContain('scenes/level.scene.json')
     expect(problem).toContain('Invalid JSON')
     expect(problem).toContain('sliders.json')
@@ -55,16 +61,33 @@ describe('the file check after a shell command', () => {
     await check.start('call-1')
     await put('notes.md', 'changed')
     await put('assets/ok.material.json', JSON.stringify({ base: 'brick', roughness: 0.5 }))
-    expect(await check.finish('call-1')).toBeNull()
+    const result = await check.finish('call-1')
+    expect(result.message).toBeNull()
+    expect(result.notice).toBeNull()
+    // Every file it changed is the command's (for "Undo Claude's changes"), not only the ones the editor reads.
+    expect(result.changed).toEqual(['assets/ok.material.json', 'notes.md'])
+  })
+
+  it("does not count a file holding exactly what the editor saved meanwhile as the command's", async () => {
+    const check = new ShellFileCheck(dir)
+    await check.start('call-1')
+    await put('notes.md', 'by the command')
+    // The user's edit, saved by the editor while the command ran.
+    const mine = JSON.stringify({ base: 'brick', tint: '#00ff00' })
+    await put('assets/ok.material.json', mine)
+    noteEditorWrite('assets/ok.material.json', mine)
+    expect((await check.finish('call-1')).changed).toEqual(['notes.md'])
   })
 
   it('checks what a background command changed when its output is read', async () => {
     const check = new ShellFileCheck(dir)
     await check.start('bash-1')
-    expect(await check.finish('bash-1')).toBeNull()
+    expect((await check.finish('bash-1')).message).toBeNull()
     // The background job writes later; BashOutput has no list of its own.
     await put('assets/wall.material.json', JSON.stringify({ base: 'bricks' }))
-    expect(await check.finish('output-1')).toContain('assets/wall.material.json is not a valid material')
+    const later = await check.finish('output-1')
+    expect(later.message).toContain('assets/wall.material.json is not a valid material')
+    expect(later.changed).toEqual(['assets/wall.material.json'])
   })
 })
 
@@ -87,7 +110,7 @@ describe('locks against shell commands', () => {
     await put(PATH, serializeScene(updateEntity(locked(), 'house', { transform: { position: [9, 0, 0] } })))
     const send = vi.fn()
     expect(changed(send)).toBe(true)
-    const message = await check.finish('call-1')
+    const { message } = await check.finish('call-1')
     expect(message).toContain(`${PATH} was put back exactly as it was: Not done: this would change "House" (locked by the user)`)
     expect(message).toContain('nothing was changed. Ask the user to unlock them, or leave them alone')
     expect(await readFile(join(dir, PATH), 'utf8')).toBe(original)
@@ -101,13 +124,98 @@ describe('locks against shell commands', () => {
     const check = new ShellFileCheck(dir)
     await check.start('call-1')
     await rm(join(dir, PATH))
-    expect(await check.finish('call-1')).toContain('delete "House"')
+    expect((await check.finish('call-1')).message).toContain('delete "House"')
     expect(await readFile(join(dir, PATH), 'utf8')).toBe(original)
     await check.start('call-2')
     const renamed = serializeScene(updateEntity(locked(), 'tree', { name: 'Oak' }))
     await put(PATH, renamed)
-    expect(await check.finish('call-2')).toBeNull()
+    expect((await check.finish('call-2')).message).toBeNull()
     expect(await readFile(join(dir, PATH), 'utf8')).toBe(renamed)
+  })
+
+  it("puts back only the locked things and keeps the command's other changes", async () => {
+    await put(PATH, serializeScene(locked()))
+    const check = new ShellFileCheck(dir)
+    await check.start('call-1')
+    // The command moves the locked house, renames the tree and adds a rock.
+    let doc = updateEntity(locked(), 'house', { transform: { position: [9, 0, 0] } })
+    doc = addEntity(updateEntity(doc, 'tree', { name: 'Oak' }), createEntity('box', { id: 'rock', name: 'Rock' }))
+    await put(PATH, serializeScene(doc))
+    const { message } = await check.finish('call-1')
+    expect(message).toContain('change "House" (locked by the user)')
+    expect(message).toContain('your other changes to this file were kept')
+    const now = JSON.parse(await readFile(join(dir, PATH), 'utf8')) as { entities: { id: string; name: string }[] }
+    expect(now.entities.find((e) => e.id === 'house')).toEqual(JSON.parse(JSON.stringify(locked().entities.find((e) => e.id === 'house'))))
+    expect(now.entities.find((e) => e.id === 'tree')?.name).toBe('Oak')
+    expect(now.entities.some((e) => e.id === 'rock')).toBe(true)
+  })
+
+  it('never puts back over what the editor saved during the command', async () => {
+    await put(PATH, serializeScene(locked()))
+    const check = new ShellFileCheck(dir)
+    await check.start('call-1')
+    // The command moves the locked house; then the user's edit is saved by the editor on top.
+    await put(PATH, serializeScene(updateEntity(locked(), 'house', { transform: { position: [9, 0, 0] } })))
+    const mine = serializeScene(updateEntity(locked(), 'tree', { name: 'Oak' }))
+    await put(PATH, mine)
+    noteEditorWrite(PATH, mine)
+    expect((await check.finish('call-1')).message).toBeNull()
+    expect(await readFile(join(dir, PATH), 'utf8')).toBe(mine)
+  })
+
+  it("keeps the user's save made before the command wrote, and puts back only the locked things over it", async () => {
+    await put(PATH, serializeScene(locked()))
+    const check = new ShellFileCheck(dir)
+    await check.start('call-1')
+    // The user renames the tree (saved by the editor) ...
+    const mine = serializeScene(updateEntity(locked(), 'tree', { name: 'Oak' }))
+    await put(PATH, mine)
+    noteEditorWrite(PATH, mine)
+    // ... then the command, which read the file after that save, moves the locked house.
+    await put(PATH, serializeScene(updateEntity(updateEntity(locked(), 'tree', { name: 'Oak' }), 'house', { transform: { position: [9, 0, 0] } })))
+    expect((await check.finish('call-1')).message).toContain('was put back exactly as it was')
+    expect(await readFile(join(dir, PATH), 'utf8')).toBe(mine)
+  })
+
+  it("keeps Claude's version aside when the locked things can't be put back alone", async () => {
+    const original = serializeScene(locked())
+    await put(PATH, original)
+    const check = new ShellFileCheck(dir)
+    await check.start('call-1')
+    await put(PATH, '{ "entities": [ ')
+    const { message, keptAside } = await check.finish('call-1')
+    expect(message).toContain('was put back exactly as it was')
+    const kept = /kept in (\.foliage\/refused\/\S+\.scene\.json)/.exec(message ?? '')?.[1]
+    expect(kept).toBeTruthy()
+    // Said to the user too (claude.ts shows it in the chat).
+    expect(keptAside).toEqual([kept])
+    expect(await readFile(join(dir, kept!), 'utf8')).toBe('{ "entities": [ ')
+    expect(await readFile(join(dir, PATH), 'utf8')).toBe(original)
+  })
+
+  it('removes the copy a move left behind once the locked scene is back', async () => {
+    const original = serializeScene(locked())
+    await put(PATH, original)
+    const check = new ShellFileCheck(dir)
+    await check.start('call-1')
+    // mv scenes/village.scene.json scenes/town.scene.json
+    await rm(join(dir, PATH))
+    await put('scenes/town.scene.json', original)
+    const { message } = await check.finish('call-1')
+    expect(message).toContain('delete "House"')
+    expect(message).toContain('scenes/town.scene.json was removed')
+    expect(await readFile(join(dir, PATH), 'utf8')).toBe(original)
+    await expect(readFile(join(dir, 'scenes/town.scene.json'))).rejects.toThrow()
+  })
+
+  it("tells Claude and the user when a changed scene's locks could not be checked", async () => {
+    await put(PATH, serializeScene(locked()))
+    const check = new ShellFileCheck(dir, 10)
+    await check.start('call-1')
+    await put(PATH, serializeScene(updateEntity(locked(), 'house', { transform: { position: [9, 0, 0] } })))
+    const result = await check.finish('call-1')
+    expect(result.message).toContain('whose locks could not be checked')
+    expect(result.notice).toContain("Couldn't check your locks in " + PATH)
   })
 
   it('holds nothing when no scene holds locks, and lets go when the turn ends', async () => {
@@ -123,12 +231,11 @@ describe('locks against shell commands', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps scene contents only up to the size limit, and says so in the log', async () => {
+  it('keeps scene contents only up to the size limit, and lists the rest as not checked', async () => {
     await put(PATH, serializeScene(locked()))
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    expect((await takeSnapshot(dir, 10)).locked.size).toBe(0)
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('not protected'))
+    const small = await takeSnapshot(dir, 10)
+    expect(small.locked.size).toBe(0)
+    expect(small.unchecked).toEqual([PATH])
     expect((await takeSnapshot(dir)).locked.has(PATH)).toBe(true)
-    warn.mockRestore()
   })
 })

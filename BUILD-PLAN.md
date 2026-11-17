@@ -1,0 +1,341 @@
+# Foliage build plan: course correction
+
+The working plan for Foliage. **Check items off (`[x]`) as they are finished**, and
+add the date and commit when known. Anything new that gets discovered goes into the
+right section here, so this file stays the single source of truth across sessions.
+
+- Started: 2026-11-17, after the full review (5 reviewers + Fable and Astra)
+- Full reports: `docs/reviews/2026-11-17/` (opus-1 UI, opus-2 AI, opus-3 scope,
+  sol-1 Godot, sol-2 AI engines, fable-review, astra-review)
+
+---
+
+## 1. Where Foliage stands
+
+**Foliage is not a mistake.** All seven reviewers agree the core idea works:
+Claude builds things, then you move, resize and tune them by hand. Plain Claude
+cannot do that. But the engine has **not yet proven** it is reliably better than
+plain Claude, and it can still lose hand-made work in a few specific ways.
+
+**Direction:** stop adding features, make Claude-and-you collaboration dependable,
+then prove it with one real side-by-side test (section 8).
+
+**What sets Foliage apart** (other engines now have built-in AI too): whatever
+Claude makes, you can always understand it, change it by hand, and trust it is
+checked and protected.
+
+### What works well (keep and protect)
+- Gizmos, snapping, multi-edit, scrubbable number fields
+- Behavior cards with sliders, including on code Claude wrote
+- Terrain sculpt and paint, the tile painter, the character timeline
+- Quick Start: a playable hero in about 10 seconds
+- The hands-on reviewer called hand control "the strongest case that Foliage is
+  more than plain Claude"
+
+### Verified findings (after Fable and Astra checked them against the code)
+
+| Problem | Status |
+|---|---|
+| When Claude tweaks one setting, it can wipe your other tuned values on that object (`update_entity` replaces whole components) | Confirmed, top fix |
+| "Undo Claude's changes" also reverts edits **you** made during the reply; Claude isn't told the undo happened | Confirmed |
+| Lock guard can restore a whole scene file, including your edits during the same command | Confirmed (rare combination) |
+| Code check is syntax-only, not type-checked; play tests don't fail when the game throws errors | Confirmed |
+| Viewport gets 28% of the window (18% on a laptop) | Confirmed |
+| Too many ways to do the same thing (~9 ways to add, ~10 ways to get a character, 8 screens) | Confirmed |
+| No player save, pause, menus, scene transitions, editor installer; chat lost on restart | Confirmed |
+| Exported games say "Saved progress is kept", but nothing saves | Confirmed, misleading |
+| AI-made particle effects only changeable by editing JSON or asking Claude | Confirmed |
+| "Critical: dragging empty sky in 2D moves the whole level" | **Overstated**: the test drag grabbed the move handle. Accidental tile-map drag still worth a small fix |
+| "53 tools every request" | Overstated: 47 by default, 53 with splats on |
+| 278k lines, 31k tests, 10 commits in 5 days, no UI tests or CI | Confirmed |
+
+### What all five reviewers missed (from Fable and Astra)
+- No real Claude session has been measured on the current build. The only one is from
+  Nov 14, before tile maps and the gameplay kit. The benchmark script has never run.
+- In that session Claude took the longest route, and "the movement is super slow" was
+  typed into chat instead of fixed with a slider.
+- Your approved build order had a menu/UI builder fourth; it was skipped for splats.
+- Concurrency gaps: swallowed save failures, two chats editing one project, Stop not
+  cancelling queued edits, stale undo confirmations, lock checks failing open.
+- No upgrade path for old project files when the scene format changes.
+
+### What the outside research says
+- Built-in AI is no longer unique (Godot, Unity, Roblox, GameMaker, GDevelop all have it).
+- Users of AI game tools mostly complain about unreliable iteration: ignored changes,
+  broken mechanics, burned credits, and having to ask the AI to change simple settings.
+- From Godot, adopt: code exposes tunable values as editable fields. Don't adopt: its
+  node-heavy interface.
+- Real gaps: menus and HUD laid out by hand, player saves, itch.io-ready web export.
+
+---
+
+## 2. Decisions
+
+- [x] **Freeze new features, not creative control.** No big rewrites (plugin registry,
+  ViewportEngine split, merged art editors, unified undo system, general timeline,
+  visual scripting), no mobile, no multiplayer for now.
+- [x] **Keep:** Pixel Studio, layered characters, 3D-to-pixel, sliders, Plan boards.
+- [x] **Multiplayer:** deferred until one single-player game ships. (Owner agreed, 2026-11-17.)
+- [x] **Keep list** above confirmed. (Owner, 2026-11-17.)
+- [x] **All calls below approved by the owner** (2026-11-17): every point where Claude
+  agreed or disagreed with Fable, Astra and the reviewers, and all suggestions.
+
+### Where I (Claude) disagreed with the reviewers
+1. Opus-3 "shrink Plan to a markdown file": keep Plan, but load its 4 tools only when
+   a board exists.
+2. Opus-1 "make sliders AI-only": rejected; sliders are the vision.
+3. Research "Preview and Apply for every change": too heavy now. But fix the "Ask first"
+   label, since engine edits currently skip approval.
+4. Touch and mobile: not now. A web-only, itch-ready export is cheap, so it's in Next.
+5. Multiplayer: not before one single-player game ships (owner's call).
+
+### Where Fable and Astra differed (and the call made)
+- Reply undo: do both. Limit it to files Claude wrote and show conflicts now; full
+  selective undo later, only if the benchmark shows it matters.
+- Loading tools by project type: do it, but only with before/after benchmark numbers.
+  Loading by 2D/3D type is safer than on-demand loading.
+- Concurrency and lock fixes: Now (Astra's view). They are silent data-loss paths.
+
+---
+
+## 3. Phase 1: Bug fixes (doing first)
+
+Every fix needs a regression test. IDs are referenced in commits and reports.
+
+### A. Your work must not be lost or overwritten
+- [x] **B1** (done 2026-11-17) `update_entity` replaces whole components. Make it merge: behaviors per
+  name and parameter, other components shallow; `null` still deletes; explicit
+  `replace: true` for whole replacement (`scene-ops.ts:262-268`, `handler.ts:138-143`,
+  `engine-tools.ts:55`).
+- [x] **B2** (done 2026-11-17) Claude can run undo/redo on the shared stack and undo **your** last step.
+  Refuse AI undo/redo unless the top step is Claude's (`editor-handlers.ts:42-60`,
+  `editor-tools.ts:22`).
+- [x] **B3** (done 2026-11-17) "Undo Claude's changes" reverts your edits made during the reply. Limit
+  it to paths Claude actually wrote (Write/Edit, shell-changed files, engine RPC
+  writes); show files both of you changed as conflicts; honest wording
+  (`checkpoints.ts:484-513`).
+- [x] **B4** (done 2026-11-17) After a reply undo, Claude isn't told. Tell the next turn what was undone
+  (`store/agent.ts:550-564`).
+- [x] **B5** (done 2026-11-17) Undo confirmation can be stale: bind it to file hashes and refuse with
+  "changed since preview" if files moved on (`ReplyUndo.tsx:48-60`,
+  `checkpoints.ts:524-531`).
+- [x] **B6** (done 2026-11-17) Lock guard restores the whole scene file, losing your concurrent edits.
+  Never silently overwrite an intervening editor write; restore only locked
+  objects or keep both versions and surface a conflict (`shell-file-check.ts:114-138`).
+- [x] **B7** (done 2026-11-17) Lock checks fail open when the guard errors. Refuse protected writes and
+  show a visible diagnostic instead (`claude.ts:192-219`, `shell-file-check.ts:150-175`).
+- [x] **B8** (done 2026-11-17) Save failures are swallowed before checkpoints/sends. Return real save
+  results; block send/checkpoint/restore until saved or the user resolves it
+  (`store/flush-editor.ts:17-19`, `persistence.ts:67-85, 246-257`).
+- [x] **B9** (done 2026-11-17) Two chats can change one project at once; the reply's final checkpoint
+  runs after the thread looks idle. One mutating turn per project, with a finishing
+  phase (`Composer.tsx:86-87`, `store/agent.ts:282-290, 420-424, 603`,
+  `claude.ts:103-116`).
+- [x] **B10** (done 2026-11-17) Stop/timeout doesn't cancel queued engine edits, and a queued edit can
+  land in a different scene. Give mutations a turn/scene identity and revalidate
+  after waiting (`engine-rpc/handler.ts:68-71, 390-395`, `main/engine-rpc.ts:103-117`,
+  `claude.ts:151-154, 333-346`).
+- [x] **B11** (done 2026-11-17) Direct file writes are lock-guarded only for scene files, but the guide
+  says tile maps, terrain and sliders too. Make the guide match reality (or extend
+  the guard if small).
+- [x] **B12** (done 2026-11-17) A removed terrain's picture can stay on screen until the scene drops
+  the object.
+
+### B. Claude must be able to tell whether the game works
+- [x] **B13** (done 2026-11-17) Play tests don't fail on runtime errors, and a missing watch target
+  passes. Report failure (`play-test.ts:60-91`).
+- [x] **B14** (done 2026-11-17) Benchmark success is loose regex ("0 errors", "moving"). Use structured
+  outcomes (`scripts/live-bench.mjs:125`).
+
+### C. Claude's instructions contradict themselves
+- [x] **B15** (done 2026-11-17) `place_objects` says never compute positions in a script; the core guide
+  says write a script for layouts. Settle on one rule (`agent-core.ts:87-88`).
+- [x] **B16** (done 2026-11-17) "Finish" runs on every request and can overwrite your hand-set look/mood.
+  Run it only for new scenes; never change look fields you set unless asked
+  (`agent-core.ts:110-127`).
+- [x] **B17** (done 2026-11-17) Finish requires "sound on", but `set_environment` has no sound field.
+  Add it (and 2D layer presets if small) or drop the step (`engine-tools.ts:70-79`,
+  `handler.ts:338`).
+- [x] **B18** (done 2026-11-17) Dead guide exports (`ART_TOOLS_GUIDE`, `ENGINE_TOOLS_GUIDE`) never reach
+  Claude. Delete, or fold one decision table into the core (`agent-guide.ts`).
+- [x] **B19** (done 2026-11-17) Nothing tells Claude to keep values you tuned by hand. Add one core
+  sentence.
+
+### D. Misleading text and UI glitches
+- [x] **B20** (done 2026-11-17) Exported game README promises "Saved progress is kept"
+  (`export/manifest.ts:110`).
+- [x] **B21** (done 2026-11-17) "Ask first" says it approves every edit, but engine tools are
+  auto-allowed. Make the wording match (`permissions.ts:16-18`, `Composer.tsx:23`).
+- [x] **B22** (done 2026-11-17) Suggestion chips: say "Make a player…" when a custom player exists; name
+  only one of several selected objects (`suggest.ts:24`).
+- [x] **B23** (done 2026-11-17) Make card "Make the world bigger" shows a blank picture and 2D
+  instructions in a 3D project.
+- [x] **B24** (done 2026-11-17) View menu has two items for the same AI panel; Welcome's "Play a demo"
+  duplicates the Lantern Hollow card.
+- [x] **B25** (done 2026-11-17) The E key means both Rotate and eraser.
+- [x] **B26** (done 2026-11-17) Accidental tile-map body drag in 2D; tile tools appear whenever a map is
+  selected (`ViewportEngine.ts:1448-1464, 1596-1609`, `TileOverlay.tsx:127-131`).
+- [x] **B27** (done 2026-11-17) Claude's `create_entity` steals your selection; `capture_viewport` with
+  `view` moves your camera (`handler.ts:191`, `engine-tools.ts:84`).
+
+### E. Performance and reliability
+- [x] **B28** (done 2026-11-17) `describe_scene` output is unbounded. Add a cap with "… N more" and
+  include behavior names (`handler.ts:80-89, 161-171`).
+- [x] **B29** (done 2026-11-17) The Claude Code install check expires after 15 s, so almost every turn
+  starts three extra processes. Cache it longer.
+- [x] **B30** (done 2026-11-17) Flaky test: `src/main/project/service.test.ts` "caps the returned tree at
+  5000 entries" times out under load.
+- [x] **B31** (done 2026-11-17) `mv a.scene.json b.scene.json` past a lock restores `a` but leaves `b`
+  as a copy (minor).
+
+### F. Added after the bug pass (owner request, 2026-11-17)
+- [x] **B32** (done 2026-11-17) Every Claude action carries an identifier. Each reply gets an id, and
+  every action inside it (engine edit, file write, shell command, Blender run) gets
+  an action id tied to that reply. Undo steps, saved files and the reply ledger record
+  it. Goal: "what did Claude change?" is answered by lookup, not by guessing from
+  timing, so reply undo, conflict detection and (later) highlighting what Claude
+  changed become exact. Only changes made by outside programs remain unknown.
+- [x] **B33** (done 2026-11-17) Lock-guard leftovers: when Claude's change to a locked object can't be
+  merged cleanly, Claude's attempted file is saved to `.foliage/refused/` so nothing
+  is lost, but those copies are never cleaned up. Clean them up automatically (keep
+  the last few or about 7 days), and mention in the chat when one is saved.
+
+---
+
+## 4. Phase 2: Now (about 1–2 weeks, after the bugs)
+
+| # | Change | Size | Done when |
+|---|---|---|---|
+| [ ] N1 | Tell Claude what you changed by hand since its last reply (compact diff in editor context) | S–M | Follow-up turns keep your edits |
+| [ ] N2 | Viewport space: bottom panel closed by default, narrower empty AI panel, a hide-panels key | S | Viewport ≥45% at 1600×980 |
+| [ ] N3 | Rebuild the benchmark: 3 runs per prompt, a tweak turn, a hand-edit trap, a plain-Claude-Code arm | S–M | A results table exists for both arms |
+| [ ] N4 | Run the benchmark (section 8) and record results here | M | Numbers recorded below |
+| [ ] N5 | Load tools by project type (no pixel/character/bake tools in 3D unless those screens are open; Plan tools only when a board exists) | M | 3D project sends < ~40k chars of tools, and the benchmark shows no regression |
+| [ ] N6 | One default route per request type in the guide | S–M | Benchmark shows fewer tool calls |
+
+---
+
+## 5. Phase 3: Next (about 1–2 months)
+
+- [ ] **Finish-a-game kit** as inspector-editable pieces: save/load, `game.pause()`,
+  Title, Pause, Game Over and Win screens, a Goal behavior, scene fades (L).
+  *Done when* Lantern Hollow goes title → win → restart → continue after quitting,
+  with no custom code.
+- [ ] **Real type checking** for game code (ship engine `.d.ts` + tsconfig; type-check
+  in `check_game_code`) (M)
+- [ ] **Play tests that check game state**: health, inventory, events, `expect`
+  checks, time scale (M)
+- [ ] **One Claude reply = one undo step**, and what it changed is outlined in the
+  world (M)
+- [ ] **Effects editor**: change a Claude-made particle effect without JSON (M)
+- [ ] **Chat and history saved per project** (S–M)
+- [ ] **Windows installer**, plus one Mac test run (M)
+- [ ] **About 8 scripted UI tests** on the existing dev-automation hooks, plus ESLint
+  and CI (M)
+- [ ] **One place to add things**: Make merged into Add and Find; Plan off the title
+  bar (M)
+- [ ] **Project-file upgrade hook** (scene format migrations) (S)
+- [ ] **Web-only, itch-ready export** (S–M)
+- [ ] Full selective "undo just Claude's part" for scenes, only if the benchmark shows
+  conflicts actually happen (L)
+
+---
+
+## 6. Freeze, hide, not now
+
+**Freeze** (no new work; fix bugs only):
+- Gaussian splats (delete if still unused by 2027-01-17)
+- Deeper terrain and surfaces, sound synthesizer, weather, blend modes, PixelLab
+
+**Hide behind Advanced:**
+- Pixel Studio's scripts, checks and polish
+- Advanced rig timeline controls
+
+**Not now:**
+- General timeline, UI canvas, rules editor, staged transactions
+- Plugin registry, merging the art editors
+- Mobile and touch, localization, multiplayer
+
+---
+
+## 7. Already done (before this plan)
+
+- [x] Claude's edits wait for your drag; a late one is its own undo step (commit 9452693)
+- [x] Disk reloads wait for drags; replaced unsaved edits recoverable ("Bring mine back")
+- [x] Claude respects locks (engine tools, direct scene-file writes, shell commands)
+- [x] Tile edits atomic and size-limited; undo copies only changed chunks
+- [x] Undo order correct past 200 edits (shared history stamps)
+- [x] Restore point before each reply + "Undo Claude's changes" + "Bring them back"
+- [x] Files changed by shell commands get the file check
+- [x] Export game: Windows .exe with game's name and icon, .zip, optional web folder;
+  `export_game` tool for Claude
+- [x] Splats behind Settings › Experimental (off by default)
+- [x] Claude's tools merged 69 → 50 without losing capabilities
+
+---
+
+## 8. The proof test
+
+Same three prompts in **Foliage** and in **plain Claude Code** (with a decent typed
+starter project), 3 runs each:
+
+1. Claude builds a small game.
+2. You change 5 things by hand without typing a prompt.
+3. You ask Claude for one more mechanic.
+4. You undo just that mechanic.
+5. You export it and someone else plays it.
+
+**Foliage wins if:**
+- the build takes no longer than plain Claude;
+- each hand change takes seconds;
+- your 5 changes survive in at least 8 of 9 runs.
+
+**Losing even one of your edits unexpectedly is an automatic fail.**
+
+If Foliage loses, stop adding features and fix the AI path first.
+
+### Results
+_(none yet)_
+
+---
+
+## 9. Log
+
+- 2026-11-17: Plan written from the full review. Phase 1 (bugs B1–B31) started with
+  three Opus agents.
+- 2026-11-17: Agent C finished B13–B25 (play-test failures, structured benchmark checks,
+  guide contradictions, Finish only for new scenes, `set_environment` sound, one "Which
+  way" table, hand-values sentence, honest export/Ask-first text, chips, Make card, menu
+  duplicates, E key). B11 guide wording updated (only scene files are lock-checked on
+  direct writes); waiting on agent B in case the guard is extended. Follow-ups: unused
+  `bigger` picture in `Preview.tsx` and 2D branch of the `bigger` opener (dead code, S);
+  B21/B24/B25 tests check source text (brittle, replace with UI tests in Next).
+- 2026-11-17: Agent A finished B1, B2, B10, B12, B26, B27, B28. Notes: `update_entity`
+  merges only on the AI path (`mergeComponentPatch`; editor callers unchanged); AI
+  undo/redo refused unless the top step is Claude's (always refused on Plan/Pixel
+  screens); engine calls carry op/turn ids with cancel on Stop/timeout and recheck before
+  landing. Known limits: long tile-map/terrain calls recheck scene edits only when no
+  other AI call runs concurrently, and their file writes aren't rechecked. "Tile tools
+  off" bar and camera restore not yet seen in the running app (verify in UI pass).
+- 2026-11-17: Agent B finished B3–B9, B11, B29–B31. Reply undo now restores only files
+  Claude wrote (per-reply ledger + editor-write log + renderer attribution); shared
+  files show as unticked conflicts; confirmations are hash-bound; Claude is told about
+  undos; lock guard merges back only locked objects (fallback copy in
+  `.foliage/refused/`); lock checks fail closed; save failures block send/checkpoint/
+  restore; one running or finishing turn per project; install check cached per session.
+  Also fixed: request schema was dropping `screen`, `play`, `recent`, `consoleErrors`
+  from Claude's editor context. Known limits: attribution is partly heuristic (files
+  changed by Blender/other programs during a reply count as Claude's if new, conflicts
+  if existing); `.foliage/refused/` is never cleaned up; merged lock restores rewrite the
+  scene in standard formatting. Full suite 1988 passed, 0 failed.
+- 2026-11-17: Agent B finished B32 and B33, plus follow-ups (export stops if saving
+  fails; dead `bigger` code cleaned). B32: reply id = turn id; every action (engine
+  call, Write/Edit, shell, Blender, connected services) has an action id stamped on
+  undo steps, editor writes and the per-reply ledger; attribution now uses stamps, not
+  timing. Unexplained changes are offered as "unknown origin" conflicts, never taken.
+  Lookup `agent:replyActions(replyId)` exists (no UI yet; use it for "highlight what
+  Claude changed" in Next). Limits: background splat jobs that write after their call
+  show as unknown origin; merged rapid edits in character/board/controls keep the first
+  stamp. B33: `.foliage/refused/` pruned (newest 10 + last 7 days), chat notice when a
+  copy is saved. **Phase 1 complete.** `npm run verify`: typecheck clean, 1997 passed /
+  0 failed, build OK.

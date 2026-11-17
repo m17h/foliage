@@ -65,6 +65,24 @@ export interface AgentEditorContext {
   recent?: string[]
   /** Errors in the console now. */
   consoleErrors?: number
+  /** Replies of this conversation the user undid (or brought back) since the last message: the files are as listed now. */
+  undone?: AgentUndoNote[]
+}
+
+/** Who made a change: the reply (its turn id) and the action within it (an engine call, a file tool or command). */
+export interface EditOrigin {
+  reply: string
+  action: string
+}
+
+/** The user undid one of Claude's replies (`brought back`: redid it) with "Undo Claude's changes". */
+export interface AgentUndoNote {
+  /** The reply's number in the conversation (1 = first). */
+  reply: number
+  action: 'undone' | 'brought back'
+  /** Files put back (at most 40 listed; `more` counts the rest). */
+  files: string[]
+  more?: number
 }
 
 export interface AgentPixelContext {
@@ -148,6 +166,35 @@ export interface AgentRestoreRequest {
   to: string | null
   /** How those files should be now; ones that differ were changed again since (listed in `laterEdits`). */
   expected: string | null
+  /**
+   * The reply (its turn id): only the files Claude changed in it are restored,
+   * plus the conflicts listed in `include`. Without it, every file that changed.
+   */
+  reply?: string | null
+  /** Conflicts (see `AgentRestorePlan.conflicts`) the user chose to restore too. */
+  include?: string[]
+  /** Bringing back an undone reply: `redo` restores exactly the files the undo put back. */
+  redo?: boolean
+  /**
+   * The files as the user saw them in the preview (`AgentRestorePlan.seen`).
+   * When any differs now, nothing is written and the new plan comes back to review.
+   */
+  seen?: Record<string, string | null> | null
+}
+
+/** A file both Claude and someone else changed during a reply: restored only if the user chooses. */
+export interface AgentRestoreConflict {
+  path: string
+  /**
+   * both: the user changed it in the editor too (restoring undoes their edit as well);
+   * unknown: changed during the reply, but nothing of Claude's is known to have changed it (another program, a background job);
+   * unsure: the editor saved it during the reply, and it is not known for whom.
+   */
+  reason: 'both' | 'unknown' | 'unsure'
+  /** What restoring it would do; null when it is already as it was. */
+  change: 'revert' | 'recreate' | 'remove' | null
+  /** Changed again since the reply. */
+  later: boolean
 }
 
 /** What a restore does, by project-relative path. */
@@ -162,6 +209,46 @@ export interface AgentRestorePlan {
   laterEdits: string[]
   /** Files that can't be put back (too large to keep a copy of, or in the way). */
   unavailable: string[]
+  /** Files others changed too: not in the lists above, restored only when chosen (`AgentRestoreRequest.include`). */
+  conflicts: AgentRestoreConflict[]
+  /** Files changed during the reply only by the user: left as they are. */
+  kept: string[]
+  /** How every file this plan covers is now (content hash; null: missing): the confirmation is bound to it. */
+  seen: Record<string, string | null>
+}
+
+/** What a restore did. `stale`: the files changed since the preview; nothing was written, `plan` is the new one. */
+export type AgentRestoreOutcome =
+  | { stale: true; plan: AgentRestorePlan }
+  | { stale: false; plan: AgentRestorePlan; savedAs: string; failed: string[]; restored: string[] }
+
+/** What the editor did during a reply, reported when it ends (store/turn-edits.ts). */
+export interface AgentReplyReport {
+  turnId: string
+  /** Documents changed through engine tools (project-relative); null: not known (the editor did not follow the reply). */
+  ai: string[] | null
+  /** Documents the user changed by hand meanwhile. */
+  user: string[]
+  /** Documents each of Claude's engine calls changed (action id: paths), from the stamps on the editor's history steps. */
+  actions?: Record<string, string[]>
+}
+
+/** One thing Claude did in a reply (main/agent/reply-ledger.ts). */
+export interface ReplyAction {
+  /** Unique in the reply: the engine call's operation id, or the tool use id of a file tool or command. */
+  id: string
+  /** engine: a call into the editor; file: Write / Edit / MultiEdit; command: a shell command; tool: Blender or a connected service. */
+  kind: 'engine' | 'file' | 'command' | 'tool'
+  /** The engine method or the tool's name. */
+  tool: string
+  /** A short description (the command, the file, the object's name). */
+  summary: string
+  /** Project files it changed (project-relative). */
+  files: string[]
+  /** Scene objects it named (ids). */
+  objects: string[]
+  /** When it started (ms since 1970). */
+  at: number
 }
 
 export type AgentPermissionDecision = 'allow' | 'allow-always' | 'deny'
@@ -219,6 +306,8 @@ export type AgentEvent = { threadId: string } & (
       connection?: AgentConnectionNotice
     }
   | { type: 'permission-resolved'; requestId: string; decision: AgentPermissionDecision }
+  /** Something the user must know about the reply (a lock check that could not be done...), shown in the chat. */
+  | { type: 'notice'; tone: 'error' | 'info'; text: string }
   | {
       type: 'turn-finished'
       turnId: string

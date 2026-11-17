@@ -4,9 +4,11 @@ import type { Result } from '../../shared/project'
 import type { AgentConnections } from '../connections/agent-types'
 
 export type EngineInvoker = <M extends EngineRpcMethod>(method: M, params: EngineRpcParams<M>) => Promise<EngineRpcResult<M>>
+/** turn: the agent turn making the call (the editor checks it before applying); signal: stopping the turn cancels the call. */
+export interface EngineCallIdentity { turn?: string; action?: string; signal?: AbortSignal }
 export interface AgentHostDependencies {
   emit: (event: AgentEvent) => void
-  invokeEngine: EngineInvoker
+  invokeEngine: <M extends EngineRpcMethod>(method: M, params: EngineRpcParams<M>, options?: EngineCallIdentity) => Promise<EngineRpcResult<M>>
   getProjectDir: () => string | null
   /** Optional outside services (PixelLab, ...); absent in tests and smoke runs. */
   connections?: AgentConnections
@@ -14,7 +16,7 @@ export interface AgentHostDependencies {
   checkpoints?: { create(projectDir: string): Promise<string> }
 }
 export interface AgentProvider {
-  status(): Promise<AgentProviderStatus>
+  status(refresh?: boolean): Promise<AgentProviderStatus>
   send(request: AgentSendRequest): Promise<Result<null>>
   interrupt(threadId: string): Promise<void>
   respondPermission(response: AgentPermissionResponse): void

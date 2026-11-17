@@ -22,6 +22,8 @@ import { parseRig, serializeRig, type RigAnimation, type RigDoc } from '@shared/
 import { loadRigImages, loadRigSets, type LoadedRig, type RigLoadIO } from '@shared/rig/load'
 import { mergeRigs, normalizeRig } from '@shared/rig/ops'
 import { rigSources, sourceKey } from '@shared/rig/format'
+import type { EditOrigin } from '@shared/agent'
+import { currentAiOrigin } from './ai-edits'
 
 const MAX_HISTORY = 200
 const MERGE_WINDOW_MS = 1200
@@ -29,6 +31,8 @@ const MERGE_WINDOW_MS = 1200
 export interface RigHistoryEntry {
   label: string
   doc: RigDoc
+  /** The reply and action of Claude's that made this step (ai-edits.ts); absent for the user's. */
+  origin?: EditOrigin | null
 }
 
 export interface RigFile {
@@ -118,7 +122,7 @@ export const useRigsStore = create<RigsState>((set, get) => {
     const entry = from[from.length - 1]
     if (!entry) return
     lastMerge = null
-    const opposite: RigHistoryEntry = { label: entry.label, doc: file.doc }
+    const opposite: RigHistoryEntry = { label: entry.label, doc: file.doc, origin: entry.origin }
     const lastChange: RigChange = { label: `${direction === 'undo' ? 'Undo' : 'Redo'} ${entry.label}`, source: 'user', revision: file.revision + 1, before: file.doc }
     patch(path, direction === 'undo'
       ? { doc: entry.doc, past: file.past.slice(0, -1), future: [...file.future, opposite], revision: file.revision + 1, lastChange }
@@ -164,7 +168,7 @@ export const useRigsStore = create<RigsState>((set, get) => {
       lastMerge = options.merge !== undefined ? { path, key: options.merge, at: now } : null
       patch(path, {
         doc: checked,
-        past: canMerge ? file.past : [...file.past, { label, doc: file.doc }].slice(-MAX_HISTORY),
+        past: canMerge ? file.past : [...file.past, { label, doc: file.doc, origin: currentAiOrigin() }].slice(-MAX_HISTORY),
         future: [],
         revision: file.revision + 1,
         lastChange: { label, source: options.source ?? 'user', revision: file.revision + 1, before: file.doc },

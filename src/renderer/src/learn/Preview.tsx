@@ -556,23 +556,6 @@ const DRAWN: Record<string, Draw> = {
     ctx.font = 'bold 12px sans-serif'
     ctx.fillText(`× ${Math.floor(t * 1.5) % 100}`, 36, 28)
   },
-  bigger: (ctx, t) => {
-    sky(ctx, '#7fb3e6', '#cfe4f7')
-    const grow = 0.5 + 0.5 * Math.sin(t * 0.8)
-    const right = 120 + grow * 110
-    ctx.fillStyle = '#6a9b4f'
-    ctx.fillRect(10, 104, right - 10, 8)
-    ctx.fillStyle = '#7b5a3c'
-    ctx.fillRect(10, 112, right - 10, 23)
-    for (let x = 40; x < right - 20; x += 46) {
-      ctx.fillStyle = '#6a9b4f'
-      ctx.fillRect(x, 76 - ((x / 46) % 2) * 14, 28, 6)
-    }
-    ctx.strokeStyle = 'rgba(30,40,60,.6)'
-    ctx.setLineDash([4, 3])
-    ctx.strokeRect(6, 20, right - 2, 108)
-    ctx.setLineDash([])
-  },
 }
 
 // --- small drawing helpers --------------------------------------------------------------------------

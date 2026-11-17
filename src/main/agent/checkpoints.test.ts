@@ -46,9 +46,10 @@ describe('checkpoints of a project (Undo Claude’s changes)', () => {
     expect(await store.changes(before, after)).toEqual(['assets/notes.md', 'scenes/main.scene.json', 'scripts/enemies/bat.ts'])
 
     const plan = await store.plan(undoOf(before, after))
-    expect(plan).toEqual({ revert: ['scenes/main.scene.json'], recreate: ['assets/notes.md'], remove: ['scripts/enemies/bat.ts'], laterEdits: [], unavailable: [] })
+    expect(plan).toMatchObject({ revert: ['scenes/main.scene.json'], recreate: ['assets/notes.md'], remove: ['scripts/enemies/bat.ts'], laterEdits: [], unavailable: [], conflicts: [], kept: [] })
 
     const undone = await store.restore(undoOf(before, after))
+    if (undone.stale) throw new Error("stale without a preview")
     expect(undone.failed).toEqual([])
     expect(await read('scenes/main.scene.json')).toBe('{"entities":[1]}')
     expect(await read('assets/notes.md')).toBe('mine')
@@ -60,6 +61,7 @@ describe('checkpoints of a project (Undo Claude’s changes)', () => {
     // Bring Claude's changes back.
     expect(await store.plan(redoOf(undone.savedAs, before, after))).toMatchObject({ revert: ['scenes/main.scene.json'], recreate: ['scripts/enemies/bat.ts'], remove: ['assets/notes.md'], laterEdits: [] })
     const redone = await store.restore(redoOf(undone.savedAs, before, after))
+    if (redone.stale) throw new Error("stale without a preview")
     expect(redone.failed).toEqual([])
     expect(await read('scenes/main.scene.json')).toBe('{"entities":[1,2,3]}')
     expect(await read('scripts/enemies/bat.ts')).toBe('export const bat = true\n')
@@ -189,6 +191,54 @@ describe('checkpoints of a project (Undo Claude’s changes)', () => {
     const plan = await store.plan({ target: before, from: before, to: null, expected: null })
     expect(plan.remove).toEqual(['scripts/new.ts'])
     expect(plan.laterEdits).toEqual([])
+  })
+
+  it("restores only Claude's files, offers files both changed as conflicts, and leaves the user's own alone", async () => {
+    const store = new CheckpointStore({ dir: storeDir, projectDir: project })
+    const before = (await store.create('before-reply')).id
+    await put('scripts/player.ts', 'export const speed = 9\n') // Claude
+    await put('scenes/main.scene.json', '{"entities":[1,2]}') // both
+    await put('assets/notes.md', 'my own edit during the reply') // the user
+    const after = (await store.create('after-reply')).id
+    const scope = (changed: string[]) => ({
+      claude: changed.filter((p) => p.startsWith('scripts/')),
+      conflicts: changed.filter((p) => p.startsWith('scenes/')).map((path) => ({ path, reason: 'both' as const })),
+      kept: changed.filter((p) => p.startsWith('assets/')),
+    })
+    const plan = await store.plan(undoOf(before, after), scope)
+    expect(plan.revert).toEqual(['scripts/player.ts'])
+    expect(plan.conflicts).toEqual([{ path: 'scenes/main.scene.json', reason: 'both', change: 'revert', later: false }])
+    expect(plan.kept).toEqual(['assets/notes.md'])
+    // Without choosing the conflict: only Claude's file goes back.
+    const result = await store.restore({ ...undoOf(before, after), seen: plan.seen }, scope)
+    expect(result.stale).toBe(false)
+    expect(result.stale === false && result.restored).toEqual(['scripts/player.ts'])
+    expect(await read('scripts/player.ts')).toBe('export const speed = 1\n')
+    expect(await read('scenes/main.scene.json')).toBe('{"entities":[1,2]}')
+    expect(await read('assets/notes.md')).toBe('my own edit during the reply')
+    // Choosing it puts it back too.
+    const again = await store.plan(undoOf(before, after), scope)
+    await store.restore({ ...undoOf(before, after), include: ['scenes/main.scene.json'], seen: again.seen }, scope)
+    expect(await read('scenes/main.scene.json')).toBe('{"entities":[1]}')
+    expect(await read('assets/notes.md')).toBe('my own edit during the reply')
+  })
+
+  it('refuses a confirmation made on a preview the files have moved on from, and writes nothing', async () => {
+    const store = new CheckpointStore({ dir: storeDir, projectDir: project })
+    const before = (await store.create('before-reply')).id
+    await put('scripts/player.ts', 'export const speed = 9\n')
+    const after = (await store.create('after-reply')).id
+    const preview = await store.plan(undoOf(before, after))
+    // The user edits an affected file after looking at the preview.
+    await put('scripts/player.ts', 'export const speed = 12\n')
+    const result = await store.restore({ ...undoOf(before, after), seen: preview.seen })
+    expect(result.stale).toBe(true)
+    expect(result.plan.laterEdits).toEqual(['scripts/player.ts'])
+    expect(await read('scripts/player.ts')).toBe('export const speed = 12\n')
+    // Confirming the new plan works.
+    const done = await store.restore({ ...undoOf(before, after), seen: result.plan.seen })
+    expect(done.stale).toBe(false)
+    expect(await read('scripts/player.ts')).toBe('export const speed = 1\n')
   })
 
   it('one store per project folder, each in its own place', async () => {

@@ -20,7 +20,7 @@ import { create } from 'zustand'
 import { intoActiveLayer } from '@/layers2d/placement'
 import type { Entity, SceneDoc, Vec3 } from '@shared/scene'
 import { lockProblems, lockRefusal } from '@shared/scene-locks'
-import { isAiEdit } from './ai-edits'
+import { checkAiCalls, isAiEdit } from './ai-edits'
 import { newEditStamp, nextHistoryStamp } from './history-stamp'
 import {
   addEntity,
@@ -118,10 +118,10 @@ function pruneSelection(doc: SceneDoc | null, selection: string[]): string[] {
 
 export const useSceneStore = create<SceneState>((set, get) => {
   let gestureSelection: string[] | null = null
-  /** Pushes the current state onto the undo stack and installs `doc`. */
-  const pushHistory = (label: string, base: SceneDoc, doc: SceneDoc, selection?: string[]) => {
+  /** Pushes the current state onto the undo stack and installs `doc`. `byAi`: the AI made this step (default: an AI call is changing things now). */
+  const pushHistory = (label: string, base: SceneDoc, doc: SceneDoc, selection?: string[], byAi?: boolean) => {
     const state = get()
-    const stamp = newEditStamp()
+    const stamp = newEditStamp(byAi)
     const entry: HistoryEntry = { label, doc: base, selection: gestureSelection ?? state.selection, id: stamp, stamp }
     gestureSelection = null
     set({
@@ -180,7 +180,8 @@ export const useSceneStore = create<SceneState>((set, get) => {
       const base = state.gestureBase ?? state.doc
       const selection = gestureSelection ?? state.selection
       gestureSelection = null
-      const stamp = newEditStamp()
+      // A file changed on disk: never counted as the AI's step (its undo stays the user's).
+      const stamp = newEditStamp(false)
       set({
         doc, savedDoc: doc, savedText: text, fileError: null, gestureBase: null,
         selection: pruneSelection(doc, state.selection),
@@ -202,6 +203,8 @@ export const useSceneStore = create<SceneState>((set, get) => {
       const state = get()
       if (!state.doc) return
       const ai = isAiEdit()
+      // A stopped or stale AI call (its turn ended, another scene is open now) changes nothing.
+      if (ai) checkAiCalls()
       if (state.gestureBase && ai) {
         // The user is mid-drag: the AI's change becomes its own step between the drag's
         // part so far and the rest of it, and the drag carries on from the changed scene.
@@ -242,7 +245,8 @@ export const useSceneStore = create<SceneState>((set, get) => {
       const base = state.gestureBase
       if (!base || !state.doc) return
       set({ gestureBase: null })
-      if (state.doc !== base) pushHistory(label, base, state.doc)
+      // Drags are the user's, even when an AI edit ends one (commit, mid-drag).
+      if (state.doc !== base) pushHistory(label, base, state.doc, undefined, false)
       else gestureSelection = null
     },
 
@@ -255,6 +259,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
     undo() {
       const state = get()
       const ai = isAiEdit()
+      if (ai) checkAiCalls()
       if (state.gestureBase && ai) throw new Error('Not done: the user is dragging something right now. Try again in a moment.')
       if (state.gestureBase) get().cancelGesture()
       const { doc, past, future, selection } = get()
@@ -266,7 +271,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
         doc: entry.doc,
         selection: pruneSelection(entry.doc, entry.selection),
         past: past.slice(0, -1),
-        future: [...future, { label: entry.label, doc, selection, id: entry.id, stamp: nextHistoryStamp() }],
+        future: [...future, { label: entry.label, doc, selection, id: entry.id, stamp: nextHistoryStamp(entry.stamp) }],
       })
     },
 
@@ -274,11 +279,14 @@ export const useSceneStore = create<SceneState>((set, get) => {
       const { doc, past, future, selection, gestureBase } = get()
       const entry = future[future.length - 1]
       if (!doc || !entry || gestureBase) return
-      if (isAiEdit()) guardLocks(doc, entry.doc)
+      if (isAiEdit()) {
+        checkAiCalls()
+        guardLocks(doc, entry.doc)
+      }
       set({
         doc: entry.doc,
         selection: pruneSelection(entry.doc, entry.selection),
-        past: [...past, { label: entry.label, doc, selection, id: entry.id, stamp: nextHistoryStamp() }],
+        past: [...past, { label: entry.label, doc, selection, id: entry.id, stamp: nextHistoryStamp(entry.stamp) }],
         future: future.slice(0, -1),
       })
     },

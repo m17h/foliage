@@ -20,7 +20,10 @@ async function call(method: string, params: unknown): Promise<EngineRpcResponse>
 beforeEach(async () => {
   send.mockReset()
   vi.stubGlobal('window', { bridge: {
-    on: (_channel: string, listener: typeof dispatch) => { dispatch = listener; return () => undefined },
+    on: (channel: string, listener: (payload: never) => void) => {
+      if (channel === 'engine-rpc:request') dispatch = listener as typeof dispatch
+      return () => undefined
+    },
     send,
   } })
   let doc = createEmptyScene('Test')

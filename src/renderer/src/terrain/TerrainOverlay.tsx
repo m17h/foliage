@@ -436,9 +436,10 @@ function useTerrainKeys(enabled: boolean) {
         else state.patch(mode, { radius: stepRadius(state[mode].radius, up ? 1 : -1) })
         e.preventDefault()
         e.stopPropagation()
-      } else if (e.code === 'KeyE' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && mode === 'scatter') {
-        // The brush family's eraser key (rotate is not a brush tool).
-        state.patch('scatter', { erase: !state.scatter.erase })
+      } else if (e.code === 'KeyE' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        // The brush family's eraser key, and never Rotate while a brush is out (shortcut-table.ts);
+        // sculpt and paint have no eraser to toggle (Shift lowers or erases there).
+        if (mode === 'scatter') state.patch('scatter', { erase: !state.scatter.erase })
         e.preventDefault()
         e.stopPropagation()
       } else if (e.code === 'Escape' && !e.defaultPrevented) {

@@ -29,6 +29,7 @@ const PHRASINGS: [string, string | string[], ('2d' | '3d')?][] = [
   ['dungeon generator', 'world.tilemap-starts', '2d'],
   ['import a tileset', 'world.tileset', '2d'],
   ['make the map bigger', 'world.bigger', '2d'],
+  ['make the map bigger', 'world.bigger-3d', '3d'],
   // The owner's questions
   ['dead cells', 'character.from-3d'],
   ['how do I do that technique dead cells did', 'character.from-3d'],
@@ -51,7 +52,7 @@ const PHRASINGS: [string, string | string[], ('2d' | '3d')?][] = [
   ['boss health bar', 'play.hud'],
   ['rain', 'look.weather'],
   ['how do i make it rain', 'look.weather'],
-  ['make the map bigger', 'world.bigger'],
+  ['make the map bigger', ['world.bigger', 'world.bigger-3d']],
   ['why is it dark', 'look.dark'],
   // Characters
   ['add a player', 'character.playable'],
@@ -184,6 +185,15 @@ describe('how-to search', () => {
   it('finds nothing for questions without meaning, or about something Foliage does not have', () => {
     expect(searchHowTos(entries, 'how do I')).toEqual([])
     expect(searchHowTos(entries, 'spreadsheet taxes invoice')).toEqual([])
+  })
+
+  it('gives "Make the world bigger" its own card per kind of project, with a picture (B23)', () => {
+    const cards = entries.filter((e) => e.title === 'Make the world bigger')
+    expect(cards.map((e) => [e.id, e.modes])).toEqual([['world.bigger-3d', ['3d']], ['world.bigger', ['2d']]])
+    const [threeD, twoD] = cards as [typeof cards[number], typeof cards[number]]
+    expect(`${threeD.sentence} ${threeD.where}`).not.toMatch(/tile ?map|2D/i)
+    expect(threeD.preview).toEqual({ kind: 'terrain', start: 'island' })
+    expect(`${twoD.sentence} ${twoD.where}`).not.toMatch(/terrain|3D/i)
   })
 
   it('puts the answer for the open kind of scene first', () => {

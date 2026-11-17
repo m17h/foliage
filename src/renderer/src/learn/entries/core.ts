@@ -140,16 +140,18 @@ export const CORE_HOWTOS: HowTo[] = [
   },
 
   {
-    id: 'world.bigger',
+    // 3D only; in 2D the tile map's size is the world's size (tilemaps.ts, "world.bigger").
+    id: 'world.bigger-3d',
     group: 'world',
+    modes: ['3d'],
     title: 'Make the world bigger',
-    sentence: 'A terrain’s size is chosen when it is made (up to 4 km); a 2D level grows where you put ground and platforms, and its camera’s Level edges say how far the view may go.',
-    where: '3D: Add › Terrain… (Size). 2D: select the camera › its card › Level edges',
-    asks: ['make the map bigger', 'bigger world', 'more space', 'extend the level', 'make the level longer', 'map is too small', 'resize the terrain', 'world size'],
-    keywords: 'size extend bounds edges',
+    sentence: 'A terrain’s size is chosen when it is made, up to 4 km: make a larger one, or ask the AI to grow this one.',
+    where: 'Add › Terrain… › Size',
+    asks: ['make the map bigger', 'bigger world', 'more space', 'extend the level', 'map is too small', 'resize the terrain', 'bigger terrain', 'world size'],
+    keywords: 'size extend bounds terrain',
     make: { open: 'bigger' },
-    ask: 'Make the map bigger: extend the world and fill the new space so it feels like the rest.',
-    preview: { kind: 'drawn', id: 'bigger' },
+    ask: 'Make the world bigger: extend the terrain and fill the new space so it feels like the rest.',
+    preview: { kind: 'terrain', start: 'island' },
   },
 
   // --- Things to put in it

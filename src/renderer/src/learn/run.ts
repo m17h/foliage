@@ -151,16 +151,8 @@ registerOpener('material', () => {
   void waitFor('[data-dock-region=inspector] [aria-label="Material"]').then((el) => el && pointAt('[data-dock-region=inspector] [aria-label="Material"]', 'Pick a material: the layered ones (Mossy stone, Wet cobbles…) are near the top.'))
 })
 
+/** "Make it" for a bigger 3D world ("world.bigger-3d"; 2D maps have "tilemap-size" in tilemap/learn.ts). */
 registerOpener('bigger', () => {
-  const doc = sceneStore.getState().doc
-  if (doc?.mode === '2d') {
-    const camera = withBehavior(['FollowCamera2D'])
-    if (camera) {
-      inspect([camera.id])
-      void waitFor('[role=group][aria-label="Level edges"]').then((el) => el && pointAt('[role=group][aria-label="Level edges"]', 'How far the view may go: widen these edges as the level grows.'))
-    } else toast('A 2D level is as big as the ground you place', { description: 'Add ground and platforms further out; a following camera’s Level edges say how far the view goes.', action: { label: 'Add a character and its camera', onClick: () => chooseAdd('playable-character') } })
-    return
-  }
   const terrain = entities().find((e) => e.components.terrain)
   if (terrain) {
     inspect([terrain.id])

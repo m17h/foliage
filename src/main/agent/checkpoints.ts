@@ -35,7 +35,7 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node
 import { promisify } from 'node:util'
 import { gunzip, gzip } from 'node:zlib'
 import { PROJECT_DATA_DIRS } from '../../shared/project'
-import type { AgentRestorePlan, AgentRestoreRequest } from '../../shared/agent'
+import type { AgentRestoreConflict, AgentRestorePlan, AgentRestoreRequest } from '../../shared/agent'
 
 const gzipAsync = promisify(gzip)
 const gunzipAsync = promisify(gunzip)
@@ -101,13 +101,34 @@ export interface CheckpointInfo {
   reused: boolean
 }
 
-export interface RestoreResult {
-  plan: AgentRestorePlan
-  /** The checkpoint taken just before restoring: restoring it brings the undone changes back. */
-  savedAs: string
-  /** Files that could not be written or removed (left as they were). */
-  failed: string[]
+export type RestoreResult =
+  /** The files changed since the preview (`request.seen`): nothing was written; `plan` is the new one. */
+  | { stale: true; plan: AgentRestorePlan }
+  | {
+      stale: false
+      plan: AgentRestorePlan
+      /** The checkpoint taken just before restoring: restoring it brings the undone changes back. */
+      savedAs: string
+      /** Files that could not be written or removed (left as they were). */
+      failed: string[]
+      /** Files put back or removed. */
+      restored: string[]
+    }
+
+/**
+ * Which of the files that changed are restored (`claude`), offered to the
+ * user (`conflicts`) or left alone and listed (`kept`). `existed`: the file
+ * was there at `from`. Without one, every changed file is restored.
+ */
+export type RestoreScope = (changed: string[], existed: (path: string) => boolean) => {
+  claude: string[]
+  conflicts: { path: string; reason: AgentRestoreConflict['reason'] }[]
+  kept: string[]
 }
+
+/** How a file is now, as the confirmation of a restore is bound to it (null: missing). */
+const seenOf = (state: FileEntry | 'other' | null): string | null =>
+  state === null ? null : state === 'other' ? 'other' : state.hash ?? ('~' + state.size + ':' + state.mtimeMs)
 
 /** A message for the user (plain language), as opposed to an unexpected failure. */
 export class CheckpointError extends Error {}
@@ -468,6 +489,15 @@ export class CheckpointStore {
     })
   }
 
+  /** The files that differ between two checkpoints, sorted by `scope` (whose they are). */
+  scopedChanges(from: string, to: string, scope: RestoreScope): Promise<ReturnType<RestoreScope>> {
+    return this.serial(async () => {
+      await this.load()
+      const start = this.manifestOf(from)
+      return scope(changedPaths(start.files, this.manifestOf(to).files), (path) => !!start.files[path])
+    })
+  }
+
   private manifestOf(id: string): Manifest {
     const manifest = this.manifests!.get(id)
     if (!manifest) throw new CheckpointError('This restore point is no longer kept (only the most recent ones are).')
@@ -477,11 +507,12 @@ export class CheckpointStore {
 
   /**
    * What restoring would do: the files that changed between `from` and `to`
-   * (`to` null: now) are put back as they are in `target`. `expected` is how
-   * those files should be now; any that differ were changed again since, and
-   * those later changes are lost too.
+   * (`to` null: now), as far as `scope` says they are to be restored, are
+   * put back as they are in `target`. `expected` is how those files should
+   * be now; any that differ were changed again since, and those later changes
+   * are lost too.
    */
-  private async planLocked(request: AgentRestoreRequest, now: Record<string, FileEntry> | null): Promise<{ plan: AgentRestorePlan; target: Manifest; now: Map<string, FileEntry | 'other' | null> }> {
+  private async planLocked(request: AgentRestoreRequest, now: Record<string, FileEntry> | null, scope?: RestoreScope): Promise<{ plan: AgentRestorePlan; target: Manifest; now: Map<string, FileEntry | 'other' | null> }> {
     await this.load()
     const target = this.manifestOf(request.target)
     const from = this.manifestOf(request.from)
@@ -498,41 +529,65 @@ export class CheckpointStore {
         return [p, c && c !== 'other' ? c : { size: -1, mtimeMs: -1, hash: null }] as const
       }))))
     }
-    const plan: AgentRestorePlan = { revert: [], recreate: [], remove: [], laterEdits: [], unavailable: [] }
-    for (const path of paths) {
+    const scoped = scope ? scope(paths, (path) => !!from.files[path]) : { claude: paths, conflicts: [], kept: [] }
+    const plan: AgentRestorePlan = { revert: [], recreate: [], remove: [], laterEdits: [], unavailable: [], conflicts: [], kept: scoped.kept, seen: {} }
+    /** What restoring `path` does: a change, 'same' (already as wanted) or 'unavailable'. */
+    const evaluate = async (path: string): Promise<{ change: 'same' | 'unavailable' | 'remove' | 'recreate' | 'revert'; later: boolean }> => {
       const state = now ? (now[path] ?? null) : await this.current(path)
       states.set(path, state)
+      plan.seen[path] = seenOf(state)
       const want = target.files[path]
-      if (state !== 'other' && sameEntry(state, want)) continue
-      if (state === 'other' || (want && !want.hash)) { plan.unavailable.push(path); continue }
-      if (!want) plan.remove.push(path)
-      else if (!state) plan.recreate.push(path)
-      else plan.revert.push(path)
-      if (expected && !sameEntry(state, expected.files[path])) plan.laterEdits.push(path)
+      const later = !!expected && (state === 'other' || !sameEntry(state, expected.files[path]))
+      if (state !== 'other' && sameEntry(state, want)) return { change: 'same', later }
+      if (state === 'other' || (want && !want.hash)) return { change: 'unavailable', later }
+      return { change: !want ? 'remove' : !state ? 'recreate' : 'revert', later }
+    }
+    for (const path of scoped.claude) {
+      const { change, later } = await evaluate(path)
+      if (change === 'same') continue
+      if (change === 'unavailable') { plan.unavailable.push(path); continue }
+      plan[change].push(path)
+      if (later) plan.laterEdits.push(path)
+    }
+    for (const { path, reason } of scoped.conflicts) {
+      const { change, later } = await evaluate(path)
+      plan.conflicts.push({ path, reason, change: change === 'same' || change === 'unavailable' ? null : change, later })
     }
     return { plan, target, now: states }
   }
 
-  plan(request: AgentRestoreRequest): Promise<AgentRestorePlan> {
-    return this.serial(async () => (await this.planLocked(request, null)).plan)
+  plan(request: AgentRestoreRequest, scope?: RestoreScope): Promise<AgentRestorePlan> {
+    return this.serial(async () => (await this.planLocked(request, null, scope)).plan)
   }
 
   /**
-   * Restores (see `plan`) after saving the project as it is now, so the
-   * restore can be undone the same way (`savedAs`).
+   * Restores (see `plan`; with the conflicts in `request.include`) after
+   * saving the project as it is now, so the restore can be undone the same
+   * way (`savedAs`). With `request.seen` (the preview the user confirmed),
+   * nothing is written when any file it covers differs now: the new plan
+   * comes back instead (`stale`).
    */
-  restore(request: AgentRestoreRequest): Promise<RestoreResult> {
+  restore(request: AgentRestoreRequest, scope?: RestoreScope): Promise<RestoreResult> {
     return this.serial(async () => {
       await this.load()
       const pinned = new Set([request.target, request.from, request.to, request.expected].filter((id): id is string => !!id))
       for (const id of pinned) this.manifestOf(id)
       const saved = await this.createLocked('before-undo', pinned)
       const savedFiles = this.manifests!.get(saved.id)!.files
-      const { plan, target } = await this.planLocked(request, savedFiles)
+      const { plan, target } = await this.planLocked(request, savedFiles, scope)
+      if (request.seen) {
+        const seen = request.seen
+        const covered = new Set([...Object.keys(plan.seen), ...Object.keys(seen)])
+        for (const path of covered) if (plan.seen[path] !== seen[path]) return { stale: true, plan }
+      }
+      const include = new Set(request.include ?? [])
+      const chosen = plan.conflicts.filter((c) => c.change && include.has(c.path))
+      const remove = [...plan.remove, ...chosen.filter((c) => c.change === 'remove').map((c) => c.path)]
+      const write = [...plan.revert, ...plan.recreate, ...chosen.filter((c) => c.change === 'revert' || c.change === 'recreate').map((c) => c.path)]
       const failed: string[] = []
       const touchedDirs = new Set<string>()
       // Removals first: on a case-insensitive disk a file put back under another case must not be removed after.
-      for (const path of plan.remove) {
+      for (const path of remove) {
         const absolute = await this.safeTarget(path)
         if (!absolute) { failed.push(path); continue }
         try {
@@ -544,7 +599,7 @@ export class CheckpointStore {
           touchedDirs.add(dirname(absolute))
         } catch { failed.push(path) }
       }
-      for (const path of [...plan.revert, ...plan.recreate]) {
+      for (const path of write) {
         const absolute = await this.safeTarget(path)
         const hash = target.files[path]?.hash
         if (!absolute || !hash) { failed.push(path); continue }
@@ -561,7 +616,8 @@ export class CheckpointStore {
           dir = dirname(dir)
         }
       }
-      return { plan, savedAs: saved.id, failed }
+      const failedSet = new Set(failed)
+      return { stale: false, plan, savedAs: saved.id, failed, restored: [...remove, ...write].filter((p) => !failedSet.has(p)).sort() }
     })
   }
 }

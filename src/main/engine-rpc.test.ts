@@ -89,3 +89,48 @@ describe('main Engine RPC lifecycle', () => {
     await rejected
   })
 })
+
+describe('B10: calls from a turn that ends or times out are cancelled in the editor', () => {
+  const cancels = () => mocks.emit.mock.calls.filter((c) => c[0] === 'engine-rpc:cancel').map((c) => c[1])
+  it('a timeout cancels the call in the editor and says the outcome is unknown', async () => {
+    const pending = invokeEngine('scene.createEntity', { preset: 'box' }, { timeoutMs: 20 })
+    const id = request().id
+    const rejected = expect(pending).rejects.toThrow(/in time.*outcome is unknown.*describe_scene/)
+    await vi.advanceTimersByTimeAsync(20)
+    await rejected
+    expect(cancels()).toEqual([{ id }])
+  })
+  it('stopping the turn cancels its calls; a late answer is ignored', async () => {
+    const stop = new AbortController()
+    const pending = invokeEngine('scene.createEntity', { preset: 'box' }, { turn: 't1', signal: stop.signal })
+    const sent = request()
+    expect(sent.op).toEqual({ id: expect.any(String), turn: 't1' })
+    const rejected = expect(pending).rejects.toThrow('stopped')
+    stop.abort()
+    await rejected
+    expect(cancels()).toEqual([{ id: sent.id }])
+    respond({ id: sent.id, ok: true, result: 'too late' })
+    expect(vi.getTimerCount()).toBe(0)
+    // An already stopped turn sends nothing.
+    mocks.emit.mockClear()
+    await expect(invokeEngine('scene.describe', {}, { turn: 't1', signal: stop.signal })).rejects.toThrow('stopped')
+    expect(mocks.emit).not.toHaveBeenCalled()
+  })
+  it('gives every call of a turn its own operation id, and none to calls outside a turn', async () => {
+    invokeEngine('scene.describe', {}, { turn: 't1' }).catch(() => undefined)
+    const a = request().op
+    invokeEngine('scene.describe', {}, { turn: 't1' }).catch(() => undefined)
+    const b = request().op
+    invokeEngine('scene.describe', {}).catch(() => undefined)
+    expect(a?.id).not.toBe(b?.id)
+    expect(request().op).toBeUndefined()
+  })
+  it('a call answered in time no longer listens to the turn', async () => {
+    const stop = new AbortController()
+    const pending = invokeEngine('scene.describe', {}, { turn: 't1', signal: stop.signal })
+    respond({ id: request().id, ok: true, result: 'done' })
+    await expect(pending).resolves.toBe('done')
+    stop.abort()
+    expect(cancels()).toEqual([])
+  })
+})

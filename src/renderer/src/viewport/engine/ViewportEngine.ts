@@ -16,7 +16,9 @@
  *
  * Flat 2D view (the scene's view mode is `2d`): no orbit and no fly.
  *   LMB click / drag         select / marquee, as in 3D
- *   LMB drag on an object    move it (and the rest of the selection) in the plane
+ *   LMB drag on an object    move it (and the rest of the selection) in the plane;
+ *                            not tile maps and terrains (the ground): a drag on them
+ *                            box-selects, their gizmo moves them (flat-press.ts)
  *   Alt+LMB drag             marquee select, also when starting on an object
  *   LMB drag on gizmo        2D move / rotate / scale
  *     while moving: snapping to the grid and to other objects' edges and centers
@@ -83,6 +85,7 @@ import { OrientationGizmo, type AxisDirection } from './orientationGizmo'
 import { OutlinePass, type ScissorRect } from './outline'
 import { Overlay, type ScreenGuide } from './overlay'
 import { Picker } from './picking'
+import { flatPressKind } from './flat-press'
 import { SceneSync } from './sceneSync'
 import { layerSceneInfo } from '@shared/layers2d/ops'
 import { registerLayersView, viewRendered } from '@/layers2d/bridge'
@@ -1447,22 +1450,27 @@ export class ViewportEngine implements ViewportHandle {
 
     if (this.flat) {
       if (e.button === 0) {
-        if (this.spaceDown) kind = 'pan'
-        // Alt: box-select even when the press lands on an object (big backgrounds would always be dragged).
-        else if (e.altKey) kind = 'pending'
-        // The tile painter paints terrains on the selected tilemap.
-        else if (this.tilePainter.down(this.picker.ray(x, y), e)) kind = 'tiles'
-        // The place brush paints 2D kit items and other objects on the plane.
-        else if (this.world.brushDown(this.picker.ray(x, y), e)) kind = 'world'
-        else {
-          this.placeGizmo()
-          const handle = this.pickGizmo(x, y)
-          if (handle && this.startGizmoDrag(handle.id, handle.point, x, y)) kind = 'gizmo'
-          else {
-            hitId = this.pickEntity(x, y)?.id ?? null
-            kind = hitId ? 'pending-body' : 'pending'
-          }
-        }
+        // Space pans, Alt box-selects, then the tile painter, the place brush, the gizmo; a press on an
+        // object's body moves it, except tile maps and terrains (the ground): those select or box-select (flat-press.ts).
+        const press = flatPressKind({
+          space: this.spaceDown,
+          alt: e.altKey,
+          tilePainter: () => this.tilePainter.down(this.picker.ray(x, y), e),
+          placeBrush: () => this.world.brushDown(this.picker.ray(x, y), e),
+          gizmo: () => {
+            this.placeGizmo()
+            const handle = this.pickGizmo(x, y)
+            return !!handle && this.startGizmoDrag(handle.id, handle.point, x, y)
+          },
+          pick: () => {
+            const id = this.pickEntity(x, y)?.id
+            const doc = sceneStore.getState().doc
+            if (!id) return null
+            return (doc && findEntity(doc, id)) || { id, components: {} }
+          },
+        })
+        kind = press.kind
+        hitId = press.hitId
       } else if (e.button === 1 || e.button === 2) {
         kind = 'pan'
         if (e.button === 1) e.preventDefault()
@@ -2755,6 +2763,18 @@ export class ViewportEngine implements ViewportHandle {
       } else if (distance) pose.distance = Math.max(0.1, distance)
       this.controller.setPose(pose, false)
     }
+    this.requestRender()
+  }
+
+  saveCamera(): unknown {
+    return { pose: this.controller.getPose(), autoFit: this.autoFit }
+  }
+
+  restoreCamera(saved: unknown): void {
+    const s = saved as { pose?: CameraPose; autoFit?: boolean } | null
+    if (!s?.pose) return
+    this.controller.setPose(s.pose, false)
+    this.autoFit = !!s.autoFit
     this.requestRender()
   }
 

@@ -2,12 +2,14 @@
  * Main-process client for Engine RPC (see `@shared/engine-rpc`). Sends a
  * request to the live editor in the renderer and resolves with its reply.
  */
-import type {
-  EngineRpcMethod,
-  EngineRpcParams,
-  EngineRpcResponse,
-  EngineRpcResult,
-  MainEngineRpcMethod,
+import { randomUUID } from 'node:crypto'
+import {
+  ENGINE_TIMEOUT_HINT,
+  type EngineRpcMethod,
+  type EngineRpcParams,
+  type EngineRpcResponse,
+  type EngineRpcResult,
+  type MainEngineRpcMethod,
 } from '@shared/engine-rpc'
 import type { WebContents } from 'electron'
 import { emit, getMainWindow, listen } from './context'
@@ -63,14 +65,30 @@ export function registerEngineRpc(): void {
   })
 }
 
+export interface EngineCallOptions {
+  timeoutMs?: number
+  /** The agent turn making the call: the request carries an operation identity the editor checks before applying it. */
+  turn?: string
+  /** The action's id within the turn (the operation id; ledger and editor stamps use it). Default: a new one. */
+  action?: string
+  /** Stopping the turn: the editor is told to drop the call if it has not applied it yet. */
+  signal?: AbortSignal
+}
+
+/** Tells the editor main no longer waits for request `id` (it refuses the call if it has not changed anything yet). */
+function cancelInEditor(id: number): void {
+  try { emit('engine-rpc:cancel', { id }) } catch { /* the window is gone: nothing will apply it */ }
+}
+
 /**
  * Calls a method on the live editor. Rejects with a descriptive error when
- * the editor is unavailable, the call fails, or it times out.
+ * the editor is unavailable, the call fails, or it times out. A timeout or a
+ * stopped turn also cancels the call in the editor, so it cannot land later.
  */
 export function invokeEngine<M extends EngineRpcMethod>(
   method: M,
   params: EngineRpcParams<M>,
-  options: { timeoutMs?: number } = {},
+  options: EngineCallOptions = {},
 ): Promise<EngineRpcResult<M>> {
   const local = localHandlers.get(method)
   if (local) return (local as unknown as (params: EngineRpcParams<M>) => Promise<EngineRpcResult<M>>)(params)
@@ -100,25 +118,45 @@ export function invokeEngine<M extends EngineRpcMethod>(
       reject(new Error('Engine request ids exhausted. Restart the editor.'))
       return
     }
+    const { signal } = options
+    if (signal?.aborted) {
+      reject(new Error('The turn was stopped.'))
+      return
+    }
     const id = nextId++
+    const onAbort = () => {
+      if (!pending.delete(id)) return
+      clearTimeout(timer)
+      cancelInEditor(id)
+      reject(new Error('The turn was stopped.'))
+    }
+    const settle = <A extends unknown[]>(fn: (...args: A) => void) => (...args: A) => {
+      signal?.removeEventListener('abort', onAbort)
+      fn(...args)
+    }
     const timer = setTimeout(() => {
-      pending.delete(id)
-      reject(new Error(`Editor did not respond to "${method}" in time.`))
+      if (!pending.delete(id)) return
+      signal?.removeEventListener('abort', onAbort)
+      cancelInEditor(id)
+      reject(new Error(`The editor did not answer "${method}" in time. ${ENGINE_TIMEOUT_HINT}`))
     }, Number.isFinite(options.timeoutMs) ? Math.max(1, Math.min(options.timeoutMs!, 120_000)) : DEFAULT_TIMEOUTS[method] ?? 15_000)
 
     pending.set(id, {
-      resolve: resolve as (value: unknown) => void,
-      reject,
+      resolve: settle(resolve as (value: unknown) => void),
+      reject: settle(reject),
       timer,
       contents,
     })
+    signal?.addEventListener('abort', onAbort, { once: true })
 
     try {
-      if (emit('engine-rpc:request', { id, method, params })) return
+      const op = options.turn ? { id: options.action ?? randomUUID(), turn: options.turn } : undefined
+      if (emit('engine-rpc:request', { id, method, params, ...(op ? { op } : {}) })) return
       throw new Error('The editor window is not available.')
     } catch (err) {
       pending.delete(id)
       clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
       reject(err)
     }
   })

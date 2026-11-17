@@ -1,13 +1,16 @@
 import { join } from 'node:path'
 import { app, shell } from 'electron'
-import type { AgentEvent, AgentProviderStatus, AgentRestoreRequest, AgentUsage } from '../../shared/agent'
+import type { AgentEvent, AgentProviderStatus, AgentReplyReport, AgentRestoreRequest, AgentUsage } from '../../shared/agent'
 import type { Result } from '../../shared/project'
 import { emit, handle } from '../context'
 import { invokeEngine } from '../engine-rpc'
 import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
 import { agentConnections } from '../connections'
 import { ClaudeProvider } from './claude'
-import { CheckpointError, CheckpointManager } from './checkpoints'
+import { CheckpointError, CheckpointManager, type RestoreScope } from './checkpoints'
+import { replyLedger } from './reply-ledger'
+import { pruneRefused } from './scene-lock-guard'
+import { editorWriteSeq, pathKey } from '../project/editor-writes'
 
 /** Local listeners of agent events (the development live benchmark); the chat panel gets them over IPC. */
 const listeners = new Set<(event: AgentEvent) => void>()
@@ -28,10 +31,39 @@ let restoring: Promise<unknown> = Promise.resolve()
 
 const checkpointFailure = (error: unknown): { ok: false; error: string } => ({ ok: false, error: error instanceof CheckpointError
   ? error.message : `Couldn't read the restore point: ${error instanceof Error ? error.message : String(error)}` })
+const paths = (v: unknown, max = 20_000): v is string[] => Array.isArray(v) && v.length <= max && v.every((p) => typeof p === 'string' && p.length < 2000)
 const isRestoreRequest = (r: unknown): r is AgentRestoreRequest => {
   const o = r as Partial<Record<keyof AgentRestoreRequest, unknown>> | null
   const id = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length < 100
-  return !!o && id(o.target) && id(o.from) && (o.to === null || id(o.to)) && (o.expected === null || id(o.expected))
+  const seen = o?.seen
+  return !!o && id(o.target) && id(o.from) && (o.to === null || id(o.to)) && (o.expected === null || id(o.expected)) &&
+    (o.reply === undefined || o.reply === null || id(o.reply)) && (o.include === undefined || paths(o.include)) &&
+    (o.redo === undefined || typeof o.redo === 'boolean') &&
+    (seen === undefined || seen === null || (typeof seen === 'object' && Object.values(seen).every((v) => v === null || typeof v === 'string')))
+}
+const replyReport = (r: unknown): AgentReplyReport | null => {
+  const o = r as Partial<Record<keyof AgentReplyReport, unknown>> | null
+  if (!o || typeof o.turnId !== 'string' || o.turnId.length >= 100 || !(o.ai === null || paths(o.ai)) || !paths(o.user)) return null
+  const actions: Record<string, string[]> = {}
+  if (o.actions && typeof o.actions === 'object') {
+    for (const [id, files] of Object.entries(o.actions as Record<string, unknown>).slice(0, 5000)) if (id.length < 200 && paths(files)) actions[id] = files
+  }
+  return { turnId: o.turnId, ai: o.ai, user: o.user, actions }
+}
+/**
+ * Which files a restore covers: those Claude changed in the reply (reply-ledger.ts), others
+ * offered as conflicts; bringing an undone reply back covers exactly what the undo put back.
+ * No reply: every changed file (development tools only).
+ */
+function scopeOf(request: AgentRestoreRequest): RestoreScope | undefined {
+  const reply = request.reply
+  if (!reply) return undefined
+  const undone = request.redo ? replyLedger.undone(reply) : null
+  if (undone) {
+    const keys = new Set(undone.map(pathKey))
+    return (changed) => ({ claude: changed.filter((p) => keys.has(pathKey(p))), conflicts: [], kept: [] })
+  }
+  return (changed, existed) => replyLedger.scope(reply, changed, existed)
 }
 async function withCheckpoints<T>(run: (store: ReturnType<CheckpointManager['for']>) => Promise<T>): Promise<Result<T>> {
   const project = getCurrentProject()
@@ -42,8 +74,15 @@ async function withCheckpoints<T>(run: (store: ReturnType<CheckpointManager['for
 export function registerAgentIpc(): void {
   if (registered) return
   registered = true
-  onCurrentProjectChanged(() => { projectReset = projectReset.then(() => claude.shutdown()).catch(() => undefined) })
-  handle('agent:getStatus', async () => [await claude.status(), codex])
+  // Each reply's actions are kept next to the project's restore points (they outlive a restart).
+  replyLedger.configure((projectDir) => join(checkpoints().for(projectDir).dir, 'replies'))
+  onCurrentProjectChanged(() => {
+    projectReset = projectReset.then(() => claude.shutdown()).catch(() => undefined)
+    // Old refused versions of scenes go (the newest few and the last week's stay).
+    const project = getCurrentProject()
+    if (project) void pruneRefused(project.path).catch(() => undefined)
+  })
+  handle('agent:getStatus', async (refresh) => [await claude.status(refresh === true), codex])
   handle('agent:send', async (request) => {
     try {
       await projectReset
@@ -56,15 +95,53 @@ export function registerAgentIpc(): void {
   handle('agent:disposeThread', async (id) => { await claude.disposeThread(id).catch(() => undefined) })
   // "Undo Claude's changes": the renderer saves a checkpoint after each reply (once its own edits are written),
   // asks what a restore would change, then restores. Never while Claude works: files would change under it.
-  handle('agent:saveCheckpoint', (since) => withCheckpoints(async (store) => {
-    const saved = await store.create('after-reply')
-    return { id: saved.id, changed: typeof since === 'string' && (await store.has(since)) ? (await store.changes(since, saved.id)).length : 0 }
-  }))
-  handle('agent:planRestore', (request) => isRestoreRequest(request) ? withCheckpoints((store) => store.plan(request)) : { ok: false, error: 'Invalid restore request.' })
+  // With the reply's report (what the editor changed for Claude, and for the user by hand), `changed` counts Claude's files.
+  handle('agent:saveCheckpoint', async (since, rawReport) => {
+    const report = replyReport(rawReport)
+    try {
+      return await withCheckpoints(async (store) => {
+        const seq = editorWriteSeq()
+        const saved = await store.create('after-reply')
+        if (report) replyLedger.finish(report.turnId, seq, report.ai ? { ai: report.ai, user: report.user, actions: report.actions } : null)
+        let changed = 0
+        if (typeof since === 'string' && (await store.has(since))) {
+          if (report) {
+            const scope = await store.scopedChanges(since, saved.id, (paths, existed) => replyLedger.scope(report.turnId, paths, existed))
+            changed = scope.claude.length + scope.conflicts.length
+          } else changed = (await store.changes(since, saved.id)).length
+        }
+        return { id: saved.id, changed }
+      })
+    } finally {
+      // Other conversations may start now (claude.ts holds them while the reply finishes).
+      if (report) claude.replyFinished(report.turnId)
+    }
+  })
+  handle('agent:replyFinished', (turnId) => { if (typeof turnId === 'string') claude.replyFinished(turnId) })
+  handle('agent:replyActions', async (replyId) => {
+    const project = getCurrentProject()
+    if (!project) return { ok: false, error: 'Open a project first.' }
+    if (typeof replyId !== 'string') return { ok: false, error: 'Invalid reply.' }
+    await replyLedger.load(project.path, replyId)
+    return { ok: true, value: replyLedger.actions(replyId) }
+  })
+  handle('agent:planRestore', async (request) => {
+    if (!isRestoreRequest(request)) return { ok: false, error: 'Invalid restore request.' }
+    const project = getCurrentProject()
+    if (project && request.reply) await replyLedger.load(project.path, request.reply)
+    return withCheckpoints((store) => store.plan(request, scopeOf(request)))
+  })
   handle('agent:restore', async (request) => {
     if (!isRestoreRequest(request)) return { ok: false, error: 'Invalid restore request.' }
     if (claude.busy()) return { ok: false, error: 'Claude is still working. Wait for it to finish, or press Stop, then try again.' }
-    const result = withCheckpoints((store) => store.restore(request))
+    const project = getCurrentProject()
+    if (project && request.reply) await replyLedger.load(project.path, request.reply)
+    const result = withCheckpoints(async (store) => {
+      const outcome = await store.restore(request, scopeOf(request))
+      // What "Bring them back" restores: exactly what this undo put back.
+      if (!outcome.stale && request.reply) replyLedger.setUndone(request.reply, request.redo ? null : outcome.restored)
+      return outcome
+    })
     restoring = result
     return result
   })

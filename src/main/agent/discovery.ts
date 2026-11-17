@@ -78,8 +78,15 @@ export class ClaudeDiscovery {
     if (this.cached) this.cached.value = { ...this.cached.value, models: this.models }
   }
   invalidate(): void { this.cached = undefined }
-  async status(): Promise<AgentProviderStatus> {
-    if (this.cached && Date.now() - this.cached.at < 15_000) return this.cached.value
+  /**
+   * The installation and sign-in state. A good answer is kept for the whole app
+   * session (checking starts two Claude Code processes): it is checked again
+   * after a turn fails (`invalidate`), when the last check found a problem, or
+   * when the user asks (`refresh`).
+   */
+  async status(refresh = false): Promise<AgentProviderStatus> {
+    if (refresh && !this.pending) this.cached = undefined
+    if (this.cached) return this.cached.value
     if (this.pending) return this.pending
     this.pending = this.inspect().catch((): AgentProviderStatus => ({
       ...this.base(), problem: 'Unable to check Claude Code. Open a terminal and run `claude --version`.',

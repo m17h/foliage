@@ -2,28 +2,38 @@
  * The project file check (`file-check-hook.ts`) for files a shell command
  * changed: a Node script that rewrites a scene, a `sed` over materials, a
  * background job. Write/Edit name their file; a command does not, so the
- * files the editor reads are listed (size and modification time only, no
- * reading or hashing) before the command and again after it, and every one
+ * project's files are listed (size and modification time only, no reading or
+ * hashing) before the command and again after it. Every file the editor reads
  * that is new or different is checked the same way, the answer going back
- * into the agent's tool result.
+ * into the agent's tool result; every changed file is reported as the
+ * command's (`changed`, for "Undo Claude's changes"), except the ones that
+ * hold exactly what the editor saved meanwhile.
  *
  * Background commands finish later: their output tools (BashOutput) compare
  * with the list taken after the previous command, so their changes are
  * checked too.
  *
  * Locks: scenes holding things the user locked are also kept in memory
- * before a command (`MAX_KEPT_BYTES` in all). One the command changed so
- * that it would modify, move, reparent or delete something locked is put
- * back exactly as it was, and Claude is told why (scene-lock-guard.ts).
+ * before a command (`MAX_KEPT_BYTES` in all). In one the command changed so
+ * that it would modify, move, reparent or delete something locked, the
+ * locked things are put back and the rest of the file stays as it is now
+ * (scene-lock-guard.ts `guardLockedScene`), and Claude is told why. A scene
+ * moved away whole (`mv a.scene.json b.scene.json`) comes back, and the new
+ * copy, identical to it, goes.
  * Meanwhile the editor is not told of scene changes (project/file-event-hold.ts),
  * so it never shows a refused one.
+ *
+ * Whatever could not be checked (a scene that could not be read, the list
+ * failing, scenes past the memory limit) is said to Claude and to the user
+ * (`notice`): it is never taken for "nothing locked was touched".
  */
-import { lstat, readdir, readFile } from 'node:fs/promises'
+import { lstat, readdir, readFile, rm } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { checkProjectFile, projectFileKind } from '../../shared/file-check'
 import { PROJECT_DATA_DIRS } from '../../shared/project'
 import { holdFileEvents } from '../project/file-event-hold'
-import { isScenePath, lockedScene, putBack, sceneRefusal, sceneTextProblems } from './scene-lock-guard'
+import { editorWriteSeq, lastEditorWrite, sha256Hex } from '../project/editor-writes'
+import { guardLockedScene, isScenePath, lockedScene } from './scene-lock-guard'
 
 /** Tools that run commands (their own call, or one started earlier in the background). */
 export const SHELL_TOOLS = /^(?:Bash|PowerShell|BashOutput)$/
@@ -33,16 +43,17 @@ export const SHELL_START_TOOLS = /^(?:Bash|PowerShell)$/
 const SKIP_DIRS = new Set(['node_modules', '.git', '.hg', '.svn', '.idea', '.vscode', '.vs', 'target', 'build', 'dist', 'out', 'bin', 'obj', '__pycache__', '.venv', '.cache', ...PROJECT_DATA_DIRS])
 const MAX_ENTRIES = 50_000
 const MAX_DEPTH = 24
+const TEMP_FILE = /\.[0-9a-f]{16}\.tmp$/i
 /** Problems reported in one tool result (the rest are counted). */
 const MAX_REPORTED = 6
-/** Scene text read before a command to find the ones holding locks (scenes are small; past this the rest go unprotected, and a log says so). */
+/** Scene text read before a command to find the ones holding locks (scenes are small; past this the rest can't be protected, and Claude and the user are told). */
 export const MAX_KEPT_BYTES = 50 * 1024 * 1024
 
 type Stamps = Map<string, string>
 const lower = (name: string) => (process.platform === 'win32' || process.platform === 'darwin' ? name.toLowerCase() : name)
 
-/** Size and modification time of every project file the editor reads (by kind), by project path. */
-export async function listCheckable(root: string): Promise<Stamps> {
+/** Size and modification time of every project file (by project path); `checkable`: only the ones the editor reads (by kind). */
+export async function listCheckable(root: string, checkable = true): Promise<Stamps> {
   const out: Stamps = new Map()
   let visited = 0
   const walk = async (dir: string, depth: number): Promise<void> => {
@@ -56,7 +67,7 @@ export async function listCheckable(root: string): Promise<Stamps> {
         if (!SKIP_DIRS.has(lower(entry.name))) await walk(full, depth + 1)
       } else if (entry.isFile()) {
         const path = relative(root, full).split(sep).join('/')
-        if (!projectFileKind(path)) continue
+        if (checkable ? !projectFileKind(path) : TEMP_FILE.test(entry.name)) continue
         try {
           const s = await lstat(full)
           out.set(path, `${s.size}:${s.mtimeMs}`)
@@ -73,7 +84,7 @@ export async function checkChangedFiles(root: string, before: Stamps, after: Sta
   const problems: string[] = []
   let more = 0
   for (const [path, stamp] of after) {
-    if (before.get(path) === stamp) continue
+    if (before.get(path) === stamp || !projectFileKind(path)) continue
     let text: string
     try { text = await readFile(join(root, path), 'utf8') } catch { continue }
     const problem = checkProjectFile(path, text)
@@ -87,97 +98,164 @@ export async function checkChangedFiles(root: string, before: Stamps, after: Sta
 }
 
 interface Snapshot {
+  /** Every project file (outside dependency, build and engine folders). */
   stamps: Stamps
   /** Scenes holding locks: their exact bytes, by project path. */
   locked: Map<string, Buffer>
+  /** Scenes whose locks could not be found out (unreadable, or past the memory limit). */
+  unchecked: string[]
+  /** The editor-write number when the list was taken (editor-writes.ts). */
+  since: number
 }
 
 /** The list, and the scenes in it that hold locks. */
 export async function takeSnapshot(root: string, maxKept = MAX_KEPT_BYTES): Promise<Snapshot> {
-  const stamps = await listCheckable(root)
+  const since = editorWriteSeq()
+  const stamps = await listCheckable(root, false)
   const locked = new Map<string, Buffer>()
+  const unchecked: string[] = []
   let read = 0
   for (const path of stamps.keys()) {
     if (!isScenePath(path)) continue
+    if (read > maxKept) { unchecked.push(path); continue }
     let bytes: Buffer
-    try { bytes = await readFile(join(root, path)) } catch { continue }
-    read += bytes.byteLength
-    if (read > maxKept) {
-      console.warn(`Scene locks: the project's scenes are over ${Math.round(maxKept / 1024 / 1024)} MB together; scenes past that are not protected from shell commands this time.`)
-      break
-    }
-    if (lockedScene(bytes.toString('utf8'))) locked.set(path, bytes)
-  }
-  return { stamps, locked }
-}
-
-/** Puts back scenes holding locks that a command changed against them; the messages for Claude. */
-async function guardLocks(root: string, before: Snapshot, now: Snapshot): Promise<string[]> {
-  const messages: string[] = []
-  for (const [path, bytes] of before.locked) {
-    if (before.stamps.get(path) === now.stamps.get(path)) continue
-    let current: Buffer | null
-    try { current = await readFile(join(root, path)) } catch { current = null }
-    if (current?.equals(bytes)) continue
-    const problems = sceneTextProblems(bytes.toString('utf8'), current?.toString('utf8') ?? null)
-    if (!problems.length) {
-      // Changed without touching what is locked: the new version is the one to keep.
-      if (current && lockedScene(current.toString('utf8'))) now.locked.set(path, current)
-      else now.locked.delete(path)
+    try { bytes = await readFile(join(root, path)) } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') unchecked.push(path)
       continue
     }
+    read += bytes.byteLength
+    if (read > maxKept) { unchecked.push(path); continue }
+    if (lockedScene(bytes.toString('utf8'))) locked.set(path, bytes)
+  }
+  return { stamps, locked, unchecked, since }
+}
+
+const say = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+/** Puts back what a command changed in scenes holding locks; the messages for Claude, and what could not be done. */
+async function guardLocks(root: string, before: Snapshot, now: Snapshot): Promise<{ messages: string[]; failures: string[]; keptAside: string[] }> {
+  const messages: string[] = []
+  const failures: string[] = []
+  const keptAside: string[] = []
+  for (const [path, bytes] of before.locked) {
+    if (before.stamps.get(path) === now.stamps.get(path)) continue
     try {
-      await putBack(join(root, path), bytes)
-      const s = await lstat(join(root, path))
-      now.stamps.set(path, `${s.size}:${s.mtimeMs}`)
-      now.locked.set(path, bytes)
-      messages.push(sceneRefusal(path, problems, true))
+      const outcome = await guardLockedScene(root, path, bytes, before.since)
+      let current: Buffer | null = null
+      try { current = await readFile(join(root, path)) } catch { /* removed */ }
+      const s = current ? await lstat(join(root, path)) : null
+      if (s) now.stamps.set(path, `${s.size}:${s.mtimeMs}`)
+      else now.stamps.delete(path)
+      // The new version is the one to compare the next command with.
+      if (current && lockedScene(current.toString('utf8'))) now.locked.set(path, current)
+      else now.locked.delete(path)
+      if (!outcome) continue
+      messages.push(outcome.message)
+      if (outcome.keptAside) keptAside.push(outcome.keptAside)
+      // The scene was moved away whole and has come back: a new file identical to it is the moved copy.
+      if (before.stamps.has(path) && current && current.equals(bytes)) {
+        for (const [other, stamp] of now.stamps) {
+          if (before.stamps.has(other) || !isScenePath(other) || stamp.split(':')[0] !== String(bytes.byteLength)) continue
+          const copy = await readFile(join(root, other)).catch(() => null)
+          if (!copy?.equals(bytes)) continue
+          await rm(join(root, other), { force: true })
+          now.stamps.delete(other)
+          messages.push(`${other} was removed: it was a copy of ${path}, which the user locked things in and which is back in its place.`)
+        }
+      }
     } catch (error) {
-      messages.push(`${path}: this command changed things the user locked, and putting the file back failed (${error instanceof Error ? error.message : String(error)}). Tell the user.`)
+      failures.push(`${path} (${say(error)})`)
     }
   }
-  return messages
+  return { messages, failures, keptAside }
+}
+
+/** What a command did, for the agent's tool result and the user. */
+export interface ShellCheckResult {
+  /** For Claude (problems with changed files, locked things put back, what could not be checked). */
+  message: string | null
+  /** For the user: protection of their locks could not be checked or kept (shown in the chat). */
+  notice: string | null
+  /** Project files the command changed (created, modified or deleted), not counting the editor's own saves. */
+  changed: string[]
+  /** Where refused versions of scenes were kept (`.foliage/refused/...`), to tell the user. */
+  keptAside: string[]
 }
 
 /** One turn's shell calls: list before (PreToolUse), compare and check after (PostToolUse). */
 export class ShellFileCheck {
-  private readonly pending = new Map<string, Promise<Snapshot | null>>()
+  private readonly pending = new Map<string, Promise<Snapshot | Error>>()
   private readonly holds = new Map<string, () => void>()
-  private last: Promise<Snapshot | null> | null = null
-  constructor(private readonly root: string) {}
+  private last: Promise<Snapshot | Error> | null = null
+  constructor(private readonly root: string, private readonly maxKept = MAX_KEPT_BYTES) {}
 
   /** Before a command runs: resolves once the list is taken (the command must not start earlier). */
   async start(toolUseId: string): Promise<void> {
     // A call that never ran (denied) leaves its list behind; keep the map small.
     if (this.pending.size > 16) this.drop(this.pending.keys().next().value!)
-    const list = takeSnapshot(this.root).catch(() => null)
+    const list = takeSnapshot(this.root, this.maxKept).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
     this.pending.set(toolUseId, list)
     const snapshot = await list
     // Scenes change unseen by the editor until they are checked (a refused change never shows).
-    if (snapshot?.locked.size) {
+    if (!(snapshot instanceof Error) && (snapshot.locked.size || snapshot.unchecked.length)) {
       this.holds.get(toolUseId)?.()
       this.holds.set(toolUseId, holdFileEvents(isScenePath))
     }
   }
 
-  /** After a command (or a background command's output): problems with the files it changed. */
-  async finish(toolUseId: string): Promise<string | null> {
+  /** After a command (or a background command's output): what it changed, and problems with it. */
+  async finish(toolUseId: string): Promise<ShellCheckResult> {
     const started = this.pending.get(toolUseId)
     this.pending.delete(toolUseId)
     try {
       const before = await (started ?? this.last)
-      const after = takeSnapshot(this.root).catch(() => null)
+      const after = takeSnapshot(this.root, this.maxKept).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
       this.last = after
       const now = await after
-      if (!before || !now) return null
-      const refused = await guardLocks(this.root, before, now)
+      if (!before) return { message: null, notice: null, changed: [], keptAside: [] }
+      if (before instanceof Error || now instanceof Error) {
+        const why = say(before instanceof Error ? before : now)
+        return {
+          message: `The files this command changed could not be listed (${why}), so they were not checked, and things the user locked in scenes may have been changed. Tell the user, and check the scenes you touched.`,
+          notice: `Couldn't check what a command changed (${why}). Locked things in your scenes may have been changed: check them.`,
+          changed: [],
+          keptAside: [],
+        }
+      }
+      const { messages, failures, keptAside } = await guardLocks(this.root, before, now)
       const problems = await checkChangedFiles(this.root, before.stamps, now.stamps)
-      const all = [...refused, ...(problems ? [problems] : [])]
-      return all.length ? all.join('\n\n') : null
+      const unchecked = [...new Set(before.unchecked.filter((p) => before.stamps.get(p) !== now.stamps.get(p)))]
+      const notices: string[] = []
+      if (failures.length) {
+        messages.push(`Things the user locked could not be checked or put back in: ${failures.join(', ')}. Tell the user.`)
+        notices.push(`Couldn't keep your locked things safe in ${failures.join(', ')}. Check ${failures.length === 1 ? 'it' : 'them'}.`)
+      }
+      if (unchecked.length) {
+        messages.push(`This command changed ${unchecked.join(', ')}, whose locks could not be checked (unreadable before, or too many scenes to keep). Tell the user to check them.`)
+        notices.push(`Couldn't check your locks in ${unchecked.join(', ')} around a command that changed ${unchecked.length === 1 ? 'it' : 'them'}. Check ${unchecked.length === 1 ? 'it' : 'them'}.`)
+      }
+      const all = [...messages, ...(problems ? [problems] : [])]
+      return { message: all.length ? all.join('\n\n') : null, notice: notices.length ? notices.join(' ') : null, changed: await this.changedByCommand(before, now), keptAside }
     } finally {
       this.holds.get(toolUseId)?.()
       this.holds.delete(toolUseId)
     }
+  }
+
+  /** Files that differ between the lists, except ones holding exactly what the editor saved meanwhile. */
+  private async changedByCommand(before: Snapshot, now: Snapshot): Promise<string[]> {
+    const out: string[] = []
+    const paths = new Set([...before.stamps.keys(), ...now.stamps.keys()])
+    for (const path of paths) {
+      if (before.stamps.get(path) === now.stamps.get(path)) continue
+      const editor = lastEditorWrite(path, before.since)
+      if (editor) {
+        const bytes = await readFile(join(this.root, path)).catch(() => null)
+        if (editor.hash === (bytes ? sha256Hex(bytes) : null)) continue
+      }
+      out.push(path)
+    }
+    return out.sort()
   }
 
   /** Lets go of everything (the turn is over; calls that never ran leave theirs behind). */

@@ -19,7 +19,7 @@ export function editorTools(invoke: EngineInvoker) {
   return [
     tool(
       'editor_command',
-      'Run any editor command by id: the list people search with Find (Ctrl+K): menus, Add (add:<item>, add:<object file>), adding a part to the selection (component:<key>), world tools (align, repeat, group, hide, lock, drop to ground...), screens and panels, play pause/step, undo/redo, file.open {path} (opens Pixel Studio, the character editor, a board...). Acts on the selection (select_entities first). No id: what can run now (find: words). Dialogs answer with what to use instead.',
+      'Run any editor command by id: the list people search with Find (Ctrl+K): menus, Add (add:<item>, add:<object file>), adding a part to the selection (component:<key>), world tools (align, repeat, group, hide, lock, drop to ground...), screens and panels, play pause/step, undo/redo (your own last step only), file.open {path} (opens Pixel Studio, the character editor, a board...). Acts on the selection (select_entities first). No id: what can run now (find: words). Dialogs answer with what to use instead.',
       {
         id: z.string().min(1).max(600).optional(),
         args: z.record(z.string(), z.unknown()).optional().describe('For commands that list args'),

@@ -1,24 +1,27 @@
 /**
  * Under a reply that changed project files: "Undo Claude's changes". It first
- * says what will happen (and which later edits to the same files go too), then
- * puts the files back as they were before the reply. An undone reply offers
- * to bring Claude's changes back the same way. Not while Claude is working:
- * files would change under it.
+ * says what will happen, then puts the files Claude changed in that reply back
+ * as they were before it, whole. Files the user changed too are offered, not
+ * taken (conflicts); files only the user changed stay. The confirmation holds
+ * for the files as previewed: if any changed since, nothing is written and
+ * the new plan is shown to review again. An undone reply offers to bring
+ * Claude's changes back the same way. Not while Claude is working: files
+ * would change under it.
  */
 import { useState } from 'react'
-import { ChevronRight, Redo2, TriangleAlert, Undo2 } from 'lucide-react'
+import { ChevronRight, Redo2, RotateCw, TriangleAlert, Undo2 } from 'lucide-react'
 import type { AgentRestorePlan } from '@shared/agent'
-import { Button, Icon, Tooltip } from '@/components/ui'
+import { Button, Checkbox, Icon, Tooltip } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useAgentStore } from '@/store/agent'
 import type { ReplyEnd } from '@/store/agent'
-import { isEmptyPlan, restoreRows, restoreSummary } from './lib/restore'
+import { conflictReason, isEmptyPlan, restoreRows, restoreSummary, WHOLE_FILES_NOTE, withChosen } from './lib/restore'
 
 type Phase =
   | { step: 'idle' }
   | { step: 'checking' }
-  | { step: 'confirm'; plan: AgentRestorePlan }
-  | { step: 'restoring'; plan: AgentRestorePlan }
+  | { step: 'confirm'; plan: AgentRestorePlan; stale: boolean }
+  | { step: 'restoring'; plan: AgentRestorePlan; stale: boolean }
 
 function FileList({ paths, className }: { paths: string[]; className?: string }) {
   return (
@@ -33,12 +36,33 @@ function FileList({ paths, className }: { paths: string[]; className?: string })
 }
 
 export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd }) {
-  const busy = useAgentStore((s) => s.threads.some((t) => t.running))
+  const busy = useAgentStore((s) => s.threads.some((t) => t.running || t.finishing))
   const [phase, setPhase] = useState<Phase>({ step: 'idle' })
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
   const [failed, setFailed] = useState<string[]>([])
   const [showFiles, setShowFiles] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const mode = item.redo ? 'redo' : 'undo'
+
+  // Saving after the reply failed: no undo point yet; say why and offer to try again.
+  if (item.blocked && !item.redo) {
+    const retry = async () => {
+      setRetrying(true)
+      try { await useAgentStore.getState().finishReply(threadId, item.turnId) } finally { setRetrying(false) }
+    }
+    return (
+      <div role="alert" className="flex gap-2 rounded-md bg-warning-soft px-2.5 py-2 text-sm">
+        <Icon icon={TriangleAlert} size={14} className="mt-px shrink-0 text-warning" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <p className="text-fg">{item.blocked}</p>
+          <Button size="sm" icon={RotateCw} loading={retrying} onClick={() => void retry()} className="w-fit">
+            Try again
+          </Button>
+        </div>
+      </div>
+    )
+  }
 
   // Nothing to offer until the reply is known to have changed files (or that could not be found out).
   if (!item.redo && (item.changed === null || item.changed === 0)) return null
@@ -47,28 +71,43 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
     setError(null)
     setFailed([])
     setShowFiles(false)
+    setChosen(new Set())
     setPhase({ step: 'checking' })
     const result = await useAgentStore.getState().planReplyRestore(threadId, item.id)
-    if (result.ok) setPhase({ step: 'confirm', plan: result.value })
+    if (result.ok) setPhase({ step: 'confirm', plan: result.value, stale: false })
     else {
       setError(result.error)
       setPhase({ step: 'idle' })
     }
   }
   const apply = async (plan: AgentRestorePlan) => {
-    setPhase({ step: 'restoring', plan })
-    const result = await useAgentStore.getState().restoreReply(threadId, item.id)
+    setPhase({ step: 'restoring', plan, stale: false })
+    const include = plan.conflicts.filter((c) => c.change && chosen.has(c.path)).map((c) => c.path)
+    const result = await useAgentStore.getState().restoreReply(threadId, item.id, { plan, include })
+    if (result.ok && 'stale' in result.value) {
+      // The files moved on since the preview: nothing was written; review the new plan.
+      setPhase({ step: 'confirm', plan: result.value.stale, stale: true })
+      return
+    }
     setPhase({ step: 'idle' })
-    if (result.ok) setFailed(result.value.failed)
-    else setError(result.error)
+    if (!result.ok) setError(result.error)
+    else if ('failed' in result.value) setFailed(result.value.failed)
   }
 
   const waitHint = busy ? 'Wait for Claude to finish (or press Stop) first' : undefined
 
   if (phase.step === 'confirm' || phase.step === 'restoring') {
     const { plan } = phase
-    const empty = isEmptyPlan(plan)
-    const rows = restoreRows(plan, mode)
+    const effective = withChosen(plan, chosen)
+    const empty = isEmptyPlan(effective)
+    const offered = plan.conflicts.filter((c) => c.change)
+    const rows = restoreRows(effective, mode)
+    const toggle = (path: string, on: boolean) => {
+      const next = new Set(chosen)
+      if (on) next.add(path)
+      else next.delete(path)
+      setChosen(next)
+    }
     return (
       <section
         aria-label={mode === 'undo' ? 'Undo Claude’s changes' : 'Bring Claude’s changes back'}
@@ -80,7 +119,12 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
             {mode === 'undo' ? 'Undo Claude’s changes from this reply?' : 'Bring Claude’s changes back?'}
           </h3>
         </header>
-        {empty ? (
+        {phase.stale ? (
+          <p role="alert" className="mb-1.5 text-sm font-medium text-warning">
+            Changed since you looked — review again. Nothing was changed yet.
+          </p>
+        ) : null}
+        {empty && !offered.length ? (
           <p className="text-sm text-fg-muted">
             {mode === 'undo'
               ? 'Nothing to undo: the files Claude changed are already as they were before this reply.'
@@ -88,17 +132,24 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
           </p>
         ) : (
           <>
-            <p className="text-sm text-fg">{restoreSummary(plan, mode)}</p>
-            <button
-              type="button"
-              aria-expanded={showFiles}
-              onClick={() => setShowFiles(!showFiles)}
-              className="mt-1.5 inline-flex w-fit items-center gap-1 rounded-sm text-xs text-accent-hover transition-colors duration-100 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
-            >
-              <Icon icon={ChevronRight} size={12} className={cn('transition-transform duration-100', showFiles && 'rotate-90')} />
-              {showFiles ? 'Hide files' : `Show ${rows.length === 1 ? 'the file' : `the ${rows.length} files`}`}
-            </button>
-            {showFiles ? (
+            {empty ? (
+              <p className="text-sm text-fg-muted">None of the files only Claude changed need to go back. Choose below which others should.</p>
+            ) : (
+              <p className="text-sm text-fg">{restoreSummary(effective, mode)}</p>
+            )}
+            {mode === 'undo' && !empty ? <p className="mt-0.5 text-xs text-fg-muted">{WHOLE_FILES_NOTE}</p> : null}
+            {rows.length ? (
+              <button
+                type="button"
+                aria-expanded={showFiles}
+                onClick={() => setShowFiles(!showFiles)}
+                className="mt-1.5 inline-flex w-fit items-center gap-1 rounded-sm text-xs text-accent-hover transition-colors duration-100 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                <Icon icon={ChevronRight} size={12} className={cn('transition-transform duration-100', showFiles && 'rotate-90')} />
+                {showFiles ? 'Hide files' : `Show ${rows.length === 1 ? 'the file' : `the ${rows.length} files`}`}
+              </button>
+            ) : null}
+            {showFiles && rows.length ? (
               <ul className="selectable mt-1.5 flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-md border border-line px-2 py-1.5 text-xs">
                 {rows.map((row) => (
                   <li key={row.path} className="flex min-w-0 items-baseline gap-2">
@@ -112,17 +163,41 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
             ) : null}
           </>
         )}
-        {plan.laterEdits.length ? (
+        {offered.length ? (
+          <div role="group" aria-label="Files others changed too" className="mt-2.5 flex flex-col gap-1.5 rounded-md bg-warning-soft px-2.5 py-2 text-sm">
+            <p className="text-fg">
+              {offered.length === 1 ? 'This file was' : 'These files were'} not only changed by Claude. {mode === 'undo' ? 'Undo' : 'Change'} {offered.length === 1 ? 'it' : 'them'} too?
+            </p>
+            {offered.map((c) => (
+              <div key={c.path} className="flex min-w-0 flex-col gap-0.5">
+                <Checkbox
+                  checked={chosen.has(c.path)}
+                  disabled={phase.step === 'restoring'}
+                  onCheckedChange={(on) => toggle(c.path, on)}
+                  label={<span className="truncate font-mono text-xs" title={c.path}>{c.path}</span>}
+                />
+                <span className="pl-5 text-xs text-fg-muted">{conflictReason(c.reason, mode)}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {effective.laterEdits.length ? (
           <div role="note" className="mt-2.5 flex gap-2 rounded-md bg-warning-soft px-2.5 py-2 text-sm">
             <Icon icon={TriangleAlert} size={14} className="mt-px shrink-0 text-warning" />
             <div className="min-w-0 flex-1">
               <p className="text-fg">
                 {mode === 'undo'
-                  ? `${plan.laterEdits.length === 1 ? 'This file was' : 'These files were'} changed again after this reply. Those later changes will be undone too:`
-                  : `${plan.laterEdits.length === 1 ? 'This file was' : 'These files were'} changed after the undo. Those changes will be replaced:`}
+                  ? `${effective.laterEdits.length === 1 ? 'This file was' : 'These files were'} changed again after this reply. Those later changes will be undone too:`
+                  : `${effective.laterEdits.length === 1 ? 'This file was' : 'These files were'} changed after the undo. Those changes will be replaced:`}
               </p>
-              <FileList paths={plan.laterEdits} className="mt-1 text-fg-muted" />
+              <FileList paths={effective.laterEdits} className="mt-1 text-fg-muted" />
             </div>
+          </div>
+        ) : null}
+        {mode === 'undo' && plan.kept.length ? (
+          <div className="mt-2.5 text-xs text-fg-muted">
+            <p>{plan.kept.length === 1 ? 'You changed this file during the reply; it stays as it is:' : 'You changed these files during the reply; they stay as they are:'}</p>
+            <FileList paths={plan.kept} className="mt-1 text-fg-subtle" />
           </div>
         ) : null}
         {plan.unavailable.length ? (
@@ -135,7 +210,7 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
           </div>
         ) : null}
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          {empty ? (
+          {empty && !offered.length ? (
             <Button size="sm" onClick={() => setPhase({ step: 'idle' })}>
               Close
             </Button>
@@ -146,7 +221,7 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
                   variant="primary"
                   size="sm"
                   loading={phase.step === 'restoring'}
-                  disabled={busy}
+                  disabled={busy || empty}
                   onClick={() => void apply(plan)}
                 >
                   {mode === 'undo' ? 'Undo changes' : 'Bring them back'}
@@ -171,7 +246,7 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
         {item.redo ? (
           <span className="min-w-0 flex-1 truncate text-xs text-fg-subtle">Claude’s changes from this reply were undone.</span>
         ) : null}
-        <Tooltip content={waitHint ?? (mode === 'undo' ? 'Put the files Claude changed in this reply back as they were' : 'Redo Claude’s changes from this reply')}>
+        <Tooltip content={waitHint ?? (mode === 'undo' ? 'Put the files Claude changed in this reply back as they were before it (whole files)' : 'Redo Claude’s changes from this reply')}>
           <Button
             variant="ghost"
             size="sm"

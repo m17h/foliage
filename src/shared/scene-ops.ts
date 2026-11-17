@@ -246,7 +246,7 @@ export function removeEntities(doc: SceneDoc, ids: readonly string[]): SceneDoc 
 
 export type EntityPatch = Partial<Pick<Entity, 'name' | 'enabled'>> & {
   transform?: Partial<Transform>
-  /** Keys set to `null` are removed; other keys are replaced. */
+  /** Keys set to `null` are removed; other keys are replaced (merge first with `mergeComponentPatch`). */
   components?: Record<string, unknown | null>
 }
 
@@ -279,6 +279,58 @@ export function updateEntity(doc: SceneDoc, id: string, patch: EntityPatch): Sce
   const entities = doc.entities.slice()
   entities[index] = next
   return withEntities(doc, entities)
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
+
+/** Own data property even for keys like "__proto__". */
+function setKey(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
+}
+
+/** `base` with `patch` laid over it; a null in `patch` removes that key. */
+function mergeFields(base: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(base)) setKey(out, key, value)
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) delete out[key]
+    else setKey(out, key, value)
+  }
+  return out
+}
+
+/**
+ * Turns a merge-style component patch (what the AI sends) into the
+ * whole-component patch `updateEntity` takes, so a small change never wipes
+ * what it did not mention: `behaviors` merge per behavior name and then per
+ * parameter, other components merge field by field over the current value.
+ * A null removes a component, a behavior, a parameter or a field. Values that
+ * are not objects (arrays, numbers...) replace what was there.
+ */
+export function mergeComponentPatch(current: Components, patch: Record<string, unknown>): Record<string, unknown | null> {
+  const out: Record<string, unknown | null> = {}
+  const components = current as Record<string, unknown>
+  for (const [key, value] of Object.entries(patch)) {
+    const before = Object.hasOwn(components, key) ? components[key] : undefined
+    if (value === null || !isPlainObject(value)) {
+      setKey(out, key, value)
+      continue
+    }
+    const base = isPlainObject(before) ? before : {}
+    if (key !== 'behaviors') {
+      setKey(out, key, mergeFields(base, value))
+      continue
+    }
+    const behaviors = mergeFields(base, {})
+    for (const [name, params] of Object.entries(value)) {
+      if (params === null) delete behaviors[name]
+      else if (isPlainObject(params)) setKey(behaviors, name, mergeFields(isPlainObject(behaviors[name]) ? behaviors[name] : {}, params))
+      else setKey(behaviors, name, params)
+    }
+    setKey(out, key, behaviors)
+  }
+  return out
 }
 
 /** Shallow-merges fields into one component, creating it if missing. */

@@ -36,7 +36,8 @@ describe('Find: commands and answers together', () => {
     expect(first('3d to sprite')).toBe('character.from-3d')
     expect(first('make my character attack')).toBe('play.attack')
     expect(first('why is it dark')).toBe('look.dark')
-    expect(first('make the map bigger')).toBe('world.bigger')
+    expect(first('make the map bigger', '2d')).toBe('world.bigger')
+    expect(first('make the map bigger', '3d')).toBe('world.bigger-3d')
   })
 
   it('still lists the answer below a command typed by name', () => {

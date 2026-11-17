@@ -422,7 +422,7 @@ function undoStep(): void {
   dragging = null
   const restored = transition(doc, step.before, step.putBackBackward)
   setDocQuietly(restored)
-  slidersStore.setState({ past: past.slice(0, -1), future: [...future, { ...step, stamp: nextHistoryStamp() }] })
+  slidersStore.setState({ past: past.slice(0, -1), future: [...future, { ...step, stamp: nextHistoryStamp(step.stamp) }] })
   bumpHistory()
 }
 
@@ -433,7 +433,7 @@ function redoStep(): void {
   dragging = null
   const after = transition(doc, step.after, step.putBackForward)
   setDocQuietly(after)
-  slidersStore.setState({ past: [...past, { ...step, stamp: nextHistoryStamp() }], future: future.slice(0, -1) })
+  slidersStore.setState({ past: [...past, { ...step, stamp: nextHistoryStamp(step.stamp) }], future: future.slice(0, -1) })
   bumpHistory()
 }
 

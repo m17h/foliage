@@ -33,7 +33,6 @@ import {
   RotateCw,
   ScanSearch,
   Scissors,
-  Sparkles,
   Square,
   SquareDashed,
   SquareTerminal,
@@ -235,7 +234,6 @@ function ViewMenu() {
         </DropdownMenuCheckboxItem>
       ))}
       <SlidersMenuItem />
-      <CommandItem id="agent.focus" icon={Sparkles} />
       <CommandItem id="view.resetLayout" icon={LayoutPanelLeft} />
       <DropdownMenuSeparator />
       <DropdownMenuLabel>Viewport</DropdownMenuLabel>

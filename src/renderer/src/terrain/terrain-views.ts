@@ -77,10 +77,7 @@ export class EditorTerrains {
       return
     }
     if (entry) this.remove(id)
-    const view = new TerrainView({ url: this.options.url, models: this.options.models, onChange: () => this.options.onChange() })
-    view.ground.userData.entityId = id
-    view.object.userData[TERRAIN_PART] = true
-    view.setShadows(component.castShadow, component.receiveShadow)
+    const view = this.makeView(id, component)
     group.add(view.object)
     const next: Entry = { view, file: component.file, terrain: null, component }
     this.entries.set(id, next)
@@ -94,21 +91,43 @@ export class EditorTerrains {
     })
   }
 
-  /** A terrain store change (description, a reloaded terrain): show it. */
+  /** An empty view (nothing drawn until a terrain is set) for an entity. */
+  private makeView(id: string, component: TerrainComponent): TerrainView {
+    const view = new TerrainView({ url: this.options.url, models: this.options.models, onChange: () => this.options.onChange() })
+    view.ground.userData.entityId = id
+    view.object.userData[TERRAIN_PART] = true
+    view.setShadows(component.castShadow, component.receiveShadow)
+    return view
+  }
+
+  /** The terrain's file is gone: draw nothing (an empty view in its place), never the last picture of it. */
+  private clear(id: string, entry: Entry): void {
+    const group = entry.view.object.parent
+    entry.view.dispose()
+    entry.view = this.makeView(id, entry.component)
+    group?.add(entry.view.object)
+    this.options.onChange()
+  }
+
+  /** A terrain store change (description, a reloaded or closed terrain): show it. */
   private refresh(): void {
     const source = this.options.source
     if (!source) return
-    for (const entry of this.entries.values()) {
+    for (const [id, entry] of this.entries) {
       const terrain = source.get(entry.file)
       if (!terrain) {
-        // Reloaded from scratch (size changed on disk): open it again.
+        // Closed: reloaded from scratch (size changed on disk) or its file was removed. Open it again.
         if (entry.terrain) {
           entry.terrain = null
           void source.open(entry.file).then((t) => {
-            if (!t) return
+            if (this.entries.get(id) !== entry) return
+            // The file is gone: stop showing it (the scene may keep the object until it is removed too).
+            if (!t) return this.clear(id, entry)
             entry.terrain = t
             entry.view.setTerrain(t.doc, t.data)
             this.options.onChange()
+          }, () => {
+            if (this.entries.get(id) === entry) this.clear(id, entry)
           })
         }
         continue

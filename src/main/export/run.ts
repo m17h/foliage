@@ -44,8 +44,8 @@ export interface ExportDeps {
   runtime: RuntimeSource | null
   platform: ExportPlatform
   documentsDir: string
-  /** Writes the editor's unsaved edits to disk; resolves when done (or gave up). */
-  flushEditor?: () => Promise<void>
+  /** Writes the editor's unsaved edits to disk; resolves when done (or gave up), with why some could not be written. */
+  flushEditor?: () => Promise<string | null | void>
   /** Reads a motion pack file (rejects when it is not there). */
   readPackFile?: (id: string, file: string) => Promise<Uint8Array>
   /** Files of a motion pack that are always carried with it (its license). */
@@ -135,7 +135,9 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
   const staging = join(dirname(folder), `.${basename(folder)}.exporting-${randomBytes(4).toString('hex')}`)
   try {
     report('saving', 'Saving your latest changes…', 0.01)
-    await deps.flushEditor?.().catch(() => undefined)
+    const unsaved = await deps.flushEditor?.().catch(() => null)
+    // The game must not be exported without what the user sees.
+    if (unsaved) throw new ExportError(unsaved)
 
     report('building', 'Building the game’s code…', 0.05)
     const bundle = await buildExportBundle({ projectRoot: project.path, projectName: project.name, mainScene: project.manifest.mainScene, engine: deps.engine })

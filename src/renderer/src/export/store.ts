@@ -6,7 +6,7 @@
 import { create } from 'zustand'
 import type { ExportDefaults, ExportProgress, ExportResult } from '@shared/export'
 import { bridge } from '@/lib/bridge'
-import { flushEditorSaves } from '@/store/flush-editor'
+import { describeUnsaved, flushEditorSaves } from '@/store/flush-editor'
 import { sceneStore } from '@/store/scene'
 
 export type ExportPhase = 'form' | 'running' | 'done' | 'failed'
@@ -38,17 +38,17 @@ export function closeExportDialog(): void {
   useExportStore.setState({ open: false })
 }
 
-/** Writes every unsaved edit; false (with why) when the scene's could not be written. */
-async function saveEverything(): Promise<string | null> {
-  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+/**
+ * Writes every unsaved edit. Null when all is on disk; otherwise why not, in
+ * plain words: the game would be exported without what the user sees.
+ */
+export async function saveEverything(): Promise<string | null> {
+  if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) document.activeElement.blur()
   const scene = sceneStore.getState()
   if (scene.gestureBase) scene.endGesture('Edit')
-  await flushEditorSaves()
-  const after = sceneStore.getState()
-  if (after.doc && after.doc !== after.savedDoc) {
-    return `The scene has changes that could not be saved${after.fileError ? `: ${after.fileError}` : ''}. Save them, then export again.`
-  }
-  return null
+  const report = await flushEditorSaves()
+  if (report.ok) return null
+  return `${describeUnsaved(report)} The game wasn't exported, so it won't miss your latest changes. Fix that, then export again.`
 }
 
 export async function startExport(options: { name: string; folder: string; web: boolean }): Promise<ExportResult> {
@@ -80,7 +80,7 @@ export function installExportBridge(): void {
   })
   bridge.on('export:flushRequest', ({ id }) => {
     void saveEverything()
-      .catch(() => undefined)
-      .finally(() => bridge.send('export:flushed', { id }))
+      .catch((error: unknown) => `Your latest changes could not be saved (${error instanceof Error ? error.message : String(error)}).`)
+      .then((error) => bridge.send('export:flushed', { id, ...(error ? { error } : {}) }))
   })
 }

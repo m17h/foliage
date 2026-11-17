@@ -15,7 +15,7 @@ import { DemoCards } from './Demos'
 import { useShellStore } from './shell-store'
 import { PathText } from './PathText'
 import { relativeTime } from './time'
-// The first run: play a demo, start a 2D game, start a 3D game (learn/QuickStart.tsx).
+// The first run: start a 2D game or a 3D game (learn/QuickStart.tsx); the demos are the cards below.
 import { QuickStart } from '@/learn/QuickStart'
 
 function ShortcutHint({ id }: { id: CommandId }) {

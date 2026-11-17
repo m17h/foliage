@@ -443,7 +443,7 @@ export function terrainUndo(): boolean {
   const item = past[past.length - 1]
   if (!item) return false
   applyItem(item, 'undo')
-  terrainStore.setState({ past: past.slice(0, -1), future: [...future, { ...item, stamp: nextHistoryStamp() }] })
+  terrainStore.setState({ past: past.slice(0, -1), future: [...future, { ...item, stamp: nextHistoryStamp(item.stamp) }] })
   return true
 }
 
@@ -452,7 +452,7 @@ export function terrainRedo(): boolean {
   const item = future[future.length - 1]
   if (!item) return false
   applyItem(item, 'redo')
-  terrainStore.setState({ past: [...past, { ...item, stamp: nextHistoryStamp() }], future: future.slice(0, -1) })
+  terrainStore.setState({ past: [...past, { ...item, stamp: nextHistoryStamp(item.stamp) }], future: future.slice(0, -1) })
   return true
 }
 
@@ -501,7 +501,7 @@ export function registerWorldHistory(history: WorldHistory | null): void {
  * Undo / redo for the world screen: the last change, whether a terrain
  * stroke, a slider or a scene edit.
  */
-export function worldUndoTarget(): { canUndo: boolean; canRedo: boolean; undo(): void; redo(): void; undoLabel: string | null; redoLabel: string | null } {
+export function worldUndoTarget(): { canUndo: boolean; canRedo: boolean; undo(): void; redo(): void; undoLabel: string | null; redoLabel: string | null; undoStamp: number | null; redoStamp: number | null } {
   const scene = sceneStore.getState()
   const { past, future } = terrainStore.getState()
   const lastTerrain = past[past.length - 1]
@@ -522,6 +522,9 @@ export function worldUndoTarget(): { canUndo: boolean; canRedo: boolean; undo():
     canRedo: selectCanRedo(scene) || !!nextTerrain || otherFirstRedo,
     undoLabel: otherFirstUndo ? lastOther!.label : terrainFirstUndo ? lastTerrain!.label : (scene.past[scene.past.length - 1]?.label ?? lastTerrain?.label ?? lastOther?.label ?? null),
     redoLabel: otherFirstRedo ? nextOther!.label : terrainFirstRedo ? nextTerrain!.label : (scene.future[scene.future.length - 1]?.label ?? nextTerrain?.label ?? null),
+    // The stamps of the steps undo and redo would take (the same choice as undo() and redo() below): who made them (history-stamp.ts isAiStamp).
+    undoStamp: (otherFirstUndo || (!selectCanUndo(scene) && !lastTerrain) ? lastOther?.stamp : terrainFirstUndo || !selectCanUndo(scene) ? lastTerrain?.stamp : lastScene?.stamp) ?? null,
+    redoStamp: (otherFirstRedo ? nextOther?.stamp : terrainFirstRedo || !selectCanRedo(scene) ? nextTerrain?.stamp : nextScene?.stamp) ?? null,
     undo: () => {
       if (otherFirstUndo || (!selectCanUndo(scene) && !lastTerrain)) other?.undo()
       else if (terrainFirstUndo || !selectCanUndo(scene)) terrainUndo()

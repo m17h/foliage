@@ -16,6 +16,40 @@ describe('agent instructions', () => {
     }
   })
 
+  it('say one thing about placing by script (B15)', () => {
+    const core = buildAgentSystemGuide()
+    expect(core).toContain('write a\n    script only for a layout they cannot express')
+    expect(core).not.toMatch(/never compute positions/i)
+  })
+
+  it('run Finish only for new scenes and keep what the user set by hand (B16, B19)', () => {
+    const core = buildAgentSystemGuide()
+    expect(core).toContain('When you make a\nnew scene or level, **Finish** it; other requests skip Finish')
+    expect(core).not.toMatch(/Finish \(every scene\)|Whatever route\s+you take, \*\*Finish/)
+    expect(core).toContain("**Values the user changed by hand are theirs:** don't reset them; if your\nchange needs to, say so.")
+    expect(core).toMatch(/Leave the look, mood, sound and other environment\s+settings as they are unless the user asks/)
+  })
+
+  it('turn sound on with a field set_environment has (B17)', () => {
+    const core = buildAgentSystemGuide()
+    expect(core).toContain('Sound on: `set_environment` `sound: {}`')
+    expect(core).not.toContain('`environment.sound` on')
+  })
+
+  it('have one "which way" table with one default per row, hand-drawn only when asked (B18)', () => {
+    const core = buildAgentSystemGuide()
+    expect(core.match(/\*\*Which way\*\*/g)).toHaveLength(1)
+    const rows = core.split('\n').filter((l) => /^\s+\| (a |props)/.test(l))
+    expect(rows.length).toBeGreaterThanOrEqual(4)
+    expect(rows.find((r) => r.includes('a 2D character'))).toContain('a 2D kit hero')
+    expect(rows.find((r) => r.includes('hand-drawn'))).toContain('when the user asks')
+    expect(core).toContain('Hand-drawn, when asked: `create_character`')
+  })
+
+  it('claim lock checks for direct file edits only on scene files (B11)', () => {
+    expect(buildAgentSystemGuide()).toMatch(/Of direct file edits only scene\s+files are checked against locks/)
+  })
+
   it('keep the per-turn core small and point at every other section of the reference', () => {
     const core = buildAgentSystemGuide()
     // Raised from 22,000 for sliders, surfaces, 2D layers, effects and saved objects: at most

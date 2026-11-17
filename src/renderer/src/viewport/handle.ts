@@ -22,6 +22,10 @@ export interface ViewportHandle {
   resetView(): void
   /** Puts the editor camera at once: looking at \`at\` from \`from\`, or keeping its direction at \`distance\` meters (2D: centered, \`distance\` half the height shown). */
   viewFrom?(at: [number, number, number], from?: [number, number, number], distance?: number): void
+  /** The editor camera as it is now, to put back with `restoreCamera` (the AI's pictures from elsewhere leave the user's view alone). */
+  saveCamera?(): unknown
+  /** Puts the camera back where `saveCamera` found it, without animating. */
+  restoreCamera?(saved: unknown): void
   /** Brings the selected sprites forward / backward within their layer (their `order`). */
   arrange(direction: ArrangeDirection): void
   /** Flat 2D view: zooms so one image pixel covers one screen pixel (100%), keeping the center. */

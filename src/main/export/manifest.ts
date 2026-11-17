@@ -107,7 +107,7 @@ export function exportReadme(name: string, platform: ExportPlatform, options: { 
     'Controls',
     '  Press F11 (or Alt+Enter) to switch full screen on and off.',
     '',
-    'The game does not use the internet. Saved progress is kept in your user folder.',
+    'The game does not use the internet.',
   )
   if (options.web) {
     lines.push(

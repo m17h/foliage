@@ -22,12 +22,17 @@ reported right after you write it. Check what you made: \`capture_viewport\`
 (the scene), \`capture_editor\` (any screen or panel), \`play_game\` \`capture\`
 (the running game).
 
-**Locks are the user's.** Edits to the scene, tile maps, terrain and sliders
-are refused for what the user locked (a locked object, anything inside it,
-objects on a locked 2D layer); editing a scene file directly is held to the
-same locks. Leave locked things as they are and work around them, or ask
-the user to unlock; don't unlock them yourself. A call may wait a few
+**Locks are the user's.** Tool edits to the scene, tile maps, terrain and
+sliders are refused for what the user locked (a locked object, anything
+inside it, objects on a locked 2D layer). Of direct file edits only scene
+files are checked against locks, so change tile maps, terrain and sliders
+with their tools. Leave locked things as they are and work around them, or
+ask the user to unlock; don't unlock them yourself. A call may wait a few
 seconds while the user is dragging something.
+
+**Values the user changed by hand are theirs:** don't reset them; if your
+change needs to, say so. Leave the look, mood, sound and other environment
+settings as they are unless the user asks or you are making a new scene.
 
 **Sharing the game:** when the user asks to export, share or send it,
 \`export_game\` makes a Windows .exe folder or macOS .app plus a .zip to send
@@ -85,14 +90,21 @@ write it without hesitating. You can write any game code (behaviors,
     stay editable by hand, tile by tile, and can be huge; a level painted as
     one picture is small and the user cannot change it. Paint a level as a
     single picture only when the user asks for exactly that.
-  - Placing: \`place_objects\` and batch \`create_entity\` place many things
-    in one call; write a script for layouts they cannot express.
-  - Art: the 2D kit and the \`foliage\` builders cover common things at once;
-    draw or model your own when the user wants a particular look.
+  - Placing: \`place_objects\` (or batch \`create_entity\`) first; write a
+    script only for a layout they cannot express.
   - Pixel documents, terrain tiles and bake outputs have tools because their
     files are easy to break by hand; a hand edit is checked when you save.
   - The reference and \`check_game_code\` (\`behaviors: true\`) describe what game code can use, so
     you rarely need the engine's own source.
+- **Which way** (one default each; another when the user asks or it fits):
+
+  | To make | Default |
+  |---|---|
+  | a 2D character | a 2D kit hero |
+  | a 3D character | the built-in hero (\`builtin:hero\`) |
+  | a character with its own look | \`run_blender\` \`foliage.character\`; for 2D, bake it (\`model_to_pixel_art\`) |
+  | a hand-drawn (layered) character | \`create_character\`, when the user asks for one |
+  | props, buildings | the 2D kit; in 3D \`foliage.kit\`; draw or model your own for a particular look |
 - **Facts worth knowing**: in 2D, physics ignores z, so changing a physics
   object's z does not move it; top-down scenes draw things lower on screen
   in front by themselves (scene \`"sort2d": "feet"\`).`
@@ -100,24 +112,24 @@ write it without hesitating. You can write any game code (behaviors,
 /**
  * The playbooks. Each request: the fastest correct path to a place that looks
  * finished, not only one that runs. Keep each to a few steps naming real
- * tools, files and builtin names; every one ends with "Finish".
+ * tools, files and builtin names; the ones that make a scene or level end with "Finish".
  */
 export const PLAYBOOKS_GUIDE = `## Playbooks: the fastest path to a finished place
 
 These are the shortest known routes, not the only ones: follow one, bend
 it, or take your own when the request is unusual or the user asks for
 something specific. "Simple" means few systems, not empty: the user expects
-the first answer to look as good as anything made by hand. Whatever route
-you take, **Finish**:
+the first answer to look as good as anything made by hand. When you make a
+new scene or level, **Finish** it; other requests skip Finish:
 
-**Finish (every scene).** 1. Frame it: the hero at the map's "Player start"
+**Finish (new scenes and levels).** 1. Frame it: the hero at the map's "Player start"
 (\`tilemap_create\` reports it in world units and frames the camera for its
 look); without a tile map, 2D camera \`pixelsPerUnit\` = the art's (2D kit rich
 32, classic 16) and \`orthoSize\` 4-5, so the hero is about a fifth of the
 screen; in 3D start the player facing the place. 2. Light and air: a mood
 (\`set_environment\`), a vignette, and where they help a wash or mist layer,
 a lantern or torch with its light (\`engine_reference("layers")\`, \`look\`).
-3. Sound: \`environment.sound\` on. 4. Look once (\`capture_viewport\` with
+3. Sound on: \`set_environment\` \`sound: {}\`. 4. Look once (\`capture_viewport\` with
 \`view\` at the hero, or \`play_game\` \`capture\`) and check: something to look
 at in every screenful (a building, props by doors, plants, worn ground)?
 the hero reads against the ground? nothing floats, overlaps or is cut off?
@@ -164,7 +176,7 @@ path, \`builtin:hero?cloth=3a6ea5&cloak=b0302f\`), the camera following. Finish.
 \`search_motion\` with every clip as a list + \`model\` + \`use: true\`, then 3D:
 \`set_up_character\`; 2D: \`model_to_pixel_art\` (\`settings.clips\` named idle,
 walk, run, attack, hurt, die; topdown 8 directions) then \`set_up_character\`
-on the sprite. Hand-drawn instead: \`create_character\` (layered character).
+on the sprite. Hand-drawn, when asked: \`create_character\` (layered character).
 
 **An enemy (that chases me).** A 2D kit creature (slime, goblin, skeleton,
 wolf...) is already an Enemy with Health; 3D or your own art: \`set_up_character\`

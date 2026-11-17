@@ -24,11 +24,13 @@ import {
   findEntity,
   removeEntities,
   reparentEntity,
+  mergeComponentPatch,
   updateEntity,
 } from '@shared/scene-ops'
 import { bridge } from '@/lib/bridge'
 import { sceneStore, waitForGestureEnd } from '@/store/scene'
 import { runAsAi } from '@/store/ai-edits'
+import { projectStore } from '@/store/project'
 import { getViewportHandle } from '@/viewport/handle'
 import { gameCanvasCapture, gameState, gameViewRect, listBehaviors, playGame, sendGameInput, stopGame } from '@/play/agent'
 import { boardHandlers, boardSchemas } from './board-handlers'
@@ -78,6 +80,8 @@ function requireEntity(doc: SceneDoc, id: string): Entity {
 }
 
 function summarize(entity: Entity): EntitySummary {
+  const behaviors = entity.components.behaviors
+  const names = behaviors && typeof behaviors === 'object' ? Object.keys(behaviors) : []
   return {
     id: entity.id,
     name: entity.name,
@@ -85,7 +89,19 @@ function summarize(entity: Entity): EntitySummary {
     enabled: entity.enabled,
     components: Object.keys(entity.components),
     position: entity.transform.position,
+    ...(names.length ? { behaviors: names } : {}),
   }
+}
+
+/** describe_scene lists at most this many entities; the rest are counted ("more"). */
+export const DESCRIBE_LIMIT = 150
+
+/** True when every word of `find` is in the entity's name, id, a tag or a behavior name (any case). */
+function matchesFind(entity: Entity, words: string[]): boolean {
+  const tags = Array.isArray(entity.components.tags) ? entity.components.tags.filter((t): t is string => typeof t === 'string') : []
+  const behaviors = entity.components.behaviors && typeof entity.components.behaviors === 'object' ? Object.keys(entity.components.behaviors) : []
+  const text = [entity.name, entity.id, ...tags, ...behaviors].join(' ').toLowerCase()
+  return words.every((word) => text.includes(word))
 }
 
 /** Validates an entity after an agent edit so bad data never enters the scene. */
@@ -135,11 +151,13 @@ function buildEntity(doc: SceneDoc, params: EngineRpcMethods['scene.createEntity
 }
 
 /** The scene after an update call (the same doc when nothing changes), without committing it. */
-function applyUpdate(doc: SceneDoc, { id, patch, parent }: EngineRpcMethods['scene.updateEntity']['params']): SceneDoc {
+function applyUpdate(doc: SceneDoc, { id, patch, parent, replace }: EngineRpcMethods['scene.updateEntity']['params']): SceneDoc {
   const current = requireEntity(doc, id)
   if (parent !== undefined && parent !== null) requireEntity(doc, parent)
   const { layer, ...rest } = patch ?? {}
   if (layer) requireLayer(doc, layer)
+  // Components merge so a small change keeps what it does not mention (the user's tuned values); replace: whole components.
+  if (rest.components && !replace) rest.components = mergeComponentPatch(current.components, rest.components)
   let next = updateEntity(doc, id, rest)
   // 2D layer: an id moves it there; null makes it inherit its parent's (or the default) layer.
   if (layer) next = setEntitiesLayer(next, [id], layer)
@@ -158,16 +176,20 @@ function applyUpdate(doc: SceneDoc, { id, patch, parent }: EngineRpcMethods['sce
 }
 
 const handlers: Handlers = {
-  'scene.describe'() {
+  'scene.describe'({ find }) {
     const state = sceneStore.getState()
     const doc = requireDoc()
+    const words = (find ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+    const matched = words.length ? doc.entities.filter((e) => matchesFind(e, words)) : doc.entities
     return {
       path: state.path,
       name: doc.name,
       environment: doc.environment,
       entityCount: doc.entities.length,
-      entities: doc.entities.map(summarize),
+      entities: matched.slice(0, DESCRIBE_LIMIT).map(summarize),
       selection: state.selection,
+      ...(words.length ? { matched: matched.length } : {}),
+      ...(matched.length > DESCRIBE_LIMIT ? { more: matched.length - DESCRIBE_LIMIT } : {}),
     }
   },
 
@@ -188,7 +210,8 @@ const handlers: Handlers = {
     const entity = buildEntity(doc, params)
     const store = sceneStore.getState()
     store.commit(`Agent: create ${entity.name}`, (d) => (params.layer ? setEntitiesLayer(addEntity(d, entity), [entity.id], params.layer) : addEntity(d, entity)))
-    if (params.select !== false) store.select(entity.id)
+    // The user's selection stays theirs unless the AI asks (select: true).
+    if (params.select === true) store.select(entity.id)
     return { entity: requireEntity(requireDoc(), entity.id) }
   },
 
@@ -261,8 +284,15 @@ const handlers: Handlers = {
   async 'viewport.capture'({ maxSize, view }) {
     const viewport = getViewportHandle()
     if (!viewport) throw new Error('The viewport is not visible right now.')
-    if (view) viewport.viewFrom?.(view.at, view.from, view.distance)
-    return viewport.capture(maxSize ?? 1280)
+    if (!view) return viewport.capture(maxSize ?? 1280)
+    // A picture from elsewhere: the user's camera is put back afterwards.
+    const saved = viewport.saveCamera?.()
+    viewport.viewFrom?.(view.at, view.from, view.distance)
+    try {
+      return await viewport.capture(maxSize ?? 1280)
+    } finally {
+      if (saved !== undefined) viewport.restoreCamera?.(saved)
+    }
   },
 
   'game.listBehaviors': () => listBehaviors(),
@@ -309,8 +339,51 @@ const inputSteps = z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).ref
   `The steps may last at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total.`,
 )
 
+/** Requests running now; main may cancel one (Stop, a timeout) and it then changes nothing more. */
+const running = new Set<number>()
+const cancelled = new Set<number>()
+type Outcome = { ok: true; result: unknown } | { ok: false; error: string }
+/** Operations seen (op id → its answer, null while it runs): a repeat is answered again, never applied twice. */
+const seenOps = new Map<string, Outcome | null>()
+const SEEN_OPS_LIMIT = 2000
+
+function rememberOp(opId: string, outcome: Outcome | null): void {
+  seenOps.delete(opId)
+  seenOps.set(opId, outcome)
+  while (seenOps.size > SEEN_OPS_LIMIT) seenOps.delete(seenOps.keys().next().value!)
+}
+
+/** The project and scene open now: where a call landed when it arrived. */
+function landing(): { project: string | null; scene: string | null } {
+  return { project: projectStore.getState().project?.path ?? null, scene: sceneStore.getState().path }
+}
+
+/**
+ * Throws (nothing changes) when a call may no longer act: main cancelled it,
+ * or (agent calls) the project or scene it arrived in is no longer open.
+ * Run after any wait and, through the scene store, right before an edit lands.
+ */
+function stillValid(request: EngineRpcRequest, at: ReturnType<typeof landing>): void {
+  if (cancelled.has(request.id)) throw new Error('Not done: the turn was stopped or the call timed out before it ran. Nothing was changed.')
+  if (!request.op) return
+  const now = landing()
+  if (now.project !== at.project) throw new Error('Not done: another project was opened while this call waited. Nothing was changed.')
+  if (now.scene !== at.scene) throw new Error(`Not done: the open scene changed (${at.scene ?? 'none'} to ${now.scene ?? 'none'}) while this call waited. Nothing was changed; check with describe_scene.`)
+}
+
 async function dispatch(request: EngineRpcRequest): Promise<void> {
   if (!request || !Number.isSafeInteger(request.id) || request.id < 1) return
+  const op = request.op && typeof request.op.id === 'string' && request.op.id ? request.op : undefined
+  if (op && seenOps.has(op.id)) {
+    // The same operation again: never applied twice. Its answer, or that it is still running.
+    const outcome = seenOps.get(op.id) ?? { ok: false as const, error: 'This call is already running. Check with describe_scene before retrying.' }
+    bridge.send('engine-rpc:response', { id: request.id, ...outcome })
+    return
+  }
+  if (op) rememberOp(op.id, null)
+  const at = landing()
+  running.add(request.id)
+  let outcome: Outcome
   try {
     const id = z.string().min(1)
     const ids = z.array(id).max(10_000)
@@ -325,11 +398,11 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       transform, components, select: z.boolean().optional(), layer: z.string().min(1).optional(),
     })
     const updateParams = z.strictObject({
-      id, parent: id.nullable().optional(),
+      id, parent: id.nullable().optional(), replace: z.boolean().optional(),
       patch: z.strictObject({ name: z.string().optional(), enabled: z.boolean().optional(), transform, components, layer: z.string().min(1).nullable().optional() }),
     })
     const schemas = {
-      'scene.describe': z.strictObject({}),
+      'scene.describe': z.strictObject({ find: z.string().max(200).optional() }),
       'scene.getEntities': z.strictObject({ ids }),
       'scene.createEntity': createParams,
       'scene.updateEntity': updateParams,
@@ -346,6 +419,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
         look: z.record(z.string(), z.unknown()).nullable().optional(),
         quality: z.enum(QUALITY_LEVELS).nullable().optional(),
         weather: z.record(z.string(), z.unknown()).nullable().optional(),
+        sound: z.record(z.string(), z.unknown()).nullable().optional(),
       }) }),
       'editor.select': z.strictObject({ ids, focus: z.boolean().optional() }),
       'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().max(100_000).optional() }).optional() }),
@@ -392,18 +466,30 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
     // Play calls (long, and they edit nothing) are left out, so the user's edits meanwhile stay theirs.
     const play = method.startsWith('game.')
     if (!play) await waitForGestureEnd()
-    const result = play ? await handler(params) : await runAsAi(() => handler(params))
-    bridge.send('engine-rpc:response', { id: request.id, ok: true, result })
+    // A call that waited may have been cancelled, or the user opened another scene meanwhile.
+    stillValid(request, at)
+    // Changes are stamped with the reply and action that made them ("Undo Claude's changes" restores exactly those).
+    const origin = op ? { reply: op.turn, action: op.id } : null
+    const result = play ? await handler(params) : await runAsAi(() => handler(params), () => stillValid(request, at), origin)
+    outcome = { ok: true, result }
   } catch (err) {
-    bridge.send('engine-rpc:response', {
-      id: request.id,
-      ok: false,
-      error: err instanceof Error ? err.message : String(err),
-    })
+    outcome = { ok: false, error: err instanceof Error ? err.message : String(err) }
+  } finally {
+    running.delete(request.id)
+    cancelled.delete(request.id)
   }
+  if (op) rememberOp(op.id, outcome)
+  bridge.send('engine-rpc:response', { id: request.id, ...outcome })
 }
 
 /** Starts answering Engine RPC requests. Returns a function that stops it. */
 export function startEngineRpc(): () => void {
-  return bridge.on('engine-rpc:request', (request) => void dispatch(request))
+  const stopRequests = bridge.on('engine-rpc:request', (request) => void dispatch(request))
+  const stopCancels = bridge.on('engine-rpc:cancel', (cancel) => {
+    if (cancel && running.has(cancel.id)) cancelled.add(cancel.id)
+  })
+  return () => {
+    stopRequests()
+    stopCancels()
+  }
 }

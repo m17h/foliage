@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyScene, type Entity, type SceneDoc } from '@shared/scene'
-import { attacksOf, selectedKind, suggestRequests } from './suggest'
+import { attacksOf, describeSelection, hasPlayer, selectedKind, selectionName, suggestRequests } from './suggest'
 import { whereItLives } from './changes'
 
 describe('AI panel suggestions', () => {
@@ -55,6 +55,33 @@ describe('AI panel suggestions', () => {
     expect(selectedKind({ behaviors: { Patroller: {} }, sprite: {} })).toBe('enemy')
     expect(selectedKind({ mesh: {} })).toBe('shape')
     expect(selectedKind({})).toBe('object')
+  })
+
+  it('counts a player the user coded, so it does not offer to make one (B22)', () => {
+    const ent = (id: string, components: Record<string, unknown>, name = id) => ({ id, name, components })
+    expect(hasPlayer([ent('k', { behaviors: { KnightController: {} } })])).toBe(true)
+    expect(hasPlayer([ent('k', { behaviors: { Movement: {} } }, 'Player')])).toBe(true)
+    expect(hasPlayer([ent('k', { behaviors: { Movement: {} }, tags: ['player'] })])).toBe(true)
+    expect(hasPlayer([ent('k', { behaviors: { TopDownCharacter: {} } })])).toBe(true)
+    expect(hasPlayer([ent('tree', { sprite: {} }), ent('slime', { behaviors: { Enemy: {} } }), ent('cam', { camera: {} }, 'Players camera')])).toBe(false)
+    const list = suggestRequests({ ...base, kind: '3d', hasPlayer: hasPlayer([ent('me', { behaviors: { PlayerMove: {} } })]) })
+    expect(list.join(' ')).not.toMatch(/Make a player/)
+  })
+
+  it('names every selected object, not only one (B22)', () => {
+    const ent = (name: string, components: Record<string, unknown>) => ({ id: name.toLowerCase(), name, components })
+    expect(selectionName(['Knight'])).toBe('Knight')
+    expect(selectionName(['Knight', 'Slime'])).toBe('Knight and Slime')
+    expect(selectionName(['A', 'B', 'C'])).toBe('A, B and C')
+    expect(selectionName(['A', 'B', 'C', 'D', 'E'])).toBe('the 5 selected objects')
+    const two = describeSelection([ent('Oak', { mesh: {} }), ent('Pine', { mesh: {} })])
+    expect(two).toEqual({ name: 'Oak and Pine', kind: 'shape', attacks: null, many: true })
+    expect(suggestRequests({ ...base, kind: '3d', selection: two })[0]).toBe('Give Oak and Pine a mossy stone material')
+    const mixed = describeSelection([ent('Oak', { mesh: {} }), ent('Lamp', { light: {} })])!
+    expect(mixed.kind).toBe('object')
+    expect(suggestRequests({ ...base, kind: '3d', selection: mixed })[0]).toBe('Explain what Oak and Lamp do')
+    expect(describeSelection([ent('Knight', { behaviors: { TopDownCharacter: {} } })])).toEqual({ name: 'Knight', kind: 'player', attacks: 'melee' })
+    expect(describeSelection([])).toBeNull()
   })
 
   it('never repeats itself', () => {

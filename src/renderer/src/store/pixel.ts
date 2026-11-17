@@ -38,6 +38,8 @@ import { mergePixelDocs } from '@shared/pixel/merge'
 import { freeExportSettings } from '@shared/pixel/export-names'
 import { applyPixelOps, setCels as setDocCels, type CelChange, type OpTarget, type OpsResult, type PixelOp } from '@shared/pixel/ops'
 import type { PaintRunRequest, PaintRunResult } from '@shared/pixel/rpc'
+import type { EditOrigin } from '@shared/agent'
+import { currentAiOrigin } from './ai-edits'
 
 export const MAX_PIXEL_HISTORY = 100
 /** Edits are written this long after the last change. */
@@ -47,6 +49,8 @@ export interface PixelHistoryEntry {
   label: string
   source: 'user' | 'ai' | 'file'
   doc: PixelDoc
+  /** The reply and action of Claude's that made this step (ai-edits.ts); absent for the user's. */
+  origin?: EditOrigin | null
 }
 
 export interface PixelFile {
@@ -194,7 +198,7 @@ interface Connection {
 let conn: Connection | null = null
 let session = 0
 /** Open gestures: `before` is the document the gesture's undo step returns to; `committing` marks the gesture's own commits. */
-const gestures = new Map<string, { before: PixelDoc; label: string; source: 'user' | 'ai'; committing: boolean }>()
+const gestures = new Map<string, { before: PixelDoc; label: string; source: 'user' | 'ai'; committing: boolean; origin: EditOrigin | null }>()
 
 const state = () => pixelStore.getState()
 
@@ -530,10 +534,10 @@ function commitDoc(path: string, next: PixelDoc, label: string, source: 'user' |
     // Someone else (the AI) commits during the user's stroke: the stroke so far becomes its own step, the
     // other change gets its own, and the stroke continues from the new document, so one Undo never takes
     // back both.
-    past = f.doc !== gesture.before ? [...f.past, { label: gesture.label, source: gesture.source, doc: gesture.before }] : f.past
-    past = [...past, { label, source, doc: f.doc! }]
+    past = f.doc !== gesture.before ? [...f.past, { label: gesture.label, source: gesture.source, doc: gesture.before, origin: gesture.origin }] : f.past
+    past = [...past, { label, source, doc: f.doc!, origin: currentAiOrigin() }]
     gesture.before = next
-  } else past = [...f.past, { label, source, doc: f.doc! }]
+  } else past = [...f.past, { label, source, doc: f.doc!, origin: currentAiOrigin() }]
   patchFile(path, {
     doc: next,
     past: past.slice(-MAX_PIXEL_HISTORY),
@@ -583,7 +587,7 @@ export function replacePixelDoc(path: string, next: PixelDoc, label: string, sou
 export function beginPixelGesture(path: string, label: string, source: 'user' | 'ai' = 'user'): PixelGesture {
   const { path: p, doc } = requireLoaded(path)
   if (gestures.has(p)) endGesture(p)
-  const g = { before: doc, label, source, committing: false }
+  const g = { before: doc, label, source, committing: false, origin: currentAiOrigin() }
   gestures.set(p, g)
   const own = (next: PixelDoc, change: { cels: CelChange[]; structure: boolean }) => {
     g.committing = true
@@ -627,7 +631,7 @@ function endGesture(path: string): void {
   gestures.delete(path)
   const f = state().files[path]
   if (!f?.doc || f.doc === g.before) return
-  patchFile(path, { past: [...f.past, { label: g.label, source: g.source, doc: g.before }].slice(-MAX_PIXEL_HISTORY), future: [] })
+  patchFile(path, { past: [...f.past, { label: g.label, source: g.source, doc: g.before, origin: g.origin }].slice(-MAX_PIXEL_HISTORY), future: [] })
 }
 
 function travel(path: string, direction: 'undo' | 'redo', steps = 1): number {
@@ -640,7 +644,7 @@ function travel(path: string, direction: 'undo' | 'redo', steps = 1): number {
     const from = direction === 'undo' ? f.past : f.future
     const entry = from[from.length - 1]
     if (!entry) break
-    const opposite: PixelHistoryEntry = { label: entry.label, source: entry.source, doc: f.doc }
+    const opposite: PixelHistoryEntry = { label: entry.label, source: entry.source, doc: f.doc, origin: entry.origin }
     patchFile(p, direction === 'undo'
       ? { doc: entry.doc, past: f.past.slice(0, -1), future: [...f.future, opposite], dirty: true, version: f.version + 1 }
       : { doc: entry.doc, future: f.future.slice(0, -1), past: [...f.past, opposite], dirty: true, version: f.version + 1 })

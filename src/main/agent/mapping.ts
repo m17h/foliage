@@ -193,7 +193,7 @@ export function turnUsage(result: SDKResultMessage, previous: UsageTotals): Agen
 
 export function userPrompt(request: AgentSendRequest): string {
   if (!request.context) return request.text
-  const { scenePath, selection, board, pixel, character, screen, play, recent, consoleErrors, undone } = request.context
+  const { scenePath, selection, board, pixel, character, screen, play, recent, consoleErrors, undone, handEdits } = request.context
   // Replies the user undid (or brought back) since: those files are as listed now, whatever Claude remembers of them.
   const undoneContext = undone?.length ? { undone: undone.map((u) => `The user ${u.action === 'undone' ? 'undid your reply' : 'brought back your reply'} ${u.reply}; ${u.action === 'undone' ? 'these files are back as they were before it' : 'these files have its changes again'}: ${u.files.join(', ')}${u.more ? ` and ${u.more} more` : ''}.`) } : {}
   // The plan board only while the user looks at it or has cards selected, compactly.
@@ -204,7 +204,7 @@ export function userPrompt(request: AgentSendRequest): string {
   const pixelContext = pixel ? { pixelStudio: { doc: pixel.path, ...pixel, path: undefined } } : {}
   // The layered character open in the character editor (frames count from 0, as the character tools do).
   const characterContext = character ? { character } : {}
-  return `<editor-context>\n${JSON.stringify({ scenePath, selection, ...boardContext, ...pixelContext, ...characterContext, ...(screen ? { screen } : {}), ...(play ? { play } : {}), ...(recent?.length ? { recent } : {}), ...(consoleErrors ? { consoleErrors } : {}), ...undoneContext }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
+  return `<editor-context>\n${JSON.stringify({ scenePath, selection, ...boardContext, ...pixelContext, ...characterContext, ...(screen ? { screen } : {}), ...(play ? { play } : {}), ...(recent?.length ? { recent } : {}), ...(consoleErrors ? { consoleErrors } : {}), ...undoneContext, ...(handEdits?.length ? { changedByUserSinceYourLastReply: handEdits } : {}) }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
 }
 export function friendlyError(error: unknown): string {
   const text = (error instanceof Error ? error.message : String(error)).slice(0, 1800)

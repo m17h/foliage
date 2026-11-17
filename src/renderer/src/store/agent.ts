@@ -31,6 +31,7 @@ import { beginTurnEdits, cancelTurnEdits, finishTurnEdits, startTurnEdits, type 
 import { projectStore } from './project'
 import { sceneStore } from './scene'
 import { editorStateContext } from './agent-editor-state'
+import { forgetHandEdits, startHandEdits, takeHandEdits, type HandEditsTaken } from './hand-edits'
 
 // --- chat model -------------------------------------------------------------
 
@@ -487,14 +488,18 @@ export const useAgentStore = create<AgentState>((set, get) => {
         items: [...t.items, { kind: 'user', id: localId('user'), text: trimmed }],
       }))
 
+      let hand: HandEditsTaken | null = null
       const fail = (error: string) => {
         cancelTurnEdits(thread.id)
+        hand?.giveBack()
         return notice(error)
       }
 
       try {
         beginTurnEdits(thread.id)
         const undone = get().threads.find((t) => t.id === thread.id)?.undoNotes ?? []
+        // What the user changed by hand since this conversation's last message (none with its first).
+        hand = takeHandEdits(thread.id)
         const scene = sceneStore.getState()
         const result = await bridge.invoke('agent:send', {
           threadId: thread.id,
@@ -516,6 +521,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
             ...editorStateContext(),
             // Claude is told which of its replies the user undid since (and which files are back).
             ...(undone.length ? { undone } : {}),
+            ...(hand.lines.length ? { handEdits: hand.lines } : {}),
           },
         })
         if (!result.ok) return fail(result.error)
@@ -554,6 +560,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
       const { threads, activeThreadId } = get()
       if (!threads.some((t) => t.id === id)) return
       void bridge.invoke('agent:disposeThread', id)
+      forgetHandEdits(id)
       let remaining = threads.filter((t) => t.id !== id)
       if (remaining.length === 0) remaining = [createThread()]
       set({
@@ -575,6 +582,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
 
     reset() {
       for (const thread of get().threads) void bridge.invoke('agent:disposeThread', thread.id)
+      forgetHandEdits()
       const thread = createThread()
       set({ threads: [thread], activeThreadId: thread.id })
     },
@@ -668,6 +676,8 @@ export function startAgentEvents(): () => void {
   let scheduled = false
   // What the editor changes for Claude and for the user during each reply (store/turn-edits.ts).
   const stopTurnEdits = startTurnEdits()
+  // What the user changes by hand between messages, told with the next one (store/hand-edits.ts).
+  const stopHandEdits = startHandEdits()
 
   const flush = () => {
     scheduled = false
@@ -708,5 +718,6 @@ export function startAgentEvents(): () => void {
     unsubscribeEvents()
     unsubscribeProject()
     stopTurnEdits()
+    stopHandEdits()
   }
 }

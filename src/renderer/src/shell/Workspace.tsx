@@ -23,6 +23,7 @@ import { AgentPanel } from '@/panels/agent'
 import { HierarchyPanel } from '@/panels/hierarchy'
 import { InspectorPanel } from '@/panels/inspector'
 import { useEditorStore } from '@/store/editor'
+import { selectActiveThread, useAgentStore } from '@/store/agent'
 import { Viewport } from '@/viewport/Viewport'
 import { BottomDock } from './BottomDock'
 import { CoverScreen, useScreenLifecycle } from './CoverScreen'
@@ -31,6 +32,7 @@ import {
   DOCK_SPECS,
   VIEWPORT_MIN_HEIGHT,
   VIEWPORT_MIN_WIDTH,
+  dockSizes,
   fitSizes,
   layoutStore,
   type DockPanelId,
@@ -77,7 +79,7 @@ function useDockAxis(config: AxisConfig) {
     const size = orientation === 'horizontal' ? element.offsetWidth : element.offsetHeight
     const available = size - sides.length * SEPARATOR_PX
     if (available <= 0) return null
-    const px = fitSizes(sides, layoutStore.getState().sizes, available, centerMin)
+    const px = fitSizes(sides, dockSizes(layoutStore.getState()), available, centerMin)
     const layout: Layout = {}
     let used = 0
     for (const id of sides) {
@@ -247,6 +249,10 @@ export function Workspace() {
   if (panels.hierarchy) sides.push('hierarchy')
   if (panels.inspector) sides.push('inspector')
   if (panels.agent) sides.push('agent')
+
+  // The AI panel stays narrow until there is a conversation (layout-store dockSizes).
+  const chatEmpty = useAgentStore((s) => selectActiveThread(s).items.length === 0)
+  useLayoutEffect(() => layoutStore.getState().setAgentEmpty(chatEmpty), [chatEmpty])
 
   const axis = useDockAxis({ orientation: 'horizontal', centerId: 'center', centerMin: VIEWPORT_MIN_WIDTH, sides })
   useDividerReset(rootRef)

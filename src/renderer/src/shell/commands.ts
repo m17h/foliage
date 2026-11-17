@@ -8,9 +8,9 @@
  * one shown in menus and tooltips; the others are extra bindings.
  */
 import { effectsPreview } from '@/effects/preview'
-import { isMac, toast } from '@/components/ui'
+import { formatShortcut, isMac, toast } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
-import { editorStore, type BottomTab, type PanelId, type TransformTool } from '@/store/editor'
+import { DEFAULT_PANELS, PANEL_IDS, editorStore, type BottomTab, type PanelId, type TransformTool } from '@/store/editor'
 import { playStore } from '@/store/play'
 import type { PlayStartResult } from '@/store/play'
 import { controlsStore, selectCanRedoControls, selectCanUndoControls } from '@/store/controls'
@@ -30,7 +30,7 @@ import { worldUndoTarget } from '@/terrain/store'
 import { getViewportHandle } from '@/viewport/handle'
 import { importWithPicker } from '@/panels/assets/import'
 import { openSettings } from '@/panels/connections/store'
-import { layoutStore } from './layout-store'
+import { clearWorldFocus, layoutStore, toggleWorldFocus } from './layout-store'
 import { shellStore } from './shell-store'
 import { WORLD_COMMANDS } from '@/world/commands'
 import { SOUND_COMMANDS } from '@/sound/commands'
@@ -137,6 +137,17 @@ function setTool(tool: TransformTool) {
 
 function togglePanel(panel: PanelId) {
   editor().togglePanel(panel)
+}
+
+/** Hides every panel, or brings back the ones that were showing, and says how to undo it. */
+function toggleHidePanels() {
+  if (toggleWorldFocus()) {
+    toast('Panels hidden', {
+      id: 'focus-world',
+      description: `Press ${formatShortcut('F11')} to bring them back.`,
+      action: { label: 'Show panels', onClick: () => void (layoutStore.getState().focusRestore && toggleWorldFocus()) },
+    })
+  } else toast.dismiss('focus-world')
 }
 
 /** Shows the bottom dock on `tab`; hides the dock when that tab is already showing. */
@@ -561,9 +572,20 @@ export const COMMANDS = {
     category: 'View',
     editor: true,
     run: () => {
-      for (const id of ['hierarchy', 'inspector', 'bottom', 'agent'] as const) editor().setPanelVisible(id, true)
+      clearWorldFocus()
+      for (const id of PANEL_IDS) editor().setPanelVisible(id, DEFAULT_PANELS[id])
       layoutStore.getState().resetSize()
     },
+  },
+  /** Hides every panel; again brings the same layout back (layout-store toggleWorldFocus). */
+  'view.hidePanels': {
+    label: 'Hide all panels',
+    category: 'View',
+    // F11 types nothing, so it works while a text field has focus; the second key is for keyboards whose F11 belongs to the system.
+    keys: ['F11', 'Mod+Shift+F'],
+    editor: true,
+    global: true,
+    run: toggleHidePanels,
   },
 
   // --- Play

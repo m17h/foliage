@@ -57,6 +57,7 @@ const KEYWORDS: Partial<Record<CommandId, string>> = {
   'file.reveal': 'explorer finder file manager',
   'file.import': 'bring in images models',
   'view.toggle2d': 'flat',
+  'view.hidePanels': 'focus the world fullscreen full screen maximize bigger viewport zen distraction free show panels',
 }
 
 const PALETTE_SKIP = new Set<CommandId>(['help.palette', 'panel.console.show'])

@@ -206,9 +206,9 @@ Every fix needs a regression test. IDs are referenced in commits and reports.
 
 | # | Change | Size | Done when |
 |---|---|---|---|
-| [ ] N1 | Tell Claude what you changed by hand since its last reply (compact diff in editor context) | S–M | Follow-up turns keep your edits |
-| [ ] N2 | Viewport space: bottom panel closed by default, narrower empty AI panel, a hide-panels key | S | Viewport ≥45% at 1600×980 |
-| [ ] N3 | Rebuild the benchmark: 3 runs per prompt, a tweak turn, a hand-edit trap, a plain-Claude-Code arm | S–M | A results table exists for both arms |
+| [x] N1 (done 2026-11-17) | Tell Claude what you changed by hand since its last reply (compact diff in editor context) | S–M | Follow-up turns keep your edits |
+| [x] N2 (done 2026-11-17) | Viewport space: bottom panel closed by default, narrower empty AI panel, a hide-panels key | S | Viewport ≥45% at 1600×980 |
+| [x] N3 (done 2026-11-17) | Rebuild the benchmark: 3 runs per prompt, a tweak turn, a hand-edit trap, a plain-Claude-Code arm | S–M | A results table exists for both arms |
 | [ ] N4 | Run the benchmark (section 8) and record results here | M | Numbers recorded below |
 | [ ] N5 | Load tools by project type (no pixel/character/bake tools in 3D unless those screens are open; Plan tools only when a board exists) | M | 3D project sends < ~40k chars of tools, and the benchmark shows no regression |
 | [ ] N6 | One default route per request type in the guide | S–M | Benchmark shows fewer tool calls |
@@ -339,3 +339,32 @@ _(none yet)_
   stamp. B33: `.foliage/refused/` pruned (newest 10 + last 7 days), chat notice when a
   copy is saved. **Phase 1 complete.** `npm run verify`: typecheck clean, 1997 passed /
   0 failed, build OK.
+- 2026-11-17: Phase 2 started with three Opus agents: N1 (tell Claude your hand
+  changes), N2 (viewport space + hands-on check of Phase 1 UI fixes in the running app),
+  N3 (benchmark vs plain Claude Code, dry run + cost estimate only). N4 (actually running
+  it) waits for the owner's OK on cost; N5/N6 wait for benchmark numbers.
+- 2026-11-17: N1 done. Each message now carries `changedByUserSinceYourLastReply`
+  (≤25 lines, net changes only, Claude's own changes excluded via stamps; per
+  conversation). Scene changes are detailed (moves, renames, `Enemy.speed 3 → 5`,
+  locks); sliders show values; tile maps, terrain, pixel art, characters, boards and
+  controls are coarse (undo labels). Limits: window starts at the previous send, so it
+  includes hand edits made while Claude replied; a slider change also appears as the
+  scene values it drives. Not yet seen in a live turn.
+- 2026-11-17: N2 done. Viewport 27.6% → 45.4% at 1600×980, 18.0% → 36.6% at 1366×768
+  (bottom panel closed by default; empty AI panel 272 px; Objects 232, Inspector 288;
+  old-default saved layouts migrated once). "Hide all panels" = F11 or Ctrl/Cmd+Shift+F
+  (90% viewport), View menu and Find. Phase 1 UI verified in the running app: "Tile
+  tools off" bar, tile body-drag doesn't move map (gizmo does), camera restored after
+  capture, Claude's creations don't change selection. Also fixed: empty AI message box
+  re-growing to 176 px after hide/show; composer controls wrap at 272 px. Minor: zoomed
+  in, a tile map's move arrows can sit off-screen (F frames it). F11 doesn't reach the
+  editor while the game has focus during Play.
+- 2026-11-17: N3 done. `scripts/live-bench.mjs` now runs Foliage vs plain Claude Code
+  (`claude -p` on `scripts/bench-starter/`: TypeScript + Vite, three.js/Rapier or 2D
+  canvas, named tunables, git, full auto, same model). Prompts: platformer (2D, +double
+  jump), village (3D, +5 gems), arena (3D, +dash). Each run: build → 5 scripted hand
+  edits → follow-up → survival 0–5 → play check → undo the mechanic → recheck. Scores
+  against section 8 in `.shots/live-bench/report.md`. Dry run by default; real runs need
+  `--yes` + `FOLIAGE_LIVE_AGENT=1`. Pilot (`--runs 1`): 12 turns, ~77 min typical;
+  full: 36 turns, ~3.8 h. Not automated: export-and-share step, human time per edit.
+  The Foliage `dev:chat` path is untested until the first real run.

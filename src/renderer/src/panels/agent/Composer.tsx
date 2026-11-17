@@ -165,7 +165,8 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
           aria-label="Message Claude Code"
           className="px-2.5 py-2"
         />
-        <div className="flex min-w-0 items-center gap-0.5 px-1 pb-1">
+        {/* Wraps rather than cutting the labels short in a narrow panel (an empty chat's panel is narrow). */}
+        <div className="flex min-w-0 flex-wrap items-center gap-0.5 px-1 pb-1">
           <OptionMenu
             label="Permission mode"
             heading="When Claude Code wants to act"

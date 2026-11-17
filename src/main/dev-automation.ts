@@ -16,6 +16,8 @@
  *                      to call an engine tool through its MCP server as Claude Code does, or
  *                      ["dev:agent", {text, timeoutMs?, model?}] (ONE real turn of the user's
  *                      Claude Code, spending their subscription: needs FOLIAGE_LIVE_AGENT=1), or
+ *                      ["dev:chat", {text, timeoutMs?, model?}] (the same, sent from the chat panel in
+ *                      its conversation, so a second one is a follow-up), or
  *                      ["dev:<step>", {ms?}] with step minimize, restore, hide, show, cover
  *                      (an opaque window over the editor), uncover, wait, state, eval {code},
  *                      shot {code: name, ms?} (saves <shot>-<name>.png), key {key, modifiers?} or {text}
@@ -296,6 +298,16 @@ export function runDevAutomation(window: BrowserWindow): void {
                 const { devAgentTurn } = await import('./agent')
                 const p = (params ?? {}) as { text?: string; timeoutMs?: number; model?: string | null }
                 const result = await devAgentTurn(String(p.text ?? ''), { timeoutMs: p.timeoutMs, model: p.model ?? null })
+                engine.push({ method, ms: Date.now() - started, result })
+                continue
+              }
+              // "dev:chat" {text, timeoutMs?, model?}: the same, sent from the chat panel as the user does
+              // (its editor context, in its conversation: a second dev:chat is a follow-up).
+              if ((method as string) === 'dev:chat') {
+                if (process.env.FOLIAGE_LIVE_AGENT !== '1') throw new Error('dev:chat runs a real (paid) turn: set FOLIAGE_LIVE_AGENT=1 to allow it.')
+                const { devChatTurn } = await import('./agent')
+                const p = (params ?? {}) as { text?: string; timeoutMs?: number; model?: string | null }
+                const result = await devChatTurn(window.webContents, String(p.text ?? ''), { timeoutMs: p.timeoutMs, model: p.model ?? null })
                 engine.push({ method, ms: Date.now() - started, result })
                 continue
               }

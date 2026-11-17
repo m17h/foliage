@@ -16,6 +16,12 @@ export type GridUnit = 'px' | 'm'
 export const PANEL_IDS = ['hierarchy', 'inspector', 'bottom', 'agent'] as const
 export type PanelId = (typeof PANEL_IDS)[number]
 
+/**
+ * Panels shown in a new layout. The bottom dock (Assets, Console) starts closed so the
+ * world gets the room; it opens on demand (Ctrl+2, Ctrl+5, "Show console", a code problem).
+ */
+export const DEFAULT_PANELS: Readonly<Record<PanelId, boolean>> = { hierarchy: true, inspector: true, bottom: false, agent: true }
+
 /** Tabs of the bottom dock. */
 export const BOTTOM_TABS = ['assets', 'console'] as const
 export type BottomTab = (typeof BOTTOM_TABS)[number]
@@ -76,7 +82,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   snap2dEnabled: true,
   snap2dGrid: true,
   snap2dObjects: true,
-  panels: { hierarchy: true, inspector: true, bottom: true, agent: true },
+  panels: { ...DEFAULT_PANELS },
   bottomTab: 'assets',
 
   setTool: (tool) => set({ tool }),

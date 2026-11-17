@@ -77,7 +77,11 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   World (the scene editor and the game), the Plan (Mod+B) and the Controls
   (Mod+6). Screens cover the scene editor but leave the agent panel beside
   them; the sprite sheet editor opens the same way for one image or sheet.
-  Find anything (Mod+K, the search button in the title bar) lists every
+  The world gets the room by default: the bottom dock (Assets, Console)
+  starts closed, the AI panel stays narrow until a conversation starts (or
+  the user drags it), and View › Hide all panels (F11, or Mod+Shift+F) hides
+  every panel and brings the same layout back when pressed again
+  (`shell/layout-store.ts`). Find anything (Mod+K, the search button in the title bar) lists every
   command, everything the Add menus make and every screen, with its shortcut
   and where else it lives. Panels show the common settings first and the rest
   under one "More" per section (`components/ui/More.tsx`); the interface says

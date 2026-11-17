@@ -67,6 +67,7 @@ const requestSchema = z.object({
       files: z.array(z.string().max(500)).max(40),
       more: z.number().int().min(0).optional(),
     })).max(20).optional(),
+    handEdits: z.array(z.string().max(300)).max(25).optional(),
   }).nullable(),
 })
 /** How long after a reply another conversation waits for the editor to save and the restore point after it. */

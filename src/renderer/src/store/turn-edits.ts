@@ -30,7 +30,7 @@ import { rigsStore } from './rig'
 import { boardsStore } from './boards'
 import { controlsStore } from './controls'
 
-interface Step {
+export interface Step {
   path: string
   /** The history entry itself: a step is new when this object was not seen before. */
   entry: object
@@ -40,6 +40,10 @@ interface Step {
   origin: EditOrigin | null
   /** It only brought in a change made to the file on disk. */
   external: boolean
+  /** In effect now (in the history's past, not undone). */
+  done: boolean
+  /** Its undo label. */
+  label: string
 }
 
 const EXTERNAL = /^(?:External change|Changes? (?:sliders )?from (?:the )?file|Remove sliders\.json|Remove controls\.json|Broken controls\.json)/i
@@ -49,27 +53,34 @@ const normalize = (path: string) => path.replaceAll('\\', '/').replace(/^(?:\.\/
 /** Every step in the editor's histories now (done and undone), with who made it. */
 export function editorSteps(): Step[] {
   const out: Step[] = []
-  const add = (path: string | null | undefined, entries: readonly object[], who: (entry: never) => { ai: boolean; origin: EditOrigin | null }, label: (entry: never) => string) => {
+  // `past` (in order) is in effect, `future` is undone.
+  const add = (path: string | null | undefined, past: readonly object[], future: readonly object[], who: (entry: never) => { ai: boolean; origin: EditOrigin | null }, label: (entry: never) => string) => {
     if (!path) return
-    for (const entry of entries) out.push({ path: normalize(path), entry, ...who(entry as never), external: EXTERNAL.test(label(entry as never)) })
+    for (const [entries, done] of [[past, true], [future, false]] as const) {
+      for (const entry of entries) {
+        const text = label(entry as never)
+        out.push({ path: normalize(path), entry, ...who(entry as never), external: EXTERNAL.test(text), done, label: text })
+      }
+    }
   }
   const stamped = (e: { stamp: number }) => ({ ai: isAiStamp(e.stamp), origin: stampOrigin(e.stamp) })
   const marked = (e: { origin?: EditOrigin | null }) => ({ ai: !!e.origin, origin: e.origin ?? null })
   const labelled = (e: { label: string }) => e.label
   const scene = sceneStore.getState()
-  add(scene.path, [...scene.past, ...scene.future], stamped, labelled)
+  add(scene.path, scene.past, scene.future, stamped, labelled)
   const terrain = terrainStore.getState()
-  for (const item of [...terrain.past, ...terrain.future]) add(item.path, [item], stamped, labelled)
+  for (const item of terrain.past) add(item.path, [item], [], stamped, labelled)
+  for (const item of terrain.future) add(item.path, [], [item], stamped, labelled)
   const sliders = slidersStore.getState()
-  add(SLIDERS_FILE, [...sliders.past, ...sliders.future], stamped, labelled)
+  add(SLIDERS_FILE, sliders.past, sliders.future, stamped, labelled)
   for (const [path, file] of Object.entries(pixelStore.getState().files)) {
-    add(path, [...file.past, ...file.future], (e: { source: string; origin?: EditOrigin | null }) => ({ ai: e.source === 'ai' || !!e.origin, origin: e.origin ?? null }),
+    add(path, file.past, file.future, (e: { source: string; origin?: EditOrigin | null }) => ({ ai: e.source === 'ai' || !!e.origin, origin: e.origin ?? null }),
       (e: { source: string; label: string }) => (e.source === 'file' ? 'External change' : e.label))
   }
-  for (const [path, file] of Object.entries(rigsStore.getState().files)) add(path, [...file.past, ...file.future], marked, labelled)
-  for (const [path, file] of Object.entries(boardsStore.getState().files)) add(path, [...file.past, ...file.future], marked, labelled)
+  for (const [path, file] of Object.entries(rigsStore.getState().files)) add(path, file.past, file.future, marked, labelled)
+  for (const [path, file] of Object.entries(boardsStore.getState().files)) add(path, file.past, file.future, marked, labelled)
   const controls = controlsStore.getState()
-  add(CONTROLS_FILE, [...controls.past, ...controls.future], marked, labelled)
+  add(CONTROLS_FILE, controls.past, controls.future, marked, labelled)
   return out
 }
 

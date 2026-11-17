@@ -14,5 +14,6 @@
     "src/preload/**/*",
     "src/shared/**/*",
     "scripts/**/*"
-  ]
+  ],
+  "exclude": ["scripts/bench-starter/**"]
 }

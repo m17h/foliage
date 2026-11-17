@@ -96,7 +96,11 @@ describe('labels, context, usage and errors', () => {
     expect(busy).toContain('"recent":["Move Cube","Delete Lamp"]')
     expect(busy).toContain('"play":"paused"')
     expect(busy).toContain('"consoleErrors":2')
-    expect(userPrompt({ threadId: 't', provider: 'claude', text: 'x', permissionMode: 'ask', model: null, context: { scenePath: null, selection: [] } })).not.toMatch(/screen|recent|consoleErrors/)
+    expect(userPrompt({ threadId: 't', provider: 'claude', text: 'x', permissionMode: 'ask', model: null, context: { scenePath: null, selection: [] } })).not.toMatch(/screen|recent|consoleErrors|changedByUser/)
+    // What the user changed by hand since the last reply; nothing when there is none.
+    const hand = userPrompt({ threadId: 't', provider: 'claude', text: 'x', permissionMode: 'ask', model: null, context: { scenePath: null, selection: [], handEdits: ['Enemy (e1): Enemy.speed 3 → 5'] } })
+    expect(hand).toContain('"changedByUserSinceYourLastReply":["Enemy (e1): Enemy.speed 3 → 5"]')
+    expect(userPrompt({ threadId: 't', provider: 'claude', text: 'x', permissionMode: 'ask', model: null, context: { scenePath: null, selection: [], handEdits: [] } })).not.toContain('changedByUser')
     expect(friendlyError('authentication_failed')).toContain('sign in')
     expect(friendlyError('rate_limit reached')).toContain('limited')
   })

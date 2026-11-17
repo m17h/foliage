@@ -163,24 +163,20 @@ export interface LiveTurnReport {
   textChars: number
   inputChars: number
   permissionRequests: number
+  /** The model Claude Code reported for the session (null: not reported). */
+  model: string | null
 }
 
-/**
- * Development only (the automation step dev:agent, which requires FOLIAGE_LIVE_AGENT=1): ONE real
- * turn through the same provider the chat panel uses (the user's installed Claude Code and their
- * subscription), in the open project, in full-auto mode so nothing waits for a click; asks for
- * outside services that spend credits are refused. Interrupted cleanly at the time limit.
- */
-export async function devAgentTurn(text: string, options: { timeoutMs?: number; model?: string | null; scenePath?: string | null } = {}): Promise<LiveTurnReport> {
-  const threadId = `live-bench-${Date.now()}`
-  const started = Date.now()
-  const report: LiveTurnReport = { outcome: 'error', error: null, wallMs: 0, usage: null, tools: [], textChars: 0, inputChars: 0, permissionRequests: 0 }
+/** Listens to one thread's events until its turn finishes; asks for outside services are refused (benchmark runs). */
+function collectTurn(threadId: string): { report: LiveTurnReport; finished: Promise<void>; stop: () => void } {
+  const report: LiveTurnReport = { outcome: 'error', error: null, wallMs: 0, usage: null, tools: [], textChars: 0, inputChars: 0, permissionRequests: 0, model: null }
   const byCall = new Map<string, LiveTurnReport['tools'][number]>()
   let done!: () => void
   const finished = new Promise<void>((r) => { done = r })
   const listener = (event: AgentEvent): void => {
     if (event.threadId !== threadId) return
-    if (event.type === 'text-delta') report.textChars += event.text.length
+    if (event.type === 'session') report.model = event.model ?? report.model
+    else if (event.type === 'text-delta') report.textChars += event.text.length
     else if (event.type === 'tool-started') {
       const entry: LiveTurnReport['tools'][number] = { name: event.name.replace(/^mcp__engine__/, ''), title: event.title, inputChars: JSON.stringify(event.input ?? {}).length, ok: null }
       report.inputChars += entry.inputChars
@@ -203,21 +199,87 @@ export async function devAgentTurn(text: string, options: { timeoutMs?: number; 
     }
   }
   listeners.add(listener)
+  return { report, finished, stop: () => { listeners.delete(listener) } }
+}
+
+/** True when the turn finished within `ms`, false on time out. */
+async function finishedWithin(finished: Promise<void>, ms: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([finished.then(() => true), new Promise<boolean>((r) => { timer = setTimeout(() => r(false), ms) })])
+  } finally { clearTimeout(timer) }
+}
+
+/**
+ * Development only (the automation step dev:agent, which requires FOLIAGE_LIVE_AGENT=1): ONE real
+ * turn through the same provider the chat panel uses (the user's installed Claude Code and their
+ * subscription), in the open project, in full-auto mode so nothing waits for a click; asks for
+ * outside services that spend credits are refused. Interrupted cleanly at the time limit.
+ */
+export async function devAgentTurn(text: string, options: { timeoutMs?: number; model?: string | null; scenePath?: string | null } = {}): Promise<LiveTurnReport> {
+  const threadId = `live-bench-${Date.now()}`
+  const started = Date.now()
+  const { report, finished, stop } = collectTurn(threadId)
   try {
     await projectReset
     const accepted = await claude.send({ threadId, provider: 'claude', text, permissionMode: 'auto', model: options.model ?? null,
       context: { scenePath: options.scenePath ?? 'scenes/main.scene.json', selection: [] } })
     if (!accepted.ok) return { ...report, outcome: 'refused', error: accepted.error, wallMs: Date.now() - started }
-    const timedOut = await Promise.race([finished.then(() => false), new Promise<boolean>((r) => { timer = setTimeout(() => r(true), options.timeoutMs ?? 1_200_000) })])
-    if (timedOut) {
+    if (!(await finishedWithin(finished, options.timeoutMs ?? 1_200_000))) {
       await claude.interrupt(threadId).catch(() => undefined)
       report.outcome = 'timeout'
     }
     return { ...report, wallMs: Date.now() - started }
   } finally {
-    clearTimeout(timer)
-    listeners.delete(listener)
+    stop()
     await claude.disposeThread(threadId).catch(() => undefined)
+  }
+}
+
+/** A page the dev step runs JavaScript in (the editor window's webContents). */
+export interface DevPage { executeJavaScript(code: string, userGesture?: boolean): Promise<unknown> }
+
+/**
+ * Development only (the automation step dev:chat, which requires FOLIAGE_LIVE_AGENT=1): ONE real
+ * turn sent exactly as the user sends it from the chat panel (window.__foliage.agent: the editor
+ * saves first; the turn's editor context and "Undo Claude's changes" bookkeeping included), in the
+ * panel's active conversation, so a later dev:chat continues the same conversation. Full-auto
+ * mode; asks for outside services are refused; interrupted at the time limit. Resolves once the
+ * panel has finished the reply (its restore point saved); that wait is not in `wallMs`.
+ */
+export async function devChatTurn(page: DevPage, text: string, options: { timeoutMs?: number; model?: string | null } = {}): Promise<LiveTurnReport & { threadId: string | null }> {
+  const started = Date.now()
+  const threadId = await page.executeJavaScript(`(() => {
+    const agent = window.__foliage && window.__foliage.agent && window.__foliage.agent.getState()
+    if (!agent) return null
+    agent.setPermissionMode('auto')
+    agent.setModel(${JSON.stringify(options.model || null)})
+    return agent.activeThreadId
+  })()`, true)
+  if (typeof threadId !== 'string') {
+    return { outcome: 'refused', error: 'The chat panel is not reachable (a build without the dev hooks?).', wallMs: 0, usage: null, tools: [], textChars: 0, inputChars: 0, permissionRequests: 0, model: null, threadId: null }
+  }
+  const { report, finished, stop } = collectTurn(threadId)
+  const idle = '(() => !window.__foliage.agent.getState().threads.some((t) => t.running || t.finishing))()'
+  try {
+    await projectReset
+    const accepted = await page.executeJavaScript(`window.__foliage.agent.getState().send(${JSON.stringify(text)})`, true)
+    if (accepted !== true) {
+      const notice = await page.executeJavaScript(`(() => { const s = window.__foliage.agent.getState(); const t = s.threads.find((x) => x.id === s.activeThreadId); const n = t && [...t.items].reverse().find((i) => i.kind === 'notice'); return n ? n.text : null })()`, true).catch(() => null)
+      return { ...report, outcome: 'refused', error: typeof notice === 'string' ? notice : 'The chat panel did not send the message.', wallMs: Date.now() - started, threadId }
+    }
+    if (!(await finishedWithin(finished, options.timeoutMs ?? 1_200_000))) {
+      await claude.interrupt(threadId).catch(() => undefined)
+      report.outcome = 'timeout'
+      await finishedWithin(finished, 30_000)
+      report.outcome = 'timeout'
+    }
+    const wallMs = Date.now() - started
+    for (let waited = 0; waited < 120_000 && (await page.executeJavaScript(idle, true).catch(() => true)) !== true; waited += 250) {
+      await new Promise((r) => setTimeout(r, 250))
+    }
+    return { ...report, wallMs, threadId }
+  } finally {
+    stop()
   }
 }

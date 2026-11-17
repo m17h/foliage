@@ -66,6 +66,7 @@ import { selectCanRedo, selectCanUndo, useSceneStore } from '@/store/scene'
 import { sheetEditorHandle } from '@/panels/sprites/editor-store'
 import { canRun, getCommand, runCommand, shortcutOf, type CommandId } from './commands'
 import { DemoSubmenu } from './Demos'
+import { isWorldFocused, useLayoutStore } from './layout-store'
 import { PathText } from './PathText'
 import { fileManagerName, useAppInfo } from './platform'
 import { SCREENS } from './screens'
@@ -198,6 +199,7 @@ const PANEL_ITEMS: { command: CommandId; shown: (s: { panels: Record<string, boo
 function ViewMenu() {
   const screen = useShellStore((s) => s.screen)
   const panels = useEditorStore((s) => s.panels)
+  const focused = useLayoutStore(isWorldFocused)
   const bottomTab = useEditorStore((s) => s.bottomTab)
   const playing = usePlayStore((s) => s.status !== 'stopped')
   const showGrid = useEditorStore((s) => s.showGrid)
@@ -234,6 +236,14 @@ function ViewMenu() {
         </DropdownMenuCheckboxItem>
       ))}
       <SlidersMenuItem />
+      <DropdownMenuCheckboxItem
+        checked={focused}
+        shortcut={shortcutOf('view.hidePanels')}
+        disabled={!canRun('view.hidePanels')}
+        onCheckedChange={() => runCommand('view.hidePanels')}
+      >
+        {getCommand('view.hidePanels').label}
+      </DropdownMenuCheckboxItem>
       <CommandItem id="view.resetLayout" icon={LayoutPanelLeft} />
       <DropdownMenuSeparator />
       <DropdownMenuLabel>Viewport</DropdownMenuLabel>

@@ -278,6 +278,21 @@ describe('restore points and the file check after commands', () => {
     await h.provider.shutdown()
   })
 
+  it('tells Claude what the user changed by hand since its last reply (not dropped by the request check)', async () => {
+    const h = harness()
+    const q = setQuery()
+    const handEdits = ['Enemy (e1): moved to [3, 0, -2.5]; Enemy.speed 3 → 5', 'sliders.json: Jump height 4 → 6']
+    expect(await h.provider.send({ ...request, context: { scenePath: null, selection: [], handEdits } })).toEqual({ ok: true, value: null })
+    await tick()
+    const text = JSON.stringify(q.prompts[0]?.message.content)
+    expect(text).toContain('changedByUserSinceYourLastReply')
+    expect(text).toContain('Enemy.speed 3 → 5')
+    expect(text).toContain('Jump height 4 → 6')
+    // Too many lines is a malformed request, not a silently shortened one.
+    expect((await h.provider.send({ ...request, threadId: 't2', context: { scenePath: null, selection: [], handEdits: Array(26).fill('x') } })).ok).toBe(false)
+    await h.provider.shutdown()
+  })
+
   it('refuses a scene write whose locks cannot be checked, records what Claude wrote, and tells the user', async () => {
     const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')
     const { tmpdir } = await import('node:os')

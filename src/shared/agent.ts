@@ -67,6 +67,12 @@ export interface AgentEditorContext {
   consoleErrors?: number
   /** Replies of this conversation the user undid (or brought back) since the last message: the files are as listed now. */
   undone?: AgentUndoNote[]
+  /**
+   * What the user changed by hand since this conversation's last message, one
+   * line per object or document (store/hand-edits.ts; at most 25 lines).
+   * Omitted when nothing changed, and with a conversation's first message.
+   */
+  handEdits?: string[]
 }
 
 /** Who made a change: the reply (its turn id) and the action within it (an engine call, a file tool or command). */

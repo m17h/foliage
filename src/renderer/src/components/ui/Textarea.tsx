@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import type { ComponentProps, Ref } from 'react'
 import { cn } from '@/lib/cn'
 import { fieldClass } from './styles'
@@ -52,6 +52,21 @@ export function Textarea({
   }, [bare, minRows, maxRows])
 
   useLayoutEffect(resize, [resize, value])
+
+  // Text wraps differently at another width: measure again when the width changes (a panel shown
+  // again or resized; one that mounts while its dock is still settling measured a sliver).
+  useEffect(() => {
+    const el = innerRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let width = el.offsetWidth
+    const observer = new ResizeObserver(() => {
+      if (el.offsetWidth === width) return
+      width = el.offsetWidth
+      resize()
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [resize])
 
   return (
     <textarea

@@ -121,6 +121,20 @@ describe('Foliage arm: hand changes in the scene', () => {
     expect(checkSceneSurvival(applied, null)).toMatchObject({ survived: 0 })
   })
 
+  it('finds edits kept as changes on a copy of a reusable object', () => {
+    const doc = { entities: [
+      { id: 'slime', components: { copyOf: { file: 'a.object.json', changes: { 'behaviors.Health.max': 3, 'behaviors.Patroller': { distance: 2.5 } } } } },
+      { id: 'coin', components: { copyOf: { file: 'b.object.json', changes: { 'sprite.color': '#E0457B' } } } },
+    ] }
+    const edits = [
+      { id: 'h2', kind: 'param', label: 'max', applied: true, entity: 'slime', entityName: 'slime', before: null, path: ['components', 'behaviors', 'Health', 'max'], value: 3 },
+      { id: 'h4', kind: 'recolor', label: 'color', applied: true, entity: 'coin', entityName: 'coin', before: null, path: ['components', 'sprite', 'color'], value: '#e0457b' },
+      { id: 'h6', kind: 'param', label: 'distance', applied: true, entity: 'slime', entityName: 'slime', before: null, path: ['components', 'behaviors', 'Patroller', 'distance'], value: 2.5 },
+      { id: 'h7', kind: 'param', label: 'other', applied: true, entity: 'slime', entityName: 'slime', before: null, path: ['components', 'behaviors', 'Health', 'regen'], value: 1 },
+    ]
+    expect(checkSceneSurvival(edits as never, doc)).toMatchObject({ checked: 4, survived: 3, lost: ['other'] })
+  })
+
   it('reports an edit it could not make', async () => {
     const store = fakeStore(sceneDoc())
     const edits = planSceneHandEdits(store.getState().doc)

@@ -283,8 +283,9 @@ function sourceFiles(dir) {
       else if (/\.(ts|tsx|js|jsx|mjs)$/.test(name) && !/\.config\./.test(name)) files.push({ path: relative(dir, full).replaceAll('\\', '/'), text: readFileSync(full, 'utf8') })
     }
   }
+  // Paths are relative to the project folder already ("src/main.ts").
   if (existsSync(join(dir, 'src'))) walk(join(dir, 'src'))
-  return files.map((f) => ({ ...f, path: `src/${f.path}` }))
+  return files
 }
 function snapshot(dir, target) {
   rmSync(target, { recursive: true, force: true })

@@ -213,6 +213,29 @@ Every fix needs a regression test. IDs are referenced in commits and reports.
 | [ ] N5 | Load tools by project type (no pixel/character/bake tools in 3D unless those screens are open; Plan tools only when a board exists) | M | 3D project sends < ~40k chars of tools, and the benchmark shows no regression |
 | [ ] N6 | One default route per request type in the guide | S–M | Benchmark shows fewer tool calls |
 
+## 4b. Pilot fixes: 2D quality (from the 2026-11-17 platformer pilot)
+
+Reports: `docs/reviews/2026-11-17/pilot-foliage-visuals.md`, `pilot-foliage-feel.md`.
+Verdict: the art, level generation and controller are good; the problems are engine
+bugs where things touch (ground art vs colliders, corners, enemies) plus missing poses.
+Every 2D game inherits these, so they come before the rest of the pilot.
+
+| # | Fix | Size | Done when |
+|---|---|---|---|
+| [ ] P1 | Side-view ground art drawn to the cell's top and open sides, so the drawn surface matches the collider (fixes hovering hero/enemies/props, slope joints) | M | Nothing hovers; slope ends meet flat grass |
+| [ ] P2 | Corner-proof grounding: grounded only when falling/still with contact under the feet; rounded-box collider for 2D platformer characters | S–M | No "landing" while rising beside a wall; no perching mid-air on corners |
+| [ ] P3 | Corner correction and ledge assist (near miss at a wall top pops up, keeps speed) | M | Scripted near-miss jumps clear the ledge |
+| [ ] P4 | Kit sprites get the kit's own collider size (not the placeholder capsule) | S | Collider matches drawn hero |
+| [ ] P5 | Jump/fall poses: leaning run frame as fallback; then jump, fall, land, climb frames in the kit | S then M | Hero never shows idle in the air |
+| [ ] P6 | Hits that read: short knockback with no braking (~1 m), pass-through enemies, defeated enemies stop colliding | S | Can't be pinned or stand on enemies; stomp doesn't re-bounce |
+| [ ] P7 | Pre-warm effects and sounds at scene start (first coin froze 73–78 ms) | S | No first-pickup hitch |
+| [ ] P8 | Side-view tree/bush art: trunk to bottom, no mid-air shadow; backdrop strips filled below base | S | Trees stand on the ground |
+| [ ] P9 | Level generator: trees only on flat solid ground, places off trees/slopes, walkable step rhythm, reachability check, edge walls, wired exit | M | Generated level has no unreachable coins or open edges |
+| [ ] P10 | Camera: `tilemap_create`/`set_up_character` move the camera to the start (and say so truthfully); side-view lead/look-ahead defaults; landscape play view | S–M | No "blank world" detour (cost Claude ~20 calls) |
+| [ ] P11 | Ground/water art: slope crest/foot pieces, flat-topped side water, seamless shading, earth-to-cave transition | M | No stair-step seams or water gaps |
+| [ ] P12 | Verification: capture mode with collider outlines; lint "not resting on a surface"; guide line for close captures along the path in 2D | M | Claude's checks would have caught P1/P8 |
+| [ ] P13 | Tool text: `describe_scene` lists layers; lock messages say who locked (engine vs user); `play_game` ignores harmless extra fields; guide says use `node`, not Python | S | The pilot's 4 tool errors can't recur |
+
 ---
 
 ## 5. Phase 3: Next (about 1–2 months)
@@ -368,3 +391,22 @@ _(none yet)_
   `--yes` + `FOLIAGE_LIVE_AGENT=1`. Pilot (`--runs 1`): 12 turns, ~77 min typical;
   full: 36 turns, ~3.8 h. Not automated: export-and-share step, human time per edit.
   The Foliage `dev:chat` path is untested until the first real run.
+- 2026-11-17: N4 pilot, platformer only. Foliage: build 3.5 min (47 tool calls, 13 of
+  them play tests, 4 tool errors), double jump follow-up 12 s, plays, and the hand edits
+  kept 5/5 after the follow-up and the undo (the report said 3/5 because of a scorer bug:
+  edits on copies of reusable objects live in `copyOf.changes`; fixed, and losses are no
+  longer double-counted). Plain arm: Claude built the game, then the harness crashed
+  (`src/src/` path bug, fixed) before the hand edits, so there are no plain scores yet.
+  **Owner played both:** Foliage had the better art and design, but visual bugs
+  (floating trees, odd corners) and felt janky; plain was simpler but solid.
+  Two Opus agents are diagnosing it (visuals and build path; movement feel). Reports go
+  to `docs/reviews/2026-11-17/pilot-foliage-*.md`.
+- 2026-11-17: Pilot diagnosis done (two Opus agents). Visual bugs are engine bugs: side
+  ground art drawn 1/4 cell below the collider top (everything hovers 0.25 m), top-down
+  tree art reused in side view, slope pieces mismatched, generator placement. Feel: the
+  controller itself is good (coyote, buffer, variable jump, fixed 60 Hz step all
+  measured working); jank comes from the capsule catching tile corners (8 of 23 landings
+  fired mid-rise), a placeholder-sized collider, no jump/fall poses, hits that don't
+  read, a 73–78 ms first-coin freeze, and a choppy generated level. Claude spent ~20 of
+  45 calls on a camera-start problem. Fixes added as section 4b (P1–P13), ahead of the
+  rest of the pilot.

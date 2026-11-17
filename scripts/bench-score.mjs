@@ -197,11 +197,38 @@ export function sceneValueAt(doc, edit) {
     at = doc && Array.isArray(doc.entities) ? doc.entities.find((e) => e && e.id === edit.entity) : null
     if (!at) return { missing: true }
   } else at = doc
+  const entity = at
   for (const key of edit.path) {
-    if (at == null || typeof at !== 'object') return { value: undefined }
+    if (at == null || typeof at !== 'object') { at = undefined; break }
     at = at[key]
   }
+  if (at === undefined && edit.entity) {
+    const fromCopy = copyChangeAt(entity, edit.path)
+    if (fromCopy !== undefined) return { value: fromCopy }
+  }
   return { value: at }
+}
+
+/**
+ * A copy of a reusable object keeps its edits in `components.copyOf.changes`, keyed by a dotted
+ * path below `components` (`behaviors.Health.max`, `sprite.color`), or by a shorter key whose value
+ * holds the rest (`behaviors.Patroller: { distance: 2.5 }`). Self-contained.
+ */
+function copyChangeAt(entity, path) {
+  const changes = entity?.components?.copyOf?.changes
+  if (!changes || typeof changes !== 'object' || path[0] !== 'components') return undefined
+  const rest = path.slice(1)
+  for (let n = rest.length; n > 0; n--) {
+    const key = rest.slice(0, n).join('.')
+    if (!(key in changes)) continue
+    let at = changes[key]
+    for (const k of rest.slice(n)) {
+      if (at == null || typeof at !== 'object') return undefined
+      at = at[k]
+    }
+    return at
+  }
+  return undefined
 }
 
 /** Equal values, numbers within a small tolerance, colors case-insensitive. Self-contained. */
@@ -483,9 +510,11 @@ export function keptAllHandEdits(run) {
   return applied >= 5 && !!run.survival && run.survival.checked >= 5 && run.survival.survived === run.survival.checked && lostAfterUndo === 0
 }
 
-/** Hand changes lost: applied but missing after the follow-up, plus any lost to the undo. */
+/** Hand changes lost: applied but missing after the follow-up, plus any more lost to the undo (each counted once). */
 export function lostHandEdits(run) {
-  return (run.survival?.lost?.length ?? 0) + (run.undo?.survival?.lost?.length ?? 0)
+  const afterFollowUp = new Set(run.survival?.lost ?? [])
+  const moreAfterUndo = (run.undo?.survival?.lost ?? []).filter((label) => !afterFollowUp.has(label))
+  return afterFollowUp.size + moreAfterUndo.length
 }
 
 /** One arm's numbers over a set of runs. */

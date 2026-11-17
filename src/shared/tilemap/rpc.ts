@@ -20,6 +20,8 @@ export const tilemapRpcSchemas = {
     look: z.enum(LOOKS).optional().describe('classic 16 px or rich 32 px tiles (default: the camera\'s)'),
     seed: z.number().int().min(1).max(1e9).optional(),
     dress: z.boolean().optional().describe('Place 2D kit things on marked places (default true)'),
+    rough: z.number().min(0).max(1).optional().describe('Side view: 0 long runs and ramps .. 1 more ledges, pits, jumps (default 0.5)'),
+    edges: z.boolean().optional().describe('Side view: walls at both ends (default true)'),
   }),
   'tilemap.edit': z.strictObject({
     map: z.string().min(1).optional().describe('Entity id; omitted: the scene\'s tilemap'),

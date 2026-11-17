@@ -5,7 +5,7 @@
  */
 import { nativeImage, protocol, session, webFrameMain, type BrowserWindow, type WebContents } from 'electron'
 import { GAME_ORIGIN, GAME_SCHEME } from '@shared/play'
-import type { EngineCapture } from '@shared/engine-rpc'
+import type { CaptureColliders, EngineCapture } from '@shared/engine-rpc'
 import { getMainWindow, handle, listen } from '../context'
 import { invokeEngine, registerLocalEngineMethod } from '../engine-rpc'
 import { capturePageWithin, drawsNow, looksBlank } from '../editor-capture'
@@ -62,7 +62,23 @@ export function secureGameFrames(window: BrowserWindow): void {
 
 const MAX_CAPTURE = 4096
 
-async function captureGame(maxSize = 1280): Promise<EngineCapture> {
+/**
+ * The game as the user sees it; `colliders`: with the physics outlines drawn over it (the game draws them
+ * on its frames while the picture is taken, then stops).
+ */
+async function captureGame(maxSize = 1280, colliders?: CaptureColliders): Promise<EngineCapture> {
+  if (!colliders) return captureGameView(maxSize)
+  await invokeEngine('game.outlines', { on: true, tiles: colliders !== 'objects' })
+  try {
+    // A frame or two for the game page to draw them and the window to show it.
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    return await captureGameView(maxSize)
+  } finally {
+    await invokeEngine('game.outlines', { on: false }).catch(() => undefined)
+  }
+}
+
+async function captureGameView(maxSize = 1280): Promise<EngineCapture> {
   const window = getMainWindow()
   if (!window) throw new Error('The editor window is not available.')
   const rect = await invokeEngine('game.viewRect', {})
@@ -128,7 +144,7 @@ export function registerGame(): () => void {
       behaviorFiles: result.behaviorFiles,
     }
   })
-  registerLocalEngineMethod('game.capture', (params) => captureGame(params.maxSize))
+  registerLocalEngineMethod('game.capture', (params) => captureGame(params.maxSize, params.colliders))
   return startGameService()
 }
 

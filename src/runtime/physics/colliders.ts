@@ -3,8 +3,11 @@
  * and world scale) into a concrete physics shape. Pure, so it is unit tested.
  *
  * `auto` fits the entity's mesh exactly (`size` is ignored); without a mesh
- * it fits the sprite frame as a box `SPRITE_COLLIDER_DEPTH` deep; with
- * neither it is a box of `size`. Mesh shapes:
+ * it fits the sprite's drawn body (render/sprites/fit.ts: a 2D kit sprite's
+ * declared collision, else the box around its rest pose's non-transparent
+ * pixels; the whole frame when neither is known) as a box
+ * `SPRITE_COLLIDER_DEPTH` deep (a kit capsule or circle keeps its shape);
+ * with neither it is a box of `size`. Mesh shapes:
  *   box       box
  *   sphere    sphere
  *   plane     a 0.1 m thick box whose top face is the plane
@@ -56,6 +59,17 @@ export const SPRITE_COLLIDER_DEPTH = 0.5
 
 /** A sprite's quad in the entity's local space, before scale (see render/sprites quadLayout). */
 export interface SpriteBox {
+  width: number
+  height: number
+  centerX: number
+  centerY: number
+  /** The drawn body inside the quad, same space (render/sprites/fit.ts), which `auto` fits when known. */
+  fit?: SpriteBodyFit | null
+}
+
+/** A sprite's drawn body (render/sprites/fit.ts SpriteFit). */
+export interface SpriteBodyFit {
+  shape: 'box' | 'capsule' | 'sphere'
   width: number
   height: number
   centerX: number
@@ -184,9 +198,13 @@ export function planCollider(
   if (collider.shape === 'auto') {
     if (!mesh && model) return { ...modelAuto(model, s), offset: addOffset(offset, modelCenter(model), s) }
     if (!mesh && sprite) {
-      offset[0] += sprite.centerX * s.x
-      offset[1] += sprite.centerY * s.y
-      return { shape: box(sprite.width, sprite.height, SPRITE_COLLIDER_DEPTH / Math.max(MIN_EXTENT, Math.abs(s.z)), s), offset, label: 'box' }
+      const fit = sprite.fit ?? null
+      const b = fit ?? sprite
+      offset[0] += b.centerX * s.x
+      offset[1] += b.centerY * s.y
+      if (fit?.shape === 'capsule') return { shape: capsule(fit.width, fit.height, s), offset, label: 'capsule' }
+      if (fit?.shape === 'sphere') return { ...roundShape('ball', fit.width, fit.width, s), offset }
+      return { shape: box(b.width, b.height, SPRITE_COLLIDER_DEPTH / Math.max(MIN_EXTENT, Math.abs(s.z)), s), offset, label: 'box' }
     }
     if (!mesh) return { shape: box(w, h, d, s), offset, label: 'box' }
     switch (mesh.shape) {

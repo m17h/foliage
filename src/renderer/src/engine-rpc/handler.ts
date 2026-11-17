@@ -33,6 +33,7 @@ import { runAsAi } from '@/store/ai-edits'
 import { projectStore } from '@/store/project'
 import { getViewportHandle } from '@/viewport/handle'
 import { gameCanvasCapture, gameState, gameViewRect, listBehaviors, playGame, sendGameInput, stopGame } from '@/play/agent'
+import { setGameOutlines } from '@/play/controller'
 import { boardHandlers, boardSchemas } from './board-handlers'
 import { pixelHandlers, pixelSchemas } from './pixel-handlers'
 import { pixelCraftHandlers, pixelCraftSchemas } from './pixel-craft-handlers'
@@ -284,15 +285,16 @@ const handlers: Handlers = {
     return { selection: sceneStore.getState().selection }
   },
 
-  async 'viewport.capture'({ maxSize, view }) {
+  async 'viewport.capture'({ maxSize, view, colliders }) {
     const viewport = getViewportHandle()
     if (!viewport) throw new Error('The viewport is not visible right now.')
-    if (!view) return viewport.capture(maxSize ?? 1280)
+    const options = colliders ? { colliders } : {}
+    if (!view) return viewport.capture(maxSize ?? 1280, options)
     // A picture from elsewhere: the user's camera is put back afterwards.
     const saved = viewport.saveCamera?.()
     viewport.viewFrom?.(view.at, view.from, view.distance)
     try {
-      return await viewport.capture(maxSize ?? 1280)
+      return await viewport.capture(maxSize ?? 1280, options)
     } finally {
       if (saved !== undefined) viewport.restoreCamera?.(saved)
     }
@@ -305,6 +307,7 @@ const handlers: Handlers = {
   'game.input': (params) => sendGameInput(params),
   'game.viewRect': () => gameViewRect(),
   'game.canvasCapture': (params) => gameCanvasCapture(params),
+  'game.outlines': (params) => ({ ok: setGameOutlines(params.on, params.tiles !== false) }),
   ...boardHandlers,
   ...pixelHandlers,
   ...pixelCraftHandlers,
@@ -425,7 +428,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
         sound: z.record(z.string(), z.unknown()).nullable().optional(),
       }) }),
       'editor.select': z.strictObject({ ids, focus: z.boolean().optional() }),
-      'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().max(100_000).optional() }).optional() }),
+      'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().max(100_000).optional() }).optional(), colliders: z.union([z.boolean(), z.literal('objects')]).optional() }),
       'game.listBehaviors': z.strictObject({}),
       'game.play': z.strictObject({
         scene: z.string().min(1).max(500).optional(),
@@ -441,6 +444,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       'game.input': z.strictObject({ steps: inputSteps, consoleLimit: z.number().int().min(0).max(200).optional() }),
       'game.viewRect': z.strictObject({}),
       'game.canvasCapture': z.strictObject({ maxSize: z.number().int().min(16).max(4096).optional() }),
+      'game.outlines': z.strictObject({ on: z.boolean(), tiles: z.boolean().optional() }),
       ...boardSchemas,
       ...pixelSchemas,
       ...pixelCraftSchemas,

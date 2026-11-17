@@ -186,6 +186,8 @@ export type GameMessage =
   | { type: 'pointer-lock'; locked: boolean }
   /** Answer to `capture`: the game's canvas (no HTML over it), or null when it could not be read. */
   | { type: 'capture'; requestId: number; image: { mimeType: 'image/jpeg'; base64: string; width: number; height: number } | null }
+  /** Answer to `placement`: the placement lint's lines (empty when everything stands where it should). */
+  | { type: 'placement'; requestId: number; lines: string[] }
 
 // --- editor -> game ---------------------------------------------------------
 
@@ -222,6 +224,10 @@ export type HostMessage =
   | { type: 'snapshot'; requestId: number }
   /** Render a frame now and send the canvas back (a picture when the editor window is covered and the compositor shows nothing). */
   | { type: 'capture'; requestId: number; maxSize: number }
+  /** The placement lint on the scene as its file places things (runtime/placement.ts). */
+  | { type: 'placement'; requestId: number }
+  /** Collider outlines drawn over every frame (on), or not; `tiles`: false leaves the tilemaps' collision out. */
+  | { type: 'outlines'; on: boolean; tiles?: boolean }
   /** Project images or sprite sheets changed on disk (e.g. pixel art re-exported): sprites using them reload. */
   | { type: 'files-changed'; paths: string[] }
   /** Time GPU passes too (the frame breakdown is open); costs a little, so only while someone looks. */

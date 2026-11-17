@@ -9,7 +9,7 @@ import { ACTION_ID_PATTERN, GAME_INPUT_LIMITS, KEY_CODE_PATTERN, type EngineRpcM
 import type { EngineInvoker } from './types'
 import { boardTools } from './board-tools'
 import { referenceTool } from './reference-tool'
-import { playTest } from './play-test'
+import { playStarted, playTest } from './play-test'
 import { compactTool, explainIssues, slimToolListing } from './compact-tools'
 import { pixelTools } from './pixel-tools'
 import { rigTools } from './rig-tools'
@@ -85,6 +85,7 @@ export const engineSchemas = {
     maxSize: z.number().int().positive().max(4096).optional().describe('Maximum screenshot dimension in pixels'),
     view: z.object({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().optional() }).strict().optional()
       .describe('Picture from here (the user\'s view is put back after): look at "at" from "from", or keep the direction at "distance" m (2D: half the height shown)'),
+    colliders: z.union([z.boolean(), z.literal('objects')]).optional().describe('Outline physics over the art: magenta solid, yellow triggers, cyan one-way; tile collision too ("objects": without it)'),
   },
   check_game_code: {
     behaviors: z.boolean().optional().describe('Also list the behaviors the code defines (name, description, parameters with types and defaults, source file) as the editor shows them'),
@@ -96,7 +97,7 @@ export const engineSchemas = {
     waitMs: z.number().int().min(0).max(10_000).optional().describe('start: ms to let it run before reporting first logs and errors (default 1500)'),
     input: z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).optional(),
     watch: z.array(z.string().min(1)).max(12).optional().describe('Entity ids or names reported after each step: position, velocity, animation, facing (default: the player)'),
-    capture: z.boolean().optional().describe('A screenshot as the user sees it (HUD included), at the end'),
+    capture: z.union([z.boolean(), z.literal('colliders')]).optional().describe('A screenshot as the user sees it (HUD included), at the end; "colliders": with physics outlines'),
     stop: z.boolean().optional().describe('Stop the game at the end'),
     consoleLimit: z.number().int().min(0).max(200).optional().describe('Console lines to return, newest last (default 30)'),
     sinceConsoleId: z.number().int().min(0).optional().describe('running, report: only console lines after this id (the last you saw)'),
@@ -153,6 +154,7 @@ async function noted<T extends { content: unknown[] }>(result: Promise<T>, note:
  */
 export function playGame(invoke: EngineInvoker, p: PlayInput) {
   const { mode = 'start', scene, restart, waitMs, input, watch, capture, stop, consoleLimit, sinceConsoleId, entities, maxSize } = p
+  const colliders = capture === 'colliders' ? { colliders: true as const } : {}
   const given = (fields: Record<string, unknown>) => Object.entries(fields).filter(([, v]) => v !== undefined).map(([k]) => k)
   if (mode === 'stop') {
     const extra = given({ scene, restart, waitMs, input, watch, capture })
@@ -161,7 +163,7 @@ export function playGame(invoke: EngineInvoker, p: PlayInput) {
   }
   if (mode === 'start') {
     const note = ignoredNote(given({ sinceConsoleId, entities }), 'they shape the report of play_game({mode: "running"}) without input')
-    if (!(input || watch || capture || stop)) return noted(engineToolCall(invoke, 'game.play', { scene, restart, waitMs }), note)
+    if (!(input || watch || capture || stop)) return noted(playStarted(invoke, { scene, restart, waitMs }), note)
     return noted(playTest(invoke, { scene, restart, waitMs }, { steps: input, watch, capture, stop, consoleLimit, maxSize }), note)
   }
   const extra = given({ scene, restart, waitMs })
@@ -174,7 +176,7 @@ export function playGame(invoke: EngineInvoker, p: PlayInput) {
   if (watch) return fail('watch reports after input steps. Without input, play_game({mode: "running"}) reports every entity.')
   if (capture || stop) {
     const note = ignoredNote(given({ sinceConsoleId, entities, consoleLimit }), 'they shape the report, which capture and stop do not give')
-    if (capture && !stop) return noted(engineToolCall(invoke, 'game.capture', { maxSize }), note)
+    if (capture && !stop) return noted(engineToolCall(invoke, 'game.capture', { maxSize, ...colliders }), note)
     if (stop && !capture) return noted(engineToolCall(invoke, 'game.stop', {}), note)
     return noted(playTest(invoke, null, { capture, stop, maxSize }), note)
   }
@@ -221,7 +223,7 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
       const list = await engineToolCall(invoke, 'game.listBehaviors', {})
       return { ...(list.isError ? { isError: true } : {}), content: [...check.content, ...list.content] }
     }),
-    compactTool('play_game', 'Run and test the game; never add test code to it. mode start (default): save, rebuild and (re)start from the saved scene; reports ok, errors, first console lines, stats, entity snapshot. Test in the SAME call: input steps held like a player (actions from controls.json preferred), watch, capture, stop: positions, animations, facing and console after each step. mode running: the game already running: input/watch/capture/stop; capture alone = screenshot with HUD; nothing = full report (console lines with ids and file:line, fps, entities). mode stop: back to editing.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED) held for the step: true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: raw KeyboardEvent.code ("KeyW", "Space") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]` } }, (p) => playGame(invoke, p)),
+    compactTool('play_game', 'Run and test the game; never add test code to it. mode start (default): save, rebuild and (re)start from the saved scene; reports ok, errors, first console lines, stats, entity snapshot, placement (things floating, in walls, off the map). Test in the SAME call: input steps held like a player (actions from controls.json preferred), watch, capture, stop: positions, animations, facing and console after each step. mode running: the game already running: input/watch/capture/stop; capture alone = screenshot with HUD; nothing = full report (console lines with ids and file:line, fps, entities). mode stop: back to editing.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED) held for the step: true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: raw KeyboardEvent.code ("KeyW", "Space") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]` } }, (p) => playGame(invoke, p)),
     referenceTool({ splats }),
     ...boardTools(invoke),
     ...pixelTools(invoke),

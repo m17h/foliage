@@ -48,7 +48,8 @@ export function kitGameplay(id: string, tags: readonly string[] = []): KitGamepl
 
   // Things in the world.
   if (has(t, 'checkpoint', 'respawn')) return { behaviors: { Checkpoint: {} }, collider: { trigger: true } }
-  if (has(t, 'exit') && has(t, 'door')) return { behaviors: { Teleport: { on: 'use' } }, collider: { trigger: true } }
+  // An exit door with nowhere set ends the level ("Goes to" or "Scene" on its card make it lead on).
+  if (has(t, 'exit') && has(t, 'door')) return { behaviors: { Teleport: { on: 'use', finish: true } }, collider: { trigger: true } }
   if (has(t, 'chest')) return { behaviors: { Chest: {} }, collider: { solid: true } }
   if (has(t, 'door', 'gate') && !has(t, 'key', 'pickup')) return { behaviors: { Door: {} }, collider: { solid: true } }
   if (has(t, 'plate')) return { behaviors: { Switch: { kind: 'plate' } }, collider: { trigger: true } }

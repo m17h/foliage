@@ -21,7 +21,7 @@
 import { CHUNK, type TilemapDoc } from './format'
 import { TILE_BASE, type TilemapData } from './data'
 import { builtinTerrain, meaningOf, type TerrainMeaning, type TerrainSpec } from './terrains'
-import type { AtlasPic, TerrainPics, TileAtlas } from './art/atlas'
+import { NATURAL_SIDE_GROUND, SIDE_LIQUIDS, type AtlasPic, type TerrainPics, type TileAtlas } from './art/atlas'
 import { E, N, NE, NW, S, SE, SW, W } from './art/shapes'
 
 /** One picture to draw: cell rectangle (x right, y down, may extend past its cell), slot, atlas and the part of the picture. */
@@ -44,8 +44,11 @@ export interface Quad {
   light: number
   /** Large-scale variation amount: brightness then follows `variationAt` smoothly across cells (per corner). */
   vary: number
-  /** Side view: brightness at the quad's top and bottom (ground darkens with depth). */
-  shade?: [number, number]
+  /**
+   * Side view: brightness at the quad's corners, top-left, top-right, bottom-left, bottom-right
+   * (ground darkens with depth; corners are shared with the neighbours, so it is seamless).
+   */
+  shade?: [number, number, number, number]
 }
 
 /** A terrain as the map uses it: its catalog entry, its pictures, its meaning. */
@@ -193,6 +196,81 @@ export function faceRow(data: TilemapData, r: MapResolver, layer: number, x: num
   return -1
 }
 
+/** Side view: is (x, y) ground on this layer (a solid or a slope)? */
+function groundAt(data: TilemapData, r: MapResolver, layer: number, x: number, y: number): boolean {
+  const k = r.terrainOf(data.get(layer, x, y))?.spec.kind
+  return k === 'solid' || k === 'slope'
+}
+
+/** How far side-view shading reaches sideways (cells) and the deepest it counts. */
+const DEPTH_REACH = 8
+const DEPTH_CAP = 9
+
+/**
+ * Side view: how deep below the surface each cell corner of a region is
+ * (corners x0..x1, lines y0..y1). A column's own depth is the ground cells
+ * straight above; a corner takes the shallowest of the columns around it
+ * that have ground there, plus one per column away. So a cell under a step
+ * or a pillar shades like its neighbours with a gentle slant, instead of a
+ * whole column turning darker (vertical seams), and corners are shared, so
+ * the brightness is continuous from cell to cell.
+ */
+export function sideDepths(data: TilemapData, r: MapResolver, layer: number, x0: number, y0: number, x1: number, y1: number): (x: number, y: number) => number {
+  const cxMin = x0 - 1 - DEPTH_REACH
+  const cols = x1 + DEPTH_REACH - cxMin + 1
+  const lines = y1 - y0 + 1
+  const depth = new Uint8Array(cols * lines)
+  const counts = new Uint8Array(cols * lines)
+  for (let i = 0; i < cols; i++) {
+    const c = cxMin + i
+    let run = 0
+    let below = groundAt(data, r, layer, c, y0 - DEPTH_CAP - 1)
+    for (let y = y0 - DEPTH_CAP - 1; y < y1; y++) {
+      // Line y + 1 lies under row y: `run` ground cells straight above it.
+      const here = below
+      below = groundAt(data, r, layer, c, y + 1)
+      run = here ? Math.min(DEPTH_CAP, run + 1) : 0
+      const ly = y + 1
+      if (ly < y0) continue
+      depth[(ly - y0) * cols + i] = run
+      counts[(ly - y0) * cols + i] = here || below ? 1 : 0
+    }
+  }
+  const w = x1 - x0 + 1
+  const out = new Float32Array(w * lines)
+  for (let ly = 0; ly < lines; ly++) for (let cx = x0; cx <= x1; cx++) {
+    let best = DEPTH_CAP
+    for (let k = 0; k <= DEPTH_REACH && k < best; k++) {
+      const a = (cx - 1 - k - cxMin) + ly * cols
+      const b = (cx + k - cxMin) + ly * cols
+      if (counts[a]) best = Math.min(best, depth[a]! + k)
+      if (counts[b]) best = Math.min(best, depth[b]! + k)
+    }
+    out[ly * w + cx - x0] = best
+  }
+  return (x, y) => out[(y - y0) * w + x - x0]!
+}
+
+/** Side-view brightness at a depth (cells below the surface). */
+export const depthShade = (k: number): number => Math.max(0.55, 1 - 0.065 * Math.max(0, k - 0.6))
+
+/**
+ * Fringe sides: the side, its two ends (counter-clockwise from the side) and the diagonals beyond them, as
+ * neighbour bits. An end tapers off when the cell or the diagonal there is open (an outline or a surface lip).
+ */
+const FRINGE_ENDS: [number, number, number, number, number][] = [
+  [N, W, E, NW, NE],
+  [E, N, S, NE, SE],
+  [S, E, W, SE, SW],
+  [W, S, N, SW, NW],
+]
+const FRINGE_DIAGONALS: [number, number, number][] = [
+  [NE, N, E],
+  [SE, S, E],
+  [SW, S, W],
+  [NW, N, W],
+]
+
 /** Pictures of one chunk of one layer. */
 export function chunkQuads(doc: TilemapDoc, data: TilemapData, r: MapResolver, layer: number, cx: number, cy: number, out: Quad[] = []): Quad[] {
   const variation = doc.layers[layer]?.variation ?? 0
@@ -208,6 +286,21 @@ export function chunkQuads(doc: TilemapDoc, data: TilemapData, r: MapResolver, l
   }
   const nb: number[] = new Array(8)
   const stack: ResolvedTerrain[] = []
+  const sideView = doc.view === 'side'
+  let depths: ((x: number, y: number) => number) | null = null
+  /** Side view: the corner brightness of cell (x, y) (made for the chunk on first use). */
+  const shadeOf = (x: number, y: number): [number, number, number, number] => {
+    depths ??= sideDepths(data, r, layer, x0, y0, x1, y1)
+    return [depthShade(depths(x, y)), depthShade(depths(x + 1, y)), depthShade(depths(x, y + 1)), depthShade(depths(x + 1, y + 1))]
+  }
+  /** Does any layer block at (x, y) (walls and floors that liquids fill up to)? */
+  const blocksAt = (x: number, y: number) => {
+    for (let li = 0; li < doc.layers.length; li++) {
+      const v = data.get(li, x, y)
+      if (v && r.meaningOfValue(v)?.blocks) return true
+    }
+    return false
+  }
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
       const v = data.get(layer, x, y)
@@ -224,15 +317,22 @@ export function chunkQuads(doc: TilemapDoc, data: TilemapData, r: MapResolver, l
       if (blendKind(kind)) {
         // Neighbour orders (outside the map: the same as this cell; another family: the same; empty: lowest).
         const side = kind === 'solid'
+        // Side-view liquids fill up to walls and floors: blocking cells on any layer count as more of it.
+        const liquid = sideView && t.atlas === 0 && SIDE_LIQUIDS.has(t.spec.art ?? t.spec.id)
         for (let k = 0; k < 8; k++) {
           const [dx, dy] = DIRS[k]!
           const nx = x + dx
           const ny = y + dy
           if (!data.inside(nx, ny)) {
-            nb[k] = side && dy < 0 ? -Infinity : t.order
+            // Beyond the map, ground goes on (a cave ceiling at the top edge has no surface); a liquid's top stays open.
+            nb[k] = liquid && dy < 0 ? -Infinity : t.order
             continue
           }
           const nv = data.get(layer, nx, ny)
+          if (liquid) {
+            nb[k] = nv === v || blocksAt(nx, ny) ? t.order : -Infinity
+            continue
+          }
           if (!nv) {
             nb[k] = -Infinity
             continue
@@ -250,7 +350,7 @@ export function chunkQuads(doc: TilemapDoc, data: TilemapData, r: MapResolver, l
         stack.length = 0
         stack.push(t)
         let m = maskFor(t.order)
-        if (m !== 255 && !side) {
+        if (m !== 255 && !side && !liquid) {
           // Lower terrains around, highest first, until one is whole here.
           const lower: ResolvedTerrain[] = []
           for (let k = 0; k < 8; k++) {
@@ -265,18 +365,8 @@ export function chunkQuads(doc: TilemapDoc, data: TilemapData, r: MapResolver, l
           }
         }
         const l = light(x, y)
-        // Side view: the deeper below the surface, the darker (a smooth gradient, top to bottom of each cell).
-        let shade: [number, number] | undefined
-        if (side) {
-          let d = 0
-          while (d < 8) {
-            const above = r.terrainOf(data.get(layer, x, y - d - 1))
-            if (!above || above.spec.kind !== 'solid') break
-            d++
-          }
-          const at = (k: number) => Math.max(0.55, 1 - 0.065 * Math.max(0, k - 0.6))
-          shade = [at(d), at(d + 1)]
-        }
+        // Side view: the deeper below the surface, the darker (smooth across cells, see `sideDepths`).
+        const shade = side ? shadeOf(x, y) : undefined
         for (let i = stack.length - 1; i >= 0; i--) {
           const u = stack[i]!
           m = maskFor(u.order)
@@ -287,8 +377,48 @@ export function chunkQuads(doc: TilemapDoc, data: TilemapData, r: MapResolver, l
             const blobs = up.blobs ?? [up.blob]
             pic = blobs[blobs.length > 1 ? Math.floor(hash3(x, y, seed + 97 + u.index) * blobs.length) : 0]![m]!
           }
+          const before = out.length
           push(x, y, 1, 1, 0, u.atlas, pic, l)
-          if (shade) out[out.length - 1]!.shade = shade
+          if (shade && out.length > before) out[before]!.shade = shade
+        }
+        if (side) {
+          const overlay = (pic: number | undefined) => {
+            if (pic === undefined || pic < 0) return
+            const before = out.length
+            push(x, y, 1, 1, 0, 0, pic)
+            if (shade && out.length > before) out[before]!.shade = shade
+          }
+          // The foot of a slope above: its lip continues over this cell into the flat ground beside.
+          const above = r.terrainOf(data.get(layer, x, y - 1))
+          if (above?.spec.kind === 'slope' && above.atlas === 0 && above.pics?.foot !== undefined) {
+            const low = (above.spec.rises ?? 'right') === 'right' ? x - 1 : x + 1
+            if (groundAt(data, r, layer, low, y) && !groundAt(data, r, layer, low, y - 1)) overlay(above.pics.foot)
+          }
+          // Natural grounds meet with a ragged line: a higher one reaches into this cell.
+          if (t.atlas === 0 && NATURAL_SIDE_GROUND.has(t.spec.art ?? t.spec.id)) {
+            const reaching = (dx: number, dy: number): ResolvedTerrain | null => {
+              const nt = r.terrainOf(data.get(layer, x + dx, y + dy))
+              return nt && nt !== t && nt.atlas === 0 && nt.order > t.order && nt.pics?.fringe && NATURAL_SIDE_GROUND.has(nt.spec.art ?? nt.spec.id) ? nt : null
+            }
+            const offset = (bit: number) => DIRS.find((d) => d[2] === bit)!
+            const pick = (h: ResolvedTerrain, k: number) => h.pics!.fringe![Math.floor(hash3(x, y, seed + 211 + k) * h.pics!.fringe!.length)]!
+            FRINGE_ENDS.forEach(([bit, endA, endB, diagA, diagB], s) => {
+              const [dx, dy] = offset(bit)
+              const h = reaching(dx, dy)
+              if (!h) return
+              const taper = (m & endA && m & diagA ? 0 : 1) | (m & endB && m & diagB ? 0 : 2)
+              overlay(pick(h, s)[s * 4 + taper])
+            })
+            FRINGE_DIAGONALS.forEach(([bit, a, b], c) => {
+              const [dx, dy] = offset(bit)
+              const h = reaching(dx, dy)
+              if (!h || !(m & a) || !(m & b)) return
+              const [ax, ay] = offset(a)
+              const [bx, by] = offset(b)
+              if (reaching(ax, ay) || reaching(bx, by)) return
+              overlay(pick(h, 4 + c)[16 + c])
+            })
+          }
         }
         continue
       }
@@ -349,9 +479,15 @@ export function chunkQuads(doc: TilemapDoc, data: TilemapData, r: MapResolver, l
           push(left, top + (h - below), w, below, 0, t.atlas, pic, 1, 0, split, 1, 1)
           break
         }
-        case 'slope':
-          push(x, y, 1, 1, 0, t.atlas, pics.single)
+        case 'slope': {
+          // Side view: the piece of the ground's texture for this cell (it continues the earth around), shaded like it.
+          const builtinSide = sideView && t.atlas === 0
+          const pic = builtinSide && pics.full.length ? pics.full[((y % pics.period) * pics.period + (x % pics.period)) % pics.full.length]! : pics.single
+          const before = out.length
+          push(x, y, 1, 1, 0, t.atlas, pic)
+          if (builtinSide && out.length > before) out[before]!.shade = shadeOf(x, y)
           break
+        }
       }
     }
   }

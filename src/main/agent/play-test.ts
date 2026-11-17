@@ -9,6 +9,7 @@
 import type { EngineCapture, GameInputStep, GamePlayReport, GameStateReport } from '../../shared/engine-rpc'
 import type { SnapshotEntity } from '../../shared/play'
 import type { EngineInvoker } from './types'
+import { PLACEMENT_HINT } from '../../shared/placement'
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
 
@@ -16,7 +17,8 @@ export interface PlayTestOptions {
   steps?: GameInputStep[]
   /** Entity ids or names to follow after each step (default: the player, else entities with behaviors, at most 6). */
   watch?: string[]
-  capture?: boolean
+  /** A picture at the end; "colliders": with the physics outlines drawn over it. */
+  capture?: boolean | 'colliders'
   stop?: boolean
   consoleLimit?: number
   /** Screenshot size limit in px. */
@@ -59,6 +61,23 @@ function consoleText(r: GameStateReport): string {
   return `console (newest last${r.consoleOmitted ? `, ${r.consoleOmitted} older left out` : ''}):\n${r.console.map((l) => `  ${JSON.stringify(l)}`).join('\n')}`
 }
 
+/** The placement lint's lines as Claude reads them (shared/placement.ts). */
+export function placementText(lines: readonly string[]): string {
+  return [`placement (checked at the scene file's positions):`, ...lines.map((l) => `  ${l}`), `  ${PLACEMENT_HINT}`].join('\n')
+}
+
+/** play_game start without a test: the report, with the placement lint as its own block so it is not lost in the JSON. */
+export async function playStarted(invoke: EngineInvoker, params: { scene?: string; restart?: boolean; waitMs?: number }): Promise<{ content: Content[]; isError?: boolean }> {
+  try {
+    const { placement, ...report } = (await invoke('game.play', params)) as GamePlayReport
+    const content: Content[] = [{ type: 'text', text: JSON.stringify(report) }]
+    if (placement?.length) content.push({ type: 'text', text: placementText(placement) })
+    return { content }
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] }
+  }
+}
+
 /**
  * Runs the test: optionally starts the game (play), then each step with a
  * state line after it, then console, picture and stop as asked.
@@ -98,6 +117,7 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
       const played = (await invoke('game.play', start)) as GamePlayReport
       seen(played)
       out.push(`play: ${played.ok ? 'running' : `FAILED: ${played.error ?? 'did not start'}`}`, stateText(played, options.watch))
+      if (played.placement?.length) out.push(placementText(played.placement))
       if (!played.ok) { started = false; failures.push(`the game did not start: ${played.error ?? 'no reason given'}`); out.push(consoleText(played)); return finish() }
       if (!options.steps?.length && played.console.length) out.push(consoleText(played))
     }
@@ -111,7 +131,7 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
     }
     if (last) out.push(`end: ${stateText(last, options.watch).split('\n')[0]}`)
     if (options.capture) {
-      const shot = (await invoke('game.capture', options.maxSize ? { maxSize: options.maxSize } : {})) as EngineCapture & { note?: string }
+      const shot = (await invoke('game.capture', { ...(options.maxSize ? { maxSize: options.maxSize } : {}), ...(options.capture === 'colliders' ? { colliders: true } : {}) })) as EngineCapture & { note?: string }
       content.push({ type: 'image', data: shot.base64, mimeType: shot.mimeType })
     }
   } catch (error) {

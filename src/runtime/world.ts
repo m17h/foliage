@@ -221,7 +221,10 @@ export class EntityImpl implements Entity, PhysicsEntity {
 
   spriteBox(): SpriteBox | null {
     const sprite = this.sprite
-    return sprite && sprite.view.state === 'ready' ? sprite.view.layout : null
+    if (!sprite || sprite.view.state !== 'ready') return null
+    const view = sprite.view
+    // The drawn body only when asked (an `auto` collider, the placement lint): it may read the sheet's pixels once.
+    return { ...view.layout, get fit() { return view.autoFit() } }
   }
 
   modelShape(): ModelShape | null {

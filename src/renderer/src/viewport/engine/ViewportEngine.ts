@@ -67,6 +67,10 @@ import { arrange, type ArrangeDirection, type ArrangeItem } from '../arrange'
 import type { ViewportCapture, ViewportHandle } from '../handle'
 import { RenderBackend } from './backend'
 import { captureView } from './capture'
+import { editorColliderLines } from './collider-outlines'
+import { OutlineOverlay } from '@runtime/render/outline-overlay'
+import type { CaptureColliders } from '@shared/engine-rpc'
+import type { Camera, OrthographicCamera } from 'three'
 import { CameraController, type CameraPose } from './cameraController'
 import { LAYER_HELPERS, LAYER_SCENE, LAYER_SKY } from './constants'
 import { findSunLight, sunAmong, WorldLook } from '@runtime/render/world/world-look'
@@ -444,6 +448,7 @@ export class ViewportEngine implements ViewportHandle {
     if (this.disposed) return
     this.disposed = true
     cancelAnimationFrame(this.rafId)
+    this.outlineOverlay?.dispose()
     this.characterTry.end()
     if (this.gizmoDrag) this.finishGizmoDrag(true)
     if (this.flatMove) this.finishFlatMove(true)
@@ -2830,7 +2835,21 @@ export class ViewportEngine implements ViewportHandle {
     })
   }
 
-  async capture(maxSize = 1280): Promise<ViewportCapture> {
+  /** Collider outlines for "colliders" pictures (made on first use). */
+  private outlineOverlay: OutlineOverlay | null = null
+
+  /** Draws what is physical (colliders, and tile collision unless `tiles` is false) over the frame just rendered. */
+  private drawColliderOutlines(tiles: boolean): void {
+    const doc = this.sync.doc
+    if (!doc) return
+    const camera = this.controller.camera
+    const lines = editorColliderLines(this.sync, doc, { tiles, view: orthoView(camera), geometry: (shape) => this.sync.primitives.get(shape) })
+    const overlay = (this.outlineOverlay ??= new OutlineOverlay())
+    for (const kind of ['solid', 'trigger', 'oneWay'] as const) overlay.set(kind, lines[kind])
+    overlay.render(this.backend.renderer, camera)
+  }
+
+  async capture(maxSize = 1280, options: { colliders?: CaptureColliders } = {}): Promise<ViewportCapture> {
     if (this.disposed || this.backend.contextLost) throw new Error('The viewport is not available.')
     // Make sure the view reflects the latest document even if no frame ran yet.
     const state = sceneStore.getState()
@@ -2840,6 +2859,7 @@ export class ViewportEngine implements ViewportHandle {
       render: (pixelRatio) => {
         this.controller.setBufferSize(this.backend.renderer.domElement.width, this.backend.renderer.domElement.height)
         this.renderView(true, pixelRatio)
+        if (options.colliders) this.drawColliderOutlines(options.colliders !== 'objects')
       },
       restore: () => {
         this.controller.setBufferSize(this.backend.bufferWidth, this.backend.bufferHeight)
@@ -2847,6 +2867,16 @@ export class ViewportEngine implements ViewportHandle {
       },
     })
   }
+}
+
+/** World rectangle an orthographic camera shows (2D), or null for a perspective view. */
+function orthoView(camera: Camera): { minX: number; maxX: number; minY: number; maxY: number } | null {
+  const ortho = camera as OrthographicCamera
+  if (!ortho.isOrthographicCamera) return null
+  const zoom = ortho.zoom || 1
+  const x = ortho.position.x
+  const y = ortho.position.y
+  return { minX: x + ortho.left / zoom, maxX: x + ortho.right / zoom, minY: y + ortho.bottom / zoom, maxY: y + ortho.top / zoom }
 }
 
 // --- helpers ------------------------------------------------------------------

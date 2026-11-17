@@ -13,6 +13,7 @@ import { BodyComponentSchema, CameraComponentSchema, ColliderComponentSchema, Sp
 import type { Entity, SceneDoc } from '@shared/scene'
 import { addEntity, createEntity } from '@shared/scene-ops'
 import { builtinCharacterCollider } from '@shared/character2d/collider'
+import { STARTER_GROUND_COLLIDER } from '@shared/character2d/ground'
 
 export type Character2DKind = 'platformer' | 'top-down'
 
@@ -98,7 +99,7 @@ export function addPlayableCharacter2D(doc: SceneDoc, options: Playable2DOptions
     // 24 m of grassy earth whose grass line is at the character's feet.
     const entity = spriteEntity(next, 'Ground', [x, y, 0], {
       sprite: SpriteComponentSchema.parse({ image: 'builtin:ground' }),
-      collider: ColliderComponentSchema.parse({ shape: 'box', size: [24, 1.8, 1], offset: [0, -0.9, 0] }),
+      collider: ColliderComponentSchema.parse(structuredClone(STARTER_GROUND_COLLIDER)),
     })
     next = addEntity(next, entity)
     ground = entity.id
@@ -217,7 +218,7 @@ export function switchSceneKind(doc: SceneDoc, ids: ReadonlySet<string>, to: Cha
         ...e,
         name: e.name === 'Meadow' ? 'Ground' : e.name,
         transform: { ...e.transform, position: [e.transform.position[0], e.transform.position[1], 0] as [number, number, number] },
-        components: { ...e.components, sprite: { ...e.components.sprite!, image: 'builtin:ground', order: 0 }, collider: ColliderComponentSchema.parse({ shape: 'box', size: [24, 1.8, 1], offset: [0, -0.9, 0] }) },
+        components: { ...e.components, sprite: { ...e.components.sprite!, image: 'builtin:ground', order: 0 }, collider: ColliderComponentSchema.parse(structuredClone(STARTER_GROUND_COLLIDER)) },
       }
     }
     return e

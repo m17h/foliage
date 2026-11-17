@@ -43,6 +43,7 @@ import { kitSheetAsync, kitSpriteProblem, parseKitSprite } from '@shared/kit2d/c
 import { resolveClip, type FrameUv, type ResolvedClip } from './math'
 import { browserPixels, imageSource, isRigAssetKey, parseRigAssetKey, RigLibrary, type RigSheetInfo } from './rig'
 import { prepareSheet, type SpriteImage } from './textures'
+import { lazyOpaque, type OpaqueRect } from './fit'
 
 // --- paths -------------------------------------------------------------------------
 
@@ -209,6 +210,8 @@ export interface SpriteSheetData {
   frameIndex(frame: number | string): number
   /** Set for layered characters (`*.rig.json`): events and part positions per frame. */
   readonly rig?: RigSheetInfo
+  /** Each frame's non-transparent box (frame pixels), read on first call; null when the pixels cannot be read. For `auto` colliders (fit.ts). */
+  readonly opaque?: () => readonly (OpaqueRect | null)[] | null
 }
 
 export class SpriteAsset {
@@ -499,6 +502,7 @@ export class SpriteAssets {
         normalTexture: prepared.normalTexture,
         problems,
         frameIndex: lookup,
+        opaque: lazyOpaque(image, frames),
       },
       error: null,
       files,
@@ -522,7 +526,7 @@ export class SpriteAssets {
     }
     const prepared = prepareSheet(imageSource(built.image), built.normal ? imageSource(built.normal) : null, frames, sheet.filter)
     return {
-      data: { sheet, imagePath: path, normalMapPath: built.normal ? path : null, imageWidth: built.image.width, imageHeight: built.image.height, frames, uvs: prepared.uvs, clips, texture: prepared.texture, normalTexture: prepared.normalTexture, problems, frameIndex: lookup },
+      data: { sheet, imagePath: path, normalMapPath: built.normal ? path : null, imageWidth: built.image.width, imageHeight: built.image.height, frames, uvs: prepared.uvs, clips, texture: prepared.texture, normalTexture: prepared.normalTexture, problems, frameIndex: lookup, opaque: lazyOpaque(built.image, frames) },
       error: null,
       files: [],
     }
@@ -573,6 +577,7 @@ export class SpriteAssets {
         problems,
         frameIndex: lookup,
         rig: built.info,
+        opaque: lazyOpaque(composed.image, frames),
       },
       error: null,
       files: built.files,

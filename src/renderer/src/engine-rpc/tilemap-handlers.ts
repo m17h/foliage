@@ -2,6 +2,8 @@
 import { tilemapRpcSchemas, type TilemapRpcMethods } from '@shared/tilemap/rpc'
 import { tilemapSummary } from '@shared/tilemap/summary'
 import { cellInfo } from '@shared/tilemap/query'
+import { checkPlacesReach } from '@shared/tilemap/reach'
+import type { SideFinishReport } from '@shared/tilemap/generate-side'
 import { loadedResolver } from '@runtime/tilemap/sheets'
 import { readProjectBytes } from '@/tilemap/views'
 import { startInfo } from '@shared/tilemap/generate'
@@ -40,9 +42,25 @@ async function picture(map: OpenTilemap, region?: { x: number; y: number; w: num
   return { caption: pic.caption, map: { mimeType: 'image/png', base64: canvasPngBase64(pic.canvas), width: pic.canvas.width, height: pic.canvas.height } }
 }
 
+/** What a new side-view level promises, checked on the map as made: its ends, reach, the exit. */
+async function levelLine(map: OpenTilemap, settled: SideFinishReport | undefined, edges: boolean, exitDoor: boolean): Promise<string> {
+  // Very large maps: the generator checked them already; skip the second pass.
+  if (map.doc.size[0] * map.doc.size[1] > 4_000_000) return `
+Level: ${edges ? 'walls at both ends' : 'open ends'}.`
+  const resolver = await loadedResolver(map.doc, readProjectBytes)
+  const { problems } = checkPlacesReach(map.doc, map.data, { info: (x, y) => cellInfo(map.doc, map.data, resolver, x, y) })
+  const moved = settled?.moved.length ? ` (the generator moved ${settled.moved.length} onto the ground or within reach)` : ''
+  const reach = problems.length
+    ? `${problems.length} marked places fail the reach check: ${problems.slice(0, 6).map((q) => `${q.id} ${q.x},${q.y} ${q.problem}`).join('; ')}.`
+    : `Every marked place rests on the ground and is reachable from the start with one 3 m jump${moved}.`
+  const exit = exitDoor ? ' The exit door ends the level (its Teleport "Ends the level": "Level complete!", then the scene starts over); set its Scene to go on to another level.' : ''
+  return `
+Level: ${edges ? 'walls at both ends' : 'open ends (the player can fall off them)'}. ${reach}${exit} A 3 m jump climbs 3 cells: keep coins and ledges you add within that.`
+}
+
 export const tilemapHandlers: Handlers = {
   async 'tilemap.create'(p) {
-    const made = await createTilemap({ start: p.start, name: p.name, size: p.size, look: p.look, seed: p.seed, dress: p.dress, select: false })
+    const made = await createTilemap({ start: p.start, name: p.name, size: p.size, look: p.look, seed: p.seed, dress: p.dress, rough: p.rough, edges: p.edges, select: false })
     const map = getTilemap(made.file)!
     const entity = tilemapOfEntity(made.id)!.entity
     const origin = entity.transform.position as [number, number, number]
@@ -55,8 +73,9 @@ Dressed: ${d.placed.length} of ${d.asked} 2D kit things placed on the marked pla
     const follows = !!(camera?.components.behaviors as Record<string, unknown> | undefined)?.FollowCamera2D
     const at = camera ? ` to [${camera.transform.position[0]}, ${camera.transform.position[1]}]` : ''
     const startLine = `
-Player start: world [${made.start[0]}, ${made.start[1]}] (feet). ${made.moved.player.length ? `Moved there: ${made.moved.player.join(', ')}.` : 'No player character yet: put the player there (set_up_character then makes it one).'} ${camera ? `The camera "${camera.name}" was moved${at}, looking at the start${follows ? ' and following inside the map' : ' (it does not follow anyone yet; set_up_character adds FollowCamera2D)'}.` : 'The scene has no 2D camera to move.'}`
-    return { summary: `${tilemapSummary(entity.name, made.id, made.file, map.doc, map.data, origin)}${dressed}${startLine}\nStarting map: ${startInfo(p.start)?.description ?? p.start}`, id: made.id, file: made.file, map: shot }
+Player start: world [${made.start[0]}, ${made.start[1]}] (feet). ${made.moved.player.length ? `Moved there: ${made.moved.player.join(', ')}.` : 'No player character yet: put the player there (set_up_character then makes it one).'} ${camera ? `The camera "${camera.name}" was moved${at}, looking at the start${follows ? ' and following inside the map' : ' (it does not follow anyone yet; set_up_character adds FollowCamera2D)'}.` : 'The scene has no 2D camera to move.'}${made.moved.removed?.length ? ` Removed the starter ground strip ${made.moved.removed.map((n) => `"${n}"`).join(', ')}: the map's tiles are the ground now (left in, it was a solid slab through the level).` : ''}`
+    const level = map.doc.view === 'side' && p.start !== 'blank' ? await levelLine(map, made.settled, p.edges !== false, d?.placed.some((x) => /exit/i.test(x.name)) ?? false) : ''
+    return { summary: `${tilemapSummary(entity.name, made.id, made.file, map.doc, map.data, origin)}${dressed}${startLine}${level}\nStarting map: ${startInfo(p.start)?.description ?? p.start}`, id: made.id, file: made.file, map: shot }
   },
 
   async 'tilemap.edit'(p) {

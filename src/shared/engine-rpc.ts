@@ -89,7 +89,12 @@ export interface GamePlayReport extends GameStateReport {
   ok: boolean
   /** Why the game did not start. */
   error?: string
+  /** The placement lint (things floating, stuck in walls or off the map), when it found something (runtime/placement.ts). */
+  placement?: string[]
 }
+
+/** Collider outlines over a picture: true = everything physical, "objects" = without the tilemaps' collision. */
+export type CaptureColliders = boolean | 'objects'
 
 /** Value held for an input action during a step: a button, an amount (-1..1) or a direction [x, y] (each -1..1). */
 export type GameInputActionValue = boolean | number | [number, number]
@@ -187,7 +192,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   /** Screenshot of the scene viewport as the user currently sees it. */
   'viewport.capture': {
     /** view: picture from here (the user's camera is put back after): look at \`at\` from \`from\`, or at \`distance\`. */
-    params: { maxSize?: number; view?: { at: [number, number, number]; from?: [number, number, number]; distance?: number } }
+    params: { maxSize?: number; view?: { at: [number, number, number]; from?: [number, number, number]; distance?: number }; colliders?: CaptureColliders }
     result: EngineCapture
   }
 
@@ -228,9 +233,14 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     params: { maxSize?: number }
     result: EngineCapture | null
   }
+  /** Collider outlines over the running game's frames (for a "colliders" picture), or off again. */
+  'game.outlines': {
+    params: { on: boolean; tiles?: boolean }
+    result: { ok: boolean }
+  }
   /** Screenshot of the running game as the user sees it, HTML overlays included. Runs in the main process. */
   'game.capture': {
-    params: { maxSize?: number }
+    params: { maxSize?: number; colliders?: CaptureColliders }
     result: EngineCapture
   }
 }

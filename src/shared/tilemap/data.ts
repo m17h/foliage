@@ -14,6 +14,9 @@ export const chunkOf = (key: ChunkKey): [number, number] => [key % 65536, Math.f
 export const EMPTY = 0
 export const TILE_BASE = 256
 
+/** How far a cell's picture looks at other cells (side-view shading reaches about 9 cells): edits redraw chunks this near. */
+export const PICTURE_REACH = 10
+
 export type ChunkListener = (keys: ReadonlySet<ChunkKey>) => void
 
 export class TilemapData {
@@ -79,13 +82,15 @@ export class TilemapData {
     }
     chunk[i] = value
     this.changed(key)
-    // Pictures depend on neighbours: a cell on a chunk border changes the next chunk's pictures too.
+    // Pictures depend on neighbours (side-view depth shading on cells up to PICTURE_REACH away):
+    // a cell near a chunk border changes the next chunk's pictures too.
     const lx = x & 31
     const ly = y & 31
-    if (lx === 0 || lx === 31 || ly === 0 || ly === 31) {
+    const R = PICTURE_REACH
+    if (lx < R || lx > 31 - R || ly < R || ly > 31 - R) {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const nx = x + dx
-        const ny = y + dy
+        const nx = x + dx * R
+        const ny = y + dy * R
         if ((dx || dy) && this.inside(nx, ny) && (nx >> 5 !== x >> 5 || ny >> 5 !== y >> 5)) this.touched(chunkKey(nx >> 5, ny >> 5))
       }
     }

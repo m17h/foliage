@@ -406,6 +406,15 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
       }
       break
     }
+    case 'placement': {
+      const waiting = placements.get(message.requestId)
+      if (waiting && waiting.session === current) {
+        placements.delete(message.requestId)
+        clearTimeout(waiting.timer)
+        waiting.resolve(message.lines)
+      }
+      break
+    }
   }
 }
 
@@ -434,6 +443,12 @@ function teardown(target: PlaySession): void {
   for (const [id, waiting] of captures) {
     if (waiting.session !== target) continue
     captures.delete(id)
+    clearTimeout(waiting.timer)
+    waiting.resolve(null)
+  }
+  for (const [id, waiting] of placements) {
+    if (waiting.session !== target) continue
+    placements.delete(id)
     clearTimeout(waiting.timer)
     waiting.resolve(null)
   }
@@ -608,6 +623,31 @@ export function captureGameCanvas(maxSize: number): Promise<CanvasImage> {
     captures.set(requestId, { session: current, resolve, timer })
     post(current, { type: 'capture', requestId, maxSize })
   })
+}
+
+const placements = new Map<number, { session: PlaySession; resolve: (lines: string[] | null) => void; timer: ReturnType<typeof setTimeout> }>()
+
+/** The placement lint of the running game's scene (runtime/placement.ts); null when the game did not answer. */
+export function placementLines(): Promise<string[] | null> {
+  const current = running()
+  if (!current) return Promise.resolve(null)
+  const requestId = ++snapshotId
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      placements.delete(requestId)
+      resolve(null)
+    }, SNAPSHOT_TIMEOUT_MS)
+    placements.set(requestId, { session: current, resolve, timer })
+    post(current, { type: 'placement', requestId })
+  })
+}
+
+/** Collider outlines over the running game's frames (a "colliders" picture), or off again. */
+export function setGameOutlines(on: boolean, tiles = true): boolean {
+  const current = running()
+  if (!current) return false
+  post(current, { type: 'outlines', on, tiles })
+  return true
 }
 
 function snapshot(): Promise<GameSnapshot | null> {

@@ -233,10 +233,10 @@ unaffected), keep existing projects working, keep new behavior tunable by hand.
 | [x] P6 (done 2026-11-17) | Hits that read: short knockback with no braking (~1 m), pass-through enemies, defeated enemies stop colliding | S | Can't be pinned or stand on enemies; stomp doesn't re-bounce |
 | [x] P7 (done 2026-11-17) | Pre-warm effects and sounds at scene start (first coin froze 73–78 ms) | S | No first-pickup hitch |
 | [x] P8 (done 2026-11-17) | Side-view tree/bush art: trunk to bottom, no mid-air shadow; backdrop strips filled below base | S | Trees stand on the ground |
-| [ ] P9 | Level generator: trees only on flat solid ground, places off trees/slopes, walkable step rhythm, reachability check, edge walls, wired exit | M | Generated level has no unreachable coins or open edges |
+| [x] P9 (done 2026-11-17) | Level generator: trees only on flat solid ground, places off trees/slopes, walkable step rhythm, reachability check, edge walls, wired exit | M | Generated level has no unreachable coins or open edges |
 | [x] P10 (done 2026-11-17) | Camera: `tilemap_create`/`set_up_character` move the camera to the start (and say so truthfully); side-view lead/look-ahead defaults; landscape play view | S–M | No "blank world" detour (cost Claude ~20 calls) |
-| [ ] P11 | Ground/water art: slope crest/foot pieces, flat-topped side water, seamless shading, earth-to-cave transition | M | No stair-step seams or water gaps |
-| [ ] P12 | Verification: capture mode with collider outlines; lint "not resting on a surface"; guide line for close captures along the path in 2D | M | Claude's checks would have caught P1/P8 |
+| [x] P11 (done 2026-11-17) | Ground/water art: slope crest/foot pieces, flat-topped side water, seamless shading, earth-to-cave transition | M | No stair-step seams or water gaps |
+| [x] P12 (done 2026-11-17) | Verification: capture mode with collider outlines; lint "not resting on a surface"; guide line for close captures along the path in 2D | M | Claude's checks would have caught P1/P8 |
 | [x] P13 (done 2026-11-17) | Tool text: `describe_scene` lists layers; lock messages say who locked (engine vs user); `play_game` ignores harmless extra fields; guide says use `node`, not Python | S | The pilot's 4 tool errors can't recur |
 
 ---
@@ -462,3 +462,45 @@ _(none yet)_
   edits as untouched (N1 visible). Benchmark note: the platformer follow-up must ask for
   something not built by default (e.g. a moving platform) or the undo step tests nothing.
   First run's projects kept as `*-before` in %TEMP%\foliage-live-bench.
+- 2026-11-17: Owner is remote and can't play-test now; play-feel verdict on the rerun is
+  deferred (come back to it). Continuing: P9 (generator), P11 (ground/water art), P12
+  (collider-outline captures, placement lint, guide line, benchmark follow-ups that test
+  undo) started with three Opus agents. After those: full benchmark (N4), then N5/N6.
+- 2026-11-17: P11 done. Slopes use the surrounding ground's texture with a continuous
+  lip (new foot piece); side water/lava fill to walls with a flat waterline; shading
+  computed per cell corner (no seams/dark columns); ragged earth/stone/cave/sand
+  fringes; castle windows exact with arched tops; no grass on ceilings at the map top.
+  Atlas v9 (existing maps re-render; top-down byte-identical). Edits now redraw chunks
+  within 10 cells. Forwarded to P9: level pools per pit, no trees in narrow notches.
+- 2026-11-17: P12 done. `capture_viewport({colliders})` and `play_game({capture:
+  "colliders"})` draw physics outlines over the art (2D and 3D). A placement lint runs
+  on every `play_game` start: floating, sunk, off-map, unreachable pickups (via P9's
+  reach.ts), trees off flat ground; opt out with tag "floats"; top-down gets only wall
+  and off-map checks. Zero false positives on the generated hills level, top-down
+  village (381 things), Ring Runner, Lantern Hollow, empty scenes. Guide: in 2D, close
+  shots along the hero's path with colliders, fix every placement line. Bench follow-ups
+  now ask for new mechanics (moving platform / villager who talks / jump pad) and a
+  follow-up that changes nothing is flagged "undo not tested". Follow-up to log: a kit
+  sprite given `collider: auto` gets its whole animation frame as collider (footgun);
+  editor outlines approximate the platformer rounded box and mesh colliders.
+- 2026-11-17: P9 done. **Section 4b complete (P1–P13).** Generator: trees need flat open
+  ground across their width with sky above (no notches); places rest on flat ground,
+  never slopes/ladders/water/trunks; hills get flat runs, 45° ramps, small hops (new
+  `rough` 0–1 knob; at the pilot's map size jump-rises/100 m 6.3 → 2.3); one water line
+  per pool; new `reach.ts` simulates the hero's jumps and moves unreachable things;
+  `tilemap_create` reports the reach check; edge walls (`edges` knob); kit exit door's
+  Teleport gains opt-in "Ends the level". Castle ladders/doorways and floating-island
+  chains fixed. Engine fix: `respawnBelow` default -15 m froze the hero in any level
+  lower than that (castle floor -22); now never above the start/map bottom. Saved
+  levels and top-down/blank generation unchanged. Verified 48 offline maps (0 problems)
+  plus 18 in-app setups. Open: possible lint false positive (floating-islands classic
+  seed 8 "Chest 2 inside ground" though it rests correctly); collider:auto footgun.
+- 2026-11-17: Follow-ups done. The "chest inside ground" lint line was real but
+  mislabeled: the 2D one-click character's starter "Ground" strip (24×1.8 m solid box)
+  stayed in the scene after `tilemap_create` and cut through generated levels (likely
+  part of the original pilot's oddness too). New maps now remove an unchanged starter
+  strip they overlap; lint "inside" lines name what the thing is inside. `collider:
+  auto` on sprites now uses the kit's declared body, or the idle frames' drawn pixels
+  (adventurer 3.9×3 m box → 0.5×1.5 m capsule). Sweep: 34 side setups 9 lines → 0; 9
+  top-down starts and both demos 0. Explicit colliders never touched.
+- 2026-11-17 18:05: Full benchmark (N4) started: 3 prompts × 3 runs × 2 arms = 36 turns, detached (log %TEMP%\foliage-bench-full.log). Pilot rerun projects kept as *-run2.

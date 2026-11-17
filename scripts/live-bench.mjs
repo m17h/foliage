@@ -46,28 +46,34 @@ import { homedir, tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { playOutcome } from './bench-checks.mjs'
 import {
-  applyCodeHandEdits, buildPlan, checkCodeSurvival, checkSceneSurvival, compareArms, estimateCost, judgeCriteria,
+  applyCodeHandEdits, buildPlan, changedFileCount, checkCodeSurvival, checkSceneSurvival, compareArms, estimateCost, judgeCriteria,
   planCodeHandEdits, plainClaudeArgs, plainSessionSettings, renderReport, summarizeStreamJson, FOLIAGE_PAGE_CODE,
-  turnNumbers, webPlayOutcome, PLAIN_ALLOWED_COMMANDS,
+  turnNumbers, undoPlanFileCount, webPlayOutcome, FOLLOW_UP_UNCHANGED, PLAIN_ALLOWED_COMMANDS,
 } from './bench-score.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
 const option = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 && args[i + 1] ? args[i + 1] : fallback }
 
-/** Three small, representative games: one 2D, two 3D. Each follow-up asks for one mechanic that none of the hand changes is about. */
+/**
+ * Three small, representative games: one 2D, two 3D. Each follow-up asks for one mechanic that
+ * none of the hand changes is about (they move, resize and recolor what is there, tune a behavior
+ * number and the ambient light) and that the build is unlikely to have made already: the pilot's
+ * "Add a double jump" was there by default, so the follow-up changed nothing and the undo step
+ * tested nothing (the report now says so: FOLLOW_UP_UNCHANGED). Each adds a new, separate thing.
+ */
 const PROMPTS = [
   { id: 'platformer', template: '2d',
     text: 'Make a small 2D platformer: a hero who can run and jump, a few platforms at different heights, some coins to collect with a coin counter, and one enemy that walks back and forth.',
-    followUp: 'Add a double jump.',
+    followUp: 'Add a moving platform that carries the hero back and forth over a gap.',
     test: [{ actions: { move: [1, 0] }, ms: 1200 }, { actions: { jump: true }, ms: 250 }, { actions: { move: [1, 0] }, ms: 900 }], jump: true },
   { id: 'village', template: '3d',
     text: 'Make a small 3D village I can walk around in with a third-person character: a few houses, a well, trees and some props.',
-    followUp: 'Add five glowing gems around the village to collect, with a counter on screen.',
+    followUp: 'Add a friendly villager by the well who says hello when I walk up and press E.',
     test: [{ actions: { move: [0, 1] }, ms: 1500 }, { actions: { move: [1, 0] }, ms: 800 }] },
   { id: 'arena', template: '3d',
     text: 'Make a small 3D arena game: a player who can run and jump, some crates to hide behind, and two enemies that chase the player.',
-    followUp: 'Add a dash on Shift with a short cooldown.',
+    followUp: 'Add a jump pad in the arena that launches the player high into the air when stepped on.',
     test: [{ actions: { move: [1, 0] }, ms: 1000 }, { actions: { jump: true }, ms: 250 }, { actions: { move: [0, 1] }, ms: 800 }], jump: true },
 ]
 
@@ -252,6 +258,8 @@ async function foliageRun(r, prompt) {
     buildPlay: got('play1') ? playOutcome(got('play1')?.result, got('input1')?.result) : null,
     handEdits: { planned: edits.length, applied: edits.filter((e) => e.applied).length, list: edits.map((e) => ({ id: e.id, kind: e.kind, label: e.label, applied: e.applied, ms: e.ms, error: e.error })) },
     followUp: got('follow')?.result ? turnNumbers(got('follow').result) : null,
+    // What the follow-up changed: the files "Undo Claude's changes" would put back (known when the undo runs).
+    followUpFiles: undo ? undoPlanFileCount(undoResult) : null,
     // Only a follow-up that ran can have kept or lost the hand changes.
     survival: after && got('follow')?.result && got('follow').result.outcome !== 'refused' ? checkSceneSurvival(edits, readDoc('read1')) : null,
     play: got('play2') ? playOutcome(got('play2')?.result, got('input2')?.result) : null,
@@ -285,6 +293,21 @@ function sourceFiles(dir) {
   }
   // Paths are relative to the project folder already ("src/main.ts").
   if (existsSync(join(dir, 'src'))) walk(join(dir, 'src'))
+  return files
+}
+/** Every file of a project (but node_modules, dist, .git) by relative path, for "what did the follow-up change". */
+function projectFiles(dir) {
+  const files = new Map()
+  const walk = (d) => {
+    if (!existsSync(d)) return
+    for (const entry of readdirSync(d, { withFileTypes: true })) {
+      if (SKIP.has(entry.name)) continue
+      const full = join(d, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else files.set(relative(dir, full).replaceAll('\\', '/'), readFileSync(full, 'utf8'))
+    }
+  }
+  walk(dir)
   return files
 }
 function snapshot(dir, target) {
@@ -363,6 +386,8 @@ async function plainRun(r, prompt) {
   const followUp = build.sessionId ? await plainTurn(dir, r, 'follow-up', prompt.followUp, build) : null
   if (!build.sessionId) errors.push('no session to continue: the follow-up was not sent')
   const survival = followUp ? checkCodeSurvival(applied.edits, sourceFiles(dir)) : null
+  // What the follow-up changed (0: the mechanic was there already, so undoing it tests nothing).
+  const followUpFiles = followUp ? changedFileCount(projectFiles(before), projectFiles(dir)) : null
   const play = await plainPlay(dir, r, 'after-follow-up', prompt.jump)
   let undoRecord = null
   if (undo) {
@@ -375,7 +400,7 @@ async function plainRun(r, prompt) {
     arm: 'plain', prompt: r.prompt, run: r.run,
     build: turnNumbers(build), buildPlay: buildPlay.outcome,
     handEdits: { planned: applied.edits.length, applied: applied.edits.filter((e) => e.applied).length, list: applied.edits.map((e) => ({ id: e.id, kind: e.kind, label: e.label, applied: e.applied, ms: 0, error: e.error })) },
-    followUp: followUp ? turnNumbers(followUp) : null,
+    followUp: followUp ? turnNumbers(followUp) : null, followUpFiles,
     survival, play: play.outcome, undo: undoRecord,
     pictures: [play.picture].filter(Boolean),
     errors: [...errors, ...(build.error ? [`build turn: ${build.error}`] : []), ...(followUp?.error ? [`follow-up: ${followUp.error}`] : [])],
@@ -390,6 +415,7 @@ const notes = [
   `Plain arm project: ${plainGit ? 'a git repository with the starter committed' : 'no git'}; undoing the mechanic puts its files back as they were before the follow-up (the repository itself is left as it is).`,
   'Hand changes are scripted, so their time is not a person\'s; in Foliage each is one inspector edit, in the plain arm one code edit a person has to find first.',
   'A lost hand change is any of the five that is not there after the follow-up (or after the undo); none of the follow-ups asks to change them.',
+  `A follow-up that changed no files is reported as "${FOLLOW_UP_UNCHANGED}" and its undo is not counted.`,
 ]
 function writeReport() {
   const comparison = compareArms(records)

@@ -123,8 +123,10 @@ Built-in components:
 - \`collider\`: \`shape\` (${list(COLLIDER_SHAPES)}; default auto), \`size\`,
   \`offset\` [x, y, z], \`friction\` (0.5), \`bounciness\` 0-1 (0), \`trigger\`
   (false). \`auto\` fits the entity's mesh exactly; a model gets a capsule
-  (skinned) or box around it, a sprite a box around its frame (0.5 m deep);
-  otherwise a box of \`size\`. \`size\` is always [x, y, z]: box = full
+  (skinned) or box around it, a sprite a box around what it draws in its
+  idle pose (not the empty frame around it; 0.5 m deep), a 2D kit sprite
+  the kit's own collision (a side-view hero: a 0.5 x 1.5 m capsule); otherwise a
+  box of \`size\`. \`size\` is always [x, y, z]: box = full
   width, height, depth; sphere = diameter first; capsule and cylinder =
   diameter, total height first. \`mesh\` = the exact
   triangles, static and kinematic bodies only. Colliders scale with the

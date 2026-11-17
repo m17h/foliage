@@ -279,6 +279,56 @@ describe('gameplay kit: engine behaviors', () => {
     expect(t.errors).toEqual([])
   })
 
+  it('a platformer standing on ground lower than "Respawn below" walks there instead of being sent back every step', async () => {
+    const scene = {
+      format: 'foliage.scene',
+      version: 1,
+      name: 'Low',
+      mode: '2d',
+      gravity: [0, -9.81, 0],
+      entities: [
+        { id: 'ground', name: 'Ground', transform: { position: [0, -22.5, 0], scale: [40, 1, 1] }, components: { collider: { shape: 'box' } } },
+        { id: 'player', name: 'Hero', transform: { position: [0, -21, 0] }, components: { sprite: SPROUT, body: { kind: 'kinematic' }, collider: PLACEHOLDER_COLLIDER, behaviors: { PlatformerCharacter: {} } } },
+      ],
+    }
+    t = await createTestGame(scene)
+    t.step(30)
+    const hero = t.world.getEntity('player')!
+    expect(hero.position.y).toBeLessThan(-21.5)
+    key('KeyD', true)
+    t.step(30)
+    key('KeyD', false)
+    expect(hero.position.x).toBeGreaterThan(1.5)
+    expect(t.errors).toEqual([])
+  })
+
+  it('an exit that goes nowhere ends the level when asked ("finished", then the scene starts over, once); without it nothing happens', async () => {
+    const door = (id: string, x: number, finish: boolean) => ({ id, name: id, transform: { position: [x, 0, 0] }, components: { collider: { shape: 'box', size: [0.6, 0.6, 1], trigger: true }, behaviors: { Teleport: { finish, restartAfter: 0.5 } }, links: [{ when: 'finished', do: 'give', value: `${id} 1` }] } })
+    t = await createTestGame(topDown([door('exit', -4, true), door('plain', 4, false)]))
+    const loads: string[] = []
+    ;(t.game as unknown as { loadScene: (path: string) => Promise<void> }).loadScene = async (path) => {
+      loads.push(path)
+    }
+    const hero = t.world.getEntity('player')!
+    t.step(3)
+    hero.position.set(4, 0, 0)
+    t.step(40)
+    expect(inventoryOf(t.game).count('plain')).toBe(0)
+    expect(loads).toEqual([])
+    hero.position.set(-4, 0, 0)
+    t.step(5)
+    expect(inventoryOf(t.game).count('exit')).toBe(1)
+    expect(loads).toEqual([])
+    t.step(40)
+    expect(loads).toEqual([t.game.scenePath])
+    hero.position.set(0, 0, 0)
+    t.step(5)
+    hero.position.set(-4, 0, 0)
+    t.step(40)
+    expect(inventoryOf(t.game).count('exit')).toBe(1)
+    expect(loads.length).toBe(1)
+  })
+
   it('talking: interact opens it, the player is held, down picks the second choice, and links follow the choice', async () => {
     const npc = {
       id: 'npc',

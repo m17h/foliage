@@ -503,6 +503,39 @@ const mean = (values) => {
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null
 }
 
+// --- did the follow-up change anything (else undoing it tests nothing) --------------------------
+
+/** Said for a run whose follow-up left every file as it was: its undo step proves nothing. */
+export const FOLLOW_UP_UNCHANGED = 'follow-up changed nothing: undo not tested'
+
+/**
+ * Files that differ between two snapshots of a project (path -> text): changed, added or removed.
+ * The plain arm counts what its follow-up changed this way.
+ */
+export function changedFileCount(before, after) {
+  let n = 0
+  for (const [path, text] of after) if (before.get(path) !== text) n++
+  for (const path of before.keys()) if (!after.has(path)) n++
+  return n
+}
+
+/** Files the Foliage arm's follow-up changed, from the undo's plan (what "Undo Claude's changes" would put back); null when unknown. */
+export function undoPlanFileCount(undoResult) {
+  const f = undoResult && undoResult.ok ? undoResult.files : null
+  if (!f) return null
+  return (f.revert ?? 0) + (f.remove ?? 0) + (f.recreate ?? 0) + (f.conflicts ?? 0)
+}
+
+/** The follow-up ran and left every file as it was (`followUpFiles` 0), so there was no mechanic to undo. */
+export function followUpChangedNothing(run) {
+  return !!run.followUp && run.followUpFiles === 0
+}
+
+/** The undo step ran on a follow-up that changed something: only then does it test anything. */
+export function undoTested(run) {
+  return !!run.undo && !followUpChangedNothing(run)
+}
+
 /** A run kept every hand change: all five applied, and every one still there after the follow-up (and the undo, when run). */
 export function keptAllHandEdits(run) {
   const applied = run.handEdits?.applied ?? 0
@@ -536,8 +569,9 @@ export function summarizeArm(runs) {
     handSurvived: sum(runs.map((r) => r.survival?.survived ?? 0)) ?? 0,
     keptAll: runs.filter(keptAllHandEdits).length,
     lost: sum(runs.map(lostHandEdits)) ?? 0,
-    undoRuns: runs.filter((r) => r.undo).length,
-    playsAfterUndo: runs.filter((r) => r.undo?.play?.plays).length,
+    undoRuns: runs.filter(undoTested).length,
+    playsAfterUndo: runs.filter((r) => undoTested(r) && r.undo?.play?.plays).length,
+    followUpsUnchanged: runs.filter(followUpChangedNothing).length,
     models: [...new Set(done.flatMap((r) => [r.build.model, r.followUp?.model]).filter(Boolean))],
     errors: runs.filter((r) => r.errors?.length).length,
   }
@@ -648,6 +682,13 @@ const verdict = (pass) => (pass === true ? 'PASS' : pass === false ? 'FAIL' : 'n
 const kTokens = (n) => (n == null ? '-' : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1000)}k`)
 
 /** The markdown report: criteria, side-by-side table, per-prompt table, then every run. */
+/** The Undo column: never a silent pass when there was nothing to undo. */
+function undoCell(r) {
+  if (followUpChangedNothing(r)) return FOLLOW_UP_UNCHANGED
+  if (!r.undo) return '-'
+  return r.undo.ok ? `ok, ${r.undo.play?.plays ? 'plays' : 'does not play'}` : `failed: ${r.undo.error ?? ''}`
+}
+
 export function renderReport({ when, model, runs, comparison, criteria, notes = [] }) {
   const row = (label, f, p) => `| ${label} | ${f} | ${p} |`
   const side = (s) => [
@@ -666,6 +707,7 @@ export function renderReport({ when, model, runs, comparison, criteria, notes = 
     ['Runs keeping all 5', `${s.foliage.keptAll}/${s.foliage.runs}`, `${s.plain.keptAll}/${s.plain.runs}`],
     ['Hand changes lost', s.foliage.lost, s.plain.lost],
     ['Plays after undoing the mechanic', `${s.foliage.playsAfterUndo}/${s.foliage.undoRuns}`, `${s.plain.playsAfterUndo}/${s.plain.undoRuns}`],
+    ['Follow-ups that changed nothing (undo not tested)', s.foliage.followUpsUnchanged, s.plain.followUpsUnchanged],
   ].map(([l, f, p]) => row(l, f, p))
   const lines = [
     `# Live A/B benchmark (${when})`, '',
@@ -680,12 +722,13 @@ export function renderReport({ when, model, runs, comparison, criteria, notes = 
     '## Runs', '',
     '| Arm | Prompt | Run | Build | Requests | Tool calls | Follow-up | Hand edits kept | Plays | Checks | Undo | Errors |',
     '|---|---|---|---|---|---|---|---|---|---|---|---|',
-    ...runs.map((r) => `| ${r.arm} | ${r.prompt} | ${r.run} | ${r.build ? `${mins(r.build.wallMs / 60_000)} (${r.build.outcome})` : '-'} | ${cell((r.build?.modelRequests ?? 0) + (r.followUp?.modelRequests ?? 0))} | ${cell((r.build?.toolCalls ?? 0) + (r.followUp?.toolCalls ?? 0))} | ${r.followUp ? `${mins(r.followUp.wallMs / 60_000)} (${r.followUp.outcome})` : '-'} | ${r.survival ? `${r.survival.survived}/${r.handEdits?.applied ?? 0}` : '-'} | ${r.play ? (r.play.plays ? 'yes' : 'no') : '-'} | ${r.play ? (r.play.pass ? 'pass' : r.play.failures.join('; ')) : '-'} | ${r.undo ? (r.undo.ok ? `ok, ${r.undo.play?.plays ? 'plays' : 'does not play'}` : `failed: ${r.undo.error ?? ''}`) : '-'} | ${r.errors?.length ? r.errors.join('; ').slice(0, 200) : ''} |`),
+    ...runs.map((r) => `| ${r.arm} | ${r.prompt} | ${r.run} | ${r.build ? `${mins(r.build.wallMs / 60_000)} (${r.build.outcome})` : '-'} | ${cell((r.build?.modelRequests ?? 0) + (r.followUp?.modelRequests ?? 0))} | ${cell((r.build?.toolCalls ?? 0) + (r.followUp?.toolCalls ?? 0))} | ${r.followUp ? `${mins(r.followUp.wallMs / 60_000)} (${r.followUp.outcome})` : '-'} | ${r.survival ? `${r.survival.survived}/${r.handEdits?.applied ?? 0}` : '-'} | ${r.play ? (r.play.plays ? 'yes' : 'no') : '-'} | ${r.play ? (r.play.pass ? 'pass' : r.play.failures.join('; ')) : '-'} | ${undoCell(r)} | ${r.errors?.length ? r.errors.join('; ').slice(0, 200) : ''} |`),
     '',
     ...runs.flatMap((r) => [
       `### ${r.arm} / ${r.prompt} / run ${r.run}`, '',
       `Build: ${r.build ? `${r.build.toolCalls} tool calls (${r.build.byTool.map(([n, c]) => `${n} ${c}`).join(', ') || 'none'})` : '-'}`,
-      `Follow-up: ${r.followUp ? `${r.followUp.toolCalls} tool calls (${r.followUp.byTool.map(([n, c]) => `${n} ${c}`).join(', ') || 'none'})` : '-'}`, '',
+      `Follow-up: ${r.followUp ? `${r.followUp.toolCalls} tool calls (${r.followUp.byTool.map(([n, c]) => `${n} ${c}`).join(', ') || 'none'})${typeof r.followUpFiles === 'number' ? `, ${r.followUpFiles} file(s) changed` : ''}` : '-'}`,
+      ...(followUpChangedNothing(r) ? [`**${FOLLOW_UP_UNCHANGED}** (the mechanic was there already, or the reply made no change).`] : []), '',
       'Hand changes:',
       ...(r.handEdits?.list ?? []).map((e) => {
         const d = r.survival?.details?.find((x) => x.id === e.id)

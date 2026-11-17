@@ -104,6 +104,7 @@ const MessageSchema = z.discriminatedUnion('type', [
     requestId: z.number().int().nonnegative(),
     image: z.object({ mimeType: z.literal('image/jpeg'), base64: z.string().max(24_000_000).regex(/^[A-Za-z0-9+/=]*$/), width: z.number().int().min(1).max(4096), height: z.number().int().min(1).max(4096) }).nullable(),
   }),
+  z.object({ type: z.literal('placement'), requestId: z.number().int().nonnegative(), lines: z.array(capped(MAX_TEXT)).max(40) }),
 ])
 
 /**

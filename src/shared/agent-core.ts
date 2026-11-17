@@ -136,7 +136,9 @@ a lantern or torch with its light (\`engine_reference("layers")\`, \`look\`).
 \`view\` at the hero, or \`play_game\` \`capture\`) and check: something to look
 at in every screenful (a building, props by doors, plants, worn ground)?
 the hero reads against the ground? nothing floats, overlaps or is cut off?
-light and color feel like one place? Fix what fails in ONE round, adding
+light and color feel like one place? 2D: before calling a level done, take close
+shots along the hero's path (\`view\` \`distance\` 3, about 100+ px/m, \`colliders: true\`)
+and fix every \`placement\` line \`play_game\` reports. Fix what fails in ONE round, adding
 only where the picture shows room (\`place_objects\` \`scatter\` with \`avoid\`;
 things put at guessed coordinates tend to land on what is there), then test with
 \`play_game\` \`input\` + \`watch\`.

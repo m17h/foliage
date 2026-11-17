@@ -31,6 +31,7 @@ import type { SpriteAsset, SpriteAssets, SpriteSheetData } from './assets'
 import { directionFromVector, quadLayout, SpriteAnimator, writeQuadUvs, type QuadLayout, type ResolvedClip } from './math'
 import { directionalAnimation } from '@shared/sprite'
 import { rigAssetKey, type RigOverridesSpec } from './rig'
+import { drawnFit, kitFit, mirrorFit, type SpriteFit } from './fit'
 import { isRigPath } from '@shared/rig/format'
 import { SpriteLayeringShape } from '@shared/layers2d/format'
 
@@ -160,6 +161,36 @@ export class SpriteView {
   /** Index of the frame shown, or -1 while nothing is shown. */
   get frameIndex(): number {
     return this.shownFrame
+  }
+
+  private fitKey = ''
+  private fitCache: SpriteFit | null = null
+
+  /**
+   * What an `auto` collider fits (fit.ts): the 2D kit's declared body for
+   * kit sprites, else the drawn pixels of the rest pose ("idle" frames, or
+   * the sprite's own frame), mirrored with the quad; null while not loaded
+   * or when nothing can be read (the collider then fits the frame).
+   */
+  autoFit(): SpriteFit | null {
+    const asset = this.asset
+    const data = asset?.data
+    if (!asset || !data || asset.state !== 'ready') return null
+    const c = this.component
+    const key = `${asset.version}|${c.image}|${String(c.frame)}|${c.flipX}|${c.flipY}`
+    if (key === this.fitKey) return this.fitCache
+    let fit = kitFit(c.image)
+    if (!fit) {
+      const rects = data.opaque?.() ?? null
+      if (rects) {
+        const idle = [...data.clips.values()].filter((clip) => clip.name === 'idle' || clip.name.startsWith('idle@'))
+        const frames = idle.length ? idle.flatMap((clip) => clip.frames) : [this.resolveFrame(c.frame)]
+        fit = drawnFit(data.frames, frames, rects, data.sheet.pixelsPerUnit)
+      }
+    }
+    this.fitKey = key
+    this.fitCache = fit ? mirrorFit(fit, c.flipX, c.flipY) : null
+    return this.fitCache
   }
 
   /**

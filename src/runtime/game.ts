@@ -53,6 +53,10 @@ import { frameProfile, toBreakdown, type FrameSummary } from './perf/profile'
 import { SplatSystem } from './render/splats/system'
 import { splatFrame } from './render/splats/frame'
 import type { FrameBreakdown } from '@shared/play'
+import { placementReport } from './placement'
+import { tileReachability } from './placement-reach'
+import { OutlineOverlay } from './render/outline-overlay'
+import { colliderLines } from './physics/debug-lines'
 
 const STATS_INTERVAL_MS = 500
 /**
@@ -118,6 +122,10 @@ export class GameRuntime implements Game {
   /** The project's sliders (sliders.json): values, change events, live targets. */
   readonly sliders: SlidersImpl
   private environment: Environment | null = null
+  /** The scene as its file has it (copies expanded): the placement lint measures from it. */
+  private sceneDoc: SceneDoc | null = null
+  /** Collider outlines over every frame, while the editor asks for them (a "colliders" picture). */
+  private outlines: { overlay: OutlineOverlay; tiles: boolean } | null = null
   scenePath = ''
   sceneMode: SceneMode = '3d'
   /** Images and sprite sheets of sprites, shared by every scene of the game. */
@@ -586,6 +594,7 @@ export class GameRuntime implements Game {
   /** Builds a parsed scene and starts it. */
   startScene(path: string, doc: SceneDoc): void {
     this.scenePath = path
+    this.sceneDoc = doc
     this.sceneMode = doc.mode
     this.physics.planar = doc.mode === '2d'
     this.physics.gravity.set(doc.gravity[0], doc.gravity[1], doc.gravity[2])
@@ -729,6 +738,27 @@ export class GameRuntime implements Game {
         break
       case 'capture':
         this.host.post({ type: 'capture', requestId: message.requestId, image: this.captureCanvas(message.maxSize) })
+        break
+      case 'placement': {
+        let lines: string[] = []
+        try {
+          if (this.sceneDoc && !this.loading) lines = placementReport({ doc: this.sceneDoc, world: this.world, physics: this.physics, reachability: tileReachability })
+        } catch (error) {
+          lines = [`(the placement check failed: ${errorParts(error).message})`]
+        }
+        this.host.post({ type: 'placement', requestId: message.requestId, lines })
+        break
+      }
+      case 'outlines':
+        if (message.on) {
+          this.outlines ??= { overlay: new OutlineOverlay(), tiles: true }
+          this.outlines.tiles = message.tiles !== false
+        } else if (this.outlines) {
+          this.outlines.overlay.dispose()
+          this.outlines = null
+        }
+        this.needsRender = true
+        if (this.running && !this.loading) this.render()
         break
       case 'snapshot':
         this.host.post({
@@ -912,6 +942,11 @@ ${error}`)
       const size = this.view.renderer.getDrawingBufferSize(this._drawingBuffer)
       setSpritePixelSnap(snap, size.x, size.y)
       this.view.render(this.active, this.prepareRender)
+      if (this.outlines) {
+        const lines = colliderLines(this.physics, { tiles: this.outlines.tiles })
+        for (const kind of ['solid', 'trigger', 'oneWay'] as const) this.outlines.overlay.set(kind, lines[kind])
+        this.outlines.overlay.render(this.view.renderer, this.active)
+      }
     } catch (error) {
       this.report(error, { hook: 'render' })
     }
@@ -955,6 +990,7 @@ ${error}`)
     this.decoders.dispose()
     this.soundSystem.dispose()
     this.splats.dispose()
+    this.outlines?.overlay.dispose()
     this.view.dispose()
     this.ui.remove()
   }

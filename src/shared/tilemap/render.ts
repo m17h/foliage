@@ -79,7 +79,15 @@ export function renderMap(doc: TilemapDoc, data: TilemapData, resolver: MapResol
         const a = (atlas.pixels[si + 3]! / 255) * opacity
         if (a <= 0) continue
         const o = (y * W + x) * 4
-        const s = q.shade ? q.shade[0] + (q.shade[1] - q.shade[0]) * ((y - dy0 + 0.5) / dh) : q.light
+        let s = q.light
+        if (q.shade) {
+          // Bilinear between the corners (top-left, top-right, bottom-left, bottom-right).
+          const fx = (x - dx0 + 0.5) / dw
+          const fy = (y - dy0 + 0.5) / dh
+          const top = q.shade[0] + (q.shade[1] - q.shade[0]) * fx
+          const bottom = q.shade[2] + (q.shade[3] - q.shade[2]) * fx
+          s = top + (bottom - top) * fy
+        }
         const [kr, kg, kb] = q.vary > 0 && !q.shade ? variationColor(q.vary, doc.seed, q.x + ((x - dx0 + 0.5) / dw) * q.w, q.y + ((y - dy0 + 0.5) / dh) * q.h) : [s, s, s]
         out[o] = out[o]! * (1 - a) + Math.min(255, atlas.pixels[si]! * kr) * a
         out[o + 1] = out[o + 1]! * (1 - a) + Math.min(255, atlas.pixels[si + 1]! * kg) * a

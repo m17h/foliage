@@ -140,8 +140,8 @@ Events: read
 
 ### Teleport (needs collider (trigger))
 Takes the player to another place or another scene, on touch or when used.
-Params: to=id; scene=""; arriveAt=""; on="touch" (touch|use); sound="builtin:portal"; effect="portal"
-Events: used
+Params: to=id; scene=""; arriveAt=""; on="touch" (touch|use); finish=false; finishText="Level complete!"; restartAfter=2.5; sound="builtin:portal"; effect="portal"
+Events: used, finished
 Actions: send
 
 ### CameraZone (needs collider (trigger))

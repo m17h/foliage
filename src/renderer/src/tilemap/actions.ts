@@ -9,6 +9,7 @@ import { backdropSize, backdropSprite, type BackdropKind } from '@shared/tilemap
 import { TILEMAPS_DIR, type Place, type TilemapDoc, type TilemapLook } from '@shared/tilemap/format'
 import { fitSceneToMap, startPoint } from './scene-fit'
 import { generateMap, startInfo, type StartId } from '@shared/tilemap/generate'
+import type { SideFinishReport } from '@shared/tilemap/generate-side'
 import { applyOps, checkTilemapOps, type TilemapOp } from '@shared/tilemap/ops'
 import { cellInfo } from '@shared/tilemap/query'
 import { MapResolver } from '@shared/tilemap/autotile'
@@ -77,6 +78,10 @@ export interface CreateTilemapOptions {
   look?: TilemapLook
   seed?: number
   view?: 'top' | 'side'
+  /** Side-view starts: how rough the ground is, 0 gentle .. 1 rough (default 0.5). */
+  rough?: number
+  /** Side-view starts: walls at both ends (default true). */
+  edges?: boolean
   /** World position of the map's top-left corner (default: centered on the origin). */
   position?: [number, number, number]
   /** Put the 2D kit's things on the marked places (default true). */
@@ -93,12 +98,12 @@ function centered(doc: TilemapDoc): [number, number, number] {
 }
 
 /** Makes a new map (file, chunks and entity) from a starting map. */
-export async function createTilemap(options: CreateTilemapOptions): Promise<{ id: string; file: string; doc: TilemapDoc; placed: number; dress: DressResult | null; start: [number, number]; moved: { player: string[]; camera: string | null } }> {
+export async function createTilemap(options: CreateTilemapOptions): Promise<{ id: string; file: string; doc: TilemapDoc; placed: number; dress: DressResult | null; start: [number, number]; moved: { player: string[]; camera: string | null; removed?: string[] }; settled?: SideFinishReport }> {
   if (!sceneStore.getState().doc) throw new Error('No scene is open in the editor.')
   const info = startInfo(options.start)
   const name = options.name ?? info?.name ?? 'Map'
   const file = await freeTilemapPath(name)
-  const { doc, data } = generateMap({ start: options.start, size: options.size, look: options.look ?? sceneLook(), seed: options.seed ?? 1 + Math.floor(Math.random() * 99999), view: options.view })
+  const { doc, data, settled } = generateMap({ start: options.start, size: options.size, look: options.look ?? sceneLook(), seed: options.seed ?? 1 + Math.floor(Math.random() * 99999), view: options.view, rough: options.rough, edges: options.edges })
   await addTilemap(file, doc, data)
   const entity = createEntity('empty', { parent: null })
   const position = options.position ?? centered(doc)
@@ -108,7 +113,7 @@ export async function createTilemap(options: CreateTilemapOptions): Promise<{ id
     transform: { ...entity.transform, position },
     components: { tilemap: { file, collider: true } },
   }
-  const moved: { player: string[]; camera: string | null } = { player: [], camera: null }
+  const moved: { player: string[]; camera: string | null; removed?: string[] } = { player: [], camera: null }
   sceneStore.getState().commit(`Create ${name}`, (d) => fitSceneToMap(addEntity(d, placed), doc, position, moved))
   let dress: DressResult | null = null
   if (options.dress !== false) dress = await dressPlaces(placed.id, {})
@@ -119,13 +124,13 @@ export async function createTilemap(options: CreateTilemapOptions): Promise<{ id
     // By hand: straight to painting (the brushes at the top left), so a first map needs no hunting.
     useEditorStore.getState().setViewMode('2d')
     tileTools.getState().setTool(placed.id, 'paint')
-    toast(`${name} is ready`, { description: `${doc.size[0]} x ${doc.size[1]} tiles${dress?.placed.length ? `, ${dress.placed.length} things placed` : ''}. Paint with the brushes at the top left; press Play to walk it.`, duration: 8000 })
+    toast(`${name} is ready`, { description: `${doc.size[0]} x ${doc.size[1]} tiles${dress?.placed.length ? `, ${dress.placed.length} things placed` : ''}. Paint with the brushes at the top left; press Play to walk it.${moved.removed?.length ? ` The starter ground strip was replaced by the map.` : ''}`, duration: 8000 })
     const start = doc.places.find((p) => p.kind === 'player-start')
     const cx = position[0] + (start ? start.x + 0.5 : doc.size[0] / 2)
     const cy = position[1] - (start ? start.y + 0.5 : doc.size[1] / 2)
     getViewportHandle()?.frameAround([cx, cy, 0], 24)
   }
-  return { id: placed.id, file, doc, placed: count, dress, start: startPoint(doc, position), moved }
+  return { id: placed.id, file, doc, placed: count, dress, start: startPoint(doc, position), moved, settled }
 }
 
 /**

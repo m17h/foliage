@@ -14,7 +14,7 @@ import { playStore } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { formatLocation } from './console'
-import { behaviorsSettled, captureGameCanvas, currentSession, flushConsole, nextConsoleId } from './controller'
+import { behaviorsSettled, captureGameCanvas, currentSession, flushConsole, nextConsoleId, placementLines } from './controller'
 import { playFrameRect } from './frames'
 
 const MAX_TEXT = 1000
@@ -103,7 +103,9 @@ export async function playGame(params: { scene?: string; restart?: boolean; wait
   const result = store.status !== 'stopped' && params.restart === false ? { ok: true } : store.status !== 'stopped' ? await store.restart() : await store.start()
   if (result.ok) await sleep(Math.max(0, Math.min(params.waitMs ?? 1500, 10_000)))
   const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: 40, fromStart: true })
-  return { ...report, ok: result.ok, ...(result.error ? { error: result.error } : {}) }
+  // The placement lint (things floating, stuck in walls, off the map), measured on the scene as its file has it.
+  const placement = result.ok ? await placementLines() : null
+  return { ...report, ok: result.ok, ...(result.error ? { error: result.error } : {}), ...(placement?.length ? { placement } : {}) }
 }
 
 export function stopGame() {

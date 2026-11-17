@@ -267,6 +267,9 @@ describe('built-in atlas versions', () => {
     7: { 'classic-top': '6d3539d1', 'classic-side': 'f7ecded1', 'rich-top': '27fd0764', 'rich-side': 'adbe3ad8' },
     // 8: side-view ground drawn to the cell's edges (matches its colliders), side trees on the ground. Top-down unchanged.
     8: { 'classic-top': '6d3539d1', 'classic-side': 'c1e80384', 'rich-top': '27fd0764', 'rich-side': 'd293fbc8' },
+    // 9: side view: slopes in the ground's texture with crest and foot lips, flat-topped water filling to walls,
+    // ragged boundaries between natural grounds, arched windows in back walls. Top-down unchanged.
+    9: { 'classic-top': '6d3539d1', 'classic-side': 'c28b400b', 'rich-top': '27fd0764', 'rich-side': '44b6dd0b' },
   }
 
   it('the art matches its version (bump ATLAS_VERSION when the pictures change)', () => {

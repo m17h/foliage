@@ -121,7 +121,8 @@ export class SceneSync {
   /** Radius of everything that casts shadows (from the last `fitShadows`); big worlds get cascaded sun shadows. */
   casterRadius = 0
 
-  private readonly primitives = new PrimitiveLibrary()
+  /** Mesh shapes' geometry (shared; the "colliders" picture plans torus colliders from it). */
+  readonly primitives = new PrimitiveLibrary()
   /** Terrains of `terrain` components (see renderer/src/terrain). */
   readonly terrains: EditorTerrains
   /** Tilemaps of `tilemap` components (see renderer/src/tilemap). */

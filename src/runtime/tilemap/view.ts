@@ -320,8 +320,9 @@ export class TilemapView {
       if (pic.frames.length > 1 && pic.fps > 0) animated.push([i, q.pic])
       this.writeUv(uv, i, atlas, q, frameOf(pic, this.time))
       if (q.shade) {
-        const [top, bottom] = q.shade.map((v) => Math.max(0, Math.min(255, Math.round(255 * v))))
-        col.set([bottom!, bottom!, bottom!, 255, bottom!, bottom!, bottom!, 255, top!, top!, top!, 255, top!, top!, top!, 255], i * 16)
+        // Corners: bottom-left, bottom-right, top-right, top-left (shade: top-left, top-right, bottom-left, bottom-right).
+        const [tl, tr, bl, br] = q.shade.map((v) => Math.max(0, Math.min(255, Math.round(255 * v))))
+        col.set([bl!, bl!, bl!, 255, br!, br!, br!, 255, tr!, tr!, tr!, 255, tl!, tl!, tl!, 255], i * 16)
       } else if (q.vary > 0) {
         // Corners: bottom-left, bottom-right, top-right, top-left (cells grow down).
         const corners: [number, number][] = [[q.x, q.y + q.h], [q.x + q.w, q.y + q.h], [q.x + q.w, q.y], [q.x, q.y]]

@@ -9,6 +9,7 @@
 import { defaultLayers, type Place, type TilemapDoc, type TilemapLook, type TilemapView } from './format'
 import { EMPTY, TilemapData } from './data'
 import { fbm2, noise2, rand, terrainValue, wanderLine } from './ops'
+import { DEFAULT_SIDE_KNOBS, finishSide, sideCastle, sideCaveRun, sideFloating, sideGround, sideHills, type SideFinishReport, type SideKnobs } from './generate-side'
 
 export const START_IDS = ['meadow', 'village', 'forest', 'cave', 'dungeon', 'island', 'farm', 'interior', 'hills', 'cave-run', 'castle', 'floating-islands', 'blank'] as const
 export type StartId = (typeof START_IDS)[number]
@@ -48,11 +49,17 @@ export interface GenerateOptions {
   seed?: number
   /** Blank maps: top or side. */
   view?: TilemapView
+  /** Side-view starts: how rough the ground is, 0 (long runs, gentle ramps) .. 1 (more ledges, pits and jumps). Default 0.5. */
+  rough?: number
+  /** Side-view starts: walls at the map's left and right ends so the player can't run off it (default true). */
+  edges?: boolean
 }
 
 export interface Generated {
   doc: TilemapDoc
   data: TilemapData
+  /** Side-view starts: marked places the finishing pass moved onto the ground or within reach, or dropped. */
+  settled?: SideFinishReport
 }
 
 /** A painter with shortcuts the generators share. */
@@ -746,187 +753,7 @@ function interior(g: Gen): void {
   for (const [x, y, tag] of props) g.place(tag === 'chest' ? 'chest' : 'prop', x, y, { tags: [tag] })
 }
 
-// --- side view ---------------------------------------------------------------------------------
-
-/** Side view: solid below `surface[x]` (row of the top solid cell). */
-function sideGround(g: Gen, surface: number[], id: string, deep = 'stone', depth = 6): void {
-  for (let x = 0; x < g.W; x++) {
-    const s = surface[x]!
-    if (s >= g.H) continue
-    for (let y = Math.max(0, s); y < g.H; y++) g.set('ground', x, y, y - s > depth + Math.floor(noise2(x * 0.3, y * 0.3, g.seed) * 3) ? deep : id)
-  }
-}
-
-/** Slopes where the surface steps by one: the cell above the lower side gets a ramp. */
-function addSlopes(g: Gen, surface: number[], right: string, left: string): void {
-  for (let x = 1; x < g.W - 1; x++) {
-    const s = surface[x]!
-    if (surface[x + 1] === s - 1 && surface[x - 1]! >= s) g.set('ground', x, s - 1, right)
-    if (surface[x - 1] === s - 1 && surface[x + 1]! >= s) g.set('ground', x, s - 1, left)
-  }
-}
-
-function hills(g: Gen): void {
-  const { W, H } = g
-  const base = Math.round(H * 0.72)
-  const surface: number[] = []
-  for (let x = 0; x < W; x++) surface.push(Math.round(base - (fbm2(x / 28, 0.5, g.seed, 3) - 0.5) * H * 0.5 - (x < 12 ? 0 : 0)))
-  // Flatten into steps (one-cell stairs become slopes; bigger ones are ledges).
-  for (let x = 1; x < W; x++) if (Math.abs(surface[x]! - surface[x - 1]!) === 1 && g.r() < 0.5) surface[x] = surface[x - 1]!
-  // Pits with water.
-  for (let i = 0; i < 4; i++) {
-    const px = Math.round(W * (0.2 + 0.2 * i) + g.r() * 10)
-    for (let x = px; x < px + 5 && x < W; x++) surface[x] = Math.min(H - 2, surface[x]! + 3)
-    for (let x = px; x < px + 5 && x < W; x++) for (let y = surface[x]! - 2; y < surface[x]!; y++) g.set('details', x, y, 'side-water')
-  }
-  sideGround(g, surface, 'earth', 'cave', 5)
-  addSlopes(g, surface, 'earth-slope', 'earth-slope-left')
-  // Floating platforms and ladders up to ledges.
-  for (let x = 10; x < W - 10; x += 14 + Math.floor(g.r() * 10)) {
-    const y = surface[x]! - 4 - Math.floor(g.r() * 3)
-    for (let k = 0; k < 4 + Math.floor(g.r() * 3); k++) if (y > 2) g.set('ground', x + k, y, 'platform')
-    if (g.r() < 0.4) for (let yy = y; yy < surface[x - 1]!; yy++) g.set('details', x - 1, yy, 'ladder')
-    if (y > 3) g.place('item', x + 2, y - 1, { tags: ['coin'] })
-  }
-  // Plants on top.
-  for (let x = 0; x < W; x++) {
-    const y = surface[x]! - 1
-    if (y < 1 || g.get('ground', x, y) || g.get('details', x, y)) continue
-    const n = g.r()
-    if (n < 0.08) g.set('details', x, y, 'side-tree')
-    else if (n < 0.14) g.set('details', x, y, 'side-bush')
-    else if (n < 0.4) g.set('details', x, y, 'grass-tufts')
-    else if (n < 0.48) g.set('details', x, y, 'side-flowers')
-    else if (n < 0.52) g.set('details', x, y, 'side-rocks')
-  }
-  g.place('player-start', 3, surface[3]! - 1)
-  g.place('exit', W - 2, surface[W - 2]! - 1)
-  for (let x = 30; x < W - 10; x += 30) g.place('enemy', x, surface[x]! - 1)
-  g.place('chest', Math.round(W * 0.55), surface[Math.round(W * 0.55)]! - 1)
-}
-
-function caveRun(g: Gen): void {
-  const { W, H } = g
-  g.fill('back', 'cave-back')
-  const floor: number[] = []
-  const ceil: number[] = []
-  for (let x = 0; x < W; x++) {
-    floor.push(Math.round(H * 0.72 + (fbm2(x / 20, 1.5, g.seed) - 0.5) * H * 0.3))
-    ceil.push(Math.round(H * 0.2 + (fbm2(x / 16, 4.5, g.seed) - 0.5) * H * 0.25))
-  }
-  for (let x = 1; x < W; x++) if (Math.abs(floor[x]! - floor[x - 1]!) === 1 && g.r() < 0.5) floor[x] = floor[x - 1]!
-  // Pits with spikes or lava.
-  for (let i = 0; i < 6; i++) {
-    const px = Math.round(W * (0.12 + 0.14 * i))
-    for (let x = px; x < px + 4; x++) floor[x] = H - 2
-    g.fill('details', i % 2 ? 'lava' : 'spikes', () => true, px, H - 3, px + 4, H - 2)
-    // A platform across.
-    for (let x = px; x < px + 4; x++) g.set('ground', x, floor[px - 1]! - 2, 'platform')
-  }
-  for (let x = 0; x < W; x++) {
-    for (let y = 0; y <= ceil[x]!; y++) g.set('ground', x, y, 'cave')
-    for (let y = floor[x]!; y < H; y++) g.set('ground', x, y, 'cave')
-  }
-  addSlopes(g, floor, 'stone-slope', 'stone-slope-left')
-  for (let x = 0; x < W; x++) {
-    const y = floor[x]! - 1
-    if (g.get('ground', x, y) || g.get('details', x, y) || floor[x] === H - 2) continue
-    const n = g.r()
-    if (n < 0.06) g.set('details', x, y, 'side-mushrooms')
-    else if (n < 0.14) g.set('details', x, y, 'side-rocks')
-    if (n > 0.97) g.set('details', x, ceil[x]! + 1, 'vines')
-    if (x % 18 === 0 && floor[x]! - 3 > ceil[x]!) g.set('details', x, floor[x]! - 3, 'side-torch')
-  }
-  // Openings in the cave's back wall: the far caverns (the backdrop layers) show through.
-  for (let x = 14 + Math.floor(g.r() * 8); x < W - 6; x += 16 + Math.floor(g.r() * 14)) {
-    const mid = (ceil[x]! + floor[x]!) / 2
-    g.disc('back', null, x, mid, 2 + g.r() * 2.5, 0.6)
-  }
-  g.place('player-start', 3, floor[3]! - 1)
-  g.place('exit', W - 2, floor[W - 2]! - 1)
-  for (let x = 25; x < W - 10; x += 25) g.place('enemy', x, floor[x]! - 1, { tags: [x % 50 ? 'bat' : 'slime'] })
-  // Something to see on the first screen: a lit camp spot, then coins leading on.
-  g.place('prop', 9, floor[9]! - 1, { tags: ['torch'] })
-  g.place('prop', 12, floor[12]! - 1, { tags: ['pot'] })
-  for (let x = 15; x < W - 6; x += 9) if (floor[x]! < H - 2) g.place('item', x, floor[x]! - 2, { tags: ['coin'] })
-  g.place('chest', Math.round(W * 0.5), floor[Math.round(W * 0.5)]! - 1)
-}
-
-function castle(g: Gen): void {
-  const { W, H } = g
-  g.fill('back', 'brick-back', (_, y) => y > 4)
-  const floorY = H - 6
-  g.rect('ground', 'castle', 0, floorY, W, 6)
-  // Upper floors with gaps, ladders between them.
-  for (let level = 1; level <= 3; level++) {
-    const y = floorY - level * 11
-    if (y < 4) break
-    for (let x = 0; x < W; x++) if (((x + level * 17) % 48) > 9) g.set('ground', x, y, 'bricks')
-    for (let x = 10 + level * 7; x < W - 4; x += 48) for (let yy = y; yy < y + 11; yy++) g.set('details', x, yy, 'ladder')
-    for (let x = 6 + level * 13; x < W; x += 31) {
-      g.set('details', x, y + 2, 'side-torch')
-      for (let k = 0; k < 3; k++) g.set('details', x + 8, y + 1 + k, 'chain')
-    }
-    for (let x = ((level * 17) % 48) + 1; x < W; x += 48) for (let k = 0; k < 5; k++) g.set('ground', x + 2 + k, y + 4, 'platform')
-  }
-  // Towers.
-  for (let x = 0; x < W; x += 64) {
-    g.rect('ground', 'castle', x, 2, 3, floorY - 2)
-    g.rect('ground', null, x, 2, 1, 1)
-  }
-  g.fill('details', 'spikes', (x) => x % 37 > 32, 0, floorY - 1, W, floorY)
-  // Tall arched windows in the back wall on every floor: the sky and the far hills show through.
-  for (let level = 0; level <= 3; level++) {
-    const bottom = floorY - level * 11 - 3
-    const top = bottom - 4
-    if (top < 6) break
-    for (let x = 9 + level * 5; x < W - 5; x += 13) {
-      if (x % 64 < 4) continue
-      for (let yy = top; yy <= bottom; yy++) for (let k = 0; k < 3; k++) if (yy !== top || k === 1) g.set('back', x + k, yy, null)
-      // A banner between this window and the next, on the ground floor and the first one up.
-      if (level < 2 && x + 8 < W - 5) g.place('prop', x + 7, floorY - level * 11 - 1, { tags: ['banner'] })
-    }
-  }
-  g.place('player-start', 5, floorY - 1)
-  g.place('exit', W - 3, floorY - 1)
-  for (let x = 20; x < W - 10; x += 26) g.place('enemy', x, floorY - 1, { tags: ['skeleton'] })
-  g.place('prop', 2, floorY - 1, { tags: ['barrel'] })
-  g.place('prop', 13, floorY - 1, { tags: ['crate'] })
-  for (let x = 16; x < W - 6; x += 11) g.place('item', x, floorY - 3, { tags: ['coin'] })
-  g.place('chest', W - 10, floorY - 34 > 0 ? floorY - 34 : floorY - 1)
-}
-
-function floating(g: Gen): void {
-  const { W, H } = g
-  let x = 2
-  let first = true
-  while (x < W - 8) {
-    const w = 8 + Math.floor(g.r() * 12)
-    const top = Math.round(H * (0.3 + 0.45 * g.r()))
-    const depth = 3 + Math.floor(g.r() * 4)
-    for (let i = 0; i < w && x + i < W; i++) {
-      const taper = Math.min(i, w - 1 - i)
-      const d = Math.min(depth + 2, 1 + taper + Math.floor(g.r() * 2))
-      for (let y = top; y < top + d; y++) g.set('ground', x + i, y, y - top > 2 ? 'stone' : 'earth')
-      const n = g.r()
-      if (n < 0.1 && i > 1 && i < w - 2) g.set('details', x + i, top - 1, 'side-tree')
-      else if (n < 0.45) g.set('details', x + i, top - 1, 'grass-tufts')
-      else if (n < 0.55) g.set('details', x + i, top - 1, 'side-flowers')
-      if (g.r() < 0.15) g.set('details', x + i, top + d, 'vines')
-    }
-    if (first) {
-      g.place('player-start', x + 2, top - 1)
-      first = false
-    } else g.place(g.r() < 0.3 ? 'chest' : 'enemy', x + (w >> 1), top - 1)
-    g.place('item', x + (w >> 1), top - 3, { tags: ['coin'] })
-    const gap = 5 + Math.floor(g.r() * 6)
-    // A platform halfway across the gap.
-    const py = top - 2 - Math.floor(g.r() * 3)
-    for (let k = 0; k < 3; k++) g.set('ground', x + w + Math.floor(gap / 2) - 1 + k, py, 'platform')
-    x += w + gap
-  }
-  g.place('exit', W - 3, Math.round(H * 0.5))
-}
+// --- side view: generate-side.ts --------------------------------------------------------------
 
 /** Makes a starting map. */
 export function generateMap(options: GenerateOptions): Generated {
@@ -947,7 +774,11 @@ export function generateMap(options: GenerateOptions): Generated {
     seed,
     start: `${options.start} ${size[0]}x${size[1]} seed ${seed}`,
   }
+  const sideStart = view === 'side' && info.id !== 'blank'
+  const knobs: SideKnobs = { rough: Math.max(0, Math.min(1, options.rough ?? DEFAULT_SIDE_KNOBS.rough)), edges: options.edges ?? DEFAULT_SIDE_KNOBS.edges }
+  if (sideStart) doc.start += ` rough ${knobs.rough}${knobs.edges ? '' : ' open-ends'}`
   const g = new Gen(doc, seed)
+  let settled: SideFinishReport | undefined
   g.data.batch(() => {
     switch (info.id) {
       case 'meadow':
@@ -967,13 +798,21 @@ export function generateMap(options: GenerateOptions): Generated {
       case 'interior':
         return interior(g)
       case 'hills':
-        return hills(g)
+        sideHills(g, knobs)
+        settled = finishSide(g, knobs, 'earth', { treeEvery: 15, bushEvery: 18 })
+        return
       case 'cave-run':
-        return caveRun(g)
+        sideCaveRun(g, knobs)
+        settled = finishSide(g, knobs, 'cave')
+        return
       case 'castle':
-        return castle(g)
+        sideCastle(g, knobs)
+        settled = finishSide(g, knobs, 'castle')
+        return
       case 'floating-islands':
-        return floating(g)
+        sideFloating(g, knobs)
+        settled = finishSide(g, knobs, 'stone', { treeEvery: 20, bushEvery: Infinity })
+        return
       default:
         if (view === 'side') {
           const surface = Array.from({ length: g.W }, () => Math.round(g.H * 0.75))
@@ -985,5 +824,7 @@ export function generateMap(options: GenerateOptions): Generated {
         }
     }
   })
-  return g.finish()
+  const out = g.finish()
+  if (settled) out.settled = settled
+  return out
 }

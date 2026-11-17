@@ -121,6 +121,11 @@ export class EditorTilemaps {
     return this.entries.get(id)?.file ?? null
   }
 
+  /** The map shown for an object (description and cells), once loaded. */
+  loaded(id: string): OpenTilemapLike | null {
+    return this.entries.get(id)?.map ?? null
+  }
+
   ids(): string[] {
     return [...this.entries.keys()]
   }

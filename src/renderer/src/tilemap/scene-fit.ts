@@ -4,27 +4,45 @@
  */
 import type { SceneDoc } from '@shared/scene'
 import { cameraStart, sceneCameraOf } from '@shared/character2d/camera-start'
+import { starterGroundBox } from '@shared/character2d/ground'
 import { tilePixels, type TilemapDoc } from '@shared/tilemap/format'
 
 /**
  * The scene around a new map: gravity for its view (none seen from above),
  * the player moved to the marked start, the scene's camera (the first one)
  * moved to look at it whether or not it follows the player yet, a following
- * camera kept inside the map. `moved` says what was moved (player names, the camera's id) for tool text.
+ * camera kept inside the map. A map replaces the one-click character's
+ * starter ground strip where it overlaps the map (left there, it is a solid
+ * slab cutting through the level, or a wall across a top-down map); a strip
+ * changed by hand stays. `moved` says what was moved (player names, the camera's id)
+ * and `removed` what was taken out, for tool text.
  */
-export function fitSceneToMap(d: SceneDoc, doc: TilemapDoc, position: readonly [number, number, number], moved: { player: string[]; camera: string | null } = { player: [], camera: null }): SceneDoc {
+export function fitSceneToMap(d: SceneDoc, doc: TilemapDoc, position: readonly [number, number, number], moved: { player: string[]; camera: string | null; removed?: string[] } = { player: [], camera: null }): SceneDoc {
   const [sx, sy] = startPoint(doc, position)
   const gravity: [number, number, number] = doc.view === 'top' ? [0, 0, 0] : Math.abs(d.gravity[1]) > 0.01 ? d.gravity : [0, -9.81, 0]
   const bounds = { useBounds: true, minX: position[0], maxX: position[0] + doc.size[0], minY: position[1] - doc.size[1], maxY: position[1] }
   const sceneCamera = sceneCameraOf(d.entities)?.id
   moved.player.length = 0
   moved.camera = null
+  moved.removed = []
+  const mapBox = { minX: position[0], maxX: position[0] + doc.size[0], minY: position[1] - doc.size[1], maxY: position[1] }
+  const parents = new Set(d.entities.map((e) => e.parent).filter((p): p is string => !!p))
+  const replaced = new Set<string>()
+  if (d.mode === '2d') {
+    for (const e of d.entities) {
+      const box = starterGroundBox(e, parents.has(e.id))
+      if (box && box.minX < mapBox.maxX && box.maxX > mapBox.minX && box.minY < mapBox.maxY && box.maxY > mapBox.minY) {
+        replaced.add(e.id)
+        moved.removed.push(e.name)
+      }
+    }
+  }
   return {
     ...d,
     gravity,
     // Top-down: things sort by where they stand (the Gameplay kit's sorter); tile layers keep their slots.
     ...(doc.view === 'top' ? { sort2d: 'feet' } : {}),
-    entities: d.entities.map((e) => {
+    entities: d.entities.filter((e) => !replaced.has(e.id)).map((e) => {
       const b = e.components.behaviors as Record<string, Record<string, unknown>> | undefined
       // A pixel-perfect camera draws the map's tiles at their own pixel size (rich: 32 pixels per meter).
       const cam = e.components.camera

@@ -144,6 +144,31 @@ export function groundSheet(): { image: PixelImage; sheet: SpriteSheet } {
   return (side ??= { image: sideGround(), sheet: plainSheet('ground.png', [0.5, 1 - 3 / 80]) })
 }
 
+/** The collision the one-click character gives its side-view ground: the strip's top 1.8 m, its top edge at the position. */
+export const STARTER_GROUND_COLLIDER = { shape: 'box', size: [24, 1.8, 1], offset: [0, -0.9, 0] } as const
+
+/**
+ * The side-view ground strip the one-click 2D character put in an empty
+ * scene, still as made (not moved off its 24 m, resized, turned, given
+ * behaviors or children). A tile map made over it replaces it; anything
+ * changed by hand is someone's choice and stays. Returns its world box, or null.
+ */
+export function starterGroundBox(
+  entity: { id: string; transform: { position: readonly number[]; rotation: readonly number[]; scale: readonly number[] }; components: Record<string, unknown> },
+  hasChildren: boolean,
+): { minX: number; maxX: number; minY: number; maxY: number } | null {
+  const c = entity.components as { sprite?: { image?: string }; collider?: { shape?: string; size?: readonly number[]; offset?: readonly number[]; trigger?: boolean }; behaviors?: Record<string, unknown>; body?: unknown; tags?: unknown }
+  if (c.sprite?.image !== 'builtin:ground' || hasChildren || c.body) return null
+  if (c.behaviors && Object.keys(c.behaviors).length) return null
+  if (Array.isArray(c.tags) && c.tags.length) return null
+  const col = c.collider
+  const want = STARTER_GROUND_COLLIDER
+  if (!col || col.trigger || col.shape !== want.shape || col.size?.[0] !== want.size[0] || col.size?.[1] !== want.size[1] || col.offset?.[0] !== want.offset[0] || col.offset?.[1] !== want.offset[1]) return null
+  const { position: p, rotation: r, scale: s } = entity.transform
+  if (r.some((v) => v !== 0) || s[0] !== 1 || s[1] !== 1) return null
+  return { minX: p[0]! - want.size[0] / 2, maxX: p[0]! + want.size[0] / 2, minY: p[1]! - want.size[1], maxY: p[1]! }
+}
+
 /** The top-down meadow, centered on the object's position. */
 export function meadowSheet(): { image: PixelImage; sheet: SpriteSheet } {
   return (top ??= { image: meadow(), sheet: plainSheet('meadow.png', [0.5, 0.5]) })

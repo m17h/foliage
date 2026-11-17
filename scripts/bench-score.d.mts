@@ -98,6 +98,8 @@ export interface BenchRun {
   run: number
   build: Partial<TurnNumbers> | null
   followUp?: Partial<TurnNumbers> | null
+  /** Files the follow-up changed (0: nothing, so its undo tests nothing); null or absent when unknown. */
+  followUpFiles?: number | null
   buildPlay?: { plays: boolean; pass: boolean; failures: string[] } | null
   handEdits?: { planned: number; applied: number; list: { id: string; kind: string; label: string; applied?: boolean; ms?: number; error?: string }[] }
   survival?: Survival | null
@@ -107,6 +109,14 @@ export interface BenchRun {
   errors?: string[]
 }
 export function median(values: readonly number[]): number | null
+/** Said for a run whose follow-up left every file as it was. */
+export const FOLLOW_UP_UNCHANGED: string
+/** Files that differ between two snapshots (path -> text): changed, added or removed. */
+export function changedFileCount(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): number
+/** Files the Foliage follow-up changed, from the undo's plan; null when unknown. */
+export function undoPlanFileCount(undoResult: { ok: boolean; files?: { revert?: number; remove?: number; recreate?: number; conflicts?: number; kept?: number } | null; error?: string } | null | undefined): number | null
+export function followUpChangedNothing(run: BenchRun): boolean
+export function undoTested(run: BenchRun): boolean
 export function keptAllHandEdits(run: BenchRun): boolean
 export function lostHandEdits(run: BenchRun): number
 export interface ArmSummary {
@@ -127,6 +137,8 @@ export interface ArmSummary {
   lost: number
   undoRuns: number
   playsAfterUndo: number
+  /** Follow-ups that changed no files (their undo is not counted). */
+  followUpsUnchanged: number
   models: string[]
   errors: number
 }

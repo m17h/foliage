@@ -34,7 +34,7 @@ export const KIT_SETS: readonly KitSet[] = [
   { id: 'riverbank', name: 'Riverbank', description: 'Reeds, rocks and bushes along water.', kinds: ['water-edge'], items: ['reeds', 'rock', 'rock-2', 'bush-2'] },
   { id: 'dungeon-room', name: 'Dungeon room', description: 'Torches along the back wall, pillars in the corners, pots, barrels and crates against the walls, bones on the floor, a rug.', kinds: ['room'], items: ['torch', 'pillar', 'pot', 'barrel', 'crate', 'bones', 'rug', 'brazier'] },
   { id: 'camp', name: 'Camp', description: 'A campfire in the middle, a tent, log seats, a bedroll, crates and a woodpile around it.', kinds: ['camp'], items: ['campfire', 'tent', 'log-seat', 'bedroll', 'crate', 'woodpile'] },
-  { id: 'loot', name: 'Loot and foes', description: 'Single things a map asks for: a chest, an item, an enemy, a prop.', kinds: ['chest', 'item', 'enemy', 'prop'], items: ['chest', 'coin', 'slime', 'barrel'] },
+  { id: 'loot', name: 'Loot and foes', description: 'Single things a map asks for: a chest, an item, an enemy, a prop; in side view the exit, a door that ends the level.', kinds: ['chest', 'item', 'enemy', 'prop', 'exit'], items: ['chest', 'coin', 'slime', 'barrel', 'exit-door'] },
 ]
 
 export function kitSet(id: string): KitSet | null {
@@ -309,6 +309,10 @@ const RULES: Partial<Record<MarkKind, (c: Ctx, m: Mark) => void>> = {
   item: (c, m) => single(c, m, 'coin'),
   enemy: (c, m) => single(c, m, 'slime'),
   prop: (c, m) => single(c, m, 'barrel'),
+  // Side view: the level's way out, a door that ends the level (top-down exits are map edges: nothing to stand there).
+  exit: (c, m) => {
+    if (c.o.view === 'side') single(c, m, 'exit-door')
+  },
 }
 
 /**

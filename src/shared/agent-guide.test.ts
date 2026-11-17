@@ -23,6 +23,11 @@ describe('agent instructions', () => {
     expect(core).toContain('backdrop layers the engine locked')
   })
 
+  it('2D: before a level is done, close shots along the path with collider outlines, and the placement lint (P12)', () => {
+    const core = buildAgentSystemGuide()
+    expect(core).toContain("2D: before calling a level done, take close\nshots along the hero's path (`view` `distance` 3, about 100+ px/m, `colliders: true`)\nand fix every `placement` line `play_game` reports.")
+  })
+
   it('say one thing about placing by script (B15)', () => {
     const core = buildAgentSystemGuide()
     expect(core).toContain('write a\n    script only for a layout they cannot express')

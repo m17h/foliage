@@ -15,7 +15,7 @@ import { tileLook, type TileLook } from '../look'
 import { BUILTIN_TERRAINS, type TerrainSpec } from '../terrains'
 import { Img } from './canvas'
 import { groundField, tonesOf } from './ground'
-import { BLOB_MASKS, darken, edgeTile, fenceTile, reduceMask, sideTile, slopeTile, wallFace, wallTop, type EdgeStyle } from './shapes'
+import { backWallMask, BLOB_MASKS, darken, E, edgeTile, fenceTile, FRINGE_CORNERS, FRINGE_SIDES, fringeTile, N, reduceMask, S, sideLiquid, sideTile, slopeTiles, W, wallFace, wallTop, type EdgeStyle } from './shapes'
 import { decorFrames, objectFrames } from './sprites'
 
 export interface AtlasSlot {
@@ -51,7 +51,19 @@ export interface TerrainPics {
   variants: number[]
   /** Slopes. */
   single: number
+  /** Side-view slopes: the lip's continuation drawn over the cell under the slope's low end. */
+  foot?: number
+  /**
+   * Side-view natural ground (earth, stone, cave rock, sand): ragged bands of it reaching into a lower
+   * neighbour's cell. Per variant: [side (N, E, S, W) * 4 + taper] then 16 + corner (NE, SE, SW, NW).
+   */
+  fringe?: number[][]
 }
+
+/** Side-view grounds that meet each other with a ragged boundary instead of a straight cell edge. */
+export const NATURAL_SIDE_GROUND: ReadonlySet<string> = new Set(['earth', 'stone', 'cave', 'sandstone'])
+/** Side-view liquids: they fill up to walls and floors and are drawn flat-topped. */
+export const SIDE_LIQUIDS: ReadonlySet<string> = new Set(['side-water', 'lava'])
 
 export interface TileAtlas {
   look: TilemapLook
@@ -165,6 +177,18 @@ function seedOf(id: string): number {
   return (hash >>> 0) % 100000
 }
 
+/** Ground fields made while building one atlas (a slope takes its solid ground's field). */
+let fieldMemo: Map<string, Img> | null = null
+function fieldOf(o: Parameters<typeof groundField>[0]): Img {
+  const key = JSON.stringify({ ...o, look: o.look.tile })
+  let f = fieldMemo?.get(key)
+  if (!f) {
+    f = groundField(o)
+    fieldMemo?.set(key, f)
+  }
+  return f
+}
+
 function buildTerrain(p: Packer, spec: TerrainSpec, look: TileLook): TerrainPics {
   const t = look.tile
   const rich = t >= 32
@@ -184,7 +208,7 @@ function buildTerrain(p: Packer, spec: TerrainSpec, look: TileLook): TerrainPics
       const backdrop = art === 'cave-back' || art === 'brick-back' || art === 'wood-back'
       const fieldArt = art === 'earth' ? 'earth' : art === 'cave-back' ? 'cave' : art === 'brick-back' ? 'bricks' : art === 'side-water' ? 'water' : art
       const fields = Array.from({ length: frames }, (_, f) => {
-        let img = groundField({ art: fieldArt, look, material: spec.material, size: period * t, seed, frame: f, frames })
+        let img = fieldOf({ art: fieldArt, look, material: spec.material, size: period * t, seed, frame: f, frames })
         if (backdrop) img = darken(img, 0.45)
         return img
       })
@@ -199,6 +223,11 @@ function buildTerrain(p: Packer, spec: TerrainSpec, look: TileLook): TerrainPics
       const variation = ['grass-dark', 'grass-light', 'dirt-light', 'path-worn'].includes(spec.id)
       const style: EdgeStyle = variation ? 'dither' : water ? 'rim' : edgeStyleOf(spec)
       const variantCount = spec.kind === 'solid' || frames > 1 || backdrop ? 1 : 3
+      const liquid = spec.view === 'side' && SIDE_LIQUIDS.has(art)
+      // Built back walls (bricks, planks): windows are exactly their cells, with arched tops (rock openings stay organic).
+      const backWall = spec.view === 'side' && (art === 'brick-back' || art === 'wood-back')
+      // Liquids depend only on their 4 sides: one picture per side combination.
+      const liquidPics = new Map<number, number>()
       out.blobs = []
       for (let v = 0; v < variantCount; v++) {
         // Each variant takes its texture from a different piece of the field, so shores do not repeat either.
@@ -210,9 +239,16 @@ function buildTerrain(p: Packer, spec: TerrainSpec, look: TileLook): TerrainPics
             blob[mask] = out.full[0]!
             continue
           }
+          if (liquid) {
+            const sides = mask & (N | E | S | W)
+            let pic = liquidPics.get(sides)
+            if (pic === undefined) liquidPics.set(sides, (pic = p.pic(base.map((tex, f) => sideLiquid(look, tex, tones, sides, f, art === 'side-water' ? 200 : 255)), fps)))
+            blob[mask] = pic
+            continue
+          }
           const pics = base.map((tex) => {
             if (spec.kind === 'solid') return sideTile(look, tex, tones, lip, mask, seed)
-            const img = edgeTile(look, tex, tones, mask, style, seed, v)
+            const img = edgeTile(look, tex, tones, mask, style, seed, v, backWall ? backWallMask(t, mask) : undefined)
             if (art === 'side-water') for (let k = 3; k < img.data.length; k += 4) if (img.data[k]! > 200) img.data[k] = 200
             return img
           })
@@ -222,6 +258,18 @@ function buildTerrain(p: Packer, spec: TerrainSpec, look: TileLook): TerrainPics
         out.blobs.push(blob)
       }
       out.blob = out.blobs[0]!
+      if (spec.kind === 'solid' && spec.view === 'side' && NATURAL_SIDE_GROUND.has(art)) {
+        // Ragged bands reaching into lower natural neighbours (3 variants, picked per cell, so a long boundary does not repeat).
+        out.fringe = []
+        for (let v = 0; v < 3; v++) {
+          const pi = (v * 11 + 5) % (period * period)
+          const tex = fields[0]!.crop((pi % period) * t, Math.floor(pi / period) * t, t, t)
+          const set: number[] = []
+          for (const side of FRINGE_SIDES) for (let taper = 0; taper < 4; taper++) set.push(p.pic([fringeTile(look, tex, tones, side, taper, seed + v * 131)]))
+          for (const corner of FRINGE_CORNERS) set.push(p.pic([fringeTile(look, tex, tones, corner, 0, seed + v * 131)]))
+          out.fringe.push(set)
+        }
+      }
       break
     }
     case 'wall':
@@ -268,9 +316,22 @@ function buildTerrain(p: Packer, spec: TerrainSpec, look: TileLook): TerrainPics
       break
     }
     case 'slope': {
-      const tex = groundField({ art, look, material: spec.material, size: t, seed })
       const lip = spec.material2 ? tonesOf(look, spec.material2) : null
-      out.single = p.pic([slopeTile(look, tex, tones, lip, spec.rises ?? 'right')])
+      if (spec.view === 'side') {
+        // The solid ground's own field, piece by piece like it (the earth in a ramp continues the earth around it).
+        const period = rich ? 8 : 10
+        const field = fieldOf({ art, look, material: spec.material, size: period * t, seed: seedOf(art) })
+        out.period = period
+        for (let j = 0; j < period; j++) for (let i = 0; i < period; i++) {
+          const made = slopeTiles(look, field.crop(i * t, j * t, t, t), tones, lip, spec.rises ?? 'right', seed + j * period + i)
+          out.full.push(p.pic([made.tile]))
+          if (i === 0 && j === 0) out.foot = p.pic([made.foot])
+        }
+        out.single = out.full[0]!
+      } else {
+        const tex = fieldOf({ art, look, material: spec.material, size: t, seed })
+        out.single = p.pic([slopeTiles(look, tex, tones, lip, spec.rises ?? 'right', 9).tile])
+      }
       break
     }
   }
@@ -327,7 +388,7 @@ const cache = new Map<string, TileAtlas>()
  * it matches. Bump it whenever the built-in pictures change (the atlas test
  * checks fingerprints against it, so a change without a bump fails).
  */
-export const ATLAS_VERSION = 8
+export const ATLAS_VERSION = 9
 
 /** Is the built-in atlas of a look and view in this page already (no building)? */
 export function builtinAtlasReady(look: TilemapLook, view: TilemapView): boolean {
@@ -348,7 +409,12 @@ export function builtinAtlas(look: TilemapLook, view: TilemapView): TileAtlas {
   const tl = tileLook(look)
   const p = new Packer()
   const terrains = new Map<string, TerrainPics>()
-  for (const spec of BUILTIN_TERRAINS) if (spec.view === view) terrains.set(spec.id, buildTerrain(p, spec, tl))
+  fieldMemo = new Map()
+  try {
+    for (const spec of BUILTIN_TERRAINS) if (spec.view === view) terrains.set(spec.id, buildTerrain(p, spec, tl))
+  } finally {
+    fieldMemo = null
+  }
   const packed = p.pack(tl.tile)
   const normals = normalsOf(packed.width, packed.height, packed.pixels, packed.slots)
   atlas = {

@@ -34,6 +34,13 @@ export function newTilemap(): void {
   useNewTilemapDialog.getState().show()
 }
 
+/** Side view: how rough the ground is (the generator's 0..1 knob). */
+const GROUNDS = [
+  { value: '0.2', label: 'Gentle', tooltip: 'Long runs and ramps, few jumps' },
+  { value: '0.5', label: 'Varied', tooltip: 'Runs, ramps, some ledges and pits' },
+  { value: '0.85', label: 'Rough', tooltip: 'More ledges, pits and jumps' },
+]
+
 const SIZES = [
   { value: '0.5', label: 'Small' },
   { value: '1', label: 'Medium' },
@@ -46,8 +53,8 @@ function sceneView(): TilemapView {
   return g && Math.abs(g[1]) > 0.01 ? 'side' : 'top'
 }
 
-function preview(start: StartId, seed: number, look: TilemapLook): string {
-  const { doc, data } = generateMap({ start, seed, look })
+function preview(start: StartId, seed: number, look: TilemapLook, rough: number, edges: boolean): string {
+  const { doc, data } = generateMap({ start, seed, look, rough, edges })
   const resolver = new MapResolver(doc, { atlases: [builtinAtlas(look, doc.view)] })
   const cell = Math.max(1, Math.floor(200 / Math.max(doc.size[0], doc.size[1])))
   const img = renderMap(doc, data, resolver, { cell, background: [24, 26, 31] })
@@ -66,6 +73,8 @@ export function NewTilemapDialog() {
   const [seed, setSeed] = useState(() => 1 + Math.floor(Math.random() * 9999))
   const [size, setSize] = useState('1')
   const [look, setLook] = useState<TilemapLook>('classic')
+  const [ground, setGround] = useState('0.5')
+  const [ends, setEnds] = useState<'walls' | 'open'>('walls')
   const [busy, setBusy] = useState(false)
   const [previews, setPreviews] = useState<Partial<Record<string, string>>>({})
 
@@ -89,7 +98,7 @@ export function NewTilemapDialog() {
       const item = queue.shift()
       if (!item || cancelled) return
       try {
-        const url = preview(item, seed, look)
+        const url = preview(item, seed, look, Number(ground), ends === 'walls')
         setPreviews((p) => ({ ...p, [item]: url }))
       } catch (error) {
         console.warn('tilemap preview', error)
@@ -104,7 +113,7 @@ export function NewTilemapDialog() {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, seed, look, view])
+  }, [open, seed, look, view, ground, ends])
 
   const info = STARTS.find((s) => s.id === start)
   const k = Number(size)
@@ -113,7 +122,7 @@ export function NewTilemapDialog() {
   const make = async () => {
     setBusy(true)
     try {
-      await createTilemap({ start, seed, look, size: dims })
+      await createTilemap({ start, seed, look, size: dims, ...(view === 'side' ? { rough: Number(ground), edges: ends === 'walls' } : {}) })
       hide()
     } catch (error) {
       toast.error('Could not make the tilemap', { description: error instanceof Error ? error.message : String(error) })
@@ -191,6 +200,23 @@ export function NewTilemapDialog() {
               </div>
             </Field>
           </div>
+          {view === 'side' ? (
+            <div className="grid grid-cols-3 gap-x-6 gap-y-2 [--field-label-width:64px]">
+              <Field label="Ground">
+                <SegmentedControl value={ground} onValueChange={setGround} options={GROUNDS} />
+              </Field>
+              <Field label="Ends">
+                <SegmentedControl
+                  value={ends}
+                  onValueChange={(v) => setEnds(v as 'walls' | 'open')}
+                  options={[
+                    { value: 'walls', label: 'Walls', tooltip: 'Walls at both ends: the player can not run off the map' },
+                    { value: 'open', label: 'Open', tooltip: 'No walls at the ends' },
+                  ]}
+                />
+              </Field>
+            </div>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

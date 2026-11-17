@@ -18,7 +18,7 @@ describe('kit items get the gameplay kit by tags and ids', () => {
     expect(kitGameplay('spikes', ['spikes', 'trap', 'hazard'])!.behaviors).toEqual({ Hazard: {} })
     expect(kitGameplay('pot', ['pot', 'breakable'])!.behaviors).toEqual({ Breakable: {} })
     expect(kitGameplay('checkpoint', ['checkpoint', 'flag', 'respawn'])!.behaviors).toEqual({ Checkpoint: {} })
-    expect(kitGameplay('exit-door', ['door', 'exit', 'goal'])!.behaviors).toEqual({ Teleport: { on: 'use' } })
+    expect(kitGameplay('exit-door', ['door', 'exit', 'goal'])!.behaviors).toEqual({ Teleport: { on: 'use', finish: true } })
     // Used with interact or blocking: a solid collider is needed even when the art has no footprint.
     for (const [id, tags] of [['chest', ['chest']], ['door', ['door']], ['lever', ['lever']], ['pot', ['pot', 'breakable']], ['sign', ['sign']], ['elder', ['townsfolk', 'npc']]] as const) {
       expect(kitGameplay(id, [...tags])!.collider, id).toEqual({ solid: true })

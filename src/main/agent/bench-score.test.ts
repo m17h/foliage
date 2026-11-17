@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   applyCodeHandEdits, applySceneHandEdits, buildPlan, checkCodeSurvival, checkSceneSurvival, compareArms, estimateCost, judgeCriteria,
+  changedFileCount, followUpChangedNothing, undoPlanFileCount, undoTested, FOLLOW_UP_UNCHANGED,
   keptAllHandEdits, median, planCodeHandEdits, planSceneHandEdits, plainClaudeArgs, plainSessionSettings, renderReport, sameValue,
   sceneValueAt, summarizeStreamJson, webPlayOutcome, FOLIAGE_PAGE_CODE,
 } from '../../../scripts/bench-score.mjs'
@@ -280,6 +281,49 @@ describe('comparison and the section 8 criteria', () => {
     const mixed = judgeCriteria(compareArms([...nine('foliage'), ...nine('plain', { model: 'claude-opus-5-5' })]))
     expect(mixed.find((x) => x.id === 'model')!.pass).toBe(false)
     expect(judgeCriteria(compareArms([])).every((x: { pass: boolean | null }) => x.pass === null)).toBe(true)
+  })
+
+  it('a follow-up that changed no files is flagged "undo not tested", never a silent undo pass', () => {
+    const runs = [...nine('foliage'), ...nine('plain')].map((r) => ({ ...r, undo: { ok: true, survival: { checked: 5, survived: 5, lost: [], details: [] }, play: { plays: true } }, followUpFiles: 3 }))
+    runs[0] = { ...runs[0]!, followUpFiles: 0 }
+    runs[10] = { ...runs[10]!, followUpFiles: 0 }
+    expect(followUpChangedNothing(runs[0]!)).toBe(true)
+    expect(undoTested(runs[0]!)).toBe(false)
+    expect(undoTested(runs[1]!)).toBe(true)
+    // Unknown (no undo plan, or a follow-up that never ran) is not "changed nothing".
+    expect(followUpChangedNothing({ ...runs[1]!, followUpFiles: null })).toBe(false)
+    expect(followUpChangedNothing({ ...runs[1]!, followUp: null, followUpFiles: 0 })).toBe(false)
+    const comparison = compareArms(runs)
+    expect(comparison.overall.foliage).toMatchObject({ undoRuns: 8, playsAfterUndo: 8, followUpsUnchanged: 1 })
+    expect(comparison.overall.plain).toMatchObject({ undoRuns: 8, followUpsUnchanged: 1 })
+    const md = renderReport({ when: 'now', model: 'sonnet', runs, comparison, criteria: judgeCriteria(comparison) })
+    expect(md).toContain('| Plays after undoing the mechanic | 8/8 | 8/8 |')
+    expect(md).toContain('| Follow-ups that changed nothing (undo not tested) | 1 | 1 |')
+    expect(md.split('\n').filter((l) => l.startsWith('| foliage | a | 1 |'))[0]).toContain(`| ${FOLLOW_UP_UNCHANGED} |`)
+    expect(md).toContain(`**${FOLLOW_UP_UNCHANGED}**`)
+    expect(md.split('\n').filter((l) => l.startsWith('| foliage | a | 2 |'))[0]).toContain('| ok, plays |')
+  })
+
+  it('counts what a follow-up changed: files changed, added or removed (plain), or the undo plan\'s files (Foliage)', () => {
+    const before = new Map([['src/main.ts', 'a'], ['src/old.ts', 'x'], ['index.html', 'h']])
+    expect(changedFileCount(before, new Map(before))).toBe(0)
+    expect(changedFileCount(before, new Map([['src/main.ts', 'b'], ['src/new.ts', 'n'], ['index.html', 'h']]))).toBe(3)
+    expect(undoPlanFileCount({ ok: true, files: { revert: 0, remove: 0, recreate: 0, conflicts: 0, kept: 2 } })).toBe(0)
+    expect(undoPlanFileCount({ ok: true, files: { revert: 2, remove: 1, recreate: 0, conflicts: 1, kept: 0 } })).toBe(4)
+    expect(undoPlanFileCount({ ok: false, error: 'no follow-up reply to undo' })).toBeNull()
+    expect(undoPlanFileCount(null)).toBeNull()
+  })
+
+  it('the live bench\'s follow-ups ask for something new, not the double jump the pilot already had', () => {
+    const bench = readFileSync('scripts/live-bench.mjs', 'utf8')
+    const followUps = [...bench.matchAll(/followUp: '([^']+)'/g)].map((m) => m[1]!)
+    expect(followUps).toHaveLength(3)
+    expect(followUps.join(' ')).not.toMatch(/double jump|dash on shift|glowing gems/i)
+    expect(followUps[0]).toMatch(/moving platform/)
+    // None asks to change what the hand edits touch (light, colors, sizes, speeds).
+    for (const f of followUps) expect(f).not.toMatch(/light|color|bigger|smaller|faster|slower|speed/i)
+    expect(bench).toContain('followUpFiles: undo ? undoPlanFileCount(undoResult) : null')
+    expect(bench).toContain('changedFileCount(projectFiles(before), projectFiles(dir))')
   })
 
   it('renders the report with the verdicts and the side-by-side table', () => {

@@ -102,13 +102,14 @@ const BAYER = [0, 2, 3, 1]
  * texture inside the shape, transparent outside, with an edge by style and
  * a soft shadow onto whatever lies below (it lies over lower terrains).
  * Soft styles fade out over a dithered band, so the terrain below shows
- * through gradually, as hand-drawn ground does.
+ * through gradually, as hand-drawn ground does. `shape` replaces the
+ * organic shape (side-view back walls: see `backWallMask`).
  */
-export function edgeTile(look: TileLook, texture: Img, tones: Tones, mask: number, style: EdgeStyle, seed: number, variant = 0): Img {
+export function edgeTile(look: TileLook, texture: Img, tones: Tones, mask: number, style: EdgeStyle, seed: number, variant = 0, shape?: Uint8Array): Img {
   const t = look.tile
   const rich = t >= 32
   const amp = style === 'hard' ? 0 : style === 'grass' ? 0.95 : style === 'dither' ? 0.9 : 0.75
-  const m = organicMask(t, mask, amp, seed + variant * 7919)
+  const m = shape ?? organicMask(t, mask, amp, seed + variant * 7919)
   const inside = (x: number, y: number) => {
     if (x < 0 || y < 0 || x >= t || y >= t) {
       // Beyond the tile: inside when the neighbour that way is this terrain.
@@ -541,29 +542,167 @@ export function sideTile(look: TileLook, texture: Img, tones: Tones, lip: Tones 
   return out
 }
 
-/** A 45 degree slope (side view): solid below the diagonal, lip along it. */
-export function slopeTile(look: TileLook, texture: Img, tones: Tones, lip: Tones | null, rises: 'right' | 'left'): Img {
+/**
+ * A 45 degree slope (side view) and its foot: solid below the diagonal, with
+ * the same lip as flat ground (`sideTile`: the same depth, ragged bottom,
+ * lighter blade streaks), so ramp and flat read as one surface. Measured
+ * straight down from the diagonal, the lip near the slope's low end reaches
+ * below the cell: `foot` is that part, drawn over the cell under the slope,
+ * so the lip runs on unbroken into the flat ground's at the foot (and meets
+ * it at the same depth at the crest). `texture` is the solid ground's own
+ * piece for the cell, so the earth inside a ramp is the earth around it.
+ */
+export function slopeTiles(look: TileLook, texture: Img, tones: Tones, lip: Tones | null, rises: 'right' | 'left', seed: number): { tile: Img; foot: Img } {
   const t = look.tile
   const rich = t >= 32
-  const out = new Img(t, t)
+  const tile = new Img(t, t)
+  const foot = new Img(t, t)
   const line = look.outline === 'dark' ? look.outlineColor : tones.line
-  const depth = lip ? (rich ? 7 : 4) : 2
-  for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) {
-    const xs = rises === 'right' ? x : t - 1 - x
+  const depth = lip ? (rich ? 7 : 4) : rich ? 3 : 2
+  const lt = lip ?? tones
+  const rand = rng(seed * 13 + 4099)
+  for (let xs = 0; xs < t; xs++) {
+    // Per column like `sideTile`: a ragged lip bottom and an occasional lighter blade streak.
+    const ragged = lip ? Math.floor(rand() * (rich ? 3 : 2)) : 0
+    const blade = lip && rand() < (rich ? 0.3 : 0.2) ? 1 : 0
+    const x = rises === 'right' ? xs : t - 1 - xs
     const surface = t - 1 - xs
-    if (y < surface) continue
-    const d = y - surface
-    let c = texture.get(x, y)
-    if (d === 0) c = line
-    else if (d < depth) c = lip ? (d === 1 ? lip.light : lip.base) : tones.light
-    else if (d === depth && lip) c = tones.shadow
-    out.set(x, y, c)
+    for (let y = surface; y < 2 * t; y++) {
+      const d = y - surface
+      let c: Rgba | null = null
+      if (d === 0) c = line
+      else if (d < depth + ragged) c = d <= 1 + blade ? lt.light : d < depth + ragged - 1 ? lt.base : lt.shadow
+      else if (d === depth + ragged && lip) c = tones.shadow
+      if (y < t) tile.set(x, y, c ?? texture.get(x, y))
+      else if (c) foot.set(x, y - t, c)
+      else break
+    }
   }
   // Blades along the slope.
   if (lip) for (let x = 0; x < t; x += 2) {
     const xs = rises === 'right' ? x : t - 1 - x
     const y = t - 2 - xs
-    if (y >= 0 && hash2(x, 3, 9) < 0.5) out.set(x, y, lip.base)
+    if (y >= 0 && hash2(x, 3, 9) < 0.5) tile.set(x, y, lip.base)
+  }
+  return { tile, foot }
+}
+
+/** A 45 degree slope (side view): solid below the diagonal, lip along it (see `slopeTiles`). */
+export function slopeTile(look: TileLook, texture: Img, tones: Tones, lip: Tones | null, rises: 'right' | 'left', seed = 9): Img {
+  return slopeTiles(look, texture, tones, lip, rises, seed).tile
+}
+
+/**
+ * Side-view liquid (water, lava) for neighbour mask `mask`, where walls and
+ * floors count as liquid: it fills its cell to every wall and the floor with
+ * square corners, and only an open top (the surface) is drawn: a flat
+ * waterline with small crests that move with the frame. Open sides and
+ * bottoms (liquid hanging in the air) get a plain edge.
+ */
+export function sideLiquid(look: TileLook, texture: Img, tones: Tones, mask: number, frame: number, alpha: number): Img {
+  const t = look.tile
+  const rich = t >= 32
+  const out = new Img(t, t)
+  const top = !(mask & N)
+  const s = top ? (rich ? 2 : 1) : 0
+  const a = (c: Rgba, k = alpha) => withAlpha(c, Math.min(c[3] || 255, k))
+  for (let y = s; y < t; y++) for (let x = 0; x < t; x++) {
+    let c = a(texture.get(x, y))
+    if (top && y === s) c = a(tones.light, Math.min(255, alpha + 40))
+    else if (top && y <= s + (rich ? 2 : 1)) c = a(mix(texture.get(x, y), tones.light, 0.35))
+    else if ((!(mask & S) && y === t - 1) || (!(mask & W) && x === 0) || (!(mask & E) && x === t - 1)) c = a(tones.shadow, Math.min(255, alpha + 30))
+    out.set(x, y, c)
+  }
+  if (top) {
+    // Crests: short bumps on the waterline, on a period that divides the cell (so neighbours line up), moving each frame.
+    const period = rich ? 8 : 8
+    for (let x = 0; x < t; x++) {
+      const p = (x + frame * 2) % period
+      if (p === 0 || p === 1) out.set(x, s - 1, a(tones.light, Math.min(255, alpha + 40)))
+      if (rich && p === 0) out.set(x, s - 2, a(tones.light, alpha))
+    }
+  }
+  return out
+}
+
+/**
+ * Where a side-view back wall (bricks, planks) covers its cell: up to every
+ * open side with square corners (a window is exactly its cells), except
+ * corners that hang over an opening (open below and beside): those are
+ * rounded by a whole cell, so the narrower top row of a window turns into an
+ * arch. Other outer corners are only softened by a pixel or two.
+ */
+export function backWallMask(t: number, mask: number): Uint8Array {
+  const m = new Uint8Array(t * t).fill(1)
+  const open = (b: number) => !(mask & b)
+  const small = Math.max(1, Math.round(t / 16))
+  for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) {
+    for (const [hx, hy] of [[W, N], [E, N], [W, S], [E, S]] as const) {
+      if (!open(hx) || !open(hy)) continue
+      const r = hy === S ? t : small
+      const dx = hx === W ? x + 0.5 - r : t - r - (x + 0.5)
+      const dy = hy === N ? y + 0.5 - r : t - r - (y + 0.5)
+      if (dx < 0 && dy < 0 && dx * dx + dy * dy > r * r) m[y * t + x] = 0
+    }
+  }
+  return m
+}
+
+/** Fringe sides: from the north, east, south or west neighbour. */
+export const FRINGE_SIDES = [N, E, S, W] as const
+/** Fringe corners: from the north-east, south-east, south-west or north-west neighbour. */
+export const FRINGE_CORNERS = [NE, SE, SW, NW] as const
+
+/**
+ * Where two natural side-view grounds meet (earth over cave rock, earth on
+ * stone): a ragged band of the higher terrain reaching into the lower one's
+ * cell from side `side` (N, E, S or W), or a rounded lobe from a corner
+ * (NE, SE, SW, NW) where it touches only diagonally, so the boundary is
+ * a crumbly line instead of square steps. Its ends sit at a fixed depth at
+ * the cell's corners so neighbouring cells join; `taper` bit 1 / 2 fades the
+ * band out toward the first / second end (counter-clockwise from the side)
+ * where the cell is open there, so it never covers an outline.
+ */
+export function fringeTile(look: TileLook, texture: Img, tones: Tones, side: number, taper: number, seed: number): Img {
+  const t = look.tile
+  const rich = t >= 32
+  const out = new Img(t, t)
+  const base = t * 0.22
+  const amp = t * 0.3
+  const corner = side === NE || side === SE || side === SW || side === NW
+  for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) {
+    // u along the band (0..t-1), v into the cell from its side.
+    let u: number, v: number
+    if (corner) {
+      const cx = side === NE || side === SE ? t : 0
+      const cy = side === NE || side === NW ? 0 : t
+      v = Math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+      u = 0
+    } else if (side === N) [u, v] = [x, y]
+    else if (side === S) [u, v] = [t - 1 - x, t - 1 - y]
+    else if (side === W) [u, v] = [t - 1 - y, x]
+    else [u, v] = [y, t - 1 - x]
+    let reach: number
+    if (corner) reach = base * (1.1 + 0.4 * hash2(side, 7, seed))
+    else {
+      const f = (u + 0.5) / t
+      // Bumps and teeth: smooth noise for lumps plus a finer jitter, fading to the fixed depth at both ends.
+      const lump = (smoothNoise(u, side, Math.max(2, t / 4), seed) - 0.5) * 2
+      const tooth = (smoothNoise(u, side * 3 + 1, Math.max(1, t / 10), seed + 13) - 0.5) * 2
+      const settle = Math.sin(Math.PI * f)
+      // Crumbs: a pixel or two of jitter every other pixel, so the line is broken, not smooth.
+      const crumb = (hash2(u >> 1, side * 5 + 2, seed) - 0.5) * t * 0.1
+      reach = base + amp * settle * (lump * 0.85 + tooth * 0.5) + crumb * settle
+      // Tapered ends reach nothing over their last pixels (the outline or lip there stays clean).
+      const fadeA = taper & 1 ? Math.max(0, Math.min(1, (u - 1.5) / (t * 0.4))) : 1
+      const fadeB = taper & 2 ? Math.max(0, Math.min(1, (t - 2.5 - u) / (t * 0.4))) : 1
+      reach *= Math.min(fadeA, fadeB)
+    }
+    if (v >= reach) continue
+    // A dithered rim and a dark crumb line where the band ends.
+    const edge = reach - v
+    if (edge < 1 && ((x + y) & 1)) continue
+    out.set(x, y, edge < (rich ? 2 : 1.4) && ((x * 3 + y) & 3) === 0 ? tones.shadow : texture.get(x, y))
   }
   return out
 }

@@ -393,3 +393,41 @@ describe('sprite view', () => {
     expect(e[13]).toBeCloseTo(0.75) // pivot at the feet: the center is half the height up
   })
 })
+
+describe('what an auto collider fits on a sprite', () => {
+  /** The hero sheet (8 frames of 16 x 24 px, feet pivot) with pixels: idle frames drawn narrow, a run frame filling its frame. */
+  function drawnHero() {
+    const data = new Uint8ClampedArray(128 * 24 * 4)
+    const fill = (frame: number, x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data[(y * 128 + frame * 16 + x) * 4 + 3] = 255
+    }
+    fill(0, 4, 6, 13, 24)
+    fill(1, 5, 4, 12, 24)
+    fill(2, 0, 0, 16, 24)
+    return { width: 128, height: 24, data }
+  }
+
+  it('fits the idle pose\'s drawn pixels (not the frame, not the animation playing) and mirrors with the sprite', async () => {
+    const { io } = fakeIO({ 'art/hero.sprite.json': heroSheet, 'art/hero.png': drawnHero() as never, 'art/hero_n.png': { width: 128, height: 24 } })
+    const assets = new SpriteAssets({ url: (p) => p, io })
+    const view = new SpriteView(assets)
+    view.apply(component({ image: 'art/hero.sprite.json', animation: 'run' }))
+    expect(view.autoFit()).toBeNull()
+    await assets.whenSettled(['art/hero.sprite.json'])
+    // Idle frames 0 and 1: x 4..13 px around the 8 px pivot, up to 4 px from the top; 16 px per meter.
+    const fit = view.autoFit()!
+    expect(fit).toEqual({ shape: 'box', width: 9 / 16, height: 20 / 16, centerX: 0.5 / 16, centerY: 10 / 16 })
+    expect(view.layout).toMatchObject({ width: 1, height: 1.5 })
+    view.apply(component({ image: 'art/hero.sprite.json', animation: 'run', flipX: true }))
+    expect(view.autoFit()!.centerX).toBe(-0.5 / 16)
+  })
+
+  it('fits the frame when the pixels cannot be read', async () => {
+    const { io } = fakeIO({ 'art/hero.sprite.json': heroSheet, 'art/hero.png': { width: 128, height: 24 }, 'art/hero_n.png': { width: 128, height: 24 } })
+    const assets = new SpriteAssets({ url: (p) => p, io })
+    const view = new SpriteView(assets)
+    view.apply(component({ image: 'art/hero.sprite.json', animation: 'idle' }))
+    await assets.whenSettled(['art/hero.sprite.json'])
+    expect(view.autoFit()).toBeNull()
+  })
+})

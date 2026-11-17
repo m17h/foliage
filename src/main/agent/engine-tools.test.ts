@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type { EngineInvoker } from './types'
 import { createEngineServer, engineSchemas, engineToolCall, playGame } from './engine-tools'
+import { PLACEMENT_HINT } from '../../shared/placement'
 
 describe('engine MCP tools', () => {
   it('forwards typed RPC JSON and converts failures to tool errors', async () => {
@@ -60,6 +61,47 @@ describe('engine MCP tools', () => {
       await playGame(invoke, args)
       expect(invoke).toHaveBeenLastCalledWith(method, expect.objectContaining(params as object))
     }
+  })
+
+  it('collider outlines: capture_viewport colliders and play_game capture "colliders" reach the capture methods', async () => {
+    const shot = { base64: 'png', mimeType: 'image/png', width: 2, height: 2 }
+    const capture = z.object(engineSchemas.capture_viewport)
+    expect(capture.safeParse({ colliders: true }).success).toBe(true)
+    expect(capture.safeParse({ colliders: 'objects', view: { at: [0, 0, 0], distance: 3 } }).success).toBe(true)
+    expect(capture.safeParse({ colliders: 'tiles' }).success).toBe(false)
+    const play = z.object(engineSchemas.play_game)
+    expect(play.safeParse({ capture: 'colliders' }).success).toBe(true)
+    expect(play.safeParse({ capture: 'outlines' }).success).toBe(false)
+    const invoke = vi.fn().mockResolvedValue(shot) as unknown as EngineInvoker
+    await playGame(invoke, { mode: 'running', capture: 'colliders', maxSize: 900 })
+    expect(invoke).toHaveBeenLastCalledWith('game.capture', { maxSize: 900, colliders: true })
+    await playGame(invoke, { mode: 'running', capture: true })
+    expect(invoke).toHaveBeenLastCalledWith('game.capture', { maxSize: undefined })
+    // In a test (input, then the picture at the end).
+    const report = { ok: true, status: 'playing', console: [], errorCount: 0, warningCount: 0, build: { errors: [] }, snapshot: null }
+    const test = vi.fn(async (method: string) => (method === 'game.capture' ? shot : report)) as unknown as EngineInvoker
+    await playGame(test, { input: [{ ms: 10 }], capture: 'colliders', stop: true })
+    expect(test).toHaveBeenCalledWith('game.capture', { colliders: true })
+  })
+
+  it('play_game start: the placement lint is its own block under the report, and absent when all stands', async () => {
+    const lines = ['"Chest" (chest) at [3, 1] floats 0.25 m above the ground']
+    const invoke = vi.fn().mockResolvedValue({ ok: true, status: 'playing', console: [], placement: lines }) as unknown as EngineInvoker
+    const started = await playGame(invoke, {})
+    const texts = (started.content as { text?: string }[]).map((c) => c.text ?? '')
+    expect(texts).toHaveLength(2)
+    expect(JSON.parse(texts[0]!)).not.toHaveProperty('placement')
+    expect(texts[1]).toBe([
+      "placement (checked at the scene file's positions):",
+      '  "Chest" (chest) at [3, 1] floats 0.25 m above the ground',
+      `  ${PLACEMENT_HINT}`,
+    ].join('\n'))
+    const clean = vi.fn().mockResolvedValue({ ok: true, status: 'playing', console: [] }) as unknown as EngineInvoker
+    expect((await playGame(clean, {})).content).toHaveLength(1)
+    // With a test, the lines come right after the start line.
+    const report = { ok: true, status: 'playing', console: [], errorCount: 0, warningCount: 0, build: { errors: [] }, snapshot: null, placement: lines }
+    const tested = await playGame(vi.fn().mockResolvedValue(report) as unknown as EngineInvoker, { input: [{ ms: 10 }] })
+    expect((tested.content[0] as { text: string }).text).toContain("placement (checked at the scene file's positions):\n  \"Chest\" (chest)")
   })
 
   it('play_game refuses fields that do not fit the mode, saying what the mode takes', async () => {

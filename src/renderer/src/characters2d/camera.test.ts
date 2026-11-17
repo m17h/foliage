@@ -48,3 +48,33 @@ describe('the 2D camera starts at the player', () => {
     expect(cameraOnPlayer(lost, made.player, made.camera, false).moved).toEqual([20, 5.02])
   })
 })
+
+describe('a new map replaces the starter ground strip it covers', () => {
+  const groundOf = (d: SceneDoc) => d.entities.filter((e) => e.components.sprite?.image === 'builtin:ground')
+  const withGround = () => addPlayableCharacter2D(fresh(), { at: [0, 0] }).doc
+
+  it('removes the one-click character\'s ground strip under a new side map, and says so', () => {
+    const before = withGround()
+    expect(groundOf(before)).toHaveLength(1)
+    const moved: { player: string[]; camera: string | null; removed?: string[] } = { player: [], camera: null }
+    const d = fitSceneToMap(before, map(72, 32, [3, 22]), [-36, 16, 0], moved)
+    expect(groundOf(d)).toEqual([])
+    expect(moved.removed).toEqual(['Ground'])
+    // The player is still there (moved to the start).
+    expect(moved.player).toEqual(['Player'])
+  })
+
+  it('keeps a strip changed by hand and one away from the map; a top-down map replaces it too', () => {
+    const resized = withGround()
+    const g = groundOf(resized)[0]!
+    const custom = { ...resized, entities: resized.entities.map((e) => (e.id === g.id ? { ...e, components: { ...e.components, collider: { ...e.components.collider!, size: [40, 1.8, 1] as [number, number, number] } } } : e)) }
+    const moved: { player: string[]; camera: string | null; removed?: string[] } = { player: [], camera: null }
+    expect(groundOf(fitSceneToMap(custom, map(72, 32, [3, 22]), [-36, 16, 0], moved))).toHaveLength(1)
+    expect(moved.removed).toEqual([])
+    // A map far to the right of the strip.
+    expect(groundOf(fitSceneToMap(withGround(), map(72, 32, [3, 22]), [100, 16, 0]))).toHaveLength(1)
+    // A top-down map: the solid strip would be a wall across it.
+    const top = { ...map(72, 32, [3, 22]), view: 'top' as const, layers: defaultLayers('top') }
+    expect(groundOf(fitSceneToMap(withGround(), top, [-36, 16, 0]))).toEqual([])
+  })
+})

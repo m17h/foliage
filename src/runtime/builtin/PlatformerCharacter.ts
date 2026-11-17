@@ -67,7 +67,7 @@ export default defineBehavior({
     dashAction: { type: 'action', kind: 'button', default: 'dodge', label: 'Dash with', group: 'More' },
     interactAction: { type: 'action', kind: 'button', default: 'interact', label: 'Use with', description: 'Opens doors and chests, talks, reads signs, pulls levers in front of it.', group: 'More' },
     climbSpeed: { type: 'number', default: 3.5, min: 0.2, max: 20, step: 0.1, unit: 'm/s', label: 'Climb speed', description: 'How fast it climbs objects with the Ladder behavior.', group: 'More' },
-    respawnBelow: { type: 'number', default: -15, min: -1000, max: 100, step: 0.5, unit: 'm', label: 'Respawn below', description: 'Falling below this height puts it back where it started.', group: 'More' },
+    respawnBelow: { type: 'number', default: -15, min: -1000, max: 100, step: 0.5, unit: 'm', label: 'Respawn below', description: 'Falling below this height puts it back where it started (never above the ground it starts on, nor above the bottom of a side-view tilemap).', group: 'More' },
     safeAfterHit: { type: 'number', default: 1, min: 0, max: 5, step: 0.1, unit: 's', label: 'Safe after a hit', description: 'How long it blinks and can’t be hurt again after getting hurt.', group: 'More' },
     hurtPush: { type: 'number', default: 1, min: 0, max: 6, step: 0.1, unit: 'm', label: 'Pushed back when hurt', description: 'How far a hit throws it back, away from what hit it (a stronger hit throws it further; 0: it only hops).', group: 'More' },
     solidEnemies: { type: 'boolean', default: false, label: 'Enemies are solid', description: 'On: it bumps into enemies and can stand on them. Off: it and enemies pass through each other (touching still hurts, landing on one still stomps it).', group: 'More' },
@@ -138,6 +138,18 @@ export default defineBehavior({
     })
     const anim = new SpriteAnimator2D(entity, choices)
     const start = entity.position.clone()
+    const below = new THREE.Vector3()
+    /**
+     * The respawn height: the setting, but never above where it starts or the bottom of a
+     * side-view tilemap (a level reaching lower than the setting would otherwise send it
+     * back every step while it stands on the ground).
+     */
+    const respawnLine = (): number => {
+      let line = Math.min(params.respawnBelow, start.y - 2)
+      const map = game.tilemap
+      if (map?.ready && map.kind === 'side' && map.height > 0) line = Math.min(line, map.cellToWorld(0, map.height - 1, below).y - 2.5)
+      return line
+    }
     const move = new THREE.Vector3()
     const achieved = { x: 0, y: 0 }
     const here = new THREE.Vector3()
@@ -521,7 +533,7 @@ export default defineBehavior({
           }
         }
 
-        if (entity.position.y < params.respawnBelow) respawn()
+        if (entity.position.y < respawnLine()) respawn()
       },
 
       update() {

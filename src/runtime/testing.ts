@@ -17,6 +17,7 @@ import { ModelAssets, type ModelAssetIO } from './render/models'
 import { currentOwner, EventBus, Scope, setFallbackOwner, Timers } from './scope'
 import { SceneWorld } from './world'
 import { TerrainAssets } from './terrain/runtime'
+import { TilemapAssets } from './tilemap/runtime'
 import { SplatCollisionAssets } from './splats/assets'
 import { SplatSystem } from './render/splats/system'
 import type { ErrorOrigin } from '@shared/play'
@@ -51,6 +52,8 @@ export async function createTestGame(
     modelIO?: ModelAssetIO
     /** Project files for terrains (terrain descriptions and tiles) by path. */
     files?: ReadonlyMap<string, Uint8Array>
+    /** Load tilemaps (descriptions and chunks read from `files`), with their colliders. */
+    tilemaps?: boolean
   } = {},
 ): Promise<TestGame> {
   await initPhysics()
@@ -124,6 +127,7 @@ export async function createTestGame(
     models,
     terrains: new TerrainAssets({ url: (path) => path, read: async (path) => options.files?.get(path) ?? null, warn: (message) => warnings.push(message) }),
     splats: new SplatCollisionAssets(async (path) => options.files?.get(path) ?? null, (message) => warnings.push(message)),
+    ...(options.tilemaps ? { tilemaps: new TilemapAssets({ url: (path) => path, read: async (path) => { const bytes = options.files?.get(path); return bytes ? new TextDecoder().decode(bytes) : null }, warn: (message) => warnings.push(message) }) } : {}),
     splatRender: new SplatSystem({ read: async (path) => options.files?.get(path) ?? null, warn: (message) => warnings.push(message) }),
     game,
     report,

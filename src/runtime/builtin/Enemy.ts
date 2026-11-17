@@ -12,6 +12,7 @@ import {
   fire,
   gameplayUI,
   healthOf,
+  passesThroughEnemies,
   type BrainSenses,
   type Entity,
   type FightValues,
@@ -103,6 +104,15 @@ export default defineBehavior({
     const extent = colliderExtent(entity)
     const height = flat ? extent.height : Math.max(0.5, extent.height)
     const mover = new Mover(game, entity, { plane, acceleration: flat ? 40 : 30, gravity: side ? 40 : 22 })
+    // Side view: a platformer hero that passes through enemies passes through it too (touching still hurts).
+    if (side) mover.passThrough = (o) => passesThroughEnemies(o)
+    /** Side view: defeated, nothing bumps into it or stands on it while its defeat plays (solid again if it comes back). */
+    let ghosted = false
+    const ghost = (on: boolean) => {
+      if (!side || !entity.collider || ghosted === on) return
+      ghosted = on
+      entity.collider.trigger = on
+    }
     const nav = new NavAgent(game, entity, { plane, radius: Math.max(0.15, extent.halfWidth), height })
     const brain = new Brain()
     const home = entity.getWorldPosition(new THREE.Vector3())
@@ -297,7 +307,10 @@ export default defineBehavior({
         const overlapY = theirBottom < myTop + 0.04 && there.y + them.bottom + them.height > here.y + me.bottom - 0.04
         touching = overlapX && overlapY
         const player = t.get('PlatformerCharacter') as { velocity?: { y: number }; bounce?: (h?: number) => void } | null
-        stomped = touching && side && params.stomp && !!player?.velocity && player.velocity.y <= 0 && theirBottom > myTop - me.height * 0.45
+        // Where its feet were a step ago counts too: a fast fall can sink deep into an enemy it passes through.
+        const falling = !!player?.velocity && player.velocity.y <= 0
+        const wasAbove = falling && theirBottom - player!.velocity!.y * (1 / 60) > myTop - 0.05
+        stomped = touching && side && params.stomp && falling && (theirBottom > myTop - me.height * 0.45 || wasAbove)
         if (stomped) {
           player?.bounce?.()
           if (health) damage(game, entity, { amount: 1, from: t, team: 'player', knockback: 0.3, kind: 'stomp', ignoreSafe: true })
@@ -356,6 +369,7 @@ export default defineBehavior({
 
       fixedUpdate(dt: number) {
         if (!health) listen()
+        ghost(!!health?.defeated)
         if (health?.defeated) {
           wanted.set(0, 0, 0)
           mover.move(wanted, dt, true)

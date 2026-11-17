@@ -110,7 +110,7 @@ import {
 import { FxMaterial, GlowMaterials, MaskMaterials, needsFxMaterial, SpriteExtras, type LayeredSprite } from './sprite-fx'
 import { flickerAt, hashString, hexToLinear, layerCameraPosition, repeatOffsets, snapPosition, wrapShift, type Rect } from './math'
 import { generatedNormalTexture, textureGlowColor } from './normals'
-import { planLayers, type LayerFacts } from './plan'
+import { isTiled, planLayers, type LayerFacts } from './plan'
 
 /** What the compositor needs to know about the scene beyond its environment. */
 export interface Flat2DScene {
@@ -541,6 +541,15 @@ export class Flat2DRenderer {
 
   // --- targets --------------------------------------------------------------------
 
+  /**
+   * Where objects are drawn at this size, for compiling their shaders ahead
+   * (`GameRenderer.precompile`): the canvas (plain layers) and a layer's own
+   * picture (layers drawn apart), whose output colors make different programs.
+   */
+  compileTargets(width: number, height: number): (WebGLRenderTarget | null)[] {
+    return [null, this.useTargets(width, height).layer]
+  }
+
   private useTargets(width: number, height: number): Targets {
     let t = this.targetSets.find((s) => s.width === width && s.height === height)
     if (!t) {
@@ -896,7 +905,7 @@ export class Flat2DRenderer {
           }
         }
         const drawn = solo !== null ? layer.id === solo : layer.visible && layer.opacity > 0 && (group.length > 0 || !!layer.fill)
-        facts[i] = { drawn, seeThrough, tintable, tiled: tiles[i]!.length > 1 }
+        facts[i] = { drawn, seeThrough, tintable, tiled: isTiled(tiles[i]!) }
       })
 
       // three's own lighting (lit sprites and meshes) in the file's units while drawing.

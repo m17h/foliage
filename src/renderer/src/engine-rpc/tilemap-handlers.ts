@@ -13,6 +13,7 @@ import { getTilemap, openTilemap, type OpenTilemap } from '@/tilemap/store'
 import { drawMapPicture } from '@/tilemap/map-picture'
 import { discardLastWorldStep } from '@/terrain/store'
 import { refuseLockedForAi } from './locks'
+import { sceneStore } from '@/store/scene'
 
 type Handlers = { [M in keyof TilemapRpcMethods]: (params: TilemapRpcMethods[M]['params']) => Promise<TilemapRpcMethods[M]['result']> }
 
@@ -49,8 +50,12 @@ export const tilemapHandlers: Handlers = {
     const d = made.dress
     const dressed = d ? `
 Dressed: ${d.placed.length} of ${d.asked} 2D kit things placed on the marked places${d.placed.length ? ` (${[...new Set(d.placed.map((x) => x.name))].slice(0, 12).join(', ')})` : ''}.${d.missing.length ? ` Could not place: ${d.missing.slice(0, 6).join('; ')}.` : ''}` : ''
+    const scene = sceneStore.getState().doc
+    const camera = made.moved.camera ? scene?.entities.find((e) => e.id === made.moved.camera) : undefined
+    const follows = !!(camera?.components.behaviors as Record<string, unknown> | undefined)?.FollowCamera2D
+    const at = camera ? ` to [${camera.transform.position[0]}, ${camera.transform.position[1]}]` : ''
     const startLine = `
-Player start: world [${made.start[0]}, ${made.start[1]}]; the player (TopDownCharacter or PlatformerCharacter) and the FollowCamera2D camera were moved there, the camera kept inside the map.`
+Player start: world [${made.start[0]}, ${made.start[1]}] (feet). ${made.moved.player.length ? `Moved there: ${made.moved.player.join(', ')}.` : 'No player character yet: put the player there (set_up_character then makes it one).'} ${camera ? `The camera "${camera.name}" was moved${at}, looking at the start${follows ? ' and following inside the map' : ' (it does not follow anyone yet; set_up_character adds FollowCamera2D)'}.` : 'The scene has no 2D camera to move.'}`
     return { summary: `${tilemapSummary(entity.name, made.id, made.file, map.doc, map.data, origin)}${dressed}${startLine}\nStarting map: ${startInfo(p.start)?.description ?? p.start}`, id: made.id, file: made.file, map: shot }
   },
 

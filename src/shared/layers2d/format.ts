@@ -138,6 +138,13 @@ export const Layer2DSchema = z.object({
   visible: z.boolean().default(true),
   /** Locked layers cannot be picked or moved in the viewport. */
   locked: z.boolean().default(false),
+  /**
+   * Who locked it: `engine` for layers the engine made and locked so they aren't
+   * picked by accident (generated backdrops; they don't protect against edits),
+   * `user` for the user's lock (protects it from the AI). Omitted: the user's,
+   * except the generated backdrop layers of projects saved before this field.
+   */
+  lockedBy: z.enum(['engine', 'user']).optional(),
   opacity: z.number().min(0).max(1).default(1),
   /** Color multiplied with everything in the layer; white leaves it unchanged. */
   tint: HexColor.default('#ffffff'),

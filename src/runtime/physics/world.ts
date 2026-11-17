@@ -24,7 +24,7 @@ import { Matrix4, Object3D, Quaternion, Vector3, type BufferGeometry } from 'thr
 import type { BodyComponent, BodyKind, ColliderComponent, MeshShape } from '@shared/scene'
 import { BodyComponentSchema } from '@shared/scene'
 import type { Body, Character, CharacterMoveOptions, CharacterOptions, Collider, Entity, Physics, QueryOptions, RaycastHit } from '../api'
-import { planCollider, type ColliderPlan, type ModelShape, type SpriteBox } from './colliders'
+import { planCollider, roundedBoxOf, type ColliderPlan, type ModelShape, type SpriteBox } from './colliders'
 import { beginChains, matrixVersion, updateChain } from '../render/scan'
 
 /** What physics needs to know about an entity. Implemented by the runtime's entity. */
@@ -281,6 +281,8 @@ const COLLISION_TYPES =
 
 export class CharacterImpl implements Character {
   grounded = false
+  /** Its collider is a box with edges rounded this much (meters) instead of its own shape; null: its own shape. */
+  roundedBox: number | null = null
   readonly velocity = new Vector3()
   private readonly desired = new Vector3()
 
@@ -417,7 +419,13 @@ export class PhysicsWorld implements Physics {
   }
 
   private buildCollider(body: BodyImpl, component: ColliderComponent, scale: Vector3): void {
-    const plan = planCollider(component, body.entity.meshComponent(), scale, body.kind, this.callbacks.geometry, body.entity.spriteBox(), body.entity.modelShape?.() ?? null)
+    let plan = planCollider(component, body.entity.meshComponent(), scale, body.kind, this.callbacks.geometry, body.entity.spriteBox(), body.entity.modelShape?.() ?? null)
+    // Characters that asked for it stand on a rounded box of the same bounds (2D platformers: no corner catching).
+    const rounding = body.character?.roundedBox
+    if (rounding !== undefined && rounding !== null) {
+      const shape = roundedBoxOf(plan.shape, rounding)
+      if (shape) plan = { ...plan, shape }
+    }
     if (plan.warning) this.callbacks.warn(body.entity, plan.warning)
     const desc = colliderDesc(plan)
     if (!desc) {
@@ -506,6 +514,7 @@ export class PhysicsWorld implements Physics {
       if (shape?.type === RAPIER.ShapeType.Ball) below = shape.radius!
       else if (shape?.type === RAPIER.ShapeType.Capsule) below = shape.halfHeight! + shape.radius!
       else if (shape?.type === RAPIER.ShapeType.Cuboid) below = shape.halfExtents!.y
+      else if (shape?.type === RAPIER.ShapeType.RoundCuboid) below = shape.halfExtents!.y + (shape as { borderRadius?: number }).borderRadius!
       if (p.y - below >= ground - 0.02) continue
       raw.setTranslation({ x: p.x, y: ground + below + 0.02, z: p.z }, true)
     }
@@ -816,6 +825,11 @@ export class PhysicsWorld implements Physics {
       raw.setUp({ x: 0, y: 1, z: 0 })
       body.character = new CharacterImpl(this, body, raw)
     }
+    const rounding = options.shape === 'rounded-box' ? Math.max(0, options.rounding ?? 0.04) : null
+    if (body.character.roundedBox !== rounding) {
+      body.character.roundedBox = rounding
+      this.buildCollider(body, body.collider.component, body.syncedScale)
+    }
     body.character.configure(options)
     this.syncCharacterStart(body, true)
     return body.character
@@ -861,7 +875,11 @@ export class PhysicsWorld implements Physics {
     object.matrixWorld.decompose(_pos, _quat, _scale)
     if (this.planar) _pos.z = 0
     const t = body.raw.translation()
-    if (force || Math.abs(t.x - _pos.x) + Math.abs(t.y - _pos.y) + Math.abs(t.z - _pos.z) > 1e-6) {
+    // Physics keeps positions in float32: far from the origin its rounding alone differs from the entity's
+    // position by more than 1e-6 (2e-6 at 30 m), which must not count as "moved by game code" (the lift
+    // below then made characters hop 4 cm every few steps, e.g. while pushing into a wall).
+    const rounding = 1e-6 + 5e-7 * Math.max(Math.abs(_pos.x), Math.abs(_pos.y), Math.abs(_pos.z))
+    if (force || Math.abs(t.x - _pos.x) + Math.abs(t.y - _pos.y) + Math.abs(t.z - _pos.z) > rounding) {
       body.raw.setTranslation(_pos, true)
       body.raw.setRotation(_quat, true)
       this.world.propagateModifiedBodyPositionsToColliders()
@@ -1021,6 +1039,8 @@ function colliderDesc(plan: ColliderPlan): RAPIER.ColliderDesc | null {
   switch (s.kind) {
     case 'cuboid':
       return RAPIER.ColliderDesc.cuboid(s.hx, s.hy, s.hz)
+    case 'roundCuboid':
+      return RAPIER.ColliderDesc.roundCuboid(s.hx, s.hy, s.hz, s.radius)
     case 'ball':
       return RAPIER.ColliderDesc.ball(s.radius)
     case 'capsule':

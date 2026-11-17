@@ -39,6 +39,8 @@ export class Mover {
   private yaw: number
   /** Seconds it has stood still (moves are skipped while it does). */
   private restFor = 0
+  /** Objects its moves go through (see `Character.move`). */
+  passThrough: ((entity: Entity) => boolean) | null = null
 
   constructor(
     private readonly game: Game,
@@ -132,7 +134,7 @@ export class Mover {
     _v.copy(v).add(this.knock)
     this.knock.multiplyScalar(Math.max(0, 1 - 9 * dt))
     if (this.knock.lengthSq() < 0.01) this.knock.set(0, 0, 0)
-    this.character.move(_v, dt)
+    this.character.move(_v, dt, this.passThrough ? { passThrough: this.passThrough } : undefined)
     if (o.plane !== '2d' && this.character.grounded && v.y < 0) v.y = 0
     // Bumping into walls stops the push into them.
     const got = this.character.velocity

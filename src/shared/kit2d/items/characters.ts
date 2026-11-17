@@ -2,14 +2,14 @@
  * Characters and creatures, animated for the engine's 2D behaviors: idle,
  * walk, run, attack, hurt and defeated (`die`), in four facings top-down
  * (left mirrors right; heroes also draw the diagonals) and side view for
- * platformers.
+ * platformers, where people also jump, fall, land and climb ladders.
  *
  * People are built by the rig in humanoid.ts. Creatures are written here,
  * each with a face and its own way of moving: the slime squashes, stretches
  * and hops, the wolf crouches and lunges, the bat flaps and dives, the
  * spider scuttles.
  */
-import { item, type KitAnim, type KitItemDef, type ModelContext } from '../item'
+import { item, turnShapes, type KitAnim, type KitItemDef, type ModelContext } from '../item'
 import { speckle } from '../patterns'
 import { ball, box, cone, hull, pole, type Shape, type Vec3 } from '../shapes'
 import { CHARACTER_SCALE, humanoid, humanoidPose, scaleShapes, tilt, type HumanoidLook } from './humanoid'
@@ -26,6 +26,11 @@ const ANIMS: Record<string, KitAnim> = {
   attack: { frames: 6, fps: 14, loop: false },
   hurt: { frames: 3, fps: 10, loop: false },
   die: { frames: 6, fps: 8, loop: false },
+  // Platformer poses, side view only (after the others, so earlier frames keep their places).
+  jump: { frames: 2, fps: 10, loop: false, views: ['side'] },
+  fall: { frames: 2, fps: 6, views: ['side'] },
+  land: { frames: 3, fps: 16, loop: false, views: ['side'] },
+  climb: { frames: 4, fps: 8, speed: 2.4, views: ['side'] },
 }
 
 interface CharacterOptions {
@@ -44,7 +49,11 @@ function character(id: string, name: string, tags: string[], look: HumanoidLook,
     anims: ANIMS,
     still: 'idle',
     collide: { top: { shape: 'capsule', size: [0.5, 0.36], offset: [0, 0.18] }, side: { shape: 'capsule', size: [0.5, 1.5], offset: [0, 0.75] } },
-    model: (c: ModelContext) => scaleShapes(humanoid(look, humanoidPose(c.anim || 'idle', c.t)), (look.scale ?? 1) * CHARACTER_SCALE),
+    model: (c: ModelContext) => {
+      const shapes = scaleShapes(humanoid(look, humanoidPose(c.anim || 'idle', c.t)), (look.scale ?? 1) * CHARACTER_SCALE)
+      // On a ladder the side view shows the back (a quarter turn more than facing right).
+      return c.anim === 'climb' ? turnShapes(shapes, 90) : shapes
+    },
   })
 }
 

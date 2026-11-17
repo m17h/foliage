@@ -8,6 +8,10 @@
  * or is drawn on a locked layer. A locked layer cannot be removed or
  * unlocked by the AI; its other settings may change.
  *
+ * Layers the engine locks itself (the generated side-view backdrops, locked
+ * so a click doesn't pick the sky) are not the user's: they stay unpickable
+ * in the viewport but do not protect anything from the AI (`layerLockedBy`).
+ *
  * `lockProblems` compares a scene before and after a change and lists what
  * the change would do to protected things (empty: the change is allowed).
  * Reading locked things is always allowed.
@@ -28,9 +32,23 @@ function ownLock(entity: Entity): boolean {
   return (entity.components as Record<string, unknown> | undefined)?.locked === true
 }
 
+/**
+ * The side-view backdrop layers the engine makes (tilemap_create), by id: their names. Projects
+ * saved before layers said who locked them are told apart by these (a user's own lock says `user`).
+ */
+export const ENGINE_BACKDROP_LAYERS: Readonly<Record<string, string>> = { sky: 'Sky', clouds: 'Clouds', far: 'Far away', middle: 'Middle distance', near: 'Near background' }
+
+/** Who locked a layer: the engine (not pickable, not protected), the user (protected), or null (unlocked). */
+export function layerLockedBy(layer: { id: string; name: string; locked: boolean; lockedBy?: 'engine' | 'user' }): 'engine' | 'user' | null {
+  if (!layer.locked) return null
+  if (layer.lockedBy) return layer.lockedBy
+  return ENGINE_BACKDROP_LAYERS[layer.id] === layer.name ? 'engine' : 'user'
+}
+
+/** Layers the user locked: id -> name. */
 function lockedLayerMap(doc: Doc): Map<string, string> {
   if (!isLayered(doc)) return new Map()
-  return new Map(sceneLayers(doc).filter((l) => l.locked).map((l) => [l.id, l.name]))
+  return new Map(sceneLayers(doc).filter((l) => layerLockedBy(l) === 'user').map((l) => [l.id, l.name]))
 }
 
 /** Every protected object of a scene, by id. */
@@ -127,7 +145,7 @@ export function lockProblems(before: Doc, after: Doc): string[] {
     for (const [id, name] of lockedLayers) {
       const now = afterLayerList.find((l) => l.id === id)
       if (!now) problems.push(`remove the layer "${name}" (locked by the user)`)
-      else if (!now.locked) problems.push(`unlock the layer "${name}"`)
+      else if (!now.locked) problems.push(`unlock the layer "${name}" (locked by the user)`)
     }
   }
   return problems

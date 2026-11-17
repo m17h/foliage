@@ -41,6 +41,7 @@ export default defineBehavior({
     lookAhead: { type: 'number', default: 2.5, min: 0, max: 10, step: 0.1, unit: 'm', label: 'Look ahead', description: 'How far ahead of a running player the camera aims.' },
     offset: { type: 'vec3', default: [0, 1, 0], label: 'Aim', description: 'Where the camera aims relative to the player’s feet (meters; Z is ignored).', group: 'More' },
     lookAheadSmoothing: { type: 'number', default: 2, min: 0.5, max: 10, step: 0.1, label: 'Look-ahead sharpness', description: 'How quickly the look-ahead swings around when the player turns.', group: 'More' },
+    lookAheadHold: { type: 'number', default: 0.5, min: 0, max: 3, step: 0.05, unit: 's', label: 'Look-ahead hold', description: 'Side view: how long the full look-ahead stays after the player stops (short stops at a wall or a ledge don’t swing the view back and forth).', group: 'More' },
     deadZone: { type: 'number', default: 1, min: 0, max: 6, step: 0.1, unit: 'm', label: 'Dead zone', description: 'The camera does not move up or down (and seen from above, sideways) while the player stays this close to its aim, so hops don’t shake the view.', group: 'More' },
     pixelSnap: { type: 'boolean', default: true, label: 'Move in whole pixels', description: 'Keeps pixel art from shimmering while the camera moves.', group: 'More' },
     useBounds: { type: 'boolean', default: false, label: 'Stay inside the level', group: 'Level edges', description: 'Keeps the whole view inside the edges below, so nothing past the level shows, whatever the window size. A level smaller than the view is centered.' },
@@ -58,6 +59,9 @@ export default defineBehavior({
     /** Where the camera is before snapping and shaking (smoothing works on this). */
     const smooth = new THREE.Vector2()
     let ahead = 0 // look-ahead in meters, + is right
+    let still = 0 // side view: seconds since the player last ran
+    let runDir = 0 // side view: the way it last ran (+1 right, -1 left, 0 not yet)
+    let vxs = 0 // smoothed horizontal speed (m/s): the camera aims that much further to make up its own lag
     let aheadY = 0 // seen from above: up and down too
     let aimX = 0
     let aimY = 0
@@ -132,6 +136,9 @@ export default defineBehavior({
         lastY = goal.y
         ahead = 0
         aheadY = 0
+        vxs = 0
+        still = 0
+        runDir = 0
         place(goal.x, goal.y, 0)
       },
 
@@ -170,14 +177,24 @@ export default defineBehavior({
           place(smooth.x + (aimX + ahead - smooth.x) * blend, smooth.y + (aimY + aheadY - smooth.y) * blend, dt)
           return
         }
-        // Side view: look ahead the way it faces while it moves.
+        // Side view: look ahead the way it runs; after it stops (longer than the hold), half that the way it faces.
         const facing = t.sprite?.flipX ? -1 : 1
-        const wantedAhead = Math.abs(vx) > 0.5 ? Math.sign(vx) * params.lookAhead : facing * params.lookAhead * 0.5
+        const running = Math.abs(vx) > 0.5
+        if (running) {
+          runDir = Math.sign(vx)
+          still = 0
+        } else still += dt
+        const wantedAhead = running ? runDir * params.lookAhead : runDir !== 0 && still < (params.lookAheadHold ?? 0.5) ? runDir * params.lookAhead : facing * params.lookAhead * 0.5
         ahead += (wantedAhead - ahead) * blendAhead
+        // Following lags behind a moving target by speed / sharpness: aim that much further so the
+        // lead seen while running is the look-ahead set (teleports and respawns are not speeds).
+        const speedX = Math.abs(vx) < 40 ? vx : 0
+        vxs += (speedX - vxs) * (1 - Math.exp(-10 * dt))
+        const catchUp = vxs / params.smoothing
         // Only follow vertically once the player leaves the dead zone.
         if (goal.y > aimY + params.deadZone) aimY = goal.y - params.deadZone
         else if (goal.y < aimY - params.deadZone) aimY = goal.y + params.deadZone
-        place(smooth.x + (goal.x + ahead - smooth.x) * blend, smooth.y + (aimY - smooth.y) * blend, dt)
+        place(smooth.x + (goal.x + ahead + catchUp - smooth.x) * blend, smooth.y + (aimY - smooth.y) * blend, dt)
       },
     }
   },

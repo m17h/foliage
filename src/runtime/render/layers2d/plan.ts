@@ -19,7 +19,7 @@ export interface LayerFacts {
   seeThrough: boolean
   /** Every object can take the layer's tint itself (plain sprites). */
   tintable: boolean
-  /** Drawn more than once (a repeating layer needing several tiles). */
+  /** Drawn more than once, or once but moved by its repeat (a repeating layer whose copy in view is not the original). */
   tiled: boolean
 }
 
@@ -37,6 +37,17 @@ export function isWhite(hex: string): boolean {
 /** Whether a layer must be drawn in a pass of its own. */
 export function needsOwnPass(layer: Layer2D, facts: Pick<LayerFacts, 'tintable'>): boolean {
   return layer.mix !== 'normal' || layer.opacity < 0.999 || layer.light || !!layer.fill || (!isWhite(layer.tint) && !facts.tintable)
+}
+
+/**
+ * Whether a layer drawn at these repeat offsets is "tiled": drawn more than
+ * once, or once but moved (a repeating layer whose copy in view is a period
+ * away from the original). Such a layer cannot share a render with the
+ * layers after it: they would be drawn at its offsets too, a period away
+ * from where they are (the whole world missing from the view).
+ */
+export function isTiled(offsets: readonly (readonly [number, number])[]): boolean {
+  return offsets.length > 1 || (offsets.length === 1 && (offsets[0]![0] !== 0 || offsets[0]![1] !== 0))
 }
 
 /** The steps of a frame, back to front. */

@@ -64,11 +64,34 @@ describe('engine MCP tools', () => {
 
   it('play_game refuses fields that do not fit the mode, saying what the mode takes', async () => {
     const invoke = vi.fn() as unknown as EngineInvoker
-    expect(await playGame(invoke, { mode: 'stop', capture: true })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('takes no other fields') }] })
+    expect(await playGame(invoke, { mode: 'stop', capture: true })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('only stops the game (got capture)') }] })
     expect(await playGame(invoke, { mode: 'running', scene: 'scenes/a.scene.json' })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('start a game') }] })
-    expect(await playGame(invoke, { sinceConsoleId: 3 })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('mode: "running"') }] })
     expect(await playGame(invoke, { mode: 'running', watch: ['player'] })).toMatchObject({ isError: true })
     expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('play_game ignores report fields that do not apply, with a note naming only the fields given (the pilot refusals)', async () => {
+    const invoke = vi.fn().mockResolvedValue({ status: 'playing' }) as unknown as EngineInvoker
+    const text = (r: { content: unknown[] }) => (r.content as { text?: string }[]).map((c) => c.text ?? '').join(' | ')
+    // The pilot: input with entities: false (refused before, naming sinceConsoleId it never passed).
+    const withInput = await playGame(invoke, { mode: 'running', input: [{ ms: 10 }], entities: false })
+    expect(withInput.isError).toBeFalsy()
+    expect(invoke).toHaveBeenLastCalledWith('game.input', { steps: [{ ms: 10 }], consoleLimit: undefined })
+    expect(text(withInput)).toContain('Ignored entities:')
+    expect(text(withInput)).not.toContain('sinceConsoleId')
+    // The pilot: mode start with waitMs and entities: false (its capture is played by playTest, tested on its own).
+    const started = await playGame(invoke, { waitMs: 500, entities: false })
+    expect(started.isError).toBeFalsy()
+    expect(text(started)).toContain('Ignored entities:')
+    expect(text(started)).not.toContain('sinceConsoleId')
+    const start = await playGame(invoke, { sinceConsoleId: 3 })
+    expect(invoke).toHaveBeenLastCalledWith('game.play', expect.anything())
+    expect(text(start)).toContain('Ignored sinceConsoleId:')
+    const stopped = await playGame(invoke, { mode: 'stop', maxSize: 600 })
+    expect(invoke).toHaveBeenLastCalledWith('game.stop', {})
+    expect(text(stopped)).toContain('Ignored maxSize')
+    // Nothing extra: no note.
+    expect(text(await playGame(invoke, { mode: 'running', input: [{ ms: 10 }] }))).not.toContain('Ignored')
   })
 
   it('describe_scene gives the summary, or the asked entities in full; check_game_code can list behaviors too', async () => {

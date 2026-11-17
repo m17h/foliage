@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, SpriteAnimator2D, colliderExtent, type Entity, type Situation2D } from 'engine'
+import { defineBehavior, SpriteAnimator2D, colliderExtent, healthOf, passesThroughEnemies, type Entity, type Situation2D } from 'engine'
 
 /**
  * A simple 2D enemy: walks back and forth, turning at walls and ledges (or
@@ -99,9 +99,14 @@ export default defineBehavior({
       return !hit || hit.entity === target
     }
 
+    /** Defeated: nothing bumps into it or stands on it any more (its defeat still plays). */
+    const ghost = () => {
+      if (entity.collider && !entity.collider.trigger) entity.collider.trigger = true
+    }
     const defeat = () => {
       if (defeated) return
       defeated = true
+      ghost()
       game.events.emit('enemy-defeated', { entity })
       if (params.footsteps && game.sound.automatic) game.sound.play('hit', { at: entity, volume: 0.8 })
       anim.show('die', { left: heading < 0, restart: true })
@@ -117,6 +122,11 @@ export default defineBehavior({
       defeat,
       fixedUpdate(dt) {
         if (defeated) return
+        // Beaten some other way (its Health ran out): stops, and stops being solid, right away.
+        if (healthOf(entity)?.defeated) {
+          ghost()
+          return
+        }
         e = colliderExtent(entity)
         turnRest = Math.max(0, turnRest - dt)
         touchRest = Math.max(0, touchRest - dt)
@@ -156,7 +166,9 @@ export default defineBehavior({
           else velocity.x = heading * speed
         }
         if (!above) velocity.y = character.grounded ? 0 : Math.max(-20, velocity.y - params.gravity * dt)
-        character.move(velocity, dt)
+        // A platformer hero that passes through enemies passes through it too (touching still hurts, see below).
+        const through = !!target && passesThroughEnemies(target)
+        character.move(velocity, dt, through ? { passThrough: (o) => o === target } : undefined)
 
         // Touching the player: stomped from above, or it hurts them.
         if (target && !target.destroyed && touchRest <= 0) {
@@ -173,7 +185,9 @@ export default defineBehavior({
           if (overlapX && overlapY) {
             const player = target.get('PlatformerCharacter') as { velocity?: { y: number }; bounce?: (h?: number) => void; hurt?: (o: unknown) => boolean } | null
             const falling = !!player?.velocity && player.velocity.y <= 0
-            if (!above && params.stompable && falling && theirBottom > myTop - me.height * 0.45) {
+            // Where its feet were a step ago counts too: a fast fall can sink deep into an enemy it passes through.
+            const wasAbove = falling && theirBottom - player!.velocity!.y * dt > myTop - 0.05
+            if (!above && params.stompable && falling && (theirBottom > myTop - me.height * 0.45 || wasAbove)) {
               player?.bounce?.()
               defeat()
               touchRest = 0.3

@@ -125,6 +125,8 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
       name: string
       environment: Environment
       entityCount: number
+      /** 2D scenes with layers: one line per layer, back to front (`layerSummary`). Absent otherwise. */
+      layers?: string[]
       /** At most `DESCRIBE_LIMIT`; `more` says how many were left out. */
       entities: EntitySummary[]
       selection: string[]

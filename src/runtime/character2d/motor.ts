@@ -56,7 +56,7 @@ export const PLATFORMER_DEFAULTS: PlatformerSettings = {
   gravity: 40,
   fallMultiplier: 1.6,
   jumpCut: 0.45,
-  coyoteTime: 0.1,
+  coyoteTime: 0.12,
   jumpBuffer: 0.12,
   maxFallSpeed: 20,
   airJumps: 0,
@@ -79,7 +79,11 @@ export interface PlatformerInput {
 }
 
 export interface PlatformerContact {
-  /** Standing on ground after the last move. */
+  /**
+   * Standing on ground after the last move: the physics contact, confirmed
+   * by something solid straight under the feet. The motor only believes it
+   * while not moving up (a corner beside it while rising is not ground).
+   */
   grounded: boolean
   /** A wall touching the left (-1) or right (1) side, 0 for none. */
   wall: -1 | 0 | 1
@@ -113,6 +117,8 @@ export class PlatformerMotor {
   private wallLock = 0
   private climbing = false
   private wasGrounded = false
+  /** Seconds left of a knockback: the horizontal push is not braked by the run. */
+  private knockLeft = 0
 
   constructor(public settings: PlatformerSettings) {
     this.airJumpsLeft = settings.airJumps
@@ -127,6 +133,7 @@ export class PlatformerMotor {
     this.jumping = false
     this.dashLeft = 0
     this.climbing = false
+    this.knockLeft = 0
     this.airJumpsLeft = this.settings.airJumps
     this.state = 'air'
   }
@@ -143,7 +150,34 @@ export class PlatformerMotor {
     this.jumping = false
     this.climbing = false
     this.dashLeft = 0
+    this.knockLeft = 0
     this.sinceGrounded = Infinity
+  }
+
+  /**
+   * A knockback: thrown like `launch`, and for `time` seconds the run
+   * neither brakes nor steers the sideways push (walls still stop it), so
+   * the hit reads as a shove instead of a twitch.
+   */
+  knock(x: number, y: number, time: number): void {
+    this.launch(x, y)
+    this.knockLeft = Math.max(0, time)
+  }
+
+  /** True during a knockback's unbraked push. */
+  get knocked(): boolean {
+    return this.knockLeft > 0
+  }
+
+  /**
+   * Horizontal speed for a knockback that travels about `distance` meters:
+   * `time` seconds unbraked, then the usual braking (in the air).
+   */
+  knockSpeed(distance: number, time: number): number {
+    const brake = Math.max(1, this.settings.deceleration * Math.max(0.05, this.settings.airControl))
+    if (!(distance > 0)) return 0
+    // distance = v * time + v² / (2 * brake)
+    return brake * (-time + Math.sqrt(time * time + (2 * distance) / brake))
   }
 
   /** One fixed step: reads input and contacts (from the previous move), sets `velocity` for the next move. */
@@ -151,7 +185,8 @@ export class PlatformerMotor {
     const s = this.settings
     const v = this.velocity
     this.events.length = 0
-    const grounded = contact.grounded
+    // Rising past a corner is not standing on it (no false landings, no refunded air jumps, no climbing walls).
+    const grounded = contact.grounded && v.y <= 0.01
     this.sinceGrounded = grounded ? 0 : this.sinceGrounded + dt
     this.sinceJumpPressed = input.jumpPressed ? 0 : this.sinceJumpPressed + dt
     if (grounded) {
@@ -205,15 +240,20 @@ export class PlatformerMotor {
       return
     }
 
+    // A knockback's push runs its course before the run takes over again.
+    if (this.knockLeft > 0) this.knockLeft = Math.max(0, this.knockLeft - dt)
+    const knocked = this.knockLeft > 0
+
     // Run: accelerate toward the wanted speed (less control in the air).
     let wantedX = input.x * s.runSpeed
     if (this.wallLock > 0 && Math.sign(wantedX) === this.lastWall) wantedX = 0
     const control = grounded ? 1 : s.airControl
     const rate = (Math.abs(wantedX) > 0.01 ? s.acceleration : s.deceleration) * control
-    const change = wantedX - v.x
-    v.x += clamp(change, -rate * dt, rate * dt)
-    // Walls stop horizontal speed in the air.
+    // Walls stop horizontal speed in the air: the speed the last move was made with, when the wall held it back.
+    // (Judged before this step's acceleration, so speed builds again the moment the way is clear, e.g. rising past a wall's top.)
     if (Math.abs(contact.achieved.x) < Math.abs(v.x) * 0.5 && Math.abs(v.x) > 0.5 && this.sinceGrounded > 0) v.x = contact.achieved.x
+    const change = wantedX - v.x
+    if (!knocked) v.x += clamp(change, -rate * dt, rate * dt)
 
     // Walls: touching one in the air while pushing into it (or just after) allows a wall jump.
     const onWall = s.wallJump && !grounded && contact.wall !== 0 && input.x * contact.wall > 0.1

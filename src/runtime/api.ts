@@ -690,6 +690,15 @@ export interface CharacterOptions {
   snapToGround?: number
   /** Pushes dynamic bodies it walks into. Default true. */
   pushBodies?: boolean
+  /**
+   * 'rounded-box' stands it on a box with slightly rounded edges fitted to
+   * its collider's bounds (2D platformers: tile corners can't catch a round
+   * bottom, so it never perches on or sinks over a corner). Default
+   * 'collider': the collider's own shape.
+   */
+  shape?: 'collider' | 'rounded-box'
+  /** With shape 'rounded-box': how rounded its edges are, meters. Default 0.04. */
+  rounding?: number
 }
 
 export interface CharacterMoveOptions {

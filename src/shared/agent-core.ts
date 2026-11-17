@@ -18,13 +18,15 @@ selected (and the screen in front, play state, their latest undo steps as
 \`recent\`, console errors). Every engine tool (\`mcp__engine__*\`) is loaded:
 use them, they act on the live editor, show at once and are undoable. Edit
 project files for what no tool does; a file the editor cannot read is
-reported right after you write it. Check what you made: \`capture_viewport\`
+reported right after you write it. For one-off scripts (reading JSON...)
+use \`node -e\`, always installed; Python may not be. Check what you made: \`capture_viewport\`
 (the scene), \`capture_editor\` (any screen or panel), \`play_game\` \`capture\`
 (the running game).
 
 **Locks are the user's.** Tool edits to the scene, tile maps, terrain and
 sliders are refused for what the user locked (a locked object, anything
-inside it, objects on a locked 2D layer). Of direct file edits only scene
+inside it, objects on a locked 2D layer; backdrop layers the engine locked
+are not the user's and stay yours to change). Of direct file edits only scene
 files are checked against locks, so change tile maps, terrain and sliders
 with their tools. Leave locked things as they are and work around them, or
 ask the user to unlock; don't unlock them yourself. A call may wait a few

@@ -136,40 +136,54 @@ async function batchCall(invoke: EngineInvoker, kind: 'create' | 'update', items
 type PlayInput = z.infer<z.ZodObject<typeof engineSchemas.play_game>>
 const fail = (text: string) => Promise.resolve({ isError: true, content: [{ type: 'text' as const, text }] })
 
+/** Adds a line to a tool result (a note about fields that were ignored). */
+async function noted<T extends { content: unknown[] }>(result: Promise<T>, note: string): Promise<T> {
+  if (!note) return result
+  const r = await result
+  return { ...r, content: [...r.content, { type: 'text' as const, text: note }] }
+}
+
 /**
  * play_game, every way of running and testing the game in one tool:
  * start (and test in the same call), act on the running game (input, a
- * picture, a full report) or stop it. Fields that do not apply to the mode
- * are refused with what the mode takes, so nothing is silently ignored.
+ * picture, a full report) or stop it. Report-shaping fields that do not
+ * apply (sinceConsoleId, entities) are ignored with a note saying so; fields
+ * that change what happens (starting a game, watching without input) are
+ * refused, naming only the fields actually given.
  */
 export function playGame(invoke: EngineInvoker, p: PlayInput) {
   const { mode = 'start', scene, restart, waitMs, input, watch, capture, stop, consoleLimit, sinceConsoleId, entities, maxSize } = p
   const given = (fields: Record<string, unknown>) => Object.entries(fields).filter(([, v]) => v !== undefined).map(([k]) => k)
   if (mode === 'stop') {
-    const extra = given({ scene, restart, waitMs, input, watch, capture, stop, consoleLimit, sinceConsoleId, entities, maxSize })
-    if (extra.length) return fail(`mode "stop" takes no other fields (got ${extra.join(', ')}). To test and then stop, give stop: true with mode "start" or "running".`)
-    return engineToolCall(invoke, 'game.stop', {})
+    const extra = given({ scene, restart, waitMs, input, watch, capture })
+    if (extra.length) return fail(`mode "stop" only stops the game (got ${extra.join(', ')}). To test and then stop, give stop: true with mode "start" or "running".`)
+    return noted(engineToolCall(invoke, 'game.stop', {}), ignoredNote(given({ consoleLimit, sinceConsoleId, entities, maxSize }), 'mode "stop" gives no report'))
   }
   if (mode === 'start') {
-    const extra = given({ sinceConsoleId, entities })
-    if (extra.length) return fail(`${extra.join(' and ')}: only for the report of the running game, play_game({mode: "running"}). mode "start" takes scene, restart, waitMs, input, watch, capture, stop, consoleLimit, maxSize.`)
-    if (!(input || watch || capture || stop)) return engineToolCall(invoke, 'game.play', { scene, restart, waitMs })
-    return playTest(invoke, { scene, restart, waitMs }, { steps: input, watch, capture, stop, consoleLimit, maxSize })
+    const note = ignoredNote(given({ sinceConsoleId, entities }), 'they shape the report of play_game({mode: "running"}) without input')
+    if (!(input || watch || capture || stop)) return noted(engineToolCall(invoke, 'game.play', { scene, restart, waitMs }), note)
+    return noted(playTest(invoke, { scene, restart, waitMs }, { steps: input, watch, capture, stop, consoleLimit, maxSize }), note)
   }
   const extra = given({ scene, restart, waitMs })
   if (extra.length) return fail(`${extra.join(', ')}: these start a game; leave them out with mode "running" (or use mode "start").`)
   if (input) {
-    if (sinceConsoleId !== undefined || entities !== undefined) return fail('sinceConsoleId and entities are for the report without input; with input, use watch.')
-    if (watch || capture || stop) return playTest(invoke, null, { steps: input, watch, capture, stop, consoleLimit, maxSize })
-    return engineToolCall(invoke, 'game.input', { steps: input, consoleLimit })
+    const note = ignoredNote(given({ sinceConsoleId, entities }), 'they shape the report without input; with input, watch picks what is reported')
+    if (watch || capture || stop) return noted(playTest(invoke, null, { steps: input, watch, capture, stop, consoleLimit, maxSize }), note)
+    return noted(engineToolCall(invoke, 'game.input', { steps: input, consoleLimit }), note)
   }
   if (watch) return fail('watch reports after input steps. Without input, play_game({mode: "running"}) reports every entity.')
   if (capture || stop) {
-    if (capture && !stop) return engineToolCall(invoke, 'game.capture', { maxSize })
-    if (stop && !capture) return engineToolCall(invoke, 'game.stop', {})
-    return playTest(invoke, null, { capture, stop, maxSize })
+    const note = ignoredNote(given({ sinceConsoleId, entities, consoleLimit }), 'they shape the report, which capture and stop do not give')
+    if (capture && !stop) return noted(engineToolCall(invoke, 'game.capture', { maxSize }), note)
+    if (stop && !capture) return noted(engineToolCall(invoke, 'game.stop', {}), note)
+    return noted(playTest(invoke, null, { capture, stop, maxSize }), note)
   }
   return engineToolCall(invoke, 'game.state', { consoleLimit, sinceConsoleId, entities })
+}
+
+/** "Ignored entities: ..." for the given fields that do not apply ('' when none). */
+function ignoredNote(fields: string[], why: string): string {
+  return fields.length ? `Ignored ${fields.join(' and ')}: ${why}.` : ''
 }
 
 /** Engine server options: experimental features the user switched on (Settings), read when each turn starts. */
@@ -184,7 +198,7 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
   // alwaysLoad: Claude Code defers MCP tools behind ToolSearch by default; the engine's are in the
   // prompt from the first turn, so the model never concludes one is missing (session-options.ts).
   return slimToolListing(createSdkMcpServer({ name: 'engine', version: '1.0.0', alwaysLoad: true, tools: [
-    tool('describe_scene', 'Describe the live open scene: path, environment, compact entities (with behavior names, at most 150; "more" counts the rest: narrow with find) and selection; with ids, those entities in full (transform and every component). Call before targeted edits.', engineSchemas.describe_scene, (p) => (p.ids ? engineToolCall(invoke, 'scene.getEntities', { ids: p.ids }) : engineToolCall(invoke, 'scene.describe', p.find ? { find: p.find } : {}))),
+    tool('describe_scene', 'Describe the live open scene: path, environment, 2D layers, compact entities (with behavior names, at most 150; "more" counts the rest: narrow with find) and selection; with ids, those entities in full (transform and every component). Call before targeted edits.', engineSchemas.describe_scene, (p) => (p.ids ? engineToolCall(invoke, 'scene.getEntities', { ids: p.ids }) : engineToolCall(invoke, 'scene.describe', p.find ? { find: p.find } : {}))),
     tool('create_entity', `Create live entities (undoable): one, or many in one step with entities. Presets: ${ENTITY_PRESETS.join(', ')}. Transforms are local, meters, Y-up, -Z forward, XYZ Euler degrees. Null parent is root; components merge over the preset. layer: 2D layer id. Many sprites or props: place_objects.`, engineSchemas.create_entity, (p) => {
       const { entities, ...one } = p
       if (entities) return batchCall(invoke, 'create', entities, one.preset ? [one] : [])

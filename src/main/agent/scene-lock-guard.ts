@@ -26,7 +26,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { parseScene, SCENE_FILE_SUFFIX, serializeScene, type Entity, type SceneDoc } from '../../shared/scene'
-import { hasLocks, lockedEntities, lockProblems, lockRefusal } from '../../shared/scene-locks'
+import { hasLocks, layerLockedBy, lockedEntities, lockProblems, lockRefusal } from '../../shared/scene-locks'
 import { entityLayers, isLayered, sceneLayers } from '../../shared/layers2d/ops'
 import { PROJECT_DATA_DIR } from '../../shared/project'
 import { holdFileEvents } from '../project/file-event-hold'
@@ -155,7 +155,7 @@ function placed(entity: Entity, place: Pick<Entity, 'parent' | 'layer'> | null):
 export function keepLocked(base: SceneDoc, current: SceneDoc): SceneDoc | null {
   const locked = lockedEntities(base)
   const baseLayers = isLayered(base) ? sceneLayers(base) : []
-  const lockedLayers = baseLayers.filter((l) => l.locked)
+  const lockedLayers = baseLayers.filter((l) => layerLockedBy(l) === 'user')
   if (!locked.size && !lockedLayers.length) return current
   const entities = current.entities.slice()
   let at = new Map(entities.map((e, i) => [e.id, i]))

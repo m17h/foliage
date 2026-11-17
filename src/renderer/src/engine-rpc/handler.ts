@@ -52,6 +52,7 @@ import { splatMakeHandlers, splatMakeSchemas } from '@/splats/make/rpc-handlers'
 import { splatWorldHandlers, splatWorldSchemas } from '@/splats/world/rpc-handlers'
 import { applyMood2d, mood2dById } from '@shared/layers2d/moods'
 import { sceneLayers, setEntitiesLayer } from '@shared/layers2d/ops'
+import { layerSummary } from '@shared/layers2d/summary'
 import { light2dPreset } from '@/layers2d/placement'
 import { partMoveProblem } from '@/world/structure'
 
@@ -181,11 +182,13 @@ const handlers: Handlers = {
     const doc = requireDoc()
     const words = (find ?? '').toLowerCase().split(/\s+/).filter(Boolean)
     const matched = words.length ? doc.entities.filter((e) => matchesFind(e, words)) : doc.entities
+    const layers = layerSummary(doc)
     return {
       path: state.path,
       name: doc.name,
       environment: doc.environment,
       entityCount: doc.entities.length,
+      ...(layers.length ? { layers } : {}),
       entities: matched.slice(0, DESCRIBE_LIMIT).map(summarize),
       selection: state.selection,
       ...(words.length ? { matched: matched.length } : {}),

@@ -31,6 +31,8 @@ import type { Collider } from '../api'
 
 export type ShapeDesc =
   | { kind: 'cuboid'; hx: number; hy: number; hz: number }
+  /** A box with rounded edges: its outside is `h* + radius` from the center. */
+  | { kind: 'roundCuboid'; hx: number; hy: number; hz: number; radius: number }
   | { kind: 'ball'; radius: number }
   /** `halfHeight` is half the length of the straight middle part. */
   | { kind: 'capsule'; halfHeight: number; radius: number }
@@ -290,11 +292,47 @@ function scaleArray(points: Float32Array, s: Scale): Float32Array {
   return out
 }
 
+/**
+ * The same shape's bounds as a box with rounded edges (`rounding` meters):
+ * 2D platformer characters stand on it instead of a capsule, so a corner
+ * under the round bottom can't hold them up mid-air or sink them as they
+ * walk off a ledge. Capsules, spheres and boxes convert; other shapes stay
+ * as they are (null).
+ */
+export function roundedBoxOf(shape: ShapeDesc, rounding: number): ShapeDesc | null {
+  let hx: number
+  let hy: number
+  let hz: number
+  switch (shape.kind) {
+    case 'capsule':
+      hx = hz = shape.radius
+      hy = shape.halfHeight + shape.radius
+      break
+    case 'ball':
+      hx = hy = hz = shape.radius
+      break
+    case 'cuboid':
+    case 'roundCuboid': {
+      const r = shape.kind === 'roundCuboid' ? shape.radius : 0
+      hx = shape.hx + r
+      hy = shape.hy + r
+      hz = shape.hz + r
+      break
+    }
+    default:
+      return null
+  }
+  const radius = Math.max(0, Math.min(rounding, hx * 0.5, hy * 0.5, hz * 0.5))
+  return { kind: 'roundCuboid', hx: extent(hx - radius), hy: extent(hy - radius), hz: extent(hz - radius), radius }
+}
+
 /** Approximate volume of a planned shape (for tests and sanity checks). */
 export function shapeVolume(shape: ShapeDesc): number {
   switch (shape.kind) {
     case 'cuboid':
       return 8 * shape.hx * shape.hy * shape.hz
+    case 'roundCuboid':
+      return 8 * (shape.hx + shape.radius) * (shape.hy + shape.radius) * (shape.hz + shape.radius)
     case 'ball':
       return (4 / 3) * Math.PI * shape.radius ** 3
     case 'capsule':

@@ -265,6 +265,8 @@ describe('built-in atlas versions', () => {
   // change: bump ATLAS_VERSION in art/atlas.ts and record the new ones here (under the new version).
   const FINGERPRINTS: Record<number, Record<string, string>> = {
     7: { 'classic-top': '6d3539d1', 'classic-side': 'f7ecded1', 'rich-top': '27fd0764', 'rich-side': 'adbe3ad8' },
+    // 8: side-view ground drawn to the cell's edges (matches its colliders), side trees on the ground. Top-down unchanged.
+    8: { 'classic-top': '6d3539d1', 'classic-side': 'c1e80384', 'rich-top': '27fd0764', 'rich-side': 'd293fbc8' },
   }
 
   it('the art matches its version (bump ATLAS_VERSION when the pictures change)', () => {

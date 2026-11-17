@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bandLight, flickerAt, hexToLinear, layerCameraPosition, lightFalloff, repeatOffsets, snapPosition, wrapShift } from './math'
 import { averageColor, normalsFromPixels } from './normals'
-import { needsOwnPass, planLayers, type LayerFacts } from './plan'
+import { isTiled, needsOwnPass, planLayers, type LayerFacts } from './plan'
 import { defaultLayer, defaultLayers } from '@shared/layers2d/format'
 
 describe('parallax', () => {
@@ -150,6 +150,28 @@ describe('drawing plan', () => {
     ])
     const lit = planLayers([a!, { ...b!, light: true }, c!], [plain, plain, plain])
     expect(lit).toEqual([{ kind: 'direct', layers: [0], tint: null }, { kind: 'pass', layer: 1 }, { kind: 'direct', layers: [2], tint: null }])
+  })
+})
+
+describe('repeating layers and shared renders', () => {
+  it('a repeating layer whose one copy in view is a period away does not share its render', () => {
+    // The pilot's blank world: a backdrop strip repeating along x, seen only through its copy one
+    // period away, shared a render with the world layer after it, so the world was drawn a period away too.
+    expect(isTiled([[0, 0]])).toBe(false)
+    expect(isTiled([[-32, 0]])).toBe(true)
+    expect(isTiled([[0, 0], [32, 0]])).toBe(true)
+    const content = { minX: -48.5, minY: -9.5, maxX: -16.5, maxY: -1.5 }
+    const view = { minX: -23, minY: -8, maxX: -17, maxY: -3 }
+    const far = repeatOffsets(content, { minX: 0, minY: -8, maxX: 6, maxY: -3 }, [32, 8], 'x')
+    expect(far).toEqual([[32, 0]])
+    expect(isTiled(far)).toBe(true)
+    expect(isTiled(repeatOffsets(content, view, [32, 8], 'x'))).toBe(false)
+    const [near, world] = [defaultLayer({ id: 'near', name: 'Near' }), defaultLayer({ id: 'world', name: 'World' })]
+    const plain: LayerFacts = { drawn: true, seeThrough: true, tintable: true, tiled: false }
+    expect(planLayers([near, world], [{ ...plain, tiled: isTiled(far) }, plain])).toEqual([
+      { kind: 'direct', layers: [0], tint: null },
+      { kind: 'direct', layers: [1], tint: null },
+    ])
   })
 })
 

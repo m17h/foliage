@@ -29,6 +29,15 @@ const SIZE: Record<BackdropKind, [number, number]> = {
   moon: [2.5, 2.5],
 }
 
+/**
+ * Meters of plain ground under a strip that stands on the ground (its "foot"):
+ * the strip's own bottom color carried on down, so when the camera goes lower
+ * than where the strip was laid out (pits, caves, tall maps) its base never
+ * shows with sky under it. The pivot sits at the top of the foot, so the
+ * strip itself stays where it was placed.
+ */
+const FOOT: Record<BackdropKind, number> = { mountains: 8, hills: 8, trees: 8, clouds: 0, cave: 8, castle: 8, sun: 0, moon: 0 }
+
 /** Haze (the sky near the horizon) each strip fades toward, and how much. */
 const HAZE: Rgba = [168, 204, 232, 255]
 const FADE: Record<BackdropKind, number> = { mountains: 0.42, hills: 0.26, trees: 0.1, clouds: 0, cave: 0.35, castle: 0.42, sun: 0, moon: 0 }
@@ -170,6 +179,33 @@ function blank(w: number, h: number): Img {
 
 function rampOf(look: TilemapLook, material: string): Rgba[] {
   return tileLook(look).ramp(material)
+}
+
+/** The strip with its foot (FOOT) under it: the bottom row's most common color, carried down. */
+function withFoot(img: Img, footPx: number): Img {
+  if (footPx <= 0) return img
+  const W = img.width
+  const H = img.height
+  const out = blank(W, H + footPx)
+  out.data.set(img.data)
+  const counts = new Map<number, number>()
+  for (let x = 0; x < W; x++) {
+    const o = ((H - 1) * W + x) * 4
+    if (img.data[o + 3]! < 255) continue
+    const key = (img.data[o]! << 16) | (img.data[o + 1]! << 8) | img.data[o + 2]!
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  let best = -1
+  let n = 0
+  for (const [key, c] of counts) if (c > n) [best, n] = [key, c]
+  if (best < 0) return img
+  const c: Rgba = [(best >> 16) & 255, (best >> 8) & 255, best & 255, 255]
+  for (let y = H; y < H + footPx; y++) for (let x = 0; x < W; x++) {
+    // Columns open at the bottom (gaps between shapes) stay open.
+    if (img.data[((H - 1) * W + x) * 4 + 3]! < 255) continue
+    put(out, x, y, c)
+  }
+  return out
 }
 
 function draw(kind: BackdropKind, look: TilemapLook): Img {
@@ -390,7 +426,9 @@ export function backdropSheet(path: string): { image: Img; sheet: SpriteSheet } 
   if (!parsed) return null
   let hit = cache.get(path)
   if (!hit) {
-    const image = draw(parsed.kind, parsed.look)
+    const strip = draw(parsed.kind, parsed.look)
+    const foot = Math.round(FOOT[parsed.kind] * tileLook(parsed.look).tile)
+    const image = withFoot(strip, foot)
     const round = parsed.kind === 'sun' || parsed.kind === 'moon'
     const sheet: SpriteSheet = {
       format: 'foliage.sprite',
@@ -398,7 +436,8 @@ export function backdropSheet(path: string): { image: Img; sheet: SpriteSheet } 
       image: `${parsed.kind}.png`,
       pixelsPerUnit: tileLook(parsed.look).tile,
       filter: 'pixel',
-      pivot: round ? [0.5, 0.5] : [0, 0],
+      // Bottom-left of the strip itself (above its foot).
+      pivot: round ? [0.5, 0.5] : [0, image.height > strip.height ? (image.height - strip.height) / image.height : 0],
       animations: {},
     } as SpriteSheet
     hit = { image, sheet }

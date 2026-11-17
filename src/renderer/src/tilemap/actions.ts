@@ -6,7 +6,8 @@
 import { addEntity, createEntity, findEntity } from '@shared/scene-ops'
 import { SpriteComponentSchema, type Entity, type SceneDoc } from '@shared/scene'
 import { backdropSize, backdropSprite, type BackdropKind } from '@shared/tilemap/backdrop'
-import { TILEMAPS_DIR, tilePixels, type Place, type TilemapDoc, type TilemapLook } from '@shared/tilemap/format'
+import { TILEMAPS_DIR, type Place, type TilemapDoc, type TilemapLook } from '@shared/tilemap/format'
+import { fitSceneToMap, startPoint } from './scene-fit'
 import { generateMap, startInfo, type StartId } from '@shared/tilemap/generate'
 import { applyOps, checkTilemapOps, type TilemapOp } from '@shared/tilemap/ops'
 import { cellInfo } from '@shared/tilemap/query'
@@ -84,45 +85,7 @@ export interface CreateTilemapOptions {
   select?: boolean
 }
 
-/**
- * The scene around a new map: gravity for its view (none seen from above),
- * the player and its camera moved to the marked start, the camera kept
- * inside the map.
- */
-function fitSceneToMap(d: SceneDoc, doc: TilemapDoc, position: readonly [number, number, number]): SceneDoc {
-  const [sx, sy] = startPoint(doc, position)
-  const gravity: [number, number, number] = doc.view === 'top' ? [0, 0, 0] : Math.abs(d.gravity[1]) > 0.01 ? d.gravity : [0, -9.81, 0]
-  const bounds = { useBounds: true, minX: position[0], maxX: position[0] + doc.size[0], minY: position[1] - doc.size[1], maxY: position[1] }
-  return {
-    ...d,
-    gravity,
-    // Top-down: things sort by where they stand (the Gameplay kit's sorter); tile layers keep their slots.
-    ...(doc.view === 'top' ? { sort2d: 'feet' } : {}),
-    entities: d.entities.map((e) => {
-      const b = e.components.behaviors as Record<string, Record<string, unknown>> | undefined
-      // A pixel-perfect camera draws the map's tiles at their own pixel size (rich: 32 pixels per meter).
-      const cam = e.components.camera
-      // ...and frames about 9 m (top-down) or 12 m (side view) of the world vertically, unless set by hand.
-      if (cam?.projection === 'orthographic' && cam.pixelPerfect && (cam.pixelsPerUnit !== tilePixels(doc.look) || isTemplateFraming(cam.orthoSize))) e = { ...e, components: { ...e.components, camera: { ...cam, pixelsPerUnit: tilePixels(doc.look), orthoSize: isTemplateFraming(cam.orthoSize) ? (doc.view === 'top' ? 4.5 : 6) : cam.orthoSize } } }
-      if (!b) return e
-      if (b.PlatformerCharacter || b.TopDownCharacter) return { ...e, transform: { ...e.transform, position: [sx, sy, e.transform.position[2]] } }
-      if (b.FollowCamera2D) return { ...e, transform: { ...e.transform, position: [sx, sy, e.transform.position[2]] }, components: { ...e.components, behaviors: { ...b, FollowCamera2D: { ...b.FollowCamera2D, ...bounds } } } }
-      return e
-    }),
-  }
-}
-
-/** Ortho sizes the 2D template and older maps start with: changed to suit the map; anything else was set by hand. */
-function isTemplateFraming(size: number): boolean {
-  return [5, 5.625, 6, 7, 7.5, 8, 10].includes(Math.round(size * 1000) / 1000)
-}
-
-/** The world point (feet) where the player starts: the showcase spot when there is one, else the player start. */
-export function startPoint(doc: TilemapDoc, position: readonly [number, number, number]): [number, number] {
-  const p = doc.places.find((q) => q.kind === 'player-start')
-  if (!p) return [position[0] + doc.size[0] / 2, position[1] - doc.size[1] / 2]
-  return [position[0] + p.x + 0.5, position[1] - p.y - (doc.view === 'side' ? 1 : 0.5)]
-}
+export { fitSceneToMap, startPoint } from './scene-fit'
 
 /** Map position in the world: the top-left corner, so the map is centered on the origin. */
 function centered(doc: TilemapDoc): [number, number, number] {
@@ -130,7 +93,7 @@ function centered(doc: TilemapDoc): [number, number, number] {
 }
 
 /** Makes a new map (file, chunks and entity) from a starting map. */
-export async function createTilemap(options: CreateTilemapOptions): Promise<{ id: string; file: string; doc: TilemapDoc; placed: number; dress: DressResult | null; start: [number, number] }> {
+export async function createTilemap(options: CreateTilemapOptions): Promise<{ id: string; file: string; doc: TilemapDoc; placed: number; dress: DressResult | null; start: [number, number]; moved: { player: string[]; camera: string | null } }> {
   if (!sceneStore.getState().doc) throw new Error('No scene is open in the editor.')
   const info = startInfo(options.start)
   const name = options.name ?? info?.name ?? 'Map'
@@ -145,7 +108,8 @@ export async function createTilemap(options: CreateTilemapOptions): Promise<{ id
     transform: { ...entity.transform, position },
     components: { tilemap: { file, collider: true } },
   }
-  sceneStore.getState().commit(`Create ${name}`, (d) => fitSceneToMap(addEntity(d, placed), doc, position))
+  const moved: { player: string[]; camera: string | null } = { player: [], camera: null }
+  sceneStore.getState().commit(`Create ${name}`, (d) => fitSceneToMap(addEntity(d, placed), doc, position, moved))
   let dress: DressResult | null = null
   if (options.dress !== false) dress = await dressPlaces(placed.id, {})
   if (options.dress !== false && doc.view === 'side') await dressBackdrop(placed.id).catch((e) => console.warn('backdrop', e))
@@ -161,7 +125,7 @@ export async function createTilemap(options: CreateTilemapOptions): Promise<{ id
     const cy = position[1] - (start ? start.y + 0.5 : doc.size[1] / 2)
     getViewportHandle()?.frameAround([cx, cy, 0], 24)
   }
-  return { id: placed.id, file, doc, placed: count, dress, start: startPoint(doc, position) }
+  return { id: placed.id, file, doc, placed: count, dress, start: startPoint(doc, position), moved }
 }
 
 /**
@@ -456,7 +420,7 @@ export async function dressBackdrop(entityId: string): Promise<number> {
   const sky = cave ? ['#0b0a12', '#17151f', '#221f2b'] : night ? ['#0b1230', '#1d2b5a', '#36497a'] : dusk ? ['#38407a', '#b8687a', '#f2b37a'] : ['#4a97df', '#86c5ee', '#dcf0f5']
   const tint = cave ? '#ffffff' : night ? '#5a6890' : dusk ? '#ffd2b4' : '#ffffff'
   const fill = { kind: 'gradient', color: '#ffffff', colors: sky, angle: 0, amount: 0.5, scale: 6, height: 0, thickness: 6, speed: 1, softness: 0.5, pixelate: true, seed: 1 }
-  const layer = (id: string, name: string, parallax: [number, number], extra: Record<string, unknown> = {}) => ({ id, name, visible: true, locked: true, opacity: 1, tint: '#ffffff', mix: 'normal', parallax, drift: [0, 0], offset: [0, 0], repeat: 'none', light: false, ...extra })
+  const layer = (id: string, name: string, parallax: [number, number], extra: Record<string, unknown> = {}) => ({ id, name, visible: true, locked: true, lockedBy: 'engine', opacity: 1, tint: '#ffffff', mix: 'normal', parallax, drift: [0, 0], offset: [0, 0], repeat: 'none', light: false, ...extra })
   // Strips per start, back to front: [layer, kind, parallax, bottom (m from the start's feet)].
   const plan: [string, BackdropKind, number, number][] = cave
     ? [['far', 'cave', 0.2, -5], ['middle', 'cave', 0.45, -7]]
@@ -475,7 +439,10 @@ export async function dressBackdrop(entityId: string): Promise<number> {
   const names: Record<string, string> = { clouds: 'Clouds', far: 'Far away', middle: 'Middle distance', near: 'Near background' }
   for (const [id, kind, p, bottom] of plan) {
     const [w] = backdropSize(kind)
-    layers.push(layer(id, names[id] ?? id, [p, p], { repeat: 'x', tint: id === 'clouds' ? '#ffffff' : tint, ...(kind === 'clouds' ? { drift: [id === 'clouds' ? 0.15 : 0.3, 0] } : {}) }))
+    // Strips standing on the ground move less vertically than across: their bases stay below the view
+    // as the camera follows the player up and down (they also carry plain ground under them, see backdrop.ts).
+    const py = kind === 'clouds' ? p : Math.round(p * 50) / 100
+    layers.push(layer(id, names[id] ?? id, [p, py], { repeat: 'x', tint: id === 'clouds' ? '#ffffff' : tint, ...(kind === 'clouds' ? { drift: [id === 'clouds' ? 0.15 : 0.3, 0] } : {}) }))
     sprite(id, kind, sx - w / 2, sy + bottom)
   }
   layers.push(layer('world', 'World', [1, 1], { locked: false }))

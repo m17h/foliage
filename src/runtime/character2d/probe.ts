@@ -15,10 +15,11 @@ export function colliderExtent(entity: Entity): { halfWidth: number; height: num
   let halfHeight = 0.5
   let centerY = 0.5
   if (raw) {
-    const shape = raw.shape as unknown as { halfExtents?: { x: number; y: number }; radius?: number; halfHeight?: number }
+    const shape = raw.shape as unknown as { halfExtents?: { x: number; y: number }; borderRadius?: number; radius?: number; halfHeight?: number }
     if (shape.halfExtents) {
-      halfWidth = shape.halfExtents.x
-      halfHeight = shape.halfExtents.y
+      // Rounded boxes: the rounding is outside the half extents.
+      halfWidth = shape.halfExtents.x + (shape.borderRadius ?? 0)
+      halfHeight = shape.halfExtents.y + (shape.borderRadius ?? 0)
     } else if (shape.radius !== undefined) {
       halfWidth = shape.radius
       halfHeight = (shape.halfHeight ?? 0) + shape.radius
@@ -54,4 +55,21 @@ export function sideProbe(game: Game, entity: Entity, reach = 0.08): -1 | 0 | 1 
 export function touching(game: Game, entity: Entity, from: Vector3, distance: number): RaycastHit | null {
   _dir.set(0, -1, 0)
   return game.physics.raycast(_from.copy(from).setZ(0), _dir, distance, { exclude: entity })
+}
+
+/** An engine enemy (Patroller or Enemy behavior). */
+export function isEnemy(entity: Entity): boolean {
+  const b = entity.behaviors
+  return b.includes('Patroller') || b.includes('Enemy')
+}
+
+/**
+ * Whether enemies and this character pass through each other: true for a
+ * side-view PlatformerCharacter whose "Enemies are solid" is off (touching
+ * still hurts and landing on top still stomps; nobody stands on anybody).
+ */
+export function passesThroughEnemies(entity: Entity | null | undefined): boolean {
+  if (!entity || entity.destroyed) return false
+  const api = entity.get('PlatformerCharacter') as { passesThroughEnemies?: boolean } | null
+  return api?.passesThroughEnemies === true
 }

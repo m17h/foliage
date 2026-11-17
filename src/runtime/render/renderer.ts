@@ -15,8 +15,11 @@ import {
   PerspectiveCamera,
   Scene,
   Sphere,
+  Vector2,
   Vector3,
   WebGLRenderer,
+  type Material,
+  type Texture,
   type WebGLRenderTarget,
 } from 'three'
 import type { Environment, SceneMode } from '@shared/scene'
@@ -315,6 +318,43 @@ export class GameRenderer {
     await Promise.race([pending, new Promise((resolve) => (timer = setTimeout(resolve, timeoutMs)))])
     clearTimeout(timer)
     return { programs: (renderer.info.programs?.length ?? 0) - before, ms: performance.now() - started }
+  }
+
+  /**
+   * Starts compiling one object's shaders the way a 2D scene with layers draws
+   * them (the canvas and a layer's own picture), without waiting: effects warmed
+   * at scene start, so the first coin's sparkle doesn't compile mid-game. The
+   * scene start is not held up; 3D scenes compile them in `precompile`.
+   */
+  compileSoon(object: Object3D, camera: PerspectiveCamera | OrthographicCamera): void {
+    const renderer = this.renderer
+    if (this.contextLost) return
+    // Their textures (the particle atlas) go to the GPU now too, in any scene, instead of on their first draw.
+    const textures = new Set<Texture>()
+    object.traverse((o) => {
+      const material = (o as Mesh).material as (Material & { uniforms?: Record<string, { value: unknown }> }) | undefined
+      for (const u of Object.values(material?.uniforms ?? {})) if ((u?.value as Texture | null)?.isTexture) textures.add(u.value as Texture)
+    })
+    for (const texture of textures) {
+      try {
+        renderer.initTexture(texture)
+      } catch {
+        // Uploaded on first draw instead.
+      }
+    }
+    if (typeof renderer.compileAsync !== 'function' || !this.look.flat2d.active) return
+    const saved = renderer.getRenderTarget()
+    try {
+      const size = renderer.getDrawingBufferSize(new Vector2())
+      for (const target of this.look.flat2d.compileTargets(size.x, size.y)) {
+        renderer.setRenderTarget(target)
+        renderer.compileAsync(object, camera, this.scene).catch(() => undefined)
+      }
+    } catch {
+      // A shader that fails here fails (and is reported) when it is drawn.
+    } finally {
+      renderer.setRenderTarget(saved)
+    }
   }
 
   private readonly handleContextLost = (event: Event) => {

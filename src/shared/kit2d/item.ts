@@ -52,6 +52,8 @@ export interface KitAnim {
   loop?: boolean
   /** Ground speed in meters per second the cycle is drawn for (walks): feet don't slide at this speed. */
   speed?: number
+  /** Views it is drawn in (default every view the item has): jumps and ladder climbs are side view only. */
+  views?: readonly KitView[]
 }
 
 /** How an item collides, in meters relative to its feet (x right, y up on screen). */
@@ -187,7 +189,7 @@ export function* buildKitSheetSteps(def: KitItemDef, lookId: KitLookId, view: Ki
   const look = KIT_LOOKS[lookId]
   const cam = camera(view)
   const facings = facingsOf(def, view)
-  const anims = Object.entries(def.anims ?? {})
+  const anims = Object.entries(def.anims ?? {}).filter(([, a]) => !a.views || a.views.includes(view))
   const plans: Planned[] = []
   if (!anims.length) {
     plans.push({ anim: '', facing: facings[0]!, def: null, frames: [{ shapes: def.model({ view, look: lookId, anim: '', frame: 0, t: 0 }) }] })

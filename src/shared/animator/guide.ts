@@ -144,7 +144,7 @@ Kind by default: the scene's gravity (falls: platformer; none: top-down).
 - **PlatformerCharacter**: \`runSpeed\` 6.5, \`jumpHeight\` 3 (held; a tap
   hops: \`jumpCut\`), \`airJumps\` (1 = double jump), \`acceleration\`,
   \`deceleration\`, \`airControl\`, \`gravity\` 40, \`fallMultiplier\` 1.6,
-  \`coyoteTime\` 0.1, \`jumpBuffer\` 0.12, \`maxFallSpeed\`, \`wallJump\`
+  \`coyoteTime\` 0.12, \`jumpBuffer\` 0.12, \`maxFallSpeed\`, \`wallJump\`
   (slides and jumps off walls), \`wallSlideSpeed\`, \`dashSpeed\` (0 none,
   \`dashAction\` 'dodge'), \`climbSpeed\`, \`respawnBelow\` -15, \`safeAfterHit\`,
   \`footsteps\`, \`stepVolume\`, \`dust\`. It climbs objects with **Ladder** (a

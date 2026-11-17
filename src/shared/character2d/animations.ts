@@ -313,6 +313,29 @@ export function planAnimations(names: readonly string[], options: PlanOptions = 
   return plan
 }
 
+/** A frame of another animation held still: the animation of `from`, stopped at phase `at` (0..1). */
+export interface HeldPose {
+  from: Situation2D
+  at: number
+}
+
+/**
+ * What a character shows in the air when its art has neither a jump nor a
+ * fall animation: a run (else walk) frame held still instead of the standing
+ * pose. Rising holds a quarter into the cycle (the stride: legs apart, body
+ * leaning on); falling holds half way (one knee up, the other leg reaching
+ * down). Null when the art has a jump or fall, when the user turned the
+ * situation off, or when there is no run or walk either.
+ */
+export function airPose(plan: AnimationPlan, situation: 'jump' | 'fall' | 'wallSlide'): HeldPose | null {
+  // Art of its own (found by name or chosen by the user), or turned off: shown as it is.
+  const own = (s: Situation2D) => plan[s].how === 'auto' || plan[s].how === 'set'
+  if (plan[situation].how === 'off' || own(situation) || own('jump') || own('fall')) return null
+  // A run or walk the art really has (not one standing in for the other, nor the standing pose).
+  for (const from of ['run', 'walk'] as const) if (own(from) && plan[from].animation) return { from, at: situation === 'jump' ? 0.25 : 0.5 }
+  return null
+}
+
 /**
  * The clips of a combo: the animation chosen for a situation and its numbered
  * siblings ("attack", "attack2", "attack_3"...), in order. One clip when it has none.

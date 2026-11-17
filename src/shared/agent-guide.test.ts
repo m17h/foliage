@@ -16,6 +16,13 @@ describe('agent instructions', () => {
     }
   })
 
+  it('send one-off scripts to node, not Python (the pilot ran python, which was not installed)', () => {
+    const core = buildAgentSystemGuide()
+    expect(core).toContain('use `node -e`, always installed; Python may not be.')
+    // Engine-locked backdrops are not the user's locks.
+    expect(core).toContain('backdrop layers the engine locked')
+  })
+
   it('say one thing about placing by script (B15)', () => {
     const core = buildAgentSystemGuide()
     expect(core).toContain('write a\n    script only for a layout they cannot express')

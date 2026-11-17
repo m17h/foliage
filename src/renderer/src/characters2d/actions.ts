@@ -4,6 +4,7 @@
  * swap its art. Every change is one undo step.
  */
 import { tilemapPlayerStart, withMapCameraBounds } from '@/tilemap/actions'
+import { cameraOnPlayer } from './camera'
 import { toast } from '@/components/ui'
 import { sceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
@@ -26,7 +27,11 @@ export function addPlayable2DByHand(kind?: Character2DKind): string | null {
   const at: [number, number] = start ?? (center ? [snap(center[0]), snap(center[1])] : [0, 0])
   let result: ReturnType<typeof addPlayableCharacter2D> | null = null
   // On a tilemap, its camera keeps inside the map (no void past the edge).
-  store.commit('Add playable character', (doc) => withMapCameraBounds((result = addPlayableCharacter2D(doc, { at, kind })).doc))
+  // ...and starts at the player (where it is on the first frame of play: backdrops measure parallax from it).
+  store.commit('Add playable character', (doc) => {
+    const made = (result = addPlayableCharacter2D(doc, { at, kind }))
+    return cameraOnPlayer(withMapCameraBounds(made.doc), made.player, made.camera, true).doc
+  })
   const done = result as ReturnType<typeof addPlayableCharacter2D> | null
   if (!done) return null
   store.select(done.player)

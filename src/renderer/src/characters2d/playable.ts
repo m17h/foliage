@@ -12,7 +12,7 @@
 import { BodyComponentSchema, CameraComponentSchema, ColliderComponentSchema, SpriteComponentSchema } from '@shared/scene'
 import type { Entity, SceneDoc } from '@shared/scene'
 import { addEntity, createEntity } from '@shared/scene-ops'
-import { PLACEHOLDER_COLLIDER } from '@shared/character2d/placeholder'
+import { builtinCharacterCollider } from '@shared/character2d/collider'
 
 export type Character2DKind = 'platformer' | 'top-down'
 
@@ -116,7 +116,8 @@ export function addPlayableCharacter2D(doc: SceneDoc, options: Playable2DOptions
   const player = spriteEntity(next, 'Player', [x, y + (kind === 'platformer' ? 0.02 : 0), 0], {
     sprite: SpriteComponentSchema.parse({ image: art, animation: 'idle', order: 10, ...(kind === 'top-down' ? { direction: 'down' } : {}) }),
     body: BodyComponentSchema.parse({ kind: 'kinematic' }),
-    collider: ColliderComponentSchema.parse(PLACEHOLDER_COLLIDER),
+    // The kit knight's own collision (drawn about 1.5 m tall), or the sprout's.
+    collider: ColliderComponentSchema.parse((({ from: _from, ...c }) => c)(builtinCharacterCollider(art))),
     tags: ['player'],
     // Ready to fight (gameplay kit): top-down swings a sword and rolls by default; a platformer dashes; both have three hearts.
     behaviors: { [KIND_2D_BEHAVIOR[kind]]: kind === 'platformer' ? { dashSpeed: 14 } : {}, Health: { max: 3 } },

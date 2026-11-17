@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clipForFacing, facingFromVector, parseAnimationName, planAnimations } from './animations'
+import { airPose, clipForFacing, facingFromVector, parseAnimationName, planAnimations } from './animations'
 
 describe('2D animation matching', () => {
   it('reads words and directions out of many naming styles', () => {
@@ -79,5 +79,34 @@ describe('2D animation matching', () => {
     expect(facingFromVector(-0.7, 0.7, true)).toBe('up-left')
     expect(facingFromVector(-0.7, 0.75, false)).toBe('up')
     expect(facingFromVector(0.75, -0.7, false)).toBe('right')
+  })
+})
+
+describe('the in-air pose when the art has no jump or fall', () => {
+  it('holds a run frame (a stride rising, half way falling), else a walk frame, for any naming style', () => {
+    // Kit characters before their jump art, pixel-studio sheets, imported sheets: only ground animations.
+    expect(airPose(planAnimations(['idle', 'walk', 'run', 'attack']), 'jump')).toEqual({ from: 'run', at: 0.25 })
+    expect(airPose(planAnimations(['idle', 'walk', 'run']), 'fall')).toEqual({ from: 'run', at: 0.5 })
+    expect(airPose(planAnimations(['Idle', 'Walking']), 'fall')).toEqual({ from: 'walk', at: 0.5 })
+    expect(airPose(planAnimations(['stand_down', 'walk_down', 'walk_side', 'walk_up']), 'jump')).toEqual({ from: 'walk', at: 0.25 })
+    // Sheets turned by their own directions ("run@right") plan like plain names.
+    expect(airPose(planAnimations(['idle@right', 'run@right'], { directions: ['right'] }), 'jump')).toEqual({ from: 'run', at: 0.25 })
+    // A wall slide with nothing for it either falls back the same way.
+    expect(airPose(planAnimations(['idle', 'run']), 'wallSlide')).toEqual({ from: 'run', at: 0.5 })
+  })
+
+  it('leaves art that has a jump or a fall (even only one of them) and the user\'s choices alone', () => {
+    expect(airPose(planAnimations(['idle', 'run', 'jump']), 'jump')).toBeNull()
+    // Only a fall: the planner uses it for jumping too.
+    const onlyFall = planAnimations(['idle', 'run', 'fall'])
+    expect(onlyFall.jump.animation).toBe('fall')
+    expect(airPose(onlyFall, 'jump')).toBeNull()
+    // The user turned jumping off, or chose an animation for it: kept.
+    expect(airPose(planAnimations(['idle', 'run'], { choices: { jump: '-' } }), 'jump')).toBeNull()
+    expect(airPose(planAnimations(['idle', 'run', 'hurt'], { choices: { jump: 'hurt' } }), 'jump')).toBeNull()
+    // Nothing to hold (only a standing pose, or the run turned off): the old behavior (standing).
+    expect(airPose(planAnimations(['idle']), 'jump')).toBeNull()
+    expect(airPose(planAnimations([]), 'fall')).toBeNull()
+    expect(airPose(planAnimations(['idle', 'run'], { choices: { run: '-' } }), 'jump')).toBeNull()
   })
 })

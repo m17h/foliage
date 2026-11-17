@@ -10,7 +10,7 @@
  * "walk-side"), else mirrored. A sprite without animations still turns.
  */
 import type { Entity } from '../api'
-import { clipForFacing, facingFromVector, planAnimations, type AnimationPlan, type Situation2D } from '@shared/character2d/animations'
+import { airPose, clipForFacing, facingFromVector, planAnimations, type AnimationPlan, type Situation2D } from '@shared/character2d/animations'
 
 export interface ShowOptions {
   /** Side view: faces left. */
@@ -37,6 +37,8 @@ export class SpriteAnimator2D {
   /** The situation shown last and the clip that plays for it. */
   situation: Situation2D | null = null
   clip = ''
+  /** The clip shown is another situation's frame held still (no jump or fall art). */
+  held = false
 
   constructor(
     private readonly entity: Entity,
@@ -70,6 +72,15 @@ export class SpriteAnimator2D {
     const plan = this.current()
     if (!sprite || !plan) return ''
     let entry = plan[situation]
+    // In the air with no jump or fall art: a run (or walk) frame held still, not the standing pose.
+    let hold = -1
+    if (situation === 'jump' || situation === 'fall' || situation === 'wallSlide') {
+      const pose = airPose(plan, situation)
+      if (pose) {
+        entry = plan[pose.from]
+        hold = pose.at
+      }
+    }
     if (!entry.animation && situation !== 'idle') entry = plan.idle
     // Top-down art turned by the sheet's directions: an animation drawn only from the side (no "@down") shows its walk or stand instead.
     if (options.facing && this.directional && entry.animation && !this.turns(entry.animation)) {
@@ -105,6 +116,7 @@ export class SpriteAnimator2D {
 
     if (options.clip) clip = options.clip
     this.situation = situation
+    this.held = false
     if (!clip || !this.names.length) {
       this.clip = ''
       return ''
@@ -120,10 +132,17 @@ export class SpriteAnimator2D {
       const length = sprite.durationOf(clip)
       if (length > 0) rate = clamp(length / options.fit, 0.2, 5)
     }
+    if (hold >= 0) rate = 0
     if (Math.abs(sprite.speed - rate) > 1e-3) sprite.speed = rate
     if (sprite.animation !== clip || options.restart || (!sprite.playing && sprite.animation !== clip)) {
       if (this.names.includes(clip) || this.directional) sprite.play(clip, { restart: options.restart })
     }
+    if (hold >= 0 && sprite.animation === clip) {
+      // A hair past the frame's start so rounding never shows the one before.
+      const time = sprite.durationOf(clip) * hold + 1e-3
+      if (Math.abs(sprite.time - time) > 1e-4) sprite.time = time
+    }
+    this.held = hold >= 0
     this.clip = clip
     return clip
   }

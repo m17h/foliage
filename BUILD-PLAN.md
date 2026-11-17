@@ -219,22 +219,25 @@ Reports: `docs/reviews/2026-11-17/pilot-foliage-visuals.md`, `pilot-foliage-feel
 Verdict: the art, level generation and controller are good; the problems are engine
 bugs where things touch (ground art vs colliders, corners, enemies) plus missing poses.
 Every 2D game inherits these, so they come before the rest of the pilot.
+**Rule (owner):** fixes must be engine-wide, not tuned to the pilot level: verify on
+several setups (other generators, hand-made maps, custom art, demos; top-down and 3D
+unaffected), keep existing projects working, keep new behavior tunable by hand.
 
 | # | Fix | Size | Done when |
 |---|---|---|---|
-| [ ] P1 | Side-view ground art drawn to the cell's top and open sides, so the drawn surface matches the collider (fixes hovering hero/enemies/props, slope joints) | M | Nothing hovers; slope ends meet flat grass |
-| [ ] P2 | Corner-proof grounding: grounded only when falling/still with contact under the feet; rounded-box collider for 2D platformer characters | S–M | No "landing" while rising beside a wall; no perching mid-air on corners |
-| [ ] P3 | Corner correction and ledge assist (near miss at a wall top pops up, keeps speed) | M | Scripted near-miss jumps clear the ledge |
-| [ ] P4 | Kit sprites get the kit's own collider size (not the placeholder capsule) | S | Collider matches drawn hero |
-| [ ] P5 | Jump/fall poses: leaning run frame as fallback; then jump, fall, land, climb frames in the kit | S then M | Hero never shows idle in the air |
-| [ ] P6 | Hits that read: short knockback with no braking (~1 m), pass-through enemies, defeated enemies stop colliding | S | Can't be pinned or stand on enemies; stomp doesn't re-bounce |
-| [ ] P7 | Pre-warm effects and sounds at scene start (first coin froze 73–78 ms) | S | No first-pickup hitch |
-| [ ] P8 | Side-view tree/bush art: trunk to bottom, no mid-air shadow; backdrop strips filled below base | S | Trees stand on the ground |
+| [x] P1 (done 2026-11-17) | Side-view ground art drawn to the cell's top and open sides, so the drawn surface matches the collider (fixes hovering hero/enemies/props, slope joints) | M | Nothing hovers; slope ends meet flat grass |
+| [x] P2 (done 2026-11-17) | Corner-proof grounding: grounded only when falling/still with contact under the feet; rounded-box collider for 2D platformer characters | S–M | No "landing" while rising beside a wall; no perching mid-air on corners |
+| [x] P3 (done 2026-11-17) | Corner correction and ledge assist (near miss at a wall top pops up, keeps speed) | M | Scripted near-miss jumps clear the ledge |
+| [x] P4 (done 2026-11-17) | Kit sprites get the kit's own collider size (not the placeholder capsule) | S | Collider matches drawn hero |
+| [x] P5 (done 2026-11-17) | Jump/fall poses: leaning run frame as fallback; then jump, fall, land, climb frames in the kit | S then M | Hero never shows idle in the air |
+| [x] P6 (done 2026-11-17) | Hits that read: short knockback with no braking (~1 m), pass-through enemies, defeated enemies stop colliding | S | Can't be pinned or stand on enemies; stomp doesn't re-bounce |
+| [x] P7 (done 2026-11-17) | Pre-warm effects and sounds at scene start (first coin froze 73–78 ms) | S | No first-pickup hitch |
+| [x] P8 (done 2026-11-17) | Side-view tree/bush art: trunk to bottom, no mid-air shadow; backdrop strips filled below base | S | Trees stand on the ground |
 | [ ] P9 | Level generator: trees only on flat solid ground, places off trees/slopes, walkable step rhythm, reachability check, edge walls, wired exit | M | Generated level has no unreachable coins or open edges |
-| [ ] P10 | Camera: `tilemap_create`/`set_up_character` move the camera to the start (and say so truthfully); side-view lead/look-ahead defaults; landscape play view | S–M | No "blank world" detour (cost Claude ~20 calls) |
+| [x] P10 (done 2026-11-17) | Camera: `tilemap_create`/`set_up_character` move the camera to the start (and say so truthfully); side-view lead/look-ahead defaults; landscape play view | S–M | No "blank world" detour (cost Claude ~20 calls) |
 | [ ] P11 | Ground/water art: slope crest/foot pieces, flat-topped side water, seamless shading, earth-to-cave transition | M | No stair-step seams or water gaps |
 | [ ] P12 | Verification: capture mode with collider outlines; lint "not resting on a surface"; guide line for close captures along the path in 2D | M | Claude's checks would have caught P1/P8 |
-| [ ] P13 | Tool text: `describe_scene` lists layers; lock messages say who locked (engine vs user); `play_game` ignores harmless extra fields; guide says use `node`, not Python | S | The pilot's 4 tool errors can't recur |
+| [x] P13 (done 2026-11-17) | Tool text: `describe_scene` lists layers; lock messages say who locked (engine vs user); `play_game` ignores harmless extra fields; guide says use `node`, not Python | S | The pilot's 4 tool errors can't recur |
 
 ---
 
@@ -410,3 +413,44 @@ _(none yet)_
   read, a 73–78 ms first-coin freeze, and a choppy generated level. Claude spent ~20 of
   45 calls on a camera-start problem. Fixes added as section 4b (P1–P13), ahead of the
   rest of the pilot.
+- 2026-11-17: Section 4b started with three Opus agents: A = P1, P8, P10 (side-view ground
+  art vs colliders, tree art, camera start/defaults); B = P2, P3, P4, P6 (corner-proof
+  grounding, ledge assist, kit collider size, hits); C = P5, P7, P13 (jump/fall poses,
+  first-use freeze, pilot tool errors). P9, P11, P12 next. Then rerun the platformer pilot.
+- 2026-11-17: P1, P8, P10 done (agent A). Side-view tiles and slopes now fill to the
+  collider (a test checks every side tile/slope against its collider; top-down art
+  byte-identical); side-view trees have their own grounded art; backdrop strips have a
+  base fill. The "blank world" was a renderer bug (a repeating backdrop strip and the
+  layers after it shared one pass at the strip's repeat offset), now fixed.
+  `tilemap_create`/`set_up_character` place the camera at the start; look-ahead now
+  reaches its setting (2.5 m, was 1.35 m) plus new `lookAheadHold` (0.5 s). Verified:
+  fresh hills project, 4 other generators × 2 looks, hand-painted map, custom tile
+  image, top-down map, both demos. Existing projects: side ground/trees look different
+  (atlas version 7→8, rebuilt automatically); all side FollowCamera2D lead fully.
+  Left: landscape play framing (needs a camera field), 16:9 start assumption, P9
+  generator can still place trees inside solid ground, P11 notes in agent report.
+- 2026-11-17: P5, P7, P13 done (agent C). Any 2D character without jump/fall art now
+  holds its own run (or walk) frame rising/falling; every kit person has jump, fall,
+  land and climb frames (sheet art version 8→9; frame size/pivots unchanged). Scene
+  start warms the effects and sounds the scene uses (capped 16/32): first sparkle
+  29–46 ms + 71–96 ms frame → ~2 ms; worst frame over a 22 s run 77–122 ms → 11 ms;
+  scene start +30–73 ms. Layers record `lockedBy` (engine/user); engine backdrops stay
+  unpickable but Claude may edit them; `describe_scene` lists 2D layers; `play_game`
+  ignores harmless report fields with a note; guide says use `node -e`, not Python.
+  Verified: pilot hero, slime-as-hero fallback, Lantern Hollow layered hero, Ring Runner.
+  Known: an old project where the user hand-locked one of the default-named generated
+  backdrops is now read as engine-locked; effects spawned only from custom code can't be
+  pre-found; fall pose sword angle a bit stiff.
+- 2026-11-17: P2, P3, P4, P6 done (agent B). Landing counts only when not rising and a ray
+  finds ground under the feet; side-view platformer heroes stand on a rounded box fitted
+  to their collider; fixed the motor zeroing air speed past a wall top and a float32
+  bug that lifted characters 4 cm >16 m from origin (also affects 3D; tests pass). Ledge
+  help 0.3 m and head-corner help 0.2 m; 0.2 s unbraked knockback (~1 m); hero and
+  enemies pass through; defeated enemies stop colliding; stomp checks one step back.
+  Measured: early "landings" 12/7 → 0/0, wall climbing gone, no perching, no ledge sink,
+  no wall twitch, knockback 0.19 → ~0.97 m, pinning gone. New PlatformerCharacter
+  settings: hurtPush, solidEnemies, ledgeAssist, cornerHelp, bodyShape (each restores
+  the old behavior). Kit sprites get the kit collider only when none is set (existing
+  heroes keep theirs). Saved games using PlatformerCharacter play with the new defaults.
+  Ledge grace default being raised (to ~0.12 s) so small heroes don't lose reach.
+- 2026-11-17: Ledge grace default 0.1 → 0.12 s; restores old reach for small heroes (kit/large gain 0.1 m). P1–P8, P10, P13 done.

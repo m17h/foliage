@@ -54,6 +54,8 @@ export interface Pose {
   strike: boolean
   /** Smear: earlier arm angles of a fast swing, drawn as light streaks. */
   smear: number[]
+  /** Weapon and shield put away (hands free on a ladder). */
+  stow?: boolean
 }
 
 export const REST: Pose = { bob: 0, sway: 0, roll: 0, lean: 0, twist: 0, hipL: 0, hipR: 0, kneeL: 0, kneeR: 0, armL: 0, armR: 0, raiseL: 9, raiseR: 9, elbowL: 12, elbowR: 12, breath: 0, nod: 0, cloak: 6, fall: 0, flash: false, shut: false, strike: false, smear: [] }
@@ -174,6 +176,79 @@ export function humanoidPose(anim: string, t: number): Pose {
       p.cloak = [30, 20, 10][f]!
       p.flash = f === 0
       p.shut = f < 2
+      break
+    }
+    case 'jump': {
+      // Side view. Take-off (lead knee driving up, push leg trailing, free arm swinging up), then the rising tuck.
+      const f = Math.min(1, Math.round(t * 2))
+      p.lean = [10, 7][f]!
+      p.hipL = [34, 70][f]!
+      p.kneeL = [55, 100][f]!
+      p.hipR = [-26, -12][f]!
+      p.kneeR = [14, 55][f]!
+      p.armL = [100, 118][f]!
+      p.elbowL = [25, 35][f]!
+      p.armR = [-35, -45][f]!
+      p.elbowR = [30, 40][f]!
+      p.raiseL = p.raiseR = 16
+      p.nod = [-6, -8][f]!
+      p.bob = [-0.012, -0.03][f]!
+      p.cloak = [8, 12][f]!
+      break
+    }
+    case 'fall': {
+      // Side view. Legs reaching down for the ground, arms up for balance, the cloak lifting; a small flutter.
+      const f = Math.min(1, Math.round(t * 2)) % 2
+      p.lean = -3
+      p.hipL = [22, 18][f]!
+      p.kneeL = [28, 22][f]!
+      p.hipR = [-14, -10][f]!
+      p.kneeR = [42, 36][f]!
+      p.armL = [112, 120][f]!
+      p.elbowL = [28, 22][f]!
+      p.armR = [72, 78][f]!
+      p.elbowR = [30, 26][f]!
+      p.raiseL = p.raiseR = [30, 36][f]!
+      p.nod = 8
+      p.cloak = [58, 68][f]!
+      break
+    }
+    case 'land': {
+      // Side view. Absorb the landing in a crouch (feet planted), then stand back up.
+      const f = Math.min(2, Math.round(t * 3))
+      const hip = [40, 22, 6][f]!
+      const knee = hip * 2
+      p.hipL = p.hipR = hip
+      p.kneeL = p.kneeR = knee
+      // The pelvis drops by what the bent legs lose, so the feet stay on the ground.
+      p.bob = -(HUMANOID.thigh + HUMANOID.shin) * (1 - Math.cos(rad(hip)))
+      p.lean = [18, 9, 3][f]!
+      p.armL = [40, 22, 8][f]!
+      p.armR = [30, 16, 6][f]!
+      p.elbowL = p.elbowR = [40, 28, 16][f]!
+      p.raiseL = p.raiseR = [26, 16, 10][f]!
+      p.nod = [8, 4, 0][f]!
+      p.cloak = [34, 20, 10][f]!
+      break
+    }
+    case 'climb': {
+      // Seen from behind (characters.ts turns it) on a ladder: opposite hand and foot reach up together, weapon put away.
+      const s = Math.sin(a)
+      p.stow = true
+      p.armL = 150 + s * 22
+      p.armR = 150 - s * 22
+      p.elbowL = 30 - s * 18
+      p.elbowR = 30 + s * 18
+      p.raiseL = p.raiseR = 14
+      p.hipL = 22 - s * 24
+      p.hipR = 22 + s * 24
+      p.kneeL = 40 - s * 30
+      p.kneeR = 40 + s * 30
+      p.bob = -0.02
+      p.sway = s * 0.02
+      p.roll = s * 3
+      p.nod = -10
+      p.cloak = 4
       break
     }
     case 'die': {
@@ -417,7 +492,7 @@ export function humanoid(look: HumanoidLook, pose: Pose): Shape[] {
     wdir = [(d[0] * 0.4 + 0.25) / l, (d[1] * 0.4 - 1) / l, (d[2] * 0.4 + 0.35) / l]
   }
   const along = (from: Vec3, d: Vec3, len: number): Vec3 => [from[0] + d[0] * len, from[1] + d[1] * len, from[2] + d[2] * len]
-  const w = look.weapon ?? 'none'
+  const w = pose.stow ? 'none' : (look.weapon ?? 'none')
   if (w === 'sword' || w === 'dagger') {
     const len = w === 'sword' ? 0.62 : 0.32
     out.push(pole(along(right.hand, wdir, -0.08), along(right.hand, wdir, 0.06), 0.03, { mat: 'leather', part: 'grip' }))
@@ -458,7 +533,7 @@ export function humanoid(look: HumanoidLook, pose: Pose): Shape[] {
     // A quiver on the back.
     out.push(cyl(up([0.12, 0.08, -0.2]), 0.07, 0.42, { mat: 'leather', part: 'quiver', rot: rot([15, 0, -15]) }))
   }
-  if (look.shield) {
+  if (look.shield && !pose.stow) {
     out.push(cyl(along(left.hand, [0, 0, 1], 0.03), 0.22, 0.05, { mat: F(look.shield), part: 'shield', rot: [90 + pose.lean, pose.twist, 0], pattern: (p, n) => (Math.abs(n[1]) > 0.9 ? (Math.hypot(p[0], p[2]) < 0.06 ? { mat: 'gold' } : Math.hypot(p[0], p[2]) > 0.18 ? { mat: 'iron', light: 0.1 } : Math.abs(p[0]) < 0.035 ? { mat: 'gold' } : null) : { mat: 'iron' }) }))
   }
   return pose.fall ? tilt(out, -pose.fall) : out

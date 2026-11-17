@@ -40,7 +40,8 @@ import { TilemapAssets } from './tilemap/runtime'
 import type { Tilemap } from './tilemap/api'
 import { EffectAssets } from './effects/assets'
 import { EffectsHost } from './effects/host'
-import { EffectsManager } from './effects/runtime'
+import { effectRef, EffectsManager } from './effects/runtime'
+import { sceneWarmList } from './warm'
 import type { Terrain } from './terrain/api'
 import { RuntimeObjects } from './objects'
 import { isObjectPath } from '@shared/objects/format'
@@ -562,9 +563,18 @@ export class GameRuntime implements Game {
       const t2 = performance.now()
       this.startScene(path, doc)
       const t3 = performance.now()
+      // What the scene will spawn and play the first time something happens (a coin's sparkle and chime):
+      // built and decoded now, so that moment doesn't freeze (runtime/warm.ts).
+      const warm = sceneWarmList(doc, (name) => this.options.registry.byName.get(name)?.info)
+      await this.effects.warm(warm.effects).catch(() => undefined)
+      const carried = warm.effects.map((e) => this.soundSystem.effectSoundRef(effectRef(e))).filter((s): s is string => !!s)
+      void this.soundSystem.preload([...new Set([...warm.sounds, ...carried])]).catch(() => undefined)
+      const t4 = performance.now()
       // Shaders compile in the background, several at once, before the first frame (not one by one inside it).
       const compiled = await this.view.precompile?.(this.active, this.prepareRender).catch(() => undefined)
-      this.lastLoad = { parseMs: t1 - t0, preloadMs: t2 - t1, buildMs: t3 - t2, compileMs: performance.now() - t3, programs: compiled?.programs ?? 0 }
+      if (this.effects.warmedCount) this.view.compileSoon(this.effects.warming, this.active)
+      this.effects.endWarm()
+      this.lastLoad = { parseMs: t1 - t0, preloadMs: t2 - t1, buildMs: t3 - t2, warmMs: t4 - t3, warmed: { effects: this.effects.warmedCount, sounds: warm.sounds.length + carried.length }, compileMs: performance.now() - t4, programs: compiled?.programs ?? 0 }
     } catch (error) {
       this.report(error, undefined, true)
       throw error
@@ -835,7 +845,7 @@ ${error}`)
   /** The latest full frame summary (perf/profile.ts), for tools and benchmarks. */
   lastProfile: FrameSummary | null = null
   /** Where the last scene load spent its time (milliseconds), for benchmarks and the devtools console. */
-  lastLoad: { parseMs: number; preloadMs: number; buildMs: number; compileMs: number; programs: number } | null = null
+  lastLoad: { parseMs: number; preloadMs: number; buildMs: number; warmMs: number; warmed: { effects: number; sounds: number }; compileMs: number; programs: number } | null = null
   /** When the first frame was drawn (epoch milliseconds; 0 before), for benchmarks. */
   firstFrameAt = 0
 

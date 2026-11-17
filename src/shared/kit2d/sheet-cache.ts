@@ -17,7 +17,7 @@ import type { SpriteSheet } from '../sprite'
 import { buildKitSheetSteps, type KitItemDef, type KitSheet } from './item'
 
 /** Bump when kit art changes: kept sheets of other versions are rebuilt (and deleted). */
-export const KIT2D_ART_VERSION = 8
+export const KIT2D_ART_VERSION = 9
 
 export interface KitSheetData {
   width: number

@@ -314,9 +314,12 @@ export function objectFrames(art: string, look: TileLook, material: string, mate
       case 'oak':
       case 'birch':
       case 'side-tree': {
-        groundShadow(img, cx + 2 * u, H - 3 * u, W * 0.36, 3 * u, 90)
-        const trunkTop = H - t * (art === 'side-tree' ? 1.8 : 1.6)
-        trunk(cx, Math.round(trunkTop), H - Math.round(2 * u), Math.round((art === 'birch' ? 4 : 5) * u))
+        // Side view: the picture's bottom row is the ground's surface, so the trunk reaches it (roots
+        // flaring out on it) and there is no top-down ground shadow (it would hang in the air).
+        const side = art === 'side-tree'
+        if (!side) groundShadow(img, cx + 2 * u, H - 3 * u, W * 0.36, 3 * u, 90)
+        const trunkTop = H - t * (side ? 1.8 : 1.6)
+        trunk(cx, Math.round(trunkTop), side ? H : H - Math.round(2 * u), Math.round((art === 'birch' ? 4 : 5) * u))
         if (art === 'birch') for (let y = Math.round(trunkTop); y < H - 2 * u; y += Math.round(3 * u)) img.set(Math.round(cx + (hash2(y, 1, seed) - 0.5) * 3 * u), y, bark.line)
         const balls: [number, number, number][] = []
         const crownCy = H - t * (art === 'side-tree' ? 2.6 : 2.5)

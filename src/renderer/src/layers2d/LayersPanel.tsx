@@ -283,7 +283,7 @@ function LayerRow({ layer, active, thumb, drop, canDelete, onSelect, onDragOver,
             className={layer.locked ? undefined : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}
             onClick={(event) => {
               event.stopPropagation()
-              setLayerFields(layer.id, { locked: !layer.locked }, layer.locked ? `Unlock layer ${layer.name}` : `Lock layer ${layer.name}`)
+              setLayerFields(layer.id, { locked: !layer.locked, lockedBy: layer.locked ? undefined : 'user' }, layer.locked ? `Unlock layer ${layer.name}` : `Lock layer ${layer.name}`)
             }}
           />
         </div>

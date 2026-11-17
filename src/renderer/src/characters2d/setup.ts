@@ -8,7 +8,8 @@
  */
 import { KIND_BEHAVIOR_2D, type CharacterSetupParams, type CharacterSetupResult } from '@shared/animator/rpc'
 import { NONE_CHOICE, planAnimations, SITUATIONS_2D, type Situation2D } from '@shared/character2d/animations'
-import { builtinSpriteSheet, isBuiltinSprite, PLACEHOLDER_COLLIDER } from '@shared/character2d/placeholder'
+import { builtinSpriteSheet, isBuiltinSprite } from '@shared/character2d/placeholder'
+import { builtinCharacterCollider } from '@shared/character2d/collider'
 import { isRigPath } from '@shared/rig/format'
 import { ColliderComponentSchema, type Entity } from '@shared/scene'
 import { composeForEditor } from '@/lib/rig-source'
@@ -16,7 +17,8 @@ import { customizeBehavior } from '@/panels/animator/customize'
 import { fileVersion, readSheet } from '@/panels/sprites/sprite-assets'
 import { sceneStore } from '@/store/scene'
 import { fitColliderToArt } from './art'
-import { tilemapPlayerStart } from '@/tilemap/actions'
+import { tilemapPlayerStart, withMapCameraBounds } from '@/tilemap/actions'
+import { cameraOnPlayer } from './camera'
 import { kindForGravity, playerStartFor, switchCharacterKind } from './playable'
 
 /** The situations each 2D behavior animates (its play… settings). */
@@ -75,7 +77,15 @@ export async function setUpCharacter2D(p: CharacterSetupParams, entity: Entity):
 
   const art = await artAnimations(image)
   if (!image) warnings.push(`${entity.name} has no art yet: give its sprite an image, a sprite sheet, a layered character or "builtin:sprout".`)
-  const fitted = entity.components.collider ? null : isBuiltinSprite(image) ? { size: PLACEHOLDER_COLLIDER.size, offset: PLACEHOLDER_COLLIDER.offset } : image ? await fitColliderToArt(image) : null
+  // A collider it already has (set by hand) stays; built-in art gets its own size (2D kit: the kit item's), other art one fitted to it.
+  let fitted: { shape: string; size: [number, number, number]; offset: [number, number, number]; kit: boolean } | null = null
+  if (!entity.components.collider && isBuiltinSprite(image)) {
+    const c = builtinCharacterCollider(image)
+    fitted = { shape: c.shape, size: c.size, offset: c.offset, kit: c.from === 'kit' }
+  } else if (!entity.components.collider && image) {
+    const f = await fitColliderToArt(image)
+    if (f) fitted = { shape: 'capsule', size: f.size, offset: f.offset, kit: false }
+  }
 
   let cameraId: string | null = null
   if (behavior) {
@@ -87,7 +97,10 @@ export async function setUpCharacter2D(p: CharacterSetupParams, entity: Entity):
     // A player made after the tile map and never placed stands on the map's start, not in its middle.
     const had = (entity.components.behaviors as Record<string, unknown> | undefined) ?? {}
     const start = player ? playerStartFor(entity.transform.position, !!(had.PlatformerCharacter || had.TopDownCharacter), tilemapPlayerStart()) : null
-    store.commit(`Agent: make ${entity.name} a ${kind} character`, (d) => ({
+    // The camera starts at the player (where FollowCamera2D puts it on the first frame), inside the map.
+    const following = (camera?.components.behaviors as Record<string, Record<string, unknown>> | undefined)?.FollowCamera2D?.target === entity.id
+    let cameraMoved: [number, number] | null = null
+    store.commit(`Agent: make ${entity.name} a ${kind} character`, (d) => { const made = cameraOnPlayer(withMapCameraBounds({
       ...d,
       entities: d.entities.map((e) => {
         if (e.id === entity.id) {
@@ -105,8 +118,8 @@ export async function setUpCharacter2D(p: CharacterSetupParams, entity: Entity):
             changed.push('kinematic body')
           }
           if (!c.collider) {
-            c.collider = ColliderComponentSchema.parse(fitted ? { shape: 'capsule', size: fitted.size, offset: fitted.offset } : {})
-            changed.push(fitted ? `capsule collider fitted to the art (${fitted.size[0]} x ${fitted.size[1]} m)` : 'collider (fitted to the sprite)')
+            c.collider = ColliderComponentSchema.parse(fitted ? { shape: fitted.shape, size: fitted.size, offset: fitted.offset } : {})
+            changed.push(fitted ? `${fitted.shape} collider ${fitted.kit ? 'from the 2D kit item' : 'fitted to the art'} (${fitted.size[0]} x ${fitted.size[1]} m)` : 'collider (fitted to the sprite)')
           }
           const behaviors = { ...((c.behaviors as Record<string, Record<string, unknown>> | undefined) ?? {}) }
           if (!behaviors[behavior]) changed.push(`${behavior} behavior`)
@@ -145,7 +158,9 @@ export async function setUpCharacter2D(p: CharacterSetupParams, entity: Entity):
         }
         return e
       }),
-    }))
+    }), entity.id, camera?.id ?? null, !following); cameraMoved = made.moved; return made.doc })
+    const movedTo = cameraMoved as [number, number] | null
+    if (camera && movedTo) changed.push(`${camera.name} moved to [${movedTo[0]}, ${movedTo[1]}] (where it starts following ${entity.name} on the first frame)`)
     if (kind !== 'npc' && p.camera !== false && !camera) warnings.push('The scene has no camera to follow the character: add one (orthographic, pixelPerfect for pixel art) with FollowCamera2D.')
     if (kind === 'top-down') changed.push('fights: primary swings a 3-hit combo, dodge rolls (safe at its start), interact uses what is in front (TopDownCharacter attack/dodge/block; engine_reference("gameplay"))')
     if (kind === 'npc') changed.push('Enemy: patrols, sees within 6 m, chases around walls, attacks close up, hurts on touch (does/attack/sight on its card)')

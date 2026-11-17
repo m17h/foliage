@@ -188,6 +188,48 @@ describe('2D kit characters', () => {
     expect(at('die', 5, 6).fall).toBe(90)
     expect(at('die', 2, 6).kneeL).toBeGreaterThan(60)
   })
+
+  it('people jump, fall, land and climb in side view only, after the older clips (their frames keep their places)', () => {
+    const knight = kit2dItem('knight')!
+    const anims = Object.fromEntries(Object.entries(knight.anims!).map(([k, a]) => [k, { ...a, frames: Math.min(a.frames, 2) }]))
+    const side = buildKitSheet({ ...knight, anims }, 'classic', 'side').sheet
+    const top = buildKitSheet({ ...knight, anims }, 'classic', 'top').sheet
+    const older = ['idle', 'walk', 'run', 'attack', 'hurt', 'die']
+    for (const anim of ['jump', 'fall', 'land', 'climb']) {
+      expect(side.animations[anim], anim).toBeDefined()
+      expect(top.animations[anim], anim).toBeUndefined()
+      expect(top.animations[`${anim}@down`], anim).toBeUndefined()
+    }
+    const first = (a: string) => Math.min(...(side.animations[a]!.frames as number[]))
+    const lastOlder = Math.max(...older.map((a) => Math.max(...(side.animations[a]!.frames as number[]))))
+    expect(first('jump')).toBeGreaterThan(lastOlder)
+    expect(side.animations.jump!.loop).toBe(false)
+    expect(side.animations.land!.loop).toBe(false)
+    expect(side.animations.fall!.loop).toBe(true)
+    expect(side.animations.climb!.speed).toBeGreaterThan(0)
+    // Creatures keep their sets.
+    expect(kit2dItem('slime')!.anims!.jump).toBeUndefined()
+  })
+
+  it('poses the platformer moves: a tucked rise, legs reaching down to fall, feet planted in the landing crouch, hands free on a ladder', () => {
+    const jump = humanoidPose('jump', 0.5)
+    expect(jump.kneeL).toBeGreaterThan(80)
+    expect(jump.hipL).toBeGreaterThan(jump.hipR)
+    const fall = humanoidPose('fall', 0)
+    expect(fall.cloak).toBeGreaterThan(40)
+    expect(fall.raiseL).toBeGreaterThan(20)
+    // Landing: the pelvis drops exactly what the bent legs lose, so the feet stay on the ground.
+    const land = humanoidPose('land', 0)
+    const H = { thigh: 0.28, shin: 0.26 }
+    const rad = (d: number) => (d * Math.PI) / 180
+    const legDrop = H.thigh * (1 - Math.cos(rad(land.hipL))) + H.shin * (1 - Math.cos(rad(land.hipL - land.kneeL)))
+    expect(land.bob).toBeCloseTo(-legDrop, 6)
+    expect(land.kneeL).toBeGreaterThan(60)
+    expect(humanoidPose('land', 2 / 3).kneeL).toBeLessThan(20)
+    const climb = [0, 0.25, 0.5, 0.75].map((t) => humanoidPose('climb', t))
+    expect(climb.every((p) => p.stow)).toBe(true)
+    expect(Math.sign(climb[1]!.armL - climb[1]!.armR)).toBe(-Math.sign(climb[3]!.armL - climb[3]!.armR))
+  })
 })
 
 describe('2D kit gameplay colliders', () => {

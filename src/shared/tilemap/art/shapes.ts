@@ -452,14 +452,51 @@ export function fenceTile(look: TileLook, tones: Tones, bits: number, style: 'fe
 // --- side view ground ------------------------------------------------------------------------
 
 /**
+ * Where side-view ground is solid inside its cell, from its neighbour mask.
+ * Unlike the top-down blob shapes (whose edges meet the neighbour mid-cell),
+ * side-view ground fills its cell right up to every open side: the drawn
+ * surface is the collider's, so feet, walls, slopes and the things placed on
+ * a cell's top line up with what is drawn. Only two things are trimmed: outer
+ * corners (two open sides meeting) are rounded by a few pixels, and an open
+ * underside is ragged inward (nothing stands on it). Inner corners stay
+ * full: the ground below a step continues under the step.
+ */
+export function sideMask(t: number, mask: number, seed: number): Uint8Array {
+  const m = new Uint8Array(t * t).fill(1)
+  const rc = Math.max(2, Math.round(t / 8))
+  const rag = Math.max(1, Math.round(t / 12))
+  const open = (b: number) => !(mask & b)
+  for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) {
+    // Rounded outer corners: the pixel's center outside the quarter circle of radius rc in that corner.
+    const cut = (cx: boolean, cy: boolean) => {
+      const dx = cx ? x + 0.5 - rc : t - rc - (x + 0.5)
+      const dy = cy ? y + 0.5 - rc : t - rc - (y + 0.5)
+      return dx < 0 && dy < 0 && dx * dx + dy * dy > rc * rc
+    }
+    if ((open(N) && open(W) && cut(true, true)) || (open(N) && open(E) && cut(false, true)) || (open(S) && open(W) && cut(true, false)) || (open(S) && open(E) && cut(false, false))) {
+      m[y * t + x] = 0
+      continue
+    }
+    if (open(S)) {
+      // Ragged underside, fading to nothing at the cell's sides so neighbours meet.
+      const fade = Math.sin((Math.PI * (x + 0.5)) / t)
+      const depth = Math.round(rag * fade * Math.min(1, smoothNoise(x, 0, Math.max(2, t / 4), seed + 71) * 1.6))
+      if (y >= t - depth) m[y * t + x] = 0
+    }
+  }
+  return m
+}
+
+/**
  * Side-view ground for neighbour mask `mask`: its texture, a surface lip
  * (grass, moss, snow) where it is open to the sky, a darker underside where
- * open below, outlines on open sides.
+ * open below, outlines on open sides. The surface is the cell's top edge
+ * (see `sideMask`); a slope's lip (`slopeTile`) continues it at the same height.
  */
 export function sideTile(look: TileLook, texture: Img, tones: Tones, lip: Tones | null, mask: number, seed: number): Img {
   const t = look.tile
   const rich = t >= 32
-  const m = blobMask(t, mask, t / 12, seed)
+  const m = sideMask(t, mask, seed)
   const out = new Img(t, t)
   const inside = (x: number, y: number) => {
     if (x < 0 || y < 0 || x >= t || y >= t) {
@@ -475,6 +512,8 @@ export function sideTile(look: TileLook, texture: Img, tones: Tones, lip: Tones 
   const rand = rng(seed * 13 + mask)
   for (let x = 0; x < t; x++) {
     const ragged = lip ? Math.floor(rand() * (rich ? 3 : 2)) : 0
+    // Grass blades: a lighter streak reaching a little deeper into the lip in some columns.
+    const blade = lip && rand() < (rich ? 0.3 : 0.2) ? 1 : 0
     for (let y = 0; y < t; y++) {
       if (!m[y * t + x]) continue
       let d = 0
@@ -482,7 +521,8 @@ export function sideTile(look: TileLook, texture: Img, tones: Tones, lip: Tones 
       let c = texture.get(x, y)
       if (d < depth + ragged && !(y - d - 1 < 0 && mask & N)) {
         const lt = lip ?? tones
-        c = d === 0 ? lt.light : d < depth + ragged - 1 ? lt.base : lt.shadow
+        // Row 0 is the outline (below); the light band under it matches the slope's.
+        c = d <= 1 + blade ? lt.light : d < depth + ragged - 1 ? lt.base : lt.shadow
       } else if (d === depth + ragged && lip && !(y - d - 1 < 0 && mask & N)) c = tones.shadow
       // Underside and open sides shade inward.
       let under = 0
@@ -493,14 +533,10 @@ export function sideTile(look: TileLook, texture: Img, tones: Tones, lip: Tones 
       if (open) out.set(x, y, line)
     }
   }
-  // Grass blades over the lip.
-  if (lip) for (let x = 1; x < t - 1; x++) {
-    for (let y = 1; y < t; y++) {
-      if (!m[y * t + x] || inside(x, y - 1)) continue
-      if (rand() < 0.35) out.set(x, y - 1, lip.base)
-      if (rich && rand() < 0.2 && y > 1) out.set(x, y - 2, lip.light)
-      break
-    }
+  // Blade tips: on an open top, a few outline pixels catch the light (the surface itself stays on row 0).
+  if (lip && !(mask & N)) for (let x = 1; x < t - 1; x++) {
+    if (!m[x] || !m[x - 1] || !m[x + 1]) continue
+    if (hash2(x, 5, seed + mask) < (rich ? 0.16 : 0.1)) out.set(x, 0, lip.base)
   }
   return out
 }

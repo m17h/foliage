@@ -327,7 +327,7 @@ const cache = new Map<string, TileAtlas>()
  * it matches. Bump it whenever the built-in pictures change (the atlas test
  * checks fingerprints against it, so a change without a bump fails).
  */
-export const ATLAS_VERSION = 7
+export const ATLAS_VERSION = 8
 
 /** Is the built-in atlas of a look and view in this page already (no building)? */
 export function builtinAtlasReady(look: TilemapLook, view: TilemapView): boolean {

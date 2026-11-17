@@ -233,6 +233,9 @@ export class EffectsManager implements Effects {
   private windOverride: WindSettings | null = null
   /** Called for every effect code spawns (sound plays the sound the effect carries). */
   onSpawn: ((effect: string, anchor: Object3D, alive: () => boolean) => void) | null = null
+  /** Effects built once while the scene loads (`warm`): kept, not drawn, until the scene ends. */
+  private readonly warmed = new Map<string, EffectView>()
+  private readonly warmGroup = new Group()
 
   constructor(
     private readonly context: EffectContext,
@@ -297,6 +300,46 @@ export class EffectsManager implements Effects {
     return spawned
   }
 
+  /**
+   * Builds each effect once while the scene loads, so its first spawn neither
+   * builds its particle textures nor compiles its shader in the middle of
+   * play. The views go in the scene (empty: nothing is drawn) until
+   * `endWarm`, so the scene's background shader compile includes them; they
+   * are kept (not drawn) until the scene ends, which keeps their compiled
+   * shaders for the real spawns.
+   */
+  async warm(names: readonly string[]): Promise<void> {
+    const refs = [...new Set(names.map((n) => effectRef(n)))].filter((r) => !this.warmed.has(r))
+    const docs = await Promise.all(refs.map((r) => this.context.assets.load(r).catch(() => null)))
+    const style = EffectComponentSchema.parse({}).style
+    this.warmGroup.name = 'Effects warming up'
+    for (const [i, ref] of refs.entries()) {
+      const doc = docs[i]
+      if (!doc) continue
+      // No light of its own (a new point light would recompile every lit material); light comes from the pool when spawned.
+      const view = new EffectView(doc, { seed: 1, light: false, pooledLight: true, pixelsPerUnit: this.context.pixelsPerUnit(style) })
+      view.sim.stop()
+      this.warmGroup.add(view.object)
+      this.warmed.set(ref, view)
+    }
+    if (this.warmGroup.children.length && !this.warmGroup.parent) this.root().add(this.warmGroup)
+  }
+
+  /** The warmed effects (for compiling them where the scene's own compile doesn't reach). */
+  get warming(): Object3D {
+    return this.warmGroup
+  }
+
+  /** The warmed effects leave the scene (their shaders stay compiled until the scene ends). */
+  endWarm(): void {
+    this.warmGroup.removeFromParent()
+  }
+
+  /** Effects warmed for this scene (tests, the play report). */
+  get warmedCount(): number {
+    return this.warmed.size
+  }
+
   /** Each frame: follow bones, time limits, and remove finished one-shots. */
   update(dt: number): void {
     for (const s of this.spawned) {
@@ -321,5 +364,11 @@ export class EffectsManager implements Effects {
     for (const s of this.spawned) s.destroy()
     this.spawned.clear()
     this.windOverride = null
+    this.warmGroup.removeFromParent()
+    for (const view of this.warmed.values()) {
+      view.object.removeFromParent()
+      view.dispose()
+    }
+    this.warmed.clear()
   }
 }

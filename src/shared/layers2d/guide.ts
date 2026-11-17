@@ -23,6 +23,8 @@ per-sprite effects, fills, 2D light and the 2D look do nothing), so add
 \`layers\` first. Fields (all optional except \`id\`):
 - \`id\` (lowercase, digits, -, _), \`name\`, \`visible\`, \`locked\` (not pickable
   in the viewport), \`opacity\` 0-1, \`tint\` (hex, multiplies the layer).
+  The user's locks protect a layer from you; generated backdrop layers come
+  locked by the engine (\`lockedBy\` \`engine\`) and are yours to change.
 - \`mix\`: how it mixes with what is below, on display colors like drawing
   apps: ${MIX_MODES.map((m) => `\`${m}\` (${MIX_INFO[m].line.toLowerCase()})`).join(', ')}.
 - \`parallax\` [x, y]: how much it moves with the camera. 1 = with the world,

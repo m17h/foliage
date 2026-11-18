@@ -258,6 +258,23 @@ engine fixes, not Claude's choices. Same rule as 4b: engine-wide, verified on ma
 | [x] Q5 (done 2026-11-18) | Game loop by default: plain's best games had lives/timer/game over/win/restart; Foliage's had less. Make the kit's default games have a clear goal, lose state and restart (ties to the Phase 3 finish-a-game kit) | M–L | Every generated game has win/lose and restart |
 | [x] Q6 (done 2026-11-18) | Smaller: coin counter shows a total ("3 / 10"); interaction prompt ("E") drawn near the object, not in the dirt; door interaction radius; enemies that start chasing before the player moves; one enemy merging into another | S each | Fixed in review runs |
 
+## 4d. Quality fixes, round 2 (from the blind review of the fixed engine, 2026-11-18)
+
+Reviews: `docs/reviews/2026-11-18/quality-r2/` (platformer, village, arena + KEY.json).
+**Result: Foliage now makes the better games.** Foliage 6.8/10 vs plain 4.9/10
+(platformer 8.0 vs 4.75; village 7.0 vs 4.7; arena 5.3 vs 5.2). The top platformer and
+village are Foliage's. Arena is still a tie and the weakest type (best: plain C 6.5). Same rule as 4b/4c:
+engine-wide, verified on many setups, existing projects keep working.
+
+| # | Fix | Size | Done when |
+|---|---|---|---|
+| [ ] Q7 | 3D third-person camera still ends up inside walls, houses and bushes (arenas A, F; villages B, E: 16 s inside a bush with the hero wedged); hero hidden behind a cliff corner ~10 s after turning the camera | M | No review run has the camera inside geometry or the hero hidden for more than 1 s |
+| [ ] Q8 | Tell the player what to do and how. Controls hint at the start and on the title card, from the game's controls and what the hero can do (the arena heroes could attack with a click, but nothing said so). The "defeat" goal shows "★ 0/2" with no words: give it an enemy icon and a label. Lives are hidden automatically when nothing in the level can hurt the player (peaceful village) | M | Reviewers know the goal and the controls in every game; no unexplained counters |
+| [ ] Q9 | A hand edit that opens a way out (the bench moved an arena wall 1.5 m, so the player falls through the corner and loses a life) gets one editor notice, "The player can leave the arena here", with Show me. Claude mentions it and keeps the edit. Lint also flags walls the player can climb from nearby crates | M | The bench's wall move produces the notice; no false notices on demos or generated levels |
+| [ ] Q10 | 2D polish: pickup sparkles that never clear; ↑ also jumps (W/↑ climb on ladders); hero drawn in front of water; coins drawn under the HUD; sheer steps; a pond pit a standing tap-jump can't leave (reach check counts standing jumps out of pools) | S each | Fixed in review runs |
+| [ ] Q11 | 3D village: hero wedged on hedges/house corners; invisible world edge in open land (show the edge: hills, fence or fade); one unexplained life lost near a cliff foot (village B) | M | Investigated, fixed, and not seen in review runs |
+| [ ] Q12 | Benchmark: reviewers are told the 5 scripted "user" hand edits per game (they include a hot-pink recolor and a moved wall) so they're noted separately from build quality. Both arms get the same kind of edits, so the comparison stays fair | S | Review prompt lists the edits |
+
 ---
 
 ## 5. Phase 3: Next (about 1–2 months)
@@ -345,7 +362,24 @@ starter project), 3 runs each:
 If Foliage loses, stop adding features and fix the AI path first.
 
 ### Results
-_(none yet)_
+
+**Section 8 checks (N4, 2026-11-17; round 2 Foliage rerun 2026-11-18): all PASS.**
+- Build median: Foliage 1.3 min (1.4 in round 2) vs plain 6.1 min.
+- Hand edits kept: 45/45 in Foliage and 40/40 in plain, with 0 lost.
+- Every Foliage game plays after each step.
+- Undo restores every file: 9/9 in round 2. Round 1 failed this on 3/9; that was fixed in Q4.
+
+**Quality, blind Opus reviewers (1–10, same rubric):**
+
+| Round | Foliage | Plain | Platformer | Village | Arena |
+|---|---|---|---|---|---|
+| 1 (2026-11-17, before 4c) | 5.2 | 5.7 | 5.7 vs 5.0 | 4.8 vs 6.2 | 5.0 vs 5.7 |
+| 2 (2026-11-18, after 4c) | **6.8** | 4.9 | **8.0** vs 4.75 | **7.0** vs 4.7 | 5.3 vs 5.2 |
+
+Round 2 rescored the same 8 plain games, and they came out 0.8 lower on average (5.7 → 4.9).
+Single games moved anywhere from +0.5 to −2.5, so a reviewer's score varies by about ±1 per game.
+Measured against plain's round 1 scores, Foliage still leads, 6.8 vs 5.7.
+Plain had 8 games because plain platformer-1 was lost to a harness error.
 
 ---
 
@@ -595,3 +629,23 @@ _(none yet)_
   hold their ends). Leftovers: 2D camera limits not updated after shrinking a map;
   custom-controller games (Ring Runner) don't report falls.
 - 2026-11-17 22:37: Round 2 started: Foliage arm only (9 runs, 18 turns), reusing round 1's 8 plain games for the next blind review (plain Claude doesn't use the engine, so its games don't change). Round 1 Foliage projects kept in %TEMP%\foliage-live-bench\foliage-round1.
+- 2026-11-18: **Round 2 benchmark done** (Foliage arm, 9 runs, fixed engine). All 9 kept
+  5/5 hand edits, all play, and **0 of 9 undos incomplete** (round 1 had 3 of 9 when
+  checked offline). Build median 1.4 min. Blind quality review round 2 being prepared
+  (new letters; one game window at a time via a lock).
+- 2026-11-18: **Round 2 blind quality review done** (3 Opus reviewers, 17 games, one game
+  window at a time). **Foliage 6.8 vs plain 4.9** (round 1: 5.2 vs 5.7).
+  - Platformer: 8.0 vs 4.75. Foliage B 8.5, C 8 and E 7.5 have a full win/lose loop.
+  - Village: 7.0 vs 4.7. Foliage A 7.5 is the best; E 7.0 is the most beautiful.
+  - Arena: 5.3 vs 5.2, still a tie.
+  - Best game per type is now Foliage's: platformer B 8.5, village A 7.5. Arena is the
+    exception, where plain C 6.5 was best.
+  - The same plain games scored 0.8 lower than in round 1 (reviewer variance about ±1 per
+    game). Against plain's round 1 scores, Foliage still leads, 6.8 vs 5.7.
+  - What's still wrong in Foliage games:
+    - the third-person camera inside walls and bushes;
+    - nothing tells the player the goal or the controls (arena "★ 0/2" defeat counter,
+      and an attack nobody knew about);
+    - the bench's own wall move opening a corner gap;
+    - 2D polish.
+  - Added as section 4d (Q7–Q12). Reviews in `docs/reviews/2026-11-18/quality-r2/`.

@@ -15,7 +15,7 @@ import { terrainValue } from '@shared/tilemap/ops'
 import { createTestGame, type TestGame } from './testing'
 import { validateScene } from '@shared/scene'
 import { placementReport } from './placement'
-import { tileReachability } from './placement-reach'
+import { tilePits, tileReachability } from './placement-reach'
 
 let current: TestGame | null = null
 afterEach(() => {
@@ -36,7 +36,7 @@ async function lint(fields: Record<string, unknown>, options: Parameters<typeof 
   current = await createTestGame(parsed.doc, [], options)
   current.world.flushTilemapPhysics()
   current.step(1)
-  return placementReport({ doc: parsed.doc, world: current.world, physics: current.physics, reachability: tileReachability })
+  return placementReport({ doc: parsed.doc, world: current.world, physics: current.physics, reachability: tileReachability, pits: tilePits })
 }
 const scene = (fields: Record<string, unknown>) => fields
 
@@ -168,6 +168,42 @@ describe('placement lint: a tilemap level', () => {
       '"Star" (star) at [20.5, -0.5] can\'t be reached from the start',
       'map "Level": 1 side-tree not on ground at cells (12,3)',
     ])
+  })
+
+  /** The same ground with a pond pit dug at cells 10..13, two deep with sheer sides (stepped: one deep at its ends). */
+  function pondFiles(stepped: boolean): Map<string, Uint8Array> {
+    const doc: TilemapDoc = { format: 'foliage.tilemap', version: 1, size: [30, 12], look: 'classic', view: 'side', layers: tileLayers('side'), terrains: [], tiles: [], places: [], seed: 1 }
+    const data = TilemapData.forDoc(doc)
+    const ground = doc.layers.findIndex((l) => l.id === 'ground')
+    const details = doc.layers.findIndex((l) => l.id === 'details')
+    const earth = terrainValue(doc, 'earth')
+    const water = terrainValue(doc, 'side-water')
+    for (let x = 0; x < 30; x++) for (let y = 8; y < 12; y++) data.set(ground, x, y, earth)
+    for (let x = 10; x < 14; x++) {
+      const depth = stepped && (x === 10 || x === 13) ? 1 : 2
+      for (let y = 8; y < 8 + depth; y++) {
+        data.set(ground, x, y, 0)
+        data.set(details, x, y, water)
+      }
+    }
+    const files = new Map<string, Uint8Array>()
+    const enc = new TextEncoder()
+    files.set('tilemaps/level.tilemap.json', enc.encode(JSON.stringify(doc)))
+    const text = encodeChunk(doc, data, chunkKey(0, 0))
+    if (text) files.set(chunkPath('tilemaps/level.tilemap.json', 0, 0), enc.encode(text))
+    return files
+  }
+
+  it('names a pond pit a short hop cannot climb out of (the hero walks into it from the start), not a stepped one', async () => {
+    const entities = [
+      ent({ id: 'level', name: 'Level', components: { tilemap: { file: 'tilemaps/level.tilemap.json' } } }),
+      ent({ id: 'hero', position: [2.5, -7.5, 0], components: { ...box([0.5, 1, 1]), body: { kind: 'kinematic' }, behaviors: { PlatformerCharacter: {} } } }),
+    ]
+    const sheer = await lint(scene({ mode: '2d', entities }), { files: pondFiles(false), tilemaps: true })
+    expect(sheer).toEqual([`"Level" (level) at [12, -10] has a pit a short hop can't climb out of at cells 10-13, row 9: a player who taps jump is stuck in it. Give it a step one cell high or make it one cell deep`])
+    current?.dispose()
+    current = null
+    expect(await lint(scene({ mode: '2d', entities }), { files: pondFiles(true), tilemaps: true })).toEqual([])
   })
 
   // The kit chest's collision: 0.81 x 0.76 m, 0.03 m above its feet.

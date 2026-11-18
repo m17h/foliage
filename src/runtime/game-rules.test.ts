@@ -128,7 +128,7 @@ describe('GameRules: lives, game over and starting over', () => {
   })
 
   it('a defeat costs a life and the hero comes back; at the last it stays down (no respawn under the game-over card)', async () => {
-    t = await createTestGame(topDown({ goal: 'none', lives: 2 }, [], { max: 1 }))
+    t = await createTestGame(topDown({ goal: 'none', lives: 2, useLives: 'on' }, [], { max: 1 }))
     stubLoads()
     t.step(5)
     healthOf(hero())!.kill()
@@ -164,7 +164,7 @@ describe('GameRules: lives, game over and starting over', () => {
   })
 
   it('a restart after a defeat (Health "Restarts the scene") keeps the lives left', async () => {
-    t = await createTestGame(topDown({ goal: 'none', lives: 3 }, [], { max: 1, atZero: 'restart' }))
+    t = await createTestGame(topDown({ goal: 'none', lives: 3, useLives: 'on' }, [], { max: 1, atZero: 'restart' }))
     stubLoads()
     t.step(5)
     healthOf(hero())!.kill()

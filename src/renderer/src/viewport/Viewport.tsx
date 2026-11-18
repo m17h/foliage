@@ -24,6 +24,8 @@ import { registerViewportHandle } from './handle'
 import { setViewportSize } from './overlay-zones'
 import { trackViewportPointer } from './pointer'
 import { CharacterTryOverlay } from './CharacterTryOverlay'
+import { WayOutNotice } from './way-out/WayOutNotice'
+import { startWayOutNotices } from './way-out/notice'
 import { TerrainOverlay } from '@/terrain/TerrainOverlay'
 import { ShapingOverlay } from '@/splats/edit/ShapingOverlay'
 import { PaintBar } from '@/surfaces/PaintBar'
@@ -97,6 +99,8 @@ export function Viewport() {
     sizes.observe(container)
     // Paste puts things where the pointer is (world/clipboard.ts).
     const stopPointer = trackViewportPointer(container)
+    // After a hand edit that opens a way out of a closed play area: a notice (way-out/notice.ts).
+    const stopWayOut = startWayOutNotices({ scene: () => engine.wayOutScene(), doc: () => engine.shownDoc() })
     setViewportSize(container.clientWidth, container.clientHeight)
     // For scripted checks (scripts/shot.mjs): positions, render counts, benchmarks.
     const debug = window as unknown as { __foliageViewport?: ViewportEngine }
@@ -104,6 +108,7 @@ export function Viewport() {
     return () => {
       sizes.disconnect()
       stopPointer()
+      stopWayOut()
       unregister()
       if (debug.__foliageViewport === engine) delete debug.__foliageViewport
       engine.dispose()
@@ -143,6 +148,7 @@ export function Viewport() {
           </div>
           <CharacterTryOverlay />
           <WorldOverlays />
+          <WayOutNotice />
           <LightHandles2D />
           <TerrainOverlay />
           <ShapingOverlay />

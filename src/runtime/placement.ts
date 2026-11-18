@@ -12,16 +12,17 @@
  * finds none), and it names wall-like objects that have no collision.
  */
 import RAPIER from '@dimforge/rapier3d-compat'
-import { Box3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
+import { Box3, Euler, MathUtils, Matrix4, Quaternion, Vector3, type Mesh, type Object3D } from 'three'
 import type { SceneDoc, Entity as SceneEntity } from '@shared/scene'
 import { entityLayers, sceneLayers } from '@shared/layers2d/ops'
 import { kit2dItem, parseKitSprite } from '@shared/kit2d/catalog'
 import {
   DROP_GAP, FLOAT_GAP, FLOATS_TAG, GROUND_WALKERS, GROUNDED_TAG, LOOK_DOWN, SINK_DEPTH,
-  kitItemStands, placementLines, tileIssueLines, tilePlacementIssues, type PlacementIssue,
+  kitItemStands, ownerOf, placementLines, tileIssueLines, tilePlacementIssues, type PlacementIssue,
 } from '@shared/placement'
 import type { BodyImpl, PhysicsWorld } from './physics/world'
 import type { EntityImpl, SceneWorld } from './world'
+import { PLAYERS_3D, colliderBox, rapierQueries, shapeRadius, walkWayOut, wallsNear, wayMover, type WayBody, type WayQueries, type WayWalk } from './way-out'
 
 /** What a reachability check gets: the scene's player (its scene-file position) and the pickups to test. */
 export interface ReachQuestion {
@@ -34,12 +35,17 @@ export interface ReachQuestion {
 /** Ids of the pickups that cannot be reached, or null when it cannot tell (no side-view map, no hero). */
 export type ReachabilityHook = (question: ReachQuestion) => readonly string[] | null
 
+/** Pits of the hero's side-view map that a short hop can't leave (the map object, the pit's floor in the world and its cells). */
+export type PitHook = (question: Omit<ReachQuestion, 'pickups'>) => readonly { id: string; name: string; at: [number, number, number]; x0: number; x1: number; row: number }[] | null
+
 export interface PlacementInput {
   doc: SceneDoc
   world: SceneWorld
   physics: PhysicsWorld
   /** "Unreachable pickups": the level generator's reachability check (placement-reach.ts), when given. */
   reachability?: ReachabilityHook
+  /** "Pits a short hop can't leave": the same check with quick taps of jump (placement-reach.ts), when given. */
+  pits?: PitHook
 }
 
 interface Pose {
@@ -349,11 +355,17 @@ export function placementReport(input: PlacementInput): string[] {
     // Standing on something.
     const probe = solid ?? drawn?.feet ?? null
     if (!probe) continue
-    const hit = physics.world.castShape(probe.position, probe.rotation, DOWN, probe.shape, 0, LOOK_DOWN, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, body?.raw, (collider) => {
+    const standsOn = (collider: RAPIER.Collider) => {
       const other = physics.bodyOfCollider(collider)
       return !!other && !other.entity.destroyed && other.entity.active && !family(other.entity as EntityImpl) && !walkerBody(other)
-    })
-    let gap: number | null = hit ? hit.time_of_impact : null
+    }
+    const cast = (lift: number) => {
+      const from = { x: probe.position.x, y: probe.position.y + lift, z: probe.position.z }
+      const found = physics.world.castShape(from, probe.rotation, DOWN, probe.shape, 0, LOOK_DOWN + lift, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, body?.raw, standsOn)
+      return found ? Math.max(0, found.time_of_impact - lift) : null
+    }
+    // A shape that starts a hair inside the ground, centred over it, can miss it (Rapier): then again from just above.
+    let gap: number | null = cast(0) ?? cast(SINK_DEPTH)
     if (drawn && (gap === null || gap > FLOAT_GAP)) {
       // Resting on another drawn thing (no collider of its own) counts.
       const minX = probe.position.x - drawn.halfWidth
@@ -374,6 +386,8 @@ export function placementReport(input: PlacementInput): string[] {
   const player = hero ? { id: hero.e.id, at: hero.pose.position, params: world.resolvedParams(hero.e.id, 'PlatformerCharacter') ?? {} } : null
   const unreachable = pickups.length && input.reachability ? input.reachability({ world, player, pickups: pickups.map((p) => ({ id: p.e.id, at: p.pose.position })) }) : null
   if (unreachable) for (const p of pickups) if (unreachable.includes(p.e.id)) issues.push({ id: p.e.id, name: p.e.name, at: at(p.pose), problem: { kind: 'unreachable' } })
+  const pits = player && input.pits ? input.pits({ world, player }) : null
+  if (pits) for (const p of pits) issues.push({ id: p.id, name: p.name, at: p.at, problem: { kind: 'pit', x0: p.x0, x1: p.x1, row: p.row } })
 
   if (!planar && gravityOn) issues.push(...boundsIssues(doc, world, physics, poses, disabled, issues))
 
@@ -382,19 +396,45 @@ export function placementReport(input: PlacementInput): string[] {
 
 // --- 3D: can the player leave the playable area? ----------------------------------------------------
 
-/** The 3D player characters whose jump the walk below uses. */
-const PLAYERS_3D = ['ThirdPersonCharacter', 'FirstPersonCharacter'] as const
 /** Names of things meant to keep the player in. */
 const WALL_NAME = /(^|[^a-z])(wall|walls|fence|fences|barrier|railing|palisade|rampart|boundary|border)([^a-z]|$)/i
-/** Cells the walk visits at one cell size before trying a coarser one. */
-const WALK_CELLS = 3000
-const WALK_SIZES = [0.5, 1, 2, 4, 8]
+/** Climbable walls told at most. */
+const MAX_CLIMBABLE = 3
+/** A drop (m) past a wall that counts as falling out of the level (as the characters' "respawn after a fall" of 8 m does, with room). */
+const FALL_DROP = 5
 
-const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
+const _box = new Box3()
+
+/** World box of an object's own drawing, without its child objects. */
+function ownBox(entity: EntityImpl, out = new Box3()): Box3 {
+  out.makeEmpty()
+  const children = new Set<Object3D>(entity.childEntities.map((c) => c.object3D))
+  entity.object3D.updateWorldMatrix(true, true)
+  const visit = (o: Object3D) => {
+    if (o !== entity.object3D && children.has(o)) return
+    const mesh = o as Mesh
+    if (mesh.isMesh && mesh.geometry) {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+      const b = mesh.geometry.boundingBox
+      if (b) out.union(_box.copy(b).applyMatrix4(mesh.matrixWorld))
+    }
+    for (const c of o.children) visit(c)
+  }
+  visit(entity.object3D)
+  return out
+}
+
+/** Distance between two boxes across the ground (0 when they overlap). */
+function gapXZ(a: Box3, b: Box3): number {
+  const dx = Math.max(0, a.min.x - b.max.x, b.min.x - a.max.x)
+  const dz = Math.max(0, a.min.z - b.max.z, b.min.z - a.max.z)
+  return Math.hypot(dx, dz)
+}
 
 /**
- * Two kinds of lines: the player can walk or jump off the world from its start (the first edge
- * found, and the wall it jumps over to get there, if any), and wall-like objects anyone walks through.
+ * Three kinds of lines: the player can walk or jump off the world from its start (the first edge
+ * found, with the walls of the gap or the wall it jumps over); a wall that holds the player in can
+ * be climbed from a crate or prop next to it; wall-like objects anyone walks through.
  */
 export function boundsIssues(
   doc: SceneDoc,
@@ -434,104 +474,229 @@ export function boundsIssues(
   // The walk: only when the player stands somewhere to begin with (else "drops" already says so).
   if (known.some((i) => i.id === player.id)) return issues
   const pose = poses.get(player.id)
-  if (!pose || !world.getEntity(player.id)) return issues
+  const playerEntity = world.getEntity(player.id)
+  if (!pose || !playerEntity) return issues
   const behavior = PLAYERS_3D.find((b) => behaviorsOf(player)[b])!
-  const params = world.resolvedParams(player.id, behavior) ?? {}
-  const third = behavior === 'ThirdPersonCharacter'
-  // Measured: the default hero (jump 1.2 m, step 0.35 m) gets onto a 1.7 m wall and not a 1.8 m one.
-  const clears = num(params.jumpHeight, third ? 1.2 : 1) + (third ? num(params.stepHeight, 0.35) : 0.35) + 0.2
-  const walls = (collider: RAPIER.Collider) => {
+  const mover = wayMover(behavior, world.resolvedParams(player.id, behavior) ?? {})
+  // A body as wide as the player's own collider, measured around its middle.
+  const radius = shapeRadius(playerEntity.body?.collider?.raw.shape)
+  const owner = ownerOf(doc)
+  const met = new Map<BodyImpl, WayBody>()
+  /** Each object's box (a copy: all its solid parts). */
+  const boxes = new Map<string, Box3>()
+  const bodyOf = (collider: RAPIER.Collider): WayBody | null => {
     const body = physics.bodyOfCollider(collider)
-    return !!body && !body.entity.destroyed && body.entity.active && body.kind !== 'dynamic' && !body.character && !body.entity.api.behaviors.some((b) => GROUND_WALKERS.has(b))
-  }
-  const SENSORS = RAPIER.QueryFilterFlags.EXCLUDE_SENSORS
-  const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 })
-  /** What the last `groundAt` stood on. */
-  let under: BodyImpl | null = null
-  /** Ground under (x, z) from height `top` down: its height, NaN when `top` is inside something solid, null when nothing is below. */
-  const groundAt = (x: number, z: number, top: number): number | null => {
-    ray.origin = { x, y: top, z }
-    const hit = physics.world.castRay(ray, 100_000, true, SENSORS, undefined, undefined, undefined, walls)
-    under = hit ? physics.bodyOfCollider(hit.collider) ?? null : null
-    if (!hit) return null
-    return hit.timeOfImpact < 1e-4 ? Number.NaN : top - hit.timeOfImpact
-  }
-  const ball = new RAPIER.Ball(0.3)
-  const still = { x: 0, y: 0, z: 0, w: 1 }
-  /** What a body-wide sphere meets moving `length` from (x, y, z) along (dx, dz). */
-  const blockedBy = (x: number, y: number, z: number, dx: number, dz: number, length: number): BodyImpl | null => {
-    const hit = physics.world.castShape({ x, y, z }, still, { x: dx, y: 0, z: dz }, ball, 0, length, true, SENSORS, undefined, undefined, undefined, walls)
-    return hit ? physics.bodyOfCollider(hit.collider) ?? null : null
-  }
-  const tops = new Map<BodyImpl, number>()
-  const topOf = (wall: BodyImpl): number => {
-    let top = tops.get(wall)
-    if (top === undefined) {
-      const box = new Box3().setFromObject(wall.entity.object3D)
-      top = box.isEmpty() ? Number.NaN : box.max.y
-      tops.set(wall, top)
+    if (!body || body.entity.destroyed || !body.entity.active || body.kind === 'dynamic' || body.character || body.entity.api.behaviors.some((b) => GROUND_WALKERS.has(b))) return null
+    let found = met.get(body)
+    if (!found) {
+      const entity = body.entity as EntityImpl
+      const who = owner(entity.id)
+      // The collider's own shape (rotated, a mesh, or nothing drawn at all); what is drawn when it has none.
+      const shaped = colliderBox(collider)
+      const own = shaped ? new Box3(new Vector3(...shaped.min), new Vector3(...shaped.max)) : ownBox(entity)
+      const box = boxes.get(who.id)
+      if (box) box.union(own)
+      else if (!own.isEmpty()) boxes.set(who.id, own.clone())
+      const all = boxes.get(who.id)
+      found = { id: who.id, name: who.name, top: all && !all.isEmpty() ? all.max.y : Number.NaN, terrain: !!entity.terrain }
+      met.set(body, found)
     }
-    return top
+    return found
   }
-
-
+  const q = rapierQueries(physics.world, radius, bodyOf)
   const start = pose.position
-  const ground0 = groundAt(start.x, start.z, start.y + 1)
+  const ground0 = q.ground(start.x, start.z, start.y + 1).y
   if (ground0 === null || Number.isNaN(ground0)) return issues
-  const step = third ? num(params.stepHeight, 0.35) : 0.35
-  const isTerrain = (body: BodyImpl | null) => !!body && !!(body.entity as EntityImpl).terrain
-  interface Cell { i: number; j: number; g: number; over: { name: string; height: number } | null }
-  type Walk = { edge: [number, number, number]; over: Cell['over'] } | 'closed' | 'too big'
-  const STEPS: readonly [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]]
-  /**
-   * Over the ground from the start, cell by cell, until it reaches a place with nothing below.
-   * Without `jumps` only walking (terrain slopes, steps, gaps); with them, over every wall the jump clears.
-   */
-  const walk = (size: number, jumps: boolean): Walk => {
-    const seen = new Set<string>(['0,0'])
-    const queue: Cell[] = [{ i: 0, j: 0, g: ground0, over: null }]
-    let head = 0
-    while (head < queue.length) {
-      if (seen.size > WALK_CELLS) return 'too big'
-      const cell = queue[head++]!
-      const ax = start.x + cell.i * size
-      const az = start.z + cell.j * size
-      for (const [di, dj] of STEPS) {
-        const key = `${cell.i + di},${cell.j + dj}`
-        if (seen.has(key)) continue
-        // A wall taller than the jump stops it (tested above the jump's reach).
-        if (blockedBy(ax, cell.g + clears + 0.35, az, di, dj, size)) continue
-        // Walking only: a low wall (not the slope of a terrain) stops it too.
-        const low = blockedBy(ax, cell.g + 0.5, az, di, dj, size)
-        const lowWall = low && !isTerrain(low) ? low : null
-        if (!jumps && lowWall) continue
-        const bx = ax + di * size
-        const bz = az + dj * size
-        const g = groundAt(bx, bz, cell.g + clears + 0.3)
-        const onto = under
-        let over = cell.over
-        if (!over && lowWall && Number.isFinite(topOf(lowWall))) over = { name: lowWall.entity.name, height: topOf(lowWall) - cell.g }
-        if (g === null) return { edge: [bx, cell.g, bz], over }
-        if (Number.isNaN(g) || g > cell.g + clears) continue
-        // Up onto something that is not ground to walk on (a wall's top): only by jumping.
-        const climb = g - cell.g
-        if (climb > step + 0.1 && !isTerrain(onto)) {
-          if (!jumps) continue
-          if (!over && onto) over = { name: onto.entity.name, height: climb }
-        }
-        seen.add(key)
-        queue.push({ i: cell.i + di, j: cell.j + dj, g, over })
+  const walk = walkWayOut({ x: start.x, z: start.z }, ground0, mover, q)
+  if (walk.state === 'open') {
+    const exit = walk.exits[0]!
+    // Out over a wall that only a crate or prop next to it gets the player onto: that is what to say.
+    const climbs = exit.over ? climbableIssues(doc, world, disabled, player.id, walk, q, mover, radius, owner, bodyOf, boxes, poses) : []
+    const climbed = climbs.find((c) => c.id === exit.over!.id)
+    if (climbed) issues.push(climbed)
+    else {
+      const between = exit.over ? [] : wallsNear(q, exit).slice(0, 2).map((b) => b.name)
+      issues.push({ id: player.id, name: player.name, at: at(pose), problem: { kind: 'escapes', edge: exit.edge, over: exit.over, clears: mover.clears, between } })
+    }
+  } else if (walk.state === 'closed') {
+    issues.push(...climbableIssues(doc, world, disabled, player.id, walk, q, mover, radius, owner, bodyOf, boxes, poses))
+  }
+  return issues
+}
+
+/**
+ * Walls that hold the player in (the walk stopped at them and never stood past them) that a
+ * crate or prop next to them lets it climb: from the prop's top the jump gets onto the wall (its
+ * top is within the jump and step), and the prop is near enough for a running jump.
+ */
+function climbableIssues(
+  doc: SceneDoc,
+  world: SceneWorld,
+  disabled: (e: SceneEntity) => boolean,
+  playerId: string,
+  walk: WayWalk,
+  q: WayQueries,
+  mover: ReturnType<typeof wayMover>,
+  radius: number,
+  owner: (id: string) => { id: string; name: string },
+  bodyOf: (collider: RAPIER.Collider) => WayBody | null,
+  boxes: Map<string, Box3>,
+  poses: Map<string, Pose>,
+): PlacementIssue[] {
+  // The walls that hold it in: whatever they are (a wall, a fence, a rock, a building, an invisible
+  // collider), past them is the void: nothing below, or a drop of more than FALL_DROP. Past them on
+  // ground (a next area, a level exit, a yard) climbing may be the way on: not told.
+  const walls = new Map<string, WayBody>()
+  const checked = new Set<string>()
+  for (const h of walk.holds) {
+    if (checked.has(h.body.id) || h.body.terrain || checked.size > 200) continue
+    const box = boxes.get(h.body.id)
+    // A wall the jump clears from the ground is a way out of its own (the "can leave" line).
+    if (!box || box.isEmpty() || box.max.y - h.g <= mover.clears) continue
+    const top = box.max.y + 1
+    // Along the way it was stopped, over the wall until past it (at most a few meters thick).
+    let past: { y: number | null } | null = null
+    let over = false
+    for (let d = 0.25; d <= 8; d += 0.25) {
+      const g = q.ground(h.x + h.dx * d, h.z + h.dz * d, top)
+      const wall = g.y !== null && (Number.isNaN(g.y) || g.body?.id === h.body.id)
+      if (wall) over = true
+      else if (over) {
+        past = g
+        break
       }
     }
-    return 'closed'
+    if (!past) continue
+    checked.add(h.body.id)
+    if (past.y === null || past.y < h.g - FALL_DROP) walls.set(h.body.id, h.body)
   }
-  for (const size of WALK_SIZES) {
-    const walking = walk(size, false)
-    if (walking === 'too big') continue
-    const result = walking === 'closed' ? walk(size, true) : walking
-    if (typeof result === 'object') issues.push({ id: player.id, name: player.name, at: at(pose), problem: { kind: 'escapes', edge: result.edge, over: result.over, clears } })
-    // Walked everywhere it can (or jumped everywhere) without finding an edge: the play area is closed.
-    if (result !== 'too big') break
+  if (!walls.size) return []
+
+  // Things to stand on: solid objects that are not walls holding it in, ground, or characters.
+  const props = new Map<string, { id: string; name: string; box: Box3 }>()
+  for (const e of doc.entities) {
+    const c = e.components
+    if (e.id === playerId || disabled(e) || !c.collider || c.collider.trigger || c.terrain || c.tilemap) continue
+    if (Object.keys(behaviorsOf(e)).some((b) => GROUND_WALKERS.has(b))) continue
+    const entity = world.getEntity(e.id)
+    const raw = entity?.body?.collider?.raw
+    if (!entity || entity.destroyed || !entity.active || !raw) continue
+    const who = owner(e.id)
+    if (walls.has(who.id)) continue
+    // Static ones as the walk knows them; one that can be pushed is stood on too.
+    const dynamic = entity.body!.kind === 'dynamic'
+    if (!dynamic) bodyOf(raw)
+    const box = dynamic ? ownBox(entity) : boxes.get(who.id)
+    // A top to stand on: as wide as the player (not a post or a lamp).
+    if (!box || box.isEmpty() || box.max.y - box.min.y < 0.2 || Math.min(box.max.x - box.min.x, box.max.z - box.min.z) < radius * 1.5) continue
+    const known = props.get(who.id)
+    if (known) known.box.union(box)
+    else props.set(who.id, { ...who, box: box.clone() })
+  }
+
+  // How far a running jump carries it while the feet are still high enough to step onto a top `rise` above the takeoff.
+  const lift = mover.clears - mover.step
+  const reach = (rise: number): number => {
+    const h = Math.max(0, rise - mover.step)
+    if (h > lift) return -1
+    const v = Math.sqrt(2 * mover.gravity * lift)
+    const t = (v + Math.sqrt(Math.max(0, v * v - 2 * mover.gravity * h))) / mover.gravity
+    return mover.speed * t + radius
+  }
+
+  // Props it gets onto: from the ground it walks, then from props it got onto (crates stacked as steps).
+  const tops = new Map<string, number>()
+  const near = walk.size * 0.75 + radius
+  for (const p of props.values()) {
+    const top = p.box.max.y
+    for (const c of walk.cells) {
+      const dx = Math.max(0, p.box.min.x - c.x, c.x - p.box.max.x)
+      const dz = Math.max(0, p.box.min.z - c.z, c.z - p.box.max.z)
+      if (Math.hypot(dx, dz) <= near && top - c.g <= mover.clears && top > c.g - 0.05) {
+        tops.set(p.id, top)
+        break
+      }
+    }
+  }
+  for (let pass = 0; pass < 4; pass++) {
+    let more = false
+    for (const p of props.values()) {
+      if (tops.has(p.id)) continue
+      for (const r of props.values()) {
+        const from = tops.get(r.id)
+        if (from === undefined) continue
+        const rise = p.box.max.y - from
+        if (rise <= mover.clears && gapXZ(r.box, p.box) <= Math.max(0, reach(rise))) {
+          tops.set(p.id, p.box.max.y)
+          more = true
+          break
+        }
+      }
+    }
+    if (!more) break
+  }
+
+  /**
+   * How far the wall is from the prop's edge, along the way a running jump from its top would go: a
+   * body-wide ball from the middle of its top out to the jump's reach meets the wall's own collider
+   * (any shape) first. Null: out of reach, or something else is in the way.
+   */
+  const gapTo = (p: { box: Box3 }, top: number, wall: WayBody, rise: number): number | null => {
+    const far = reach(rise)
+    if (far < 0) return null
+    const cx = (p.box.min.x + p.box.max.x) / 2
+    const cz = (p.box.min.z + p.box.max.z) / 2
+    const hx = (p.box.max.x - p.box.min.x) / 2
+    const hz = (p.box.max.z - p.box.min.z) / 2
+    const y = top + Math.max(radius + 0.05, Math.min(0.5, rise / 2))
+    let best: number | null = null
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2
+      const dx = Math.cos(a)
+      const dz = Math.sin(a)
+      // From the middle to the edge of its top this way.
+      const edge = Math.min(Math.abs(dx) > 1e-6 ? hx / Math.abs(dx) : Infinity, Math.abs(dz) > 1e-6 ? hz / Math.abs(dz) : Infinity)
+      const hit = q.blocked(cx, y, cz, dx, dz, edge + far)
+      if (!hit || hit.body.id !== wall.id) continue
+      const gap = Math.max(0, hit.distance - edge + radius)
+      if (best === null || gap < best) best = gap
+    }
+    return best
+  }
+
+  const issues: PlacementIssue[] = []
+  for (const wall of walls.values()) {
+    if (issues.length >= MAX_CLIMBABLE) break
+    const wallBox = boxes.get(wall.id)!
+    let best: { prop: { id: string; name: string }; over: number; gap: number; top: number } | null = null
+    for (const p of props.values()) {
+      const top = tops.get(p.id)
+      if (top === undefined || top >= wallBox.max.y) continue
+      const rise = wallBox.max.y - top
+      if (rise > mover.clears) continue
+      const gap = gapTo(p, top, wall, rise)
+      if (gap === null) continue
+      const over = mover.clears - rise
+      if (!best || over > best.over) best = { prop: p, over, gap, top }
+    }
+    if (!best) continue
+    const pose = poses.get(wall.id)
+    const center = wallBox.getCenter(new Vector3())
+    issues.push({
+      id: wall.id,
+      name: wall.name,
+      at: pose ? [pose.position.x, pose.position.y, pose.position.z] : [center.x, center.y, center.z],
+      problem: {
+        kind: 'climbable',
+        from: { id: best.prop.id, name: best.prop.name },
+        top: best.top,
+        gap: best.gap,
+        wallTop: wallBox.max.y,
+        reaches: best.top + mover.clears,
+        // Far enough that a running jump from it no longer gets onto the wall.
+        away: reach(wallBox.max.y - best.top) + 0.1,
+      },
+    })
   }
   return issues
 }

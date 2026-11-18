@@ -31,6 +31,8 @@ export default defineBehavior({
     stepLength: { type: 'number', default: 0.8, min: 0.2, max: 3, step: 0.05, unit: 'm', label: 'Step length', description: 'Distance per step, for the bob (the walk animation’s own steps are used when there is one).', group: 'More' },
     acceleration: { type: 'number', default: 50, min: 1, max: 200, step: 1, unit: 'm/s²', label: 'Acceleration', group: 'More' },
     gravity: { type: 'number', default: 22, min: 1, max: 80, step: 0.5, unit: 'm/s²', label: 'Gravity', group: 'More' },
+    slipAround: { type: 'number', default: 0.9, min: 0, max: 2, step: 0.05, unit: 'm', zero: 'Never', label: 'Slip round obstacles', description: 'Running nearly head-on into something a sidestep this wide clears (a post, a crate, a door frame), it slips round it instead of stopping dead. Walls and corners still stop it. 0: never.', group: 'More' },
+    standOnCharacters: { type: 'boolean', default: false, label: 'Stand on characters', description: 'Lets it stand and jump on other characters’ heads. Off, it slides off them (enemies pressed against a wall can’t be climbed like a ladder).', group: 'More' },
     fallRespawn: { type: 'number', default: 8, min: 0, max: 500, step: 0.5, unit: 'm', zero: 'Never', label: 'Respawn after a fall of', description: 'Falling this far off the world (off an edge, with no ground below) brings it back at the last checkpoint, or where it started. 0: never.', group: 'More' },
     hideHead: { type: 'boolean', default: true, label: 'Hide own head', description: 'Hides the model’s head so it does not block the view.', group: 'More' },
     attackAction: { type: 'action', kind: 'button', default: 'primary', label: 'Attack with', group: 'More' },
@@ -44,7 +46,7 @@ export default defineBehavior({
       return {}
     }
     const DEG = THREE.MathUtils.DEG2RAD
-    const character = game.physics.addCharacter(entity, { stepHeight: 0.35, maxSlope: 50 * DEG })
+    const character = game.physics.addCharacter(entity, { stepHeight: 0.35, maxSlope: 50 * DEG, slipAround: params.slipAround, standOnCharacters: params.standOnCharacters })
     const velocity = new THREE.Vector3()
     const wanted = new THREE.Vector3()
     const forward = new THREE.Vector3()
@@ -128,6 +130,8 @@ export default defineBehavior({
           playerFell(game, entity)
           return respawn()
         }
+        // Fell through the ground (a glitch): put back on top, without its fall speed.
+        if (fall.takeRescued()) velocity.set(0, 0, 0)
         if (!character.grounded) airborne += dt
         else {
           if (airborne > 0.28 && sounds()) {

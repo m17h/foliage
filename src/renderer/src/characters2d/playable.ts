@@ -11,6 +11,7 @@
  */
 import { BodyComponentSchema, CameraComponentSchema, ColliderComponentSchema, SpriteComponentSchema } from '@shared/scene'
 import type { Entity, SceneDoc } from '@shared/scene'
+import { newBehaviorSettings } from '@shared/gameplay/kit-defaults'
 import { addEntity, createEntity } from '@shared/scene-ops'
 import { withGameRules } from '@shared/gameplay/game-rules'
 import { builtinCharacterCollider } from '@shared/character2d/collider'
@@ -124,7 +125,7 @@ export function addPlayableCharacter2D(doc: SceneDoc, options: Playable2DOptions
     collider: ColliderComponentSchema.parse((({ from: _from, ...c }) => c)(builtinCharacterCollider(art))),
     tags: ['player'],
     // Ready to fight (gameplay kit): top-down swings a sword and rolls by default; a platformer dashes; both have three hearts.
-    behaviors: { [KIND_2D_BEHAVIOR[kind]]: kind === 'platformer' ? { dashSpeed: 14 } : {}, Health: { max: 3 } },
+    behaviors: { [KIND_2D_BEHAVIOR[kind]]: newBehaviorSettings(KIND_2D_BEHAVIOR[kind], kind === 'platformer' ? { dashSpeed: 14 } : {}), Health: { max: 3 } },
   })
   next = addEntity(next, player)
   // Seen from above, things lower on screen draw in front.

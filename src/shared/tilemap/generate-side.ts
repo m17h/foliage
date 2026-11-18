@@ -17,7 +17,7 @@
 import type { Place, TilemapDoc } from './format'
 import type { TilemapData } from './data'
 import { fbm2, noise2 } from './ops'
-import { analyzeReach, isFlatGround, isStandCell, sideGridOf, STANDING_PLACES, type ReachResult, type SideGrid } from './reach'
+import { analyzeReach, findTapPits, isFlatGround, isStandCell, sideGridOf, STANDING_PLACES, type ReachResult, type SideGrid } from './reach'
 
 /** The side-view generator's knobs. */
 export interface SideKnobs {
@@ -134,7 +134,14 @@ function walkSurface(g: SidePainter, k: SideKnobs, o: { min: number; max: number
       const w = 3 + (g.r() < 0.3 + rough * 0.4 ? 1 : 0)
       put(2, h)
       pits.push({ x, w })
-      put(w, o.pit === 'pool' ? h + 2 : g.H - 2, h)
+      if (o.pit === 'pool') {
+        // Stepped sides (one row in, two in the middle): a short hop gets out of it from standing,
+        // so falling in is a splash, not a trap (findTapPits).
+        for (let i = 0; i < w; i++) {
+          noSlope[x] = 1
+          put(1, i === 0 || i === w - 1 ? h + 1 : h + 2, h)
+        }
+      } else put(w, g.H - 2, h)
       put(3, h)
       continue
     }
@@ -142,18 +149,27 @@ function walkSurface(g: SidePainter, k: SideKnobs, o: { min: number; max: number
       const dir = want < h ? -1 : 1
       const diff = Math.abs(want - h)
       const kind = g.r()
+      // Sheer one-row steps (a hop up, a bump down) read as stop-start bumps, worst walking back: on
+      // gentle and default maps most become ramps; rough maps keep them.
+      const sheerStep = () => g.r() < rough * rough
       if (kind < 0.95 - rough * 0.45) {
         // A ramp: one row per column (drawn as slopes).
         const n = Math.min(diff, 1 + Math.floor(g.r() * 3), room - 2)
         for (let i = 0; i < n; i++) put(1, (h += dir))
-      } else if (dir > 0 && kind < 0.9) {
-        // A drop: one to three rows down.
-        const n = Math.min(diff, 1 + Math.floor(g.r() * (2 + rough * 1.5)))
-        if (n === 1) noSlope[x] = 1
-        put(1, (h += n))
+      } else if (dir > 0 && kind >= 0.9) {
+        // A ramp after all (going down, a ledge up would only make another cliff to drop off).
+        put(1, (h += 1))
+      } else if (dir > 0) {
+        // A drop: a cliff of one row (two on default maps, three on rough ones), or a ramp.
+        const n = Math.min(diff, 1 + Math.floor(g.r() * (1 + rough * 2)))
+        if (n === 1 && !sheerStep()) put(1, (h += 1))
+        else {
+          if (n === 1) noSlope[x] = 1
+          put(1, (h += n))
+        }
       } else if (kind < 0.97 - rough * 0.2) {
-        // A small hop up (one row, no ramp).
-        noSlope[x - 1] = 1
+        // A small hop up (one row, no ramp), or a ramp.
+        if (sheerStep()) noSlope[x - 1] = 1
         put(1, (h -= 1))
       } else {
         // A ledge to jump: two rows up, three on rough maps.
@@ -544,6 +560,8 @@ export interface SideFinishReport {
   moved: string[]
   /** Places dropped (nowhere reachable nearby). */
   dropped: string[]
+  /** Steps of ground added in pits a short hop could not leave (cells). */
+  steps: [number, number][]
 }
 
 /**
@@ -551,8 +569,9 @@ export interface SideFinishReport {
  * plants on flat ground, places on the ground and reachable from the start.
  */
 export function finishSide(g: SidePainter, k: SideKnobs, wall: string, plants?: { treeEvery: number; bushEvery: number }): SideFinishReport {
-  const report: SideFinishReport = { moved: [], dropped: [] }
+  const report: SideFinishReport = { moved: [], dropped: [], steps: [] }
   if (k.edges) edgeWalls(g, wall)
+  stepPits(g, wall, report.steps)
   const gr = sideGridOf(g.doc, g.data)
   settleDecor(g, gr)
   if (plants) replant(g, gr, plants.treeEvery, plants.bushEvery)
@@ -638,6 +657,48 @@ export function finishSide(g: SidePainter, k: SideKnobs, wall: string, plants?: 
   const start = g.places.find((p) => p.kind === 'player-start')
   if (start) settle(analyzeReach(gr, [start.x, start.y]), 16)
   return report
+}
+
+/**
+ * No pit the hero falls into needs a held jump to leave (a player who taps jump would be stuck):
+ * each pit a short hop can't leave (findTapPits) gets a step of ground against its wall, the side
+ * toward the exit first, until a hop gets out. Hills pools are stepped already; this catches the
+ * rest (a drop and a ledge close together, a hand-made start).
+ */
+function stepPits(g: SidePainter, wall: string, steps: [number, number][]): void {
+  const start = g.places.find((p) => p.kind === 'player-start')
+  if (!start) return
+  const exit = g.places.find((p) => p.kind === 'exit')
+  for (let round = 0; round < 8; round++) {
+    const gr = sideGridOf(g.doc, g.data)
+    const pits = findTapPits(gr, [start.x, start.y], exit ? [exit.x, exit.y] : null)
+    if (!pits.length) return
+    const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < gr.width && y < gr.height && gr.solid[y * gr.width + x] === 1
+    let stepped = false
+    for (const pit of pits) {
+      const row = pit.y1
+      let at: number | null = null
+      const towardExit = !exit || exit.x >= (pit.x0 + pit.x1) / 2 ? [1, -1] : [-1, 1]
+      for (const side of towardExit) {
+        for (let i = 0; i <= pit.x1 - pit.x0 && at === null; i++) {
+          const x = side > 0 ? pit.x1 - i : pit.x0 + i
+          if (isStandCell(gr, x, row) && solid(x + side, row) && solid(x, row + 1)) at = x
+        }
+        if (at !== null) break
+      }
+      if (at === null) continue
+      const floor = g.get('ground', at, row + 1)
+      g.set('ground', at, row, floor && !floor.includes('slope') ? floor : wall)
+      // What stood or grew on that floor goes (it would be inside the step); water and ladders stay.
+      const keep = (id: string) => !id || id === 'side-water' || id === 'lava' || id === 'ladder'
+      if (!keep(g.get('details', at, row))) g.set('details', at, row, null)
+      else if (g.get('details', at, row) !== 'ladder') g.set('details', at, row, null)
+      if (row > 0 && !keep(g.get('details', at, row - 1))) g.set('details', at, row - 1, null)
+      steps.push([at, row])
+      stepped = true
+    }
+    if (!stepped) return
+  }
 }
 
 const rank = (p: Place) => (p.kind === 'player-start' ? 0 : p.kind === 'exit' ? 1 : p.kind === 'chest' ? 2 : 3)

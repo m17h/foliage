@@ -27,6 +27,7 @@ import { isAiEdit } from './ai-edits'
 import { isAiStamp } from './history-stamp'
 import { sceneStore, type SceneState } from './scene'
 import { editorSteps } from './turn-edits'
+import { openedWayLines } from './way-outs'
 
 /** Lines told at most (the last says how many more there were). */
 export const MAX_LINES = 25
@@ -52,6 +53,8 @@ interface Window {
   scenes: Map<string, Map<string, ObjectChanges>>
   /** History steps of other documents already there when the window opened. */
   seen: WeakSet<object>
+  /** When it opened (ms): ways out of the play area the user's edits opened since are told (store/way-outs.ts). */
+  since: number
 }
 
 const windows = new Map<string, Window>()
@@ -159,7 +162,7 @@ function note(window: Window, path: string, changes: readonly Noted[]): void {
 // --- following the scene -----------------------------------------------------
 
 /** Whether the change from `prev` to `next` is the user's (null: not an edit at all, a scene loaded). */
-function userChange(next: SceneState, prev: SceneState): boolean | null {
+export function userChange(next: SceneState, prev: SceneState): boolean | null {
   if (next.doc === prev.doc || !next.doc || !prev.doc || next.path !== prev.path) return null
   // A scene (re)loaded: its history starts over.
   if (next.past !== prev.past && next.past.length === 0 && next.future.length === 0) return null
@@ -332,6 +335,8 @@ function summarize(window: Window): string[] {
   // The open scene first.
   const paths = [...window.scenes.keys()].sort((a, b) => Number(b === scene.path) - Number(a === scene.path))
   const lines = [
+    // A way out of the play area the user's edit opened (the editor told them): first, it is easy to miss.
+    ...openedWayLines(window.since).map(clip),
     ...paths.flatMap((path) => sceneLines(path, window.scenes.get(path)!)),
     ...sliderLines(window.seen),
     ...documentLines(window.seen, scenePaths),
@@ -357,7 +362,7 @@ export function takeHandEdits(threadId: string): HandEditsTaken {
   const old = windows.get(threadId) ?? null
   let lines: string[] = []
   try { if (old) lines = summarize(old) } catch { lines = [] }
-  const fresh: Window = { scenes: new Map(), seen: seenNow() }
+  const fresh: Window = { scenes: new Map(), seen: seenNow(), since: Date.now() }
   windows.set(threadId, fresh)
   return {
     lines,

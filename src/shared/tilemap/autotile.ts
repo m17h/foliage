@@ -49,6 +49,8 @@ export interface Quad {
    * (ground darkens with depth; corners are shared with the neighbours, so it is seamless).
    */
   shade?: [number, number, number, number]
+  /** Side view: a picture of water or lava (drawn again over what is in it, see `liquidFrontOf`). */
+  liquid?: true
 }
 
 /** A terrain as the map uses it: its catalog entry, its pictures, its meaning. */
@@ -380,6 +382,7 @@ export function chunkQuads(doc: TilemapDoc, data: TilemapData, r: MapResolver, l
           const before = out.length
           push(x, y, 1, 1, 0, u.atlas, pic, l)
           if (shade && out.length > before) out[before]!.shade = shade
+          if (liquid && u === t && out.length > before) out[before]!.liquid = true
         }
         if (side) {
           const overlay = (pic: number | undefined) => {

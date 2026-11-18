@@ -149,6 +149,7 @@ export default defineBehavior({
           velocity.set(0, 0, 0)
           fall.reset()
         }
+        if (fall.takeRescued()) velocity.set(0, 0, 0)
         if (anim) {
           flat.set(character.velocity.x, 0, character.velocity.z)
           anim.move(flat)

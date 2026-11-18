@@ -45,9 +45,9 @@ export interface SpawnEffectOptions {
   speed?: number
   /** Recolors the effect around this color. */
   color?: string
-  /** Seconds before it stops emitting (looping effects otherwise play until stopped or destroyed). */
+  /** Seconds before it stops emitting. Without it (and without `loop` or `attach`) a looping effect plays one cycle, like a one-shot. */
   duration?: number
-  /** Override looping. */
+  /** Override looping: `true` keeps a spawned effect going until it is stopped or destroyed. */
   loop?: boolean
   /** Its light (default true). */
   light?: boolean

@@ -268,12 +268,13 @@ engine-wide, verified on many setups, existing projects keep working.
 
 | # | Fix | Size | Done when |
 |---|---|---|---|
-| [ ] Q7 | 3D third-person camera still ends up inside walls, houses and bushes (arenas A, F; villages B, E: 16 s inside a bush with the hero wedged); hero hidden behind a cliff corner ~10 s after turning the camera | M | No review run has the camera inside geometry or the hero hidden for more than 1 s |
-| [ ] Q8 | Tell the player what to do and how. Controls hint at the start and on the title card, from the game's controls and what the hero can do (the arena heroes could attack with a click, but nothing said so). The "defeat" goal shows "★ 0/2" with no words: give it an enemy icon and a label. Lives are hidden automatically when nothing in the level can hurt the player (peaceful village) | M | Reviewers know the goal and the controls in every game; no unexplained counters |
-| [ ] Q9 | A hand edit that opens a way out (the bench moved an arena wall 1.5 m, so the player falls through the corner and loses a life) gets one editor notice, "The player can leave the arena here", with Show me. Claude mentions it and keeps the edit. Lint also flags walls the player can climb from nearby crates | M | The bench's wall move produces the notice; no false notices on demos or generated levels |
-| [ ] Q10 | 2D polish: pickup sparkles that never clear; ↑ also jumps (W/↑ climb on ladders); hero drawn in front of water; coins drawn under the HUD; sheer steps; a pond pit a standing tap-jump can't leave (reach check counts standing jumps out of pools) | S each | Fixed in review runs |
-| [ ] Q11 | 3D village: hero wedged on hedges/house corners; invisible world edge in open land (show the edge: hills, fence or fade); one unexplained life lost near a cliff foot (village B) | M | Investigated, fixed, and not seen in review runs |
-| [ ] Q12 | Benchmark: reviewers are told the 5 scripted "user" hand edits per game (they include a hot-pink recolor and a moved wall) so they're noted separately from build quality. Both arms get the same kind of edits, so the comparison stays fair | S | Review prompt lists the edits |
+| [x] Q7 (done 2026-11-18) | 3D third-person camera still ends up inside walls, houses and bushes (arenas A, F; villages B, E: 16 s inside a bush with the hero wedged); hero hidden behind a cliff corner ~10 s after turning the camera | M | No review run has the camera inside geometry or the hero hidden for more than 1 s |
+| [x] Q8 (done 2026-11-18) | Tell the player what to do and how. Controls hint at the start and on the title card, from the game's controls and what the hero can do (the arena heroes could attack with a click, but nothing said so). The "defeat" goal shows "★ 0/2" with no words: give it an enemy icon and a label. Lives are hidden automatically when nothing in the level can hurt the player (peaceful village) | M | Reviewers know the goal and the controls in every game; no unexplained counters |
+| [x] Q9 (done 2026-11-18) | A hand edit that opens a way out (the bench moved an arena wall 1.5 m, so the player falls through the corner and loses a life) gets one editor notice, "The player can leave the arena here", with Show me. Claude mentions it and keeps the edit. Lint also flags walls the player can climb from nearby crates | M | The bench's wall move produces the notice; no false notices on demos or generated levels |
+| [x] Q10 (done 2026-11-18) | 2D polish: pickup sparkles that never clear; ↑ also jumps (W/↑ climb on ladders); hero drawn in front of water; coins drawn under the HUD; sheer steps; a pond pit a standing tap-jump can't leave (reach check counts standing jumps out of pools) | S each | Fixed in review runs |
+| [x] Q11 (done 2026-11-18) | 3D village: hero wedged on hedges/house corners; invisible world edge in open land (show the edge: hills, fence or fade); one unexplained life lost near a cliff foot (village B) | M | Investigated, fixed, and not seen in review runs |
+| [x] Q12 (done 2026-11-18) | Benchmark: reviewers are told the 5 scripted "user" hand edits per game (they include a hot-pink recolor and a moved wall) so they're noted separately from build quality. Both arms get the same kind of edits, so the comparison stays fair | S | Review prompt lists the edits |
+| [x] Q13 (done 2026-11-18) | Screen banding the owner saw in the 3D games. Find which artifact it is (gradient steps, shadow acne, z-fighting, dither patterns, post-effect stripes), fix the root cause engine-wide, and check 2D too | M | Before/after crops show no banding on many setups (starter, fog, night, interior, water, imported models); the look is otherwise unchanged; the frame-time cost is measured |
 
 ---
 
@@ -649,3 +650,124 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
     - the bench's own wall move opening a corner gap;
     - 2D polish.
   - Added as section 4d (Q7–Q12). Reviews in `docs/reviews/2026-11-18/quality-r2/`.
+- 2026-11-18: Section 4d started with three Opus agents: Q7 (camera), Q8 (goal and controls
+  hints, lives only when they matter, coins under the HUD), Q10 (2D polish). Q9 and Q11 come next.
+- 2026-11-18: Q12 done (by the lead).
+  - New `scripts/bench-review-set.mjs` builds the blind review folder from the benchmark
+    reports. Each game gets a HAND-EDITS.md listing the 5 scripted "user" edits in arm-neutral
+    words (`describeHandEditsForReview`), and reviewers note those separately.
+  - **Found a benchmark bug that hurt plain:** the code hand-edit planner rounded small numbers
+    to 2 decimals. It set plain village-1's MOUSE_SENSITIVITY from 0.0035 to 0, which is why
+    round 2 reviewers found its mouse camera dead (scored 5.0; 7.5 in round 1).
+  - Small values now keep 3 significant digits, in both the scene and the code planners. Tests
+    added.
+  - Round 2's plain average (4.9) is therefore a little low; the Foliage lead stands either way.
+- 2026-11-18: Q8 done.
+  - **Attacks were never broken.** Clicking beats the arena's enemies in 11 s. Nothing told
+    the player they could attack.
+  - **New `gameplay/help.ts`** works out what the hero can do, whether it can beat the
+    enemies, whether anything can hurt it, whether it can fall out, and the controls hint
+    (follows keyboard or gamepad).
+  - **GameRules:**
+    - Automatic picks "defeat" only when the player can actually defeat the enemies,
+      otherwise "survive".
+    - The goal counter has a label and icon ("⚔ Defeated 0 / 2").
+    - New `useLives` setting: Automatic shows lives only when something can cost one, so
+      peaceful villages play endless.
+    - A how-to-play panel shows the goal and controls for 8 s at the first start, or on the
+      title card when it's on. `help`, `helpFor` and `helpText` are editable.
+  - **HUD** fades to 45% when the player, a pickup or an enemy is under it.
+  - **Existing projects with GameRules get all of this.** A project that draws its own
+    controls line shows both for 8 s.
+  - **Known gap:** the 3D fall probe misses small corner gaps (handed to Q9).
+- 2026-11-18: Q9 started (Opus): an editor notice when a hand edit opens a way out, Claude
+  told about it, a climbable-wall lint, and a corner-gap probe fix.
+- 2026-11-18: Q10 done.
+  - **Lingering sparkles:** a looping effect spawned once with no duration (Pickup, Checkpoint,
+    Teleport) now plays one cycle. Lingering effects after 10 s went from 17 of 26 to 0. Use
+    `loop: true`, a duration, or attach the effect to keep it.
+  - **↑ jumps too:** new PlatformerCharacter setting `upJumps`, on for new heroes. Ladders,
+    doors and teleports still take ↑. `controls.json` is unchanged. The controls hint says
+    "Space / W" (lead).
+  - **Water:** side-view water and lava draw at 50% in front of characters. "Water tint" in the
+    Tilemap inspector, 0 = the old look.
+  - **Sheer steps per 100 m:** 2.36 → 1.70 overall, and 0 at `rough` 0.
+  - **Pits a standing tap can't leave:** the reach check models taps, and pools are stepped. Pits
+    went from 33 per 100 hills maps to 0 (280 maps checked). There's a new lint line for pits
+    in saved maps.
+  - **Existing projects:** saved maps are unchanged. Regenerating with the same seed gives a new
+    layout, and side water now has a tint.
+  - **Limits:** valleys wider than 8 m aren't checked; the AI guide doesn't mention
+    `liquidFront` yet.
+- 2026-11-18: Q11 started (Opus): 3D motor snags, readable world edges, and the unexplained
+  life lost in village B.
+- 2026-11-18: Q7 done. The camera audit replays the reviewers' scripts headlessly on the 6
+  Foliage 3D games plus 5 hand-made scenes (62,328 frames).
+  - Camera inside a collider: 4,895 frames → 0. Inside a drawn mesh: 4,537 → 1.
+  - Hero hidden: 15,001 frames → 570. Longest stretch: arena A 34.9 s → 0.82 s, village E
+    11.7 s → 0.17 s.
+  - Open-field framing and jitter are unchanged.
+  - **Causes:**
+    - the camera's pivot was already inside the wall when the hero leaned on it;
+    - rays started inside a tree crown with no collider;
+    - "behind the hero" pointed into a cliff after a turn;
+    - enemy colliders pushed the camera into the hero.
+  - **Fixes:**
+    - the camera is now swept from inside the hero's collider;
+    - the lens shrinks to fit the room it has;
+    - when close, the camera ducks or swings round beside the hero;
+    - small drawn-only things (bushes, crowns, props) and other characters fade instead of
+      pulling the camera in. New settings: `fadeBlockers` and `fadedOpacity`.
+  - **Existing projects:** all get the new behavior. Pull-back after a pull-in waits 0.3 s.
+  - **Limits:**
+    - trunks in forests make the view dip in and out;
+    - trees scattered on terrain still use the old crown logic;
+    - not yet checked in rebuilt web exports.
+  - Opt-in audit: `CAMERA_AUDIT=1` runs `third-person-camera.audit.test.ts`.
+- 2026-11-18: Found by the Q7 and Q9 agents and routed to Q11: the built-in hero's
+  auto-capsule sits about 0.31 m off its body axis, toward its facing. Turning swings it
+  into walls. This causes the corner-gap leaks (gaps of 0.3–0.5 m) and the model clipping
+  into walls. Jumping against a wall can also re-jump in mid-air: max height 2.56 m against
+  a 1.25 m jump, which is how players climbed the 3 m arena walls.
+- 2026-11-18: Q9 done. Way-out notice and climbable-wall lint.
+  - **Shared walk** (`runtime/way-out.ts`), used by the lint and by the editor in a worker. It checks:
+    - a probe the size of the player's real, centered collider;
+    - beside-the-cell retries, so 0.5 m openings are found anywhere on the grid;
+    - a terrain-underside fix (false edges on 512 m terrains are gone).
+  - **When the notice fires:** only when the user's own edit turns a closed area open. Not for open levels, Claude's edits, undo or file changes. It is never applied automatically. Claude is told to mention it and offer to close it.
+  - **Climbable-wall line:** only for boundary walls with the void beyond. Climbing onto real ground beyond is allowed.
+  - **Sweep:** every solid object moved 1.5 m across 10 setups (199 edits). 6 notices, all true; 0 on villages, the open starter and 20 terrains.
+  - **Finding:** the arenas' real openings were 1.0/0.5/0.5 m, not 1.5 m. With the centered capsule, only arena 1 is a true way out.
+  - **Jump reach** is now jump + step (1.55 m), measured. Re-measure reach after Q11's wall re-jump fix.
+  - **Limits:** 3D only, terrain cliffs aren't checked as climbable, and a wall with a low section counts as its highest point.
+- 2026-11-18: The owner reported bad banding on screen in the 3D games, maybe in 2D too. Added Q13 and started an Opus agent to reproduce it, identify it and fix it engine-wide.
+- 2026-11-18: Q11 done. The shared 3D character motor and collider fitting are fixed for every 3D character: heroes, first-person, enemies, companions and wanderers.
+  - **Colliders and terrain:**
+    - Auto capsules now stand on the character's own axis.
+    - Static prop auto boxes now fit the parts near the ground, not eaves or crowns.
+    - A character that falls through a terrain is put back on top with no life lost.
+    - New `rim` terrain op, a visible edge for terrains. The guide now says to end worlds at something visible.
+  - **Motor fixes:**
+    - Step-up needs room on top and only works from the ground.
+    - Grounded only on surfaces up to the max slope.
+    - No riding up other characters.
+    - Turning swings are collision-checked.
+    - Moves follow slope/wall creases instead of jamming.
+    - Heroes slip round small obstacles (`slipAround`).
+  - **New settings:** `stepMinWidth`, `standOnCharacters`, `slipAround`.
+  - **Sweep (852 runs):** stall frames 280 → 3, dead-stop frames 243 → 8. Arena wall climb: feet 4.27 m → 1.38 m max. Jump-spamming 60–80° slopes: 21 m → 1.7 m. Walls on hills jamming: 21/192 → 0.
+  - **Jump reach after the fix:** 1.45 m (1.50 m sprinting), so Q9's 1.55 m rule stays a safe upper bound.
+  - **Tested outside the benchmark:** first-person, a 12-step tower, a tight interior, generated hills, mountains and valleys, and 63°/76° cliffs.
+  - `npm run verify` passes: 2,303 tests.
+  - The lint's "can leave" wording now steers toward visible edges (walls, fence, rocks, rim, cliff, water), not invisible walls.
+- 2026-11-18: Q13 done. The banding was the ambient-occlusion pass ("Contact shadows").
+  - **Cause:** at half resolution, nearest depth reads landed exactly on texel borders. Some rows reused a neighbour's depth, read as a false slope and drew dark lines at fixed screen rows across ground, plus vertical stripes on walls. It also darkened open ground by 1–2.6%.
+  - **Fix (`render/world/post.ts`):**
+    - texel-exact depth reads;
+    - a 4×4 rotation of the samples;
+    - a blur that follows the surface's slope.
+  - **Result:** open ground now matches AO-off, and contact shadows are kept. Cost is about 0 ms.
+  - **Checked on 11 setups:** starter, editor Play, fog, night, noon, water, dark interior, first-person, glTF models, ring-runner, template.
+  - **Ruled out:** gradient banding, shadow acne, z-fighting and the fade dithers. 2D doesn't use the pass.
+  - Evidence is in `.shots/q13-*`.
+  - **Leftover:** half-resolution smoke edges in `effects/material.ts` have a similar rounding issue, estimated as minor.

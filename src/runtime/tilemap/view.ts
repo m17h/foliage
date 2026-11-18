@@ -35,7 +35,7 @@ import {
   type Camera,
   type Material,
 } from 'three'
-import { CHUNK, type TilemapDoc } from '@shared/tilemap/format'
+import { CHUNK, liquidFrontOf, type TilemapDoc } from '@shared/tilemap/format'
 import { chunkKey, chunkOf, type ChunkKey, type TilemapData } from '@shared/tilemap/data'
 import { builtinAtlasReady, type TileAtlas } from '@shared/tilemap/art/atlas'
 import { chunkQuads, frameOf, MapResolver, variationColor, type Quad } from '@shared/tilemap/autotile'
@@ -298,6 +298,26 @@ export class TilemapView {
         const atlas = this.atlases[ai]
         if (!atlas) continue
         entry.meshes.push(this.makeMesh(atlas, list, slot, li, layer.opacity, layer.slot === 'above' ? 'above' : 'below'))
+      }
+      // Side view: water and lava again over what is in them, see-through (a hero wading in a pond
+      // is under its surface, not pasted on it). Behind, they stay whole, so the pond looks the same.
+      const front = liquidFrontOf(doc) * layer.opacity
+      if (front > 0.004 && layer.slot !== 'above') {
+        const liquids = new Map<number, Quad[]>()
+        for (const q of quads) {
+          if (!q.liquid) continue
+          let g = liquids.get(q.atlas)
+          if (!g) liquids.set(q.atlas, (g = []))
+          g.push(q)
+        }
+        for (const [ai, list] of liquids) {
+          const atlas = this.atlases[ai]
+          if (!atlas) continue
+          const m = this.makeMesh(atlas, list, 1, li, front, 'above')
+          m.mesh.name = `tiles ${li} liquid front`
+          m.mesh.userData.liquidFront = true
+          entry.meshes.push(m)
+        }
       }
     })
     this.built.set(key, entries)

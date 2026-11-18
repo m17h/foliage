@@ -46,11 +46,14 @@ Standing clip in the editor:
   checkpoint or its start (\`fallRespawn\` m, 0 never).
   \`entity.get(ThirdPersonCharacter)\`: \`velocity\`, \`setInputEnabled(b)\`, \`respawn()\`.
 - \`ThirdPersonCamera\` (on the camera): follows the player (or \`target\`),
-  \`look\` orbits, wheel zooms, keeps clear of walls and of drawn things with
-  no collision (roofs, trees, props; tag "camera-ignore" to skip one), steers
-  around terrain tree crowns, rises over the shoulder near a wall, fades the
-  hero when it comes very close (\`model.opacity\`), starts where the view is
-  clear; tilts between \`minPitch\` -10° and \`maxPitch\` 60° by default.
+  \`look\` orbits, wheel zooms, never looks from inside a wall (swept from inside
+  the hero), fades leaves, bushes, props with no collision (or on a thin trunk)
+  and other characters while they are in the way (\`fadeBlockers\`, faded to
+  \`fadedOpacity\`; tag "camera-ignore" to skip one), steers around terrain tree
+  crowns, rises over the shoulder near a wall or swings round beside the hero
+  when that is not enough, fades the hero when it comes very close
+  (\`model.opacity\`), starts where the view is clear; tilts between \`minPitch\`
+  -10° and \`maxPitch\` 60° by default.
 - \`FirstPersonCharacter\`: look, walk, sprint, jump, attack; head bob in step;
   the camera rides at eye height; hides the model's head.
 - \`Wanderer\`: wanders around its start; \`mode\` "chase" also chases and

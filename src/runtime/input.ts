@@ -285,6 +285,17 @@ export class InputState implements Input, InputSource {
     return actionHint(action, target, { layout, platform: this.platform })
   }
 
+  keysOf(name: string): { up: string[]; down: string[]; left: string[]; right: string[] } {
+    const out = { up: [] as string[], down: [] as string[], left: [] as string[], right: [] as string[] }
+    const action = this.controls.doc.actions.find((a) => a.id === name)
+    if (action?.kind !== 'direction') return out
+    for (const b of action.bindings) {
+      if (b.type !== 'keys') continue
+      for (const way of ['up', 'down', 'left', 'right'] as const) if (!out[way].includes(b[way])) out[way].push(b[way])
+    }
+    return out
+  }
+
   get move(): Vector2 {
     return this.direction('move')
   }

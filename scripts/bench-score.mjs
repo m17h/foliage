@@ -156,7 +156,8 @@ export function planSceneHandEdits(doc) {
   const tuned = entities.filter((e) => withNumber(e)).sort((a, b) => rank(a) - rank(b))[0]
   if (tuned) {
     const { name, key, v } = withNumber(tuned)
-    const next = v === 0 ? 1.25 : Number.isInteger(v) && Math.abs(v) >= 2 ? Math.max(v + 1, Math.round(v * 1.37)) : r3(v * 1.37)
+    // Small values keep three significant digits (never rounded to 0, which would switch the thing off).
+    const next = v === 0 ? 1.25 : Number.isInteger(v) && Math.abs(v) >= 2 ? Math.max(v + 1, Math.round(v * 1.37)) : Math.abs(v) >= 1 ? r3(v * 1.37) : Number((v * 1.37).toPrecision(3))
     add('param', `Set "${label(tuned)}" ${name}.${key} to ${next}`, tuned, ['components', 'behaviors', name, key], v, next)
   } else {
     const turned = take(pool) || take(entities.filter((e) => !isPlayer(e) && !isWorld(e)))
@@ -334,8 +335,10 @@ function survivalTotals(details) {
 
 const NUM = '-?\\d+(?:\\.\\d+)?'
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const fmt = (n) => String(Math.round(n * 100) / 100)
-const nextNumber = (v) => (v === 0 ? 1.25 : Number.isInteger(v) && Math.abs(v) >= 2 ? Math.max(v + 1, Math.round(v * 1.37)) : Math.round(v * 1.37 * 100) / 100)
+/** Three significant digits, so small tunables (a mouse sensitivity of 0.0035) never round to 0. */
+const sig3 = (n) => (n === 0 || !Number.isFinite(n) ? n : Number(n.toPrecision(3)))
+const fmt = (n) => String(Math.abs(n) >= 1 ? Math.round(n * 100) / 100 : sig3(n))
+const nextNumber = (v) => (v === 0 ? 1.25 : Number.isInteger(v) && Math.abs(v) >= 2 ? Math.max(v + 1, Math.round(v * 1.37)) : Math.abs(v) >= 1 ? Math.round(v * 1.37 * 100) / 100 : sig3(v * 1.37))
 const lineOf = (text, index) => text.slice(0, index).split('\n').length
 
 /** Numbers a person would tune, found in the code: named constants and properties, positions, colors. */
@@ -790,4 +793,34 @@ export function renderReport({ when, model, runs, comparison, criteria, notes = 
     ...(notes.length ? ['## Notes', '', ...notes.map((n) => `- ${n}`), ''] : []),
   ]
   return lines.join('\n')
+}
+
+/** "WALL_THICKNESS", "Wall North", "KEY_TURN_SPEED" -> "wall thickness", "wall north", "key turn speed". */
+const plainWords = (name) => String(name).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-.]+/g, ' ').trim().toLowerCase()
+
+/**
+ * The scripted "user" hand edits of one run, in words a blind reviewer can read without learning
+ * which tool made the game (no file paths, code syntax or arm-specific wording). Reviewers note these
+ * separately: they are the simulated person's changes, not the build's quality.
+ */
+export function describeHandEditsForReview(list) {
+  const lines = []
+  for (const e of Array.isArray(list) ? list : []) {
+    if (!e || e.applied === false) continue
+    const label = String(e.label || '')
+    const quoted = label.match(/"([^"]+)"/)?.[1]
+    // A named constant ("Change RUN_SPEED 280 -> 384"); a bare axis ("Move x 0 -> 40") is not a name.
+    const constant = label.match(/\b(?:Change|Resize|Move)\s+([A-Za-z_]\w+)\s+-?\d/)?.[1]
+    const name = quoted || constant
+    const what = name ? `"${plainWords(name)}"` : 'one object'
+    // The new color is the last one in the label ("Color 0x5a6b3a -> 0xe0457b").
+    const hex = [...label.matchAll(/(?:#|0x)([0-9a-f]{6})\b/gi)].pop()
+    if (e.kind === 'move') lines.push(`Moved ${what} a short way to the right.`)
+    else if (e.kind === 'resize') lines.push(`Made ${what} bigger (about 1.4 to 1.5 times).`)
+    else if (e.kind === 'recolor') lines.push(`Recolored ${name ? what : 'one thing'}${hex ? ` to #${hex[1].toLowerCase()}` : ''}.`)
+    else if (e.kind === 'rotate') lines.push(`Turned ${what} by 37 degrees.`)
+    else if (e.kind === 'environment') lines.push('Raised the ambient light a little.')
+    else lines.push(`Changed a setting${name ? ` (${plainWords(name)})` : ''} by about a third.`)
+  }
+  return lines
 }

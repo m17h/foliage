@@ -56,7 +56,7 @@ export function terrainTools(invoke: EngineInvoker) {
     ),
     compactTool(
       'terrain_edit',
-      'Change a terrain in one undoable step (a locked terrain refuses), ops in order: raise, flatten, smooth, noise, erode (regions: circle, rect, polygon, path); feature (mountain, hill, crater, plateau, valley, ridge, riverbed, lake at a point or along a path); paint a layer; paintRules (slope/height/water rules); scatter or scatterRules (trees, rocks, grass); clear; water; setLayer; setScatterType. World meters. Fields: engine_reference("terrain"). view returns a map after.',
+      'Change a terrain in one undoable step (a locked terrain refuses), ops in order: raise, flatten, smooth, noise, erode (regions: circle, rect, polygon, path); rim (the land rises along the edges, so the world ends at hills or a cliff, not an invisible wall); feature (mountain, hill, crater, plateau, valley, ridge, riverbed, lake at a point or along a path); paint a layer; paintRules (slope/height/water rules); scatter or scatterRules (trees, rocks, grass); clear; water; setLayer; setScatterType. World meters. Fields: engine_reference("terrain"). view returns a map after.',
       s['terrain.edit'].shape,
       { loose: { ops: 'Ops {op, ...}' }, topic: 'terrain' },
       (p) => call(async () => {

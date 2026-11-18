@@ -182,7 +182,8 @@ describe('the third-person camera keeps clear of what is in the way', () => {
   })
 
   it('right against a wall, the hero fades instead of filling the view, and comes back when there is room', async () => {
-    t = await createTestGame(doc([camera(), ground(40), hero([0, 0.5, 0]), box('wall', [0, 2, 30], [10, 4, 0.4], true)]))
+    // Without rising or swinging round (those keep the hero in view: third-person-camera.test.ts), so it has to come close.
+    t = await createTestGame(doc([camera({ rise: false }), ground(40), hero([0, 0.5, 0]), box('wall', [0, 2, 30], [10, 4, 0.4], true)]))
     t.step(30)
     t.world.getEntity('wall')!.body!.teleport(new Vector3(0, 2, 0.9))
     t.step(60)
@@ -324,12 +325,12 @@ describe('placement lint: can the player leave the playable area?', () => {
 
   it('walls the jump clears: names the wall and how high the jump goes', async () => {
     const lines = await lint(arena({ height: 1.5 }))
-    expect(lines.join('\n')).toMatch(/"Player" \(player\).*can leave the playable area: jumping over "Wall \w+" \(1\.5 m tall; the jump clears 1\.75 m\)/)
+    expect(lines.join('\n')).toMatch(/"Player" \(player\).*can leave the playable area: jumping over "Wall \w+" \(1\.5 m tall; the jump clears 1\.55 m\)/)
   })
 
   it('a corner gap (a wall moved by hand) lets it out', async () => {
     const lines = await lint(arena({ height: 2.5, shiftNorth: 3 }))
-    expect(lines.join('\n')).toMatch(/can leave the playable area: through a gap or an open edge/)
+    expect(lines.join('\n')).toMatch(/can leave the playable area: through the gap between "Wall (North|West)" and "Wall (North|West)"/)
   })
 
   it('walls with no collision: named, and the player walks out', async () => {

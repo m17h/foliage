@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { generateMap, type StartId } from './generate'
 import { sideTreeFits } from './generate-side'
-import { analyzeReach, checkPlacesReach, isFlatGround, sideGridOf, type SideGrid } from './reach'
+import { analyzeReach, checkPlacesReach, findTapPits, isFlatGround, sideGridOf, type SideGrid } from './reach'
 import { dressMarks } from '../kit2d/sets'
 import { tilePlacementIssues } from '../placement'
 import { MapResolver } from './autotile'
@@ -104,7 +104,9 @@ describe('side-view starting maps: levels a platformer hero can play', () => {
           // A rise the hero has to jump: up with no slope to walk.
           const up = top[i - 1]! - top[i]!
           // top[k] is column k + 1: a rise from column i to i + 1 is walked when either top cell is a ramp.
-          if (up > 0 && g.slope[top[i]! * g.width + i + 1] === 0 && g.slope[top[i - 1]! * g.width + i] === 0) walls++
+          // A pool's stepped sides are under water (its shape, not the walking line's).
+          const wet = g.water[(top[i]! - 1) * g.width + i + 1] === 1 || g.water[(top[i - 1]! - 1) * g.width + i] === 1
+          if (up > 0 && !wet && g.slope[top[i]! * g.width + i + 1] === 0 && g.slope[top[i - 1]! * g.width + i] === 0) walls++
         }
         cols += top.length
         spread += Math.max(...top) - Math.min(...top)
@@ -125,6 +127,50 @@ describe('side-view starting maps: levels a platformer hero can play', () => {
     expect(gentle.per100).toBeLessThan(1)
     expect(rough.per100).toBeGreaterThan(normal.per100)
     expect(normal.spread).toBeGreaterThanOrEqual(8)
+  }, 120_000)
+
+  it('no pit a short hop cannot leave: every start, seed, size and roughness (pools are stepped, other pits get a step)', () => {
+    let maps = 0
+    for (const start of SIDE) for (const seed of [...SEEDS, 3, 99, 17545]) for (const size of [...SIZES, [64, 24], [72, 32]] as ([number, number] | undefined)[]) for (const rough of start === 'hills' ? [0, 0.5, 1] : [0.5]) {
+      const { doc, data } = generateMap({ start, seed, size, rough })
+      const s = doc.places.find((p) => p.kind === 'player-start')!
+      const e = doc.places.find((p) => p.kind === 'exit')!
+      expect(findTapPits(sideGridOf(doc, data), [s.x, s.y], [e.x, e.y]), `${start} ${seed} ${size} rough ${rough}`).toEqual([])
+      maps++
+    }
+    // The pilot's pond (the round 2 review's game E: hills 72 x 32, seed 7) was one; before, 33 in 100 hills maps had one.
+    expect(maps).toBeGreaterThan(150)
+  }, 300_000)
+
+  it('hills: few sheer steps either way on the walking line (walking back too); gentle has none, rough has more', () => {
+    const sheer = (rough: number) => {
+      let steps = 0
+      let cols = 0
+      for (const seed of [...SEEDS, 3, 99, 17545]) for (const size of [[64, 24], [72, 32]] as [number, number][]) {
+        const { doc, data } = generateMap({ start: 'hills', seed, size, rough })
+        const g = sideGridOf(doc, data)
+        const top: number[] = []
+        for (let x = 1; x < g.width - 1; x++) {
+          let y = 0
+          while (y < g.height && !solid(g, x, y) && g.slope[y * g.width + x] === 0) y++
+          top.push(y)
+        }
+        for (let i = 1; i < top.length; i++) {
+          if (top[i] === top[i - 1]) continue
+          const ramp = g.slope[top[i]! * g.width + i + 1] !== 0 || g.slope[top[i - 1]! * g.width + i] !== 0
+          const wet = g.water[(top[i]! - 1) * g.width + i + 1] === 1 || g.water[(top[i - 1]! - 1) * g.width + i] === 1
+          if (!ramp && !wet) steps++
+        }
+        cols += top.length
+      }
+      return (steps / cols) * 100
+    }
+    // Per 100 m, up or down, benchmark-sized maps. Before: 0.19 / 1.42 / 1.99 / 3.60 (rough 0 / 0.3 / 0.5 / 1).
+    const [r0, r3, r5, r10] = [sheer(0), sheer(0.3), sheer(0.5), sheer(1)]
+    expect(r0).toBeLessThan(0.1)
+    expect(r3).toBeLessThan(1)
+    expect(r5).toBeLessThan(1.5)
+    expect(r10).toBeGreaterThan(r5)
   }, 120_000)
 
   it("pools have one level water line, at the lower rim, filled down to each column's floor", () => {

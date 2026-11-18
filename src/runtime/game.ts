@@ -54,7 +54,7 @@ import { SplatSystem } from './render/splats/system'
 import { splatFrame } from './render/splats/frame'
 import type { FrameBreakdown } from '@shared/play'
 import { placementReport } from './placement'
-import { tileReachability } from './placement-reach'
+import { tilePits, tileReachability } from './placement-reach'
 import { OutlineOverlay } from './render/outline-overlay'
 import { colliderLines } from './physics/debug-lines'
 
@@ -744,7 +744,7 @@ export class GameRuntime implements Game {
       case 'placement': {
         let lines: string[] = []
         try {
-          if (this.sceneDoc && !this.loading) lines = placementReport({ doc: this.sceneDoc, world: this.world, physics: this.physics, reachability: tileReachability })
+          if (this.sceneDoc && !this.loading) lines = placementReport({ doc: this.sceneDoc, world: this.world, physics: this.physics, reachability: tileReachability, pits: tilePits })
         } catch (error) {
           lines = [`(the placement check failed: ${errorParts(error).message})`]
         }

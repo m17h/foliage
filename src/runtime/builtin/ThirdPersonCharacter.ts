@@ -56,6 +56,8 @@ export default defineBehavior({
     crouchSpeed: { type: 'number', default: 2, min: 0.2, max: 10, step: 0.1, unit: 'm/s', label: 'Sneak speed', description: 'How fast it moves while crouching.', group: 'More' },
     maxSlope: { type: 'number', default: 50, min: 5, max: 85, step: 1, unit: '°', label: 'Steepest slope', description: 'The steepest ground it can walk up.', group: 'More' },
     stepHeight: { type: 'number', default: 0.35, min: 0, max: 1.5, step: 0.05, unit: 'm', label: 'Step height', description: 'The highest step it climbs without jumping.', group: 'More' },
+    slipAround: { type: 'number', default: 0.9, min: 0, max: 2, step: 0.05, unit: 'm', zero: 'Never', label: 'Slip round obstacles', description: 'Running nearly head-on into something a sidestep this wide clears (a post, a crate, a door frame), it slips round it instead of stopping dead. Walls and corners still stop it. 0: never.', group: 'More' },
+    standOnCharacters: { type: 'boolean', default: false, label: 'Stand on characters', description: 'Lets it stand and jump on other characters’ heads. Off, it slides off them (enemies pressed against a wall can’t be climbed like a ladder).', group: 'More' },
     fallRespawn: { type: 'number', default: 8, min: 0, max: 500, step: 0.5, unit: 'm', zero: 'Never', label: 'Respawn after a fall of', description: 'Falling this far off the world (off an edge, with no ground below) brings it back at the last checkpoint, or where it started. 0: never.', group: 'More' },
     faceCamera: { type: 'boolean', default: false, label: 'Strafe', description: 'Always face where the camera looks and step sideways (lock-on style) instead of turning toward the movement.', group: 'More' },
     attackAction: { type: 'action', kind: 'button', default: 'primary', label: 'Attack with', group: 'More' },
@@ -72,7 +74,7 @@ export default defineBehavior({
       console.warn(`ThirdPersonCharacter: "${entity.name}" needs Collision to walk on things: in the inspector, Add, then Collision (a capsule fits a character).`)
       return {}
     }
-    const character = game.physics.addCharacter(entity, { stepHeight: params.stepHeight, maxSlope: THREE.MathUtils.degToRad(params.maxSlope) })
+    const character = game.physics.addCharacter(entity, { stepHeight: params.stepHeight, maxSlope: THREE.MathUtils.degToRad(params.maxSlope), slipAround: params.slipAround, standOnCharacters: params.standOnCharacters })
     const UP = new THREE.Vector3(0, 1, 0)
     const velocity = new THREE.Vector3()
     const wanted = new THREE.Vector3()
@@ -398,6 +400,8 @@ export default defineBehavior({
           playerFell(game, entity)
           return respawn()
         }
+        // Fell through the ground (a glitch): put back on top, without its fall speed.
+        if (fall.takeRescued()) velocity.set(0, 0, 0)
 
         // Face the movement, or the camera when strafing.
         if (!locked && !dead) {

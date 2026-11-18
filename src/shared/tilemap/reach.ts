@@ -31,6 +31,10 @@ export interface ReachMover {
   airJumps: number
   /** A jump whose feet miss a ledge's top by up to this much still lands on it. */
   ledgeAssist: number
+  /** Upward speed kept when jump is let go early (a short hop). */
+  jumpCut: number
+  /** How long a quick tap holds jump, s (0.05 s: a 1.2 m hop with the defaults; 0.1 s gives 1.7 m). */
+  tapTime: number
   /** The hero's collision box. */
   width: number
   height: number
@@ -44,6 +48,8 @@ export const DEFAULT_MOVER: ReachMover = {
   maxFallSpeed: 20,
   airJumps: 0,
   ledgeAssist: 0.3,
+  jumpCut: 0.45,
+  tapTime: 0.05,
   width: 0.5,
   height: 1.5,
 }
@@ -179,7 +185,7 @@ export function standBelow(g: SideGrid, x: number, y: number, mover: ReachMover 
  * Everything reachable from `start` (a stand cell, or a cell above one: the
  * hero drops onto what is below).
  */
-export function analyzeReach(grid: SideGrid, start: readonly [number, number], mover: ReachMover = DEFAULT_MOVER): ReachResult {
+export function analyzeReach(grid: SideGrid, start: readonly [number, number], mover: ReachMover = DEFAULT_MOVER, options: ReachOptions = {}): ReachResult {
   const W = grid.width
   const H = grid.height
   const stand = new Uint8Array(W * H)
@@ -201,17 +207,20 @@ export function analyzeReach(grid: SideGrid, start: readonly [number, number], m
   const touchStanding = (x: number, y: number) => {
     for (let k = 0; k < bodyRows; k++) if (y - k >= 0) touch[(y - k) * W + x] = 1
   }
+  let from = -1
   const add = (x: number, y: number) => {
     const i = y * W + x
+    if (from >= 0 && i !== from) options.move?.(from, i)
     if (stand[i]) return
     stand[i] = 1
     touchStanding(x, y)
     queue.push(i)
   }
   add(s0[0], s0[1])
-  const arcs = new ArcRunner(grid, mover)
+  const arcs = new ArcRunner(grid, mover, options.taps ? mover.tapTime : Infinity)
   while (queue.length) {
     const i = queue.pop()!
+    from = i
     const x = i % W
     const y = (i / W) | 0
     // Walking (and slopes, one row up or down).
@@ -237,6 +246,13 @@ export function analyzeReach(grid: SideGrid, start: readonly [number, number], m
   return result
 }
 
+export interface ReachOptions {
+  /** Only quick taps of jump (short hops, `tapTime`), as a player who never holds it plays. */
+  taps?: boolean
+  /** Hears every move found, stand cell to stand cell (cell indexes y * width + x). */
+  move?(from: number, to: number): void
+}
+
 /** Simulates the hero's jumps and falls from a stand cell over the grid. */
 class ArcRunner {
   private readonly hw: number
@@ -247,6 +263,8 @@ class ArcRunner {
   constructor(
     private readonly g: SideGrid,
     private readonly m: ReachMover,
+    /** Seconds jump is held (Infinity: a full jump; else a short hop cut by jumpCut). */
+    private readonly hold = Infinity,
   ) {
     this.hw = m.width / 2
     this.v0 = Math.sqrt(2 * m.gravity * m.jumpHeight)
@@ -285,6 +303,9 @@ class ArcRunner {
     let vy = jump ? -this.v0 : 0
     let airJumps = m.airJumps
     let t = 0
+    let cut = !jump || !Number.isFinite(this.hold)
+    /** Seconds since this jump began (air jumps begin again). */
+    let rising = 0
     const startX = Math.floor(cx)
     const startY = Math.floor(feet - 1e-6)
     const W = g.width
@@ -313,6 +334,7 @@ class ArcRunner {
     }
     for (let step = 0; step < 160; step++) {
       t += this.dt
+      rising += this.dt
       // Across.
       const ux = t >= delay ? vx : 0
       if (ux) {
@@ -329,10 +351,16 @@ class ArcRunner {
           }
         }
       }
-      // Up and down.
+      // Up and down. Let go early (a tap): the rise is cut short, like PlatformerCharacter's "Short hop".
+      if (!cut && rising > this.hold && vy < 0) {
+        vy *= m.jumpCut
+        cut = true
+      }
       if (vy >= 0 && airJumps > 0 && jump) {
         airJumps--
         vy = -this.v0
+        cut = !Number.isFinite(this.hold)
+        rising = 0
       }
       vy += (vy < 0 ? m.gravity : m.gravity * m.fallMultiplier) * this.dt
       if (vy > m.maxFallSpeed) vy = m.maxFallSpeed
@@ -405,8 +433,8 @@ export interface PlaceReach {
  * (chests, exits, enemies, props) must rest on a surface; pickups ("item")
  * must be touchable. Empty for top-down maps.
  */
-export function checkPlacesReach(doc: TilemapDoc, data: TilemapData, options: { mover?: Partial<ReachMover>; info?: (x: number, y: number) => CellMeaning; start?: [number, number] } = {}): { problems: PlaceReach[]; reach: ReachResult | null } {
-  if (doc.view !== 'side') return { problems: [], reach: null }
+export function checkPlacesReach(doc: TilemapDoc, data: TilemapData, options: { mover?: Partial<ReachMover>; info?: (x: number, y: number) => CellMeaning; start?: [number, number]; pits?: boolean } = {}): { problems: PlaceReach[]; reach: ReachResult | null; pits: TapPit[] } {
+  if (doc.view !== 'side') return { problems: [], reach: null, pits: [] }
   const grid = sideGridOf(doc, data, options.info)
   const mover = { ...DEFAULT_MOVER, ...options.mover }
   const startPlace = doc.places.find((p) => p.kind === 'player-start')
@@ -417,7 +445,10 @@ export function checkPlacesReach(doc: TilemapDoc, data: TilemapData, options: { 
     const problem = placeProblem(grid, reach, p, mover)
     if (problem) problems.push({ id: p.id, kind: p.kind, x: p.x, y: p.y, problem })
   }
-  return { problems, reach }
+  // With `pits`: holes a short hop can't get out of (findTapPits).
+  const exit = doc.places.find((p) => p.kind === 'exit')
+  const pits = options.pits && reach?.start ? findTapPits(grid, reach.start, exit ? [exit.x, exit.y] : null, mover) : []
+  return { problems, reach, pits }
 }
 
 function placeProblem(grid: SideGrid, reach: ReachResult | null, p: Place, mover: ReachMover): PlaceReach['problem'] | null {
@@ -432,4 +463,89 @@ function placeProblem(grid: SideGrid, reach: ReachResult | null, p: Place, mover
   }
   if (reach && !reach.canTouch(p.x, p.y)) return 'unreachable'
   return null
+}
+
+/** How wide a stuck place can be and still be a pit (m): wider ones are valleys whose way on is a ledge ahead. */
+export const PIT_MAX_WIDTH = 8
+
+/** A pit: stand cells a hero that only taps jump can get into from the start and not out of again. */
+export interface TapPit {
+  /** Its columns, left to right, and rows, top to bottom (cells: x right, y down). */
+  x0: number
+  x1: number
+  y0: number
+  y1: number
+  /** Stand cells in it. */
+  cells: number
+}
+
+/**
+ * Pits a player who only taps jump (quick short hops, `tapTime`) walks or drops into from the
+ * start and can't leave again: from inside, quick taps reach neither the start nor the exit, and
+ * the place is a hole (at most `PIT_MAX_WIDTH` wide), like a pond with sheer sides. Wider stuck
+ * places are valleys whose way on is a ledge to jump (the player sees it ahead and holds jump);
+ * `all` counts them too. `exit` is the exit's cell, if the level has one.
+ */
+export function findTapPits(grid: SideGrid, start: readonly [number, number], exit: readonly [number, number] | null = null, mover: ReachMover = DEFAULT_MOVER, options: { all?: boolean } = {}): TapPit[] {
+  const W = grid.width
+  const from: number[] = []
+  const to: number[] = []
+  const reach = analyzeReach(grid, start, mover, { taps: true, move: (a, b) => (from.push(a), to.push(b)) })
+  if (!reach.start) return []
+  // Back from the start and the exit along the moves: every cell that gets to one of them.
+  const n = W * grid.height
+  const head = new Int32Array(n + 1)
+  for (const b of to) head[b + 1]!++
+  for (let i = 0; i < n; i++) head[i + 1]! += head[i]!
+  const fill = head.slice()
+  const back = new Int32Array(to.length)
+  for (let k = 0; k < to.length; k++) back[fill[to[k]!]!++] = from[k]!
+  const good = new Uint8Array(n)
+  const queue: number[] = []
+  const seed = (x: number, y: number) => {
+    const i = y * W + x
+    if (!reach.stand[i] || good[i]) return
+    good[i] = 1
+    queue.push(i)
+  }
+  seed(reach.start[0], reach.start[1])
+  const e = exit ? standBelow(grid, Math.floor(exit[0]), Math.floor(exit[1]), mover) : null
+  if (e) seed(e[0], e[1])
+  while (queue.length) {
+    const i = queue.pop()!
+    for (let k = head[i]!; k < head[i + 1]!; k++) {
+      const j = back[k]!
+      if (good[j] || !reach.stand[j]) continue
+      good[j] = 1
+      queue.push(j)
+    }
+  }
+  // The stuck cells, grouped by the moves between them (a platform it drops from belongs to the floor below).
+  const parent = new Int32Array(n).map((_, i) => i)
+  const find = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]!]!
+    return i
+  }
+  for (let k = 0; k < to.length; k++) {
+    const a = from[k]!
+    const b = to[k]!
+    if (good[a] || good[b] || !reach.stand[a] || !reach.stand[b]) continue
+    parent[find(a)] = find(b)
+  }
+  const groups = new Map<number, TapPit>()
+  for (let i = 0; i < n; i++) {
+    if (!reach.stand[i] || good[i]) continue
+    const r = find(i)
+    let pit = groups.get(r)
+    if (!pit) groups.set(r, (pit = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, cells: 0 }))
+    const x = i % W
+    const y = (i / W) | 0
+    pit.cells++
+    pit.x0 = Math.min(pit.x0, x)
+    pit.x1 = Math.max(pit.x1, x)
+    pit.y0 = Math.min(pit.y0, y)
+    pit.y1 = Math.max(pit.y1, y)
+  }
+  const pits = [...groups.values()].sort((p, q) => p.x0 - q.x0 || p.y0 - q.y0)
+  return options.all ? pits : pits.filter((p) => p.x1 - p.x0 + 1 <= PIT_MAX_WIDTH)
 }

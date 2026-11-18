@@ -109,9 +109,11 @@ hand stays when the mood changes). Set it with
 **Game code**: \`entity.effect?.play()\`, \`stop()\` (particles finish),
 \`clear()\`, \`burst(30)\`, \`amount\`, \`speed\`, \`playing\`, \`particles\`.
 \`game.effects.spawn('explosion', position)\` plays a one-shot that removes
-itself; options \`{ size, color, amount, rotation, duration (looping
-effects stop after it), attach: entity, bone: 'hand_r', light, seed }\`
-(\`spawn('torch', { attach: hero, bone: 'hand_r' })\`). \`game.effects.wind
+itself (a looping effect plays one cycle); options \`{ size, color, amount,
+rotation, duration (a looping effect plays that long), loop: true (keeps
+playing until stopped), attach: entity, bone: 'hand_r', light, seed }\`
+(\`spawn('torch', { attach: hero, bone: 'hand_r' })\` follows the hand until
+destroyed). \`game.effects.wind
 = { strength: 0.8, direction: 90 }\` changes the wind while playing;
 \`game.effects.builtins\` lists the built-ins. The engine's character
 controllers play \`footstep-dust\` under each step on dusty ground

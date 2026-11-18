@@ -22,7 +22,7 @@ describe('playable character in 2D', () => {
     const player = r.doc.entities.find((e) => e.id === r.player)!
     expect(player.components.sprite?.image).toBe('builtin:sprout')
     // Ready to play and to take hits: it dashes and has three hearts (gameplay kit).
-    expect(player.components.behaviors).toEqual({ PlatformerCharacter: { dashSpeed: 14 }, Health: { max: 3 } })
+    expect(player.components.behaviors).toEqual({ PlatformerCharacter: { upJumps: true, dashSpeed: 14 }, Health: { max: 3 } })
     expect(r.doc.sort2d).toBeUndefined()
     expect(player.components.body?.kind).toBe('kinematic')
     expect(player.components.collider?.shape).toBe('capsule')

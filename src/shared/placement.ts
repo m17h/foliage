@@ -15,6 +15,7 @@
  * (backdrops, foreground), cameras, lights, tile parts, and parts of another
  * object (a hat on a hero moves with the hero).
  */
+import type { SceneDoc } from './scene'
 import type { TilemapDoc } from './tilemap/format'
 import type { TilemapData } from './tilemap/data'
 import type { MapResolver } from './tilemap/autotile'
@@ -59,6 +60,21 @@ export function kitItemStands(item: { id: string; category: string }): boolean {
   return KIT_STANDING_CATEGORIES.has(item.category)
 }
 
+/**
+ * Who a collider's object is, as told: a part of a placed copy (a crate's "Body") is told as the
+ * copy ("Crate 3"), anything else as itself.
+ */
+export function ownerOf(doc: Pick<SceneDoc, 'entities'>): (id: string) => { id: string; name: string } {
+  const byId = new Map(doc.entities.map((e) => [e.id, e]))
+  return (id) => {
+    for (let e = byId.get(id), d = 0; e && d < 64; e = e.parent ? byId.get(e.parent) : undefined, d++) {
+      if ((e.components as { copyOf?: unknown }).copyOf) return { id: e.id, name: e.name }
+    }
+    const self = byId.get(id)
+    return { id, name: self?.name ?? id }
+  }
+}
+
 // --- lines ---------------------------------------------------------------------------------------
 
 export type PlacementProblem =
@@ -72,11 +88,19 @@ export type PlacementProblem =
   | { kind: 'outside'; map: string }
   /** A pickup no one can get to (from the level generator's reachability check). */
   | { kind: 'unreachable' }
+  /** Side view: a pit of the map a short hop can't climb out of (cells `x0`..`x1` on row `row`), from the reach check. */
+  | { kind: 'pit'; x0: number; x1: number; row: number }
   /**
    * 3D: the player can walk (or jump) off the world from its start, reaching `edge` with nothing below;
    * `over` is a wall on the way that its jump clears (`clears` m above the ground), null through a gap or an open edge.
    */
-  | { kind: 'escapes'; edge: [number, number, number]; over: { name: string; height: number } | null; clears: number }
+  | { kind: 'escapes'; edge: [number, number, number]; over: { name: string; height: number } | null; clears: number; between?: readonly string[] }
+  /**
+   * 3D: a wall that holds the player in can be climbed from `from` (a crate or prop next to it): from its
+   * top (`top` m, `gap` m from the wall) the jump reaches `reaches` m, over the wall's top (`wallTop`).
+   * `away`: how far from the wall the prop no longer lets a running jump onto it.
+   */
+  | { kind: 'climbable'; from: { id: string; name: string }; top: number; gap: number; wallTop: number; reaches: number; away: number }
   /** 3D: looks like a wall or fence but has no collision (everything walks through it). */
   | { kind: 'passable' }
 
@@ -106,10 +130,17 @@ export function issueLine(issue: PlacementIssue, planar: boolean): string {
       return `${who} is outside the map ${p.map}`
     case 'unreachable':
       return `${who} can't be reached from the start`
+    case 'pit':
+      return `${who} has a pit a short hop can't climb out of at cells ${p.x0}-${p.x1}, row ${p.row}: a player who taps jump is stuck in it. Give it a step one cell high or make it one cell deep`
     case 'escapes': {
-      const how = p.over ? `jumping over "${p.over.name}" (${m(p.over.height)} tall; the jump clears ${m(p.clears)})` : 'through a gap or an open edge'
-      return `${who} can leave the playable area: ${how} it reaches ${where(p.edge, planar)} with nothing below. Close it with walls taller than ${m(Math.ceil((p.clears + 0.3) * 10) / 10)} that overlap at the corners (or a fence, cliff or water); off the world it falls and respawns`
+      const between = p.between ?? []
+      const how = p.over
+        ? `jumping over "${p.over.name}" (${m(p.over.height)} tall; the jump clears ${m(p.clears)})`
+        : between.length >= 2 ? `through the gap between "${between[0]}" and "${between[1]}"` : between.length === 1 ? `through a gap by "${between[0]}"` : 'through a gap or an open edge'
+      return `${who} can leave the playable area: ${how} it reaches ${where(p.edge, planar)} with nothing below. Close it with something the player can see: walls, a fence or rocks taller than ${m(Math.ceil((p.clears + 0.3) * 10) / 10)} that overlap at the corners, or on a terrain a rim of steep land at its edge (terrain_edit rim), a cliff or water. Avoid invisible walls in open land; off the world it falls and respawns`
     }
+    case 'climbable':
+      return `${who} holds the player in but can be climbed from "${p.from.name}" (${p.from.id}): from its top (${m(p.top)} up, ${m(p.gap)} from the wall) the jump reaches ${m(p.reaches)}, ${m(p.reaches - p.wallTop)} over the wall's top (${m(p.wallTop)}), and past the wall it leaves the playable area. Make the wall taller than ${m(Math.ceil((p.reaches + 0.1) * 10) / 10)} or keep "${p.from.name}" more than ${m(Math.ceil(p.away * 10) / 10)} from it`
     case 'passable':
       return `${who} looks like a wall but has no collision: everything walks through it (add a static body and collider)`
   }

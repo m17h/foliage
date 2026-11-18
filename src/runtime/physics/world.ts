@@ -58,6 +58,12 @@ const RIGID_BODY_TYPE: Record<BodyKind, RAPIER.RigidBodyType> = {
 
 /** Gap the character controller keeps between the character and the world, in meters. */
 const CHARACTER_OFFSET = 0.02
+/** Seconds after leaving the ground that a character still steps up (a step up takes a few moves). */
+const STEP_GRACE = 0.1
+/** Leeway (radians, 5°) over a character's steepest slope before ground is too steep to stand (and jump) on. */
+const SLOPE_LEEWAY = 0.09
+/** How fast a character slides off another one's head (m/s). */
+const OFF_HEAD_SPEED = 3
 
 const _pos = new Vector3()
 const _quat = new Quaternion()
@@ -285,6 +291,23 @@ export class CharacterImpl implements Character {
   roundedBox: number | null = null
   readonly velocity = new Vector3()
   private readonly desired = new Vector3()
+  /** 3D: whether it may stand (and jump) on other characters' heads (see CharacterOptions.standOnCharacters). */
+  private standOnCharacters = false
+  /** 3D: the widest sidestep (m) it takes round something met head-on (see CharacterOptions.slipAround). */
+  private slipAround = 0
+  /** Up component of the steepest ground it stands on (see configure). */
+  private flattest = Math.cos(Math.PI / 4 + 0.09)
+  /** Sliding off another character's head: the horizontal push still to apply (m/s). */
+  private readonly offHead = new Vector3()
+  /** Its step settings (null: it never steps up). */
+  private autostep: { step: number; minWidth: number } | null = null
+  /** Where its collider's center and its origin ended its last move (3D; for turning swings). */
+  private lastCenter: { x: number; y: number; z: number } | null = null
+  private lastOrigin: { x: number; y: number; z: number } | null = null
+  /** Seconds since it last stood on ground (3D). */
+  private sinceGround = 0
+  /** Whether autostep is on in the controller now (null: not set yet). */
+  private stepping: boolean | null = null
 
   constructor(
     private readonly physics: PhysicsWorld,
@@ -300,14 +323,25 @@ export class CharacterImpl implements Character {
     const step = options.stepHeight ?? 0.35
     const slope = options.maxSlope ?? Math.PI / 4
     const snap = options.snapToGround ?? 0.3
-    if (step > 0) this.raw.enableAutostep(step, 0.05, false)
-    else this.raw.disableAutostep()
+    // Room needed on top of a step before stepping up. A sliver (5 cm) let the round bottom roll over the
+    // rest of an edge, so a 0.35 m step height climbed 0.5 m benches, and made it hang at some steps it
+    // should take; about its own radius (at most 0.2 m: stair treads are deeper) climbs cleanly.
+    const shape = this.body.collider?.raw.shape as { radius?: number; halfExtents?: { x: number; z: number } } | undefined
+    const half = shape?.radius ?? (shape?.halfExtents ? Math.min(shape.halfExtents.x, shape.halfExtents.z) : 0.3)
+    // 2D keeps its tuned sliver (its platformer is stress-tested on tile steps with it).
+    const minWidth = options.stepMinWidth ?? (this.physics.planar ? 0.05 : Math.min(0.2, Math.max(0.05, half)))
+    this.autostep = step > 0 ? { step, minWidth } : null
+    this.stepping = null
     this.raw.setMaxSlopeClimbAngle(slope)
     this.raw.setMinSlopeSlideAngle(Math.min(Math.PI / 2, slope + 0.05))
     if (snap > 0) this.raw.enableSnapToGround(snap)
     else this.raw.disableSnapToGround()
     this.raw.setApplyImpulsesToDynamicBodies(options.pushBodies ?? true)
     this.raw.setCharacterMass(this.body.mass)
+    this.standOnCharacters = options.standOnCharacters ?? false
+    this.slipAround = Math.max(0, options.slipAround ?? 0)
+    // What faces up less than this is too steep to stand on (a little leeway over its steepest slope).
+    this.flattest = Math.cos(Math.min(Math.PI / 2, slope + SLOPE_LEEWAY))
   }
 
   move(velocity: Vector3, dt: number, options?: CharacterMoveOptions): void {
@@ -315,8 +349,10 @@ export class CharacterImpl implements Character {
     const collider = body.collider
     if (!collider || body.entity.destroyed || !body.entity.active || !(dt > 0)) return
     this.physics.syncCharacterStart(body)
-    this.desired.copy(velocity).multiplyScalar(dt)
     const planar = this.physics.planar
+    if (!planar) this.blockTurnSwing(collider.raw)
+    this.desired.copy(velocity).multiplyScalar(dt)
+    if (this.offHead.lengthSq() > 0) this.desired.addScaledVector(this.offHead, dt)
     if (planar) this.desired.z = 0
     const through = options?.passThrough
     const filter = through
@@ -325,12 +361,238 @@ export class CharacterImpl implements Character {
           return !owner || !through(owner.entity.api)
         }
       : undefined
+    // Steps up only from the ground (or just after: a step up is done over a few moves): in the air,
+    // stepping lifted a jump against a wall onto its top.
+    const step = !!this.autostep && (planar || this.sinceGround <= STEP_GRACE)
+    if (step !== this.stepping) {
+      if (step) this.raw.enableAutostep(this.autostep!.step, this.autostep!.minWidth, false)
+      else this.raw.disableAutostep()
+      this.stepping = step
+    }
     this.raw.computeColliderMovement(collider.raw, this.desired, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, filter)
+    // 3D: running into another character's rounded top must not carry it up over them (sliding on the
+    // slant turned the run into a climb: over enemies, and with them over walls). Rising more than asked
+    // against a character, it moves again without the push into them.
+    if (!planar && this.raw.computedMovement().y > this.desired.y + 1e-4 && this.withoutPushIntoCharacters()) {
+      this.raw.computeColliderMovement(collider.raw, this.desired, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, filter)
+    }
+    // 3D: jammed where sloping ground meets a wall (the slope pushes it into the wall, the wall back, and
+    // Rapier's move cancels out): it goes along the crease between them, the way it was going.
+    if (!planar && this.alongCrease()) {
+      this.raw.computeColliderMovement(collider.raw, this.desired, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, filter)
+    }
+    // 3D: stopped dead by something it meets nearly head-on (a post, a crate, a door's edge) that a short
+    // sidestep clears: it slips round that side instead of standing there pushing.
+    if (!planar && this.slipAround > 0 && this.slipSide(collider.raw, filter)) {
+      this.raw.computeColliderMovement(collider.raw, this.desired, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, filter)
+    }
     const computed = this.raw.computedMovement()
     const moved = { x: computed.x, y: computed.y, z: planar ? 0 : computed.z }
     this.grounded = this.raw.computedGrounded()
+    // 3D: grounded only on something under it that faces up. Rapier also calls a character grounded
+    // when it is pressed between a wall and another character in mid-air, so jumping again there climbed
+    // walls; and another character's head is no ground either (it slides off it) unless allowed.
+    this.offHead.set(0, 0, 0)
+    if (this.grounded && !planar) {
+      const under = this.supportUnder(collider.raw, moved)
+      if (under !== 'ground') this.grounded = false
+      if (under && under !== 'ground') {
+        const from = under.translation()
+        const t = collider.raw.translation()
+        const away = this.offHead.set(t.x + moved.x - from.x, 0, t.z + moved.z - from.z)
+        if (away.lengthSq() < 1e-6) this.entity.getForward(away).setY(0)
+        away.normalize().multiplyScalar(OFF_HEAD_SPEED)
+      }
+    }
+    this.sinceGround = this.grounded ? 0 : this.sinceGround + dt
     this.velocity.set(moved.x / dt, moved.y / dt, moved.z / dt)
     this.physics.moveCharacterBy(body, moved)
+    const c = collider.raw.translation()
+    const b = body.raw.translation()
+    this.lastCenter = { x: c.x + moved.x, y: c.y + moved.y, z: c.z + moved.z }
+    this.lastOrigin = { x: b.x + moved.x, y: b.y + moved.y, z: b.z + moved.z }
+  }
+
+  /**
+   * 3D: a collider set off the character's axis swings round as it turns, with nothing stopping it (into
+   * a wall or under a cliff's ground). Where turning moved the collider since the last move, that swing is
+   * moved like any other movement: the collider goes as far as it is free to, the character's origin
+   * makes up the rest.
+   */
+  private blockTurnSwing(own: RAPIER.Collider): void {
+    const last = this.lastCenter
+    const origin = this.lastOrigin
+    if (!last || !origin) return
+    const body = this.body.raw
+    const b = body.translation()
+    // Moved by game code (a teleport, or a parent moving it): nothing to carry over.
+    if (Math.abs(b.x - origin.x) + Math.abs(b.y - origin.y) + Math.abs(b.z - origin.z) > 1e-4) return
+    const c = own.translation()
+    const swing = { x: c.x - last.x, y: c.y - last.y, z: c.z - last.z }
+    if (Math.abs(swing.x) + Math.abs(swing.y) + Math.abs(swing.z) < 1e-4) return
+    // Turning only swings it round its axis: never further than twice its distance from the axis.
+    const arm = Math.hypot(c.x - b.x, c.z - b.z)
+    if (arm < 1e-3 || Math.hypot(swing.x, swing.y, swing.z) > 2 * arm + 1e-3) return
+    const back = { x: b.x - swing.x, y: b.y - swing.y, z: b.z - swing.z }
+    body.setTranslation(back, true)
+    this.physics.world.propagateModifiedBodyPositionsToColliders()
+    this.raw.computeColliderMovement(own, swing, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS)
+    const free = this.raw.computedMovement()
+    const end = { x: back.x + free.x, y: back.y + free.y, z: back.z + free.z }
+    body.setTranslation(end, true)
+    body.setNextKinematicTranslation(end)
+    this.physics.world.propagateModifiedBodyPositionsToColliders()
+    this.physics.moveCharacterBy(this.body, { x: free.x - swing.x, y: free.y - swing.y, z: free.z - swing.z })
+    this.body.syncedWorldPosition.set(end.x, end.y, end.z)
+  }
+
+  /**
+   * After a move that hardly got anywhere while touching ground and a wall: points `desired` along the
+   * line where the two meet (their normals' cross product), the way the wanted move goes along it.
+   */
+  private alongCrease(): boolean {
+    const want = Math.hypot(this.desired.x, this.desired.z)
+    if (want < 1e-4) return false
+    const got = this.raw.computedMovement()
+    if (Math.hypot(got.x, got.z) > want * 0.35) return false
+    const dx = this.desired.x / want
+    const dz = this.desired.z / want
+    let ground: { x: number; y: number; z: number } | null = null
+    let wall: { x: number; y: number; z: number } | null = null
+    for (let i = 0, n = this.raw.numComputedCollisions(); i < n; i++) {
+      const hit = this.raw.computedCollision(i)
+      if (!hit) continue
+      const m = hit.normal1
+      if (m.y >= this.flattest) ground ??= { x: m.x, y: m.y, z: m.z }
+      else if (Math.abs(m.y) < 0.35) wall ??= { x: m.x, y: m.y, z: m.z }
+    }
+    if (!ground || !wall) return false
+    // Ground that leans away from the wall can't jam it.
+    if (ground.x * wall.x + ground.z * wall.z > 0) return false
+    let cx = ground.y * wall.z - ground.z * wall.y
+    let cy = ground.z * wall.x - ground.x * wall.z
+    let cz = ground.x * wall.y - ground.y * wall.x
+    const len = Math.hypot(cx, cy, cz)
+    if (len < 1e-3) return false
+    cx /= len
+    cy /= len
+    cz /= len
+    const along = cx * dx + cz * dz
+    if (Math.abs(along) < 0.2) return false // pushing straight into the wall: stopping is right
+    const sign = along > 0 ? 1 : -1
+    this.desired.set(cx * sign * want, cy * sign * want + Math.min(0, this.desired.y), cz * sign * want)
+    return true
+  }
+
+  /**
+   * After a move that hardly got anywhere against something in the way: when a sidestep of at most
+   * `slipAround` meters to one side clears it (nothing beside it, nothing ahead from there), turns most of
+   * the wanted move toward that side (in `desired`) and says so. A long wall or a corner has no such
+   * side: it stops there as before.
+   */
+  private slipSide(own: RAPIER.Collider, filter: ((c: RAPIER.Collider) => boolean) | undefined): boolean {
+    const want = Math.hypot(this.desired.x, this.desired.z)
+    if (want < 1e-4) return false
+    const got = this.raw.computedMovement()
+    if (Math.hypot(got.x, got.z) > want * 0.35) return false
+    const dx = this.desired.x / want
+    const dz = this.desired.z / want
+    // Something in the way (its side faces back against the move), and which side the contact pushes to.
+    let lean = 0
+    let blocked = false
+    for (let i = 0, n = this.raw.numComputedCollisions(); i < n; i++) {
+      const hit = this.raw.computedCollision(i)
+      if (!hit) continue
+      const nx = hit.normal1.x
+      const nz = hit.normal1.z
+      const len = Math.hypot(nx, nz)
+      if (len < 0.5) continue // ground or a ceiling
+      if ((nx * dx + nz * dz) / len < -0.3) {
+        blocked = true
+        lean += (nx * dz - nz * dx) / len
+      }
+    }
+    if (!blocked) return false
+    const world = this.physics.world
+    const at = own.translation()
+    const rot = own.rotation()
+    const flags = RAPIER.QueryFilterFlags.EXCLUDE_SENSORS
+    const ahead = want + CHARACTER_OFFSET * 2 + 0.05
+    const shape = own.shape as unknown as { radius?: number; halfHeight?: number; halfExtents?: { y: number } }
+    const tall = shape.halfHeight !== undefined ? shape.halfHeight + (shape.radius ?? 0) : (shape.halfExtents?.y ?? 0.5)
+    const body = this.body.raw
+    // The side it leans to first (the contact pushes it that way), then the other; the shortest sidestep that clears.
+    const first = lean >= 0 ? 1 : -1
+    for (const side of [first, -first]) {
+      // Right of the way it goes is (dz, -dx).
+      const sx = dz * side
+      const sz = -dx * side
+      for (const part of [1 / 3, 2 / 3, 1]) {
+        const reach = this.slipAround * part
+        // Nothing beside it on the way out there (a wall alongside, a hall's side), at knee and chest height.
+        let side_free = true
+        for (const h of [-tall * 0.5, tall * 0.4]) {
+          const ray = new RAPIER.Ray({ x: at.x, y: at.y + h, z: at.z }, { x: sx, y: 0, z: sz })
+          if (world.castRay(ray, reach + 0.2, true, flags, undefined, own, body, filter)) side_free = false
+        }
+        if (!side_free) break
+        const beside = { x: at.x + sx * reach, y: at.y, z: at.z + sz * reach }
+        if (world.intersectionWithShape(beside, rot, own.shape, flags, undefined, own, body, filter)) continue
+        if (world.castShape(beside, rot, { x: dx, y: 0, z: dz }, own.shape, 0, ahead, false, flags, undefined, own, body, filter)) continue
+        // Clear from there: most of the move goes sideways, a little still forward (it hugs the obstacle round).
+        this.desired.x = (sx * 0.8 + dx * 0.2) * want
+        this.desired.z = (sz * 0.8 + dz * 0.2) * want
+        return true
+      }
+    }
+    return false
+  }
+
+  /**
+   * After a move that rose against another character: takes the part of the wanted move that pushes into
+   * them (across their slanted surface) out of `desired`. False when no character was in the way.
+   */
+  private withoutPushIntoCharacters(): boolean {
+    let changed = false
+    for (let i = 0, n = this.raw.numComputedCollisions(); i < n; i++) {
+      const hit = this.raw.computedCollision(i)
+      if (!hit?.collider || !this.physics.bodyOfCollider(hit.collider)?.character) continue
+      // normal1: their surface's normal; flat, it says which way their side faces.
+      const nx = hit.normal1.x
+      const nz = hit.normal1.z
+      const len = Math.hypot(nx, nz)
+      if (len < 1e-4) continue
+      const into = (this.desired.x * nx + this.desired.z * nz) / len
+      if (into >= 0) continue
+      this.desired.x -= (into * nx) / len
+      this.desired.z -= (into * nz) / len
+      changed = true
+    }
+    return changed
+  }
+
+  /**
+   * What holds it up, from a short cast of its own shape down from where it ends up: 'ground', the
+   * collider of another character it would only stand on (a head), or null (nothing under it).
+   */
+  private supportUnder(own: RAPIER.Collider, moved: { x: number; y: number; z: number }): 'ground' | RAPIER.Collider | null {
+    const world = this.physics.world
+    const t = own.translation()
+    const at = { x: t.x + moved.x, y: t.y + moved.y, z: t.z + moved.z }
+    const down = { x: 0, y: -1, z: 0 }
+    const reach = CHARACTER_OFFSET * 2 + 0.08
+    const isCharacter = (c: RAPIER.Collider) => !!this.physics.bodyOfCollider(c)?.character
+    // Touching something beside it (a wall) while moving along it is no hit (stopAtPenetration off); what
+    // holds it up faces up no steeper than it can walk (normal1: the surface normal of what it hits), so a
+    // slope too steep to walk up can't be hopped up either.
+    const cast = (keep?: (c: RAPIER.Collider) => boolean) => world.castShape(at, own.rotation(), down, own.shape, 0, reach, false, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, own, this.body.raw, keep)
+    const flat = (hit: ReturnType<typeof cast>) => !!hit?.collider && hit.normal1.y >= this.flattest
+    const first = cast()
+    if (!first?.collider) return null
+    if (!isCharacter(first.collider)) return flat(first) ? 'ground' : null
+    if (this.standOnCharacters && flat(first)) return 'ground'
+    // On a character (its head or its shoulder): ground only if real ground holds it up as well.
+    return flat(cast((c) => !isCharacter(c))) ? 'ground' : first.collider
   }
 }
 

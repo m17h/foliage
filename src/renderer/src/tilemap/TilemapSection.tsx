@@ -7,11 +7,11 @@ import { useState } from 'react'
 import { HelpButton } from '@/learn/HelpButton'
 import { Brush, Grid3x3, Shirt } from 'lucide-react'
 import { updateEntity } from '@shared/scene-ops'
-import type { TilemapComponent } from '@shared/tilemap/format'
+import { liquidFrontOf, type TilemapComponent } from '@shared/tilemap/format'
 import { Button, Checkbox, Field, More, NumberField, Section, Select, toast } from '@/components/ui'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { useEditorStore } from '@/store/editor'
-import { dressPlaces, resizeTilemapEdges, setTilemapLayerVisible, type MapEdges } from './actions'
+import { dressPlaces, resizeTilemapEdges, setTilemapLayerVisible, setTilemapLiquidFront, type MapEdges } from './actions'
 import { tileTools, useTileTools } from './painter'
 import { useTilemapStore } from './store'
 
@@ -63,8 +63,24 @@ export function TilemapSection({ id }: { id: string }) {
             ))}
           </div>
         ) : null}
-        <More id="inspector.tilemap" count={3}>
+        <More id="inspector.tilemap" count={map?.doc.view === 'side' ? 4 : 3}>
           {map ? <SizeRow file={map.path} size={map.doc.size} /> : null}
+          {map?.doc.view === 'side' ? (
+            <Field label="Water tint" hint="Side view: how much water and lava show over a hero, enemy or coin in them (0%: drawn only behind them)">
+              <NumberField
+                aria-label="Water tint"
+                data-testid="tilemap-liquid-front"
+                value={Math.round(liquidFrontOf(map.doc) * 100)}
+                min={0}
+                max={100}
+                step={5}
+                precision={0}
+                unit="%"
+                onChange={(v) => setTilemapLiquidFront(map.path, v / 100)}
+                className="w-20"
+              />
+            </Field>
+          ) : null}
           <Checkbox
             checked={component.collider !== false}
             label="Tiles collide"

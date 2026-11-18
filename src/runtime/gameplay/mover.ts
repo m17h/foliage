@@ -154,6 +154,7 @@ export class Mover {
       this.fall.reset()
       return
     }
+    if (this.fall?.takeRescued()) v.set(0, 0, 0)
     // Bumping into walls stops the push into them.
     const got = this.character.velocity
     if (o.plane === '2d') {

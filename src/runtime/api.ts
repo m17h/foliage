@@ -686,12 +686,33 @@ export interface RaycastHit {
 export interface CharacterOptions {
   /** Highest ledge the character steps up onto, in meters. Default 0.35. */
   stepHeight?: number
+  /**
+   * Free room needed on top of a step before it steps up, in meters. Default
+   * in 3D: its collider's radius, at most 0.2 (a sliver lets a round bottom
+   * roll over the rest of an edge, climbing more than `stepHeight`); 2D: 0.05.
+   */
+  stepMinWidth?: number
   /** Steepest slope it can walk up, in RADIANS. Default 45° (Math.PI / 4). */
   maxSlope?: number
   /** Stays glued to the ground when walking down slopes and steps up to this distance, in meters. Default 0.3. */
   snapToGround?: number
   /** Pushes dynamic bodies it walks into. Default true. */
   pushBodies?: boolean
+  /**
+   * 3D: another character's head counts as ground (it can stand and jump
+   * on it). Default false: it slides off, and can't jump again from there
+   * (enemies pinned against a wall made a ladder over it). 2D ignores this.
+   */
+  standOnCharacters?: boolean
+  /**
+   * 3D: stopped dead by something met nearly head-on that a sidestep of at
+   * most this many meters clears (a post, a crate, a door's edge), it slips
+   * round that side instead of standing there pushing. A long wall or a
+   * corner still stops it. Default 0 (off: characters steered by code, such
+   * as enemies on a path, keep their own way); the player characters
+   * (ThirdPersonCharacter, FirstPersonCharacter) use 0.9. 2D ignores this.
+   */
+  slipAround?: number
   /**
    * 'rounded-box' stands it on a box with slightly rounded edges fitted to
    * its collider's bounds (2D platformers: tile corners can't catch a round
@@ -807,6 +828,13 @@ export interface Input {
   direction(action: DirectionAction): Vector2
   /** An amount action ("throttle"): -1..1 (0..1 without a negative side). Wheel bindings add the notches scrolled since the last frame, up = +1. */
   amount(action: AmountAction): number
+  /**
+   * The keyboard keys of a direction action's key bindings, per way: for the default "move",
+   * `{ up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: [...], right: [...] }`. For
+   * code that gives one way of a direction a button's job (↑ also jumps in a side view):
+   * `input.pressed(code)` and `input.down(code)` take these codes.
+   */
+  keysOf(action: DirectionAction): { up: string[]; down: string[]; left: string[]; right: string[] }
   /** `direction('move')`. */
   readonly move: Vector2
   /** `direction('look')`: screen pixels since the last frame, x = right, y = down (mouse and right stick). */

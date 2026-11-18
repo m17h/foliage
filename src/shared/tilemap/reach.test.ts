@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { defaultLayers, type TilemapDoc } from './format'
 import { TilemapData } from './data'
 import { terrainValue } from './ops'
-import { analyzeReach, checkPlacesReach, DEFAULT_MOVER, isStandCell, sideGridOf } from './reach'
+import { analyzeReach, checkPlacesReach, DEFAULT_MOVER, findTapPits, isStandCell, PIT_MAX_WIDTH, sideGridOf } from './reach'
 
 /** A side-view map from text rows: # earth, = one-way platform, H ladder, ^ spikes, / \ slopes, . air. */
 function level(rows: string[], places: TilemapDoc['places'] = []): { doc: TilemapDoc; data: TilemapData } {
@@ -158,6 +158,82 @@ describe('side-view reach: what the default hero (3 m jump, 6.5 m/s) can get to'
 
   it('says nothing about top-down maps', () => {
     const doc: TilemapDoc = { format: 'foliage.tilemap', version: 1, size: [8, 8], look: 'classic', view: 'top', layers: defaultLayers('top'), terrains: [], tiles: [], places: [{ id: 'chest-1', kind: 'chest', x: 1, y: 1 }], seed: 1 }
-    expect(checkPlacesReach(doc, TilemapData.forDoc(doc))).toEqual({ problems: [], reach: null })
+    expect(checkPlacesReach(doc, TilemapData.forDoc(doc))).toEqual({ problems: [], reach: null, pits: [] })
+  })
+})
+
+describe('side-view reach with quick taps (a player who never holds jump)', () => {
+  const pits = (rows: string[], start: [number, number], exit: [number, number] | null, all = false) => {
+    const { doc, data } = level(rows)
+    return findTapPits(sideGridOf(doc, data), start, exit, DEFAULT_MOVER, { all })
+  }
+
+  it('a tap hops one cell up (about 1.2 m, as PlatformerCharacter does with a 50 ms press), not two; a held jump does three', () => {
+    const rows = (n: number) => ['..........', '..........', '..........', '..........', ...Array.from({ length: 4 }, (_, i) => (i >= 4 - n ? '......####' : '..........')), '##########']
+    const { doc: d1, data: a1 } = level(rows(1))
+    const { doc: d2, data: a2 } = level(rows(2))
+    expect(analyzeReach(sideGridOf(d1, a1), [1, 7], DEFAULT_MOVER, { taps: true }).canStand(8, 6)).toBe(true)
+    expect(analyzeReach(sideGridOf(d2, a2), [1, 7], DEFAULT_MOVER, { taps: true }).canStand(8, 5)).toBe(false)
+    expect(analyzeReach(sideGridOf(d2, a2), [1, 7]).canStand(8, 5)).toBe(true)
+    // A longer press clears two (the simulation is a little cautious: the game does it from about 0.1 s).
+    expect(analyzeReach(sideGridOf(d2, a2), [1, 7], { ...DEFAULT_MOVER, tapTime: 0.15 }, { taps: true }).canStand(8, 5)).toBe(true)
+  })
+
+  it('finds a pond pit with sheer sides two deep on the way (game E), not one with a step in it', () => {
+    const sheer = [
+      '....................',
+      '....................',
+      '....................',
+      '....................',
+      '#######....#########',
+      '#######....#########',
+      '####################',
+    ]
+    expect(pits(sheer, [1, 3], [18, 3])).toEqual([{ x0: 7, x1: 10, y0: 5, y1: 5, cells: 4 }])
+    const stepped = [
+      '....................',
+      '....................',
+      '....................',
+      '....................',
+      '#######....#########',
+      '#######.##.#########',
+      '####################',
+    ]
+    // Stepped the generator's way: one row in at each side, two in the middle.
+    const generator = [
+      '....................',
+      '....................',
+      '....................',
+      '....................',
+      '#######...##########',
+      '########.###########',
+      '####################',
+    ]
+    expect(pits(stepped, [1, 3], [18, 3])).toEqual([])
+    expect(pits(generator, [1, 3], [18, 3])).toEqual([])
+  })
+
+  it('a ledge that needs a held jump is not a pit (the player can still go back); a wide valley only with `all`', () => {
+    const ledge = [
+      '....................',
+      '....................',
+      '..............######',
+      '..............######',
+      '####################',
+    ]
+    expect(pits(ledge, [1, 3], [18, 1], true)).toEqual([])
+    // A drop of three, then a ledge of two, far apart: stuck for taps, but a valley with its way on ahead.
+    const valley = [
+      '..............................',
+      '..............................',
+      '#####.......................##',
+      '#####.......................##',
+      '#####.........................',
+      '##############################',
+    ]
+    expect(pits(valley, [1, 1], [28, 1])).toEqual([])
+    const all = pits(valley, [1, 1], [28, 1], true)
+    expect(all).toHaveLength(1)
+    expect(all[0]!.x1 - all[0]!.x0 + 1).toBeGreaterThan(PIT_MAX_WIDTH)
   })
 })

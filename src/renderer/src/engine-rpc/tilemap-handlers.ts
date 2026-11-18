@@ -49,14 +49,17 @@ async function levelLine(map: OpenTilemap, settled: SideFinishReport | undefined
   if (map.doc.size[0] * map.doc.size[1] > 4_000_000) return `
 Level: ${edges ? 'walls at both ends' : 'open ends'}.`
   const resolver = await loadedResolver(map.doc, readProjectBytes)
-  const { problems } = checkPlacesReach(map.doc, map.data, { info: (x, y) => cellInfo(map.doc, map.data, resolver, x, y) })
+  const { problems, pits } = checkPlacesReach(map.doc, map.data, { info: (x, y) => cellInfo(map.doc, map.data, resolver, x, y), pits: true })
   const moved = settled?.moved.length ? ` (the generator moved ${settled.moved.length} onto the ground or within reach)` : ''
   const reach = problems.length
     ? `${problems.length} marked places fail the reach check: ${problems.slice(0, 6).map((q) => `${q.id} ${q.x},${q.y} ${q.problem}`).join('; ')}.`
     : `Every marked place rests on the ground and is reachable from the start with one 3 m jump${moved}.`
   const exit = exitDoor ? ' The exit door ends the level (its Teleport "Ends the level": "Level complete!", then the scene starts over); set its Scene to go on to another level.' : ''
+  const holes = pits.length
+    ? ` ${pits.length} pit${pits.length > 1 ? 's' : ''} a short hop can't climb out of (a player who taps jump is stuck): ${pits.slice(0, 4).map((q) => `cells ${q.x0}-${q.x1}, row ${q.y1}`).join('; ')}; give each a step one cell high or make it shallower.`
+    : ' No pit needs a held jump to get out of.'
   return `
-Level: ${edges ? 'walls at both ends' : 'open ends (the player can fall off them)'}. ${reach}${exit} A 3 m jump climbs 3 cells: keep coins and ledges you add within that.`
+Level: ${edges ? 'walls at both ends' : 'open ends (the player can fall off them)'}. ${reach}${holes}${exit} A 3 m jump climbs 3 cells, a short hop 1: keep coins and ledges you add within that, and pits you dig one cell deep or stepped.`
 }
 
 export const tilemapHandlers: Handlers = {

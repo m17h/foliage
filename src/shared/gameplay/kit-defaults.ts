@@ -34,11 +34,12 @@ const has = (tags: ReadonlySet<string>, ...any: string[]) => any.some((t) => tag
 /**
  * Settings written onto a behavior when the editor or the kit makes it new (the 2D kit, Add >
  * Enemy, set_up_character, the card's Add): a new enemy gives the player a moment at the start
- * (`waitsAtStart` 4 s). The behavior's own defaults stay as they were, so games made before keep
- * playing the same.
+ * (`waitsAtStart` 4 s); a new side-view hero also jumps with ↑ / W (`upJumps`). The behavior's own
+ * defaults stay as they were, so games made before keep playing the same.
  */
 export const NEW_BEHAVIOR_SETTINGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   Enemy: { waitsAtStart: 4 },
+  PlatformerCharacter: { upJumps: true },
 }
 
 /** `settings` for a new `behavior`, with what a new one gets (explicit settings win). */

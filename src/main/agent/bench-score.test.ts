@@ -10,7 +10,7 @@ import {
   changedFileCount, followUpChangedNothing, undoPlanFileCount, undoTested, FOLLOW_UP_UNCHANGED,
   undoComplete, undoIncomplete, undoLeftovers, UNDO_INCOMPLETE,
   keptAllHandEdits, median, planCodeHandEdits, planSceneHandEdits, plainClaudeArgs, plainSessionSettings, renderReport, sameValue,
-  sceneValueAt, summarizeStreamJson, webPlayOutcome, FOLIAGE_PAGE_CODE,
+  sceneValueAt, summarizeStreamJson, webPlayOutcome, FOLIAGE_PAGE_CODE, describeHandEditsForReview,
 } from '../../../scripts/bench-score.mjs'
 
 type Doc = { entities: Record<string, unknown>[]; environment: Record<string, unknown> }
@@ -438,5 +438,32 @@ describe('plan, cost and the plain command line', () => {
     expect(b).toEqual(expect.arrayContaining(['--resume', 's-1', 'bypassPermissions']))
     expect(b).not.toContain('--model')
     expect(b).not.toContain('--allowedTools')
+  })
+})
+
+describe('hand edits for blind reviewers', () => {
+  it('never rounds a small tunable to 0 (a mouse sensitivity of 0.0035)', () => {
+    const files = [{ path: 'src/camera.ts', text: 'export const MOUSE_SENSITIVITY = 0.0035\nexport const TURN_SPEED = 2.2\n' }]
+    const edits = planCodeHandEdits(files)
+    for (const e of edits) expect(e.replace).not.toMatch(/=\s*0\s*$/)
+    const sens = edits.find((e) => e.find.includes('MOUSE_SENSITIVITY'))
+    if (sens) expect(Number(sens.replace.split('=')[1])).toBeGreaterThan(0.004)
+  })
+
+  it('describes edits without file paths, code syntax or the arm', () => {
+    const foliage = describeHandEditsForReview([
+      { kind: 'move', label: 'Move "Wall North" 1.5 to the right', applied: true },
+      { kind: 'recolor', label: 'Color "Wall East" #e0457b', applied: true },
+      { kind: 'environment', label: 'Ambient light 0.31', applied: true },
+    ])
+    const plain = describeHandEditsForReview([
+      { kind: 'move', label: 'Move x 0 -> 40 (src/main.ts:23)', applied: true },
+      { kind: 'param', label: 'Change RUN_SPEED 280 -> 384 (src/main.ts:15)', applied: true },
+      { kind: 'recolor', label: 'Color 0x5a6b3a -> 0xe0457b (src/main.ts:13)', applied: true },
+      { kind: 'resize', label: 'Resize COIN_RADIUS 10 -> 14 (src/main.ts:36)', applied: false },
+    ])
+    expect(foliage).toEqual(['Moved "wall north" a short way to the right.', 'Recolored "wall east" to #e0457b.', 'Raised the ambient light a little.'])
+    expect(plain).toEqual(['Moved one object a short way to the right.', 'Changed a setting (run speed) by about a third.', 'Recolored one thing to #e0457b.'])
+    for (const line of [...foliage, ...plain]) expect(line).not.toMatch(/src\/|\.ts|0x|->|[A-Z]{2,}_/)
   })
 })

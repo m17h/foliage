@@ -160,8 +160,23 @@ export const TilemapDocSchema = z.object({
    * them) or let it run off ("open"). Unset: see `mapEnds`.
    */
   ends: z.enum(['walls', 'open']).optional(),
+  /**
+   * Side view: how much water and lava show over what is in them (0..1). They are drawn behind
+   * characters as before and again in front at this strength, so a hero wading in a pond is
+   * under its surface. 0 draws them only behind. Unset: `DEFAULT_LIQUID_FRONT`.
+   */
+  liquidFront: z.number().min(0).max(1).optional(),
 })
 export type TilemapDoc = z.infer<typeof TilemapDocSchema>
+
+/** How much side-view water and lava show over what is in them when a map does not say. */
+export const DEFAULT_LIQUID_FRONT = 0.5
+
+/** A map's `liquidFront` (side view only; seen from above, water is ground and draws under everything). */
+export function liquidFrontOf(doc: Pick<TilemapDoc, 'view' | 'liquidFront'>): number {
+  if (doc.view !== 'side') return 0
+  return doc.liquidFront ?? DEFAULT_LIQUID_FRONT
+}
 
 /**
  * Whether a map's ends stop the player: its `ends`, else walls for side

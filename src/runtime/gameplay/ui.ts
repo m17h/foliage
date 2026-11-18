@@ -71,6 +71,24 @@ export interface ScreenSpec {
   backdrop: string
   /** Key hints under the choices ("Space", "Enter"). */
   keys?: string[]
+  /** How to play, on the card (the title): the controls ("Space" "Jump"), or a line written by hand. */
+  controls?: HelpControl[]
+  controlsText?: string
+}
+
+/** One control of the "how to play" hint: the key or button and what it does. */
+export interface HelpControl {
+  keys: string
+  label: string
+}
+
+/** The "how to play" panel at the start: the goal and the controls. */
+export interface HelpSpec {
+  /** What to do ("Defeat both enemies"); empty: none. */
+  goal?: string
+  controls: HelpControl[]
+  /** A line written by hand instead of the controls. */
+  text?: string
 }
 
 /** The game rules' readout in the top corner: lives, time, the goal's count. */
@@ -79,10 +97,12 @@ export interface LoopStatus {
   lives: number | null
   /** The clock, as shown ("0:45"), or null. */
   time: string | null
+  /** What the clock is for, before it ("Survive"); empty: the clock alone. */
+  timeLabel?: string
   /** The clock is nearly out (it shows in warning red). */
   hurry?: boolean
-  /** The goal's progress ("3 / 10" with its icon), or null. */
-  goal: { icon: string; text: string } | null
+  /** The goal's progress with its icon and what it counts ("sword", "Defeated", "0 / 2"), or null. */
+  goal: { icon: string; label?: string; text: string } | null
 }
 
 interface Theme {
@@ -162,6 +182,8 @@ export function gameplayUI(game: Game): GameplayUI {
 function headless(): Partial<GameplayUI> {
   const none = () => {}
   let d: { pages: DialogPage[]; page: number; choice: number; resolve: (choice: number) => void } | null = null
+  let status: LoopStatus | null = null
+  let help: HelpSpec | null = null
   const end = (choice: number) => {
     const open = d
     d = null
@@ -184,7 +206,19 @@ function headless(): Partial<GameplayUI> {
     onScreenChoice: none,
     fade: none,
     banner: none,
-    setStatus: none,
+    // The readout and the help are kept (not drawn), so headless games and tests can read what would show.
+    setStatus: (s: LoopStatus | null) => {
+      status = s
+    },
+    get statusShown() {
+      return status
+    },
+    showHelp: (spec: HelpSpec | null) => {
+      help = spec
+    },
+    get helpShown() {
+      return help
+    },
     newTry: none,
     hudShows: () => false,
     get screenShown() {
@@ -234,6 +268,11 @@ export class GameplayUI {
   private bannerBox: HTMLElement
   private fadeBox: HTMLElement
   private screenBox: HTMLElement
+  private helpBox: HTMLElement
+  private help: HelpSpec | null = null
+  private helpKey = ''
+  /** The HUD and the readout fade while what matters (the player, pickups, enemies) is under them. */
+  private underHud = { hud: false, status: false, checked: 0 }
   private screen: ScreenSpec | null = null
   private screenKey = ''
   private screenPick: ((choice: number) => void) | null = null
@@ -269,6 +308,9 @@ export class GameplayUI {
     this.messageBox = el('div', { position: 'absolute', left: '50%', top: '16%', transform: 'translateX(-50%)', display: 'none', padding: '0.55em 1em', maxWidth: '70%', textAlign: 'center', transition: 'opacity 0.25s' }, this.root)
     this.dialogBox = el('div', { position: 'absolute', left: '50%', bottom: '5%', transform: 'translateX(-50%)', width: 'min(86%, 46em)', minHeight: '6.2em', display: 'none', padding: '0.9em 1.1em', boxSizing: 'border-box', pointerEvents: 'auto' }, this.root)
     this.statusBox = el('div', { position: 'absolute', display: 'none', flexDirection: 'column', gap: '0.3em', alignItems: 'flex-end' }, this.root)
+    for (const box of [this.hudBox, this.statusBox]) box.style.transition = 'opacity 0.25s ease-out'
+    // How to play (the goal and the controls) at the start, low in the middle; it fades out.
+    this.helpBox = el('div', { position: 'absolute', left: '50%', bottom: '6%', transform: 'translateX(-50%)', display: 'none', flexDirection: 'column', alignItems: 'center', gap: '0.45em', padding: '0.6em 1.1em', width: 'max-content', maxWidth: '92%', boxSizing: 'border-box', textAlign: 'center', opacity: '0', transition: 'opacity 0.6s ease-out' }, this.root)
     this.bannerBox = el('div', { position: 'absolute', left: '50%', top: '36%', transform: 'translate(-50%, -50%)', display: 'none', alignItems: 'center', gap: '0.5em', padding: '0.45em 1em', whiteSpace: 'nowrap', transition: 'opacity 0.3s', zIndex: '2' }, this.root)
     // The dim over everything when a life is lost; the banner (lives left) and the screens show above it.
     this.fadeBox = el('div', { position: 'absolute', inset: '0', background: '#0b0814', opacity: '0', pointerEvents: 'none', zIndex: '1' }, this.root)
@@ -304,6 +346,8 @@ export class GameplayUI {
     this.lastStatus = ''
     this.screenKey = ''
     if (this.screen) this.renderScreen()
+    this.helpKey = ''
+    if (this.help) this.renderHelp()
     this.lastHealth = ''
     this.lastCounters = ''
   }
@@ -324,7 +368,8 @@ export class GameplayUI {
   }
 
   private applyLook(): void {
-    for (const box of [this.promptBox, this.messageBox, this.dialogBox, this.bannerBox]) this.panelStyle(box)
+    for (const box of [this.promptBox, this.messageBox, this.dialogBox, this.bannerBox, this.helpBox]) this.panelStyle(box)
+    this.helpKey = ''
     const t = THEMES[this.settings.look]
     Object.assign(this.root.style, { font: t.font, color: t.text, imageRendering: t.pixel ? 'pixelated' : 'auto' })
     this.measure()
@@ -347,6 +392,8 @@ export class GameplayUI {
   hideHud(): void {
     this.hudOn = false
     this.hudBox.style.display = 'none'
+    this.hudBox.style.opacity = '1'
+    this.underHud.hud = false
     this.bossBox.style.display = 'none'
   }
 
@@ -549,6 +596,60 @@ export class GameplayUI {
     this.status = status
   }
 
+  /** The readout set last (null: none). */
+  get statusShown(): LoopStatus | null {
+    return this.status
+  }
+
+  /**
+   * How to play: the goal and the controls in a panel low in the middle of the view (GameRules shows
+   * it as play starts). Calling it again with other text redraws it; null fades it out.
+   */
+  showHelp(spec: HelpSpec | null): void {
+    if (!spec || (!spec.goal && !spec.text && !spec.controls.length)) {
+      if (!this.help) return
+      this.help = null
+      this.helpBox.style.opacity = '0'
+      const box = this.helpBox
+      setTimeout(() => {
+        if (!this.help) box.style.display = 'none'
+      }, 650)
+      return
+    }
+    const first = !this.help
+    this.help = spec
+    this.renderHelp()
+    if (!first) return
+    this.helpBox.style.display = 'flex'
+    void this.helpBox.offsetWidth
+    this.helpBox.style.opacity = '1'
+  }
+
+  /** The help shown now (null: none). */
+  get helpShown(): HelpSpec | null {
+    return this.help
+  }
+
+  /** The controls as key caps with what they do ("[Space] Jump"), wrapping as one row. */
+  private controlsRow(controls: readonly HelpControl[], text?: string): string {
+    if (text) return `<div style="max-width:40em">${escapeHtml(text)}</div>`
+    const gap = THEMES[this.settings.look].pixel ? `${this.unit * 2}px ${this.unit * 5}px` : '0.35em 1.1em'
+    const items = controls.map((c) => `<span style="display:inline-flex;align-items:center;gap:0.4em;white-space:nowrap">${this.keyCap(c.keys)}<span>${escapeHtml(c.label)}</span></span>`).join('')
+    return `<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:${gap}">${items}</div>`
+  }
+
+  private renderHelp(): void {
+    const h = this.help
+    if (!h) return
+    const key = JSON.stringify(h) + this.settings.look + this.unit
+    if (key === this.helpKey) return
+    this.helpKey = key
+    const t = THEMES[this.settings.look]
+    const goal = h.goal ? `<div style="color:${t.accent};font-size:1.05em">${escapeHtml(h.goal)}</div>` : ''
+    const controls = h.text || h.controls.length ? `<div style="font-size:0.85em;color:${t.text}">${this.controlsRow(h.controls, h.text)}</div>` : ''
+    this.helpBox.innerHTML = goal + controls
+  }
+
   /** A new try of the level (a restart): forgets the totals the HUD remembered; clears the loop's card, fade, banner and readout. */
   newTry(): void {
     this.totalsKnown.clear()
@@ -557,12 +658,15 @@ export class GameplayUI {
     this.fade(0, 0)
     this.status = null
     this.bannerBox.style.display = 'none'
+    this.help = null
+    this.helpBox.style.display = 'none'
+    this.helpBox.style.opacity = '0'
   }
 
   private drawStatus(): void {
     const st = this.status
     const s = this.settings
-    const key = st ? `${st.lives}|${st.time}|${st.hurry}|${st.goal?.icon}|${st.goal?.text}|${s.look}|${this.unit}` : 'none'
+    const key = st ? `${st.lives}|${st.time}|${st.timeLabel}|${st.hurry}|${st.goal?.icon}|${st.goal?.label}|${st.goal?.text}|${s.look}|${this.unit}` : 'none'
     if (key === this.lastStatus) return
     this.lastStatus = key
     if (!st || (st.lives === null && st.time === null && !st.goal)) {
@@ -575,12 +679,13 @@ export class GameplayUI {
     const pad = t.pixel ? `${u}px ${u * 3}px ${u}px ${u * 2}px` : '0.15em 0.65em 0.15em 0.4em'
     const panel = s.look === 'clean' ? `background:${t.panel};border-radius:99px;border:0.08em solid ${t.border}` : s.look === 'storybook' ? `background:${t.panel};border-radius:${t.radius};border:0.08em solid ${t.border}` : ''
     const shadow = t.pixel ? `text-shadow:${u * 0.5}px ${u * 0.5}px 0 #0b0814` : ''
-    const pill = (icon: string, text: string, color = '') =>
-      `<div style="display:flex;align-items:center;gap:0.4em;padding:${pad};${panel};${shadow}"><div style="width:${size};height:${size}">${iconSvg(icon, { smooth: !t.pixel })}</div><span${color ? ` style="color:${color}"` : ''}>${escapeHtml(text)}</span></div>`
+    // A pill: its icon, what it counts in a quieter color ("Defeated"), and the value.
+    const pill = (icon: string, text: string, color = '', label = '') =>
+      `<div style="display:flex;align-items:center;gap:0.4em;padding:${pad};${panel};${shadow}"><div style="width:${size};height:${size}">${iconSvg(icon, { smooth: !t.pixel })}</div>${label ? `<span style="${t.pixel ? `color:${t.text}` : `color:${t.sub};font-size:0.8em`}">${escapeHtml(label)}</span>` : ''}<span${color ? ` style="color:${color}"` : ''}>${escapeHtml(text)}</span></div>`
     let html = ''
     if (st.lives !== null) html += pill('life', `× ${st.lives}`)
-    if (st.time !== null) html += pill('clock', st.time, st.hurry ? '#ff7a7a' : '')
-    if (st.goal) html += pill(st.goal.icon, st.goal.text)
+    if (st.time !== null) html += pill('clock', st.time, st.hurry ? '#ff7a7a' : '', st.timeLabel ?? '')
+    if (st.goal) html += pill(st.goal.icon, st.goal.text, '', st.goal.label ?? '')
     this.statusBox.innerHTML = html
     this.statusBox.style.display = 'flex'
   }
@@ -629,8 +734,10 @@ export class GameplayUI {
     const keys = (sc.keys ?? []).map((k) => this.keyCap(k)).join('<span style="opacity:0.7">or</span>')
     const hint = keys ? `<div style="margin-top:1.1em;font-size:0.75em;color:${t.sub};display:flex;align-items:center;justify-content:center;gap:0.45em">${keys}${sc.choices.length > 1 ? '<span>· arrows choose</span>' : ''}</div>` : ''
     const sub = sc.text ? `<div style="margin-top:0.6em;color:${t.sub}">${escapeHtml(sc.text)}</div>` : ''
+    // How to play, on the title card: the controls under the goal.
+    const how = sc.controlsText || sc.controls?.length ? `<div style="margin-top:0.9em;font-size:0.78em;color:${t.text}">${this.controlsRow(sc.controls ?? [], sc.controlsText)}</div>` : ''
     // The look's font names are quoted: single quotes inside the style attribute.
-    this.screenBox.innerHTML = `<div style="${cardStyle};font:${t.font.replace(/"/g, "'")};text-align:center;max-width:94%;box-sizing:border-box;transform:${first ? 'translateY(0.8em) scale(0.96)' : 'translateY(0) scale(1)'};transition:transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2)"><div style="${titleStyle}">${escapeHtml(sc.title)}</div>${sub}<div style="margin-top:1.2em;display:flex;flex-direction:column;align-items:center;gap:${pixel ? `${u * 2.5}px` : '0.55em'}">${choices}</div>${hint}</div>`
+    this.screenBox.innerHTML = `<div style="${cardStyle};font:${t.font.replace(/"/g, "'")};text-align:center;max-width:94%;box-sizing:border-box;transform:${first ? 'translateY(0.8em) scale(0.96)' : 'translateY(0) scale(1)'};transition:transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2)"><div style="${titleStyle}">${escapeHtml(sc.title)}</div>${sub}${how}<div style="margin-top:1.2em;display:flex;flex-direction:column;align-items:center;gap:${pixel ? `${u * 2.5}px` : '0.55em'}">${choices}</div>${hint}</div>`
     for (const node of this.screenBox.querySelectorAll<HTMLElement>('[data-screen-choice]')) {
       node.onclick = () => this.screenPick?.(Number(node.dataset.screenChoice))
     }
@@ -670,10 +777,57 @@ export class GameplayUI {
       if (now > this.bannerUntil + 320) this.bannerBox.style.display = 'none'
     }
     this.drawStatus()
+    if (this.help) this.helpBox.style.visibility = this.dialog || this.screen ? 'hidden' : 'visible'
+    if (now - this.underHud.checked > 100) {
+      this.underHud.checked = now
+      this.keepClear()
+    }
     if (!this.hudOn) return
     this.drawHealth()
     this.drawCounters()
     this.drawBoss(now)
+  }
+
+  /**
+   * The HUD and the readout fade (still readable) while the player, a pickup or an enemy is under
+   * them, so nothing that matters hides behind the corner text (a coin high in a platformer level).
+   */
+  private keepClear(): void {
+    const boxes = [
+      { box: this.hudBox, on: this.hudOn, key: 'hud' as const },
+      { box: this.statusBox, on: this.statusBox.style.display !== 'none', key: 'status' as const },
+    ]
+    if (!boxes.some((b) => b.on)) return
+    const view = this.game.ui.getBoundingClientRect()
+    if (!view.width || !view.height) return
+    const pad = 6
+    const rects = boxes.map((b) => {
+      if (!b.on) return null
+      const r = b.box.getBoundingClientRect()
+      return r.width && r.height ? { l: r.left - view.left - pad, r: r.right - view.left + pad, t: r.top - view.top - pad, b: r.bottom - view.top + pad } : null
+    })
+    const things: Entity[] = []
+    const player = findPlayer(this.game)
+    if (player) things.push(player)
+    for (const name of ['Pickup', 'Enemy']) for (const e of this.game.findByBehavior(name)) if (things.length < 80 && e.active) things.push(e)
+    const camera = this.game.camera
+    camera.updateMatrixWorld()
+    const under = [false, false]
+    for (const thing of things) {
+      if (under.every((u, i) => u || !rects[i])) break
+      const p = thing.getWorldPosition(_top).project(camera)
+      if (p.z < -1 || p.z > 1) continue
+      const x = ((p.x + 1) / 2) * view.width
+      const y = ((1 - p.y) / 2) * view.height
+      rects.forEach((r, i) => {
+        if (r && x >= r.l && x <= r.r && y >= r.t && y <= r.b) under[i] = true
+      })
+    }
+    boxes.forEach((b, i) => {
+      if (this.underHud[b.key] === under[i]) return
+      this.underHud[b.key] = under[i]!
+      b.box.style.opacity = under[i] ? '0.45' : '1'
+    })
   }
 
   /** Puts the prompt above what it is about (on screen), else at the bottom of the screen. */

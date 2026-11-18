@@ -18,6 +18,8 @@ export interface ViewportHandle {
   focusSelection(): void
   /** 3D view: looks at a place in the world so a sphere of `radius` meters around it fills the view. */
   frameAround(center: [number, number, number], radius: number): void
+  /** 3D view: looks at a place and marks it for a moment (the way-out notice's "Show me"); nothing in the scene changes. */
+  showSpot?(at: [number, number, number], radius?: number): void
   /** Returns the camera to the default overview of the scene. */
   resetView(): void
   /** Puts the editor camera at once: looking at \`at\` from \`from\`, or keeping its direction at \`distance\` meters (2D: centered, \`distance\` half the height shown). */

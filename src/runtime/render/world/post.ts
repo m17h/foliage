@@ -70,15 +70,32 @@ const aoFragment = /* glsl */ `
     return p.xyz / p.w;
   }
 
+  // Every depth read names one full-resolution texel and rebuilds the position at that texel's
+  // centre. This pass runs at half resolution, so its pixel centres fall exactly on the borders
+  // between depth texels: a plain nearest lookup there picks either side by rounding, and on
+  // some screen rows the centre and its neighbour came from the same texel. The normal built from
+  // them was wrong and flat ground got dark horizontal stripes at fixed screen rows.
+  ivec2 depthMax;
+  vec3 viewAt( ivec2 t, out float d ) {
+    t = clamp( t, ivec2( 0 ), depthMax );
+    d = texelFetch( tDepth, t, 0 ).r;
+    return viewPos( ( vec2( t ) + 0.5 ) * uTexel, d );
+  }
+
   void main() {
-    float d = texture2D( tDepth, vUv ).r;
+    depthMax = textureSize( tDepth, 0 ) - 1;
+    // The texel below and left of this pixel's centre (the same choice on every row and column).
+    ivec2 c = ivec2( floor( vUv / uTexel - 0.5 ) );
+    float d;
+    vec3 p = viewAt( c, d );
     if ( d >= 0.99999 ) { gl_FragColor = vec4( 1.0 ); return; }
-    vec3 p = viewPos( vUv, d );
+    vec2 cuv = ( vec2( c ) + 0.5 ) * uTexel;
     // Normal from the nearer neighbours on each axis (stable at depth edges).
-    vec3 px1 = viewPos( vUv + vec2( uTexel.x, 0.0 ), texture2D( tDepth, vUv + vec2( uTexel.x, 0.0 ) ).r );
-    vec3 px0 = viewPos( vUv - vec2( uTexel.x, 0.0 ), texture2D( tDepth, vUv - vec2( uTexel.x, 0.0 ) ).r );
-    vec3 py1 = viewPos( vUv + vec2( 0.0, uTexel.y ), texture2D( tDepth, vUv + vec2( 0.0, uTexel.y ) ).r );
-    vec3 py0 = viewPos( vUv - vec2( 0.0, uTexel.y ), texture2D( tDepth, vUv - vec2( 0.0, uTexel.y ) ).r );
+    float nd;
+    vec3 px1 = viewAt( c + ivec2( 1, 0 ), nd );
+    vec3 px0 = viewAt( c - ivec2( 1, 0 ), nd );
+    vec3 py1 = viewAt( c + ivec2( 0, 1 ), nd );
+    vec3 py0 = viewAt( c - ivec2( 0, 1 ), nd );
     vec3 dx = abs( px1.z - p.z ) < abs( p.z - px0.z ) ? px1 - p : p - px0;
     vec3 dy = abs( py1.z - p.z ) < abs( p.z - py0.z ) ? py1 - p : p - py0;
     vec3 n = normalize( cross( dx, dy ) );
@@ -87,16 +104,20 @@ const aoFragment = /* glsl */ `
     float screenRadius = uRadius * uProj[ 1 ][ 1 ] * 0.5 / mix( max( -p.z, 0.05 ), 1.0, ortho );
     screenRadius = min( screenRadius, 0.12 );
     float aspect = uTexel.y / uTexel.x;
-    float noise = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+    // Each pixel turns its sample pattern by one of 16 steps, laid out as a 4x4 Bayer tile: the
+    // blur's 4x4 footprint holds every step once, so the pattern averages out completely instead of
+    // leaving the faint diagonal hatching a per-pixel gradient noise left in contact shadows.
+    ivec2 cell = ivec2( gl_FragCoord.xy ) & 3;
+    int bayer[ 16 ] = int[ 16 ]( 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 );
+    float noise = ( float( bayer[ cell.y * 4 + cell.x ] ) + 0.5 ) / 16.0;
     float sum = 0.0;
     for ( int i = 0; i < MAX_SAMPLES; i ++ ) {
       if ( i >= uSamples ) break;
       float t = ( float( i ) + 0.5 ) / float( uSamples );
-      float angle = ( float( i ) + noise ) * 2.39996323 + noise * 6.2831853;
+      float angle = float( i ) * 2.39996323 + noise * 6.2831853;
       vec2 offset = vec2( cos( angle ) / aspect, sin( angle ) ) * screenRadius * mix( 0.15, 1.0, t * t );
-      vec2 uv = vUv + offset;
-      float sd = texture2D( tDepth, uv ).r;
-      vec3 q = viewPos( uv, sd );
+      float sd;
+      vec3 q = viewAt( ivec2( floor( ( cuv + offset ) / uTexel ) ), sd );
       vec3 v = q - p;
       float vv = dot( v, v );
       float vn = dot( v, n );
@@ -121,15 +142,46 @@ const blurFragment = /* glsl */ `
     float z = d * 2.0 - 1.0;
     return 2.0 * uNear * uFar / ( uFar + uNear - z * ( uFar - uNear ) );
   }
+  // Depth at one definite full-resolution texel. These coordinates land on the borders between
+  // depth texels, where a nearest lookup would pick either side by rounding (see the AO pass).
+  vec2 depthSize;
+  ivec2 texelOf( vec2 uv ) {
+    return clamp( ivec2( floor( uv * depthSize - 0.5 ) ), ivec2( 0 ), ivec2( depthSize ) - 1 );
+  }
+  float depthAt( ivec2 t ) {
+    return linearDepth( texelFetch( tDepth, clamp( t, ivec2( 0 ), ivec2( depthSize ) - 1 ), 0 ).r );
+  }
+  // What changes evenly across the screen on a flat surface: 1/depth in perspective, depth in ortho.
+  float toPlane( float z ) { return uOrtho > 0.5 ? z : 1.0 / max( z, 1e-6 ); }
+  float fromPlane( float v ) { return uOrtho > 0.5 ? v : 1.0 / max( v, 1e-6 ); }
+  // Its change per texel along one axis: the gentler side (so an edge next to the pixel is not
+  // followed), none when both sides jump (the pixel sits on a thin edge).
+  float slopeOf( float c, float lo, float hi ) {
+    float a = hi - c;
+    float b = c - lo;
+    float s = abs( a ) < abs( b ) ? a : b;
+    return abs( s ) > 0.05 * abs( c ) ? 0.0 : s;
+  }
   void main() {
-    float center = linearDepth( texture2D( tDepth, vUv ).r );
+    depthSize = vec2( textureSize( tDepth, 0 ) );
+    ivec2 ct = texelOf( vUv );
+    float center = depthAt( ct );
+    float fc = toPlane( center );
+    vec2 slope = vec2(
+      slopeOf( fc, toPlane( depthAt( ct - ivec2( 1, 0 ) ) ), toPlane( depthAt( ct + ivec2( 1, 0 ) ) ) ),
+      slopeOf( fc, toPlane( depthAt( ct - ivec2( 0, 1 ) ) ), toPlane( depthAt( ct + ivec2( 0, 1 ) ) ) ) );
     float sum = 0.0;
     float weight = 0.0;
     for ( int y = -2; y <= 1; y ++ ) {
       for ( int x = -2; x <= 1; x ++ ) {
         vec2 uv = vUv + ( vec2( float( x ), float( y ) ) + 0.5 ) * uTexel;
-        float z = linearDepth( texture2D( tDepth, uv ).r );
-        float w = 1.0 / ( 1e-3 + abs( z - center ) / max( center, 1e-3 ) * 40.0 );
+        ivec2 t = texelOf( uv );
+        float z = depthAt( t );
+        // Compared with where the centre's surface would be there, not with the centre's own depth:
+        // ground seen at a low angle changes depth from row to row, and comparing with the centre
+        // shut out the rows above and below, so the blur could not smooth the sampling pattern.
+        float expected = fromPlane( fc + dot( slope, vec2( t - ct ) ) );
+        float w = 1.0 / ( 1e-3 + abs( z - expected ) / max( center, 1e-3 ) * 40.0 );
         sum += texture2D( tAO, uv ).r * w;
         weight += w;
       }
@@ -555,3 +607,6 @@ function setDefine(material: ShaderMaterial, name: string, on: boolean): void {
 
 const _size = new Vector2()
 const _clear = new Color()
+
+/** The stack's fragment shaders (for tests). */
+export const POST_SHADERS = { ao: aoFragment, blur: blurFragment, bloomPrefilter, bloomDown, bloomUp, final: finalFragment } as const

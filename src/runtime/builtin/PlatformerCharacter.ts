@@ -60,6 +60,7 @@ export default defineBehavior({
     jumpCut: { type: 'number', default: 0.45, min: 0, max: 1, step: 0.05, unit: '×', label: 'Short hop', description: 'Upward speed kept when jump is let go early. Lower gives more control over jump height.', group: 'More' },
     coyoteTime: { type: 'number', default: 0.12, min: 0, max: 0.4, step: 0.01, unit: 's', label: 'Ledge grace', description: 'A jump still works this long after running off a ledge.', group: 'More' },
     jumpBuffer: { type: 'number', default: 0.12, min: 0, max: 0.4, step: 0.01, unit: 's', label: 'Early jump', description: 'A jump pressed this long before landing happens on landing.', group: 'More' },
+    upJumps: { type: 'boolean', default: false, label: '↑ jumps too', description: 'The up keys of Move (W, ↑) jump as well as Jump (higher while held). On a ladder they still climb; in front of a closed door or a way in that is used, they go in.', group: 'More' },
     maxFallSpeed: { type: 'number', default: 20, min: 2, max: 80, step: 0.5, unit: 'm/s', label: 'Max fall speed', description: 'Falling never gets faster than this.', group: 'More' },
     wallJump: { type: 'boolean', default: false, label: 'Wall jumps', description: 'Slides down walls it pushes against and jumps off them.', group: 'More' },
     wallSlideSpeed: { type: 'number', default: 2.5, min: 0, max: 20, step: 0.1, unit: 'm/s', label: 'Wall slide speed', description: 'How fast it slides down a wall.', group: 'More' },
@@ -394,6 +395,20 @@ export default defineBehavior({
       })
     }
 
+    /** The way in in front (last frame) that ↑ uses instead of jumping ("↑ jumps too"). */
+    let enterAhead: Entity | null = null
+    /** Something ↑ goes into: a Teleport used by hand (an exit, a house door) or a closed Door that opens by hand. */
+    const goesIn = (thing: Entity | null): boolean => {
+      for (let t = thing; t; t = t.parent) {
+        if (t.behaviors.includes('Teleport')) return !!(t.get('Teleport') as { prompt?: () => string | null } | null)?.prompt?.()
+        if (t.behaviors.includes('Door')) {
+          const door = t.get('Door') as { opened?: boolean; prompt?: () => string | null } | null
+          return !!door && !door.opened && !!door.prompt?.()
+        }
+      }
+      return false
+    }
+
     const puff = (size: number) => {
       if (!params.dust) return
       entity.getWorldPosition(feet)
@@ -485,7 +500,21 @@ export default defineBehavior({
         for (const e of actions.events) if (e.kind === 'swing') swings++
         const x = on ? input.move.x * actions.moveScale : 0
         const y = on ? input.move.y : 0
+        ladder = inLadder()
         let jumpPressed = on && input.pressed('jump')
+        let jumpHeld = on && input.down('jump')
+        // ↑ / W jump too ("↑ jumps too"): not on a ladder (they climb it), and in front of a door
+        // or a way in they go in. Keys only: a stick pushed up and forward never jumps by itself.
+        if (on && params.upJumps && !ladder && motor.state !== 'climb') {
+          const ups = input.keysOf('move').up
+          const upPressed = ups.some((k) => input.pressed(k))
+          if (upPressed && enterAhead && !enterAhead.destroyed) {
+            for (const u of usableOf(enterAhead, entity)) u.api.interact(entity)
+            game.events.emit('interact', { entity, target: enterAhead })
+            enterAhead = null
+          } else if (upPressed) jumpPressed = true
+          if (ups.some((k) => input.down(k))) jumpHeld = true
+        }
         // Down + jump on a one-way platform drops through it.
         if (jumpPressed && y < -0.5 && ground && isOneWay(ground)) {
           dropFor = 0.25
@@ -493,9 +522,8 @@ export default defineBehavior({
         }
         if (params.wallJump && !onGround) wall = sideProbe(game, entity)
         else wall = 0
-        ladder = inLadder()
         motor.step(
-          { x, y, jumpPressed, jumpHeld: on && input.down('jump'), dashPressed: on && params.dashSpeed > 0 && !!params.dashAction && input.pressed(params.dashAction) },
+          { x, y, jumpPressed, jumpHeld, dashPressed: on && params.dashSpeed > 0 && !!params.dashAction && input.pressed(params.dashAction) },
           { grounded: onGround, wall, ladder, achieved },
           dt,
         )
@@ -572,12 +600,14 @@ export default defineBehavior({
       },
 
       update() {
+        enterAhead = null
         // Using things in front (doors, chests, signs, levers, people): a prompt, and the button.
         if (params.interactAction && inputEnabled && !healthOf(entity)?.defeated && !gameplayUI(game).dialogOpen) {
           const e = colliderExtent(entity)
           entity.getWorldPosition(useFrom)
           useFrom.y += e.bottom + e.height * 0.5
           const thing = usableInFront(game, entity, useFrom, useDir.set(motor.facing < 0 ? -1 : 1, 0, 0), e.halfWidth + 0.7)
+          if (params.upJumps && goesIn(thing)) enterAhead = thing
           const uses = usableOf(thing, entity)
           const text = uses.find((u) => u.text)?.text
           if (text) {

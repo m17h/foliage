@@ -412,6 +412,24 @@ export function setTilemapLayerVisible(file: string, index: number, visible: boo
   pushWorldStep(file, `${visible ? 'Show' : 'Hide'} the ${layer.name.toLowerCase()} layer`, { undo: () => set(!visible), redo: () => set(visible) })
 }
 
+/** Side view: how much water and lava show over what is in them (0..1; saved with the map). One undo step. */
+export function setTilemapLiquidFront(file: string, value: number): void {
+  const map = getTilemap(file)
+  if (!map) return
+  const before = map.doc.liquidFront
+  const next = Math.round(Math.min(1, Math.max(0, value)) * 100) / 100
+  if (before === next) return
+  const set = (v: number | undefined) => {
+    const m = getTilemap(file)
+    if (!m) return
+    const { liquidFront: _old, ...rest } = m.doc
+    m.doc = v === undefined ? rest : { ...rest, liquidFront: v }
+    tilemapDocChanged(file)
+  }
+  set(next)
+  pushWorldStep(file, 'Water tint', { undo: () => set(before), redo: () => set(next) })
+}
+
 /**
  * Side view: a sky and far-to-near parallax layers behind the map
  * (mountains, hills, trees from the 2D kit), when the scene has no layers of

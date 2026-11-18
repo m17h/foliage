@@ -196,6 +196,18 @@ export function planCollider(
   const dynamic = bodyKind === 'dynamic'
 
   if (collider.shape === 'auto') {
+    if (!mesh && model && !model.skinned && !dynamic) {
+      // Static props and buildings: as wide and deep as what stands within reach of a walker (eaves,
+      // tree crowns and lantern heads overhead don't stop anyone), as tall as the model.
+      const foot = footprint(model, WALK_REACH / Math.max(MIN_EXTENT, Math.abs(s.y)))
+      if (foot) {
+        const w = Math.max(MIN_EXTENT, foot.max[0] - foot.min[0])
+        const h = Math.max(MIN_EXTENT, model.max[1] - model.min[1])
+        const d = Math.max(MIN_EXTENT, foot.max[2] - foot.min[2])
+        const center: [number, number, number] = [(foot.min[0] + foot.max[0]) / 2, (model.min[1] + model.max[1]) / 2, (foot.min[2] + foot.max[2]) / 2]
+        return { shape: box(w, h, d, s), offset: addOffset(offset, center, s), label: 'box' }
+      }
+    }
     if (!mesh && model) return { ...modelAuto(model, s), offset: addOffset(offset, modelCenter(model), s) }
     if (!mesh && sprite) {
       const fit = sprite.fit ?? null
@@ -277,9 +289,61 @@ export function planCollider(
   }
 }
 
+/** World meters above a model's base that walkers reach (a character's height and some): what is higher doesn't widen an `auto` box. */
+export const WALK_REACH = 2.2
+
+const footprints = new WeakMap<Float32Array, Map<number, { min: [number, number]; max: [number, number] } | null>>()
+
+/**
+ * X/Z bounds of a model's triangles up to `reach` (model units) above its base, in its local space; null
+ * when that is the whole model (nothing overhangs) or there are no triangles. Cached per model.
+ */
+function footprint(model: ModelShape, reach: number): { min: [number, number, number]; max: [number, number, number] } | null {
+  if (model.max[1] - model.min[1] <= reach) return null
+  const vertices = model.triangles().vertices
+  if (vertices.length < 9) return null
+  let cache = footprints.get(vertices)
+  if (!cache) footprints.set(vertices, (cache = new Map()))
+  const key = Math.round(reach * 1000)
+  let foot = cache.get(key)
+  if (foot === undefined) {
+    const top = model.min[1] + reach
+    const min: [number, number] = [Infinity, Infinity]
+    const max: [number, number] = [-Infinity, -Infinity]
+    for (let i = 0; i < vertices.length; i += 3) {
+      if (vertices[i + 1]! > top) continue
+      const x = vertices[i]!
+      const z = vertices[i + 2]!
+      if (x < min[0]) min[0] = x
+      if (x > max[0]) max[0] = x
+      if (z < min[1]) min[1] = z
+      if (z > max[1]) max[1] = z
+    }
+    // No vertex that low (a model hanging above its own base): the bounds stand.
+    foot = min[0] <= max[0] && min[1] <= max[1] ? { min, max } : null
+    cache.set(key, foot)
+  }
+  if (!foot) return null
+  // Nothing (much) overhangs: the bounds as they are.
+  const slack = 0.02
+  if (foot.min[0] <= model.min[0] + slack && foot.max[0] >= model.max[0] - slack && foot.min[1] <= model.min[2] + slack && foot.max[1] >= model.max[2] - slack) return null
+  return { min: [foot.min[0], model.min[1], foot.min[1]], max: [foot.max[0], model.max[1], foot.max[1]] }
+}
+
 function modelCenter(model: ModelShape): [number, number, number] {
+  const rest = model
   if (model.skinned && model.standing) model = { ...model, ...model.standing }
-  return [(model.min[0] + model.max[0]) / 2, (model.min[1] + model.max[1]) / 2, (model.min[2] + model.max[2]) / 2]
+  const center: [number, number, number] = [(model.min[0] + model.max[0]) / 2, (model.min[1] + model.max[1]) / 2, (model.min[2] + model.max[2]) / 2]
+  // A character turns about its origin and its moves play in place on it: its capsule stands on that axis.
+  // Off it (a cape, a sword or an idle pose that leans back moves the bounds' middle) the capsule swung
+  // around as it turned, into walls, and the body ran into things before the capsule did. Only when the
+  // origin is outside the model altogether (a file posed away from its origin) does the middle count.
+  if (model.skinned) {
+    const inside = (k: 0 | 2) => rest.min[k] <= 0 && rest.max[k] >= 0
+    if (inside(0)) center[0] = 0
+    if (inside(2)) center[2] = 0
+  }
+  return center
 }
 
 function addOffset(offset: [number, number, number], local: [number, number, number], s: Scale): [number, number, number] {

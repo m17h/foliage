@@ -42,6 +42,9 @@
  */
 import { pointerTools } from '../pointer-tools'
 import { Raycaster } from 'three'
+import { CylinderGeometry, DoubleSide, Mesh as ThreeMesh, MeshBasicMaterial, RingGeometry } from 'three'
+import { wayOutScene } from '../way-out/snapshot'
+import type { WayScene } from '../way-out/protocol'
 import { Box3, Color, Group, MathUtils, Plane, Quaternion, Ray, Scene, Sphere, SRGBColorSpace, Vector2, Vector3, WebGLRenderTarget, type Mesh, PerspectiveCamera, type SkinnedMesh } from 'three'
 import { isMaterialPath } from '@shared/material'
 import { clearMood, findMood, moodEnvironment } from '@shared/look/moods'
@@ -445,6 +448,7 @@ export class ViewportEngine implements ViewportHandle {
   // --- lifecycle ------------------------------------------------------------
 
   dispose(): void {
+    this.clearSpot()
     if (this.disposed) return
     this.disposed = true
     cancelAnimationFrame(this.rafId)
@@ -2734,6 +2738,73 @@ export class ViewportEngine implements ViewportHandle {
       if (t > 0 && t < 2000) return [ray.origin.x + ray.direction.x * t, 0, ray.origin.z + ray.direction.z * t]
     }
     return [target.x, Math.max(0, target.y), target.z]
+  }
+
+  /** The scene's collision for the editor's way-out check (viewport/way-out). */
+  wayOutScene(): WayScene | 'loading' | null {
+    const doc = this.sync.doc
+    return doc ? wayOutScene(this.sync, doc, (shape) => this.sync.primitives.get(shape)) : null
+  }
+
+  /** The document the view shows now. */
+  shownDoc(): import('@shared/scene').SceneDoc | null {
+    return this.sync.doc
+  }
+
+  private spot: { group: Group; raf: number } | null = null
+
+  /** Looks at a place and marks it for a moment: a ring on the ground and a soft column that fade (nothing in the scene changes). */
+  showSpot(at: [number, number, number], radius = 1.2): void {
+    if (this.flat) return
+    this.frameAround([at[0], at[1] + 1, at[2]], 6)
+    this.clearSpot()
+    const group = new Group()
+    group.name = 'way-out-spot'
+    const color = new Color('#ffb347')
+    const ringMaterial = new MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthTest: false, side: DoubleSide })
+    const ring = new ThreeMesh(new RingGeometry(radius * 0.75, radius, 48), ringMaterial)
+    ring.rotation.x = -Math.PI / 2
+    ring.position.set(at[0], at[1] + 0.05, at[2])
+    const columnMaterial = new MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthTest: false, depthWrite: false, side: DoubleSide })
+    const column = new ThreeMesh(new CylinderGeometry(radius * 0.75, radius * 0.75, 3, 32, 1, true), columnMaterial)
+    column.position.set(at[0], at[1] + 1.5, at[2])
+    ring.renderOrder = column.renderOrder = 999
+    group.add(ring, column)
+    this.scene.add(group)
+    const started = performance.now()
+    const tick = () => {
+      if (this.disposed || !this.spot) return
+      const t = (performance.now() - started) / 1000
+      if (t > 2.8) {
+        this.clearSpot()
+        return
+      }
+      // Two soft pulses, then a fade.
+      const pulse = 0.65 + 0.35 * Math.cos(t * Math.PI * 2)
+      const fade = t < 2 ? 1 : 1 - (t - 2) / 0.8
+      ringMaterial.opacity = 0.9 * pulse * fade
+      columnMaterial.opacity = 0.25 * pulse * fade
+      this.requestRender()
+      this.spot.raf = requestAnimationFrame(tick)
+    }
+    this.spot = { group, raf: requestAnimationFrame(tick) }
+    this.requestRender()
+  }
+
+  private clearSpot(): void {
+    const spot = this.spot
+    if (!spot) return
+    this.spot = null
+    cancelAnimationFrame(spot.raf)
+    this.scene.remove(spot.group)
+    spot.group.traverse((o) => {
+      const mesh = o as ThreeMesh
+      if (mesh.isMesh) {
+        mesh.geometry.dispose()
+        ;(mesh.material as MeshBasicMaterial).dispose()
+      }
+    })
+    this.requestRender()
   }
 
   frameAround(center: [number, number, number], radius: number): void {

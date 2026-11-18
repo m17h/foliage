@@ -38,6 +38,14 @@ export const TerrainOpSchemas = [
     height: z.number().min(-2000).max(2000).describe('Meters (depth for valley, crater, riverbed, lake)'),
     naturalEdges: z.boolean().optional().describe('Ragged shores and banks for lake, valley, riverbed (default true)'),
     seed: z.number().int().optional() }),
+  z.object({
+    op: z.literal('rim'),
+    height: z.number().min(1).max(500).optional().describe('Meters the land rises at the very edge (default 14)'),
+    width: z.number().min(4).max(2000).optional().describe('How far in from the edge the rise starts, meters (default 12% of the terrain, at least 12)'),
+    steep: z.number().min(0).max(1).optional().describe('0 rolling hills .. 1 a cliff wall (default 0.6); its outer part is always too steep to walk up'),
+    roughness: z.number().min(0).max(1).optional().describe('How much it wanders and varies (default 0.5)'),
+    seed: z.number().int().optional(),
+  }).describe("Raises the land along the terrain's edges into a natural rim (hills, or a cliff wall when steep) that the distant land carries on: the world ends at something the player sees, not an invisible wall, and the rise is too steep to walk out"),
   z.object({ op: z.literal('erode'), region, strength: z.number().min(0).max(1).optional(), seed: z.number().int().optional() }),
   z.object({ op: z.literal('paint'), layer: z.string(), region, amount: z.number().min(0).max(1).optional().describe('Weight 0..1 (default 1)'), noiseEdge: z.number().min(0).max(1).optional() }),
   z.object({ op: z.literal('paintRules'), rules: z.array(PaintRuleSchema).max(24).optional().describe('First rule = base layer; later rules cover earlier ones. Omitted: the default rules'), region }),
@@ -499,6 +507,50 @@ export function applyTerrainOps(ctx: OpContext, ops: readonly TerrainOp[]): OpRe
           })
         }
         lines.push(`${where}: ${added ? `placed ${added} objects (${objectRules.map((r) => r.type).join(', ')})` : objectRules.length ? `placed no objects (the conditions or spacing left no room)` : ''}${coverRules.length ? `${added || objectRules.length ? '; ' : ''}grew ${coverRules.map((r) => r.type).join(', ')}` : ''}`)
+        break
+      }
+      case 'rim': {
+        const height = op.height ?? 14
+        const size = data.sampleX(data.n - 1) - data.sampleX(0)
+        const width = Math.min(size / 2, op.width ?? Math.max(12, size * 0.12))
+        const steep = op.steep ?? 0.6
+        const rough = op.roughness ?? 0.5
+        const noise = noiseFor(op.seed ?? ctx.seed + index * 53)
+        const half = size / 2
+        const rect = { x0: 0, z0: 0, x1: data.n, z1: data.n }
+        edit.capture('h', rect)
+        const { heights, n } = data
+        let top = 0
+        for (let iz = 0; iz < n; iz++) {
+          const z = data.sampleZ(iz)
+          for (let ix = 0; ix < n; ix++) {
+            const x = data.sampleX(ix)
+            // Distance in from the nearest edge, the corners rounded (a soft minimum of the two sides).
+            const dx = half - Math.abs(x)
+            const dz = half - Math.abs(z)
+            const k = width * 0.35
+            const d = -k * Math.log(Math.exp(-dx / k) + Math.exp(-dz / k))
+            // The rim's inner line wanders, and its height varies along it.
+            const wander = noise.fbm(x / (width * 2.5), z / (width * 2.5), 3)
+            const w = width * (1 + rough * 0.45 * wander)
+            const t = clamp01(1 - d / Math.max(1, w))
+            if (t <= 0) continue
+            // Rolling: a rise over the whole width, steepest at the edge; steep: flat land, then a wall.
+            const hills = t * t
+            const wall = smoothstep(0.35, 0.8, t)
+            const profile = hills + (wall - hills) * steep
+            const varied = height * (1 + rough * 0.35 * noise.fbm(x / (width * 1.3) + 17, z / (width * 1.3) - 9, 4))
+            const detail = rough * height * 0.12 * (noise.ridged(x / (width * 0.45), z / (width * 0.45), 4) - 0.4) * profile
+            // Whatever the profile, the last stretch ends in a lip too steep to walk up (well over 50°).
+            const lip = height * 0.4 * (1 - steep * 0.5) * Math.pow(clamp01((t - 0.8) / 0.2), 1.5)
+            const add = Math.max(0, varied * profile + detail + lip)
+            const i = iz * n + ix
+            heights[i] = clampH(heights[i]! + add)
+            top = Math.max(top, add)
+          }
+        }
+        data.touch('h', rect)
+        lines.push(`${where}: raised the land along the edges by up to ${fmt(top)} m over the outer ${fmt(width)} m (${steep >= 0.5 ? 'a steep rim' : 'rolling hills'})`)
         break
       }
       case 'water':

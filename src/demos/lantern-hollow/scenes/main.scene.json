@@ -405,7 +405,8 @@
             "runSpeed": 7,
             "jumpHeight": 3.2,
             "airControl": 0.7,
-            "respawnBelow": -12
+            "respawnBelow": -12,
+            "upJumps": true
           }
         }
       }

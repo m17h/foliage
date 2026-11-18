@@ -173,3 +173,5 @@ export const COST_MODEL: {
 }
 export function estimateCost(plan: readonly PlannedRun[], model?: typeof COST_MODEL): { runs: number; realTurns: number; minutes: Range; inputTokens: Range; outputTokens: Range; usd: Range }
 export function renderReport(input: { when: string; model: string; runs: readonly BenchRun[]; comparison: Comparison; criteria: readonly Criterion[]; notes?: readonly string[] }): string
+/** The scripted hand edits of one run, in arm-neutral words for blind reviewers (applied edits only). */
+export function describeHandEditsForReview(list: Array<{ kind?: string; label?: string; applied?: boolean }> | undefined | null): string[]

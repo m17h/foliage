@@ -97,7 +97,9 @@ export class EffectPlayback implements EffectPlayer {
     this.view = view
     this.context.host.add(view, doc.extent * s.size)
     if (!this.wantPlaying) view.sim.stop()
-    else if (doc.prewarm && doc.loop) {
+    // Prewarm only what really loops here: a one-shot play of a looping effect starts at its beginning
+    // (warming it would run its one cycle before the first frame).
+    else if (doc.prewarm && view.sim.loop) {
       this.anchor.updateWorldMatrix(true, false)
       this.context.host.warm(view, Math.min(6, Math.max(doc.duration, maxLifetime(doc))))
     }
@@ -281,6 +283,10 @@ export class EffectsManager implements Effects {
       ...(options.seed !== undefined ? { seed: options.seed } : {}),
     })
     const attach = options.attach ?? null
+    // A spawn with nothing saying how long it lasts (no duration, no loop, not attached) is a one-shot,
+    // as spawn promises: a looping effect (magic-sparkle, portal, heal...) plays one cycle and is removed,
+    // instead of staying wherever a coin was picked up. `loop: true`, a `duration` or `attach` keep it going.
+    if (settings.loop === undefined && options.duration === undefined && !attach) settings.loop = false
     const owner = attach?.object3D ?? this.root()
     const model = attach?.model as BoneSource
     const spawned = new Spawned(ref, owner, settings, this.context, () => model, options.duration)

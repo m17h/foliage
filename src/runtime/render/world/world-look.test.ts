@@ -160,7 +160,8 @@ describe('shader sources', () => {
     const { skyFragment, skyVertex } = await import('./sky-shader')
     const reserved = ['flat', 'smooth', 'noperspective', 'centroid', 'sample', 'patch', 'input', 'output', 'filter', 'common', 'partition', 'active', 'superp', 'invariant', 'precise']
     for (const source of [skyFragment, skyVertex]) {
-      for (const word of reserved) expect(source, word).not.toMatch(new RegExp(`\b(?:float|int|bool|vec[234]|mat[234])\s+${word}\b`))
+      // String.raw: in a plain template literal \b is a backspace and \s an "s", and the check matched nothing.
+      for (const word of reserved) expect(source, word).not.toMatch(new RegExp(String.raw`\b(?:float|int|bool|void|[iu]?vec[234]|mat[234])\s+${word}\b`))
     }
   })
 })

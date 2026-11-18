@@ -68,9 +68,21 @@ app.whenReady().then(async () => {
     await sleep(800)
     const p1 = await window.webContents.capturePage()
     const before = await read()
+    // Held keys auto-repeat like a real keyboard's. Games let go of held keys when their window
+    // loses focus (another window opening on this machine is enough); a real keyboard's repeats
+    // tell them the key is still down, a single keyDown does not, and the hero would stop.
     const hold = async (keys, ms) => {
       for (const keyCode of keys) window.webContents.sendInputEvent({ type: 'keyDown', keyCode })
+      // After the usual delay (taps shorter than it send no repeats).
+      let repeat = null
+      const start = setTimeout(() => {
+        repeat = setInterval(() => {
+          for (const keyCode of keys) window.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers: ['isAutoRepeat'] })
+        }, 33)
+      }, 300)
       await sleep(ms)
+      clearTimeout(start)
+      if (repeat) clearInterval(repeat)
       for (const keyCode of keys) window.webContents.sendInputEvent({ type: 'keyUp', keyCode })
     }
     await hold(['D', 'Right'], 1000)

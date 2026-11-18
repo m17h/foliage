@@ -19,14 +19,120 @@ interface KitState {
   checkpoint: { scene: string; position: Vector3 } | null
   playerFrame: number
   player: Entity | null
+  /** The thing a character's "interact" found last (usableInFront), for the prompt to stand by it. */
+  usable: { entity: Entity; frame: number } | null
+  /** The inventory as it was when the running scene started: starting the level over puts it back (gameplay/loop.ts). */
+  entry: { scene: string; items: InventoryItem[] } | null
+  /** The scene's game rules (GameRules), when it has them: they decide what a lost life and a finished level do. */
+  loop: LoopRules | null
+  /** Lives carried into the next start of a scene (a restart after a defeat, the next level); null: a fresh game. */
+  lives: number | null
+  /** The next scene start is a restart or the next level (the title card shows only at the first start). */
+  again: boolean
 }
 
 const states = new WeakMap<object, KitState>()
 
 function stateOf(game: Game): KitState {
   let s = states.get(game)
-  if (!s) states.set(game, (s = { inventory: new InventoryImpl(), checkpoint: null, playerFrame: -1, player: null }))
+  if (!s) states.set(game, (s = { inventory: new InventoryImpl(), checkpoint: null, playerFrame: -1, player: null, usable: null, entry: null, loop: null, lives: null, again: false }))
   return s
+}
+
+// --- the game loop's hooks (GameRules: gameplay/loop.ts) -----------------------------------
+
+/**
+ * What a scene's game rules decide (the GameRules behavior registers them;
+ * without it every hook answers as the game did before: the player comes
+ * back, an exit shows its own message).
+ */
+export interface LoopRules {
+  /** The player lost a life: 'defeated' (its health ran out) or 'fell' (off the world). 'back': it comes back; 'over': game over, it stays down. */
+  lifeLost(entity: Entity, why: 'defeated' | 'fell'): 'back' | 'over'
+  /**
+   * An exit that ends the level was reached. 'won': the rules show the win (the exit does nothing
+   * more); 'notYet': the goal isn't met (they said so; the exit stays usable).
+   */
+  finished(exit: Entity, by: Entity | null): 'won' | 'notYet'
+  /** Lives the player has now (carried over when the level starts over after a defeat); null: no lives are counted. */
+  livesLeft(): number | null
+}
+
+/** Sets (or with null clears) the running scene's game rules. */
+export function setLoopRules(game: Game, rules: LoopRules | null): void {
+  stateOf(game).loop = rules
+}
+
+/** The running scene's game rules, or null. */
+export function loopRules(game: Game): LoopRules | null {
+  return stateOf(game).loop
+}
+
+/**
+ * The player's health ran out (Health calls this). True when that is game
+ * over: it stays down and the game rules show the game-over screen.
+ */
+export function playerDefeated(game: Game, entity: Entity): boolean {
+  return stateOf(game).loop?.lifeLost(entity, 'defeated') === 'over'
+}
+
+/**
+ * The player fell off the world (the character behaviors call this right
+ * before they bring it back). True when that was its last life; it is still
+ * brought back, and the game rules show the game-over screen.
+ */
+export function playerFell(game: Game, entity: Entity): boolean {
+  return stateOf(game).loop?.lifeLost(entity, 'fell') === 'over'
+}
+
+/**
+ * An exit ended the level (Teleport "Ends the level"). 'won': the game rules show the win;
+ * 'notYet': their goal isn't met yet; null: no game rules (the exit shows its own message).
+ */
+export function levelFinished(game: Game, exit: Entity, by: Entity | null): 'won' | 'notYet' | null {
+  return stateOf(game).loop?.finished(exit, by) ?? null
+}
+
+/** Lives carried into the next start (set before a restart or the next level; null: start fresh). Marks the next start as a restart. */
+export function carryLives(game: Game, lives: number | null): void {
+  const s = stateOf(game)
+  s.lives = lives
+  s.again = true
+}
+
+/** True (once) when this start of the scene is a restart or the next level, not the game's first start. */
+export function takeRestarted(game: Game): boolean {
+  const s = stateOf(game)
+  const again = s.again
+  s.again = false
+  return again
+}
+
+/** Takes the lives carried in (once), or null when the game starts fresh. */
+export function takeCarriedLives(game: Game): number | null {
+  const s = stateOf(game)
+  const lives = s.lives
+  s.lives = null
+  return lives
+}
+
+/** The running scene started (the engine calls this before building it): remembers the inventory to put back when the level starts over. */
+export function sceneEntered(game: Game): void {
+  const s = stateOf(game)
+  s.entry = { scene: game.scenePath, items: s.inventory.snapshot() }
+  s.loop = null
+}
+
+/**
+ * Puts the run back as it was when the running scene started: the
+ * inventory (coins taken in this try are back in the level, so the counter
+ * reads "0 / 10" again, not "10 / 20") and no checkpoint of this scene.
+ */
+export function rewindLevel(game: Game): void {
+  const s = stateOf(game)
+  const items = s.entry && s.entry.scene === game.scenePath ? s.entry.items : []
+  s.inventory.restore(items)
+  if (s.checkpoint?.scene === game.scenePath) s.checkpoint = null
 }
 
 /**
@@ -71,6 +177,32 @@ const _useAt = new Vector3()
  * just in front, for low chests and levers a chest-high ray misses.
  */
 export function usableInFront(game: Game, by: Entity, from: Vector3, dir: Vector3, reach: number): Entity | null {
+  const found = findUsable(game, by, from, dir, reach)
+  stateOf(game).usable = found ? { entity: usableOwner(found) ?? found, frame: game.time.frame } : null
+  return found
+}
+
+/** The object of `target` (or its nearest parent) whose behaviors can be used. */
+function usableOwner(target: Entity): Entity | null {
+  for (let t: Entity | null = target; t; t = t.parent) {
+    for (const name of t.behaviors) {
+      const api = t.get(name) as Usable['api'] | null
+      if (api && typeof api.interact === 'function') return t
+    }
+  }
+  return null
+}
+
+/**
+ * The thing a character's "interact" found last, while it is current (this
+ * frame or the one before): the prompt ("E  Open") is drawn by it.
+ */
+export function lastUsable(game: Game): Entity | null {
+  const u = stateOf(game).usable
+  return u && !u.entity.destroyed && game.time.frame - u.frame <= 1 ? u.entity : null
+}
+
+function findUsable(game: Game, by: Entity, from: Vector3, dir: Vector3, reach: number): Entity | null {
   _useDir.copy(dir)
   if (_useDir.lengthSq() < 1e-9) return null
   _useDir.normalize()
@@ -82,7 +214,22 @@ export function usableInFront(game: Game, by: Entity, from: Vector3, dir: Vector
     if (!hit.entity.collider?.trigger) break
     exclude.push(hit.entity)
   }
-  if (game.sceneMode === '2d') return null
+  if (game.sceneMode === '2d') {
+    // Side and top views: what the character stands at or touches (a door it is in front of, whichever
+    // way it faces), nearest first, a little ahead of its middle.
+    _useAt.copy(from).addScaledVector(_useDir, reach * 0.25)
+    let near: Entity | null = null
+    let nearD = Infinity
+    for (const e of game.physics.overlapSphere(_useAt, reach * 0.75, { exclude: by, includeTriggers: true })) {
+      if (!usableOf(e, by).length) continue
+      const d = e.getWorldPosition(_useAt.clone()).distanceToSquared(from)
+      if (d < nearD) {
+        nearD = d
+        near = e
+      }
+    }
+    return near
+  }
   _useAt.copy(from).addScaledVector(_useDir, reach * 0.5)
   let best: Entity | null = null
   let bestD = Infinity
@@ -274,6 +421,24 @@ class InventoryImpl implements Inventory {
     }
     this.map.clear()
   }
+  /** A copy of what it holds. */
+  snapshot(): InventoryItem[] {
+    return [...this.map.values()].map((i) => ({ ...i }))
+  }
+  /** Holds exactly `items` again (listeners hear every counter that changed). */
+  restore(items: readonly InventoryItem[]): void {
+    const keep = new Map(items.map((i) => [this.norm(i.name), i]))
+    for (const [k, item] of [...this.map]) {
+      if (keep.has(k)) continue
+      this.map.delete(k)
+      if (item.count) this.emit(k, 0, item.name)
+    }
+    for (const [k, i] of keep) {
+      const was = this.map.get(k)?.count ?? 0
+      this.map.set(k, { ...i })
+      if (was !== i.count) this.emit(k, i.count, i.name)
+    }
+  }
   private emit(k: string, count: number, name: string): void {
     for (const fn of [...(this.listeners.get(k) ?? []), ...(this.listeners.get('*') ?? [])]) {
       try {
@@ -288,6 +453,31 @@ class InventoryImpl implements Inventory {
 /** The player's inventory for the whole run (`game.inventory`). */
 export function inventoryOf(game: Game): Inventory {
   return stateOf(game).inventory
+}
+
+/** What a pickup or chest still holds for a counter (their `holds`). */
+type Holds = { name: string; amount: number; again: boolean } | null
+
+/**
+ * How many of a counter the scene still holds (pickups not taken, chests not
+ * opened), for the HUD's "3 / 10". Null when nothing in the scene gives it,
+ * or something that does comes back (then there is no total).
+ */
+export function stillInScene(game: Game, name: string): number | null {
+  const key = name.trim().toLowerCase()
+  let left = 0
+  let any = false
+  for (const behavior of ['Pickup', 'Chest']) {
+    for (const e of game.findByBehavior(behavior)) {
+      if (e.destroyed) continue
+      const holds = (e.get(behavior) as { holds?: Holds } | null)?.holds
+      if (!holds || holds.name.trim().toLowerCase() !== key || holds.amount <= 0) continue
+      if (holds.again) return null
+      any = true
+      left += holds.amount
+    }
+  }
+  return any ? left : null
 }
 
 // --- checkpoints ---------------------------------------------------------------------------

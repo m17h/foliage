@@ -15,6 +15,7 @@ import { getTilemap, openTilemap, type OpenTilemap } from '@/tilemap/store'
 import { drawMapPicture } from '@/tilemap/map-picture'
 import { discardLastWorldStep } from '@/terrain/store'
 import { refuseLockedForAi } from './locks'
+import { gameRulesLine } from '@shared/gameplay/game-rules'
 import { sceneStore } from '@/store/scene'
 
 type Handlers = { [M in keyof TilemapRpcMethods]: (params: TilemapRpcMethods[M]['params']) => Promise<TilemapRpcMethods[M]['result']> }
@@ -75,7 +76,9 @@ Dressed: ${d.placed.length} of ${d.asked} 2D kit things placed on the marked pla
     const startLine = `
 Player start: world [${made.start[0]}, ${made.start[1]}] (feet). ${made.moved.player.length ? `Moved there: ${made.moved.player.join(', ')}.` : 'No player character yet: put the player there (set_up_character then makes it one).'} ${camera ? `The camera "${camera.name}" was moved${at}, looking at the start${follows ? ' and following inside the map' : ' (it does not follow anyone yet; set_up_character adds FollowCamera2D)'}.` : 'The scene has no 2D camera to move.'}${made.moved.removed?.length ? ` Removed the starter ground strip ${made.moved.removed.map((n) => `"${n}"`).join(', ')}: the map's tiles are the ground now (left in, it was a solid slab through the level).` : ''}`
     const level = map.doc.view === 'side' && p.start !== 'blank' ? await levelLine(map, made.settled, p.edges !== false, d?.placed.some((x) => /exit/i.test(x.name)) ?? false) : ''
-    return { summary: `${tilemapSummary(entity.name, made.id, made.file, map.doc, map.data, origin)}${dressed}${startLine}${level}\nStarting map: ${startInfo(p.start)?.description ?? p.start}`, id: made.id, file: made.file, map: shot }
+    const rules = made.rules ? `
+Added ${gameRulesLine(made.rules.goal)} (on "${made.rules.on}"; its card sets the goal, lives, time limit and screen texts).` : ''
+    return { summary: `${tilemapSummary(entity.name, made.id, made.file, map.doc, map.data, origin)}${dressed}${startLine}${level}${rules}\nStarting map: ${startInfo(p.start)?.description ?? p.start}`, id: made.id, file: made.file, map: shot }
   },
 
   async 'tilemap.edit'(p) {

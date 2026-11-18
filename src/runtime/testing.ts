@@ -99,6 +99,9 @@ export async function createTestGame(
     get terrain() {
       return world.firstTerrain()
     },
+    get tilemap() {
+      return world.firstTilemap()
+    },
     addUI() {
       const element = { textContent: '', style: {} as Record<string, string>, removed: false }
       ui.push(element)
@@ -118,6 +121,9 @@ export async function createTestGame(
     findByName: (name: string) => world.findByName(name),
     findByTag: (tag: string) => world.findByTag(tag),
     findByBehavior: (b: Parameters<SceneWorld['findByBehavior']>[0]) => world.findByBehavior(b),
+    get entities() {
+      return [...world.list]
+    },
   } as unknown as Game
   const world: SceneWorld = new SceneWorld({
     physics,
@@ -151,7 +157,11 @@ export async function createTestGame(
     warnings,
     ui,
     step(count = 1) {
-      for (let i = 0; i < count; i++) runFrame(parts, clock.singleStep())
+      for (let i = 0; i < count; i++) {
+        // As the game does before drawing each frame: tilemap colliders catch up with loaded or edited chunks.
+        world.flushTilemapPhysics()
+        runFrame(parts, clock.singleStep())
+      }
     },
     frames(hz, count) {
       const ms = 1000 / hz
@@ -161,6 +171,7 @@ export async function createTestGame(
       }
       for (let i = 0; i < count; i++) {
         now += ms
+        world.flushTilemapPhysics()
         runFrame(parts, clock.advance(now))
       }
     },

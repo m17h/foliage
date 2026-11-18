@@ -12,6 +12,7 @@ import type { BehaviorInfo, ParamSpec } from '@shared/behavior'
 import { BodyComponentSchema, ColliderComponentSchema } from '@shared/scene'
 import type { BehaviorsComponent, Entity } from '@shared/scene'
 import type { EntityPatch } from '@shared/scene-ops'
+import { newBehaviorSettings } from '@shared/gameplay/kit-defaults'
 import type { BuildStatus } from '@/store/play'
 
 export type Overrides = Record<string, unknown>
@@ -344,7 +345,8 @@ export function removeParamsPatch(entity: Entity, name: string, keys: readonly s
 export function addBehaviorPatch(entity: Entity, name: string): EntityPatch | null {
   const behaviors = behaviorsOf(entity) ?? {}
   if (Object.hasOwn(behaviors, name)) return null
-  return withBehaviors({ ...behaviors, [name]: {} })
+  // What a new one gets (a new enemy waits for the player at the start: gameplay/kit-defaults.ts).
+  return withBehaviors({ ...behaviors, [name]: newBehaviorSettings(name) })
 }
 
 const NEED_SCHEMAS = { body: BodyComponentSchema, collider: ColliderComponentSchema } as const

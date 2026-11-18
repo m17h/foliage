@@ -47,7 +47,7 @@ import { RuntimeObjects } from './objects'
 import { isObjectPath } from '@shared/objects/format'
 import { SoundSystem } from './sound/system'
 import type { Music, Sounds } from './sound/api'
-import { inventoryOf } from './gameplay/kit'
+import { inventoryOf, sceneEntered } from './gameplay/kit'
 import type { Inventory } from './gameplay/types'
 import { frameProfile, toBreakdown, type FrameSummary } from './perf/profile'
 import { SplatSystem } from './render/splats/system'
@@ -609,6 +609,8 @@ export class GameRuntime implements Game {
     this.view.look?.setLayers(layerSceneInfo(doc))
     this.clock.reset()
     this.timers.rebase(0)
+    // The run as this scene starts (its inventory): starting the level over puts it back (gameplay/loop.ts).
+    sceneEntered(this)
     this.world.load(doc)
     this.sliders.sceneStarted()
     this.soundSystem.sceneStarted(doc.environment, doc.mode, this.world.findByBehavior('ThirdPersonCharacter').length + this.world.findByBehavior('FirstPersonCharacter').length > 0)

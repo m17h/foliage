@@ -151,6 +151,14 @@ export class ModelImpl implements Model {
     this.sync()
   }
 
+  get opacity(): number {
+    return this.view.opacity
+  }
+  set opacity(value: number) {
+    if (typeof value !== 'number' || Number.isNaN(value)) throw new TypeError(`model.opacity must be a number from 0 to 1 (got ${JSON.stringify(value)}).`)
+    this.view.opacity = value
+  }
+
   get bones(): readonly string[] {
     return this.view.bones
   }

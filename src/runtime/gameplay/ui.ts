@@ -13,9 +13,10 @@
  * `game.addUI`. The parts are plain elements under one root
  * (`[data-gameplay-ui]`) so a menu builder can grow from them.
  */
+import { Box3, Vector3 } from 'three'
 import type { Entity, Game } from '../api'
 import { iconSvg, isBuiltinIcon } from './icons'
-import { findPlayer, healthOf, iconFor, inventoryOf, linkUI } from './kit'
+import { findPlayer, healthOf, iconFor, inventoryOf, lastUsable, linkUI, stillInScene } from './kit'
 
 export const HUD_LOOKS = ['pixel', 'clean', 'storybook'] as const
 export type HudLook = (typeof HUD_LOOKS)[number]
@@ -34,6 +35,10 @@ export interface HudSettings {
   target: Entity | null
   /** How many health points one heart is. */
   perHeart: number
+  /** Counters show how many there are in all ("3 / 10") when the scene's pickups and chests tell. */
+  totals: boolean
+  /** Where the "interact" prompt is drawn: by the thing it uses, or at the bottom of the screen. */
+  promptAt: 'object' | 'screen'
 }
 
 export interface DialogPage {
@@ -44,6 +49,40 @@ export interface DialogPage {
   portrait?: string
   /** Choices at the end of this page. */
   choices?: string[]
+}
+
+/**
+ * A full-screen card over the game: the title, "Level complete!", "Game
+ * over". The game rules (GameRules) say what it reads and which choice is
+ * picked; the player picks with the keys GameRules reads, or a click.
+ */
+export interface ScreenSpec {
+  kind: 'title' | 'win' | 'lose'
+  title: string
+  /** A line under the title ("Coins 10 / 10 · 1:23"). */
+  text?: string
+  /** The choices ("Play again", "Next level"); Space or Enter takes the picked one. */
+  choices: string[]
+  /** The choice shown picked (index). */
+  selected: number
+  /** Title and picked-choice color (CSS hex). */
+  accent: string
+  /** Color the game dims to behind the card (CSS hex). */
+  backdrop: string
+  /** Key hints under the choices ("Space", "Enter"). */
+  keys?: string[]
+}
+
+/** The game rules' readout in the top corner: lives, time, the goal's count. */
+export interface LoopStatus {
+  /** Lives left (null: not counted). */
+  lives: number | null
+  /** The clock, as shown ("0:45"), or null. */
+  time: string | null
+  /** The clock is nearly out (it shows in warning red). */
+  hurry?: boolean
+  /** The goal's progress ("3 / 10" with its icon), or null. */
+  goal: { icon: string; text: string } | null
 }
 
 interface Theme {
@@ -140,6 +179,17 @@ function headless(): Partial<GameplayUI> {
     prompt: none,
     message: none,
     bossBar: none,
+    showScreen: none,
+    hideScreen: none,
+    onScreenChoice: none,
+    fade: none,
+    banner: none,
+    setStatus: none,
+    newTry: none,
+    hudShows: () => false,
+    get screenShown() {
+      return false
+    },
     openDialog: (pages: DialogPage[]) => {
       end(-1)
       return new Promise<number>((resolve) => {
@@ -180,7 +230,22 @@ export class GameplayUI {
   private messageBox: HTMLElement
   private bossBox: HTMLElement
   private dialogBox: HTMLElement
-  private settings: HudSettings = { look: 'pixel', health: 'none', counters: [], corner: 'top-left', boss: true, target: null, perHeart: 1 }
+  private statusBox: HTMLElement
+  private bannerBox: HTMLElement
+  private fadeBox: HTMLElement
+  private screenBox: HTMLElement
+  private screen: ScreenSpec | null = null
+  private screenKey = ''
+  private screenPick: ((choice: number) => void) | null = null
+  private status: LoopStatus | null = null
+  private lastStatus = ''
+  private bannerUntil = 0
+  private settings: HudSettings = { look: 'pixel', health: 'none', counters: [], corner: 'top-left', boss: true, target: null, perHeart: 1, totals: true, promptAt: 'object' }
+  /** What the prompt is about (drawn above it), or null: the bottom of the screen. */
+  private promptFor: Entity | null = null
+  private promptPlaced = ''
+  /** Counters whose total was known once in this run: they keep showing it ("10 / 10" once all are taken). */
+  private totalsKnown = new Set<string>()
   private hudOn = false
   private lastHealth = ''
   private lastCounters = ''
@@ -203,6 +268,11 @@ export class GameplayUI {
     this.promptBox = el('div', { position: 'absolute', left: '50%', bottom: '18%', transform: 'translateX(-50%)', display: 'none', alignItems: 'center', gap: '0.5em', padding: '0.35em 0.7em', whiteSpace: 'nowrap' }, this.root)
     this.messageBox = el('div', { position: 'absolute', left: '50%', top: '16%', transform: 'translateX(-50%)', display: 'none', padding: '0.55em 1em', maxWidth: '70%', textAlign: 'center', transition: 'opacity 0.25s' }, this.root)
     this.dialogBox = el('div', { position: 'absolute', left: '50%', bottom: '5%', transform: 'translateX(-50%)', width: 'min(86%, 46em)', minHeight: '6.2em', display: 'none', padding: '0.9em 1.1em', boxSizing: 'border-box', pointerEvents: 'auto' }, this.root)
+    this.statusBox = el('div', { position: 'absolute', display: 'none', flexDirection: 'column', gap: '0.3em', alignItems: 'flex-end' }, this.root)
+    this.bannerBox = el('div', { position: 'absolute', left: '50%', top: '36%', transform: 'translate(-50%, -50%)', display: 'none', alignItems: 'center', gap: '0.5em', padding: '0.45em 1em', whiteSpace: 'nowrap', transition: 'opacity 0.3s', zIndex: '2' }, this.root)
+    // The dim over everything when a life is lost; the banner (lives left) and the screens show above it.
+    this.fadeBox = el('div', { position: 'absolute', inset: '0', background: '#0b0814', opacity: '0', pointerEvents: 'none', zIndex: '1' }, this.root)
+    this.screenBox = el('div', { position: 'absolute', inset: '0', display: 'none', alignItems: 'center', justifyContent: 'center', pointerEvents: 'auto', opacity: '0', transition: 'opacity 0.35s ease-out', zIndex: '3' }, this.root)
     const resize = () => this.measure()
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(ui)
     resize()
@@ -228,6 +298,12 @@ export class GameplayUI {
     const pad = this.settings.look === 'pixel' ? `${this.unit * 4}px` : '2.5%'
     const c = this.settings.corner
     Object.assign(this.hudBox.style, { top: c.startsWith('top') ? pad : '', bottom: c.startsWith('bottom') ? pad : '', left: c.endsWith('left') ? pad : '', right: c.endsWith('right') ? pad : '', alignItems: c.endsWith('right') ? 'flex-end' : 'flex-start' })
+    // The game rules' readout (lives, time) in the top corner across from the HUD.
+    const right = c !== 'top-right'
+    Object.assign(this.statusBox.style, { top: pad, left: right ? '' : pad, right: right ? pad : '', alignItems: right ? 'flex-end' : 'flex-start' })
+    this.lastStatus = ''
+    this.screenKey = ''
+    if (this.screen) this.renderScreen()
     this.lastHealth = ''
     this.lastCounters = ''
   }
@@ -248,7 +324,7 @@ export class GameplayUI {
   }
 
   private applyLook(): void {
-    for (const box of [this.promptBox, this.messageBox, this.dialogBox]) this.panelStyle(box)
+    for (const box of [this.promptBox, this.messageBox, this.dialogBox, this.bannerBox]) this.panelStyle(box)
     const t = THEMES[this.settings.look]
     Object.assign(this.root.style, { font: t.font, color: t.text, imageRendering: t.pixel ? 'pixelated' : 'auto' })
     this.measure()
@@ -281,8 +357,13 @@ export class GameplayUI {
     this.applyLook()
   }
 
-  /** Shows a prompt for this frame and a little after ("E  Open"); call it every frame while it applies. */
-  prompt(text: string, action = 'interact'): void {
+  /**
+   * Shows a prompt for this frame and a little after ("E  Open"); call it every frame while it applies.
+   * `at`: the thing it is about, drawn above it (default: what the player's "interact" found this frame;
+   * null: the bottom of the screen).
+   */
+  prompt(text: string, action = 'interact', at?: Entity | null): void {
+    this.promptFor = at === undefined ? lastUsable(this.game) : at
     const hint = this.game.input.hint(action) || action
     const html = `${this.keyCap(hint)}<span>${escapeHtml(text)}</span>`
     if (html !== this.promptText) {
@@ -404,6 +485,157 @@ export class GameplayUI {
     }
   }
 
+  // --- the game loop's parts (GameRules) -----------------------------------------------
+
+  /** A full-screen card (title, win, game over); `showScreen` again with another `selected` moves the pick. */
+  showScreen(spec: ScreenSpec): void {
+    const shown = !!this.screen
+    this.screen = spec
+    this.renderScreen()
+    if (shown) return
+    this.screenBox.style.display = 'flex'
+    this.screenBox.style.opacity = '0'
+    // Fades in, and the card rises into place, from the next frame.
+    void this.screenBox.offsetWidth
+    this.screenBox.style.opacity = '1'
+    const card = this.screenBox.firstElementChild as HTMLElement | null
+    if (card) card.style.transform = 'translateY(0) scale(1)'
+  }
+
+  hideScreen(): void {
+    this.screen = null
+    this.screenKey = ''
+    this.screenBox.style.display = 'none'
+    this.screenBox.innerHTML = ''
+  }
+
+  get screenShown(): boolean {
+    return !!this.screen
+  }
+
+  /** Called with the index of a choice the player clicks. */
+  onScreenChoice(fn: ((choice: number) => void) | null): void {
+    this.screenPick = fn
+  }
+
+  /** Dims the whole view to `amount` (0 clear .. 1 solid) over `seconds`, in `color` (default near black). */
+  fade(amount: number, seconds = 0.3, color = '#0b0814'): void {
+    const box = this.fadeBox.style
+    box.background = color
+    box.transition = seconds > 0 ? `opacity ${seconds}s ease-in-out` : 'none'
+    box.opacity = String(Math.max(0, Math.min(1, amount)))
+    if (seconds <= 0) void this.fadeBox.offsetWidth
+  }
+
+  /** A short card in the middle of the view (lives left after a fall): an icon (built-in) and text, for `seconds`. */
+  banner(text: string, icon = '', seconds = 1.6): void {
+    const t = THEMES[this.settings.look]
+    const size = t.pixel ? `${this.unit * 11}px` : '1.9em'
+    const art = icon ? `<div style="width:${size};height:${size};flex:none">${iconSvg(icon, { smooth: !t.pixel })}</div>` : ''
+    this.bannerBox.innerHTML = `${art}<span style="font-size:1.6em">${escapeHtml(text)}</span>`
+    this.bannerBox.style.display = 'flex'
+    this.bannerBox.style.opacity = '1'
+    this.bannerUntil = performance.now() + seconds * 1000
+  }
+
+  /** The HUD shows this counter ("coins"). */
+  hudShows(name: string): boolean {
+    const n = name.trim().toLowerCase()
+    return this.hudOn && (this.settings.counters.includes('*') || this.settings.counters.some((c) => c.trim().toLowerCase() === n))
+  }
+
+  /** The game rules' readout (lives, time, goal), or null to hide it. */
+  setStatus(status: LoopStatus | null): void {
+    this.status = status
+  }
+
+  /** A new try of the level (a restart): forgets the totals the HUD remembered; clears the loop's card, fade, banner and readout. */
+  newTry(): void {
+    this.totalsKnown.clear()
+    this.lastCounters = ''
+    this.hideScreen()
+    this.fade(0, 0)
+    this.status = null
+    this.bannerBox.style.display = 'none'
+  }
+
+  private drawStatus(): void {
+    const st = this.status
+    const s = this.settings
+    const key = st ? `${st.lives}|${st.time}|${st.hurry}|${st.goal?.icon}|${st.goal?.text}|${s.look}|${this.unit}` : 'none'
+    if (key === this.lastStatus) return
+    this.lastStatus = key
+    if (!st || (st.lives === null && st.time === null && !st.goal)) {
+      this.statusBox.style.display = 'none'
+      return
+    }
+    const t = THEMES[s.look]
+    const u = this.unit
+    const size = t.pixel ? `${u * 9}px` : '1.35em'
+    const pad = t.pixel ? `${u}px ${u * 3}px ${u}px ${u * 2}px` : '0.15em 0.65em 0.15em 0.4em'
+    const panel = s.look === 'clean' ? `background:${t.panel};border-radius:99px;border:0.08em solid ${t.border}` : s.look === 'storybook' ? `background:${t.panel};border-radius:${t.radius};border:0.08em solid ${t.border}` : ''
+    const shadow = t.pixel ? `text-shadow:${u * 0.5}px ${u * 0.5}px 0 #0b0814` : ''
+    const pill = (icon: string, text: string, color = '') =>
+      `<div style="display:flex;align-items:center;gap:0.4em;padding:${pad};${panel};${shadow}"><div style="width:${size};height:${size}">${iconSvg(icon, { smooth: !t.pixel })}</div><span${color ? ` style="color:${color}"` : ''}>${escapeHtml(text)}</span></div>`
+    let html = ''
+    if (st.lives !== null) html += pill('life', `× ${st.lives}`)
+    if (st.time !== null) html += pill('clock', st.time, st.hurry ? '#ff7a7a' : '')
+    if (st.goal) html += pill(st.goal.icon, st.goal.text)
+    this.statusBox.innerHTML = html
+    this.statusBox.style.display = 'flex'
+  }
+
+  private renderScreen(): void {
+    const sc = this.screen
+    if (!sc) return
+    const look = this.settings.look
+    const t = THEMES[look]
+    const u = this.unit
+    const key = JSON.stringify(sc) + look + u
+    if (key === this.screenKey) return
+    const first = !this.screenKey
+    this.screenKey = key
+    this.screenBox.style.background = `radial-gradient(ellipse at center, ${rgba(sc.backdrop, 0.4)} 0%, ${rgba(sc.backdrop, 0.88)} 80%)`
+    const pixel = t.pixel
+    // The card: the HUD's panel in this look, bigger.
+    const cardStyle = pixel
+      ? `background:${t.panel};color:${t.text};box-shadow:0 0 0 ${u}px ${t.border},0 0 0 ${u * 2}px #0b0814,0 ${u * 3}px 0 ${u * 2}px #0b0814;padding:${u * 7}px ${u * 11}px ${u * 6}px;text-shadow:${u * 0.5}px ${u * 0.5}px 0 #0b0814`
+      : look === 'clean'
+        ? `background:rgba(16,18,26,0.8);color:${t.text};border:0.08em solid rgba(255,255,255,0.16);border-radius:1.1em;box-shadow:0 1.2em 3em rgba(0,0,0,0.45);backdrop-filter:blur(10px);padding:1.5em 2.8em 1.3em;text-shadow:0 1px 2px rgba(0,0,0,0.4)`
+        : `background:${t.panel};color:${t.text};border:0.12em solid ${t.border};border-radius:${t.radius};box-shadow:${t.shadow};padding:1.4em 2.6em 1.2em`
+    const titleStyle = pixel
+      ? `font-size:2.6em;line-height:1.15;white-space:nowrap;color:${sc.accent};letter-spacing:0.04em;text-shadow:${u}px ${u}px 0 #0b0814`
+      : look === 'clean'
+        ? `font-size:2.4em;line-height:1.1;white-space:nowrap;font-weight:800;letter-spacing:-0.01em;color:${sc.accent};text-shadow:0 0.06em 0.5em ${rgba(sc.accent, 0.35)}`
+        : `font-size:2.3em;line-height:1.1;white-space:nowrap;color:${sc.accent}`
+    const choices = sc.choices
+      .map((c, i) => {
+        const on = i === sc.selected
+        const style = pixel
+          ? on
+            ? `background:${sc.accent};color:${t.panel};text-shadow:none;box-shadow:0 ${u}px 0 #0b0814`
+            : `color:${t.text};box-shadow:inset 0 0 0 ${Math.max(1, Math.round(u * 0.5))}px ${t.sub}`
+          : look === 'clean'
+            ? on
+              ? `background:${sc.accent};color:#10131c;text-shadow:none;border-radius:99px;box-shadow:0 0.3em 1em ${rgba(sc.accent, 0.35)}`
+              : `color:${t.text};border-radius:99px;box-shadow:inset 0 0 0 0.08em rgba(255,255,255,0.25)`
+            : on
+              ? `background:${sc.accent};color:#fff6e6;border-radius:${t.radius}`
+              : `color:${t.text};border-radius:${t.radius};box-shadow:inset 0 0 0 0.08em ${t.border}`
+        const pad = pixel ? `${u * 1.5}px ${u * 6}px` : '0.45em 1.6em'
+        return `<div data-screen-choice="${i}" style="cursor:pointer;padding:${pad};min-width:9em;text-align:center;${style}">${escapeHtml(c)}</div>`
+      })
+      .join('')
+    const keys = (sc.keys ?? []).map((k) => this.keyCap(k)).join('<span style="opacity:0.7">or</span>')
+    const hint = keys ? `<div style="margin-top:1.1em;font-size:0.75em;color:${t.sub};display:flex;align-items:center;justify-content:center;gap:0.45em">${keys}${sc.choices.length > 1 ? '<span>· arrows choose</span>' : ''}</div>` : ''
+    const sub = sc.text ? `<div style="margin-top:0.6em;color:${t.sub}">${escapeHtml(sc.text)}</div>` : ''
+    // The look's font names are quoted: single quotes inside the style attribute.
+    this.screenBox.innerHTML = `<div style="${cardStyle};font:${t.font.replace(/"/g, "'")};text-align:center;max-width:94%;box-sizing:border-box;transform:${first ? 'translateY(0.8em) scale(0.96)' : 'translateY(0) scale(1)'};transition:transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2)"><div style="${titleStyle}">${escapeHtml(sc.title)}</div>${sub}<div style="margin-top:1.2em;display:flex;flex-direction:column;align-items:center;gap:${pixel ? `${u * 2.5}px` : '0.55em'}">${choices}</div>${hint}</div>`
+    for (const node of this.screenBox.querySelectorAll<HTMLElement>('[data-screen-choice]')) {
+      node.onclick = () => this.screenPick?.(Number(node.dataset.screenChoice))
+    }
+  }
+
   // --- per frame -----------------------------------------------------------------------
 
   private lastFrame = 0
@@ -418,7 +650,9 @@ export class GameplayUI {
     if (this.lastFrame && now - this.lastFrame < 4) return
     const dt = this.lastFrame ? Math.min(0.1, (now - this.lastFrame) / 1000) : 0
     this.lastFrame = now
-    this.promptBox.style.display = now < this.promptUntil && !this.dialog ? 'flex' : 'none'
+    const prompting = now < this.promptUntil && !this.dialog
+    this.promptBox.style.display = prompting ? 'flex' : 'none'
+    if (prompting) this.placePrompt()
     if (this.messageBox.style.display !== 'none' && now > this.messageUntil) {
       this.messageBox.style.opacity = '0'
       if (now > this.messageUntil + 300) this.messageBox.style.display = 'none'
@@ -431,10 +665,42 @@ export class GameplayUI {
         this.renderDialog()
       }
     }
+    if (this.bannerBox.style.display !== 'none' && now > this.bannerUntil) {
+      this.bannerBox.style.opacity = '0'
+      if (now > this.bannerUntil + 320) this.bannerBox.style.display = 'none'
+    }
+    this.drawStatus()
     if (!this.hudOn) return
     this.drawHealth()
     this.drawCounters()
     this.drawBoss(now)
+  }
+
+  /** Puts the prompt above what it is about (on screen), else at the bottom of the screen. */
+  private placePrompt(): void {
+    const box = this.promptBox.style
+    const thing = this.settings.promptAt === 'object' && this.promptFor && !this.promptFor.destroyed ? this.promptFor : null
+    let place = 'screen'
+    if (thing) {
+      const top = topOf(thing)
+      const camera = this.game.camera
+      camera.updateMatrixWorld()
+      const ndc = top.project(camera)
+      if (ndc.z > -1 && ndc.z < 1 && Math.abs(ndc.x) < 0.95 && ndc.y < 0.92 && ndc.y > -1) {
+        const r = this.game.ui.getBoundingClientRect()
+        const x = ((ndc.x + 1) / 2) * (r.width || 1)
+        const y = ((1 - ndc.y) / 2) * (r.height || 1)
+        place = `${Math.round(x)},${Math.round(y)}`
+      }
+    }
+    if (place === this.promptPlaced) return
+    this.promptPlaced = place
+    if (place === 'screen') Object.assign(box, { left: '50%', top: '', bottom: '18%', transform: 'translateX(-50%)' })
+    else {
+      const [x, y] = place.split(',')
+      // A little above the top of the thing, centred on it.
+      Object.assign(box, { left: `${x}px`, top: `${y}px`, bottom: '', transform: 'translate(-50%, calc(-100% - 0.4em))' })
+    }
   }
 
   private drawHealth(): void {
@@ -477,20 +743,30 @@ export class GameplayUI {
     const s = this.settings
     const inv = inventoryOf(this.game)
     const names = s.counters.includes('*') ? inv.items.filter((i) => i.count > 0).map((i) => i.name) : s.counters
-    const key = `${names.map((n) => `${n}=${inv.count(n)}`).join(',')}|${s.look}|${this.unit}`
+    // How many there are in all: what the player holds and what the scene still holds (null: no total).
+    const total = (n: string): number | null => {
+      if (!s.totals) return null
+      const left = stillInScene(this.game, n)
+      const k = n.trim().toLowerCase()
+      if (left !== null && left > 0) this.totalsKnown.add(k)
+      if (left === null && !this.totalsKnown.has(k)) return null
+      return inv.count(n) + (left ?? 0)
+    }
+    const totals = names.map(total)
+    const key = `${names.map((n, i) => `${n}=${inv.count(n)}/${totals[i]}`).join(',')}|${s.look}|${this.unit}`
     if (key === this.lastCounters) return
     this.lastCounters = key
     const t = THEMES[s.look]
     const size = t.pixel ? `${this.unit * 9}px` : '1.35em'
     this.countersBox.innerHTML = names
-      .map((n) => {
+      .map((n, i) => {
         const item = inv.items.find((i) => i.name.toLowerCase() === n.toLowerCase())
         const icon = item?.icon ?? iconFor(n)
         const art = isBuiltinIcon(icon) ? iconSvg(icon, { smooth: !t.pixel }) : `<div style="width:100%;height:100%;background:url('${this.game.url(icon)}') center/contain no-repeat"></div>`
         const pad = t.pixel ? `${this.unit}px ${this.unit * 3}px ${this.unit}px ${this.unit * 2}px` : '0.15em 0.6em 0.15em 0.35em'
         const panel = s.look === 'clean' ? `background:${t.panel};border-radius:99px;border:0.08em solid ${t.border}` : s.look === 'storybook' ? `background:${t.panel};border-radius:${t.radius};border:0.08em solid ${t.border}` : ''
         const shadow = t.pixel ? `text-shadow:${this.unit * 0.5}px ${this.unit * 0.5}px 0 #0b0814` : ''
-        return `<div style="display:flex;align-items:center;gap:0.4em;padding:${pad};${panel};${shadow}"><div style="width:${size};height:${size}">${art}</div><span>${inv.count(n)}</span></div>`
+        return `<div style="display:flex;align-items:center;gap:0.4em;padding:${pad};${panel};${shadow}"><div style="width:${size};height:${size}">${art}</div><span>${inv.count(n)}${totals[i] !== null ? `<span style="opacity:0.75"> / ${totals[i]}</span>` : ''}</span></div>`
       })
       .join('')
   }
@@ -513,6 +789,24 @@ export class GameplayUI {
     cancelAnimationFrame(this.raf)
     this.root.remove()
   }
+}
+
+const _box = new Box3()
+const _top = new Vector3()
+/** The middle of the top of what is drawn for a thing (its art), else a little above where it stands. */
+function topOf(entity: Entity): Vector3 {
+  _box.setFromObject(entity.object3D)
+  if (_box.isEmpty() || !Number.isFinite(_box.max.y)) return entity.getWorldPosition(_top).add(new Vector3(0, 1, 0))
+  return _top.set((_box.min.x + _box.max.x) / 2, _box.max.y, (_box.min.z + _box.max.z) / 2)
+}
+
+/** A CSS hex color with an alpha (anything else comes back as it is). */
+function rgba(color: string, alpha: number): string {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim())
+  if (!m) return color
+  const h = m[1]!.length === 3 ? [...m[1]!].map((c) => c + c).join('') : m[1]!
+  const n = parseInt(h, 16)
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
 }
 
 function escapeHtml(s: string): string {

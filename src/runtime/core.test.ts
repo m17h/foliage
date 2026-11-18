@@ -275,6 +275,42 @@ describe('input', () => {
     expect(input.look.length()).toBe(0)
   })
 
+  it('a key still held after a focus loss comes back with its auto-repeat, without a new press (Q3)', () => {
+    // Another window took focus while right and jump were held: both were let go, so the hero stopped.
+    const input = new InputState()
+    input.setReal('KeyD', true)
+    input.setReal('Space', true)
+    input.beginFrame(1 / 60)
+    input.beginFixedStep()
+    input.endFixedStep()
+    input.endFrame()
+    input.releaseReal()
+    input.beginFixedStep()
+    input.endFixedStep()
+    input.beginFrame(1 / 60)
+    expect(input.move.x).toBe(0)
+    input.endFrame()
+    // The keys' auto-repeats arrive (focus back, keys still down): held again, no pressed edge (no jump).
+    input.resumeReal('KeyD')
+    input.resumeReal('Space')
+    input.beginFrame(1 / 60)
+    expect(input.move.x).toBeCloseTo(1)
+    expect(input.down('jump')).toBe(true)
+    expect(input.down('Space')).toBe(true)
+    expect(input.pressed('jump')).toBe(false)
+    expect(input.pressed('Space')).toBe(false)
+    input.beginFixedStep()
+    expect(input.pressed('jump')).toBe(false)
+    input.endFixedStep()
+    input.endFrame()
+    // A repeat of a key that is held changes nothing; letting go still releases it.
+    input.resumeReal('KeyD')
+    input.setReal('KeyD', false)
+    input.beginFrame(1 / 60)
+    expect(input.released('KeyD')).toBe(true)
+    expect(input.move.x).toBe(0)
+  })
+
   it('counts mouse movement as look only while the pointer is locked', () => {
     const input = new InputState()
     input.mouseMove(10, 0)

@@ -21,14 +21,30 @@ export interface KitGameplay {
   /**
    * What the item's collider must be: `trigger` for things walked into, `solid` for things that block
    * or are used with interact (the player's interact touches colliders): the item needs one even when
-   * its art has no footprint (a box over its base, else its frame).
+   * its art has no footprint (a box over its base, else its frame). `whole`: a trigger over all of
+   * the drawn thing (a door used from anywhere in front of it), not a small ball at its middle.
    */
-  collider?: { trigger?: boolean; solid?: boolean }
+  collider?: { trigger?: boolean; solid?: boolean; whole?: boolean }
   /** Tags to add ("enemy", "player"). */
   tags?: string[]
 }
 
 const has = (tags: ReadonlySet<string>, ...any: string[]) => any.some((t) => tags.has(t))
+
+/**
+ * Settings written onto a behavior when the editor or the kit makes it new (the 2D kit, Add >
+ * Enemy, set_up_character, the card's Add): a new enemy gives the player a moment at the start
+ * (`waitsAtStart` 4 s). The behavior's own defaults stay as they were, so games made before keep
+ * playing the same.
+ */
+export const NEW_BEHAVIOR_SETTINGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  Enemy: { waitsAtStart: 4 },
+}
+
+/** `settings` for a new `behavior`, with what a new one gets (explicit settings win). */
+export function newBehaviorSettings(behavior: string, settings: Record<string, unknown> = {}): Record<string, unknown> {
+  return { ...(NEW_BEHAVIOR_SETTINGS[behavior] ?? {}), ...settings }
+}
 
 /** The behaviors (and body/collider settings) a kit item gets, or null when it is scenery. */
 export function kitGameplay(id: string, tags: readonly string[] = []): KitGameplay | null {
@@ -38,7 +54,7 @@ export function kitGameplay(id: string, tags: readonly string[] = []): KitGamepl
 
   // Characters and creatures.
   if (has(t, 'creature', 'enemy', 'monster') && !has(t, 'npc', 'townsfolk', 'player')) {
-    return { behaviors: { Enemy: {}, Health: { max: has(t, 'boss') ? 12 : 2 } }, body: { kind: 'kinematic' }, tags: ['enemy'] }
+    return { behaviors: { Enemy: newBehaviorSettings('Enemy'), Health: { max: has(t, 'boss') ? 12 : 2 } }, body: { kind: 'kinematic' }, tags: ['enemy'] }
   }
   if (has(t, 'townsfolk', 'npc', 'villager')) {
     return { behaviors: { Companion: { does: 'stand' }, Talk: { text: 'Lovely day, isn’t it?' } }, body: { kind: 'kinematic' }, collider: { solid: true } }
@@ -49,7 +65,8 @@ export function kitGameplay(id: string, tags: readonly string[] = []): KitGamepl
   // Things in the world.
   if (has(t, 'checkpoint', 'respawn')) return { behaviors: { Checkpoint: {} }, collider: { trigger: true } }
   // An exit door with nowhere set ends the level ("Goes to" or "Scene" on its card make it lead on).
-  if (has(t, 'exit') && has(t, 'door')) return { behaviors: { Teleport: { on: 'use', finish: true } }, collider: { trigger: true } }
+  // Used from anywhere in front of it: its shape covers the whole door (`whole`), not a small ball.
+  if (has(t, 'exit') && has(t, 'door')) return { behaviors: { Teleport: { on: 'use', finish: true } }, collider: { trigger: true, whole: true } }
   if (has(t, 'chest')) return { behaviors: { Chest: {} }, collider: { solid: true } }
   if (has(t, 'door', 'gate') && !has(t, 'key', 'pickup')) return { behaviors: { Door: {} }, collider: { solid: true } }
   if (has(t, 'plate')) return { behaviors: { Switch: { kind: 'plate' } }, collider: { trigger: true } }

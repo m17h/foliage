@@ -463,6 +463,8 @@ export interface Model {
   speed: number
   /** Tint multiplied with the model's colors as a hex color ("#ffffff" leaves it unchanged). */
   color: string
+  /** 0 invisible .. 1 solid; in between it is drawn see-through (cameras fade a character they come close to). Not saved. */
+  opacity: number
   /** Bone names of the model's skeleton (empty until loaded or without a skeleton). */
   readonly bones: readonly string[]
   /** A bone or named node of the model (e.g. "Hand.R"), to read or move; null when there is none. */
@@ -730,6 +732,14 @@ export interface Physics {
   readonly gravity: Vector3
   /** First collider hit by a ray from `origin` along `direction` (any length), within `maxDistance` meters (default 1000). */
   raycast(origin: Vector3, direction: Vector3, maxDistance?: number, options?: QueryOptions): RaycastHit | null
+  /**
+   * First collider a sphere of `radius` meets when swept from `origin` along `direction`, within
+   * `maxDistance` meters (default 1000): a "thick ray" (cameras keeping clear of walls, wide shots).
+   * `distance` is how far the sphere's center travelled (0 when it starts in something and moves deeper; touching
+   * something at the start and moving away from it is no hit); `point` is
+   * the sphere's center then; `normal` faces back toward it.
+   */
+  sphereCast(origin: Vector3, direction: Vector3, radius: number, maxDistance?: number, options?: QueryOptions): RaycastHit | null
   /** Entities whose colliders overlap a sphere (world space, radius in meters). */
   overlapSphere(center: Vector3, radius: number, options?: QueryOptions): Entity[]
   /** Entities whose colliders overlap a box; `size` is its full width, height and depth. */

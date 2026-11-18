@@ -358,6 +358,11 @@ export function kit2dDoc(ref: KitRef): ObjectDoc {
       const c = frameBase(kitStill(ref), KIT_LOOKS[ref.look].pixelsPerUnit, ref.view)
       components.collider = { shape: 'box', size: [c.size[0], c.size[1], 1], offset: [c.offset[0], c.offset[1], 0], friction: 0.5, bounciness: 0, trigger: false }
     }
+    if (play.collider?.trigger && play.collider.whole && !components.collider) {
+      // Used from anywhere in front of it (an exit door): the shape covers the drawn thing.
+      const c = frameBase(kitStill(ref), KIT_LOOKS[ref.look].pixelsPerUnit, 'side')
+      components.collider = { shape: 'box', size: [c.size[0], c.size[1], 1], offset: [c.offset[0], c.offset[1], 0], friction: 0.5, bounciness: 0, trigger: false }
+    }
     if (play.collider?.trigger) {
       // Things walked into need a shape to be walked into, even when they block nothing.
       const c = (components.collider as { size?: number[] } | undefined) ?? { shape: 'sphere', size: [Math.min(0.6, facts.size[0]), Math.min(0.6, facts.size[0]), 1], offset: [0, ref.view === 'top' ? 0.2 : Math.min(0.6, facts.size[1] / 2), 0], friction: 0.5, bounciness: 0 }

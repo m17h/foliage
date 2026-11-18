@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, arriveAt, damageOwner, findPlayer, fire, gameplayUI, takeArrival, type Entity } from 'engine'
+import { defineBehavior, arriveAt, damageOwner, findPlayer, fire, gameplayUI, levelFinished, restartLevel, takeArrival, type Entity } from 'engine'
 
 /**
  * Takes the player somewhere: to another object of this scene (a portal, a
@@ -8,7 +8,8 @@ import { defineBehavior, arriveAt, damageOwner, findPlayer, fire, gameplayUI, ta
  * scene can put the player at an object there ("Arrive at"), so two
  * Teleports make a door between scenes. One that goes nowhere can end the
  * level instead ("Ends the level": a message, then the scene starts over),
- * the exit doors of the 2D kit do.
+ * the exit doors of the 2D kit do. With Game rules in the scene, ending the
+ * level is their win (their screen, their goal: "collect the coins first").
  *
  * This file comes with the engine. To change how it works, copy it into the
  * project's behaviors/ folder (the copy replaces the engine's everywhere).
@@ -49,12 +50,20 @@ export default defineBehavior({
       }
       const to = params.to
       if (!to && params.finish) {
+        // Game rules decide: their win screen, or "not yet" (their goal isn't met; the exit stays).
+        const rules = levelFinished(game, entity, who)
+        if (rules === 'notYet') {
+          cooldown = 1.5
+          return
+        }
         // The end of the level: say so, then start over (a link on "finished" can load the next scene instead).
         fire(game, entity, 'finished', { by: who })
-        if (params.finishText) gameplayUI(game).message(params.finishText, Math.max(1.5, params.restartAfter || 3))
         if (params.effect) game.effects?.spawn(params.effect, entity.getWorldPosition(here), { size: game.sceneMode === '2d' ? 0.5 : 1, light: false })
         cooldown = Infinity
-        if (params.restartAfter > 0) game.after(params.restartAfter, () => void game.loadScene(game.scenePath))
+        if (rules === 'won') return
+        if (params.finishText) gameplayUI(game).message(params.finishText, Math.max(1.5, params.restartAfter || 3))
+        // Starting over puts the coins back too (the counter reads "0 / 10" again, not "10 / 20").
+        if (params.restartAfter > 0) game.after(params.restartAfter, () => void restartLevel(game))
         return
       }
       if (!to) return console.warn(`Teleport: "${entity.name}" goes nowhere: on its card choose "Goes to" or a "Scene".`)
@@ -70,6 +79,10 @@ export default defineBehavior({
       ;(game.findByBehavior('FollowCamera2D')[0]?.get('FollowCamera2D') as { snap?: () => void } | null)?.snap?.()
     }
     return {
+      /** It ends the level (goes nowhere, "Ends the level" on): Game rules count it as the exit. */
+      get endsLevel() {
+        return !!params.finish && !params.to && !params.scene
+      },
       /** Ignores touches for `seconds` (arriving through it). */
       rest(seconds: number) {
         cooldown = Math.max(cooldown, seconds)
@@ -81,6 +94,8 @@ export default defineBehavior({
         if (params.on === 'use') send(by)
       },
       prompt() {
+        // A finished level's exit offers nothing more (no prompt under "Level complete!").
+        if (cooldown === Infinity) return null
         return params.on === 'use' ? (params.scene || (params.finish && !params.to) ? 'Go in' : 'Use') : null
       },
       start() {

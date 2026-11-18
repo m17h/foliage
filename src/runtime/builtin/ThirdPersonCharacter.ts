@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, CharacterActions, FIGHT_PARAMS, gameplayUI, healthOf, usableInFront, usableOf, type FightValues, type HurtEvent } from 'engine'
+import { defineBehavior, CharacterActions, checkpointOf, FallGuard, FIGHT_PARAMS, fire, gameplayUI, playerFell, healthOf, usableInFront, usableOf, type FightValues, type HurtEvent } from 'engine'
 
 // Fighting on its card (its roll is its dodge; it keeps its own "Attack with").
 const { dodge: _dodge, dodgeDistance: _dd, dodgeTime: _dt, dodgeSafe: _ds, dodgeAction: _da, attackAction: _aa, ...FIGHT } = FIGHT_PARAMS
@@ -12,6 +12,10 @@ const { dodge: _dodge, dodgeDistance: _dd, dodgeTime: _dt, dodgeSafe: _ds, dodge
  * through its character animator (entity.model.animator): idle, walk, run,
  * sprint, jump, fall, land, attacks on the upper body while running,
  * dodges, hits.
+ *
+ * Falling off the world (off a terrain's or an arena's edge, nothing below)
+ * brings it back at the last checkpoint, or where it started ("Respawn
+ * after a fall of"; 0 turns that off).
  *
  * The entity needs a solid collider (a capsule fits a character); its body
  * becomes kinematic. Other behaviors reach it with
@@ -28,10 +32,12 @@ export default defineBehavior({
   events: [
     { name: 'attack', label: 'Attacks' },
     { name: 'shoot', label: 'Shoots' },
+    { name: 'respawn', label: 'Comes back after a fall' },
   ],
   actions: [
     { name: 'freeze', label: 'Stop the player’s control' },
     { name: 'unfreeze', label: 'Give control back' },
+    { name: 'respawn', label: 'Start over' },
   ],
   params: {
     runSpeed: { type: 'number', default: 5, min: 0.5, max: 20, step: 0.1, unit: 'm/s', label: 'Run speed', description: 'How fast the character runs with the stick or keys pushed all the way.' },
@@ -50,6 +56,7 @@ export default defineBehavior({
     crouchSpeed: { type: 'number', default: 2, min: 0.2, max: 10, step: 0.1, unit: 'm/s', label: 'Sneak speed', description: 'How fast it moves while crouching.', group: 'More' },
     maxSlope: { type: 'number', default: 50, min: 5, max: 85, step: 1, unit: '°', label: 'Steepest slope', description: 'The steepest ground it can walk up.', group: 'More' },
     stepHeight: { type: 'number', default: 0.35, min: 0, max: 1.5, step: 0.05, unit: 'm', label: 'Step height', description: 'The highest step it climbs without jumping.', group: 'More' },
+    fallRespawn: { type: 'number', default: 8, min: 0, max: 500, step: 0.5, unit: 'm', zero: 'Never', label: 'Respawn after a fall of', description: 'Falling this far off the world (off an edge, with no ground below) brings it back at the last checkpoint, or where it started. 0: never.', group: 'More' },
     faceCamera: { type: 'boolean', default: false, label: 'Strafe', description: 'Always face where the camera looks and step sideways (lock-on style) instead of turning toward the movement.', group: 'More' },
     attackAction: { type: 'action', kind: 'button', default: 'primary', label: 'Attack with', group: 'More' },
     dodgeAction: { type: 'action', kind: 'button', default: 'dodge', label: 'Dodge with', group: 'More' },
@@ -82,6 +89,10 @@ export default defineBehavior({
     const useDir = new THREE.Vector3()
     const useTurn = new THREE.Quaternion()
     let crouching = false
+    // Where it comes back after falling off the world (no checkpoint reached).
+    const startAt = entity.getWorldPosition(new THREE.Vector3())
+    const startTurn = entity.getWorldQuaternion(new THREE.Quaternion())
+    const fall = new FallGuard(game, entity)
 
     // Fighting: swings that hit (a combo through the animator), shots, the block; Health hits stagger it.
     const center = new THREE.Vector3()
@@ -219,9 +230,27 @@ export default defineBehavior({
       entity.rotation.set(0, yaw, 0)
     }
 
+    /** Back at the last checkpoint (or where it started), standing still. */
+    const respawn = () => {
+      const back = checkpointOf(game)
+      const at = back ?? startAt
+      if (entity.body) entity.body.teleport(at, back ? undefined : startTurn)
+      else entity.position.copy(at)
+      if (!back) yaw = Math.atan2(-entity.getForward(rollDir).x, -rollDir.z)
+      velocity.set(0, 0, 0)
+      rolling = 0
+      jumping = false
+      sinceGround = 0
+      fall.reset()
+      fire(game, entity, 'respawn')
+      game.events.emit('player-respawned', { entity })
+    }
+
     return {
       /** The velocity the character moves with (m/s, world space). */
       velocity,
+      /** Puts it back at the last checkpoint (or where it started). Falling off the world does this by itself. */
+      respawn,
       /** Stops reading the player's input (cutscenes, menus); the character still falls and animates. */
       setInputEnabled(enabled: boolean) {
         inputEnabled = enabled
@@ -364,6 +393,11 @@ export default defineBehavior({
         character.move(velocity, dt)
         if (character.grounded && velocity.y < 0) velocity.y = 0
         if (jumping && character.grounded && velocity.y <= 0) jumping = false
+        if (fall.check(character.grounded, params.fallRespawn, dt)) {
+          // A fall costs a life with Game rules (its last: game over, shown once it is back).
+          playerFell(game, entity)
+          return respawn()
+        }
 
         // Face the movement, or the camera when strafing.
         if (!locked && !dead) {

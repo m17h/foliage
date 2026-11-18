@@ -174,6 +174,11 @@ paths). The terrain comes planted: \`terrain_edit\` \`flatten\` and \`clear\`
 where buildings go first. 4. \`editor_command("add:playable-character")\`: the
 built-in hero (\`builtin:hero\`: animated, runs, jumps, fights; colors in its
 path, \`builtin:hero?cloth=3a6ea5&cloak=b0302f\`), the camera following. Finish.
+Keep the player in: a 3D hero that leaves the ground falls and respawns, but
+a world should end at a wall, fence, cliff or water. Walls you build (an
+arena, a yard) need a static body and collider, at least 2.5 m tall (the
+default jump clears about 1.75 m), each running past the corner by its
+thickness so no gap opens; \`play_game\` says when the player can get out.
 
 **A character with animations.** 3D: the built-in hero first (model \`file\`
 \`builtin:hero\`, recolored in its path). 2D: a 2D kit hero first. Custom: \`run_blender\`
@@ -197,6 +202,8 @@ parameters in the scene is the quick way, and the user can tune it on its
 card; join them with the object's \`links\` ("when pulled: open that door").
 When the game needs something they do not do, copy one into \`behaviors/\`
 and change it, or write your own (\`engine_reference("gameplay")\`).
+A finished game has a goal, a way to lose and a restart: use \`GameRules\`
+(kit levels and playable characters bring it; set its goal and lives).
 
 **A map.** A world or dungeon map is a tilemap (rooms and roads:
 \`tilemap_edit\`); a 3D map is a terrain (\`terrain_view\`). Plans and quests

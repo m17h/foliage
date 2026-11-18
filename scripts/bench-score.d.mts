@@ -104,7 +104,7 @@ export interface BenchRun {
   handEdits?: { planned: number; applied: number; list: { id: string; kind: string; label: string; applied?: boolean; ms?: number; error?: string }[] }
   survival?: Survival | null
   play?: { plays: boolean; pass: boolean; failures: string[] } | null
-  undo?: { ok: boolean; error?: string | null; survival?: Survival | null; play?: { plays: boolean } | null } | null
+  undo?: { ok: boolean; error?: string | null; survival?: Survival | null; play?: { plays: boolean } | null; /** Files not as they were before the follow-up after the undo (null: not compared). */ leftovers?: string[] | null; leftoversError?: string | null } | null
   pictures?: string[]
   errors?: string[]
 }
@@ -117,6 +117,13 @@ export function changedFileCount(before: ReadonlyMap<string, string>, after: Rea
 export function undoPlanFileCount(undoResult: { ok: boolean; files?: { revert?: number; remove?: number; recreate?: number; conflicts?: number; kept?: number } | null; error?: string } | null | undefined): number | null
 export function followUpChangedNothing(run: BenchRun): boolean
 export function undoTested(run: BenchRun): boolean
+export const UNDO_INCOMPLETE: string
+/** Files that differ between the project before the follow-up and after its undo, sorted. */
+export function undoLeftovers(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>, ignore?: readonly string[] | ((path: string) => boolean)): string[]
+/** true: put back exactly; false: files differ; null: not compared (or the undo tested nothing). */
+export function undoComplete(run: BenchRun): boolean | null
+/** A tested undo not known to be complete: a hard failure. */
+export function undoIncomplete(run: BenchRun): boolean
 export function keptAllHandEdits(run: BenchRun): boolean
 export function lostHandEdits(run: BenchRun): number
 export interface ArmSummary {
@@ -137,6 +144,10 @@ export interface ArmSummary {
   lost: number
   undoRuns: number
   playsAfterUndo: number
+  /** Tested undos that left files different, failed, or were not compared (hard fail). */
+  undoIncomplete: number
+  /** Of those, the ones not compared at all. */
+  undoUnchecked: number
   /** Follow-ups that changed no files (their undo is not counted). */
   followUpsUnchanged: number
   models: string[]
@@ -145,7 +156,7 @@ export interface ArmSummary {
 export function summarizeArm(runs: readonly BenchRun[]): ArmSummary
 export interface Comparison { prompts: { id: string; foliage: ArmSummary; plain: ArmSummary }[]; overall: { foliage: ArmSummary; plain: ArmSummary } }
 export function compareArms(runs: readonly BenchRun[]): Comparison
-export interface Criterion { id: 'speed' | 'survival' | 'no-loss' | 'model'; criterion: string; pass: boolean | null; detail: string }
+export interface Criterion { id: 'speed' | 'survival' | 'no-loss' | 'undo-complete' | 'model'; criterion: string; pass: boolean | null; detail: string }
 export function judgeCriteria(comparison: Comparison): Criterion[]
 
 export function plainSessionSettings(enabledPlugins?: readonly string[]): Record<string, unknown>

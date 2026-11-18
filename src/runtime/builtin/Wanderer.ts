@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, type Entity } from 'engine'
+import { defineBehavior, FallGuard, type Entity } from 'engine'
 
 /**
  * A character that walks around on its own and, if you like, chases a
@@ -38,6 +38,8 @@ export default defineBehavior({
     }
     const character = game.physics.addCharacter(entity, { stepHeight: 0.35, maxSlope: THREE.MathUtils.degToRad(50) })
     const home = entity.getWorldPosition(new THREE.Vector3())
+    // Off the edge of the world (nothing below): back home.
+    const fall = new FallGuard(game, entity)
     const goal = new THREE.Vector3().copy(home)
     const here = new THREE.Vector3()
     const there = new THREE.Vector3()
@@ -142,6 +144,11 @@ export default defineBehavior({
         }
         velocity.y = character.grounded ? 0 : velocity.y - params.gravity * dt
         character.move(velocity, dt)
+        if (fall.check(character.grounded, 8, dt)) {
+          entity.body?.teleport(home)
+          velocity.set(0, 0, 0)
+          fall.reset()
+        }
         if (anim) {
           flat.set(character.velocity.x, 0, character.velocity.z)
           anim.move(flat)

@@ -129,6 +129,74 @@ describe("whose changes a reply's undo covers (by stamps)", () => {
     expect(await read('notes.md')).toBe('mine')
   })
 
+  // Q4 (2026-11-17 quality review): "Add a moving platform over a gap" dug the gap in the tile map
+  // (its chunks, saved later in the background, unstamped) and the undo kept the chunks as the
+  // user's: the platform went, the gap stayed.
+  it("restores a tile map's chunks and pack with the map Claude changed, even when only the chunks changed", async () => {
+    const project = join(root, 'game')
+    const put = async (path: string, text: string) => {
+      await mkdir(join(project, path, '..'), { recursive: true })
+      await writeFile(join(project, path), text)
+    }
+    const read = (path: string) => readFile(join(project, path), 'utf8')
+    await put('scenes/main.scene.json', '{"hand":"edited"}')
+    await put('tilemaps/level1.tilemap.json', '{"size":[64,24]}')
+    await put('tilemaps/level1.tilemap/0-0.chunk', 'ground')
+    await put('tilemaps/level1.tilemap/1-0.chunk', 'ground')
+    await put('tilemaps/level1.tilemap/chunks.pack', 'pack:ground')
+    await put('terrains/hills.terrain/h-0-0.bin', 'flat')
+    const store = new CheckpointStore({ dir: join(root, 'store'), projectDir: project })
+    const ledger = new ReplyLedger()
+
+    ledger.start('t1', editorWriteSeq())
+    const before = (await store.create('before-reply')).id
+    // Claude erases cells (a stamped tile map step): the map's .json does not change, its chunk and pack are saved later, unstamped.
+    await put('tilemaps/level1.tilemap/1-0.chunk', 'GAP')
+    noteEditorWrite('tilemaps/level1.tilemap/1-0.chunk', 'GAP')
+    await put('tilemaps/level1.tilemap/chunks.pack', 'pack:GAP')
+    noteEditorWrite('tilemaps/level1.tilemap/chunks.pack', 'pack:GAP')
+    // Claude places the moving platform (a new object file written inside its call, the scene autosaved).
+    await put('assets/objects/moving-platform.object.json', '{}')
+    noteEditorWrite('assets/objects/moving-platform.object.json', '{}', { reply: 't1', action: 'e2' })
+    await put('scenes/main.scene.json', '{"hand":"edited","platform":1}')
+    noteEditorWrite('scenes/main.scene.json', '{"hand":"edited","platform":1}')
+    // The user sculpts a terrain by hand meanwhile: its tiles stay theirs.
+    await put('terrains/hills.terrain/h-0-0.bin', 'mine')
+    noteEditorWrite('terrains/hills.terrain/h-0-0.bin', 'mine')
+    ledger.finish('t1', editorWriteSeq(), {
+      ai: ['assets/objects/moving-platform.object.json', 'scenes/main.scene.json', 'tilemaps/level1.tilemap.json'],
+      user: ['terrains/hills.terrain.json'],
+      actions: { e1: ['tilemaps/level1.tilemap.json'], e2: ['assets/objects/moving-platform.object.json', 'scenes/main.scene.json'] },
+    })
+    const after = (await store.create('after-reply')).id
+
+    const scope = (changed: string[], existed: (path: string) => boolean) => ledger.scope('t1', changed, existed)
+    const plan = await store.plan({ target: before, from: before, to: after, expected: after }, scope)
+    expect(plan.revert.sort()).toEqual(['scenes/main.scene.json', 'tilemaps/level1.tilemap/1-0.chunk', 'tilemaps/level1.tilemap/chunks.pack'])
+    expect(plan.remove).toEqual(['assets/objects/moving-platform.object.json'])
+    expect(plan.conflicts).toEqual([])
+    expect(plan.kept).toEqual(['terrains/hills.terrain/h-0-0.bin'])
+    await store.restore({ target: before, from: before, to: after, expected: after, seen: plan.seen }, scope)
+    expect(await read('tilemaps/level1.tilemap/1-0.chunk')).toBe('ground')
+    expect(await read('tilemaps/level1.tilemap/chunks.pack')).toBe('pack:ground')
+    expect(await read('scenes/main.scene.json')).toBe('{"hand":"edited"}')
+    await expect(read('assets/objects/moving-platform.object.json')).rejects.toThrow()
+    expect(await read('terrains/hills.terrain/h-0-0.bin')).toBe('mine')
+  })
+
+  it("offers a data folder's files as conflicts when the user changed its document too, and never claims look-alike paths", () => {
+    const ledger = new ReplyLedger()
+    ledger.start('t1', editorWriteSeq())
+    noteEditorWrite('maps/cave.tilemap/0-0.chunk', 'x')
+    noteEditorWrite('maps/cave.tilemapx/notes.txt', 'x')
+    ledger.finish('t1', editorWriteSeq(), { ai: ['maps/cave.tilemap.json'], user: ['maps/cave.tilemap.json'], actions: {} })
+    expect(ledger.scope('t1', ['maps/cave.tilemap/0-0.chunk', 'maps/cave.tilemapx/notes.txt'], () => true)).toEqual({
+      claude: [],
+      conflicts: [{ path: 'maps/cave.tilemap/0-0.chunk', reason: 'both' }],
+      kept: ['maps/cave.tilemapx/notes.txt'],
+    })
+  })
+
   it('remembers what an undo put back, for bringing it back', () => {
     const ledger = new ReplyLedger()
     ledger.start('t1', 0)

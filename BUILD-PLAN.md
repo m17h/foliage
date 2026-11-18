@@ -209,9 +209,10 @@ Every fix needs a regression test. IDs are referenced in commits and reports.
 | [x] N1 (done 2026-11-17) | Tell Claude what you changed by hand since its last reply (compact diff in editor context) | S–M | Follow-up turns keep your edits |
 | [x] N2 (done 2026-11-17) | Viewport space: bottom panel closed by default, narrower empty AI panel, a hide-panels key | S | Viewport ≥45% at 1600×980 |
 | [x] N3 (done 2026-11-17) | Rebuild the benchmark: 3 runs per prompt, a tweak turn, a hand-edit trap, a plain-Claude-Code arm | S–M | A results table exists for both arms |
-| [ ] N4 | Run the benchmark (section 8) and record results here | M | Numbers recorded below |
+| [x] N4 (done 2026-11-17) | Run the benchmark (section 8) and record results here | M | Numbers recorded below |
 | [ ] N5 | Load tools by project type (no pixel/character/bake tools in 3D unless those screens are open; Plan tools only when a board exists) | M | 3D project sends < ~40k chars of tools, and the benchmark shows no regression |
-| [ ] N6 | One default route per request type in the guide | S–M | Benchmark shows fewer tool calls |
+| [ ] N6 | One default route per request type in the guide | S–M | Quality review shows equal or better games (fewer tool calls is a bonus, never the goal) |
+| [x] N7 (done 2026-11-17) | Quality review of every benchmark game: Opus reviewers play and screenshot each game from both arms and grade it on a fixed rubric (visual polish, bugs, game feel, completeness vs the prompt, fun), without being told which arm made it | M | Quality scores recorded in section 8 for both arms |
 
 ## 4b. Pilot fixes: 2D quality (from the 2026-11-17 platformer pilot)
 
@@ -238,6 +239,24 @@ unaffected), keep existing projects working, keep new behavior tunable by hand.
 | [x] P11 (done 2026-11-17) | Ground/water art: slope crest/foot pieces, flat-topped side water, seamless shading, earth-to-cave transition | M | No stair-step seams or water gaps |
 | [x] P12 (done 2026-11-17) | Verification: capture mode with collider outlines; lint "not resting on a surface"; guide line for close captures along the path in 2D | M | Claude's checks would have caught P1/P8 |
 | [x] P13 (done 2026-11-17) | Tool text: `describe_scene` lists layers; lock messages say who locked (engine vs user); `play_game` ignores harmless extra fields; guide says use `node`, not Python | S | The pilot's 4 tool errors can't recur |
+
+## 4c. Quality fixes (from the blind quality review, 2026-11-17)
+
+Reviews: `docs/reviews/2026-11-17/quality/` (platformer, village, arena + KEY.json).
+**Result: Foliage games look clearly better but play worse.** Overall average Foliage 5.2/10
+vs plain 5.7/10 (platformer 5.7 vs 5.0; village 4.8 vs 6.2; arena 5.0 vs 5.7). Foliage
+wins visual quality in every game type (8–9 vs 3–7.5) and loses on gameplay bugs (village
+2,2,2 vs 9,8,8). Every Foliage 3D game had the same engine-level failures, so these are
+engine fixes, not Claude's choices. Same rule as 4b: engine-wide, verified on many setups.
+
+| # | Fix | Size | Done when |
+|---|---|---|---|
+| [x] Q1 (done 2026-11-18) | 3D world bounds: walking/jumping off the world falls forever with no reset (all 3 Foliage villages, arenas). Default fall-reset/kill plane for 3D characters; generated/kit arenas have walls you can't jump over and no corner gaps | M | No Foliage 3D game lets the player fall forever |
+| [x] Q2 (done 2026-11-18) | 3D third-person camera collision: camera ends up inside the hero's head, roofs, props and walls; opening view starts inside a wall; tilt limits | M | Camera never clips into the hero or geometry in review runs |
+| [x] Q3 (done 2026-11-18) | 2D hero random freezes: hero stops moving while the key is held (on a bush 2.5 s, top of a slope 17 s, mid-jump); likely from the new rounded box / step-up / ledge help | M | 0 freezes across scripted runs on many levels |
+| [x] Q4 (done 2026-11-18) | Uncrossable gaps after "undo the moving platform": two Foliage platformers had a gap only a moving platform could cross, and a script referring to a platform that no longer exists. Check whether "Undo Claude's changes" restored everything the follow-up changed, or the build already relied on it | M | Undo restores a fully playable build; reach check covers it |
+| [x] Q5 (done 2026-11-18) | Game loop by default: plain's best games had lives/timer/game over/win/restart; Foliage's had less. Make the kit's default games have a clear goal, lose state and restart (ties to the Phase 3 finish-a-game kit) | M–L | Every generated game has win/lose and restart |
+| [x] Q6 (done 2026-11-18) | Smaller: coin counter shows a total ("3 / 10"); interaction prompt ("E") drawn near the object, not in the dirt; door interaction radius; enemies that start chasing before the player moves; one enemy merging into another | S each | Fixed in review runs |
 
 ---
 
@@ -301,6 +320,11 @@ unaffected), keep existing projects working, keep new behavior tunable by hand.
 ---
 
 ## 8. The proof test
+
+**Quality comes first (owner, 2026-11-17):** "speed is good but quality is by far the most
+important thing." A Foliage win means **better games**: visual polish, no bugs, good feel,
+complete and true to the request. Hand-edit survival is a hard gate; speed and cost are
+secondary and never traded for quality.
 
 Same three prompts in **Foliage** and in **plain Claude Code** (with a decent typed
 starter project), 3 runs each:
@@ -504,3 +528,70 @@ _(none yet)_
   (adventurer 3.9×3 m box → 0.5×1.5 m capsule). Sweep: 34 side setups 9 lines → 0; 9
   top-down starts and both demos 0. Explicit colliders never touched.
 - 2026-11-17 18:05: Full benchmark (N4) started: 3 prompts × 3 runs × 2 arms = 36 turns, detached (log %TEMP%\foliage-bench-full.log). Pilot rerun projects kept as *-run2.
+- 2026-11-17 ~20:00: **Full benchmark (N4) done.** 9 Foliage runs, 8 plain runs (plain
+  platformer-1 lost to a harness EBUSY before Claude started, no usage spent). All four
+  section 8 checks PASS: build median Foliage 1.3 min vs plain 6.1 min; hand edits 45/45
+  kept (9/9 runs) vs 40/40 (8/9); 0 lost either side; same model (Opus 5.5). Plays after
+  build/follow-up/undo: Foliage 9/9 every stage, plain 8/9 (8/8 after undo). Cost
+  $12.16 vs $15.69. No follow-up "changed nothing". **These checks do not measure
+  quality**; N7 quality review is next. Report copied to
+  %TEMP%\foliage-live-bench\report-full.
+- 2026-11-17: **N7 quality review done (blind, 3 Opus reviewers, 17 games).** Foliage
+  avg 5.2 vs plain 5.7. Foliage looks better everywhere but plays worse: falls off the
+  world forever in 3D, camera clipping into the hero/geometry, 2D hero freezes, gaps
+  that can't be crossed after the undo. Best game per type: platformer A (Foliage, 7),
+  village D (plain, 7.5), arena F (plain, 6.5). Fixes added as section 4c (Q1–Q6).
+- 2026-11-18: Q4 root cause: **"Undo Claude's changes" was at fault.** Claude's
+  moving-platform follow-up dug the gap; the undo then kept the tile map's chunk files
+  (saved later by the editor, unstamped, so filed as the user's), and in one game a kit
+  library rebuild made the user's earlier hand edits look like edits during the reply,
+  so the scene became a conflict and was skipped. Fixed: a map's data folder travels
+  with its map file (also fixes older replies), steps identified by history stamp,
+  later saves of a document belong to whoever changed it (tile map, terrain, pixel
+  exports). Verified in-app by replaying game B with a new dev-only scripted reply (no
+  Claude spent): project now matches the pre-follow-up checkpoint byte for byte. The
+  benchmark missed this (it only checked hand edits and "plays"); adding an "undo
+  incomplete" hard failure. Q6 done: coin totals, prompt by the object, door trigger,
+  enemy spacing; enemy start delay being limited to newly created enemies.
+- 2026-11-18: Enemy start delay now only on newly created enemies (`NEW_BEHAVIOR_SETTINGS`;
+  runtime default 0, so existing games keep chasing at once). Benchmark gains a hard
+  check "Undoing the follow-up puts back every file it changed" (`scripts/bench-undo.mjs`
+  compares with the pre-follow-up restore point); run offline on the saved data it flags
+  all 3 Foliage platformers (2–3 files each) and passes the 6 village/arena runs.
+- 2026-11-18: Q3 done. The review's 2D "freezes" were mostly the test harness: another
+  review window stole focus, the engine released held keys and then ignored the
+  keyboard's auto-repeat, so a held direction stayed dead (plain game E "froze" the same
+  way). Engine fix: a repeat keydown re-holds a key released by focus loss. The new
+  stress test (1,648 runs: all side starts/looks, seeds, 3 hero sizes, both body shapes)
+  also found a real rare snag: perched on the exact corner of a one-way platform
+  (3/1,648) — fixed (lift onto ledge or slide off; ledge help accepts tops ≤5 cm below
+  feet). Now 0/1,648. The review harness now repeats held keys like a real keyboard;
+  future blind reviews must also run one window at a time. Open (not fixed): in one
+  Foliage platformer the hero could walk off the right end of the world; a pit defeat
+  respawned silently with no feedback.
+- 2026-11-18: Q1, Q2 done. 3D characters get `fallRespawn` (8 m, 0 = off) back to the
+  checkpoint/start; enemies, companions and wanderers go home after a fall; Hazard "send
+  back" works in 3D. Arena walls were Claude's choices (no collision, 1.5 m tall vs 1.7 m
+  climbable; the bench's hand edit moving a wall opened corner gaps); the placement lint
+  now reports where the player can leave the area and walls with no collision; guide
+  says walls need collision, ≥2.5 m, overlapping corners. Third-person camera: sphere
+  sweep + rays against drawn meshes, pulls in instantly and eases out, rises over the
+  shoulder or fades the hero when very close, pitch −10°..60°, filters pointer-lock
+  jolts, picks a clear start. Lowest falls went from −462 m to a reset at −4..−8 m.
+  Existing projects: heroes respawn after falls by default; narrower pitch; camera may
+  pull in more in cluttered scenes. In tight spots the view can sit low over the ground
+  (seen against a house in village-1) — watch in the next review.
+- 2026-11-18: Q5 done. **Section 4c complete (Q1–Q6).** New `GameRules` card (on the
+  camera, next to the Hud): goal (exit / collect all or N / survive T / defeat all /
+  none / Automatic), 3 lives, optional time limit, title / "Level complete!" / "Game
+  over" screens (Pixel look in 2D, Clean in 3D, text/colours editable), Play again /
+  Next level / Continue; world frozen while a screen is up; 0.7 s key guard; life lost →
+  dim + "× 2" banner + sound; restart resets inventory and counters. Added by
+  `tilemap_create` side levels, Add > Playable character (2D/3D), `set_up_character`,
+  and Add > Gameplay > Game rules; one guide sentence. Map ends: Claude's later
+  `tilemap_edit` had erased the generated right wall; side maps now get unseen end
+  walls rebuilt on resize (`ends` field). Existing projects unchanged unless Game rules
+  is added (plus two bug fixes: restarts reset inventory; side maps from a side start
+  hold their ends). Leftovers: 2D camera limits not updated after shrinking a map;
+  custom-controller games (Ring Runner) don't report falls.
+- 2026-11-17 22:37: Round 2 started: Foliage arm only (9 runs, 18 turns), reusing round 1's 8 plain games for the next blind review (plain Claude doesn't use the engine, so its games don't change). Round 1 Foliage projects kept in %TEMP%\foliage-live-bench\foliage-round1.

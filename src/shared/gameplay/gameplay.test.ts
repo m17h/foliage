@@ -26,7 +26,7 @@ describe('kit items get the gameplay kit by tags and ids', () => {
     expect(kitGameplay('coin', ['coin', 'pickup'])!.collider).toEqual({ trigger: true })
   })
   it('creatures are enemies with health; townsfolk stand and talk; heroes and scenery get nothing; open variants get nothing', () => {
-    expect(kitGameplay('slime', ['creature', 'enemy', 'slime'])).toEqual({ behaviors: { Enemy: {}, Health: { max: 2 } }, body: { kind: 'kinematic' }, tags: ['enemy'] })
+    expect(kitGameplay('slime', ['creature', 'enemy', 'slime'])).toEqual({ behaviors: { Enemy: { waitsAtStart: 4 }, Health: { max: 2 } }, body: { kind: 'kinematic' }, tags: ['enemy'] })
     expect(kitGameplay('villager', ['character', 'townsfolk', 'npc'])!.behaviors).toHaveProperty('Talk')
     expect(kitGameplay('knight', ['character', 'hero', 'player'])).toBeNull()
     expect(kitGameplay('oak', ['tree', 'nature'])).toBeNull()

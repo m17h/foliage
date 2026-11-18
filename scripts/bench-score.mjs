@@ -310,7 +310,7 @@ const undo = `(async () => {
   if (done.value && done.value.stale) return { ok: false, error: 'the files changed since the preview' }
   if (done.value && done.value.failed && done.value.failed.length) return { ok: false, error: 'could not put back ' + done.value.failed.join(', ') }
   const p = plan.value
-  return { ok: true, files: { revert: p.revert.length, remove: p.remove.length, recreate: p.recreate.length, conflicts: p.conflicts.length, kept: p.kept.length } }
+  return { ok: true, before: last.before || null, files: { revert: p.revert.length, remove: p.remove.length, recreate: p.recreate.length, conflicts: p.conflicts.length, kept: p.kept.length } }
 })()`
 
 /** The page code of the Foliage arm's steps: hand changes, reading the scene back, the undo. */
@@ -536,6 +536,41 @@ export function undoTested(run) {
   return !!run.undo && !followUpChangedNothing(run)
 }
 
+// --- did the undo put everything back --------------------------------------------------------
+
+/** Said for a run whose undo left the project different from how it was before the follow-up. */
+export const UNDO_INCOMPLETE = 'undo incomplete'
+
+/**
+ * Files that differ between the project before the follow-up and after its undo (path -> text or
+ * hash; changed, added or removed), sorted. The "before" is taken after the five hand changes (the
+ * Foliage arm's restore point before the reply, the plain arm's snapshot), so those changes are part
+ * of it: any difference at all is something the undo did not put back, or took away. `ignore`:
+ * paths (or a test) not counted, such as files a tool regenerates.
+ */
+export function undoLeftovers(before, after, ignore = () => false) {
+  const skip = typeof ignore === 'function' ? ignore : (path) => ignore.includes(path)
+  const out = new Set()
+  for (const [path, value] of after) if (!skip(path) && before.get(path) !== value) out.add(path)
+  for (const path of before.keys()) if (!skip(path) && !after.has(path)) out.add(path)
+  return [...out].sort()
+}
+
+/**
+ * Whether the undo put the project back exactly: true (nothing differs), false (some file does,
+ * `run.undo.leftovers`), null when it was not compared. Only for runs whose undo tested something.
+ */
+export function undoComplete(run) {
+  if (!undoTested(run)) return null
+  const left = run.undo?.leftovers
+  return Array.isArray(left) ? left.length === 0 : null
+}
+
+/** A tested undo that is not known to be complete (files differ, it failed, or it was not compared): a hard failure. */
+export function undoIncomplete(run) {
+  return undoTested(run) && undoComplete(run) !== true
+}
+
 /** A run kept every hand change: all five applied, and every one still there after the follow-up (and the undo, when run). */
 export function keptAllHandEdits(run) {
   const applied = run.handEdits?.applied ?? 0
@@ -571,6 +606,8 @@ export function summarizeArm(runs) {
     lost: sum(runs.map(lostHandEdits)) ?? 0,
     undoRuns: runs.filter(undoTested).length,
     playsAfterUndo: runs.filter((r) => undoTested(r) && r.undo?.play?.plays).length,
+    undoIncomplete: runs.filter(undoIncomplete).length,
+    undoUnchecked: runs.filter((r) => undoTested(r) && undoComplete(r) === null).length,
     followUpsUnchanged: runs.filter(followUpChangedNothing).length,
     models: [...new Set(done.flatMap((r) => [r.build.model, r.followUp?.model]).filter(Boolean))],
     errors: runs.filter((r) => r.errors?.length).length,
@@ -605,6 +642,8 @@ export function judgeCriteria(comparison) {
     { id: 'speed', criterion: 'The build takes no longer than plain Claude Code (median)', pass: time, detail: `Foliage ${fm(f.buildMinutesMedian)}, plain ${fm(p.buildMinutesMedian)}` },
     { id: 'survival', criterion: `All 5 hand changes survive in at least ${needed} of ${f.runs} runs (8 of 9)`, pass: f.runs ? f.keptAll >= needed : null, detail: `${f.keptAll} of ${f.runs} runs kept all 5 (plain: ${p.keptAll} of ${p.runs})` },
     { id: 'no-loss', criterion: 'No hand change is ever lost (automatic fail)', pass: f.runs ? f.lost === 0 && f.handApplied > 0 : null, detail: `${f.lost} lost of ${f.handApplied} made (plain: ${p.lost} of ${p.handApplied})` },
+    { id: 'undo-complete', criterion: 'Undoing the follow-up puts back every file it changed (automatic fail)', pass: f.undoRuns ? f.undoIncomplete === 0 : null,
+      detail: `${f.undoIncomplete} of ${f.undoRuns} undos incomplete${f.undoUnchecked ? ` (${f.undoUnchecked} not compared)` : ''} (plain: ${p.undoIncomplete} of ${p.undoRuns})` },
     { id: 'model', criterion: 'Both arms used the same model', pass: sameModel, detail: `Foliage ${f.models.join(', ') || '?'}, plain ${p.models.join(', ') || '?'}` },
   ]
 }
@@ -686,7 +725,12 @@ const kTokens = (n) => (n == null ? '-' : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` 
 function undoCell(r) {
   if (followUpChangedNothing(r)) return FOLLOW_UP_UNCHANGED
   if (!r.undo) return '-'
-  return r.undo.ok ? `ok, ${r.undo.play?.plays ? 'plays' : 'does not play'}` : `failed: ${r.undo.error ?? ''}`
+  if (!r.undo.ok) return `failed: ${r.undo.error ?? ''}`
+  const plays = r.undo.play?.plays ? 'plays' : 'does not play'
+  const complete = undoComplete(r)
+  if (complete === false) return `**${UNDO_INCOMPLETE.toUpperCase()}**: ${r.undo.leftovers.length} file(s) differ, ${plays}`
+  if (complete === null) return `${UNDO_INCOMPLETE.toUpperCase()}: not compared, ${plays}`
+  return `ok, ${plays}`
 }
 
 export function renderReport({ when, model, runs, comparison, criteria, notes = [] }) {
@@ -708,6 +752,7 @@ export function renderReport({ when, model, runs, comparison, criteria, notes = 
     ['Hand changes lost', s.foliage.lost, s.plain.lost],
     ['Plays after undoing the mechanic', `${s.foliage.playsAfterUndo}/${s.foliage.undoRuns}`, `${s.plain.playsAfterUndo}/${s.plain.undoRuns}`],
     ['Follow-ups that changed nothing (undo not tested)', s.foliage.followUpsUnchanged, s.plain.followUpsUnchanged],
+    ['Undos that left files different (hard fail)', `${s.foliage.undoIncomplete}/${s.foliage.undoRuns}`, `${s.plain.undoIncomplete}/${s.plain.undoRuns}`],
   ].map(([l, f, p]) => row(l, f, p))
   const lines = [
     `# Live A/B benchmark (${when})`, '',
@@ -735,6 +780,8 @@ export function renderReport({ when, model, runs, comparison, criteria, notes = 
         return `- ${e.label}: ${e.applied ? (d ? (d.survived ? 'kept' : `LOST (now ${JSON.stringify(d.now)})`) : 'made') : `not made${e.error ? ` (${e.error})` : ''}`}`
       }),
       ...(r.undo?.survival?.lost?.length ? [`- Lost to the undo: ${r.undo.survival.lost.join('; ')}`] : []),
+      ...(undoComplete(r) === false ? ['', `**${UNDO_INCOMPLETE.toUpperCase()}**: not as before the follow-up after the undo: ${r.undo.leftovers.slice(0, 20).join(', ')}${r.undo.leftovers.length > 20 ? ` and ${r.undo.leftovers.length - 20} more` : ''}`] : []),
+      ...(undoIncomplete(r) && undoComplete(r) === null ? ['', `**${UNDO_INCOMPLETE.toUpperCase()}**: the project after the undo was not compared with how it was before the follow-up${r.undo?.leftoversError ? ` (${r.undo.leftoversError})` : ''}.`] : []),
       '',
       ...(r.play?.failures?.length ? [`Play check: ${r.play.failures.join('; ')}`, ''] : []),
       ...[...(r.build?.toolErrorList ?? []), ...(r.followUp?.toolErrorList ?? [])].slice(0, 12).map((e) => `- tool error: ${e}`),

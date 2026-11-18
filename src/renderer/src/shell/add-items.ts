@@ -27,8 +27,8 @@ export const ONLY_3D: readonly string[] = ['decal', 'splat']
 export type AddAction = 'playable-character' | 'terrain' | 'tilemap' | 'pixel-art' | 'layered-character' | 'import' | 'effect' | 'decal' | 'sound' | 'pixel-from-3d' | 'splat' | GameplayAddAction
 
 /** The gameplay kit's things that need no art (gameplay/add.ts). */
-export type GameplayAddAction = 'enemy' | 'hud' | 'trigger-area' | 'checkpoint' | 'hazard-area' | 'camera-zone' | 'timer' | 'day-night'
-export const GAMEPLAY_ITEMS: readonly GameplayAddAction[] = ['enemy', 'hud', 'trigger-area', 'checkpoint', 'hazard-area', 'camera-zone', 'timer', 'day-night']
+export type GameplayAddAction = 'enemy' | 'hud' | 'game-rules' | 'trigger-area' | 'checkpoint' | 'hazard-area' | 'camera-zone' | 'timer' | 'day-night'
+export const GAMEPLAY_ITEMS: readonly GameplayAddAction[] = ['enemy', 'hud', 'game-rules', 'trigger-area', 'checkpoint', 'hazard-area', 'camera-zone', 'timer', 'day-night']
 
 export type AddItemId = EntityPreset | AddAction
 
@@ -104,6 +104,7 @@ export const ADD_ITEMS: Record<AddItemId, AddItem> = {
   // The gameplay kit (gameplay/add.ts).
   enemy: item('enemy', 'Enemy', 'monster foe slime goblin chase attack ai npc patrol guard bad guy creature'),
   hud: item('hud', 'HUD', 'hearts health bar counters coins score interface ui overlay screen'),
+  'game-rules': item('game-rules', 'Game rules', 'win lose lives game over restart level complete goal title screen menu loop retry continue'),
   'trigger-area': item('trigger-area', 'Trigger area', 'zone region event area enter leave message cutscene'),
   checkpoint: item('checkpoint', 'Checkpoint', 'respawn save point flag'),
   'hazard-area': item('hazard-area', 'Hazard', 'spikes lava pit damage hurt danger fire acid kill zone'),

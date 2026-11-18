@@ -1,0 +1,80 @@
+{
+  "note": "Mapping of anonymized games to benchmark runs. Reviewers: do not open.",
+  "made": "2026-11-18T01:07:34.053Z",
+  "games": {
+    "platformer": {
+      "game-A": {
+        "arm": "foliage",
+        "source": "foliage-platformer-3"
+      },
+      "game-B": {
+        "arm": "foliage",
+        "source": "foliage-platformer-2"
+      },
+      "game-C": {
+        "arm": "foliage",
+        "source": "foliage-platformer-1"
+      },
+      "game-D": {
+        "arm": "plain",
+        "source": "plain-platformer-3"
+      },
+      "game-E": {
+        "arm": "plain",
+        "source": "plain-platformer-2"
+      }
+    },
+    "village": {
+      "game-A": {
+        "arm": "plain",
+        "source": "plain-village-2"
+      },
+      "game-B": {
+        "arm": "foliage",
+        "source": "foliage-village-1"
+      },
+      "game-C": {
+        "arm": "foliage",
+        "source": "foliage-village-3"
+      },
+      "game-D": {
+        "arm": "plain",
+        "source": "plain-village-1"
+      },
+      "game-E": {
+        "arm": "plain",
+        "source": "plain-village-3"
+      },
+      "game-F": {
+        "arm": "foliage",
+        "source": "foliage-village-2"
+      }
+    },
+    "arena": {
+      "game-A": {
+        "arm": "plain",
+        "source": "plain-arena-3"
+      },
+      "game-B": {
+        "arm": "foliage",
+        "source": "foliage-arena-1"
+      },
+      "game-C": {
+        "arm": "foliage",
+        "source": "foliage-arena-2"
+      },
+      "game-D": {
+        "arm": "foliage",
+        "source": "foliage-arena-3"
+      },
+      "game-E": {
+        "arm": "plain",
+        "source": "plain-arena-2"
+      },
+      "game-F": {
+        "arm": "plain",
+        "source": "plain-arena-1"
+      }
+    }
+  }
+}

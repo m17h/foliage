@@ -11,6 +11,7 @@ import { chunkKey, chunkOf, TilemapData, type ChunkKey } from '@shared/tilemap/d
 import { allChunks, decodeChunk, encodeChunk, loadTilemapData, takeDirtyChunks } from '@shared/tilemap/chunks'
 import { encodePack, PACK_NAME } from '@shared/tilemap/pack'
 import { bridge } from '@/lib/bridge'
+import { noteDataFileSave } from '@/store/document-saves'
 import { projectFileUrl } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
 import { dropWorldSteps, pushWorldStep } from '@/terrain/store'
@@ -59,6 +60,7 @@ export interface TilemapWriter {
 const bridgeWriter: TilemapWriter = {
   async text(path, text) {
     ownWrites.set(path, text)
+    noteDataFileSave(path)
     const result = await bridge.invoke('project:writeFile', path, text)
     if (!result.ok) throw new Error(result.error)
   },

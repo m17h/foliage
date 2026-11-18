@@ -26,6 +26,7 @@ export {
   hitArea,
   iconFor,
   inventoryOf,
+  stillInScene,
   setCheckpoint,
   checkpointOf,
   GAME_ACTIONS,
@@ -33,17 +34,30 @@ export {
   fire,
   linkTarget,
   runLink,
+  setLoopRules,
+  loopRules,
+  playerDefeated,
+  playerFell,
+  levelFinished,
+  carryLives,
+  takeCarriedLives,
+  takeRestarted,
+  rewindLevel,
+  type LoopRules,
 } from './kit'
+export { restartLevel, goToLevel } from './loop'
+export type { RestartOptions } from './loop'
 export { CharacterActions, FIGHT_PARAMS, spawnShot } from './actions'
 export type { ActionHost, ActionState, ActionEvent, FightValues, ShotOptions } from './actions'
 export { gameplayUI, GameplayUI, HUD_LOOKS, HUD_CORNERS } from './ui'
-export type { HudLook, HudCorner, HudSettings, DialogPage } from './ui'
+export type { HudLook, HudCorner, HudSettings, DialogPage, ScreenSpec, LoopStatus } from './ui'
 export { iconSvg, BUILTIN_ICONS, isBuiltinIcon } from './icons'
 export { NavAgent } from './agent'
 export { variantArt } from './art'
 export { DialogDriver, parsePages, holdPlayer } from './dialog'
 export { arriveAt, takeArrival } from './travel'
 export { Mover } from './mover'
+export { FallGuard } from './fall'
 export type { MoverOptions, MoverPlane } from './mover'
 export type { NavAgentOptions } from './agent'
 export type { DamageInfo, HurtEvent, HealthApi, Inventory, InventoryItem, Link } from './types'

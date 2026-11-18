@@ -54,6 +54,14 @@ export const TRIGGER_RELEASE = 0.4
 const STICK_ACTIVITY = 0.5
 /** Mouse movement (pixels per event, pointer locked) that means the player is back on the mouse. */
 const MOUSE_ACTIVITY = 6
+/**
+ * Pointer-lock jolts: Chromium's first moves after the pointer locks (and, on some systems, a
+ * stray one later) carry the cursor's jump to the lock point, hundreds of pixels at once, which
+ * would swing a camera to its limit. Moves this soon after locking, or this large in one event
+ * (far beyond a fast flick, which arrives spread over many events), are dropped.
+ */
+const LOCK_SETTLE_MS = 80
+const MOUSE_SPIKE = 300
 const TRIGGER_INDICES = new Set([6, 7])
 
 /** What the runtime reads from a browser `Gamepad`; tests pass plain objects. */
@@ -119,6 +127,8 @@ export class InputState implements Input, InputSource {
   readonly pointer = new Vector2()
   readonly pointerNdc = new Vector2()
   pointerLocked = false
+  /** When the pointer last locked (performance.now() ms), for the jolt filter. */
+  lockedAt = Number.NEGATIVE_INFINITY
 
   /** Accumulated since the last frame. */
   private readonly mouseAccum = new Vector2()
@@ -325,26 +335,27 @@ export class InputState implements Input, InputSource {
     }
   }
 
-  private setHeld(set: Set<string>, code: string, down: boolean): void {
+  /** `edge` false: held or let go without a pressed/released edge (a held key coming back after a focus loss). */
+  private setHeld(set: Set<string>, code: string, down: boolean, edge = true): void {
     const before = this.codeHeld(code)
     if (down) set.add(code)
     else set.delete(code)
     const after = this.codeHeld(code)
     if (before === after) return
-    this.latch(code, after)
+    if (edge) this.latch(code, after)
     const ids = this.controls.buttonsByCode.get(code)
-    if (ids) for (const id of ids) this.refreshButton(id)
+    if (ids) for (const id of ids) this.refreshButton(id, edge)
   }
 
   /** Recomputes whether a button action is held and latches the edge when that changed. */
-  private refreshButton(id: string): void {
+  private refreshButton(id: string, edge = true): void {
     const action = this.controls.byId.get(id)
     const held =
       action?.kind === 'button' && (action.bindings.some((code) => this.codeHeld(code)) || syntheticAsBoolean(this.syntheticActions.get(id)))
     if (held === this.actionsHeld.has(id)) return
     if (held) this.actionsHeld.add(id)
     else this.actionsHeld.delete(id)
-    this.latch(id, held)
+    if (edge) this.latch(id, held)
   }
 
   /** A real key or mouse button changed. */
@@ -353,9 +364,22 @@ export class InputState implements Input, InputSource {
     this.setHeld(this.real, code, down)
   }
 
+  /**
+   * A key's auto-repeat arrived, so it is physically down. When the page lost
+   * focus while it was held (another window opened, an alt-tab), `releaseReal`
+   * let it go; this holds it again, without a "pressed" edge: holding right
+   * moves again, a held jump doesn't jump. Nothing changes for a key already held.
+   */
+  resumeReal(code: string): void {
+    if (this.real.has(code)) return
+    this.device = 'keyboard'
+    this.setHeld(this.real, code, true, false)
+  }
+
   /** Mouse movement in CSS pixels. Counts as look only while the pointer is locked. */
   mouseMove(dx: number, dy: number): void {
     if (!this.pointerLocked) return
+    if (Math.abs(dx) > MOUSE_SPIKE || Math.abs(dy) > MOUSE_SPIKE || performance.now() - this.lockedAt < LOCK_SETTLE_MS) return
     this.mouseAccum.x += dx
     this.mouseAccum.y += dy
     if (Math.abs(dx) + Math.abs(dy) >= MOUSE_ACTIVITY) this.device = 'keyboard'
@@ -415,7 +439,7 @@ export class InputState implements Input, InputSource {
     this.refreshButton(id)
   }
 
-  /** The page lost focus: real keys and buttons can no longer be tracked, so release them. */
+  /** The page lost focus: real keys and buttons can no longer be tracked, so release them (a key still held comes back with its next auto-repeat, see `resumeReal`). */
   releaseReal(): void {
     for (const code of [...this.real]) this.setHeld(this.real, code, false)
   }
@@ -606,8 +630,10 @@ export function bindDomInput(
   state.platform = /Macintosh|Mac OS X/.test(navigator.userAgent) ? 'mac' : 'other'
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.code && PREVENT_DEFAULT.has(e.code) && !isEditable(e.target)) e.preventDefault()
-    if (e.repeat || isEditable(e.target)) return
-    state.setReal(e.code || e.key, true)
+    if (isEditable(e.target)) return
+    // Repeats of a held key change nothing, unless a focus loss let it go: then it is held again.
+    if (e.repeat) state.resumeReal(e.code || e.key)
+    else state.setReal(e.code || e.key, true)
   }
   const onKeyUp = (e: KeyboardEvent) => state.setReal(e.code || e.key, false)
   const onMouseDown = (e: MouseEvent) => {
@@ -634,6 +660,7 @@ export function bindDomInput(
     const locked = doc.pointerLockElement === target
     if (locked === state.pointerLocked) return
     state.pointerLocked = locked
+    if (locked) state.lockedAt = performance.now()
     onPointerLockChange(locked)
   }
   state.requestLock = () => {

@@ -28,6 +28,7 @@ import { ensureObjects } from '@/world/library'
 import { addTilemap, beginTilemapEdit, getTilemap, markTilemapUnsaved, openTilemap, setTilemapDoc, tilemapDocChanged, type OpenTilemap } from './store'
 import { pushWorldStep } from '@/terrain/store'
 import { TilemapData } from '@shared/tilemap/data'
+import { withGameRules } from '@shared/gameplay/game-rules'
 
 export function tilemapOfEntity(id: string): { entity: Entity; file: string } | null {
   const doc = sceneStore.getState().doc
@@ -98,7 +99,7 @@ function centered(doc: TilemapDoc): [number, number, number] {
 }
 
 /** Makes a new map (file, chunks and entity) from a starting map. */
-export async function createTilemap(options: CreateTilemapOptions): Promise<{ id: string; file: string; doc: TilemapDoc; placed: number; dress: DressResult | null; start: [number, number]; moved: { player: string[]; camera: string | null; removed?: string[] }; settled?: SideFinishReport }> {
+export async function createTilemap(options: CreateTilemapOptions): Promise<{ id: string; file: string; doc: TilemapDoc; placed: number; dress: DressResult | null; start: [number, number]; moved: { player: string[]; camera: string | null; removed?: string[] }; settled?: SideFinishReport; rules: { on: string; goal: 'exit' | 'auto' } | null }> {
   if (!sceneStore.getState().doc) throw new Error('No scene is open in the editor.')
   const info = startInfo(options.start)
   const name = options.name ?? info?.name ?? 'Map'
@@ -114,7 +115,16 @@ export async function createTilemap(options: CreateTilemapOptions): Promise<{ id
     components: { tilemap: { file, collider: true } },
   }
   const moved: { player: string[]; camera: string | null; removed?: string[] } = { player: [], camera: null }
-  sceneStore.getState().commit(`Create ${name}`, (d) => fitSceneToMap(addEntity(d, placed), doc, position, moved))
+  // A made level is a game: Game rules come with it (side levels: reach the exit), unless the scene has them.
+  const goal = doc.view === 'side' && doc.places.some((p) => p.kind === 'exit') ? 'exit' : 'auto'
+  let rules: { on: string; goal: 'exit' | 'auto' } | null = null
+  sceneStore.getState().commit(`Create ${name}`, (d) => {
+    const fitted = fitSceneToMap(addEntity(d, placed), doc, position, moved)
+    if (options.start === 'blank') return fitted
+    const made = withGameRules(fitted, { goal })
+    rules = made.on ? { on: made.on, goal } : null
+    return made.doc
+  })
   let dress: DressResult | null = null
   if (options.dress !== false) dress = await dressPlaces(placed.id, {})
   if (options.dress !== false && doc.view === 'side') await dressBackdrop(placed.id).catch((e) => console.warn('backdrop', e))
@@ -130,7 +140,7 @@ export async function createTilemap(options: CreateTilemapOptions): Promise<{ id
     const cy = position[1] - (start ? start.y + 0.5 : doc.size[1] / 2)
     getViewportHandle()?.frameAround([cx, cy, 0], 24)
   }
-  return { id: placed.id, file, doc, placed: count, dress, start: startPoint(doc, position), moved, settled }
+  return { id: placed.id, file, doc, placed: count, dress, start: startPoint(doc, position), moved, settled, rules }
 }
 
 /**

@@ -13,7 +13,7 @@
  */
 import RAPIER from '@dimforge/rapier3d-compat'
 import { Vector2, Vector3, type Camera, type Object3D } from 'three'
-import { CHUNK, isTilemapPath, parseChunkPath, parseTilemapDoc, tilemapDataDir, type Place, type TilemapComponent, type TilemapDoc } from '@shared/tilemap/format'
+import { CHUNK, isTilemapPath, mapEnds, parseChunkPath, parseTilemapDoc, tilemapDataDir, type Place, type TilemapComponent, type TilemapDoc } from '@shared/tilemap/format'
 import { chunkKey, chunkOf, EMPTY, type ChunkKey, type TilemapData } from '@shared/tilemap/data'
 import { decodeChunk, loadTilemapData } from '@shared/tilemap/chunks'
 import { decodePack, PACK_NAME } from '@shared/tilemap/pack'
@@ -178,9 +178,14 @@ export interface TilemapEntityServices {
 
 const HALF_DEPTH = 0.5
 
+/** How far above the map's top its end walls reach (meters): no jump or bounce clears them. */
+const END_WALL_ABOVE = 60
+
 class TilemapPhysics {
   readonly body: BodyImpl
   private readonly colliders = new Map<ChunkKey, RAPIER.Collider[]>()
+  /** The unseen walls at a side map's two ends (see `mapEnds`). */
+  private ends: RAPIER.Collider[] = []
   private readonly parts = new Map<ChunkKey, Entity[]>()
   readonly pending = new Set<ChunkKey>()
 
@@ -194,6 +199,27 @@ class TilemapPhysics {
 
   rebuildAll(data: TilemapData): void {
     for (let cy = 0; cy < data.chunksY; cy++) for (let cx = 0; cx < data.chunksX; cx++) this.pending.add(chunkKey(cx, cy))
+  }
+
+  /**
+   * A side map's ends: a 1 m thick wall just outside each end, from below the map's bottom to well
+   * above its top, so the player can't walk or jump off the ends whatever is painted there (an edit
+   * that erased the edge column, a map grown or shrunk). Rebuilt with the map's size.
+   */
+  setEnds(doc: TilemapDoc): void {
+    for (const c of this.ends) this.physics.removeShape(c)
+    this.ends = []
+    if (mapEnds(doc) !== 'walls') return
+    const [w, h] = doc.size
+    const top = END_WALL_ABOVE
+    const bottom = -h - 4
+    const half = (top - bottom) / 2
+    const mid = (top + bottom) / 2
+    for (const x of [-0.5, w + 0.5]) {
+      const desc = RAPIER.ColliderDesc.cuboid(0.5, half, HALF_DEPTH).setTranslation(x, mid, 0).setFriction(0)
+      this.ends.push(this.physics.addShape(this.body, desc))
+    }
+    this.physics.wakeAll()
   }
 
   flush(map: LoadedTilemap, resolver: TilemapImpl['resolver']): void {
@@ -250,6 +276,8 @@ class TilemapPhysics {
   dispose(): void {
     for (const list of this.colliders.values()) for (const c of list) this.physics.removeShape(c)
     this.colliders.clear()
+    for (const c of this.ends) this.physics.removeShape(c)
+    this.ends = []
     for (const list of this.parts.values()) for (const e of list) this.services.destroy?.(e)
     this.parts.clear()
   }
@@ -317,6 +345,7 @@ export class TilemapImpl implements Tilemap {
     if (this.services.physics && this.component.collider !== false) {
       this.physics ??= new TilemapPhysics(this.services.physics, this.entity, this.services)
       this.physics.rebuildAll(map.data)
+      this.physics.setEnds(map.doc)
     }
   }
 

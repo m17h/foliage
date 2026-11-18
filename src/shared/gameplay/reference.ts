@@ -18,6 +18,7 @@ Common requests:
 - Levers, buttons, plates: \`Switch\` linked to a Door ("links" below). Signs: \`Sign\`. Talking: \`Talk\` (pages separated by an empty line, "> Yes" lines are choices).
 - Spikes, lava, pits: \`Hazard\` (pits: sendBack true). Checkpoints: \`Checkpoint\`. Crates and pots: \`Breakable\`. Portals, doors between scenes: \`Teleport\`. Rooms the camera stays in: \`CameraZone\`. Countdowns: \`Timer\`. Day and night: \`DayNightClock\`.
 - HUD: one \`Hud\` on any object (the camera is fine): hearts or a bar, counters ("coins, keys"), prompts, messages, dialog, boss bar; look "pixel" (2D), "clean" (3D) or "storybook". Prompts and dialogs show even without a Hud.
+- A finished game (win, lose, restart): one \`GameRules\` (on the camera, beside the Hud): goal "exit" | "collect" (all the coins, or collectCount) | "survive" (surviveFor s) | "defeat" (every enemy) | "none", or "auto" (exit, else coins, else enemies); 3 lives lost by defeats and falls, an optional timeLimit; the win ("Level complete!"), game-over and optional title screens with Play again / Next level (\`next\` scene) / Continue (at a checkpoint), on Space or Enter. A restart builds the level again and puts the coins back. New kit levels and playable characters come with it; change its settings rather than writing a loop, or write your own when asked for something else.
 
 ## Drawing top-down scenes in the right order
 
@@ -53,9 +54,9 @@ Actions: freeze, unfreeze, respawn
 
 ### ThirdPersonCharacter (needs body, collider)
 A character the player runs, jumps, attacks and dodges with. Movement follows the camera.
-Params: runSpeed=5; sprintSpeed=8; jumpHeight=1.2; attack="melee" (melee|ranged|both|none); block=false; damage=1; combo=3; swingTime=0.5; attackReach=0 (0 automatic); lunge=1.5; knockback=1; shot=""; shotSpeed=12; shotDamage=1; shotRest=0.35; shootAction="secondary"; blockAction="secondary"; attackSound="builtin:swing"; hitSound="builtin:hit"; hitEffect="hit-spark"; rollSafe=0.35; turnSpeed=720; acceleration=40; airControl=0.4; gravity=22; coyoteTime=0.12; jumpBuffer=0.15; rollDistance=4; crouchSpeed=2; maxSlope=50; stepHeight=0.35; faceCamera=false; attackAction="primary"; dodgeAction="dodge"; interactAction="interact"; crouchAction="crouch"; footstepDust=true; footsteps=true; stepVolume=1
-Events: attack, shoot
-Actions: freeze, unfreeze
+Params: runSpeed=5; sprintSpeed=8; jumpHeight=1.2; attack="melee" (melee|ranged|both|none); block=false; damage=1; combo=3; swingTime=0.5; attackReach=0 (0 automatic); lunge=1.5; knockback=1; shot=""; shotSpeed=12; shotDamage=1; shotRest=0.35; shootAction="secondary"; blockAction="secondary"; attackSound="builtin:swing"; hitSound="builtin:hit"; hitEffect="hit-spark"; rollSafe=0.35; turnSpeed=720; acceleration=40; airControl=0.4; gravity=22; coyoteTime=0.12; jumpBuffer=0.15; rollDistance=4; crouchSpeed=2; maxSlope=50; stepHeight=0.35; fallRespawn=8 (falling this many m off the world, nothing below: back at the checkpoint or its start; 0 never); faceCamera=false; attackAction="primary"; dodgeAction="dodge"; interactAction="interact"; crouchAction="crouch"; footstepDust=true; footsteps=true; stepVolume=1
+Events: attack, shoot, respawn
+Actions: freeze, unfreeze, respawn
 
 ### Health
 Can be hurt and defeated: hearts or hit points, a moment of safety after a hit, what happens at zero.
@@ -65,7 +66,7 @@ Actions: healFull, healBy(value), hurtBy(value), kill, revive
 
 ### Enemy (needs body, collider, Health)
 Guards, patrols or wanders; chases the player it sees or hears and attacks close up or from range. 2D and 3D.
-Params: does="patrol" (guard|patrol|wander); attack="melee" (melee|ranged|none); speed=0 (0 automatic); touchDamage=1; sight=6; hearing=2.5; giveUp=3; leash=0 (0 never); fleeBelow=0 (0 never); reaction=0.35; distance=3; axis="x" (x|y|forward); route=id; range=4; target=id; damage=1; attackRange=0 (0 automatic); attackRest=1; windup=0.3; shot=""; shotSpeed=8; stomp=true; boss=false; footsteps=true; animations: playIdle, playWalk, playRun, playAttack, playShoot, playHurt, playDie
+Params: does="patrol" (guard|patrol|wander); attack="melee" (melee|ranged|none); speed=0 (0 automatic); touchDamage=1; sight=6; hearing=2.5; giveUp=3; leash=0 (0 never); fleeBelow=0 (0 never); reaction=0.35; waitsAtStart=0 (seconds it notices nobody at the start unless the player moves or comes close; new enemies from the kit, Add or set_up_character get 4: set it on ones you write yourself); spacing=0 (0 automatic: keeps about two body widths from other enemies); distance=3; axis="x" (x|y|forward); route=id; range=4; target=id; damage=1; attackRange=0 (0 automatic); attackRest=1; windup=0.3; shot=""; shotSpeed=8; stomp=true; boss=false; footsteps=true; animations: playIdle, playWalk, playRun, playAttack, playShoot, playHurt, playDie
 Events: noticed, gave-up, attack
 Actions: provoke, calm
 
@@ -161,9 +162,16 @@ Params: dayLength=6; startAt=9; nightTint="#4a5a9a"; duskTint="#ffb07a"; paused=
 Events: morning, evening, night
 Actions: setHour(value)
 
+### GameRules
+The game’s loop: a goal to win, lives to lose, and the title, win and game-over screens with Play again / Next level.
+Params: goal="auto" (auto|exit|collect|survive|defeat|none); collect="coins"; collectCount=0 (0 all of them); surviveFor=60; lives=3 (0 endless); falls=true (a fall costs a life); timeLimit=0 (0 none); title=false; titleText="" (empty: the project's name); winText="Level complete!"; loseText="Game over"; next="" (scene the win card goes on to); look="auto" (auto|pixel|clean|storybook); winColor="#ffd34a"; loseColor="#ff6b6b"; titleColor="#8fd0ff"; backdrop="#0b0814"; winEvent="" (a game event your code emits that wins, e.g. "goal-reached"); showStatus=true (lives and time across from the HUD); fade=true; winSound="builtin:level-complete"; loseSound="builtin:defeat"; fallSound="builtin:hurt"
+Events: started, won, lost, lifeLost
+Actions: win, lose, restart, addLife
+Game code: \`entity.get('GameRules')\`: \`state\` ("title" | "playing" | "won" | "lost"), \`lives\`, \`goal\`, \`time\`; \`restartLevel(game)\` and \`goToLevel(game, scene)\` from engine start over / go on keeping the run right.
+
 ### Hud
 Shows hearts or a health bar, counters with icons, prompts, messages, dialogs and a boss bar.
-Params: look="auto" (auto|pixel|clean|storybook); health="hearts" (hearts|bar|none); counters="coins, keys"; corner="top-left" (top-left|top-right|bottom-left|bottom-right); perHeart=1; boss=true; target=id
+Params: look="auto" (auto|pixel|clean|storybook); health="hearts" (hearts|bar|none); counters="coins, keys"; totals=true ("3 / 10" when the scene's pickups and chests tell); corner="top-left" (top-left|top-right|bottom-left|bottom-right); perHeart=1; prompt="object" (object|screen: "E  Open" above the thing, or at the bottom); boss=true; target=id
 Actions: show, hide
 
 ## Scene snippets

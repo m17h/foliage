@@ -26,7 +26,9 @@ describe('playable character', () => {
     expect(r.ground).not.toBeNull()
     expect(r.doc.entities.find((e) => e.id === r.ground)!.components.collider).toBeTruthy()
     expect(r.cameraAdded).toBe(false)
-    expect(r.doc.entities.find((e) => e.id === r.camera)!.components.behaviors).toEqual({ ThirdPersonCamera: {}, Hud: { health: 'bar', counters: '' } })
+    // The health bar, and the game's loop (lives, a goal, win and game-over screens) beside it.
+    expect(r.doc.entities.find((e) => e.id === r.camera)!.components.behaviors).toEqual({ ThirdPersonCamera: {}, Hud: { health: 'bar', counters: '' }, GameRules: {} })
+    expect(r.rules).toBe(r.doc.entities.find((e) => e.id === r.camera)!.name)
     // Valid scene: survives a round trip through the schema.
     expect(SceneDocSchema.safeParse(r.doc).success).toBe(true)
   })

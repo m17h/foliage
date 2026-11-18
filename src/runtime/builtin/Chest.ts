@@ -76,6 +76,10 @@ export default defineBehavior({
       get opened() {
         return opened
       },
+      /** What it still holds for a counter (the HUD's totals: "3 / 10"): null once opened, or when empty. */
+      get holds(): { name: string; amount: number; again: boolean } | null {
+        return opened || !params.gives || params.amount <= 0 ? null : { name: params.gives, amount: params.amount, again: false }
+      },
       open(by?: Entity) {
         unlocked = true
         open(by ?? null)

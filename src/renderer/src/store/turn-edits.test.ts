@@ -81,6 +81,44 @@ describe('what changed during a reply, and for whom (by stamps)', () => {
     expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH], user: [], actions: { e3: [PATH] } })
   })
 
+  // Q4 (2026-11-17 quality review): a reusable object file appearing during the reply rebuilds every
+  // scene history entry (world/library.ts rebaseStore). The user's hand edits from before the reply
+  // looked new, the scene became "changed by both" and the undo left it, platform and all.
+  it('a history rebuilt during the reply is not new edits: the user’s earlier hand edits stay before it', async () => {
+    const state = () => m.scene.sceneStore.getState()
+    state().commit('Move "a" by hand', move('a', 4))
+    m.turn.beginTurnEdits('thread')
+    await m.ai.runAsAi(() => state().commit('Agent: add platform', move('b', 6)), undefined, call('e1'))
+    // What rebaseStore does: the same steps, new entry objects.
+    m.scene.sceneStore.setState((s) => ({ past: s.past.map((entry) => ({ ...entry })), future: s.future.map((entry) => ({ ...entry })) }))
+    await m.ai.runAsAi(() => state().commit('Agent: add checkpoint', move('b', 8)), undefined, call('e2'))
+    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH], user: [], actions: { e1: [PATH], e2: [PATH] } })
+    // An undo or redo is still a new step (its stamp is renewed); undoing Claude's step keeps its stamp's origin.
+    m.turn.beginTurnEdits('thread')
+    state().undo()
+    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH], user: [], actions: { e2: [PATH] } })
+  })
+
+  it('files saved later for a document (tile map chunks, exported images) belong to whoever changed it', async () => {
+    const saves = await import('./document-saves')
+    const state = () => m.scene.sceneStore.getState()
+    m.turn.beginTurnEdits('thread')
+    await m.ai.runAsAi(() => state().commit('Agent: move', move('b', 5)), undefined, call('e1'))
+    // Saved after the call, outside it (no stamp): files of a document Claude changed are Claude's.
+    saves.noteDocumentSave(PATH, 'scenes/main.preview.png')
+    // Files of documents this reply did not change are no one's here; neither is a file of no data folder.
+    saves.noteDataFileSave('tilemaps/level1.tilemap/1-0.chunk')
+    saves.noteDocumentSave('art/hero.pixel.json', 'art/hero.png')
+    saves.noteDataFileSave('notes/not-a-data-folder.txt')
+    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH, 'scenes/main.preview.png'].sort(), user: [], actions: { e1: [PATH, 'scenes/main.preview.png'].sort() } })
+
+    // The user's document: its later files are the user's too.
+    m.turn.beginTurnEdits('thread')
+    state().commit('Move', move('a', 1))
+    saves.noteDocumentSave(PATH, 'scenes/main.preview.png')
+    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [], user: [PATH, 'scenes/main.preview.png'].sort(), actions: {} })
+  })
+
   it('does not count a change read from disk as anyone’s', () => {
     m.turn.beginTurnEdits('thread')
     const doc = updateEntity(m.scene.sceneStore.getState().doc!, 'a', { name: 'From disk' })

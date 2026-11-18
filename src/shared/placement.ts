@@ -72,6 +72,13 @@ export type PlacementProblem =
   | { kind: 'outside'; map: string }
   /** A pickup no one can get to (from the level generator's reachability check). */
   | { kind: 'unreachable' }
+  /**
+   * 3D: the player can walk (or jump) off the world from its start, reaching `edge` with nothing below;
+   * `over` is a wall on the way that its jump clears (`clears` m above the ground), null through a gap or an open edge.
+   */
+  | { kind: 'escapes'; edge: [number, number, number]; over: { name: string; height: number } | null; clears: number }
+  /** 3D: looks like a wall or fence but has no collision (everything walks through it). */
+  | { kind: 'passable' }
 
 export interface PlacementIssue {
   id: string
@@ -99,6 +106,12 @@ export function issueLine(issue: PlacementIssue, planar: boolean): string {
       return `${who} is outside the map ${p.map}`
     case 'unreachable':
       return `${who} can't be reached from the start`
+    case 'escapes': {
+      const how = p.over ? `jumping over "${p.over.name}" (${m(p.over.height)} tall; the jump clears ${m(p.clears)})` : 'through a gap or an open edge'
+      return `${who} can leave the playable area: ${how} it reaches ${where(p.edge, planar)} with nothing below. Close it with walls taller than ${m(Math.ceil((p.clears + 0.3) * 10) / 10)} that overlap at the corners (or a fence, cliff or water); off the world it falls and respawns`
+    }
+    case 'passable':
+      return `${who} looks like a wall but has no collision: everything walks through it (add a static body and collider)`
   }
 }
 

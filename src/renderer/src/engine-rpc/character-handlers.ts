@@ -11,6 +11,7 @@ import { animatorPathFor, isSituation, type AnimatorFile, type ClipCandidate } f
 import { CHARACTER_KINDS, KIND_BEHAVIOR, type CharacterRpcMethods, type CharacterSetupResult } from '@shared/animator/rpc'
 import { isModelPath, type Entity } from '@shared/scene'
 import { findEntity } from '@shared/scene-ops'
+import { newBehaviorSettings } from '@shared/gameplay/kit-defaults'
 import { bridge } from '@/lib/bridge'
 import { editorModelAssets } from '@/lib/model-assets'
 import { readProjectText } from '@/lib/project-files'
@@ -175,7 +176,8 @@ function characterEntity(e: Entity, behavior: string, params: Record<string, unk
   }
   const behaviors = { ...((c.behaviors as Record<string, unknown> | undefined) ?? {}) }
   if (!behaviors[behavior]) changed.push(`${behavior} behavior`)
-  behaviors[behavior] = { ...((behaviors[behavior] as Record<string, unknown>) ?? {}), ...params }
+  // A new one gets what new ones get (an enemy waits for the player at the start); one it had keeps its settings.
+  behaviors[behavior] = behaviors[behavior] ? { ...(behaviors[behavior] as Record<string, unknown>), ...params } : newBehaviorSettings(behavior, params)
   // It can take hits (gameplay kit): the player three hearts, an enemy two.
   if ((player || behavior === 'Enemy') && !behaviors.Health) {
     behaviors.Health = { max: player ? 3 : 2 }

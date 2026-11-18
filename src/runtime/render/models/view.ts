@@ -110,6 +110,8 @@ export class ModelView {
   private _finished = false
   private paused = false
   private readonly tinted = new Map<Material, Material>()
+  /** How solid the model is drawn (0 invisible, 1 solid); a runtime look like the tint, never saved. */
+  private shownOpacity = 1
   private readonly reported = new Set<string>()
   private disposed = false
   /** Layers, blends and the character animator (see anim/stack.ts); replaces the mixer once used. */
@@ -420,17 +422,29 @@ export class ModelView {
     })
   }
 
-  /** Tints a copy of each material (white uses the shared materials again). */
+  /** How solid the model is drawn: 0 invisible to 1 solid (see-through in between). */
+  get opacity(): number {
+    return this.shownOpacity
+  }
+  set opacity(value: number) {
+    const next = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1
+    if (next === this.shownOpacity) return
+    this.shownOpacity = next
+    this.applyTint()
+  }
+
+  /** Tints (and fades) a copy of each material; white and solid use the shared materials again. */
   private applyTint(): void {
     const instance = this.instance
     if (!instance) return
     const white = /^#f{3}(?:f{3})?$/i.test(this.component.color)
+    const solid = this.shownOpacity >= 1
     const originals = new Map<Material, Material>()
     for (const [original, clone] of this.tinted) originals.set(clone, original)
-    _tint.set(this.component.color)
+    _tint.set(white ? '#ffffff' : this.component.color)
     const swap = (material: Material): Material => {
       const original = originals.get(material) ?? material
-      if (white) return original
+      if (white && solid) return original
       let clone = this.tinted.get(original)
       if (!clone) {
         clone = original.clone()
@@ -439,6 +453,14 @@ export class ModelView {
       const colored = clone as Material & { color?: Color }
       const base = (original as Material & { color?: Color }).color
       if (colored.color && base) colored.color.copy(base).multiply(_tint)
+      // Faded: drawn see-through (switching to and from blending needs a new shader).
+      const transparent = original.transparent || !solid
+      if (clone.transparent !== transparent) {
+        clone.transparent = transparent
+        clone.needsUpdate = true
+      }
+      clone.opacity = original.opacity * this.shownOpacity
+      clone.visible = original.visible && this.shownOpacity > 0.01
       return clone
     }
     instance.traverse((object) => {
@@ -446,10 +468,8 @@ export class ModelView {
       if (!mesh.isMesh) return
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material)
     })
-    if (white) {
-      for (const clone of this.tinted.values()) clone.dispose()
-      this.tinted.clear()
-    }
+    // Back to the shared materials: the copies are kept (with their compiled shaders) for the next tint or fade,
+    // so a character the camera fades again and again never stalls on a shader; they go with the model.
   }
 
   // --- playback ---------------------------------------------------------------------------

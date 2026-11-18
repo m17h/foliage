@@ -40,6 +40,7 @@ import { applyPixelOps, setCels as setDocCels, type CelChange, type OpTarget, ty
 import type { PaintRunRequest, PaintRunResult } from '@shared/pixel/rpc'
 import type { EditOrigin } from '@shared/agent'
 import { currentAiOrigin } from './ai-edits'
+import { noteDocumentSave } from './document-saves'
 
 export const MAX_PIXEL_HISTORY = 100
 /** Edits are written this long after the last change. */
@@ -264,6 +265,8 @@ export function connectPixel(io: PixelIo): PixelConnection {
     let error: string | null = null
     // Images first, then the sheet that points at them.
     for (const [file, write, key] of writes) {
+      // Exported for this pixel file: whoever changed it changed these (store/document-saves.ts).
+      noteDocumentSave(path, file)
       const result = await write()
       if (!live()) return
       if (result.ok) s.exported.set(file, key)

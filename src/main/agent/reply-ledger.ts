@@ -31,6 +31,7 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import type { AgentRestoreConflict, EditOrigin, ReplyAction } from '../../shared/agent'
 import { editorWritesSince, pathKey } from '../project/editor-writes'
+import { documentOfFile } from '../../shared/document-files'
 
 interface Reply {
   id: string
@@ -227,13 +228,20 @@ export class ReplyLedger {
       else editorOnOwn.add(pathKey(w.path))
     }
     const user = new Set([...reply.user].map(pathKey))
+    // A file of a document's data folder (a tile map's chunks, a terrain's tiles) is saved in the
+    // background, unstamped, after the step that changed the document: it is whoever's the document is.
+    const owner = (key: string, set: Set<string>) => {
+      if (set.has(key)) return true
+      const doc = documentOfFile(key)
+      return !!doc && set.has(doc)
+    }
     for (const path of changed) {
       const key = pathKey(path)
-      if (claude.has(key)) {
-        if (user.has(key)) out.conflicts.push({ path, reason: 'both' })
+      if (owner(key, claude)) {
+        if (owner(key, user)) out.conflicts.push({ path, reason: 'both' })
         else if (reply.ai === null && editorOnOwn.has(key)) out.conflicts.push({ path, reason: 'unsure' })
         else out.claude.push(path)
-      } else if (user.has(key)) out.kept.push(path)
+      } else if (owner(key, user)) out.kept.push(path)
       else if (editorOnOwn.has(key)) {
         if (reply.ai === null) out.conflicts.push({ path, reason: 'unsure' })
         else out.kept.push(path)

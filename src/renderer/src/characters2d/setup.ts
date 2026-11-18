@@ -20,6 +20,8 @@ import { fitColliderToArt } from './art'
 import { tilemapPlayerStart, withMapCameraBounds } from '@/tilemap/actions'
 import { cameraOnPlayer } from './camera'
 import { kindForGravity, playerStartFor, switchCharacterKind } from './playable'
+import { newBehaviorSettings } from '@shared/gameplay/kit-defaults'
+import { gameRulesEntity, gameRulesLine } from '@shared/gameplay/game-rules'
 
 /** The situations each 2D behavior animates (its play… settings). */
 export const BEHAVIOR_SITUATIONS: Record<string, readonly Situation2D[]> = {
@@ -94,6 +96,8 @@ export async function setUpCharacter2D(p: CharacterSetupParams, entity: Entity):
     cameraId = camera?.id ?? null
     // The player's hearts on screen (the gameplay kit's HUD rides on the camera), unless the scene has a HUD already.
     const hud = !!camera && !doc.entities.some((e) => (e.components.behaviors as Record<string, unknown> | undefined)?.Hud)
+    // A finished game's loop with the player: Game rules beside the HUD (lives, a goal, win and game-over screens), unless the scene has them.
+    const rules = !!camera && !gameRulesEntity(doc)
     // A player made after the tile map and never placed stands on the map's start, not in its middle.
     const had = (entity.components.behaviors as Record<string, unknown> | undefined) ?? {}
     const start = player ? playerStartFor(entity.transform.position, !!(had.PlatformerCharacter || had.TopDownCharacter), tilemapPlayerStart()) : null
@@ -123,7 +127,7 @@ export async function setUpCharacter2D(p: CharacterSetupParams, entity: Entity):
           }
           const behaviors = { ...((c.behaviors as Record<string, Record<string, unknown>> | undefined) ?? {}) }
           if (!behaviors[behavior]) changed.push(`${behavior} behavior`)
-          behaviors[behavior] = { ...(behaviors[behavior] ?? {}), ...params }
+          behaviors[behavior] = behaviors[behavior] ? { ...behaviors[behavior], ...params } : newBehaviorSettings(behavior, params)
           // It can take hits (gameplay kit): the player three hearts, an enemy two.
           if (!behaviors.Health) {
             behaviors.Health = { max: player ? 3 : 2 }
@@ -153,6 +157,10 @@ export async function setUpCharacter2D(p: CharacterSetupParams, entity: Entity):
           if (hud) {
             behaviors.Hud = { counters: '' }
             changed.push('Hud on ' + e.name + ' (hearts)')
+          }
+          if (rules) {
+            behaviors.GameRules = {}
+            changed.push(`${gameRulesLine()} (on ${e.name}; set its goal on its card)`)
           }
           return { ...e, components: { ...e.components, behaviors } }
         }

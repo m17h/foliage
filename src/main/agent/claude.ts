@@ -130,7 +130,21 @@ export class ClaudeProvider implements AgentProvider {
   private closing = false
   /** Replies whose end the editor is still saving and checkpointing (turn id): no other conversation's turn starts meanwhile. */
   private readonly finishing = new Map<string, { threadId: string; timer: ReturnType<typeof setTimeout> }>()
+  /**
+   * Development only (dev-automation `dev:scriptedChat`, never in a packaged app): engine calls
+   * the next turn makes instead of Claude, through the same stamped path as Claude's own calls,
+   * so a reply and its undo can be replayed without Claude Code. Results of the last one in `scriptResults`.
+   */
+  private readonly scripted: { calls: [string, unknown][] }[] = []
+  scriptResults: unknown[] = []
   constructor(private readonly host: AgentHostDependencies) {}
+  /** Development only: the next turn runs these engine calls instead of Claude (see `scripted`). */
+  scriptNextTurn(calls: [string, unknown][]): void {
+    this.scripted.push({ calls })
+  }
+  clearScripts(): void {
+    this.scripted.length = 0
+  }
   status(refresh = false) { return this.discovery.status(refresh) }
   private emit(event: AgentEvent): void {
     // Renderer teardown must never break the SDK or leave a permission parked.
@@ -207,6 +221,11 @@ export class ClaudeProvider implements AgentProvider {
         this.emit({ threadId: request.threadId, type: 'checkpoint', turnId: turn.id, checkpointId, error: checkpointError })
       }
       if (turn.abort.signal.aborted) return
+      const script = this.scripted.shift()
+      if (script) {
+        await this.runScript(request.threadId, turn, script.calls)
+        return
+      }
       const status = await this.discovery.status()
       if (turn.abort.signal.aborted) return
       if (!status.installed || !status.executablePath || status.authenticated === false) throw new Error(status.problem ?? 'Claude Code is not installed.')
@@ -413,6 +432,34 @@ export class ClaudeProvider implements AgentProvider {
       await this.reap(turn)
       if (thread.turn === turn) thread.turn = undefined
     }
+  }
+  /** A scripted turn (development only): its engine calls, each an action of the reply as Claude's are. */
+  private async runScript(threadId: string, turn: Turn, calls: [string, unknown][]): Promise<void> {
+    const results: unknown[] = []
+    // Each engine call is an action of the reply, stamped as Claude's are (the `engine` server of `run`).
+    const invoke = ((method: string, params: unknown) => {
+      const action = randomUUID()
+      replyLedger.action(turn.id, { id: action, kind: 'engine', tool: method, summary: summarize(params, ['name', 'path', 'label', 'preset', 'id']), objects: namedObjects(params) })
+      return this.host.invokeEngine(method as never, params as never, { turn: turn.id, action, signal: turn.abort.signal })
+    }) as Parameters<typeof createEngineServer>[0]
+    // "tool:<name>" goes through the engine tool as Claude calls it (input checks and all).
+    type ToolHandler = (request: unknown, extra: unknown) => Promise<unknown>
+    const server = createEngineServer(invoke) as unknown as { instance: { server: { _requestHandlers: Map<string, ToolHandler> } } }
+    const toolCall = server.instance.server._requestHandlers.get('tools/call')
+    let id = 0
+    for (const [method, params] of calls) {
+      if (turn.abort.signal.aborted) break
+      try {
+        if (method.startsWith('tool:') && toolCall) {
+          const value = await toolCall({ method: 'tools/call', params: { name: method.slice(5), arguments: params } }, {
+            signal: turn.abort.signal, requestId: ++id, sendNotification: async () => {}, sendRequest: async () => { throw new Error('not supported') },
+          }) as { content?: { type: string; text?: string }[]; isError?: boolean }
+          results.push({ isError: !!value.isError, text: (value.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').slice(0, 4000) })
+        } else results.push(await invoke(method as never, params as never))
+      } catch (error) { results.push({ error: error instanceof Error ? error.message : String(error) }) }
+    }
+    this.scriptResults = results
+    this.finish(threadId, turn, turn.interrupted ? 'interrupted' : 'completed')
   }
   private async reap(turn: Turn): Promise<void> {
     if (!turn.child || !turn.exited) return

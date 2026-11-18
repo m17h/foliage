@@ -32,7 +32,9 @@ describe('playable character in 2D', () => {
     expect(ground.components.sprite?.image).toBe('builtin:ground')
     expect(ground.components.collider?.size).toEqual([24, 1.8, 1])
     expect(r.cameraAdded).toBe(false)
-    expect(r.doc.entities.find((e) => e.id === r.camera)!.components.behaviors).toEqual({ FollowCamera2D: {}, Hud: { counters: '' } })
+    // Hearts, and the game's loop (lives, a goal, win and game-over screens) beside them.
+    expect(r.doc.entities.find((e) => e.id === r.camera)!.components.behaviors).toEqual({ FollowCamera2D: {}, Hud: { counters: '' }, GameRules: {} })
+    expect(r.rules).toBe(r.doc.entities.find((e) => e.id === r.camera)!.name)
     expect(SceneDocSchema.safeParse(r.doc).success).toBe(true)
   })
 

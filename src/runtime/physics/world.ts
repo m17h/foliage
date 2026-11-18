@@ -949,6 +949,32 @@ export class PhysicsWorld implements Physics {
     }
   }
 
+  sphereCast(origin: Vector3, direction: Vector3, radius: number, maxDistance = 1000, options?: QueryOptions): RaycastHit | null {
+    if (!(radius > 0)) throw new RangeError(`physics.sphereCast(origin, direction, radius): radius must be positive (got ${String(radius)}).`)
+    const planar = this.planar
+    const dz = planar ? 0 : direction.z
+    const length = Math.hypot(direction.x, direction.y, dz)
+    if (!(length > 0)) throw new RangeError('physics.sphereCast(origin, direction, radius): direction must not be zero.')
+    const dir = { x: direction.x / length, y: direction.y / length, z: dz / length }
+    const { flags, predicate } = this.filterFor(options)
+    const from = { x: origin.x, y: origin.y, z: planar ? 0 : origin.z }
+    // Touching something at the start and moving away from it is no hit (a camera leaving a wall it rests against).
+    const hit = this.world.castShape(from, { x: 0, y: 0, z: 0, w: 1 }, dir, new RAPIER.Ball(radius), 0, maxDistance, false, flags, undefined, undefined, undefined, predicate)
+    if (!hit) return null
+    const body = this.byCollider.get(hit.collider.handle)
+    if (!body) return null
+    const distance = hit.time_of_impact
+    // The ball's own normal (it is never turned, so its local frame is the world's) points at what it hit.
+    const n = hit.normal1
+    return {
+      entity: body.entity.api,
+      distance,
+      // The sphere's center when it touches.
+      point: new Vector3(from.x + dir.x * distance, from.y + dir.y * distance, from.z + dir.z * distance),
+      normal: new Vector3(-n.x, -n.y, -n.z),
+    }
+  }
+
   private overlap(shape: RAPIER.Shape, center: Vector3, rotation: Quaternion | undefined, options?: QueryOptions): Entity[] {
     const { flags, predicate } = this.filterFor(options)
     const found = new Set<Entity>()

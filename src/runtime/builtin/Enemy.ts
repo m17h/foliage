@@ -70,6 +70,8 @@ export default defineBehavior({
     leash: { type: 'number', default: 0, min: 0, max: 1000, step: 0.5, unit: 'm', zero: 'Never', label: 'Goes home past', description: 'It stops chasing this far from where it started.', group: BRAIN },
     fleeBelow: { type: 'number', default: 0, min: 0, max: 1, step: 0.05, zero: 'Never', label: 'Runs away below', description: 'Runs from the player when its health is below this part (0.3 = under a third).', group: BRAIN },
     reaction: { type: 'number', default: 0.35, min: 0, max: 3, step: 0.05, unit: 's', label: 'Reacts after', description: 'A moment between noticing and acting.', group: BRAIN },
+    waitsAtStart: { type: 'number', default: 0, min: 0, max: 120, step: 0.5, unit: 's', zero: 'No', label: 'Waits for the player', description: 'When the game starts it notices nobody until the player moves or comes close, or this many seconds pass (a hit wakes it at once). 0: it may notice at once. New enemies (the kit, Add, set_up_character) get 4.', group: BRAIN },
+    spacing: { type: 'number', default: 0, min: 0, max: 20, step: 0.1, unit: 'm', zero: 'Automatic', label: 'Keeps apart', description: 'How far it keeps from other enemies, so a group never bunches into one body. Automatic: about two body widths. A small value (0.1) lets them touch.', group: BRAIN },
     distance: { type: 'number', default: 3, min: 0, max: 1000, step: 0.5, unit: 'm', label: 'Patrol distance', description: 'How far it walks before turning (it turns at walls and ledges anyway).', group: BRAIN, when: { does: ['patrol'] } },
     axis: { type: 'select', default: 'x', options: [{ value: 'x', label: 'Left and right' }, { value: 'y', label: 'Up and down' }, { value: 'forward', label: 'The way it faces' }], label: 'Patrols', group: BRAIN, when: { does: ['patrol'] } },
     route: { type: 'entity', label: 'Walks between', description: 'An object whose children are the stops it patrols (empty: back and forth).', group: BRAIN, when: { does: ['patrol'] } },
@@ -135,6 +137,12 @@ export default defineBehavior({
     let routeIndex = 0
     let stride = 0
     let noticedOnce = false
+    /** The start's grace (`waitsAtStart`): over once the player moves or comes close, the time is up, or it is provoked. */
+    let awake = params.waitsAtStart <= 0
+    let waited = 0
+    let targetStart: THREE.Vector3 | null = null
+    const apart = new THREE.Vector3()
+    const other = new THREE.Vector3()
     let health = healthOf(entity)
     const startFacing = new THREE.Vector3()
     const choices = (): Partial<Record<Situation2D, string>> => ({ idle: params.playIdle, walk: params.playWalk, run: params.playRun, attack: params.playAttack, shoot: params.playShoot, hurt: params.playHurt, die: params.playDie })
@@ -325,9 +333,38 @@ export default defineBehavior({
       }
     }
 
+    /**
+     * Steers away from other enemies closer than `spacing` (into `wanted`), so two chasing the
+     * same player stay two bodies. Side view: only along the ground, and only with ones at its height.
+     */
+    const keepApart = (run: number) => {
+      if (health?.defeated) return
+      const space = params.spacing > 0 ? params.spacing : Math.max(flat ? 0.6 : 1.1, extent.halfWidth * 4.4)
+      entity.getWorldPosition(here)
+      apart.set(0, 0, 0)
+      for (const e of game.findByBehavior('Enemy')) {
+        if (e === entity || e.destroyed || !e.enabled || healthOf(e)?.defeated) continue
+        e.getWorldPosition(other)
+        const dx = here.x - other.x
+        const dy = flat && !side ? here.y - other.y : 0
+        const dz = flat ? 0 : here.z - other.z
+        if (side && Math.abs(here.y - other.y) > height) continue
+        const d = Math.hypot(dx, dy, dz)
+        if (d >= space) continue
+        // Exactly on top of each other: part along a direction that differs per pair.
+        if (d < 1e-4) apart.add(other.set(entity.id < e.id ? 1 : -1, 0, 0))
+        else apart.add(other.set(dx, dy, dz).multiplyScalar((1 - d / space) / d))
+      }
+      if (apart.lengthSq() < 1e-8) return
+      if (apart.length() > 1) apart.normalize()
+      // Firm enough to hold against its own chase near the player.
+      wanted.addScaledVector(apart, run * 1.6)
+    }
+
     const listen = () => {
       health = healthOf(entity)
       health?.on('hurt', (info: HurtEvent) => {
+        awake = true
         brain.provoke()
         actions.cancel()
         stagger = 0.28
@@ -353,6 +390,7 @@ export default defineBehavior({
       },
       /** Goes after the player at once. */
       provoke() {
+        awake = true
         brain.provoke()
       },
       /** Forgets the player and goes home. */
@@ -379,6 +417,7 @@ export default defineBehavior({
         stagger = Math.max(0, stagger - dt)
         touchRest = Math.max(0, touchRest - dt)
         hurtFor = Math.max(0, hurtFor - dt)
+        if (!awake) waited += dt
         target = findTarget()
 
         // Think ten times a second (spread over the enemies), act every step.
@@ -398,6 +437,13 @@ export default defineBehavior({
             const moving = (target.get('TopDownCharacter') ?? target.get('PlatformerCharacter') ?? target.get('ThirdPersonCharacter')) as { velocity?: THREE.Vector3 } | null
             const speed = moving?.velocity ? Math.hypot(moving.velocity.x, flat ? moving.velocity.y : moving.velocity.z) : 1
             heard = params.hearing > 0 && distance <= params.hearing && speed > 0.8
+            if (!awake) {
+              // At the start: nobody is noticed until the player has moved or come close (or the wait is over).
+              if (!targetStart) targetStart = there.clone()
+              const moved = flat ? Math.hypot(there.x - targetStart.x, there.y - targetStart.y) : Math.hypot(there.x - targetStart.x, there.z - targetStart.z)
+              if (moved > 0.5 || distance <= Math.max(params.hearing, reach()) || waited >= params.waitsAtStart) awake = true
+              else seen = heard = false
+            }
           }
           brain.settings = {
             idle: params.does,
@@ -436,6 +482,8 @@ export default defineBehavior({
             nav.toward(goal, run, dt, wanted, Math.max(0.1, reach() * 0.7))
           } else if (intent.move === 'awayFromTarget' && target) nav.away(target.getWorldPosition(goal), run * 1.1, wanted)
           else if (intent.move === 'keepDistance' && target) nav.away(target.getWorldPosition(goal), walk, wanted)
+          // Apart from other enemies (side view: only while going after someone; patrols just pass).
+          if (!side || brain.state === 'chase' || brain.state === 'attack') keepApart(run)
           if (side && params.does !== 'guard' && mover.grounded && Math.abs(wanted.x) > 0.01) {
             // Side view: never walk off a ledge.
             mover.face(wanted)

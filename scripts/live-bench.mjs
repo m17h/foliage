@@ -45,10 +45,11 @@ import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { playOutcome } from './bench-checks.mjs'
+import { foliageUndoLeftovers, projectHashes } from './bench-undo.mjs'
 import {
   applyCodeHandEdits, buildPlan, changedFileCount, checkCodeSurvival, checkSceneSurvival, compareArms, estimateCost, judgeCriteria,
   planCodeHandEdits, plainClaudeArgs, plainSessionSettings, renderReport, summarizeStreamJson, FOLIAGE_PAGE_CODE,
-  turnNumbers, undoPlanFileCount, webPlayOutcome, FOLLOW_UP_UNCHANGED, PLAIN_ALLOWED_COMMANDS,
+  turnNumbers, undoLeftovers, undoPlanFileCount, webPlayOutcome, FOLLOW_UP_UNCHANGED, PLAIN_ALLOWED_COMMANDS,
 } from './bench-score.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -252,6 +253,8 @@ async function foliageRun(r, prompt) {
   if (after && after.open !== after.scene) errors.push(`the open scene changed to ${after.open} (hand changes were made in ${after.scene})`)
   writeFileSync(join(out, 'transcripts', `${runId(r)}.json`), JSON.stringify({ calls: calls.map(([m]) => m), engine }, null, 1))
   const undoResult = undo ? value('undo') : null
+  // Did the undo put back everything the follow-up changed? The project now against the restore point before it.
+  const left = undo && undoResult?.ok ? foliageUndoLeftovers(join(root, '.shots', 'user-data', name), project, undoResult.before ?? null) : null
   const record = {
     arm: 'foliage', prompt: r.prompt, run: r.run,
     build: got('build')?.result ? turnNumbers(got('build').result) : null,
@@ -265,7 +268,8 @@ async function foliageRun(r, prompt) {
     play: got('play2') ? playOutcome(got('play2')?.result, got('input2')?.result) : null,
     undo: undo ? { ok: !!undoResult?.ok, error: undoResult?.error ?? (got('undo')?.error ?? null), files: undoResult?.files ?? null,
       survival: value('read2') ? checkSceneSurvival(edits, readDoc('read2')) : null,
-      play: got('play3') ? playOutcome(got('play3')?.result, got('input3')?.result) : null } : null,
+      play: got('play3') ? playOutcome(got('play3')?.result, got('input3')?.result) : null,
+      leftovers: left?.leftovers ?? null, leftoversError: left ? left.error ?? null : (undoResult?.ok ? null : 'the undo did not run') } : null,
     pictures: [keepPicture(got('gameShot')?.result?.file, `${runId(r)}-game`), keepPicture(got('viewShot')?.images?.[0], `${runId(r)}-editor`)].filter(Boolean),
     errors,
   }
@@ -393,8 +397,10 @@ async function plainRun(r, prompt) {
   if (undo) {
     // What a person with git does to drop the mechanic: the files as they were before the follow-up.
     restore(before, dir)
+    // Did putting the files back leave anything different from before the follow-up? Compared before the build below writes.
+    const leftovers = undoLeftovers(projectHashes(before), projectHashes(dir))
     const again = await plainPlay(dir, r, 'after-undo', prompt.jump)
-    undoRecord = { ok: true, error: null, files: null, survival: checkCodeSurvival(applied.edits, sourceFiles(dir)), play: again.outcome }
+    undoRecord = { ok: true, error: null, files: null, survival: checkCodeSurvival(applied.edits, sourceFiles(dir)), play: again.outcome, leftovers, leftoversError: null }
   }
   return {
     arm: 'plain', prompt: r.prompt, run: r.run,
@@ -416,6 +422,7 @@ const notes = [
   'Hand changes are scripted, so their time is not a person\'s; in Foliage each is one inspector edit, in the plain arm one code edit a person has to find first.',
   'A lost hand change is any of the five that is not there after the follow-up (or after the undo); none of the follow-ups asks to change them.',
   `A follow-up that changed no files is reported as "${FOLLOW_UP_UNCHANGED}" and its undo is not counted.`,
+  'After the undo, every project file is compared with how it was before the follow-up (Foliage: the restore point the app took then; plain: the snapshot), the five hand changes included; any file that differs marks the run "undo incomplete", a hard failure.',
 ]
 function writeReport() {
   const comparison = compareArms(records)

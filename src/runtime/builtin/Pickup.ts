@@ -60,6 +60,11 @@ export default defineBehavior({
     }
 
     return {
+      /** What it still holds for a counter (the HUD's totals: "3 / 10"): null once taken, or when it only heals. `again`: it comes back. */
+      get holds(): { name: string; amount: number; again: boolean } | null {
+        if (taken || params.gives === 'health' || !params.name) return null
+        return { name: params.name, amount: params.amount, again: params.comesBack > 0 }
+      },
       /** Picks it up for `by` (the player by default). */
       collect(by?: Entity) {
         const who = by ?? findPlayer(game)

@@ -20,6 +20,7 @@ import { tileKey, type TerrainData } from '@shared/terrain/data'
 import { redoPatch, TerrainEdit, undoPatch, type TerrainPatch } from '@shared/terrain/history'
 import { clearTile, decodePack, decodeTile, encodePack, loadTerrainData, packMatches, takeDirtyPayloads, type PackEntry } from '@shared/terrain/tiles'
 import { bridge } from '@/lib/bridge'
+import { noteDataFileSave } from '@/store/document-saves'
 import { projectFileUrl } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
 import { sceneStore, selectCanRedo, selectCanUndo } from '@/store/scene'
@@ -107,11 +108,13 @@ export interface TerrainWriter {
 const bridgeWriter: TerrainWriter = {
   async text(path, text) {
     noteOwnWrite(path, new TextEncoder().encode(text))
+    noteDataFileSave(path)
     const result = await bridge.invoke('project:writeFile', path, text)
     if (!result.ok) throw new Error(result.error)
   },
   async base64(path, base64) {
     noteOwnWrite(path, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)))
+    noteDataFileSave(path)
     const result = await bridge.invoke('project:writeBytes', path, base64)
     if (!result.ok) throw new Error(result.error)
   },

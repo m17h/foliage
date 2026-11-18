@@ -120,4 +120,6 @@ A village from kit pieces: place floor tiles on a 2 m grid with points
 ([[0,0],[2,0],[0,2],...]), walls on their edges (rotation via a second
 place_objects call per direction, or update_entity), a door frame in one
 wall, torch posts at the corners; then scatter barrels and crates around.
+Wall pieces are 2.5 m tall and solid: the default 3D jump can't clear them;
+fences (1 m) are hopped over, so the edge of a play area needs walls.
 Save a finished house as a reusable object ("save") and place more houses.`

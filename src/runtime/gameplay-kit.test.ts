@@ -21,7 +21,7 @@ afterEach(() => {
 })
 
 const SPROUT = { image: 'builtin:sprout', animation: 'idle', order: 10 }
-const KIT = ['Health', 'Enemy', 'Companion', 'Projectile', 'Hazard', 'Pickup', 'Door', 'Switch', 'Chest', 'Breakable', 'Checkpoint', 'TriggerArea', 'Talk', 'Sign', 'Teleport', 'CameraZone', 'Timer', 'DayNightClock', 'Hud']
+const KIT = ['Health', 'Enemy', 'Companion', 'Projectile', 'Hazard', 'Pickup', 'Door', 'Switch', 'Chest', 'Breakable', 'Checkpoint', 'TriggerArea', 'Talk', 'Sign', 'Teleport', 'CameraZone', 'Timer', 'DayNightClock', 'Hud', 'GameRules']
 
 function topDown(extra: unknown[] = [], player: Record<string, unknown> = {}, playerAt: [number, number, number] = [0, 0, 0]) {
   return {
@@ -321,11 +321,14 @@ describe('gameplay kit: engine behaviors', () => {
     expect(loads).toEqual([])
     t.step(40)
     expect(loads).toEqual([t.game.scenePath])
+    // Starting over put the run back as the level began (what the finish gave is gone again).
+    expect(inventoryOf(t.game).count('exit')).toBe(0)
     hero.position.set(0, 0, 0)
     t.step(5)
     hero.position.set(-4, 0, 0)
     t.step(40)
-    expect(inventoryOf(t.game).count('exit')).toBe(1)
+    // This copy of the level (the stub does not rebuild it) does not finish twice.
+    expect(inventoryOf(t.game).count('exit')).toBe(0)
     expect(loads.length).toBe(1)
   })
 

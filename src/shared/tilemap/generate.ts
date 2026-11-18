@@ -776,7 +776,11 @@ export function generateMap(options: GenerateOptions): Generated {
   }
   const sideStart = view === 'side' && info.id !== 'blank'
   const knobs: SideKnobs = { rough: Math.max(0, Math.min(1, options.rough ?? DEFAULT_SIDE_KNOBS.rough)), edges: options.edges ?? DEFAULT_SIDE_KNOBS.edges }
-  if (sideStart) doc.start += ` rough ${knobs.rough}${knobs.edges ? '' : ' open-ends'}`
+  if (sideStart) {
+    doc.start += ` rough ${knobs.rough}${knobs.edges ? '' : ' open-ends'}`
+    // The ends hold whatever is painted there later (the runtime's unseen end walls).
+    doc.ends = knobs.edges ? 'walls' : 'open'
+  }
   const g = new Gen(doc, seed)
   let settled: SideFinishReport | undefined
   g.data.batch(() => {

@@ -12,6 +12,7 @@
 import { BodyComponentSchema, CameraComponentSchema, ColliderComponentSchema, SpriteComponentSchema } from '@shared/scene'
 import type { Entity, SceneDoc } from '@shared/scene'
 import { addEntity, createEntity } from '@shared/scene-ops'
+import { withGameRules } from '@shared/gameplay/game-rules'
 import { builtinCharacterCollider } from '@shared/character2d/collider'
 import { STARTER_GROUND_COLLIDER } from '@shared/character2d/ground'
 
@@ -42,6 +43,8 @@ export interface Playable2DResult {
   ground: string | null
   camera: string
   cameraAdded: boolean
+  /** Where Game rules were added (the camera's name), or null when the scene had them. */
+  rules: string | null
 }
 
 export interface Playable2DOptions {
@@ -161,7 +164,9 @@ export function addPlayableCharacter2D(doc: SceneDoc, options: Playable2DOptions
     camera = entity.id
     cameraAdded = true
   }
-  return { doc: next, player: player.id, kind, ground, camera, cameraAdded }
+  // A finished game's loop: lives, a goal, win and game-over screens, restart (the scene's own rules stay).
+  const rules = withGameRules(next)
+  return { doc: rules.doc, player: player.id, kind, ground, camera, cameraAdded, rules: rules.on }
 }
 
 /**

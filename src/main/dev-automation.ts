@@ -18,6 +18,9 @@
  *                      Claude Code, spending their subscription: needs FOLIAGE_LIVE_AGENT=1), or
  *                      ["dev:chat", {text, timeoutMs?, model?}] (the same, sent from the chat panel in
  *                      its conversation, so a second one is a follow-up), or
+ *                      ["dev:scriptedChat", {text, calls: [[method, params]...]}] (a reply sent from the chat
+ *                      panel whose engine calls are `calls` instead of Claude's: no Claude Code, nothing
+ *                      spent; restore points, stamps and "Undo Claude's changes" work as for a real one), or
  *                      ["dev:<step>", {ms?}] with step minimize, restore, hide, show, cover
  *                      (an opaque window over the editor), uncover, wait, state, eval {code},
  *                      shot {code: name, ms?} (saves <shot>-<name>.png), key {key, modifiers?} or {text}
@@ -308,6 +311,16 @@ export function runDevAutomation(window: BrowserWindow): void {
                 const { devChatTurn } = await import('./agent')
                 const p = (params ?? {}) as { text?: string; timeoutMs?: number; model?: string | null }
                 const result = await devChatTurn(window.webContents, String(p.text ?? ''), { timeoutMs: p.timeoutMs, model: p.model ?? null })
+                engine.push({ method, ms: Date.now() - started, result })
+                continue
+              }
+              // "dev:scriptedChat" {text, calls: [[method, params]...]}: a reply sent from the chat panel whose
+              // engine calls are these instead of Claude's (no Claude Code, nothing spent): restore points,
+              // stamps and "Undo Claude's changes" work as for a real reply.
+              if ((method as string) === 'dev:scriptedChat') {
+                const { devScriptedChatTurn } = await import('./agent')
+                const p = (params ?? {}) as { text?: string; calls?: [string, unknown][] }
+                const result = await devScriptedChatTurn(window.webContents, String(p.text ?? 'Scripted reply'), Array.isArray(p.calls) ? p.calls : [])
                 engine.push({ method, ms: Date.now() - started, result })
                 continue
               }

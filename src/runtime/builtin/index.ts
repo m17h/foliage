@@ -37,6 +37,7 @@ import CameraZone from './CameraZone'
 import Timer from './Timer'
 import DayNightClock from './DayNightClock'
 import Hud from './Hud'
+import GameRules from './GameRules'
 
 /** Module path prefix of engine behaviors in the registry (`engine:ThirdPersonCharacter.ts`). */
 export const BUILTIN_PREFIX = 'engine:'
@@ -74,6 +75,7 @@ export const BUILTIN_FILES: Readonly<Record<string, string>> = {
   Timer: 'builtin/Timer.ts',
   DayNightClock: 'builtin/DayNightClock.ts',
   Hud: 'builtin/Hud.ts',
+  GameRules: 'builtin/GameRules.ts',
 }
 
 /** The engine behaviors as registry modules, after the project's (project names win). */
@@ -109,4 +111,5 @@ export const BUILTIN_MODULES: readonly { path: string; exports: Record<string, u
   { path: `${BUILTIN_PREFIX}Timer.ts`, exports: { default: Timer } },
   { path: `${BUILTIN_PREFIX}DayNightClock.ts`, exports: { default: DayNightClock } },
   { path: `${BUILTIN_PREFIX}Hud.ts`, exports: { default: Hud } },
+  { path: `${BUILTIN_PREFIX}GameRules.ts`, exports: { default: GameRules } },
 ]

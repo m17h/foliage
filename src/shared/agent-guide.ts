@@ -388,7 +388,8 @@ has \`kind\`, \`mass\`, \`gravityScale\`, \`linearDamping\`, \`angularDamping\`,
 \`wakeUp()\`, \`raw\` (Rapier). Collider: \`shape\`, \`trigger\`, \`friction\`,
 \`bounciness\`, \`raw\`. \`game.physics\`: \`gravity\` (Vector3, default 0, -9.81, 0),
 \`raycast(origin, direction, maxDistance?, { exclude, includeTriggers }?)\` ->
-\`{ entity, point, normal, distance } | null\`, \`overlapSphere(center, radius)\`,
+\`{ entity, point, normal, distance } | null\`, \`sphereCast(origin, direction,
+radius, maxDistance?)\` (the same for a swept ball: a thick ray), \`overlapSphere(center, radius)\`,
 \`overlapBox(center, size, rotation?)\`, \`overlapPoint(point)\` -> entities
 (all take \`{ exclude, includeTriggers }\`; queries see colliders from the
 first physics step on), \`world\` and \`RAPIER\` for joints and anything else.

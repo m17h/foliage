@@ -6,7 +6,9 @@
  * tagged "player". Its card changes its colors or swaps in the project's own model. If nothing solid is in the
  * scene yet, a ground with Collision comes with it; the scene's camera (or a
  * new one) gets Third Person Camera with "Follow" on Automatic, so it starts
- * behind the character. A terrain you can stand on counts as solid ground:
+ * behind the character. The scene gets Game rules too (GameRules beside the
+ * HUD: lives, a goal that follows the level, win and game-over screens)
+ * unless it has them. A terrain you can stand on counts as solid ground:
  * the caller passes a point on its surface (`standAt`) and the character
  * stands there instead of at the origin, which may be deep under a hill.
  * Pure: returns the new document for one undo step.
@@ -15,6 +17,7 @@ import { BodyComponentSchema, ColliderComponentSchema, ModelComponentSchema } fr
 import { HERO_MODEL } from '@shared/hero3d'
 import type { Entity, SceneDoc } from '@shared/scene'
 import { addEntity, createEntity } from '@shared/scene-ops'
+import { withGameRules } from '@shared/gameplay/game-rules'
 
 export interface PlayableCharacterResult {
   doc: SceneDoc
@@ -24,6 +27,8 @@ export interface PlayableCharacterResult {
   /** The camera that follows it (added when the scene had none). */
   camera: string
   cameraAdded: boolean
+  /** Where Game rules were added (the camera's name), or null when the scene had them. */
+  rules: string | null
 }
 
 export interface PlayableCharacterOptions {
@@ -114,5 +119,7 @@ export function addPlayableCharacter(doc: SceneDoc, options: PlayableCharacterOp
     camera = entity.id
     cameraAdded = true
   }
-  return { doc: next, player: player.id, ground, camera, cameraAdded }
+  // A finished game's loop: lives, a goal, win and game-over screens, restart (the scene's own rules stay).
+  const rules = withGameRules(next)
+  return { doc: rules.doc, player: player.id, ground, camera, cameraAdded, rules: rules.on }
 }

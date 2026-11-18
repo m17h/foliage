@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, CharacterActions, FIGHT_PARAMS, PlatformerMotor, SpriteAnimator2D, colliderExtent, comboClips, gameplayUI, healthOf, isEnemy, sideProbe, usableInFront, usableOf, type Entity, type FightValues, type HurtEvent, type Situation2D } from 'engine'
+import { defineBehavior, CharacterActions, FIGHT_PARAMS, PlatformerMotor, SpriteAnimator2D, colliderExtent, comboClips, gameplayUI, healthOf, isEnemy, playerFell, sideProbe, usableInFront, usableOf, type Entity, type FightValues, type HurtEvent, type Situation2D } from 'engine'
 
 /**
  * A side-view character the player runs and jumps with, ready to play:
@@ -219,6 +219,20 @@ export default defineBehavior({
       boxSize.set(Math.max(0.02, e.halfWidth * 2 - 0.04), Math.max(0.02, e.height - 0.04), 0.5)
       return game.physics.overlapBox(boxCenter, boxSize, undefined, { exclude: skip }).every((o) => oneWay.has(o))
     }
+    /** Which side (-1 left, 1 right) has something to stand on just past its edge, level with its feet; 0 for neither or both. */
+    const cornerSide = (e: { halfWidth: number; bottom: number }): -1 | 0 | 1 => {
+      entity.getWorldPosition(here)
+      const feetY = here.y + e.bottom
+      let side: -1 | 0 | 1 = 0
+      for (const dir of [-1, 1] as const) {
+        probe.set(here.x + dir * (e.halfWidth + 0.02), feetY + 0.06, 0)
+        const hit = game.physics.raycast(probe, down, 0.14, { exclude: skip })
+        if (!hit || hit.distance < 1e-3 || hit.normal.y < 0.3 || oneWay.has(hit.entity)) continue
+        if (side !== 0) return 0
+        side = dir
+      }
+      return side
+    }
     /** A wall within `reach` past its side `dir` (knee and chest height). */
     const wallAt = (dir: number, reach: number): boolean => {
       const e = extent()
@@ -248,6 +262,21 @@ export default defineBehavior({
     const assist = (dt: number) => {
       if (motor.state === 'climb') return
       const e = extent()
+      // Perched: physics holds it up on a corner its feet are not on (its box's rounded edge on a
+      // tile's or platform's corner), so it neither falls nor moves on, however long a direction is
+      // held. Pushing toward the corner, the ledge help below lifts it on; otherwise it slides off.
+      const perched = !onGround && character.grounded && move.y < -0.5 && achieved.y > move.y * 0.5
+      if (perched) {
+        const side = cornerSide(e)
+        if (side !== 0 && !(Math.abs(move.x) > 0.5 && Math.sign(move.x) === side)) {
+          for (let shift = 0.02; shift <= 0.1 + 1e-6; shift += 0.02) {
+            if (!freeAt(-side * shift, 0)) continue
+            entity.position.x -= side * shift
+            emit('corner-slide', { shift: -side * shift })
+            return
+          }
+        }
+      }
       // Ledge help (and steps on the ground).
       const reach = onGround ? STEP_UP : params.ledgeAssist
       if (reach > 0 && Math.abs(move.x) > 0.5 && Math.abs(achieved.x) < Math.abs(move.x) * 0.5) {
@@ -255,10 +284,12 @@ export default defineBehavior({
         entity.getWorldPosition(here)
         const feetY = here.y + e.bottom
         probe.set(here.x + dir * (e.halfWidth + 0.08), feetY + reach + 0.02, 0)
-        const hit = game.physics.raycast(probe, down, reach + 0.02, { exclude: skip })
+        const hit = game.physics.raycast(probe, down, reach + 0.08, { exclude: skip })
         const rise = hit ? hit.point.y - feetY : 0
-        if (hit && hit.distance > 1e-3 && hit.normal.y > 0.7 && rise > 0 && rise <= reach + 1e-3) {
-          const lift = rise + 0.03
+        // A top level with its feet or a hair under them counts too: that is a corner (or a seam between
+        // two colliders) holding it back, not a wall; it is lifted a little and moved on.
+        if (hit && hit.distance > 1e-3 && hit.normal.y > 0.7 && rise > -0.05 && rise <= reach + 1e-3) {
+          const lift = Math.max(0, rise) + 0.03
           const nudge = dir * (onGround ? Math.max(0.03, Math.abs(move.x) * dt) : 0.1)
           if (freeAt(nudge, lift)) {
             entity.position.x += nudge
@@ -411,7 +442,7 @@ export default defineBehavior({
       },
       /** Puts it back where it started. */
       respawn,
-      /** Hears 'jump', 'land', 'footstep', 'hurt', 'respawn' (also 'air-jump', 'wall-jump', 'dash', 'climb', 'ledge-assist', 'corner-assist'). Returns a function that stops it. */
+      /** Hears 'jump', 'land', 'footstep', 'hurt', 'respawn' (also 'air-jump', 'wall-jump', 'dash', 'climb', 'ledge-assist', 'corner-assist', 'corner-slide'). Returns a function that stops it. */
       on(event: string, fn: (info: unknown) => void) {
         let set = listeners.get(event)
         if (!set) listeners.set(event, (set = new Set()))
@@ -533,7 +564,11 @@ export default defineBehavior({
           }
         }
 
-        if (entity.position.y < respawnLine()) respawn()
+        if (entity.position.y < respawnLine()) {
+          // A fall costs a life with Game rules (its last: game over, shown once it is back).
+          playerFell(game, entity)
+          respawn()
+        }
       },
 
       update() {

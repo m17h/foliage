@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior } from 'engine'
+import { defineBehavior, checkpointOf, FallGuard, fire, playerFell } from 'engine'
 
 /**
  * A first-person character: "look" turns the head (the mouse after clicking
@@ -7,6 +7,8 @@ import { defineBehavior } from 'engine'
  * "jump" jumps, "primary" attacks (the arms show it when the model has an
  * attack). The view bobs in step with the walk. Put it on the player with a
  * solid collider; the scene's camera rides at eye height (or choose one).
+ * Falling off the world (nothing below) brings it back at the last
+ * checkpoint, or where it started.
  *
  * This file comes with the engine. To change how it works, copy it into the
  * project's behaviors/ folder (the copy replaces the engine's everywhere).
@@ -16,6 +18,8 @@ export default defineBehavior({
   description: 'Walk, look around and jump through the character’s own eyes.',
   category: 'Characters',
   needs: { body: { kind: 'kinematic' }, collider: {} },
+  events: [{ name: 'respawn', label: 'Comes back after a fall' }],
+  actions: [{ name: 'respawn', label: 'Start over' }],
   params: {
     walkSpeed: { type: 'number', default: 4, min: 0.5, max: 20, step: 0.1, unit: 'm/s', label: 'Walk speed' },
     sprintSpeed: { type: 'number', default: 7, min: 0.5, max: 30, step: 0.1, unit: 'm/s', label: 'Sprint speed' },
@@ -27,6 +31,7 @@ export default defineBehavior({
     stepLength: { type: 'number', default: 0.8, min: 0.2, max: 3, step: 0.05, unit: 'm', label: 'Step length', description: 'Distance per step, for the bob (the walk animation’s own steps are used when there is one).', group: 'More' },
     acceleration: { type: 'number', default: 50, min: 1, max: 200, step: 1, unit: 'm/s²', label: 'Acceleration', group: 'More' },
     gravity: { type: 'number', default: 22, min: 1, max: 80, step: 0.5, unit: 'm/s²', label: 'Gravity', group: 'More' },
+    fallRespawn: { type: 'number', default: 8, min: 0, max: 500, step: 0.5, unit: 'm', zero: 'Never', label: 'Respawn after a fall of', description: 'Falling this far off the world (off an edge, with no ground below) brings it back at the last checkpoint, or where it started. 0: never.', group: 'More' },
     hideHead: { type: 'boolean', default: true, label: 'Hide own head', description: 'Hides the model’s head so it does not block the view.', group: 'More' },
     attackAction: { type: 'action', kind: 'button', default: 'primary', label: 'Attack with', group: 'More' },
     footsteps: { type: 'boolean', default: true, label: 'Step sounds', description: 'Steps, jumps and landings make sounds that match the ground in scenes whose sound is automatic.', group: 'More' },
@@ -62,7 +67,29 @@ export default defineBehavior({
     // Footsteps of the walk animation keep the bob in step with the feet: a step lands at the bottom of the bob.
     if (entity.model) entity.model.on('footstep', () => (bob += (Math.round(bob / Math.PI) * Math.PI - bob) * 0.5))
 
+    // Where it comes back after falling off the world (no checkpoint reached).
+    const startAt = entity.getWorldPosition(new THREE.Vector3())
+    const startYaw = yaw
+    const fall = new FallGuard(game, entity)
+    /** Back at the last checkpoint (or where it started), standing still. */
+    const respawn = () => {
+      const back = checkpointOf(game)
+      if (entity.body) entity.body.teleport(back ?? startAt)
+      else entity.position.copy(back ?? startAt)
+      if (!back) {
+        yaw = startYaw
+        pitch = 0
+        entity.rotation.set(0, yaw, 0)
+      }
+      velocity.set(0, 0, 0)
+      fall.reset()
+      fire(game, entity, 'respawn')
+      game.events.emit('player-respawned', { entity })
+    }
+
     return {
+      /** Puts it back at the last checkpoint (or where it started). Falling off the world does this by itself. */
+      respawn,
       update() {
         const input = game.input
         if (input.pressed('Mouse0') && !input.pointerLocked) input.lockPointer()
@@ -96,6 +123,11 @@ export default defineBehavior({
         else velocity.y -= params.gravity * dt
         const falling = -velocity.y
         character.move(velocity, dt)
+        if (fall.check(character.grounded, params.fallRespawn, dt)) {
+          // A fall costs a life with Game rules (its last: game over, shown once it is back).
+          playerFell(game, entity)
+          return respawn()
+        }
         if (!character.grounded) airborne += dt
         else {
           if (airborne > 0.28 && sounds()) {

@@ -23,6 +23,7 @@ import { observeProjectWrites } from '@/lib/bridge'
 import { terrainStore } from '@/terrain/store'
 import { slidersStore } from '@/sliders/store'
 import { currentAiOrigin, isAiEdit, observeAiCalls } from './ai-edits'
+import { observeDocumentSaves } from './document-saves'
 import { isAiStamp, stampOrigin } from './history-stamp'
 import { sceneStore } from './scene'
 import { pixelStore } from './pixel'
@@ -32,8 +33,15 @@ import { controlsStore } from './controls'
 
 export interface Step {
   path: string
-  /** The history entry itself: a step is new when this object was not seen before. */
+  /** The history entry itself: a step is new when this object was not seen before (see `key`). */
   entry: object
+  /**
+   * The step's identity where its history has one that outlives the entry object: the stamp
+   * from the shared clock (scene, terrain and tile maps, sliders), new for every step and renewed
+   * when it is undone or redone. A store may rebuild its entries without changing them (the scene
+   * does when a reusable object's file changes: world/library.ts), which is not a new step.
+   */
+  key: string | null
   /** Made by an AI call (with or without an identity). */
   ai: boolean
   /** The reply and action that made it, when stamped. */
@@ -59,7 +67,8 @@ export function editorSteps(): Step[] {
     for (const [entries, done] of [[past, true], [future, false]] as const) {
       for (const entry of entries) {
         const text = label(entry as never)
-        out.push({ path: normalize(path), entry, ...who(entry as never), external: EXTERNAL.test(text), done, label: text })
+        const stamp = (entry as { stamp?: unknown }).stamp
+        out.push({ path: normalize(path), entry, key: typeof stamp === 'number' ? `stamp:${stamp}` : null, ...who(entry as never), external: EXTERNAL.test(text), done, label: text })
       }
     }
   }
@@ -87,11 +96,15 @@ export function editorSteps(): Step[] {
 interface Tracking {
   /** The conversation whose reply this is (one reply changes a project at a time). */
   threadId: string
+  /** Steps already looked at: by `key` where they have one, else by entry. */
   seen: WeakSet<object>
+  seenKeys: Set<string>
   /** Steps made during the reply. */
   steps: Step[]
   /** Files the editor wrote inside AI calls, with the call's identity. */
   writes: { path: string; origin: EditOrigin | null }[]
+  /** Files the editor wrote while saving a document (any time during the reply): document by file. */
+  saves: Map<string, string>
 }
 
 export interface TurnEdits {
@@ -112,15 +125,16 @@ function look(baseline = false): void {
   let steps: Step[]
   try { steps = editorSteps() } catch { return }
   for (const step of steps) {
-    if (t.seen.has(step.entry)) continue
-    t.seen.add(step.entry)
+    if (step.key !== null ? t.seenKeys.has(step.key) : t.seen.has(step.entry)) continue
+    if (step.key !== null) t.seenKeys.add(step.key)
+    else t.seen.add(step.entry)
     if (!baseline && !step.external) t.steps.push(step)
   }
 }
 
 /** A reply in `threadId` starts: what is in the histories now is from before it. */
 export function beginTurnEdits(threadId: string): void {
-  tracking = { threadId, seen: new WeakSet(), steps: [], writes: [] }
+  tracking = { threadId, seen: new WeakSet(), seenKeys: new Set(), steps: [], writes: [], saves: new Map() }
   look(true)
 }
 
@@ -151,6 +165,16 @@ export function finishTurnEdits(threadId: string, replyId: string): TurnEdits | 
     if (!write.origin) claude(write.path, null)
     else if (write.origin.reply === replyId) claude(write.path, write.origin)
   }
+  // Files saved for a document later, outside any call (a tile map's chunks, a pixel file's
+  // exported image): whoever changed the document changed them.
+  for (const [file, document] of t.saves) {
+    if (file === document) continue
+    if (ai.has(document)) {
+      ai.add(file)
+      for (const paths of actions.values()) if (paths.has(document)) paths.add(file)
+    }
+    if (user.has(document)) user.add(file)
+  }
   return {
     ai: [...ai].sort(),
     user: [...user].sort(),
@@ -169,9 +193,13 @@ export function startTurnEdits(): () => void {
   const stopWrites = observeProjectWrites((path) => {
     if (tracking && isAiEdit()) tracking.writes.push({ path: normalize(path), origin: currentAiOrigin() })
   })
+  const stopSaves = observeDocumentSaves((document, file) => {
+    if (tracking) tracking.saves.set(normalize(file), normalize(document))
+  })
   return () => {
     stopCalls()
     stopWrites()
+    stopSaves()
     tracking = null
   }
 }

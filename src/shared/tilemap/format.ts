@@ -153,8 +153,28 @@ export const TilemapDocSchema = z.object({
   seed: z.number().int().min(0).max(2 ** 31).default(1),
   /** How it was started (informational): a starting map's id and options. */
   start: z.string().max(200).optional(),
+  /**
+   * Side view: the map's left and right ends stop the player ("walls": an
+   * unseen wall the full height of the map and well above it, whatever is
+   * painted at the ends, so erasing or repainting the edge tiles never opens
+   * them) or let it run off ("open"). Unset: see `mapEnds`.
+   */
+  ends: z.enum(['walls', 'open']).optional(),
 })
 export type TilemapDoc = z.infer<typeof TilemapDocSchema>
+
+/**
+ * Whether a map's ends stop the player: its `ends`, else walls for side
+ * maps made from a side-view starting map without open ends (they were
+ * painted with edge walls), else open (top-down maps, hand-painted ones).
+ */
+export function mapEnds(doc: Pick<TilemapDoc, 'view' | 'ends' | 'start'>): 'walls' | 'open' {
+  if (doc.view !== 'side') return 'open'
+  if (doc.ends) return doc.ends
+  const start = doc.start ?? ''
+  if (!start || /^blank\b/.test(start) || /open-ends/.test(start)) return 'open'
+  return 'walls'
+}
 
 export type TilemapParseResult = { ok: true; doc: TilemapDoc } | { ok: false; error: string }
 

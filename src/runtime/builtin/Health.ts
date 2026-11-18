@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, HealthModel, checkpointOf, fire, planAnimations, type DamageInfo, type DamageOutcome, type Entity, type HealthApi } from 'engine'
+import { defineBehavior, HealthModel, checkpointOf, fire, planAnimations, playerDefeated, restartLevel, type DamageInfo, type DamageOutcome, type Entity, type HealthApi } from 'engine'
 
 /**
  * Health for anything that can be hurt: the player, enemies, a boss, a
@@ -8,7 +8,9 @@ import { defineBehavior, HealthModel, checkpointOf, fire, planAnimations, type D
  * After a hit it flashes, is pushed back and can't be hurt for a moment.
  * At zero it plays its defeat animation and then, as chosen: is removed
  * (dropping something if you like), comes back at the last checkpoint,
- * restarts the scene, or only tells the game.
+ * restarts the scene, or only tells the game. With Game rules in the scene
+ * the player's defeat costs a life: its last one is game over (it stays
+ * down under the game-over screen).
  *
  * Game code: `entity.health.amount`, `damage(1)`, `heal(1)`, `kill()`,
  * `revive()`, `on('hurt' | 'healed' | 'defeated', fn)`; the game hears
@@ -135,7 +137,8 @@ export default defineBehavior({
         api.revive()
         game.events.emit('player-respawned', { entity })
       } else if (choice === 'restart') {
-        void game.loadScene(game.scenePath)
+        // Starting over puts the run back as the level began (the coins taken in this try).
+        void restartLevel(game)
       }
     }
 
@@ -187,7 +190,9 @@ export default defineBehavior({
           showDefeat()
           emit('defeated', info2)
           defeatTimer?.()
-          if (params.atZero !== 'event' && params.atZero !== 'stay') defeatTimer = game.after(params.removeAfter, afterDefeat)
+          // The player's last life (Game rules): game over, it stays down.
+          const over = isPlayer() && params.atZero !== 'event' && params.atZero !== 'stay' && playerDefeated(game, entity)
+          if (!over && params.atZero !== 'event' && params.atZero !== 'stay') defeatTimer = game.after(params.removeAfter, afterDefeat)
         } else if (params.hurtSound) game.sound.play(params.hurtSound, { at: entity, volume: 0.8 })
         if (isPlayer()) {
           game.events.emit('camera-shake', { strength: 0.18, seconds: 0.25 })

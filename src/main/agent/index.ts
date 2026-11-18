@@ -247,6 +247,23 @@ export interface DevPage { executeJavaScript(code: string, userGesture?: boolean
  * mode; asks for outside services are refused; interrupted at the time limit. Resolves once the
  * panel has finished the reply (its restore point saved); that wait is not in `wallMs`.
  */
+/**
+ * Development only: a turn sent from the chat panel as `devChatTurn` does, whose engine calls are
+ * `calls` instead of Claude's (no Claude Code process, nothing spent). It goes through the real
+ * reply path: restore points, stamps, the reply ledger, the editor's report. `results`: each call's.
+ */
+export async function devScriptedChatTurn(page: DevPage, text: string, calls: [string, unknown][]): Promise<LiveTurnReport & { threadId: string | null; results: unknown[] }> {
+  claude.scriptResults = []
+  claude.scriptNextTurn(calls)
+  try {
+    const report = await devChatTurn(page, text)
+    return { ...report, results: claude.scriptResults }
+  } finally {
+    // A message the panel refused must not leave its script for a later, real turn.
+    claude.clearScripts()
+  }
+}
+
 export async function devChatTurn(page: DevPage, text: string, options: { timeoutMs?: number; model?: string | null } = {}): Promise<LiveTurnReport & { threadId: string | null }> {
   const started = Date.now()
   const threadId = await page.executeJavaScript(`(() => {

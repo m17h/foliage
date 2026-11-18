@@ -7,7 +7,7 @@
  */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentType, KeyboardEvent, ReactNode } from 'react'
-import { Boxes, Brush, Grid3x3, Ellipsis, Gamepad2, Import, LayoutGrid, Lightbulb, Trees, MountainSnow, PersonStanding, Search, Shapes, Sparkles, Stamp, UserRoundPlus, Volume2, Skull, Heart, SquareDashed, Flag, Flame, Scan, Timer, SunMoon, Sparkle } from 'lucide-react'
+import { Boxes, Brush, Grid3x3, Ellipsis, Gamepad2, Import, LayoutGrid, Lightbulb, Trees, MountainSnow, PersonStanding, Search, Shapes, Sparkles, Stamp, UserRoundPlus, Volume2, Skull, Heart, SquareDashed, Flag, Flame, Scan, Timer, SunMoon, Sparkle, Trophy } from 'lucide-react'
 import { addGameplayThing, isGameplayAdd } from '@/gameplay/add'
 import { startFlow } from '@/learn/flows/store'
 import { addDecal } from '@/surfaces/decal-actions'
@@ -77,6 +77,7 @@ const ACTION_ICONS: Record<AddAction, LucideIcon> = {
   splat: Sparkle,
   enemy: Skull,
   hud: Heart,
+  'game-rules': Trophy,
   'trigger-area': SquareDashed,
   checkpoint: Flag,
   'hazard-area': Flame,
@@ -135,7 +136,8 @@ export function addPlayableCharacterByHand(): void {
   if (standAt) getViewportHandle()?.frameAround([standAt[0], standAt[1] + 1, standAt[2]], 7)
   const where = done.ground ? 'It has a ground to run on' : inSplat ? 'It stands on the floor of the splat' : standAt ? 'It stands on the terrain' : 'It is at the middle of the scene'
   const camera = done.cameraAdded ? 'a new camera follows it' : 'the camera follows it'
-  toast('Player added', { description: `${where} and ${camera}. Press Play to run around (WASD or a controller).` })
+  const rules = done.rules ? ` Game rules on ${done.rules}: 3 lives, a win and a game-over screen (change them on its card).` : ''
+  toast('Player added', { description: `${where} and ${camera}. Press Play to run around (WASD or a controller).${rules}` })
 }
 
 /** Runs an Add item that is not a preset. */

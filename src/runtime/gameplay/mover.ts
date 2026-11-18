@@ -3,11 +3,13 @@
  * physics character as the player's behaviors: blocked by walls and
  * anything solid, sliding along them, stepping up small steps (3D), falling
  * by gravity (side view and 3D), turning toward where it goes. Knockback
- * from hits is added on top and fades.
+ * from hits is added on top and fades. In 3D, one that falls off the world
+ * (nothing below it) comes back where it started.
  */
 import { Vector3 } from 'three'
 import type { Character, Entity, Game } from '../api'
 import { colliderExtent } from '../character2d/probe'
+import { FallGuard } from './fall'
 
 export type MoverPlane = '2d' | 'side' | '3d'
 
@@ -23,6 +25,8 @@ export interface MoverOptions {
   maxSlope?: number
   /** 3D: turning speed (radians/s). */
   turnSpeed?: number
+  /** 3D: falling this far off the world (nothing below) puts it back where it started (m; default 8, 0 never). */
+  fallRespawn?: number
 }
 
 const _v = new Vector3()
@@ -41,6 +45,9 @@ export class Mover {
   private restFor = 0
   /** Objects its moves go through (see `Character.move`). */
   passThrough: ((entity: Entity) => boolean) | null = null
+  /** 3D: where it started, and the watch for falling off the world. */
+  private readonly home = new Vector3()
+  private readonly fall: FallGuard | null
 
   constructor(
     private readonly game: Game,
@@ -61,6 +68,8 @@ export class Mover {
     } else if (o.plane === 'side') this.facing.set(entity.sprite?.flipX ? -1 : 1, 0, 0)
     else this.facing.set(0, -1, 0)
     this.yaw = Math.atan2(-this.facing.x, -this.facing.z)
+    entity.getWorldPosition(this.home)
+    this.fall = o.plane === '3d' ? new FallGuard(game, entity) : null
   }
 
   get grounded(): boolean {
@@ -136,6 +145,15 @@ export class Mover {
     if (this.knock.lengthSq() < 0.01) this.knock.set(0, 0, 0)
     this.character.move(_v, dt, this.passThrough ? { passThrough: this.passThrough } : undefined)
     if (o.plane !== '2d' && this.character.grounded && v.y < 0) v.y = 0
+    if (this.fall?.check(this.character.grounded, o.fallRespawn ?? 8, dt)) {
+      // Off the edge of the world: back where it started.
+      if (this.entity.body) this.entity.body.teleport(this.home)
+      else this.entity.position.copy(this.home)
+      v.set(0, 0, 0)
+      this.knock.set(0, 0, 0)
+      this.fall.reset()
+      return
+    }
     // Bumping into walls stops the push into them.
     const got = this.character.velocity
     if (o.plane === '2d') {

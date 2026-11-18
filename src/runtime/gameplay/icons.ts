@@ -153,6 +153,29 @@ const GRIDS: Record<string, string[]> = {
     '.kkkkkkk.',
   ],
   prompt: [],
+  // The game rules' readout: a life (a little hero's head) and the clock.
+  life: [
+    '..kkkkk..',
+    '.kgggggk.',
+    'kgwggggGk',
+    'kkkkkkkkk',
+    '.kckckck.',
+    '.kccccCk.',
+    '..kcCCk..',
+    '.kGgggGk.',
+    'kGgggggGk',
+  ],
+  clock: [
+    '...kkk...',
+    '..kkkkk..',
+    '.kwwwwwk.',
+    'kwwwkwwSk',
+    'kwwwkwwSk',
+    'kwwwkkwSk',
+    'kwwwwwwSk',
+    '.kSwwwSk.',
+    '..kkkkk..',
+  ],
 }
 
 export const BUILTIN_ICONS = ['heart', 'coin', 'key', 'gem', 'star', 'potion', 'arrow', 'bomb', 'apple', 'scroll'] as const

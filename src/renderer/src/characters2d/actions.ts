@@ -39,7 +39,7 @@ export function addPlayable2DByHand(kind?: Character2DKind): string | null {
   const other: Character2DKind = done.kind === 'platformer' ? 'top-down' : 'platformer'
   const where = done.ground ? (done.kind === 'platformer' ? 'It has ground to run on' : 'It has a meadow to walk on') : 'It is in the middle of the view'
   toast(`Player added: ${words.title}`, {
-    description: `A ${words.title} because ${words.why}. ${where} and ${done.cameraAdded ? 'a new camera' : 'the camera'} follows it. Press Play: ${words.keys}.`,
+    description: `A ${words.title} because ${words.why}. ${where} and ${done.cameraAdded ? 'a new camera' : 'the camera'} follows it. Press Play: ${words.keys}.${done.rules ? ` Game rules on ${done.rules}: 3 lives, a win and a game-over screen.` : ''}`,
     action: { label: `Make it ${KIND_WORDS[other].title}`, onClick: () => setCharacterKind([done.player], other) },
     duration: 9000,
   })

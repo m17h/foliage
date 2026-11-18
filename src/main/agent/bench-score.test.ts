@@ -1,8 +1,14 @@
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { CheckpointStore } from './checkpoints'
+import { foliageUndoLeftovers, projectHashes } from '../../../scripts/bench-undo.mjs'
 import {
   applyCodeHandEdits, applySceneHandEdits, buildPlan, checkCodeSurvival, checkSceneSurvival, compareArms, estimateCost, judgeCriteria,
   changedFileCount, followUpChangedNothing, undoPlanFileCount, undoTested, FOLLOW_UP_UNCHANGED,
+  undoComplete, undoIncomplete, undoLeftovers, UNDO_INCOMPLETE,
   keptAllHandEdits, median, planCodeHandEdits, planSceneHandEdits, plainClaudeArgs, plainSessionSettings, renderReport, sameValue,
   sceneValueAt, summarizeStreamJson, webPlayOutcome, FOLIAGE_PAGE_CODE,
 } from '../../../scripts/bench-score.mjs'
@@ -248,7 +254,8 @@ describe('comparison and the section 8 criteria', () => {
     expect(c.overall.foliage).toMatchObject({ runs: 9, keptAll: 9, lost: 0, handApplied: 45, handSurvived: 45, buildMinutesMedian: 4, followUpMinutesMedian: 2, toolCallsMean: 60, modelRequestsMean: 40, costUsd: 18 })
     expect(c.overall.plain).toMatchObject({ keptAll: 0, lost: 18 })
     expect(c.prompts.map((p: { id: string }) => p.id)).toEqual(['a', 'b', 'c'])
-    expect(judgeCriteria(c).map((x: { pass: boolean | null }) => x.pass)).toEqual([true, true, true, true])
+    // No undo ran in these runs: "undo complete" can't be judged (null), never a pass.
+    expect(judgeCriteria(c).map((x: { id: string; pass: boolean | null }) => [x.id, x.pass])).toEqual([['speed', true], ['survival', true], ['no-loss', true], ['undo-complete', null], ['model', true]])
   })
 
   it('one lost hand change fails "no loss" even though 8 of 9 runs kept all five', () => {
@@ -284,7 +291,7 @@ describe('comparison and the section 8 criteria', () => {
   })
 
   it('a follow-up that changed no files is flagged "undo not tested", never a silent undo pass', () => {
-    const runs = [...nine('foliage'), ...nine('plain')].map((r) => ({ ...r, undo: { ok: true, survival: { checked: 5, survived: 5, lost: [], details: [] }, play: { plays: true } }, followUpFiles: 3 }))
+    const runs = [...nine('foliage'), ...nine('plain')].map((r) => ({ ...r, undo: { ok: true, survival: { checked: 5, survived: 5, lost: [], details: [] }, play: { plays: true }, leftovers: [] as string[] }, followUpFiles: 3 }))
     runs[0] = { ...runs[0]!, followUpFiles: 0 }
     runs[10] = { ...runs[10]!, followUpFiles: 0 }
     expect(followUpChangedNothing(runs[0]!)).toBe(true)
@@ -324,6 +331,68 @@ describe('comparison and the section 8 criteria', () => {
     for (const f of followUps) expect(f).not.toMatch(/light|color|bigger|smaller|faster|slower|speed/i)
     expect(bench).toContain('followUpFiles: undo ? undoPlanFileCount(undoResult) : null')
     expect(bench).toContain('changedFileCount(projectFiles(before), projectFiles(dir))')
+    // Both arms compare the project after the undo with how it was before the follow-up.
+    expect(bench).toContain("foliageUndoLeftovers(join(root, '.shots', 'user-data', name), project, undoResult.before ?? null)")
+    expect(bench).toContain('const leftovers = undoLeftovers(projectHashes(before), projectHashes(dir))')
+    expect(FOLIAGE_PAGE_CODE.undo).toContain('before: last.before')
+  })
+
+  // Q4 (2026-11-17 quality review): three undos left a dug gap behind and the report said "ok".
+  it('an undo that leaves any file different from before the follow-up is "undo incomplete", a hard failure; not comparing is no pass either', () => {
+    const before = new Map([['scenes/main.scene.json', 'hand-edited'], ['tilemaps/level1.tilemap/1-0.chunk', 'ground'], ['tilemaps/level1.tilemap.json', 'map']])
+    expect(undoLeftovers(before, new Map(before))).toEqual([])
+    const after = new Map([['scenes/main.scene.json', 'hand-edited'], ['tilemaps/level1.tilemap/1-0.chunk', 'GAP'], ['tilemaps/level1.tilemap.json', 'map'], ['assets/objects/moving-platform.object.json', '{}']])
+    expect(undoLeftovers(before, after)).toEqual(['assets/objects/moving-platform.object.json', 'tilemaps/level1.tilemap/1-0.chunk'])
+    expect(undoLeftovers(before, new Map([['tilemaps/level1.tilemap.json', 'map']]), ['scenes/main.scene.json'])).toEqual(['tilemaps/level1.tilemap/1-0.chunk'])
+    const done = (leftovers: string[] | null) => ({ ok: true, survival: { checked: 5, survived: 5, lost: [], details: [] }, play: { plays: true }, leftovers })
+    const runs = [...nine('foliage'), ...nine('plain')].map((r) => ({ ...r, followUpFiles: 4, undo: done([]) }))
+    runs[0] = { ...runs[0]!, undo: done(['tilemaps/level1.tilemap/1-0.chunk', 'tilemaps/level1.tilemap/chunks.pack']) }
+    runs[1] = { ...runs[1]!, undo: done(null) }
+    expect([undoComplete(runs[0]!), undoComplete(runs[1]!), undoComplete(runs[2]!)]).toEqual([false, null, true])
+    expect([undoIncomplete(runs[0]!), undoIncomplete(runs[1]!), undoIncomplete(runs[2]!)]).toEqual([true, true, false])
+    // Nothing to undo: not judged.
+    expect(undoIncomplete({ ...runs[0]!, followUpFiles: 0 })).toBe(false)
+    const comparison = compareArms(runs)
+    expect(comparison.overall.foliage).toMatchObject({ undoRuns: 9, undoIncomplete: 2, undoUnchecked: 1 })
+    expect(comparison.overall.plain).toMatchObject({ undoIncomplete: 0 })
+    const criteria = judgeCriteria(comparison)
+    expect(criteria.find((x) => x.id === 'undo-complete')).toMatchObject({ pass: false, detail: '2 of 9 undos incomplete (1 not compared) (plain: 0 of 9)' })
+    // Everything else passing does not hide it.
+    expect(criteria.filter((x) => x.id !== 'undo-complete').every((x) => x.pass !== false)).toBe(true)
+    const md = renderReport({ when: 'now', model: 'sonnet', runs, comparison, criteria })
+    expect(md).toMatch(/Undoing the follow-up puts back every file it changed.*\| FAIL \|/)
+    expect(md).toContain('| Undos that left files different (hard fail) | 2/9 | 0/9 |')
+    expect(md.split('\n').find((l) => l.startsWith('| foliage | a | 1 |'))).toContain(`**${UNDO_INCOMPLETE.toUpperCase()}**: 2 file(s) differ, plays`)
+    expect(md.split('\n').find((l) => l.startsWith('| foliage | a | 2 |'))).toContain('not compared')
+    expect(md).toContain('tilemaps/level1.tilemap/1-0.chunk, tilemaps/level1.tilemap/chunks.pack')
+    expect(md.split('\n').find((l) => l.startsWith('| foliage | a | 3 |'))).toContain('| ok, plays |')
+  })
+
+  it("reads the app's real restore point before the follow-up and compares the project with it (the Foliage arm, offline too)", async () => {
+    const root = await mkdtemp(join(tmpdir(), 'foliage-bench-undo-'))
+    try {
+      const project = join(root, 'game')
+      const put = async (path: string, text: string) => {
+        await mkdir(join(project, path, '..'), { recursive: true })
+        await writeFile(join(project, path), text)
+      }
+      await put('scenes/main.scene.json', '{"hand":"edited"}')
+      await put('tilemaps/level1.tilemap/1-0.chunk', 'ground')
+      await put('.foliage/kit2d/sheet.png', 'regenerated by the engine, never compared')
+      const userData = join(root, 'user-data')
+      const store = new CheckpointStore({ dir: join(userData, 'checkpoints', 'abc123'), projectDir: project })
+      const before = (await store.create('before-reply')).id
+      expect(projectHashes(project).has('.foliage/kit2d/sheet.png')).toBe(false)
+      expect(foliageUndoLeftovers(userData, project, before)).toEqual({ leftovers: [], checkpoint: before })
+      // A follow-up digs the gap; an incomplete undo puts back only the scene.
+      await put('tilemaps/level1.tilemap/1-0.chunk', 'GAP')
+      await put('assets/objects/moving-platform.object.json', '{}')
+      await put('.foliage/kit2d/sheet.png', 'changed')
+      expect(foliageUndoLeftovers(userData, project, null)).toEqual({ leftovers: ['assets/objects/moving-platform.object.json', 'tilemaps/level1.tilemap/1-0.chunk'], checkpoint: before })
+      expect(foliageUndoLeftovers(userData, join(root, 'other'), before)).toMatchObject({ leftovers: null, error: expect.stringContaining('no restore points') })
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   it('renders the report with the verdicts and the side-by-side table', () => {

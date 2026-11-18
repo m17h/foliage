@@ -50,9 +50,14 @@ export default defineBehavior({
           if (owner.body) owner.body.teleport(back)
           else owner.position.copy(back)
         } else {
-          // No checkpoint: the player's own way back (PlatformerCharacter respawns where it started).
-          const api = owner.get('PlatformerCharacter') as { respawn?: () => void } | null
-          api?.respawn?.()
+          // No checkpoint: the player's own way back (its character behavior respawns where it started).
+          for (const name of ['PlatformerCharacter', 'ThirdPersonCharacter', 'FirstPersonCharacter']) {
+            const api = owner.get(name) as { respawn?: () => void } | null
+            if (api?.respawn) {
+              api.respawn()
+              break
+            }
+          }
         }
       }
       const outcome = damage(game, owner, { amount: params.damage, from: entity.getWorldPosition(here), team: 'hazard', knockback: params.knockback, kind: 'hazard', ignoreSafe: params.sendBack })

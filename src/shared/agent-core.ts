@@ -212,7 +212,10 @@ and change it, or write your own (\`engine_reference("gameplay")\`).
 A finished game has a goal, a way to lose and a restart: use \`GameRules\`
 (kit levels and playable characters bring it; set its goal and lives). It
 also tells the player how to play (the goal and the real controls as play
-starts), so don't draw your own controls line unless asked.
+starts), so don't draw your own controls line unless asked. It has a pause
+menu (Esc / Start), saved progress with Continue (turn on \`title\`; \`save\`)
+and fades between scenes: set those rather than writing pause, save or
+fade code (\`game.pause()\`, \`game.save\` exist for custom ones).
 
 **A map.** A world or dungeon map is a tilemap (rooms and roads:
 \`tilemap_edit\`); a 3D map is a terrain (\`terrain_view\`). Plans and quests
@@ -336,7 +339,9 @@ collider: {} }\` adds missing parts. Entity: \`position\`, \`rotation\`,
 \`get(behavior)\`, \`tags\`, \`destroy\`, \`clone\`. Game: \`time\`, \`input\`,
 \`findByTag\`, \`findByBehavior\`, \`spawn('assets/objects/x' | spec)\`,
 \`events.on/emit\`, \`after\`, \`every\`, \`addUI(html)\`, \`physics\`, \`sound\`,
-\`effects\`, \`sliders\`, \`terrain\`, \`pointerToWorld\`. Input reads **actions**
+\`effects\`, \`sliders\`, \`terrain\`, \`pointerToWorld\`, \`pause()\`/\`resume()\`/\`paused\`
+(hook \`pausedUpdate(dt)\` runs while paused), \`save.set/get/write/continue/clear\`,
+\`loadScene(path, { fade: true })\`. Input reads **actions**
 (so players can rebind keys and use a controller): \`input.move\` (x right, y forward/up), \`pressed('jump')\`,
 \`down('sprint')\`; defaults move, look, jump, sprint, interact, primary,
 secondary, crouch, dodge, pause in \`controls.json\` (add actions there).

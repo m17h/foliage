@@ -7,6 +7,7 @@
  * never handles credentials: authentication stays with that installation.
  */
 import type { AgentConnectionNotice } from './connections'
+import type { PixelScope } from './pixel/protect'
 
 export const AGENT_PROVIDERS = ['claude', 'codex'] as const
 export type AgentProviderId = (typeof AGENT_PROVIDERS)[number]
@@ -73,6 +74,11 @@ export interface AgentEditorContext {
    * Omitted when nothing changed, and with a conversation's first message.
    */
   handEdits?: string[]
+  /**
+   * The user's limit for this reply in pixel art ("Claude may change: frames 4–11 · area … · layer …"):
+   * the editor refuses Claude's pixel changes outside it until the reply ends. Omitted when there is none.
+   */
+  pixelLimit?: PixelScope | null
 }
 
 /** Who made a change: the reply (its turn id) and the action within it (an engine call, a file tool or command). */
@@ -106,6 +112,10 @@ export interface AgentPixelContext {
   selection?: { x: number; y: number; w: number; h: number }
   /** Animation the current frame belongs to. */
   animation?: string
+  /** What the user approved (Claude can't change it): approved animations by name, and every approved frame. */
+  approved?: { animations: string[]; frames: number[] }
+  /** Layers the user locked (Claude can't change or unlock them), by name. */
+  lockedByUser?: string[]
 }
 
 export interface AgentCharacterContext {

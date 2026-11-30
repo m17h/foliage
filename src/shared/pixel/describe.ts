@@ -11,6 +11,7 @@ import { compactFrames } from './ops'
 import { formatGrid } from './textgrid'
 import type { Rect } from './raster'
 import { mergedFrame } from './analysis'
+import { approvalsText } from './protect'
 
 const lightName = ([x, y]: [number, number]) => `${y < -0.3 ? 'top' : y > 0.3 ? 'bottom' : ''}${Math.abs(x) > 0.3 && Math.abs(y) > 0.3 ? '-' : ''}${x < -0.3 ? 'left' : x > 0.3 ? 'right' : ''}` || 'front'
 
@@ -40,7 +41,7 @@ export function describeDoc(doc: PixelDoc, path: string, options: { checks?: boo
   lines.push(describePalette(doc))
   lines.push(`Layers (bottom to top): ${doc.layers.map((l) => {
     const n = (doc.cels[l.id] ?? []).filter(Boolean).length
-    const flags = [!l.visible && 'hidden', l.locked && 'locked', l.opacity < 1 && `opacity ${l.opacity}`, l.blend !== 'normal' && l.blend, l.tags.length && `tags ${l.tags.join(',')}`].filter(Boolean)
+    const flags = [!l.visible && 'hidden', l.locked && (l.lockedBy === 'ai' ? 'locked by you' : 'locked by the user: leave it'), l.opacity < 1 && `opacity ${l.opacity}`, l.blend !== 'normal' && l.blend, l.tags.length && `tags ${l.tags.join(',')}`].filter(Boolean)
     return `${l.id} "${l.name}" (${n ? `${n} cel${n === 1 ? '' : 's'}` : 'empty'}${flags.length ? `, ${flags.join(', ')}` : ''})`
   }).join('; ')}`)
   // Frames: group runs of equal duration.
@@ -52,7 +53,9 @@ export function describeDoc(doc: PixelDoc, path: string, options: { checks?: boo
     i = j + 1
   }
   lines.push(`Frames: ${groups.join(', ')}`)
-  if (doc.animations.length) lines.push(`Animations: ${doc.animations.map((a) => `${a.name} ${a.from}-${a.to}${a.loop ? ' loop' : ' once'}${a.direction === 'pingpong' ? ' pingpong' : ''}`).join('; ')}`)
+  if (doc.animations.length) lines.push(`Animations: ${doc.animations.map((a) => `${a.name} ${a.from}-${a.to}${a.loop ? ' loop' : ' once'}${a.direction === 'pingpong' ? ' pingpong' : ''}${a.approved ? ' (approved)' : ''}`).join('; ')}`)
+  const approvals = approvalsText(doc)
+  if (approvals) lines.push(approvals)
   if (doc.references.length) lines.push(`References (not exported): ${doc.references.map((r) => `${r.id} ${r.image} -> canvas ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}${r.crop ? ` (crop ${r.crop.x},${r.crop.y} ${r.crop.w}x${r.crop.h})` : ''}`).join('; ')}`)
   if (doc.scripts.length) {
     lines.push(`Scripts: ${doc.scripts.map((s) => `${s.id} "${s.name}" -> ${s.layers.join(',') || 'nothing yet'}${s.uses.length ? ` uses ${s.uses.join(',')}` : ''} (seed ${s.seed}, ${s.source.split('\n').length} lines)`).join('; ')}`)

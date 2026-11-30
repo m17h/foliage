@@ -23,7 +23,7 @@ export interface ExportBundle {
 }
 
 export async function buildExportBundle(
-  options: { projectRoot: string; projectName: string; mainScene: string; engine: EnginePaths },
+  options: { projectRoot: string; projectName: string; mainScene: string; engine: EnginePaths; gameId?: string },
   load: () => Promise<typeof import('esbuild')> = () => import('esbuild'),
 ): Promise<ExportBundle> {
   const { projectRoot, engine } = options
@@ -38,6 +38,7 @@ export async function buildExportBundle(
   const entrySource = generateEntrySource({
     projectName: options.projectName,
     mainScene: options.mainScene,
+    gameId: options.gameId,
     behaviorFiles,
     entryFile,
     objectFiles: await scanObjectFiles(projectRoot),

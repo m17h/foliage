@@ -446,6 +446,8 @@ export class SceneWorld {
   private readonly updaters: BehaviorInstance[] = []
   private readonly fixedUpdaters: BehaviorInstance[] = []
   private readonly lateUpdaters: BehaviorInstance[] = []
+  /** Behaviors with a `pausedUpdate` (menus that run while the game is paused). */
+  private readonly pausedUpdaters: BehaviorInstance[] = []
   private readonly collisionListeners = new Set<BehaviorInstance>()
   private dirty = false
   private entityList: EntityImpl[] | null = null
@@ -757,6 +759,7 @@ export class SceneWorld {
       if (typeof hooks.update === 'function') this.updaters.push(instance)
       if (typeof hooks.fixedUpdate === 'function') this.fixedUpdaters.push(instance)
       if (typeof hooks.lateUpdate === 'function') this.lateUpdaters.push(instance)
+      if (typeof hooks.pausedUpdate === 'function') this.pausedUpdaters.push(instance)
       if (hooks.onCollisionEnter || hooks.onCollisionExit || hooks.onTriggerEnter || hooks.onTriggerExit) this.collisionListeners.add(instance)
       out.push(instance)
     }
@@ -777,7 +780,7 @@ export class SceneWorld {
     }
   }
 
-  private run(list: BehaviorInstance[], hook: 'update' | 'fixedUpdate' | 'lateUpdate', dt: number): void {
+  private run(list: BehaviorInstance[], hook: 'update' | 'fixedUpdate' | 'lateUpdate' | 'pausedUpdate', dt: number): void {
     for (let i = 0, n = list.length; i < n; i++) {
       const instance = list[i]!
       if (!instance.live || !instance.entity.active) continue
@@ -796,6 +799,11 @@ export class SceneWorld {
 
   lateUpdate(dt: number): void {
     this.run(this.lateUpdaters, 'lateUpdate', dt)
+  }
+
+  /** While the game is paused (`game.pause()`): only these run, with real seconds. */
+  pausedUpdate(dt: number): void {
+    this.run(this.pausedUpdaters, 'pausedUpdate', dt)
   }
 
   /** Advances sprite animations by `dt` seconds of game time (after `update`, so `play()` there shows this frame). */
@@ -930,6 +938,7 @@ export class SceneWorld {
     keep(this.updaters)
     keep(this.fixedUpdaters)
     keep(this.lateUpdaters)
+    keep(this.pausedUpdaters)
     for (const instance of this.collisionListeners) if (!instance.live) this.collisionListeners.delete(instance)
   }
 

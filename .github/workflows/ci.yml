@@ -1,0 +1,136 @@
+# Foliage CI: the same commands you run locally (see package.json).
+#   check      Windows + macOS: npm ci, typecheck, lint, unit tests, build
+#   ui-tests   Windows: npm run test:ui (real app windows, scripted input)
+#   installer  Windows: npm run dist, then installs and uses it (scripts/check-installed.mjs);
+#              the installer is kept as a download on the run's page
+#   mac-dmg    macOS disk image, unsigned; allowed to fail until it has been tried on a Mac
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Electron and electron-builder download caches (also restored by actions/cache below).
+  ELECTRON_CACHE: ${{ github.workspace }}/.cache/electron
+  electron_config_cache: ${{ github.workspace }}/.cache/electron
+  ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-builder
+  # Never look for signing certificates on CI runners (builds are unsigned for now).
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+  NO_COLOR: '1'
+
+jobs:
+  check:
+    name: Check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: downloads-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      # Two workers: the suite starts real builds and app windows; more workers starve them.
+      - run: npm test -- --maxWorkers=2
+      - run: npm run build
+
+  ui-tests:
+    name: UI tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: downloads-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci
+      - run: npm run test:ui
+      - name: Keep failure screenshots and app logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-test-failures
+          path: .shots/ui-tests/
+          retention-days: 14
+
+  installer:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: downloads-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci
+      - run: npm run dist
+      - name: Install it, use it, uninstall it
+        run: node scripts/check-installed.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: foliage-windows-installer
+          path: release/*/Foliage-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 30
+      - name: Keep the screenshots of the installed app
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installed-app-screenshots
+          path: .shots/installed/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  mac-dmg:
+    name: macOS disk image (unsigned, not yet tried on a Mac)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: downloads-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci
+      - run: npm run dist:mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: foliage-macos-dmg
+          path: release/*/Foliage-*.dmg
+          if-no-files-found: error
+          retention-days: 30

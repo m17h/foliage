@@ -57,6 +57,8 @@ export type {
   Physics,
   QueryOptions,
   RaycastHit,
+  SaveData,
+  SceneLoadOptions,
   SceneMode,
   SpawnOptions,
   Sprite,

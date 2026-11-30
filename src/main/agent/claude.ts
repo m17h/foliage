@@ -46,6 +46,8 @@ const requestSchema = z.object({
       selectedFrames: z.array(z.number().int().min(0)).max(256).optional(),
       selection: z.object({ x: z.number().int(), y: z.number().int(), w: z.number().int(), h: z.number().int() }).optional(),
       animation: z.string().max(60).optional(),
+      approved: z.object({ animations: z.array(z.string().max(60)).max(64), frames: z.array(z.number().int().min(0)).max(256) }).optional(),
+      lockedByUser: z.array(z.string().max(80)).max(64).optional(),
     }).nullable().optional(),
     character: z.object({
       path: z.string().max(500),
@@ -68,6 +70,12 @@ const requestSchema = z.object({
       more: z.number().int().min(0).optional(),
     })).max(20).optional(),
     handEdits: z.array(z.string().max(300)).max(25).optional(),
+    pixelLimit: z.object({
+      path: z.string().max(500),
+      frames: z.array(z.number().int().min(0)).max(256).nullable(),
+      layer: z.object({ id: z.string().max(40), name: z.string().max(80) }).nullable(),
+      area: z.object({ x: z.number().int(), y: z.number().int(), w: z.number().int().positive(), h: z.number().int().positive() }).nullable(),
+    }).nullable().optional(),
   }).nullable(),
 })
 /** How long after a reply another conversation waits for the editor to save and the restore point after it. */

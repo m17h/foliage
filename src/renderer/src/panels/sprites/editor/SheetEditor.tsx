@@ -598,6 +598,7 @@ export function SheetEditor({
       <span aria-hidden className="mx-0.5 h-4 w-px bg-line" />
       {!isNew && selectedOthers.length ? (
         <Tooltip content={`Show this sheet on ${selectedOthers.length === 1 ? selectedOthers[0]!.name : `the ${selectedOthers.length} selected objects`}`}>
+          {/* oxlint-disable-next-line react/rules-of-hooks -- not a React hook: a plain function whose name starts with "use" */}
           <Button size="sm" variant="ghost" icon={ImageIcon} onClick={() => useOnSelected(selectedOthers.map((e) => e.id))}>
             Use on selected
           </Button>
@@ -773,6 +774,7 @@ export function SheetEditor({
           banner={{
             tone: 'success',
             text: `Saved ${basename(sheetPath)}. ${candidates.length === 1 ? `“${candidates[0]!.name}” still shows` : `${candidates.length} objects still show`} the plain image ${basename(imagePath)}.`,
+            // oxlint-disable-next-line react/rules-of-hooks -- not a React hook: a plain function whose name starts with "use"
             actions: [{ label: candidates.length === 1 ? `Use this sheet on “${candidates[0]!.name}”` : `Use this sheet on all ${candidates.length}`, run: () => useOnSelected(candidates.map((e) => e.id)), primary: true }],
           }}
           onDismiss={() => setSavedNewSheet(false)}

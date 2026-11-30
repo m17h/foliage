@@ -25,7 +25,8 @@ import { DECODER_NAMES, decoderFile } from '../game/decoders'
 import { isInside } from '../game/resolve'
 import { buildExportBundle } from './bundle'
 import { collectProjectFiles, readCorpus } from './collect'
-import { bundleId, exportIndexHtml, exportReadme, patchInfoPlist, servedFileList, shellConfig, shellPackageJson } from './manifest'
+import { ensureGameId } from './game-id'
+import { bundleId, exportIndexHtml, exportReadme, gameSavesProgress, patchInfoPlist, servedFileList, shellConfig, shellPackageJson } from './manifest'
 import { findPackRefs, needsModelDecoders, planExport, skippedNote } from './plan'
 import { gameExecutableName, keepRuntimeFile, type RuntimeSource } from './runtime-files'
 import { compileShell } from './shell-source'
@@ -140,7 +141,9 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
     if (unsaved) throw new ExportError(unsaved)
 
     report('building', 'Building the game’s code…', 0.05)
-    const bundle = await buildExportBundle({ projectRoot: project.path, projectName: project.name, mainScene: project.manifest.mainScene, engine: deps.engine })
+    // The game's own id (made once, kept in the project): its players' saves survive the next export.
+    const gameId = await ensureGameId(project.path)
+    const bundle = await buildExportBundle({ projectRoot: project.path, projectName: project.name, mainScene: project.manifest.mainScene, engine: deps.engine, gameId: gameId.id })
     if (!bundle.ok || bundle.js === null) {
       const first = bundle.errors[0]
       const more = bundle.errors.length > 1 ? ` (and ${bundle.errors.length - 1} more)` : ''
@@ -244,7 +247,7 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
     await writeFile(join(appDir, 'package.json'), shellPackageJson(name))
     await writeFile(join(appDir, 'game.json'), `${JSON.stringify(shellConfig(name, icon), null, 2)}\n`)
     await writeFile(join(appDir, 'files.json'), servedFileList(served))
-    const readme = exportReadme(name, platform, { web: options.web === true })
+    const readme = exportReadme(name, platform, { web: options.web === true, saves: gameSavesProgress(corpus) })
     if (platform === 'darwin') {
       const plistPath = join(appRoot, 'Contents', 'Info.plist')
       await writeFile(plistPath, patchInfoPlist(await readFile(plistPath, 'utf8'), { name, bundleId: bundleId(name), iconFile: 'icon.icns' }))

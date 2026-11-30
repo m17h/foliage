@@ -24,6 +24,7 @@ import { appendConsole, buildEntries, formatBuildMessage, removeConsole, sameEnt
 import { createGameFrame, focusPlayFrame, gameUrl, mountInspectFrame, setPlayFrame } from './frames'
 import { envelope, isConsoleMessage, parseGameEnvelope, peekGameMessage, RateLimiter, type ParsedGameMessage } from './protocol'
 import { editorSplats } from '@/splats/actions'
+import { clearPlaySave, MAX_PLAY_SAVE, readPlaySave, setSavedProgressProject, writePlaySave } from './saved-progress'
 
 const START_TIMEOUT_MS = 20_000
 const INSPECT_TIMEOUT_MS = 15_000
@@ -360,6 +361,9 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'ready':
       sendControlsOnReady(current)
       break
+    case 'save':
+      if (projectPath && (message.data === null || message.data.length <= MAX_PLAY_SAVE)) writePlaySave(projectPath, message.data)
+      break
     case 'started': {
       const first = !current.started
       current.started = true
@@ -418,8 +422,33 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
   }
 }
 
+/**
+ * Frames that just stopped: a game saves where the player is as it closes (Stop), and that
+ * message arrives after the frame is gone. Only saves are taken from them, for a moment.
+ */
+const retired: { source: MessageEventSource; project: string; until: number }[] = []
+
+function onRetiredMessage(event: MessageEvent): boolean {
+  const t = now()
+  for (let i = retired.length - 1; i >= 0; i--) if (retired[i]!.until < t) retired.splice(i, 1)
+  const frame = retired.find((r) => r.source === event.source)
+  if (!frame) return false
+  const peek = peekGameMessage(event.data)
+  if (peek?.type !== 'save') return true
+  const message = parseGameEnvelope(event.data)
+  if (message?.type === 'save' && (message.data === null || message.data.length <= MAX_PLAY_SAVE)) writePlaySave(frame.project, message.data)
+  return true
+}
+
+/** Forgets the open project's saved progress from Play (Play menu › Clear saved progress); a running game forgets it too. */
+export function clearSavedProgress(): void {
+  clearPlaySave()
+  if (session) post(session, { type: 'set-save', data: null })
+}
+
 function onWindowMessage(event: MessageEvent): void {
   if (event.origin !== GAME_ORIGIN || !event.source) return
+  if (retired.length && onRetiredMessage(event)) return
   const current = session
   if (current && event.source === current.frame.contentWindow) handlePlayMessage(current, event.data)
   else if (inspect && event.source === inspect.frame.contentWindow) handleInspectMessage(inspect, event.data)
@@ -432,7 +461,13 @@ function teardown(target: PlaySession): void {
   settle(target, { ok: false, error: 'Play was stopped.' })
   // A game that stopped talking (and was not paused) is stuck; its process must not be reused.
   const hung = playStore.getState().status !== 'paused' && now() - target.lastMessageAt > HUNG_AFTER_MS
-  setPlayFrame(null)
+  const source = target.frame.contentWindow
+  if (source && projectPath && !hung) {
+    retired.push({ source, project: projectPath, until: now() + 3000 })
+    // Stopping is the game's "quit": it saves where the player is (when it saves) before it goes.
+    if (target.started) post(target, { type: 'closing' })
+  }
+  setPlayFrame(null, { lingerMs: hung || !target.started ? 0 : 400 })
   if (hung) endHungFrame(target.frame)
   for (const [id, waiting] of snapshots) {
     if (waiting.session !== target) continue
@@ -684,6 +719,8 @@ function sendControlsOnReady(target: PlaySession): void {
   if (sliders.connected && !sliders.loading) post(target, { type: 'set-sliders', sliders: sliders.doc })
   // The editor's mute (the speaker in the status bar).
   post(target, { type: 'set-audio', muted: useSoundSettings.getState().muted })
+  // The project's saved progress from earlier Play (the game waits for it before it starts).
+  post(target, { type: 'set-save', data: projectPath ? readPlaySave(projectPath) : null })
   // Splats the editor already decoded: Play shows them at once (runtime/render/splats/provided.ts).
   for (const { key, data } of editorSplats()?.system.readyClouds() ?? []) post(target, { type: 'splat-data', key, data })
 }
@@ -729,6 +766,7 @@ function onProjectChanged(path: string | null): void {
   generation++
   pending = []
   projectPath = path
+  setSavedProgressProject(path)
   lastAppliedBuild = null
   latestOk = null
   inspectedHash = undefined

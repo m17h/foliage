@@ -15,7 +15,7 @@
  *   draft      text to put in the composer
  *   menu       'mode' | 'model' | 'threads' to open that menu
  */
-;(async () => {
+void (async () => {
   const opts = Object.assign({ scenario: 'full', select: 1 }, window.__mock || {})
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   const foliage = window.__foliage

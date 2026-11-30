@@ -38,13 +38,14 @@ export function ObjectMenuItems({ where }: { where: 'objects' | 'viewport' }) {
   const selection = useSceneStore((s) => s.selection)
   const doc = useSceneStore((s) => s.doc)
   const docs = useObjectLibrary((s) => s.docs)
+  // Every hook before the early return: React needs the same hooks on every render.
+  const kitShown = useStarterKitShown()
   const primary = selection[selection.length - 1]
   if (!primary || !doc) return null
   const info = copyInfo(doc, primary)
   const locked = isLocked(primary)
   const enabled = doc.entities.find((e) => e.id === primary)?.enabled !== false
   const objects = Object.entries(docs).sort((a, b) => a[1].name.localeCompare(b[1].name))
-  const kitShown = useStarterKitShown()
   return (
     <>
       <ContextMenuSeparator />

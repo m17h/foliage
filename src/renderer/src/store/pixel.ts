@@ -39,7 +39,9 @@ import { freeExportSettings } from '@shared/pixel/export-names'
 import { applyPixelOps, setCels as setDocCels, type CelChange, type OpTarget, type OpsResult, type PixelOp } from '@shared/pixel/ops'
 import type { PaintRunRequest, PaintRunResult } from '@shared/pixel/rpc'
 import type { EditOrigin } from '@shared/agent'
-import { currentAiOrigin } from './ai-edits'
+import { currentAiOrigin, isAiEdit } from './ai-edits'
+import { checkAiPixelWrite, stampAiLocks } from '@shared/pixel/protect'
+import { noteRefusal, replyRunning, scopeForAiWrite } from './pixel-scope'
 import { noteDocumentSave } from './document-saves'
 
 export const MAX_PIXEL_HISTORY = 100
@@ -402,6 +404,17 @@ export function connectPixel(io: PixelIo): PixelConnection {
     }
     const before = current.doc
     const label = io.externalLabel?.() ?? 'Changes from the file'
+    // A file written while Claude works (its Write tool, a script) is held to the same limits as its pixel tools:
+    // when it touches what is protected, the editor's version stays and is written back.
+    if (replyRunning()) {
+      const refused = checkAiPixelWrite(path, before, next, scopeForAiWrite(null))
+      if (refused) {
+        noteRefusal(path, refused, true)
+        patchFile(path, { dirty: true, warnings: parsed.warnings })
+        save(path)
+        return
+      }
+    }
     patchFile(path, {
       doc: next,
       warnings: parsed.warnings,
@@ -429,6 +442,7 @@ export function connectPixel(io: PixelIo): PixelConnection {
   void rescan()
 
   const flush = async () => {
+    // oxlint-disable-next-line typescript/no-misused-promises -- checks whether a write is pending, not its result
     const pending = [...sync.entries()].filter(([, s]) => s.timer || s.writing).map(([path]) => writeNow(path))
     await Promise.all(pending)
   }
@@ -524,10 +538,26 @@ export async function createPixelDocFile(path: string, doc: PixelDoc, options: {
   return p
 }
 
+/**
+ * Claude's changes respect the reply's limits, the user's approvals and the user's locks
+ * (`@shared/pixel/protect`): returns the change to commit (Claude's own locks marked as its own),
+ * or throws the refusal Claude reads (nothing changes).
+ */
+function guardAiChange(path: string, before: PixelDoc, next: PixelDoc): PixelDoc {
+  const stamped = stampAiLocks(before, next)
+  const refused = checkAiPixelWrite(path, before, stamped, scopeForAiWrite(currentAiOrigin()))
+  if (refused) {
+    noteRefusal(path, refused, false)
+    throw new Error(refused)
+  }
+  return stamped
+}
+
 function commitDoc(path: string, next: PixelDoc, label: string, source: 'user' | 'ai', change: { cels: CelChange[]; structure: boolean }): void {
   const c = requireConn()
   const f = state().files[path]!
   if (next === f.doc) return
+  if (source === 'ai') next = guardAiChange(path, f.doc!, next)
   const gesture = gestures.get(path)
   // Part of the open gesture: history waits for its end.
   const inGesture = !!gesture && gesture.source === source && gesture.committing
@@ -647,6 +677,8 @@ function travel(path: string, direction: 'undo' | 'redo', steps = 1): number {
     const from = direction === 'undo' ? f.past : f.future
     const entry = from[from.length - 1]
     if (!entry) break
+    // Claude's undo and redo (pixel_draw history) go through the same limits as its edits.
+    if (isAiEdit()) guardAiChange(p, f.doc, entry.doc)
     const opposite: PixelHistoryEntry = { label: entry.label, source: entry.source, doc: f.doc, origin: entry.origin }
     patchFile(p, direction === 'undo'
       ? { doc: entry.doc, past: f.past.slice(0, -1), future: [...f.future, opposite], dirty: true, version: f.version + 1 }

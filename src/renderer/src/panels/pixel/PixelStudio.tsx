@@ -26,6 +26,7 @@ import {
   Pipette,
   Redo2,
   Scissors,
+  ShieldCheck,
   Sparkles,
   SquareDashed,
   TriangleAlert,
@@ -55,10 +56,12 @@ import {
 import { cn } from '@/lib/cn'
 import { projectFileUrl } from '@/lib/project-files'
 import { handOff as draftAgentRequest } from './handoff'
+import { takePendingFindings } from './pending-findings'
 import { shellStore } from '@/shell/shell-store'
 import { PlaceInSceneButton } from '@/shell/PlaceInScene'
 import { resolveDocRelative } from '@shared/pixel/compose'
 import { flushPixelSaves, openPixelDoc, pixelView, setPixelView, usePixelStore } from '@/store/pixel'
+import { usePixelScopes } from '@/store/pixel-scope'
 import { useAgentStore } from '@/store/agent'
 import { activeFrame, activeLayerId, userUndo, userRedo } from './actions'
 import { NOTE_MS, useAiActivity, watchExternalChanges } from './ai-activity'
@@ -85,7 +88,7 @@ import { PixelCanvas, type PixelCanvasHandle } from './PixelCanvas'
 import { PreviewPanel } from './PreviewPanel'
 import { dropReferences, ReferencePanel } from './ReferencePanel'
 import { activeReference, addReferenceImage, saveImageToProject, useReferenceImage } from './references'
-import { askAboutText, describeTarget, quickRequestText, type QuickRequest } from './requests'
+import { askAboutText, describeTarget, quickRequestText, requestScope, type QuickRequest } from './requests'
 import { ScriptsPanel } from './ScriptsPanel'
 import { StudioContext, type StudioContextValue } from './studio-context'
 import { useStudio, type StudioReturn, type ToolId } from './studio-store'
@@ -154,6 +157,12 @@ export function PixelStudio({ path, returnTo }: { path: string; returnTo?: Studi
     noticeTimer.current = setTimeout(() => setNotice(null), 3500)
   }, [])
   const setFindings = useCallback((points: [number, number][]) => setFindingsState(points), [])
+  // Pixels a flow left to check on this document (e.g. the doubtful pixels of a recovered sprite).
+  useEffect(() => {
+    if (!loaded) return
+    const points = takePendingFindings(path)
+    if (points) setFindingsState(points)
+  }, [path, loaded])
 
   const context: StudioContextValue = { path, canvas, notify, setFindings, usage, setUsage, reference }
 
@@ -360,7 +369,7 @@ export function PixelStudio({ path, returnTo }: { path: string; returnTo?: Studi
                     <ContextMenuContent className="min-w-60">
                       <ContextMenuItem icon={WandSparkles} onSelect={() => {
                         const t = currentTarget(path)
-                        if (t) draftAgentRequest(askAboutText(t))
+                        if (t) draftAgentRequest(askAboutText(t), requestScope(t))
                       }}>
                         {pixelView(path).selection ? 'Ask AI about the selected area…' : 'Ask AI about this picture…'}
                       </ContextMenuItem>
@@ -393,6 +402,7 @@ export function PixelStudio({ path, returnTo }: { path: string; returnTo?: Studi
                   {refView === 'beside' && reference ? <ReferenceBeside src={reference} /> : null}
                   <CanvasStatus path={path} hover={hover} />
                   <AiNote path={path} />
+                  <LeftAloneNote path={path} />
                   {notice ? (
                     <div role="status" className="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-md border border-line-strong bg-overlay px-3 py-1.5 text-xs text-fg shadow-popover">
                       {notice}
@@ -455,7 +465,7 @@ function Header({ path, returnTo, onClose }: { path: string; returnTo?: StudioRe
     const target = currentTarget(path)
     if (!target) return
     const doc = usePixelStore.getState().files[path]?.doc
-    draftAgentRequest(kind === 'about' ? askAboutText(target) : quickRequestText(kind, target, { reference: doc?.references[doc.references.length - 1]?.image ?? null }))
+    draftAgentRequest(kind === 'about' ? askAboutText(target) : quickRequestText(kind, target, { reference: doc?.references[doc.references.length - 1]?.image ?? null }), requestScope(target))
   }
   const view = usePixelView(path)
   const ui = useDocUi(path)
@@ -543,6 +553,33 @@ function AiWorking() {
       <Spinner size={10} label="The AI is working" />
       <span className="hidden @min-[1000px]:inline">AI is working</span>
     </span>
+  )
+}
+
+/**
+ * "Kept as you asked: frame 0 is outside the request" when Claude tried to change something protected
+ * (the request's limit, an approval, a lock) and it was left alone; quiet, for a few seconds.
+ */
+function LeftAloneNote({ path }: { path: string }) {
+  const refused = usePixelScopes((s) => s.refused)
+  const [now, setNow] = useState(() => Date.now())
+  const recent = refused.filter((r) => r.path === path && now - r.at < NOTE_MS)
+  const last = refused.filter((r) => r.path === path).at(-1)
+  useEffect(() => {
+    if (!last) return
+    setNow(Date.now())
+    const t = setTimeout(() => setNow(Date.now()), NOTE_MS + 50)
+    return () => clearTimeout(t)
+  }, [last])
+  if (!recent.length) return null
+  const text = recent[recent.length - 1]!.text.split(';')[0]!.replace(/\.$/, '')
+  return (
+    <div role="status" data-testid="pixel-left-alone" className="absolute bottom-12 left-3 z-10 flex max-w-[28rem] items-center gap-2 rounded-md border border-line bg-overlay py-1.5 pr-2.5 pl-2.5 text-xs shadow-popover">
+      <ShieldCheck size={13} strokeWidth={1.75} aria-hidden className="shrink-0 text-success" />
+      <span className="min-w-0 text-fg-muted">
+        <span className="text-fg">Kept as you asked:</span> {text}{recent.length > 1 ? <span className="text-fg-subtle"> (and {recent.length - 1} more)</span> : null}
+      </span>
+    </div>
   )
 }
 

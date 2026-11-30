@@ -30,6 +30,7 @@ import {
 import { bridge } from '@/lib/bridge'
 import { sceneStore, waitForGestureEnd } from '@/store/scene'
 import { runAsAi } from '@/store/ai-edits'
+import { takeClaudeNotes } from '@/store/pixel-scope'
 import { projectStore } from '@/store/project'
 import { getViewportHandle } from '@/viewport/handle'
 import { gameCanvasCapture, gameState, gameViewRect, listBehaviors, playGame, sendGameInput, stopGame } from '@/play/agent'
@@ -477,7 +478,13 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
     stillValid(request, at)
     // Changes are stamped with the reply and action that made them ("Undo Claude's changes" restores exactly those).
     const origin = op ? { reply: op.turn, action: op.id } : null
-    const result = play ? await handler(params) : await runAsAi(() => handler(params), () => stillValid(request, at), origin)
+    let result = play ? await handler(params) : await runAsAi(() => handler(params), () => stillValid(request, at), origin)
+    // Pixel files Claude changed on disk that touched protected art were put back (store/pixel.ts): it hears so here.
+    if (method.startsWith('pixel.')) {
+      const notes = takeClaudeNotes()
+      const text = (result as { text?: unknown } | null)?.text
+      if (notes.length && typeof text === 'string') result = { ...(result as object), text: [...notes, text].join('\n') } as typeof result
+    }
     outcome = { ok: true, result }
   } catch (err) {
     outcome = { ok: false, error: err instanceof Error ? err.message : String(err) }

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, needsCollision, findPlayer, fire, gameplayUI, inventoryOf, variantArt, type Entity } from 'engine'
+import { defineBehavior, needsCollision, findPlayer, fire, gameplayUI, inventoryOf, remember, remembered, variantArt, type Entity } from 'engine'
 
 /**
  * A door, gate or wall that blocks the way until it opens: by hand (the
@@ -67,9 +67,15 @@ export default defineBehavior({
       else height = entity.scale.y
     }
 
+    /** Doors that stay as they are put (not "near", not closing by themselves) are remembered in saved progress. */
+    const lasting = () => params.opensWith !== 'near' && params.closesAfter <= 0
+    const note = () => {
+      if (lasting()) remember(game, entity, { open: opened, locked })
+    }
     const setOpen = (open: boolean, by?: Entity | null) => {
       if (open === opened) return
       opened = open
+      note()
       if (entity.collider) entity.collider.trigger = open
       if (params.sound) game.sound.play(params.sound, { at: entity })
       if (how() === 'art' && sprite && openImage) sprite.image = open ? openImage : closedImage
@@ -88,6 +94,7 @@ export default defineBehavior({
         if (params.opensWith === 'key' && params.key && inventoryOf(game).has(params.key)) {
           if (params.usesKey) inventoryOf(game).take(params.key)
           locked = false
+          note()
         } else {
           if (params.lockedMessage) gameplayUI(game).message(params.lockedMessage, 1.6)
           game.sound.play('builtin:thud', { at: entity, volume: 0.6 })
@@ -121,6 +128,7 @@ export default defineBehavior({
       },
       unlock() {
         locked = false
+        note()
       },
       /** The player uses it ("interact"). */
       interact(by: Entity) {
@@ -142,11 +150,37 @@ export default defineBehavior({
 
       start() {
         measure()
-        if (params.startsOpen) {
+        // As saved progress left it (opened, or unlocked with a key that was used up), else as set.
+        const was = lasting() ? (remembered(game, entity) as { open?: boolean; locked?: boolean } | undefined) : undefined
+        const open = was && typeof was.open === 'boolean' ? was.open : params.startsOpen
+        if (was && typeof was.locked === 'boolean' && !was.locked) locked = false
+        if (open) {
           opened = true
           locked = false
           t = 1
           if (entity.collider) entity.collider.trigger = true
+          if (was && how() === 'art' && sprite && openImage) sprite.image = openImage
+          else if (was) {
+            const e = 1
+            const way = how()
+            if (way === 'slide') {
+              if (flat) entity.position.x = base.x + e * (entity.sprite?.width ?? 1) * entity.scale.x
+              else entity.position.y = base.y - e * height * 0.98
+            } else if (way === 'swing' && !flat) entity.rotation.y = baseRot + THREE.MathUtils.degToRad(100)
+            else if (way === 'fade') {
+              if (entity.sprite) entity.sprite.opacity = 0
+              else if (entity.mesh) {
+                entity.mesh.material.transparent = true
+                entity.mesh.material.opacity = 0
+              }
+            } else if (way === 'art' && sprite) {
+              const clip = artOpen()
+              if (clip) {
+                sprite.play(clip, { restart: true, loop: false })
+                sprite.time = 1e6
+              }
+            }
+          }
         }
       },
 

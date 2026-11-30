@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { gameNameProblem } from '@shared/export'
 import { GAME_PAGE_CSP } from '../game/protocol'
 import { readZip } from '../motion/zip'
-import { bundleId, dataFolderName, exportIndexHtml, exportReadme, packageSlug, patchInfoPlist, servedFileList, shellConfig, shellPackageJson } from './manifest'
+import { bundleId, dataFolderName, exportIndexHtml, exportReadme, gameSavesProgress, packageSlug, patchInfoPlist, servedFileList, shellConfig, shellPackageJson } from './manifest'
 import { defaultExportFolder, defaultGameName, describeBuildMessage, plainError } from './run'
 import { electronExecutableName, findRuntimeSource, gameExecutableName, keepRuntimeFile } from './runtime-files'
 import { allowedUrl, CSP, mimeType, parseRange, routeRequest } from './shell/main'
@@ -59,8 +59,22 @@ describe('the game page and the shell settings', () => {
     expect(exportReadme('Ring Runner', 'win32')).toContain('double-click "Ring Runner.exe"')
     expect(exportReadme('Ring Runner', 'darwin')).toContain('Open Anyway')
     expect(exportReadme('Ring Runner', 'win32', { web: true })).toContain('web host')
-    // The runtime has no save system: the README must not promise saved progress (B20).
+    // A game that doesn't save must not promise saved progress (B20).
     for (const platform of ['win32', 'darwin', 'linux'] as const) expect(exportReadme('Ring Runner', platform)).not.toMatch(/saved progress|user folder/i)
+  })
+
+  it('says where saved progress is kept only when the game saves it', () => {
+    expect(exportReadme('Ring Runner', 'win32', { saves: true })).toContain('%APPDATA%\\Ring Runner')
+    expect(exportReadme('Ring Runner', 'darwin', { saves: true })).toContain('~/Library/Application Support/Ring Runner')
+    expect(exportReadme('Ring Runner', 'win32', { saves: true, web: true })).toMatch(/browser keeps the saved progress/)
+    expect(exportReadme('Ring Runner', 'win32', { web: true })).not.toMatch(/saved progress/i)
+    // Read from the project: GameRules saving (on, or Automatic with a title screen), or code that saves.
+    expect(gameSavesProgress('{"behaviors":{"GameRules":{"title":true}}}')).toBe(true)
+    expect(gameSavesProgress('{"behaviors":{"GameRules":{"save":"on"}}}')).toBe(true)
+    expect(gameSavesProgress('{"behaviors":{"GameRules":{"title":true,"save":"off"}}}')).toBe(false)
+    expect(gameSavesProgress('{"behaviors":{"GameRules":{"goal":"exit"}}}')).toBe(false)
+    expect(gameSavesProgress('game.save.write()')).toBe(true)
+    expect(gameSavesProgress('const saveButton = 1')).toBe(false)
   })
 })
 

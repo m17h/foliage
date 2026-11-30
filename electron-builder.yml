@@ -1,0 +1,125 @@
+# Foliage installers, made with electron-builder (MIT).
+#
+#   npm run dist        Windows installer: release/<version>/Foliage-Setup-<version>.exe
+#   npm run dist:mac    macOS disk image for this Mac's chip (run on a Mac)
+#   npm run dist:dir    the unpacked app only, for a quick look (release/<version>/win-unpacked)
+#
+# Always build through those scripts (scripts/dist.mjs): it compiles a normal
+# build first. What the installed app needs besides the compiled code (checked after
+# packing by scripts/dist-check.mjs, which fails the build if anything is missing):
+#   - resources/engine/      the engine's TypeScript sources and its own copies of
+#                            three, Rapier, zod and fzstd: game code is built from
+#                            these on the user's machine (src/main/game/engine-paths.ts).
+#                            Outside app.asar because esbuild reads them directly.
+#   - resources/motion-packs the bundled CC0 animation packs (src/main/motion).
+#   - esbuild's native program, unpacked from app.asar so it can run
+#     (src/main/packaged.ts points esbuild at it).
+# Templates, demos, the game shell and Blender scripts are compiled into out/main.
+#
+# Left out on purpose: the Claude Code program the Agent SDK can carry. Foliage
+# always drives the user's own installed Claude Code.
+#
+# Exported games reuse the installed app's own Electron files (the fallback in
+# src/main/export/runtime-files.ts), so no second copy of Electron ships. That
+# only works while the app has no Electron fuses set (OnlyLoadAppFromAsar would
+# stop exported games from loading). If fuses are ever turned on, ship a
+# pristine Electron copy as extraResources `game-runtime/` instead.
+
+appId: com.foliage.editor # also in src/main/packaged.ts; changing it later breaks pinned shortcuts
+productName: Foliage
+copyright: Copyright © 2026 Foliage
+
+directories:
+  output: release/${version}
+  buildResources: resources/installer
+
+files:
+  # scripts/dist.mjs compiles the app into release/app-build (so a running
+  # `npm run dev`, which uses out/, is never disturbed); it lands as out/ in the archive.
+  - from: release/app-build
+    to: out
+    filter: ["**/*", "!**/*.map"]
+  - package.json
+  # Never bundle Claude Code itself (see above).
+  - "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
+  - "!**/*.d.ts"
+  - "!**/*.map"
+  - "!**/{README,readme,CHANGELOG,changelog}*.md"
+
+asarUnpack:
+  - node_modules/@esbuild/**
+
+extraResources:
+  - from: src/runtime
+    to: engine/runtime
+    filter: ["**/*", "!**/*.test.ts"]
+  - from: src/shared
+    to: engine/shared
+    filter: ["**/*", "!**/*.test.ts"]
+  - from: node_modules/three
+    to: engine/node_modules/three
+    filter: ["package.json", "LICENSE", "build/**", "examples/jsm/**"]
+  - from: node_modules/@dimforge/rapier3d-compat
+    to: engine/node_modules/@dimforge/rapier3d-compat
+  - from: node_modules/zod
+    to: engine/node_modules/zod
+    filter: ["**/*", "!**/*.d.ts", "!**/*.d.cts", "!**/*.map", "!src/**"]
+  - from: node_modules/fzstd
+    to: engine/node_modules/fzstd
+  - from: resources/motion-packs
+    to: motion-packs
+
+# No native Node modules to rebuild (esbuild ships ready-made programs).
+npmRebuild: false
+# The editor's text is English; other Chromium languages only add size.
+electronLanguages: [en-US]
+afterPack: scripts/dist-check.mjs
+publish: null
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: resources/icons/icon.ico
+  executableName: Foliage
+  # Windows code signing (not set up yet; see docs/INSTALL.md): add
+  # `signtoolOptions` or `azureSignOptions` here once there is a certificate.
+
+nsis:
+  # A short guided installer: choose a folder, install, then "Run Foliage" and
+  # "Add a desktop shortcut" on the last page (resources/installer/installer.nsh).
+  oneClick: false
+  # Installs for the current user only (AppData\Local\Programs\Foliage): no
+  # admin rights, no UAC prompt. installer.nsh skips the "for whom" page.
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createStartMenuShortcut: true
+  createDesktopShortcut: false # offered as a checkbox instead
+  shortcutName: Foliage
+  uninstallDisplayName: Foliage
+  menuCategory: false
+  installerIcon: resources/icons/icon.ico
+  uninstallerIcon: resources/icons/icon.ico
+  installerSidebar: sidebar.bmp
+  uninstallerSidebar: sidebar.bmp
+  include: resources/installer/installer.nsh
+  # Settings stay on uninstall (so a reinstall keeps them); projects and
+  # exported games in Documents are never touched by the installer at all.
+  deleteAppDataOnUninstall: false
+  artifactName: Foliage-Setup-${version}.${ext}
+
+mac:
+  target: dmg
+  category: public.app-category.developer-tools
+  icon: resources/icons/icon-macos-1024.png
+  # Without a Developer ID certificate electron-builder signs ad hoc, which
+  # runs locally but Gatekeeper blocks on other Macs until notarized.
+  # To ship: set CSC_LINK / CSC_KEY_PASSWORD (Developer ID Application
+  # certificate) and APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID,
+  # then set `notarize: true`. See docs/INSTALL.md.
+  hardenedRuntime: true
+  notarize: false
+
+dmg:
+  artifactName: Foliage-${version}-${arch}.${ext}

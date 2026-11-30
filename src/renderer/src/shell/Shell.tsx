@@ -16,6 +16,7 @@ import { CommandPalette } from './CommandPalette'
 import { NewCharacterDialog } from '@/panels/character/NewCharacterDialog'
 import { NewPixelArtDialog } from '@/panels/pixel/NewPixelArtDialog'
 import { SheetCutDialog } from '@/panels/pixel/SheetCutDialog'
+import { PixelArtDialog } from '@/panels/pixel/PixelArtDialog'
 import { ExportDialog } from '@/export/ExportDialog'
 import { MotionBrowser } from '@/panels/motion/MotionBrowser'
 import { PixelFlow } from '@/learn/flows/PixelFlow'
@@ -89,6 +90,7 @@ export function Shell() {
       <NewCharacterDialog />
       <NewPixelArtDialog />
       <SheetCutDialog />
+      <PixelArtDialog />
       <SettingsDialog />
       {editor ? <MotionBrowser /> : null}
       {editor ? <ExportDialog /> : null}

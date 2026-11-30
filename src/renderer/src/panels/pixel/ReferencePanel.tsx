@@ -20,8 +20,9 @@ import { droppedPaths, importPaths, isFileManagerDrag } from '../assets/import'
 import { ImagePicker } from '../sprites/ImagePicker'
 import { activeFrame, userApply } from './actions'
 import { currentTarget, useDocField } from './hooks'
-import { quickRequestText } from './requests'
+import { quickRequestText, requestScope } from './requests'
 import { addReferenceImage } from './references'
+import { ReferencePixelArt, useReferencePixelArtNotice } from './ReferencePixelArt'
 import { useStudioContext } from './studio-context'
 import { useStudio } from './studio-store'
 
@@ -45,6 +46,7 @@ export function ReferencePanel({ path }: { path: string }) {
   const view = useStudio((s) => s.view)
   const patchView = useStudio((s) => s.patchView)
   const { setFindings } = useStudioContext()
+  useReferencePixelArtNotice(path)
   const frame = usePixelStore((s) => s.views[path]?.frame ?? 0)
   const [picking, setPicking] = useState(false)
   const [dropping, setDropping] = useState(false)
@@ -129,6 +131,7 @@ export function ReferencePanel({ path }: { path: string }) {
       </div>
       {references.length ? (
         <>
+          <ReferencePixelArt path={path} />
           <SegmentedControl
             size="sm"
             fullWidth
@@ -160,7 +163,7 @@ export function ReferencePanel({ path }: { path: string }) {
                 icon={WandSparkles}
                 onClick={() => {
                   const target = currentTarget(path)
-                  if (target) draftAgentRequest(quickRequestText('redraw-reference', target, { reference: references[references.length - 1]?.image ?? null }))
+                  if (target) draftAgentRequest(quickRequestText('redraw-reference', target, { reference: references[references.length - 1]?.image ?? null }), requestScope(target))
                 }}
               >
                 Redraw from it

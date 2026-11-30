@@ -14,7 +14,7 @@ import { noteSplatFrame } from './splats/lighting'
 import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector2, Vector3, type Mesh, type MeshStandardMaterial } from 'three'
 import type { ErrorOrigin, HostMessage } from '@shared/play'
 import { parseScene, type CameraComponent, type Components, type Environment, type SceneDoc, type SceneMode } from '@shared/scene'
-import type { Behavior, Entity, EntitySpec, Game, GameSetup, SpawnOptions } from './api'
+import type { Behavior, Entity, EntitySpec, Game, GameSetup, SaveData, SceneLoadOptions, SpawnOptions } from './api'
 import type { Registry } from './behaviors'
 import { GameClock } from './clock'
 import { runFrame } from './frame'
@@ -48,6 +48,9 @@ import { isObjectPath } from '@shared/objects/format'
 import { SoundSystem } from './sound/system'
 import type { Music, Sounds } from './sound/api'
 import { inventoryOf, sceneEntered } from './gameplay/kit'
+import { attachSaves, createSaveApi, DEFAULT_FADE, enterScene, saveOnQuit, sceneBuilt, type FadeSpec } from './gameplay/progress'
+import { focusLost } from './gameplay/pause'
+import { localBackend, saveKey, SaveStore, type SaveBackend } from './save'
 import type { Inventory } from './gameplay/types'
 import { frameProfile, toBreakdown, type FrameSummary } from './perf/profile'
 import { SplatSystem } from './render/splats/system'
@@ -94,6 +97,19 @@ function decoderBaseUrl(): string | null {
   }
 }
 
+/** A `loadScene` fade option as seconds and color, or null (no fade). */
+export function fadeOf(option: SceneLoadOptions['fade'] | null): FadeSpec | null {
+  if (option === undefined || option === false || option === null) return null
+  if (option === true) return { ...DEFAULT_FADE }
+  if (typeof option === 'number') return Number.isFinite(option) && option > 0 ? { seconds: Math.min(10, option), color: DEFAULT_FADE.color } : null
+  if (typeof option === 'object') {
+    const seconds = typeof option.seconds === 'number' && Number.isFinite(option.seconds) ? Math.min(10, Math.max(0, option.seconds)) : DEFAULT_FADE.seconds
+    const color = typeof option.color === 'string' && option.color.trim() ? option.color.trim() : DEFAULT_FADE.color
+    return seconds > 0 ? { seconds, color } : null
+  }
+  return null
+}
+
 export interface GameRuntimeOptions {
   projectName: string
   registry: Registry
@@ -101,6 +117,14 @@ export interface GameRuntimeOptions {
   container: HTMLElement
   /** Prints to the real console without forwarding (errors are already sent as `error` messages). */
   printError: (...args: unknown[]) => void
+  /** The project's main scene (where an exported game starts). */
+  mainScene?: string
+  /** Play in the editor: the editor keeps the save (`saves`), and losing focus doesn't pause. */
+  editor?: boolean
+  /** Where the save lives (default: the page's storage, one key per game). */
+  saves?: SaveBackend
+  /** Exported games: the game's own id (the key of its save in the page's storage). */
+  gameId?: string
 }
 
 export class GameRuntime implements Game {
@@ -124,6 +148,13 @@ export class GameRuntime implements Game {
   private environment: Environment | null = null
   /** The scene as its file has it (copies expanded): the placement lint measures from it. */
   private sceneDoc: SceneDoc | null = null
+  /** Saved progress (`game.save`; runtime/save.ts). */
+  readonly saves: SaveStore
+  private saveApi: SaveData | null = null
+  /** Covers the view while scenes change (a fade): above everything the game draws. */
+  private cover: HTMLDivElement | null = null
+  /** The pointer was locked when the game paused itself: it locks again on resume. */
+  private lockedBeforePause = false
   /** Collider outlines over every frame, while the editor asks for them (a "colliders" picture). */
   private outlines: { overlay: OutlineOverlay; tiles: boolean } | null = null
   scenePath = ''
@@ -164,6 +195,8 @@ export class GameRuntime implements Game {
   private activeComponent: CameraComponent | undefined
   private activeEntity: EntityImpl | null = null
   private rafId = 0
+  /** Set by `freeze` (Stop in the editor): the loop never runs again. */
+  private frozen = false
   private timerId: ReturnType<typeof setTimeout> | undefined
   /** Frames come from the fallback timer (animation frames stopped). */
   private timerFrames = false
@@ -335,15 +368,62 @@ export class GameRuntime implements Game {
       layers: () => this.view.look?.flat2d?.layers ?? null,
     })
 
+    // By the game's id; a save an export from before game ids kept (by the project's name) is still found.
+    const local = () => localBackend(saveKey(options.projectName, options.gameId), undefined, saveKey(options.projectName))
+    this.saves = new SaveStore(options.saves ?? local(), (message) => this.warn(message))
+    attachSaves(this, this.saves, { editor: options.editor === true, mainScene: options.mainScene ?? null })
+
     this.input.warn = (message) => this.warn(message)
     this.disposers.push(bindDomInput(this.input, this.view.canvas, (locked) => this.host.post({ type: 'pointer-lock', locked })))
     this.disposers.push(this.host.listen((message) => this.onHostMessage(message)))
     const onVisibility = () => {
       this.clock.resetFrameTime()
-      if (document.hidden) this.input.releaseReal()
+      if (document.hidden) {
+        this.input.releaseReal()
+        this.lostFocus()
+        // Hidden is often the last moment a page gets (a closed tab): progress is kept now.
+        this.quitSave()
+      }
     }
     document.addEventListener('visibilitychange', onVisibility)
     this.disposers.push(() => document.removeEventListener('visibilitychange', onVisibility))
+    if (typeof window !== 'undefined') {
+      const onBlur = () => this.lostFocus()
+      window.addEventListener('blur', onBlur)
+      this.disposers.push(() => window.removeEventListener('blur', onBlur))
+      // Closing the game (its window, the tab, Stop in the editor) saves where the player is.
+      const onHide = () => this.quitSave()
+      window.addEventListener('pagehide', onHide)
+      this.disposers.push(() => window.removeEventListener('pagehide', onHide))
+    }
+  }
+
+  /** The game's window lost focus: the game rules may pause (an exported game only; in the editor, Play has its own pause). */
+  private lostFocus(): void {
+    if (this.options.editor || !this.running || this.loading) return
+    try {
+      focusLost(this)
+    } catch (error) {
+      this.report(error, { hook: 'pause' })
+    }
+  }
+
+  private quitSaved = Number.NEGATIVE_INFINITY
+  /** The game closes or is hidden: saves where the player is (when the game saves). Never throws. */
+  private quitSave(): void {
+    // pagehide and visibilitychange often come together: one save.
+    const now = performance.now()
+    if (now - this.quitSaved < 200 || this.loading) return
+    this.quitSaved = now
+    try {
+      saveOnQuit(this)
+    } catch (error) {
+      try {
+        this.options.printError(`[game] The game could not be saved as it closed: ${errorParts(error).message}`)
+      } catch {
+        // Never let a save break closing the game.
+      }
+    }
   }
 
   // --- errors ---------------------------------------------------------------------------
@@ -398,6 +478,36 @@ export class GameRuntime implements Game {
   }
   get time() {
     return this.clock
+  }
+  /** `game.save`: saved progress and kept values. */
+  get save(): SaveData {
+    return (this.saveApi ??= createSaveApi(this))
+  }
+
+  // --- pause (the game's own; the editor's Play pause is `clock.paused`) -----------------------
+
+  get paused(): boolean {
+    return this.clock.held
+  }
+
+  pause(): void {
+    if (this.clock.held) return
+    this.clock.held = true
+    this.soundSystem.setGamePaused(true)
+    // The mouse is let go so a menu can be clicked; it is caught again on resume.
+    this.lockedBeforePause = this.input.pointerLocked
+    if (this.lockedBeforePause) this.input.unlockPointer()
+    this.input.forgetEdges()
+    this.needsRender = true
+  }
+
+  resume(): void {
+    if (!this.clock.held) return
+    this.clock.held = false
+    this.soundSystem.setGamePaused(false)
+    this.input.forgetEdges()
+    if (this.lockedBeforePause) this.input.lockPointer()
+    this.lockedBeforePause = false
   }
   /** The scene's terrain (the first one), or null. */
   /** Effects and weather step by the game time that passed and get ready for `camera` (world matrices are current here). */
@@ -533,14 +643,74 @@ export class GameRuntime implements Game {
 
   // --- scenes -------------------------------------------------------------------------------
 
-  loadScene(path: string): Promise<void> {
+  /**
+   * `options.fade`: fade out, load, fade in. Kit-internal: `covered` runs once the view is covered,
+   * before the old scene goes (the run's state for the new one); `instant`: covered at once.
+   */
+  loadScene(path: string, options?: SceneLoadOptions & { covered?: () => void; instant?: boolean }): Promise<void> {
     if (typeof path !== 'string' || !path.endsWith('.scene.json')) {
       return Promise.reject(new Error(`game.loadScene(path) needs a scene file path like "scenes/level2.scene.json" (got ${JSON.stringify(path)}).`))
     }
+    const fade = fadeOf(options?.fade)
+    const covered = typeof options?.covered === 'function' ? options.covered : null
     this.loading = true
-    const run = this.loadChain.then(() => this.doLoad(path))
+    const run = this.loadChain.then(async () => {
+      // The world stands still (`loading`) while the view fades out; the new scene shows once it is built.
+      if (fade) await this.coverScreen(fade, options?.instant === true)
+      if (covered) {
+        try {
+          covered()
+        } catch (error) {
+          this.report(error, { hook: 'loadScene' })
+        }
+      }
+      try {
+        await this.doLoad(path)
+      } finally {
+        if (fade) this.uncoverScreen(fade)
+      }
+    })
     this.loadChain = run.catch(() => {})
     return run
+  }
+
+  /** Fades the view to the fade's color (half its time; at once with `instant`). Resolves when covered. */
+  coverScreen(fade: FadeSpec, instant = false): Promise<void> {
+    if (!this.cover) {
+      this.cover = document.createElement('div')
+      this.cover.dataset.sceneFade = ''
+      Object.assign(this.cover.style, { position: 'absolute', inset: '0', opacity: '0', pointerEvents: 'none', zIndex: '1000' })
+      this.ui.appendChild(this.cover)
+    }
+    const box = this.cover.style
+    const half = instant ? 0 : Math.max(0, fade.seconds / 2)
+    box.background = fade.color
+    box.transition = half > 0 ? `opacity ${half}s ease-in` : 'none'
+    void this.cover.offsetWidth
+    box.opacity = '1'
+    return new Promise((resolve) => setTimeout(resolve, half * 1000 + 20))
+  }
+
+  /** Fades the new scene in once its first frames are drawn. */
+  private uncoverScreen(fade: FadeSpec): void {
+    const cover = this.cover
+    if (!cover) return
+    const half = Math.max(0, fade.seconds / 2)
+    const lift = () => {
+      cover.style.transition = half > 0 ? `opacity ${half}s ease-out` : 'none'
+      cover.style.opacity = '0'
+    }
+    // A few frames first: the new scene is drawn under the cover before it lifts.
+    let frames = 0
+    const wait = () => {
+      if (++frames < 3) requestAnimationFrame(wait)
+      else lift()
+    }
+    requestAnimationFrame(wait)
+    // Frames stop while the window is hidden: lift it anyway.
+    setTimeout(() => {
+      if (frames < 3) lift()
+    }, 600)
   }
 
   private async doLoad(path: string): Promise<void> {
@@ -607,11 +777,16 @@ export class GameRuntime implements Game {
     // 2D layers (parallax, light, mixing): see render/layers2d.
     this.layers.reset()
     this.view.look?.setLayers(layerSceneInfo(doc))
+    // A new scene starts unpaused.
+    if (this.clock.held) this.resume()
     this.clock.reset()
     this.timers.rebase(0)
     // The run as this scene starts (its inventory): starting the level over puts it back (gameplay/loop.ts).
     sceneEntered(this)
+    // A saved game being continued puts the run back now (gameplay/progress.ts).
+    enterScene(this)
     this.world.load(doc)
+    sceneBuilt(this)
     this.sliders.sceneStarted()
     this.soundSystem.sceneStarted(doc.environment, doc.mode, this.world.findByBehavior('ThirdPersonCharacter').length + this.world.findByBehavior('FirstPersonCharacter').length > 0)
     this.pickCamera()
@@ -698,6 +873,16 @@ export class GameRuntime implements Game {
       case 'set-audio':
         this.soundSystem.setHost(message.muted === true, typeof message.volume === 'number' ? message.volume : 1)
         break
+      case 'set-save':
+        // The editor cleared (or replaced) the saved progress: Play menu › Clear saved progress.
+        this.saves.replace(typeof message.data === 'string' ? message.data : null)
+        break
+      case 'closing':
+        // Stop in the editor: the game's quit. It saves, then freezes at once (no more frames, timers
+        // or sound) while its hidden frame waits a moment to be removed.
+        this.quitSave()
+        this.freeze()
+        break
       case 'step':
         if (this.clock.paused) this.stepRequested = true
         break
@@ -766,7 +951,7 @@ export class GameRuntime implements Game {
         this.host.post({
           type: 'snapshot',
           requestId: message.requestId,
-          snapshot: this.world.snapshot(this.scenePath, this.clock.elapsed, this.clock.frame, this.clock.paused),
+          snapshot: { ...this.world.snapshot(this.scenePath, this.clock.elapsed, this.clock.frame, this.clock.paused), gamePaused: this.clock.held },
         })
         break
     }
@@ -811,7 +996,7 @@ ${error}`)
   }
 
   start(): void {
-    if (this.running) return
+    if (this.running || this.frozen) return
     this.running = true
     this.statsStart = performance.now()
     this.schedule()
@@ -825,6 +1010,7 @@ ${error}`)
   }
 
   private readonly frame = (now: number): void => {
+    if (!this.running) return
     this.timerFrames = false
     this.runFrame(now)
   }
@@ -910,6 +1096,8 @@ ${error}`)
     }
     this.input.updateGamepads(pollGamepads())
     if (!runFrame(this, plan, this.isLoading)) return
+    // Paused by the game: the world doesn't change, so it is drawn only when something asks.
+    if (clock.held && !this.needsRender) return
     this.render()
   }
 
@@ -971,6 +1159,20 @@ ${error}`)
       return { mimeType: 'image/jpeg', base64: url.slice(url.indexOf(',') + 1), width: out.width, height: out.height }
     } catch {
       return null
+    }
+  }
+
+  /** Stops the game for good, keeping everything as it is: no frames, timers or sound from now on. */
+  freeze(): void {
+    this.frozen = true
+    this.running = false
+    cancelAnimationFrame(this.rafId)
+    clearTimeout(this.timerId)
+    this.clock.paused = true
+    try {
+      this.soundSystem.setPaused(true)
+    } catch {
+      // Sound must never keep the game from stopping.
     }
   }
 

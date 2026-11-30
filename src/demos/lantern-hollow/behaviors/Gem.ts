@@ -1,10 +1,12 @@
 import * as THREE from 'three'
-import { defineBehavior } from 'engine'
+import { defineBehavior, remember, remembered } from 'engine'
 
 /**
  * A spinning gem that floats up and down. When an entity tagged "player"
  * touches it, it announces the "collected" event and disappears. The entity
  * needs a trigger collider (`"collider": { "trigger": true }`) and a sprite.
+ * A gem taken stays taken in saved progress: `remember` when it is picked up,
+ * `remembered` when the level starts again from a save (Continue).
  */
 export default defineBehavior({
   name: 'Gem',
@@ -24,6 +26,16 @@ export default defineBehavior({
     if (entity.sprite) entity.sprite.time = phase
 
     return {
+      /** Picked up before (saved progress): it stays gone. */
+      get taken() {
+        return collected
+      },
+      start() {
+        if (remembered(game, entity) !== 'taken') return
+        collected = true
+        // Hidden and out of the way, but still counted by the HUD ("3 / 8").
+        entity.enabled = false
+      },
       update() {
         entity.position.y = baseY + Math.sin(game.time.elapsed * params.bobSpeed + phase) * params.bobHeight
       },
@@ -31,6 +43,7 @@ export default defineBehavior({
       onTriggerEnter(other) {
         if (collected || !other.hasTag('player')) return
         collected = true
+        remember(game, entity, 'taken')
         game.events.emit('collected', { points: params.points })
         game.sound.play(params.sound, { at: entity.getWorldPosition(new THREE.Vector3()) })
         entity.destroy()

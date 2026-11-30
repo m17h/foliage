@@ -5,6 +5,7 @@
  * Frame numbers count from 0, as the timeline and the AI's tools do.
  */
 import type { AgentPixelContext } from '@shared/agent'
+import type { PixelScope } from '@shared/pixel/protect'
 import { framesPhrase } from './timeline-model'
 
 export interface PixelTarget {
@@ -44,6 +45,17 @@ export function describeTarget(t: PixelTarget): string {
   let text = parts.join(', ')
   if (t.layer) text += `, on layer ${quote(t.layer.name)}`
   return text
+}
+
+/**
+ * The limit of a request about `t`: the reply may change only that document,
+ * those frames (all: no frame limit), that layer and that area (the whole
+ * canvas: no area limit). New frames may always be added.
+ */
+export function requestScope(t: PixelTarget): PixelScope {
+  const frames = t.frames.length && t.frames.length < t.frameCount ? [...new Set(t.frames)].sort((a, b) => a - b) : null
+  const whole = !t.area || (t.area.x <= 0 && t.area.y <= 0 && t.area.x + t.area.w >= t.width && t.area.y + t.area.h >= t.height)
+  return { path: t.path, frames, layer: t.layer ? { id: t.layer.id, name: t.layer.name } : null, area: whole ? null : { ...t.area! } }
 }
 
 /** "Ask AI" about the selection: the target, then room for the user's words. */

@@ -67,6 +67,11 @@ export interface PixelLayer {
   opacity: number
   blend: BlendMode
   locked: boolean
+  /**
+   * Who locked it: "ai" when Claude locked it (Claude may unlock it again).
+   * Absent means the user (older documents too): only the user can unlock it.
+   */
+  lockedBy?: 'ai'
   /** Free tags, e.g. "part:arm-left", "reference", "noexport". */
   tags: string[]
 }
@@ -74,6 +79,8 @@ export interface PixelLayer {
 export interface PixelFrame {
   /** Milliseconds this frame shows. */
   duration: number
+  /** The user approved this frame: Claude may not change it (the user still can). */
+  approved?: boolean
 }
 
 export interface PixelAnimation {
@@ -83,6 +90,8 @@ export interface PixelAnimation {
   to: number
   loop: boolean
   direction: 'forward' | 'pingpong'
+  /** The user approved the whole animation: Claude may not change its frames or the tag. */
+  approved?: boolean
 }
 
 export interface PixelScript {
@@ -279,16 +288,18 @@ const FileSchema = z.object({
     opacity: finite.min(0).max(1).catch(1).default(1),
     blend: z.enum(BLEND_MODES).catch('normal').default('normal'),
     locked: z.boolean().catch(false).default(false),
+    lockedBy: z.literal('ai').optional().catch(undefined),
     tags: z.array(z.string().min(1).max(60)).max(PIXEL_LIMITS.maxTags).catch([]).default([]),
     cels: z.array(z.string()).default([]),
   })).min(1).max(PIXEL_LIMITS.maxLayers),
-  frames: z.array(z.object({ duration: finite.min(10).max(60_000).catch(100).default(100) })).min(1).max(PIXEL_LIMITS.maxFrames),
+  frames: z.array(z.object({ duration: finite.min(10).max(60_000).catch(100).default(100), approved: z.boolean().optional().catch(undefined) })).min(1).max(PIXEL_LIMITS.maxFrames),
   animations: z.array(z.object({
     name: z.string().min(1).max(60),
     from: z.number().int().min(0),
     to: z.number().int().min(0),
     loop: z.boolean().catch(true).default(true),
     direction: z.enum(['forward', 'pingpong']).catch('forward').default('forward'),
+    approved: z.boolean().optional().catch(undefined),
   })).max(PIXEL_LIMITS.maxAnimations).catch([]).default([]),
   pivot: z.tuple([finite, finite]).catch([0.5, 0]).default([0.5, 0]),
   light: z.tuple([finite, finite]).catch([-1, -1]).default([-1, -1]),
@@ -410,7 +421,7 @@ export function parsePixelDoc(text: string, base = 'art'): PixelParseResult {
       warnings.push(`Layer "${layer.name}" had a duplicate id; it is now ${id}.`)
     }
     seen.add(id)
-    layers.push({ id, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend, locked: layer.locked, tags: layer.tags })
+    layers.push({ id, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend, locked: layer.locked, ...(layer.locked && layer.lockedBy ? { lockedBy: layer.lockedBy } : {}), tags: layer.tags })
     const list: (Uint8Array | null)[] = []
     for (let i = 0; i < f.frames.length; i++) {
       const entry = layer.cels[i] ?? ''
@@ -458,7 +469,7 @@ export function parsePixelDoc(text: string, base = 'art'): PixelParseResult {
       if (from >= frameCount) continue
     }
     if (animations.some((x) => x.name === a.name)) continue
-    animations.push({ name: a.name, from, to: Math.min(to, frameCount - 1), loop: a.loop, direction: a.direction })
+    animations.push({ name: a.name, from, to: Math.min(to, frameCount - 1), loop: a.loop, direction: a.direction, ...(a.approved ? { approved: true } : {}) })
   }
   const ramps = f.ramps.map((r) => ({ name: r.name, colors: r.colors.filter((c) => c <= palette.length) })).filter((r) => r.colors.length)
   const scripts = f.scripts.map((s) => ({ ...s, layers: s.layers.filter((id) => seen.has(id)) }))
@@ -468,7 +479,7 @@ export function parsePixelDoc(text: string, base = 'art'): PixelParseResult {
     palette: palette.map((p, i) => ({ name: p.name, color: parseHex(p.color), key: keys[i]! })),
     ramps,
     layers,
-    frames: f.frames.map((fr) => ({ duration: Math.round(fr.duration) })),
+    frames: f.frames.map((fr) => ({ duration: Math.round(fr.duration), ...(fr.approved ? { approved: true } : {}) })),
     cels,
     animations,
     pivot: f.pivot,
@@ -536,8 +547,8 @@ export function serializePixelDoc(doc: PixelDoc): string {
     ? `[\n${doc.palette.map((p) => `    ${j({ name: p.name, color: toHex(p.color), key: p.key })}`).join(',\n')}\n  ]`
     : '[]')
   field('ramps', doc.ramps.length ? `[\n${doc.ramps.map((r) => `    ${j(r)}`).join(',\n')}\n  ]` : '[]')
-  field('frames', `[${doc.frames.map((f) => j({ duration: f.duration })).join(', ')}]`)
-  field('animations', doc.animations.length ? `[\n${doc.animations.map((a) => `    ${j(a)}`).join(',\n')}\n  ]` : '[]')
+  field('frames', `[${doc.frames.map((f) => j({ duration: f.duration, ...(f.approved ? { approved: true } : {}) })).join(', ')}]`)
+  field('animations', doc.animations.length ? `[\n${doc.animations.map((a) => `    ${j({ name: a.name, from: a.from, to: a.to, loop: a.loop, direction: a.direction, ...(a.approved ? { approved: true } : {}) })}`).join(',\n')}\n  ]` : '[]')
   field('pivot', j(doc.pivot))
   field('light', j(doc.light))
   field('export', j(doc.export))
@@ -557,7 +568,7 @@ export function serializePixelDoc(doc: PixelDoc): string {
       const same = list.findIndex((other, k) => k < i && other && (other === cel || (celHash(other) === celHash(cel) && sameBytes(other, cel))))
       encoded.push(same >= 0 ? `=${same}` : encodeCel(cel))
     })
-    const head = j({ id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend, locked: layer.locked, tags: layer.tags })
+    const head = j({ id: layer.id, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend, locked: layer.locked, ...(layer.locked && layer.lockedBy ? { lockedBy: layer.lockedBy } : {}), tags: layer.tags })
     return `    ${head.slice(0, -1)},\n      "cels": [\n${encoded.map((c) => `        ${j(c)}`).join(',\n')}\n      ]\n    }`
   })
   field('layers', `[\n${layerTexts.join(',\n')}\n  ]`, true)

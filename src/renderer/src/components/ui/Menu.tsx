@@ -43,6 +43,18 @@ const checkIndicator = <Check size={14} strokeWidth={ICON_STROKE} aria-hidden />
 const radioIndicator = <span className="size-1.5 rounded-full bg-current" />
 const subChevron = <ChevronRight size={14} strokeWidth={ICON_STROKE} aria-hidden className="-mr-1 ml-auto text-fg-subtle" />
 
+/**
+ * A closing menu hands focus back to the button that opened it, unless an item
+ * opened a dialog: then focus stays in the dialog (its first field), so typing
+ * goes where the user looks. Runs after the caller's own handler.
+ */
+function closeAutoFocus(own?: (event: Event) => void) {
+  return (event: Event) => {
+    own?.(event)
+    if (!event.defaultPrevented && document.querySelector('[role=dialog][data-state=open], [role=alertdialog][data-state=open]')) event.preventDefault()
+  }
+}
+
 // --- DropdownMenu ------------------------------------------------------------
 
 export const DropdownMenu = DM.Root
@@ -57,11 +69,13 @@ export function DropdownMenuContent({
   sideOffset = 4,
   align = 'start',
   collisionPadding = 8,
+  onCloseAutoFocus,
   ...rest
 }: ComponentProps<typeof DM.Content>) {
   return (
     <DM.Portal>
       <DM.Content
+        onCloseAutoFocus={closeAutoFocus(onCloseAutoFocus)}
         sideOffset={sideOffset}
         align={align}
         collisionPadding={collisionPadding}
@@ -183,10 +197,11 @@ export const ContextMenuGroup = CM.Group
 export const ContextMenuRadioGroup = CM.RadioGroup
 export const ContextMenuSub = CM.Sub
 
-export function ContextMenuContent({ className, collisionPadding = 8, ...rest }: ComponentProps<typeof CM.Content>) {
+export function ContextMenuContent({ className, collisionPadding = 8, onCloseAutoFocus, ...rest }: ComponentProps<typeof CM.Content>) {
   return (
     <CM.Portal>
       <CM.Content
+        onCloseAutoFocus={closeAutoFocus(onCloseAutoFocus)}
         collisionPadding={collisionPadding}
         className={cn(
           menuContentClass,

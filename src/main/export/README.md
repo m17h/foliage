@@ -28,6 +28,14 @@ serves `age-game://game/` like `src/main/game/protocol.ts`, with the same CSP,
 cancels every request that is not the game's own origin, data: or blob:, and
 has no preload, Node or IPC in the page. F11 / Alt+Enter: full screen.
 
+Saved progress (runtime/save.ts) is the page's localStorage under
+`foliage.save:<project name>`. The shell points Electron's user data at
+`<appData>/<dataFolder>` (%APPDATA%<Game Name> on Windows), so a save stays with
+the player between runs; the web build keeps it in the browser for its site.
+Closing the window saves (pagehide). The README tells players where only when
+the game saves (`gameSavesProgress`: GameRules with a title screen or "Always",
+or code calling `game.save`).
+
 Which project files go (plan.ts): everything except dot folders, node_modules,
 boards, source code, the manifest and agent files; editor work files
 (.pixel.json, .bake.json, art-program files, notes, build folders) only when a

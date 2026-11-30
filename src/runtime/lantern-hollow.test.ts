@@ -14,6 +14,8 @@ import { createTestGame, type TestGame } from './testing'
 import { fitCameraToView } from './world'
 import { CameraComponentSchema } from '@shared/scene'
 import { decodePng } from '@shared/pixel/png'
+import { checkpointOf } from './gameplay'
+import { saveOnQuit } from './gameplay/progress'
 
 // Movement and camera are the engine's (PlatformerCharacter, FollowCamera2D).
 const behaviors = { Gem, GemCounter, Parallax, Portal, Wisp }
@@ -55,6 +57,18 @@ afterEach(() => {
   t = null
 })
 
+const tap = (code: string) => {
+  t!.input.applySynthetic([{ kind: 'key', code, down: true }])
+  t!.step(1)
+  t!.input.applySynthetic([{ kind: 'key', code, down: false }])
+  t!.step(1)
+}
+/** The demo opens on its title card (Game rules): Enter starts play. */
+const startPlay = () => {
+  t!.step(15)
+  tap('Enter')
+}
+
 describe('Lantern Hollow demo', () => {
   it('has valid behavior metadata with labels and ranges on every parameter', () => {
     const registry = buildRegistry(modules)
@@ -90,6 +104,7 @@ describe('Lantern Hollow demo', () => {
     t = await createTestGame(scene, modules, { spriteIO })
     const player = t.world.getEntity('player')!
     const camera = t.world.getEntity('main-camera')!
+    startPlay()
     t.step(20)
     expect(player.position.y).toBeCloseTo(0, 1)
     expect(player.sprite!.animation).toBe('idle')
@@ -127,6 +142,7 @@ describe('Lantern Hollow demo', () => {
       t?.dispose()
       t = await createTestGame(scene, modules, { spriteIO })
       const player = t.world.getEntity('player')!
+      startPlay()
       t.step(10)
       t.input.applySynthetic([{ kind: 'key', code: 'Space', down: true }])
       let best = 0
@@ -187,6 +203,84 @@ describe('Lantern Hollow demo', () => {
     expect(view.left).toBeGreaterThanOrEqual(-6 - 1e-6)
     if (2 * half.y <= 20) expect(view.bottom).toBeGreaterThanOrEqual(-4 - 1e-6)
     else expect((view.bottom + view.top) / 2).toBeCloseTo(6)
+    expect(t.errors).toEqual([])
+  })
+
+  it('keeps the gems taken when continuing: 3 / 8 on the HUD and those gems gone', async () => {
+    t = await createTestGame(scene, modules, { spriteIO })
+    const player = () => t!.world.getEntity('player')!
+    const hud = () => t!.ui.filter((e) => !e.removed && e.textContent.startsWith('Gems:')).at(-1)?.textContent
+    t.step(15)
+    tap('Enter')
+    for (const id of ['gem-1', 'gem-2', 'gem-3']) {
+      const at = t.world.getEntity(id)!.position
+      player().position.set(at.x, at.y - 0.5, 0)
+      t.step(4)
+      expect(t.world.getEntity(id), id).toBeNull()
+    }
+    expect(hud()).toBe('Gems: 3 / 8')
+    player().position.set(30, 0.2, 0)
+    t.step(10)
+    saveOnQuit(t.game)
+    const saved = t.saved.text
+    t.dispose()
+    t = await createTestGame(scene, modules, { spriteIO, save: saved })
+    t.step(15)
+    tap('Enter') // Continue
+    await new Promise((r) => setTimeout(r, 0))
+    t.step(5)
+    expect(player().position.x).toBeCloseTo(30, 0)
+    expect(hud()).toBe('Gems: 3 / 8')
+    for (const id of ['gem-1', 'gem-2', 'gem-3']) expect(t.world.getEntity(id)!.enabled, id).toBe(false)
+    expect(t.world.getEntity('gem-4')!.enabled).toBe(true)
+    // Walking back over a taken gem gives nothing.
+    const at = t.world.getEntity('gem-1')!.position
+    player().position.set(at.x, at.y - 0.5, 0)
+    t.step(4)
+    expect(hud()).toBe('Gems: 3 / 8')
+    expect(t.errors).toEqual([])
+  })
+
+  // Phase 3 "done when": title → win → restart → continue after quitting, with no code of its own
+  // (Game rules on the Game object: title card, the portal's "goal-reached" wins, the resting wisp is a Checkpoint).
+  it('goes title → win → play again → continue after quitting', async () => {
+    t = await createTestGame(scene, modules, { spriteIO })
+    const rules = () => t!.world.getEntity('game')!.get('GameRules') as unknown as { state: string }
+    const player = () => t!.world.getEntity('player')!
+    t.step(15)
+    expect(rules().state).toBe('title')
+    tap('Enter')
+    expect(rules().state).toBe('playing')
+    // The portal wins (its "goal-reached").
+    t.step(5)
+    t.game.events.emit('goal-reached')
+    t.step(60)
+    expect(rules().state).toBe('won')
+    t.step(50)
+    tap('Enter') // Play again
+    await new Promise((r) => setTimeout(r, 0))
+    t.step(5)
+    expect(rules().state).toBe('playing') // no second title card
+    // Halfway: the resting wisp is a checkpoint, and reaching it saves.
+    player().position.set(30, 0.2, 0)
+    t.step(10)
+    expect(checkpointOf(t.game)?.x).toBeCloseTo(30, 1)
+    player().position.set(40, 0.2, 0)
+    t.step(5)
+    // Quitting (the window closes) saves too.
+    saveOnQuit(t.game)
+    const saved = t.saved.text
+    expect(saved).toContain('"checkpoint":[30,')
+    t.dispose()
+    // Started again: the title card offers Continue (picked), and Continue goes back to the wisp.
+    t = await createTestGame(scene, modules, { spriteIO, save: saved })
+    t.step(15)
+    expect(rules().state).toBe('title')
+    tap('Enter')
+    await new Promise((r) => setTimeout(r, 0))
+    t.step(5)
+    expect(rules().state).toBe('playing')
+    expect(player().position.x).toBeCloseTo(30, 0)
     expect(t.errors).toEqual([])
   })
 })

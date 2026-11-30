@@ -53,11 +53,17 @@ export type GroupVolumes = Record<SoundGroup | 'master', number>
 
 export const DEFAULT_VOLUMES: GroupVolumes = { master: 1, effects: 1, ambience: 1, music: 1, voices: 1, interface: 1 }
 
-/** The level a group plays at: its own volume, the master, and (music, ambience) the duck. */
-export function groupLevel(volumes: GroupVolumes, group: SoundGroup, duck: number): number {
+/** The level a group plays at: its own volume, the master, (music, ambience) the duck, and the pause dip. */
+export function groupLevel(volumes: GroupVolumes, group: SoundGroup, duck: number, paused = false): number {
   const ducked = group === 'music' || group === 'ambience' ? duck : 1
-  return clamp01(volumes.master) * clamp01(volumes[group]) * ducked
+  return clamp01(volumes.master) * clamp01(volumes[group]) * ducked * (paused ? PAUSED_LEVELS[group] : 1)
 }
+
+/**
+ * While the game is paused (its pause menu): the world goes quiet, the music
+ * plays on softly under the menu, and the menu's own clicks (interface) are heard.
+ */
+export const PAUSED_LEVELS: Record<SoundGroup, number> = { effects: 0, voices: 0, ambience: 0.25, music: 0.4, interface: 1 }
 
 function clamp01(v: number): number {
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1

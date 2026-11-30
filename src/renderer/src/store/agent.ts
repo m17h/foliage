@@ -32,6 +32,7 @@ import { projectStore } from './project'
 import { sceneStore } from './scene'
 import { editorStateContext } from './agent-editor-state'
 import { forgetHandEdits, startHandEdits, takeHandEdits, type HandEditsTaken } from './hand-edits'
+import { bindTurn, draftScope, endTurn, holdScope, releaseScope, setDraftScope } from './pixel-scope'
 
 // --- chat model -------------------------------------------------------------
 
@@ -489,8 +490,11 @@ export const useAgentStore = create<AgentState>((set, get) => {
       }))
 
       let hand: HandEditsTaken | null = null
+      // "Claude may change: frames 4–11 · …": the limit the user kept on the message holds for the reply to it.
+      const limit = draftScope(thread.id)
       const fail = (error: string) => {
         cancelTurnEdits(thread.id)
+        releaseScope(thread.id)
         hand?.giveBack()
         return notice(error)
       }
@@ -501,6 +505,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         // What the user changed by hand since this conversation's last message (none with its first).
         hand = takeHandEdits(thread.id)
         const scene = sceneStore.getState()
+        holdScope(thread.id, limit)
         const result = await bridge.invoke('agent:send', {
           threadId: thread.id,
           provider: thread.provider,
@@ -522,9 +527,11 @@ export const useAgentStore = create<AgentState>((set, get) => {
             // Claude is told which of its replies the user undid since (and which files are back).
             ...(undone.length ? { undone } : {}),
             ...(hand.lines.length ? { handEdits: hand.lines } : {}),
+            ...(limit ? { pixelLimit: limit } : {}),
           },
         })
         if (!result.ok) return fail(result.error)
+        if (limit) setDraftScope(thread.id, null)
         if (undone.length) updateThread(thread.id, (t) => ({ ...t, undoNotes: t.undoNotes.filter((n) => !undone.includes(n)) }))
         return true
       } catch (err) {
@@ -702,6 +709,9 @@ export function startAgentEvents(): () => void {
   }
 
   const unsubscribeEvents = bridge.on('agent:event', (event) => {
+    // Right away (not on the next frame): the reply's first engine call may arrive before then.
+    if (event.type === 'turn-started') bindTurn(event.threadId, event.turnId)
+    else if (event.type === 'turn-finished') endTurn(event.turnId)
     queue.push(event)
     if (scheduled) return
     scheduled = true

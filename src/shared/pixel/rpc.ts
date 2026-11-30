@@ -99,6 +99,13 @@ export interface PixelImportParams {
   export?: { image?: string; sheet?: string; imageOnly?: boolean; columns?: number }
   /** A plain image cut into frames (the sheet editor's grid), in reading order. */
   frames?: { x: number; y: number; width: number; height: number }[]
+  /**
+   * Pixel art drawn big: the size of one art pixel in image pixels when the
+   * automatic guess is wrong; `false` takes the image as it is.
+   */
+  pixelSize?: number | false
+  /** With recovered pixel art: make its flat backdrop transparent (default false). */
+  removeBackground?: boolean
 }
 
 export interface PixelReferenceParams {
@@ -118,6 +125,10 @@ export interface PixelReferenceParams {
   frame?: number
   /** Where the reference lands on the canvas (default: fit, bottom-aligned). */
   placement?: { x: number; y: number; width: number; height: number; crop?: Rect | null }
+  /** Pixel art drawn big: one art pixel's size in image pixels (corrects the guess); `false`: never treat it as pixel art. */
+  pixelSize?: number | false
+  /** Make a flat backdrop transparent first (default true). */
+  removeBackground?: boolean
 }
 
 export interface PixelRpcMethods {

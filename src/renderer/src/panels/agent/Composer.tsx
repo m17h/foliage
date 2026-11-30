@@ -5,9 +5,11 @@
  */
 import { useEffect, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
-import { ArrowUp, Boxes, FileBox, FilePen, Hand, MousePointer2, Square, Zap } from 'lucide-react'
+import { ArrowUp, Boxes, FileBox, FilePen, Hand, MousePointer2, ShieldCheck, Square, X, Zap } from 'lucide-react'
 import type { AgentPermissionMode, AgentProviderStatus } from '@shared/agent'
 import { findEntity } from '@shared/scene-ops'
+import { scopeParts } from '@shared/pixel/protect'
+import { setDraftScope, usePixelScopes } from '@/store/pixel-scope'
 import { Button, Icon, Textarea, Tooltip, isMac } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { agentStore, useAgentStore } from '@/store/agent'
@@ -46,6 +48,41 @@ function ContextChip({ icon, label, tooltip }: { icon: typeof FileBox; label: st
         <span className="min-w-0 truncate">{label}</span>
       </span>
     </Tooltip>
+  )
+}
+
+/**
+ * "Claude may change: frames 4–11 · area x 10–22, y 3–14 · layer Body": the limit a request about a
+ * selection carries. The reply is held to it; × drops it before sending.
+ */
+function LimitChip({ threadId }: { threadId: string }) {
+  const scope = usePixelScopes((s) => s.drafts[threadId] ?? null)
+  if (!scope) return null
+  const file = scope.path.split('/').pop() ?? scope.path
+  const parts = scopeParts(scope).map((p) => p.replace(/[“”]/g, ''))
+  const shown = parts.length ? parts : [`${file} only`]
+  return (
+    <div className="flex min-w-0 px-2 pt-2">
+      <div data-testid="pixel-limit-chip" className="flex max-w-full min-w-0 items-start gap-1 rounded-md border border-accent/40 bg-accent-soft/50 py-0.5 pr-0.5 pl-1.5 text-2xs leading-4 text-fg-muted select-none">
+        <Tooltip content={`Claude’s reply may change only this in ${scope.path}. Everything else stays as it is; new frames may still be added.`}>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1">
+            <Icon icon={ShieldCheck} size={12} className="shrink-0 text-accent" />
+            <span className="text-fg-subtle">Claude may change:</span>
+            {shown.map((part, i) => (
+              <span key={part} className="font-medium whitespace-nowrap text-fg">
+                {part}
+                {i < shown.length - 1 ? <span className="font-normal text-fg-faint"> ·</span> : null}
+              </span>
+            ))}
+          </span>
+        </Tooltip>
+        <Tooltip content="Remove the limit (Claude may change anything)">
+          <button type="button" aria-label="Remove the limit" onClick={() => setDraftScope(threadId, null)} className="flex size-4 shrink-0 items-center justify-center rounded-sm text-fg-subtle hover:bg-hover hover:text-fg">
+            <X size={12} strokeWidth={2} aria-hidden />
+          </button>
+        </Tooltip>
+      </div>
+    </div>
   )
 }
 
@@ -153,6 +190,7 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
         }}
       >
         <ContextChips />
+        <LimitChip threadId={thread.id} />
         <Textarea
           ref={textareaRef}
           bare

@@ -19,6 +19,7 @@ import { rgbToOklch } from './color'
 import { celOf, type PixelDoc } from './format'
 import { mergedFrame } from './analysis'
 import { findJaggies, fixJaggies } from './effects'
+import { analyzeMotion } from './motion'
 import { buildPaletteModel, type PaletteModel } from './palette-model'
 import type { Raster } from './raster'
 
@@ -700,6 +701,8 @@ export function craftReport(doc: PixelDoc, options: CraftOptions = {}): CraftRep
     findings.push(...checkAnimationCraft(a.name, ids.map((f) => mergedFrame(doc, f, options.layers)), ids.map((f) => doc.frames[f]!.duration), ids, { loop: a.loop }))
     findings.push(...checkPartVolumes(doc, a.name, ids))
     findings.push(...checkAnimatedDither(a.name, ids.map((f) => mergedFrame(doc, f, options.layers)), ids))
+    // Motion: missing in-betweens, parts that jump, twitches, follow-through and holds (motion.ts).
+    findings.push(...analyzeMotion(doc, a, ids, { layers: options.layers }).findings)
   }
   // Each rule counts once (its worst severity), so a repeated finding across frames does not sink the score.
   const weight = { error: 25, warn: 5, info: 1 }

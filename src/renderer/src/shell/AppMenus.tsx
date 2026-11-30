@@ -11,6 +11,7 @@ import type { ReactNode } from 'react'
 import {
   Ban,
   Box,
+  Eraser,
   ClipboardPaste,
   Clock,
   Copy,
@@ -61,6 +62,7 @@ import { useEditorStore, type ViewProjection } from '@/store/editor'
 import { useControlsStore } from '@/store/controls'
 import { useBoardsStore } from '@/store/boards'
 import { usePlayStore } from '@/store/play'
+import { useSavedProgress } from '@/play/saved-progress'
 import { useProjectStore } from '@/store/project'
 import { selectCanRedo, selectCanUndo, useSceneStore } from '@/store/scene'
 import { sheetEditorHandle } from '@/panels/sprites/editor-store'
@@ -294,6 +296,7 @@ function ViewMenu() {
 function PlayMenu() {
   const status = usePlayStore((s) => s.status)
   const hasConsole = usePlayStore((s) => s.console.length > 0)
+  const hasSave = useSavedProgress((s) => s.has)
   const stopped = status === 'stopped'
   return (
     <>
@@ -305,6 +308,7 @@ function PlayMenu() {
       <CommandItem id="play.pause" icon={Pause} label={status === 'paused' ? 'Resume' : 'Pause'} />
       <CommandItem id="play.step" icon={StepForward} />
       <CommandItem id="play.restart" icon={RotateCw} />
+      <CommandItem id="play.clearSave" icon={Eraser} disabled={!hasSave} />
       <DropdownMenuSeparator />
       <CommandItem id="game.export" icon={Package} />
       <DropdownMenuSeparator />

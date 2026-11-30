@@ -9,7 +9,10 @@
  *   place and everything using it updates. Only done when the conversion is
  *   exact (at most 255 colors, no partly transparent pixels) or asked for.
  * - otherwise (photos, paintings): a new `<name>-pixel` document and image
- *   next to it, leaving the original untouched.
+ *   next to it, leaving the original untouched. Pixel art drawn big (AI
+ *   "pixel art", resized exports) is shown as the real sprite it holds,
+ *   with its pixel size and backdrop adjustable; a big picture that is not
+ *   pixel art is offered a plain shrink.
  *
  * A sprite sheet keeps its frames: when a `*.sprite.json` beside the image
  * uses it, the document is made from that sheet (frames and animations, and
@@ -30,6 +33,12 @@ import type { FileNode } from '@shared/project'
 import { autoCut } from '@/panels/sprites/sheet-analysis'
 import { friendlyError } from './actions'
 import { askSheetCut } from './SheetCutDialog'
+import { askPixelArt } from './PixelArtDialog'
+import { setPendingFindings } from './pending-findings'
+import { recoverPixelArtAsync } from '@/store/pixel-grid'
+
+/** At most this many pixels to check are ringed on the canvas (the AI gets the whole list). */
+const RINGS = 30
 
 const folderOf = (p: string) => p.split('/').slice(0, -1).join('/')
 const stem = (p: string) => p.split('/').pop()!.replace(/\.[^.]+$/, '')
@@ -130,6 +139,26 @@ export async function documentForImage(imagePath: string, options: { writeBack?:
         if (cut.grid.margin || cut.grid.spacing) writeBack = false
       }
     }
+    // Pixel art drawn big, or a picture too big to edit pixel by pixel: show what it becomes first.
+    let convert: { pixelSize?: number | false; removeBackground?: boolean; width?: number; height?: number } | null = null
+    let toCheck: [number, number][] = []
+    let total = 0
+    if (!writeBack && !frames) {
+      // Looked at off the main thread. A big picture gets the dialog at once (it shows a calm
+      // "looking" state); a small one only when it turns out to be pixel art drawn big.
+      const looking = recoverPixelArtAsync(image)
+      const big = image.width > 256 || image.height > 256
+      if (big || (await looking)) {
+        const choice = await askPixelArt({ imagePath, image, recovery: looking, mode: 'open' })
+        if (choice === null) return null
+        if (choice.kind === 'sprite') {
+          convert = { pixelSize: choice.pixelSize, removeBackground: choice.removeBackground }
+          // The most doubtful first; a few dozen rings is what a person can go through.
+          total = choice.recovery.doubtful.length
+          toCheck = choice.recovery.doubtful.slice(0, RINGS).map((d) => [d.x, d.y])
+        } else convert = { pixelSize: false, width: choice.width, height: choice.height }
+      }
+    }
     const path = await freeDocPath(`${prefix}${stem(imagePath)}${writeBack ? '' : '-pixel'}`)
     if (frames) {
       const sheetName = `${stem(imagePath)}.sprite.json`
@@ -149,10 +178,20 @@ export async function documentForImage(imagePath: string, options: { writeBack?:
       // names of its own (the store never writes over existing files).
       ...(writeBack
         ? { width: image.width, height: image.height, colors: 255, export: { image: imagePath.split('/').pop()!, imageOnly: true } }
-        : image.width > 256 || image.height > 256 ? {} : { colors: 32 }),
+        : convert ?? (image.width > 256 || image.height > 256 ? {} : { colors: 32 })),
     }))
+    if (convert && convert.pixelSize !== false) {
+      const made = pixelStore.getState().files[path]?.doc
+      setPendingFindings(path, toCheck)
+      toast.info(`Made ${path.split('/').pop()}${made ? `, a ${made.width} × ${made.height} sprite` : ''}`, {
+        description: toCheck.length
+          ? `${toCheck.length} pixel${toCheck.length === 1 ? '' : 's'} worth a second look ${toCheck.length === 1 ? 'is' : 'are'} ringed on the canvas${total > toCheck.length ? ` (the most doubtful of ${total})` : ''}: check ${toCheck.length === 1 ? 'it' : 'them'}, or ask the AI to fix just those. Esc hides the rings. ${imagePath.split('/').pop()} stays as it was.`
+          : `Every pixel came out clean. ${imagePath.split('/').pop()} stays as it was.`,
+      })
+      return path
+    }
     if (writeBack && !exact) toast.info(`Simplified ${imagePath.split('/').pop()} to pixel art`, { description: 'It had more than 255 colors or soft see-through edges. Saving writes the simplified version into the same file; Undo in the studio does not bring the original back, so keep a copy if it matters.' })
-    if (!writeBack) toast.info(`Made ${path.split('/').pop()}`, { description: `${imagePath.split('/').pop()} has more colors or soft edges than pixel art keeps, so it was converted into a new picture; the original stays as it was.` })
+    if (!writeBack) toast.info(`Made ${path.split('/').pop()}`, { description: `${imagePath.split('/').pop()} has more colors or soft edges than pixel art keeps, so it was converted into a new picture${convert?.width ? ` of ${convert.width} × ${convert.height}` : ''}; the original stays as it was.` })
     return path
   } catch (err) {
     toast.error('That image can’t be opened as pixel art', { description: friendlyError(err) })

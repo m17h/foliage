@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, arriveAt, damageOwner, findPlayer, fire, gameplayUI, levelFinished, restartLevel, takeArrival, type Entity } from 'engine'
+import { defineBehavior, damageOwner, findPlayer, fire, gameplayUI, levelFinished, restartLevel, takeArrival, travelTo, type Entity } from 'engine'
 
 /**
  * Takes the player somewhere: to another object of this scene (a portal, a
@@ -44,8 +44,9 @@ export default defineBehavior({
       fire(game, entity, 'used', { by: who })
       if (params.sound) game.sound.play(params.sound, { at: entity })
       if (params.scene) {
-        arriveAt(game, params.arriveAt)
-        void game.loadScene(params.scene.endsWith('.scene.json') ? params.scene : `${params.scene}.scene.json`)
+        // Fades out and in (Game rules' "Scene change"), keeps the lives left, arrives at "Arrive at".
+        cooldown = Infinity
+        void travelTo(game, params.scene, params.arriveAt)
         return
       }
       const to = params.to

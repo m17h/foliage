@@ -15,6 +15,8 @@ export const GAME_ALLOW = 'fullscreen; gamepad; autoplay'
 export function gameUrl(params: { mode: 'play' | 'inspect'; build: number; scene?: string }): string {
   const query = new URLSearchParams({ mode: params.mode })
   if (params.scene) query.set('scene', params.scene)
+  // Play in the editor: the editor keeps the saved progress, and losing focus doesn't pause the game.
+  if (params.mode === 'play') query.set('editor', '1')
   query.set('build', String(params.build))
   return `${GAME_ORIGIN}/index.html?${query.toString()}`
 }
@@ -84,8 +86,17 @@ function place(frame: HTMLIFrameElement, parent: MovableParent): void {
 }
 
 /** Shows (or, with null, removes) the play frame. */
-export function setPlayFrame(frame: HTMLIFrameElement | null): void {
-  if (playFrame && playFrame !== frame) playFrame.remove()
+export function setPlayFrame(frame: HTMLIFrameElement | null, options: { lingerMs?: number } = {}): void {
+  if (playFrame && playFrame !== frame) {
+    const old = playFrame
+    // `lingerMs`: the stopped game stays (hidden, off screen) a moment to finish what it sends as it
+    // closes (its saved progress), then goes.
+    if (options.lingerMs && options.lingerMs > 0) {
+      place(old, holder('parking'))
+      old.style.visibility = 'hidden'
+      setTimeout(() => old.remove(), options.lingerMs)
+    } else old.remove()
+  }
   playFrame = frame
   if (frame) place(frame, host ?? holder('parking'))
 }

@@ -402,6 +402,8 @@ export class AudioEngine {
   private muted = false
   private hostVolume = 1
   private paused = false
+  /** The game paused itself (`game.pause()`): the world is quiet, the music soft (mixer PAUSED_LEVELS). */
+  private gamePaused = false
   private unlockedByInput = false
   private occlusionCursor = 0
   private disposers: (() => void)[] = []
@@ -477,7 +479,14 @@ export class AudioEngine {
 
   private applyGroups(): void {
     const t = this.context.currentTime
-    for (const [group, node] of this.groups) node.gain.setTargetAtTime(groupLevel(this.volumes, group, this.duck), t, 0.03)
+    for (const [group, node] of this.groups) node.gain.setTargetAtTime(groupLevel(this.volumes, group, this.duck, this.gamePaused), t, 0.03)
+  }
+
+  /** The game paused itself (a pause menu): quiets the world and softens the music, without stopping anything. */
+  setGamePaused(paused: boolean): void {
+    if (this.gamePaused === paused) return
+    this.gamePaused = paused
+    this.applyGroups()
   }
 
   /** Pauses everything with the game (and resumes it). */

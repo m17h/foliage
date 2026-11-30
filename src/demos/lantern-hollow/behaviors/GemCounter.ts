@@ -1,4 +1,4 @@
-import { defineBehavior } from 'engine'
+import { defineBehavior, remembered } from 'engine'
 import Gem from './Gem'
 
 /**
@@ -41,6 +41,8 @@ export default defineBehavior({
       render()
     })
     game.events.on('goal-reached', () => {
+      // With Game rules in the scene, their win card says it (with Play again).
+      if (game.findByBehavior('GameRules').length) return
       banner.style.color = params.textColor
       banner.textContent = `${params.winMessage}\n${found} of ${total} ${params.label.toLowerCase()} found`
       banner.style.display = 'flex'
@@ -48,8 +50,10 @@ export default defineBehavior({
 
     return {
       start() {
-        // Every behavior has run setup by now, so all gems exist.
-        total = game.findByBehavior(Gem).length
+        // Every behavior has run setup by now, so all gems exist. Gems taken before (saved progress) count as found.
+        const gems = game.findByBehavior(Gem)
+        total = gems.length
+        found = gems.filter((g) => (g.get(Gem) as { taken?: boolean } | null)?.taken || remembered(game, g) === 'taken').length
         render()
         if (params.helpSeconds > 0) {
           // Hints follow the player's device: "Space" on the keyboard, "A" on a controller.

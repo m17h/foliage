@@ -1,0 +1,75 @@
+{
+  // Foliage's lint: `npm run lint` (Oxlint, MIT; type-aware rules via oxlint-tsgolint).
+  //
+  // Why Oxlint and not ESLint: the project compiles with TypeScript 7 (the native
+  // compiler), which has no JavaScript compiler API, so typescript-eslint cannot
+  // parse it. Oxlint runs the same well-known rules (eslint, typescript, react
+  // hooks) and its type-aware rules run on typescript-go, the same compiler.
+  // A whole-project type-aware run takes a few seconds.
+  //
+  // The rule set is lean on purpose: things that are real bugs. Every "off" below
+  // says why. Warnings are shown but do not fail `npm run lint`.
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "oxc", "unicorn"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    // Dead code, not bugs; spread over many files. Shown as warnings so it can be cleaned up.
+    "no-unused-vars": ["warn", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_", "destructuredArrayIgnorePattern": "^_", "ignoreRestSiblings": true }],
+    // `while (true)` loops with a return inside are intended.
+    "no-constant-condition": ["error", { "checkLoops": false }],
+
+    // Promises: a forgotten await loses errors and ordering.
+    "typescript/no-floating-promises": "error",
+    // `if (promise)` is always true; async handlers as React props are fine.
+    "typescript/no-misused-promises": ["error", { "checksVoidReturn": false }],
+    "typescript/no-for-in-array": "error",
+    "typescript/no-array-delete": "error",
+    "typescript/only-throw-error": "error",
+
+    // Off: noise, not bugs, for this code base.
+    "no-control-regex": "off", // file-name and text cleaners match control characters on purpose
+    "no-useless-escape": "off", // style
+    "no-unused-expressions": "off", // comma statements (`a = 1, b = 2`) are a style used on purpose
+    "oxc/erasing-op": "off", // `0 * x` terms written out in vector and color math on purpose
+    "unicorn/no-thenable": "off", // the animation API chains with `.then(...)` steps on purpose
+    "unicorn/no-new-array": "off", // style
+    "unicorn/no-useless-spread": "off", // style
+    "unicorn/no-useless-fallback-in-spread": "off", // style
+    "unicorn/prefer-string-starts-ends-with": "off", // style
+    "typescript/no-this-alias": "off", // style
+    "typescript/unbound-method": "off", // store and class methods are passed around safely
+    "typescript/no-implied-eval": "off", // the pixel-script sandbox and some tests build functions on purpose
+    "typescript/no-base-to-string": "off", // `String(unknown)` on untrusted input is defensive
+    "typescript/restrict-template-expressions": "off", // style
+    "typescript/no-misused-spread": "off", // string spreads split ASCII keys on purpose
+    "typescript/no-meaningless-void-operator": "off", // `void` marks fire-and-forget calls
+    "typescript/no-redundant-type-constituents": "off", // style
+    "typescript/require-array-sort-compare": "off", // flags string sorts too
+    "typescript/await-thenable": "off" // `filter(Boolean)` loses promise types (false alarms)
+  },
+  "overrides": [
+    {
+      // React rules only where React runs. Elsewhere "use…" names are plain functions.
+      "files": ["src/renderer/**/*.tsx", "src/renderer/**/*.ts"],
+      "plugins": ["typescript", "oxc", "unicorn", "react"],
+      "rules": {
+        "react/rules-of-hooks": "error",
+        "react/exhaustive-deps": "warn",
+        // React Compiler rules: Foliage does not use the compiler.
+        "react/refs": "off",
+        "react/set-state-in-effect": "off",
+        "react/immutability": "off",
+        "react/purity": "off",
+        "react/incompatible-library": "off",
+        "react/preserve-manual-memoization": "off",
+        "react/use-memo": "off"
+      }
+    },
+    {
+      // Tests poke at odd inputs on purpose (sparse arrays, `(a?.b as T).c`).
+      "files": ["**/*.test.ts"],
+      "rules": { "no-sparse-arrays": "off", "no-unsafe-optional-chaining": "off" }
+    }
+  ],
+  "ignorePatterns": ["out/**", "release/**", "dist/**", ".shots/**", "node_modules/**", "scripts/bench-starter/**", "target/**", ".cache/**"]
+}

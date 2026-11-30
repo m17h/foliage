@@ -182,7 +182,17 @@
       "name": "Game",
       "components": {
         "behaviors": {
-          "GemCounter": {}
+          "GemCounter": {
+            "helpSeconds": 0
+          },
+          "GameRules": {
+            "goal": "none",
+            "title": true,
+            "titleText": "Lantern Hollow",
+            "winText": "You made it!",
+            "winEvent": "goal-reached",
+            "winSound": ""
+          }
         }
       }
     },
@@ -702,6 +712,49 @@
           "intensity": 1.1,
           "range": 5.5,
           "softness": 0.4
+        }
+      }
+    },
+    {
+      "id": "checkpoint",
+      "name": "Resting Wisp",
+      "transform": {
+        "position": [30, 0.75, 0.5]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/sprites/wisp.sprite.json",
+          "animation": "glow",
+          "order": 15,
+          "glow": {
+            "light": 0,
+            "radius": 0,
+            "halo": 0.5
+          }
+        },
+        "collider": {
+          "shape": "box",
+          "size": [1, 2, 1],
+          "trigger": true
+        },
+        "behaviors": {
+          "Checkpoint": {
+            "message": "The wisp will light your way back"
+          }
+        }
+      }
+    },
+    {
+      "id": "checkpoint-light",
+      "name": "Resting Wisp Light",
+      "parent": "checkpoint",
+      "components": {
+        "light": {
+          "kind": "point",
+          "color": "#ffe9a8",
+          "intensity": 0.9,
+          "range": 4,
+          "softness": 0.45
         }
       }
     },

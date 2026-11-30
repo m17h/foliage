@@ -40,7 +40,7 @@ export function gameRulesLine(goal: GameGoal = 'auto'): string {
             : goal === 'none'
               ? 'no goal'
               : 'the goal follows the level (the exit, else every coin, else every enemy)'
-  return `GameRules: ${what}; 3 lives (a defeat or a fall costs one); "Level complete!" and "Game over" screens; Space or Enter plays again`
+  return `GameRules: ${what}; 3 lives (a defeat or a fall costs one); "Level complete!" and "Game over" screens; Space or Enter plays again; Esc or Start pauses (Resume, Restart level, How to play); turn on its title screen to save progress with Continue`
 }
 
 /**

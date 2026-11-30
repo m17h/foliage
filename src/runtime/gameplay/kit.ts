@@ -56,6 +56,8 @@ export interface LoopRules {
   finished(exit: Entity, by: Entity | null): 'won' | 'notYet'
   /** Lives the player has now (carried over when the level starts over after a defeat); null: no lives are counted. */
   livesLeft(): number | null
+  /** Whether the run may be saved now (playing; not on a title, win or game-over screen). Without it: always. */
+  canSave?(): boolean
 }
 
 /** Sets (or with null clears) the running scene's game rules. */
@@ -121,6 +123,32 @@ export function sceneEntered(game: Game): void {
   const s = stateOf(game)
   s.entry = { scene: game.scenePath, items: s.inventory.snapshot() }
   s.loop = null
+}
+
+/** The inventory as the running scene began (what starting the level over puts back). */
+export function levelEntry(game: Game): InventoryItem[] {
+  const s = stateOf(game)
+  return s.entry && s.entry.scene === game.scenePath ? s.entry.items.map((i) => ({ ...i })) : s.inventory.snapshot()
+}
+
+/** Continuing a saved game: the inventory now, and as the running scene began. */
+export function restoreRun(game: Game, items: readonly SavedEntry[], entry: readonly SavedEntry[]): void {
+  const s = stateOf(game)
+  const full = (list: readonly SavedEntry[]): InventoryItem[] => list.map((i) => ({ name: i.name, count: i.count, icon: i.icon || iconFor(i.name) }))
+  s.inventory.restore(full(items))
+  s.entry = { scene: game.scenePath, items: full(entry) }
+}
+
+type SavedEntry = { name: string; count: number; icon?: string }
+
+/** A new run from the start (quitting to the title): nothing carried, nothing held, no checkpoint; the title card shows again. */
+export function resetRun(game: Game): void {
+  const s = stateOf(game)
+  s.inventory.restore([])
+  s.checkpoint = null
+  s.entry = null
+  s.lives = null
+  s.again = false
 }
 
 /**
@@ -482,10 +510,14 @@ export function stillInScene(game: Game, name: string): number | null {
 
 // --- checkpoints ---------------------------------------------------------------------------
 
-/** Remembers where the player comes back after a defeat (Checkpoint does this when touched). */
+/** Remembers where the player comes back after a defeat (Checkpoint does this when touched). Saved progress is written then (when the game saves). */
 export function setCheckpoint(game: Game, position: Vector3): void {
   stateOf(game).checkpoint = { scene: game.scenePath, position: position.clone() }
+  kitHooks.checkpoint?.(game)
 }
+
+/** Parts of the kit that listen in (gameplay/progress.ts saves at a checkpoint). */
+export const kitHooks: { checkpoint?: (game: Game) => void } = {}
 
 /** The checkpoint of the running scene, or null. */
 export function checkpointOf(game: Game): Vector3 | null {

@@ -18,6 +18,7 @@ import { CloseHandshake } from './close-handshake'
 import { applyDevDockIcon, devWindowIcon } from './app-icon'
 import { migrateUserData } from './user-data-migration'
 import { LEGACY } from '@shared/naming'
+import { setupPackagedApp } from './packaged'
 
 declare const __APP_VERSION__: string
 
@@ -41,6 +42,7 @@ if (DEV_SEAMS && !app.isPackaged && process.env.FOLIAGE_SHOT_QUIET === '1') {
 }
 
 app.setName(APP_NAME)
+setupPackagedApp(app)
 // Settings saved under the product's old name are copied over on the first start (automation: only from FOLIAGE_LEGACY_USER_DATA).
 {
   const automated = DEV_SEAMS && !app.isPackaged && process.env.FOLIAGE_USER_DATA

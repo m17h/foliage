@@ -746,8 +746,14 @@ export class SoundSystem implements Sounds {
     this.entities.delete(player)
   }
 
+  /** The editor paused Play: everything stops. */
   setPaused(paused: boolean): void {
     this.engine?.setPaused(paused)
+  }
+
+  /** The game paused itself (`game.pause()`): the world goes quiet and the music soft, under its menu. */
+  setGamePaused(paused: boolean): void {
+    this.engine?.setGamePaused(paused)
   }
 
   /** The editor's mute and volume. */

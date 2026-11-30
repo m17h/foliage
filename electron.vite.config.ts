@@ -27,6 +27,9 @@ const stripDevSeams = {
 export default defineConfig(({ command }) => ({
   main: {
     resolve: { alias },
+    // three is bundled, not loaded from node_modules: the main process only needs a few math
+    // classes and fflate from `three/examples/`, and installers leave `examples` folders out.
+    build: { externalizeDeps: { exclude: ['three'] } },
     define: { __APP_VERSION__: JSON.stringify(pkg.version), __FOLIAGE_DEV_SEAMS__: JSON.stringify(command === 'serve' || devSeams) },
     plugins: command === 'serve' || devSeams ? [] : [stripDevSeams],
   },

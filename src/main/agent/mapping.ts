@@ -1,5 +1,6 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { pixelToolLabels } from './pixel-tools'
+import { scopeSummary } from '../../shared/pixel/protect'
 import { rigToolLabels } from './rig-tools'
 import { modelToolLabels } from './model-tools'
 import { characterToolLabels } from './character-tools'
@@ -193,7 +194,7 @@ export function turnUsage(result: SDKResultMessage, previous: UsageTotals): Agen
 
 export function userPrompt(request: AgentSendRequest): string {
   if (!request.context) return request.text
-  const { scenePath, selection, board, pixel, character, screen, play, recent, consoleErrors, undone, handEdits } = request.context
+  const { scenePath, selection, board, pixel, character, screen, play, recent, consoleErrors, undone, handEdits, pixelLimit } = request.context
   // Replies the user undid (or brought back) since: those files are as listed now, whatever Claude remembers of them.
   const undoneContext = undone?.length ? { undone: undone.map((u) => `The user ${u.action === 'undone' ? 'undid your reply' : 'brought back your reply'} ${u.reply}; ${u.action === 'undone' ? 'these files are back as they were before it' : 'these files have its changes again'}: ${u.files.join(', ')}${u.more ? ` and ${u.more} more` : ''}.`) } : {}
   // The plan board only while the user looks at it or has cards selected, compactly.
@@ -204,7 +205,9 @@ export function userPrompt(request: AgentSendRequest): string {
   const pixelContext = pixel ? { pixelStudio: { doc: pixel.path, ...pixel, path: undefined } } : {}
   // The layered character open in the character editor (frames count from 0, as the character tools do).
   const characterContext = character ? { character } : {}
-  return `<editor-context>\n${JSON.stringify({ scenePath, selection, ...boardContext, ...pixelContext, ...characterContext, ...(screen ? { screen } : {}), ...(play ? { play } : {}), ...(recent?.length ? { recent } : {}), ...(consoleErrors ? { consoleErrors } : {}), ...undoneContext, ...(handEdits?.length ? { changedByUserSinceYourLastReply: handEdits } : {}) }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
+  // The user's limit for this reply: the editor refuses pixel changes outside it (frames count from 0).
+  const limitContext = pixelLimit ? { pixelRequestLimit: `This reply may change only ${scopeSummary(pixelLimit)}. Changes outside it are refused; work inside it and say what you left alone.` } : {}
+  return `<editor-context>\n${JSON.stringify({ scenePath, selection, ...boardContext, ...pixelContext, ...limitContext, ...characterContext, ...(screen ? { screen } : {}), ...(play ? { play } : {}), ...(recent?.length ? { recent } : {}), ...(consoleErrors ? { consoleErrors } : {}), ...undoneContext, ...(handEdits?.length ? { changedByUserSinceYourLastReply: handEdits } : {}) }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
 }
 export function friendlyError(error: unknown): string {
   const text = (error instanceof Error ? error.message : String(error)).slice(0, 1800)

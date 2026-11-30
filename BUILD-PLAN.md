@@ -276,11 +276,24 @@ engine-wide, verified on many setups, existing projects keep working.
 | [x] Q12 (done 2026-11-18) | Benchmark: reviewers are told the 5 scripted "user" hand edits per game (they include a hot-pink recolor and a moved wall) so they're noted separately from build quality. Both arms get the same kind of edits, so the comparison stays fair | S | Review prompt lists the edits |
 | [x] Q13 (done 2026-11-18) | Screen banding the owner saw in the 3D games. Find which artifact it is (gradient steps, shadow acne, z-fighting, dither patterns, post-effect stripes), fix the root cause engine-wide, and check 2D too | M | Before/after crops show no banding on many setups (starter, fog, night, interior, water, imported models); the look is otherwise unchanged; the frame-time cost is measured |
 
+## 4e. Pixel art: ideas brought in from pixel-art-gen (2026-11-30)
+
+The owner's separate prototype (`C:\Users\owner\.t3\projects\pixel-art-gen`, ~2k lines) was
+compared with Pixel Studio (~14k lines). Pixel Studio is ahead almost everywhere; three pieces
+are worth porting. Not ported: dual-grid tilesets (tile maps just stabilised), the Unity
+importer (Foliage is the engine), the QuickJS sandbox (ours is stronger), its exporters and history.
+
+| # | Change | Done when |
+|---|---|---|
+| [x] X1 (done 2026-11-30) | AI "fake pixel art" images become real sprites: drift-tolerant grid recovery, robust cell size, per-cell confidence, background cut that keeps enclosed dark areas. Measured before: the owner's wizard image not detected (face lost in fallback); synthetic mean 22.8% vs prototype 59.6% | Benchmark test well above both; wizard recovered 1:1; no false grids on paintings/photos; plain-words import flow |
+| [x] X2 (done 2026-11-30) | Enforced limits on Claude's pixel edits (selection = scope for that reply; refused outside it), user approvals of frames/animations, user locks Claude can't remove | Every AI write path checked by a test; scope chip in chat; Approve on the timeline |
+| [x] X3 (done 2026-11-30) | Motion checks: missing in-between, part jumps, twitch, no follow-through, nothing held; motion picture for Claude; key-pose workflow in the guide | Few or no findings on good kit/demo animations |
+
 ---
 
 ## 5. Phase 3: Next (about 1–2 months)
 
-- [ ] **Finish-a-game kit** as inspector-editable pieces: save/load, `game.pause()`,
+- [x] (done 2026-11-30) **Finish-a-game kit** as inspector-editable pieces: save/load, `game.pause()`,
   Title, Pause, Game Over and Win screens, a Goal behavior, scene fades (L).
   *Done when* Lantern Hollow goes title → win → restart → continue after quitting,
   with no custom code.
@@ -292,8 +305,8 @@ engine-wide, verified on many setups, existing projects keep working.
   world (M)
 - [ ] **Effects editor**: change a Claude-made particle effect without JSON (M)
 - [ ] **Chat and history saved per project** (S–M)
-- [ ] **Windows installer**, plus one Mac test run (M)
-- [ ] **About 8 scripted UI tests** on the existing dev-automation hooks, plus ESLint
+- [x] (done 2026-11-30; Mac run still to do) **Windows installer**, plus one Mac test run (M)
+- [x] (done 2026-11-30; CI waits for a GitHub remote) **About 8 scripted UI tests** on the existing dev-automation hooks, plus ESLint
   and CI (M)
 - [ ] **One place to add things**: Make merged into Add and Find; Plan off the title
   bar (M)
@@ -771,3 +784,51 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   - **Ruled out:** gradient banding, shadow acne, z-fighting and the fade dithers. 2D doesn't use the pass.
   - Evidence is in `.shots/q13-*`.
   - **Leftover:** half-resolution smoke edges in `effects/material.ts` have a similar rounding issue, estimated as minor.
+- 2026-11-30: Compared the owner's pixel-art-gen prototype with Pixel Studio (section 4e).
+  Owner approved porting X1–X3 and starting the Phase 3 pieces that are really missing.
+  Checked first: scene switching and Next level already exist. Missing are a pause menu (the
+  Pause key is declared but opens nothing), saved progress/Continue, scene fades, an editor
+  installer, ESLint, UI tests and CI. Four Opus agents started: A = X1, B = X2 + X3,
+  C = pause menu, saves, fades (finish-a-game kit), D = installer, ESLint, UI tests, CI.
+- 2026-11-30: **Finish-a-game kit done (agent C).** GameRules gains a pause menu (Esc/Start: Resume, Restart level,
+  How to play, Quit to title; "Automatic" stays off when the game's own code uses pause/Escape; Auto-pause on
+  focus loss in exports), saved progress (scene, checkpoint, lives, inventory, one-time pickups/chests/doors/
+  crates; autosave at level start, checkpoints, wins, quit), Continue / New game (asks first, Back picked) and
+  0.5 s scene fades. Code: `game.pause/resume/paused`, `pausedUpdate`, `game.save`, `remember()`,
+  `loadScene(path, {fade})`. Saves: exe in %APPDATA%<Game>, web per stable `gameId` (made on first export,
+  kept across re-exports), editor Play per project with Play > Clear saved progress. Broken/old saves start
+  fresh with one message. Existing projects: GameRules projects get the pause menu and fades, saving only with
+  a title screen. Lantern Hollow: title > win > restart > continue verified in editor, web and .exe. Limits:
+  Continue returns to the checkpoint, not the exact spot; raw-DOM Escape games need Pause menu: Off; a copied
+  project folder shares saves with the original.
+- 2026-11-30: **X2 and X3 done (agent B).** One guard where every pixel change is committed (`shared/pixel/protect.ts`,
+  `store/pixel.ts`) checks each Claude write against the reply's limit, the user's approvals and user locks, by
+  comparing before/after, so no path skips it (ops, scripts, polish, animate, redraw, palette, frames, timing,
+  Claude's undo, disk writes during a reply). Refusals start "Left alone:" and name the first pixel. Chat chip
+  "Claude may change: frames 4-6 · area · layer" with ×; Approve on the timeline (button, right-click, check marks);
+  layers record `lockedBy` and Claude can lift only its own. Motion checks A10-A14 (missing in-between, part
+  jump, twitch, no follow-through, nothing held) with Show me; onion picture labels step sizes; key-pose workflow
+  in the guide. False positives: 7 of 1,678 kit clips (real sword/staff jumps), 0 of 589 others. Limits: an
+  animation with uniformly big steps (the owner's rejected wizard cast) isn't flagged; scene/code changes in the
+  same reply aren't limited; new frames are always allowed.
+- 2026-11-30: **Shipping basics done (agent D).** `npm run dist`: per-user NSIS installer (141 MB, no admin, Start
+  menu, optional desktop shortcut, install folder always ends in Foliage); `scripts/dist-check.mjs` fails the build
+  if a runtime file or import is missing (found a real crash: electron-builder drops `three/examples`).
+  Checked by real install: welcome, new project, Pixel Studio, Lantern Hollow plays, export runs, uninstall keeps
+  projects. macOS dmg config untested. Lint is Oxlint (TS 7 has no JS compiler API, so typescript-eslint can't
+  run): 0 errors, 43 warnings, 2.4 s, in `verify`; fixed a hook-after-return crash in ObjectMenu. `npm run test:ui`:
+  10 scenarios, ~55 s, one window at a time. Fixed: dialogs opened from menus lost keyboard focus; a stopped
+  game kept running hidden for 400 ms (now freezes at once after saving). `.github/workflows/ci.yml` written and
+  actionlint-checked; runs once the owner creates a GitHub repo and pushes. Docs: `docs/INSTALL.md`.
+- 2026-11-30: **X1 done (agent A).** New `shared/pixel/grid-recovery.ts`: grid lines that follow drift, pixel size
+  chosen by how well it explains the image for the fewest pixels (no doubles/halves; non-square ok), per-pixel
+  confidence, background flood only through 2-px gaps (enclosed faces and dark outlines stay). Benchmark (80 cases,
+  `PIXEL_GRID_BENCH=1`): 23.5% -> 97.7%; the lead's original harness 22.8% -> 91.1% (prototype 59.6%); 0 false grids
+  on 21 photos/renders/paintings/UI shots. The owner's wizard comes back 35x43 with face, eyes, orb and staff.
+  Users: "This looks like pixel art drawn big" dialog with before/after, pixel-size nudge with live preview,
+  background toggle, ringed doubtful pixels, "Just shrink it"; big non-pixel images no longer fail over 1024 px;
+  work runs in a worker (longest frame 33 ms). Claude: `pixelSize` (0 = plain picture) and `removeBackground` on
+  pixel_create/pixel_reference; replies list doubtful pixels; scoring compares with the recovered sprite. Limits:
+  glow halos partly kept (86% on the glow case); file decode still on the main thread (~75-200 ms).
+- 2026-11-30: All four agents' work checked together: typecheck clean, lint 0 errors, 2,377 unit tests pass,
+  build OK, `npm run test:ui` 10/10. Lead trimmed pixel_create's tool text back under its 3,000-char budget.

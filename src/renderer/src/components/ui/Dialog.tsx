@@ -41,6 +41,29 @@ export interface DialogContentProps extends Omit<ComponentProps<typeof DialogPri
   bodyClassName?: string
 }
 
+const FIELDS = 'input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not(:disabled):not([readonly]), textarea:not(:disabled):not([readonly])'
+
+/**
+ * Where focus goes when a dialog opens: its first text field (text selected,
+ * so typing replaces it), else its primary button. False when it has neither
+ * (the caller then keeps the usual first focusable control).
+ */
+export function focusDialogStart(root: HTMLElement): boolean {
+  const shown = (el: HTMLElement) => el.getClientRects().length > 0
+  const field = [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(FIELDS)].find(shown)
+  if (field) {
+    field.focus({ preventScroll: true })
+    field.select()
+    return true
+  }
+  const primary = [...root.querySelectorAll<HTMLButtonElement>('button[data-variant="primary"]:not(:disabled)')].find(shown)
+  if (primary) {
+    primary.focus({ preventScroll: true })
+    return true
+  }
+  return false
+}
+
 /**
  * Dialog panel with header, scrollable body and footer. Escape and overlay
  * click close it; focus is trapped while open.
@@ -55,6 +78,7 @@ export function DialogContent({
   bodyClassName,
   children,
   onEscapeKeyDown,
+  onOpenAutoFocus,
   ...rest
 }: DialogContentProps) {
   return (
@@ -66,6 +90,13 @@ export function DialogContent({
         onEscapeKeyDown={(event) => {
           keepOpenForEditingEscape(event)
           onEscapeKeyDown?.(event)
+        }}
+        // A dialog's own choice wins; otherwise its first field, else its primary button.
+        onOpenAutoFocus={(event) => {
+          onOpenAutoFocus?.(event)
+          if (event.defaultPrevented) return
+          const root = event.currentTarget as HTMLElement | null
+          if (root && focusDialogStart(root)) event.preventDefault()
         }}
         {...rest}
       >

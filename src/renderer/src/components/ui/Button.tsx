@@ -95,6 +95,7 @@ export function Button({
       type={asChild ? undefined : (type ?? 'button')}
       aria-busy={loading || undefined}
       data-loading={loading || undefined}
+      data-variant={variant}
       className={buttonClassName({
         variant,
         size,

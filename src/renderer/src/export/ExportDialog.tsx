@@ -38,7 +38,9 @@ function ExportForm({ defaults }: { defaults: ExportDefaults }) {
   const folderId = useId()
   const nameRef = useRef<HTMLInputElement>(null)
 
+  // The form appears once the suggested folder has arrived, after the dialog opened: take focus then.
   useEffect(() => {
+    nameRef.current?.focus({ preventScroll: true })
     nameRef.current?.select()
   }, [])
 

@@ -48,25 +48,30 @@ const PICTURE_MODES = ['frame', 'frames', 'onion', 'compare', 'context', 'layers
 /** pixel_view modes: facts (info), the craft review (check), or a picture. */
 export const PIXEL_VIEW_MODES = ['info', 'check', ...PICTURE_MODES] as const
 
+/** Claude gives a plain number (under 2, e.g. 0: a plain picture); the engine takes false for that. */
+const rpcPixelSize = (v: number | undefined): number | false | undefined => (v === undefined ? undefined : v < 2 ? false : v)
+
 export const pixelSchemas = {
   pixel_create: {
     path: doc.optional().describe('Document to create, e.g. "art/hero.pixel.json" (with source: default next to it)'),
-    source: z.string().min(1).max(400).optional().describe('Make it from a project image, sprite sheet (*.sprite.json) or .aseprite/.ase (frames, layers, tags kept); upscaled pixel art is reduced to its true pixels'),
+    source: z.string().min(1).max(400).optional().describe('From a project image, sheet (*.sprite.json) or .aseprite/.ase (frames, layers, tags kept); pixel art drawn big becomes its true pixels'),
     width: z.number().int().min(1).max(1024).optional().describe('px (characters 16-48, items 12-24, tiles 16 or 32); with source: convert to it'),
     height: z.number().int().min(1).max(1024).optional(),
     palette: z.union([z.string().min(1).max(400), z.array(z.strictObject({ name: z.string().min(1).max(60), color: z.string().min(4).max(9), key: z.string().min(1).max(2).optional() })).min(1).max(255)]).optional()
-      .describe(`A built-in palette (${BUILTIN_PALETTES.map((p) => p.name).join(', ')}; default meadow; with source: the image's own colors), an existing document path to SHARE its palette (do this for every piece of one game), or colors [{name, color:"#rrggbb", key?}] (key = one grid character)`),
+      .describe(`A built-in palette (${BUILTIN_PALETTES.map((p) => p.name).join(', ')}; default meadow; with source: the image's own colors), a document path to SHARE its palette (every piece of one game), or colors [{name, color:"#rrggbb", key?}] (key = one grid character)`),
     colors: z.number().int().min(2).max(255).optional().describe('With source, no palette: colors to keep'),
-    into: z.strictObject({ doc, as: z.enum(['layer', 'reference']), frame: z.number().int().min(0).optional() }).optional().describe('With source: into an existing document instead, as a layer (its palette) or a reference'),
+    pixelSize: z.number().min(0).max(512).optional().describe('AI pixel art drawn big: image px per art pixel if the guess is wrong; 0: a plain picture'),
+    removeBackground: z.boolean().optional().describe('Pixel art drawn big: clear its backdrop'),
+    into: z.strictObject({ doc, as: z.enum(['layer', 'reference']), frame: z.number().int().min(0).optional() }).optional().describe('With source: into an existing document as a layer (its palette) or reference'),
     ramps: z.array(z.strictObject({ name: z.string().min(1).max(60), colors: z.array(z.union([z.number().int().min(1).max(255), z.string().min(1).max(60)])).min(1).max(32) })).max(64).optional().describe('Ramps darkest first, by color name or index (built-in palettes have them)'),
     layers: z.array(z.string().min(1).max(80)).min(1).max(64).optional().describe('Layer names, bottom first (default ["Layer 1"])'),
     frames: z.number().int().min(1).max(256).optional(),
     frameDuration: z.number().int().min(10).max(60000).optional().describe('ms per frame (default 100)'),
-    pixelsPerUnit: z.number().positive().max(10000).optional().describe('Export pixels per world meter (default 16)'),
-    normalMap: z.boolean().optional().describe('Also export a normal map for lit 2D scenes'),
+    pixelsPerUnit: z.number().positive().max(10000).optional().describe('Export px per meter (default 16)'),
+    normalMap: z.boolean().optional().describe('Also export a normal map (lit 2D)'),
     pivot: z.tuple([z.number(), z.number()]).optional().describe('[0.5,0] bottom-center (default; characters), [0.5,0.5] center (items)'),
     notes: z.string().max(20000).optional(),
-    style: z.string().min(1).max(400).optional().describe(`A look for the whole game: ${BUILTIN_STYLES.map((s) => s.name).join(', ')}, or a project *.pixelstyle.json. Sets palette, light, scale and drawing rules (kept in the notes; follow them).`),
+    style: z.string().min(1).max(400).optional().describe(`A look for the whole game: ${BUILTIN_STYLES.map((s) => s.name).join(', ')}, or a project *.pixelstyle.json. Sets palette, light, scale and drawing rules (in the notes; follow them).`),
     mustBeNew: z.boolean().optional(),
   },
   pixel_draw: {
@@ -94,7 +99,7 @@ export const pixelSchemas = {
   pixel_view: {
     doc: doc.optional().describe('Omit to list the project\'s pixel documents and the built-in palettes'),
     mode: z.enum(PIXEL_VIEW_MODES).optional()
-      .describe('info (default): facts; check: craft review; pictures: context (upscale + 1x/2x/3x), frame (grid, coordinates), frames (strip), onion (red first, blue last), compare (before/after, compareSteps back), layers, tiles (3x3 seams), reference (beside it, match score)'),
+      .describe('info (default): facts; check: craft review; pictures: context (upscale + 1x/2x/3x), frame (grid, coordinates), frames (strip), onion (motion: each frame over a red ghost of the one before, pixels changed per step, motion checks), compare (before/after, compareSteps back), layers, tiles (3x3 seams), reference (beside it, match score)'),
     rows: z.strictObject({ layer: layer.optional().describe('Omit for all visible layers merged'), frame: z.number().int().min(0).optional(), rect: rect.optional(), merged: z.boolean().optional() }).optional()
       .describe('info: the pixels as text rows of palette keys, for exact reading'),
     checks: z.boolean().optional().describe('info: quality warnings (default true)'),
@@ -122,6 +127,8 @@ export const pixelSchemas = {
     layer: layer.optional().describe('Layer to draw/compare (default "Art")'),
     frame: z.number().int().min(0).optional(),
     placement: z.strictObject({ x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive(), crop: rect.nullable().optional() }).optional().describe('Where the reference lands on the canvas (default: fit, bottom-aligned)'),
+    pixelSize: z.number().min(0).max(512).optional().describe('AI pixel art drawn big: image px per art pixel, if the guess in the reply is wrong; 0: a plain picture'),
+    removeBackground: z.boolean().optional().describe('start: make a flat backdrop transparent first (default true)'),
   },
   pixel_export: {
     doc,
@@ -168,18 +175,18 @@ const ALL_VIEW_FIELDS = [...new Set(Object.values(VIEW_FIELDS).flat())]
 
 export function pixelTools(invoke: EngineInvoker) {
   return [
-    compactTool('pixel_create', 'Create a pixel art document (<name>.pixel.json: layers, frames, animations, palette with ramps): blank (path, width, height) or from a source image, sheet or Aseprite file. Saving exports <name>.png + <name>.sprite.json (+ normal map) that sprites use. Decide size and palette first; later documents of a game take palette: "<first document path>" so all art shares it. Opens it when it exists.', pixelSchemas.pixel_create, { loose: { palette: '', ramps: '', into: '' } },
+    compactTool('pixel_create', 'Create a pixel art document (<name>.pixel.json: layers, frames, animations, palette with ramps), blank (path, width, height) or from a source image, sheet or Aseprite file. Saving exports <name>.png + <name>.sprite.json (+ normal map) for sprites. Decide size and palette first; a game\'s later documents take palette: "<first document path>" to share it. Opens it if it exists.', pixelSchemas.pixel_create, { loose: { palette: '', ramps: '', into: '' } },
       (p) => {
         if (p.source) {
           const blank = given(p, BLANK_ONLY)
           if (blank.length) return fail(`${blank.join(', ')}: only for a blank document. With source, pixel_create takes path, width, height, palette (a name or document), colors, into.`)
           if (Array.isArray(p.palette)) return fail('With source, palette is a built-in palette name or a document path (its palette is used), not a color list.')
-          return pixelCall(invoke, 'pixel.import', { source: p.source, path: p.path, width: p.width, height: p.height, palette: p.palette as string | undefined, colors: p.colors, into: p.into })
+          return pixelCall(invoke, 'pixel.import', { source: p.source, path: p.path, width: p.width, height: p.height, palette: p.palette as string | undefined, colors: p.colors, into: p.into, pixelSize: rpcPixelSize(p.pixelSize), removeBackground: p.removeBackground })
         }
         if (!p.path || !p.width || !p.height) return fail('A blank document needs path, width and height (or give source to make it from an image).')
-        const fromSource = given(p, ['colors', 'into'])
+        const fromSource = given(p, ['colors', 'into', 'pixelSize', 'removeBackground'])
         if (fromSource.length) return fail(`${fromSource.join(', ')}: only with source (making a document from an image).`)
-        const { source: _source, colors: _colors, into: _into, ...create } = p
+        const { source: _source, colors: _colors, into: _into, pixelSize: _pixelSize, removeBackground: _removeBackground, ...create } = p
         return pixelCall(invoke, 'pixel.create', { ...create, path: p.path, width: p.width, height: p.height })
       }),
     compactTool('pixel_draw', DRAW_DESCRIPTION, pixelSchemas.pixel_draw, { loose: { ops: 'Draw, fix and structure ops, applied in order', preview: PREVIEW_NOTE }, topic: 'pixel-ops' },
@@ -196,7 +203,7 @@ export function pixelTools(invoke: EngineInvoker) {
       }),
     compactTool('pixel_script', 'Run a paint script: JavaScript that draws layers and frames procedurally (loops, math-driven poses, seeded noise, reusable parts, isometric boxes) in a sandbox. Read the API first: engine_reference("pixel-script"). The script is saved with the document, so "make the scarf longer" is a small edit and a re-run (script: id, source: new version). Use it for anything procedural or repeated across frames; pixel_draw for small precise edits.', pixelSchemas.pixel_script, { loose: { preview: PREVIEW_NOTE } },
       (p) => pixelCall(invoke, 'pixel.script', p)),
-    compactTool('pixel_view', 'Look at a pixel document. mode info (default): size, palette by ramp (index, grid key, name, hex), layers, frames, animations, scripts, quality warnings (strays, banding, pillow shading, outline gaps, boiling); rows: pixels as text. Pictures: crisp upscale with grid and coordinates, game size, strip, onion skin, before/after, layers, tiled, beside its reference; check every piece at 1x too. check: the craft review pixel artists use (ramps, values, jaggies, outlines, contrast; animations: loop, flicker, jitter, timing), findings with where and the fix, score 0-100, "passed" = no blocking errors: before calling art done. No doc: lists documents and palettes.', pixelSchemas.pixel_view, { loose: { rows: '', region: 'Pictures: zoom into a region' } },
+    compactTool('pixel_view', 'Look at a pixel document. mode info (default): size, palette by ramp (index, grid key, name, hex), layers, frames, animations, scripts, quality warnings (strays, banding, pillow shading, outline gaps, boiling); rows: pixels as text. Pictures: crisp upscale with grid and coordinates, game size, strip, onion skin, before/after, layers, tiled, beside its reference; check every piece at 1x too. check: the craft review pixel artists use (ramps, values, jaggies, outlines, contrast; animations: loop, flicker, jitter, timing, missing in-betweens, parts that jump, twitches, follow-through, holds), findings with where and the fix, score 0-100, "passed" = no blocking errors: before calling art done. No doc: lists documents and palettes.', pixelSchemas.pixel_view, { loose: { rows: '', region: 'Pictures: zoom into a region' } },
       (p) => {
         const { doc, mode = 'info' } = p
         const fields = given(p, ALL_VIEW_FIELDS)
@@ -212,8 +219,8 @@ export function pixelTools(invoke: EngineInvoker) {
         const { rows: _rows, checks: _checks, scripts: _scripts, fix: _fix, tile: _tile, ...picture } = p
         return pixelCall(invoke, 'pixel.preview', { ...picture, doc, mode: mode as (typeof PICTURE_MODES)[number] })
       }),
-    tool('pixel_reference', 'Make a faithful pixel sprite of a reference image (painting, sketch, AI picture, fake pixel art) and measure it. action "start" (new documents) does an automatic first pass (background removed, hidden pixel grid recovered, feature-preserving downscale, palette, clean-up) and keeps the image as a reference. Each call returns a match score 0..100, what this size can reach, the worst regions (where, shape/tone/detail) and reference | drawing | overlay | differences. Loop: fix the worst region with pixel_draw, action "score"; stop at STOP.', pixelSchemas.pixel_reference,
-      (p) => pixelCall(invoke, 'pixel.reference', p)),
+    tool('pixel_reference', 'Make a faithful pixel sprite of a reference image (painting, sketch, AI picture, fake pixel art) and measure it. action "start" (new documents) does an automatic first pass (background removed, then pixel art drawn big back to its real pixels 1:1 with the doubtful ones listed to fix, else a feature-preserving downscale; palette, clean-up) and keeps the image as a reference. Each call returns a match score 0..100, what this size can reach, the worst regions (where, shape/tone/detail) and reference | drawing | overlay | differences. Loop: fix the worst region with pixel_draw, action "score"; stop at STOP.', pixelSchemas.pixel_reference,
+      (p) => pixelCall(invoke, 'pixel.reference', { ...p, pixelSize: rpcPixelSize(p.pixelSize) })),
     tool('pixel_export', 'Save a pixel document now and (re)write its export, returning the sprite sheet path and animation names for a scene sprite component (saving is automatic; call it before placing the art). gif / aseprite: also those files. parts: hand it to the layered-character system: each "part:<name>" layer as a cropped PNG plus the exact create_character call. Draw one layer per body part, export with parts, then create_character.', pixelSchemas.pixel_export,
       async (p) => {
         const { doc, gif, aseprite, parts } = p

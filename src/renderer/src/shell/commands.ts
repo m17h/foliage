@@ -41,6 +41,8 @@ import { EXPORT_COMMANDS } from '@/export/commands'
 import { copySelection, hasTextSelection, pasteObjects } from '@/world/clipboard'
 import { openToolOptions } from './tool-options'
 import { openFrameTime } from '@/perf/FrameTime'
+import { savedProgressStore } from '@/play/saved-progress'
+import { clearSavedProgress } from '@/play/controller'
 import { splatsEnabled } from '@/lib/app-settings'
 
 export const FOCUS_AGENT_EVENT = 'foliage:focus-agent-input'
@@ -632,6 +634,17 @@ export const COMMANDS = {
     editor: true,
     enabled: () => play().status === 'playing',
     run: openFrameTime,
+  },
+  'play.clearSave': {
+    label: 'Clear saved progress',
+    category: 'Play',
+    editor: true,
+    // Play in the editor keeps its own save per project (apart from exported games).
+    enabled: () => savedProgressStore.getState().has,
+    run: () => {
+      clearSavedProgress()
+      toast('Saved progress cleared', { id: 'play-save', description: 'Play starts a new game now.' })
+    },
   },
   'play.clearConsole': {
     label: 'Clear console',

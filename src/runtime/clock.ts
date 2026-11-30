@@ -7,6 +7,10 @@
  *     instead of piling up (no spiral of death)
  *   - `scale` slows down or speeds up game time; fixed steps keep their size
  *   - while paused nothing advances; `step()` advances one fixed step
+ *   - two kinds of pause, kept apart: `paused` is the editor's Play pause
+ *     (everything stops, the game's menus too); `held` is the game pausing
+ *     itself (`game.pause()`, its pause menu): game time stands still but
+ *     frames go on with real seconds, so menus work
  */
 import type { Time } from './api'
 
@@ -28,7 +32,10 @@ export class GameClock implements Time {
   elapsed = 0
   frame = 0
   unscaledDelta = 0
+  /** The editor paused Play (its Pause button): nothing runs. */
   paused = false
+  /** The game paused itself (`game.pause()`): game time stands still; only `pausedUpdate` hooks run, with real seconds. */
+  held = false
   /**
    * How far rendering is between the last two fixed steps (0..1). Moving
    * bodies are drawn interpolated by this much so motion is smooth at any
@@ -72,7 +79,7 @@ export class GameClock implements Time {
     const real = this.last === null ? 0 : Math.min(MAX_FRAME_DELTA, Math.max(0, (now - this.last) / 1000))
     this.last = now
     this.unscaledDelta = real
-    if (this.paused) {
+    if (this.paused || this.held) {
       plan.steps = 0
       plan.delta = 0
       this.delta = 0
@@ -99,6 +106,14 @@ export class GameClock implements Time {
   /** A single fixed step while paused (the host's "step"): one fixed step and a frame of the same length. */
   singleStep(): FramePlan {
     const plan = this.plan
+    if (this.held) {
+      // The game paused itself: a frame of real time for its menus, no game time.
+      this.delta = 0
+      this.unscaledDelta = FIXED_DELTA
+      plan.steps = 0
+      plan.delta = 0
+      return plan
+    }
     this.delta = FIXED_DELTA
     this.unscaledDelta = FIXED_DELTA
     this.elapsed += FIXED_DELTA

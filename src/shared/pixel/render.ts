@@ -275,12 +275,21 @@ export function renderPreview(doc: PixelDoc, req: PreviewRequest): Rgba8 {
         }
         return out
       }
+      // Step sizes: how many pixels changed since the frame before (the motion review reads them; a step far
+      // bigger than the rest is a missing in-between).
+      const changedPx = (a: Rgba8, b: Rgba8) => {
+        let c = 0
+        for (let p = 0; p < a.data.length; p += 4) if (a.data[p] !== b.data[p] || a.data[p + 1] !== b.data[p + 1] || a.data[p + 2] !== b.data[p + 2] || a.data[p + 3] !== b.data[p + 3]) c++
+        return c
+      }
       const panels: Rgba8[] = shown.map((f, i) => {
         const prev = shown[(i - 1 + shown.length) % shown.length]!
         const img = newImage(region.w, region.h)
-        if (shown.length > 1) drawScaled(img, tinted(frameImg(doc, prev), [255, 60, 60]), 0, 0, 1, 0.55)
-        drawScaled(img, frameImg(doc, f), 0, 0, 1)
-        return renderPanel(img, { scale, background: 'dark', label: `F${f} OVER F${prev}`, origin })
+        const before = frameImg(doc, prev)
+        const now = frameImg(doc, f)
+        if (shown.length > 1) drawScaled(img, tinted(before, [255, 60, 60]), 0, 0, 1, 0.55)
+        drawScaled(img, now, 0, 0, 1)
+        return renderPanel(img, { scale, background: 'dark', label: shown.length > 1 ? `F${f} OVER F${prev} ${changedPx(before, now)}PX` : `F${f}`, origin })
       })
       if (shown.length > 1) {
         const a = frameImg(doc, shown[0]!)
@@ -300,7 +309,7 @@ export function renderPreview(doc: PixelDoc, req: PreviewRequest): Rgba8 {
         }
         panels.push(renderPanel(diff, { scale, background: 'dark', label: `CHANGED F${shown[0]}>F${shown[1]}`, origin }))
       }
-      return layoutPanels(panels, { maxWidth: maxSize, title: req.title ?? 'ONION: RED = PREVIOUS FRAME' })
+      return layoutPanels(panels, { maxWidth: maxSize, title: req.title ?? 'ONION: RED = PREVIOUS FRAME, PX = PIXELS CHANGED' })
     }
     case 'compare': {
       const f = frames[0] ?? 0

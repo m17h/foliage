@@ -37,7 +37,7 @@ const option = (name, fallback) => {
 }
 
 // In Electron, a top-level await in the main module would delay the app's ready event forever.
-if (process.versions.electron) runElectron()
+if (process.versions.electron) void runElectron()
 else await runLauncher()
 
 // --- launcher (plain Node): bundle, then start Electron on this file ---------------------

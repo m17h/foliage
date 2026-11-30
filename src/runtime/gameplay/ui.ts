@@ -53,11 +53,12 @@ export interface DialogPage {
 
 /**
  * A full-screen card over the game: the title, "Level complete!", "Game
- * over". The game rules (GameRules) say what it reads and which choice is
- * picked; the player picks with the keys GameRules reads, or a click.
+ * over", the pause menu and its pages (how to play, "Start a new game?").
+ * The game rules (GameRules) say what it reads and which choice is picked;
+ * the player picks with the keys GameRules reads, the mouse, or a click.
  */
 export interface ScreenSpec {
-  kind: 'title' | 'win' | 'lose'
+  kind: 'title' | 'win' | 'lose' | 'pause' | 'help' | 'confirm'
   title: string
   /** A line under the title ("Coins 10 / 10 · 1:23"). */
   text?: string
@@ -71,6 +72,8 @@ export interface ScreenSpec {
   backdrop: string
   /** Key hints under the choices ("Space", "Enter"). */
   keys?: string[]
+  /** The key that goes back or closes the card, and what it does ("Esc", "Resume"). */
+  back?: { key: string; label: string }
   /** How to play, on the card (the title): the controls ("Space" "Jump"), or a line written by hand. */
   controls?: HelpControl[]
   controlsText?: string
@@ -276,6 +279,7 @@ export class GameplayUI {
   private screen: ScreenSpec | null = null
   private screenKey = ''
   private screenPick: ((choice: number) => void) | null = null
+  private screenHover: ((choice: number) => void) | null = null
   private status: LoopStatus | null = null
   private lastStatus = ''
   private bannerUntil = 0
@@ -560,9 +564,10 @@ export class GameplayUI {
     return !!this.screen
   }
 
-  /** Called with the index of a choice the player clicks. */
-  onScreenChoice(fn: ((choice: number) => void) | null): void {
+  /** Called with the index of a choice the player clicks (and, with `hover`, one the mouse moves onto). */
+  onScreenChoice(fn: ((choice: number) => void) | null, hover: ((choice: number) => void) | null = null): void {
     this.screenPick = fn
+    this.screenHover = fn ? hover : null
   }
 
   /** Dims the whole view to `amount` (0 clear .. 1 solid) over `seconds`, in `color` (default near black). */
@@ -732,7 +737,8 @@ export class GameplayUI {
       })
       .join('')
     const keys = (sc.keys ?? []).map((k) => this.keyCap(k)).join('<span style="opacity:0.7">or</span>')
-    const hint = keys ? `<div style="margin-top:1.1em;font-size:0.75em;color:${t.sub};display:flex;align-items:center;justify-content:center;gap:0.45em">${keys}${sc.choices.length > 1 ? '<span>· arrows choose</span>' : ''}</div>` : ''
+    const back = sc.back ? `<span style="margin-left:0.6em">${this.keyCap(sc.back.key)}</span><span>${escapeHtml(sc.back.label)}</span>` : ''
+    const hint = keys ? `<div style="margin-top:1.1em;font-size:0.75em;color:${t.sub};display:flex;align-items:center;justify-content:center;gap:0.45em;flex-wrap:wrap">${keys}${sc.choices.length > 1 ? '<span>· arrows choose</span>' : ''}${back}</div>` : ''
     const sub = sc.text ? `<div style="margin-top:0.6em;color:${t.sub}">${escapeHtml(sc.text)}</div>` : ''
     // How to play, on the title card: the controls under the goal.
     const how = sc.controlsText || sc.controls?.length ? `<div style="margin-top:0.9em;font-size:0.78em;color:${t.text}">${this.controlsRow(sc.controls ?? [], sc.controlsText)}</div>` : ''
@@ -740,6 +746,7 @@ export class GameplayUI {
     this.screenBox.innerHTML = `<div style="${cardStyle};font:${t.font.replace(/"/g, "'")};text-align:center;max-width:94%;box-sizing:border-box;transform:${first ? 'translateY(0.8em) scale(0.96)' : 'translateY(0) scale(1)'};transition:transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2)"><div style="${titleStyle}">${escapeHtml(sc.title)}</div>${sub}${how}<div style="margin-top:1.2em;display:flex;flex-direction:column;align-items:center;gap:${pixel ? `${u * 2.5}px` : '0.55em'}">${choices}</div>${hint}</div>`
     for (const node of this.screenBox.querySelectorAll<HTMLElement>('[data-screen-choice]')) {
       node.onclick = () => this.screenPick?.(Number(node.dataset.screenChoice))
+      node.onmouseenter = () => this.screenHover?.(Number(node.dataset.screenChoice))
     }
   }
 

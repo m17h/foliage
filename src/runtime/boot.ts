@@ -18,6 +18,7 @@ import { errorParts, forwardConsole, Host } from './host'
 import { initPhysics } from './physics/world'
 import { loadSliders } from './sliders'
 import { provideSplatData, setSplatsHosted } from './render/splats/provided'
+import { hostBackend } from './save'
 import type { DecodedSplat } from './render/splats/decode'
 
 declare global {
@@ -32,6 +33,8 @@ export async function boot(options: GameBootOptions): Promise<void> {
   const printError = console.error.bind(console)
   const query = new URLSearchParams(location.search)
   const mode: GameMode = query.get('mode') === 'inspect' ? 'inspect' : 'play'
+  // Play in the editor (the editor sets it on the page URL; a web export inside an itch.io frame has none).
+  const editor = query.get('editor') === '1' && host.connected
 
   const registry = buildRegistry([...(options.modules ?? []), ...BUILTIN_MODULES])
   for (const problem of registry.problems) {
@@ -42,6 +45,13 @@ export async function boot(options: GameBootOptions): Promise<void> {
   // The editor answers "ready" with the controls it has (they may be newer than the saved file);
   // keep them until the runtime exists.
   const early: { controls?: unknown; sliders?: unknown } = {}
+  // In the editor the project's saved progress comes from the editor, right after "ready".
+  let gotSave: (text: string | null) => void = () => {}
+  const savedText = new Promise<string | null>((resolve) => {
+    gotSave = resolve
+    if (!editor || mode !== 'play') resolve(null)
+    else setTimeout(() => resolve(null), 3000)
+  })
   // Splats the editor already decoded arrive right after "ready" (runtime/render/splats/provided.ts).
   // Only inside the editor: an exported game has no host and decodes its splats itself without waiting.
   if (mode === 'play' && host.connected) setSplatsHosted(true)
@@ -52,6 +62,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
   const stopEarlyListener = mode === 'play' ? host.listen((message) => {
     if (message.type === 'set-controls') early.controls = message.controls
     if (message.type === 'set-sliders') early.sliders = message.sliders
+    if (message.type === 'set-save') gotSave(typeof message.data === 'string' ? message.data : null)
   }) : () => {}
   host.post({ type: 'ready', mode, behaviors: registry.infos })
   if (mode === 'inspect') return
@@ -74,7 +85,8 @@ export async function boot(options: GameBootOptions): Promise<void> {
     container.style.position = 'relative'
     // Rapier's WebAssembly must be ready before the physics world exists.
     await initPhysics()
-    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError })
+    const saves = editor ? hostBackend(await savedText, (data) => host.post({ type: 'save', data })) : undefined
+    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, mainScene: options.mainScene, editor, saves, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined })
     window.__game = runtime
     stopEarlyListener()
     if (early.controls !== undefined) runtime.applyHostControls(early.controls)

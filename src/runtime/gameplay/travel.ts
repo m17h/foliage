@@ -13,6 +13,11 @@ export function arriveAt(game: Game, target: string): void {
   else arrivals.delete(game)
 }
 
+/** Where the player will arrive in the scene starting now, without taking it, or ''. */
+export function peekArrival(game: Game): string {
+  return arrivals.get(game) ?? ''
+}
+
 /** Where the player should arrive in this scene (once), or ''. */
 export function takeArrival(game: Game): string {
   const t = arrivals.get(game) ?? ''

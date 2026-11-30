@@ -150,6 +150,14 @@ export class InputState implements Input, InputSource {
   /** Set by the DOM binding. */
   requestLock: () => void = () => {}
   requestUnlock: () => void = () => {}
+  /**
+   * The game's own code asked about the pause action or the keys of a pause
+   * (Escape, a controller's Start): it pauses its own way, so the engine's pause
+   * menu (GameRules, "Automatic") stays out of its way. Reads made through
+   * `menu()` (the engine's menus) don't count.
+   */
+  readsPauseKeys = false
+  private menuReads = 0
   /** Where misuse of the input API is reported (once per distinct message). */
   warn: (message: string) => void = (message) => console.warn(message)
   private readonly warned = new Set<string>()
@@ -241,18 +249,35 @@ export class InputState implements Input, InputSource {
     return this.lookup(name, 'button', caller) ? name : null
   }
 
+  /** Runs `read` as the engine's menus reading keys (it doesn't count as the game reading the pause keys). */
+  menu<T>(read: () => T): T {
+    this.menuReads++
+    try {
+      return read()
+    } finally {
+      this.menuReads--
+    }
+  }
+
+  private notePause(name: string): void {
+    if (this.menuReads === 0 && PAUSE_KEYS.has(name)) this.readsPauseKeys = true
+  }
+
   down(name: string): boolean {
+    this.notePause(name)
     const key = this.buttonName(name, 'down')
     if (key === null) return false
     return isActionName(key) ? this.actionsHeld.has(key) : this.codeHeld(key)
   }
 
   pressed(name: string): boolean {
+    this.notePause(name)
     const key = this.buttonName(name, 'pressed')
     return key !== null && (this.inFixedStep ? this.fixedDown : this.frameDown).has(key)
   }
 
   released(name: string): boolean {
+    this.notePause(name)
     const key = this.buttonName(name, 'released')
     return key !== null && (this.inFixedStep ? this.fixedUp : this.frameUp).has(key)
   }
@@ -317,8 +342,12 @@ export class InputState implements Input, InputSource {
   }
 
   unlockPointer(): void {
+    this.unlockAsked = performance.now()
     this.requestUnlock()
   }
+
+  /** When code last let the pointer go (performance.now() ms): a lock lost otherwise was the player's Esc. */
+  unlockAsked = Number.NEGATIVE_INFINITY
 
   vibrate(strength = 0.5, seconds = 0.2): void {
     const pad = this.activePad
@@ -592,6 +621,21 @@ export class InputState implements Input, InputSource {
     }
   }
 
+  /**
+   * Forgets every press, release and mouse or wheel movement not yet seen by
+   * the game (after a frame while it was paused): the key that closes a pause
+   * menu doesn't also jump, and the camera doesn't jump either.
+   */
+  forgetEdges(): void {
+    this.frameDown.clear()
+    this.frameUp.clear()
+    this.fixedDown.clear()
+    this.fixedUp.clear()
+    this.fixedMousePending.set(0, 0)
+    this.fixedWheelPending = 0
+    for (const v of this.pendingDirections.values()) v.set(0, 0)
+  }
+
   /** Clears frame edges. Call at the end of a frame. */
   endFrame(): void {
     this.frameDown.clear()
@@ -621,6 +665,9 @@ export class InputState implements Input, InputSource {
     this.fixedUp.clear()
   }
 }
+
+/** The pause action and the keys games pause with: code reading them pauses its own way. */
+const PAUSE_KEYS = new Set(['pause', 'Escape', 'GamepadStart'])
 
 /** Maps a mouse button index to its code ("Mouse0".."Mouse4"). */
 export function mouseCode(button: number): string {

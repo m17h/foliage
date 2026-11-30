@@ -30,6 +30,7 @@ export interface FrameParts {
 /** Runs a planned frame. Returns false when `stop()` became true midway (a scene change began). */
 export function runFrame(parts: FrameParts, plan: FramePlan, stop: () => boolean = () => false): boolean {
   const { clock, input, world, physics, timers } = parts
+  if (clock.held) return runPausedFrame(parts, stop)
   // Where the time goes (perf/profile.ts): physics, game code, animation.
   const profile = frameProfile
   input.beginFrame(clock.unscaledDelta)
@@ -68,5 +69,22 @@ export function runFrame(parts: FrameParts, plan: FramePlan, stop: () => boolean
   world.lateUpdate(plan.delta)
   profile.add(STAGE.scripts, performance.now() - u)
   input.endFrame()
+  return !stop()
+}
+
+/**
+ * A frame while the game has paused itself (`game.pause()`): no physics, no
+ * timers, no `update`, nothing animates; only `pausedUpdate` hooks run (a
+ * pause menu), with real seconds. Every key pressed meanwhile is forgotten
+ * when the frame ends, so the key that closes the menu doesn't also jump.
+ */
+export function runPausedFrame(parts: FrameParts, stop: () => boolean = () => false): boolean {
+  const { clock, input, world } = parts
+  input.beginFrame(clock.unscaledDelta)
+  const t = performance.now()
+  world.pausedUpdate(clock.unscaledDelta)
+  frameProfile.add(STAGE.scripts, performance.now() - t)
+  input.endFrame()
+  input.forgetEdges()
   return !stop()
 }

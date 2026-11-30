@@ -238,6 +238,7 @@ function ModelStep({ state, onModel }: { state: PixelFlowState; onModel(path: st
     <div className="flex flex-col gap-4">
       <p className="text-sm text-fg-muted">Which 3D character becomes pixel art? Any humanoid works; the bake turns it into sprites in every direction.</p>
       <div className="grid grid-cols-3 gap-2">
+        {/* oxlint-disable-next-line react/rules-of-hooks -- not a React hook: a plain function whose name starts with "use" */}
         <Choice icon={UserRoundPlus} title="Built-in adventurer" line="Sword, cape and 12 animations, made by Foliage." busy={busy === 'builtin'} selected={state.source === 'builtin'} onClick={() => void useBuiltin()} testid="flow-builtin" />
         <Choice icon={FileUp} title="Import a model…" line=".glb or .gltf from your computer." busy={busy === 'import'} selected={state.source === 'import'} onClick={() => void importOne()} />
         <Choice icon={Sparkles} title="Ask the AI to model one" line="It models it in Blender, then bakes it." onClick={askAI} accent />

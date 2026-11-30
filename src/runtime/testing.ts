@@ -22,6 +22,9 @@ import { SplatCollisionAssets } from './splats/assets'
 import { SplatSystem } from './render/splats/system'
 import type { ErrorOrigin } from '@shared/play'
 import { silentMusic, silentSounds } from './sound/silent'
+import { memoryBackend, SaveStore } from './save'
+import { attachSaves, createSaveApi, enterScene, sceneBuilt } from './gameplay/progress'
+import { sceneEntered } from './gameplay/kit'
 
 export interface TestGame {
   world: SceneWorld
@@ -34,6 +37,8 @@ export interface TestGame {
   errors: { message: string; origin?: ErrorOrigin }[]
   /** Elements added with game.addUI. */
   ui: { textContent: string; style: Record<string, string>; removed: boolean }[]
+  /** Where the game's save lives (its text after the last write; null: none). */
+  saved: { text: string | null }
   warnings: string[]
   /** Runs frames of exactly one fixed step each (alpha 1: shown poses equal simulation poses). */
   step(count?: number): void
@@ -54,6 +59,14 @@ export async function createTestGame(
     files?: ReadonlyMap<string, Uint8Array>
     /** Load tilemaps (descriptions and chunks read from `files`), with their colliders. */
     tilemaps?: boolean
+    /** The saved progress the game starts with (JSON text, runtime/save.ts); writes land in `saved`. */
+    save?: string | null
+    /** The running scene's path (default "scenes/main.scene.json"). */
+    scenePath?: string
+    /** Other scenes `game.loadScene` can load, by path (the running one reloads from `scene`). */
+    scenes?: Record<string, unknown>
+    /** Play in the editor (saves don't continue by themselves unless at the main scene). */
+    editor?: boolean
   } = {},
 ): Promise<TestGame> {
   await initPhysics()
@@ -89,10 +102,41 @@ export async function createTestGame(
   const persistent = new Scope(report)
   setFallbackOwner(persistent)
   const fallbackCamera = new PerspectiveCamera()
+  const saved = memoryBackend(options.save ?? null)
   /** Stand-ins for HUD elements (there is no DOM in tests). */
   const ui: { textContent: string; style: Record<string, string>; removed: boolean }[] = []
+  let current = { path: options.scenePath ?? 'scenes/main.scene.json', raw: scene, doc }
+  /** Builds a scene as the running game does: the kit hears it start, the save is put back, the world is built. */
+  const build = (d: SceneDoc) => {
+    physics.planar = d.mode === '2d'
+    physics.gravity.set(d.gravity[0], d.gravity[1], d.gravity[2])
+    sceneEntered(game)
+    enterScene(game)
+    world.load(d)
+    sceneBuilt(game)
+  }
   const game = {
-    sceneMode: doc.mode,
+    get sceneMode() {
+      return current.doc.mode
+    },
+    get scenePath() {
+      return current.path
+    },
+    /** Loads a scene from `options.scenes` (or the running one again), at once (headless games don't fade). */
+    async loadScene(path: string) {
+      const raw = options.scenes?.[path] ?? (path === current.path ? current.raw : undefined)
+      if (raw === undefined) throw new Error(`Scene "${path}" is not one of the test's scenes.`)
+      const next = validateScene(raw)
+      if (!next.ok) throw new Error(next.error)
+      // As the running game: the current frame finishes before the scene is torn down.
+      await Promise.resolve()
+      world.destroyAll()
+      clock.held = false
+      clock.scale = 1
+      current = { path, raw, doc: next.doc }
+      await world.preload(next.doc)
+      build(next.doc)
+    },
     get camera() {
       return world.cameraEntities.find((e) => e.active)?.camera ?? fallbackCamera
     },
@@ -114,6 +158,21 @@ export async function createTestGame(
     physics,
     sound: silentSounds(),
     music: silentMusic(),
+    // The game's own pause (game.pause()): the frame runs only pausedUpdate hooks (frame.ts).
+    get paused() {
+      return clock.held
+    },
+    pause() {
+      clock.held = true
+      input.forgetEdges()
+    },
+    resume() {
+      clock.held = false
+      input.forgetEdges()
+    },
+    get save() {
+      return saveApi
+    },
     after: (s: number, fn: () => void) => timers.after(s, fn),
     every: (s: number, fn: () => void) => timers.every(s, fn),
     spawn: (...args: Parameters<SceneWorld['spawn']>) => world.spawn(...args),
@@ -125,6 +184,8 @@ export async function createTestGame(
       return [...world.list]
     },
   } as unknown as Game
+  attachSaves(game, new SaveStore(saved, (message) => warnings.push(message)), { editor: options.editor === true, mainScene: 'scenes/main.scene.json' })
+  const saveApi = createSaveApi(game)
   const world: SceneWorld = new SceneWorld({
     physics,
     registry,
@@ -139,10 +200,8 @@ export async function createTestGame(
     report,
     warn: (message) => warnings.push(message),
   })
-  physics.planar = doc.mode === '2d'
-  physics.gravity.set(doc.gravity[0], doc.gravity[1], doc.gravity[2])
   await world.preload(doc)
-  world.load(doc)
+  build(doc)
   const parts = { clock, input, world, physics, timers }
   let now: number | null = null
   return {
@@ -156,6 +215,7 @@ export async function createTestGame(
     errors,
     warnings,
     ui,
+    saved,
     step(count = 1) {
       for (let i = 0; i < count; i++) {
         // As the game does before drawing each frame: tilemap colliders catch up with loaded or edited chunks.

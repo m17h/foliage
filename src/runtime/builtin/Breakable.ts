@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, fire, type DamageInfo, type DamageOutcome } from 'engine'
+import { defineBehavior, fire, remember, remembered, type DamageInfo, type DamageOutcome } from 'engine'
 
 /**
  * Something that breaks when hit: a crate, a pot, a cracked wall, tall
@@ -47,9 +47,17 @@ export default defineBehavior({
         }
       }
       fire(game, entity, 'broken', {})
+      remember(game, entity, 'broken')
       entity.destroy()
     }
     return {
+      start() {
+        // Broken before (saved progress): gone, quietly.
+        if (remembered(game, entity) === 'broken') {
+          broken = true
+          entity.destroy()
+        }
+      },
       /** Hits from attacks and shots (`damage()` from engine). */
       takeDamage(info: DamageInfo): DamageOutcome {
         if (broken) return 'ignored'

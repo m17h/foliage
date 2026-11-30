@@ -69,6 +69,8 @@ export interface GameBootOptions {
   entry: Record<string, unknown> | null
   /** Every reusable object file (`*.object.json`) of the project, read before the game starts. */
   objectFiles?: string[]
+  /** Exported games: the game's own id; its saved progress is kept under it (runtime/save.ts `saveKey`). */
+  gameId?: string
 }
 
 // --- game -> editor ---------------------------------------------------------
@@ -160,7 +162,10 @@ export interface GameSnapshot {
   /** Seconds of game time since the scene started. */
   time: number
   frame: number
+  /** The editor paused Play. */
   paused: boolean
+  /** The game paused itself (`game.pause()`, its pause menu). */
+  gamePaused?: boolean
   /** At most `SNAPSHOT_ENTITY_LIMIT` entities; `truncated` says whether more exist. */
   entities: SnapshotEntity[]
   truncated: boolean
@@ -188,6 +193,8 @@ export type GameMessage =
   | { type: 'capture'; requestId: number; image: { mimeType: 'image/jpeg'; base64: string; width: number; height: number } | null }
   /** Answer to `placement`: the placement lint's lines (empty when everything stands where it should). */
   | { type: 'placement'; requestId: number; lines: string[] }
+  /** Play in the editor: the game saved its progress (JSON text, runtime/save.ts), or cleared it (null). The editor keeps it per project. */
+  | { type: 'save'; data: string | null }
 
 // --- editor -> game ---------------------------------------------------------
 
@@ -236,6 +243,13 @@ export type HostMessage =
   | { type: 'set-audio'; muted: boolean; volume?: number }
   /** Splats the editor already decoded (runtime/render/splats/provided.ts), sent after "ready": Play shows them without decoding again. `data` is a DecodedSplat. */
   | { type: 'splat-data'; key: string; data: unknown }
+  /**
+   * Play in the editor (`editor=1` on the page URL): the project's saved progress, sent right after
+   * "ready" (the game waits for it before it starts), and again (null) when the user clears it.
+   */
+  | { type: 'set-save'; data: string | null }
+  /** Play is stopping (the user pressed Stop): the game saves as when it quits and goes quiet; the frame goes a moment later. */
+  | { type: 'closing' }
 
 /** Envelope for `postMessage` in both directions, so unrelated messages are ignored. */
 export interface GameEnvelope<M> {

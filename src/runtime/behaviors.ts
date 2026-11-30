@@ -13,6 +13,7 @@ export const HOOK_NAMES = [
   'update',
   'fixedUpdate',
   'lateUpdate',
+  'pausedUpdate',
   'onCollisionEnter',
   'onCollisionExit',
   'onTriggerEnter',

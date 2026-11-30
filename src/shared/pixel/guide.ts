@@ -24,10 +24,12 @@ are checked for common mistakes. The working method:
    reads badly and what the quality checks report (stray pixels, doubled
    lines, banding, pillow shading, art cut off by the canvas); \`pixel_view\` mode
    \`check\` reviews the craft rules before art is done.
-5. Animation: start each frame as a copy of the previous one (\`addFrames\`
-   copyOf), change only what moves, keep loops seamless, check the onion and
-   frames previews; 80-150 ms per frame, longer holds on key poses. Part
-   layers: \`pixel_animate\` (no boiling); jointed characters: \`pixel_export\` with \`parts\`.
+5. Animate in passes: key poses, then spacing (hold keys 140 ms+, fast
+   mid-action, settle last), then in-betweens where a step is far
+   bigger than others (\`pixel_view\` onion shows step sizes). Copy
+   frames forward (\`addFrames\` copyOf). Part layers: \`pixel_animate\`;
+   jointed: \`pixel_export\` \`parts\`. Leave frames the user approved
+   and layers they locked.
 6. Tiles, textures, iso ground, effects, direction clips: \`pixel_generate\`.
 
 From a picture: \`pixel_reference\` makes a first pass and scores it against

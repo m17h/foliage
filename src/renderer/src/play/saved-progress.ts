@@ -1,0 +1,68 @@
+/**
+ * Saved progress of Play in the editor: the game's save (runtime/save.ts) as
+ * the game sent it, kept per project in the editor's own storage. It is apart
+ * from the saves of exported games (those live with the player), so testing
+ * here never touches a player's save and the other way round.
+ *
+ * The game asks for it as it starts (the controller answers "ready" with
+ * it), sends every save back, and Play menu › Clear saved progress forgets
+ * it (a running game is told too).
+ */
+import { create } from 'zustand'
+
+const PREFIX = 'foliage.playSave.v1:'
+/** Largest save kept (the game refuses bigger ones anyway). */
+export const MAX_PLAY_SAVE = 1_100_000
+
+interface SavedProgressState {
+  /** The open project has saved progress from Play. */
+  has: boolean
+}
+
+export const useSavedProgress = create<SavedProgressState>(() => ({ has: false }))
+export const savedProgressStore = useSavedProgress
+
+let project: string | null = null
+
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
+const keyOf = (projectPath: string) => `${PREFIX}${projectPath.replace(/\\/g, '/').toLowerCase()}`
+
+/** The project now open (null: none): what the menu shows follows it. */
+export function setSavedProgressProject(projectPath: string | null): void {
+  project = projectPath
+  useSavedProgress.setState({ has: projectPath ? readPlaySave(projectPath) !== null : false })
+}
+
+/** The saved progress of a project, or null. */
+export function readPlaySave(projectPath: string): string | null {
+  try {
+    return storage()?.getItem(keyOf(projectPath)) ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Keeps (or, with null, forgets) a project's saved progress. */
+export function writePlaySave(projectPath: string, data: string | null): void {
+  const s = storage()
+  if (!s) return
+  try {
+    if (data === null || data === '') s.removeItem(keyOf(projectPath))
+    else if (data.length <= MAX_PLAY_SAVE) s.setItem(keyOf(projectPath), data)
+  } catch {
+    // Storage full: the game plays on; its next save tries again.
+  }
+  if (projectPath === project) useSavedProgress.setState({ has: readPlaySave(projectPath) !== null })
+}
+
+/** Forgets the open project's saved progress. */
+export function clearPlaySave(): void {
+  if (project) writePlaySave(project, null)
+}

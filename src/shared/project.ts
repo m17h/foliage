@@ -25,8 +25,12 @@ export const ProjectManifestSchema = z.object({
   name: z.string().min(1),
   /** Project-relative path (forward slashes) of the scene opened by default. */
   mainScene: z.string().min(1).default('scenes/main.scene.json'),
+  /** The game's own id, made at its first export: exported games keep their saved progress under it (main/export/game-id.ts). */
+  gameId: z.string().regex(/^[a-z0-9-]{6,64}$/).optional().catch(undefined),
 })
 export type ProjectManifest = z.infer<typeof ProjectManifestSchema>
+/** What a game id looks like ("g-" and 32 hex digits when made by Foliage). */
+export const GAME_ID_PATTERN = /^[a-z0-9-]{6,64}$/
 
 export interface ProjectInfo {
   /** Absolute path of the project folder. */

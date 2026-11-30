@@ -12,6 +12,8 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  BadgeCheck,
+  Check,
   Code,
   Copy,
   CopyPlus,
@@ -63,11 +65,13 @@ import { file as pixelFile, setPixelView } from '@/store/pixel'
 import { activeLayerId, setFrame, userApply } from './actions'
 import { addFrame, addLayer, deleteFrames, moveFrames, stepFrame } from './edit-commands'
 import { currentTarget, useDocField, useDocUi, usePixelView } from './hooks'
-import { askAboutText, quickRequestText } from './requests'
+import { askAboutText, quickRequestText, requestScope } from './requests'
 import { useStudio } from './studio-store'
 import { openAnimate } from './AnimateDialog'
 import { addDirections } from './edit-commands'
 import { ANIMATION_TONES, animationAt, celStates, frameAtTime, framesPhrase, freeAnimationName, playOrder, selectFrames, type CelState } from './timeline-model'
+import { approvedFrames } from '@shared/pixel/protect'
+import { approveAnimation, approveFrames, unapproveFrame } from './approval'
 
 const CELL = 22
 const LAYER_COLUMN = 208
@@ -141,6 +145,8 @@ export function Timeline({ path }: { path: string }) {
   const rows = [...layers].reverse()
   const scriptOf = (layer: PixelLayer) => scripts.find((s) => s.layers.includes(layer.id)) ?? null
   const anim = animationAt(animations, frame)
+  // Approved frames (on their own or in an approved animation): Claude can't change them.
+  const approved = useMemo(() => approvedFrames({ frames, animations }), [frames, animations])
 
   return (
     <section aria-label="Layers and frames" className="flex shrink-0 flex-col border-t border-line bg-panel" style={{ height: Math.min(188, 36 + (animations.length ? 36 : 24) + Math.max(2, rows.length) * 28 + 12) }}>
@@ -174,6 +180,7 @@ export function Timeline({ path }: { path: string }) {
         <IconButton label={selected.length > 1 ? 'Delete the selected frames' : 'Delete frame'} icon={Trash2} disabled={frames.length < 2} onClick={() => deleteFrames(path)} />
         <span aria-hidden className="mx-0.5 h-4 w-px bg-line" />
         <NewAnimation path={path} selected={selected} animations={animations} />
+        <ApproveButton path={path} selected={selected} animation={playAnimation} approved={approved} />
         <span className="flex-1" />
         <DropdownMenu>
           <Tooltip content="Make an animation: move parts, or ask the AI">
@@ -205,7 +212,7 @@ export function Timeline({ path }: { path: string }) {
               {animations.length ? <AnimationBars path={path} animations={animations} active={ui.animation} /> : null}
               <div className="absolute bottom-0 left-0 flex">
                 {frames.map((f, i) => (
-                  <FrameHeader key={i} path={path} index={i} duration={f.duration} current={i === frame} selected={selected.includes(i)} onPick={(e) => pickFrame(i, e)} selection={selected} />
+                  <FrameHeader key={i} path={path} index={i} duration={f.duration} current={i === frame} selected={selected.includes(i)} onPick={(e) => pickFrame(i, e)} selection={selected} approved={approved.has(i)} approvedIn={approved.get(i) ?? null} allApproved={selected.every((s) => approved.has(s))} />
                 ))}
               </div>
             </div>
@@ -251,32 +258,68 @@ export function Timeline({ path }: { path: string }) {
 function askAi(path: string, kind: 'animate' | 'about' | 'variations') {
   const target = currentTarget(path)
   if (!target) return
-  draftAgentRequest(kind === 'about' ? askAboutText(target) : quickRequestText(kind, target))
+  draftAgentRequest(kind === 'about' ? askAboutText(target) : quickRequestText(kind, target), requestScope(target))
 }
 
-function FrameHeader({ path, index, duration, current, selected, selection, onPick }: { path: string; index: number; duration: number; current: boolean; selected: boolean; selection: number[]; onPick: (e: ReactMouseEvent) => void }) {
+/** "Approve" for the selected frames, or the selected animation: Claude can't change approved work; one click takes it back. */
+function ApproveButton({ path, selected, animation, approved }: { path: string; selected: number[]; animation: PixelAnimation | null; approved: Map<number, string | null> }) {
+  // The animation picked on its bar (its whole range selected) is approved as a whole.
+  const whole = animation && selected.length === animation.to - animation.from + 1 && selected[0] === animation.from ? animation : null
+  const all = selected.length > 0 && selected.every((f) => approved.has(f))
+  const what = whole ? `“${whole.name}”` : framesPhrase(selected)
+  const them = whole || selected.length === 1 ? 'it' : 'them'
+  const toggle = () => {
+    if (whole) approveAnimation(path, whole.name, !whole.approved)
+    else approveFrames(path, selected, !all)
+  }
+  const on = whole ? !!whole.approved : all
+  return (
+    <Tooltip content={on ? `Approved: Claude won’t change ${what}. Click to remove the approval.` : `Approve ${what}: Claude won’t change ${them}. You still can.`}>
+      <Button size="sm" variant="ghost" icon={BadgeCheck} aria-pressed={on} aria-label={on ? `Remove the approval of ${what}` : `Approve ${what}`} onClick={toggle} className={on ? 'text-success' : undefined} data-testid="pixel-approve">
+        <span className="hidden @min-[820px]:inline">{on ? 'Approved' : 'Approve'}</span>
+      </Button>
+    </Tooltip>
+  )
+}
+
+function FrameHeader({ path, index, duration, current, selected, selection, onPick, approved, approvedIn, allApproved }: { path: string; index: number; duration: number; current: boolean; selected: boolean; selection: number[]; onPick: (e: ReactMouseEvent) => void; approved: boolean; approvedIn: string | null; allApproved: boolean }) {
+  const these = selection.length > 1 ? framesPhrase(selection) : `frame ${index}`
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        <button
-          type="button"
-          role="columnheader"
-          aria-label={`Frame ${index}, ${duration} ms${current ? ', current' : ''}`}
-          aria-pressed={selected}
-          title={`Frame ${index} · ${duration} ms`}
-          onClick={onPick}
-          onContextMenu={(e) => {
-            if (!selected) onPick(e)
-          }}
-          className={cn(
-            'flex h-5 shrink-0 items-center justify-center border-r border-b border-line/60 text-2xs tabular',
-            current ? 'font-semibold text-accent-hover' : selected ? 'text-fg' : 'text-fg-subtle hover:text-fg',
-            selected && 'bg-accent-soft',
-          )}
-          style={{ width: CELL }}
-        >
-          {index}
-        </button>
+        <div className="relative shrink-0" style={{ width: CELL }}>
+          <button
+            type="button"
+            role="columnheader"
+            aria-label={`Frame ${index}, ${duration} ms${current ? ', current' : ''}${approved ? ', approved' : ''}`}
+            aria-pressed={selected}
+            title={`Frame ${index} · ${duration} ms${approved ? ` · approved${approvedIn ? ` (in “${approvedIn}”)` : ''}` : ''}`}
+            onClick={onPick}
+            onContextMenu={(e) => {
+              if (!selected) onPick(e)
+            }}
+            className={cn(
+              'flex h-5 w-full items-center justify-center border-r border-b border-line/60 text-2xs tabular',
+              current ? 'font-semibold text-accent-hover' : selected ? 'text-fg' : 'text-fg-subtle hover:text-fg',
+              selected ? 'bg-accent-soft' : approved && 'bg-success-soft',
+            )}
+          >
+            {index}
+          </button>
+          {/* A frame approved on its own has its own mark; frames of an approved animation share the animation's. */}
+          {approved && !approvedIn ? (
+            <button
+              type="button"
+              aria-label={`Remove the approval of frame ${index}`}
+              title="Approved: Claude won’t change this frame. Click to remove the approval."
+              onClick={() => unapproveFrame(path, index)}
+              data-testid="frame-approved"
+              className="absolute top-0 right-0 flex size-2.5 items-center justify-center rounded-full bg-success text-panel hover:brightness-110"
+            >
+              <Check size={7} strokeWidth={4} aria-hidden />
+            </button>
+          ) : null}
+        </div>
       </ContextMenuTrigger>
       <ContextMenuContent className="min-w-56">
         <ContextMenuItem icon={CopyPlus} onSelect={() => addFrame(path, true)}>
@@ -297,6 +340,10 @@ function FrameHeader({ path, index, duration, current, selected, selection, onPi
         </ContextMenuItem>
         <ContextMenuItem icon={WandSparkles} onSelect={() => askAi(path, 'animate')}>
           Animate from here…
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem icon={BadgeCheck} onSelect={() => approveFrames(path, selection.length ? selection : [index], !allApproved)}>
+          {allApproved ? `Remove the approval of ${these}` : `Approve ${these} (Claude won’t change ${selection.length > 1 ? 'them' : 'it'})`}
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem icon={Trash2} danger onSelect={() => deleteFrames(path)}>
@@ -336,6 +383,19 @@ function AnimationBars({ path, animations, active }: { path: string; animations:
                   <span className="truncate">{a.name.includes('@') ? <>{a.name.split('@')[0]} <span className="opacity-70">→ {a.name.split('@')[1]}</span></> : a.name}</span>
                 </button>
               </ContextMenuTrigger>
+              {a.approved ? (
+                <button
+                  type="button"
+                  aria-label={`Remove the approval of “${a.name}”`}
+                  title={`Approved: Claude won’t change “${a.name}”. Click to remove the approval.`}
+                  onClick={() => approveAnimation(path, a.name, false)}
+                  data-testid="animation-approved"
+                  className="absolute flex h-[13px] items-center justify-center rounded-sm bg-success px-0.5 text-panel hover:brightness-110"
+                  style={{ left: (a.to + 1) * CELL - 15, top: k * 7 + 1 }}
+                >
+                  <Check size={9} strokeWidth={3.5} aria-hidden />
+                </button>
+              ) : null}
               <ContextMenuContent className="min-w-52">
                 <ContextMenuItem icon={Play} onSelect={() => {
                   select(a)
@@ -360,6 +420,10 @@ function AnimationBars({ path, animations, active }: { path: string; animations:
                     </ContextMenuItem>
                   </>
                 )}
+                <ContextMenuSeparator />
+                <ContextMenuItem icon={BadgeCheck} onSelect={() => approveAnimation(path, a.name, !a.approved)}>
+                  {a.approved ? `Remove the approval of “${a.name}”` : `Approve “${a.name}” (Claude won’t change it)`}
+                </ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuItem icon={Trash2} danger onSelect={() => userApply(path, [{ op: 'removeAnimation', name: a.name }], 'Delete animation')}>
                   Delete the animation (keeps the frames)
@@ -443,7 +507,7 @@ function LayerRow({ path, layer, active, index, count, script }: { path: string;
         e.stopPropagation()
         update({ visible: !layer.visible }, layer.visible ? 'Hide layer' : 'Show layer')
       }} />
-      <IconButton label={layer.locked ? `Unlock “${layer.name}”` : `Lock “${layer.name}” (protect it from changes)`} icon={layer.locked ? Lock : LockOpen} className={layer.locked ? 'text-warning' : 'text-fg-faint'} onClick={(e) => {
+      <IconButton label={layer.locked ? (layer.lockedBy === 'ai' ? `Locked by Claude. Click to unlock “${layer.name}”` : `Locked: Claude can’t change or unlock it. Click to unlock “${layer.name}”`) : `Lock “${layer.name}” (no one draws on it, and Claude can’t change it)`} icon={layer.locked ? Lock : LockOpen} className={layer.locked ? 'text-warning' : 'text-fg-faint'} onClick={(e) => {
         e.stopPropagation()
         update({ locked: !layer.locked }, layer.locked ? 'Unlock layer' : 'Lock layer')
       }} />
@@ -511,7 +575,7 @@ function LayerRow({ path, layer, active, index, count, script }: { path: string;
             onSelect={() => {
               setPixelView(path, { layer: layer.id })
               const target = currentTarget(path, { layer: true })
-              if (target) draftAgentRequest(askAboutText(target))
+              if (target) draftAgentRequest(askAboutText(target), requestScope(target))
             }}
           >
             Ask AI about this layer…

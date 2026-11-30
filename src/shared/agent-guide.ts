@@ -322,10 +322,24 @@ components, \`tags\`, \`hasTag\`, \`addTag\`, \`removeTag\`. \`behaviors\` (name
 - \`ui\`: HTML layer over the game; \`addUI(html | element)\` adds to it. It
   ignores the mouse; set \`pointer-events: auto\` on buttons.
 - \`camera\`, \`setCamera(entity | THREE camera)\`, \`scene\` (THREE.Scene),
-  \`renderer\`, \`loadScene(path)\`, \`url('assets/x.glb')\` for loaders,
+  \`renderer\`, \`loadScene(path, { fade: true | seconds | { seconds, color } }?)\`
+  (the new scene shows once built), \`url('assets/x.glb')\` for loaders,
   \`physics\`, \`projectName\`, \`scenePath\`, \`sceneMode\` ('3d' | '2d'),
   \`pointerToWorld(v?, planeZ = 0)\` (the world point under the pointer on the
   plane z = planeZ: aiming and clicking in 2D).
+- Pause: \`pause()\`, \`resume()\`, \`paused\`. Paused, game time stands still (no
+  physics, timers or \`update\`), the world goes quiet, the mouse is let go; only
+  the hook \`pausedUpdate(dt)\` runs (real seconds), for a menu of your own; keys
+  pressed meanwhile are forgotten on resume. GameRules' pause menu does all
+  this by itself on the pause action (its \`pauseMenu\` "auto" steps aside when
+  your code reads "pause", Escape or GamepadStart).
+- Saves: \`save.set(key, value)\` / \`get(key, fallback)\` / \`remove(key)\` keep plain
+  data with the save; \`save.write()\` saves now (scene, checkpoint, lives,
+  inventory, pickups taken, chests and doors opened, and the values);
+  \`save.continue()\` loads it back; \`save.clear()\`; \`save.exists\`,
+  \`hasProgress\`. GameRules saves by itself (\`save\`; Continue on its title card).
+  Exported games keep it for the player (browser storage of the game's window,
+  or the web page); the editor's Play keeps its own per project.
 - \`console.log\` / \`warn\` / \`error\` show in the editor console.
 
 ### Input

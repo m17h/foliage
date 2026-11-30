@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, needsCollision, fire, gameplayUI, inventoryOf, variantArt, type Entity } from 'engine'
+import { defineBehavior, needsCollision, fire, gameplayUI, inventoryOf, remember, remembered, variantArt, type Entity } from 'engine'
 
 /**
  * A chest the player opens: it gives what is inside (coins, a key, an item:
@@ -39,6 +39,17 @@ export default defineBehavior({
     let opened = false
     let unlocked = false
     const here = new THREE.Vector3()
+    /** Shows it open (its open art, the last frame of its "open" animation, or a lighter tint). */
+    const showOpen = (animate: boolean) => {
+      const sprite = entity.sprite
+      const clip = sprite?.animations.find((a) => /^open(ed|ing)?$/i.test(a))
+      const openImage = sprite ? variantArt(sprite.image, '-open') : null
+      if (sprite && openImage) sprite.image = openImage
+      else if (sprite && clip) {
+        sprite.play(clip, { restart: true, loop: false })
+        if (!animate) sprite.time = 1e6
+      } else if (entity.sprite) entity.sprite.color = '#d9d0c0'
+    }
     const open = (by: Entity | null) => {
       if (opened) return
       if (params.needsKey && !unlocked) {
@@ -49,12 +60,8 @@ export default defineBehavior({
         }
       }
       opened = true
-      const sprite = entity.sprite
-      const clip = sprite?.animations.find((a) => /^open(ed|ing)?$/i.test(a))
-      const openImage = sprite ? variantArt(sprite.image, '-open') : null
-      if (sprite && openImage) sprite.image = openImage
-      else if (sprite && clip) sprite.play(clip, { restart: true, loop: false })
-      else if (entity.sprite) entity.sprite.color = '#d9d0c0'
+      remember(game, entity, 'opened')
+      showOpen(true)
       entity.getWorldPosition(here)
       if (params.sound) game.sound.play(params.sound, { at: here })
       if (params.effect) game.effects?.spawn(params.effect, here.clone().add(new THREE.Vector3(0, game.sceneMode === '2d' ? 0.4 : 0.6, 0.01)), { size: game.sceneMode === '2d' ? 0.5 : 0.8, light: false })
@@ -92,6 +99,14 @@ export default defineBehavior({
       },
       prompt() {
         return opened ? null : 'Open'
+      },
+      start() {
+        // Opened before (saved progress): it stays open and empty.
+        if (remembered(game, entity) === 'opened') {
+          opened = true
+          unlocked = true
+          showOpen(false)
+        }
       },
     }
   },

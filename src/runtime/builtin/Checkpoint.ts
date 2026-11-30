@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, damageOwner, findPlayer, fire, gameplayUI, healthOf, setCheckpoint, type Entity } from 'engine'
+import { defineBehavior, checkpointOf, damageOwner, findPlayer, fire, gameplayUI, healthOf, remember, remembered, setCheckpoint, type Entity } from 'engine'
 
 /**
  * Where the player comes back after a defeat (Health "At zero": comes back
@@ -27,8 +27,17 @@ export default defineBehavior({
   setup({ entity, params, game }) {
     let reached = false
     const here = new THREE.Vector3()
+    /** Shows it lit: its "on" animation, or a warm tint. */
+    const light = () => {
+      const sprite = entity.sprite
+      const clip = sprite?.animations.find((a) => /^(on|lit|active|reached|raised)$/i.test(a))
+      if (sprite && clip) sprite.play(clip, { restart: true })
+      else if (sprite) sprite.color = '#fff2a8'
+    }
     const reach = (by: Entity | null) => {
       entity.getWorldPosition(here)
+      // Remembered before the checkpoint is set: setting it saves the progress (when the game saves).
+      remember(game, entity, 'reached')
       setCheckpoint(game, here)
       if (params.heals) healthOf(by)?.heal(1e9)
       if (reached) return
@@ -36,10 +45,7 @@ export default defineBehavior({
       for (const other of game.findByBehavior('Checkpoint')) if (other !== entity) (other.get('Checkpoint') as { reset?: () => void } | null)?.reset?.()
       if (params.sound) game.sound.play(params.sound, { at: here })
       if (params.effect) game.effects?.spawn(params.effect, here.clone().add(new THREE.Vector3(0, game.sceneMode === '2d' ? 0.5 : 1, 0.01)), { size: game.sceneMode === '2d' ? 0.6 : 1, light: false })
-      const sprite = entity.sprite
-      const clip = sprite?.animations.find((a) => /^(on|lit|active|reached|raised)$/i.test(a))
-      if (sprite && clip) sprite.play(clip, { restart: true })
-      else if (sprite) sprite.color = '#fff2a8'
+      light()
       if (params.message) gameplayUI(game).message(params.message, 2)
       fire(game, entity, 'reached', { by })
     }
@@ -60,6 +66,15 @@ export default defineBehavior({
         const player = findPlayer(game)
         const owner = damageOwner(other) ?? other
         if (player && (owner === player || other === player)) reach(player)
+      },
+      start() {
+        // The game continued at this checkpoint (saved progress): it is the one in use, lit, quietly.
+        const at = checkpointOf(game)
+        if (!at || remembered(game, entity) !== 'reached') return
+        entity.getWorldPosition(here)
+        if (here.distanceTo(at) > 0.05) return
+        reached = true
+        light()
       },
     }
   },

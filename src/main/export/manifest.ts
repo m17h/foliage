@@ -81,8 +81,32 @@ export function bundleId(name: string): string {
   return `com.foliage.game.${packageSlug(name).replace(/[^a-z0-9-]/g, '') || 'game'}`
 }
 
-/** Plain-language instructions that travel with the game. */
-export function exportReadme(name: string, platform: ExportPlatform, options: { web?: boolean } = {}): string {
+/**
+ * Whether the game keeps the player's progress (runtime/save.ts), read from the project's
+ * scenes and code: a GameRules with "Save progress" on (or Automatic with its title screen),
+ * or code that saves (`game.save.write`, `set`, `continue`).
+ */
+export function gameSavesProgress(corpus: string): boolean {
+  if (/\bsave\s*\.\s*(write|set|continue)\s*\(/.test(corpus)) return true
+  for (const m of corpus.matchAll(/"GameRules"\s*:\s*\{([^{}]*)\}/g)) {
+    const params = m[1]!
+    const save = /"save"\s*:\s*"(\w+)"/.exec(params)?.[1] ?? 'auto'
+    if (save === 'on') return true
+    if (save !== 'off' && /"title"\s*:\s*true/.test(params)) return true
+  }
+  return false
+}
+
+/** Where an exported game's saved progress lives for the player (the shell sets the app data folder to `dataFolder`). */
+export function savesFolder(name: string, platform: ExportPlatform): string {
+  const folder = dataFolderName(name)
+  if (platform === 'win32') return `%APPDATA%\\${folder}`
+  if (platform === 'darwin') return `~/Library/Application Support/${folder}`
+  return `~/.config/${folder}`
+}
+
+/** Plain-language instructions that travel with the game. `saves`: the game keeps progress (gameSavesProgress). */
+export function exportReadme(name: string, platform: ExportPlatform, options: { web?: boolean; saves?: boolean } = {}): string {
   const lines = [`${name}`, '='.repeat(Math.min(60, name.length)), '', 'Made with Foliage.', '']
   if (platform === 'win32') {
     lines.push(
@@ -106,9 +130,16 @@ export function exportReadme(name: string, platform: ExportPlatform, options: { 
     '',
     'Controls',
     '  Press F11 (or Alt+Enter) to switch full screen on and off.',
-    '',
-    'The game does not use the internet.',
   )
+  if (options.saves) {
+    lines.push(
+      '',
+      'Saved progress',
+      '  The game remembers how far you got (Continue on its title screen). It is kept on this',
+      `  computer for your user only, in ${savesFolder(name, platform)}. Deleting that folder starts over.`,
+    )
+  }
+  lines.push('', 'The game does not use the internet.')
   if (options.web) {
     lines.push(
       '',
@@ -116,6 +147,7 @@ export function exportReadme(name: string, platform: ExportPlatform, options: { 
       '  The "web" folder is the same game for a web browser. Upload everything in it to a',
       '  web host (for example itch.io as an HTML game, or GitHub Pages) and open index.html there.',
       '  It does not work by double-clicking index.html: browsers only run it from a web address.',
+      ...(options.saves ? ['  There, the browser keeps the saved progress for that site; clearing the site’s data starts over.'] : []),
     )
   }
   lines.push('')

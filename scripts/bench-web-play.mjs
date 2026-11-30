@@ -45,7 +45,7 @@ function difference(a, b) {
 }
 
 const result = { loaded: false, error: null, errors: [], hook: null, pixels: null, url: null }
-app.whenReady().then(async () => {
+void app.whenReady().then(async () => {
   try {
     await new Promise((r) => server.listen(0, '127.0.0.1', r))
     result.url = `http://127.0.0.1:${server.address().port}/`

@@ -127,6 +127,12 @@ export interface BehaviorHooks {
   fixedUpdate?(dt: number): void
   /** Every frame after `update` and physics. Use for cameras that follow things. */
   lateUpdate?(dt: number): void
+  /**
+   * Every frame while the game is paused (`game.pause()`), instead of the other
+   * hooks, with real seconds: for a menu of your own. Keys pressed while paused
+   * are forgotten when the game resumes.
+   */
+  pausedUpdate?(dt: number): void
   /** This entity's collider started touching `other`'s solid collider. */
   onCollisionEnter?(other: Entity): void
   onCollisionExit?(other: Entity): void
@@ -869,7 +875,7 @@ export interface Input {
 // --- game ------------------------------------------------------------------------
 
 export interface Time {
-  /** Seconds since the last frame, scaled by `scale` (0 while the game is paused). */
+  /** Seconds since the last frame, scaled by `scale` (0 while the game is paused: `game.pause()` or the editor's Pause). */
   readonly delta: number
   /** Seconds per fixed step (1/60). */
   readonly fixedDelta: number
@@ -881,6 +887,39 @@ export interface Time {
   scale: number
   /** Real seconds since the last frame, ignoring `scale`. */
   readonly unscaledDelta: number
+}
+
+/**
+ * Saved progress (`game.save`): one save per game, kept between plays (an
+ * exported game keeps it for the player; the editor's Play keeps its own per
+ * project: Play menu › Clear saved progress). GameRules saves by itself when
+ * its "Save progress" is on: where the player is (scene and checkpoint), lives,
+ * the inventory, what was collected or opened, and the values set here.
+ */
+export interface SaveData {
+  /** A save exists (progress or values from an earlier time). */
+  readonly exists: boolean
+  /** The save has a place to continue from (Continue). */
+  readonly hasProgress: boolean
+  /** When it was last written (ms since 1970), or null. */
+  readonly savedAt: number | null
+  /** A value kept with the save, or `fallback` when there is none: `game.save.get('bestTime', 0)`. */
+  get<T = unknown>(key: string, fallback?: T): T
+  /** Keeps a value with the save (plain data: numbers, text, true/false, lists, objects). Written at the next save, when the game closes, or by `write()`. */
+  set(key: string, value: unknown): void
+  remove(key: string): void
+  /** Saves now: where the player is, lives, the inventory, what was collected or opened, and the values set. False when it couldn't be kept. */
+  write(): boolean
+  /** Picks up the saved progress: loads its scene (with a fade) and puts everything back. False when there is none to continue. */
+  continue(): Promise<boolean>
+  /** Forgets the save and every value (a new game). */
+  clear(): void
+}
+
+/** How `game.loadScene` changes scenes. */
+export interface SceneLoadOptions {
+  /** Fade out and in: true (a short black fade), seconds, or `{ seconds, color }`. Default: no fade. */
+  fade?: boolean | number | { seconds?: number; color?: string }
 }
 
 export interface Events {
@@ -964,8 +1003,23 @@ export interface Game {
   readonly ui: HTMLElement
   /** Adds HTML (a string or an element) to `ui`; it is removed when the calling behavior's entity is destroyed. */
   addUI(content: string | HTMLElement): HTMLElement
-  /** Switches to another scene (project-relative path). The current scene is destroyed first. */
-  loadScene(path: string): Promise<void>
+  /**
+   * Switches to another scene (project-relative path). The current scene is destroyed first.
+   * `{ fade: true }` fades out and in (seconds, or `{ seconds, color }`); the new scene shows only when it is built.
+   */
+  loadScene(path: string, options?: SceneLoadOptions): Promise<void>
+  /**
+   * Pauses the game: game time stands still (no physics, timers, `update`), the world goes quiet
+   * and the music soft, the mouse is let go. Behaviors' `pausedUpdate(dt)` still run (a menu).
+   * GameRules opens its pause menu with the pause action by itself; call this for a menu of your own.
+   */
+  pause(): void
+  /** Resumes after `pause()`. Keys pressed while paused are forgotten (the key that closes a menu doesn't jump). */
+  resume(): void
+  /** True while the game is paused by `pause()` (or GameRules' pause menu). */
+  readonly paused: boolean
+  /** Saved progress: `game.save.set('bestTime', 42)`, `get('bestTime', 0)`, `write()`, `continue()`, `clear()`. */
+  readonly save: SaveData
   /** URL of a project file (e.g. "assets/hero.glb") for loaders and fetch. */
   url(path: string): string
   /** The 3D world's time of day (turns the sun; sky, fog and shadows follow) and rendering quality. */

@@ -5,9 +5,9 @@
  *
  * - `removeBackground`: a flat or near-flat backdrop touching the borders
  *   becomes transparent (AI images and scans usually have one).
- * - `detectPixelGrid`: finds the true pixel size and offset of fake pixel
- *   art (upscaled, slightly off-grid, blurred by resizing or compression)
- *   from the periodicity of its edges; `recoverPixelGrid` samples it back.
+ * - `detectPixelGrid` / `recoverPixelArt`: pixel art drawn big (AI "pixel
+ *   art", resized exports: uneven, drifting, blurred, noisy grids) back to
+ *   its real pixels, with the doubtful ones listed (see grid-recovery.ts).
  * - `referenceToCanvas`: resamples a reference (with its crop and
  *   placement) into canvas space, at canvas resolution or finer.
  * - `autoPixelize`: the automatic first pass (grid recovery or a
@@ -20,6 +20,7 @@ import { rgbToOklab, type Lab, type Rgba } from './color'
 import { newImage, type Rgba8 } from './compose'
 import { fixJaggies, removeAntiAliasing, removeStrays } from './effects'
 import type { PixelReference } from './format'
+import { cellRect, fitPixelGrid, mergeNearColors, removeCellBackground, sampleCells, type DetectOptions, type GridFit } from './grid-recovery'
 import { buildPaletteModel } from './palette-model'
 import type { RgbaImage } from './png'
 import { extractPalette, imageToPixelArt, indexedToRgba, snapToPalette } from './quantize'
@@ -27,12 +28,26 @@ import type { Raster, Rect } from './raster'
 
 // --- background --------------------------------------------------------------------------------
 
+export interface RemoveBackgroundOptions {
+  /** Perceptual (OKLab) distance from the backdrop color still taken as backdrop; default: from how much the border varies. */
+  tolerance?: number
+  /**
+   * Areas in the backdrop color that the flood from the border can't reach
+   * (between legs, inside a handle, but also a face in shadow): `remove`
+   * them too (default) or `keep` them in the subject.
+   */
+  enclosed?: 'remove' | 'keep'
+}
+
 /**
  * Makes the backdrop transparent: the dominant border color, flood-filled
  * from the borders with a perceptual tolerance. Images that already have
- * transparent borders are returned unchanged.
+ * transparent borders are returned unchanged. Without a given tolerance it
+ * follows how much the backdrop itself varies along the border, so a dark
+ * outline on a dark backdrop stays.
  */
-export function removeBackground(img: RgbaImage, tolerance = 0.06): { image: Rgba8; removed: number; color: Rgba | null } {
+export function removeBackground(img: RgbaImage, options: number | RemoveBackgroundOptions = {}): { image: Rgba8; removed: number; color: Rgba | null; kept: number } {
+  const opts: RemoveBackgroundOptions = typeof options === 'number' ? { tolerance: options } : options
   const { width: w, height: h, data } = img
   const out = newImage(w, h)
   out.data.set(data)
@@ -40,7 +55,7 @@ export function removeBackground(img: RgbaImage, tolerance = 0.06): { image: Rgb
   for (let x = 0; x < w; x++) border.push(x, (h - 1) * w + x)
   for (let y = 0; y < h; y++) border.push(y * w, y * w + w - 1)
   const transparent = border.filter((i) => data[i * 4 + 3]! < 128).length
-  if (transparent > border.length * 0.5) return { image: out, removed: 0, color: null }
+  if (transparent > border.length * 0.5) return { image: out, removed: 0, color: null, kept: 0 }
   // Dominant border color (quantized buckets), and how uniform the border is.
   const buckets = new Map<number, { n: number; r: number; g: number; b: number }>()
   for (const i of border) {
@@ -53,12 +68,20 @@ export function removeBackground(img: RgbaImage, tolerance = 0.06): { image: Rgb
     buckets.set(k, e)
   }
   const top = [...buckets.values()].sort((a, b) => b.n - a.n)[0]!
-  if (top.n < border.length * 0.35) return { image: out, removed: 0, color: null }
+  if (top.n < border.length * 0.35) return { image: out, removed: 0, color: null, kept: 0 }
   const bg: Lab = rgbToOklab(Math.round(top.r / top.n), Math.round(top.g / top.n), Math.round(top.b / top.n))
-  const near = (i: number) => {
-    const l = rgbToOklab(data[i * 4]!, data[i * 4 + 1]!, data[i * 4 + 2]!)
-    return Math.hypot(l[0] - bg[0], l[1] - bg[1], l[2] - bg[2]) < tolerance
+  const dist = (i: number) => {
+    const l = lab(data[i * 4]!, data[i * 4 + 1]!, data[i * 4 + 2]!)
+    return Math.hypot(l[0] - bg[0], l[1] - bg[1], l[2] - bg[2])
   }
+  let tolerance = opts.tolerance ?? 0.06
+  if (opts.tolerance === undefined && opts.enclosed === 'keep') {
+    // The backdrop's own spread along the border (grain, a gradient) sets the tolerance.
+    const spread = border.map(dist).filter((d) => d < 0.1).sort((a, b) => a - b)
+    const p90 = spread[Math.floor(spread.length * 0.9)] ?? 0
+    tolerance = Math.max(0.025, Math.min(0.08, p90 * 1.5 + 0.012))
+  }
+  const near = (i: number) => dist(i) < tolerance
   const seen = new Uint8Array(w * h)
   const stack = border.filter(near)
   for (const i of stack) seen[i] = 1
@@ -81,11 +104,9 @@ export function removeBackground(img: RgbaImage, tolerance = 0.06): { image: Rgb
   }
   // Backdrop enclosed by the subject (between legs, inside a handle): regions of the same
   // color not reached from the border, if they are not tiny (eyes and glints stay).
-  const strict = (i: number) => {
-    const l = rgbToOklab(data[i * 4]!, data[i * 4 + 1]!, data[i * 4 + 2]!)
-    return Math.hypot(l[0] - bg[0], l[1] - bg[1], l[2] - bg[2]) < tolerance * 0.75
-  }
+  const strict = (i: number) => dist(i) < tolerance * 0.75
   const minRegion = Math.max(8, Math.round(w * h * 0.0003))
+  let kept = 0
   for (let start = 0; start < w * h; start++) {
     if (seen[start] || !strict(start)) continue
     const region = [start]
@@ -105,10 +126,14 @@ export function removeBackground(img: RgbaImage, tolerance = 0.06): { image: Rgb
       }
     }
     if (region.length < minRegion) continue
+    if (opts.enclosed === 'keep') {
+      kept++
+      continue
+    }
     for (const i of region) out.data[i * 4 + 3] = 0
     removed += region.length
   }
-  return { image: out, removed, color: [Math.round(top.r / top.n), Math.round(top.g / top.n), Math.round(top.b / top.n), 255] }
+  return { image: out, removed, color: [Math.round(top.r / top.n), Math.round(top.g / top.n), Math.round(top.b / top.n), 255], kept }
 }
 
 // --- fake pixel art ---------------------------------------------------------------------------------
@@ -117,119 +142,63 @@ export interface PixelGrid {
   /** Size of one art pixel in image pixels (may be fractional after resizing). */
   cellW: number
   cellH: number
-  /** Image position of the first grid line. */
+  /** Image position of the first full cell's left / top edge. */
   offsetX: number
   offsetY: number
-  /** Art size in cells. */
+  /** Art size in cells (the whole image, margins included). */
   columns: number
   rows: number
   /** 0..1; above about 0.5 the image really is upscaled pixel art. */
   confidence: number
+  /** The fitted grid lines (they follow drift and uneven cells); cells are cut along them. */
+  fit?: GridFit
 }
 
-function edgeProfile(img: RgbaImage, axis: 'x' | 'y'): Float32Array {
-  const { width: w, height: h, data } = img
-  const len = axis === 'x' ? w : h
-  const prof = new Float32Array(len)
-  const lum = new Float32Array(w * h)
-  for (let i = 0; i < w * h; i++) {
-    const a = data[i * 4 + 3]! / 255
-    lum[i] = a * (0.3 * data[i * 4]! + 0.59 * data[i * 4 + 1]! + 0.11 * data[i * 4 + 2]!) / 255 + (1 - a) * -0.5
+function toPixelGrid(fit: GridFit): PixelGrid {
+  const offset = (ax: GridFit['x']) => {
+    const first = ax.lines[1] ?? 0
+    return first - ax.cell * Math.ceil(first / ax.cell - 0.01)
   }
-  // Only steps big enough to be a color change between art pixels: grain, compression and the
-  // 1/255 banding of smooth gradients stay out.
-  const step = (d: number) => (d > 0.045 ? d : 0)
-  if (axis === 'x') {
-    for (let y = 0; y < h; y++) for (let x = 1; x < w; x++) prof[x]! += step(Math.abs(lum[y * w + x]! - lum[y * w + x - 1]!))
-  } else {
-    for (let y = 1; y < h; y++) for (let x = 0; x < w; x++) prof[y]! += step(Math.abs(lum[y * w + x]! - lum[(y - 1) * w + x]!))
-  }
-  return prof
-}
-
-/**
- * Best period and phase of edge peaks along one axis. Each candidate grid is
- * scored by the share of all edge energy that falls within 1 px of its lines
- * minus the share a random grid of that spacing would catch (3 / period).
- * The true pixel size explains nearly every edge; its multiples miss the
- * edges between their lines and its fractions catch nothing extra, so both
- * score lower. Blur and compression move edges by a pixel, which the window
- * tolerates.
- */
-function bestPeriod(raw: Float32Array, minP: number, maxP: number): { period: number; phase: number; score: number; norm: number } {
-  const len = raw.length
-  // Noise (grain, compression) puts a little edge energy everywhere: remove that floor first.
-  const content = Array.from(raw).filter((v) => v > 0).sort((a, b) => a - b)
-  const floor = content.length ? content[Math.floor(content.length / 2)]! * 1.1 : 0
-  const prof = raw.map((v) => Math.max(0, v - floor))
-  let total = 0
-  for (const v of prof) total += v
-  if (total <= 0) return { period: 0, phase: 0, score: 0, norm: 0 }
-  let best = { period: 0, phase: 0, score: -1, norm: 0 }
-  for (let p = minP; p <= maxP; p += p < 8 ? 0.05 : 0.1) {
-    if (len / p < 8) break
-    const marked = new Uint8Array(len)
-    for (let ph = 0; ph < p; ph += p < 4 ? 0.25 : 0.5) {
-      marked.fill(0)
-      let active = 0
-      for (let k = 0; ; k++) {
-        const pos = Math.round(ph + k * p)
-        if (pos - 1 >= len) break
-        let lineEnergy = 0
-        for (let d = -1; d <= 1; d++) if (pos + d >= 1 && pos + d < len) lineEnergy += prof[pos + d]!
-        if (lineEnergy > total * 0.01) active++
-        // Blur moves edges by a pixel: the same 3 px window for every candidate.
-        for (let d = -1; d <= 1; d++) if (pos + d >= 1 && pos + d < len) marked[pos + d] = 1
-      }
-      // Each position counts once, so dense grids (2-3 px) that mark everything score zero.
-      let hit = 0
-      let count = 0
-      for (let q = 1; q < len; q++) if (marked[q]) {
-        hit += prof[q]!
-        count++
-      }
-      // A grid needs many lines that carry edges; a simple shape's two edges fit any spacing.
-      if (active < 6) continue
-      const coverage = count / Math.max(1, len - 1)
-      const score = hit / total - coverage
-      // Confidence: how much of what a grid this dense could explain beyond chance, it does.
-      if (score > best.score) best = { period: p, phase: ph, score, norm: coverage < 1 ? score / (1 - coverage) : 0 }
-    }
-  }
-  return best
-}
-
-/**
- * Detects the hidden grid of upscaled pixel art. Returns null for images
- * that are not pixel art (or are already 1:1).
- */
-export function detectPixelGrid(img: RgbaImage): PixelGrid | null {
-  const maxP = Math.min(64, Math.floor(Math.min(img.width, img.height) / 8))
-  if (maxP < 2) return null
-  const px = bestPeriod(edgeProfile(img, 'x'), 3, maxP)
-  const py = bestPeriod(edgeProfile(img, 'y'), 3, maxP)
-  if (!px.period || !py.period) return null
-  // Harmonics: a period that is a multiple of a nearly-as-good smaller one is the smaller one.
-  // Most edge energy on the grid on both axes (well above chance): really upscaled pixel art.
-  const confidence = Math.max(0, Math.min(1, (Math.min(px.norm, py.norm) - 0.35) / 0.4))
-  if (confidence < 0.8) return null
-  let cellW = px.period
-  let cellH = py.period
-  // Cells are almost always square: if the two disagree slightly, average them.
-  if (Math.abs(cellW - cellH) / Math.max(cellW, cellH) < 0.12) cellW = cellH = (cellW + cellH) / 2
   return {
-    cellW,
-    cellH,
-    offsetX: px.phase % cellW,
-    offsetY: py.phase % cellH,
-    columns: Math.round((img.width - (px.phase % cellW)) / cellW),
-    rows: Math.round((img.height - (py.phase % cellH)) / cellH),
-    confidence,
+    cellW: fit.x.cell,
+    cellH: fit.y.cell,
+    offsetX: offset(fit.x),
+    offsetY: offset(fit.y),
+    columns: fit.columns,
+    rows: fit.rows,
+    confidence: fit.confidence,
+    fit,
   }
 }
 
-/** Samples one color per grid cell (the median-ish color of the cell's central area). */
+/**
+ * Detects the hidden grid of upscaled pixel art (AI "pixel art", resized
+ * exports): drifting, uneven, blurred and noisy grids included. Returns
+ * null for images that are not pixel art (or are already 1:1). With
+ * `cell` the size of one art pixel is given (a person's correction) and a
+ * grid is always returned.
+ */
+export function detectPixelGrid(img: RgbaImage, options: DetectOptions = {}): PixelGrid | null {
+  const fit = fitPixelGrid(img, options)
+  return fit ? toPixelGrid(fit) : null
+}
+
+/** Image rectangle of cell (cx, cy) of a grid. */
+export function gridCellRect(grid: PixelGrid, cx: number, cy: number): Rect {
+  if (grid.fit) {
+    const r = cellRect(grid.fit, cx, cy)
+    return { x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }
+  }
+  return { x: grid.offsetX + cx * grid.cellW, y: grid.offsetY + cy * grid.cellH, w: grid.cellW, h: grid.cellH }
+}
+
+/** Samples one color per grid cell (the dominant color of the cell's central area). */
 export function recoverPixelGrid(img: RgbaImage, grid: PixelGrid): Rgba8 {
+  if (grid.fit) {
+    const cells = sampleCells(img, grid.fit).image
+    mergeNearColors(cells)
+    return cells
+  }
   const out = newImage(Math.max(1, grid.columns), Math.max(1, grid.rows))
   for (let cy = 0; cy < out.height; cy++) {
     for (let cx = 0; cx < out.width; cx++) {
@@ -264,6 +233,116 @@ export function recoverPixelGrid(img: RgbaImage, grid: PixelGrid): Rgba8 {
     }
   }
   return out
+}
+
+/** A pixel of recovered art worth a second look, and why. */
+export interface DoubtfulPixel {
+  x: number
+  y: number
+  /** `mixed`: the cell held more than one color (a detail smaller than a pixel, or off the grid); `backdrop`: in the backdrop color but kept (enclosed, or behind a one-pixel gap). */
+  why: 'mixed' | 'backdrop'
+}
+
+export interface PixelArtRecovery {
+  grid: PixelGrid
+  /** The art, one pixel per art pixel, cropped to the subject (backdrop transparent when removed). */
+  image: Rgba8
+  /** Where `image` sits in the whole grid, in cells. */
+  crop: Rect
+  /** The same crop in image pixels (for placing the reference). */
+  sourceRect: Rect
+  /** 0..1 per pixel of `image`: how much of the cell agreed with its color. */
+  confidence: Float32Array
+  /** Pixels of `image` worth a second look (most doubtful first). */
+  doubtful: DoubtfulPixel[]
+  /**
+   * Backdrop cells made transparent, its color, and the areas in the
+   * backdrop color that were kept (in `image` pixels; some may be holes).
+   */
+  background: { removed: number; color: Rgba | null; kept: { rect: Rect; pixels: number }[] }
+  colors: number
+}
+
+export interface RecoverPixelArtOptions extends DetectOptions {
+  /** Make a flat backdrop transparent (default true). */
+  removeBackground?: boolean
+  /** A cell is doubtful below this share of agreeing pixels (default 0.55: about half of it is another color). */
+  doubtfulBelow?: number
+}
+
+/**
+ * Turns pixel art drawn big into real pixel art: finds the grid, takes each
+ * cell's color, merges colors that differ only by noise, removes the
+ * backdrop (keeping enclosed areas and outlines), crops to the subject and
+ * lists the pixels worth checking. Null when the image does not look like
+ * pixel art drawn big (unless `cell` is given).
+ */
+export function recoverPixelArt(img: RgbaImage, options: RecoverPixelArtOptions = {}): PixelArtRecovery | null {
+  const fit = fitPixelGrid(img, options)
+  if (!fit) return null
+  const grid = toPixelGrid(fit)
+  const cells = sampleCells(img, fit)
+  const full = cells.image
+  const colors = mergeNearColors(full).length
+  let background: PixelArtRecovery['background'] = { removed: 0, color: null, kept: [] }
+  let keptAreas: number[][] = []
+  if (options.removeBackground !== false) {
+    const bg = removeCellBackground(full)
+    background = { removed: bg.count, color: bg.color, kept: [] }
+    keptAreas = bg.kept
+  }
+  const box = alphaBounds(full) ?? { x: 0, y: 0, w: full.width, h: full.height }
+  const image = cropImage(full, box)
+  const confidence = new Float32Array(box.w * box.h)
+  const doubtful: (DoubtfulPixel & { c: number })[] = []
+  const limit = options.doubtfulBelow ?? 0.55
+  // Small backdrop-colored bits are doubtful pixels; bigger areas (a face in shadow) are listed
+  // as areas, not pixel by pixel.
+  const keptSet = new Set(keptAreas.filter((a) => a.length <= 6).flat())
+  for (const area of keptAreas) {
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -1
+    let y1 = -1
+    for (const i of area) {
+      const x = (i % full.width) - box.x
+      const y = Math.floor(i / full.width) - box.y
+      x0 = Math.min(x0, x)
+      y0 = Math.min(y0, y)
+      x1 = Math.max(x1, x)
+      y1 = Math.max(y1, y)
+    }
+    background.kept.push({ rect: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }, pixels: area.length })
+  }
+  for (let y = 0; y < box.h; y++) {
+    for (let x = 0; x < box.w; x++) {
+      const i = (box.y + y) * full.width + box.x + x
+      const c = cells.confidence[i]!
+      confidence[y * box.w + x] = c
+      if (!full.data[i * 4 + 3]) continue
+      if (keptSet.has(i)) doubtful.push({ x, y, why: 'backdrop', c: 0.5 })
+      else if (c < limit) doubtful.push({ x, y, why: 'mixed', c })
+    }
+  }
+  doubtful.sort((a, b) => a.c - b.c)
+  const r0 = cellRect(fit, box.x, box.y)
+  const r1 = cellRect(fit, box.x + box.w - 1, box.y + box.h - 1)
+  return {
+    grid,
+    image,
+    crop: box,
+    sourceRect: { x: r0.x0, y: r0.y0, w: r1.x1 - r0.x0, h: r1.y1 - r0.y0 },
+    confidence,
+    doubtful: doubtful.map(({ x, y, why }) => ({ x, y, why })),
+    background,
+    colors,
+  }
+}
+
+/** "(3,4) (5,4) ..." of the first `max` doubtful pixels, offset to canvas coordinates. */
+export function describeDoubtful(doubtful: readonly DoubtfulPixel[], ox = 0, oy = 0, max = 40): string {
+  const shown = doubtful.slice(0, max).map((d) => `(${d.x + ox},${d.y + oy})`).join(' ')
+  return doubtful.length > max ? `${shown} and ${doubtful.length - max} more` : shown
 }
 
 // --- mapping a reference onto the canvas -----------------------------------------------------------
@@ -348,6 +427,12 @@ export interface AutoPixelizeOptions {
   removeBackground?: boolean
   /** Placement of the reference on the canvas (default: fit, bottom-aligned). */
   placement?: ReferencePlacement
+  /**
+   * Pixel art drawn big: the size of one art pixel in image pixels, when
+   * the automatic guess is wrong; `false` never treats the reference as
+   * pixel art (always the downscale).
+   */
+  pixelSize?: number | false
 }
 
 export interface AutoPixelizeResult {
@@ -356,6 +441,10 @@ export interface AutoPixelizeResult {
   placement: ReferencePlacement
   /** Set when the reference was upscaled pixel art and its grid was recovered. */
   grid: PixelGrid | null
+  /** The recovered pixel art (when the reference was pixel art drawn big). */
+  recovery: PixelArtRecovery | null
+  /** Pixels worth a second look, in canvas coordinates (mixed cells, backdrop-colored areas kept). */
+  doubtful: DoubtfulPixel[]
   /** The reference after background removal (and grid recovery), for comparisons. */
   source: Rgba8
   notes: string[]
@@ -363,56 +452,85 @@ export interface AutoPixelizeResult {
 
 export function autoPixelize(img: RgbaImage, options: AutoPixelizeOptions): AutoPixelizeResult {
   const notes: string[] = []
+  const recovery = options.pixelSize === false ? null : recoverPixelArt(img, { cell: options.pixelSize || undefined, removeBackground: options.removeBackground !== false })
+  if (recovery && recovery.image.width >= 4 && recovery.image.height >= 4) return placeRecovered(recovery, options, notes)
   let source: Rgba8 = { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) }
   if (options.removeBackground !== false) {
-    const bg = removeBackground(source)
+    // Areas in the backdrop color inside the subject (a face in shadow) stay: erasing a hole by
+    // hand is quicker than redrawing a lost face.
+    const bg = removeBackground(source, { enclosed: 'keep' })
     if (bg.removed) {
       source = bg.image
-      notes.push(`Removed a flat background (${bg.removed} px).`)
+      notes.push(`Removed a flat background (${bg.removed} px)${bg.kept ? `; kept ${bg.kept} area${bg.kept === 1 ? '' : 's'} of that color inside the subject (erase if they are holes)` : ''}.`)
     }
   }
-  const grid = detectPixelGrid(source)
-  let art: Rgba8 = source
-  if (grid && grid.columns >= 4 && grid.rows >= 4) {
-    art = recoverPixelGrid(source, grid)
-    notes.push(`The reference is upscaled pixel art: ${grid.columns}x${grid.rows} cells of ${grid.cellW.toFixed(2)} px (confidence ${grid.confidence.toFixed(2)}).`)
-  }
+  const art: Rgba8 = source
   // Crop to content so the subject fills the canvas.
   const box = alphaBounds(art)
-  // A given placement brings its own crop (in the original image when a grid was recovered: then crop to content).
-  const crop = options.placement && !grid ? options.placement.crop : box && (box.w < art.width || box.h < art.height) ? box : null
-  const contentW = crop?.w ?? art.width
-  const contentH = crop?.h ?? art.height
-  const oneToOne = grid && contentW <= options.width && contentH <= options.height
-  const placement = options.placement ?? (oneToOne
-    ? { crop, x: Math.floor((options.width - contentW) / 2), y: options.height - contentH, width: contentW, height: contentH }
-    : fitPlacement(art, options.width, options.height, crop))
+  const crop = options.placement ? options.placement.crop : box && (box.w < art.width || box.h < art.height) ? box : null
+  const placement = options.placement ?? fitPlacement(art, options.width, options.height, crop)
   const targetW = Math.max(1, Math.round(placement.width))
   const targetH = Math.max(1, Math.round(placement.height))
   const cropped = crop ? cropImage(art, crop) : art
   const palette = options.palette?.length ? options.palette : extractPalette(cropped, options.colors ?? 16)
-  let small: Raster
-  if (grid && Math.abs(cropped.width - targetW) <= 1 && Math.abs(cropped.height - targetH) <= 1) {
-    small = snapToPalette(cropped, palette)
-    notes.push('Kept the recovered pixels 1:1.')
-  } else small = imageToPixelArt(cropped, { width: targetW, height: targetH, palette }).raster
-  const raster: Raster = { width: options.width, height: options.height, data: new Uint8Array(options.width * options.height) }
-  const ox = Math.round(placement.x)
-  const oy = Math.round(placement.y)
-  for (let y = 0; y < small.height; y++) for (let x = 0; x < small.width; x++) {
-    const tx = x + ox
-    const ty = y + oy
-    if (tx >= 0 && ty >= 0 && tx < raster.width && ty < raster.height && small.data[y * small.width + x]) raster.data[ty * raster.width + tx] = small.data[y * small.width + x]!
-  }
+  const small = imageToPixelArt(cropped, { width: targetW, height: targetH, palette }).raster
+  const raster = blank(options.width, options.height)
+  stamp(raster, small, Math.round(placement.x), Math.round(placement.y))
   const model = buildPaletteModel(palette, options.ramps)
   removeAntiAliasing(raster, model)
   removeStrays(raster, { model, mode: 'noise' })
   fixJaggies(raster)
+  return { raster, palette, placement, grid: null, recovery: null, doubtful: [], source, notes }
+}
+
+function blank(width: number, height: number): Raster {
+  return { width, height, data: new Uint8Array(width * height) }
+}
+
+function stamp(raster: Raster, small: Raster, ox: number, oy: number): void {
+  for (let y = 0; y < small.height; y++) {
+    for (let x = 0; x < small.width; x++) {
+      const tx = x + ox
+      const ty = y + oy
+      if (tx >= 0 && ty >= 0 && tx < raster.width && ty < raster.height && small.data[y * small.width + x]) raster.data[ty * raster.width + tx] = small.data[y * small.width + x]!
+    }
+  }
+}
+
+/** Recovered pixel art onto the canvas: 1:1 when it fits (no clean-up: the pixels are the artist's), else scaled down. */
+function placeRecovered(recovery: PixelArtRecovery, options: AutoPixelizeOptions, notes: string[]): AutoPixelizeResult {
+  const art = recovery.image
+  const { grid } = recovery
+  notes.push(`The reference is pixel art drawn big: ${art.width}x${art.height} pixels of about ${grid.cellW.toFixed(1)}x${grid.cellH.toFixed(1)} image px each (sure: ${Math.round(grid.confidence * 100)}%).`)
+  const kept = recovery.background.kept
+  if (recovery.background.removed) notes.push(`Removed its flat background${kept.length ? `; kept ${kept.length} area${kept.length === 1 ? '' : 's'} of the backdrop color inside the subject (erase any that are holes): ${kept.slice(0, 6).map((k) => `x ${k.rect.x}-${k.rect.x + k.rect.w - 1}, y ${k.rect.y}-${k.rect.y + k.rect.h - 1} (${k.pixels} px)`).join('; ')}` : ''}.`)
+  const fits = art.width <= options.width && art.height <= options.height
+  const placement: ReferencePlacement = options.placement
+    ? { ...options.placement, crop: null }
+    : fits
+      ? { crop: null, x: Math.floor((options.width - art.width) / 2), y: options.height - art.height, width: art.width, height: art.height }
+      : fitPlacement(art, options.width, options.height, null)
+  const targetW = Math.max(1, Math.round(placement.width))
+  const targetH = Math.max(1, Math.round(placement.height))
+  const palette = options.palette?.length ? options.palette : extractPalette(art, options.colors ?? Math.min(64, Math.max(16, recovery.colors)))
+  const oneToOne = Math.abs(art.width - targetW) <= 1 && Math.abs(art.height - targetH) <= 1
+  const raster = blank(options.width, options.height)
+  const ox = Math.round(placement.x)
+  const oy = Math.round(placement.y)
+  let doubtful: DoubtfulPixel[] = []
+  if (oneToOne) {
+    stamp(raster, snapToPalette(art, palette), ox, oy)
+    notes.push('Kept the recovered pixels 1:1.')
+    doubtful = recovery.doubtful.map((d) => ({ ...d, x: d.x + ox, y: d.y + oy })).filter((d) => d.x >= 0 && d.y >= 0 && d.x < options.width && d.y < options.height)
+  } else {
+    stamp(raster, imageToPixelArt(art, { width: targetW, height: targetH, palette }).raster, ox, oy)
+    notes.push(`The canvas is smaller than the sprite (${art.width}x${art.height}), so it was scaled down to ${targetW}x${targetH}; resize the canvas to keep every pixel.`)
+    const model = buildPaletteModel(palette, options.ramps)
+    removeAntiAliasing(raster, model)
+    removeStrays(raster, { model, mode: 'noise' })
+  }
   // Placement in terms of the original image (the stored reference is the original file).
-  const finalPlacement: ReferencePlacement = grid
-    ? { ...placement, crop: crop ? { x: grid.offsetX + crop.x * grid.cellW, y: grid.offsetY + crop.y * grid.cellH, w: crop.w * grid.cellW, h: crop.h * grid.cellH } : { x: grid.offsetX, y: grid.offsetY, w: grid.columns * grid.cellW, h: grid.rows * grid.cellH } }
-    : placement
-  return { raster, palette, placement: finalPlacement, grid, source, notes }
+  return { raster, palette, placement: { ...placement, crop: recovery.sourceRect }, grid, recovery, doubtful, source: art, notes }
 }
 
 export function alphaBounds(img: RgbaImage): Rect | null {

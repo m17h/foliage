@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, checkpointOf, controlsHint, fillHint, findPlayer, fire, gameplayUI, goToLevel, healthOf, holdPlayer, iconFor, inventoryOf, levelThreat, loopRules, playerAbilities, playerCanDefeat, playerCanFall, restartLevel, setLoopRules, stillInScene, takeCarriedLives, takeRestarted, type Entity, type HelpSpec, type HudLook, type LoopRules, type PlayerAbilities } from 'engine'
+import { defineBehavior, captureProgress, checkpointOf, continueGame, continuesByItself, controlsHint, fillHint, findPlayer, fire, gameplayUI, gameReadsPause, goToLevel, healthOf, holdPlayer, iconFor, inEditor, inventoryOf, levelThreat, loopRules, menuPressed, newGame, onFocusLost, playerAbilities, playerCanDefeat, playerCanFall, quitToTitle, restartLevel, saveProgress, savesOf, setLoopRules, setSaving, setSceneFade, stillInScene, takeCarriedLives, takeContinued, takeRestarted, titleShown, type Entity, type HelpSpec, type HudLook, type LoopRules, type PlayerAbilities } from 'engine'
 
 /**
  * The game's loop, as settings instead of code: what wins (reach the exit,
@@ -22,12 +22,19 @@ import { defineBehavior, checkpointOf, controlsHint, fillHint, findPlayer, fire,
  * in use; the goal's count on screen says what it counts ("Defeated 0 / 2").
  * Lives count only where something can cost one (Automatic).
  *
+ * The pause menu (the pause action: Esc, a controller's Start) freezes the
+ * world, quiets it, and offers Resume, Restart level, How to play and Quit to
+ * title. Saved progress (gameplay/progress.ts) keeps where the player is
+ * between plays: the title card offers Continue and New game. Scene changes
+ * fade out and in.
+ *
  * This file comes with the engine. To change how it works, copy it into the
  * project's behaviors/ folder (the copy replaces the engine's everywhere).
  */
 
 type Goal = 'exit' | 'collect' | 'survive' | 'defeat' | 'none'
 type Choice = { label: string; run: () => void }
+type CardKind = 'title' | 'win' | 'lose' | 'pause' | 'help' | 'confirm'
 
 /** "1:05" from seconds. */
 function clock(seconds: number): string {
@@ -38,22 +45,34 @@ function clock(seconds: number): string {
 const CONFIRM = ['Space', 'Enter', 'NumpadEnter', 'GamepadA', 'GamepadStart'] as const
 const UP = ['ArrowUp', 'KeyW', 'GamepadUp'] as const
 const DOWN = ['ArrowDown', 'KeyS', 'GamepadDown', 'Tab'] as const
+/** Back out of a page of a menu (the pause action, Esc and Start, closes the menu itself). */
+const BACK = ['Escape', 'Backspace', 'GamepadB'] as const
+
+/** "Start a new game? Your progress will be replaced." → the question, and what follows it. */
+function splitAsk(text: string): [string, string] {
+  const m = /^(.*?[?!.])\s+(.+)$/.exec(text.trim())
+  return m ? [m[1]!, m[2]!] : [text.trim(), '']
+}
 
 export default defineBehavior({
   name: 'GameRules',
-  description: 'The game’s loop: a goal to win, lives to lose, and the title, win and game-over screens with Play again / Next level.',
+  description: 'The game’s loop: a goal to win, lives to lose, the title, win, game-over and pause screens, and saved progress.',
   category: 'Rules',
   events: [
     { name: 'started', label: 'Starts (after the title)' },
     { name: 'won', label: 'Is won' },
     { name: 'lost', label: 'Is lost (game over)' },
     { name: 'lifeLost', label: 'A life is lost' },
+    { name: 'paused', label: 'Is paused' },
+    { name: 'resumed', label: 'Is resumed' },
   ],
   actions: [
     { name: 'win', label: 'Win now' },
     { name: 'lose', label: 'Game over now' },
     { name: 'restart', label: 'Start the level over' },
     { name: 'addLife', label: 'Give a life' },
+    { name: 'pause', label: 'Open the pause menu' },
+    { name: 'save', label: 'Save the game now' },
   ],
   params: {
     goal: {
@@ -87,9 +106,9 @@ export default defineBehavior({
     },
     falls: { type: 'boolean', default: true, label: 'Falls cost a life', description: 'Falling off the world or below the level costs a life (it always brings the player back).' },
     timeLimit: { type: 'number', default: 0, min: 0, max: 3600, step: 5, unit: 's', zero: 'None', label: 'Time limit', description: 'Game over when it runs out (0: no limit).', when: { goal: ['auto', 'exit', 'collect', 'defeat', 'none'] } },
-    title: { type: 'boolean', default: false, label: 'Title screen', description: 'A title card before play starts.', group: 'Screens' },
+    title: { type: 'boolean', default: false, label: 'Title screen', description: 'A title card before play starts (with Continue and New game when there is saved progress).', group: 'Screens' },
     titleText: { type: 'string', default: '', label: 'Title', description: 'Empty: the project’s name.', group: 'Screens', when: { title: [true] } },
-    help: { type: 'boolean', default: true, label: 'How to play', description: 'The goal and the controls as play starts, in a panel that fades (on the title card when there is one). The controls come from the game’s controls and what the player’s character can do, in the keys or buttons of the device in use.', group: 'Screens' },
+    help: { type: 'boolean', default: true, label: 'How to play', description: 'The goal and the controls as play starts, in a panel that fades (on the title card when there is one, and in the pause menu). The controls come from the game’s controls and what the player’s character can do, in the keys or buttons of the device in use.', group: 'Screens' },
     helpFor: { type: 'number', default: 8, min: 2, max: 60, step: 1, unit: 's', label: 'Shown for', description: 'Seconds of play the panel stays before it fades.', group: 'Screens', when: { help: [true] } },
     helpText: { type: 'string', default: '', label: 'Controls text', description: 'Empty: built from the controls. Your own words instead; {jump} shows the key or button of an action ("{jump} jumps, {primary} swings").', group: 'Screens', when: { help: [true] } },
     winText: { type: 'string', default: 'Level complete!', label: 'Win title', group: 'Screens' },
@@ -98,14 +117,51 @@ export default defineBehavior({
     look: { type: 'select', default: 'auto', options: [{ value: 'auto', label: 'Automatic' }, { value: 'pixel', label: 'Pixel' }, { value: 'clean', label: 'Clean' }, { value: 'storybook', label: 'Storybook' }], label: 'Look', description: 'Automatic: the HUD’s look (Pixel in 2D, Clean in 3D).', group: 'Screens' },
     winColor: { type: 'color', default: '#ffd34a', label: 'Win color', group: 'Screens' },
     loseColor: { type: 'color', default: '#ff6b6b', label: 'Game-over color', group: 'Screens' },
-    titleColor: { type: 'color', default: '#8fd0ff', label: 'Title color', group: 'Screens', when: { title: [true] } },
+    titleColor: { type: 'color', default: '#8fd0ff', label: 'Title color', description: 'The title card’s and the pause menu’s color.', group: 'Screens' },
     backdrop: { type: 'color', default: '#0b0814', label: 'Dims to', description: 'The color the game dims to behind a screen and when a life is lost.', group: 'Screens' },
+    pauseMenu: {
+      type: 'select',
+      default: 'auto',
+      options: [
+        { value: 'auto', label: 'Automatic' },
+        { value: 'on', label: 'On' },
+        { value: 'off', label: 'Off' },
+      ],
+      label: 'Pause menu',
+      description: 'The pause action (Esc, a controller’s Start) opens it: the world stops and goes quiet. Automatic: on, unless the game’s own code reads the pause action or the Esc or Start keys (it pauses its own way).',
+      group: 'Pause menu',
+    },
+    pauseOnBlur: { type: 'boolean', default: true, label: 'Auto-pause', description: 'Pauses when the window loses focus: an exported game pauses when the player switches to another window or tab. (Play in the editor doesn’t: use its Pause button.)', group: 'Pause menu', when: { pauseMenu: ['auto', 'on'] } },
+    pauseText: { type: 'string', default: 'Paused', label: 'Menu title', group: 'Pause menu', when: { pauseMenu: ['auto', 'on'] } },
+    resumeText: { type: 'string', default: 'Resume', label: 'Resume', group: 'Pause menu', when: { pauseMenu: ['auto', 'on'] } },
+    restartText: { type: 'string', default: 'Restart level', label: 'Restart', description: 'Empty: not in the menu.', group: 'Pause menu', when: { pauseMenu: ['auto', 'on'] } },
+    helpLabel: { type: 'string', default: 'How to play', label: 'How to play', description: 'Empty: not in the menu (it shows only with "How to play" on).', group: 'Pause menu', when: { pauseMenu: ['auto', 'on'] } },
+    quitText: { type: 'string', default: 'Quit to title', label: 'Quit to title', description: 'Shown when there is a title screen; saves first. Empty: not in the menu.', group: 'Pause menu', when: { pauseMenu: ['auto', 'on'] } },
+    save: {
+      type: 'select',
+      default: 'auto',
+      options: [
+        { value: 'auto', label: 'With title screen' },
+        { value: 'on', label: 'Always' },
+        { value: 'off', label: 'Never' },
+      ],
+      label: 'Save progress',
+      description: 'Keeps the player’s progress between plays: the level and checkpoint they reached, lives, what they carry, and what they collected or opened. Saved at checkpoints, when a level is won and when the game closes. The title screen offers Continue and New game; “Always” without a title screen continues by itself. Play in the editor keeps its own save (Play menu › Clear saved progress).',
+      group: 'Saving',
+    },
+    continueText: { type: 'string', default: 'Continue', label: 'Continue', group: 'Saving', when: { save: ['auto', 'on'] } },
+    newGameText: { type: 'string', default: 'New game', label: 'New game', group: 'Saving', when: { save: ['auto', 'on'] } },
+    newGameAsk: { type: 'string', default: 'Start a new game? Your saved progress will be replaced.', label: 'New game asks', description: 'Asked before New game replaces a save: the question, then what it means.', group: 'Saving', when: { save: ['auto', 'on'] } },
+    transition: { type: 'select', default: 'fade', options: [{ value: 'fade', label: 'Fade' }, { value: 'none', label: 'None (cut)' }], label: 'Scene change', description: 'How the view goes from one scene to the next: a restart, the next level, a Teleport to another scene, Continue.', group: 'Scene change' },
+    transitionTime: { type: 'number', default: 0.5, min: 0.1, max: 3, step: 0.05, unit: 's', label: 'Fade time', description: 'Out and back in, together.', group: 'Scene change', when: { transition: ['fade'] } },
+    transitionColor: { type: 'color', default: '#000000', label: 'Fade color', group: 'Scene change', when: { transition: ['fade'] } },
     winEvent: { type: 'string', default: '', label: 'Wins on event', description: 'A game event that wins, for the game’s own code (game.events.emit("goal-reached")); empty: none.', group: 'More' },
     showStatus: { type: 'boolean', default: true, label: 'Lives and time on screen', group: 'More' },
     fade: { type: 'boolean', default: true, label: 'Fade when a life is lost', description: 'The view dims and comes back with the lives left.', group: 'More' },
     winSound: { type: 'sound', default: 'builtin:level-complete', label: 'Win sound', group: 'More' },
     loseSound: { type: 'sound', default: 'builtin:defeat', label: 'Game-over sound', group: 'More' },
     fallSound: { type: 'sound', default: 'builtin:hurt', label: 'Fall sound', group: 'More' },
+    menuSound: { type: 'sound', default: 'builtin:ui-click', label: 'Menu sound', description: 'Moving between choices on a screen (empty: silent).', group: 'More' },
   },
 
   setup({ entity, params, game }) {
@@ -121,8 +177,12 @@ export default defineBehavior({
     let screenFor = 0
     let choices: Choice[] = []
     let selected = 0
-    let screen: { kind: 'title' | 'win' | 'lose'; title: string; text: string; accent: string } | null = null
+    let screen: { kind: CardKind; title: string; text: string; accent: string } | null = null
     let started = false
+    // The pause menu is open (its page: the menu, how to play).
+    let menu: 'pause' | 'help' | null = null
+    // A scene change was asked for from a card (Continue, Restart...): further picks wait.
+    let leaving = false
     // Collect: the counter's start and target.
     let collectFrom = 0
     let collectTarget = 0
@@ -141,9 +201,22 @@ export default defineBehavior({
     let helpOn = false
     let helpLeft = 0
     let helpDevice = ''
+    // The pointer was locked last frame (a lock the player lets go with Esc pauses).
+    let wasLocked = false
+    // The left stick's last way on a card (menus move once per push).
+    let stickWay = 0
 
     const ui = () => gameplayUI(game)
     const counted = () => params.lives > 0 && counting
+    /** Whether the game saves progress: always, never, or (the default) when there is a title screen to offer Continue on. */
+    const saving = (): boolean => params.save === 'on' || (params.save === 'auto' && params.title)
+    setSaving(game, saving)
+    setSceneFade(game, () => (params.transition === 'none' ? null : { seconds: Math.max(0.05, params.transitionTime), color: params.transitionColor || '#000000' }))
+    /** The pause menu opens here: on, or (Automatic) unless the game's own code reads the pause keys. */
+    const pauseMenuOn = (): boolean => params.pauseMenu === 'on' || (params.pauseMenu === 'auto' && !gameReadsPause(game))
+    const sound = (ref: string) => {
+      if (ref) game.sound.play(ref, { group: 'interface', volume: 0.6 })
+    }
     /** Whether lives count here: always, never, or (Automatic) when something in the level can cost one. */
     const livesCount = (): boolean => {
       if (params.lives <= 0 || params.useLives === 'off') return false
@@ -222,22 +295,38 @@ export default defineBehavior({
       return { goal: goalLine(), controls: text ? [] : controlsHint(game, game.input.device, abilities ?? undefined), text: text ? fillHint(game, text) : undefined }
     }
 
-    /** Stops the world (it stays drawn) and shows a card. */
-    const showCard = (kind: 'title' | 'win' | 'lose', title: string, text: string, accent: string, list: Choice[]) => {
+    /** Shows a card. Title, win and game over stop the world (it stays drawn); the pause menu's pages show while the game is paused. */
+    const showCard = (kind: CardKind, title: string, text: string, accent: string, list: Choice[], pick = 0) => {
       screen = { kind, title, text, accent }
       choices = list
-      selected = 0
+      selected = Math.max(0, Math.min(list.length - 1, pick))
       screenFor = 0
-      game.time.scale = 0
+      leaving = false
+      if (kind === 'title' || kind === 'win' || kind === 'lose') game.time.scale = 0
       ui().setLook(look())
       drawCard()
-      ui().onScreenChoice((i) => pick(i))
+      ui().onScreenChoice(
+        (i) => pick_(i),
+        (i) => {
+          if (i === selected || !choices[i]) return
+          selected = i
+          drawCard()
+        },
+      )
+    }
+    /** The key that goes back on this card, and what it does (none on title, win and game over). */
+    const backHint = (): { key: string; label: string } | undefined => {
+      if (!screen) return undefined
+      const pad = game.input.device === 'gamepad'
+      if (screen.kind === 'pause') return { key: game.input.hint('pause') || (pad ? 'Start' : 'Esc'), label: params.resumeText || 'Resume' }
+      if (screen.kind === 'help' || screen.kind === 'confirm') return { key: pad ? 'B' : 'Esc', label: 'Back' }
+      return undefined
     }
     const drawCard = () => {
       if (!screen) return
-      // The title card says how to play under the goal.
-      const how = screen.kind === 'title' && params.help ? howToPlay() : null
-      ui().showScreen({ kind: screen.kind, title: screen.title, text: screen.text, choices: choices.map((c) => c.label), selected, accent: screen.accent, backdrop: params.backdrop, keys: keys(), controls: how?.controls, controlsText: how?.text })
+      // The title card and the pause menu's "How to play" say how to play under the goal.
+      const how = (screen.kind === 'title' && params.help) || screen.kind === 'help' ? howToPlay() : null
+      ui().showScreen({ kind: screen.kind, title: screen.title, text: screen.text, choices: choices.map((c) => c.label), selected, accent: screen.accent, backdrop: params.backdrop, keys: keys(), back: backHint(), controls: how?.controls, controlsText: how?.text })
     }
 
     /** The how-to-play panel as play starts (a title card already said it). */
@@ -256,20 +345,98 @@ export default defineBehavior({
       helpLeft = 0
       ui().showHelp(null)
     }
-    const pick = (i: number) => {
+    /** A moment before a card's keys count, so a jump pressed as the player was caught doesn't restart at once. */
+    const guard = (kind: CardKind) => (kind === 'win' || kind === 'lose' ? 0.7 : kind === 'title' ? 0.2 : 0.1)
+    const pick_ = (i: number) => {
       const c = choices[i]
-      if (!c || screenFor < 0.25) return
-      ui().onScreenChoice(null)
+      if (!c || leaving || !screen || screenFor < guard(screen.kind)) return
+      selected = i
       c.run()
     }
+    const closeCard = () => {
+      screen = null
+      choices = []
+      ui().onScreenChoice(null)
+      ui().hideScreen()
+    }
+    /** Leaves for another scene from a card: the card stays (under the fade) and takes no more picks. */
+    const leave = (go: () => Promise<unknown>) => {
+      leaving = true
+      ui().onScreenChoice(null)
+      void go().catch(() => {
+        leaving = false
+      })
+    }
+
+    // --- saved progress ------------------------------------------------------------------------
+
+    const store = savesOf(game)
+    /** Saves where the run is now (when the game saves). */
+    const autosave = () => {
+      if (saving() && state === 'playing') saveProgress(game)
+    }
+    /** Says once (kindly) that an earlier save couldn't be used. */
+    const saveProblem = () => {
+      const problem = store.problem
+      if (!problem || !saving()) return
+      store.problem = null
+      ui().message(problem === 'unavailable' ? 'This browser can’t keep saved games, so progress won’t be saved.' : 'Your saved game couldn’t be loaded, so a new game starts.', 4)
+    }
+    const continueSaved = (instant = false) => {
+      leave(async () => {
+        const ok = await continueGame(game, { instant })
+        // The saved level isn't in the game anymore: play starts here (the message said so).
+        if (!ok) {
+          leaving = false
+          if (state === 'title') begin()
+          else {
+            holdPlayer(game, false)
+            fire(game, entity, 'started', { goal })
+            startHelp()
+            autosave()
+          }
+        }
+      })
+    }
+
+    // --- the loop's screens ---------------------------------------------------------------------
 
     const begin = () => {
       state = 'playing'
-      screen = null
-      ui().hideScreen()
+      closeCard()
       game.time.scale = 1
       holdPlayer(game, false)
       fire(game, entity, 'started', { goal })
+      autosave()
+    }
+
+    /** The title card: Start, or Continue and New game when there is saved progress. */
+    const showTitle = () => {
+      titleShown(game)
+      const name = params.titleText || (game as { projectName?: string }).projectName || 'Ready?'
+      const saved = saving() && !!store.progress
+      const list: Choice[] = saved
+        ? [
+            { label: params.continueText || 'Continue', run: () => continueSaved() },
+            { label: params.newGameText || 'New game', run: askNewGame },
+          ]
+        : [{ label: 'Start', run: begin }]
+      showCard('title', name, goalLine(), params.titleColor, list)
+    }
+
+    /** New game over a save asks first; Back (the picked choice) keeps the save. */
+    const askNewGame = () => {
+      const [question, more] = splitAsk(params.newGameAsk || 'Start a new game?')
+      showCard('confirm', question, more, params.titleColor, [
+        {
+          label: params.newGameText || 'New game',
+          run: () => {
+            newGame(game)
+            begin()
+          },
+        },
+        { label: 'Back', run: showTitle },
+      ], 1)
     }
 
     const summary = (): string => {
@@ -284,20 +451,28 @@ export default defineBehavior({
 
     const win = () => {
       if (state !== 'playing') return
+      if (menu) resumeGame()
+      // Won with a next level: the save points at its start (quitting on the card continues there).
+      if (saving() && params.next) {
+        const now = captureProgress(game)
+        const next = params.next.endsWith('.scene.json') ? params.next : `${params.next}.scene.json`
+        saveProgress(game, { ...now, scene: next, checkpoint: null, arrive: undefined, entry: now.inventory })
+      }
       state = 'won'
       holdPlayer(game, true)
       ui().setStatus(null)
       if (params.winSound) game.sound.play(params.winSound)
       fire(game, entity, 'won', { goal, time: played })
       const list: Choice[] = []
-      if (params.next) list.push({ label: 'Next level', run: () => void goToLevel(game, params.next) })
-      list.push({ label: 'Play again', run: () => void restartLevel(game, { fresh: true }) })
+      if (params.next) list.push({ label: 'Next level', run: () => leave(() => goToLevel(game, params.next)) })
+      list.push({ label: 'Play again', run: () => leave(() => restartLevel(game, { fresh: true })) })
       // A moment to see it (the exit's sparkle, the last coin) before the world stops.
       game.after(0.6, () => showCard('win', params.winText || 'Level complete!', summary(), params.winColor, list))
     }
 
     const lose = (why: 'defeated' | 'fell' | 'time' | 'link') => {
       if (state !== 'playing') return
+      if (menu) resumeGame()
       state = 'lost'
       holdPlayer(game, true)
       ui().setStatus(null)
@@ -308,7 +483,7 @@ export default defineBehavior({
       const list: Choice[] = []
       const back = checkpointOf(game)
       if (back) list.push({ label: 'Continue', run: () => carryOn(back) })
-      list.push({ label: back ? 'Start over' : 'Try again', run: () => void restartLevel(game, { fresh: true }) })
+      list.push({ label: back ? 'Start over' : 'Try again', run: () => leave(() => restartLevel(game, { fresh: true })) })
       if (params.fade) ui().fade(0.35, 0.8, params.backdrop)
       // The defeat plays out (the hero falls) before the card.
       game.after(why === 'defeated' ? 1.1 : 0.5, () => showCard('lose', params.loseText || 'Game over', text, params.loseColor, list))
@@ -327,6 +502,90 @@ export default defineBehavior({
       ui().fade(0, 0.4, params.backdrop)
       begin()
       status()
+    }
+
+    // --- the pause menu -------------------------------------------------------------------------
+
+    const openPause = () => {
+      if (state !== 'playing' || screen || menu || game.paused || !pauseMenuOn()) return
+      endHelp()
+      game.pause()
+      menu = 'pause'
+      showPauseMenu()
+      fire(game, entity, 'paused', {})
+    }
+    const showPauseMenu = (pickAt = 0) => {
+      menu = 'pause'
+      const list: Choice[] = [{ label: params.resumeText || 'Resume', run: () => resumeGame() }]
+      if (params.restartText) list.push({ label: params.restartText, run: () => {
+        closePause()
+        leave(() => restartLevel(game))
+      } })
+      if (params.help && params.helpLabel) list.push({ label: params.helpLabel, run: () => showHowToPlay() })
+      if (params.title && params.quitText) list.push({ label: params.quitText, run: () => {
+        closePause()
+        leave(() => quitToTitle(game))
+      } })
+      showCard('pause', params.pauseText || 'Paused', '', params.titleColor, list, pickAt)
+    }
+    const showHowToPlay = () => {
+      menu = 'help'
+      showCard('help', params.helpLabel || 'How to play', goalLine(), params.titleColor, [{ label: 'Back', run: () => showPauseMenu(choicesIndexOfHelp()) }])
+    }
+    /** Where "How to play" sits in the menu (Back lands on it). */
+    const choicesIndexOfHelp = () => 1 + (params.restartText ? 1 : 0)
+    /** Closes the menu's card (the game stays paused: a restart or a quit follows). */
+    const closePause = () => {
+      menu = null
+      closeCard()
+    }
+    const resumeGame = () => {
+      closePause()
+      game.resume()
+      fire(game, entity, 'resumed', {})
+    }
+
+    // --- card keys ------------------------------------------------------------------------------
+
+    /**
+     * Up and down on the arrows, W/S, the d-pad or the left stick: one step per push. The arrows and
+     * W/S also move "move", so a key and the way "move" points count once together.
+     */
+    const moveKeys = (): -1 | 0 | 1 => {
+      const y = game.input.move.y
+      const way = y > 0.6 ? -1 : y < -0.6 ? 1 : 0
+      const pushed = way !== 0 && way !== stickWay ? way : 0
+      stickWay = way
+      if (UP.some((k) => menuPressed(game, k))) return -1
+      if (DOWN.some((k) => menuPressed(game, k))) return 1
+      return pushed as -1 | 0 | 1
+    }
+    /** A card's keys: move the pick, take it, or go back. */
+    const cardKeys = (dt: number) => {
+      if (!screen) return
+      screenFor += dt
+      // The card's key names (and the title's controls) follow the device in use.
+      if (game.input.device !== helpDevice) {
+        helpDevice = game.input.device
+        drawCard()
+      }
+      if (screenFor < guard(screen.kind) || leaving) return
+      const kind = screen.kind
+      // The pause action (Esc, Start) closes the pause menu; on its pages, and on "New game?", it goes back.
+      const back = menuPressed(game, 'pause') || BACK.some((k) => menuPressed(game, k))
+      if (back && (kind === 'pause' || kind === 'help' || kind === 'confirm')) {
+        sound(params.menuSound)
+        if (kind === 'pause') resumeGame()
+        else if (kind === 'help') showPauseMenu(choicesIndexOfHelp())
+        else showTitle()
+        return
+      }
+      const step = choices.length > 1 ? moveKeys() : 0
+      if (step) {
+        selected = (selected + choices.length + step) % choices.length
+        sound(params.menuSound)
+        drawCard()
+      } else if (CONFIRM.some((k) => menuPressed(game, k))) pick_(selected)
     }
 
     const rules: LoopRules = {
@@ -364,8 +623,16 @@ export default defineBehavior({
       livesLeft() {
         return counted() ? lives : null
       },
+      canSave() {
+        // On the title, win or game-over card, the last save stays (it is the better place to continue).
+        return state === 'playing' && !leaving
+      },
     }
     setLoopRules(game, rules)
+    // An exported game's window lost focus: the pause menu, when it's on.
+    onFocusLost(game, () => {
+      if (params.pauseOnBlur) openPause()
+    })
 
     /** The player is back after a lost life: the view clears and says how many are left. */
     const comeBack = () => {
@@ -391,6 +658,10 @@ export default defineBehavior({
       get time() {
         return played
       },
+      /** The pause menu is open. */
+      get menuOpen() {
+        return menu !== null
+      },
       /** How to play, as the panel and the title card say it: the goal line and the controls (in the device's names). */
       get howToPlay(): HelpSpec {
         return howToPlay()
@@ -409,6 +680,14 @@ export default defineBehavior({
         lives = Math.min(99, lives + 1)
         status()
       },
+      /** Opens the pause menu (when play is on and the menu isn't off). */
+      pause() {
+        openPause()
+      },
+      /** Saves now (whatever "Save progress" says). */
+      save() {
+        if (state === 'playing') saveProgress(game)
+      },
 
       start() {
         // Without a HUD to set it, the loop's parts (lives, banner, screens) take the scene's look.
@@ -416,40 +695,47 @@ export default defineBehavior({
         abilities = playerAbilities(game)
         counting = livesCount()
         goal = resolveGoal()
+        const continued = takeContinued(game)
+        if (!restarted) saveProblem()
         if (state === 'title') {
           holdPlayer(game, true)
-          const name = params.titleText || (game as { projectName?: string }).projectName || 'Ready?'
-          showCard('title', name, goalLine(), params.titleColor, [{ label: 'Start', run: begin }])
+          showTitle()
         } else if (!started) {
           started = true
+          // "Save progress: Always" without a title card: a saved game continues by itself as the game starts.
+          if (!restarted && saving() && !params.title && store.progress && continuesByItself(game)) {
+            holdPlayer(game, true)
+            continueSaved(true)
+            return
+          }
           fire(game, entity, 'started', { goal })
-          startHelp()
+          if (continued) {
+            ui().message('Continuing where you left off', 2.5)
+            if (inEditor(game)) console.info('GameRules: continued the saved game. Play menu › Clear saved progress starts a new one.')
+          } else startHelp()
+          autosave()
         }
         status()
       },
 
       update() {
         const real = game.time.unscaledDelta
+        // Something else resumed the game (its own code) while the menu was open: the menu goes too.
+        if (menu && !game.paused) closePause()
         if (screen) {
-          screenFor += real
-          const input = game.input
-          // The card's key names (and the title's controls) follow the device in use.
-          if (input.device !== helpDevice) {
-            helpDevice = input.device
-            drawCard()
-          }
-          // A moment before the keys count, so a jump pressed as the player was caught doesn't restart at once.
-          if (screenFor < (screen.kind === 'title' ? 0.2 : 0.7)) return
-          if (UP.some((k) => input.pressed(k)) && choices.length > 1) {
-            selected = (selected + choices.length - 1) % choices.length
-            drawCard()
-          } else if (DOWN.some((k) => input.pressed(k)) && choices.length > 1) {
-            selected = (selected + 1) % choices.length
-            drawCard()
-          } else if (CONFIRM.some((k) => input.pressed(k))) pick(selected)
+          cardKeys(real)
           return
         }
         if (state !== 'playing') return endHelp()
+        // The pause action opens the pause menu; so does letting the mouse go with Esc in an exported game
+        // (browsers keep that key). In the editor, Esc just frees the mouse to tune things while the game runs.
+        const locked = game.input.pointerLocked
+        const letGo = wasLocked && !locked && !inEditor(game) && performance.now() - ((game.input as { unlockAsked?: number }).unlockAsked ?? 0) > 400
+        wasLocked = locked
+        if (menuPressed(game, 'pause') || letGo) {
+          openPause()
+          if (menu) return
+        }
         played += game.time.delta
         // The how-to-play panel: it follows the device in use, and fades after its time.
         if (helpOn) {
@@ -478,8 +764,17 @@ export default defineBehavior({
         if (state === 'playing') status()
       },
 
+      /** While the game is paused: the pause menu's keys. */
+      pausedUpdate(dt: number) {
+        if (menu && screen) cardKeys(dt)
+      },
+
       destroy() {
         if (loopRules(game) === rules) setLoopRules(game, null)
+        // Saving is the game's choice: it stays as these rules said for scenes without rules of their own.
+        setSaving(game, saving())
+        onFocusLost(game, null)
+        if (menu && game.paused) game.resume()
         ui().onScreenChoice(null)
         ui().setStatus(null)
         ui().showHelp(null)

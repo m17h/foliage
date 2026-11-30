@@ -1,11 +1,12 @@
 import * as THREE from 'three'
-import { defineBehavior, damageOwner, findPlayer, fire, healthOf, inventoryOf, type Entity } from 'engine'
+import { defineBehavior, damageOwner, findPlayer, fire, healthOf, inventoryOf, remember, remembered, type Entity } from 'engine'
 
 /**
  * Something the player picks up by touching it: a coin, a gem, a key, a
  * heart, a potion. It adds to a counter or the inventory (shown by the HUD
  * with its icon), or heals. It bobs, plays a sound and an effect, and can
- * come back after a while.
+ * come back after a while. One that never comes back stays taken in saved
+ * progress (Continue doesn't bring it back).
  *
  * This file comes with the engine. To change how it works, copy it into the
  * project's behaviors/ folder (the copy replaces the engine's everywhere).
@@ -48,6 +49,7 @@ export default defineBehavior({
       if (params.sound) game.sound.play(params.gives === 'health' && params.sound === 'builtin:coin' ? 'builtin:heal' : params.sound, { at })
       if (params.effect) game.effects?.spawn(params.effect, at, { size: game.sceneMode === '2d' ? 0.6 : 1, light: false })
       fire(game, entity, 'collected', { by, name: params.name, amount: params.amount })
+      if (params.comesBack <= 0) remember(game, entity, 'taken')
       if (params.comesBack > 0) {
         // Disabled objects get no updates: the game's timer brings it back.
         entity.enabled = false
@@ -73,6 +75,13 @@ export default defineBehavior({
       respawn() {
         taken = false
         entity.enabled = true
+      },
+      start() {
+        // Taken before (saved progress, or a scene come back to while the game saves): gone, quietly.
+        if (params.comesBack <= 0 && remembered(game, entity) === 'taken') {
+          taken = true
+          entity.destroy()
+        }
       },
       onTriggerEnter(other: Entity) {
         const owner = damageOwner(other) ?? other

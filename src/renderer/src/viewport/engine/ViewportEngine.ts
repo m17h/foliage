@@ -363,6 +363,7 @@ export class ViewportEngine implements ViewportHandle {
     this.scene.environmentIntensity = 0.32
     this.crowd = new CrowdRenderer(this.sync.root, this.scene)
     // The renderer updates the scene's matrices in every render (scene, helpers, outlines): only what moved is recomputed.
+    // oxlint-disable-next-line react/rules-of-hooks -- not a React hook: a three.js helper whose name starts with "use"
     useFastMatrices(this.scene)
     this.look = new WorldLook(this.backend.renderer, this.scene, {
       url: (path) => projectFileUrl(path),

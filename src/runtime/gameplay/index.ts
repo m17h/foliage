@@ -43,9 +43,13 @@ export {
   takeCarriedLives,
   takeRestarted,
   rewindLevel,
+  levelEntry,
   type LoopRules,
 } from './kit'
-export { restartLevel, goToLevel } from './loop'
+export { restartLevel, goToLevel, travelTo } from './loop'
+export { remember, remembered, forget, savingOn, setSaving, saveProgress, continueGame, newGame, quitToTitle, changeScene, sceneFade, setSceneFade, savesOf, titleShown, continuesByItself, inEditor, takeContinued, captureProgress, DEFAULT_FADE } from './progress'
+export type { FadeSpec } from './progress'
+export { menuPressed, gameReadsPause, onFocusLost, focusLost } from './pause'
 export type { RestartOptions } from './loop'
 export { CharacterActions, FIGHT_PARAMS, spawnShot } from './actions'
 export type { ActionHost, ActionState, ActionEvent, FightValues, ShotOptions } from './actions'
@@ -55,7 +59,7 @@ export { iconSvg, BUILTIN_ICONS, isBuiltinIcon } from './icons'
 export { NavAgent } from './agent'
 export { variantArt } from './art'
 export { DialogDriver, parsePages, holdPlayer } from './dialog'
-export { arriveAt, takeArrival } from './travel'
+export { arriveAt, takeArrival, peekArrival } from './travel'
 export { Mover } from './mover'
 export { FallGuard } from './fall'
 export { behaviorSettings, controlsHint, fillHint, levelHasTargets, levelHasUsables, levelThreat, playerAbilities, playerCanDefeat, playerCanFall } from './help'

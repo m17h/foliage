@@ -21,6 +21,8 @@ export interface CraftIssue {
   fix: { label: string; kind: 'cleanup' | 'deflicker' | 'ops' | 'polish'; ops?: PixelOp[]; allLayers?: boolean } | null
   /** Plain line for the AI hand-off. */
   line: string
+  /** The frame it is about, when it is about one ("Show me" goes there). */
+  frame?: number
 }
 
 const TITLES: Record<string, string> = {
@@ -51,6 +53,11 @@ const TITLES: Record<string, string> = {
   A5: 'Feet leave the ground',
   A6: 'Even timing',
   A9: 'Crawling dither',
+  A10: 'A missing in-between',
+  A11: 'A part jumps',
+  A12: 'A twitch',
+  A13: 'No follow-through',
+  A14: 'Nothing is held',
 }
 
 /** The core's message without tool names, op hints or coordinate lists (the canvas rings the pixels). */
@@ -92,7 +99,7 @@ export function craftIssue(f: CraftFinding, doc: PixelDoc, frame: number): Craft
     else if (f.id === 'L7') fix = { label: 'Crisp edges', kind: 'ops', ops: [{ op: 'removeAntiAliasing' }], allLayers: true }
     else if (f.id === 'P9') fix = { label: 'Add an outline', kind: 'ops', ops: [{ op: 'outline', color: 'auto' }], allLayers: false }
   }
-  return { key: `${f.id}:${f.message}`, id: f.id, severity: f.severity, title, detail, at: f.pixels ?? [], fix, line: `${title}: ${detail}` }
+  return { key: `${f.id}:${f.message}`, id: f.id, severity: f.severity, title, detail, at: f.pixels ?? [], fix, line: `${title}: ${detail}`, ...(f.frame !== undefined ? { frame: f.frame } : {}) }
 }
 
 /** Errors first, then warnings, then tips. */

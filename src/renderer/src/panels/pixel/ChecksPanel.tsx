@@ -7,7 +7,7 @@
  * teaches a beginner the craft, so it stays kind and brief.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CircleCheck, ListChecks, Sparkles, WandSparkles, X } from 'lucide-react'
+import { CircleCheck, Eye, ListChecks, Sparkles, WandSparkles, X } from 'lucide-react'
 import { craftReport, deflickerCels } from '@shared/pixel/craft'
 import { setCels } from '@shared/pixel/ops'
 import type { OpTarget, PixelOp } from '@shared/pixel/ops'
@@ -15,11 +15,11 @@ import { Button, IconButton, Section, Spinner, Switch, Tooltip } from '@/compone
 import { cn } from '@/lib/cn'
 import { handOff as draftAgentRequest } from './handoff'
 import { file as pixelFile, onPixelChange, usePixelStore } from '@/store/pixel'
-import { activeFrame, activeLayerId, userApply, userReplace } from './actions'
+import { activeFrame, activeLayerId, setFrame, userApply, userReplace } from './actions'
 import { currentTarget, useDocUi } from './hooks'
 import { craftIssue, sortCraft, type CraftIssue } from './craft-issues'
 import { openPolish } from './PolishDialog'
-import { quickRequestText } from './requests'
+import { quickRequestText, requestScope } from './requests'
 import { useStudioContext } from './studio-context'
 import { useStudio } from './studio-store'
 
@@ -120,7 +120,7 @@ export function ChecksPanel({ path }: { path: string }) {
 
   const askAll = () => {
     const target = currentTarget(path)
-    if (target) draftAgentRequest(quickRequestText('fix-checks', target, { issues: problems.map((i) => i.line) }))
+    if (target) draftAgentRequest(quickRequestText('fix-checks', target, { issues: problems.map((i) => i.line) }), requestScope(target))
   }
 
   return (
@@ -177,7 +177,17 @@ export function ChecksPanel({ path }: { path: string }) {
                 </div>
                 <p className="pl-3 text-2xs leading-4 text-fg-muted">{issue.detail}</p>
                 {picked === issue.key ? (
-                  <div className="flex gap-1 pl-3" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex flex-wrap gap-1 pl-3" onClick={(e) => e.stopPropagation()}>
+                    {issue.frame !== undefined && issue.frame !== frame ? (
+                      <Tooltip content={`Go to frame ${issue.frame}`}>
+                        <Button size="sm" variant="secondary" icon={Eye} onClick={() => {
+                          setFrame(path, issue.frame!)
+                          setFindings(issue.at)
+                        }}>
+                          Show me
+                        </Button>
+                      </Tooltip>
+                    ) : null}
                     {issue.fix ? (
                       <Button size="sm" variant="secondary" icon={Sparkles} onClick={() => fix(issue)}>
                         {issue.fix.label}
@@ -190,7 +200,7 @@ export function ChecksPanel({ path }: { path: string }) {
                         icon={WandSparkles}
                         onClick={() => {
                           const target = currentTarget(path)
-                          if (target) draftAgentRequest(quickRequestText('fix-checks', target, { issues: [issue.line] }))
+                          if (target) draftAgentRequest(quickRequestText('fix-checks', target, { issues: [issue.line] }), requestScope(target))
                         }}
                       >
                         Ask AI

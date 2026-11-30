@@ -41,9 +41,16 @@
  *   FOLIAGE_EVAL           JavaScript evaluated in the page once the project is open; when it
  *                      evaluates to a value (or a promise of one), its JSON is written next
  *                      to the screenshot as <shot>.json (and printed when there is no shot)
+ *   FOLIAGE_AUTOMATION     path of a local socket (a named pipe on Windows) that a test runner listens
+ *                      on (scripts/ui-tests): steps one at a time instead. The app connects, sends
+ *                      {"ready":true} once the page has loaded, then answers every line
+ *                      {"id", "method", "params"} (any FOLIAGE_ENGINE_CALLS step, or "dev:quit")
+ *                      with {"id", ...result}; one JSON object per line. When the runner hangs up,
+ *                      the app quits. (Not stdin: Electron's main process cannot read it on Windows.)
  */
 import { app, BrowserWindow } from 'electron'
 import { mkdir, writeFile } from 'node:fs/promises'
+import { connect } from 'node:net'
 import { basename, dirname } from 'node:path'
 import type { EngineRpcMethod } from '@shared/engine-rpc'
 import type { DemoId } from '@shared/demos'
@@ -157,9 +164,17 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
     case 'cpuProfile': return await cpuProfile(window, params as { on?: boolean; file?: string; game?: boolean })
     // Run JavaScript in the playing game's page (window.__game); its value is returned.
     case 'gameEval': {
-      const frame = window.webContents.mainFrame.framesInSubtree.find((f) => f.url.startsWith('age-game:') && !f.url.includes('mode=inspect'))
+      // The newest live game frame: right after Stop the stopped game's frame lingers a moment
+      // (hidden) next to a new one, then goes; a frame that went never answers, hence the time limit.
+      const frame = window.webContents.mainFrame.framesInSubtree
+        .filter((f) => !f.detached && f.url.startsWith('age-game:') && !f.url.includes('mode=inspect'))
+        .sort((a, b) => b.frameTreeNodeId - a.frameTreeNodeId)[0]
       if (!frame) return { error: 'no game frame' }
-      return { value: await frame.executeJavaScript(params?.code ?? 'null', true) as unknown }
+      const value = await Promise.race([
+        frame.executeJavaScript(params?.code ?? 'null', true) as Promise<unknown>,
+        sleep(5000).then(() => { throw new Error('The game page did not answer within 5 s.') }),
+      ])
+      return { value }
     }
     default: throw new Error('Unknown dev step "' + step + '".')
   }
@@ -254,8 +269,129 @@ async function toolCaller(): Promise<ToolCaller> {
   })
 }
 
+interface CallContext { window: BrowserWindow; shotPath: string | undefined; tools: ToolCaller | null }
+
+/** One automation step (FOLIAGE_ENGINE_CALLS entry, or one line of the stdio channel): what it returned, or its error. */
+async function runCall(ctx: CallContext, index: number, method: EngineRpcMethod, params: unknown): Promise<unknown> {
+  const { window, shotPath } = ctx
+  const started = Date.now()
+  try {
+    // "tool:<name>": through the agent's MCP server exactly as Claude Code calls it.
+    // "dev:<step>": do to the window what a user might (minimize, cover it with another window...).
+    // "dev:agent" {text, timeoutMs?, model?}: ONE real turn of the user's Claude Code through the
+    // chat panel's provider. Spends their subscription, so it needs FOLIAGE_LIVE_AGENT=1.
+    if ((method as string) === 'dev:agent') {
+      if (process.env.FOLIAGE_LIVE_AGENT !== '1') throw new Error('dev:agent runs a real (paid) turn: set FOLIAGE_LIVE_AGENT=1 to allow it.')
+      const { devAgentTurn } = await import('./agent')
+      const p = (params ?? {}) as { text?: string; timeoutMs?: number; model?: string | null }
+      const result = await devAgentTurn(String(p.text ?? ''), { timeoutMs: p.timeoutMs, model: p.model ?? null })
+      return { method, ms: Date.now() - started, result }
+    }
+    // "dev:chat" {text, timeoutMs?, model?}: the same, sent from the chat panel as the user does
+    // (its editor context, in its conversation: a second dev:chat is a follow-up).
+    if ((method as string) === 'dev:chat') {
+      if (process.env.FOLIAGE_LIVE_AGENT !== '1') throw new Error('dev:chat runs a real (paid) turn: set FOLIAGE_LIVE_AGENT=1 to allow it.')
+      const { devChatTurn } = await import('./agent')
+      const p = (params ?? {}) as { text?: string; timeoutMs?: number; model?: string | null }
+      const result = await devChatTurn(window.webContents, String(p.text ?? ''), { timeoutMs: p.timeoutMs, model: p.model ?? null })
+      return { method, ms: Date.now() - started, result }
+    }
+    // "dev:scriptedChat" {text, calls: [[method, params]...]}: a reply sent from the chat panel whose
+    // engine calls are these instead of Claude's (no Claude Code, nothing spent): restore points,
+    // stamps and "Undo Claude's changes" work as for a real reply.
+    if ((method as string) === 'dev:scriptedChat') {
+      const { devScriptedChatTurn } = await import('./agent')
+      const p = (params ?? {}) as { text?: string; calls?: [string, unknown][] }
+      const result = await devScriptedChatTurn(window.webContents, String(p.text ?? 'Scripted reply'), Array.isArray(p.calls) ? p.calls : [])
+      return { method, ms: Date.now() - started, result }
+    }
+    if (method.startsWith('dev:')) {
+      return { method, ms: 0, result: await windowStep(window, method.slice(4), params as never) }
+    }
+    if (method.startsWith('tool:')) {
+      ctx.tools ??= await toolCaller()
+      const value = await ctx.tools(method.slice(5), params)
+      const images = value.content.filter((c) => c.type === 'image')
+      const files: string[] = []
+      for (const [n, image] of images.entries()) {
+        if (!shotPath || typeof image.data !== 'string') continue
+        const file = `${shotPath.replace(/.png$/i, '')}-${index}${images.length > 1 ? `-${n}` : ''}.${image.mimeType === 'image/png' ? 'png' : 'jpg'}`
+        await writeFile(file, Buffer.from(image.data, 'base64'))
+        files.push(file)
+      }
+      return { method, ms: Date.now() - started, ...(value.isError ? { isError: true } : {}), text: value.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n'), images: files }
+    }
+    const value = await invokeEngine(method, params as never) as unknown
+    // Pixel tools return { text, image }; other tools return the capture itself.
+    const image = ((value as { image?: { base64?: unknown } })?.image ?? value) as { base64?: unknown; mimeType?: string }
+    if (shotPath && image && typeof image.base64 === 'string') {
+      const file = `${shotPath.replace(/.png$/i, '')}-${index}.${image.mimeType === 'image/png' ? 'png' : 'jpg'}`
+      await writeFile(file, Buffer.from(image.base64, 'base64'))
+      return { method, ms: Date.now() - started, result: image === value ? { ...image, base64: undefined, file } : { ...(value as object), image: { ...image, base64: undefined, file } } }
+    }
+    return { method, ms: Date.now() - started, result: value }
+  } catch (err) {
+    return { method, ms: Date.now() - started, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/** FOLIAGE_AUTOMATION=<socket>: a test runner sends steps one at a time and waits on their answers (see the header). */
+function runRunnerChannel(window: BrowserWindow, address: string): void {
+  const ctx: CallContext = { window, shotPath: process.env.FOLIAGE_SHOT, tools: null }
+  const socket = connect(address)
+  socket.setEncoding('utf8')
+  const say = (message: object) => {
+    if (!socket.destroyed) socket.write(`${JSON.stringify(message)}\n`)
+  }
+  let index = 0
+  let queue = Promise.resolve()
+  let buffer = ''
+  const handle = async (line: string) => {
+    let request: { id?: unknown; method?: unknown; params?: unknown }
+    try {
+      request = JSON.parse(line) as typeof request
+    } catch {
+      say({ id: null, error: `Not JSON: ${line.slice(0, 200)}` })
+      return
+    }
+    const id = request.id ?? null
+    if (request.method === 'dev:quit') {
+      say({ id, result: 'bye' })
+      app.exit(0)
+      return
+    }
+    if (typeof request.method !== 'string') {
+      say({ id, error: 'A step needs a "method".' })
+      return
+    }
+    const answer = await runCall(ctx, index++, request.method as EngineRpcMethod, request.params)
+    say({ id, ...(answer as object) })
+  }
+  socket.on('data', (chunk: string) => {
+    buffer += chunk
+    for (let nl = buffer.indexOf('\n'); nl >= 0; nl = buffer.indexOf('\n')) {
+      const line = buffer.slice(0, nl).trim()
+      buffer = buffer.slice(nl + 1)
+      if (line) queue = queue.then(() => handle(line))
+    }
+  })
+  // The runner is gone (finished or crashed): never leave the app running.
+  socket.on('close', () => app.exit(0))
+  socket.on('error', (error) => console.error('[dev-automation] runner channel:', error.message))
+  socket.on('connect', () => {
+    if (window.webContents.isLoading() || !window.webContents.getURL()) window.webContents.once('did-finish-load', () => say({ ready: true }))
+    else say({ ready: true })
+  })
+}
+
 export function runDevAutomation(window: BrowserWindow): void {
   if (app.isPackaged) return
+  if (process.env.FOLIAGE_AUTOMATION) {
+    const size = /^(\d+)x(\d+)$/.exec(process.env.FOLIAGE_SHOT_SIZE ?? '')
+    if (size) window.setContentSize(Number(size[1]), Number(size[2]))
+    runRunnerChannel(window, process.env.FOLIAGE_AUTOMATION)
+    return
+  }
   const shotPath = process.env.FOLIAGE_SHOT
   const projectPath = process.env.FOLIAGE_OPEN_PROJECT
   const evalCode = process.env.FOLIAGE_EVAL
@@ -288,72 +424,8 @@ export function runDevAutomation(window: BrowserWindow): void {
         if (process.env.FOLIAGE_ENGINE_CALLS) {
           const calls = JSON.parse(process.env.FOLIAGE_ENGINE_CALLS) as Array<[EngineRpcMethod, unknown]>
           const engine: unknown[] = []
-          let tools: ToolCaller | null = null
-          for (const [index, [method, params]] of calls.entries()) {
-            const started = Date.now()
-            try {
-              // "tool:<name>": through the agent's MCP server exactly as Claude Code calls it.
-              // "dev:<step>": do to the window what a user might (minimize, cover it with another window...).
-              // "dev:agent" {text, timeoutMs?, model?}: ONE real turn of the user's Claude Code through the
-              // chat panel's provider. Spends their subscription, so it needs FOLIAGE_LIVE_AGENT=1.
-              if ((method as string) === 'dev:agent') {
-                if (process.env.FOLIAGE_LIVE_AGENT !== '1') throw new Error('dev:agent runs a real (paid) turn: set FOLIAGE_LIVE_AGENT=1 to allow it.')
-                const { devAgentTurn } = await import('./agent')
-                const p = (params ?? {}) as { text?: string; timeoutMs?: number; model?: string | null }
-                const result = await devAgentTurn(String(p.text ?? ''), { timeoutMs: p.timeoutMs, model: p.model ?? null })
-                engine.push({ method, ms: Date.now() - started, result })
-                continue
-              }
-              // "dev:chat" {text, timeoutMs?, model?}: the same, sent from the chat panel as the user does
-              // (its editor context, in its conversation: a second dev:chat is a follow-up).
-              if ((method as string) === 'dev:chat') {
-                if (process.env.FOLIAGE_LIVE_AGENT !== '1') throw new Error('dev:chat runs a real (paid) turn: set FOLIAGE_LIVE_AGENT=1 to allow it.')
-                const { devChatTurn } = await import('./agent')
-                const p = (params ?? {}) as { text?: string; timeoutMs?: number; model?: string | null }
-                const result = await devChatTurn(window.webContents, String(p.text ?? ''), { timeoutMs: p.timeoutMs, model: p.model ?? null })
-                engine.push({ method, ms: Date.now() - started, result })
-                continue
-              }
-              // "dev:scriptedChat" {text, calls: [[method, params]...]}: a reply sent from the chat panel whose
-              // engine calls are these instead of Claude's (no Claude Code, nothing spent): restore points,
-              // stamps and "Undo Claude's changes" work as for a real reply.
-              if ((method as string) === 'dev:scriptedChat') {
-                const { devScriptedChatTurn } = await import('./agent')
-                const p = (params ?? {}) as { text?: string; calls?: [string, unknown][] }
-                const result = await devScriptedChatTurn(window.webContents, String(p.text ?? 'Scripted reply'), Array.isArray(p.calls) ? p.calls : [])
-                engine.push({ method, ms: Date.now() - started, result })
-                continue
-              }
-              if (method.startsWith('dev:')) {
-                engine.push({ method, ms: 0, result: await windowStep(window, method.slice(4), params as never) })
-                continue
-              }
-              if (method.startsWith('tool:')) {
-                tools ??= await toolCaller()
-                const value = await tools(method.slice(5), params)
-                const images = value.content.filter((c) => c.type === 'image')
-                const files: string[] = []
-                for (const [n, image] of images.entries()) {
-                  if (!shotPath || typeof image.data !== 'string') continue
-                  const file = `${shotPath.replace(/.png$/i, '')}-${index}${images.length > 1 ? `-${n}` : ''}.${image.mimeType === 'image/png' ? 'png' : 'jpg'}`
-                  await writeFile(file, Buffer.from(image.data, 'base64'))
-                  files.push(file)
-                }
-                engine.push({ method, ms: Date.now() - started, ...(value.isError ? { isError: true } : {}), text: value.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n'), images: files })
-                continue
-              }
-              const value = await invokeEngine(method, params as never) as unknown
-              // Pixel tools return { text, image }; other tools return the capture itself.
-              const image = ((value as { image?: { base64?: unknown } })?.image ?? value) as { base64?: unknown; mimeType?: string }
-              if (shotPath && image && typeof image.base64 === 'string') {
-                const file = `${shotPath.replace(/.png$/i, '')}-${index}.${image.mimeType === 'image/png' ? 'png' : 'jpg'}`
-                await writeFile(file, Buffer.from(image.base64, 'base64'))
-                engine.push({ method, ms: Date.now() - started, result: image === value ? { ...image, base64: undefined, file } : { ...(value as object), image: { ...image, base64: undefined, file } } })
-              } else engine.push({ method, ms: Date.now() - started, result: value })
-            } catch (err) {
-              engine.push({ method, ms: Date.now() - started, error: err instanceof Error ? err.message : String(err) })
-            }
-          }
+          const ctx: CallContext = { window, shotPath, tools: null }
+          for (const [index, [method, params]] of calls.entries()) engine.push(await runCall(ctx, index, method, params))
           result = { ...(result && typeof result === 'object' ? result : { value: result }), __engine: engine }
         }
         if (process.env.FOLIAGE_METRICS && result && typeof result === 'object') {

@@ -570,6 +570,8 @@ function applyStructure(work: Work, op: StructureOp): string {
         ...(op.locked !== undefined ? { locked: op.locked } : {}),
         ...(op.tags !== undefined ? { tags: op.tags.slice(0, PIXEL_LIMITS.maxTags) } : {}),
       }
+      // Locking or unlocking starts a new lock: the store records who did it (store/pixel.ts).
+      if (op.locked !== undefined) delete next.lockedBy
       set({ ...doc, layers: doc.layers.map((l) => (l.id === layer.id ? next : l)) })
       return `Updated layer ${layer.id}.`
     }
@@ -652,14 +654,14 @@ function applyStructure(work: Work, op: StructureOp): string {
     case 'setDuration': {
       const frames = new Set(resolveFrames(doc, op.frames))
       const duration = Math.max(10, Math.min(60_000, Math.round(op.duration)))
-      set({ ...doc, frames: doc.frames.map((f, i) => (frames.has(i) ? { duration } : f)) })
+      set({ ...doc, frames: doc.frames.map((f, i) => (frames.has(i) ? { ...f, duration } : f)) })
       return `Frame${frames.size > 1 ? 's' : ''} ${[...frames].join(', ')} now last ${duration} ms.`
     }
     case 'setAnimation': {
       resolveFrames(doc, [op.from, op.to])
       if (!op.name.trim() || op.name.length > 60) throw new Error('Animation names are 1..60 characters.')
       const existing = doc.animations.find((a) => a.name === op.name)
-      const anim = { name: op.name, from: Math.min(op.from, op.to), to: Math.max(op.from, op.to), loop: op.loop ?? existing?.loop ?? true, direction: op.direction ?? existing?.direction ?? 'forward' as const }
+      const anim = { name: op.name, from: Math.min(op.from, op.to), to: Math.max(op.from, op.to), loop: op.loop ?? existing?.loop ?? true, direction: op.direction ?? existing?.direction ?? 'forward' as const, ...(existing?.approved ? { approved: true } : {}) }
       if (!existing && doc.animations.length >= PIXEL_LIMITS.maxAnimations) throw new Error('Too many animations.')
       set({ ...doc, animations: existing ? doc.animations.map((a) => (a.name === op.name ? anim : a)) : [...doc.animations, anim] })
       return `Animation "${op.name}": frames ${anim.from}-${anim.to}${anim.loop ? ', loops' : ''}${anim.direction === 'pingpong' ? ', ping-pong' : ''}.`
@@ -866,7 +868,7 @@ export function applyPixelOps(doc: PixelDoc, ops: readonly (PixelOp & OpTarget)[
         return
       }
       const layer = resolveLayer(work.doc, op.layer ?? target.layer)
-      if (layer.locked) throw new Error(`Layer ${layer.id} "${layer.name}" is locked. Unlock it first (updateLayer locked: false).`)
+      if (layer.locked) throw new Error(lockedLayerMessage(layer))
       const frames = resolveFrames(work.doc, op.frames ?? target.frames)
       if (op.op === 'polish' && op.ramps !== false) addPolishRamps(work, layer.id, frames, op.keep?.map((c) => resolveColor(work.doc, c)) ?? [])
       let n = 0
@@ -895,6 +897,13 @@ export function applyPixelOps(doc: PixelDoc, ops: readonly (PixelOp & OpTarget)[
     }
   }
   return { doc: work.doc, summary: work.summary, cels: [...merged.values()], structure: work.structure, pixels }
+}
+
+/** Why a locked layer can't be drawn on, and what to do: Claude may lift only its own locks. */
+export function lockedLayerMessage(layer: PixelLayer): string {
+  return layer.lockedBy === 'ai'
+    ? `Layer ${layer.id} "${layer.name}" is locked. Unlock it first (updateLayer locked: false).`
+    : `Layer ${layer.id} "${layer.name}" is locked by the user. Leave it as it is (draw on another layer); only the user can unlock it.`
 }
 
 export function compactFrames(frames: number[]): string {

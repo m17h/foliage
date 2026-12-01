@@ -7,7 +7,7 @@
 import { z } from 'zod'
 import { EnvironmentSchema, type SceneDoc } from '../scene'
 import { applyMood, clearMood, MOODS, setTimeOfDay } from './moods'
-import { FogSchema, LookSchema, QUALITY_LEVELS, SkySchema } from './schema'
+import { FogSchema, IndoorSchema, LookSchema, QUALITY_LEVELS, SkySchema } from './schema'
 import { WeatherSchema } from '../effects/weather'
 import { SceneSoundSchema } from '../sound/scene'
 
@@ -26,6 +26,8 @@ export interface EnvironmentPatch {
   fog?: Record<string, unknown> | null
   look?: Record<string, unknown> | null
   quality?: (typeof QUALITY_LEVELS)[number] | null
+  /** Indoor light fields merged ({} = on with defaults: sky, bounce); null turns it off. */
+  indoor?: Record<string, unknown> | null
   /** Weather fields merged (kind, amount, wind, windDirection, wet); null clears it. */
   weather?: Record<string, unknown> | null
   /** Scene sound fields merged ({} = everything automatic; see sound/scene.ts); null makes the scene silent. */
@@ -73,6 +75,8 @@ export function patchEnvironment(doc: SceneDoc, patch: EnvironmentPatch): SceneD
   }
   if (patch.sound === null) delete env.sound
   else if (patch.sound) env.sound = mergePart('sound', SceneSoundSchema, env.sound, patch.sound)
+  if (patch.indoor === null) delete env.indoor
+  else if (patch.indoor) env.indoor = mergePart('indoor', IndoorSchema, env.indoor, patch.indoor)
   if (patch.quality === null) delete env.quality
   else if (patch.quality !== undefined) env.quality = patch.quality
   const parsed = EnvironmentSchema.safeParse(env)

@@ -8,6 +8,8 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent } from 'react'
 import { Check, ChevronDown, CircleSlash, Cuboid, Pause, Play, Sparkles, TriangleAlert, X } from 'lucide-react'
 import { isModelPath, MODEL_ANCHORS, type ModelAnchor, type ModelComponent } from '@shared/scene'
+import { isConvertibleModelPath } from '@shared/model-convert'
+import { modelPathsForPlacing } from '@/lib/model-conversions'
 import { describeClips, gltfSummary, modelFit } from '@runtime/render/models'
 import { Field, IconButton, More, Popover, PopoverContent, PopoverTrigger, SearchInput, Select, Spinner, buttonFieldSurface, toast } from '@/components/ui'
 import type { SelectOptionEntry } from '@/components/ui'
@@ -69,7 +71,7 @@ function useModelDrop(onDrop: (path: string) => void) {
   const judge = (event: DragEvent): DropState => {
     if (!hasAssetDrag(event.dataTransfer)) return 'none'
     const peek = peekAssetDrag()
-    return !peek || isModelPath(peek.path) ? 'ok' : 'bad'
+    return !peek || isModelPath(peek.path) || isConvertibleModelPath(peek.path) ? 'ok' : 'bad'
   }
   return {
     state,
@@ -96,6 +98,11 @@ function useModelDrop(onDrop: (path: string) => void) {
         const payload = getAssetDrag(event.dataTransfer)
         if (!payload) return
         event.preventDefault()
+        if (isConvertibleModelPath(payload.path)) {
+          // FBX / OBJ / Collada: its converted .glb (waits for the conversion, or says why not).
+          void modelPathsForPlacing([payload.path]).then(([glb]) => { if (glb) onDrop(glb) })
+          return
+        }
         if (!isModelPath(payload.path)) {
           toast.warning('That file isn’t a 3D model', { description: 'Use a glTF model: a .glb file (or a .gltf with its files).' })
           return
@@ -401,6 +408,11 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
           <BoundCheckbox ids={ids} values={pick('receiveShadow')} label={label} apply={setField('model', 'receiveShadow')} text="Receive" aria-label="Receive shadows" />
         </div>
       </Field>
+      {template && !template.skinned ? (
+        <Field label="Detail" hint="Heavy models draw simpler versions far away, where the difference is under a pixel. Turn off to always draw every triangle.">
+          <BoundCheckbox ids={ids} values={pick('lod').map((v) => v !== false)} label={label} apply={setField('model', 'lod')} text="Simpler when far away" aria-label="Simpler when far away" />
+        </Field>
+      ) : null}
       {sameFile && template?.skinned ? <MotionField model={file} template={template} onBrowse={browse} /> : null}
       {template?.skinned && clips.length ? (
         <>

@@ -53,6 +53,9 @@ import { commitEntities, describeEntities, entityById, useEntitySlice } from './
 import { ParamRow } from './ParamControl'
 import { LinksList } from './LinksList'
 import { ANIMATIONS_GROUP, AnimationChoices, CHARACTER_2D_BEHAVIORS, Character2DCardTop } from '@/characters2d/CharacterCard'
+import { PreviewScreensButton, SCREENS_BEHAVIORS } from '@/screens-preview/PreviewScreensButton'
+import { CodeXml } from 'lucide-react'
+import { behaviorCode, viewBehaviorCode } from '../code/code-actions'
 
 /** `"Player" (id player)` for each entity, for requests to the agent. */
 export function describeForAgent(ids: readonly string[]): string {
@@ -226,6 +229,11 @@ export const BehaviorCard = memo(function BehaviorCard({
               <DropdownMenuItem icon={MessageSquareText} disabled={state !== 'ready'} onSelect={askToChange}>
                 Ask AI to change it…
               </DropdownMenuItem>
+              {behaviorCode(info?.source, name) ? (
+                <DropdownMenuItem icon={CodeXml} onSelect={() => viewBehaviorCode(info?.source, name)}>
+                  View code
+                </DropdownMenuItem>
+              ) : null}
               {fromEngine ? (
                 <DropdownMenuItem icon={FileCode} onSelect={customize}>
                   Customize this behavior
@@ -347,6 +355,8 @@ function ReadyBody({
       {groups.length === 0 ? <p className="text-xs text-fg-faint">This behavior has no settings to tune.</p> : null}
       {/* The engine's 2D characters: how they move, their art, which animation plays when (characters2d). */}
       {(CHARACTER_2D_BEHAVIORS as readonly string[]).includes(name) && info.source.startsWith('engine:') ? <Character2DCardTop name={name} ids={ids} /> : null}
+      {/* The game rules' screens, the HUD and their style: see and arrange them over the world (screens-preview). */}
+      {SCREENS_BEHAVIORS.includes(name) ? <PreviewScreensButton behavior={name} /> : null}
       {[...shown].sort((a, b) => Number(a.title === ANIMATIONS_GROUP) - Number(b.title === ANIMATIONS_GROUP)).map((group) => {
         if (group.title === ANIMATIONS_GROUP && (CHARACTER_2D_BEHAVIORS as readonly string[]).includes(name))
           return <AnimationChoices key="animations" name={name} ids={ids} info={info} keys={group.keys} overridesList={overridesList} />

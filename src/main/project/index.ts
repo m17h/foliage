@@ -1,7 +1,10 @@
-import { mkdir } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { mkdir, stat } from 'node:fs/promises'
+import { app, shell } from 'electron'
 import { handle } from '../context'
 import { getCurrentProject } from './state'
 import { importFiles } from './import'
+import { openInEditor } from './open-in-editor'
 import {
   closeProject,
   copyDemo,
@@ -15,6 +18,7 @@ import {
   pickDirectory,
   readScene,
   removeRecent,
+  resolveInProject,
   reveal,
   trashProjectFile,
   writeProjectFile,
@@ -43,6 +47,25 @@ export function registerProjectIpc(): void {
   handle('project:writeFile', (relativePath, text, origin) => writeProjectFile(relativePath, text, origin))
   handle('project:writeBytes', (relativePath, base64, origin) => writeProjectBytes(relativePath, base64, origin))
   handle('project:reveal', (relativePath) => reveal(relativePath))
+  handle('project:openInEditor', (relativePath, line) =>
+    openInEditor(relativePath, line, {
+      platform: process.platform,
+      resolve: resolveInProject,
+      isFile: (path) => stat(path).then((info) => info.isFile(), () => false),
+      appForProtocol: (url) => app.getApplicationNameForProtocol(url),
+      openExternal: (url) => shell.openExternal(url),
+      openPath: (path) => shell.openPath(path),
+      launch: (command, args) =>
+        new Promise<void>((done, failed) => {
+          const child = spawn(command, [...args], { detached: true, stdio: 'ignore', shell: false })
+          child.once('error', failed)
+          child.once('spawn', () => {
+            child.unref()
+            done()
+          })
+        }),
+    }),
+  )
   handle('project:trashFile', (relativePath, origin) => trashProjectFile(relativePath, origin))
   handle('project:pickFilesToImport', () => pickFilesToImport())
   handle('project:importFiles', (paths, folder) => importFiles(paths, folder))

@@ -106,15 +106,42 @@ export function components(grid: Uint8Array, g: GridShape): { labels: Int32Array
 }
 
 /**
- * Removes solid parts smaller than `minCells`, except parts that touch the
+ * Removes solid parts smaller than `minCells`, and (when `maxSpan` > 0) parts
+ * that fit in a box of `maxSpan` cells each way, except parts that touch the
  * grid's outer `margin` cells (they may continue in the next chunk).
  * Returns how many cells were removed.
  */
-export function removeSmallParts(grid: Uint8Array, g: GridShape, minCells: number, margin = 0): number {
-  if (minCells <= 1) return 0
+export function removeSmallParts(grid: Uint8Array, g: GridShape, minCells: number, margin = 0, maxSpan = 0): number {
+  if (minCells <= 1 && maxSpan <= 0) return 0
   const { labels, sizes } = components(grid, g)
   const keep = new Uint8Array(sizes.length)
   for (let l = 1; l < sizes.length; l++) if (sizes[l]! >= minCells) keep[l] = 1
+  if (maxSpan > 0) {
+    // Each part's bounds; a big one that fits in the box goes too.
+    const n = sizes.length
+    const lo = new Int32Array(n * 3).fill(1 << 30)
+    const hi = new Int32Array(n * 3).fill(-1)
+    const { nx, ny, nz } = g
+    for (let z = 0, i = 0; z < nz; z++) {
+      for (let y = 0; y < ny; y++) {
+        for (let x = 0; x < nx; x++, i++) {
+          const l = labels[i]!
+          if (!l || !keep[l]) continue
+          const b = l * 3
+          if (x < lo[b]!) lo[b] = x
+          if (x > hi[b]!) hi[b] = x
+          if (y < lo[b + 1]!) lo[b + 1] = y
+          if (y > hi[b + 1]!) hi[b + 1] = y
+          if (z < lo[b + 2]!) lo[b + 2] = z
+          if (z > hi[b + 2]!) hi[b + 2] = z
+        }
+      }
+    }
+    for (let l = 1; l < n; l++) {
+      const b = l * 3
+      if (keep[l] && hi[b]! - lo[b]! < maxSpan && hi[b + 1]! - lo[b + 1]! < maxSpan && hi[b + 2]! - lo[b + 2]! < maxSpan) keep[l] = 0
+    }
+  }
   if (margin > 0) {
     const { nx, ny, nz } = g
     for (let z = 0; z < nz; z++) {

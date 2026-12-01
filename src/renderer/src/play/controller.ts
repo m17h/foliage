@@ -7,10 +7,11 @@ import { useSoundSettings } from '@/sound/preview'
 import { isAudioPath, isSoundPath } from '@shared/sound/format'
 import { DEFAULT_CONTROLS, type ControlsDoc } from '@shared/controls'
 import { BEHAVIORS_KEY, type SceneDoc } from '@shared/scene'
-import type { GameBuildInfo } from '@shared/ipc'
+import type { GameBuildInfo, GameTypesInfo } from '@shared/ipc'
 import { GAME_ORIGIN, type GameMessage, type GameSnapshot, type HostMessage, type SyntheticInput } from '@shared/play'
 import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
 import { isTerrainPath } from '@shared/terrain/format'
+import { looksLikeJoint } from '@shared/joint/format'
 import { bridge } from '@/lib/bridge'
 import { controlsStore } from '@/store/controls'
 import { slidersStore } from '@/sliders/store'
@@ -20,11 +21,13 @@ import { sceneStore } from '@/store/scene'
 import { flushPendingSave } from '@/store/persistence'
 import { flushTerrainSaves } from '@/terrain/store'
 import { flushTilemapSaves } from '@/tilemap/store'
-import { appendConsole, buildEntries, formatBuildMessage, removeConsole, sameEntry, type ConsoleInput } from './console'
+import { appendConsole, buildEntries, formatBuildMessage, isTypeEntry, removeConsole, replaceTypeEntries, sameEntry, typeEntries, type ConsoleInput } from './console'
 import { createGameFrame, focusPlayFrame, gameUrl, mountInspectFrame, setPlayFrame } from './frames'
 import { envelope, isConsoleMessage, parseGameEnvelope, peekGameMessage, RateLimiter, type ParsedGameMessage } from './protocol'
 import { editorSplats } from '@/splats/actions'
-import { clearPlaySave, MAX_PLAY_SAVE, readPlaySave, setSavedProgressProject, writePlaySave } from './saved-progress'
+import { addTrace, beginTraceRun } from './trace-store'
+import { setWalkableForCapture, useWalkableView, walkableWanted } from './walkable-view'
+import { clearPlaySave, MAX_PLAY_SAVE, MAX_PLAY_SETTINGS, readPlaySave, readPlaySettings, setSavedProgressProject, writePlaySave, writePlaySettings } from './saved-progress'
 
 const START_TIMEOUT_MS = 20_000
 const INSPECT_TIMEOUT_MS = 15_000
@@ -52,6 +55,8 @@ interface PlaySession {
   messages: RateLimiter
   logs: RateLimiter
   stats: RateLimiter
+  /** This run's number in the event trace (trace-store.ts). */
+  traceRun: number
 }
 
 interface InspectRun {
@@ -203,7 +208,8 @@ function applyBuild(info: GameBuildInfo): void {
   lastAppliedBuild = result.id
   playStore.setState((state) => ({
     ...appendConsole(
-      removeConsole(state, (entry) => entry.source === 'build'),
+      // The type check's entries stay until the check of this build replaces them (applyTypes); a failed build drops them.
+      removeConsole(state, (entry) => entry.source === 'build' && !(result.ok && isTypeEntry(entry))),
       buildEntries(result.errors, result.warnings, Date.now()),
       () => nextEntryId++,
     ),
@@ -222,6 +228,14 @@ function applyBuild(info: GameBuildInfo): void {
     resolveInspectWaiters()
     if (session) logEngine('warn', 'The code change has errors, so the game keeps running the previous version.')
   }
+}
+
+/** The type check of a successful build: its possible mistakes replace the previous ones in the Console. */
+function applyTypes(info: GameTypesInfo | null): void {
+  if (!info || !info.checked || info.projectPath !== projectPath) return
+  // A newer build came since (its own check follows, or it failed and its errors are what matters).
+  if (lastAppliedBuild !== null && info.buildId < lastAppliedBuild) return
+  playStore.setState((state) => replaceTypeEntries(state, typeEntries(info.errors, info.total, Date.now()), () => nextEntryId++))
 }
 
 async function restartAfterChange(): Promise<void> {
@@ -364,6 +378,9 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'save':
       if (projectPath && (message.data === null || message.data.length <= MAX_PLAY_SAVE)) writePlaySave(projectPath, message.data)
       break
+    case 'settings':
+      if (projectPath && (message.data === null || message.data.length <= MAX_PLAY_SETTINGS)) writePlaySettings(projectPath, message.data)
+      break
     case 'started': {
       const first = !current.started
       current.started = true
@@ -398,6 +415,9 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
       }
       break
     }
+    case 'trace':
+      addTrace(current.traceRun, message.entries, message.lost)
+      break
     case 'pointer-lock':
       playStore.setState({ pointerLocked: message.locked })
       break
@@ -426,7 +446,7 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
  * Frames that just stopped: a game saves where the player is as it closes (Stop), and that
  * message arrives after the frame is gone. Only saves are taken from them, for a moment.
  */
-const retired: { source: MessageEventSource; project: string; until: number }[] = []
+const retired: { source: MessageEventSource; project: string; until: number; traceRun: number }[] = []
 
 function onRetiredMessage(event: MessageEvent): boolean {
   const t = now()
@@ -434,6 +454,12 @@ function onRetiredMessage(event: MessageEvent): boolean {
   const frame = retired.find((r) => r.source === event.source)
   if (!frame) return false
   const peek = peekGameMessage(event.data)
+  // The last of the event trace (sent as it stops) still belongs to that run.
+  if (peek?.type === 'trace') {
+    const message = parseGameEnvelope(event.data)
+    if (message?.type === 'trace') addTrace(frame.traceRun, message.entries, message.lost)
+    return true
+  }
   if (peek?.type !== 'save') return true
   const message = parseGameEnvelope(event.data)
   if (message?.type === 'save' && (message.data === null || message.data.length <= MAX_PLAY_SAVE)) writePlaySave(frame.project, message.data)
@@ -463,7 +489,7 @@ function teardown(target: PlaySession): void {
   const hung = playStore.getState().status !== 'paused' && now() - target.lastMessageAt > HUNG_AFTER_MS
   const source = target.frame.contentWindow
   if (source && projectPath && !hung) {
-    retired.push({ source, project: projectPath, until: now() + 3000 })
+    retired.push({ source, project: projectPath, until: now() + 3000, traceRun: target.traceRun })
     // Stopping is the game's "quit": it saves where the player is (when it saves) before it goes.
     if (target.started) post(target, { type: 'closing' })
   }
@@ -560,6 +586,7 @@ async function doStart(): Promise<PlayStartResult> {
     messages: new RateLimiter(MESSAGE_RATE, MESSAGE_RATE * 2, now()),
     logs: new RateLimiter(LOG_RATE, LOG_BURST, now()),
     stats: new RateLimiter(STATS_RATE, STATS_RATE, now()),
+    traceRun: beginTraceRun(scenePath),
   }
   session = current
   const started = new Promise<PlayStartResult>((resolve) => {
@@ -677,6 +704,19 @@ export function placementLines(): Promise<string[] | null> {
   })
 }
 
+/**
+ * The navmesh over the running game's frames: "user" from Play menu › Show walkable area (kept for later
+ * sessions), "capture" for a moment while Claude takes a "navmesh" picture. False when no game runs.
+ */
+export function setGameNavmesh(on: boolean, source: 'user' | 'capture'): boolean {
+  if (source === 'user') useWalkableView.setState({ shown: on })
+  else setWalkableForCapture(on)
+  const current = running()
+  if (!current) return false
+  post(current, { type: 'navmesh', on: walkableWanted() })
+  return true
+}
+
 /** Collider outlines over the running game's frames (a "colliders" picture), or off again. */
 export function setGameOutlines(on: boolean, tiles = true): boolean {
   const current = running()
@@ -717,8 +757,12 @@ function sendControlsOnReady(target: PlaySession): void {
   // The editor's sliders may be newer than the saved file.
   const sliders = slidersStore.getState()
   if (sliders.connected && !sliders.loading) post(target, { type: 'set-sliders', sliders: sliders.doc })
+  // Play menu › Show walkable area, kept from earlier Play.
+  if (walkableWanted()) post(target, { type: 'navmesh', on: true })
   // The editor's mute (the speaker in the status bar).
   post(target, { type: 'set-audio', muted: useSoundSettings.getState().muted })
+  // The player's settings from earlier Play (before the save: the game starts once the save is here).
+  post(target, { type: 'set-settings', data: projectPath ? readPlaySettings(projectPath) : null })
   // The project's saved progress from earlier Play (the game waits for it before it starts).
   post(target, { type: 'set-save', data: projectPath ? readPlaySave(projectPath) : null })
   // Splats the editor already decoded: Play shows them at once (runtime/render/splats/provided.ts).
@@ -758,6 +802,56 @@ export function paramChanges(before: SceneDoc, after: SceneDoc): Extract<HostMes
   return changes
 }
 
+/** `set-path` messages for Paths whose points or settings differ between two versions of a scene. */
+export function pathChanges(before: SceneDoc, after: SceneDoc): Extract<HostMessage, { type: 'set-path' }>[] {
+  if (before.entities === after.entities) return []
+  const previous = new Map(before.entities.map((entity) => [entity.id, entity]))
+  const changes: Extract<HostMessage, { type: 'set-path' }>[] = []
+  for (const entity of after.entities) {
+    const old = previous.get(entity.id)
+    if (!old || old === entity) continue
+    const was = (old.components as Record<string, unknown>).path
+    const next = (entity.components as Record<string, unknown>).path
+    if (was === next || next === undefined || sameJson(was, next)) continue
+    changes.push({ type: 'set-path', entityId: entity.id, path: next })
+  }
+  return changes
+}
+
+/** `set-sequence` messages for sequences whose keys or settings changed, or that were added or removed, between two versions of a scene. */
+export function sequenceChanges(before: SceneDoc, after: SceneDoc): Extract<HostMessage, { type: 'set-sequence' }>[] {
+  if (before.entities === after.entities) return []
+  const previous = new Map(before.entities.map((entity) => [entity.id, entity]))
+  const changes: Extract<HostMessage, { type: 'set-sequence' }>[] = []
+  for (const entity of after.entities) {
+    const old = previous.get(entity.id)
+    if (!old || old === entity) continue
+    const was = (old.components as Record<string, unknown>).sequence
+    const next = (entity.components as Record<string, unknown>).sequence
+    if (was === next || sameJson(was, next)) continue
+    changes.push({ type: 'set-sequence', entityId: entity.id, sequence: next ?? null })
+  }
+  return changes
+}
+
+/** `set-joint` messages for joints whose settings changed, or that were added or removed, between two versions of a scene. */
+export function jointChanges(before: SceneDoc, after: SceneDoc): Extract<HostMessage, { type: 'set-joint' }>[] {
+  if (before.entities === after.entities) return []
+  const previous = new Map(before.entities.map((entity) => [entity.id, entity]))
+  const changes: Extract<HostMessage, { type: 'set-joint' }>[] = []
+  for (const entity of after.entities) {
+    const old = previous.get(entity.id)
+    if (!old || old === entity) continue
+    const was = (old.components as Record<string, unknown>).joint
+    const next = (entity.components as Record<string, unknown>).joint
+    if (was === next || sameJson(was, next)) continue
+    // Custom data kept under "joint" by old projects is no joint: left alone.
+    if (!looksLikeJoint(was) && !looksLikeJoint(next)) continue
+    changes.push({ type: 'set-joint', entityId: entity.id, joint: looksLikeJoint(next) ? next : null })
+  }
+  return changes
+}
+
 // --- lifecycle --------------------------------------------------------------
 
 function onProjectChanged(path: string | null): void {
@@ -767,6 +861,8 @@ function onProjectChanged(path: string | null): void {
   pending = []
   projectPath = path
   setSavedProgressProject(path)
+  // Another project: the last run's event trace goes.
+  beginTraceRun(null)
   lastAppliedBuild = null
   latestOk = null
   inspectedHash = undefined
@@ -787,6 +883,9 @@ function onProjectChanged(path: string | null): void {
   const myGeneration = generation
   void bridge.invoke('game:build').then((info) => {
     if (info && myGeneration === generation) applyBuild(info)
+    return bridge.invoke('game:types')
+  }).then((types) => {
+    if (myGeneration === generation) applyTypes(types ?? null)
   }, () => undefined)
 }
 
@@ -800,6 +899,7 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     if (event.projectPath === projectPath) playStore.setState({ buildStatus: 'building' })
   }))
   unsubscribers.push(bridge.on('game:built', (info) => applyBuild(info)))
+  unsubscribers.push(bridge.on('game:types', (info) => applyTypes(info)))
   unsubscribers.push(projectStore.subscribe((state, previous) => {
     if (state.project !== previous.project) onProjectChanged(state.project?.path ?? null)
   }))
@@ -825,6 +925,9 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     }
     if (!current.started || !state.doc || !previous.doc || state.doc === previous.doc) return
     for (const change of paramChanges(previous.doc, state.doc)) post(current, change)
+    for (const change of pathChanges(previous.doc, state.doc)) post(current, change)
+    for (const change of jointChanges(previous.doc, state.doc)) post(current, change)
+    for (const change of sequenceChanges(previous.doc, state.doc)) post(current, change)
   }))
   // Art changed on disk (a pixel document re-exported, an image replaced): the running game reloads those sprites.
   // Terrain tiles too (a stroke or an agent edit while playing): the game reloads those tiles and their colliders.
@@ -834,11 +937,13 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     const terrainFile = isTerrainPath(event.path) || /\.terrain[\\/][hpco]-\d+-\d+\.bin$/.test(event.path)
     // Material files too (a slider moving a material's roughness or color).
     const materialFile = event.path.toLowerCase().endsWith('.material.json')
+    // Effect files too (a Particles setting changed by hand or by the AI): the game's effects take it at once.
+    const effectFile = event.path.toLowerCase().endsWith('.effect.json')
     // Sounds too (the AI rewrote a recipe): the game renders it again.
     const soundFile = isSoundPath(event.path) || isAudioPath(event.path)
     // Splat collision and edits too (rebuilt or shaped while playing).
     const splatFile = /.(collision.json|collision.bin|collider.glb|edits.json)$/i.test(event.path)
-    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile || materialFile || soundFile || splatFile)) return
+    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile || materialFile || effectFile || soundFile || splatFile)) return
     changedArt.push(event.path.replaceAll('\\', '/'))
     artTimer ??= setTimeout(() => {
       artTimer = null

@@ -115,6 +115,21 @@ export const LookSchema = z.object({
 })
 export type Look = z.infer<typeof LookSchema>
 
+/**
+ * Indoor light: rooms, caves and covered places. Present = on. Places with
+ * something above them (roofs, ceilings, rock) get only `sky` of the light
+ * from the sky (fill and reflections included; the sun is shadowed as
+ * always), open sides and doorways let more in, and lamps and torches
+ * spread a soft bounce around them (`bounce`). Open ground looks as before.
+ */
+export const IndoorSchema = z.object({
+  /** Share of the sky's light that still reaches covered places: 0 dark, 1 as outside. */
+  sky: z.number().min(0).max(1).default(0.12),
+  /** Light from lamps and torches bouncing around rooms: 0 none, 1 natural, 2 strong. */
+  bounce: z.number().min(0).max(2).default(1),
+})
+export type Indoor = z.infer<typeof IndoorSchema>
+
 export const QUALITY_LEVELS = ['low', 'medium', 'high'] as const
 export type Quality = (typeof QUALITY_LEVELS)[number]
 export const DEFAULT_QUALITY: Quality = 'medium'
@@ -128,8 +143,11 @@ export const LookEnvironmentShape = {
   mood: z.string().max(60).optional(),
   /** Scales the expensive parts (shadows, ambient occlusion, bloom, anti-aliasing). Omitted: medium. */
   quality: z.enum(QUALITY_LEVELS).optional(),
+  /** Indoor light for rooms and caves (see IndoorSchema). Omitted: off, everything lit as outdoors. */
+  indoor: IndoorSchema.optional(),
 }
 
 export const defaultSky = (): Sky => SkySchema.parse({})
 export const defaultFog = (): Fog => FogSchema.parse({})
 export const defaultLook = (): Look => LookSchema.parse({})
+export const defaultIndoor = (): Indoor => IndoorSchema.parse({})

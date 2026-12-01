@@ -29,7 +29,7 @@ export function entryMatches(entry: ConsoleEntry, filter: ConsoleFilter): boolea
     entry.origin?.behavior,
     entry.origin?.entityName,
     entry.origin?.entityId,
-    entry.source === 'build' ? "the game's code has a problem" : undefined,
+    entry.source === 'build' ? (entry.check === 'types' ? 'possible mistake in the code' : "the game's code has a problem") : undefined,
   ]
   return haystack.some((part) => typeof part === 'string' && part.toLowerCase().includes(needle))
 }
@@ -89,6 +89,11 @@ export interface EntryWording {
 
 export function describeEntry(entry: ConsoleEntry, behaviorName?: (name: string) => string): EntryWording {
   const where = describeLocation(entry.location)
+  if (entry.source === 'build' && entry.check === 'types') {
+    // From the type check: worth fixing, but the game still runs.
+    if (!where) return { title: firstLine(entry.text), detail: null, technical: null }
+    return { title: 'Possible mistake in the code', detail: `${capitalize(where)}: ${firstLine(entry.text)}`, technical: entry.text }
+  }
   if (entry.source === 'build') {
     return {
       title: "The game's code has a problem",
@@ -148,7 +153,11 @@ export interface FixContext {
 export function fixRequest(entry: ConsoleEntry, context: FixContext = {}): string {
   const location = formatLocation(entry.location)
   const lines: string[] = []
-  if (entry.source === 'build') {
+  if (entry.source === 'build' && entry.check === 'types') {
+    lines.push("The type check found a possible mistake in my game's code (the game still runs). Please fix it if it is a real mistake.", '')
+    lines.push(`Problem: ${entry.text.trim()}`)
+    if (location) lines.push(`File: ${location}`)
+  } else if (entry.source === 'build') {
     lines.push("My game's code doesn't build. Please find the cause and fix it.", '')
     lines.push(`Problem: ${entry.text.trim()}`)
     if (location) lines.push(`File: ${location}`)

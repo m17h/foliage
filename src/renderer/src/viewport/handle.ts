@@ -49,6 +49,10 @@ export interface ViewportHandle {
   boundsOf?(ids: string[] | null): { min: [number, number, number]; max: [number, number, number] } | null
   /** The visible meshes of an object and its children (world matrices current). */
   meshesOf?(id: string): import('three').Mesh[]
+  /** Shows the scene as `preview` makes it (a sequence's moment) without touching the document; null shows the document again. */
+  setDocPreview?(preview: ((doc: import('@shared/scene').SceneDoc) => import('@shared/scene').SceneDoc) | null): void
+  /** Opacity of drawn meshes and models for a preview; objects left out get theirs back exactly. */
+  setPreviewOpacity?(values: readonly { id: string; opacity: number }[]): void
   /** A terrain object's ground as world-space triangles (for a splat's collider); null when it has none loaded. */
   terrainHeights?(id: string): { positions: Float32Array; indices: number[] } | null
 }

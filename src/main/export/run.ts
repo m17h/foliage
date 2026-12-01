@@ -10,7 +10,9 @@
  *     README.txt
  *
  * The game itself is `resources/app/game/`: index.html, game.js,
- * project/<files>, engine/decoders/*, engine/motion-packs/<id>/<file>.
+ * engine/<chunk>.js (code loaded on first use: 3D navigation, only when the
+ * game has a 3D scene; the model simplifier), project/<files>,
+ * engine/decoders/*, engine/motion-packs/<id>/<file>.
  */
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -187,6 +189,9 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
     report('copying', 'Copying the game’s files…', 0.66)
     await put('index.html', exportIndexHtml(name))
     await put('game.js', bundle.js)
+    // Code loaded on first use. 3D navigation (Recast, about 1 MB) only when a scene is 3D: 2D games route on their grid.
+    const has3d = await hasScene3d(plan.included.map((f) => byPath.get(f.path)!))
+    for (const chunk of bundle.chunks) if (has3d || !chunk.navigationOnly) await put(chunk.path, chunk.text)
     let projectBytes = 0
     for (const file of plan.included) {
       const source = byPath.get(file.path)!
@@ -311,6 +316,20 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
     if (error instanceof ExportError) return { ok: false, error: error.message }
     return { ok: false, error: `The export could not be finished: ${plainError(error)}` }
   }
+}
+
+/** True when any of the files is a scene that is not 2D (scenes default to 3D; an unreadable scene counts as 3D). */
+export async function hasScene3d(files: readonly { path: string; absolute: string }[]): Promise<boolean> {
+  for (const file of files) {
+    if (!file.path.endsWith('.scene.json')) continue
+    try {
+      const doc = JSON.parse(await readFile(file.absolute, 'utf8')) as { mode?: unknown }
+      if (doc.mode !== '2d') return true
+    } catch {
+      return true
+    }
+  }
+  return false
 }
 
 /** Windows may hold a just-written folder for a moment (indexing, antivirus): try the rename a few times. */

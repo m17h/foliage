@@ -14,6 +14,7 @@
 import { Vector3 } from 'three'
 import type { Entity, Game } from '../api'
 import { findGridPath, OpenCache, type Point } from './nav'
+import { navWorldOf } from '../nav'
 
 export interface NavAgentOptions {
   /** '2d' top-down (XY), 'side' (2D with gravity: left and right only), '3d' (XZ on the ground). */
@@ -24,6 +25,8 @@ export interface NavAgentOptions {
   height: number
   /** Steepest ground it walks up (3D, radians). */
   maxSlope?: number
+  /** 3D with the navmesh: how far apart (m, center to center) it keeps from other walkers as they steer around each other (default: its width plus a little). */
+  spacing?: number
 }
 
 interface Tilemaps {
@@ -61,9 +64,11 @@ export class NavAgent {
 
   constructor(
     private readonly game: Game,
-    private readonly entity: Entity,
+    readonly entity: Entity,
     public options: NavAgentOptions,
   ) {
+    // 3D: the scene's navmesh is baked for walkers like this one (runtime/nav); until it is ready, the grid search below steers.
+    if (options.plane === '3d') navWorldOf(game)?.noteWalker(this)
     const cell = this.cell
     let map = caches.get(game)
     if (!map) caches.set(game, (map = new Map()))
@@ -149,6 +154,8 @@ export class NavAgent {
       return out.set(0, 0, 0)
     }
     if (o.plane === 'side') return out.set(Math.sign(dx) * speed, 0, 0)
+    // 3D with the navmesh baked: the crowd steers (around walls and each other).
+    if (o.plane === '3d' && this.crowdToward(goal, speed, dt, out)) return out
 
     // Stuck against something (another enemy, a corner): plan again and step aside a moment.
     const moved = _here.distanceTo(this.lastAt)
@@ -203,7 +210,54 @@ export class NavAgent {
     const dy = o.plane === '3d' ? _here.z - from.z : _here.y - from.y
     if (o.plane === 'side') return out.set((dx >= 0 ? 1 : -1) * speed, 0, 0)
     const l = Math.hypot(dx, dy) || 1
+    if (o.plane === '3d') {
+      // With the navmesh: toward a walkable spot a few meters away, so it doesn't run into a wall.
+      const world = navWorldOf(this.game, false)
+      const m = world?.member(this)
+      if (world && m?.agent && !m.offMesh) {
+        const spot = world.closest(_probe.set(_here.x + (dx / l) * 4, _here.y + m.bottom, _here.z + (dy / l) * 4), 3)
+        if (spot && spot.distanceToSquared(_here.setY(_here.y + m.bottom)) > 0.25 && world.steer(m, spot, speed)) return out.copy(m.velocity)
+      }
+    }
     return o.plane === '3d' ? out.set((dx / l) * speed, 0, (dy / l) * speed) : out.set((dx / l) * speed, (dy / l) * speed, 0)
+  }
+
+  /**
+   * 3D with the navmesh ready: the crowd's velocity toward `goal` (round walls and other walkers) into `out`;
+   * false while there is none (walk your own way then). `toward` uses it by itself.
+   */
+  steer(goal: Vector3, speed: number, dt: number, out: Vector3): boolean {
+    return this.options.plane === '3d' && this.crowdToward(goal, speed, dt, out)
+  }
+
+  /** 3D with the navmesh ready: the crowd's velocity toward `goal` (false: the grid search steers instead). */
+  private crowdToward(goal: Vector3, speed: number, dt: number, out: Vector3): boolean {
+    const world = navWorldOf(this.game, false)
+    const m = world?.member(this)
+    if (!world || !m || !world.steer(m, goal, speed)) return false
+    const v = m.velocity
+    let vx = v.x
+    let vz = v.z
+    const want = Math.hypot(vx, vz)
+    // Held back by something the navmesh doesn't know (a crate, a jam of bodies) while the crowd wants it moving: step aside a moment.
+    this.entity.getWorldPosition(_here)
+    const moved = Math.hypot(_here.x - this.lastAt.x, _here.z - this.lastAt.z)
+    this.lastAt.copy(_here)
+    if (want > Math.max(0.5, speed * 0.4) && moved < want * dt * 0.2) this.stuckFor += dt
+    else this.stuckFor = Math.max(0, this.stuckFor - dt * 2)
+    if (this.stuckFor > 0.8 && want > 0) {
+      const sx = (-vz / want) * this.side
+      const sz = (vx / want) * this.side
+      vx = vx * 0.3 + sx * want
+      vz = vz * 0.3 + sz * want
+      if (this.stuckFor > 1.6) {
+        this.side = -this.side
+        this.stuckFor = 0.6
+      }
+    }
+    this.path = world.corners(m)
+    out.set(vx, 0, vz)
+    return true
   }
 
   private plan(goal: Vector3): void {

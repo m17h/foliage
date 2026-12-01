@@ -2,6 +2,7 @@
 import type { ProgramAdapter } from '../connections/adapter'
 import { pruneRuns, runBlender, type BlenderRunRequest, type BlenderRunResult } from './run'
 import type { BlenderService } from './service'
+import { oneBlenderAtATime } from './lock'
 import { blenderTurn, type BlenderRunner } from './tool'
 import type { BlenderInstall } from '../../shared/blender'
 
@@ -21,8 +22,11 @@ export function createBlenderRunner(deps: BlenderAdapterDeps): BlenderRunner {
       if (!status.enabled) throw new Error('The user turned Blender off for the agent (Settings → Connections).')
       const projectDir = deps.projectDir()
       if (!projectDir) throw new Error('Open a project first.')
-      await pruneRuns(deps.workRoot).catch(() => undefined)
-      const result = await runBlender(request, { install: status.install as BlenderInstall, projectDir, workRoot: deps.workRoot, signal })
+      // One Blender at a time (background model conversions wait, and vice versa).
+      const result = await oneBlenderAtATime(async () => {
+        await pruneRuns(deps.workRoot).catch(() => undefined)
+        return runBlender(request, { install: status.install as BlenderInstall, projectDir, workRoot: deps.workRoot, signal })
+      })
       if (result.launchFailed) await deps.service.launchFailed().catch(() => undefined)
       return result
     },

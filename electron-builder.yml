@@ -11,6 +11,9 @@
 #                            three, Rapier, zod and fzstd: game code is built from
 #                            these on the user's machine (src/main/game/engine-paths.ts).
 #                            Outside app.asar because esbuild reads them directly.
+#                            Also the declarations of three/zod/Rapier and TypeScript's
+#                            native compiler, for the type check of game code
+#                            (src/main/game/engine-types.ts).
 #   - resources/motion-packs the bundled CC0 animation packs (src/main/motion).
 #   - esbuild's native program, unpacked from app.asar so it can run
 #     (src/main/packaged.ts points esbuild at it).
@@ -63,9 +66,28 @@ extraResources:
     to: engine/node_modules/@dimforge/rapier3d-compat
   - from: node_modules/zod
     to: engine/node_modules/zod
-    filter: ["**/*", "!**/*.d.ts", "!**/*.d.cts", "!**/*.map", "!src/**"]
+    # Declarations included: the type check of game code reads them (src/main/game/engine-types.ts).
+    filter: ["**/*", "!**/*.map", "!src/**"]
+  # The type check of game code: declarations of three.js for game code, and TypeScript's
+  # native compiler for this platform (Apache-2.0; src/main/game/engine-types.ts).
+  - from: node_modules/@types/three
+    to: engine/node_modules/@types/three
+    filter: ["package.json", "LICENSE", "**/*.d.ts", "!node_modules/**"]
+  - from: node_modules/@types/webxr
+    to: engine/node_modules/@types/webxr
+    filter: ["package.json", "LICENSE", "**/*.d.ts"]
+  - from: node_modules/@typescript/typescript-${platform}-${arch}
+    to: engine/node_modules/@typescript/typescript-${platform}-${arch}
   - from: node_modules/fzstd
     to: engine/node_modules/fzstd
+  # 3D navigation (navmesh and crowd; MIT; runtime/nav): loaded only by games with 3D walkers.
+  - from: node_modules/@recast-navigation/core
+    to: engine/node_modules/@recast-navigation/core
+  - from: node_modules/@recast-navigation/generators
+    to: engine/node_modules/@recast-navigation/generators
+  - from: node_modules/@recast-navigation/wasm
+    to: engine/node_modules/@recast-navigation/wasm
+    filter: ["package.json", "LICENSE", "dist/recast-navigation.wasm-compat.js", "dist/recast-navigation.d.ts"]
   - from: resources/motion-packs
     to: motion-packs
 

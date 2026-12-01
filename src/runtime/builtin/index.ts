@@ -35,9 +35,11 @@ import Sign from './Sign'
 import Teleport from './Teleport'
 import CameraZone from './CameraZone'
 import Timer from './Timer'
+import Sequence from './Sequence'
 import DayNightClock from './DayNightClock'
 import Hud from './Hud'
 import GameRules from './GameRules'
+import ScreenStyle from './ScreenStyle'
 
 /** Module path prefix of engine behaviors in the registry (`engine:ThirdPersonCharacter.ts`). */
 export const BUILTIN_PREFIX = 'engine:'
@@ -73,9 +75,11 @@ export const BUILTIN_FILES: Readonly<Record<string, string>> = {
   Teleport: 'builtin/Teleport.ts',
   CameraZone: 'builtin/CameraZone.ts',
   Timer: 'builtin/Timer.ts',
+  Sequence: 'builtin/Sequence.ts',
   DayNightClock: 'builtin/DayNightClock.ts',
   Hud: 'builtin/Hud.ts',
   GameRules: 'builtin/GameRules.ts',
+  ScreenStyle: 'builtin/ScreenStyle.ts',
 }
 
 /** The engine behaviors as registry modules, after the project's (project names win). */
@@ -109,7 +113,9 @@ export const BUILTIN_MODULES: readonly { path: string; exports: Record<string, u
   { path: `${BUILTIN_PREFIX}Teleport.ts`, exports: { default: Teleport } },
   { path: `${BUILTIN_PREFIX}CameraZone.ts`, exports: { default: CameraZone } },
   { path: `${BUILTIN_PREFIX}Timer.ts`, exports: { default: Timer } },
+  { path: `${BUILTIN_PREFIX}Sequence.ts`, exports: { default: Sequence } },
   { path: `${BUILTIN_PREFIX}DayNightClock.ts`, exports: { default: DayNightClock } },
   { path: `${BUILTIN_PREFIX}Hud.ts`, exports: { default: Hud } },
   { path: `${BUILTIN_PREFIX}GameRules.ts`, exports: { default: GameRules } },
+  { path: `${BUILTIN_PREFIX}ScreenStyle.ts`, exports: { default: ScreenStyle } },
 ]

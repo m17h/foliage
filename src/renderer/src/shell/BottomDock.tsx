@@ -1,31 +1,53 @@
 /**
- * Bottom dock: Assets and Console as tabs. The tab strip sits in the header
+ * Bottom dock: Assets and Console as tabs, and Code while a file is open in the code view. The tab strip sits in the header
  * row of whichever panel is showing, so the dock spends no extra height on
  * it. Both panels stay mounted (the hidden one keeps its folder, scroll
  * position and filters); only the visible one receives the tab strip.
  */
 import { useEffect, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
-import { FolderTree, SquareTerminal } from 'lucide-react'
+import { Clapperboard, FileCode, FolderTree, SquareTerminal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ICON_STROKE, Tooltip } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { AssetsPanel } from '@/panels/assets'
 import { ConsolePanel } from '@/panels/console'
+import { CodePanel } from '@/panels/code/CodePanel'
+import { useCodeView } from '@/panels/code/code-store'
 import { useUnreadErrors } from '@/panels/console/console-store'
+import { SequencePanel } from '@/sequences/SequencePanel'
+import { useSequenceView } from '@/sequences/store'
 import { BOTTOM_TABS, useEditorStore, type BottomTab } from '@/store/editor'
 import { shortcutOf, type CommandId } from './commands'
 
-const TAB_META: Record<BottomTab, { label: string; icon: LucideIcon; command: CommandId }> = {
+const TAB_META: Record<BottomTab, { label: string; icon: LucideIcon; command?: CommandId }> = {
   assets: { label: 'Assets', icon: FolderTree, command: 'panel.bottom' },
   console: { label: 'Console', icon: SquareTerminal, command: 'panel.console' },
+  code: { label: 'Code', icon: FileCode },
+  sequence: { label: 'Sequence', icon: Clapperboard },
+}
+
+/** The dock's tabs now: Code only while a file is open in the code view, Sequence while a sequence is open. */
+function useDockTabs(): readonly BottomTab[] {
+  const codeOpen = useCodeView((s) => s.target !== null)
+  const sequenceOpen = useSequenceView((s) => s.id !== null)
+  return BOTTOM_TABS.filter((id) => (id !== 'code' || codeOpen) && (id !== 'sequence' || sequenceOpen))
+}
+
+/** The tab showing: a "code" tab with no file open (or "sequence" with none open) shows Assets. */
+function useShownTab(): BottomTab {
+  const tab = useEditorStore((s) => s.bottomTab)
+  const codeOpen = useCodeView((s) => s.target !== null)
+  const sequenceOpen = useSequenceView((s) => s.id !== null)
+  return (tab === 'code' && !codeOpen) || (tab === 'sequence' && !sequenceOpen) ? 'assets' : tab
 }
 
 /** Set when the user switches tabs from the strip, so the strip in the newly shown panel takes focus. */
 let refocusTab = false
 
 function DockTabs() {
-  const tab = useEditorStore((s) => s.bottomTab)
+  const tab = useShownTab()
+  const shown = useDockTabs()
   const setTab = useEditorStore((s) => s.setBottomTab)
   const unread = useUnreadErrors()
   const listRef = useRef<HTMLDivElement>(null)
@@ -43,15 +65,15 @@ function DockTabs() {
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const index = BOTTOM_TABS.indexOf(tab)
+    const index = shown.indexOf(tab)
     let next: number | null = null
-    if (event.key === 'ArrowRight') next = (index + 1) % BOTTOM_TABS.length
-    else if (event.key === 'ArrowLeft') next = (index - 1 + BOTTOM_TABS.length) % BOTTOM_TABS.length
+    if (event.key === 'ArrowRight') next = (index + 1) % shown.length
+    else if (event.key === 'ArrowLeft') next = (index - 1 + shown.length) % shown.length
     else if (event.key === 'Home') next = 0
-    else if (event.key === 'End') next = BOTTOM_TABS.length - 1
+    else if (event.key === 'End') next = shown.length - 1
     if (next === null) return
     event.preventDefault()
-    select(BOTTOM_TABS[next]!, true)
+    select(shown[next]!, true)
   }
 
   return (
@@ -62,13 +84,13 @@ function DockTabs() {
       onKeyDown={onKeyDown}
       className="-mb-px flex shrink-0 items-stretch gap-4 self-stretch"
     >
-      {BOTTOM_TABS.map((id) => {
+      {shown.map((id) => {
         const meta = TAB_META[id]
         const active = id === tab
         const Icon = meta.icon
         const badge = id === 'console' && unread > 0 ? unread : null
         return (
-          <Tooltip key={id} content={meta.label} shortcut={shortcutOf(meta.command)} side="top">
+          <Tooltip key={id} content={meta.label} shortcut={meta.command ? shortcutOf(meta.command) : undefined} side="top">
             <button
               type="button"
               role="tab"
@@ -100,7 +122,9 @@ function DockTabs() {
 }
 
 export function BottomDock() {
-  const tab = useEditorStore((s) => s.bottomTab)
+  const tab = useShownTab()
+  const codeOpen = useCodeView((s) => s.target !== null)
+  const sequenceOpen = useSequenceView((s) => s.id !== null)
   return (
     <div className="h-full min-h-0">
       <div id="dock-panel-assets" role="tabpanel" aria-labelledby="dock-tab-assets" hidden={tab !== 'assets'} className="h-full min-h-0">
@@ -109,6 +133,16 @@ export function BottomDock() {
       <div id="dock-panel-console" role="tabpanel" aria-labelledby="dock-tab-console" hidden={tab !== 'console'} className="h-full min-h-0">
         <ConsolePanel tabs={tab === 'console' ? <DockTabs /> : undefined} active={tab === 'console'} />
       </div>
+      {codeOpen ? (
+        <div id="dock-panel-code" role="tabpanel" aria-labelledby="dock-tab-code" hidden={tab !== 'code'} className="h-full min-h-0">
+          <CodePanel tabs={tab === 'code' ? <DockTabs /> : undefined} />
+        </div>
+      ) : null}
+      {sequenceOpen ? (
+        <div id="dock-panel-sequence" role="tabpanel" aria-labelledby="dock-tab-sequence" hidden={tab !== 'sequence'} className="h-full min-h-0">
+          <SequencePanel tabs={tab === 'sequence' ? <DockTabs /> : undefined} />
+        </div>
+      ) : null}
     </div>
   )
 }

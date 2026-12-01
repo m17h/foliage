@@ -11,20 +11,22 @@ import { ICON_STROKE, Popover, PopoverContent, PopoverTrigger, SearchList, butto
 import type { SearchListItem } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useSceneStore } from '@/store/scene'
+import type { Entity } from '@shared/scene'
 import { entityVisual } from '../hierarchy/entity-kind'
 import { entityById } from './edit'
 
 const NONE = '\u0000none'
 
-function PickerList({ value, onPick, auto, autoName }: { value: string | null; onPick: (id: string | null) => void; auto?: EntityAuto; autoName: string | null }) {
+function PickerList({ value, onPick, auto, autoName, noneLabel, filter }: { value: string | null; onPick: (id: string | null) => void; auto?: EntityAuto; autoName: string | null; noneLabel?: string; filter?: (entity: Entity) => boolean }) {
   const entities = useSceneStore((s) => s.doc?.entities)
   const items = useMemo((): SearchListItem[] => {
     const list: SearchListItem[] = [
       auto
         ? { value: NONE, label: 'Automatic', description: autoName ? `Right now: ${autoName}` : 'Finds one when the game runs', icon: Wand2 }
-        : { value: NONE, label: 'None', icon: CircleSlash },
+        : { value: NONE, label: noneLabel ?? 'None', icon: CircleSlash },
     ]
     for (const entity of entities ?? []) {
+      if (filter && !filter(entity) && entity.id !== value) continue
       const visual = entityVisual(entity)
       list.push({
         value: entity.id,
@@ -36,7 +38,7 @@ function PickerList({ value, onPick, auto, autoName }: { value: string | null; o
       })
     }
     return list
-  }, [entities, auto, autoName])
+  }, [entities, auto, autoName, noneLabel, filter, value])
   return (
     <SearchList
       items={items}
@@ -56,6 +58,8 @@ export function EntityPicker({
   'aria-label': ariaLabel,
   auto,
   self,
+  noneLabel,
+  filter,
 }: {
   value: string | null
   mixed?: boolean
@@ -65,6 +69,10 @@ export function EntityPicker({
   auto?: EntityAuto
   /** The object the parameter belongs to (never its own automatic answer). */
   self?: string
+  /** What empty means when it is not "None" (a joint: "The world"). */
+  noneLabel?: string
+  /** Only objects this accepts are offered (e.g. only Paths, only cameras); the chosen one always shows. */
+  filter?: (entity: Entity) => boolean
 }) {
   const [open, setOpen] = useState(false)
   // The entity object keeps its identity until that entity changes.
@@ -81,7 +89,7 @@ export function EntityPicker({
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={`${ariaLabel}: ${mixed ? 'mixed' : target ? target.name : missing ? 'missing object' : automatic ? `automatic${autoName ? `, ${autoName}` : ''}` : 'none'}`}
+          aria-label={`${ariaLabel}: ${mixed ? 'mixed' : target ? target.name : missing ? 'missing object' : automatic ? `automatic${autoName ? `, ${autoName}` : ''}` : (noneLabel ?? 'none').toLowerCase()}`}
           className={cn(
             'group/trigger flex h-6 min-w-0 flex-1 items-center gap-1.5 pr-1 pl-2 text-left text-sm select-none',
             buttonFieldSurface,
@@ -101,7 +109,7 @@ export function EntityPicker({
                 className={cn('min-w-0 flex-1 truncate', target ? 'text-fg' : missing ? 'text-warning' : 'text-fg-subtle')}
                 title={missing ? `No object with id “${value}” in this scene` : undefined}
               >
-                {target ? target.name : missing ? 'Missing object' : automatic ? 'Automatic' : 'None'}
+                {target ? target.name : missing ? 'Missing object' : automatic ? 'Automatic' : (noneLabel ?? 'None')}
                 {automatic ? <span className="text-fg-faint"> · {autoName ?? 'none yet'}</span> : null}
               </span>
             </>
@@ -120,6 +128,8 @@ export function EntityPicker({
             value={mixed ? null : value}
             auto={auto}
             autoName={autoName}
+            noneLabel={noneLabel}
+            filter={filter}
             onPick={(id) => {
               setOpen(false)
               onChange(id)

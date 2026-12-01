@@ -34,6 +34,8 @@ import { PROJECT_DATA_DIRS } from '../../shared/project'
 import { holdFileEvents } from '../project/file-event-hold'
 import { editorWriteSeq, lastEditorWrite, sha256Hex } from '../project/editor-writes'
 import { guardLockedScene, isScenePath, lockedScene } from './scene-lock-guard'
+import { isGameCodePath } from '../game/type-check'
+import type { TypeReport } from './file-check-hook'
 
 /** Tools that run commands (their own call, or one started earlier in the background). */
 export const SHELL_TOOLS = /^(?:Bash|PowerShell|BashOutput)$/
@@ -187,7 +189,8 @@ export class ShellFileCheck {
   private readonly pending = new Map<string, Promise<Snapshot | Error>>()
   private readonly holds = new Map<string, () => void>()
   private last: Promise<Snapshot | Error> | null = null
-  constructor(private readonly root: string, private readonly maxKept = MAX_KEPT_BYTES) {}
+  /** `typeReport`: game code files a command changed are type-checked too (file-check-hook.ts). */
+  constructor(private readonly root: string, private readonly maxKept = MAX_KEPT_BYTES, private readonly typeReport?: TypeReport) {}
 
   /** Before a command runs: resolves once the list is taken (the command must not start earlier). */
   async start(toolUseId: string): Promise<void> {
@@ -224,6 +227,7 @@ export class ShellFileCheck {
       }
       const { messages, failures, keptAside } = await guardLocks(this.root, before, now)
       const problems = await checkChangedFiles(this.root, before.stamps, now.stamps)
+      const types = await this.typesAfter(before.stamps, now.stamps)
       const unchecked = [...new Set(before.unchecked.filter((p) => before.stamps.get(p) !== now.stamps.get(p)))]
       const notices: string[] = []
       if (failures.length) {
@@ -234,12 +238,19 @@ export class ShellFileCheck {
         messages.push(`This command changed ${unchecked.join(', ')}, whose locks could not be checked (unreadable before, or too many scenes to keep). Tell the user to check them.`)
         notices.push(`Couldn't check your locks in ${unchecked.join(', ')} around a command that changed ${unchecked.length === 1 ? 'it' : 'them'}. Check ${unchecked.length === 1 ? 'it' : 'them'}.`)
       }
-      const all = [...messages, ...(problems ? [problems] : [])]
+      const all = [...messages, ...(problems ? [problems] : []), ...(types ? [types] : [])]
       return { message: all.length ? all.join('\n\n') : null, notice: notices.length ? notices.join(' ') : null, changed: await this.changedByCommand(before, now), keptAside }
     } finally {
       this.holds.get(toolUseId)?.()
       this.holds.delete(toolUseId)
     }
+  }
+
+  /** Type errors when the command changed (made, edited or removed) game code. */
+  private async typesAfter(before: Stamps, now: Stamps): Promise<string | null> {
+    if (!this.typeReport) return null
+    const changed = [...new Set([...before.keys(), ...now.keys()])].filter((path) => before.get(path) !== now.get(path) && isGameCodePath(path)).sort()
+    return changed.length ? this.typeReport(this.root, changed).catch(() => null) : null
   }
 
   /** Files that differ between the lists, except ones holding exactly what the editor saved meanwhile. */

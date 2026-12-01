@@ -28,6 +28,7 @@ import {
   type WebGLRenderer,
   type WebGLRenderTarget,
   type DepthTexture,
+  type Mesh,
 } from 'three'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 import {
@@ -47,6 +48,8 @@ import { sunDirectionForTime, type Vec3 } from '@shared/look/sun'
 import type { Environment, SceneMode } from '@shared/scene'
 import { ENVIRONMENT_INTENSITY } from '../look'
 import { fogDensityFor, groundFogFor, worldFogUniforms } from './fog'
+import { IndoorLight } from './indoor'
+import { ModelLods } from '../models/lod'
 import { PostStack, type PostRenderOptions } from './post'
 import { CASCADE_SCENE_RADIUS, QUALITY, type QualitySettings } from './settings'
 import { SkyDome, type SkyMode } from './sky'
@@ -64,6 +67,8 @@ export interface WorldLookOptions {
   onError?(message: string): void
   /** Render layer of the sky (the editor keeps it apart from outline passes). Default 0. */
   skyLayer?: number
+  /** The frame's visible meshes (render/scan.ts): what indoor light's cover map is drawn from. */
+  meshes?: () => readonly Mesh[]
 }
 
 interface SavedLight {
@@ -95,6 +100,7 @@ const _base = new Vector3()
 const _ray = new Vector3()
 const _mie = new Vector3()
 const _size2 = new Vector2()
+const _cameraAt = new Vector3()
 // Reused every frame (no garbage per frame).
 const _top = new Color()
 const _horizon = new Color()
@@ -158,6 +164,10 @@ export class WorldLook {
   private skyFill = 1
   /** Minimum seconds between environment captures while the sun keeps moving (the game; the editor captures every change). */
   captureInterval = 0
+  /** Rooms and caves keep out the sky's light, lamps bounce (environment.indoor; see indoor.ts). */
+  readonly indoor = new IndoorLight()
+  /** Heavy models draw simpler versions far away (see models/lod.ts). */
+  readonly lods = new ModelLods()
 
   constructor(
     private readonly renderer: WebGLRenderer,
@@ -217,6 +227,7 @@ export class WorldLook {
     setScatterQuality(this.quality)
     this.captureKey = ''
     if (this.lookSettings) this.post.configure(this.lookSettings, this.qualitySettings)
+    this.indoor.configure(this.mode === '3d' ? this.environment?.indoor : null, this.quality)
   }
 
   setEnvironment(environment: Environment, mode: SceneMode): void {
@@ -231,6 +242,7 @@ export class WorldLook {
     this.captureKey = ''
     this.tableKey = ''
     this.flat2d.setEnvironment(environment, mode)
+    this.indoor.configure(mode === '3d' ? environment.indoor : null, this.quality)
     if (!this.active3d) {
       this.sky.mesh.visible = false
       this.scene.fog = null
@@ -257,6 +269,11 @@ export class WorldLook {
    */
   beginFrame(camera: Camera, sun: DirectionalLight | null, casterRadius: number, now = performance.now()): void {
     this.shadowsFollowCamera = false
+    // Heavy models: the version each one's size on screen calls for (shadows use it too).
+    if (this.mode === '3d' && this.options.meshes) this.lods.update(this.options.meshes(), camera, this.renderer.getDrawingBufferSize(_size2).y, this.quality)
+    // Indoor light: the cover map when cover changed, then this scene's values for its draw (until endFrame).
+    if (this.indoor.on && this.options.meshes) this.indoor.update(this.renderer, this.scene, this.options.meshes(), camera.getWorldPosition(_cameraAt), now)
+    this.indoor.begin()
     if (!this.active3d) {
       this.sky.mesh.visible = false
       this.scene.fog = null
@@ -547,6 +564,7 @@ export class WorldLook {
 
   /** After rendering: the sun light and the camera get their own values back. */
   endFrame(): void {
+    this.indoor.end()
     const saved = this.saved
     if (saved) {
       saved.light.color.copy(saved.color)
@@ -678,6 +696,7 @@ export class WorldLook {
   contextRestored(): void {
     this.flat2d.contextRestored()
     this.sky.resetGpu()
+    this.indoor.contextRestored()
     this.envTexture = null
     this.captureKey = ''
   }
@@ -687,6 +706,7 @@ export class WorldLook {
   }
 
   dispose(): void {
+    this.indoor.dispose()
     this.removeCascades()
     this.fill.removeFromParent()
     this.flat2d.dispose()

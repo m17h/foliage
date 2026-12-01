@@ -139,6 +139,28 @@ export const GAMEPLAY_HOWTOS: HowTo[] = [
     preview: { kind: 'sprite', sheet: 'builtin:kit/rich/top/oak-autumn' },
     since: SINCE,
   },
+  {
+    id: 'play.settings',
+    title: 'Settings for players: volume, full screen, keys',
+    sentence: 'Games with game rules get a Settings screen in the pause menu and on the title card: volume, full screen in exported games, and the player’s own keys and controller buttons, kept between plays.',
+    where: 'Select the object with GameRules › its card › Pause menu › Settings (on by itself)',
+    asks: ['settings menu', 'options menu', 'volume slider', 'rebind keys', 'change controls in game', 'remap buttons', 'fullscreen option', 'key bindings menu', 'sound settings'],
+    keywords: 'settings options volume fullscreen rebind remap keys controls bindings audio',
+    ask: 'Check that my game’s Settings screen (pause menu and title card) lists the right controls, and name the Settings item “Options”.',
+    since: '2026-11-30',
+  },
+  {
+    id: 'play.screens',
+    group: 'play',
+    title: 'Menus and HUD: move, size and restyle',
+    sentence: 'See the title, pause, settings, win and game-over screens and the HUD over the world; drag a part to move it, its corner to size it, and set the font, colors and corners.',
+    where: 'Select the object with Game rules or HUD › its card › Preview screens (the Screen style card holds the settings)',
+    asks: ['move the hud', 'change the menu font', 'make the hearts bigger', 'restyle the title screen', 'title screen logo', 'customize the pause menu', 'hud layout', 'menu colors', 'ui design', 'move the health bar', 'change button text', 'bigger text in menus'],
+    keywords: 'hud menu title pause screen layout font colors style ui logo buttons labels position size',
+    make: { open: 'screens-preview' },
+    ask: 'Give my menus and HUD a look that fits this game: a rounded font, softer colors, the hearts top right and a bit bigger, and the title card low on the left.',
+    since: '2026-11-30',
+  },
 ]
 
 registerHowTos(GAMEPLAY_HOWTOS)

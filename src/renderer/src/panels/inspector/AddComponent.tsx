@@ -5,7 +5,9 @@
  * pinned below the list.
  */
 import { useState } from 'react'
-import { Braces, Plus, Sparkles, TriangleAlert, Zap } from 'lucide-react'
+import { Braces, Link2, Plus, Sparkles, TriangleAlert, Zap } from 'lucide-react'
+import { jointOf } from '@shared/joint/format'
+import { addJoint, missingPhysics } from '@/joints/actions'
 import type { ReactNode } from 'react'
 import { BEHAVIORS_KEY, BUILTIN_COMPONENT_KEYS } from '@shared/scene'
 import type { BuiltinComponentKey } from '@shared/scene'
@@ -59,6 +61,7 @@ const ONLY_2D_BEHAVIORS = new Set(['PlatformerCharacter', 'TopDownCharacter', 'F
 
 const BUILTIN_PREFIX = '\u0000builtin:'
 const CUSTOM = '\u0000custom'
+const JOINT = '\u0000joint'
 const GROUP_TITLES = { Looks: 'Looks', Physics: 'Physics' } as const
 
 function AddList({ ids, onDone, onCustom }: { ids: readonly string[]; onDone: () => void; onCustom: () => void }) {
@@ -100,12 +103,23 @@ function AddList({ ids, onDone, onCustom }: { ids: readonly string[]; onDone: ()
           group: GROUP_TITLES[group],
         })),
     ),
+    // A joint (shared/joint): kept with Physics, brings a body and collider where missing.
+    ...(components.some((c) => !jointOf(c as Record<string, unknown>))
+      ? [{ value: JOINT, label: 'Joint', description: 'Hinge, rope, slider or weld to another object or the world', icon: Link2, keywords: 'joint hinge rope slider spring ball weld chain door pendulum swing connect attach constraint', group: GROUP_TITLES.Physics }]
+      : []),
   ]
 
   const add = (name: string) => {
     onDone()
     if (name === CUSTOM) {
       onCustom()
+      return
+    }
+    if (name === JOINT) {
+      const doc = sceneStore.getState().doc
+      const brought = ids.some((id) => { const e = entityById(doc, id); return !!e && missingPhysics(e).length > 0 })
+      addJoint(ids)
+      if (brought) toast('Joint added with Physics and Collision', { description: 'It needs them to swing. Pick what it connects to in its Joint settings; empty holds it to the world.' })
       return
     }
     if (name.startsWith(BUILTIN_PREFIX)) {

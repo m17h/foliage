@@ -4,6 +4,7 @@
  * the 2D kit's things. Each is one undo step.
  */
 import { addEntity, createEntity, findEntity } from '@shared/scene-ops'
+import { DEFAULT_TILE_LIGHT } from '@shared/tilemap/lights'
 import { SpriteComponentSchema, type Entity, type SceneDoc } from '@shared/scene'
 import { backdropSize, backdropSprite, type BackdropKind } from '@shared/tilemap/backdrop'
 import { TILEMAPS_DIR, type Place, type TilemapDoc, type TilemapLook } from '@shared/tilemap/format'
@@ -428,6 +429,24 @@ export function setTilemapLiquidFront(file: string, value: number): void {
   }
   set(next)
   pushWorldStep(file, 'Water tint', { undo: () => set(before), redo: () => set(next) })
+}
+
+/** How strongly torch and lava tiles light their surroundings in 2D light (0..3; saved with the map). One undo step. */
+export function setTilemapTileLight(file: string, value: number): void {
+  const map = getTilemap(file)
+  if (!map) return
+  const before = map.doc.tileLight
+  const next = Math.round(Math.min(3, Math.max(0, value)) * 100) / 100
+  if ((before ?? DEFAULT_TILE_LIGHT) === next) return
+  const set = (v: number | undefined) => {
+    const m = getTilemap(file)
+    if (!m) return
+    const { tileLight: _old, ...rest } = m.doc
+    m.doc = v === undefined ? rest : { ...rest, tileLight: v }
+    tilemapDocChanged(file)
+  }
+  set(next)
+  pushWorldStep(file, 'Tile light', { undo: () => set(before), redo: () => set(next) })
 }
 
 /**

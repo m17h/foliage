@@ -58,6 +58,16 @@ export default defineBehavior({
     flash: { type: 'boolean', default: true, label: 'Flashes when hit', group: 'More' },
     drop: { type: 'object', default: '', label: 'Drops', description: 'A reusable object it leaves behind when removed (a coin, a heart).', group: 'More', when: { atZero: ['auto', 'remove'] } },
     dropChance: { type: 'number', default: 1, min: 0, max: 1, step: 0.05, label: 'Drop chance', description: '1 always drops it, 0.5 half the time.', group: 'More', when: { atZero: ['auto', 'remove'] } },
+    moreDrops: {
+      type: 'list',
+      itemLabel: 'Drop',
+      max: 12,
+      fields: { item: { type: 'object', label: 'Drops' }, chance: { type: 'number', default: 1, min: 0, max: 1, step: 0.05, label: 'Chance' } },
+      label: 'Also drops',
+      description: 'More things it may leave behind (a loot table); each row is rolled on its own.',
+      group: 'More',
+      when: { atZero: ['auto', 'remove'] },
+    },
     removeAfter: { type: 'number', default: 0.9, min: 0, max: 10, step: 0.1, unit: 's', label: 'Time to fall', description: 'Seconds from the defeat to what comes next (its defeat animation plays meanwhile).', group: 'More' },
     hurtSound: { type: 'sound', default: 'builtin:hurt', label: 'Hurt sound', group: 'More' },
     defeatSound: { type: 'sound', default: 'builtin:defeat', label: 'Defeat sound', group: 'More' },
@@ -122,13 +132,17 @@ export default defineBehavior({
       if (choice === 'remove') {
         entity.getWorldPosition(here)
         if (params.defeatEffect) game.effects?.spawn(params.defeatEffect, here, { size: game.sceneMode === '2d' ? 0.7 : 1, light: false })
-        if (params.drop && Math.random() < params.dropChance) {
+        // "Drops", then each row of "Also drops" (rolled on its own, set a little apart so they don't stack).
+        const drops = [{ item: params.drop, chance: params.dropChance }, ...params.moreDrops]
+        drops.forEach(({ item, chance }, i) => {
+          if (!item || Math.random() >= chance) return
+          const side = i === 0 ? 0 : (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.4
           try {
-            game.spawn(params.drop, { position: [here.x, here.y, game.sceneMode === '2d' ? entity.position.z : here.z] })
+            game.spawn(item, { position: [here.x + side, here.y, game.sceneMode === '2d' ? entity.position.z : here.z] })
           } catch (error) {
-            console.warn(`Health: "${entity.name}" could not drop "${params.drop}": ${error instanceof Error ? error.message : String(error)}`)
+            console.warn(`Health: "${entity.name}" could not drop "${item}": ${error instanceof Error ? error.message : String(error)}`)
           }
-        }
+        })
         entity.destroy()
       } else if (choice === 'respawn') {
         const back = checkpointOf(game) ?? startAt

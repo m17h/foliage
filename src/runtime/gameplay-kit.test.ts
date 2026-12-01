@@ -21,7 +21,7 @@ afterEach(() => {
 })
 
 const SPROUT = { image: 'builtin:sprout', animation: 'idle', order: 10 }
-const KIT = ['Health', 'Enemy', 'Companion', 'Projectile', 'Hazard', 'Pickup', 'Door', 'Switch', 'Chest', 'Breakable', 'Checkpoint', 'TriggerArea', 'Talk', 'Sign', 'Teleport', 'CameraZone', 'Timer', 'DayNightClock', 'Hud', 'GameRules']
+const KIT = ['Health', 'Enemy', 'Companion', 'Projectile', 'Hazard', 'Pickup', 'Door', 'Switch', 'Chest', 'Breakable', 'Checkpoint', 'TriggerArea', 'Talk', 'Sign', 'Teleport', 'CameraZone', 'Timer', 'DayNightClock', 'Hud', 'GameRules', 'ScreenStyle']
 
 function topDown(extra: unknown[] = [], player: Record<string, unknown> = {}, playerAt: [number, number, number] = [0, 0, 0]) {
   return {

@@ -124,9 +124,12 @@ export class GameRenderer {
       url: options.url ?? ((path) => path),
       onChange: () => options.onChange?.(),
       onError: options.onError,
+      meshes: () => this.scan.meshes,
     })
     // The sun may move every frame (a day cycle): refresh its light from the sky at most 10 times a second.
     this.look.captureInterval = 0.1
+    // Things move while playing: indoor light's cover map is drawn again at most 4 times a second.
+    this.look.indoor.redrawInterval = 0.25
     this.buildEnvironment()
     this.scene.add(this.ambient)
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY

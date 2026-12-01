@@ -61,3 +61,38 @@ describe('console reducer', () => {
     expect(formatBuildMessage({ text: 'No output' })).toBe('No output')
   })
 })
+
+describe('type check entries (possible mistakes, the game still runs)', () => {
+  it('lists errors as warnings with their place, and counts the rest', async () => {
+    const { typeEntries, isTypeEntry } = await import('./console')
+    const list = typeEntries([{ text: "Property 'plya' does not exist", file: 'behaviors/a.ts', line: 4, column: 9 }], 3, 5)
+    expect(list).toHaveLength(2)
+    expect(list[0]).toMatchObject({ level: 'warn', source: 'build', check: 'types', location: { file: 'behaviors/a.ts', line: 4, column: 9 } })
+    expect(list[1]).toMatchObject({ level: 'info', check: 'types', text: expect.stringContaining('2 more possible mistakes') })
+    expect(list[1]!.location).toBeUndefined()
+    expect(list.every((e) => isTypeEntry(e))).toBe(true)
+    expect(isTypeEntry({ source: 'build' })).toBe(false)
+  })
+
+  it('replaces the previous check, keeps the state when nothing changed, and leaves other entries alone', async () => {
+    const { replaceTypeEntries, typeEntries } = await import('./console')
+    const next = ids()
+    let state = appendConsole(empty, [entry('hello'), entry('broken', 'error', { source: 'build' })], next)
+    state = replaceTypeEntries(state, typeEntries([{ text: 'a', file: 'x.ts', line: 1 }], 1, 2), next)
+    expect(state.console.map((e) => e.text)).toEqual(['hello', 'broken', 'a'])
+    expect(state.warningCount).toBe(1)
+    const same = replaceTypeEntries(state, typeEntries([{ text: 'a', file: 'x.ts', line: 1 }], 1, 9), next)
+    expect(same).toBe(state)
+    state = replaceTypeEntries(state, typeEntries([{ text: 'b', file: 'x.ts', line: 2 }], 1, 3), next)
+    expect(state.console.map((e) => e.text)).toEqual(['hello', 'broken', 'b'])
+    state = replaceTypeEntries(state, [], next)
+    expect(state.console.map((e) => e.text)).toEqual(['hello', 'broken'])
+    expect(state.warningCount).toBe(0)
+  })
+
+  it('a type entry never merges with a build error of the same text', () => {
+    const next = ids()
+    const state = appendConsole(empty, [entry('x', 'warn', { source: 'build' }), entry('x', 'warn', { source: 'build', check: 'types' })], next)
+    expect(state.console).toHaveLength(2)
+  })
+})

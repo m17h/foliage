@@ -16,6 +16,8 @@ import { FIXED_DELTA } from './clock'
 import type { InputState } from './input'
 import type { PhysicsWorld } from './physics/world'
 import type { Timers } from './scope'
+import type { Tweens } from './tween'
+import type { Sequences } from './sequence'
 import type { SceneWorld } from './world'
 import { frameProfile, STAGE } from './perf/profile'
 
@@ -25,11 +27,15 @@ export interface FrameParts {
   world: SceneWorld
   physics: PhysicsWorld
   timers: Timers
+  /** `game.tween`s (optional for callers that have none). */
+  tweens?: Tweens
+  /** Sequences playing (`game.sequence`): bodies in the physics steps, the rest after lateUpdate. */
+  sequences?: Sequences
 }
 
 /** Runs a planned frame. Returns false when `stop()` became true midway (a scene change began). */
 export function runFrame(parts: FrameParts, plan: FramePlan, stop: () => boolean = () => false): boolean {
-  const { clock, input, world, physics, timers } = parts
+  const { clock, input, world, physics, timers, tweens, sequences } = parts
   if (clock.held) return runPausedFrame(parts, stop)
   // Where the time goes (perf/profile.ts): physics, game code, animation.
   const profile = frameProfile
@@ -41,6 +47,9 @@ export function runFrame(parts: FrameParts, plan: FramePlan, stop: () => boolean
     physics.beginStepPoses()
     let u = performance.now()
     profile.add(STAGE.physics, u - t)
+    // Tweens that move bodies go first, like a behavior moving a platform (riders are carried).
+    tweens?.fixedStep(FIXED_DELTA)
+    sequences?.fixedStep(FIXED_DELTA)
     world.fixedUpdate(FIXED_DELTA)
     t = performance.now()
     profile.add(STAGE.scripts, t - u)
@@ -58,6 +67,7 @@ export function runFrame(parts: FrameParts, plan: FramePlan, stop: () => boolean
   let u = performance.now()
   profile.add(STAGE.physics, u - t)
   timers.advance(clock.elapsed)
+  tweens?.frame(plan.delta, clock.unscaledDelta)
   world.update(plan.delta)
   t = performance.now()
   profile.add(STAGE.scripts, t - u)
@@ -67,6 +77,8 @@ export function runFrame(parts: FrameParts, plan: FramePlan, stop: () => boolean
   u = performance.now()
   profile.add(STAGE.animation, u - t)
   world.lateUpdate(plan.delta)
+  // Sequences last: a camera they drive wins over follow cameras; their cues run once a frame.
+  sequences?.frame(plan.delta)
   profile.add(STAGE.scripts, performance.now() - u)
   input.endFrame()
   return !stop()
@@ -79,9 +91,11 @@ export function runFrame(parts: FrameParts, plan: FramePlan, stop: () => boolean
  * when the frame ends, so the key that closes the menu doesn't also jump.
  */
 export function runPausedFrame(parts: FrameParts, stop: () => boolean = () => false): boolean {
-  const { clock, input, world } = parts
+  const { clock, input, world, tweens } = parts
   input.beginFrame(clock.unscaledDelta)
   const t = performance.now()
+  // Real-time tweens (`unscaled`: menus) go on.
+  tweens?.pausedFrame(clock.unscaledDelta)
   world.pausedUpdate(clock.unscaledDelta)
   frameProfile.add(STAGE.scripts, performance.now() - t)
   input.endFrame()

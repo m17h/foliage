@@ -142,7 +142,11 @@ export class EventBus implements Events {
     return off
   }
 
+  /** Hears every emit with its listener count (the event trace, runtime/trace.ts); null: nothing extra runs. */
+  onEmit: ((name: string, payload: unknown, listeners: number) => void) | null = null
+
   emit(name: string, payload?: unknown): void {
+    if (this.onEmit) this.onEmit(name, payload, this.listenerCount(name))
     const list = this.listeners.get(name)
     if (!list || list.length === 0) return
     this.emitting++

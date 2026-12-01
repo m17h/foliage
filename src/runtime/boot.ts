@@ -44,7 +44,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
   for (const note of registry.notes) console.warn(`[game] ${note.message}`)
   // The editor answers "ready" with the controls it has (they may be newer than the saved file);
   // keep them until the runtime exists.
-  const early: { controls?: unknown; sliders?: unknown } = {}
+  const early: { controls?: unknown; sliders?: unknown; settings?: string | null } = {}
   // In the editor the project's saved progress comes from the editor, right after "ready".
   let gotSave: (text: string | null) => void = () => {}
   const savedText = new Promise<string | null>((resolve) => {
@@ -62,6 +62,8 @@ export async function boot(options: GameBootOptions): Promise<void> {
   const stopEarlyListener = mode === 'play' ? host.listen((message) => {
     if (message.type === 'set-controls') early.controls = message.controls
     if (message.type === 'set-sliders') early.sliders = message.sliders
+    // The player's settings come just before the save (runtime/settings.ts), so they are here when it is.
+    if (message.type === 'set-settings') early.settings = typeof message.data === 'string' ? message.data : null
     if (message.type === 'set-save') gotSave(typeof message.data === 'string' ? message.data : null)
   }) : () => {}
   host.post({ type: 'ready', mode, behaviors: registry.infos })
@@ -86,7 +88,8 @@ export async function boot(options: GameBootOptions): Promise<void> {
     // Rapier's WebAssembly must be ready before the physics world exists.
     await initPhysics()
     const saves = editor ? hostBackend(await savedText, (data) => host.post({ type: 'save', data })) : undefined
-    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, mainScene: options.mainScene, editor, saves, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined })
+    const settings = editor ? hostBackend(early.settings ?? null, (data) => host.post({ type: 'settings', data })) : undefined
+    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, mainScene: options.mainScene, editor, saves, settings, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined })
     window.__game = runtime
     stopEarlyListener()
     if (early.controls !== undefined) runtime.applyHostControls(early.controls)

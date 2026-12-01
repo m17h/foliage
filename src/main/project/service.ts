@@ -28,6 +28,7 @@ import {
 } from '@shared/project'
 import { ENGINE_GUIDE_FILE } from '@shared/agent-guide'
 import { engineGuideFileText } from '../agent/guide-file'
+import { refreshProjectTypes } from '../game/type-report'
 import { DEMOS_FOLDER, demoInfo, isDemoId, type DemoCopy, type DemoId } from '@shared/demos'
 import { LEGACY } from '@shared/naming'
 import { parseScene } from '@shared/scene'
@@ -231,6 +232,8 @@ export async function openProject(path: string): Promise<Result<ProjectInfo>> {
   await stopWatching()
   setCurrentProject(result.value)
   await refreshEngineGuide(result.value.path)
+  // The engine's types and tsconfig.json for type checking game code, in the background (game/type-check.ts).
+  refreshProjectTypes(result.value.path)
   startWatching(result.value.path)
   await touchRecent(result.value)
   return result

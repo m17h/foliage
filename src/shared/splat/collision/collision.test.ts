@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { findFloor, levelingMatrix } from './floor'
 import { buildCollision } from './build'
 import { TriangleBVH } from './bvh'
-import { hillHeight, hillside, room, stairs, statue } from './synthetic'
+import { CloudBuilder, hillHeight, hillside, room, stairs, statue } from './synthetic'
 import { transformCloud } from '../data'
 import { surfaceNets } from './mesh'
 import { simplifyMesh } from './simplify'
@@ -105,6 +105,24 @@ describe('grid operations', () => {
     expect(c[9 + 20 * (9 + 20 * 10)]).toBe(1)
     removeSmallParts(c, g, 5)
     expect(c[3 + 20 * (3 + 20 * 3)]).toBe(0)
+  })
+
+  it('removes parts that fit in a small box (floaters), keeps big ones and ones that reach the grid face', () => {
+    const g = { nx: 30, ny: 30, nz: 30 }
+    const s = new Uint8Array(27000)
+    const fill = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+      for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) s[x + 30 * (y + 30 * z)] = 1
+    }
+    fill(0, 0, 0, 29, 1, 29) // a floor
+    fill(10, 10, 10, 14, 14, 14) // a 5-cell blob in mid-air (125 cells)
+    fill(20, 10, 3, 27, 10, 3) // a thin rod 8 cells long
+    fill(26, 20, 20, 29, 23, 23) // a blob touching the +X face
+    const at = (x: number, y: number, z: number) => s[x + 30 * (y + 30 * z)]
+    removeSmallParts(s, g, 5, 1, 6)
+    expect(at(12, 12, 12)).toBe(0)
+    expect(at(5, 0, 5)).toBe(1)
+    expect(at(24, 10, 3)).toBe(1)
+    expect(at(28, 21, 21)).toBe(1)
   })
 
   it('surface nets of a sphere field lie on the sphere; simplification keeps them there', () => {
@@ -235,6 +253,58 @@ describe('collision from a splat', () => {
     const bvh = merged(r)
     const top = bvh.groundBelow(0, 3, 0, 5)!
     expect(Math.abs(top.point[1] - 1.6)).toBeLessThan(0.06)
+  }, 60000)
+
+  it('no floater is left in mid-air where characters walk (not even half of one at a chunk edge)', () => {
+    // Detached pieces of the walking mesh under 0.6 m that sit between knee and head height. These blocked
+    // a doorway once: a speck thickened as if it were a floor grew big enough to stay, and chunks kept
+    // the half of a floater that reached their overlap.
+    const midAir = (r: ReturnType<typeof buildCollision>): string[] => {
+      const out: string[] = []
+      for (const c of r.player) {
+        const P = c.positions, I = c.indices
+        const parent = Int32Array.from({ length: P.length / 3 }, (_, i) => i)
+        const find = (a: number): number => {
+          while (parent[a] !== a) a = parent[a] = parent[parent[a]!]!
+          return a
+        }
+        for (let k = 0; k < I.length; k += 3) {
+          const a = find(I[k]!)
+          parent[find(I[k + 1]!)] = a
+          parent[find(I[k + 2]!)] = a
+        }
+        const boxes = new Map<number, number[]>()
+        for (let v = 0; v < P.length / 3; v++) {
+          const root = find(v)
+          const b = boxes.get(root) ?? [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
+          for (let a = 0; a < 3; a++) {
+            b[a] = Math.min(b[a]!, P[v * 3 + a]!)
+            b[a + 3] = Math.max(b[a + 3]!, P[v * 3 + a]!)
+          }
+          boxes.set(root, b)
+        }
+        for (const b of boxes.values()) {
+          if (Math.max(b[3]! - b[0]!, b[4]! - b[1]!, b[5]! - b[2]!) < 0.6 && b[1]! > 0.25 && b[4]! < 2.4) out.push(b.map((n) => n.toFixed(2)).join(','))
+        }
+      }
+      return out
+    }
+    for (const options of [{ spacing: 0.06, partition: true, table: false }, { spacing: 0.06, partition: true, table: false, seed: 3 }, { spacing: 0.05, seed: 11 }]) {
+      const r = buildCollision(room(options).cloud)
+      expect(midAir(r), JSON.stringify(options)).toEqual([])
+      // Still a room: the floor and the partition are there.
+      const bvh = merged(r)
+      expect(Math.abs(bvh.groundBelow(1.5, 1.5, 1.9, 5)!.point[1])).toBeLessThan(0.03)
+      if (options.partition) expect(bvh.raycast(-1, 1.2, -1, 1, 0, 0, 3)!.distance).toBeLessThan(1)
+    }
+  }, 120000)
+
+  it('a capture of one small thing keeps it (floaters are only small next to a bigger scene)', () => {
+    const b = new CloudBuilder(5)
+    b.box([-0.15, 0, -0.15], [0.15, 0.3, 0.15], 0.02, () => [0.7, 0.6, 0.5])
+    const r = buildCollision(b.build())
+    expect(r.stats.triangles).toBeGreaterThan(20)
+    expect(merged(r).groundBelow(0, 1, 0, 3)).not.toBeNull()
   }, 60000)
 })
 

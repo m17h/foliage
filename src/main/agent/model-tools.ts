@@ -9,10 +9,11 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import type { ModelDescription, ModelRpcMethods } from '../../shared/model-rpc'
+import { isConvertibleModelPath, type ModelConversion } from '../../shared/model-convert'
 import type { EngineInvoker } from './types'
 
 export const modelToolSchemas = {
-  describe_model: { path: z.string().min(1).max(500).describe('Project-relative .glb or .gltf path, e.g. "assets/hero.glb"') },
+  describe_model: { path: z.string().min(1).max(500).describe('Project-relative .glb or .gltf path, e.g. "assets/hero.glb"; an .fbx/.obj/.dae is converted to .glb through Blender first') },
   search_motion: {
     query: z.union([z.string().max(500), z.array(z.string().max(500)).min(1).max(16)]).describe('What the motion should look like, in plain words: "heavy two-handed swing", "walk left", "idle loop", "death fall backward"; or a list (every clip a character needs) searched in one call'),
     model: z.string().min(1).max(500).optional().describe('The character model (project path) the clip is for: its animation libraries are searched too'),
@@ -111,6 +112,26 @@ export async function searchMany(invoke: EngineInvoker, p: SearchParams): Promis
   return parts.join('\n\n')
 }
 
+type Converter = (path: string) => Promise<ModelConversion>
+let converter: Converter | null = null
+
+/** Set by the Blender module: converts an .fbx / .obj / .dae of the open project to .glb (main/blender/converter.ts). */
+export function setModelConverterForAgent(fn: Converter | null): void {
+  converter = fn
+}
+
+/** Converts first (or finds the up-to-date .glb); throws a plain reason when it can't. */
+async function convertForAgent(path: string): Promise<ModelConversion> {
+  if (!converter) throw new Error(`${path} needs converting to .glb through Blender, which isn't available here.`)
+  const c = await converter(path)
+  if (c.state !== 'done' || !c.glb) throw new Error(`${path} can't be shown until it is converted to .glb: ${c.message}`)
+  return c
+}
+
+export function conversionText(c: ModelConversion): string {
+  return `${c.source} was converted to ${c.glb} through Blender: use the .glb in model components (it is converted again by itself when the source changes).${c.notes.length ? ` Notes: ${c.notes.join(' ')}` : ''}`
+}
+
 async function call<T>(fn: () => Promise<T>, text: (value: T) => string) {
   try {
     return { content: [{ type: 'text' as const, text: text(await fn()) }] }
@@ -125,7 +146,11 @@ export function modelTools(invoke: EngineInvoker) {
       'describe_model',
       'Describe a 3D model of the project (.glb / .gltf): its animations with lengths (the names for the model component\'s "animation" and entity.model.play), including clips from its animation libraries, bone names (for entity.model.bone / attach), skeleton naming and retargeting warnings, size and lowest point, triangles, and why it cannot be shown if it cannot. Call before using a model.',
       modelToolSchemas.describe_model,
-      (p) => call(async () => (await invoke('model.describe', p)) as ModelDescription, describeModelText),
+      (p) => call(async () => {
+        const conversion = isConvertibleModelPath(p.path) ? await convertForAgent(p.path) : null
+        const path = conversion?.glb ?? p.path
+        return { conversion, description: (await invoke('model.describe', { path })) as ModelDescription }
+      }, ({ conversion, description }) => `${conversion ? `${conversionText(conversion)}\n` : ''}${describeModelText(description)}`),
     ),
     tool(
       'search_motion',

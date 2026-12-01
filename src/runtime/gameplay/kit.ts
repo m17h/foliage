@@ -11,6 +11,9 @@ import { Quaternion, Vector3 } from 'three'
 import type { Entity, Game } from '../api'
 import { canHurt, type DamageOutcome } from './rules'
 import type { DamageInfo, HealthApi, Inventory, InventoryItem, Link } from './types'
+import type { TraceEntry } from '@shared/event-trace'
+import { payloadText, refOf, traceOf } from '../trace'
+import { GAME_ACTIONS as LINK_GAME_ACTIONS } from '@shared/gameplay/links'
 
 // --- per game state -----------------------------------------------------------------------
 
@@ -35,7 +38,7 @@ const states = new WeakMap<object, KitState>()
 
 function stateOf(game: Game): KitState {
   let s = states.get(game)
-  if (!s) states.set(game, (s = { inventory: new InventoryImpl(), checkpoint: null, playerFrame: -1, player: null, usable: null, entry: null, loop: null, lives: null, again: false }))
+  if (!s) states.set(game, (s = { inventory: new InventoryImpl((name, count) => traceOf(game)?.record({ kind: 'counter', event: name, value: String(count) })), checkpoint: null, playerFrame: -1, player: null, usable: null, entry: null, loop: null, lives: null, again: false }))
   return s
 }
 
@@ -122,6 +125,7 @@ export function takeCarriedLives(game: Game): number | null {
 export function sceneEntered(game: Game): void {
   const s = stateOf(game)
   s.entry = { scene: game.scenePath, items: s.inventory.snapshot() }
+  traceOf(game)?.sceneStarted(game.scenePath)
   s.loop = null
 }
 
@@ -402,6 +406,8 @@ export function iconFor(name: string): string {
 }
 
 class InventoryImpl implements Inventory {
+  /** `onCount`: a counter changed (the event trace hears it). */
+  constructor(private readonly onCount?: (name: string, count: number) => void) {}
   private map = new Map<string, InventoryItem>()
   private listeners = new Map<string, Set<(count: number, name: string) => void>>()
 
@@ -468,6 +474,7 @@ class InventoryImpl implements Inventory {
     }
   }
   private emit(k: string, count: number, name: string): void {
+    this.onCount?.(name, count)
     for (const fn of [...(this.listeners.get(k) ?? []), ...(this.listeners.get('*') ?? [])]) {
       try {
         fn(count, name)
@@ -529,6 +536,8 @@ export function checkpointOf(game: Game): Vector3 | null {
 
 /** Actions every link can do without a behavior to do them (shared/gameplay/links.ts). */
 export { GAME_ACTIONS } from '@shared/gameplay/links'
+/** Game actions that need no object (shared/gameplay/links.ts). */
+const UNTARGETED: ReadonlySet<string> = new Set(LINK_GAME_ACTIONS.filter((a) => !('target' in a)).map((a) => a.name as string))
 
 const entityListeners = new WeakMap<Entity, Map<string, Set<(info: any) => void>>>()
 
@@ -545,24 +554,74 @@ export function onEvent(entity: Entity, event: string, fn: (info: any) => void):
 /** Says something happened to an object: its listeners, the game's `events` (with `entity`) and its links hear it. */
 export function fire(game: Game, entity: Entity, event: string, info: Record<string, unknown> = {}): void {
   const payload = { ...info, entity }
-  for (const fn of [...(entityListeners.get(entity)?.get(event) ?? []), ...(entityListeners.get(entity)?.get('*') ?? [])]) {
+  const trace = traceOf(game)
+  const own = [...(entityListeners.get(entity)?.get(event) ?? []), ...(entityListeners.get(entity)?.get('*') ?? [])]
+  for (const fn of own) {
     try {
       fn({ ...payload, event })
     } catch (error) {
       console.error(error)
+      trace?.record({ kind: 'error', source: refOf(entity), event, reason: `code listening to “${event}” failed: ${errorText(error)}` })
     }
   }
-  game.events.emit(event, payload)
   const links = entity.data<unknown>('links')
-  if (!Array.isArray(links)) return
-  for (const link of links as Link[]) {
-    if (!link || typeof link !== 'object' || link.when !== event) continue
+  const matching = Array.isArray(links) ? (links as Link[]).filter((link) => !!link && typeof link === 'object' && link.when === event) : []
+  if (trace) {
+    // The event first, then what it ran (each link's own entry).
+    const listeners = own.length + listenersOf(game, event)
+    trace.record({ kind: 'event', source: refOf(entity), event, info: payloadText(info), listeners, links: matching.length })
+    trace.quiet++
+  }
+  try {
+    game.events.emit(event, payload)
+  } finally {
+    if (trace) trace.quiet--
+  }
+  if (!matching.length) return
+  for (const link of matching) {
     try {
       runLink(game, entity, link, info)
     } catch (error) {
-      console.warn(`${entity.name}: the link "${link.when} → ${link.do}" failed: ${error instanceof Error ? error.message : String(error)}`)
+      console.warn(`${entity.name}: the link "${link.when} → ${link.do}" failed: ${errorText(error)}`)
     }
   }
+}
+
+/**
+ * Says (in the event trace, while the game is traced) that an object let an event pass and why:
+ * "Trigger area “Gate zone”: entered ignored: it reacts only once". Nothing fires; links don't run.
+ */
+export function ignoredEvent(game: Game, entity: Entity, event: string, reason: string): void {
+  traceOf(game)?.record({ kind: 'event', source: refOf(entity), event, reason })
+}
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+/** Listeners of a game event (`game.events.on`), when the bus can say. */
+function listenersOf(game: Game, event: string): number {
+  const bus = game.events as { listenerCount?: (name: string) => number }
+  return typeof bus.listenerCount === 'function' ? bus.listenerCount(event) : 0
+}
+
+/** A link's trace entry without its result. */
+function linkEntry(source: Entity, link: Link, target: Entity | null): Omit<TraceEntry, 'seq' | 't' | 'count'> {
+  const value = link.value === undefined ? undefined : String(link.value).slice(0, 80)
+  const index = Array.isArray(source.data<unknown>('links')) ? (source.data<Link[]>('links') ?? []).indexOf(link) : -1
+  return {
+    kind: 'link', source: refOf(source), event: link.when, action: link.do,
+    // Game actions without a target ("message", "give") act on no object: the sentence names none.
+    target: target && (link.target || !UNTARGETED.has(link.do)) ? refOf(target) : null,
+    ...(!target && link.target && link.target !== 'self' ? { wanted: link.target } : {}),
+    ...(value ? { value } : {}),
+    ...(index >= 0 ? { index } : {}),
+  }
+}
+
+/** Why a link's target isn't there, in plain words. */
+function missingReason(game: Game, wanted: string): string {
+  if (wanted === 'player') return 'there is no player in the game now'
+  const gone = traceOf(game)?.goneInfo(wanted)
+  return gone ? `“${gone.name}” was removed at ${gone.t.toFixed(1)} s` : `there is no object “${wanted}” in the game`
 }
 
 /** The object a link names: its id, "self", "player", or a name. */
@@ -575,54 +634,88 @@ export function linkTarget(game: Game, source: Entity, target: string | null | u
 /** Messages and other UI a link can show; the gameplay UI registers itself here. */
 export const linkUI: { message?: (game: Game, text: string) => void } = {}
 
-/** Does one link's action now. Returns false when nothing could do it (said once in the console). */
+/**
+ * Does one link's action now. Returns false when nothing could do it (said once in the console).
+ * While the game is traced its result is recorded, with the reason when it failed; an error thrown
+ * by the action is recorded too and passed on.
+ */
 export function runLink(game: Game, source: Entity, link: Link, info: Record<string, unknown> = {}): boolean {
+  const trace = traceOf(game)
   const target = linkTarget(game, source, link.target)
+  const result = (ok: boolean, reason?: string): boolean => {
+    trace?.record({ ...linkEntry(source, link, target), ok, ...(reason ? { reason } : {}) })
+    return ok
+  }
+  try {
+    return doLink(game, source, target, link, info, result)
+  } catch (error) {
+    result(false, `it broke: ${errorText(error)}`)
+    throw error
+  }
+}
+
+function doLink(game: Game, source: Entity, target: Entity | null, link: Link, info: Record<string, unknown>, result: (ok: boolean, reason?: string) => boolean): boolean {
   const value = link.value === undefined ? '' : String(link.value)
   const here = (target ?? source).getWorldPosition(new Vector3())
+  // Did nothing, as before the trace (the return value stays true); the trace says why.
+  const empty = (what: string) => (result(false, `it has no ${what}, so nothing happened`), true)
+  const missing = () => result(false, missingReason(game, link.target ?? ''))
   switch (link.do) {
     case 'message':
-      if (value) linkUI.message?.(game, value)
-      return true
+      if (!value) return empty('message')
+      linkUI.message?.(game, value)
+      return result(true)
     case 'sound':
       game.sound.play(value || 'switch', { at: target ?? source })
-      return true
+      return result(true)
     case 'effect':
-      if (value) game.effects?.spawn(value, here)
-      return true
+      if (!value) return empty('effect')
+      game.effects?.spawn(value, here)
+      return result(true)
     case 'spawn':
-      if (value) game.spawn(value, { position: here })
-      return true
-    case 'scene':
-      if (value) void game.loadScene(value.endsWith('.scene.json') ? value : `${value}.scene.json`)
-      return true
+      if (!value) return empty('object to spawn')
+      game.spawn(value, { position: here })
+      return result(true)
+    case 'scene': {
+      if (!value) return empty('scene')
+      const path = value.endsWith('.scene.json') ? value : `${value}.scene.json`
+      const loading = game.loadScene(path) as Promise<void> | undefined
+      // A scene that can't load is reported where it loads; the trace says which link asked for it.
+      if (loading && typeof loading.catch === 'function') loading.catch((error) => traceOf(game)?.record({ ...linkEntry(source, link, target), ok: false, reason: `the scene “${path}” could not load: ${errorText(error)}` }))
+      return result(true)
+    }
     case 'slider': {
       const [id, v] = value.split('=').map((s) => s.trim())
       const n = Number(v)
-      if (id && Number.isFinite(n)) game.sliders.set(id, n)
-      return true
+      if (!id || !Number.isFinite(n)) return (result(false, `the value should read like “speed = 3” (it is “${value}”)`), true)
+      game.sliders.set(id, n)
+      return result(true)
     }
     case 'give': {
       const m = /^(.*?)(?:\s+(-?\d+(?:\.\d+)?))?$/.exec(value.trim())
-      if (m && m[1]) inventoryOf(game).add(m[1], m[2] ? Number(m[2]) : 1)
-      return true
+      if (!m || !m[1]) return empty('thing to give (e.g. “coins 5”)')
+      inventoryOf(game).add(m[1], m[2] ? Number(m[2]) : 1)
+      return result(true)
     }
     case 'enable':
-      if (target) target.enabled = true
-      return !!target
+      if (!target) return missing()
+      target.enabled = true
+      return result(true)
     case 'disable':
-      if (target) target.enabled = false
-      return !!target
+      if (!target) return missing()
+      target.enabled = false
+      return result(true)
     case 'destroy':
-      if (target && !target.destroyed) target.destroy()
-      return !!target
+      if (!target) return missing()
+      if (!target.destroyed) target.destroy()
+      return result(true)
     case 'checkpoint':
       setCheckpoint(game, here)
-      return true
+      return result(true)
   }
   if (!target) {
     warnOnce(source, `${source.name}: the link "${link.when} → ${link.do}" has no object to act on ("${link.target ?? ''}" is not in the scene).`)
-    return false
+    return missing()
   }
   let done = false
   for (const name of target.behaviors) {
@@ -633,8 +726,11 @@ export function runLink(game: Game, source: Entity, link: Link, info: Record<str
       done = true
     }
   }
-  if (!done) warnOnce(source, `${source.name}: "${target.name}" can't "${link.do}" (none of its behaviors does that).`)
-  return done
+  if (!done) {
+    warnOnce(source, `${source.name}: "${target.name}" can't "${link.do}" (none of its behaviors does that).`)
+    return result(false, target.behaviors.length ? `its behaviors (${target.behaviors.slice(0, 4).join(', ')}) don't do “${link.do}”` : `it has no behaviors to do “${link.do}”`)
+  }
+  return result(true, target.enabled === false ? `but “${target.name}” is turned off, so it may not show` : undefined)
 }
 
 const warned = new WeakMap<Entity, Set<string>>()

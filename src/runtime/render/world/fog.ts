@@ -15,6 +15,7 @@
  * scenes without fog, the model baker and 2D scenes render exactly as before.
  */
 import { Material, ShaderChunk, Vector3, Vector4 } from 'three'
+import { injectIndoorLight } from './indoor'
 
 const parsVertex = /* glsl */ `
 #ifdef USE_FOG
@@ -133,8 +134,10 @@ const cloudShadowLights = /* glsl */ `
 `
 
 /** Adds the shared fog uniforms to a shader in `onBeforeCompile`. */
-export function injectWorldFog(shader: { uniforms: Record<string, { value: unknown }> }): void {
+export function injectWorldFog(shader: { uniforms: Record<string, { value: unknown }>; fragmentShader?: string }): void {
   Object.assign(shader.uniforms, worldFogUniforms)
+  // Indoor light (indoor.ts) comes with the same uniforms.
+  if (typeof shader.fragmentShader === 'string') injectIndoorLight(shader as { uniforms: Record<string, { value: unknown }>; fragmentShader: string })
 }
 
 let installed = false
@@ -149,8 +152,9 @@ export function installWorldFog(): void {
   ShaderChunk.fog_fragment = fragment
   ShaderChunk.lights_fragment_end = ShaderChunk.lights_fragment_end + cloudShadowLights
   // The default (a no-op) of every material that does not set its own.
-  Material.prototype.onBeforeCompile = function worldFogCompile(shader: { uniforms: Record<string, { value: unknown }> }) {
+  Material.prototype.onBeforeCompile = function worldFogCompile(shader: { uniforms: Record<string, { value: unknown }>; fragmentShader: string }) {
     Object.assign(shader.uniforms, worldFogUniforms)
+    injectIndoorLight(shader)
   }
 }
 

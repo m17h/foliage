@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { bestMatch, describeModelText, modelToolLabels, searchMany, searchMotionText, useMotionText } from './model-tools'
+import { afterEach, describe, expect, it } from 'vitest'
+import { bestMatch, describeModelText, modelToolLabels, modelTools, searchMany, searchMotionText, setModelConverterForAgent, useMotionText } from './model-tools'
 
 describe('describe_model', () => {
   it('lists exact clip and bone names, size and problems', () => {
@@ -26,6 +26,33 @@ describe('describe_model', () => {
     const broken = describeModelText({ path: 'a.glb', ok: false, error: 'uses Draco', clips: [], bones: [], nodes: [], skinned: false, triangles: 0, materials: 0, textures: 0, size: null, bottom: null, externalFiles: [], notes: [] })
     expect(broken).toMatch(/CAN'T BE SHOWN: uses Draco/)
     expect(modelToolLabels({ path: 'assets/models/hero.glb' }).describe_model).toBe('Describe model "hero.glb"')
+  })
+})
+
+describe('describe_model on FBX / OBJ files', () => {
+  const description = { path: 'assets/hero.glb', ok: true, error: null, clips: [{ name: 'Walk', duration: 1 }], bones: [], nodes: [], skinned: true, triangles: 12, materials: 1, textures: 0, size: [0.5, 1.8, 0.3] as [number, number, number], bottom: 0, externalFiles: [], notes: [] }
+  const tool = (asked: string[]) => modelTools((async (_method: string, params: { path: string }) => { asked.push(params.path); return { ...description, path: params.path } }) as never)[0]!
+  const text = (r: { content: { type: string; text?: string }[] }) => r.content.map((c) => c.text ?? '').join('\n')
+  afterEach(() => setModelConverterForAgent(null))
+
+  it('converts first and describes the .glb, naming it', async () => {
+    const asked: string[] = []
+    setModelConverterForAgent(async (path: string) => ({ source: path, glb: 'assets/hero.glb', state: 'done', message: 'Converted to hero.glb.', notes: ['It was 180 units across, so it was read as centimeters and scaled to 1.80 m.'], facts: null }))
+    const out = text(await tool(asked).handler({ path: 'assets/hero.fbx' } as never, {}) as never)
+    expect(asked).toEqual(['assets/hero.glb'])
+    expect(out).toMatch(/^assets\/hero\.fbx was converted to assets\/hero\.glb through Blender: use the \.glb/)
+    expect(out).toContain('read as centimeters')
+    expect(out).toContain('animations: Walk (1.00 s)')
+  })
+
+  it('says why when it can\'t be converted, and leaves .glb paths alone', async () => {
+    const asked: string[] = []
+    setModelConverterForAgent(async (path: string) => ({ source: path, glb: null, state: 'needs-blender', message: 'FBX models need Blender (free) to become a .glb the engine can show. Set up Blender in Settings → Connections.', notes: [], facts: null }))
+    const r = await tool(asked).handler({ path: 'assets/hero.fbx' } as never, {}) as never as { isError?: boolean; content: { type: string; text?: string }[] }
+    expect(r.isError).toBe(true)
+    expect(text(r)).toMatch(/can't be shown until it is converted to \.glb: FBX models need Blender/)
+    await tool(asked).handler({ path: 'assets/tree.glb' } as never, {})
+    expect(asked).toEqual(['assets/tree.glb'])
   })
 })
 

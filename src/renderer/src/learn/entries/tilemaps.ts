@@ -82,6 +82,18 @@ export const TILEMAP_HOWTOS: HowTo[] = [
     ask: 'Make the map twice as big and fill the new space so it feels like the rest: more woods, a second path and a lake.',
     preview: { kind: 'drawn', id: 'tilemap-bigger' },
   },
+  {
+    id: 'world.tile-light',
+    group: 'world',
+    modes: ['2d'],
+    title: 'Light from torch and lava tiles',
+    sentence: 'Wall torches and lava painted on a tile map light what is around them in dark 2D scenes. Turn it up, down or off with Tile light.',
+    where: 'Select the tile map › Tilemap › More › Tile light',
+    asks: ['torches dont give light', 'torch tiles are dark', 'cave is too dark', 'lava should glow', 'tile light', 'make the torches brighter', 'turn off torch light'],
+    keywords: 'light torch lava glow dark cave dungeon night tiles brightness',
+    make: { open: 'tilemap-light' },
+    ask: 'The cave is too dark: add torches along the walls so the path is lit, and check it in Play.',
+  },
 ]
 
 registerHowTos(TILEMAP_HOWTOS)

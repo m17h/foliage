@@ -284,6 +284,19 @@ export const CORE_HOWTOS: HowTo[] = [
     ask: 'Model a wooden cart in Blender and place it next to the path.',
     preview: { kind: 'drawn', id: 'model' },
   },
+  {
+    id: 'things.model-convert',
+    group: 'things',
+    modes: ['3d'],
+    title: 'FBX and OBJ models',
+    sentence: 'Drop in an .fbx, .obj (with its .mtl and textures) or .dae and it becomes a .glb beside it through Blender, with its animations; placing the file places that .glb.',
+    where: 'Assets › select the file › Convert to glTF (automatic once Blender is set up in Settings › Connections)',
+    asks: ['import fbx', 'use an fbx model', 'obj model', 'convert fbx', 'fbx to glb', 'my fbx does not work', 'mixamo character', 'collada'],
+    keywords: 'fbx obj dae mtl convert gltf glb blender mixamo',
+    make: { command: 'file.import' },
+    ask: 'Convert the FBX models in assets to glTF and tell me their animations.',
+    preview: { kind: 'drawn', id: 'model' },
+  },
 
   // --- How it looks
   {

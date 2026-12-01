@@ -25,5 +25,5 @@ ${status.problem ?? 'Blender was found but doesn’t start.'} So you can't make 
   }
   const why = status.problem ?? 'Blender isn’t installed on this computer.'
   return `## Blender (not available)
-${why.replace(/\s+$/, '')} So you can't make 3D models with Blender: don't try, and don't look for it. If the user wants custom 3D models, tell them in one sentence they can install Blender ${BLENDER_MIN_VERSION_LABEL} or newer for free from blender.org and the engine will find it by itself (nothing to set up; Settings → Connections shows it). Meanwhile use the engine's own shapes.`
+${why.replace(/\s+$/, '')} So you can't make 3D models with Blender: don't try, and don't look for it. If the user wants custom 3D models, tell them in one sentence they can install Blender ${BLENDER_MIN_VERSION_LABEL} or newer for free from blender.org and the engine will find it by itself (nothing to set up; Settings → Connections shows it); FBX and OBJ models need it too, to become a .glb. Meanwhile use the engine's own shapes.`
 }

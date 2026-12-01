@@ -54,6 +54,7 @@ const KEYWORDS: Partial<Record<CommandId, string>> = {
   'tool.toggleSnap': 'grid magnet',
   'play.toggle': 'run start test game',
   'play.frameTime': 'fps frame rate performance speed slow lag stutter profiler cpu gpu draw calls',
+  'play.walkable': 'navmesh navigation walkable path finding enemy cannot reach stuck route ai debug',
   'file.reveal': 'explorer finder file manager',
   'file.import': 'bring in images models',
   'view.toggle2d': 'flat',

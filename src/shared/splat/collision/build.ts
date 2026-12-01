@@ -10,9 +10,10 @@
  *    colours the light probes are made from.
  * 4. The fine field, chunk by chunk (with an overlap so chunks meet): solid
  *    where the cover passes the threshold, minus what the user painted
- *    away and anything above "ignore above"; holes closed; floors
- *    thickened downwards so fast things don't pass through; leftover specks
- *    removed; then surface nets and quadric simplification.
+ *    away and anything above "ignore above"; holes closed; leftover specks
+ *    and floaters the coarse field missed (detached parts under ~0.45 m)
+ *    removed; floors thickened downwards so fast things don't pass
+ *    through; then surface nets and quadric simplification.
  * 5. The same at half the detail with bigger holes closed: the camera's
  *    mesh (smoother, so the third-person camera glides along walls).
  * 6. Light probes over the walkable area (probes.ts).
@@ -215,6 +216,8 @@ interface PassOptions {
   thicken: number
   maxError: number
   minPart: number
+  /** Detached parts that fit in a box this many voxels across are floaters too (0: off). */
+  floaterSpan: number
   /** Triangles per chunk to aim for on curved surfaces. */
   budget: number
   /** How far (m) up-facing surfaces are moved down onto the middle of the solid layer. */
@@ -312,6 +315,9 @@ function settle(
   }
 }
 
+/** Floaters are detached parts smaller than this (m) each way. */
+const FLOATER = 0.45
+
 /** One meshing pass over the region, chunk by chunk. */
 function meshPass(
   cloud: SplatCloud,
@@ -326,7 +332,9 @@ function meshPass(
   const { h } = pass
   const N = [0, 1, 2].map((a) => Math.max(1, Math.ceil((region.max[a]! - region.min[a]!) / h)))
   const C = 96
-  const O = pass.closeR + 3
+  // Overlap: wide enough that a floater reaching into a chunk's core is seen whole there (a part that
+  // still reaches the grid's face is bigger than a floater), so neighbours agree and leave no halves.
+  const O = Math.max(pass.closeR + 3, pass.floaterSpan + 2)
   const counts = N.map((n) => Math.max(1, Math.ceil(n / C)))
   const total = counts[0]! * counts[1]! * counts[2]!
   // Which splats touch which chunk.
@@ -360,7 +368,7 @@ function meshPass(
     if (!bin.length) continue
     const ci = [cx, cy, cz]
     // Chunk box in voxels: core [c*C, c*C+C) clamped to N, plus overlap O.
-    const v0 = ci.map((c, a) => c * C - O)
+    const v0 = ci.map((c) => c * C - O)
     const v1 = ci.map((c, a) => Math.min(N[a]!, c * C + C) + O)
     const box: Box3 = {
       min: [region.min[0] + v0[0]! * h, region.min[1] + v0[1]! * h, region.min[2] + v0[2]! * h],
@@ -371,8 +379,10 @@ function meshPass(
     let solid = solidOf(grid, threshold)
     carve(solid, grid, settings, floor)
     solid = close(solid, g, pass.closeR)
+    // Specks and floaters before floors are thickened (thickening would make a speck big enough to stay).
+    // Only parts reaching the grid's outer face may go on in the next chunk; the rest are seen whole.
+    removeSmallParts(solid, g, pass.minPart, 1, pass.floaterSpan)
     if (upSign !== 0) thickenFloors(solid, g, pass.thicken, upSign)
-    removeSmallParts(solid, g, pass.minPart, O)
     // Outside the whole region: nothing (so the edge of the world is open, not walled).
     const field = smooth(solid, g)
     const core = {
@@ -447,7 +457,7 @@ export function buildCollision(cloud: SplatCloud, options: BuildOptions = {}): C
   let largest = 0
   for (let l = 1; l < sizes.length; l++) largest = Math.max(largest, sizes[l]!)
   // A floater is a small solid part: under ~(0.45 m)³ and much smaller than the main structure.
-  const minCells = Math.max(3, Math.min(largest * 0.02, Math.pow(0.45 / hc, 3)))
+  const minCells = Math.max(3, Math.min(largest * 0.02, Math.pow(FLOATER / hc, 3)))
   const keep = new Uint8Array(prepared.count).fill(1)
   let floaters = 0
   for (let k = 0; k < prepared.count; k++) {
@@ -462,6 +472,9 @@ export function buildCollision(cloud: SplatCloud, options: BuildOptions = {}): C
     }
   }
   lap('floaters')
+  // Floaters the coarse field missed (too faint there, or blurred into a wall): in the fine field, a
+  // detached part under FLOATER m each way, unless the whole capture is that small (one object).
+  const floaterSize = largest * 0.02 >= Math.pow(FLOATER / hc, 3) ? FLOATER : 0
   // 4. Player mesh.
   const holes = settings.holes ?? 0.15
   const walkPass = (hh: number, stage: string) => ({
@@ -470,6 +483,7 @@ export function buildCollision(cloud: SplatCloud, options: BuildOptions = {}): C
     thicken: Math.max(1, Math.round(0.12 / hh)),
     maxError: Math.max(hh * 0.4, 0.035),
     minPart: Math.max(4, Math.round(Math.pow(0.12 / hh, 3))),
+    floaterSpan: Math.round(floaterSize / hh),
     budget: 3500,
     settle: hh * 0.9,
     stage,
@@ -499,6 +513,7 @@ export function buildCollision(cloud: SplatCloud, options: BuildOptions = {}): C
     thicken: 0,
     maxError: hcam * 0.5,
     minPart: Math.max(4, Math.round(Math.pow(0.25 / hcam, 3))),
+    floaterSpan: Math.round(floaterSize / hcam),
     budget: 1200,
     settle: 0,
     stage: 'Making the camera mesh',

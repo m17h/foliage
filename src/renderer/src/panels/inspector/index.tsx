@@ -24,8 +24,12 @@ import { TagsSection } from './TagsSection'
 import { TerrainSection } from '@/terrain/TerrainSection'
 import { TilemapSection } from '@/tilemap/TilemapSection'
 import { EffectSection } from '@/effects/EffectSection'
+import { EffectFileSection } from '@/effects/EffectFileSection'
 import { SoundSection } from '@/sound/SoundSection'
 import { DecalSection } from '@/surfaces/DecalSection'
+import { PathSection } from '@/paths/PathSection'
+import { JointSection } from '@/joints/JointSection'
+import { SequenceSection } from '@/sequences/SequenceSection'
 import { SplatSection } from '@/splats/SplatSection'
 import { SplatWorldSection } from '@/splats/world/SplatWorldSection'
 import { ObjectLayerField, SpriteLayeringSection } from '@/layers2d/inspector'
@@ -137,13 +141,23 @@ export function InspectorPanel() {
         {builtins.includes('sprite') ? <SpriteLayeringSection ids={selection} /> : null}
         {custom.map((key) =>
           key === 'effect' ? (
-            <EffectSection key={key} ids={selection} />
+            <Fragment key={key}>
+              <EffectSection ids={selection} />
+              {/* The effect's own settings (its file), edited without JSON (effects/EffectFileSection). */}
+              <EffectFileSection ids={selection} />
+            </Fragment>
           ) : key === 'sound' ? (
             <SoundSection key={key} ids={selection} />
           ) : key === 'terrain' ? (
             <TerrainSection key={key} id={selection[selection.length - 1]!} />
           ) : key === 'tilemap' ? (
             <TilemapSection key={key} id={selection[selection.length - 1]!} />
+          ) : key === 'path' ? (
+            <PathSection key={key} ids={selection} />
+          ) : key === 'joint' ? (
+            <JointSection key={key} ids={selection} />
+          ) : key === 'sequence' ? (
+            <SequenceSection key={key} ids={selection} />
           ) : key === 'decal' ? (
             <DecalSection key={key} ids={selection} />
           ) : key === 'splat' ? (

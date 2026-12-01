@@ -14,6 +14,7 @@ import {
   PaintbrushVertical,
   Sparkles,
   Stamp,
+  Route,
   Move3d,
   Pill,
   Puzzle,
@@ -24,10 +25,13 @@ import {
   Torus,
   Video,
   Volume2,
+  Clapperboard,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Components, Entity, LightKind, MeshShape } from '@shared/scene'
 import { BUILTIN_COMPONENT_KEYS } from '@shared/scene'
+import { looksLikePath } from '@shared/path/format'
+import { looksLikeSequence } from '@shared/sequence/format'
 import type { EntityPreset } from '@shared/scene-ops'
 
 export const MESH_ICONS: Record<MeshShape, LucideIcon> = {
@@ -116,6 +120,10 @@ export function componentsVisual(components: Components): EntityVisual {
   if ((components as Record<string, unknown>).sound) return { icon: Volume2, tone: TONE.camera, label: 'Sound' }
   // Decals (renderer/src/surfaces): an image or material projected onto what is under it.
   if ((components as Record<string, unknown>).decal) return { icon: Stamp, tone: TONE.mesh, label: 'Decal' }
+  // Paths (renderer/src/paths): a route that platforms and enemies follow.
+  if (looksLikePath((components as Record<string, unknown>).path)) return { icon: Route, tone: TONE.empty, label: 'Path' }
+  // Sequences (renderer/src/sequences): a timeline of keys.
+  if (looksLikeSequence((components as Record<string, unknown>).sequence)) return { icon: Clapperboard, tone: TONE.empty, label: 'Sequence' }
   // What the place brush painted (world building): a group of copies.
   if ((components as Record<string, unknown>).paintedGroup) return { icon: PaintbrushVertical, tone: TONE.empty, label: 'Painted with the brush' }
   // Anything else says what its own part is ("Sound", "Health"...), in sentence case; housekeeping keys do not count.

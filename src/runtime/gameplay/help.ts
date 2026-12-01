@@ -239,8 +239,8 @@ export interface ControlHint {
   label: string
 }
 
-/** Short names for a compact hint ("Left mouse button" reads "Click"). */
-function shortName(text: string): string {
+/** Short names for a compact hint ("Left mouse button" reads "Click"); the Settings screen's key columns use them too. */
+export function shortName(text: string): string {
   return text
     .replace(/^Left mouse button$/, 'Click')
     .replace(/^Right mouse button$/, 'Right click')

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, FallGuard, type Entity } from 'engine'
+import { defineBehavior, FallGuard, NavAgent, colliderExtent, type Entity } from 'engine'
 
 /**
  * A character that walks around on its own and, if you like, chases a
@@ -22,6 +22,7 @@ export default defineBehavior({
     walkSpeed: { type: 'number', default: 1.2, min: 0.1, max: 10, step: 0.1, unit: 'm/s', label: 'Walk speed' },
     chaseSpeed: { type: 'number', default: 4.5, min: 0.1, max: 20, step: 0.1, unit: 'm/s', label: 'Chase speed' },
     target: { type: 'entity', label: 'Chases', description: 'Who it chases (empty: the player character).', group: 'More', auto: { behaviors: ['ThirdPersonCharacter', 'FirstPersonCharacter'], tag: 'player' } },
+    route: { type: 'entity', pick: 'path', label: 'Walks along', description: 'A Path object it walks along instead of wandering (back and forth along an open path, round and round a loop; it pauses at the ends).', group: 'More' },
     range: { type: 'number', default: 8, min: 1, max: 100, step: 0.5, unit: 'm', label: 'Wander range', description: 'How far from its starting point it wanders.', group: 'More' },
     sight: { type: 'number', default: 10, min: 1, max: 100, step: 0.5, unit: 'm', label: 'Notices within', description: 'How close the target must be before it gives chase.', group: 'More' },
     attackRange: { type: 'number', default: 1.4, min: 0, max: 10, step: 0.05, unit: 'm', label: 'Attacks within', description: 'How close it gets before attacking (0: never attacks).', group: 'More' },
@@ -46,6 +47,10 @@ export default defineBehavior({
     const to = new THREE.Vector3()
     const velocity = new THREE.Vector3()
     const flat = new THREE.Vector3()
+    // 3D navmesh (runtime/nav): round walls and other walkers once it is baked; straight at the goal until then.
+    const extent = colliderExtent(entity)
+    const nav = new NavAgent(game, entity, { plane: '3d', radius: Math.max(0.15, extent.halfWidth), height: Math.max(0.5, extent.height) })
+    const steer = new THREE.Vector3()
     const ahead = new THREE.Vector3()
     let wait = Math.random() * params.pause
     let walking = false
@@ -56,7 +61,35 @@ export default defineBehavior({
     // The facing, kept here: Euler angles read back from physics may come out as (180°, y, 180°).
     let yaw = Math.atan2(-entity.getForward(ahead).x, -ahead.z)
 
+    /** Along its route (a Path): the waypoints, and which it walks to. */
+    let stops: THREE.Vector3[] = []
+    let stop = -1
+    const routeStops = () => {
+      stops = params.route?.path && !params.route.destroyed ? params.route.path.waypoints(1.5, true) : []
+      return stops.length > 1
+    }
+    /** At an end of an open route (it pauses there); loops never pause. */
+    // An open route's waypoints go there and back ([start .. far end .. back]): its ends are the first and the middle one.
+    const atRouteEnd = () => !params.route?.path?.closed && (stop === 0 || stop === stops.length / 2)
     const pickGoal = () => {
+      if (routeStops()) {
+        if (stop < 0) {
+          // Start at the waypoint nearest to it.
+          entity.getWorldPosition(here)
+          let best = Infinity
+          stops.forEach((s, i) => {
+            const d = s.distanceToSquared(here)
+            if (d < best) {
+              best = d
+              stop = i
+            }
+          })
+        } else stop = (stop + 1) % stops.length
+        goal.copy(stops[stop]!)
+        walking = true
+        stuck = 0
+        return
+      }
       const a = Math.random() * Math.PI * 2
       const r = Math.sqrt(Math.random()) * params.range
       goal.set(home.x + Math.cos(a) * r, home.y, home.z + Math.sin(a) * r)
@@ -110,14 +143,23 @@ export default defineBehavior({
         if (!dead && walking && !(anim?.locked ?? false)) {
           to.set(goal.x - here.x, 0, goal.z - here.z)
           const left = to.length()
+          // Along a route it walks on through the waypoints, pausing only at the ends of an open one.
+          const passing = !chasing && stop >= 0 && stops.length > 1 && !!params.route?.path && !atRouteEnd()
           if (left < 0.3 && !chasing) {
-            walking = false
-            wait = params.pause * (0.5 + Math.random())
+            if (passing) pickGoal()
+            else {
+              walking = false
+              wait = params.pause * (0.5 + Math.random())
+            }
           } else {
             speed = chasing ? params.chaseSpeed : params.walkSpeed
             // Slow down into the goal; give up on goals behind walls.
-            if (!chasing) speed = Math.min(speed, left * 2)
+            if (!chasing && !passing) speed = Math.min(speed, left * 2)
             to.normalize()
+            if (nav.steer(goal, speed, dt, steer) && steer.lengthSq() > 1e-4) {
+              speed = Math.min(speed, steer.length())
+              to.copy(steer).normalize()
+            }
             entity.getForward(ahead).setY(0)
             const blocked = game.physics.raycast(here.setY(here.y + 0.5), ahead, 0.8, { exclude: entity })
             if (blocked && !chasing) {

@@ -159,6 +159,15 @@ export const PLACE_HOWTOS: HowTo[] = [
     ],
   },
   {
+    id: 'place.indoor',
+    title: 'Indoor light',
+    sentence: 'Rooms, caves and anything under a roof keep out the sky’s light, and lamps and torches fill them with soft bounced light.',
+    where: 'Select nothing › Inspector › Look › More › Indoors',
+    asks: ['interior too bright', 'room lit like outside', 'dark dungeon', 'cave lighting', 'indoor lighting', 'bounce light', 'global illumination', 'light leaks into room'],
+    ask: 'This 3D room looks lit like the outdoors: turn on indoor light and light it with lamps or torches.',
+    preview: { kind: 'mood', id: 'night' },
+  },
+  {
     id: 'place.scene',
     title: 'Scene',
     sentence: 'Settings of the whole scene: its gravity, quality and sound; select nothing to see them.',
@@ -202,6 +211,17 @@ export const PLACE_HOWTOS: HowTo[] = [
     asks: ['effect settings'],
     ask: 'Tune this effect so it fits the scene.',
     preview: { kind: 'effect', ref: 'builtin:magic-sparkle' },
+  },
+  {
+    id: 'place.particles',
+    title: 'Particles',
+    sentence: 'Change the effect itself: how many, how long they live, speed, gravity, size and color over life, the shape they come from. A change shows at once, also while playing; a built-in becomes your own copy.',
+    where: 'Select an effect › Inspector › Particles',
+    asks: ['edit particles', 'change the particle color', 'particle settings', 'make the fire taller', 'more sparks', 'edit effect without code', 'particle gravity', 'color over lifetime', 'emission rate', 'particle editor'],
+    keywords: 'particles emitter rate lifetime gradient curve burst vfx',
+    ask: 'Make this effect fit the scene better; keep the values I set by hand.',
+    preview: { kind: 'effect', ref: 'builtin:campfire' },
+    since: '2026-11-30',
   },
   {
     id: 'place.sound',

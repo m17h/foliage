@@ -8,6 +8,7 @@
  * No React, no stores: everything here is unit tested.
  */
 import { resolveParam } from '@shared/behavior'
+import { normalizeListValue } from '@shared/param-list'
 import type { BehaviorInfo, ParamSpec } from '@shared/behavior'
 import { BodyComponentSchema, ColliderComponentSchema } from '@shared/scene'
 import type { BehaviorsComponent, Entity } from '@shared/scene'
@@ -204,6 +205,9 @@ export function normalizeParamValue(spec: ParamSpec, value: unknown): unknown | 
         : null
     case 'entity':
       return value === null || (typeof value === 'string' && value.length > 0) ? value : null
+    case 'list':
+      // Items resolved (numbers clamped, missing fields filled); rows keep keys the code no longer declares.
+      return Array.isArray(value) ? normalizeListValue(spec, value) : null
     default: {
       // Validate through the shared resolver: an invalid value resolves to the default.
       const resolved = resolveParam(spec, value)
@@ -222,7 +226,8 @@ export function writeParam(overrides: Overrides | undefined, key: string, spec: 
   if (normalized === null && !(spec.type === 'entity' && value === null)) return null
   const current = overrides ?? {}
   const had = Object.hasOwn(current, key)
-  if (deepEqual(normalized, spec.default)) {
+  // A list's default may leave record fields out: compare with it as read.
+  if (deepEqual(normalized, spec.type === 'list' ? resolveParam(spec, undefined) : spec.default)) {
     if (!had) return null
     const next: Overrides = {}
     for (const k of Object.keys(current)) if (k !== key) next[k] = current[k]

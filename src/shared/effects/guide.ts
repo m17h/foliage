@@ -40,6 +40,17 @@ one cycle; bursts and delays count from its start), \`loop\`, \`prewarm\`
 { color, intensity, range, flicker 0-1, followBursts (flashes with bursts:
 explosions), fade, offset }, and \`pixel\` { size, colors } for the 2D version.
 
+**Changing an effect**: \`view_effect({ effect or entity, set: {...} })\` merges
+the change into the file and shows the result in one call: \`set\` is a
+partial effect (\`{ emitters: [{ name: "flames", rate: 60, forces: { gravity:
+-3 } }] }\`; emitters by name, a new name adds one, \`{ name, remove: true }\`
+removes one, \`null\` removes a field). On an object playing a built-in it
+makes that object's own copy first. The user also tunes effects by hand
+(Inspector › Particles: rate, lifetime, speed, gravity, size and color over
+life...); their values are kept unless you pass \`force: true\`, which is for
+when they asked for that change. Writing the whole file works too, but
+replaces what they tuned.
+
 Each emitter: \`name\`; \`shape\` { type ${code(EMITTER_SHAPES)}, radius,
 size [x,y,z], angle (cone), surface (only the shell/rim), offset };
 \`rate\` (per s), \`ratePerMeter\` (trails behind moving objects), \`bursts\`

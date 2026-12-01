@@ -41,6 +41,7 @@ describe('bare templates', () => {
       'controls.json',
       'foliage.project.json',
       'scenes/main.scene.json',
+      'tsconfig.json',
     ])
     for (const content of files.values()) expect(typeof content).toBe('string')
   })

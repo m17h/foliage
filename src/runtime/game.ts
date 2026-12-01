@@ -14,7 +14,7 @@ import { noteSplatFrame } from './splats/lighting'
 import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector2, Vector3, type Mesh, type MeshStandardMaterial } from 'three'
 import type { ErrorOrigin, HostMessage } from '@shared/play'
 import { parseScene, type CameraComponent, type Components, type Environment, type SceneDoc, type SceneMode } from '@shared/scene'
-import type { Behavior, Entity, EntitySpec, Game, GameSetup, SaveData, SceneLoadOptions, SpawnOptions } from './api'
+import type { Behavior, Entity, EntitySpec, Game, GameSettings, GameSetup, SaveData, SceneLoadOptions, SpawnOptions } from './api'
 import type { Registry } from './behaviors'
 import { GameClock } from './clock'
 import { runFrame } from './frame'
@@ -33,6 +33,10 @@ import { setSurfaceQuality } from './render/surfaces/settings'
 import { setSpritePixelSnap, SpriteAssets } from './render/sprites'
 import { createModelDecoders, ModelAssets, type DisposableModelDecoders } from './render/models'
 import { currentOwner, EventBus, Scope, setFallbackOwner, Timers, withOwner } from './scope'
+import { Tweens } from './tween'
+import { Sequences } from './sequence'
+import type { SequencePlayer } from './sequence-api'
+import type { Tween, TweenGroupOptions, TweenOptions, TweenStep, TweenTo } from './tween-api'
 import { SlidersImpl } from './sliders'
 import { EntityImpl, fitCameraToView, SceneWorld } from './world'
 import { TerrainAssets } from './terrain/runtime'
@@ -51,7 +55,11 @@ import { inventoryOf, sceneEntered } from './gameplay/kit'
 import { attachSaves, createSaveApi, DEFAULT_FADE, enterScene, saveOnQuit, sceneBuilt, type FadeSpec } from './gameplay/progress'
 import { focusLost } from './gameplay/pause'
 import { localBackend, saveKey, SaveStore, type SaveBackend } from './save'
+import { attachSettings, browserFullscreen, settingsApi, settingsKey, SettingsStore } from './settings'
 import type { Inventory } from './gameplay/types'
+import type { Navigation } from './api'
+import { navigationApi } from './nav'
+import { NavOverlay } from './nav/overlay'
 import { frameProfile, toBreakdown, type FrameSummary } from './perf/profile'
 import { SplatSystem } from './render/splats/system'
 import { splatFrame } from './render/splats/frame'
@@ -60,6 +68,7 @@ import { placementReport } from './placement'
 import { tilePits, tileReachability } from './placement-reach'
 import { OutlineOverlay } from './render/outline-overlay'
 import { colliderLines } from './physics/debug-lines'
+import { startTrace, traceOf } from './trace'
 
 const STATS_INTERVAL_MS = 500
 /**
@@ -123,6 +132,8 @@ export interface GameRuntimeOptions {
   editor?: boolean
   /** Where the save lives (default: the page's storage, one key per game). */
   saves?: SaveBackend
+  /** Where the player's settings live (default: the page's storage, one key per game, apart from the save). */
+  settings?: SaveBackend
   /** Exported games: the game's own id (the key of its save in the page's storage). */
   gameId?: string
 }
@@ -133,6 +144,12 @@ export class GameRuntime implements Game {
   readonly input = new InputState()
   readonly events = new EventBus()
   readonly timers = new Timers()
+  /** `game.tween`, `chain`, `parallel` (runtime/tween.ts): advanced by the frame loop. */
+  readonly tweens: Tweens = new Tweens({ entities: () => this.world.entities.values(), warn: (message) => this.warn(message) })
+  /** `game.sequence` (runtime/sequence.ts): Sequence objects' timelines, advanced by the frame loop. */
+  readonly sequences: Sequences = new Sequences({ game: this, tweens: this.tweens, warn: (message) => this.warn(message), setFade: (amount, color) => this.setSequenceFade(amount, color) })
+  /** The screen fade sequences draw (under the scene-change cover). */
+  private sequenceFade: HTMLDivElement | null = null
   readonly ui: HTMLDivElement
   readonly physics: PhysicsWorld
   readonly world: SceneWorld
@@ -157,6 +174,8 @@ export class GameRuntime implements Game {
   private lockedBeforePause = false
   /** Collider outlines over every frame, while the editor asks for them (a "colliders" picture). */
   private outlines: { overlay: OutlineOverlay; tiles: boolean } | null = null
+  /** The navmesh over every frame (Play menu › Show walkable area, a "navmesh" picture). */
+  private navOverlay: NavOverlay | null = null
   scenePath = ''
   sceneMode: SceneMode = '3d'
   /** Images and sprite sheets of sprites, shared by every scene of the game. */
@@ -372,10 +391,14 @@ export class GameRuntime implements Game {
     const local = () => localBackend(saveKey(options.projectName, options.gameId), undefined, saveKey(options.projectName))
     this.saves = new SaveStore(options.saves ?? local(), (message) => this.warn(message))
     attachSaves(this, this.saves, { editor: options.editor === true, mainScene: options.mainScene ?? null })
+    // The player's settings (volumes, keys), apart from the save; full screen where an exported game can switch it.
+    attachSettings(this, new SettingsStore(options.settings ?? localBackend(settingsKey(options.projectName, options.gameId)), (message) => this.warn(message)), { fullscreen: options.editor ? undefined : browserFullscreen() })
 
     this.input.warn = (message) => this.warn(message)
     this.disposers.push(bindDomInput(this.input, this.view.canvas, (locked) => this.host.post({ type: 'pointer-lock', locked })))
     this.disposers.push(this.host.listen((message) => this.onHostMessage(message)))
+    // Play in the editor records what happens between objects (the event trace); exported games don't.
+    if (options.editor) startTrace(this, () => this.clock.elapsed, { bus: this.events })
     const onVisibility = () => {
       this.clock.resetFrameTime()
       if (document.hidden) {
@@ -480,6 +503,10 @@ export class GameRuntime implements Game {
     return this.clock
   }
   /** `game.save`: saved progress and kept values. */
+  /** `game.settings`: the player's volumes, full screen and keys (runtime/settings.ts). */
+  get settings(): GameSettings {
+    return settingsApi(this)
+  }
   get save(): SaveData {
     return (this.saveApi ??= createSaveApi(this))
   }
@@ -540,6 +567,8 @@ export class GameRuntime implements Game {
   get inventory(): Inventory {
     return inventoryOf(this)
   }
+  /** `game.nav`: the navmesh of a 3D scene (runtime/nav). */
+  readonly nav: Navigation = navigationApi(this)
   get terrain(): Terrain | null {
     return this.world.firstTerrain()
   }
@@ -615,6 +644,30 @@ export class GameRuntime implements Game {
   }
   every(seconds: number, fn: () => void): () => void {
     return this.timers.every(seconds, fn)
+  }
+  tween<T extends object>(target: T, to: TweenTo<T>, options?: TweenOptions<T>): Tween {
+    return this.tweens.tween(target, to, options)
+  }
+  chain(steps: readonly TweenStep[], options?: TweenGroupOptions): Tween {
+    return this.tweens.chain(steps, options)
+  }
+  parallel(steps: readonly TweenStep[], options?: TweenGroupOptions): Tween {
+    return this.tweens.parallel(steps, options)
+  }
+  sequence(target: Entity | string): SequencePlayer | null {
+    return this.sequences.of(target)
+  }
+  private setSequenceFade(amount: number, color: string): void {
+    if (!this.sequenceFade) {
+      if (amount <= 0) return
+      this.sequenceFade = document.createElement('div')
+      this.sequenceFade.dataset.sequenceFade = ''
+      Object.assign(this.sequenceFade.style, { position: 'absolute', inset: '0', pointerEvents: 'none', zIndex: '900' })
+      this.ui.appendChild(this.sequenceFade)
+    }
+    this.sequenceFade.style.background = color
+    this.sequenceFade.style.opacity = String(Math.min(1, Math.max(0, amount)))
+    this.sequenceFade.style.display = amount > 0 ? '' : 'none'
   }
   url(path: string): string {
     return projectUrl(path)
@@ -719,6 +772,7 @@ export class GameRuntime implements Game {
     this.loading = true
     try {
       this.effects.clear()
+      this.sequences.clear()
       this.world.destroyAll()
       this.effectsHost.invalidate()
       this.activeEntity = null
@@ -881,6 +935,7 @@ export class GameRuntime implements Game {
         // Stop in the editor: the game's quit. It saves, then freezes at once (no more frames, timers
         // or sound) while its hidden frame waits a moment to be removed.
         this.quitSave()
+        this.flushTrace()
         this.freeze()
         break
       case 'step':
@@ -891,6 +946,17 @@ export class GameRuntime implements Game {
           this.world.setParams(message.entityId, message.behavior, message.params ?? {})
         }
         break
+      case 'set-path':
+        if (typeof message.entityId === 'string') this.world.setPath(message.entityId, message.path)
+        break
+      case 'set-joint':
+        if (typeof message.entityId === 'string') this.world.setJoint(message.entityId, message.joint)
+        break
+      case 'set-sequence': {
+        const entity = typeof message.entityId === 'string' ? this.world.setSequence(message.entityId, message.sequence) : null
+        if (entity) this.sequences.changed(entity)
+        break
+      }
       case 'set-sliders': {
         const error = this.sliders.fromHost(message.sliders, message.live === true)
         if (error) this.warn(`The editor sent sliders that are not valid: ${error}`)
@@ -947,7 +1013,18 @@ export class GameRuntime implements Game {
         this.needsRender = true
         if (this.running && !this.loading) this.render()
         break
+      case 'navmesh':
+        if (message.on) this.navOverlay ??= new NavOverlay(this)
+        else {
+          this.navOverlay?.dispose()
+          this.navOverlay = null
+        }
+        this.needsRender = true
+        if (this.running && !this.loading) this.render()
+        break
       case 'snapshot':
+        // What happened so far arrives first (messages keep their order).
+        this.flushTrace()
         this.host.post({
           type: 'snapshot',
           requestId: message.requestId,
@@ -1041,7 +1118,14 @@ ${error}`)
     if (started - this.statsStart >= STATS_INTERVAL_MS) this.sendStats(started)
   }
 
+  /** New event trace entries to the editor (runtime/trace.ts), when any. */
+  private flushTrace(): void {
+    const batch = traceOf(this)?.takeUnsent()
+    if (batch) this.host.post({ type: 'trace', entries: batch.entries, lost: batch.lost })
+  }
+
   private sendStats(now: number): void {
+    this.flushTrace()
     const seconds = (now - this.statsStart) / 1000
     this.host.post({
       type: 'stats',
@@ -1137,6 +1221,7 @@ ${error}`)
         for (const kind of ['solid', 'trigger', 'oneWay'] as const) this.outlines.overlay.set(kind, lines[kind])
         this.outlines.overlay.render(this.view.renderer, this.active)
       }
+      this.navOverlay?.render(this.view.renderer, this.active)
     } catch (error) {
       this.report(error, { hook: 'render' })
     }
@@ -1180,7 +1265,9 @@ ${error}`)
     cancelAnimationFrame(this.rafId)
     clearTimeout(this.timerId)
     this.running = false
+    this.sequences.clear()
     this.world.destroyAll()
+    this.tweens.clear()
     this.persistent.disposeAll()
     setFallbackOwner(null)
     for (const dispose of this.disposers) dispose()
@@ -1195,6 +1282,7 @@ ${error}`)
     this.soundSystem.dispose()
     this.splats.dispose()
     this.outlines?.overlay.dispose()
+    this.navOverlay?.dispose()
     this.view.dispose()
     this.ui.remove()
   }

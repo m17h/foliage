@@ -100,6 +100,16 @@ export async function checkPackedApp(appOutDir, platform = process.platform, arc
   need('engine/node_modules/@dimforge/rapier3d-compat/package.json', 'Rapier physics for games')
   need('engine/node_modules/zod/package.json', 'zod for games')
   need('engine/node_modules/fzstd/package.json', 'fzstd for games')
+  need('engine/node_modules/@recast-navigation/core/package.json', '3D navigation for games')
+  need('engine/node_modules/@recast-navigation/generators/package.json', '3D navigation for games')
+  need('engine/node_modules/@recast-navigation/wasm/dist/recast-navigation.wasm-compat.js', '3D navigation for games')
+  // The type check of game code (src/main/game/engine-types.ts).
+  need('engine/node_modules/@types/three/index.d.ts', 'three.js types for checking game code')
+  need('engine/node_modules/zod/index.d.cts', 'zod types for checking game code')
+  for (const a of archs) {
+    need(`engine/node_modules/@typescript/typescript-${platform}-${a}/lib/${platform === 'win32' ? 'tsc.exe' : 'tsc'}`, `TypeScript's compiler for ${platform}-${a} (game code types cannot be checked without it)`)
+    need(`engine/node_modules/@typescript/typescript-${platform}-${a}/lib/lib.dom.d.ts`, `TypeScript's library declarations for ${platform}-${a}`)
+  }
   const packs = join(resources, 'motion-packs')
   if (!existsSync(packs) || !readdirSync(packs).some((d) => statSync(join(packs, d)).isDirectory())) problems.push('The bundled motion packs are missing (motion-packs)')
   if (existsSync(join(resources, 'engine', 'runtime')) && readdirSync(join(resources, 'engine', 'runtime'), { recursive: true }).some((f) => String(f).endsWith('.test.ts'))) {

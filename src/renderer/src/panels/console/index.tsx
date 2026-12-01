@@ -6,6 +6,9 @@
  * Errors carry a prominent "Fix with AI" action that drafts a request for
  * the coding agent: for someone who cannot read code that is the main thing
  * to do with an error.
+ *
+ * "Events" switches to what happened between the game's objects (switches,
+ * doors, links and why one didn't work): EventsView.tsx.
  */
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
 import type { ReactNode } from 'react'
@@ -24,7 +27,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ConsoleEntry } from '@shared/play'
-import { Button, EmptyState, ICON_STROKE, IconButton, Panel, PanelHeader, SearchInput, Tooltip } from '@/components/ui'
+import { Button, EmptyState, ICON_STROKE, IconButton, Panel, PanelHeader, SearchInput, SegmentedControl, Tooltip } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { draftAgentRequest } from '@/shell/agent-handoff'
 import { runCommand, shortcutOf } from '@/shell/commands'
@@ -35,8 +38,11 @@ import { entityById } from '../inspector/edit'
 import { humanizeBehaviorName } from '../inspector/behavior-model'
 import { bucketCounts, bucketOf, describeEntry, entryToText, filterEntries, fixRequest, formatLocation, formatTime } from './console-model'
 import type { LevelBucket } from './console-model'
-import { useConsoleUi } from './console-store'
+import { useConsoleUi, type ConsoleView } from './console-store'
+import { EventsFilters, EventsList } from './EventsView'
+import './events-opener'
 import { useVirtualList } from './useVirtualList'
+import { CodeLink, LinkedText } from '../code/CodeLink'
 
 const BUCKET_META: Record<LevelBucket, { label: string; plural: string; icon: LucideIcon; tone: string }> = {
   error: { label: 'Errors', plural: 'errors', icon: CircleAlert, tone: 'text-danger' },
@@ -92,7 +98,7 @@ function LevelToggles() {
               )}
             >
               <Icon size={13} strokeWidth={ICON_STROKE} aria-hidden className={on ? meta.tone : 'text-fg-faint'} />
-              <span className="hidden @min-[480px]:inline">{value[bucket] > 999 ? '999+' : value[bucket]}</span>
+              <span className="hidden @min-[600px]:inline">{value[bucket] > 999 ? '999+' : value[bucket]}</span>
             </button>
           </Tooltip>
         )
@@ -110,9 +116,20 @@ function ConsoleSearch() {
       onValueChange={setQuery}
       placeholder="Search"
       aria-label="Search console"
-      className="w-24 @min-[560px]:w-32 @min-[720px]:w-44"
+      className="w-18 @min-[600px]:w-32 @min-[720px]:w-44"
     />
   )
+}
+
+const VIEWS = [
+  { value: 'messages', label: 'Messages', tooltip: 'Messages, warnings and errors' },
+  { value: 'events', label: 'Events', tooltip: 'What happened between objects, and why something didn’t' },
+] as const satisfies readonly { value: ConsoleView; label: string; tooltip: string }[]
+
+function ViewSwitch() {
+  const view = useConsoleUi((s) => s.view)
+  const setView = useConsoleUi((s) => s.setView)
+  return <SegmentedControl<ConsoleView> aria-label="Show" value={view} onValueChange={setView} options={VIEWS} />
 }
 
 // --- rows ---------------------------------------------------------------------------------
@@ -142,7 +159,14 @@ function WhereLine({ entry }: { entry: ConsoleEntry }) {
   const location = formatLocation(entry.location)
   const parts: ReactNode[] = []
   if (entry.source === 'build') {
-    parts.push(<span key="d" className="min-w-0 truncate">{describeEntry(entry).detail}</span>)
+    // The problem's place opens in the code view (panels/code).
+    parts.push(
+      entry.location?.file ? (
+        <CodeLink key="d" file={entry.location.file} line={entry.location.line} className="min-w-0 truncate">{describeEntry(entry).detail}</CodeLink>
+      ) : (
+        <span key="d" className="min-w-0 truncate">{describeEntry(entry).detail}</span>
+      ),
+    )
   } else {
     if (origin?.behavior) parts.push(<span key="b" className="min-w-0 shrink truncate">In {humanizeBehaviorName(origin.behavior)}</span>)
     if (origin?.entityId || origin?.entityName) {
@@ -155,7 +179,11 @@ function WhereLine({ entry }: { entry: ConsoleEntry }) {
     }
     if (location) {
       if (parts.length) parts.push(<span key="s" aria-hidden className="shrink-0 text-fg-faint">·</span>)
-      parts.push(<span key="l" className="min-w-0 shrink-[2] truncate font-mono text-2xs">{location}</span>)
+      parts.push(
+        <CodeLink key="l" file={entry.location!.file} line={entry.location!.line} className="min-w-0 shrink-[2] truncate font-mono text-2xs">
+          {location}
+        </CodeLink>,
+      )
     }
   }
   if (!parts.length) return null
@@ -168,9 +196,10 @@ const ConsoleRow = memo(function ConsoleRow({ entry, expanded }: { entry: Consol
   const Icon = meta.icon
   const build = entry.source === 'build'
   const wording = describeEntry(entry, humanizeBehaviorName)
-  const hasWhere = build || !!entry.origin?.behavior || !!entry.origin?.entityId || !!entry.origin?.entityName || (bucket !== 'message' && !!entry.location)
+  const types = build && entry.check === 'types'
+  const hasWhere = build ? !!wording.detail : !!entry.origin?.behavior || !!entry.origin?.entityId || !!entry.origin?.entityName || (bucket !== 'message' && !!entry.location)
   const fixable = bucket === 'error'
-  const technical = build ? entry.text : entry.stack
+  const technical = build ? wording.technical : entry.stack
   const multiline = entry.text.includes('\n') || entry.text.length > 140
   const expandable = multiline || !!technical || bucket === 'warning'
   const setExpanded = useConsoleUi((s) => s.setExpanded)
@@ -231,9 +260,9 @@ const ConsoleRow = memo(function ConsoleRow({ entry, expanded }: { entry: Consol
         </div>
         <div className="flex shrink-0 items-center gap-1" onClick={(event) => event.stopPropagation()}>
           {bucket === 'message' && entry.location ? (
-            <span className="hidden max-w-48 truncate font-mono text-2xs text-fg-subtle @min-[560px]:inline" title={formatLocation(entry.location) ?? undefined}>
+            <CodeLink file={entry.location.file} line={entry.location.line} className="hidden max-w-48 truncate font-mono text-2xs text-fg-subtle @min-[560px]:inline">
               {formatLocation(entry.location)}
-            </span>
+            </CodeLink>
           ) : null}
           <IconButton
             label="Copy"
@@ -258,9 +287,14 @@ const ConsoleRow = memo(function ConsoleRow({ entry, expanded }: { entry: Consol
                 {build ? 'Technical details' : 'Where in the code (stack trace)'}
               </span>
               <pre className="max-h-56 overflow-auto rounded-md border border-line bg-raised px-2 py-1.5 font-mono text-2xs leading-4 whitespace-pre-wrap break-words text-fg-muted selectable">
-                {technical.trim()}
+                <LinkedText text={technical.trim()} />
               </pre>
             </div>
+          ) : null}
+          {types ? (
+            <p className="text-xs text-fg-subtle">
+              The game still runs. The type check found something that is usually a real mistake, such as a misspelled name or a wrong value.
+            </p>
           ) : null}
           {bucket === 'warning' ? (
             <div>
@@ -348,23 +382,35 @@ export function ConsolePanel({ tabs, active }: { tabs?: ReactNode; active: boole
   }, [forget])
 
   const filtered = visible.length === 0 && entries.length > 0
+  const view = useConsoleUi((s) => s.view)
+  const events = view === 'events'
 
   return (
     <Panel aria-label="Console" className="@container">
       <PanelHeader
         title="Console"
         tabs={tabs}
-        className="gap-3"
+        // Narrow (a laptop with the side panels open): tighter, counts and dividers go, so the search and Clear stay in view.
+        className="gap-2 @min-[600px]:gap-3"
         actions={
           <>
-            <LevelToggles />
-            <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line" />
-            <ConsoleSearch />
-            <IconButton label="Clear console" icon={Ban} disabled={entries.length === 0} onClick={clear} className="ml-1" />
+            <ViewSwitch />
+            <span aria-hidden className="mx-1 hidden h-4 w-px shrink-0 bg-line @min-[600px]:block" />
+            {events ? (
+              <EventsFilters />
+            ) : (
+              <>
+                <LevelToggles />
+                <span aria-hidden className="mx-1 hidden h-4 w-px shrink-0 bg-line @min-[600px]:block" />
+                <ConsoleSearch />
+                <IconButton label="Clear console" icon={Ban} disabled={entries.length === 0} onClick={clear} className="@min-[600px]:ml-1" />
+              </>
+            )}
           </>
         }
       />
-      <div className="relative min-h-0 flex-1">
+      {events ? <EventsList /> : null}
+      <div className={cn('relative min-h-0 flex-1', events && 'hidden')}>
         {/* The scroller stays mounted (even when empty) so its size and scroll position are tracked. */}
         <div
           ref={scrollRef}

@@ -126,6 +126,13 @@ describe('export game', () => {
     expect(js).toContain(demo === 'ring-runner' ? 'behaviors/Collectible.ts' : 'behaviors/Gem.ts')
     expect(s.codeBytes).toBe(Buffer.byteLength(js))
     if (demo === 'lantern-hollow') expect(served).toContain('project/assets/sprites/hero.png')
+    // Code loaded on first use sits in engine/; 3D navigation (Recast, about 1 MB) only for a game with a 3D scene.
+    const chunks = served.filter((f) => /^engine\/[^/]+\.js$/.test(f))
+    expect(chunks.length).toBeGreaterThan(0)
+    const navBytes = chunks.map((f) => readFileSync(join(game, ...f.split('/')), 'utf8')).filter((text) => /NavMeshQuery|generateSoloNavMesh|recast/i.test(text)).reduce((n, text) => n + text.length, 0)
+    if (demo === 'lantern-hollow') expect(navBytes).toBe(0)
+    else expect(navBytes).toBeGreaterThan(700_000)
+    expect(js).not.toContain('generateSoloNavMesh')
 
     // The .zip holds the same program, the web folder the same game.
     expect(s.zipPath).toBe(join(s.folder, `${project.name} (Windows).zip`))

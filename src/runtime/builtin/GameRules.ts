@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, captureProgress, checkpointOf, continueGame, continuesByItself, controlsHint, fillHint, findPlayer, fire, gameplayUI, gameReadsPause, goToLevel, healthOf, holdPlayer, iconFor, inEditor, inventoryOf, levelThreat, loopRules, menuPressed, newGame, onFocusLost, playerAbilities, playerCanDefeat, playerCanFall, quitToTitle, restartLevel, saveProgress, savesOf, setLoopRules, setSaving, setSceneFade, stillInScene, takeCarriedLives, takeContinued, takeRestarted, titleShown, type Entity, type HelpSpec, type HudLook, type LoopRules, type PlayerAbilities } from 'engine'
+import { defineBehavior, captureProgress, checkpointOf, continueGame, continuesByItself, controlsHint, fillHint, findPlayer, fire, gameplayUI, gameReadsPause, goToLevel, healthOf, holdPlayer, iconFor, inEditor, inventoryOf, levelThreat, loopRules, menuPressed, newGame, onFocusLost, playerAbilities, playerCanDefeat, playerCanFall, quitToTitle, restartLevel, saveProgress, savesOf, setLoopRules, setSaving, setSceneFade, SettingsMenu, stillInScene, takeCarriedLives, takeContinued, takeRestarted, titleShown, type Entity, type HelpSpec, type HudLook, type LoopRules, type PlayerAbilities } from 'engine'
 
 /**
  * The game's loop, as settings instead of code: what wins (reach the exit,
@@ -23,10 +23,12 @@ import { defineBehavior, captureProgress, checkpointOf, continueGame, continuesB
  * Lives count only where something can cost one (Automatic).
  *
  * The pause menu (the pause action: Esc, a controller's Start) freezes the
- * world, quiets it, and offers Resume, Restart level, How to play and Quit to
- * title. Saved progress (gameplay/progress.ts) keeps where the player is
- * between plays: the title card offers Continue and New game. Scene changes
- * fade out and in.
+ * world, quiets it, and offers Resume, Restart level, How to play, Settings
+ * and Quit to title. Saved progress (gameplay/progress.ts) keeps where the
+ * player is between plays: the title card offers Continue and New game.
+ * Settings (gameplay/settings-menu.ts: volumes, full screen, the player's own
+ * keys) are on the title card too, and are kept apart from saved progress.
+ * Scene changes fade out and in.
  *
  * This file comes with the engine. To change how it works, copy it into the
  * project's behaviors/ folder (the copy replaces the engine's everywhere).
@@ -34,7 +36,7 @@ import { defineBehavior, captureProgress, checkpointOf, continueGame, continuesB
 
 type Goal = 'exit' | 'collect' | 'survive' | 'defeat' | 'none'
 type Choice = { label: string; run: () => void }
-type CardKind = 'title' | 'win' | 'lose' | 'pause' | 'help' | 'confirm'
+type CardKind = 'title' | 'win' | 'lose' | 'pause' | 'help' | 'confirm' | 'settings'
 
 /** "1:05" from seconds. */
 function clock(seconds: number): string {
@@ -107,7 +109,10 @@ export default defineBehavior({
     falls: { type: 'boolean', default: true, label: 'Falls cost a life', description: 'Falling off the world or below the level costs a life (it always brings the player back).' },
     timeLimit: { type: 'number', default: 0, min: 0, max: 3600, step: 5, unit: 's', zero: 'None', label: 'Time limit', description: 'Game over when it runs out (0: no limit).', when: { goal: ['auto', 'exit', 'collect', 'defeat', 'none'] } },
     title: { type: 'boolean', default: false, label: 'Title screen', description: 'A title card before play starts (with Continue and New game when there is saved progress).', group: 'Screens' },
-    titleText: { type: 'string', default: '', label: 'Title', description: 'Empty: the project’s name.', group: 'Screens', when: { title: [true] } },
+    titleText: { type: 'string', default: '', label: 'Title', description: 'Empty: the project’s name (none with a title picture).', group: 'Screens', when: { title: [true] } },
+    subtitle: { type: 'string', default: '', label: 'Subtitle', description: 'A line under the title (empty: none).', group: 'Screens', when: { title: [true] } },
+    titleImage: { type: 'string', default: '', label: 'Title picture', description: 'An image in the project shown over the title, such as a logo ("assets/logo.png"). With a picture, the title text shows only when written above.', group: 'Screens', when: { title: [true] } },
+    titleImageSize: { type: 'number', default: 28, min: 5, max: 80, step: 1, unit: '%', label: 'Picture height', description: 'The title picture’s height, in % of the view’s height.', group: 'Screens', when: { title: [true] } },
     help: { type: 'boolean', default: true, label: 'How to play', description: 'The goal and the controls as play starts, in a panel that fades (on the title card when there is one, and in the pause menu). The controls come from the game’s controls and what the player’s character can do, in the keys or buttons of the device in use.', group: 'Screens' },
     helpFor: { type: 'number', default: 8, min: 2, max: 60, step: 1, unit: 's', label: 'Shown for', description: 'Seconds of play the panel stays before it fades.', group: 'Screens', when: { help: [true] } },
     helpText: { type: 'string', default: '', label: 'Controls text', description: 'Empty: built from the controls. Your own words instead; {jump} shows the key or button of an action ("{jump} jumps, {primary} swings").', group: 'Screens', when: { help: [true] } },
@@ -136,6 +141,8 @@ export default defineBehavior({
     resumeText: { type: 'string', default: 'Resume', label: 'Resume', group: 'Pause menu', when: { pauseMenu: ['auto', 'on'] } },
     restartText: { type: 'string', default: 'Restart level', label: 'Restart', description: 'Empty: not in the menu.', group: 'Pause menu', when: { pauseMenu: ['auto', 'on'] } },
     helpLabel: { type: 'string', default: 'How to play', label: 'How to play', description: 'Empty: not in the menu (it shows only with "How to play" on).', group: 'Pause menu', when: { pauseMenu: ['auto', 'on'] } },
+    settings: { type: 'boolean', default: true, label: 'Settings', description: 'A Settings screen in the pause menu and on the title card: volume (master, music, effects), full screen in exported games, and the player’s own keys and controller buttons. Kept between plays, apart from saved progress.', group: 'Pause menu' },
+    settingsText: { type: 'string', default: 'Settings', label: 'Settings label', group: 'Pause menu', when: { settings: [true] } },
     quitText: { type: 'string', default: 'Quit to title', label: 'Quit to title', description: 'Shown when there is a title screen; saves first. Empty: not in the menu.', group: 'Pause menu', when: { pauseMenu: ['auto', 'on'] } },
     save: {
       type: 'select',
@@ -162,6 +169,12 @@ export default defineBehavior({
     loseSound: { type: 'sound', default: 'builtin:defeat', label: 'Game-over sound', group: 'More' },
     fallSound: { type: 'sound', default: 'builtin:hurt', label: 'Fall sound', group: 'More' },
     menuSound: { type: 'sound', default: 'builtin:ui-click', label: 'Menu sound', description: 'Moving between choices on a screen (empty: silent).', group: 'More' },
+    startText: { type: 'string', default: 'Start', label: 'Start', description: 'The title card’s button when there is no saved game.', group: 'More: Screen buttons' },
+    nextText: { type: 'string', default: 'Next level', label: 'Next level', group: 'More: Screen buttons' },
+    againText: { type: 'string', default: 'Play again', label: 'Play again', group: 'More: Screen buttons' },
+    tryAgainText: { type: 'string', default: 'Try again', label: 'Try again', description: 'Game over’s button (“Start over” when there is a checkpoint to continue from).', group: 'More: Screen buttons' },
+    startOverText: { type: 'string', default: 'Start over', label: 'Start over', group: 'More: Screen buttons' },
+    backText: { type: 'string', default: 'Back', label: 'Back', description: 'Going back from a page of the menus (How to play, Settings, “Start a new game?”).', group: 'More: Screen buttons' },
   },
 
   setup({ entity, params, game }) {
@@ -179,8 +192,10 @@ export default defineBehavior({
     let selected = 0
     let screen: { kind: CardKind; title: string; text: string; accent: string } | null = null
     let started = false
-    // The pause menu is open (its page: the menu, how to play).
-    let menu: 'pause' | 'help' | null = null
+    // The pause menu is open (its page: the menu, how to play, settings).
+    let menu: 'pause' | 'help' | 'settings' | null = null
+    // The Settings screen while it shows (from the pause menu or the title card).
+    let settingsMenu: SettingsMenu | null = null
     // A scene change was asked for from a card (Continue, Restart...): further picks wait.
     let leaving = false
     // Collect: the counter's start and target.
@@ -227,7 +242,8 @@ export default defineBehavior({
     }
     /** Automatic: the HUD's look when the scene has one, else Pixel in 2D and Clean in 3D. */
     const look = (): HudLook => (params.look !== 'auto' ? (params.look as HudLook) : game.findByBehavior('Hud').length ? ui().look : game.sceneMode === '2d' ? 'pixel' : 'clean')
-    const keys = () => (game.input.device === 'gamepad' ? [game.input.hint('jump', 'gamepad') || 'A'] : ['Space', 'Enter'])
+    // A card takes the controller's bottom face button (named as the controller in use names it), whatever jump is now.
+    const keys = () => (game.input.device === 'gamepad' ? [game.input.hint('GamepadA') || 'A'] : ['Space', 'Enter'])
     const collected = () => inventoryOf(game).count(params.collect) - collectFrom
 
     /** An enemy the player can defeat: it has Health, and the player an attack, a stomp, shots or traps. */
@@ -319,14 +335,18 @@ export default defineBehavior({
       if (!screen) return undefined
       const pad = game.input.device === 'gamepad'
       if (screen.kind === 'pause') return { key: game.input.hint('pause') || (pad ? 'Start' : 'Esc'), label: params.resumeText || 'Resume' }
-      if (screen.kind === 'help' || screen.kind === 'confirm') return { key: pad ? 'B' : 'Esc', label: 'Back' }
+      if (screen.kind === 'help' || screen.kind === 'confirm') return { key: pad ? 'B' : 'Esc', label: params.backText || 'Back' }
       return undefined
     }
+    /** The title card's subtitle and picture (ScreenStyle sets where the cards sit and how they look). */
+    const titleExtras = (kind: CardKind) =>
+      kind === 'title' ? { subtitle: params.subtitle || undefined, image: params.titleImage ? game.url(params.titleImage) : undefined, imageHeight: params.titleImageSize } : {}
     const drawCard = () => {
       if (!screen) return
+      if (settingsMenu) return settingsMenu.draw()
       // The title card and the pause menu's "How to play" say how to play under the goal.
       const how = (screen.kind === 'title' && params.help) || screen.kind === 'help' ? howToPlay() : null
-      ui().showScreen({ kind: screen.kind, title: screen.title, text: screen.text, choices: choices.map((c) => c.label), selected, accent: screen.accent, backdrop: params.backdrop, keys: keys(), back: backHint(), controls: how?.controls, controlsText: how?.text })
+      ui().showScreen({ kind: screen.kind, title: screen.title, text: screen.text, choices: choices.map((c) => c.label), selected, accent: screen.accent, backdrop: params.backdrop, keys: keys(), back: backHint(), controls: how?.controls, controlsText: how?.text, ...titleExtras(screen.kind) })
     }
 
     /** The how-to-play panel as play starts (a title card already said it). */
@@ -354,6 +374,7 @@ export default defineBehavior({
       c.run()
     }
     const closeCard = () => {
+      settingsMenu = null
       screen = null
       choices = []
       ui().onScreenChoice(null)
@@ -411,17 +432,39 @@ export default defineBehavior({
     }
 
     /** The title card: Start, or Continue and New game when there is saved progress. */
-    const showTitle = () => {
+    const showTitle = (pickAt = 0) => {
       titleShown(game)
-      const name = params.titleText || (game as { projectName?: string }).projectName || 'Ready?'
+      // With a title picture (a logo) the title text shows only when written.
+      const name = params.titleText || (params.titleImage ? '' : (game as { projectName?: string }).projectName || 'Ready?')
       const saved = saving() && !!store.progress
       const list: Choice[] = saved
         ? [
             { label: params.continueText || 'Continue', run: () => continueSaved() },
             { label: params.newGameText || 'New game', run: askNewGame },
           ]
-        : [{ label: 'Start', run: begin }]
-      showCard('title', name, goalLine(), params.titleColor, list)
+        : [{ label: params.startText || 'Start', run: begin }]
+      if (params.settings) list.push({ label: params.settingsText || 'Settings', run: () => openSettings('title', list.length - 1) })
+      showCard('title', name, goalLine(), params.titleColor, list, pickAt)
+    }
+
+    /** The Settings screen; its Back comes back to the menu or the title card, on Settings. */
+    const openSettings = (from: 'pause' | 'title', at: number) => {
+      if (from === 'pause') menu = 'settings'
+      const title = params.settingsText || 'Settings'
+      showCard('settings', title, '', params.titleColor, [])
+      settingsMenu = new SettingsMenu(game, {
+        title,
+        accent: params.titleColor,
+        backdrop: params.backdrop,
+        sound: () => sound(params.menuSound),
+        backLabel: params.backText || 'Back',
+        close: () => {
+          settingsMenu = null
+          if (from === 'pause') showPauseMenu(at)
+          else showTitle(at)
+        },
+      })
+      settingsMenu.show()
     }
 
     /** New game over a save asks first; Back (the picked choice) keeps the save. */
@@ -435,7 +478,7 @@ export default defineBehavior({
             begin()
           },
         },
-        { label: 'Back', run: showTitle },
+        { label: params.backText || 'Back', run: showTitle },
       ], 1)
     }
 
@@ -464,8 +507,8 @@ export default defineBehavior({
       if (params.winSound) game.sound.play(params.winSound)
       fire(game, entity, 'won', { goal, time: played })
       const list: Choice[] = []
-      if (params.next) list.push({ label: 'Next level', run: () => leave(() => goToLevel(game, params.next)) })
-      list.push({ label: 'Play again', run: () => leave(() => restartLevel(game, { fresh: true })) })
+      if (params.next) list.push({ label: params.nextText || 'Next level', run: () => leave(() => goToLevel(game, params.next)) })
+      list.push({ label: params.againText || 'Play again', run: () => leave(() => restartLevel(game, { fresh: true })) })
       // A moment to see it (the exit's sparkle, the last coin) before the world stops.
       game.after(0.6, () => showCard('win', params.winText || 'Level complete!', summary(), params.winColor, list))
     }
@@ -482,8 +525,8 @@ export default defineBehavior({
       const text = why === 'time' ? 'Time’s up' : why === 'fell' && !counted() ? 'You fell' : counted() ? 'Out of lives' : ''
       const list: Choice[] = []
       const back = checkpointOf(game)
-      if (back) list.push({ label: 'Continue', run: () => carryOn(back) })
-      list.push({ label: back ? 'Start over' : 'Try again', run: () => leave(() => restartLevel(game, { fresh: true })) })
+      if (back) list.push({ label: params.continueText || 'Continue', run: () => carryOn(back) })
+      list.push({ label: back ? params.startOverText || 'Start over' : params.tryAgainText || 'Try again', run: () => leave(() => restartLevel(game, { fresh: true })) })
       if (params.fade) ui().fade(0.35, 0.8, params.backdrop)
       // The defeat plays out (the hero falls) before the card.
       game.after(why === 'defeated' ? 1.1 : 0.5, () => showCard('lose', params.loseText || 'Game over', text, params.loseColor, list))
@@ -522,6 +565,10 @@ export default defineBehavior({
         leave(() => restartLevel(game))
       } })
       if (params.help && params.helpLabel) list.push({ label: params.helpLabel, run: () => showHowToPlay() })
+      if (params.settings) {
+        const at = list.length
+        list.push({ label: params.settingsText || 'Settings', run: () => openSettings('pause', at) })
+      }
       if (params.title && params.quitText) list.push({ label: params.quitText, run: () => {
         closePause()
         leave(() => quitToTitle(game))
@@ -530,7 +577,7 @@ export default defineBehavior({
     }
     const showHowToPlay = () => {
       menu = 'help'
-      showCard('help', params.helpLabel || 'How to play', goalLine(), params.titleColor, [{ label: 'Back', run: () => showPauseMenu(choicesIndexOfHelp()) }])
+      showCard('help', params.helpLabel || 'How to play', goalLine(), params.titleColor, [{ label: params.backText || 'Back', run: () => showPauseMenu(choicesIndexOfHelp()) }])
     }
     /** Where "How to play" sits in the menu (Back lands on it). */
     const choicesIndexOfHelp = () => 1 + (params.restartText ? 1 : 0)
@@ -569,6 +616,9 @@ export default defineBehavior({
         helpDevice = game.input.device
         drawCard()
       }
+      // The Settings screen reads its own keys, with its own moment before they count (left and right
+      // change values; it waits for a key to rebind).
+      if (settingsMenu) return settingsMenu.frame(dt)
       if (screenFor < guard(screen.kind) || leaving) return
       const kind = screen.kind
       // The pause action (Esc, Start) closes the pause menu; on its pages, and on "New game?", it goes back.

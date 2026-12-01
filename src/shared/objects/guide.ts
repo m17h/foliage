@@ -91,7 +91,8 @@ what leaves the screen).
 Enemies, pickups or crates that keep coming need no code: the engine's
 \`Spawner\` behavior (on an empty object where they appear):
 \`"behaviors": { "Spawner": { "thing": "assets/objects/slime.object.json", "count": 0, "every": 3, "radius": 6, "ground": true, "alive": 5 } }\`
-(count 0: never stops; alive: at most that many at once; also delay, turn).
+(count 0: never stops; alive: at most that many at once; also delay, turn,
+sound, and \`mix\`: a list of more object paths, each spawn picks one at random).
 Do not name a project behavior "Spawner" (it would replace the engine's).
 Your own behaviors take a reusable object as a parameter of type "object"
 (the user picks it on the behavior's card):

@@ -11,6 +11,7 @@ import { loadEffectFresh } from './effect-handlers'
 import { effectsPreview } from './preview'
 import { addEffect, makeOwnEffect } from './actions'
 import { openEffectPicker } from './EffectPicker'
+import * as particles from './effect-files'
 
 export function installEffectsDevHooks(): void {
   if (!DEV_HOOKS || typeof window === 'undefined') return
@@ -29,5 +30,7 @@ export function installEffectsDevHooks(): void {
     add: addEffect,
     makeOwn: makeOwnEffect,
     openPicker: () => openEffectPicker(),
+    /** The Particles section's edits (effect-files.ts): changeEffect, ownCopy, copyForObjects, effectFile... */
+    particles,
   }
 }

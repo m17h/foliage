@@ -44,7 +44,17 @@ light; \`ambientIntensity\` adds flat light on top (moods keep it low).
 0-1 (fog pooling below \`height\` meters), \`start\` (meters kept clear),
 \`color\` \`auto\` (the sky's horizon, glowing toward the sun) or hex.
 
-**look** (post-processing): \`exposure\` (1), \`toneMapping\` ${code(TONE_MAPPINGS)},
+**indoor** (rooms, caves, dungeons, covered streets): \`{}\` turns it on, \`null\`
+off. Places with a roof or rock above keep out the sky's light (its fill and
+reflections; the sun is shadowed anyway) and point/spot lights spread a soft
+bounce around them, so lamps and torches light a room; open ground looks the
+same. \`sky\` 0-1 (daylight still reaching covered places, default 0.12),
+\`bounce\` 0-2 (default 1). Built from solid shadow-casting meshes seen from
+above, so it is the quick route for any interior; doorways and windows under
+a roof do not let daylight in by themselves (a soft light there does), and
+the fill light (\`ambientIntensity\`) still reaches everywhere as the floor.
+
+**look** (post-processing):\`exposure\` (1), \`toneMapping\` ${code(TONE_MAPPINGS)},
 \`grade\` ${code(GRADES)}, \`temperature\`, \`tint\`, \`contrast\`, \`saturation\`
 (-1..1, 0 = unchanged), \`bloom\` 0-1, \`ao\` 0-1 (contact shadows),
 \`vignette\` 0-1, \`antialias\`. \`quality\`: ${code(QUALITY_LEVELS)} (scales

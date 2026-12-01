@@ -123,3 +123,23 @@ describe('fix request', () => {
     expect(text).not.toContain('Stack trace')
   })
 })
+
+describe('type check entries', () => {
+  it('reads as a possible mistake at a clickable place, not as a broken build', () => {
+    const e = entry({ level: 'warn', source: 'build', check: 'types', text: "Property 'plya' does not exist on type 'SpriteView'.", location: { file: 'behaviors/hero.ts', line: 12, column: 5 } })
+    const wording = describeEntry(e)
+    expect(wording.title).toBe('Possible mistake in the code')
+    expect(wording.detail).toBe("Line 12 of behaviors/hero.ts: Property 'plya' does not exist on type 'SpriteView'.")
+    expect(wording.technical).toBe(e.text)
+    const request = fixRequest(e)
+    expect(request).toContain('the game still runs')
+    expect(request).not.toContain("doesn't build")
+    expect(request).toContain('File: behaviors/hero.ts:12:5')
+    expect(filterEntries([e], { levels: new Set<LevelBucket>(['warning']), query: 'possible mistake' })).toHaveLength(1)
+  })
+
+  it('the count line has no place', () => {
+    const wording = describeEntry(entry({ level: 'info', source: 'build', check: 'types', text: '4 more possible mistakes in the code not listed here.' }))
+    expect(wording).toEqual({ title: '4 more possible mistakes in the code not listed here.', detail: null, technical: null })
+  })
+})

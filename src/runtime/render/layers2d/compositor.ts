@@ -111,6 +111,7 @@ import { FxMaterial, GlowMaterials, MaskMaterials, needsFxMaterial, SpriteExtras
 import { flickerAt, hashString, hexToLinear, layerCameraPosition, repeatOffsets, snapPosition, wrapShift, type Rect } from './math'
 import { generatedNormalTexture, textureGlowColor } from './normals'
 import { isTiled, planLayers, type LayerFacts } from './plan'
+import type { TileLights } from '../../tilemap/view'
 
 /** What the compositor needs to know about the scene beyond its environment. */
 export interface Flat2DScene {
@@ -835,6 +836,8 @@ export class Flat2DRenderer {
     const groups: Object3D[][] = layers.map(() => [])
     const lights: { light: Light; layer: number }[] = []
     const glowSprites: { view: SpriteView; layer: number }[] = []
+    /** Tile maps with glowing tiles (torches, lava): their lights (tilemap/view.ts). */
+    const tileLightSets: { object: Object3D; lights: TileLights; layer: number }[] = []
     const layerOf = (object: Object3D): number => {
       for (let o: Object3D | null = object; o; o = o.parent) {
         const id = o.userData.layer2d
@@ -847,6 +850,8 @@ export class Flat2DRenderer {
         lights.push({ light: object as Light, layer: layerOf(object) })
         return
       }
+      const tileLights = object.userData.tileLights as TileLights | undefined
+      if (tileLights) tileLightSets.push({ object, lights: tileLights, layer: layerOf(object) })
       if (!isRenderable(object) || !object.layers.test(base.layers)) return
       const layer = layerOf(object)
       groups[layer]!.push(object)
@@ -914,7 +919,7 @@ export class Flat2DRenderer {
 
       // Lights of the frame (2D light) when a layer is lit.
       const anyLit = layers.some((l, i) => facts[i]!.drawn && l.light)
-      const frameLights = anyLit ? this.frameLights(lights, glowSprites, layers, cams) : []
+      const frameLights = anyLit ? this.frameLights(lights, glowSprites, layers, cams, tileLightSets) : []
       const ambient = anyLit ? this.ambient(lights, units2d) : new Vector3()
 
       // The picture: the canvas, or a target that behaves like it.
@@ -1150,6 +1155,7 @@ export class Flat2DRenderer {
     glowSprites: readonly { view: SpriteView; layer: number }[],
     layers: readonly Layer2D[],
     cams: readonly AnyCamera[],
+    tileLightSets: readonly { object: Object3D; lights: TileLights; layer: number }[] = [],
   ): FrameLight[] {
     // Light objects carry three's units this frame (scaled up when the file is in 2D units).
     const k = 1 / THREE_UNITS
@@ -1217,6 +1223,27 @@ export class Flat2DRenderer {
       _v.project(cams[layer]!)
       entry.screen.set(_v.x * 0.5 + 0.5, _v.y * 0.5 + 0.5)
       out.push(entry)
+    }
+    // Glowing tiles: those near the view (the cap below keeps the nearest).
+    for (const { object, lights: set, layer } of tileLightSets) {
+      if (!layers[layer]?.visible || !(set.strength > 0)) continue
+      const cam = cams[layer]!
+      for (const point of set.points) {
+        _v.set(point.x, point.y, 0).applyMatrix4(object.matrixWorld).project(cam)
+        if (_v.x < -2 || _v.x > 2 || _v.y < -2 || _v.y > 2) continue
+        const lin = hexToLinear(point.color)
+        const g = point.intensity * set.strength * flickerAt(this.time, point.flicker, (point.x * 7.1 + point.y * 3.7) % 100)
+        out.push({
+          kind: 0,
+          screen: new Vector2(_v.x * 0.5 + 0.5, _v.y * 0.5 + 0.5),
+          radius: new Vector2(point.range, point.range),
+          color: new Vector3(lin[0] * g, lin[1] * g, lin[2] * g),
+          softness: 0.6,
+          dir: new Vector2(0, -1),
+          cone: new Vector2(0.7, 0.9),
+          dir3: new Vector3(0, 0, 1),
+        })
+      }
     }
     return capLights(out, QUALITY_LIGHTS[this.qualityOverride ?? this.qualityName] ?? 32)
   }

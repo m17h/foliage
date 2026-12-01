@@ -15,9 +15,9 @@ import { MOODS, findMood, sceneTimeOfDay, setTimeOfDay } from '@shared/look/mood
 import { patchEnvironment, type EnvironmentPatch } from '@shared/look/patch'
 import { computeSkyTable, horizonColor, linearToHex, skyRadiance } from '@shared/look/atmosphere'
 import { formatTimeOfDay, sunDirectionForTime } from '@shared/look/sun'
-import { GRADES, QUALITY_LEVELS, SKY_KINDS, defaultFog, defaultLook, defaultSky, type GradeName, type Quality, type SkyKind } from '@shared/look/schema'
+import { GRADES, QUALITY_LEVELS, SKY_KINDS, defaultFog, defaultIndoor, defaultLook, defaultSky, type GradeName, type Quality, type SkyKind } from '@shared/look/schema'
 import type { Environment, SceneDoc } from '@shared/scene'
-import { ColorField, Field, More, Section, SegmentedControl, Select, Slider, Tooltip } from '@/components/ui'
+import { ColorField, Field, More, Section, SegmentedControl, Select, Slider, Switch, Tooltip } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useSceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
@@ -246,6 +246,28 @@ function TimeOfDay({ hours }: { hours: number }) {
   )
 }
 
+/** Indoor light (environment.indoor): roofs keep out the sky's light, lamps bounce around rooms. */
+function IndoorRows({ environment }: { environment: Environment }) {
+  const indoor = environment.indoor
+  return (
+    <>
+      <Field label="Indoors" hint="Rooms, caves and anything under a roof keep out the sky's light, and lamps and torches fill them with soft bounced light. Open ground looks the same.">
+        <Switch
+          checked={!!indoor}
+          label="Indoor light"
+          onCheckedChange={(on) => commitScene(on ? 'Turn on indoor light' : 'Turn off indoor light', (doc) => patchEnvironment(doc, { indoor: on ? {} : null }))}
+        />
+      </Field>
+      {indoor ? (
+        <>
+          <LookSlider label="Daylight" hint="How much of the sky's light still reaches covered places (0 dark, 1 as outside)" value={indoor.sky} undo="Change daylight inside" patch={(v) => ({ indoor: { sky: v } })} />
+          <LookSlider label="Lamp fill" hint="Light from lamps and torches spreading softly around rooms (1 natural)" value={indoor.bounce ?? defaultIndoor().bounce} max={2} undo="Change lamp bounce" patch={(v) => ({ indoor: { bounce: v } })} />
+        </>
+      ) : null}
+    </>
+  )
+}
+
 function Customize({ environment, hours }: { environment: Environment; hours: number }) {
   const sky = environment.sky ?? defaultSky()
   const fog = environment.fog ?? { ...defaultFog(), amount: 0 }
@@ -292,6 +314,7 @@ function Customize({ environment, hours }: { environment: Environment; hours: nu
     return (
       <>
         {lightRows}
+        <IndoorRows environment={environment} />
         <SectionNote>Pick a mood above to give this world a sky, sunlight and fog.</SectionNote>
       </>
     )
@@ -343,6 +366,10 @@ function Customize({ environment, hours }: { environment: Environment; hours: nu
         {sky.kind === 'image' ? <LookSlider label="Rotation" value={sky.rotation} min={-180} max={180} step={1} precision={0} unit="°" undo="Turn the sky image" patch={(v) => ({ sky: { rotation: v } })} /> : null}
         <LookSlider label="Sky light" hint="How much the sky lights objects (reflections and soft light from all around)" value={sky.lighting} max={3} undo="Change sky light" patch={(v) => ({ sky: { lighting: v } })} />
         {lightRows}
+      </Group>
+
+      <Group title="Indoors">
+        <IndoorRows environment={environment} />
       </Group>
 
       <Group title="Fog">

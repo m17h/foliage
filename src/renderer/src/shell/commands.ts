@@ -42,7 +42,8 @@ import { copySelection, hasTextSelection, pasteObjects } from '@/world/clipboard
 import { openToolOptions } from './tool-options'
 import { openFrameTime } from '@/perf/FrameTime'
 import { savedProgressStore } from '@/play/saved-progress'
-import { clearSavedProgress } from '@/play/controller'
+import { clearSavedProgress, setGameNavmesh } from '@/play/controller'
+import { useWalkableView } from '@/play/walkable-view'
 import { splatsEnabled } from '@/lib/app-settings'
 
 export const FOCUS_AGENT_EVENT = 'foliage:focus-agent-input'
@@ -634,6 +635,15 @@ export const COMMANDS = {
     editor: true,
     enabled: () => play().status === 'playing',
     run: openFrameTime,
+  },
+  'play.walkable': {
+    label: 'Show walkable area',
+    category: 'Play',
+    editor: true,
+    // 3D: where enemies and companions can walk, drawn over the game (runtime/nav).
+    run: () => {
+      setGameNavmesh(!useWalkableView.getState().shown, 'user')
+    },
   },
   'play.clearSave': {
     label: 'Clear saved progress',

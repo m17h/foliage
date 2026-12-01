@@ -36,7 +36,8 @@ export function SelectTrigger({ size = 'sm', className, children, ...rest }: Sel
       )}
       {...rest}
     >
-      <span className="flex min-w-0 flex-1 items-center truncate">{children}</span>
+      {/* The value is a flex item: it gets the ellipsis itself (on the flex box it would be cut off without one). */}
+      <span className="flex min-w-0 flex-1 items-center truncate *:min-w-0 *:truncate">{children}</span>
       <SelectPrimitive.Icon asChild>
         <ChevronDown
           size={14}

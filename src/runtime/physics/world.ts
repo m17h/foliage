@@ -23,7 +23,8 @@ import RAPIER from '@dimforge/rapier3d-compat'
 import { Matrix4, Object3D, Quaternion, Vector3, type BufferGeometry } from 'three'
 import type { BodyComponent, BodyKind, ColliderComponent, MeshShape } from '@shared/scene'
 import { BodyComponentSchema } from '@shared/scene'
-import type { Body, Character, CharacterMoveOptions, CharacterOptions, Collider, Entity, Physics, QueryOptions, RaycastHit } from '../api'
+import type { Body, Character, CharacterMoveOptions, CharacterOptions, Collider, Entity, JointApi, JointOptions, Physics, QueryOptions, RaycastHit } from '../api'
+import type { JointSystem } from './joints'
 import { planCollider, roundedBoxOf, type ColliderPlan, type ModelShape, type SpriteBox } from './colliders'
 import { beginChains, matrixVersion, updateChain } from '../render/scan'
 
@@ -68,6 +69,12 @@ const OFF_HEAD_SPEED = 3
 const _pos = new Vector3()
 const _quat = new Quaternion()
 const _scale = new Vector3()
+/** Seconds a 3D character keeps going with what it stood on after leaving it (riding). */
+const RIDE_GRACE = 0.15
+const _ridePos = new Vector3()
+const _rideQuat = new Quaternion()
+const _rideTurn = new Quaternion()
+const _rideArm = new Vector3()
 const _m = new Matrix4()
 const _parentQuat = new Quaternion()
 const _v = new Vector3()
@@ -306,6 +313,10 @@ export class CharacterImpl implements Character {
   private lastOrigin: { x: number; y: number; z: number } | null = null
   /** Seconds since it last stood on ground (3D). */
   private sinceGround = 0
+  /** 3D: the moving (non-static) body it stood on after its last move, and where that body was then. */
+  private ride: { body: BodyImpl; pos: Vector3; quat: Quaternion } | null = null
+  /** The collider `supportUnder` found holding it up (3D). */
+  private support: RAPIER.Collider | null = null
   /** Whether autostep is on in the controller now (null: not set yet). */
   private stepping: boolean | null = null
 
@@ -348,8 +359,22 @@ export class CharacterImpl implements Character {
     const body = this.body
     const collider = body.collider
     if (!collider || body.entity.destroyed || !body.entity.active || !(dt > 0)) return
-    this.physics.syncCharacterStart(body)
     const planar = this.physics.planar
+    // 3D: carried by what it stands on (a moving platform, a lift, a turning disc): moved along with it
+    // directly, before its own move (through the controller, the platform's motion counts as a collision:
+    // the carry came out doubled or stopped). Its body goes along too, so it is not pushed out of what it
+    // stands on as if game code had put it there (it bounced).
+    const carry = planar ? null : this.rideCarry()
+    if (carry) {
+      this.physics.syncCharacterStart(body)
+      this.physics.moveCharacterBy(body, carry)
+      const t = body.raw.translation()
+      body.raw.setTranslation({ x: t.x + carry.x, y: t.y + carry.y, z: t.z + carry.z }, true)
+      this.physics.world.propagateModifiedBodyPositionsToColliders()
+      if (this.lastOrigin) this.lastOrigin = { x: this.lastOrigin.x + carry.x, y: this.lastOrigin.y + carry.y, z: this.lastOrigin.z + carry.z }
+      if (this.lastCenter) this.lastCenter = { x: this.lastCenter.x + carry.x, y: this.lastCenter.y + carry.y, z: this.lastCenter.z + carry.z }
+    }
+    this.physics.syncCharacterStart(body)
     if (!planar) this.blockTurnSwing(collider.raw)
     this.desired.copy(velocity).multiplyScalar(dt)
     if (this.offHead.lengthSq() > 0) this.desired.addScaledVector(this.offHead, dt)
@@ -405,6 +430,8 @@ export class CharacterImpl implements Character {
       }
     }
     this.sinceGround = this.grounded ? 0 : this.sinceGround + dt
+    if (!planar) this.rememberRide()
+    // Its own speed (animations and footsteps read it): what the ride carried is not walking.
     this.velocity.set(moved.x / dt, moved.y / dt, moved.z / dt)
     this.physics.moveCharacterBy(body, moved)
     const c = collider.raw.translation()
@@ -444,6 +471,45 @@ export class CharacterImpl implements Character {
     this.physics.world.propagateModifiedBodyPositionsToColliders()
     this.physics.moveCharacterBy(this.body, { x: free.x - swing.x, y: free.y - swing.y, z: free.z - swing.z })
     this.body.syncedWorldPosition.set(end.x, end.y, end.z)
+  }
+
+  /**
+   * 3D riding: how far what it stood on after its last move has carried it since (sideways; a body
+   * that turned also swings it round), or null. Rising and sinking are left to the move itself: the
+   * ground pushing up and snapping down already follow a lift.
+   */
+  private rideCarry(): Vector3 | null {
+    const ride = this.ride
+    if (!ride || ride.body.entity.destroyed || !ride.body.entity.active) return null
+    const object = ride.body.entity.object3D
+    object.updateWorldMatrix(true, false)
+    object.matrixWorld.decompose(_ridePos, _rideQuat, _scale)
+    const own = this.body.entity.object3D
+    own.updateWorldMatrix(true, false)
+    _rideArm.setFromMatrixPosition(own.matrixWorld).sub(ride.pos)
+    // Where its spot on the body went: moved with the body, and turned with it.
+    _rideTurn.copy(ride.quat).invert().premultiply(_rideQuat)
+    const carry = _rideArm.clone().applyQuaternion(_rideTurn).add(_ridePos).sub(ride.pos).sub(_rideArm)
+    carry.y = 0
+    // A teleported platform (a jump of more than 2 m in a step) drops whoever stood on it.
+    if (carry.lengthSq() < 1e-12 || carry.lengthSq() > 4) return null
+    return carry
+  }
+
+  /** 3D riding: after a move, what it stands on (if that can move) and where it is now. */
+  private rememberRide(): void {
+    const body = this.grounded && this.support ? this.physics.bodyOfCollider(this.support) : null
+    const rides = !!body && body !== this.body && !body.character && body.kind !== 'static'
+    // Just off it (a bump, a step of the snap, the start of a jump): still going with it for a moment.
+    const keep = !this.grounded && !!this.ride && this.sinceGround <= RIDE_GRACE
+    if (!rides && !keep) {
+      this.ride = null
+      return
+    }
+    const object = (rides ? body! : this.ride!.body).entity.object3D
+    object.updateWorldMatrix(true, false)
+    object.matrixWorld.decompose(_ridePos, _rideQuat, _scale)
+    this.ride = { body: rides ? body! : this.ride!.body, pos: _ridePos.clone(), quat: _rideQuat.clone() }
   }
 
   /**
@@ -588,8 +654,13 @@ export class CharacterImpl implements Character {
     const cast = (keep?: (c: RAPIER.Collider) => boolean) => world.castShape(at, own.rotation(), down, own.shape, 0, reach, false, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, own, this.body.raw, keep)
     const flat = (hit: ReturnType<typeof cast>) => !!hit?.collider && hit.normal1.y >= this.flattest
     const first = cast()
+    this.support = null
     if (!first?.collider) return null
-    if (!isCharacter(first.collider)) return flat(first) ? 'ground' : null
+    if (!isCharacter(first.collider)) {
+      if (!flat(first)) return null
+      this.support = first.collider
+      return 'ground'
+    }
     if (this.standOnCharacters && flat(first)) return 'ground'
     // On a character (its head or its shoulder): ground only if real ground holds it up as well.
     return flat(cast((c) => !isCharacter(c))) ? 'ground' : first.collider
@@ -619,6 +690,8 @@ export class PhysicsWorld implements Physics {
   private readonly teleports = new Set<BodyImpl>()
   /** 2D scenes: bodies stay on the z = 0 plane (see the file comment). Set before bodies are created. */
   planar = false
+  /** The running scene's joints (physics/joints.ts); set by the scene. */
+  joints: JointSystem | null = null
 
   constructor(private readonly callbacks: PhysicsCallbacks) {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
@@ -791,6 +864,7 @@ export class PhysicsWorld implements Physics {
     }
     if (body.collider) this.byCollider.delete(body.collider.raw.handle)
     this.teleports.delete(body)
+    this.onPlane.delete(body)
     this.world.removeRigidBody(body.raw)
   }
 
@@ -1034,6 +1108,56 @@ export class PhysicsWorld implements Physics {
   }
 
   /**
+   * Planar mode: jointed dynamic bodies (physics/joints.ts): how many joints hold each, and the
+   * rotation it had apart from turning around Z (a sprite flipped by Y keeps its flip). Rapier's joints
+   * go wrong on bodies with locked axes (a hinge stalls part way, a hinged bridge thrashes), so these
+   * move freely and are put back on the plane after each step instead.
+   */
+  private readonly onPlane = new Map<BodyImpl, { count: number; base: Quaternion }>()
+
+  /** A joint starts (+1) or stops (-1) holding a body; planar mode only. */
+  holdOnPlane(body: BodyImpl, change: 1 | -1): void {
+    if (!this.planar) return
+    const held = this.onPlane.get(body)
+    const count = (held?.count ?? 0) + change
+    if (count > 0) {
+      if (held) held.count = count
+      else {
+        const r = body.raw.rotation()
+        this.onPlane.set(body, { count, base: new Quaternion(r.x, r.y, r.z, r.w) })
+        body.raw.setEnabledTranslations(true, true, true, true)
+        body.raw.setEnabledRotations(true, true, true, true)
+      }
+    } else if (held && this.onPlane.delete(body) && this.bodies.has(body)) {
+      const t = body.raw.translation()
+      body.raw.setTranslation({ x: t.x, y: t.y, z: 0 }, false)
+      body.raw.setEnabledTranslations(true, true, false, true)
+      this.applyRotationLock(body)
+    }
+  }
+
+  private backOntoPlane(): void {
+    for (const [body, { base }] of this.onPlane) {
+      const raw = body.raw
+      if (!raw.isValid() || raw.isSleeping()) continue
+      const t = raw.translation()
+      if (t.z !== 0) raw.setTranslation({ x: t.x, y: t.y, z: 0 }, false)
+      const v = raw.linvel()
+      if (v.z !== 0) raw.setLinvel({ x: v.x, y: v.y, z: 0 }, false)
+      const w = raw.angvel()
+      const locked = body.lockRotation
+      if (w.x !== 0 || w.y !== 0 || (locked && w.z !== 0)) raw.setAngvel({ x: 0, y: 0, z: locked ? 0 : w.z }, false)
+      // Its turn around Z since it was held (the twist of current * base⁻¹), on top of its base rotation.
+      const r = raw.rotation()
+      const rel = _quat.set(r.x, r.y, r.z, r.w).multiply(_parentQuat.copy(base).invert())
+      const len = Math.hypot(rel.z, rel.w)
+      const twist = locked || len < 1e-9 ? _parentQuat.set(0, 0, 0, 1) : _parentQuat.set(0, 0, rel.z / len, rel.w / len)
+      const next = twist.multiply(base)
+      if (Math.abs(next.x - r.x) + Math.abs(next.y - r.y) + Math.abs(next.z - r.z) + Math.abs(next.w - r.w) > 1e-7) raw.setRotation(next, false)
+    }
+  }
+
+  /**
    * One fixed step: sync game-code changes in, simulate, sync results out.
    * Returns the collision events of this step (valid until the next step).
    */
@@ -1041,6 +1165,7 @@ export class PhysicsWorld implements Physics {
     this.beforeStep(root)
     this.world.timestep = dt
     stepWorld(this.world, this.events)
+    if (this.onPlane.size) this.backOntoPlane()
     this.afterStep()
     const out = this.stepEvents
     out.length = 0
@@ -1069,6 +1194,13 @@ export class PhysicsWorld implements Physics {
   }
 
   // --- characters --------------------------------------------------------------------
+
+  connect(entity: Entity, joint: JointOptions & { kind: string }): JointApi {
+    if (!this.joints) throw new Error('physics.connect: no scene is running.')
+    if (!entity || typeof entity !== 'object' || !('object3D' in entity)) throw new TypeError('physics.connect(entity, { kind, to }) needs an entity first.')
+    if (!joint || typeof joint !== 'object') throw new TypeError('physics.connect(entity, joint) needs joint settings like { kind: "hinge", to: other }.')
+    return this.joints.connect(entity, joint)
+  }
 
   addCharacter(entity: Entity, options: CharacterOptions = {}): Character {
     const body = entity.body as BodyImpl | null

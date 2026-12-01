@@ -16,7 +16,7 @@
  *   foliage.shell.layout.v1   { sizes: { hierarchy, inspector, agent, bottom }, agentResized?: boolean }
  *   foliage.shell.panels.v1   { hierarchy, inspector, bottom, agent } (booleans; while the world is
  *                             in focus, the layout to come back to, so a restart never starts empty)
- *   foliage.shell.bottomTab.v1  "assets" | "console"
+ *   foliage.shell.bottomTab.v1  "assets" | "console" ("code" is saved but restored as "assets")
  *   foliage.shell.layoutDefaults  "2" once a layout saved with the old defaults has moved to the new ones
  * (Keys saved under the product's old name are copied over by lib/storage-migration.ts.)
  */
@@ -254,7 +254,8 @@ export function startLayoutPersistence(): void {
   }
 
   const rawTab = readJson(BOTTOM_TAB_KEY)
-  if ((BOTTOM_TABS as readonly unknown[]).includes(rawTab)) editorStore.getState().setBottomTab(rawTab as BottomTab)
+  // The code view starts closed (no file open), so a saved "code" tab comes back as Assets.
+  if ((BOTTOM_TABS as readonly unknown[]).includes(rawTab) && rawTab !== 'code' && rawTab !== 'sequence') editorStore.getState().setBottomTab(rawTab as BottomTab)
 
   // While the world is in focus, the layout saved is the one to come back to.
   const panelsToSave = () => layoutStore.getState().focusRestore ?? editorStore.getState().panels

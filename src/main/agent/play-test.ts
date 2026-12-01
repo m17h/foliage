@@ -18,7 +18,7 @@ export interface PlayTestOptions {
   /** Entity ids or names to follow after each step (default: the player, else entities with behaviors, at most 6). */
   watch?: string[]
   /** A picture at the end; "colliders": with the physics outlines drawn over it. */
-  capture?: boolean | 'colliders'
+  capture?: boolean | 'colliders' | 'navmesh'
   stop?: boolean
   consoleLimit?: number
   /** Screenshot size limit in px. */
@@ -66,12 +66,28 @@ export function placementText(lines: readonly string[]): string {
   return [`placement (checked at the scene file's positions):`, ...lines.map((l) => `  ${l}`), `  ${PLACEMENT_HINT}`].join('\n')
 }
 
-/** play_game start without a test: the report, with the placement lint as its own block so it is not lost in the JSON. */
+/** The event trace's lines (what happened between objects, failures first), at most `limit` after the header. */
+export function eventsText(lines: readonly string[] | undefined, limit = 14): string | null {
+  if (!lines?.length) return null
+  const [head, ...rest] = lines
+  const shown = rest.slice(0, limit)
+  return [head, ...shown.map((l) => `  ${l}`), ...(rest.length > shown.length ? [`  … ${rest.length - shown.length} more`] : [])].join('\n')
+}
+
+/** The static link check's lines (links that can't work as written). */
+export function linksText(lines: readonly string[]): string {
+  return ["links that can't work as written (fix the link or the object it names):", ...lines.map((l) => `  ${l}`)].join('\n')
+}
+
+/** play_game start without a test: the report, with the placement lint, link check and event trace as their own blocks so they are not lost in the JSON. */
 export async function playStarted(invoke: EngineInvoker, params: { scene?: string; restart?: boolean; waitMs?: number }): Promise<{ content: Content[]; isError?: boolean }> {
   try {
-    const { placement, ...report } = (await invoke('game.play', params)) as GamePlayReport
+    const { placement, links, events, ...report } = (await invoke('game.play', params)) as GamePlayReport
     const content: Content[] = [{ type: 'text', text: JSON.stringify(report) }]
     if (placement?.length) content.push({ type: 'text', text: placementText(placement) })
+    if (links?.length) content.push({ type: 'text', text: linksText(links) })
+    const happened = eventsText(events)
+    if (happened) content.push({ type: 'text', text: happened })
     return { content }
   } catch (error) {
     return { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] }
@@ -118,6 +134,9 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
       seen(played)
       out.push(`play: ${played.ok ? 'running' : `FAILED: ${played.error ?? 'did not start'}`}`, stateText(played, options.watch))
       if (played.placement?.length) out.push(placementText(played.placement))
+      if (played.links?.length) out.push(linksText(played.links))
+      const happened = eventsText(played.events)
+      if (happened) out.push(happened)
       if (!played.ok) { started = false; failures.push(`the game did not start: ${played.error ?? 'no reason given'}`); out.push(consoleText(played)); return finish() }
       if (!options.steps?.length && played.console.length) out.push(consoleText(played))
     }
@@ -128,10 +147,12 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
       const what = [step.actions ? Object.entries(step.actions).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ') : '', step.keys?.join('+') ?? '', step.look ? `look ${step.look.dx},${step.look.dy}` : ''].filter(Boolean).join(' ') || 'wait'
       out.push(`after step ${i + 1} (${what}, ${step.ms} ms): ${stateText(last, options.watch).split('\n').slice(1).join('; ') || 'no watched objects'}`)
       if (last.console.length) out.push(consoleText(last))
+      const happened = eventsText(last.events, 8)
+      if (happened) out.push(happened)
     }
     if (last) out.push(`end: ${stateText(last, options.watch).split('\n')[0]}`)
     if (options.capture) {
-      const shot = (await invoke('game.capture', { ...(options.maxSize ? { maxSize: options.maxSize } : {}), ...(options.capture === 'colliders' ? { colliders: true } : {}) })) as EngineCapture & { note?: string }
+      const shot = (await invoke('game.capture', { ...(options.maxSize ? { maxSize: options.maxSize } : {}), ...(options.capture === 'colliders' ? { colliders: true } : {}), ...(options.capture === 'navmesh' ? { navmesh: true } : {}) })) as EngineCapture & { note?: string }
       content.push({ type: 'image', data: shot.base64, mimeType: shot.mimeType })
     }
   } catch (error) {

@@ -34,7 +34,9 @@ import { takeClaudeNotes } from '@/store/pixel-scope'
 import { projectStore } from '@/store/project'
 import { getViewportHandle } from '@/viewport/handle'
 import { gameCanvasCapture, gameState, gameViewRect, listBehaviors, playGame, sendGameInput, stopGame } from '@/play/agent'
-import { setGameOutlines } from '@/play/controller'
+import { setGameNavmesh, setGameOutlines } from '@/play/controller'
+import { findBehavior, playStore } from '@/store/play'
+import { behaviorListProblem } from '@shared/param-list'
 import { boardHandlers, boardSchemas } from './board-handlers'
 import { pixelHandlers, pixelSchemas } from './pixel-handlers'
 import { pixelCraftHandlers, pixelCraftSchemas } from './pixel-craft-handlers'
@@ -119,11 +121,18 @@ function validated(entity: Entity): Entity {
   return parsed.data
 }
 
+/** List parameters the AI sends must fit their declared item shape (a wrong row would silently read as the default). */
+function checkBehaviorLists(components: Record<string, unknown> | undefined): void {
+  const problem = behaviorListProblem(components?.behaviors, (name) => findBehavior(playStore.getState().behaviors, name))
+  if (problem) throw new Error(`${problem} A list is replaced whole: send every item.`)
+}
+
 /** The entity a create call makes (validated), without committing it. */
 function buildEntity(doc: SceneDoc, params: EngineRpcMethods['scene.createEntity']['params']): Entity {
   if (!ENTITY_PRESETS.includes(params.preset)) {
     throw new Error(`Unknown preset "${params.preset}". Use one of: ${ENTITY_PRESETS.join(', ')}.`)
   }
+  checkBehaviorLists(params.components as Record<string, unknown> | undefined)
   const parent = params.parent ?? null
   if (parent !== null) requireEntity(doc, parent)
 
@@ -160,6 +169,7 @@ function applyUpdate(doc: SceneDoc, { id, patch, parent, replace }: EngineRpcMet
   const { layer, ...rest } = patch ?? {}
   if (layer) requireLayer(doc, layer)
   // Components merge so a small change keeps what it does not mention (the user's tuned values); replace: whole components.
+  checkBehaviorLists(rest.components as Record<string, unknown> | undefined)
   if (rest.components && !replace) rest.components = mergeComponentPatch(current.components, rest.components)
   let next = updateEntity(doc, id, rest)
   // 2D layer: an id moves it there; null makes it inherit its parent's (or the default) layer.
@@ -309,6 +319,7 @@ const handlers: Handlers = {
   'game.viewRect': () => gameViewRect(),
   'game.canvasCapture': (params) => gameCanvasCapture(params),
   'game.outlines': (params) => ({ ok: setGameOutlines(params.on, params.tiles !== false) }),
+  'game.navmesh': (params) => ({ ok: setGameNavmesh(params.on, 'capture') }),
   ...boardHandlers,
   ...pixelHandlers,
   ...pixelCraftHandlers,
@@ -446,6 +457,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       'game.viewRect': z.strictObject({}),
       'game.canvasCapture': z.strictObject({ maxSize: z.number().int().min(16).max(4096).optional() }),
       'game.outlines': z.strictObject({ on: z.boolean(), tiles: z.boolean().optional() }),
+      'game.navmesh': z.strictObject({ on: z.boolean() }),
       ...boardSchemas,
       ...pixelSchemas,
       ...pixelCraftSchemas,

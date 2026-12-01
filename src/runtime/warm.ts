@@ -75,6 +75,18 @@ export function sceneWarmList(doc: Pick<SceneDoc, 'entities'>, behaviorInfo: (na
       const values = resolveParams(info, stored)
       for (const [key, spec] of Object.entries(info.params)) {
         const value = values[key]
+        // Lists: each sound item, or each sound / effect-naming text field of each row.
+        if (spec.type === 'list' && Array.isArray(value)) {
+          for (const entry of value) {
+            const cells = spec.fields ? Object.entries(spec.fields).map(([f, s]) => [s.type, (entry as Record<string, unknown>)[f]] as const) : [[spec.item?.type, entry] as const]
+            for (const [type, cell] of cells) {
+              if (typeof cell !== 'string' || !cell) continue
+              if (type === 'sound') add(sounds, cell)
+              else if (type === 'string' && namesEffect(cell)) add(effects, cell)
+            }
+          }
+          continue
+        }
         if (typeof value !== 'string' || !value) continue
         if (spec.type === 'sound') add(sounds, value)
         else if (spec.type === 'string' && namesEffect(value)) add(effects, value)

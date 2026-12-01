@@ -25,6 +25,7 @@ export default defineBehavior({
   params: {
     mode: { type: 'select', default: 'patrol', options: [{ value: 'patrol', label: 'Patrol' }, { value: 'chase', label: 'Patrol and chase' }], label: 'Does', description: 'Walks back and forth, or also chases the player it sees.' },
     walkSpeed: { type: 'number', default: 1.6, min: 0.1, max: 20, step: 0.1, unit: 'm/s', label: 'Walk speed' },
+    route: { type: 'entity', pick: 'path', label: 'Patrols along', description: 'A Path object it walks along: back and forth along an open path, round and round a loop (turning at walls and ledges). Empty: back and forth from where it starts.' },
     chaseSpeed: { type: 'number', default: 3.5, min: 0.1, max: 30, step: 0.1, unit: 'm/s', label: 'Chase speed', group: 'More' },
     distance: { type: 'number', default: 0, min: 0, max: 200, step: 0.5, unit: 'm', label: 'Patrol distance', description: 'Turns after walking this far from where it started (0: only at walls and ledges).', group: 'More' },
     axis: { type: 'select', default: 'x', options: [{ value: 'x', label: 'Left and right' }, { value: 'y', label: 'Up and down' }], label: 'Patrols', description: 'Seen from above: which way it walks.', group: 'More' },
@@ -62,6 +63,10 @@ export default defineBehavior({
     let chasing = false
     let defeated = false
     let turnRest = 0
+    /** Along its route (a Path): +1 forward, -1 back. */
+    let routeWay = 1
+    let routeOf: Entity | null = null
+    const routeSpot = new THREE.Vector3()
     let stride = 0
     let touchRest = 0
     const fromAbove = () => game.physics.gravity.lengthSq() < 1e-6
@@ -149,6 +154,33 @@ export default defineBehavior({
             // Chasing stops at a ledge rather than falling off.
             velocity.x = params.turnAtLedges && character.grounded && ledgeAhead() ? 0 : heading * speed
           }
+        } else if (params.route?.path && !params.route.destroyed && params.route.path.length > 0.05) {
+          // Along its route: towards a point a little ahead on the path, turning at the ends of an open one.
+          const path = params.route.path
+          entity.getWorldPosition(here)
+          if (routeOf !== params.route) {
+            routeOf = params.route
+            routeWay = 1
+          }
+          const at = path.closest(here).distance
+          if (!path.closed && turnRest <= 0 && ((routeWay > 0 && at >= path.length - 0.2) || (routeWay < 0 && at <= 0.2))) {
+            routeWay = -routeWay
+            turnRest = 0.25
+          }
+          path.pointAt(at + routeWay * 0.6, routeSpot)
+          const dx = routeSpot.x - here.x
+          const dy = above ? routeSpot.y - here.y : 0
+          const d = Math.hypot(dx, dy)
+          const sx = d > 1e-3 ? dx / d : heading
+          const sy = d > 1e-3 ? dy / d : 0
+          const stuck = blocked(Math.abs(sx) >= Math.abs(sy) ? Math.sign(sx) || heading : 0, Math.abs(sy) > Math.abs(sx) ? Math.sign(sy) : 0, 0.1)
+          if (turnRest <= 0 && (stuck || (!above && params.turnAtLedges && character.grounded && Math.sign(sx) === heading && ledgeAhead()))) {
+            routeWay = -routeWay
+            turnRest = 0.25
+          }
+          if (Math.abs(dx) > 0.05) heading = dx < 0 ? -1 : 1
+          if (above) velocity.set(sx * speed, sy * speed, 0)
+          else velocity.x = Math.abs(dx) > 0.05 ? Math.sign(dx) * speed : 0
         } else {
           const vertical = above && params.axis === 'y'
           if (vertical && headingY === 0) headingY = 1

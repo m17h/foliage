@@ -13,9 +13,11 @@ import type { ConsoleEntry, SyntheticInput } from '@shared/play'
 import { playStore } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
-import { formatLocation } from './console'
+import { formatLocation, isTypeEntry } from './console'
 import { behaviorsSettled, captureGameCanvas, currentSession, flushConsole, nextConsoleId, placementLines } from './controller'
 import { playFrameRect } from './frames'
+import { checkSceneLinks, linkProblemLines, traceSummary } from '@shared/event-trace'
+import { useTraceStore } from './trace-store'
 
 const MAX_TEXT = 1000
 const STACK_LINES = 6
@@ -43,6 +45,8 @@ export function toConsoleLine(entry: ConsoleEntry): GameConsoleLine {
   return line
 }
 
+const withEvents = (events: string[] | undefined) => (events ? { events } : {})
+
 export function buildSummary(): GameBuildSummary {
   const { build, buildStatus } = playStore.getState()
   return {
@@ -53,15 +57,36 @@ export function buildSummary(): GameBuildSummary {
   }
 }
 
-/** Console lines newer than `sinceId` (exclusive); the newest `limit` of them, oldest first. */
+/**
+ * Console lines newer than `sinceId` (exclusive); the newest `limit` of them, oldest first.
+ * The type check's entries are left out: Claude gets them from its own type check (play_game's note, check_game_code).
+ */
 export function selectConsole(entries: readonly ConsoleEntry[], options: { sinceId?: number; limit: number; fromStart?: boolean }) {
-  const matching = options.sinceId === undefined ? entries : entries.filter((e) => e.id > options.sinceId!)
+  const matching = entries.filter((e) => !isTypeEntry(e) && (options.sinceId === undefined || e.id > options.sinceId))
   const limit = Math.max(0, options.limit)
   const chosen = options.fromStart ? matching.slice(0, limit) : matching.slice(Math.max(0, matching.length - limit))
   return { lines: chosen.map(toConsoleLine), omitted: matching.length - chosen.length }
 }
 
-async function stateReport(options: { consoleLimit?: number; sinceConsoleId?: number; entities?: boolean; fromStart?: boolean } = {}): Promise<GameStateReport> {
+/** Lines of the run's event trace (failures first, capped) after entry `sinceSeq`; undefined when nothing happened. */
+export function eventLines(sinceSeq?: number, limit = 14): string[] | undefined {
+  const { entries } = useTraceStore.getState()
+  const chosen = sinceSeq === undefined ? entries : entries.filter((e) => e.seq > sinceSeq)
+  const lines = traceSummary(chosen, { limit })
+  return lines.length ? lines : undefined
+}
+
+/** The newest entry number of the event trace (0: none yet). */
+const lastEventSeq = () => useTraceStore.getState().entries.at(-1)?.seq ?? 0
+
+/** The static link check on the open scene (links whose target, event or action is missing). */
+export function sceneLinkLines(): string[] {
+  const doc = sceneStore.getState().doc
+  if (!doc) return []
+  return linkProblemLines(checkSceneLinks(doc.entities as never, playStore.getState().behaviors))
+}
+
+async function stateReport(options: { consoleLimit?: number; sinceConsoleId?: number; entities?: boolean; fromStart?: boolean; eventsSince?: number } = {}): Promise<GameStateReport> {
   await flushConsole()
   const wantSnapshot = options.entities !== false
   const snapshot = wantSnapshot && currentSession()?.started ? await playStore.getState().snapshot() : null
@@ -83,6 +108,7 @@ async function stateReport(options: { consoleLimit?: number; sinceConsoleId?: nu
     console: lines,
     consoleOmitted: omitted,
     snapshot,
+    ...withEvents(eventLines(options.eventsSince)),
   }
 }
 
@@ -105,7 +131,8 @@ export async function playGame(params: { scene?: string; restart?: boolean; wait
   const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: 40, fromStart: true })
   // The placement lint (things floating, stuck in walls, off the map), measured on the scene as its file has it.
   const placement = result.ok ? await placementLines() : null
-  return { ...report, ok: result.ok, ...(result.error ? { error: result.error } : {}), ...(placement?.length ? { placement } : {}) }
+  const links = sceneLinkLines()
+  return { ...report, ok: result.ok, ...(result.error ? { error: result.error } : {}), ...(placement?.length ? { placement } : {}), ...(links.length ? { links } : {}) }
 }
 
 export function stopGame() {
@@ -123,6 +150,7 @@ export async function sendGameInput(params: { steps: GameInputStep[]; consoleLim
   if (!session || !session.started) throw new Error('The game is not running. Start it with play_game first.')
   if (playStore.getState().status === 'paused') throw new Error('The game is paused. Resume it before sending input.')
   const firstEntry = nextConsoleId()
+  const firstEvent = lastEventSeq()
   const started = performance.now()
   const send = (events: SyntheticInput[]) => playStore.getState().sendInput(events)
   const alive = () => currentSession()?.buildId === session.buildId && playStore.getState().status === 'playing'
@@ -164,7 +192,7 @@ export async function sendGameInput(params: { steps: GameInputStep[]; consoleLim
     if (currentSession()) send([{ kind: 'release-all' }])
   }
   const inputMs = Math.round(performance.now() - started)
-  const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: params.consoleLimit ?? 30 })
+  const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: params.consoleLimit ?? 30, eventsSince: firstEvent })
   return { ...report, inputMs }
 }
 

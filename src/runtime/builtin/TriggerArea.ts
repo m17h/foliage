@@ -1,4 +1,4 @@
-import { defineBehavior, damageOwner, findPlayer, fire, gameplayUI, teamOf, type Entity } from 'engine'
+import { defineBehavior, damageOwner, findPlayer, fire, gameplayUI, ignoredEvent, teamOf, type Entity } from 'engine'
 
 /**
  * An invisible area that does things when something comes in, stays or goes
@@ -53,7 +53,11 @@ export default defineBehavior({
         on = false
       },
       onTriggerEnter(other: Entity) {
-        if (!on || done || !counts(other)) return
+        if (!counts(other)) return
+        if (!on || done) {
+          ignoredEvent(game, entity, 'entered', done ? 'it reacts only once (“Only once”)' : 'it is turned off')
+          return
+        }
         const owner = damageOwner(other) ?? other
         if ([...inside.keys()].some((e) => (damageOwner(e) ?? e) === owner)) {
           inside.set(other, 0)

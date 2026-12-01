@@ -26,7 +26,7 @@ function sameOrigin(a: ConsoleEntry['origin'], b: ConsoleEntry['origin']): boole
 }
 
 export function sameEntry(a: Omit<ConsoleEntry, 'id' | 'count' | 'time'>, b: Omit<ConsoleEntry, 'id' | 'count' | 'time'>): boolean {
-  return a.level === b.level && a.source === b.source && a.text === b.text && a.stack === b.stack &&
+  return a.level === b.level && a.source === b.source && a.text === b.text && a.stack === b.stack && a.check === b.check &&
     sameLocation(a.location, b.location) && sameOrigin(a.origin, b.origin)
 }
 
@@ -100,6 +100,40 @@ export function buildEntries(errors: readonly BuildMessage[], warnings: readonly
     ...(message.file ? { location: { file: message.file, line: message.line, column: message.column } } : {}),
   })
   return [...errors.map((m) => entry(m, 'error')), ...warnings.map((m) => entry(m, 'warn'))]
+}
+
+/** True for Console entries from the type check (possible mistakes in the code; the game still runs). */
+export const isTypeEntry = (entry: Pick<ConsoleEntry, 'source' | 'check'>) => entry.source === 'build' && entry.check === 'types'
+
+/**
+ * Console entries for a type check (warnings: the game still runs). When the
+ * list was capped, a last line counts the rest.
+ */
+export function typeEntries(errors: readonly BuildMessage[], total: number, time: number): ConsoleInput[] {
+  const out: ConsoleInput[] = errors.map((message) => ({
+    time,
+    level: 'warn',
+    source: 'build',
+    check: 'types',
+    text: message.text,
+    ...(message.file ? { location: { file: message.file, line: message.line, column: message.column } } : {}),
+  }))
+  const rest = total - errors.length
+  if (rest > 0) {
+    out.push({ time, level: 'info', source: 'build', check: 'types', text: `${rest} more possible mistake${rest === 1 ? '' : 's'} in the code not listed here. The AI's code check lists them all.` })
+  }
+  return out
+}
+
+/**
+ * Replaces the type check's entries with a new check's. Returns the same
+ * state when the problems are unchanged, so the list does not jump.
+ */
+export function replaceTypeEntries(state: ConsoleState, inputs: readonly ConsoleInput[], nextId: () => number): ConsoleState {
+  const current = state.console.filter(isTypeEntry)
+  const same = current.length === inputs.length && current.every((entry, i) => sameEntry(entry, inputs[i]!))
+  if (same) return state
+  return appendConsole(removeConsole(state, isTypeEntry), inputs, nextId)
 }
 
 /** "behaviors/Foo.ts:12:5" */

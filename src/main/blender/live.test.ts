@@ -49,6 +49,49 @@ describe.skipIf(!live)('Blender live', () => {
   }, 900_000)
 })
 
+/**
+ * FBX / OBJ / Collada conversion through the real path (converter, run, place):
+ *
+ *   FOLIAGE_BLENDER_LIVE=1 FOLIAGE_BLENDER_CONVERT=<folder with .fbx/.obj/.dae (+ .mtl, textures)> npx vitest run src/main/blender/live.test.ts -t convert
+ *
+ * The files are copied into a scratch project under the temp folder; results print as JSON.
+ */
+describe.skipIf(!live || !process.env.FOLIAGE_BLENDER_CONVERT)('Blender live: convert', () => {
+  it('converts every model file of a folder to .glb', async () => {
+    const { mkdtemp, readdir, rm, stat } = await import('node:fs/promises')
+    const { ModelConverter } = await import('./converter')
+    const { placeConverted, projectPlanFs, runConversions } = await import('./convert')
+    const { isConvertibleModelPath } = await import('../../shared/model-convert')
+    const found = await detect(nodeSystem())
+    expect(found.best).not.toBeNull()
+    const from = process.env.FOLIAGE_BLENDER_CONVERT!
+    const project = await mkdtemp(join(tmpdir(), 'foliage-convert-live-'))
+    await mkdir(join(project, 'assets'), { recursive: true })
+    for (const name of await readdir(from)) if ((await stat(join(from, name))).isFile()) await copyFile(join(from, name), join(project, 'assets', name))
+    const work = join(tmpdir(), 'foliage-blender-live')
+    const converter = new ModelConverter({
+      blender: async () => ({ id: 'blender', state: 'found', install: found.best!, problem: null, choice: null, candidates: [], enabled: true, askBeforeRunning: false, checkedAt: Date.now() }),
+      run: (jobs, dir, install, signal) => runConversions(jobs, { install, projectDir: dir, workRoot: work, signal }),
+      place: placeConverted,
+      planFs: projectPlanFs,
+      readManifest: async () => null,
+      writeManifest: async () => undefined,
+      listSources: async () => (await readdir(join(project, 'assets'))).map((n) => `assets/${n}`).filter(isConvertibleModelPath),
+      disposeRun: (dir) => rm(dir, { recursive: true, force: true }),
+      onChange: () => undefined,
+    })
+    const started = Date.now()
+    await converter.open(project)
+    await converter.idle()
+    const items = converter.state().items
+    console.log('converted in', Date.now() - started, 'ms', JSON.stringify(items, null, 1))
+    console.log('project', project)
+    if (!process.env.FOLIAGE_BLENDER_KEEP) await rm(project, { recursive: true, force: true })
+    expect(items.length).toBeGreaterThan(0)
+    for (const item of items) expect(item.state, `${item.source}: ${item.message}`).toBe('done')
+  }, 600_000)
+})
+
 describe.skipIf(!live || process.env.FOLIAGE_BLENDER_INSTALLS !== '1')('Blender live: installation problems', () => {
   it('reports a chosen Blender that is missing or broken, and goes back to automatic', async () => {
     const { mkdtemp } = await import('node:fs/promises')

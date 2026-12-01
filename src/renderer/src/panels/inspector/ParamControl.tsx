@@ -10,6 +10,8 @@ import { memo, useState } from 'react'
 import { Wand2 } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
 import type { ParamSpec } from '@shared/behavior'
+import { looksLikePath } from '@shared/path/format'
+import { looksLikeSequence } from '@shared/sequence/format'
 import type { Entity, Vec3 } from '@shared/scene'
 import {
   Button,
@@ -45,14 +47,27 @@ import {
 import type { Overrides } from './behavior-model'
 import { commitEntities, describeEntities } from './edit'
 import { EntityPicker } from './EntityPicker'
+import { ListParam } from './ListParam'
 import { ActionPicker } from '@/panels/controls'
 import { ObjectParamPicker } from '@/world/ui/ObjectParamPicker'
 import { SoundParamPicker } from '@/sound/SoundParamPicker'
 import { controlsStore } from '@/store/controls'
 
+/** An entity parameter's `pick`: only objects with that part are offered (one function per part, so pickers keep their list). */
+const PICK_FILTERS = new Map<string, (entity: Entity) => boolean>()
+function pickFilter(part: string): (entity: Entity) => boolean {
+  let filter = PICK_FILTERS.get(part)
+  if (!filter) {
+    const has = part === 'path' ? looksLikePath : part === 'sequence' ? looksLikeSequence : (v: unknown) => !!v
+    filter = (entity) => has((entity.components as Record<string, unknown>)[part])
+    PICK_FILTERS.set(part, filter)
+  }
+  return filter
+}
+
 type NumberSpec = Extract<ParamSpec, { type: 'number' }>
 
-function NumberParam(props: ControlProps<number> & { spec: NumberSpec }) {
+export function NumberParam(props: ControlProps<number> & { spec: NumberSpec }) {
   const { spec, value, mixed, apply, ids, label } = props
   const set = useBoundGesture(ids, label, apply)
   // A value the behavior works out itself at 0 ("Automatic"): the word, and a way to pick a number.
@@ -130,7 +145,7 @@ function NumberParamField({ spec, value, mixed, apply, ids, label }: ControlProp
   return field
 }
 
-function TextParam({
+export function TextParam({
   value,
   mixed,
   multiline,
@@ -174,13 +189,13 @@ function TextParam({
   return <Input {...shared} className="flex-1" onChange={(e) => setDraft(e.target.value)} />
 }
 
-interface LabelFn {
+export interface LabelFn {
   (): string
   /** Accessible name of the control. */
   accessibleName: string
 }
 
-interface ControlProps<V> {
+export interface ControlProps<V> {
   ids: readonly string[]
   value: V
   mixed: boolean
@@ -206,6 +221,8 @@ export const ParamRow = memo(function ParamRow({
   /** Stored overrides of this behavior, one per selected entity (last = primary). */
   overridesList: readonly (Overrides | undefined)[]
 }) {
+  // Lists and tables: their own block (rows below the label), see ListParam.tsx.
+  if (spec.type === 'list') return <ListParam ids={ids} behavior={behavior} behaviorTitle={behaviorTitle} paramKey={paramKey} spec={spec} overridesList={overridesList} />
   const merged = mergeParam(spec, paramKey, overridesList)
   const text = paramLabel(paramKey, spec)
   const label: LabelFn = Object.assign(() => `Change ${text} (${behaviorTitle})`, { accessibleName: text })
@@ -262,7 +279,7 @@ export const ParamRow = memo(function ParamRow({
           />
         )
       case 'entity':
-        return <EntityPicker value={merged.value as string | null} mixed={merged.mixed} aria-label={text} onChange={commitValue} auto={spec.auto} self={ids[ids.length - 1]} />
+        return <EntityPicker value={merged.value as string | null} mixed={merged.mixed} aria-label={text} onChange={commitValue} auto={spec.auto} self={ids[ids.length - 1]} filter={spec.pick ? pickFilter(spec.pick) : undefined} />
       case 'key':
         return <KeyField value={merged.value as string} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
       case 'action':
@@ -310,7 +327,7 @@ export const ParamRow = memo(function ParamRow({
 /** Parameter types a slider can drive (numbers, on/off, colors, lists). */
 const SLIDABLE = new Set(['number', 'boolean', 'color', 'select'])
 
-function ColorParam({ ids, value, mixed, apply, label }: ControlProps<string>) {
+export function ColorParam({ ids, value, mixed, apply, label }: ControlProps<string>) {
   const gesture = useBoundGesture(ids, label, apply)
   return (
     <ColorField

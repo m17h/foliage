@@ -1,9 +1,15 @@
 /**
- * The game's code for an export: one minified ES module, built once from the
- * same entry and module rules as Play (src/main/game), without a source map.
+ * The game's code for an export: a minified ES module (game.js), built once
+ * from the same entry and module rules as Play (src/main/game), without a
+ * source map. Code the runtime loads only when used (import(): 3D navigation's
+ * Recast with its WebAssembly, about 1 MB; the model simplifier) goes in
+ * files of its own under engine/, fetched on first use, so a game that never
+ * uses it does not download or parse it. A chunk that only holds navigation
+ * is marked, so an export of a game without 3D scenes can leave it out (the
+ * runtime then routes with its grid search).
  */
 import { statSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import type { Message } from 'esbuild'
 import type { BuildMessage } from '@shared/play'
 import type { EnginePaths } from '../game/engine-paths'
@@ -13,9 +19,21 @@ import { toBuildMessages } from '../game/messages'
 import { scanObjectFiles } from '../game/object-files'
 import { gamePlugin } from '../game/resolve'
 
+/** A file of code loaded on demand (`engine/<name>-<hash>.js`, next to game.js). */
+export interface ExportChunk {
+  /** Relative to game.js, forward slashes. */
+  path: string
+  text: string
+  /** It only holds 3D navigation (Recast): games without 3D scenes can leave it out. */
+  navigationOnly: boolean
+}
+
 export interface ExportBundle {
   ok: boolean
+  /** game.js. */
   js: string | null
+  /** Code loaded on demand. */
+  chunks: ExportChunk[]
   errors: BuildMessage[]
   warnings: BuildMessage[]
   /** Project-relative code files that went into the bundle (forward slashes). */
@@ -49,7 +67,10 @@ export async function buildExportBundle(
     const result = await esbuild.build({
       entryPoints: [ENTRY_SPECIFIER],
       absWorkingDir: projectRoot,
-      outfile: join(projectRoot, '__foliage_export__.js'),
+      outdir: join(projectRoot, '__foliage_export__'),
+      entryNames: 'game',
+      chunkNames: 'engine/[name]-[hash]',
+      splitting: true,
       bundle: true,
       write: false,
       metafile: true,
@@ -65,13 +86,29 @@ export async function buildExportBundle(
       define: { 'process.env.NODE_ENV': '"production"' },
       plugins: [gamePlugin({ projectRoot, engine, entrySource: () => entrySource })],
     })
-    const js = result.outputFiles.find((file) => file.path.endsWith('.js'))?.text ?? null
+    const outdir = join(projectRoot, '__foliage_export__')
+    const rel = (path: string) => relative(outdir, path).split(sep).join('/')
+    const js = result.outputFiles.find((file) => rel(file.path) === 'game.js')?.text ?? null
+    const outputs = result.metafile?.outputs ?? {}
+    const outputOf = (path: string) => Object.entries(outputs).find(([out]) => rel(join(projectRoot, out)) === path)?.[1]
+    const isNavigation = (input: string) => /[\\/]@recast-navigation[\\/]/.test(input)
+    const chunks: ExportChunk[] = result.outputFiles
+      .filter((file) => file.path.endsWith('.js') && rel(file.path) !== 'game.js')
+      .map((file) => {
+        const path = rel(file.path)
+        const output = outputOf(path)
+        const inputs = Object.keys(output?.inputs ?? {})
+        // A package's entry that only re-exports its other chunks has no inputs of its own: its entry point says what it is.
+        const navigationOnly = output?.entryPoint ? isNavigation(output.entryPoint) : inputs.length > 0 && inputs.every(isNavigation)
+        return { path, text: file.text, navigationOnly }
+      })
     const codeFiles = Object.keys(result.metafile?.inputs ?? {})
       .filter((input) => !input.startsWith('foliage:') && !input.includes('node_modules') && !/^\.\.[\\/]/.test(input) && !/^[a-z]:/i.test(input) && !input.startsWith('/'))
       .map((input) => input.replaceAll('\\', '/'))
     return {
       ok: js !== null,
       js,
+      chunks,
       errors: js === null ? [{ text: 'The bundler produced no output.' }] : [],
       warnings: toBuildMessages(result.warnings, context),
       codeFiles,
@@ -79,6 +116,6 @@ export async function buildExportBundle(
   } catch (error) {
     if (!error || typeof error !== 'object' || !Array.isArray((error as { errors?: unknown }).errors)) throw error
     const failure = error as { errors: Message[]; warnings?: Message[] }
-    return { ok: false, js: null, errors: toBuildMessages(failure.errors, context), warnings: toBuildMessages(failure.warnings ?? [], context), codeFiles: [] }
+    return { ok: false, js: null, chunks: [], errors: toBuildMessages(failure.errors, context), warnings: toBuildMessages(failure.warnings ?? [], context), codeFiles: [] }
   }
 }

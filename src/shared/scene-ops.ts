@@ -17,6 +17,9 @@ import {
   type SceneDoc,
   type Transform,
 } from './scene'
+import { remapJointTarget } from './joint/format'
+import { looksLikeSequence, SEQUENCE_KEY } from './sequence/format'
+import { mergeSequencePatch } from './sequence/edit'
 
 // --- ids & names ------------------------------------------------------------
 
@@ -318,6 +321,11 @@ export function mergeComponentPatch(current: Components, patch: Record<string, u
       continue
     }
     const base = isPlainObject(before) ? before : {}
+    // Sequences merge per track; keys the user timed by hand are kept (shared/sequence/edit.ts).
+    if (key === SEQUENCE_KEY && (looksLikeSequence(before) || looksLikeSequence(value))) {
+      setKey(out, key, mergeSequencePatch(before, value))
+      continue
+    }
     if (key !== 'behaviors') {
       setKey(out, key, mergeFields(base, value))
       continue
@@ -416,6 +424,8 @@ export function duplicateEntities(
       copy.id = idMap.get(oldId)!
       if (oldId === rootId) copy.name = uniqueName(source.name, siblingNames)
       else copy.parent = idMap.get(source.parent!) ?? source.parent
+      // A joint to another duplicated object holds that object's copy (a duplicated chain is a chain of its own).
+      remapJointTarget(copy.components as Record<string, unknown>, idMap)
       return copy
     })
 

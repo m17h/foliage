@@ -271,6 +271,7 @@ export class ModelView {
     else if (previous.height !== component.height || previous.anchor !== component.anchor) this.place()
     if (!first && previous.color !== component.color) this.applyTint()
     if (!first && (previous.castShadow !== component.castShadow || previous.receiveShadow !== component.receiveShadow)) this.applyShadows()
+    if (!first && previous.lod !== component.lod) this.applyLod()
     if (this.mixer) this.mixer.timeScale = component.speed
     const animationChanged =
       first ||
@@ -358,6 +359,7 @@ export class ModelView {
         this.mixer.addEventListener('finished', this.onMixerFinished)
         this.applyTint()
         this.applyShadows()
+        this.applyLod()
         this.pending = null
         if (replay) {
           if (this.play(replay.name, replay.options)) {
@@ -410,6 +412,17 @@ export class ModelView {
     this.pivot.rotation.set(0, this.fit.yaw, 0)
     this.pivot.scale.setScalar(this.fit.scale)
     this.pivot.updateMatrix()
+  }
+
+  /** Simpler versions far away (models/lod.ts) unless the component turns them off. */
+  private applyLod(): void {
+    const off = this.component.lod === false
+    this.instance?.traverse((object) => {
+      const mesh = object as Mesh
+      if (!mesh.isMesh) return
+      if (off) mesh.userData.noLod = true
+      else delete mesh.userData.noLod
+    })
   }
 
   private applyShadows(): void {

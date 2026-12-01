@@ -166,6 +166,11 @@ export const TilemapDocSchema = z.object({
    * under its surface. 0 draws them only behind. Unset: `DEFAULT_LIQUID_FRONT`.
    */
   liquidFront: z.number().min(0).max(1).optional(),
+  /**
+   * How strongly glowing tiles (wall torches, lava) light what is around them in 2D light (0..3;
+   * 0: no light). Unset: 1 (see tilemap/lights.ts).
+   */
+  tileLight: z.number().min(0).max(3).optional(),
 })
 export type TilemapDoc = z.infer<typeof TilemapDocSchema>
 

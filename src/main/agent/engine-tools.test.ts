@@ -3,6 +3,10 @@ import { z } from 'zod'
 import type { EngineInvoker } from './types'
 import { createEngineServer, engineSchemas, engineToolCall, playGame } from './engine-tools'
 import { PLACEMENT_HINT } from '../../shared/placement'
+import { playTypeNote } from '../game/type-report'
+
+// The type check of game code needs an open project; here it reports what each test says.
+vi.mock('../game/type-report', () => ({ playTypeNote: vi.fn(async () => null) }))
 
 describe('engine MCP tools', () => {
   it('forwards typed RPC JSON and converts failures to tool errors', async () => {
@@ -82,6 +86,12 @@ describe('engine MCP tools', () => {
     const test = vi.fn(async (method: string) => (method === 'game.capture' ? shot : report)) as unknown as EngineInvoker
     await playGame(test, { input: [{ ms: 10 }], capture: 'colliders', stop: true })
     expect(test).toHaveBeenCalledWith('game.capture', { colliders: true })
+    // The navmesh picture (3D: where walkers can go).
+    expect(play.safeParse({ capture: 'navmesh' }).success).toBe(true)
+    await playGame(invoke, { mode: 'running', capture: 'navmesh' })
+    expect(invoke).toHaveBeenLastCalledWith('game.capture', { maxSize: undefined, navmesh: true })
+    await playGame(test, { input: [{ ms: 10 }], capture: 'navmesh' })
+    expect(test).toHaveBeenLastCalledWith('game.capture', { navmesh: true })
   })
 
   it('play_game start: the placement lint is its own block under the report, and absent when all stands', async () => {
@@ -102,6 +112,25 @@ describe('engine MCP tools', () => {
     const report = { ok: true, status: 'playing', console: [], errorCount: 0, warningCount: 0, build: { errors: [] }, snapshot: null, placement: lines }
     const tested = await playGame(vi.fn().mockResolvedValue(report) as unknown as EngineInvoker, { input: [{ ms: 10 }] })
     expect((tested.content[0] as { text: string }).text).toContain("placement (checked at the scene file's positions):\n  \"Chest\" (chest)")
+  })
+
+  it('play_game start: one line about type errors in the game code, after the report; none in other modes', async () => {
+    const line = "Type check: 2 errors in game code (the game ran anyway), first: behaviors/Hero.ts:12 Property 'plya' does not exist on type 'Sprite'. check_game_code lists them."
+    vi.mocked(playTypeNote).mockResolvedValue(line)
+    try {
+      const invoke = vi.fn().mockResolvedValue({ ok: true, status: 'playing', console: [] }) as unknown as EngineInvoker
+      const started = await playGame(invoke, {})
+      expect(started.content.at(-1)).toEqual({ type: 'text', text: line })
+      const tested = await playGame(invoke, { input: [{ ms: 10 }] })
+      expect(tested.content.at(-1)).toEqual({ type: 'text', text: line })
+      const running = await playGame(invoke, { mode: 'running' })
+      expect(running.content.map((c) => (c as { text?: string }).text)).not.toContain(line)
+      // A check that fails says nothing and never breaks play_game.
+      vi.mocked(playTypeNote).mockRejectedValue(new Error('x'))
+      expect((await playGame(invoke, {})).content).toHaveLength(1)
+    } finally {
+      vi.mocked(playTypeNote).mockResolvedValue(null)
+    }
   })
 
   it('play_game refuses fields that do not fit the mode, saying what the mode takes', async () => {

@@ -4,7 +4,7 @@
  */
 import { PerspectiveCamera } from 'three'
 import { validateScene, type SceneDoc } from '@shared/scene'
-import type { Game } from './api'
+import type { Entity, Game } from './api'
 import { buildRegistry } from './behaviors'
 import { BUILTIN_MODULES } from './builtin'
 import { GameClock } from './clock'
@@ -15,6 +15,8 @@ import { PrimitiveLibrary } from './render/primitives'
 import { SpriteAssets, type SpriteAssetIO } from './render/sprites'
 import { ModelAssets, type ModelAssetIO } from './render/models'
 import { currentOwner, EventBus, Scope, setFallbackOwner, Timers } from './scope'
+import { Tweens } from './tween'
+import { Sequences } from './sequence'
 import { SceneWorld } from './world'
 import { TerrainAssets } from './terrain/runtime'
 import { TilemapAssets } from './tilemap/runtime'
@@ -23,8 +25,12 @@ import { SplatSystem } from './render/splats/system'
 import type { ErrorOrigin } from '@shared/play'
 import { silentMusic, silentSounds } from './sound/silent'
 import { memoryBackend, SaveStore } from './save'
+import { attachSettings, settingsApi, SettingsStore, type FullscreenControl } from './settings'
 import { attachSaves, createSaveApi, enterScene, sceneBuilt } from './gameplay/progress'
 import { sceneEntered } from './gameplay/kit'
+import { navigationApi } from './nav'
+import { setNavBakeBudget } from './nav/navmesh'
+import { loadRecast } from './nav/recast'
 
 export interface TestGame {
   world: SceneWorld
@@ -33,12 +39,17 @@ export interface TestGame {
   input: InputState
   events: EventBus
   timers: Timers
+  tweens: Tweens
+  /** `game.sequence` players (runtime/sequence.ts); `fadeAmount` is the screen fade they show. */
+  sequences: Sequences
   clock: GameClock
   errors: { message: string; origin?: ErrorOrigin }[]
   /** Elements added with game.addUI. */
   ui: { textContent: string; style: Record<string, string>; removed: boolean }[]
   /** Where the game's save lives (its text after the last write; null: none). */
   saved: { text: string | null }
+  /** Where the player's settings live (their text after the last write; null: none). */
+  settingsSaved: { text: string | null }
   warnings: string[]
   /** Runs frames of exactly one fixed step each (alpha 1: shown poses equal simulation poses). */
   step(count?: number): void
@@ -65,6 +76,10 @@ export async function createTestGame(
     scenePath?: string
     /** Other scenes `game.loadScene` can load, by path (the running one reloads from `scene`). */
     scenes?: Record<string, unknown>
+    /** The player's settings the game starts with (JSON text, runtime/settings.ts); writes land in `settingsSaved`. */
+    settings?: string | null
+    /** Full screen as the game sees it (default: none, as in the editor). */
+    fullscreen?: FullscreenControl
     /** Play in the editor (saves don't continue by themselves unless at the main scene). */
     editor?: boolean
   } = {},
@@ -72,6 +87,10 @@ export async function createTestGame(
   await initPhysics()
   const parsed = validateScene(scene)
   if (!parsed.ok) throw new Error(parsed.error)
+  // Navigation the same on every run, however busy the machine: Recast ready before the
+  // first step and each navmesh baked in one go (see setNavBakeBudget).
+  setNavBakeBudget(Infinity)
+  if (parsed.doc.mode !== '2d') await loadRecast()
   const doc: SceneDoc = parsed.doc
   const errors: TestGame['errors'] = []
   const warnings: string[] = []
@@ -98,11 +117,15 @@ export async function createTestGame(
   const input = new InputState()
   const events = new EventBus()
   const timers = new Timers()
+  const tweens = new Tweens({ entities: () => world.entities.values(), warn: (message) => warnings.push(message) })
   const clock = new GameClock()
   const persistent = new Scope(report)
   setFallbackOwner(persistent)
   const fallbackCamera = new PerspectiveCamera()
+  /** The camera `game.setCamera` chose (null: the scene's first active camera). */
+  let chosenCamera: { camera: unknown; entity: Entity | null } | null = null
   const saved = memoryBackend(options.save ?? null)
+  const settingsSaved = memoryBackend(options.settings ?? null)
   /** Stand-ins for HUD elements (there is no DOM in tests). */
   const ui: { textContent: string; style: Record<string, string>; removed: boolean }[] = []
   let current = { path: options.scenePath ?? 'scenes/main.scene.json', raw: scene, doc }
@@ -130,6 +153,7 @@ export async function createTestGame(
       if (!next.ok) throw new Error(next.error)
       // As the running game: the current frame finishes before the scene is torn down.
       await Promise.resolve()
+      sequences.clear()
       world.destroyAll()
       clock.held = false
       clock.scale = 1
@@ -138,7 +162,13 @@ export async function createTestGame(
       build(next.doc)
     },
     get camera() {
+      if (chosenCamera && !chosenCamera.entity?.destroyed) return chosenCamera.camera
       return world.cameraEntities.find((e) => e.active)?.camera ?? fallbackCamera
+    },
+    setCamera(camera: Entity | PerspectiveCamera) {
+      const entity = (camera as Entity).object3D ? (camera as Entity) : null
+      if (entity && !entity.camera) throw new Error(`game.setCamera: entity "${entity.name}" has no camera component.`)
+      chosenCamera = { camera: entity ? entity.camera : camera, entity }
     },
     get terrain() {
       return world.firstTerrain()
@@ -170,11 +200,18 @@ export async function createTestGame(
       clock.held = false
       input.forgetEdges()
     },
+    get settings() {
+      return settingsApi(game)
+    },
     get save() {
       return saveApi
     },
     after: (s: number, fn: () => void) => timers.after(s, fn),
     every: (s: number, fn: () => void) => timers.every(s, fn),
+    tween: (target: object, to: unknown, o?: object) => tweens.tween(target, to, o),
+    chain: (steps: unknown[], o?: object) => tweens.chain(steps as never, o),
+    parallel: (steps: unknown[], o?: object) => tweens.parallel(steps as never, o),
+    sequence: (target: Entity | string) => sequences.of(target),
     spawn: (...args: Parameters<SceneWorld['spawn']>) => world.spawn(...args),
     getEntity: (id: string) => world.getEntity(id),
     findByName: (name: string) => world.findByName(name),
@@ -184,8 +221,11 @@ export async function createTestGame(
       return [...world.list]
     },
   } as unknown as Game
+  Object.defineProperty(game, 'nav', { value: navigationApi(game) })
+  const sequences = new Sequences({ game, tweens, warn: (message) => warnings.push(message) })
   attachSaves(game, new SaveStore(saved, (message) => warnings.push(message)), { editor: options.editor === true, mainScene: 'scenes/main.scene.json' })
   const saveApi = createSaveApi(game)
+  attachSettings(game, new SettingsStore(settingsSaved, (message) => warnings.push(message)), { fullscreen: options.fullscreen })
   const world: SceneWorld = new SceneWorld({
     physics,
     registry,
@@ -202,7 +242,7 @@ export async function createTestGame(
   })
   await world.preload(doc)
   build(doc)
-  const parts = { clock, input, world, physics, timers }
+  const parts = { clock, input, world, physics, timers, tweens, sequences }
   let now: number | null = null
   return {
     world,
@@ -211,11 +251,14 @@ export async function createTestGame(
     input,
     events,
     timers,
+    tweens,
+    sequences,
     clock,
     errors,
     warnings,
     ui,
     saved,
+    settingsSaved,
     step(count = 1) {
       for (let i = 0; i < count; i++) {
         // As the game does before drawing each frame: tilemap colliders catch up with loaded or edited chunks.
@@ -236,7 +279,9 @@ export async function createTestGame(
       }
     },
     dispose() {
+      sequences.clear()
       world.destroyAll()
+      tweens.clear()
       persistent.disposeAll()
       setFallbackOwner(null)
       physics.dispose()

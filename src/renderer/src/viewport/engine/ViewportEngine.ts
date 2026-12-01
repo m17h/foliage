@@ -50,6 +50,8 @@ import { isMaterialPath } from '@shared/material'
 import { clearMood, findMood, moodEnvironment } from '@shared/look/moods'
 import { sunRotationForTime } from '@shared/look/sun'
 import { isModelPath, ModelComponentSchema, SpriteComponentSchema, type Entity, type SceneDoc, type SpriteComponent, type Transform } from '@shared/scene'
+import { isConvertibleModelPath } from '@shared/model-convert'
+import { modelPathsForPlacing, withConvertedModel } from '@/lib/model-conversions'
 import { modelNameFromPath, ModelView } from '@runtime/render/models'
 import { editorModelAssets } from '@/lib/model-assets'
 import { modelPreviewStore } from '../model-preview'
@@ -66,6 +68,7 @@ import { DEFAULT_IMPORT_FOLDER } from '@/panels/assets/import-model'
 import { editorStore, type EditorState, type ViewMode } from '@/store/editor'
 import { projectStore } from '@/store/project'
 import { sceneStore, type SceneState } from '@/store/scene'
+import { isSharedMaterial } from '@runtime/render/materials/library'
 import { arrange, type ArrangeDirection, type ArrangeItem } from '../arrange'
 import type { ViewportCapture, ViewportHandle } from '../handle'
 import { RenderBackend } from './backend'
@@ -85,6 +88,10 @@ import { addSplat } from '@/splats/actions'
 import { FlatMove, offsetTransforms, type FlatConstraint } from './flatMove'
 import { GIZMO_SIZE_PX, TransformGizmo, type HandleId } from './gizmo'
 import { GizmoDrag, dragEntity, type DragEntity, type SnapSettings } from './gizmoDrag'
+import { PathLayer, beginPathDrag, updatePathDrag, type PathDrag } from './path-handles'
+import { JointLayer, beginJointDrag, updateJointDrag, type JointDrag } from './joint-handles'
+import { withJointChange } from '@/joints/actions'
+import { pathPointStore, pickedPathPoint, removePathPointByHand, withPath } from '@/paths/store'
 import { Grid } from './grid'
 import { cameraViewArea, HelperLayer, twistAroundZ } from './helpers'
 import { vec3Equal } from './math'
@@ -118,7 +125,7 @@ import { TilePainter } from '@/tilemap/painter'
 import type { Box2, Guide, Snap2DOptions } from './snap2d'
 import { dominantPixelsPerUnit, gridWorldSize, zoomPercent } from './view2d'
 
-type DragKind = 'pending' | 'pending-body' | 'marquee' | 'orbit' | 'pan' | 'zoom' | 'rmb' | 'gizmo' | 'flatmove' | 'terrain' | 'world' | 'surface' | 'tiles' | 'tool'
+type DragKind = 'pending' | 'pending-body' | 'marquee' | 'orbit' | 'pan' | 'zoom' | 'rmb' | 'gizmo' | 'flatmove' | 'terrain' | 'world' | 'surface' | 'tiles' | 'tool' | 'path' | 'joint'
 
 interface PointerDrag {
   kind: DragKind
@@ -212,6 +219,12 @@ export class ViewportEngine implements ViewportHandle {
   private warmSignature = 0
   private readonly sync: SceneSync
   private readonly helpers = new HelperLayer()
+  /** Paths: their lines, and point handles on the selected ones (path-handles.ts). */
+  private readonly paths = new PathLayer()
+  private pathDrag: PathDrag | null = null
+  /** Joints: a selected object's joint points and lines (joint-handles.ts). */
+  private readonly joints = new JointLayer()
+  private jointDrag: JointDrag | null = null
   private readonly grid = new Grid()
   private readonly controller = new CameraController()
   private readonly outline = new OutlinePass()
@@ -358,7 +371,11 @@ export class ViewportEngine implements ViewportHandle {
     this.surfacePaint = new SurfacePaintController({ sync: this.sync, previewGroup: this.previewGroup, requestRender: () => this.requestRender() })
 
     // Scene graph
-    this.scene.add(this.sync.root, this.sync.ambient, this.grid.mesh, this.helpers.group, this.previewGroup)
+    this.scene.add(this.sync.root, this.sync.ambient, this.grid.mesh, this.helpers.group, this.paths.group, this.joints.group, this.previewGroup)
+    this.unsubscribers.push(pathPointStore.subscribe(() => {
+      this.syncPaths()
+      this.requestRender()
+    }))
     this.scene.environment = this.backend.environment
     this.scene.environmentIntensity = 0.32
     this.crowd = new CrowdRenderer(this.sync.root, this.scene)
@@ -370,6 +387,7 @@ export class ViewportEngine implements ViewportHandle {
       onChange: () => this.requestRender(),
       onError: (message) => console.warn(message),
       skyLayer: LAYER_SKY,
+      meshes: () => this.scan.meshes,
     })
     this.look.setLegacyEnvironment(this.backend.environment)
     // Effects light up after the frame's sun is final, and draw after the scene (soft, half resolution).
@@ -490,6 +508,8 @@ export class ViewportEngine implements ViewportHandle {
     this.crowd.dispose()
     this.sync.dispose()
     this.helpers.dispose()
+    this.paths.dispose()
+    this.joints.dispose()
     this.grid.dispose()
     this.outline.dispose()
     this.gizmo.dispose()
@@ -539,7 +559,7 @@ export class ViewportEngine implements ViewportHandle {
     if (this.disposed) return
     let render = false
     if (!prev || state.doc !== prev.doc) {
-      this.applyDoc(state.doc, state.path, prev?.doc ?? null)
+      this.applyDoc(this.withPreview(state.doc), state.path, prev ? this.sync.doc : null)
       render = true
     }
     if (!prev || state.selection !== prev.selection) {
@@ -547,6 +567,7 @@ export class ViewportEngine implements ViewportHandle {
       this.helpers.setHighlight(state.selection, this.hoveredId)
       render = true
     }
+    if (render) this.syncPaths()
     // Selected effects play in the editor.
     if (render) this.sync.effects.setPlaying(state.selection)
     if (render) this.requestRender()
@@ -851,6 +872,10 @@ export class ViewportEngine implements ViewportHandle {
     if (this.flat) this.updateGridMode()
     this.grid.update(camera, this.controller.current.distance, pixelRatio)
     this.helpers.setCaptureMode(clean)
+    this.paths.setCaptureMode(clean)
+    this.paths.updateScreenSize(this.controller, viewHeight)
+    this.joints.setCaptureMode(clean)
+    this.joints.updateScreenSize(this.controller, viewHeight)
     this.helpers.updateScreenSize(this.controller, viewHeight)
     const gizmoVisible = !clean && this.placeGizmo()
     // Billboard sprites need current parent matrices, then face the camera.
@@ -1214,6 +1239,103 @@ export class ViewportEngine implements ViewportHandle {
     this.requestRender()
   }
 
+  // --- paths: point handles (path-handles.ts) ------------------------------------
+
+  private syncPaths(): void {
+    const { doc, selection } = sceneStore.getState()
+    this.joints.sync(this.sync, doc, selection, (id) => this.world.isLocked(id))
+    const picked = pathPointStore.getState()
+    // The picked point belongs to a selected path; selecting something else lets it go.
+    if (picked.id && !selection.includes(picked.id)) {
+      picked.pick(null)
+      return
+    }
+    this.paths.sync(this.sync, doc, selection, pickedPathPoint(), (id) => this.world.isLocked(id))
+  }
+
+  /** A press on a path handle: picks the point and starts dragging it (a "+" adds a point first). */
+  private startPathDrag(x: number, y: number, e: PointerEvent): boolean {
+    if (!this.paths.editing || e.button !== 0) return false
+    const hit = this.paths.pick(x, y, this.controller.camera, this.backend.width, this.backend.height)
+    if (!hit) return false
+    const store = sceneStore.getState()
+    const ray = this.picker.ray(x, y)
+    this.pathDrag = beginPathDrag(hit, ray, this.flat, e.shiftKey, this.controller.camera.getWorldDirection(new Vector3()))
+    store.beginGesture()
+    if (this.pathDrag.added) store.updateGesture((doc) => withPath(doc, hit.id, this.pathDrag!.base))
+    pathPointStore.getState().pick(hit.id, this.pathDrag.index)
+    return true
+  }
+
+  private updatePathDragNow(): void {
+    const drag = this.pathDrag
+    if (!drag) return
+    const store = sceneStore.getState()
+    if (!store.gestureBase) {
+      this.pathDrag = null
+      return
+    }
+    const step = this.flat ? (this.snap2dActive() ? this.gridCell() : 0) : this.snapSettings().enabled ? this.snapSettings().move : 0
+    const next = updatePathDrag(drag, this.picker.ray(this.pointerX, this.pointerY), step)
+    if (!next) return
+    drag.moved = true
+    store.updateGesture((doc) => withPath(doc, drag.id, next))
+    this.requestRender()
+  }
+
+  /** Ends a path drag: one undo step when it moved or added a point; a plain click only picks the point. */
+  private finishPathDrag(cancel: boolean): void {
+    const drag = this.pathDrag
+    if (!drag) return
+    this.pathDrag = null
+    const store = sceneStore.getState()
+    if (!store.gestureBase) return
+    if (cancel || (!drag.moved && !drag.added)) store.cancelGesture()
+    else store.endGesture(drag.label)
+    this.requestRender()
+  }
+
+  // --- joints: point handles (joint-handles.ts) ---------------------------------
+
+  /** A press on a joint point of a selected object: starts dragging it. */
+  private startJointDrag(x: number, y: number, e: PointerEvent): boolean {
+    if (!this.joints.editing || e.button !== 0) return false
+    const hit = this.joints.pick(x, y, this.controller.camera, this.backend.width, this.backend.height)
+    const frames = hit ? this.joints.frames(hit.id) : null
+    if (!hit || !frames) return false
+    this.jointDrag = beginJointDrag(hit, frames, this.picker.ray(x, y), this.flat, e.shiftKey, this.controller.camera.getWorldDirection(new Vector3()))
+    sceneStore.getState().beginGesture()
+    return true
+  }
+
+  private updateJointDragNow(): void {
+    const drag = this.jointDrag
+    if (!drag) return
+    const store = sceneStore.getState()
+    if (!store.gestureBase) {
+      this.jointDrag = null
+      return
+    }
+    const step = this.flat ? (this.snap2dActive() ? this.gridCell() : 0) : this.snapSettings().enabled ? this.snapSettings().move : 0
+    const change = updateJointDrag(drag, this.picker.ray(this.pointerX, this.pointerY), step)
+    if (!change) return
+    drag.moved = true
+    store.updateGesture((doc) => withJointChange(doc, drag.id, change))
+    this.requestRender()
+  }
+
+  /** Ends a joint drag: one undo step when it moved. */
+  private finishJointDrag(cancel: boolean): void {
+    const drag = this.jointDrag
+    if (!drag) return
+    this.jointDrag = null
+    const store = sceneStore.getState()
+    if (!store.gestureBase) return
+    if (cancel || !drag.moved) store.cancelGesture()
+    else store.endGesture(drag.kind === 'anchor' ? 'Move joint point' : 'Move joint hold point')
+    this.requestRender()
+  }
+
   // --- flat view: moving ------------------------------------------------------
 
   /** World XY point under a CSS-pixel position in the flat view. */
@@ -1389,6 +1511,9 @@ export class ViewportEngine implements ViewportHandle {
   }
 
   private pickEntity(x: number, y: number) {
+    // A path is picked by its line (drawn over everything, a few pixels wide to the pointer).
+    const route = this.paths.pickLine(x, y, this.controller.camera, this.backend.width, this.backend.height)
+    if (route) return { id: route, point: null }
     const hit = this.picker.pickEntity(x, y)
     // A decal is picked where it shows on a surface (it has no icon until selected).
     const decal = hit?.point ? this.sync.surfaces.decalAt(hit.point) : null
@@ -1404,7 +1529,32 @@ export class ViewportEngine implements ViewportHandle {
     this.hoverDirty = false
     if (this.drag || !this.pointerInside || this.gizmoDrag || this.flatMove) {
       this.setHoveredHandle(null)
+      if (this.drag?.kind !== 'path' && this.paths.setHovered(null)) this.requestRender()
+      if (this.drag?.kind !== 'joint' && this.joints.setHovered(null)) this.requestRender()
       if (!this.dropPreview?.replaceId) this.setHovered(null)
+      return
+    }
+    // A path point under the pointer comes before the gizmo and objects (path-handles.ts).
+    // A joint point of a selected object comes first (joint-handles.ts).
+    const jointHit = this.joints.editing ? this.joints.pick(this.pointerX, this.pointerY, this.controller.camera, this.backend.width, this.backend.height) : null
+    if (this.joints.setHovered(jointHit)) {
+      this.requestRender()
+      this.updateCursor()
+    }
+    if (jointHit) {
+      if (this.paths.setHovered(null)) this.requestRender()
+      this.setHoveredHandle(null)
+      this.setHovered(null)
+      return
+    }
+    const pathHit = this.paths.editing ? this.paths.pick(this.pointerX, this.pointerY, this.controller.camera, this.backend.width, this.backend.height) : null
+    if (this.paths.setHovered(pathHit ? { id: pathHit.id, handle: pathHit.handle } : null)) {
+      this.requestRender()
+      this.updateCursor()
+    }
+    if (pathHit) {
+      this.setHoveredHandle(null)
+      this.setHovered(null)
       return
     }
     this.placeGizmo()
@@ -1458,7 +1608,10 @@ export class ViewportEngine implements ViewportHandle {
     let kind: DragKind | null = null
     let hitId: string | null = null
 
-    if (this.flat) {
+    // A path point (or a "+" to add one) of a selected path takes the press first (path-handles.ts).
+    if (e.button === 0 && !e.altKey && !(this.flat && this.spaceDown) && this.startJointDrag(x, y, e)) kind = 'joint'
+    else if (e.button === 0 && !e.altKey && !(this.flat && this.spaceDown) && this.startPathDrag(x, y, e)) kind = 'path'
+    else if (this.flat) {
       if (e.button === 0) {
         // Space pans, Alt box-selects, then the tile painter, the place brush, the gizmo; a press on an
         // object's body moves it, except tile maps and terrains (the ground): those select or box-select (flat-press.ts).
@@ -1550,6 +1703,15 @@ export class ViewportEngine implements ViewportHandle {
     }
     if (drag.kind === 'tool') {
       pointerTools.move(this.picker.ray(x, y), e, x, y)
+      return
+    }
+    if (drag.kind === 'joint') {
+      if (this.jointDrag?.moved || Math.hypot(x - drag.startX, y - drag.startY) > CLICK_SLOP_PX) this.updateJointDragNow()
+      return
+    }
+    if (drag.kind === 'path') {
+      // Moves once past the click slop: a click only picks the point.
+      if (this.pathDrag?.moved || Math.hypot(x - drag.startX, y - drag.startY) > CLICK_SLOP_PX) this.updatePathDragNow()
       return
     }
     if (drag.kind === 'terrain') {
@@ -1655,6 +1817,12 @@ export class ViewportEngine implements ViewportHandle {
       case 'tool':
         pointerTools.up(this.picker.ray(x, y), e, x, y)
         break
+      case 'path':
+        this.finishPathDrag(false)
+        break
+      case 'joint':
+        this.finishJointDrag(false)
+        break
       case 'gizmo':
       case 'flatmove':
         if (this.flatMove) this.finishFlatMove(false)
@@ -1674,6 +1842,8 @@ export class ViewportEngine implements ViewportHandle {
     if (this.drag.kind === 'world') this.world.brushUp()
     if (this.drag.kind === 'surface') this.surfacePaint.end()
     if (this.drag.kind === 'tool') pointerTools.cancel()
+    if (this.drag.kind === 'path') this.finishPathDrag(false)
+    if (this.drag.kind === 'joint') this.finishJointDrag(false)
     if (this.flatMove) this.finishFlatMove(false)
     else if (this.drag.kind === 'gizmo') this.finishGizmoDrag(false)
     this.endPointerDrag()
@@ -1685,6 +1855,8 @@ export class ViewportEngine implements ViewportHandle {
     if (this.drag.kind === 'tiles') this.tilePainter.end(false)
     if (this.drag.kind === 'world') this.world.brushUp()
     if (this.drag.kind === 'tool') pointerTools.cancel()
+    if (this.drag.kind === 'path') this.finishPathDrag(false)
+    if (this.drag.kind === 'joint') this.finishJointDrag(false)
     if (this.flatMove) this.finishFlatMove(false)
     else if (this.drag.kind === 'gizmo') this.finishGizmoDrag(false)
     this.endPointerDrag()
@@ -1748,6 +1920,7 @@ export class ViewportEngine implements ViewportHandle {
 
   private updateCursor(): void {
     const drag = this.drag
+    if (!drag && (this.paths.hovering || this.joints.hovering)) return this.setCursor('grab')
     if (!drag) return this.setCursor(this.spaceDown && this.flat ? 'grab' : this.terrainBrush.active || this.tilePainter.active || this.world.brushActive || this.surfacePaint.active || (!this.flat && pointerTools.active) ? 'crosshair' : 'default')
     switch (drag.kind) {
       case 'orbit':
@@ -1761,6 +1934,8 @@ export class ViewportEngine implements ViewportHandle {
       case 'marquee':
         return this.setCursor('crosshair')
       case 'gizmo':
+      case 'path':
+      case 'joint':
         return this.setCursor('grabbing')
       case 'terrain':
       case 'tiles':
@@ -1881,6 +2056,37 @@ export class ViewportEngine implements ViewportHandle {
         this.endPointerDrag()
         return
       }
+      if (this.jointDrag) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        this.finishJointDrag(true)
+        this.endPointerDrag()
+        return
+      }
+      if (this.pathDrag) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        this.finishPathDrag(true)
+        this.endPointerDrag()
+        return
+      }
+      // Esc lets go of a picked path point first (a second Esc clears the selection).
+      if (pickedPathPoint() && e.target === this.backend.canvas) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        pathPointStore.getState().pick(null)
+        return
+      }
+    }
+    // Delete with a picked path point removes that point, not the whole path.
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey && !this.drag && e.target === this.backend.canvas) {
+      const picked = pickedPathPoint()
+      if (picked) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        if (!removePathPointByHand(picked.id, picked.index)) toast.info('A path keeps at least two points')
+        return
+      }
     }
     if (this.flat) {
       if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey && this.keyboardTargetsViewport(e)) {
@@ -1962,6 +2168,7 @@ export class ViewportEngine implements ViewportHandle {
     this.spaceDown = false
     if (this.gizmoDrag) this.finishGizmoDrag(false)
     if (this.flatMove) this.finishFlatMove(false)
+    if (this.pathDrag) this.finishPathDrag(false)
     this.endNudge()
     this.endPointerDrag()
   }
@@ -1986,7 +2193,13 @@ export class ViewportEngine implements ViewportHandle {
       return
     }
     if (!hasAssetDrag(e.dataTransfer) || !sceneStore.getState().doc) return
-    const payload = peekAssetDrag()
+    const payload = withConvertedModel(peekAssetDrag())
+    if (payload && isConvertibleModelPath(payload.path)) {
+      // Not converted yet: accepted, placed once it is (onDrop).
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+      return
+    }
     if (payload && isObjectPath(payload.path)) {
       // A reusable object (or a starter kit piece): shown standing where it would land.
       e.preventDefault()
@@ -2056,7 +2269,7 @@ export class ViewportEngine implements ViewportHandle {
       const [x, y] = this.localPoint(e)
       const paths = droppedPaths(e.dataTransfer)
       void importPaths(paths, DEFAULT_IMPORT_FOLDER, { offerNextStep: false }).then((imported) => {
-        const placeable = imported.filter((p) => isSpriteAssetPath(p) || isModelPath(p))
+        const placeable = imported.filter((p) => isSpriteAssetPath(p) || isModelPath(p) || isConvertibleModelPath(p))
         if (placeable.length && !this.disposed) void this.placeAssets(placeable, { x, y })
         // Splat files from the computer: placed where dropped (3D scenes).
         if (!this.flat && !this.disposed) for (const p of imported.filter(isSplatFileName).slice(0, 4)) void addSplat(p, { at: { x, y } })
@@ -2068,7 +2281,12 @@ export class ViewportEngine implements ViewportHandle {
     const payload = getAssetDrag(e.dataTransfer) ?? peekAssetDrag()
     clearAssetDrag()
     const [x, y] = this.localPoint(e)
-    const path = payload?.path ?? null
+    const path = withConvertedModel(payload)?.path ?? null
+    if (path && isConvertibleModelPath(path)) {
+      // Not converted yet: placed once it is (or the user hears why not).
+      void this.placeAssets([path], { x, y })
+      return
+    }
     if (path && isObjectPath(path)) {
       this.world.clearPreview()
       void placeObject(path, { x, y })
@@ -2319,6 +2537,8 @@ export class ViewportEngine implements ViewportHandle {
   }
 
   async placeAssets(paths: string[], at?: { x: number; y: number }): Promise<string[]> {
+    // FBX / OBJ / Collada: their converted .glb (lib/model-conversions.ts).
+    if (paths.some(isConvertibleModelPath)) paths = await modelPathsForPlacing(paths)
     const placedObjects: string[] = []
     for (const path of paths.filter(isObjectPath)) {
       const id = await placeObject(path, at)
@@ -2752,6 +2972,49 @@ export class ViewportEngine implements ViewportHandle {
     return this.sync.doc
   }
 
+  /** Shows the scene changed by `preview` (a sequence's moment, sequences/preview.ts) instead of the document, which is never touched; null shows the document again. */
+  private docPreview: ((doc: SceneDoc) => SceneDoc) | null = null
+  /** Mesh and model opacity a preview set, with what they had (put back exactly). */
+  private previewOpacity = new Map<string, { target: { opacity: number; transparent?: boolean; needsUpdate?: boolean }; opacity: number; transparent?: boolean }>()
+
+  private withPreview(doc: SceneDoc | null): SceneDoc | null {
+    return doc && this.docPreview ? this.docPreview(doc) : doc
+  }
+
+  setDocPreview(preview: ((doc: SceneDoc) => SceneDoc) | null): void {
+    if (this.disposed) return
+    this.docPreview = preview
+    const state = sceneStore.getState()
+    this.applyDoc(this.withPreview(state.doc), state.path, this.sync.doc)
+    this.requestRender()
+  }
+
+  /** Opacity of drawn meshes and models for a preview (no scene field holds it); objects left out get theirs back. */
+  setPreviewOpacity(values: readonly { id: string; opacity: number }[]): void {
+    const wanted = new Map(values.map((v) => [v.id, v.opacity]))
+    for (const [id, saved] of this.previewOpacity) {
+      if (wanted.has(id)) continue
+      saved.target.opacity = saved.opacity
+      if (saved.transparent !== undefined && saved.target.transparent !== saved.transparent) {
+        saved.target.transparent = saved.transparent
+        saved.target.needsUpdate = true
+      }
+      this.previewOpacity.delete(id)
+    }
+    for (const [id, opacity] of wanted) {
+      const view = this.sync.views.get(id)
+      const target = (view?.model ?? (view?.mesh && !isSharedMaterial(view.mesh.material) ? view.mesh.material : null)) as { opacity: number; transparent?: boolean; needsUpdate?: boolean } | null
+      if (!target) continue
+      if (!this.previewOpacity.has(id)) this.previewOpacity.set(id, { target, opacity: target.opacity, ...(view?.model ? {} : { transparent: target.transparent }) })
+      target.opacity = opacity
+      if (!view?.model && target.transparent !== opacity < 1) {
+        target.transparent = opacity < 1
+        target.needsUpdate = true
+      }
+    }
+    this.requestRender()
+  }
+
   private spot: { group: Group; raf: number } | null = null
 
   /** Looks at a place and marks it for a moment: a ring on the ground and a soft column that fade (nothing in the scene changes). */
@@ -2925,7 +3188,7 @@ export class ViewportEngine implements ViewportHandle {
     if (this.disposed || this.backend.contextLost) throw new Error('The viewport is not available.')
     // Make sure the view reflects the latest document even if no frame ran yet.
     const state = sceneStore.getState()
-    this.applyDoc(state.doc, state.path, this.sync.doc)
+    this.applyDoc(this.withPreview(state.doc), state.path, this.sync.doc)
     this.controller.apply()
     return captureView(this.backend, maxSize, {
       render: (pixelRatio) => {

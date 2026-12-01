@@ -63,6 +63,13 @@ import type { EntitySound, SoundSystem } from './sound/system'
 import type { SoundPlayer } from './sound/api'
 import type { HealthApi } from './gameplay/types'
 import { SILENT_PLAYER } from './sound/silent'
+import { endNavigation, stepNavigation } from './nav'
+import { PathImpl } from './path'
+import { pathOf } from '@shared/path/format'
+import { traceOf } from './trace'
+import { JointSystem } from './physics/joints'
+import { specSourceIds } from './spec-sources'
+import { jointOf } from '@shared/joint/format'
 
 /** Components the engine interprets; everything else is custom data. */
 const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'model', 'light', 'camera', 'body', 'collider', 'terrain', 'tilemap', 'effect', 'sound', 'splat', BEHAVIORS_KEY])
@@ -177,6 +184,8 @@ export class EntityImpl implements Entity, PhysicsEntity {
   effect: EffectImpl | null = null
   /** The `splat` component's splat (`entity.splat`). */
   splat: SplatImpl | null = null
+  /** The `path` component's route (`entity.path`). */
+  path: PathImpl | null = null
   /** Its sounds (`entity.sound`), made on first use or by a sound component. */
   soundPlayer: EntitySound | null = null
   body: BodyImpl | null = null
@@ -356,6 +365,11 @@ export class EntityImpl implements Entity, PhysicsEntity {
     return this.body?.collider ?? null
   }
 
+  /** The `joint` component's connection (physics/joints.ts). */
+  get joint() {
+    return this.world.joints.of(this)
+  }
+
   data<T = any>(key: string): T | undefined {
     return this.components[key] as T | undefined
   }
@@ -468,9 +482,21 @@ export class SceneWorld {
   /** Game time effects have not been stepped by yet (they step right before drawing, with current matrices). */
   private effectTime = 0
 
+  /** Joints of `joint` components (physics/joints.ts). */
+  readonly joints: JointSystem
+
   constructor(readonly services: WorldServices) {
     this.root.name = 'Entities'
     this.root.userData.identityRoot = true
+    this.joints = new JointSystem({
+      physics: services.physics,
+      entity: (id) => {
+        const entity = this.entities.get(id)
+        return entity && !entity.destroyed ? entity : null
+      },
+      warn: (entity, message) => services.warn(`"${entity.name}" ${message}`, { entityId: entity.id, entityName: entity.name }),
+    })
+    services.physics.joints = this.joints
   }
 
   markDirty(): void {
@@ -520,7 +546,7 @@ export class SceneWorld {
   }
 
   /** Creates entities (flat list with `parent` ids; unknown parents attach under `parentOverride` or the root). */
-  private createAll(list: readonly SceneEntity[], parentOverride: EntityImpl | null, options?: SpawnOptions): EntityImpl[] {
+  private createAll(list: readonly SceneEntity[], parentOverride: EntityImpl | null, options?: SpawnOptions, aliases?: ReadonlyMap<string, string>): EntityImpl[] {
     const created: EntityImpl[] = []
     const local = new Map<string, EntityImpl>()
     for (const source of list) {
@@ -571,6 +597,8 @@ export class SceneWorld {
         entity.body ??= entity.splatWorld.body
       }
     }
+    // Joints once every body of the batch exists (before behaviors, so `entity.joint` is there in setup).
+    this.joints.created(created, aliases)
 
     const instances: BehaviorInstance[] = []
     for (const entity of created) this.attachBehaviors(entity, instances)
@@ -678,6 +706,8 @@ export class SceneWorld {
     if ((c as { splat?: unknown }).splat && this.services.splatRender) {
       entity.splat = new SplatImpl(this.services.splatRender, object, (c as { splat?: unknown }).splat, entity.id, () => this.services.game.time.elapsed, (message) => this.services.warn(message, { entityId: entity.id, entityName: entity.name }))
     }
+    const path = pathOf(components)
+    if (path) entity.path = new PathImpl(object, path)
     if (c.camera) {
       entity.camera = createCamera(c.camera)
       entity.camera.userData.entityId = entity.id
@@ -790,6 +820,8 @@ export class SceneWorld {
   }
 
   fixedUpdate(dt: number): void {
+    // 3D navigation: a slice of navmesh baking, then the crowd plans this step (runtime/nav).
+    stepNavigation(this.services.game, dt)
     this.run(this.fixedUpdaters, 'fixedUpdate', dt)
   }
 
@@ -1002,7 +1034,7 @@ export class SceneWorld {
   /** Scene-format data of an existing entity and its subtree, with its current transform and data. */
   private specOf(entity: EntityImpl): EntitySpec {
     const object = entity.object3D
-    return {
+    const spec: EntitySpec = {
       name: entity.name,
       enabled: entity.enabled,
       transform: {
@@ -1013,10 +1045,13 @@ export class SceneWorld {
       components: jsonClone(entity.components) as EntitySpec['components'],
       children: entity.childEntities.filter((c) => !c.destroyed).map((c) => this.specOf(c)),
     }
+    // Joints within the copy connect the new parts to each other (physics/joints.ts).
+    specSourceIds.set(spec, entity.id)
+    return spec
   }
 
-  /** Flattens a spec tree into validated scene entities with fresh ids. */
-  private flatten(spec: EntitySpec, parentId: string | null, out: SceneEntity[]): void {
+  /** Flattens a spec tree into validated scene entities with fresh ids (`aliases`: original id -> new id, for joints). */
+  private flatten(spec: EntitySpec, parentId: string | null, out: SceneEntity[], aliases?: Map<string, string>): void {
     if (!spec || typeof spec !== 'object') throw new TypeError('game.spawn(spec) needs an object like { name, components: { mesh: { shape: "box" } } }.')
     const { children, id, ...rest } = spec
     if (id !== undefined && this.entities.has(id)) throw new Error(`game.spawn: an entity with id "${id}" already exists. Leave out "id" to get a new one.`)
@@ -1030,7 +1065,9 @@ export class SceneWorld {
       throw new Error(`game.spawn: invalid entity data (${issues}). Use the scene-file format: transform in degrees, components like in scene files.`)
     }
     out.push(parsed.data)
-    for (const child of children ?? []) this.flatten(child, entityId, out)
+    const original = specSourceIds.get(spec) ?? id
+    if (aliases && original !== undefined) aliases.set(original, entityId)
+    for (const child of children ?? []) this.flatten(child, entityId, out, aliases)
   }
 
   spawn(source: EntitySpec | Entity, options?: SpawnOptions): Entity {
@@ -1046,8 +1083,9 @@ export class SceneWorld {
     if (options?.parent !== undefined) parent = (options.parent as EntityImpl | null) ?? null
     if (parent?.destroyed) throw new Error(`game.spawn: the parent "${parent.name}" was destroyed.`)
     const flat: SceneEntity[] = []
-    this.flatten(spec, null, flat)
-    const created = this.createAll(flat, parent, options)
+    const aliases = new Map<string, string>()
+    this.flatten(spec, null, flat, aliases)
+    const created = this.createAll(flat, parent, options, aliases)
     return created[0]!
   }
 
@@ -1060,6 +1098,8 @@ export class SceneWorld {
     for (const instance of entity.instances) instance.dispose()
     entity.destroyed = true
     entity.updateActive()
+    // Joints it holds or is held by let go before its body goes.
+    this.joints.gone(entity)
     if (entity.body) {
       this.services.physics.detach(entity.body)
       entity.body = null
@@ -1109,12 +1149,15 @@ export class SceneWorld {
     const cameraIndex = this.cameraEntities.indexOf(entity)
     if (cameraIndex >= 0) this.cameraEntities.splice(cameraIndex, 1)
     this.entities.delete(entity.id)
+    traceOf(this.services.game)?.noteGone(entity.id, entity.name)
     this.entityList = null
     this.dirty = true
   }
 
   /** Destroys everything (scene change or shutdown). */
   destroyAll(): void {
+    // The scene ends: its navmesh and crowd are freed.
+    endNavigation(this.services.game)
     for (const entity of [...this.entities.values()]) if (!entity.parentEntity) this.destroyEntity(entity)
     for (const entity of [...this.entities.values()]) this.destroyEntity(entity)
     this.compact()
@@ -1150,6 +1193,43 @@ export class SceneWorld {
   }
 
   // --- host requests ------------------------------------------------------------------------
+
+  /** The editor changed a Path's points or settings during Play: followers use the new route at once. */
+  setPath(entityId: string, component: unknown): boolean {
+    const entity = this.entities.get(entityId)
+    const path = pathOf({ path: component })
+    if (!entity || !path) return false
+    entity.components.path = jsonClone(path)
+    if (entity.path) entity.path.set(path)
+    else entity.path = new PathImpl(entity.object3D, path)
+    return true
+  }
+
+  /**
+   * The editor changed an object's sequence during Play (or removed it: null): the component is
+   * replaced (the game's Sequences pick it up). Returns the object, or null when there is none.
+   */
+  setSequence(entityId: string, component: unknown): Entity | null {
+    const entity = this.entities.get(entityId)
+    if (!entity || entity.destroyed) return null
+    if (component === null || component === undefined || typeof component !== 'object') delete (entity.components as Record<string, unknown>).sequence
+    else (entity.components as Record<string, unknown>).sequence = jsonClone(component)
+    return entity
+  }
+
+  /** The editor changed a joint's settings during Play (or removed it: null): it is remade where both sides are now. */
+  setJoint(entityId: string, component: unknown): boolean {
+    const entity = this.entities.get(entityId)
+    if (!entity || entity.destroyed) return false
+    if (component === null || component === undefined) {
+      this.joints.set(entity, null)
+      return true
+    }
+    const joint = jointOf({ joint: component })
+    if (!joint) return false
+    this.joints.set(entity, joint)
+    return true
+  }
 
   /** Applies the editor's parameter overrides to a running behavior. Returns false when there is no such behavior. */
   setParams(entityId: string, behavior: string, params: Record<string, unknown>): boolean {

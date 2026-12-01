@@ -18,6 +18,7 @@ import { z } from 'zod'
 import { FORMAT_PREFIX } from '@shared/naming'
 import { EntitySchema, type Entity, type Vec3 } from '@shared/scene'
 import { COPY_KEY, ObjectDocSchema, copyOfEntity, type ObjectDoc } from '@shared/objects/format'
+import { remapJointTarget } from '@shared/joint/format'
 
 export const CLIPBOARD_FORMAT = `${FORMAT_PREFIX}clipboard`
 export const CLIPBOARD_VERSION = 1
@@ -140,6 +141,8 @@ export function entitiesForPaste(doc: Pick<ClipboardDoc, 'entities'>, options: P
         Object.entries(behaviors).map(([name, params]) => [name, Object.fromEntries(Object.entries(params).map(([k, v]) => [k, typeof v === 'string' && ids.has(v) ? ids.get(v)! : v]))]),
       )
     }
+    // So does a joint to another pasted object.
+    remapJointTarget(components, ids)
     return e
   })
   return { entities, roots }

@@ -56,6 +56,28 @@ describe('the file check after a shell command', () => {
     expect(problem).not.toContain('old-broken')
   })
 
+  it('type-checks game code a command made, changed or removed, and says nothing when no code changed', async () => {
+    await put('behaviors/Old.ts', 'export {}')
+    const calls: (readonly string[])[] = []
+    const report = async (_root: string, files: readonly string[]) => {
+      calls.push(files)
+      return 'Type check: 2 type errors in game code.'
+    }
+    const check = new ShellFileCheck(dir, undefined, report)
+    await check.start('call-1')
+    await put('behaviors/Hero.ts', 'export const a = 1')
+    await put('lib/util.js', 'export const b = 2')
+    await rm(join(dir, 'behaviors', 'Old.ts'))
+    await put('notes.md', 'changed')
+    const result = await check.finish('call-1')
+    expect(calls).toEqual([['behaviors/Hero.ts', 'behaviors/Old.ts', 'lib/util.js']])
+    expect(result.message).toBe('Type check: 2 type errors in game code.')
+    await check.start('call-2')
+    await put('notes.md', 'again')
+    expect((await check.finish('call-2')).message).toBeNull()
+    expect(calls).toHaveLength(1)
+  })
+
   it('stays quiet when a command changed nothing the editor reads', async () => {
     const check = new ShellFileCheck(dir)
     await check.start('call-1')

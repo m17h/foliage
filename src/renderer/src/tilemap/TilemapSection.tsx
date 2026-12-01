@@ -8,10 +8,11 @@ import { HelpButton } from '@/learn/HelpButton'
 import { Brush, Grid3x3, Shirt } from 'lucide-react'
 import { updateEntity } from '@shared/scene-ops'
 import { liquidFrontOf, type TilemapComponent } from '@shared/tilemap/format'
+import { tileLightOf } from '@shared/tilemap/lights'
 import { Button, Checkbox, Field, More, NumberField, Section, Select, toast } from '@/components/ui'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { useEditorStore } from '@/store/editor'
-import { dressPlaces, resizeTilemapEdges, setTilemapLayerVisible, setTilemapLiquidFront, type MapEdges } from './actions'
+import { dressPlaces, resizeTilemapEdges, setTilemapLayerVisible, setTilemapLiquidFront, setTilemapTileLight, type MapEdges } from './actions'
 import { tileTools, useTileTools } from './painter'
 import { useTilemapStore } from './store'
 
@@ -63,7 +64,7 @@ export function TilemapSection({ id }: { id: string }) {
             ))}
           </div>
         ) : null}
-        <More id="inspector.tilemap" count={map?.doc.view === 'side' ? 4 : 3}>
+        <More id="inspector.tilemap" count={map?.doc.view === 'side' ? 5 : 4}>
           {map ? <SizeRow file={map.path} size={map.doc.size} /> : null}
           {map?.doc.view === 'side' ? (
             <Field label="Water tint" hint="Side view: how much water and lava show over a hero, enemy or coin in them (0%: drawn only behind them)">
@@ -77,6 +78,22 @@ export function TilemapSection({ id }: { id: string }) {
                 precision={0}
                 unit="%"
                 onChange={(v) => setTilemapLiquidFront(map.path, v / 100)}
+                className="w-20"
+              />
+            </Field>
+          ) : null}
+          {map ? (
+            <Field label="Tile light" hint="How brightly torch and lava tiles light what is around them when the scene uses 2D light (0%: no light)">
+              <NumberField
+                aria-label="Tile light"
+                data-testid="tilemap-tile-light"
+                value={Math.round(tileLightOf(map.doc) * 100)}
+                min={0}
+                max={300}
+                step={10}
+                precision={0}
+                unit="%"
+                onChange={(v) => setTilemapTileLight(map.path, v / 100)}
                 className="w-20"
               />
             </Field>

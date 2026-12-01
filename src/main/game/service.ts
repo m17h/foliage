@@ -30,6 +30,13 @@ interface Session {
 
 let nextBuildId = 1
 let session: Session | null = null
+const builtListeners = new Set<(info: GameBuildInfo) => void>()
+
+/** Called after every finished build of the open project (the Console's type check, type-console.ts). */
+export function onGameBuilt(listener: (info: GameBuildInfo) => void): () => void {
+  builtListeners.add(listener)
+  return () => builtListeners.delete(listener)
+}
 
 function failed(text: string): BuildResult {
   return { id: nextBuildId++, ok: false, errors: [{ text }], warnings: [], durationMs: 0, behaviorFiles: [] }
@@ -79,6 +86,7 @@ function openSession(project: ProjectInfo): void {
       }
       current.latest = info(current, result, output?.hash ?? null, trigger)
       emit('game:built', current.latest)
+      for (const listener of builtListeners) listener(current.latest)
     },
   })
   void current.queue.request({ trigger: 'open' }).catch(() => undefined)

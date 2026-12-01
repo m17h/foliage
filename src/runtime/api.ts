@@ -16,6 +16,8 @@ import type { Tilemap } from './tilemap/api'
 import type { EffectPlayer, Effects } from './effects/api'
 import type { SplatPlayer } from './render/splats/api'
 import type { Music, SoundPlayer, Sounds } from './sound/api'
+import type { Tween, TweenGroupOptions, TweenOptions, TweenStep, TweenTo } from './tween-api'
+import type { SequencePlayer } from './sequence-api'
 import type {
   BufferGeometry,
   Euler,
@@ -33,6 +35,7 @@ import type {
   WebGLRenderer,
 } from 'three'
 import type { input as ZodInput } from 'zod'
+import type { JointComponent, JointKind } from '@shared/joint/format'
 import type { ActionKind, GamepadLayout } from '@shared/controls'
 import type { BodyKind, ColliderShape, ComponentsSchema, SceneMode, SpriteBillboard } from '@shared/scene'
 
@@ -73,7 +76,7 @@ export type ParamSpecInput =
    * `auto` says what an empty value means when the behavior finds one itself (first with one of
    * these behaviors, else this tag, else this component): the editor then shows "Automatic: <name>".
    */
-  | (ParamCommon & { type: 'entity'; default?: null; auto?: { behaviors?: string[]; tag?: string; component?: 'camera' | 'light' | 'model' | 'sprite' | 'mesh' | 'body' | 'collider' } })
+  | (ParamCommon & { type: 'entity'; default?: null; auto?: { behaviors?: string[]; tag?: string; component?: 'camera' | 'light' | 'model' | 'sprite' | 'mesh' | 'body' | 'collider' }; /** The editor's picker offers only objects with this part (e.g. 'path'). */ pick?: 'path' | 'camera' | 'light' | 'model' | 'sprite' | 'mesh' | 'body' | 'collider' | 'sequence' })
   /** A keyboard key or mouse button code: "Space", "KeyE", "ShiftLeft", "Mouse0". Prefer `action`. */
   | (ParamCommon & { type: 'key'; default: string })
   /**
@@ -86,13 +89,56 @@ export type ParamSpecInput =
   | (ParamCommon & { type: 'object'; default: string })
   /** A sound ("builtin:coin", a .sound.json or an audio file; empty: none): `game.sound.play(params.hit)`. The user picks it from a list. */
   | (ParamCommon & { type: 'sound'; default: string })
+  /**
+   * A list the user edits on the card (add, remove, reorder). `item`: a list of single values,
+   * e.g. `{ type: 'list', item: { type: 'sound' }, default: ['builtin:coin'] }` -> `readonly string[]`.
+   * `fields`: a table whose rows are records, e.g. a wave list
+   * `{ type: 'list', itemLabel: 'Wave', fields: { enemy: { type: 'object' }, count: { type: 'number', default: 3, min: 1 } }, default: [{ enemy: 'assets/objects/slime.object.json', count: 5 }] }`
+   * -> `readonly { enemy: string; count: number }[]`. Rows may leave fields out (they get the field's default).
+   */
+  | (ParamCommon & ListCommon & { type: 'list'; item: ListItemInput; fields?: never; default?: readonly unknown[] })
+  | (ParamCommon & ListCommon & { type: 'list'; fields: Readonly<Record<string, ListItemInput>>; item?: never; default?: readonly Readonly<Record<string, unknown>>[] })
+
+interface ListCommon {
+  /** Fewest / most items the user can leave (the card disables Remove / Add at the limit). */
+  min?: number
+  max?: number
+  /** What one item is called, e.g. "Wave": rows read "Wave 1", "Wave 2" and the button "Add wave". */
+  itemLabel?: string
+}
+
+interface ListItemCommon {
+  /** Column heading (tables) or the item's name. */
+  label?: string
+  description?: string
+}
+
+/** One item of a list (or one field of a table row): a simple parameter type. `default` is what a new item gets (else 0, off, empty, the first option). */
+export type ListItemInput =
+  | (ListItemCommon & { type: 'number'; default?: number; min?: number; max?: number; step?: number; unit?: string })
+  | (ListItemCommon & { type: 'boolean'; default?: boolean })
+  | (ListItemCommon & { type: 'string'; default?: string; multiline?: boolean })
+  | (ListItemCommon & { type: 'select'; default?: string; options: readonly (string | { readonly value: string; readonly label: string })[] })
+  | (ListItemCommon & { type: 'color'; default?: string })
+  | (ListItemCommon & { type: 'vec3'; default?: readonly [number, number, number] })
+  | (ListItemCommon & { type: 'entity'; default?: null })
+  | (ListItemCommon & { type: 'key'; default?: string })
+  | (ListItemCommon & { type: 'action'; default?: string; kind?: ActionKind })
+  | (ListItemCommon & { type: 'object'; default?: string })
+  | (ListItemCommon & { type: 'sound'; default?: string })
 
 export type ParamSpecs = Record<string, ParamSpecInput>
 
 type SelectValue<O> = O extends string ? O : O extends { readonly value: infer V } ? V : never
 
-/** Runtime value of a parameter: number, boolean, string, Vector3 (vec3), Entity | null (entity). */
-export type ParamValue<S> = S extends { type: 'number' }
+/** Runtime value of a parameter: number, boolean, string, Vector3 (vec3), Entity | null (entity), readonly arrays (list). */
+export type ParamValue<S> = S extends { type: 'list'; fields: infer F extends Readonly<Record<string, ListItemInput>> }
+  ? readonly { readonly [K in keyof F]: ParamValue<F[K]> }[]
+  : S extends { type: 'list'; item: infer I extends ListItemInput }
+    ? readonly ParamValue<I>[]
+    : ParamValueSimple<S>
+
+type ParamValueSimple<S> = S extends { type: 'number' }
   ? number
   : S extends { type: 'boolean' }
     ? boolean
@@ -213,6 +259,74 @@ export type BehaviorApi<B> = B extends Behavior<any, infer I> ? I : never
 
 // --- entities ---------------------------------------------------------------------
 
+/** Where a position is nearest to a path. */
+export interface PathClosest {
+  /** The nearest point on the path (world space). */
+  point: Vector3
+  /** How far along the path it is (meters). */
+  distance: number
+  /** How far the position is from it (meters). */
+  offset: number
+}
+
+/**
+ * A Path object's route (`entity.path`), in world space: it follows the object when it moves.
+ * Distances are meters along the path; open paths clamp them to 0..length, loops wrap around.
+ */
+export interface PathApi {
+  readonly length: number
+  /** A loop (its last point joins its first). */
+  readonly closed: boolean
+  /** Curved through its points (else straight lines between them). */
+  readonly smooth: boolean
+  /** Its points, in order (copies). */
+  readonly points: readonly Vector3[]
+  /** How far along the path each of its points is. */
+  readonly pointDistances: readonly number[]
+  pointAt(distance: number, target?: Vector3): Vector3
+  /** The way the path runs there (length 1). */
+  directionAt(distance: number, target?: Vector3): Vector3
+  /** 0 is the start, 1 the end. */
+  pointAtFraction(fraction: number, target?: Vector3): Vector3
+  /** A distance brought onto the path (wrapped for loops, clamped for open paths). */
+  wrap(distance: number): number
+  closest(position: Vector3): PathClosest
+  /** Points to walk through: its own points (straight), or about `spacing` m apart (smooth); `pingPong`: an open path there and back. */
+  waypoints(spacing?: number, pingPong?: boolean): Vector3[]
+}
+
+/** Settings of a joint (the `joint` component's fields); `to` may be an entity or its id (null: the world). */
+export type JointOptions = Partial<Omit<JointComponent, 'to'>> & { to?: Entity | string | null }
+
+/**
+ * The `joint` component's connection (`entity.joint`): a hinge, slider, rope, spring, ball joint or
+ * weld holding this object to `target` (null: the world). Angles are degrees, slider and rope values
+ * meters, all measured from where it started (see engine_reference "joints").
+ */
+export interface JointApi {
+  readonly kind: JointKind
+  /** What it is connected to; null: a fixed point in the world. */
+  readonly target: Entity | null
+  /** False once broken, when a side was destroyed, or when it could not be made (the console says why). */
+  readonly connected: boolean
+  /** Hinge: degrees turned from where it started (-180..180). Other kinds: 0. */
+  readonly angle: number
+  /** Slider: meters slid along its axis from where it started. Other kinds: 0. */
+  readonly position: number
+  /** Meters between the two anchors now (a rope's current length). */
+  readonly distance: number
+  /** Hinge (degrees per second) or slider (meters per second) motor speed; runs while `motorStrength` > 0. */
+  motorSpeed: number
+  /** How hard the motor drives (0: off). */
+  motorStrength: number
+  /** Hinge degrees or slider meters, [min, max]; null: free. */
+  limits: readonly [number, number] | null
+  /** Changes settings, e.g. `{ length: 2 }` or `{ to: other }`; it is remade where both sides are now when needed. */
+  set(settings: JointOptions): void
+  /** Lets go for good (a rope snapping, a door torn off). */
+  break(): void
+}
+
 export interface Entity {
   /** Unique id in the scene (the id stored in the scene file). */
   readonly id: string
@@ -252,6 +366,10 @@ export interface Entity {
   readonly sound: SoundPlayer
   /** Its Health behavior (gameplay kit): `amount`, `damage(1)`, `heal(1)`, `on('defeated', fn)`; null without one. */
   readonly health: HealthApi | null
+  /** The `path` component's route in world space: `length`, `pointAt(d)`, `directionAt(d)`, `closest(pos)` (see engine_reference "paths"). */
+  readonly path: PathApi | null
+  /** The `joint` component's connection: `angle`, `motorSpeed`, `limits`, `set({...})`, `break()`; null without one (see engine_reference "joints"). */
+  readonly joint: JointApi | null
 
   /**
    * Local transform (relative to the parent), the same objects as `object3D.position` etc. Rotation in radians.
@@ -779,6 +897,11 @@ export interface Physics {
    * error). Calling it again returns the same character.
    */
   addCharacter(entity: Entity, options?: CharacterOptions): Character
+  /**
+   * Connects an entity with a body to another (`to`, null: the world) with a joint, like a `joint`
+   * component: `physics.connect(lamp, { kind: 'rope', to: hook, length: 2 })`. Replaces a joint it has.
+   */
+  connect(entity: Entity, joint: JointOptions & { kind: JointKind | string }): JointApi
   /** The Rapier world and module, for joints, custom shapes and anything else. */
   readonly world: RAPIER.World
   readonly RAPIER: typeof RAPIER
@@ -916,6 +1039,62 @@ export interface SaveData {
   clear(): void
 }
 
+/** A sound group's volume the player sets: `master` scales them all. */
+export type VolumeGroup = import('@shared/sound/format').SoundGroup | 'master'
+
+/** One row of the player's controls (`game.settings.controls()`): an action (one way of a direction) and its keys now. */
+export interface SettingsControl {
+  action: string
+  /** For a direction ("move"): which of its keys. */
+  way?: 'up' | 'down' | 'left' | 'right'
+  /** "Jump", "Move up". */
+  label: string
+  /** Its keyboard or mouse key(s), as shown ("Space"); "—" when none. */
+  keyboard: string
+  /** Its controller button(s), as shown ("A", "Left stick"). */
+  gamepad: string
+  /** The controller side can't be changed (a direction moves with the stick). */
+  gamepadFixed: boolean
+}
+
+/** What `game.settings.rebind` did: a sentence to show the player, and which other action gave up the key. */
+export interface SettingsRebind {
+  ok: boolean
+  /** "Jump: K. K was Interact's: Interact is now Space." / "Esc is kept for the menu." */
+  message: string
+  swapped?: { action: string; way?: 'up' | 'down' | 'left' | 'right' }
+}
+
+/**
+ * The player's settings (`game.settings`): volumes, full screen, their own keys, and values a game
+ * keeps with them. Kept between plays apart from saved progress (a new game keeps them). GameRules'
+ * Settings screen (pause menu and title card) uses these; a game with menus of its own can too.
+ */
+export interface GameSettings {
+  /** A group's volume as the player set it (0..1): master, music, effects, ambience, voices, interface. */
+  volume(group: VolumeGroup): number
+  /** Sets a group's volume now and keeps it. */
+  setVolume(group: VolumeGroup, volume: number): void
+  /** The game can switch full screen here (exported games; not Play in the editor). */
+  readonly fullscreenAvailable: boolean
+  readonly fullscreen: boolean
+  /** Switches full screen (a web page allows it right after a key press or click). Resolves with whether it did. */
+  setFullscreen(on: boolean): Promise<boolean>
+  /** The actions a Settings screen offers to change, with their keys now (the character's and those the game reads). */
+  controls(): SettingsControl[]
+  /** Gives an action a key or controller button (`code`: "KeyK", "GamepadY", "Mouse1"); a direction takes a `way`. Another action that had it swaps. */
+  rebind(action: string, code: string, way?: 'up' | 'down' | 'left' | 'right'): SettingsRebind
+  /** The game's own keys again. */
+  resetControls(): void
+  /** Which actions `controls()` lists (null: automatic). */
+  showControls(actions: string[] | null): void
+  /** A value kept with the settings (not the save): `game.settings.get('subtitles', true)`. */
+  get<T = unknown>(key: string, fallback?: T): T
+  set(key: string, value: unknown): void
+  /** Everything back to the game's defaults: volumes, keys and kept values. */
+  reset(): void
+}
+
 /** How `game.loadScene` changes scenes. */
 export interface SceneLoadOptions {
   /** Fade out and in: true (a short black fade), seconds, or `{ seconds, color }`. Default: no fade. */
@@ -998,6 +1177,30 @@ export interface Game {
   after(seconds: number, fn: () => void): () => void
   /** Calls `fn` every `seconds` of game time. Returns a cancel function. */
   every(seconds: number, fn: () => void): () => void
+  /**
+   * Changes values smoothly over game time with an easing curve: numbers, vectors, rotations
+   * (quaternions slerp), colors. `game.tween(entity.position, { y: '+=1' }, { seconds: 0.4, ease: 'backOut' })`,
+   * `game.tween(entity.scale, 1, { from: 0, ease: 'backOut' })` (pop in), `game.tween(entity.sprite, { opacity: 0 })`,
+   * `game.tween(entity.light, { intensity: 0 })`, a bob: `{ repeat: true, yoyo: true, ease: 'sineInOut' }`.
+   * Starts from where the value is; a new tween of the same value takes over (no stop needed). It is dropped
+   * when its object is destroyed; moving an object with a body carries what stands on it. `await` it, or
+   * `stop()`, `finish()`, `pause()`. Options and eases: engine_reference "tweens".
+   */
+  tween<T extends object>(target: T, to: TweenTo<T>, options?: TweenOptions<T>): Tween
+  /**
+   * Steps one after another, as one tween: tweens written in the list, seconds to wait, functions
+   * to call, and lists that run together. `game.chain([game.tween(lid.rotation, { x: -1.2 }), 0.5, () => game.sound.play('chime')], { repeat: 1 })`.
+   */
+  chain(steps: readonly TweenStep[], options?: TweenGroupOptions): Tween
+  /** Steps that run together, as one tween (ends with the longest). Same steps as `chain`. */
+  parallel(steps: readonly TweenStep[], options?: TweenGroupOptions): Tween
+  /**
+   * The player of a Sequence object (the object, its id or name): its timeline made in the editor
+   * or written as a `sequence` component. `await game.sequence('door-opens')?.play()`, `stop()`,
+   * `seek(1.5)`, `time`, `skip()`; `play({ holdPlayer: true, skip: 'pause' })` for a cutscene. Null when
+   * the object has no sequence. See engine_reference "sequences".
+   */
+  sequence(target: Entity | string): SequencePlayer | null
 
   /** HTML layer over the game view for HUD and menus. It ignores the mouse; set `pointer-events: auto` on clickable elements. */
   readonly ui: HTMLElement
@@ -1020,6 +1223,8 @@ export interface Game {
   readonly paused: boolean
   /** Saved progress: `game.save.set('bestTime', 42)`, `get('bestTime', 0)`, `write()`, `continue()`, `clear()`. */
   readonly save: SaveData
+  /** The player's settings, kept apart from the save: `settings.setVolume('music', 0.5)`, `rebind('jump', 'KeyK')`, `setFullscreen(true)`, `get`/`set`. */
+  readonly settings: GameSettings
   /** URL of a project file (e.g. "assets/hero.glb") for loaders and fetch. */
   url(path: string): string
   /** The 3D world's time of day (turns the sun; sky, fog and shadows follow) and rendering quality. */
@@ -1052,6 +1257,33 @@ export interface Game {
   readonly sliders: Sliders
   /** The player's counters and items for the whole run: `game.inventory.add('coins')`, `has('gold key')`, `on('coins', fn)` (see engine_reference "gameplay"). */
   readonly inventory: Inventory
+  /** Where characters can walk (3D: the baked navmesh): `game.nav.path(from, to)`, `reachable`, `closest`, `randomPoint` (see engine_reference "navigation"). */
+  readonly nav: Navigation
+}
+
+/**
+ * Where characters can walk. In 3D scenes the engine bakes a navmesh from the
+ * static colliders (walls, buildings, terrain, trees; not triggers or moving
+ * things) once something asks, and keeps it up to date when they change
+ * (a door opening, a wall destroyed). Enemy and Companion walk it and steer
+ * around each other. Until it is ready (`status` 'loading' or 'baking'), and
+ * in 2D, the answers come from a simpler grid search.
+ */
+export interface Navigation {
+  /** 'off' (2D), 'loading', 'baking', 'ready', or 'failed' (the grid search answers instead). */
+  readonly status: 'off' | 'loading' | 'baking' | 'ready' | 'failed'
+  /** Resolves true once the navmesh is ready (false: there won't be one). */
+  ready(): Promise<boolean>
+  /** A walkable route: corner points from `from` to `to` (the last is `to`, or the nearest point to it that can be reached); null when there is no way at all. */
+  path(from: Vector3, to: Vector3): Vector3[] | null
+  /** True when a walker can get from `from` all the way to `to`. */
+  reachable(from: Vector3, to: Vector3): boolean
+  /** The nearest walkable point within `reach` m (default 2), or null. */
+  closest(point: Vector3, reach?: number): Vector3 | null
+  /** A random walkable point within `radius` m of `around` (wandering, spawning), or null. */
+  randomPoint(around: Vector3, radius: number): Vector3 | null
+  /** Bakes the navmesh again (moved walls are noticed by themselves; this is for anything else). */
+  rebuild(): void
 }
 
 /** Default export of the optional `game.ts`: runs once before the first scene loads. May be async. */

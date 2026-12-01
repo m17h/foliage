@@ -1,19 +1,22 @@
 /**
  * Play mode in the main process: the game build service, the `age-game://`
  * origin that serves the running game, frame security for that origin, and
- * the main-process engine methods (`game.check`, `game.capture`).
+ * the main-process engine methods (`game.check` with the type check, `game.capture`).
  */
 import { nativeImage, protocol, session, webFrameMain, type BrowserWindow, type WebContents } from 'electron'
 import { GAME_ORIGIN, GAME_SCHEME } from '@shared/play'
 import type { CaptureColliders, EngineCapture } from '@shared/engine-rpc'
-import { getMainWindow, handle, listen } from '../context'
+import { emit, getMainWindow, handle, listen } from '../context'
 import { invokeEngine, registerLocalEngineMethod } from '../engine-rpc'
 import { capturePageWithin, drawsNow, looksBlank } from '../editor-capture'
 import { handleGameRequest } from './protocol'
 import { packStore } from '../motion'
 import { endGameFrames, trackGameFrame } from './processes'
 import { setGameRunning } from './keep-running'
-import { buildGame, getServedBuild, mapStacks, startGameService, stopGameService } from './service'
+import { buildGame, getServedBuild, mapStacks, onGameBuilt, startGameService, stopGameService } from './service'
+import { checkTypesForBuild, enableGameTypeChecks, typeCheckForConsole } from './type-report'
+import { createConsoleTypeChecker } from './type-console'
+import { getCurrentProject } from '../project/state'
 
 /** Must run before the app is ready. */
 export function registerGameScheme(): void {
@@ -66,7 +69,8 @@ const MAX_CAPTURE = 4096
  * The game as the user sees it; `colliders`: with the physics outlines drawn over it (the game draws them
  * on its frames while the picture is taken, then stops).
  */
-async function captureGame(maxSize = 1280, colliders?: CaptureColliders): Promise<EngineCapture> {
+async function captureGame(maxSize = 1280, colliders?: CaptureColliders, navmesh?: boolean): Promise<EngineCapture> {
+  if (navmesh) return captureNavmesh(maxSize)
   if (!colliders) return captureGameView(maxSize)
   await invokeEngine('game.outlines', { on: true, tiles: colliders !== 'objects' })
   try {
@@ -75,6 +79,18 @@ async function captureGame(maxSize = 1280, colliders?: CaptureColliders): Promis
     return await captureGameView(maxSize)
   } finally {
     await invokeEngine('game.outlines', { on: false }).catch(() => undefined)
+  }
+}
+
+/** A picture with the navmesh over the game (3D: where walkers can go); asking for it bakes one if the scene had none yet. */
+async function captureNavmesh(maxSize: number): Promise<EngineCapture> {
+  await invokeEngine('game.navmesh', { on: true })
+  try {
+    // Time to bake (a scene nobody walked in yet) and draw.
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    return await captureGameView(maxSize)
+  } finally {
+    await invokeEngine('game.navmesh', { on: false }).catch(() => undefined)
   }
 }
 
@@ -123,6 +139,7 @@ async function captureGameView(maxSize = 1280): Promise<EngineCapture> {
 export function registerGame(): () => void {
   protocol.handle(GAME_SCHEME, (request) => handleGameRequest(request, { getBuild: getServedBuild, readPackFile: (id, file) => packStore().read(id, file) }))
   installPermissionPolicy()
+  enableGameTypeChecks()
   handle('game:build', (options) => buildGame({ force: options?.force === true }))
   handle('game:mapStacks', (buildId, stacks) => mapStacks(buildId, stacks))
   listen('game:running', (value) => {
@@ -142,10 +159,23 @@ export function registerGame(): () => void {
       errors: result.errors,
       warnings: result.warnings,
       behaviorFiles: result.behaviorFiles,
+      types: await checkTypesForBuild(build.projectPath, result),
     }
   })
-  registerLocalEngineMethod('game.capture', (params) => captureGame(params.maxSize, params.colliders))
-  return startGameService()
+  registerLocalEngineMethod('game.capture', (params) => captureGame(params.maxSize, params.colliders, params.navmesh))
+  // Type errors reach the user too: the Console lists them after each successful build (type-console.ts).
+  const typeChecks = createConsoleTypeChecker(typeCheckForConsole, (types) => emit('game:types', types))
+  const stopTypes = onGameBuilt((info) => typeChecks.afterBuild(info))
+  handle('game:types', () => {
+    const project = getCurrentProject()
+    return project ? typeChecks.latest(project.path) : null
+  })
+  const stopService = startGameService()
+  return () => {
+    stopTypes()
+    typeChecks.dispose()
+    stopService()
+  }
 }
 
 export { stopGameService }

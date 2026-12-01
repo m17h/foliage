@@ -102,10 +102,17 @@ Built-in components:
   \`speed\`, \`height\` (meters to scale it to; 0 = as authored), \`anchor\`
   (\`file\`, \`bottom\`: feet on the entity origin, \`center\`), \`color\` tint,
   \`castShadow\`, \`receiveShadow\`, \`inPlace\` (true: walk cycles stay over the
-  entity). Its front faces the entity's -Z. \`describe_model\` lists clip and
+  entity), \`lod\` (default on: heavy models without a skeleton draw simpler
+  versions far away, switched under a pixel of difference; \`false\` keeps
+  every triangle). Its front faces the entity's -Z. \`describe_model\` lists clip and
   bone names. A model also plays the clips of the animation libraries in
   its sidecar \`<model>.motion.json\` (\`{ "libraries": ["assets/motion/x.glb"] }\`),
-  retargeted to its skeleton (see Shared motion).
+  retargeted to its skeleton (see Shared motion). FBX, OBJ (with its .mtl)
+  and Collada (.dae) files in the project become a \`.glb\` beside them
+  through the user's Blender, by themselves when it is set up (clips,
+  skeleton, materials and textures kept; centimeter files scaled to
+  meters); \`describe_model\` on the source converts it now and names the
+  \`.glb\` to use.
 - \`light\`: \`kind\` (${LIGHT_KINDS.map((s) => `\`${s}\``).join(', ')}), \`color\`, \`intensity\`,
   \`range\` (point/spot), \`angle\` (spot: the full cone angle in degrees),
   \`castShadow\`. Directional and spot lights shine along the entity's local
@@ -120,6 +127,8 @@ Built-in components:
   default dynamic = moved by physics, kinematic = moved by code and pushes
   others, static = never moves), \`mass\` kg (1), \`gravityScale\` (1),
   \`linearDamping\` (0), \`angularDamping\` (0.05), \`lockRotation\` (false).
+- \`joint\`: a hinge, slider, rope, spring, ball joint or weld holding this
+  body to another object (\`to\`) or the world (engine_reference("joints")).
 - \`collider\`: \`shape\` (${list(COLLIDER_SHAPES)}; default auto), \`size\`,
   \`offset\` [x, y, z], \`friction\` (0.5), \`bounciness\` 0-1 (0), \`trigger\`
   (false). \`auto\` fits the entity's mesh exactly; a model gets a capsule
@@ -136,6 +145,12 @@ Built-in components:
   overrides: \`"behaviors": { "Spinner": { "speed": 180 } }\`. Store only
   values that differ from the behavior's defaults (\`{}\` = all defaults).
   Order is execution order.
+- \`path\`: a route the user drags in the view: \`points\` (local [x, y, z]),
+  \`closed\` (false), \`curve\` (\`straight\`/\`smooth\`). Followers and
+  \`entity.path\`: \`paths\`.
+- \`sequence\`: a timeline the user retimes: \`tracks\` of keys for objects'
+  position, rotation, light, color, the camera, sounds, actions
+  (engine_reference("sequences")); the Sequence behavior plays it.
 
 Any other key under \`components\` is custom game data, preserved exactly as
 written (e.g. \`"health": { "max": 100 }\`). \`"tags": ["enemy", ...]\` holds
@@ -207,6 +222,12 @@ physics). Pressing Play bundles the project; build errors show in the
 editor console. Imports: \`'engine'\`, \`'three'\` (and \`three/addons/...\`),
 \`'@dimforge/rapier3d-compat'\`, and relative project files. No npm packages,
 Node APIs or network.
+
+Type checking: \`tsconfig.json\` points at the engine's types in
+\`.foliage/types/\`, so \`check_game_code\`, the check after each write and
+editors report a misspelled method or parameter (\`params.jumpHieght\`) or a
+wrong argument with file and line. Type errors don't stop Play, but they are
+almost always real bugs: fix them. Strict null checks are off by default.
 
 - \`behaviors/<Name>.ts\`: \`export default defineBehavior({ ... })\`, one per file.
 - \`game.ts\` (optional): \`export default defineGame((game) => { ... })\` runs
@@ -287,6 +308,23 @@ editor adds the missing ones. Types and runtime values:
 - \`action\` (\`default: 'jump'\`, optional \`kind: 'button' | 'direction' |
   'amount'\`) -> an input action id the user picks, typed for its kind:
   \`input.pressed(params.fireAction)\`. Only when the user should choose it.
+- \`list\`: several values the user adds, removes, reorders and edits on the
+  card (wave lists, loot tables, shop items, dialogue lines, sounds to pick
+  from). \`item: { type: 'sound' }\` -> \`readonly string[]\`; \`fields\` makes a
+  table whose rows are records:
+  \`waves: { type: 'list', label: 'Waves', itemLabel: 'Wave', max: 20,
+  fields: { enemy: { type: 'object' }, count: { type: 'number', default: 3,
+  min: 1, max: 50 }, gap: { type: 'number', default: 2, min: 0, max: 30, unit:
+  's' } }, default: [{ enemy: 'assets/objects/slime.object.json', count: 5 }] }\`
+  -> \`readonly { enemy: string; count: number; gap: number }[]\`. Items and
+  fields are the simple types above (not lists); their \`default\` is what a new
+  item gets and fills fields a row leaves out. \`min\`/\`max\` limit the count.
+  Items are live too (the same array changes in place; vec3 items are
+  Vector3s, entity items Entities). Prefer a list over numbered params
+  (\`enemy1\`, \`enemy2\`...) whenever the count may change. In scenes a list is
+  a JSON array; \`update_entity\` replaces a list whole (send every item), and
+  a row with an unknown field is rejected with the allowed fields. A saved
+  value that is not a list reads as the default and is kept until edited.
 
 \`params\` is live: values change in place while the user drags a slider during
 play, so read \`params.x\` where you use it. Never assign to \`params\`.
@@ -319,6 +357,9 @@ components, \`tags\`, \`hasTag\`, \`addTag\`, \`removeTag\`. \`behaviors\` (name
 - \`events.on(name, fn)\` / \`once\` / \`emit(name, payload)\`: messages between
   behaviors. \`after(seconds, fn)\`, \`every(seconds, fn)\` on game time; both
   return a cancel function.
+- \`tween(target, to, { seconds, ease, repeat, yoyo, from })\`, \`chain(steps)\`,
+  \`parallel(steps)\`: eased changes of numbers, vectors, rotations and colors
+  on game time (pops, bobs, fades, doors; topic \`tweens\`).
 - \`ui\`: HTML layer over the game; \`addUI(html | element)\` adds to it. It
   ignores the mouse; set \`pointer-events: auto\` on buttons.
 - \`camera\`, \`setCamera(entity | THREE camera)\`, \`scene\` (THREE.Scene),
@@ -340,6 +381,17 @@ components, \`tags\`, \`hasTag\`, \`addTag\`, \`removeTag\`. \`behaviors\` (name
   \`hasProgress\`. GameRules saves by itself (\`save\`; Continue on its title card).
   Exported games keep it for the player (browser storage of the game's window,
   or the web page); the editor's Play keeps its own per project.
+- Settings: the player's own, kept between plays apart from the save (a new
+  game keeps them). GameRules has a Settings screen (pause menu and title card:
+  volumes, full screen, rebinding; its \`settings\` turns it off), so the quick
+  route is to use it. For a menu of your own: \`settings.volume(group)\` /
+  \`setVolume(group, v)\` (master, music, effects, ambience, voices, interface);
+  \`fullscreenAvailable\`, \`fullscreen\`, \`setFullscreen(on)\` (exports only; a
+  web page needs a key press or click first); \`controls()\` lists rows
+  { action, way?, label, keyboard, gamepad }; \`rebind(action, code, way?)\`
+  swaps with whoever had the key and returns { ok, message } to show;
+  \`resetControls()\`, \`reset()\`; \`get\`/\`set\` keep your own values (subtitles,
+  screen shake). Hints (\`input.hint\`, how to play) follow the new keys.
 - \`console.log\` / \`warn\` / \`error\` show in the editor console.
 
 ### Input
@@ -406,7 +458,9 @@ has \`kind\`, \`mass\`, \`gravityScale\`, \`linearDamping\`, \`angularDamping\`,
 radius, maxDistance?)\` (the same for a swept ball: a thick ray), \`overlapSphere(center, radius)\`,
 \`overlapBox(center, size, rotation?)\`, \`overlapPoint(point)\` -> entities
 (all take \`{ exclude, includeTriggers }\`; queries see colliders from the
-first physics step on), \`world\` and \`RAPIER\` for joints and anything else.
+first physics step on), \`connect(entity, { kind, to, ... })\` (a joint, like
+the \`joint\` component; \`entity.joint\` to steer it: engine_reference("joints")),
+\`world\` and \`RAPIER\` for anything else.
 Contacts with static colliders are reported for dynamic and kinematic bodies
 only. In 2D scenes all of this happens on the z = 0 plane (see 2D scenes).
 
@@ -822,6 +876,8 @@ on the engine's runtime (three.js rendering, Rapier physics).
 
 When working on this project outside the engine's editor, read the full
 engine reference first: ${ENGINE_GUIDE_FILE} (scene format, runtime API,
-input, physics, sprites, plan boards).
+input, physics, sprites, plan boards). \`tsconfig.json\` gives editors the
+engine's types (in \`${PROJECT_DATA_DIR}/types/\`, written when the editor opens the
+project), so type errors in game code show before the game runs.
 `
 }

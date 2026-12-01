@@ -24,7 +24,7 @@ export type SceneKind = '2d' | '3d'
 export const ONLY_3D: readonly string[] = ['decal', 'splat']
 
 /** Something that is not a preset: it opens a dialog or a picker, or makes several objects. */
-export type AddAction = 'playable-character' | 'terrain' | 'tilemap' | 'pixel-art' | 'layered-character' | 'import' | 'effect' | 'decal' | 'sound' | 'pixel-from-3d' | 'splat' | GameplayAddAction
+export type AddAction = 'playable-character' | 'terrain' | 'tilemap' | 'pixel-art' | 'layered-character' | 'import' | 'effect' | 'decal' | 'sound' | 'pixel-from-3d' | 'splat' | 'path' | 'chain' | 'rope-bridge' | 'sequence' | GameplayAddAction
 
 /** The gameplay kit's things that need no art (gameplay/add.ts). */
 export type GameplayAddAction = 'enemy' | 'hud' | 'game-rules' | 'trigger-area' | 'checkpoint' | 'hazard-area' | 'camera-zone' | 'timer' | 'day-night'
@@ -63,7 +63,7 @@ export interface AddMenuLayout {
   searchOnly: AddItem[]
 }
 
-const ACTIONS: readonly string[] = ['playable-character', 'terrain', 'tilemap', 'pixel-art', 'layered-character', 'import', 'effect', 'decal', 'sound', 'pixel-from-3d', 'splat', ...GAMEPLAY_ITEMS]
+const ACTIONS: readonly string[] = ['playable-character', 'terrain', 'tilemap', 'pixel-art', 'layered-character', 'import', 'effect', 'decal', 'sound', 'pixel-from-3d', 'splat', 'path', 'chain', 'rope-bridge', 'sequence', ...GAMEPLAY_ITEMS]
 
 const item = (id: AddItemId, label: string, keywords = ''): AddItem => ({
   id,
@@ -90,6 +90,13 @@ export const ADD_ITEMS: Record<AddItemId, AddItem> = {
   effect: item('effect', 'Effect…', 'particles fire smoke sparks explosion magic rain splash dust fireflies leaves vfx'),
   // Gaussian splats (renderer/src/splats): a captured or generated place or object.
   splat: item('splat', 'Splat…', 'gaussian splat scan capture photogrammetry 3dgs ply spz point cloud photo world place statue'),
+  // A route of points (renderer/src/paths): moving platforms, patrols.
+  path: item('path', 'Path', 'route waypoints rail track spline curve patrol moving platform follow line loop'),
+  // A timeline of keys (renderer/src/sequences): doors, camera moves, light changes, cutscenes.
+  sequence: item('sequence', 'Sequence', 'timeline keyframe keys animate cutscene cinematic intro door opening camera move fly through light flicker boss intro moment'),
+  // Jointed pieces made in one go (renderer/src/joints, shared/joint/chain.ts).
+  chain: item('chain', 'Chain', 'hanging chain links rope swing lamp wrecking ball joints physics'),
+  'rope-bridge': item('rope-bridge', 'Rope bridge', 'bridge planks sway sag hanging suspension wobbly joints physics'),
   sound: item('sound', 'Sound…', 'audio sfx noise music ambience crackle footsteps water birds wind speaker'),
   sprite: item('sprite', 'Sprite', 'image picture 2d'),
   'pixel-art': item('pixel-art', 'New pixel art…', 'draw paint sprite image pixel studio'),

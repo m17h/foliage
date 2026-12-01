@@ -1,0 +1,260 @@
+/**
+ * Effect files edited in the editor (effect-files.ts): changes are saved and
+ * become undo steps undone field by field; a slider drag is one step; a
+ * built-in becomes the project's own copy on the first change; "Make a copy
+ * for this object"; the AI's merged changes keep the user's hand-set values.
+ * The bridge, the world history and the scene are small fakes.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EffectDoc } from '@shared/effects/format'
+
+const disk = new Map<string, string>()
+const history: { label: string; undo(): void; redo(): void }[] = []
+const redoStack: typeof history = []
+const puts: string[] = []
+let aiEdit = false
+
+vi.mock('@/lib/bridge', () => ({
+  bridge: {
+    invoke: vi.fn(async (channel: string, path: string, text: string) => {
+      if (channel !== 'project:writeFile') throw new Error(`unexpected ${channel}`)
+      disk.set(path, text)
+      return { ok: true }
+    }),
+    on: vi.fn(() => () => {}),
+  },
+}))
+vi.mock('@/lib/project-files', () => ({ readProjectText: vi.fn(async (path: string) => disk.get(path) ?? null), projectFileUrl: (p: string) => p }))
+vi.mock('@/components/ui', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/viewport/handle', () => ({ getViewportHandle: () => ({ sync: { effects: { assets: { put: (path: string, _doc: EffectDoc) => puts.push(path) } } } }) }))
+vi.mock('@/store/ai-edits', () => ({ isAiEdit: () => aiEdit }))
+vi.mock('@/terrain/store', () => ({
+  pushWorldStep: (_path: string, label: string, custom: { undo(): void; redo(): void }) => {
+    history.push({ label, ...custom })
+    redoStack.length = 0
+  },
+}))
+vi.mock('@/store/project', () => ({ projectStore: { getState: () => ({ files: [], project: { path: '/p' } }), subscribe: () => () => {} } }))
+const scene = {
+  doc: {
+    entities: [
+      { id: 'a', name: 'Fire A', components: { effect: { effect: 'effects/fire.effect.json' } } },
+      { id: 'b', name: 'Fire B', components: { effect: { effect: 'effects/fire.effect.json' } } },
+      { id: 'c', name: 'Camp', components: { effect: { effect: 'builtin:campfire' } } },
+    ],
+  },
+  labels: [] as string[],
+}
+vi.mock('@/store/scene', () => ({
+  sceneStore: {
+    getState: () => ({
+      commit: (label: string, fn: (doc: typeof scene.doc) => typeof scene.doc) => {
+        scene.labels.push(label)
+        scene.doc = fn(scene.doc)
+      },
+    }),
+  },
+}))
+
+const files = await import('./effect-files')
+
+const FIRE = {
+  format: 'foliage.effect',
+  version: 1,
+  name: 'Fire',
+  color: '#ff7a1f',
+  emitters: [
+    { name: 'flames', rate: 40, color: ['#fff2c0', '#c03010'], forces: { gravity: -2 } },
+    { name: 'smoke', rate: 4, render: { shape: 'smoke', blend: 'normal' } },
+  ],
+}
+
+const read = (path: string) => JSON.parse(disk.get(path)!) as { emitters: Record<string, unknown>[]; [k: string]: unknown }
+const undo = () => {
+  const step = history.pop()!
+  step.undo()
+  redoStack.push(step)
+}
+const redo = () => {
+  const step = redoStack.pop()!
+  step.redo()
+  history.push(step)
+}
+const flush = () => new Promise((r) => setTimeout(r, 0))
+
+async function open(path: string) {
+  files.ensureEffectFile(path)
+  for (let i = 0; i < 5 && files.effectFile(path)?.loading !== false; i++) await flush()
+  expect(files.effectFile(path)?.doc).toBeTruthy()
+}
+
+beforeEach(() => {
+  files.reset()
+  disk.clear()
+  history.length = 0
+  redoStack.length = 0
+  puts.length = 0
+  aiEdit = false
+  disk.set('effects/fire.effect.json', JSON.stringify(FIRE))
+  for (const e of scene.doc.entities) if (e.id !== 'c') e.components.effect.effect = 'effects/fire.effect.json'
+  scene.doc.entities[2]!.components.effect.effect = 'builtin:campfire'
+  scene.labels.length = 0
+})
+
+describe('editing effect files', () => {
+  it('saves a change, shows it at once and undoes and redoes it as one step', async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    expect(files.changeEffect(path, 'Effect flames: per second 60', [{ emitter: 'flames', path: ['rate'], value: 60 }])).toBe(true)
+    await flush()
+    expect(read(path).emitters[0]!.rate).toBe(60)
+    expect(puts).toContain(path)
+    expect(history.map((h) => h.label)).toEqual(['Effect flames: per second 60'])
+    undo()
+    await flush()
+    expect(read(path).emitters[0]!.rate).toBe(40)
+    redo()
+    await flush()
+    expect(read(path).emitters[0]!.rate).toBe(60)
+  })
+
+  it('refuses a change that would break the effect', async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    expect(files.changeEffect(path, 'bad', [{ emitter: 'flames', path: ['rate'], value: -1 }])).toBe(false)
+    expect(history).toHaveLength(0)
+    expect(read(path).emitters[0]!.rate).toBe(40)
+  })
+
+  it('undo puts back only its own field: a change the AI made meanwhile stays', async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    files.changeEffect(path, 'rate', [{ emitter: 'flames', path: ['rate'], value: 60 }])
+    aiEdit = true
+    await files.aiChangeEffect(path, { emitters: [{ name: 'smoke', rate: 9 }] }, false)
+    aiEdit = false
+    // Undo the AI's step, then the user's.
+    undo()
+    await flush()
+    expect(read(path).emitters[1]!.rate).toBe(4)
+    expect(read(path).emitters[0]!.rate).toBe(60)
+    // The user's own step, undone after an AI change to another field that is still there:
+    files.changeEffect(path, 'spread', [{ emitter: 'flames', path: ['spread'], value: 30 }])
+    aiEdit = true
+    await files.aiChangeEffect(path, { emitters: [{ name: 'smoke', spread: 5 }] }, false)
+    aiEdit = false
+    const aiStep = history.pop()!
+    void aiStep
+    undo() // the user's spread
+    await flush()
+    expect(read(path).emitters[0]).not.toHaveProperty('spread')
+    expect(read(path).emitters[1]!.spread).toBe(5)
+  })
+
+  it('a slider drag shows every value live and makes one undo step when let go', async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    const gesture = files.effectGesture<number>(() => path, (v) => `gravity ${v}`, (v) => [{ emitter: 'flames', path: ['forces', 'gravity'], value: v }])
+    gesture.begin()
+    gesture.live(-3)
+    gesture.live(-4)
+    expect((files.effectFile(path)!.raw!.emitters as Record<string, { gravity: number }>[])[0]!.forces!.gravity).toBe(-4)
+    gesture.end(-5)
+    await flush()
+    expect(history.map((h) => h.label)).toEqual(['gravity -5'])
+    expect((read(path).emitters[0]!.forces as { gravity: number }).gravity).toBe(-5)
+    undo()
+    await flush()
+    expect((read(path).emitters[0]!.forces as { gravity: number }).gravity).toBe(-2)
+    // A drag that ends where it started leaves no step.
+    gesture.begin()
+    gesture.live(-9)
+    gesture.end(-2)
+    expect(history).toHaveLength(0)
+  })
+
+  it('the first change to a built-in makes the object its own copy, then changes that', async () => {
+    const path = files.ownCopy(['c'], 'builtin:campfire')
+    expect(path).toBe('effects/my-campfire.effect.json')
+    await flush()
+    expect(scene.doc.entities[2]!.components.effect.effect).toBe(path)
+    expect(scene.labels).toEqual(['Make my own copy of Campfire'])
+    expect(read(path!).name).toBe('My campfire')
+    // The other objects are untouched.
+    expect(scene.doc.entities[0]!.components.effect.effect).toBe('effects/fire.effect.json')
+    const first = files.effectFile(path!)!.doc!.emitters[0]!.name
+    expect(files.changeEffect(path!, 'spread', [{ emitter: first, path: ['spread'], value: 33 }])).toBe(true)
+    await flush()
+    expect(read(path!).emitters[0]!.spread).toBe(33)
+  })
+
+  it('"Make a copy for this object" gives only the selected object a new file', async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    const copy = files.copyForObjects(['b'], path)
+    expect(copy).toBe('effects/fire-copy.effect.json')
+    await flush()
+    expect(scene.doc.entities[1]!.components.effect.effect).toBe(copy)
+    expect(scene.doc.entities[0]!.components.effect.effect).toBe(path)
+    expect(read(copy!).name).toBe('Fire copy')
+    expect(read(copy!).emitters).toEqual(read(path).emitters)
+    // Changing the copy leaves the original alone.
+    files.changeEffect(copy!, 'rate', [{ emitter: 'flames', path: ['rate'], value: 99 }])
+    await flush()
+    expect(read(copy!).emitters[0]!.rate).toBe(99)
+    expect(read(path).emitters[0]!.rate).toBe(40)
+  })
+
+  it('"Start from" replaces the settings with a built-in, keeping the name, as one undo step', async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    expect(files.startFrom(path, 'builtin:sparks')).toBe(true)
+    await flush()
+    expect(read(path).name).toBe('Fire')
+    expect(read(path).emitters).not.toEqual(FIRE.emitters)
+    undo()
+    await flush()
+    expect(read(path).emitters).toEqual(FIRE.emitters)
+  })
+})
+
+describe("the AI's changes and the user's values", () => {
+  it('keeps what the user set by hand unless forced, and says so', async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    files.changeEffect(path, 'rate', [{ emitter: 'flames', path: ['rate'], value: 60 }])
+    expect(files._tunedKeys(path)).toEqual(['flames/rate'])
+    aiEdit = true
+    const kept = await files.aiChangeEffect(path, { emitters: [{ name: 'flames', rate: 20, spread: 15 }] }, false)
+    expect(kept.kept.map((k) => k.value)).toEqual([60])
+    expect(read(path).emitters[0]!.rate).toBe(60)
+    expect(read(path).emitters[0]!.spread).toBe(15)
+    const forced = await files.aiChangeEffect(path, { emitters: [{ name: 'flames', rate: 20 }] }, true)
+    expect(forced.kept).toEqual([])
+    expect(read(path).emitters[0]!.rate).toBe(20)
+    // Forced over: no longer the user's to keep.
+    expect(files._tunedKeys(path)).toEqual([])
+  })
+
+  it("the AI's own changes are not remembered as the user's, and an undone hand change is forgotten", async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    aiEdit = true
+    files.changeEffect(path, 'rate', [{ emitter: 'flames', path: ['rate'], value: 70 }])
+    expect(files._tunedKeys(path)).toEqual([])
+    aiEdit = false
+    files.changeEffect(path, 'size', [{ emitter: 'flames', path: ['size'], value: 0.5 }])
+    expect(files._tunedKeys(path)).toEqual(['flames/size'])
+    undo()
+    expect(files._tunedKeys(path)).toEqual([])
+  })
+
+  it('reports a mistake in the change without touching the file', async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    const before = disk.get(path)
+    await expect(files.aiChangeEffect(path, { emitters: [{ name: 'flames', lifetime: 'long' }] }, false)).rejects.toThrow(/lifetime/)
+    expect(disk.get(path)).toBe(before)
+    expect(history).toHaveLength(0)
+  })
+})

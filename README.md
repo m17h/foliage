@@ -109,6 +109,11 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   `behaviors/` folder, written by the agent and attached to entities. It
   declares its tunable parameters, and the inspector shows it as a card with
   plain controls. Parameter edits reach a running game immediately.
+  A `list` parameter holds several values or a table of small records (wave
+  lists, loot tables, dialogue lines): the card adds, removes, duplicates
+  and drag-reorders rows and edits each cell with the usual controls
+  (`shared/param-list.ts`, `inspector/ListParam.tsx`); `update_entity`
+  replaces a list whole and rejects rows with unknown fields.
 - **Play runs the game in the editor.** The project's code is bundled with
   the runtime (esbuild) and served to an isolated page (`age-game://`) shown
   over the viewport. The page has its own origin and no access to the editor
@@ -116,6 +121,33 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   back to project files. While a game plays (started by the user or the
   agent) it keeps running at full speed when the window is covered, hidden
   or minimized; normal background throttling returns as soon as play stops.
+- **You can always see the code.** The code view (`panels/code`, a Code tab
+  in the bottom dock while a file is open, so the world stays in view) shows
+  any code or text file read only: colors (sugar-high), line numbers, find
+  (":42" goes to a line), copy, word wrap. It follows the file on disk and
+  lights up the lines that just changed while the AI edits. It opens from
+  Assets (double-click, "View code"), a behavior card's "View code" (engine
+  behaviors show their built-in code), Console errors and stack traces
+  (file:line links) and Find. "Ask AI about this" drafts a message naming the
+  file and selected lines; "Open in my editor" (`project:openInEditor`) hands
+  a project file to VS Code, Cursor or VSCodium at the line, else to a safe
+  app (scripts never go to the default app, which could run them).
+- **Game code is type-checked against the engine's API.** When a project
+  opens, the engine's declarations (emitted from `src/runtime` once per engine
+  version, plus three.js, zod and Rapier types) are written into
+  `.foliage/types/` with a `tsconfig.json` there; the project's own
+  `tsconfig.json` extends it, so VS Code and agents outside the editor see
+  the same types. `check_game_code`, the check after Claude writes code
+  (or a command changes it) and a line in `play_game` report type errors
+  (`params.jumpHieght`, `sprite.plya()`) with file:line, most useful first,
+  capped. They never block Play. The user sees them too: after each
+  successful build the project is checked once more and the Console lists
+  up to 50 as warnings, "Possible mistake in the code", with a clickable
+  file:line (`src/main/game/type-console.ts`, the `game:types` event; Claude's
+  console lines leave them out, it has its own). Settings: strict, but no strict null checks
+  or implicit-any errors (`src/main/game/type-check.ts`). The checker is
+  TypeScript 7's native compiler run once per check (about 0.1 s on a demo;
+  `engine-types.ts`).
 - **2D is a scene mode.** A 2D scene is laid out on the XY plane and edited
   in a flat view with pixel-grid snapping; physics runs on the z = 0 plane
   and Z is only draw order. Sprites are images or sprite sheets
@@ -149,28 +181,138 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   or dash that can't be hit at its start; on `primary`, `secondary`, `dodge`),
   Health (teams, a moment of safety, knockback, flash, defeat, drops, coming
   back at the Checkpoint), Enemy (one brain: guard, patrol, wander, sees and
-  hears, chases around walls with grid path finding, melee or ranged, flees,
+  hears, chases around walls (3D: a navmesh, below; 2D: grid search or the
+  tile map's own), melee or ranged, flees,
   goes home, boss bar; the same physics character as the player), Companion,
   Projectile, Hazard, Pickup (counters in `game.inventory`), Door, Switch,
   Chest, Breakable, TriggerArea, Talk and Sign (a dialog box with pages and
   choices), Teleport, CameraZone, Timer, DayNightClock and Hud (hearts or a
   bar, counters, prompts, messages, boss bar; pixel, clean or storybook,
-  drawn in the game's UI layer). Objects link without code through a `links`
+  drawn in the game's UI layer). ScreenStyle sets the look and layout of
+  these and of GameRules' screens by hand: a font (system stacks or a
+  project font file), text size, own colors, corners, panel see-through,
+  border and shadow over the look, and for each part (hearts and counters,
+  lives and time, prompts, messages, dialog box, boss bar, how to play,
+  title and menu cards) an anchor, a shift in % of the view and a size
+  (whole pixels in the pixel look); GameRules adds a subtitle, a title
+  picture and its button labels. "Preview screens" on those cards draws
+  each screen and the HUD over the viewport with the runtime's own UI code
+  (`gameplay/ui-preview.ts`) without playing: click a part, drag it, drag
+  its corner; the panel holds the same settings. They are behavior
+  settings, so they undo, merge with the AI's edits per setting and ship
+  in exports; without ScreenStyle a game draws exactly as before
+  (`gameplay/ui-style.ts`, `renderer/src/screens-preview/`). Objects link without code through a `links`
   list ("when on → open the gate") edited on the card under "When this
-  happens". Top-down scenes sort by where things stand (`sort2d: "feet"`:
+  happens". While playing in the editor an event trace records what fired,
+  each link's result and why one failed ("→ Gate: open ✗ “Gate” was removed
+  at 12.3 s"), game events and counters, in a bounded ring (merged repeats,
+  ~1 µs per event; exported games record nothing). The Console's Events view
+  lists it (selected object only, problems only, names select the object,
+  kept after Stop), each link row on a card shows its last result and links
+  whose target, event or action is missing, and `play_game` gives Claude the
+  same lines, failures first. See `src/shared/event-trace.ts`,
+  `src/runtime/trace.ts`, `src/renderer/src/panels/console/EventsView.tsx`.
+  Top-down scenes sort by where things stand (`sort2d: "feet"`:
   lower on screen draws in front, by pivot and `sortOffset`; draw order only,
   and 2D physics ignores z). The inspector's Add groups behaviors as
   Characters, Enemies, Things, Rules and HUD; Add › More › Gameplay makes
   the art-free ones. The AI reads `engine_reference("gameplay")`; 2D kit
   objects get their behaviors from `src/shared/gameplay/kit-defaults.ts`.
   See `src/runtime/gameplay`, `src/shared/gameplay`, `src/runtime/render/sprites/stand-sort.ts`.
+- **3D walkers use a navmesh and steer as a crowd.** The first 3D walker
+  (Enemy, Companion, `NavAgent`) or `game.nav` call bakes a tiled Recast
+  navmesh (recast-navigation-js, MIT; its WebAssembly is loaded only then)
+  from the static, solid colliders (terrain ground and trees too; triggers,
+  moving bodies and water left out), sized for the biggest walker; tiles near
+  walkers first, the rest a few ms per frame. Static colliders that appear,
+  go, move or become triggers (doors) rebuild only their tiles. Walkers are
+  DetourCrowd agents synced to their physics characters each step (the crowd
+  plans the velocity, `Mover` still moves them), so they pass each other and
+  the player without overlapping or wedging. The grid search stays as the
+  fallback (before the bake, if it can't load, off the mesh) and for 2D.
+  Exports put Recast (about 0.8 MB) in files of its own next to game.js
+  (`engine/*.js`, esbuild code splitting, fetched on first use) and leave
+  them out when no scene is 3D (`src/main/export/bundle.ts`, `run.ts`).
+  `game.nav`: `path`, `reachable`, `closest`, `randomPoint`. Play menu › Show
+  walkable area and `play_game` `capture: "navmesh"` draw it.
+  `engine_reference("navigation")`. See `src/runtime/nav`.
+- **Routes are drawn in the world (Paths).** A `path` component holds points
+  in the object's own space, open or a loop, straight or smooth (centripetal
+  Catmull-Rom). Selected, its points have handles in the view (2D and 3D,
+  with snapping; Shift moves up and down in 3D); a "+" on each line or past
+  an end adds a point, Delete removes the picked one, each an undo step.
+  MovingPlatform's "Follows path" (back and forth, round and round, stops at
+  points, riders carried), Patroller's "Patrols along", and Enemy's and
+  Wanderer's routes follow it, live while playing. Game code reads
+  `entity.path` (`pointAt`, `directionAt`, `closest`...) and `PathTravel`.
+  Old values under `path` that are not a route stay custom data. 3D physics
+  characters (heroes, enemies, anything using `physics.addCharacter`) ride
+  whatever moving body they stand on, carried sideways and round when it
+  turns (`src/runtime/physics/world.ts`, riding); 2D keeps its own. The AI reads
+  `engine_reference("paths")`. See `src/shared/path`, `src/runtime/path.ts`,
+  `src/renderer/src/paths`, `src/renderer/src/viewport/engine/path-handles.ts`.
+- **Joints hold things together.** A `joint` component (hinge, slider, rope,
+  spring, ball, weld) holds an object with a body to another object (`to`)
+  or to the world: anchors in each object's own space, the other side
+  worked out where they meet at the start unless set, hinge limits, motor
+  (speed and a real torque/force) and spring, rope length, collisions
+  between the two off by default. Rapier impulse joints are made when a
+  scene loads or objects spawn (copies, clones and reusable objects connect
+  to their own parts; Duplicate and Paste too), let go when either side is
+  destroyed, and are remade when a setting changes during Play. 2D: on the
+  plane, hinges around Z; jointed bodies there move freely and are put back
+  on the plane after each step, because Rapier's joints misbehave on bodies
+  with locked axes. The inspector's Joint section (Add › Joint brings
+  Physics with it; a missing target or body is called out with the fix),
+  handles for both points with the axis, limit arc and rope line in the
+  view, Add › More › Chain and Rope bridge (one undo step, stable with
+  characters crossing), `entity.joint` (`angle`, `position`, `motorSpeed`,
+  `limits`, `set`, `break`) and `physics.connect`. The AI reads
+  `engine_reference("joints")`. See `src/shared/joint`,
+  `src/runtime/physics/joints.ts`, `src/renderer/src/joints`,
+  `src/renderer/src/viewport/engine/joint-handles.ts`.
+- **Things move with tweens.** `game.tween(target, to, options)` eases
+  numbers, vectors, rotations (quaternions slerp) and colors over game time
+  (pauses with the game, follows `time.scale`; `unscaled` for menus), with a
+  standard set of eases, `repeat`/`yoyo`, `from`, `await`, stop/finish/pause;
+  `game.chain` and `game.parallel` sequence them with waits and calls. A new
+  tween of a value takes it over; tweens drop with their object. Tweens that
+  move a body run in the physics steps: kinematic bodies carry riders,
+  dynamic and static ones are moved as kinematic until the tween ends. The
+  pure curves and "value at time t" timing are in `src/shared/tween` (for
+  previews and sequences); the runtime is `src/runtime/tween.ts`. The Door
+  behavior opens with it. The AI reads `engine_reference("tweens")`.
+- **Scene moments are sequences.** A Sequence object (Add › More ›
+  Sequence) holds a `sequence` component: tracks of keys for objects (by
+  id, so renaming is safe) — position, rotation, scale, shown, color,
+  opacity, light brightness and color — plus lanes for the camera (cut to a
+  camera, travel a Path, look at an object), the screen fade, sounds,
+  animations, actions (any link action) and waits (a button, an event). A
+  key's ease is how the value arrives; before the first key the value
+  starts from where the object is. The Sequence tab under the view is a
+  compact timeline: drag keys in time (snapped, one undo step per drag),
+  move things in the view and press Key (the object goes back, a key holds
+  the pose), ease per key, play and scrub. The preview never touches the
+  document (the viewport draws a derived copy, `setDocPreview`), so leaving
+  the tab shows the scene exactly as it is; it can look through the
+  sequence's camera. The Sequence behavior plays it at the start or from
+  links (play, restart, stop, skip; started, finished, skipped), can hold
+  the player, be skipped with a button and play once. `game.sequence(id)`
+  plays, pauses, stops, seeks and loops it in code; bodies move in the
+  physics steps like tweens. Missing objects are skipped and shown. Edits
+  during Play apply at once (`set-sequence`): a playing sequence goes on at
+  the same time with the new keys, keeping the values it started from. The AI's
+  update_entity merges per track and refuses to change keys the user set
+  by hand (`"hand": true`) unless it says `force`. `engine_reference("sequences")`.
+  See `src/shared/sequence`, `src/runtime/sequence.ts`, `src/renderer/src/sequences`.
 - **2D scenes have layers.** A 2D scene's `layers` (back to front) each
   have a depth (parallax from where the camera starts), drift, repeat,
   opacity, tint, a mixing mode (17, on display colors) and optionally a
   generated fill (color or gradient wash, mist, clouds, vignette, light
   shafts); objects say which layer they are in (`layer`). Layers can be lit
   by 2D light (the fill light and `light` objects as pools and cones, glowing
-  sprites, normal maps made from pixel art automatically; light values read
+  sprites, torch and lava tiles merged per 4 x 4 cells with the map's
+  `tileLight` strength (`src/shared/tilemap/lights.ts`), normal maps made from pixel art automatically; light values read
   1 = the art as drawn, marked by `environment.light2d`); sprites can mix,
   glow, cast a soft shadow, have an outline, be recolored and stack extra
   images. A 2D look (grade, bloom, vignette, retro screen effects) and five
@@ -236,7 +378,11 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   Play. The same module renders any model off-screen in any pose and view
   into raw buffers (colors, normals, depth, part ids) for pixel-art bakes;
   see `src/runtime/render/models/README.md`. `node scripts/test-models.mjs`
-  writes the procedural test models.
+  writes the procedural test models. Heavy meshes without a skeleton get up
+  to three simpler versions (meshoptimizer, sharing the original's vertices,
+  made once per file after it loads) and each copy draws the simplest one
+  whose difference on screen stays under a pixel, with hysteresis; shadows
+  use it too (`models/lod.ts`; the model's "Simpler when far away", `lod`).
 - **3D worlds have a look.** A 3D scene's `environment` can hold a sky
   (physically inspired, with sun, clouds, stars and moon, or a panorama
   image), fog that matches the horizon, cascaded sun shadows for big worlds
@@ -248,7 +394,11 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   cloud cover spreads the sun, broken clouds cast moving shadows on the
   land, and standing water mirrors the sky. Moods set them all at once (scene settings,
   or the agent's `set_environment`); a Quality choice scales the costly
-  parts. Meshes take materials (`builtin:grass`, `*.material.json` files or
+  parts. Indoor light (`environment.indoor`, Look › More › Indoors, off
+  unless set) keeps the sky's light out of rooms and caves: a top-down cover
+  map of solid things becomes a small volume of how open the sky is (drawn
+  again only when cover moves), each pixel reads it once, and lamps add a
+  soft bounce under cover (`render/world/indoor.ts`). Meshes take materials (`builtin:grass`, `*.material.json` files or
   images; `src/shared/material.ts`, `src/runtime/render/materials`).
   Scenes without them render exactly as before.
 - **Surfaces are layered.** A material can carry layers (moss, dirt, snow,
@@ -279,7 +429,15 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   shapes, rates and bursts, forces, ground collision, sub-emitters, ribbons,
   flickering lights; the built-ins are the same format and copy into the
   project with "Make my own from this…"). Add > Effect… shows them moving;
-  the inspector's Effect section scales and recolors them. Particles are
+  the inspector's Effect section scales and recolors them, and its
+  Particles section edits the effect itself without JSON (rate and bursts,
+  lifetime, speed, spread, gravity, size, color and fade over life with
+  small curve and gradient controls, the shape it comes from, the look;
+  the rest under More), live in the view and in a running game, each change
+  an undo step. It says how many objects share the file ("Make a copy for
+  this object"), turns a built-in into the project's own copy on the first
+  change, and "Start from" a built-in. The AI changes effects with
+  `view_effect` `set`, merged, keeping what the user set by hand. Particles are
   simulated on the CPU in typed arrays and drawn instanced, the same in the
   editor (selected effects play; View > Play effects plays all; nothing
   runs while idle) and in Play, smooth in 3D and as pixel art in 2D.
@@ -343,8 +501,10 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   and puts a playable character on the floor with the camera inside, in one
   undo step. Collision is built in a worker with progress and Cancel
   (`src/shared/splat/collision`): an opacity field of the Gaussians on
-  voxels, floaters found as small solid parts and left out, holes closed,
-  floors thickened, then surface nets and quadric simplification per chunk
+  voxels, floaters found as small solid parts and left out (once on a
+  coarse field, then again per chunk: any detached part under ~0.45 m, so
+  none is left hanging where characters walk or splits a navmesh), holes
+  closed, floors thickened, then surface nets and quadric simplification per chunk
   (a walking mesh and a smoother one for the camera), saved as
   `<name>.collision.json` (settings, floor, light probes' grid) and
   `<name>.collision.bin` next to the splat (a `<name>.collider.glb` that came
@@ -490,7 +650,12 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
 - **Games read actions, not keys.** `controls.json` names the game's
   actions (move, jump, ...) and what triggers them on keyboard, mouse and
   controllers. The Controls screen rebinds them, with a "try it" mode;
-  changes reach a running game immediately.
+  changes reach a running game immediately. Players get their own
+  Settings screen in games with GameRules (pause menu and title card:
+  volume per group, full screen in exports, key and button rebinding with
+  swaps on conflicts and reset); it is `game.settings`
+  (`src/runtime/settings.ts`, `gameplay/settings-menu.ts`), kept between
+  plays apart from saved progress, and every key hint follows it.
 - **Sliders are the project's own controls.** `sliders.json`
   (`foliage.sliders`) holds sliders the AI makes on request ("a slider for
   grass density") or the user makes from any setting (right-click → Make a
@@ -566,6 +731,14 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   pictures and facts (size in meters, triangles, clips) back. Blender runs
   without asking in "Edit automatically" and "Full auto"; "Ask first" asks,
   as for every action, and Settings → Connections can turn asking back on.
+  The same Blender also turns **FBX, OBJ (with its .mtl) and Collada (.dae)
+  files** in the project into a `.glb` beside them, in the background
+  (animations, skeleton, materials and embedded textures kept; centimeter
+  files scaled to meters): when a project opens and whenever such a file is
+  added or changed (dropped in, imported, written by Claude), never over a
+  file it didn't make. Assets shows how each went ("Convert to glTF" / "Convert
+  again", or "Set up Blender…" when it is missing); placing the file places
+  its `.glb`; `describe_model` on the file converts it for the agent.
   See `src/main/blender/README.md`.
 - **Agents can also drive the live editor** through engine tools
   (`mcp__engine__*`): describe the scene, create/update/delete entities,
@@ -681,6 +854,9 @@ them Qt and GMP/MPFR under the LGPL and parts of SuiteSparse under the GPL).
     (`src/main/game/engine-paths.ts`);
   - esbuild with its native binary for the platform, unpacked (it reads
     files directly; it builds the game code);
+  - for the type check of game code, in that engine `node_modules`:
+    `@types/three`, `@types/webxr`, zod's `.d.ts`/`.d.cts` files and
+    `@typescript/typescript-<platform>-<arch>` (TypeScript's native compiler);
   - the five decoder files for compressed models, inside that engine
     `node_modules`: `three/examples/jsm/libs/draco/draco_wasm_wrapper.js`,
     `draco_decoder.wasm`, `draco_decoder.js` and

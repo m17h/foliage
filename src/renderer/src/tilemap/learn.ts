@@ -110,6 +110,17 @@ registerOpener('tilemap-painter', () => {
   tileTools.getState().setTool(id, 'paint')
 })
 
+/** "Show me" for light from torch and lava tiles: its strength is in the Tilemap section. */
+registerOpener('tilemap-light', () => {
+  const maps = sceneTilemaps()
+  if (!maps.length) {
+    newTilemap()
+    return
+  }
+  sceneStore.getState().select(maps[0]!.entity.id)
+  toast('Tile light', { description: 'In the Tilemap section: More › Tile light. It shows where the scene uses 2D light (a cave or night look).' })
+})
+
 /** "Make it" for a bigger map: its size is in the Tilemap section. */
 registerOpener('tilemap-size', () => {
   const maps = sceneTilemaps()

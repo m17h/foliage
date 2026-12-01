@@ -7,10 +7,13 @@
  */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentType, KeyboardEvent, ReactNode } from 'react'
-import { Boxes, Brush, Grid3x3, Ellipsis, Gamepad2, Import, LayoutGrid, Lightbulb, Trees, MountainSnow, PersonStanding, Search, Shapes, Sparkles, Stamp, UserRoundPlus, Volume2, Skull, Heart, SquareDashed, Flag, Flame, Scan, Timer, SunMoon, Sparkle, Trophy } from 'lucide-react'
+import { Boxes, Brush, Grid3x3, Ellipsis, Gamepad2, Import, LayoutGrid, Lightbulb, Trees, MountainSnow, PersonStanding, Search, Shapes, Sparkles, Stamp, UserRoundPlus, Volume2, Skull, Heart, SquareDashed, Flag, Flame, Scan, Timer, SunMoon, Sparkle, Trophy, Route, Link2, Spline, Clapperboard } from 'lucide-react'
 import { addGameplayThing, isGameplayAdd } from '@/gameplay/add'
 import { startFlow } from '@/learn/flows/store'
 import { addDecal } from '@/surfaces/decal-actions'
+import { addPath } from '@/paths/actions'
+import { addSequenceObject } from '@/sequences/actions'
+import { addChain } from '@/joints/actions'
 import type { LucideIcon } from 'lucide-react'
 import {
   ContextMenuItem,
@@ -73,6 +76,10 @@ const ACTION_ICONS: Record<AddAction, LucideIcon> = {
   'layered-character': PersonStanding,
   import: Import,
   decal: Stamp,
+  path: Route,
+  sequence: Clapperboard,
+  chain: Link2,
+  'rope-bridge': Spline,
   'pixel-from-3d': UserRoundPlus,
   splat: Sparkle,
   enemy: Skull,
@@ -150,6 +157,10 @@ export function runAddAction(id: AddAction): void {
   else if (id === 'pixel-art') newPixelArt()
   else if (id === 'layered-character') openNewCharacterDialog()
   else if (id === 'decal') addDecal()
+  else if (id === 'path') addPath()
+  else if (id === 'sequence') addSequenceObject()
+  else if (id === 'chain') addChain('chain')
+  else if (id === 'rope-bridge') addChain('bridge')
   else if (id === 'pixel-from-3d') startFlow('pixel-from-3d')
   else if (id === 'splat') { if (splatsEnabled()) openSplatPicker() }
   else if (isGameplayAdd(id)) addGameplayThing(id)

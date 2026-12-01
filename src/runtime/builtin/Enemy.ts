@@ -74,7 +74,7 @@ export default defineBehavior({
     spacing: { type: 'number', default: 0, min: 0, max: 20, step: 0.1, unit: 'm', zero: 'Automatic', label: 'Keeps apart', description: 'How far it keeps from other enemies, so a group never bunches into one body. Automatic: about two body widths. A small value (0.1) lets them touch.', group: BRAIN },
     distance: { type: 'number', default: 3, min: 0, max: 1000, step: 0.5, unit: 'm', label: 'Patrol distance', description: 'How far it walks before turning (it turns at walls and ledges anyway).', group: BRAIN, when: { does: ['patrol'] } },
     axis: { type: 'select', default: 'x', options: [{ value: 'x', label: 'Left and right' }, { value: 'y', label: 'Up and down' }, { value: 'forward', label: 'The way it faces' }], label: 'Patrols', group: BRAIN, when: { does: ['patrol'] } },
-    route: { type: 'entity', label: 'Walks between', description: 'An object whose children are the stops it patrols (empty: back and forth).', group: BRAIN, when: { does: ['patrol'] } },
+    route: { type: 'entity', label: 'Walks between', description: 'A Path object it walks along, or an object whose children are the stops it patrols (empty: back and forth).', group: BRAIN, when: { does: ['patrol'] } },
     range: { type: 'number', default: 4, min: 0.5, max: 1000, step: 0.5, unit: 'm', label: 'Wander range', group: BRAIN, when: { does: ['wander'] } },
     target: { type: 'entity', label: 'Goes after', description: 'Who it chases (empty: the player character).', group: BRAIN, auto: { behaviors: ['TopDownCharacter', 'PlatformerCharacter', 'ThirdPersonCharacter', 'FirstPersonCharacter'], tag: 'player' } },
     damage: { type: 'number', default: 1, min: 0, max: 10000, step: 0.5, label: 'Attack damage', group: FIGHTING, when: { attack: ['melee', 'ranged'] } },
@@ -248,6 +248,8 @@ export default defineBehavior({
     const route = (): THREE.Vector3[] => {
       const r = params.route
       if (!r) return []
+      // A Path object: its points (about every 1.5 m along a smooth one), there and back along an open path.
+      if (r.path) return r.path.waypoints(1.5, true)
       const stops = r.children.length ? r.children : [r]
       return stops.map((s) => s.getWorldPosition(new THREE.Vector3()))
     }
@@ -473,6 +475,8 @@ export default defineBehavior({
         const walk = run * 0.5
         wanted.set(0, 0, 0)
         nav.ignore = target
+        // 3D navmesh: the crowd keeps them apart as they walk too ("Keeps apart").
+        nav.options.spacing = params.spacing > 0 ? params.spacing : Math.max(flat ? 0.6 : 1.1, extent.halfWidth * 4.4)
         if (stagger <= 0 && !actions.steering) {
           if (intent.move === 'idle') {
             if (idleGoal(dt)) nav.toward(goal, walk, dt, wanted, 0.2)

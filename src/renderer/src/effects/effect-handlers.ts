@@ -9,6 +9,8 @@ import { projectFileUrl } from '@/lib/project-files'
 import { sceneStore } from '@/store/scene'
 import { defaultTimes, renderContactSheet } from './stage'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
+import { fieldWords } from '@shared/effects/edit'
+import { aiChangeEffect, ownCopy } from './effect-files'
 
 type Handlers = { [M in keyof EffectRpcMethods]: (params: EffectRpcMethods[M]['params']) => Promise<EffectRpcMethods[M]['result']> }
 
@@ -69,13 +71,30 @@ export const effectHandlers: Handlers = {
       color ??= settings.color
     }
     if (!ref) throw new Error('Say which effect: effect ("builtin:campfire" or "effects/my.effect.json") or entity (an object with an effect component).')
+    const notes: string[] = []
+    if (p.set) {
+      // Change the file first, merged into what is there (effect-files.ts).
+      if (isBuiltinEffect(ref)) {
+        if (!p.entity) throw new Error('Built-in effects do not change. Pass entity (that object gets its own copy to change) or write a project .effect.json.')
+        const copy = ownCopy([p.entity], ref)
+        if (!copy) throw new Error(`Could not copy ${ref}.`)
+        notes.push(`Made the object's own copy of ${ref}: ${copy}.`)
+        ref = copy
+      }
+      const result = await aiChangeEffect(ref, p.set, p.force === true)
+      notes.push(result.changed ? `Changed ${result.changed} field${result.changed > 1 ? 's' : ''} of ${ref}.` : 'Nothing changed.')
+      if (result.kept.length) {
+        const kept = result.kept.map((t) => `${fieldWords(t.target)} ${JSON.stringify(t.value)}`).join(', ')
+        notes.push(`Kept what the user set by hand: ${kept}. Pass force: true only if they asked to change these.`)
+      }
+    }
     const { doc, warnings } = await loadEffectFresh(ref)
     const times = p.times ?? defaultTimes(doc)
     const canvas = renderContactSheet(doc, { times, pixel: p.pixel, color, size, cell: 220 })
     const base64 = canvas.toDataURL('image/png').split(',')[1] ?? ''
     const sheet: EngineCapture = { mimeType: 'image/png', base64, width: canvas.width, height: canvas.height }
     const head = `Effect "${doc.name}" (${ref}): ${doc.loop ? `loops every ${doc.duration} s` : `plays once over ${doc.duration} s`}, ${doc.emitters.length} emitter${doc.emitters.length > 1 ? 's' : ''} (${doc.emitters.map((e) => e.name).join(', ')}), about ${doc.extent} m across${doc.light ? `, light ${doc.light.color}` : ''}${p.pixel ? ', pixel art' : ''}. Top row neutral background, bottom row dark; ground at height 0.`
-    return { summary: [head, ...facts(doc, times, { size }), ...warnings.map((w) => `Note: ${w}`)].join('\n'), sheet }
+    return { summary: [...notes, head, ...facts(doc, times, { size }), ...warnings.map((w) => `Note: ${w}`)].join('\n'), sheet }
   },
 }
 

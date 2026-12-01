@@ -35,7 +35,17 @@ interface ConsoleUiState {
   markSeen(id: number): void
   setExpanded(id: number, open: boolean): void
   resetFilters(): void
+  /** What the Console shows: messages from the game, or events between its objects (the event trace). */
+  view: ConsoleView
+  setView(view: ConsoleView): void
+  /** Events view: only the selected object, only what didn't work, search words. */
+  eventsSelected: boolean
+  eventsProblems: boolean
+  eventsQuery: string
+  setEventsFilter(patch: Partial<Pick<ConsoleUiState, 'eventsSelected' | 'eventsProblems' | 'eventsQuery'>>): void
 }
+
+export type ConsoleView = 'messages' | 'events'
 
 function saveLevels(levels: ReadonlySet<LevelBucket>) {
   try {
@@ -75,6 +85,12 @@ export const useConsoleUi = create<ConsoleUiState>((set) => ({
     saveLevels(levels)
     set({ levels, query: '' })
   },
+  view: 'messages',
+  setView: (view) => set({ view }),
+  eventsSelected: false,
+  eventsProblems: false,
+  eventsQuery: '',
+  setEventsFilter: (patch) => set(patch),
 }))
 
 /** Unread error count for the Console tab badge and the status bar. Re-renders only when it changes. */

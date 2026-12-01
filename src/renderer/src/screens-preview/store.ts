@@ -1,0 +1,37 @@
+/**
+ * Whether "Preview screens" is open over the viewport, which screen it
+ * shows (title, pause, settings, how to play, win, game over, HUD, dialog)
+ * and which part is chosen for editing.
+ */
+import { create } from 'zustand'
+import { DEV_HOOKS } from '@/lib/dev-hooks'
+import { PREVIEW_PARTS, screenForPart, type PreviewScreen } from '@runtime/gameplay/ui-preview'
+import type { UiPart } from '@runtime/gameplay/ui-style'
+
+interface ScreensPreviewState {
+  open: boolean
+  screen: PreviewScreen
+  /** The part whose place and size are edited (null: the look). */
+  part: UiPart | null
+  /** Opens on a screen (default: the last one shown) or on the screen that shows a part. */
+  openPreview(screen?: PreviewScreen, part?: UiPart | null): void
+  close(): void
+  setScreen(screen: PreviewScreen): void
+  select(part: UiPart | null): void
+}
+
+export const screensPreviewStore = create<ScreensPreviewState>((set, get) => ({
+  open: false,
+  screen: 'title',
+  part: null,
+  openPreview: (screen, part = null) => {
+    const shown = screen ?? (part ? screenForPart(part) : get().screen)
+    set({ open: true, screen: shown, part: part && PREVIEW_PARTS[shown].includes(part) ? part : null })
+  },
+  close: () => set({ open: false }),
+  setScreen: (screen) => set((s) => ({ screen, part: s.part && PREVIEW_PARTS[screen].includes(s.part) ? s.part : null })),
+  select: (part) => set({ part }),
+}))
+
+// Scripted checks (scripts/shot.mjs): window.__foliageScreens opens the preview on a screen and part.
+if (DEV_HOOKS && typeof window !== 'undefined') (window as unknown as { __foliageScreens?: typeof screensPreviewStore }).__foliageScreens = screensPreviewStore

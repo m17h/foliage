@@ -175,6 +175,36 @@ export class InputState implements Input, InputSource {
    * that are held under the new bindings are pressed.
    */
   setControls(doc: ControlsDoc): void {
+    this.baseDoc = doc
+    this.useControls(this.layer ? this.layer(doc) : doc)
+  }
+
+  /** The controls as the game has them (controls.json or the editor), before the player's own keys (`controlsDoc` has them). */
+  get baseControlsDoc(): ControlsDoc {
+    return this.baseDoc
+  }
+
+  /** The player's keys (runtime/settings.ts), put on top of whatever controls the game has, now and after every change. */
+  setControlsLayer(layer: ((doc: ControlsDoc) => ControlsDoc) | null): void {
+    this.layer = layer
+    this.useControls(layer ? layer(this.baseDoc) : this.baseDoc)
+  }
+
+  private baseDoc: ControlsDoc = DEFAULT_CONTROLS
+  private layer: ((doc: ControlsDoc) => ControlsDoc) | null = null
+
+  /**
+   * Actions the game's code (and its behaviors) have read since it started (not the engine's menus,
+   * nor hints): a Settings screen offers these to change.
+   */
+  readonly actionsRead = new Set<string>()
+
+  /** Key, mouse and controller codes pressed this frame (or fixed step): a Settings screen's "press a key". */
+  pressedCodes(): string[] {
+    return [...(this.inFixedStep ? this.fixedDown : this.frameDown)].filter((name) => !isActionName(name))
+  }
+
+  private useControls(doc: ControlsDoc): void {
     this.controls = compileControls(doc)
     this.settings = doc.settings
     // Vectors stay the same objects (code may hold on to `input.move`); values restart at zero.
@@ -261,6 +291,11 @@ export class InputState implements Input, InputSource {
 
   private notePause(name: string): void {
     if (this.menuReads === 0 && PAUSE_KEYS.has(name)) this.readsPauseKeys = true
+    this.noteRead(name)
+  }
+
+  private noteRead(name: string): void {
+    if (this.menuReads === 0 && typeof name === 'string' && isActionName(name) && this.actionsRead.size < 200 && this.controls.byId.has(name)) this.actionsRead.add(name)
   }
 
   down(name: string): boolean {
@@ -283,6 +318,7 @@ export class InputState implements Input, InputSource {
   }
 
   direction(name: string): Vector2 {
+    this.noteRead(name)
     if (typeof name === 'string' && name && !isActionName(name)) {
       this.warnOnce(`input.direction("${name}"): "${name}" is a key code; input.direction() reads a direction action such as "move". Use input.down("${name}") for a single key.`)
       return this.zero.set(0, 0)
@@ -293,6 +329,7 @@ export class InputState implements Input, InputSource {
   }
 
   amount(name: string): number {
+    this.noteRead(name)
     if (typeof name === 'string' && name && !isActionName(name)) return this.codeValue(name)
     if (!this.lookup(name, 'amount', 'amount')) return 0
     const base = this.amounts.get(name) ?? 0

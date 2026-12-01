@@ -22,8 +22,8 @@ export type PanelId = (typeof PANEL_IDS)[number]
  */
 export const DEFAULT_PANELS: Readonly<Record<PanelId, boolean>> = { hierarchy: true, inspector: true, bottom: false, agent: true }
 
-/** Tabs of the bottom dock. */
-export const BOTTOM_TABS = ['assets', 'console'] as const
+/** Tabs of the bottom dock. `code` (the code view, panels/code) shows only while a file is open in it; `sequence` (the timeline, sequences/) while a Sequence is open. */
+export const BOTTOM_TABS = ['assets', 'console', 'code', 'sequence'] as const
 export type BottomTab = (typeof BOTTOM_TABS)[number]
 
 export interface EditorState {

@@ -96,6 +96,19 @@ describe('esbuild runner', () => {
     expect([...threeCopies][0]).toContain(join(repo, 'node_modules', 'three'))
   })
 
+  it('bundles 3D navigation (Recast, WebAssembly inside) once with the real runtime, evaluated only when first used', async () => {
+    const projectRoot = dir({ 'foliage.project.json': '{}' })
+    const runner = createEsbuildRunner({ projectRoot, projectName: 'Test', mainScene: 'scenes/main.scene.json', engine: { runtimeDir: join(repo, 'src', 'runtime'), sharedDir: join(repo, 'src', 'shared'), nodeModulesDir: join(repo, 'node_modules') } })
+    const result = await runner.run().finally(() => runner.dispose())
+    expect(result.errors).toEqual([])
+    expect(result.ok).toBe(true)
+    const map = JSON.parse(result.map!) as { sources: string[] }
+    const wasm = map.sources.filter((s) => /@recast-navigation[\\/]wasm[\\/]dist[\\/]recast-navigation\.wasm-compat\.js$/.test(s))
+    expect(wasm).toHaveLength(1)
+    // Wrapped to run on first import() (runtime/nav/recast.ts), not when the game starts.
+    expect(result.js).toMatch(/var init_recast_navigation_wasm_compat = __esm\(/)
+  })
+
   it('reports syntax errors with project file, line, column and line text', async () => {
     const { result } = await build({ 'behaviors/Broken.ts': `export const a = 1\nexport const b = (\n` })
     expect(result.ok).toBe(false)

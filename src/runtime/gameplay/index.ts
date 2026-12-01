@@ -32,6 +32,7 @@ export {
   GAME_ACTIONS,
   onEvent,
   fire,
+  ignoredEvent,
   linkTarget,
   runLink,
   setLoopRules,
@@ -54,13 +55,19 @@ export type { RestartOptions } from './loop'
 export { CharacterActions, FIGHT_PARAMS, spawnShot } from './actions'
 export type { ActionHost, ActionState, ActionEvent, FightValues, ShotOptions } from './actions'
 export { gameplayUI, GameplayUI, HUD_LOOKS, HUD_CORNERS } from './ui'
-export type { HudLook, HudCorner, HudSettings, DialogPage, ScreenSpec, LoopStatus, HelpSpec, HelpControl } from './ui'
+export type { HudLook, HudCorner, HudSettings, DialogPage, ScreenSpec, ScreenRow, LoopStatus, HelpSpec, HelpControl, UiSample } from './ui'
+export { SCREEN_STYLE_PARAMS, DEFAULT_UI_STYLE, UI_PARTS, UI_PART_LABELS, UI_ANCHORS, styleFromParams, styledTheme } from './ui-style'
+export type { UiStyle, UiPart, UiAnchor, PartPlace } from './ui-style'
+export { SettingsMenu } from './settings-menu'
+export type { SettingsMenuOptions, SettingsItem } from './settings-menu'
 export { iconSvg, BUILTIN_ICONS, isBuiltinIcon } from './icons'
 export { NavAgent } from './agent'
 export { variantArt } from './art'
 export { DialogDriver, parsePages, holdPlayer } from './dialog'
 export { arriveAt, takeArrival, peekArrival } from './travel'
 export { Mover } from './mover'
+export { PathTravel } from './path-travel'
+export type { PathTravelMode, PathTravelOptions } from './path-travel'
 export { FallGuard } from './fall'
 export { behaviorSettings, controlsHint, fillHint, levelHasTargets, levelHasUsables, levelThreat, playerAbilities, playerCanDefeat, playerCanFall } from './help'
 export type { ControlHint, PlayerAbilities } from './help'

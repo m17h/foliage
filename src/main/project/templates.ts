@@ -6,6 +6,7 @@
  */
 import { ENGINE_GUIDE_FILE, buildProjectAgentsFile } from '@shared/agent-guide'
 import { engineGuideFileText } from '../agent/guide-file'
+import { PROJECT_TSCONFIG, projectTsconfigText } from '../game/type-check'
 import { parseBoard, serializeBoard } from '@shared/board'
 import { CONTROLS_FILE, DEFAULT_CONTROLS, serializeControls } from '@shared/controls'
 import { DEMO_IDS, type DemoId } from '@shared/demos'
@@ -38,6 +39,7 @@ const TEMPLATE_SCENES: Record<ProjectTemplate, string> = { '3d': scene3dSource, 
 const GITIGNORE = `node_modules/
 build/
 dist/
+.foliage/types/
 .DS_Store
 Thumbs.db
 `
@@ -79,6 +81,8 @@ function assembleProject(name: string, content: Iterable<[string, string | Uint8
     [ENGINE_GUIDE_FILE, engineGuideFileText()],
     // Claude Code reads CLAUDE.md; point it at the shared agent instructions.
     ['CLAUDE.md', '@AGENTS.md\n'],
+    // Type checking with the engine's types (written into .foliage/types/ when the project opens).
+    [PROJECT_TSCONFIG, projectTsconfigText()],
     ['.gitignore', GITIGNORE],
   ])
 }

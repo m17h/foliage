@@ -115,7 +115,7 @@ describe('ModelAssets', () => {
     expect(hero.state).toBe('ready')
     expect(hero.data!.clipInfo.map((c) => c.name)).toContain('Walk')
     expect(assets.get('assets/missing.glb')).toMatchObject({ state: 'error', error: expect.stringMatching(/could not be read \(file not found\)/) })
-    expect(assets.get('assets/hero.fbx').error).toMatch(/Blender.*glTF 2.0/)
+    expect(assets.get('assets/hero.fbx').error).toMatch(/converted to a \.glb beside them through Blender.*use that \.glb/)
     const before = hero.data
     assets.invalidate('assets/hero.glb')
     await assets.whenSettled(['assets/hero.glb'])

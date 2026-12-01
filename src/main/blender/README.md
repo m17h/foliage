@@ -17,7 +17,8 @@ Blender appears in Settings → Connections under "On this computer".
 | `outputs.ts` | Project snapshot, produced files, the replace-only-own-files manifest |
 | `tool.ts`, `guide.ts`, `reference.ts` | The agent tools, the per-turn guide, the helper reference |
 | `adapter.ts`, `index.ts` | Connections program adapter; Electron wiring and the `blender.run` / `blender.status` Engine RPC methods |
-| `python/` | `bootstrap.py` (guard rails, scene, script, report), `foliage.py` (the helper; scripts also see it as `age`, its name before the rename to Foliage), `preview.py` (sheets and facts) |
+| `convert*.ts`, `converter.ts`, `lock.ts` | FBX / OBJ / Collada to .glb (see below) |
+| `python/` | `convert.py` (model conversion), `bootstrap.py` (guard rails, scene, script, report), `foliage.py` (the helper; scripts also see it as `age`, its name before the rename to Foliage), `preview.py` (sheets and facts) |
 
 ## Detection
 
@@ -80,6 +81,47 @@ script, the files it produced and their content hash. A run may replace a
 file only if the same script made it and it is unchanged since; anything else
 existing is never overwritten (export to a new name). A script file that
 exists but wasn't written by a run is never replaced either.
+
+## Converting FBX, OBJ and Collada files
+
+The engine shows glTF only, so `.fbx`, `.obj` and `.dae` files in the open
+project become a `.glb` beside them through the same Blender, with
+`python/convert.py` (no agent script involved):
+
+| File | What it does |
+| --- | --- |
+| `convert-plan.ts` | Pure planning: output name (`hero.glb`, or `hero.fbx.glb` when `hero.glb` exists and wasn't made from it), up to date or not (size and time, then content hash; an .obj's `.mtl` files count too), a `.glb` changed by hand is kept |
+| `convert.ts` | One Blender run for a batch (at most 4 files): same arguments, clean environment and process handling as agent runs; results land in the run folder and are moved into the project after (hard link, so an existing file is never replaced unless it is this conversion's own) |
+| `converter.ts` | The background queue: scans a project when it opens, follows the project watcher, waits for Blender, answers "Convert to glTF" and `describe_model` |
+| `lock.ts` | One Blender at a time, shared with agent runs (memory, and an agent run's before/after look never sees a conversion's file) |
+
+When: on project open (files never converted, or changed since) and when a
+file is added or changed. A `.glb` the user deleted is not made again by
+itself; "Convert again" (Assets) or `describe_model` does. Records live in
+`.foliage/model-conversions.json` (path, sizes, times and hashes of the
+source, its `.mtl` files and the `.glb`, the facts and notes), so reopening
+or copying a project doesn't convert again.
+
+In Blender: factory settings, the file's own axes and units (FBX), OBJ as Y
+up / -Z forward, cameras and lights dropped, loose static meshes get their
+transforms baked in, a model over 150 units across (with a believable size at
+1/100) is read as centimeters and scaled to meters (and the reverse for tiny
+ones), FBX clip names lose their `Armature|…|BaseLayer` wrapping, textures
+not found beside the file are reported. Exported like `foliage.export_glb`
+(+Y up, every action a clip, materials and textures embedded). An audit hook
+allows writes only in the run folder and the empty profile, and no network
+or other programs: the files are treated as untrusted data.
+
+Blender missing: each file says "FBX models need Blender … Settings →
+Connections" and converts by itself once Blender is found. The "Blender for
+the agent" switch doesn't stop conversions (the user's own files, not the
+agent's scripts).
+
+Tested with Blender 4.5.3: a rigged FBX with two clips, an OBJ in
+centimeters, a textured OBJ (.mtl + .png), an FBX with embedded texture, and a
+rigged Collada file (Blender 5 removed Collada; such a file then reports
+that). `FOLIAGE_BLENDER_LIVE=1 FOLIAGE_BLENDER_CONVERT=<folder> npx vitest run src/main/blender/live.test.ts -t convert`
+converts every model file of a folder.
 
 ## Consent
 

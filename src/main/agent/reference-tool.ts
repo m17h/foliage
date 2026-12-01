@@ -23,6 +23,11 @@ import { MOTION_INFO } from '../../shared/rig/motions'
 import { SLIDERS_REFERENCE } from '../../shared/sliders/reference'
 import { kit2dReference } from '../../shared/kit2d/reference'
 import { GAMEPLAY_REFERENCE } from '../../shared/gameplay/reference'
+import { PATHS_REFERENCE } from '../../shared/path/reference'
+import { JOINTS_REFERENCE } from '../../shared/joint/reference'
+import { NAVIGATION_REFERENCE } from '../../shared/nav/reference'
+import { TWEENS_REFERENCE } from '../../shared/tween/reference'
+import { SEQUENCES_REFERENCE } from '../../shared/sequence/reference'
 import { SPLATS_REFERENCE } from '../../shared/splat/reference'
 import { splatWorldRpcSchemas } from '../../shared/splat/world-rpc'
 import { PLAYBOOKS_GUIDE, SPLAT_PLAYBOOK } from '../../shared/agent-core'
@@ -45,6 +50,11 @@ Starter motions (fitted to the character): ${Object.entries(MOTION_INFO).map(([n
   sliders: () => SLIDERS_REFERENCE,
   kit2d: () => kit2dReference(),
   gameplay: () => GAMEPLAY_REFERENCE,
+  paths: () => PATHS_REFERENCE,
+  joints: () => JOINTS_REFERENCE,
+  navigation: () => NAVIGATION_REFERENCE,
+  tweens: () => TWEENS_REFERENCE,
+  sequences: () => SEQUENCES_REFERENCE,
   splats: () => `${SPLATS_REFERENCE}
 ${referenceText('splat_world options (besides entity and action)', splatWorldRpcSchemas['splat.world'].omit({ entity: true, action: true }))}`,
   'bake-settings': () => referenceText('Pixel art bake settings (model_to_pixel_art settings; with recipe, null restores the default)', bakeSettingsInput),

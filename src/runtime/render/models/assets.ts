@@ -21,6 +21,7 @@ import { ModelTemplate } from './template'
 import { MotionLibraries, ModelMotion, type MotionLibrary, type MotionReader } from './motion'
 import { parseSidecar, sidecarPathFor, type MotionSidecar } from '@shared/motion'
 import { animatorPathFor, parseAnimatorFile } from '@shared/animator'
+import { isConvertibleModelPath } from '@shared/model-convert'
 import { BUILTIN_MODELS, builtinModelBytes, heroPackAnimator, HERO_MOTION_PACKS, HERO_PACK_REPLACES, isBuiltinModel, parseHeroPath } from '@shared/hero3d'
 
 // --- io ----------------------------------------------------------------------------------
@@ -258,9 +259,11 @@ export class ModelAssets {
     const lower = builtin ? '.glb' : path.toLowerCase()
     if (!lower.endsWith('.glb') && !lower.endsWith('.gltf')) {
       const ext = lower.includes('.') ? lower.slice(lower.lastIndexOf('.')) : ''
-      const hint = ['.fbx', '.obj', '.blend', '.dae', '.stl', '.ply', '.usdz', '.3ds'].includes(ext)
-        ? ` ${ext.slice(1).toUpperCase()} files can't be used directly: open it in Blender (free) and use File > Export > glTF 2.0 (.glb).`
-        : ''
+      const hint = isConvertibleModelPath(lower)
+        ? ` In the editor, ${ext.slice(1).toUpperCase()} files are converted to a .glb beside them through Blender (Settings → Connections): use that .glb. Or export glTF 2.0 (.glb) from a 3D program.`
+        : ['.blend', '.stl', '.ply', '.usdz', '.3ds'].includes(ext)
+          ? ` ${ext.slice(1).toUpperCase()} files can't be used directly: open it in Blender (free) and use File > Export > glTF 2.0 (.glb).`
+          : ''
       return fail(`"${path}" is not a glTF model (.glb or .gltf).${hint}`)
     }
     let buffer: ArrayBuffer

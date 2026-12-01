@@ -1,4 +1,4 @@
-import { defineBehavior, needsCollision, damageOwner, fire, teamOf, variantArt, type Entity } from 'engine'
+import { defineBehavior, needsCollision, damageOwner, fire, ignoredEvent, teamOf, variantArt, type Entity } from 'engine'
 
 /**
  * A lever, a button or a pressure plate. A lever flips on and off when the
@@ -62,7 +62,10 @@ export default defineBehavior({
       } else if (on3d && !entity.sprite) entity.rotation.z = on ? -0.6 : 0.6
     }
     const set = (value: boolean, by: Entity | null) => {
-      if (params.once && used && !value) return
+      if (params.once && used && !value) {
+        ignoredEvent(game, entity, 'off', 'it works once and stays on (“Works once”)')
+        return
+      }
       if (value === on) return
       on = value
       if (value) used = true

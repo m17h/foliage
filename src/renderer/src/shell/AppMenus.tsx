@@ -63,6 +63,7 @@ import { useControlsStore } from '@/store/controls'
 import { useBoardsStore } from '@/store/boards'
 import { usePlayStore } from '@/store/play'
 import { useSavedProgress } from '@/play/saved-progress'
+import { useWalkableView } from '@/play/walkable-view'
 import { useProjectStore } from '@/store/project'
 import { selectCanRedo, selectCanUndo, useSceneStore } from '@/store/scene'
 import { sheetEditorHandle } from '@/panels/sprites/editor-store'
@@ -297,6 +298,7 @@ function PlayMenu() {
   const status = usePlayStore((s) => s.status)
   const hasConsole = usePlayStore((s) => s.console.length > 0)
   const hasSave = useSavedProgress((s) => s.has)
+  const walkable = useWalkableView((s) => s.shown)
   const stopped = status === 'stopped'
   return (
     <>
@@ -309,6 +311,9 @@ function PlayMenu() {
       <CommandItem id="play.step" icon={StepForward} />
       <CommandItem id="play.restart" icon={RotateCw} />
       <CommandItem id="play.clearSave" icon={Eraser} disabled={!hasSave} />
+      <DropdownMenuCheckboxItem checked={walkable} onCheckedChange={() => runCommand('play.walkable')}>
+        {getCommand('play.walkable').label}
+      </DropdownMenuCheckboxItem>
       <DropdownMenuSeparator />
       <CommandItem id="game.export" icon={Package} />
       <DropdownMenuSeparator />

@@ -31,3 +31,28 @@ describe('the check after the agent writes a project file', () => {
     expect(await checkWrittenFile('Write', { file_path: join(dir, 'missing.scene.json') }, dir)).toBeNull()
   })
 })
+
+describe('the type check after the agent writes game code', () => {
+  it('type-checks a written code file (with that file first), and only code files', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'foliage-file-check-types-'))
+    try {
+      await mkdir(join(dir, 'behaviors'), { recursive: true })
+      await writeFile(join(dir, 'behaviors', 'Hero.ts'), 'export {}')
+      await writeFile(join(dir, 'notes.md'), 'anything')
+      const calls: [string, readonly string[]][] = []
+      const report = async (root: string, files: readonly string[]) => {
+        calls.push([root, files])
+        return 'Type check: 1 type error in game code.'
+      }
+      expect(await checkWrittenFile('Edit', { file_path: join(dir, 'behaviors', 'Hero.ts') }, dir, report)).toBe('Type check: 1 type error in game code.')
+      expect(calls).toEqual([[dir, ['behaviors/Hero.ts']]])
+      expect(await checkWrittenFile('Write', { file_path: join(dir, 'notes.md') }, dir, report)).toBeNull()
+      expect(await checkWrittenFile('Write', { file_path: join(dir, '.foliage', 'types', 'x.ts') }, dir, report)).toBeNull()
+      expect(calls).toHaveLength(1)
+      // A failing check never breaks the hook.
+      expect(await checkWrittenFile('Write', { file_path: join(dir, 'behaviors', 'Hero.ts') }, dir, () => Promise.reject(new Error('x')))).toBeNull()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})

@@ -289,6 +289,37 @@ importer (Foliage is the engine), the QuickJS sandbox (ours is stronger), its ex
 | [x] X2 (done 2026-11-30) | Enforced limits on Claude's pixel edits (selection = scope for that reply; refused outside it), user approvals of frames/animations, user locks Claude can't remove | Every AI write path checked by a test; scope chip in chat; Approve on the timeline |
 | [x] X3 (done 2026-11-30) | Motion checks: missing in-between, part jumps, twitch, no follow-through, nothing held; motion picture for Claude; key-pose workflow in the guide | Few or no findings on good kit/demo animations |
 
+## 4f. Engine depth: gaps from the Godot 4.7 comparison (2026-11-30)
+
+Review: `docs/reviews/2026-11-30/godot-gap-update.md`. **Filter (owner approved):** a feature
+goes in the engine only if it (1) replaces something Claude gets wrong or does differently
+each time, (2) gives the user a hand-editing surface, or (3) lets Claude check its own work.
+Everything else Claude writes in game code when a game needs it. Same rules as 4b: engine-wide,
+verified on many setups, existing projects keep working, the in-app AI is told what is built in
+but stays free to write its own. Touch controls: not now (owner, 2026-11-30).
+
+| # | Change | Done when |
+|---|---|---|
+| [x] G1 (done 2026-11-30) | **Type checking** of game code: ship the engine's `.d.ts` + tsconfig into projects; `check_game_code` and the file check report type errors with file:line | A wrong field or method name in a behavior is reported before Play; demos and templates check clean |
+| [x] G2 (done 2026-11-30) | **Tweens**: `game.tween(...)` for any number/vector/color, easing, chains, parallel, callbacks, cancelled with the entity | Kit behaviors that ease by hand can use it; guide shows it |
+| [x] G3 (done 2026-11-30) | **Paths**: a Path object with points dragged in the viewport (2D and 3D, closed/open, curved); "follow path" on MovingPlatform, Patroller, Enemy/Wanderer and cameras | Claude places a route, the user drags its points, the follower uses it live |
+| [x] G4 (done 2026-11-30) | **3D navigation**: baked navmesh from colliders (recast-navigation-js, MIT), rebaked on change, crowd avoidance; Enemy/Companion use it; grid A* stays as fallback and for 2D | Enemies route around obstacles, don't merge or wedge, on arena, village, interior and terrain setups |
+| [x] G5 (done 2026-11-30) | **List and table parameters** on behavior cards (lists of numbers/strings/entities/objects/sounds, lists of records) | A wave list or loot table is editable on the card without code; old saved values keep working |
+| [x] G6 (done 2026-11-30) | **Settings in the pause menu**: volume per sound group, fullscreen, key rebinding; kept between plays | Every GameRules game has them; rebinding shows in control hints |
+| [x] G7 (done 2026-11-30) | **Effects editor**: edit a Claude-made particle effect on its card (shape, rate, color/size over life, speed, gravity, lifetime) | No JSON needed for the common settings; live in Play |
+| [x] G8 (done 2026-11-30) | **Event trace**: during Play, what fired, who received it, what the action did or why it failed; shown in the editor and to Claude | "Why didn't the gate open?" answered from engine state |
+| [x] G9 (done 2026-11-30) | **Built-in screens and HUD editable by hand** (limited): move, resize, restyle and relabel the GameRules screens and HUD parts | Title/pause/HUD changes made in the editor survive Claude's edits and show in exports |
+| [x] G10 (done 2026-11-30) | **Sequences** (limited timeline): keyframe position/rotation/scale, visibility, light, camera and sound cues for doors, cutscenes, camera moves; built on G2/G3 | A door opening + camera move + sound made and retimed without code |
+| [x] G11 (done 2026-11-30) | **Joints** as a component: hinge, fixed, rope/distance, slider (Rapier), with gizmos | Swinging door, chain and rope bridge made and tuned by hand |
+| [x] G12 (done 2026-11-30) | (cheap) **FBX/OBJ import** converted to glTF through Blender | Dropping an .fbx gives a working model when Blender is set up, a clear message when not |
+| [x] G13 (done 2026-11-30) | (cheap) **See the code**: read-only code view from Assets and behavior cards, "Open in my editor" | Any project code file opens read-only in the app |
+| [x] G14 (done 2026-11-30) | (cheap) **Lighting check, then build if needed**: indoor 3D and night 2D visual review; light probes/baked ambient for interiors, light occluders for 2D only if scores are low | Before/after scores recorded |
+| [x] G15 (done 2026-11-30) | (cheap) **Model LOD**: automatic simpler versions of heavy imported models at distance | Frame time measured on a large scene before/after; no visible popping up close |
+
+**Skipped (owner approved):** reflections, depth of field, shader editor, custom audio routing,
+video playback; Godot features that only help a human programmer (script editor, debugger,
+visual shaders, import/plugin systems, multiple renderers, native code).
+
 ---
 
 ## 5. Phase 3: Next (about 1–2 months)
@@ -297,13 +328,13 @@ importer (Foliage is the engine), the QuickJS sandbox (ours is stronger), its ex
   Title, Pause, Game Over and Win screens, a Goal behavior, scene fades (L).
   *Done when* Lantern Hollow goes title → win → restart → continue after quitting,
   with no custom code.
-- [ ] **Real type checking** for game code (ship engine `.d.ts` + tsconfig; type-check
+- [x] (done 2026-11-30, as G1) **Real type checking** for game code (ship engine `.d.ts` + tsconfig; type-check
   in `check_game_code`) (M)
 - [ ] **Play tests that check game state**: health, inventory, events, `expect`
   checks, time scale (M)
 - [ ] **One Claude reply = one undo step**, and what it changed is outlined in the
   world (M)
-- [ ] **Effects editor**: change a Claude-made particle effect without JSON (M)
+- [x] (done 2026-11-30, as G7) **Effects editor**: change a Claude-made particle effect without JSON (M)
 - [ ] **Chat and history saved per project** (S–M)
 - [x] (done 2026-11-30; Mac run still to do) **Windows installer**, plus one Mac test run (M)
 - [x] (done 2026-11-30; CI waits for a GitHub remote) **About 8 scripted UI tests** on the existing dev-automation hooks, plus ESLint
@@ -832,3 +863,14 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   glow halos partly kept (86% on the glow case); file decode still on the main thread (~75-200 ms).
 - 2026-11-30: All four agents' work checked together: typecheck clean, lint 0 errors, 2,377 unit tests pass,
   build OK, `npm run test:ui` 10/10. Lead trimmed pixel_create's tool text back under its 3,000-char budget.
+- 2026-11-30: Godot 4.7 comparison (`docs/reviews/2026-11-30/godot-gap-update.md`); owner
+  approved section 4f (G1–G15, touch controls left out). Started with Opus 5.5 agents in two waves.
+- 2026-11-30: Section 4f G1–G15 done (13 Opus 5.5 agents, plus one for follow-ups and one for a bug).
+  Follow-ups also done: type errors shown in the Console; `play_game` text trimmed; Recast left out of
+  exports that can't use it; sequences live in Play; tile torches/lava give 2D light; 3D characters
+  carried sideways by moving platforms; Joint inspector crash fixed. Navigation made deterministic in
+  tests, which exposed a real bug: the splat collision builder kept mid-air capture floaters (one
+  blocked a doorway for navmesh and characters); fixed at the source. `npm run typecheck`, lint,
+  full suite (2889 passed, 0 failed), build and `dist:dir` (compiler + type packages + Recast ship) pass.
+  Not yet done: a Mac run of the packaged type checker; LOD versions are made on the main thread at
+  load (~110 ms per 330k-triangle mesh); indoor light doesn't enter through doors/windows by itself.

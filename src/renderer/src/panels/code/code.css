@@ -1,0 +1,46 @@
+/* Code view (panels/code): syntax colors, search hits, changed and pointed-at lines. */
+.code-view {
+  --code-keyword: #b9a6ff;
+  --code-string: #8fd5a6;
+  --code-comment: var(--color-fg-subtle);
+  --code-class: #f2c97d;
+  --code-property: #86bfff;
+  --code-entity: #7fd8e6;
+  --code-sign: var(--color-fg-muted);
+  --code-identifier: #dfe2e8;
+  font-variant-ligatures: none;
+  tab-size: 2;
+}
+
+.code-view .tk-keyword { color: var(--code-keyword); }
+.code-view .tk-string { color: var(--code-string); }
+.code-view .tk-comment { color: var(--code-comment); font-style: italic; }
+.code-view .tk-class { color: var(--code-class); }
+.code-view .tk-property { color: var(--code-property); }
+.code-view .tk-entity { color: var(--code-entity); }
+.code-view .tk-sign { color: var(--code-sign); }
+.code-view .tk-identifier,
+.code-view .tk-jsxliterals,
+.code-view .tk-plain { color: var(--code-identifier); }
+
+/* Lines render only when near the screen; the browser remembers their height once shown. */
+.code-view .code-line {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 20px;
+}
+
+.code-view .hit { background: color-mix(in srgb, var(--color-warning) 28%, transparent); border-radius: 2px; }
+.code-view .hit-current { background: color-mix(in srgb, var(--color-warning) 60%, transparent); color: var(--color-black); border-radius: 2px; }
+
+.code-view .line-selected { background: var(--color-accent-soft); }
+.code-view .line-target { background: color-mix(in srgb, var(--color-accent) 16%, transparent); box-shadow: inset 2px 0 0 var(--color-accent); }
+
+/* Lines the file just changed (the AI editing it while you watch) light up, then fade. */
+.code-view .line-changed { animation: code-line-changed 2.6s ease-out; }
+@keyframes code-line-changed {
+  0%, 30% { background: color-mix(in srgb, var(--color-success) 22%, transparent); box-shadow: inset 2px 0 0 var(--color-success); }
+  100% { background: transparent; box-shadow: inset 2px 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .code-view .line-changed { animation: none; background: color-mix(in srgb, var(--color-success) 14%, transparent); }
+}

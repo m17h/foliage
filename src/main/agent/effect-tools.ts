@@ -2,7 +2,8 @@
  * The AI's one effect tool: see an effect move. Effects are made by writing
  * `*.effect.json` files and `effect` components (engine_reference("effects"));
  * this renders a contact sheet over time so the AI can judge motion, which
- * one frame cannot show.
+ * one frame cannot show. `set` changes the file first, merged with what is
+ * there (values the user tuned by hand in the Particles section stay).
  */
 import { effectRpcSchemas, type EffectRpcMethods } from '../../shared/effects/rpc'
 import { compactTool } from './compact-tools'
@@ -12,7 +13,7 @@ export function effectTools(invoke: EngineInvoker) {
   return [
     compactTool(
       'view_effect',
-      'See a particle effect move: a contact sheet of moments over time on a neutral and a dark background, with particle counts and reach. Pass a builtin:<id>, an .effect.json path or an object id. Check every effect you write; format: engine_reference("effects").',
+      'See a particle effect move: a contact sheet of moments over time on a neutral and a dark background, with particle counts and reach. Pass a builtin:<id>, an .effect.json path or an object id. set changes the file first, merged (the quick way to tune an effect; keeps values the user set by hand). Check every effect you write; format: engine_reference("effects").',
       effectRpcSchemas['effect.view'].shape,
       {},
       async (p) => {
@@ -28,5 +29,5 @@ export function effectTools(invoke: EngineInvoker) {
 }
 
 export function effectToolLabels(p: Record<string, unknown>): Record<string, string> {
-  return { view_effect: `View effect ${JSON.stringify(typeof p.effect === 'string' ? p.effect : typeof p.entity === 'string' ? p.entity : '')}` }
+  return { view_effect: `${p.set ? 'Change' : 'View'} effect ${JSON.stringify(typeof p.effect === 'string' ? p.effect : typeof p.entity === 'string' ? p.entity : '')}` }
 }

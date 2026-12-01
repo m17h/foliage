@@ -83,6 +83,8 @@ export interface GameStateReport {
   consoleOmitted: number
   /** Live state of the running game; null when not playing or it did not answer. */
   snapshot: GameSnapshot | null
+  /** What happened between objects (the event trace, shared/event-trace.ts): a header line, then failures first, capped. Absent when nothing happened. */
+  events?: string[]
 }
 
 export interface GamePlayReport extends GameStateReport {
@@ -91,6 +93,8 @@ export interface GamePlayReport extends GameStateReport {
   error?: string
   /** The placement lint (things floating, stuck in walls or off the map), when it found something (runtime/placement.ts). */
   placement?: string[]
+  /** Links of the scene that can't work as written (target, event or action missing), when there are any (shared/event-trace.ts). */
+  links?: string[]
 }
 
 /** Collider outlines over a picture: true = everything physical, "objects" = without the tilemaps' collision. */
@@ -199,7 +203,11 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   /** Builds the project's game code now. Runs in the main process. */
   'game.check': {
     params: Record<string, never>
-    result: { ok: boolean; buildId: number | null; durationMs: number; errors: BuildMessage[]; warnings: BuildMessage[]; behaviorFiles: string[] }
+    result: {
+      ok: boolean; buildId: number | null; durationMs: number; errors: BuildMessage[]; warnings: BuildMessage[]; behaviorFiles: string[]
+      /** The type check against the engine's API (main/game/type-check.ts); errors do not make `ok` false. */
+      types?: { checked: boolean; count: number; errors: BuildMessage[]; note?: string }
+    }
   }
   'game.listBehaviors': {
     params: Record<string, never>
@@ -238,9 +246,14 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     params: { on: boolean; tiles?: boolean }
     result: { ok: boolean }
   }
+  /** The navmesh (where 3D walkers can go) over the running game's frames (for a "navmesh" picture), or off again. */
+  'game.navmesh': {
+    params: { on: boolean }
+    result: { ok: boolean }
+  }
   /** Screenshot of the running game as the user sees it, HTML overlays included. Runs in the main process. */
   'game.capture': {
-    params: { maxSize?: number; colliders?: CaptureColliders }
+    params: { maxSize?: number; colliders?: CaptureColliders; navmesh?: boolean }
     result: EngineCapture
   }
 }

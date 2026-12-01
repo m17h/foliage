@@ -43,6 +43,16 @@ import { spritePixelSnap } from '../render/sprites'
 import { sheetsOf } from '@shared/tilemap/imported'
 import { atlasSource, loadSheet, type ReadBytes } from './sheets'
 import { requestBuiltinAtlas } from './atlas-cache'
+import { chunkKeysOf, chunkLights, terrainGlows, tileLightOf, type TileGlow, type TileLight } from '@shared/tilemap/lights'
+
+/**
+ * What the 2D renderer reads from `object.userData.tileLights`: the lights of glowing tiles (torches,
+ * lava) in the map's own coordinates, and the map's strength for them (shared/tilemap/lights.ts).
+ */
+export interface TileLights {
+  points: TileLight[]
+  strength: number
+}
 
 /** Below-slot meshes draw under objects (order 0), above-slot meshes over them. */
 export const TILE_BELOW_ORDER = -1000
@@ -136,7 +146,12 @@ export class TilemapView {
   /** Built chunks: key -> per layer. */
   private readonly built = new Map<ChunkKey, ChunkEntry[]>()
   private readonly stale = new Set<ChunkKey>()
+  /** Lights of glowing tiles per chunk, and chunks whose lights must be gathered again (all: null). */
+  private readonly lights = new Map<ChunkKey, TileLight[]>()
+  private lightsStale: Set<ChunkKey> | null = null
+  private glows: (TileGlow | null)[] = []
   private readonly listener = (keys: ReadonlySet<ChunkKey>) => {
+    if (this.lightsStale) for (const k of keys) this.lightsStale.add(k)
     for (const k of keys) if (this.built.has(k)) this.stale.add(k)
     this.options.onChange?.()
   }
@@ -187,8 +202,30 @@ export class TilemapView {
     const source = atlasSource(doc, this.sheets, this.waiting)
     this.atlases = source.atlases
     this.resolver = new MapResolver(doc, source)
+    this.glows = terrainGlows(doc)
+    this.lightsStale = null
     this.clear()
     this.options.onChange?.()
+  }
+
+  /** Gathers the lights of changed chunks (all after setMap) into `object.userData.tileLights`. */
+  private updateLights(doc: TilemapDoc, data: TilemapData): void {
+    const strength = tileLightOf(doc)
+    const current = this.object.userData.tileLights as TileLights | undefined
+    if (this.lightsStale && !this.lightsStale.size && current?.strength === strength) return
+    if (!this.lightsStale) {
+      this.lights.clear()
+      this.lightsStale = chunkKeysOf(data)
+    }
+    for (const key of this.lightsStale) {
+      const found = this.glows.some(Boolean) ? chunkLights(doc, data, key, this.glows) : []
+      if (found.length) this.lights.set(key, found)
+      else this.lights.delete(key)
+    }
+    this.lightsStale.clear()
+    const points = [...this.lights.values()].flat()
+    if (points.length && strength > 0) this.object.userData.tileLights = { points, strength } satisfies TileLights
+    else delete this.object.userData.tileLights
   }
 
   private clear(): void {
@@ -206,7 +243,9 @@ export class TilemapView {
   prepare(camera: Camera | null, time: number, budget = 64): void {
     const doc = this.doc
     const data = this.data
-    if (!doc || !data || this.disposed || this.waiting) return
+    if (!doc || !data || this.disposed) return
+    this.updateLights(doc, data)
+    if (this.waiting) return
     this.time = time
     this.lastBuilt = 0
     const want = this.visibleChunks(camera, data)

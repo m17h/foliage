@@ -21,6 +21,9 @@ import { SoundComponentSchema } from './sound/format'
 import { SceneSoundSchema } from './sound/scene'
 import { LinksSchema } from './gameplay/links'
 import { SplatComponentSchema } from './splat/component'
+import { PathFieldSchema } from './path/format'
+import { JointFieldSchema } from './joint/format'
+import { SequenceFieldSchema } from './sequence/format'
 
 export const SCENE_FORMAT = 'foliage.scene'
 export const SCENE_VERSION = 1
@@ -213,6 +216,11 @@ export const ModelComponentSchema = z.object({
    * Off plays the file's root motion as authored (the entity does not follow).
    */
   inPlace: z.boolean().default(true),
+  /**
+   * Simpler versions far away (made automatically for heavy models without a
+   * skeleton; switched when the difference is under a pixel). Omitted: on.
+   */
+  lod: z.boolean().optional(),
 })
 export type ModelComponent = z.infer<typeof ModelComponentSchema>
 
@@ -311,6 +319,12 @@ export const ComponentsSchema = z
     links: LinksSchema.optional(),
     /** Gaussian splat: a captured or generated place or object drawn as soft blobs (shared/splat/component.ts). */
     splat: SplatComponentSchema.optional(),
+    /** Path: a route of points (open or a loop, straight or smooth) that platforms and enemies follow (shared/path/format.ts). */
+    path: PathFieldSchema.optional(),
+    /** Joint: a hinge, slider, rope, spring, ball joint or weld to another object or the world (shared/joint/format.ts). */
+    joint: JointFieldSchema.optional(),
+    /** Sequence: a short timeline of keys for doors, camera moves, light changes and cutscenes (shared/sequence/format.ts). */
+    sequence: SequenceFieldSchema.optional(),
     behaviors: BehaviorsComponentSchema.optional(),
   })
   .catchall(z.unknown())

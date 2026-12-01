@@ -17,13 +17,14 @@ import type {
 } from './agent'
 import type { ConnectionId, ConnectionOptions, ConnectionsState, ProgramId, ProgramOptions } from './connections'
 import type { DemoCopy, DemoId } from './demos'
+import type { ModelConversion, ModelConversionsState } from './model-convert'
 import type { ExportDefaults, ExportOptions, ExportProgress, ExportResult } from './export'
 import type { AppSettings } from './app-settings'
 import type { ManagedToolInfo, SplatJobStatus, SplatJobStartParams, SplatRefineParams, SplatSourceInfo } from './splat/jobs'
 import type { EngineRpcCancel, EngineRpcRequest, EngineRpcResponse } from './engine-rpc'
 import type { PaintRunRequest, PaintRunResult } from './pixel/rpc'
 import type { MotionPackInfo } from './motion/format'
-import type { BuildResult } from './play'
+import type { BuildMessage, BuildResult } from './play'
 import type {
   CreateProjectOptions,
   FileChangeEvent,
@@ -54,6 +55,18 @@ export interface GameBuildInfo {
   latestOkId: number | null
   /** Why the build ran: the project opened, its code changed, or someone asked for it. */
   trigger: 'open' | 'change' | 'request'
+}
+
+/** The type check of a successful build's game code (main/game/type-console.ts), for the Console. */
+export interface GameTypesInfo {
+  projectPath: string
+  /** The build that was checked. */
+  buildId: number
+  /** False when the check could not run (nothing is reported then). */
+  checked: boolean
+  /** The first errors, most useful first (capped; `total` counts all). */
+  errors: BuildMessage[]
+  total: number
 }
 
 /** A stack trace with bundle positions mapped back to source files. */
@@ -94,6 +107,8 @@ export interface IpcInvokeMap {
   'project:writeBytes': { args: [relativePath: string, base64: string, origin?: EditOrigin | null]; result: Result<null> }
   /** Reveals a project-relative path (or the project root) in the OS file manager. */
   'project:reveal': { args: [relativePath?: string]; result: void }
+  /** Opens a project file (never a folder or anything outside the project) in the user's code editor at `line`, else a safe app for it (main/project/open-in-editor.ts). */
+  'project:openInEditor': { args: [relativePath: string, line?: number]; result: Result<{ app: string }> }
   /** Moves a project file (not a folder) to the system trash, so the user can still get it back. */
   'project:trashFile': { args: [relativePath: string, origin?: EditOrigin | null]; result: Result<null> }
   /** Shows the system file picker (several files). Resolves the chosen absolute paths; empty when cancelled. */
@@ -179,6 +194,8 @@ export interface IpcInvokeMap {
    * once they have exited, with how many were ended.
    */
   'game:endFrames': { args: [names: string[]]; result: number }
+  /** The newest type check result of the open project's game code, or null (the editor catching up after opening). */
+  'game:types': { args: []; result: GameTypesInfo | null }
 
   /** Export game (src/main/export): the dialog's starting values; null when no project is open. */
   'export:defaults': { args: []; result: ExportDefaults | null }
@@ -186,6 +203,11 @@ export interface IpcInvokeMap {
   'export:run': { args: [options: ExportOptions]; result: ExportResult }
   /** Shows a finished export in the file manager (only paths of exports made in this session). */
   'export:reveal': { args: [path: string]; result: void }
+
+  /** FBX / OBJ / Collada files of the open project converted to .glb through Blender (src/main/blender/converter.ts). */
+  'models:conversions': { args: []; result: ModelConversionsState }
+  /** Converts one now (`force`: again, even when up to date); resolves when finished. */
+  'models:convert': { args: [path: string, options?: { force?: boolean }]; result: ModelConversion }
 }
 
 /** Main -> renderer, push events (`webContents.send`). */
@@ -205,6 +227,8 @@ export interface IpcEventMap {
   'game:buildStarted': { projectPath: string }
   /** A build finished (successfully or not). */
   'game:built': GameBuildInfo
+  /** The game code of a successful build was type-checked (possible mistakes for the Console). */
+  'game:types': GameTypesInfo
   /**
    * An app-wide shortcut pressed anywhere in the window, including inside the
    * running game's frame, which editor key listeners never see (Mod+K: Find anything).
@@ -214,6 +238,8 @@ export interface IpcEventMap {
   'export:progress': ExportProgress
   /** An export started by the AI: write unsaved edits now, then answer `export:flushed` with the id. */
   'export:flushRequest': { id: number }
+  /** A model conversion started, finished or failed (or Blender came or went). */
+  'models:conversionsChanged': ModelConversionsState
 }
 
 /** Renderer -> main, fire and forget (`ipcRenderer.send`). */
@@ -253,6 +279,7 @@ export const IPC_INVOKE_CHANNELS = [
   'project:writeFile',
   'project:writeBytes',
   'project:reveal',
+  'project:openInEditor',
   'project:trashFile',
   'project:pickFilesToImport',
   'project:importFiles',
@@ -295,9 +322,12 @@ export const IPC_INVOKE_CHANNELS = [
   'game:build',
   'game:mapStacks',
   'game:endFrames',
+  'game:types',
   'export:defaults',
   'export:run',
   'export:reveal',
+  'models:conversions',
+  'models:convert',
 ] as const satisfies readonly IpcInvokeChannel[]
 
 export const IPC_EVENT_CHANNELS = [
@@ -312,9 +342,11 @@ export const IPC_EVENT_CHANNELS = [
   'app:closeRequested',
   'game:buildStarted',
   'game:built',
+  'game:types',
   'app:shortcut',
   'export:progress',
   'export:flushRequest',
+  'models:conversionsChanged',
 ] as const satisfies readonly IpcEventChannel[]
 
 export const IPC_SEND_CHANNELS = ['engine-rpc:response', 'app:closeReady', 'app:closeWaiting', 'app:closeCancelled', 'game:running', 'export:flushed'] as const satisfies readonly IpcSendChannel[]

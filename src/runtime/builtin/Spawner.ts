@@ -26,10 +26,16 @@ export default defineBehavior({
     delay: { type: 'number', default: 0, min: 0, max: 600, step: 0.1, unit: 's', label: 'First after', group: 'More', description: 'Time before the first one.' },
     turn: { type: 'boolean', default: true, label: 'Random turn', group: 'More', description: 'Each one faces a random way.' },
     sound: { type: 'sound', default: '', label: 'Sound', group: 'More', description: 'Plays where each one appears (empty: silent).' },
+    mix: { type: 'list', item: { type: 'object' }, max: 20, label: 'Also spawns', group: 'More', description: 'Other reusable objects to mix in: each time it picks one of these or "Spawns" at random.' },
   },
 
   setup({ entity, params, game }) {
-    if (!params.thing) {
+    // "Spawns" and the ones mixed in, read each time (they can change while playing).
+    const pick = () => {
+      const pool = [params.thing, ...params.mix].filter(Boolean)
+      return pool[Math.floor(Math.random() * pool.length)] ?? ''
+    }
+    if (!params.thing && !params.mix.some(Boolean)) {
       console.warn(`Spawner: "${entity.name}" has nothing to spawn. On its card, choose a reusable object for "Spawns".`)
       return {}
     }
@@ -61,7 +67,7 @@ export default defineBehavior({
         else if (game.terrain) y = game.terrain.heightAt(x, z)
       }
       try {
-        const thing = game.spawn(params.thing, { position: [x, y, z], ...(params.turn ? { rotation: [0, Math.random() * 360, 0] as [number, number, number] } : {}) })
+        const thing = game.spawn(params.mix.length ? pick() : params.thing, { position: [x, y, z], ...(params.turn ? { rotation: [0, Math.random() * 360, 0] as [number, number, number] } : {}) })
         if (params.sound) game.sound.play(params.sound, { at: thing })
         spawned.push(thing)
         made++

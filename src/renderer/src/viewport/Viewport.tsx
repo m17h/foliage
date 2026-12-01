@@ -24,6 +24,8 @@ import { registerViewportHandle } from './handle'
 import { setViewportSize } from './overlay-zones'
 import { trackViewportPointer } from './pointer'
 import { CharacterTryOverlay } from './CharacterTryOverlay'
+import { SequenceFadeOverlay } from '@/sequences/FadeOverlay'
+import { ScreensPreview } from '@/screens-preview/ScreensPreview'
 import { WayOutNotice } from './way-out/WayOutNotice'
 import { startWayOutNotices } from './way-out/notice'
 import { TerrainOverlay } from '@/terrain/TerrainOverlay'
@@ -146,7 +148,9 @@ export function Viewport() {
               Drop to import into <span className="font-medium text-fg">assets</span> and add to your world
             </div>
           </div>
+          <SequenceFadeOverlay />
           <CharacterTryOverlay />
+          <ScreensPreview />
           <WorldOverlays />
           <WayOutNotice />
           <LightHandles2D />

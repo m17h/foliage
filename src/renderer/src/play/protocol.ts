@@ -5,6 +5,7 @@
  */
 import { z } from 'zod'
 import { BehaviorInfoSchema, type BehaviorInfo } from '@shared/behavior'
+import { TRACE_BATCH } from '@shared/event-trace'
 import {
   GAME_CHANNEL,
   SNAPSHOT_ENTITY_LIMIT,
@@ -86,6 +87,26 @@ const SnapshotSchema = z.object({
 
 const LEVELS = ['debug', 'log', 'info', 'warn', 'error'] as const satisfies readonly LogLevel[]
 
+const TraceRefSchema = z.object({ id: capped(200), name: capped(200), kind: capped(80).optional() })
+const TraceEntrySchema = z.object({
+  seq: z.number().int().nonnegative(),
+  t: finite,
+  kind: z.enum(['event', 'link', 'emit', 'scene', 'counter', 'error']),
+  count: z.number().int().min(1),
+  source: TraceRefSchema.optional(),
+  event: capped(500).optional(),
+  info: capped(200).optional(),
+  listeners: z.number().int().nonnegative().optional(),
+  links: z.number().int().nonnegative().optional(),
+  action: capped(80).optional(),
+  target: TraceRefSchema.nullable().optional(),
+  wanted: capped(200).optional(),
+  value: capped(200).optional(),
+  ok: z.boolean().optional(),
+  reason: capped(400).optional(),
+  index: z.number().int().nonnegative().optional(),
+})
+
 const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready'), mode: z.enum(['play', 'inspect']), behaviors: z.array(z.unknown()).max(MAX_BEHAVIORS) }),
   z.object({ type: z.literal('started'), scene: capped(500) }),
@@ -108,6 +129,10 @@ const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('placement'), requestId: z.number().int().nonnegative(), lines: z.array(capped(MAX_TEXT)).max(40) }),
   // Saved progress (runtime/save.ts) as JSON text; too big is refused, never cut.
   z.object({ type: z.literal('save'), data: z.string().max(1_100_000).nullable() }),
+  // The player's settings (runtime/settings.ts) as JSON text.
+  z.object({ type: z.literal('settings'), data: z.string().max(210_000).nullable() }),
+  // New event trace entries (shared/event-trace.ts).
+  z.object({ type: z.literal('trace'), entries: z.array(TraceEntrySchema).max(TRACE_BATCH + 64), lost: z.number().int().nonnegative() }),
 ])
 
 /**

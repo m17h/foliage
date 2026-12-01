@@ -12,6 +12,7 @@
  */
 import type { BehaviorInfo } from './behavior'
 import type { ControlsDoc } from './controls'
+import type { TraceEntry } from './event-trace'
 import type { Vec3 } from './scene'
 
 export const GAME_SCHEME = 'age-game'
@@ -195,6 +196,10 @@ export type GameMessage =
   | { type: 'placement'; requestId: number; lines: string[] }
   /** Play in the editor: the game saved its progress (JSON text, runtime/save.ts), or cleared it (null). The editor keeps it per project. */
   | { type: 'save'; data: string | null }
+  /** Play in the editor: the player's settings changed (JSON text, runtime/settings.ts: volumes, keys). The editor keeps them per project, apart from the save. */
+  | { type: 'settings'; data: string | null }
+  /** Play in the editor: new event trace entries (shared/event-trace.ts), with the stats, before a snapshot and at Stop; `lost`: entries that never got sent. */
+  | { type: 'trace'; entries: TraceEntry[]; lost: number }
 
 // --- editor -> game ---------------------------------------------------------
 
@@ -223,6 +228,12 @@ export type HostMessage =
    * entity; the running behavior's `params` object updates in place.
    */
   | { type: 'set-params'; entityId: string; behavior: string; params: Record<string, unknown> }
+  /** A Path's points or settings changed while playing (shared/path): followers use the new route. */
+  | { type: 'set-path'; entityId: string; path: unknown }
+  /** A joint's settings changed (or it was removed: null) while playing (shared/joint): it is remade where both sides are now. */
+  | { type: 'set-joint'; entityId: string; joint: unknown }
+  /** A Sequence object's timeline changed (or was removed: null) while playing (shared/sequence): a playing one goes on with it at the same time. */
+  | { type: 'set-sequence'; entityId: string; sequence: unknown }
   /** The project's sliders (sliders.json, as the editor has them): sent when the game starts and whenever one moves; what moved is applied live. `live`: a drag is still going on (colliders follow when it ends). */
   | { type: 'set-sliders'; sliders: unknown; live?: boolean }
   /** The project's controls changed in the editor while playing; replaces the bindings in effect. */
@@ -235,6 +246,8 @@ export type HostMessage =
   | { type: 'placement'; requestId: number }
   /** Collider outlines drawn over every frame (on), or not; `tiles`: false leaves the tilemaps' collision out. */
   | { type: 'outlines'; on: boolean; tiles?: boolean }
+  /** The navmesh (where 3D walkers can go) drawn over every frame, or not (runtime/nav/overlay.ts). */
+  | { type: 'navmesh'; on: boolean }
   /** Project images or sprite sheets changed on disk (e.g. pixel art re-exported): sprites using them reload. */
   | { type: 'files-changed'; paths: string[] }
   /** Time GPU passes too (the frame breakdown is open); costs a little, so only while someone looks. */
@@ -248,6 +261,8 @@ export type HostMessage =
    * "ready" (the game waits for it before it starts), and again (null) when the user clears it.
    */
   | { type: 'set-save'; data: string | null }
+  /** Play in the editor: the player's settings from earlier Play of the project, sent right before `set-save`. */
+  | { type: 'set-settings'; data: string | null }
   /** Play is stopping (the user pressed Stop): the game saves as when it quits and goes quiet; the frame goes a moment later. */
   | { type: 'closing' }
 
@@ -276,4 +291,6 @@ export interface ConsoleEntry {
   origin?: ErrorOrigin
   /** How many times this identical entry repeated in a row. */
   count: number
+  /** `types`: a build entry from the type check (a possible mistake; the game still runs). */
+  check?: 'types'
 }

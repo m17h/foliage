@@ -21,6 +21,10 @@ export class EffectAssets {
   private readonly docs = new Map<string, EffectDoc | null>()
   private readonly loading = new Map<string, Promise<EffectDoc | null>>()
   private readonly listeners = new Map<string, Set<Listener>>()
+  /** The text each file was read from (or put with): a reload of the same text changes nothing. */
+  private readonly texts = new Map<string, string>()
+  /** Texts `put` while a slider moved, whose saves may still land. */
+  private readonly expected = new Map<string, string[]>()
 
   constructor(private readonly options: EffectAssetsOptions) {}
 
@@ -65,6 +69,8 @@ export class EffectAssets {
 
   private async fetch(path: string): Promise<EffectDoc | null> {
     const text = await this.text(path)
+    if (text !== null) this.texts.set(path, text)
+    else this.texts.delete(path)
     if (text === null) {
       this.options.warn?.(`Effect "${path}" was not found. Use a project path like "effects/fire.effect.json" or a built-in like "builtin:campfire".`)
       return null
@@ -85,12 +91,46 @@ export class EffectAssets {
     return () => set!.delete(fn)
   }
 
-  /** A project file changed: reload it and tell its users. */
+  /**
+   * Uses `doc` for a project file at once and tells its users (the editor's
+   * Particles settings while a slider moves, before the file is saved).
+   * `text`: what will be saved, so the reloads when the saves land change nothing.
+   */
+  put(path: string, doc: EffectDoc, text?: string): void {
+    if (isBuiltinEffect(path)) return
+    this.docs.set(path, doc)
+    this.loading.delete(path)
+    if (text !== undefined) {
+      this.texts.set(path, text)
+      const list = this.expected.get(path) ?? []
+      list.push(text)
+      this.expected.set(path, list.slice(-8))
+    }
+    for (const fn of this.listeners.get(path) ?? []) fn(doc)
+    this.options.onChange?.(path)
+  }
+
+  /**
+   * A project file changed: reload it and tell its users. Not when the text is
+   * what is already in use or one the editor put while a slider moved (the
+   * echoes of its own saves): the effects keep the document they use.
+   */
   invalidate(path: string): void {
     if (!this.docs.has(path) && !this.loading.has(path)) return
+    const current = this.texts.get(path)
+    const kept = this.docs.get(path)
     this.docs.delete(path)
     this.loading.delete(path)
     void this.load(path).then((doc) => {
+      const text = this.texts.get(path)
+      const expected = this.expected.get(path) ?? []
+      if (kept && doc && current !== undefined && text !== undefined && (text === current || expected.includes(text))) {
+        if (text === current) this.expected.delete(path)
+        this.docs.set(path, kept)
+        this.texts.set(path, current)
+        return
+      }
+      this.expected.delete(path)
       for (const fn of this.listeners.get(path) ?? []) fn(doc)
       this.options.onChange?.(path)
     })

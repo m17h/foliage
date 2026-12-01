@@ -51,13 +51,20 @@ export type {
   Model,
   ModelPlayOptions,
   ParamSpecInput,
+  ListItemInput,
   ParamSpecs,
   ParamValue,
   Params,
+  PathApi,
+  PathClosest,
   Physics,
   QueryOptions,
   RaycastHit,
   SaveData,
+  GameSettings,
+  SettingsControl,
+  SettingsRebind,
+  VolumeGroup,
   SceneLoadOptions,
   SceneMode,
   SpawnOptions,
@@ -76,3 +83,7 @@ export type { BehaviorInfo, ParamSpec } from '@shared/behavior'
 export type { SkyControl } from './sky-control'
 export type { Layer2DControl, Layers2D } from './layers-control'
 export type { Sliders, SliderInfo, SliderValue } from './sliders'
+// Tweens (game.tween, chain, parallel) and the easing curves they use.
+export type { Ease, EaseFunction, EaseName, Tween, TweenGroupOptions, TweenNumber, TweenOptions, TweenProps, TweenStep, TweenStopAt, TweenTo } from './tween-api'
+export type { SequencePlayer, SequencePlayOptions, SequenceStopAt } from './sequence-api'
+export { ease, EASE_NAMES } from '@shared/tween/ease'

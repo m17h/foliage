@@ -24,6 +24,9 @@ import { howTo, type HowTo, type HowToAction } from './howto'
 import { learnMemory } from './memory'
 import { findTarget, pointAt, startTour } from './Tour'
 import { startFlow } from './flows/store'
+import { screensPreviewStore } from '@/screens-preview/store'
+import { hasScreens } from '@/screens-preview/model'
+import { PREVIEW_SCREENS, type PreviewScreen } from '@runtime/gameplay/ui-preview'
 
 export type Opener = (arg?: string) => void
 
@@ -100,6 +103,12 @@ registerOpener('look', (arg = 'mood') => {
 })
 
 registerOpener('add-menu', (arg) => void openAddMenu(arg))
+
+// Preview screens (screens-preview): the title, pause and other screens and the HUD over the world.
+registerOpener('screens-preview', (arg) => {
+  if (!hasScreens(sceneStore.getState().doc)) return void toast('Add Game rules or a HUD first: Inspector › Add › Rules or HUD')
+  screensPreviewStore.getState().openPreview((PREVIEW_SCREENS as readonly string[]).includes(arg ?? '') ? (arg as PreviewScreen) : undefined)
+})
 
 registerOpener('assets', () => {
   toWorld()

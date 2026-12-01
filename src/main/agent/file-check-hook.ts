@@ -3,21 +3,28 @@
  * reads it (`shared/file-check.ts`) and answer a wrong one in the agent's own
  * tool result (a PostToolUse hook's additionalContext): which file, which
  * field, what is allowed. Without this a broken file only shows in the editor,
- * where the agent does not look.
+ * where the agent does not look. A game code file is type-checked against the
+ * engine's API instead (game/type-report.ts), so a misspelled name is said
+ * right after the write, before Play.
  */
 import { readFile } from 'node:fs/promises'
 import { relative, resolve, sep } from 'node:path'
 import { checkProjectFile, projectFileKind } from '../../shared/file-check'
+import { isGameCodePath } from '../game/type-check'
 import { insideProject, object } from './mapping'
 
 const WRITERS = new Set(['Write', 'Edit', 'MultiEdit'])
 
-export async function checkWrittenFile(toolName: string, toolInput: unknown, cwd: string): Promise<string | null> {
+/** Type errors after code files changed (game/type-report.ts `typeReportAfterChange`), or null. */
+export type TypeReport = (root: string, files: readonly string[]) => Promise<string | null>
+
+/** `typeReport`: a written game code file is type-checked too (errors in it listed first). */
+export async function checkWrittenFile(toolName: string, toolInput: unknown, cwd: string, typeReport?: TypeReport): Promise<string | null> {
   if (!WRITERS.has(toolName)) return null
   const file = object(toolInput).file_path
   if (typeof file !== 'string' || !file || !insideProject(file, cwd)) return null
   const path = relative(resolve(cwd), resolve(cwd, file)).split(sep).join('/')
-  if (!projectFileKind(path)) return null
+  if (!projectFileKind(path)) return typeReport && isGameCodePath(path) ? typeReport(cwd, [path]).catch(() => null) : null
   let text: string
   try {
     text = await readFile(resolve(cwd, file), 'utf8')

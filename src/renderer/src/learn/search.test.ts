@@ -11,6 +11,21 @@ import './entries'
  * [question, the right answer (or answers equally right), the open scene's kind]
  */
 const PHRASINGS: [string, string | string[], ('2d' | '3d')?][] = [
+  // Preview screens (menus and HUD by hand)
+  ['move the hud', 'play.screens'],
+  ['change the menu font', 'play.screens'],
+  // The code view
+  ['show me the code', 'place.code'],
+  ['open in vs code', 'place.code'],
+  // The Particles section (effects edited by hand)
+  ['change the particle color', 'place.particles'],
+  ['particle editor', 'place.particles'],
+  // Lists and tables on behavior cards
+  ['loot table', 'place.behavior-lists'],
+  ['edit the enemy waves', 'place.behavior-lists'],
+  // Paths
+  ['make the platform follow a path', 'world.path'],
+  ['patrol route', 'world.path'],
   // Splats
   ['3d scan', 'world.splat-photos', '3d'],
   ['photogrammetry', 'world.splat-photos', '3d'],

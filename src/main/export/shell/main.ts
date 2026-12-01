@@ -78,6 +78,26 @@ export function routeRequest(raw: string): string | null {
   return parts.length ? parts.join('/') : null
 }
 
+/** Where the game asks about its window's full screen (runtime/settings.ts SHELL_FULLSCREEN_PATH). */
+export const FULLSCREEN_PATH = '/__foliage/fullscreen'
+
+/**
+ * A request about full screen: null when it isn't one; `set` null only asks. The game's Settings
+ * screen uses it (a controller press is no "user gesture" for the page's own Fullscreen API).
+ * This is all the page can ask the shell: no other path, no IPC, no Node.
+ */
+export function fullscreenRequest(raw: string): { set: boolean | null } | null {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return null
+  }
+  if (url.protocol !== `${SCHEME}:` || url.hostname !== 'game' || url.port || url.pathname !== FULLSCREEN_PATH) return null
+  const set = url.searchParams.get('set')
+  return { set: set === '1' ? true : set === '0' ? false : null }
+}
+
 /** Whether the page may load this URL: its own origin, data: and blob: only. */
 export function allowedUrl(raw: string): boolean {
   if (raw.startsWith('data:') || raw.startsWith(`blob:${ORIGIN}/`) || raw.startsWith('devtools:')) return true
@@ -160,6 +180,11 @@ function start(): void {
 
   const serve = async (request: Request): Promise<Response> => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 })
+    const screenAsk = fullscreenRequest(request.url)
+    if (screenAsk) {
+      if (win && screenAsk.set !== null && win.isFullScreen() !== screenAsk.set) win.setFullScreen(screenAsk.set)
+      return new Response(JSON.stringify({ fullscreen: screenAsk.set ?? win?.isFullScreen() ?? false }), { status: 200, headers: headers('application/json; charset=utf-8') })
+    }
     const file = routeRequest(request.url)
     if (!file || !served.has(file)) return notFound()
     const full = path.join(gameDir, ...file.split('/'))
@@ -247,6 +272,22 @@ function start(): void {
       },
     })
     const contents = win.webContents
+    // Full screen is kept between plays (the game's Settings, F11): in the player's app data folder.
+    const stateFile = path.join(app.getPath('userData'), 'window.json')
+    try {
+      if ((JSON.parse(fs.readFileSync(stateFile, 'utf8')) as { fullscreen?: unknown }).fullscreen === true && !check) win.setFullScreen(true)
+    } catch {
+      // No state yet (the first play) or unreadable: a window.
+    }
+    const keepState = () => {
+      try {
+        fs.writeFileSync(stateFile, JSON.stringify({ fullscreen: !!win?.isFullScreen() }))
+      } catch {
+        // The folder can't be written: it starts as a window next time.
+      }
+    }
+    win.on('enter-full-screen', keepState)
+    win.on('leave-full-screen', keepState)
     win.on('page-title-updated', (event) => event.preventDefault())
     win.once('ready-to-show', () => win?.show())
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))

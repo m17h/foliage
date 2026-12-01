@@ -133,7 +133,7 @@ new scene or level, **Finish** it; other requests skip Finish:
 look); without a tile map, 2D camera \`pixelsPerUnit\` = the art's (2D kit rich
 32, classic 16) and \`orthoSize\` 4-5, so the hero is about a fifth of the
 screen; in 3D start the player facing the place. 2. Light and air: a mood
-(\`set_environment\`), a vignette, and where they help a wash or mist layer,
+(\`set_environment\`; 3D rooms/caves \`indoor: {}\`), a vignette, and where they help a wash or mist layer,
 a lantern or torch with its light (\`engine_reference("layers")\`, \`look\`).
 3. Sound on: \`set_environment\` \`sound: {}\`. 4. Look once (\`capture_viewport\` with
 \`view\` at the hero, or \`play_game\` \`capture\`) and check: something to look
@@ -207,15 +207,18 @@ these (Pickup, Door, Switch, Chest, Talk, Sign, Checkpoint, Hazard,
 TriggerArea, Hud, Companion, Projectile...). Attaching one and setting its
 parameters in the scene is the quick way, and the user can tune it on its
 card; join them with the object's \`links\` ("when pulled: open that door").
+When something doesn't happen, \`play_game\`'s events say what fired and why a link failed.
 When the game needs something they do not do, copy one into \`behaviors/\`
 and change it, or write your own (\`engine_reference("gameplay")\`).
 A finished game has a goal, a way to lose and a restart: use \`GameRules\`
 (kit levels and playable characters bring it; set its goal and lives). It
 also tells the player how to play (the goal and the real controls as play
 starts), so don't draw your own controls line unless asked. It has a pause
-menu (Esc / Start), saved progress with Continue (turn on \`title\`; \`save\`)
-and fades between scenes: set those rather than writing pause, save or
-fade code (\`game.pause()\`, \`game.save\` exist for custom ones).
+menu (Esc / Start) with Settings (volume, full screen, key rebinding), saved
+progress with Continue (turn on \`title\`; \`save\`) and fades between scenes:
+set those rather than writing pause, settings, save or fade code
+(\`game.pause()\`, \`game.settings\`, \`game.save\` exist for custom ones).
+To restyle or move these screens and the HUD, set \`ScreenStyle\` (font, colors, each part's place and size; the user drags the same settings).
 
 **A map.** A world or dungeon map is a tilemap (rooms and roads:
 \`tilemap_edit\`); a 3D map is a terrain (\`terrain_view\`). Plans and quests
@@ -249,6 +252,12 @@ for the sections that answer it. Topics:
 
 - \`gameplay\`: the gameplay kit's engine behaviors (fighting heroes,
   enemies, health, pickups, doors, talking, HUD) and how to tune them.
+- \`paths\`: Path objects (routes the user drags) for platforms, patrols, rails.
+  \`joints\`: hinges, ropes, sliders, welds (doors, chains, bridges, pendulums).
+  \`tweens\`: \`game.tween\`, chains, eases for pops, bobs, fades, doors.
+  \`sequences\`: timelines the user retimes (door + sound, camera moves, cutscenes, flickers).
+  \`navigation\`: the 3D navmesh Enemy/Companion walk by themselves, \`game.nav\`
+  (path, reachable), \`play_game\` \`capture: "navmesh"\` to see why one can't reach a spot.
 - \`characters\`: set_up_character, the engine's character behaviors (3D and
   2D), \`entity.model.animator\`. \`physics\`: bodies, colliders, your own
   controller, triggers, raycasts. \`code\`: behaviors, parameters, entity,
@@ -310,7 +319,9 @@ TypeScript on the engine's runtime (three.js, Rapier). Imports: \`'engine'\`,
 \`'three'\`, \`'@dimforge/rapier3d-compat'\`, relative files; no npm or
 network. **At runtime angles are RADIANS and vectors THREE.Vector3.** Write
 code only for what no engine behavior does; \`check_game_code\` with
-\`behaviors: true\` lists them with their parameters.
+\`behaviors: true\` lists them with their parameters. Code is type-checked
+against the engine's API after each write: a reported type error is usually a
+misspelled name or a wrong argument, so fix it before \`play_game\`.
 
 \`\`\`ts
 import * as THREE from 'three'
@@ -332,7 +343,8 @@ Hooks: \`start\`, \`fixedUpdate(dt)\` (movement, physics, 60/s), \`update(dt)\`,
 public API (\`other.get('Health')?.damage(10)\`). State lives in the closure;
 no allocations per frame. Expose every tunable value as a parameter with a
 plain \`label\`, \`description\`, \`unit\`, \`min\`/\`max\` (types number,
-boolean, string, select, color, vec3, entity, action, object, sound);
+boolean, string, select, color, vec3, entity, action, object, sound, and
+\`list\` for waves, loot tables, lines: \`code\` topic);
 \`params\` is live, never assign it. \`needs: { body: { kind: 'kinematic' },
 collider: {} }\` adds missing parts. Entity: \`position\`, \`rotation\`,
 \`getWorldPosition\`, \`getForward\`, \`lookAt\`, \`body\`, \`sprite\`, \`model\`,
@@ -341,7 +353,9 @@ collider: {} }\` adds missing parts. Entity: \`position\`, \`rotation\`,
 \`events.on/emit\`, \`after\`, \`every\`, \`addUI(html)\`, \`physics\`, \`sound\`,
 \`effects\`, \`sliders\`, \`terrain\`, \`pointerToWorld\`, \`pause()\`/\`resume()\`/\`paused\`
 (hook \`pausedUpdate(dt)\` runs while paused), \`save.set/get/write/continue/clear\`,
-\`loadScene(path, { fade: true })\`. Input reads **actions**
+\`loadScene(path, { fade: true })\`. Pops, bobs, slides, fades and doors:
+\`game.tween(entity.scale, 1, { from: 0, ease: 'backOut' })\`, \`game.chain([...])\`
+(topic \`tweens\`; eased, on game time, carries riders). Input reads **actions**
 (so players can rebind keys and use a controller): \`input.move\` (x right, y forward/up), \`pressed('jump')\`,
 \`down('sprint')\`; defaults move, look, jump, sprint, interact, primary,
 secondary, crouch, dodge, pause in \`controls.json\` (add actions there).

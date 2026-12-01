@@ -12,6 +12,7 @@ import type { Entity as SceneEntity, SceneDoc } from '@shared/scene'
 import { copyOfEntity, isObjectPath, normalizeObjectPath, parseObject, type ObjectDoc } from '@shared/objects/format'
 import { LinkContext, linkedFiles, type ObjectSource, type Template } from '@shared/objects/link'
 import type { EntitySpec } from './api'
+import { specSourceIds } from './spec-sources'
 
 export class RuntimeObjects implements ObjectSource {
   private readonly docs = new Map<string, ObjectDoc>()
@@ -125,13 +126,18 @@ export class RuntimeObjects implements ObjectSource {
 
 /** The spawn tree of a template: root and parts nested by their parents. */
 function specOf(template: Template): EntitySpec {
-  const node = (entity: SceneEntity, link: boolean): EntitySpec => ({
-    name: entity.name,
-    enabled: entity.enabled,
-    transform: entity.transform,
-    components: (link ? { ...entity.components, copyOf: { file: template.file, ...(template.id ? { id: template.id } : {}) } } : entity.components) as EntitySpec['components'],
-    children: [],
-  })
+  const node = (entity: SceneEntity, link: boolean): EntitySpec => {
+    const spec: EntitySpec = {
+      name: entity.name,
+      enabled: entity.enabled,
+      transform: entity.transform,
+      components: (link ? { ...entity.components, copyOf: { file: template.file, ...(template.id ? { id: template.id } : {}) } } : entity.components) as EntitySpec['components'],
+      children: [],
+    }
+    // Joints between parts connect each spawned copy's own parts (physics/joints.ts).
+    specSourceIds.set(spec, entity.id)
+    return spec
+  }
   const root = node(template.parts[0]!.entity, true)
   root.name = template.name
   // The root's position in the file is ignored: copies stand where they are put.

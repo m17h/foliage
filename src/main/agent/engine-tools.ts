@@ -27,6 +27,7 @@ import { exportTools } from './export-tools'
 import { editorTools } from './editor-tools'
 import { splatTools } from './splat-tools'
 import { appSettings } from '../app-settings'
+import { playTypeNote } from '../game/type-report'
 
 const id = z.string().min(1).describe('Stable entity id, not its display name')
 const ids = z.array(id).describe('Entity ids; an empty list means no entities')
@@ -77,6 +78,7 @@ export const engineSchemas = {
     timeOfDay: z.number().min(0).max(24).optional().describe('Hour; turns the sun'),
     sky: part, fog: part, look: part,
     quality: z.enum(QUALITY_LEVELS).nullable().optional(),
+    indoor: part.describe('Rooms/caves: {} = on (covered places keep out sky light, lamps bounce); null = off'),
     weather: part,
     sound: part.describe('Scene sound merged: {} = on (ambience follows the mood); fields: engine_reference("sound"); null = silent'),
   }).strict() },
@@ -91,18 +93,18 @@ export const engineSchemas = {
     behaviors: z.boolean().optional().describe('Also list the behaviors the code defines (name, description, parameters with types and defaults, source file) as the editor shows them'),
   },
   play_game: {
-    mode: z.enum(PLAY_MODES).optional().describe('start (default): save, rebuild and (re)start, then the test fields; running: the game already running, not restarted; stop: stop it'),
+    mode: z.enum(PLAY_MODES).optional().describe('start (default): save, rebuild, (re)start the saved scene, then the test fields; running: the running game, not restarted; stop: back to editing'),
     scene: z.string().min(1).max(500).optional().describe('start: project-relative scene file, e.g. "scenes/main.scene.json" (default: the one open in the editor)'),
-    restart: z.boolean().optional().describe('start, game already running: true (default) restarts with the latest code and saved scene; false leaves it running'),
-    waitMs: z.number().int().min(0).max(10_000).optional().describe('start: ms to let it run before reporting first logs and errors (default 1500)'),
+    restart: z.boolean().optional().describe('start while running: true (default) restarts with the latest code and saved scene; false leaves it running'),
+    waitMs: z.number().int().min(0).max(10_000).optional().describe('start: ms to run before reporting (default 1500)'),
     input: z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).optional(),
-    watch: z.array(z.string().min(1)).max(12).optional().describe('Entity ids or names reported after each step: position, velocity, animation, facing (default: the player)'),
-    capture: z.union([z.boolean(), z.literal('colliders')]).optional().describe('A screenshot as the user sees it (HUD included), at the end; "colliders": with physics outlines'),
+    watch: z.array(z.string().min(1)).max(12).optional().describe('Entity ids or names reported after each step (default: the player)'),
+    capture: z.union([z.boolean(), z.literal('colliders'), z.literal('navmesh')]).optional().describe('Screenshot as the user sees it (HUD included), at the end; "colliders": physics outlines; "navmesh" (3D): walkable area, walker routes orange'),
     stop: z.boolean().optional().describe('Stop the game at the end'),
-    consoleLimit: z.number().int().min(0).max(200).optional().describe('Console lines to return, newest last (default 30)'),
-    sinceConsoleId: z.number().int().min(0).optional().describe('running, report: only console lines after this id (the last you saw)'),
-    entities: z.boolean().optional().describe('running, report: include the entity snapshot (default true)'),
-    maxSize: z.number().int().positive().max(4096).optional().describe('Screenshot size limit in px (default 1280)'),
+    consoleLimit: z.number().int().min(0).max(200).optional().describe('Console lines returned, newest last (default 30)'),
+    sinceConsoleId: z.number().int().min(0).optional().describe('running report: only console lines after this id (the last you saw)'),
+    entities: z.boolean().optional().describe('running report: include the entity snapshot (default true)'),
+    maxSize: z.number().int().positive().max(4096).optional().describe('Screenshot size limit, px (default 1280)'),
   },
 }
 
@@ -154,7 +156,7 @@ async function noted<T extends { content: unknown[] }>(result: Promise<T>, note:
  */
 export function playGame(invoke: EngineInvoker, p: PlayInput) {
   const { mode = 'start', scene, restart, waitMs, input, watch, capture, stop, consoleLimit, sinceConsoleId, entities, maxSize } = p
-  const colliders = capture === 'colliders' ? { colliders: true as const } : {}
+  const colliders = capture === 'colliders' ? { colliders: true as const } : capture === 'navmesh' ? { navmesh: true } : {}
   const given = (fields: Record<string, unknown>) => Object.entries(fields).filter(([, v]) => v !== undefined).map(([k]) => k)
   if (mode === 'stop') {
     const extra = given({ scene, restart, waitMs, input, watch, capture })
@@ -163,8 +165,10 @@ export function playGame(invoke: EngineInvoker, p: PlayInput) {
   }
   if (mode === 'start') {
     const note = ignoredNote(given({ sinceConsoleId, entities }), 'they shape the report of play_game({mode: "running"}) without input')
-    if (!(input || watch || capture || stop)) return noted(playStarted(invoke, { scene, restart, waitMs }), note)
-    return noted(playTest(invoke, { scene, restart, waitMs }, { steps: input, watch, capture, stop, consoleLimit, maxSize }), note)
+    // Type errors in the game code, checked while the game starts: one line when there are any.
+    const types = playTypeNote()
+    if (!(input || watch || capture || stop)) return withTypeNote(noted(playStarted(invoke, { scene, restart, waitMs }), note), types)
+    return withTypeNote(noted(playTest(invoke, { scene, restart, waitMs }, { steps: input, watch, capture, stop, consoleLimit, maxSize }), note), types)
   }
   const extra = given({ scene, restart, waitMs })
   if (extra.length) return fail(`${extra.join(', ')}: these start a game; leave them out with mode "running" (or use mode "start").`)
@@ -181,6 +185,12 @@ export function playGame(invoke: EngineInvoker, p: PlayInput) {
     return noted(playTest(invoke, null, { capture, stop, maxSize }), note)
   }
   return engineToolCall(invoke, 'game.state', { consoleLimit, sinceConsoleId, entities })
+}
+
+/** Adds the type check's line (if any) to a play_game result. */
+async function withTypeNote<T extends { content: unknown[] }>(result: Promise<T>, note: Promise<string | null>): Promise<T> {
+  const [r, line] = await Promise.all([result, note.catch(() => null)])
+  return line ? { ...r, content: [...r.content, { type: 'text' as const, text: line }] } : r
 }
 
 /** "Ignored entities: ..." for the given fields that do not apply ('' when none). */
@@ -217,13 +227,13 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
     tool('set_environment', 'Change the 3D look in one undoable step: mood first, then sky/fog/look fields merged over it (null removes; fields: engine_reference("look")), then timeOfDay; sound. Colors hex. Omitted fields unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p)),
     tool('select_entities', 'Set editor selection by id; [] clears selection. Optionally focus the viewport on it.', engineSchemas.select_entities, (p) => engineToolCall(invoke, 'editor.select', p)),
     tool('capture_viewport', 'Capture the current live viewport as an image. Use after visual changes to check the result.', engineSchemas.capture_viewport, (p) => engineToolCall(invoke, 'viewport.capture', p)),
-    tool('check_game_code', "Build the project's game code (behaviors/ and game.ts) now and report syntax and import errors with file, line and column (types are not checked). behaviors: true also lists the behaviors it defines with their parameters (attached in scene files under components.behaviors.<Name>). Call after editing code, before play_game.", engineSchemas.check_game_code, async (p) => {
+    tool('check_game_code', "Build the project's game code (behaviors/ and game.ts) now and report syntax and import errors with file, line and column, and type errors against the engine's API (types: wrong names or arguments; they don't stop Play but are usually bugs). behaviors: true also lists the behaviors it defines with their parameters (attached in scene files under components.behaviors.<Name>). Call after editing code, before play_game.", engineSchemas.check_game_code, async (p) => {
       const check = await engineToolCall(invoke, 'game.check', {})
       if (!p.behaviors || check.isError) return check
       const list = await engineToolCall(invoke, 'game.listBehaviors', {})
       return { ...(list.isError ? { isError: true } : {}), content: [...check.content, ...list.content] }
     }),
-    compactTool('play_game', 'Run and test the game; never add test code to it. mode start (default): save, rebuild and (re)start from the saved scene; reports ok, errors, first console lines, stats, entity snapshot, placement (things floating, in walls, off the map). Test in the SAME call: input steps held like a player (actions from controls.json preferred), watch, capture, stop: positions, animations, facing and console after each step. mode running: the game already running: input/watch/capture/stop; capture alone = screenshot with HUD; nothing = full report (console lines with ids and file:line, fps, entities). mode stop: back to editing.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED) held for the step: true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: raw KeyboardEvent.code ("KeyW", "Space") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]` } }, (p) => playGame(invoke, p)),
+    compactTool('play_game', 'Run and test the game; never add test code to it. Reports errors, first console lines, stats, entities, placement (floating, in walls, off the map) and events (what fired, failed links). Test in the SAME call: input steps held like a player, watch, capture, stop; after each step: positions, animations, facing, console. mode running with nothing else: full report (console lines with ids and file:line, fps, entities); capture alone: screenshot with HUD.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED): true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: KeyboardEvent.code ("KeyW") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]` } }, (p) => playGame(invoke, p)),
     referenceTool({ splats }),
     ...boardTools(invoke),
     ...pixelTools(invoke),

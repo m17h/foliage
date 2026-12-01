@@ -176,19 +176,28 @@ describe('enemies keep apart', () => {
     const b = t!.world.getEntity('b')!.position
     return Math.hypot(a.x - b.x, a.z - b.z)
   }
+  /** Steps 300 frames; the closest the two came once under way (after the first half second). */
+  const chase = () => {
+    let closest = Infinity
+    for (let i = 0; i < 300; i++) {
+      t!.step(1)
+      if (i >= 30) closest = Math.min(closest, gap())
+    }
+    return closest
+  }
   it('3D: two enemies chasing one player stay two bodies; "Keeps apart" sets how far', async () => {
     t = await createTestGame(arena([enemy3d('a', [-0.4, 1, -8], { waitsAtStart: 0 }), enemy3d('b', [0.4, 1, -8], { waitsAtStart: 0 })]))
-    t.step(300)
+    expect(chase()).toBeGreaterThan(0.9)
     expect(gap()).toBeGreaterThan(0.9)
     expect(t.errors).toEqual([])
     t.dispose()
-    // Farther apart when asked; a small value lets them touch.
+    // Farther apart when asked; a small value lets them touch. (Where they end up round the player
+    // depends on how they came, so "touch" is measured over the chase, not only at the end.)
     t = await createTestGame(arena([enemy3d('a', [-0.4, 1, -8], { waitsAtStart: 0, spacing: 1.8 }), enemy3d('b', [0.4, 1, -8], { waitsAtStart: 0, spacing: 1.8 })]))
-    t.step(300)
+    chase()
     expect(gap()).toBeGreaterThan(1.45)
     t.dispose()
     t = await createTestGame(arena([enemy3d('a', [-0.4, 1, -8], { waitsAtStart: 0, spacing: 0.1 }), enemy3d('b', [0.4, 1, -8], { waitsAtStart: 0, spacing: 0.1 })]))
-    t.step(300)
-    expect(gap()).toBeLessThan(0.8)
+    expect(chase()).toBeLessThan(0.8)
   })
 })

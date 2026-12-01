@@ -13,6 +13,7 @@ import { createMappingState, friendlyError, insideProject, mapMessage, object, r
 import type { UsageTotals } from './mapping'
 import { ThreadPermissions } from './permissions'
 import { checkWrittenFile } from './file-check-hook'
+import { typeReportAfterChange } from '../game/type-report'
 import { SHELL_START_TOOLS, SHELL_TOOLS, ShellFileCheck } from './shell-file-check'
 import { SceneWriteGuard } from './scene-lock-guard'
 import { replyLedger } from './reply-ledger'
@@ -213,7 +214,8 @@ export class ClaudeProvider implements AgentProvider {
   private async run(thread: Thread, turn: Turn, request: AgentSendRequest): Promise<void> {
     let state = createMappingState(request.threadId, turn.id, thread.cwd)
     // Project file checks after writes and commands; scenes the user locked things in are guarded (scene-lock-guard.ts).
-    const shellCheck = new ShellFileCheck(thread.cwd)
+    // Game code it changes is type-checked against the engine's API too (game/type-report.ts).
+    const shellCheck = new ShellFileCheck(thread.cwd, undefined, typeReportAfterChange)
     const sceneWrites = new SceneWriteGuard(thread.cwd, (kept) => this.notice(request.threadId, `Claude's version of a scene that touched your locked things was kept in ${kept} (you can open or delete it).`, 'info'))
     let releaseInput!: () => void
     const inputDone = new Promise<void>((r) => { releaseInput = r })
@@ -316,7 +318,7 @@ export class ClaudeProvider implements AgentProvider {
           if (written) replyLedger.noteClaudeWrites(turn.id, [written], input.tool_use_id, input.tool_name)
           // One that got through anyway (its result could not be worked out beforehand): what it did to locked things is put back.
           const refused = await this.lockedAfterWrite(request.threadId, sceneWrites, input.tool_use_id)
-          const problem = refused ?? await checkWrittenFile(input.tool_name, input.tool_input, thread.cwd).catch(() => null)
+          const problem = refused ?? await checkWrittenFile(input.tool_name, input.tool_input, thread.cwd, typeReportAfterChange).catch(() => null)
           return problem ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: problem } } : {}
         }] },
         // The same check for project files a command changed (a script rewriting a scene, ...).

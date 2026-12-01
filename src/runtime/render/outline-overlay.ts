@@ -17,6 +17,10 @@ export type OutlineKind = 'solid' | 'trigger' | 'oneWay'
 
 /** Magenta solid, yellow triggers (pickups, zones), cyan one-way platforms: none is a common art color. */
 export const OUTLINE_COLORS: Record<OutlineKind, number> = { solid: 0xff2bd6, trigger: 0xffd400, oneWay: 0x24e0ff }
+/** The navmesh (where walkers can go, runtime/nav): bright green where it ends, faint green between its pieces, orange where each walker is headed. */
+export type NavLineKind = 'navEdge' | 'navInner' | 'navPath'
+const NAV_COLORS: Record<NavLineKind, number> = { navEdge: 0x2bff6a, navInner: 0x2bb85a, navPath: 0xff8a1f }
+const NAV_WIDTHS: Record<NavLineKind, number> = { navEdge: 2.5, navInner: 1, navPath: 3 }
 /** Line width in pixels of the picture. */
 const WIDTH = 2
 
@@ -24,21 +28,22 @@ const _size = new Vector2()
 
 export class OutlineOverlay {
   readonly scene = new Scene()
-  private readonly lines = new Map<OutlineKind, LineSegments2>()
+  private readonly lines = new Map<OutlineKind | NavLineKind, LineSegments2>()
 
   /** Segments as pairs of points (x, y, z, x, y, z, ...), world space. */
-  set(kind: OutlineKind, positions: ArrayLike<number>): void {
+  set(kind: OutlineKind | NavLineKind, positions: ArrayLike<number>): void {
     let line = this.lines.get(kind)
     if (!positions.length) {
       if (line) line.visible = false
       return
     }
     if (!line) {
-      const material = new LineMaterial({ color: OUTLINE_COLORS[kind], linewidth: WIDTH, worldUnits: false, depthTest: false, depthWrite: false, transparent: true })
+      const nav = kind in NAV_COLORS ? (kind as NavLineKind) : null
+      const material = new LineMaterial({ color: nav ? NAV_COLORS[nav] : OUTLINE_COLORS[kind as OutlineKind], linewidth: nav ? NAV_WIDTHS[nav] : WIDTH, worldUnits: false, depthTest: false, depthWrite: false, transparent: true, opacity: kind === 'navInner' ? 0.55 : 1 })
       material.toneMapped = false
       line = new LineSegments2(new LineSegmentsGeometry(), material)
       line.frustumCulled = false
-      line.renderOrder = kind === 'solid' ? 1 : 2
+      line.renderOrder = kind === 'navInner' ? 0 : kind === 'solid' || kind === 'navEdge' ? 1 : 2
       this.lines.set(kind, line)
       this.scene.add(line)
     }

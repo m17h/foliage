@@ -66,3 +66,37 @@ export function writePlaySave(projectPath: string, data: string | null): void {
 export function clearPlaySave(): void {
   if (project) writePlaySave(project, null)
 }
+
+// --- the player's settings ------------------------------------------------------------------
+
+/**
+ * The player's settings from Play (runtime/settings.ts: volumes, their own keys), per project and
+ * apart from the saved progress: Clear saved progress keeps them (the game's Settings screen has
+ * "Reset to defaults" for the keys).
+ */
+const SETTINGS_PREFIX = 'foliage.playSettings.v1:'
+/** Largest settings text kept (the game refuses bigger ones anyway). */
+export const MAX_PLAY_SETTINGS = 210_000
+
+const settingsKeyOf = (projectPath: string) => `${SETTINGS_PREFIX}${projectPath.replace(/\\/g, '/').toLowerCase()}`
+
+/** A project's settings from Play, or null. */
+export function readPlaySettings(projectPath: string): string | null {
+  try {
+    return storage()?.getItem(settingsKeyOf(projectPath)) ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Keeps (or, with null, forgets) a project's settings from Play. */
+export function writePlaySettings(projectPath: string, data: string | null): void {
+  const s = storage()
+  if (!s) return
+  try {
+    if (data === null || data === '') s.removeItem(settingsKeyOf(projectPath))
+    else if (data.length <= MAX_PLAY_SETTINGS) s.setItem(settingsKeyOf(projectPath), data)
+  } catch {
+    // Storage full: the game plays on with them; the next change tries again.
+  }
+}

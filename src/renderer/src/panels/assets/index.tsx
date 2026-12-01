@@ -14,7 +14,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   Copy,
   ExternalLink,
+  FileCode,
   FolderOpen,
+  SquareArrowOutUpRight,
   FolderTree as FolderTreeIcon,
   GalleryThumbnails,
   Image as ImageIcon,
@@ -79,6 +81,8 @@ import { isImagePath } from '@shared/sprite'
 import { isModelPath } from '@shared/scene'
 import { ModelInfoBar } from './ModelInfoBar'
 import { AssetInfoBar } from './AssetInfoBar'
+import { ConvertModelBar, ConvertModelMenuItems } from './ConvertModelBar'
+import { isConvertibleModelPath } from '@shared/model-convert'
 import { FileView } from './FileView'
 import type { ViewMode } from './FileView'
 import { FolderTree } from './FolderTree'
@@ -90,6 +94,9 @@ import { useSceneKit } from '@/kit2d/actions'
 import { isObjectPath } from '@shared/objects/format'
 import { editOriginal } from '@/world/actions'
 import { importDestination } from './import-model'
+import { codeViewEntry } from '../code/code-model'
+import { openCodeView } from '../code/code-store'
+import { openInMyEditor } from '../code/code-actions'
 
 /** Placeholder files that keep empty folders in the project; not something to show a user. */
 const isPlaceholder = (node: FileNode) => node.kind === 'file' && node.name === '.gitkeep'
@@ -247,6 +254,8 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
       else if (isObjectPath(node.path)) void editOriginal(node.path)
       // Audio files and sound recipes: listen.
       else if (isSoundDropPath(node.path)) togglePreview(node.path)
+      // Code and text files: read them in the code view (the Code tab).
+      else if (codeViewEntry(node)?.open) openCodeView(node.path)
     },
     [navigate, openScene],
   )
@@ -318,6 +327,7 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
           </>
         ) : null}
         <AssetObjectMenuItems node={node} />
+        {node.kind === 'file' && isConvertibleModelPath(node.path) ? <ConvertModelMenuItems path={node.path} /> : null}
         {node.kind === 'file' && isModelPath(node.path) ? (
           <>
             {/* What a model can become, all in one place (learn/: "Finding things"). */}
@@ -379,6 +389,19 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
             >
               {sceneSelection.length > 1 ? `Use on the ${sceneSelection.length} selected objects` : 'Use on the selected object'}
             </ContextMenuItem>
+            <ContextMenuSeparator />
+          </>
+        ) : null}
+        {codeViewEntry(node) ? (
+          <>
+            <ContextMenuItem icon={FileCode} onSelect={() => openCodeView(node.path)}>
+              {codeViewEntry(node)!.label}
+            </ContextMenuItem>
+            {codeViewEntry(node)!.open ? (
+              <ContextMenuItem icon={SquareArrowOutUpRight} onSelect={() => void openInMyEditor(node.path)}>
+                Open in my editor
+              </ContextMenuItem>
+            ) : null}
             <ContextMenuSeparator />
           </>
         ) : null}
@@ -578,6 +601,8 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
                 <ModelInfoBar node={selectedNode} />
               ) : effectiveSelected && selectedNode && selectedNode.kind === 'file' && isSpriteSource(selectedNode.path) ? (
                 <AssetInfoBar node={selectedNode} />
+              ) : effectiveSelected && selectedNode && selectedNode.kind === 'file' && isConvertibleModelPath(selectedNode.path) ? (
+                <ConvertModelBar node={selectedNode} />
               ) : null}
             </div>
           </ContextMenuTrigger>

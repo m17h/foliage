@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import { defineBehavior, needsCollision, findPlayer, fire, gameplayUI, inventoryOf, remember, remembered, variantArt, type Entity } from 'engine'
 
+/** Seconds to open or close all the way. */
+const OPEN_SECONDS = 0.45
+
 /**
  * A door, gate or wall that blocks the way until it opens: by hand (the
  * player uses it), with a key from the inventory, when a switch or another
@@ -46,7 +49,6 @@ export default defineBehavior({
     needsCollision(entity, 'Door', 'the player can’t use it and it blocks nothing')
     let opened = false
     let locked = params.opensWith === 'key'
-    let t = 0 // 0 closed .. 1 open
     let closeIn = 0
     const flat = game.sceneMode === '2d'
     const base = entity.position.clone()
@@ -72,6 +74,45 @@ export default defineBehavior({
     const note = () => {
       if (lasting()) remember(game, entity, { open: opened, locked })
     }
+    /**
+     * Moves to closed or open with an eased tween (game.tween): turning back half-way goes on from
+     * where it is, and a door with collision is moved as a kinematic body while it goes, so it pushes
+     * what it closes on instead of jumping into it.
+     */
+    const animate = (open: boolean) => {
+      const way = how()
+      const e = open ? 1 : 0
+      // What changes, where it goes, and how far that is from where it is now (0..1 of the whole way).
+      let target: object | null = null
+      let to: Record<string, number> = {}
+      let left = 1
+      if (way === 'slide') {
+        if (flat) {
+          const width = (entity.sprite?.width ?? 1) * entity.scale.x
+          const x = base.x + e * width
+          to = { x }
+          left = Math.abs(entity.position.x - x) / (Math.abs(width) || 1)
+        } else {
+          const drop = height * 0.98
+          const y = base.y - e * drop
+          to = { y }
+          left = Math.abs(entity.position.y - y) / (Math.abs(drop) || 1)
+        }
+        target = entity.position
+      } else if (way === 'swing' && !flat) {
+        const swing = THREE.MathUtils.degToRad(100)
+        const y = baseRot + e * swing
+        to = { y }
+        left = Math.abs(entity.rotation.y - y) / swing
+        target = entity.rotation
+      } else if (way === 'fade') {
+        target = entity.sprite ?? entity.mesh?.material ?? null
+        const opacity = 1 - e
+        to = { opacity }
+        if (target) left = Math.abs((target as { opacity: number }).opacity - opacity)
+      }
+      if (target) game.tween(target, to, { seconds: OPEN_SECONDS * Math.min(1, left), ease: 'smooth' })
+    }
     const setOpen = (open: boolean, by?: Entity | null) => {
       if (open === opened) return
       opened = open
@@ -84,6 +125,7 @@ export default defineBehavior({
         if (clip) sprite.play(clip, { restart: true, loop: false })
         else if (!open) sprite.stop()
       }
+      animate(open)
       fire(game, entity, open ? 'opened' : 'closed', { by: by ?? null })
       closeIn = open && params.closesAfter > 0 ? params.closesAfter : 0
     }
@@ -157,7 +199,6 @@ export default defineBehavior({
         if (open) {
           opened = true
           locked = false
-          t = 1
           if (entity.collider) entity.collider.trigger = true
           if (was && how() === 'art' && sprite && openImage) sprite.image = openImage
           else if (was) {
@@ -198,25 +239,6 @@ export default defineBehavior({
         if (closeIn > 0) {
           closeIn -= dt
           if (closeIn <= 0) setOpen(false)
-        }
-        // Moves between closed and open.
-        const target = opened ? 1 : 0
-        if (t !== target) {
-          t = Math.max(0, Math.min(1, t + (target > t ? dt : -dt) / 0.45))
-          const e = t * t * (3 - 2 * t)
-          const way = how()
-          if (way === 'slide') {
-            if (flat) entity.position.x = base.x + e * (entity.sprite?.width ?? 1) * entity.scale.x
-            else entity.position.y = base.y - e * height * 0.98
-          } else if (way === 'swing' && !flat) entity.rotation.y = baseRot + e * THREE.MathUtils.degToRad(100)
-          else if (way === 'fade') {
-            if (entity.sprite) entity.sprite.opacity = 1 - e
-            else if (entity.mesh) {
-              const m = entity.mesh.material
-              m.transparent = true
-              m.opacity = 1 - e
-            }
-          }
         }
       },
     }

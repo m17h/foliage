@@ -9,6 +9,7 @@
  */
 import { z } from 'zod'
 import { Vec3Schema } from './scene'
+import { checkListSpec, listParamShape, resolveList } from './param-list'
 
 const common = {
   /** Shown instead of the parameter key. */
@@ -24,6 +25,9 @@ const common = {
 }
 
 const hex = z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/)
+
+/** Parts an entity parameter's picker can be limited to (`pick`). */
+export const ENTITY_PICKS = ['path', 'camera', 'light', 'model', 'sprite', 'mesh', 'body', 'collider', 'sequence'] as const
 const selectOption = z.union([z.string(), z.object({ value: z.string(), label: z.string().max(80) })])
 
 export const ParamSpecSchema = z.discriminatedUnion('type', [
@@ -61,6 +65,8 @@ export const ParamSpecSchema = z.discriminatedUnion('type', [
         component: z.enum(['camera', 'light', 'model', 'sprite', 'mesh', 'body', 'collider']).optional(),
       })
       .optional(),
+    /** The picker offers only objects with this part (a route: "path"); the chosen one always shows. */
+    pick: z.enum(ENTITY_PICKS).optional(),
     ...common,
   }),
   /** A keyboard key or mouse button, stored as a `KeyboardEvent.code` ("Space", "KeyE") or "Mouse0".."Mouse2". Prefer `action`. */
@@ -71,6 +77,8 @@ export const ParamSpecSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('object'), default: z.string(), ...common }),
   /** A sound ("builtin:coin", a .sound.json or an audio file path; empty: none): `game.sound.play(params.x)`. The user picks it from a list. */
   z.object({ type: z.literal('sound'), default: z.string(), ...common }),
+  /** Several values (`item`) or a table of records (`fields`), edited on the card (param-list.ts). */
+  z.object({ ...listParamShape, ...common }).superRefine(checkListSpec),
 ])
 export type ParamSpec = z.infer<typeof ParamSpecSchema>
 export type ParamType = ParamSpec['type']
@@ -88,6 +96,8 @@ export interface ParamValueByType {
   action: string
   object: string
   sound: string
+  /** Items of the item type, or records `{ field: value }` (see param-list.ts). */
+  list: unknown[]
 }
 
 /** An event or action a behavior offers to links: its name in code and how the card says it. */
@@ -135,6 +145,8 @@ export type BehaviorInfo = z.infer<typeof BehaviorInfoSchema>
  * for the spec, otherwise the spec's default. Never throws.
  */
 export function resolveParam(spec: ParamSpec, stored: unknown): ParamValueByType[ParamType] {
+  // Lists always resolve item by item (a default's records get their missing fields).
+  if (spec.type === 'list') return resolveList(spec, stored)
   if (stored === undefined) return spec.default
   switch (spec.type) {
     case 'number': {

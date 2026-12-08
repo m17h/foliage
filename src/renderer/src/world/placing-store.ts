@@ -13,6 +13,8 @@ export interface PlacingState {
   lean: boolean
   /** Moving an object snaps its sides to nearby objects (walls click together). Ctrl turns it off while dragging. */
   snapSides: boolean
+  /** Models and solid-looking images dropped into the world get Collision (world/placed-art.ts), like Shapes from the Add menu. */
+  solidDrops: boolean
 
   /** The place brush is out (the viewport paints with it). */
   brush: boolean
@@ -38,7 +40,7 @@ export interface PlacingState {
   closeBrush(): void
 }
 
-type Saved = Pick<PlacingState, 'stickToSurfaces' | 'lean' | 'snapSides' | 'radius' | 'spacing' | 'turn' | 'sizeMin' | 'sizeMax' | 'recent'>
+type Saved = Pick<PlacingState, 'stickToSurfaces' | 'lean' | 'snapSides' | 'solidDrops' | 'radius' | 'spacing' | 'turn' | 'sizeMin' | 'sizeMax' | 'recent'>
 
 function load(): Partial<Saved> {
   try {
@@ -53,6 +55,7 @@ export const usePlacing = create<PlacingState>((set, get) => ({
   stickToSurfaces: false,
   lean: false,
   snapSides: true,
+  solidDrops: true,
   brush: false,
   sources: [],
   radius: 4,
@@ -67,7 +70,7 @@ export const usePlacing = create<PlacingState>((set, get) => ({
     set(patch)
     const s = get()
     try {
-      const saved: Saved = { stickToSurfaces: s.stickToSurfaces, lean: s.lean, snapSides: s.snapSides, radius: s.radius, spacing: s.spacing, turn: s.turn, sizeMin: s.sizeMin, sizeMax: s.sizeMax, recent: s.recent }
+      const saved: Saved = { stickToSurfaces: s.stickToSurfaces, lean: s.lean, snapSides: s.snapSides, solidDrops: s.solidDrops, radius: s.radius, spacing: s.spacing, turn: s.turn, sizeMin: s.sizeMin, sizeMax: s.sizeMax, recent: s.recent }
       localStorage.setItem(KEY, JSON.stringify(saved))
     } catch {
       /* storage unavailable */

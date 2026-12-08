@@ -98,6 +98,11 @@ export class BodyImpl implements Body {
   enabled = true
   character: CharacterImpl | null = null
   /**
+   * A character put somewhere by hand (the editor's paused game): it shows exactly there, and its next move
+   * first frees it from what it touches, as at the start of the game (`placeCharacter`).
+   */
+  unsettled = false
+  /**
    * Render interpolation (local transform). `sim*` is the simulation state
    * after the last fixed step, `prev*` the state before it; between frames
    * the entity shows a blend of both (`shown*`).
@@ -1252,7 +1257,8 @@ export class PhysicsWorld implements Physics {
       this.buildCollider(body, body.collider.component, body.syncedScale)
     }
     body.character.configure(options)
-    this.syncCharacterStart(body, true)
+    // Just put somewhere by hand (a behavior starting again there): it stays exactly there until its next move.
+    if (!body.unsettled) this.syncCharacterStart(body, true)
     return body.character
   }
 
@@ -1289,6 +1295,23 @@ export class PhysicsWorld implements Physics {
     body.syncedPosition.copy(object.position)
   }
 
+  /**
+   * A character put somewhere by hand while the game is paused: its collider goes exactly there and it is
+   * freed from what it touches (lifted a little) at its next move, not at once. Lifted at once, the paused
+   * game showed it 4 cm higher than it was put (its skin above the ground twice), so "Start here" never
+   * matched; the game start lifts it the same way at its first move.
+   */
+  placeCharacter(body: BodyImpl): void {
+    const object = body.entity.object3D
+    object.updateWorldMatrix(true, false)
+    object.matrixWorld.decompose(_pos, _quat, _scale)
+    if (this.planar) _pos.z = 0
+    body.raw.setTranslation(_pos, true)
+    body.raw.setRotation(_quat, true)
+    this.world.propagateModifiedBodyPositionsToColliders()
+    body.unsettled = true
+  }
+
   /** Puts the character's collider where its entity is before computing a move (game code may have moved it). */
   syncCharacterStart(body: BodyImpl, force = false): void {
     const object = body.entity.object3D
@@ -1300,7 +1323,8 @@ export class PhysicsWorld implements Physics {
     // position by more than 1e-6 (2e-6 at 30 m), which must not count as "moved by game code" (the lift
     // below then made characters hop 4 cm every few steps, e.g. while pushing into a wall).
     const rounding = 1e-6 + 5e-7 * Math.max(Math.abs(_pos.x), Math.abs(_pos.y), Math.abs(_pos.z))
-    if (force || Math.abs(t.x - _pos.x) + Math.abs(t.y - _pos.y) + Math.abs(t.z - _pos.z) > rounding) {
+    if (force || body.unsettled || Math.abs(t.x - _pos.x) + Math.abs(t.y - _pos.y) + Math.abs(t.z - _pos.z) > rounding) {
+      body.unsettled = false
       body.raw.setTranslation(_pos, true)
       body.raw.setRotation(_quat, true)
       this.world.propagateModifiedBodyPositionsToColliders()

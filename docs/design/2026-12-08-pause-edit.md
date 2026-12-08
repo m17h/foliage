@@ -477,3 +477,115 @@ anchor, a box back to a place), `own-actions.ts` (Make this screen my own), `Nod
 parts have no tagged pieces inside, so "Make the HUD my own" is offered on the HUD part's card and in
 Preview screens rather than from a drag; an open retype field loses its uncommitted words on
 Continue; `.ui.json` thumbnails in Assets are not done.
+
+## Review fixes (objects)
+
+Written 2026-12-08 after an independent hands-on review of objects in the paused game, the shared drop
+rules and the paused-editing chrome. What changed, by finding:
+
+1. **Things that move by themselves follow a hand move.** Any behavior now follows, including ones that
+   never heard of `edited`. While a behavior's `setup` or `start` runs, the world notes when it reads its
+   own object's transform through the public getters (`position`, `rotation`, `quaternion`, `scale`,
+   `getWorldPosition`, `getWorldQuaternion`; engine helpers such as `addCharacter` go through
+   `object3D` and don't count). A final hand move (`setTransform(..., final)`) restarts the instances
+   that read their start and have no `edited` hook, in place (`SceneWorld.restartInstance`):
+   - `destroy` runs, the instance is disposed (owned listeners, timers and UI go), and the objects it
+     spawned during setup/start are destroyed;
+   - `setup` and `start` run again with the same live params, in the same slot, and the update lists
+     are compacted (nothing runs twice).
+   If setup throws, `edit-applied {later: ['behaviors']}` makes the inspector show "Next play" and the
+   Saved note says "shows the next time you play". Behaviors with `edited` only hear `edited`. The demos'
+   own behaviors implement it and keep their motion going from the new place (Wisp's center, Gem and
+   Collectible's base height, Parallax's base). So do ThirdPersonCamera, Companion and Enemy, which
+   re-home their Mover (`Mover.rehome()`). FollowCamera2D and TopDownCharacter have an empty one, so a
+   restart never wipes their state. The guide's `edited` line and `engine_reference("pause")` say it.
+   Tests: `runtime/edit/restart.test.ts`. UI scenario: "Pause and change things that move by
+   themselves" (a code-made `Drifter` without `edited`, and Ring 1).
+2. **"Start here" finishes.** The 4 cm came from every forced `syncCharacterStart` (each hand move)
+   lifting characters out of the ground at once. Hand moves now call `PhysicsWorld.placeCharacter`: the
+   body goes exactly where it was put and frees itself at its next move after Continue, as at game
+   start. Changing `depenetrate` instead broke stress tests, so it stays. On the editor side:
+   - "Moved during play" (`start-pose.ts movedDuringPlay`) uses 3 cm / 1° / 1 %.
+   - For objects with behaviors, only a move past their reach counts (0.3 m, or a quarter of their
+     size); turns and sizes don't (pickups bob and spin).
+   - Where the game stands an object right after its start changed is remembered
+     (`pauseEditStore.settled`) and counts as "at its start", so an engine placement offset can never
+     loop.
+   Tests: `play/edit/start-pose.test.ts`, `play/edit/actions.test.ts`.
+3. **Dropping images** (shared drop rules, normal viewport too; `world/placed-art.ts`,
+   `placed-art-io.ts`):
+   - In a scene with a pixel-perfect camera, a plain image becomes a sprite sheet beside it at the
+     scene's pixels per unit with nearest filtering (an 80×16 PNG at 16 px/m is 5 × 1 m). A sheet file
+     is written because a plain image draws at 100 px/m, smoothed.
+   - An existing `x.sprite.json` (or a sheet in the folder naming the image) is used instead of the raw
+     strip.
+   - Alt-replacing keeps the pixel scale when old and new art are both pixel art at it (crisp pixels
+     win over squeezing). Otherwise it keeps the world size along the longer side, uniformly.
+   - Solid-looking images in 2D platformer scenes get Collision ("Match the image"). Animated,
+     sparse, very tall, background-layer and pickup or scenery names stay walk-through.
+   - Tool options has "Dropped art is solid" (on by default, in 2D and 3D); removing Collision in the
+     inspector undoes it for one object.
+   - In the paused game, 2D drops land on whole art pixels.
+4. **Duplicate while paused** (Mod+D, the object menu: `actions.ts duplicateInPausedGame`) puts each
+   copy where its original is in the game, shifted to the view's right by about half its width. That
+   is the copy's start, in one undo step, so it is never "Moved during play".
+5. **Backdrops.** `PickHit.backdrop` and `EditHover.backdrop` are set by the runtime (`edit/pick.ts
+   isBackdrop`): the object's `backdrop` component (or one it hangs from) says so (`false` opts out),
+   else its bounds cover 60 % or more of the view (a 7×7 ray grid).
+   - A plain click goes through backdrops (`click.ts`). Over nothing else it selects nothing, lets go
+     of the selection and says "Alt+click selects Ground" in the toolbar. Alt+click selects them, and
+     one already selected stays in reach.
+   - The game draws no hover outline and the pill no name for them.
+   - The setting is in both object menus as a check item, "Backdrop (clicks go through…)"
+     (`world.backdrop` command), and is hidden from the custom-data card.
+   - Ring Runner's Ground and Lantern Hollow's Sky, Mountains and Forest have it, as do the grounds
+     made by "add playable character" (2D and 3D).
+   - The editor viewport is unchanged: there you click to build, and grabbing the ground on purpose is
+     common.
+6. **Dropped models are solid** by default ("Exact visible shape" for still models, so doors and
+   overhangs stay walkable; the automatic capsule for skinned ones; none for tiny or pickup-like
+   names), like Shapes from the Add menu. One switch in Tool options turns it off. Solid by default is
+   the better choice for non-developers: walking through a house reads as a bug, and the switch and
+   the Collision section are easy to find.
+7. **Tidy saved values.** "Start here" and paused Duplicate round to centimeters (whole art pixels in
+   pixel-art 2D), 0.1° and 0.01 of scale. Drags of the handles go through `tidyDragged`: axes the
+   handle moved are tidied (snapped values only lose float noise); axes it didn't move keep the saved
+   value when the game has them there, else take the game's. So an X drag no longer writes Y 0.3999,
+   and a turn no longer writes Z −0.0027.
+8. **Inspector numbers** in a narrow VectorField (`@container/num`, under 64 px) draw a size smaller
+   instead of cutting "−0.94" to "−0.9". **Pixel-art scale** snaps to whole steps (1×, 2×, …; never
+   below the step) for sprites in scenes with a pixel scale, in the paused game and the viewport (Ctrl
+   frees it; `placed-art.ts pixelArtScaleStep`). GizmoDrag's axis scaling never snaps to zero.
+9. **No editor chrome over the game's picture.**
+   - The edit bar lives in the viewport toolbar's row (`PausedToolbar`): Paused or "Your view", the
+     selection's menu, Ask AI, Show settings, Look around.
+   - The transport's pause button reads "Continue" while paused (`data-testid=pause-continue`).
+   - Right of the transport, `PlayToolbarNotes` shows one note at a time: the Saved note with Undo
+     (8 s, and the time stops while the pointer is on it; a newer note replaces it), the hint line,
+     the first-pause tip ("Your changes are kept · Got it"), "Want to change something? Press F6"
+     while the game's own pause menu is up (the first 3 times; the runtime now posts
+     `game-paused`), and "Game code changed · Restart".
+   - The Look around badge, the bottom pills and the center card are gone. Over the game there is
+     only what follows the pointer (hover pill, drop hint, menu, UI handles) and the edge arrow to an
+     off-screen selection.
+10. **Hover.** The paused game's hover outline has a dark band and a 2 px light stroke (alpha 0.9; the
+    selection stays stronger). The editor viewport's hover is unchanged. The name pill goes at once
+    when a drag or drop begins and never comes back from a late answer. Drop hints use friendly names
+    and say what Alt does with and without it held.
+11. **2D drags stay under the pointer** (`play/edit/flat-snap.ts`): between grid lines the object
+    moves by whole art pixels (pixel art) or freely; its edges snap to a grid line only within 8
+    screen px, and a guide line shows where. 2D arrow-key nudges work in the paused game (a pixel,
+    Shift a grid cell, one undo step "Nudge X"; listed in the shortcut table). A quick 2D drag let go
+    before the game answered its pick (picks take 100-200 ms to come back) still moves the object, to
+    where it was let go, instead of turning into a click. This also made the 2D UI scenario reliable.
+- **Toolbar layout**: while playing, the transport sits at the right end of narrow toolbars (centered
+  from 1040 px), so it never shifts when the frame rate or the selection's name changes width.
+
+**Still rough**
+- A behavior that caches its start lazily in `update`, or reads `entity.object3D.position` in setup,
+  is not detected and still snaps back.
+- Backdrop guessing by view coverage can catch a big hall the camera stands in; Alt+click or the
+  object menu's Backdrop (off) fixes it.
+- The F6 prompt shows whenever game code calls `game.pause()` (GameRules does so only for its pause
+  menu; a game's own code may pause for other reasons).
+- At narrow viewports (about 800 px) long notes truncate in the toolbar row.

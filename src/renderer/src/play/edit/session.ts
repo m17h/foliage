@@ -18,8 +18,8 @@ import { onHistoryMove, sceneStore, type SceneState } from '@/store/scene'
 import { worldMatrix } from '@/world/transforms'
 import type { SetTransform } from '../entity-changes'
 import { LiveBridge } from './bridge'
-import { withChannels } from './start-pose'
-import { endEditState, noteSaved, pauseEditStore, resetPauseEdit } from './store'
+import { startFromGame, withChannels } from './start-pose'
+import { endEditState, noteSaved, pauseEditStore, resetPauseEdit, startKey } from './store'
 import { UndoMemory, type LocalPose } from './undo-memory'
 
 export interface EditLink {
@@ -36,6 +36,8 @@ const picks = new Map<number, { resolve: (answer: PickAnswer | null) => void; ti
 const poseRequests = new Map<number, { resolve: (poses: Record<string, EntityPose | null> | null) => void; timer: ReturnType<typeof setTimeout> }>()
 let hoverInFlight = false
 let hoverNext: { x: number; y: number } | null | undefined
+/** The pointer is over the game (the latest `hover` had a point). */
+let hoverWanted = false
 let unsubscribers: Array<() => void> = []
 let posesTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -131,8 +133,20 @@ export function startEditing(): void {
   }))
 }
 
+/** Objects whose start just changed: the next place the game reports for them is where it stands them (`settled`). */
+const settling = new Set<string>()
+
 function onScene(state: SceneState, previous: SceneState): void {
   if (!pauseEditStore.getState().editing) return
+  // A start changed (typed, Start here, a drag let go, undo): where the game then puts it is "at its start".
+  if (!state.gestureBase && state.doc && previous.doc && (state.doc !== previous.doc || previous.gestureBase)) {
+    for (const id of state.selection) {
+      const now = findEntity(state.doc, id)
+      const was = previous.gestureBase ? findEntity(previous.gestureBase, id) : findEntity(previous.doc, id)
+      if (now && (!was || was.transform !== now.transform)) settling.add(id)
+    }
+    if (settling.size && previous.gestureBase) schedulePoses()
+  }
   if (state.selection !== previous.selection || state.path !== previous.path) {
     // Picking an object of the scene lets go of a spawned one and of a UI piece (and the other way round).
     if (state.selection.length && state.selection !== previous.selection) pauseEditStore.setState({ spawned: null, ui: null, uiRect: null })
@@ -250,6 +264,9 @@ export function pick(x: number, y: number, options: { max?: number; ui?: boolean
 /** The pointer is over a point of the game (null: it left). One question in flight; the latest wins. */
 export function hover(at: { x: number; y: number } | null): void {
   if (!pauseEditStore.getState().editing) return
+  hoverWanted = at !== null
+  // Gone at once (a drag or a drop began, the pointer left): an answer still on its way never brings it back.
+  if (!at && pauseEditStore.getState().hover) pauseEditStore.setState({ hover: null })
   if (hoverInFlight) {
     hoverNext = at
     return
@@ -312,14 +329,21 @@ export function editFromGame(message: EditAnswer): void {
       clearTimeout(waiting.timer)
       // What was hit is where it is now (the handles start from it).
       const known: Record<string, EntityPose | null> = {}
-      for (const hit of message.hits) known[hit.id] = hit.pose
-      if (message.hits.length) pauseEditStore.setState({ poses: { ...pauseEditStore.getState().poses, ...known } })
+      const backdrops: Record<string, boolean> = {}
+      for (const hit of message.hits) {
+        known[hit.id] = hit.pose
+        if (!!hit.backdrop !== !!state.backdrops[hit.id]) backdrops[hit.id] = !!hit.backdrop
+      }
+      if (message.hits.length) {
+        const now = pauseEditStore.getState()
+        pauseEditStore.setState({ poses: { ...now.poses, ...known }, ...(Object.keys(backdrops).length ? { backdrops: { ...now.backdrops, ...backdrops } } : {}) })
+      }
       waiting.resolve({ ui: message.ui, hits: message.hits })
       return
     }
     case 'edit-hovered': {
       hoverInFlight = false
-      if (state.editing) pauseEditStore.setState({ hover: message.at ? { at: message.at, hit: message.hit, ui: message.ui } : null })
+      if (state.editing) pauseEditStore.setState({ hover: message.at && hoverWanted ? { at: message.at, hit: message.hit, ui: message.ui } : null })
       if (hoverNext !== undefined) {
         const next = hoverNext
         hoverNext = undefined
@@ -333,7 +357,17 @@ export function editFromGame(message: EditAnswer): void {
     case 'poses': {
       const next = { ...state.poses }
       for (const { id, pose } of message.poses) next[id] = pose
-      pauseEditStore.setState({ poses: next })
+      let settled = state.settled
+      if (message.requestId !== null && settling.size) {
+        const doc = sceneStore.getState().doc
+        for (const { id, pose } of message.poses) {
+          const entity = doc && settling.has(id) ? findEntity(doc, id) : undefined
+          if (!entity || !pose) continue
+          settling.delete(id)
+          settled = { ...settled, [id]: { start: startKey(entity.transform), live: startFromGame(pose, docParentWorld(id)) } }
+        }
+      }
+      pauseEditStore.setState(settled === state.settled ? { poses: next } : { poses: next, settled })
       if (message.requestId !== null) {
         const waiting = poseRequests.get(message.requestId)
         if (waiting) {

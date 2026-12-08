@@ -207,7 +207,8 @@
       "components": {
         "sprite": {
           "image": "assets/sprites/sky.sprite.json"
-        }
+        },
+        "backdrop": true
       },
       "layer": "sky"
     },
@@ -220,7 +221,8 @@
       "components": {
         "sprite": {
           "image": "assets/sprites/mountains.sprite.json"
-        }
+        },
+        "backdrop": true
       },
       "layer": "mountains"
     },
@@ -233,7 +235,8 @@
       "components": {
         "sprite": {
           "image": "assets/sprites/hills.sprite.json"
-        }
+        },
+        "backdrop": true
       },
       "layer": "forest"
     },

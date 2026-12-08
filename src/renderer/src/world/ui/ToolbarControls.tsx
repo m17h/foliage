@@ -4,7 +4,7 @@
  * options (stick to surfaces, lean with the ground, sides snap together).
  */
 import { PaintbrushVertical } from 'lucide-react'
-import { Field, IconButton, Switch } from '@/components/ui'
+import { Field, IconButton, Switch, Tooltip } from '@/components/ui'
 import { shortcutOf } from '@/shell/commands'
 import { runCommand } from '@/shell/commands'
 import { useEditorStore } from '@/store/editor'
@@ -28,11 +28,26 @@ export function BrushButton() {
   )
 }
 
+/** 2D Tool options: whether dropped art comes with Collision (3D has it among the placing options). */
+export function SolidDropsRow() {
+  const solid = usePlacing((s) => s.solidDrops)
+  const set = usePlacing((s) => s.set)
+  return (
+    <div className="flex items-center justify-between gap-2 text-sm text-fg-muted">
+      <Tooltip content="Solid-looking images and models dropped into a platformer scene get Collision. Remove Collision in the inspector to walk through one.">
+        <span>Dropped art is solid</span>
+      </Tooltip>
+      <Switch checked={solid} onCheckedChange={(v) => set({ solidDrops: v })} aria-label="Dropped art is solid" />
+    </div>
+  )
+}
+
 export function PlacingOptions() {
   const stick = usePlacing((s) => s.stickToSurfaces)
   const lean = usePlacing((s) => s.lean)
   const sides = usePlacing((s) => s.snapSides)
   const set = usePlacing((s) => s.set)
+  const solid = usePlacing((s) => s.solidDrops)
   return (
     <div className="flex flex-col gap-1.5 border-t border-line pt-2 [--field-label-width:132px]">
       <span className="text-sm font-semibold text-fg">Placing</span>
@@ -44,6 +59,9 @@ export function PlacingOptions() {
       </Field>
       <Field label="Sides snap together" hint="Moving an object lines its sides up with nearby objects, so walls and floors click together. Hold Ctrl to move freely.">
         <Switch checked={sides} onCheckedChange={(v) => set({ snapSides: v })} aria-label="Sides snap together" />
+      </Field>
+      <Field label="Dropped art is solid" hint="Models and solid-looking images dropped into the world get Collision, like Shapes from the Add menu. Remove Collision in the inspector to walk through one.">
+        <Switch checked={solid} onCheckedChange={(v) => set({ solidDrops: v })} aria-label="Dropped art is solid" />
       </Field>
     </div>
   )

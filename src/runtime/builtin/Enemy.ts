@@ -403,6 +403,7 @@ export default defineBehavior({
       edited(change) {
         if (!change.transform) return
         entity.getWorldPosition(home)
+        mover.rehome()
         startFacing.copy(mover.facing)
       },
 

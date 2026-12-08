@@ -151,7 +151,8 @@ export function VectorField(props: VectorFieldProps) {
             size={size}
             disabled={disabled}
             readOnly={readOnly}
-            className="flex-1"
+            // A container: narrow fields (three in a slim inspector with its scrollbar) draw their numbers a little smaller instead of cutting them.
+            className="@container/num flex-1"
             onChange={h.onChange}
             onCommit={h.onCommit}
             onScrubStart={h.onScrubStart}

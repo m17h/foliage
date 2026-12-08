@@ -94,6 +94,7 @@ export class LiveEdits {
       this.ctx.requestRender()
       return
     }
+    let later: string[]
     const nowParent = entity.parentEntity?.id ?? null
     const docParentObject = docParent === undefined || docParent === nowParent ? undefined : docParent === null ? null : this.live(docParent)
     if (docParentObject !== undefined && (docParent === null || docParentObject)) {
@@ -110,10 +111,12 @@ export class LiveEdits {
       const holder = entity.object3D.parent
       if (holder && !holder.userData.identityRoot) _m.premultiply(_holder.copy(holder.matrixWorld).invert())
       _m.decompose(_p, _q, _s)
-      world.setTransform(entity, { position: _p.clone(), quaternion: _q.clone(), scale: _s.clone() }, message.final !== false)
+      later = world.setTransform(entity, { position: _p.clone(), quaternion: _q.clone(), scale: _s.clone() }, message.final !== false).later
     } else {
-      world.setTransform(entity, { position, quaternion, scale }, message.final !== false)
+      later = world.setTransform(entity, { position, quaternion, scale }, message.final !== false).later
     }
+    // A behavior that kept its start could not start again from here: it does the next time the game starts.
+    if (later.length) this.ctx.post({ type: 'edit-applied', entityId: id, later })
     this.ctx.requestRender()
   }
 

@@ -192,7 +192,7 @@ export class EditHost implements EditHostApi {
     if (!(width > 0) || !(height > 0)) return []
     const ndcX = (x / width) * 2 - 1
     const ndcY = -(y / height) * 2 + 1
-    return pickWorld(this.ctx.world, this.camera(), ndcX, ndcY, { max, locked: this.locked, flat2d: this.ctx.view.look?.flat2d ?? null })
+    return pickWorld(this.ctx.world, this.camera(), ndcX, ndcY, { max, locked: this.locked, flat2d: this.ctx.view.look?.flat2d ?? null, backdrops: true })
   }
 
   private pickUiAt(x: number, y: number): UiHit | null {
@@ -208,8 +208,9 @@ export class EditHost implements EditHostApi {
     const point = at && finite(at.x) && finite(at.y) ? { x: at.x, y: at.y } : null
     const ui = point ? this.pickUiAt(point.x, point.y) : null
     const top = point && !ui ? (this.pickAt(point.x, point.y, 1)[0] ?? null) : null
-    this.setHovered(top ? top.entity.id : null)
-    const hit: EditHover | null = top ? { id: top.entity.id, name: top.entity.name, kind: kindOf(top.entity), inScene: top.entity.origin === null } : null
+    // A backdrop (the sky, the ground) is not outlined: a click goes through it (Alt+click selects it).
+    this.setHovered(top && !top.backdrop ? top.entity.id : null)
+    const hit: EditHover | null = top ? { id: top.entity.id, name: top.entity.name, kind: kindOf(top.entity), inScene: top.entity.origin === null, ...(top.backdrop ? { backdrop: true } : {}) } : null
     this.ctx.post({ type: 'edit-hovered', at: point, hit, ui })
   }
 

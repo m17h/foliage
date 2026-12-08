@@ -30,7 +30,10 @@
  *
  * Dropping an image or sprite sheet from the Assets panel creates a sprite
  * entity where it lands (Alt: replaces the image of the sprite under the cursor;
- * over a 3D mesh, Alt makes the image the mesh's material). A material file
+ * over a 3D mesh, Alt makes the image the mesh's material). Images land as
+ * `world/placed-art.ts` says: their sprite sheet when one is beside them, the
+ * scene's pixel scale with hard pixel edges, collision for solid-looking art in
+ * 2D platformer scenes and for models. A material file
  * (`*.material.json`) dropped on a mesh becomes its material.
  * Files dropped from the operating system's file manager are imported into
  * assets/ first, then placed the same way. A 3D model (.glb / .gltf) dropped
@@ -56,7 +59,7 @@ import { editorModelAssets } from '@/lib/model-assets'
 import { modelPreviewStore } from '../model-preview'
 import { CharacterTryDriver, characterTryStore } from '../character-try'
 import { addEntity, createEntity, descendantsOf, findEntity, topLevelOnly, updateEntity } from '@shared/scene-ops'
-import { DEFAULT_PIXELS_PER_UNIT } from '@shared/sprite'
+import { DEFAULT_PIXELS_PER_UNIT, isImagePath } from '@shared/sprite'
 import { setSpritePixelSnap, SpriteView } from '@runtime/render/sprites'
 import { toast } from '@/components/ui'
 import { clearAssetDrag, getAssetDrag, hasAssetDrag, peekAssetDrag } from '@/lib/asset-drag'
@@ -68,6 +71,7 @@ import { editorStore, type EditorState, type ViewMode } from '@/store/editor'
 import { projectStore } from '@/store/project'
 import { playStore } from '@/store/play'
 import { sceneStore, type SceneState } from '@/store/scene'
+import { placingStore } from '@/world/placing-store'
 import { isSharedMaterial } from '@runtime/render/materials/library'
 import { arrange, type ArrangeDirection, type ArrangeItem } from '../arrange'
 import type { ViewportCapture, ViewportHandle } from '../handle'
@@ -114,6 +118,8 @@ import { frameProfile, STAGE } from '@runtime/perf/profile'
 import { beginRendererFrame, endRendererFrame, profileRenderer } from '@runtime/perf/renderer'
 import { placeObject } from '@/world/actions'
 import { replaceImageOf, replaceModelOf, paintWithMaterial } from '@/world/drop-actions'
+import { fitsPixelScale, pixelArtScaleStep, placedModelCollider, placedSpriteCollider, scenePixelsPerUnit, withPlacedColliders, type PlacedModel, type PlacedSprite } from '@/world/placed-art'
+import { previewSpritePath, spriteCoverage, spriteForPlacing } from '@/world/placed-art-io'
 import { isObjectPath } from '@shared/objects/format'
 import { isSoundDropPath, soundDropTarget } from '@/sound/viewport'
 import { addSoundObject, attachSound } from '@/sound/actions'
@@ -1075,11 +1081,14 @@ export class ViewportEngine implements ViewportHandle {
   private snapSettings(): SnapSettings {
     const editor = editorStore.getState()
     if (this.flat) {
+      // Pixel art sizes in whole steps unless Ctrl is held (every art pixel stays the same size).
+      const store = sceneStore.getState()
+      const pixel = editor.tool === 'scale' ? pixelArtScaleStep(store.doc, store.selection) : null
       return {
-        enabled: this.snap2dActive(),
+        enabled: pixel ? !this.modifierCtrl : this.snap2dActive(),
         move: this.gridCell(),
         rotate: editor.snapRotate,
-        scale: editor.snapScale,
+        scale: pixel ?? editor.snapScale,
       }
     }
     return {
@@ -2312,14 +2321,8 @@ export class ViewportEngine implements ViewportHandle {
       if (target && !target.components.sprite && target.components.mesh) paintWithMaterial(target, path)
       else if (target?.components.sprite) replaceImageOf(target, path)
     } else if (preview) {
-      const position = preview.view.object.parent ? preview.view.object.parent.position.toArray() : [0, 0, 0]
-      const entity = createEntity('empty', {
-        name: spriteNameFromPath(path),
-        transform: { position: position.map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number], rotation: [0, 0, 0], scale: [1, 1, 1] },
-        components: { sprite: SpriteComponentSchema.parse({ image: path }) },
-      })
-      store.commit(`Add ${entity.name}`, (doc) => addEntity(doc, entity))
-      store.select(entity.id, 'replace')
+      // Placed as "Add to the world" and the paused game place it: its sprite sheet or the scene's pixel scale, its layer, collision.
+      void this.placeAssets([path], { x, y })
     }
     this.clearDropPreview()
     this.backend.canvas.focus({ preventScroll: true })
@@ -2466,8 +2469,10 @@ export class ViewportEngine implements ViewportHandle {
     if (placedObjects.length && paths.every(isObjectPath)) return placedObjects
     const models = paths.filter(isModelPath)
     const placedModels = models.length ? await this.placeModels(models, at) : []
-    const sprites = paths.filter(isSpriteAssetPath)
-    if (!sprites.length || !sceneStore.getState().doc) return placedModels
+    const placing = paths.filter(isSpriteAssetPath)
+    if (!placing.length || !sceneStore.getState().doc) return placedModels
+    // An image with a sprite sheet beside it is placed as the sheet; in a scene with a pixel scale, as a pixel sheet at it (world/placed-art.ts).
+    const sprites = await Promise.all(placing.map((path) => spriteForPlacing(path, sceneStore.getState().doc)))
     // Load each image first, so it lands like a drop from Assets (resting on the surface, edges on the grid).
     const views = sprites.map((path) => {
       const view = new SpriteView(this.sync.spriteAssets, { onChange: () => this.requestRender() })
@@ -2483,6 +2488,7 @@ export class ViewportEngine implements ViewportHandle {
       return []
     }
     const entities: Entity[] = []
+    const art = new Map<string, Omit<PlacedSprite, 'layer'>>()
     // Several: side by side to the right of the first, a quarter unit apart (edge to edge).
     let rightEdge: number | null = null
     for (const { path, view } of views) {
@@ -2491,23 +2497,33 @@ export class ViewportEngine implements ViewportHandle {
       const center = view.sheet ? view.layout.centerX : 0
       if (rightEdge !== null) position[0] = rightEdge + 0.25 + width / 2 - center
       rightEdge = position[0] + center + width / 2
-      entities.push(
-        createEntity('empty', {
-          name: spriteNameFromPath(path),
-          transform: { position: position.map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number], rotation: [0, 0, 0], scale: [1, 1, 1] },
-          components: { sprite: SpriteComponentSchema.parse({ image: path }) },
-        }),
-      )
+      const entity = createEntity('empty', {
+        name: spriteNameFromPath(path),
+        transform: { position: position.map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number], rotation: [0, 0, 0], scale: [1, 1, 1] },
+        components: { sprite: SpriteComponentSchema.parse({ image: path }) },
+      })
+      entities.push(entity)
+      const sheet = view.sheet?.sheet
+      art.set(entity.id, { name: entity.name, width: view.sheet ? view.layout.width : 0, height: view.sheet ? view.layout.height : 0, animated: !!sheet && Object.keys(sheet.animations).length > 0 })
       view.dispose()
     }
+    // How much of each image is drawn: solid-looking art is what you stand on.
+    await Promise.all(entities.map(async (e) => {
+      const info = art.get(e.id)
+      if (info) info.coverage = await spriteCoverage((e.components.sprite as SpriteComponent).image)
+    }))
     const store = sceneStore.getState()
     if (!store.doc) return []
-    store.commit(entities.length === 1 ? `Add ${entities[0]!.name}` : `Add ${entities.length} sprites`, (doc) =>
-      intoActiveLayer(
+    const ids = new Set(entities.map((e) => e.id))
+    store.commit(entities.length === 1 ? `Add ${entities[0]!.name}` : `Add ${entities.length} sprites`, (doc) => {
+      const placed = intoActiveLayer(
         entities.reduce((next, entity) => addEntity(next, entity), doc),
         entities.map((e) => e.id),
-      ),
-    )
+      )
+      // Solid-looking art in a platformer scene stands to be stood on, like Shapes from the Add menu.
+      const enabled = placingStore.getState().solidDrops
+      return withPlacedColliders(placed, (e, layer) => (ids.has(e.id) && art.has(e.id) ? placedSpriteCollider(placed, { ...art.get(e.id)!, layer }, { enabled }) : null))
+    })
     store.select([...placedModels, ...entities.map((e) => e.id)], 'replace')
     this.requestRender()
     return [...placedModels, ...entities.map((e) => e.id)]
@@ -2515,7 +2531,7 @@ export class ViewportEngine implements ViewportHandle {
 
   // --- models dropped into the world --------------------------------------------------
 
-  /** Places models like a drop at (x, y): loaded first, standing on the surface, side by side. One undo step. */
+  /** Places models like a drop at (x, y): loaded first, standing on the surface, side by side, solid (world/placed-art.ts). One undo step. */
   private async placeModels(paths: string[], at?: PlaceAt): Promise<string[]> {
     if (!sceneStore.getState().doc) return []
     const views = paths.map((path) => {
@@ -2528,6 +2544,7 @@ export class ViewportEngine implements ViewportHandle {
       await new Promise((resolve) => setTimeout(resolve, 30))
     }
     const entities: Entity[] = []
+    const shapes = new Map<string, PlacedModel>()
     let rightEdge: number | null = null
     for (const { path, view } of views) {
       if (this.disposed) break
@@ -2535,23 +2552,25 @@ export class ViewportEngine implements ViewportHandle {
       const box = view.localBounds(_box)
       if (rightEdge !== null) position[0] = rightEdge + 0.25 - box.min.x
       rightEdge = position[0] + box.max.x
-      entities.push(
-        createEntity('empty', {
-          name: modelNameFromPath(path),
-          transform: { position: position.map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number], rotation: [0, 0, 0], scale: [1, 1, 1] },
-          components: { model: ModelComponentSchema.parse({ file: path }) },
-        }),
-      )
+      const entity = createEntity('empty', {
+        name: modelNameFromPath(path),
+        transform: { position: position.map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number], rotation: [0, 0, 0], scale: [1, 1, 1] },
+        components: { model: ModelComponentSchema.parse({ file: path }) },
+      })
+      entities.push(entity)
+      shapes.set(entity.id, placedModelOf(entity.name, view))
     }
     for (const { view } of views) view.dispose()
     const store = sceneStore.getState()
     if (!store.doc || !entities.length) return []
-    store.commit(entities.length === 1 ? `Add ${entities[0]!.name}` : `Add ${entities.length} models`, (doc) =>
-      intoActiveLayer(
+    store.commit(entities.length === 1 ? `Add ${entities[0]!.name}` : `Add ${entities.length} models`, (doc) => {
+      const placed = intoActiveLayer(
         entities.reduce((next, entity) => addEntity(next, entity), doc),
         entities.map((e) => e.id),
-      ),
-    )
+      )
+      // Solid, like Shapes from the Add menu (world/placed-art.ts).
+      return withPlacedColliders(placed, (e) => (shapes.has(e.id) ? placedModelCollider(placed, shapes.get(e.id)!, { enabled: placingStore.getState().solidDrops }) : null))
+    })
     store.select(entities.map((e) => e.id), 'replace')
     this.requestRender()
     return entities.map((e) => e.id)
@@ -2643,7 +2662,9 @@ export class ViewportEngine implements ViewportHandle {
         transform: { position: [p.x, p.y, p.z].map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number], rotation: [0, 0, 0], scale: [1, 1, 1] },
         components: { model: ModelComponentSchema.parse({ file: path }) },
       })
-      store.commit(`Add ${entity.name}`, (doc) => addEntity(doc, entity))
+      const shape = placedModelOf(entity.name, drop.view)
+      // Solid, like Shapes from the Add menu (world/placed-art.ts).
+      store.commit(`Add ${entity.name}`, (doc) => withPlacedColliders(addEntity(doc, entity), (e) => (e.id === entity.id ? placedModelCollider(doc, shape, { enabled: placingStore.getState().solidDrops }) : null)))
       store.select(entity.id, 'replace')
     }
     this.clearModelDrop()
@@ -2671,8 +2692,10 @@ export class ViewportEngine implements ViewportHandle {
       this.previewGroup.add(holder)
       preview = { view, path, replaceId: null }
       this.dropPreview = preview
-      view.apply(previewComponent(path ?? ''))
+      // Shown as it will be placed: its sprite sheet, or (a plain image in a scene with a pixel scale) at that scale.
+      view.apply(previewComponent(path ? previewSpritePath(path) : ''))
     }
+    this.scalePreviewToPixels(preview)
     const holder = preview.view.object.parent!
     // Alt over a sprite: replace its image (highlighted) instead of adding one.
     const hit = replace ? this.pickEntity(x, y) : null
@@ -2682,15 +2705,28 @@ export class ViewportEngine implements ViewportHandle {
     holder.visible = preview.replaceId === null
     this.setHovered(preview.replaceId)
     if (holder.visible) {
-      const position = this.dropPosition(x, y, preview.view)
+      const position = this.dropPosition(x, y, preview.view, holder.scale.x)
       holder.position.set(position[0], position[1], position[2])
       holder.updateMatrixWorld(true)
     }
     this.requestRender()
   }
 
-  private dropPosition(x: number, y: number, view: SpriteView): [number, number, number] {
-    const layout: DropLayout | null = view.sheet ? view.layout : null
+  /** A plain image previewed in a scene with a pixel scale shows at that scale (it is placed through a pixel sheet). */
+  private scalePreviewToPixels(preview: DropPreview): void {
+    const holder = preview.view.object.parent
+    if (!holder) return
+    const doc = sceneStore.getState().doc
+    const ppu = scenePixelsPerUnit(doc)
+    const data = preview.view.sheet
+    const plain = !!preview.path && previewSpritePath(preview.path) === preview.path && isImagePath(preview.path) && !preview.path.startsWith('builtin:')
+    const scale = plain && doc && ppu && data && fitsPixelScale(data.imageHeight, doc, ppu) ? DEFAULT_PIXELS_PER_UNIT / ppu : 1
+    holder.scale.setScalar(scale)
+  }
+
+  private dropPosition(x: number, y: number, view: SpriteView, scale = 1): [number, number, number] {
+    const base: DropLayout | null = view.sheet ? view.layout : null
+    const layout: DropLayout | null = base && scale !== 1 ? { width: base.width * scale, height: base.height * scale, centerX: base.centerX * scale, centerY: base.centerY * scale } : base
     if (this.flat) {
       const point = this.flatPoint(x, y)
       const snap = this.snap2dActive() && editorStore.getState().snap2dGrid ? this.gridCell() : 0
@@ -3151,6 +3187,12 @@ function orthoView(camera: Camera): { minX: number; maxX: number; minY: number; 
 }
 
 // --- helpers ------------------------------------------------------------------
+
+/** What the placing rules need to know of a loaded model (world/placed-art.ts). */
+function placedModelOf(name: string, view: ModelView): PlacedModel {
+  const size = view.model ? view.localBounds(new Box3()).getSize(new Vector3()) : null
+  return { name, size: size ? [size.x, size.y, size.z] : [1, 1, 1], skinned: !!view.model?.skinned }
+}
 
 function previewComponent(path: string): SpriteComponent {
   return SpriteComponentSchema.parse({ image: path, opacity: 0.75 })

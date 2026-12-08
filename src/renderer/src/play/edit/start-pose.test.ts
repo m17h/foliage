@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
 import type { EntityPose } from '@shared/play'
-import { movedDuringPlay, scenePoseOf, startFromGame, withChannels } from './start-pose'
+import { movedDuringPlay, roundedStart, scenePoseOf, startFromGame, tidyDragged, withChannels } from './start-pose'
 
 const IDENTITY = new Matrix4().toArray()
 
@@ -61,12 +61,44 @@ describe('start pose from the paused game', () => {
     expect(withChannels(p, {})).toBe(p)
   })
 
-  it('"moved during play" past 1 mm or 0.1°, never for the same turn written another way', () => {
+  it('"moved during play" past 3 cm or 1°, never for the same turn written another way', () => {
     const saved = { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number], scale: [1, 1, 1] as [number, number, number] }
     expect(movedDuringPlay(saved, { ...saved, position: [0.0005, 0, 0] })).toBe(false)
-    expect(movedDuringPlay(saved, { ...saved, position: [0.01, 0, 0] })).toBe(true)
-    expect(movedDuringPlay(saved, { ...saved, rotation: [0, 0.5, 0] })).toBe(true)
+    // A character resting a little above its start (its physics gap), or the ground's 4 cm lift: not a move.
+    expect(movedDuringPlay(saved, { ...saved, position: [0, 0.02, 0] })).toBe(false)
+    expect(movedDuringPlay(saved, { ...saved, position: [0.05, 0, 0] })).toBe(true)
+    expect(movedDuringPlay(saved, { ...saved, rotation: [0, 0.5, 0] })).toBe(false)
+    expect(movedDuringPlay(saved, { ...saved, rotation: [0, 5, 0] })).toBe(true)
     expect(movedDuringPlay(saved, { ...saved, rotation: [0, 360, 0] })).toBe(false)
     expect(movedDuringPlay({ ...saved, rotation: [0, 0, 0] }, { ...saved, rotation: [180, 180, 180] })).toBe(false)
+  })
+
+  it('things that bob and spin in place by their own behaviors are not "moved"; carried away they are', () => {
+    const saved = { position: [0, 1, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number], scale: [1, 1, 1] as [number, number, number] }
+    // A pickup bobbing 15 cm and spinning.
+    expect(movedDuringPlay(saved, { ...saved, position: [0, 1.15, 0], rotation: [0, 137, 0] }, { animated: true })).toBe(false)
+    expect(movedDuringPlay(saved, { ...saved, position: [2, 1, 0] }, { animated: true })).toBe(true)
+    expect(movedDuringPlay(saved, { ...saved, position: [1, 1, 0] }, { animated: true, animatedReach: 1.5 })).toBe(false)
+  })
+
+  it('starts made by hand keep tidy numbers', () => {
+    const t = roundedStart({ position: [5.4414, -0.0306, 0.3999], rotation: [0, 12.3456, -0.0027], scale: [1.0001, 0.8, 1] })
+    expect(t).toEqual({ position: [5.44, -0.03, 0.4], rotation: [0, 12.3, 0], scale: [1, 0.8, 1] })
+    // 2D pixel art: whole pixels (16 per unit).
+    expect(roundedStart({ position: [3.03, 1.97, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, 1 / 16).position).toEqual([3, 2, 0])
+  })
+
+  it('a drag writes tidy values, and only the axes the handle moved', () => {
+    const saved = { position: [1, 0.4, -2] as [number, number, number], rotation: [0, 30, 0] as [number, number, number], scale: [1, 1, 1] as [number, number, number] }
+    // In the game the crate rests 0.1 mm lower than saved; the handle moved X only.
+    const start = { ...saved, position: [1, 0.3999, -2] as [number, number, number] }
+    expect(tidyDragged({ position: [2.34567, 0.3999, -2] }, start, saved, { position: 0.01, snapped: false })).toEqual({ position: [2.35, 0.4, -2] })
+    // Snapped values stay exactly on the grid (1/16 in 2D pixel art).
+    expect(tidyDragged({ position: [2.0625, 0.3999, -2] }, start, saved, { position: 0.01, snapped: true })).toEqual({ position: [2.0625, 0.4, -2] })
+    // A turn around Y: the float noise on X and Z goes.
+    expect(tidyDragged({ rotation: [0.00001, 47.123, -0.0027] }, saved, saved, { position: 0.01, snapped: false })).toEqual({ rotation: [0, 47.1, 0] })
+    // It fell 2 m while playing: an X drag makes where it is the start of the whole position.
+    const fallen = { ...saved, position: [1, -1.6, -2] as [number, number, number] }
+    expect(tidyDragged({ position: [3, -1.6, -2] }, fallen, saved, { position: 0.01, snapped: false })).toEqual({ position: [3, -1.6, -2] })
   })
 })

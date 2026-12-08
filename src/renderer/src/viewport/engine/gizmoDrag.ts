@@ -393,7 +393,8 @@ export class GizmoDrag {
       this.entities.forEach((entity, index) => {
         const scale = [...entity.start.scale] as Vec3
         let value = scale[axis]! * factor
-        if (step > 0) value = snapTo(value, step)
+        // Snapped, it never reaches zero: the smallest step is the least it gets (flipped ones keep their side).
+        if (step > 0) value = (value < 0 ? -1 : 1) * Math.max(step, snapTo(Math.abs(value), step))
         scale[axis] = keep(value)
         transforms.set(entity.id, { scale: cleanVec3(scale[0], scale[1], scale[2]) })
         if (index === 0 && entity.start.scale[axis] !== 0) shown = scale[axis]! / entity.start.scale[axis]!

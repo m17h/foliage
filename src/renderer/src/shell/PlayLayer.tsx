@@ -16,7 +16,7 @@ import { MousePointerClick, SquareDashed } from 'lucide-react'
 import { ICON_STROKE, Kbd, Spinner } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { GameView } from '@/play'
-import { PausedEdit, RestartPill } from '@/play/edit/PausedEdit'
+import { PausedEdit } from '@/play/edit/PausedEdit'
 // Learn's "Make it" for changing the paused game.
 import '@/play/edit/opener'
 import { usePlayStore } from '@/store/play'
@@ -130,7 +130,6 @@ export function PlayLayer() {
       </Hint>
       {/* Pausing is changing (BUILD-PLAN 4g): click anything to change it. */}
       {paused ? <PausedEdit /> : null}
-      <RestartPill />
     </div>
   )
 }

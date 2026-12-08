@@ -453,6 +453,10 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'slider-fought':
       tuningFromGame(message)
       break
+    // The game opened (or closed) its own pause menu: the toolbar offers F6 to change things.
+    case 'game-paused':
+      pauseEditStore.setState({ gamePaused: message.paused })
+      break
     // Changing the paused game (play/edit/session.ts).
     case 'pick':
     case 'edit-hovered':

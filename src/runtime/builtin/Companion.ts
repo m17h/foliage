@@ -63,6 +63,10 @@ export default defineBehavior({
     const leader = (): Entity | null => params.target ?? findPlayer(game)
     const dist = () => (flat ? Math.hypot(there.x - here.x, side ? 0 : there.y - here.y) : Math.hypot(there.x - here.x, there.z - here.z))
     return {
+      /** Moved by hand (the editor's paused game): it walks on from there and comes back there after a fall. */
+      edited(change) {
+        if (change.transform) mover.rehome()
+      },
       follow() {
         mode = 'follow'
       },

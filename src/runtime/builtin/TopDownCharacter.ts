@@ -210,6 +210,8 @@ export default defineBehavior({
     }
 
     return {
+      /** Moved by hand: it walks on from there (it keeps no start; physics follows by itself). */
+      edited() {},
       /** The velocity it moves with (m/s; x right, y up). */
       get velocity() {
         return character.velocity

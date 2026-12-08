@@ -23,7 +23,7 @@
  */
 import { Box3, MathUtils, OrthographicCamera, Plane, Quaternion, Sphere, Vector2, Vector3, WebGLRenderer } from 'three'
 import { PICK_MAX, type EditCamera, type EntityPose, type PickHit } from '@shared/play'
-import type { Vec3 } from '@shared/scene'
+import type { Transform, Vec3 } from '@shared/scene'
 import { findEntity, topLevelOnly } from '@shared/scene-ops'
 import { isModelPath } from '@shared/scene'
 import { isConvertibleModelPath } from '@shared/model-convert'
@@ -36,7 +36,7 @@ import { sceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
 import { CameraController } from '@/viewport/engine/cameraController'
 import { isSpriteAssetPath } from '@/viewport/engine/drop'
-import { FlatMove, type FlatConstraint } from '@/viewport/engine/flatMove'
+import { FlatMove, offsetTransforms, type FlatConstraint } from '@/viewport/engine/flatMove'
 import { GIZMO_SIZE_PX, RING_RADIUS, TransformGizmo, type HandleId } from '@/viewport/engine/gizmo'
 import { GizmoDrag, applyTransforms, axisColor, type DragEntity, type SnapSettings } from '@/viewport/engine/gizmoDrag'
 import { twistAroundZ } from '@/viewport/engine/helpers'
@@ -47,6 +47,7 @@ import { placeObject } from '@/world/actions'
 import { setPastePointSource } from '@/world/clipboard'
 import { dropIntent, replaceImageOf, replaceModelOf, paintWithMaterial } from '@/world/drop-actions'
 import { worldMatrix } from '@/world/transforms'
+import { pixelArtScaleStep } from '@/world/placed-art'
 import { clickTarget } from './click'
 import { loadUiDoc } from '@/ui-docs/store'
 import { editTarget, nodeLabelOf } from '@/ui-docs/ui-edit'
@@ -56,13 +57,20 @@ import type { UiHit } from '@shared/play'
 import { findNode as findUiNode } from '@shared/ui-doc/format'
 import { registerPauseEditHandle, type PauseEditHandle } from './handle'
 import * as session from './session'
-import { scenePoseOf } from './start-pose'
+import { scenePoseOf, tidyDragged } from './start-pose'
+import { artPixel, startStep } from './actions'
+import { snapFlatDrag } from './flat-snap'
+import type { Box2, Guide } from '@/viewport/engine/snap2d'
 import { pauseEditStore, type EditView } from './store'
-import { stopTeaching, teach } from './teach'
+import { say, stopTeaching, teach } from './teach'
 import type { LocalPose } from './undo-memory'
 import { ViewCamera } from './view-camera'
 
 const CLICK_SLOP_PX = 4
+/** A 2D drag's edges snap to a grid line closer than this (screen px). */
+const SNAP_NEAR_PX = 8
+/** 2D arrow keys: which way they nudge (x right, y up). */
+const NUDGE_KEYS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }
 /** How far from the edge the off-screen arrow sits. */
 const EDGE_INSET = 28
 
@@ -128,7 +136,9 @@ export class PausedEditOverlay implements PauseEditHandle {
   private height = 1
   private drag: DragState | null = null
   private gizmoDrag: (Step & { drag: GizmoDrag }) | null = null
-  private flatMove: (Step & { move: FlatMove; startWorld: Vector2 }) | null = null
+  private flatMove: (Step & { move: FlatMove; startWorld: Vector2; box: Box2; pivot: { x: number; y: number }; constraint: FlatConstraint }) | null = null
+  /** 2D: arrow keys held, moving the selection a pixel (Shift: a grid cell) at a time; one undo step. */
+  private nudge: (Step & { entities: DragEntity[]; dx: number; dy: number; keys: Set<string>; timer: number }) | null = null
   /** A piece of the game's UI being dragged by its body. */
   private uiDrag: PausedUiDrag | null = null
   private pointerX = 0
@@ -212,6 +222,7 @@ export class PausedEditOverlay implements PauseEditHandle {
 
   dispose(): void {
     if (this.disposed) return
+    this.endNudge()
     if (this.gizmoDrag || this.flatMove) this.finishDrag(false)
     this.endUiDrag(false)
     this.disposed = true
@@ -648,7 +659,9 @@ export class PausedEditOverlay implements PauseEditHandle {
       else if (drag.onUi && drag.moved) return
       else if (drag.body === 'moving') this.finishDrag(false)
       // A short drag let go before the game answered is a click (2D, as before: it would have moved the object).
-      else if (!drag.moved || (drag.body === 'waiting' && this.view.flat)) void drag.pick.then((answer) => this.click(answer, drag))
+      // 2D: a quick drag let go before the game answered still moves what was under it (one step, to where it was let go).
+      else if (drag.moved && drag.body === 'waiting' && this.view.flat) void drag.pick.then((answer) => this.quickBodyDrag(drag, answer, x, y))
+      else if (!drag.moved) void drag.pick.then((answer) => this.click(answer, drag))
     } else if (drag.kind === 'look' && drag.menu && !drag.moved) {
       void this.openMenu(e.clientX, e.clientY, drag.startX, drag.startY)
     }
@@ -734,6 +747,8 @@ export class PausedEditOverlay implements PauseEditHandle {
           scene.clearSelection()
           pauseEditStore.setState({ spawned: null, ui: null, uiRect: null })
         }
+        // The click went through the sky or the ground: how to pick it when that is what was meant.
+        if (target.backdrop) say(`Alt+click selects ${target.backdrop.name}`)
         return
       case 'ui':
         // The game's own UI: the whole piece first, the part inside on the next click.
@@ -785,6 +800,9 @@ export class PausedEditOverlay implements PauseEditHandle {
   private snap(): SnapSettings {
     const editor = editorStore.getState()
     if (this.view.flat) {
+      // Pixel art sizes in whole steps unless Ctrl is held (every art pixel stays the same size).
+      const pixel = editor.tool === 'scale' ? pixelArtScaleStep(sceneStore.getState().doc, sceneStore.getState().selection) : null
+      if (pixel) return { enabled: !this.modifierCtrl, move: this.gridCell(), rotate: editor.snapRotate, scale: pixel }
       return { enabled: editor.snap2dEnabled !== this.modifierCtrl, move: this.gridCell(), rotate: editor.snapRotate, scale: editor.snapScale }
     }
     return { enabled: editor.snapEnabled !== this.modifierCtrl, move: editor.snapMove, rotate: editor.snapRotate, scale: editor.snapScale }
@@ -820,7 +838,7 @@ export class PausedEditOverlay implements PauseEditHandle {
     const doc = sceneStore.getState().doc
     const primary = this.primary()
     const name = primary && doc ? (findEntity(doc, primary.id)?.name ?? 'object') : 'object'
-    const verb = tool === 'move' ? 'Move' : tool === 'rotate' ? 'Rotate' : 'Scale'
+    const verb = tool === 'move' ? 'Move' : tool === 'nudge' ? 'Nudge' : tool === 'rotate' ? 'Rotate' : 'Scale'
     return count === 1 ? `${verb} ${name}` : `${verb} ${count} objects`
   }
 
@@ -871,7 +889,10 @@ export class PausedEditOverlay implements PauseEditHandle {
     }
     const pivot = entities[0]!.startWorldPosition
     this.flatMove = {
-      move: new FlatMove(entities, moving!, { x: pivot.x, y: pivot.y }, [], constraint),
+      move: new FlatMove(entities, moving!, { x: pivot.x, y: pivot.y }, [], null),
+      box: moving!,
+      pivot: { x: pivot.x, y: pivot.y },
+      constraint,
       startWorld: this.flatPoint(x, y),
       verb: this.verb('move', entities.length),
       before,
@@ -958,8 +979,19 @@ export class PausedEditOverlay implements PauseEditHandle {
   }
 
   /** 2D: the press on an object became a drag: select it if needed, then move the selection. */
-  private beginBodyDrag(press: Press, answer: session.PickAnswer | null): void {
-    if (this.disposed || this.drag !== press || press.body !== 'waiting') return
+  /** A 2D press-drag released before the pick answered: the same move, done at once to the release point. */
+  private quickBodyDrag(press: Press, answer: session.PickAnswer | null, x: number, y: number): void {
+    if (this.disposed || this.drag || press.body !== 'waiting') return
+    this.beginBodyDrag(press, answer, true)
+    if ((press.body as Press['body']) !== 'moving' || !this.flatMove) return this.click(answer, press)
+    this.pointerX = x
+    this.pointerY = y
+    this.updateDrag()
+    this.finishDrag(false)
+  }
+
+  private beginBodyDrag(press: Press, answer: session.PickAnswer | null, released = false): void {
+    if (this.disposed || (this.drag !== press && !released) || press.body !== 'waiting') return
     press.body = 'no'
     if (!answer) return
     const scene = sceneStore.getState()
@@ -990,24 +1022,69 @@ export class PausedEditOverlay implements PauseEditHandle {
     const store = sceneStore.getState()
     if (!store.gestureBase) return
     if (this.flatMove) {
+      const f = this.flatMove
       const point = this.flatPoint(this.pointerX, this.pointerY)
       const editor = editorStore.getState()
       const snapOn = editor.snap2dEnabled !== this.modifierCtrl
-      const result = this.flatMove.move.update(point.x - this.flatMove.startWorld.x, point.y - this.flatMove.startWorld.y, snapOn && editor.snap2dGrid ? { grid: this.gridCell(), objects: false, threshold: 0 } : null, this.modifierShift)
-      store.updateGesture((doc) => applyTransforms(doc, result.transforms))
+      let dx = point.x - f.startWorld.x
+      let dy = point.y - f.startWorld.y
+      const constraint = f.constraint ?? (this.modifierShift ? (Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y') : null)
+      let guides: Guide[] = []
+      if (snapOn) {
+        // Under the pointer, on whole art pixels; edges snap to the grid's lines only near them (a guide shows it).
+        const threshold = SNAP_NEAR_PX * this.view.worldPerPixelAt(_v.set(f.pivot.x, f.pivot.y, 0))
+        const snapped = snapFlatDrag(f.box, f.pivot, dx, dy, { cell: editor.snap2dGrid ? this.gridCell() : 0, pixel: artPixel(), threshold, constraint })
+        dx = snapped.dx
+        dy = snapped.dy
+        guides = snapped.guides
+      } else if (constraint === 'x') dy = 0
+      else if (constraint === 'y') dx = 0
+      const result = f.move.update(dx, dy, null, false)
+      // Pixel art lands on whole pixels (and grid lines) already; anything else is kept to centimeters.
+      const transforms = this.tidy(result.transforms, f.before, snapOn && artPixel() > 0)
+      store.updateGesture((doc) => applyTransforms(doc, transforms))
+      this.showGuides(guides)
       this.labels.showLabel(`${signed(result.dx)}, ${signed(result.dy)} m`, this.pointerX, this.pointerY)
       return
     }
     const drag = this.gizmoDrag
     if (!drag) return
-    const result = drag.drag.update(this.pointerX, this.pointerY, this.snap())
+    const snap = this.snap()
+    const result = drag.drag.update(this.pointerX, this.pointerY, snap)
     if (!result) return
-    store.updateGesture((doc) => applyTransforms(doc, result.transforms))
+    const transforms = this.tidy(result.transforms, drag.before, snap.enabled)
+    store.updateGesture((doc) => applyTransforms(doc, transforms))
     const color = this.gizmo.active ? axisColor(this.gizmo.active) : '#ffffff'
     if (result.arc) this.gizmo.setArc(result.arc.axis, result.arc.from, result.arc.angle, color)
     this.gizmo.setScaleStretch(result.stretch)
     this.labels.showLabel(result.label, this.pointerX, this.pointerY)
     this.requestRender()
+  }
+
+  /** Snapping guides of a 2D drag, from world lines to the view. */
+  private showGuides(guides: readonly Guide[]): void {
+    if (!guides.length) return this.labels.hideGuides()
+    const at = (x: number, y: number) => this.view.project(_v2.set(x, y, 0))
+    this.labels.showGuides(
+      guides.map((g) => {
+        const a = g.axis === 'x' ? at(g.value, g.from) : at(g.from, g.value)
+        const b = g.axis === 'x' ? at(g.value, g.to) : at(g.to, g.value)
+        return { x0: a.x, y0: a.y, x1: b.x, y1: b.y }
+      }),
+    )
+  }
+
+  /** What a drag writes: the moved axes tidied, the others as saved when the game has them there (start-pose.ts `tidyDragged`). */
+  private tidy(transforms: Map<string, Partial<Transform>>, before: ReadonlyMap<string, LocalPose>, snapped: boolean): Map<string, Partial<Transform>> {
+    const base = sceneStore.getState().gestureBase
+    const out = new Map<string, Partial<Transform>>()
+    const position = this.view.flat ? startStep() : 0.01
+    for (const [id, patch] of transforms) {
+      const start = before.get(id)
+      const saved = base ? findEntity(base, id)?.transform : undefined
+      out.set(id, start?.position && start.rotation && start.scale ? tidyDragged(patch, { position: start.position, rotation: start.rotation, scale: start.scale }, saved, { position, snapped }) : patch)
+    }
+    return out
   }
 
   /** Ends a drag of the handles: one undo step (and where things were in the game before it), or nothing when `cancel`. */
@@ -1030,6 +1107,7 @@ export class PausedEditOverlay implements PauseEditHandle {
     this.gizmo.setScaleStretch(null)
     this.gizmo.restyle()
     this.labels.hideLabel()
+    this.labels.hideGuides()
     if (this.drag?.kind === 'handles' || (this.drag?.kind === 'press' && this.drag.body === 'moving')) this.endPointer()
     pauseEditStore.setState({ dragging: false })
     this.requestRender()
@@ -1038,6 +1116,15 @@ export class PausedEditOverlay implements PauseEditHandle {
   // --- keys ------------------------------------------------------------------------------------------
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    const nudge = NUDGE_KEYS[e.key]
+    if (nudge && this.view.flat && !e.ctrlKey && !e.metaKey && !e.altKey && !this.drag && !this.gizmoDrag && !this.flatMove && e.target === this.canvas) {
+      if (!sceneStore.getState().selection.length) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      const step = e.shiftKey ? this.gridCell() : artPixel() || 0.01
+      this.nudgeBy(nudge[0] * step, nudge[1] * step, e.key)
+      return
+    }
     if (e.key === 'Control' || e.key === 'Meta') {
       if ((this.gizmoDrag || this.flatMove) && !this.modifierCtrl) {
         this.modifierCtrl = true
@@ -1062,6 +1149,10 @@ export class PausedEditOverlay implements PauseEditHandle {
   }
 
   private onKeyUp = (e: KeyboardEvent): void => {
+    if (this.nudge && NUDGE_KEYS[e.key]) {
+      this.nudge.keys.delete(e.key)
+      if (this.nudge.keys.size === 0) this.endNudge()
+    }
     if (e.key === 'Control' || e.key === 'Meta') {
       if ((this.gizmoDrag || this.flatMove) && this.modifierCtrl) {
         this.modifierCtrl = false
@@ -1075,11 +1166,53 @@ export class PausedEditOverlay implements PauseEditHandle {
   }
 
   private onBlur = (): void => {
+    this.endNudge()
     this.modifierCtrl = false
     this.modifierShift = false
     if (this.gizmoDrag || this.flatMove) this.finishDrag(false)
     this.endUiDrag(false)
     this.endPointer()
+  }
+
+  // --- 2D nudges ----------------------------------------------------------------------------------------
+
+  /** Moves the selection by (dx, dy) more while arrow keys are held: one step, the same rules as a drag. */
+  private nudgeBy(dx: number, dy: number, key: string): void {
+    const store = sceneStore.getState()
+    if (!this.nudge) {
+      const { entities, before } = this.dragEntities()
+      if (!entities.length) return
+      const stepBefore = store.past.at(-1)?.id ?? null
+      store.beginGesture()
+      this.nudge = { entities, before, stepBefore, verb: this.verb('nudge', entities.length), dx: 0, dy: 0, keys: new Set(), timer: 0 }
+    }
+    const nudge = this.nudge
+    if (!sceneStore.getState().gestureBase) {
+      this.nudge = null
+      return
+    }
+    nudge.keys.add(key)
+    nudge.dx += dx
+    nudge.dy += dy
+    const transforms = this.tidy(offsetTransforms(nudge.entities, nudge.dx, nudge.dy, artPixel()), nudge.before, true)
+    sceneStore.getState().updateGesture((doc) => applyTransforms(doc, transforms))
+    this.labels.showLabel(`${signed(nudge.dx)}, ${signed(nudge.dy)} m`, this.pointerX, this.pointerY)
+    // Safety net when a key-up never arrives (focus moved away).
+    window.clearTimeout(nudge.timer)
+    nudge.timer = window.setTimeout(() => this.endNudge(), 1500)
+  }
+
+  private endNudge(): void {
+    const nudge = this.nudge
+    if (!nudge) return
+    this.nudge = null
+    window.clearTimeout(nudge.timer)
+    const store = sceneStore.getState()
+    if (store.gestureBase) {
+      store.endGesture(nudge.verb)
+      session.rememberStep(nudge.before, nudge.stepBefore)
+    }
+    this.labels.hideLabel()
   }
 
   // --- drops from Assets ----------------------------------------------------------------------------
@@ -1088,7 +1221,10 @@ export class PausedEditOverlay implements PauseEditHandle {
   private dropPoint(x: number, y: number, hit: PickHit | null): { position: Vec3; normal: Vec3 } {
     if (this.view.flat) {
       const p = this.flatPoint(x, y)
-      return { position: [p.x, p.y, 0], normal: [0, 0, 1] }
+      // Pixel art lands on whole art pixels.
+      const pixel = artPixel()
+      const at = (v: number) => (pixel ? Number((Math.round(v / pixel) * pixel).toFixed(6)) : v)
+      return { position: [at(p.x), at(p.y), 0], normal: [0, 0, 1] }
     }
     if (hit) return { position: hit.point, normal: hit.normal ?? [0, 1, 0] }
     const ray = this.view.rayAtPoint(x, y)
@@ -1145,6 +1281,8 @@ export class PausedEditOverlay implements PauseEditHandle {
   private onDrop = (e: DragEvent): void => {
     pauseEditStore.setState({ dropHint: null })
     this.dropPick.path = null
+    // What was under the pointer while dragging is not news after the drop.
+    session.hover(null)
     const [x, y] = this.local(e)
     if (isFileManagerDrag(e.dataTransfer) && !hasAssetDrag(e.dataTransfer)) {
       e.preventDefault()

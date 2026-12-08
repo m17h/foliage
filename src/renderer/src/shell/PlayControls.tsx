@@ -106,16 +106,25 @@ export function PlayControls() {
           />
         ) : null}
       </TransportButton>
-      <TransportButton
-        label={paused ? 'Resume' : 'Pause'}
-        shortcut={shortcutOf('play.pause')}
-        disabled={!canRun('play.pause')}
-        hidden={stopped}
-        onClick={togglePause}
-        className={paused ? 'bg-warning-soft text-warning hover:brightness-125' : undefined}
-      >
-        <Pause size={14} strokeWidth={ICON_STROKE} fill={paused ? 'currentColor' : 'none'} aria-hidden />
-      </TransportButton>
+      {paused ? (
+        // Paused (and being changed): the way back to playing, said in words.
+        <Tooltip content="Continue playing" shortcut={shortcutOf('play.pause')}>
+          <button
+            type="button"
+            onClick={togglePause}
+            disabled={!canRun('play.pause')}
+            data-testid="pause-continue"
+            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-warning-soft pr-2 pl-1.5 text-xs font-medium text-warning transition-[filter] duration-100 ease-out select-none hover:brightness-125 disabled:pointer-events-none disabled:opacity-40"
+          >
+            <Play size={12} strokeWidth={ICON_STROKE} fill="currentColor" aria-hidden />
+            Continue
+          </button>
+        </Tooltip>
+      ) : (
+        <TransportButton label="Pause" shortcut={shortcutOf('play.pause')} disabled={!canRun('play.pause')} hidden={stopped} onClick={togglePause}>
+          <Pause size={14} strokeWidth={ICON_STROKE} fill="none" aria-hidden />
+        </TransportButton>
+      )}
       <TransportButton
         label="Step one frame"
         shortcut={shortcutOf('play.step')}

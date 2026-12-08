@@ -25,7 +25,8 @@
       "transform": { "scale": [30, 1, 30] },
       "components": {
         "mesh": { "shape": "plane", "color": "#3a3f4a", "roughness": 0.9, "castShadow": false },
-        "collider": {}
+        "collider": {},
+        "backdrop": true
       }
     },
     {

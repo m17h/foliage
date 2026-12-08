@@ -19,11 +19,18 @@ export default defineBehavior({
 
   setup({ entity, params, game }) {
     const UP = new THREE.Vector3(0, 1, 0)
-    const baseY = entity.position.y
-    const phase = Math.random() * Math.PI * 2 // so items do not bob in sync
+    let baseY = entity.position.y
+    let phase = Math.random() * Math.PI * 2 // so items do not bob in sync
     let collected = false
 
     return {
+      /** Moved by hand in the paused game: it floats around the new place, from the middle of its bob (no jump). */
+      edited(change) {
+        if (!change.transform) return
+        baseY = entity.position.y
+        phase = -game.time.elapsed * 2.5
+      },
+
       update(dt) {
         // Read the glow every frame so slider changes show up immediately.
         const material = entity.mesh?.material

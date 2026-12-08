@@ -20,10 +20,19 @@ export default defineBehavior({
     // The light is on this entity or one of its children.
     const light = entity.light ?? entity.children.find((child) => child.light)?.light ?? null
     const baseIntensity = light?.intensity ?? 0
+    // Where in its figure eight it is (0 at the center, as when the game starts).
+    let shift = 0
 
     return {
+      /** Moved by hand in the paused game: it drifts around the new place, starting there (no jump). */
+      edited(change) {
+        if (!change.transform) return
+        center.copy(entity.position)
+        shift = -game.time.elapsed * params.speed
+      },
+
       update() {
-        const t = game.time.elapsed * params.speed
+        const t = game.time.elapsed * params.speed + shift
         entity.position.x = center.x + Math.sin(t) * params.width * 0.5
         entity.position.y = center.y + Math.sin(t * 2) * params.height * 0.5
         if (light) {

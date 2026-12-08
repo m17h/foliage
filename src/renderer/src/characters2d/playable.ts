@@ -104,12 +104,14 @@ export function addPlayableCharacter2D(doc: SceneDoc, options: Playable2DOptions
     const entity = spriteEntity(next, 'Ground', [x, y, 0], {
       sprite: SpriteComponentSchema.parse({ image: 'builtin:ground' }),
       collider: ColliderComponentSchema.parse(structuredClone(STARTER_GROUND_COLLIDER)),
+      // A backdrop: a click in the paused game goes through it (Alt+click selects it).
+      backdrop: true,
     })
     next = addEntity(next, entity)
     ground = entity.id
   } else if (nothingSolid && kind === 'top-down' && !doc.entities.some((e) => e.components.sprite)) {
     // Something to walk on (and see the movement against); not solid.
-    const entity = spriteEntity(next, 'Meadow', [x, y, -1], { sprite: SpriteComponentSchema.parse({ image: 'builtin:meadow', order: -100 }) })
+    const entity = spriteEntity(next, 'Meadow', [x, y, -1], { sprite: SpriteComponentSchema.parse({ image: 'builtin:meadow', order: -100 }), backdrop: true })
     next = addEntity(next, entity)
     ground = entity.id
   }

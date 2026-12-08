@@ -6,7 +6,8 @@
  */
 import type { PickHit, SpawnOrigin, UiHit } from '@shared/play'
 import type { SceneDoc, Transform, Vec3 } from '@shared/scene'
-import { findEntity, updateEntity } from '@shared/scene-ops'
+import { Matrix3, Quaternion, Vector3 } from 'three'
+import { duplicateEntities, findEntity, topLevelOnly, updateEntity } from '@shared/scene-ops'
 import { bridge as ipc } from '@/lib/bridge'
 import { openCodeView } from '@/panels/code/code-store'
 import { draftAgentRequest } from '@/shell/agent-handoff'
@@ -14,7 +15,9 @@ import { sceneStore } from '@/store/scene'
 import { worldMatrix } from '@/world/transforms'
 import { currentSession } from '../controller'
 import { sceneIsLive } from './session'
-import { movedDuringPlay, startFromGame } from './start-pose'
+import { scenePixelsPerUnit } from '@/world/placed-art'
+import { movedDuringPlay, movedOptionsOf, roundedStart, startFromGame } from './start-pose'
+import { startKey } from './store'
 import { noteSaved, pauseEditStore } from './store'
 import { loadUiDoc } from '@/ui-docs/store'
 import { nodeLabelOf } from '@/ui-docs/ui-edit'
@@ -39,7 +42,26 @@ export function movedTo(id: string): Transform | null {
   const doc = sceneStore.getState().doc
   const entity = doc ? findEntity(doc, id) : undefined
   const live = liveStart(doc, id)
-  return entity && live && movedDuringPlay(entity.transform, live) ? live : null
+  if (!entity || !live) return null
+  const options = movedOptionsOf(entity, pauseEditStore.getState().poses[id])
+  if (!movedDuringPlay(entity.transform, live, options)) return null
+  // Where the game put it right after its start last changed (it may stand it a little apart, e.g. a
+  // character just above the ground): that is "at its start", not moved.
+  const settled = pauseEditStore.getState().settled[id]
+  if (settled && settled.start === startKey(entity.transform) && !movedDuringPlay(settled.live, live, options)) return null
+  return live
+}
+
+/** One art pixel (world units) when the paused game is pixel-art 2D (a pixel-perfect camera), else 0. */
+export function artPixel(): number {
+  if (!pauseEditStore.getState().view?.flat) return 0
+  const ppu = scenePixelsPerUnit(sceneStore.getState().doc)
+  return ppu ? 1 / ppu : 0
+}
+
+/** The step the scene keeps hand-made starts on: whole art pixels in pixel-art 2D, else centimeters. */
+export function startStep(): number {
+  return artPixel() || 0.01
 }
 
 /** "Start here": the object's place in the game becomes its start (one undo step). */
@@ -47,12 +69,55 @@ export function startHere(ids: readonly string[]): number {
   const store = sceneStore.getState()
   const doc = store.doc
   if (!doc || !sceneIsLive(store.path)) return 0
-  const moves = ids.map((id) => [id, liveStart(doc, id)] as const).filter((m): m is readonly [string, Transform] => !!m[1])
+  const step = startStep()
+  const moves = ids.map((id) => [id, liveStart(doc, id)] as const).filter((m): m is readonly [string, Transform] => !!m[1]).map(([id, t]) => [id, roundedStart(t, step)] as const)
   if (!moves.length) return 0
   const name = moves.length === 1 ? (findEntity(doc, moves[0]![0])?.name ?? 'object') : `${moves.length} objects`
   store.commit(`${name} starts here`, (d) => moves.reduce((next, [id, t]) => updateEntity(next, id, { transform: t }), d))
   noteSaved(`${name} starts here now`, { undo: true })
   return moves.length
+}
+
+/**
+ * Duplicate while paused: the copies stand where the originals are in the game now, a little to the
+ * side (to the right of the view), and that is their start. One undo step, the copies selected.
+ */
+export function duplicateInPausedGame(): number {
+  const store = sceneStore.getState()
+  const doc = store.doc
+  if (!doc || !sceneIsLive(store.path)) return 0
+  const tops = topLevelOnly(doc, store.selection)
+  const result = duplicateEntities(doc, tops)
+  if (!result.newIds.length) return 0
+  const edit = pauseEditStore.getState()
+  const flat = !!edit.view?.flat
+  const step = startStep()
+  // To the view's right, on the ground plane in 3D.
+  const right = new Vector3(1, 0, 0)
+  if (!flat && edit.view) {
+    right.applyQuaternion(new Quaternion(...edit.view.camera.quaternion))
+    right.y = 0
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0)
+    right.normalize()
+  }
+  let next = result.doc
+  tops.forEach((id, i) => {
+    const copyId = result.newIds[i]
+    const pose = edit.poses[id]
+    const original = findEntity(doc, id)
+    if (!copyId || !pose || !original) return
+    const b = pose.bounds
+    const width = b ? (flat ? b.max[0] - b.min[0] : Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2])) : 1
+    const shift = right.clone().multiplyScalar(Math.min(4, Math.max(flat ? 0.25 : 0.5, width * 0.6)))
+    const live = startFromGame(pose, original.parent ? worldMatrix(doc, original.parent) : null)
+    // The shift is in the world: into the parent's terms.
+    if (original.parent) shift.applyMatrix3(new Matrix3().setFromMatrix4(worldMatrix(doc, original.parent).invert()))
+    const position: Vec3 = [live.position[0] + shift.x, live.position[1] + shift.y, flat ? live.position[2] : live.position[2] + shift.z]
+    next = updateEntity(next, copyId, { transform: roundedStart({ ...live, position }, step) })
+  })
+  store.commit(result.newIds.length === 1 ? 'Duplicate object' : 'Duplicate objects', () => next)
+  store.select(result.newIds)
+  return result.newIds.length
 }
 
 // --- spawned objects --------------------------------------------------------------------------------

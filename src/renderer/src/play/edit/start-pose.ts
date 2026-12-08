@@ -15,7 +15,7 @@
  */
 import { Box3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
 import type { EntityPose, Mat4 } from '@shared/play'
-import type { Transform, Vec3 } from '@shared/scene'
+import type { Entity, Transform, Vec3 } from '@shared/scene'
 
 const _p = new Vector3()
 const _q = new Quaternion()
@@ -75,14 +75,58 @@ export function startFromGame(pose: EntityPose, docParentWorld?: Matrix4 | null)
   return scenePoseOf(pose, docParentWorld).local
 }
 
-/** Whether the live pose differs from the saved transform by more than 1 mm, 0.1° or 0.1 % of scale. */
-export function movedDuringPlay(saved: Transform, live: Transform): boolean {
+/** How far an object must be from its start to count as moved during play (meters, degrees, share of its scale). */
+export const MOVED_TOLERANCE = { position: 0.03, rotation: 1, scale: 0.01 } as const
+
+export interface MovedOptions {
+  /**
+   * Its own behaviors animate it in place (a pickup that bobs and spins, a wisp drifting around its
+   * start): only a move well past that counts (`animatedReach`, or 0.3 m), turns and sizes never.
+   */
+  animated?: boolean
+  /** How far its own animation may take it from its start (meters; default the larger of 0.3 m and a quarter of its size). */
+  animatedReach?: number
+}
+
+/**
+ * Whether the live pose is clearly somewhere else than the saved start: past 3 cm, 1° or 1 % of its
+ * scale (what the game does on its own when placing things, like a character's small gap to the
+ * ground, stays under that), and for things their own behaviors animate in place, past their reach.
+ */
+export function movedDuringPlay(saved: Transform, live: Transform, options: MovedOptions = {}): boolean {
+  if (options.animated) {
+    const reach = Math.max(MOVED_TOLERANCE.position, options.animatedReach ?? 0.3)
+    return Math.hypot(saved.position[0]! - live.position[0]!, saved.position[1]! - live.position[1]!, saved.position[2]! - live.position[2]!) > reach
+  }
   for (let i = 0; i < 3; i++) {
-    if (Math.abs(saved.position[i]! - live.position[i]!) > 1e-3) return true
-    if (Math.abs(angleDelta(saved.rotation[i]!, live.rotation[i]!)) > 0.1 && !sameRotation(saved.rotation, live.rotation)) return true
-    if (Math.abs(saved.scale[i]! - live.scale[i]!) > 1e-3 * Math.max(1, Math.abs(saved.scale[i]!))) return true
+    if (Math.abs(saved.position[i]! - live.position[i]!) > MOVED_TOLERANCE.position) return true
+    if (Math.abs(angleDelta(saved.rotation[i]!, live.rotation[i]!)) > MOVED_TOLERANCE.rotation && !sameRotation(saved.rotation, live.rotation)) return true
+    if (Math.abs(saved.scale[i]! - live.scale[i]!) > MOVED_TOLERANCE.scale * Math.max(1, Math.abs(saved.scale[i]!))) return true
   }
   return false
+}
+
+/** How an object's own behaviors may move it (`movedDuringPlay`'s options): any behavior may animate it in place. */
+export function movedOptionsOf(entity: Pick<Entity, 'components'>, pose: EntityPose | null | undefined): MovedOptions {
+  const behaviors = Object.keys((entity.components as { behaviors?: Record<string, unknown> }).behaviors ?? {})
+  if (!behaviors.length) return {}
+  const b = pose?.bounds
+  const size = b ? Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) : 0
+  return { animated: true, animatedReach: Math.max(0.3, size * 0.25) }
+}
+
+/** Numbers as the scene file keeps a start made by hand in the paused game: centimeters (or `step`), tenths of a degree, hundredths of scale. */
+export function roundedStart(t: Transform, step = 0.01): Transform {
+  const at = (n: number, s: number) => {
+    const v = Math.round(n / s) * s
+    const fixed = Number(v.toFixed(6))
+    return fixed === 0 ? 0 : fixed
+  }
+  return {
+    position: t.position.map((n) => at(n, step)) as Vec3,
+    rotation: t.rotation.map((n) => at(n, 0.1)) as Vec3,
+    scale: t.scale.map((n) => at(n, 0.01)) as Vec3,
+  }
 }
 
 const angleDelta = (a: number, b: number) => ((((b - a) % 360) + 540) % 360) - 180
@@ -124,4 +168,44 @@ export function withChannels(pose: EntityPose, channels: { position?: readonly n
     next.bounds = { min: [_box.min.x, _box.min.y, _box.min.z], max: [_box.max.x, _box.max.y, _box.max.z] }
   }
   return next
+}
+
+export interface TidySteps {
+  /** Position step for values the handle set without snapping (meters): centimeters, or a pixel in pixel-art 2D. */
+  position: number
+  /** The handle snapped (its values are on the snapping grid already): only float noise is taken off. */
+  snapped: boolean
+}
+
+/**
+ * What a drag of the handles on the paused game writes: the axes the handle moved, tidied (snapped values
+ * as they are, free ones to centimeters or whole pixels, tenths of a degree, hundredths of scale); axes it
+ * did not move keep the saved value when the game has them there anyway (a crate resting 0.1 mm lower
+ * must not write 0.3999), else take where the game has them (the channel's new start).
+ */
+export function tidyDragged(patch: Partial<Transform>, start: Transform, saved: Transform | null | undefined, steps: TidySteps): Partial<Transform> {
+  const out: Partial<Transform> = {}
+  const keys = ['position', 'rotation', 'scale'] as const
+  const step = { position: steps.position, rotation: 0.1, scale: 0.01 }
+  const tolerance = { position: MOVED_TOLERANCE.position, rotation: MOVED_TOLERANCE.rotation, scale: MOVED_TOLERANCE.scale }
+  const round = (n: number, s: number) => {
+    const v = Number((Math.round(n / s) * s).toFixed(6))
+    return v === 0 ? 0 : v
+  }
+  const noise = (n: number) => {
+    const v = Number(n.toFixed(6))
+    return v === 0 ? 0 : v
+  }
+  for (const key of keys) {
+    const value = patch[key]
+    if (!value) continue
+    out[key] = value.map((n, i) => {
+      const from = start[key][i]!
+      if (Math.abs(n - from) > 1e-6) return steps.snapped ? noise(n) : round(n, step[key])
+      const was = saved?.[key][i]
+      const near = was !== undefined && (key === 'rotation' ? Math.abs(angleDelta(was, from)) : Math.abs(was - from)) <= tolerance[key]
+      return near ? was! : round(from, step[key])
+    }) as Vec3
+  }
+  return out
 }

@@ -592,6 +592,56 @@ export const scenarios = [
     },
   },
   {
+    name: 'Pause and change things that move by themselves (3D): moved while paused, they go on from the new place after Continue',
+    async run(t) {
+      const { app } = t
+      await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
+      await app.eval(`localStorage.setItem('foliage.pauseEdit.seen', '3')`)
+      await app.click({ text: 'Play the Ring Runner demo' })
+      await waitForEditor(t, 60_000)
+      // A behavior written the way Claude often writes one: it keeps where its object started and never heard of `edited`.
+      const code = "import { defineBehavior } from 'engine'\nexport default defineBehavior({ name: 'Drifter', params: {}, setup({ entity, game }) { const center = entity.position.clone(); return { update() { entity.position.x = center.x + Math.sin(game.time.elapsed * 2) * 0.5 } } } })\n"
+      await app.eval(`window.bridge.invoke('project:writeFile', 'behaviors/Drifter.ts', ${JSON.stringify(code)})`)
+      await app.eval(`${S}.scene.getState().commit('Add Drifty', (doc) => ({ ...doc, entities: [...doc.entities, { id: 'drifty', name: 'Drifty', parent: null, enabled: true, transform: { position: [2, 1.5, -2], rotation: [0, 0, 0], scale: [0.6, 0.6, 0.6] }, components: { mesh: { shape: 'sphere', color: '#7fd0ff' }, behaviors: { Drifter: {} } } }] }))`)
+      await app.waitFor(`${S}.play.getState().behaviors.some((b) => b.name === 'Drifter')`, 'the new behavior to build', 60_000)
+      const play = `[role=group][aria-label="Play controls"] button`
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
+      await app.waitForGame('window.__game.running && window.__game.totalFrames > 30', 'the game to run')
+      await app.click({ text: 'Pause', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'paused' && ${S}.pauseEdit.store.getState().view`, 'Pause and editing to start', 10_000)
+      const pos = (id) => `(() => { const e = window.__game.world.getEntity(${JSON.stringify(id)}); const v = e.object3D.getWorldPosition(new e.object3D.position.constructor()); return [v.x, v.y, v.z] })()`
+      const doc = (id) => `${S}.scene.getState().doc.entities.find((e) => e.id === ${JSON.stringify(id)}).transform.position`
+      // Drifty, raised with the move handle's Y arrow (a real drag).
+      await app.eval(`${S}.scene.getState().select('drifty', 'replace')`)
+      const canvas = await app.eval(`(() => { const r = document.querySelector('[data-pause-edit=canvas]').getBoundingClientRect(); return [r.x, r.y] })()`)
+      const handles = await app.waitFor(`${S}.pauseEdit.handles()`, 'the handles on Drifty')
+      const from = [canvas[0] + handles.y.x, canvas[1] + handles.y.y]
+      const dir = [handles.y.x - handles.pivot.x, handles.y.y - handles.pivot.y]
+      const savedY = (await app.eval(doc('drifty')))[1]
+      await app.drag(from, [from[0] + dir[0] * 2.5, from[1] + dir[1] * 2.5], 14)
+      await app.waitFor(`${doc('drifty')}[1] > ${savedY + 0.3}`, 'the Y arrow to raise Drifty')
+      const raised = await app.eval(doc('drifty'))
+      expect(await app.eval(`document.querySelector('[data-testid=pause-saved]')?.textContent.includes('starts here now')`), 'No "Saved" note in the toolbar after the drag.')
+      // Ring 1 (the demo's own Collectible, which bobs), raised the inspector's way (one step).
+      const ringY = (await app.eval(doc('ring-1')))[1]
+      await app.eval(`${S}.scene.getState().commit('Move Ring', (d) => ({ ...d, entities: d.entities.map((e) => e.id === 'ring-1' ? { ...e, transform: { ...e.transform, position: [e.transform.position[0], ${ringY + 1.4}, e.transform.position[2]] } } : e) }))`)
+      await app.waitForGame(`window.__game.world.getEntity('ring-1').position.y > ${ringY + 1}`, 'the paused game to show Ring 1 raised')
+      // Continue: both go on moving from where they were put, never back to the old place.
+      await app.click('[data-testid=pause-continue]')
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Continue')
+      const frames = await app.gameEval('window.__game.totalFrames')
+      await app.waitForGame(`window.__game.totalFrames > ${frames + 90}`, 'the game to run on')
+      const drifty = await app.gameEval(pos('drifty'))
+      expect(Math.abs(drifty[1] - raised[1]) < 0.02, `Drifty went back down after Continue (y ${drifty[1].toFixed(2)}, put at ${raised[1].toFixed(2)}).`)
+      expect(Math.abs(drifty[0] - raised[0]) <= 0.55, `Drifty drifts around another place than where it was put (x ${drifty[0].toFixed(2)}, put at ${raised[0].toFixed(2)}).`)
+      const ring = await app.gameEval(`window.__game.world.getEntity('ring-1').position.y`)
+      expect(Math.abs(ring - (ringY + 1.4)) < 0.2, `Ring 1 dropped back after Continue (y ${ring.toFixed(2)}, put at ${(ringY + 1.4).toFixed(2)}).`)
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+    },
+  },
+  {
     name: 'Pause and change the game\'s UI (2D): drag the title card, a button made my own and sized on its own, kept after Stop',
     async run(t) {
       const { app } = t

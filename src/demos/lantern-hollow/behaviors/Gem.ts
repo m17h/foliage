@@ -19,8 +19,8 @@ export default defineBehavior({
   },
 
   setup({ entity, params, game }) {
-    const baseY = entity.position.y
-    const phase = entity.position.x * 0.7 // neighbouring gems do not bob in sync
+    let baseY = entity.position.y
+    let phase = entity.position.x * 0.7 // neighbouring gems do not bob in sync
     let collected = false
     // Start each gem's spin at a different point too.
     if (entity.sprite) entity.sprite.time = phase
@@ -36,6 +36,13 @@ export default defineBehavior({
         // Hidden and out of the way, but still counted by the HUD ("3 / 8").
         entity.enabled = false
       },
+      /** Moved by hand in the paused game: it floats around the new place, from the middle of its bob (no jump). */
+      edited(change) {
+        if (!change.transform) return
+        baseY = entity.position.y
+        phase = -game.time.elapsed * params.bobSpeed
+      },
+
       update() {
         entity.position.y = baseY + Math.sin(game.time.elapsed * params.bobSpeed + phase) * params.bobHeight
       },

@@ -561,6 +561,8 @@ export class GameRuntime implements Game {
     if (this.lockedBeforePause) this.input.unlockPointer()
     this.input.forgetEdges()
     this.needsRender = true
+    // The editor offers "Press F6 to change something" while the game's own pause menu is up.
+    this.host.post({ type: 'game-paused', paused: true })
   }
 
   resume(): void {
@@ -570,6 +572,7 @@ export class GameRuntime implements Game {
     this.input.forgetEdges()
     if (this.lockedBeforePause) this.input.lockPointer()
     this.lockedBeforePause = false
+    this.host.post({ type: 'game-paused', paused: false })
   }
   /** The scene's terrain (the first one), or null. */
   /** Effects and weather step by the game time that passed and get ready for `camera` (world matrices are current here). */

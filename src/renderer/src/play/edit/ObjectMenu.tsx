@@ -5,7 +5,7 @@
  * the rest of the editor has too, with the same words and keys.
  */
 import { ArrowUpToLine, Code2, CopyPlus, Crosshair, MapPin, ScanSearch, Sparkles, Trash2 } from 'lucide-react'
-import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui'
+import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui'
 import { findEntity } from '@shared/scene-ops'
 import { runCommand, shortcutOf } from '@/shell/commands'
 import { useSceneStore } from '@/store/scene'
@@ -13,6 +13,7 @@ import { askAboutSelection, madeAt, movedTo, selectMaker, startHere, viewCodeAt 
 import { getPauseEditHandle } from './handle'
 import { usePauseEdit } from './store'
 import { usePlayStore } from '@/store/play'
+import { toggleBackdrop } from '@/world/commands'
 
 /** The code file of an object's first behavior that has one (View code). */
 function behaviorSource(behaviors: readonly { name: string; source?: string }[], names: readonly string[]): string | null {
@@ -33,6 +34,7 @@ export function ObjectMenuItems() {
   const primary = primaryId && doc ? findEntity(doc, primaryId) : undefined
   const parent = primary?.parent && doc ? findEntity(doc, primary.parent) : undefined
   const moved = selection.some((id) => movedTo(id) !== null)
+  const guessed = usePauseEdit((s) => (primaryId ? s.backdrops[primaryId] === true : false))
   const ask = (
     <DropdownMenuItem icon={Sparkles} onSelect={() => void askAboutSelection()} data-testid="pause-menu-ask">
       Ask AI about this
@@ -72,6 +74,9 @@ export function ObjectMenuItems() {
 
   if (!primary) return <DropdownMenuLabel>Nothing selected</DropdownMenuLabel>
   const source = behaviorSource(behaviors, Object.keys(primary.components.behaviors ?? {}))
+  // Marked in the scene file, or (unmarked) the game found it covers most of the view.
+  const flag = (primary.components as Record<string, unknown>).backdrop
+  const backdrop = flag === true || (flag !== false && guessed)
   return (
     <>
       <DropdownMenuLabel>{selection.length === 1 ? primary.name : `${selection.length} objects`}</DropdownMenuLabel>
@@ -100,6 +105,9 @@ export function ObjectMenuItems() {
           View code
         </DropdownMenuItem>
       ) : null}
+      <DropdownMenuCheckboxItem checked={backdrop} onCheckedChange={(on) => toggleBackdrop(selection, on === true)} data-testid="pause-menu-backdrop">
+        Backdrop (clicks go through)
+      </DropdownMenuCheckboxItem>
       <DropdownMenuSeparator />
       {ask}
     </>

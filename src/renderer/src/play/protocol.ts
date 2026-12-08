@@ -102,6 +102,7 @@ const PickHitSchema = z.object({
   normal: vec3.nullable(),
   pose: PoseSchema,
   madeBy: SpawnOriginSchema.optional(),
+  backdrop: z.boolean().optional(),
 })
 
 const UiRefSchema = z.object({
@@ -216,11 +217,12 @@ const MessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('edit-hovered'),
     at: PointSchema.nullable(),
-    hit: z.object({ id: capped(MAX_ID), name: capped(200), kind: capped(40), inScene: z.boolean() }).nullable(),
+    hit: z.object({ id: capped(MAX_ID), name: capped(200), kind: capped(40), inScene: z.boolean(), backdrop: z.boolean().optional() }).nullable(),
     ui: UiHitSchema.nullable(),
   }),
   z.object({ type: z.literal('edit-view'), camera: EditCameraSchema, size: z.object({ width: finite.min(0).max(100_000), height: finite.min(0).max(100_000) }), flat: z.boolean(), free: z.boolean() }),
   z.object({ type: z.literal('poses'), requestId: z.number().int().nonnegative().nullable(), poses: z.array(z.object({ id: capped(MAX_ID), pose: PoseSchema.nullable() })).max(EDIT_POSES_MAX) }),
+  z.object({ type: z.literal('game-paused'), paused: z.boolean() }),
   z.object({ type: z.literal('edit-applied'), entityId: capped(MAX_ID), later: z.array(capped(40)).max(64) }),
   z.object({ type: z.literal('edit-ui-rect'), ui: UiRefSchema, rect: UiRectSchema.nullable() }),
   // The Tuning panel: game code moved a slider; something keeps changing what a slider sets.

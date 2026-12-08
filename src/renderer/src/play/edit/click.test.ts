@@ -70,4 +70,24 @@ describe('what a click on the paused game selects', () => {
     expect(clickTarget({ ui: null, hits: [hit('crate'), hit('wall')] }, { doc, selection: [], spawned: null, behind: false, locked: (id) => id === 'crate' })).toMatchObject({ id: 'wall' })
     expect(clickTarget({ ui: null, hits: [] }, { doc, selection: [], spawned: null, behind: false })).toEqual({ kind: 'none' })
   })
+
+  it('a plain click goes through backdrops (the ground, the sky); Alt+click selects them', () => {
+    const ground = hit('ground', { backdrop: true })
+    // Over the crate standing on the ground: the crate.
+    expect(clickTarget({ ui: null, hits: [hit('crate'), ground] }, { doc, selection: [], spawned: null, behind: false })).toMatchObject({ kind: 'scene', id: 'crate' })
+    // Over the bare ground: nothing (the selection is let go), and which backdrop it went through.
+    expect(clickTarget({ ui: null, hits: [ground] }, { doc, selection: ['crate'], spawned: null, behind: false })).toEqual({ kind: 'none', backdrop: ground })
+    // Alt+click: the ground.
+    const withGround = { ...doc, entities: [...doc.entities, entity('ground')] }
+    expect(clickTarget({ ui: null, hits: [ground] }, { doc: withGround, selection: [], spawned: null, behind: true })).toMatchObject({ kind: 'scene', id: 'ground' })
+    // Selected already: it stays in reach (a 2D drag moves it).
+    expect(clickTarget({ ui: null, hits: [ground] }, { doc: withGround, selection: ['ground'], spawned: null, behind: false })).toMatchObject({ kind: 'scene', id: 'ground' })
+  })
+
+  it("the scene file's backdrop setting wins over the game's guess", () => {
+    const marked = { ...doc, entities: [...doc.entities, entity('sky', { components: { backdrop: true } as never }), entity('hall', { components: { backdrop: false } as never })] }
+    expect(clickTarget({ ui: null, hits: [hit('sky')] }, { doc: marked, selection: [], spawned: null, behind: false })).toMatchObject({ kind: 'none' })
+    // A big hall the camera stands in covers the view, but its file says it is no backdrop.
+    expect(clickTarget({ ui: null, hits: [hit('hall', { backdrop: true })] }, { doc: marked, selection: [], spawned: null, behind: false })).toMatchObject({ kind: 'scene', id: 'hall' })
+  })
 })

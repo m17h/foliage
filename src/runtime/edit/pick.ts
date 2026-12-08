@@ -7,7 +7,7 @@
  * (parallax), never on hidden or locked layers. Hidden, see-through,
  * destroyed and locked objects are passed over.
  */
-import { Raycaster, Vector2, Vector3, type Intersection, type Material, type Mesh, type Object3D } from 'three'
+import { Box3, Raycaster, Vector2, Vector3, type Intersection, type Material, type Mesh, type Object3D } from 'three'
 import type { PickHit, SpawnOrigin } from '@shared/play'
 import type { Vec3 } from '@shared/scene'
 import type { Flat2DRenderer } from '../render/layers2d/compositor'
@@ -15,7 +15,7 @@ import { layerPickTest, shiftToDrawn } from '../render/layers2d/shift'
 import type { AnyCamera } from '../edit-link'
 import type { EntityImpl, SceneWorld } from '../world'
 import { compareHits, hitEntityId, visibleHit } from './pick-math'
-import { poseOf } from './pose'
+import { boundsOf, poseOf } from './pose'
 
 /** An object found under the point. */
 export interface WorldHit {
@@ -24,6 +24,8 @@ export interface WorldHit {
   distance: number
   point: Vector3
   normal: Vector3 | null
+  /** A backdrop (`isBackdrop`), when asked for (`PickWorldOptions.backdrops`). */
+  backdrop?: boolean
 }
 
 export interface PickWorldOptions {
@@ -33,6 +35,8 @@ export interface PickWorldOptions {
   locked?: ReadonlySet<string>
   /** The 2D layers' compositor (parallax, hidden and locked layers), when the scene has layers. */
   flat2d?: Flat2DRenderer | null
+  /** Tell which hits are backdrops (`isBackdrop`). */
+  backdrops?: boolean
 }
 
 const raycaster = new Raycaster()
@@ -55,39 +59,80 @@ export function pickWorld(world: SceneWorld, camera: AnyCamera, ndcX: number, nd
 
   // 2D layers: hits where objects are drawn (their layer's parallax moves them).
   const unshift = shiftToDrawn(world.root, camera, flat2d)
-  let raw: Intersection[]
+  const out: WorldHit[] = []
   try {
-    raw = raycaster.intersectObjects(meshes, false)
+    const raw: Intersection[] = raycaster.intersectObjects(meshes, false)
+    raw.sort(compareHits)
+
+    const found: WorldHit[] = []
+    for (const hit of raw) {
+      if (!visibleHit(hit)) continue
+      const entity = entityOf(world, hit.object)
+      if (!entity) continue
+      const normal = hit.face ? _normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).clone() : null
+      found.push({ entity, distance: hit.distance, point: hit.point.clone(), normal })
+    }
+    // The ground of terrains, from their height data (their drawn tiles are shaped on the GPU).
+    const ray = raycaster.ray.clone()
+    for (const e of world.terrainEntities) {
+      if (!e.terrain || !e.active || !shown(e.object3D)) continue
+      const hit = e.terrain.raycast(ray.origin, ray.direction)
+      if (hit) found.push({ entity: e, distance: hit.distance, point: hit.point.clone(), normal: hit.normal.clone() })
+    }
+    found.sort((a, b) => a.distance - b.distance)
+
+    const seen = new Set<string>()
+    for (const hit of found) {
+      if (seen.has(hit.entity.id) || isLocked(hit.entity, options.locked)) continue
+      seen.add(hit.entity.id)
+      out.push(hit)
+      if (out.length >= max) break
+    }
+    // Where they are drawn (still shifted by their layer): how much of the view they cover.
+    if (options.backdrops) for (const hit of out) hit.backdrop = isBackdrop(hit.entity, camera)
   } finally {
     unshift()
   }
-  raw.sort(compareHits)
-
-  const found: WorldHit[] = []
-  for (const hit of raw) {
-    if (!visibleHit(hit)) continue
-    const entity = entityOf(world, hit.object)
-    if (!entity) continue
-    const normal = hit.face ? _normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).clone() : null
-    found.push({ entity, distance: hit.distance, point: hit.point.clone(), normal })
-  }
-  // The ground of terrains, from their height data (their drawn tiles are shaped on the GPU).
-  for (const e of world.terrainEntities) {
-    if (!e.terrain || !e.active || !shown(e.object3D)) continue
-    const hit = e.terrain.raycast(raycaster.ray.origin, raycaster.ray.direction)
-    if (hit) found.push({ entity: e, distance: hit.distance, point: hit.point.clone(), normal: hit.normal.clone() })
-  }
-  found.sort((a, b) => a.distance - b.distance)
-
-  const out: WorldHit[] = []
-  const seen = new Set<string>()
-  for (const hit of found) {
-    if (seen.has(hit.entity.id) || isLocked(hit.entity, options.locked)) continue
-    seen.add(hit.entity.id)
-    out.push(hit)
-    if (out.length >= max) break
-  }
   return out
+}
+
+/** How much of the view (0..1) an object must cover for a click to go through it, when it says nothing itself. */
+export const BACKDROP_COVER = 0.6
+const COVER_SAMPLES = 7
+const coverRay = new Raycaster()
+const _coverBox = new Box3()
+
+/**
+ * A backdrop: the sky, the ground, a background layer. A plain click in the paused game goes through
+ * it (Alt+click selects it), so one stray click never picks up the whole floor. An object is one when
+ * its `backdrop` component (or one of what it hangs from) says so; `backdrop: false` says it is not;
+ * else when its bounds cover most of the view.
+ */
+export function isBackdrop(entity: EntityImpl, camera: AnyCamera): boolean {
+  const own = entity.components.backdrop
+  if (own === false) return false
+  for (let e: EntityImpl | null = entity; e; e = e.parentEntity) if (e.components.backdrop === true) return true
+  return coverOf(entity, camera) >= BACKDROP_COVER
+}
+
+/** The share of the view (0..1) its world bounds cover, sampled on a grid of rays from the camera. */
+export function coverOf(entity: EntityImpl, camera: AnyCamera): number {
+  const bounds = boundsOf(entity.object3D)
+  if (!bounds) return 0
+  _coverBox.min.set(...bounds.min)
+  _coverBox.max.set(...bounds.max)
+  // Flat things (a ground plane, a sprite) still have a little depth to be hit.
+  _coverBox.expandByScalar(1e-3)
+  let hits = 0
+  for (let i = 0; i < COVER_SAMPLES; i++) {
+    for (let j = 0; j < COVER_SAMPLES; j++) {
+      const x = ((i + 0.5) / COVER_SAMPLES) * 2 - 1
+      const y = ((j + 0.5) / COVER_SAMPLES) * 2 - 1
+      coverRay.setFromCamera(_ndc.set(x, y), camera)
+      if (coverRay.ray.intersectsBox(_coverBox)) hits++
+    }
+  }
+  return hits / (COVER_SAMPLES * COVER_SAMPLES)
 }
 
 /** Visible meshes under the world's root, leaving out particles, weather and the drawn tiles of terrains. */
@@ -169,6 +214,7 @@ export function pickHitOf(hit: WorldHit, world: SceneWorld, sceneParent?: string
     pose: poseOf(entity, world, sceneParent),
   }
   if (entity.origin) out.madeBy = originOf(entity.origin)
+  if (hit.backdrop) out.backdrop = true
   return out
 }
 

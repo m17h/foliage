@@ -39,6 +39,14 @@ export function teach(id: string, text: string): boolean {
   return true
 }
 
+/** Shows `text` now (in place of a lesson showing), every time: an answer to what was just done. */
+export function say(text: string, ms = SHOW_MS): void {
+  showing = 'say'
+  hintStore.getState().show(text)
+  clearTimeout(timer)
+  timer = setTimeout(stopTeaching, ms)
+}
+
 /** The lesson line goes (Continue, Stop). */
 export function stopTeaching(): void {
   clearTimeout(timer)

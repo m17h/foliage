@@ -126,6 +126,13 @@ export class BehaviorInstance implements Owner {
   hooks: BehaviorHooks & Record<string, unknown> = {}
   failed = false
   disposed = false
+  /**
+   * Its own code read where its object is (position, rotation, scale) while it started (`setup` or
+   * `start`): it may keep that as its start. Moved by hand, such a behavior without `edited` starts again.
+   */
+  readStart = false
+  /** Objects it made while it started (made again when it starts again). */
+  readonly startSpawns: EntityImpl[] = []
   private disposers: (() => void)[] = []
 
   constructor(
@@ -314,23 +321,29 @@ export class EntityImpl implements Entity, PhysicsEntity {
   }
 
   get position(): Vector3 {
+    this.world.noteRead(this)
     return this.object3D.position
   }
   get rotation(): Euler {
+    this.world.noteRead(this)
     return this.object3D.rotation
   }
   get quaternion(): Quaternion {
+    this.world.noteRead(this)
     return this.object3D.quaternion
   }
   get scale(): Vector3 {
+    this.world.noteRead(this)
     return this.object3D.scale
   }
 
   getWorldPosition(target = new Vector3()): Vector3 {
+    this.world.noteRead(this)
     return this.object3D.getWorldPosition(target)
   }
 
   getWorldQuaternion(target = new Quaternion()): Quaternion {
+    this.world.noteRead(this)
     return this.object3D.getWorldQuaternion(target)
   }
 
@@ -475,6 +488,8 @@ export class SceneWorld {
   private readonly pausedUpdaters: BehaviorInstance[] = []
   private readonly collisionListeners = new Set<BehaviorInstance>()
   private dirty = false
+  /** The behavior whose `setup` or `start` runs now (reads of its own object's place are noted). */
+  private starting: BehaviorInstance | null = null
   private entityList: EntityImpl[] | null = null
   private spawnCounter = 0
   private readonly missingBehaviors = new Set<string>()
@@ -512,6 +527,12 @@ export class SceneWorld {
 
   markDirty(): void {
     this.dirty = true
+  }
+
+  /** An object's place was read: by the behavior of its own that is starting, it may be kept as its start. */
+  noteRead(entity: EntityImpl): void {
+    const starting = this.starting
+    if (starting !== null && starting.entity === entity) starting.readStart = true
   }
 
   // --- building ---------------------------------------------------------------------------
@@ -609,7 +630,7 @@ export class SceneWorld {
 
     const instances: BehaviorInstance[] = []
     for (const entity of created) this.attachBehaviors(entity, instances)
-    for (const instance of instances) this.callHook(instance, 'start')
+    for (const instance of instances) this.startInstance(instance)
     return created
   }
 
@@ -767,45 +788,88 @@ export class SceneWorld {
       })
       const instance = new BehaviorInstance(registered, entity, params, this.services.report)
       entity.instances.push(instance)
-      const previous = swapOwner(instance)
-      let result: unknown
-      try {
-        result = registered.definition.setup({ entity, params: params.values as never, game: this.services.game })
-      } catch (error) {
-        instance.fail(error, 'setup')
-        continue
-      } finally {
-        swapOwner(previous)
-      }
-      if (result !== undefined && (typeof result !== 'object' || result === null)) {
-        instance.fail(new TypeError(`setup() must return an object of hooks (or nothing), but returned ${result === null ? 'null' : typeof result}.`), 'setup')
-        continue
-      }
-      if (result) {
-        instance.hooks = result as BehaviorInstance['hooks']
-        for (const { key, hook } of suspiciousHookNames(result)) {
-          this.services.warn(`Behavior "${name}" returned "${key}", which the engine never calls. Did you mean "${hook}"?`, {
-            behavior: name,
-            hook: key,
-            entityId: entity.id,
-            entityName: entity.name,
-          })
-        }
-        for (const hook of HOOK_NAMES) {
-          const fn = instance.hooks[hook]
-          if (fn !== undefined && typeof fn !== 'function') {
-            this.services.warn(`Behavior "${name}": "${hook}" must be a function.`, { behavior: name, hook, entityId: entity.id, entityName: entity.name })
-          }
-        }
-      }
-      const hooks = instance.hooks
-      if (typeof hooks.update === 'function') this.updaters.push(instance)
-      if (typeof hooks.fixedUpdate === 'function') this.fixedUpdaters.push(instance)
-      if (typeof hooks.lateUpdate === 'function') this.lateUpdaters.push(instance)
-      if (typeof hooks.pausedUpdate === 'function') this.pausedUpdaters.push(instance)
-      if (hooks.onCollisionEnter || hooks.onCollisionExit || hooks.onTriggerEnter || hooks.onTriggerExit) this.collisionListeners.add(instance)
-      out.push(instance)
+      if (this.setUp(instance)) out.push(instance)
     }
+  }
+
+  /** Runs a behavior's `setup` and lists its hooks. Returns false when it failed. */
+  private setUp(instance: BehaviorInstance): boolean {
+    const { entity, name } = instance
+    const previous = swapOwner(instance)
+    const starting = this.starting
+    this.starting = instance
+    let result: unknown
+    try {
+      result = instance.behavior.definition.setup({ entity, params: instance.params.values as never, game: this.services.game })
+    } catch (error) {
+      instance.fail(error, 'setup')
+      return false
+    } finally {
+      this.starting = starting
+      swapOwner(previous)
+    }
+    if (result !== undefined && (typeof result !== 'object' || result === null)) {
+      instance.fail(new TypeError(`setup() must return an object of hooks (or nothing), but returned ${result === null ? 'null' : typeof result}.`), 'setup')
+      return false
+    }
+    if (result) {
+      instance.hooks = result as BehaviorInstance['hooks']
+      for (const { key, hook } of suspiciousHookNames(result)) {
+        this.services.warn(`Behavior "${name}" returned "${key}", which the engine never calls. Did you mean "${hook}"?`, {
+          behavior: name,
+          hook: key,
+          entityId: entity.id,
+          entityName: entity.name,
+        })
+      }
+      for (const hook of HOOK_NAMES) {
+        const fn = instance.hooks[hook]
+        if (fn !== undefined && typeof fn !== 'function') {
+          this.services.warn(`Behavior "${name}": "${hook}" must be a function.`, { behavior: name, hook, entityId: entity.id, entityName: entity.name })
+        }
+      }
+    }
+    const hooks = instance.hooks
+    if (typeof hooks.update === 'function') this.updaters.push(instance)
+    if (typeof hooks.fixedUpdate === 'function') this.fixedUpdaters.push(instance)
+    if (typeof hooks.lateUpdate === 'function') this.lateUpdaters.push(instance)
+    if (typeof hooks.pausedUpdate === 'function') this.pausedUpdaters.push(instance)
+    if (hooks.onCollisionEnter || hooks.onCollisionExit || hooks.onTriggerEnter || hooks.onTriggerExit) this.collisionListeners.add(instance)
+    return true
+  }
+
+  /** Calls `start` (reads of its object's place are noted, as in `setup`). */
+  private startInstance(instance: BehaviorInstance): void {
+    const starting = this.starting
+    this.starting = instance
+    try {
+      this.callHook(instance, 'start')
+    } finally {
+      this.starting = starting
+    }
+  }
+
+  /**
+   * Starts a behavior again on its object, with the same settings (its object was moved by hand and it
+   * may have kept where it started without an `edited` hook to hear it): `destroy`, what it subscribed to
+   * and what it made while starting go; then `setup` and `start` run again where the object is now.
+   * Returns false when it could not start again (it stays stopped until the game starts again).
+   */
+  private restartInstance(old: BehaviorInstance): boolean {
+    const entity = old.entity
+    const index = entity.instances.indexOf(old)
+    if (index < 0 || !old.live || entity.destroyed) return false
+    this.callHook(old, 'destroy')
+    old.dispose()
+    for (const made of old.startSpawns) if (!made.destroyed) this.destroyEntity(made)
+    this.dirty = true
+    const instance = new BehaviorInstance(old.behavior, entity, old.params, this.services.report)
+    entity.instances[index] = instance
+    this.compact()
+    if (!this.setUp(instance)) return false
+    this.startInstance(instance)
+    if (this.dirty) this.compact()
+    return instance.live
   }
 
   // --- hooks ------------------------------------------------------------------------------
@@ -1101,6 +1165,9 @@ export class SceneWorld {
     const aliases = new Map<string, string>()
     this.flatten(spec, null, flat, aliases)
     const created = this.createAll(flat, parent, options, aliases, origin)
+    // Made by a behavior while it starts: made again (not twice) when it starts again.
+    const maker = currentOwner()
+    if (maker instanceof BehaviorInstance && maker === this.starting && created[0]) maker.startSpawns.push(created[0])
     return created[0]!
   }
 
@@ -1237,8 +1304,8 @@ export class SceneWorld {
    * stand there, joints are made again where both sides are now) and its behaviors hear `edited`.
    * `final`: the drag ended (resting bodies around wake up).
    */
-  setTransform(entity: EntityImpl, pose: { position?: Vector3; quaternion?: Quaternion; scale?: Vector3 }, final = true): void {
-    if (entity.destroyed) return
+  setTransform(entity: EntityImpl, pose: { position?: Vector3; quaternion?: Quaternion; scale?: Vector3 }, final = true): { later: string[] } {
+    if (entity.destroyed) return { later: [] }
     const object = entity.object3D
     const before = { position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() }
     if (pose.position) object.position.copy(pose.position)
@@ -1247,6 +1314,15 @@ export class SceneWorld {
     this.followMoved(entity)
     if (final) this.services.physics.wakeAll()
     this.notifyEdited(entity, { transform: before })
+    // Behaviors that kept where it started without hearing `edited` start again from here (the drag's end).
+    let failed = false
+    if (final && (pose.position || pose.quaternion || pose.scale)) {
+      for (const instance of [...entity.instances]) {
+        if (!instance.live || !instance.readStart || typeof instance.hooks.edited === 'function') continue
+        if (!this.restartInstance(instance)) failed = true
+      }
+    }
+    return { later: failed ? [BEHAVIORS_KEY] : [] }
   }
 
   /** Physics, joints and surfaces follow an object (and what hangs from it) moved by hand. */
@@ -1274,7 +1350,8 @@ export class SceneWorld {
         }
         physics.applyEntityPose(body)
         if (body.kind === 'dynamic') body.stop()
-        if (body.character) physics.syncCharacterStart(body, true)
+        // Characters show exactly where they were put; their next move frees them from what they touch.
+        if (body.character) physics.placeCharacter(body)
       }
       this.services.surfaces?.moved(e.id)
     }
@@ -1555,7 +1632,7 @@ export class SceneWorld {
       ;(entity.components as Record<string, unknown>)[BEHAVIORS_KEY] = behaviors
       const added: BehaviorInstance[] = []
       this.attachBehaviors(entity, added, live)
-      for (const instance of added) this.callHook(instance, 'start')
+      for (const instance of added) this.startInstance(instance)
       for (const instance of added) running.add(instance.name)
     }
     for (const name of Object.keys(next)) if (!running.has(name)) later = true

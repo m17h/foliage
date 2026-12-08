@@ -1,15 +1,18 @@
 /**
  * Changing the paused game (BUILD-PLAN 4g): what the person sees and touches
- * over the game while it is paused. The overlay engine (overlay-engine.ts)
- * owns the canvas, the handles and Look around; this adds the parts made of
- * HTML: the edit bar (top center), the hover pill, the arrow to a selection
- * that is off screen, the drop hint, the object menu, the "Saved" pill and
- * the first-pause card. Everything floats in the viewport's zones
- * (viewport/overlay-zones.ts) like the editor's own bars, so the Tuning panel
- * and these never overlap.
+ * while it is paused. The overlay engine (overlay-engine.ts) owns the canvas,
+ * the handles and Look around; this adds the parts made of HTML.
+ *
+ * Editor chrome never covers the game's picture (its HUD and prompts sit at
+ * its edges): the edit bar (`PausedToolbar`) and the notes (`PlayToolbarNotes`:
+ * "Saved" with Undo, hints, the first-pause tip, F6 when the game pauses
+ * itself, Restart) live in the viewport toolbar's row above the game. Over the
+ * game there is only what belongs to the pointer: the hover pill, the drop
+ * hint, the object menu, the UI handles, and the arrow at the edge pointing to
+ * a selection that is out of view.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowRight, Camera, Check, ChevronDown, Eye, MousePointerClick, PanelRight, Pause, Play, Sparkles, TriangleAlert, Undo2 } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowRight, Camera, Check, ChevronDown, Eye, MousePointerClick, PanelRight, Sparkles, TriangleAlert, Undo2 } from 'lucide-react'
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, ICON_STROKE, Kbd, Tooltip, floatingSurface } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { findEntity } from '@shared/scene-ops'
@@ -17,16 +20,15 @@ import { runCommand, shortcutOf } from '@/shell/commands'
 import { isWorldFocused, layoutStore, toggleWorldFocus, useLayoutStore } from '@/shell/layout-store'
 import { editorStore, useEditorStore } from '@/store/editor'
 import { projectStore } from '@/store/project'
+import { usePlayStore } from '@/store/play'
 import { useSceneStore } from '@/store/scene'
 import { worldUndoTarget } from '@/terrain/store'
-import { EDGE } from '@/viewport/overlay-zones'
-import { useOccupyBar, useOccupyBottom, useZones } from '@/viewport/use-zones'
 import { hintStore } from '@/world/hint'
 import { askAboutSelection } from './actions'
 import { getPauseEditHandle } from './handle'
 import { ObjectMenuItems } from './ObjectMenu'
 import { PausedEditOverlay } from './overlay-engine'
-import { sceneName, usePauseEdit } from './store'
+import { pauseEditStore, sceneName, usePauseEdit } from './store'
 import { UiHandles } from './ui-handles'
 import { noteStep } from './session'
 import { endUiGesture, uiDocsStore, uiGesturePath } from '@/ui-docs/store'
@@ -78,15 +80,11 @@ export function PausedEdit() {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <EditBar />
-      <BottomStack />
-      <LookBadge />
-      <FirstPauseCard />
     </>
   )
 }
 
-// --- the edit bar -----------------------------------------------------------------------------------
+// --- the edit bar: in the viewport toolbar, above the game ------------------------------------------
 
 /** The name of what is selected in the paused game, or null. */
 function useSelectedName(): string | null {
@@ -101,13 +99,12 @@ function useSelectedName(): string | null {
   return (doc && findEntity(doc, selection[0]!)?.name) || selection[0]!
 }
 
-function Divider() {
-  return <span aria-hidden className="h-4 w-px shrink-0 bg-line" />
-}
-
-function EditBar() {
-  const zones = useZones()
-  useOccupyBar('pause-edit', true)
+/**
+ * The paused game's state and what is selected, in the viewport toolbar's row (never over the game's
+ * picture, whose own HUD sits at its edges): "Paused · Crate ▾ · Ask AI about this · Look around".
+ * Continue is the toolbar's own transport button (it says "Continue" while paused).
+ */
+export function PausedToolbar() {
   const name = useSelectedName()
   const lookAround = usePauseEdit((s) => s.lookAround)
   const unresponsive = usePauseEdit((s) => s.unresponsive)
@@ -116,26 +113,9 @@ function EditBar() {
   const inspectorShown = useEditorStore((s) => s.panels.inspector)
   const focused = useLayoutStore((s) => s.focusRestore !== null)
   const otherScene = gameScene && openScene !== gameScene ? gameScene : null
-  const { bar } = zones
-  const compact = bar.compact
-  // Never over the piece of the game's UI being changed: the bar goes to the bottom while it is under it.
-  const uiBox = usePauseEdit((s) => (s.ui ? (s.uiDrag?.rect ?? s.uiRect) : null))
-  const toolbarRef = useRef<HTMLDivElement>(null)
-  const [dodge, setDodge] = useState(false)
-  useLayoutEffect(() => {
-    const el = toolbarRef.current
-    const canvas = el?.closest('[data-play-layer]')?.querySelector('[data-pause-edit=canvas]')
-    if (!el || !canvas || !uiBox || bar.side !== 'top') return setDodge(false)
-    const b = el.getBoundingClientRect()
-    const c = canvas.getBoundingClientRect()
-    const left = c.left + uiBox.x
-    const overlaps = uiBox.y < EDGE + b.height + 10 && left < b.right + 8 && left + uiBox.width > b.left - 8
-    setDodge(overlaps)
-  }, [uiBox, bar.side, compact])
-  // Moved down, it takes its place in the bottom stack (the Saved note and hints go over it).
-  useOccupyBottom('pause-bar-down', dodge ? Math.round(toolbarRef.current?.getBoundingClientRect().width ?? 520) : null)
-  const place = bar.side === 'top' && !dodge ? { top: EDGE } : { bottom: (dodge ? zones.stack['pause-bar-down'] : zones.stack.bar) ?? EDGE }
   const showSettings = name !== null && (!inspectorShown || focused)
+  // The first-pause tip says the rest beside the transport (room is short in the row).
+  const tip = usePauseEdit((s) => s.firstTip)
 
   let middle: ReactNode
   if (unresponsive) {
@@ -147,11 +127,11 @@ function EditBar() {
     )
   } else if (otherScene) {
     middle = (
-      <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted">
+      <span className="flex min-w-0 items-center gap-1 text-xs text-fg-muted">
         <span className="truncate">
           The game is in <span className="font-medium text-fg">{sceneName(otherScene)}</span>
         </span>
-        <Button size="sm" variant="ghost" onClick={() => void projectStore.getState().openScene(otherScene)} data-testid="pause-open-scene">
+        <Button size="sm" variant="ghost" onClick={() => void projectStore.getState().openScene(otherScene)} data-testid="pause-open-scene" className="shrink-0">
           Open it here
         </Button>
       </span>
@@ -164,7 +144,7 @@ function EditBar() {
             <button
               type="button"
               data-testid="pause-selected"
-              className="inline-flex h-6 max-w-44 min-w-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-fg transition-colors duration-100 ease-out hover:bg-hover data-[state=open]:bg-active"
+              className="inline-flex h-6 max-w-40 min-w-0 shrink items-center gap-1 rounded-md px-1.5 text-xs font-medium text-fg transition-colors duration-100 ease-out hover:bg-hover data-[state=open]:bg-active"
             >
               <span className="truncate">{name}</span>
               <ChevronDown size={12} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0 text-fg-subtle" />
@@ -177,60 +157,56 @@ function EditBar() {
       </DropdownMenu>
     )
   } else {
-    middle = <span className="truncate text-xs text-fg-muted">{compact ? 'Click anything' : 'Click anything to change it'}</span>
+    middle = (
+      <span className="flex min-w-0 items-center gap-1.5 truncate text-xs text-fg-muted">
+        <MousePointerClick size={13} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0 text-warning" />
+        <span className="truncate">
+          Click anything<span className={cn(tip ? 'hidden' : 'hidden @min-[1000px]:inline')}> to change it</span>
+        </span>
+      </span>
+    )
   }
 
   return (
-    <div className="pointer-events-none absolute z-30 flex justify-center" style={{ left: bar.left, right: bar.right, ...place }}>
-      <div
-        ref={toolbarRef}
-        role="toolbar"
-        aria-label="Paused game"
-        data-testid="pause-bar"
-        data-editor-overlay=""
-        className={cn(floatingSurface, 'pointer-events-auto flex h-9 max-w-full min-w-0 items-center gap-2 pr-1 pl-2.5 backdrop-blur-sm')}
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-warning">
-          <Pause size={12} strokeWidth={ICON_STROKE} fill="currentColor" aria-hidden />
-          {lookAround ? 'Your view' : 'Paused'}
-        </span>
-        <Divider />
-        {middle}
-        {name && !unresponsive && !otherScene ? (
+    <div role="group" aria-label="Paused game" data-testid="pause-bar" className="flex min-w-0 items-center gap-1.5 pl-1">
+      <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-warning" data-testid="pause-state">
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-warning" />
+        <span className={cn(!lookAround && 'hidden @min-[900px]:inline')}>{lookAround ? 'Your view' : 'Paused'}</span>
+      </span>
+      <Divider />
+      {middle}
+      {name && !unresponsive && !otherScene ? (
+        <Tooltip content="Ask AI about this: the chat gets exactly what you picked">
           <Button size="sm" variant="accent" icon={Sparkles} onClick={() => void askAboutSelection()} data-testid="pause-ask" className="shrink-0">
-            {compact ? 'Ask AI' : 'Ask AI about this'}
-          </Button>
-        ) : null}
-        {showSettings ? (
-          <Tooltip content="Show the inspector with its settings">
-            <Button size="sm" variant="ghost" icon={PanelRight} onClick={showInspector} data-testid="pause-show-settings" className="shrink-0">
-              {compact ? null : 'Show settings'}
-            </Button>
-          </Tooltip>
-        ) : null}
-        <Divider />
-        <Tooltip content={lookAround ? 'Back to what the game camera shows' : 'Move your own camera around the paused game (right-drag, wheel)'} shortcut="C">
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={lookAround ? Camera : Eye}
-            onClick={() => getPauseEditHandle()?.setLookAround(!lookAround)}
-            data-testid="pause-look"
-            aria-pressed={lookAround}
-            className="shrink-0"
-          >
-            {compact ? null : lookAround ? 'Game view' : 'Look around'}
+            <span className="hidden @min-[900px]:inline">Ask AI</span>
           </Button>
         </Tooltip>
-        <Tooltip content="Continue playing" shortcut={shortcutOf('play.pause') ?? 'F6'}>
-          <Button size="sm" variant="secondary" icon={Play} onClick={() => runCommand('play.pause')} data-testid="pause-continue" className="shrink-0">
-            Continue
-          </Button>
+      ) : null}
+      {showSettings ? (
+        <Tooltip content="Show the inspector with its settings">
+          <Button size="sm" variant="ghost" icon={PanelRight} onClick={showInspector} data-testid="pause-show-settings" className="shrink-0" aria-label="Show settings" />
         </Tooltip>
-      </div>
+      ) : null}
+      <Tooltip content={lookAround ? 'Back to what the game camera shows' : 'Look around with your own camera (right-drag, wheel)'} shortcut="C">
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={lookAround ? Camera : Eye}
+          onClick={() => getPauseEditHandle()?.setLookAround(!lookAround)}
+          data-testid="pause-look"
+          aria-pressed={lookAround}
+          aria-label={lookAround ? 'Game view' : 'Look around'}
+          className={cn('shrink-0', lookAround && 'bg-active text-fg')}
+        >
+          <span className="hidden @min-[1180px]:inline">{lookAround ? 'Game view' : 'Look around'}</span>
+        </Button>
+      </Tooltip>
     </div>
   )
+}
+
+function Divider() {
+  return <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-line" />
 }
 
 function showInspector(): void {
@@ -251,7 +227,8 @@ function HoverPill() {
   const typing = usePauseEdit((s) => s.uiTyping)
   const [shown, setShown] = useState<typeof hover>(null)
   useEffect(() => {
-    if (!hover || (!hover.hit && !hover.ui)) {
+    // Backdrops (the sky, the ground) are clicked through: nothing to name.
+    if (!hover || ((!hover.hit || hover.hit.backdrop) && !hover.ui)) {
       setShown(null)
       return
     }
@@ -315,175 +292,214 @@ function DropHint() {
   )
 }
 
-/** Look around is on: a badge top right says whose camera draws the picture. */
-function LookBadge() {
-  const on = usePauseEdit((s) => s.lookAround)
-  const zones = useZones()
-  if (!on) return null
-  // Top right, under the edit bar's row when the bar is on top.
-  const top = zones.bar.side === 'top' ? EDGE + 36 + 8 : EDGE
+// --- notes in the toolbar: Saved, hints, the first pause, F6, Restart ---------------------------------
+
+/** How long a "Saved" note stays (its timer waits while the pointer is on it). */
+const SAVED_MS = 8000
+
+const SEEN_KEY = 'foliage.pauseEdit.seen'
+/** The first-pause tip shows on the first pauses (until "Got it", at most this many). */
+const SEEN_LIMIT = 3
+const PROMPT_KEY = 'foliage.pauseEdit.gamePausePrompt'
+/** "Want to change something? Press F6" when the game pauses itself: the first few times. */
+const PROMPT_LIMIT = 3
+
+function readCount(key: string, fallback: number): number {
+  try {
+    return Number(localStorage.getItem(key) ?? '0') || 0
+  } catch {
+    return fallback
+  }
+}
+
+function writeCount(key: string, n: number): void {
+  try {
+    localStorage.setItem(key, String(n))
+  } catch {
+    // Storage unavailable: shown again next time.
+  }
+}
+
+/**
+ * The toolbar's notes about the game, right of the transport (never over the game's picture): while
+ * paused the "Saved" note with Undo, the in-the-moment hint, the first-pause tip; while playing the
+ * offer to press F6 when the game opens its own pause menu; "Game code changed · Restart" in both.
+ * One at a time, the most useful first.
+ */
+export function PlayToolbarNotes() {
+  const status = usePlayStore((s) => s.status)
+  const editing = usePauseEdit((s) => s.editing)
+  const saved = usePauseEdit((s) => s.saved)
+  const pending = usePauseEdit((s) => s.pendingRestart)
+  const gamePaused = usePauseEdit((s) => s.gamePaused)
+  const hint = hintStore((s) => s.text)
+  const paused = status === 'paused' && editing
+  const savedShown = useSavedNote(paused ? saved : null)
+  const tip = useFirstPauseTip(paused)
+  const prompt = useGamePausePrompt(status === 'playing' && gamePaused)
+
+  let note: ReactNode = null
+  if (savedShown) note = <SavedNote note={savedShown.note} onHover={savedShown.hold} />
+  else if (paused && hint) note = <NoteText testId="pause-hint-line">{hint}</NoteText>
+  else if (paused && tip.shown) {
+    note = (
+      <Note testId="pause-first" tone="warning">
+        <span className="truncate">Your changes are kept</span>
+        <Button size="sm" variant="ghost" onClick={tip.dismiss} data-testid="pause-first-ok" className="shrink-0">
+          Got it
+        </Button>
+      </Note>
+    )
+  } else if (prompt) {
+    note = (
+      <Note testId="pause-prompt" tone="warning">
+        <span className="truncate">Want to change something?</span>
+        <span className="flex shrink-0 items-center gap-1 text-fg-muted">
+          Press <Kbd keys={shortcutOf('play.pause') ?? 'F6'} />
+        </span>
+      </Note>
+    )
+  }
+  if (!note && !pending) return null
   return (
-    <div className="pointer-events-none absolute right-2 z-30 flex h-7 items-center gap-1.5 rounded-full border border-line-strong bg-overlay/90 px-2.5 text-xs text-fg-muted shadow-popover backdrop-blur-sm" style={{ top }} data-testid="pause-look-badge">
-      <Camera size={13} strokeWidth={ICON_STROKE} aria-hidden className="text-accent-hover" />
-      Your camera
-      <span className="text-fg-faint">·</span>
-      <Kbd keys="C" />
-      game view
+    <div className="flex min-w-0 items-center gap-1.5 overflow-hidden" aria-live="polite">
+      {note}
+      {pending ? <RestartNote /> : null}
     </div>
   )
 }
 
-// --- bottom center: Saved, hints ------------------------------------------------------------------------
-
-const SAVED_MS = 2500
-
-function BottomStack() {
-  const zones = useZones()
-  const saved = usePauseEdit((s) => s.saved)
-  const hint = hintStore((s) => s.text)
-  const [savedShown, setSavedShown] = useState(false)
-  useEffect(() => {
-    if (!saved) return
-    setSavedShown(true)
-    const timer = setTimeout(() => setSavedShown(false), Math.max(0, SAVED_MS - (Date.now() - saved.at)))
-    return () => clearTimeout(timer)
-  }, [saved])
-  const showSaved = savedShown && saved !== null
-  useOccupyBottom('pause-saved', showSaved ? 320 : null)
-  useOccupyBottom('pause-hint', hint ? 360 : null)
+function Note({ children, testId, tone }: { children: ReactNode; testId: string; tone?: 'warning' | 'success' }) {
   return (
-    <>
-      {showSaved && saved ? (
-        <div className="pointer-events-none absolute z-30 flex justify-center" style={{ left: zones.bottom.left, right: zones.bottom.right, bottom: zones.stack['pause-saved'] ?? EDGE }}>
-          <div
-            role="status"
-            className={cn(floatingSurface, 'pointer-events-auto flex h-8 max-w-full min-w-0 items-center gap-2 pr-1 pl-2.5 text-xs text-fg backdrop-blur-sm')}
-            data-testid="pause-saved"
-            onPointerDown={(event) => event.stopPropagation()}
-          >
-            <Check size={13} strokeWidth={2} aria-hidden className="shrink-0 text-success" />
-            <span className="truncate">{saved.text}</span>
-            {saved.undo ? (
-              <Button size="sm" variant="ghost" icon={Undo2} onClick={() => worldUndoTarget().undo()} className="shrink-0">
-                Undo
-              </Button>
-            ) : (
-              <span className="w-1" />
-            )}
-          </div>
-        </div>
-      ) : null}
-      {hint ? (
-        <div className="pointer-events-none absolute z-30 flex justify-center" style={{ left: zones.bottom.left, right: zones.bottom.right, bottom: (zones.stack['pause-hint'] ?? EDGE) + 6 }}>
-          <div className="max-w-full truncate rounded-full border border-line-strong bg-overlay/90 px-3 py-1 text-xs whitespace-nowrap text-fg-muted shadow-popover backdrop-blur-sm" data-testid="pause-hint-line">
-            {hint}
-          </div>
-        </div>
-      ) : null}
-    </>
+    <div
+      role="status"
+      data-testid={testId}
+      className={cn(
+        'flex h-6 min-w-0 items-center gap-1.5 rounded-md border pr-0.5 pl-2 text-xs whitespace-nowrap text-fg',
+        tone === 'warning' ? 'border-[color-mix(in_srgb,var(--color-warning)_45%,transparent)] bg-warning-soft' : tone === 'success' ? 'border-[color-mix(in_srgb,var(--color-success)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-success)_12%,var(--color-panel))]' : 'border-line bg-raised',
+      )}
+    >
+      {children}
+    </div>
   )
 }
 
-// --- the first pause ------------------------------------------------------------------------------------
-
-const SEEN_KEY = 'foliage.pauseEdit.seen'
-/** The card shows on the first pauses (until "Got it", at most this many). */
-const SEEN_LIMIT = 3
-
-function readSeen(): number {
-  try {
-    return Number(localStorage.getItem(SEEN_KEY) ?? '0') || 0
-  } catch {
-    return SEEN_LIMIT
-  }
+function NoteText({ children, testId }: { children: ReactNode; testId: string }) {
+  return (
+    <span className="min-w-0 truncate px-1 text-xs text-fg-muted" data-testid={testId}>
+      {children}
+    </span>
+  )
 }
 
-function writeSeen(n: number): void {
-  try {
-    localStorage.setItem(SEEN_KEY, String(n))
-  } catch {
-    // Storage unavailable: the card shows again next time.
-  }
+function SavedNote({ note, onHover }: { note: SavedNoteState; onHover: (on: boolean) => void }) {
+  return (
+    <div onPointerEnter={() => onHover(true)} onPointerLeave={() => onHover(false)} className="min-w-0">
+      <Note testId="pause-saved" tone="success">
+        <Check size={13} strokeWidth={2} aria-hidden className="shrink-0 text-success" />
+        <span className="truncate" title={note.text}>
+          {note.text}
+        </span>
+        {note.undo ? (
+          <Button size="sm" variant="ghost" icon={Undo2} onClick={() => worldUndoTarget().undo()} className="shrink-0" data-testid="pause-saved-undo">
+            Undo
+          </Button>
+        ) : (
+          <span className="w-1" />
+        )}
+      </Note>
+    </div>
+  )
 }
 
-/** "Click anything to change it. Your changes are kept." on the first pauses, until "Got it" or the first click. */
-function FirstPauseCard() {
-  const [shown, setShown] = useState(() => readSeen() < SEEN_LIMIT)
+type SavedNoteState = NonNullable<ReturnType<typeof usePauseEdit.getState>['saved']>
+
+/** The "Saved" note shows for 8 s (a newer one replaces it); the time stops while the pointer is on it. */
+function useSavedNote(saved: SavedNoteState | null): { note: SavedNoteState; hold: (on: boolean) => void } | null {
+  const [shown, setShown] = useState<SavedNoteState | null>(null)
+  const [held, setHeld] = useState(false)
+  const left = useRef(SAVED_MS)
+  useEffect(() => {
+    if (!saved) {
+      setShown(null)
+      return
+    }
+    setShown(saved)
+    left.current = Math.max(0, SAVED_MS - (Date.now() - saved.at))
+  }, [saved])
+  useEffect(() => {
+    if (!shown || held) return
+    const started = Date.now()
+    const timer = setTimeout(() => setShown(null), left.current)
+    return () => {
+      clearTimeout(timer)
+      left.current = Math.max(0, left.current - (Date.now() - started))
+    }
+  }, [shown, held])
+  if (!shown) return null
+  return { note: shown, hold: setHeld }
+}
+
+/** The first-pause tip: on the first pauses (counted once each), until "Got it" or the first thing picked. */
+function useFirstPauseTip(paused: boolean): { shown: boolean; dismiss: () => void } {
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    pauseEditStore.setState({ firstTip: shown })
+    return () => pauseEditStore.setState({ firstTip: false })
+  }, [shown])
   const selection = useSceneStore((s) => s.selection.length)
   const picked = usePauseEdit((s) => s.spawned !== null || s.ui !== null)
   useEffect(() => {
-    if (shown) writeSeen(readSeen() + 1)
-    // Counted once per pause.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    if (!paused) {
+      setShown(false)
+      return
+    }
+    const seen = readCount(SEEN_KEY, SEEN_LIMIT)
+    if (seen < SEEN_LIMIT) {
+      writeCount(SEEN_KEY, seen + 1)
+      setShown(true)
+    }
+  }, [paused])
   // The first thing clicked is the lesson learned.
   useEffect(() => {
     if (shown && (selection > 0 || picked)) setShown(false)
   }, [shown, selection, picked])
-  if (!shown) return null
-  return (
-    <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
-      <div
-        role="dialog"
-        aria-label="Change things while you play"
-        data-testid="pause-first"
-        className={cn(floatingSurface, 'pointer-events-auto flex w-[300px] flex-col gap-3 p-4 backdrop-blur-sm')}
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <div className="flex items-start gap-3">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-[color-mix(in_srgb,var(--color-warning)_16%,transparent)] text-warning">
-            <MousePointerClick size={16} strokeWidth={ICON_STROKE} aria-hidden />
-          </span>
-          <div className="flex flex-col gap-1">
-            <p className="text-sm font-semibold text-fg">Click anything to change it</p>
-            <p className="text-xs leading-4 text-fg-muted">
-              Move, turn or resize it, change its look, or ask the AI about it. Your changes are kept, and the game goes on from here.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-xs text-fg-subtle">
-            <Kbd keys={shortcutOf('play.pause') ?? 'F6'} /> continues
-          </span>
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() => {
-              writeSeen(SEEN_LIMIT)
-              setShown(false)
-            }}
-            data-testid="pause-first-ok"
-          >
-            Got it
-          </Button>
-        </div>
-      </div>
-    </div>
-  )
+  return {
+    shown,
+    dismiss: () => {
+      writeCount(SEEN_KEY, SEEN_LIMIT)
+      setShown(false)
+    },
+  }
 }
 
-/** The game's code changed while paused: it keeps the code it started with until a restart. Shown in Play and while paused. */
-export function RestartPill() {
-  const pending = usePauseEdit((s) => s.pendingRestart)
-  const zones = useZones()
-  useOccupyBottom('pause-restart', pending ? 300 : null)
-  if (!pending) return null
+/** While the game's own pause menu is up (the first few times): "Want to change something? Press F6". */
+function useGamePausePrompt(on: boolean): boolean {
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    if (!on) {
+      setShown(false)
+      return
+    }
+    const seen = readCount(PROMPT_KEY, PROMPT_LIMIT)
+    if (seen >= PROMPT_LIMIT) return
+    writeCount(PROMPT_KEY, seen + 1)
+    setShown(true)
+  }, [on])
+  return shown
+}
+
+/** The game's code changed while paused: it keeps the code it started with until a restart. */
+function RestartNote() {
   return (
-    <div className="pointer-events-none absolute z-30 flex justify-center" style={{ left: zones.bottom.left, right: zones.bottom.right, bottom: zones.stack['pause-restart'] ?? EDGE }}>
-      <div
-        role="status"
-        className={cn(floatingSurface, 'pointer-events-auto flex h-8 items-center gap-2 pr-1 pl-2.5 text-xs text-fg-muted backdrop-blur-sm')}
-        data-testid="pause-restart"
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <span className="size-1.5 shrink-0 rounded-full bg-info" aria-hidden />
-        Game code changed
-        <Tooltip content="Start again with the new code" shortcut={shortcutOf('play.restart') ?? 'Shift+F5'}>
-          <Button size="sm" variant="ghost" onClick={() => runCommand('play.restart')}>
-            Restart
-          </Button>
-        </Tooltip>
-      </div>
-    </div>
+    <Note testId="pause-restart">
+      <span className="size-1.5 shrink-0 rounded-full bg-info" aria-hidden />
+      <span className="truncate text-fg-muted">Game code changed</span>
+      <Tooltip content="Start again with the new code" shortcut={shortcutOf('play.restart') ?? 'Shift+F5'}>
+        <Button size="sm" variant="ghost" onClick={() => runCommand('play.restart')} className="shrink-0">
+          Restart
+        </Button>
+      </Tooltip>
+    </Note>
   )
 }

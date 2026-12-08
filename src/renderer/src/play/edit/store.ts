@@ -9,6 +9,7 @@
  */
 import { create } from 'zustand'
 import type { EditCamera, EditHover, EntityPose, PickHit, UiHit, UiRect } from '@shared/play'
+import type { Transform } from '@shared/scene'
 
 export interface EditView {
   camera: EditCamera
@@ -35,6 +36,18 @@ export interface PauseEditState {
   view: EditView | null
   /** Where selected objects are in the game, by id (null: not in the game right now). */
   poses: Record<string, EntityPose | null>
+  /**
+   * Where the game put objects right after their start changed (`startKey` of that start, and the place
+   * in the file's terms): the game may stand a thing a little apart from its start (a character just
+   * above the ground), which is not "moved during play".
+   */
+  settled: Record<string, { start: string; live: Transform }>
+  /** The game paused itself (its own pause menu): the editor offers F6. */
+  gamePaused: boolean
+  /** Objects the game called backdrops when picked (they cover most of the view), by id. */
+  backdrops: Record<string, boolean>
+  /** The first-pause tip shows in the toolbar (the bar's own words get shorter). */
+  firstTip: boolean
   /** What the pointer is over (from `edit-hovered`), and where. */
   hover: { at: { x: number; y: number }; hit: EditHover | null; ui: UiHit | null } | null
   /** A selected object the game made while running (not in the scene). */
@@ -88,6 +101,10 @@ const initial = (): Omit<PauseEditState, never> => ({
   editing: false,
   view: null,
   poses: {},
+  settled: {},
+  gamePaused: false,
+  backdrops: {},
+  firstTip: false,
   hover: null,
   spawned: null,
   ui: null,
@@ -128,6 +145,9 @@ export function noteSaved(text: string, options: { undo?: boolean } = {}): void 
   if (current && current.text === text) pauseEditStore.setState({ saved: { ...current, at, undo: options.undo ?? current.undo } })
   else pauseEditStore.setState({ saved: { id: ++savedId, text, at, ...(options.undo ? { undo: true } : {}) } })
 }
+
+/** A start as a short key (whether it changed since). */
+export const startKey = (t: Transform): string => `${t.position.join(',')}|${t.rotation.join(',')}|${t.scale.join(',')}`
 
 /** Whether the paused game is being changed right now (keys and commands that act on it). */
 export function pausedEditing(): boolean {

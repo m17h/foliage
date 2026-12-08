@@ -121,6 +121,8 @@ export default defineBehavior({
     return {
       /** Shakes the view: `strength` in meters, for `seconds`. */
       shake,
+      /** Moved by hand: it keeps nothing of where it was placed (it follows its target), so it goes on as it is. */
+      edited() {},
       /** Keeps the view inside a rectangle (a CameraZone), or not (null). */
       setZone(rect: { minX: number; maxX: number; minY: number; maxY: number } | null) {
         zone = rect

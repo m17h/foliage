@@ -7,6 +7,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import { AlignHorizontalJustifyStart, ArrowDownToLine, Boxes, Dices, Group, Link2Off, Lock, PackagePlus, PencilRuler, Repeat, Replace, Rotate3d, SquareStack, Ungroup, Unlock, Eye, EyeOff } from 'lucide-react'
 import {
+  ContextMenuCheckboxItem,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuSub,
@@ -20,7 +21,7 @@ import { KIT_ITEMS } from '@shared/objects/kit'
 import { useStarterKitShown } from './AssetBits'
 import { useObjectLibrary } from '../library'
 import { copyInfo, replaceSelection } from '../actions'
-import { isLocked } from '../commands'
+import { isLocked, isBackdrop, toggleBackdrop } from '../commands'
 
 type ItemProps = { icon?: IconSource; shortcut?: string; disabled?: boolean; onSelect?: () => void; children?: ReactNode; 'data-testid'?: string }
 const Item = ContextMenuItem as ComponentType<ItemProps>
@@ -104,6 +105,9 @@ export function ObjectMenuItems({ where }: { where: 'objects' | 'viewport' }) {
       <ContextMenuSeparator />
       {where === 'viewport' ? <Command id="world.hide" icon={enabled ? EyeOff : Eye} label={enabled ? 'Hide' : 'Show'} /> : null}
       <Command id="world.lock" icon={locked ? Unlock : Lock} label={locked ? 'Unlock' : 'Lock'} />
+      <ContextMenuCheckboxItem checked={isBackdrop(primary)} onCheckedChange={(on) => toggleBackdrop(selection, on === true)} data-testid="menu-world.backdrop">
+        Backdrop (clicks go through while paused)
+      </ContextMenuCheckboxItem>
     </>
   )
 }

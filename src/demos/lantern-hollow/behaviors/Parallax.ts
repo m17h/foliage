@@ -24,6 +24,15 @@ export default defineBehavior({
         game.camera.getWorldPosition(cameraStart)
       },
 
+      /** Moved by hand in the paused game: it stays where it was put and scrolls on from there. */
+      edited(change) {
+        if (!change.transform) return
+        game.camera.getWorldPosition(camera)
+        base.copy(entity.position)
+        base.x -= (camera.x - cameraStart.x) * params.followX
+        base.y -= (camera.y - cameraStart.y) * params.followY
+      },
+
       lateUpdate() {
         game.camera.getWorldPosition(camera)
         entity.position.x = base.x + (camera.x - cameraStart.x) * params.followX

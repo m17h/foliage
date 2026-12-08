@@ -943,4 +943,15 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   store with undo in the world's Ctrl+Z (history registry), three-way undo and hand-kept merges of
   Claude's writes, `set-ui-doc` live; "Screen part" inspector section; Preview screens edits documents;
   `select_entities ui`. Two new UI scenarios (title card to my own, HUD counter kept after Stop).
+- 2026-12-08: 4g review fixes (objects): things that move by themselves carry on from a hand move
+  (behaviors hear `edited`; ones without it that read their start are restarted in place; demos and
+  built-ins rebase), "Start here" finishes (hand-placed characters stand exactly where put; tolerant,
+  settled "Moved during play" that ignores bobbing pickups), tidy saved values (only the axes moved),
+  Duplicate while paused beside the original's place in the game, backdrops clicked through (sky,
+  ground, background layers; `backdrop` component, Alt+click), pixel-art drops (sheets at the scene's
+  pixels per unit, nearest, existing `.sprite.json` first, replace keeps the pixel scale) and solid
+  dropped art (Tool options "Dropped art is solid"), whole-step pixel-art scale, edit bar and notes
+  moved into the viewport toolbar (nothing over the game's picture; Saved note 8 s, held on hover;
+  "Press F6" when the game pauses itself), clearer hover outline, 2D drags under the pointer with
+  guides, 2D nudges, narrow inspector numbers no longer cut. Design doc: "Review fixes (objects)".
 - 2026-12-08: Gaussian splats removed completely (code, Settings › Experimental, World Labs/Brush/COLMAP, AI tools and guide, `fzstd`); old projects' splat components are dropped on load with one console line.

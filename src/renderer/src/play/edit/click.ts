@@ -5,6 +5,11 @@
  * copy first, a second click goes inside: `selectTargetFor`); Alt cycles to
  * what is behind the current pick. Objects the game made while running are
  * not in the scene: they are shown, not selected in it.
+ *
+ * Backdrops (the sky, the ground, background layers: `PickHit.backdrop`,
+ * the object's `backdrop` component or most of the view covered) are clicked
+ * through, so a stray click never picks up the whole floor; Alt+click picks
+ * them, and one already selected stays pickable (a 2D drag moves it).
  */
 import type { PickHit, UiHit } from '@shared/play'
 import type { SceneDoc } from '@shared/scene'
@@ -16,7 +21,8 @@ export type ClickTarget =
   /** Made by the game while running, or an object of another scene than the one open. */
   | { kind: 'game'; hit: PickHit }
   | { kind: 'ui'; ui: UiHit }
-  | { kind: 'none' }
+  /** Nothing to pick; `backdrop`: the click went through this backdrop (Alt+click selects it). */
+  | { kind: 'none'; backdrop?: PickHit }
 
 export interface ClickContext {
   /** The open scene when the game plays it (null: the game is in another scene). */
@@ -36,10 +42,24 @@ function sceneId(doc: SceneDoc | null, hit: PickHit): string | null {
   return findEntity(doc, hit.id) ? hit.id : null
 }
 
+/** Whether a hit is a backdrop: the game says so, or the scene file marks it (or what it hangs from). */
+export function isBackdropHit(hit: PickHit, doc: SceneDoc | null): boolean {
+  if (doc) {
+    const own = findEntity(doc, hit.id)
+    const flag = (own?.components as Record<string, unknown> | undefined)?.backdrop
+    if (flag === false) return false
+    for (const id of hit.chain) if ((findEntity(doc, id)?.components as Record<string, unknown> | undefined)?.backdrop === true) return true
+  }
+  return hit.backdrop === true
+}
+
 export function clickTarget(answer: { ui: UiHit | null; hits: readonly PickHit[] }, ctx: ClickContext): ClickTarget {
   if (answer.ui && !ctx.behind) return { kind: 'ui', ui: answer.ui }
-  const hits = answer.hits.filter((h) => !ctx.locked?.(h.id))
-  if (!hits.length) return { kind: 'none' }
+  const all = answer.hits.filter((h) => !ctx.locked?.(h.id))
+  // A plain click goes through backdrops (unless one is selected already: it stays in reach).
+  const through = ctx.behind ? [] : all.filter((h) => isBackdropHit(h, ctx.doc) && !ctx.selection.some((id) => h.chain.includes(id)) && h.id !== ctx.spawned)
+  const hits = through.length ? all.filter((h) => !through.includes(h)) : all
+  if (!hits.length) return through.length ? { kind: 'none', backdrop: through[0]! } : { kind: 'none' }
   let hit = hits[0]!
   if (ctx.behind && hits.length > 1) {
     // The pick now: the newest selected object (or the spawned one); Alt goes one further back, then around.

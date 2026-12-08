@@ -650,22 +650,32 @@ export default defineBehavior({
       swing = 0
     }
 
+    /** Takes the angle and height of where it is placed (at the start, and when moved by hand). */
+    const placeFromHere = () => {
+      target!.getWorldPosition(focus).y += params.lookHeight
+      offset.subVectors(entity.getWorldPosition(wanted), focus)
+      yaw = Math.atan2(offset.x, offset.z)
+      pitch = THREE.MathUtils.clamp(Math.atan2(offset.y, Math.hypot(offset.x, offset.z)), lowest(), highest())
+      // Placed far from (or right over) what it follows, the character moved after the camera: the usual angle instead.
+      const placedAt = offset.length()
+      if (pitch < LOW || placedAt > params.distance * 2.5 || placedAt < params.distance * 0.5) pitch = usual()
+      // Start behind the character, whichever way it faces (its forward is -Z, so behind is +Z);
+      // only the height of the camera's placement is kept.
+      behind()
+      shown = params.distance
+      target!.getWorldPosition(last)
+      placed = false
+    }
+
     return {
       start() {
         if (!find()) return console.warn('ThirdPersonCamera: choose the character to follow in "Follow" (or add a ThirdPersonCharacter to the scene).')
-        target!.getWorldPosition(focus).y += params.lookHeight
-        offset.subVectors(entity.getWorldPosition(wanted), focus)
-        yaw = Math.atan2(offset.x, offset.z)
-        pitch = THREE.MathUtils.clamp(Math.atan2(offset.y, Math.hypot(offset.x, offset.z)), lowest(), highest())
-        // Placed far from (or right over) what it follows, the character moved after the camera: the usual angle instead.
-        const placedAt = offset.length()
-        if (pitch < LOW || placedAt > params.distance * 2.5 || placedAt < params.distance * 0.5) pitch = usual()
-        // Start behind the character, whichever way it faces (its forward is -Z, so behind is +Z);
-        // only the height of the camera's placement is kept.
-        behind()
-        shown = params.distance
-        target!.getWorldPosition(last)
-        placed = false
+        placeFromHere()
+      },
+
+      /** Moved or turned by hand (the editor's paused game): it looks from there, as it would at the start. */
+      edited(change) {
+        if (change.transform && target && !target.destroyed) placeFromHere()
       },
 
       lateUpdate(dt) {

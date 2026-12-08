@@ -56,6 +56,13 @@ the game made while running, with what made it; or \`ui\`, a piece of the game's
   its \`hand\` list (keep those fields); a button of a built-in card can only change on its own
   after "Make this screen my own" (\`ui_screen from: "title"\` does the same).
 
+### Backdrops and things that move
+- A plain click in the paused game goes through backdrops (the sky, the ground, background layers,
+  anything covering most of the view); Alt+click selects them. Mark the sky, ground and background
+  layers you make with the component \`"backdrop": true\` (\`false\` keeps a big object clickable).
+- A behavior that keeps where its object started (\`entity.position.clone()\` in setup) must
+  implement \`edited\` and take the new place there; without it, a hand move restarts it.
+
 ### Leave the user where they were
 Pausing, picking and pictures change nothing in the game. Continue only when the user asked or
 the work needs the game running (input steps); otherwise leave it paused for them.`

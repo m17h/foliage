@@ -51,7 +51,7 @@ export class EditOutlines {
     const renderer = view.renderer
     const size = renderer.getDrawingBufferSize(_size)
     if (!(size.x > 0) || !(size.y > 0)) return
-    const pass = (this.pass ??= new OutlinePass())
+    const pass = (this.pass ??= pausedOutlinePass())
     pass.setSize(size.x, size.y)
     const ratio = renderer.getPixelRatio()
     const scene = view.scene as Scene
@@ -91,6 +91,18 @@ export class EditOutlines {
     this.pass?.dispose()
     this.pass = null
   }
+}
+
+/**
+ * The paused game's outline: the editor's selection, and a clearer hover (a dark band and a 2 px light
+ * stroke, still lighter than the selection), since the game's own picture may be busy, dark or bright.
+ */
+function pausedOutlinePass(): OutlinePass {
+  const pass = new OutlinePass()
+  pass.hoverWidth = 2
+  pass.hoverGapWidth = 1
+  pass.hoverAlpha = 0.9
+  return pass
 }
 
 /** Visible meshes of an object and what hangs from it, leaving out particles and the ground of terrains (too big to outline). */

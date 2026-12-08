@@ -52,6 +52,7 @@ import { cn } from '@/lib/cn'
 import { editorStore, useEditorStore, type GridUnit, type TransformTool } from '@/store/editor'
 import { usePlayStore } from '@/store/play'
 import { usePauseEdit } from '@/play/edit/store'
+import { PausedToolbar, PlayToolbarNotes } from '@/play/edit/PausedEdit'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
 import { useTerrainStore, worldUndoTarget } from '@/terrain/store'
@@ -64,7 +65,7 @@ import { useWorldInFront } from './shell-store'
 import { PlayControls, PlaySessionStatus } from './PlayControls'
 import { AddMenuItems, addPresetByHand } from './AddMenu'
 import { LayersButton } from '@/layers2d/LayersPanel'
-import { BrushButton, PlacingOptions } from '@/world/ui/ToolbarControls'
+import { BrushButton, PlacingOptions, SolidDropsRow } from '@/world/ui/ToolbarControls'
 
 function Divider() {
   return <div className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden />
@@ -208,6 +209,7 @@ function Snap2DControl() {
               <span>Snap to objects</span>
               <Switch checked={toObjects} onCheckedChange={(value) => setSnap2d({ snap2dObjects: value })} aria-label="Snap to objects" />
             </div>
+            <SolidDropsRow />
             <Field label="Rotate">
               <NumberField
                 value={snapRotate}
@@ -465,14 +467,14 @@ function EditingTools() {
   )
 }
 
-/** While the game is paused: the tools that act on its handles (Select, Move, Rotate, Scale, snapping), then the status. */
+/** While the game is paused: the tools that act on its handles (Select, Move, Rotate, Scale, snapping), then the paused game's bar. */
 function PausedTools() {
   return (
     <>
       <ToolPicker />
       <SnapControl />
       <Divider />
-      <PlaySessionStatus />
+      <PausedToolbar />
     </>
   )
 }
@@ -496,7 +498,17 @@ export function ViewportToolbar() {
             : 'border-b-accent-line bg-[color-mix(in_srgb,var(--color-accent)_7%,var(--color-panel))]',
       )}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">{status === 'paused' && editing ? <PausedTools /> : playing ? <PlaySessionStatus /> : <EditingTools />}</div>
+      {/* While playing, the left takes what it needs (narrow views) and the notes the rest; wide, each takes half beside the centered transport. */}
+      <div className={cn('flex min-w-0 items-center gap-1 overflow-hidden', playing ? 'flex-[0_1_auto] @min-[1040px]:flex-1 @min-[1040px]:pr-[84px]' : 'flex-1')}>
+        {status === 'paused' && editing ? <PausedTools /> : playing ? <PlaySessionStatus /> : <EditingTools />}
+      </div>
+      {/* While playing, notes about the game sit in the toolbar, never over its picture: beside the transport (narrow), right of it (wide). */}
+      {playing ? (
+        <div className="flex min-w-0 flex-1 items-center justify-end overflow-hidden px-1.5 @min-[1040px]:justify-start @min-[1040px]:pl-[84px]">
+          <PlayToolbarNotes />
+        </div>
+      ) : null}
+      {/* Narrow: at the right end, so it never moves while the status beside the tools changes; wide: centered. */}
       <div className="flex shrink-0 items-center @min-[1040px]:absolute @min-[1040px]:left-1/2 @min-[1040px]:-translate-x-1/2">
         <PlayControls />
       </div>

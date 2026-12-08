@@ -59,7 +59,8 @@ export function addPlayableCharacter(doc: SceneDoc, options: PlayableCharacterOp
       ...base,
       name: uniqueName(next, 'Ground'),
       transform: { ...base.transform, position: [sx, sy, sz], scale: [20, 1, 20] },
-      components: { ...base.components, collider: ColliderComponentSchema.parse({}) },
+      // A backdrop: a click in the paused game goes through it (Alt+click selects it).
+      components: { ...base.components, collider: ColliderComponentSchema.parse({}), backdrop: true } as Entity['components'],
     }
     next = addEntity(next, entity)
     ground = entity.id

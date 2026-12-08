@@ -403,7 +403,7 @@ function NumberFieldImpl(props: NumberFieldProps) {
           ref={labelRef}
           aria-hidden
           className={cn(
-            'flex h-full w-4 shrink-0 cursor-ew-resize items-center justify-center text-xs font-medium',
+            'flex h-full w-4 shrink-0 cursor-ew-resize items-center justify-center text-xs font-medium @max-[64px]/num:w-3.5',
             labelClassName ?? 'text-fg-subtle',
           )}
         >
@@ -436,7 +436,8 @@ function NumberFieldImpl(props: NumberFieldProps) {
         onBlur={onBlur}
         onKeyDown={onKeyDown}
         className={cn(
-          'h-full w-full min-w-0 flex-1 bg-transparent pr-1 text-sm text-fg tabular outline-none',
+          // In a narrow field of a VectorField (`@container/num`): smaller numbers, so "−0.94" is never cut to "−0.9".
+          'h-full w-full min-w-0 flex-1 bg-transparent pr-1 text-sm text-fg tabular outline-none @max-[64px]/num:pr-0.5 @max-[64px]/num:text-xs',
           label != null ? 'pl-0.5' : 'pl-2',
           !editing && 'pointer-events-none',
           !editing && mixed && 'text-fg-subtle',

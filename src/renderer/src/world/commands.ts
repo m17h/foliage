@@ -16,6 +16,7 @@ import { worldViewport } from './viewport-tools'
 import { repeatStore } from './repeat-store'
 import { focusStore } from './focus'
 import { finishEditingOriginal } from './actions'
+import { pausedEditing } from '@/play/edit/store'
 
 const scene = () => sceneStore.getState()
 const inWorld = () => shellStore.getState().screen === 'world' && playStore.getState().status === 'stopped'
@@ -144,6 +145,14 @@ export const WORLD_COMMANDS = {
     enabled: selected,
     run: () => toggleLock(scene().selection),
   },
+  'world.backdrop': {
+    label: 'Backdrop (clicks go through it in the paused game)',
+    category: 'Edit',
+    editor: true,
+    keywords: 'background sky ground floor click through pass paused game select pick',
+    enabled: () => scene().selection.length > 0 && (inWorld() || pausedEditing()),
+    run: () => toggleBackdrop(scene().selection),
+  },
   'world.dropToGround': {
     label: 'Drop to ground',
     category: 'Edit',
@@ -219,6 +228,33 @@ export function isLocked(id: string): boolean {
   const doc = scene().doc
   const e = doc ? findEntity(doc, id) : undefined
   return (e?.components as Record<string, unknown> | undefined)?.locked === true
+}
+
+export function isBackdrop(id: string): boolean {
+  const doc = scene().doc
+  const e = doc ? findEntity(doc, id) : undefined
+  return (e?.components as Record<string, unknown> | undefined)?.backdrop === true
+}
+
+/**
+ * Backdrops (the sky, the ground, background layers) are clicked through in the paused game, so a stray
+ * click never picks up the floor; Alt+click still selects them. Turning it off on something the game
+ * guessed (it covers most of the view) writes `backdrop: false`.
+ */
+export function toggleBackdrop(ids: readonly string[], value?: boolean): void {
+  const doc = scene().doc
+  if (!doc || !ids.length) return
+  const on = value ?? !isBackdrop(ids[ids.length - 1]!)
+  const name = ids.length === 1 ? (findEntity(doc, ids[0]!)?.name ?? 'object') : `${ids.length} objects`
+  scene().commit(on ? `Make ${name} a backdrop` : `${name} is no backdrop`, (d) => ({
+    ...d,
+    entities: d.entities.map((e) => {
+      if (!ids.includes(e.id)) return e
+      const components = { ...(e.components as Record<string, unknown>) }
+      components.backdrop = on
+      return { ...e, components: components as typeof e.components }
+    }),
+  }))
 }
 
 /** Locked objects show but cannot be picked in the viewport (still in the Objects panel). */

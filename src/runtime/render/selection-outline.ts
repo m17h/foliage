@@ -151,6 +151,7 @@ const compositeFragment = /* glsl */ `
   uniform float uGapWidth;
   uniform vec3 uGapColor;
   uniform float uHoverWidth;
+  uniform float uHoverGap;
   uniform float uOccludedAlpha;
   uniform float uHoverAlpha;
   const int MAX_R = 7;
@@ -165,7 +166,8 @@ const compositeFragment = /* glsl */ `
     // outline reads even on objects that share the accent color.
     float rg = uGapWidth + 0.5;
     float rs = uGapWidth + uSelectWidth + 0.5;
-    float rh = uHoverWidth + 0.5;
+    float rhg = uHoverGap + 0.5;
+    float rh = uHoverGap + uHoverWidth + 0.5;
     float rMax = max(rs, rh);
     int R = int(ceil(rMax));
 
@@ -174,6 +176,7 @@ const compositeFragment = /* glsl */ `
     float gapVis = 0.0;
     float gapAll = 0.0;
     float hovVis = 0.0;
+    float hovGap = 0.0;
     for (int y = -MAX_R; y <= MAX_R; y++) {
       if (y < -R || y > R) continue;
       for (int x = -MAX_R; x <= MAX_R; x++) {
@@ -184,11 +187,13 @@ const compositeFragment = /* glsl */ `
         float ws = clamp(rs - d, 0.0, 1.0);
         float wg = clamp(rg - d, 0.0, 1.0);
         float wh = clamp(rh - d, 0.0, 1.0);
+        float whg = clamp(rhg - d, 0.0, 1.0);
         selVis = max(selVis, m.r * ws);
         selAll = max(selAll, m.g * ws);
         gapVis = max(gapVis, m.r * wg);
         gapAll = max(gapAll, m.g * wg);
         hovVis = max(hovVis, m.b * wh);
+        hovGap = max(hovGap, m.b * whg);
       }
     }
 
@@ -197,9 +202,11 @@ const compositeFragment = /* glsl */ `
     float gap = max(gapVis, gapAll * uOccludedAlpha) * outsideSel;
     vec3 selColor = mix(uSelectColor, uGapColor, sel > 0.0 ? clamp(gap / sel, 0.0, 1.0) : 0.0);
     float hov = hovVis * (1.0 - center.a) * (1.0 - center.g) * uHoverAlpha;
+    // A dark band next to the object (when asked for) keeps the light hover stroke readable on light scenes.
+    vec3 hovColor = uHoverGap > 0.0 && hovVis > 0.0 ? mix(uHoverColor, uGapColor, clamp(hovGap / hovVis, 0.0, 1.0)) : uHoverColor;
     float alpha = sel + hov * (1.0 - sel);
     if (alpha < 0.003) discard;
-    vec3 color = (selColor * sel + uHoverColor * hov * (1.0 - sel)) / alpha;
+    vec3 color = (selColor * sel + hovColor * hov * (1.0 - sel)) / alpha;
     gl_FragColor = vec4(color, alpha);
   }
 `
@@ -228,6 +235,10 @@ export class OutlinePass {
   selectWidth = 2
   gapWidth = 1
   hoverWidth = 1
+  /** A dark band between the object and the hover stroke (CSS pixels; 0: none). */
+  hoverGapWidth = 0
+  /** How strong the hover stroke is (0..1). */
+  hoverAlpha = 0.55
 
   constructor() {
     this.target = new WebGLRenderTarget(1, 1, {
@@ -251,6 +262,7 @@ export class OutlinePass {
         uGapWidth: { value: 1 },
         uGapColor: { value: hexToRgb(OUTLINE_COLORS.gap) },
         uHoverWidth: { value: 1 },
+        uHoverGap: { value: 0 },
         uOccludedAlpha: { value: 0.38 },
         uHoverAlpha: { value: 0.55 },
       },
@@ -268,7 +280,7 @@ export class OutlinePass {
 
   /** Extra pixels (device) the outline extends beyond the silhouette. */
   reach(pixelRatio: number): number {
-    return Math.ceil(Math.max(this.selectWidth + this.gapWidth, this.hoverWidth) * pixelRatio) + 2
+    return Math.ceil(Math.max(this.selectWidth + this.gapWidth, this.hoverWidth + this.hoverGapWidth) * pixelRatio) + 2
   }
 
   setSize(width: number, height: number): void {
@@ -330,6 +342,8 @@ export class OutlinePass {
     u.uSelectWidth!.value = this.selectWidth * pixelRatio
     u.uGapWidth!.value = this.gapWidth * pixelRatio
     u.uHoverWidth!.value = this.hoverWidth * pixelRatio
+    u.uHoverGap!.value = this.hoverGapWidth * pixelRatio
+    u.uHoverAlpha!.value = this.hoverAlpha
     if (rect) {
       renderer.setScissor(
         (rect.x - reach) / pixelRatio,

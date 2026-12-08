@@ -76,6 +76,11 @@ export class Mover {
     return this.character.grounded
   }
 
+  /** Where it is now is where it started (moved by hand): off the edge of the world, it comes back here. */
+  rehome(): void {
+    this.entity.getWorldPosition(this.home)
+  }
+
   /** Ground speed achieved by the last move (m/s). */
   get speed(): number {
     const v = this.character.velocity

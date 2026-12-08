@@ -228,6 +228,11 @@ export interface PickHit {
   normal: Vec3 | null
   pose: EntityPose
   madeBy?: SpawnOrigin
+  /**
+   * A backdrop: the sky, the ground, a background layer (its `backdrop` component, or it covers most of
+   * the view). A plain click in the paused game goes through it; Alt+click still selects it.
+   */
+  backdrop?: boolean
 }
 
 /** What the pointer is over in the paused game (the hover pill: "Crate · Shape"). */
@@ -236,6 +241,8 @@ export interface EditHover {
   name: string
   kind: string
   inScene: boolean
+  /** A backdrop (see `PickHit.backdrop`): the game draws no hover outline for it. */
+  backdrop?: boolean
 }
 
 /** A box on the game view in CSS pixels, from its top-left corner. */
@@ -365,6 +372,8 @@ export type GameMessage =
   | { type: 'edit-view'; camera: EditCamera; size: { width: number; height: number }; flat: boolean; free: boolean }
   /** Where objects are now: the answer to `edit-poses` (`requestId`), or null after a step for the selected objects. `pose` null: not in the game. */
   | { type: 'poses'; requestId: number | null; poses: { id: string; pose: EntityPose | null }[] }
+  /** The game paused or resumed itself (`game.pause()` / `game.resume()`, e.g. its own pause menu). */
+  | { type: 'game-paused'; paused: boolean }
   /** A live edit was applied, but these parts of it show only the next time the game starts (inspector "Next play" badge). */
   | { type: 'edit-applied'; entityId: string; later: string[] }
   /** The selected UI piece's box on the game view changed (null: it is not shown now). */

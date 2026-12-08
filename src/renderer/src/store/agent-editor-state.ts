@@ -14,7 +14,7 @@ import type { Vec3 } from '@shared/scene'
 import { findEntity } from '@shared/scene-ops'
 import { bridge } from '@/lib/bridge'
 import { shellStore } from '@/shell/shell-store'
-import { movedDuringPlay, startFromGame } from '@/play/edit/start-pose'
+import { movedDuringPlay, movedOptionsOf, startFromGame } from '@/play/edit/start-pose'
 import { pauseEditStore } from '@/play/edit/store'
 import { worldMatrix } from '@/world/transforms'
 import { playStore } from './play'
@@ -70,7 +70,7 @@ export function pausedGameContext(): AgentPausedGameContext | null {
       if (!entity) return []
       const pose = edit.poses[id]
       const live = pose ? startFromGame(pose, entity.parent ? worldMatrix(doc, entity.parent) : null) : null
-      const moved = live && movedDuringPlay(entity.transform, live)
+      const moved = live && movedDuringPlay(entity.transform, live, movedOptionsOf(entity, pose))
       return [{ id, name: entity.name, ...(moved ? { at: point(live.position) } : {}), startsAt: point(entity.transform.position) }]
     })
   }

@@ -100,7 +100,12 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   in a 2D scene it is the built-in character (see 2D characters below; on a
   tile map the 2D kit knight in the map's look), a
   platformer or top-down by the scene's gravity; shapes added by hand come
-  with Collision. Behaviors declare the built-in
+  with Collision, and so do dropped models and solid-looking images in 2D
+  platformer scenes (`world/placed-art.ts`; Tool options "Dropped art is
+  solid"). In a scene with a pixel-perfect camera a dropped image becomes a
+  sprite sheet at the scene's pixels per unit with pixel filtering, a sheet
+  beside an image is used instead of the raw strip, and pixel art scales in
+  whole steps. Behaviors declare the built-in
   parts they need (`needs: { body, collider }`), which come with them when
   added in the editor, and entity parameters can say what empty means
   (`auto`), shown as "Automatic". The character editor and Pixel Studio have
@@ -162,7 +167,19 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   and offers "Game code changed · Restart". "Ask AI about this" (edit bar,
   menu, cards) fills the chat with exactly what was clicked; Claude also gets
   `pausedGame` in its editor context, `play_game` `pick`/`view` and
-  `update_entity` `fromGame` (`engine_reference("pause")`).
+  `update_entity` `fromGame` (`engine_reference("pause")`). Editor chrome
+  never covers the game's picture: the edit bar sits in the viewport
+  toolbar's row (`PausedToolbar`), the transport's pause button reads
+  "Continue", and the notes (Saved with Undo, hints, the first-pause tip,
+  "Press F6" while the game's own pause menu is up, Restart) sit right of
+  it (`PlayToolbarNotes`). Clicks go through backdrops (the sky, the
+  ground, background layers: the `backdrop` component, or most of the view
+  covered); Alt+click selects them. A hand move of something that moves by
+  itself carries on from the new place: behaviors hear `edited`, and ones
+  without it that read their start in setup are restarted in place
+  (`SceneWorld.restartInstance`). Duplicate while paused puts the copy beside
+  the original's place in the game; 2D drags move by whole art pixels and
+  snap edges to grid lines only near them, with a guide; arrows nudge.
 - **You can always see the code.** The code view (`panels/code`, a Code tab
   in the bottom dock while a file is open, so the world stays in view) shows
   any code or text file read only: colors (sugar-high), line numbers, find

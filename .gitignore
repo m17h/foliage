@@ -1,3 +1,4 @@
+# Dependencies, secrets, and build and tool outputs (`npm run clean` removes the outputs). Never commit them.
 node_modules/
 out/
 dist/
@@ -12,3 +13,4 @@ coverage/
 .env.*
 .shots/
 .cache/
+target/

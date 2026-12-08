@@ -22,14 +22,18 @@
  *   --script <json>   actions: {"wait": ms} | {"shot": "name"} | {"send": HostMessage}
  *                     | {"eval": "js run in the game frame"} | {"hostEval": "js run in the host page"}
  *                     (default: wait 2500 ms, then one shot "game")
+ *   --keep            keep the bundled game (.shots/<id>/site/, entry.ts) after the run
  *
- * Output: .shots/<id>/<shot>.png, .shots/<id>/messages.json, .shots/<id>/console.txt
+ * Output: .shots/<id>/<shot>.png, .shots/<id>/messages.json, .shots/<id>/console.txt.
+ * The bundle it builds for the run is removed at the end (also when the run fails or is
+ * stopped) unless --keep, and .shots is pruned first (scripts/lib/housekeeping.mjs).
  */
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { cleanupOnExit, pruneShots, removeTree } from './lib/housekeeping.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -59,8 +63,16 @@ async function runLauncher() {
     console.error(`--name ${name} would overwrite the project folder; choose another --name.`)
     process.exit(1)
   }
+  pruneShots(root, { keep: [project, outDir] })
   rmSync(outDir, { recursive: true, force: true })
   mkdirSync(siteDir, { recursive: true })
+  // The bundle is scratch: only the pictures, messages and console log stay.
+  if (!args.includes('--keep')) {
+    cleanupOnExit(() => {
+      removeTree(siteDir)
+      removeTree(join(outDir, 'entry.ts'))
+    })
+  }
 
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
   const behaviorsDir = join(project, 'behaviors')
@@ -140,7 +152,13 @@ async function runLauncher() {
     stdio: 'inherit',
     env: { ...process.env, FOLIAGE_HARNESS_SITE: siteDir, FOLIAGE_HARNESS_PROJECT: project, FOLIAGE_HARNESS_OUT: outDir },
   })
-  child.on('exit', (code) => process.exit(code ?? 1))
+  const stop = cleanupOnExit(() => {
+    if (child.exitCode === null) child.kill()
+  })
+  child.on('exit', (code) => {
+    stop()
+    process.exit(code ?? 1)
+  })
 }
 
 // --- Electron main ---------------------------------------------------------------------

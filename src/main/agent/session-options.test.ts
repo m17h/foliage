@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -19,11 +19,15 @@ describe('what a game session inherits', () => {
 
   it('switches off the plugins the user enabled, by id, for this session only', () => {
     const dir = mkdtempSync(join(tmpdir(), 'foliage-settings-'))
-    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ model: 'opus', enabledPlugins: { 'mail@market': true, 'old@market': false } }))
-    expect(userEnabledPlugins(dir)).toEqual(['mail@market'])
-    expect(sessionSettings(['mail@market']).enabledPlugins).toEqual({ 'mail@market': false })
-    expect(userEnabledPlugins(join(dir, 'missing'))).toEqual([])
-    expect(sessionSettings([])).not.toHaveProperty('enabledPlugins')
+    try {
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify({ model: 'opus', enabledPlugins: { 'mail@market': true, 'old@market': false } }))
+      expect(userEnabledPlugins(dir)).toEqual(['mail@market'])
+      expect(sessionSettings(['mail@market']).enabledPlugins).toEqual({ 'mail@market': false })
+      expect(userEnabledPlugins(join(dir, 'missing'))).toEqual([])
+      expect(sessionSettings([])).not.toHaveProperty('enabledPlugins')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('creates the engine server with every tool loaded up front (never behind tool search)', async () => {

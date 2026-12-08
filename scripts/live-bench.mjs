@@ -25,14 +25,16 @@
  *   node scripts/live-bench.mjs                    dry run: what would run and what it would cost
  *   FOLIAGE_LIVE_AGENT=1 node scripts/live-bench.mjs --yes [--runs 3] [--only platformer,arena]
  *       [--arm foliage|plain|both] [--model sonnet] [--minutes 20] [--no-undo]
- *       [--plain-permission full|edits] [--plain-git on|off] [--work <folder>] [--claude <path>]
+ *       [--plain-permission full|edits] [--plain-git on|off] [--work <folder>] [--claude <path>] [--keep]
  *
  * Report: .shots/live-bench/report.md and report.json (side-by-side table and the section 8
  * verdict), pictures and transcripts beside them; rewritten after every run.
  *
  * Safety: the real runs need both --yes and FOLIAGE_LIVE_AGENT=1. Scratch projects live in a
  * folder outside this repository (default: <temp>/foliage-live-bench; Claude's shell commands
- * never touch this repository's git), the app's user data under .shots/. Foliage runs in its
+ * never touch this repository's git), the app's user data under .shots/. Both are removed at the
+ * end (the report, pictures and transcripts stay) unless --keep is given; a --work folder you
+ * choose is always kept. Foliage runs in its
  * full-auto mode, and so does the plain arm by default (--plain-permission edits: edits in its
  * folder and only the npm commands listed in bench-score.mjs). The plain project is a git
  * repository with the starter committed, as a Claude Code user's usually is (--plain-git off:
@@ -45,6 +47,7 @@ import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { playOutcome } from './bench-checks.mjs'
+import { formatBytes, removeTree } from './lib/housekeeping.mjs'
 import { foliageUndoLeftovers, projectHashes } from './bench-undo.mjs'
 import {
   applyCodeHandEdits, buildPlan, changedFileCount, checkCodeSurvival, checkSceneSurvival, compareArms, estimateCost, judgeCriteria,
@@ -89,6 +92,8 @@ const undo = !args.includes('--no-undo')
 const plainPermission = option('plain-permission', 'full') === 'edits' ? 'edits' : 'full'
 const plainGit = option('plain-git', 'on') !== 'off'
 const work = resolve(option('work', join(tmpdir(), 'foliage-live-bench')))
+// The scratch projects (with their node_modules) are removed at the end unless --keep or a --work folder was chosen.
+const keepScratch = args.includes('--keep') || Boolean(option('work', ''))
 const claudeBin = option('claude', 'claude')
 const out = join(root, '.shots', 'live-bench')
 
@@ -234,7 +239,7 @@ async function foliageRun(r, prompt) {
     call('play3', 'game.play', { waitMs: 2000 }); call('input3', 'game.input', { steps: prompt.test, consoleLimit: 50 }); call('stop3', 'game.stop', {})
   }
   const name = 'live-bench'
-  const shotArgs = ['scripts/shot.mjs', '--name', name, '--project', project, '--template', prompt.template, '--size', '1600x1000', '--eval', 'true', '--delay', '500', ...(appBuilt ? ['--no-build'] : [])]
+  const shotArgs = ['scripts/shot.mjs', '--name', name, '--keep', '--project', project, '--template', prompt.template, '--size', '1600x1000', '--eval', 'true', '--delay', '500', ...(appBuilt ? ['--no-build'] : [])]
   const resultFile = join(root, '.shots', `${name}.json`)
   rmSync(resultFile, { force: true })
   const proc = await run(process.execPath, shotArgs, { env: { ...process.env, FOLIAGE_LIVE_AGENT: '1', FOLIAGE_ENGINE_CALLS: JSON.stringify(calls) }, timeoutMs: (2 * minutes + 20) * 60_000 })
@@ -273,6 +278,8 @@ async function foliageRun(r, prompt) {
     pictures: [keepPicture(got('gameShot')?.result?.file, `${runId(r)}-game`), keepPicture(got('viewShot')?.images?.[0], `${runId(r)}-editor`)].filter(Boolean),
     errors,
   }
+  // The app's user data (restore points...) was kept for the undo check above (--keep); now it goes.
+  if (!keepScratch) removeTree(join(root, '.shots', 'user-data', name))
   return record
 }
 
@@ -448,3 +455,7 @@ for (const [i, r] of plan.entries()) {
 const criteria = writeReport()
 console.log(`\n${criteria.map((c) => `${c.pass === true ? 'PASS' : c.pass === false ? 'FAIL' : '----'}  ${c.criterion}: ${c.detail}`).join('\n')}`)
 console.log(`Report: ${join(out, 'report.md')}${stopping ? ' (stopped early)' : ''}`)
+if (!keepScratch) {
+  const freed = removeTree(work)
+  console.log(`Removed the scratch projects in ${work} (${formatBytes(freed.bytes)})${freed.failed.length ? `; ${freed.failed.length} file(s) were in use and stay` : ''}. Pass --keep to keep them.`)
+}

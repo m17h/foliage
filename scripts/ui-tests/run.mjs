@@ -7,17 +7,21 @@
  *
  *   npm run test:ui                       build the app with automation hooks, run every scenario
  *   npm run test:ui -- --only 3           only scenario 3 (or part of a name: --only "pixel")
- *   npm run test:ui -- --no-build         reuse the last build (.shots/build/ui-tests)
+ *   npm run test:ui -- --no-build         reuse the newest build as it is (.shots/build/app-*)
  *   npm run test:ui -- --keep             keep each scenario's temp folder (projects, app log)
  *
  * Scenarios are in scenarios.mjs; the app side is FOLIAGE_AUTOMATION in
  * src/main/dev-automation.ts. Failure pictures and logs: .shots/ui-tests/.
+ *
+ * The app is the shared automation build (.shots/build/app-<hash>), made only when the sources
+ * changed (scripts/lib/housekeeping.mjs), and .shots is pruned first. Each scenario's temp folder
+ * (settings, projects) is removed when it ends, also when the run is stopped, unless --keep.
  */
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { appBuild, cleanupOnExit, removeTree } from '../lib/housekeeping.mjs'
 import { App } from './driver.mjs'
 import { scenarios } from './scenarios.mjs'
 
@@ -28,7 +32,6 @@ const option = (name) => {
   const index = args.indexOf(`--${name}`)
   return index >= 0 ? args[index + 1] : undefined
 }
-const buildDir = join(root, '.shots', 'build', 'ui-tests')
 const outDir = join(root, '.shots', 'ui-tests')
 const color = process.stdout.isTTY && !process.env.NO_COLOR
 const paint = (code, text) => (color ? `\x1b[${code}m${text}\x1b[0m` : text)
@@ -37,24 +40,25 @@ const red = (t) => paint(31, t)
 const dim = (t) => paint(2, t)
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`
 
-function run(script, scriptArgs, env) {
-  return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [script, ...scriptArgs], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'], env })
-    child.on('error', fail)
-    child.on('exit', (code) => (code === 0 ? done() : fail(new Error(`${script} exited with ${code}`))))
-  })
-}
-
 const started = Date.now()
-if (!flag('no-build')) {
-  process.stdout.write('Building the app with automation hooks... ')
-  const t = Date.now()
-  await run(join(root, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js'), ['build', '--outDir', buildDir, '--logLevel', 'error'], { ...process.env, VITE_FOLIAGE_DEV_HOOKS: '1' })
-  console.log(dim(seconds(Date.now() - t)))
-}
-const mainScript = join(buildDir, 'main', 'index.js')
-if (!existsSync(mainScript)) {
-  console.error(`No build at ${relative(root, buildDir)}. Run without --no-build.`)
+let buildStarted = 0
+let mainScript
+try {
+  const build = await appBuild(root, {
+    reuse: flag('no-build'),
+    keep: [outDir],
+    stdio: ['ignore', 'ignore', 'inherit'],
+    logLevel: 'error',
+    onBuild: () => {
+      buildStarted = Date.now()
+      process.stdout.write('Building the app with automation hooks... ')
+    },
+  })
+  if (build.built) console.log(dim(seconds(Date.now() - buildStarted)))
+  else console.log(dim(`Using the app build in ${relative(root, build.dir)} (the sources have not changed).`))
+  mainScript = build.mainScript
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
   process.exit(1)
 }
 
@@ -76,6 +80,11 @@ for (const scenario of picked) {
   const label = `${scenario.number}. ${scenario.name}`
   const slug = `${scenario.number}-${scenario.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`
   const dir = mkdtempSync(join(tmpdir(), 'foliage-ui-'))
+  // Stopped mid-scenario (Ctrl+C): end the app, then remove its folder.
+  const dropDir = cleanupOnExit(() => {
+    app.child?.kill()
+    if (!flag('keep')) removeTree(dir)
+  })
   const app = new App({
     mainScript,
     userData: join(dir, 'user-data'),
@@ -101,7 +110,7 @@ for (const scenario of picked) {
   } finally {
     clearTimeout(timer)
     await app.quit()
-    if (!flag('keep')) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    dropDir()
   }
   const took = Date.now() - begin
   results.push({ label, ok: !error, took })

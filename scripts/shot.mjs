@@ -1,10 +1,16 @@
 #!/usr/bin/env node
 /**
- * Builds the app into an isolated output folder, launches it, saves a
- * screenshot of the window and exits. The build includes the renderer's
+ * Launches the app, saves a screenshot of the window and exits. The app is the
+ * shared automation build (.shots/build/app-<hash>, made only when the sources
+ * changed; scripts/lib/housekeeping.mjs), which includes the renderer's
  * automation hooks (window.__foliage: the stores, and others; see
  * src/renderer/src/lib/dev-hooks.ts). Safe to run from several terminals at
  * once as long as each run uses its own --name.
+ *
+ * Cleans up after itself: this run's user data (settings, the default projects
+ * folder) is removed at the end, also when the run fails or is stopped, unless
+ * --keep is given. Every run first prunes .shots (outputs older than 7 days; the
+ * oldest while it is over 2 GB). Only the .png and .json outputs stay.
  *
  *   node scripts/shot.mjs --name shell
  *   node scripts/shot.mjs --name viewport --project "C:/path/to/project" --delay 4000
@@ -25,13 +31,16 @@
  *   --size <WxH>       window content size (default 1600x980)
  *   --eval <js>        JavaScript to run in the page before the delay; its value (awaited)
  *                      is written to .shots/<id>.json
- *   --no-build         reuse the previous build of this --name
+ *   --no-build         reuse the newest existing build as it is (even if the sources changed)
+ *   --keep             keep this run's user data in .shots/user-data/<id> (for the next run
+ *                      with this --name, or to inspect it)
  */
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { appBuild, cleanupOnExit, removeTree } from './lib/housekeeping.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -43,7 +52,6 @@ const option = (name, fallback) => {
 
 const name = option('name', 'shot').replace(/[^a-z0-9_-]/gi, '_')
 const shotsDir = join(root, '.shots')
-const outDir = join(shotsDir, 'build', name)
 const shotPath = join(shotsDir, `${name}.png`)
 const userData = join(shotsDir, 'user-data', name)
 
@@ -55,21 +63,37 @@ function run(command, commandArgs, env = {}) {
       env: { ...process.env, ...env },
       shell: false,
     })
-    child.on('error', reject)
-    child.on('exit', (code) => (code === 0 ? resolvePromise() : reject(new Error(`${command} exited with ${code}`))))
+    // Stopped (Ctrl+C): end the app too, so its files can be removed.
+    const stop = cleanupOnExit(() => {
+      if (child.exitCode === null) child.kill()
+    })
+    child.on('error', (error) => {
+      stop()
+      reject(error)
+    })
+    child.on('exit', (code) => {
+      stop()
+      if (code === 0) resolvePromise()
+      else reject(new Error(`${command} exited with ${code}`))
+    })
   })
 }
 
 mkdirSync(shotsDir, { recursive: true })
 
-if (!flag('no-build')) {
-  const cli = join(root, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js')
-  // With the renderer's automation hooks (window.__foliage...), which normal production builds leave out.
-  await run(process.execPath, [cli, 'build', '--outDir', outDir, '--logLevel', 'warn'], { VITE_FOLIAGE_DEV_HOOKS: '1' })
-}
-
 let project = option('project', '')
 if (flag('sample')) project = join(shotsDir, 'sample-project')
+
+// This run's user data goes when the run ends (however it ends), unless --keep.
+if (!flag('keep')) {
+  cleanupOnExit(() => {
+    const left = removeTree(userData)
+    if (left.failed.length) console.error(`Could not remove ${left.failed.length} file(s) in ${userData} (still in use?).`)
+  })
+}
+
+// With the renderer's automation hooks (window.__foliage...), which normal production builds leave out.
+const build = await appBuild(root, { reuse: flag('no-build'), keep: [project && resolve(project), option('projects', '') && resolve(option('projects', '')), userData, shotPath], stdio: 'inherit' })
 
 const require = createRequire(import.meta.url)
 const electron = require('electron')
@@ -90,7 +114,7 @@ const env = {
   FOLIAGE_DEFAULT_PARENT_DIR: resolve(option('projects', join(userData, 'projects'))),
 }
 
-await run(electron, [join(outDir, 'main', 'index.js')], env)
+await run(electron, [build.mainScript], env)
 
 if (!existsSync(shotPath)) {
   console.error('No screenshot was produced.')

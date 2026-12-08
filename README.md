@@ -25,6 +25,7 @@ Other scripts:
 | `npm run build` | Production build into `out/` |
 | `npm start` | Runs the production build |
 | `npm run verify` | Typecheck, tests and build |
+| `npm run clean` | Removes build and tool outputs (`.shots`, `out`, `release`, `dist`, `coverage`, caches) and old Foliage temp folders, and prints the space freed. `-- --dry-run` only lists them; `-- --all` also removes `node_modules`. Run it at the end of a work session |
 
 Requirements: Node.js 22.12+ and, for the agent panel, Claude Code
 (`claude --version` should work in a terminal).
@@ -839,12 +840,11 @@ its license is `src/runtime/gameplay/fonts/Tiny5-OFL.txt`.
 ## Development notes
 
 - `node scripts/shot.mjs --name <id> [--project <dir> [--template 3d|2d |
-  --demo <id>]] [--eval "<js>"]` builds the app into an isolated folder,
-  launches it (optionally creating the project from a template or a demo; new
+  --demo <id>]] [--eval "<js>"]` launches the app's automation build (optionally creating the project from a template or a demo; new
   projects and demo copies made in the app go to
   `.shots/user-data/<id>/projects`, never Documents), runs the JavaScript and
-  writes `.shots/<id>.png` and the result to `.shots/<id>.json`. Its builds
-  expose the stores as `window.__foliage` (see `src/renderer/src/lib/dev-hooks.ts`;
+  writes `.shots/<id>.png` and the result to `.shots/<id>.json`. Its build
+  exposes the stores as `window.__foliage` (see `src/renderer/src/lib/dev-hooks.ts`;
   `npm run dev` has them too, normal production builds do not). With
   `FOLIAGE_SHOT_QUIET=1` in its environment the window opens off-screen without
   taking focus and keeps drawing there (capture runs that leave the screen alone).
@@ -855,6 +855,18 @@ its license is `src/runtime/gameplay/fonts/Tiny5-OFL.txt`.
   (`src/main/dev-seams.ts`, `electron.vite.config.ts`).
 - `node scripts/runtime-harness.mjs --project <dir>` runs a project on the
   game runtime outside the editor, with scripted input and screenshots.
+- The tools clean up after themselves (`scripts/lib/housekeeping.mjs`).
+  `shot.mjs`, `npm run test:ui` and `live-bench.mjs` share one automation
+  build per state of the sources (`.shots/build/app-<hash>`, rebuilt only when
+  `src/` or the build config changed). Each run removes its user data, temp
+  projects and bundles when it ends, also when it fails or is stopped (`--keep`
+  keeps them), and keeps only its pictures, JSON and reports. Every run first
+  prunes `.shots`: outputs older than 7 days go, then the oldest while it is
+  over 2 GB. `npm run dist` removes `release/app-build`, the unpacked app
+  (kept with `--dir` or `--keep`) and other versions' folders, so only the
+  newest installer stays. Unit tests run with the OS temp folder pointed at one
+  folder per run, removed at the end (`scripts/lib/vitest-temp.mjs`). All
+  deletes remove junctions and links as links, never what they point to.
 - `node scripts/test-models.mjs` writes the procedural test models;
   `node scripts/make-bake-models.mjs [--out <folder>]` the models the pixel-art bake
   is checked on.

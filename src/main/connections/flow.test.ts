@@ -111,9 +111,14 @@ describe('PixelLab end to end (local fake)', () => {
   })
 
   it('refuses to connect when secure storage is unavailable', async () => {
-    const locked = new ConnectionsService({ store: new TokenStore(await mkdtemp(join(tmpdir(), 'foliage-conn-locked-')), fakeCipher({ available: false }), 'darwin'), adapters: [], emit: () => undefined })
-    expect((await locked.state()).secureStorage).toBe(false)
-    expect(await locked.setToken('pixellab', TOKEN)).toMatchObject({ ok: false, error: expect.stringContaining('secure storage') })
+    const dir = await mkdtemp(join(tmpdir(), 'foliage-conn-locked-'))
+    try {
+      const locked = new ConnectionsService({ store: new TokenStore(dir, fakeCipher({ available: false }), 'darwin'), adapters: [], emit: () => undefined })
+      expect((await locked.state()).secureStorage).toBe(false)
+      expect(await locked.setToken('pixellab', TOKEN)).toMatchObject({ ok: false, error: expect.stringContaining('secure storage') })
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('wires the session, asks before spending, lands the result and never leaks the token', async () => {

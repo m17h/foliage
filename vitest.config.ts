@@ -14,6 +14,8 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    // One temp folder per run, removed at the end even when tests fail (scripts/lib/vitest-temp.mjs).
+    globalSetup: ['scripts/lib/vitest-temp.mjs'],
     // The default 5 s is too tight when the machine is busy (several app
     // launches while the suite runs): tests that pass alone timed out in full
     // runs. A slow test is still caught by its own assertions on time.

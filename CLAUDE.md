@@ -73,3 +73,6 @@ quality games, and more control for the person, never less.
 - **Machine safety:** keep vitest at 4 workers or fewer. Never leave Electron, dev servers,
   vitest or headless browsers running. The machine once ran out of RAM from a runaway process.
 - **Installer:** `npm run dist` builds `release/<version>/Foliage-Setup-<version>.exe`.
+- **Keep the folder small:** the tools clean up after themselves (one shared build in `.shots`,
+  run scratch removed, old outputs pruned); run `npm run clean` at the end of a work session;
+  never commit build outputs.

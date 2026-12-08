@@ -47,6 +47,7 @@ const ALLOWED: { file: RegExp; line?: RegExp; why: string }[] = [
   { file: /^src\/main\/blender\/(outputs|run\.test)\.ts$/, line: /\.agentic\/blender\.json/, why: 'Blender run records of projects not yet migrated' },
   { file: /^src\/shared\/material\.test\.ts$/, line: /'agentic\.material'/, why: 'tests that a format id from before the rename is read (formatField)' },
   { file: /^src\/main\/motion\/packs(\.test)?\.ts$/, line: /agePack/, why: 'animation libraries copied into projects before the rename' },
+  { file: /^scripts\/clean\.mjs$/, line: /age-\*|TEMP_NAMES = /, why: 'npm run clean removes temp folders that tests and tools left before the rename' },
 ]
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'out', 'dist', 'release', '.shots', '.vite', 'coverage'])

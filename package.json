@@ -19,7 +19,8 @@
     "dist": "node scripts/dist.mjs",
     "dist:win": "node scripts/dist.mjs --win",
     "dist:mac": "node scripts/dist.mjs --mac",
-    "dist:dir": "node scripts/dist.mjs --dir"
+    "dist:dir": "node scripts/dist.mjs --dir",
+    "clean": "node scripts/clean.mjs"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.322",

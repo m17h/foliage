@@ -363,6 +363,10 @@ exist is **Claude does the hard work, and you can point at anything and change i
 
 Full design for G1–G5: `docs/design/2026-12-08-pause-edit.md`.
 
+**Status 2026-12-08:** G1–G6 built, reviewed hands-on by three independent Opus reviewers, all their
+findings fixed; 3036 unit tests and 16/16 UI scenarios pass. Waiting on the owner's own test (below) and
+the proof-test rerun. Build 0.2.0.
+
 *Done when:* in Lantern Hollow and Ring Runner, the owner can pause, click 10 different
 visible things (including a HUD part and a menu button), change each in seconds without
 typing, and every change survives Stop and a restart.

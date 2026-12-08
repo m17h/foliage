@@ -1,7 +1,7 @@
 {
   "name": "foliage",
   "productName": "Foliage",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "An AI-first game engine and editor driven by coding agents.",
   "author": "Foliage",
   "private": true,

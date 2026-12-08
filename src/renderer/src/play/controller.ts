@@ -480,7 +480,7 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'poses':
     case 'edit-applied':
     case 'edit-ui-rect':
-    case 'ui-boxes':
+    case 'ui-node-boxes':
       editFromGame(message)
       break
   }

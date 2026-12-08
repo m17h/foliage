@@ -112,7 +112,7 @@ describe('pause and change messages', () => {
     const snapped = { type: 'snapped-back', entityId: 'lamp', entityName: 'Lamp', behavior: 'Drifter', source: 'behaviors/Drifter.ts', restarted: true }
     expect(parseGameEnvelope(wrap(snapped))).toEqual(snapped)
     expect(parseGameEnvelope(wrap({ ...snapped, restarted: 'yes' }))).toBeNull()
-    const boxes = { type: 'ui-boxes', requestId: 3, boxes: [{ node: 'buy', rect: { x: 1, y: 2, width: 30, height: 10 } }, { node: 'gone', rect: null }] }
+    const boxes = { type: 'ui-node-boxes', requestId: 3, boxes: [{ node: 'buy', rect: { x: 1, y: 2, width: 30, height: 10 } }, { node: 'gone', rect: null }] }
     expect(parseGameEnvelope(wrap(boxes))).toEqual(boxes)
     expect(parseGameEnvelope(wrap({ ...boxes, boxes: Array.from({ length: 65 }, () => ({ node: 'a', rect: null })) }))).toBeNull()
     expect(parseGameEnvelope(wrap({ type: 'pick', requestId: 9, ui: null, hits: [{ ...hit, backdrop: true, backdropWhy: 'layer' }] }))).toMatchObject({ hits: [{ backdropWhy: 'layer' }] })

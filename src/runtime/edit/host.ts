@@ -12,7 +12,7 @@
  * input, handles, undo and saving.
  */
 import type { EditCamera, EditHover, HostMessage, UiHit, UiRef } from '@shared/play'
-import { EDIT_POSES_MAX, PICK_MAX, UI_BOXES_MAX } from '@shared/play'
+import { EDIT_POSES_MAX, PICK_MAX, UI_NODE_BOXES_MAX } from '@shared/play'
 import type { AnyCamera, EditContext, EditHostApi } from '../edit-link'
 import { EditCameras, editCameraOf } from './camera'
 import { LiveEdits } from './apply'
@@ -121,11 +121,11 @@ export class EditHost implements EditHostApi {
       case 'edit-ui-boxes': {
         if (!finite(message.requestId) || typeof message.doc !== 'string') return
         const root = this.ctx.ui as unknown as UiElementLike & { querySelectorAll?(selector: string): ArrayLike<unknown> }
-        const boxes = ids(message.nodes, UI_BOXES_MAX).map((node) => {
+        const boxes = ids(message.nodes, UI_NODE_BOXES_MAX).map((node) => {
           const element = findUi(root, { doc: message.doc, node })
           return { node, rect: element ? uiRectOf(root, element) : null }
         })
-        this.ctx.post({ type: 'ui-boxes', requestId: message.requestId, boxes })
+        this.ctx.post({ type: 'ui-node-boxes', requestId: message.requestId, boxes })
         break
       }
     }

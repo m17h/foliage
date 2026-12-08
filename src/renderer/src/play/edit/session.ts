@@ -11,7 +11,7 @@
  */
 import { Matrix4 } from 'three'
 import type { EditCamera, EntityPose, GameMessage, HostMessage, PickHit, UiHit, UiRect, UiRef } from '@shared/play'
-import { EDIT_POSES_MAX, UI_BOXES_MAX } from '@shared/play'
+import { EDIT_POSES_MAX, UI_NODE_BOXES_MAX } from '@shared/play'
 import type { SceneDoc } from '@shared/scene'
 import { findEntity } from '@shared/scene-ops'
 import { onHistoryMove, sceneStore, type SceneState } from '@/store/scene'
@@ -304,7 +304,7 @@ export function poses(ids: readonly string[]): Promise<Record<string, EntityPose
 
 /** Where these nodes of a UI document are drawn in the game now (view px; null: the game did not answer). */
 export function uiBoxes(doc: string, nodes: readonly string[]): Promise<Record<string, UiRect | null> | null> {
-  const list = [...new Set(nodes)].slice(0, UI_BOXES_MAX)
+  const list = [...new Set(nodes)].slice(0, UI_NODE_BOXES_MAX)
   if (!list.length) return Promise.resolve({})
   const id = ++requestId
   return new Promise((resolve) => {
@@ -340,7 +340,7 @@ export function setEditCamera(camera: EditCamera | null): void {
 
 // --- answers --------------------------------------------------------------------------------------
 
-type EditAnswer = Extract<GameMessage, { type: 'pick' | 'edit-hovered' | 'edit-view' | 'poses' | 'edit-applied' | 'edit-ui-rect' | 'ui-boxes' }>
+type EditAnswer = Extract<GameMessage, { type: 'pick' | 'edit-hovered' | 'edit-view' | 'poses' | 'edit-applied' | 'edit-ui-rect' | 'ui-node-boxes' }>
 
 /** A message of the game about editing (the controller checked it). */
 export function editFromGame(message: EditAnswer): void {
@@ -413,7 +413,7 @@ export function editFromGame(message: EditAnswer): void {
     case 'edit-ui-rect':
       if (state.ui) pauseEditStore.setState({ uiRect: message.rect })
       return
-    case 'ui-boxes': {
+    case 'ui-node-boxes': {
       const waiting = boxRequests.get(message.requestId)
       if (!waiting) return
       boxRequests.delete(message.requestId)

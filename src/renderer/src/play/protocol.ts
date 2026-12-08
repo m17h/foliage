@@ -13,6 +13,7 @@ import {
   PICK_MAX,
   SNAPSHOT_ENTITY_LIMIT,
   UI_BOXES_MAX,
+  UI_NODE_BOXES_MAX,
   type ErrorOrigin,
   type GameMessage,
   type GameSnapshot,
@@ -229,7 +230,7 @@ const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('edit-applied'), entityId: capped(MAX_ID), later: z.array(capped(40)).max(64) }),
   z.object({ type: z.literal('snapped-back'), entityId: capped(MAX_ID), entityName: capped(200), behavior: capped(200), source: capped(400).optional(), restarted: z.boolean() }),
   z.object({ type: z.literal('edit-ui-rect'), ui: UiRefSchema, rect: UiRectSchema.nullable() }),
-  z.object({ type: z.literal('ui-boxes'), requestId: z.number().int().nonnegative(), boxes: z.array(z.object({ node: capped(MAX_ID), rect: UiRectSchema.nullable() })).max(UI_BOXES_MAX) }),
+  z.object({ type: z.literal('ui-node-boxes'), requestId: z.number().int().nonnegative(), boxes: z.array(z.object({ node: capped(MAX_ID), rect: UiRectSchema.nullable() })).max(UI_NODE_BOXES_MAX) }),
   // The Tuning panel: game code moved a slider; something keeps changing what a slider sets.
   z.object({ type: z.literal('slider-set'), id: capped(40), value: z.union([z.number(), z.boolean(), capped(60)]) }),
   z.object({ type: z.literal('slider-fought'), id: capped(40), target: capped(800), note: capped(MAX_TEXT) }),

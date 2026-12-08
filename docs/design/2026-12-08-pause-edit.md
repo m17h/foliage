@@ -734,7 +734,7 @@ Written 2026-12-08 (branch `wt/rough`), the owner-approved follow-ups to the rev
    every engine and demo behavior passes it. `engine_reference("pause")` says both.
 3. **Drag to reorder parts inside a panel** (`ui-docs/reorder.ts`): a selected part of a UI document
    inside a row, column, panel or grid drags among the others: the paused game asks the game where they
-   are drawn (new `edit-ui-boxes {requestId, doc, nodes}` → `ui-boxes {requestId, boxes}`, at most 64),
+   are drawn (new `edit-ui-boxes {requestId, doc, nodes}` → `ui-node-boxes {requestId, boxes}`, at most 64),
    then an accent insertion line (horizontal down a column or panel, vertical across a row or a grid,
    in reading order) and a dashed ghost of the part follow the pointer; let go and it moves there in one
    undo step ("Reorder “to jump” keys", Saved note "… stays here now"), marked `parent` in `hand`; Esc

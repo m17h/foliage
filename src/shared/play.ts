@@ -177,7 +177,7 @@ export const PICK_MAX = 8
 /** Most ids an `edit-poses` asks about. */
 export const EDIT_POSES_MAX = 500
 /** Most nodes an `edit-ui-boxes` asks about. */
-export const UI_BOXES_MAX = 64
+export const UI_NODE_BOXES_MAX = 64
 
 /** Where an object is in the running game, for the editor's handles and "Start here". */
 export interface EntityPose {
@@ -395,7 +395,7 @@ export type GameMessage =
   /** The selected UI piece's box on the game view changed (null: it is not shown now). */
   | { type: 'edit-ui-rect'; ui: UiRef; rect: UiRect | null }
   /** Answer to `edit-ui-boxes`: each node's box on the game view (null: not shown). */
-  | { type: 'ui-boxes'; requestId: number; boxes: { node: string; rect: UiRect | null }[] }
+  | { type: 'ui-node-boxes'; requestId: number; boxes: { node: string; rect: UiRect | null }[] }
   | TuningGameMessage
 
 // --- editor -> game ---------------------------------------------------------
@@ -473,7 +473,7 @@ export type HostMessage =
   | { type: 'edit-camera'; camera: EditCamera | null }
   /** Where these objects are now (at most `EDIT_POSES_MAX`): answered by `poses`. */
   | { type: 'edit-poses'; requestId: number; ids: string[] }
-  /** Where these nodes of a UI document are drawn now (at most `UI_BOXES_MAX`; dragging a part to reorder it in its panel): answered by `ui-boxes`. */
+  /** Where these nodes of a UI document are drawn now (at most `UI_NODE_BOXES_MAX`; dragging a part to reorder it in its panel): answered by `ui-node-boxes`. */
   | { type: 'edit-ui-boxes'; requestId: number; doc: string; nodes: string[] }
   /**
    * An object was moved, turned or sized in the editor: these local channels (degrees for rotation) as the scene file has

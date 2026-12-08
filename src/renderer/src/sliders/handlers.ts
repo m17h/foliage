@@ -12,6 +12,7 @@ import { coerceSliderValue, normalizeHex, SLIDERS_FILE, type Slider, type Slider
 import { BEHAVIOR_NOT_KNOWN_YET, describeResolution, resolveTarget, unmixedTarget, type SliderContext, type TargetResolution } from '@shared/sliders/apply'
 import { baseOf, entityFieldSegments, isEveryScene, isSceneTarget, matchEntities, parseOn } from '@shared/sliders/address'
 import { invertTargetValue } from '@shared/sliders/mapping'
+import { sliderPlace } from '@shared/sliders/views'
 import { FILTER_ID_PATTERN, filterPath, validateFilter, type FilterDoc } from '@shared/filters/format'
 import { getTerrain } from '@/terrain/store'
 import { findBehavior, playStore } from '@/store/play'
@@ -70,6 +71,8 @@ function kindDefault(s: Pick<Slider, 'kind' | 'min' | 'max' | 'options'>): Slide
       return '#ffffff'
     case 'choice':
       return s.options?.[0] ?? ''
+    case 'text':
+      return ''
     default:
       return s.min ?? 0
   }
@@ -139,8 +142,9 @@ async function report(doc: SlidersDoc, notes: string[], made: readonly string[] 
     sliders.push({ id: s.id, label: s.label, group: s.group ?? null, kind: s.kind, value: s.value, targets })
     const limit = qualityLimitNote(s, ctx)
     const game = state.gameValues[s.id]
+    const place = sliderPlace(s, { scenePath: sceneStore.getState().path, doc: sceneStore.getState().doc })
     lines.push(
-      describeSlider(s) + (limit ? ` (${limit}; the scene's Quality decides)` : '') + (game !== undefined ? ` (game code set it to ${JSON.stringify(game)} this run)` : ''),
+      describeSlider(s) + (place.view === 'game' ? ' · Game view' : place.view === 'here' ? ' · Here view (this scene)' : ` · Here view of ${place.scenes.join(', ')}`) + (limit ? ` (${limit}; the scene's Quality decides)` : '') + (game !== undefined ? ` (game code set it to ${JSON.stringify(game)} this run)` : ''),
       ...(s.kind === 'button'
         ? [`  - a button: game code runs game.sliders.onPress("${s.id}", () => ...); press it with press`]
         : targets.length ? targets.map((t) => `  - ${t}`) : ['  - no targets: game code reads it with game.sliders.get("' + s.id + '")']),

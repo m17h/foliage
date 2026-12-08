@@ -297,3 +297,99 @@ From an independent hands-on review of Tuning, screen filters and the agent path
     empty panel; reference example 2 has `"value": 0.4`.
 
 Tool budget: 71,172 of 72,000 (play_game 2,992).
+
+## Game and Here views (2026-12-08, branch wt/tuning-views)
+
+The owner: "for the tuning panel, that's exactly what I mean where you swap views." Plus: typing
+values, and the control kind that fits each setting.
+
+**Two views, one panel.** A `Game | Here` switch (kit `SegmentedControl`) under the header. Which
+view a control belongs to is worked out from its targets (`shared/sliders/views.ts`), so no new
+field and old `sliders.json` files sort themselves:
+- *Game*: targets for every scene (`"*"`), screen filters, material files, terrain files other
+  than the open scene's, code-only controls and buttons. **A control with targets of both kinds
+  counts as Game** (it changes the whole game, so that is where people look for it).
+- *Here*: every target is pinned to a scene (one object, the scene's look, its layers, its own
+  terrain). Controls pinned to another scene are listed in Game under "Other scenes" (collapsible),
+  so nothing is ever out of sight.
+- *Here with a selection*: the selected object's name, the controls that drive it (game-wide ones
+  too, with a small globe mark), then one-click suggestions, then "Ask AI for a control for <name>"
+  (drafts the chat), then the rest of this scene's controls ("This scene"). Nothing selected: this
+  scene's controls and a one-line hint. In the paused game Here follows the paused-game selection
+  (it is the scene store's selection).
+- The switch is remembered (`foliage.tuning.view`), never changes on selection; a dot on "Here"
+  says the selection has controls or suggestions. When the AI makes or changes a control the panel
+  shows the view it is in (Here keeps a control that drives the selection).
+- In Play the starred pill shows starred controls of both views, as before.
+
+**Suggestions** (`sliders/suggest.ts`), general for any object: the settings each behavior shows
+first on its card (the inspector's own first view: ungrouped first three, or named non-"More"
+groups; numbers, on/off, lists, colors, short words; at most three per behavior), then light
+brightness, the object's color (sprite, shape or light) and its size; at most four. Settings a
+control already drives and parameters that follow a control in code (`slider:`) are left out.
+"Add to Tuning" is `makeSliderFor` (the control starts where the setting is; nothing moves).
+
+**Moving between views.** The row's menu (and right-click) has "Use across the game…" (Here →
+Game) and "Only here" (Game → Here); dragging a row's name onto the other segment does the same
+(a pointer drag with a small chip, so it works over the game too; the segment lights up).
+- Widening asks one question in a popover anchored to the row, listing only what makes sense
+  (`widenChoices`): "This <name> only" (now: closes), "Every <Crate>" (copies of the same reusable
+  object, new target kind `copies:<file>`), "Everything with <Behavior>" (the behavior whose
+  setting it is, else each behavior the object has, at most three), "Everything tagged <tag>",
+  "Every <light/sprite/shape…>", "In every scene" (scene-wide targets: the look, a tag); each with
+  how many objects of this scene it reaches. One answer applies at once without the popover.
+  Object targets of the chosen group become that group in every scene; scene-pinned targets
+  become `"*"`; old bases go (new ones are recorded per scene). A label named after the one object
+  ("Player run speed") drops the name ("Run speed").
+- Narrowing pins entity targets to the selected objects they match (`object:<id>` in this scene),
+  else every scene-wide target to this scene. Controls with file targets (filters, materials) or no
+  targets cannot be "only here" (the item is hidden; a drag says why).
+- Both keep the value and are **one undo step**; the targets the control lets go of are put back
+  first (`rescoped` steps in `sliders/store.ts`: `transition` puts back the removed targets, in
+  other scene files too, then applies the new ones), so undo/redo are exact in every scene (test).
+
+**Kinds that fit, and typing.**
+- New kind **text** (`kind: 'text'`, a string up to 200 characters, `set` targets): an inline
+  field on the row (Enter or leaving sets it, Esc puts it back). "Make a … for this" picks what
+  fits: numbers → slider, on/off → switch, lists → choice, colors → the color control first (hue
+  and brightness sliders beside it), words → text (behavior string parameters now offer it).
+  `game.sliders.get` gives the words. Runtime, tool, reference and editor (Kind: Text) know it.
+- **Vectors (x/y/z) were skipped**: a control's value is one number, switch, word or color
+  (`SliderValueSchema`); an x/y/z control would need a new value shape in the file, the runtime,
+  the protocol and every mapping. Per-axis sliders and the size multiplier already cover it.
+- Every number row's value is a small field: it shows its border under the pointer or with focus;
+  click or Enter types ("7", "7 m/s", "1,5": the unit is ignored), Esc cancels, arrow keys and the
+  wheel nudge it while it has focus (Shift ten steps; a burst is one undo step). A typed value past
+  either end widens the range to hold it (blend ends carried on so nothing else moves; refused for
+  colors and curves, which say "Kept inside …") and the row says so for a moment ("Range is now
+  2–20 m/s"). Enter commits directly (the blur after it may never come when the row re-renders).
+
+**Claude.** The `sliders` tool description says in one sentence how the panel files controls
+(+115 characters; tool budget 71,287 of 72,000); `engine_reference("sliders")` explains the two
+views and lists the kinds with when to use each, and `copies:` targets. Controls made with
+game-wide targets land in Game by themselves; the tool's answer says which view each control is
+in ("· Game view", "· Here view (this scene)").
+
+**The game's HUD (#4).** In Play in the editor the runtime walks its UI layer about three times a
+second (`runtime/hud-boxes.ts`: elements that draw something, shown and not faded; boxes over 40%
+of the view are backdrops and are looked into; rounded to 4 px; at most 40, biggest first; at most
+600 elements per walk) and sends **`ui-boxes {boxes: UiBox[], size}`** (game → editor, new; in
+`GameMessage` of `shared/play.ts` next to the Tuning block, validated in `play/protocol.ts`,
+handled in `controller.ts` → `sliders/hud.ts`) only when they changed. The panel and the starred
+pill, while playing and paused, then take the place that hides the least HUD (`placeAvoidingHud`:
+each corner, and offsets just past boxes along that corner's side; cost = how much HUD is hidden,
+where a fully hidden piece counts 1 whatever its size, plus a little for distance and for leaving
+the remembered corner). A corner the user dragged it to (`cornerChosen`) is kept; when it would
+hide more than a sliver of HUD the panel slides along that side just far enough. Hysteresis: the
+current place stays unless a new one is clearly better; nothing moves while the pointer is over
+it; offsets slide (CSS transition), a corner change fades in. Without a report (older game pages)
+the old bottom-band lift applies. Screenshots: Lantern Hollow with the panel dragged top right
+slides under the lives counter; Ring Runner's panel stands above the key hints.
+
+**Tests.** `shared/sliders/views.test.ts` (sorting, choices, widen/narrow rewrites),
+`renderer/src/sliders/hud.test.ts` (placement, hysteresis, chosen corner),
+`runtime/hud-boxes.test.ts`, store tests (widen across scenes with undo/redo, narrow with put back,
+typed values widening, text controls), runtime (copies, text), protocol (`ui-boxes`), and UI
+scenario 12 (Lantern Hollow: select the player, Here, add the Run speed suggestion, type "11 m/s",
+Use across the game → Everything with PlatformerCharacter, the row in Game, a second scene's file
+and the scene opened both at 11).

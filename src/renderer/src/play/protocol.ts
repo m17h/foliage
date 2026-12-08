@@ -11,6 +11,7 @@ import {
   GAME_CHANNEL,
   PICK_MAX,
   SNAPSHOT_ENTITY_LIMIT,
+  UI_BOXES_MAX,
   type ErrorOrigin,
   type GameMessage,
   type GameSnapshot,
@@ -229,6 +230,12 @@ const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('slider-set'), id: capped(40), value: z.union([z.number(), z.boolean(), capped(60)]) }),
   z.object({ type: z.literal('slider-fought'), id: capped(40), target: capped(800), note: capped(MAX_TEXT) }),
   z.object({ type: z.literal('slider-pressed'), id: capped(40), handlers: z.number().int().min(0), failed: z.array(capped(300)).max(3) }),
+  // Where the game's own UI draws (the Tuning panel keeps clear of it).
+  z.object({
+    type: z.literal('ui-boxes'),
+    boxes: z.array(z.object({ x: finite.min(-100_000).max(100_000), y: finite.min(-100_000).max(100_000), width: finite.min(0).max(100_000), height: finite.min(0).max(100_000) })).max(UI_BOXES_MAX),
+    size: z.object({ width: finite.min(0).max(100_000), height: finite.min(0).max(100_000) }),
+  }),
 ])
 
 /**

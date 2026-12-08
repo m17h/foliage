@@ -7,10 +7,11 @@ import { toast } from '@/components/ui'
 import { coerceSliderValue, sliderDefault, sliderIdFor, sliderRange, type Slider, type SliderTarget, type SlidersDoc, type TargetValue } from '@shared/sliders/format'
 import { resolveTarget, unmixedTarget } from '@shared/sliders/apply'
 import type { fieldInfo } from '@shared/sliders/address'
-import { commitSliders, findSlider, prepareTargets, revealSliders, sliderContext, slidersStore } from './store'
+import { commitSliders, findSlider, prepareTargets, revealSliders, setValue, sliderContext, slidersStore } from './store'
 import { sceneStore } from '@/store/scene'
 import { fieldWords } from './describe'
 import { endsAround } from '@shared/sliders/mapping'
+import { narrowTargets, widenSubject, widenTargets, type ViewContext, type WidenChoice } from '@shared/sliders/views'
 
 function doc(): SlidersDoc {
   return slidersStore.getState().doc
@@ -133,6 +134,7 @@ function kindOf(type: string | undefined): Slider['kind'] | null {
   if (type === 'boolean') return 'switch'
   if (type === 'color') return 'color'
   if (type === 'string') return 'choice'
+  if (type === 'text') return 'text'
   return null
 }
 
@@ -194,7 +196,7 @@ export async function makeSliderFor(address: SettingAddress, options: { hue?: bo
     slider = { id, label, kind: 'number', min: address.min ?? 0, max: address.max ?? 3, step: address.step ?? 0.01, unit: address.unit ?? '×', value: 1, default: 1, targets: targetsFor(address, 'multiply') }
   } else {
     // Custom data has no schema: what is there says what it is.
-    const type = info?.type === 'other' ? (typeof current === 'number' ? 'number' : typeof current === 'boolean' ? 'boolean' : isHex(current) ? 'color' : undefined) : info?.type
+    const type = info?.type === 'other' ? (typeof current === 'number' ? 'number' : typeof current === 'boolean' ? 'boolean' : isHex(current) ? 'color' : typeof current === 'string' ? 'text' : undefined) : info?.type
     const kind = kindOf(type)
     if (!kind) {
       toast.error('Cannot make a slider for this setting', { description: 'Sliders drive numbers, colors, on/off settings and lists.' })
@@ -207,8 +209,11 @@ export async function makeSliderFor(address: SettingAddress, options: { hue?: bo
       slider = { id, label, kind, value: current, default: current, targets: targetsFor(address, 'set') }
     } else if (kind === 'choice' && typeof current === 'string' && info?.options && info.options.length >= 2) {
       slider = { id, label, kind, options: info.options.slice(0, 12), value: current, default: current, targets: targetsFor(address, 'set') }
+    } else if ((kind === 'text' || (kind === 'choice' && !info?.options?.length)) && typeof current === 'string') {
+      // Words with no list to pick from (a title, a message): a text control.
+      slider = { id, label, kind: 'text', value: current.slice(0, 200), default: current.slice(0, 200), targets: targetsFor(address, 'set') }
     } else {
-      toast.error('Cannot make a slider for this setting', { description: 'Sliders drive numbers, colors, on/off settings and lists.' })
+      toast.error('Cannot make a slider for this setting', { description: 'Controls drive numbers, colors, on/off settings, lists and words.' })
       return null
     }
   }
@@ -256,7 +261,7 @@ export async function addSettingToSlider(sliderId: string, address: SettingAddre
     targets = targetsFor(address, slider.kind === 'number' ? 'hue' : 'set').map((target) => (slider.kind === 'number' ? { ...target, amount: 0.45 } : target))
   } else if (type === 'boolean' && slider.kind === 'switch') {
     targets = targetsFor(address, 'set')
-  } else if (type === 'string' && slider.kind === 'choice') {
+  } else if (type === 'string' && (slider.kind === 'choice' || slider.kind === 'text')) {
     targets = targetsFor(address, 'set')
   } else {
     toast.error('Cannot add this setting to that slider', { description: `A ${slider.kind} slider cannot drive ${type === 'boolean' ? 'an on/off setting' : type === 'color' ? 'a color' : 'this setting'}.` })
@@ -389,6 +394,7 @@ export function setSliderKind(id: string, kind: Slider['kind']): void {
       if (kind === 'number') return !t.to || Array.isArray(t.to)
       if (kind === 'switch') return t.map === 'set' || t.map === 'blend'
       if (kind === 'color') return t.map === 'set' || t.map === 'multiply'
+      if (kind === 'text') return t.map === 'set' && !t.to
       return !!t.to && !Array.isArray(t.to)
     }
     next.targets = s.targets.filter(keep)
@@ -411,12 +417,15 @@ export function setSliderKind(id: string, kind: Slider['kind']): void {
         next.options = s.options ?? ['Low', 'Medium', 'High']
         next.value = next.options.includes(String(s.value)) ? s.value : next.options[0]!
         break
+      case 'text':
+        next.value = typeof s.value === 'string' ? s.value : String(s.value)
+        break
       case 'button':
         next.value = false
         break
     }
     return next
-  }, `Make ${slider.label} a ${kind === 'button' ? 'button' : kind === 'choice' ? 'choice' : kind}`)
+  }, `Make ${slider.label} a ${kind === 'button' ? 'button' : kind === 'choice' ? 'choice' : kind === 'text' ? 'text control' : kind}`)
   if (dropped) toast.info(`${dropped} setting${dropped === 1 ? '' : 's'} it drove cannot follow a ${kind} and ${dropped === 1 ? 'was' : 'were'} let go`)
 }
 
@@ -442,4 +451,124 @@ export function addControl(kind: 'number' | 'switch' | 'button', label: string):
 /** What a number slider's targets get while its switch is off. */
 export function setToggleOffValue(id: string, offValue: number): void {
   replace(id, (s) => (s.kind !== 'number' || !s.toggle || s.toggle.offValue === offValue ? s : { ...s, toggle: { ...s.toggle, offValue } }), 'Change value when off')
+}
+
+// --- typed values ------------------------------------------------------------------------------
+
+/**
+ * A number typed into a row ("7", "7 m/s", "1,5"): null when there is none in it. A leading
+ * sign and a decimal comma are understood; the unit is ignored.
+ */
+export function parseTyped(text: string): number | null {
+  const match = /[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[-+]?\d+)?/i.exec(text.trim())
+  if (!match) return null
+  const n = Number(match[0].replace(',', '.'))
+  return Number.isFinite(n) ? n : null
+}
+
+/**
+ * The range a number slider needs to hold `value`, keeping what every position means now: ends
+ * of targets that follow it between two numbers (`to`) are carried on in a straight line.
+ * Null when the range cannot grow without changing them (colors, curves), or when it already fits.
+ */
+export function widenedFor(slider: Slider, value: number): Pick<Slider, 'min' | 'max' | 'targets' | 'toggle'> | null {
+  if (slider.kind !== 'number') return null
+  const [min, max] = sliderRange(slider)
+  if (value >= min && value <= max) return null
+  const lo = Math.min(min, value)
+  const hi = Math.max(max, value)
+  const span = max - min
+  let ok = true
+  const targets = slider.targets.map((t) => {
+    if (!t.to || !Array.isArray(t.to)) return t
+    const [a, b] = t.to
+    if (typeof a !== 'number' || typeof b !== 'number' || (t.curve && t.curve !== 'linear')) {
+      ok = false
+      return t
+    }
+    const at = (x: number) => tidy(a + ((b - a) * (x - min)) / span)
+    return { ...t, to: [at(lo), at(hi)] as [number, number] }
+  })
+  if (!ok) return null
+  // A switched-off slider keeps giving what it gave (its off value was the old minimum).
+  const toggle = slider.toggle && slider.toggle.offValue === undefined && lo < min ? { ...slider.toggle, offValue: min } : slider.toggle
+  return { min: tidy(lo), max: tidy(hi), targets, ...(toggle ? { toggle } : {}) }
+}
+
+/**
+ * A value typed into a number row: one undo step. Outside the range the range grows to hold it
+ * (when it can: see `widenedFor`); the answer says what happened, for the row's quiet note.
+ */
+export function typeValue(id: string, value: number): { widened: [number, number] | null; clamped: boolean } {
+  const slider = findSlider(id)
+  if (!slider || slider.kind !== 'number') return { widened: null, clamped: false }
+  const wider = widenedFor(slider, value)
+  if (!wider) {
+    const [min, max] = sliderRange(slider)
+    setValue(id, value)
+    return { widened: null, clamped: value < min || value > max }
+  }
+  void prepareTargets(slider).then(() => {
+    const current = findSlider(id)
+    if (!current) return
+    const next = { ...current, ...wider, value: 0 }
+    const coerced = coerceSliderValue(next, value)
+    replace(id, () => ({ ...next, value: coerced ?? value, ...(current.targets.some((t) => t.from) ? { targets: next.targets.map(unmixedTarget) } : {}) }), `Set ${current.label}`)
+  })
+  return { widened: [wider.min!, wider.max!], clamped: false }
+}
+
+/** Words typed into a text control: one undo step. */
+export function typeText(id: string, text: string): void {
+  setValue(id, text)
+}
+
+// --- Game and Here ----------------------------------------------------------------------------
+
+/** Where the views are worked out from now (the open scene). */
+export function viewContext(): ViewContext {
+  const scene = sceneStore.getState()
+  return { scenePath: scene.path, doc: scene.doc }
+}
+
+/**
+ * "Use across the game": the control's targets reach the chosen group in every scene (other scene
+ * files are written; what the old targets drove goes back first). The value stays. One undo step.
+ */
+export function widenToGame(id: string, choice: WidenChoice): boolean {
+  const slider = findSlider(id)
+  if (!slider) return false
+  const ctx = viewContext()
+  const targets = widenTargets(slider, choice, ctx)
+  if (!targets) return false
+  // Named after the one object it drove ("Hero run speed"): now it is just "Run speed".
+  const subject = widenSubject(slider, ctx)
+  const name = subject?.name?.trim()
+  const label = name && choice.kind !== 'scenes' && slider.label.toLowerCase().startsWith(name.toLowerCase() + ' ') ? slider.label.slice(name.length + 1).replace(/^./, (c) => c.toUpperCase()) : slider.label
+  return rescope(slider, targets, `Use ${label} across the game`, label)
+}
+
+/**
+ * "Only here": the control drives only the selected objects it drove (or, with nothing selected,
+ * its targets in the open scene); elsewhere things go back to how they were. One undo step.
+ */
+export function narrowToHere(id: string, selection: readonly string[]): boolean {
+  const slider = findSlider(id)
+  if (!slider) return false
+  const targets = narrowTargets(slider, selection, viewContext())
+  if (!targets) return false
+  return rescope(slider, targets, `Use ${slider.label} only here`)
+}
+
+function rescope(slider: Slider, targets: SliderTarget[], label: string, name = slider.label): boolean {
+  void prepareTargets({ targets: [...slider.targets, ...targets] }).then(() => {
+    const current = slidersStore.getState().doc
+    try {
+      commitSliders(label, { ...current, sliders: current.sliders.map((s) => (s.id === slider.id ? { ...s, targets, label: name } : s)) }, { rescoped: [slider.id] })
+      revealSliders([slider.id])
+    } catch (error) {
+      toast.error('That control cannot move there', { description: error instanceof Error ? error.message : String(error) })
+    }
+  })
+  return true
 }

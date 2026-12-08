@@ -107,6 +107,8 @@ export function SliderSource({
   if (!address || !connected) return <div className={cn('flex min-w-0 flex-1', className)}>{children}</div>
   // A color: the plain slider turns its hue, and the menu says so; a color control and brightness are beside it.
   const made = choices ?? [{ label: menuLabel ?? (color ? 'Make a hue slider for this' : 'Make a slider for this'), address }]
+  // A color: the color control first (what fits it), then a hue and a brightness slider.
+  const colorFirst = color && !choices
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -131,6 +133,11 @@ export function SliderSource({
             <ContextMenuSeparator />
           </>
         ) : null}
+        {colorFirst ? (
+          <ContextMenuItem icon={Palette} onSelect={() => void makeSliderFor(address, { hue: false })}>
+            Make a color control for this
+          </ContextMenuItem>
+        ) : null}
         {made.map((choice) => (
           <ContextMenuItem key={choice.label} icon={SlidersHorizontal} onSelect={() => void makeSliderFor(choice.address)}>
             {choice.label}
@@ -141,9 +148,11 @@ export function SliderSource({
             <ContextMenuItem icon={SunMedium} onSelect={() => void makeSliderFor(address, { brightness: true })}>
               Make a brightness slider for this
             </ContextMenuItem>
-            <ContextMenuItem icon={Palette} onSelect={() => void makeSliderFor(address, { hue: false })}>
-              Make a color control for this
-            </ContextMenuItem>
+            {colorFirst ? null : (
+              <ContextMenuItem icon={Palette} onSelect={() => void makeSliderFor(address, { hue: false })}>
+                Make a color control for this
+              </ContextMenuItem>
+            )}
           </>
         ) : null}
         {sliders.length ? (

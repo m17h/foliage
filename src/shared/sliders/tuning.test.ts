@@ -135,6 +135,6 @@ describe('answers for the AI', () => {
   })
 
   it('the reference covers the kinds, every scene, filters, the verify loop and what fights a slider', () => {
-    for (const words of ['kind: number (default) | switch | color | choice | button', 'every scene', 'filter:<id>', 'Check it works', 'Things that fight a slider', 'onPress', 'TopDownCharacter walkSpeed', 'toggle']) expect(SLIDERS_REFERENCE).toContain(words)
+    for (const words of ['kind: number (default) | switch | color | choice | text | button', 'Two views', 'copies:<file.object.json>', 'every scene', 'filter:<id>', 'Check it works', 'Things that fight a slider', 'onPress', 'TopDownCharacter walkSpeed', 'toggle']) expect(SLIDERS_REFERENCE).toContain(words)
   })
 })

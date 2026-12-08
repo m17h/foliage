@@ -99,6 +99,27 @@ describe('game.sliders', () => {
     expect(() => sliders.set('nope', 1)).toThrow(/no slider "nope"/)
   })
 
+  it('drives every copy of a reusable object, and words with a text control', async () => {
+    const { sliders } = await setup()
+    const a = t!.game.spawn({ name: 'Crate', components: { copyOf: { file: 'assets/objects/crate.object.json' }, light: { kind: 'point', intensity: 1, color: '#ffffff' } } as never })
+    const b = t!.game.spawn({ name: 'Crate 2', components: { copyOf: { file: 'assets/objects/crate.object.json' }, light: { kind: 'point', intensity: 1, color: '#ffffff' } } as never })
+    const file: SlidersDoc = {
+      format: 'foliage.sliders',
+      version: 1,
+      sliders: [
+        { id: 'glow', label: 'Crate glow', kind: 'number', min: 0, max: 5, value: 1, targets: [{ on: 'copies:assets/objects/crate.object.json', field: 'light.intensity', map: 'set', scene: '*' }] },
+        { id: 'title', label: 'Title', kind: 'text', value: 'Hello', targets: [] },
+      ],
+    }
+    sliders.useFile(file)
+    sliders.set('glow', 3)
+    expect(t!.world.getEntity(a.id)!.light!.intensity).toBe(3)
+    expect(t!.world.getEntity(b.id)!.light!.intensity).toBe(3)
+    expect(t!.world.getEntity('sun')!.light!.intensity).toBe(2)
+    sliders.set('title', 'Level two')
+    expect(sliders.get<string>('title')).toBe('Level two')
+  })
+
   it('updates parameters that follow a slider', async () => {
     const { sliders } = await setup()
     sliders.useFile(doc(1))

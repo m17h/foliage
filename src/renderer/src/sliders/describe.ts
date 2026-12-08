@@ -7,9 +7,11 @@ import { create } from 'zustand'
 import { parseOn } from '@shared/sliders/address'
 import { sliderRange, type Slider, type SliderTarget } from '@shared/sliders/format'
 import type { SceneDoc } from '@shared/scene'
+import type { TuningView } from '@shared/sliders/views'
 import { planSlider, type SliderContext } from '@shared/sliders/apply'
 import { COVER_DENSITY_CAP } from '@shared/terrain/density'
 import { filterDoc } from '@/filters/store'
+import { plainWords } from '@shared/naming'
 
 const WORDS: Record<string, string> = {
   timeOfDay: 'time of day',
@@ -66,6 +68,8 @@ export function onWords(target: Pick<SliderTarget, 'on'>, doc: SceneDoc | null):
       return `Objects tagged ${on.tag}`
     case 'behavior':
       return `Objects with ${on.name}`
+    case 'copies':
+      return `Every ${objectFileName(on.file)}`
     case 'all':
       return `All ${WORDS[on.component] ?? on.component}${on.component.endsWith('s') ? '' : 's'}`
     case 'terrain':
@@ -77,6 +81,12 @@ export function onWords(target: Pick<SliderTarget, 'on'>, doc: SceneDoc | null):
     case 'filter':
       return `Filter ${filterDoc(on.id)?.label ?? on.id}`
   }
+}
+
+/** A reusable object's name from its file: "assets/objects/crate.object.json" -> "Crate". */
+export function objectFileName(path: string): string {
+  const stem = (path.split('/').pop() ?? path).replace(/\.object\.json$/i, '')
+  return plainWords(stem) || stem
 }
 
 function fileName(path: string): string {
@@ -106,6 +116,7 @@ export function valueText(slider: Slider): string {
   const v = slider.value
   if (slider.kind === 'button') return ''
   if (slider.kind === 'switch') return v ? 'On' : 'Off'
+  if (slider.kind === 'text') return String(v)
   if (slider.kind === 'number' && slider.toggle && !slider.toggle.on) return 'Off'
   if (slider.kind !== 'number' || typeof v !== 'number') return String(v)
   const [min, max] = sliderRange(slider)
@@ -154,10 +165,22 @@ interface PanelState {
   /** The control whose Edit popover is open (kept here so it stays open when its row moves to another group). */
   editing: string | null
   setEditing(id: string | null): void
+  /** The corner was dragged there by the user (respected over the game's HUD unless that covers it heavily). */
+  cornerChosen: boolean
+  /** Which view shows: Game (game-wide controls) or Here (what is selected, this scene). Remembered; never switched by selecting. */
+  view: TuningView
+  setView(view: TuningView): void
+  /** The control whose "Use across the game for…" question is open. */
+  widening: string | null
+  setWidening(id: string | null): void
+  /** A row is being dragged over Game or Here (it moves there when let go). */
+  dropTarget: TuningView | null
+  setDropTarget(view: TuningView | null): void
 }
 
 export type PanelCorner = 'tl' | 'tr' | 'bl' | 'br'
 const CORNER_KEY = 'foliage.sliders.corner'
+const VIEW_KEY = 'foliage.tuning.view'
 const CORNERS: readonly PanelCorner[] = ['tl', 'tr', 'bl', 'br']
 
 export const useSlidersPanel = create<PanelState>((set, get) => ({
@@ -178,8 +201,38 @@ export const useSlidersPanel = create<PanelState>((set, get) => ({
       return 'br'
     }
   })(),
+  cornerChosen: (() => {
+    try {
+      return CORNERS.includes(localStorage.getItem(CORNER_KEY) as PanelCorner)
+    } catch {
+      return false
+    }
+  })(),
+  view: (() => {
+    try {
+      return localStorage.getItem(VIEW_KEY) === 'here' ? 'here' : 'game'
+    } catch {
+      return 'game'
+    }
+  })(),
+  setView(view) {
+    set({ view })
+    try {
+      localStorage.setItem(VIEW_KEY, view)
+    } catch {
+      // Remembering is a nicety.
+    }
+  },
+  widening: null,
+  setWidening(widening) {
+    set({ widening })
+  },
+  dropTarget: null,
+  setDropTarget(dropTarget) {
+    if (get().dropTarget !== dropTarget) set({ dropTarget })
+  },
   setCorner(corner) {
-    set({ corner })
+    set({ corner, cornerChosen: true })
     try {
       localStorage.setItem(CORNER_KEY, corner)
     } catch {

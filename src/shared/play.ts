@@ -489,6 +489,21 @@ export type TuningGameMessage =
   | { type: 'slider-fought'; id: string; target: string; note: string }
   /** A button was pressed (`slider-press`): how many `onPress` handlers ran (0: nothing listens) and the errors of those that failed. */
   | { type: 'slider-pressed'; id: string; handlers: number; failed: string[] }
+  /**
+   * Play in the editor: the boxes of what the game's own UI draws now (CSS pixels from the view's top-left, at most
+   * `UI_BOXES_MAX`, backdrops left out), and the view's size. Sent a few times a second at most, only when they changed:
+   * the Tuning panel and its pill sit where they cover the least of it.
+   */
+  | { type: 'ui-boxes'; boxes: UiBox[]; size: { width: number; height: number } }
+
+/** A box on the game view (CSS pixels from its top-left corner). */
+export interface UiBox {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+export const UI_BOXES_MAX = 40
 
 /** Envelope for `postMessage` in both directions, so unrelated messages are ignored. */
 export interface GameEnvelope<M> {

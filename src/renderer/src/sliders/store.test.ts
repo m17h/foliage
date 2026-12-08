@@ -392,3 +392,91 @@ describe('editing controls by hand', () => {
     expect(m.store.slidersStore.getState().doc.sliders.map((s) => [s.id, s.kind])).toEqual([[a, 'number'], [b, 'button']])
   })
 })
+
+describe('Game and Here views', () => {
+  const ctx = () => ({ scenePath: MAIN, doc: openDoc() })
+
+  it('a control made from one object is Here; "Use across the game" (everything with the behavior) reaches every scene, keeps the value, one undo step', async () => {
+    const { sliderPlace, widenChoices } = await import('@shared/sliders/views')
+    const { worldUndoTarget } = await import('@/terrain/store')
+    const id = await m.actions.makeSliderFor({ on: ['object:hero'], field: 'behaviors.Platformer.runSpeed', label: 'Run speed', min: 0.5, max: 25, step: 0.1, unit: 'm/s' })
+    await settle()
+    const made = m.store.findSlider(id!)!
+    expect(sliderPlace(made, ctx()).view).toBe('here')
+    m.store.setValue(made.id, 9)
+    await settle()
+    expect(runSpeedIn(openDoc(), 'hero')).toBe(9)
+    expect(runSpeedIn(fileScene(LEVEL2), 'hero2')).toBe(5)
+    const choices = widenChoices(m.store.findSlider(id!)!, ctx())
+    expect(choices.map((c) => c.kind)).toEqual(['behavior', 'tag'])
+    expect(m.actions.widenToGame(id!, choices[0]!)).toBe(true)
+    await settle()
+    const wide = m.store.findSlider(id!)!
+    expect(wide.targets).toEqual([expect.objectContaining({ on: 'behavior:Platformer', field: 'behaviors.Platformer.runSpeed', scene: '*' })])
+    expect(wide.value).toBe(9)
+    expect(sliderPlace(wide, ctx()).view).toBe('game')
+    expect(runSpeedIn(openDoc(), 'hero')).toBe(9)
+    expect(runSpeedIn(fileScene(LEVEL2), 'hero2')).toBe(9)
+    // One undo step: back to this object only, level 2 as it was.
+    expect(worldUndoTarget().undoLabel).toBe('Use Run speed across the game')
+    worldUndoTarget().undo()
+    await settle()
+    expect(m.store.findSlider(id!)!.targets[0]!.on).toBe('object:hero')
+    expect(runSpeedIn(openDoc(), 'hero')).toBe(9)
+    expect(runSpeedIn(fileScene(LEVEL2), 'hero2')).toBe(5)
+    worldUndoTarget().redo()
+    await settle()
+    expect(runSpeedIn(fileScene(LEVEL2), 'hero2')).toBe(9)
+  })
+
+  it('"Only here" pins a game-wide control to the selected object; other scenes go back to how they were', async () => {
+    const { sliderPlace, canNarrow } = await import('@shared/sliders/views')
+    await edit({ make: [{ id: 'run', label: 'Run speed', min: 2, max: 14, kind: 'number', targets: [{ on: 'tag:player', field: 'behaviors.Platformer.runSpeed', map: 'set' }] }] })
+    await edit({ values: { run: 12 } })
+    await settle()
+    expect(runSpeedIn(fileScene(LEVEL2), 'hero2')).toBe(12)
+    expect(canNarrow(m.store.findSlider('run')!, ctx())).toBe(true)
+    expect(m.actions.narrowToHere('run', ['hero'])).toBe(true)
+    await settle()
+    const narrow = m.store.findSlider('run')!
+    expect(narrow.targets).toEqual([expect.objectContaining({ on: 'object:hero', field: 'behaviors.Platformer.runSpeed', scene: MAIN })])
+    expect(sliderPlace(narrow, ctx()).view).toBe('here')
+    expect(runSpeedIn(openDoc(), 'hero')).toBe(12)
+    expect(runSpeedIn(fileScene(LEVEL2), 'hero2')).toBe(5)
+  })
+
+  it('screen filters and code-only controls are Game and cannot be only here', async () => {
+    const { sliderPlace, canNarrow } = await import('@shared/sliders/views')
+    await edit({ make: [{ id: 'difficulty', label: 'Difficulty', kind: 'choice', options: ['Easy', 'Hard'], value: 'Easy', targets: [] }] })
+    const s = m.store.findSlider('difficulty')!
+    expect(sliderPlace(s, ctx()).view).toBe('game')
+    expect(canNarrow(s, ctx())).toBe(false)
+  })
+
+  it('a typed value past the end widens the range (blend ends carried on), one undo step', async () => {
+    await edit({ make: [{ id: 'run', label: 'Run speed', min: 2, max: 14, kind: 'number', value: 6, targets: [{ on: 'object:hero', field: 'behaviors.Platformer.runSpeed', map: 'set' }] }] })
+    expect(m.actions.parseTyped('20 m/s')).toBe(20)
+    expect(m.actions.parseTyped('1,5')).toBe(1.5)
+    expect(m.actions.parseTyped('m/s')).toBeNull()
+    const r = m.actions.typeValue('run', 20)
+    expect(r.widened).toEqual([2, 20])
+    await settle()
+    const s = m.store.findSlider('run')!
+    expect([s.min, s.max, s.value]).toEqual([2, 20, 20])
+    expect(runSpeedIn(openDoc(), 'hero')).toBe(20)
+    const blend = { ...s, min: 0, max: 10, targets: [{ ...s.targets[0]!, map: 'blend' as const, to: [0, 5] as [number, number] }] }
+    expect(m.actions.widenedFor(blend, 20)!.targets[0]!.to).toEqual([0, 10])
+  })
+
+  it('a text control drives words, and "Make a slider for this" picks it for a plain words setting', async () => {
+    await edit({ make: [{ id: 'title', label: 'Title', kind: 'text', targets: [{ on: 'object:hero', field: 'custom.title', map: 'set' }] }] }).catch(() => undefined)
+    m.scene.sceneStore.getState().commit('Title', (doc) => ({ ...doc, entities: doc.entities.map((e) => (e.id === 'hero' ? { ...e, components: { ...e.components, sign: { text: 'Hello' } } as Entity['components'] } : e)) }))
+    const id = await m.actions.makeSliderFor({ on: ['object:hero'], field: 'sign.text', label: 'Text' })
+    const s = m.store.findSlider(id!)!
+    expect(s.kind).toBe('text')
+    expect(s.value).toBe('Hello')
+    m.store.setValue(s.id, 'Bye')
+    await settle()
+    expect((openDoc().entities.find((e) => e.id === 'hero')!.components as Record<string, { text?: string }>).sign!.text).toBe('Bye')
+  })
+})

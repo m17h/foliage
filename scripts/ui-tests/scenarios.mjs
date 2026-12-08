@@ -8,7 +8,7 @@
  * set up the rest the quickest reliable way (the stores). Check state, not
  * pixels, and wait for it (`waitFor`), never sleep.
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const S = 'window.__foliage'
@@ -448,6 +448,65 @@ export const scenarios = [
       expect((await app.gameEval('window.__game.clock.elapsed')) === time, 'Game time ran while paused.')
       await app.click({ text: 'Stop', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+    },
+  },
+  {
+    name: 'Tuning views: select the player, add a suggested control in Here, type a value, use it across the game, a second scene follows',
+    async run(t) {
+      const { app } = t
+      await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
+      await app.click({ text: 'Play the Lantern Hollow demo' })
+      await waitForEditor(t, 60_000)
+      const project = await app.eval(`${S}.project.getState().project.path`)
+      // A second level: a copy of the first (as a user's Duplicate scene would make).
+      const LEVEL2 = 'scenes/level2.scene.json'
+      writeFileSync(join(project, LEVEL2), readFileSync(join(project, 'scenes', 'main.scene.json'), 'utf8'))
+      await app.waitFor(`JSON.stringify(${S}.project.getState().files).includes('level2.scene.json')`, 'the editor to see the second scene', 20_000)
+      // The Tuning panel, opened from the toolbar as a user does.
+      if (!(await app.eval(`!!document.querySelector('[data-testid=sliders-panel]')`))) await app.click('[data-testid=tuning-toolbar]')
+      await app.waitFor(`document.querySelector('[data-testid=tuning-views]')`, 'the Game | Here switch')
+      // Select the player (the quickest reliable way) and look at Here.
+      await app.eval(`${S}.scene.getState().select(['player'])`)
+      await app.click({ text: 'Here', selector: '[data-testid=tuning-views] button' })
+      await app.waitFor(`document.querySelector('[data-testid=sliders-panel]')?.dataset.view === 'here'`, 'the Here view')
+      const suggestion = '[data-suggestion="behaviors.PlatformerCharacter.runSpeed"]'
+      await app.waitFor(`document.querySelector('${suggestion}')`, 'a Run speed suggestion for the player')
+      await app.click(`${suggestion} button`)
+      const made = `${S}.sliders.getState().doc.sliders.find((s) => s.targets.some((t) => t.on === 'object:player' && t.field === 'behaviors.PlatformerCharacter.runSpeed'))`
+      await app.waitFor(`${made}`, 'the suggested control to be made')
+      const id = await app.eval(`${made}.id`)
+      const row = `[data-testid=sliders-panel] [data-slider-id="${id}"]`
+      await app.waitFor(`document.querySelector('${row}')?.dataset.view === 'here'`, 'the new control in Here')
+      // Type a value: click it, type with its unit, Enter.
+      await app.click(`${row} [data-testid=slider-value]`)
+      await app.waitFor(`document.activeElement?.getAttribute('aria-label')?.endsWith(' value')`, 'the value field to take the keyboard')
+      await app.call('dev:key', { text: '11 m/s', ms: 50 })
+      await app.key('Enter')
+      const playerSpeed = `${S}.scene.getState().doc.entities.find((e) => e.id === 'player').components.behaviors.PlatformerCharacter.runSpeed`
+      await app.waitFor(`${playerSpeed} === 11`, 'the typed value to reach the player')
+      // Its menu: Use across the game… → Everything with PlatformerCharacter.
+      const options = await app.eval(`(() => { const b = document.querySelector('${row} button[aria-label$=" options"]'); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+      await app.call('dev:click', { x: options[0], y: options[1], ms: 50 })
+      await app.click('[data-testid=tuning-widen]')
+      const choice = '[data-testid=tuning-widen-question] [data-choice="behavior:PlatformerCharacter"]'
+      await app.waitFor(`document.querySelector('${choice}')`, 'the question with Everything with PlatformerCharacter')
+      await app.click(choice)
+      await app.waitFor(`(() => { const s = ${S}.sliders.getState().doc.sliders.find((x) => x.id === ${JSON.stringify(id)}); return s && s.value === 11 && s.targets.length === 1 && s.targets[0].on === 'behavior:PlatformerCharacter' && s.targets[0].scene === '*' })()`, 'the control to reach everything with PlatformerCharacter in every scene')
+      // It is in Game now.
+      await app.click({ text: 'Game', selector: '[data-testid=tuning-views] button' })
+      await app.waitFor(`document.querySelector('${row}')?.dataset.view === 'game'`, 'the control in the Game view')
+      // The second scene follows: its file, and the scene when opened.
+      const level2Speed = () => {
+        const doc = JSON.parse(readFileSync(join(project, LEVEL2), 'utf8'))
+        return doc.entities.find((e) => e.id === 'player')?.components?.behaviors?.PlatformerCharacter?.runSpeed
+      }
+      const until = Date.now() + 15_000
+      while (level2Speed() !== 11) {
+        expect(Date.now() < until, `The second scene's file has run speed ${level2Speed()}, not 11.`)
+        await app.eval('new Promise((r) => setTimeout(r, 100))')
+      }
+      await app.eval(`${S}.project.getState().openScene(${JSON.stringify(LEVEL2)})`)
+      await app.waitFor(`${S}.scene.getState().path === ${JSON.stringify(LEVEL2)} && ${playerSpeed} === 11`, 'the second scene to open with the new run speed')
     },
   },
   {

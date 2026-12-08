@@ -366,6 +366,11 @@ exist is **Claude does the hard work, and you can point at anything and change i
   its code", draggable values in the code view, "Make a slider for this"), live in Play and the paused game,
   written back into the file as an undoable edit Claude is told about. Design:
   `docs/design/2026-12-08-live-numbers.md`. (L)
+- [ ] **G7 follow-up:** text values in code ("Game over") can't become Tuning controls yet. Tuning gained a
+  `text` kind on a parallel branch; connect `liveAddress` (`renderer/src/live-numbers/LiveControls.tsx`) and
+  `makeSliderFor` to it. (S)
+- [ ] **Next review round:** a hands-on blind review of the Game/Here views, Live numbers and round-2
+  rough-edge fixes (merged 2026-12-08 without a separate reviewer pass). (M)
 
 Full design for G1–G5: `docs/design/2026-12-08-pause-edit.md`.
 

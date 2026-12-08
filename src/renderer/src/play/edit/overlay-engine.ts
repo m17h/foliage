@@ -49,7 +49,7 @@ import { dropIntent, replaceImageOf, replaceModelOf, paintWithMaterial } from '@
 import { worldMatrix } from '@/world/transforms'
 import { clickTarget } from './click'
 import { loadUiDoc } from '@/ui-docs/store'
-import { editTarget, nodeLabelOf } from '@/ui-docs/ui-edit'
+import { editTarget, nodeLabelOf, uiNodeType } from '@/ui-docs/ui-edit'
 import { beginPausedUiDrag, type PausedUiDrag } from './ui-drag'
 import { sameUi, uiClickTarget } from './ui-select'
 import type { UiHit } from '@shared/play'
@@ -87,6 +87,8 @@ type Press = {
   body: 'no' | 'waiting' | 'moving' | 'ui'
   /** It began on the selected piece of the game's UI (a drag moves that piece). */
   onUi: boolean
+  /** It began just outside the selected UI piece (a near miss of its handles): a drag there moves nothing. */
+  halo?: boolean
 }
 type LookDrag = { kind: 'look'; pointerId: number; button: number; startX: number; startY: number; lastX: number; lastY: number; moved: boolean; pan: boolean; menu: boolean; alt: boolean }
 type HandleDrag = { kind: 'handles'; pointerId: number; button: number }
@@ -214,6 +216,7 @@ export class PausedEditOverlay implements PauseEditHandle {
     if (this.disposed) return
     if (this.gizmoDrag || this.flatMove) this.finishDrag(false)
     this.endUiDrag(false)
+    this.endNudge()
     this.disposed = true
     cancelAnimationFrame(this.rafId)
     for (const off of this.unsubscribers) off()
@@ -551,8 +554,11 @@ export class PausedEditOverlay implements PauseEditHandle {
         const pick = session.pick(x, y, { max: PICK_MAX })
         const edit = pauseEditStore.getState()
         const box = edit.uiDrag?.rect ?? edit.uiRect
-        const onUi = !!edit.ui && !!box && !e.altKey && x >= box.x - 2 && x <= box.x + box.width + 2 && y >= box.y - 2 && y <= box.y + box.height + 2
-        drag = { kind: 'press', pointerId: e.pointerId, button: 0, startX: x, startY: y, moved: false, shift: e.shiftKey || e.ctrlKey || e.metaKey, alt: e.altKey, pick, body: 'no', onUi }
+        const within = (m: number) => !!edit.ui && !!box && !e.altKey && x >= box.x - m && x <= box.x + box.width + m && y >= box.y - m && y <= box.y + box.height + m
+        const onUi = within(2)
+        // Just missed a handle on the edge: never grabs what is around it (the card the button is on).
+        const halo = !onUi && within(14)
+        drag = { kind: 'press', pointerId: e.pointerId, button: 0, startX: x, startY: y, moved: false, shift: e.shiftKey || e.ctrlKey || e.metaKey, alt: e.altKey, pick, body: 'no', onUi, halo }
       }
     } else if (e.button === 1 || e.button === 2) {
       if (e.button === 1) e.preventDefault()
@@ -595,7 +601,9 @@ export class PausedEditOverlay implements PauseEditHandle {
           return
         }
         // A press on the selected piece of the game's UI drags it at once.
-        if (drag.onUi) {
+        if (drag.halo) {
+          // A near miss of a handle: nothing moves.
+        } else if (drag.onUi) {
           this.beginUiDrag(drag, drag.startX, drag.startY)
           if (drag.body !== 'ui') drag.body = 'no'
         } else if (!drag.alt) {
@@ -645,7 +653,7 @@ export class PausedEditOverlay implements PauseEditHandle {
     if (drag.kind === 'handles') this.finishDrag(false)
     else if (drag.kind === 'press') {
       if (drag.body === 'ui') this.endUiDrag(false)
-      else if (drag.onUi && drag.moved) return
+      else if ((drag.onUi || drag.halo) && drag.moved) return
       else if (drag.body === 'moving') this.finishDrag(false)
       // A short drag let go before the game answered is a click (2D, as before: it would have moved the object).
       else if (!drag.moved || (drag.body === 'waiting' && this.view.flat)) void drag.pick.then((answer) => this.click(answer, drag))
@@ -738,7 +746,7 @@ export class PausedEditOverlay implements PauseEditHandle {
       case 'ui':
         // The game's own UI: the whole piece first, the part inside on the next click.
         scene.clearSelection()
-        this.selectUi(uiClickTarget(target.ui, store.ui))
+        this.selectUi(uiClickTarget(target.ui, store.ui, uiNodeType))
         return
       case 'game':
         scene.clearSelection()
@@ -774,7 +782,7 @@ export class PausedEditOverlay implements PauseEditHandle {
       } else if (target.kind === 'ui') {
         scene.clearSelection()
         const store = pauseEditStore.getState()
-        if (!store.ui || !(sameUi(store.ui, target.ui) || sameUi(uiClickTarget(target.ui, null), store.ui))) this.selectUi(uiClickTarget(target.ui, store.ui))
+        if (!store.ui || !(sameUi(store.ui, target.ui) || sameUi(uiClickTarget(target.ui, null, uiNodeType), store.ui))) this.selectUi(uiClickTarget(target.ui, store.ui, uiNodeType))
       }
     }
     this.events.menu(clientX, clientY)
@@ -902,7 +910,7 @@ export class PausedEditOverlay implements PauseEditHandle {
     if (answer?.ui) {
       sceneStore.getState().clearSelection()
       const store = pauseEditStore.getState()
-      const pick = uiClickTarget(answer.ui, store.ui)
+      const pick = uiClickTarget(answer.ui, store.ui, uiNodeType)
       if (!sameUi(store.ui, pick)) this.selectUi(pick)
       press.body = 'no'
       const start = async () => {
@@ -1037,7 +1045,47 @@ export class PausedEditOverlay implements PauseEditHandle {
 
   // --- keys ------------------------------------------------------------------------------------------
 
+  /** Arrow keys on a selected UI piece: a burst of presses is one move (one undo step). */
+  private nudge: { drag: PausedUiDrag; dx: number; dy: number; timer: number } | null = null
+
+  private nudgeUi(e: KeyboardEvent): boolean {
+    const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+    const dir = arrows[e.key]
+    if (!dir || e.ctrlKey || e.metaKey || e.altKey) return false
+    const store = pauseEditStore.getState()
+    if (!store.editing || !store.ui || store.uiTyping || this.drag || this.uiDrag) return false
+    // Only when the paused game has the keyboard (never while typing in the inspector).
+    const t = e.target
+    if (t instanceof HTMLElement && t !== this.canvas && t !== document.body && !t.closest('[data-testid=pause-edit]')) return false
+    if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (!this.nudge) {
+      const drag = beginPausedUiDrag('move', { x: 0, y: 0 })
+      if (!drag) return true
+      this.nudge = { drag, dx: 0, dy: 0, timer: 0 }
+    }
+    const n = this.nudge
+    const step = e.shiftKey ? 10 : 1
+    n.dx += dir[0] * step
+    n.dy += dir[1] * step
+    n.drag.move({ x: n.dx, y: n.dy }, true)
+    window.clearTimeout(n.timer)
+    n.timer = window.setTimeout(() => this.endNudge(), 500)
+    return true
+  }
+
+  private endNudge(): void {
+    const n = this.nudge
+    if (!n) return
+    this.nudge = null
+    window.clearTimeout(n.timer)
+    n.drag.end()
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (this.nudgeUi(e)) return
+    if (this.nudge && !/^Arrow/.test(e.key)) this.endNudge()
     if (e.key === 'Control' || e.key === 'Meta') {
       if ((this.gizmoDrag || this.flatMove) && !this.modifierCtrl) {
         this.modifierCtrl = true

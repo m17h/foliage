@@ -148,9 +148,10 @@ export function sampleReader(sample: Readonly<Record<string, unknown>> = {}, pro
     const [a, b] = p.keys
     switch (p.root) {
       case 'inventory':
-        if (b === 'total') return 10
+        // As the built-in HUD's preview: coins 3 of 10, anything else 1 (no total known).
+        if (b === 'total') return (a ?? 'coins') === 'coins' ? 10 : undefined
         if (b === 'icon') return iconFor(a ?? 'coins')
-        return 3
+        return (a ?? 'coins') === 'coins' ? 3 : 1
       case 'settings':
         return a === 'volume' ? 0.8 : undefined
       case 'sliders':

@@ -20,19 +20,20 @@ import { projectStore } from '@/store/project'
 import { useSceneStore } from '@/store/scene'
 import { PartSettingsBody, ownableScreen } from '@/screens-preview/PartSettings'
 import { uiPlaceKey, uiPlaceOf } from '@shared/gameplay/ui-place'
-import { OWN_FILES } from '@shared/ui-doc/own'
+import { OWN_FILES, type OwnScreen } from '@shared/ui-doc/own'
 import { makeGesture } from '@/panels/inspector/edit'
 import { findBehavior, usePlayStore } from '@/store/play'
 import { loadUiDoc, useUiDocs } from '@/ui-docs/store'
 import { AnchorPicker, NodeSettings } from '@/ui-docs/NodeSettings'
-import { nodeLabelOf, writeCodePlace } from '@/ui-docs/ui-edit'
+import { codeAnchor, writeCodePlace } from '@/ui-docs/ui-edit'
 import { previewLook } from '@runtime/gameplay/ui-preview'
 import { previewInputs } from '@/screens-preview/model'
 import { UI_PARTS, type UiPart } from '@runtime/gameplay/ui-style'
 import { askAboutSelection, formatPoint, madeAt, makerLine, movedTo, selectMaker, startHere, viewCodeAt } from './actions'
 import { getPauseEditHandle } from './handle'
 
-import { sceneName, usePauseEdit } from './store'
+import { noteSaved, sceneName, usePauseEdit } from './store'
+import { makeOwnInGame, ownAndChange } from './own-in-game'
 
 /** The game is paused in the editor and plays the open scene: the inspector changes it live. */
 export function usePausedHere(): boolean {
@@ -258,7 +259,27 @@ export function GameUiCard({ ui }: { ui: UiHit }) {
   return (
     <div className="flex flex-col" data-testid="pause-ui-part">
       <Card title={inner && ui.text ? `“${ui.text}”` : label} kind={kind} testId="pause-ui-part-head">
-        {inner ? <p className="text-xs leading-4 text-fg-muted">It moves and sizes with its card. Double-click it in the game to retype it.</p> : null}
+        {inner ? <p className="text-xs leading-4 text-fg-muted">It moves with its card. Double-click it in the game to retype it.</p> : null}
+        {inner && own ? (
+          <Field label="Size" hint={`Sizing it on its own makes the ${OWN_FILES[own].label.toLowerCase()} your own (one undo)`}>
+            <NumberField
+              aria-label="Size on its own"
+              value={100}
+              min={30}
+              max={400}
+              step={5}
+              precision={0}
+              unit="%"
+              onCommit={(v) => {
+                if (v === 100) return
+                const what = ui.text ? `“${ui.text}”` : 'the words'
+                void ownAndChange(own, ui, `Size ${what}`, (node) => [{ node, style: { textSize: Math.round(v) / 100 } }]).then((made) => {
+                  if (made) noteSaved(`Made the ${OWN_FILES[own].label} your own so ${what} can change on its own · ${made.path}`, { undo: true })
+                })
+              }}
+            />
+          </Field>
+        ) : null}
         <div className="flex flex-wrap gap-1.5">
           {speaker ? (
             <Tooltip content="What they say is on their Talk or Sign card">
@@ -270,19 +291,17 @@ export function GameUiCard({ ui }: { ui: UiHit }) {
           {ask}
         </div>
       </Card>
-      <div className="flex flex-col gap-1 border-b border-line px-3 py-2 [--field-label-width:92px]">
-        <PartSettingsBody screen={screen} part={part} look={previewLook(previewInputs(doc, {}, ''))} focusParam={inner ? ui.param : undefined} onMadeOwn={(made) => selectOwnNode(made, ui)} />
+      <div className="flex flex-col gap-1 border-b border-line px-3 py-2 [--field-label-width:104px]">
+        <PartSettingsBody screen={screen} part={part} look={previewLook(previewInputs(doc, {}, ''))} focusParam={inner ? ui.param : undefined} makeOwn={(kind) => madeOwnNote(kind, ui)} />
       </div>
     </div>
   )
 }
 
-/** After "Make this screen my own" from the card: the same piece stays selected, now a part of the file. */
-function selectOwnNode(made: { path: string; node: string | null }, ui: UiHit): void {
-  const now = usePauseEdit.getState()
-  if (!made.node || !now.ui) return
-  const rect = now.uiRect ?? ui.rect
-  usePauseEdit.setState({ ui: { kind: 'node', doc: made.path, node: made.node, label: nodeLabelOf(made.path, made.node) ?? made.node, rect }, uiRect: rect, uiOffer: null })
+/** "Make this screen my own" from the card: the same piece stays selected, now a part of the file. */
+async function madeOwnNote(kind: OwnScreen, ui: UiHit): Promise<void> {
+  const made = await makeOwnInGame(kind, ui)
+  if (made) noteSaved(`${OWN_FILES[kind].label} is yours now · ${made.path}`, { undo: true })
 }
 
 /** A part of a UI document: what it is, its file, and its "Screen part" settings. */
@@ -321,7 +340,11 @@ function CodePlaceFields({ owner, keyName }: { owner: string; keyName: string })
   // The stored component (its identity stays while unchanged), read as places below.
   const stored = useSceneStore((s) => (s.doc ? (findEntity(s.doc, owner)?.components as Record<string, unknown> | undefined)?.uiPlace : undefined))
   const place = useMemo(() => uiPlaceOf({ uiPlace: stored })?.[keyName] ?? null, [stored, keyName])
+  const uiRect = usePauseEdit((s) => s.uiRect)
+  const view = usePauseEdit((s) => s.view?.size ?? null)
+  // Not chosen yet: it grows from the corner or edge of the view it is nearest to (as its handle does).
   const p = place ?? { at: 'auto' as const, x: 0, y: 0, size: 1 }
+  const growsFrom = p.at === 'auto' ? codeAnchor({ kind: 'code', owner, key: keyName }, uiRect, view) : p.at
   const what = keyName.replace(/#\d+$/, '')
   const label = `Place ${what}’s UI`
   const gesture = makeGesture<typeof p>({ label: () => label, apply: (d, value) => writeCodePlace(d, owner, keyName, value) })
@@ -330,7 +353,7 @@ function CodePlaceFields({ owner, keyName }: { owner: string; keyName: string })
       <div className="flex flex-col gap-1 [--field-label-width:84px]">
         <p className="pb-1 text-2xs text-fg-subtle">Drag it in the game, or its corner to size it. The code is not changed.</p>
         <Field label="Grows from">
-          <AnchorPicker value={p.at} onChange={(at) => gesture.commit({ ...p, at })} />
+          <AnchorPicker value={growsFrom} onChange={(at) => gesture.commit({ ...p, at })} />
         </Field>
         <Field label="Shift">
           <div className="flex min-w-0 flex-1 gap-1">

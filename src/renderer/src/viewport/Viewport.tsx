@@ -26,6 +26,7 @@ import { trackViewportPointer } from './pointer'
 import { CharacterTryOverlay } from './CharacterTryOverlay'
 import { SequenceFadeOverlay } from '@/sequences/FadeOverlay'
 import { ScreensPreview } from '@/screens-preview/ScreensPreview'
+import { OverlayBoundary } from '@/shell/PanelBoundary'
 import { WayOutNotice } from './way-out/WayOutNotice'
 import { startWayOutNotices } from './way-out/notice'
 import { TerrainOverlay } from '@/terrain/TerrainOverlay'
@@ -147,13 +148,25 @@ export function Viewport() {
             </div>
           </div>
           <SequenceFadeOverlay />
-          <CharacterTryOverlay />
-          <ScreensPreview />
-          <WorldOverlays />
+          <OverlayBoundary name="Trying the character">
+            <CharacterTryOverlay />
+          </OverlayBoundary>
+          <OverlayBoundary name="Preview screens">
+            <ScreensPreview />
+          </OverlayBoundary>
+          <OverlayBoundary name="The viewport’s handles">
+            <WorldOverlays />
+          </OverlayBoundary>
           <WayOutNotice />
-          <LightHandles2D />
-          <TerrainOverlay />
-          <TileOverlay />
+          <OverlayBoundary name="The light handles">
+            <LightHandles2D />
+          </OverlayBoundary>
+          <OverlayBoundary name="The terrain tools">
+            <TerrainOverlay />
+          </OverlayBoundary>
+          <OverlayBoundary name="The tile tools">
+            <TileOverlay />
+          </OverlayBoundary>
           <PaintBar />
           <NewTerrainDialog />
           <NewTilemapDialog />
@@ -161,7 +174,9 @@ export function Viewport() {
           <KitPicker />
           <SetDialog />
           <SoundPicker />
-          <SoundRingHandle />
+          <OverlayBoundary name="The sound handle">
+            <SoundRingHandle />
+          </OverlayBoundary>
         </div>
       </ContextMenuTrigger>
       <ViewportMenu />

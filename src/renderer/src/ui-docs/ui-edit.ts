@@ -64,8 +64,18 @@ export function docLook(doc: UiDoc, inputs: PreviewInputs = sceneInputs()): stri
   return doc.look === 'game' ? previewLook(inputs, doc.layer === 'hud' ? 'hud' : 'screens') : doc.look
 }
 
-/** The sides that stay put while it is sized (its anchor); the size handle sits across from them. */
-export function sizeSides(target: UiEditTarget, inputs: PreviewInputs = sceneInputs()): { h: Side; v: Side } {
+/**
+ * Where code-made UI grows from: the anchor set by hand, else the corner or edge of the view nearest
+ * its middle (`rect`, `view`: where it is now).
+ */
+export function codeAnchor(target: Extract<UiEditTarget, { kind: 'code' }>, rect: UiRect | null, view: { width: number; height: number } | null): CodePlace['at'] {
+  const before = codePlace(target) ?? { at: 'auto' as const, x: 0, y: 0, size: 1 }
+  if (before.at !== 'auto' || before.size !== 1 || !rect || !view) return before.at === 'auto' ? 'center' : before.at
+  return anchorAt(rect.x + rect.width / 2, rect.y + rect.height / 2, view.width, view.height)
+}
+
+/** The sides that stay put while it is sized (its anchor); the size handle sits across from them. `rect`, `view`: where it is (code-made UI). */
+export function sizeSides(target: UiEditTarget, inputs: PreviewInputs = sceneInputs(), rect: UiRect | null = null, view: { width: number; height: number } | null = null): { h: Side; v: Side } {
   switch (target.kind) {
     case 'part': {
       const place = styleFromParams(inputs.style ?? {}).places[target.part]
@@ -75,10 +85,8 @@ export function sizeSides(target: UiEditTarget, inputs: PreviewInputs = sceneInp
       if (!target.top) return { h: 'start', v: 'start' }
       return fixedSides(findNode(target.doc, target.node)?.place?.at ?? 'center')
     }
-    case 'code': {
-      const place = codePlace(target)
-      return fixedSides(place?.at ?? 'center')
-    }
+    case 'code':
+      return fixedSides(codeAnchor(target, rect, view))
     default:
       return { h: 'start', v: 'start' }
   }
@@ -115,6 +123,13 @@ export function nodeLabelOf(path: string, id: string): string | null {
   const doc = getUiDoc(path)
   const node = doc ? findNode(doc, id) : null
   return node ? nodeLabel(node) : null
+}
+
+/** The type of the document node a picked piece is (null: not a node, or its document is not read yet). */
+export function uiNodeType(ui: { doc?: string; node?: string }): string | null {
+  if (ui.doc === undefined || ui.node === undefined) return null
+  const doc = getUiDoc(ui.doc)
+  return (doc && findNode(doc, ui.node)?.type) ?? null
 }
 
 /** The top-level node a node is in (itself when it is one). */
@@ -222,8 +237,8 @@ export function startUiEdit(target: UiEditTarget, mode: UiEditMode, rect: UiRect
     const what = target.key.replace(/#\d+$/, '')
     const label = `${mode === 'move' ? 'Place' : 'Size'} ${what}’s UI`
     const gesture = makeGesture<CodePlace>({ label: () => label, apply: (d, place) => writeCodePlace(d, target.owner, target.key, place) })
-    // Sized from the corner or edge of the view it is nearest to, unless one was chosen.
-    const at: CodePlace['at'] = before.at !== 'auto' || before.size !== 1 ? before.at : anchorAt(rect.x + rect.width / 2, rect.y + rect.height / 2, view.width, view.height)
+    // Sized from the corner or edge of the view it is nearest to, unless one was chosen (the handle shows the same).
+    const at: CodePlace['at'] = before.at !== 'auto' || before.size !== 1 ? before.at : codeAnchor(target, rect, view)
     const codeSides = fixedSides(at)
     let begun = false
     let last: CodePlace | null = null

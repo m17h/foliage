@@ -943,4 +943,10 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   store with undo in the world's Ctrl+Z (history registry), three-way undo and hand-kept merges of
   Claude's writes, `set-ui-doc` live; "Screen part" inspector section; Preview screens edits documents;
   `select_entities ui`. Two new UI scenarios (title card to my own, HUD counter kept after Stop).
+- 2026-12-08: 4g review fixes (game UI): retyping no longer blanks the editor (effect cleanup bug; overlays
+  get error boundaries); cards no longer stick at 96 %; redo keeps edits made after "make it my own"; the
+  owned document draws exactly like the built-in card (box check in every look); a click picks a button and
+  sizing it converts the screen on the way in one undo step (the owner's flow: 4 steps); code UI's handle
+  anchor; Preview screens on a stage beside its panel, from Screen cards and Assets (thumbnails); smooth
+  icons for clean/storybook, Tiny5 pixel font; nudges, bigger handles, clearer labels and Ask AI drafts.
 - 2026-12-08: Gaussian splats removed completely (code, Settings › Experimental, World Labs/Brush/COLMAP, AI tools and guide, `fzstd`); old projects' splat components are dropped on load with one console line.

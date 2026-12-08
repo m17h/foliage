@@ -11,6 +11,7 @@ import { bridge as ipc } from '@/lib/bridge'
 import { openCodeView } from '@/panels/code/code-store'
 import { draftAgentRequest } from '@/shell/agent-handoff'
 import { sceneStore } from '@/store/scene'
+import { findBehavior, playStore } from '@/store/play'
 import { worldMatrix } from '@/world/transforms'
 import { currentSession } from '../controller'
 import { sceneIsLive } from './session'
@@ -138,16 +139,32 @@ export async function askAboutSpawned(hit: PickHit): Promise<string> {
   return `About an “${hit.name}” made while playing${maker}${template}${where ? ` (${where})` : ''}: `
 }
 
-/** For a piece of the game's UI: what it is and which setting or file says what it shows. */
+/** "171 × 29 px at 394, 284 in a 960 × 540 view": where a UI piece is now (empty: not known). */
+function uiBoxWords(rect: { x: number; y: number; width: number; height: number } | null): string {
+  const view = pauseEditStore.getState().view?.size
+  if (!rect || rect.width <= 0) return ''
+  const r = (n: number) => Math.round(n)
+  return `${r(rect.width)} × ${r(rect.height)} px at ${r(rect.x)}, ${r(rect.y)}${view ? ` in a ${r(view.width)} × ${r(view.height)} view` : ''}`
+}
+
+/** For a piece of the game's UI: what it is, what it says, where it is, and which setting or file says what it shows. */
 export function askAboutUi(ui: UiHit): string {
-  const label = ui.label.replace(/^the /i, '')
-  if (ui.kind === 'node') return `About the ${label} (${ui.doc ?? 'a UI file'}${ui.node ? ` · node ${ui.node}` : ''}) in the paused game: `
-  if (ui.kind === 'code') {
-    const owner = ui.owner ? sceneStore.getState().doc?.entities.find((e) => e.id === ui.owner)?.name ?? ui.owner : null
-    return `About the ${label}, UI made by ${ui.behavior ?? 'game code'}${owner ? ` on “${owner}”` : ''} in the paused game: `
+  const box = uiBoxWords(pauseEditStore.getState().uiRect ?? ui.rect)
+  const says = ui.text ? `says “${ui.text.length > 80 ? `${ui.text.slice(0, 79)}…` : ui.text}”` : ''
+  const facts = (...parts: string[]) => parts.filter(Boolean).join(' · ')
+  if (ui.kind === 'node') {
+    const name = (ui.node && ui.doc ? nodeLabelOf(ui.doc, ui.node) : null) ?? ui.node ?? 'part'
+    return `About the ${name} in ${ui.doc ?? 'a UI file'} (${facts(ui.node ? `node “${ui.node}”` : '', says, box)}) in the paused game: `
   }
-  const setting = ui.param ? ` (${ui.screen ? 'Game rules' : 'Screen style'} · ${ui.param})` : ui.part ? ` (built-in ${ui.part === 'card' ? `${ui.screen ?? ''} card`.trim() : `HUD part “${ui.part}”`}; place and size: Screen style)` : ''
-  return `About the ${label}${setting} in the paused game: `
+  if (ui.kind === 'code') {
+    const owner = ui.owner ? (sceneStore.getState().doc?.entities.find((e) => e.id === ui.owner)?.name ?? ui.owner) : null
+    const source = ui.behavior ? findBehavior(playStore.getState().behaviors, ui.behavior)?.source : undefined
+    const file = source && !source.startsWith('engine:') ? source : null
+    return `About the UI drawn by ${ui.behavior ?? 'game code'}${owner ? ` on “${owner}”` : ''} (${facts(file ?? '', says, box, 'placed and sized by hand with uiPlace')}) in the paused game: `
+  }
+  const label = ui.label.replace(/^the /i, '')
+  const setting = ui.param ? `${ui.screen ? 'Game rules' : 'Screen style'} · ${ui.param}` : ui.part ? `built-in ${ui.part === 'card' ? `${ui.screen ?? ''} card`.trim() : `HUD part “${ui.part}”`}; place and size: Screen style` : ''
+  return `About the ${label} (${facts(setting, ui.text && !label.includes(ui.text) ? says : '', box)}) in the paused game: `
 }
 
 const PARTS = ['hud', 'status', 'prompt', 'message', 'dialog', 'boss', 'help', 'card']

@@ -57,3 +57,49 @@ export class PanelBoundary extends Component<PanelBoundaryProps, PanelBoundarySt
 function PanelContents({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
+
+interface OverlayBoundaryProps {
+  /** Said in the notice, e.g. "Changing the paused game". */
+  name: string
+  children: ReactNode
+}
+
+/**
+ * Error boundary for something drawn over the viewport or the game (the paused game's handles,
+ * Preview screens): an error there shows a small notice with "Try again" over the view, and the
+ * rest of the editor keeps working.
+ */
+export class OverlayBoundary extends Component<OverlayBoundaryProps, PanelBoundaryState> {
+  override state: PanelBoundaryState = { error: null, generation: 0 }
+
+  static getDerivedStateFromError(error: unknown): Partial<PanelBoundaryState> {
+    return { error: error instanceof Error ? error : new Error(String(error)) }
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error(`[${this.props.name}] stopped working`, error, info.componentStack)
+  }
+
+  private retry = () => {
+    this.setState((state) => ({ error: null, generation: state.generation + 1 }))
+  }
+
+  override render() {
+    const { error, generation } = this.state
+    if (!error) return <PanelContents key={generation}>{this.props.children}</PanelContents>
+    return (
+      <div className="pointer-events-none absolute inset-x-0 bottom-4 z-40 flex justify-center px-3">
+        <div className="pointer-events-auto flex max-w-[min(520px,100%)] items-start gap-2.5 rounded-lg border border-line-strong bg-overlay/95 py-2 pr-2 pl-3 shadow-popover backdrop-blur-sm" role="alert" data-testid="overlay-error">
+          <CircleAlert size={15} strokeWidth={1.75} aria-hidden className="mt-0.5 shrink-0 text-danger" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p className="text-xs font-medium text-fg">{this.props.name} stopped working. Your changes are kept.</p>
+            <p className="line-clamp-2 font-mono text-[11px] break-words text-fg-subtle selectable">{error.message || 'Unknown error'}</p>
+          </div>
+          <Button size="sm" icon={RotateCcw} onClick={this.retry}>
+            Try again
+          </Button>
+        </div>
+      </div>
+    )
+  }
+}

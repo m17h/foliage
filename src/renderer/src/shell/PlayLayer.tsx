@@ -22,7 +22,7 @@ import '@/play/edit/opener'
 import { usePlayStore } from '@/store/play'
 import { useSceneStore } from '@/store/scene'
 import { isEmptyWorld } from '@shared/scene-ops'
-import { PanelBoundary } from './PanelBoundary'
+import { OverlayBoundary, PanelBoundary } from './PanelBoundary'
 
 /** Whether keyboard focus is inside the game (an iframe focus blurs the editor window). */
 function useFocusWithin(ref: RefObject<HTMLElement | null>, enabled: boolean): boolean {
@@ -129,7 +129,11 @@ export function PlayLayer() {
         Nothing in your world yet: stop the game and add something to see it here
       </Hint>
       {/* Pausing is changing (BUILD-PLAN 4g): click anything to change it. */}
-      {paused ? <PausedEdit /> : null}
+      {paused ? (
+        <OverlayBoundary name="Changing the paused game">
+          <PausedEdit />
+        </OverlayBoundary>
+      ) : null}
       <RestartPill />
     </div>
   )

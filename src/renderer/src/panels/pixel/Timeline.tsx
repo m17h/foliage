@@ -517,7 +517,9 @@ function LayerRow({ path, layer, active, index, count, script }: { path: string;
           required
           maxLength={80}
           autoEdit={renaming}
-          onEditingChange={(editing) => !editing && setRenaming(false)}
+          onEditingChange={(editing) => {
+            if (!editing) setRenaming(false)
+          }}
           aria-label="Layer name"
           className={cn('text-xs', active ? 'font-medium text-fg' : 'text-fg-muted', !layer.visible && 'text-fg-faint')}
           onCommit={(name) => update({ name }, 'Rename layer')}

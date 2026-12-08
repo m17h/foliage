@@ -151,11 +151,23 @@ export class ScreensImpl implements Screens {
   reload(path: string): void {
     const p = screenPath(path)
     if (!this.cache.has(p) && !this.stack.some((e) => e.path === p)) return
-    this.load(p, true).then(
-      (doc) => {
-        for (const e of this.stack) if (e.path === p && e.doc) this.mountDoc(e, doc)
+    void this.readText(p).then(
+      (text) => {
+        // The file went (an undo of "make it my own", Claude removed it): forgotten quietly. What shows
+        // keeps showing until whatever opened it closes it (GameRules goes back to its built-in card);
+        // opening it again says it is missing.
+        if (text === null) {
+          this.cache.delete(p)
+          return
+        }
+        this.load(p, true).then(
+          (doc) => {
+            for (const e of this.stack) if (e.path === p && e.doc) this.mountDoc(e, doc)
+          },
+          (error: unknown) => this.warn(error instanceof Error ? error.message : String(error)),
+        )
       },
-      (error: unknown) => this.warn(error instanceof Error ? error.message : String(error)),
+      () => undefined,
     )
   }
 

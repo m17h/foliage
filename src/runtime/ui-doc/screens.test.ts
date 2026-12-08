@@ -51,6 +51,22 @@ describe('game.screens', () => {
     expect(t.game.paused).toBe(false)
   })
 
+  it('forgets a file that went without a warning (an undo of “make it my own”), and reads it again when it comes back', async () => {
+    const map = files({ 'ui/shop.ui.json': uiTemplate('shop') }) as Map<string, Uint8Array>
+    t = await createTestGame(scene({}), [], { files: map })
+    await t.game.screens.open('shop')
+    screensOf(t.game)!.press('ui/shop.ui.json', 'close')
+    const before = t.warnings.length
+    map.delete('ui/shop.ui.json')
+    screensOf(t.game)!.reload('ui/shop.ui.json')
+    await settle()
+    expect(t.warnings.slice(before)).toEqual([])
+    await expect(t.game.screens.open('ui/shop.ui.json')).rejects.toThrow(/not in the project/)
+    map.set('ui/shop.ui.json', new TextEncoder().encode(serializeUiDoc(uiTemplate('shop'))))
+    await t.game.screens.open('ui/shop.ui.json')
+    expect(t.game.screens.shown).toEqual(['ui/shop.ui.json'])
+  })
+
   it('a missing or broken file is refused with what is wrong', async () => {
     t = await createTestGame(scene({}), [], { files: new Map([['ui/bad.ui.json', new TextEncoder().encode('{"format":"foliage.ui","version":1,"nodes":[{"id":"x","type":"text","text":"{alert(1)}"}]}')]]) })
     await expect(t.game.screens.open('ui/none.ui.json')).rejects.toThrow(/not in the project/)

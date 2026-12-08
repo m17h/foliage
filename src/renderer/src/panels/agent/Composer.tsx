@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
-import { ArrowUp, Boxes, FileBox, FilePen, Hand, MousePointer2, ShieldCheck, Square, X, Zap } from 'lucide-react'
+import { ArrowUp, Boxes, FileBox, FilePen, FileText, Hand, MousePointer2, ShieldCheck, Square, X, Zap } from 'lucide-react'
 import type { AgentPermissionMode, AgentProviderStatus } from '@shared/agent'
 import { findEntity } from '@shared/scene-ops'
 import { scopeParts } from '@shared/pixel/protect'
@@ -15,6 +15,8 @@ import { cn } from '@/lib/cn'
 import { agentStore, useAgentStore } from '@/store/agent'
 import type { AgentThread } from '@/store/agent'
 import { useSceneStore } from '@/store/scene'
+import { findBehavior, usePlayStore } from '@/store/play'
+import { usePauseEdit } from '@/play/edit/store'
 import { ConnectionsChip } from '@/panels/connections/ConnectionsChip'
 import { OptionMenu } from './OptionMenu'
 import type { MenuOption } from './OptionMenu'
@@ -94,12 +96,20 @@ function ContextChips() {
     return `${s.selection.length} objects`
   })
   const multiple = useSceneStore((s) => s.selection.length > 1)
-  if (!path && !selection) return null
-  const fileName = path ? (path.split(/[\\/]/).pop() ?? path) : null
+  // A piece of the paused game's UI: its file (a UI document, or the code that drew it) and its name.
+  const ui = usePauseEdit((s) => (s.editing ? s.ui : null))
+  const infos = usePlayStore((s) => s.behaviors)
+  const uiFile = ui?.doc ?? (ui?.kind === 'code' && ui.behavior ? (findBehavior(infos, ui.behavior)?.source ?? null) : null)
+  const file = uiFile && !uiFile.startsWith('engine:') ? uiFile : path
+  if (!file && !selection && !ui) return null
+  const fileName = file ? (file.split(/[\\/]/).pop() ?? file) : null
+  const uiName = ui ? (ui.text && ui.kind !== 'node' ? `“${ui.text}”` : ui.label) : null
   return (
     <div className="flex min-w-0 flex-wrap gap-1 px-2 pt-2" aria-label="Attached editor context">
-      {fileName ? <ContextChip icon={FileBox} label={fileName} tooltip={`Open scene: ${path}`} /> : null}
-      {selection ? (
+      {fileName ? <ContextChip icon={file === path ? FileBox : FileText} label={fileName} tooltip={file === path ? `Open scene: ${path}` : `The file of the selected UI: ${file}`} /> : null}
+      {uiName ? (
+        <ContextChip icon={MousePointer2} label={uiName} tooltip="The UI piece selected in the paused game is sent with your message" />
+      ) : selection ? (
         <ContextChip
           icon={multiple ? Boxes : MousePointer2}
           label={selection}

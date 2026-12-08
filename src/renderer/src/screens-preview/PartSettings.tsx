@@ -22,12 +22,22 @@ import { LOOK_KEYS, SCREEN_STYLE, STYLE_INFO, holders, partKeys, writeStyle } fr
 
 /** The Game rules card's words (and colors) for each screen, shown under the part's place. */
 const SCREEN_WORDS: Partial<Record<PreviewScreen, readonly string[]>> = {
-  title: ['titleText', 'subtitle', 'titleImage', 'titleImageSize', 'startText', 'titleColor'],
-  pause: ['pauseText', 'resumeText', 'restartText', 'helpLabel', 'settingsText', 'quitText', 'titleColor'],
-  settings: ['settingsText', 'backText', 'titleColor'],
-  help: ['helpLabel', 'helpText', 'backText', 'titleColor'],
-  win: ['winText', 'nextText', 'againText', 'winColor'],
-  lose: ['loseText', 'tryAgainText', 'startOverText', 'loseColor'],
+  title: ['titleText', 'subtitle', 'startText'],
+  pause: ['pauseText', 'resumeText', 'restartText', 'helpLabel', 'settingsText', 'quitText'],
+  settings: ['settingsText', 'backText'],
+  help: ['helpLabel', 'helpText', 'backText'],
+  win: ['winText', 'nextText', 'againText'],
+  lose: ['loseText', 'tryAgainText', 'startOverText'],
+}
+
+/** Its picture and color (Game rules), under the words. */
+const SCREEN_LOOKS: Partial<Record<PreviewScreen, readonly string[]>> = {
+  title: ['titleImage', 'titleImageSize', 'titleColor'],
+  pause: ['titleColor'],
+  settings: ['titleColor'],
+  help: ['titleColor'],
+  win: ['winColor'],
+  lose: ['loseColor'],
 }
 
 /** The screen a part can be made the project's own for (null: none, like Settings or the prompts). */
@@ -38,7 +48,7 @@ export function ownableScreen(screen: PreviewScreen | string | null | undefined,
 }
 
 /** "Make this screen my own" (or the file it already is), for a built-in card or the HUD. */
-export function MakeOwnRow({ kind, onMade, onShow, piece }: { kind: OwnScreen; onMade?: (made: { path: string; node: string | null }) => void; onShow?: (path: string) => void; piece?: { part?: string; param?: string } }) {
+export function MakeOwnRow({ kind, onMade, onShow, piece, make }: { kind: OwnScreen; onMade?: (made: { path: string; node: string | null }) => void; onShow?: (path: string) => void; piece?: { part?: string; param?: string }; make?: (kind: OwnScreen) => Promise<unknown> }) {
   // Follows the scene: undo takes the file setting back, and the button returns.
   useSceneStore((s) => s.doc)
   const file = ownFileOf(kind)
@@ -69,7 +79,7 @@ export function MakeOwnRow({ kind, onMade, onShow, piece }: { kind: OwnScreen; o
         variant="secondary"
         icon={Sparkles}
         className="self-start"
-        onClick={() => void makeScreenOwn(kind, piece ?? { part: kind === 'hud' ? 'hud' : 'card' }).then((made) => made && onMade?.(made))}
+        onClick={() => void (make ? make(kind) : makeScreenOwn(kind, piece ?? { part: kind === 'hud' ? 'hud' : 'card' }).then((made) => made && onMade?.(made)))}
         data-testid="make-own-button"
       >
         {kind === 'hud' ? 'Make the HUD my own' : 'Make this screen my own'}
@@ -82,7 +92,7 @@ export function MakeOwnRow({ kind, onMade, onShow, piece }: { kind: OwnScreen; o
  * ScreenStyle's rows for a part (its place and size; the look of every screen with no part) and the
  * card's words. `focusParam`: the words of the piece clicked (a button), shown first and marked.
  */
-export function PartSettingsBody({ screen, part, look, focusParam, onMadeOwn, onShowOwn }: { screen: PreviewScreen; part: UiPart | null; look: string; focusParam?: string; onMadeOwn?: (made: { path: string; node: string | null }) => void; onShowOwn?: (path: string) => void }) {
+export function PartSettingsBody({ screen, part, look, focusParam, onMadeOwn, onShowOwn, makeOwn }: { screen: PreviewScreen; part: UiPart | null; look: string; focusParam?: string; onMadeOwn?: (made: { path: string; node: string | null }) => void; onShowOwn?: (path: string) => void; makeOwn?: (kind: OwnScreen) => Promise<unknown> }) {
   const doc = useSceneStore((s) => s.doc)
   const infos = usePlayStore((s) => s.behaviors)
   const h = holders(doc)
@@ -96,6 +106,7 @@ export function PartSettingsBody({ screen, part, look, focusParam, onMadeOwn, on
   const styleRow = (key: string) =>
     style && paramShown(specs[key]!, specs, overrides) ? <ParamRow key={key} ids={[style.id]} behavior={SCREEN_STYLE} behaviorTitle="Screen style" paramKey={key} spec={specs[key]!} overridesList={[overrides]} /> : null
   const words = SCREEN_WORDS[screen] ?? []
+  const looks = SCREEN_LOOKS[screen] ?? []
   const own = ownableScreen(screen, part)
   return (
     <>
@@ -129,9 +140,19 @@ export function PartSettingsBody({ screen, part, look, focusParam, onMadeOwn, on
             ))}
         </div>
       ) : null}
+      {hasRules && rulesInfo && rulesId && looks.length && (!part || part === 'card') ? (
+        <div className="mt-2 flex flex-col gap-1 border-t border-line pt-2" role="group" aria-label={screen === 'title' ? 'Picture and color' : 'Color'}>
+          <span className="text-2xs font-medium tracking-wide text-fg-faint uppercase">{screen === 'title' ? 'Picture and color (Game rules)' : 'Color (Game rules)'}</span>
+          {looks
+            .filter((k) => k !== focusParam && rulesInfo.params[k] && paramShown(rulesInfo.params[k]!, rulesInfo.params, rulesOverrides))
+            .map((k) => (
+              <ParamRow key={k} ids={[rulesId]} behavior="GameRules" behaviorTitle="Game rules" paramKey={k} spec={rulesInfo.params[k]!} overridesList={[rulesOverrides]} />
+            ))}
+        </div>
+      ) : null}
       {own ? (
         <div className="mt-2 border-t border-line pt-2">
-          <MakeOwnRow kind={own} onMade={onMadeOwn} onShow={onShowOwn} />
+          <MakeOwnRow kind={own} onMade={onMadeOwn} onShow={onShowOwn} make={makeOwn} />
         </div>
       ) : null}
     </>

@@ -26,15 +26,15 @@ export default defineBehavior({
   ],
   params: {
     look: { type: 'select', default: 'auto', options: [{ value: 'auto', label: 'Automatic' }, { value: 'pixel', label: 'Pixel' }, { value: 'clean', label: 'Clean' }, { value: 'storybook', label: 'Storybook' }], label: 'Look', description: 'Automatic: Pixel in 2D scenes, Clean in 3D.' },
-    health: { type: 'select', default: 'hearts', options: [{ value: 'hearts', label: 'Hearts' }, { value: 'bar', label: 'A bar' }, { value: 'none', label: 'Nothing' }], label: 'Health' },
-    counters: { type: 'string', default: 'coins, keys', label: 'Counters', description: 'Which counters show, by name, with commas ("coins, keys, gems"); "*" shows every counter the player has.' },
-    totals: { type: 'boolean', default: true, label: 'Show totals', description: 'Counters show how many there are in all ("3 / 10") when the scene’s pickups and chests tell (not for ones that come back).' },
-    corner: { type: 'select', default: 'top-left', options: [{ value: 'top-left', label: 'Top left' }, { value: 'top-right', label: 'Top right' }, { value: 'bottom-left', label: 'Bottom left' }, { value: 'bottom-right', label: 'Bottom right' }], label: 'Where', group: 'More' },
-    perHeart: { type: 'number', default: 1, min: 0.1, max: 1000, step: 0.5, label: 'Health per heart', description: 'How much health one heart stands for.', group: 'More', when: { health: ['hearts'] } },
+    health: { type: 'select', default: 'hearts', options: [{ value: 'hearts', label: 'Hearts' }, { value: 'bar', label: 'A bar' }, { value: 'none', label: 'Nothing' }], label: 'Health', when: { layout: [''] } },
+    counters: { type: 'string', default: 'coins, keys', label: 'Counters', description: 'Which counters show, by name, with commas ("coins, keys, gems"); "*" shows every counter the player has.', when: { layout: [''] } },
+    totals: { type: 'boolean', default: true, label: 'Show totals', description: 'Counters show how many there are in all ("3 / 10") when the scene’s pickups and chests tell (not for ones that come back).', when: { layout: [''] } },
+    corner: { type: 'select', default: 'top-left', options: [{ value: 'top-left', label: 'Top left' }, { value: 'top-right', label: 'Top right' }, { value: 'bottom-left', label: 'Bottom left' }, { value: 'bottom-right', label: 'Bottom right' }], label: 'Where', group: 'More', when: { layout: [''] } },
+    perHeart: { type: 'number', default: 1, min: 0.1, max: 1000, step: 0.5, label: 'Health per heart', description: 'How much health one heart stands for.', group: 'More', when: { health: ['hearts'], layout: [''] } },
     prompt: { type: 'select', default: 'object', options: [{ value: 'object', label: 'By the thing' }, { value: 'screen', label: 'Bottom of the screen' }], label: 'Prompts', description: 'Where "E  Open" and the like show: above the door, chest or person it is about, or at the bottom of the screen.', group: 'More' },
     boss: { type: 'boolean', default: true, label: 'Boss bar', description: 'A bar with a boss’s name and health while it fights (enemies marked Boss).', group: 'More' },
     layout: { type: 'string', default: '', label: 'Layout file', description: 'A UI document that draws the hearts and counters instead ("ui/hud.ui.json"; Make the HUD my own writes one); empty: the built-in HUD. Prompts, messages, dialogs and the boss bar stay.', group: 'More' },
-    target: { type: 'entity', label: 'Health of', description: 'Whose health it shows (empty: the player).', group: 'More', auto: { behaviors: ['TopDownCharacter', 'PlatformerCharacter', 'ThirdPersonCharacter', 'FirstPersonCharacter'], tag: 'player' } },
+    target: { type: 'entity', label: 'Health of', description: 'Whose health it shows (empty: the player).', group: 'More', auto: { behaviors: ['TopDownCharacter', 'PlatformerCharacter', 'ThirdPersonCharacter', 'FirstPersonCharacter'], tag: 'player' }, when: { layout: [''] } },
   },
 
   setup({ params, game }) {

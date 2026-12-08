@@ -148,15 +148,19 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   "Next play" on what shows only after a restart, and cards for objects the
   game made ("Made while playing": the behavior and file:line that made it)
   and for pieces of the game's own UI. The game's UI is changed by hand the
-  same way (`play/edit/ui-handles.tsx`, `ui-docs/ui-edit.ts`): a click picks
-  the whole piece (a HUD part, a menu card, a UI document's top-level part,
-  UI drawn by code), a second click the part inside; drag it to move it
-  (snapping to the view's middle and edges, Ctrl free), drag its corner to
-  size it from where it is anchored, double-click to retype its words.
-  Built-in parts write Screen style's place and size; a button of a built-in
-  card offers "Make this screen my own" (one undo step that writes the UI
-  document and keeps the selection on the same button), after which each
-  part moves and sizes on its own; code-made UI gets the owner's `uiPlace`.
+  same way (`play/edit/ui-handles.tsx`, `ui-docs/ui-edit.ts`): a click on a
+  button picks that button; elsewhere a click picks the whole piece (a HUD
+  part, a menu card, a UI document's top-level part, UI drawn by code), a
+  second click the part inside; drag it to move it (snapping to the view's
+  middle and edges, Ctrl free; arrow keys nudge, Shift by 10 px; a part that
+  follows a layout drags its whole card), drag its corner to size it from
+  where it is anchored, double-click to retype its words. Built-in parts
+  write Screen style's place and size. Sizing a button of a built-in card
+  makes that screen the project's own on the way ("Make this screen my
+  own": a UI document drawn exactly like the card, `own.ts`, checked box by
+  box in every look by `pauseEdit.compareOwn`), all in one undo step that
+  keeps the same button selected; undo puts the built-in card and its
+  button back. Code-made UI gets the owner's `uiPlace`.
   The inspector has each piece's settings ("Screen part" for documents). A code
   change while paused never throws the moment away: the game keeps its code
   and offers "Game code changed · Restart". "Ask AI about this" (edit bar,
@@ -799,6 +803,11 @@ Library and Universal Animation Library 2 (Standard) by
 [Quaternius](https://quaternius.com), released under CC0 1.0 (public
 domain); each pack's own license text ships next to it in
 `resources/motion-packs/<pack>/LICENSE.txt`.
+
+The pixel look's font is Tiny5 by Gissio
+([font_tiny5](https://github.com/Gissio/font_tiny5)), under the SIL Open
+Font License 1.1; it is inlined in `src/runtime/gameplay/pixel-font.ts` and
+its license is `src/runtime/gameplay/fonts/Tiny5-OFL.txt`.
 
 ## Development notes
 

@@ -20,6 +20,7 @@ import { useTerrainStore } from '@/terrain/store'
 import { openControls, showConsole } from './commands'
 import { fileManagerName, useAppInfo } from './platform'
 import { countObjects } from '@/world/keys'
+import { usePauseEdit } from '@/play/edit/store'
 import { SoundMuteItem } from '@/sound/MuteButton'
 
 function selectionSummary(state: SceneState): string {
@@ -200,7 +201,10 @@ export function StatusBar() {
   const path = useSceneStore((s) => s.path)
   // A copy of a reusable object counts once (world/keys.ts).
   const entityCount = useSceneStore((s) => (s.doc ? countObjects(s.doc.entities) : 0))
-  const selection = useSceneStore(selectionSummary)
+  const sceneSelection = useSceneStore(selectionSummary)
+  // In the paused game a piece of the game's UI or an object the game made can be what is selected.
+  const pausedSelection = usePauseEdit((s) => (!s.editing ? null : s.ui ? `${s.ui.text && s.ui.kind !== 'node' ? `“${s.ui.text}”` : s.ui.label} selected` : s.spawned ? `${s.spawned.name} selected (made while playing)` : null))
+  const selection = sceneSelection === 'No selection' && pausedSelection ? pausedSelection : sceneSelection
   const hasSelection = useSceneStore((s) => s.selection.length > 0)
   const dirty = useSceneStore(selectIsDirty)
   const fileError = useSceneStore((s) => s.fileError)

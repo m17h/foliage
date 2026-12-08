@@ -16,6 +16,9 @@ interface ScreensPreviewState {
   part: UiPart | null
   /** A UI document shown instead of a built-in screen (its path; null: the built-in one). */
   doc: string | null
+  /** The settings panel is folded away (the stage takes its room; the bar's Settings button brings it back). */
+  panelFolded: boolean
+  setPanelFolded(folded: boolean): void
   showDoc(path: string | null): void
   /** Opens on a screen (default: the last one shown) or on the screen that shows a part. */
   openPreview(screen?: PreviewScreen, part?: UiPart | null): void
@@ -29,10 +32,13 @@ export const screensPreviewStore = create<ScreensPreviewState>((set, get) => ({
   screen: 'title',
   part: null,
   doc: null,
+  panelFolded: false,
+  setPanelFolded: (panelFolded) => set({ panelFolded }),
   showDoc: (path) => set({ doc: path, part: null }),
   openPreview: (screen, part = null) => {
     const shown = screen ?? (part ? screenForPart(part) : get().screen)
-    set({ open: true, screen: shown, part: part && PREVIEW_PARTS[shown].includes(part) ? part : null })
+    // Asked for a built-in screen (a card's Preview screens): that screen, not the file shown last.
+    set({ open: true, screen: shown, part: part && PREVIEW_PARTS[shown].includes(part) ? part : null, ...(screen || part ? { doc: null } : {}) })
   },
   close: () => set({ open: false }),
   setScreen: (screen) => set((s) => ({ screen, doc: null, part: s.part && PREVIEW_PARTS[screen].includes(s.part) ? s.part : null })),

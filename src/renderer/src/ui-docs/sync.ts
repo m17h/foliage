@@ -9,7 +9,8 @@ import { isUiDocPath } from '@shared/ui-doc/format'
 import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
-import { connectUiDocs, fileChanged, knowsUiDoc } from './store'
+import { onFileStepMove } from '@/world/file-undo'
+import { connectUiDocs, fileChanged, fileRestored, knowsUiDoc } from './store'
 
 export function startUiDocsSync(): () => void {
   const connect = (projectPath: string | null) =>
@@ -33,9 +34,14 @@ export function startUiDocsSync(): () => void {
     const path = event.path.replaceAll('\\', '/')
     if (isUiDocPath(path) && knowsUiDoc(path)) void fileChanged(path)
   })
+  // Undo / redo of Make this screen my own: the document goes and comes back with its own steps.
+  const offSteps = onFileStepMove((path, text) => {
+    if (isUiDocPath(path)) fileRestored(path, text)
+  })
   return () => {
     offProject()
     offFiles()
+    offSteps()
     connectUiDocs(null)
   }
 }

@@ -21,6 +21,8 @@ import { ObjectThumb } from '@/world/ui/ObjectThumb'
 import { isObjectPath } from '@shared/objects/format'
 import { MiddleTruncate } from './MiddleTruncate'
 import { SoundThumb } from '@/sound/SoundThumb'
+import { UiDocThumb } from '@/ui-docs/UiDocThumb'
+import { isUiDocPath } from '@shared/ui-doc/format'
 import { isSoundDropPath } from '@/sound/viewport'
 
 export type ViewMode = 'grid' | 'list'
@@ -78,6 +80,8 @@ const Tile = memo(function Tile({ node, selected, dropTarget, focused, open, onP
           <MaterialThumb path={node.path} box={TILE_ART} className="rounded-md bg-raised" />
         ) : node.kind === 'file' && isSoundDropPath(node.path) ? (
           <SoundThumb path={node.path} box={TILE_ART} />
+        ) : node.kind === 'file' && isUiDocPath(node.path) ? (
+          <UiDocThumb path={node.path} box={TILE_ART} />
         ) : picture ? (
           <AssetThumb path={node.path} box={TILE_ART} className="rounded-md" />
         ) : (

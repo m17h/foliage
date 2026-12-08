@@ -4,6 +4,8 @@
  * to the game, and real pointer events on the overlay, as a person's would be.
  */
 import type { Vec3 } from '@shared/scene'
+import { addScreenByHand } from '@/ui-docs/add'
+import { compareOwnScreens } from '@/ui-docs/own-compare'
 import { askAboutSelection, startHere } from './actions'
 import { getPauseEditHandle } from './handle'
 import * as session from './session'
@@ -43,6 +45,10 @@ function fire(type: string, x: number, y: number, keys: Keys = {}): void {
 
 export const pauseEditDev = {
   store: pauseEditStore,
+  /** Built-in cards beside the documents "Make this screen my own" makes of them: every difference (none expected). */
+  compareOwn: compareOwnScreens,
+  /** Add › Screens by hand ("screen-settings", "screen-dialog", "screen-hud-panel", "screen-menu", "screen-shop"). */
+  addScreen: addScreenByHand,
   session,
   handle: getPauseEditHandle,
   startHere,

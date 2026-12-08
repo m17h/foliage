@@ -41,7 +41,8 @@ const UNSET: Theme['set'] = { colors: false, radius: false, border: false, shado
 
 export const THEMES: Readonly<Record<HudLook, Theme>> = {
   pixel: {
-    font: '700 1em/1.35 ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace',
+    // A real pixel font (Tiny5, OFL, inlined: pixel-font.ts), the system's monospace until it is in.
+    font: '700 1em/1.35 "Foliage Pixel", ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace',
     panel: '#1d1730',
     border: '#f4ecd8',
     radius: '0',

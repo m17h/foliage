@@ -24,6 +24,7 @@ import { iconSvg } from './icons'
 import { findPlayer, healthOf, iconFor, inventoryOf, lastUsable, linkUI, stillInScene } from './kit'
 import { DEFAULT_UI_STYLE, PART_HOMES, anchorOf, inkOn, UI_FONT_FACE, fontEmOf, hudHome, placeBox, placeCard, rgba, statusHome, styledTheme, type PartPlace, type Theme, type UiPart, type UiStyle } from './ui-style'
 import { bossBarHtml, cardChoiceCss, cardChoicePadding, cardFrameCss, cardTitleCss, controlsRowHtml, counterPillHtml, escapeHtml, healthBarHtml, heartsHtml, iconArtHtml, keyCapHtml, panelBoxStyle, rowBarHtml, statusPillHtml } from './ui-widgets'
+import { ensurePixelFont } from './pixel-font'
 
 export const HUD_LOOKS = ['pixel', 'clean', 'storybook'] as const
 export type HudLook = (typeof HUD_LOOKS)[number]
@@ -318,6 +319,7 @@ export class GameplayUI {
     options: { preview?: boolean } = {},
   ) {
     this.preview = !!options.preview
+    ensurePixelFont()
     const ui = game.ui
     this.root = el('div', { position: 'absolute', inset: '0', pointerEvents: 'none', overflow: 'hidden', userSelect: 'none', zIndex: '5' }, ui)
     this.root.dataset.gameplayUi = ''
@@ -659,7 +661,9 @@ export class GameplayUI {
   showScreen(spec: ScreenSpec): void {
     const shown = !!this.screen
     this.screen = spec
-    this.renderScreen()
+    // The entrance pose (a little low and small) only when the card truly appears: a redraw for new
+    // settings, a resize or another pick draws it where it rests.
+    this.renderScreen(!shown)
     if (shown) return
     this.screenBox.style.display = 'flex'
     this.screenBox.style.opacity = '0'
@@ -812,7 +816,7 @@ export class GameplayUI {
   }
 
 
-  private renderScreen(): void {
+  private renderScreen(entering = false): void {
     const sc = this.screen
     if (!sc) return
     const look = this.settings.look
@@ -820,7 +824,7 @@ export class GameplayUI {
     const u = this.uOf('card')
     const key = JSON.stringify(sc) + look + u
     if (key === this.screenKey) return
-    const first = !this.screenKey
+    const first = entering
     this.screenKey = key
     this.screenBox.style.background = `radial-gradient(ellipse at center, ${rgba(sc.backdrop, 0.4)} 0%, ${rgba(sc.backdrop, 0.88)} 80%)`
     const pixel = t.pixel
@@ -832,6 +836,13 @@ export class GameplayUI {
     const width = this.style.cardWidth
     const extra = `${font ? `;font-size:${font}` : ''}${width ? `;width:${width}%` : ''}${shift.left || shift.top ? `;position:relative;left:${shift.left}px;top:${shift.top}px` : ''}`
     const titleStyle = cardTitleCss(t, look, sc.accent, u)
+    // The pixel look keeps whole pixel units (crisp edges): margins and smaller text in whole pixels from
+    // the card's font, the same way UI documents draw them (so a card made one's own looks the same).
+    const px = pixel ? (font ? parseFloat(font) : Math.max(4, Math.round(this.unit * 5 * this.style.textSize))) : 0
+    const gap = (em: number, own: string) => (pixel ? `${Math.round((em * px) / u) * u}px` : own)
+    const size = (n: number) => (pixel ? `${Math.max(4, Math.round(px * n))}px` : `${n}em`)
+    const hintPx = Math.max(4, Math.round(px * 0.75))
+    const hintGap = pixel ? Math.round((0.45 * hintPx) / u) * u : 0
     const choices = sc.choices
       .map((c, i) => {
         const on = i === sc.selected
@@ -840,29 +851,30 @@ export class GameplayUI {
         const row = sc.rows?.[i]
         const param = sc.choiceParams?.[i] ? ` data-ui-param="${escapeHtml(sc.choiceParams[i]!)}"` : ''
         if (row) return `<div data-screen-choice="${i}"${param} style="cursor:pointer;padding:${cardChoicePadding(t, u, true)};width:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:1.2em;text-align:left;${style}"><span style="white-space:nowrap">${escapeHtml(c)}</span>${this.rowSide(row, i)}</div>`
-        return `<div data-screen-choice="${i}"${param} style="cursor:pointer;padding:${pad};min-width:9em;text-align:center;${style}">${escapeHtml(c)}</div>`
+        // 9em inside its padding, whatever the page around sets (the editor's preview sets border-box everywhere).
+        return `<div data-screen-choice="${i}"${param} style="cursor:pointer;padding:${pad};min-width:9em;box-sizing:content-box;text-align:center;${style}">${escapeHtml(c)}</div>`
       })
       .join('')
     const keys = (sc.keys ?? []).map((k) => this.keyCap(k, u)).join('<span style="opacity:0.7">or</span>')
-    const back = sc.back ? `<span style="margin-left:0.6em">${this.keyCap(sc.back.key, u)}</span><span>${escapeHtml(sc.back.label)}</span>` : ''
-    const hint = keys ? `<div style="margin-top:1.1em;font-size:0.75em;color:${t.sub};display:flex;align-items:center;justify-content:center;gap:0.45em;flex-wrap:wrap">${keys}${sc.choices.length > 1 ? '<span>· arrows choose</span>' : ''}${back}</div>` : ''
+    const back = sc.back ? `<span style="margin-left:${pixel ? `${Math.round((0.15 * hintPx) / u) * u + hintGap}px` : '0.6em'}">${this.keyCap(sc.back.key, u)}</span><span>${escapeHtml(sc.back.label)}</span>` : ''
+    const hint = keys ? `<div style="margin-top:${gap(0.825, '1.1em')};font-size:${pixel ? `${hintPx}px` : '0.75em'};color:${t.sub};display:flex;align-items:center;justify-content:center;gap:${pixel ? `${hintGap}px` : '0.45em'};flex-wrap:wrap">${keys}${sc.choices.length > 1 ? '<span>· arrows choose</span>' : ''}${back}</div>` : ''
     const tag = (param: string | undefined) => (param ? ` data-ui-param="${escapeHtml(param)}"` : '')
-    const sub = sc.text ? `<div${tag(sc.textParams?.text)} style="margin-top:0.6em;color:${t.sub}">${escapeHtml(sc.text)}</div>` : ''
+    const sub = sc.text ? `<div${tag(sc.textParams?.text)} style="margin-top:${gap(0.6, '0.6em')};color:${t.sub}">${escapeHtml(sc.text)}</div>` : ''
     // The title card's own parts: a picture (a logo) over the title and a subtitle under it.
     const image = sc.image
-      ? `<img src="${escapeHtml(sc.image)}" alt="" draggable="false" style="display:block;margin:0 auto${sc.title ? ' 0.5em' : ''};max-width:100%;max-height:${Math.round((this.view.height * Math.max(5, Math.min(80, sc.imageHeight ?? 28))) / 100)}px;object-fit:contain;image-rendering:${pixel ? 'pixelated' : 'auto'}">`
+      ? `<img src="${escapeHtml(sc.image)}" alt="" draggable="false" style="display:block;margin:0 auto${sc.title ? ` ${gap(0.5, '0.5em')}` : ''};max-width:100%;max-height:${Math.round((this.view.height * Math.max(5, Math.min(80, sc.imageHeight ?? 28))) / 100)}px;object-fit:contain;image-rendering:${pixel ? 'pixelated' : 'auto'}">`
       : ''
-    const subtitle = sc.subtitle ? `<div${tag(sc.textParams?.subtitle)} style="margin-top:0.35em;font-size:1.15em;color:${t.sub}">${escapeHtml(sc.subtitle)}</div>` : ''
+    const subtitle = sc.subtitle ? `<div${tag(sc.textParams?.subtitle)} style="margin-top:${gap(0.4025, '0.35em')};font-size:${size(1.15)};color:${t.sub}">${escapeHtml(sc.subtitle)}</div>` : ''
     const title = sc.title ? `<div${tag(sc.textParams?.title)} style="${width ? titleStyle.replace('white-space:nowrap', 'white-space:normal') : titleStyle}">${escapeHtml(sc.title)}</div>` : ''
     // How to play, on the title card: the controls under the goal.
-    const how = sc.controlsText || sc.controls?.length ? `<div style="margin-top:0.9em;font-size:0.78em;color:${t.text}">${this.controlsRow(sc.controls ?? [], sc.controlsText, u)}</div>` : ''
+    const how = sc.controlsText || sc.controls?.length ? `<div style="margin-top:${gap(0.702, '0.9em')};font-size:${size(0.78)};color:${t.text}">${this.controlsRow(sc.controls ?? [], sc.controlsText, u)}</div>` : ''
     // Settings rows: a list that scrolls when long, key columns' headings over it, and a note under it.
     const rows = !!sc.rows?.some((r) => r)
     const heads = rows && sc.columns?.length ? `<div style="display:flex;justify-content:flex-end;gap:0.6em;padding:0 ${pixel ? `${u * 4}px` : '1.1em'};font-size:0.7em;color:${t.sub}">${sc.columns.map((c) => `<span style="width:${KEY_COLUMN};text-align:center">${escapeHtml(c)}</span>`).join('')}</div>` : ''
     const listStyle = rows ? `min-width:min(24em, ${this.viewLength(80, 'w')});max-height:${this.viewLength(56, 'h')};overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:${t.sub} transparent;padding:${pixel ? `${u * 2}px` : '0.2em'};align-items:stretch` : 'align-items:center'
-    const note = sc.note ? `<div data-screen-note style="margin-top:0.9em;font-size:0.8em;color:${t.text};max-width:30em;margin-left:auto;margin-right:auto">${escapeHtml(sc.note)}</div>` : ''
+    const note = sc.note ? `<div data-screen-note style="margin-top:${gap(0.72, '0.9em')};font-size:${size(0.8)};color:${t.text};max-width:30em;margin-left:auto;margin-right:auto">${escapeHtml(sc.note)}</div>` : ''
     // The look's font names are quoted: single quotes inside the style attribute.
-    this.screenBox.innerHTML = `<div data-ui-part="card" data-ui-screen="${escapeHtml(sc.kind)}" style="${cardStyle};font:${t.font.replace(/"/g, "'")}${extra};text-align:center;max-width:94%;max-height:96%;box-sizing:border-box;transform:${first ? 'translateY(0.8em) scale(0.96)' : 'translateY(0) scale(1)'};transition:transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2)">${image}${title}${subtitle}${sub}${how}<div style="margin-top:1.2em">${heads}<div data-screen-list style="display:flex;flex-direction:column;${listStyle};gap:${pixel ? `${u * 2.5}px` : '0.55em'}">${choices}</div></div>${note}${hint}</div>`
+    this.screenBox.innerHTML = `<div data-ui-part="card" data-ui-screen="${escapeHtml(sc.kind)}" style="${cardStyle};font:${t.font.replace(/"/g, "'")}${extra};text-align:center;max-width:94%;max-height:96%;box-sizing:border-box;transform:${first ? 'translateY(0.8em) scale(0.96)' : 'translateY(0) scale(1)'};transition:transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2)">${image}${title}${subtitle}${sub}${how}<div style="margin-top:${gap(1.2, '1.2em')}">${heads}<div data-screen-list style="display:flex;flex-direction:column;${listStyle};gap:${gap(0.55, '0.55em')}">${choices}</div></div>${note}${hint}</div>`
     for (const node of this.screenBox.querySelectorAll<HTMLElement>('[data-screen-choice]')) {
       node.onclick = () => this.screenPick?.(Number(node.dataset.screenChoice))
       node.onmouseenter = () => this.screenHover?.(Number(node.dataset.screenChoice))

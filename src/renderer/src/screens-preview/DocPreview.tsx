@@ -15,20 +15,22 @@
  * file as it changes (Claude's writes keep what was set by hand).
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import { PanelRightClose, PanelRightOpen, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { PanelRightClose, X } from 'lucide-react'
 import type { UiRect } from '@shared/play'
 import { findNode, walkNodes, type UiDoc } from '@shared/ui-doc/format'
 import { UiDocView, type RenderHost } from '@runtime/ui-doc/render'
 import { sampleKeys, sampleReader } from '@runtime/ui-doc/read'
 import { previewLook, type PreviewInputs } from '@runtime/gameplay/ui-preview'
 import { styleFromParams } from '@runtime/gameplay/ui-style'
-import { Button, IconButton, InlineText } from '@/components/ui'
+import { IconButton, InlineText } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { projectFileUrl } from '@/lib/project-files'
 import { applyUiDoc, loadUiDoc, useUiDocs } from '@/ui-docs/store'
 import { NodeSettings } from '@/ui-docs/NodeSettings'
 import { canSize, canWiden, editTarget, nodeLabel, offerFor, sizeSides, startUiEdit, type UiEditMode } from '@/ui-docs/ui-edit'
 import { handleCorner, type Guide } from '@/ui-docs/box-math'
+import { screensPreviewStore } from './store'
 
 /** "ui/quest-log.ui.json" → "Quest log". */
 export function docLabel(path: string): string {
@@ -73,7 +75,8 @@ function deepestAt(doc: UiDoc, boxes: Boxes, x: number, y: number): string | nul
   return (best as { id: string } | null)?.id ?? null
 }
 
-export function DocPreview({ path, inputs }: { path: string; inputs: PreviewInputs }) {
+/** `panelSlot`: where its settings panel goes (beside the stage the screen is drawn on, never over it). */
+export function DocPreview({ path, inputs, panelSlot }: { path: string; inputs: PreviewInputs; panelSlot?: HTMLElement | null }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<UiDocView | null>(null)
   const doc = useUiDocs((s) => s.docs[path]?.doc ?? null)
@@ -229,7 +232,6 @@ export function DocPreview({ path, inputs }: { path: string; inputs: PreviewInpu
   const selectedNode = selected ? findNode(doc, selected) : null
   const sides = target ? sizeSides(target) : { h: 'start' as const, v: 'start' as const }
   const corner = handleCorner(sides)
-  const panelLeft = !!selectedRect && selectedRect.x + selectedRect.width / 2 > view.width / 2
   const hoverId = hover && hover !== selected ? hover : null
 
   return (
@@ -335,7 +337,9 @@ export function DocPreview({ path, inputs }: { path: string; inputs: PreviewInpu
       ))}
       {typing && selectedRect && selectedNode ? (
         <div className="absolute z-30 rounded-md bg-overlay p-0.5 shadow-popover" style={{ left: selectedRect.x + selectedRect.width / 2 - Math.max(160, Math.min(420, selectedRect.width + 24)) / 2, top: selectedRect.y + selectedRect.height / 2 - 15, width: Math.max(160, Math.min(420, selectedRect.width + 24)) }}>
-          <InlineText value={selectedNode.text ?? ''} autoEdit aria-label="Words" className="h-6 text-sm leading-6" onCommit={(text) => applyUiDoc(path, [{ node: selectedNode.id, text }], { label: `Retype ${nodeLabel(selectedNode)}` })} onEditingChange={(on) => !on && setTyping(false)} />
+          <InlineText value={selectedNode.text ?? ''} autoEdit commitOnUnmount aria-label="Words" className="h-6 text-sm leading-6" onCommit={(text) => applyUiDoc(path, [{ node: selectedNode.id, text }], { label: `Retype ${nodeLabel(selectedNode)}` })} onEditingChange={(on) => {
+            if (!on) setTyping(false)
+          }} />
         </div>
       ) : null}
       {note && selectedRect ? (
@@ -343,24 +347,18 @@ export function DocPreview({ path, inputs }: { path: string; inputs: PreviewInpu
           {note}
         </div>
       ) : null}
-      <DocPanel path={path} doc={doc} selected={selected} left={panelLeft} onClose={() => setSelected(null)} />
+      {panelSlot ? createPortal(<DocPanel path={path} doc={doc} selected={selected} left={false} onClose={() => setSelected(null)} />, panelSlot) : <DocPanel path={path} doc={doc} selected={selected} left={false} onClose={() => setSelected(null)} />}
     </>
   )
 }
 
 /** The settings beside the preview: the chosen part's, or how to start. */
 function DocPanel({ path, doc, selected, left, onClose }: { path: string; doc: UiDoc; selected: string | null; left: boolean; onClose: () => void }) {
-  const [folded, setFolded] = useState(false)
+  const folded = screensPreviewStore((s) => s.panelFolded)
+  const setFolded = screensPreviewStore.getState().setPanelFolded
   const node = selected ? findNode(doc, selected) : null
   const panelStyle = { '--field-label-width': '84px' } as CSSProperties
-  if (folded)
-    return (
-      <div className={cn('pointer-events-auto absolute top-14', left ? 'left-3' : 'right-3')}>
-        <Button size="sm" variant="secondary" icon={PanelRightOpen} onClick={() => setFolded(false)}>
-          {node ? nodeLabel(node) : docLabel(path)}
-        </Button>
-      </div>
-    )
+  if (folded) return null
   return (
     <div
       className={cn('pointer-events-auto absolute top-14 bottom-3 flex w-[272px] max-w-[45%] min-w-[220px] flex-col overflow-hidden rounded-lg border border-line-strong bg-overlay/95 shadow-popover backdrop-blur-sm', left ? 'left-3' : 'right-3')}

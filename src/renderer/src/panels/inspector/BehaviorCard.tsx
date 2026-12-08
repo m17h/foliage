@@ -356,7 +356,7 @@ function ReadyBody({
       {/* The engine's 2D characters: how they move, their art, which animation plays when (characters2d). */}
       {(CHARACTER_2D_BEHAVIORS as readonly string[]).includes(name) && info.source.startsWith('engine:') ? <Character2DCardTop name={name} ids={ids} /> : null}
       {/* The game rules' screens, the HUD and their style: see and arrange them over the world (screens-preview). */}
-      {SCREENS_BEHAVIORS.includes(name) ? <PreviewScreensButton behavior={name} /> : null}
+      {SCREENS_BEHAVIORS.includes(name) ? <PreviewScreensButton behavior={name} file={name === 'UiScreen' ? primary?.file : name === 'Hud' ? primary?.layout : undefined} /> : null}
       {[...shown].sort((a, b) => Number(a.title === ANIMATIONS_GROUP) - Number(b.title === ANIMATIONS_GROUP)).map((group) => {
         if (group.title === ANIMATIONS_GROUP && (CHARACTER_2D_BEHAVIORS as readonly string[]).includes(name))
           return <AnimationChoices key="animations" name={name} ids={ids} info={info} keys={group.keys} overridesList={overridesList} />

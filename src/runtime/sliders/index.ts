@@ -290,22 +290,25 @@ export class SlidersImpl implements Sliders {
     return off
   }
 
-  /** The Tuning panel's button was pressed (the editor, or Claude through it). */
-  press(id: string): boolean {
+  /** The Tuning panel's button was pressed (the editor, or Claude through it): how many handlers ran, and how many of them failed. */
+  press(id: string): { handlers: number; failed: string[] } {
     const fns = [...(this.pressListeners.get(id) ?? [])]
     if (!fns.length) {
       this.warnOnce(`The button "${id}" was pressed, but nothing in the game listens: add game.sliders.onPress("${id}", () => { ... }) to game code.`)
-      return false
+      return { handlers: 0, failed: [] }
     }
+    const failed: string[] = []
     for (const fn of fns) {
       try {
         fn()
       } catch (error) {
-        this.host.warn(`A game.sliders.onPress("${id}") handler failed: ${error instanceof Error ? error.message : String(error)}`)
+        const message = error instanceof Error ? error.message : String(error)
+        failed.push(message)
+        this.host.warn(`A game.sliders.onPress("${id}") handler failed: ${message}`)
       }
     }
     this.host.changed()
-    return true
+    return { handlers: fns.length, failed }
   }
 
   set(id: string, value: SliderValue): void {

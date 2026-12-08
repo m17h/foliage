@@ -64,8 +64,9 @@ writing the file (the file check answers mistakes, and lost hand-set values).
   "builtin:settings" (volumes, full screen, keys) or "builtin:help"}; close {screen?}; back (Esc's);
   scene {path, fade?}; event {name, payload?} (game.events and game.screens.on hear it); set {path,
   value?}; toggle {path}; rebind {action}; sound {id}. back (document): what Esc / B does (default close).
-- hand: the fields the user set by hand per node id ("@doc": the document's). Keep them: never
-  change or drop those (ui_screen refuses unless force: true, which is only for when the user asked).
+- hand: the fields the user set by hand per node id ("@doc": the document's), style and props per
+  key ("style.textSize"; "style" alone: all of it). Keep them: never change or drop those (ui_screen
+  refuses just those keys unless force: true, which is only for when the user asked).
 - sample: made-up values for previews ({"data.speaker": "Old Man"}).
 
 Showing them: the Screen behavior (UiScreen: file; shows always | start | paused (the pause key) |

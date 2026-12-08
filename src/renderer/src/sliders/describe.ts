@@ -151,6 +151,9 @@ interface PanelState {
   /** Which corner of the world the panel sits in (dragged there; remembered for every project). */
   corner: PanelCorner
   setCorner(corner: PanelCorner): void
+  /** The control whose Edit popover is open (kept here so it stays open when its row moves to another group). */
+  editing: string | null
+  setEditing(id: string | null): void
 }
 
 export type PanelCorner = 'tl' | 'tr' | 'bl' | 'br'
@@ -185,6 +188,10 @@ export const useSlidersPanel = create<PanelState>((set, get) => ({
   },
   setCollapsed(collapsed) {
     set({ collapsed })
+  },
+  editing: null,
+  setEditing(editing) {
+    set({ editing })
   },
   show() {
     set({ emptyPinned: true, collapsed: false })

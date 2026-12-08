@@ -228,6 +228,7 @@ const MessageSchema = z.discriminatedUnion('type', [
   // The Tuning panel: game code moved a slider; something keeps changing what a slider sets.
   z.object({ type: z.literal('slider-set'), id: capped(40), value: z.union([z.number(), z.boolean(), capped(60)]) }),
   z.object({ type: z.literal('slider-fought'), id: capped(40), target: capped(800), note: capped(MAX_TEXT) }),
+  z.object({ type: z.literal('slider-pressed'), id: capped(40), handlers: z.number().int().min(0), failed: z.array(capped(300)).max(3) }),
 ])
 
 /**

@@ -6,7 +6,7 @@
  * terrain section.
  */
 import type { ReactNode } from 'react'
-import { Eye, Palette, SlidersHorizontal } from 'lucide-react'
+import { Eye, Palette, SlidersHorizontal, SunMedium } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -105,7 +105,8 @@ export function SliderSource({
   const sliders = useSlidersStore((s) => s.doc.sliders)
   const driven = useDrivenBy(address)
   if (!address || !connected) return <div className={cn('flex min-w-0 flex-1', className)}>{children}</div>
-  const made = choices ?? [{ label: menuLabel ?? 'Make a slider for this', address }]
+  // A color: the plain slider turns its hue, and the menu says so; a color control and brightness are beside it.
+  const made = choices ?? [{ label: menuLabel ?? (color ? 'Make a hue slider for this' : 'Make a slider for this'), address }]
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -136,9 +137,14 @@ export function SliderSource({
           </ContextMenuItem>
         ))}
         {color ? (
-          <ContextMenuItem icon={Palette} onSelect={() => void makeSliderFor(address, { hue: false })}>
-            Make a color slider for this
-          </ContextMenuItem>
+          <>
+            <ContextMenuItem icon={SunMedium} onSelect={() => void makeSliderFor(address, { brightness: true })}>
+              Make a brightness slider for this
+            </ContextMenuItem>
+            <ContextMenuItem icon={Palette} onSelect={() => void makeSliderFor(address, { hue: false })}>
+              Make a color control for this
+            </ContextMenuItem>
+          </>
         ) : null}
         {sliders.length ? (
           <>

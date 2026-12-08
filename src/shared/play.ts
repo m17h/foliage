@@ -487,6 +487,8 @@ export type TuningGameMessage =
   | { type: 'slider-set'; id: string; value: number | boolean | string }
   /** Something in the game keeps changing a value a slider sets (physics, code writing it every frame); reported once per slider and target. */
   | { type: 'slider-fought'; id: string; target: string; note: string }
+  /** A button was pressed (`slider-press`): how many `onPress` handlers ran (0: nothing listens) and the errors of those that failed. */
+  | { type: 'slider-pressed'; id: string; handlers: number; failed: string[] }
 
 /** Envelope for `postMessage` in both directions, so unrelated messages are ignored. */
 export interface GameEnvelope<M> {

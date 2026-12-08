@@ -84,7 +84,8 @@ import type { Camera, OrthographicCamera } from 'three'
 import { CameraController, type CameraPose } from './cameraController'
 import { LAYER_HELPERS, LAYER_SCENE, LAYER_SKY } from './constants'
 import { findSunLight, sunAmong, WorldLook } from '@runtime/render/world/world-look'
-import { drawableFilters, filtersStore } from '@/filters/store'
+import { filtersStore } from '@/filters/store'
+import { filtersView, noteHiddenFilterChange, viewportFilters } from '@/filters/view'
 import { SceneScan, useFastMatrices } from '@runtime/render/scan'
 import { compileInBackground, uncompiledMaterials } from '@runtime/render/warmup'
 import { flatDropPosition, isSpriteAssetPath, spriteNameFromPath, surfaceDropPosition, type DropLayout } from './drop'
@@ -398,14 +399,19 @@ export class ViewportEngine implements ViewportHandle {
       meshes: () => this.scan.meshes,
     })
     this.look.setLegacyEnvironment(this.backend.environment)
-    // Screen filters as in Play (the filters store compiles them and says their errors).
+    // Screen filters as in Play, only while "Show screen filters" is on (filters/view.ts): one that bends
+    // the picture would put it off from the handles and clicks. The filters store compiles them and says their errors.
     const applyFilters = () => {
-      this.look.filters.set(drawableFilters())
+      this.look.filters.set(viewportFilters())
       this.requestRender()
     }
     applyFilters()
     this.unsubscribers.push(filtersStore.subscribe((state, previous) => {
       if (state.filters !== previous.filters) applyFilters()
+      noteHiddenFilterChange(state, previous)
+    }))
+    this.unsubscribers.push(filtersView.subscribe((state, previous) => {
+      if (state.show !== previous.show) applyFilters()
     }))
     // Effects light up after the frame's sun is final, and draw after the scene (soft, half resolution).
     this.look.effects = { lights: (look) => this.sync.effects.host.lights(look), pass: this.sync.effects.host.pass }
@@ -2931,6 +2937,13 @@ export class ViewportEngine implements ViewportHandle {
       if (t > 0 && t < 2000) return [ray.origin.x + ray.direction.x * t, 0, ray.origin.z + ray.direction.z * t]
     }
     return [target.x, Math.max(0, target.y), target.z]
+  }
+
+  /** An object's world bounds as drawn (with its children), or null when it is not in the view. */
+  objectBounds(id: string): { min: [number, number, number]; max: [number, number, number] } | null {
+    const box = new Box3()
+    if (!this.sync.expandByEntity(id, box) || box.isEmpty()) return null
+    return { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] }
   }
 
   /** The scene's collision for the editor's way-out check (viewport/way-out). */

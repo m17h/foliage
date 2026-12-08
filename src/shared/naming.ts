@@ -56,3 +56,15 @@ export function formatField<F extends string>(format: F) {
     .default(format)
     .transform((): F => format)
 }
+
+/**
+ * A code name in plain words, sentence case: "TriggerArea" -> "Trigger area", "FollowCamera2D" ->
+ * "Follow camera 2D", "HUDBar" -> "HUD bar", "player_stats" -> "Player stats". Acronyms and 2D/3D
+ * keep their capitals.
+ */
+export function plainWords(name: string): string {
+  const tokens = name.match(/\d+[dD](?![a-z])|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g) ?? []
+  const kept = (t: string) => /^\d+[dD]$/.test(t) || (t.length > 1 && t === t.toUpperCase() && /[A-Z]/.test(t))
+  const words = tokens.map((t, i) => (kept(t) ? t.toUpperCase() : i === 0 ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : t.toLowerCase()))
+  return words.join(' ')
+}

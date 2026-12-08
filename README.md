@@ -95,7 +95,8 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   its own simpler clips when the packs are missing), a cloak that swings with
   its movement (`src/runtime/render/models/cloak.ts`); colors and gear on its
   Model card, "Use my own model…" swaps in a project model) with Third
-  Person Character, a ground if nothing is solid yet, and a following camera (which steers
+  Person Character, a ground unless something solid is under where it stands
+  (`shell/ground-under.ts`), and a following camera (which steers
   around terrain tree crowns through `terrain.objectsNear`), in one undo step;
   in a 2D scene it is the built-in character (see 2D characters below; on a
   tile map the 2D kit knight in the map's look), a
@@ -128,7 +129,9 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   or minimized; normal background throttling returns as soon as play stops.
 - **Pause and change (BUILD-PLAN 4g).** Pausing is changing: F6 (forwarded
   by the main process, so it works while the game has the keyboard), the
-  toolbar's Pause or Claude's `play_game({pause: true})` freezes the game and
+  toolbar's Pause or Claude's `play_game({pause: true})` freezes the game (and
+  a `play_game` call without a mode acts on the game as it is, never restarting
+  what the user paused) and
   every object in it can be clicked (`src/renderer/src/play/edit/`). The game
   page answers what is under the pointer and draws the hover and selection
   outlines (`src/runtime/edit/`); a transparent canvas over it takes every
@@ -672,21 +675,28 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   (as a pill that opens on hover) when there are any. A driven setting shows a
   small mark, and a behavior parameter that follows a control (`slider: 'jump'`)
   shows it read only ("Follows Jump in Tuning"); editing a driven setting by
-  hand makes that value the slider's new starting point. Game code reads them
+  hand moves the slider to that value when everything it sets agrees (its range
+  widens if needed); when they differ each moves from its own value and the row
+  says "Mixed" until a typed value sets them all again. Rewriting a screen
+  filter keeps the values its controls drive. Game code reads them
   (`game.sliders.get`, `on`, `set` — shown in the panel as set by the game —
   and `onPress` for buttons, pressed from the panel or by the AI, also while
   paused); when something in the game keeps changing a value a slider sets
   (physics, code writing it every frame), the row and the AI are told. The AI
-  uses the `sliders` tool (make, values, remove, press, filters) and
+  uses the `sliders` tool (make, values, remove, press, filters; the answer
+  lists only what the call changed, says how many button handlers ran and shows
+  the game after a press, and waits for a behavior's code still building) and
   `engine_reference("sliders")`, and checks every control by moving it to both
-  ends and looking. See `src/shared/sliders`, `src/renderer/src/sliders`,
+  ends and comparing: pictures for looks, play tests for speeds and timing. See `src/shared/sliders`, `src/renderer/src/sliders`,
   `src/runtime/sliders`.
 - **Screen filters are the project's own post-processing.** A filter is a
   small GLSL program in `filters/<id>.filter.json` (`foliage.filter`) drawn
   over the whole finished picture, after the built-in look (bloom, grade,
   vignette, the 2D screen effects) and before editor helpers, in 3D and 2D,
-  the same in the editor viewport and in Play (game captures included; HTML
-  HUDs stay sharp). The contract is one function, `vec4 effect(vec2 uv)`,
+  in Play and the paused game (game captures included; HTML HUDs stay sharp);
+  the editing viewport shows them only with View › Show screen filters, since a
+  filter that bends the picture would put handles and clicks off (a
+  `capture_viewport` answer says when filters were left out). The contract is one function, `vec4 effect(vec2 uv)`,
   reading `tDiffuse` (the picture, display colors), `resolution`, `time` and
   its declared uniforms (number, color, switch). Filters draw in `order`; one
   that does not compile is skipped, never black, and its errors, in the

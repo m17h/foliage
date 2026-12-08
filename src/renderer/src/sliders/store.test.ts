@@ -16,17 +16,20 @@ let m: Modules
 
 const pressed: string[] = []
 let gameRunning = false
+/** How many onPress handlers the pretend game has for a pressed button. */
+let listeners = 1
 
 beforeAll(async () => {
   // `lib/bridge` reads window.bridge at import time.
   vi.stubGlobal('window', { bridge: { invoke: vi.fn(async () => ({ ok: true, value: null })), on: vi.fn(() => () => undefined), send: vi.fn() } })
   vi.doMock('@/play/controller', () => ({
     pressSliderButton: (id: string) => {
-      if (!gameRunning) return false
+      if (!gameRunning) return null
       pressed.push(id)
-      return true
+      return Promise.resolve({ handlers: listeners, failed: [] })
     },
     logEngine: () => undefined,
+    behaviorsSettled: async () => undefined,
   }))
   m = {
     scene: await import('@/store/scene'),
@@ -196,7 +199,15 @@ describe('the AI tool', () => {
     gameRunning = true
     const r = await edit({ press: ['respawn'] })
     expect(pressed).toEqual(['respawn'])
-    expect(r.summary).toContain('Pressed respawn')
+    expect(r.summary).toContain('Pressed respawn: 1 game.sliders.onPress handler ran')
+    expect(r.pressed).toEqual(['respawn'])
+    // Nothing listens: the answer says so (the reviewer was told it worked), and there is no picture to promise.
+    listeners = 0
+    const none = await edit({ press: ['respawn'] })
+    expect(none.summary).toContain('NOTHING in the game listens')
+    expect(none.summary).toContain('game.sliders.onPress("respawn"')
+    expect(none.pressed).toEqual([])
+    listeners = 1
     await expect(edit({ values: { respawn: true } })).rejects.toThrow(/is a button/)
   })
 
@@ -211,6 +222,92 @@ describe('the AI tool', () => {
     await expect(edit({ make: [{ id: 'nope', label: 'Nope', kind: 'number', targets: [{ on: 'filter:crt', field: 'wobble', map: 'set' }] }] })).rejects.toThrow(/Fields: enabled, uniforms.amount, uniforms.curve/)
     const list = await edit({})
     expect(list.summary).toContain('Screen filters (1, drawn in this order)')
+  })
+
+  it('answers: a move lists only what changed; a filter entry without fragment changes an existing filter; uniforms written short', async () => {
+    await edit({ make: [
+      { id: 'a', label: 'A', min: 0, max: 1, kind: 'number', targets: [] },
+      { id: 'b', label: 'B', min: 0, max: 1, kind: 'number', targets: [] },
+      { id: 'c', label: 'C', min: 0, max: 1, kind: 'number', targets: [] },
+    ] })
+    const moved = await edit({ values: { a: 0.5 } })
+    expect(moved.summary).toContain('3 controls in the Tuning panel (sliders.json); changed here:')
+    expect(moved.summary).toContain('a "A"')
+    expect(moved.summary).not.toContain('b "B"')
+    expect(moved.summary).toContain('2 others unchanged')
+    expect((await edit({})).summary).toContain('c "C"')
+    // A new filter needs its fragment; an existing one takes a patch (the reviewer's amount: 0.6).
+    // As the engine's RPC hands them over (parsed: short uniforms written out).
+    const patch = m.handlers.slidersSchemas['sliders.edit'].parse({ filters: [{ id: 'crt', uniforms: { amount: 0.6 } }] })
+    expect(patch.filters![0]!.uniforms).toEqual({ amount: { type: 'number', value: 0.6 } })
+    await expect(edit(patch)).rejects.toThrow(/does not exist yet: give its fragment/)
+    await edit({ filters: [{ id: 'crt', ...FILTER_EXAMPLES.crt! }] })
+    await edit(patch)
+    const crt = m.filters.filterDoc('crt')!
+    expect(crt.uniforms.amount).toMatchObject({ type: 'number', value: 0.6, min: FILTER_EXAMPLES.crt!.uniforms.amount!.min, max: FILTER_EXAMPLES.crt!.uniforms.amount!.max })
+    expect(crt.uniforms.curve).toEqual(FILTER_EXAMPLES.crt!.uniforms.curve)
+    expect(crt.fragment).toBe(FILTER_EXAMPLES.crt!.fragment)
+  })
+
+  it('rewriting a filter keeps the uniform a control drives following the control (it used to flip the control to an offset)', async () => {
+    await edit({ filters: [{ id: 'crt', ...FILTER_EXAMPLES.crt! }], make: [{ id: 'crt-amount', label: 'CRT', min: 0, max: 1, step: 0.01, kind: 'number', targets: [{ on: 'filter:crt', field: 'amount', map: 'set' }] }] })
+    await edit({ values: { 'crt-amount': 1 } })
+    const crt = FILTER_EXAMPLES.crt!
+    const rewritten = await edit({ filters: [{ id: 'crt', ...crt, uniforms: { ...crt.uniforms, amount: { ...crt.uniforms.amount!, value: 0.7 } } }] })
+    expect(rewritten.summary).toContain('amount follows the CRT control (1)')
+    expect(m.filters.filterDoc('crt')!.uniforms.amount!.value).toBe(1)
+    m.store.checkHandEdits()
+    expect(m.store.findSlider('crt-amount')!.targets[0]).toMatchObject({ map: 'set' })
+    await edit({ values: { 'crt-amount': 0 } })
+    expect(m.filters.filterDoc('crt')!.uniforms.amount!.value).toBe(0)
+    // The file rewritten from outside: the control's value goes back in.
+    const json = JSON.parse(files.get('filters/crt.filter.json')!)
+    json.uniforms.amount.value = 0.7
+    files.set('filters/crt.filter.json', JSON.stringify(json, null, 2))
+    await m.filters.filterFileChanged('filters/crt.filter.json')
+    expect(m.filters.filterDoc('crt')!.uniforms.amount!.value).toBe(0)
+    m.store.checkHandEdits()
+    expect(m.store.findSlider('crt-amount')!).toMatchObject({ value: 0, targets: [{ map: 'set' }] })
+  })
+})
+
+describe('made by hand from a setting', () => {
+  it("is named after the object and the setting (\"Crate color\", not \"Mesh color hue\")", async () => {
+    const name = (id: string) => ({ crate: 'Crate', hero: 'Hero' })[id] ?? null
+    expect(m.actions.sliderLabelFor({ on: ['object:crate'], field: 'mesh.color', label: 'Mesh color' }, name)).toBe('Crate color')
+    expect(m.actions.sliderLabelFor({ on: ['object:hero'], field: 'behaviors.Platformer.runSpeed', label: 'Run speed' }, name)).toBe('Hero run speed')
+    expect(m.actions.sliderLabelFor({ on: ['object:crate', 'object:hero'], field: 'mesh.color', label: 'Mesh color' }, name)).toBe('Mesh color')
+    expect(m.actions.sliderLabelFor({ on: ['environment'], field: 'fog.amount', label: 'Fog' }, name)).toBe('Fog')
+    const id = await m.actions.makeSliderFor({ on: ['object:hero'], field: 'behaviors.Platformer.runSpeed', label: 'Run speed', unit: 'm/s' })
+    expect(m.store.findSlider(id!)!.label).toBe('Hero run speed')
+  })
+})
+
+describe('hand edits of a driven value', () => {
+  it('a setting an every-scene target drives shows the driven mark (drivenIndex skipped "*")', async () => {
+    await edit({ make: [{ id: 'run', label: 'Run speed', min: 2, max: 20, kind: 'number', targets: [{ on: 'tag:player', field: 'behaviors.Platformer.runSpeed', map: 'set' }] }] })
+    const sliders = m.store.slidersStore.getState().doc
+    expect(sliders.sliders[0]!.targets[0]!.scene).toBe('*')
+    const { drivenIndex, addressKeys } = await import('./driven')
+    const index = drivenIndex(sliders, openDoc(), MAIN)
+    expect(index.get(addressKeys('object:hero', 'behaviors.Platformer.runSpeed', openDoc())[0]!)).toEqual(['run'])
+    // Pinned to another scene: no mark here.
+    const pinned = { ...sliders, sliders: [{ ...sliders.sliders[0]!, targets: [{ ...sliders.sliders[0]!.targets[0]!, scene: LEVEL2 }] }] }
+    expect(drivenIndex(pinned, openDoc(), MAIN).size).toBe(0)
+  })
+
+  it('typing a value into a setting a slider sets moves the slider there (the reviewer: Run speed 14, typed 9)', async () => {
+    await edit({ make: [{ id: 'run', label: 'Run speed', min: 2, max: 20, unit: 'm/s', kind: 'number', targets: [{ on: 'object:hero', field: 'behaviors.Platformer.runSpeed', map: 'set' }] }] })
+    await edit({ values: { run: 14 } })
+    expect(runSpeedIn(openDoc(), 'hero')).toBe(14)
+    m.scene.sceneStore.getState().commit('Set run speed', (doc) => ({ ...doc, entities: doc.entities.map((e) => (e.id === 'hero' ? { ...e, components: { ...e.components, behaviors: { Platformer: { runSpeed: 9 } } } } : e)) }))
+    m.store.checkHandEdits()
+    const run = m.store.findSlider('run')!
+    expect(run.value).toBe(9)
+    expect(run.targets[0]).toMatchObject({ map: 'set' })
+    // Moving it to 2 gives 2 (it gave 0.5 while the panel said 2.0 m/s).
+    await edit({ values: { run: 2 } })
+    expect(runSpeedIn(openDoc(), 'hero')).toBe(2)
   })
 })
 

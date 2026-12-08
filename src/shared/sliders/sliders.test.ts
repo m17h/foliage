@@ -3,7 +3,7 @@ import { createEmptyScene, validateScene, type Entity, type SceneDoc } from '../
 import { defaultScatter, TerrainDocSchema, type TerrainDoc } from '../terrain/format'
 import type { MaterialFields } from '../material'
 import { parseOn, getPath, setPath, entityFieldSegments } from './address'
-import { anchorTarget, applyToMaterial, applyToScene, applyToTerrain, planSlider, resolveTarget, withCaptures, type SliderContext } from './apply'
+import { anchorTarget, applyToMaterial, applyToScene, applyToTerrain, planSlider, resolveTarget, unmixedTarget, withCaptures, type SliderContext } from './apply'
 import { coerceSliderValue, groupSliders, parseSliders, serializeSliders, sliderIdFor, type Slider, type SlidersDoc } from './format'
 import { hexToRgb, mapTargetValue, mixColors, rgbToHsv, setHue, shiftHue } from './mapping'
 
@@ -331,6 +331,48 @@ describe('hand edits of driven settings', () => {
     // Put back restores what it was before the slider, not the new base.
     const back = applyToScene(doc, planSlider(slider, 2, context(doc), 'putBack').writes)
     expect(back.entities[0]!.components.light!.intensity).toBe(2)
+  })
+
+  it('a set whose matches all got the same hand value moves the slider there (widening it) and stays set', () => {
+    // The reviewer: Run speed at 14, typed 9 by hand. The slider shows 9 and keeps "set" (it used to become "add" from -5).
+    const s = slider({ min: 2, max: 20, value: 14, unit: 'm/s', targets: [{ on: 'object:sun', field: 'light.intensity', map: 'set' }] })
+    const { slider: driven, doc } = drive(s, 14, scene())
+    const a = anchor(driven, setIntensity(doc, 'sun', 9))!
+    expect(a).toMatchObject({ exact: true, value: 9 })
+    expect(a.range).toBeUndefined()
+    expect(a.target.map).toBe('set')
+    expect(a.target.from).toBeUndefined()
+    // Outside the range: the range widens to take it.
+    const wide = anchor(driven, setIntensity(doc, 'sun', 25))!
+    expect(wide).toMatchObject({ value: 25, range: [2, 25] })
+    // Every match the same (two lights given 3 by hand): the slider moves too.
+    const all = slider({ min: 0, max: 10, value: 5, targets: [{ on: 'all:light', field: 'light.intensity', map: 'set' }] })
+    const both = drive(all, 5, scene())
+    expect(anchor(both.slider, setIntensity(setIntensity(both.doc, 'sun', 3), 'lamp', 3))).toMatchObject({ value: 3, target: { map: 'set' } })
+  })
+
+  it('a set whose matches now differ becomes a marked offset (the panel says mixed), and goes back to set when they agree again', () => {
+    const s = slider({ min: 0, max: 10, value: 5, targets: [{ on: 'all:light', field: 'light.intensity', map: 'set' }] })
+    const { slider: driven, doc } = drive(s, 5, scene())
+    const edited = setIntensity(doc, 'lamp', 7)
+    const a = anchor(driven, edited)!
+    expect(a.target).toMatchObject({ map: 'add', from: 'set', base: { sun: 0, lamp: 2 } })
+    expect(a.value).toBeUndefined()
+    // The other one typed to 7 as well: they agree, so the slider moves to 7 and the target is "set" again,
+    // with "Put back" still restoring what was there before the slider.
+    const mixed = { ...driven, targets: [a.target] }
+    const agreed = anchor(mixed, setIntensity(edited, 'sun', 7))!
+    expect(agreed).toMatchObject({ value: 7, target: { map: 'set' } })
+    expect(agreed.target.from).toBeUndefined()
+    expect(agreed.target.origin).toBeUndefined()
+    expect(agreed.target.base).toEqual(driven.targets[0]!.base)
+    // A typed value (or Reset) sets them all: the target is "set" again, "Put back" still restores the original.
+    expect(unmixedTarget(a.target)).toEqual({ on: 'all:light', field: 'light.intensity', map: 'set', scene: a.target.scene, base: driven.targets[0]!.base })
+    expect(unmixedTarget(driven.targets[0]!)).toBe(driven.targets[0])
+    // A slider driving two things keeps the offset (moving it would change the other one).
+    const two = slider({ min: 0, max: 10, value: 5, targets: [{ on: 'object:sun', field: 'light.intensity', map: 'set' }, { on: 'object:lamp', field: 'light.range', map: 'set' }] })
+    const d2 = drive(two, 5, scene())
+    expect(anchor(d2.slider, setIntensity(d2.doc, 'sun', 9))!.target).toMatchObject({ map: 'add', from: 'set' })
   })
 
   it('turns a set into an offset from each value, and a hue into a hue turn', () => {

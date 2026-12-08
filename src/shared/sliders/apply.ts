@@ -42,7 +42,8 @@ import {
   type ParsedOn,
 } from './address'
 import type { Slider, SliderTarget, SliderValue, TargetValue } from './format'
-import { hexToRgb, isHexColor, mapTargetValue, operandFor, rgbToHsv, scaleBrightness, scaleSaturation, shiftHue, tidyValue } from './mapping'
+import { hexToRgb, invertTargetValue, isHexColor, mapTargetValue, operandFor, rgbToHsv, scaleBrightness, scaleSaturation, shiftHue, tidyValue } from './mapping'
+import { sliderRange } from './format'
 
 export interface SliderContext {
   /** Project-relative path of the open scene (null: none). */
@@ -95,6 +96,9 @@ export interface TargetResolution {
   /** The address is fine but matches nothing right now (a tag no object has yet). */
   soft: boolean
 }
+
+/** Starts the answer when a behavior's settings are not known yet (the tool builds the code and tries once more). */
+export const BEHAVIOR_NOT_KNOWN_YET = 'Not known yet'
 
 const ENV_PARTS = new Set(Object.keys(ENV_PART_DEFAULTS))
 const PART_DEFAULTS = ENV_PART_DEFAULTS
@@ -227,6 +231,11 @@ function resolveTargetMatches(target: SliderTarget, index: number, ctx: SliderCo
         continue
       }
       const { value, present } = entityValue(entity, segs, spec)
+      // A project behavior whose code has not been read yet (just written, still building): its defaults are unknown.
+      if (value === undefined && root === 'behaviors' && spec === undefined && ctx.behaviorParams && !ctx.behaviorParams(behavior!)) {
+        problems.push(`${BEHAVIOR_NOT_KNOWN_YET}: "${behavior}"'s settings aren't known yet (its code is still building, or did not build: check_game_code). Try again in a moment.`)
+        continue
+      }
       if (value === undefined || !out.info) {
         problems.push(`${entityName(entity)}: ${fieldHelp('entity', segs, { enabled: entity.enabled, transform: entity.transform, ...entity.components })}`)
         continue
@@ -510,6 +519,11 @@ export function describeResolution(r: TargetResolution, target: SliderTarget): s
 
 // --- hand edits ----------------------------------------------------------------------------
 
+/** Float noise rounded away from an offset (14 - 14.3 is -0.3, not -0.30000000000000071). */
+function tidyValueOf(v: TargetValue): TargetValue {
+  return typeof v === 'number' ? tidyNumber(v) : Array.isArray(v) ? v.map(tidyNumber) : v
+}
+
 function nearlyEqual(a: unknown, b: unknown): boolean {
   if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b))
   if (isHexColor(a) && isHexColor(b)) {
@@ -525,6 +539,51 @@ export interface Anchor {
   target: SliderTarget
   /** False when the setting keeps the hand-set value now but jumps when the slider next moves (no way to keep it). */
   exact: boolean
+  /** The slider moves here (the hand-set value, as a position), with its range widened to `range` when it was outside. */
+  value?: number
+  range?: [number, number]
+}
+
+/**
+ * A "set" (or "blend") target whose matches all have the same value again, on a slider that drives
+ * only this: the slider moves to that value (widening its range when needed) and the target keeps
+ * (or gets back) its own mapping, so the panel's number is the real value. Null when it can't.
+ */
+function moveSliderTo(slider: Slider, target: SliderTarget, resolution: TargetResolution): Anchor | null {
+  const map = target.map === 'add' ? target.from : target.map
+  if (slider.kind !== 'number' || slider.targets.length !== 1 || (map !== 'set' && map !== 'blend')) return null
+  if (slider.toggle && !slider.toggle.on) return null
+  const values = resolution.matches.map((m) => m.value)
+  const v = values[0]
+  if (typeof v !== 'number' || !values.every((x) => typeof x === 'number' && nearlyEqual(x, v))) return null
+  const restored = target.from ? unmixedTarget(target) : target
+  const at = invertTargetValue(slider, restored, null, v)
+  if (at === null || !Number.isFinite(at)) return null
+  const [min, max] = sliderRange(slider)
+  const outside = at < min || at > max
+  // With "to", the range is part of the mapping: widening it would move every other position.
+  if (outside && restored.to) return null
+  const range: [number, number] = [Math.min(min, at), Math.max(max, at)]
+  const check = mapTargetValue({ ...slider, min: range[0], max: range[1] }, at, restored, v)
+  if (typeof check !== 'number' || !nearlyEqual(check, v)) return null
+  return { target: restored, exact: true, value: tidyNumber(at), ...(outside ? { range } : {}) }
+}
+
+/**
+ * A target a hand edit turned from "set"/"blend" into "add" (`from`), back to its own mapping: typing a
+ * value into a mixed slider sets them all to it. "Put back" keeps restoring what was there before the
+ * slider took over. Other targets come back as they are.
+ */
+export function unmixedTarget(target: SliderTarget): SliderTarget {
+  if (!target.from) return target
+  const { from, origin, base, ...rest } = target
+  const back = origin ?? base
+  return { ...rest, map: from, ...(back !== undefined ? { base: back } : {}) }
+}
+
+/** Rounds away float noise (0.30000000000000004). */
+function tidyNumber(v: number): number {
+  return Number.parseFloat(v.toPrecision(12))
 }
 
 /**
@@ -561,11 +620,16 @@ export function anchorTarget(slider: Slider, value: SliderValue, target: SliderT
       if (op === 0) return { target: withBases(target, edited.map((m) => [m.baseKey, m.value])), exact: false }
       return { target: withBases(target, edited.map((m) => [m.baseKey, Array.isArray(m.value) ? m.value.map((x) => x / op) : (m.value as number) / op])), exact: true }
     }
-    if (target.map === 'add') return { target: withBases(target, edited.map((m) => [m.baseKey, sub(m.value, op)])), exact: true }
+    // All the same value (the reviewer typed 9 into a run speed of 14): the slider moves there and stays "set".
+    const moved = target.map === 'set' || target.map === 'blend' || target.from ? moveSliderTo(slider, target, resolution) : null
+    if (moved) return moved
+    if (target.map === 'add') return { target: withBases(target, edited.map((m) => [m.baseKey, tidyValueOf(sub(m.value, op))])), exact: true }
     if (target.map === 'set' || target.map === 'blend') {
-      // From each match's value now, by how far the slider moves (the range stays the same).
-      const next: SliderTarget = { ...target, map: 'add' }
-      return { target: withBases(next, resolution.matches.map((m) => [m.baseKey, sub(m.value, op)])), exact: true }
+      // They differ now: each moves from its own value by how far the slider moves (the range stays
+      // the same); `from` keeps what it was, so the panel shows the slider as mixed and a later edit
+      // that makes them all the same again gives the mapping back.
+      const next: SliderTarget = { ...target, map: 'add', from: target.map }
+      return { target: withBases(next, resolution.matches.map((m) => [m.baseKey, tidyValueOf(sub(m.value, op))])), exact: true }
     }
     return null
   }

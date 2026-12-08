@@ -91,11 +91,16 @@ const NONE: string[] = []
 /** Words the panel uses for itself (one place, so the title, tooltips and menus agree). */
 export const TUNING = 'Tuning'
 
-/** Examples on the empty panel: they fill in the chat, the user sends them. */
+/** Examples on the empty panel (2D games get their own third one): they fill in the chat, the user sends them. */
 const EXAMPLES = [
   { label: 'Player run speed', ask: 'Make me a Tuning slider for the player’s run speed.' },
-  { label: 'Bloom on/off', ask: 'Make me a Tuning control to turn bloom on and off, with its strength.' },
+  { label: 'Glow on/off', ask: 'Make me a Tuning control to turn the glow (bloom) on and off, with its strength.' },
   { label: 'Fog amount', ask: 'Make me a Tuning slider for how foggy it is.' },
+]
+const EXAMPLES_2D = [
+  EXAMPLES[0]!,
+  EXAMPLES[1]!,
+  { label: 'Camera zoom', ask: 'Make me a Tuning slider for how close the camera is.' },
 ]
 const ASK = 'Make me a Tuning control for '
 
@@ -201,13 +206,16 @@ export function SlidersPanel() {
   const region = panelRef.current?.offsetParent?.getBoundingClientRect()
   const overToasts = toasts > 0 && !top && !left && !!region && region.right > window.innerWidth - 340 && region.bottom > window.innerHeight - 120
   const toastLift = overToasts ? (document.querySelector('section[aria-label=Notifications]')?.getBoundingClientRect().height ?? 0) + 8 : 0
+  // While the game runs, games keep their hints and bars along the bottom: opened in a bottom corner
+  // (from its pill on hover too), the panel stands above that band instead of over it.
+  const hudLift = running && !top && !small ? Math.round(Math.min(120, Math.max(64, (region?.height ?? 600) * 0.14))) : 0
   const placeStyle: React.CSSProperties = {
     top: top ? (z.top ?? margin) : undefined,
-    bottom: top ? undefined : (z.bottom ?? margin) + toastLift,
+    bottom: top ? undefined : (z.bottom ?? margin) + Math.max(toastLift, hudLift),
     left: left ? (z.left ?? margin) : undefined,
     right: left ? undefined : (z.right ?? margin),
     maxWidth: z.maxWidth,
-    ...(small ? {} : { maxHeight: Math.max(120, Math.min(playing ? 9999 : 620, z.maxHeight - toastLift)) }),
+    ...(small ? {} : { maxHeight: Math.max(120, Math.min(playing ? 9999 : 620, z.maxHeight - Math.max(toastLift, hudLift))) }),
   }
 
   /** Dragging the header (or the pill) moves the panel; letting go puts it in the nearest corner. A click without moving is a click. */
@@ -285,6 +293,8 @@ export function SlidersPanel() {
       {...hoverProps}
     >
       {children}
+      {/* Opened from its pill and lifted over the game's bottom band: the pointer crosses this to reach it without the panel closing. */}
+      {hudLift && playCompact ? <div aria-hidden className="absolute inset-x-0 top-full" style={{ height: hudLift }} /> : null}
     </div>
   )
 
@@ -426,11 +436,12 @@ function GroupBlock({ name, first, children }: { name: string | null; first: boo
 // --- empty -----------------------------------------------------------------------------------------
 
 function EmptyTuning() {
+  const flat = useSceneStore((s) => s.doc?.mode === '2d')
   return (
     <div className="flex flex-col gap-2.5 px-0.5 pt-0.5 pb-1" data-testid="tuning-empty">
       <p className="text-xs leading-[18px] text-fg-muted">Sliders, switches and buttons for tuning your game.</p>
       <div className="flex flex-wrap gap-1.5">
-        {EXAMPLES.map((e) => (
+        {(flat ? EXAMPLES_2D : EXAMPLES).map((e) => (
           <button
             key={e.label}
             type="button"
@@ -479,7 +490,13 @@ function PanelMenu() {
 // --- a row ------------------------------------------------------------------------------------------
 
 function SliderRow({ slider, lit, first, last }: { slider: SliderDef; lit: boolean; first: boolean; last: boolean }) {
-  const [editing, setEditing] = useState(false)
+  // In the panel's state, not the row's: changing the group moves the row, and the popover follows it.
+  const editing = useSlidersPanel((s) => s.editing === slider.id)
+  const setEditing = (on: boolean) => {
+    const panel = useSlidersPanel.getState()
+    if (on) panel.setEditing(slider.id)
+    else if (panel.editing === slider.id) panel.setEditing(null)
+  }
   const problems = useSlidersStore((s) => s.problems[slider.id]) ?? NONE
   const fights = useSlidersStore((s) => s.fights[slider.id]) ?? NONE
   const gameValue = useSlidersStore((s) => s.gameValues[slider.id])
@@ -733,7 +750,7 @@ function NumberControl({ slider, line, gameValue }: { slider: SliderDef; line: (
   const gradient = trackGradient(slider)
   const right = (
     <>
-      <ValueText slider={{ ...slider, value: shownValue }} muted={off} />
+      <ValueText slider={{ ...slider, value: shownValue }} muted={off} mixed={!off && gameValue === undefined && slider.targets.some((t) => t.from)} />
       {toggle ? (
         <span className="flex shrink-0 items-center" onPointerUp={() => giveBackFocus()}>
           <Switch checked={toggle.on} onCheckedChange={(on) => setSliderOn(slider.id, on)} aria-label={`${slider.label} on`} />
@@ -774,7 +791,12 @@ function NumberControl({ slider, line, gameValue }: { slider: SliderDef; line: (
 }
 
 /** The value; click to type one (Enter sets it, Esc cancels). */
-function ValueText({ slider, muted }: { slider: SliderDef; muted?: boolean }) {
+/**
+ * The slider's value, click to type one. `mixed`: hand edits made what it sets differ (one enemy's
+ * speed typed by hand), so no single number is true: it says "Mixed" (moving it moves each from its
+ * own value; a typed value sets them all).
+ */
+function ValueText({ slider, muted, mixed }: { slider: SliderDef; muted?: boolean; mixed?: boolean }) {
   const [typing, setTyping] = useState<string | null>(null)
   if (typing !== null) {
     return (
@@ -805,12 +827,12 @@ function ValueText({ slider, muted }: { slider: SliderDef; muted?: boolean }) {
   return (
     <button
       type="button"
-      className={cn('h-5 shrink-0 rounded px-1 text-right text-xs tabular-nums hover:bg-hover', muted ? 'text-fg-subtle' : 'text-fg')}
-      title="Click to type a value"
+      className={cn('h-5 shrink-0 rounded px-1 text-right text-xs tabular-nums hover:bg-hover', muted || mixed ? 'text-fg-subtle' : 'text-fg', mixed && 'italic')}
+      title={mixed ? 'Mixed: some of what it sets were changed by hand, so they differ. Moving it moves each from its own value; click to type one value for them all.' : 'Click to type a value'}
       data-testid="slider-value"
-      onClick={() => setTyping(String(drivenValue({ ...slider, toggle: undefined })))}
+      onClick={() => setTyping(mixed ? '' : String(drivenValue({ ...slider, toggle: undefined })))}
     >
-      {muted ? 'Off' : valueText(slider)}
+      {muted ? 'Off' : mixed ? 'Mixed' : valueText(slider)}
     </button>
   )
 }

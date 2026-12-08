@@ -17,8 +17,9 @@
  *           { "id": "close", "type": "button", "text": "Back", "action": { "do": "close" } } ] } ],
  *     "hand": { "buy": ["text", "place"] } }
  *
- * `hand` names the fields the user set by hand (node id → fields): Claude
- * keeps them when it rewrites the file. Texts and values bind to the game
+ * `hand` names the fields the user set by hand (node id → fields; style and
+ * props per key, "style.textSize", while "style" alone covers all of it):
+ * Claude keeps them when it rewrites the file. Texts and values bind to the game
  * with read-only paths (bind.ts); buttons do actions (below), never code.
  * Pure: the runtime, the editor and the file check read it the same way.
  */
@@ -293,7 +294,7 @@ export const UiDocSchema = z.object({
   nodes: z.array(UiNodeSchema).max(100),
   /** Made-up values for previews without a game ({"inventory.gold": 12, "rules.lives": 3}). */
   sample: z.record(z.string(), z.unknown()).optional(),
-  /** Fields the user set by hand, per node id ("" for the document's own): Claude keeps these. */
+  /** Fields the user set by hand, per node id ("@doc" for the document's own; "style.textSize" a key of one): Claude keeps these. */
   hand: z.record(z.string(), z.array(z.string().max(60)).max(40)).optional(),
 })
 export type UiDoc = z.infer<typeof UiDocSchema>

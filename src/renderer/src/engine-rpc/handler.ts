@@ -7,6 +7,7 @@ import {
   ACTION_ID_PATTERN,
   GAME_INPUT_LIMITS,
   KEY_CODE_PATTERN,
+  type EngineCapture,
   type EngineRpcMethods,
   type EngineRpcRequest,
   type EntitySummary,
@@ -59,6 +60,7 @@ import { layerSummary } from '@shared/layers2d/summary'
 import { light2dPreset } from '@/layers2d/placement'
 import { partMoveProblem } from '@/world/structure'
 import { selectPausedUi } from '@/play/edit/actions'
+import { hiddenFilterLabels } from '@/filters/view'
 
 /** A layer of the scene (2D scenes with layers), else an error naming the layers there are. */
 function requireLayer(doc: SceneDoc, layer: string): void {
@@ -319,12 +321,19 @@ const handlers: Handlers = {
     const viewport = getViewportHandle()
     if (!viewport) throw new Error('The viewport is not visible right now.')
     const options = colliders ? { colliders } : {}
-    if (!view) return viewport.capture(maxSize ?? 1280, options)
+    // Screen filters are left out of the editing view unless "Show screen filters" is on (filters/view.ts): say so.
+    const hidden = hiddenFilterLabels()
+    const withNote = (shot: EngineCapture): EngineCapture => {
+      if (!hidden.length) return shot
+      const note = `Screen filters (${hidden.join(', ')}) are not in this picture: the editing view leaves them out unless the user turns on View › Show screen filters. play_game capture shows them.`
+      return { ...shot, note: shot.note ? `${shot.note}\n${note}` : note }
+    }
+    if (!view) return withNote(await viewport.capture(maxSize ?? 1280, options))
     // A picture from elsewhere: the user's camera is put back afterwards.
     const saved = viewport.saveCamera?.()
     viewport.viewFrom?.(view.at, view.from, view.distance)
     try {
-      return await viewport.capture(maxSize ?? 1280, options)
+      return withNote(await viewport.capture(maxSize ?? 1280, options))
     } finally {
       if (saved !== undefined) viewport.restoreCamera?.(saved)
     }

@@ -10,6 +10,7 @@
  * Also here: the static link check (links whose target, event or action no
  * longer exists), for the inspector and Claude, before anything plays.
  */
+import { plainWords } from './naming'
 import { GAME_ACTIONS, LINKS_KEY, type Link } from './gameplay/links'
 
 /** An object as the trace names it: id, name and what it is (its first behavior). */
@@ -75,10 +76,9 @@ export const TRACE_BATCH = 300
 
 const short = (text: string, max = 60) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 
-/** "TriggerArea" → "Trigger area". */
+/** "TriggerArea" → "Trigger area", "FollowCamera2D" → "Follow camera 2D". */
 export function plainKind(kind: string): string {
-  const words = kind.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
-  return words.charAt(0).toUpperCase() + words.slice(1)
+  return plainWords(kind)
 }
 
 /** "Switch “Lever”" (or just "“Lever”"). */

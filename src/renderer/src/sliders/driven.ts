@@ -5,7 +5,7 @@
  * when the sliders or the open scene's membership (tags, behaviors, parts)
  * change, and read with a selector that returns a plain string.
  */
-import { entityFieldSegments, isSceneTarget, matchEntities, parseOn, sceneTerrainPath, splitField } from '@shared/sliders/address'
+import { entityFieldSegments, isEveryScene, isSceneTarget, matchEntities, parseOn, sceneTerrainPath, splitField } from '@shared/sliders/address'
 import type { SceneDoc } from '@shared/scene'
 import type { SlidersDoc } from '@shared/sliders/format'
 import { useSceneStore } from '@/store/scene'
@@ -50,7 +50,8 @@ export function drivenIndex(sliders: SlidersDoc, doc: SceneDoc | null, path: str
     for (const t of s.targets) {
       const parsed = parseOn(t.on)
       if (!parsed.ok) continue
-      if (isSceneTarget(parsed.on) && t.scene && t.scene !== path) continue
+      // A target pinned to another scene drives nothing here; an every-scene one ("*") drives every scene.
+      if (isSceneTarget(parsed.on) && t.scene && !isEveryScene(t) && t.scene !== path) continue
       for (const key of addressKeys(t.on, t.field, doc)) {
         const list = index.get(key) ?? []
         if (!list.includes(s.id)) list.push(s.id)

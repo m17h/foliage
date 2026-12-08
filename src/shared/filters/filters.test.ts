@@ -81,6 +81,15 @@ describe('screen filter files', () => {
     expect(text).toContain('return vec4(c * strenght, 1.0);')
   })
 
+  it('a missing ";" reported on the next line: both lines are quoted, with a hint', () => {
+    const fragment = 'vec4 effect(vec2 uv) {\n  vec3 c = texture(tDiffuse, uv).rgb;\n  float k = 0.5;\n\n  c = c * k\n  return vec4(c, 1.0);\n}'
+    const text = describeCompileErrors('crt', parseCompileLog("ERROR: 0:6: 'return' : syntax error", fragment), fragment)
+    expect(text).toContain('line 6:')
+    expect(text).toContain('5 | c = c * k')
+    expect(text).toContain('6 | return vec4(c, 1.0);')
+    expect(text).toContain('line 5 may be missing a ";"')
+  })
+
   it('draws in order, then by id; numbers stay in their range', () => {
     const list = sortFilters([{ id: 'b', doc: { order: 0 } }, { id: 'a', doc: { order: 0 } }, { id: 'z', doc: { order: -5 } }])
     expect(list.map((f) => f.id)).toEqual(['z', 'a', 'b'])

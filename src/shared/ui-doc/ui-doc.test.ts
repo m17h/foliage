@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { evalCondition, fillTemplate, formatValue, parseCondition, parsePath, parseTemplate, type BindPath } from './bind'
 import { checkUiDoc, parseUiDoc, readUiDoc, serializeUiDoc, UI_ACTIONS, upgradeUiDoc, type UiDoc } from './format'
-import { applySets, DOC_KEY, freeId, handDropped } from './edit'
+import { applySets, describeRefused, DOC_KEY, freeId, handDropped } from './edit'
 import { OWN_SCREENS, ownScreen } from './own'
 import { newScreenPath, UI_TEMPLATES, uiTemplate } from './templates'
 
@@ -152,6 +152,35 @@ describe('changing a document field by field', () => {
     expect(bad.errors.length).toBeGreaterThan(0)
     expect(bad.doc).toBe(shop)
     expect(freeId(shop, 'buy')).toBe('buy-2')
+  })
+
+  it('marks a style key set by hand on its own, so Claude can change the rest of the style', () => {
+    const hand = applySets(shop, [{ node: 'gold', style: { textSize: 1.4 } }], { byHand: true })
+    expect(hand.doc.hand?.gold).toEqual(['style.textSize'])
+    const claude = applySets(hand.doc, [{ node: 'gold', style: { accentColor: '#ffcc00', textSize: 0.8 } }])
+    expect(claude.errors).toEqual([])
+    expect(claude.refused).toEqual(['gold.style.textSize'])
+    expect(claude.changed).toEqual(['gold.style.accentColor'])
+    const gold = claude.doc.nodes[0]!.children!.find((n) => n.id === 'gold')!
+    expect(gold.style).toEqual({ textSize: 1.4, accentColor: '#ffcc00' })
+    // Removing the whole style would drop the hand-set size: refused.
+    expect(applySets(hand.doc, [{ node: 'gold', style: null }]).refused).toEqual(['gold.style.textSize'])
+    // A later hand edit of the whole style replaces the key marks with one.
+    const whole = applySets(hand.doc, [{ node: 'gold', style: null }], { byHand: true, force: true })
+    expect(whole.doc.hand?.gold).toEqual(['style'])
+    expect(describeRefused(['gold.style.textSize', 'gold.text', `${DOC_KEY}.name`])).toBe('style.textSize, text on gold; name on the document')
+  })
+
+  it('keeps a whole-style mark from older files covering every key', () => {
+    const old = { ...shop, hand: { ...shop.hand, gold: ['style'] } }
+    const r = applySets(old, [{ node: 'gold', style: { accentColor: '#ffcc00' } }])
+    expect(r.refused).toEqual(['gold.style'])
+    expect(r.changed).toEqual([])
+    // A hand edit of one key under it adds no second mark.
+    expect(applySets(old, [{ node: 'gold', style: { textSize: 2 } }], { byHand: true, force: true }).doc.hand?.gold).toEqual(['style'])
+    // A rewrite that keeps the value and marks the whole style keeps a key mark.
+    const keyed = { ...shop, hand: { gold: ['style.textSize'] }, nodes: [{ ...shop.nodes[0]!, children: shop.nodes[0]!.children!.map((n) => (n.id === 'gold' ? { ...n, style: { textSize: 2 } } : n)) }] }
+    expect(handDropped(keyed, { ...keyed, hand: { gold: ['style'] } })).toEqual([])
   })
 
   it('finds hand-set values a rewrite dropped', () => {

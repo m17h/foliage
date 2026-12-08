@@ -133,8 +133,9 @@ export function addPlayableCharacterByHand(): void {
     return
   }
   const standAt = terrainStandPoint()
+  const viewBounds = (e: Entity) => getViewportHandle()?.objectBounds?.(e.id)
   let result: ReturnType<typeof addPlayableCharacter> | null = null
-  store.commit('Add playable character', (doc) => (result = addPlayableCharacter(doc, { standAt })).doc)
+  store.commit('Add playable character', (doc) => (result = addPlayableCharacter(doc, { standAt, boundsOf: viewBounds })).doc)
   const done = result as ReturnType<typeof addPlayableCharacter> | null
   if (!done) return
   store.select(done.player)

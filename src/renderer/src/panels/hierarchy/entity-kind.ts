@@ -2,6 +2,7 @@
  * Visual identity of an entity (icon, tint, short type label), derived from
  * its components. Shared by the hierarchy rows and the inspector header.
  */
+import { plainWords } from '@shared/naming'
 import {
   Box,
   Circle,
@@ -97,8 +98,7 @@ const QUIET_KEYS = new Set(['tags', 'surface', 'copyOf', 'locked', 'paintedSourc
 
 /** "playerStats" or "player_stats" -> "Player stats". */
 function sentence(key: string): string {
-  const words = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase()
-  return words.charAt(0).toUpperCase() + words.slice(1)
+  return plainWords(key)
 }
 
 /** Camera wins over light wins over sprite wins over model wins over mesh, mirroring how prominent each is in the scene. */

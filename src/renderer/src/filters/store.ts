@@ -121,6 +121,16 @@ export function connectFilters(nextIo: FiltersIo): () => void {
   }
 }
 
+/**
+ * Set by the Tuning panel: a filter file rewritten as a whole (from outside, or by the AI's
+ * `sliders` tool) keeps the values its controls drive, so the controls keep following it.
+ */
+let followControls: ((id: string, doc: FilterDoc) => FilterDoc) | null = null
+
+export function setFilterFollow(fn: ((id: string, doc: FilterDoc) => FilterDoc) | null): void {
+  followControls = fn
+}
+
 /** A file under filters/ was added, changed or removed. */
 export async function filterFileChanged(path: string): Promise<void> {
   const id = filterIdOfPath(path)
@@ -130,7 +140,13 @@ export async function filterFileChanged(path: string): Promise<void> {
   if (s !== session) return
   if (text !== null && ownWrites.get(path) === text) return
   const others = useFiltersStore.getState().filters.filter((f) => f.id !== id)
-  const entry = entryFor(id, path, text)
+  let entry = entryFor(id, path, text)
+  // Values its controls drive stay the controls' (the file is written back with them).
+  const followed = entry?.doc && followControls ? followControls(id, entry.doc) : null
+  if (entry && followed && followed !== entry.doc) {
+    entry = { ...entry, doc: followed }
+    void writeNow(id, followed)
+  }
   setEntries(entry ? [...others, entry] : others)
 }
 

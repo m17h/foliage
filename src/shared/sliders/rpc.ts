@@ -4,15 +4,37 @@
  * drags, and every call is one undo step.
  */
 import { z } from 'zod'
-import { FilterDocSchema } from '../filters/format'
+import { FilterDocSchema, FilterUniformSchema } from '../filters/format'
 import { SliderSchema, SliderValueSchema } from './format'
 
 /** A slider as the agent writes it: like in sliders.json, but `value` may be left out (it starts where its targets are). */
 export const SliderInputSchema = SliderSchema.extend({ value: SliderValueSchema.optional() })
 export type SliderInput = z.infer<typeof SliderInputSchema>
 
-/** A screen filter as the agent writes it (filters/<id>.filter.json, the id beside it). */
-export const FilterInputSchema = FilterDocSchema.omit({ format: true, version: true }).extend({ id: z.string() })
+/**
+ * Uniforms written short: `amount: 0.6` is a number, `true` a switch, `"#ff8800"` a color (each with just
+ * that value); full declarations pass as they are.
+ */
+export function expandUniforms(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  return Object.fromEntries(Object.entries(value).map(([name, u]) => [
+    name,
+    typeof u === 'number' ? { type: 'number', value: u } : typeof u === 'boolean' ? { type: 'switch', value: u } : typeof u === 'string' && u.startsWith('#') ? { type: 'color', value: u } : u,
+  ]))
+}
+
+/**
+ * A screen filter as the agent writes it (filters/<id>.filter.json, the id beside it); uniforms may be
+ * written short. Without `fragment` it changes an existing filter: only the fields given (a uniform's
+ * value keeps its range and label).
+ */
+export const FilterInputSchema = FilterDocSchema.omit({ format: true, version: true }).extend({
+  id: z.string(),
+  fragment: FilterDocSchema.shape.fragment.optional(),
+  enabled: z.boolean().optional(),
+  order: z.number().optional(),
+  uniforms: z.preprocess(expandUniforms, z.record(z.string(), FilterUniformSchema).optional()),
+})
 export type FilterInput = z.infer<typeof FilterInputSchema>
 
 export const slidersRpcSchemas = {
@@ -40,6 +62,7 @@ export interface SliderReport {
 export interface SlidersRpcMethods {
   'sliders.edit': {
     params: z.infer<(typeof slidersRpcSchemas)['sliders.edit']>
-    result: { summary: string; sliders: SliderReport[] }
+    /** pressed: buttons whose handlers ran (the tool adds a picture of the game after them). */
+    result: { summary: string; sliders: SliderReport[]; pressed?: string[] }
   }
 }

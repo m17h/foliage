@@ -8,6 +8,7 @@
  * one shown in menus and tooltips; the others are extra bindings.
  */
 import { effectsPreview } from '@/effects/preview'
+import { filtersView } from '@/filters/view'
 import { formatShortcut, isMac, toast } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
 import { DEFAULT_PANELS, PANEL_IDS, editorStore, type BottomTab, type PanelId, type TransformTool } from '@/store/editor'
@@ -536,6 +537,13 @@ export const COMMANDS = {
     enabled: viewportInFront,
     run: () => effectsPreview.getState().toggle(),
   },
+  'view.screenFilters': {
+    label: 'Show screen filters',
+    category: 'View',
+    editor: true,
+    enabled: viewportInFront,
+    run: () => filtersView.getState().setShow(!filtersView.getState().show),
+  },
   'view.toggleProjection': {
     label: 'Perspective or orthographic view',
     category: 'View',
@@ -846,6 +854,7 @@ const SCENE_COMMANDS = new Set<CommandId>([
   'view.resetCamera',
   'view.toggleGrid',
   'view.playEffects',
+  'view.screenFilters',
   'view.toggleProjection',
   'view.toggle2d',
   'view.zoomActualSize',

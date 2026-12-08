@@ -89,7 +89,8 @@ describe('testing a game in one call', () => {
     const call = server.instance.server._requestHandlers.get('tools/call')!
     const tested = await call({ method: 'tools/call', params: { name: 'play_game', arguments: { input: [{ actions: { move: [1, 0] }, ms: 300 }], stop: true } } }, {})
     expect(tested.content[0]!.text).toContain('after step 1')
-    expect(calls.map(([m]) => m)).toEqual(['game.play', 'game.input', 'game.stop'])
+    // First it asks whether a game runs (none here: it starts one).
+    expect(calls.map(([m]) => m)).toEqual(['game.state', 'game.play', 'game.input', 'game.stop'])
     const plain = await call({ method: 'tools/call', params: { name: 'play_game', arguments: {} } }, {})
     expect(JSON.parse(plain.content[0]!.text!)).toMatchObject({ ok: true, status: 'playing' })
   })

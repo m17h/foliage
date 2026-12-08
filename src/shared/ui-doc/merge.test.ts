@@ -41,6 +41,18 @@ describe('keepHandFields', () => {
     expect(merged.hand).toEqual({ buy: ['text'], panel: ['place'] })
   })
 
+  it('puts back only the style keys the user set by hand, and keeps the other style keys Claude set', () => {
+    const ours = byHand(base(), [{ node: 'buy', style: { textSize: 1.5 } }])
+    expect(ours.hand).toEqual({ buy: ['style.textSize'] })
+    const theirs = applySets(base(), [{ node: 'buy', style: { accentColor: '#22aa44', textSize: 1 } }]).doc
+    const merged = keepHandFields(theirs, ours)
+    expect(merged.nodes[0]!.children!.find((n) => n.id === 'buy')!.style).toEqual({ accentColor: '#22aa44', textSize: 1.5 })
+    expect(merged.hand).toEqual({ buy: ['style.textSize'] })
+    // An older file's whole-style mark keeps the whole style.
+    const old = { ...ours, hand: { buy: ['style'] } }
+    expect(keepHandFields(theirs, old).nodes[0]!.children!.find((n) => n.id === 'buy')!.style).toEqual({ textSize: 1.5 })
+  })
+
   it('leaves a version alone when nothing was set by hand, and lets removed parts go', () => {
     const theirs = applySets(base(), [{ node: 'buy', remove: true }]).doc
     expect(keepHandFields(theirs, base())).toBe(theirs)

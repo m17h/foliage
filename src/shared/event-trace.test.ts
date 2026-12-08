@@ -10,6 +10,11 @@ const entry = (e: Partial<TraceEntry>): TraceEntry => ({ seq: ++seq, t: 1, count
 describe('sentences', () => {
   it('reads each kind of entry in plain words, objects named with what they are', () => {
     expect(plainKind('TriggerArea')).toBe('Trigger area')
+    // Acronyms and 2D/3D keep their capitals ("Follow camera2 d" before).
+    expect(plainKind('FollowCamera2D')).toBe('Follow camera 2D')
+    expect(plainKind('HUDBar')).toBe('HUD bar')
+    expect(plainKind('player_stats')).toBe('Player stats')
+    expect(plainKind('Camera3d')).toBe('Camera 3D')
     expect(traceSentence(entry({ kind: 'event', source: lever, event: 'on', info: 'by “Hero”', links: 1, listeners: 0 }))).toBe('Switch “Lever”: on (by “Hero”)')
     expect(traceSentence(entry({ kind: 'event', source: lever, event: 'off', links: 0, listeners: 0 }))).toBe('Switch “Lever”: off (nothing is linked to it)')
     expect(traceSentence(entry({ source: lever, event: 'on', action: 'open', target: gate, ok: true }))).toBe('Switch “Lever” on → Door “Gate”: open ✓')

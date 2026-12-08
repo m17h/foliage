@@ -48,6 +48,7 @@ import {
   Switch,
   Tooltip,
 } from '@/components/ui'
+import { ScreenFiltersMenuItem } from '@/filters/ScreenFiltersMenuItem'
 import { cn } from '@/lib/cn'
 import { editorStore, useEditorStore, type GridUnit, type TransformTool } from '@/store/editor'
 import { usePlayStore } from '@/store/play'
@@ -332,7 +333,7 @@ type ViewChoice = '2d' | 'perspective' | 'orthographic'
  * How the viewport looks at the scene, in one button: "3D ▾" or "2D ▾".
  * Its menu holds the rest of the view: 2D or 3D (and the 3D projection),
  * the grid, framing the selection, resetting the camera, 100% zoom (2D),
- * playing effects and the 2D layers' depth preview. Each has its shortcut,
+ * playing effects, the screen filters' preview and the 2D layers' depth preview. Each has its shortcut,
  * the View menu and Find. The 2 key still flips 2D and 3D.
  */
 function ViewControl() {
@@ -394,6 +395,7 @@ function ViewControl() {
         <DropdownMenuCheckboxItem checked={effectsAll} onCheckedChange={(on) => effectsPreview.getState().setAll(on === true)}>
           {getCommand('view.playEffects').label}
         </DropdownMenuCheckboxItem>
+        <ScreenFiltersMenuItem />
       </DropdownMenuContent>
     </DropdownMenu>
   )

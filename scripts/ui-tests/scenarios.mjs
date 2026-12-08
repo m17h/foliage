@@ -725,6 +725,9 @@ export const scenarios = [
       const startNode = () => JSON.parse(readFileSync(titleFile, 'utf8')).nodes[0].children.find((n) => n.id === 'buttons').children.find((n) => n.id === 'start')
       for (let i = 0; i < 40 && !(existsSync(titleFile) && startNode()?.style?.textSize < 1); i++) await app.eval('new Promise((r) => setTimeout(r, 50))')
       expect(startNode()?.style?.textSize < 1, `The Start button's size was not saved (${JSON.stringify(startNode())}).`)
+      // Marked per key (style.textSize), so Claude can still change the button's other style keys.
+      const handMarks = JSON.parse(readFileSync(titleFile, 'utf8')).hand
+      expect(handMarks?.start?.includes('style.textSize'), `The size is not marked as set by hand (${JSON.stringify(handMarks)}).`)
       // One undo takes both back: the built-in card, the built-in button selected, no warning.
       const warningsBefore = await app.eval(`${S}.play.getState().console.filter((e) => /is not in the project/.test(e.text)).length`)
       await app.key('z', ['control'])

@@ -6,6 +6,7 @@
  */
 import { SlidersMenuItem } from '@/sliders/SlidersPanel'
 import { EffectsMenuItem } from '@/effects/EffectsMenuItem'
+import { ScreenFiltersMenuItem } from '@/filters/ScreenFiltersMenuItem'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -268,6 +269,7 @@ function ViewMenu() {
         Snapping
       </DropdownMenuCheckboxItem>
       <EffectsMenuItem disabled={playing} />
+      <ScreenFiltersMenuItem disabled={playing} />
       <DropdownMenuSeparator />
       <DropdownMenuRadioGroup
         value={viewMode === '2d' ? '2d' : projection}

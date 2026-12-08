@@ -12,6 +12,8 @@ import {
 
 const invokeChannels = new Set<string>(IPC_INVOKE_CHANNELS)
 const eventChannels = new Set<string>(IPC_EVENT_CHANNELS)
+/** The page's listeners by event channel (see `on`). */
+const pageListeners = new Map<string, Set<(payload: unknown) => void>>()
 const sendChannels = new Set<string>(IPC_SEND_CHANNELS)
 
 const bridge: IpcBridge = {
@@ -23,12 +25,30 @@ const bridge: IpcBridge = {
   },
   on(channel, listener) {
     if (!eventChannels.has(channel)) throw new Error(`Blocked IPC channel: ${channel}`)
-    const wrapped = (_event: IpcRendererEvent, payload: unknown) => {
-      ;(listener as (payload: unknown) => void)(payload)
+    let listeners = pageListeners.get(channel)
+    if (!listeners) {
+      // One IPC listener per channel, shared by every page listener (many parts of the editor
+      // follow `project:fileChanged`; one emitter listener each would pass Node's leak warning).
+      const group = new Set<(payload: unknown) => void>()
+      listeners = group
+      pageListeners.set(channel, group)
+      ipcRenderer.on(channel, (_event: IpcRendererEvent, payload: unknown) => {
+        // A copy: a listener may unsubscribe (or subscribe another) while this runs.
+        for (const each of [...group]) {
+          try {
+            each(payload)
+          } catch (error) {
+            // One failing listener does not keep the event from the others.
+            console.error(`A ${channel} listener failed:`, error)
+          }
+        }
+      })
     }
-    ipcRenderer.on(channel, wrapped)
+    // A wrapper per call: the same function subscribed twice is called twice and unsubscribed apart.
+    const entry = (payload: unknown) => (listener as (payload: unknown) => void)(payload)
+    listeners.add(entry)
     return () => {
-      ipcRenderer.removeListener(channel, wrapped)
+      listeners.delete(entry)
     }
   },
   send(channel, payload) {

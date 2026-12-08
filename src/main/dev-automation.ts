@@ -65,6 +65,35 @@ type ToolCaller = (name: string, args: unknown) => Promise<{ content: ToolConten
 
 let cover: BrowserWindow | null = null
 
+/**
+ * JavaScript in one frame of the page (a game's). A frame removed while the script waits (the
+ * stopped game's frame goes a moment after Stop) never answers: `executeJavaScript` stays
+ * pending for good. This settles as soon as the frame is gone, or after `ms`.
+ */
+function frameEval(frame: Electron.WebFrameMain, code: string, ms: number): Promise<unknown> {
+  if (frame.detached) return Promise.reject(new Error('The game page went away.'))
+  let watch: ReturnType<typeof setInterval> | undefined
+  let limit: ReturnType<typeof setTimeout> | undefined
+  const gone = new Promise<never>((_, reject) => {
+    watch = setInterval(() => {
+      if (frame.detached) reject(new Error('The game page went away.'))
+    }, 50)
+    limit = setTimeout(() => reject(new Error(`The game page did not answer within ${ms / 1000} s.`)), ms)
+  })
+  // (A frame that went may also throw at once: the promise turns that into a rejection.)
+  const answer = new Promise<unknown>((resolve) => resolve(frame.executeJavaScript(code, true)))
+  return Promise.race([answer, gone]).finally(() => {
+    clearInterval(watch)
+    clearTimeout(limit)
+  })
+}
+
+/** The game frames of the page that are still there (the inspect-mode ones too with `inspectToo`). */
+function liveGameFrames(window: BrowserWindow, inspectToo = false): Electron.WebFrameMain[] {
+  return window.webContents.mainFrame.framesInSubtree
+    .filter((f) => !f.detached && f.url.startsWith('age-game:') && (inspectToo || !f.url.includes('mode=inspect')))
+}
+
 /** What a user can do to the editor window, for tests of play while the window is hidden. */
 async function windowStep(window: BrowserWindow, step: string, params: { ms?: number; code?: string; on?: boolean } | undefined): Promise<unknown> {
   const settle = () => sleep(params?.ms ?? 300)
@@ -171,16 +200,10 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
     // Run JavaScript in the playing game's page (window.__game); its value is returned.
     case 'gameEval': {
       // The newest live game frame: right after Stop the stopped game's frame lingers a moment
-      // (hidden) next to a new one, then goes; a frame that went never answers, hence the time limit.
-      const frame = window.webContents.mainFrame.framesInSubtree
-        .filter((f) => !f.detached && f.url.startsWith('age-game:') && !f.url.includes('mode=inspect'))
-        .sort((a, b) => b.frameTreeNodeId - a.frameTreeNodeId)[0]
+      // (hidden) next to a new one, then goes (frameEval settles when it does).
+      const frame = liveGameFrames(window).sort((a, b) => b.frameTreeNodeId - a.frameTreeNodeId)[0]
       if (!frame) return { error: 'no game frame' }
-      const value = await Promise.race([
-        frame.executeJavaScript(params?.code ?? 'null', true) as Promise<unknown>,
-        sleep(5000).then(() => { throw new Error('The game page did not answer within 5 s.') }),
-      ])
-      return { value }
+      return { value: await frameEval(frame, params?.code ?? 'null', 5000) }
     }
     default: throw new Error('Unknown dev step "' + step + '".')
   }
@@ -188,7 +211,9 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
     minimized: window.isMinimized(), visible: window.isVisible(), covered: !!cover && !cover.isDestroyed(),
     backgroundThrottling: window.webContents.getBackgroundThrottling(),
     visibility: await window.webContents.executeJavaScript('document.visibilityState', true).catch(() => 'unknown'),
-    gameFrames: await Promise.all(window.webContents.mainFrame.framesInSubtree.filter((f) => f.url.startsWith('age-game:')).map((f) => f.executeJavaScript('[document.visibilityState, Math.round(performance.now())].join(" ")', true).catch((e: unknown) => String(e)))),
+    // Every game frame still there, inspect ones included; one that goes meanwhile (the stopped game's, a
+    // moment after Stop) reports that instead of holding up the step.
+    gameFrames: await Promise.all(liveGameFrames(window, true).map((f) => frameEval(f, '[document.visibilityState, Math.round(performance.now())].join(" ")', 5000).catch((e: unknown) => e instanceof Error ? e.message : String(e)))),
   }
 }
 

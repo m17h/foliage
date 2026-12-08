@@ -37,7 +37,7 @@ import { qualityLimitNote, targetWords, valueText } from './describe'
 
 const NONE: string[] = []
 
-const KIND_WORDS: Record<Slider['kind'], string> = { number: 'Slider', switch: 'Switch', choice: 'Choice', color: 'Color', button: 'Button' }
+const KIND_WORDS: Record<Slider['kind'], string> = { number: 'Slider', switch: 'Switch', choice: 'Choice', color: 'Color', text: 'Text', button: 'Button' }
 
 const MAP_WORDS: Record<SliderTarget['map'], string> = {
   set: 'Becomes the value',
@@ -56,6 +56,7 @@ function mapsFor(kind: Slider['kind'], target: SliderTarget): SliderTarget['map'
   if (kind === 'number') return ['set', 'blend', 'multiply', 'add', 'hue', 'hueShift', 'saturation', 'brightness']
   if (kind === 'color') return ['set', 'multiply']
   if (kind === 'choice') return target.to && !Array.isArray(target.to) ? ['set', 'multiply', 'add'] : ['set']
+  if (kind === 'text') return ['set']
   return ['set', 'blend']
 }
 

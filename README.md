@@ -651,7 +651,7 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   plays apart from saved progress, and every key hint follows it.
 - **Tuning: the project's own controls.** `sliders.json`
   (`foliage.sliders`, file and code names unchanged) holds the sliders,
-  switches, choices, colors and buttons of the Tuning panel (View › Tuning,
+  switches, choices, colors, text and buttons of the Tuning panel (View › Tuning,
   Mod+7, the toolbar's sliders button). The AI makes them on request ("a
   slider for the player's run speed", "bloom on/off", "a respawn button") or
   the user makes one from any setting (right-click → Make a slider for
@@ -672,7 +672,20 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   other scenes too. The panel groups controls in sections, fits the view, hands
   the keyboard back to the game after every pointer gesture, fades while the
   game runs and the pointer is away, and in Play shows only starred controls
-  (as a pill that opens on hover) when there are any. A driven setting shows a
+  (as a pill that opens on hover) when there are any. Two views, worked out from
+  the targets: Game (every scene, screen filters, code-only, buttons; mixed
+  counts as Game) and Here (what is selected: its controls, one-click
+  suggestions from its behaviors' first settings, color and size, "Ask AI for
+  a control for it"; else this scene's). A row's menu or a drag onto the other
+  view moves it: "Use across the game…" asks which (every copy of the reusable
+  object, `copies:<file>`; everything with a behavior or tag; every light...;
+  in every scene) and "Only here" pins it to the selection, keeping the value,
+  one undo step, other scenes put back exactly. Kinds fit the setting (number,
+  switch, choice, color, text); a number's value is a field (type "7 m/s";
+  arrows and the wheel nudge; past an end the range grows). Over the running or
+  paused game the panel and pill take the corner or offset that hides the least
+  of the game's own HUD (the game sends `ui-boxes`), sliding along a corner the
+  user chose just enough. A driven setting shows a
   small mark, and a behavior parameter that follows a control (`slider: 'jump'`)
   shows it read only ("Follows Jump in Tuning"); editing a driven setting by
   hand moves the slider to that value when everything it sets agrees (its range

@@ -17,7 +17,7 @@ export function sliderTools(invoke: EngineInvoker) {
   return [
     compactTool(
       'sliders',
-      'The Tuning panel: the user\'s own sliders, switches, choices, colors and buttons that tune the game live, in the editor and while playing (fields, examples: engine_reference("sliders")). make: add or replace by id; values: move them like the user, {id: value}; remove: ids (putBack: what they drove goes back); press: buttons, in the running game; filters/removeFilters: screen filters (GLSL: engine_reference("filters")). Returns each control with what every target drives now, or why it matches nothing. No input: list. Locked targets refuse.',
+      'The Tuning panel: the user\'s own sliders, switches, choices, colors and buttons that tune the game live, in the editor and while playing (fields, examples: engine_reference("sliders")). make: add or replace by id; values: move them like the user, {id: value}; remove: ids (putBack: what they drove goes back); press: buttons, in the running game; filters/removeFilters: screen filters (GLSL: engine_reference("filters")). Returns each control with what every target drives now, or why it matches nothing. No input: list. Locked targets refuse. The panel files each control by its targets: Game (every scene, filters, code-only) or Here (one object or scene).',
       slidersRpcSchemas['sliders.edit'].shape,
       { loose: { make: 'Sliders {id, label, min, max, targets: [{on, field, map}]...}', filters: 'Filters {id, label, fragment, uniforms}' }, topic: 'sliders', topics: { filters: 'filters', removeFilters: 'filters' } },
       async (p) => {

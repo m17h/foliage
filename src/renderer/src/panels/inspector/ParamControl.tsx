@@ -317,8 +317,12 @@ export const ParamRow = memo(function ParamRow({
       {spec.slider ? (
         // The parameter follows a Tuning control (`slider: '<id>'` in its declaration): shown, not edited here.
         <FollowedParam id={spec.slider}>{control}</FollowedParam>
-      ) : SLIDABLE.has(spec.type) ? (
-        <SliderSource address={{ on: ids.slice(0, 24).map((id) => `object:${id}`), field: `behaviors.${behavior}.${paramKey}`, label: text, ...(spec.type === 'number' ? { min: spec.min, max: spec.max, step: spec.step, unit: spec.unit } : {}) }} color={spec.type === 'color'}>
+      ) : SLIDABLE.has(spec.type) || (spec.type === 'string' && !spec.multiline) ? (
+        <SliderSource
+          address={{ on: ids.slice(0, 24).map((id) => `object:${id}`), field: `behaviors.${behavior}.${paramKey}`, label: text, ...(spec.type === 'number' ? { min: spec.min, max: spec.max, step: spec.step, unit: spec.unit } : {}) }}
+          color={spec.type === 'color'}
+          menuLabel={MAKE_WORDS[spec.type]}
+        >
           {control}
         </SliderSource>
       ) : (
@@ -330,6 +334,8 @@ export const ParamRow = memo(function ParamRow({
 
 /** Parameter types a slider can drive (numbers, on/off, colors, lists). */
 const SLIDABLE = new Set(['number', 'boolean', 'color', 'select'])
+/** "Make a … for this": the control that fits the setting (Tuning picks the same kind). */
+const MAKE_WORDS: Partial<Record<string, string>> = { boolean: 'Make a switch for this', select: 'Make a choice for this', string: 'Make a text control for this' }
 
 export function ColorParam({ ids, value, mixed, apply, label }: ControlProps<string>) {
   const gesture = useBoundGesture(ids, label, apply)

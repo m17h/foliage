@@ -112,4 +112,5 @@ Class recipes for custom controls: `fieldClass(state)`, `buttonFieldSurface`, `f
 | Sits in the ground | a surface setting that sinks rocks and walls into terrain | |
 | slider | a project's own number control; with switches, choices, colors and buttons they live in the Tuning panel ("Make a slider for this") | |
 | Tuning | the panel of the project's own controls (View › Tuning, Mod+7) | Sliders panel |
+| Game, Here | the Tuning panel's two views: the whole game; what is selected and this scene ("Use across the game", "Only here") | global, local |
 | screen filter | the project's own post-processing over the whole picture (`filters/*.filter.json`, the Look's Screen filters) | shader, post effect |

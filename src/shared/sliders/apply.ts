@@ -216,6 +216,7 @@ function resolveTargetMatches(target: SliderTarget, index: number, ctx: SliderCo
         return { ...out, soft: true, error: `No object uses the behavior "${on.name}". Behaviors in use: ${list([...names])}.` }
       }
       if (on.type === 'all') return { ...out, soft: true, error: `No object has a ${on.component}. Use all:light, all:mesh, all:sprite, all:model, all:camera, all:body or all:collider (or a custom component's key).` }
+      if (on.type === 'copies') return { ...out, soft: true, error: `No object here is a copy of "${on.file}".` }
     }
     const [root, behavior, param] = segs
     const spec = root === 'behaviors' && behavior && param ? ctx.paramSpec?.(behavior, param) : undefined

@@ -144,3 +144,14 @@ describe('pause and change messages', () => {
     expect(parseGameEnvelope(wrap({ type: 'snapshot', requestId: 1, snapshot: { scene: 's', time: 0, frame: 0, paused: true, truncated: false, entities: [entity] } }))).toMatchObject({ snapshot: { entities: [{ madeBy: { by: { behavior: 'Bow' } } }] } })
   })
 })
+
+describe('ui-boxes (where the game draws its own UI)', () => {
+  it('accepts boxes and the view size; refuses too many, or bad numbers', () => {
+    const ok = parseGameEnvelope(wrap({ type: 'ui-boxes', boxes: [{ x: 8, y: 8, width: 120, height: 32 }], size: { width: 800, height: 600 } }))
+    expect(ok).toEqual({ type: 'ui-boxes', boxes: [{ x: 8, y: 8, width: 120, height: 32 }], size: { width: 800, height: 600 } })
+    const many = Array.from({ length: 41 }, () => ({ x: 0, y: 0, width: 1, height: 1 }))
+    expect(parseGameEnvelope(wrap({ type: 'ui-boxes', boxes: many, size: { width: 1, height: 1 } }))).toBeNull()
+    expect(parseGameEnvelope(wrap({ type: 'ui-boxes', boxes: [{ x: NaN, y: 0, width: 1, height: 1 }], size: { width: 1, height: 1 } }))).toBeNull()
+    expect(parseGameEnvelope(wrap({ type: 'ui-boxes', boxes: [{ x: 0, y: 0, width: -1, height: 1 }], size: { width: 1, height: 1 } }))).toBeNull()
+  })
+})

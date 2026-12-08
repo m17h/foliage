@@ -39,6 +39,7 @@ import type { Tween, TweenGroupOptions, TweenOptions, TweenStep, TweenTo } from 
 import { SlidersImpl } from './sliders'
 import { FilterRegistry } from './filters'
 import { BehaviorInstance, EntityImpl, fitCameraToView, SceneWorld } from './world'
+import { HudBoxReporter } from './hud-boxes'
 import { isEditMessage, type CreateEditHost, type EditContext, type EditHostApi } from './edit-link'
 import { applyUiPlace, placeCodeUi, tagCodeUi } from './gameplay/ui-place'
 import { uiPlaceKey, uiPlaceOf } from '@shared/gameplay/ui-place'
@@ -226,6 +227,8 @@ export class GameRuntime implements Game {
   /** Editing the paused game (Play in the editor): loaded on the first edit message. */
   private editHost: EditHostApi | null = null
   private editLoading: Promise<void> | null = null
+  /** Play in the editor: tells the editor where the game's own UI draws (the Tuning panel keeps clear of it). */
+  private hudBoxes: HudBoxReporter | null = null
   /** Edit messages that came while the edit host was loading, in order. */
   private editQueue: HostMessage[] = []
   /** How many elements each behavior (or the game's own code) added with game.addUI: their numbers in `uiPlace`. */
@@ -274,6 +277,7 @@ export class GameRuntime implements Game {
       color: '#fff',
     })
     container.appendChild(this.ui)
+    if (options.editor && typeof getComputedStyle === 'function') this.hudBoxes = new HudBoxReporter(this.ui, (boxes, size) => this.host.post({ type: 'ui-boxes', boxes, size }))
 
     this.physics = new PhysicsWorld({
       warn: (entity, message) => this.warn(`Entity "${entity.name}": ${message}`),
@@ -894,6 +898,7 @@ export class GameRuntime implements Game {
     this.pickCamera()
     this.needsRender = true
     this.editHost?.sceneStarted()
+    this.hudBoxes?.refresh()
     this.host.post({ type: 'started', scene: path })
   }
 
@@ -963,6 +968,7 @@ export class GameRuntime implements Game {
       if (owner) placeCodeUi(this.ui, owner, this.view)
     }
     this.editHost?.resized()
+    this.hudBoxes?.refresh()
     if (this.running && !this.loading) this.render()
   }
 
@@ -1291,6 +1297,7 @@ ${error}`)
     const clock = this.clock
     let plan = clock.advance(now)
     this.editHost?.frame()
+    this.hudBoxes?.frame(now)
     let stepped = false
     if (clock.paused) {
       if (!this.stepRequested) {

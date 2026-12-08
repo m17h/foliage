@@ -9,6 +9,8 @@
  *   behavior:<Name>          every object using that behavior        "behaviors.<Name>.<param>" (with behavior:<Name>,
  *   all:<component>          every object with that part             just "<param>"), "<custom component>.<key>"
  *                            (all:light, all:sprite, all:mesh...)
+ *   copies:<file>            every copy of a reusable object
+ *                            ("copies:assets/objects/crate.object.json")
  *   terrain                  the scene's terrain (its first)         "scatter.<type id>.density", "scatter.<id>.tint",
  *   terrain:<file>           a terrain file                          "layers.<id>.tiling", "water.level", "water.color"
  *   material:<file>          a *.material.json file                  "color", "roughness", "emissiveIntensity"...
@@ -56,6 +58,7 @@ export type ParsedOn =
   | { type: 'tag'; tag: string }
   | { type: 'behavior'; name: string }
   | { type: 'all'; component: string }
+  | { type: 'copies'; file: string }
   | { type: 'terrain'; path: string | null }
   | { type: 'material'; path: string }
   | { type: 'layer'; id: string }
@@ -63,7 +66,7 @@ export type ParsedOn =
 
 export type ParseOnResult = { ok: true; on: ParsedOn } | { ok: false; error: string }
 
-const ON_HELP = 'Use "environment", "object:<id>", "tag:<tag>", "behavior:<Name>", "all:<component>", "layer:<id>" (2D scenes), "terrain", "terrain:<file>", "material:<file>" or "filter:<id>" (a screen filter).'
+const ON_HELP = 'Use "environment", "object:<id>", "tag:<tag>", "behavior:<Name>", "all:<component>", "copies:<reusable object file>", "layer:<id>" (2D scenes), "terrain", "terrain:<file>", "material:<file>" or "filter:<id>" (a screen filter).'
 
 export function parseOn(on: string): ParseOnResult {
   const text = on.trim()
@@ -83,6 +86,8 @@ export function parseOn(on: string): ParseOnResult {
       return { ok: true, on: { type: 'behavior', name: rest } }
     case 'all':
       return { ok: true, on: { type: 'all', component: rest } }
+    case 'copies':
+      return { ok: true, on: { type: 'copies', file: rest.replaceAll('\\', '/') } }
     case 'terrain':
       return { ok: true, on: { type: 'terrain', path: rest.replaceAll('\\', '/') } }
     case 'layer':
@@ -98,12 +103,12 @@ export function parseOn(on: string): ParseOnResult {
 
 /** True for targets that live in a scene (environment and objects); terrains and materials are project files. */
 export function isSceneTarget(on: ParsedOn): boolean {
-  return on.type === 'environment' || on.type === 'object' || on.type === 'tag' || on.type === 'behavior' || on.type === 'all' || on.type === 'layer'
+  return on.type === 'environment' || on.type === 'object' || on.type === 'tag' || on.type === 'behavior' || on.type === 'all' || on.type === 'copies' || on.type === 'layer'
 }
 
 /** Targets that can match several objects or files keep one base per match. */
 export function hasManyBases(on: ParsedOn): boolean {
-  return on.type === 'tag' || on.type === 'behavior' || on.type === 'all' || (on.type === 'terrain' && on.path === null)
+  return on.type === 'tag' || on.type === 'behavior' || on.type === 'all' || on.type === 'copies' || (on.type === 'terrain' && on.path === null)
 }
 
 /** A scene target that applies in every scene ("*"). */
@@ -476,9 +481,17 @@ export function matchEntities(doc: SceneDoc, on: ParsedOn): Entity[] {
       return doc.entities.filter((e) => !!(e.components.behaviors as Record<string, unknown> | undefined)?.[on.name])
     case 'all':
       return doc.entities.filter((e) => (e.components as Record<string, unknown>)[on.component] !== undefined)
+    case 'copies':
+      return doc.entities.filter((e) => isCopyOf(e, on.file))
     default:
       return []
   }
+}
+
+/** Whether an object is a copy of the reusable object in `file` (its `copyOf` link; copies are expanded in the editor and the game). */
+export function isCopyOf(entity: Pick<Entity, 'components'>, file: string): boolean {
+  const link = (entity.components as Record<string, unknown>).copyOf as { file?: unknown } | undefined
+  return typeof link?.file === 'string' && link.file.replaceAll('\\', '/').toLowerCase() === file.toLowerCase()
 }
 
 /** The terrain file of the scene's first terrain. */

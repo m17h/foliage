@@ -59,6 +59,8 @@ export interface SlidersStep {
   /** Removed sliders whose targets go back to their bases when this step is (re)done / undone. */
   putBackForward: string[]
   putBackBackward: string[]
+  /** Controls moved between the Game and Here views: the targets they let go of go back to how they were first (both ways). */
+  rescoped?: string[]
   /** When this step last moved (made, undone or redone), on the clock the world's histories share (store/history-stamp.ts). */
   stamp: number
 }
@@ -351,7 +353,7 @@ export function fillScenes(doc: SlidersDoc, everyScene: readonly string[] = []):
       const parsed = parseOn(t.on)
       if (!parsed.ok || !isSceneTarget(parsed.on)) return t
       changed = true
-      const gameWide = parsed.on.type === 'tag' || parsed.on.type === 'behavior' || parsed.on.type === 'all' || parsed.on.type === 'environment'
+      const gameWide = parsed.on.type === 'tag' || parsed.on.type === 'behavior' || parsed.on.type === 'all' || parsed.on.type === 'copies' || parsed.on.type === 'environment'
       return { ...t, scene: wide && gameWide ? EVERY_SCENE : open }
     })
     return { ...s, targets }
@@ -364,13 +366,30 @@ function driveKey(slider: Slider): string {
   return JSON.stringify([slider.kind, slider.min, slider.max, slider.options, slider.value, slider.toggle, slider.targets.map((t) => ({ ...t, base: undefined, origin: undefined }))])
 }
 
+/** What a target drives and where (not its recorded bases). */
+function scopeKey(t: Slider['targets'][number]): string {
+  return JSON.stringify([t.on, t.field, t.scene ?? null, t.map])
+}
+
 /**
  * Moves the world from one set of sliders to another: sliders whose value or
  * targets changed are applied; `putBack` ids (sliders gone in `to`) restore
  * their targets' bases. Returns `to` with any newly recorded bases.
  */
-function transition(from: SlidersDoc, to: SlidersDoc, putBack: readonly string[], options: { live?: boolean; quiet?: readonly string[] } = {}): SlidersDoc {
+function transition(from: SlidersDoc, to: SlidersDoc, putBack: readonly string[], options: { live?: boolean; quiet?: readonly string[]; rescoped?: readonly string[] } = {}): SlidersDoc {
   const before = new Map(from.sliders.map((s) => [s.id, s]))
+  // Moved between views: what the old targets drove goes back first (in other scenes too), then the new targets take over from there.
+  for (const id of options.rescoped ?? []) {
+    const was = before.get(id)
+    const now = to.sliders.find((s) => s.id === id)
+    if (!was || !now) continue
+    const keep = new Set(now.targets.map(scopeKey))
+    const gone: Slider = { ...was, targets: was.targets.filter((t) => !keep.has(scopeKey(t))) }
+    if (!gone.targets.length) continue
+    applySlider(gone, gone.value, { mode: 'putBack' })
+    const open = sceneStore.getState().path
+    if (!options.live && gone.targets.some((t) => t.scene && t.scene !== open)) queueOtherScenes(() => writeOtherScenes(gone, gone.value, 'putBack'))
+  }
   let changed = false
   const sliders = to.sliders.map((s) => {
     const was = before.get(s.id)
@@ -475,26 +494,26 @@ function pushStep(step: Omit<SlidersStep, 'stamp'>): void {
  * every edit made by a person or the AI (not for drag frames: see
  * `beginDrag`). Returns the stored doc (with recorded bases).
  */
-export function commitSliders(label: string, next: SlidersDoc, options: { putBack?: string[]; putBackOnUndo?: string[]; quiet?: string[] } = {}): SlidersDoc | null {
+export function commitSliders(label: string, next: SlidersDoc, options: { putBack?: string[]; putBackOnUndo?: string[]; quiet?: string[]; rescoped?: string[] } = {}): SlidersDoc | null {
   const state = slidersStore.getState()
   if (!state.connected || state.loading) return null
   const checked = validateSliders(keepBases(next, state.doc))
   if (!checked.ok) throw new Error(checked.error)
   const before = state.doc
   const sceneBefore = sceneStore.getState().doc
-  const after = transition(before, fillScenes(checked.doc), options.putBack ?? [], { quiet: options.quiet })
+  const after = transition(before, fillScenes(checked.doc), options.putBack ?? [], { quiet: options.quiet, rescoped: options.rescoped })
   // The AI's sliders never move what the user locked in the open scene: put everything back and say why.
   const sceneAfter = sceneStore.getState().doc
   if (isAiEdit() && sceneBefore && sceneAfter && sceneAfter !== sceneBefore) {
     const problems = lockProblems(sceneBefore, sceneAfter)
     if (problems.length) {
-      transition(after, before, options.putBackOnUndo ?? [], { live: true })
+      transition(after, before, options.putBackOnUndo ?? [], { live: true, rescoped: options.rescoped })
       if (sceneStore.getState().doc !== sceneBefore) writeSceneDoc(sceneBefore)
       throw new Error(lockRefusal(problems))
     }
   }
   setDocQuietly(after)
-  pushStep({ label, before, after, putBackForward: options.putBack ?? [], putBackBackward: options.putBackOnUndo ?? [] })
+  pushStep({ label, before, after, putBackForward: options.putBack ?? [], putBackBackward: options.putBackOnUndo ?? [], ...(options.rescoped?.length ? { rescoped: options.rescoped } : {}) })
   return after
 }
 
@@ -552,7 +571,7 @@ function undoStep(): void {
   const step = past[past.length - 1]
   if (!step) return
   dragging = null
-  const restored = transition(doc, step.before, step.putBackBackward)
+  const restored = transition(doc, step.before, step.putBackBackward, { rescoped: step.rescoped })
   setDocQuietly(restored)
   slidersStore.setState({ past: past.slice(0, -1), future: [...future, { ...step, stamp: nextHistoryStamp(step.stamp) }] })
   bumpHistory()
@@ -564,7 +583,7 @@ function redoStep(): void {
   const step = future[future.length - 1]
   if (!step) return
   dragging = null
-  const after = transition(doc, step.after, step.putBackForward)
+  const after = transition(doc, step.after, step.putBackForward, { rescoped: step.rescoped })
   setDocQuietly(after)
   slidersStore.setState({ past: [...past, { ...step, stamp: nextHistoryStamp(step.stamp) }], future: future.slice(0, -1) })
   bumpHistory()

@@ -2,7 +2,7 @@
  * Sliders: the project's own controls (the Tuning panel), made by the user or
  * by the AI on request ("give me a slider for grass density"). A slider is a
  * remote control: a label, a range and the things it drives; besides number
- * sliders there are switches, colors, choices and buttons (a button drives
+ * sliders there are switches, colors, choices, text and buttons (a button drives
  * nothing: game code runs when it is pressed). Moving it changes those
  * real settings (the scene's look, object properties, a terrain, a material
  * file), so the files always hold what the game shows; game code can read
@@ -40,7 +40,9 @@ export const SLIDERS_VERSION = 1
 export const MAX_SLIDERS = 64
 export const MAX_TARGETS = 24
 
-export const SLIDER_KINDS = ['number', 'switch', 'color', 'choice', 'button'] as const
+export const SLIDER_KINDS = ['number', 'switch', 'color', 'choice', 'text', 'button'] as const
+/** Longest value a text control holds (a title, a message). */
+export const MAX_TEXT_VALUE = 200
 export type SliderKind = (typeof SLIDER_KINDS)[number]
 
 /**
@@ -188,6 +190,8 @@ export function coerceSliderValue(slider: Pick<Slider, 'kind' | 'min' | 'max' | 
       return typeof value === 'string' && HexColor.safeParse(value).success ? normalizeHex(value) : null
     case 'choice':
       return typeof value === 'string' && (slider.options ?? []).includes(value) ? value : null
+    case 'text':
+      return typeof value === 'string' ? value.slice(0, MAX_TEXT_VALUE) : typeof value === 'number' && Number.isFinite(value) ? String(value) : null
     case 'button':
       return false
   }

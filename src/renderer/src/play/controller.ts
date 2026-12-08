@@ -15,6 +15,7 @@ import { looksLikeJoint } from '@shared/joint/format'
 import { bridge } from '@/lib/bridge'
 import { controlsStore } from '@/store/controls'
 import { noteFight, noteGameValue, slidersStore } from '@/sliders/store'
+import { noteHudBoxes } from '@/sliders/hud'
 import { drawableFilters, filtersStore } from '@/filters/store'
 import { playStore, type PlayActions, type PlayStartResult } from '@/store/play'
 import { projectStore } from '@/store/project'
@@ -452,6 +453,10 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'slider-set':
     case 'slider-fought':
       tuningFromGame(message)
+      break
+    // Where the game's own UI draws: the Tuning panel keeps clear of it.
+    case 'ui-boxes':
+      noteHudBoxes(message.boxes, message.size)
       break
     // The game opened (or closed) its own pause menu: the toolbar offers F6 to change things.
     case 'game-paused':

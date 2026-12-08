@@ -19,7 +19,7 @@
  * one frame later and tells the editor (`host.fought`) once.
  */
 import { MathUtils, OrthographicCamera, PerspectiveCamera } from 'three'
-import type { Environment, SceneDoc } from '@shared/scene'
+import type { Entity, Environment, SceneDoc } from '@shared/scene'
 import { SLIDERS_FILE, coerceSliderValue, drivenValue, parseSliders, type Slider, type SliderValue, type SlidersDoc, type TargetValue } from '@shared/sliders/format'
 import {
   baseKeyFor,
@@ -30,6 +30,7 @@ import {
   filterFieldSegments,
   fitValue,
   getPath,
+  isCopyOf,
   isEveryScene,
   isSceneTarget,
   layerValue,
@@ -59,7 +60,7 @@ export interface SliderInfo {
   readonly id: string
   readonly label: string
   readonly group: string | null
-  readonly kind: 'number' | 'switch' | 'color' | 'choice' | 'button'
+  readonly kind: 'number' | 'switch' | 'color' | 'choice' | 'text' | 'button'
   readonly min: number | null
   readonly max: number | null
   readonly options: readonly string[] | null
@@ -71,7 +72,7 @@ export interface SliderInfo {
 
 /** `game.sliders` (see api.ts). */
 export interface Sliders {
-  /** A slider's value (number, true/false, "#rrggbb" or the chosen option); `fallback` (default undefined) when there is no such slider. A number slider with its switch off gives its off value. */
+  /** A slider's value (number, true/false, "#rrggbb", the chosen option or a text control's words); `fallback` (default undefined) when there is no such slider. A number slider with its switch off gives its off value. */
   get<T extends SliderValue = number>(id: string, fallback?: T): T
   has(id: string): boolean
   /** Every slider, in the order the editor shows them. */
@@ -542,6 +543,8 @@ export class SlidersImpl implements Sliders {
         return world.findByBehavior(on.name)
       case 'all':
         return [...world.entities.values()].filter((e) => !e.destroyed && (e.components as Record<string, unknown>)[on.component] !== undefined)
+      case 'copies':
+        return [...world.entities.values()].filter((e) => !e.destroyed && isCopyOf(e as unknown as Pick<Entity, 'components'>, on.file))
       default:
         return []
     }

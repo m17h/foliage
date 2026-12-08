@@ -5,19 +5,24 @@
  * exactly); the game follows through the stores (ScreenStyle params, a UI
  * document, `uiPlace`).
  *
- * - A part that follows a layout (a button on a card, a part inside a panel)
- *   doesn't move on its own: dragging its body moves the whole piece it is on
+ * - A part of a UI document inside a row, column, panel or grid is dragged
+ *   among the others: a line shows where it lands (ui-docs/reorder.ts); out
+ *   of its container the drag moves the whole piece instead.
+ * - Other parts that follow a layout (a button on a built-in card) don't move
+ *   on their own: dragging their body moves the whole piece they are on
  *   (which is then selected).
  * - Sizing a button or words of a built-in card makes the screen the
  *   project's own first (a UI document equal to the card) and sizes the same
  *   part of it, all in one undo step, with a short note saying so.
  */
 import type { UiHit, UiRect } from '@shared/play'
-import { serializeUiDoc } from '@shared/ui-doc/format'
+import { findNode, serializeUiDoc } from '@shared/ui-doc/format'
 import { OWN_FILES } from '@shared/ui-doc/own'
 import { sceneStore } from '@/store/scene'
-import { cancelUiGesture, endUiGestureInto } from '@/ui-docs/store'
-import { editTarget, offerFor, startUiEdit, type UiEditDrag, type UiEditMode } from '@/ui-docs/ui-edit'
+import { cancelUiGesture, endUiGestureInto, getUiDoc } from '@/ui-docs/store'
+import { editTarget, nodeLabel, offerFor, startUiEdit, type UiEditDrag, type UiEditMode, type UiEditTarget } from '@/ui-docs/ui-edit'
+import { reorderable, startReorder, type ReorderDrag } from '@/ui-docs/reorder'
+import * as session from './session'
 import { replaceFileStepAfter } from '@/world/file-undo'
 import { makeOwnInGame } from './own-in-game'
 import { noteSaved, pauseEditStore } from './store'
@@ -64,6 +69,16 @@ function asPausedDrag(drag: UiEditDrag): PausedUiDrag {
 export function beginPausedUiDrag(mode: UiEditMode, pointer: { x: number; y: number }): PausedUiDrag | null {
   const { ui, uiRect } = pauseEditStore.getState()
   if (!ui || !uiRect) return null
+  const first = editTarget(ui)
+  // A part in a row, column, panel or grid of a UI document: dragged among the others (out of its container: the whole piece moves).
+  if (mode === 'move' && first.kind === 'node' && !first.top && reorderable(first.doc, first.node)) return reorderDrag(first, pointer)
+  return beginMoveOrSize(mode, pointer)
+}
+
+/** The drag as it was before reordering: a part that follows a layout drags the whole piece it is on. */
+function beginMoveOrSize(mode: UiEditMode, pointer: { x: number; y: number }): PausedUiDrag | null {
+  const { ui, uiRect } = pauseEditStore.getState()
+  if (!ui || !uiRect) return null
   let target = editTarget(ui)
   let rect = uiRect
   // A part that follows a layout: its body drags the whole piece it is on.
@@ -84,6 +99,75 @@ export function beginPausedUiDrag(mode: UiEditMode, pointer: { x: number; y: num
   }
   pauseEditStore.setState({ dragging: true, uiOffer: null, hover: null })
   return asPausedDrag(drag)
+}
+
+/**
+ * Dragging a part of a UI document among the others in its container (ui-docs/reorder.ts): the game
+ * says where they are drawn, then a line shows where it lands; let go and it goes there (one undo
+ * step). Taken out of its container, the drag moves the whole piece instead (as before).
+ */
+function reorderDrag(target: Extract<UiEditTarget, { kind: 'node' }>, start: { x: number; y: number }): PausedUiDrag {
+  const info = reorderable(target.doc, target.node)!
+  const node = findNode(target.doc, target.node)
+  const name = node ? nodeLabel(node) : target.node
+  pauseEditStore.setState({ dragging: true, uiOffer: null, hover: null, uiDrag: { rect: null, guides: [] } })
+  let reorder: ReorderDrag | null = null
+  let outer: PausedUiDrag | null = null
+  let latest: { p: { x: number; y: number }; free: boolean } | null = null
+  let state: 'asking' | 'reordering' | 'ended' | 'cancelled' | 'done' = 'asking'
+  const show = () => {
+    if (!latest) return
+    if (outer) return outer.move(latest.p, latest.free)
+    if (!reorder) return
+    const r = reorder.update(latest.p)
+    if (r) {
+      pauseEditStore.setState({ uiDrag: { rect: null, guides: [], reorder: r } })
+      return
+    }
+    // Out of its container: the whole piece moves, from where the drag began (as before reordering existed).
+    pauseEditStore.setState({ dragging: false, uiDrag: null })
+    outer = beginMoveOrSize('move', start)
+    if (outer) outer.move(latest.p, latest.free)
+    else pauseEditStore.setState({ dragging: false, uiDrag: null })
+  }
+  void session.uiBoxes(target.path, [info.parent.id, ...info.ids]).then((boxes) => {
+    if (state === 'cancelled' || state === 'done') return
+    const doc = getUiDoc(target.path)
+    reorder = boxes && doc ? startReorder(target.path, doc, target.node, boxes, start, name) : null
+    if (!reorder) {
+      // The game did not say where they are: the drag moves the whole piece, as before.
+      outer = beginMoveOrSize('move', start)
+    }
+    if (state === 'ended') {
+      show()
+      finish()
+      return
+    }
+    state = 'reordering'
+    show()
+  })
+  const finish = () => {
+    state = 'done'
+    if (outer) return outer.end()
+    reorder?.end()
+    stop(null)
+  }
+  return {
+    move(p, free) {
+      latest = { p, free }
+      if (state === 'reordering') show()
+    },
+    end() {
+      if (state === 'asking') state = 'ended'
+      else if (state === 'reordering') finish()
+    },
+    cancel() {
+      const was = state
+      state = 'cancelled'
+      if (was === 'reordering' && outer) return outer.cancel()
+      stop(null)
+    },
+  }
 }
 
 /**

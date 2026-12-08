@@ -5,7 +5,9 @@
  * ones), and changed by hand without playing, as in the paused game:
  *
  *   click            the whole part (a top-level node); again: the part inside
- *   drag             a top-level part moves (snapping to the middle and edges; Ctrl: no snapping)
+ *   drag             a top-level part moves (snapping to the middle and edges; Ctrl: no snapping);
+ *                    a part inside a row, column, panel or grid goes among the others (a line
+ *                    shows where; Esc goes back)
  *   corner handle    size; side handle: width
  *   double-click     retype its words
  *   panel            the part's "Screen part" settings (ui-docs/NodeSettings.tsx)
@@ -30,6 +32,8 @@ import { applyUiDoc, loadUiDoc, useUiDocs } from '@/ui-docs/store'
 import { NodeSettings } from '@/ui-docs/NodeSettings'
 import { canSize, canWiden, editTarget, nodeLabel, offerFor, sizeSides, startUiEdit, type UiEditMode } from '@/ui-docs/ui-edit'
 import { handleCorner, type Guide } from '@/ui-docs/box-math'
+import { startReorder, type InsertLine, type ReorderDrag } from '@/ui-docs/reorder'
+import { ReorderMarks } from '@/play/edit/ui-handles'
 import { screensPreviewStore } from './store'
 
 /** "ui/quest-log.ui.json" → "Quest log". */
@@ -86,6 +90,8 @@ export function DocPreview({ path, inputs, panelSlot }: { path: string; inputs: 
   const [selected, setSelected] = useState<string | null>(null)
   const [hover, setHover] = useState<string | null>(null)
   const [drawn, setDrawn] = useState<{ rect: UiRect | null; guides: Guide[] } | null>(null)
+  /** A part dragged among the others in its panel: where it lands. */
+  const [marks, setMarks] = useState<{ line: InsertLine; ghost: UiRect } | null>(null)
   const [typing, setTyping] = useState(false)
   /** Why the part pressed can't move on its own (it follows its panel). */
   const [note, setNote] = useState<string | null>(null)
@@ -180,29 +186,55 @@ export function DocPreview({ path, inputs, panelSlot }: { path: string; inputs: 
       // A scripted pointer: moves still come here.
     }
     let drag: ReturnType<typeof startUiEdit> = null
+    // A part in a row, column, panel or grid: dragged among the others (ui-docs/reorder.ts); Esc goes back.
+    let reorder: ReorderDrag | null = null
+    let cancelled = false
     let begun = false
     const move = (e: PointerEvent) => {
+      if (cancelled) return
       const p = local(e)
       if (!begun) {
         if (Math.hypot(p.x - start.x, p.y - start.y) < CLICK_SLOP) return
         begun = true
-        drag = startUiEdit(t, mode, rect, view, start)
-        if (!drag) {
+        const node = doc && t.kind === 'node' && !t.top ? findNode(doc, id) : null
+        reorder = mode === 'move' && doc && node ? startReorder(path, doc, id, boxes, start, nodeLabel(node)) : null
+        if (!reorder) drag = startUiEdit(t, mode, rect, view, start)
+        if (!drag && !reorder) {
           setNote(offerFor(t)?.text ?? null)
           return
         }
         setNote(null)
       }
+      if (reorder) {
+        const r = reorder.update(p)
+        setMarks(r)
+        // Out of its panel: it can't go there on its own (say why, as before).
+        setNote(r ? null : (offerFor(t)?.text ?? null))
+        return
+      }
       if (!drag) return
       const r = drag.update(p, e.ctrlKey || e.metaKey)
       setDrawn({ rect: r.exact ? r.rect : null, guides: r.guides })
     }
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !reorder || cancelled) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      cancelled = true
+      setMarks(null)
+      setNote(null)
+    }
+    window.addEventListener('keydown', key, true)
     const up = (e: PointerEvent) => {
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
       el.removeEventListener('pointercancel', up)
+      window.removeEventListener('keydown', key, true)
       if (drag) drag.end()
+      if (reorder && !cancelled && reorder.end()) setNote(null)
+      setMarks(null)
       setDrawn(null)
+      if (cancelled) return
       // A click without a drag: the whole part first, the part inside on the next click.
       if (!begun && mode === 'move' && doc) {
         const p = local(e)
@@ -332,6 +364,7 @@ export function DocPreview({ path, inputs, panelSlot }: { path: string; inputs: 
           ) : null}
         </div>
       ) : null}
+      {marks ? <ReorderMarks line={marks.line} ghost={marks.ghost} /> : null}
       {drawn?.guides.map((g) => (
         <div key={`${g.axis}${g.at}`} aria-hidden className="pointer-events-none absolute" style={g.axis === 'x' ? { left: Math.round(g.at), top: 0, bottom: 0, width: 1, background: GUIDE } : { top: Math.round(g.at), left: 0, right: 0, height: 1, background: GUIDE }} />
       ))}

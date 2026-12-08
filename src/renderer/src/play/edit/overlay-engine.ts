@@ -48,7 +48,7 @@ import { setPastePointSource } from '@/world/clipboard'
 import { dropIntent, replaceImageOf, replaceModelOf, paintWithMaterial } from '@/world/drop-actions'
 import { worldMatrix } from '@/world/transforms'
 import { pixelArtScaleStep } from '@/world/placed-art'
-import { clickTarget } from './click'
+import { backdropReason, clickTarget } from './click'
 import { loadUiDoc } from '@/ui-docs/store'
 import { editTarget, nodeLabelOf, uiNodeType } from '@/ui-docs/ui-edit'
 import { beginPausedUiDrag, type PausedUiDrag } from './ui-drag'
@@ -62,7 +62,8 @@ import { artPixel, startStep } from './actions'
 import { snapFlatDrag } from './flat-snap'
 import type { Box2, Guide } from '@/viewport/engine/snap2d'
 import { pauseEditStore, type EditView } from './store'
-import { say, stopTeaching, teach } from './teach'
+import { stopTeaching, teach } from './teach'
+import { clearBackdropNote, noteBackdrop } from './backdrop-note'
 import type { LocalPose } from './undo-memory'
 import { ViewCamera } from './view-camera'
 
@@ -749,14 +750,16 @@ export class PausedEditOverlay implements PauseEditHandle {
     const store = pauseEditStore.getState()
     const live = session.sceneIsLive(scene.path)
     const target = clickTarget(answer, { doc: live ? scene.doc : null, selection: scene.selection, spawned: store.spawned?.id ?? null, behind: press.alt, locked: live ? isLocked : undefined })
+    if (target.kind !== 'none') clearBackdropNote()
     switch (target.kind) {
       case 'none':
         if (!press.shift) {
           scene.clearSelection()
           pauseEditStore.setState({ spawned: null, ui: null, uiRect: null })
         }
-        // The click went through the sky or the ground: how to pick it when that is what was meant.
-        if (target.backdrop) say(`Alt+click selects ${target.backdrop.name}`)
+        // The click went through the sky or the ground: say so and why, with one click to make it clickable (Alt+click picks it too).
+        if (target.backdrop) noteBackdrop(target.backdrop, backdropReason(target.backdrop))
+        else clearBackdropNote()
         return
       case 'ui':
         // The game's own UI: the whole piece first, the part inside on the next click.

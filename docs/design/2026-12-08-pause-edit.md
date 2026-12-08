@@ -676,3 +676,96 @@ Written 2026-12-08 after an independent hands-on review of chunk 4 (branch `wt/f
 
 **Known gaps**: drag-to-reorder inside a panel; the image-height difference above; a typed Size for a
 built-in button always starts from 100 %.
+
+## Rough edges, round 2
+
+Written 2026-12-08 (branch `wt/rough`), the owner-approved follow-ups to the reviews above.
+
+1. **Guesses are shown, with one click to change them.**
+   - *Dropped art* (`world/placed-art.ts guessSpriteSolid` / `guessModelSolid`, both drop routes through
+     `ViewportEngine.placeAssets`, the paused game included): strongest signal first: the person's
+     remembered choice for the file; Tool options' switch; the scene (only side-view 2D scenes with
+     gravity have ground; 3D sprites and top-down scenes are scenery); a 2D scenery layer (parallax not 1,
+     or named background, sky, far, foreground, front, decor: `shared/layers2d/scenery.ts`); another
+     layer than the player's (a player behavior, or an object called or tagged Player); then the art
+     (taller than most of the view, animated, a pickup or scenery name, mostly empty); only then "fills
+     its frame". Each guess carries a reason (`ArtReason`). Models: remembered, switch, tiny, names,
+     else solid like Shapes. The note says it, the reason is its tooltip, and its one button flips it
+     in one undo step ("Ledge is solid · Make it scenery" / "Make it solid"; several: "… and 2 more are
+     solid · Make them scenery"; `world/art-guess.ts`). It shows as a pill in the viewport's bottom
+     zone (`world/ui/GuessNotes.tsx ArtGuessPill`, zone key `art-guess`) and, in the paused game, among
+     the toolbar notes (`PlayToolbarNotes`; the newest of Saved, the drop guess and the backdrop note
+     shows, 8 s, held while hovered; the bar's own "Click anything" words step aside while a guess note
+     shows). The choice is remembered per file (the sprite's image or sheet, the model file) in
+     `.foliage/art.json` (`{format: "foliage.art", version: 1, solid: {path: bool}}`, newest 2000;
+     `world/art-choices.ts`; read through the new `project:readDataFile`, because the game protocol
+     serves no dot folders). Tool options' hint says so.
+   - *Backdrops* (`runtime/edit/pick.ts backdropWhy`): `backdrop` component (`false` wins: the person's
+     choice per object), then `marked` (on it or what it hangs from), `ground` (terrain or tile map),
+     `layer` (2D scenery layer), `behind` (2D, another layer than the player's), then `cover` (60 % of the
+     view). `PickHit`/`EditHover` carry `backdropWhy` (protocol: unknown reasons from a newer game are
+     dropped, the hit kept). A plain click that goes through one says "Sky is background, so clicks pass
+     through · Make it clickable" (`play/edit/backdrop-note.ts`; tooltip: the reason and "Alt+click
+     selects it anyway"); the button writes `backdrop: false` on the object ("Make Sky clickable", one
+     undo step, also the object menu's label now) and selects it. Game-made objects get "Select it".
+   - Demos and templates: every gameplay object of Lantern Hollow is on the World layer (the player's);
+     Sky, Mountains and Forest are marked; Ring Runner is 3D. The 2D template's background and
+     foreground layers are scenery for both rules.
+2. **Things that snap back after a hand move** (`runtime/hand-moves.ts`, `SceneWorld.watchHandMove`,
+   `callWatched`, `restartSnapBacks`): every hand move (`setTransform`) records the object's local pose
+   before the move and after it; once the move is final and the game runs, each of the object's behavior
+   hooks (`update`, `fixedUpdate`, `lateUpdate`) is measured (its own position change, summed per
+   behavior). A behavior whose own writes take the object back by the move's reverse (±30 % of the
+   move, at least 4 cm) within 0.5 s of game time and keep it there for 0.2 s (moving on less than a
+   fifth of the move) pulled it back; turns (≥ 10°) and sizes (≥ 10 %) count only as a jump back in one
+   hook call. Physics never counts (it moves things outside hooks), nor does something walking back
+   along the way it was moved (it passes the old place), nor a move undone before Continue. The object
+   is put back where it was put (the channels pulled back), the behavior restarts there with
+   `restartInstance` (once per move), and the edit host posts `snapped-back {entityId, entityName,
+   behavior, source?, restarted}` (`world.onSnapBack`, set only by the edit host, so exports never pay
+   more than one null check per hook list). The editor shows a quiet line in the toolbar while the game
+   runs ("“Lazy lamp” went back to its old place · restarted its Hoverer where you put it",
+   `play/edit/snap-backs.ts`) and Claude's next message gets "Hoverer (behaviors/Hoverer.ts) ignored a
+   hand move of "Lazy lamp" (lazy-lamp) in the paused game: …; it was restarted; add edited() to it"
+   (`store/hand-edits.ts`). `check_game_code` (`game.check`) gains `notes`: behavior files that look
+   like they keep their object's place for later without `edited` (`main/game/kept-start.ts`: a copy of
+   `entity.position`/`quaternion`/`rotation`/`scale` or `getWorldPosition` kept in setup or start, or
+   taken once in a per-frame hook: `home ??= …`, `if (!home) home = …`; comments and strings ignored);
+   every engine and demo behavior passes it. `engine_reference("pause")` says both.
+3. **Drag to reorder parts inside a panel** (`ui-docs/reorder.ts`): a selected part of a UI document
+   inside a row, column, panel or grid drags among the others: the paused game asks the game where they
+   are drawn (new `edit-ui-boxes {requestId, doc, nodes}` → `ui-boxes {requestId, boxes}`, at most 64),
+   then an accent insertion line (horizontal down a column or panel, vertical across a row or a grid,
+   in reading order) and a dashed ghost of the part follow the pointer; let go and it moves there in one
+   undo step ("Reorder “to jump” keys", Saved note "… stays here now"), marked `parent` in `hand`; Esc
+   goes back. Parts hidden by "shows when" keep their place. Taken out of its container (16 px beyond
+   its box) the drag becomes today's: the whole piece moves. A part's first click still selects the
+   whole piece, the second the part (then drag). Preview screens does the same with its own boxes (out
+   of the panel: the note why). The inspector's Order buttons use the same `moveNodeTo`. The bar names
+   a selected document part by its name, not its drawn words ("“to jump” keys", not "Spaceto jump").
+4. **The flaky type-check test**: `vitest.config.ts` has two projects: `unit` (everything else) and
+   `alone` (`src/main/game/type-check.test.ts`, `sequence.groupOrder: 1`), so the real-compiler checks
+   run after the rest, with the machine to themselves; the 20 s timeout and the test's own timing
+   assertion stay. Two full runs with `--maxWorkers=4`: the type checks took about 2 s each (8.6 s for
+   the first, which writes the engine types), 0 timeouts.
+
+Also: dev automation's `dev:drag` takes `press: false` / `release: false` (a held drag for a picture or
+Esc), and the "Saved" check after scenario 14's drag waits for the note instead of reading it at once.
+
+**Tests**: `runtime/edit/restart.test.ts` (lazy start in update, a lerp home read through `object3D`,
+ordinary motion, physics, spinning and undone moves left alone, moves while playing, `edited` respected),
+`runtime/edit/pick.test.ts` (each backdrop reason, `false` wins), `world/placed-art.test.ts` (the guess
+order and reasons), `world/art-guess.test.ts` (note words, one undo step, remembered, read once),
+`play/edit/backdrop-note.test.ts`, `ui-docs/reorder.test.ts`, `main/game/kept-start.test.ts`,
+`store/hand-edits.test.ts`, `play/protocol.test.ts`. UI scenarios: 12 (2D pause) clicks the sky (note,
+Make it clickable, undo) and drops art twice (solid, Make it scenery, remembered for the second drop);
+14 adds a lazily-capturing `Hoverer` (restarted at the new place after Continue, the quiet note, Claude's
+line); 16 reorders the controls hint's keys (Esc, the real drag, the game's order, hand mark, undo, redo).
+
+**Still rough**
+- A behavior that pulls its object back through physics (velocity toward a kept home) or from another
+  object's hook is not caught; nor one whose pull back keeps moving (a large bob around the old home).
+- The art note names the object as it was named from the file ("stone-ledge is solid").
+- Reordering is within one container; moving a part into another panel is not done (Claude, or the file).
+- `kept-start` is a reading of the source: a start kept through a helper function or another variable
+  name pattern is missed, and a one-off copy in setup used only there is reported.

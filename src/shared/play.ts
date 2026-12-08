@@ -176,6 +176,8 @@ export type Quat = [number, number, number, number]
 export const PICK_MAX = 8
 /** Most ids an `edit-poses` asks about. */
 export const EDIT_POSES_MAX = 500
+/** Most nodes an `edit-ui-boxes` asks about. */
+export const UI_BOXES_MAX = 64
 
 /** Where an object is in the running game, for the editor's handles and "Start here". */
 export interface EntityPose {
@@ -229,11 +231,18 @@ export interface PickHit {
   pose: EntityPose
   madeBy?: SpawnOrigin
   /**
-   * A backdrop: the sky, the ground, a background layer (its `backdrop` component, or it covers most of
-   * the view). A plain click in the paused game goes through it; Alt+click still selects it.
+   * A backdrop: the sky, the ground, a background layer (its `backdrop` component, a terrain or tile
+   * map, a 2D scenery layer or another layer than the player's, or it covers most of the view). A plain
+   * click in the paused game goes through it; Alt+click still selects it.
    */
   backdrop?: boolean
+  /** Why it is a backdrop (the editor's note says it): see `BACKDROP_WHY`. */
+  backdropWhy?: BackdropWhy
 }
+
+/** Why the game calls something a backdrop (runtime/edit/pick.ts `backdropWhy`). */
+export const BACKDROP_WHY = ['marked', 'ground', 'layer', 'behind', 'cover'] as const
+export type BackdropWhy = (typeof BACKDROP_WHY)[number]
 
 /** What the pointer is over in the paused game (the hover pill: "Crate · Shape"). */
 export interface EditHover {
@@ -243,6 +252,7 @@ export interface EditHover {
   inScene: boolean
   /** A backdrop (see `PickHit.backdrop`): the game draws no hover outline for it. */
   backdrop?: boolean
+  backdropWhy?: BackdropWhy
 }
 
 /** A box on the game view in CSS pixels, from its top-left corner. */
@@ -376,8 +386,16 @@ export type GameMessage =
   | { type: 'game-paused'; paused: boolean }
   /** A live edit was applied, but these parts of it show only the next time the game starts (inspector "Next play" badge). */
   | { type: 'edit-applied'; entityId: string; later: string[] }
+  /**
+   * After a hand move, a behavior of the object pulled it back to where it was (it kept its start
+   * without `edited`): the game put it back where it was put and started that behavior again there
+   * (`restarted` false: it could not start; it stays stopped until the next play). `source`: its file.
+   */
+  | { type: 'snapped-back'; entityId: string; entityName: string; behavior: string; source?: string; restarted: boolean }
   /** The selected UI piece's box on the game view changed (null: it is not shown now). */
   | { type: 'edit-ui-rect'; ui: UiRef; rect: UiRect | null }
+  /** Answer to `edit-ui-boxes`: each node's box on the game view (null: not shown). */
+  | { type: 'ui-boxes'; requestId: number; boxes: { node: string; rect: UiRect | null }[] }
   | TuningGameMessage
 
 // --- editor -> game ---------------------------------------------------------
@@ -455,6 +473,8 @@ export type HostMessage =
   | { type: 'edit-camera'; camera: EditCamera | null }
   /** Where these objects are now (at most `EDIT_POSES_MAX`): answered by `poses`. */
   | { type: 'edit-poses'; requestId: number; ids: string[] }
+  /** Where these nodes of a UI document are drawn now (at most `UI_BOXES_MAX`; dragging a part to reorder it in its panel): answered by `ui-boxes`. */
+  | { type: 'edit-ui-boxes'; requestId: number; doc: string; nodes: string[] }
   /**
    * An object was moved, turned or sized in the editor: these local channels (degrees for rotation) as the scene file has
    * them now, relative to `parent` (the scene file's parent, when given). `final` is false while a drag goes on.

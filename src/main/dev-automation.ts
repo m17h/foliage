@@ -114,7 +114,8 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
     // A real mouse drag (button held) from one point to another in steps, one per frame (sliders, gizmos).
     case 'drag': {
       // Points in window pixels, or fractions across an element: { selector, from: [fx, fy], to: [fx, fy] }.
-      const p = params as { from: [number, number]; to: [number, number]; steps?: number; selector?: string; path?: [number, number][]; modifiers?: ('shift' | 'control' | 'alt')[] }
+      // `press: false` goes on with a button already held; `release: false` keeps holding it (a picture mid-drag, Esc).
+      const p = params as { from: [number, number]; to: [number, number]; steps?: number; selector?: string; path?: [number, number][]; modifiers?: ('shift' | 'control' | 'alt')[]; press?: boolean; release?: boolean }
       // A path (a lasso): through these points in order, a few moves between each.
       if (p.path && p.path.length > 1) {
         const mods = p.modifiers ?? []
@@ -138,13 +139,15 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
       }
       const steps = Math.max(1, Math.min(240, p.steps ?? 30))
       const at = (t: number) => ({ x: Math.round(p.from[0] + (p.to[0] - p.from[0]) * t), y: Math.round(p.from[1] + (p.to[1] - p.from[1]) * t) })
-      window.webContents.sendInputEvent({ type: 'mouseMove', ...at(0) })
-      window.webContents.sendInputEvent({ type: 'mouseDown', ...at(0), button: 'left', clickCount: 1 })
+      if (p.press !== false) {
+        window.webContents.sendInputEvent({ type: 'mouseMove', ...at(0) })
+        window.webContents.sendInputEvent({ type: 'mouseDown', ...at(0), button: 'left', clickCount: 1 })
+      }
       for (let i = 1; i <= steps; i++) {
         await sleep(16)
         window.webContents.sendInputEvent({ type: 'mouseMove', ...at(i / steps), modifiers: ['leftbuttondown'] })
       }
-      window.webContents.sendInputEvent({ type: 'mouseUp', ...at(1), button: 'left', clickCount: 1 })
+      if (p.release !== false) window.webContents.sendInputEvent({ type: 'mouseUp', ...at(1), button: 'left', clickCount: 1 })
       await settle()
       break
     }

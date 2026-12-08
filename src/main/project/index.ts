@@ -17,6 +17,7 @@ import {
   openProject,
   pickDirectory,
   readScene,
+  readProjectDataFile,
   removeRecent,
   resolveInProject,
   reveal,
@@ -44,6 +45,7 @@ export function registerProjectIpc(): void {
   handle('project:getCurrent', () => getCurrentProject())
   handle('project:listFiles', () => listFiles())
   handle('project:readScene', (relativePath) => readScene(relativePath))
+  handle('project:readDataFile', (name) => readProjectDataFile(name))
   handle('project:writeFile', (relativePath, text, origin) => writeProjectFile(relativePath, text, origin))
   handle('project:writeBytes', (relativePath, base64, origin) => writeProjectBytes(relativePath, base64, origin))
   handle('project:reveal', (relativePath) => reveal(relativePath))

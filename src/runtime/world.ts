@@ -67,6 +67,7 @@ import { JointSystem } from './physics/joints'
 import { specSourceIds } from './spec-sources'
 import { jointOf } from '@shared/joint/format'
 import { normalizeObjectPath } from '@shared/objects/format'
+import { HandMove, WATCH_SECONDS, clonePose, emptyPose, readPose, type Channel } from './hand-moves'
 
 /** Components the engine interprets; everything else is custom data. */
 /** Behaviors the editor may add to an object of the running game (they only change how things are drawn); others start the next time the game starts. */
@@ -78,6 +79,8 @@ const _q = new Quaternion()
 const _s = new Vector3()
 const _m = new Matrix4()
 const _euler = new Euler()
+const _before = emptyPose()
+const _after = emptyPose()
 const FORWARD = new Vector3(0, 0, -1)
 const RIGHT = new Vector3(1, 0, 0)
 const UP = new Vector3(0, 1, 0)
@@ -490,6 +493,16 @@ export class SceneWorld {
   private dirty = false
   /** The behavior whose `setup` or `start` runs now (reads of its own object's place are noted). */
   private starting: BehaviorInstance | null = null
+  /** Objects moved by hand, watched for a moment after the game goes on (behaviors that pull them back; hand-moves.ts). */
+  private handMoves: Map<EntityImpl, HandMove> | null = null
+  /**
+   * Told when a behavior pulled its object back to where it was before a hand move (it kept its start
+   * without hearing `edited`): it was started again at the new place (`restarted` false: it could not
+   * start). Set by the editor's edit host (runtime/edit/host.ts).
+   */
+  onSnapBack: ((entity: EntityImpl, behavior: string, source: string | undefined, restarted: boolean) => void) | null = null
+  /** Behaviors found pulling their object back, started again after the hooks of this pass. */
+  private snapBacks: { instance: BehaviorInstance; move: HandMove; channels: Channel[] }[] = []
   private entityList: EntityImpl[] | null = null
   private spawnCounter = 0
   private readonly missingBehaviors = new Set<string>()
@@ -888,12 +901,78 @@ export class SceneWorld {
   }
 
   private run(list: BehaviorInstance[], hook: 'update' | 'fixedUpdate' | 'lateUpdate' | 'pausedUpdate', dt: number): void {
+    const watched = hook === 'pausedUpdate' ? null : this.handMoves
     for (let i = 0, n = list.length; i < n; i++) {
       const instance = list[i]!
       if (!instance.live || !instance.entity.active) continue
-      this.callHook(instance, hook, dt)
+      const move = watched?.get(instance.entity)
+      if (move?.armed && !move.done) this.callWatched(instance, hook, dt, move)
+      else this.callHook(instance, hook, dt)
     }
     if (this.dirty) this.compact()
+    if (this.snapBacks.length) this.restartSnapBacks()
+  }
+
+  /** Runs a hook of an object moved by hand a moment ago, noting whether it pulled the object back. */
+  private callWatched(instance: BehaviorInstance, hook: HookName, dt: number, move: HandMove): void {
+    const object = instance.entity.object3D
+    readPose(object, _before)
+    this.callHook(instance, hook, dt)
+    const channels = move.observe(instance, _before, readPose(object, _after))
+    if (channels.length === 0) return
+    move.done = true
+    this.snapBacks.push({ instance, move, channels })
+  }
+
+  /**
+   * Behaviors that pulled their object back to where it was before a hand move: the object goes back
+   * where the person put it (the channels pulled back) and the behavior starts again there, once.
+   */
+  private restartSnapBacks(): void {
+    const list = this.snapBacks
+    this.snapBacks = []
+    for (const { instance, move, channels } of list) {
+      const entity = instance.entity
+      this.handMoves?.delete(entity)
+      if (entity.destroyed || !instance.live) continue
+      const object = entity.object3D
+      if (channels.includes('position')) object.position.copy(move.to.position)
+      if (channels.includes('rotation')) object.quaternion.copy(move.to.quaternion)
+      if (channels.includes('scale')) object.scale.copy(move.to.scale)
+      this.followMoved(entity)
+      const restarted = this.restartInstance(instance)
+      this.onSnapBack?.(entity, instance.name, instance.behavior.info.source, restarted)
+    }
+    if (this.handMoves?.size === 0) this.handMoves = null
+  }
+
+  /** Game time passes for the hand-move watch (once a frame): a watch ends after its moment. */
+  private ageHandMoves(dt: number): void {
+    const moves = this.handMoves
+    if (moves === null) return
+    for (const [entity, move] of moves) {
+      if (!move.armed) continue
+      move.time += dt
+      if (move.done || move.time > WATCH_SECONDS || entity.destroyed) moves.delete(entity)
+    }
+    if (moves.size === 0) this.handMoves = null
+  }
+
+  /** Starts (or carries on) watching an object moved by hand: `before` is its local pose before this change. */
+  private watchHandMove(entity: EntityImpl, before: { position: Vector3; quaternion: Quaternion; scale: Vector3 }, final: boolean): void {
+    const moves = (this.handMoves ??= new Map())
+    const now = readPose(entity.object3D, emptyPose())
+    const known = moves.get(entity)
+    // Moved again before the game went on (a drag's steps, a second move while paused): still one move from where it was.
+    if (known && known.time === 0 && !known.done) known.moveTo(now, final)
+    else {
+      const move = new HandMove(clonePose(before), now)
+      move.armed = final
+      moves.set(entity, move)
+    }
+    const move = moves.get(entity)!
+    if (move.channels().length === 0) moves.delete(entity)
+    if (moves.size === 0) this.handMoves = null
   }
 
   fixedUpdate(dt: number): void {
@@ -904,6 +983,7 @@ export class SceneWorld {
 
   update(dt: number): void {
     this.run(this.updaters, 'update', dt)
+    this.ageHandMoves(dt)
   }
 
   lateUpdate(dt: number): void {
@@ -1253,6 +1333,8 @@ export class SceneWorld {
   destroyAll(): void {
     // The scene ends: its navmesh and crowd are freed.
     endNavigation(this.services.game)
+    this.handMoves = null
+    this.snapBacks = []
     for (const entity of [...this.entities.values()]) if (!entity.parentEntity) this.destroyEntity(entity)
     for (const entity of [...this.entities.values()]) this.destroyEntity(entity)
     this.compact()
@@ -1313,6 +1395,7 @@ export class SceneWorld {
     if (pose.scale) object.scale.copy(pose.scale)
     this.followMoved(entity)
     if (final) this.services.physics.wakeAll()
+    this.watchHandMove(entity, before, final)
     this.notifyEdited(entity, { transform: before })
     // Behaviors that kept where it started without hearing `edited` start again from here (the drag's end).
     let failed = false

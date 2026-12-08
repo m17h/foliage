@@ -18,6 +18,7 @@ import { useProjectStore } from '@/store/project'
 import { projectPaths } from './add'
 import { applyUiDoc, beginUiGesture, endUiGesture, replaceUiDoc, updateUiGesture, useUiDocs } from './store'
 import { WIDTH_TYPES, nodeLabel } from './ui-edit'
+import { moveNodeTo } from './reorder'
 
 /** A text field that keeps its draft until Enter or leaving it (Esc goes back). */
 function DraftInput({ value, onCommit, placeholder, invalid, mono, label }: { value: string; onCommit: (v: string) => void; placeholder?: string; invalid?: (v: string) => string | null; mono?: boolean; label: string }) {
@@ -295,16 +296,8 @@ function NodeFields({ path, doc, node }: { path: string; doc: UiDoc; node: UiNod
   const sibs = top ? null : siblingsOf(doc, node.id)
   const moveBy = (by: -1 | 1) => {
     if (!sibs) return
-    const to = sibs.index + by
-    if (to < 0 || to >= sibs.list.length) return
-    const next = JSON.parse(JSON.stringify(doc)) as UiDoc
-    const s = siblingsOf(next, node.id)!
-    const [moved] = s.list.splice(s.index, 1)
-    s.list.splice(to, 0, moved!)
-    const hand = (next.hand ??= {})
-    const marks = (hand[node.id] ??= [])
-    if (!marks.includes('parent')) marks.push('parent')
-    replaceUiDoc(path, next, `Move ${name} ${by < 0 ? 'up' : 'down'}`)
+    const next = moveNodeTo(doc, node.id, sibs.index + by)
+    if (next) replaceUiDoc(path, next, `Move ${name} ${by < 0 ? 'up' : 'down'}`)
   }
   const textColor = /^#[0-9a-f]{6}/i.test(style.textColor ?? '') ? style.textColor!.slice(0, 7) : null
   const background = /^#[0-9a-f]{6}/i.test(style.background ?? '') ? style.background!.slice(0, 7) : null

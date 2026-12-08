@@ -964,4 +964,11 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   sizing it converts the screen on the way in one undo step (the owner's flow: 4 steps); code UI's handle
   anchor; Preview screens on a stage beside its panel, from Screen cards and Assets (thumbnails); smooth
   icons for clean/storybook, Tiny5 pixel font; nudges, bigger handles, clearer labels and Ask AI drafts.
+- 2026-12-08: 4g rough edges, round 2: guesses shown with one click to change them (dropped art "Ledge is
+  solid · Make it scenery", remembered per file in `.foliage/art.json`; clicks through backdrops "Sky is
+  background, so clicks pass through · Make it clickable"; stronger signals first: layers, the player's
+  layer, terrain and tile maps, then size); behaviors that pull a hand-moved object back after Continue are
+  restarted where it was put, noted, and told to Claude ("ignored a hand move; add edited()"), and
+  `check_game_code` warns about starts kept without `edited`; drag to reorder parts inside a menu or HUD
+  panel (paused game and Preview screens); the type-check test runs in its own lane after the rest.
 - 2026-12-08: Gaussian splats removed completely (code, Settings › Experimental, World Labs/Brush/COLMAP, AI tools and guide, `fzstd`); old projects' splat components are dropped on load with one console line.

@@ -174,4 +174,22 @@ describe('what the user changed by hand since the last message', () => {
     m.hand.takeHandEdits('thread').giveBack()
     expect(send()).toEqual(['Enemy (e1) (in the paused game): moved to [5, 0, 1]'])
   })
+
+  it('tells Claude a behavior ignored a hand move (the engine restarted it), so it can add edited()', async () => {
+    const snaps = await import('@/play/edit/snap-backs')
+    send()
+    await new Promise((resolve) => setTimeout(resolve, 3))
+    state().commit('Move', moveTo('e1', [2, 0, 1]))
+    snaps.noteSnapBack({ type: 'snapped-back', entityId: 'e1', entityName: 'Enemy', behavior: 'Drifter', source: 'behaviors/Drifter.ts', restarted: true })
+    await new Promise((resolve) => setTimeout(resolve, 3))
+    const lines = send()
+    expect(lines[0]).toBe('Enemy (e1): moved to [2, 0, 1]')
+    expect(lines[1]).toMatch(/^Drifter \(behaviors\/Drifter\.ts\) ignored a hand move of "Enemy" \(e1\).*it was restarted; add edited\(\) to it/)
+    // The person saw a quiet note while the game ran on.
+    expect(m.pause.pauseEditStore.getState().runNote?.text).toBe('“Enemy” went back to its old place · restarted its Drifter where you put it')
+    // Told once (the next message's window opens later).
+    await new Promise((resolve) => setTimeout(resolve, 3))
+    expect(send()).toEqual([])
+    snaps.forgetSnapBacks()
+  })
 })

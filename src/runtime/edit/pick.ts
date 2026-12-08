@@ -8,8 +8,10 @@
  * destroyed and locked objects are passed over.
  */
 import { Box3, Raycaster, Vector2, Vector3, type Intersection, type Material, type Mesh, type Object3D } from 'three'
-import type { PickHit, SpawnOrigin } from '@shared/play'
+import type { BackdropWhy, PickHit, SpawnOrigin } from '@shared/play'
 import type { Vec3 } from '@shared/scene'
+import type { Layer2D } from '@shared/layers2d/format'
+import { isSceneryLayer, looksLikePlayer } from '@shared/layers2d/scenery'
 import type { Flat2DRenderer } from '../render/layers2d/compositor'
 import { layerPickTest, shiftToDrawn } from '../render/layers2d/shift'
 import type { AnyCamera } from '../edit-link'
@@ -26,6 +28,8 @@ export interface WorldHit {
   normal: Vector3 | null
   /** A backdrop (`isBackdrop`), when asked for (`PickWorldOptions.backdrops`). */
   backdrop?: boolean
+  /** Why it is one (`backdropWhy`). */
+  backdropWhy?: BackdropWhy
 }
 
 export interface PickWorldOptions {
@@ -89,7 +93,15 @@ export function pickWorld(world: SceneWorld, camera: AnyCamera, ndcX: number, nd
       if (out.length >= max) break
     }
     // Where they are drawn (still shifted by their layer): how much of the view they cover.
-    if (options.backdrops) for (const hit of out) hit.backdrop = isBackdrop(hit.entity, camera)
+    if (options.backdrops) {
+      const layers = flat2d?.layers ?? null
+      const player = layers?.length ? playerLayerOf(world) : null
+      for (const hit of out) {
+        const why = backdropWhy(hit.entity, camera, layers, player)
+        hit.backdrop = why !== null
+        if (why) hit.backdropWhy = why
+      }
+    }
   } finally {
     unshift()
   }
@@ -103,16 +115,46 @@ const coverRay = new Raycaster()
 const _coverBox = new Box3()
 
 /**
- * A backdrop: the sky, the ground, a background layer. A plain click in the paused game goes through
- * it (Alt+click selects it), so one stray click never picks up the whole floor. An object is one when
- * its `backdrop` component (or one of what it hangs from) says so; `backdrop: false` says it is not;
- * else when its bounds cover most of the view.
+ * Why something is a backdrop (the editor says it with one click to change it): `marked` its
+ * `backdrop` component (or one of what it hangs from); `ground` a terrain or tile map; `layer` a 2D
+ * scenery layer (background, parallax, foreground); `behind` another 2D layer than the player's;
+ * `cover` its bounds cover most of the view.
  */
-export function isBackdrop(entity: EntityImpl, camera: AnyCamera): boolean {
+export type { BackdropWhy } from '@shared/play'
+
+/**
+ * A backdrop: the sky, the ground, a background layer. A plain click in the paused game goes through
+ * it (Alt+click selects it), so one stray click never picks up the whole floor. Strongest signal
+ * first: its `backdrop` component (or one of what it hangs from) says so, and `backdrop: false` says
+ * it is not (the person's "Make it clickable"); then what it is (a terrain or tile map is the
+ * ground); then where a 2D scene draws it (a scenery layer, or another layer than the player's); only
+ * then whether its bounds cover most of the view. Null: not a backdrop.
+ */
+export function backdropWhy(entity: EntityImpl, camera: AnyCamera, layers?: readonly Layer2D[] | null, playerLayer?: string | null): BackdropWhy | null {
   const own = entity.components.backdrop
-  if (own === false) return false
-  for (let e: EntityImpl | null = entity; e; e = e.parentEntity) if (e.components.backdrop === true) return true
-  return coverOf(entity, camera) >= BACKDROP_COVER
+  if (own === false) return null
+  for (let e: EntityImpl | null = entity; e; e = e.parentEntity) if (e.components.backdrop === true) return 'marked'
+  if (entity.components.terrain || entity.components.tilemap) return 'ground'
+  if (layers?.length) {
+    const id = entity.layer
+    if (isSceneryLayer(layers.find((l) => l.id === id))) return 'layer'
+    if (playerLayer && playerLayer !== id && layers.some((l) => l.id === playerLayer) && layers.some((l) => l.id === id)) return 'behind'
+  }
+  return coverOf(entity, camera) >= BACKDROP_COVER ? 'cover' : null
+}
+
+/** Whether an object is a backdrop (`backdropWhy`). */
+export function isBackdrop(entity: EntityImpl, camera: AnyCamera, layers?: readonly Layer2D[] | null, playerLayer?: string | null): boolean {
+  return backdropWhy(entity, camera, layers, playerLayer) !== null
+}
+
+/** The 2D layer the player is on (a player behavior, or an object called or tagged Player), or null. */
+export function playerLayerOf(world: SceneWorld): string | null {
+  for (const entity of world.list) {
+    if (entity.destroyed || entity.origin !== null) continue
+    if (looksLikePlayer(entity.name, entity.instances.map((i) => i.name), entity.tags)) return entity.layer
+  }
+  return null
 }
 
 /** The share of the view (0..1) its world bounds cover, sampled on a grid of rays from the camera. */
@@ -215,6 +257,7 @@ export function pickHitOf(hit: WorldHit, world: SceneWorld, sceneParent?: string
   }
   if (entity.origin) out.madeBy = originOf(entity.origin)
   if (hit.backdrop) out.backdrop = true
+  if (hit.backdropWhy) out.backdropWhy = hit.backdropWhy
   return out
 }
 

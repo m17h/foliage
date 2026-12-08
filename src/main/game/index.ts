@@ -16,6 +16,7 @@ import { setGameRunning } from './keep-running'
 import { buildGame, getServedBuild, mapStacks, onGameBuilt, startGameService, stopGameService } from './service'
 import { checkTypesForBuild, enableGameTypeChecks, typeCheckForConsole } from './type-report'
 import { createConsoleTypeChecker } from './type-console'
+import { keptStartNotes } from './kept-start'
 import { getCurrentProject } from '../project/state'
 
 /** Must run before the app is ready. */
@@ -160,6 +161,8 @@ export function registerGame(): () => void {
       warnings: result.warnings,
       behaviorFiles: result.behaviorFiles,
       types: await checkTypesForBuild(build.projectPath, result),
+      // Behaviors that would pull their object back after a hand move in the paused game (kept-start.ts).
+      ...(await keptStartNotes(build.projectPath, result.behaviorFiles).then((notes) => (notes.length ? { notes } : {}), () => ({}))),
     }
   })
   registerLocalEngineMethod('game.capture', (params) => captureGame(params.maxSize, params.colliders, params.navmesh))

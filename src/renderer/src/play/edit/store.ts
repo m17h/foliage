@@ -10,6 +10,8 @@
 import { create } from 'zustand'
 import type { EditCamera, EditHover, EntityPose, PickHit, UiHit, UiRect } from '@shared/play'
 import type { Transform } from '@shared/scene'
+import type { BackdropNote } from './backdrop-note'
+import type { InsertLine } from '@/ui-docs/reorder'
 
 export interface EditView {
   camera: EditCamera
@@ -48,6 +50,8 @@ export interface PauseEditState {
   backdrops: Record<string, boolean>
   /** The first-pause tip shows in the toolbar (the bar's own words get shorter). */
   firstTip: boolean
+  /** A guess note (a drop's solid or scenery, a click through a backdrop) shows in the toolbar: the bar's own words step aside. */
+  guessShown: boolean
   /** What the pointer is over (from `edit-hovered`), and where. */
   hover: { at: { x: number; y: number }; hit: EditHover | null; ui: UiHit | null } | null
   /** A selected object the game made while running (not in the scene). */
@@ -74,11 +78,15 @@ export interface PauseEditState {
   /** A drag of the handles goes on (the hover pill and hints step aside). */
   dragging: boolean
   /** A UI piece being dragged or sized: where its box is drawn now (ahead of the game; null: where the game draws it) and the snapping guides shown. */
-  uiDrag: { rect: UiRect | null; guides: UiGuide[] } | null
+  uiDrag: { rect: UiRect | null; guides: UiGuide[]; reorder?: { line: InsertLine; ghost: UiRect } | null } | null
   /** A piece that can't move or size on its own was tried: the offer to make its screen one's own (or why not). */
   uiOffer: UiOffer | null
   /** Its words are being retyped in place (double-click). */
   uiTyping: boolean
+  /** A quiet note while the game runs on: a behavior ignored a hand move and was started again (snap-backs.ts). */
+  runNote: SavedNote | null
+  /** A plain click went through a backdrop: why, with "Make it clickable" (backdrop-note.ts). */
+  backdropNote: BackdropNote | null
 }
 
 /** A line the box snapped to while dragging (view px): a vertical one at `x`, or a horizontal one at `y`. */
@@ -105,6 +113,7 @@ const initial = (): Omit<PauseEditState, never> => ({
   gamePaused: false,
   backdrops: {},
   firstTip: false,
+  guessShown: false,
   hover: null,
   spawned: null,
   ui: null,
@@ -121,6 +130,8 @@ const initial = (): Omit<PauseEditState, never> => ({
   uiDrag: null,
   uiOffer: null,
   uiTyping: false,
+  runNote: null,
+  backdropNote: null,
 })
 
 export const usePauseEdit = create<PauseEditState>(() => initial())
@@ -133,7 +144,7 @@ export function resetPauseEdit(): void {
 
 /** What editing state ends with Continue (the rest, like "Next play" notes, stays for the run). */
 export function endEditState(): void {
-  pauseEditStore.setState({ editing: false, view: null, hover: null, lookAround: false, offscreen: null, unresponsive: false, dropHint: null, dragging: false, uiDrag: null, uiOffer: null, uiTyping: false })
+  pauseEditStore.setState({ editing: false, view: null, hover: null, lookAround: false, offscreen: null, unresponsive: false, dropHint: null, dragging: false, uiDrag: null, uiOffer: null, uiTyping: false, backdropNote: null })
 }
 
 let savedId = 0

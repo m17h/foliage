@@ -67,6 +67,7 @@ export const EDIT_MESSAGES = new Set<HostMessage['type']>([
   'edit-highlight',
   'edit-camera',
   'edit-poses',
+  'edit-ui-boxes',
   'set-transform',
   'set-components',
   'add-entities',

@@ -12,7 +12,7 @@
  * input, handles, undo and saving.
  */
 import type { EditCamera, EditHover, HostMessage, UiHit, UiRef } from '@shared/play'
-import { EDIT_POSES_MAX, PICK_MAX } from '@shared/play'
+import { EDIT_POSES_MAX, PICK_MAX, UI_BOXES_MAX } from '@shared/play'
 import type { AnyCamera, EditContext, EditHostApi } from '../edit-link'
 import { EditCameras, editCameraOf } from './camera'
 import { LiveEdits } from './apply'
@@ -50,6 +50,9 @@ export class EditHost implements EditHostApi {
     this.uiEnv = typeof document !== 'undefined' && ctx.ui && typeof (ctx.ui as Partial<HTMLElement>).getBoundingClientRect === 'function'
       ? domPickEnv(ctx.ui, (id) => ctx.world.getEntity(id)?.name ?? null)
       : null
+    // A behavior that ignored a hand move was started again where the object was put: the editor notes it (and tells Claude).
+    ctx.world.onSnapBack = (entity, behavior, source, restarted) =>
+      ctx.post({ type: 'snapped-back', entityId: entity.id, entityName: entity.name, behavior, ...(source ? { source } : {}), restarted })
   }
 
   /** For tests: picks the game's UI through a stand-in page. */
@@ -113,6 +116,16 @@ export class EditHost implements EditHostApi {
       case 'edit-poses': {
         if (!finite(message.requestId)) return
         this.ctx.post({ type: 'poses', requestId: message.requestId, poses: this.poses(ids(message.ids, EDIT_POSES_MAX)) })
+        break
+      }
+      case 'edit-ui-boxes': {
+        if (!finite(message.requestId) || typeof message.doc !== 'string') return
+        const root = this.ctx.ui as unknown as UiElementLike & { querySelectorAll?(selector: string): ArrayLike<unknown> }
+        const boxes = ids(message.nodes, UI_BOXES_MAX).map((node) => {
+          const element = findUi(root, { doc: message.doc, node })
+          return { node, rect: element ? uiRectOf(root, element) : null }
+        })
+        this.ctx.post({ type: 'ui-boxes', requestId: message.requestId, boxes })
         break
       }
     }
@@ -210,7 +223,7 @@ export class EditHost implements EditHostApi {
     const top = point && !ui ? (this.pickAt(point.x, point.y, 1)[0] ?? null) : null
     // A backdrop (the sky, the ground) is not outlined: a click goes through it (Alt+click selects it).
     this.setHovered(top && !top.backdrop ? top.entity.id : null)
-    const hit: EditHover | null = top ? { id: top.entity.id, name: top.entity.name, kind: kindOf(top.entity), inScene: top.entity.origin === null, ...(top.backdrop ? { backdrop: true } : {}) } : null
+    const hit: EditHover | null = top ? { id: top.entity.id, name: top.entity.name, kind: kindOf(top.entity), inScene: top.entity.origin === null, ...(top.backdrop ? { backdrop: true } : {}), ...(top.backdropWhy ? { backdropWhy: top.backdropWhy } : {}) } : null
     this.ctx.post({ type: 'edit-hovered', at: point, hit, ui })
   }
 
@@ -295,6 +308,7 @@ export class EditHost implements EditHostApi {
     if (this.disposed) return
     this.disposed = true
     this.editing = false
+    this.ctx.world.onSnapBack = null
     this.outlines.dispose()
     this.ctx.setEditCamera(null)
   }

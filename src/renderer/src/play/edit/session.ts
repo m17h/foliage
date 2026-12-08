@@ -10,8 +10,8 @@
  * writes the scene. Messages from the game arrive through `editFromGame`.
  */
 import { Matrix4 } from 'three'
-import type { EditCamera, EntityPose, GameMessage, HostMessage, PickHit, UiHit, UiRef } from '@shared/play'
-import { EDIT_POSES_MAX } from '@shared/play'
+import type { EditCamera, EntityPose, GameMessage, HostMessage, PickHit, UiHit, UiRect, UiRef } from '@shared/play'
+import { EDIT_POSES_MAX, UI_BOXES_MAX } from '@shared/play'
 import type { SceneDoc } from '@shared/scene'
 import { findEntity } from '@shared/scene-ops'
 import { onHistoryMove, sceneStore, type SceneState } from '@/store/scene'
@@ -34,6 +34,7 @@ let link: EditLink | null = null
 let requestId = 0
 const picks = new Map<number, { resolve: (answer: PickAnswer | null) => void; timer: ReturnType<typeof setTimeout> }>()
 const poseRequests = new Map<number, { resolve: (poses: Record<string, EntityPose | null> | null) => void; timer: ReturnType<typeof setTimeout> }>()
+const boxRequests = new Map<number, { resolve: (boxes: Record<string, UiRect | null> | null) => void; timer: ReturnType<typeof setTimeout> }>()
 let hoverInFlight = false
 let hoverNext: { x: number; y: number } | null | undefined
 /** The pointer is over the game (the latest `hover` had a point). */
@@ -167,12 +168,12 @@ function onScene(state: SceneState, previous: SceneState): void {
 export function savedText(label: string): { text: string; undo: boolean } | null {
   if (/^Agent:/.test(label) || label === 'External change') return null
   // The game's UI placed, sized or retyped by hand (ui-docs/ui-edit.ts).
-  const ui = /^(Place|Size|Widen|Retype) (.+)$/.exec(label)
+  const ui = /^(Place|Size|Widen|Retype|Reorder) (.+)$/.exec(label)
   if (ui) {
     const [, verb, what] = ui
     const many = / and |s$/.test(what!)
     const stay = many ? 'stay' : 'stays'
-    const text = verb === 'Place' ? `${what} ${stay} here now` : verb === 'Size' ? `${what} ${stay} this size now` : verb === 'Widen' ? `${what} ${stay} this wide now` : `${what} ${many ? 'say' : 'says'} this now`
+    const text = verb === 'Place' || verb === 'Reorder' ? `${what} ${stay} here now` : verb === 'Size' ? `${what} ${stay} this size now` : verb === 'Widen' ? `${what} ${stay} this wide now` : `${what} ${many ? 'say' : 'says'} this now`
     return { text, undo: true }
   }
   const transform = /^(Move|Rotate|Scale|Nudge) (.+)$/.exec(label)
@@ -239,6 +240,11 @@ function settleAll(): void {
     waiting.resolve(null)
     poseRequests.delete(id)
   }
+  for (const [id, waiting] of boxRequests) {
+    clearTimeout(waiting.timer)
+    waiting.resolve(null)
+    boxRequests.delete(id)
+  }
 }
 
 // --- asking the game --------------------------------------------------------------------------
@@ -296,6 +302,25 @@ export function poses(ids: readonly string[]): Promise<Record<string, EntityPose
   })
 }
 
+/** Where these nodes of a UI document are drawn in the game now (view px; null: the game did not answer). */
+export function uiBoxes(doc: string, nodes: readonly string[]): Promise<Record<string, UiRect | null> | null> {
+  const list = [...new Set(nodes)].slice(0, UI_BOXES_MAX)
+  if (!list.length) return Promise.resolve({})
+  const id = ++requestId
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      boxRequests.delete(id)
+      resolve(null)
+    }, 1000)
+    boxRequests.set(id, { resolve, timer })
+    if (!post({ type: 'edit-ui-boxes', requestId: id, doc, nodes: list })) {
+      clearTimeout(timer)
+      boxRequests.delete(id)
+      resolve(null)
+    }
+  })
+}
+
 /** Asks where the selected objects are (the handles and the inspector's "Moved during play"). */
 export function refreshPoses(): void {
   const scene = sceneStore.getState()
@@ -315,7 +340,7 @@ export function setEditCamera(camera: EditCamera | null): void {
 
 // --- answers --------------------------------------------------------------------------------------
 
-type EditAnswer = Extract<GameMessage, { type: 'pick' | 'edit-hovered' | 'edit-view' | 'poses' | 'edit-applied' | 'edit-ui-rect' }>
+type EditAnswer = Extract<GameMessage, { type: 'pick' | 'edit-hovered' | 'edit-view' | 'poses' | 'edit-applied' | 'edit-ui-rect' | 'ui-boxes' }>
 
 /** A message of the game about editing (the controller checked it). */
 export function editFromGame(message: EditAnswer): void {
@@ -388,6 +413,14 @@ export function editFromGame(message: EditAnswer): void {
     case 'edit-ui-rect':
       if (state.ui) pauseEditStore.setState({ uiRect: message.rect })
       return
+    case 'ui-boxes': {
+      const waiting = boxRequests.get(message.requestId)
+      if (!waiting) return
+      boxRequests.delete(message.requestId)
+      clearTimeout(waiting.timer)
+      waiting.resolve(Object.fromEntries(message.boxes.map((b) => [b.node, b.rect])))
+      return
+    }
   }
 }
 

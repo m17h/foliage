@@ -60,7 +60,7 @@ export function PlacingOptions() {
       <Field label="Sides snap together" hint="Moving an object lines its sides up with nearby objects, so walls and floors click together. Hold Ctrl to move freely.">
         <Switch checked={sides} onCheckedChange={(v) => set({ snapSides: v })} aria-label="Sides snap together" />
       </Field>
-      <Field label="Dropped art is solid" hint="Models and solid-looking images dropped into the world get Collision, like Shapes from the Add menu. Remove Collision in the inspector to walk through one.">
+      <Field label="Dropped art is solid" hint="Models and solid-looking images dropped into the world get Collision, like Shapes from the Add menu. The note after a drop says which, with one click to change it; your choice is kept for that art.">
         <Switch checked={solid} onCheckedChange={(v) => set({ solidDrops: v })} aria-label="Dropped art is solid" />
       </Field>
     </div>

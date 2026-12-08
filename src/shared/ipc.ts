@@ -99,6 +99,8 @@ export interface IpcInvokeMap {
   /** File tree of the current project (ignores node_modules, .git, etc). */
   'project:listFiles': { args: []; result: FileNode[] }
   'project:readScene': { args: [relativePath: string]; result: SceneReadResult }
+  /** Text of one of the engine's own JSON files in the project's `.foliage` folder (`name` like "art.json"), or null. */
+  'project:readDataFile': { args: [name: string]; result: string | null }
   /** Writes exact text to a project-relative path, creating folders. */
   'project:writeFile': { args: [relativePath: string, text: string, origin?: EditOrigin | null]; result: Result<null> }
   /** Writes binary content (base64) to a project-relative path, creating folders. */
@@ -256,6 +258,7 @@ export const IPC_INVOKE_CHANNELS = [
   'project:getCurrent',
   'project:listFiles',
   'project:readScene',
+  'project:readDataFile',
   'project:writeFile',
   'project:writeBytes',
   'project:reveal',

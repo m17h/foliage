@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Entity, SceneDoc } from '@shared/scene'
 import {
+  artReasonText,
   fitsPixelScale,
+  guessModelSolid,
+  guessSpriteSolid,
   hasPhysicsCharacter,
   keepsPixelScale,
   keptSpriteScale,
@@ -134,6 +137,56 @@ describe('collision for placed art', () => {
     expect(next.entities.find((e) => e.id === 'a')?.components.collider).toEqual({ shape: 'auto' })
     expect(next.entities.find((e) => e.id === 'b')?.components.collider).toEqual({ shape: 'box' })
     expect(withPlacedColliders(d, () => null)).toBe(d)
+  })
+})
+
+describe('the guess for dropped art, strongest signal first (shown with one click to change it)', () => {
+  const ledge = { name: 'ledge', width: 3, height: 1, animated: false, coverage: 0.9 }
+  /** Layers with the player on "world", trees drawn behind it on a layer that moves with the world. */
+  const withPlayer = doc({
+    entities: [pixelCamera, entity('hero', { behaviors: { PlatformerCharacter: {} } }, { layer: 'world' })],
+    layers: [
+      { id: 'sky', name: 'Sky', parallax: [0, 0] },
+      { id: 'trees', name: 'Trees', parallax: [1, 1] },
+      { id: 'world', name: 'World', parallax: [1, 1] },
+      { id: 'leaves', name: 'Leaves', parallax: [1, 1] },
+    ] as never,
+  })
+
+  it('the person\u2019s remembered choice for the file wins over everything, both ways', () => {
+    expect(guessSpriteSolid(scene3d, { ...ledge, remembered: true })).toEqual({ solid: true, reason: 'remembered' })
+    expect(guessSpriteSolid(fresh2d, { ...ledge, remembered: false })).toEqual({ solid: false, reason: 'remembered' })
+    expect(guessSpriteSolid(fresh2d, { ...ledge, remembered: true }, { enabled: false })).toEqual({ solid: true, reason: 'remembered' })
+    expect(guessModelSolid(scene3d, { name: 'Cup', size: [0.1, 0.1, 0.1], skinned: false, remembered: true })).toEqual({ solid: true, reason: 'remembered' })
+  })
+
+  it('then the scene, the layer it is drawn on and the player\u2019s layer, before the art itself', () => {
+    expect(guessSpriteSolid(scene3d, ledge).reason).toBe('not-platformer')
+    expect(guessSpriteSolid({ ...fresh2d, gravity: [0, 0, 0] }, ledge).reason).toBe('not-platformer')
+    expect(guessSpriteSolid(withPlayer, { ...ledge, layer: 'sky' })).toEqual({ solid: false, reason: 'scenery-layer' })
+    expect(guessSpriteSolid(withPlayer, { ...ledge, layer: 'trees' })).toEqual({ solid: false, reason: 'behind-player' })
+    expect(guessSpriteSolid(withPlayer, { ...ledge, layer: 'leaves' })).toEqual({ solid: false, reason: 'behind-player' })
+    expect(guessSpriteSolid(withPlayer, { ...ledge, layer: 'world' })).toEqual({ solid: true, reason: 'solid-looking' })
+    // Without a player yet, a layer that moves with the world is judged by the art.
+    expect(guessSpriteSolid(fresh2d, { ...ledge, layer: 'world' }).solid).toBe(true)
+    expect(guessSpriteSolid(fresh2d, { ...ledge, height: 10 }).reason).toBe('backdrop')
+    expect(guessSpriteSolid(fresh2d, { ...ledge, animated: true }).reason).toBe('animated')
+    expect(guessSpriteSolid(fresh2d, { ...ledge, name: 'Cloud' }).reason).toBe('name')
+    expect(guessSpriteSolid(fresh2d, { ...ledge, coverage: 0.2 }).reason).toBe('sparse')
+    expect(guessSpriteSolid(fresh2d, ledge, { enabled: false }).reason).toBe('off')
+  })
+
+  it('models: tiny, pickup or soft names are scenery; the rest solid like shapes', () => {
+    expect(guessModelSolid(scene3d, { name: 'House', size: [6, 5, 8], skinned: false })).toEqual({ solid: true, reason: 'model' })
+    expect(guessModelSolid(scene3d, { name: 'Pebble', size: [0.1, 0.1, 0.1], skinned: false }).reason).toBe('tiny')
+    expect(guessModelSolid(scene3d, { name: 'Grass tuft', size: [1, 1, 1], skinned: false }).reason).toBe('name')
+    expect(guessModelSolid({ ...fresh2d, gravity: [0, 0, 0] }, { name: 'Crate', size: [1, 1, 1], skinned: false }).reason).toBe('not-platformer')
+  })
+
+  it('every reason has plain words', () => {
+    for (const reason of ['remembered', 'off', 'not-platformer', 'scenery-layer', 'behind-player', 'backdrop', 'animated', 'name', 'sparse', 'tiny', 'solid-looking', 'model'] as const) {
+      expect(artReasonText(reason)).toMatch(/^[A-Z][^.]*$/)
+    }
   })
 })
 

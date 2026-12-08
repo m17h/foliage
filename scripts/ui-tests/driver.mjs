@@ -222,9 +222,9 @@ export class App {
     }
   }
 
-  /** A real mouse drag in window pixels. */
-  drag(from, to, steps = 12) {
-    return this.call('dev:drag', { from, to, steps, ms: 50 })
+  /** A real mouse drag in window pixels. `options.press: false` goes on with the button held; `options.release: false` keeps it held. */
+  drag(from, to, steps = 12, options = {}) {
+    return this.call('dev:drag', { from, to, steps, ms: 50, ...options })
   }
 
   /** Saves a picture of the window as <shotBase>-<name>.png; returns the path. */

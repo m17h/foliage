@@ -10,11 +10,42 @@
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { deflateSync } from 'node:zlib'
 
 const S = 'window.__foliage'
 
 export function expect(ok, message) {
   if (!ok) throw new Error(message)
+}
+
+/** A PNG of one color, as base64 (art for drops). */
+function solidPng(width, height, [r, g, b, a] = [120, 90, 60, 255]) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    return c >>> 0
+  })
+  const crc = (buf) => {
+    let c = 0xffffffff
+    for (const byte of buf) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8)
+    return (c ^ 0xffffffff) >>> 0
+  }
+  const chunk = (type, data) => {
+    const out = Buffer.alloc(12 + data.length)
+    out.writeUInt32BE(data.length, 0)
+    out.write(type, 4, 'ascii')
+    data.copy(out, 8)
+    out.writeUInt32BE(crc(out.subarray(4, 8 + data.length)), 8 + data.length)
+    return out
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  header[9] = 6
+  const rows = Buffer.alloc(height * (1 + width * 4))
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rows.set([r, g, b, a], y * (1 + width * 4) + 1 + x * 4)
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]).toString('base64')
 }
 
 /** Opens a new bare project the quickest way (the same store call the New project dialog makes). */
@@ -576,6 +607,40 @@ export const scenarios = [
       // A look change (the inspector's way: one undo step on the scene) shows in the paused game at once.
       await app.eval(`${S}.scene.getState().commit('Tint Platform', (doc) => ({ ...doc, entities: doc.entities.map((e) => e.id === ${JSON.stringify(platform)} ? { ...e, components: { ...e.components, sprite: { ...e.components.sprite, color: '#ff4040' } } } : e) }))`)
       await app.waitForGame(`window.__game.world.getEntity(${JSON.stringify(platform)}).components.sprite.color === '#ff4040'`, 'the tint to reach the paused game')
+      // A click on the sky goes through it, and says so and why, with one click to make it clickable (Alt+click still works).
+      const sky = await app.eval(`(async () => { const v = ${S}.pauseEdit.store.getState().view.size; for (const fy of [0.08, 0.15, 0.25, 0.35]) for (const fx of [0.5, 0.3, 0.7, 0.15, 0.85]) { const a = await ${S}.pauseEdit.session.pick(v.width * fx, v.height * fy, { max: 8 }); if (a && !a.ui && a.hits.length && a.hits.every((h) => h.backdrop)) return [v.width * fx, v.height * fy, a.hits[0].id, a.hits[0].name] } return null })()`)
+      expect(sky, 'No spot of the paused game shows only backdrops (the sky).')
+      await app.call('dev:click', { x: canvasAt[0] + sky[0], y: canvasAt[1] + sky[1], ms: 50 })
+      await app.waitFor(`document.querySelector('[data-testid=pause-backdrop]')?.textContent.includes(${JSON.stringify(`${sky[3]} is background, so clicks pass through`)})`, 'the note that the click went through the sky')
+      expect(await app.eval(`${S}.scene.getState().selection.length === 0`), 'A click on the sky selected something.')
+      await app.shot('backdrop-note')
+      await app.click('[data-testid=pause-backdrop-change]')
+      const skyFlag = `${S}.scene.getState().doc.entities.find((e) => e.id === ${JSON.stringify(sky[2])}).components.backdrop`
+      await app.waitFor(`${skyFlag} === false && ${S}.scene.getState().selection.join() === ${JSON.stringify(sky[2])}`, '"Make it clickable" to keep the sky clickable and select it')
+      await app.key('z', ['control'])
+      await app.waitFor(`${skyFlag} === true`, 'undo to make the sky a backdrop again')
+      // Art dropped into the paused game: the guess (solid or scenery) is said, with one click to change it, remembered for the file.
+      await app.eval(`window.bridge.invoke('project:writeBytes', 'art/ledge.png', ${JSON.stringify(solidPng(48, 16))})`)
+      const hero = await app.gameEval(pos('player'))
+      const placed = await app.eval(`window.__foliageViewport.placeAssets(['art/ledge.png'], { world: [${hero[0] + 2}, ${hero[1] + 2.5}, 0] })`, 30_000)
+      expect(placed?.length === 1, `The ledge was not placed (${JSON.stringify(placed)}).`)
+      const ledge = `${S}.scene.getState().doc.entities.find((e) => e.id === ${JSON.stringify(placed[0])})`
+      const ledgeName = await app.eval(`${ledge}.name`)
+      await app.waitFor(`document.querySelector('[data-testid=pause-art-guess]')?.textContent.includes(${JSON.stringify(`${ledgeName} is solid`)})`, 'the note that the dropped ledge is solid')
+      expect(await app.eval(`!!${ledge}.components.collider`), 'The dropped ledge did not get Collision.')
+      await app.shot('drop-note')
+      await app.click('[data-testid=art-guess-change]')
+      await app.waitFor(`!${ledge}.components.collider && document.querySelector('[data-testid=pause-art-guess]')?.textContent.includes(${JSON.stringify(`${ledgeName} is scenery`)})`, '"Make it scenery" to take the collision away')
+      const projectDir2d = await app.eval(`${S}.project.getState().project.path`)
+      const choices = join(projectDir2d, '.foliage', 'art.json')
+      for (let i = 0; i < 40 && !existsSync(choices); i++) await app.eval('new Promise((r) => setTimeout(r, 50))')
+      const remembered = JSON.parse(readFileSync(choices, 'utf8')).solid
+      expect(Object.values(remembered).includes(false), `The choice for the ledge's art was not remembered (${JSON.stringify(remembered)}).`)
+      // The same art dropped again follows the choice.
+      const again = await app.eval(`window.__foliageViewport.placeAssets(['art/ledge.png'], { world: [${hero[0] + 4}, ${hero[1] + 2.5}, 0] })`, 30_000)
+      await app.waitFor(`document.querySelector('[data-testid=pause-art-guess]')?.textContent.includes(${JSON.stringify(`${ledgeName} is scenery`)}) && ${S}.pauseEdit.store.getState() && ${S}.scene.getState().selection.join() === ${JSON.stringify(again?.[0] ?? '')}`, 'the second drop to follow the remembered choice')
+      expect(await app.eval(`!${S}.scene.getState().doc.entities.find((e) => e.id === ${JSON.stringify(again[0])}).components.collider`), 'The second ledge got Collision although the choice was scenery.')
+      await app.eval(`${S}.scene.getState().select(${JSON.stringify(platform)}, 'replace')`)
       // Ask AI about this: the chat box gets the exact object.
       await app.click('[data-testid=pause-ask]')
       await app.waitFor(`[...document.querySelectorAll('textarea')].some((t) => t.value.includes('(' + ${JSON.stringify(platform)} + ')') && t.value.includes('paused game'))`, 'the request to name the platform by id')
@@ -664,7 +729,11 @@ export const scenarios = [
       const code = "import { defineBehavior } from 'engine'\nexport default defineBehavior({ name: 'Drifter', params: {}, setup({ entity, game }) { const center = entity.position.clone(); return { update() { entity.position.x = center.x + Math.sin(game.time.elapsed * 2) * 0.5 } } } })\n"
       await app.eval(`window.bridge.invoke('project:writeFile', 'behaviors/Drifter.ts', ${JSON.stringify(code)})`)
       await app.eval(`${S}.scene.getState().commit('Add Drifty', (doc) => ({ ...doc, entities: [...doc.entities, { id: 'drifty', name: 'Drifty', parent: null, enabled: true, transform: { position: [2, 1.5, -2], rotation: [0, 0, 0], scale: [0.6, 0.6, 0.6] }, components: { mesh: { shape: 'sphere', color: '#7fd0ff' }, behaviors: { Drifter: {} } } }] }))`)
-      await app.waitFor(`${S}.play.getState().behaviors.some((b) => b.name === 'Drifter')`, 'the new behavior to build', 60_000)
+      // And one that takes its start lazily, in its first update: nothing tells the engine it keeps it, so only the watch after Continue catches it.
+      const lazy = "import { defineBehavior } from 'engine'\nexport default defineBehavior({ name: 'Hoverer', params: {}, setup({ entity, game }) { let home = null; return { update() { home ??= entity.position.clone(); entity.position.y = home.y + Math.sin(game.time.elapsed * 3) * 0.1 } } } })\n"
+      await app.eval(`window.bridge.invoke('project:writeFile', 'behaviors/Hoverer.ts', ${JSON.stringify(lazy)})`)
+      await app.eval(`${S}.scene.getState().commit('Add Lamp', (doc) => ({ ...doc, entities: [...doc.entities, { id: 'lazy-lamp', name: 'Lazy lamp', parent: null, enabled: true, transform: { position: [-2, 1.5, -2], rotation: [0, 0, 0], scale: [0.5, 0.5, 0.5] }, components: { mesh: { shape: 'sphere', color: '#ffd27f' }, behaviors: { Hoverer: {} } } }] }))`)
+      await app.waitFor(`${S}.play.getState().behaviors.some((b) => b.name === 'Drifter') && ${S}.play.getState().behaviors.some((b) => b.name === 'Hoverer')`, 'the new behaviors to build', 60_000)
       const play = `[role=group][aria-label="Play controls"] button`
       await app.click({ text: 'Play', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
@@ -683,11 +752,14 @@ export const scenarios = [
       await app.drag(from, [from[0] + dir[0] * 2.5, from[1] + dir[1] * 2.5], 14)
       await app.waitFor(`${doc('drifty')}[1] > ${savedY + 0.3}`, 'the Y arrow to raise Drifty')
       const raised = await app.eval(doc('drifty'))
-      expect(await app.eval(`document.querySelector('[data-testid=pause-saved]')?.textContent.includes('starts here now')`), 'No "Saved" note in the toolbar after the drag.')
+      await app.waitFor(`document.querySelector('[data-testid=pause-saved]')?.textContent.includes('starts here now')`, 'the "Saved" note in the toolbar after the drag', 5000)
       // Ring 1 (the demo's own Collectible, which bobs), raised the inspector's way (one step).
       const ringY = (await app.eval(doc('ring-1')))[1]
       await app.eval(`${S}.scene.getState().commit('Move Ring', (d) => ({ ...d, entities: d.entities.map((e) => e.id === 'ring-1' ? { ...e, transform: { ...e.transform, position: [e.transform.position[0], ${ringY + 1.4}, e.transform.position[2]] } } : e) }))`)
       await app.waitForGame(`window.__game.world.getEntity('ring-1').position.y > ${ringY + 1}`, 'the paused game to show Ring 1 raised')
+      // The lazy lamp, raised 2 m the same way.
+      await app.eval(`${S}.scene.getState().commit('Move Lazy lamp', (d) => ({ ...d, entities: d.entities.map((e) => e.id === 'lazy-lamp' ? { ...e, transform: { ...e.transform, position: [-2, 3.5, -2] } } : e) }))`)
+      await app.waitForGame(`window.__game.world.getEntity('lazy-lamp').position.y > 3`, 'the paused game to show the lazy lamp raised')
       // Continue: both go on moving from where they were put, never back to the old place.
       await app.click('[data-testid=pause-continue]')
       await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Continue')
@@ -698,6 +770,13 @@ export const scenarios = [
       expect(Math.abs(drifty[0] - raised[0]) <= 0.55, `Drifty drifts around another place than where it was put (x ${drifty[0].toFixed(2)}, put at ${raised[0].toFixed(2)}).`)
       const ring = await app.gameEval(`window.__game.world.getEntity('ring-1').position.y`)
       expect(Math.abs(ring - (ringY + 1.4)) < 0.2, `Ring 1 dropped back after Continue (y ${ring.toFixed(2)}, put at ${(ringY + 1.4).toFixed(2)}).`)
+      // The lazy lamp went back for a moment; the engine caught it, put it where it was put and restarted its behavior there.
+      const lamp = await app.gameEval(pos('lazy-lamp'))
+      expect(Math.abs(lamp[1] - 3.5) <= 0.12, `The lazy lamp went back down after Continue (y ${lamp[1].toFixed(2)}, put at 3.5).`)
+      await app.waitFor(`document.querySelector('[data-testid=pause-run-note]')?.textContent.includes('Lazy lamp')`, 'the quiet note that its Hoverer was restarted where it was put')
+      await app.shot('snap-back-note')
+      const told = await app.eval(`${S}.pauseEdit.snapBacks()`)
+      expect(told.length === 1 && told[0].includes('Hoverer') && told[0].includes('ignored a hand move') && told[0].includes('add edited()'), `Claude is not told about Hoverer (and only it): ${JSON.stringify(told)}`)
       await app.click({ text: 'Stop', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
     },
@@ -857,6 +936,40 @@ export const scenarios = [
       await app.waitForGame(`Math.abs(document.querySelector('[data-ui-node=score]').getBoundingClientRect().width - ${movedTo[2]}) < 3`, 'undo to take the size back in the game')
       await app.key('y', ['control'])
       await app.waitForGame(`Math.abs(document.querySelector('[data-ui-node=score]').getBoundingClientRect().width - ${sized[2]}) < 3`, 'redo')
+      // Drag to reorder: a key of the controls hint goes before the first one (a line shows where; Esc goes back; one undo step).
+      const jump = await box('[data-ui-node=jump-key]')
+      const first = await box('[data-ui-node=move-key]')
+      const jumpAt = [canvas[0] + jump[0] + jump[2] / 2, canvas[1] + jump[1] + jump[3] / 2]
+      const dropAt = [canvas[0] + first[0] + 3, jumpAt[1]]
+      await app.call('dev:click', { x: jumpAt[0], y: jumpAt[1], ms: 50 })
+      await app.waitFor(`${S}.pauseEdit.store.getState().ui?.node === 'controls'`, 'a click on the controls hint to select the whole row')
+      await app.eval('new Promise((r) => setTimeout(r, 600))')
+      await app.call('dev:click', { x: jumpAt[0], y: jumpAt[1], ms: 50 })
+      await app.waitFor(`${S}.pauseEdit.store.getState().ui?.node === 'jump-key'`, 'a second click to select the jump key inside the row')
+      const order = () => read().nodes.find((n) => n.id === 'controls').children.map((c) => c.id).join()
+      const gameOrder = `[...document.querySelectorAll('[data-ui-node=controls] [data-ui-node]')].map((e) => e.dataset.uiNode).join()`
+      // Esc while dragging: nothing changes.
+      await app.drag(jumpAt, dropAt, 14, { release: false })
+      await app.waitFor(`document.querySelector('[data-testid=ui-reorder-line]')`, 'the line where the key would land')
+      await app.key('Escape')
+      await app.waitFor(`!document.querySelector('[data-testid=ui-reorder-line]')`, 'Esc to end the drag')
+      await app.drag(dropAt, dropAt, 1, { press: false })
+      expect(order() === 'move-key,jump-key,sprint-key', `Esc did not leave the order as it was (${order()}).`)
+      // The real drag, with a picture while it goes on.
+      await app.drag(jumpAt, dropAt, 14, { release: false })
+      await app.waitFor(`document.querySelector('[data-testid=ui-reorder-line]') && document.querySelector('[data-testid=ui-reorder-ghost]')`, 'the line and the dragged key')
+      await app.shot('reorder-in-progress')
+      await app.drag(dropAt, dropAt, 1, { press: false })
+      for (let i = 0; i < 40 && order() !== 'jump-key,move-key,sprint-key'; i++) await app.eval('new Promise((r) => setTimeout(r, 50))')
+      expect(order() === 'jump-key,move-key,sprint-key', `The jump key did not go first (${order()}).`)
+      expect(read().hand?.['jump-key']?.includes('parent'), 'The new order is not marked as set by hand.')
+      await app.waitForGame(`${gameOrder} === 'jump-key,move-key,sprint-key'`, 'the paused game to show the new order')
+      await app.waitFor(`document.querySelector('[data-testid=pause-saved]')?.textContent.includes('here now')`, 'the Saved note for the new order')
+      // One undo step takes it back.
+      await app.key('z', ['control'])
+      await app.waitForGame(`${gameOrder} === 'move-key,jump-key,sprint-key'`, 'undo to put the keys back in their order')
+      await app.key('y', ['control'])
+      await app.waitForGame(`${gameOrder} === 'jump-key,move-key,sprint-key'`, 'redo of the new order')
       await app.click({ text: 'Stop', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
       await app.click({ text: 'Play', selector: play })

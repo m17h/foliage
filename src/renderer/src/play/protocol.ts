@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { BehaviorInfoSchema, type BehaviorInfo } from '@shared/behavior'
 import { TRACE_BATCH } from '@shared/event-trace'
 import {
+  BACKDROP_WHY,
   EDIT_POSES_MAX,
   GAME_CHANNEL,
   PICK_MAX,
@@ -104,6 +105,7 @@ const PickHitSchema = z.object({
   pose: PoseSchema,
   madeBy: SpawnOriginSchema.optional(),
   backdrop: z.boolean().optional(),
+  backdropWhy: z.enum(BACKDROP_WHY).optional().catch(undefined),
 })
 
 const UiRefSchema = z.object({
@@ -218,14 +220,16 @@ const MessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('edit-hovered'),
     at: PointSchema.nullable(),
-    hit: z.object({ id: capped(MAX_ID), name: capped(200), kind: capped(40), inScene: z.boolean(), backdrop: z.boolean().optional() }).nullable(),
+    hit: z.object({ id: capped(MAX_ID), name: capped(200), kind: capped(40), inScene: z.boolean(), backdrop: z.boolean().optional(), backdropWhy: z.enum(BACKDROP_WHY).optional().catch(undefined) }).nullable(),
     ui: UiHitSchema.nullable(),
   }),
   z.object({ type: z.literal('edit-view'), camera: EditCameraSchema, size: z.object({ width: finite.min(0).max(100_000), height: finite.min(0).max(100_000) }), flat: z.boolean(), free: z.boolean() }),
   z.object({ type: z.literal('poses'), requestId: z.number().int().nonnegative().nullable(), poses: z.array(z.object({ id: capped(MAX_ID), pose: PoseSchema.nullable() })).max(EDIT_POSES_MAX) }),
   z.object({ type: z.literal('game-paused'), paused: z.boolean() }),
   z.object({ type: z.literal('edit-applied'), entityId: capped(MAX_ID), later: z.array(capped(40)).max(64) }),
+  z.object({ type: z.literal('snapped-back'), entityId: capped(MAX_ID), entityName: capped(200), behavior: capped(200), source: capped(400).optional(), restarted: z.boolean() }),
   z.object({ type: z.literal('edit-ui-rect'), ui: UiRefSchema, rect: UiRectSchema.nullable() }),
+  z.object({ type: z.literal('ui-boxes'), requestId: z.number().int().nonnegative(), boxes: z.array(z.object({ node: capped(MAX_ID), rect: UiRectSchema.nullable() })).max(UI_BOXES_MAX) }),
   // The Tuning panel: game code moved a slider; something keeps changing what a slider sets.
   z.object({ type: z.literal('slider-set'), id: capped(40), value: z.union([z.number(), z.boolean(), capped(60)]) }),
   z.object({ type: z.literal('slider-fought'), id: capped(40), target: capped(800), note: capped(MAX_TEXT) }),

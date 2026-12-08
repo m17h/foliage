@@ -5,7 +5,7 @@
  * read where it is, keeps its state; one that cannot start again is reported for the next play.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { PerspectiveCamera, Vector3 } from 'three'
+import { Euler, PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import type { GameMessage, HostMessage } from '@shared/play'
 import { validateScene, type SceneDoc } from '@shared/scene'
 import Collectible from '../../demos/ring-runner/behaviors/Collectible'
@@ -108,6 +108,62 @@ const Runner = defineBehavior({
   },
 })
 
+/** Takes its start lazily, in its first update (not while starting): nothing tells the engine it keeps it. */
+const Lazy = defineBehavior({
+  name: 'Lazy',
+  setup({ entity, game }) {
+    counts.setups++
+    let home: Vector3 | null = null
+    return {
+      update() {
+        home ??= entity.position.clone()
+        entity.position.x = home.x + Math.sin(game.time.elapsed * 2) * 0.1
+        entity.position.y = home.y
+      },
+    }
+  },
+})
+
+/** Reads its start through object3D in setup (not noted), then slides back to it (a lerp home). */
+const Homing = defineBehavior({
+  name: 'Homing',
+  setup({ entity }) {
+    counts.setups++
+    const home = entity.object3D.position.clone()
+    return {
+      update(dt) {
+        entity.object3D.position.lerp(home, 1 - Math.exp(-12 * dt))
+      },
+    }
+  },
+})
+
+/** Walks right forever from wherever it is (ordinary motion, keeps no start). */
+const Strider = defineBehavior({
+  name: 'Strider',
+  setup({ entity }) {
+    counts.setups++
+    return {
+      update(dt) {
+        entity.object3D.position.x += 3 * dt
+      },
+    }
+  },
+})
+
+/** Turns all the time (a spinning pickup): a hand turn is never taken for a snap back. */
+const Spinner = defineBehavior({
+  name: 'Spinner',
+  setup({ entity }) {
+    counts.setups++
+    return {
+      update(dt) {
+        entity.object3D.rotation.y += 4 * dt
+      },
+    }
+  },
+})
+
 const MODULES = [
   { path: 'behaviors/Collectible.ts', exports: { default: Collectible } },
   { path: 'behaviors/Wisp.ts', exports: { default: Wisp } },
@@ -117,6 +173,10 @@ const MODULES = [
   { path: 'behaviors/Hover.ts', exports: { default: Hover } },
   { path: 'behaviors/Listener.ts', exports: { default: Listener } },
   { path: 'behaviors/Counter.ts', exports: { default: Counter } },
+  { path: 'behaviors/Lazy.ts', exports: { default: Lazy } },
+  { path: 'behaviors/Homing.ts', exports: { default: Homing } },
+  { path: 'behaviors/Strider.ts', exports: { default: Strider } },
+  { path: 'behaviors/Spinner.ts', exports: { default: Spinner } },
 ]
 
 async function rig(entities: unknown[]) {
@@ -295,5 +355,87 @@ describe("the demos' moving things follow a hand move", () => {
       expect(Math.abs(gem.y - 3)).toBeLessThanOrEqual(0.12 + 1e-9)
       expect(Math.abs(wisp.x - 8.625)).toBeLessThanOrEqual(1.5 + 1e-9)
     }
+  })
+})
+
+describe('behaviors that ignore a hand move are caught after Continue', () => {
+  const snaps = (posted: GameMessage[]) => posted.filter((m) => m.type === 'snapped-back')
+
+  it('a behavior that takes its start lazily in update is restarted where it was put, once, and reported', async () => {
+    const { t, send, posted } = await rig([{ id: 'lamp', name: 'Lamp', transform: { position: [0, 1, 0] }, components: { behaviors: { Lazy: {} } } }])
+    t.step(10)
+    const lamp = t.world.getEntity('lamp')!
+    // It read nothing while starting: the hand move alone does not restart it.
+    await send({ type: 'set-transform', entityId: 'lamp', position: [4, 3, 0], final: true })
+    expect(counts.setups).toBe(1)
+    // Continue: its first update takes it back, and it stays there; the watch puts it where it was put
+    // and starts it there (within a fifth of a second).
+    t.step(1)
+    expect(lamp.position.y).toBeCloseTo(1, 6)
+    t.step(14)
+    expect(counts.setups).toBe(2)
+    expect(lamp.position.y).toBeCloseTo(3, 6)
+    expect(snaps(posted)).toEqual([{ type: 'snapped-back', entityId: 'lamp', entityName: 'Lamp', behavior: 'Lazy', source: 'behaviors/Lazy.ts', restarted: true }])
+    t.step(60)
+    expect(lamp.position.y).toBeCloseTo(3, 6)
+    expect(Math.abs(lamp.position.x - 4)).toBeLessThanOrEqual(0.1 + 1e-9)
+    expect(counts.setups).toBe(2)
+    expect(snaps(posted)).toHaveLength(1)
+  })
+
+  it('a behavior that slides back to a start read through object3D is caught too', async () => {
+    const { t, send, posted } = await rig([{ id: 'drone', name: 'Drone', transform: { position: [0, 2, 0] }, components: { behaviors: { Homing: {} } } }])
+    t.step(5)
+    await send({ type: 'set-transform', entityId: 'drone', position: [0, 2, 6], final: true })
+    t.step(30)
+    expect(snaps(posted)).toHaveLength(1)
+    expect(counts.setups).toBe(2)
+    const drone = t.world.getEntity('drone')!
+    t.step(60)
+    expect(drone.position.z).toBeCloseTo(6, 3)
+  })
+
+  it('leaves ordinary motion, physics, spinning and moves that are undone alone', async () => {
+    const { t, send, posted } = await rig([
+      { id: 'ground', transform: { position: [0, -0.5, 0], scale: [40, 1, 40] }, components: { mesh: { shape: 'box' }, collider: {} } },
+      // Walks right: moved left by hand, it walks right again (toward where it was), but by its own speed.
+      { id: 'walker', transform: { position: [0, 1, 5] }, components: { behaviors: { Strider: {} } } },
+      // A crate lifted by hand falls back toward where it was: physics, not a behavior.
+      { id: 'crate', transform: { position: [3, 0.5, 0] }, components: { mesh: { shape: 'box' }, body: { kind: 'dynamic' }, collider: {}, behaviors: { Counter: {} } } },
+      // Turned by hand while it spins.
+      { id: 'coin', transform: { position: [-3, 1, 0] }, components: { behaviors: { Spinner: {} } } },
+      // Moved, then undone (moved back) before Continue.
+      { id: 'lamp', transform: { position: [0, 1, -5] }, components: { behaviors: { Lazy: {} } } },
+    ])
+    t.step(30)
+    const walker = t.world.getEntity('walker')!
+    await send({ type: 'set-transform', entityId: 'walker', position: [walker.position.x - 0.5, 1, 5], final: true })
+    await send({ type: 'set-transform', entityId: 'crate', position: [3, 2.5, 0], final: true })
+    const coin = t.world.getEntity('coin')!
+    const turned = coin.object3D.quaternion.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -0.4))
+    await send({ type: 'set-transform', entityId: 'coin', rotation: [0, (new Euler().setFromQuaternion(turned).y * 180) / Math.PI, 0], final: true })
+    const lamp = t.world.getEntity('lamp')!
+    const was = lamp.position.toArray()
+    await send({ type: 'set-transform', entityId: 'lamp', position: [6, 1, -5], final: true })
+    await send({ type: 'set-transform', entityId: 'lamp', position: was, final: true })
+    const setups = counts.setups
+    t.step(60)
+    expect(snaps(posted)).toEqual([])
+    expect(counts.setups).toBe(setups)
+    expect(t.world.getEntity('crate')!.position.y).toBeLessThan(1)
+  })
+
+  it('a hand move while the game plays is watched as well; a behavior with edited keeps its own way', async () => {
+    const { t, send, posted } = await rig([
+      { id: 'lamp', transform: { position: [0, 1, 0] }, components: { behaviors: { Lazy: {} } } },
+      { id: 'light', transform: { position: [0, 1, 3] }, components: { behaviors: { Listener: {} } } },
+    ])
+    t.step(3)
+    await send({ type: 'set-transform', entityId: 'light', position: [2, 4, 3], final: true })
+    t.step(2)
+    await send({ type: 'set-transform', entityId: 'lamp', position: [-2, 1, 0], final: true })
+    t.step(20)
+    expect(snaps(posted).map((m) => (m as { entityId: string }).entityId)).toEqual(['lamp'])
+    expect(t.world.getEntity('light')!.position.y).toBe(5)
   })
 })

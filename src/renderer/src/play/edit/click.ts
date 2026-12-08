@@ -11,7 +11,7 @@
  * through, so a stray click never picks up the whole floor; Alt+click picks
  * them, and one already selected stays pickable (a 2D drag moves it).
  */
-import type { PickHit, UiHit } from '@shared/play'
+import type { BackdropWhy, PickHit, UiHit } from '@shared/play'
 import type { SceneDoc } from '@shared/scene'
 import { findEntity } from '@shared/scene-ops'
 import { selectTargetFor } from '@/world/structure'
@@ -51,6 +51,11 @@ export function isBackdropHit(hit: PickHit, doc: SceneDoc | null): boolean {
     for (const id of hit.chain) if ((findEntity(doc, id)?.components as Record<string, unknown> | undefined)?.backdrop === true) return true
   }
   return hit.backdrop === true
+}
+
+/** Why a hit counts as a backdrop: the game's reason, or `scene` when only the scene file marks it. */
+export function backdropReason(hit: PickHit): BackdropWhy | 'scene' {
+  return hit.backdropWhy ?? (hit.backdrop ? 'cover' : 'scene')
 }
 
 export function clickTarget(answer: { ui: UiHit | null; hits: readonly PickHit[] }, ctx: ClickContext): ClickTarget {

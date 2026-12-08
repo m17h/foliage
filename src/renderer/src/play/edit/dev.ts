@@ -10,6 +10,7 @@ import { askAboutSelection, startHere } from './actions'
 import { getPauseEditHandle } from './handle'
 import * as session from './session'
 import { pauseEditStore } from './store'
+import { snapBackLines } from './snap-backs'
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
 
@@ -45,6 +46,8 @@ function fire(type: string, x: number, y: number, keys: Keys = {}): void {
 
 export const pauseEditDev = {
   store: pauseEditStore,
+  /** What Claude is told about behaviors that ignored a hand move (snap-backs.ts). */
+  snapBacks: () => snapBackLines(0),
   /** Built-in cards beside the documents "Make this screen my own" makes of them: every difference (none expected). */
   compareOwn: compareOwnScreens,
   /** Add › Screens by hand ("screen-settings", "screen-dialog", "screen-hud-panel", "screen-menu", "screen-shop"). */

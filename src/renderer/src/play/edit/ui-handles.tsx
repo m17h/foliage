@@ -25,6 +25,7 @@ import { sceneStore, useSceneStore } from '@/store/scene'
 import { applyUiDoc, loadUiDoc, useUiDocs } from '@/ui-docs/store'
 import { canSize, canWiden, editTarget, nodeLabel, sceneInputs, sizeSides, uiNodeType, type UiEditMode } from '@/ui-docs/ui-edit'
 import { handleCorner } from '@/ui-docs/box-math'
+import type { InsertLine } from '@/ui-docs/reorder'
 import { noteSaved, pauseEditStore, usePauseEdit, type UiOffer } from './store'
 import { beginPausedUiDrag } from './ui-drag'
 import { makeOwnInGame } from './own-in-game'
@@ -180,6 +181,35 @@ function Selection({ ui, rect, view, anchorRect }: { ui: UiHit; rect: UiRect; vi
   )
 }
 
+/** Where a part dragged among the others lands: a line between them, and its box following the pointer. */
+export function ReorderMarks({ line, ghost }: { line: InsertLine; ghost: UiRect }) {
+  return (
+    <>
+      <div
+        aria-hidden
+        className="pointer-events-none absolute rounded-[2px] border border-dashed border-accent bg-[color-mix(in_srgb,var(--color-accent)_12%,transparent)] opacity-80"
+        style={{ left: ghost.x, top: ghost.y, width: ghost.width, height: ghost.height }}
+        data-testid="ui-reorder-ghost"
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute rounded-full bg-accent shadow-[0_0_0_1px_rgba(0,0,0,0.35)]"
+        style={line.vertical ? { left: Math.round(line.x) - 1, top: line.y - 2, width: 2, height: line.length + 4 } : { left: line.x - 2, top: Math.round(line.y) - 1, width: line.length + 4, height: 2 }}
+        data-testid="ui-reorder-line"
+      >
+        {/* Small ends, so the line reads as "here" even when short. */}
+        <span className={cn('absolute size-1.5 rounded-full bg-accent', line.vertical ? '-top-0.5 left-1/2 -translate-x-1/2' : 'top-1/2 -left-0.5 -translate-y-1/2')} />
+        <span className={cn('absolute size-1.5 rounded-full bg-accent', line.vertical ? '-bottom-0.5 left-1/2 -translate-x-1/2' : 'top-1/2 -right-0.5 -translate-y-1/2')} />
+      </div>
+    </>
+  )
+}
+
+function Reorder() {
+  const reorder = usePauseEdit((s) => s.uiDrag?.reorder ?? null)
+  return reorder ? <ReorderMarks line={reorder.line} ghost={reorder.ghost} /> : null
+}
+
 function Guides() {
   const guides = usePauseEdit((s) => s.uiDrag?.guides ?? null)
   if (!guides?.length) return null
@@ -320,6 +350,7 @@ export function UiHandles() {
       {hoverRect && !dragging ? <HoverBox rect={hoverRect} /> : null}
       {ui && shown ? <Selection ui={ui} rect={shown} view={view} anchorRect={rect ?? shown} /> : null}
       <Guides />
+      <Reorder />
       {ui && shown && offer && !dragging ? <Offer ui={ui} rect={shown} offer={offer} view={view} /> : null}
       {ui && shown && typing ? <Retype ui={ui} rect={shown} /> : null}
     </>

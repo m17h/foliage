@@ -243,6 +243,8 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
       ok: boolean; buildId: number | null; durationMs: number; errors: BuildMessage[]; warnings: BuildMessage[]; behaviorFiles: string[]
       /** The type check against the engine's API (main/game/type-check.ts); errors do not make `ok` false. */
       types?: { checked: boolean; count: number; errors: BuildMessage[]; note?: string }
+      /** Advice on code that builds but misbehaves in the editor (a behavior that keeps its start without `edited`). */
+      notes?: string[]
     }
   }
   'game.listBehaviors': {

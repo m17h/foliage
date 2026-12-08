@@ -145,7 +145,7 @@ export const UI_FONT_FACE = 'Foliage UI font'
 
 export const UI_ROUNDINGS = ['look', 'none', 'small', 'medium', 'large', 'round'] as const
 export type UiRounding = (typeof UI_ROUNDINGS)[number]
-const RADII: Record<Exclude<UiRounding, 'look'>, string> = { none: '0', small: '0.25em', medium: '0.6em', large: '1.1em', round: '99px' }
+export const RADII: Record<Exclude<UiRounding, 'look'>, string> = { none: '0', small: '0.25em', medium: '0.6em', large: '1.1em', round: '99px' }
 export const UI_BORDERS = ['look', 'none', 'thin', 'thick'] as const
 export type UiBorder = (typeof UI_BORDERS)[number]
 export const UI_SHADOWS = ['look', 'none', 'soft', 'hard'] as const

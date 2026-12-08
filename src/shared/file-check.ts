@@ -20,6 +20,8 @@ import { MOTION_SIDECAR_SUFFIX, parseSidecar } from './motion/format'
 import { parsePixelDoc, PIXEL_FILE_SUFFIX } from './pixel/format'
 import { BAKE_FILE_SUFFIX, parseBakeRecipe } from './bake/recipe'
 import { parseSound, SOUND_FILE_SUFFIX } from './sound/format'
+import { parseUiDoc, UI_DOC_SUFFIX } from './ui-doc/format'
+import { handDropped } from './ui-doc/edit'
 
 type Result = { ok: boolean; error?: string; warnings?: string[] }
 
@@ -30,6 +32,8 @@ interface Kind {
   parse(text: string): Result
   /** Where to read about it. */
   topic?: string
+  /** Problems with a change from the file's text before (what the user set by hand that it dropped). */
+  compare?(before: string, after: string): string | null
 }
 
 const suffix = (s: string) => (path: string) => path.toLowerCase().endsWith(s)
@@ -52,7 +56,21 @@ const KINDS: Kind[] = [
   { name: 'pixel document', test: suffix(PIXEL_FILE_SUFFIX), parse: (text) => parsePixelDoc(text), topic: 'pixel-art' },
   { name: 'bake recipe', test: suffix(BAKE_FILE_SUFFIX), parse: parseBakeRecipe, topic: 'pixel-art-from-3d' },
   { name: 'sound', test: suffix(SOUND_FILE_SUFFIX), parse: parseSound },
+  { name: 'UI document (screen)', test: suffix(UI_DOC_SUFFIX), parse: parseUiDoc, topic: 'ui', compare: uiHandKept },
 ]
+
+/**
+ * A UI document's fields the user set by hand (`hand`) that a write changed or dropped: the user's
+ * work is lost unless they are put back. Null when everything set by hand is as it was.
+ */
+export function uiHandKept(before: string, after: string): string | null {
+  const a = parseUiDoc(before)
+  const b = parseUiDoc(after)
+  if (!a.ok || !b.ok || !a.doc.hand || !Object.keys(a.doc.hand).length) return null
+  const dropped = handDropped(a.doc, b.doc)
+  if (!dropped.length) return null
+  return `The user set these by hand and this write changed or dropped them: ${dropped.slice(0, 12).join(', ')}. Put them back as they were (and keep their "hand" entries), unless the user asked to change exactly these; ui_screen keeps them for you (force: true only when asked).`
+}
 
 /** Paths of object fields in `raw` that are gone from what it was read as (at most 8). */
 export function droppedFields(raw: unknown, parsed: unknown, path = '', out: string[] = []): string[] {
@@ -80,10 +98,17 @@ export function projectFileKind(path: string): string | null {
  * kind the editor reads; otherwise a message for the agent: which file, what
  * is wrong, that the editor keeps the last good version, and where to read more.
  */
-export function checkProjectFile(path: string, text: string): string | null {
+export function checkProjectFile(path: string, text: string, before?: string | null): string | null {
   const p = path.replaceAll('\\', '/').replace(/^\.\//, '')
   const kind = KINDS.find((k) => k.test(p))
   if (!kind) return null
+  // What the user set by hand that the write lost comes first: it is their work.
+  const lost = before && kind.compare ? kind.compare(before, text) : null
+  const checked = checkKind(kind, p, text)
+  return lost ? `${p}: ${lost}${checked ? `\n${checked}` : ''}` : checked
+}
+
+function checkKind(kind: Kind, p: string, text: string): string | null {
   let result: Result
   try {
     result = kind.parse(text)

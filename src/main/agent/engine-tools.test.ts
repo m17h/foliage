@@ -176,4 +176,20 @@ describe('engine MCP tools', () => {
     expect(calls).toEqual([['scene.describe', {}], ['scene.getEntities', { ids: ['tree'] }], ['game.check', {}], ['game.listBehaviors', {}]])
     expect(checked.content).toHaveLength(2)
   })
+
+  it('ui_screen: makes and changes UI documents through ui.screen, with the picture as an image; mistakes in set are answered without a call', async () => {
+    const calls: unknown[] = []
+    const invoke = vi.fn(async (method: string, params: unknown) => {
+      calls.push([method, params])
+      return { summary: 'ui/shop.ui.json "Shop" (screen)', image: { base64: 'png', mimeType: 'image/png' } }
+    }) as unknown as EngineInvoker
+    const server = createEngineServer(invoke) as unknown as { instance: { server: { _requestHandlers: Map<string, (r: unknown, e: unknown) => Promise<{ isError?: boolean; content: { type: string; text?: string; data?: string }[] }>> } } }
+    const call = (args: unknown) => server.instance.server._requestHandlers.get('tools/call')!({ method: 'tools/call', params: { name: 'ui_screen', arguments: args } }, {})
+    const made = await call({ file: 'ui/shop.ui.json', from: 'shop', set: [{ node: 'title', text: 'Market' }], view: true })
+    expect(calls).toEqual([['ui.screen', { file: 'ui/shop.ui.json', from: 'shop', set: [{ node: 'title', text: 'Market' }], view: true }]])
+    expect(made.content.map((c) => c.type)).toEqual(['text', 'image'])
+    const wrong = await call({ file: 'ui/shop.ui.json', from: 'castle' })
+    expect(wrong.isError).toBe(true)
+    expect(calls).toHaveLength(1)
+  })
 })

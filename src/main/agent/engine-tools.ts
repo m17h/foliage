@@ -25,6 +25,7 @@ import { surfaceTools } from './surface-tools'
 import { sliderTools } from './slider-tools'
 import { exportTools } from './export-tools'
 import { editorTools } from './editor-tools'
+import { uiTools } from './ui-tools'
 import { playTypeNote } from '../game/type-report'
 
 const id = z.string().min(1).describe('Stable entity id, not its display name')
@@ -239,6 +240,7 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
     ...worldTools(invoke),
     ...surfaceTools(invoke),
     ...sliderTools(invoke),
+    ...uiTools(invoke),
     ...exportTools(invoke),
     ...editorTools(invoke),
     ...extra,

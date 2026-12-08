@@ -18,8 +18,28 @@ const WRITERS = new Set(['Write', 'Edit', 'MultiEdit'])
 /** Type errors after code files changed (game/type-report.ts `typeReportAfterChange`), or null. */
 export type TypeReport = (root: string, files: readonly string[]) => Promise<string | null>
 
-/** `typeReport`: a written game code file is type-checked too (errors in it listed first). */
-export async function checkWrittenFile(toolName: string, toolInput: unknown, cwd: string, typeReport?: TypeReport): Promise<string | null> {
+/**
+ * Files whose text before a write matters to the check (UI documents: what the user set by hand
+ * must survive Claude's rewrite): read before the tool runs, by its call id.
+ */
+export class WriteBefore {
+  private readonly texts = new Map<string, string | null>()
+  async before(toolUseId: string, toolName: string, toolInput: unknown, cwd: string): Promise<void> {
+    if (!WRITERS.has(toolName)) return
+    const file = object(toolInput).file_path
+    if (typeof file !== 'string' || !file || !insideProject(file, cwd) || !file.toLowerCase().endsWith('.ui.json')) return
+    if (this.texts.size > 64) this.texts.clear()
+    this.texts.set(toolUseId, await readFile(resolve(cwd, file), 'utf8').catch(() => null))
+  }
+  take(toolUseId: string): string | null {
+    const text = this.texts.get(toolUseId) ?? null
+    this.texts.delete(toolUseId)
+    return text
+  }
+}
+
+/** `typeReport`: a written game code file is type-checked too (errors in it listed first); `before`: the file's text before the write. */
+export async function checkWrittenFile(toolName: string, toolInput: unknown, cwd: string, typeReport?: TypeReport, before?: string | null): Promise<string | null> {
   if (!WRITERS.has(toolName)) return null
   const file = object(toolInput).file_path
   if (typeof file !== 'string' || !file || !insideProject(file, cwd)) return null
@@ -31,5 +51,5 @@ export async function checkWrittenFile(toolName: string, toolInput: unknown, cwd
   } catch {
     return null
   }
-  return checkProjectFile(path, text)
+  return checkProjectFile(path, text, before)
 }

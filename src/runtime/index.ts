@@ -84,3 +84,10 @@ export type { Sliders, SliderInfo, SliderValue } from './sliders'
 export type { Ease, EaseFunction, EaseName, Tween, TweenGroupOptions, TweenNumber, TweenOptions, TweenProps, TweenStep, TweenStopAt, TweenTo } from './tween-api'
 export type { SequencePlayer, SequencePlayOptions, SequenceStopAt } from './sequence-api'
 export { ease, EASE_NAMES } from '@shared/tween/ease'
+
+// --- UI documents (game.screens; ui/<name>.ui.json) -------------------------------------------------
+export type { ScreenEvent, ScreenNode, ScreenOpenOptions, Screens, ScreenStyleFields, ScreenWidgetContext, ScreenWidgetNode, ScreenWidgetRender } from './ui-doc/api'
+export type { UiAction, UiDoc, UiNode, UiNodeType, UiPlace } from '@shared/ui-doc/format'
+// GameRules' cards as documents (builtin/GameRules.ts).
+export { openRulesScreen, setScreenRules } from './ui-doc/screens'
+export type { ScreenRules } from './ui-doc/read'

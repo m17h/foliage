@@ -40,6 +40,7 @@ import DayNightClock from './DayNightClock'
 import Hud from './Hud'
 import GameRules from './GameRules'
 import ScreenStyle from './ScreenStyle'
+import UiScreen from './UiScreen'
 
 /** Module path prefix of engine behaviors in the registry (`engine:ThirdPersonCharacter.ts`). */
 export const BUILTIN_PREFIX = 'engine:'
@@ -80,6 +81,7 @@ export const BUILTIN_FILES: Readonly<Record<string, string>> = {
   Hud: 'builtin/Hud.ts',
   GameRules: 'builtin/GameRules.ts',
   ScreenStyle: 'builtin/ScreenStyle.ts',
+  UiScreen: 'builtin/UiScreen.ts',
 }
 
 /** The engine behaviors as registry modules, after the project's (project names win). */
@@ -118,4 +120,5 @@ export const BUILTIN_MODULES: readonly { path: string; exports: Record<string, u
   { path: `${BUILTIN_PREFIX}Hud.ts`, exports: { default: Hud } },
   { path: `${BUILTIN_PREFIX}GameRules.ts`, exports: { default: GameRules } },
   { path: `${BUILTIN_PREFIX}ScreenStyle.ts`, exports: { default: ScreenStyle } },
+  { path: `${BUILTIN_PREFIX}UiScreen.ts`, exports: { default: UiScreen } },
 ]

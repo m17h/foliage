@@ -22,11 +22,14 @@ export type SceneKind = '2d' | '3d'
 export const ONLY_3D: readonly string[] = ['decal']
 
 /** Something that is not a preset: it opens a dialog or a picker, or makes several objects. */
-export type AddAction = 'playable-character' | 'terrain' | 'tilemap' | 'pixel-art' | 'layered-character' | 'import' | 'effect' | 'decal' | 'sound' | 'pixel-from-3d' | 'path' | 'chain' | 'rope-bridge' | 'sequence' | GameplayAddAction
+export type AddAction = 'playable-character' | 'terrain' | 'tilemap' | 'pixel-art' | 'layered-character' | 'import' | 'effect' | 'decal' | 'sound' | 'pixel-from-3d' | 'path' | 'chain' | 'rope-bridge' | 'sequence' | GameplayAddAction | ScreenAddAction
 
 /** The gameplay kit's things that need no art (gameplay/add.ts). */
 export type GameplayAddAction = 'enemy' | 'hud' | 'game-rules' | 'trigger-area' | 'checkpoint' | 'hazard-area' | 'camera-zone' | 'timer' | 'day-night'
 export const GAMEPLAY_ITEMS: readonly GameplayAddAction[] = ['enemy', 'hud', 'game-rules', 'trigger-area', 'checkpoint', 'hazard-area', 'camera-zone', 'timer', 'day-night']
+/** Screens made as UI documents from a template, with an object that shows them (ui-docs/add.ts). */
+export type ScreenAddAction = 'screen-menu' | 'screen-shop' | 'screen-hud-panel' | 'screen-settings' | 'screen-dialog'
+export const SCREEN_ITEMS: readonly ScreenAddAction[] = ['screen-menu', 'screen-shop', 'screen-hud-panel', 'screen-settings', 'screen-dialog']
 
 export type AddItemId = EntityPreset | AddAction
 
@@ -61,7 +64,7 @@ export interface AddMenuLayout {
   searchOnly: AddItem[]
 }
 
-const ACTIONS: readonly string[] = ['playable-character', 'terrain', 'tilemap', 'pixel-art', 'layered-character', 'import', 'effect', 'decal', 'sound', 'pixel-from-3d', 'path', 'chain', 'rope-bridge', 'sequence', ...GAMEPLAY_ITEMS]
+const ACTIONS: readonly string[] = ['playable-character', 'terrain', 'tilemap', 'pixel-art', 'layered-character', 'import', 'effect', 'decal', 'sound', 'pixel-from-3d', 'path', 'chain', 'rope-bridge', 'sequence', ...GAMEPLAY_ITEMS, ...SCREEN_ITEMS]
 
 const item = (id: AddItemId, label: string, keywords = ''): AddItem => ({
   id,
@@ -114,6 +117,12 @@ export const ADD_ITEMS: Record<AddItemId, AddItem> = {
   'camera-zone': item('camera-zone', 'Camera zone', 'room bounds view area camera limits'),
   timer: item('timer', 'Timer', 'countdown clock stopwatch time limit race'),
   'day-night': item('day-night', 'Day and night', 'time of day clock night cycle sun dusk'),
+  // Screens as UI documents (ui-docs/add.ts).
+  'screen-menu': item('screen-menu', 'Menu screen', 'menu ui screen buttons start main title pause interface'),
+  'screen-shop': item('screen-shop', 'Shop screen', 'shop store buy sell merchant trade ui screen menu'),
+  'screen-hud-panel': item('screen-hud-panel', 'HUD panel', 'hud panel overlay score health bar counter ui corner'),
+  'screen-settings': item('screen-settings', 'Settings screen', 'settings options volume sound full screen ui menu'),
+  'screen-dialog': item('screen-dialog', 'Dialog screen', 'dialog dialogue talk conversation speech box choices ui'),
 }
 
 const pick = (...ids: AddItemId[]) => ids.map((id) => ADD_ITEMS[id])
@@ -127,7 +136,7 @@ const row = (entry: AddItem): AddEntry => ({ kind: 'item', item: entry })
 /** Ids placed by the layouts below; anything else registered in ADD_ITEMS lands in More, so a new item is never lost. */
 const PLACED = new Set<string>([
   'playable-character', 'layered-character', 'pixel-from-3d', 'empty', ...SHAPE_IDS, 'model', 'terrain', 'tilemap', 'decal', 'effect', 'sprite', 'pixel-art',
-  'directional-light', 'point-light', 'spot-light', 'camera', 'import', ...GAMEPLAY_ITEMS,
+  'directional-light', 'point-light', 'spot-light', 'camera', 'import', ...GAMEPLAY_ITEMS, ...SCREEN_ITEMS,
 ])
 
 function unplaced(kind: SceneKind): AddItem[] {
@@ -149,7 +158,7 @@ export function addMenuLayout(kind: SceneKind): AddMenuLayout {
         sub(
           'more',
           'More',
-          [{ label: null, items: [...pick('pixel-from-3d', 'layered-character', 'camera', 'empty'), ...extra] }, { label: 'Gameplay', items: pick(...GAMEPLAY_ITEMS) }],
+          [{ label: null, items: [...pick('pixel-from-3d', 'layered-character', 'camera', 'empty'), ...extra] }, { label: 'Gameplay', items: pick(...GAMEPLAY_ITEMS) }, { label: 'Screens', items: pick(...SCREEN_ITEMS) }],
           // The other kind of scene, one more step away: rarely what a 2D scene is made of.
           { label: '3D', groups: [{ label: null, items: pick('playable-character') }, { label: 'Shapes', items: pick(...SHAPE_IDS) }, { label: null, items: pick('model', 'terrain') }] },
         ),
@@ -168,6 +177,7 @@ export function addMenuLayout(kind: SceneKind): AddMenuLayout {
       sub('more', 'More', [
         { label: null, items: [...pick('decal', 'model', 'camera', 'empty'), ...extra] },
         { label: 'Gameplay', items: pick(...GAMEPLAY_ITEMS) },
+        { label: 'Screens', items: pick(...SCREEN_ITEMS) },
         { label: '2D', items: pick('tilemap', 'sprite', 'pixel-art', 'layered-character', 'pixel-from-3d') },
       ]),
     ],

@@ -17,6 +17,8 @@ import type { EffectPlayer, Effects } from './effects/api'
 import type { Music, SoundPlayer, Sounds } from './sound/api'
 import type { Tween, TweenGroupOptions, TweenOptions, TweenStep, TweenTo } from './tween-api'
 import type { SequencePlayer } from './sequence-api'
+// UI documents (game.screens): menus, HUD panels and screens as data.
+import type { Screens } from './ui-doc/api'
 import type {
   BufferGeometry,
   Euler,
@@ -1203,6 +1205,13 @@ export interface Game {
   readonly ui: HTMLElement
   /** Adds HTML (a string or an element) to `ui`; it is removed when the calling behavior's entity is destroyed. */
   addUI(content: string | HTMLElement): HTMLElement
+  /**
+   * Menus, HUD panels and screens written as UI documents (`ui/<name>.ui.json`, drawn in the look of the
+   * built-in screens; the user moves, sizes and restyles them by hand): `open('ui/shop.ui.json')`, `close()`,
+   * `toggle`, `isOpen`, `node(file, id)` (read or change what a node shows), `data.set(key, value)` (what
+   * `data.<key>` paths read), `on(event, fn)` (a button's event), `widget(name, render)`. See engine_reference "ui".
+   */
+  readonly screens: Screens
   /**
    * Switches to another scene (project-relative path). The current scene is destroyed first.
    * `{ fade: true }` fades out and in (seconds, or `{ seconds, color }`); the new scene shows only when it is built.

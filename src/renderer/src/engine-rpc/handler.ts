@@ -49,6 +49,7 @@ import { effectHandlers, effectSchemas } from '@/effects/effect-handlers'
 import { soundHandlers, soundSchemas } from '@/sound/sound-handlers'
 import { characterHandlers, characterSchemas } from './character-handlers'
 import { slidersHandlers, slidersSchemas } from '@/sliders/handlers'
+import { uiHandlers, uiSchemas } from '@/ui-docs/handlers'
 import { worldHandlers, worldSchemas } from '@/world/rpc-handlers'
 import { surfaceHandlers, surfaceSchemas } from './surface-handlers'
 import { editorHandlers, editorSchemas } from './editor-handlers'
@@ -330,6 +331,7 @@ const handlers: Handlers = {
   ...soundHandlers,
   ...characterHandlers,
   ...slidersHandlers,
+  ...uiHandlers,
   ...worldHandlers,
   ...surfaceHandlers,
   ...editorHandlers,
@@ -466,6 +468,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       ...soundSchemas,
       ...characterSchemas,
       ...slidersSchemas,
+      ...uiSchemas,
       ...worldSchemas,
       ...surfaceSchemas,
       ...editorSchemas,

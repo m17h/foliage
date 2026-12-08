@@ -220,6 +220,15 @@ set those rather than writing pause, settings, save or fade code
 (\`game.pause()\`, \`game.settings\`, \`game.save\` exist for custom ones).
 To restyle or move these screens and the HUD, set \`ScreenStyle\` (font, colors, each part's place and size; the user drags the same settings).
 
+**Menus, HUD panels and screens** (shop, inventory, quest log, custom title or pause
+menu): write \`ui/<name>.ui.json\` and show it with the Screen behavior or
+\`game.screens.open\` (\`ui_screen\` starts one from a template; \`view\` shows it).
+Buttons do actions; texts and bars bind to game state. The user moves, sizes and
+restyles these by hand, also in the paused game: keep what they set by hand
+(\`hand\`). Use \`game.addUI\` only for what the format can't show, and then prefer a
+\`widget\` inside a UI file. Built-in GameRules and Hud screens are quickest; to
+change them beyond ScreenStyle, \`ui_screen\` \`from: "title"\` (topic \`ui\`).
+
 **A map.** A world or dungeon map is a tilemap (rooms and roads:
 \`tilemap_edit\`); a 3D map is a terrain (\`terrain_view\`). Plans and quests
 on a board (\`create_board\`).
@@ -252,7 +261,7 @@ for the sections that answer it. Topics:
 - \`look\` (3D moods, sky, fog, grade), \`materials\` (layered surfaces,
   decals), \`effects\` (particles, weather), \`layers\` (2D layers, light,
   moods), \`terrain\`, \`objects\` (reusable objects, place_objects), \`sound\`,
-  \`sliders\`, \`boards\` (plans), \`examples\`.
+  \`sliders\`, \`boards\` (plans), \`ui\` (menus, HUD panels, screens), \`examples\`.
 - 2D worlds: \`tilemaps\` (tile maps, marked places), \`kit2d\` (the ready-made
   2D kit: every item and set, a contact sheet picture of it).
 - Art: \`pixel-art\`, \`layered-characters\`, \`pixel-art-from-3d\`; exact tool
@@ -265,7 +274,7 @@ export const LAYOUT_CORE = `## Project layout
 (input actions), \`behaviors/<Name>.ts\` (one behavior each), \`game.ts\`
 (optional, game-wide), \`assets/\` (models, images, \`*.material.json\`,
 \`*.effect.json\`, \`*.sound.json\`, reusable objects in \`assets/objects/\`),
-\`terrains/\`, \`sliders.json\`, \`boards/\`. A new project holds a camera
+\`terrains/\`, \`sliders.json\`, \`boards/\`, \`ui/\` (menus and screens). A new project holds a camera
 (\`main-camera\`) and a light, nothing else.`
 
 export const SCENE_CORE = `## Scene files

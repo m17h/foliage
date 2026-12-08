@@ -31,6 +31,8 @@ export interface FrameParts {
   tweens?: Tweens
   /** Sequences playing (`game.sequence`): bodies in the physics steps, the rest after lateUpdate. */
   sequences?: Sequences
+  /** UI documents showing (`game.screens`): their values and the menus' keys, once a frame (paused too). */
+  screens?: { frame(realDelta: number): void }
 }
 
 /** Runs a planned frame. Returns false when `stop()` became true midway (a scene change began). */
@@ -79,6 +81,7 @@ export function runFrame(parts: FrameParts, plan: FramePlan, stop: () => boolean
   world.lateUpdate(plan.delta)
   // Sequences last: a camera they drive wins over follow cameras; their cues run once a frame.
   sequences?.frame(plan.delta)
+  parts.screens?.frame(clock.unscaledDelta)
   profile.add(STAGE.scripts, performance.now() - u)
   input.endFrame()
   return !stop()
@@ -97,6 +100,7 @@ export function runPausedFrame(parts: FrameParts, stop: () => boolean = () => fa
   // Real-time tweens (`unscaled`: menus) go on.
   tweens?.pausedFrame(clock.unscaledDelta)
   world.pausedUpdate(clock.unscaledDelta)
+  parts.screens?.frame(clock.unscaledDelta)
   frameProfile.add(STAGE.scripts, performance.now() - t)
   input.endFrame()
   input.forgetEdges()

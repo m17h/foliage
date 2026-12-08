@@ -34,8 +34,12 @@ function words(key: string): string[] {
 
 const isAcronym = (word: string) => word.length > 1 && word === word.toUpperCase() && /[A-Z]/.test(word)
 
+/** Engine behaviors whose card says something other than their name. */
+const BEHAVIOR_TITLES: Readonly<Record<string, string>> = { UiScreen: 'Screen' }
+
 /** `PlayerController` → "Player Controller", `HUDManager` → "HUD Manager". */
 export function humanizeBehaviorName(name: string): string {
+  if (Object.hasOwn(BEHAVIOR_TITLES, name)) return BEHAVIOR_TITLES[name]!
   const parts = words(name)
   if (!parts.length) return name
   return parts.map((w) => (isAcronym(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ')

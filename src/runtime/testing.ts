@@ -29,6 +29,7 @@ import { sceneEntered } from './gameplay/kit'
 import { navigationApi } from './nav'
 import { setNavBakeBudget } from './nav/navmesh'
 import { loadRecast } from './nav/recast'
+import { attachScreens } from './ui-doc/screens'
 
 export interface TestGame {
   world: SceneWorld
@@ -224,6 +225,9 @@ export async function createTestGame(
   attachSaves(game, new SaveStore(saved, (message) => warnings.push(message)), { editor: options.editor === true, mainScene: 'scenes/main.scene.json' })
   const saveApi = createSaveApi(game)
   attachSettings(game, new SettingsStore(settingsSaved, (message) => warnings.push(message)), { fullscreen: options.fullscreen })
+  // UI documents from options.files (no page: what shows is kept, not drawn).
+  const screens = attachScreens(game, { dom: false, warn: (message) => warnings.push(message), read: async (path) => { const bytes = options.files?.get(path); return bytes ? new TextDecoder().decode(bytes) : null } })
+  Object.defineProperty(game, 'screens', { value: screens })
   const world: SceneWorld = new SceneWorld({
     physics,
     registry,
@@ -238,7 +242,7 @@ export async function createTestGame(
   })
   await world.preload(doc)
   build(doc)
-  const parts = { clock, input, world, physics, timers, tweens, sequences }
+  const parts = { clock, input, world, physics, timers, tweens, sequences, screens }
   let now: number | null = null
   return {
     world,

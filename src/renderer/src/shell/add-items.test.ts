@@ -13,7 +13,7 @@ describe('add menu layout', () => {
     const more2d = addMenuLayout('2d').entries.at(-1)!
     expect(more2d.kind === 'submenu' && more2d.nested?.label).toBe('3D')
     const more3d = addMenuLayout('3d').entries.at(-1)!
-    expect(more3d.kind === 'submenu' && more3d.groups.map((g) => g.label)).toEqual([null, 'Gameplay', '2D'])
+    expect(more3d.kind === 'submenu' && more3d.groups.map((g) => g.label)).toEqual([null, 'Gameplay', 'Screens', '2D'])
   })
 
   it('keeps every item one step away in either kind of scene, each once; Import is found by typing', () => {

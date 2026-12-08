@@ -219,6 +219,38 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   the art-free ones. The AI reads `engine_reference("gameplay")`; 2D kit
   objects get their behaviors from `src/shared/gameplay/kit-defaults.ts`.
   See `src/runtime/gameplay`, `src/shared/gameplay`, `src/runtime/render/sprites/stand-sort.ts`.
+- **Menus and screens are data (UI documents).** A shop, an inventory, a
+  quest log, a custom title or pause menu, a HUD panel or a dialog is a file
+  `ui/<name>.ui.json` (`foliage.ui`, `src/shared/ui-doc/format.ts`): nodes
+  (panel, column, row, grid, text, button, image, icon, bar, toggle, slider,
+  choice, list, keys, controls, the kit's hearts, counters, boss bar and
+  readout, and code-drawn widgets), top-level ones placed like ScreenStyle's
+  parts (an anchor, a shift in % of the view, a size), styled with
+  ScreenStyle's words. Texts, bars and "shows when" read the game through
+  read-only paths (`Coins: {inventory.coins}`, `inventory.coins >= 5`;
+  `bind.ts` parses them and never runs code); buttons do listed actions
+  (open, close, event, set, toggle, rebind, scene, and GameRules' start,
+  continue, resume, restart, next, quit). The runtime draws them with the
+  kit's own pieces (`src/runtime/ui-doc/render.ts` over
+  `gameplay/ui-widgets.ts`, which the HUD and the built-in cards use too, so
+  both look the same in every look and keep whole pixels), updates only what
+  changed each frame, and reads the menus' keys like GameRules' cards
+  (arrows, Space/Enter, Esc, a controller, the mouse). `game.screens` opens
+  and closes them, hears their events, fills `data.<key>` values and
+  overrides a node; the Screen behavior (`UiScreen`) shows one always, at
+  the start, on the pause key, by a link or on an event. GameRules'
+  `titleScreen`/`pauseScreen`/`winScreen`/`loseScreen` and Hud's `layout`
+  take a document instead of the built-in card (empty: the built-in one, so
+  old projects are unchanged); "make this screen my own"
+  (`src/shared/ui-doc/own.ts`) writes one equal to the card, whose buttons go
+  back through GameRules. Each document keeps a `hand` list of what the
+  user set by hand: Claude's `ui_screen` tool (templates, field-by-field
+  changes, a picture with sample values and lint) refuses to change those
+  unless asked, and the file check reports a direct write that dropped them.
+  Add › More › Screens makes one from a template (menu, shop, HUD panel,
+  settings, dialog); Preview screens lists them and draws them with sample
+  values. Claude is told this is the default for menus and screens (not a
+  ban: `game.addUI` stays for what the format can't show).
 - **3D walkers use a navmesh and steer as a crowd.** The first 3D walker
   (Enemy, Companion, `NavAgent`) or `game.nav` call bakes a tiled Recast
   navmesh (recast-navigation-js, MIT; its WebAssembly is loaded only then)

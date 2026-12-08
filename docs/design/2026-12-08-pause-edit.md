@@ -181,3 +181,78 @@ Screenshots: `node scripts/shot.mjs` with `--demo ring-runner` / `lantern-hollow
 3. **Editor pause-edit session + G5** (L/XL): controller bridge, undo memory, held restart, scene tracking, overlay (gizmo, camera, picks, hover, drops), PlayLayer bar, toolbar, commands/keys, F-key forwarding, inspector additions, Saved pill, hints, Learn/Find, Ask AI, agent context, `play_game pause/pick/view`, `update_entity fromGame`.
 4. **Game UI in the paused game** (L): UI handles, kit part move/resize, inline text, `PartSettings`, code-UI place/size, UI-doc store + undo registry, Screen part inspector, Preview screens lists documents, make-my-own buttons, GameRules/Hud params.
 5. **Proof and polish** (M): convert demo HUDs to UI documents, UI scenarios, screenshots, README/BUILD-PLAN, the 4g done-check.
+
+## Implementation notes (chunk 2: UI documents)
+
+Built on branch `wt/ui-docs`. Modules: `src/shared/ui-doc/` (`format.ts` schema + checks + migration hook,
+`bind.ts` paths/templates/conditions, `edit.ts` field-by-field changes and `hand`, `own.ts` "make it my
+own", `templates.ts`, `reference.ts` = `engine_reference("ui")`, `rpc.ts`), `src/runtime/ui-doc/` (`render.ts`
+`UiDocView`, `theme.ts`, `read.ts` game/sample readers and writes, `screens.ts` `game.screens`, `api.ts`
+public types), `src/runtime/gameplay/ui-widgets.ts` (kit drawing shared by the built-in HUD/cards and
+documents; the built-in golden snapshot is unchanged), `src/runtime/builtin/UiScreen.ts` (card "Screen"),
+`src/main/agent/ui-tools.ts` (`ui_screen`), `src/renderer/src/ui-docs/` (`handlers.ts` for `ui.screen`,
+`picture.ts`, `add.ts`), `src/renderer/src/screens-preview/DocPreview.tsx`.
+
+**Final API.** `game.screens`: `open(file, {pauses?, focus?, data?}) → Promise`, `close(file?)`, `toggle`,
+`isOpen`, `shown` (bottom to top), `node(file, id) → {id, element, text, visible, value, style}` (setters
+override, `null` clears), `data.get/set`, `on(event, fn)`, `widget(name, render)`. Engine side (exported from
+`engine` for GameRules): `openRulesScreen(game, file, guard, focus?)`, `setScreenRules(game, rules | null)`,
+type `ScreenRules {run(action), read(key), menuSound?}`. Internals: `ScreensImpl.replaceDoc(path, doc)`,
+`reload(path)`, `press(file, id, value?)` (tests), `screensOf(game)`; `UiDocView.boxes()`, `element(id)`,
+`setOverride(id, …)`, `move/adjust/activate`.
+
+**Deviations from §6 (and why).**
+- Node types: added `controls` (the how-to-play row, so "make it my own" keeps the title card's controls);
+  `keys` uses field `key` (an action, or `pick` / `back` / `move` / `pause` for the menus' keys); text `role`
+  (title, subtitle, line, body, small, highlight) instead of per-node styles for the card's typography.
+- Actions: added `newGame` and `next` (the title and win cards need them); `open` also takes
+  `builtin:help` (GameRules' how to play). `rebind` waits for a keyboard key only (controller buttons stay
+  in `builtin:settings`). A `close` or Esc on one of GameRules' cards goes to the rules (pause → resume).
+- Paths: besides the listed ones, `rules.timeLeft|text|state|saved|checkpoint|next|title|howToPlay`,
+  `player.healthFraction`, `inventory.<name>.icon`, `inventory.items`, `game.device|name`, `scene.path`,
+  and `item.*` / `index` in list templates. Formats: `clock`, `percent`, `int`, `upper`, `lower`, `0.0`.
+- Styles use ScreenStyle's param names (`textColor`, `panelColor`, `accentColor`, `rounding`…) with
+  `textSize` as a multiplier and `panelOpacity` 0..1, plus `align` and `background`; they overlay the theme
+  field by field (ScreenStyle's "own colors" is all-or-nothing). Documents also have `sample` (preview
+  values) and `hand` uses `"@doc"` for the document's own fields.
+- The frame hook: `FrameParts` gained optional `screens` (`frame.ts`, called in normal and paused frames,
+  before input edges are cleared); `GameRuntime.screens` is picked up by `runFrame(this, …)`; the test
+  harness attaches screens headless (no DOM: state and actions only, `press()` for tests).
+- GameRules keeps deciding when; with a file param set it opens the document instead of the kit card (a
+  missing or broken file warns and falls back to the built-in card). Settings, How to play and "New
+  game?" stay built-in cards. Hud `layout`: the kit draws no hearts/counters but keeps prompts, messages,
+  dialogs and the boss bar; GameRules' lives/time readout stays the kit's (`hudShows` doesn't know a
+  document's counters, so a collect goal's pill can show beside a document counter).
+- `look: "game"` without a Hud or GameRules in the scene: Pixel in 2D, Clean in 3D (as GameRules decides).
+- The tool budget in code is 72,000 (not 60,000): `ui_screen` costs 1,260 characters; all tools 70,058.
+- `ui_screen view` draws the document off screen in the editor page with the game's renderer and copies
+  it into a PNG through an SVG `foreignObject` (project images inlined; a project font file is not loaded
+  in the picture). Lint: placed nodes partly outside the view, text wider than its box or its container,
+  text contrast below 3:1; checked at the picture's size (960×540), 640×360 and 420×760.
+- The hand-kept rule: `checkProjectFile(path, text, before?)` compares with the text before the write
+  (`WriteBefore` in `file-check-hook.ts`, filled in the existing PreToolUse hook for Write/Edit/MultiEdit of
+  `.ui.json`; 3 lines in `claude.ts`). Shell commands that rewrite a document get the validity check only.
+- Add › More gained a "Screens" group of five items (Menu screen, Shop screen, HUD panel, Settings
+  screen, Dialog screen) instead of one "Screen…" dialog: each writes `ui/<name>.ui.json` and adds an
+  object with the Screen behavior. Preview screens lists the project's documents ("Your screens") and
+  draws them read-only with sample values; moving and sizing them by hand is chunk 4.
+- The inspector shows the UiScreen card as "Screen" (`BEHAVIOR_TITLES` in `behavior-model.ts`).
+
+**To wire after merge.**
+1. `set-ui-doc {path, doc}`: declare it in `src/shared/play.ts` (HostMessage) and its protocol checks, and
+   send it from the UI-doc store (chunk 4). The runtime already handles it: `attachScreens` listens to host
+   messages and calls `ScreensImpl.replaceDoc(path, doc)` (it validates the document).
+2. `files-changed`: the runtime already reloads `.ui.json` paths (its own host listener in
+   `attachScreens`); the editor side must forward them: add `.ui.json` to the play controller's
+   `project:fileChanged` filter (`play/controller.ts`, untouched here).
+3. Nothing else is left out: `game.ts` has the attach (one field + one line in the constructor, marked),
+   `api.ts` one `screens` member, `index.ts` one export block.
+4. For G3/chunk 4: document roots carry `data-ui-doc=<path>` and nodes `data-ui-node=<id>`;
+   `UiDocView.boxes()` gives node rects; hand edits should go through `applySets(doc, sets, { byHand: true })`
+   so `hand` is kept; GameRules' document cards are `rules` screens (their buttons call `ScreenRules.run`).
+
+**Verification (this chunk).** typecheck, `lint --quiet`, build: pass. Vitest (4 workers): all pass except
+`main/game/builder.test.ts`, `main/export/run.test.ts` and `main/export/bundle.test.ts`, which fail the
+same way on a clean checkout of this worktree ("the engine package three could not be loaded": its
+`node_modules` is a junction); `main/game/type-check.test.ts` can time out under the full run's load and
+passes alone (it also checks the engine declarations, `game.screens` included).

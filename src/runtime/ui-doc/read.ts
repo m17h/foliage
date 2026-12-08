@@ -1,0 +1,210 @@
+/**
+ * What a UI document's paths read (bind.ts): the running game's state, or
+ * made-up values for the editor's previews and Claude's pictures. Reading
+ * never changes anything; `writeValue` is the one way a `set` or `toggle`
+ * action (a slider, a switch) changes the game.
+ */
+import type { BindPath, BindReader } from '@shared/ui-doc/bind'
+import type { Game } from '../api'
+import { findPlayer, healthOf, iconFor, inventoryOf, loopRules, stillInScene } from '../gameplay/kit'
+
+/**
+ * GameRules' side of its screens when they are UI documents: the actions of its cards (start,
+ * continue, newGame, resume, restart, next, quit, help, settings, close) and what `rules.*` reads.
+ */
+export interface ScreenRules {
+  /** Does a card action now; false when it means nothing here. */
+  run(action: string): boolean
+  /** `rules.<key>` (lives, time, timeLeft, goal, text, state, saved, checkpoint, next, title). */
+  read(key: string): unknown
+  /** The menu sound (moving between choices); empty: silent. */
+  menuSound?: string
+}
+
+const NAMES = (name: string) => [name, name.replace(/_/g, ' ')]
+
+function counterOf(game: Game, key: string): { name: string; count: number } {
+  const inv = inventoryOf(game)
+  for (const n of NAMES(key)) {
+    const count = inv.count(n)
+    if (count || inv.items.some((i) => i.name.toLowerCase() === n.toLowerCase())) return { name: n, count }
+  }
+  return { name: key.replace(/_/g, ' '), count: 0 }
+}
+
+function dig(value: unknown, keys: readonly string[]): unknown {
+  let at = value
+  for (const k of keys) {
+    if (at === null || at === undefined || typeof at !== 'object') return undefined
+    at = (at as Record<string, unknown>)[k]
+  }
+  return at
+}
+
+/** Reads the running game. `data`: game.screens.data; `rules`: GameRules' when it has screens of its own. */
+export function gameReader(game: Game, data: Map<string, unknown>, rules: () => ScreenRules | null): BindReader {
+  const totals = new Map<string, number>()
+  return (p: BindPath): unknown => {
+    const [a, b, c] = p.keys
+    switch (p.root) {
+      case 'inventory': {
+        const inv = inventoryOf(game)
+        if (a === 'items') return inv.items.map((i) => ({ name: i.name, count: i.count, icon: i.icon ?? iconFor(i.name) }))
+        if (!a) return undefined
+        const { name, count } = counterOf(game, a)
+        if (b === 'icon') return inv.items.find((i) => i.name.toLowerCase() === name.toLowerCase())?.icon ?? iconFor(name)
+        if (b === 'total') {
+          const left = stillInScene(game, name)
+          const k = name.toLowerCase()
+          // Once the level said how many there are, the total stays (as the HUD's counters do).
+          if (left !== null) totals.set(k, count + left)
+          return left !== null ? count + left : (totals.get(k) ?? null)
+        }
+        return count
+      }
+      case 'player': {
+        const player = findPlayer(game)
+        if (a === 'name') return player?.name ?? ''
+        const h = healthOf(player)
+        if (a === 'health') return h?.amount ?? 0
+        if (a === 'maxHealth') return h?.max ?? 0
+        if (a === 'healthFraction') return h ? h.fraction : 0
+        return undefined
+      }
+      case 'rules': {
+        const r = rules()
+        if (r) return a ? r.read(a) : undefined
+        if (a === 'lives') return loopRules(game)?.livesLeft() ?? null
+        return undefined
+      }
+      case 'settings': {
+        const s = game.settings
+        if (!s) return undefined
+        if (a === 'volume') return b ? s.volume(b as never) : undefined
+        if (a === 'fullscreen') return s.fullscreen
+        return a ? dig(s.get(a), p.keys.slice(1)) : undefined
+      }
+      case 'save':
+        return a ? dig(game.save?.get(a), p.keys.slice(1)) : undefined
+      case 'sliders':
+        return a ? game.sliders?.get(a) : undefined
+      case 'data':
+        return a ? dig(data.get(a), p.keys.slice(1)) : undefined
+      case 'scene':
+        if (a === 'path') return game.scenePath
+        if (a === 'name') return sceneName(game.scenePath)
+        return undefined
+      case 'game':
+        if (a === 'paused') return game.paused
+        if (a === 'device') return game.input?.device ?? 'keyboard'
+        if (a === 'name') return game.projectName
+        return undefined
+      default:
+        void c
+        return undefined
+    }
+  }
+}
+
+/** "scenes/level-2.scene.json" → "Level 2". */
+export function sceneName(path: string): string {
+  const base = (path.split('/').pop() ?? '').replace(/\.scene\.json$/i, '').replace(/[-_]+/g, ' ').trim()
+  return base ? base.charAt(0).toUpperCase() + base.slice(1) : ''
+}
+
+/** Made-up values (`doc.sample` first: {"inventory.gold": 12}); numbers look like a game in progress. */
+export function sampleReader(sample: Readonly<Record<string, unknown>> = {}, projectName = 'My game'): BindReader {
+  const known: Record<string, unknown> = {
+    'inventory.items': [
+      { name: 'coins', count: 3, icon: 'coin' },
+      { name: 'keys', count: 1, icon: 'key' },
+    ],
+    'player.health': 3,
+    'player.maxHealth': 5,
+    'player.healthFraction': 0.6,
+    'player.name': 'Hero',
+    'rules.lives': 3,
+    'rules.time': 65,
+    'rules.timeLeft': 45,
+    'rules.goal': 'Collect all 10 coins',
+    'rules.text': 'Coins 10 / 10  ·  Time 1:05',
+    'rules.state': 'playing',
+    'rules.saved': false,
+    'rules.checkpoint': false,
+    'rules.next': false,
+    'rules.title': projectName,
+    'settings.fullscreen': false,
+    'scene.name': 'Level 1',
+    'scene.path': 'scenes/main.scene.json',
+    'game.paused': true,
+    'game.device': 'keyboard',
+    'game.name': projectName,
+  }
+  return (p: BindPath): unknown => {
+    if (Object.hasOwn(sample, p.text)) return sample[p.text]
+    if (Object.hasOwn(known, p.text)) return known[p.text]
+    const [a, b] = p.keys
+    switch (p.root) {
+      case 'inventory':
+        if (b === 'total') return 10
+        if (b === 'icon') return iconFor(a ?? 'coins')
+        return 3
+      case 'settings':
+        return a === 'volume' ? 0.8 : undefined
+      case 'sliders':
+        return 0.5
+      case 'player':
+      case 'rules':
+        return undefined
+      case 'data':
+      case 'save':
+        return undefined
+      default:
+        return undefined
+    }
+  }
+}
+
+/** Writes a value for a `set` or `toggle` action; false (with why) when the path can't be written. */
+export function writeValue(game: Game, data: Map<string, unknown>, p: BindPath, value: unknown): string | null {
+  const [a, b] = p.keys
+  switch (p.root) {
+    case 'settings': {
+      if (a === 'volume' && b) {
+        const n = Number(value)
+        if (!Number.isFinite(n)) return `the volume needs a number from 0 to 1 (got ${JSON.stringify(value)})`
+        game.settings.setVolume(b as never, Math.max(0, Math.min(1, n)))
+        return null
+      }
+      if (a === 'fullscreen') {
+        void game.settings.setFullscreen(!!value)
+        return null
+      }
+      if (!a) return 'name the setting (settings.<key>)'
+      game.settings.set(a, value)
+      return null
+    }
+    case 'save':
+      if (!a) return 'name the value (save.<key>)'
+      game.save.set(a, value)
+      return null
+    case 'sliders': {
+      if (!a) return 'name the slider (sliders.<id>)'
+      game.sliders.set(a, value as never)
+      return null
+    }
+    case 'data':
+      if (!a) return 'name the value (data.<key>)'
+      data.set(a, value)
+      return null
+    case 'inventory': {
+      if (!a) return 'name the counter (inventory.<name>)'
+      const n = Number(value)
+      if (!Number.isFinite(n)) return `a counter needs a number (got ${JSON.stringify(value)})`
+      inventoryOf(game).set(counterOf(game, a).name, Math.max(0, Math.round(n)))
+      return null
+    }
+    default:
+      return `${p.text} can't be changed`
+  }
+}

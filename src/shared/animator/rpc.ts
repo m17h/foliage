@@ -62,7 +62,7 @@ export interface CharacterRpcMethods {
 }
 
 /** Behaviors that come with the engine (src/runtime/builtin). A project file with the same name replaces one. */
-export const ENGINE_BEHAVIORS = ['ThirdPersonCharacter', 'ThirdPersonCamera', 'FirstPersonCharacter', 'Wanderer', 'Spawner', 'PlatformerCharacter', 'TopDownCharacter', 'FollowCamera2D', 'Patroller', 'OneWayPlatform', 'MovingPlatform', 'Ladder', 'Health', 'Enemy', 'Companion', 'Projectile', 'Hazard', 'Pickup', 'Door', 'Switch', 'Chest', 'Breakable', 'Checkpoint', 'TriggerArea', 'Talk', 'Sign', 'Teleport', 'CameraZone', 'Timer', 'DayNightClock', 'Hud', 'GameRules', 'ScreenStyle'] as const
+export const ENGINE_BEHAVIORS = ['ThirdPersonCharacter', 'ThirdPersonCamera', 'FirstPersonCharacter', 'Wanderer', 'Spawner', 'PlatformerCharacter', 'TopDownCharacter', 'FollowCamera2D', 'Patroller', 'OneWayPlatform', 'MovingPlatform', 'Ladder', 'Health', 'Enemy', 'Companion', 'Projectile', 'Hazard', 'Pickup', 'Door', 'Switch', 'Chest', 'Breakable', 'Checkpoint', 'TriggerArea', 'Talk', 'Sign', 'Teleport', 'CameraZone', 'Timer', 'DayNightClock', 'Hud', 'GameRules', 'ScreenStyle', 'UiScreen'] as const
 
 /** Registry source of engine behaviors ("engine:ThirdPersonCharacter.ts"). */
 export const isEngineSource = (source: string | undefined): boolean => !!source && source.startsWith('engine:')

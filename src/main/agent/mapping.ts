@@ -11,6 +11,7 @@ import { effectToolLabels } from './effect-tools'
 import { soundToolLabels } from './sound-tools'
 import { surfaceToolLabels } from './surface-tools'
 import { sliderToolLabels } from './slider-tools'
+import { uiToolLabels } from './ui-tools'
 import { editorToolLabels } from './editor-tools'
 import { exportToolLabels } from './export-tools'
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -70,6 +71,7 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
       ...soundToolLabels(p),
       ...surfaceToolLabels(p),
       ...sliderToolLabels(p),
+      ...uiToolLabels(p),
       ...editorToolLabels(p),
       ...exportToolLabels(p),
       import_pixellab_art: `Bring in PixelLab art ${JSON.stringify(p.name ?? '')}`,

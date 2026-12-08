@@ -109,6 +109,15 @@ describe('pause and change messages', () => {
     expect(parseGameEnvelope(wrap({ type: 'edit-view', camera, size: { width: 800, height: 450 }, flat: false, free: false }))).toMatchObject({ camera: { fov: 50 } })
     expect(parseGameEnvelope(wrap({ type: 'poses', requestId: null, poses: [{ id: 'crate', pose }, { id: 'gone', pose: null }] }))).toMatchObject({ poses: [{ id: 'crate' }, { id: 'gone', pose: null }] })
     expect(parseGameEnvelope(wrap({ type: 'edit-applied', entityId: 'hill', later: ['terrain'] }))).toEqual({ type: 'edit-applied', entityId: 'hill', later: ['terrain'] })
+    const snapped = { type: 'snapped-back', entityId: 'lamp', entityName: 'Lamp', behavior: 'Drifter', source: 'behaviors/Drifter.ts', restarted: true }
+    expect(parseGameEnvelope(wrap(snapped))).toEqual(snapped)
+    expect(parseGameEnvelope(wrap({ ...snapped, restarted: 'yes' }))).toBeNull()
+    const boxes = { type: 'ui-boxes', requestId: 3, boxes: [{ node: 'buy', rect: { x: 1, y: 2, width: 30, height: 10 } }, { node: 'gone', rect: null }] }
+    expect(parseGameEnvelope(wrap(boxes))).toEqual(boxes)
+    expect(parseGameEnvelope(wrap({ ...boxes, boxes: Array.from({ length: 65 }, () => ({ node: 'a', rect: null })) }))).toBeNull()
+    expect(parseGameEnvelope(wrap({ type: 'pick', requestId: 9, ui: null, hits: [{ ...hit, backdrop: true, backdropWhy: 'layer' }] }))).toMatchObject({ hits: [{ backdropWhy: 'layer' }] })
+    // An unknown reason from a newer game is dropped, the hit kept.
+    expect(parseGameEnvelope(wrap({ type: 'pick', requestId: 9, ui: null, hits: [{ ...hit, backdrop: true, backdropWhy: 'magic' }] }))).toMatchObject({ hits: [{ backdrop: true }] })
     expect(parseGameEnvelope(wrap({ type: 'edit-ui-rect', ui: { part: 'card', screen: 'title' }, rect: null }))).toEqual({ type: 'edit-ui-rect', ui: { part: 'card', screen: 'title' }, rect: null })
     // The whole piece a hit is part of comes along, capped; a bad box is refused.
     const outer = { part: 'card', label: 'The title screen', rect: { x: 1, y: 2, width: 30, height: 40 } }

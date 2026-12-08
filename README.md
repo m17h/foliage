@@ -179,12 +179,26 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   toolbar's row (`PausedToolbar`), the transport's pause button reads
   "Continue", and the notes (Saved with Undo, hints, the first-pause tip,
   "Press F6" while the game's own pause menu is up, Restart) sit right of
-  it (`PlayToolbarNotes`). Clicks go through backdrops (the sky, the
-  ground, background layers: the `backdrop` component, or most of the view
-  covered); Alt+click selects them. A hand move of something that moves by
+  it (`PlayToolbarNotes`). Clicks go through backdrops (strongest signal
+  first: the `backdrop` component, `false` included; terrains and tile maps;
+  2D scenery layers and layers other than the player's; most of the view
+  covered; `runtime/edit/pick.ts backdropWhy`), and the note says so with
+  one click to change it ("Ground is background, so clicks pass through ·
+  Make it clickable", `play/edit/backdrop-note.ts`); Alt+click still
+  selects them. Art dropped in the paused game or the viewport says what was
+  guessed, and why in its tooltip ("Ledge is solid · Make it scenery",
+  `world/art-guess.ts`, rules in `world/placed-art.ts guessSpriteSolid`); the
+  choice is remembered per file in `.foliage/art.json` and wins the next
+  drop. A hand move of something that moves by
   itself carries on from the new place: behaviors hear `edited`, and ones
   without it that read their start in setup are restarted in place
-  (`SceneWorld.restartInstance`). Duplicate while paused puts the copy beside
+  (`SceneWorld.restartInstance`); for a moment after Continue the world
+  also watches each behavior's own writes to a hand-moved object
+  (`runtime/hand-moves.ts`), and one that pulls it back to the old place
+  and keeps it there is restarted where it was put, once, with a quiet note
+  and a line in Claude's hand-edit notes ("<Behavior> ignored a hand move";
+  `check_game_code` warns about behaviors that keep their start without
+  `edited`, `main/game/kept-start.ts`). Duplicate while paused puts the copy beside
   the original's place in the game; 2D drags move by whole art pixels and
   snap edges to grid lines only near them, with a guide; arrows nudge.
 - **You can always see the code.** The code view (`panels/code`, a Code tab
@@ -315,7 +329,11 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   unless asked, and the file check reports a direct write that dropped them.
   Add › More › Screens makes one from a template (menu, shop, HUD panel,
   settings, dialog); Preview screens lists them, draws them with sample
-  values and edits them by hand like the paused game. Hand edits go through
+  values and edits them by hand like the paused game. A part inside a row,
+  column, panel or grid is dragged among the others there (a line shows
+  where it lands, Esc goes back, one undo step; `ui-docs/reorder.ts`);
+  taken out of its container in the paused game, the drag moves the whole
+  piece. Hand edits go through
   one store per project (`renderer/src/ui-docs/store.ts`): each is an undo
   step in the world's Ctrl+Z, saved at once and sent to a running game
   (`set-ui-doc`); a file Claude rewrites keeps every field set by hand, and

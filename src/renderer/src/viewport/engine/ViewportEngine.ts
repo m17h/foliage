@@ -119,7 +119,9 @@ import { frameProfile, STAGE } from '@runtime/perf/profile'
 import { beginRendererFrame, endRendererFrame, profileRenderer } from '@runtime/perf/renderer'
 import { placeObject } from '@/world/actions'
 import { replaceImageOf, replaceModelOf, paintWithMaterial } from '@/world/drop-actions'
-import { fitsPixelScale, pixelArtScaleStep, placedModelCollider, placedSpriteCollider, scenePixelsPerUnit, withPlacedColliders, type PlacedModel, type PlacedSprite } from '@/world/placed-art'
+import { fitsPixelScale, guessModelSolid, guessSpriteSolid, pixelArtScaleStep, scenePixelsPerUnit, solidModelCollider, solidSpriteCollider, withPlacedColliders, type ArtGuess, type PlacedModel, type PlacedSprite } from '@/world/placed-art'
+import { loadArtChoices, rememberedSolid } from '@/world/art-choices'
+import { noteArtGuess } from '@/world/art-guess'
 import { previewSpritePath, spriteCoverage, spriteForPlacing } from '@/world/placed-art-io'
 import { isObjectPath } from '@shared/objects/format'
 import { isSoundDropPath, soundDropTarget } from '@/sound/viewport'
@@ -2513,23 +2515,33 @@ export class ViewportEngine implements ViewportHandle {
       art.set(entity.id, { name: entity.name, width: view.sheet ? view.layout.width : 0, height: view.sheet ? view.layout.height : 0, animated: !!sheet && Object.keys(sheet.animations).length > 0 })
       view.dispose()
     }
-    // How much of each image is drawn: solid-looking art is what you stand on.
-    await Promise.all(entities.map(async (e) => {
-      const info = art.get(e.id)
-      if (info) info.coverage = await spriteCoverage((e.components.sprite as SpriteComponent).image)
-    }))
+    // How much of each image is drawn: solid-looking art is what you stand on. And what the person chose for these files before.
+    await Promise.all([
+      loadArtChoices(),
+      ...entities.map(async (e) => {
+        const info = art.get(e.id)
+        if (info) info.coverage = await spriteCoverage((e.components.sprite as SpriteComponent).image)
+      }),
+    ])
     const store = sceneStore.getState()
     if (!store.doc) return []
-    const ids = new Set(entities.map((e) => e.id))
+    const guesses = new Map<string, ArtGuess>()
     store.commit(entities.length === 1 ? `Add ${entities[0]!.name}` : `Add ${entities.length} sprites`, (doc) => {
       const placed = intoActiveLayer(
         entities.reduce((next, entity) => addEntity(next, entity), doc),
         entities.map((e) => e.id),
       )
-      // Solid-looking art in a platformer scene stands to be stood on, like Shapes from the Add menu.
+      // Solid-looking art in a platformer scene stands to be stood on, like Shapes from the Add menu; the guess is shown with a way to change it.
       const enabled = placingStore.getState().solidDrops
-      return withPlacedColliders(placed, (e, layer) => (ids.has(e.id) && art.has(e.id) ? placedSpriteCollider(placed, { ...art.get(e.id)!, layer }, { enabled }) : null))
+      return withPlacedColliders(placed, (e, layer) => {
+        const info = art.get(e.id)
+        if (!info) return null
+        const guess = guessSpriteSolid(placed, { ...info, layer, remembered: rememberedSolid((e.components.sprite as SpriteComponent).image) }, { enabled })
+        guesses.set(e.id, guess)
+        return guess.solid ? solidSpriteCollider() : null
+      })
     })
+    noteArtGuess(entities.filter((e) => guesses.has(e.id)).map((e) => ({ id: e.id, name: e.name, file: (e.components.sprite as SpriteComponent).image, kind: 'sprite' as const, guess: guesses.get(e.id)! })))
     store.select([...placedModels, ...entities.map((e) => e.id)], 'replace')
     this.requestRender()
     return [...placedModels, ...entities.map((e) => e.id)]
@@ -2567,16 +2579,25 @@ export class ViewportEngine implements ViewportHandle {
       shapes.set(entity.id, placedModelOf(entity.name, view))
     }
     for (const { view } of views) view.dispose()
+    await loadArtChoices()
     const store = sceneStore.getState()
     if (!store.doc || !entities.length) return []
+    const guesses = new Map<string, ArtGuess>()
     store.commit(entities.length === 1 ? `Add ${entities[0]!.name}` : `Add ${entities.length} models`, (doc) => {
       const placed = intoActiveLayer(
         entities.reduce((next, entity) => addEntity(next, entity), doc),
         entities.map((e) => e.id),
       )
-      // Solid, like Shapes from the Add menu (world/placed-art.ts).
-      return withPlacedColliders(placed, (e) => (shapes.has(e.id) ? placedModelCollider(placed, shapes.get(e.id)!, { enabled: placingStore.getState().solidDrops }) : null))
+      // Solid, like Shapes from the Add menu (world/placed-art.ts); the guess is shown with a way to change it.
+      return withPlacedColliders(placed, (e) => {
+        const shape = shapes.get(e.id)
+        if (!shape) return null
+        const guess = guessModelSolid(placed, { ...shape, remembered: rememberedSolid(modelFileOf(e)) }, { enabled: placingStore.getState().solidDrops })
+        guesses.set(e.id, guess)
+        return guess.solid ? solidModelCollider(placed, shape.skinned) : null
+      })
     })
+    noteArtGuess(entities.filter((e) => guesses.has(e.id)).map((e) => ({ id: e.id, name: e.name, file: modelFileOf(e), kind: 'model' as const, skinned: shapes.get(e.id)!.skinned, guess: guesses.get(e.id)! })))
     store.select(entities.map((e) => e.id), 'replace')
     this.requestRender()
     return entities.map((e) => e.id)
@@ -2629,6 +2650,8 @@ export class ViewportEngine implements ViewportHandle {
     let drop = this.modelDrop
     if (!drop || drop.path !== path) {
       this.clearModelDrop()
+      // The person's earlier choices for dropped art (solid or scenery) are known by the time it lands.
+      void loadArtChoices()
       const view = new ModelView(this.sync.modelAssets, {
         onChange: () => {
           if (this.modelDrop?.view === view) this.updateModelDrop(path, this.pointerX, this.pointerY, this.modelDrop.replaceId !== null)
@@ -2669,8 +2692,10 @@ export class ViewportEngine implements ViewportHandle {
         components: { model: ModelComponentSchema.parse({ file: path }) },
       })
       const shape = placedModelOf(entity.name, drop.view)
-      // Solid, like Shapes from the Add menu (world/placed-art.ts).
-      store.commit(`Add ${entity.name}`, (doc) => withPlacedColliders(addEntity(doc, entity), (e) => (e.id === entity.id ? placedModelCollider(doc, shape, { enabled: placingStore.getState().solidDrops }) : null)))
+      // Solid, like Shapes from the Add menu (world/placed-art.ts); the guess is shown with a way to change it.
+      const guess = guessModelSolid(store.doc ?? { mode: '3d', gravity: [0, -9.81, 0] }, { ...shape, remembered: rememberedSolid(path) }, { enabled: placingStore.getState().solidDrops })
+      store.commit(`Add ${entity.name}`, (doc) => withPlacedColliders(addEntity(doc, entity), (e) => (e.id === entity.id && guess.solid ? solidModelCollider(doc, shape.skinned) : null)))
+      noteArtGuess([{ id: entity.id, name: entity.name, file: path, kind: 'model', skinned: shape.skinned, guess }])
       store.select(entity.id, 'replace')
     }
     this.clearModelDrop()
@@ -3202,6 +3227,8 @@ function orthoView(camera: Camera): { minX: number; maxX: number; minY: number; 
 // --- helpers ------------------------------------------------------------------
 
 /** What the placing rules need to know of a loaded model (world/placed-art.ts). */
+const modelFileOf = (e: Entity): string => (e.components.model as { file?: string } | undefined)?.file ?? ''
+
 function placedModelOf(name: string, view: ModelView): PlacedModel {
   const size = view.model ? view.localBounds(new Box3()).getSize(new Vector3()) : null
   return { name, size: size ? [size.x, size.y, size.z] : [1, 1, 1], skinned: !!view.model?.skinned }

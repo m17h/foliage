@@ -24,6 +24,7 @@ import type { Entity, SceneDoc } from '@shared/scene'
 import { SLIDERS_FILE, type SlidersDoc } from '@shared/sliders/format'
 import { slidersStore } from '@/sliders/store'
 import { pauseEditStore } from '@/play/edit/store'
+import { snapBackLines } from '@/play/edit/snap-backs'
 import { isAiEdit } from './ai-edits'
 import { isAiStamp } from './history-stamp'
 import { sceneStore, type SceneState } from './scene'
@@ -343,6 +344,8 @@ function summarize(window: Window): string[] {
     // A way out of the play area the user's edit opened (the editor told them): first, it is easy to miss.
     ...openedWayLines(window.since).map(clip),
     ...paths.flatMap((path) => sceneLines(path, window.scenes.get(path)!)),
+    // Behaviors that ignored the user's hand move (the engine restarted them): Claude can add edited().
+    ...snapBackLines(window.since).map(clip),
     ...sliderLines(window.seen),
     ...documentLines(window.seen, scenePaths),
   ]

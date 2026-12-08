@@ -30,6 +30,7 @@ import { addTrace, beginTraceRun } from './trace-store'
 import { setWalkableForCapture, useWalkableView, walkableWanted } from './walkable-view'
 import { bindEditSession, bridge as liveBridge, editFromGame, endEditing, setGameScene, startEditing, stopSession, watchHistory } from './edit/session'
 import { pauseEditStore } from './edit/store'
+import { noteSnapBack } from './edit/snap-backs'
 import { clearPlaySave, MAX_PLAY_SAVE, MAX_PLAY_SETTINGS, readPlaySave, readPlaySettings, setSavedProgressProject, writePlaySave, writePlaySettings } from './saved-progress'
 
 const START_TIMEOUT_MS = 20_000
@@ -457,6 +458,10 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'game-paused':
       pauseEditStore.setState({ gamePaused: message.paused })
       break
+    // A behavior ignored a hand move: the game started it again where the object was put (edit/snap-backs.ts).
+    case 'snapped-back':
+      noteSnapBack(message)
+      break
     case 'slider-pressed':
       for (const waiter of pressWaiters.splice(0)) {
         if (waiter.id === message.id && waiter.session === current) waiter.done({ handlers: message.handlers, failed: message.failed })
@@ -470,6 +475,7 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'poses':
     case 'edit-applied':
     case 'edit-ui-rect':
+    case 'ui-boxes':
       editFromGame(message)
       break
   }

@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { BoxGeometry, DataTexture, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry } from 'three'
 import { createTestGame, type TestGame } from '../testing'
 import { rememberAlphaMask } from '../render/sprites/alpha-mask'
-import { pickHitOf, pickWorld } from './pick'
+import { backdropWhy, pickHitOf, pickWorld, playerLayerOf } from './pick'
+import { defaultLayer, type Layer2D } from '@shared/layers2d/format'
 import { findUi, pickUi, refOf, sameRef, uiRectOf, type UiElementLike, type UiPickEnv, type UiStyleLike } from './ui-pick'
 import { FakeElement, fakeGame, fakeUI, installFakeDom } from '../gameplay/ui-fake-dom'
 
@@ -20,7 +21,11 @@ const box = (id: string, z: number, extra: Record<string, unknown> = {}) => ({ i
 
 /** A test game with a camera at z = 10 looking down -Z, matrices current (as after a frame). */
 async function scene(entities: unknown[]) {
-  const t = (current = await createTestGame({ entities }))
+  return sceneWith(entities)
+}
+
+async function sceneWith(entities: unknown[], layers?: Layer2D[]) {
+  const t = (current = await createTestGame(layers ? { mode: '2d', gravity: [0, -9.81, 0], layers, entities } : { entities }))
   t.world.root.updateMatrixWorld(true)
   const camera = new PerspectiveCamera(50, 1, 0.1, 100)
   camera.position.set(0, 0, 10)
@@ -104,6 +109,45 @@ describe('picking the paused world', () => {
     const hit = pickHitOf(first!, t.world)
     expect(hit.inScene).toBe(false)
     expect(hit.madeBy).toEqual({ by: null })
+  })
+})
+
+describe('backdrops: why a plain click goes through', () => {
+  const layers: Layer2D[] = [defaultLayer({ id: 'sky', name: 'Sky', parallax: [0, 0] }), defaultLayer({ id: 'trees', name: 'Trees' }), defaultLayer({ id: 'world', name: 'World' }), defaultLayer({ id: 'leaves', name: 'Leaves' })]
+
+  it('strongest first: set by hand (either way), the ground, a scenery layer, another layer than the player’s, most of the view', async () => {
+    const { t, camera } = await sceneWith([
+      { id: 'player', name: 'Player', layer: 'world', transform: { position: [3, 0, 0] }, components: { mesh: { shape: 'box' } } },
+      box('marked', 0, { components: { mesh: { shape: 'box' }, backdrop: true } }),
+      { id: 'part', parent: 'marked', transform: { position: [0, 0, 0] }, components: { mesh: { shape: 'box' } } },
+      box('sky', 0, { layer: 'sky' }),
+      box('tree', 0, { layer: 'trees' }),
+      box('bush', 0, { layer: 'leaves' }),
+      box('ledge', 0, { layer: 'world' }),
+      box('hall', 0, { transform: { position: [0, 0, 0], scale: [60, 60, 1] } }),
+      box('kept', 0, { transform: { position: [0, 0, 0], scale: [60, 60, 1] }, components: { mesh: { shape: 'box' }, backdrop: false } }),
+    ], layers)
+    t.world.root.updateMatrixWorld(true)
+    const player = playerLayerOf(t.world)
+    expect(player).toBe('world')
+    const why = (id: string, withLayers = true) => backdropWhy(t.world.getEntity(id)!, camera, withLayers ? layers : null, withLayers ? player : null)
+    expect(why('marked')).toBe('marked')
+    expect(why('part')).toBe('marked')
+    expect(why('sky')).toBe('layer')
+    expect(why('tree')).toBe('behind')
+    expect(why('bush')).toBe('behind')
+    expect(why('ledge')).toBeNull()
+    expect(why('hall', false)).toBe('cover')
+    // "Make it clickable" (backdrop: false) wins over everything, also covering the view.
+    expect(why('kept', false)).toBeNull()
+    // A scene without layers: only what is set and the view.
+    expect(why('tree', false)).toBeNull()
+  })
+
+  it('pick hits carry the reason to the editor', async () => {
+    const { t, camera } = await scene([box('ground', 0, { components: { mesh: { shape: 'box' }, backdrop: true } })])
+    const hits = pickWorld(t.world, camera, 0, 0, { max: 8, backdrops: true })
+    expect(pickHitOf(hits[0]!, t.world)).toMatchObject({ id: 'ground', backdrop: true, backdropWhy: 'marked' })
   })
 })
 

@@ -44,6 +44,7 @@ import { hintStore } from '../hint'
 import { worldViewport } from '../viewport-tools'
 import { repeatStore } from '../repeat-store'
 import { ObjectThumb } from './ObjectThumb'
+import { ArtGuessPill } from './GuessNotes'
 import { BarDone, BarMore, BarSlider, BrushBar as KitBar, BrushKeysNote, BrushRail as KitRail, RailDivider } from '@/viewport/brush-kit'
 import { useOccupyBottom, useOccupyTopLeft, useZones } from '@/viewport/use-zones'
 import { useWorldInFront } from '@/shell/shell-store'
@@ -368,6 +369,7 @@ export function WorldOverlays() {
       <PlaceBrush />
       <EditOriginalBar />
       <PlacingHint />
+      <ArtGuessPill />
       <RepeatPanel />
     </>
   )

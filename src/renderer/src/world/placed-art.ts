@@ -15,11 +15,16 @@
  *   collision       like Shapes from the Add menu, placed things are solid when that
  *                   is what a non-developer expects: models in 3D (the exact visible
  *                   shape), solid-looking images in 2D platformer scenes (matching the
- *                   image). Backdrops, parallax layers, animated sheets (characters,
- *                   pickups, torches), sparse art (plants) and pickup or decoration
- *                   names stay walk-through. Remove Collision in the inspector to undo.
+ *                   image). Backdrops, scenery layers, art on another layer than the
+ *                   player's, animated sheets (characters, pickups, torches), sparse
+ *                   art (plants) and pickup or decoration names stay walk-through.
+ *                   The guess is never silent: the note after a drop says it and its
+ *                   reason, with one click to change it ("Ledge is solid · Make it
+ *                   scenery", world/art-guess.ts), and that choice is remembered for
+ *                   the file (world/art-choices.ts) and wins next time.
  */
 import { entityLayers, sceneLayers } from '@shared/layers2d/ops'
+import { isSceneryLayer, looksLikePlayer } from '@shared/layers2d/scenery'
 import { GROUND_WALKERS } from '@shared/placement'
 import { ColliderComponentSchema, type ColliderComponent, type Entity, type SceneDoc, type Vec3 } from '@shared/scene'
 import { SpriteSheetSchema, type SpriteSheet } from '@shared/sprite'
@@ -173,29 +178,95 @@ export interface PlacedSprite {
   coverage?: number | null
   /** The 2D layer it is placed on (null: the scene's default). */
   layer?: string | null
+  /** The person's choice for this file, remembered for the project (art-choices.ts): the strongest signal. */
+  remembered?: boolean
 }
 
 /** Solid-looking art covers most of its frame (a platform, a crate, a wall); plants and characters don't. */
 export const SOLID_COVERAGE = 0.55
 
 /**
- * The collision a dropped image gets: in a 2D platformer scene, a solid one matching the image for
- * solid-looking art (static: no body); none for backdrops (taller than most of the view, or on a layer
- * that moves at another rate than the world), animated sheets, sparse art and pickup or decoration
- * names. None in 3D (sprites there are scenery) and in top-down scenes (floor tiles would be walls).
+ * Why dropped art is solid or scenery: shown with the guess ("Ledge is solid · Make it scenery") and
+ * in its tooltip, so a guess is never silent. Strongest first.
+ */
+export type ArtReason =
+  | 'remembered' // the person chose it for this file before
+  | 'off' // Tool options: dropped art is never solid
+  | 'not-platformer' // a 3D scene (sprites are scenery) or a top-down 2D scene (floor tiles would be walls)
+  | 'scenery-layer' // a background, parallax or foreground layer
+  | 'behind-player' // drawn behind (or in front of) the player's layer
+  | 'backdrop' // taller than most of the view
+  | 'animated' // characters, pickups, torches
+  | 'name' // a pickup, plant or scenery name
+  | 'sparse' // most of its frame is empty (plants, characters)
+  | 'tiny' // a model under 20 cm
+  | 'solid-looking' // fills its frame, in a platformer scene
+  | 'model' // models are solid like Shapes from the Add menu
+
+export interface ArtGuess {
+  solid: boolean
+  reason: ArtReason
+}
+
+/** Plain words for a reason (a tooltip on the note). */
+export function artReasonText(reason: ArtReason): string {
+  switch (reason) {
+    case 'remembered': return 'You chose this for this file before'
+    case 'off': return 'Dropped art is not solid (Tool options)'
+    case 'not-platformer': return 'Sprites stand to be walked past in this scene'
+    case 'scenery-layer': return 'It is on a background or foreground layer'
+    case 'behind-player': return 'It is drawn behind or in front of the player'
+    case 'backdrop': return 'It is taller than most of the view'
+    case 'animated': return 'It moves (animated art is usually a character or pickup)'
+    case 'name': return 'Its name sounds like a pickup, plant or decoration'
+    case 'sparse': return 'Most of the image is empty'
+    case 'tiny': return 'It is very small'
+    case 'solid-looking': return 'It fills its image, like a platform or wall'
+    case 'model': return 'Dropped models are solid, like shapes'
+  }
+}
+
+/** The layer the player is drawn on (a player behavior, or an object called or tagged Player), or null. */
+function playerLayer(doc: Pick<SceneDoc, 'entities' | 'layers'>): string | null {
+  if (!doc.layers) return null
+  const tags = (e: Entity): unknown[] => (Array.isArray(e.components.tags) ? e.components.tags : [])
+  const player = doc.entities.find((e) => looksLikePlayer(e.name, Object.keys((e.components.behaviors ?? {}) as Record<string, unknown>), tags(e)))
+  return player ? (entityLayers(doc).get(player.id) ?? null) : null
+}
+
+/**
+ * Whether a dropped image is solid, and why: the person's remembered choice for the file, then the
+ * scene (only side-view 2D scenes with gravity have ground to stand on), then where it is drawn (a
+ * background, parallax or foreground layer; another layer than the player's), then the art itself
+ * (taller than most of the view, animated, a pickup or scenery name, mostly empty), and only then
+ * whether it fills its frame.
+ */
+export function guessSpriteSolid(doc: Pick<SceneDoc, 'mode' | 'gravity' | 'entities' | 'layers'>, sprite: PlacedSprite, options: { enabled?: boolean } = {}): ArtGuess {
+  if (sprite.remembered !== undefined) return { solid: sprite.remembered, reason: 'remembered' }
+  if (options.enabled === false) return { solid: false, reason: 'off' }
+  if (!isPlatformerScene(doc)) return { solid: false, reason: 'not-platformer' }
+  if (sprite.layer) {
+    const layers = sceneLayers(doc)
+    if (isSceneryLayer(layers.find((l) => l.id === sprite.layer))) return { solid: false, reason: 'scenery-layer' }
+    const player = playerLayer(doc)
+    if (player && player !== sprite.layer && layers.some((l) => l.id === player)) return { solid: false, reason: 'behind-player' }
+  }
+  if (!(sprite.width > 0) || !(sprite.height > 0) || sprite.height >= viewHeight(doc) * 0.75) return { solid: false, reason: 'backdrop' }
+  if (sprite.animated) return { solid: false, reason: 'animated' }
+  if (walkThroughName(sprite.name)) return { solid: false, reason: 'name' }
+  if (sprite.coverage != null && sprite.coverage < SOLID_COVERAGE) return { solid: false, reason: 'sparse' }
+  return { solid: true, reason: 'solid-looking' }
+}
+
+/** The collider solid dropped art gets: one matching the image (static: no body). */
+export const solidSpriteCollider = (): ColliderComponent => ColliderComponentSchema.parse({})
+
+/**
+ * The collision a dropped image gets (`guessSpriteSolid`): in a 2D platformer scene, a solid one
+ * matching the image for solid-looking art; none for scenery.
  */
 export function placedSpriteCollider(doc: Pick<SceneDoc, 'mode' | 'gravity' | 'entities' | 'layers'>, sprite: PlacedSprite, options: { enabled?: boolean } = {}): ColliderComponent | null {
-  if (options.enabled === false || !isPlatformerScene(doc)) return null
-  if (sprite.animated || walkThroughName(sprite.name)) return null
-  if (!(sprite.width > 0) || !(sprite.height > 0)) return null
-  if (sprite.height >= viewHeight(doc) * 0.75) return null
-  if (sprite.coverage != null && sprite.coverage < SOLID_COVERAGE) return null
-  if (sprite.layer) {
-    const layer = sceneLayers(doc).find((l) => l.id === sprite.layer)
-    if (layer && ((layer.parallax?.[0] ?? 1) !== 1 || (layer.parallax?.[1] ?? 1) !== 1)) return null
-    if (layer && /background|backdrop|sky|far|foreground|front|decor/i.test(`${layer.id} ${layer.name}`)) return null
-  }
-  return ColliderComponentSchema.parse({})
+  return guessSpriteSolid(doc, sprite, options).solid ? solidSpriteCollider() : null
 }
 
 /** A dropped model: its size in world units and whether it has a skeleton. */
@@ -203,21 +274,39 @@ export interface PlacedModel {
   name: string
   size: Vec3
   skinned: boolean
+  /** The person's choice for this file (art-choices.ts). */
+  remembered?: boolean
 }
 
 /**
- * The collision a dropped model gets: solid, like Shapes from the Add menu. In 3D, a still model gets
- * its exact visible shape (walk through a house's door, under a tree's crown, onto a roof); one with a
- * skeleton (a character, a creature) the automatic capsule. In 2D only in platformer scenes, matching
- * its box. Tiny things (under 20 cm: a cup, a pebble), pickups and soft growth (grass, flowers, effects)
- * stay walk-through.
+ * Whether a dropped model is solid, and why: the remembered choice, then solid like Shapes from the
+ * Add menu, except tiny things (under 20 cm: a cup, a pebble), pickups and soft growth (grass,
+ * flowers, effects), and in 2D anything outside a platformer scene or with a scenery name.
+ */
+export function guessModelSolid(doc: Pick<SceneDoc, 'mode' | 'gravity'>, model: PlacedModel, options: { enabled?: boolean } = {}): ArtGuess {
+  if (model.remembered !== undefined) return { solid: model.remembered, reason: 'remembered' }
+  if (options.enabled === false) return { solid: false, reason: 'off' }
+  if (!(Math.max(...model.size) >= 0.2)) return { solid: false, reason: 'tiny' }
+  if (doc.mode === '2d') {
+    if (!isPlatformerScene(doc)) return { solid: false, reason: 'not-platformer' }
+    return walkThroughName(model.name) ? { solid: false, reason: 'name' } : { solid: true, reason: 'model' }
+  }
+  return walkThroughName(model.name, false) ? { solid: false, reason: 'name' } : { solid: true, reason: 'model' }
+}
+
+/** The collider a solid model gets: in 3D a still model its exact visible shape, one with a skeleton the automatic capsule; in 2D its box. */
+export function solidModelCollider(doc: Pick<SceneDoc, 'mode'>, skinned: boolean): ColliderComponent {
+  return ColliderComponentSchema.parse(doc.mode === '2d' || skinned ? {} : { shape: 'mesh' })
+}
+
+/**
+ * The collision a dropped model gets (`guessModelSolid`): solid, like Shapes from the Add menu. In 3D, a
+ * still model gets its exact visible shape (walk through a house's door, under a tree's crown, onto a
+ * roof); one with a skeleton (a character, a creature) the automatic capsule. In 2D only in platformer
+ * scenes, matching its box.
  */
 export function placedModelCollider(doc: Pick<SceneDoc, 'mode' | 'gravity'>, model: PlacedModel, options: { enabled?: boolean } = {}): ColliderComponent | null {
-  if (options.enabled === false) return null
-  if (!(Math.max(...model.size) >= 0.2)) return null
-  if (doc.mode === '2d') return isPlatformerScene(doc) && !walkThroughName(model.name) ? ColliderComponentSchema.parse({}) : null
-  if (walkThroughName(model.name, false)) return null
-  return ColliderComponentSchema.parse(model.skinned ? {} : { shape: 'mesh' })
+  return guessModelSolid(doc, model, options).solid ? solidModelCollider(doc, model.skinned) : null
 }
 
 /** Adds the decided collision to placed objects (after they joined their layer, in the same undo step). */

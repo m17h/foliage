@@ -34,6 +34,8 @@ import { noteStep } from './session'
 import { endUiGesture, uiDocsStore, uiGesturePath } from '@/ui-docs/store'
 import { sameUi, uiClickTarget } from './ui-select'
 import { nodeLabelOf, uiNodeType } from '@/ui-docs/ui-edit'
+import { ArtGuessBody, GuessNoteBody, useArtGuessNote, useTimedNote } from '@/world/ui/GuessNotes'
+import { backdropText, backdropWhyText, makeClickable } from './backdrop-note'
 
 
 /** The paused game's overlay: mounted by PlayLayer over the game while it is paused. */
@@ -92,7 +94,8 @@ function useSelectedName(): string | null {
   const doc = useSceneStore((s) => s.doc)
   const spawned = usePauseEdit((s) => s.spawned)
   const ui = usePauseEdit((s) => s.ui)
-  if (ui) return ui.text ? `“${ui.text}”` : ui.label
+  // A UI document's part by its name ("“to jump” keys"); its drawn words can run together ("Spaceto jump").
+  if (ui) return ui.text && ui.kind !== 'node' ? `“${ui.text}”` : ui.label
   if (spawned) return spawned.name
   if (!selection.length) return null
   if (selection.length > 1) return `${selection.length} objects`
@@ -116,6 +119,8 @@ export function PausedToolbar() {
   const showSettings = name !== null && (!inspectorShown || focused)
   // The first-pause tip says the rest beside the transport (room is short in the row).
   const tip = usePauseEdit((s) => s.firstTip)
+  // A guess note beside the transport needs the room more than the bar's own hint.
+  const guess = usePauseEdit((s) => s.guessShown)
 
   let middle: ReactNode
   if (unresponsive) {
@@ -160,7 +165,7 @@ export function PausedToolbar() {
     middle = (
       <span className="flex min-w-0 items-center gap-1.5 truncate text-xs text-fg-muted">
         <MousePointerClick size={13} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0 text-warning" />
-        <span className="truncate">
+        <span className={cn('truncate', guess && 'sr-only')}>
           Click anything<span className={cn(tip ? 'hidden' : 'hidden @min-[1000px]:inline')}> to change it</span>
         </span>
       </span>
@@ -333,14 +338,53 @@ export function PlayToolbarNotes() {
   const pending = usePauseEdit((s) => s.pendingRestart)
   const gamePaused = usePauseEdit((s) => s.gamePaused)
   const hint = hintStore((s) => s.text)
+  const runNote = usePauseEdit((s) => s.runNote)
+  const backdropNote = usePauseEdit((s) => s.backdropNote)
   const paused = status === 'paused' && editing
   const savedShown = useSavedNote(paused ? saved : null)
+  const runShown = useSavedNote(status === 'playing' ? runNote : null)
+  // Guesses shown with one click to change them: a drop's solid or scenery, a click through a backdrop (world/ui/GuessNotes.tsx).
+  const artShown = useArtGuessNote()
+  const backdropShown = useTimedNote(paused ? backdropNote : null)
+  const newest = [savedShown?.note.at ?? -1, paused && artShown ? artShown.note.at : -1, backdropShown?.note.at ?? -1]
+  const top = Math.max(...newest)
+  const guessOn = top >= 0 && (top === newest[1] || top === newest[2])
+  useEffect(() => {
+    pauseEditStore.setState({ guessShown: guessOn })
+    return () => pauseEditStore.setState({ guessShown: false })
+  }, [guessOn])
   const tip = useFirstPauseTip(paused)
   const prompt = useGamePausePrompt(status === 'playing' && gamePaused)
 
   let note: ReactNode = null
-  if (savedShown) note = <SavedNote note={savedShown.note} onHover={savedShown.hold} />
-  else if (paused && hint) note = <NoteText testId="pause-hint-line">{hint}</NoteText>
+  if (backdropShown && top === newest[2]) {
+    const b = backdropShown.note
+    note = (
+      <div onPointerEnter={() => backdropShown.hold(true)} onPointerLeave={() => backdropShown.hold(false)} className="min-w-0">
+        <Note testId="pause-backdrop">
+          <GuessNoteBody text={backdropText(b.hit.name)} why={backdropWhyText(b.why)} action={b.hit.inScene ? 'Make it clickable' : 'Select it'} onAction={() => makeClickable(b)} testId="pause-backdrop" />
+        </Note>
+      </div>
+    )
+  } else if (artShown && paused && top === newest[1]) {
+    note = (
+      <div onPointerEnter={() => artShown.hold(true)} onPointerLeave={() => artShown.hold(false)} className="min-w-0">
+        <Note testId="pause-art-guess">
+          <ArtGuessBody note={artShown.note} />
+        </Note>
+      </div>
+    )
+  } else if (savedShown) note = <SavedNote note={savedShown.note} onHover={savedShown.hold} />
+  else if (runShown) {
+    // Quiet: the engine already handled it (a behavior that ignored a hand move was started again where it was put).
+    note = (
+      <div onPointerEnter={() => runShown.hold(true)} onPointerLeave={() => runShown.hold(false)} className="min-w-0">
+        <NoteText testId="pause-run-note">
+          <span title={runShown.note.text}>{runShown.note.text}</span>
+        </NoteText>
+      </div>
+    )
+  } else if (paused && hint) note = <NoteText testId="pause-hint-line">{hint}</NoteText>
   else if (paused && tip.shown) {
     note = (
       <Note testId="pause-first" tone="warning">

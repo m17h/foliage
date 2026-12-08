@@ -190,7 +190,7 @@ export const occupySliders = (value: ZoneInput['sliders']) => {
 }
 
 /** Bottom-center items, lowest first. */
-const BOTTOM_ORDER = ['edit-original', 'paint', 'hint', 'empty-world']
+const BOTTOM_ORDER = ['edit-original', 'paint', 'hint', 'art-guess', 'empty-world']
 
 export function zoneInput(state: OverlayState, flat: boolean): ZoneInput {
   const topLeft = Object.values(state.topLeft).reduce<{ width: number; height: number } | null>((m, r) => (m && m.width >= r.width ? m : r), null)

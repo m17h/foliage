@@ -14,6 +14,7 @@ import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
 import {
+  PROJECT_DATA_DIR,
   PROJECT_DATA_DIRS,
   PROJECT_MANIFEST_FILE,
   PROJECT_TEMPLATES,
@@ -483,6 +484,24 @@ export async function listFiles(maxEntries = MAX_TREE_ENTRIES): Promise<FileNode
   }
 
   return walk(project.path, 0)
+}
+
+/**
+ * Text of one of the engine's own JSON files in the project's data folder (`.foliage/<name>`, e.g. the
+ * remembered choices for dropped art), or null when there is none. The game protocol does not serve
+ * dot folders, so the editor reads them here.
+ */
+export async function readProjectDataFile(name: string): Promise<string | null> {
+  if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]{0,40}\.json$/.test(name)) return null
+  const target = resolveInProject(`${PROJECT_DATA_DIR}/${name}`)
+  if (!target) return null
+  try {
+    const info = await stat(target)
+    if (!info.isFile() || info.size > 2 * 1024 * 1024) return null
+    return await readFile(target, 'utf8')
+  } catch {
+    return null
+  }
 }
 
 export async function readScene(relativePath: string): Promise<SceneReadResult> {

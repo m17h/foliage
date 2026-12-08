@@ -246,7 +246,7 @@ export function toggleBackdrop(ids: readonly string[], value?: boolean): void {
   if (!doc || !ids.length) return
   const on = value ?? !isBackdrop(ids[ids.length - 1]!)
   const name = ids.length === 1 ? (findEntity(doc, ids[0]!)?.name ?? 'object') : `${ids.length} objects`
-  scene().commit(on ? `Make ${name} a backdrop` : `${name} is no backdrop`, (d) => ({
+  scene().commit(on ? `Make ${name} a backdrop` : `Make ${name} clickable`, (d) => ({
     ...d,
     entities: d.entities.map((e) => {
       if (!ids.includes(e.id)) return e

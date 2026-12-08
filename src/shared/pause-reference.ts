@@ -60,8 +60,10 @@ the game made while running, with what made it; or \`ui\`, a piece of the game's
 - A plain click in the paused game goes through backdrops (the sky, the ground, background layers,
   anything covering most of the view); Alt+click selects them. Mark the sky, ground and background
   layers you make with the component \`"backdrop": true\` (\`false\` keeps a big object clickable).
-- A behavior that keeps where its object started (\`entity.position.clone()\` in setup) must
-  implement \`edited\` and take the new place there; without it, a hand move restarts it.
+- A behavior that keeps where its object started (\`entity.position.clone()\` in setup, or taken
+  lazily in update) must implement \`edited\` and take the new place there; without it, a hand move
+  restarts it (or, when it pulls the object back after Continue, the engine restarts it then and your
+  notes of the user's hand edits say "<Behavior> ignored a hand move"); check_game_code lists them.
 
 ### Leave the user where they were
 Pausing, picking and pictures change nothing in the game. Without a \`mode\`, play_game acts on a

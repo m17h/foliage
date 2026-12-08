@@ -343,7 +343,7 @@ export function offerFor(target: UiEditTarget): { text: string; own: OwnScreen |
     return { text: `${thing} ${target.what === 'button' ? 'is' : 'are'} part of a built-in card that always follows Screen style. Click the card to move or size all of it.`, own: null }
   }
   if (target.kind === 'node' && !target.top) {
-    return { text: 'Parts inside a panel follow its layout: move the whole panel, or change the order in the inspector.', own: null }
+    return { text: 'Parts inside a panel follow its layout: drag it among the others to change the order, or move the whole panel.', own: null }
   }
   return null
 }

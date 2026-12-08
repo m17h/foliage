@@ -17,7 +17,7 @@ import { evalCondition, fillTemplate, hasBindings, parseCondition, parseNumberSo
 import { actionList, CONTAINER_TYPES, DEFAULT_UI_PLACE, type UiAction, type UiDoc, type UiLength, type UiNode, type UiStyle } from '@shared/ui-doc/format'
 import type { HelpControl, HudLook } from '../gameplay/ui'
 import { placeBox, rgba, type Theme, type UiAnchor, type UiStyle as ScreenStyle } from '../gameplay/ui-style'
-import { bossBarHtml, cardChoiceCss, cardChoicePadding, cardFrameCss, cardTitleCss, controlsRowHtml, counterPillHtml, escapeHtml, healthBarHtml, heartsHtml, iconArtHtml, keyCapHtml, panelBoxStyle, rowBarHtml, statusPillHtml } from '../gameplay/ui-widgets'
+import { bossBarHtml, cardChoiceCss, cardChoicePadding, cardFrameCss, cardTitleCss, controlsRowHtml, counterPillHtml, escapeHtml, healthBarHtml, heartsHtml, iconArtHtml, keyCapHtml, panelBoxStyle, pillBoxCss, rowBarHtml, statusPillHtml } from '../gameplay/ui-widgets'
 import { docTheme, overlayTheme } from './theme'
 
 /** What a widget's render function gets (a widget is drawn by game code: `game.screens.widget`). */
@@ -491,6 +491,8 @@ export class UiDocView {
     if (node.type === 'panel') {
       const frame = node.frame ?? 'panel'
       if (frame === 'card') applyCss(e, cardFrameCss(t, this.look, ctx.u))
+      // A HUD readout like the kit's counters, lives and time: a light pill (bare, with a text shadow, in the pixel look).
+      else if (frame === 'pill') applyCss(e, pillBoxCss(t, this.look, ctx.u))
       else if (frame === 'panel') {
         Object.assign(e.style, panelBoxStyle(t, this.look, ctx.u))
         e.style.padding = t.pixel ? `${ctx.u * 3}px ${ctx.u * 5}px` : '0.75em 1.1em'

@@ -50,9 +50,10 @@
       "status": "built",
       "kind": "story",
       "section": "in-the-game",
-      "note": "ScoreDisplay behavior on the Game object.",
+      "note": "ScoreKeeper behavior on the Game object counts; the HUD is the UI document ui/hud.ui.json, shown by the Screen behavior on the same object.",
       "links": [
-        "behavior:ScoreDisplay",
+        "behavior:ScoreKeeper",
+        "file:ui/hud.ui.json",
         "entity:game"
       ]
     },

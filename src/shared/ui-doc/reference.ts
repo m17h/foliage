@@ -45,11 +45,12 @@ writing the file (the file check answers mistakes, and lost hand-set values).
   size (×)}; inside containers they flow. width/height: "40%" of the view, "12em", or a number (em).
 - Every node: id (unique), type, name?, place?, width?, height?, visible? (a condition), style?.
   Types and their fields: ${fields}.
-- panel frame: panel (the HUD's panels) | card (the title and menu cards) | none. Containers: gap,
+- panel frame: panel (the HUD's panels) | card (the title and menu cards) | pill (a readout like the
+  HUD's counters, lives and time: icon and value, light) | none. Containers: gap,
   padding (em), align start|center|end|stretch. text role: ${TEXT_ROLES.join(', ')}. Buttons, toggles,
   sliders (min, max, step) and choices (options [{value, label}]) are what the keys pick, in order;
   toggles/sliders/choices write their value path (settings, save, sliders, data, inventory) unless
-  they have an action. keys: the player's key for an action ("jump", or pick|back|move), follows
+  they have an action. keys: the player's key for an action ("jump", "move"; or the menus' pick|back|choose), follows
   rebinding. controls: the how-to-play row. hearts {value, max (default player.health/maxHealth),
   health: hearts|bar, perHeart}; counters {counters: ["coins"] or ["*"]}; bossBar; status (lives,
   time). list {items: "inventory.items" or "data.<key>" (an array), template (a node using item.<field>

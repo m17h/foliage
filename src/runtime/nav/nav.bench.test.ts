@@ -18,7 +18,7 @@ import ringRunner from '../../demos/ring-runner/scenes/main.scene.json'
 import Collectible from '../../demos/ring-runner/behaviors/Collectible'
 import FollowCamera from '../../demos/ring-runner/behaviors/FollowCamera'
 import PlayerController from '../../demos/ring-runner/behaviors/PlayerController'
-import ScoreDisplay from '../../demos/ring-runner/behaviors/ScoreDisplay'
+import ScoreKeeper from '../../demos/ring-runner/behaviors/ScoreKeeper'
 
 let t: TestGame | null = null
 afterEach(() => {
@@ -179,7 +179,7 @@ describe.skipIf(!bench)('3D navigation measurements', () => {
       { path: 'behaviors/Collectible.ts', exports: { default: Collectible } },
       { path: 'behaviors/FollowCamera.ts', exports: { default: FollowCamera } },
       { path: 'behaviors/PlayerController.ts', exports: { default: PlayerController } },
-      { path: 'behaviors/ScoreDisplay.ts', exports: { default: ScoreDisplay } },
+      { path: 'behaviors/ScoreKeeper.ts', exports: { default: ScoreKeeper } },
     ]
     t = await createTestGame(doc, modules)
     await settle(t)

@@ -109,6 +109,27 @@ describe('UI documents look like the kit', () => {
     expect(p.style.bottom).toBe('calc(2.5% + 27px)')
     expect(p.style.fontSize).toBe('1.5em')
   })
+
+  it('a panel with frame "pill" is boxed like the kit HUD counters: a light pill, bare with a text shadow in the pixel look', () => {
+    const doc: UiDoc = {
+      ...uiTemplate('hud-panel'),
+      nodes: [{ id: 'gems', type: 'panel', frame: 'pill', place: { at: 'top-left' }, children: [{ id: 'row', type: 'row', children: [{ id: 'icon', type: 'icon', icon: 'gem' }, { id: 'count', type: 'text', text: '3 / 8' }] }] }],
+    }
+    for (const look of ['pixel', 'clean', 'storybook'] as const) {
+      const pill = draw(doc, look).root.children[0]!
+      if (look === 'pixel') {
+        expect(pill.style.background ?? '', look).toBe('')
+        expect(pill.style.textShadow, look).toMatch(/^\d+(\.\d+)?px \d+(\.\d+)?px 0 #0b0814$/)
+        expect(pill.style.padding, look).toMatch(/^\d+px \d+px \d+px \d+px$/)
+      } else {
+        expect(pill.style.background, look).toBeTruthy()
+        expect(pill.style.borderRadius, look).toBeTruthy()
+        expect(pill.style.padding, look).toBe('0.15em 0.6em 0.15em 0.35em')
+      }
+      // Not the HUD's panel frame (its pixel frame, its padding).
+      expect(pill.style.boxShadow ?? '', look).not.toContain('#0b0814, 0 0 0')
+    }
+  })
 })
 
 describe('UI documents follow the game', () => {

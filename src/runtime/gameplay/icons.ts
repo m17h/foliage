@@ -64,6 +64,17 @@ const GRIDS: Record<string, string[]> = {
     '.kYyyyYk.',
     '..kkkkk..',
   ],
+  ring: [
+    '..kkkkk..',
+    '.kyyyywk.',
+    'kyykkkywk',
+    'kyk...kyk',
+    'kyk...kyk',
+    'kyk...kyk',
+    'kYykkkyYk',
+    '.kYYyYYk.',
+    '..kkkkk..',
+  ],
   key: [
     '..kkk....',
     '.kyywk...',
@@ -201,7 +212,7 @@ const GRIDS: Record<string, string[]> = {
   ],
 }
 
-export const BUILTIN_ICONS = ['heart', 'coin', 'key', 'gem', 'star', 'potion', 'arrow', 'bomb', 'apple', 'scroll'] as const
+export const BUILTIN_ICONS = ['heart', 'coin', 'ring', 'key', 'gem', 'star', 'potion', 'arrow', 'bomb', 'apple', 'scroll'] as const
 export type BuiltinIcon = (typeof BUILTIN_ICONS)[number]
 
 export function isBuiltinIcon(name: string): name is BuiltinIcon {

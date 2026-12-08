@@ -18,14 +18,15 @@ import {
   type ProjectTemplate,
 } from '@shared/project'
 import { parseScene, serializeScene, stringifyPretty } from '@shared/scene'
+import { isUiDocPath, parseUiDoc, serializeUiDoc } from '@shared/ui-doc/format'
 // Template scenes and demo games live in src/templates and src/demos as real, type-checked files.
 import scene3dSource from '../../templates/3d/scenes/main.scene.json?raw'
 import scene2dSource from '../../templates/2d/scenes/main.scene.json?raw'
 
-/** Every demo's project files: code, scenes, boards and sheets as text, images as data URLs (written out as bytes). */
+/** Every demo's project files: code, scenes, boards, UI documents and sheets as text, images as data URLs (written out as bytes). */
 const DEMOS_ROOT = '../../demos/'
 const demoText = import.meta.glob<string>(
-  ['../../demos/*/behaviors/**/*.ts', '../../demos/*/scenes/**/*.json', '../../demos/*/boards/**/*.json', '../../demos/*/assets/**/*.json'],
+  ['../../demos/*/behaviors/**/*.ts', '../../demos/*/scenes/**/*.json', '../../demos/*/boards/**/*.json', '../../demos/*/ui/**/*.json', '../../demos/*/assets/**/*.json'],
   { query: '?raw', import: 'default', eager: true },
 )
 const demoImages = import.meta.glob<string>('../../demos/*/assets/**/*.png', { query: '?inline', import: 'default', eager: true })
@@ -56,6 +57,13 @@ function canonicalBoard(source: string, origin: string): string {
   const parsed = parseBoard(source)
   if (!parsed.ok || parsed.warnings.length) throw new Error(`The plan board of ${origin} is invalid: ${parsed.ok ? parsed.warnings.join(' ') : parsed.error}`)
   return serializeBoard(parsed.doc)
+}
+
+/** A UI document (menu, HUD panel, screen) shipped with the engine, validated and written in the canonical format. */
+function canonicalUiDoc(source: string, origin: string): string {
+  const parsed = parseUiDoc(source)
+  if (!parsed.ok || parsed.warnings.length) throw new Error(`A UI document of ${origin} is invalid: ${parsed.ok ? parsed.warnings.join(' ') : parsed.error}`)
+  return serializeUiDoc(parsed.doc)
 }
 
 /** Bytes of a base64 data URL. */
@@ -111,7 +119,13 @@ export function buildDemoFiles(name: string, demo: DemoId): ProjectFiles {
     const path = key.slice(prefix.length)
     content.push([
       path,
-      path.endsWith('.scene.json') ? canonicalScene(text, `the ${demo} demo`) : path.endsWith('.board.json') ? canonicalBoard(text, `the ${demo} demo`) : text,
+      path.endsWith('.scene.json')
+        ? canonicalScene(text, `the ${demo} demo`)
+        : path.endsWith('.board.json')
+          ? canonicalBoard(text, `the ${demo} demo`)
+          : isUiDocPath(path)
+            ? canonicalUiDoc(text, `the ${demo} demo`)
+            : text,
     ])
   }
   for (const [key, url] of Object.entries(demoImages)) if (key.startsWith(prefix)) content.push([key.slice(prefix.length), dataUrlBytes(url)])

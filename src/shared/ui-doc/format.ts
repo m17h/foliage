@@ -163,8 +163,8 @@ export interface UiNode {
   padding?: number
   /** Grid: how many columns. */
   columns?: number
-  /** Panel: its frame (panel: the HUD's panels; card: the title and menu cards'; none). */
-  frame?: 'panel' | 'card' | 'none'
+  /** Panel: its frame (panel: the HUD's panels; card: the title and menu cards'; pill: the HUD's counters, lives and time; none). */
+  frame?: 'panel' | 'card' | 'pill' | 'none'
   /** Text with values ("Gold: {inventory.gold}"); a button's or row's label. */
   text?: string
   role?: TextRole
@@ -179,7 +179,7 @@ export interface UiNode {
   options?: { value: string | number | boolean; label: string }[]
   /** A project image ("assets/logo.png"). */
   image?: string
-  /** A built-in icon (heart, coin, key, gem, star, potion, arrow, bomb, apple, scroll) or a project image. */
+  /** A built-in icon (heart, coin, ring, key, gem, star, potion, arrow, bomb, apple, scroll) or a project image. */
   icon?: string
   fit?: 'contain' | 'cover'
   /** List: the path of the list to repeat over ("inventory.items", "data.quests"); `template` is drawn per item (item.<field>, index). */
@@ -187,7 +187,7 @@ export interface UiNode {
   template?: UiNode
   /** List: shown when it is empty. */
   empty?: string
-  /** Keys: an input action ("jump"), or pick / back / move (the menus' keys); shows the key or button the player has for it. */
+  /** Keys: an input action ("jump", "move"), or pick / back / choose (the menus' keys); shows the key or button the player has for it. */
   key?: string
   /** Hearts: hearts or a bar. */
   health?: 'hearts' | 'bar'
@@ -248,7 +248,7 @@ export const UiNodeSchema: z.ZodType<UiNode> = z.lazy(() =>
     align: z.enum(['start', 'center', 'end', 'stretch']).optional(),
     padding: z.number().min(0).max(20).optional(),
     columns: z.number().int().min(1).max(12).optional(),
-    frame: z.enum(['panel', 'card', 'none']).optional(),
+    frame: z.enum(['panel', 'card', 'pill', 'none']).optional(),
     text: z.string().max(2000).optional(),
     role: z.enum(TEXT_ROLES).optional(),
     action: Actions.optional(),

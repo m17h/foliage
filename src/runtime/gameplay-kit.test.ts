@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { buildRegistry } from './behaviors'
 import { BUILTIN_MODULES } from './builtin'
 import { createTestGame, type TestGame } from './testing'
-import { healthOf, inventoryOf, damage } from './gameplay'
+import { healthOf, inventoryOf, damage, iconFor, iconSvg, isBuiltinIcon } from './gameplay'
 import { PLACEHOLDER_COLLIDER } from '@shared/character2d/placeholder'
 import { GAMEPLAY_REFERENCE } from '@shared/gameplay/reference'
 
@@ -463,5 +463,15 @@ describe('gameplay kit: engine behaviors', () => {
     key('KeyD', false)
     expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.02) // no sliding up the wall
     expect(t.warnings.filter((w) => w.includes('changed its z')).length).toBe(1)
+  })
+})
+
+describe('gameplay kit: icons', () => {
+  it('counters get an icon from their name; rings have their own (not springs or earrings)', () => {
+    expect(['coins', 'Gold', 'gems', 'rings', 'Ring', 'magic_ring', 'spring', 'earrings', 'keys'].map(iconFor)).toEqual(['coin', 'coin', 'gem', 'ring', 'ring', 'ring', 'star', 'star', 'key'])
+    expect(isBuiltinIcon('ring')).toBe(true)
+    // A hole in the middle: the ring is drawn with no pixel at its center.
+    expect(iconSvg('ring')).toContain('viewBox="0 0 9 9"')
+    expect(iconSvg('ring')).not.toMatch(/<rect x="4" y="4"/)
   })
 })

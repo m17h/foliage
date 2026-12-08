@@ -43,6 +43,8 @@ describe('which project files an export carries', () => {
     expect(classifyPath('package.json')).toBe('editor')
     expect(classifyPath('assets/data/package.json')).toBe('game')
     expect(classifyPath('boards')).toBe('game')
+    // UI documents (menus, HUD panels) are read by the game.
+    expect(classifyPath('ui/hud.ui.json')).toBe('game')
     expect(classifyPath('assets/boards/sign.png')).toBe('game')
   })
 

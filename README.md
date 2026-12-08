@@ -250,7 +250,9 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   Add › More › Screens makes one from a template (menu, shop, HUD panel,
   settings, dialog); Preview screens lists them and draws them with sample
   values. Claude is told this is the default for menus and screens (not a
-  ban: `game.addUI` stays for what the format can't show).
+  ban: `game.addUI` stays for what the format can't show). The demos draw their HUDs
+  this way: `ui/hud.ui.json` on a Screen behavior, its texts bound to `data.<key>` values
+  the game code sets (`game.screens.data.set`), its controls line `keys` nodes.
 - **3D walkers use a navmesh and steer as a crowd.** The first 3D walker
   (Enemy, Companion, `NavAgent`) or `game.nav` call bakes a tiled Recast
   navmesh (recast-navigation-js, MIT; its WebAssembly is loaded only then)

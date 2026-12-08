@@ -182,9 +182,7 @@
       "name": "Game",
       "components": {
         "behaviors": {
-          "GemCounter": {
-            "helpSeconds": 0
-          },
+          "GemCounter": {},
           "GameRules": {
             "goal": "none",
             "title": true,
@@ -192,6 +190,10 @@
             "winText": "You made it!",
             "winEvent": "goal-reached",
             "winSound": ""
+          },
+          "UiScreen": {
+            "file": "ui/hud.ui.json",
+            "shows": "always"
           }
         }
       }

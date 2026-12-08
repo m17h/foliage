@@ -116,6 +116,8 @@ describe('export game', () => {
     expect(served).toContain('game.js')
     expect(served).toContain('project/scenes/main.scene.json')
     expect(served).toContain('project/controls.json')
+    // The HUD is a UI document the game reads.
+    expect(served).toContain('project/ui/hud.ui.json')
     for (const file of served) expect(existsSync(join(game, ...file.split('/')))).toBe(true)
     // No editor files, plans or source code.
     expect(served.some((f) => /boards\/|\.board\.json|AGENTS\.md|CLAUDE\.md|foliage\.project\.json|\.foliage|\.ts$|behaviors\//.test(f))).toBe(false)

@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { parseUiDoc, type UiDoc } from '@shared/ui-doc/format'
 import { UiDocView, type RenderHost } from '@runtime/ui-doc/render'
-import { sampleReader } from '@runtime/ui-doc/read'
+import { sampleKeys, sampleReader } from '@runtime/ui-doc/read'
 import { previewLook, type PreviewInputs } from '@runtime/gameplay/ui-preview'
 import { styleFromParams } from '@runtime/gameplay/ui-style'
 import { bridge } from '@/lib/bridge'
@@ -69,7 +69,7 @@ export function DocPreview({ path, inputs }: { path: string; inputs: PreviewInpu
       read: sampleReader(doc.sample ?? {}, inputs.projectName),
       url: (p) => projectFileUrl(p),
       run: () => {},
-      keys: (name) => (name === 'pick' ? ['Space', 'Enter'] : name === 'back' ? ['Esc'] : name === 'move' ? ['↑ ↓'] : [name.charAt(0).toUpperCase() + name.slice(1)]),
+      keys: sampleKeys,
       howToPlay: () => ({ controls: SAMPLE_CONTROLS }),
       widget: () => null,
     }

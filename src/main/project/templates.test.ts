@@ -8,6 +8,7 @@ import { BOARD_GUIDE, ENGINE_GUIDE_FILE, GAME_CODE_GUIDE, SCENE_FORMAT_GUIDE } f
 import { parseSpriteSheet } from '@shared/sprite'
 import { isRigPath, parseRig, rigSources, sourcePath } from '@shared/rig/format'
 import { parseBoard } from '@shared/board'
+import { parseUiDoc, serializeUiDoc } from '@shared/ui-doc/format'
 import { buildDemoFiles, buildTemplateFiles, type ProjectFiles } from './templates'
 
 const ALL: [string, () => ProjectFiles][] = [
@@ -71,8 +72,9 @@ describe('demos', () => {
     expect(scene.ok).toBe(true)
     if (!scene.ok) return
     const used = new Set(scene.doc.entities.flatMap((e) => Object.keys(e.components.behaviors ?? {})))
-    expect([...used].sort()).toEqual(['Collectible', 'FollowCamera', 'PlayerController', 'ScoreDisplay'])
+    expect([...used].sort()).toEqual(['Collectible', 'FollowCamera', 'PlayerController', 'ScoreKeeper', 'UiScreen'])
     for (const name of used) {
+      if ((ENGINE_BEHAVIORS as readonly string[]).includes(name)) continue
       const source = files.get(`behaviors/${name}.ts`)
       expect(source, name).toContain(`name: '${name}'`)
       expect(source).toContain(`from 'engine'`)
@@ -117,6 +119,26 @@ describe('demos', () => {
       }
     }
     expect(files.has('assets/.gitkeep')).toBe(false)
+  })
+
+  it.each(DEMO_IDS)('%s: ships the UI documents its Screen behaviors show (its HUD), valid and in the canonical format', (demo) => {
+    const files = buildDemoFiles('Demo', demo)
+    const scene = parseScene(files.get('scenes/main.scene.json') as string)
+    if (!scene.ok) throw new Error(scene.error)
+    const shown = scene.doc.entities.flatMap((e) => {
+      const screen = e.components.behaviors?.UiScreen as { file?: string } | undefined
+      return screen?.file ? [screen.file] : []
+    })
+    expect(shown).toEqual(['ui/hud.ui.json'])
+    for (const path of shown) {
+      const text = files.get(path)
+      expect(typeof text, path).toBe('string')
+      const doc = parseUiDoc(text as string)
+      expect(doc.ok && doc.warnings, path).toEqual([])
+      expect(text).toBe(doc.ok ? serializeUiDoc(doc.doc) : '')
+    }
+    // No code draws the HUD: the demos' behaviors count, the documents show.
+    for (const [path, content] of files) if (path.startsWith('behaviors/')) expect(content, path).not.toContain('addUI')
   })
 
   it.each(DEMO_IDS)('%s: copies only the game, not its card preview, under the chosen name', (demo) => {

@@ -395,6 +395,7 @@ export function iconFor(name: string): string {
   if (/coin|gold|money|cash/.test(n)) return 'coin'
   if (/key/.test(n)) return 'key'
   if (/gem|crystal|diamond|ruby|jewel/.test(n)) return 'gem'
+  if (/(^|[^a-z])rings?([^a-z]|$)/.test(n)) return 'ring'
   if (/heart|life|lives/.test(n)) return 'heart'
   if (/star/.test(n)) return 'star'
   if (/potion|flask/.test(n)) return 'potion'

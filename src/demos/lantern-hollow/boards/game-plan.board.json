@@ -38,10 +38,11 @@
       "status": "built",
       "kind": "quest",
       "section": "in-the-game",
-      "note": "Gem behavior on each gem; GemCounter on the Game object.",
+      "note": "Gem behavior on each gem; GemCounter on the Game object counts them; the HUD is the UI document ui/hud.ui.json, shown by the Screen behavior on the same object.",
       "links": [
         "behavior:Gem",
         "behavior:GemCounter",
+        "file:ui/hud.ui.json",
         "entity:game"
       ]
     },

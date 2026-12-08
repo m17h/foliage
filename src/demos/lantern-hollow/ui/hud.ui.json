@@ -1,0 +1,28 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "HUD",
+  "layer": "hud",
+  "look": "game",
+  "nodes": [
+    {
+      "id": "gems",
+      "name": "Gem count",
+      "type": "panel",
+      "frame": "pill",
+      "place": { "at": "top-left", "x": 0, "y": 0, "size": 1 },
+      "children": [
+        {
+          "id": "gem-row",
+          "type": "row",
+          "gap": 0.4,
+          "children": [
+            { "id": "gem-icon", "type": "icon", "icon": "gem" },
+            { "id": "count", "type": "text", "text": "{data.gems} / {data.gemsTotal}" }
+          ]
+        }
+      ]
+    }
+  ],
+  "sample": { "data.gems": 3, "data.gemsTotal": 8 }
+}

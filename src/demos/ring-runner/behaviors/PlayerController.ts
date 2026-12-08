@@ -6,7 +6,9 @@ import { defineBehavior } from 'engine'
  * moves the character relative to the camera, "jump" jumps and "sprint" runs
  * faster. Which keys and buttons those are is set in controls.json (the
  * Controls screen), never here. The entity needs a kinematic body and a solid
- * collider (a capsule works best).
+ * collider (a capsule works best). The controls hint at the bottom of the
+ * screen is in the HUD document (ui/hud.ui.json): its "keys" nodes show the
+ * key or button the player has for each action, on the device in use.
  */
 export default defineBehavior({
   name: 'PlayerController',
@@ -35,7 +37,6 @@ export default defineBehavior({
       description: 'How strongly the character is pulled down. Higher feels snappier, lower feels floaty.',
     },
     turnSpeed: { type: 'number', default: 720, min: 90, max: 2000, step: 10, unit: '°/s', label: 'Turn speed', description: 'How quickly the character turns to face where it runs.' },
-    showControls: { type: 'boolean', default: true, label: 'Show controls', description: 'Shows how to move and jump at the bottom of the screen.' },
   },
 
   setup({ entity, params, game }) {
@@ -44,17 +45,8 @@ export default defineBehavior({
     const forward = new THREE.Vector3()
     const right = new THREE.Vector3()
     const UP = new THREE.Vector3(0, 1, 0)
-    const help = game.addUI('<div style="position:absolute; bottom:16px; width:100%; text-align:center; font-size:14px; opacity:0.75"></div>')
 
     return {
-      update() {
-        // hint() names what the player's device uses ("Space" on a keyboard, "A" or "Cross" on a controller)
-        // and changes as soon as the player switches.
-        const input = game.input
-        const text = params.showControls ? `${input.hint('move')} to move · ${input.hint('jump')} to jump · hold ${input.hint('sprint')} to sprint` : ''
-        if (help.textContent !== text) help.textContent = text
-      },
-
       fixedUpdate(dt) {
         const input = game.input
 

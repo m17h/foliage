@@ -78,7 +78,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
 
 /** Whether the project's controls have this action (a character's setting may name one that is gone). */
-function hasAction(game: Game, id: string): boolean {
+export function hasAction(game: Game, id: string): boolean {
   if (!id) return false
   const doc = (game.input as { controlsDoc?: { actions?: readonly { id: string }[] } }).controlsDoc
   return doc?.actions ? doc.actions.some((a) => a.id === id) : true

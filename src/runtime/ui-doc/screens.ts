@@ -15,7 +15,7 @@ import { fillTemplate, parsePath, parseTemplate, type BindReader } from '@shared
 import { actionList, findNode, isUiDocPath, readUiDoc, UI_DOC_SUFFIX, type UiAction, type UiDoc, type UiNode } from '@shared/ui-doc/format'
 import type { Game } from '../api'
 import { currentOwner } from '../scope'
-import { controlsHint } from '../gameplay/help'
+import { controlsHint, hasAction } from '../gameplay/help'
 import { restartLevel } from '../gameplay/loop'
 import { menuPressed } from '../gameplay/pause'
 import { SettingsMenu } from '../gameplay/settings-menu'
@@ -569,13 +569,16 @@ export class ScreensImpl implements Screens {
     if (ref) this.game.sound.play(ref, { group: 'interface', volume: 0.6 })
   }
 
-  /** Names of the keys for an input action, or the menus' pick / back / move, for the device in use. */
+  /** Names of the keys for an input action, or the menus' pick / back / choose, for the device in use. */
   keyNames(name: string): string[] {
     const input = this.game.input
     const pad = input.device === 'gamepad'
     if (name === 'pick') return pad ? [input.hint('GamepadA') || 'A'] : ['Space', 'Enter']
     if (name === 'back') return [pad ? input.hint('GamepadB') || 'B' : 'Esc']
-    if (name === 'move') return [pad ? 'D-pad' : '↑ ↓']
+    // "move" is the game's own action when the controls have it (a HUD's "WASD to move"); "choose" is the menus' up and down.
+    const own = name === 'move' && hasAction(this.game, 'move') ? input.hint('move') : ''
+    if (own) return [own]
+    if (name === 'move' || name === 'choose') return [pad ? 'D-pad' : '↑ ↓']
     if (name === 'pause') return [input.hint('pause') || (pad ? 'Start' : 'Esc')]
     return [input.hint(name) || name]
   }

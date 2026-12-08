@@ -24,6 +24,17 @@ const modules = Object.entries(behaviors).map(([name, definition]) => ({ path: `
 const sheets = import.meta.glob(['../demos/lantern-hollow/assets/**/*.sprite.json', '../demos/lantern-hollow/assets/**/*.rig.json'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 const images = import.meta.glob('../demos/lantern-hollow/assets/**/*.png', { query: '?inline', import: 'default', eager: true }) as Record<string, string>
 const local = (key: string) => key.replace('../demos/lantern-hollow/', '')
+// The HUD is a UI document (shown by the Screen behavior on the Game object); its text reads what GemCounter counts.
+const uiDocs = import.meta.glob('../demos/lantern-hollow/ui/*.ui.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const files = new Map(Object.entries(uiDocs).map(([key, text]) => [local(key), new TextEncoder().encode(text)]))
+const HUD = 'ui/hud.ui.json'
+
+/** The demo's main scene running headless, its HUD file loaded. */
+async function createDemo(options: { save?: string | null } = {}): Promise<TestGame> {
+  const game = await createTestGame(scene, modules, { spriteIO, files, ...options })
+  await new Promise((r) => setTimeout(r, 0))
+  return game
+}
 
 /** Width and height from a PNG's header (bytes 16-23). */
 function pngSize(dataUrl: string): { width: number; height: number } {
@@ -86,7 +97,7 @@ describe('Lantern Hollow demo', () => {
   })
 
   it('loads every sheet, fits colliders to the art and starts without problems', async () => {
-    t = await createTestGame(scene, modules, { spriteIO })
+    t = await createDemo()
     expect(t.errors).toEqual([])
     expect(t.warnings).toEqual([])
     for (const entity of t.world.list) if (entity.sprite) expect(entity.sprite.ready, entity.id).toBe(true)
@@ -97,11 +108,13 @@ describe('Lantern Hollow demo', () => {
     const hits = t.physics.overlapPoint(platform.position.clone().setY(2.5))
     expect(hits.map((e) => e.id)).toContain('platform-1')
     expect(t.physics.overlapPoint(platform.position.clone().setY(2.7)).map((e) => e.id)).not.toContain('platform-1')
-    expect(t.ui[0]!.textContent).toBe('Gems: 0 / 8')
+    expect(t.game.screens.shown).toEqual([HUD])
+    expect(t.game.screens.node(HUD, 'count')!.text).toBe('0 / 8')
+    expect(t.warnings).toEqual([])
   })
 
   it('runs, jumps onto a platform and collects a gem; the camera follows', async () => {
-    t = await createTestGame(scene, modules, { spriteIO })
+    t = await createDemo()
     const player = t.world.getEntity('player')!
     const camera = t.world.getEntity('main-camera')!
     startPlay()
@@ -129,7 +142,7 @@ describe('Lantern Hollow demo', () => {
     expect(player.position.x).toBeGreaterThan(3.7)
     expect(player.position.x).toBeLessThan(6.3)
     expect(t.world.getEntity('gem-1')).toBeNull()
-    expect(t.ui[0]!.textContent).toBe('Gems: 1 / 8')
+    expect(t.game.screens.node(HUD, 'count')!.text).toBe('1 / 8')
     expect(player.sprite!.animation).toBe('idle')
     // The camera keeps its view inside the level's left edge and its distance in Z.
     expect(camera.position.x - viewHalfSize(t.game.camera, 50).x).toBeGreaterThanOrEqual(-6 - 1e-6)
@@ -140,7 +153,7 @@ describe('Lantern Hollow demo', () => {
   it('makes a short hop when jump is tapped (variable jump height)', async () => {
     const peak = async (holdSteps: number) => {
       t?.dispose()
-      t = await createTestGame(scene, modules, { spriteIO })
+      t = await createDemo()
       const player = t.world.getEntity('player')!
       startPlay()
       t.step(10)
@@ -186,7 +199,7 @@ describe('Lantern Hollow demo', () => {
     [650, 330],
     [1600, 900],
   ])('frames the hero fully the moment Play starts (%i x %i)', async (width, height) => {
-    t = await createTestGame(scene, modules, { spriteIO })
+    t = await createDemo()
     const component = CameraComponentSchema.parse(scene.entities.find((e) => e.id === 'main-camera')!.components.camera)
     fitCameraToView(t.game.camera, width, height, component)
     t.step(1)
@@ -207,9 +220,9 @@ describe('Lantern Hollow demo', () => {
   })
 
   it('keeps the gems taken when continuing: 3 / 8 on the HUD and those gems gone', async () => {
-    t = await createTestGame(scene, modules, { spriteIO })
+    t = await createDemo()
     const player = () => t!.world.getEntity('player')!
-    const hud = () => t!.ui.filter((e) => !e.removed && e.textContent.startsWith('Gems:')).at(-1)?.textContent
+    const hud = () => t!.game.screens.node(HUD, 'count')?.text
     t.step(15)
     tap('Enter')
     for (const id of ['gem-1', 'gem-2', 'gem-3']) {
@@ -218,33 +231,33 @@ describe('Lantern Hollow demo', () => {
       t.step(4)
       expect(t.world.getEntity(id), id).toBeNull()
     }
-    expect(hud()).toBe('Gems: 3 / 8')
+    expect(hud()).toBe('3 / 8')
     player().position.set(30, 0.2, 0)
     t.step(10)
     saveOnQuit(t.game)
     const saved = t.saved.text
     t.dispose()
-    t = await createTestGame(scene, modules, { spriteIO, save: saved })
+    t = await createDemo({ save: saved })
     t.step(15)
     tap('Enter') // Continue
     await new Promise((r) => setTimeout(r, 0))
     t.step(5)
     expect(player().position.x).toBeCloseTo(30, 0)
-    expect(hud()).toBe('Gems: 3 / 8')
+    expect(hud()).toBe('3 / 8')
     for (const id of ['gem-1', 'gem-2', 'gem-3']) expect(t.world.getEntity(id)!.enabled, id).toBe(false)
     expect(t.world.getEntity('gem-4')!.enabled).toBe(true)
     // Walking back over a taken gem gives nothing.
     const at = t.world.getEntity('gem-1')!.position
     player().position.set(at.x, at.y - 0.5, 0)
     t.step(4)
-    expect(hud()).toBe('Gems: 3 / 8')
+    expect(hud()).toBe('3 / 8')
     expect(t.errors).toEqual([])
   })
 
   // Phase 3 "done when": title → win → restart → continue after quitting, with no code of its own
   // (Game rules on the Game object: title card, the portal's "goal-reached" wins, the resting wisp is a Checkpoint).
   it('goes title → win → play again → continue after quitting', async () => {
-    t = await createTestGame(scene, modules, { spriteIO })
+    t = await createDemo()
     const rules = () => t!.world.getEntity('game')!.get('GameRules') as unknown as { state: string }
     const player = () => t!.world.getEntity('player')!
     t.step(15)
@@ -273,7 +286,7 @@ describe('Lantern Hollow demo', () => {
     expect(saved).toContain('"checkpoint":[30,')
     t.dispose()
     // Started again: the title card offers Continue (picked), and Continue goes back to the wisp.
-    t = await createTestGame(scene, modules, { spriteIO, save: saved })
+    t = await createDemo({ save: saved })
     t.step(15)
     expect(rules().state).toBe('title')
     tap('Enter')

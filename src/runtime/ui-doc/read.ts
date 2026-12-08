@@ -5,7 +5,9 @@
  * action (a slider, a switch) changes the game.
  */
 import type { BindPath, BindReader } from '@shared/ui-doc/bind'
+import { DEFAULT_CONTROLS } from '@shared/controls'
 import type { Game } from '../api'
+import { actionHint } from '../bindings'
 import { findPlayer, healthOf, iconFor, inventoryOf, loopRules, stillInScene } from '../gameplay/kit'
 
 /**
@@ -163,6 +165,20 @@ export function sampleReader(sample: Readonly<Record<string, unknown>> = {}, pro
         return undefined
     }
   }
+}
+
+/**
+ * Key names for `keys` nodes in previews and pictures (no game): the menus' keys, and an input
+ * action's keyboard keys in the default controls ("move" → "WASD", "jump" → "Space").
+ */
+export function sampleKeys(name: string): string[] {
+  if (name === 'pick') return ['Space', 'Enter']
+  if (name === 'back' || name === 'pause') return ['Esc']
+  if (name === 'choose') return ['↑ ↓']
+  const action = DEFAULT_CONTROLS.actions.find((a) => a.id === name)
+  if (action) return [actionHint(action, 'keyboard', { layout: 'xbox', platform: 'other' })]
+  if (name === 'move') return ['↑ ↓']
+  return [name.charAt(0).toUpperCase() + name.slice(1)]
 }
 
 /** Writes a value for a `set` or `toggle` action; false (with why) when the path can't be written. */

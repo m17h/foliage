@@ -146,4 +146,21 @@ describe('GameRules with its cards as UI documents', () => {
     expect(t.game.screens.shown).toEqual(['ui/hud.ui.json'])
     expect(t.game.paused).toBe(false)
   })
+
+  it('keys: "move" shows the move action (a HUD controls line), "choose" the menu keys for up and down', async () => {
+    t = await createTestGame(scene({}))
+    const keys = (name: string) => screensOf(t!.game)!.keyNames(name)
+    expect([keys('move'), keys('jump'), keys('choose'), keys('pick')]).toEqual([['WASD'], ['Space'], ['↑ ↓'], ['Space', 'Enter']])
+    // A controller: its stick moves, the D-pad picks in menus.
+    const pad = { id: 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', index: 0, connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === 0, value: i === 0 ? 1 : 0 })) }
+    t.input.updateGamepads([pad])
+    t.step(1)
+    expect([keys('move'), keys('choose')]).toEqual([['Left stick'], ['D-pad']])
+    // Controls without a move action: the menus' arrows, as before.
+    t.input.updateGamepads([])
+    t.input.setControls({ ...t.input.controlsDoc, actions: t.input.controlsDoc.actions.filter((a) => a.id !== 'move') })
+    t.input.setReal('KeyA', true)
+    t.step(1)
+    expect(keys('move')).toEqual(['↑ ↓'])
+  })
 })

@@ -1,0 +1,52 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "HUD",
+  "layer": "hud",
+  "look": "game",
+  "nodes": [
+    {
+      "id": "score",
+      "name": "Ring count",
+      "type": "panel",
+      "frame": "pill",
+      "place": { "at": "top-left", "x": 0, "y": 0, "size": 1 },
+      "children": [
+        {
+          "id": "count-row",
+          "type": "row",
+          "gap": 0.4,
+          "children": [
+            { "id": "ring-icon", "type": "icon", "icon": "ring" },
+            { "id": "count", "type": "text", "text": "Rings: {data.rings} / {data.ringsTotal}" },
+            { "id": "points", "type": "text", "role": "line", "text": "({data.score} points)", "visible": "data.score != data.rings" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "found-all",
+      "name": "All found message",
+      "type": "text",
+      "role": "title",
+      "place": { "at": "center", "x": 0, "y": 8, "size": 1 },
+      "text": "You found them all!",
+      "visible": "data.allFound",
+      "style": { "textColor": "#ffd34a" }
+    },
+    {
+      "id": "controls",
+      "name": "Controls hint",
+      "type": "row",
+      "place": { "at": "bottom", "x": 0, "y": 0, "size": 1 },
+      "gap": 1.2,
+      "style": { "textSize": 0.7 },
+      "children": [
+        { "id": "move-key", "type": "keys", "key": "move", "text": "to move" },
+        { "id": "jump-key", "type": "keys", "key": "jump", "text": "to jump" },
+        { "id": "sprint-key", "type": "keys", "key": "sprint", "text": "hold to sprint" }
+      ]
+    }
+  ],
+  "sample": { "data.rings": 2, "data.ringsTotal": 5, "data.score": 2, "data.allFound": false }
+}

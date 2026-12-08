@@ -11,7 +11,7 @@
  */
 import type { UiDoc } from '@shared/ui-doc/format'
 import { UiDocView, type RenderHost } from '@runtime/ui-doc/render'
-import { sampleReader } from '@runtime/ui-doc/read'
+import { sampleKeys, sampleReader } from '@runtime/ui-doc/read'
 import type { HudLook } from '@runtime/gameplay/ui'
 import type { UiStyle } from '@runtime/gameplay/ui-style'
 import { projectFileUrl } from '@/lib/project-files'
@@ -35,7 +35,7 @@ function host(doc: UiDoc, inputs: PictureInputs): RenderHost {
     read: sampleReader(doc.sample ?? {}, inputs.projectName),
     url: (p) => projectFileUrl(p),
     run: () => {},
-    keys: (name) => (name === 'pick' ? ['Space', 'Enter'] : name === 'back' ? ['Esc'] : name === 'move' ? ['↑ ↓'] : [name.charAt(0).toUpperCase() + name.slice(1)]),
+    keys: sampleKeys,
     howToPlay: () => ({ controls: SAMPLE_CONTROLS }),
     widget: () => null,
   }

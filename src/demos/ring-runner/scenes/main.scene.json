@@ -108,7 +108,7 @@
     {
       "id": "game",
       "name": "Game",
-      "components": { "behaviors": { "ScoreDisplay": {} } }
+      "components": { "behaviors": { "ScoreKeeper": {}, "UiScreen": { "file": "ui/hud.ui.json", "shows": "always" } } }
     },
     {
       "id": "rings",

@@ -4,17 +4,33 @@ import { afterEach, describe, expect, it } from 'vitest'
 import Collectible from '../demos/ring-runner/behaviors/Collectible'
 import FollowCamera from '../demos/ring-runner/behaviors/FollowCamera'
 import PlayerController from '../demos/ring-runner/behaviors/PlayerController'
-import ScoreDisplay from '../demos/ring-runner/behaviors/ScoreDisplay'
+import ScoreKeeper from '../demos/ring-runner/behaviors/ScoreKeeper'
+import { findNode, parseUiDoc } from '@shared/ui-doc/format'
 import { buildRegistry } from './behaviors'
 import { createTestGame, type TestGame } from './testing'
+import { screensOf } from './ui-doc/screens'
 import scene from '../demos/ring-runner/scenes/main.scene.json'
 
 const modules = [
   { path: 'behaviors/Collectible.ts', exports: { default: Collectible } },
   { path: 'behaviors/FollowCamera.ts', exports: { default: FollowCamera } },
   { path: 'behaviors/PlayerController.ts', exports: { default: PlayerController } },
-  { path: 'behaviors/ScoreDisplay.ts', exports: { default: ScoreDisplay } },
+  { path: 'behaviors/ScoreKeeper.ts', exports: { default: ScoreKeeper } },
 ]
+
+// The HUD is a UI document (shown by the Screen behavior on the Game object); its texts read what ScoreKeeper counts.
+const uiDocs = import.meta.glob('../demos/ring-runner/ui/*.ui.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const files = new Map(Object.entries(uiDocs).map(([key, text]) => [key.replace('../demos/ring-runner/', ''), new TextEncoder().encode(text)]))
+const HUD = 'ui/hud.ui.json'
+const hud = (() => {
+  const read = parseUiDoc(uiDocs[`../demos/ring-runner/${HUD}`] ?? '')
+  if (!read.ok) throw new Error(read.error)
+  return read.doc
+})()
+/** What a node of the HUD shows now. */
+const hudText = (id: string) => t!.game.screens.node(HUD, id)?.text
+/** Lets the HUD file load. */
+const loaded = () => new Promise((r) => setTimeout(r, 0))
 
 let t: TestGame | null = null
 afterEach(() => {
@@ -26,7 +42,7 @@ describe('Ring Runner demo', () => {
   it('has valid behavior metadata with labels and descriptions on every parameter', () => {
     const registry = buildRegistry(modules)
     expect(registry.problems).toEqual([])
-    expect(registry.infos.map((i) => i.name).sort()).toEqual(['Collectible', 'FollowCamera', 'PlayerController', 'ScoreDisplay'])
+    expect(registry.infos.map((i) => i.name).sort()).toEqual(['Collectible', 'FollowCamera', 'PlayerController', 'ScoreKeeper'])
     for (const info of registry.infos) {
       expect(info.description.length).toBeGreaterThan(10)
       for (const [key, spec] of Object.entries(info.params)) {
@@ -40,10 +56,11 @@ describe('Ring Runner demo', () => {
   })
 
   it('runs, lets the player walk into a ring, and counts it on the HUD', async () => {
-    t = await createTestGame(scene, modules)
+    t = await createTestGame(scene, modules, { files })
+    await loaded()
     expect(t.errors).toEqual([])
-    const hud = t.ui.find((element) => element.textContent.startsWith('Rings'))!
-    expect(hud.textContent).toBe('Rings: 0 / 5')
+    expect(t.game.screens.shown).toEqual([HUD])
+    expect(hudText('count')).toBe('Rings: 0 / 5')
     const player = t.world.getEntity('player')!
     t.step(30) // settle onto the ground
     expect(player.position.y).toBeCloseTo(0.8, 1)
@@ -54,7 +71,10 @@ describe('Ring Runner demo', () => {
     t.input.applySynthetic([{ kind: 'release-all' }])
     expect(player.position.z).toBeLessThan(-3)
     expect(t.world.getEntity('ring-1')).toBeNull()
-    expect(hud.textContent).toBe('Rings: 1 / 5')
+    expect(hudText('count')).toBe('Rings: 1 / 5')
+    // Every ring is worth a point: the points line stays hidden (it shows only when they differ).
+    expect(t.game.screens.data.get('score')).toBe(1)
+    expect(findNode(hud, 'points')?.visible).toBe('data.score != data.rings')
 
     // Jump.
     t.step(20)
@@ -69,6 +89,31 @@ describe('Ring Runner demo', () => {
     // The camera follows behind the player.
     const camera = t.world.getEntity('main-camera')!
     expect(camera.position.z).toBeGreaterThan(player.position.z + 2)
+    expect(t.errors).toEqual([])
+    expect(t.warnings).toEqual([])
+  })
+
+  it('says so when every ring is found, for a few seconds', async () => {
+    t = await createTestGame(scene, modules, { files })
+    await loaded()
+    const player = t.world.getEntity('player')!
+    t.step(10)
+    const rings = t.world.list.filter((e) => e.id.startsWith('ring-')).map((e) => e.id)
+    expect(rings).toHaveLength(5)
+    for (const [i, id] of rings.entries()) {
+      expect(t.game.screens.data.get('allFound')).toBe(false)
+      player.position.copy(t.world.getEntity(id)!.getWorldPosition(new Vector3()))
+      t.step(3)
+      expect(t.world.getEntity(id), id).toBeNull()
+      expect(hudText('count')).toBe(`Rings: ${i + 1} / 5`)
+    }
+    // The HUD's message shows while data.allFound is on: four seconds.
+    expect(findNode(hud, 'found-all')).toMatchObject({ text: 'You found them all!', visible: 'data.allFound' })
+    expect(t.game.screens.data.get('allFound')).toBe(true)
+    t.step(60 * 3.9)
+    expect(t.game.screens.data.get('allFound')).toBe(true)
+    t.step(12)
+    expect(t.game.screens.data.get('allFound')).toBe(false)
     expect(t.errors).toEqual([])
     expect(t.warnings).toEqual([])
   })
@@ -114,11 +159,17 @@ describe('Ring Runner demo', () => {
   })
 
   it('plays with the default keyboard bindings and shows prompts for the device in use', async () => {
-    t = await createTestGame(scene, modules)
+    t = await createTestGame(scene, modules, { files })
+    await loaded()
     const player = t.world.getEntity('player')!
     t.step(30)
-    const help = t.ui.find((element) => element.textContent.includes('to move'))!
-    expect(help.textContent).toBe('WASD to move · Space to jump · hold Left Shift to sprint')
+    // The HUD's controls line: a key cap per action (the key the player has for it, on the device in use) and its words.
+    const hint = () => ['move-key', 'jump-key', 'sprint-key'].map((id) => [screensOf(t!.game)!.keyNames(findNode(hud, id)!.key!).join(' '), hudText(id)])
+    expect(hint()).toEqual([
+      ['WASD', 'to move'],
+      ['Space', 'to jump'],
+      ['Left Shift', 'hold to sprint'],
+    ])
     const startZ = player.position.z
     t.input.setReal('KeyW', true)
     t.step(60)
@@ -130,7 +181,11 @@ describe('Ring Runner demo', () => {
     pad.buttons[0] = { pressed: true, value: 1 }
     t.input.updateGamepads([pad])
     t.step(1)
-    expect(help.textContent).toBe('Left stick to move · Cross to jump · hold L3 to sprint')
+    expect(hint()).toEqual([
+      ['Left stick', 'to move'],
+      ['Cross', 'to jump'],
+      ['L3', 'hold to sprint'],
+    ])
     expect(t.errors).toEqual([])
   })
 

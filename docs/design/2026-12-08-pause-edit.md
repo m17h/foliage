@@ -263,7 +263,7 @@ type `ScreenRules {run(action), read(key), menuSound?}`. Internals: `ScreensImpl
 
 **Deviations from §6 (and why).**
 - Node types: added `controls` (the how-to-play row, so "make it my own" keeps the title card's controls);
-  `keys` uses field `key` (an action, or `pick` / `back` / `move` / `pause` for the menus' keys); text `role`
+  `keys` uses field `key` (an action such as `jump` or `move`, or `pick` / `back` / `choose` / `pause` for the menus' keys; `move` falls back to the menus' arrows only when the controls have no move action); text `role`
   (title, subtitle, line, body, small, highlight) instead of per-node styles for the card's typography.
 - Actions: added `newGame` and `next` (the title and win cards need them); `open` also takes
   `builtin:help` (GameRules' how to play). `rebind` waits for a keyboard key only (controller buttons stay

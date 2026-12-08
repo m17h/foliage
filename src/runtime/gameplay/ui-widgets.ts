@@ -68,13 +68,17 @@ export function iconArtHtml(t: Theme, icon: string, url: (path: string) => strin
   return isBuiltinIcon(icon) ? iconSvg(icon, { smooth: !t.pixel }) : `<div style="width:100%;height:100%;background:url('${url(icon)}') center/contain no-repeat"></div>`
 }
 
+/** The box of a HUD pill (a counter; a UI document's panel with frame "pill"): its padding, its panel (none in the pixel look) and the pixel look's text shadow (CSS). */
+export function pillBoxCss(t: Theme, look: HudLook, u: number): string {
+  const pad = t.pixel ? `${u}px ${u * 3}px ${u}px ${u * 2}px` : '0.15em 0.6em 0.15em 0.35em'
+  const shadow = t.pixel ? `text-shadow:${u * 0.5}px ${u * 0.5}px 0 #0b0814` : ''
+  return `padding:${pad};${pillPanelCss(t, look)};${shadow}`
+}
+
 /** One counter of the HUD: its icon, the count and (when known) how many in all. */
 export function counterPillHtml(t: Theme, look: HudLook, art: string, count: number, total: number | null, u: number): string {
   const size = t.pixel ? `${u * 9}px` : '1.35em'
-  const panel = pillPanelCss(t, look)
-  const pad = t.pixel ? `${u}px ${u * 3}px ${u}px ${u * 2}px` : '0.15em 0.6em 0.15em 0.35em'
-  const shadow = t.pixel ? `text-shadow:${u * 0.5}px ${u * 0.5}px 0 #0b0814` : ''
-  return `<div style="display:flex;align-items:center;gap:0.4em;padding:${pad};${panel};${shadow}"><div style="width:${size};height:${size}">${art}</div><span>${count}${total !== null ? `<span style="opacity:0.75"> / ${total}</span>` : ''}</span></div>`
+  return `<div style="display:flex;align-items:center;gap:0.4em;${pillBoxCss(t, look, u)}"><div style="width:${size};height:${size}">${art}</div><span>${count}${total !== null ? `<span style="opacity:0.75"> / ${total}</span>` : ''}</span></div>`
 }
 
 /** A pill of the game rules' readout: its icon, what it counts in a quieter color ("Defeated"), and the value. */

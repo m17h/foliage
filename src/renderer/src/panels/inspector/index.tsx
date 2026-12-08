@@ -30,8 +30,6 @@ import { DecalSection } from '@/surfaces/DecalSection'
 import { PathSection } from '@/paths/PathSection'
 import { JointSection } from '@/joints/JointSection'
 import { SequenceSection } from '@/sequences/SequenceSection'
-import { SplatSection } from '@/splats/SplatSection'
-import { SplatWorldSection } from '@/splats/world/SplatWorldSection'
 import { ObjectLayerField, SpriteLayeringSection } from '@/layers2d/inspector'
 import { FieldScope } from '@/components/ui'
 import { CopyBar, CopyFieldMarks, useCopyKind } from '@/world/ui/CopyMarks'
@@ -160,12 +158,6 @@ export function InspectorPanel() {
             <SequenceSection key={key} ids={selection} />
           ) : key === 'decal' ? (
             <DecalSection key={key} ids={selection} />
-          ) : key === 'splat' ? (
-            <Fragment key={key}>
-              <SplatSection ids={selection} />
-              {/* Walking on it, collision, light for objects, shaping (splats/world). */}
-              <SplatWorldSection ids={selection} />
-            </Fragment>
           ) : key === 'tags' || key === 'surface' || key === 'links' || WORLD_COMPONENT_KEYS.has(key) ? null : (
             <CustomSection key={key} componentKey={key} ids={selection} />
           ),

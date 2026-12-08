@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { ADD_ITEMS, ONLY_3D, addMenuLayout, addSearchRows, allAddItems, pushRecent, recentFor, searchAdd, type AddEntry } from './add-items'
-import { useAppSettings } from '@/lib/app-settings'
-import { DEFAULT_APP_SETTINGS } from '@shared/app-settings'
-
-const splats = (on: boolean) => useAppSettings.setState({ settings: { ...DEFAULT_APP_SETTINGS, experimentalSplats: on } })
 
 const top = (kind: '2d' | '3d') => addMenuLayout(kind).entries.map((e: AddEntry) => (e.kind === 'item' ? e.item.label : `${e.label} ▸`))
 
@@ -20,17 +16,7 @@ describe('add menu layout', () => {
     expect(more3d.kind === 'submenu' && more3d.groups.map((g) => g.label)).toEqual([null, 'Gameplay', '2D'])
   })
 
-  it('offers Splat only while Settings › Experimental › Gaussian splats is on', () => {
-    splats(false)
-    expect(allAddItems('3d').map((i) => i.id)).not.toContain('splat')
-    expect(searchAdd('3d', 'gaussian splat').map((r) => r.key)).not.toContain('splat')
-    splats(true)
-    expect(allAddItems('3d').map((i) => i.id)).toContain('splat')
-    splats(false)
-  })
-
   it('keeps every item one step away in either kind of scene, each once; Import is found by typing', () => {
-    splats(true)
     for (const kind of ['2d', '3d'] as const) {
       const all = allAddItems(kind).map((i) => i.id)
       expect(new Set(all).size).toBe(all.length)
@@ -39,7 +25,6 @@ describe('add menu layout', () => {
       expect(addMenuLayout(kind).searchOnly.map((i) => i.id)).toEqual(['import'])
     }
     expect(allAddItems('2d').map((i) => i.id)).not.toContain('decal')
-    splats(false)
   })
 
   it('marks what opens a dialog with an ellipsis, and only that', () => {

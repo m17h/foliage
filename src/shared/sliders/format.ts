@@ -30,6 +30,7 @@
 import { z } from 'zod'
 import { formatField } from '../naming'
 import { stringifyPretty } from '../scene'
+import { slidersWithoutRemovedTargets } from '../removed-features'
 
 export const SLIDERS_FILE = 'sliders.json'
 export const SLIDERS_FORMAT = 'foliage.sliders'
@@ -198,7 +199,8 @@ function formatZodError(error: z.ZodError): string {
 }
 
 export function validateSliders(value: unknown): SlidersParseResult {
-  const parsed = SlidersDocSchema.safeParse(value)
+  // Targets of features Foliage no longer has (removed-features.ts).
+  const parsed = SlidersDocSchema.safeParse(slidersWithoutRemovedTargets(value))
   if (!parsed.success) return { ok: false, error: formatZodError(parsed.error) }
   const problem = check(parsed.data)
   if (problem) return { ok: false, error: problem }

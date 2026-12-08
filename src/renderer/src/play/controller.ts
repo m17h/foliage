@@ -24,7 +24,6 @@ import { flushTilemapSaves } from '@/tilemap/store'
 import { appendConsole, buildEntries, formatBuildMessage, isTypeEntry, removeConsole, replaceTypeEntries, sameEntry, typeEntries, type ConsoleInput } from './console'
 import { createGameFrame, focusPlayFrame, gameUrl, mountInspectFrame, setPlayFrame } from './frames'
 import { envelope, isConsoleMessage, parseGameEnvelope, peekGameMessage, RateLimiter, type ParsedGameMessage } from './protocol'
-import { editorSplats } from '@/splats/actions'
 import { addTrace, beginTraceRun } from './trace-store'
 import { setWalkableForCapture, useWalkableView, walkableWanted } from './walkable-view'
 import { clearPlaySave, MAX_PLAY_SAVE, MAX_PLAY_SETTINGS, readPlaySave, readPlaySettings, setSavedProgressProject, writePlaySave, writePlaySettings } from './saved-progress'
@@ -765,8 +764,6 @@ function sendControlsOnReady(target: PlaySession): void {
   post(target, { type: 'set-settings', data: projectPath ? readPlaySettings(projectPath) : null })
   // The project's saved progress from earlier Play (the game waits for it before it starts).
   post(target, { type: 'set-save', data: projectPath ? readPlaySave(projectPath) : null })
-  // Splats the editor already decoded: Play shows them at once (runtime/render/splats/provided.ts).
-  for (const { key, data } of editorSplats()?.system.readyClouds() ?? []) post(target, { type: 'splat-data', key, data })
 }
 
 // --- live parameter edits ---------------------------------------------------
@@ -941,9 +938,7 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     const effectFile = event.path.toLowerCase().endsWith('.effect.json')
     // Sounds too (the AI rewrote a recipe): the game renders it again.
     const soundFile = isSoundPath(event.path) || isAudioPath(event.path)
-    // Splat collision and edits too (rebuilt or shaped while playing).
-    const splatFile = /.(collision.json|collision.bin|collider.glb|edits.json)$/i.test(event.path)
-    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile || materialFile || effectFile || soundFile || splatFile)) return
+    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile || materialFile || effectFile || soundFile)) return
     changedArt.push(event.path.replaceAll('\\', '/'))
     artTimer ??= setTimeout(() => {
       artTimer = null

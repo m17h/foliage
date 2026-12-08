@@ -20,8 +20,6 @@ import { Sequences } from './sequence'
 import { SceneWorld } from './world'
 import { TerrainAssets } from './terrain/runtime'
 import { TilemapAssets } from './tilemap/runtime'
-import { SplatCollisionAssets } from './splats/assets'
-import { SplatSystem } from './render/splats/system'
 import type { ErrorOrigin } from '@shared/play'
 import { silentMusic, silentSounds } from './sound/silent'
 import { memoryBackend, SaveStore } from './save'
@@ -233,9 +231,7 @@ export async function createTestGame(
     sprites,
     models,
     terrains: new TerrainAssets({ url: (path) => path, read: async (path) => options.files?.get(path) ?? null, warn: (message) => warnings.push(message) }),
-    splats: new SplatCollisionAssets(async (path) => options.files?.get(path) ?? null, (message) => warnings.push(message)),
     ...(options.tilemaps ? { tilemaps: new TilemapAssets({ url: (path) => path, read: async (path) => { const bytes = options.files?.get(path); return bytes ? new TextDecoder().decode(bytes) : null }, warn: (message) => warnings.push(message) }) } : {}),
-    splatRender: new SplatSystem({ read: async (path) => options.files?.get(path) ?? null, warn: (message) => warnings.push(message) }),
     game,
     report,
     warn: (message) => warnings.push(message),

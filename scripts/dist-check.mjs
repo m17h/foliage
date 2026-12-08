@@ -10,7 +10,7 @@
  * Checked: the app archive and that its code is a normal build (no
  * development automation), esbuild's program unpacked for the target chip,
  * the engine files games are built from (runtime, shared, three, Rapier, zod,
- * fzstd, model decoders), the motion packs, and that no Claude Code program
+ * model decoders), the motion packs, and that no Claude Code program
  * was bundled.
  */
 import { existsSync, readdirSync, statSync } from 'node:fs'
@@ -64,7 +64,7 @@ export async function checkPackedApp(appOutDir, platform = process.platform, arc
     if (!files.includes('/out/main/index.js')) problems.push('The compiled app (out/main/index.js) is not in the archive')
     if (!files.some((f) => f.startsWith('/out/renderer/'))) problems.push('The editor page (out/renderer) is not in the archive')
     if (files.some((f) => /\/claude-agent-sdk-[^/]+\//.test(f))) problems.push('A Claude Code program was bundled; Foliage must use the user\'s own Claude Code')
-    for (const name of ['esbuild', 'resedit', 'chokidar', 'zod', 'fzstd', '@anthropic-ai/claude-agent-sdk']) {
+    for (const name of ['esbuild', 'resedit', 'chokidar', 'zod', '@anthropic-ai/claude-agent-sdk']) {
       if (!files.includes(`/node_modules/${name}/package.json`)) problems.push(`The package ${name} is not in the archive`)
     }
     const main = !files.includes('/out/main/index.js') ? '' : asar.extractFile(join(resources, 'app.asar'), join('out', 'main', 'index.js')).toString('utf8')
@@ -99,7 +99,6 @@ export async function checkPackedApp(appOutDir, platform = process.platform, arc
   need('engine/node_modules/three/examples/jsm/libs/basis/basis_transcoder.wasm', 'The texture decoders')
   need('engine/node_modules/@dimforge/rapier3d-compat/package.json', 'Rapier physics for games')
   need('engine/node_modules/zod/package.json', 'zod for games')
-  need('engine/node_modules/fzstd/package.json', 'fzstd for games')
   need('engine/node_modules/@recast-navigation/core/package.json', '3D navigation for games')
   need('engine/node_modules/@recast-navigation/generators/package.json', '3D navigation for games')
   need('engine/node_modules/@recast-navigation/wasm/dist/recast-navigation.wasm-compat.js', '3D navigation for games')

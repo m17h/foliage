@@ -19,8 +19,6 @@ import type { ConnectionId, ConnectionOptions, ConnectionsState, ProgramId, Prog
 import type { DemoCopy, DemoId } from './demos'
 import type { ModelConversion, ModelConversionsState } from './model-convert'
 import type { ExportDefaults, ExportOptions, ExportProgress, ExportResult } from './export'
-import type { AppSettings } from './app-settings'
-import type { ManagedToolInfo, SplatJobStatus, SplatJobStartParams, SplatRefineParams, SplatSourceInfo } from './splat/jobs'
 import type { EngineRpcCancel, EngineRpcRequest, EngineRpcResponse } from './engine-rpc'
 import type { PaintRunRequest, PaintRunResult } from './pixel/rpc'
 import type { MotionPackInfo } from './motion/format'
@@ -79,9 +77,6 @@ export interface MappedStack {
 /** Renderer -> main, request/response (`ipcRenderer.invoke`). */
 export interface IpcInvokeMap {
   'app:getInfo': { args: []; result: AppInfo }
-  /** App-wide preferences (Settings dialog; shared/app-settings.ts). */
-  'settings:get': { args: []; result: AppSettings }
-  'settings:set': { args: [patch: Partial<AppSettings>]; result: AppSettings }
 
   'project:listRecent': { args: []; result: RecentProject[] }
   'project:removeRecent': { args: [path: string]; result: RecentProject[] }
@@ -164,20 +159,6 @@ export interface IpcInvokeMap {
   'connections:chooseProgram': { args: [id: ProgramId, how: 'pick' | 'automatic']; result: Result<ConnectionsState> }
   'connections:setProgramOptions': { args: [id: ProgramId, options: ProgramOptions]; result: ConnectionsState }
   'connections:openProgramPage': { args: [id: ProgramId, page: 'download' | 'home']; result: void }
-  /** Splats from photos / from a prompt (src/main/splat): long jobs, one at a time per kind. */
-  'splat:jobs': { args: []; result: SplatJobStatus[] }
-  'splat:startJob': { args: [params: SplatJobStartParams]; result: Result<SplatJobStatus> }
-  'splat:cancelJob': { args: [id: string]; result: SplatJobStatus | null }
-  /** Picks photos (a folder) or a video for "Splat from photos…"; null when cancelled. */
-  'splat:pickSource': { args: [what: 'folder' | 'video' | 'images']; result: string[] | null }
-  /** What a photos source holds (photo count, video, camera data) before starting. */
-  'splat:inspectSource': { args: [path: string]; result: Result<SplatSourceInfo> }
-  /** "Turn into a splat" at Good / Best: trains on the editor's own views from its direct result (SPZ bytes back). */
-  'splat:refine': { args: [params: SplatRefineParams]; result: Result<{ bytes: Uint8Array; count: number; seconds: number; pruned?: { before: number; kept: number; offSurface: number; faint: number; needles: number; clamped: number } | null }> }
-  /** Tools Foliage manages for splats (Brush, COLMAP): installed or not, version, licence. */
-  'splat:tools': { args: []; result: ManagedToolInfo[] }
-  'splat:installTool': { args: [id: 'brush' | 'colmap']; result: Result<ManagedToolInfo[]> }
-  'splat:removeTool': { args: [id: 'brush' | 'colmap']; result: ManagedToolInfo[] }
 
   /**
    * Builds the open project's game code. Without `force`, returns the latest
@@ -215,9 +196,6 @@ export interface IpcEventMap {
   'project:fileChanged': FileChangeEvent
   'agent:event': AgentEvent
   'connections:changed': ConnectionsState
-  'settings:changed': AppSettings
-  'splat:jobChanged': SplatJobStatus
-  'splat:toolProgress': { id: 'brush' | 'colmap'; step: string; fraction: number }
   'engine-rpc:request': EngineRpcRequest
   /** Main gave up on a request (the turn was stopped, or it timed out): the editor must not apply it if it has not yet. */
   'engine-rpc:cancel': EngineRpcCancel
@@ -262,8 +240,6 @@ export type IpcSendChannel = keyof IpcSendMap
 
 export const IPC_INVOKE_CHANNELS = [
   'app:getInfo',
-  'settings:get',
-  'settings:set',
   'project:listRecent',
   'project:removeRecent',
   'project:pickDirectory',
@@ -310,15 +286,6 @@ export const IPC_INVOKE_CHANNELS = [
   'connections:chooseProgram',
   'connections:setProgramOptions',
   'connections:openProgramPage',
-  'splat:jobs',
-  'splat:startJob',
-  'splat:cancelJob',
-  'splat:pickSource',
-  'splat:inspectSource',
-  'splat:refine',
-  'splat:tools',
-  'splat:installTool',
-  'splat:removeTool',
   'game:build',
   'game:mapStacks',
   'game:endFrames',
@@ -334,9 +301,6 @@ export const IPC_EVENT_CHANNELS = [
   'project:fileChanged',
   'agent:event',
   'connections:changed',
-  'settings:changed',
-  'splat:jobChanged',
-  'splat:toolProgress',
   'engine-rpc:request',
   'engine-rpc:cancel',
   'app:closeRequested',

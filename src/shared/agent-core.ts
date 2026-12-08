@@ -229,21 +229,6 @@ on a board (\`create_board\`).
 weather; 2D layers with depth, mist, 2D lights and glowing sprites. Capture
 before and after.`
 
-/**
- * Gaussian splats are experimental (Settings › Experimental, off by default):
- * this playbook reaches the AI only while they are switched on, together with
- * the splat tools and the "splats" reference topic (connections/index.ts,
- * engine-tools.ts).
- */
-export const SPLAT_PLAYBOOK = `## Splats (switched on by the user)
-
-**A place from a splat** (photographic or generated place, vista, scanned
-prop). 1. Best the user's imported splat; else \`make_splat\`: from a prompt
-(only if World Labs is connected), from content (a heavy scene as one light
-object), or from photos/video (experimental: say so). 2. \`view_splat\`: upright? floor, clear
-place. 3. \`splat_world\` make_level. 4. \`editor_command("add:playable-character")\`,
-moved to the clear place; \`play_game\`. \`engine_reference("splats")\`.`
-
 export const REFERENCE_INDEX_CORE =`## Reference (read when needed)
 
 \`mcp__engine__engine_reference\` serves the rest: several topics in one call,

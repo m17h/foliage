@@ -27,6 +27,7 @@
  */
 import { z } from 'zod'
 import { EntitySchema, stringifyPretty, type Entity } from '../scene'
+import { withoutRemovedComponents } from '../removed-features'
 import { formatField } from '../naming'
 
 export const OBJECT_FORMAT = 'foliage.object'
@@ -142,7 +143,8 @@ export function validateObject(value: unknown): ObjectParseResult {
   } catch {
     return { ok: false, error: 'Object data must be plain JSON.' }
   }
-  const parsed = ObjectDocSchema.safeParse(plain)
+  // Parts of features Foliage no longer has (removed-features.ts).
+  const parsed = ObjectDocSchema.safeParse(withoutRemovedComponents(plain))
   if (!parsed.success) return { ok: false, error: issueText(parsed.error) }
   const problem = checkObject(parsed.data)
   if (problem) return { ok: false, error: problem }

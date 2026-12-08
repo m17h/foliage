@@ -40,7 +40,6 @@
  * Model previews (inspector) play animations here without changing the
  * document; the view then renders continuously until they end.
  */
-import { pointerTools } from '../pointer-tools'
 import { Raycaster } from 'three'
 import { CylinderGeometry, DoubleSide, Mesh as ThreeMesh, MeshBasicMaterial, RingGeometry } from 'three'
 import { wayOutScene } from '../way-out/snapshot'
@@ -83,8 +82,6 @@ import { findSunLight, sunAmong, WorldLook } from '@runtime/render/world/world-l
 import { SceneScan, useFastMatrices } from '@runtime/render/scan'
 import { compileInBackground, uncompiledMaterials } from '@runtime/render/warmup'
 import { flatDropPosition, isSpriteAssetPath, spriteNameFromPath, surfaceDropPosition, type DropLayout } from './drop'
-import { isSplatFileName } from '@shared/splat/io'
-import { addSplat } from '@/splats/actions'
 import { FlatMove, offsetTransforms, type FlatConstraint } from './flatMove'
 import { GIZMO_SIZE_PX, TransformGizmo, type HandleId } from './gizmo'
 import { GizmoDrag, dragEntity, type DragEntity, type SnapSettings } from './gizmoDrag'
@@ -111,8 +108,6 @@ import { addDecal } from '@/surfaces/decal-actions'
 import { isTextureImagePath } from '@shared/material'
 import { WorldTools } from '@/world/viewport-tools'
 import { CrowdRenderer } from '@runtime/render/crowd'
-import { captureSceneViews, terrainSoup, type SplatCaptureRequest } from '@/splats/make/capture'
-import type { CaptureView } from '@shared/splat/from-mesh'
 import { frameProfile, STAGE } from '@runtime/perf/profile'
 import { beginRendererFrame, endRendererFrame, profileRenderer } from '@runtime/perf/renderer'
 import { placeObject } from '@/world/actions'
@@ -125,7 +120,7 @@ import { TilePainter } from '@/tilemap/painter'
 import type { Box2, Guide, Snap2DOptions } from './snap2d'
 import { dominantPixelsPerUnit, gridWorldSize, zoomPercent } from './view2d'
 
-type DragKind = 'pending' | 'pending-body' | 'marquee' | 'orbit' | 'pan' | 'zoom' | 'rmb' | 'gizmo' | 'flatmove' | 'terrain' | 'world' | 'surface' | 'tiles' | 'tool' | 'path' | 'joint'
+type DragKind = 'pending' | 'pending-body' | 'marquee' | 'orbit' | 'pan' | 'zoom' | 'rmb' | 'gizmo' | 'flatmove' | 'terrain' | 'world' | 'surface' | 'tiles' | 'path' | 'joint'
 
 interface PointerDrag {
   kind: DragKind
@@ -339,7 +334,6 @@ export class ViewportEngine implements ViewportHandle {
       terrains: editorTerrainSource,
       tilemaps: editorTilemapSource,
       onTilemapChange: () => this.requestRender(),
-      onSplatChange: () => this.requestRender(),
     })
     this.terrainBrush = new TerrainBrushController(this.sync.terrains, () => this.requestRender())
     this.tilePainter = new TilePainter(this.sync.tilemaps, () => this.requestRender())
@@ -428,7 +422,6 @@ export class ViewportEngine implements ViewportHandle {
             this.sync.materials.invalidate(event.path)
             this.look.invalidateFile(event.path)
             this.sync.effects.fileChanged(event.path)
-            this.sync.splats.fileChanged(event.path)
           }
         }),
       )
@@ -911,8 +904,6 @@ export class ViewportEngine implements ViewportHandle {
     const sun = sunAmong(this.scan.directional, this.sync.doc?.environment.sky?.sun)
     look.beginFrame(camera, sun, this.sync.casterRadius)
     if (look.shadowsFollowCamera) renderer.shadowMap.needsUpdate = true
-    // Splats: level of detail and back-to-front order for this view, after the look set the mood's light (runtime/render/splats).
-    this.sync.splats.prepare(this.scene, camera, renderer, look, look.quality)
     const lite = this.cameraMoving && !clean
     this.liteFrame = lite && look.usesPost
     this.crowd.paused = this.flat || this.sync.doc?.mode === '2d'
@@ -968,8 +959,6 @@ export class ViewportEngine implements ViewportHandle {
       const unshift = shiftToDrawn(this.sync.root, camera)
       try {
         const rect = this.highlightRect()
-        // Selected splats draw their own mask (runtime/render/splats).
-        this.outline.extraMasks = this.sync.splats.size ? (r, c, channel, color, depthTest) => this.sync.splats.system.drawMask(r, c, channel === 'select' ? 1 : 2, color, depthTest) : null
         if (rect !== 'offscreen') this.outline.render(renderer, this.scene, camera, pixelRatio, rect)
       } finally {
         unshift()
@@ -1642,8 +1631,6 @@ export class ViewportEngine implements ViewportHandle {
       // Alt+drag on the move arrows copies the selection and moves the copies (Alt elsewhere orbits).
       if (e.altKey && !this.modifierCtrl && !e.shiftKey && this.startCopyDrag(x, y)) kind = 'gizmo'
       else if (e.altKey) kind = this.modifierCtrl ? 'zoom' : e.shiftKey ? 'pan' : 'orbit'
-      // A tool that takes the pointer for a while (viewport/pointer-tools.ts: splat shaping, picking points).
-      else if (pointerTools.down(this.picker.ray(x, y), e, x, y)) kind = 'tool'
       else if (this.surfacePaint.begin(this.picker.ray(x, y), e)) kind = 'surface'
       else if (this.world.brushDown(this.picker.ray(x, y), e)) kind = 'world'
       else if (this.terrainBrush.begin(this.picker.ray(x, y), e)) kind = 'terrain'
@@ -1697,12 +1684,7 @@ export class ViewportEngine implements ViewportHandle {
         else this.tilePainter.hover(this.picker.ray(x, y), e.shiftKey)
         this.world.brushHover(this.picker.ray(x, y), e.shiftKey)
         if (!this.flat && this.surfacePaint.active) this.surfacePaint.hover(this.picker.ray(x, y))
-        if (!this.flat && pointerTools.active) pointerTools.hover(this.picker.ray(x, y), e, x, y)
       }
-      return
-    }
-    if (drag.kind === 'tool') {
-      pointerTools.move(this.picker.ray(x, y), e, x, y)
       return
     }
     if (drag.kind === 'joint') {
@@ -1814,9 +1796,6 @@ export class ViewportEngine implements ViewportHandle {
       case 'surface':
         this.surfacePaint.end()
         break
-      case 'tool':
-        pointerTools.up(this.picker.ray(x, y), e, x, y)
-        break
       case 'path':
         this.finishPathDrag(false)
         break
@@ -1841,7 +1820,6 @@ export class ViewportEngine implements ViewportHandle {
     if (this.drag.kind === 'tiles') this.tilePainter.end(false)
     if (this.drag.kind === 'world') this.world.brushUp()
     if (this.drag.kind === 'surface') this.surfacePaint.end()
-    if (this.drag.kind === 'tool') pointerTools.cancel()
     if (this.drag.kind === 'path') this.finishPathDrag(false)
     if (this.drag.kind === 'joint') this.finishJointDrag(false)
     if (this.flatMove) this.finishFlatMove(false)
@@ -1854,7 +1832,6 @@ export class ViewportEngine implements ViewportHandle {
     if (this.drag.kind === 'terrain') this.terrainBrush.end(false)
     if (this.drag.kind === 'tiles') this.tilePainter.end(false)
     if (this.drag.kind === 'world') this.world.brushUp()
-    if (this.drag.kind === 'tool') pointerTools.cancel()
     if (this.drag.kind === 'path') this.finishPathDrag(false)
     if (this.drag.kind === 'joint') this.finishJointDrag(false)
     if (this.flatMove) this.finishFlatMove(false)
@@ -1921,7 +1898,7 @@ export class ViewportEngine implements ViewportHandle {
   private updateCursor(): void {
     const drag = this.drag
     if (!drag && (this.paths.hovering || this.joints.hovering)) return this.setCursor('grab')
-    if (!drag) return this.setCursor(this.spaceDown && this.flat ? 'grab' : this.terrainBrush.active || this.tilePainter.active || this.world.brushActive || this.surfacePaint.active || (!this.flat && pointerTools.active) ? 'crosshair' : 'default')
+    if (!drag) return this.setCursor(this.spaceDown && this.flat ? 'grab' : this.terrainBrush.active || this.tilePainter.active || this.world.brushActive || this.surfacePaint.active ? 'crosshair' : 'default')
     switch (drag.kind) {
       case 'orbit':
         return this.setCursor(drag.moved ? 'grabbing' : 'grab')
@@ -2218,12 +2195,6 @@ export class ViewportEngine implements ViewportHandle {
       this.updateModelDrop(payload.path, x, y, e.altKey)
       return
     }
-    if (payload && isSplatFileName(payload.path) && !this.flat) {
-      // A splat file: placed standing where it is dropped (on the surface under the pointer).
-      e.preventDefault()
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
-      return
-    }
     if (payload && isSoundDropPath(payload.path)) {
       // A sound: onto an object it plays from that object (highlighted); on the ground, a sound object there.
       e.preventDefault()
@@ -2271,8 +2242,6 @@ export class ViewportEngine implements ViewportHandle {
       void importPaths(paths, DEFAULT_IMPORT_FOLDER, { offerNextStep: false }).then((imported) => {
         const placeable = imported.filter((p) => isSpriteAssetPath(p) || isModelPath(p) || isConvertibleModelPath(p))
         if (placeable.length && !this.disposed) void this.placeAssets(placeable, { x, y })
-        // Splat files from the computer: placed where dropped (3D scenes).
-        if (!this.flat && !this.disposed) for (const p of imported.filter(isSplatFileName).slice(0, 4)) void addSplat(p, { at: { x, y } })
       })
       return
     }
@@ -2302,11 +2271,6 @@ export class ViewportEngine implements ViewportHandle {
     }
     if (path && isModelPath(path)) {
       this.dropModel(path, x, y, e.altKey)
-      return
-    }
-    if (path && isSplatFileName(path) && !this.flat) {
-      void addSplat(path, { at: { x, y } })
-      this.backend.canvas.focus({ preventScroll: true })
       return
     }
     if (path && isSoundDropPath(path)) {
@@ -2382,41 +2346,6 @@ export class ViewportEngine implements ViewportHandle {
     const doc = sceneStore.getState().doc
     const entity = hit && doc ? findEntity(doc, hit.id) : undefined
     return entity?.components.mesh ? entity.id : null
-  }
-
-  /** Pictures for "Turn into a splat" (splats/make/capture.ts): the scene's own drawing, no fog, with depth. */
-  captureForSplat(request: SplatCaptureRequest): Promise<CaptureView[]> {
-    if (this.disposed || this.backend.contextLost) return Promise.reject(new Error('The viewport is not available.'))
-    const groups = new Map<string, import('three').Object3D>()
-    for (const [id, view] of this.sync.views) groups.set(id, view.group)
-    return captureSceneViews({
-      renderer: this.backend.renderer, scene: this.scene, root: this.sync.root, look: this.look, scan: this.scan, crowd: this.crowd,
-      doc: this.sync.doc, casterRadius: this.sync.casterRadius, sceneLayer: LAYER_SCENE, groups,
-      prepareTerrains: (camera) => this.sync.prepareTerrains(camera, this.backend.renderer),
-      compiling: () => this.compiling,
-      done: () => { this.shadowsDirty = true; this.requestRender() },
-    }, request)
-  }
-
-  /** World box of objects (and their children), or of all content. */
-  boundsOf(ids: string[] | null): { min: [number, number, number]; max: [number, number, number] } | null {
-    _box.makeEmpty()
-    if (ids) for (const id of ids) { _box2.makeEmpty(); if (this.sync.expandByEntity(id, _box2)) _box.union(_box2) }
-    else this.sync.contentBounds(_box, { ignoreFlat: true })
-    return _box.isEmpty() ? null : { min: _box.min.toArray() as [number, number, number], max: _box.max.toArray() as [number, number, number] }
-  }
-
-  meshesOf(id: string): Mesh[] {
-    this.sync.root.updateMatrixWorld()
-    return this.sync.collectMeshes(id)
-  }
-
-  terrainHeights(id: string): { positions: Float32Array; indices: number[] } | null {
-    const view = this.sync.terrains.view(id)
-    const data = view?.terrainData
-    if (!view || !data) return null
-    view.object.updateWorldMatrix(true, false)
-    return terrainSoup(data, view.object.matrixWorld)
   }
 
   /**

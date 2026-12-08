@@ -85,13 +85,13 @@ beforeEach(() => {
 describe('PixelLab end to end (local fake)', () => {
   it('starts with nothing connected and gives the agent nothing', async () => {
     const state = await service.state()
-    expect(state).toMatchObject({ secureStorage: true, connections: [{ id: 'pixellab', connected: false, hint: null, check: { state: 'unchecked' } }, { id: 'worldlabs', connected: false, hint: null, check: { state: 'unchecked' } }] })
+    expect(state).toMatchObject({ secureStorage: true, connections: [{ id: 'pixellab', connected: false, hint: null, check: { state: 'unchecked' } }] })
     expect(await service.forTurn('auto')).toBeNull()
   })
 
   it('connects with a pasted token, checks it, and reports the balance', async () => {
     const result = await service.setToken('pixellab', `  Bearer ${TOKEN}\n`)
-    expect(result).toMatchObject({ ok: true, value: { connections: [{ connected: true, hint: '••••oken', check: { state: 'ok', balance: '$10.50 credit · 450 of 2,000 generations left (Tier 2: Pixel Artisan)' } }, { id: 'worldlabs', connected: false }] } })
+    expect(result).toMatchObject({ ok: true, value: { connections: [{ connected: true, hint: '••••oken', check: { state: 'ok', balance: '$10.50 credit · 450 of 2,000 generations left (Tier 2: Pixel Artisan)' } }] } })
     expect(states.some((s) => JSON.stringify(s).includes('"checking"'))).toBe(true)
     expect(await readFile(join(userData, CONNECTIONS_FILE), 'utf8')).not.toContain(TOKEN)
     expect(fake.calls.find((c) => c.path === '/v2/balance')?.authorized).toBe(true)

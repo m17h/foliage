@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, splatRaycast, type Entity } from 'engine'
+import { defineBehavior, type Entity } from 'engine'
 
 /**
  * A camera that follows a character from behind: "look" turns it around
@@ -269,7 +269,7 @@ export default defineBehavior({
       if (!params.avoidWalls) near.length = 0
     }
     /**
-     * How far along `dir` from the eye a drawn mesh, or a splat's camera mesh, blocks a lens of the
+     * How far along `dir` from the eye a drawn mesh blocks a lens of the
      * camera's size (`limit` when clear; `rays` 1 checks the middle only).
      */
     const drawnDistance = (dir: THREE.Vector3, limit: number, rays = 5): number => {
@@ -296,9 +296,6 @@ export default defineBehavior({
           const hit = hits[0]
           if (hit) best = Math.min(best, Math.max(0, hit.distance - ahead))
         }
-        // A captured room's walls and ceiling: smoother and closed, so the camera glides along them.
-        const room = splatRaycast(game, from, dir, best + ahead, 'camera')
-        if (room) best = Math.min(best, Math.max(0, room.distance - ahead))
       }
       return best
     }

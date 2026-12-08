@@ -10,7 +10,6 @@
  *   5. lateUpdate hooks (cameras)
  *   6. render
  */
-import { noteSplatFrame } from './splats/lighting'
 import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector2, Vector3, type Mesh, type MeshStandardMaterial } from 'three'
 import type { ErrorOrigin, HostMessage } from '@shared/play'
 import { parseScene, type CameraComponent, type Components, type Environment, type SceneDoc, type SceneMode } from '@shared/scene'
@@ -61,8 +60,6 @@ import type { Navigation } from './api'
 import { navigationApi } from './nav'
 import { NavOverlay } from './nav/overlay'
 import { frameProfile, toBreakdown, type FrameSummary } from './perf/profile'
-import { SplatSystem } from './render/splats/system'
-import { splatFrame } from './render/splats/frame'
 import type { FrameBreakdown } from '@shared/play'
 import { placementReport } from './placement'
 import { tilePits, tileReachability } from './placement-reach'
@@ -184,8 +181,6 @@ export class GameRuntime implements Game {
   readonly models: ModelAssets
   /** Terrain files of the game's terrains, kept in step with the project while playing in the editor. */
   readonly terrains: TerrainAssets
-  /** Gaussian splats of the scene, drawn together (render/splats). */
-  readonly splats: SplatSystem
   /** Map files of the game's tilemaps, kept in step with the project while playing in the editor. */
   readonly tilemaps: TilemapAssets
   /** Effect files (built-ins and the project's `*.effect.json`). */
@@ -330,21 +325,7 @@ export class GameRuntime implements Game {
         this.needsRender = true
       },
     })
-    this.splats = new SplatSystem({
-      read: async (path) => {
-        try {
-          const r = await fetch(projectUrl(path), { cache: 'no-store' })
-          return r.ok ? new Uint8Array(await r.arrayBuffer()) : null
-        } catch {
-          return null
-        }
-      },
-      onChange: () => (this.needsRender = true),
-      warn: (message) => this.warn(message),
-    })
-    this.view.scene.add(this.splats.object)
     this.world = new SceneWorld({
-      splatRender: this.splats,
       sound: this.soundSystem,
       effects: effectContext,
       terrains: this.terrains,
@@ -982,8 +963,6 @@ export class GameRuntime implements Game {
             else this.world.terrainFileChanged(path)
             this.materials.invalidate(path)
             this.effectAssets.invalidate(path)
-            this.splats.fileChanged(path)
-            this.world.splatFileChanged(path)
             this.soundSystem.assets.invalidate(path)
             if (isObjectPath(path)) void this.objects.invalidate(path)
           }
@@ -1154,12 +1133,7 @@ ${error}`)
   private breakdown(seconds: number): FrameBreakdown {
     const summary = (this.lastProfile = frameProfile.summary(seconds))
     const size = this.view.renderer.getDrawingBufferSize(this._drawingBuffer)
-    const breakdown = toBreakdown(summary, this.view.look.quality, [size.x, size.y])
-    if (this.splats.size) {
-      const s = this.splats.stats()
-      breakdown.splats = { drawn: s.drawn, total: s.splats, gpuMb: Math.round((s.gpuBytes / 1048576) * 10) / 10, sortMs: Math.round(s.sortMs * 10) / 10 }
-    }
-    return breakdown
+    return toBreakdown(summary, this.view.look.quality, [size.x, size.y])
   }
 
   private readonly isLoading = () => this.loading
@@ -1194,14 +1168,6 @@ ${error}`)
     setSurfaceQuality(this.view.look.quality)
     this.surfaces.prepare()
     this.prepareEffects(camera)
-    // Splats: level of detail and back-to-front order for this camera.
-    if (this.splats.size) {
-      const splatLook = splatFrame(this.view.look, this.view.look?.quality ?? 'medium', this.clock.elapsed, this.view.renderer)
-      this.splats.prepare(camera, splatLook)
-      // Meshes in splats take the light the same way (runtime/splats/lighting.ts).
-      noteSplatFrame(splatLook)
-      if (this.splats.animating) this.needsRender = true
-    }
     // Sound is placed with the final camera of this frame.
     this.soundSystem.update(Math.min(0.1, this.clock.unscaledDelta))
   }
@@ -1280,7 +1246,6 @@ ${error}`)
     this.materials.dispose()
     this.decoders.dispose()
     this.soundSystem.dispose()
-    this.splats.dispose()
     this.outlines?.overlay.dispose()
     this.navOverlay?.dispose()
     this.view.dispose()

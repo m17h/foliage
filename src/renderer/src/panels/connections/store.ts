@@ -8,7 +8,7 @@ import type { ConnectionId, ConnectionOptions, ConnectionsState, ConnectionStatu
 import { bridge } from '@/lib/bridge'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 
-export type SettingsSection = 'connections' | 'experimental'
+export type SettingsSection = 'connections'
 
 interface ConnectionsStore {
   state: ConnectionsState | null

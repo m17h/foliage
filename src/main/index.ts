@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import type { AppInfo } from '@shared/ipc'
 import { registerAgentIpc, shutdownAgents } from './agent'
 import { registerConnectionsIpc } from './connections'
-import { registerAppSettingsIpc } from './app-settings-ipc'
 import { emit, handle, listen, setMainWindow } from './context'
 import { DEV_SEAMS } from './dev-seams'
 import { registerEngineRpc } from './engine-rpc'
@@ -195,8 +194,6 @@ void app.whenReady().then(() => {
   installApplicationMenu()
 
   registerAppIpc()
-  // Before the agent and connections: they read the settings when a turn starts.
-  registerAppSettingsIpc()
   listen('app:closeReady', () => closeHandshake.ready())
   listen('app:closeWaiting', () => closeHandshake.waiting())
   listen('app:closeCancelled', () => closeHandshake.cancelled())

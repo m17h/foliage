@@ -25,8 +25,6 @@ import { surfaceTools } from './surface-tools'
 import { sliderTools } from './slider-tools'
 import { exportTools } from './export-tools'
 import { editorTools } from './editor-tools'
-import { splatTools } from './splat-tools'
-import { appSettings } from '../app-settings'
 import { playTypeNote } from '../game/type-report'
 
 const id = z.string().min(1).describe('Stable entity id, not its display name')
@@ -198,15 +196,8 @@ function ignoredNote(fields: string[], why: string): string {
   return fields.length ? `Ignored ${fields.join(' and ')}: ${why}.` : ''
 }
 
-/** Engine server options: experimental features the user switched on (Settings), read when each turn starts. */
-export interface EngineServerOptions {
-  /** Gaussian splats: the splat tools and the "splats" reference topic. Default: the app setting. */
-  splats?: boolean
-}
-
 /** `extra`: tools from connections (bringing PixelLab results into the project), when connected. */
-export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefinition<any>[] = [], options: EngineServerOptions = {}) {
-  const splats = options.splats ?? appSettings().experimentalSplats
+export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefinition<any>[] = []) {
   // alwaysLoad: Claude Code defers MCP tools behind ToolSearch by default; the engine's are in the
   // prompt from the first turn, so the model never concludes one is missing (session-options.ts).
   return slimToolListing(createSdkMcpServer({ name: 'engine', version: '1.0.0', alwaysLoad: true, tools: [
@@ -234,7 +225,7 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
       return { ...(list.isError ? { isError: true } : {}), content: [...check.content, ...list.content] }
     }),
     compactTool('play_game', 'Run and test the game; never add test code to it. Reports errors, first console lines, stats, entities, placement (floating, in walls, off the map) and events (what fired, failed links). Test in the SAME call: input steps held like a player, watch, capture, stop; after each step: positions, animations, facing, console. mode running with nothing else: full report (console lines with ids and file:line, fps, entities); capture alone: screenshot with HUD.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED): true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: KeyboardEvent.code ("KeyW") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]` } }, (p) => playGame(invoke, p)),
-    referenceTool({ splats }),
+    referenceTool(),
     ...boardTools(invoke),
     ...pixelTools(invoke),
     ...rigTools(invoke),
@@ -250,8 +241,6 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
     ...sliderTools(invoke),
     ...exportTools(invoke),
     ...editorTools(invoke),
-    // Experimental (Settings › Experimental › Gaussian splats, off by default).
-    ...(splats ? splatTools(invoke) : []),
     ...extra,
   ] }))
 }

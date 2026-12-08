@@ -29,7 +29,6 @@ import { ScreensPreview } from '@/screens-preview/ScreensPreview'
 import { WayOutNotice } from './way-out/WayOutNotice'
 import { startWayOutNotices } from './way-out/notice'
 import { TerrainOverlay } from '@/terrain/TerrainOverlay'
-import { ShapingOverlay } from '@/splats/edit/ShapingOverlay'
 import { PaintBar } from '@/surfaces/PaintBar'
 import { NewTerrainDialog } from '@/terrain/NewTerrainDialog'
 import { NewTilemapDialog } from '@/tilemap/NewTilemapDialog'
@@ -38,7 +37,6 @@ import { EffectPicker } from '@/effects/EffectPicker'
 import { KitPicker } from '@/kit2d/KitPicker'
 import { SetDialog } from '@/kit2d/SetDialog'
 import { SoundPicker } from '@/sound/SoundPicker'
-import { SplatPicker } from '@/splats/SplatPicker'
 import { SoundRingHandle } from '@/sound/RingHandle'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { useEditorStore } from '@/store/editor'
@@ -155,7 +153,6 @@ export function Viewport() {
           <WayOutNotice />
           <LightHandles2D />
           <TerrainOverlay />
-          <ShapingOverlay />
           <TileOverlay />
           <PaintBar />
           <NewTerrainDialog />
@@ -164,7 +161,6 @@ export function Viewport() {
           <KitPicker />
           <SetDialog />
           <SoundPicker />
-          <SplatPicker />
           <SoundRingHandle />
         </div>
       </ContextMenuTrigger>

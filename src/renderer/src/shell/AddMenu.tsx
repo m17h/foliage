@@ -7,7 +7,7 @@
  */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentType, KeyboardEvent, ReactNode } from 'react'
-import { Boxes, Brush, Grid3x3, Ellipsis, Gamepad2, Import, LayoutGrid, Lightbulb, Trees, MountainSnow, PersonStanding, Search, Shapes, Sparkles, Stamp, UserRoundPlus, Volume2, Skull, Heart, SquareDashed, Flag, Flame, Scan, Timer, SunMoon, Sparkle, Trophy, Route, Link2, Spline, Clapperboard } from 'lucide-react'
+import { Boxes, Brush, Grid3x3, Ellipsis, Gamepad2, Import, LayoutGrid, Lightbulb, Trees, MountainSnow, PersonStanding, Search, Shapes, Sparkles, Stamp, UserRoundPlus, Volume2, Skull, Heart, SquareDashed, Flag, Flame, Scan, Timer, SunMoon, Trophy, Route, Link2, Spline, Clapperboard } from 'lucide-react'
 import { addGameplayThing, isGameplayAdd } from '@/gameplay/add'
 import { startFlow } from '@/learn/flows/store'
 import { addDecal } from '@/surfaces/decal-actions'
@@ -47,12 +47,8 @@ import { PRESET_GROUPS } from '@/panels/hierarchy/entity-kind'
 import { newTerrain } from '@/terrain/NewTerrainDialog'
 import { newTilemap } from '@/tilemap/NewTilemapDialog'
 import { openEffectPicker } from '@/effects/EffectPicker'
-import { openSplatPicker } from '@/splats/SplatPicker'
-import { splatsEnabled } from '@/lib/app-settings'
 import { openSoundPicker } from '@/sound/SoundPicker'
 import { terrainStandPoint } from '@/terrain/actions'
-import { editorSplatWorlds } from '@/splats/world/actions'
-import { splatStandPoint } from '@/splats/world/stand'
 import { getViewportHandle } from '@/viewport/handle'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { light2dPreset } from '@/layers2d/placement'
@@ -81,7 +77,6 @@ const ACTION_ICONS: Record<AddAction, LucideIcon> = {
   chain: Link2,
   'rope-bridge': Spline,
   'pixel-from-3d': UserRoundPlus,
-  splat: Sparkle,
   enemy: Skull,
   hud: Heart,
   'game-rules': Trophy,
@@ -131,17 +126,15 @@ export function addPlayableCharacterByHand(): void {
     addPlayable2DByHand()
     return
   }
-  // On a terrain, else on a splat's floor with the camera inside the room (splats/world/stand.ts).
-  const inSplat = terrainStandPoint() ? null : splatStandPoint(editorSplatWorlds())
-  const standAt = terrainStandPoint() ?? inSplat?.feet
+  const standAt = terrainStandPoint()
   let result: ReturnType<typeof addPlayableCharacter> | null = null
-  store.commit('Add playable character', (doc) => (result = addPlayableCharacter(doc, { standAt, cameraAt: inSplat?.camera })).doc)
+  store.commit('Add playable character', (doc) => (result = addPlayableCharacter(doc, { standAt })).doc)
   const done = result as ReturnType<typeof addPlayableCharacter> | null
   if (!done) return
   store.select(done.player)
   // On a terrain the view may be far away or under a hill: look at the new character.
   if (standAt) getViewportHandle()?.frameAround([standAt[0], standAt[1] + 1, standAt[2]], 7)
-  const where = done.ground ? 'It has a ground to run on' : inSplat ? 'It stands on the floor of the splat' : standAt ? 'It stands on the terrain' : 'It is at the middle of the scene'
+  const where = done.ground ? 'It has a ground to run on' : standAt ? 'It stands on the terrain' : 'It is at the middle of the scene'
   const camera = done.cameraAdded ? 'a new camera follows it' : 'the camera follows it'
   const rules = done.rules ? ` Game rules on ${done.rules}: 3 lives, a win and a game-over screen (change them on its card).` : ''
   toast('Player added', { description: `${where} and ${camera}. Press Play to run around (WASD or a controller).${rules}` })
@@ -162,7 +155,6 @@ export function runAddAction(id: AddAction): void {
   else if (id === 'chain') addChain('chain')
   else if (id === 'rope-bridge') addChain('bridge')
   else if (id === 'pixel-from-3d') startFlow('pixel-from-3d')
-  else if (id === 'splat') { if (splatsEnabled()) openSplatPicker() }
   else if (isGameplayAdd(id)) addGameplayThing(id)
   else void importWithPicker()
 }

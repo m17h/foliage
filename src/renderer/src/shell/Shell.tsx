@@ -6,7 +6,6 @@ import { useEffect } from 'react'
 import { Toaster, TooltipProvider, toast } from '@/components/ui'
 import { projectStore, useProjectStore } from '@/store/project'
 import { SettingsDialog } from '@/panels/connections'
-import { SplatDialogs } from '@/splats/make/SplatDialogs'
 import { DemoCopyDialog } from './Demos'
 import { startLayoutPersistence } from './layout-store'
 import { NewProjectDialog } from './NewProjectDialog'
@@ -23,8 +22,6 @@ import { PixelFlow } from '@/learn/flows/PixelFlow'
 import { TourLayer } from '@/learn/Tour'
 import { useGlobalShortcuts } from './shortcuts'
 import { bridge } from '@/lib/bridge'
-import { useAppSettings } from '@/lib/app-settings'
-import { loadAppSettings } from '@/lib/app-settings-sync'
 import { shellStore } from './shell-store'
 import { StatusBar } from './StatusBar'
 import { TitleBar } from './TitleBar'
@@ -53,8 +50,6 @@ function useProjectErrorToasts() {
 
 export function Shell() {
   const editor = useProjectStore((s) => s.project !== null)
-  // Settings › Experimental: Gaussian splats (off: no splat dialogs).
-  const splats = useAppSettings((s) => s.settings.experimentalSplats)
   useGlobalShortcuts()
   useProjectErrorToasts()
 
@@ -71,7 +66,6 @@ export function Shell() {
 
   useEffect(() => {
     loadAppInfo()
-    void loadAppSettings()
     void projectStore.getState().refreshRecent()
   }, [])
 
@@ -95,7 +89,6 @@ export function Shell() {
       {editor ? <MotionBrowser /> : null}
       {editor ? <ExportDialog /> : null}
       {editor ? <PixelFlow /> : null}
-      {editor && splats ? <SplatDialogs /> : null}
       <TourLayer />
       <Toaster />
     </TooltipProvider>

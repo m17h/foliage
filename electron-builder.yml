@@ -8,7 +8,7 @@
 # build first. What the installed app needs besides the compiled code (checked after
 # packing by scripts/dist-check.mjs, which fails the build if anything is missing):
 #   - resources/engine/      the engine's TypeScript sources and its own copies of
-#                            three, Rapier, zod and fzstd: game code is built from
+#                            three, Rapier and zod: game code is built from
 #                            these on the user's machine (src/main/game/engine-paths.ts).
 #                            Outside app.asar because esbuild reads them directly.
 #                            Also the declarations of three/zod/Rapier and TypeScript's
@@ -78,8 +78,6 @@ extraResources:
     filter: ["package.json", "LICENSE", "**/*.d.ts"]
   - from: node_modules/@typescript/typescript-${platform}-${arch}
     to: engine/node_modules/@typescript/typescript-${platform}-${arch}
-  - from: node_modules/fzstd
-    to: engine/node_modules/fzstd
   # 3D navigation (navmesh and crowd; MIT; runtime/nav): loaded only by games with 3D walkers.
   - from: node_modules/@recast-navigation/core
     to: engine/node_modules/@recast-navigation/core

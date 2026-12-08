@@ -11,20 +11,18 @@
  * a 2D scene tucks 3D into More. Import lives in Assets and the File menu;
  * typing "import" in Add still finds it.
  *
- * Pure (no React; only the app settings, for experimental items) so the
- * layout and the search are tested.
+ * Pure (no React, no stores) so the layout and the search are tested.
  */
 import type { EntityPreset } from '@shared/scene-ops'
-import { splatsEnabled } from '@/lib/app-settings'
 import { rankPalette } from './palette'
 
 export type SceneKind = '2d' | '3d'
 
 /** Items that only make sense in a 3D scene (left out of 2D menus): decals project onto 3D surfaces. */
-export const ONLY_3D: readonly string[] = ['decal', 'splat']
+export const ONLY_3D: readonly string[] = ['decal']
 
 /** Something that is not a preset: it opens a dialog or a picker, or makes several objects. */
-export type AddAction = 'playable-character' | 'terrain' | 'tilemap' | 'pixel-art' | 'layered-character' | 'import' | 'effect' | 'decal' | 'sound' | 'pixel-from-3d' | 'splat' | 'path' | 'chain' | 'rope-bridge' | 'sequence' | GameplayAddAction
+export type AddAction = 'playable-character' | 'terrain' | 'tilemap' | 'pixel-art' | 'layered-character' | 'import' | 'effect' | 'decal' | 'sound' | 'pixel-from-3d' | 'path' | 'chain' | 'rope-bridge' | 'sequence' | GameplayAddAction
 
 /** The gameplay kit's things that need no art (gameplay/add.ts). */
 export type GameplayAddAction = 'enemy' | 'hud' | 'game-rules' | 'trigger-area' | 'checkpoint' | 'hazard-area' | 'camera-zone' | 'timer' | 'day-night'
@@ -63,7 +61,7 @@ export interface AddMenuLayout {
   searchOnly: AddItem[]
 }
 
-const ACTIONS: readonly string[] = ['playable-character', 'terrain', 'tilemap', 'pixel-art', 'layered-character', 'import', 'effect', 'decal', 'sound', 'pixel-from-3d', 'splat', 'path', 'chain', 'rope-bridge', 'sequence', ...GAMEPLAY_ITEMS]
+const ACTIONS: readonly string[] = ['playable-character', 'terrain', 'tilemap', 'pixel-art', 'layered-character', 'import', 'effect', 'decal', 'sound', 'pixel-from-3d', 'path', 'chain', 'rope-bridge', 'sequence', ...GAMEPLAY_ITEMS]
 
 const item = (id: AddItemId, label: string, keywords = ''): AddItem => ({
   id,
@@ -88,8 +86,6 @@ export const ADD_ITEMS: Record<AddItemId, AddItem> = {
   tilemap: item('tilemap', 'Tilemap…', 'map tiles tileset level world ground grass path water rpg village dungeon platformer autotile'),
   decal: item('decal', 'Decal', 'sticker puddle crack stain scorch leaves moss path blood sign projected image'),
   effect: item('effect', 'Effect…', 'particles fire smoke sparks explosion magic rain splash dust fireflies leaves vfx'),
-  // Gaussian splats (renderer/src/splats): a captured or generated place or object.
-  splat: item('splat', 'Splat…', 'gaussian splat scan capture photogrammetry 3dgs ply spz point cloud photo world place statue'),
   // A route of points (renderer/src/paths): moving platforms, patrols.
   path: item('path', 'Path', 'route waypoints rail track spline curve patrol moving platform follow line loop'),
   // A timeline of keys (renderer/src/sequences): doors, camera moves, light changes, cutscenes.
@@ -134,13 +130,8 @@ const PLACED = new Set<string>([
   'directional-light', 'point-light', 'spot-light', 'camera', 'import', ...GAMEPLAY_ITEMS,
 ])
 
-/** An item of an experimental feature switched off in Settings (Gaussian splats): in no menu, search or command. */
-export function isAddItemHidden(id: string): boolean {
-  return id === 'splat' && !splatsEnabled()
-}
-
 function unplaced(kind: SceneKind): AddItem[] {
-  return Object.values(ADD_ITEMS).filter((i) => !PLACED.has(i.id) && !isAddItemHidden(i.id) && (kind === '3d' || !ONLY_3D.includes(i.id)))
+  return Object.values(ADD_ITEMS).filter((i) => !PLACED.has(i.id) && (kind === '3d' || !ONLY_3D.includes(i.id)))
 }
 
 export function addMenuLayout(kind: SceneKind): AddMenuLayout {

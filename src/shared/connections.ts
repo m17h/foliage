@@ -17,7 +17,7 @@
  * `src/main/blender/`), listed in `src/main/connections/index.ts`.
  */
 
-export const CONNECTION_IDS = ['pixellab', 'worldlabs'] as const
+export const CONNECTION_IDS = ['pixellab'] as const
 export type ConnectionId = (typeof CONNECTION_IDS)[number]
 
 /** An online service reached with the user's own account token. */
@@ -59,20 +59,6 @@ export const CONNECTIONS: readonly ConnectionInfo[] = [
     homeUrl: 'https://www.pixellab.ai',
     toolPrefix: 'mcp__pixellab__',
   },
-  {
-    kind: 'service',
-    id: 'worldlabs',
-    name: 'World Labs',
-    purpose:
-      'Makes a whole 3D world from a sentence, a photo, several photos or a panorama (Marble): it comes into your project as a splat you can walk around in, with its collision.',
-    needs: 'A World Labs account of your own and an API key from its platform.',
-    cost: 'Each world uses your World Labs credits (Marble Plus uses more). The engine asks before every world it makes.',
-    howItConnects: 'The engine sends your request to World Labs with your key and brings the finished world into the project.',
-    tokenLabel: 'API key',
-    tokenUrl: 'https://platform.worldlabs.ai/api-keys',
-    homeUrl: 'https://platform.worldlabs.ai',
-    toolPrefix: 'mcp__worldlabs__',
-  },
 ]
 
 export function connectionInfo(id: ConnectionId): ConnectionInfo {
@@ -87,7 +73,7 @@ export function isConnectionId(value: unknown): value is ConnectionId {
 
 // --- programs on this computer ------------------------------------------------------
 
-export const PROGRAM_IDS = ['blender', 'brush', 'colmap'] as const
+export const PROGRAM_IDS = ['blender'] as const
 export type ProgramId = (typeof PROGRAM_IDS)[number]
 
 /** A program installed on the user's computer that the agent can run. */
@@ -115,8 +101,6 @@ export interface ProgramInfo {
   aiUse?: string
   /** Has the "Ask before running" setting (default true). */
   askable?: boolean
-  /** Foliage can get and keep its own copy (src/main/splat/managed.ts). */
-  managed?: boolean
 }
 
 export const PROGRAMS: readonly ProgramInfo[] = [
@@ -132,38 +116,6 @@ export const PROGRAMS: readonly ProgramInfo[] = [
     homeUrl: 'https://www.blender.org',
     minVersion: '4.2',
     tools: ['mcp__engine__run_blender'],
-  },
-  {
-    kind: 'program',
-    id: 'brush',
-    name: 'Brush',
-    purpose: 'Trains splats from your photos or a video on this computer’s graphics card: “Splat from photos…” and the AI use it.',
-    needs: 'Brush (free, Apache 2.0) unpacked anywhere on this computer. The engine finds it by itself, or choose it here.',
-    cost: 'Free. Runs on your computer; nothing is sent anywhere.',
-    howItConnects: 'The engine runs Brush in the background on your photos and puts the finished splat in your project.',
-    downloadUrl: 'https://github.com/ArthurBrussee/brush/releases',
-    homeUrl: 'https://github.com/ArthurBrussee/brush',
-    minVersion: '0.2',
-    tools: [],
-    aiUse: 'The AI can turn photos or a video into a splat when you ask.',
-    askable: false,
-    managed: true,
-  },
-  {
-    kind: 'program',
-    id: 'colmap',
-    name: 'COLMAP',
-    purpose: 'Works out where each photo was taken from, which Brush needs before it can train. Only used for photos without camera data.',
-    needs: 'COLMAP (free, BSD) installed on this computer. The engine finds it by itself, or choose it here.',
-    cost: 'Free. Runs on your computer; nothing is sent anywhere.',
-    howItConnects: 'The engine runs COLMAP on your photos before Brush trains.',
-    downloadUrl: 'https://github.com/colmap/colmap/releases',
-    homeUrl: 'https://colmap.github.io',
-    minVersion: '3.6',
-    tools: [],
-    aiUse: 'Used with Brush when the AI or you make a splat from photos.',
-    askable: false,
-    managed: true,
   },
 ]
 

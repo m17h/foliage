@@ -34,18 +34,13 @@ export interface PlayableCharacterResult {
 export interface PlayableCharacterOptions {
   /** A point on the ground (world space) to stand on, e.g. on a terrain's surface. */
   standAt?: [number, number, number]
-  /** Where the following camera starts (inside a splat room it must not start outside the walls). */
-  cameraAt?: [number, number, number]
 }
 
 /** Something a character can stand on: an object with Collision, or a terrain that has it. */
 function isSolid(entity: Entity): boolean {
   if (entity.components.collider) return true
   const terrain = entity.components.terrain
-  if (terrain?.file && terrain.collider !== false) return true
-  // A splat with its collision (renderer/src/splats/world).
-  const splat = (entity.components as { splat?: { file?: string; collision?: boolean } }).splat
-  return !!splat?.file && splat.collision !== false
+  return !!terrain?.file && terrain.collider !== false
 }
 
 function uniqueName(doc: SceneDoc, name: string): string {
@@ -104,7 +99,7 @@ export function addPlayableCharacter(doc: SceneDoc, options: PlayableCharacterOp
         // The health bar on screen (the HUD rides on the camera object).
         if (hud && !behaviors.Hud) behaviors.Hud = { health: 'bar', counters: '' }
         // On a terrain the camera's old spot may be inside a hill: put it behind and above the character.
-        const transform = fresh && options.standAt ? { ...e.transform, position: options.cameraAt ?? ([sx, sy + 3, sz + 8] as [number, number, number]) } : e.transform
+        const transform = fresh && options.standAt ? { ...e.transform, position: [sx, sy + 3, sz + 8] as [number, number, number] } : e.transform
         return { ...e, transform, components: { ...e.components, behaviors } }
       }),
     }
@@ -112,7 +107,7 @@ export function addPlayableCharacter(doc: SceneDoc, options: PlayableCharacterOp
     const cam = createEntity('camera')
     const entity: Entity = {
       ...cam,
-      transform: options.standAt ? { ...cam.transform, position: options.cameraAt ?? [sx, sy + 3, sz + 8] } : cam.transform,
+      transform: options.standAt ? { ...cam.transform, position: [sx, sy + 3, sz + 8] } : cam.transform,
       components: { ...cam.components, behaviors: { ThirdPersonCamera: {}, ...(hud ? { Hud: { health: 'bar', counters: '' } } : {}) } } as Entity['components'],
     }
     next = addEntity(next, entity)

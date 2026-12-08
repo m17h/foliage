@@ -245,9 +245,6 @@ export class WorldTools {
       const n = data.normalAt(hit.x, hit.z)
       best = { point: new Vector3(hit.x, hit.y, hit.z).add(origin), normal: new Vector3(n[0], n[1], n[2]).normalize(), id, distance: hit.distance }
     }
-    // Splats: their collision (renderer/src/splats/world).
-    const splatHit = sync.splatWorlds?.raycast(ray, exclude, (id) => sync.isEffectivelyVisible(id))
-    if (splatHit && (!best || splatHit.distance < best.distance)) best = splatHit
     this.raycaster.ray.copy(ray)
     this.raycaster.near = 0
     this.raycaster.far = best ? best.distance : Infinity

@@ -65,7 +65,6 @@ export interface TweenEntity {
   readonly mesh?: { material?: unknown } | null
   readonly model?: unknown
   readonly effect?: unknown
-  readonly splat?: unknown
   readonly camera?: unknown
 }
 
@@ -830,7 +829,7 @@ export class Tweens {
       if (target === e) return e
       const o: Object3D = e.object3D
       if (target === o || target === o.position || target === o.rotation || target === o.quaternion || target === o.scale) return e
-      if (target === e.sprite || target === e.model || target === e.effect || target === e.splat || target === e.camera) return e
+      if (target === e.sprite || target === e.model || target === e.effect || target === e.camera) return e
       const light: { color?: unknown } | null | undefined = e.light
       if (light && (target === light || target === light.color)) return e
       const material = e.mesh?.material as { color?: unknown; emissive?: unknown } | undefined

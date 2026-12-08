@@ -11,7 +11,6 @@ import { app, dialog, safeStorage, shell } from 'electron'
 import { DEV_SEAMS } from '../dev-seams'
 import { connectionInfo, isConnectionId, isProgramId, programInfo } from '../../shared/connections'
 import { blenderProgram, registerBlenderRpc } from '../blender'
-import { registerSplatIpc, splatPrograms, withSplatGuide, worldLabsAdapter } from '../splat'
 import { emit, getMainWindow, handle } from '../context'
 import type { AgentConnections } from './agent-types'
 import { createPixelLabAdapter } from './pixellab/adapter'
@@ -46,8 +45,8 @@ let service: ConnectionsService | null = null
 export function connections(): ConnectionsService {
   service ??= new ConnectionsService({
     store: new TokenStore(app.getPath('userData'), cipher()),
-    adapters: [createPixelLabAdapter(endpoints), worldLabsAdapter(() => service?.tokenFor('worldlabs') ?? Promise.resolve(null))],
-    programs: [blenderProgram(() => { void service?.refresh() }), ...splatPrograms(() => { void service?.refresh() })],
+    adapters: [createPixelLabAdapter(endpoints)],
+    programs: [blenderProgram(() => { void service?.refresh() })],
     emit: (state) => { emit('connections:changed', state) },
   })
   return service
@@ -59,8 +58,7 @@ export function connections(): ConnectionsService {
  * automation moves it before the app is ready).
  */
 export const agentConnections: AgentConnections = {
-  // Settings are read at every turn: switching splats on or off applies from the next message.
-  forTurn: async (mode, signal) => withSplatGuide(await connections().forTurn(mode, signal)),
+  forTurn: (mode, signal) => connections().forTurn(mode, signal),
   redact: (value) => (service ? service.redact(value) : value),
 }
 
@@ -69,7 +67,6 @@ export function registerConnectionsIpc(): void {
   if (registered) return
   registered = true
   registerBlenderRpc()
-  registerSplatIpc()
   handle('connections:getState', () => connections().state())
   handle('connections:setToken', (id, token) => connections().setToken(id, token))
   handle('connections:check', (id) => connections().check(id))

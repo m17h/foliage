@@ -22,8 +22,6 @@ import { isObjectPath } from '@shared/objects/format'
 import { MiddleTruncate } from './MiddleTruncate'
 import { SoundThumb } from '@/sound/SoundThumb'
 import { isSoundDropPath } from '@/sound/viewport'
-import { SplatThumb } from '@/splats/SplatThumb'
-import { isSplatFileName } from '@shared/splat/io'
 
 export type ViewMode = 'grid' | 'list'
 
@@ -80,8 +78,6 @@ const Tile = memo(function Tile({ node, selected, dropTarget, focused, open, onP
           <MaterialThumb path={node.path} box={TILE_ART} className="rounded-md bg-raised" />
         ) : node.kind === 'file' && isSoundDropPath(node.path) ? (
           <SoundThumb path={node.path} box={TILE_ART} />
-        ) : node.kind === 'file' && isSplatFileName(node.path) ? (
-          <SplatThumb file={node.path} box={TILE_ART} version={node.size} className="size-full rounded-md" />
         ) : picture ? (
           <AssetThumb path={node.path} box={TILE_ART} className="rounded-md" />
         ) : (
@@ -152,8 +148,6 @@ const ListRow = memo(function ListRow({
           <ModelThumb path={node.path} box={16} className="-mx-px" />
         ) : node.kind === 'file' && isMaterialPath(node.path) ? (
           <MaterialThumb path={node.path} box={16} className="-mx-px rounded-sm" />
-        ) : node.kind === 'file' && isSplatFileName(node.path) ? (
-          <SplatThumb file={node.path} box={16} version={node.size} className="-mx-px size-4" />
         ) : hasThumbnail(node) ? (
           <AssetThumb path={node.path} box={16} badge={false} className="-mx-px" />
         ) : (

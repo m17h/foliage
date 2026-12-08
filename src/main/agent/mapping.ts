@@ -10,7 +10,6 @@ import { tilemapToolLabels } from './tilemap-tools'
 import { effectToolLabels } from './effect-tools'
 import { soundToolLabels } from './sound-tools'
 import { surfaceToolLabels } from './surface-tools'
-import { splatToolLabels } from './splat-tools'
 import { sliderToolLabels } from './slider-tools'
 import { editorToolLabels } from './editor-tools'
 import { exportToolLabels } from './export-tools'
@@ -70,7 +69,6 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
       ...effectToolLabels(p),
       ...soundToolLabels(p),
       ...surfaceToolLabels(p),
-      ...splatToolLabels(p),
       ...sliderToolLabels(p),
       ...editorToolLabels(p),
       ...exportToolLabels(p),

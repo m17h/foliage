@@ -693,9 +693,6 @@ export class SoundSystem implements Sounds {
     const flat = this.host.mode() === '2d'
     const hit = this.host.raycast(origin, DOWN, flat ? 0.9 : 2.5, ignore ? [ignore] : [])
     if (!hit) return flat ? 'dirt' : terrain ? 'grass' : null
-    // A splat: its painted regions, else its own surface (runtime/splats).
-    const splat = (hit.entity as { splatWorld?: { surfaceAt(p: Vector3): string } | null } | null)?.splatWorld
-    if (splat) return surfaceFromName(splat.surfaceAt(origin.clone().addScaledVector(DOWN, hit.distance))) ?? 'stone'
     return surfaceOfEntity(hit.entity) ?? 'stone'
   }
 

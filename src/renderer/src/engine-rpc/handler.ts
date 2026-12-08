@@ -52,8 +52,6 @@ import { slidersHandlers, slidersSchemas } from '@/sliders/handlers'
 import { worldHandlers, worldSchemas } from '@/world/rpc-handlers'
 import { surfaceHandlers, surfaceSchemas } from './surface-handlers'
 import { editorHandlers, editorSchemas } from './editor-handlers'
-import { splatMakeHandlers, splatMakeSchemas } from '@/splats/make/rpc-handlers'
-import { splatWorldHandlers, splatWorldSchemas } from '@/splats/world/rpc-handlers'
 import { applyMood2d, mood2dById } from '@shared/layers2d/moods'
 import { sceneLayers, setEntitiesLayer } from '@shared/layers2d/ops'
 import { layerSummary } from '@shared/layers2d/summary'
@@ -335,8 +333,6 @@ const handlers: Handlers = {
   ...worldHandlers,
   ...surfaceHandlers,
   ...editorHandlers,
-  ...splatMakeHandlers,
-  ...splatWorldHandlers,
 }
 
 const axis = z.number().finite().min(-1).max(1)
@@ -473,8 +469,6 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       ...worldSchemas,
       ...surfaceSchemas,
       ...editorSchemas,
-      ...splatMakeSchemas,
-      ...splatWorldSchemas,
     } satisfies Record<RendererEngineRpcMethod, z.ZodType>
     if (!Object.hasOwn(schemas, request.method)) throw new Error(`Unknown engine method "${request.method}".`)
     const method = request.method as RendererEngineRpcMethod

@@ -322,6 +322,50 @@ visual shaders, import/plugin systems, multiple renderers, native code).
 
 ---
 
+## 4g. NOW: Point at it and change it (decided 2026-12-08)
+
+**Why:** the owner's core problem is still open. While testing a game they see something
+(a menu button a bit too big, a color, a building to turn slightly) and still have to
+describe it to Claude in words. Today you can pause a game but can't click anything in it,
+and menus Claude writes as code can only be changed by asking Claude. Foliage's reason to
+exist is **Claude does the hard work, and you can point at anything and change it.**
+
+**Feature freeze until 4g is done:** no new feature areas. Bug fixes and the items below only.
+
+**Design calls (made 2026-12-08):**
+- Changes made while paused are **kept** in the scene file, not thrown away on Stop. Look
+  and settings changes go to the object's saved values; moving something makes the new spot
+  its start position. A small "Saved to scene" note says so, and undo works as usual.
+- Something the game made while running (a spawned enemy, a shot) shows what made it (the
+  spawner object or the code file); edits go there, or "Ask AI about this" names it for Claude.
+
+**Stages, in order:**
+- [ ] **G1. Click to select in the paused game** (3D and 2D). The game answers what is under
+  the pointer (new `pick` message in `src/shared/play.ts`), the editor selects it, outlines
+  it in the game view and shows its card in the inspector. Edits reach the paused game at
+  once (new live set message for transforms, look and components) and save to the scene. (M)
+- [ ] **G2. Handles on the paused game**: move, rotate and scale drawn over the paused frame
+  with the game's own camera. (M)
+- [ ] **G3. Click the game's UI**: HUD parts, title, pause and game-over screen buttons are
+  clickable while paused and drag/resize like "Preview screens". (M)
+- [ ] **G4. Menus as data (UI builder)**: screens and menus Claude makes are a layout file
+  the editor can show and edit by hand, not code only. Claude's guide sends custom menus
+  here. (L)
+- [ ] **G5. "Ask AI about this"** on anything selected in the game, so a request carries
+  exactly what was clicked ("make this glow", not "the second building on the left"). (S)
+
+*Done when:* in Lantern Hollow and Ring Runner, the owner can pause, click 10 different
+visible things (including a HUD part and a menu button), change each in seconds without
+typing, and every change survives Stop and a restart.
+
+**Then:** rerun the proof test (section 8) on the new build, with one added step: "fix 5
+things you noticed while playing, without typing".
+
+**Owner, meanwhile:** make one small game yourself and write down every moment you had to
+type something you would rather have grabbed. That list orders G3–G5 and what follows.
+
+---
+
 ## 5. Phase 3: Next (about 1–2 months)
 
 - [x] (done 2026-11-30) **Finish-a-game kit** as inspector-editable pieces: save/load, `game.pause()`,
@@ -351,7 +395,8 @@ visual shaders, import/plugin systems, multiple renderers, native code).
 ## 6. Freeze, hide, not now
 
 **Freeze** (no new work; fix bugs only):
-- Gaussian splats (delete if still unused by 2027-01-17)
+- ~~Gaussian splats~~ Removed on 2026-12-08 (owner: no good results, doesn't fit the product).
+  Old projects still open: the `splat` component is left out on load (`src/shared/removed-features.ts`)
 - Deeper terrain and surfaces, sound synthesizer, weather, blend modes, PixelLab
 
 **Hide behind Advanced:**
@@ -359,7 +404,7 @@ visual shaders, import/plugin systems, multiple renderers, native code).
 - Advanced rig timeline controls
 
 **Not now:**
-- General timeline, UI canvas, rules editor, staged transactions
+- General timeline, rules editor, staged transactions (UI canvas moved to 4g as G4, 2026-12-08)
 - Plugin registry, merging the art editors
 - Mobile and touch, localization, multiplayer
 
@@ -874,3 +919,4 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   full suite (2889 passed, 0 failed), build and `dist:dir` (compiler + type packages + Recast ship) pass.
   Not yet done: a Mac run of the packaged type checker; LOD versions are made on the main thread at
   load (~110 ms per 330k-triangle mesh); indoor light doesn't enter through doors/windows by itself.
+- 2026-12-08: Gaussian splats removed completely (code, Settings › Experimental, World Labs/Brush/COLMAP, AI tools and guide, `fzstd`); old projects' splat components are dropped on load with one console line.

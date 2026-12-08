@@ -14,7 +14,6 @@ import type { HealthApi, Inventory } from './gameplay/types'
 import type { Terrain } from './terrain/api'
 import type { Tilemap } from './tilemap/api'
 import type { EffectPlayer, Effects } from './effects/api'
-import type { SplatPlayer } from './render/splats/api'
 import type { Music, SoundPlayer, Sounds } from './sound/api'
 import type { Tween, TweenGroupOptions, TweenOptions, TweenStep, TweenTo } from './tween-api'
 import type { SequencePlayer } from './sequence-api'
@@ -360,8 +359,6 @@ export interface Entity {
   readonly tilemap: Tilemap | null
   /** The `effect` component's player: `play()`, `stop()`, `burst(30)`, `amount`, `speed` (see engine_reference "effects"). */
   readonly effect: EffectPlayer | null
-  /** The `splat` component's Gaussian splat: `opacity`, `tint`, `fadeIn()`, `dissolve(0.5)`, `file` (see engine_reference "splats"). */
-  readonly splat: SplatPlayer | null
   /** Sounds from this object: `entity.sound.play('door')`, the `sound` component's sound (see engine_reference "sound"). */
   readonly sound: SoundPlayer
   /** Its Health behavior (gameplay kit): `amount`, `damage(1)`, `heal(1)`, `on('defeated', fn)`; null without one. */

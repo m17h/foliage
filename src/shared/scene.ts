@@ -20,10 +20,10 @@ import { DecalComponentSchema } from './surface/decal'
 import { SoundComponentSchema } from './sound/format'
 import { SceneSoundSchema } from './sound/scene'
 import { LinksSchema } from './gameplay/links'
-import { SplatComponentSchema } from './splat/component'
 import { PathFieldSchema } from './path/format'
 import { JointFieldSchema } from './joint/format'
 import { SequenceFieldSchema } from './sequence/format'
+import { withoutRemovedComponents } from './removed-features'
 
 export const SCENE_FORMAT = 'foliage.scene'
 export const SCENE_VERSION = 1
@@ -317,8 +317,6 @@ export const ComponentsSchema = z
     sound: SoundComponentSchema.optional(),
     /** Links without code: "when this does X, do Y to that" (shared/gameplay/links.ts). */
     links: LinksSchema.optional(),
-    /** Gaussian splat: a captured or generated place or object drawn as soft blobs (shared/splat/component.ts). */
-    splat: SplatComponentSchema.optional(),
     /** Path: a route of points (open or a loop, straight or smooth) that platforms and enemies follow (shared/path/format.ts). */
     path: PathFieldSchema.optional(),
     /** Joint: a hinge, slider, rope, spring, ball joint or weld to another object or the world (shared/joint/format.ts). */
@@ -461,7 +459,8 @@ function formatZodError(error: z.ZodError): string {
 /** Validate an already-parsed value as a scene document. */
 export function validateScene(value: unknown): SceneParseResult {
   try {
-    const parsed = SceneDocSchema.safeParse(value)
+    // Parts of features Foliage no longer has (removed-features.ts).
+    const parsed = SceneDocSchema.safeParse(withoutRemovedComponents(value))
     if (!parsed.success) return { ok: false, error: formatZodError(parsed.error) }
     const integrity = checkIntegrity(parsed.data)
     if (integrity) return { ok: false, error: integrity }

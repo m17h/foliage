@@ -60,13 +60,6 @@ fit the chosen variation are refused with what it takes, never ignored.
 Tools are never hidden behind on-demand loading (the model then concludes
 a tool is missing); merging is how the count goes down.
 
-Experimental features are off unless the user switches them on in Settings
-› Experimental (`src/main/app-settings.ts`, read when each turn starts).
-Gaussian splats: while off, `make_splat`, `view_splat` and `splat_world`
-are not on the engine server, `engine_reference` has no `splats` topic, and
-the splat playbook (`SPLAT_PLAYBOOK`) and World Labs guide are not in the
-instructions (`connections/index.ts` adds them per turn).
-
 ## Sessions and permissions
 
 Each accepted turn uses a new SDK `query` with streaming input and an explicit

@@ -35,8 +35,6 @@ import { shellStore } from './shell-store'
 import { WORLD_COMMANDS } from '@/world/commands'
 import { SOUND_COMMANDS } from '@/sound/commands'
 import { KIT2D_COMMANDS } from '@/kit2d/commands'
-import { SPLAT_MAKE_COMMANDS } from '@/splats/make/commands'
-import { SPLAT_WORLD_COMMANDS } from '@/splats/world/commands'
 import { EXPORT_COMMANDS } from '@/export/commands'
 import { copySelection, hasTextSelection, pasteObjects } from '@/world/clipboard'
 import { openToolOptions } from './tool-options'
@@ -44,7 +42,6 @@ import { openFrameTime } from '@/perf/FrameTime'
 import { savedProgressStore } from '@/play/saved-progress'
 import { clearSavedProgress, setGameNavmesh } from '@/play/controller'
 import { useWalkableView } from '@/play/walkable-view'
-import { splatsEnabled } from '@/lib/app-settings'
 
 export const FOCUS_AGENT_EVENT = 'foliage:focus-agent-input'
 
@@ -771,9 +768,6 @@ export const COMMANDS = {
   ...SOUND_COMMANDS,
   // --- 2D kit: kit2d/commands.ts
   ...KIT2D_COMMANDS,
-  // --- Making splats: splats/make/commands.ts
-  ...SPLAT_MAKE_COMMANDS,
-  ...SPLAT_WORLD_COMMANDS,
   // --- Export game: export/commands.ts
   ...EXPORT_COMMANDS,
 
@@ -826,13 +820,7 @@ const SCENE_COMMANDS = new Set<CommandId>([
   'arrange.back',
 ])
 
-/** Commands of an experimental feature switched off in Settings (Gaussian splats): not offered anywhere, not run. */
-export function isCommandHidden(id: string): boolean {
-  return id.startsWith('splat.') && !splatsEnabled()
-}
-
 export function canRun(id: CommandId): boolean {
-  if (isCommandHidden(id)) return false
   const command = getCommand(id)
   if (command.editor && !hasEditor()) return false
   if (SCENE_COMMANDS.has(id) && worldCovered()) return false

@@ -11,7 +11,6 @@ import { bridge } from '@/lib/bridge'
 import { ConnectionGlyph } from './ConnectionGlyph'
 import { Note, SettingRow, ago } from './ConnectionCard'
 import { useConnectionsStore } from './store'
-import { ManagedToolRow } from '@/splats/make/ManagedToolRow'
 
 function statusBadge(status: ProgramStatus): { label: string; variant: BadgeVariant } {
   switch (status.state) {
@@ -90,8 +89,7 @@ export function ProgramCard({ info, status }: { info: ProgramInfo; status: Progr
         </div>
         {error ? <Note tone="danger">{error}</Note> : null}
         {status.problem && !checking && !found ? <Note tone="warning">{status.problem}</Note> : null}
-        {info.managed && (info.id === 'brush' || info.id === 'colmap') ? <ManagedToolRow id={info.id} /> : null}
-        {!found && !checking && !info.managed ? (
+        {!found && !checking ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <dl className="grid min-w-0 flex-1 grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
               <dt className="text-fg-subtle">You need</dt>

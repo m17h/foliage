@@ -171,7 +171,7 @@ export function installIndoorLight(): void {
   ShaderChunk.lights_pars_begin = ShaderChunk.lights_pars_begin + PARS
   const begin = ShaderChunk.lights_fragment_begin
   const at = begin.indexOf('#if NUM_LIGHT_PROBE_GRIDS > 0')
-  // Before the probe grid (a splat's own light, not the sky's); else at the end of the indirect block.
+  // Before the probe grid (a place's own light, not the sky's); else at the end of the indirect block.
   ShaderChunk.lights_fragment_begin = DECLARE + (at >= 0 ? begin.slice(0, at) + APPLY + begin.slice(at) : begin.replace('#if defined( RE_IndirectSpecular )', APPLY + '\n#if defined( RE_IndirectSpecular )'))
   ShaderChunk.lights_fragment_maps = ShaderChunk.lights_fragment_maps + APPLY_MAPS
 }

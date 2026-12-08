@@ -46,8 +46,6 @@ import { LAYER_HOVER, LAYER_SELECTED } from './constants'
 import { PrimitiveLibrary } from './primitives'
 import { isSharedMaterial, MaterialLibrary } from '@runtime/render/materials/library'
 import { EditorTerrains, isTerrainPart, type TerrainSource } from '@/terrain/terrain-views'
-import { EditorSplats } from '@/splats/editor-splats'
-import { EditorSplatWorlds } from '@/splats/world/editor-worlds'
 import { EditorTilemaps, type TilemapSource } from '@/tilemap/views'
 import { EditorEffects } from '@/effects/editor-effects'
 import { SurfaceSystem } from '@runtime/render/surfaces/system'
@@ -92,8 +90,6 @@ export interface SceneSyncOptions {
   tilemaps?: TilemapSource
   /** A tilemap loaded, changed or animated: draw again. */
   onTilemapChange?(): void
-  /** A splat loaded, sorted or faded: draw again. */
-  onSplatChange?(): void
 }
 
 const _meshBox = new Box3()
@@ -201,32 +197,12 @@ export class SceneSync {
         options.onEffectChange?.()
       },
     })
-    this.splats = new EditorSplats({
-      url: options.url,
-      onChange: () => {
-        this.version++
-        options.onSplatChange?.()
-      },
-    })
-    this.splatWorlds = new EditorSplatWorlds({
-      url: options.url,
-      onChange: () => {
-        this.version++
-        options.onSplatChange?.()
-      },
-    })
     this.root.name = 'Entities'
     this.ambient.layers.enableAll()
   }
 
   /** Effects of `effect` components, and the weather. */
   readonly effects: EditorEffects
-
-  /** Gaussian splats of `splat` components (renderer/src/splats), drawn by the runtime like in Play. */
-  readonly splats: EditorSplats
-
-  /** Splat worlds: the collision of splats for placing things, and its overlay (renderer/src/splats/world). */
-  readonly splatWorlds: EditorSplatWorlds
 
   /** Surfaces of the scene (decals, overrides, paint, ground blending). */
   readonly surfaces: SurfaceSystem
@@ -321,8 +297,6 @@ export class SceneSync {
     this.terrains.apply(view.id, view.group, entity.components.terrain)
     this.tilemaps.apply(view.id, view.group, entity.components.tilemap)
     this.effects.apply(view.id, view.group, entity.components.effect, () => view.model)
-    this.splats.apply(view.id, view.group, entity.components.splat)
-    this.splatWorlds.apply(view.id, view.group, entity.components.splat)
     this.surfaces.apply(this.surfaceInput(view))
     return view
   }
@@ -346,8 +320,6 @@ export class SceneSync {
       if (prev.components.terrain !== entity.components.terrain) this.terrains.apply(view.id, view.group, entity.components.terrain)
       if (prev.components.tilemap !== entity.components.tilemap) this.tilemaps.apply(view.id, view.group, entity.components.tilemap)
       if (prev.components.effect !== entity.components.effect) this.effects.apply(view.id, view.group, entity.components.effect, () => view.model)
-      if (prev.components.splat !== entity.components.splat) this.splats.apply(view.id, view.group, entity.components.splat)
-      if (prev.components.splat !== entity.components.splat) this.splatWorlds.apply(view.id, view.group, entity.components.splat)
       this.surfaces.apply(this.surfaceInput(view))
     }
     if (prev.transform !== entity.transform) this.surfaces.moved(view.id)
@@ -501,8 +473,6 @@ export class SceneSync {
   /** Terrains choose their detail for the camera; call right before rendering. */
   prepareTerrains(camera: Camera, renderer: WebGLRenderer): void {
     if (this.terrains.size) this.terrains.prepare(camera, renderer)
-    // Splats: light for meshes inside them and contact shadows, as in Play (splats/world).
-    this.splatWorlds.prepare(camera, this.root, this.views)
     if (this.tilemaps.size) this.tilemaps.prepare(camera)
     this.surfaces.prepare()
   }
@@ -536,8 +506,6 @@ export class SceneSync {
     this.terrains.remove(view.id)
     this.tilemaps.remove(view.id)
     this.effects.remove(view.id)
-    this.splats.remove(view.id)
-    this.splatWorlds.remove(view.id)
     this.surfaces.remove(view.id)
   }
 
@@ -669,7 +637,6 @@ export class SceneSync {
     this.selected = nextSelected
     this.hovered = hovered
     this.surfaces.setSelection(nextSelected)
-    this.splats.setHighlight(nextSelected, hovered)
     this.applyHighlightLayers()
   }
 
@@ -734,8 +701,6 @@ export class SceneSync {
     this.terrains.dispose()
     this.tilemaps.dispose()
     this.effects.dispose()
-    this.splats.dispose()
-    this.splatWorlds.dispose()
     this.spriteAssets.dispose()
     if (this.ownsModels) this.modelAssets.dispose()
     this.doc = null

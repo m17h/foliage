@@ -85,8 +85,6 @@ export interface HowTo {
   since?: string
   /** "Show me": controls to point at in turn, while its place is open. */
   tour?: readonly TourStep[]
-  /** True while it is left out of Make, Find and Learn (an experimental feature switched off in Settings). */
-  hidden?: () => boolean
 }
 
 const registry = new Map<string, HowTo>()
@@ -98,14 +96,9 @@ export function registerHowTos(entries: readonly HowTo[]): void {
   version++
 }
 
-/** Every entry, in registration order (not those hidden right now). */
+/** Every entry, in registration order. */
 export function allHowTos(): HowTo[] {
-  return [...registry.values()].filter((entry) => !entry.hidden?.())
-}
-
-/** Entries were hidden or shown again (a setting changed): memoized lists are rebuilt. */
-export function howTosChanged(): void {
-  version++
+  return [...registry.values()]
 }
 
 export function howTo(id: string): HowTo | undefined {

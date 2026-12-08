@@ -39,7 +39,6 @@ import { FillSchema, Layer2DSchema, type Layer2D } from '../layers2d/format'
 import { ScatterTypeSchema, TerrainDocSchema, TerrainLayerSchema, WaterSchema, type TerrainDoc } from '../terrain/format'
 import type { SliderTarget, TargetValue } from './format'
 import { SoundComponentSchema } from '../sound/format'
-import { normalizeSplat, withTurnOrScale } from '../splat/component'
 
 // --- addresses ---------------------------------------------------------------------------
 
@@ -398,11 +397,6 @@ export function withEntityValue(entity: Entity, segs: readonly string[], value: 
   if (root === 'transform') {
     if (value === undefined) return entity
     return { ...entity, transform: setPath(entity.transform, rest, value) as Entity['transform'] }
-  }
-  // A splat's Turn and Real size keep it standing where it stood (its offset turns and scales along).
-  if (root === 'splat' && rest[0] === 'fix' && (rest[1] === 'turn' || rest[1] === 'scale') && rest.length === 2 && typeof value === 'number') {
-    const current = normalizeSplat(entity.components.splat)
-    if (current) return { ...entity, components: { ...entity.components, splat: { ...current, fix: withTurnOrScale(current.fix, { [rest[1]]: value }) } } }
   }
   return { ...entity, components: setPath(entity.components, segs, value) as Entity['components'] }
 }

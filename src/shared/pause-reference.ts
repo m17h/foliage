@@ -37,7 +37,10 @@ the game made while running, with what made it; or \`ui\`, a piece of the game's
   in the paused game becomes where it starts (its saved transform, relative to its parent in the
   scene file); transform fields in \`patch\` win over it. Refused when the game is not paused, plays
   another scene than the one open, or the object is not in the game now.
-- \`select_entities\` selects in the paused game too (outlined there).
+- \`select_entities\` selects in the paused game too (outlined there). \`select_entities({ids: [], ui})\`
+  points at a piece of its UI instead, so the user sees what you mean: \`"ui/shop.ui.json#buy"\` (a
+  node), \`"hud"\` (a built-in part: hud, status, prompt, message, dialog, boss, help),
+  \`"card:title"\` or \`"card:title#startText"\` (a built-in card, or its words).
 
 ### What to change for what was picked
 - An object of the scene (\`inScene: true\`): change it by id.
@@ -46,7 +49,12 @@ the game made while running, with what made it; or \`ui\`, a piece of the game's
   parameter (\`param\`) or the code at \`code\`.
 - UI: kind \`part\` with \`param\`: that GameRules or ScreenStyle setting (\`update_entity\`
   components); kind \`node\`: that node of the UI document (\`ui_screen\` \`set\`); kind \`code\`: the
-  behavior that drew it (\`game.addUI\`).
+  behavior that drew it (\`game.addUI\`), or its place and size by hand: the owner's \`uiPlace\`
+  component (\`{"<Behavior>#<n>": {at, x, y, size}}\`).
+- The user moves, sizes and retypes UI pieces by hand while paused: a built-in card or HUD part
+  changes ScreenStyle's place settings; a UI document's nodes change the file and are marked in
+  its \`hand\` list (keep those fields); a button of a built-in card can only change on its own
+  after "Make this screen my own" (\`ui_screen from: "title"\` does the same).
 
 ### Leave the user where they were
 Pausing, picking and pictures change nothing in the game. Continue only when the user asked or

@@ -119,6 +119,28 @@ describe('GameRules with its cards as UI documents', () => {
     expect(t.game.screens.shown).toEqual([])
   })
 
+  it('made one’s own while the title shows (the editor’s paused game): the card turns into the document at once, and back on undo', async () => {
+    const title = ownScreen('title', { rules: { title: true }, hud: null, style: null, projectName: 'Test' })
+    t = await createTestGame(scene({ GameRules: { goal: 'none', title: true } }), [], { files: files({ 'ui/title.ui.json': title }) })
+    await settle()
+    expect(rules().state).toBe('title')
+    expect(t.game.screens.shown).toEqual([])
+    // The editor sends the document first (set-ui-doc), then the setting that names it.
+    expect(screensOf(t.game)!.replaceDoc('ui/title.ui.json', title)).toBe(true)
+    t.world.editParams('cam', 'GameRules', { goal: 'none', title: true, titleScreen: 'ui/title.ui.json' })
+    await settle()
+    expect(t.game.screens.shown).toEqual(['ui/title.ui.json'])
+    expect(rules().state).toBe('title')
+    // A hand edit of the document reaches what shows.
+    const moved = { ...title, nodes: [{ ...title.nodes[0]!, place: { at: 'top' as const, x: 0, y: 0, size: 1.5 } }] }
+    expect(screensOf(t.game)!.replaceDoc('ui/title.ui.json', moved)).toBe(true)
+    expect(screensOf(t.game)!.replaceDoc('ui/title.ui.json', { format: 'foliage.ui', version: 1, nodes: [{ id: 'x', type: 'text' }] })).toBe(false)
+    t.world.editParams('cam', 'GameRules', { goal: 'none', title: true })
+    await settle()
+    expect(t.game.screens.shown).toEqual([])
+    expect(rules().state).toBe('title')
+  })
+
   it('a missing screen file: the built-in card shows as before', async () => {
     t = await createTestGame(scene({ GameRules: { goal: 'none', title: true, titleScreen: 'ui/missing.ui.json' } }))
     await settle()

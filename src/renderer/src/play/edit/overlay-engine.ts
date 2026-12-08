@@ -48,6 +48,12 @@ import { setPastePointSource } from '@/world/clipboard'
 import { dropIntent, replaceImageOf, replaceModelOf, paintWithMaterial } from '@/world/drop-actions'
 import { worldMatrix } from '@/world/transforms'
 import { clickTarget } from './click'
+import { loadUiDoc } from '@/ui-docs/store'
+import { editTarget, nodeLabelOf } from '@/ui-docs/ui-edit'
+import { beginPausedUiDrag, type PausedUiDrag } from './ui-drag'
+import { sameUi, uiClickTarget } from './ui-select'
+import type { UiHit } from '@shared/play'
+import { findNode as findUiNode } from '@shared/ui-doc/format'
 import { registerPauseEditHandle, type PauseEditHandle } from './handle'
 import * as session from './session'
 import { scenePoseOf } from './start-pose'
@@ -77,8 +83,10 @@ type Press = {
   shift: boolean
   alt: boolean
   pick: Promise<session.PickAnswer | null>
-  /** 2D: the press turned into a drag of the object under it (once the pick answers). */
-  body: 'no' | 'waiting' | 'moving'
+  /** The press turned into a drag of what is under it (once the pick answers): an object (2D), or a piece of the game's UI. */
+  body: 'no' | 'waiting' | 'moving' | 'ui'
+  /** It began on the selected piece of the game's UI (a drag moves that piece). */
+  onUi: boolean
 }
 type LookDrag = { kind: 'look'; pointerId: number; button: number; startX: number; startY: number; lastX: number; lastY: number; moved: boolean; pan: boolean; menu: boolean; alt: boolean }
 type HandleDrag = { kind: 'handles'; pointerId: number; button: number }
@@ -121,6 +129,8 @@ export class PausedEditOverlay implements PauseEditHandle {
   private drag: DragState | null = null
   private gizmoDrag: (Step & { drag: GizmoDrag }) | null = null
   private flatMove: (Step & { move: FlatMove; startWorld: Vector2 }) | null = null
+  /** A piece of the game's UI being dragged by its body. */
+  private uiDrag: PausedUiDrag | null = null
   private pointerX = 0
   private pointerY = 0
   private pointerInside = false
@@ -153,6 +163,7 @@ export class PausedEditOverlay implements PauseEditHandle {
     c.addEventListener('pointerleave', this.onPointerLeave)
     c.addEventListener('wheel', this.onWheel, { passive: false })
     c.addEventListener('contextmenu', this.onContextMenu)
+    c.addEventListener('dblclick', this.onDoubleClick)
     container.addEventListener('dragenter', this.onDragOver)
     container.addEventListener('dragover', this.onDragOver)
     container.addEventListener('dragleave', this.onDragLeave)
@@ -202,6 +213,7 @@ export class PausedEditOverlay implements PauseEditHandle {
   dispose(): void {
     if (this.disposed) return
     if (this.gizmoDrag || this.flatMove) this.finishDrag(false)
+    this.endUiDrag(false)
     this.disposed = true
     cancelAnimationFrame(this.rafId)
     for (const off of this.unsubscribers) off()
@@ -215,6 +227,7 @@ export class PausedEditOverlay implements PauseEditHandle {
     c.removeEventListener('pointerleave', this.onPointerLeave)
     c.removeEventListener('wheel', this.onWheel)
     c.removeEventListener('contextmenu', this.onContextMenu)
+    c.removeEventListener('dblclick', this.onDoubleClick)
     this.container.removeEventListener('dragenter', this.onDragOver)
     this.container.removeEventListener('dragover', this.onDragOver)
     this.container.removeEventListener('dragleave', this.onDragLeave)
@@ -536,7 +549,10 @@ export class PausedEditOverlay implements PauseEditHandle {
       if (handle && this.startHandleDrag(handle.id, handle.point, x, y)) drag = { kind: 'handles', pointerId: e.pointerId, button: 0 }
       else {
         const pick = session.pick(x, y, { max: PICK_MAX })
-        drag = { kind: 'press', pointerId: e.pointerId, button: 0, startX: x, startY: y, moved: false, shift: e.shiftKey || e.ctrlKey || e.metaKey, alt: e.altKey, pick, body: 'no' }
+        const edit = pauseEditStore.getState()
+        const box = edit.uiDrag?.rect ?? edit.uiRect
+        const onUi = !!edit.ui && !!box && !e.altKey && x >= box.x - 2 && x <= box.x + box.width + 2 && y >= box.y - 2 && y <= box.y + box.height + 2
+        drag = { kind: 'press', pointerId: e.pointerId, button: 0, startX: x, startY: y, moved: false, shift: e.shiftKey || e.ctrlKey || e.metaKey, alt: e.altKey, pick, body: 'no', onUi }
       }
     } else if (e.button === 1 || e.button === 2) {
       if (e.button === 1) e.preventDefault()
@@ -578,11 +594,19 @@ export class PausedEditOverlay implements PauseEditHandle {
           this.updateCursor()
           return
         }
-        // 2D: a press on an object that moves drags it (the editor's direct drag).
-        if (this.view.flat && !drag.alt) {
+        // A press on the selected piece of the game's UI drags it at once.
+        if (drag.onUi) {
+          this.beginUiDrag(drag, drag.startX, drag.startY)
+          if (drag.body !== 'ui') drag.body = 'no'
+        } else if (!drag.alt) {
+          // A press that moves drags what is under it: a piece of the game's UI, or (2D) an object (the editor's direct drag).
           drag.body = 'waiting'
-          void drag.pick.then((answer) => this.beginBodyDrag(drag, answer))
+          void drag.pick.then((answer) => this.beginPressDrag(drag, answer))
         }
+      }
+      if (drag.body === 'ui') {
+        this.uiDrag?.move({ x, y }, e.ctrlKey || e.metaKey)
+        return
       }
       if (drag.body === 'moving') {
         this.modifierCtrl = e.ctrlKey || e.metaKey
@@ -620,8 +644,11 @@ export class PausedEditOverlay implements PauseEditHandle {
     })
     if (drag.kind === 'handles') this.finishDrag(false)
     else if (drag.kind === 'press') {
-      if (drag.body === 'moving') this.finishDrag(false)
-      else if (!drag.moved || drag.body === 'waiting') void drag.pick.then((answer) => this.click(answer, drag))
+      if (drag.body === 'ui') this.endUiDrag(false)
+      else if (drag.onUi && drag.moved) return
+      else if (drag.body === 'moving') this.finishDrag(false)
+      // A short drag let go before the game answered is a click (2D, as before: it would have moved the object).
+      else if (!drag.moved || (drag.body === 'waiting' && this.view.flat)) void drag.pick.then((answer) => this.click(answer, drag))
     } else if (drag.kind === 'look' && drag.menu && !drag.moved) {
       void this.openMenu(e.clientX, e.clientY, drag.startX, drag.startY)
     }
@@ -632,6 +659,7 @@ export class PausedEditOverlay implements PauseEditHandle {
     if (!drag || e.pointerId !== drag.pointerId) return
     this.endPointer()
     if (drag.kind === 'handles' || (drag.kind === 'press' && drag.body === 'moving')) this.finishDrag(false)
+    if (drag.kind === 'press' && drag.body === 'ui') this.endUiDrag(false)
   }
 
   private endPointer(): void {
@@ -667,7 +695,7 @@ export class PausedEditOverlay implements PauseEditHandle {
 
   private updateCursor(): void {
     const drag = this.drag
-    this.canvas.style.cursor = !drag ? 'default' : drag.kind === 'handles' ? 'grabbing' : drag.kind === 'look' && drag.moved ? (drag.pan ? 'move' : 'grabbing') : drag.kind === 'press' && drag.body === 'moving' ? 'move' : 'default'
+    this.canvas.style.cursor = !drag ? 'default' : drag.kind === 'handles' ? 'grabbing' : drag.kind === 'look' && drag.moved ? (drag.pan ? 'move' : 'grabbing') : drag.kind === 'press' && (drag.body === 'moving' || drag.body === 'ui') ? 'move' : 'default'
   }
 
   private onWheel = (e: WheelEvent): void => {
@@ -708,9 +736,9 @@ export class PausedEditOverlay implements PauseEditHandle {
         }
         return
       case 'ui':
-        // The game's own UI (chunk 4 adds its handles): selected for the inspector and Ask AI.
+        // The game's own UI: the whole piece first, the part inside on the next click.
         scene.clearSelection()
-        pauseEditStore.setState({ ui: target.ui, uiRect: target.ui.rect, spawned: null })
+        this.selectUi(uiClickTarget(target.ui, store.ui))
         return
       case 'game':
         scene.clearSelection()
@@ -745,7 +773,8 @@ export class PausedEditOverlay implements PauseEditHandle {
         pauseEditStore.setState({ spawned: target.hit, ui: null, uiRect: null })
       } else if (target.kind === 'ui') {
         scene.clearSelection()
-        pauseEditStore.setState({ ui: target.ui, uiRect: target.ui.rect, spawned: null })
+        const store = pauseEditStore.getState()
+        if (!store.ui || !(sameUi(store.ui, target.ui) || sameUi(uiClickTarget(target.ui, null), store.ui))) this.selectUi(uiClickTarget(target.ui, store.ui))
       }
     }
     this.events.menu(clientX, clientY)
@@ -854,6 +883,80 @@ export class PausedEditOverlay implements PauseEditHandle {
     return true
   }
 
+  /** Selects a piece of the game's UI (its document read for its name and for changing it). */
+  private selectUi(ui: UiHit): void {
+    const label = ui.doc && ui.node ? nodeLabelOf(ui.doc, ui.node) : null
+    pauseEditStore.setState({ ui: label ? { ...ui, label } : ui, uiRect: ui.rect, spawned: null, uiOffer: null, uiTyping: false })
+    if (ui.doc && !label) {
+      void loadUiDoc(ui.doc).then(() => {
+        const now = pauseEditStore.getState().ui
+        const named = ui.node ? nodeLabelOf(ui.doc!, ui.node) : null
+        if (now && named && sameUi(now, ui)) pauseEditStore.setState({ ui: { ...now, label: named } })
+      })
+    }
+  }
+
+  /** A press that moved: the piece of the game's UI under it is selected (the whole piece first) and dragged; else (2D) the object. */
+  private beginPressDrag(press: Press, answer: session.PickAnswer | null): void {
+    if (this.disposed || this.drag !== press || press.body !== 'waiting') return
+    if (answer?.ui) {
+      sceneStore.getState().clearSelection()
+      const store = pauseEditStore.getState()
+      const pick = uiClickTarget(answer.ui, store.ui)
+      if (!sameUi(store.ui, pick)) this.selectUi(pick)
+      press.body = 'no'
+      const start = async () => {
+        // Its document is read before it can be changed (the first time a piece of it is picked).
+        if (pick.doc) await loadUiDoc(pick.doc)
+        if (this.disposed || this.drag !== press) return
+        this.beginUiDrag(press, press.startX, press.startY)
+        if (press.body === 'ui') this.uiDrag?.move({ x: this.pointerX, y: this.pointerY }, this.modifierCtrl)
+      }
+      void start()
+      return
+    }
+    if (this.view.flat) this.beginBodyDrag(press, answer)
+    else press.body = 'no'
+  }
+
+  /** Starts dragging the selected UI piece by its body (or shows why it can't move on its own). */
+  private beginUiDrag(press: Press, x: number, y: number): void {
+    const ui = pauseEditStore.getState().ui
+    if (!ui) return
+    if (ui.doc && editTarget(ui).kind === 'none') return
+    const drag = beginPausedUiDrag('move', { x, y })
+    if (!drag) return
+    this.uiDrag = drag
+    press.body = 'ui'
+    session.hover(null)
+    this.canvas.style.cursor = 'move'
+  }
+
+  private endUiDrag(cancel: boolean): void {
+    const drag = this.uiDrag
+    if (!drag) return
+    this.uiDrag = null
+    if (cancel) drag.cancel()
+    else drag.end()
+    if (this.drag?.kind === 'press' && this.drag.body === 'ui') this.endPointer()
+    this.updateCursor()
+  }
+
+  /** Double-click: the words of the piece of UI there are retyped in place (a document's text, a built-in card's words). */
+  private onDoubleClick = (e: MouseEvent): void => {
+    if (e.button !== 0 || e.altKey) return
+    const [x, y] = this.local(e)
+    void session.pick(x, y, { max: 1, ui: true }).then(async (answer) => {
+      const hit = answer?.ui
+      if (this.disposed || !hit) return
+      if (hit.doc) await loadUiDoc(hit.doc)
+      if (!retypeable(hit)) return
+      sceneStore.getState().clearSelection()
+      this.selectUi(hit)
+      pauseEditStore.setState({ uiTyping: true, uiOffer: null })
+    })
+  }
+
   /** 2D: the press on an object became a drag: select it if needed, then move the selection. */
   private beginBodyDrag(press: Press, answer: session.PickAnswer | null): void {
     if (this.disposed || this.drag !== press || press.body !== 'waiting') return
@@ -951,6 +1054,10 @@ export class PausedEditOverlay implements PauseEditHandle {
       e.preventDefault()
       e.stopImmediatePropagation()
       this.finishDrag(true)
+    } else if (e.key === 'Escape' && this.uiDrag) {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      this.endUiDrag(true)
     }
   }
 
@@ -971,6 +1078,7 @@ export class PausedEditOverlay implements PauseEditHandle {
     this.modifierCtrl = false
     this.modifierShift = false
     if (this.gizmoDrag || this.flatMove) this.finishDrag(false)
+    this.endUiDrag(false)
     this.endPointer()
   }
 
@@ -1116,4 +1224,14 @@ class GameView extends ViewCamera {
 function signed(v: number): string {
   const n = Number(v.toFixed(3))
   return `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}`
+}
+
+/** A piece whose words can be retyped in place: a document node with text, a built-in card's words. */
+export function retypeable(hit: UiHit): boolean {
+  if (hit.kind === 'part') return hit.part === 'card' && !!hit.param
+  if (hit.kind !== 'node' || !hit.doc || !hit.node) return false
+  const target = editTarget(hit)
+  if (target.kind !== 'node') return false
+  const node = target.doc.nodes.length ? findUiNode(target.doc, hit.node) : null
+  return !!node && typeof node.text === 'string'
 }

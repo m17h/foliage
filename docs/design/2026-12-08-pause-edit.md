@@ -409,3 +409,71 @@ cards, hover pill, arrow, drop hint, menu host), `edit/ObjectMenu.tsx`, `edit/in
 prompt; double-click to retype UI text (chunk 4); the "Moved during play" note also shows for things that
 only bob or spin in place (it is true, but noisy for pickups); drops show their hint only for real drags
 from Assets (the payload is peeked); spawned objects have no handles ("later" in §3).
+
+## Implementation notes (chunk 4: the game's UI by hand)
+
+Written 2026-12-08. Modules: `src/renderer/src/ui-docs/` `store.ts` + `sync.ts` (UI-document store),
+`ui-edit.ts` (what a picked piece is and how a drag writes it), `box-math.ts` (snapping, sizing from the
+anchor, a box back to a place), `own-actions.ts` (Make this screen my own), `NodeSettings.tsx` (the
+"Screen part" section, `AnchorPicker`); `src/shared/ui-doc/merge.ts` (`keepHandFields`, `revertStep`),
+`own.ts` `ownScreenOf` / `ownNodeFor`; `play/edit/ui-handles.tsx`, `ui-drag.ts`, `ui-select.ts`;
+`screens-preview/PartSettings.tsx` (`PartSettingsBody` moved here, `MakeOwnRow`), `DocPreview.tsx`
+(now editable).
+
+**As built, where it differs from the text above**
+- **The whole piece first.** The runtime's `UiHit` gained `outer` (a UI document's top-level node, or the
+  built-in card a button or title is on, with its box). A click selects the whole piece; a second click
+  inside it selects the part under the pointer (the editor's rule for copies); a double-click goes
+  straight to the part and retypes it. Hover outlines and the hover pill show what a click would pick.
+- **Handles.** Selection outline + name pill; the size handle sits on the corner across from where the
+  piece grows from (its anchor), and sizing is measured from that point so the corner stays under the
+  pointer; UI-document nodes also get a width handle. The body is dragged from the overlay's canvas: a
+  press on the selected box drags it at once; a press-drag on another piece selects it (whole first)
+  and drags it. The box is drawn ahead of the game where the result is exact (built-in parts,
+  top-level nodes, code UI); for parts inside a panel the game's box is shown. Esc cancels a drag.
+- **Snapping** (Preview screens had none): a box's middle and edges snap to the view's middle and edge
+  margins within 6 px, with magenta guides; Ctrl turns it off. It does not follow the 3D snapping
+  switch (UI always snaps unless Ctrl is held).
+- **Parts inside a panel** (nested nodes) don't move by drag: a note says they follow the layout, and
+  the inspector has Order (move up / down). Their corner sets `style.textSize`, their side handle
+  `width`. Drag-to-reorder is not done.
+- **Built-in parts** write ScreenStyle through the scene (`writeStyle`). When the scene had no
+  ScreenStyle, the first hand edit adds it to the GameRules (or Hud) object; the runtime now starts
+  ScreenStyle at once when the editor adds it (`LIVE_ADDED_BEHAVIORS` in `runtime/world.ts`); any
+  other behavior added while playing still shows "Next play".
+- **Make this screen my own** (offer next to the piece, the part's inspector card, Preview screens) is
+  one scene step through `commitWithFile` (undo puts the file in the trash, redo writes it back); it
+  never writes over an existing file (`ui/title-2.ui.json`); the document is in the store and sent to
+  the game (`set-ui-doc`) before the setting names it. GameRules' `edited` shows the card again when
+  its file setting changes (also on undo). The selection moves to the same thing in the new document
+  (`ownNodeFor`: by the button's words setting; the card → `card`, the HUD → `hud`). The offer sits
+  outside the card so it never covers it.
+- **The UI-document store**: one document per file, read when first needed; a step per hand edit,
+  stamped on the shared clock and in the world's Ctrl+Z through a registry (`addWorldHistory(name,
+  history)`; `registerWorldHistory` is the sliders' slot, unchanged behavior). Undo and redo apply only
+  what their step changed and nobody changed since (`revertStep`, a three-way merge per field), so
+  Claude's later edits stay. A file Claude rewrote is taken with every hand-set field put back
+  (`keepHandFields`) and written back when that changed it; a change that arrives during a drag waits
+  for its end; a file that went takes its document and steps with it. Saves follow each step; they are
+  flushed before Play, before `ui_screen` reads the file (which also ends a drag in that file), when
+  the window closes and in `flushEditorSaves`. The controller posts `set-ui-doc` for every changed
+  document (also when one is first read: a harmless redraw).
+- **Saved notes** for UI: "Ring count stays here now / this size now / this wide now", "“Start” button
+  says this now". The edit bar moves to the bottom (into the bottom stack) while the selected piece is
+  under it.
+- **Inspector**: built-in part → `PartSettingsBody` (a clicked button's or title's words first, marked;
+  Make this screen my own); a dialog box → "Select <speaker>"; a document node → "Screen part" (Text,
+  Does, Shows, Look with More, Place or Size, Order); code UI → "Made by X on Y · file", View code, and
+  "Place and size" (`uiPlace`).
+- **Preview screens** edit documents with the same math and the "Screen part" panel; documents are
+  listed by their names. Making a card or the HUD one's own there switches the preview to the file;
+  "Show it here" when it already is.
+- **Agent**: `select_entities` takes `ui` ("ui/shop.ui.json#buy", "hud", "card:title",
+  "card:title#startText"); `select_entities` is 595 characters, all tools 71,143 of 72,000;
+  `engine_reference("pause")` explains it and the hand edits; the user's UI-document steps reach
+  `handEdits` as coarse lines by step label (`turn-edits.ts editorSteps`).
+
+**Known gaps**: drag-to-reorder parts inside a panel; arrow-key nudges for UI pieces; HUD built-in
+parts have no tagged pieces inside, so "Make the HUD my own" is offered on the HUD part's card and in
+Preview screens rather than from a drag; an open retype field loses its uncommitted words on
+Continue; `.ui.json` thumbnails in Assets are not done.

@@ -8,7 +8,7 @@
  * (viewport/overlay-zones.ts) like the editor's own bars, so the Tuning panel
  * and these never overlap.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, Camera, Check, ChevronDown, Eye, MousePointerClick, PanelRight, Pause, Play, Sparkles, TriangleAlert, Undo2 } from 'lucide-react'
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, ICON_STROKE, Kbd, Tooltip, floatingSurface } from '@/components/ui'
 import { cn } from '@/lib/cn'
@@ -28,6 +28,10 @@ import { ObjectMenuItems } from './ObjectMenu'
 import { PausedEditOverlay } from './overlay-engine'
 import { sceneName, usePauseEdit } from './store'
 import { UiHandles } from './ui-handles'
+import { noteStep } from './session'
+import { endUiGesture, uiDocsStore, uiGesturePath } from '@/ui-docs/store'
+import { sameUi, uiClickTarget } from './ui-select'
+import { nodeLabelOf } from '@/ui-docs/ui-edit'
 
 
 /** The paused game's overlay: mounted by PlayLayer over the game while it is paused. */
@@ -43,8 +47,21 @@ export function PausedEdit() {
         setMenu({ x: clientX - rect.left, y: clientY - rect.top })
       },
     })
-    return () => engine.dispose()
+    return () => {
+      engine.dispose()
+      // Continue or Stop while a UI piece's handle is held: the drag is kept as it is (one step).
+      if (uiGesturePath()) endUiGesture()
+    }
   }, [])
+  // A hand edit of a UI document (a menu or HUD piece placed, sized, retyped): the same short "Saved" note as the scene's.
+  useEffect(
+    () =>
+      uiDocsStore.subscribe((state, previous) => {
+        const step = state.past.at(-1)
+        if (step && step !== previous.past.at(-1) && state.future.length === 0 && step.stamp !== previous.past.at(-1)?.stamp) noteStep(step.label)
+      }),
+    [],
+  )
   return (
     <>
       <div ref={ref} className="absolute inset-0 z-[15]" data-pause-edit="" data-testid="pause-edit">
@@ -101,7 +118,23 @@ function EditBar() {
   const otherScene = gameScene && openScene !== gameScene ? gameScene : null
   const { bar } = zones
   const compact = bar.compact
-  const place = bar.side === 'top' ? { top: EDGE } : { bottom: zones.stack.bar ?? EDGE }
+  // Never over the piece of the game's UI being changed: the bar goes to the bottom while it is under it.
+  const uiBox = usePauseEdit((s) => (s.ui ? (s.uiDrag?.rect ?? s.uiRect) : null))
+  const toolbarRef = useRef<HTMLDivElement>(null)
+  const [dodge, setDodge] = useState(false)
+  useLayoutEffect(() => {
+    const el = toolbarRef.current
+    const canvas = el?.closest('[data-play-layer]')?.querySelector('[data-pause-edit=canvas]')
+    if (!el || !canvas || !uiBox || bar.side !== 'top') return setDodge(false)
+    const b = el.getBoundingClientRect()
+    const c = canvas.getBoundingClientRect()
+    const left = c.left + uiBox.x
+    const overlaps = uiBox.y < EDGE + b.height + 10 && left < b.right + 8 && left + uiBox.width > b.left - 8
+    setDodge(overlaps)
+  }, [uiBox, bar.side, compact])
+  // Moved down, it takes its place in the bottom stack (the Saved note and hints go over it).
+  useOccupyBottom('pause-bar-down', dodge ? Math.round(toolbarRef.current?.getBoundingClientRect().width ?? 520) : null)
+  const place = bar.side === 'top' && !dodge ? { top: EDGE } : { bottom: (dodge ? zones.stack['pause-bar-down'] : zones.stack.bar) ?? EDGE }
   const showSettings = name !== null && (!inspectorShown || focused)
 
   let middle: ReactNode
@@ -150,6 +183,7 @@ function EditBar() {
   return (
     <div className="pointer-events-none absolute z-30 flex justify-center" style={{ left: bar.left, right: bar.right, ...place }}>
       <div
+        ref={toolbarRef}
         role="toolbar"
         aria-label="Paused game"
         data-testid="pause-bar"
@@ -213,6 +247,8 @@ function HoverPill() {
   const dropping = usePauseEdit((s) => s.dropHint !== null)
   const selection = useSceneStore((s) => s.selection)
   const spawned = usePauseEdit((s) => s.spawned?.id ?? null)
+  const ui = usePauseEdit((s) => s.ui)
+  const typing = usePauseEdit((s) => s.uiTyping)
   const [shown, setShown] = useState<typeof hover>(null)
   useEffect(() => {
     if (!hover || (!hover.hit && !hover.ui)) {
@@ -222,10 +258,12 @@ function HoverPill() {
     const timer = setTimeout(() => setShown(hover), 150)
     return () => clearTimeout(timer)
   }, [hover])
-  // What is selected already has its name in the edit bar.
-  const selected = shown?.hit && (selection.includes(shown.hit.id) || shown.hit.id === spawned)
-  if (!shown || dragging || dropping || selected) return null
-  const text = shown.ui ? shown.ui.label : shown.hit ? `${shown.hit.name} · ${shown.hit.inScene ? shown.hit.kind : 'made while playing'}` : ''
+  // What is selected already has its name in the edit bar (for the game's UI: what a click there would pick).
+  const uiPick = shown?.ui ? uiClickTarget(shown.ui, ui) : null
+  const selected = (shown?.hit && (selection.includes(shown.hit.id) || shown.hit.id === spawned)) || (uiPick && sameUi(uiPick, ui))
+  if (!shown || dragging || dropping || selected || typing) return null
+  const uiName = uiPick ? (uiPick.doc && uiPick.node ? nodeLabelOf(uiPick.doc, uiPick.node) : null) ?? (uiPick.text && uiPick.kind !== 'node' ? `“${uiPick.text}”` : uiPick.label) : null
+  const text = uiName ?? (shown.hit ? `${shown.hit.name} · ${shown.hit.inScene ? shown.hit.kind : 'made while playing'}` : '')
   return (
     <div
       className="pointer-events-none absolute z-20 max-w-64 truncate rounded-md border border-line-strong bg-overlay/90 px-2 py-0.5 text-xs whitespace-nowrap text-fg shadow-popover backdrop-blur-sm"

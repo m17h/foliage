@@ -60,6 +60,28 @@ export interface PauseEditState {
   dropHint: { x: number; y: number; text: string } | null
   /** A drag of the handles goes on (the hover pill and hints step aside). */
   dragging: boolean
+  /** A UI piece being dragged or sized: where its box is drawn now (ahead of the game; null: where the game draws it) and the snapping guides shown. */
+  uiDrag: { rect: UiRect | null; guides: UiGuide[] } | null
+  /** A piece that can't move or size on its own was tried: the offer to make its screen one's own (or why not). */
+  uiOffer: UiOffer | null
+  /** Its words are being retyped in place (double-click). */
+  uiTyping: boolean
+}
+
+/** A line the box snapped to while dragging (view px): a vertical one at `x`, or a horizontal one at `y`. */
+export interface UiGuide {
+  axis: 'x' | 'y'
+  at: number
+}
+
+/** "This button is part of the built-in Title screen. Make this screen my own…" next to the piece. */
+export interface UiOffer {
+  /** What the person tried ("move", "size"). */
+  tried: 'move' | 'size'
+  /** Plain words: why it doesn't move on its own. */
+  text: string
+  /** The screen to make one's own (null: none can be; the text says what to do instead). */
+  own: 'title' | 'pause' | 'win' | 'lose' | 'hud' | null
 }
 
 const initial = (): Omit<PauseEditState, never> => ({
@@ -79,6 +101,9 @@ const initial = (): Omit<PauseEditState, never> => ({
   offscreen: null,
   dropHint: null,
   dragging: false,
+  uiDrag: null,
+  uiOffer: null,
+  uiTyping: false,
 })
 
 export const usePauseEdit = create<PauseEditState>(() => initial())
@@ -91,7 +116,7 @@ export function resetPauseEdit(): void {
 
 /** What editing state ends with Continue (the rest, like "Next play" notes, stays for the run). */
 export function endEditState(): void {
-  pauseEditStore.setState({ editing: false, view: null, hover: null, lookAround: false, offscreen: null, unresponsive: false, dropHint: null, dragging: false })
+  pauseEditStore.setState({ editing: false, view: null, hover: null, lookAround: false, offscreen: null, unresponsive: false, dropHint: null, dragging: false, uiDrag: null, uiOffer: null, uiTyping: false })
 }
 
 let savedId = 0

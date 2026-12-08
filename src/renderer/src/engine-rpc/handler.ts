@@ -58,6 +58,7 @@ import { sceneLayers, setEntitiesLayer } from '@shared/layers2d/ops'
 import { layerSummary } from '@shared/layers2d/summary'
 import { light2dPreset } from '@/layers2d/placement'
 import { partMoveProblem } from '@/world/structure'
+import { selectPausedUi } from '@/play/edit/actions'
 
 /** A layer of the scene (2D scenes with layers), else an error naming the layers there are. */
 function requireLayer(doc: SceneDoc, layer: string): void {
@@ -302,9 +303,13 @@ const handlers: Handlers = {
     return { environment: next.environment, timeOfDay: sceneTimeOfDay(next) }
   },
 
-  'editor.select'({ ids, focus }) {
+  'editor.select'({ ids, focus, ui }) {
     requireDoc()
     const store = sceneStore.getState()
+    if (ui !== undefined) {
+      const piece = selectPausedUi(ui)
+      return { selection: sceneStore.getState().selection, ui: piece }
+    }
     store.select(ids)
     if (focus) getViewportHandle()?.focusSelection()
     return { selection: sceneStore.getState().selection }
@@ -455,7 +460,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
         weather: z.record(z.string(), z.unknown()).nullable().optional(),
         sound: z.record(z.string(), z.unknown()).nullable().optional(),
       }) }),
-      'editor.select': z.strictObject({ ids, focus: z.boolean().optional() }),
+      'editor.select': z.strictObject({ ids, focus: z.boolean().optional(), ui: z.string().min(1).max(300).optional() }),
       'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().max(100_000).optional() }).optional(), colliders: z.union([z.boolean(), z.literal('objects')]).optional() }),
       'game.listBehaviors': z.strictObject({}),
       'game.play': z.strictObject({

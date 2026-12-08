@@ -230,7 +230,35 @@ function hitOf(env: UiPickEnv, element: UiElementLike): UiHit {
   const hit: UiHit = { kind, ...ref, label: '', rect: uiRectOf(env.root, element) ?? { x: 0, y: 0, width: 0, height: 0 } }
   if (words) hit.text = words
   hit.label = capped(labelOf(env, hit), 200)
+  const outer = outerOf(env, element, hit)
+  if (outer) hit.outer = outer
   return hit
+}
+
+/**
+ * The whole piece a hit is part of, when that is not itself: a UI document's top-level node (the
+ * node right inside the document's root), or the built-in card a button or a title is on.
+ */
+function outerOf(env: UiPickEnv, element: UiElementLike, hit: UiHit): UiHit['outer'] | undefined {
+  if (hit.kind === 'node') {
+    let top: UiElementLike | null = null
+    for (let e: UiElementLike | null = element; e && e !== env.root; e = parentOf(e)) {
+      if (e.dataset.uiDoc !== undefined) break
+      if (e.dataset.uiNode !== undefined) top = e
+    }
+    const node = top?.dataset.uiNode
+    if (!top || node === undefined || node === hit.node) return undefined
+    const rect = uiRectOf(env.root, top)
+    return rect ? { node, label: capped(`${node} (${hit.doc ?? 'a UI file'})`, 200), rect } : undefined
+  }
+  if (hit.kind === 'part' && hit.part === 'card' && (hit.choice !== undefined || hit.param !== undefined)) {
+    for (let e: UiElementLike | null = element; e && e !== env.root; e = parentOf(e)) {
+      if (e.dataset.uiPart !== 'card') continue
+      const rect = uiRectOf(env.root, e)
+      return rect ? { part: 'card', label: upper(SCREENS[hit.screen ?? ''] ?? 'a menu'), rect } : undefined
+    }
+  }
+  return undefined
 }
 
 function labelOf(env: UiPickEnv, hit: UiHit): string {

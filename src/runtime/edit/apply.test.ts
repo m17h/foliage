@@ -243,6 +243,15 @@ describe('changing components in the paused game', () => {
       { type: 'edit-applied', entityId: 'npc', later: ['behaviors'] },
     ])
   })
+
+  it('starts Screen style at once when a hand edit of a screen adds it (it only styles what is drawn)', async () => {
+    const { t, send, posted } = await rig([{ id: 'game', components: { behaviors: { Watcher: {} } } }])
+    await send({ type: 'set-components', entityId: 'game', components: { behaviors: { Watcher: {}, ScreenStyle: { cardX: 10 } } } })
+    expect(posted).toEqual([])
+    const entity = t.world.getEntity('game')!
+    expect(entity.get('ScreenStyle')).toBeTruthy()
+    expect(t.world.resolvedParams('game', 'ScreenStyle')?.cardX).toBe(10)
+  })
 })
 
 describe('behaviors hear what changed by hand', () => {

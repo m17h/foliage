@@ -225,8 +225,9 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     result: { environment: Environment; timeOfDay: number }
   }
   'editor.select': {
-    params: { ids: string[]; focus?: boolean }
-    result: { selection: string[] }
+    /** `ui`: in the paused game, a piece of its UI instead ("ui/shop.ui.json#buy", "hud", "card:title", "card:title#startText"). */
+    params: { ids: string[]; focus?: boolean; ui?: string }
+    result: { selection: string[]; ui?: string }
   }
   /** Screenshot of the scene viewport as the user currently sees it. */
   'viewport.capture': {

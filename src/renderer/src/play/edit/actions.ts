@@ -16,6 +16,8 @@ import { currentSession } from '../controller'
 import { sceneIsLive } from './session'
 import { movedDuringPlay, startFromGame } from './start-pose'
 import { noteSaved, pauseEditStore } from './store'
+import { loadUiDoc } from '@/ui-docs/store'
+import { nodeLabelOf } from '@/ui-docs/ui-edit'
 
 const num = (n: number) => {
   const v = Math.round(n * 10) / 10
@@ -144,8 +146,42 @@ export function askAboutUi(ui: UiHit): string {
     const owner = ui.owner ? sceneStore.getState().doc?.entities.find((e) => e.id === ui.owner)?.name ?? ui.owner : null
     return `About the ${label}, UI made by ${ui.behavior ?? 'game code'}${owner ? ` on “${owner}”` : ''} in the paused game: `
   }
-  const setting = ui.param ? ` (${ui.screen ? 'Game rules' : 'Screen style'} · ${ui.param})` : ''
+  const setting = ui.param ? ` (${ui.screen ? 'Game rules' : 'Screen style'} · ${ui.param})` : ui.part ? ` (built-in ${ui.part === 'card' ? `${ui.screen ?? ''} card`.trim() : `HUD part “${ui.part}”`}; place and size: Screen style)` : ''
   return `About the ${label}${setting} in the paused game: `
+}
+
+const PARTS = ['hud', 'status', 'prompt', 'message', 'dialog', 'boss', 'help', 'card']
+
+/**
+ * Selects a piece of the paused game's UI by name (the agent's `select_entities ui`): "ui/shop.ui.json#buy"
+ * (a UI document's node), "hud" (a built-in part), "card:title" (a built-in card) or "card:title#startText"
+ * (words on it). Its box comes from the game. Returns what was selected, in words.
+ */
+export function selectPausedUi(name: string): string {
+  if (!pauseEditStore.getState().editing) throw new Error('UI pieces can be selected only while the game is paused (play_game pause first).')
+  const text = name.trim()
+  const rect = { x: 0, y: 0, width: 0, height: 0 }
+  let hit: UiHit
+  const doc = /^(.+\.ui\.json)#([A-Za-z0-9][A-Za-z0-9_-]*)$/i.exec(text)
+  const card = /^card(?::(title|pause|win|lose|help|confirm|settings|controls))?(?:#(\w+))?$/.exec(text)
+  if (doc) hit = { kind: 'node', doc: doc[1]!.replaceAll('\\', '/'), node: doc[2]!, label: doc[2]!, rect }
+  else if (card) {
+    if (!card[1]) throw new Error('Name the card\'s screen: "card:title", "card:pause", "card:win" or "card:lose".')
+    hit = { kind: 'part', part: 'card', screen: card[1], ...(card[2] ? { param: card[2] } : {}), label: card[2] ? `${card[2]} on the ${card[1]} card` : `The ${card[1]} card`, rect }
+  } else if (PARTS.includes(text)) hit = { kind: 'part', part: text, label: text, rect }
+  else throw new Error(`"${name}" is not a UI piece: "ui/<file>.ui.json#<node>", ${PARTS.filter((p) => p !== 'card').map((p) => `"${p}"`).join(', ')}, "card:<screen>" or "card:<screen>#<words setting>".`)
+  sceneStore.getState().clearSelection()
+  pauseEditStore.setState({ ui: hit, uiRect: null, spawned: null, uiOffer: null, uiTyping: false })
+  if (hit.doc && hit.node) {
+    const { doc: path, node } = hit
+    // Its document is read for its name and for the handles.
+    void loadUiDoc(path).then(() => {
+      const label = nodeLabelOf(path, node)
+      const now = pauseEditStore.getState().ui
+      if (label && now?.doc === path && now.node === node) pauseEditStore.setState({ ui: { ...now, label } })
+    })
+  }
+  return hit.label
 }
 
 /** Ask AI about this: the composer gets the request's beginning with exactly what is selected in the paused game. */

@@ -110,6 +110,11 @@ describe('pause and change messages', () => {
     expect(parseGameEnvelope(wrap({ type: 'poses', requestId: null, poses: [{ id: 'crate', pose }, { id: 'gone', pose: null }] }))).toMatchObject({ poses: [{ id: 'crate' }, { id: 'gone', pose: null }] })
     expect(parseGameEnvelope(wrap({ type: 'edit-applied', entityId: 'hill', later: ['terrain'] }))).toEqual({ type: 'edit-applied', entityId: 'hill', later: ['terrain'] })
     expect(parseGameEnvelope(wrap({ type: 'edit-ui-rect', ui: { part: 'card', screen: 'title' }, rect: null }))).toEqual({ type: 'edit-ui-rect', ui: { part: 'card', screen: 'title' }, rect: null })
+    // The whole piece a hit is part of comes along, capped; a bad box is refused.
+    const outer = { part: 'card', label: 'The title screen', rect: { x: 1, y: 2, width: 30, height: 40 } }
+    expect(parseGameEnvelope(wrap({ type: 'pick', requestId: 6, ui: { ...ui, outer }, hits: [] }))).toMatchObject({ ui: { outer } })
+    expect((parseGameEnvelope(wrap({ type: 'pick', requestId: 7, ui: { ...ui, outer: { ...outer, label: 'L'.repeat(900) } }, hits: [] })) as { ui: { outer: { label: string } } }).ui.outer.label.length).toBeLessThan(260)
+    expect(parseGameEnvelope(wrap({ type: 'pick', requestId: 8, ui: { ...ui, outer: { ...outer, rect: { x: NaN, y: 0, width: 1, height: 1 } } }, hits: [] }))).toBeNull()
   })
 
   it('caps text and bounds lists, numbers and matrices', () => {

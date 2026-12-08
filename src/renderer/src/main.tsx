@@ -26,6 +26,8 @@ import { flushTilemapSaves, startTilemapSync } from './tilemap/store'
 import { flushSlidersSave, startSlidersSync } from './sliders/sync'
 import { startFiltersSync } from './filters/sync'
 import { startBakeSync } from './bake/controller'
+import { startUiDocsSync } from './ui-docs/sync'
+import { flushUiDocs } from './ui-docs/store'
 import { startWorldBuilding } from './world'
 import { installBakeDevHook } from './bake/dev'
 import { bakeStore } from './store/bake'
@@ -61,6 +63,7 @@ startTilemapSync()
 startSlidersSync()
 startFiltersSync()
 startBakeSync()
+startUiDocsSync()
 startWorldBuilding()
 // Another project: the character open in the editor belonged to the old one.
 projectStore.subscribe((state, previous) => {
@@ -75,7 +78,7 @@ bridge.on('app:closeRequested', () => {
     () => {
       // Fields that save when they lose focus (board cards, inline names) save now.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves(), flushTerrainSaves(), flushTilemapSaves(), flushSlidersSave()])
+      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves(), flushTerrainSaves(), flushTilemapSaves(), flushSlidersSave(), flushUiDocs()])
     },
   )
 })

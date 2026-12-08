@@ -21,6 +21,7 @@ import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { flushPendingSave } from '@/store/persistence'
 import { flushTerrainSaves } from '@/terrain/store'
+import { flushUiDocs, uiDocsStore } from '@/ui-docs/store'
 import { flushTilemapSaves } from '@/tilemap/store'
 import { appendConsole, buildEntries, formatBuildMessage, isTypeEntry, removeConsole, replaceTypeEntries, sameEntry, typeEntries, type ConsoleInput } from './console'
 import { createGameFrame, focusPlayFrame, gameUrl, mountInspectFrame, setPlayFrame } from './frames'
@@ -561,6 +562,8 @@ async function doStart(): Promise<PlayStartResult> {
     // Terrain tiles too (strokes save a moment after the change).
     await flushTerrainSaves()
     await flushTilemapSaves()
+    // UI documents changed by hand (a menu moved in Preview screens).
+    await flushUiDocs()
   } catch {
     // Checked below.
   }
@@ -954,6 +957,13 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     if (session && state.connected && (state.doc !== previous.doc || state.dragging !== previous.dragging)) post(session, { type: 'set-sliders', sliders: state.doc, live: state.dragging !== null })
   }))
   unsubscribers.push(watchTuning())
+  // UI documents changed by hand (the paused game's handles, Preview screens, undo): the game draws them again at once.
+  unsubscribers.push(uiDocsStore.subscribe((state, previous) => {
+    if (!session || state.docs === previous.docs) return
+    for (const [path, entry] of Object.entries(state.docs)) {
+      if (entry.doc && entry.doc !== previous.docs[path]?.doc) post(session, { type: 'set-ui-doc', path, doc: entry.doc })
+    }
+  }))
   unsubscribers.push(sceneStore.subscribe((state, previous) => {
     const current = session
     if (!current) return

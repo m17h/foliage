@@ -79,6 +79,23 @@ describe('world undo order with a full scene history', () => {
     expect(terrain.worldUndoTarget().undoLabel).toBe('After the slider')
     terrain.registerWorldHistory(null)
   })
+
+  it('takes the newest step of several other histories (sliders, UI documents)', () => {
+    fill(3)
+    const calls: string[] = []
+    const make = (name: string, stamp: number) => ({ lastUndo: () => ({ label: name, stamp }), nextRedo: () => null, undo: () => calls.push(name), redo: () => undefined })
+    const older = newEditStamp()
+    const newer = newEditStamp()
+    terrain.registerWorldHistory(make('Slider', newer))
+    terrain.addWorldHistory('ui-docs', make('Place HUD', older))
+    expect(terrain.worldUndoTarget().undoLabel).toBe('Slider')
+    terrain.worldUndoTarget().undo()
+    expect(calls).toEqual(['Slider'])
+    terrain.registerWorldHistory(null)
+    expect(terrain.worldUndoTarget().undoLabel).toBe('Place HUD')
+    terrain.addWorldHistory('ui-docs', null)
+    expect(terrain.worldUndoTarget().undoLabel).toBe('Edit 2')
+  })
 })
 
 describe('steps that also changed a file, with a full scene history', () => {

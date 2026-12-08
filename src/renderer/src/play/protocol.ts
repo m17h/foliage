@@ -124,6 +124,7 @@ const UiHitSchema = UiRefSchema.extend({
   label: capped(200),
   rect: UiRectSchema,
   text: capped(200).optional(),
+  outer: z.object({ node: capped(200).optional(), part: capped(40).optional(), label: capped(200), rect: UiRectSchema }).optional(),
 })
 
 const EditCameraSchema = z.object({

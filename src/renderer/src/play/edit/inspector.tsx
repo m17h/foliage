@@ -11,14 +11,21 @@
  * - for a piece of the game's UI: its settings (Preview screens' own rows) or who made it.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Code2, Crosshair, MapPin, MousePointerClick, ScanSearch, Sparkles, SquareDashed } from 'lucide-react'
+import { Code2, Crosshair, LayoutTemplate, MapPin, MousePointerClick, Move, RotateCcw, ScanSearch, Sparkles, SquareDashed } from 'lucide-react'
 import type { PickHit, UiHit } from '@shared/play'
-import { Badge, Button, ICON_STROKE, SectionBadges, Tooltip } from '@/components/ui'
+import { Badge, Button, Field, ICON_STROKE, IconButton, NumberField, Section, SectionBadges, Slider, Tooltip } from '@/components/ui'
 import { HelpButton } from '@/learn/HelpButton'
 import { findEntity } from '@shared/scene-ops'
 import { projectStore } from '@/store/project'
 import { useSceneStore } from '@/store/scene'
-import { PartSettingsBody } from '@/screens-preview/ScreensPreview'
+import { PartSettingsBody, ownableScreen } from '@/screens-preview/PartSettings'
+import { uiPlaceKey, uiPlaceOf } from '@shared/gameplay/ui-place'
+import { OWN_FILES } from '@shared/ui-doc/own'
+import { makeGesture } from '@/panels/inspector/edit'
+import { findBehavior, usePlayStore } from '@/store/play'
+import { loadUiDoc, useUiDocs } from '@/ui-docs/store'
+import { AnchorPicker, NodeSettings } from '@/ui-docs/NodeSettings'
+import { nodeLabelOf, writeCodePlace } from '@/ui-docs/ui-edit'
 import { previewLook } from '@runtime/gameplay/ui-preview'
 import { previewInputs } from '@/screens-preview/model'
 import { UI_PARTS, type UiPart } from '@runtime/gameplay/ui-style'
@@ -206,58 +213,136 @@ const asPart = (part: string | undefined): UiPart | null => (part && (UI_PARTS a
 /** A piece of the game's UI picked in the paused game: its settings, or what made it. */
 export function GameUiCard({ ui }: { ui: UiHit }) {
   const doc = useSceneStore((s) => s.doc)
+  const infos = usePlayStore((s) => s.behaviors)
   const label = ui.label.charAt(0).toUpperCase() + ui.label.slice(1)
   if (ui.kind === 'code') {
     const owner = ui.owner && doc ? findEntity(doc, ui.owner) : undefined
+    const source = ui.behavior ? findBehavior(infos, ui.behavior)?.source : undefined
+    const file = source && !source.startsWith('engine:') ? source : null
     return (
-      <Card title={label} kind="UI made by game code" testId="pause-ui-code">
-        <p className="text-xs leading-5 text-fg-muted">
-          Made by <span className="text-fg">{ui.behavior ?? 'the game’s code'}</span>
-          {owner ? (
-            <>
-              {' '}
-              on <span className="text-fg">{owner.name}</span>
-            </>
-          ) : null}
-          . Its place and size by hand come next; for now, ask the AI or change the code.
-        </p>
-        <div className="flex flex-wrap gap-1.5">
-          {owner ? (
-            <Button size="sm" variant="secondary" icon={Crosshair} onClick={() => useSceneStore.getState().select(owner.id, 'replace')}>
-              Select {owner.name}
-            </Button>
-          ) : null}
-          {ask}
-        </div>
-      </Card>
+      <div className="flex flex-col" data-testid="pause-ui-code">
+        <Card title={label} kind="UI made by game code" testId="pause-ui-code-head">
+          <div className="flex flex-col gap-0.5 rounded-md bg-raised px-2 py-1.5 text-xs leading-4">
+            <span className="text-fg">
+              Made by <span className="font-medium">{ui.behavior ?? 'the game’s code'}</span>
+              {owner ? <> on <span className="font-medium">{owner.name}</span></> : null}
+            </span>
+            {file ? <span className="truncate font-mono text-[11px] text-fg-muted">{file}</span> : null}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {owner ? (
+              <Button size="sm" variant="secondary" icon={Crosshair} onClick={() => useSceneStore.getState().select(owner.id, 'replace')}>
+                Select {owner.name}
+              </Button>
+            ) : null}
+            {file ? (
+              <Button size="sm" variant="ghost" icon={Code2} onClick={() => viewCodeAt(file)}>
+                View code
+              </Button>
+            ) : null}
+            {ask}
+          </div>
+        </Card>
+        {owner && ui.behavior && ui.index !== undefined ? <CodePlaceFields owner={owner.id} keyName={uiPlaceKey(ui.behavior, ui.index)} /> : null}
+      </div>
     )
   }
-  if (ui.kind === 'node') {
-    return (
-      <Card title={label} kind={`Part of ${ui.doc ?? 'a UI file'}`} testId="pause-ui-node">
-        <p className="text-xs leading-4 text-fg-muted">A screen made as a UI file. Moving and resizing its parts by hand comes next; ask the AI to change it meanwhile.</p>
-        <div className="flex flex-wrap gap-1.5">
-          {ui.doc ? (
-            <Button size="sm" variant="ghost" icon={Code2} onClick={() => viewCodeAt(ui.doc!)}>
-              Open file
-            </Button>
-          ) : null}
-          {ask}
-        </div>
-      </Card>
-    )
-  }
+  if (ui.kind === 'node' && ui.doc && ui.node) return <NodeCard ui={ui} path={ui.doc} node={ui.node} label={label} />
   const part = asPart(ui.part)
   const screen = (ui.screen ?? 'title') as Parameters<typeof PartSettingsBody>[0]['screen']
+  const inner = part === 'card' && (ui.choice !== undefined || ui.param !== undefined)
+  // The dialog box speaks for an object (Talk, Sign): its words are set there.
+  const speaker = part === 'dialog' && ui.source && doc ? (findEntity(doc, ui.source) ?? null) : null
+  const own = inner ? ownableScreen(ui.screen, 'card') : null
+  const kind = inner ? `On the built-in ${own ? OWN_FILES[own].label.toLowerCase() : 'card'}` : part === 'card' ? 'A screen of the game' : 'A part of the game’s screen'
   return (
     <div className="flex flex-col" data-testid="pause-ui-part">
-      <Card title={label} kind={part === 'card' ? 'A screen of the game' : 'A part of the game’s screen'} testId="pause-ui-part-head">
-        <div className="flex flex-wrap gap-1.5">{ask}</div>
+      <Card title={inner && ui.text ? `“${ui.text}”` : label} kind={kind} testId="pause-ui-part-head">
+        {inner ? <p className="text-xs leading-4 text-fg-muted">It moves and sizes with its card. Double-click it in the game to retype it.</p> : null}
+        <div className="flex flex-wrap gap-1.5">
+          {speaker ? (
+            <Tooltip content="What they say is on their Talk or Sign card">
+              <Button size="sm" variant="secondary" icon={Crosshair} onClick={() => useSceneStore.getState().select(speaker.id, 'replace')} data-testid="pause-ui-speaker">
+                Select {speaker.name}
+              </Button>
+            </Tooltip>
+          ) : null}
+          {ask}
+        </div>
       </Card>
       <div className="flex flex-col gap-1 border-b border-line px-3 py-2 [--field-label-width:92px]">
-        <PartSettingsBody screen={screen} part={part} look={previewLook(previewInputs(doc, {}, ""))} />
+        <PartSettingsBody screen={screen} part={part} look={previewLook(previewInputs(doc, {}, ''))} focusParam={inner ? ui.param : undefined} onMadeOwn={(made) => selectOwnNode(made, ui)} />
       </div>
     </div>
+  )
+}
+
+/** After "Make this screen my own" from the card: the same piece stays selected, now a part of the file. */
+function selectOwnNode(made: { path: string; node: string | null }, ui: UiHit): void {
+  const now = usePauseEdit.getState()
+  if (!made.node || !now.ui) return
+  const rect = now.uiRect ?? ui.rect
+  usePauseEdit.setState({ ui: { kind: 'node', doc: made.path, node: made.node, label: nodeLabelOf(made.path, made.node) ?? made.node, rect }, uiRect: rect, uiOffer: null })
+}
+
+/** A part of a UI document: what it is, its file, and its "Screen part" settings. */
+function NodeCard({ ui, path, node, label }: { ui: UiHit; path: string; node: string; label: string }) {
+  useEffect(() => {
+    void loadUiDoc(path)
+  }, [path])
+  const name = useUiDocs((s) => {
+    const d = s.docs[path]?.doc
+    return d ? (d.name || null) : null
+  })
+  const error = useUiDocs((s) => s.docs[path]?.error ?? null)
+  const loaded = useUiDocs((s) => !!s.docs[path]?.loaded)
+  return (
+    <div className="flex flex-col" data-testid="pause-ui-node">
+      <Card title={label} kind={`Part of ${name ?? 'a screen'} · ${path}`} testId="pause-ui-node-head">
+        <div className="flex flex-wrap gap-1.5">
+          <Button size="sm" variant="ghost" icon={Code2} onClick={() => viewCodeAt(path)}>
+            Open file
+          </Button>
+          {ask}
+        </div>
+      </Card>
+      {error ? <p className="border-b border-line px-3 py-2 text-xs text-danger">{path} can’t be read now: {error}</p> : null}
+      {loaded ? (
+        <Section title="Screen part" icon={LayoutTemplate} storageKey="inspector.ui-node">
+          <NodeSettings path={path} id={node} key={`${path}#${ui.node}`} />
+        </Section>
+      ) : null}
+    </div>
+  )
+}
+
+/** Where code-made UI sits, set by hand (`uiPlace` on its object): the same handles in the game, these fields here. */
+function CodePlaceFields({ owner, keyName }: { owner: string; keyName: string }) {
+  // The stored component (its identity stays while unchanged), read as places below.
+  const stored = useSceneStore((s) => (s.doc ? (findEntity(s.doc, owner)?.components as Record<string, unknown> | undefined)?.uiPlace : undefined))
+  const place = useMemo(() => uiPlaceOf({ uiPlace: stored })?.[keyName] ?? null, [stored, keyName])
+  const p = place ?? { at: 'auto' as const, x: 0, y: 0, size: 1 }
+  const what = keyName.replace(/#\d+$/, '')
+  const label = `Place ${what}’s UI`
+  const gesture = makeGesture<typeof p>({ label: () => label, apply: (d, value) => writeCodePlace(d, owner, keyName, value) })
+  return (
+    <Section title="Place and size" icon={Move} storageKey="inspector.ui-code-place" actions={place ? <IconButton label="As the code made it" icon={RotateCcw} size="sm" onClick={() => gesture.commit({ ...p, x: 0, y: 0, size: 1 })} /> : undefined}>
+      <div className="flex flex-col gap-1 [--field-label-width:84px]">
+        <p className="pb-1 text-2xs text-fg-subtle">Drag it in the game, or its corner to size it. The code is not changed.</p>
+        <Field label="Grows from">
+          <AnchorPicker value={p.at} onChange={(at) => gesture.commit({ ...p, at })} />
+        </Field>
+        <Field label="Shift">
+          <div className="flex min-w-0 flex-1 gap-1">
+            <NumberField aria-label="Shift right" label="X" value={p.x} min={-100} max={100} step={0.5} unit="%" onScrubStart={() => gesture.begin()} onChange={(x) => gesture.live({ ...p, x })} onScrubEnd={(x) => gesture.end({ ...p, x })} onCommit={(x) => gesture.commit({ ...p, x })} />
+            <NumberField aria-label="Shift up" label="Y" value={p.y} min={-100} max={100} step={0.5} unit="%" onScrubStart={() => gesture.begin()} onChange={(y) => gesture.live({ ...p, y })} onScrubEnd={(y) => gesture.end({ ...p, y })} onCommit={(y) => gesture.commit({ ...p, y })} />
+          </div>
+        </Field>
+        <Field label="Size">
+          <Slider aria-label="Size" value={p.size} min={0.2} max={4} step={0.05} withInput unit="×" marks={[1]} onReset={() => gesture.commit({ ...p, size: 1 })} onChangeStart={() => gesture.begin()} onChange={(size) => gesture.live({ ...p, size })} onChangeEnd={(size) => gesture.end({ ...p, size })} onCommit={(size) => gesture.commit({ ...p, size })} />
+        </Field>
+      </div>
+    </Section>
   )
 }
 

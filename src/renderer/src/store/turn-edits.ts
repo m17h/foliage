@@ -22,6 +22,7 @@ import { SLIDERS_FILE } from '@shared/sliders/format'
 import { observeProjectWrites } from '@/lib/bridge'
 import { terrainStore } from '@/terrain/store'
 import { slidersStore } from '@/sliders/store'
+import { uiDocsStore } from '@/ui-docs/store'
 import { currentAiOrigin, isAiEdit, observeAiCalls } from './ai-edits'
 import { observeDocumentSaves } from './document-saves'
 import { isAiStamp, stampOrigin } from './history-stamp'
@@ -82,6 +83,10 @@ export function editorSteps(): Step[] {
   for (const item of terrain.future) add(item.path, [], [item], stamped, labelled)
   const sliders = slidersStore.getState()
   add(SLIDERS_FILE, sliders.past, sliders.future, stamped, labelled)
+  // UI documents changed by hand (menus and HUD pieces moved, sized, retyped; ui-docs/store.ts).
+  const uiDocs = uiDocsStore.getState()
+  for (const item of uiDocs.past) add(item.path, [item], [], stamped, labelled)
+  for (const item of uiDocs.future) add(item.path, [], [item], stamped, labelled)
   for (const [path, file] of Object.entries(pixelStore.getState().files)) {
     add(path, file.past, file.future, (e: { source: string; origin?: EditOrigin | null }) => ({ ai: e.source === 'ai' || !!e.origin, origin: e.origin ?? null }),
       (e: { source: string; label: string }) => (e.source === 'file' ? 'External change' : e.label))

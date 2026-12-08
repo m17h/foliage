@@ -112,7 +112,7 @@ function sendHighlight(): void {
 }
 
 export function uiRefOf(hit: UiHit): UiRef {
-  const { kind: _kind, label: _label, rect: _rect, text: _text, ...ref } = hit
+  const { kind: _kind, label: _label, rect: _rect, text: _text, outer: _outer, ...ref } = hit
   return ref
 }
 
@@ -152,6 +152,15 @@ function onScene(state: SceneState, previous: SceneState): void {
 /** "Crate starts here now", "Saved: Use stone on Crate" (the AI's own steps and reloads are not the person's). */
 export function savedText(label: string): { text: string; undo: boolean } | null {
   if (/^Agent:/.test(label) || label === 'External change') return null
+  // The game's UI placed, sized or retyped by hand (ui-docs/ui-edit.ts).
+  const ui = /^(Place|Size|Widen|Retype) (.+)$/.exec(label)
+  if (ui) {
+    const [, verb, what] = ui
+    const many = / and |s$/.test(what!)
+    const stay = many ? 'stay' : 'stays'
+    const text = verb === 'Place' ? `${what} ${stay} here now` : verb === 'Size' ? `${what} ${stay} this size now` : verb === 'Widen' ? `${what} ${stay} this wide now` : `${what} ${many ? 'say' : 'says'} this now`
+    return { text, undo: true }
+  }
   const transform = /^(Move|Rotate|Scale|Nudge) (.+)$/.exec(label)
   // "Move object" is a move in the Objects panel (another parent), not a new place.
   if (transform && transform[2] !== 'object') {
@@ -166,7 +175,8 @@ export function savedText(label: string): { text: string; undo: boolean } | null
   return { text: `Saved: ${label}`, undo: true }
 }
 
-function noteStep(label: string): void {
+/** Shows the short "Saved" note for a new undo step with this label. */
+export function noteStep(label: string): void {
   const saved = savedText(label)
   if (saved) noteSaved(saved.text, { undo: saved.undo })
 }

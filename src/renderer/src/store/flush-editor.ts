@@ -17,6 +17,7 @@ import { flushPixelSaves, pixelStore } from './pixel'
 import { controlsStore } from './controls'
 import { sceneStore } from './scene'
 import { flushTerrainSaves, terrainStore } from '@/terrain/store'
+import { flushUiDocs } from '@/ui-docs/store'
 import { flushTilemapSaves, tilemapStore } from '@/tilemap/store'
 import { flushSlidersSave } from '@/sliders/sync'
 import { slidersStore } from '@/sliders/store'
@@ -80,7 +81,7 @@ export async function flushEditorSaves(): Promise<SaveReport> {
   }
   const named: [string, () => Promise<void>][] = [
     ['the scene', flushPendingSave], ['the controls', flushControlsSave], ['the plan boards', flushBoardSaves], ['the characters', flushRigSaves],
-    ['the pixel art', flushPixelSaves], ['the terrain', flushTerrainSaves], ['the tile maps', flushTilemapSaves], ['the sliders', flushSlidersSave],
+    ['the pixel art', flushPixelSaves], ['the terrain', flushTerrainSaves], ['the tile maps', flushTilemapSaves], ['the sliders', flushSlidersSave], ['the screens', flushUiDocs],
   ]
   const results = await Promise.allSettled(named.map(([, flush]) => flush()))
   const unsaved: UnsavedDocument[] = []

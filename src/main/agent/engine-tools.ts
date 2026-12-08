@@ -82,7 +82,7 @@ export const engineSchemas = {
     weather: part,
     sound: part.describe('Scene sound merged: {} = on (ambience follows the mood); fields: engine_reference("sound"); null = silent'),
   }).strict() },
-  select_entities: { ids, focus: z.boolean().optional().describe('Frame selection in the viewport') },
+  select_entities: { ids, focus: z.boolean().optional().describe('Frame selection in the viewport'), ui: z.string().max(300).optional().describe('Paused game: select a piece of its UI instead ("ui/shop.ui.json#buy", "hud", "card:title", "card:title#startText")') },
   capture_viewport: {
     maxSize: z.number().int().positive().max(4096).optional().describe('Maximum screenshot dimension in pixels'),
     view: z.object({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().optional() }).strict().optional()

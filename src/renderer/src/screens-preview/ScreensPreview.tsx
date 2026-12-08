@@ -15,33 +15,22 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { Paintbrush, PanelRightClose, PanelRightOpen, X } from 'lucide-react'
 import { PREVIEW_PARTS, PREVIEW_SCREENS, PREVIEW_SCREEN_LABELS, ScreenPreview, previewLook, type PreviewScreen } from '@runtime/gameplay/ui-preview'
 import { UI_PART_LABELS, type UiPart } from '@runtime/gameplay/ui-style'
-import type { ParamSpec } from '@shared/behavior'
 import { Button, IconButton, SegmentedControl, Select } from '@/components/ui'
 import { isUiDocPath } from '@shared/ui-doc/format'
 import { projectPaths } from '@/ui-docs/add'
+import { loadUiDoc, useUiDocs } from '@/ui-docs/store'
 import { DocPreview, docLabel } from './DocPreview'
+import { PartSettingsBody } from './PartSettings'
 import { cn } from '@/lib/cn'
 import { projectFileUrl } from '@/lib/project-files'
-import { ParamRow } from '@/panels/inspector/ParamControl'
-import { paramShown } from '@/panels/inspector/behavior-model'
-import { commitScene, makeGesture } from '@/panels/inspector/edit'
+import { makeGesture } from '@/panels/inspector/edit'
 import { findBehavior, usePlayStore } from '@/store/play'
 import { useProjectStore } from '@/store/project'
 import { sceneStore, useSceneStore } from '@/store/scene'
-import { LOOK_KEYS, SCREEN_STYLE, STYLE_INFO, dropPlace, holders, partKeys, placeContext, previewInputs, resizedSize, storedStyle, writeStyle } from './model'
+import { dropPlace, holders, placeContext, previewInputs, resizedSize, storedStyle, writeStyle } from './model'
 import { screensPreviewStore } from './store'
 
 type Rect = { left: number; top: number; width: number; height: number }
-
-/** The Game rules card's words (and colors) for each screen, shown under the part's place. */
-const SCREEN_WORDS: Partial<Record<PreviewScreen, readonly string[]>> = {
-  title: ['titleText', 'subtitle', 'titleImage', 'titleImageSize', 'startText', 'titleColor'],
-  pause: ['pauseText', 'resumeText', 'restartText', 'helpLabel', 'settingsText', 'quitText', 'titleColor'],
-  settings: ['settingsText', 'backText', 'titleColor'],
-  help: ['helpLabel', 'helpText', 'backText', 'titleColor'],
-  win: ['winText', 'nextText', 'againText', 'winColor'],
-  lose: ['loseText', 'tryAgainText', 'startOverText', 'loseColor'],
-}
 
 export function ScreensPreview() {
   const open = screensPreviewStore((s) => s.open)
@@ -58,6 +47,11 @@ function PreviewOverlay() {
   const shownDoc = screensPreviewStore((s) => s.doc)
   const files = useProjectStore((s) => s.files)
   const docs = useMemo(() => [...projectPaths(files)].filter(isUiDocPath).sort(), [files])
+  // Their own names ("HUD", "Shop") once read.
+  useEffect(() => {
+    for (const path of docs) void loadUiDoc(path)
+  }, [docs])
+  const docNames = useUiDocs((s) => docs.map((path) => s.docs[path]?.doc?.name || '').join('\n'))
   const doc = useSceneStore((s) => s.doc)
   const infos = usePlayStore((s) => s.behaviors)
   const projectName = useProjectStore((s) => s.project?.name ?? '')
@@ -185,7 +179,7 @@ function PreviewOverlay() {
       <div ref={hostRef} className="pointer-events-none absolute inset-0 isolate" aria-hidden style={shownDoc ? { visibility: 'hidden' } : undefined} />
       {shownDoc ? <DocPreview path={shownDoc} inputs={inputs} /> : null}
       {/* What a click picks: each part shown, outlined while the pointer is over it. */}
-      <div className="absolute inset-0" onPointerDown={() => select(null)}>
+      <div className={cn('absolute inset-0', shownDoc && 'hidden')} onPointerDown={() => select(null)}>
         {(shownDoc ? [] : parts).map((p) => {
           const r = rects[p]
           if (!r) return null
@@ -232,7 +226,7 @@ function PreviewOverlay() {
           </span>
           <SegmentedControl<PreviewScreen>
             aria-label="Screen to preview"
-            value={screen}
+            value={shownDoc ? ('' as PreviewScreen) : screen}
             onValueChange={(s) => screensPreviewStore.getState().setScreen(s)}
             options={PREVIEW_SCREENS.map((s) => ({ value: s, label: PREVIEW_SCREEN_LABELS[s] }))}
           />
@@ -243,7 +237,7 @@ function PreviewOverlay() {
               value={shownDoc ?? undefined}
               placeholder="Your screens"
               onValueChange={(path) => screensPreviewStore.getState().showDoc(path)}
-              options={docs.map((path) => ({ value: path, label: docLabel(path) }))}
+              options={docs.map((path, i) => ({ value: path, label: docNames.split('\n')[i] || docLabel(path) }))}
             />
           ) : null}
           <Button size="sm" variant="primary" onClick={() => screensPreviewStore.getState().close()}>
@@ -258,56 +252,6 @@ function PreviewOverlay() {
 }
 
 const sceneDoc = () => sceneStore.getState().doc
-
-/**
- * The settings of one UI part (or of the look of every screen): ScreenStyle's rows for it and, on a
- * card, its words (GameRules). Shared by Preview screens and the inspector's card for a UI part picked
- * in the paused game (play/edit); chunk 4 moves it into its own file (PartSettings.tsx).
- */
-export function PartSettingsBody({ screen, part, look }: { screen: PreviewScreen; part: UiPart | null; look: string }) {
-  const doc = useSceneStore((s) => s.doc)
-  const infos = usePlayStore((s) => s.behaviors)
-  const h = holders(doc)
-  const style = h.style
-  const hasRules = !!h.rules
-  const rulesId = h.rules?.id ?? null
-  const overrides = style ? ((style.components.behaviors as Record<string, Record<string, unknown>>)[SCREEN_STYLE] ?? {}) : undefined
-  const rulesInfo = findBehavior(infos, 'GameRules')
-  const rulesOverrides = h.rules ? ((h.rules.components.behaviors as Record<string, Record<string, unknown>>).GameRules ?? {}) : undefined
-  const specs = STYLE_INFO.params as Record<string, ParamSpec>
-  const styleRow = (key: string) =>
-    style && paramShown(specs[key]!, specs, overrides) ? <ParamRow key={key} ids={[style.id]} behavior={SCREEN_STYLE} behaviorTitle="Screen style" paramKey={key} spec={specs[key]!} overridesList={[overrides]} /> : null
-  const words = SCREEN_WORDS[screen] ?? []
-  return (
-    <>
-      {!style ? (
-        <div className="flex flex-col gap-2 pb-2 text-xs text-fg-subtle">
-          <p>Drag any part to move it, or its corner to size it. Fonts, colors and corners are set here.</p>
-          <Button size="sm" variant="secondary" onClick={() => commitScene('Add screen style', (d) => writeStyle(d, {}))}>
-            Style these screens
-          </Button>
-        </div>
-      ) : part ? (
-        partKeys(part).map(styleRow)
-      ) : (
-        <>
-          <p className="pb-1 text-2xs text-fg-subtle">Over the {look} look. Click a part to place it; drag it or its corner.</p>
-          {LOOK_KEYS.map(styleRow)}
-        </>
-      )}
-      {hasRules && rulesInfo && rulesId && words.length && (!part || part === 'card') ? (
-        <div className="mt-2 flex flex-col gap-1 border-t border-line pt-2" role="group" aria-label="Words on this screen">
-          <span className="text-2xs font-medium uppercase tracking-wide text-fg-faint">Words (Game rules)</span>
-          {words
-            .filter((k) => rulesInfo.params[k] && paramShown(rulesInfo.params[k]!, rulesInfo.params, rulesOverrides))
-            .map((k) => (
-              <ParamRow key={k} ids={[rulesId]} behavior="GameRules" behaviorTitle="Game rules" paramKey={k} spec={rulesInfo.params[k]!} overridesList={[rulesOverrides]} />
-            ))}
-        </div>
-      ) : null}
-    </>
-  )
-}
 
 function SettingsPanel({ screen, part, left, look }: { screen: PreviewScreen; part: UiPart | null; left: boolean; look: string; hasRules: boolean; rulesId: string | null }) {
   const panelStyle = { '--field-label-width': '92px' } as CSSProperties
@@ -335,7 +279,7 @@ function SettingsPanel({ screen, part, left, look }: { screen: PreviewScreen; pa
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 py-2">
-        <PartSettingsBody screen={screen} part={part} look={look} />
+        <PartSettingsBody screen={screen} part={part} look={look} onMadeOwn={(made) => screensPreviewStore.getState().showDoc(made.path)} onShowOwn={(path) => screensPreviewStore.getState().showDoc(path)} />
       </div>
     </div>
   )

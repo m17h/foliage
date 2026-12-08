@@ -811,6 +811,15 @@ export default defineBehavior({
       /** Its words changed by hand in the editor's paused game: the card showing now says them at once. */
       edited(change) {
         if (!change.params || !screen) return
+        // The card showing now got a file of its own (Make this screen my own), or lost it (undo): shown again from it.
+        const files: Partial<Record<CardKind, string>> = { title: 'titleScreen', pause: 'pauseScreen', win: 'winScreen', lose: 'loseScreen' }
+        const fileParam = files[screen.kind]
+        if (fileParam && change.params.includes(fileParam) && (docCard ?? '') !== docFor(screen.kind)) {
+          const shown = screen
+          if (!docFor(shown.kind)) closeDocCard()
+          showCard(shown.kind, shown.title, shown.text, shown.accent, choices, selected, shown.texts)
+          return
+        }
         const words = params as unknown as Record<string, unknown>
         const said = (param: string | undefined) => (param && typeof words[param] === 'string' && words[param] ? (words[param] as string) : null)
         for (const choice of choices) choice.label = said(choice.param) ?? choice.label

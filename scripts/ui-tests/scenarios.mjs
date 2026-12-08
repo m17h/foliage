@@ -591,4 +591,127 @@ export const scenarios = [
       await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
     },
   },
+  {
+    name: 'Pause and change the game\'s UI (2D): drag the title card, a button made my own and sized on its own, kept after Stop',
+    async run(t) {
+      const { app } = t
+      await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
+      await app.eval(`localStorage.setItem('foliage.pauseEdit.seen', '3')`)
+      await app.click({ text: 'Play the Lantern Hollow demo' })
+      await waitForEditor(t, 60_000)
+      const play = `[role=group][aria-label="Play controls"] button`
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
+      const rules = `window.__game.world.getEntity('game').get('GameRules').state`
+      await app.waitForGame(`${rules} === 'title' && !!document.querySelector('[data-ui-part=card] [data-ui-param=startText]')`, 'the title card')
+      // The card fades in; its place settles.
+      await app.waitForGame(`(() => { const e = document.querySelector('[data-ui-part=card]'); const r = e.getBoundingClientRect(); const k = r.x + ',' + r.y; const was = window.__cardAt; window.__cardAt = k; return was === k })()`, 'the title card to settle')
+      await app.click({ text: 'Pause', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'paused' && ${S}.pauseEdit.store.getState().view`, 'Pause and editing to start', 10_000)
+      const canvas = await app.eval(`(() => { const r = document.querySelector('[data-pause-edit=canvas]').getBoundingClientRect(); return [r.x, r.y] })()`)
+      const box = (sel) => app.gameEval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })()`)
+      const start = await box('[data-ui-part=card] [data-ui-param=startText]')
+      const card = await box('[data-ui-part=card]')
+      const at = [canvas[0] + start[0] + start[2] / 2, canvas[1] + start[1] + start[3] / 2]
+      // A click on Start selects the whole card first (it moves and sizes as a whole); a second click, the button.
+      await app.call('dev:click', { x: at[0], y: at[1], ms: 50 })
+      await app.waitFor(`${S}.pauseEdit.store.getState().ui?.part === 'card' && ${S}.pauseEdit.store.getState().ui?.choice === undefined && !!document.querySelector('[data-testid=pause-ui-selected]')`, 'the click on Start to select the title card')
+      // Dragging it moves the card: Screen style's place settings change, and the paused game shows it there.
+      await app.drag(at, [at[0] + 90, at[1] - 60], 12)
+      const style = `(${S}.scene.getState().doc.entities.find((e) => e.components.behaviors?.ScreenStyle)?.components.behaviors.ScreenStyle ?? {})`
+      await app.waitFor(`${style}.cardX > 0 && ${style}.cardY > 0`, 'the drag to set the card\'s place in Screen style')
+      await app.waitForGame(`document.querySelector('[data-ui-part=card]').getBoundingClientRect().x > ${card[0] + 40}`, 'the paused game to show the card where it was dragged')
+      expect(await app.eval(`document.querySelector('[data-testid=pause-saved]')?.textContent.includes('here now')`), 'No "Saved" note after the drag.')
+      const moved = await box('[data-ui-part=card]')
+      // The button on its own: a second click picks it; sizing it alone offers to make the screen my own.
+      const start2 = await box('[data-ui-part=card] [data-ui-param=startText]')
+      const at2 = [canvas[0] + start2[0] + start2[2] / 2, canvas[1] + start2[1] + start2[3] / 2]
+      await app.call('dev:click', { x: at2[0], y: at2[1], ms: 50 })
+      await app.waitFor(`${S}.pauseEdit.store.getState().ui?.param === 'startText'`, 'a second click to select the Start button')
+      const handle = await app.waitFor(`(() => { const e = document.querySelector('[data-testid=pause-ui-size]'); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`, 'the size handle')
+      await app.drag(handle, [handle[0] + 50, handle[1] + 15], 8)
+      await app.waitFor(`document.querySelector('[data-testid=pause-ui-offer]')?.textContent.includes('Title screen')`, 'the offer to make the title screen my own')
+      await app.click('[data-testid=pause-ui-make-own]')
+      // The same button stays selected, now a part of the new document; the game shows the document.
+      await app.waitFor(`${S}.pauseEdit.store.getState().ui?.doc === 'ui/title.ui.json' && ${S}.pauseEdit.store.getState().ui?.node === 'start' && !!${S}.pauseEdit.store.getState().uiRect`, 'the Start button selected in ui/title.ui.json')
+      await app.waitForGame(`!!document.querySelector('[data-ui-doc="ui/title.ui.json"] [data-ui-node=start]')`, 'the paused game to show the title screen file')
+      const rulesFile = `${S}.scene.getState().doc.entities.find((e) => e.id === 'game').components.behaviors.GameRules.titleScreen`
+      expect((await app.eval(rulesFile)) === 'ui/title.ui.json', 'Game rules does not name the title screen file.')
+      // Sized on its own now.
+      const width = await app.gameEval(`document.querySelector('[data-ui-node=start]').getBoundingClientRect().width`)
+      const handle2 = await app.waitFor(`(() => { const e = document.querySelector('[data-testid=pause-ui-size]'); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`, 'the size handle on the button')
+      await app.drag(handle2, [handle2[0] + 60, handle2[1] + 18], 8)
+      await app.waitForGame(`document.querySelector('[data-ui-node=start]').getBoundingClientRect().width > ${width + 15}`, 'the Start button to grow on its own')
+      const projectDir = await app.eval(`${S}.project.getState().project.path`)
+      const titleFile = join(projectDir, 'ui', 'title.ui.json')
+      for (let i = 0; i < 40 && !(existsSync(titleFile) && /textSize/.test(readFileSync(titleFile, 'utf8'))); i++) await app.eval('new Promise((r) => setTimeout(r, 50))')
+      const saved = JSON.parse(readFileSync(titleFile, 'utf8'))
+      const startNode = saved.nodes[0].children.find((n) => n.id === 'buttons').children.find((n) => n.id === 'start')
+      expect(startNode.style?.textSize > 1, `The Start button's size was not saved (${JSON.stringify(startNode)}).`)
+      expect(saved.hand?.start?.includes('style'), 'The size is not marked as set by hand.')
+      // Stop and Play: the title screen is the file, its button still big, the card where it was dragged.
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play again', 60_000)
+      await app.waitForGame(`!!document.querySelector('[data-ui-doc="ui/title.ui.json"] [data-ui-node=start]')`, 'the title screen file to show again')
+      await app.waitForGame(`document.querySelector('[data-ui-node=start]').getBoundingClientRect().width > ${width + 15}`, 'the Start button to keep its size after Stop')
+      await app.waitForGame(`Math.abs(document.querySelector('[data-ui-node=card]').getBoundingClientRect().x - ${moved[0]}) < 40`, 'the card to keep its place after Stop')
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'the last Stop')
+    },
+  },
+  {
+    name: 'Pause and change a UI file in the game (3D): drag and size the HUD counter, kept after Stop',
+    async run(t) {
+      const { app } = t
+      await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
+      await app.eval(`localStorage.setItem('foliage.pauseEdit.seen', '3')`)
+      await app.click({ text: 'Play the Ring Runner demo' })
+      await waitForEditor(t, 60_000)
+      const play = `[role=group][aria-label="Play controls"] button`
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
+      await app.waitForGame('window.__game.running && window.__game.totalFrames > 30 && !!document.querySelector(\'[data-ui-node=count]\')', 'the game and its HUD')
+      await app.click({ text: 'Pause', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'paused' && ${S}.pauseEdit.store.getState().view`, 'Pause and editing to start', 10_000)
+      const canvas = await app.eval(`(() => { const r = document.querySelector('[data-pause-edit=canvas]').getBoundingClientRect(); return [r.x, r.y] })()`)
+      const box = (sel) => app.gameEval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })()`)
+      const count = await box('[data-ui-node=count]')
+      const before = await box('[data-ui-node=score]')
+      const at = [canvas[0] + count[0] + count[2] / 2, canvas[1] + count[1] + count[3] / 2]
+      // A click on the counter's words selects the whole counter (the file's top-level part).
+      await app.call('dev:click', { x: at[0], y: at[1], ms: 50 })
+      await app.waitFor(`${S}.pauseEdit.store.getState().ui?.node === 'score' && ${S}.pauseEdit.store.getState().ui?.label === 'Ring count'`, 'the click to select the ring counter')
+      await app.waitFor(`document.querySelector('[data-testid=pause-ui-node]')?.textContent.includes('ui/hud.ui.json')`, 'the inspector card of the counter')
+      await app.drag(at, [at[0] + 220, at[1] + 100], 14)
+      await app.waitForGame(`document.querySelector('[data-ui-node=score]').getBoundingClientRect().x > ${before[0] + 150}`, 'the paused game to show the counter where it was dragged')
+      const movedTo = await box('[data-ui-node=score]')
+      // Its corner handle sizes it.
+      const handle = await app.waitFor(`(() => { const e = document.querySelector('[data-testid=pause-ui-size]'); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`, 'the size handle')
+      await app.drag(handle, [handle[0] + 80, handle[1] + 20], 10)
+      await app.waitForGame(`document.querySelector('[data-ui-node=score]').getBoundingClientRect().width > ${before[2] * 1.2}`, 'the counter to grow')
+      const sized = await box('[data-ui-node=score]')
+      // Saved to the file, marked as set by hand (Claude keeps it).
+      const projectDir = await app.eval(`${S}.project.getState().project.path`)
+      const hudFile = join(projectDir, 'ui', 'hud.ui.json')
+      const read = () => JSON.parse(readFileSync(hudFile, 'utf8'))
+      for (let i = 0; i < 40 && !(read().nodes[0].place?.size > 1); i++) await app.eval('new Promise((r) => setTimeout(r, 50))')
+      const saved = read()
+      expect(saved.nodes[0].place.size > 1 && saved.nodes[0].place.at !== 'top-left', `The counter's place and size were not saved (${JSON.stringify(saved.nodes[0].place)}).`)
+      expect(saved.hand?.score?.includes('place'), 'The place is not marked as set by hand.')
+      // Undo takes the size back (one step), redo brings it again.
+      await app.key('z', ['control'])
+      await app.waitForGame(`Math.abs(document.querySelector('[data-ui-node=score]').getBoundingClientRect().width - ${movedTo[2]}) < 3`, 'undo to take the size back in the game')
+      await app.key('y', ['control'])
+      await app.waitForGame(`Math.abs(document.querySelector('[data-ui-node=score]').getBoundingClientRect().width - ${sized[2]}) < 3`, 'redo')
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play again', 60_000)
+      await app.waitForGame(`(() => { const e = document.querySelector('[data-ui-node=score]'); if (!e) return false; const r = e.getBoundingClientRect(); return Math.abs(r.x - ${sized[0]}) < 4 && Math.abs(r.width - ${sized[2]}) < 4 })()`, 'the counter to keep its place and size after Stop')
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'the last Stop')
+    },
+  },
 ]

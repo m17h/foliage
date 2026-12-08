@@ -69,6 +69,8 @@ import { jointOf } from '@shared/joint/format'
 import { normalizeObjectPath } from '@shared/objects/format'
 
 /** Components the engine interprets; everything else is custom data. */
+/** Behaviors the editor may add to an object of the running game (they only change how things are drawn); others start the next time the game starts. */
+const LIVE_ADDED_BEHAVIORS: ReadonlySet<string> = new Set(['ScreenStyle'])
 const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'model', 'light', 'camera', 'body', 'collider', 'terrain', 'tilemap', 'effect', 'sound', BEHAVIORS_KEY])
 
 const _v = new Vector3()
@@ -743,10 +745,11 @@ export class SceneWorld {
     ;(parent ? parent.object3D : this.root).add(entity.object3D)
   }
 
-  private attachBehaviors(entity: EntityImpl, out: BehaviorInstance[]): void {
+  private attachBehaviors(entity: EntityImpl, out: BehaviorInstance[], only?: ReadonlySet<string>): void {
     const attached = (entity.components as Components).behaviors
     if (!attached) return
     for (const [name, stored] of Object.entries(attached)) {
+      if (only && !only.has(name)) continue
       const registered = this.services.registry.byName.get(name)
       if (!registered) {
         if (!this.missingBehaviors.has(name)) {
@@ -1544,6 +1547,17 @@ export class SceneWorld {
   private editBehaviors(entity: EntityImpl, next: Record<string, Record<string, unknown>>, previous: Record<string, Record<string, unknown>> | undefined): 'done' | 'later' {
     const running = new Set(entity.instances.map((i) => i.name))
     let later = false
+    // A behavior that only styles what is drawn (Screen style, added by the first hand edit of a screen's place) starts at once; others next play.
+    const live = new Set(Object.keys(next).filter((name) => !running.has(name) && LIVE_ADDED_BEHAVIORS.has(name)))
+    if (live.size) {
+      const behaviors = { ...((entity.components as Components).behaviors ?? {}) } as Record<string, Record<string, unknown>>
+      for (const name of live) behaviors[name] = jsonClone(next[name] ?? {})
+      ;(entity.components as Record<string, unknown>)[BEHAVIORS_KEY] = behaviors
+      const added: BehaviorInstance[] = []
+      this.attachBehaviors(entity, added, live)
+      for (const instance of added) this.callHook(instance, 'start')
+      for (const instance of added) running.add(instance.name)
+    }
     for (const name of Object.keys(next)) if (!running.has(name)) later = true
     for (const name of running) if (!(name in next)) later = true
     for (const [name, params] of Object.entries(next)) {

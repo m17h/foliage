@@ -488,21 +488,44 @@ export function discardLastWorldStep(path: string): boolean {
   return true
 }
 
-/** Another history sharing the world's Ctrl+Z (sliders): its steps carry stamps from the shared clock (store/history-stamp.ts). */
+/**
+ * Another history sharing the world's Ctrl+Z (sliders, UI documents): its steps carry stamps from the
+ * shared clock (store/history-stamp.ts), so undo takes whichever step moved last.
+ */
 export interface WorldHistory {
   lastUndo(): { label: string; stamp: number } | null
   nextRedo(): { label: string; stamp: number } | null
   undo(): void
   redo(): void
 }
-let otherHistory: WorldHistory | null = null
+
+/** The other histories by name (insertion order breaks ties, which equal stamps never make). */
+const otherHistories = new Map<string, WorldHistory>()
+
+/** Adds (or replaces, or with null removes) a history joining the world's Ctrl+Z under a name ("ui-docs"). */
+export function addWorldHistory(name: string, history: WorldHistory | null): void {
+  if (history) otherHistories.set(name, history)
+  else otherHistories.delete(name)
+}
+
+/** The sliders' history (the first one that joined; kept under its own name). */
 export function registerWorldHistory(history: WorldHistory | null): void {
-  otherHistory = history
+  addWorldHistory('sliders', history)
+}
+
+/** Of the other histories, the one whose undo (or redo) step moved last, with that step. */
+function newestOther(pick: (h: WorldHistory) => { label: string; stamp: number } | null): { history: WorldHistory; step: { label: string; stamp: number } } | null {
+  let best: { history: WorldHistory; step: { label: string; stamp: number } } | null = null
+  for (const history of otherHistories.values()) {
+    const step = pick(history)
+    if (step && (!best || step.stamp > best.step.stamp)) best = { history, step }
+  }
+  return best
 }
 
 /**
  * Undo / redo for the world screen: the last change, whether a terrain
- * stroke, a slider or a scene edit.
+ * stroke, a slider, a UI document edit or a scene edit.
  */
 export function worldUndoTarget(): { canUndo: boolean; canRedo: boolean; undo(): void; redo(): void; undoLabel: string | null; redoLabel: string | null; undoStamp: number | null; redoStamp: number | null } {
   const scene = sceneStore.getState()
@@ -514,10 +537,11 @@ export function worldUndoTarget(): { canUndo: boolean; canRedo: boolean; undo():
   const nextScene = scene.future[scene.future.length - 1]
   const terrainFirstUndo = !!lastTerrain && (!lastScene || lastTerrain.stamp > lastScene.stamp)
   const terrainFirstRedo = !!nextTerrain && (!nextScene || nextTerrain.stamp > nextScene.stamp)
-  // A slider step goes first when it is newer than the scene's and terrain's (and is redone only when no edit came after it was undone).
-  const other = otherHistory
-  const lastOther = other?.lastUndo() ?? null
-  const nextOther = other?.nextRedo() ?? null
+  // Another history's step goes first when it is newer than the scene's and terrain's (and is redone only when no edit came after it was undone).
+  const undoOther = newestOther((h) => h.lastUndo())
+  const redoOther = newestOther((h) => h.nextRedo())
+  const lastOther = undoOther?.step ?? null
+  const nextOther = redoOther?.step ?? null
   const otherFirstUndo = !!lastOther && lastOther.stamp > Math.max(lastScene?.stamp ?? 0, lastTerrain?.stamp ?? 0)
   const otherFirstRedo = !!nextOther && nextOther.stamp > lastEditStamp() && nextOther.stamp > Math.max(nextScene?.stamp ?? 0, nextTerrain?.stamp ?? 0)
   return {
@@ -529,12 +553,12 @@ export function worldUndoTarget(): { canUndo: boolean; canRedo: boolean; undo():
     undoStamp: (otherFirstUndo || (!selectCanUndo(scene) && !lastTerrain) ? lastOther?.stamp : terrainFirstUndo || !selectCanUndo(scene) ? lastTerrain?.stamp : lastScene?.stamp) ?? null,
     redoStamp: (otherFirstRedo ? nextOther?.stamp : terrainFirstRedo || !selectCanRedo(scene) ? nextTerrain?.stamp : nextScene?.stamp) ?? null,
     undo: () => {
-      if (otherFirstUndo || (!selectCanUndo(scene) && !lastTerrain)) other?.undo()
+      if (otherFirstUndo || (!selectCanUndo(scene) && !lastTerrain)) undoOther?.history.undo()
       else if (terrainFirstUndo || !selectCanUndo(scene)) terrainUndo()
       else scene.undo()
     },
     redo: () => {
-      if (otherFirstRedo) other?.redo()
+      if (otherFirstRedo) redoOther?.history.redo()
       else if (terrainFirstRedo || !selectCanRedo(scene)) terrainRedo()
       else scene.redo()
     },

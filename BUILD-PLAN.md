@@ -346,11 +346,13 @@ exist is **Claude does the hard work, and you can point at anything and change i
   once (new live set message for transforms, look and components) and save to the scene. (M)
 - [x] **G2. Handles on the paused game**: move, rotate and scale drawn over the paused frame
   with the game's own camera. (M) (done 2026-12-08, chunk 3, with Look around and drops from Assets)
-- [ ] **G3. Click the game's UI**: HUD parts, title, pause and game-over screen buttons are
-  clickable while paused and drag/resize like "Preview screens". (M)
-- [ ] **G4. Menus as data (UI builder)**: screens and menus Claude makes are a layout file
+- [x] **G3. Click the game's UI**: HUD parts, title, pause and game-over screen buttons are
+  clickable while paused and drag/resize like "Preview screens". (M) (done 2026-12-08, chunk 4:
+  whole piece first, snapping guides, Make this screen my own, code UI place and size)
+- [x] **G4. Menus as data (UI builder)**: screens and menus Claude makes are a layout file
   the editor can show and edit by hand, not code only. Claude's guide sends custom menus
-  here. (L)
+  here. (L) (done 2026-12-08, chunks 2 and 4: UI documents, edited by hand in the paused game
+  and in Preview screens, undo with the world, Claude's writes keep hand-set fields)
 - [x] **G5. "Ask AI about this"** (done 2026-12-08, chunk 3) on anything selected in the game, so a request carries
   exactly what was clicked ("make this glow", not "the second building on the left"). (S)
 
@@ -933,4 +935,12 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   paused (Restart pill), game-scene tracking; inspector: Moved during play + Start here, Next play, Made
   while playing, UI part cards; Ask AI about this with exact identities; agent `play_game` pause/pick/view,
   `update_entity fromGame`, `pausedGame` context. G3/G4 editing of game UI by hand is chunk 4.
+- 2026-12-08: 4g chunk 4, the game's UI by hand: in the paused game a click picks a HUD part, a menu
+  card, a UI document's part or code-made UI (whole piece first, then the part inside); drag to move
+  (magenta snapping guides, Ctrl free), corner to size from its anchor, side to widen, double-click to
+  retype; built-in parts write Screen style (now started live when first added), card buttons offer
+  "Make this screen my own" (one undo step, selection kept), code UI writes `uiPlace`; UI-document
+  store with undo in the world's Ctrl+Z (history registry), three-way undo and hand-kept merges of
+  Claude's writes, `set-ui-doc` live; "Screen part" inspector section; Preview screens edits documents;
+  `select_entities ui`. Two new UI scenarios (title card to my own, HUD counter kept after Stop).
 - 2026-12-08: Gaussian splats removed completely (code, Settings › Experimental, World Labs/Brush/COLMAP, AI tools and guide, `fzstd`); old projects' splat components are dropped on load with one console line.

@@ -283,6 +283,21 @@ export interface UiHit extends UiRef {
   rect: UiRect
   /** Its words, when it shows some (a button's label). */
   text?: string
+  /**
+   * The whole piece it is part of, when that is not itself: a UI document's top-level node (placed in
+   * the view), or the built-in card a button or title is on. A first click selects this; a second goes inside.
+   */
+  outer?: UiOuter
+}
+
+/** The whole piece a UI hit is part of (`UiHit.outer`). */
+export interface UiOuter {
+  /** The top-level node of the same document (none: the built-in card, `part: "card"`). */
+  node?: string
+  /** "card" for a built-in card. */
+  part?: string
+  label: string
+  rect: UiRect
 }
 
 /** A camera as the editor needs it to draw handles over the game view exactly where the game draws things. */
@@ -444,6 +459,8 @@ export type HostMessage =
   | { type: 'remove-entities'; ids: string[] }
   /** Many objects changed at once (a scene reloaded from disk): each as the scene file has it now (made when missing), and `removed` ones go. */
   | { type: 'set-entities'; entities: SceneEntity[]; removed?: string[] }
+  /** A UI document changed by hand in the editor (`doc`: the whole document as its file has it now): what shows of it is drawn again. Also while playing. */
+  | { type: 'set-ui-doc'; path: string; doc: unknown }
   | TuningHostMessage
 
 // --- Tuning panel (the project's sliders, buttons and screen filters) --------

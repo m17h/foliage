@@ -179,3 +179,43 @@ function hudDoc(inputs: OwnInputs): UiDoc {
 export function ownScreen(kind: OwnScreen, inputs: OwnInputs): UiDoc {
   return kind === 'hud' ? hudDoc(inputs) : rulesCard(kind, inputs)
 }
+
+/** The GameRules setting whose words a node of an own card shows, by node id (the built-in card's `data-ui-param`). */
+const NODE_PARAMS: Readonly<Record<string, readonly string[]>> = {
+  continue: ['continueText'],
+  newGame: ['newGameText'],
+  start: ['startText'],
+  settings: ['settingsText'],
+  subtitle: ['subtitle'],
+  resume: ['resumeText'],
+  restart: ['restartText'],
+  help: ['helpLabel'],
+  quit: ['quitText'],
+  next: ['nextText'],
+  again: ['againText'],
+  tryAgain: ['tryAgainText'],
+  startOver: ['startOverText'],
+  title: ['titleText', 'pauseText', 'winText', 'loseText'],
+}
+
+/** Which own screen a built-in piece belongs to (null: none can be made one's own, like Settings). */
+export function ownScreenOf(piece: { part?: string; screen?: string }): OwnScreen | null {
+  if (piece.part === 'hud') return 'hud'
+  if (piece.part !== 'card') return null
+  return (['title', 'pause', 'win', 'lose'] as const).find((k) => k === piece.screen) ?? null
+}
+
+/**
+ * The node of the document `ownScreen` made that stands for a built-in piece, so the selection stays
+ * on the same thing after "Make this screen my own": the card itself → "card", a button or a title by
+ * its setting ("startText" → "start"), the HUD → "hud". Null when the document has no such node.
+ */
+export function ownNodeFor(doc: UiDoc, piece: { part?: string; param?: string }): string | null {
+  const has = (id: string) => doc.nodes.some(function find(n): boolean { return n.id === id || (n.children ?? []).some(find) })
+  if (piece.part === 'hud') return has('hud') ? 'hud' : null
+  if (piece.param) {
+    for (const [id, params] of Object.entries(NODE_PARAMS)) if (params.includes(piece.param) && has(id)) return id
+  }
+  // A button without a setting of its own: the card (which of its buttons show depends on the game).
+  return has('card') ? 'card' : null
+}

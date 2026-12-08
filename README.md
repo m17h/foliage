@@ -147,7 +147,17 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   The inspector shows "Moved during play · now at …" with Start here,
   "Next play" on what shows only after a restart, and cards for objects the
   game made ("Made while playing": the behavior and file:line that made it)
-  and for pieces of the game's own UI (their Screen style settings). A code
+  and for pieces of the game's own UI. The game's UI is changed by hand the
+  same way (`play/edit/ui-handles.tsx`, `ui-docs/ui-edit.ts`): a click picks
+  the whole piece (a HUD part, a menu card, a UI document's top-level part,
+  UI drawn by code), a second click the part inside; drag it to move it
+  (snapping to the view's middle and edges, Ctrl free), drag its corner to
+  size it from where it is anchored, double-click to retype its words.
+  Built-in parts write Screen style's place and size; a button of a built-in
+  card offers "Make this screen my own" (one undo step that writes the UI
+  document and keeps the selection on the same button), after which each
+  part moves and sizes on its own; code-made UI gets the owner's `uiPlace`.
+  The inspector has each piece's settings ("Screen part" for documents). A code
   change while paused never throws the moment away: the game keeps its code
   and offers "Game code changed · Restart". "Ask AI about this" (edit bar,
   menu, cards) fills the chat with exactly what was clicked; Claude also gets
@@ -280,8 +290,12 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   changes, a picture with sample values and lint) refuses to change those
   unless asked, and the file check reports a direct write that dropped them.
   Add › More › Screens makes one from a template (menu, shop, HUD panel,
-  settings, dialog); Preview screens lists them and draws them with sample
-  values. Claude is told this is the default for menus and screens (not a
+  settings, dialog); Preview screens lists them, draws them with sample
+  values and edits them by hand like the paused game. Hand edits go through
+  one store per project (`renderer/src/ui-docs/store.ts`): each is an undo
+  step in the world's Ctrl+Z, saved at once and sent to a running game
+  (`set-ui-doc`); a file Claude rewrites keeps every field set by hand, and
+  undo takes back only what its own step changed. Claude is told this is the default for menus and screens (not a
   ban: `game.addUI` stays for what the format can't show). The demos draw their HUDs
   this way: `ui/hud.ui.json` on a Screen behavior, its texts bound to `data.<key>` values
   the game code sets (`game.screens.data.set`), its controls line `keys` nodes.

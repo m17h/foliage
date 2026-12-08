@@ -171,6 +171,12 @@ describe('picking the game\x27s UI', () => {
     expect(pickUi(env(root, [buy, shop, root], styles, names), 210, 255)).toMatchObject({ kind: 'node', doc: 'ui/shop.ui.json', node: 'buy', text: 'Buy' })
     // The backdrop behind a card draws but is not a piece: what is behind it is the world.
     expect(pickUi(env(root, [backdrop, root], styles, names), 5, 5)).toBeNull()
+    // The whole piece each is part of (a first click selects it): the card, and the document's top-level node.
+    expect(button.outer).toEqual({ part: 'card', label: 'The title screen', rect: { x: 300, y: 150, width: 200, height: 160 } })
+    const panel = el(shop, { uiNode: 'panel' }, { left: 280, top: 280, width: 200, height: 100 })
+    const sell = el(panel, { uiNode: 'sell' }, { left: 300, top: 330, width: 50, height: 20 }, 'Sell')
+    expect(pickUi(env(root, [sell, panel, shop, root], styles, names), 210, 285)).toMatchObject({ node: 'sell', outer: { node: 'panel', rect: { x: 180, y: 230, width: 200, height: 100 } } })
+    expect(pickUi(env(root, [buy, shop, root], styles, names), 210, 255)!.outer).toBeUndefined()
     // A piece that is not shown now has no box.
     card.rect = { left: 0, top: 0, width: 0, height: 0 }
     expect(uiRectOf(root as unknown as UiElementLike, card as unknown as UiElementLike)).toBeNull()

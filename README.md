@@ -577,21 +577,58 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   swaps on conflicts and reset); it is `game.settings`
   (`src/runtime/settings.ts`, `gameplay/settings-menu.ts`), kept between
   plays apart from saved progress, and every key hint follows it.
-- **Sliders are the project's own controls.** `sliders.json`
-  (`foliage.sliders`) holds sliders the AI makes on request ("a slider for
-  grass density") or the user makes from any setting (right-click → Make a
-  slider for this): a label, a range and what it drives (the scene's look,
-  object fields and behavior parameters by object, tag, behavior or kind, 2D layers,
-  terrain scatter density and water, material files), each with a mapping
-  (set, blend, multiply, add, hue...). Moving one writes those real settings
-  (one undo step per drag; heavy ones a few times a second) and a running
-  game follows live; removing one keeps the look or puts it back. A driven
-  setting shows a small mark; editing it by hand makes that value the
-  slider's new starting point. Game code
-  reads them (`game.sliders.get('grass')`, `on`, `set`) and behavior
-  parameters can follow one (`slider: 'jump'`). The panel floats over the
-  world; the AI uses the `sliders` tool and `engine_reference("sliders")`.
-  See `src/shared/sliders`, `src/renderer/src/sliders`, `src/runtime/sliders`.
+- **Tuning: the project's own controls.** `sliders.json`
+  (`foliage.sliders`, file and code names unchanged) holds the sliders,
+  switches, choices, colors and buttons of the Tuning panel (View › Tuning,
+  Mod+7, the toolbar's sliders button). The AI makes them on request ("a
+  slider for the player's run speed", "bloom on/off", "a respawn button") or
+  the user makes one from any setting (right-click → Make a slider for
+  this): a label, a range and what it drives (the scene's look and its
+  optional parts, object fields, behavior parameters, cameras, effects and
+  sounds by object, tag, behavior or kind, 2D layers, terrain, material files,
+  screen filters), each with a mapping (set, blend, multiply, add, hue...).
+  Targets the AI makes for tags, behaviors, every object of a kind or the
+  environment apply in every scene (`scene: "*"`, one base per scene): other
+  scene files are patched when a move ends, a scene opened later takes the
+  values, and the running game applies them in whichever scene starts; one
+  object's target stays in its scene, and older files work as before. A number
+  slider can carry a switch on its row (`toggle`: off gives its targets the
+  off value), and a control can be starred to show while playing. Moving one
+  writes the real settings (one undo step per drag; undo while still dragging
+  ends the drag first; heavy targets a few times a second) and a running or
+  paused game follows live; removing one keeps the look or puts it back, in
+  other scenes too. The panel groups controls in sections, fits the view, hands
+  the keyboard back to the game after every pointer gesture, fades while the
+  game runs and the pointer is away, and in Play shows only starred controls
+  (as a pill that opens on hover) when there are any. A driven setting shows a
+  small mark, and a behavior parameter that follows a control (`slider: 'jump'`)
+  shows it read only ("Follows Jump in Tuning"); editing a driven setting by
+  hand makes that value the slider's new starting point. Game code reads them
+  (`game.sliders.get`, `on`, `set` — shown in the panel as set by the game —
+  and `onPress` for buttons, pressed from the panel or by the AI, also while
+  paused); when something in the game keeps changing a value a slider sets
+  (physics, code writing it every frame), the row and the AI are told. The AI
+  uses the `sliders` tool (make, values, remove, press, filters) and
+  `engine_reference("sliders")`, and checks every control by moving it to both
+  ends and looking. See `src/shared/sliders`, `src/renderer/src/sliders`,
+  `src/runtime/sliders`.
+- **Screen filters are the project's own post-processing.** A filter is a
+  small GLSL program in `filters/<id>.filter.json` (`foliage.filter`) drawn
+  over the whole finished picture, after the built-in look (bloom, grade,
+  vignette, the 2D screen effects) and before editor helpers, in 3D and 2D,
+  the same in the editor viewport and in Play (game captures included; HTML
+  HUDs stay sharp). The contract is one function, `vec4 effect(vec2 uv)`,
+  reading `tDiffuse` (the picture, display colors), `resolution`, `time` and
+  its declared uniforms (number, color, switch). Filters draw in `order`; one
+  that does not compile is skipped, never black, and its errors, in the
+  fragment's own line numbers, go to the Console and back to the AI (the
+  `sliders` tool compiles a filter before writing it). Tuning controls drive
+  them (`filter:<id>` targets: a uniform or `enabled`); the scene's Look lists
+  them (on/off, order, their settings); game code adds its own with
+  `game.look.addFilter(id, { fragment, uniforms })`. Reference and three
+  example filters: `engine_reference("filters")`. See `src/shared/filters`,
+  `src/runtime/render/world/filters.ts`, `src/runtime/filters.ts`,
+  `src/renderer/src/filters`.
 - **Your own files come in through Import…** (Assets panel, File menu,
   the empty-world cue) or by dragging them from the file manager onto
   Assets (into the folder under the pointer; `assets/` at the root) or onto

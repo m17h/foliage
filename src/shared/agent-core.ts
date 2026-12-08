@@ -53,8 +53,10 @@ object), "Look" (sky, light, fog), "Shape" (mesh), "Physics" (body),
 "Collision" (collider), "layer" (2D draw level), "animation packs" and
 "layered character". Use these words with the user.
 
-When the user wants to tune something themselves, make a slider (\`sliders\`,
-after \`engine_reference("sliders")\`) instead of asking for a number.`
+When the user wants to tune something themselves (a speed, the look, a
+post-processing filter, a button to try something), make a Tuning control
+(\`sliders\`, after \`engine_reference("sliders")\`; filters:
+\`engine_reference("filters")\`) instead of asking for a number.`
 
 export const BUILD_FAST_GUIDE = `## Build fast: fewer, bigger steps
 
@@ -261,7 +263,7 @@ for the sections that answer it. Topics:
 - \`look\` (3D moods, sky, fog, grade), \`materials\` (layered surfaces,
   decals), \`effects\` (particles, weather), \`layers\` (2D layers, light,
   moods), \`terrain\`, \`objects\` (reusable objects, place_objects), \`sound\`,
-  \`sliders\`, \`boards\` (plans), \`ui\` (menus, HUD panels, screens), \`examples\`.
+  \`sliders\` (the Tuning panel), \`filters\` (screen filters), \`boards\` (plans), \`ui\` (menus, HUD panels, screens), \`examples\`.
 - 2D worlds: \`tilemaps\` (tile maps, marked places), \`kit2d\` (the ready-made
   2D kit: every item and set, a contact sheet picture of it).
 - Art: \`pixel-art\`, \`layered-characters\`, \`pixel-art-from-3d\`; exact tool

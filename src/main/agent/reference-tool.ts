@@ -21,6 +21,7 @@ import { bakeSettingsInput } from './bake-tools'
 import { PIXEL_ANIMATE_NOTES, PIXEL_GENERATE_NOTES, PIXEL_SCRIPT_API } from './pixel-tools'
 import { MOTION_INFO } from '../../shared/rig/motions'
 import { SLIDERS_REFERENCE } from '../../shared/sliders/reference'
+import { FILTERS_REFERENCE } from '../../shared/filters/reference'
 import { kit2dReference } from '../../shared/kit2d/reference'
 import { GAMEPLAY_REFERENCE } from '../../shared/gameplay/reference'
 import { PATHS_REFERENCE } from '../../shared/path/reference'
@@ -47,6 +48,7 @@ Starter motions (fitted to the character): ${Object.entries(MOTION_INFO).map(([n
   tilemaps: () => tilemapReference(),
   materials: () => materialsReference(),
   sliders: () => SLIDERS_REFERENCE,
+  filters: () => FILTERS_REFERENCE,
   kit2d: () => kit2dReference(),
   gameplay: () => GAMEPLAY_REFERENCE,
   paths: () => PATHS_REFERENCE,

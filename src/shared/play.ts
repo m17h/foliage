@@ -70,6 +70,8 @@ export interface GameBootOptions {
   entry: Record<string, unknown> | null
   /** Every reusable object file (`*.object.json`) of the project, read before the game starts. */
   objectFiles?: string[]
+  /** Every screen filter file (`filters/*.filter.json`), read before the game starts (shared/filters). */
+  filterFiles?: string[]
   /** Exported games: the game's own id; its saved progress is kept under it (runtime/save.ts `saveKey`). */
   gameId?: string
   /** Play builds only: loads the code that edits the paused game (runtime/edit/host.ts) on first use; exported games never carry it. */
@@ -352,6 +354,7 @@ export type GameMessage =
   | { type: 'edit-applied'; entityId: string; later: string[] }
   /** The selected UI piece's box on the game view changed (null: it is not shown now). */
   | { type: 'edit-ui-rect'; ui: UiRef; rect: UiRect | null }
+  | TuningGameMessage
 
 // --- editor -> game ---------------------------------------------------------
 
@@ -441,6 +444,23 @@ export type HostMessage =
   | { type: 'remove-entities'; ids: string[] }
   /** Many objects changed at once (a scene reloaded from disk): each as the scene file has it now (made when missing), and `removed` ones go. */
   | { type: 'set-entities'; entities: SceneEntity[]; removed?: string[] }
+  | TuningHostMessage
+
+// --- Tuning panel (the project's sliders, buttons and screen filters) --------
+
+/** Editor -> game, for the Tuning panel. */
+export type TuningHostMessage =
+  /** A button in the Tuning panel was pressed: `game.sliders.onPress(id, fn)` handlers run (also while paused; the frame is drawn again). */
+  | { type: 'slider-press'; id: string }
+  /** The project's screen filter files as the editor has them ({ id, doc }[]): sent when the game starts and whenever one changes. */
+  | { type: 'set-filters'; filters: unknown }
+
+/** Game -> editor, for the Tuning panel. */
+export type TuningGameMessage =
+  /** Game code moved a slider (`game.sliders.set`): the panel shows the value as set by the game, for this run. */
+  | { type: 'slider-set'; id: string; value: number | boolean | string }
+  /** Something in the game keeps changing a value a slider sets (physics, code writing it every frame); reported once per slider and target. */
+  | { type: 'slider-fought'; id: string; target: string; note: string }
 
 /** Envelope for `postMessage` in both directions, so unrelated messages are ignored. */
 export interface GameEnvelope<M> {

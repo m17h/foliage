@@ -28,8 +28,25 @@ export interface SliderProps {
   unit?: string
   mixed?: boolean
   disabled?: boolean
+  /** Shown faded but still usable (a control whose switch is off). */
+  dimmed?: boolean
+  /** Faint ticks on the track at these values (where Reset goes). */
+  marks?: readonly number[]
+  /** Paints the track (a CSS background, e.g. the hues a hue slider moves through) instead of the filled range. */
+  trackBackground?: string
+  /** Double-click on the track (e.g. back to the default). */
+  onReset?: () => void
   className?: string
   'aria-label'?: string
+}
+
+/** Half the thumb's width: Radix keeps the thumb inside the track, so a value's spot moves in by this much at the ends. */
+const THUMB_HALF = 6
+
+/** Where a value sits on the track, matching the thumb's center. */
+function markLeft(value: number, min: number, max: number): string {
+  const p = max > min ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100)) : 0
+  return `calc(${p}% + ${THUMB_HALF * (1 - p / 50)}px)`
 }
 
 /** Horizontal slider (24px row), optionally paired with a NumberField. */
@@ -48,6 +65,10 @@ export function Slider({
   unit,
   mixed,
   disabled,
+  dimmed,
+  marks,
+  trackBackground,
+  onReset,
   className,
   'aria-label': ariaLabel,
 }: SliderProps) {
@@ -66,6 +87,10 @@ export function Slider({
   return (
     <div className={cn('flex h-6 min-w-0 flex-1 items-center gap-2', disabled && 'pointer-events-none opacity-40', className)}>
       <SliderPrimitive.Root
+        onDoubleClick={onReset ? (event) => {
+          event.preventDefault()
+          onReset()
+        } : undefined}
         value={[value]}
         min={min}
         max={max}
@@ -79,16 +104,27 @@ export function Slider({
         }}
         onValueChange={onValueChange}
         onValueCommit={onValueCommit}
-        className="group/slider relative flex h-full min-w-0 flex-1 touch-none items-center select-none"
+        className={cn('group/slider relative flex h-full min-w-0 flex-1 touch-none items-center select-none transition-opacity duration-150', dimmed && 'opacity-45 hover:opacity-70')}
       >
-        <SliderPrimitive.Track className="relative h-1 grow overflow-hidden rounded-full bg-active">
-          <SliderPrimitive.Range className={cn('absolute h-full rounded-full', mixed ? 'bg-fg-faint' : 'bg-fg-subtle group-hover/slider:bg-fg-muted')} />
+        <SliderPrimitive.Track
+          className={cn('relative grow overflow-hidden rounded-full', trackBackground ? 'h-1.5' : 'h-1 bg-active')}
+          style={trackBackground ? { background: trackBackground } : undefined}
+        >
+          {trackBackground ? null : <SliderPrimitive.Range className={cn('absolute h-full rounded-full', mixed ? 'bg-fg-faint' : 'bg-fg-subtle group-hover/slider:bg-fg-muted')} />}
         </SliderPrimitive.Track>
+        {marks?.map((mark) => (
+          <span
+            key={mark}
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 h-2 w-px -translate-x-1/2 -translate-y-1/2 rounded-full bg-fg-faint"
+            style={{ left: markLeft(mark, min, max) }}
+          />
+        ))}
         <SliderPrimitive.Thumb
           aria-label={ariaLabel}
           className={cn(
-            'block size-3 rounded-full border border-line bg-fg shadow-popover',
-            'transition-transform duration-100 ease-out hover:scale-110 active:scale-110',
+            'relative block size-3 rounded-full border border-line bg-fg shadow-popover',
+            'transition-transform duration-100 ease-out hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent active:scale-110',
           )}
         />
       </SliderPrimitive.Root>

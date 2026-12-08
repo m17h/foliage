@@ -24,7 +24,7 @@ const SYNONYMS: Record<string, string[]> = {
   camera: ['follow', 'followcamera2d'], pickup: ['coin', 'trigger', 'collect'], coin: ['pickup', 'trigger'], door: ['trigger', 'interact'],
   model: ['models', 'blender', 'glb'], blender: ['model', 'builder'], pixel: ['pixel-art', 'sprite'], bake: ['pixel-art-from-3d', 'model_to_pixel_art'],
   place: ['place_objects', 'scatter'], scatter: ['place_objects', 'place'], prop: ['props', 'objects', 'place_objects'], props: ['prop', 'objects'],
-  slider: ['sliders'], weather: ['rain', 'snow', 'effects'], fire: ['effects', 'campfire'], particle: ['effects'], ui: ['hud', 'addui'], hud: ['ui', 'addui'],
+  slider: ['sliders', 'tuning'], tuning: ['sliders'], toggle: ['sliders'], knob: ['sliders'], tweak: ['sliders'], filter: ['filters', 'shader'], shader: ['filters'], postprocess: ['filters'], glsl: ['filters'], weather: ['rain', 'snow', 'effects'], fire: ['effects', 'campfire'], particle: ['effects'], ui: ['hud', 'addui'], hud: ['ui', 'addui'],
   roll: ['dodge'], dodge: ['roll'], test: ['play_game', 'input', 'watch'],
   wind: ['weather', 'effects', 'wind'], grass: ['terrain', 'scatter', 'grass'], tree: ['terrain', 'scatter', 'plants'],
   rain: ['weather', 'effects'], snow: ['weather', 'effects'], fog: ['look', 'mood', 'mist'], footstep: ['sound', 'steps'],

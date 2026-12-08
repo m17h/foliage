@@ -42,7 +42,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
   for (const note of registry.notes) console.warn(`[game] ${note.message}`)
   // The editor answers "ready" with the controls it has (they may be newer than the saved file);
   // keep them until the runtime exists.
-  const early: { controls?: unknown; sliders?: unknown; settings?: string | null } = {}
+  const early: { controls?: unknown; sliders?: unknown; filters?: unknown; settings?: string | null } = {}
   // In the editor the project's saved progress comes from the editor, right after "ready".
   let gotSave: (text: string | null) => void = () => {}
   const savedText = new Promise<string | null>((resolve) => {
@@ -53,6 +53,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
   const stopEarlyListener = mode === 'play' ? host.listen((message) => {
     if (message.type === 'set-controls') early.controls = message.controls
     if (message.type === 'set-sliders') early.sliders = message.sliders
+    if (message.type === 'set-filters') early.filters = message.filters
     // The player's settings come just before the save (runtime/settings.ts), so they are here when it is.
     if (message.type === 'set-settings') early.settings = typeof message.data === 'string' ? message.data : null
     if (message.type === 'set-save') gotSave(typeof message.data === 'string' ? message.data : null)
@@ -103,6 +104,9 @@ export async function boot(options: GameBootOptions): Promise<void> {
   if (savedSliders.error) runtime.warn(savedSliders.error)
   runtime.sliders.useFile(savedSliders.doc)
   if (early.sliders !== undefined) runtime.sliders.fromHost(early.sliders)
+  // Screen filters: the editor's (newer than the files) or the project's files.
+  if (early.filters !== undefined) runtime.look.fromHost(early.filters)
+  else await runtime.look.loadFiles(options.filterFiles ?? [])
   // Reusable objects first: game.ts and behaviors may spawn them right away.
   await runtime.objects.load(options.objectFiles ?? [])
   await runtime.runEntry(options.entry)

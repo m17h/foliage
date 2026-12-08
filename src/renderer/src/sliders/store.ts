@@ -23,6 +23,7 @@
 import { create } from 'zustand'
 import {
   EMPTY_SLIDERS,
+  EVERY_SCENE,
   SLIDERS_FILE,
   coerceSliderValue,
   parseSliders,
@@ -32,10 +33,11 @@ import {
   type SliderValue,
   type SlidersDoc,
 } from '@shared/sliders/format'
-import { anchorTarget, applyToMaterial, applyToScene, applyToTerrain, planSlider, resolveTarget, withCaptures, type SliderContext, type TargetWrite } from '@shared/sliders/apply'
-import { isSceneTarget, parseOn, sceneTerrainPath } from '@shared/sliders/address'
+import { anchorTarget, applyToFilter, applyToMaterial, applyToScene, applyToTerrain, planSlider, resolveTarget, withCaptures, type SliderContext, type TargetWrite } from '@shared/sliders/apply'
+import { isEveryScene, isSceneTarget, parseOn, sceneTerrainPath } from '@shared/sliders/address'
+import { filterDoc, filterIds, filtersStore, setFilterDocQuietly } from '@/filters/store'
 import { materialFileText, parseMaterialFile, type MaterialFields } from '@shared/material'
-import { parseScene, serializeScene, type SceneDoc } from '@shared/scene'
+import { parseScene, SCENE_FILE_SUFFIX, serializeScene, type SceneDoc } from '@shared/scene'
 import { findBehavior, playStore } from '@/store/play'
 import { sceneStore } from '@/store/scene'
 import { getTerrain, openTerrain, registerWorldHistory, setTerrainDocQuietly, terrainStore } from '@/terrain/store'
@@ -81,6 +83,10 @@ export interface SlidersState {
   handEdited: string[]
   /** The slider being dragged (null: none). The running game rebuilds colliders once it is null again. */
   dragging: string | null
+  /** Values game code set this run (`game.sliders.set`), shown as "set by the game" until the user moves the slider or Play stops. */
+  gameValues: Record<string, SliderValue>
+  /** Something in the running game keeps changing what a slider sets: one note per target (until Play stops or the slider changes). */
+  fights: Record<string, string[]>
 }
 
 const initial = (): Omit<SlidersState, never> => ({
@@ -97,6 +103,8 @@ const initial = (): Omit<SlidersState, never> => ({
   historyVersion: 0,
   handEdited: [],
   dragging: null,
+  gameValues: {},
+  fights: {},
 })
 
 export const useSlidersStore = create<SlidersState>(() => initial())
@@ -144,6 +152,9 @@ function context(): SliderContext {
       const info = findBehavior(play.behaviors, behavior)
       return info ? (info.params[param] ?? null) : undefined
     },
+    behaviorParams: (behavior) => (play.behaviorsLoaded ? findBehavior(play.behaviors, behavior)?.params : undefined),
+    filter: (id) => filterDoc(id),
+    filterIds,
   }
 }
 
@@ -204,20 +215,44 @@ function writeMaterials(writes: readonly TargetWrite[]): void {
   }
 }
 
-/** Scene targets in scenes that are not open: their files are patched (when a gesture ends). */
+function writeFilters(writes: readonly TargetWrite[]): void {
+  const ids = new Set(writes.filter((w) => w.kind === 'filter').map((w) => w.key))
+  for (const id of ids) {
+    const doc = filterDoc(id)
+    if (!doc) continue
+    const next = applyToFilter(doc, id, writes)
+    if (next !== doc) setFilterDocQuietly(id, next)
+  }
+}
+
+/**
+ * Scene files of the project (every-scene targets patch them all): read once
+ * when the project connects, then kept up to date from the file watcher.
+ */
+const knownScenes = new Set<string>()
+
+function projectScenes(): string[] {
+  return [...knownScenes]
+}
+
+/** Scene targets in scenes that are not open (pinned to another scene, or every scene): their files are patched (when a gesture ends). */
 async function writeOtherScenes(slider: Slider, value: SliderValue, mode: 'value' | 'putBack'): Promise<Slider> {
   const open = sceneStore.getState().path
   const scenes = new Set<string>()
+  let every = false
   for (const t of slider.targets) {
     const parsed = parseOn(t.on)
-    if (parsed.ok && isSceneTarget(parsed.on) && t.scene && t.scene !== open) scenes.add(t.scene)
+    if (!parsed.ok || !isSceneTarget(parsed.on)) continue
+    if (isEveryScene(t)) every = true
+    else if (t.scene && t.scene !== open) scenes.add(t.scene)
   }
+  if (every) for (const path of projectScenes()) if (path !== open) scenes.add(path)
   let result = slider
   for (const path of scenes) {
     const text = await io?.read(path)
     const parsed = text ? parseScene(text) : null
     if (!parsed?.ok) continue
-    const only: Slider = { ...result, targets: result.targets.map((t) => (t.scene === path ? { ...t, scene: undefined } : { ...t, on: '__other__' })) }
+    const only: Slider = { ...result, targets: result.targets.map((t) => (isEveryScene(t) ? t : t.scene === path ? { ...t, scene: undefined } : { ...t, on: '__other__' })) }
     const ctx: SliderContext = { ...context(), scenePath: path, doc: parsed.doc }
     const plan = planSlider(only, value, ctx, mode)
     const next = applyToScene(parsed.doc, plan.writes)
@@ -281,6 +316,8 @@ function applySlider(slider: Slider, value: SliderValue, options: { live?: boole
   const terrain = plan.writes.filter((w) => w.kind === 'terrain')
   const material = plan.writes.filter((w) => w.kind === 'material')
   writeScene(scene)
+  // Screen filters change at once (the viewport and a running game follow); their files a few times a second.
+  writeFilters(plan.writes)
   if (options.live) {
     if (terrain.length) throttled(`${slider.id}|terrain`, TERRAIN_EVERY_MS, terrain, writeTerrains)
     if (material.length) throttled(`${slider.id}|material`, MATERIAL_EVERY_MS, material, writeMaterials)
@@ -297,19 +334,24 @@ function applySlider(slider: Slider, value: SliderValue, options: { live?: boole
 /**
  * Scene targets remember their scene: the open one when they are made
  * (their bases are that scene's objects). Targets without one get it here.
+ * `everyScene` (sliders the AI made): game-wide targets (tags, behaviors,
+ * all:<part>, the environment) apply in every scene ("*") instead, so "the
+ * player's run speed" works in level 2 too; one object stays in its scene.
  */
-export function fillScenes(doc: SlidersDoc): SlidersDoc {
+export function fillScenes(doc: SlidersDoc, everyScene: readonly string[] = []): SlidersDoc {
   const open = sceneStore.getState().path
   if (!open) return doc
   let changed = false
   const sliders = doc.sliders.map((s) => {
     if (!s.targets.some((t) => !t.scene)) return s
+    const wide = everyScene.includes(s.id)
     const targets = s.targets.map((t) => {
       if (t.scene) return t
       const parsed = parseOn(t.on)
       if (!parsed.ok || !isSceneTarget(parsed.on)) return t
       changed = true
-      return { ...t, scene: open }
+      const gameWide = parsed.on.type === 'tag' || parsed.on.type === 'behavior' || parsed.on.type === 'all' || parsed.on.type === 'environment'
+      return { ...t, scene: wide && gameWide ? EVERY_SCENE : open }
     })
     return { ...s, targets }
   })
@@ -318,7 +360,7 @@ export function fillScenes(doc: SlidersDoc): SlidersDoc {
 
 /** Fingerprint of what decides a slider's targets' values (not its label or group). */
 function driveKey(slider: Slider): string {
-  return JSON.stringify([slider.kind, slider.min, slider.max, slider.options, slider.value, slider.targets.map((t) => ({ ...t, base: undefined, origin: undefined }))])
+  return JSON.stringify([slider.kind, slider.min, slider.max, slider.options, slider.value, slider.toggle, slider.targets.map((t) => ({ ...t, base: undefined, origin: undefined }))])
 }
 
 /**
@@ -339,21 +381,61 @@ function transition(from: SlidersDoc, to: SlidersDoc, putBack: readonly string[]
   })
   for (const id of putBack) {
     const gone = before.get(id)
-    if (gone && !to.sliders.some((s) => s.id === id)) applySlider(gone, gone.value, { mode: 'putBack' })
+    if (!gone || to.sliders.some((s) => s.id === id)) continue
+    applySlider(gone, gone.value, { mode: 'putBack' })
+    // Other scenes go back too (pinned to another scene, or every scene).
+    if (!options.live && gone.targets.some((t) => t.scene && t.scene !== sceneStore.getState().path)) queueOtherScenes(() => writeOtherScenes(gone, gone.value, 'putBack'))
   }
-  if (!options.live) void patchOtherScenes(from, to)
+  if (!options.live) patchOtherScenes(from, to)
   return changed ? { ...to, sliders } : to
 }
 
-async function patchOtherScenes(from: SlidersDoc, to: SlidersDoc): Promise<void> {
+/**
+ * Other scenes' files are patched one slider after another, in order (a quick
+ * second move waits for the first, so the bases the first recorded are there),
+ * each with the slider as it is when its turn comes.
+ */
+let otherScenes: Promise<unknown> = Promise.resolve()
+
+function queueOtherScenes(task: () => Promise<unknown>): void {
+  otherScenes = otherScenes.then(task).catch((error: unknown) => {
+    // Never stops the next one; said in the developer console (the slider itself moved).
+    console.warn('Tuning: other scenes could not be updated:', error)
+  })
+}
+
+/** Resolves once other scenes' files have been patched (tests, flushes). */
+export function otherScenesSettled(): Promise<unknown> {
+  return otherScenes
+}
+
+function patchOtherScenes(from: SlidersDoc, to: SlidersDoc): void {
   const open = sceneStore.getState().path
   const before = new Map(from.sliders.map((s) => [s.id, s]))
   for (const s of to.sliders) {
     const was = before.get(s.id)
     if (was && driveKey(was) === driveKey(s)) continue
     if (!s.targets.some((t) => t.scene && t.scene !== open)) continue
-    const next = await writeOtherScenes(s, s.value, 'value')
-    if (next !== s) replaceQuietly(next)
+    const id = s.id
+    queueOtherScenes(async () => {
+      const current = findSlider(id)
+      if (!current) return
+      const next = await writeOtherScenes(current, current.value, 'value')
+      if (next === current) return
+      // Bases recorded there go into the slider as it is now (it may have moved on meanwhile).
+      const now = findSlider(id)
+      if (!now) return
+      const targets = now.targets.map((t, i) => {
+        const done = next.targets[i]
+        if (!done || done.on !== t.on || done.field !== t.field || done.base === undefined) return t
+        const mine = t.base && typeof t.base === 'object' && !Array.isArray(t.base) ? (t.base as Record<string, unknown>) : {}
+        const theirs = done.base && typeof done.base === 'object' && !Array.isArray(done.base) ? (done.base as Record<string, unknown>) : null
+        if (!theirs) return t.base === undefined ? { ...t, base: done.base } : t
+        const added = Object.fromEntries(Object.entries(theirs).filter(([k]) => !Object.hasOwn(mine, k)))
+        return Object.keys(added).length ? { ...t, base: { ...mine, ...added } as typeof t.base } : t
+      })
+      if (targets.some((t, i) => t !== now.targets[i])) replaceQuietly({ ...now, targets })
+    })
   }
 }
 
@@ -395,7 +477,7 @@ function pushStep(step: Omit<SlidersStep, 'stamp'>): void {
 export function commitSliders(label: string, next: SlidersDoc, options: { putBack?: string[]; putBackOnUndo?: string[]; quiet?: string[] } = {}): SlidersDoc | null {
   const state = slidersStore.getState()
   if (!state.connected || state.loading) return null
-  const checked = validateSliders(next)
+  const checked = validateSliders(keepBases(next, state.doc))
   if (!checked.ok) throw new Error(checked.error)
   const before = state.doc
   const sceneBefore = sceneStore.getState().doc
@@ -415,7 +497,56 @@ export function commitSliders(label: string, next: SlidersDoc, options: { putBac
   return after
 }
 
+/**
+ * Undo or redo while a slider is still held: the drag so far becomes its own
+ * step first, and the rest of that gesture is ignored. False when a drag was
+ * going on but changed nothing (undo then only ends it).
+ */
+function settleDrag(): boolean {
+  if (!dragging) return true
+  const id = dragging.id
+  const steps = slidersStore.getState().past.length
+  endDrag(id)
+  cancelled = id
+  return slidersStore.getState().past.length > steps
+}
+
+/**
+ * Bases recorded meanwhile (other scenes patched while a change was being
+ * prepared from an older copy of the sliders) are kept: a target of `next`
+ * that is the same setting as one now stored gets the stored bases it lacks.
+ */
+function keepBases(next: SlidersDoc, current: SlidersDoc): SlidersDoc {
+  const now = new Map(current.sliders.map((s) => [s.id, s]))
+  let changed = false
+  const sliders = next.sliders.map((s) => {
+    const was = now.get(s.id)
+    if (!was || was === s) return s
+    let targets = s.targets
+    s.targets.forEach((t, i) => {
+      const same = was.targets.find((w) => w.on === t.on && w.field === t.field && (w.scene ?? null) === (t.scene ?? null))
+      if (!same || same.base === undefined || same.base === t.base) return
+      const record = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null)
+      const mine = record(t.base)
+      const theirs = record(same.base)
+      let base = t.base
+      if (t.base === undefined) base = same.base
+      else if (mine && theirs) {
+        const added = Object.entries(theirs).filter(([k]) => !Object.hasOwn(mine, k))
+        if (added.length) base = { ...mine, ...Object.fromEntries(added) } as typeof t.base
+      }
+      if (base === t.base) return
+      if (targets === s.targets) targets = targets.slice()
+      targets[i] = { ...t, base }
+      changed = true
+    })
+    return targets === s.targets ? s : { ...s, targets }
+  })
+  return changed ? { ...next, sliders } : next
+}
+
 function undoStep(): void {
+  if (!settleDrag()) return
   const { past, future, doc } = slidersStore.getState()
   const step = past[past.length - 1]
   if (!step) return
@@ -427,6 +558,7 @@ function undoStep(): void {
 }
 
 function redoStep(): void {
+  if (!settleDrag()) return
   const { past, future, doc } = slidersStore.getState()
   const step = future[future.length - 1]
   if (!step) return
@@ -438,7 +570,8 @@ function redoStep(): void {
 }
 
 registerWorldHistory({
-  lastUndo: () => slidersStore.getState().past.at(-1) ?? null,
+  // A drag still going on is the newest change: undo takes it first (as its own step).
+  lastUndo: () => (dragging ? { label: dragging.label, stamp: Number.MAX_SAFE_INTEGER } : (slidersStore.getState().past.at(-1) ?? null)),
   nextRedo: () => slidersStore.getState().future.at(-1) ?? null,
   undo: undoStep,
   redo: redoStep,
@@ -447,6 +580,10 @@ registerWorldHistory({
 // --- gestures -----------------------------------------------------------------------------
 
 let dragging: { id: string; before: SlidersDoc; label: string } | null = null
+/** A slider whose drag was ended by undo while still held: its remaining values are ignored until the gesture ends. */
+let cancelled: string | null = null
+/** Runs once the drag ends (a change of sliders.json from outside waits for it). */
+let afterDrag: (() => void) | null = null
 
 function withValue(doc: SlidersDoc, id: string, value: SliderValue): SlidersDoc {
   return { ...doc, sliders: doc.sliders.map((s) => (s.id === id ? { ...s, value } : s)) }
@@ -460,6 +597,8 @@ export function findSlider(id: string): Slider | undefined {
 export function beginDrag(id: string): void {
   const slider = findSlider(id)
   if (!slider) return
+  cancelled = null
+  forgetGameValue(id)
   dragging = { id, before: slidersStore.getState().doc, label: `Move ${slider.label}` }
   slidersStore.setState({ dragging: id })
   void prepareTargets(slider)
@@ -467,6 +606,7 @@ export function beginDrag(id: string): void {
 
 /** A value while dragging (or typing): targets follow; heavy ones a few times a second. */
 export function dragTo(id: string, value: unknown): void {
+  if (cancelled === id) return
   const slider = findSlider(id)
   if (!slider) return
   const v = coerceSliderValue(slider, value)
@@ -478,9 +618,13 @@ export function dragTo(id: string, value: unknown): void {
 }
 
 export function endDrag(id: string): void {
+  if (cancelled === id) cancelled = null
   const drag = dragging
   dragging = null
   if (slidersStore.getState().dragging !== null) slidersStore.setState({ dragging: null })
+  const then = afterDrag
+  afterDrag = null
+  if (then) queueMicrotask(then)
   if (!drag || drag.id !== id) return
   flushThrottles()
   const doc = slidersStore.getState().doc
@@ -491,7 +635,7 @@ export function endDrag(id: string): void {
   if (settled !== slider) replaceQuietly(settled)
   const after = slidersStore.getState().doc
   if (drag.before.sliders.find((s) => s.id === id)?.value === slider.value) return
-  void patchOtherScenes(drag.before, after)
+  patchOtherScenes(drag.before, after)
   pushStep({ label: drag.label, before: drag.before, after, putBackForward: [], putBackBackward: [] })
 }
 
@@ -501,6 +645,7 @@ export function setValue(id: string, value: unknown, label?: string): boolean {
   if (!slider) return false
   const v = coerceSliderValue(slider, value)
   if (v === null) return false
+  forgetGameValue(id)
   if (v === slider.value) return true
   void prepareTargets(slider).then(() => {
     const current = findSlider(id)
@@ -515,13 +660,15 @@ export function setValue(id: string, value: unknown, label?: string): boolean {
 export interface SlidersIo {
   read(path: string): Promise<string | null>
   write(path: string, text: string): Promise<{ ok: true } | { ok: false; error: string }>
+  /** The project's scene files when it opens (every-scene targets patch them all); the file watcher keeps the list after. */
+  listScenes?(): Promise<string[]>
 }
 
 /** Paths we wrote (materials): their watcher echo is ours. */
 const ownWrites = new Set<string>()
 
 export interface SlidersConnection {
-  fileChanged(path: string): void
+  fileChanged(path: string, kind?: 'added' | 'changed' | 'removed'): void
   flush(): Promise<void>
   disconnect(): void
 }
@@ -533,6 +680,10 @@ export function connectSliders(nextIo: SlidersIo): SlidersConnection {
   const live = () => id === session
   io = nextIo
   materials.clear()
+  knownScenes.clear()
+  void nextIo.listScenes?.().then((paths) => {
+    if (id === session) for (const p of paths) knownScenes.add(p)
+  }, () => undefined)
   dragging = null
   flushThrottles()
   slidersStore.setState({ ...initial(), loading: true, connected: true })
@@ -543,6 +694,8 @@ export function connectSliders(nextIo: SlidersIo): SlidersConnection {
   let pending: SlidersDoc | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   let reloadAfterWrite = false
+  /** A change of the file from outside waits for a drag to end: the editor's own saves wait with it (the file's change is not overwritten). */
+  let held = false
 
   const writeLoop = async () => {
     while (pending && live()) {
@@ -580,6 +733,7 @@ export function connectSliders(nextIo: SlidersIo): SlidersConnection {
   saver = (doc) => {
     if (!live()) return
     pending = doc
+    if (held) return
     if (timer) clearTimeout(timer)
     timer = setTimeout(() => {
       timer = null
@@ -590,6 +744,23 @@ export function connectSliders(nextIo: SlidersIo): SlidersConnection {
   const load = async (initialLoad: boolean) => {
     const text = await nextIo.read(SLIDERS_FILE).catch(() => null)
     if (!live()) return
+    // A slider is being dragged: the file's change waits for the drag to end (one step each, never
+    // mixed), and nothing is saved over it meanwhile.
+    if (!initialLoad && dragging) {
+      held = true
+      if (timer) {
+        clearTimeout(timer)
+        timer = null
+      }
+      afterDrag = () => {
+        if (live()) void load(false)
+      }
+      return
+    }
+    if (held) {
+      held = false
+      pending = null
+    }
     if (!initialLoad && (writing || timer)) {
       reloadAfterWrite = true
       return
@@ -625,7 +796,8 @@ export function connectSliders(nextIo: SlidersIo): SlidersConnection {
     const touched = parsed.doc.sliders.filter((s) => !was.has(s.id) || driveKey(was.get(s.id)!) !== driveKey(s) || JSON.stringify({ ...was.get(s.id)!, value: 0, targets: 0 }) !== JSON.stringify({ ...s, value: 0, targets: 0 }))
     await Promise.all(touched.map((s) => prepareTargets(s)))
     if (!live()) return
-    const filled = fillScenes(parsed.doc)
+    // Sliders written into the file from outside are the AI's: game-wide targets apply in every scene.
+    const filled = fillScenes(parsed.doc, touched.map((s) => s.id))
     const after = transition(before, filled, [])
     slidersStore.setState({ doc: after, exists: true, error: null })
     // Bases recorded while applying go back into the file.
@@ -639,8 +811,12 @@ export function connectSliders(nextIo: SlidersIo): SlidersConnection {
   void load(true)
 
   return {
-    fileChanged(path) {
+    fileChanged(path, kind) {
       if (!live()) return
+      if (isSceneFile(path)) {
+        if (kind === 'removed') knownScenes.delete(path)
+        else knownScenes.add(path)
+      }
       if (path === SLIDERS_FILE) {
         void load(false)
         return
@@ -666,6 +842,8 @@ export function connectSliders(nextIo: SlidersIo): SlidersConnection {
       saver = null
       io = null
       dragging = null
+      afterDrag = null
+      cancelled = null
       flushThrottles()
       materials.clear()
       slidersStore.setState(initial())
@@ -740,7 +918,71 @@ export function isDragging(): boolean {
 
 sceneStore.subscribe((state, previous) => {
   if (state.doc !== previous.doc || state.gestureBase !== previous.gestureBase) scheduleHandEditCheck()
+  // Another scene opened: targets made for every scene take the sliders' values there too.
+  if (state.doc && (state.path !== previous.path || !previous.doc)) queueMicrotask(applyEverySceneTargets)
 })
 terrainStore.subscribe((state, previous) => {
   if (state.docVersion !== previous.docVersion) scheduleHandEditCheck()
 })
+filtersStore.subscribe((state, previous) => {
+  if (state.filters !== previous.filters) scheduleHandEditCheck()
+})
+
+/**
+ * Every-scene targets in the scene just opened: a scene made after the slider
+ * last moved (its file never patched) gets the slider's values now, as the
+ * running game would give them. Nothing happens when they are already there.
+ */
+export function applyEverySceneTargets(): void {
+  const state = slidersStore.getState()
+  if (!state.connected || state.loading || dragging) return
+  const scene = sceneStore.getState()
+  if (!scene.doc || !scene.path) return
+  for (const s of state.doc.sliders) {
+    if (!s.targets.some((t) => isEveryScene(t))) continue
+    const only: Slider = { ...s, targets: s.targets.map((t) => (isEveryScene(t) ? t : { ...t, on: '__other__' })) }
+    const plan = planSlider(only, s.value, context())
+    writeScene(plan.writes.filter((w) => w.kind === 'environment' || w.kind === 'entity' || w.kind === 'layer'))
+    if (plan.captures.length) replaceQuietly(withCaptures(s, plan.captures))
+  }
+}
+
+// --- the running game ---------------------------------------------------------------------------
+
+/** Game code moved a slider this run (`game.sliders.set`): the panel shows it as set by the game. */
+export function noteGameValue(id: string, value: SliderValue): void {
+  const slider = findSlider(id)
+  if (!slider) return
+  const v = coerceSliderValue(slider, value)
+  if (v === null) return
+  const current = slidersStore.getState().gameValues
+  if (current[id] === v) return
+  slidersStore.setState({ gameValues: { ...current, [id]: v } })
+}
+
+function forgetGameValue(id: string): void {
+  const current = slidersStore.getState().gameValues
+  if (!(id in current)) return
+  const next = { ...current }
+  delete next[id]
+  slidersStore.setState({ gameValues: next })
+}
+
+/** Something in the running game keeps changing what a slider sets (physics, code). */
+export function noteFight(id: string, target: string, note: string): void {
+  const current = slidersStore.getState().fights
+  const list = current[id] ?? []
+  const line = `${target}: ${note}`
+  if (list.includes(line) || list.length >= 6) return
+  slidersStore.setState({ fights: { ...current, [id]: [...list, line] } })
+}
+
+playStore.subscribe((state, previous) => {
+  if (state.status === 'stopped' && previous.status !== 'stopped') {
+    const s = slidersStore.getState()
+    if (Object.keys(s.gameValues).length || Object.keys(s.fights).length) slidersStore.setState({ gameValues: {}, fights: {} })
+  }
+})
+
+/** Whether a scene path is a scene file. */
+export const isSceneFile = (path: string) => path.toLowerCase().endsWith(SCENE_FILE_SUFFIX)

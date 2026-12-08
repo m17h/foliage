@@ -354,7 +354,7 @@ exist is **Claude does the hard work, and you can point at anything and change i
 - [ ] **G5. "Ask AI about this"** on anything selected in the game, so a request carries
   exactly what was clicked ("make this glow", not "the second building on the left"). (S)
 
-- [ ] **G6. Tuning panel works really well** (owner, 2026-12-08): custom sliders, switches,
+- [x] **G6. Tuning panel works really well** (owner, 2026-12-08; done 2026-12-08: implementation notes at the end of the design): custom sliders, switches,
   choices, colors and buttons Claude makes on request, game-wide across scenes, live in Play and
   the paused game, custom screen filters, a verify loop for Claude. Plan:
   `docs/design/2026-12-08-tuning-controls.md`. (L)

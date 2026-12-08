@@ -6,7 +6,7 @@
  * terrain section.
  */
 import type { ReactNode } from 'react'
-import { Eye, Palette, SlidersVertical } from 'lucide-react'
+import { Eye, Palette, SlidersHorizontal } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -55,14 +55,14 @@ export function patchField(patch: Record<string, unknown>): string | null {
 
 const SEP = '\u0000'
 
-/** The quiet mark on a driven setting: hover says which slider, click shows it in the Sliders panel. */
+/** The quiet mark on a driven setting: hover says which slider, click shows it in the Tuning panel. */
 export function DrivenMark({ ids }: { ids: string[] }) {
   const labels = useSlidersStore((s) => ids.map((id) => s.doc.sliders.find((x) => x.id === id)?.label ?? id).join(SEP))
   const handEdited = useSlidersStore((s) => ids.some((id) => s.handEdited.includes(id)))
   if (!ids.length) return null
   const names = labels.split(SEP)
   const text =
-    (names.length === 1 ? `Driven by the slider '${names[0]}'` : `Driven by the sliders ${names.map((n) => `'${n}'`).join(', ')}`) +
+    (names.length === 1 ? `Driven by '${names[0]}' in Tuning` : `Driven by ${names.map((n) => `'${n}'`).join(', ')}`) +
     (handEdited ? '. Your change stays until the slider moves again.' : '. Your changes become its new starting point.')
   return (
     <Tooltip content={text}>
@@ -77,7 +77,7 @@ export function DrivenMark({ ids }: { ids: string[] }) {
           revealSliders(ids)
         }}
       >
-        <SlidersVertical size={11} strokeWidth={2} aria-hidden />
+        <SlidersHorizontal size={11} strokeWidth={2} aria-hidden />
       </button>
     </Tooltip>
   )
@@ -131,7 +131,7 @@ export function SliderSource({
           </>
         ) : null}
         {made.map((choice) => (
-          <ContextMenuItem key={choice.label} icon={SlidersVertical} onSelect={() => void makeSliderFor(choice.address)}>
+          <ContextMenuItem key={choice.label} icon={SlidersHorizontal} onSelect={() => void makeSliderFor(choice.address)}>
             {choice.label}
           </ContextMenuItem>
         ))}

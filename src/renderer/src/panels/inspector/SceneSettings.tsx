@@ -10,6 +10,7 @@ import { CommitInput } from './EntityHeader'
 import { clampNumber, commitScene, makeGesture } from './edit'
 import { SectionNote } from './section-kit'
 import { LookSection } from './LookSection'
+import { ScreenFilterRows } from '@/filters/FilterRows'
 import { WeatherFields, WindFields } from '@/effects/WeatherFields'
 import { SceneSoundSection } from '@/sound/SceneSoundSection'
 import { Look2DMoods, Look2DMore } from '@/layers2d/inspector'
@@ -209,6 +210,7 @@ export function SceneSettings() {
         {/* Wind, then grade, glow, vignette, screen effects, how 2D light falls (layers2d). */}
         <Look2DMore>
           <WindFields />
+          <ScreenFilterRows />
         </Look2DMore>
       </Section>}
       <SceneSoundSection />

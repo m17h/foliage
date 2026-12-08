@@ -44,7 +44,7 @@ const SYNONYMS: readonly string[][] = [
   ['walk', 'walking', 'run', 'running', 'move', 'moving', 'movement', 'controller'],
   ['jump', 'jumping', 'hop'],
   ['controls', 'control', 'key', 'keys', 'keyboard', 'button', 'buttons', 'gamepad', 'joystick', 'input', 'inputs', 'binding', 'bindings', 'rebind', 'remap', 'wasd'],
-  ['slider', 'sliders', 'knob', 'dial', 'tweak', 'tune', 'tuning', 'adjust'],
+  ['slider', 'sliders', 'knob', 'knobs', 'dial', 'tweak', 'tweaks', 'tune', 'tuning', 'adjust', 'toggle', 'toggles'],
   ['mood', 'vibe', 'atmosphere', 'aesthetic', 'ambience', 'ambiance'],
   ['sky', 'sun', 'sunset', 'sunrise', 'dusk', 'dawn', 'daytime', 'day'],
   ['cloud', 'clouds', 'cloudy'],

@@ -14,7 +14,8 @@ import { isTerrainPath } from '@shared/terrain/format'
 import { looksLikeJoint } from '@shared/joint/format'
 import { bridge } from '@/lib/bridge'
 import { controlsStore } from '@/store/controls'
-import { slidersStore } from '@/sliders/store'
+import { noteFight, noteGameValue, slidersStore } from '@/sliders/store'
+import { drawableFilters, filtersStore } from '@/filters/store'
 import { playStore, type PlayActions, type PlayStartResult } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
@@ -438,6 +439,10 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
       }
       break
     }
+    case 'slider-set':
+    case 'slider-fought':
+      tuningFromGame(message)
+      break
   }
 }
 
@@ -756,6 +761,7 @@ function sendControlsOnReady(target: PlaySession): void {
   // The editor's sliders may be newer than the saved file.
   const sliders = slidersStore.getState()
   if (sliders.connected && !sliders.loading) post(target, { type: 'set-sliders', sliders: sliders.doc })
+  sendTuningOnReady(target)
   // Play menu › Show walkable area, kept from earlier Play.
   if (walkableWanted()) post(target, { type: 'navmesh', on: true })
   // The editor's mute (the speaker in the status bar).
@@ -912,6 +918,7 @@ export function startController(): { actions: PlayActions; stop: () => void } {
   unsubscribers.push(slidersStore.subscribe((state, previous) => {
     if (session && state.connected && (state.doc !== previous.doc || state.dragging !== previous.dragging)) post(session, { type: 'set-sliders', sliders: state.doc, live: state.dragging !== null })
   }))
+  unsubscribers.push(watchTuning())
   unsubscribers.push(sceneStore.subscribe((state, previous) => {
     const current = session
     if (!current) return
@@ -957,6 +964,37 @@ export function startController(): { actions: PlayActions; stop: () => void } {
       for (const unsubscribe of unsubscribers) unsubscribe()
     },
   }
+}
+
+// --- the Tuning panel (buttons, screen filters, what the game did to a slider) ------
+
+function filtersMessage(): HostMessage {
+  return { type: 'set-filters', filters: drawableFilters() }
+}
+
+/** The editor's screen filters (newer than the files the build listed) go to a starting game. */
+function sendTuningOnReady(target: PlaySession): void {
+  if (filtersStore.getState().connected) post(target, filtersMessage())
+}
+
+/** Screen filters changed while playing (a slider, the Look, the AI): the game takes them at once. */
+function watchTuning(): () => void {
+  return filtersStore.subscribe((state, previous) => {
+    if (session && state.filters !== previous.filters) post(session, filtersMessage())
+  })
+}
+
+function tuningFromGame(message: Extract<ParsedGameMessage, { type: 'slider-set' | 'slider-fought' }>): void {
+  if (message.type === 'slider-set') noteGameValue(message.id, message.value)
+  else noteFight(message.id, message.target, message.note)
+}
+
+/** Presses a Tuning panel button in the running game (also while paused). False when no game runs. */
+export function pressSliderButton(id: string): boolean {
+  const current = running()
+  if (!current) return false
+  post(current, { type: 'slider-press', id })
+  return true
 }
 
 /** For agent tools: the current play session's build id, or null. */

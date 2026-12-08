@@ -222,6 +222,9 @@ const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('poses'), requestId: z.number().int().nonnegative().nullable(), poses: z.array(z.object({ id: capped(MAX_ID), pose: PoseSchema.nullable() })).max(EDIT_POSES_MAX) }),
   z.object({ type: z.literal('edit-applied'), entityId: capped(MAX_ID), later: z.array(capped(40)).max(64) }),
   z.object({ type: z.literal('edit-ui-rect'), ui: UiRefSchema, rect: UiRectSchema.nullable() }),
+  // The Tuning panel: game code moved a slider; something keeps changing what a slider sets.
+  z.object({ type: z.literal('slider-set'), id: capped(40), value: z.union([z.number(), z.boolean(), capped(60)]) }),
+  z.object({ type: z.literal('slider-fought'), id: capped(40), target: capped(800), note: capped(MAX_TEXT) }),
 ])
 
 /**

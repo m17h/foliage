@@ -10,6 +10,7 @@ import type RAPIER from '@dimforge/rapier3d-compat'
 import type { SkyControl } from './sky-control'
 import type { Layers2D } from './layers-control'
 import type { Sliders } from './sliders'
+import type { LookControl } from './filters'
 import type { HealthApi, Inventory } from './gameplay/types'
 import type { Terrain } from './terrain/api'
 import type { Tilemap } from './tilemap/api'
@@ -1272,12 +1273,18 @@ export interface Game {
   /** Music: `game.music.play('assets/music/theme.ogg')`, `fadeTo(track, seconds)`, `stop()`. */
   readonly music: Music
   /**
-   * The project's sliders (sliders.json): `game.sliders.get('grass')`,
+   * The project's controls (sliders.json, the editor's Tuning panel): `game.sliders.get('grass')`,
    * `on('grass', (value) => ...)`, `set('grass', 0.5)` (for this run, e.g. a
-   * settings menu). What a slider drives follows by itself; read it in code
-   * to make a slider change anything else.
+   * settings menu), `onPress('respawn', () => ...)` for its buttons. What a slider drives
+   * follows by itself; read it in code to make a slider change anything else.
    */
   readonly sliders: Sliders
+  /**
+   * Screen filters drawn over the whole picture after the built-in look (the project's
+   * `filters/*.filter.json` and your own): `game.look.addFilter('wobble', { fragment, uniforms: { amount: 0.5 } })`,
+   * `game.look.filter('crt')?.set('amount', 0.3)`, `.enabled = false`. GLSL contract: engine_reference "filters".
+   */
+  readonly look: LookControl
   /** The player's counters and items for the whole run: `game.inventory.add('coins')`, `has('gold key')`, `on('coins', fn)` (see engine_reference "gameplay"). */
   readonly inventory: Inventory
   /** Where characters can walk (3D: the baked navmesh): `game.nav.path(from, to)`, `reachable`, `closest`, `randomPoint` (see engine_reference "navigation"). */

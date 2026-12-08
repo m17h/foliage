@@ -11,7 +11,7 @@ const ROWS: PaletteEntry[] = [
   { id: 'add:effect', label: 'Effect…', where: 'Add menu', keywords: 'add new create particles fire smoke sparks explosion magic rain splash dust fireflies leaves vfx' },
   { id: 'panel.console', label: 'Console', where: 'View menu and title bar', keywords: 'log errors output messages' },
   { id: 'view.layers', label: 'Layers', where: 'View menu' },
-  { id: 'view.sliders', label: 'Sliders', where: 'View menu' },
+  { id: 'view.sliders', label: 'Tuning', where: 'View menu', keywords: 'sliders slider toggles switches controls knobs tweak tune buttons filters custom panel' },
   { id: 'file.newPixelArt', label: 'New pixel art…', where: 'File menu' },
 ]
 

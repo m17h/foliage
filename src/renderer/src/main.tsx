@@ -24,6 +24,7 @@ import { startPixelSync } from './store/pixel-sync'
 import { flushTerrainSaves, startTerrainSync } from './terrain/store'
 import { flushTilemapSaves, startTilemapSync } from './tilemap/store'
 import { flushSlidersSave, startSlidersSync } from './sliders/sync'
+import { startFiltersSync } from './filters/sync'
 import { startBakeSync } from './bake/controller'
 import { startWorldBuilding } from './world'
 import { installBakeDevHook } from './bake/dev'
@@ -57,6 +58,7 @@ startPixelSync()
 startTerrainSync()
 startTilemapSync()
 startSlidersSync()
+startFiltersSync()
 startBakeSync()
 startWorldBuilding()
 // Another project: the character open in the editor belonged to the old one.

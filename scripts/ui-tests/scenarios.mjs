@@ -415,4 +415,39 @@ export const scenarios = [
       }
     },
   },
+  {
+    name: 'Tuning: a control made the way Claude makes it, dragged in Play, the paused frame redrawn',
+    async run(t) {
+      const { app } = t
+      await newProject(t, '3d', 'UI Tuning')
+      // Made through the agent's tool (as Claude makes it): a slider on the scene's exposure.
+      await app.call('tool:sliders', { make: [{ id: 'bright', label: 'Brightness', group: 'Look', min: 0.25, max: 3, step: 0.05, targets: [{ on: 'environment', field: 'look.exposure' }] }] })
+      const row = '[data-testid=sliders-panel] [data-slider-id="bright"]'
+      await app.waitFor(`document.querySelector('${row}')`, 'the Tuning panel to show the new control')
+      const play = `[role=group][aria-label="Play controls"] button`
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
+      await app.waitForGame('window.__game.running && window.__game.totalFrames > 10', 'the game to run')
+      const exposure = 'window.__game.environment?.look?.exposure'
+      // A real drag along the track, as the user does it, while the game plays.
+      const track = await app.eval(`(() => { let el = document.querySelector('${row} [role=slider]'); while (el && el.getBoundingClientRect().width < 100) el = el.parentElement; const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })()`)
+      await app.drag([track[0] + track[2] * 0.3, track[1] + track[3] / 2], [track[0] + track[2] - 2, track[1] + track[3] / 2], 12)
+      await app.waitFor(`${S}.sliders.getState().doc.sliders[0].value > 2.5`, 'the slider to follow the drag')
+      await app.waitForGame(`(${exposure}) > 2.5`, 'the game to take the new brightness')
+      // The drag hands the keyboard back to the game: arrow keys move the player, not the slider.
+      await settleFocus(app)
+      expect(await app.eval(`document.activeElement?.tagName === 'IFRAME'`), 'After the drag the keyboard stays in the Tuning panel instead of the game.')
+      // Paused: moving it again redraws the paused frame, while game time stands still.
+      await app.click({ text: 'Pause', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'paused'`, 'Pause', 10_000)
+      const time = await app.gameEval('window.__game.clock.elapsed')
+      const renders = await app.gameEval('window.__game.view.renderer.info.render.frame')
+      await app.call('tool:sliders', { values: { bright: 0.5 } })
+      await app.waitForGame(`(${exposure}) < 0.6`, 'the paused game to take the new brightness')
+      await app.waitForGame(`window.__game.view.renderer.info.render.frame > ${renders}`, 'the paused frame to be drawn again')
+      expect((await app.gameEval('window.__game.clock.elapsed')) === time, 'Game time ran while paused.')
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+    },
+  },
 ]

@@ -32,7 +32,7 @@ export function EmptyWorldCue() {
   const playing = usePlayStore((s) => s.status !== 'stopped')
   const worldInFront = useWorldInFront()
   const shown = empty && !playing && worldInFront
-  // The bottom center of the view, clear of the Sliders panel and the 2D zoom readout (overlay-zones.ts).
+  // The bottom center of the view, clear of the Tuning panel and the 2D zoom readout (overlay-zones.ts).
   useOccupyBottom('empty-world', shown ? 330 : null)
   const zones = useZones()
   if (!shown) return null

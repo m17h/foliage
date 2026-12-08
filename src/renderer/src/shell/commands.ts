@@ -737,10 +737,11 @@ export const COMMANDS = {
     global: true,
     run: toggleControls,
   },
-  /** The project's sliders, floating over the world (shown with an empty state when there are none). */
+  /** The Tuning panel: the project's own sliders, switches and buttons, floating over the world (shown with an empty state when there are none). */
   'view.sliders': {
-    label: 'Sliders',
+    label: 'Tuning',
     category: 'View',
+    keys: ['Mod+7'],
     editor: true,
     run: () => void import('@/sliders/describe').then((m) => m.toggleSlidersPanel()),
   },

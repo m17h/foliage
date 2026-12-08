@@ -22,6 +22,7 @@ import { BAKE_FILE_SUFFIX, parseBakeRecipe } from './bake/recipe'
 import { parseSound, SOUND_FILE_SUFFIX } from './sound/format'
 import { parseUiDoc, UI_DOC_SUFFIX } from './ui-doc/format'
 import { handDropped } from './ui-doc/edit'
+import { FILTER_SUFFIX, parseFilter } from './filters/format'
 
 type Result = { ok: boolean; error?: string; warnings?: string[] }
 
@@ -57,6 +58,7 @@ const KINDS: Kind[] = [
   { name: 'bake recipe', test: suffix(BAKE_FILE_SUFFIX), parse: parseBakeRecipe, topic: 'pixel-art-from-3d' },
   { name: 'sound', test: suffix(SOUND_FILE_SUFFIX), parse: parseSound },
   { name: 'UI document (screen)', test: suffix(UI_DOC_SUFFIX), parse: parseUiDoc, topic: 'ui', compare: uiHandKept },
+  { name: 'screen filter', test: suffix(FILTER_SUFFIX), parse: parseFilter, topic: 'filters' },
 ]
 
 /**

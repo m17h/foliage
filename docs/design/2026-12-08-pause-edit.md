@@ -1,0 +1,183 @@
+# Pause, point, change, continue: design (BUILD-PLAN 4g)
+
+Written 2026-12-08 from an Opus design pass, with the calls below made by the lead.
+This is the spec the implementation chunks follow. Where code disagrees with a detail
+here, the code's reality wins; note the difference in your report.
+
+## 0. Decisions
+
+| Question | Decision | Why |
+|---|---|---|
+| Who does what | The **game page** picks, draws outlines and applies edits. The **editor** owns input, the gizmo, snapping, inspector, undo and saving. | Only the game has the live meshes; the editor has stores, keys and undo. Editor code never ships in exported games; the game page stays isolated. |
+| Gizmo | An editor-side transparent canvas over the game frame, reusing `TransformGizmo` (`viewport/engine/gizmo.ts`) and `GizmoDrag` (`gizmoDrag.ts`) with a camera rebuilt from what the game sends. | No hover/drag lag, one gizmo implementation, and the overlay takes all pointer input so clicks never reach the game. |
+| Selection and hover outlines | Drawn **in the runtime** with the editor's outline pass moved to `src/runtime/render/selection-outline.ts`, used by both. | Needs live geometry, skinned pose and sprite alpha. |
+| Pausing vs editing | **Pausing is editing.** No separate mode: while paused, hover highlights and click selects. | One idea to learn (Procreate principle). |
+| Saving | Every edit goes through `sceneStore` (commit/gestures) so the existing autosave writes it. A **document-diff bridge** in `play/controller.ts` turns document changes into live game messages. | `.scene.json` changes never rebuild the game (`isCodeChange` in `src/main/game/builder.ts`), so saving doesn't restart it. Inspector, Objects panel, Claude's `update_entity`, undo and disk reloads all reach the game through one path. |
+| Moved-at-runtime rule (owner-approved) | Look/settings edits change saved values. A gizmo move/rotate/scale makes the **new pose the start** for the channels the tool changed. | Owner decision 2026-12-08. |
+| Free camera | Yes: "Look around", off by default, on by right-drag / wheel / F / C. Continue always returns to the game camera. | Off-screen and hidden things must be reachable. |
+| Menus as data | `ui/*.ui.json` (`foliage.ui`), rendered by a runtime renderer sharing ScreenStyle's theme and placement. Built-in screens stay; "Make it my own" converts one into a document. | One look, one placement model, no competing systems. |
+
+## 1. Architecture
+
+```
+Editor page (renderer)                               Game page (age-game://, isolated)
+PlayLayer                                            GameRuntime (src/runtime/game.ts)
+ ├─ GameView (iframe)                                EditHost (src/runtime/edit/*), made on `edit {on}`
+ └─ PausedEdit overlay ── pick / edit-hover /  ───►   · pick.ts: raycast, sprite alpha, UI hit
+     · pointer capture     edit-highlight / edit-camera · apply.ts: transforms, components, add/remove
+     · gizmo canvas        set-transform / set-components · selection outline
+     · CameraController    add-entities / remove-entities · edit camera; view + pose reports
+     · UI part handles ◄── pick / edit-hovered / edit-view / poses / edit-applied / edit-ui-rect
+sceneStore (doc, undo) ─► controller entity-diff bridge ─► live messages above
+                       └► persistence autosave ─► scene file (never restarts the game)
+```
+
+The runtime side is a dynamic `import('./edit/host')`, loaded only in editor builds of the game
+when the first `edit` message arrives; exported games don't carry it. Every new game→editor
+message is validated in `src/renderer/src/play/protocol.ts` with the same capped, bounded zod rules.
+
+### 1.2 Session lifecycle
+1. **Pause** (F6 `play.pause`, toolbar button, or agent `play_game pause`): `controller.pause()` posts `pause` then `{type:'edit', on:true}`.
+   F5/F6/F7/Shift+F5 pressed while the game frame has focus never reach the editor's window listener (`shell/shortcuts.ts`). Extend `forwardAppShortcuts` in `src/main/index.ts` to forward them as `app:shortcut` (widen `command` in `src/shared/ipc.ts` to `'palette'|'play.toggle'|'play.pause'|'play.step'|'play.restart'`); `Shell.tsx` runs them through `runCommand`.
+2. Runtime starts `EditHost`: posts `edit-view` (camera + view size), answers picks, draws outlines on every paused render (the paused branch of `GameRuntime.tick` renders when `needsRender` is set; edits set it).
+3. Editor overlay mounts in `PlayLayer` over `GameView` while `status==='paused'`, taking focus from the frame so W/E/R, Delete, Mod+Z go to the editor.
+4. **Continue** (F6 or the Continue button): §1.10.
+5. **Stop while editing**: `teardown()` ends any open gesture (`sceneStore.endGesture`), closes inline text edits, unmounts the overlay. Nothing is lost.
+
+### 1.3 Picking
+`{type:'pick', requestId, x, y, max?: 8}` in CSS px of the game view (overlay = frame size). Answer `{type:'pick', requestId, ui: UiHit|null, hits: PickHit[]}`, front to back, ≤8 distinct objects.
+
+Order: **UI first** (drawn over the world, §5), then world:
+- `Raycaster` against visible meshes under `world.root`, sorted with `compareHits`. Move `compareHits` and `alphaAt` into the runtime (`viewport/engine/picking.ts` → `src/runtime/edit/pick-math.ts`; `alphaMask.ts` → `src/runtime/render/sprites/alpha-mask.ts`); the editor imports them from there.
+- Sprites hit only on visible pixels (`PICK_ALPHA`). Instancing (`render/crowd.ts`) keeps real meshes, so raycasts are right. Skinned meshes: `computeBoundingSphere()` once per pause. 2D depth layers: reuse `layers2d/picking.ts shiftToDrawn` (move into runtime). Terrain: `game.terrain.raycast`. Skip hidden, inactive, destroyed.
+- Hit → object: walk up to the first `userData.entityId` (submeshes, sprite quads, lights, bone attachments). Editor then applies its existing rule `world.selectTarget(id)` (`world/viewport-tools.ts`): part of a copy selects the whole copy first; double-click goes inside. Extract a pure `selectTargetFor(doc, selection, id, whole)` into `world/structure.ts`.
+- `PickHit` (in `src/shared/play.ts`): `id, name, chain, behaviors, kind, inScene, point, normal, pose: EntityPose {local (deg), world {position, quaternion, scale}, parent, parentWorld (4×4), sceneParentWorld?, bounds}, madeBy?: SpawnOrigin`.
+- Locked objects skipped editor-side (`world.isLocked`). **Alt+click** cycles through what's behind. Hover: `{type:'edit-hover', x, y}`, one in flight, latest wins; runtime updates the hover outline itself and answers `edit-hovered` {name, kind}.
+
+### 1.4 Things the game made while running
+`SceneWorld.spawn` (`src/runtime/world.ts`) records `entity.origin: SpawnOrigin`: `by` from `currentOwner()` (`scope.ts`) (behavior instance → entity id/name, behavior name, `behavior.info.source`; else `game.ts`), `template` (`.object.json` path when spawned by path), `param` (owner param whose value equals that path), `clonedFrom`, `tilemap`, `stack` (editor builds only, mapped to file:line by `game:mapStacks`).
+Editor: hits with `inScene:false` go to `pauseEditStore.gameSelection` (not `sceneStore.selection`, which prunes unknown ids). Inspector shows **"Made while playing"**: "Arrow, made by **Bow** on **Player** · behaviors/Bow.ts:42", buttons Select Player (opens the Bow card at its `arrow` param) · View code · Ask AI about this; "Made from Arrow (reusable object)" when templated. No gizmo for these. `SnapshotEntity` gains `madeBy` so `play_game` reports show it too.
+
+### 1.5 Outlines, gizmo, camera sync
+- `{type:'edit-highlight', selected: string[], ui?: UiRef|null}`; runtime outline pass with editor `THEME` colors, drawn after `view.render` in `GameRuntime.render()` next to `outlines`/`navOverlay`. Captures while editing include it.
+- Runtime posts `edit-view {camera: EditCamera {projection, position, quaternion, fov, zoom, near, far, orthoHeight}, size, flat}` on edit start, resize, after `step`, after camera change. Overlay rebuilds an identical camera.
+- `PausedEditOverlay` (`src/renderer/src/play/edit/overlay-engine.ts`): own `WebGLRenderer({alpha:true})`, `TransformGizmo`, `GizmoDrag` (narrow its constructor from `CameraController` to `DragCamera = Pick<CameraController,'camera'|'projection'|'rayAt'> & {current:{distance}}`), snapping from `editorStore` (`snapEnabled`, `snapMove/Rotate/Scale`, Ctrl inverts), space from `editorStore.space`; flat 2D uses flat handles and `FlatMove` (`flatMove.ts`). `DragEntity.start`/`parentWorld` from `PickHit.pose`, or `{type:'edit-poses', ids}` → `poses` for multi-select. Off-screen pivot: small edge arrow "Crate ↗ · F to look at it".
+
+### 1.6 Live edits: bridge and runtime
+Bridge: in `play/controller.ts`'s `sceneStore.subscribe`, beside `paramChanges/pathChanges/jointChanges/sequenceChanges`, a pure `entityChanges(before, after)` comparing entity refs:
+- transform channels that differ → `set-transform {entityId, parent, position?, rotation?, scale?, final}` (`final` false during a gesture, i.e. `sceneStore.gestureBase !== null`)
+- `name, enabled, tags, layer`, built-in/kit components (`mesh, sprite, model, light, camera, body, collider, effect, surface, decal, sound, links, uiPlace`) → `set-components {entityId, components:{key: value|null}, name?, enabled?}`
+- added entities (duplicate, undo of delete, paste, drop, Claude) → `add-entities {entities}` (ids kept); removed → `remove-entities {ids}`
+- `behaviors/path/joint/sequence` keep existing messages. A disk reload touching >200 objects → one batched `set-entities`. Send only when `sceneStore.path` is the scene the game is on (§1.11).
+
+Runtime appliers (`src/runtime/edit/apply.ts` via new `SceneWorld` methods `setTransform`, `setComponents`, `addEntities` (reuse `createAll`), `removeEntities` (reuse `destroyEntity`)):
+- Transform: set local channels, `updateMatrixWorld(true)`; for it and descendants with bodies `physics.applyEntityPose(body)` (kinematic next pose, `snap=true`, `rescale` on scale change); dynamic bodies `body.stop()`; characters `syncCharacterStart(body, true)`; joints `world.setJoint(entity, component)`; on `final` `physics.wakeAll()` once. Navmesh tiles rebuild on next step. 2D stays on z=0.
+- Components: `mesh` → `applyMeshComponent` (`render/look.ts`), swap geometry on shape change, `materials.get` for named material; `light` → `applyLightComponent`; `sprite` → `SpriteImpl` setters (image, flip, color, opacity, order, lit, billboard, play); `model` → `ModelImpl.file/color/opacity`; `collider` → new public `PhysicsWorld.rebuildCollider(body, component)`; `body` → kind/mass/gravityScale/damping/lockRotation setters (add/remove body = detach/attach); `effect/surface/decal` → rebuild through `surfaces.apply`/`EffectImpl`; `tags` → `world.setTags`.
+- What can't apply live (terrain/tilemap file swaps, camera projection…): answer `edit-applied {entityId, later:['terrain']}`; inspector section header shows a small **"Next play"** badge.
+- New behavior hook `edited(change: {transform?, params?, components?})` in `src/runtime/api.ts`, called after every editor change to that object (and after `set-params` while editor-paused). ScreenStyle applies its style there (it only does so in `update`/`pausedUpdate` today). MovingPlatform, Patroller, Door, Enemy (home), Spawner, Checkpoint rebase their start. Guide tells Claude to implement `edited` in behaviors that cache a start position.
+
+### 1.7 Saving without a restart
+Nothing new is needed beyond keeping these working: scene autosave (`store/persistence.ts`), editor-write tracking (`project/editor-writes.ts`), watcher ignoring the editor's own writes (`savedText`), `isCodeChange` ignoring `.scene.json`.
+**Code changes while paused**: today `applyBuild` calls `restartAfterChange()` when the build hash changes. While `status==='paused'`, set `pendingRestart` instead. After Continue the game keeps the old code and PlayLayer shows a pill "Game code changed · Restart (Shift+F5)".
+UI documents save through their own store (§6.5) and reach the game via `set-ui-doc`; add `.ui.json` to the controller's `project:fileChanged` filter so Claude's writes arrive as `files-changed`.
+
+### 1.8 Objects that moved while playing
+Look/settings → saved values. Gizmo edits write the **local pose after the edit**, changed channels only (`GizmoDrag` already writes only changed fields). Pure `startFromGame(pose, docEntity, docParentPose)` in `src/renderer/src/play/edit/start-pose.ts`: same parent → `pose.local`; reparented by code → `inverse(sceneParentWorld) × newWorld`; document parent missing in game → its saved world matrix from the document; copies/parts `<copy>/<part>` ids → `compact` writes into `copyOf.changes`.
+Inspector shows saved values; when the live pose differs (>1 mm / 0.1°) Transform shows "Moved during play · now at 12.3, 0, 4.1" with **Start here** (agent: `update_entity fromGame`).
+
+### 1.9 Undo while paused
+Mod+Z → `undoTarget()` as usual; the bridge sends old values. For pause-made transform steps the overlay records the pre-step game pose in `pauseEditMemory: Map<HistoryEntry.id, Map<entityId, localPose>>`; a small `sceneStore.onHistoryMove(entry, 'undo'|'redo')` hook lets the bridge send that pose on undo (so a fallen crate doesn't jump to its start). Cleared on Stop.
+
+### 1.10 Continue
+End gestures/inline edits → `edit {on:false}` (runtime drops outlines/hover, restores game camera; `pickCamera()` if the active camera object is gone) → `resume` → `focusPlayFrame()` → pending-restart pill if needed. No extra toasts.
+
+### 1.11 Edge cases
+- Game in another scene (`started` reported a different path): track `session.gameScene`; banner "The game is in *Level 2* · **Open it here**" opens that scene without stopping (the controller's "scene changed → stop()" check compares with `gameScene`). Bridge sends only when `sceneStore.path === gameScene`.
+- Destroyed at runtime: selectable from Objects; inspector "Not in the game right now (gone while playing)"; edits save; live messages for missing ids ignored.
+- Game error / hung: picks time out after 500 ms → bar "The game isn't answering · your changes still save".
+- Stop while dragging → `endGesture` keeps the drag as one step.
+- Claude editing meanwhile: its calls wait for user drags (`waitForGestureEnd`); its edits reach the paused game through the bridge. `play_game start` restarts as today; overlay closes cleanly.
+- Locked objects: not pickable, no gizmo. Step (F7) while editing: runtime re-posts `edit-view` and selected poses.
+
+## 2. Look around (free camera)
+Eye button in the edit bar or **C**; right-drag orbit, middle/Shift+right-drag pan, wheel (the editor's exact bindings); **F** frames the selection. Starts at the game camera; orbit target = hit under view center or the selection. The overlay owns a `CameraController` (`viewport/engine/cameraController.ts`) and sends `{type:'edit-camera', camera}`; runtime renders with `editCamera ?? active` (no pixel snapping for it). 2D: flat pan/zoom. Bar shows "Your view · [Game view C]" and a camera badge top-right. Agent: `play_game capture` with `view:{at, from}` while paused.
+
+## 3. What can be edited from the paused game
+**Must-have:** click select, hover highlight, Shift+click add, Alt+click cycle, double-click into copies · move/rotate/scale with snapping, local/world, Ctrl inverts snap, Esc cancels drag; 2D direct drag + flat handles · all inspector cards live (Shape, Sprite, Model, Light, Collision/Physics, Effect, Sound, enabled, name, tags, behavior params, Path, Joint, Sequence) · **texture/material swap**: drop from Assets onto the object with the editor's rules (material file on a Shape = its material; Alt-drop image on Shape = material; Alt-drop on sprite = replace image; Alt-drop model = replace model file; Shift-drop image = decal), with a drop hint naming the result ("Alt: paint Crate with grass.png"); refactor `ViewportEngine.onDrop` branches into `world/drop-actions.ts` taking `{target?, point, normal}` · 2D sprite/animation swap · Duplicate (Mod+D), Delete · drag objects/models/images from Assets into the paused game, standing on the runtime hit (`surfaceDropPosition` / `flatDropPosition`) · game UI parts (§5) · Ask AI about this (§7).
+**Later:** editing a spawned object's original from the game; "this run only" moves; marquee; edge/surface snapping; place brush.
+
+## 4. UX
+- **Entering**: F6, toolbar Pause, or agent. When the game opens its *own* pause menu, PlayLayer shows (first 3 times) "Want to change something? Press F6". Esc never resumes (games use Esc).
+- **Unmistakable state**: keep the amber inset frame (`PlayLayer.tsx`), no dimming (colors must be judged true). **Edit bar** top center (overlay zone `bar`, `use-zones.ts`, `floatingSurface`): nothing selected "⏸ Paused · Click anything to change it · [Look around] · [▶ Continue F6]"; selected "⏸ Paused · Crate ▾ · [Ask AI about this] (accent) · [Look around] · [▶ Continue]". Remove the old center "Paused · F6 resumes" hint.
+- **Hover**: runtime hover outline + name pill near cursor after 150 ms ("Crate · Shape"; spawned: "Arrow · made while playing"). **Selection**: editor's selection outline + gizmo. UI parts: Preview-screens style (accent outline, corner handle, label pill).
+- **Toolbar**: while paused, `ViewportToolbar.tsx` brings back Select/Move/Rotate/Scale (`TOOLS`), snapping + Tool options, Local/World, beside `PlaySessionStatus`. Tools live where they always live; the edit bar holds only state, camera, Continue.
+- **Keys** (same as the editor): Q/W/E/R tools (enable in `commands.ts` with `viewportInFront() || pausedEditing()`), X local/world, F frame (starts Look around), C look around/game view (new `play.lookAround`), Delete, Mod+D, Mod+C/V, Mod+Z/Y, Esc deselect, F6 continue, F7 step, Shift+F5 restart, Ctrl invert snap, Alt+click behind, double-click into copy / edit UI text, right-click context menu (Select parent · Duplicate · Delete · Start here · Frame · View code · Ask AI about this). Declare keys in `shell/shortcut-table.ts` (`VIEWPORT_KEYS`, `when: 'The game is paused'`); its tests flag collisions.
+- **Inspector**: usual panel; slim note "Changing the paused game · changes are kept" with `HelpButton`; with panels hidden (F11), a "Show settings" pill on first selection.
+- **Saved feedback**: bottom-center pill (zone `bottom`), check icon, 2.5 s, merges repeats: "Crate starts here now · Undo", "Saved: Crate's color", "Saved: Start button size", "Saved · shows the next time you play".
+- **Learning**: first pause per project (localStorage `foliage.pauseEdit.seen` < 3) center card "Click anything to change it. Your changes are kept." [Got it]; Learn entry `learn/entries/pause-edit.ts` "Change things while you play" with Show me; Find entries ("pause and change", "look around while paused", "start here"); depth (Alt+click, right-drag, double-click text) taught by `hintStore` in the moment.
+- **Reuse UI kit** (`src/renderer/src/components/ui/**`, follow its README rules and words; say "object", never "entity"): `Button`, `IconButton` with `shortcut`, `Tooltip`, `Kbd`, `SegmentedControl`, `DropdownMenu`, `ContextMenu`, `Popover`, `Section`, `Field`, `More`, `VectorField`, `ColorField`, `Select`, `InlineText`, `Badge`, `toast` (errors only), `floatingSurface`, `ICON_STROKE`.
+
+## 5. G3: the game's own UI while paused
+Game UI is DOM (`game.ui`, `div[data-engine-ui]` with `pointer-events:none`; kit under `[data-gameplay-ui]`, `runtime/gameplay/ui.ts`). Pick: temporarily add a class setting `[data-engine-ui] * {pointer-events:auto !important}`, `document.elementsFromPoint(x,y)`, remove it (synchronous); skip opacity < 0.05; walk up to the first tagged ancestor.
+Tags: kit parts `data-ui-part` on `hudBox, statusBox, promptBox, messageBox, dialogBox, bossBox, helpBox`, card `data-ui-part="card"` + `data-ui-screen=<kind>`; `ScreenSpec` gains `choiceParams?: string[]`, `textParams?: {title?, text?, subtitle?}` (GameRules fills them, buttons carry `data-ui-param`); dialog box `data-ui-source` = Talk/Sign object id; `game.addUI` elements `data-ui-owner`, `data-ui-behavior`, `data-ui-index` (from `currentOwner()`); UI documents `data-ui-doc`, `data-ui-node`.
+`UiHit {kind:'part'|'node'|'code', label, rect, part?, screen?, choice?, param?, source?, doc?, node?, owner?}`; runtime posts `edit-ui-rect` when the selected element's box changes.
+Editing kit parts reuses Preview screens' math (`dropPlace`, `placeContext`, `resizedSize`, `writeStyle`, `previewInputs` from `screens-preview/model.ts`; `makeGesture` from `inspector/edit.ts`) writing ScreenStyle params → `set-params` → `edited` applies while paused. Extract `SettingsPanel` from `ScreensPreview.tsx` into `screens-preview/PartSettings.tsx` for both. Clicked button focuses its GameRules word field; double-click overlays `InlineText` to retype. Dialog box: place/size via ScreenStyle + "What they say: select *Old Man* (Talk card)". Code-made UI: card "Made by ScoreDisplay on Game · behaviors/ScoreDisplay.ts" with View code, Ask AI, **Place and size** via new component `uiPlace: {"ScoreDisplay#0": PartPlace}` applied as CSS `translate`/`scale` (separate from code's `transform`), origin at nearest anchor.
+
+## 6. G4: menus and screens as data
+### 6.1 `ui/<name>.ui.json` (`src/shared/ui-doc/format.ts`, zod, `format:"foliage.ui"`, `version:1`)
+```jsonc
+{ "format": "foliage.ui", "version": 1, "name": "Shop",
+  "layer": "screen",          // hud (under menus, no input) | screen (whole view, input) | panel
+  "pauses": true, "backdrop": "#0b0814aa",
+  "look": "game",             // game = ScreenStyle + game look; or pixel | clean | storybook
+  "style": { /* ScreenStyle keys */ },
+  "focus": "buy", "back": { "do": "close" },
+  "nodes": [
+    { "id": "panel", "type": "panel", "place": { "at": "center", "x": 0, "y": 0, "size": 1 }, "width": "40%",
+      "children": [
+        { "id": "title", "type": "text", "text": "Shop", "style": { "textSize": 1.6, "font": "display" } },
+        { "id": "gold", "type": "text", "text": "Gold: {inventory.gold}" },
+        { "id": "hp", "type": "bar", "value": "player.health", "max": "player.maxHealth" },
+        { "id": "buy", "type": "button", "text": "Buy potion (5)", "visible": "inventory.gold >= 5",
+          "action": [{ "do": "event", "name": "buy", "payload": "potion" }, { "do": "sound", "id": "builtin:ui-click" }] },
+        { "id": "music", "type": "slider", "value": "settings.volume.music", "action": { "do": "set", "path": "settings.volume.music" } },
+        { "id": "close", "type": "button", "text": "Back", "action": { "do": "close" } } ] } ],
+  "hand": { "buy": ["text", "place"] } }
+```
+Node types: `panel, column, row, grid, text, button, image, icon, bar, toggle, slider, choice, list` (repeat over a binding), `spacer`, `keys` (player's key for an action, follows rebinding), kit widgets (`hearts, counters, bossBar, status`), `widget` (registered by code). `place` = ScreenStyle `PartPlace` laid out by `placeBox` (`ui-style.ts`); width/height in % of view or em units; pixel look snaps to whole pixels.
+Bindings (read-only paths, never evaluated code): `inventory.<name>[.total]`, `player.health|maxHealth|name`, `rules.lives|time|goal`, `settings.volume.<group>|fullscreen|<key>`, `save.<key>`, `sliders.<id>`, `data.<key>`, `scene.name`, `game.paused`; formats `{t|clock}`, `{x|percent}`, `{x|0.0}`. Conditions: path, comparison with a literal, `!`, `and/or` (`src/shared/ui-doc/bind.ts`).
+Actions: `start, continue, resume, restart, quit` (via GameRules when present, else `game.pause/resume/loadScene`), `open {screen}`, `close`, `back`, `scene {path, fade}`, `event {name, payload}` (`game.events.emit`), `set {path, value}`, `toggle {path}`, `rebind {action}`, `sound {id}`.
+
+### 6.2 Runtime
+`src/runtime/ui-doc/render.ts`, pure DOM, uses `styledTheme`/`Theme`, `placeBox`, panel-style helpers so it looks like the kit; tags `data-ui-doc`/`data-ui-node`; keyboard/controller focus follows `focus` and GameRules' arrow/pick keys. `game.screens` (attached like `attachSaves`): `open(file, opts)`, `close(file?)`, `toggle`, `isOpen`, `node(file, id)` → `{text, visible, value, style, element}`, `data.set/get`, `on(event, fn)`, `widget(name, render(el, node, ctx) => cleanup)`. **`UiScreen` behavior** (`runtime/builtin/UiScreen.ts`, label "Screen"): `file`, `shows` (always, at start, when paused, by links, on an event), `event`, `pauses`; links gain open/close/toggle. Live: `set-ui-doc {path, doc}` while playing; `files-changed` for Claude's writes.
+
+### 6.3 One system, not two
+ScreenStyle stays the project's look for kit parts and documents (`look:"game"`). GameRules keeps deciding *when* (title at start, pause on Esc, win/lose, save/continue) and gains params `titleScreen, pauseScreen, winScreen, loseScreen` (file; empty = built-in). **"Make this screen my own"** (paused card, Preview screens, or Claude `ui_screen from:"title"`) writes a document equal to the built-in card (texts, image, buttons with the same actions/words, place) and sets the param; then the document is the screen and ScreenStyle's `card` place no longer applies to it (inspector says so). Settings stays built-in (`{"do":"open","screen":"builtin:settings"}`). Hud stays the quick HUD; its drawing is factored into kit widgets (`hearts`, `counters`) used by both; "Make the HUD my own" writes `ui/hud.ui.json` and sets Hud's `layout` param. Prompt, message, dialog, boss bar stay kit parts.
+
+### 6.4 Editing by hand
+In the paused game: nodes picked as `UiHit{kind:'node'}`; drag top-level node → `place` (`placeForRect`); corner handle → size/width; double-click retypes text; inspector **Screen part** section: Text, Does (plain picker: "Start the game", "Resume", "Open screen…", "Send event…", "Change a setting…"), Shows when (presets + custom), Look (color, background, text size, font, corners), Place (3×3 anchor `Popover` + shift + size). Every hand edit marks the property in `hand`. Without playing: Preview screens lists project UI documents too, drawn by the same renderer with sample values. Assets: `.ui.json` thumbnails, open in Preview screens. Add › More › Screen… offers Menu, Shop, HUD panel, Settings, Dialog templates + a UiScreen object.
+
+### 6.5 Storage
+`src/renderer/src/ui-docs/store.ts`: one document per file, undo with history stamps; generalize `terrain/store.ts`'s single `otherHistory` into a registry so UI docs join the world's Mod+Z; save via `project:writeFile` (editor writes tracked); reload on external change (the `boards-sync` pattern); validate in `src/shared/file-check.ts` and its hook, which reports when Claude's write drops `hand` values so Claude restores them.
+
+### 6.6 What Claude is told (`agent-core.ts` playbook + `engine_reference("ui")`)
+> **Menus, HUD panels and screens** (shop, inventory, quest log, custom title or pause menu): write `ui/<name>.ui.json` and show it with the Screen behavior or `game.screens.open`. Buttons do actions; texts and bars bind to game state. The user moves, sizes and restyles these by hand, also in the paused game. Keep what they set by hand (`hand`). Use `game.addUI` only for what the format can't show, and then prefer a `widget` inside a UI file. Built-in GameRules and Hud screens are quickest; to change them beyond ScreenStyle, `ui_screen from: "title"`.
+A default, not a ban.
+
+## 7. G5: Ask AI about this
+Edit bar (accent), context menu, Made-while-playing card, UI part card. `draftAgentRequest(text)` (`shell/agent-handoff.ts`) with exact identity, e.g. `About “Crate” (crate-3) in the paused game · now at 12.3, 0, 4.1 · starts at 2, 0, 1: ` / `About the “Start” button on the title screen (Game rules · Start text): ` / `About an “Arrow” made while playing by Bow on “Player” (behaviors/Bow.ts:42): `. `AgentEditorContext` (`src/shared/agent.ts`) gains `pausedGame?: { scene, selected: [...] | {spawned} | {ui} }` filled by `store/agent-editor-state.ts`. Hand-edit lines labeled "(in the paused game)" in `store/hand-edits.ts`. `play_game capture` shows the outline.
+
+## 8. Agent access (extend tools; one new tool; keep `tool-budget.test.ts` < 60,000 chars)
+Pause/continue: `play_game {pause: true|false}` · identify: `play_game {pick:{x,y}}` (fractions) → targets with `madeBy` and UI hits · selection: `select_entities` (+ `ui: "ui/shop.ui.json#buy" | "card"`) · live edits: `update_entity` (live in the paused game) + `fromGame: true` · look around: `play_game {capture:true, view:{at, from}}` · kit UI: `update_entity` on ScreenStyle/GameRules · code UI: `update_entity components.uiPlace` · documents: **new `ui_screen`** `{file, from?, set?: [{node, ...fields}], force?, view?: true}` (merges; refuses hand-set fields unless `force`; `view` returns a picture with sample values, node boxes, lint lines: overflow, off-screen, low contrast) · spawn origins in `play_game` reports. Engine RPC: `game.pause`, `game.pick`, `game.captureView`, `ui.screen`; mapping in `src/main/agent/mapping.ts`, handlers in `src/renderer/src/engine-rpc/`.
+
+## 9. Testing
+Unit: `src/runtime/edit/pick.test.ts` (leaf object for submesh/bone attachment, sprite alpha click-through, hidden/destroyed skipped, copy part ids, hit order, DOM→UiHit via `gameplay/ui-fake-dom.ts`), `apply.test.ts` (dynamic teleport+stop, kinematic pose, scale rebuilds collider, children follow, `final` wakes, joint remade, unknown ids ignored, `edited` called, `later`), spawn-origin cases, `play/entity-changes.test.ts`, `start-pose.test.ts`, undo memory, `protocol.test.ts` (new messages capped/bounded), `shared/ui-doc` (round trip, bindings parser rejects code, actions, renderer golden, "make my own" equals built-in), `engine-tools.test.ts`, `tool-budget.test.ts`, shortcut-table tests.
+Scripted UI (`scripts/ui-tests/scenarios.mjs`; expose `pauseEdit` in `window.__foliage` via `lib/dev-hooks.ts`): F6 from game focus pauses; click a platform → selected; drag → doc and game match; Stop, Play → starts there; undo while paused → back to game pose; sprite tint live; title card drag → ScreenStyle changes and survives restart; Look around + C back; Ask AI draft names the id; code change while paused doesn't restart; spawned object card names its maker.
+Screenshots: `node scripts/shot.mjs` with `--demo ring-runner` / `lantern-hollow`, `FOLIAGE_SHOT_QUIET=1`; check the frame, bar, outline/gizmo alignment, Saved pill by eye.
+
+## 10. Chunks
+1. **Runtime edit host + protocol** (L): all new message types in `src/shared/play.ts`, `src/runtime/edit/**`, pick/apply/edit camera, shared selection outline, spawn origins, `edited` hook, UI tagging, `uiPlace` applier, protocol validation, runtime tests.
+2. **UI documents** (L): `src/shared/ui-doc/**`, `src/runtime/ui-doc/**`, `UiScreen`, `game.screens`, file check, guide/reference, `ui_screen` tool, "make my own" conversion (pure).
+3. **Editor pause-edit session + G5** (L/XL): controller bridge, undo memory, held restart, scene tracking, overlay (gizmo, camera, picks, hover, drops), PlayLayer bar, toolbar, commands/keys, F-key forwarding, inspector additions, Saved pill, hints, Learn/Find, Ask AI, agent context, `play_game pause/pick/view`, `update_entity fromGame`.
+4. **Game UI in the paused game** (L): UI handles, kit part move/resize, inline text, `PartSettings`, code-UI place/size, UI-doc store + undo registry, Screen part inspector, Preview screens lists documents, make-my-own buttons, GameRules/Hud params.
+5. **Proof and polish** (M): convert demo HUDs to UI documents, UI scenarios, screenshots, README/BUILD-PLAN, the 4g done-check.

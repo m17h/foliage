@@ -6,6 +6,9 @@
  * panel beside it holds the same settings as the Screen style card (and the
  * Game rules card's words for that screen). Every change is one undo step
  * on the scene. Esc or Done closes it; starting Play closes it too.
+ *
+ * The project's own screens (UI documents, `ui/*.ui.json`) are listed too and
+ * drawn by the game's renderer with sample values (DocPreview).
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
@@ -13,7 +16,10 @@ import { Paintbrush, PanelRightClose, PanelRightOpen, X } from 'lucide-react'
 import { PREVIEW_PARTS, PREVIEW_SCREENS, PREVIEW_SCREEN_LABELS, ScreenPreview, previewLook, type PreviewScreen } from '@runtime/gameplay/ui-preview'
 import { UI_PART_LABELS, type UiPart } from '@runtime/gameplay/ui-style'
 import type { ParamSpec } from '@shared/behavior'
-import { Button, IconButton, SegmentedControl } from '@/components/ui'
+import { Button, IconButton, SegmentedControl, Select } from '@/components/ui'
+import { isUiDocPath } from '@shared/ui-doc/format'
+import { projectPaths } from '@/ui-docs/add'
+import { DocPreview, docLabel } from './DocPreview'
 import { cn } from '@/lib/cn'
 import { projectFileUrl } from '@/lib/project-files'
 import { ParamRow } from '@/panels/inspector/ParamControl'
@@ -49,6 +55,9 @@ export function ScreensPreview() {
 function PreviewOverlay() {
   const screen = screensPreviewStore((s) => s.screen)
   const part = screensPreviewStore((s) => s.part)
+  const shownDoc = screensPreviewStore((s) => s.doc)
+  const files = useProjectStore((s) => s.files)
+  const docs = useMemo(() => [...projectPaths(files)].filter(isUiDocPath).sort(), [files])
   const doc = useSceneStore((s) => s.doc)
   const infos = usePlayStore((s) => s.behaviors)
   const projectName = useProjectStore((s) => s.project?.name ?? '')
@@ -173,10 +182,11 @@ function PreviewOverlay() {
   return (
     <div ref={rootRef} className="absolute inset-0 z-20 overflow-hidden" data-testid="screens-preview">
       {/* Its own stacking context: the game UI's layers stay under the outlines, the bar and the panel. */}
-      <div ref={hostRef} className="pointer-events-none absolute inset-0 isolate" aria-hidden />
+      <div ref={hostRef} className="pointer-events-none absolute inset-0 isolate" aria-hidden style={shownDoc ? { visibility: 'hidden' } : undefined} />
+      {shownDoc ? <DocPreview path={shownDoc} inputs={inputs} /> : null}
       {/* What a click picks: each part shown, outlined while the pointer is over it. */}
       <div className="absolute inset-0" onPointerDown={() => select(null)}>
-        {parts.map((p) => {
+        {(shownDoc ? [] : parts).map((p) => {
           const r = rects[p]
           if (!r) return null
           const on = p === part
@@ -226,13 +236,23 @@ function PreviewOverlay() {
             onValueChange={(s) => screensPreviewStore.getState().setScreen(s)}
             options={PREVIEW_SCREENS.map((s) => ({ value: s, label: PREVIEW_SCREEN_LABELS[s] }))}
           />
+          {docs.length ? (
+            <Select
+              aria-label="Your screens"
+              className="w-36 shrink-0"
+              value={shownDoc ?? undefined}
+              placeholder="Your screens"
+              onValueChange={(path) => screensPreviewStore.getState().showDoc(path)}
+              options={docs.map((path) => ({ value: path, label: docLabel(path) }))}
+            />
+          ) : null}
           <Button size="sm" variant="primary" onClick={() => screensPreviewStore.getState().close()}>
             Done
           </Button>
         </div>
       </div>
 
-      <SettingsPanel screen={screen} part={part} left={panelLeft} look={look} hasRules={!!h.rules} rulesId={h.rules?.id ?? null} />
+      {shownDoc ? null : <SettingsPanel screen={screen} part={part} left={panelLeft} look={look} hasRules={!!h.rules} rulesId={h.rules?.id ?? null} />}
     </div>
   )
 }

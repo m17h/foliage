@@ -7,8 +7,9 @@
  */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentType, KeyboardEvent, ReactNode } from 'react'
-import { Boxes, Brush, Grid3x3, Ellipsis, Gamepad2, Import, LayoutGrid, Lightbulb, Trees, MountainSnow, PersonStanding, Search, Shapes, Sparkles, Stamp, UserRoundPlus, Volume2, Skull, Heart, SquareDashed, Flag, Flame, Scan, Timer, SunMoon, Trophy, Route, Link2, Spline, Clapperboard } from 'lucide-react'
+import { Boxes, Brush, Grid3x3, Ellipsis, Gamepad2, Import, LayoutGrid, Lightbulb, Trees, MountainSnow, PersonStanding, Search, Shapes, Sparkles, Stamp, UserRoundPlus, Volume2, Skull, Heart, SquareDashed, Flag, Flame, Scan, Timer, SunMoon, Trophy, Route, Link2, Spline, Clapperboard, PanelsTopLeft, Store, PanelTop, SlidersHorizontal, MessageSquare } from 'lucide-react'
 import { addGameplayThing, isGameplayAdd } from '@/gameplay/add'
+import { addScreenByHand, isScreenAdd } from '@/ui-docs/add'
 import { startFlow } from '@/learn/flows/store'
 import { addDecal } from '@/surfaces/decal-actions'
 import { addPath } from '@/paths/actions'
@@ -86,6 +87,11 @@ const ACTION_ICONS: Record<AddAction, LucideIcon> = {
   'camera-zone': Scan,
   timer: Timer,
   'day-night': SunMoon,
+  'screen-menu': PanelsTopLeft,
+  'screen-shop': Store,
+  'screen-hud-panel': PanelTop,
+  'screen-settings': SlidersHorizontal,
+  'screen-dialog': MessageSquare,
 }
 
 const SUBMENU_ICONS: Record<string, LucideIcon> = { shape: Shapes, light: Lightbulb, objects: Boxes, more: Ellipsis }
@@ -156,6 +162,7 @@ export function runAddAction(id: AddAction): void {
   else if (id === 'rope-bridge') addChain('bridge')
   else if (id === 'pixel-from-3d') startFlow('pixel-from-3d')
   else if (isGameplayAdd(id)) addGameplayThing(id)
+  else if (isScreenAdd(id)) void addScreenByHand(id)
   else void importWithPicker()
 }
 

@@ -58,6 +58,10 @@ export class FakeElement {
   querySelector(): null {
     return null
   }
+  /** Attributes (an image's src) are kept with the data. */
+  setAttribute(name: string, value: string): void {
+    this.dataset[`@${name}`] = value
+  }
   addEventListener(): void {}
   removeEventListener(): void {}
   getBoundingClientRect() {

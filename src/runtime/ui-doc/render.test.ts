@@ -1,0 +1,218 @@
+/**
+ * UI documents drawn on the stand-in page (gameplay/ui-fake-dom.ts): every
+ * template and every "made my own" built-in screen in every look, kept as a
+ * snapshot; the kit's look (whole pixels in the pixel look); live values and
+ * "shows when"; keys and buttons; and the converted cards equal to the
+ * built-in ones.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type { BindPath } from '@shared/ui-doc/bind'
+import { UI_DOC_ANCHORS, UI_DOC_BORDERS, UI_DOC_FONTS, UI_DOC_ROUNDINGS, UI_DOC_SHADOWS, actionList, findNode, walkNodes, type UiAction, type UiDoc, type UiNode } from '@shared/ui-doc/format'
+import { ownScreen, OWN_SCREENS, type OwnInputs } from '@shared/ui-doc/own'
+import { UI_TEMPLATES, uiTemplate } from '@shared/ui-doc/templates'
+import { dump, installFakeDom, FakeElement } from '../gameplay/ui-fake-dom'
+import { previewScreenSpec } from '../gameplay/ui-preview'
+import { DEFAULT_UI_STYLE, UI_ANCHORS, UI_BORDERS, UI_FONTS, UI_ROUNDINGS, UI_SHADOWS } from '../gameplay/ui-style'
+import type { HudLook } from '../gameplay/ui'
+import { sampleReader } from './read'
+import { UiDocView, type RenderHost } from './render'
+
+let remove: () => void
+beforeAll(() => {
+  remove = installFakeDom()
+})
+afterAll(() => remove())
+
+type Ran = { actions: UiAction[]; node: string; value?: unknown }
+
+function host(look: HudLook, values: Record<string, unknown> = {}, ran: Ran[] = []): RenderHost {
+  const sample = sampleReader({}, 'Lantern Hollow')
+  return {
+    look,
+    style: DEFAULT_UI_STYLE,
+    read: (p: BindPath) => (Object.hasOwn(values, p.text) ? values[p.text] : sample(p)),
+    url: (path) => `game://${path}`,
+    run: (actions, node, value) => ran.push({ actions, node: node.id, value }),
+    keys: (name) => (name === 'pick' ? ['Space', 'Enter'] : name === 'back' ? ['Esc'] : [name]),
+    howToPlay: () => ({ controls: [{ keys: 'Space', label: 'Jump' }] }),
+    widget: () => null,
+  }
+}
+
+function draw(doc: UiDoc, look: HudLook, w = 960, h = 540, values: Record<string, unknown> = {}, ran: Ran[] = []) {
+  const container = new FakeElement('div', { left: 0, top: 0, width: w, height: h })
+  const view = new UiDocView(container as unknown as HTMLElement, 'ui/test.ui.json', doc, host(look, values, ran))
+  return { view, container, root: view.root as unknown as FakeElement }
+}
+
+const RULES: OwnInputs = { rules: { title: true }, hud: {}, style: null, projectName: 'Lantern Hollow' }
+
+/** Every element under `el` (with itself). */
+function all(el: FakeElement, out: FakeElement[] = []): FakeElement[] {
+  out.push(el)
+  for (const c of el.children) all(c, out)
+  return out
+}
+const shownButtons = (root: FakeElement) =>
+  all(root).filter((e) => e.dataset.uiNode && e.style.cursor && !hidden(e)).map((e) => ({ id: e.dataset.uiNode!, text: e.children.find((c) => c.tagName === 'span' && c.textContent)?.textContent ?? '' }))
+function hidden(e: FakeElement): boolean {
+  for (let at: FakeElement | null = e; at; at = at.parentNode) if (at.style.display === 'none') return true
+  return false
+}
+
+describe('UI documents look like the kit', () => {
+  it('uses the same words as ScreenStyle for places and looks', () => {
+    expect([...UI_DOC_ANCHORS]).toEqual([...UI_ANCHORS])
+    expect([...UI_DOC_FONTS]).toEqual([...UI_FONTS])
+    expect([...UI_DOC_ROUNDINGS]).toEqual([...UI_ROUNDINGS])
+    expect([...UI_DOC_BORDERS]).toEqual([...UI_BORDERS])
+    expect([...UI_DOC_SHADOWS]).toEqual([...UI_SHADOWS])
+  })
+
+  for (const look of ['pixel', 'clean', 'storybook'] as const) {
+    it(`draws every template and built-in screen the same in the ${look} look`, () => {
+      const docs: Record<string, UiDoc> = {}
+      for (const kind of UI_TEMPLATES) docs[kind] = uiTemplate(kind)
+      for (const kind of OWN_SCREENS) docs[`own-${kind}`] = ownScreen(kind, RULES)
+      const drawn = Object.fromEntries(Object.entries(docs).map(([name, doc]) => [name, dump(draw(doc, look).root)]))
+      expect(drawn).toMatchSnapshot()
+    })
+  }
+
+  it('keeps whole pixels in the pixel look at every view size, and tags every node', () => {
+    for (const [w, h] of [
+      [420, 760],
+      [960, 540],
+      [2560, 1080],
+    ] as const) {
+      for (const kind of UI_TEMPLATES) {
+        const { root } = draw(uiTemplate(kind), 'pixel', w, h)
+        expect(root.dataset.uiDoc).toBe('ui/test.ui.json')
+        // The lengths documents set (sizes, gaps, places); the kit's own shadows and button padding are as on its cards.
+        const lengths = all(root).flatMap((e) => ['fontSize', 'gap', 'width', 'height', 'minHeight', 'left', 'right', 'top', 'bottom'].map((k) => e.style[k] ?? ''))
+        expect(lengths.join(' ').match(/\d+\.\d+px/g), `${kind} at ${w}×${h}`).toBeNull()
+        const tagged = new Set(all(root).map((e) => e.dataset.uiNode).filter(Boolean))
+        walkNodes(uiTemplate(kind).nodes, (n) => expect(tagged.has(n.id), `${kind}: ${n.id}`).toBe(true))
+      }
+    }
+  })
+
+  it('places top-level nodes like the kit places its parts (an anchor, a shift, a size)', () => {
+    const doc = uiTemplate('hud-panel')
+    const { root } = draw(doc, 'clean')
+    const panel = root.children[0]!
+    expect(panel.style.right).toBe('2.5%')
+    expect(panel.style.top).toBe('2.5%')
+    const moved = draw({ ...doc, nodes: [{ ...doc.nodes[0]!, place: { at: 'bottom-left', x: 10, y: 5, size: 1.5 } }] }, 'clean')
+    const p = moved.root.children[0]!
+    expect(p.style.left).toBe('calc(2.5% + 96px)')
+    expect(p.style.bottom).toBe('calc(2.5% + 27px)')
+    expect(p.style.fontSize).toBe('1.5em')
+  })
+})
+
+describe('UI documents follow the game', () => {
+  it('updates texts, bars and "shows when" when values change, touching only what changed', () => {
+    const values: Record<string, unknown> = { 'inventory.coins': 3 }
+    const { view, root } = draw(uiTemplate('shop'), 'pixel', 960, 540, values)
+    const coins = all(root).find((e) => e.dataset.uiNode === 'coins')!
+    expect(coins.textContent).toBe('3')
+    const buy = all(root).find((e) => e.dataset.uiNode === 'buy-potion')!
+    expect(buy.style.opacity).toBe('0.45')
+    values['inventory.coins'] = 12
+    view.update()
+    expect(coins.textContent).toBe('12')
+    expect(buy.style.opacity).toBe('')
+    const doc: UiDoc = { ...uiTemplate('menu'), nodes: [{ id: 'note', type: 'text', text: 'Hidden', visible: 'data.show' }] }
+    const shown = draw(doc, 'clean', 960, 540, values)
+    const note = shown.root.children[0]!
+    expect(note.style.display).toBe('none')
+    values['data.show'] = true
+    shown.view.update()
+    expect(note.style.display).not.toBe('none')
+  })
+
+  it('moves the pick with the keys and does what a button says', () => {
+    const ran: Ran[] = []
+    const { view } = draw(uiTemplate('menu'), 'clean', 960, 540, {}, ran)
+    expect(view.focused).toBe('play')
+    view.move(1)
+    expect(view.focused).toBe('settings')
+    view.move(1)
+    view.move(1)
+    expect(view.focused).toBe('play')
+    view.move(-1)
+    expect(view.focused).toBe('back')
+    view.activate()
+    expect(ran.at(-1)).toEqual({ actions: [{ do: 'close' }], node: 'back', value: undefined })
+  })
+
+  it('sliders and toggles change their value with left and right', () => {
+    const ran: Ran[] = []
+    const { view } = draw(uiTemplate('settings'), 'pixel', 960, 540, { 'settings.volume.master': 0.5 }, ran)
+    expect(view.focused).toBe('master')
+    view.adjust(1)
+    expect(ran.at(-1)).toEqual({ actions: [{ do: 'set', path: 'settings.volume.master' }], node: 'master', value: 0.6 })
+    view.move(1)
+    view.move(1)
+    view.move(1)
+    expect(view.focused).toBe('fullscreen')
+    view.activate()
+    expect(ran.at(-1)?.value).toBe(true)
+  })
+})
+
+describe('"make this screen my own" equals the built-in screen', () => {
+  const buttonsOf = (doc: UiDoc, values: Record<string, unknown>) => shownButtons(draw(doc, 'pixel', 960, 540, values).root)
+  const actionOf = (doc: UiDoc, id: string) => actionList(findNode(doc, id)?.action)
+
+  it('the title card: the same title, line, buttons, words and actions', () => {
+    const inputs: OwnInputs = { rules: { title: true, subtitle: 'A cozy night', startText: 'Begin' }, hud: null, style: null, projectName: 'Lantern Hollow' }
+    const doc = ownScreen('title', inputs)
+    const spec = previewScreenSpec('title', { ...inputs, sceneMode: '2d' }, (p) => p)
+    const fresh = buttonsOf(doc, { 'rules.saved': false })
+    expect(fresh.map((b) => b.text)).toEqual(spec.choices)
+    expect(findNode(doc, 'title')?.text).toBe(spec.title)
+    expect(findNode(doc, 'subtitle')?.text).toBe(spec.subtitle)
+    expect(actionOf(doc, 'start')).toEqual([{ do: 'start' }])
+    expect(actionOf(doc, 'settings')).toEqual([{ do: 'open', screen: 'builtin:settings' }])
+    // With saved progress the card offers Continue and New game (GameRules' saved list).
+    expect(buttonsOf(doc, { 'rules.saved': true }).map((b) => b.text)).toEqual(['Continue', 'New game', 'Settings'])
+    expect(actionOf(doc, 'continue')).toEqual([{ do: 'continue' }])
+    expect(actionOf(doc, 'newGame')).toEqual([{ do: 'newGame' }])
+    expect(doc.style?.accentColor).toBe(spec.accent)
+    expect(doc.backdrop).toBe(spec.backdrop)
+  })
+
+  it('the pause menu, the win card and the game-over card', () => {
+    const inputs: OwnInputs = { rules: { title: true, next: 'scenes/level2.scene.json' }, hud: null, style: null, projectName: 'Lantern Hollow' }
+    for (const kind of ['pause', 'win', 'lose'] as const) {
+      const doc = ownScreen(kind, inputs)
+      const spec = previewScreenSpec(kind, { ...inputs, sceneMode: '2d' }, (p) => p)
+      expect(findNode(doc, 'title')?.text, kind).toBe(spec.title)
+      expect(buttonsOf(doc, { 'rules.next': true, 'rules.checkpoint': false }).map((b) => b.text), kind).toEqual(spec.choices)
+    }
+    const pause = ownScreen('pause', inputs)
+    expect(pause.back).toEqual({ do: 'resume' })
+    expect(['resume', 'restart', 'help', 'settings', 'quit'].map((id) => actionOf(pause, id)[0]?.do)).toEqual(['resume', 'restart', 'open', 'open', 'quit'])
+    const lose = ownScreen('lose', inputs)
+    expect(buttonsOf(lose, { 'rules.checkpoint': true }).map((b) => b.text)).toEqual(['Continue', 'Start over'])
+  })
+
+  it('the card keeps its place and size from ScreenStyle', () => {
+    const doc = ownScreen('title', { ...RULES, style: { cardAt: 'left', cardX: 4, cardY: -2, cardSize: 120, cardWidth: 40 } })
+    expect(doc.nodes[0]!.place).toEqual({ at: 'left', x: 4, y: -2, size: 1.2 })
+    expect(doc.nodes[0]!.width).toBe('40%')
+  })
+
+  it('the HUD: hearts and counters in its corner', () => {
+    const doc = ownScreen('hud', { rules: null, hud: { corner: 'top-right', health: 'hearts', perHeart: 2, counters: 'coins, gems' }, style: null, projectName: '' })
+    const hud = doc.nodes[0]!
+    expect(hud.place?.at).toBe('top-right')
+    expect(hud.align).toBe('end')
+    expect(hud.children!.map((n: UiNode) => [n.type, n.perHeart ?? n.counters])).toEqual([
+      ['hearts', 2],
+      ['counters', ['coins', 'gems']],
+    ])
+  })
+})

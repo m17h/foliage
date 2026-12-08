@@ -1,7 +1,8 @@
 /**
  * Whether "Preview screens" is open over the viewport, which screen it
  * shows (title, pause, settings, how to play, win, game over, HUD, dialog)
- * and which part is chosen for editing.
+ * and which part is chosen for editing; or one of the project's UI documents
+ * (`ui/*.ui.json`), drawn by the game's renderer with sample values.
  */
 import { create } from 'zustand'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
@@ -13,6 +14,9 @@ interface ScreensPreviewState {
   screen: PreviewScreen
   /** The part whose place and size are edited (null: the look). */
   part: UiPart | null
+  /** A UI document shown instead of a built-in screen (its path; null: the built-in one). */
+  doc: string | null
+  showDoc(path: string | null): void
   /** Opens on a screen (default: the last one shown) or on the screen that shows a part. */
   openPreview(screen?: PreviewScreen, part?: UiPart | null): void
   close(): void
@@ -24,12 +28,14 @@ export const screensPreviewStore = create<ScreensPreviewState>((set, get) => ({
   open: false,
   screen: 'title',
   part: null,
+  doc: null,
+  showDoc: (path) => set({ doc: path, part: null }),
   openPreview: (screen, part = null) => {
     const shown = screen ?? (part ? screenForPart(part) : get().screen)
     set({ open: true, screen: shown, part: part && PREVIEW_PARTS[shown].includes(part) ? part : null })
   },
   close: () => set({ open: false }),
-  setScreen: (screen) => set((s) => ({ screen, part: s.part && PREVIEW_PARTS[screen].includes(s.part) ? s.part : null })),
+  setScreen: (screen) => set((s) => ({ screen, doc: null, part: s.part && PREVIEW_PARTS[screen].includes(s.part) ? s.part : null })),
   select: (part) => set({ part }),
 }))
 

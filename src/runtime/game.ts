@@ -70,6 +70,8 @@ import { tilePits, tileReachability } from './placement-reach'
 import { OutlineOverlay } from './render/outline-overlay'
 import { colliderLines } from './physics/debug-lines'
 import { startTrace, traceOf } from './trace'
+// UI documents (game.screens).
+import { attachScreens, type ScreensImpl } from './ui-doc/screens'
 
 const STATS_INTERVAL_MS = 500
 /**
@@ -154,6 +156,8 @@ export class GameRuntime implements Game {
   /** The screen fade sequences draw (under the scene-change cover). */
   private sequenceFade: HTMLDivElement | null = null
   readonly ui: HTMLDivElement
+  /** `game.screens`: UI documents (runtime/ui-doc); the frame loop moves them on (frame.ts). */
+  readonly screens: ScreensImpl
   readonly physics: PhysicsWorld
   readonly world: SceneWorld
   /** The project's reusable objects (`.object.json`): copies in scenes and `game.spawn(path)`. */
@@ -399,6 +403,8 @@ export class GameRuntime implements Game {
     attachSaves(this, this.saves, { editor: options.editor === true, mainScene: options.mainScene ?? null })
     // The player's settings (volumes, keys), apart from the save; full screen where an exported game can switch it.
     attachSettings(this, new SettingsStore(options.settings ?? localBackend(settingsKey(options.projectName, options.gameId)), (message) => this.warn(message)), { fullscreen: options.editor ? undefined : browserFullscreen() })
+    // UI documents; Claude's writes (files-changed) and hand edits (set-ui-doc) reach what shows.
+    this.screens = attachScreens(this, { warn: (message) => this.warn(message), listen: (handler) => this.host.listen(handler as (message: HostMessage) => void) })
 
     this.input.warn = (message) => this.warn(message)
     this.disposers.push(bindDomInput(this.input, this.view.canvas, (locked) => this.host.post({ type: 'pointer-lock', locked })))

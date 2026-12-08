@@ -12,7 +12,7 @@ import { createEngineServer } from './engine-tools'
 import { createMappingState, friendlyError, insideProject, mapMessage, object, resultTotals, turnUsage, userPrompt } from './mapping'
 import type { UsageTotals } from './mapping'
 import { ThreadPermissions } from './permissions'
-import { checkWrittenFile } from './file-check-hook'
+import { checkWrittenFile, WriteBefore } from './file-check-hook'
 import { typeReportAfterChange } from '../game/type-report'
 import { SHELL_START_TOOLS, SHELL_TOOLS, ShellFileCheck } from './shell-file-check'
 import { SceneWriteGuard } from './scene-lock-guard'
@@ -216,6 +216,7 @@ export class ClaudeProvider implements AgentProvider {
     // Project file checks after writes and commands; scenes the user locked things in are guarded (scene-lock-guard.ts).
     // Game code it changes is type-checked against the engine's API too (game/type-report.ts).
     const shellCheck = new ShellFileCheck(thread.cwd, undefined, typeReportAfterChange)
+    const writesBefore = new WriteBefore()
     const sceneWrites = new SceneWriteGuard(thread.cwd, (kept) => this.notice(request.threadId, `Claude's version of a scene that touched your locked things was kept in ${kept} (you can open or delete it).`, 'info'))
     let releaseInput!: () => void
     const inputDone = new Promise<void>((r) => { releaseInput = r })
@@ -301,6 +302,8 @@ export class ClaudeProvider implements AgentProvider {
         // A scene whose locks can't be checked is refused too (never let through unchecked).
         { matcher: 'Write|Edit|MultiEdit', hooks: [async (input) => {
           if (input.hook_event_name !== 'PreToolUse') return {}
+          // A UI document's text before the write: what the user set by hand must survive it (file-check.ts).
+          await writesBefore.before(input.tool_use_id, input.tool_name, input.tool_input, thread.cwd).catch(() => undefined)
           let refusal: string | null
           try {
             refusal = await sceneWrites.before(input.tool_use_id, input.tool_name, input.tool_input)
@@ -318,7 +321,7 @@ export class ClaudeProvider implements AgentProvider {
           if (written) replyLedger.noteClaudeWrites(turn.id, [written], input.tool_use_id, input.tool_name)
           // One that got through anyway (its result could not be worked out beforehand): what it did to locked things is put back.
           const refused = await this.lockedAfterWrite(request.threadId, sceneWrites, input.tool_use_id)
-          const problem = refused ?? await checkWrittenFile(input.tool_name, input.tool_input, thread.cwd, typeReportAfterChange).catch(() => null)
+          const problem = refused ?? await checkWrittenFile(input.tool_name, input.tool_input, thread.cwd, typeReportAfterChange, writesBefore.take(input.tool_use_id)).catch(() => null)
           return problem ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: problem } } : {}
         }] },
         // The same check for project files a command changed (a script rewriting a scene, ...).

@@ -28,4 +28,18 @@ describe('checking project files as the editor reads them', () => {
     expect(checkProjectFile('scenes/main.scene.json', JSON.stringify({ ...doc, layers: [{ id: 'bg' }] }))).toBeNull()
     expect(droppedFields({ a: 1, b: { c: 2, d: 3 }, e: [{ f: 1 }] }, { a: 1, b: { c: 2 }, e: [{}] })).toEqual(['b.d', 'e.0.f'])
   })
+
+  it('checks UI documents, and says when a write lost what the user set by hand', () => {
+    expect(projectFileKind('ui/shop.ui.json')).toBe('UI document (screen)')
+    const doc = { format: 'foliage.ui', version: 1, name: 'Shop', nodes: [{ id: 'buy', type: 'button', text: 'Buy', place: { at: 'top', x: 2, y: 0, size: 1 } }], hand: { buy: ['text', 'place'] } }
+    const bad = checkProjectFile('ui/shop.ui.json', JSON.stringify({ ...doc, nodes: [{ id: 'buy', type: 'button', text: '{fetch(1)}' }] }))
+    expect(bad).toContain('ui/shop.ui.json is not a valid UI document (screen)')
+    expect(bad).toContain('engine_reference("ui")')
+    expect(checkProjectFile('ui/shop.ui.json', JSON.stringify({ ...doc, nodes: [{ ...doc.nodes[0], wobble: 3 }] }))).toContain('ignored: nodes.0.wobble')
+    const before = JSON.stringify(doc)
+    const lost = checkProjectFile('ui/shop.ui.json', JSON.stringify({ ...doc, nodes: [{ ...doc.nodes[0], text: 'Purchase' }], hand: undefined }), before)
+    expect(lost).toContain('set these by hand')
+    expect(lost).toContain('buy.text')
+    expect(checkProjectFile('ui/shop.ui.json', before, before)).toBeNull()
+  })
 })

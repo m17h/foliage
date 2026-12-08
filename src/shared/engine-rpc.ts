@@ -23,6 +23,7 @@ import type { WorldRpcMethods } from './objects/rpc'
 import type { SurfaceRpcMethods } from './surface/rpc'
 import type { EditorRpcMethods } from './editor-rpc'
 import type { ExportRpcMethods } from './export'
+import type { UiRpcMethods } from './ui-doc/rpc'
 import type { BuildMessage, ErrorOrigin, GameSnapshot, GameStats, LogLevel, PlayStatus } from './play'
 import type { EntityPatch, EntityPreset } from './scene-ops'
 import type { Entity, Environment, Transform } from './scene'
@@ -121,7 +122,7 @@ export interface EngineCapture {
 }
 
 /** Board methods are declared in `board-rpc.ts`. */
-export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, PixelCraftRpcMethods, RigRpcMethods, BlenderRpcMethods, ModelRpcMethods, BakeRpcMethods, CharacterRpcMethods, TerrainRpcMethods, TilemapRpcMethods, SlidersRpcMethods, EffectRpcMethods, SoundRpcMethods, WorldRpcMethods, SurfaceRpcMethods, EditorRpcMethods, ExportRpcMethods {
+export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, PixelCraftRpcMethods, RigRpcMethods, BlenderRpcMethods, ModelRpcMethods, BakeRpcMethods, CharacterRpcMethods, TerrainRpcMethods, TilemapRpcMethods, SlidersRpcMethods, EffectRpcMethods, SoundRpcMethods, WorldRpcMethods, SurfaceRpcMethods, EditorRpcMethods, ExportRpcMethods, UiRpcMethods {
   /** Overview of the open scene. */
   'scene.describe': {
     /** find: only entities whose name, id, tag or behavior contains these words. */

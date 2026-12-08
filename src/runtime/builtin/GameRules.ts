@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, captureProgress, checkpointOf, continueGame, continuesByItself, controlsHint, fillHint, findPlayer, fire, gameplayUI, gameReadsPause, goToLevel, healthOf, holdPlayer, iconFor, inEditor, inventoryOf, levelThreat, loopRules, menuPressed, newGame, onFocusLost, playerAbilities, playerCanDefeat, playerCanFall, quitToTitle, restartLevel, saveProgress, savesOf, setLoopRules, setSaving, setSceneFade, SettingsMenu, stillInScene, takeCarriedLives, takeContinued, takeRestarted, titleShown, type Entity, type HelpSpec, type HudLook, type LoopRules, type PlayerAbilities } from 'engine'
+import { defineBehavior, openRulesScreen, setScreenRules, captureProgress, checkpointOf, continueGame, continuesByItself, controlsHint, fillHint, findPlayer, fire, gameplayUI, gameReadsPause, goToLevel, healthOf, holdPlayer, iconFor, inEditor, inventoryOf, levelThreat, loopRules, menuPressed, newGame, onFocusLost, playerAbilities, playerCanDefeat, playerCanFall, quitToTitle, restartLevel, saveProgress, savesOf, setLoopRules, setSaving, setSceneFade, SettingsMenu, stillInScene, takeCarriedLives, takeContinued, takeRestarted, titleShown, type Entity, type HelpSpec, type HudLook, type LoopRules, type PlayerAbilities } from 'engine'
 
 /**
  * The game's loop, as settings instead of code: what wins (reach the exit,
@@ -30,13 +30,19 @@ import { defineBehavior, captureProgress, checkpointOf, continueGame, continuesB
  * keys) are on the title card too, and are kept apart from saved progress.
  * Scene changes fade out and in.
  *
+ * The title, pause, win and game-over cards can be UI documents of the
+ * project's (`titleScreen`, `pauseScreen`, `winScreen`, `loseScreen`:
+ * "Make this screen my own" writes one equal to the built-in card): this
+ * still decides when they show, and their buttons' actions (start, continue,
+ * resume, restart...) do what the card's buttons do.
+ *
  * This file comes with the engine. To change how it works, copy it into the
  * project's behaviors/ folder (the copy replaces the engine's everywhere).
  */
 
 type Goal = 'exit' | 'collect' | 'survive' | 'defeat' | 'none'
-/** A card's button: its words, what it does, and the setting its words come from (edited by hand in the paused game). */
-type Choice = { label: string; run: () => void; param?: string }
+/** A card's button: its words, what it does (`id`: the action, for a card drawn from a UI document), and the setting its words come from (edited by hand in the paused game). */
+type Choice = { id: string; label: string; run: () => void; param?: string }
 /** The settings a card's title, line and subtitle come from. */
 type CardTexts = { title?: string; text?: string; subtitle?: string }
 type CardKind = 'title' | 'win' | 'lose' | 'pause' | 'help' | 'confirm' | 'settings'
@@ -127,6 +133,10 @@ export default defineBehavior({
     loseColor: { type: 'color', default: '#ff6b6b', label: 'Game-over color', group: 'Screens' },
     titleColor: { type: 'color', default: '#8fd0ff', label: 'Title color', description: 'The title card’s and the pause menu’s color.', group: 'Screens' },
     backdrop: { type: 'color', default: '#0b0814', label: 'Dims to', description: 'The color the game dims to behind a screen and when a life is lost.', group: 'Screens' },
+    titleScreen: { type: 'string', default: '', label: 'Title screen file', description: 'A UI document drawn instead of the built-in title card ("ui/title.ui.json"); empty: the built-in one. "Make this screen my own" writes one.', group: 'More: Screen files' },
+    pauseScreen: { type: 'string', default: '', label: 'Pause screen file', description: 'A UI document drawn instead of the built-in pause menu; empty: the built-in one.', group: 'More: Screen files' },
+    winScreen: { type: 'string', default: '', label: 'Win screen file', description: 'A UI document drawn instead of the built-in "Level complete!" card; empty: the built-in one.', group: 'More: Screen files' },
+    loseScreen: { type: 'string', default: '', label: 'Game-over screen file', description: 'A UI document drawn instead of the built-in "Game over" card; empty: the built-in one.', group: 'More: Screen files' },
     pauseMenu: {
       type: 'select',
       default: 'auto',
@@ -223,6 +233,8 @@ export default defineBehavior({
     let wasLocked = false
     // The left stick's last way on a card (menus move once per push).
     let stickWay = 0
+    // The card shown is a UI document (its file), not the built-in card: game.screens draws it and reads its keys.
+    let docCard: string | null = null
 
     const ui = () => gameplayUI(game)
     const counted = () => params.lives > 0 && counting
@@ -315,6 +327,13 @@ export default defineBehavior({
     }
 
     /** Shows a card. Title, win and game over stop the world (it stays drawn); the pause menu's pages show while the game is paused. */
+    /** The card's UI document, when the project has one for it (empty: the built-in card). */
+    const docFor = (kind: CardKind): string => (kind === 'title' ? params.titleScreen : kind === 'pause' ? params.pauseScreen : kind === 'win' ? params.winScreen : kind === 'lose' ? params.loseScreen : '').trim()
+    const closeDocCard = () => {
+      if (!docCard) return
+      game.screens.close(docCard)
+      docCard = null
+    }
     const showCard = (kind: CardKind, title: string, text: string, accent: string, list: Choice[], pick = 0, texts?: CardTexts) => {
       screen = { kind, title, text, accent, texts }
       choices = list
@@ -323,6 +342,27 @@ export default defineBehavior({
       leaving = false
       if (kind === 'title' || kind === 'win' || kind === 'lose') game.time.scale = 0
       ui().setLook(look())
+      const file = docFor(kind)
+      if (docCard && docCard !== file) closeDocCard()
+      if (file) {
+        // The project's own screen: game.screens draws it; its buttons come back here (rules.run).
+        ui().onScreenChoice(null)
+        ui().hideScreen()
+        docCard = file
+        const shown = screen
+        openRulesScreen(game, file, guard(kind), list[selected]?.id).catch((error: unknown) => {
+          console.warn(`GameRules: ${error instanceof Error ? error.message : String(error)} The built-in card shows instead.`)
+          if (docCard !== file || screen !== shown) return
+          docCard = null
+          drawCard()
+          ui().onScreenChoice((i) => pick_(i), (i) => {
+            if (i === selected || !choices[i]) return
+            selected = i
+            drawCard()
+          })
+        })
+        return
+      }
       drawCard()
       ui().onScreenChoice(
         (i) => pick_(i),
@@ -347,6 +387,7 @@ export default defineBehavior({
     const drawCard = () => {
       if (!screen) return
       if (settingsMenu) return settingsMenu.draw()
+      if (docCard) return
       // The title card and the pause menu's "How to play" say how to play under the goal.
       const how = (screen.kind === 'title' && params.help) || screen.kind === 'help' ? howToPlay() : null
       ui().showScreen({ kind: screen.kind, title: screen.title, text: screen.text, choices: choices.map((c) => c.label), selected, accent: screen.accent, backdrop: params.backdrop, keys: keys(), back: backHint(), controls: how?.controls, controlsText: how?.text, ...titleExtras(screen.kind), choiceParams: choices.map((c) => c.param ?? ''), ...(screen.texts ? { textParams: screen.texts } : {}) })
@@ -378,6 +419,7 @@ export default defineBehavior({
     }
     const closeCard = () => {
       settingsMenu = null
+      closeDocCard()
       screen = null
       choices = []
       ui().onScreenChoice(null)
@@ -442,11 +484,11 @@ export default defineBehavior({
       const saved = saving() && !!store.progress
       const list: Choice[] = saved
         ? [
-            { label: params.continueText || 'Continue', run: () => continueSaved(), param: 'continueText' },
-            { label: params.newGameText || 'New game', run: askNewGame, param: 'newGameText' },
+            { id: 'continue', label: params.continueText || 'Continue', run: () => continueSaved(), param: 'continueText' },
+            { id: 'newGame', label: params.newGameText || 'New game', run: askNewGame, param: 'newGameText' },
           ]
-        : [{ label: params.startText || 'Start', run: begin, param: 'startText' }]
-      if (params.settings) list.push({ label: params.settingsText || 'Settings', run: () => openSettings('title', list.length - 1), param: 'settingsText' })
+        : [{ id: 'start', label: params.startText || 'Start', run: begin, param: 'startText' }]
+      if (params.settings) list.push({ id: 'settings', label: params.settingsText || 'Settings', run: () => openSettings('title', list.length - 1), param: 'settingsText' })
       showCard('title', name, goalLine(), params.titleColor, list, pickAt, { title: 'titleText', subtitle: 'subtitle' })
     }
 
@@ -475,6 +517,7 @@ export default defineBehavior({
       const [question, more] = splitAsk(params.newGameAsk || 'Start a new game?')
       showCard('confirm', question, more, params.titleColor, [
         {
+          id: 'newGame',
           label: params.newGameText || 'New game',
           run: () => {
             newGame(game)
@@ -482,7 +525,7 @@ export default defineBehavior({
           },
           param: 'newGameText',
         },
-        { label: params.backText || 'Back', run: showTitle, param: 'backText' },
+        { id: 'back', label: params.backText || 'Back', run: showTitle, param: 'backText' },
       ], 1, { title: 'newGameAsk', text: 'newGameAsk' })
     }
 
@@ -511,8 +554,8 @@ export default defineBehavior({
       if (params.winSound) game.sound.play(params.winSound)
       fire(game, entity, 'won', { goal, time: played })
       const list: Choice[] = []
-      if (params.next) list.push({ label: params.nextText || 'Next level', run: () => leave(() => goToLevel(game, params.next)), param: 'nextText' })
-      list.push({ label: params.againText || 'Play again', run: () => leave(() => restartLevel(game, { fresh: true })), param: 'againText' })
+      if (params.next) list.push({ id: 'next', label: params.nextText || 'Next level', run: () => leave(() => goToLevel(game, params.next)), param: 'nextText' })
+      list.push({ id: 'again', label: params.againText || 'Play again', run: () => leave(() => restartLevel(game, { fresh: true })), param: 'againText' })
       // A moment to see it (the exit's sparkle, the last coin) before the world stops.
       game.after(0.6, () => showCard('win', params.winText || 'Level complete!', summary(), params.winColor, list, 0, { title: 'winText' }))
     }
@@ -529,8 +572,8 @@ export default defineBehavior({
       const text = why === 'time' ? 'Time’s up' : why === 'fell' && !counted() ? 'You fell' : counted() ? 'Out of lives' : ''
       const list: Choice[] = []
       const back = checkpointOf(game)
-      if (back) list.push({ label: params.continueText || 'Continue', run: () => carryOn(back), param: 'continueText' })
-      list.push({ label: back ? params.startOverText || 'Start over' : params.tryAgainText || 'Try again', run: () => leave(() => restartLevel(game, { fresh: true })), param: back ? 'startOverText' : 'tryAgainText' })
+      if (back) list.push({ id: 'continue', label: params.continueText || 'Continue', run: () => carryOn(back), param: 'continueText' })
+      list.push({ id: back ? 'startOver' : 'tryAgain', label: back ? params.startOverText || 'Start over' : params.tryAgainText || 'Try again', run: () => leave(() => restartLevel(game, { fresh: true })), param: back ? 'startOverText' : 'tryAgainText' })
       if (params.fade) ui().fade(0.35, 0.8, params.backdrop)
       // The defeat plays out (the hero falls) before the card.
       game.after(why === 'defeated' ? 1.1 : 0.5, () => showCard('lose', params.loseText || 'Game over', text, params.loseColor, list, 0, { title: 'loseText' }))
@@ -563,17 +606,17 @@ export default defineBehavior({
     }
     const showPauseMenu = (pickAt = 0) => {
       menu = 'pause'
-      const list: Choice[] = [{ label: params.resumeText || 'Resume', run: () => resumeGame(), param: 'resumeText' }]
-      if (params.restartText) list.push({ label: params.restartText, run: () => {
+      const list: Choice[] = [{ id: 'resume', label: params.resumeText || 'Resume', run: () => resumeGame(), param: 'resumeText' }]
+      if (params.restartText) list.push({ id: 'restart', label: params.restartText, run: () => {
         closePause()
         leave(() => restartLevel(game))
       }, param: 'restartText' })
-      if (params.help && params.helpLabel) list.push({ label: params.helpLabel, run: () => showHowToPlay(), param: 'helpLabel' })
+      if (params.help && params.helpLabel) list.push({ id: 'help', label: params.helpLabel, run: () => showHowToPlay(), param: 'helpLabel' })
       if (params.settings) {
         const at = list.length
-        list.push({ label: params.settingsText || 'Settings', run: () => openSettings('pause', at), param: 'settingsText' })
+        list.push({ id: 'settings', label: params.settingsText || 'Settings', run: () => openSettings('pause', at), param: 'settingsText' })
       }
-      if (params.title && params.quitText) list.push({ label: params.quitText, run: () => {
+      if (params.title && params.quitText) list.push({ id: 'quit', label: params.quitText, run: () => {
         closePause()
         leave(() => quitToTitle(game))
       }, param: 'quitText' })
@@ -581,7 +624,7 @@ export default defineBehavior({
     }
     const showHowToPlay = () => {
       menu = 'help'
-      showCard('help', params.helpLabel || 'How to play', goalLine(), params.titleColor, [{ label: params.backText || 'Back', run: () => showPauseMenu(choicesIndexOfHelp()), param: 'backText' }], 0, { title: 'helpLabel' })
+      showCard('help', params.helpLabel || 'How to play', goalLine(), params.titleColor, [{ id: 'back', label: params.backText || 'Back', run: () => showPauseMenu(choicesIndexOfHelp()), param: 'backText' }], 0, { title: 'helpLabel' })
     }
     /** Where "How to play" sits in the menu (Back lands on it). */
     const choicesIndexOfHelp = () => 1 + (params.restartText ? 1 : 0)
@@ -623,6 +666,8 @@ export default defineBehavior({
       // The Settings screen reads its own keys, with its own moment before they count (left and right
       // change values; it waits for a key to rebind).
       if (settingsMenu) return settingsMenu.frame(dt)
+      // A card drawn from a UI document: game.screens reads its keys (its buttons come back through rules.run).
+      if (docCard) return
       if (screenFor < guard(screen.kind) || leaving) return
       const kind = screen.kind
       // The pause action (Esc, Start) closes the pause menu; on its pages, and on "New game?", it goes back.
@@ -683,6 +728,70 @@ export default defineBehavior({
       },
     }
     setLoopRules(game, rules)
+
+    /** What the buttons' actions of a card drawn from a UI document do (their choice on the card), and what rules.* reads. */
+    const CHOICE_IDS: Record<string, readonly string[]> = { start: ['start'], continue: ['continue'], newGame: ['newGame'], resume: ['resume'], restart: ['restart', 'again', 'tryAgain', 'startOver'], next: ['next'], quit: ['quit'], help: ['help'], settings: ['settings'] }
+    const screenRules = {
+      run(action: string): boolean {
+        const ids = CHOICE_IDS[action]
+        const i = screen && ids ? choices.findIndex((c) => ids.includes(c.id)) : -1
+        if (i >= 0) {
+          pick_(i)
+          return true
+        }
+        // Esc on the card, or a "Close" button: what the card's back does.
+        if (action === 'close' || action === 'resume') {
+          if (menu) {
+            resumeGame()
+            return true
+          }
+          return action === 'close'
+        }
+        if (action === 'restart' && state === 'playing') {
+          if (menu) closePause()
+          leave(() => restartLevel(game, { fresh: true }))
+          return true
+        }
+        if (action === 'next' && params.next && state !== 'title') {
+          leave(() => goToLevel(game, params.next))
+          return true
+        }
+        return false
+      },
+      read(key: string): unknown {
+        const limit = goal === 'survive' ? params.surviveFor : params.timeLimit
+        switch (key) {
+          case 'lives':
+            return counted() ? lives : null
+          case 'time':
+            return played
+          case 'timeLeft':
+            return limit > 0 ? Math.max(0, limit - played) : null
+          case 'goal':
+            return goalLine()
+          case 'text':
+            return screen?.text ?? ''
+          case 'state':
+            return state
+          case 'saved':
+            return saving() && !!store.progress
+          case 'checkpoint':
+            return !!checkpointOf(game)
+          case 'next':
+            return !!params.next
+          case 'title':
+            return params.titleText || (game as { projectName?: string }).projectName || ''
+          case 'howToPlay':
+            return howToPlay()
+          default:
+            return undefined
+        }
+      },
+      get menuSound() {
+        return params.menuSound
+      },
+    }
+    setScreenRules(game, screenRules)
     // An exported game's window lost focus: the pause menu, when it's on.
     onFocusLost(game, () => {
       if (params.pauseOnBlur) openPause()
@@ -837,6 +946,8 @@ export default defineBehavior({
 
       destroy() {
         if (loopRules(game) === rules) setLoopRules(game, null)
+        setScreenRules(game, null)
+        closeDocCard()
         // Saving is the game's choice: it stays as these rules said for scenes without rules of their own.
         setSaving(game, saving())
         onFocusLost(game, null)

@@ -119,6 +119,10 @@ export default defineBehavior({
     }
 
     return {
+      /** Moved by hand (the editor's paused game): where it was put is its home. */
+      edited(change) {
+        if (change.transform) entity.getWorldPosition(home)
+      },
       /** True while it chases its target. */
       get chasing() {
         return chasing

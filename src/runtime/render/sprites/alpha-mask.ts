@@ -46,6 +46,14 @@ function readMask(texture: Texture): Mask | null {
 }
 
 /**
+ * Gives a texture its alpha mask without reading it back (pixels a caller already has; tests in Node,
+ * which has no canvas). `alpha`: one byte per texel, top row first.
+ */
+export function rememberAlphaMask(texture: Texture, mask: { width: number; height: number; alpha: Uint8Array; flipY?: boolean }): void {
+  masks.set(texture, { width: mask.width, height: mask.height, alpha: mask.alpha, flipY: mask.flipY ?? texture.flipY })
+}
+
+/**
  * Alpha (0..1) of `texture` at texture coordinates (u, v), nearest texel.
  * Returns 1 when the texture cannot be read (placeholders, huge images).
  */

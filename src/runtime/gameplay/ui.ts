@@ -12,6 +12,11 @@
  * whether or not a HUD is shown. Game code can still draw its own with
  * `game.addUI`. The parts are plain elements under one root
  * (`[data-gameplay-ui]`) so a menu builder can grow from them.
+ *
+ * Parts are tagged so they can be clicked in the paused game (runtime/edit/ui-pick.ts):
+ * `data-ui-part` ("hud", "card"...), the card's `data-ui-screen`, `data-ui-param` on words
+ * that come from a setting (GameRules' "startText"...) and the dialog box's `data-ui-source`
+ * (the object that speaks).
  */
 import { Box3, Vector3 } from 'three'
 import type { Entity, Game } from '../api'
@@ -92,6 +97,10 @@ export interface ScreenSpec {
   /** A picture over the title (a logo): its URL, and its height in % of the view (default 28). */
   image?: string
   imageHeight?: number
+  /** The setting whose value is each choice's words (GameRules "startText"; "" for none), for editing them in the paused game. */
+  choiceParams?: string[]
+  /** The settings whose values are the title, the line under it and the subtitle. */
+  textParams?: { title?: string; text?: string; subtitle?: string }
 }
 
 /** Made-up values the editor's preview shows in the HUD (no game is running). */
@@ -160,6 +169,7 @@ function headless(): Partial<GameplayUI> {
   let d: { pages: DialogPage[]; page: number; choice: number; resolve: (choice: number) => void } | null = null
   let status: LoopStatus | null = null
   let help: HelpSpec | null = null
+  let lastScreen: ScreenSpec | null = null
   let shownStyle: UiStyle = DEFAULT_UI_STYLE as UiStyle
   const end = (choice: number) => {
     const open = d
@@ -187,8 +197,6 @@ function headless(): Partial<GameplayUI> {
     prompt: none,
     message: none,
     bossBar: none,
-    showScreen: none,
-    hideScreen: none,
     onScreenChoice: none,
     fade: none,
     banner: none,
@@ -209,6 +217,16 @@ function headless(): Partial<GameplayUI> {
     hudShows: () => false,
     get screenShown() {
       return false
+    },
+    // The card is kept (not drawn), so headless games and tests can read what would show.
+    showScreen: (spec: ScreenSpec) => {
+      lastScreen = spec
+    },
+    hideScreen: () => {
+      lastScreen = null
+    },
+    get screenSpec() {
+      return lastScreen
     },
     openDialog: (pages: DialogPage[]) => {
       end(-1)
@@ -317,6 +335,8 @@ export class GameplayUI {
     // The dim over everything when a life is lost; the banner (lives left) and the screens show above it.
     this.fadeBox = el('div', { position: 'absolute', inset: '0', background: '#0b0814', opacity: '0', pointerEvents: 'none', zIndex: '1' }, this.root)
     this.screenBox = el('div', { position: 'absolute', inset: '0', display: 'none', alignItems: 'center', justifyContent: 'center', pointerEvents: 'auto', opacity: '0', transition: 'opacity 0.35s ease-out', zIndex: '3' }, this.root)
+    // What each part is, for clicking it in the paused game (the card is tagged as it is drawn).
+    for (const [part, box] of [['hud', this.hudBox], ['status', this.statusBox], ['prompt', this.promptBox], ['message', this.messageBox], ['dialog', this.dialogBox], ['boss', this.bossBox], ['help', this.helpBox]] as const) box.dataset.uiPart = part
     const resize = () => this.measure()
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(ui)
     resize()
@@ -561,8 +581,11 @@ export class GameplayUI {
    * picked on the last page that has choices (-1 without). Drive it with
    * `dialogInput` from a behavior's update.
    */
-  openDialog(pages: DialogPage[]): Promise<number> {
+  openDialog(pages: DialogPage[], source?: string): Promise<number> {
     this.dialog?.resolve(-1)
+    // Who speaks (Talk, Sign): the paused game's editor offers that object's card.
+    if (source) this.dialogBox.dataset.uiSource = source
+    else delete this.dialogBox.dataset.uiSource
     return new Promise((resolve) => {
       this.dialog = { pages: pages.length ? pages : [{ text: '' }], page: 0, shown: 0, choice: 0, resolve, done: false }
       this.dialogBox.style.display = 'block'
@@ -670,6 +693,11 @@ export class GameplayUI {
 
   get screenShown(): boolean {
     return !!this.screen
+  }
+
+  /** The card shown now, as it was asked for (null: none). */
+  get screenSpec(): ScreenSpec | null {
+    return this.screen
   }
 
   /** Called with the index of a choice the player clicks (and, with `hover`, one the mouse moves onto). */
@@ -875,20 +903,22 @@ export class GameplayUI {
               : `color:${t.text};border-radius:${t.radius};box-shadow:inset 0 0 0 0.08em ${t.border}`
         const pad = pixel ? `${u * 1.5}px ${u * 6}px` : '0.45em 1.6em'
         const row = sc.rows?.[i]
-        if (row) return `<div data-screen-choice="${i}" style="cursor:pointer;padding:${pixel ? `${u * 1.5}px ${u * 4}px` : '0.4em 1.1em'};width:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:1.2em;text-align:left;${style}"><span style="white-space:nowrap">${escapeHtml(c)}</span>${this.rowSide(row, i)}</div>`
-        return `<div data-screen-choice="${i}" style="cursor:pointer;padding:${pad};min-width:9em;text-align:center;${style}">${escapeHtml(c)}</div>`
+        const param = sc.choiceParams?.[i] ? ` data-ui-param="${escapeHtml(sc.choiceParams[i]!)}"` : ''
+        if (row) return `<div data-screen-choice="${i}"${param} style="cursor:pointer;padding:${pixel ? `${u * 1.5}px ${u * 4}px` : '0.4em 1.1em'};width:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:1.2em;text-align:left;${style}"><span style="white-space:nowrap">${escapeHtml(c)}</span>${this.rowSide(row, i)}</div>`
+        return `<div data-screen-choice="${i}"${param} style="cursor:pointer;padding:${pad};min-width:9em;text-align:center;${style}">${escapeHtml(c)}</div>`
       })
       .join('')
     const keys = (sc.keys ?? []).map((k) => this.keyCap(k, u)).join('<span style="opacity:0.7">or</span>')
     const back = sc.back ? `<span style="margin-left:0.6em">${this.keyCap(sc.back.key, u)}</span><span>${escapeHtml(sc.back.label)}</span>` : ''
     const hint = keys ? `<div style="margin-top:1.1em;font-size:0.75em;color:${t.sub};display:flex;align-items:center;justify-content:center;gap:0.45em;flex-wrap:wrap">${keys}${sc.choices.length > 1 ? '<span>· arrows choose</span>' : ''}${back}</div>` : ''
-    const sub = sc.text ? `<div style="margin-top:0.6em;color:${t.sub}">${escapeHtml(sc.text)}</div>` : ''
+    const tag = (param: string | undefined) => (param ? ` data-ui-param="${escapeHtml(param)}"` : '')
+    const sub = sc.text ? `<div${tag(sc.textParams?.text)} style="margin-top:0.6em;color:${t.sub}">${escapeHtml(sc.text)}</div>` : ''
     // The title card's own parts: a picture (a logo) over the title and a subtitle under it.
     const image = sc.image
       ? `<img src="${escapeHtml(sc.image)}" alt="" draggable="false" style="display:block;margin:0 auto${sc.title ? ' 0.5em' : ''};max-width:100%;max-height:${Math.round((this.view.height * Math.max(5, Math.min(80, sc.imageHeight ?? 28))) / 100)}px;object-fit:contain;image-rendering:${pixel ? 'pixelated' : 'auto'}">`
       : ''
-    const subtitle = sc.subtitle ? `<div style="margin-top:0.35em;font-size:1.15em;color:${t.sub}">${escapeHtml(sc.subtitle)}</div>` : ''
-    const title = sc.title ? `<div style="${width ? titleStyle.replace('white-space:nowrap', 'white-space:normal') : titleStyle}">${escapeHtml(sc.title)}</div>` : ''
+    const subtitle = sc.subtitle ? `<div${tag(sc.textParams?.subtitle)} style="margin-top:0.35em;font-size:1.15em;color:${t.sub}">${escapeHtml(sc.subtitle)}</div>` : ''
+    const title = sc.title ? `<div${tag(sc.textParams?.title)} style="${width ? titleStyle.replace('white-space:nowrap', 'white-space:normal') : titleStyle}">${escapeHtml(sc.title)}</div>` : ''
     // How to play, on the title card: the controls under the goal.
     const how = sc.controlsText || sc.controls?.length ? `<div style="margin-top:0.9em;font-size:0.78em;color:${t.text}">${this.controlsRow(sc.controls ?? [], sc.controlsText, u)}</div>` : ''
     // Settings rows: a list that scrolls when long, key columns' headings over it, and a note under it.
@@ -897,7 +927,7 @@ export class GameplayUI {
     const listStyle = rows ? `min-width:min(24em, ${this.viewLength(80, 'w')});max-height:${this.viewLength(56, 'h')};overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:${t.sub} transparent;padding:${pixel ? `${u * 2}px` : '0.2em'};align-items:stretch` : 'align-items:center'
     const note = sc.note ? `<div data-screen-note style="margin-top:0.9em;font-size:0.8em;color:${t.text};max-width:30em;margin-left:auto;margin-right:auto">${escapeHtml(sc.note)}</div>` : ''
     // The look's font names are quoted: single quotes inside the style attribute.
-    this.screenBox.innerHTML = `<div style="${cardStyle};font:${t.font.replace(/"/g, "'")}${extra};text-align:center;max-width:94%;max-height:96%;box-sizing:border-box;transform:${first ? 'translateY(0.8em) scale(0.96)' : 'translateY(0) scale(1)'};transition:transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2)">${image}${title}${subtitle}${sub}${how}<div style="margin-top:1.2em">${heads}<div data-screen-list style="display:flex;flex-direction:column;${listStyle};gap:${pixel ? `${u * 2.5}px` : '0.55em'}">${choices}</div></div>${note}${hint}</div>`
+    this.screenBox.innerHTML = `<div data-ui-part="card" data-ui-screen="${escapeHtml(sc.kind)}" style="${cardStyle};font:${t.font.replace(/"/g, "'")}${extra};text-align:center;max-width:94%;max-height:96%;box-sizing:border-box;transform:${first ? 'translateY(0.8em) scale(0.96)' : 'translateY(0) scale(1)'};transition:transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2)">${image}${title}${subtitle}${sub}${how}<div style="margin-top:1.2em">${heads}<div data-screen-list style="display:flex;flex-direction:column;${listStyle};gap:${pixel ? `${u * 2.5}px` : '0.55em'}">${choices}</div></div>${note}${hint}</div>`
     for (const node of this.screenBox.querySelectorAll<HTMLElement>('[data-screen-choice]')) {
       node.onclick = () => this.screenPick?.(Number(node.dataset.screenChoice))
       node.onmouseenter = () => this.screenHover?.(Number(node.dataset.screenChoice))

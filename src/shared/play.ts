@@ -13,7 +13,7 @@
 import type { BehaviorInfo } from './behavior'
 import type { ControlsDoc } from './controls'
 import type { TraceEntry } from './event-trace'
-import type { Vec3 } from './scene'
+import type { Entity as SceneEntity, Vec3 } from './scene'
 
 export const GAME_SCHEME = 'age-game'
 export const GAME_ORIGIN = `${GAME_SCHEME}://game`
@@ -72,6 +72,8 @@ export interface GameBootOptions {
   objectFiles?: string[]
   /** Exported games: the game's own id; its saved progress is kept under it (runtime/save.ts `saveKey`). */
   gameId?: string
+  /** Play builds only: loads the code that edits the paused game (runtime/edit/host.ts) on first use; exported games never carry it. */
+  loadEditHost?: () => Promise<Record<string, unknown>>
 }
 
 // --- game -> editor ---------------------------------------------------------
@@ -153,6 +155,146 @@ export interface SnapshotEntity {
   animator?: { state: string; action: string; clips: string[] }
   /** Sprites that animate, face a direction or are flipped: what shows now (2D characters). */
   sprite?: { animation: string; direction?: string; flipX?: boolean }
+  /** Objects the game made while running: what made them (absent for objects of the scene file). */
+  madeBy?: SpawnOrigin
+}
+
+// --- pause and change: editing the paused game (BUILD-PLAN 4g) ----------------------------------
+//
+// The editor pauses the game and sends `edit {on: true}`; the game page then answers picks, outlines
+// what is hovered and selected, draws from the editor's camera when asked and applies edits live.
+// The game side lives in src/runtime/edit (loaded only in Play in the editor); docs/design/2026-12-08-pause-edit.md.
+
+/** A 4×4 matrix as 16 numbers, column by column (three.js `Matrix4.elements`). */
+export type Mat4 = number[]
+/** A rotation as a quaternion `[x, y, z, w]`. */
+export type Quat = [number, number, number, number]
+
+/** Most objects a `pick` answers with (front to back). */
+export const PICK_MAX = 8
+/** Most ids an `edit-poses` asks about. */
+export const EDIT_POSES_MAX = 500
+
+/** Where an object is in the running game, for the editor's handles and "Start here". */
+export interface EntityPose {
+  /** Its position, rotation (degrees, XYZ order) and scale relative to what it hangs from in the game. */
+  local: { position: Vec3; rotation: Vec3; scale: Vec3 }
+  /** Where it is in the world. */
+  world: { position: Vec3; quaternion: Quat; scale: Vec3 }
+  /** The object it hangs from in the game (null: nothing, the top level). */
+  parent: string | null
+  /** That object's world matrix (the identity at the top level). */
+  parentWorld: Mat4
+  /** Only when the game hung it from something else than the scene file does: the scene file's parent (null: the top level). */
+  sceneParent?: string | null
+  /** With `sceneParent`: that parent's world matrix in the game now (absent when it is not in the game; then use the scene file's). */
+  sceneParentWorld?: Mat4
+  /** World bounds of what it shows (null: nothing to see, such as an empty or a light). */
+  bounds: { min: Vec3; max: Vec3 } | null
+}
+
+/** What made an object that appeared while the game ran. */
+export interface SpawnOrigin {
+  /** The behavior whose code made it and the object that behavior is on; null: the game's own code (game.ts) or the engine. */
+  by: { entityId: string; entityName: string; behavior: string; source?: string } | null
+  /** The reusable object (`.object.json` path) it is a copy of. */
+  template?: string
+  /** The maker's parameter whose value is that reusable object ("arrow"). */
+  param?: string
+  /** The object it is a clone of (`entity.clone()`, `game.spawn(entity)`). */
+  clonedFrom?: string
+  /** The tile map that placed it (an object painted as a tile). */
+  tilemap?: string
+  /** The call stack where it was made (Play in the editor only; the editor maps it to file and line). */
+  stack?: string
+}
+
+/** One object under the pointer in the paused game. */
+export interface PickHit {
+  id: string
+  name: string
+  /** Its id, then the ids of what it hangs from up to the top level. */
+  chain: string[]
+  behaviors: string[]
+  /** What it is in plain words: "Shape", "Sprite", "Model", "Light", "Camera", "Terrain", "Tile map", "Effect", "Sound" or "Object". */
+  kind: string
+  /** An object of the scene (false: the game made it while running; see `madeBy`). */
+  inScene: boolean
+  /** Where the pointer's ray met it (world). */
+  point: Vec3
+  /** The surface's direction there (world), or null when unknown. */
+  normal: Vec3 | null
+  pose: EntityPose
+  madeBy?: SpawnOrigin
+}
+
+/** What the pointer is over in the paused game (the hover pill: "Crate · Shape"). */
+export interface EditHover {
+  id: string
+  name: string
+  kind: string
+  inScene: boolean
+}
+
+/** A box on the game view in CSS pixels, from its top-left corner. */
+export interface UiRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/**
+ * A piece of the game's own UI, as the game tags its elements (`data-ui-*`): a built-in part
+ * (HUD, cards and their buttons), a node of a UI document, or an element game code added.
+ */
+export interface UiRef {
+  /** A built-in part: "hud", "status", "prompt", "message", "dialog", "boss", "help" or "card" (runtime/gameplay/ui-style.ts). */
+  part?: string
+  /** The card's screen: "title", "pause", "win", "lose", "help", "confirm", "settings" or "controls". */
+  screen?: string
+  /** A button's place on its card (0 first). */
+  choice?: number
+  /** The setting whose value is its words (GameRules "startText", "titleText"...). */
+  param?: string
+  /** The object a dialog box speaks for (Talk, Sign). */
+  source?: string
+  /** A UI document (`ui/<name>.ui.json`). */
+  doc?: string
+  /** A node of that document. */
+  node?: string
+  /** Code-made UI (`game.addUI`): the object whose behavior made it ("": the game's own code). */
+  owner?: string
+  /** The behavior that made it. */
+  behavior?: string
+  /** Which of that behavior's `game.addUI` elements (0 first). */
+  index?: number
+}
+
+/** A piece of the game's UI under the pointer. */
+export interface UiHit extends UiRef {
+  /** `part`: a built-in screen or HUD part; `node`: a UI document's node; `code`: made by game code. */
+  kind: 'part' | 'node' | 'code'
+  /** What it is in plain words ("“Start” button on the title screen"). */
+  label: string
+  /** Its box on the game view. */
+  rect: UiRect
+  /** Its words, when it shows some (a button's label). */
+  text?: string
+}
+
+/** A camera as the editor needs it to draw handles over the game view exactly where the game draws things. */
+export interface EditCamera {
+  projection: 'perspective' | 'orthographic'
+  position: Vec3
+  quaternion: Quat
+  /** Vertical field of view in degrees (perspective). */
+  fov: number
+  zoom: number
+  near: number
+  far: number
+  /** World units shown from the view's top to its bottom at zoom 1 (orthographic). */
+  orthoHeight: number
 }
 
 /** State of the running game, for checking what actually happened without looking at pixels. */
@@ -198,6 +340,18 @@ export type GameMessage =
   | { type: 'settings'; data: string | null }
   /** Play in the editor: new event trace entries (shared/event-trace.ts), with the stats, before a snapshot and at Stop; `lost`: entries that never got sent. */
   | { type: 'trace'; entries: TraceEntry[]; lost: number }
+  /** Answer to `pick`: the game UI piece on top there (or null) and the objects under the point, front to back (at most `PICK_MAX`). */
+  | { type: 'pick'; requestId: number; ui: UiHit | null; hits: PickHit[] }
+  /** Answer to `edit-hover` (the latest one): what is under the pointer now, outlined by the game; `at` echoes the point. */
+  | { type: 'edit-hovered'; at: { x: number; y: number } | null; hit: EditHover | null; ui: UiHit | null }
+  /** While editing: the camera the game draws with and the view's size (CSS pixels); sent on start, resize, step and camera change. `free`: the editor's Look around camera. */
+  | { type: 'edit-view'; camera: EditCamera; size: { width: number; height: number }; flat: boolean; free: boolean }
+  /** Where objects are now: the answer to `edit-poses` (`requestId`), or null after a step for the selected objects. `pose` null: not in the game. */
+  | { type: 'poses'; requestId: number | null; poses: { id: string; pose: EntityPose | null }[] }
+  /** A live edit was applied, but these parts of it show only the next time the game starts (inspector "Next play" badge). */
+  | { type: 'edit-applied'; entityId: string; later: string[] }
+  /** The selected UI piece's box on the game view changed (null: it is not shown now). */
+  | { type: 'edit-ui-rect'; ui: UiRef; rect: UiRect | null }
 
 // --- editor -> game ---------------------------------------------------------
 
@@ -261,6 +415,32 @@ export type HostMessage =
   | { type: 'set-settings'; data: string | null }
   /** Play is stopping (the user pressed Stop): the game saves as when it quits and goes quiet; the frame goes a moment later. */
   | { type: 'closing' }
+  // Pause and change (Play in the editor only; see "pause and change" above).
+  /** Editing the paused game starts (on) or ends (off: outlines, hover and the Look around camera go). Sent again while on to update `locked`: objects never picked or hovered. */
+  | { type: 'edit'; on: boolean; locked?: string[] }
+  /** What is under a point of the game view (CSS pixels): answered by `pick`. `max`: most objects (default and at most `PICK_MAX`); `ui: false` looks past the game's UI. */
+  | { type: 'pick'; requestId: number; x: number; y: number; max?: number; ui?: boolean }
+  /** The pointer is over a point of the paused game (null: it left): the game outlines what is there and answers `edit-hovered`. */
+  | { type: 'edit-hover'; at: { x: number; y: number } | null }
+  /** What the editor has selected, outlined in the game; `ui`: a piece of the game's UI whose box the game reports (`edit-ui-rect`). */
+  | { type: 'edit-highlight'; selected: string[]; ui?: UiRef | null }
+  /** Look around: the game draws from this camera instead of its own (null: its own again). */
+  | { type: 'edit-camera'; camera: EditCamera | null }
+  /** Where these objects are now (at most `EDIT_POSES_MAX`): answered by `poses`. */
+  | { type: 'edit-poses'; requestId: number; ids: string[] }
+  /**
+   * An object was moved, turned or sized in the editor: these local channels (degrees for rotation) as the scene file has
+   * them now, relative to `parent` (the scene file's parent, when given). `final` is false while a drag goes on.
+   */
+  | { type: 'set-transform'; entityId: string; parent?: string | null; position?: Vec3; rotation?: Vec3; scale?: Vec3; final: boolean }
+  /** An object's components changed in the editor (a value per changed key; null: removed), and its name, enabled or 2D layer (null: none). */
+  | { type: 'set-components'; entityId: string; components: Record<string, unknown>; name?: string; enabled?: boolean; layer?: string | null }
+  /** Objects were added to the scene in the editor (duplicate, paste, undo of a delete, Claude): made in the game with these ids. */
+  | { type: 'add-entities'; entities: SceneEntity[] }
+  /** Objects were removed from the scene in the editor (with their children). */
+  | { type: 'remove-entities'; ids: string[] }
+  /** Many objects changed at once (a scene reloaded from disk): each as the scene file has it now (made when missing), and `removed` ones go. */
+  | { type: 'set-entities'; entities: SceneEntity[]; removed?: string[] }
 
 /** Envelope for `postMessage` in both directions, so unrelated messages are ignored. */
 export interface GameEnvelope<M> {

@@ -58,6 +58,8 @@ export default defineBehavior({
       start() {
         configure()
       },
+      // Settings changed by hand in the editor's paused game show at once.
+      edited: () => configure(),
       update() {
         configure()
         gameplayUI(game).tick()

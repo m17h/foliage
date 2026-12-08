@@ -38,8 +38,22 @@ export class FakeElement {
   get firstElementChild(): null {
     return null
   }
-  querySelectorAll(): FakeElement[] {
-    return []
+  get parentElement(): FakeElement | null {
+    return this.parentNode
+  }
+  /** Elements appended under this one matching `[data-name]` or `[data-name="value"]` selectors (comma separated); markup set as text is not parsed. */
+  querySelectorAll(selector = ''): FakeElement[] {
+    const tests = selector.split(',').map((part) => /^\[data-([a-z-]+)(?:="([^"]*)")?\]$/.exec(part.trim())).filter((m): m is RegExpExecArray => !!m)
+    const key = (name: string) => name.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase())
+    const out: FakeElement[] = []
+    const visit = (e: FakeElement) => {
+      for (const child of e.children) {
+        if (tests.some((m) => child.dataset[key(m[1]!)] !== undefined && (m[2] === undefined || child.dataset[key(m[1]!)] === m[2]))) out.push(child)
+        visit(child)
+      }
+    }
+    visit(this)
+    return out
   }
   querySelector(): null {
     return null

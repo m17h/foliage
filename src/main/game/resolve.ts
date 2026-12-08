@@ -13,7 +13,7 @@
 import type { Plugin } from 'esbuild'
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
 import { ENGINE_PACKAGES, type EnginePaths } from './engine-paths'
-import { ENTRY_SPECIFIER, RUNTIME_BOOT_SPECIFIER } from './entry'
+import { EDIT_HOST_SPECIFIER, ENTRY_SPECIFIER, RUNTIME_BOOT_SPECIFIER } from './entry'
 
 export interface ResolveContext {
   /** Real path of the project folder. */
@@ -82,6 +82,7 @@ export function gamePlugin(options: GamePluginOptions): Plugin {
           build.resolve(path, { kind: args.kind, resolveDir, importer: args.importer, pluginData: SKIP })
 
         if (args.path === RUNTIME_BOOT_SPECIFIER) return { path: join(engine.runtimeDir, 'boot.ts') }
+        if (args.path === EDIT_HOST_SPECIFIER) return { path: join(engine.runtimeDir, 'edit', 'host.ts') }
         if (args.path === 'engine') return { path: join(engine.runtimeDir, 'index.ts') }
 
         if (isEnginePackage(args.path)) {

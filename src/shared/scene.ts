@@ -20,6 +20,7 @@ import { DecalComponentSchema } from './surface/decal'
 import { SoundComponentSchema } from './sound/format'
 import { SceneSoundSchema } from './sound/scene'
 import { LinksSchema } from './gameplay/links'
+import { UiPlaceComponentSchema } from './gameplay/ui-place'
 import { PathFieldSchema } from './path/format'
 import { JointFieldSchema } from './joint/format'
 import { SequenceFieldSchema } from './sequence/format'
@@ -317,6 +318,8 @@ export const ComponentsSchema = z
     sound: SoundComponentSchema.optional(),
     /** Links without code: "when this does X, do Y to that" (shared/gameplay/links.ts). */
     links: LinksSchema.optional(),
+    /** Where UI made by this object's behaviors (`game.addUI`) sits, set by hand: "<Behavior>#<n>" -> place (shared/gameplay/ui-place.ts). */
+    uiPlace: UiPlaceComponentSchema.optional(),
     /** Path: a route of points (open or a loop, straight or smooth) that platforms and enemies follow (shared/path/format.ts). */
     path: PathFieldSchema.optional(),
     /** Joint: a hinge, slider, rope, spring, ball joint or weld to another object or the world (shared/joint/format.ts). */

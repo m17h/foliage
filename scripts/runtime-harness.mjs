@@ -17,6 +17,8 @@
  *   --scene <path>    project-relative scene (default: the manifest's mainScene)
  *   --mode <mode>     play (default) or inspect
  *   --size <WxH>      window size (default 1280x720)
+ *   --editor          run as Play in the editor does (`editor=1`): the paused game can be changed by
+ *                     hand (pause, then {"send":{"type":"edit","on":true}}, "pick", "set-transform"...)
  *   --script <json>   actions: {"wait": ms} | {"shot": "name"} | {"send": HostMessage}
  *                     | {"eval": "js run in the game frame"} | {"hostEval": "js run in the host page"}
  *                     (default: wait 2500 ms, then one shot "game")
@@ -77,8 +79,11 @@ async function runLauncher() {
     modules.push(`{ path: ${JSON.stringify(`behaviors/${file.replace(/\\/g, '/')}`)}, exports: m${i} }`)
   })
   if (entryFile) lines.push(`import * as entry from ${spec(entryFile)}`)
+  // As Play in the editor: the code that edits the paused game, loaded on first use (main/game/entry.ts).
+  const editor = args.includes('--editor')
+  const editHost = editor ? `, loadEditHost: () => import(${spec(join(root, 'src/runtime/edit/host.ts'))})` : ''
   lines.push(
-    `boot({ projectName: ${JSON.stringify(manifest.name)}, mainScene: ${JSON.stringify(manifest.mainScene)}, modules: [${modules.join(', ')}], entry: ${entryFile ? 'entry' : 'null'} })`,
+    `boot({ projectName: ${JSON.stringify(manifest.name)}, mainScene: ${JSON.stringify(manifest.mainScene)}, modules: [${modules.join(', ')}], entry: ${entryFile ? 'entry' : 'null'}${editHost} })`,
   )
   const entryPath = join(outDir, 'entry.ts')
   writeFileSync(entryPath, lines.join('\n') + '\n')
@@ -116,7 +121,7 @@ async function runLauncher() {
   writeFileSync(
     join(siteDir, 'host.html'),
     `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#222}iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
-<iframe id="game" allow="pointer-lock; gamepad" src="index.html?mode=${encodeURIComponent(mode)}&scene=${encodeURIComponent(scene)}"></iframe>
+<iframe id="game" allow="pointer-lock; gamepad" src="index.html?mode=${encodeURIComponent(mode)}&scene=${encodeURIComponent(scene)}${editor ? '&editor=1' : ''}"></iframe>
 <script>
   const frame = document.getElementById('game')
   window.__messages = []

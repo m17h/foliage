@@ -1,0 +1,178 @@
+/**
+ * What is under a point of the paused game: a ray from the camera the game
+ * draws with, against what is visible of the running world, front to back.
+ * The click rules are the editor viewport's (pick-math.ts): sprites only
+ * where their image shows, the one drawn on top at equal depth. Terrain is
+ * hit through its own height data; 2D objects where their layer draws them
+ * (parallax), never on hidden or locked layers. Hidden, see-through,
+ * destroyed and locked objects are passed over.
+ */
+import { Raycaster, Vector2, Vector3, type Intersection, type Material, type Mesh, type Object3D } from 'three'
+import type { PickHit, SpawnOrigin } from '@shared/play'
+import type { Vec3 } from '@shared/scene'
+import type { Flat2DRenderer } from '../render/layers2d/compositor'
+import { layerPickTest, shiftToDrawn } from '../render/layers2d/shift'
+import type { AnyCamera } from '../edit-link'
+import type { EntityImpl, SceneWorld } from '../world'
+import { compareHits, hitEntityId, visibleHit } from './pick-math'
+import { poseOf } from './pose'
+
+/** An object found under the point. */
+export interface WorldHit {
+  entity: EntityImpl
+  /** Distance along the ray (world units). */
+  distance: number
+  point: Vector3
+  normal: Vector3 | null
+}
+
+export interface PickWorldOptions {
+  /** Most objects (front to back). */
+  max: number
+  /** Objects never picked (with what hangs from them); objects whose `locked` component is true are skipped too. */
+  locked?: ReadonlySet<string>
+  /** The 2D layers' compositor (parallax, hidden and locked layers), when the scene has layers. */
+  flat2d?: Flat2DRenderer | null
+}
+
+const raycaster = new Raycaster()
+const _ndc = new Vector2()
+const _normal = new Vector3()
+
+/** Objects under a point given in normalized device coordinates (-1..1, y up), front to back, one hit each. */
+export function pickWorld(world: SceneWorld, camera: AnyCamera, ndcX: number, ndcY: number, options: PickWorldOptions): WorldHit[] {
+  const max = Math.max(1, Math.floor(options.max))
+  camera.updateMatrixWorld()
+  raycaster.setFromCamera(_ndc.set(ndcX, ndcY), camera)
+  raycaster.near = 0
+  raycaster.far = Infinity
+  raycaster.camera = camera
+  const flat2d = options.flat2d?.active ? options.flat2d : null
+  const layerOk = flat2d ? layerPickTest(flat2d.layers) : null
+  const terrains = new Set<Object3D>()
+  for (const e of world.terrainEntities) if (e.terrain) terrains.add(e.terrain.object)
+  const meshes = visibleMeshes(world.root, terrains, layerOk)
+
+  // 2D layers: hits where objects are drawn (their layer's parallax moves them).
+  const unshift = shiftToDrawn(world.root, camera, flat2d)
+  let raw: Intersection[]
+  try {
+    raw = raycaster.intersectObjects(meshes, false)
+  } finally {
+    unshift()
+  }
+  raw.sort(compareHits)
+
+  const found: WorldHit[] = []
+  for (const hit of raw) {
+    if (!visibleHit(hit)) continue
+    const entity = entityOf(world, hit.object)
+    if (!entity) continue
+    const normal = hit.face ? _normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).clone() : null
+    found.push({ entity, distance: hit.distance, point: hit.point.clone(), normal })
+  }
+  // The ground of terrains, from their height data (their drawn tiles are shaped on the GPU).
+  for (const e of world.terrainEntities) {
+    if (!e.terrain || !e.active || !shown(e.object3D)) continue
+    const hit = e.terrain.raycast(raycaster.ray.origin, raycaster.ray.direction)
+    if (hit) found.push({ entity: e, distance: hit.distance, point: hit.point.clone(), normal: hit.normal.clone() })
+  }
+  found.sort((a, b) => a.distance - b.distance)
+
+  const out: WorldHit[] = []
+  const seen = new Set<string>()
+  for (const hit of found) {
+    if (seen.has(hit.entity.id) || isLocked(hit.entity, options.locked)) continue
+    seen.add(hit.entity.id)
+    out.push(hit)
+    if (out.length >= max) break
+  }
+  return out
+}
+
+/** Visible meshes under the world's root, leaving out particles, weather and the drawn tiles of terrains. */
+function visibleMeshes(root: Object3D, skip: ReadonlySet<Object3D>, layerOk: ((object: Object3D) => boolean) | null): Mesh[] {
+  const out: Mesh[] = []
+  const visit = (o: Object3D) => {
+    if (!o.visible || skip.has(o) || o.userData.effectPart || o.userData.weatherPart) return
+    const mesh = o as Mesh
+    if (mesh.isMesh && !seeThrough(mesh.material) && (!layerOk || layerOk(mesh))) out.push(mesh)
+    for (const child of o.children) visit(child)
+  }
+  visit(root)
+  return out
+}
+
+/** A material nothing of shows (hidden, or faded out). */
+function seeThrough(material: Material | Material[]): boolean {
+  const gone = (m: Material) => !m.visible || (m.transparent && m.opacity < 0.02)
+  return Array.isArray(material) ? material.length > 0 && material.every(gone) : gone(material)
+}
+
+/** Every ancestor visible. */
+function shown(object: Object3D): boolean {
+  for (let o: Object3D | null = object; o; o = o.parent) if (!o.visible) return false
+  return true
+}
+
+/** The live object a hit part belongs to (null: destroyed, or not an object of the game). */
+function entityOf(world: SceneWorld, object: Object3D): EntityImpl | null {
+  const id = hitEntityId(object)
+  const entity = id ? world.getEntity(id) : null
+  return entity && !entity.destroyed && entity.active ? entity : null
+}
+
+/** Locked by the editor, or by its own `locked` component, itself or something it hangs from. */
+export function isLocked(entity: EntityImpl, locked: ReadonlySet<string> | undefined): boolean {
+  for (let e: EntityImpl | null = entity; e; e = e.parentEntity) {
+    if (locked?.has(e.id) || e.components.locked === true) return true
+  }
+  return false
+}
+
+/** What an object is, in plain words (the hover pill: "Crate · Shape"). */
+export function kindOf(entity: EntityImpl): string {
+  if (entity.terrain) return 'Terrain'
+  if (entity.tilemap) return 'Tile map'
+  if (entity.model) return 'Model'
+  if (entity.sprite) return 'Sprite'
+  if (entity.mesh) return 'Shape'
+  if (entity.light) return 'Light'
+  if (entity.camera) return 'Camera'
+  if (entity.effect) return 'Effect'
+  if (entity.components.sound) return 'Sound'
+  return 'Object'
+}
+
+/** Its id, then the ids of what it hangs from up to the top level. */
+export function chainOf(entity: EntityImpl): string[] {
+  const out: string[] = []
+  for (let e: EntityImpl | null = entity; e && out.length < 64; e = e.parentEntity) out.push(e.id)
+  return out
+}
+
+const round = (n: number) => Math.round(n * 1e5) / 1e5
+const vec = (v: Vector3): Vec3 => [round(v.x), round(v.y), round(v.z)]
+
+/** A hit as the editor gets it. `sceneParent`: the scene file's parent of the object, when known. */
+export function pickHitOf(hit: WorldHit, world: SceneWorld, sceneParent?: string | null): PickHit {
+  const entity = hit.entity
+  const out: PickHit = {
+    id: entity.id,
+    name: entity.name,
+    chain: chainOf(entity),
+    behaviors: entity.instances.filter((i) => i.live).map((i) => i.name),
+    kind: kindOf(entity),
+    inScene: entity.origin === null,
+    point: vec(hit.point),
+    normal: hit.normal ? vec(hit.normal.normalize()) : null,
+    pose: poseOf(entity, world, sceneParent),
+  }
+  if (entity.origin) out.madeBy = originOf(entity.origin)
+  return out
+}
+
+/** An origin as the editor gets it (the stack capped). */
+function originOf(origin: SpawnOrigin): SpawnOrigin {
+  return origin.stack && origin.stack.length > 4000 ? { ...origin, stack: origin.stack.slice(0, 4000) } : { ...origin }
+}

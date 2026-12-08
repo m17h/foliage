@@ -99,6 +99,12 @@ export default defineBehavior({
     const findTarget = () => (params.target ?? game.findByBehavior('ThirdPersonCharacter')[0] ?? game.findByBehavior('FirstPersonCharacter')[0] ?? game.findByTag('player')[0] ?? null)
 
     return {
+      /** Moved by hand (the editor's paused game): it wanders around where it was put. */
+      edited(change) {
+        if (!change.transform) return
+        entity.getWorldPosition(home)
+        goal.copy(home)
+      },
       /** Plays a hit reaction (heavy: stops what it does). */
       hit(heavy = false) {
         entity.model?.animator.hit({ heavy })

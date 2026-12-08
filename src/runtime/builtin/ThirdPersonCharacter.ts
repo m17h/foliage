@@ -249,6 +249,15 @@ export default defineBehavior({
     }
 
     return {
+      /** Moved or turned by hand (the editor's paused game): it comes back there, facing that way, standing still. */
+      edited(change) {
+        if (!change.transform) return
+        entity.getWorldPosition(startAt)
+        entity.getWorldQuaternion(startTurn)
+        yaw = Math.atan2(-entity.getForward(rollDir).x, -rollDir.z)
+        velocity.set(0, 0, 0)
+        fall.reset()
+      },
       /** The velocity the character moves with (m/s, world space). */
       velocity,
       /** Puts it back at the last checkpoint (or where it started). Falling off the world does this by itself. */

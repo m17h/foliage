@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { Object3D, Quaternion, Vector3 } from 'three'
 import { CameraComponentSchema } from '@shared/scene'
-import { sampleMask } from './alphaMask'
+import { sampleMask } from '@runtime/render/sprites/alpha-mask'
 import { editorTransparentSort } from './backend'
-import { RENDER_ORDER_GRID_3D, RENDER_ORDER_GRID_FLAT, RENDER_ORDER_HELPERS } from './constants'
+import { RENDER_ORDER_GRID_3D, RENDER_ORDER_GRID_FLAT, RENDER_ORDER_HELPERS, THEME } from './constants'
+import { OUTLINE_COLORS } from '@runtime/render/selection-outline'
 import { cameraViewArea, twistAroundZ } from './helpers'
-import { compareHits } from './picking'
+import { compareHits } from '@runtime/edit/pick-math'
 
 describe('alpha sampling for picking', () => {
   // 2 x 2 image, top row opaque, bottom row transparent (top-down array).
@@ -75,5 +76,11 @@ describe('picking order', () => {
     const first = hit(10, 0)
     const later = hit(10, 0)
     expect([first, later].sort(compareHits)[0]).toBe(later)
+  })
+})
+
+describe('selection outline', () => {
+  it('uses the editor accent (the paused game draws the same outline)', () => {
+    expect(OUTLINE_COLORS.select).toBe(THEME.accent)
   })
 })

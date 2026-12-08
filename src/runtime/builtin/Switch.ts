@@ -42,7 +42,7 @@ export default defineBehavior({
     let backIn = 0
     const on3d = game.sceneMode !== '2d'
     const base = entity.position.clone()
-    const baseFlip = entity.sprite?.flipX ?? false
+    let baseFlip = entity.sprite?.flipX ?? false
     const onPlate = new Set<Entity>()
     // The 2D kit's lever that is on is its own item ("lever-on").
     const offImage = entity.sprite?.image ?? ''
@@ -75,6 +75,11 @@ export default defineBehavior({
       fire(game, entity, 'pressed', { by, on: value })
     }
     return {
+      /** Changed by hand (the editor's paused game): it sinks from where it was put; a lever's flip set by hand is its "off" look. */
+      edited(change) {
+        if (change.transform) base.add(entity.position).sub(change.transform.position)
+        if (change.components?.includes('sprite') && entity.sprite && params.kind === 'lever') baseFlip = on ? !entity.sprite.flipX : entity.sprite.flipX
+      },
       get on() {
         return on
       },

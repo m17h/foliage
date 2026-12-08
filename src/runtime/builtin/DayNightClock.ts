@@ -83,6 +83,11 @@ export default defineBehavior({
       start() {
         apply()
       },
+      /** Its settings changed by hand in the editor's paused game: a new start hour is the hour now; tints show at once. */
+      edited(change) {
+        if (change.params?.includes('startAt')) hour = ((params.startAt % 24) + 24) % 24
+        if (change.params) apply()
+      },
       update(dt: number) {
         if (params.paused) return
         hour = (hour + (dt / 60 / Math.max(0.01, params.dayLength)) * 24) % 24

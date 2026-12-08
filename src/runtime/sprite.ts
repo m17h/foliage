@@ -76,6 +76,19 @@ export class SpriteImpl implements Sprite {
     this.data.autoplay = this.view.animator.playing || (this.data.autoplay && !!c.animation && !this.view.animator.clip)
   }
 
+  /**
+   * The editor changed these settings of the sprite component during Play: they apply over what shows
+   * now, so an animation game code plays goes on unless the change is about the animation itself.
+   * `undefined` values remove optional settings.
+   */
+  applyEdit(changed: Partial<SpriteComponent>): void {
+    const next: Record<string, unknown> = { ...this.view.component, ...changed }
+    for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
+    this.view.apply(next as SpriteComponent)
+    this.sync()
+    for (const key of Object.keys(this.data)) if (!(key in next)) delete (this.data as Record<string, unknown>)[key]
+  }
+
   get image(): string {
     return this.view.component.image
   }

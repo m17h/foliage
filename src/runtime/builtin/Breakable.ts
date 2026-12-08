@@ -51,6 +51,10 @@ export default defineBehavior({
       entity.destroy()
     }
     return {
+      /** Moved by hand (the editor's paused game): it shakes around where it was put. */
+      edited(change) {
+        if (change.transform) base.add(entity.position).sub(change.transform.position)
+      },
       start() {
         // Broken before (saved progress): gone, quietly.
         if (remembered(game, entity) === 'broken') {

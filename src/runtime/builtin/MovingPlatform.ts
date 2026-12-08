@@ -65,6 +65,15 @@ export default defineBehavior({
     }
 
     return {
+      /** Moved by hand (the editor's paused game): it goes back and forth from where it was put. */
+      edited(change) {
+        if (!change.transform) return
+        following = null
+        start.copy(entity.position)
+        t = 0
+        direction = 1
+        waiting = 0
+      },
       /** The path it follows now, or null. */
       get following() {
         return following

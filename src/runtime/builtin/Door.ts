@@ -52,7 +52,7 @@ export default defineBehavior({
     let closeIn = 0
     const flat = game.sceneMode === '2d'
     const base = entity.position.clone()
-    const baseRot = entity.rotation.y
+    let baseRot = entity.rotation.y
     const here = new THREE.Vector3()
     const there = new THREE.Vector3()
     const sprite = entity.sprite
@@ -148,6 +148,14 @@ export default defineBehavior({
     }
 
     return {
+      /** Moved, turned or sized by hand (the editor's paused game): its closed place goes with it, open or not. */
+      edited(change) {
+        const before = change.transform
+        if (!before) return
+        base.add(entity.position).sub(before.position)
+        baseRot += entity.rotation.y - new THREE.Euler().setFromQuaternion(before.quaternion).y
+        measure()
+      },
       get opened() {
         return opened
       },

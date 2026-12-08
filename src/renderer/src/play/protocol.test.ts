@@ -86,3 +86,56 @@ describe('rate limiting', () => {
     expect(accepted).toBeLessThanOrEqual(11)
   })
 })
+
+describe('pause and change messages', () => {
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  const pose = {
+    local: { position: [1, 2, 3], rotation: [0, 90, 0], scale: [1, 1, 1] },
+    world: { position: [1, 2, 3], quaternion: [0, 0.7071, 0, 0.7071], scale: [1, 1, 1] },
+    parent: null,
+    parentWorld: I,
+    bounds: { min: [0, 0, 0], max: [2, 2, 2] },
+  }
+  const hit = { id: 'crate', name: 'Crate', chain: ['crate'], behaviors: [], kind: 'Shape', inScene: true, point: [1, 2, 3], normal: [0, 1, 0], pose }
+  const ui = { kind: 'part', part: 'card', screen: 'title', choice: 0, param: 'startText', label: '“Start” button on the title screen', rect: { x: 10, y: 20, width: 100, height: 30 }, text: 'Start' }
+  const camera = { projection: 'perspective', position: [0, 5, 10], quaternion: [0, 0, 0, 1], fov: 50, zoom: 1, near: 0.1, far: 2000, orthoHeight: 0 }
+
+  it('accepts what the paused game sends', () => {
+    expect(parseGameEnvelope(wrap({ type: 'pick', requestId: 4, ui, hits: [hit] }))).toMatchObject({ type: 'pick', requestId: 4, ui: { part: 'card', param: 'startText' }, hits: [{ id: 'crate', pose: { parentWorld: I } }] })
+    const spawned = { ...hit, id: 'arrow-3', inScene: false, madeBy: { by: { entityId: 'player', entityName: 'Player', behavior: 'Bow', source: 'behaviors/Bow.ts' }, template: 'assets/objects/arrow.object.json', param: 'arrow', stack: 'at Bow (game.js:1:2)' } }
+    expect(parseGameEnvelope(wrap({ type: 'pick', requestId: 5, ui: null, hits: [spawned] }))).toMatchObject({ hits: [{ madeBy: { by: { behavior: 'Bow' }, param: 'arrow' } }] })
+    expect(parseGameEnvelope(wrap({ type: 'edit-hovered', at: { x: 3, y: 4 }, hit: { id: 'crate', name: 'Crate', kind: 'Shape', inScene: true }, ui: null }))).toMatchObject({ type: 'edit-hovered', hit: { name: 'Crate' } })
+    expect(parseGameEnvelope(wrap({ type: 'edit-hovered', at: null, hit: null, ui: null }))?.type).toBe('edit-hovered')
+    expect(parseGameEnvelope(wrap({ type: 'edit-view', camera, size: { width: 800, height: 450 }, flat: false, free: false }))).toMatchObject({ camera: { fov: 50 } })
+    expect(parseGameEnvelope(wrap({ type: 'poses', requestId: null, poses: [{ id: 'crate', pose }, { id: 'gone', pose: null }] }))).toMatchObject({ poses: [{ id: 'crate' }, { id: 'gone', pose: null }] })
+    expect(parseGameEnvelope(wrap({ type: 'edit-applied', entityId: 'hill', later: ['terrain'] }))).toEqual({ type: 'edit-applied', entityId: 'hill', later: ['terrain'] })
+    expect(parseGameEnvelope(wrap({ type: 'edit-ui-rect', ui: { part: 'card', screen: 'title' }, rect: null }))).toEqual({ type: 'edit-ui-rect', ui: { part: 'card', screen: 'title' }, rect: null })
+  })
+
+  it('caps text and bounds lists, numbers and matrices', () => {
+    const long = parseGameEnvelope(wrap({ type: 'pick', requestId: 1, ui: { ...ui, label: 'L'.repeat(5000) }, hits: [{ ...hit, name: 'N'.repeat(5000), madeBy: { by: null, stack: 's'.repeat(MAX_STACK * 3) } }] }))
+    expect(long?.type).toBe('pick')
+    if (long?.type !== 'pick') return
+    expect(long.ui!.label.length).toBe(201)
+    expect(long.hits[0]!.name.length).toBe(201)
+    expect(long.hits[0]!.madeBy!.stack!.length).toBe(MAX_STACK + 1)
+    for (const message of [
+      { type: 'pick', requestId: 1, ui: null, hits: Array.from({ length: 9 }, () => hit) },
+      { type: 'pick', requestId: -1, ui: null, hits: [] },
+      { type: 'pick', requestId: 1, ui: null, hits: [{ ...hit, point: [0, Infinity, 0] }] },
+      { type: 'pick', requestId: 1, ui: null, hits: [{ ...hit, pose: { ...pose, parentWorld: [1, 0, 0] } }] },
+      { type: 'pick', requestId: 1, ui: { ...ui, kind: 'widget' }, hits: [] },
+      { type: 'edit-view', camera: { ...camera, fov: NaN }, size: { width: 1, height: 1 }, flat: false, free: false },
+      { type: 'edit-view', camera: { ...camera, projection: 'fisheye' }, size: { width: 1, height: 1 }, flat: false, free: false },
+      { type: 'poses', requestId: 1, poses: Array.from({ length: 501 }, () => ({ id: 'a', pose: null })) },
+      { type: 'edit-applied', entityId: 'a', later: Array.from({ length: 65 }, () => 'terrain') },
+      { type: 'edit-ui-rect', ui: { part: 'hud' }, rect: { x: 0, y: 0, width: -1, height: 1 } },
+      { type: 'edit-ui-rect', ui: { index: -1 }, rect: null },
+    ]) expect(parseGameEnvelope(wrap(message)), JSON.stringify(message).slice(0, 120)).toBeNull()
+  })
+
+  it('snapshots say what made objects the game spawned', () => {
+    const entity = { id: 'arrow-1', name: 'Arrow', enabled: true, position: [0, 1, 2], rotation: [0, 0, 0], behaviors: [], madeBy: { by: { entityId: 'p', entityName: 'Player', behavior: 'Bow' }, template: 'assets/objects/arrow.object.json' } }
+    expect(parseGameEnvelope(wrap({ type: 'snapshot', requestId: 1, snapshot: { scene: 's', time: 0, frame: 0, paused: true, truncated: false, entities: [entity] } }))).toMatchObject({ snapshot: { entities: [{ madeBy: { by: { behavior: 'Bow' } } }] } })
+  })
+})

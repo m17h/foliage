@@ -12,6 +12,8 @@ import { BEHAVIORS_DIR, GAME_CHANNEL, GAME_ENTRY_FILES } from '@shared/play'
 
 /** Specifier the generated entry uses for the runtime's `boot.ts`. */
 export const RUNTIME_BOOT_SPECIFIER = 'foliage:runtime-boot'
+/** Specifier of the code that edits the paused game (the runtime's `edit/host.ts`): imported on first use, Play builds only. */
+export const EDIT_HOST_SPECIFIER = 'foliage:runtime-edit'
 export const ENTRY_SPECIFIER = 'foliage:entry'
 
 export const BEHAVIOR_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs'] as const
@@ -83,6 +85,8 @@ export interface EntryOptions {
   objectFiles?: readonly string[]
   /** Exported games: the game's own id (its saved progress is kept under it; main/export/game-id.ts). */
   gameId?: string
+  /** Play in the editor: the game can load the code that edits it while paused (never in exported games). */
+  editHost?: boolean
 }
 
 /** Picks the project entry module among `GAME_ENTRY_FILES`, given the files that exist. */
@@ -130,7 +134,7 @@ export function generateEntrySource(options: EntryOptions): string {
     `}`,
     `if (__foliageRuntime) {`,
     `  try {`,
-    `    Promise.resolve(__foliageRuntime.boot({ projectName: ${literal(options.projectName)}, mainScene: ${literal(options.mainScene)}, modules: __foliageModules, entry: __foliageEntry, objectFiles: ${JSON.stringify(options.objectFiles ?? [])}${options.gameId ? `, gameId: ${literal(options.gameId)}` : ''} })).catch(__foliageFailed)`,
+    `    Promise.resolve(__foliageRuntime.boot({ projectName: ${literal(options.projectName)}, mainScene: ${literal(options.mainScene)}, modules: __foliageModules, entry: __foliageEntry, objectFiles: ${JSON.stringify(options.objectFiles ?? [])}${options.gameId ? `, gameId: ${literal(options.gameId)}` : ''}${options.editHost ? `, loadEditHost: () => import(${literal(EDIT_HOST_SPECIFIER)})` : ''} })).catch(__foliageFailed)`,
     `  } catch (error) {`,
     `    __foliageFailed(error)`,
     `  }`,

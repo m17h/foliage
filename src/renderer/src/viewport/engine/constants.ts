@@ -6,10 +6,8 @@
  * raw shaders that write sRGB directly.
  */
 
-/** Render layers. Entity meshes live on SCENE and opt into SELECTED/HOVER for the outline mask passes. */
-export const LAYER_SCENE = 0
-export const LAYER_SELECTED = 1
-export const LAYER_HOVER = 2
+/** Render layers. Entity meshes live on SCENE and opt into SELECTED/HOVER for the outline mask passes (shared with the paused game). */
+export { LAYER_HOVER, LAYER_SCENE, LAYER_SELECTED } from '@runtime/render/selection-outline'
 /** Editor-only helpers (grid, icons, light/camera helpers). */
 export const LAYER_HELPERS = 3
 /** The sky dome (kept out of the outline's depth prepass). */

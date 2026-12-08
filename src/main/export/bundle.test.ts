@@ -55,6 +55,8 @@ describe('the exported game code', () => {
     }
     visit(bundle.js!)
     for (const chunk of nav) expect(reached.has(chunk.path)).toBe(true)
+    // The code that edits the paused game (Play in the editor only) is in no file of the export.
+    for (const text of [bundle.js!, ...bundle.chunks.map((c) => c.text)]) expect(text).not.toContain('foliage-edit-pick')
   }, 120_000)
 
   it('the navigation file loads by itself and routes around an obstacle', async () => {

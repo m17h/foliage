@@ -7,6 +7,7 @@
 import type { Entity, Game } from '../api'
 import { findPlayer, PLAYER_BEHAVIORS } from './kit'
 import { gameplayUI, type DialogPage } from './ui'
+import { currentOwner } from '../scope'
 
 /**
  * Pages from plain text: pages are separated by an empty line; lines
@@ -47,8 +48,11 @@ export class DialogDriver {
     return this.open
   }
 
-  /** Opens the pages; resolves with the choice made (-1 without). */
-  async run(pages: DialogPage[], options: { hold?: boolean } = {}): Promise<number> {
+  /**
+   * Opens the pages; resolves with the choice made (-1 without). `source`: the object that speaks (default:
+   * the object of the behavior running now), so the paused game's editor knows whose words they are.
+   */
+  async run(pages: DialogPage[], options: { hold?: boolean; source?: Entity } = {}): Promise<number> {
     if (this.open || !pages.length) return -1
     const ui = gameplayUI(this.game)
     if (ui.dialogOpen) return -1
@@ -56,7 +60,7 @@ export class DialogDriver {
     this.skipFrame = true
     if (options.hold !== false) holdPlayer(this.game, true)
     try {
-      return await ui.openDialog(pages)
+      return await ui.openDialog(pages, options.source?.id ?? speakerId())
     } finally {
       this.open = false
       if (options.hold !== false) holdPlayer(this.game, false)
@@ -83,6 +87,12 @@ export class DialogDriver {
   close(): void {
     if (this.open) gameplayUI(this.game).closeDialog()
   }
+}
+
+/** The object of the behavior whose code runs now, or undefined. */
+function speakerId(): string | undefined {
+  const id = (currentOwner() as { entity?: { id?: unknown } } | null)?.entity?.id
+  return typeof id === 'string' ? id : undefined
 }
 
 export type { DialogPage }

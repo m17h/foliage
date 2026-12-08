@@ -35,7 +35,10 @@ import { defineBehavior, captureProgress, checkpointOf, continueGame, continuesB
  */
 
 type Goal = 'exit' | 'collect' | 'survive' | 'defeat' | 'none'
-type Choice = { label: string; run: () => void }
+/** A card's button: its words, what it does, and the setting its words come from (edited by hand in the paused game). */
+type Choice = { label: string; run: () => void; param?: string }
+/** The settings a card's title, line and subtitle come from. */
+type CardTexts = { title?: string; text?: string; subtitle?: string }
 type CardKind = 'title' | 'win' | 'lose' | 'pause' | 'help' | 'confirm' | 'settings'
 
 /** "1:05" from seconds. */
@@ -190,7 +193,7 @@ export default defineBehavior({
     let screenFor = 0
     let choices: Choice[] = []
     let selected = 0
-    let screen: { kind: CardKind; title: string; text: string; accent: string } | null = null
+    let screen: { kind: CardKind; title: string; text: string; accent: string; texts?: CardTexts } | null = null
     let started = false
     // The pause menu is open (its page: the menu, how to play, settings).
     let menu: 'pause' | 'help' | 'settings' | null = null
@@ -312,8 +315,8 @@ export default defineBehavior({
     }
 
     /** Shows a card. Title, win and game over stop the world (it stays drawn); the pause menu's pages show while the game is paused. */
-    const showCard = (kind: CardKind, title: string, text: string, accent: string, list: Choice[], pick = 0) => {
-      screen = { kind, title, text, accent }
+    const showCard = (kind: CardKind, title: string, text: string, accent: string, list: Choice[], pick = 0, texts?: CardTexts) => {
+      screen = { kind, title, text, accent, texts }
       choices = list
       selected = Math.max(0, Math.min(list.length - 1, pick))
       screenFor = 0
@@ -346,7 +349,7 @@ export default defineBehavior({
       if (settingsMenu) return settingsMenu.draw()
       // The title card and the pause menu's "How to play" say how to play under the goal.
       const how = (screen.kind === 'title' && params.help) || screen.kind === 'help' ? howToPlay() : null
-      ui().showScreen({ kind: screen.kind, title: screen.title, text: screen.text, choices: choices.map((c) => c.label), selected, accent: screen.accent, backdrop: params.backdrop, keys: keys(), back: backHint(), controls: how?.controls, controlsText: how?.text, ...titleExtras(screen.kind) })
+      ui().showScreen({ kind: screen.kind, title: screen.title, text: screen.text, choices: choices.map((c) => c.label), selected, accent: screen.accent, backdrop: params.backdrop, keys: keys(), back: backHint(), controls: how?.controls, controlsText: how?.text, ...titleExtras(screen.kind), choiceParams: choices.map((c) => c.param ?? ''), ...(screen.texts ? { textParams: screen.texts } : {}) })
     }
 
     /** The how-to-play panel as play starts (a title card already said it). */
@@ -439,19 +442,19 @@ export default defineBehavior({
       const saved = saving() && !!store.progress
       const list: Choice[] = saved
         ? [
-            { label: params.continueText || 'Continue', run: () => continueSaved() },
-            { label: params.newGameText || 'New game', run: askNewGame },
+            { label: params.continueText || 'Continue', run: () => continueSaved(), param: 'continueText' },
+            { label: params.newGameText || 'New game', run: askNewGame, param: 'newGameText' },
           ]
-        : [{ label: params.startText || 'Start', run: begin }]
-      if (params.settings) list.push({ label: params.settingsText || 'Settings', run: () => openSettings('title', list.length - 1) })
-      showCard('title', name, goalLine(), params.titleColor, list, pickAt)
+        : [{ label: params.startText || 'Start', run: begin, param: 'startText' }]
+      if (params.settings) list.push({ label: params.settingsText || 'Settings', run: () => openSettings('title', list.length - 1), param: 'settingsText' })
+      showCard('title', name, goalLine(), params.titleColor, list, pickAt, { title: 'titleText', subtitle: 'subtitle' })
     }
 
     /** The Settings screen; its Back comes back to the menu or the title card, on Settings. */
     const openSettings = (from: 'pause' | 'title', at: number) => {
       if (from === 'pause') menu = 'settings'
       const title = params.settingsText || 'Settings'
-      showCard('settings', title, '', params.titleColor, [])
+      showCard('settings', title, '', params.titleColor, [], 0, { title: 'settingsText' })
       settingsMenu = new SettingsMenu(game, {
         title,
         accent: params.titleColor,
@@ -477,9 +480,10 @@ export default defineBehavior({
             newGame(game)
             begin()
           },
+          param: 'newGameText',
         },
-        { label: params.backText || 'Back', run: showTitle },
-      ], 1)
+        { label: params.backText || 'Back', run: showTitle, param: 'backText' },
+      ], 1, { title: 'newGameAsk', text: 'newGameAsk' })
     }
 
     const summary = (): string => {
@@ -507,10 +511,10 @@ export default defineBehavior({
       if (params.winSound) game.sound.play(params.winSound)
       fire(game, entity, 'won', { goal, time: played })
       const list: Choice[] = []
-      if (params.next) list.push({ label: params.nextText || 'Next level', run: () => leave(() => goToLevel(game, params.next)) })
-      list.push({ label: params.againText || 'Play again', run: () => leave(() => restartLevel(game, { fresh: true })) })
+      if (params.next) list.push({ label: params.nextText || 'Next level', run: () => leave(() => goToLevel(game, params.next)), param: 'nextText' })
+      list.push({ label: params.againText || 'Play again', run: () => leave(() => restartLevel(game, { fresh: true })), param: 'againText' })
       // A moment to see it (the exit's sparkle, the last coin) before the world stops.
-      game.after(0.6, () => showCard('win', params.winText || 'Level complete!', summary(), params.winColor, list))
+      game.after(0.6, () => showCard('win', params.winText || 'Level complete!', summary(), params.winColor, list, 0, { title: 'winText' }))
     }
 
     const lose = (why: 'defeated' | 'fell' | 'time' | 'link') => {
@@ -525,11 +529,11 @@ export default defineBehavior({
       const text = why === 'time' ? 'Time’s up' : why === 'fell' && !counted() ? 'You fell' : counted() ? 'Out of lives' : ''
       const list: Choice[] = []
       const back = checkpointOf(game)
-      if (back) list.push({ label: params.continueText || 'Continue', run: () => carryOn(back) })
-      list.push({ label: back ? params.startOverText || 'Start over' : params.tryAgainText || 'Try again', run: () => leave(() => restartLevel(game, { fresh: true })) })
+      if (back) list.push({ label: params.continueText || 'Continue', run: () => carryOn(back), param: 'continueText' })
+      list.push({ label: back ? params.startOverText || 'Start over' : params.tryAgainText || 'Try again', run: () => leave(() => restartLevel(game, { fresh: true })), param: back ? 'startOverText' : 'tryAgainText' })
       if (params.fade) ui().fade(0.35, 0.8, params.backdrop)
       // The defeat plays out (the hero falls) before the card.
-      game.after(why === 'defeated' ? 1.1 : 0.5, () => showCard('lose', params.loseText || 'Game over', text, params.loseColor, list))
+      game.after(why === 'defeated' ? 1.1 : 0.5, () => showCard('lose', params.loseText || 'Game over', text, params.loseColor, list, 0, { title: 'loseText' }))
     }
 
     /** Game over's "Continue": lives full again, back at the checkpoint, the level as it is. */
@@ -559,25 +563,25 @@ export default defineBehavior({
     }
     const showPauseMenu = (pickAt = 0) => {
       menu = 'pause'
-      const list: Choice[] = [{ label: params.resumeText || 'Resume', run: () => resumeGame() }]
+      const list: Choice[] = [{ label: params.resumeText || 'Resume', run: () => resumeGame(), param: 'resumeText' }]
       if (params.restartText) list.push({ label: params.restartText, run: () => {
         closePause()
         leave(() => restartLevel(game))
-      } })
-      if (params.help && params.helpLabel) list.push({ label: params.helpLabel, run: () => showHowToPlay() })
+      }, param: 'restartText' })
+      if (params.help && params.helpLabel) list.push({ label: params.helpLabel, run: () => showHowToPlay(), param: 'helpLabel' })
       if (params.settings) {
         const at = list.length
-        list.push({ label: params.settingsText || 'Settings', run: () => openSettings('pause', at) })
+        list.push({ label: params.settingsText || 'Settings', run: () => openSettings('pause', at), param: 'settingsText' })
       }
       if (params.title && params.quitText) list.push({ label: params.quitText, run: () => {
         closePause()
         leave(() => quitToTitle(game))
-      } })
-      showCard('pause', params.pauseText || 'Paused', '', params.titleColor, list, pickAt)
+      }, param: 'quitText' })
+      showCard('pause', params.pauseText || 'Paused', '', params.titleColor, list, pickAt, { title: 'pauseText' })
     }
     const showHowToPlay = () => {
       menu = 'help'
-      showCard('help', params.helpLabel || 'How to play', goalLine(), params.titleColor, [{ label: params.backText || 'Back', run: () => showPauseMenu(choicesIndexOfHelp()) }])
+      showCard('help', params.helpLabel || 'How to play', goalLine(), params.titleColor, [{ label: params.backText || 'Back', run: () => showPauseMenu(choicesIndexOfHelp()), param: 'backText' }], 0, { title: 'helpLabel' })
     }
     /** Where "How to play" sits in the menu (Back lands on it). */
     const choicesIndexOfHelp = () => 1 + (params.restartText ? 1 : 0)
@@ -695,6 +699,18 @@ export default defineBehavior({
     if (params.winEvent.trim()) game.events.on(params.winEvent.trim(), () => win())
 
     return {
+      /** Its words changed by hand in the editor's paused game: the card showing now says them at once. */
+      edited(change) {
+        if (!change.params || !screen) return
+        const words = params as unknown as Record<string, unknown>
+        const said = (param: string | undefined) => (param && typeof words[param] === 'string' && words[param] ? (words[param] as string) : null)
+        for (const choice of choices) choice.label = said(choice.param) ?? choice.label
+        const texts = screen.texts
+        if (screen.kind === 'confirm') [screen.title, screen.text] = splitAsk(params.newGameAsk || 'Start a new game?')
+        else if (screen.kind === 'title') screen.title = params.titleText || (params.titleImage ? '' : (game as { projectName?: string }).projectName || 'Ready?')
+        else screen.title = said(texts?.title) ?? screen.title
+        drawCard()
+      },
       get state() {
         return state
       },

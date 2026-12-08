@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { compareModulePaths, generateEntrySource, isBehaviorFile, pickEntryFile, RUNTIME_BOOT_SPECIFIER, scanBehaviorFiles } from './entry'
+import { compareModulePaths, EDIT_HOST_SPECIFIER, generateEntrySource, isBehaviorFile, pickEntryFile, RUNTIME_BOOT_SPECIFIER, scanBehaviorFiles } from './entry'
 
 const temps: string[] = []
 function project(files: Record<string, string>): string {
@@ -76,6 +76,14 @@ describe('generated entry', () => {
     expect(booted).toEqual({ projectName: 'P', mainScene: 'm.scene.json', modules: [{ path: 'behaviors/Ok.ts', exports: { default: 'ok' } }], entry: null, objectFiles: [] })
     expect(posted).toHaveLength(1)
     expect(posted[0]).toMatchObject({ channel: 'age-game', message: { type: 'error', message: 'behaviors/Bad.ts failed to load: top-level failure', fatal: false } })
+  })
+
+  it('Play builds can load the paused-game editing code on demand; exported games never reference it', () => {
+    const play = generateEntrySource({ projectName: 'P', mainScene: 'm.scene.json', behaviorFiles: [], entryFile: null, editHost: true })
+    expect(play).toContain(`loadEditHost: () => import(${JSON.stringify(EDIT_HOST_SPECIFIER)})`)
+    const exported = generateEntrySource({ projectName: 'P', mainScene: 'm.scene.json', behaviorFiles: [], entryFile: null, gameId: 'g-1' })
+    expect(exported).not.toContain('loadEditHost')
+    expect(exported).not.toContain(EDIT_HOST_SPECIFIER)
   })
 
   it('reports a runtime that fails to load, or a boot that rejects, as fatal', async () => {

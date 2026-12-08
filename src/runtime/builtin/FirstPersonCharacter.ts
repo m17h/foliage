@@ -71,7 +71,7 @@ export default defineBehavior({
 
     // Where it comes back after falling off the world (no checkpoint reached).
     const startAt = entity.getWorldPosition(new THREE.Vector3())
-    const startYaw = yaw
+    let startYaw = yaw
     const fall = new FallGuard(game, entity)
     /** Back at the last checkpoint (or where it started), standing still. */
     const respawn = () => {
@@ -90,6 +90,16 @@ export default defineBehavior({
     }
 
     return {
+      /** Moved or turned by hand (the editor's paused game): it comes back there, looking that way, standing still. */
+      edited(change) {
+        if (!change.transform) return
+        entity.getWorldPosition(startAt)
+        const forward = entity.getForward(new THREE.Vector3())
+        yaw = Math.atan2(-forward.x, -forward.z)
+        startYaw = yaw
+        velocity.set(0, 0, 0)
+        fall.reset()
+      },
       /** Puts it back at the last checkpoint (or where it started). Falling off the world does this by itself. */
       respawn,
       update() {

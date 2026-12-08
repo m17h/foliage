@@ -36,8 +36,9 @@ export default defineBehavior({
     return {
       start: apply,
       update: apply,
-      // Settings change while paused too (the pause menu shows them).
+      // Settings change while paused too (the pause menu shows them), and by hand in the editor's paused game.
       pausedUpdate: apply,
+      edited: () => apply(),
       destroy() {
         gameplayUI(game).setStyle(null)
       },

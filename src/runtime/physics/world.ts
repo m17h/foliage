@@ -753,6 +753,33 @@ export class PhysicsWorld implements Physics {
     this.buildCollider(body, body.collider.component, body.syncedScale)
   }
 
+  /**
+   * Gives a body a collider made from new settings (the editor changed its collider during Play), or
+   * none (null). Shapes come from the entity as it is now (mesh, sprite, model, scale); the body,
+   * its velocity, joints and character stay.
+   */
+  rebuildCollider(body: BodyImpl, component: ColliderComponent | null): void {
+    if (!this.bodies.has(body) || this.customShapes.has(body)) return
+    if (!component) {
+      if (!body.collider) return
+      this.byCollider.delete(body.collider.raw.handle)
+      this.world.removeCollider(body.collider.raw, true)
+      body.collider = null
+      return
+    }
+    // The world scale the body was last synced with (applyEntityPose / the step keep it current).
+    const scale = body.syncedScale
+    if (body.collider) {
+      // The collider object stays (game code may hold it): its settings change, then its shape is made again.
+      Object.assign(body.collider.component, component)
+      for (const key of Object.keys(body.collider.component) as (keyof ColliderComponent)[]) if (!(key in component)) delete body.collider.component[key]
+      this.buildCollider(body, body.collider.component, scale)
+    } else {
+      this.buildCollider(body, { ...component }, scale)
+    }
+    body.raw.wakeUp()
+  }
+
   private buildCollider(body: BodyImpl, component: ColliderComponent, scale: Vector3): void {
     let plan = planCollider(component, body.entity.meshComponent(), scale, body.kind, this.callbacks.geometry, body.entity.spriteBox(), body.entity.modelShape?.() ?? null)
     // Characters that asked for it stand on a rounded box of the same bounds (2D platformers: no corner catching).

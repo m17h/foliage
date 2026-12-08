@@ -56,6 +56,10 @@ export default defineBehavior({
       use() {
         reach(findPlayer(game))
       },
+      /** Moved by hand (the editor's paused game): when it is the checkpoint in use, the player comes back where it is now. */
+      edited(change) {
+        if (change.transform && reached) setCheckpoint(game, entity.getWorldPosition(here))
+      },
       /** Another checkpoint was reached: this one is not the one in use. */
       reset() {
         reached = false

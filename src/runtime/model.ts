@@ -66,6 +66,21 @@ export class ModelImpl implements Model {
     this.data.autoplay = name ? this.view.playing || (this.data.autoplay && !this.view.finished && !this.view.model) : this.data.autoplay
   }
 
+  /**
+   * The editor changed these settings of the model component during Play: they apply over what shows
+   * now (an animation game code plays goes on unless the change is about the animation itself).
+   */
+  applyEdit(changed: Partial<ModelComponent>): void {
+    const next: Record<string, unknown> = { ...this.view.component, ...changed }
+    for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
+    this.view.apply(next as ModelComponent)
+    for (const [key, value] of Object.entries(changed)) {
+      if (value === undefined) delete (this.data as Record<string, unknown>)[key]
+      else (this.data as Record<string, unknown>)[key] = value
+    }
+    this.sync()
+  }
+
   get file(): string {
     return this.view.component.file
   }

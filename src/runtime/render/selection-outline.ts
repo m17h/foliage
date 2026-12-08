@@ -1,5 +1,8 @@
 /**
- * Screen-space selection and hover outlines.
+ * Screen-space selection and hover outlines, drawn the same way by the
+ * editor's viewport and the paused game (Play in the editor: runtime/edit).
+ * Meshes opt in with the render layers `LAYER_SELECTED` / `LAYER_HOVER`
+ * (they stay on `LAYER_SCENE` too, so the picture is unchanged).
  *
  * 1. A multisampled mask target is filled with:
  *      depth  the depth of the whole scene (prepass, no color)
@@ -22,6 +25,7 @@
  * front never hide what is behind them.
  */
 import {
+  Box3,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -37,13 +41,29 @@ import {
   UnsignedByteType,
   Vector4,
   WebGLRenderTarget,
+  Vector3,
   type Camera,
   type Material,
   type Object3D,
+  type PerspectiveCamera,
+  type SkinnedMesh,
   type Texture,
   type WebGLRenderer,
 } from 'three'
-import { LAYER_HOVER, LAYER_SCENE, LAYER_SELECTED, THEME, hexToRgb } from './constants'
+
+/** Render layers: everything drawn is on SCENE; highlighted meshes also opt into SELECTED or HOVER for the outline's mask passes. */
+export const LAYER_SCENE = 0
+export const LAYER_SELECTED = 1
+export const LAYER_HOVER = 2
+
+/** Outline colors (sRGB hex): the editor's accent (styles/theme.css `--accent`), its lighter hover, and the dark band between object and stroke. */
+export const OUTLINE_COLORS = { select: '#6e7bff', hover: '#b4bbff', gap: '#0b0c10' } as const
+
+/** "#rrggbb" as normalized sRGB components (the composite shader writes sRGB directly). */
+function hexToRgb(hex: string): [number, number, number] {
+  const n = Number.parseInt(hex.slice(1), 16)
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
+}
 
 // Skinning and morph chunks: animated models are outlined in their current pose, not their bind pose.
 const maskVertex = /* glsl */ `
@@ -74,7 +94,7 @@ const maskFragment = /* glsl */ `
 
 /** Texture whose alpha masks the object (sprites), or null. */
 function spriteMap(object: Object3D): Texture | null {
-  if (!object.userData.sprite) return null
+  if (!object.userData.sprite && !object.userData.spriteView) return null
   const material = (object as Mesh).material as Material & { map?: Texture | null }
   return material.map ?? null
 }
@@ -225,11 +245,11 @@ export class OutlinePass {
       fragmentShader: compositeFragment,
       uniforms: {
         tMask: { value: this.target.texture },
-        uSelectColor: { value: hexToRgb(THEME.accent) },
-        uHoverColor: { value: hexToRgb('#b4bbff') },
+        uSelectColor: { value: hexToRgb(OUTLINE_COLORS.select) },
+        uHoverColor: { value: hexToRgb(OUTLINE_COLORS.hover) },
         uSelectWidth: { value: 2 },
         uGapWidth: { value: 1 },
-        uGapColor: { value: hexToRgb('#0b0c10') },
+        uGapColor: { value: hexToRgb(OUTLINE_COLORS.gap) },
         uHoverWidth: { value: 1 },
         uOccludedAlpha: { value: 0.38 },
         uHoverAlpha: { value: 0.55 },
@@ -333,4 +353,47 @@ export class OutlinePass {
     this.composite.dispose()
     for (const child of this.quadScene.children) (child as Mesh).geometry.dispose()
   }
+}
+
+const _box = new Box3()
+const _corner = new Vector3()
+
+/**
+ * The screen rectangle (device pixels, lower-left origin) covering `meshes` drawn by `camera` on a
+ * `width` x `height` buffer, grown by `pad`: what `OutlinePass.render` needs to draw. Null: the whole
+ * view (an animated skinned mesh, or a mesh reaching behind a perspective camera); `offscreen`: nothing to draw.
+ */
+export function outlineRect(meshes: readonly Mesh[], camera: Camera, width: number, height: number, pad: number): ScissorRect | null | 'offscreen' {
+  if (meshes.length === 0) return 'offscreen'
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  const perspective = (camera as PerspectiveCamera).isPerspectiveCamera === true
+  const near = perspective ? (camera as PerspectiveCamera).near : 0
+  for (const mesh of meshes) {
+    // Animated skinned meshes move outside their geometry's (bind pose) box: outline the whole view.
+    if ((mesh as SkinnedMesh).isSkinnedMesh) return null
+    const geometry = mesh.geometry
+    if (!geometry.boundingBox) geometry.computeBoundingBox()
+    _box.copy(geometry.boundingBox!)
+    for (let i = 0; i < 8; i++) {
+      _corner.set(i & 1 ? _box.max.x : _box.min.x, i & 2 ? _box.max.y : _box.min.y, i & 4 ? _box.max.z : _box.min.z)
+      _corner.applyMatrix4(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
+      if (perspective && _corner.z > -near) return null
+      _corner.applyMatrix4(camera.projectionMatrix)
+      const x = (_corner.x * 0.5 + 0.5) * width
+      const y = (_corner.y * 0.5 + 0.5) * height
+      minX = Math.min(minX, x)
+      maxX = Math.max(maxX, x)
+      minY = Math.min(minY, y)
+      maxY = Math.max(maxY, y)
+    }
+  }
+  const x0 = Math.max(0, Math.floor(minX) - pad)
+  const y0 = Math.max(0, Math.floor(minY) - pad)
+  const x1 = Math.min(width, Math.ceil(maxX) + pad)
+  const y1 = Math.min(height, Math.ceil(maxY) + pad)
+  if (x1 <= x0 || y1 <= y0) return 'offscreen'
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
 }

@@ -35,10 +35,8 @@ export default defineBehavior({
       const pool = [params.thing, ...params.mix].filter(Boolean)
       return pool[Math.floor(Math.random() * pool.length)] ?? ''
     }
-    if (!params.thing && !params.mix.some(Boolean)) {
-      console.warn(`Spawner: "${entity.name}" has nothing to spawn. On its card, choose a reusable object for "Spawns".`)
-      return {}
-    }
+    const nothing = () => !params.thing && !params.mix.some(Boolean)
+    if (nothing()) console.warn(`Spawner: "${entity.name}" has nothing to spawn. On its card, choose a reusable object for "Spawns".`)
     const spawned: Entity[] = []
     const center = new THREE.Vector3()
     const origin = new THREE.Vector3()
@@ -89,15 +87,20 @@ export default defineBehavior({
       },
       /** Makes one now (if "How many" and "At most at once" allow). */
       spawn(): Entity | null {
-        return room() && spawnOne() ? spawned[spawned.length - 1]! : null
+        return !nothing() && room() && spawnOne() ? spawned[spawned.length - 1]! : null
+      },
+      /** Its settings changed by hand (the editor's paused game): a spawn that failed is tried again. */
+      edited(change) {
+        if (change.params) failed = false
       },
 
       start() {
+        if (nothing()) return
         if (params.every === 0 && params.delay === 0) while (!failed && room() && (params.count > 0 || params.alive > 0)) if (!spawnOne()) break
       },
 
       update(dt) {
-        if (failed) return
+        if (failed || nothing()) return
         wait -= dt
         if (wait > 0) return
         if (params.every === 0) {

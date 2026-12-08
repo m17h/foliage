@@ -157,6 +157,10 @@ export default defineBehavior({
     }
 
     const api: HealthApi & Record<string, unknown> = {
+      /** Moved by hand (the editor's paused game): it comes back to where it was put. */
+      edited(change: { transform?: unknown }) {
+        if (change.transform) startAt.copy(entity.position)
+      },
       get amount() {
         return model.amount
       },

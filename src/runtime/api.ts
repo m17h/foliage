@@ -186,6 +186,23 @@ export interface BehaviorHooks {
   onTriggerExit?(other: Entity): void
   /** The entity (or its scene) is being destroyed. Undo anything not created through the engine. */
   destroy?(): void
+  /**
+   * The user changed this object by hand while the game is paused in the editor (or during Play):
+   * moved, turned or sized it, changed its settings or parts. Runs right after the change, even while
+   * paused. Behaviors that remember where it started (a platform's start, a home point, a base
+   * position) or a look they applied read it again here; the paused game then shows it at once.
+   */
+  edited?(change: EditChange): void
+}
+
+/** What the user changed by hand (`edited` hook). */
+export interface EditChange {
+  /** It was moved, turned or sized: its local position, rotation and scale just before (the new ones are on the entity). */
+  transform?: { position: Vector3; quaternion: Quaternion; scale: Vector3 }
+  /** Names of this behavior's parameters that changed. */
+  params?: string[]
+  /** Components that changed ("sprite", "mesh", "uiPlace", "name", "enabled"...). */
+  components?: string[]
 }
 
 export interface BehaviorContext<P extends ParamSpecs> {

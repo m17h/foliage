@@ -80,7 +80,9 @@ export async function boot(options: GameBootOptions): Promise<void> {
     await initPhysics()
     const saves = editor ? hostBackend(await savedText, (data) => host.post({ type: 'save', data })) : undefined
     const settings = editor ? hostBackend(early.settings ?? null, (data) => host.post({ type: 'settings', data })) : undefined
-    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, mainScene: options.mainScene, editor, saves, settings, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined })
+    // Play in the editor: the paused game can be changed by hand (runtime/edit, loaded when the editor first asks).
+    const loadEditHost = editor && typeof options.loadEditHost === 'function' ? options.loadEditHost : undefined
+    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, mainScene: options.mainScene, editor, saves, settings, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined, loadEditHost })
     window.__game = runtime
     stopEarlyListener()
     if (early.controls !== undefined) runtime.applyHostControls(early.controls)

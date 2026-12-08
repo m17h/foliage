@@ -23,20 +23,22 @@ import {
 } from 'three'
 import { defaultLayerId, sceneLayers } from '@shared/layers2d/ops'
 import { resolveParams } from '@shared/behavior'
-import type { ErrorOrigin, GameSnapshot, SnapshotEntity } from '@shared/play'
+import type { ErrorOrigin, GameSnapshot, SnapshotEntity, SpawnOrigin } from '@shared/play'
 import { SNAPSHOT_ENTITY_LIMIT } from '@shared/play'
 import {
   BEHAVIORS_KEY,
+  ComponentsSchema,
   EntitySchema,
   type CameraComponent,
   type Components,
+  type LightComponent,
   type Entity as SceneEntity,
   type MeshComponent,
   type ModelComponent,
   type SceneDoc,
   type SpriteComponent,
 } from '@shared/scene'
-import type { Behavior, BehaviorHooks, Entity, EntitySpec, Game, SpawnOptions } from './api'
+import type { Behavior, BehaviorHooks, EditChange, Entity, EntitySpec, Game, SpawnOptions } from './api'
 import { HOOK_NAMES, isBehavior, suspiciousHookNames, type HookName, type Registry, type RegisteredBehavior } from './behaviors'
 import { createLiveParams, type LiveParams } from './params'
 import type { ModelShape, SpriteBox } from './physics/colliders'
@@ -44,7 +46,7 @@ import { BodyImpl, type CollisionEvent, type PhysicsEntity, type PhysicsWorld } 
 import { applyLightComponent, applyMeshComponent, createLight } from './render/look'
 import type { PrimitiveLibrary } from './render/primitives'
 import { pixelPerfectFit, type SpriteAssets } from './render/sprites'
-import { swapOwner, type ErrorReporter, type Owner } from './scope'
+import { currentOwner, swapOwner, type ErrorReporter, type Owner } from './scope'
 import { SpriteImpl } from './sprite'
 import { ModelImpl } from './model'
 import { fitPoint, type ModelAssets } from './render/models'
@@ -64,6 +66,7 @@ import { traceOf } from './trace'
 import { JointSystem } from './physics/joints'
 import { specSourceIds } from './spec-sources'
 import { jointOf } from '@shared/joint/format'
+import { normalizeObjectPath } from '@shared/objects/format'
 
 /** Components the engine interprets; everything else is custom data. */
 const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'model', 'light', 'camera', 'body', 'collider', 'terrain', 'tilemap', 'effect', 'sound', BEHAVIORS_KEY])
@@ -104,6 +107,15 @@ export interface WorldServices {
   report: ErrorReporter
   /** Reports a problem with the scene or project that does not stop anything. */
   warn(message: string, origin?: ErrorOrigin): void
+  /** Told when the editor changed parts the game keeps elsewhere (live edits during Play; runtime/game.ts). */
+  edits?: {
+    /** A camera's settings changed (the view refits when it is the one in use). */
+    cameraChanged?(entity: EntityImpl): void
+    /** Its sequence changed (a playing one goes on with it). */
+    sequenceChanged?(entity: EntityImpl): void
+    /** Where its code-made UI sits changed (`uiPlace`). */
+    uiPlaced?(entity: EntityImpl): void
+  }
 }
 
 // --- behavior instances ------------------------------------------------------------------
@@ -179,6 +191,8 @@ export class EntityImpl implements Entity, PhysicsEntity {
   readonly childEntities: EntityImpl[] = []
   readonly instances: BehaviorInstance[] = []
   destroyed = false
+  /** What made it while the game ran (null: an object of the scene file, or one the editor added). */
+  origin: SpawnOrigin | null = null
   private _enabled: boolean
   private _active = false
   private _name: string
@@ -436,6 +450,15 @@ function round(value: number, digits = 4): number {
 
 const jsonClone = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T))
 
+/** The parameter whose value names this reusable object (a string, or a list holding it), or null. */
+function paramNaming(values: Readonly<Record<string, unknown>>, template: string): string | null {
+  const same = (value: unknown) => typeof value === 'string' && value !== '' && normalizeObjectPath(value) === template
+  for (const [key, value] of Object.entries(values)) {
+    if (same(value) || (Array.isArray(value) && value.some(same))) return key
+  }
+  return null
+}
+
 export class SceneWorld {
   /** Holds every entity's object. Its world matrix is always the identity. */
   readonly root = new Group()
@@ -528,18 +551,22 @@ export class SceneWorld {
   }
 
   /** Creates entities (flat list with `parent` ids; unknown parents attach under `parentOverride` or the root). */
-  private createAll(list: readonly SceneEntity[], parentOverride: EntityImpl | null, options?: SpawnOptions, aliases?: ReadonlyMap<string, string>): EntityImpl[] {
+  private createAll(list: readonly SceneEntity[], parentOverride: EntityImpl | null, options?: SpawnOptions, aliases?: ReadonlyMap<string, string>, origin?: SpawnOrigin, attachToExisting = false): EntityImpl[] {
     const created: EntityImpl[] = []
     const local = new Map<string, EntityImpl>()
     for (const source of list) {
       const entity = this.createEntity(source)
+      // Before behaviors run: their setup may look at it.
+      if (origin) entity.origin = origin
       created.push(entity)
       local.set(source.id, entity)
     }
-    // Parenting (parents may come after their children in the list). Roots go under `parentOverride`.
+    // Parenting (parents may come after their children in the list). Roots go under `parentOverride`;
+    // objects the editor adds may hang from objects already in the game.
     for (let i = 0; i < list.length; i++) {
       const source = list[i]!
-      const parent = source.parent !== null ? (local.get(source.parent) ?? null) : parentOverride
+      const existing = attachToExisting && source.parent !== null ? this.entities.get(source.parent) : undefined
+      const parent = source.parent !== null ? (local.get(source.parent) ?? (existing && !existing.destroyed && !local.has(existing.id) ? existing : null)) : parentOverride
       this.link(created[i]!, parent)
     }
     const first = created[0]
@@ -597,49 +624,10 @@ export class SceneWorld {
     if (source.layer) object.userData.layer2d = source.layer
 
     const c = components as Components
-    if (c.mesh) {
-      // A named material is shared (MaterialLibrary); otherwise the mesh has its own plain one.
-      const material = c.mesh.material && this.services.materials ? this.services.materials.get(c.mesh.material, c.mesh.shape === 'plane') : new MeshStandardMaterial()
-      const mesh = new Mesh(this.services.primitives.get(c.mesh.shape), material)
-      mesh.userData.entityId = entity.id
-      applyMeshComponent(mesh, material, c.mesh)
-      object.add(mesh)
-      entity.mesh = mesh
-    }
-    if (c.light) {
-      const { light, target } = createLight(c.light.kind)
-      light.userData.entityId = entity.id
-      applyLightComponent(light, c.light)
-      object.add(light)
-      if (target) object.add(target)
-      entity.light = light
-    }
-    if (c.sprite) {
-      const sprite = new SpriteImpl(this.services.sprites, c.sprite as SpriteComponent, {
-        name: entity.name,
-        spriteChanged: () => {
-          if (entity.body && !entity.destroyed) this.services.physics.refitCollider(entity.body)
-        },
-        warn: (message) => this.services.warn(message, { entityId: entity.id, entityName: entity.name }),
-      })
-      sprite.object.userData.entityId = entity.id
-      object.add(sprite.object)
-      entity.sprite = sprite
-      this.spriteEntities.add(entity)
-    }
-    if (c.model && this.services.models) {
-      const model = new ModelImpl(this.services.models, c.model as ModelComponent, {
-        name: entity.name,
-        modelChanged: () => {
-          if (entity.body && !entity.destroyed) this.services.physics.refitCollider(entity.body)
-        },
-        warn: (message) => this.services.warn(message, { entityId: entity.id, entityName: entity.name }),
-        entity,
-      }, entity.id)
-      object.add(model.view.object)
-      entity.model = model
-      this.modelEntities.add(entity)
-    }
+    if (c.mesh) this.addMesh(entity, c.mesh)
+    if (c.light) this.addLight(entity, c.light)
+    if (c.sprite) this.addSprite(entity, c.sprite as SpriteComponent)
+    if (c.model) this.addModel(entity, c.model as ModelComponent)
     if (c.terrain && this.services.terrains) {
       entity.terrain = new TerrainImpl(entity, c.terrain, {
         assets: this.services.terrains,
@@ -655,7 +643,7 @@ export class SceneWorld {
       entity.tilemap = new TilemapImpl(entity, c.tilemap, {
         assets: this.services.tilemaps,
         physics: this.services.physics,
-        spawn: (spec, parent) => this.spawn(spec, { parent }),
+        spawn: (spec, parent) => this.spawn(spec, { parent }, { tilemap: entity.id }),
         destroy: (e) => this.destroyEntity(e as EntityImpl),
         read: async (path) => {
           try {
@@ -670,10 +658,7 @@ export class SceneWorld {
       object.add(entity.tilemap.object)
       this.tilemapEntities.add(entity)
     }
-    if (c.effect && this.services.effects) {
-      entity.effect = new EffectImpl(object, c.effect, this.services.effects, () => entity.model)
-      this.effectEntities.add(entity)
-    }
+    if (c.effect) this.addEffect(entity, c.effect)
     if ((c as { sound?: unknown }).sound && this.services.sound) entity.soundPlayer = this.services.sound.entitySound(entity)
     const path = pathOf(components)
     if (path) entity.path = new PathImpl(object, path)
@@ -689,6 +674,62 @@ export class SceneWorld {
     const tags = components.tags
     if (Array.isArray(tags)) for (const tag of tags) if (typeof tag === 'string') this.indexTag(entity, tag)
     return entity
+  }
+
+  // Parts made from components (on creation, and again when the editor changes them during Play).
+
+  private addMesh(entity: EntityImpl, component: MeshComponent): void {
+    // A named material is shared (MaterialLibrary); otherwise the mesh has its own plain one.
+    const material = component.material && this.services.materials ? this.services.materials.get(component.material, component.shape === 'plane') : new MeshStandardMaterial()
+    const mesh = new Mesh(this.services.primitives.get(component.shape), material)
+    mesh.userData.entityId = entity.id
+    applyMeshComponent(mesh, material, component)
+    entity.object3D.add(mesh)
+    entity.mesh = mesh
+  }
+
+  private addLight(entity: EntityImpl, component: LightComponent): void {
+    const { light, target } = createLight(component.kind)
+    light.userData.entityId = entity.id
+    applyLightComponent(light, component)
+    entity.object3D.add(light)
+    if (target) entity.object3D.add(target)
+    entity.light = light
+  }
+
+  private addSprite(entity: EntityImpl, component: SpriteComponent): void {
+    const sprite = new SpriteImpl(this.services.sprites, component, {
+      name: entity.name,
+      spriteChanged: () => {
+        if (entity.body && !entity.destroyed) this.services.physics.refitCollider(entity.body)
+      },
+      warn: (message) => this.services.warn(message, { entityId: entity.id, entityName: entity.name }),
+    })
+    sprite.object.userData.entityId = entity.id
+    entity.object3D.add(sprite.object)
+    entity.sprite = sprite
+    this.spriteEntities.add(entity)
+  }
+
+  private addModel(entity: EntityImpl, component: ModelComponent): void {
+    if (!this.services.models) return
+    const model = new ModelImpl(this.services.models, component, {
+      name: entity.name,
+      modelChanged: () => {
+        if (entity.body && !entity.destroyed) this.services.physics.refitCollider(entity.body)
+      },
+      warn: (message) => this.services.warn(message, { entityId: entity.id, entityName: entity.name }),
+      entity,
+    }, entity.id)
+    entity.object3D.add(model.view.object)
+    entity.model = model
+    this.modelEntities.add(entity)
+  }
+
+  private addEffect(entity: EntityImpl, component: unknown): void {
+    if (!this.services.effects) return
+    entity.effect = new EffectImpl(entity.object3D, component, this.services.effects, () => entity.model)
+    this.effectEntities.add(entity)
   }
 
   private link(entity: EntityImpl, parent: EntityImpl | null): void {
@@ -1032,7 +1073,16 @@ export class SceneWorld {
     for (const child of children ?? []) this.flatten(child, entityId, out, aliases)
   }
 
-  spawn(source: EntitySpec | Entity, options?: SpawnOptions): Entity {
+  /** Play in the editor: what the game makes keeps the call stack that made it (`origin.stack`, mapped to file and line by the editor). */
+  recordSpawnStacks = false
+
+  /**
+   * Makes an object from a spec or a copy of an entity. `made`: what the engine knows of where it comes from
+   * (the reusable object it is a copy of, the tile map placing it); the rest of its origin (the behavior
+   * whose code runs now, the clone's source) is found here.
+   */
+  spawn(source: EntitySpec | Entity, options?: SpawnOptions, made?: { template?: string; tilemap?: string }): Entity {
+    const origin = this.spawnOrigin(source, made)
     let spec: EntitySpec
     let parent: EntityImpl | null = null
     if (source instanceof EntityImpl) {
@@ -1047,8 +1097,29 @@ export class SceneWorld {
     const flat: SceneEntity[] = []
     const aliases = new Map<string, string>()
     this.flatten(spec, null, flat, aliases)
-    const created = this.createAll(flat, parent, options, aliases)
+    const created = this.createAll(flat, parent, options, aliases, origin)
     return created[0]!
+  }
+
+  /** Where a spawned object comes from: the behavior running now (else the game's own code), and what `made` says. */
+  private spawnOrigin(source: EntitySpec | Entity, made: { template?: string; tilemap?: string } | undefined): SpawnOrigin {
+    const owner = currentOwner()
+    const maker = owner instanceof BehaviorInstance ? owner : null
+    const origin: SpawnOrigin = {
+      by: maker ? { entityId: maker.entity.id, entityName: maker.entity.name, behavior: maker.name, ...(maker.behavior.info.source ? { source: maker.behavior.info.source } : {}) } : null,
+    }
+    if (made?.template) {
+      origin.template = made.template
+      const param = maker ? paramNaming(maker.params.values, made.template) : null
+      if (param) origin.param = param
+    }
+    if (source instanceof EntityImpl) origin.clonedFrom = source.id
+    if (made?.tilemap) origin.tilemap = made.tilemap
+    if (this.recordSpawnStacks) {
+      const stack = new Error().stack
+      if (stack) origin.stack = stack.length > 4000 ? stack.slice(0, 4000) : stack
+    }
+    return origin
   }
 
   // --- destruction --------------------------------------------------------------------------
@@ -1146,6 +1217,370 @@ export class SceneWorld {
     return out
   }
 
+  // --- live edits (the editor changes the running game; runtime/edit) ---------------------------
+
+  /** Calls the `edited` hook of the object's behaviors (all of them, or only `behavior`): the user changed it by hand. */
+  notifyEdited(entity: EntityImpl, change: EditChange, behavior?: string): void {
+    if (entity.destroyed) return
+    for (const instance of [...entity.instances]) {
+      if (behavior === undefined || instance.name === behavior) this.callHook(instance, 'edited', change)
+    }
+    if (this.dirty) this.compact()
+  }
+
+  /**
+   * The editor moved, turned or sized an object: its local transform takes these values (relative to
+   * what it hangs from in the game), physics follows at once (moving bodies stop there, characters
+   * stand there, joints are made again where both sides are now) and its behaviors hear `edited`.
+   * `final`: the drag ended (resting bodies around wake up).
+   */
+  setTransform(entity: EntityImpl, pose: { position?: Vector3; quaternion?: Quaternion; scale?: Vector3 }, final = true): void {
+    if (entity.destroyed) return
+    const object = entity.object3D
+    const before = { position: object.position.clone(), quaternion: object.quaternion.clone(), scale: object.scale.clone() }
+    if (pose.position) object.position.copy(pose.position)
+    if (pose.quaternion) object.quaternion.copy(pose.quaternion)
+    if (pose.scale) object.scale.copy(pose.scale)
+    this.followMoved(entity)
+    if (final) this.services.physics.wakeAll()
+    this.notifyEdited(entity, { transform: before })
+  }
+
+  /** Physics, joints and surfaces follow an object (and what hangs from it) moved by hand. */
+  private followMoved(entity: EntityImpl): void {
+    const physics = this.services.physics
+    entity.object3D.updateWorldMatrix(true, true)
+    const moved = new Set<EntityImpl>()
+    const visit = (e: EntityImpl) => {
+      if (e.destroyed) return
+      moved.add(e)
+      for (const child of e.childEntities) visit(child)
+    }
+    visit(entity)
+    for (const e of moved) {
+      const body = e.body
+      if (body) {
+        const o = e.object3D
+        // What shows is where it is now: no blend from an earlier step.
+        if (body.shown) {
+          body.shown = false
+          body.simPosition.copy(o.position)
+          body.prevPosition.copy(o.position)
+          body.simQuaternion.copy(o.quaternion)
+          body.prevQuaternion.copy(o.quaternion)
+        }
+        physics.applyEntityPose(body)
+        if (body.kind === 'dynamic') body.stop()
+        if (body.character) physics.syncCharacterStart(body, true)
+      }
+      this.services.surfaces?.moved(e.id)
+    }
+    for (const joint of [...this.joints.joints.values()]) {
+      if (moved.has(joint.owner as EntityImpl) || (joint.targetEntity && moved.has(joint.targetEntity as EntityImpl))) this.joints.rebuild(joint)
+    }
+  }
+
+  /**
+   * The editor changed an object's components (a value per changed key; null or undefined: removed), its
+   * name, whether it is enabled, or its 2D layer (null: none). `previous`: those components as the editor
+   * had them before, when known: sprites and models then change only what changed, so an animation game
+   * code plays goes on. Returns what changed and what shows only the next time the game starts.
+   */
+  setComponents(
+    entity: EntityImpl,
+    components: Readonly<Record<string, unknown>>,
+    previous: Readonly<Record<string, unknown>> | null = null,
+    extra: { name?: string; enabled?: boolean; layer?: string | null } = {},
+  ): { changed: string[]; later: string[] } {
+    const changed: string[] = []
+    const later: string[] = []
+    if (entity.destroyed) return { changed, later }
+    if (typeof extra.name === 'string') {
+      entity.name = extra.name
+      changed.push('name')
+    }
+    if (extra.layer !== undefined) {
+      if (typeof extra.layer === 'string' && extra.layer) entity.object3D.userData.layer2d = extra.layer
+      else delete entity.object3D.userData.layer2d
+      changed.push('layer')
+    }
+    let look = false
+    for (const [key, raw] of Object.entries(components)) {
+      try {
+        const value = raw === null || raw === undefined ? undefined : this.checkedComponent(key, raw)
+        const result = this.applyComponent(entity, key, value, previous?.[key])
+        if (result === 'later') later.push(key)
+        else changed.push(key)
+        if (key === 'mesh' || key === 'model' || key === 'surface' || key === 'decal') look = true
+      } catch (error) {
+        this.services.warn(`"${entity.name}": the change to "${key}" could not be shown while playing (${error instanceof Error ? error.message : String(error)}); it shows the next time the game starts.`, { entityId: entity.id, entityName: entity.name })
+        later.push(key)
+      }
+    }
+    if (look) this.services.surfaces?.apply({ id: entity.id, object: entity.object3D, components: entity.components as Components, mesh: entity.mesh, model: entity.model?.view ?? null })
+    if (typeof extra.enabled === 'boolean') {
+      entity.enabled = extra.enabled
+      changed.push('enabled')
+    }
+    // Behaviors whose parameters changed heard it already (`params`).
+    const parts = changed.filter((key) => key !== BEHAVIORS_KEY)
+    if (parts.length) this.notifyEdited(entity, { components: parts })
+    return { changed, later }
+  }
+
+  /** A component as the scene format reads it (defaults filled); throws with the reason when it is not valid. */
+  private checkedComponent(key: string, value: unknown): unknown {
+    const parsed = ComponentsSchema.safeParse({ [key]: value })
+    if (!parsed.success) throw new Error(parsed.error.issues.slice(0, 2).map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
+    return (parsed.data as Record<string, unknown>)[key]
+  }
+
+  /** An earlier value read as the scene format reads it (defaults filled, so they never count as changes), or null when unknown or not valid. */
+  private parsedOrNull(key: string, value: unknown): unknown {
+    if (value === undefined || value === null) return null
+    try {
+      return this.checkedComponent(key, value)
+    } catch {
+      return null
+    }
+  }
+
+  /** Applies one component to a live object; 'later' when it can only show the next time the game starts. */
+  private applyComponent(entity: EntityImpl, key: string, value: unknown, previous: unknown): 'done' | 'later' {
+    const c = entity.components as Record<string, unknown>
+    const set = () => {
+      if (value === undefined) delete c[key]
+      else c[key] = jsonClone(value)
+    }
+    const physics = this.services.physics
+    switch (key) {
+      case 'mesh':
+        this.editMesh(entity, value as MeshComponent | undefined)
+        set()
+        if (entity.body?.collider) physics.rebuildCollider(entity.body, entity.body.collider.component)
+        return 'done'
+      case 'light':
+        this.editLight(entity, value as LightComponent | undefined)
+        set()
+        return 'done'
+      case 'sprite': {
+        const sprite = value as SpriteComponent | undefined
+        if (!sprite) {
+          if (entity.sprite) {
+            entity.sprite.dispose()
+            entity.sprite = null
+            this.spriteEntities.delete(entity)
+          }
+          set()
+        } else if (!entity.sprite) {
+          set()
+          this.addSprite(entity, c.sprite as SpriteComponent)
+        } else {
+          entity.sprite.applyEdit(changedFields(this.parsedOrNull(key, previous), sprite) as Partial<SpriteComponent>)
+        }
+        if (entity.body?.collider) physics.refitCollider(entity.body)
+        return 'done'
+      }
+      case 'model': {
+        const model = value as ModelComponent | undefined
+        if (!model) {
+          if (entity.model) {
+            entity.model.dispose()
+            entity.model = null
+            this.modelEntities.delete(entity)
+          }
+          set()
+        } else if (!entity.model) {
+          set()
+          this.addModel(entity, c.model as ModelComponent)
+        } else {
+          entity.model.applyEdit(changedFields(this.parsedOrNull(key, previous), model) as Partial<ModelComponent>)
+        }
+        if (entity.body?.collider) physics.refitCollider(entity.body)
+        return 'done'
+      }
+      case 'camera': {
+        const camera = value as CameraComponent | undefined
+        const current = c.camera as CameraComponent | undefined
+        // A camera added or taken away, or another projection: the game picks its cameras as it starts.
+        if (!camera || !current || !entity.camera || camera.projection !== current.projection) return 'later'
+        set()
+        updateCamera(entity.camera, camera)
+        this.services.edits?.cameraChanged?.(entity)
+        return 'done'
+      }
+      case 'body':
+      case 'collider': {
+        // Ground made of tiles or terrain keeps the body it builds itself.
+        if (entity.terrain || entity.tilemap) return 'later'
+        if (entity.body?.character && key === 'body' && !value) return 'later'
+        const hadBody = !!c.body
+        set()
+        this.editPhysics(entity, key, hadBody)
+        return 'done'
+      }
+      case 'effect':
+        if (entity.effect) {
+          entity.effect.dispose()
+          entity.effect = null
+          this.effectEntities.delete(entity)
+        }
+        set()
+        if (value !== undefined) this.addEffect(entity, c.effect)
+        return 'done'
+      case 'terrain':
+      case 'tilemap':
+        // Their files and settings are read as the game starts.
+        return 'later'
+      case 'path':
+        if (value === undefined) {
+          delete c.path
+          entity.path = null
+        } else this.setPath(entity.id, value)
+        return 'done'
+      case 'joint':
+        this.setJoint(entity.id, value ?? null)
+        return 'done'
+      case 'sequence':
+        this.setSequence(entity.id, value ?? null)
+        this.services.edits?.sequenceChanged?.(entity)
+        return 'done'
+      case BEHAVIORS_KEY:
+        return this.editBehaviors(entity, (value ?? {}) as Record<string, Record<string, unknown>>, previous as Record<string, Record<string, unknown>> | undefined)
+      case 'tags':
+        this.setTags(entity, value ?? [])
+        return 'done'
+      case 'sound':
+        set()
+        if (value !== undefined && !entity.soundPlayer && this.services.sound) entity.soundPlayer = this.services.sound.entitySound(entity)
+        return 'done'
+      case 'uiPlace':
+        set()
+        this.services.edits?.uiPlaced?.(entity)
+        return 'done'
+      default:
+        // Surfaces, decals, links and custom data are read from the components as they are now.
+        set()
+        return 'done'
+    }
+  }
+
+  private editMesh(entity: EntityImpl, component: MeshComponent | undefined): void {
+    const mesh = entity.mesh
+    if (!component) {
+      if (mesh) {
+        mesh.removeFromParent()
+        if (!mesh.material.userData.sharedMaterial) mesh.material.dispose()
+        entity.mesh = null
+      }
+      return
+    }
+    if (!mesh) {
+      this.addMesh(entity, component)
+      return
+    }
+    const geometry = this.services.primitives.get(component.shape)
+    if (mesh.geometry !== geometry) mesh.geometry = geometry
+    // A named material is shared (MaterialLibrary); otherwise the mesh has its own plain one.
+    const wanted = component.material && this.services.materials ? this.services.materials.get(component.material, component.shape === 'plane') : null
+    const current = mesh.material
+    if (wanted && current !== wanted) {
+      if (!current.userData.sharedMaterial) current.dispose()
+      mesh.material = wanted
+    } else if (!wanted && current.userData.sharedMaterial) mesh.material = new MeshStandardMaterial()
+    applyMeshComponent(mesh, mesh.material, component)
+  }
+
+  private editLight(entity: EntityImpl, component: LightComponent | undefined): void {
+    const current = (entity.components as Components).light
+    if (entity.light && (!component || component.kind !== current?.kind)) {
+      const light = entity.light
+      // A spot or directional light aims at its target object, which hangs next to it.
+      const target = (light as { target?: Object3D }).target
+      light.removeFromParent()
+      if (target && target.parent === entity.object3D) target.removeFromParent()
+      light.dispose()
+      entity.light = null
+    }
+    if (!component) return
+    if (!entity.light) this.addLight(entity, component)
+    else applyLightComponent(entity.light, component)
+  }
+
+  /** The body or collider component changed: the body takes the new settings, or is made again when it must be. */
+  private editPhysics(entity: EntityImpl, key: 'body' | 'collider', hadBody: boolean): void {
+    const physics = this.services.physics
+    const c = entity.components as Components
+    const body = entity.body
+    entity.object3D.updateWorldMatrix(true, false)
+    if (!c.body && !c.collider) {
+      if (body) {
+        this.joints.gone(entity)
+        physics.detach(body)
+        entity.body = null
+      }
+      return
+    }
+    // A body appears, or its component comes or goes (a collider alone makes a static body): it is made again.
+    if (!body || (key === 'body' && hadBody !== !!c.body)) {
+      if (body) physics.detach(body)
+      entity.body = physics.attach(entity, c.body, c.collider)
+    } else if (key === 'collider') {
+      physics.rebuildCollider(body, c.collider ?? null)
+    } else if (c.body) {
+      body.kind = c.body.kind
+      body.mass = c.body.mass
+      body.gravityScale = c.body.gravityScale
+      body.linearDamping = c.body.linearDamping
+      body.angularDamping = c.body.angularDamping
+      body.lockRotation = c.body.lockRotation
+      body.wakeUp()
+    }
+    // Joints it holds or is held by are made again with its body as it is now.
+    for (const joint of [...this.joints.joints.values()]) if (joint.owner === entity || joint.targetEntity === entity) this.joints.rebuild(joint)
+  }
+
+  /** Behaviors' settings changed: running ones take them at once; behaviors added or taken away come with the next start. */
+  private editBehaviors(entity: EntityImpl, next: Record<string, Record<string, unknown>>, previous: Record<string, Record<string, unknown>> | undefined): 'done' | 'later' {
+    const running = new Set(entity.instances.map((i) => i.name))
+    let later = false
+    for (const name of Object.keys(next)) if (!running.has(name)) later = true
+    for (const name of running) if (!(name in next)) later = true
+    for (const [name, params] of Object.entries(next)) {
+      if (!running.has(name)) continue
+      const before = previous?.[name] ?? ((entity.components as Components).behaviors?.[name] as Record<string, unknown> | undefined) ?? {}
+      const keys = changedKeys(before, params)
+      if (!keys.length) continue
+      this.setParams(entity.id, name, params)
+      this.notifyEdited(entity, { params: keys }, name)
+    }
+    return later ? 'later' : 'done'
+  }
+
+  /** The editor added objects to the scene during Play (ids kept; ones already here are left as they are). Returns those made. */
+  addEntities(list: readonly SceneEntity[]): EntityImpl[] {
+    const fresh: SceneEntity[] = []
+    for (const raw of list) {
+      const parsed = EntitySchema.safeParse(raw)
+      if (!parsed.success) {
+        this.services.warn(`An object added in the editor could not be made while playing: ${parsed.error.issues[0]?.message ?? 'not valid'}.`)
+        continue
+      }
+      if (!this.entities.has(parsed.data.id) && !fresh.some((e) => e.id === parsed.data.id)) fresh.push(parsed.data)
+    }
+    if (!fresh.length) return []
+    return this.createAll(fresh, null, undefined, undefined, undefined, true)
+  }
+
+  /** The editor removed objects from the scene during Play (with what hangs from them); unknown ids are skipped. */
+  removeEntities(ids: readonly string[]): void {
+    for (const id of ids) {
+      const entity = this.entities.get(id)
+      if (entity && !entity.destroyed) this.destroyEntity(entity)
+    }
+    if (this.dirty) this.compact()
+  }
+
   // --- host requests ------------------------------------------------------------------------
 
   /** The editor changed a Path's points or settings during Play: followers use the new route at once. */
@@ -1198,6 +1633,16 @@ export class SceneWorld {
     return true
   }
 
+  /** Like `setParams`, for a change made by hand while the game is paused: the behavior also hears `edited` with what changed. */
+  editParams(entityId: string, behavior: string, params: Record<string, unknown>): boolean {
+    const entity = this.entities.get(entityId)
+    const before = ((entity?.components as Components | undefined)?.behaviors?.[behavior] ?? {}) as Record<string, unknown>
+    const keys = changedKeys(before, params && typeof params === 'object' ? params : {})
+    if (!entity || !this.setParams(entityId, behavior, params)) return false
+    if (keys.length) this.notifyEdited(entity, { params: keys }, behavior)
+    return true
+  }
+
   /** Resolved values for every attached behavior (for tests and debugging). */
   resolvedParams(entityId: string, behavior: string): Record<string, unknown> | null {
     const entity = this.entities.get(entityId)
@@ -1236,14 +1681,50 @@ export class SceneWorld {
       if (animator) item.animator = { state: animator.state, action: animator.action, clips: animator.weights().map((w) => `${w.clip} ${w.weight}${w.layer === 'base' ? '' : ` (${w.layer})`}`) }
       const sprite = entity.sprite
       if (sprite && (sprite.animation || sprite.direction || sprite.flipX)) item.sprite = { animation: sprite.animation, ...(sprite.direction ? { direction: sprite.direction } : {}), ...(sprite.flipX ? { flipX: true } : {}) }
+      if (entity.origin) item.madeBy = madeByOf(entity.origin)
       entities.push(item)
     }
     return { scene, time: round(time, 3), frame, paused, entities, truncated: count > entities.length }
   }
 }
 
+/** An origin as play reports show it: without the call stack (long, and only the editor can read it). */
+function madeByOf(origin: SpawnOrigin): SpawnOrigin {
+  const { stack: _stack, ...rest } = origin
+  return rest
+}
+
 function boundsArrays(box: Box3): { min: [number, number, number]; max: [number, number, number] } {
   return { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] }
+}
+
+/** Keys whose values differ (JSON) between two plain objects. */
+function changedKeys(before: Readonly<Record<string, unknown>>, after: Readonly<Record<string, unknown>>): string[] {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)])
+  return [...keys].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
+}
+
+/** The settings of a component that changed (removed ones as undefined); all of them when the earlier value is unknown. */
+function changedFields(previous: unknown, next: object): Record<string, unknown> {
+  if (!previous || typeof previous !== 'object') return { ...next }
+  const out: Record<string, unknown> = {}
+  for (const key of changedKeys(previous as Record<string, unknown>, next as Record<string, unknown>)) out[key] = (next as Record<string, unknown>)[key]
+  return out
+}
+
+/** A camera object takes new settings of the same projection (the view refits it to its size). */
+function updateCamera(camera: PerspectiveCamera | OrthographicCamera, component: CameraComponent): void {
+  camera.near = component.near
+  camera.far = component.far
+  if (camera instanceof PerspectiveCamera) camera.fov = component.fov
+  else {
+    const s = component.orthoSize
+    camera.left = -s
+    camera.right = s
+    camera.top = s
+    camera.bottom = -s
+  }
+  camera.updateProjectionMatrix()
 }
 
 function createCamera(component: CameraComponent): PerspectiveCamera | OrthographicCamera {

@@ -28,6 +28,7 @@ function engine(): EnginePaths {
   const runtimeDir = dir({
     'boot.ts': `import { GAME_CHANNEL } from '@shared/play'\nexport function boot(options: unknown) { (globalThis as any).booted = [GAME_CHANNEL, options] }\n`,
     'index.ts': `export const defineBehavior = <T>(definition: T): T => definition\n`,
+    'edit/host.ts': `export function createEditHost() { return 'edit host' }\n`,
   })
   return { runtimeDir, sharedDir: join(repo, 'src', 'shared'), nodeModulesDir: join(repo, 'node_modules') }
 }
@@ -107,6 +108,8 @@ describe('esbuild runner', () => {
     expect(wasm).toHaveLength(1)
     // Wrapped to run on first import() (runtime/nav/recast.ts), not when the game starts.
     expect(result.js).toMatch(/var init_recast_navigation_wasm_compat = __esm\(/)
+    // Play builds carry the code that edits the paused game (loaded when the editor first asks; exports never do).
+    expect(result.js).toContain('foliage-edit-pick')
   })
 
   it('reports syntax errors with project file, line, column and line text', async () => {

@@ -399,6 +399,12 @@ export default defineBehavior({
       calm() {
         brain.reset()
       },
+      /** Moved or turned by hand (the editor's paused game): where it was put is its home, facing as it faces now. */
+      edited(change) {
+        if (!change.transform) return
+        entity.getWorldPosition(home)
+        startFacing.copy(mover.facing)
+      },
 
       start() {
         entity.getWorldPosition(home)

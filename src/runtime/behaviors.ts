@@ -19,6 +19,7 @@ export const HOOK_NAMES = [
   'onTriggerEnter',
   'onTriggerExit',
   'destroy',
+  'edited',
 ] as const satisfies readonly (keyof BehaviorHooks)[]
 export type HookName = (typeof HOOK_NAMES)[number]
 

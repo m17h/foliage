@@ -100,6 +100,8 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
         behaviorFiles,
         entryFile,
         objectFiles: await scanObjectFiles(projectRoot),
+        // Play in the editor: the paused game can be changed by hand (exports leave this code out).
+        editHost: true,
       })
       const esbuild = await load()
       if (!ctx) {

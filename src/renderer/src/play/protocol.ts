@@ -7,7 +7,9 @@ import { z } from 'zod'
 import { BehaviorInfoSchema, type BehaviorInfo } from '@shared/behavior'
 import { TRACE_BATCH } from '@shared/event-trace'
 import {
+  EDIT_POSES_MAX,
   GAME_CHANNEL,
+  PICK_MAX,
   SNAPSHOT_ENTITY_LIMIT,
   type ErrorOrigin,
   type GameMessage,
@@ -63,6 +65,80 @@ const StatsSchema = z.object({
   breakdown: BreakdownSchema.optional().catch(undefined),
 })
 
+// --- pause and change: what the paused game reports (shared/play.ts) ---------------------------
+
+const MAX_ID = 400
+const quat = z.tuple([finite, finite, finite, finite])
+const mat4 = z.array(finite).length(16)
+const count = (max: number) => z.number().int().min(0).max(max)
+
+const SpawnOriginSchema = z.object({
+  by: z.object({ entityId: capped(MAX_ID), entityName: capped(200), behavior: capped(80), source: capped(500).optional() }).nullable(),
+  template: capped(500).optional(),
+  param: capped(80).optional(),
+  clonedFrom: capped(MAX_ID).optional(),
+  tilemap: capped(MAX_ID).optional(),
+  stack: capped(MAX_STACK).optional(),
+})
+
+const PoseSchema = z.object({
+  local: z.object({ position: vec3, rotation: vec3, scale: vec3 }),
+  world: z.object({ position: vec3, quaternion: quat, scale: vec3 }),
+  parent: capped(MAX_ID).nullable(),
+  parentWorld: mat4,
+  sceneParent: capped(MAX_ID).nullable().optional(),
+  sceneParentWorld: mat4.optional(),
+  bounds: z.object({ min: vec3, max: vec3 }).nullable(),
+})
+
+const PickHitSchema = z.object({
+  id: capped(MAX_ID),
+  name: capped(200),
+  chain: z.array(capped(MAX_ID)).max(64),
+  behaviors: z.array(capped(80)).max(64),
+  kind: capped(40),
+  inScene: z.boolean(),
+  point: vec3,
+  normal: vec3.nullable(),
+  pose: PoseSchema,
+  madeBy: SpawnOriginSchema.optional(),
+})
+
+const UiRefSchema = z.object({
+  part: capped(40).optional(),
+  screen: capped(40).optional(),
+  choice: count(10_000).optional(),
+  param: capped(80).optional(),
+  source: capped(MAX_ID).optional(),
+  doc: capped(500).optional(),
+  node: capped(200).optional(),
+  owner: capped(MAX_ID).optional(),
+  behavior: capped(80).optional(),
+  index: count(100_000).optional(),
+})
+
+const UiRectSchema = z.object({ x: finite, y: finite, width: finite.min(0), height: finite.min(0) })
+
+const UiHitSchema = UiRefSchema.extend({
+  kind: z.enum(['part', 'node', 'code']),
+  label: capped(200),
+  rect: UiRectSchema,
+  text: capped(200).optional(),
+})
+
+const EditCameraSchema = z.object({
+  projection: z.enum(['perspective', 'orthographic']),
+  position: vec3,
+  quaternion: quat,
+  fov: finite.min(0).max(180),
+  zoom: finite.min(0),
+  near: finite.min(0),
+  far: finite.min(0),
+  orthoHeight: finite.min(0),
+})
+
+const PointSchema = z.object({ x: finite, y: finite })
+
 const SnapshotEntitySchema = z.object({
   id: capped(200),
   name: capped(200),
@@ -73,6 +149,7 @@ const SnapshotEntitySchema = z.object({
   behaviors: z.array(capped(80)).max(64),
   animator: z.object({ state: capped(40), action: capped(80), clips: z.array(capped(200)).max(8) }).optional(),
   sprite: z.object({ animation: capped(80), direction: capped(40).optional(), flipX: z.boolean().optional() }).optional(),
+  madeBy: SpawnOriginSchema.optional(),
 })
 
 const SnapshotSchema = z.object({
@@ -133,6 +210,18 @@ const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('settings'), data: z.string().max(210_000).nullable() }),
   // New event trace entries (shared/event-trace.ts).
   z.object({ type: z.literal('trace'), entries: z.array(TraceEntrySchema).max(TRACE_BATCH + 64), lost: z.number().int().nonnegative() }),
+  // Pause and change: answers and reports of the paused game.
+  z.object({ type: z.literal('pick'), requestId: z.number().int().nonnegative(), ui: UiHitSchema.nullable(), hits: z.array(PickHitSchema).max(PICK_MAX) }),
+  z.object({
+    type: z.literal('edit-hovered'),
+    at: PointSchema.nullable(),
+    hit: z.object({ id: capped(MAX_ID), name: capped(200), kind: capped(40), inScene: z.boolean() }).nullable(),
+    ui: UiHitSchema.nullable(),
+  }),
+  z.object({ type: z.literal('edit-view'), camera: EditCameraSchema, size: z.object({ width: finite.min(0).max(100_000), height: finite.min(0).max(100_000) }), flat: z.boolean(), free: z.boolean() }),
+  z.object({ type: z.literal('poses'), requestId: z.number().int().nonnegative().nullable(), poses: z.array(z.object({ id: capped(MAX_ID), pose: PoseSchema.nullable() })).max(EDIT_POSES_MAX) }),
+  z.object({ type: z.literal('edit-applied'), entityId: capped(MAX_ID), later: z.array(capped(40)).max(64) }),
+  z.object({ type: z.literal('edit-ui-rect'), ui: UiRefSchema, rect: UiRectSchema.nullable() }),
 ])
 
 /**

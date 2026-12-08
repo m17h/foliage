@@ -416,6 +416,12 @@ export default defineBehavior({
     }
 
     return {
+      /** Moved by hand (the editor's paused game): it starts over from there, standing still. */
+      edited(change) {
+        if (!change.transform) return
+        start.copy(entity.position)
+        motor.reset()
+      },
       /** The velocity it moves with (m/s; x right, y up). */
       get velocity() {
         return motor.velocity

@@ -181,3 +181,63 @@ Screenshots: `node scripts/shot.mjs` with `--demo ring-runner` / `lantern-hollow
 3. **Editor pause-edit session + G5** (L/XL): controller bridge, undo memory, held restart, scene tracking, overlay (gizmo, camera, picks, hover, drops), PlayLayer bar, toolbar, commands/keys, F-key forwarding, inspector additions, Saved pill, hints, Learn/Find, Ask AI, agent context, `play_game pause/pick/view`, `update_entity fromGame`.
 4. **Game UI in the paused game** (L): UI handles, kit part move/resize, inline text, `PartSettings`, code-UI place/size, UI-doc store + undo registry, Screen part inspector, Preview screens lists documents, make-my-own buttons, GameRules/Hud params.
 5. **Proof and polish** (M): convert demo HUDs to UI documents, UI scenarios, screenshots, README/BUILD-PLAN, the 4g done-check.
+
+## Implementation notes (chunk 1)
+
+Written 2026-12-08 after the game side was built. Where the code differs from the text above:
+
+- **Loading the edit host.** The runtime cannot tell an export from Play by itself, and exports bundle with
+  code splitting (a plain `import()` in the runtime would ship as a chunk). So the *generated bundle entry*
+  of Play builds passes `loadEditHost: () => import('foliage:runtime-edit')` to `boot()` (`main/game/entry.ts`
+  `editHost: true`, resolved to `src/runtime/edit/host.ts` in `resolve.ts`); exports never reference it
+  (checked in `export/bundle.test.ts`). `GameRuntime` loads it on the first edit message when `editor=1`,
+  queueing messages meanwhile. The seam types are in `src/runtime/edit-link.ts`.
+- **Live edits do not need `edit {on}`**: `set-transform`, `set-components`, `add-entities`,
+  `remove-entities`, `set-entities` and `pick` work whenever the editor sends them (also while playing);
+  hover, outlines, `edit-view` and the Look around camera only while editing is on.
+- **Moved files**: `viewport/engine/outline.ts` → `src/runtime/render/selection-outline.ts` (also exports
+  `LAYER_SCENE/SELECTED/HOVER`, `OUTLINE_COLORS`, and `outlineRect`, which the editor viewport now uses for
+  its scissor rect); `viewport/engine/alphaMask.ts` → `src/runtime/render/sprites/alpha-mask.ts`;
+  `compareHits`/`PICK_ALPHA`/`visibleHit`/`hitEntityId` → `src/runtime/edit/pick-math.ts`; the core of
+  `layers2d/picking.ts` (`shiftToDrawn`, the hidden/locked layer test) → `src/runtime/render/layers2d/shift.ts`
+  (the editor's `layers2d/picking.ts` keeps its API and calls it). The editor's look is unchanged.
+- **Outlines in the game** mark meshes with the outline layers only while the outline is drawn and hide
+  every scene child but the world's root for its masks (the sky is a screen triangle there). Terrain ground
+  is never outlined (too big); its objects are.
+- **Picking** leaves out particles, weather and see-through materials (opacity < 0.02); lights and cameras
+  have nothing to hit (select them from the Objects panel). Objects whose `locked` component is true (or
+  inside one) are skipped even without the editor's `locked` list.
+- **`edited` hook** is `edited(change: EditChange)` with `transform` = the local pose *before* (position,
+  quaternion, scale), `params` = changed parameter names, `components` = changed keys ("name", "enabled",
+  "layer" included). Implemented in ScreenStyle, Hud, GameRules (card words), DayNightClock, MovingPlatform,
+  Patroller, Wanderer, Enemy, Door, Switch, Pickup, Breakable, Health, Checkpoint, Spawner (retries; no longer
+  gives up its hooks when it has nothing to spawn yet), PlatformerCharacter, ThirdPersonCharacter,
+  FirstPersonCharacter. `set-params` calls it only while the editor has the game paused.
+- **`set-transform` channels are relative to the scene file's parent** (`parent`, or the last one known).
+  When the game hung the object elsewhere, the runtime converts through the world; when the editor changed
+  the parent and the game had kept the file's, the game reparents too.
+- **Copies in `add-entities`** may come compact (`copyOf` only) or already expanded (root + `<id>/<part>`):
+  only unexpanded ones are expanded.
+- **`edit-applied {later}`** keys: `terrain`, `tilemap`, `camera` (added, removed or another projection),
+  `behaviors` (added or removed), body/collider of terrains and tile maps, and any component whose live
+  change failed (a warning says why).
+- `uiPlace` lives in `src/shared/gameplay/ui-place.ts`; the applier (`src/runtime/gameplay/ui-place.ts`) runs
+  in every game, also exported ones. The inspector does not hide the `uiPlace` key yet (chunk 3/4).
+
+### Final message shapes (`src/shared/play.ts`)
+
+Editor → game: `edit {on, locked?}` · `pick {requestId, x, y, max?, ui?}` · `edit-hover {at: {x, y} | null}` ·
+`edit-highlight {selected, ui?: UiRef | null}` · `edit-camera {camera: EditCamera | null}` ·
+`edit-poses {requestId, ids}` · `set-transform {entityId, parent?, position?, rotation?, scale?, final}` ·
+`set-components {entityId, components, name?, enabled?, layer?}` · `add-entities {entities}` ·
+`remove-entities {ids}` · `set-entities {entities, removed?}`.
+
+Game → editor: `pick {requestId, ui: UiHit | null, hits: PickHit[]}` ·
+`edit-hovered {at, hit: EditHover | null, ui: UiHit | null}` · `edit-view {camera, size, flat, free}` ·
+`poses {requestId | null, poses: {id, pose | null}[]}` · `edit-applied {entityId, later}` ·
+`edit-ui-rect {ui: UiRef, rect: UiRect | null}`. `SnapshotEntity.madeBy?: SpawnOrigin` (without `stack`).
+
+Types: `EntityPose {local, world {position, quaternion, scale}, parent, parentWorld, sceneParent?,
+sceneParentWorld?, bounds}`, `SpawnOrigin {by: {entityId, entityName, behavior, source?} | null, template?,
+param?, clonedFrom?, tilemap?, stack?}`, `PickHit`, `EditHover`, `UiRef`, `UiHit extends UiRef {kind, label,
+rect, text?}`, `UiRect`, `EditCamera`, `Mat4`, `Quat`, `PICK_MAX` (8), `EDIT_POSES_MAX` (500).

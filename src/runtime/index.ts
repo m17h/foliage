@@ -38,6 +38,7 @@ export type {
   Collider,
   ColliderShape,
   DirectionAction,
+  EditChange,
   Entity,
   EntitySpec,
   Events,

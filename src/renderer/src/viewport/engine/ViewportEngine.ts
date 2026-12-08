@@ -44,7 +44,7 @@ import { Raycaster } from 'three'
 import { CylinderGeometry, DoubleSide, Mesh as ThreeMesh, MeshBasicMaterial, RingGeometry } from 'three'
 import { wayOutScene } from '../way-out/snapshot'
 import type { WayScene } from '../way-out/protocol'
-import { Box3, Color, Group, MathUtils, Plane, Quaternion, Ray, Scene, Sphere, SRGBColorSpace, Vector2, Vector3, WebGLRenderTarget, type Mesh, PerspectiveCamera, type SkinnedMesh } from 'three'
+import { Box3, Color, Group, MathUtils, Plane, Quaternion, Ray, Scene, Sphere, SRGBColorSpace, Vector2, Vector3, WebGLRenderTarget, type Mesh, PerspectiveCamera } from 'three'
 import { isMaterialPath } from '@shared/material'
 import { clearMood, findMood, moodEnvironment } from '@shared/look/moods'
 import { sunRotationForTime } from '@shared/look/sun'
@@ -93,7 +93,7 @@ import { Grid } from './grid'
 import { cameraViewArea, HelperLayer, twistAroundZ } from './helpers'
 import { vec3Equal } from './math'
 import { OrientationGizmo, type AxisDirection } from './orientationGizmo'
-import { OutlinePass, type ScissorRect } from './outline'
+import { OutlinePass, outlineRect, type ScissorRect } from '@runtime/render/selection-outline'
 import { Overlay, type ScreenGuide } from './overlay'
 import { Picker } from './picking'
 import { flatPressKind } from './flat-press'
@@ -998,44 +998,11 @@ export class ViewportEngine implements ViewportHandle {
   private highlightRect(): ScissorRect | null | 'offscreen' {
     const { selection } = sceneStore.getState()
     const ids = this.hoveredId ? [...selection, this.hoveredId] : selection
-    const camera = this.controller.camera
-    const w = this.backend.bufferWidth
-    const h = this.backend.bufferHeight
-    let minX = Infinity
-    let minY = Infinity
-    let maxX = -Infinity
-    let maxY = -Infinity
     const meshes = this.highlightMeshes
     meshes.length = 0
     for (const id of ids) this.sync.collectMeshes(id, meshes)
-    if (meshes.length === 0) return 'offscreen'
-    const perspective = this.controller.projection === 'perspective'
-    for (const mesh of meshes) {
-      // Animated skinned meshes move outside their geometry's (bind pose) box: outline the whole view.
-      if ((mesh as SkinnedMesh).isSkinnedMesh) return null
-      const geometry = mesh.geometry
-      if (!geometry.boundingBox) geometry.computeBoundingBox()
-      _box2.copy(geometry.boundingBox!)
-      for (let i = 0; i < 8; i++) {
-        _v.set(i & 1 ? _box2.max.x : _box2.min.x, i & 2 ? _box2.max.y : _box2.min.y, i & 4 ? _box2.max.z : _box2.min.z)
-        _v.applyMatrix4(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
-        if (perspective && _v.z > -this.controller.perspective.near) return null
-        _v.applyMatrix4(camera.projectionMatrix)
-        const x = (_v.x * 0.5 + 0.5) * w
-        const y = (_v.y * 0.5 + 0.5) * h
-        minX = Math.min(minX, x)
-        maxX = Math.max(maxX, x)
-        minY = Math.min(minY, y)
-        maxY = Math.max(maxY, y)
-      }
-    }
-    const pad = this.outline.reach(this.backend.pixelRatio)
-    const x0 = Math.max(0, Math.floor(minX) - pad)
-    const y0 = Math.max(0, Math.floor(minY) - pad)
-    const x1 = Math.min(w, Math.ceil(maxX) + pad)
-    const y1 = Math.min(h, Math.ceil(maxY) + pad)
-    if (x1 <= x0 || y1 <= y0) return 'offscreen'
-    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+    // Shared with the paused game's outlines (runtime/render/selection-outline.ts).
+    return outlineRect(meshes, this.controller.camera, this.backend.bufferWidth, this.backend.bufferHeight, this.outline.reach(this.backend.pixelRatio))
   }
 
   // --- gizmo ----------------------------------------------------------------

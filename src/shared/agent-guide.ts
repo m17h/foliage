@@ -277,6 +277,10 @@ reusable vectors there (no allocations per frame). Return any of these hooks
 - \`onCollisionEnter(other)\`, \`onCollisionExit(other)\`,
   \`onTriggerEnter(other)\`, \`onTriggerExit(other)\`: both entities get them.
 - \`destroy()\` when the entity or its scene goes away.
+- \`edited(change)\` when the user changes the object by hand in the paused game
+  (\`change.transform\`: moved, with its pose before; \`change.params\`,
+  \`change.components\`). A behavior that remembers where it started (a start,
+  home or base position) or a look it applied must read it again here.
 
 Other returned members are a public API: \`other.get(Health)?.damage(10)\`
 (\`import Health from './Health'\` gives types) or \`other.get('Health')\`;

@@ -62,6 +62,10 @@ export default defineBehavior({
     }
 
     return {
+      /** Moved by hand (the editor's paused game): it bobs where it was put. */
+      edited(change) {
+        if (change.transform) base.add(entity.position).sub(change.transform.position)
+      },
       /** What it still holds for a counter (the HUD's totals: "3 / 10"): null once taken, or when it only heals. `again`: it comes back. */
       get holds(): { name: string; amount: number; again: boolean } | null {
         if (taken || params.gives === 'health' || !params.name) return null

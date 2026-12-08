@@ -37,7 +37,11 @@ import { Sequences } from './sequence'
 import type { SequencePlayer } from './sequence-api'
 import type { Tween, TweenGroupOptions, TweenOptions, TweenStep, TweenTo } from './tween-api'
 import { SlidersImpl } from './sliders'
-import { EntityImpl, fitCameraToView, SceneWorld } from './world'
+import { BehaviorInstance, EntityImpl, fitCameraToView, SceneWorld } from './world'
+import { isEditMessage, type CreateEditHost, type EditContext, type EditHostApi } from './edit-link'
+import { applyUiPlace, placeCodeUi, tagCodeUi } from './gameplay/ui-place'
+import { uiPlaceKey, uiPlaceOf } from '@shared/gameplay/ui-place'
+import { normalizeObjectPath } from '@shared/objects/format'
 import { TerrainAssets } from './terrain/runtime'
 import { TilemapAssets } from './tilemap/runtime'
 import type { Tilemap } from './tilemap/api'
@@ -133,6 +137,8 @@ export interface GameRuntimeOptions {
   settings?: SaveBackend
   /** Exported games: the game's own id (the key of its save in the page's storage). */
   gameId?: string
+  /** Play in the editor: loads the code that edits the paused game (runtime/edit/host.ts) when the editor first asks. */
+  loadEditHost?: () => Promise<Record<string, unknown>>
 }
 
 export class GameRuntime implements Game {
@@ -208,6 +214,15 @@ export class GameRuntime implements Game {
   private active: PerspectiveCamera | OrthographicCamera = this.defaultCamera
   private activeComponent: CameraComponent | undefined
   private activeEntity: EntityImpl | null = null
+  /** Editing the paused game: the editor's "Look around" camera, drawn from instead of the game's (no pixel snapping). */
+  private editCamera: PerspectiveCamera | OrthographicCamera | null = null
+  /** Editing the paused game (Play in the editor): loaded on the first edit message. */
+  private editHost: EditHostApi | null = null
+  private editLoading: Promise<void> | null = null
+  /** Edit messages that came while the edit host was loading, in order. */
+  private editQueue: HostMessage[] = []
+  /** How many elements each behavior (or the game's own code) added with game.addUI: their numbers in `uiPlace`. */
+  private readonly uiCounts = new WeakMap<object, number>()
   private rafId = 0
   /** Set by `freeze` (Stop in the editor): the loop never runs again. */
   private frozen = false
@@ -341,7 +356,17 @@ export class GameRuntime implements Game {
       game: this,
       report: (error, origin) => this.report(error, origin),
       warn: (message) => this.warn(message),
+      edits: {
+        cameraChanged: (entity) => {
+          if (entity === this.activeEntity) this.fitActiveCamera()
+          this.needsRender = true
+        },
+        sequenceChanged: (entity) => this.sequences.changed(entity),
+        uiPlaced: (entity) => placeCodeUi(this.ui, entity, this.view),
+      },
     })
+    // Play in the editor: what the game makes keeps the code line that made it (the paused game's "Made while playing").
+    this.world.recordSpawnStacks = options.editor === true
     this.view.scene.add(this.world.root)
     effectContext.host = this.effectsHost = new EffectsHost(this.world.root)
     // Effects light up after the frame's sun is final, and draw after the scene (soft, half resolution).
@@ -618,7 +643,8 @@ export class GameRuntime implements Game {
   }
   spawn(source: EntitySpec | Entity | string, options?: SpawnOptions): Entity {
     // A string is a reusable object: "assets/objects/crate" (the .object.json may be left out).
-    return this.world.spawn(typeof source === 'string' ? this.objects.spec(source) : source, options)
+    if (typeof source === 'string') return this.world.spawn(this.objects.spec(source), options, { template: normalizeObjectPath(source) })
+    return this.world.spawn(source, options)
   }
   after(seconds: number, fn: () => void): () => void {
     return this.timers.after(seconds, fn)
@@ -670,8 +696,17 @@ export class GameRuntime implements Game {
     } else {
       throw new TypeError('game.addUI(content) needs an HTML string or an HTMLElement.')
     }
+    // Tagged with what made it (its object, behavior and number), so it can be clicked and placed by hand in the paused game.
+    const owner = currentOwner() ?? this.persistent
+    const index = this.uiCounts.get(owner) ?? 0
+    this.uiCounts.set(owner, index + 1)
+    const maker = owner instanceof BehaviorInstance ? owner : null
+    tagCodeUi(element, maker ? maker.entity.id : '', maker ? maker.name : '', index)
     this.ui.appendChild(element)
-    currentOwner()?.own(() => element.remove())
+    // Placed by hand (the object's `uiPlace`): it shows there from the start.
+    const place = maker ? uiPlaceOf(maker.entity.components)?.[uiPlaceKey(maker.name, index)] : undefined
+    if (place) applyUiPlace(element, place, this.view)
+    owner.own(() => element.remove())
     return element
   }
 
@@ -826,6 +861,7 @@ export class GameRuntime implements Game {
     this.soundSystem.sceneStarted(doc.environment, doc.mode, this.world.findByBehavior('ThirdPersonCharacter').length + this.world.findByBehavior('FirstPersonCharacter').length > 0)
     this.pickCamera()
     this.needsRender = true
+    this.editHost?.sceneStarted()
     this.host.post({ type: 'started', scene: path })
   }
 
@@ -889,12 +925,22 @@ export class GameRuntime implements Game {
     if (!this.view) return
     this.fitActiveCamera()
     this.needsRender = true
+    // Code-made UI placed by hand shifts by % of the view.
+    for (const element of this.ui.querySelectorAll<HTMLElement>('[data-ui-placed]')) {
+      const owner = this.world.getEntity(element.dataset.uiOwner ?? '')
+      if (owner) placeCodeUi(this.ui, owner, this.view)
+    }
+    this.editHost?.resized()
     if (this.running && !this.loading) this.render()
   }
 
   // --- host -------------------------------------------------------------------------------
 
   private onHostMessage(message: HostMessage): void {
+    if (isEditMessage(message)) {
+      this.routeEdit(message)
+      return
+    }
     switch (message.type) {
       case 'pause':
         this.clock.paused = true
@@ -924,7 +970,10 @@ export class GameRuntime implements Game {
         break
       case 'set-params':
         if (typeof message.entityId === 'string' && typeof message.behavior === 'string') {
-          this.world.setParams(message.entityId, message.behavior, message.params ?? {})
+          // Changed by hand in the paused game: the behavior hears `edited` (a style shows at once), and a frame is drawn.
+          if (this.clock.paused) this.world.editParams(message.entityId, message.behavior, message.params ?? {})
+          else this.world.setParams(message.entityId, message.behavior, message.params ?? {})
+          this.needsRender = true
         }
         break
       case 'set-path':
@@ -1010,6 +1059,61 @@ export class GameRuntime implements Game {
           snapshot: { ...this.world.snapshot(this.scenePath, this.clock.elapsed, this.clock.frame, this.clock.paused), gamePaused: this.clock.held },
         })
         break
+    }
+  }
+
+  // --- editing the paused game (Play in the editor) ------------------------------------------------
+
+  /** An edit message: to the edit host, loaded on the first one (Play in the editor only; exported games ignore them). */
+  private routeEdit(message: HostMessage): void {
+    if (this.editHost) {
+      this.editHost.handle(message)
+      return
+    }
+    const load = this.options.loadEditHost
+    if (!this.options.editor || typeof load !== 'function' || this.frozen) return
+    // Nothing to end before editing ever began.
+    if (message.type === 'edit' && !message.on && !this.editLoading) return
+    this.editQueue.push(message)
+    this.editLoading ??= load()
+      .then((module) => {
+        const create = module.createEditHost as CreateEditHost | undefined
+        if (typeof create !== 'function') throw new Error('the edit host module has no createEditHost')
+        if (this.frozen) return
+        const host = create(this.editContext())
+        this.editHost = host
+        const queued = this.editQueue
+        this.editQueue = []
+        for (const m of queued) host.handle(m)
+      })
+      .catch((error) => {
+        this.editQueue = []
+        this.report(new Error(`Changing the paused game could not start: ${errorParts(error).message}`), { hook: 'edit' })
+      })
+  }
+
+  private editContext(): EditContext {
+    return {
+      world: this.world,
+      physics: this.physics,
+      view: this.view,
+      ui: this.ui,
+      objects: this.objects,
+      post: (message) => this.host.post(message),
+      gameCamera: () => this.active,
+      setEditCamera: (camera) => {
+        this.editCamera = camera
+        this.needsRender = true
+      },
+      requestRender: () => {
+        this.needsRender = true
+      },
+      sceneMode: () => this.sceneMode,
+      scenePath: () => this.scenePath,
+      sceneDoc: () => this.sceneDoc,
+      paused: () => this.clock.paused,
+      placeUi: (entity) => placeCodeUi(this.ui, entity, this.view),
+      warn: (message) => this.warn(message),
     }
   }
 
@@ -1143,6 +1247,8 @@ ${error}`)
     if (this.loading) return
     const clock = this.clock
     let plan = clock.advance(now)
+    this.editHost?.frame()
+    let stepped = false
     if (clock.paused) {
       if (!this.stepRequested) {
         this.input.endFrame()
@@ -1150,6 +1256,7 @@ ${error}`)
         return
       }
       this.stepRequested = false
+      stepped = true
       plan = clock.singleStep()
     }
     this.input.updateGamepads(pollGamepads())
@@ -1157,6 +1264,8 @@ ${error}`)
     // Paused by the game: the world doesn't change, so it is drawn only when something asks.
     if (clock.held && !this.needsRender) return
     this.render()
+    // A step while editing: the editor's handles follow what moved.
+    if (stepped) this.editHost?.stepped()
   }
 
   private readonly _drawingBuffer = new Vector2()
@@ -1177,17 +1286,20 @@ ${error}`)
     // The active camera's entity may be gone or disabled: fall back to another camera.
     if (this.activeEntity && (this.activeEntity.destroyed || !this.activeEntity.active)) this.pickCamera()
     try {
+      // Look around (editing the paused game) draws from the editor's camera, never pixel-snapped.
+      const camera = this.editCamera ?? this.active
       const component = this.activeComponent
-      const snap = !!component && component.projection === 'orthographic' && component.pixelPerfect && this.active instanceof OrthographicCamera
+      const snap = !this.editCamera && !!component && component.projection === 'orthographic' && component.pixelPerfect && this.active instanceof OrthographicCamera
       const size = this.view.renderer.getDrawingBufferSize(this._drawingBuffer)
       setSpritePixelSnap(snap, size.x, size.y)
-      this.view.render(this.active, this.prepareRender)
+      this.view.render(camera, this.prepareRender)
       if (this.outlines) {
         const lines = colliderLines(this.physics, { tiles: this.outlines.tiles })
         for (const kind of ['solid', 'trigger', 'oneWay'] as const) this.outlines.overlay.set(kind, lines[kind])
-        this.outlines.overlay.render(this.view.renderer, this.active)
+        this.outlines.overlay.render(this.view.renderer, camera)
       }
-      this.navOverlay?.render(this.view.renderer, this.active)
+      this.navOverlay?.render(this.view.renderer, camera)
+      this.editHost?.afterRender(camera)
     } catch (error) {
       this.report(error, { hook: 'render' })
     }
@@ -1216,6 +1328,9 @@ ${error}`)
   /** Stops the game for good, keeping everything as it is: no frames, timers or sound from now on. */
   freeze(): void {
     this.frozen = true
+    this.editHost?.dispose()
+    this.editHost = null
+    this.editCamera = null
     this.running = false
     cancelAnimationFrame(this.rafId)
     clearTimeout(this.timerId)
@@ -1248,6 +1363,8 @@ ${error}`)
     this.soundSystem.dispose()
     this.outlines?.overlay.dispose()
     this.navOverlay?.dispose()
+    this.editHost?.dispose()
+    this.editHost = null
     this.view.dispose()
     this.ui.remove()
   }

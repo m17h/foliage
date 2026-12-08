@@ -20,6 +20,8 @@ export interface InlineTextProps {
   onEditingChange?: (editing: boolean) => void
   /** Native tooltip of the text (e.g. the full value, for when it is truncated). */
   title?: string
+  /** Words typed and not yet kept are kept when the field goes away (its place closed, Continue): never lost. */
+  commitOnUnmount?: boolean
   'aria-label': string
 }
 
@@ -38,6 +40,7 @@ export function InlineText({
   autoEdit,
   onEditingChange,
   title,
+  commitOnUnmount,
   'aria-label': ariaLabel,
 }: InlineTextProps) {
   const [draft, setDraft] = useState<string | null>(autoEdit ? value : null)
@@ -63,12 +66,31 @@ export function InlineText({
 
   const onEditing = useRef(onEditingChange)
   onEditing.current = onEditingChange
-  useEffect(() => onEditing.current?.(editing), [editing])
+  useEffect(() => {
+    // Braces: whatever the callback returns must never become this effect's cleanup.
+    onEditing.current?.(editing)
+  }, [editing])
+
+  // The draft and what keeping it means, as they are now, for when the field goes away mid-edit.
+  const pending = useRef<{ draft: string | null; value: string; onCommit: (value: string) => void; required?: boolean }>({ draft, value, onCommit, required })
+  pending.current = { draft, value, onCommit, required }
+  useEffect(() => {
+    if (!commitOnUnmount) return
+    return () => {
+      const p = pending.current
+      if (p.draft === null) return
+      const next = p.draft.trim()
+      if (next !== p.value.trim() && (!p.required || next)) p.onCommit(next)
+      p.draft = null
+    }
+  }, [commitOnUnmount])
 
   const finish = (save: boolean, keepFocus: boolean) => {
     if (draft === null) return
     const next = draft.trim()
     if (save && next !== value.trim() && (!required || next)) onCommit(next)
+    // Kept or dropped now: nothing left for the unmount to keep.
+    pending.current.draft = null
     refocus.current = keepFocus
     setDraft(null)
   }

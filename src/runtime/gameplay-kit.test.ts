@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { buildRegistry } from './behaviors'
 import { BUILTIN_MODULES } from './builtin'
 import { createTestGame, type TestGame } from './testing'
-import { healthOf, inventoryOf, damage, iconFor, iconSvg, isBuiltinIcon } from './gameplay'
+import { BUILTIN_ICONS, healthOf, inventoryOf, damage, iconFor, iconSvg, isBuiltinIcon } from './gameplay'
 import { PLACEHOLDER_COLLIDER } from '@shared/character2d/placeholder'
 import { GAMEPLAY_REFERENCE } from '@shared/gameplay/reference'
 
@@ -473,5 +473,17 @@ describe('gameplay kit: icons', () => {
     // A hole in the middle: the ring is drawn with no pixel at its center.
     expect(iconSvg('ring')).toContain('viewBox="0 0 9 9"')
     expect(iconSvg('ring')).not.toMatch(/<rect x="4" y="4"/)
+  })
+
+  it('draws smooth vector icons (not pixel grids) for the clean and storybook looks, every built-in one', () => {
+    for (const name of [...BUILTIN_ICONS, 'life', 'clock', 'sword', 'flag']) {
+      const svg = iconSvg(name, { smooth: true })
+      expect(svg).toContain('viewBox="0 0 24 24"')
+      expect(svg).not.toContain('crispEdges')
+      expect(svg).not.toMatch(/<rect x="\d+" y="\d+" width="\d+" height="1"/)
+    }
+    // Half a heart: the empty heart with the red half over it.
+    expect(iconSvg('heart', { smooth: true, fill: 0.5 })).toContain('<svg x="0" y="0" width="12" height="24">')
+    expect(iconSvg('heart', { fill: 1 })).toContain('crispEdges')
   })
 })

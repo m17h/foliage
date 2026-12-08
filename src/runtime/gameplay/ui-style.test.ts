@@ -176,6 +176,26 @@ describe('the UI drawn with a style', () => {
     expect(html).toContain('A tiny adventure')
     ui.dispose()
   })
+  it('keeps a shown card at full size when settings, the look or the view change (only a new card rises in)', () => {
+    const ui = fakeUI(fakeGame(960, 540))
+    const screen = () => (ui.root as unknown as FakeElement).children.find((c) => c.style.zIndex === '3')!.innerHTML
+    const entering = 'translateY(0.8em) scale(0.96)'
+    ui.showScreen({ kind: 'title', title: 'Lantern Hollow', choices: ['Start'], selected: 0, accent: '#ffffff', backdrop: '#000000' })
+    expect(screen()).toContain(entering)
+    // A drag in the paused game (ScreenStyle), the Hud's look, another pick: redrawn where it rests.
+    ui.setStyle(styleFromParams({ cardAt: 'left', cardX: 4 }))
+    expect(screen()).not.toContain(entering)
+    expect(screen()).toContain('translateY(0) scale(1)')
+    ui.configure({ look: 'storybook', health: 'hearts', counters: [] })
+    expect(screen()).not.toContain(entering)
+    ui.showScreen({ kind: 'title', title: 'Lantern Hollow', choices: ['Start', 'Settings'], selected: 1, accent: '#ffffff', backdrop: '#000000' })
+    expect(screen()).not.toContain(entering)
+    // Hidden and shown again: it rises in again.
+    ui.hideScreen()
+    ui.showScreen({ kind: 'pause', title: 'Paused', choices: ['Resume'], selected: 0, accent: '#ffffff', backdrop: '#000000' })
+    expect(screen()).toContain(entering)
+    ui.dispose()
+  })
   it('goes back to the look exactly when the style is removed', () => {
     const plain = fakeUI(fakeGame())
     plain.configure({ look: 'storybook', health: 'bar', counters: ['coins'] })

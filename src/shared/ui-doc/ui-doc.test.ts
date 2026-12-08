@@ -179,4 +179,18 @@ describe('templates and "make it my own"', () => {
       expect(r.ok && r.warnings, kind).toEqual([])
     }
   })
+
+  it('spaces a card’s parts as the built-in card does (the in-app check compares the drawn boxes: pauseEdit.compareOwn)', () => {
+    const doc = ownScreen('title', { rules: { subtitle: 'A tiny adventure' }, hud: null, style: null, projectName: 'Lantern Hollow' })
+    const card = doc.nodes[0]!
+    expect(card.gap).toBe(0)
+    const ids = card.children!.map((n) => n.id)
+    expect(ids).toEqual(['title', 'space-subtitle', 'subtitle', 'space-goal', 'goal', 'space-how', 'how', 'space-buttons', 'buttons', 'space-hint', 'hint'])
+    const space = (id: string) => card.children!.find((n) => n.id === id)!
+    expect([space('space-subtitle').height, space('space-goal').height, space('space-how').height, space('space-buttons').height, space('space-hint').height]).toEqual([0.4025, 0.6, 0.702, 1.2, 0.825])
+    // A part that hides takes its space with it.
+    expect(space('space-goal').visible).toBe('rules.goal')
+    // The HUD follows the game's look (the Hud card's Look keeps working).
+    expect(ownScreen('hud', { rules: null, hud: { look: 'storybook' }, style: null, projectName: '' }).look).toBe('game')
+  })
 })

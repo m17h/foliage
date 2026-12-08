@@ -116,7 +116,8 @@ export function uiTemplate(kind: UiTemplate, name = UI_TEMPLATE_LABELS[kind]): U
             gap: 0.35,
             align: 'start',
             children: [
-              { id: 'health', type: 'bar', value: 'player.health', max: 'player.maxHealth', width: '12em' },
+              // Named, and only when the player has health (a game without it shows no empty bar).
+              { id: 'health', type: 'bar', text: 'Health', value: 'player.health', max: 'player.maxHealth', width: '12em', visible: 'player.maxHealth' },
               {
                 id: 'coins-row',
                 type: 'row',

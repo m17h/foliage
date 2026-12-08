@@ -255,7 +255,9 @@ function LayerRow({ layer, active, thumb, drop, canDelete, onSelect, onDragOver,
                 maxLength={60}
                 aria-label="Layer name"
                 className="-ml-1 text-sm"
-                onEditingChange={(editing) => !editing && setRenaming(false)}
+                onEditingChange={(editing) => {
+                  if (!editing) setRenaming(false)
+                }}
                 onCommit={(name) => setLayerFields(layer.id, { name: name.trim() || layer.name }, 'Rename layer')}
               />
             ) : (

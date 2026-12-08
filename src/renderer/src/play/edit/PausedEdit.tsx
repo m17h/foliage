@@ -33,7 +33,7 @@ import { UiHandles } from './ui-handles'
 import { noteStep } from './session'
 import { endUiGesture, uiDocsStore, uiGesturePath } from '@/ui-docs/store'
 import { sameUi, uiClickTarget } from './ui-select'
-import { nodeLabelOf } from '@/ui-docs/ui-edit'
+import { nodeLabelOf, uiNodeType } from '@/ui-docs/ui-edit'
 
 
 /** The paused game's overlay: mounted by PlayLayer over the game while it is paused. */
@@ -236,7 +236,7 @@ function HoverPill() {
     return () => clearTimeout(timer)
   }, [hover])
   // What is selected already has its name in the edit bar (for the game's UI: what a click there would pick).
-  const uiPick = shown?.ui ? uiClickTarget(shown.ui, ui) : null
+  const uiPick = shown?.ui ? uiClickTarget(shown.ui, ui, uiNodeType) : null
   const selected = (shown?.hit && (selection.includes(shown.hit.id) || shown.hit.id === spawned)) || (uiPick && sameUi(uiPick, ui))
   if (!shown || dragging || dropping || selected || typing) return null
   const uiName = uiPick ? (uiPick.doc && uiPick.node ? nodeLabelOf(uiPick.doc, uiPick.node) : null) ?? (uiPick.text && uiPick.kind !== 'node' ? `“${uiPick.text}”` : uiPick.label) : null

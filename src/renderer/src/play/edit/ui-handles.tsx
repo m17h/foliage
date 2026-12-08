@@ -11,7 +11,7 @@
  * shows why, next to it, with "Make this screen my own"; a double-click
  * retypes a piece's words in place.
  */
-import { useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { Sparkles, X } from 'lucide-react'
 import type { UiHit, UiRect } from '@shared/play'
 import { findNode } from '@shared/ui-doc/format'
@@ -22,12 +22,12 @@ import { Button, IconButton, InlineText, floatingSurface } from '@/components/ui
 import { cn } from '@/lib/cn'
 import { holders } from '@/screens-preview/model'
 import { sceneStore, useSceneStore } from '@/store/scene'
-import { applyUiDoc, useUiDocs } from '@/ui-docs/store'
-import { makeScreenOwn } from '@/ui-docs/own-actions'
-import { canSize, canWiden, editTarget, nodeLabel, sceneInputs, sizeSides, type UiEditMode } from '@/ui-docs/ui-edit'
+import { applyUiDoc, loadUiDoc, useUiDocs } from '@/ui-docs/store'
+import { canSize, canWiden, editTarget, nodeLabel, sceneInputs, sizeSides, uiNodeType, type UiEditMode } from '@/ui-docs/ui-edit'
 import { handleCorner } from '@/ui-docs/box-math'
 import { noteSaved, pauseEditStore, usePauseEdit, type UiOffer } from './store'
 import { beginPausedUiDrag } from './ui-drag'
+import { makeOwnInGame } from './own-in-game'
 import { sameUi, uiClickTarget } from './ui-select'
 
 /** Snapping guides: the editors' usual magenta, so they never read as a selection. */
@@ -42,6 +42,28 @@ function HoverBox({ rect }: { rect: UiRect }) {
       data-testid="pause-ui-hover"
     />
   )
+}
+
+/**
+ * Where the selected piece's name goes (view px): never over the piece, and never over the parts next
+ * to it. A part inside a card or panel (`outer`) gets it beside the whole piece, level with the part
+ * (right, else left); a whole piece above it, else below it.
+ */
+export function labelPlace(name: string, rect: UiRect, outer: UiRect | null, view: { width: number; height: number }): { x: number; y: number; maxWidth: number } {
+  const width = Math.min(256, Math.round(name.length * 5.8) + 14)
+  const height = 18
+  const y = Math.max(4, Math.min(view.height - height - 4, rect.y + rect.height / 2 - height / 2))
+  if (outer) {
+    if (outer.x + outer.width + 8 + width <= view.width - 4) return { x: outer.x + outer.width + 8, y, maxWidth: view.width - (outer.x + outer.width + 8) - 4 }
+    if (outer.x - 8 - width >= 4) return { x: outer.x - 8 - width, y, maxWidth: width }
+    // No room beside it: over (or under) the whole piece, in line with the part.
+    const x = Math.max(4, Math.min(view.width - width - 4, rect.x - 1.5))
+    if (outer.y >= height + 8) return { x, y: outer.y - height - 6, maxWidth: Math.max(120, view.width - x - 4) }
+    if (outer.y + outer.height + height + 10 <= view.height) return { x, y: outer.y + outer.height + 6, maxWidth: Math.max(120, view.width - x - 4) }
+  }
+  const x = Math.max(4, Math.min(view.width - width - 4, rect.x - 1.5))
+  if (rect.y >= height + 8) return { x, y: rect.y - height - 4, maxWidth: Math.max(120, view.width - x - 4) }
+  return { x, y: Math.min(view.height - height - 4, rect.y + rect.height + 5), maxWidth: Math.max(120, view.width - x - 4) }
 }
 
 /** The container the handles are positioned in (the overlay over the game). */
@@ -93,21 +115,21 @@ function useHandleDrag() {
   }
 }
 
-function Selection({ ui, rect, view }: { ui: UiHit; rect: UiRect; view: { width: number; height: number } }) {
+function Selection({ ui, rect, view, anchorRect }: { ui: UiHit; rect: UiRect; view: { width: number; height: number }; anchorRect: UiRect }) {
   // Re-read when a document changes (what it is, where it grows from).
   const docs = useUiDocs((s) => s.docs)
   const sceneDoc = useSceneStore((s) => s.doc)
   const target = useMemo(() => editTarget(ui), [ui, docs]) // eslint-disable-line react-hooks/exhaustive-deps
-  const sides = useMemo(() => sizeSides(target, sceneInputs(sceneDoc)), [target, sceneDoc])
+  // Where it grows from, measured where it was before a drag (so the handle never jumps during one).
+  const sides = useMemo(() => sizeSides(target, sceneInputs(sceneDoc), anchorRect, view), [target, sceneDoc, anchorRect, view])
   const dragging = usePauseEdit((s) => s.dragging)
   const typing = usePauseEdit((s) => s.uiTyping)
   const startDrag = useHandleDrag()
   const corner = handleCorner(sides)
   const sizable = canSize(target) || target.kind === 'inner'
   const wide = canWiden(target)
-  // The name above the box, or below it when there is no room above.
-  const below = rect.y < 26
   const name = ui.text && ui.kind !== 'node' ? `“${ui.text}”` : ui.label
+  const label = labelPlace(name, rect, ui.outer?.rect ?? null, view)
   return (
     <div
       className="pointer-events-none absolute"
@@ -117,11 +139,8 @@ function Selection({ ui, rect, view }: { ui: UiHit; rect: UiRect; view: { width:
       <div aria-hidden className="absolute -inset-px rounded-[2px] shadow-[0_0_0_1.5px_var(--color-accent)]" />
       {!typing ? (
         <span
-          className={cn(
-            'absolute left-[-1.5px] max-w-64 truncate rounded-[4px] bg-accent px-1.5 py-px text-2xs leading-4 font-medium whitespace-nowrap text-white shadow-popover',
-            below ? 'top-[calc(100%+5px)]' : '-top-[22px]',
-          )}
-          style={{ maxWidth: Math.max(120, view.width - rect.x - 8) }}
+          className="absolute max-w-64 truncate rounded-[4px] bg-accent px-1.5 py-px text-2xs leading-4 font-medium whitespace-nowrap text-white shadow-popover"
+          style={{ left: label.x - rect.x, top: label.y - rect.y, maxWidth: label.maxWidth }}
           data-testid="pause-ui-label"
         >
           {name}
@@ -133,9 +152,10 @@ function Selection({ ui, rect, view }: { ui: UiHit; rect: UiRect; view: { width:
           aria-label={`Size ${name}: drag`}
           aria-valuenow={Math.round(rect.width)}
           className={cn(
-            'pointer-events-auto absolute z-20 flex size-4 items-center justify-center',
-            corner.right ? '-right-2' : '-left-2',
-            corner.bottom ? '-bottom-2' : '-top-2',
+            // A 24 px target around a small square: easy to grab, small to look at.
+            'pointer-events-auto absolute z-20 flex size-6 items-center justify-center',
+            corner.right ? '-right-3' : '-left-3',
+            corner.bottom ? '-bottom-3' : '-top-3',
             corner.right === corner.bottom ? 'cursor-nwse-resize' : 'cursor-nesw-resize',
           )}
           onPointerDown={(e) => startDrag('size', e)}
@@ -149,7 +169,7 @@ function Selection({ ui, rect, view }: { ui: UiHit; rect: UiRect; view: { width:
           role="slider"
           aria-label={`Width of ${name}: drag`}
           aria-valuenow={Math.round(rect.width)}
-          className={cn('pointer-events-auto absolute top-1/2 z-20 flex h-5 w-3 -translate-y-1/2 cursor-ew-resize items-center justify-center', sides.h === 'end' ? '-left-1.5' : '-right-1.5')}
+          className={cn('pointer-events-auto absolute top-1/2 z-20 flex h-7 w-6 -translate-y-1/2 cursor-ew-resize items-center justify-center', sides.h === 'end' ? '-left-3' : '-right-3')}
           onPointerDown={(e) => startDrag('width', e)}
           data-testid="pause-ui-width"
         >
@@ -191,17 +211,10 @@ function Offer({ ui, rect, offer, view }: { ui: UiHit; rect: UiRect; offer: UiOf
   const convert = async () => {
     if (!own || busy.current) return
     busy.current = true
-    const made = await makeScreenOwn(own, { part: ui.part, param: ui.param })
+    const made = await makeOwnInGame(own, ui)
     busy.current = false
     if (!made) return
-    const node = made.node ? findNode(made.doc, made.node) : null
-    const now = pauseEditStore.getState()
-    const box = now.uiDrag?.rect ?? now.uiRect ?? rect
-    // The same thing stays selected, now a part of the new document.
-    pauseEditStore.setState({
-      uiOffer: null,
-      ...(node ? { ui: { kind: 'node', doc: made.path, node: node.id, label: nodeLabel(node), rect: box, ...(ui.text ? { text: ui.text } : {}) }, uiRect: box } : {}),
-    })
+    pauseEditStore.setState({ uiOffer: null })
     noteSaved(`${OWN_FILES[own].label} is yours now · ${made.path}`, { undo: true })
   }
   return (
@@ -272,7 +285,9 @@ function Retype({ ui, rect }: { ui: UiHit; rect: UiRect }) {
       onPointerDown={(e) => e.stopPropagation()}
       data-testid="pause-ui-retype"
     >
-      <InlineText value={value} autoEdit aria-label="Words" className="h-6 text-sm leading-6" onCommit={commit} onEditingChange={(editing) => !editing && close()} />
+      <InlineText value={value} autoEdit commitOnUnmount aria-label="Words" className="h-6 text-sm leading-6" onCommit={commit} onEditingChange={(editing) => {
+          if (!editing) close()
+        }} />
       <p className="px-1 pt-1 pb-0.5 text-2xs leading-3 text-fg-subtle">
         Enter keeps it · Esc goes back{target.kind === 'node' ? ' · {name} shows a value' : ''}
       </p>
@@ -290,14 +305,20 @@ export function UiHandles() {
   const typing = usePauseEdit((s) => s.uiTyping)
   const size = usePauseEdit((s) => s.view?.size ?? null)
   const view = size ?? { width: 960, height: 540 }
+  // A document is read when the pointer first goes over it (a click on its button then picks the button).
+  const hoverDoc = hover?.doc ?? null
+  const docsLoaded = useUiDocs((s) => (hoverDoc ? !!s.docs[hoverDoc]?.loaded : true))
+  useEffect(() => {
+    if (hoverDoc && !docsLoaded) void loadUiDoc(hoverDoc)
+  }, [hoverDoc, docsLoaded])
   // What a click there would select: the whole piece, or the part inside the one selected.
-  const hoverPick = hover ? uiClickTarget(hover, ui) : null
+  const hoverPick = hover ? uiClickTarget(hover, ui, uiNodeType) : null
   const hoverRect = hoverPick && !sameUi(hoverPick, ui) ? hoverPick.rect : null
   const shown = drawn ?? rect
   return (
     <>
       {hoverRect && !dragging ? <HoverBox rect={hoverRect} /> : null}
-      {ui && shown ? <Selection ui={ui} rect={shown} view={view} /> : null}
+      {ui && shown ? <Selection ui={ui} rect={shown} view={view} anchorRect={rect ?? shown} /> : null}
       <Guides />
       {ui && shown && offer && !dragging ? <Offer ui={ui} rect={shown} offer={offer} view={view} /> : null}
       {ui && shown && typing ? <Retype ui={ui} rect={shown} /> : null}

@@ -83,6 +83,8 @@ interface FileSync {
   loading: Promise<UiDoc | null> | null
   /** An outside change that arrived during a drag (applied when it ends). */
   deferred: boolean
+  /** An undo here took the file away (a save still in flight must not make it look present). */
+  removed: boolean
 }
 const files = new Map<string, FileSync>()
 
@@ -90,7 +92,7 @@ const norm = (path: string) => path.replaceAll('\\', '/').replace(/^\.\//, '')
 
 function sync(path: string): FileSync {
   let f = files.get(path)
-  if (!f) files.set(path, (f = { disk: null, echoes: [], writing: null, pending: null, loading: null, deferred: false }))
+  if (!f) files.set(path, (f = { disk: null, echoes: [], writing: null, pending: null, loading: null, deferred: false, removed: false }))
   return f
 }
 
@@ -156,7 +158,7 @@ function save(path: string, doc: UiDoc): void {
     const result = io ? await io.write(path, text).catch((error: unknown) => ({ ok: false as const, error: String(error) })) : { ok: false as const, error: 'no project is open' }
     if (mine !== session) return
     if (result.ok) {
-      f.disk = text
+      if (!f.removed) f.disk = text
       if (uiDocsStore.getState().saveError) uiDocsStore.setState({ saveError: null })
     } else uiDocsStore.setState({ saveError: `${path} could not be saved: ${result.error}` })
   })()
@@ -228,6 +230,7 @@ export function adoptUiDoc(path: string, doc: UiDoc): void {
   const p = norm(path)
   const f = sync(p)
   const text = serializeUiDoc(doc)
+  f.removed = false
   f.disk = text
   f.echoes = [...f.echoes.slice(-7), text]
   show(p, doc)
@@ -360,9 +363,12 @@ export async function fileChanged(path: string): Promise<void> {
     f.deferred = true
     return
   }
+  // Already known to be gone (an undo here took it away): its steps stay for when redo brings it back.
+  if (text === null && (f.removed || f.disk === null) && !ours) return
+  f.removed = false
   f.disk = text
   if (text === null) {
-    // Gone: nothing of it is kept to save back, and its steps go.
+    // Gone from outside: nothing of it is kept to save back, and its steps go.
     f.echoes = []
     f.pending = null
     setEntry(p, { doc: null, error: null, loaded: true })
@@ -378,6 +384,51 @@ export async function fileChanged(path: string): Promise<void> {
   const merged = ours ? keepHandFields(parsed.doc, ours) : parsed.doc
   show(p, merged)
   if (merged !== parsed.doc) save(p, merged)
+}
+
+/**
+ * An undo or redo of the step that wrote a document (Make this screen my own) moves its file: `text`
+ * null takes it away, else it comes back. Called just before the scene changes, so the document is in
+ * the editor (and sent to the game) before the setting names it again. The document's own steps stay
+ * (redo after the file comes back brings them again); only a file removed from outside drops them.
+ */
+export function fileRestored(path: string, text: string | null): void {
+  const p = norm(path)
+  const f = sync(p)
+  if (gesture?.path === p) cancelUiGesture()
+  f.deferred = false
+  if (text === null) {
+    f.disk = null
+    f.removed = true
+    f.pending = null
+    f.echoes = []
+    setEntry(p, { doc: null, error: null, loaded: true })
+    return
+  }
+  const parsed = parseUiDoc(text)
+  if (!parsed.ok) return
+  f.removed = false
+  f.disk = text
+  f.echoes = [...f.echoes.slice(-7), text]
+  show(p, parsed.doc)
+}
+
+/**
+ * Ends a drag without a step of its own (it becomes part of another step: the drag that made a screen
+ * one's own). Saves what it changed; returns the document after it (null: no drag, or nothing changed).
+ */
+export function endUiGestureInto(): UiDoc | null {
+  const g = gesture
+  if (!g) return null
+  gesture = null
+  uiDocsStore.setState({ gesture: null })
+  const changed = !same(g.base, g.last)
+  if (changed) save(g.path, g.last)
+  if (sync(g.path).deferred) {
+    sync(g.path).deferred = false
+    void fileChanged(g.path)
+  }
+  return changed ? g.last : null
 }
 
 /** Files the store has read (the sync forwards only their changes). */

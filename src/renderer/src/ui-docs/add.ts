@@ -53,6 +53,6 @@ export async function addScreenByHand(id: ScreenAddId): Promise<string | null> {
   if (!entity) return null
   sceneStore.getState().select(entity.id)
   const when = SHOWS[kind] === 'start' ? 'It shows when the game starts' : SHOWS[kind] === 'always' ? 'It shows while playing' : 'It opens when a link or code opens it (a Switch’s link “Open” on this object)'
-  toast(`${label} screen added`, { description: `${UI_TEMPLATE_INFO[kind]} ${when}; change that on its Screen card. ${path} holds it: Preview screens shows it, or ask the AI to change it.` })
+  toast(`${label} screen added`, { description: `${UI_TEMPLATE_INFO[kind]} ${when}; change that on its Screen card. ${path} holds it: "Preview screens" on its Screen card shows it, or ask the AI to change it.` })
   return entity.id
 }

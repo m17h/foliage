@@ -52,6 +52,11 @@ function PreviewOverlay() {
     for (const path of docs) void loadUiDoc(path)
   }, [docs])
   const docNames = useUiDocs((s) => docs.map((path) => s.docs[path]?.doc?.name || '').join('\n'))
+  // The file shown went (undo of "Make this screen my own", or it was removed): back to the built-in screen.
+  const shownGone = useUiDocs((s) => (shownDoc ? !!s.docs[shownDoc]?.loaded && !s.docs[shownDoc]?.doc && !s.docs[shownDoc]?.error : false))
+  useEffect(() => {
+    if (shownGone) screensPreviewStore.getState().showDoc(null)
+  }, [shownGone])
   const doc = useSceneStore((s) => s.doc)
   const infos = usePlayStore((s) => s.behaviors)
   const projectName = useProjectStore((s) => s.project?.name ?? '')
@@ -59,6 +64,20 @@ function PreviewOverlay() {
   const hudInfo = findBehavior(infos, 'Hud') ?? null
   const inputs = useMemo(() => previewInputs(doc, { rules: rulesInfo, hud: hudInfo }, projectName), [doc, rulesInfo, hudInfo, projectName])
   const rootRef = useRef<HTMLDivElement>(null)
+  const outerRef = useRef<HTMLDivElement>(null)
+  const [panelSlot, setPanelSlot] = useState<HTMLDivElement | null>(null)
+  const [outer, setOuter] = useState({ width: 0, height: 0 })
+  useEffect(() => {
+    const el = outerRef.current
+    if (!el) return
+    const measure = () => setOuter({ width: el.clientWidth, height: el.clientHeight })
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const folded = screensPreviewStore((s) => s.panelFolded)
+  const stage = stageRect(outer, !folded)
   const hostRef = useRef<HTMLDivElement>(null)
   const previewRef = useRef<ScreenPreview | null>(null)
   const [rects, setRects] = useState<Partial<Record<UiPart, Rect>>>({})
@@ -167,17 +186,27 @@ function PreviewOverlay() {
   }
 
   const parts = PREVIEW_PARTS[screen]
-  const selected = part && rects[part] ? rects[part]! : null
-  // The panel sits on the side away from the chosen part.
-  const panelLeft = !!selected && selected.left + selected.width / 2 > size.width / 2
+  // The panel sits beside the stage, never over the screen.
+  const panelLeft = false
   const look = screen === 'hud' || screen === 'dialog' ? previewLook(inputs, 'hud') : previewLook(inputs)
   const h = holders(doc)
 
   return (
-    <div ref={rootRef} className="absolute inset-0 z-20 overflow-hidden" data-testid="screens-preview">
+    <div ref={outerRef} className="absolute inset-0 z-20 overflow-hidden" data-testid="screens-preview">
+      {/* The stage: the game's view, as big as fits in the space the bar and the panel leave free (same shape as the viewport). */}
+      {/* Around the stage: the world dimmed, so the game's view stands out. */}
+      {[
+        { left: 0, top: 0, right: 0, height: stage.top },
+        { left: 0, top: stage.top + stage.height, right: 0, bottom: 0 },
+        { left: 0, top: stage.top, width: stage.left, height: stage.height },
+        { left: stage.left + stage.width, top: stage.top, right: 0, height: stage.height },
+      ].map((r, i) => (
+        <div key={i} aria-hidden className="pointer-events-none absolute" style={{ ...r, background: 'rgba(8, 9, 14, 0.55)' }} data-testid="screens-preview-dim" />
+      ))}
+      <div ref={rootRef} className="absolute overflow-hidden" style={{ ...stage, boxShadow: '0 0 0 1px rgba(255,255,255,0.28)' }} data-testid="screens-preview-stage">
       {/* Its own stacking context: the game UI's layers stay under the outlines, the bar and the panel. */}
-      <div ref={hostRef} className="pointer-events-none absolute inset-0 isolate" aria-hidden style={shownDoc ? { visibility: 'hidden' } : undefined} />
-      {shownDoc ? <DocPreview path={shownDoc} inputs={inputs} /> : null}
+      <div ref={hostRef} className="pointer-events-none absolute inset-0 isolate" aria-hidden style={shownDoc ? { opacity: 0 } : undefined} />
+      {shownDoc ? <DocPreview path={shownDoc} inputs={inputs} panelSlot={panelSlot} /> : null}
       {/* What a click picks: each part shown, outlined while the pointer is over it. */}
       <div className={cn('absolute inset-0', shownDoc && 'hidden')} onPointerDown={() => select(null)}>
         {(shownDoc ? [] : parts).map((p) => {
@@ -216,6 +245,8 @@ function PreviewOverlay() {
           )
         })}
       </div>
+      </div>
+      <div ref={setPanelSlot} className="contents" />
 
       {/* Which screen, and Done. */}
       <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center px-2">
@@ -240,6 +271,11 @@ function PreviewOverlay() {
               options={docs.map((path, i) => ({ value: path, label: docNames.split('\n')[i] || docLabel(path) }))}
             />
           ) : null}
+          {folded ? (
+            <Button size="sm" variant="secondary" icon={PanelRightOpen} onClick={() => screensPreviewStore.getState().setPanelFolded(false)}>
+              Settings
+            </Button>
+          ) : null}
           <Button size="sm" variant="primary" onClick={() => screensPreviewStore.getState().close()}>
             Done
           </Button>
@@ -253,18 +289,31 @@ function PreviewOverlay() {
 
 const sceneDoc = () => sceneStore.getState().doc
 
+/** The bar's height above the stage and the panel's width beside it (px), with their margins. */
+const BAR_SPACE = 52
+const PANEL_SPACE = 252 + 24
+
+/**
+ * Where the game's view is drawn: the biggest box of the viewport's shape that fits in what the bar
+ * (above) and the settings panel (right) leave free, centered there. A narrow view keeps the whole
+ * width (the panel folds to a button).
+ */
+export function stageRect(outer: { width: number; height: number }, panel = true): { left: number; top: number; width: number; height: number } {
+  if (outer.width <= 0 || outer.height <= 0) return { left: 0, top: 0, width: outer.width, height: outer.height }
+  const right = panel && outer.width >= 760 ? PANEL_SPACE : 12
+  const free = { left: 12, top: BAR_SPACE, width: Math.max(120, outer.width - 12 - right), height: Math.max(90, outer.height - BAR_SPACE - 12) }
+  const scale = Math.min(free.width / outer.width, free.height / outer.height)
+  const width = Math.round(outer.width * scale)
+  const height = Math.round(outer.height * scale)
+  return { left: Math.round(free.left + (free.width - width) / 2), top: Math.round(free.top + (free.height - height) / 2), width, height }
+}
+
 function SettingsPanel({ screen, part, left, look }: { screen: PreviewScreen; part: UiPart | null; left: boolean; look: string; hasRules: boolean; rulesId: string | null }) {
-  const panelStyle = { '--field-label-width': '92px' } as CSSProperties
+  const panelStyle = { '--field-label-width': '104px' } as CSSProperties
   // Folded to a small button, so the whole screen shows in a narrow view.
-  const [folded, setFolded] = useState(false)
-  if (folded)
-    return (
-      <div className={cn('pointer-events-auto absolute top-14', left ? 'left-3' : 'right-3')}>
-        <Button size="sm" variant="secondary" icon={PanelRightOpen} onClick={() => setFolded(false)}>
-          {part ? UI_PART_LABELS[part] : 'Look'}
-        </Button>
-      </div>
-    )
+  const folded = screensPreviewStore((s) => s.panelFolded)
+  const setFolded = screensPreviewStore.getState().setPanelFolded
+  if (folded) return null
   return (
     <div
       className={cn('pointer-events-auto absolute top-14 bottom-3 flex w-[252px] max-w-[45%] min-w-[200px] flex-col overflow-hidden rounded-lg border border-line-strong bg-overlay/95 shadow-popover backdrop-blur-sm', left ? 'left-3' : 'right-3')}

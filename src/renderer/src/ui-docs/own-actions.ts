@@ -49,7 +49,7 @@ export function ownFileOf(kind: OwnScreen): string | null {
  * Makes a built-in screen the project's own. `piece`: what was selected on it, to find its node in the
  * new document. Returns the file and that node (null when it could not be done; the person is told why).
  */
-export async function makeScreenOwn(kind: OwnScreen, piece: { part?: string; param?: string } = {}): Promise<{ path: string; node: string | null; doc: UiDoc } | null> {
+export async function makeScreenOwn(kind: OwnScreen, piece: { part?: string; param?: string } = {}): Promise<{ path: string; node: string | null; doc: UiDoc; step: number | null } | null> {
   const own = OWN_FILES[kind]
   const scene = sceneStore.getState()
   const h = holders(scene.doc)
@@ -69,7 +69,7 @@ export async function makeScreenOwn(kind: OwnScreen, piece: { part?: string; par
   }
   // In the editor (and the game) before the setting names it.
   adoptUiDoc(path, doc)
-  commitWithFile(
+  const step = commitWithFile(
     `Make the ${own.label.charAt(0).toLowerCase()}${own.label.slice(1)} my own`,
     (d) => {
       const entity = d.entities.find((e) => e.id === holder.id)
@@ -79,5 +79,5 @@ export async function makeScreenOwn(kind: OwnScreen, piece: { part?: string; par
     },
     { path, before: null, after: text },
   )
-  return { path, node: ownNodeFor(doc, piece.part === 'hud' ? { part: 'hud' } : piece), doc }
+  return { path, node: ownNodeFor(doc, piece.part === 'hud' ? { part: 'hud' } : piece), doc, step }
 }

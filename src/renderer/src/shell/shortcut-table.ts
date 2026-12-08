@@ -33,7 +33,7 @@ export const VIEWPORT_KEYS: readonly ContextKey[] = [
   { keys: 'Alt', label: 'Alt+click picks what is behind', when: 'The game is paused' },
   { keys: 'Ctrl', label: 'Hold while dragging to snap (or not)', when: 'The game is paused' },
   { keys: 'Escape', label: 'Cancel a drag', when: 'The game is paused', replaces: 'edit.deselect' },
-  { keys: 'Left', also: 'Right', label: 'Nudge one pixel in 2D (Shift: one grid cell)', when: 'The game is paused' },
+  { keys: 'Left', also: 'Right', label: 'Nudge the selection (2D objects: one pixel, Shift: one grid cell; UI pieces: 1 px, Shift: 10 px)', when: 'The game is paused' },
 ]
 
 /** The viewport keys grouped by when they work, in order. */

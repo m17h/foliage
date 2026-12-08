@@ -16,9 +16,10 @@
 import { evalCondition, fillTemplate, hasBindings, parseCondition, parseNumberSource, parsePath, parseTemplate, readNumber, type BindPath, type BindReader, type Condition, type TemplatePart } from '@shared/ui-doc/bind'
 import { actionList, CONTAINER_TYPES, DEFAULT_UI_PLACE, type UiAction, type UiDoc, type UiLength, type UiNode, type UiStyle } from '@shared/ui-doc/format'
 import type { HelpControl, HudLook } from '../gameplay/ui'
-import { placeBox, rgba, type Theme, type UiAnchor, type UiStyle as ScreenStyle } from '../gameplay/ui-style'
+import { fontEmOf, placeBox, rgba, type Theme, type UiAnchor, type UiStyle as ScreenStyle } from '../gameplay/ui-style'
 import { bossBarHtml, cardChoiceCss, cardChoicePadding, cardFrameCss, cardTitleCss, controlsRowHtml, counterPillHtml, escapeHtml, healthBarHtml, heartsHtml, iconArtHtml, keyCapHtml, panelBoxStyle, pillBoxCss, rowBarHtml, statusPillHtml } from '../gameplay/ui-widgets'
 import { docTheme, overlayTheme } from './theme'
+import { ensurePixelFont } from '../gameplay/pixel-font'
 
 /** What a widget's render function gets (a widget is drawn by game code: `game.screens.widget`). */
 export interface WidgetNode {
@@ -196,6 +197,8 @@ export interface ViewOptions {
   animate?: boolean
   /** The editor's preview: lengths in % of the view become pixels of the element it draws in. */
   preview?: boolean
+  /** The view's size in CSS px when the element is drawn scaled (a thumbnail); default: the element's box. */
+  size?: { width: number; height: number }
 }
 
 /** One document drawn in a container (the game's UI layer, or a preview element). */
@@ -223,6 +226,7 @@ export class UiDocView {
     private readonly options: ViewOptions = {},
   ) {
     this.doc = doc
+    ensurePixelFont()
     this.root = el('div', { position: 'absolute', inset: '0', overflow: 'hidden', userSelect: 'none' }, container)
     this.root.dataset.uiDoc = path
     if (typeof ResizeObserver !== 'undefined') {
@@ -251,7 +255,7 @@ export class UiDocView {
   /** The look, style or the view's size may have changed: draws again when anything did. */
   layout(force = false): void {
     if (this.disposed) return
-    const r = this.container.getBoundingClientRect()
+    const r = this.options.size ?? this.container.getBoundingClientRect()
     const width = r.width || 960
     const height = r.height || 540
     const look: HudLook = this.doc.look === 'game' ? this.host.look : this.doc.look
@@ -263,7 +267,8 @@ export class UiDocView {
     const short = Math.max(1, Math.min(width, height))
     const unit = Math.max(2, Math.round(short / 180))
     const textSize = this.host.style.textSize * (this.doc.style?.textSize ?? 1)
-    const font = pixel ? Math.max(4, Math.round(unit * 5 * textSize)) : Math.round(Math.max(13, Math.min(30, short * 0.032)) * textSize * 100) / 100
+    // As the kit measures its own UI (gameplay/ui.ts), so a document and a built-in card are the same size.
+    const font = pixel ? Math.max(4, Math.round(unit * 5 * textSize)) : Math.round(Math.round(Math.max(13, Math.min(30, short * 0.032)) * this.host.style.textSize) * (this.doc.style?.textSize ?? 1) * 100) / 100
     this.m = { width, height, unit, font, pad: pixel ? `${unit * 4}px` : '2.5%' }
     this.theme = docTheme(look, this.host.style, this.doc.style)
     this.build()
@@ -326,9 +331,13 @@ export class UiDocView {
     const box = placeBox(home, { at: place.at, x: place.x, y: place.y, size }, { width: this.m.width, height: this.m.height, pad: this.m.pad, snap: pixel ? this.m.unit : 1 })
     const e = this.buildNode(node, { ...ctx, u, px }, null, true)
     if (!e) return
-    Object.assign(e.style, { position: 'absolute', ...box, maxWidth: '94%', maxHeight: '96%', boxSizing: 'border-box' })
+    // Its own width (max-content, up to 94% of the view), never squeezed by where it is anchored (a box
+    // at 50% from the left would otherwise wrap at half the view), as the kit's cards.
+    Object.assign(e.style, { position: 'absolute', ...box, maxWidth: '94%', maxHeight: '96%', boxSizing: 'border-box', ...(node.width === undefined ? { width: 'max-content' } : {}) })
     const own = { ...node.style, ...this.overrides.get(node.id)?.style }.textSize ?? 1
-    if (!pixel && (size !== 1 || own !== 1)) e.style.fontSize = `${+(size * own).toFixed(3)}em`
+    // A panel's text is the look's own size (a storybook panel's is a little larger), as the kit's panels.
+    const panelEm = node.type === 'panel' ? fontEmOf(ctx.t.font) : 1
+    if (!pixel && (size !== 1 || own !== 1 || panelEm !== 1)) e.style.fontSize = `${+(size * own * panelEm).toFixed(3)}em`
     if (this.doc.layer !== 'screen' && this.takesInput) e.style.pointerEvents = 'auto'
     this.root.appendChild(e)
   }
@@ -342,6 +351,11 @@ export class UiDocView {
       return ctx.t.pixel ? `${Math.round(px / ctx.u) * ctx.u}px` : `${Math.round(px * 10) / 10}px`
     }
     return this.em(n, ctx)
+  }
+
+  /** A font `n` times the one around it (whole pixels in the pixel look, as the kit's cards). */
+  private scaled(n: number, ctx: Ctx): string {
+    return ctx.t.pixel && ctx.px ? `${Math.max(4, Math.round(ctx.px * n))}px` : `${n}em`
   }
 
   /** `n` em, as whole pixel units in the pixel look. */
@@ -427,7 +441,7 @@ export class UiDocView {
       case 'keys':
         return this.keysNode(node, ctx)
       case 'controls': {
-        const e = el('div', { fontSize: '0.78em', color: t.text })
+        const e = el('div', { fontSize: this.scaled(0.78, ctx), color: t.text })
         const draw = () => {
           const how = this.host.howToPlay()
           const text = node.text !== undefined ? this.textNow(node, ctx) : how?.text
@@ -539,9 +553,9 @@ export class UiDocView {
     const e = el('div', { whiteSpace: 'pre-line' })
     // A title keeps one line like the kit's cards; with a width set around it, it wraps (balanced).
     if (role === 'title') applyCss(e, ctx.sized ? `${cardTitleCss(t, this.look, style?.textColor ?? t.accent, ctx.u).replace('white-space:nowrap', 'white-space:pre-line')};text-wrap:balance` : cardTitleCss(t, this.look, style?.textColor ?? t.accent, ctx.u))
-    else if (role === 'subtitle') Object.assign(e.style, { fontSize: '1.15em', color: t.sub })
+    else if (role === 'subtitle') Object.assign(e.style, { fontSize: this.scaled(1.15, ctx), color: t.sub })
     else if (role === 'line') e.style.color = t.sub
-    else if (role === 'small') Object.assign(e.style, { fontSize: '0.75em', color: t.sub })
+    else if (role === 'small') Object.assign(e.style, { fontSize: this.scaled(0.75, ctx), color: t.sub })
     else if (role === 'highlight') e.style.color = style?.textColor ?? t.accent
     this.bindText(node, ctx, (text) => {
       e.textContent = text
@@ -622,8 +636,10 @@ export class UiDocView {
       const enabled = focusable.enabled()
       const pad = cardChoicePadding(t, ctx.u, !button)
       const base = cardChoiceCss(t, this.look, t.accent, focused && enabled, ctx.u)
+      // A button is at least 9em wide inside its padding, as the kit's card buttons (never wider than a box whose width was set); its icon and words stay on one line.
+      const padX = t.pixel ? `${ctx.u * 6}px` : '1.6em'
       const layout = button
-        ? `display:${ctx.inRow ? 'inline-block' : 'block'};min-width:${ctx.inRow ? '6em' : '9em'};text-align:center`
+        ? `display:${ctx.inRow ? 'inline-block' : 'block'};min-width:${ctx.inRow ? '6em' : ctx.sized ? `min(calc(9em + 2 * ${padX}), 100%)` : `calc(9em + 2 * ${padX})`};text-align:center;white-space:nowrap`
         : `display:flex;align-items:center;justify-content:space-between;gap:1.2em;text-align:left;width:${node.width === undefined ? '100%' : e.style.width};min-width:min(22em, ${Math.round(this.m.width * 0.8)}px)`
       painted = applyCss(e, `cursor:${enabled ? 'pointer' : 'default'};padding:${pad};${layout};${base};opacity:${enabled ? '' : '0.45'}${ctx.shown.on ? '' : ';display:none'}`, painted)
     }
@@ -706,8 +722,8 @@ export class UiDocView {
 
   private keysNode(node: UiNode, ctx: Ctx): HTMLElement {
     const t = ctx.t
-    const e = el('div', { display: 'inline-flex', alignItems: 'center', gap: '0.45em', whiteSpace: 'nowrap', justifyContent: 'center' })
-    const caps = el('span', { display: 'inline-flex', alignItems: 'center', gap: '0.45em' }, e)
+    const e = el('div', { display: 'inline-flex', alignItems: 'center', gap: this.em(0.45, ctx), whiteSpace: 'nowrap', justifyContent: 'center' })
+    const caps = el('span', { display: 'inline-flex', alignItems: 'center', gap: this.em(0.45, ctx) }, e)
     const label = node.text !== undefined ? el('span', { color: t.sub }, e) : null
     let last = ''
     const draw = () => {

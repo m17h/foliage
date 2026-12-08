@@ -100,11 +100,14 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
       break
     }
     case 'click': {
-      const p = params as { x: number; y: number }
+      // `count` 2: a double-click.
+      const p = params as { x: number; y: number; count?: number }
       const base = { x: Math.round(p.x), y: Math.round(p.y), button: 'left' as const, clickCount: 1 }
       window.webContents.sendInputEvent({ type: 'mouseMove', x: base.x, y: base.y })
-      window.webContents.sendInputEvent({ ...base, type: 'mouseDown' })
-      window.webContents.sendInputEvent({ ...base, type: 'mouseUp' })
+      for (let n = 1; n <= Math.max(1, Math.min(3, p.count ?? 1)); n++) {
+        window.webContents.sendInputEvent({ ...base, clickCount: n, type: 'mouseDown' })
+        window.webContents.sendInputEvent({ ...base, clickCount: n, type: 'mouseUp' })
+      }
       await settle()
       break
     }

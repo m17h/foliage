@@ -36,7 +36,14 @@ beforeAll(async () => {
   store = await import('./store')
   scene = (await import('@/store/scene')).sceneStore
   terrain = await import('@/terrain/store')
-  stopFileUndo = (await import('@/world/file-undo')).startFileUndo()
+  const fileUndo = await import('@/world/file-undo')
+  const stopUndo = fileUndo.startFileUndo()
+  // As ui-docs/sync.ts wires it in the app.
+  const stopSteps = fileUndo.onFileStepMove((path, text) => store.fileRestored(path, text))
+  stopFileUndo = () => {
+    stopUndo()
+    stopSteps()
+  }
 })
 afterAll(() => {
   stopFileUndo()
@@ -178,5 +185,38 @@ describe('Make this screen my own', () => {
     expect(again?.path).toBe('ui/title-2.ui.json')
     expect(again?.node).toBe('card')
     expect(disk.get('ui/title.ui.json')).toBe('kept')
+  })
+
+  it('keeps the hand edits made after it through undo and redo of the whole way back', async () => {
+    const rules = createEntity('empty', { name: 'Game', components: { behaviors: { GameRules: {} } } as never })
+    scene.getState().commit('Add rules', (d) => addEntity(d, rules))
+    const { makeScreenOwn } = await import('./own-actions')
+    const made = await makeScreenOwn('title', { part: 'card', param: 'startText' })
+    const path = made!.path
+    const start = () => store.getUiDoc(path)?.nodes[0]!.children!.find((n) => n.id === 'buttons')!.children!.find((n) => n.id === 'start')
+    store.applyUiDoc(path, [{ node: 'start', style: { textSize: 0.8 } }], { label: 'Size “Start” button' })
+    expect(start()?.style?.textSize).toBe(0.8)
+    await store.flushUiDocs()
+    const world = () => terrain.worldUndoTarget()
+    world().undo()
+    expect(start()?.style?.textSize).toBeUndefined()
+    expect(store.uiDocsStore.getState().future).toHaveLength(1)
+    world().undo()
+    expect(store.getUiDoc(path)).toBeNull()
+    expect(store.uiDocsStore.getState().future).toHaveLength(1)
+    // The trash reaches the watcher: the steps of the file stay (an undo here took it, not someone else).
+    await vi.waitFor(() => expect(disk.has(path)).toBe(false))
+    await store.fileChanged(path)
+    expect(store.uiDocsStore.getState().future).toHaveLength(1)
+    // Redo, twice at once: the file is back and so is the size.
+    world().redo()
+    expect(store.getUiDoc(path)).not.toBeNull()
+    expect(world().redoLabel).toBe('Size “Start” button')
+    world().redo()
+    expect(start()?.style?.textSize).toBe(0.8)
+    await vi.waitFor(() => expect(disk.get(path)).toContain('"textSize": 0.8'))
+    await store.fileChanged(path)
+    expect(start()?.style?.textSize).toBe(0.8)
+    expect(store.uiDocsStore.getState().past.at(-1)?.label).toBe('Size “Start” button')
   })
 })

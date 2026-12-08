@@ -420,7 +420,9 @@ const PartRow = memo(function PartRow({
           {drop === 'below' ? <span aria-hidden className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-accent" /> : null}
           <PartThumb s={s} part={part} />
           {renaming ? (
-            <InlineText value={part.name} autoEdit required onCommit={(v) => onRename(v)} onEditingChange={(e) => !e && onRename(null)} aria-label="Part name" className="min-w-0 flex-1 text-sm" />
+            <InlineText value={part.name} autoEdit required onCommit={(v) => onRename(v)} onEditingChange={(e) => {
+              if (!e) onRename(null)
+            }} aria-label="Part name" className="min-w-0 flex-1 text-sm" />
           ) : (
             <span className="min-w-0 flex-1 truncate">{part.name}</span>
           )}

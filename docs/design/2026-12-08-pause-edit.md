@@ -589,3 +589,90 @@ rules and the paused-editing chrome. What changed, by finding:
 - The F6 prompt shows whenever game code calls `game.pause()` (GameRules does so only for its pause
   menu; a game's own code may pause for other reasons).
 - At narrow viewports (about 800 px) long notes truncate in the toolbar row.
+## Review fixes (game UI)
+
+Written 2026-12-08 after an independent hands-on review of chunk 4 (branch `wt/fix-ui`).
+
+**Broken things fixed**
+- **Retyping crashed the editor.** `InlineText` ran `onEditingChange` as an effect with an expression body,
+  so a callback returning `false` became the effect's cleanup (`destroy_ is not a function`). Braces there
+  and in every `onEditingChange={(e) => !e && …}` caller (Layers, Parts, Timeline, Preview screens, the
+  paused game). The paused game's overlay and every viewport overlay (Preview screens, world handles,
+  terrain, tiles, light handles, Try the character, the sound ring) sit in an `OverlayBoundary`
+  (`shell/PanelBoundary.tsx`): an error there shows "… stopped working. Your changes are kept · Try again"
+  instead of blanking the editor. Retyped words are kept when the field goes away mid-edit (Continue,
+  Stop): `InlineText commitOnUnmount`.
+- **Cards stuck at 96 % and 16 px low.** `renderScreen` drew the entrance pose whenever its cache key was
+  reset (any setting, look or view change); now only `showScreen` of a card that was not showing does
+  (`renderScreen(entering)`). Exported games too; test in `ui-style.test.ts`.
+- **Redo lost edits made after "Make this screen my own".** `file-undo.ts` gained `onFileStepMove`
+  (called from `onHistoryMove`, before the scene changes) and `replaceFileStepAfter`; the UI-document store's
+  `fileRestored` takes the document away / back at once and keeps its own steps (only a file removed from
+  outside drops them; a save still in flight can't make a removed file look present). The runtime forgets a
+  removed file quietly (`ScreensImpl.reload`), so undo no longer warns in the Console. Tests: store and
+  screens.
+- **"Make this screen my own" changed the screen.** The document now draws exactly like the card:
+  `own.ts` writes the card with `gap: 0` and a spacer before each part carrying the kit's margin (in em of
+  the card's font; a spacer hides with its part), the renderer measures its root font like the kit, gives
+  top-level boxes `width: max-content` (no wrapping at 50 % of the view), keeps the look's panel font size
+  (storybook's 1.05em), sizes buttons `9em` inside their padding, and draws subtitle / controls / small text
+  in whole pixels in the pixel look. The built-in card's pixel look now uses whole pixel units for its
+  margins, smaller text and the button gap too (it had half pixels: blurry edges), and its buttons say
+  `box-sizing: content-box` (the editor's preview had border-box from the page's CSS, so Preview screens
+  drew narrower buttons than the game). Golden snapshots updated for that. **Check**:
+  `ui-docs/own-compare.ts` draws each built-in card (title, pause, win, game over) beside its own copy in
+  pixel, clean and storybook at 960×540, 420×760 and 1600×900 and compares the boxes of the card, the
+  title's words, every button and the hint's words (1 px); the UI test runs it (`pauseEdit.compareOwn()`),
+  all equal. A unit test checks the spacers. Not equal yet: a title picture smaller than its height setting
+  (the document's image is drawn at that height, the card's at most that), and a card taller than the view.
+- **Code-made UI's handle.** `sizeSides` uses the same anchor as the drag (`codeAnchor`: the one set, else
+  the view corner or edge nearest it); the handle is measured where the piece was before the drag, so it
+  never jumps; the inspector's "Grows from" shows that anchor. Test `ui-docs/ui-edit.test.ts`.
+
+**The owner's flow, now 4 steps**: pause → click the button → drag its corner → Continue.
+- **A click on a button selects the button** (built-in card choices and document buttons, toggles,
+  sliders, choices; `isButtonHit` in `ui-select.ts`); words and parts inside a panel stay whole-first. Why:
+  a button reads as a thing of its own and is what people change most; a title reads as part of its card.
+  The hovered document is read on hover so its buttons are known at the first click.
+- **Dragging a part that follows a layout moves its whole piece** (and selects it): a built-in button, a
+  part inside a panel. Drag-to-reorder inside a panel is still not done (Order in the inspector).
+- **Sizing a built-in button or words makes the screen one's own on the way**: `ui-drag.ts convertingDrag`
+  converts on the first move, sizes the same node of the new document, and folds both into the one scene
+  step that wrote the file; Esc undoes the conversion; a click on the handle without a move changes
+  nothing. Note: "Made the Title screen your own so this button can change on its own · ui/title.ui.json ·
+  Undo". The inspector keeps the explicit "Make this screen my own" and gains a typed **Size** (%) for a
+  built-in button (same one-step conversion, `ownAndChange`).
+- **Undo of the conversion** moves the selection back to the built-in button, redo to the document's
+  (`play/edit/own-in-game.ts`); Preview screens goes back to the built-in screen when its file goes.
+
+**Other changes**
+- Preview screens: the game's view is drawn on a stage the size and shape of the viewport, in the space the
+  bar and the settings panel leave free (`stageRect`), the world dimmed around it; the panel no longer
+  flips sides; folding it puts a "Settings" button in the bar. The hidden built-in layer is hidden with
+  opacity (its how-to-play box set its own visibility and showed through, the "smudges" behind the Clean
+  dialog). The Screen card (`UiScreen`) has Preview screens, opening its file; a Hud with a layout file does
+  too, with a note that its hearts and counters now live in that file. Assets draws `.ui.json` files as
+  small pictures (`UiDocThumb`) and double-click opens them in Preview screens.
+- Owned HUD: `look: "game"` (the Hud card's Look keeps applying); Hud's Health, Counters, Show totals,
+  Where, Health per heart and Health of hide while a layout file is set (`when: {layout: ['']}`). Sample
+  counters match the built-in preview (coins 3 / 10, others 1).
+- Handles: 24 px hit targets around the small squares; a press just outside the selected piece (a near miss
+  of a handle) moves nothing; arrow keys nudge the selected piece 1 px (Shift 10 px), a burst is one undo
+  step; the name label sits beside the whole card (else over or under it), never over the next button.
+- Words: status bar names the selected UI piece; the inspector lists the title picture and colors under
+  "Picture and color", not "Words"; labels 104 px wide ("Game-over color" fits). Ask AI about a UI piece
+  names it once, its file (code UI: the behavior's file), what it says and its size and place; the chat's
+  file chip is the UI file.
+- Looks: smooth vector icons for clean and storybook (hearts with halves, coin, ring, key, gem, star,
+  potion, arrow, bomb, apple, scroll, life, clock, sword, flag); the pixel look's font is Tiny5 (OFL,
+  inlined in `gameplay/pixel-font.ts`, license in `gameplay/fonts/`); the HUD panel template's health bar
+  is labelled and shows only when the player has health.
+- Dev hooks: `pauseEdit.compareOwn()`, `pauseEdit.addScreen(id)`; `dev:click` takes `count` (double-click).
+- UI tests: the 2D UI scenario now walks the owner's flow (one click on a button, size it, Continue), Esc and
+  Enter and Continue in the retype field, one undo / redo of the conversion with no Console warning, and
+  runs `compareOwn`. The 2D objects scenario picks a platform that is not under the game's UI. That
+  scenario stays timing-sensitive on a busy machine (a pick answered later than the scripted 200 ms drag
+  counts as a click; seen on this branch and, with the same pick latencies, on the base commit).
+
+**Known gaps**: drag-to-reorder inside a panel; the image-height difference above; a typed Size for a
+built-in button always starts from 100 %.

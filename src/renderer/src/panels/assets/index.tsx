@@ -97,6 +97,9 @@ import { importDestination } from './import-model'
 import { codeViewEntry } from '../code/code-model'
 import { openCodeView } from '../code/code-store'
 import { openInMyEditor } from '../code/code-actions'
+import { isUiDocPath } from '@shared/ui-doc/format'
+import { loadUiDoc } from '@/ui-docs/store'
+import { screensPreviewStore } from '@/screens-preview/store'
 
 /** Placeholder files that keep empty folders in the project; not something to show a user. */
 const isPlaceholder = (node: FileNode) => node.kind === 'file' && node.name === '.gitkeep'
@@ -254,6 +257,12 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
       else if (isObjectPath(node.path)) void editOriginal(node.path)
       // Audio files and sound recipes: listen.
       else if (isSoundDropPath(node.path)) togglePreview(node.path)
+      // UI documents: see and change them in Preview screens.
+      else if (isUiDocPath(node.path)) {
+        void loadUiDoc(node.path)
+        screensPreviewStore.getState().openPreview()
+        screensPreviewStore.getState().showDoc(node.path)
+      }
       // Code and text files: read them in the code view (the Code tab).
       else if (codeViewEntry(node)?.open) openCodeView(node.path)
     },

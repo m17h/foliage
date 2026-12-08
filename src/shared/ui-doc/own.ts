@@ -52,17 +52,39 @@ function placeOf(style: P, part: 'card' | 'hud', home: string): UiPlace {
 
 const button = (id: string, text: string, action: UiAction, visible?: string): UiNode => ({ id, type: 'button', text, action, ...(visible ? { visible } : {}) })
 
+/**
+ * The built-in card's spacing in em of the card's font (`gameplay/ui.ts` draws its parts with these
+ * margins): the document puts the same space before each part, so it draws exactly like the card.
+ */
+const SPACE = { title: 0.5, subtitle: 0.4025, text: 0.6, how: 0.702, buttons: 1.2, hint: 0.825 } as const
+
+const space = (id: string, height: number, visible?: string): UiNode => ({ id, type: 'spacer', height, ...(visible ? { visible } : {}) })
+
 /** The hint under a card's buttons: its keys, "arrows choose" with more than one, and what Esc does. */
 function hint(several: boolean, back?: string): UiNode {
   const children: UiNode[] = [{ id: 'hint-keys', type: 'keys', key: 'pick' }]
-  if (several) children.push({ id: 'hint-arrows', type: 'text', text: '· arrows choose' })
-  if (back) children.push({ id: 'hint-back', type: 'keys', key: 'back', text: back })
-  return { id: 'hint', type: 'row', gap: 0.45, style: { textSize: 0.75 }, children: children.map((c) => (c.type === 'text' ? { ...c, role: 'line' } : c)) }
+  if (several) children.push({ id: 'hint-arrows', type: 'text', role: 'line', text: '· arrows choose' })
+  // The card's own gap before the Esc key (a spacer in a row adds its width and one more gap).
+  if (back) children.push({ id: 'space-back', type: 'spacer', width: 0.15, height: 0 }, { id: 'hint-back', type: 'keys', key: 'back', text: back })
+  return { id: 'hint', type: 'row', gap: 0.45, style: { textSize: 0.75 }, children }
 }
 
 /** The hint row at the foot of a card. */
 function withHint(doc: UiDoc, row: UiNode): void {
-  doc.nodes[0]!.children!.push({ id: 'space-hint', type: 'spacer', height: 0 }, row)
+  doc.nodes[0]!.children!.push(space('space-hint', SPACE.hint), row)
+}
+
+/** The card's parts with the card's space before each (none before the first). */
+function spaced(parts: readonly UiNode[]): UiNode[] {
+  const out: UiNode[] = []
+  for (const part of parts) {
+    if (out.length) {
+      const gap = part.id === 'title' ? SPACE.title : part.id === 'subtitle' ? SPACE.subtitle : part.type === 'controls' ? SPACE.how : SPACE.text
+      out.push(space(`space-${part.id}`, gap, part.visible))
+    }
+    out.push(part)
+  }
+  return out
 }
 
 function card(name: string, rules: P, style: P, accent: string, parts: UiNode[], buttons: UiNode[], extra: Partial<UiDoc> = {}): UiDoc {
@@ -74,9 +96,9 @@ function card(name: string, rules: P, style: P, accent: string, parts: UiNode[],
     frame: 'card',
     place: placeOf(style, 'card', 'center'),
     ...(width > 0 ? { width: `${width}%` } : {}),
-    gap: 0.6,
-    // The card's spacing: a line under the title, more above the buttons (empty spacers add a gap).
-    children: [...parts, { id: 'space-buttons', type: 'spacer', height: 0 }, { id: 'buttons', type: 'column', gap: 0.55, children: buttons }],
+    // The card's spacing is in its spacers (as the built-in card's margins), so a part that hides takes its space with it.
+    gap: 0,
+    children: [...spaced(parts), space('space-buttons', SPACE.buttons), { id: 'buttons', type: 'column', gap: 0.55, children: buttons }],
   }
   return {
     format: UI_DOC_FORMAT,
@@ -164,13 +186,13 @@ function hudDoc(inputs: OwnInputs): UiDoc {
   if (health === 'hearts' || health === 'bar') children.push({ id: 'health', type: 'hearts', health, ...(health === 'hearts' && num(h, 'perHeart', 1) !== 1 ? { perHeart: num(h, 'perHeart', 1) } : {}) })
   if (counters.length) children.push({ id: 'counters', type: 'counters', counters })
   const right = place.at.endsWith('right')
-  const look = str(h, 'look', 'auto')
   return {
     format: UI_DOC_FORMAT,
     version: UI_DOC_VERSION,
     name: 'HUD',
     layer: 'hud',
-    look: (['pixel', 'clean', 'storybook'].includes(look) ? look : 'game') as UiDoc['look'],
+    // The game's look: the Hud card's Look keeps applying to it (and to everything else).
+    look: 'game',
     nodes: [{ id: 'hud', type: 'column', place, gap: 0.45, align: right ? 'end' : place.at === 'top' || place.at === 'bottom' || place.at === 'center' ? 'center' : 'start', children }],
   }
 }

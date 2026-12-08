@@ -62,9 +62,10 @@ describe('playable character in 2D', () => {
     expect(meadow.components.collider).toBeUndefined()
   })
 
-  it('adds no ground where something solid is, and a pixel-perfect camera where there is none', () => {
+  it('adds no ground where something solid is under it, and a pixel-perfect camera where there is none', () => {
     const base = fresh()
-    const doc = { ...base, entities: [{ ...base.entities[1]!, components: { collider: { shape: 'box', size: [5, 1, 1], offset: [0, 0, 0], friction: 0.5, bounciness: 0, trigger: false } } } as never] }
+    const floor = base.entities[1]!
+    const doc = { ...base, entities: [{ ...floor, transform: { ...floor.transform, position: [0, -1, 0], rotation: [0, 0, 0] }, components: { collider: { shape: 'box', size: [5, 1, 1], offset: [0, 0, 0], friction: 0.5, bounciness: 0, trigger: false } } } as never] }
     const r = addPlayableCharacter2D(doc)
     expect(r.ground).toBeNull()
     expect(r.cameraAdded).toBe(true)

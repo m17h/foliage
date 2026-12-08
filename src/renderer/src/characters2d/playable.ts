@@ -4,8 +4,8 @@
  * moves ("Things fall down": a platformer; "Nothing falls": top-down), it is
  * the engine's built-in character (`builtin:sprout`, drawn by code) with
  * PlatformerCharacter or TopDownCharacter, Collision and the "player" tag;
- * with nothing solid in the scene a grassy ground comes with it (top-down: a
- * meadow to walk on), and the scene's camera (or a new pixel-perfect one)
+ * with nothing solid under it a grassy ground comes with it (shell/ground-under.ts;
+ * top-down, with nothing solid in the scene: a meadow to walk on), and the scene's camera (or a new pixel-perfect one)
  * gets FollowCamera2D on Automatic. Pure: returns the new document for one
  * undo step. The 3D version is shell/playable-character.ts.
  */
@@ -16,6 +16,7 @@ import { addEntity, createEntity } from '@shared/scene-ops'
 import { withGameRules } from '@shared/gameplay/game-rules'
 import { builtinCharacterCollider } from '@shared/character2d/collider'
 import { STARTER_GROUND_COLLIDER } from '@shared/character2d/ground'
+import { groundUnder, type GroundUnderOptions } from '../shell/ground-under'
 
 export type Character2DKind = 'platformer' | 'top-down'
 
@@ -53,6 +54,8 @@ export interface Playable2DOptions {
   at?: [number, number]
   /** How it moves; default from the scene's gravity. */
   kind?: Character2DKind
+  /** World bounds of objects as drawn (sprites, models), for the check of what is under it. */
+  boundsOf?: GroundUnderOptions['boundsOf']
 }
 
 /** Platformer when things fall down (gravity pulls down), top-down otherwise. */
@@ -95,11 +98,15 @@ function spriteEntity(doc: SceneDoc, name: string, position: [number, number, nu
 
 export function addPlayableCharacter2D(doc: SceneDoc, options: Playable2DOptions = {}): Playable2DResult {
   const kind = options.kind ?? kindForGravity(doc.gravity)
-  const [x, y] = options.at ?? [0, 0]
+  const x = options.at?.[0] ?? 0
+  let y = options.at?.[1] ?? 0
   let next = doc
   let ground: string | null = null
   const nothingSolid = !doc.entities.some(isSolid)
-  if (nothingSolid && kind === 'platformer') {
+  // A platformer needs something under its feet (a platform off to the side does not count: it would fall).
+  const under = kind === 'platformer' ? groundUnder(doc, [x, y, 0], { boundsOf: options.boundsOf }) : null
+  if (under?.top != null && under.top > y) y = under.top
+  if (kind === 'platformer' && !under) {
     // 24 m of grassy earth whose grass line is at the character's feet.
     const entity = spriteEntity(next, 'Ground', [x, y, 0], {
       sprite: SpriteComponentSchema.parse({ image: 'builtin:ground' }),

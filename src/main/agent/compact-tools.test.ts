@@ -122,3 +122,16 @@ describe('helpers', () => {
     expect(slim).toEqual({ type: 'object', properties: { s: { type: 'string', pattern: '^a' }, n: { type: 'integer' }, m: { type: 'number', minimum: 0, maximum: 1 }, r: { type: 'object' } } })
   })
 })
+
+describe('calls the SDK refuses before a tool runs', () => {
+  it('ui_screen({}) is answered in plain words, not raw zod issues', async () => {
+    const { createEngineServer } = await import('./engine-tools')
+    const server = createEngineServer(async () => null as never) as unknown as { instance: { server: { _requestHandlers: Map<string, (r: unknown, e: unknown) => Promise<{ isError?: boolean; content: { text: string }[] }>> } } }
+    const call = server.instance.server._requestHandlers.get('tools/call')!
+    const r = await call({ method: 'tools/call', params: { name: 'ui_screen', arguments: {} } }, { signal: new AbortController().signal, sendNotification: async () => undefined, sendRequest: async () => undefined })
+    expect(r.isError).toBe(true)
+    expect(r.content[0]!.text).toContain('Invalid input for ui_screen, nothing was changed')
+    expect(r.content[0]!.text).toContain('file: expected')
+    expect(r.content[0]!.text).not.toContain('"code"')
+  })
+})

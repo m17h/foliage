@@ -213,3 +213,87 @@ button. The toolbar button is always there, with a "+" badge while there are no 
 popover (Edit…) changes name, group, description, kind, range/step/unit, the row switch and its off
 value, choice options, "Show while playing", and per setting how it follows and its curve, with
 "Ask the AI to change this…". The app has one (dark) theme.
+
+## Review fixes (2026-12-08, branch wt/fix-tuning)
+
+From an independent hands-on review of Tuning, screen filters and the agent paths around them.
+
+1. **`play_game` never restarts a paused game unasked.** Without `mode`, a game that runs or is
+   paused is acted on as it is (`capture` is a picture of it, input plays it); it starts only when
+   stopped or when start fields (scene, restart, waitMs) are given (`playGameAs` asks `game.state`
+   first). The answer says "The game was already paused, so this acted on it as it is (not
+   restarted)…", and a start that does restart a paused game says "The user had paused the game: it
+   was restarted from the beginning, so what they paused is gone." `engine_reference("pause")` says
+   the same. Re-run: game time 3.753 s before and after a `capture: true` of the paused game, still
+   paused, picture attached.
+2. **Button presses report what ran.** The game answers `slider-press` with `slider-pressed {id,
+   handlers, failed}` (`TuningGameMessage`); `pressSliderButton` waits for it (1.5 s). The tool
+   says "Pressed respawn: 2 game.sliders.onPress handlers ran" (with failures) or "Pressed respawn, but
+   NOTHING in the game listens: add game.sliders.onPress(…)"; the picture of the game is attached
+   only when handlers ran (`slider-tools.ts`).
+3. **Rewriting a filter keeps its controls.** A filter written as a whole (the tool's `filters`, or
+   its file changed from outside) gets the values its controls drive (`followControls` in
+   `sliders/store.ts`; the filters store's `setFilterFollow` hook), so the control stays `set`; the
+   answer says "crt: amount follows the CRT control (1), so the file has the control's value". Hand
+   edits in the Look still re-anchor as before.
+4. **Hand edits of a driven value move the slider.** `anchorTarget`: a `set`/`blend` target whose
+   matches all have the same value now, on a slider with one target (and its switch on), moves the
+   slider there and keeps its mapping (`Anchor.value`, `range` widened when outside; not with `to`,
+   whose ends are part of the mapping). When matches differ, the target becomes `add` with `from:
+   "set"` (new optional field, old files unaffected); the row says "Mixed" (italic, tooltip) instead
+   of a number that isn't true, a typed value or Reset (and the tool's `values`) sets them all again
+   (`unmixedTarget`), and when they agree again it goes back to `set` by itself. Offsets are rounded
+   (no more -0.30000000000000004). Re-run: Run speed 14 → typed 9 → slider 9, `set`; moved to 2 →
+   real speed 2, row "2.0 m/s".
+5. **Driven mark for every-scene targets.** `drivenIndex` treats `scene: "*"` as this scene.
+6. **Sliders for a behavior whose code is building.** The handler waits for the newest build's
+   behaviors (`behaviorsSettled`, then up to 6 s for a behavior the open scene uses); a target whose
+   behavior is still unknown says "Not known yet: "Hover"'s settings aren't known yet (its code is
+   still building…)", and the tool then builds (`game.check`) and tries once more. A behavior that
+   did not load says why, from the Console ("needs a setup function…"). Re-run: right after opening
+   Ring Runner, `moveSpeed` slider made in 3.8 s at 5; right after writing a new behavior, made in
+   5.2 s at its default; a broken one answered in 6.2 s with its load error.
+7. **Verify advice covers movement and timing**: the reference and the make answer say: looks →
+   pictures (filters: `play_game` capture); speeds and timing → `play_game` with the same input at
+   both ends, compare distances or times.
+8. **Screen filters stay out of the editing viewport by default.** (Fork.) They draw in Play and the
+   paused game; "Show screen filters" (the view button's menu, View › Viewport, Find; app-wide,
+   `filters/view.ts`) previews them while editing, with a tooltip that handles can be off with a
+   bending filter. The Look's filter list says where they show and flips it; a one-time toast when a
+   filter changes while hidden; `capture_viewport` notes hidden filters and points to `play_game`
+   capture. Picking through arbitrary GLSL is not attempted (the toggle says so).
+9. **Playable character finds ground under its feet.** (Fork.) `shell/ground-under.ts`: an object
+   with solid, non-dynamic, enabled collision whose world box covers the spawn's x/z (x in 2D) with
+   its top 20 m below to 0.6 m above (boxes through parents from the document; drawn bounds for
+   models and sprites); terrains and tile maps as before; on a thick floor the character stands on
+   top. 3D and 2D platformers. Re-run: fresh 3D, Add Cube, Playable character → Ground added,
+   character stays at y 0.02.
+10. **UI hand marks per key.** (Fork.) `hand` marks the key changed (`style.textSize`); `place` and
+    `sample` stay whole; old whole marks (`["style"]`) still protect every key (setting, merging, file
+    check); `ui_screen` refusals name each key ("style.textSize on buy-potion") and say the rest
+    changed. The change is in `shared/ui-doc/edit.ts` (`applySets` with `byHand`, `handMarked`,
+    `describeRefused`), `merge.ts`, the file check, and the refusal text in `ui-docs/handlers.ts`.
+11. **Tool answers.** Filter entries without `fragment` change an existing filter (`{"id": "crt",
+    "uniforms": {"amount": 0.6}}`), uniforms may be written short (number, switch, color), and
+    mistakes under `filters` point to `engine_reference("filters")` (`compactTool` `topics`). GLSL
+    errors quote the line before too, with "line 5 may be missing a ";"" for syntax errors. A call
+    lists only the controls it changed plus a count. "Other scene files were updated" only when there
+    are others. Calls the SDK refuses before a tool runs (`ui_screen({})`) are explained in plain
+    words (`slimToolListing` wraps `tools/call`). `plainWords` (shared/naming.ts) keeps acronyms and
+    2D/3D ("Follow camera 2D", "HUD bar"); event-trace and object kinds use it.
+12. **Edit popover and made-by-hand sliders.** A slider made from one object's setting is named
+    after it ("Crate color", "Hero run speed"; `sliderLabelFor`); a color offers "Make a hue slider
+    for this", "Make a brightness slider for this" and "Make a color control for this". The popover's
+    open state lives in the panel store, so changing Group keeps it open; Group is an input with the
+    kit's dropdown; "What it drives" wraps (and has a tooltip); the footer is "Reset to <value>" and a
+    quiet "Remove ▾" menu ("Remove, keep how it looks now" / "Remove and put back how it was") with
+    Undo in the toast.
+13. **Panel in Play stays off the bottom band.** Opened in a bottom corner while the game runs, it
+    stands above the bottom 14% (64–120 px) where games keep their hints, with an invisible bridge so
+    hovering from the pill does not close it. (The game's own HUD rectangles are still not known to
+    the editor.)
+14. **Words.** "Glow" everywhere a user sees bloom (panel chip, editor hint, reference example: label
+    "Glow", the guide mentions look.bloom); 2D games get "Camera zoom" instead of "Fog amount" on the
+    empty panel; reference example 2 has `"value": 0.4`.
+
+Tool budget: 71,172 of 72,000 (play_game 2,992).

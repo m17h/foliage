@@ -9,6 +9,7 @@ import { createEmptyScene } from '@shared/scene'
 import { addEntity, createEntity } from '@shared/scene-ops'
 import type { EngineRpcRequest, EngineRpcResponse } from '@shared/engine-rpc'
 import { sceneStore } from '@/store/scene'
+import { parseFilter } from '@shared/filters/format'
 
 const viewport = vi.hoisted(() => ({ capture: vi.fn(), focusSelection: vi.fn() } as Record<string, any>))
 vi.mock('@/viewport/handle', () => ({ getViewportHandle: () => viewport }))
@@ -222,6 +223,31 @@ describe("B27: the AI leaves the user's selection and camera alone", () => {
     delete viewport.saveCamera
     delete viewport.viewFrom
     delete viewport.restoreCamera
+  })
+
+  it('capture_viewport says when screen filters are left out of the editing view (and not when they are shown)', async () => {
+    const { useFiltersStore } = await import('@/filters/store')
+    const { filtersView } = await import('@/filters/view')
+    const parsed = parseFilter(JSON.stringify({ format: 'foliage.filter', label: 'CRT', fragment: 'vec4 effect(vec2 uv) { return texture(tDiffuse, uv); }' }))
+    if (!parsed.ok) throw new Error(parsed.error)
+    useFiltersStore.setState({ connected: true, filters: [{ id: 'crt', path: 'filters/crt.filter.json', doc: parsed.doc, error: null, compileError: null }] })
+    viewport.capture.mockImplementation(async () => ({ base64: '', mimeType: 'image/png', width: 1, height: 1 }))
+    try {
+      filtersView.getState().setShow(false)
+      const hidden = await call('viewport.capture', {})
+      expect(hidden.ok && (hidden.result as { note?: string }).note).toMatch(/Screen filters \(CRT\) are not in this picture.*Show screen filters.*play_game capture/)
+      filtersView.getState().setShow(true)
+      const shown = await call('viewport.capture', {})
+      expect(shown.ok && (shown.result as { note?: string }).note).toBeFalsy()
+      // A filter that is off changes nothing: no note.
+      filtersView.getState().setShow(false)
+      useFiltersStore.setState({ filters: [{ id: 'crt', path: 'filters/crt.filter.json', doc: { ...parsed.doc, enabled: false }, error: null, compileError: null }] })
+      const off = await call('viewport.capture', {})
+      expect(off.ok && (off.result as { note?: string }).note).toBeFalsy()
+    } finally {
+      useFiltersStore.setState({ connected: false, filters: [] })
+      filtersView.getState().setShow(false)
+    }
   })
 })
 

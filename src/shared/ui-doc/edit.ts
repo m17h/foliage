@@ -44,10 +44,26 @@ function handOf(doc: UiDoc, id: string): string[] {
   return doc.hand?.[id] ?? []
 }
 
-/** Whether `field` (or a part of it, or what holds it) was set by hand. */
-function handSet(marks: readonly string[], field: string): string | null {
-  for (const m of marks) if (m === field || m.startsWith(`${field}.`) || field.startsWith(`${m}.`)) return m
-  return null
+/**
+ * Hand marks are per key where keys stand alone: a hand edit of a style's text size marks
+ * "style.textSize" (so Claude can still change the accent color), of a widget prop "props.speed".
+ * A mark of the whole field ("style", older files) covers all its keys. `place` stays whole (its
+ * anchor and offsets mean something only together); `sample`'s keys hold dots themselves.
+ */
+const PER_KEY = new Set(['style', 'props'])
+const SIMPLE_KEY = /^[A-Za-z0-9_-]+$/
+
+/** Whether mark `m` covers `field` (the field itself, or a field holding it). */
+const covers = (m: string, field: string): boolean => m === field || field.startsWith(`${m}.`)
+
+/** The marks that keep `field` as the user set it: it, a part of it, or what holds it. */
+function handSet(marks: readonly string[], field: string): string[] {
+  return marks.filter((m) => covers(m, field) || m.startsWith(`${field}.`))
+}
+
+/** Whether a field's hand mark is still there (itself, or a mark of the field holding it). */
+export function handMarked(marks: readonly string[], field: string): boolean {
+  return marks.some((m) => covers(m, field))
 }
 
 function merge(before: unknown, patch: unknown): unknown {
@@ -92,7 +108,47 @@ export function applySets(source: UiDoc, sets: readonly NodeSet[], options: { fo
     if (!options.byHand) return
     const hand = (doc.hand ??= {})
     const list = (hand[id] ??= [])
-    if (!list.includes(field)) list.push(field)
+    if (handMarked(list, field)) return
+    // A mark of the whole field takes the place of its keys' marks.
+    hand[id] = [...list.filter((m) => !m.startsWith(`${field}.`)), field]
+  }
+  /**
+   * Sets one field of a node or the document, key by key for fields marked per key: the keys the
+   * user set by hand stay (refused), the others change. `label`: the node id or "@doc".
+   */
+  const setField = (target: Record<string, unknown>, label: string, marks: readonly string[], k: string, v: unknown, known: boolean) => {
+    const keys = PER_KEY.has(k) && v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v as object) : null
+    if (keys && keys.every((key) => SIMPLE_KEY.test(key))) {
+      const patch: Record<string, unknown> = {}
+      for (const key of keys) {
+        const by = known ? handSet(marks, `${k}.${key}`) : []
+        if (by.length && !options.force) {
+          for (const m of by) if (!refused.includes(`${label}.${m}`)) refused.push(`${label}.${m}`)
+          continue
+        }
+        patch[key] = (v as Record<string, unknown>)[key]
+      }
+      const done = Object.keys(patch)
+      if (!done.length) return
+      const next = merge(target[k], patch)
+      if (next === null || next === undefined) delete target[k]
+      else target[k] = next
+      for (const key of done) {
+        if (known) changed.push(`${label}.${k}.${key}`)
+        mark(label, `${k}.${key}`)
+      }
+      return
+    }
+    const by = known ? handSet(marks, k) : []
+    if (by.length && !options.force) {
+      for (const m of by) refused.push(`${label}.${m}`)
+      return
+    }
+    const next = MERGED.has(k) ? merge(target[k], v) : v
+    if (next === null || next === undefined) delete target[k]
+    else target[k] = next
+    if (known) changed.push(`${label}.${k}`)
+    mark(label, k)
   }
   for (const set of sets) {
     const id = String(set.node ?? '')
@@ -108,17 +164,7 @@ export function applySets(source: UiDoc, sets: readonly NodeSet[], options: { fo
           errors.push(`"${k}" is not a field of the document (${DOC_FIELDS.join(', ')}; nodes are changed by id)`)
           continue
         }
-        const by = handSet(marks, k)
-        if (by && !options.force) {
-          refused.push(`${DOC_KEY}.${by}`)
-          continue
-        }
-        const target = doc as unknown as Record<string, unknown>
-        const next = MERGED.has(k) ? merge(target[k], v) : v
-        if (next === null || next === undefined) delete target[k]
-        else target[k] = next
-        changed.push(`${DOC_KEY}.${k}`)
-        mark(DOC_KEY, k)
+        setField(doc as unknown as Record<string, unknown>, DOC_KEY, marks, k, v, true)
       }
       continue
     }
@@ -164,24 +210,14 @@ export function applySets(source: UiDoc, sets: readonly NodeSet[], options: { fo
         errors.push(`"${id}": add nodes inside it one by one ({node, type, parent: "${id}"}) rather than writing "${k}"`)
         continue
       }
-      const by = found ? handSet(marks, k) : null
-      if (by && !options.force) {
-        refused.push(`${id}.${by}`)
-        continue
-      }
-      const target = node as unknown as Record<string, unknown>
-      const next = MERGED.has(k) ? merge(target[k], v) : v
-      if (next === null || next === undefined) delete target[k]
-      else target[k] = next
-      if (found) changed.push(`${id}.${k}`)
-      mark(id, k)
+      setField(node as unknown as Record<string, unknown>, id, marks, k, v, !!found)
     }
     // Where it goes: into a container ("parent"), at a place in it ("index").
     const moving = set.parent !== undefined || set.index !== undefined
     if (moving || !found) {
       const parentId = set.parent === undefined ? (found ? undefined : null) : set.parent
-      const by = found ? handSet(marks, 'parent') : null
-      if (by && !options.force && moving) {
+      const by = found ? handSet(marks, 'parent') : []
+      if (by.length && !options.force && moving) {
         refused.push(`${id}.parent`)
       } else {
         let into = list
@@ -235,10 +271,27 @@ export function handDropped(before: UiDoc, after: UiDoc): string[] {
     const kept = after.hand?.[id] ?? []
     for (const f of fields) {
       if (JSON.stringify(fieldValue(a, f)) !== JSON.stringify(fieldValue(b, f))) out.push(`${id}.${f}`)
-      else if (!kept.includes(f)) out.push(`${id}.${f} (no longer marked as set by hand)`)
+      else if (!handMarked(kept, f)) out.push(`${id}.${f} (no longer marked as set by hand)`)
     }
   }
   return out
+}
+
+/**
+ * Refused fields ("buy-potion.style.textSize") in words for Claude: "style.textSize on buy-potion,
+ * text on close" (the document's own: "name of the document").
+ */
+export function describeRefused(refused: readonly string[]): string {
+  const byNode = new Map<string, string[]>()
+  for (const r of refused) {
+    const dot = r.indexOf('.')
+    const id = dot < 0 ? r : r.slice(0, dot)
+    const field = dot < 0 ? '' : r.slice(dot + 1)
+    const list = byNode.get(id) ?? []
+    if (field && !list.includes(field)) list.push(field)
+    byNode.set(id, list)
+  }
+  return [...byNode].map(([id, fields]) => `${fields.join(', ') || 'it'} on ${id === DOC_KEY ? 'the document' : id}`).join('; ')
 }
 
 /** Every node id in a document, in order. */

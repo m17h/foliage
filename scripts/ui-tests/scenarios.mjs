@@ -648,7 +648,8 @@ export const scenarios = [
       const saved = JSON.parse(readFileSync(titleFile, 'utf8'))
       const startNode = saved.nodes[0].children.find((n) => n.id === 'buttons').children.find((n) => n.id === 'start')
       expect(startNode.style?.textSize > 1, `The Start button's size was not saved (${JSON.stringify(startNode)}).`)
-      expect(saved.hand?.start?.includes('style'), 'The size is not marked as set by hand.')
+      // Marked per key (style.textSize), so Claude can still change the button's other style keys.
+      expect(saved.hand?.start?.includes('style.textSize'), `The size is not marked as set by hand (${JSON.stringify(saved.hand)}).`)
       // Stop and Play: the title screen is the file, its button still big, the card where it was dragged.
       await app.click({ text: 'Stop', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')

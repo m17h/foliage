@@ -245,11 +245,24 @@ export function parseCompileLog(log: string, fragment: string): FilterCompileErr
   return out.slice(0, 8)
 }
 
-/** Compile errors in plain text with the offending lines quoted, for the Console and Claude. */
+/**
+ * Compile errors in plain text with the offending lines quoted, for the Console and Claude. The
+ * code line before is quoted too: GLSL reports a missing ";" or ")" on the line after it.
+ */
 export function describeCompileErrors(id: string, errors: readonly FilterCompileError[], fragment: string): string {
   const src = fragment.split('\n')
-  const parts = errors.map((e) => (e.line ? `line ${e.line}: ${e.message}\n    ${src[e.line - 1]?.trim() ?? ''}` : e.message))
-  return `Screen filter "${id}" does not compile, so it is skipped:\n${parts.join('\n')}`
+  const quote = (n: number) => `    ${n} | ${src[n - 1]?.trim() ?? ''}`
+  const parts = errors.map((e) => {
+    if (!e.line) return e.message
+    let before = e.line - 1
+    while (before >= 1 && !src[before - 1]?.trim()) before--
+    const shown = before >= 1 ? [quote(before), quote(e.line)] : [quote(e.line)]
+    const open = before >= 1 && !/[;{}]\s*(\/\/.*)?$/.test(src[before - 1]!.trim())
+    const hint = open && /syntax error|unexpected|expected/i.test(e.message) ? `\n    (line ${before} may be missing a ";" at its end)` : ''
+    return `line ${e.line}: ${e.message}\n${shown.join('\n')}${hint}`
+  })
+  // The same line reported again ("compilation terminated") adds nothing new.
+  return `Screen filter "${id}" does not compile, so it is skipped:\n${[...new Set(parts)].join('\n')}`
 }
 
 /** Filters in drawing order. */

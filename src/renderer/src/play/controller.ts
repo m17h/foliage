@@ -453,6 +453,12 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'slider-fought':
       tuningFromGame(message)
       break
+    case 'slider-pressed':
+      for (const waiter of pressWaiters.splice(0)) {
+        if (waiter.id === message.id && waiter.session === current) waiter.done({ handlers: message.handlers, failed: message.failed })
+        else pressWaiters.push(waiter)
+      }
+      break
     // Changing the paused game (play/edit/session.ts).
     case 'pick':
     case 'edit-hovered':
@@ -1041,12 +1047,28 @@ function tuningFromGame(message: Extract<ParsedGameMessage, { type: 'slider-set'
   else noteFight(message.id, message.target, message.note)
 }
 
-/** Presses a Tuning panel button in the running game (also while paused). False when no game runs. */
-export function pressSliderButton(id: string): boolean {
+/** What pressing a button did: how many `onPress` handlers ran (0: nothing listens; null: the game did not answer in time). */
+export interface ButtonPress {
+  handlers: number | null
+  failed: string[]
+}
+
+const pressWaiters: { id: string; session: PlaySession; done: (r: ButtonPress) => void }[] = []
+
+/** Presses a Tuning panel button in the running game (also while paused). Null when no game runs. */
+export function pressSliderButton(id: string, timeoutMs = 1500): Promise<ButtonPress> | null {
   const current = running()
-  if (!current) return false
-  post(current, { type: 'slider-press', id })
-  return true
+  if (!current) return null
+  return new Promise<ButtonPress>((resolve) => {
+    const waiter = { id, session: current, done: (r: ButtonPress) => { clearTimeout(timer); resolve(r) } }
+    const timer = setTimeout(() => {
+      const at = pressWaiters.indexOf(waiter)
+      if (at >= 0) pressWaiters.splice(at, 1)
+      resolve({ handlers: null, failed: [] })
+    }, timeoutMs)
+    pressWaiters.push(waiter)
+    post(current, { type: 'slider-press', id })
+  })
 }
 
 /** For agent tools: the current play session's build id, or null. */

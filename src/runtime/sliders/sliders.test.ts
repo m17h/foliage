@@ -207,14 +207,14 @@ describe('game.sliders for the Tuning panel', () => {
   it('buttons run their handlers (errors are said, not thrown), and say when nothing listens', async () => {
     const { sliders, warnings } = await setupTuning()
     sliders.useFile(tuning([{ id: 'respawn', label: 'Respawn', kind: 'button', value: false, targets: [] }]))
-    expect(sliders.press('respawn')).toBe(false)
+    expect(sliders.press('respawn')).toEqual({ handlers: 0, failed: [] })
     expect(warnings.at(-1)).toContain('game.sliders.onPress("respawn"')
     let n = 0
     sliders.onPress('respawn', () => n++)
     sliders.onPress('respawn', () => {
       throw new Error('boom')
     })
-    expect(sliders.press('respawn')).toBe(true)
+    expect(sliders.press('respawn')).toEqual({ handlers: 2, failed: ['boom'] })
     expect(n).toBe(1)
     expect(warnings.at(-1)).toContain('boom')
     expect(() => sliders.set('respawn', true)).toThrow(/is a button/)

@@ -8,6 +8,9 @@ import { playTypeNote } from '../game/type-report'
 // The type check of game code needs an open project; here it reports what each test says.
 vi.mock('../game/type-report', () => ({ playTypeNote: vi.fn(async () => null) }))
 
+/** An editor where no game runs yet (game.state says stopped) and every other method answers `result`. */
+const whenStopped = (result: unknown) => vi.fn(async (method: string) => (method === 'game.state' ? { status: 'stopped' } : result)) as unknown as EngineInvoker
+
 describe('engine MCP tools', () => {
   it('forwards typed RPC JSON and converts failures to tool errors', async () => {
     const invoke = vi.fn().mockResolvedValue({ entityCount: 0 }) as unknown as EngineInvoker
@@ -96,7 +99,7 @@ describe('engine MCP tools', () => {
 
   it('play_game start: the placement lint is its own block under the report, and absent when all stands', async () => {
     const lines = ['"Chest" (chest) at [3, 1] floats 0.25 m above the ground']
-    const invoke = vi.fn().mockResolvedValue({ ok: true, status: 'playing', console: [], placement: lines }) as unknown as EngineInvoker
+    const invoke = whenStopped({ ok: true, status: 'playing', console: [], placement: lines })
     const started = await playGame(invoke, {})
     const texts = (started.content as { text?: string }[]).map((c) => c.text ?? '')
     expect(texts).toHaveLength(2)
@@ -106,11 +109,11 @@ describe('engine MCP tools', () => {
       '  "Chest" (chest) at [3, 1] floats 0.25 m above the ground',
       `  ${PLACEMENT_HINT}`,
     ].join('\n'))
-    const clean = vi.fn().mockResolvedValue({ ok: true, status: 'playing', console: [] }) as unknown as EngineInvoker
+    const clean = whenStopped({ ok: true, status: 'playing', console: [] })
     expect((await playGame(clean, {})).content).toHaveLength(1)
     // With a test, the lines come right after the start line.
     const report = { ok: true, status: 'playing', console: [], errorCount: 0, warningCount: 0, build: { errors: [] }, snapshot: null, placement: lines }
-    const tested = await playGame(vi.fn().mockResolvedValue(report) as unknown as EngineInvoker, { input: [{ ms: 10 }] })
+    const tested = await playGame(whenStopped(report), { input: [{ ms: 10 }] })
     expect((tested.content[0] as { text: string }).text).toContain("placement (checked at the scene file's positions):\n  \"Chest\" (chest)")
   })
 
@@ -118,7 +121,7 @@ describe('engine MCP tools', () => {
     const line = "Type check: 2 errors in game code (the game ran anyway), first: behaviors/Hero.ts:12 Property 'plya' does not exist on type 'Sprite'. check_game_code lists them."
     vi.mocked(playTypeNote).mockResolvedValue(line)
     try {
-      const invoke = vi.fn().mockResolvedValue({ ok: true, status: 'playing', console: [] }) as unknown as EngineInvoker
+      const invoke = whenStopped({ ok: true, status: 'playing', console: [] })
       const started = await playGame(invoke, {})
       expect(started.content.at(-1)).toEqual({ type: 'text', text: line })
       const tested = await playGame(invoke, { input: [{ ms: 10 }] })
@@ -133,6 +136,46 @@ describe('engine MCP tools', () => {
     }
   })
 
+  it('play_game without a mode acts on a game that runs or is paused, and never restarts a paused game without saying so', async () => {
+    const shot = { base64: 'jpg', mimeType: 'image/jpeg', width: 2, height: 2 }
+    let status = 'paused'
+    const calls: string[] = []
+    const invoke = vi.fn(async (method: string) => {
+      calls.push(method)
+      if (method === 'game.capture') return shot
+      if (method === 'game.play') return { ok: true, status: 'playing', console: [] }
+      return { status }
+    }) as unknown as EngineInvoker
+    const text = (r: { content: unknown[] }) => (r.content as { text?: string }[]).map((c) => c.text ?? '').join(' | ')
+    // The reviewer's case: a picture of the paused game is the paused game, not a new one.
+    const pic = await playGame(invoke, { capture: true })
+    expect(calls).toEqual(['game.state', 'game.capture'])
+    expect(pic.content.some((c) => (c as { type: string }).type === 'image')).toBe(true)
+    expect(text(pic)).toContain('already paused')
+    expect(text(pic)).toContain('not restarted')
+    // Running: input acts on it too.
+    status = 'playing'
+    calls.length = 0
+    await playGame(invoke, { input: [{ ms: 10 }] })
+    expect(calls).toEqual(['game.state', 'game.input'])
+    // Stopped: it starts.
+    status = 'stopped'
+    calls.length = 0
+    const started = await playGame(invoke, { capture: true })
+    expect(calls[1]).toBe('game.play')
+    expect(text(started)).not.toContain('paused')
+    // Start fields (or mode start) restart a paused game, and the answer says so plainly.
+    status = 'paused'
+    for (const args of [{ mode: 'start' as const }, { waitMs: 200 }]) {
+      calls.length = 0
+      const restarted = await playGame(invoke, args)
+      expect(calls).toContain('game.play')
+      expect(text(restarted)).toContain('The user had paused the game: it was restarted')
+    }
+    // restart: false leaves it as it is, with no such line.
+    expect(text(await playGame(invoke, { restart: false }))).not.toContain('restarted from the beginning')
+  })
+
   it('play_game refuses fields that do not fit the mode, saying what the mode takes', async () => {
     const invoke = vi.fn() as unknown as EngineInvoker
     expect(await playGame(invoke, { mode: 'stop', capture: true })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('only stops the game (got capture)') }] })
@@ -142,7 +185,7 @@ describe('engine MCP tools', () => {
   })
 
   it('play_game ignores report fields that do not apply, with a note naming only the fields given (the pilot refusals)', async () => {
-    const invoke = vi.fn().mockResolvedValue({ status: 'playing' }) as unknown as EngineInvoker
+    const invoke = whenStopped({ status: 'playing' })
     const text = (r: { content: unknown[] }) => (r.content as { text?: string }[]).map((c) => c.text ?? '').join(' | ')
     // The pilot: input with entities: false (refused before, naming sinceConsoleId it never passed).
     const withInput = await playGame(invoke, { mode: 'running', input: [{ ms: 10 }], entities: false })

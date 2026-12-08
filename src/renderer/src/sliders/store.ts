@@ -33,9 +33,10 @@ import {
   type SliderValue,
   type SlidersDoc,
 } from '@shared/sliders/format'
-import { anchorTarget, applyToFilter, applyToMaterial, applyToScene, applyToTerrain, planSlider, resolveTarget, withCaptures, type SliderContext, type TargetWrite } from '@shared/sliders/apply'
+import { anchorTarget, unmixedTarget, applyToFilter, applyToMaterial, applyToScene, applyToTerrain, planSlider, resolveTarget, withCaptures, type SliderContext, type TargetWrite } from '@shared/sliders/apply'
 import { isEveryScene, isSceneTarget, parseOn, sceneTerrainPath } from '@shared/sliders/address'
-import { filterDoc, filterIds, filtersStore, setFilterDocQuietly } from '@/filters/store'
+import { filterDoc, filterIds, filtersStore, setFilterDocQuietly, setFilterFollow } from '@/filters/store'
+import { filterPath as filterPathOf, type FilterDoc } from '@shared/filters/format'
 import { materialFileText, parseMaterialFile, type MaterialFields } from '@shared/material'
 import { parseScene, SCENE_FILE_SUFFIX, serializeScene, type SceneDoc } from '@shared/scene'
 import { findBehavior, playStore } from '@/store/play'
@@ -231,7 +232,7 @@ function writeFilters(writes: readonly TargetWrite[]): void {
  */
 const knownScenes = new Set<string>()
 
-function projectScenes(): string[] {
+export function projectScenes(): string[] {
   return [...knownScenes]
 }
 
@@ -646,11 +647,14 @@ export function setValue(id: string, value: unknown, label?: string): boolean {
   const v = coerceSliderValue(slider, value)
   if (v === null) return false
   forgetGameValue(id)
-  if (v === slider.value) return true
+  if (v === slider.value && !slider.targets.some((t) => t.from)) return true
   void prepareTargets(slider).then(() => {
     const current = findSlider(id)
     if (!current) return
-    commitSliders(label ?? `Set ${current.label}`, withValue(slidersStore.getState().doc, id, v))
+    const doc = withValue(slidersStore.getState().doc, id, v)
+    // A mixed slider (hand edits made what it sets differ): a value typed or reset sets them all to it.
+    const unmixed = current.targets.some((t) => t.from) ? { ...doc, sliders: doc.sliders.map((s) => (s.id === id ? { ...s, targets: s.targets.map(unmixedTarget) } : s)) } : doc
+    commitSliders(label ?? `Set ${current.label}`, unmixed)
   })
   return true
 }
@@ -893,23 +897,62 @@ export function checkHandEdits(): void {
   const inexact: string[] = []
   const sliders = state.doc.sliders.map((s) => {
     let targets = s.targets
+    // The hand-set value as the slider's position (a "set" target whose matches all got that value).
+    let moved: Pick<Slider, 'value' | 'min' | 'max'> | null = null
     s.targets.forEach((t, i) => {
       const r = resolveTarget(t, i, ctx)
       if (r.error || (r.on && isSceneTarget(r.on) && !r.inOpenScene)) return
       const anchor = anchorTarget(s, s.value, t, r, ctx)
       if (!anchor) return
       if (!anchor.exact) inexact.push(s.id)
+      if (anchor.value !== undefined && anchor.value !== s.value) {
+        moved = { value: anchor.value, min: anchor.range?.[0] ?? s.min, max: anchor.range?.[1] ?? s.max }
+        changed = true
+      }
       if (JSON.stringify(anchor.target) === JSON.stringify(t)) return
       if (targets === s.targets) targets = targets.slice()
       targets[i] = anchor.target
       changed = true
     })
+    if (moved) return { ...s, ...(moved as Pick<Slider, 'value' | 'min' | 'max'>), targets }
     return targets === s.targets ? s : { ...s, targets }
   })
   if (changed) setDocQuietly({ ...state.doc, sliders })
   const handEdited = [...new Set(inexact)]
   if (JSON.stringify(handEdited) !== JSON.stringify(state.handEdited)) slidersStore.setState({ handEdited })
 }
+
+/**
+ * A screen filter rewritten as a whole (the AI's `sliders` tool, or its file from outside): the
+ * values its controls drive stay the controls' values, so a control keeps "set" and keeps working
+ * (a rewrite with another value would otherwise read as a hand edit). `follows`: one phrase per
+ * driven setting ("amount follows the CRT control (1)"), for the AI.
+ */
+export function followControls(id: string, doc: FilterDoc): { doc: FilterDoc; follows: string[] } {
+  const state = slidersStore.getState()
+  if (!state.connected || state.loading) return { doc, follows: [] }
+  const ctx: SliderContext = { ...context(), filter: (other) => (other === id ? doc : filterDoc(other)) }
+  let next = doc
+  const follows: string[] = []
+  for (const s of state.doc.sliders) {
+    const mine = s.targets.filter((t) => {
+      const parsed = parseOn(t.on)
+      return parsed.ok && parsed.on.type === 'filter' && parsed.on.id === id
+    })
+    if (!mine.length) continue
+    const plan = planSlider({ ...s, targets: mine }, s.value, ctx)
+    next = applyToFilter(next, id, plan.writes)
+    const shown = s.kind === 'number' && s.toggle && !s.toggle.on ? 'off' : JSON.stringify(s.value)
+    for (const t of mine) follows.push(`${t.field.replace(/^uniforms\./, '')} follows the ${s.label} control (${shown})`)
+  }
+  return { doc: next, follows }
+}
+
+setFilterFollow((id, doc) => {
+  const { doc: next, follows } = followControls(id, doc)
+  if (next !== doc) void import('@/play/controller').then((m) => m.logEngine('info', `${filterPathOf(id)} was rewritten: ${follows.join('; ')} in Tuning, so it keeps the control's value. Move the control to change it.`))
+  return next
+})
 
 /** Whether a slider is being dragged (the running game defers costly rebuilds until it ends). */
 export function isDragging(): boolean {

@@ -3,7 +3,9 @@
  * drawing order (move up/down), its settings (uniforms) under a disclosure,
  * right-click any of them to make a Tuning slider for it. A filter that does
  * not compile says so (icon and words) and is skipped. Without filters, one
- * quiet line hands the idea to the AI.
+ * quiet line hands the idea to the AI. The editing view draws them only with
+ * "Show screen filters" on (filters/view.ts); while it is off a quiet line
+ * says where they show and turns it on or off.
  */
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Sparkles, Trash, TriangleAlert } from 'lucide-react'
@@ -13,12 +15,14 @@ import { draftAgentRequest } from '@/shell/agent-handoff'
 import { LazySliderSource } from '@/sliders/LazySliderSource'
 import { type FilterDoc, type FilterUniform } from '@shared/filters/format'
 import { deleteFilter, filterDoc, moveFilter, setFilterDocQuietly, setFilterEnabled, useFiltersStore, type FilterEntry } from './store'
+import { SHOW_FILTERS_HINT, useFiltersView } from './view'
 
 const ASK = 'Make me a screen filter that '
 
 export function ScreenFilterRows() {
   const filters = useFiltersStore((s) => s.filters)
   const connected = useFiltersStore((s) => s.connected)
+  const shown = useFiltersView((s) => s.show)
   if (!connected) return null
   return (
     <div className="flex flex-col" data-testid="screen-filters">
@@ -27,7 +31,17 @@ export function ScreenFilterRows() {
         <IconButton label="Ask the AI for a screen filter" icon={Sparkles} size="sm" onClick={() => draftAgentRequest(ASK)} />
       </div>
       {filters.length ? (
-        filters.map((f, i) => <FilterRow key={f.id} entry={f} first={i === 0} last={i === filters.length - 1} />)
+        <>
+          {filters.map((f, i) => <FilterRow key={f.id} entry={f} first={i === 0} last={i === filters.length - 1} />)}
+          <div className="flex min-h-6 items-center gap-1 text-xs text-fg-subtle" data-testid="screen-filters-view">
+            <span>{shown ? 'Shown in the view and in Play.' : 'Shown in Play.'}</span>
+            <Tooltip content={SHOW_FILTERS_HINT}>
+              <button type="button" onClick={() => useFiltersView.getState().setShow(!shown)} className="rounded text-fg-muted underline-offset-2 hover:text-fg hover:underline">
+                {shown ? 'Hide in the view' : 'Show in the view'}
+              </button>
+            </Tooltip>
+          </div>
+        </>
       ) : (
         <button type="button" onClick={() => draftAgentRequest(ASK)} className="h-6 rounded text-left text-xs text-fg-subtle hover:text-fg-muted">
           None yet: ask the AI for one (CRT, pixelate, halftone…)

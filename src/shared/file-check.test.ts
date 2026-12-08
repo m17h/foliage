@@ -42,4 +42,13 @@ describe('checking project files as the editor reads them', () => {
     expect(lost).toContain('buy.text')
     expect(checkProjectFile('ui/shop.ui.json', before, before)).toBeNull()
   })
+
+  it('checks the hand-set style of a UI document key by key', () => {
+    const doc = { format: 'foliage.ui', version: 1, name: 'Shop', nodes: [{ id: 'buy', type: 'button', text: 'Buy', style: { textSize: 1.4 } }], hand: { buy: ['style.textSize'] } }
+    const before = JSON.stringify(doc)
+    // Another key of the style changed: fine.
+    expect(checkProjectFile('ui/shop.ui.json', JSON.stringify({ ...doc, nodes: [{ ...doc.nodes[0], style: { textSize: 1.4, accentColor: '#22aa44' } }] }), before)).toBeNull()
+    // The hand-set key changed: named exactly.
+    expect(checkProjectFile('ui/shop.ui.json', JSON.stringify({ ...doc, nodes: [{ ...doc.nodes[0], style: { textSize: 1 } }] }), before)).toContain('buy.style.textSize')
+  })
 })

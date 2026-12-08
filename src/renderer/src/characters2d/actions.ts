@@ -29,7 +29,7 @@ export function addPlayable2DByHand(kind?: Character2DKind): string | null {
   // On a tilemap, its camera keeps inside the map (no void past the edge).
   // ...and starts at the player (where it is on the first frame of play: backdrops measure parallax from it).
   store.commit('Add playable character', (doc) => {
-    const made = (result = addPlayableCharacter2D(doc, { at, kind }))
+    const made = (result = addPlayableCharacter2D(doc, { at, kind, boundsOf: (e) => getViewportHandle()?.objectBounds?.(e.id) }))
     return cameraOnPlayer(withMapCameraBounds(made.doc), made.player, made.camera, true).doc
   })
   const done = result as ReturnType<typeof addPlayableCharacter2D> | null

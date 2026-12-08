@@ -44,6 +44,8 @@ export interface ViewportHandle {
   gridCell2d?(): number
   /** Where something placed "at the view centre" goes: the surface (ground, terrain, objects) under the middle of the view. */
   groundAtViewCenter(): [number, number, number]
+  /** An object's world bounds as drawn (with its children), or null when it is not in the view. */
+  objectBounds?(id: string): { min: [number, number, number]; max: [number, number, number] } | null
   /** Small JPEG data URLs of the scene from the current view with each mood ("none" = plain) applied. */
   renderMoodPreviews(ids: string[], width: number, height: number): Promise<(string | null)[]>
   /** Shows the scene as `preview` makes it (a sequence's moment) without touching the document; null shows the document again. */

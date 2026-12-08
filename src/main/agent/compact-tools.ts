@@ -131,7 +131,7 @@ const describeValue = (v: unknown) => (v === undefined ? 'nothing' : v === null 
 const pathText = (path: readonly PropertyKey[]) => path.map((p) => (typeof p === 'number' ? `[${p}]` : `.${String(p)}`)).join('').replace(/^\./, '') || '(the call)'
 
 /** Readable errors for a failed parse: what is wrong where, and what is allowed there. */
-export function explainIssues(error: z.ZodError, schema: z.ZodType, data: unknown, topic?: string): string {
+export function explainIssues(error: z.ZodError, schema: z.ZodType, data: unknown, topic?: string | ((path: readonly PropertyKey[]) => string | undefined)): string {
   const json = jsonOf(schema)
   const lines: string[] = []
   for (const issue of error.issues.slice(0, 8)) {
@@ -155,7 +155,8 @@ export function explainIssues(error: z.ZodError, schema: z.ZodType, data: unknow
     lines.push(text)
   }
   if (error.issues.length > 8) lines.push(`... and ${error.issues.length - 8} more`)
-  if (topic) lines.push(`Full field list: engine_reference("${topic}").`)
+  const named = typeof topic === 'function' ? topic(error.issues[0]?.path ?? []) : topic
+  if (named) lines.push(`Full field list: engine_reference("${named}").`)
   return `Invalid input, nothing was changed:\n${lines.map((l) => `- ${l}`).join('\n')}`
 }
 
@@ -245,7 +246,8 @@ export function compactTool<S extends Shape>(
   name: string,
   description: string,
   shape: S,
-  options: { loose?: Partial<Record<keyof S, string>>; shallow?: (keyof S)[]; topic?: string },
+  /** topic: the reference topic named under a wrong input; topics: another one for a field's own mistakes. */
+  options: { loose?: Partial<Record<keyof S, string>>; shallow?: (keyof S)[]; topic?: string; topics?: Partial<Record<keyof S, string>> },
   handler: (args: z.infer<z.ZodObject<S>>) => Promise<{ content: Content[]; isError?: boolean }>,
 ): SdkMcpToolDefinition<any> {
   const full = z.strictObject(shape)
@@ -256,7 +258,8 @@ export function compactTool<S extends Shape>(
   }
   return tool(name, description, wire, async (args) => {
     const parsed = full.safeParse(args)
-    if (!parsed.success) return { isError: true, content: [{ type: 'text', text: explainIssues(parsed.error, full, args, options.topic) }] }
+    const topic = (path: readonly PropertyKey[]) => options.topics?.[path[0] as keyof S] ?? options.topic
+    if (!parsed.success) return { isError: true, content: [{ type: 'text', text: explainIssues(parsed.error, full, args, topic) }] }
     return handler(parsed.data as z.infer<z.ZodObject<S>>)
   })
 }
@@ -323,5 +326,23 @@ export function slimToolListing<T extends { instance?: unknown }>(server: T): T 
     const result = await list(request, extra)
     return { ...result, tools: result.tools.map((t) => ({ ...t, inputSchema: slimSchema(t.inputSchema) })) }
   })
+  // A call the SDK refuses before the tool runs (a required field missing: ui_screen({})) is answered
+  // in the same plain words as the tools' own checks, not as the raw list of zod issues.
+  const call = (handlers as unknown as Map<string, CallHandler>).get('tools/call')
+  const registered = (server.instance as { _registeredTools?: Record<string, { inputSchema?: z.ZodType }> } | undefined)?._registeredTools
+  if (call && registered) {
+    ;(handlers as unknown as Map<string, CallHandler>).set('tools/call', async (request, extra) => {
+      const result = await call(request, extra)
+      const text = result?.content?.[0]?.text
+      if (!result?.isError || typeof text !== 'string' || !text.includes('Input validation error')) return result
+      const { name, arguments: args } = (request as { params: { name: string; arguments?: unknown } }).params
+      const schema = registered[name]?.inputSchema
+      const parsed = schema?.safeParse(args ?? {})
+      if (!schema || !parsed || parsed.success) return result
+      return { isError: true, content: [{ type: 'text', text: explainIssues(parsed.error, schema, args ?? {}).replace('Invalid input, nothing was changed:', `Invalid input for ${name}, nothing was changed:`) }] }
+    })
+  }
   return server
 }
+
+type CallHandler = (request: unknown, extra: unknown) => Promise<{ isError?: boolean; content?: { type: string; text?: string }[] }>

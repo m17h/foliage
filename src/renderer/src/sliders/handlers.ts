@@ -9,15 +9,15 @@
  */
 import { slidersRpcSchemas, type FilterInput, type SliderInput, type SliderReport, type SlidersRpcMethods } from '@shared/sliders/rpc'
 import { coerceSliderValue, normalizeHex, SLIDERS_FILE, type Slider, type SliderTarget, type SliderValue, type SlidersDoc } from '@shared/sliders/format'
-import { describeResolution, resolveTarget, type SliderContext, type TargetResolution } from '@shared/sliders/apply'
+import { BEHAVIOR_NOT_KNOWN_YET, describeResolution, resolveTarget, unmixedTarget, type SliderContext, type TargetResolution } from '@shared/sliders/apply'
 import { baseOf, entityFieldSegments, isEveryScene, isSceneTarget, matchEntities, parseOn } from '@shared/sliders/address'
 import { invertTargetValue } from '@shared/sliders/mapping'
-import { FILTER_ID_PATTERN, filterPath, validateFilter } from '@shared/filters/format'
+import { FILTER_ID_PATTERN, filterPath, validateFilter, type FilterDoc } from '@shared/filters/format'
 import { getTerrain } from '@/terrain/store'
 import { findBehavior, playStore } from '@/store/play'
 import { sceneStore } from '@/store/scene'
 import { qualityLimitNote } from './describe'
-import { knownMaterial, commitSliders, fillScenes, prepareTargets, revealSliders, slidersStore } from './store'
+import { knownMaterial, commitSliders, fillScenes, followControls, prepareTargets, projectScenes, revealSliders, slidersStore } from './store'
 import { readProjectText } from '@/lib/project-files'
 import { parseMaterialFile, type MaterialFields } from '@shared/material'
 import { compileErrorOf, deleteFilter, filterDoc, filterIds, filtersStore, saveFilter } from '@/filters/store'
@@ -84,7 +84,8 @@ function describeSlider(s: Slider): string {
   const range = s.kind === 'number' ? ` ${s.min ?? 0}–${s.max ?? 1}${s.unit ? ' ' + s.unit : ''}` : s.kind === 'choice' ? ` (${s.options?.join(' | ')})` : ''
   const value = s.kind === 'button' ? '' : ` = ${JSON.stringify(s.value)}`
   const toggle = s.toggle ? ` (switch ${s.toggle.on ? 'on' : `off: targets get ${s.toggle.offValue ?? s.min ?? 0}`})` : ''
-  return `${s.id} "${s.label}"${s.group ? ` [${s.group}]` : ''} ${s.kind}${range}${value}${toggle}${s.inPlay ? ' ★ shown while playing' : ''}`
+  const mixed = s.targets.some((t) => t.from) ? ' (MIXED: hand edits made what it sets differ, so each moves from its own value; a value given with values sets them all)' : ''
+  return `${s.id} "${s.label}"${s.group ? ` [${s.group}]` : ''} ${s.kind}${range}${value}${toggle}${mixed}${s.inPlay ? ' ★ shown while playing' : ''}`
 }
 
 /** Targets that set where an object is while something else moves it in Play (physics, a movement behavior): the slider will be fought. */
@@ -120,13 +121,19 @@ function filterLines(): string[] {
   ]
 }
 
-async function report(doc: SlidersDoc, notes: string[], made: readonly string[] = []): Promise<SlidersRpcMethods['sliders.edit']['result']> {
+/**
+ * The answer: notes, then the controls (only those this call changed, when it changed some: the
+ * whole list again after every move is noise), then the screen filters when asked for or changed.
+ */
+async function report(doc: SlidersDoc, notes: string[], made: readonly string[] = [], options: { only?: readonly string[]; filters?: boolean } = {}): Promise<SlidersRpcMethods['sliders.edit']['result']> {
   const ctx = await reportContext(doc)
   const state = slidersStore.getState()
   const sliders: SliderReport[] = []
   const lines: string[] = []
   const warnings: string[] = []
+  const only = options.only ? new Set(options.only) : null
   for (const s of doc.sliders) {
+    if (only && !only.has(s.id)) continue
     const resolutions = s.targets.map((t, i) => resolveTarget(t, i, ctx))
     const targets = resolutions.map((r, i) => describeResolution(r, s.targets[i]!))
     sliders.push({ id: s.id, label: s.label, group: s.group ?? null, kind: s.kind, value: s.value, targets })
@@ -141,8 +148,27 @@ async function report(doc: SlidersDoc, notes: string[], made: readonly string[] 
     )
     if (made.includes(s.id)) warnings.push(...transformWarnings(s, resolutions))
   }
-  const head = state.error ? `${SLIDERS_FILE} is not valid (${state.error}); making sliders replaces it.` : `${doc.sliders.length} control${doc.sliders.length === 1 ? '' : 's'} in the Tuning panel (${SLIDERS_FILE}).`
-  return { summary: [...notes, ...warnings, head, ...lines, ...filterLines()].join('\n'), sliders }
+  const count = `${doc.sliders.length} control${doc.sliders.length === 1 ? '' : 's'} in the Tuning panel (${SLIDERS_FILE})`
+  const others = only ? doc.sliders.length - sliders.length : 0
+  const head = state.error ? `${SLIDERS_FILE} is not valid (${state.error}); making sliders replaces it.` : only?.size ? `${count}; changed here:` : `${count}.`
+  const tail = others > 0 ? [only?.size ? `(${others} other${others === 1 ? '' : 's'} unchanged; the tool with no input lists them all.)` : '(The tool with no input lists them.)'] : []
+  return { summary: [...notes, ...warnings, head, ...lines, ...tail, ...(options.filters !== false ? filterLines() : [])].join('\n'), sliders }
+}
+
+/**
+ * The filter as the agent's entry makes it: a new one from the entry; an existing one keeps what the
+ * entry leaves out (with a fragment, the uniforms are the entry's; without, only those named change).
+ * A uniform named again keeps its range and label unless the entry gives them.
+ */
+function filterFrom(existing: FilterDoc | null, given: Omit<FilterInput, 'id'>): Record<string, unknown> {
+  const defined = Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined))
+  if (!existing) return { enabled: true, order: 0, uniforms: {}, ...defined }
+  const merged = Object.fromEntries(Object.entries(given.uniforms ?? {}).map(([name, u]) => {
+    const was = existing.uniforms[name]
+    return [name, was && (u.type === undefined || u.type === was.type) ? { ...was, ...u } : u]
+  }))
+  const uniforms = given.fragment === undefined ? { ...existing.uniforms, ...merged } : given.uniforms ? merged : existing.uniforms
+  return { ...existing, ...defined, uniforms }
 }
 
 /** Writes the agent's screen filters, compiled first: one that does not compile is not written (nothing changes). */
@@ -151,12 +177,17 @@ async function writeFilters(inputs: readonly FilterInput[], removals: readonly s
   const prepared: { id: string; doc: NonNullable<ReturnType<typeof filterDoc>> }[] = []
   const errors: string[] = []
   for (const input of inputs) {
-    const { id, ...rest } = input
+    const { id, ...given } = input
     if (!FILTER_ID_PATTERN.test(id)) {
       errors.push(`Filter id "${id}": lowercase letters, digits and dashes, starting with a letter.`)
       continue
     }
-    const checked = validateFilter({ format: 'foliage.filter', version: 1, ...rest })
+    const existing = filterDoc(id)
+    if (given.fragment === undefined && !existing) {
+      errors.push(`Filter "${id}" does not exist yet: give its fragment (GLSL, engine_reference("filters")). Without fragment, an entry changes an existing filter (${filterIds().join(', ') || 'none yet'}).`)
+      continue
+    }
+    const checked = validateFilter({ format: 'foliage.filter', version: 1, ...filterFrom(existing, given) })
     if (!checked.ok) {
       errors.push(`Filter "${id}": ${checked.error}`)
       continue
@@ -178,12 +209,71 @@ async function writeFilters(inputs: readonly FilterInput[], removals: readonly s
     notes.push(`Removed the screen filter ${id} (to the system trash).`)
   }
   for (const { id, doc } of prepared) {
-    const result = await saveFilter(id, doc)
+    // Settings a control drives keep following it (the control stays as it is; its value goes in the file).
+    const { doc: followed, follows } = followControls(id, doc)
+    const result = await saveFilter(id, followed)
     if (!result.ok) throw new Error(`Could not write ${filterPath(id)}: ${result.error}`)
     written.push(id)
+    if (follows.length) notes.push(`${id}: ${follows.join('; ')}, so the file has the control's value. Move the control with values to change it.`)
   }
-  if (written.length) notes.push(`Wrote ${written.map(filterPath).join(', ')}: compiled, drawn over the picture in the editor and in Play. A slider drives it with a target {"on": "filter:<id>", "field": "<uniform>"} (or "enabled").`)
+  if (written.length) notes.push(`Wrote ${written.map(filterPath).join(', ')}: compiled, drawn over the picture in Play and the paused game (the editing view shows filters only with View › Show screen filters: check with play_game capture). A slider drives it with a target {"on": "filter:<id>", "field": "<uniform>"} (or "enabled").`)
   return written
+}
+
+/** Behaviors whose parameters the new controls drive ("behaviors.<Name>.<param>"). */
+function behaviorsNamed(make: readonly SliderInput[] | undefined): string[] {
+  const names = new Set<string>()
+  for (const s of make ?? []) {
+    for (const t of s.targets) {
+      const parsed = parseOn(t.on)
+      if (!parsed.ok || !isSceneTarget(parsed.on)) continue
+      const segs = entityFieldSegments(parsed.on, t.field)
+      if (segs[0] === 'behaviors' && segs[1]) names.add(segs[1])
+    }
+  }
+  return [...names]
+}
+
+/** The Console's word on a behavior whose code did not load ("behaviors/Hover.ts failed to load: ..."), if any. */
+function loadFailure(name: string): string | null {
+  const lines = playStore.getState().console
+  for (let i = lines.length - 1; i >= 0 && i >= lines.length - 200; i--) {
+    const text = lines[i]!.text
+    if (text.includes(`behaviors/${name}.`) && /failed to load|error/i.test(text)) return text.slice(0, 400)
+  }
+  return null
+}
+
+/**
+ * Waits (a while) until the project's behaviors are read from the newest build and include these
+ * names: a slider for a behavior the AI has just written, or right after the project opens, would
+ * otherwise not know its settings ("moveSpeed is not in behaviors.PlayerController").
+ */
+async function behaviorsReady(names: readonly string[]): Promise<void> {
+  if (!names.length) return
+  const { behaviorsSettled } = await import('@/play/controller')
+  await behaviorsSettled(15_000)
+  // (A Console line saying it did not load may be about an older version, so it never ends the wait.)
+  const known = () => {
+    const play = playStore.getState()
+    return play.behaviorsLoaded && names.every((n) => findBehavior(play.behaviors, n))
+  }
+  if (known()) return
+  // One the open scene uses but the last build did not have: its new code is on its way.
+  const uses = (n: string) => sceneStore.getState().doc?.entities.some((e) => (e.components.behaviors as Record<string, unknown> | undefined)?.[n] !== undefined)
+  if (!names.some(uses)) return
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(done, 6_000)
+    const unsubscribe = playStore.subscribe(() => {
+      if (known()) done()
+    })
+    function done() {
+      clearTimeout(timer)
+      unsubscribe()
+      resolve()
+    }
+  })
+  await behaviorsSettled(15_000)
 }
 
 /** A behavior parameter whose 0 means "Automatic" (a TopDown walk speed): a slider made from 0 starts at a real value instead. */
@@ -199,10 +289,13 @@ function automaticZero(target: SliderTarget, ctx: SliderContext, value: number):
 
 export const slidersHandlers = {
   async 'sliders.edit'(params: SlidersRpcMethods['sliders.edit']['params']): Promise<SlidersRpcMethods['sliders.edit']['result']> {
+    // Settings of project behaviors are read from their code: wait for a build on its way.
+    await behaviorsReady(behaviorsNamed(params.make))
     const state = slidersStore.getState()
     if (!state.connected) throw new Error('No project is open.')
     if (state.loading) throw new Error('The sliders are still loading; try again in a moment.')
     const notes: string[] = []
+    const pressed: string[] = []
 
     // Screen filters first: sliders made in the same call can drive them.
     if (params.filters?.length || params.removeFilters?.length) await writeFilters(params.filters ?? [], params.removeFilters ?? [], notes)
@@ -213,13 +306,24 @@ export const slidersHandlers = {
         const slider = slidersStore.getState().doc.sliders.find((s) => s.id === id)
         if (!slider) throw new Error(`There is no control "${id}". Controls: ${slidersStore.getState().doc.sliders.map((s) => s.id).join(', ') || 'none'}.`)
         if (slider.kind !== 'button') throw new Error(`"${id}" is a ${slider.kind}, not a button; move it with values.`)
-        if (!pressSliderButton(id)) throw new Error('Buttons work in the running game: start it with play_game, then press.')
-        notes.push(`Pressed ${id} in the running game (its game.sliders.onPress handlers ran; a picture shows what they did).`)
+        const press = pressSliderButton(id)
+        if (!press) throw new Error('Buttons work in the running game: start it with play_game, then press.')
+        const { handlers, failed } = await press
+        if (handlers === null) notes.push(`Pressed ${id} in the running game, but it did not say what ran (is it frozen or still starting?).`)
+        else if (handlers === 0) notes.push(`Pressed ${id}, but NOTHING in the game listens: add game.sliders.onPress("${id}", () => { ... }) to game code (game.ts or a behavior), then restart the game.`)
+        else {
+          notes.push(`Pressed ${id}: ${handlers} game.sliders.onPress handler${handlers === 1 ? '' : 's'} ran${failed.length ? `, ${failed.length} FAILED: ${failed.join(' | ')}` : ''}.`)
+          pressed.push(id)
+        }
       }
     }
 
     const nothing = !params.make?.length && !params.values && !params.remove?.length
-    if (nothing) return report(slidersStore.getState().doc, notes)
+    const filtersChanged = !!(params.filters?.length || params.removeFilters?.length)
+    if (nothing) {
+      const listing = !params.press?.length && !filtersChanged
+      return { ...(await report(slidersStore.getState().doc, notes, [], listing ? {} : { only: params.press ?? [], filters: filtersChanged })), pressed }
+    }
 
     let sliders = state.doc.sliders.slice()
     const quiet: string[] = []
@@ -299,7 +403,10 @@ export const slidersHandlers = {
       const value = coerceSliderValue(slider, raw)
       if (value === null) throw new Error(`Slider "${id}": ${JSON.stringify(raw)} is not a value for this ${slider.kind} slider${slider.kind === 'number' ? ` (${slider.min ?? 0} to ${slider.max ?? 1})` : slider.kind === 'choice' ? ` (${slider.options?.join(', ')})` : ''}.`)
       if (typeof raw === 'number' && value !== raw) notes.push(`${id}: ${raw} became ${value} (range and step).`)
-      sliders = sliders.map((s) => (s.id === id ? { ...s, value, ...(s.toggle && !s.toggle.on ? { toggle: { ...s.toggle, on: true } } : {}) } : s))
+      // A mixed slider (hand edits made what it sets differ): a value sets them all to it, as typing one does.
+      const mixed = slider.targets.some((t) => t.from)
+      if (mixed) notes.push(`${id} was mixed (some of what it sets had been changed by hand); now they all follow ${JSON.stringify(value)} again.`)
+      sliders = sliders.map((s) => (s.id === id ? { ...s, value, ...(mixed ? { targets: s.targets.map(unmixedTarget) } : {}), ...(s.toggle && !s.toggle.on ? { toggle: { ...s.toggle, on: true } } : {}) } : s))
       const wasQuiet = quiet.indexOf(id)
       if (wasQuiet >= 0) quiet.splice(wasQuiet, 1)
       made.push(id)
@@ -314,7 +421,12 @@ export const slidersHandlers = {
       if (!params.make?.some((m) => m.id === s.id)) continue
       s.targets.forEach((t, i) => {
         const r = resolveTarget(t, i, ctx)
-        if (r.error && !r.soft) errors.push(`${s.id}, target ${i + 1} (${t.on} ${t.field}): ${r.error}`)
+        if (r.error && !r.soft) {
+          // A behavior whose code did not load: say why (its own error), instead of "not known yet".
+          const name = r.error.includes(BEHAVIOR_NOT_KNOWN_YET) ? /"([^"]+)"'s settings/.exec(r.error)?.[1] : undefined
+          const failure = name ? loadFailure(name) : null
+          errors.push(`${s.id}, target ${i + 1} (${t.on} ${t.field}): ${failure ? `the behavior "${name}" did not load: ${failure} Fix its code (check_game_code), then make the control again.` : r.error}`)
+        }
         else if (r.error) notes.push(`${s.id}, target ${i + 1}: matches nothing yet (${r.error})`)
       })
     }
@@ -340,8 +452,9 @@ export const slidersHandlers = {
     const problems = Object.entries(slidersStore.getState().problems).filter(([id, list]) => made.includes(id) && list.length)
     for (const [id, list] of problems) notes.push(`${id}: ${list.join('; ')}`)
     const wide = stored.sliders.filter((s) => created.includes(s.id) && s.targets.some((t) => isEveryScene(t))).map((s) => s.id)
-    if (wide.length) notes.push(`${wide.join(', ')}: game-wide targets apply in every scene (other scene files were updated).`)
-    if (params.make?.length) notes.push('Check each new control works: move it to both ends with values, look (capture_viewport, or play_game capture while playing) for a visible change, then move it back.')
-    return report(stored, notes, made)
+    const scenes = projectScenes().length
+    if (wide.length) notes.push(`${wide.join(', ')}: game-wide targets apply in every scene${scenes > 1 ? ` (the other ${scenes - 1} scene file${scenes === 2 ? ' was' : 's were'} updated too)` : ' (this one now, and scenes made later)'}.`)
+    if (params.make?.length) notes.push('Check each new control works: move it to both ends with values and compare, then move it back. Looks: capture_viewport (screen filters: play_game capture). Speeds and timing: play_game with the same input at each end, compare distances or times.')
+    return { ...(await report(stored, notes, made, { only: [...made, ...(params.press ?? [])], filters: filtersChanged })), pressed }
   },
 }

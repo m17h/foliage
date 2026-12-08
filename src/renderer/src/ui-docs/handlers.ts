@@ -6,7 +6,7 @@
  * picture with sample values and lint lines.
  */
 import { uiRpcSchemas, type UiRpcMethods } from '@shared/ui-doc/rpc'
-import { applySets, DOC_KEY, type NodeSet } from '@shared/ui-doc/edit'
+import { applySets, describeRefused, DOC_KEY, type NodeSet } from '@shared/ui-doc/edit'
 import { actionList, emptyUiDoc, isUiDocPath, parseUiDoc, serializeUiDoc, walkNodes, type UiDoc } from '@shared/ui-doc/format'
 import { OWN_FILES, OWN_SCREENS, ownScreen, type OwnScreen } from '@shared/ui-doc/own'
 import { UI_TEMPLATE_LABELS, uiTemplate, type UiTemplate } from '@shared/ui-doc/templates'
@@ -113,7 +113,7 @@ async function uiScreen(p: Params): Promise<Result> {
   if (p.set?.length) {
     const r = applySets(doc, p.set as NodeSet[], { force: p.force })
     if (r.errors.length) throw new Error(`Nothing was changed: ${r.errors.join('; ')}. Fields: engine_reference("ui").`)
-    if (r.refused.length) lines.push(`Kept as the user set them by hand: ${r.refused.join(', ')} (force: true only when they asked to change exactly these).`)
+    if (r.refused.length) lines.push(`Not changed, the user set these by hand: ${describeRefused(r.refused)}${r.changed.length ? '; the rest changed as asked' : ''}. Leave them (force: true only when the user asked to change exactly these).`)
     if (r.changed.length) {
       doc = r.doc
       changed = true

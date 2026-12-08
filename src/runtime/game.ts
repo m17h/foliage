@@ -1027,8 +1027,9 @@ export class GameRuntime implements Game {
       // The Tuning panel: a button pressed (runs at once, also while paused), the screen filter files.
       case 'slider-press':
         if (typeof message.id === 'string' && this.running) {
-          this.sliders.press(message.id)
+          const { handlers, failed } = this.sliders.press(message.id)
           this.needsRender = true
+          this.host.post({ type: 'slider-pressed', id: message.id, handlers, failed: failed.slice(0, 3).map((f) => f.slice(0, 300)) })
         }
         break
       case 'set-filters':

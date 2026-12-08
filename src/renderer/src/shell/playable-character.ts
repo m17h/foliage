@@ -3,8 +3,9 @@
  * that runs, jumps and fights when the game plays: the engine's built-in hero
  * (`builtin:hero`, a rigged, animated model made in code, shared/hero3d) with
  * the engine's Third Person Character (kinematic body, a capsule fitted to it),
- * tagged "player". Its card changes its colors or swaps in the project's own model. If nothing solid is in the
- * scene yet, a ground with Collision comes with it; the scene's camera (or a
+ * tagged "player". Its card changes its colors or swaps in the project's own model. If nothing solid is
+ * under where it stands (shell/ground-under.ts: a cube off to the side does not count), a ground with
+ * Collision comes with it; on a floor whose top is a little above that point it stands on the floor; the scene's camera (or a
  * new one) gets Third Person Camera with "Follow" on Automatic, so it starts
  * behind the character. The scene gets Game rules too (GameRules beside the
  * HUD: lives, a goal that follows the level, win and game-over screens)
@@ -18,6 +19,7 @@ import { HERO_MODEL } from '@shared/hero3d'
 import type { Entity, SceneDoc } from '@shared/scene'
 import { addEntity, createEntity } from '@shared/scene-ops'
 import { withGameRules } from '@shared/gameplay/game-rules'
+import { groundUnder, type GroundUnderOptions } from './ground-under'
 
 export interface PlayableCharacterResult {
   doc: SceneDoc
@@ -34,13 +36,8 @@ export interface PlayableCharacterResult {
 export interface PlayableCharacterOptions {
   /** A point on the ground (world space) to stand on, e.g. on a terrain's surface. */
   standAt?: [number, number, number]
-}
-
-/** Something a character can stand on: an object with Collision, or a terrain that has it. */
-function isSolid(entity: Entity): boolean {
-  if (entity.components.collider) return true
-  const terrain = entity.components.terrain
-  return !!terrain?.file && terrain.collider !== false
+  /** World bounds of objects as drawn (models, sprites), for the check of what is under it. */
+  boundsOf?: GroundUnderOptions['boundsOf']
 }
 
 function uniqueName(doc: SceneDoc, name: string): string {
@@ -50,10 +47,14 @@ function uniqueName(doc: SceneDoc, name: string): string {
 }
 
 export function addPlayableCharacter(doc: SceneDoc, options: PlayableCharacterOptions = {}): PlayableCharacterResult {
-  const [sx, sy, sz] = options.standAt ?? [0, 0, 0]
+  const [sx, , sz] = options.standAt ?? [0, 0, 0]
+  let sy = options.standAt?.[1] ?? 0
   let next = doc
   let ground: string | null = null
-  if (!doc.entities.some(isSolid)) {
+  const under = groundUnder(doc, [sx, sy, sz], { boundsOf: options.boundsOf })
+  // A floor whose top is a little above the point (a thick box around y = 0): stand on it, not in it.
+  if (under?.top != null && under.top > sy) sy = under.top
+  if (!under) {
     const base = createEntity('plane')
     const entity: Entity = {
       ...base,

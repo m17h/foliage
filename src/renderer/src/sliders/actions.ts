@@ -5,9 +5,10 @@
  */
 import { toast } from '@/components/ui'
 import { coerceSliderValue, sliderDefault, sliderIdFor, sliderRange, type Slider, type SliderTarget, type SlidersDoc, type TargetValue } from '@shared/sliders/format'
-import { resolveTarget } from '@shared/sliders/apply'
+import { resolveTarget, unmixedTarget } from '@shared/sliders/apply'
 import type { fieldInfo } from '@shared/sliders/address'
 import { commitSliders, findSlider, prepareTargets, revealSliders, sliderContext, slidersStore } from './store'
+import { sceneStore } from '@/store/scene'
 import { fieldWords } from './describe'
 import { endsAround } from '@shared/sliders/mapping'
 
@@ -76,8 +77,10 @@ export function resetSlider(id: string): void {
   const slider = findSlider(id)
   if (!slider) return
   const value = sliderDefault(slider)
-  if (value === slider.value) return
-  void prepareTargets(slider).then(() => replace(id, (s) => ({ ...s, value }), `Reset ${slider.label}`))
+  const mixed = slider.targets.some((t) => t.from)
+  if (value === slider.value && !mixed) return
+  // A mixed slider (hand edits made what it sets differ): Reset sets them all again.
+  void prepareTargets(slider).then(() => replace(id, (s) => ({ ...s, value, ...(mixed ? { targets: s.targets.map(unmixedTarget) } : {}) }), `Reset ${slider.label}`))
 }
 
 /** Removes a slider. `putBack`: what it drove goes back to how it was; otherwise the game keeps looking as it does now. */
@@ -134,11 +137,27 @@ function kindOf(type: string | undefined): Slider['kind'] | null {
 }
 
 /**
+ * The name a slider made from one object's setting starts with: the object's name and the setting
+ * ("Crate color", not "Mesh color hue"); the component word the setting's label starts with goes
+ * ("Mesh color" on mesh.color is "color"). Several objects, the scene's look, files: the setting's label.
+ */
+export function sliderLabelFor(address: Pick<SettingAddress, 'on' | 'field' | 'label'>, name: (id: string) => string | null): string {
+  const one = address.on.length === 1 && address.on[0]!.startsWith('object:') ? name(address.on[0]!.slice('object:'.length)) : null
+  if (!one) return address.label
+  const component = address.field.split('.')[0] ?? ''
+  const words = address.label.trim()
+  const setting = words.toLowerCase().startsWith(component.toLowerCase() + ' ') ? words.slice(component.length + 1) : words
+  if (setting.toLowerCase().includes(one.toLowerCase())) return setting.charAt(0).toUpperCase() + setting.slice(1)
+  return `${one} ${setting.charAt(0).toLowerCase()}${setting.slice(1)}`.slice(0, 60)
+}
+
+/**
  * "Make a slider for this": a new slider that starts exactly where the
  * setting is (nothing moves), set to drive it. Numbers get a range around
- * the value, colors a hue slider, on/off a switch, lists a choice.
+ * the value, colors a hue slider (or, asked, a color control or a brightness
+ * slider), on/off a switch, lists a choice.
  */
-export async function makeSliderFor(address: SettingAddress, options: { hue?: boolean } = {}): Promise<string | null> {
+export async function makeSliderFor(address: SettingAddress, options: { hue?: boolean; brightness?: boolean } = {}): Promise<string | null> {
   const state = slidersStore.getState()
   if (!state.connected) return null
   const draftTargets = targetsFor(address, 'set')
@@ -155,16 +174,19 @@ export async function makeSliderFor(address: SettingAddress, options: { hue?: bo
   let slider: Slider
   /** A hue slider starts at the color's hue but would tint a near-gray color: nothing moves until it does. */
   let quiet = false
-  const id = sliderIdFor(address.label, state.doc.sliders.map((s) => s.id))
-  const label = address.label
+  const entities = sceneStore.getState().doc?.entities ?? []
+  const label = sliderLabelFor(address, (eid) => entities.find((e) => e.id === eid)?.name || null)
+  const id = sliderIdFor(label, state.doc.sliders.map((s) => s.id))
   if (info?.type === 'color' && typeof current === 'string') {
-    if (options.hue === false) {
+    if (options.brightness) {
+      slider = { id, label: `${label} brightness`, kind: 'number', min: 0, max: 2, step: 0.01, unit: '×', value: 1, default: 1, targets: targetsFor(address, 'brightness') }
+    } else if (options.hue === false) {
       slider = { id, label, kind: 'color', value: current, default: current, targets: targetsFor(address, 'set') }
     } else {
       // Colors: a hue slider that starts at the color's own hue (gray colors take on color as it moves).
       const { rgbToHsv, hexToRgb } = await import('@shared/sliders/mapping')
       const [h, s] = rgbToHsv(hexToRgb(current))
-      slider = { id, label: `${label} hue`, kind: 'number', min: 0, max: 360, step: 1, unit: '°', value: Math.round(h), default: Math.round(h), targets: targetsFor(address, 'hue').map((t) => ({ ...t, amount: s > 0.05 ? undefined : 0.45 })) }
+      slider = { id, label, kind: 'number', min: 0, max: 360, step: 1, unit: '°', value: Math.round(h), default: Math.round(h), targets: targetsFor(address, 'hue').map((t) => ({ ...t, amount: s > 0.05 ? undefined : 0.45 })) }
       quiet = true
     }
   } else if (info?.type === 'vector' && Array.isArray(current)) {
@@ -297,7 +319,7 @@ export function setSliderInPlay(id: string, inPlay: boolean): void {
 /** Presses a button in the running game. False when no game runs (buttons work in Play). */
 export async function pressButton(id: string): Promise<boolean> {
   const { pressSliderButton } = await import('@/play/controller')
-  return pressSliderButton(id)
+  return pressSliderButton(id) !== null
 }
 
 /** The options of a choice (2 to 12, different); the value stays when it is still an option. */

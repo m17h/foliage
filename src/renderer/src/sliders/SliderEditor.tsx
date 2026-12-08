@@ -8,8 +8,9 @@
  * one undo step.
  */
 import { useMemo, useState } from 'react'
-import { ChevronRight, Plus, RotateCcw, Sparkles, Trash, Undo2, X } from 'lucide-react'
-import { Button, Field, IconButton, Input, NumberField, Select, Switch } from '@/components/ui'
+import { ChevronDown, ChevronRight, Plus, RotateCcw, Sparkles, Trash, Undo2, X } from 'lucide-react'
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Field, IconButton, Input, NumberField, Select, Switch, toast, Tooltip } from '@/components/ui'
+import { worldUndoTarget } from '@/terrain/store'
 import { cn } from '@/lib/cn'
 import { SLIDER_CURVES, SLIDER_KINDS, sliderDefault, sliderRange, type Slider, type SliderTarget } from '@shared/sliders/format'
 import { useSceneStore } from '@/store/scene'
@@ -66,6 +67,11 @@ export function SliderEditor({ id, onClose }: { id: string; onClose: () => void 
   const doc = useSceneStore((s) => s.doc)
   if (!slider) return null
   const [min, max] = sliderRange(slider)
+  const remove = (putBack: boolean) => {
+    onClose()
+    removeSlider(id, putBack)
+    toast(`Removed ${slider.label}${putBack ? ', and put back what it drove' : ''}`, { action: { label: 'Undo', onClick: () => worldUndoTarget().undo() } })
+  }
   const enter = (event: React.KeyboardEvent<HTMLInputElement>) => event.key === 'Enter' && (event.target as HTMLInputElement).blur()
   return (
     <div className="flex max-h-[min(640px,calc(100vh-48px))] flex-col [--field-label-width:68px]" data-testid="slider-editor">
@@ -78,12 +84,35 @@ export function SliderEditor({ id, onClose }: { id: string; onClose: () => void 
           <Input size="sm" defaultValue={slider.label} key={`l${slider.label}`} aria-label="Name" onBlur={(e) => renameSlider(id, e.target.value)} onKeyDown={enter} />
         </Field>
         <Field label="Group">
-          <Input size="sm" defaultValue={slider.group ?? ''} key={`g${slider.group ?? ''}`} placeholder="None" list={`slider-groups-${id}`} aria-label="Group" onBlur={(e) => setSliderGroup(id, e.target.value)} onKeyDown={enter} />
-          <datalist id={`slider-groups-${id}`}>
-            {[...new Set([...groups, 'Player', 'World', 'Look', 'Game'])].map((g) => (
-              <option key={g} value={g} />
-            ))}
-          </datalist>
+          <Input
+            size="sm"
+            defaultValue={slider.group ?? ''}
+            key={`g${slider.group ?? ''}`}
+            placeholder="None"
+            aria-label="Group"
+            onBlur={(e) => setSliderGroup(id, e.target.value)}
+            onKeyDown={enter}
+            trailing={
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <IconButton label="Pick a group" icon={ChevronDown} size="sm" variant="ghost" tooltip={false} />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {[...new Set([...groups, 'Player', 'World', 'Look', 'Game'])].map((g) => (
+                    <DropdownMenuItem key={g} onSelect={() => setSliderGroup(id, g)}>
+                      {g}
+                    </DropdownMenuItem>
+                  ))}
+                  {slider.group ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => setSliderGroup(id, '')}>No group</DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            }
+          />
         </Field>
         <Field label="About">
           <Input size="sm" defaultValue={slider.description ?? ''} key={`d${slider.description ?? ''}`} placeholder="What it changes" aria-label="Description" onBlur={(e) => setSliderDescription(id, e.target.value)} onKeyDown={enter} />
@@ -117,7 +146,7 @@ export function SliderEditor({ id, onClose }: { id: string; onClose: () => void 
                 <Input size="sm" defaultValue={slider.unit ?? ''} key={`u${slider.unit ?? ''}`} placeholder="Unit" aria-label="Unit" className="w-16" onBlur={(e) => setSliderRange(id, { unit: e.target.value })} onKeyDown={enter} />
               </div>
             </Field>
-            <Field label="Switch" hint="A switch on the row: off gives what it drives the off value (Bloom on/off + strength)">
+            <Field label="Switch" hint="A switch on the row: off gives what it drives the off value (Glow on/off + strength)">
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <Switch checked={!!slider.toggle} onCheckedChange={(on) => setSliderHasSwitch(id, on)} aria-label="Switch on the row" />
                 {slider.toggle ? (
@@ -176,19 +205,29 @@ export function SliderEditor({ id, onClose }: { id: string; onClose: () => void 
       </div>
       <div className="flex shrink-0 items-center gap-1 border-t border-line px-2 py-1.5">
         {slider.kind === 'button' ? null : (
-          <Button size="sm" variant="ghost" icon={RotateCcw} disabled={sliderDefault(slider) === slider.value} title={`Reset to ${valueText({ ...slider, value: sliderDefault(slider), toggle: undefined })}`} onClick={() => resetSlider(id)}>
-            Reset
+          <Button size="sm" variant="ghost" icon={RotateCcw} disabled={sliderDefault(slider) === slider.value} title={`Move it back to ${valueText({ ...slider, value: sliderDefault(slider), toggle: undefined })}`} onClick={() => resetSlider(id)}>
+            Reset to {valueText({ ...slider, value: sliderDefault(slider), toggle: undefined })}
           </Button>
         )}
         <span className="flex-1" />
-        {slider.targets.length ? (
-          <Button size="sm" variant="ghost" icon={Undo2} title="Remove it and put back what it drove" onClick={() => { onClose(); removeSlider(id, true) }}>
-            Put back
-          </Button>
-        ) : null}
-        <Button size="sm" variant="danger" icon={Trash} onClick={() => { onClose(); removeSlider(id, false) }}>
-          Remove
-        </Button>
+        {/* Removing is quiet (a menu, then an Undo in the toast): the two ways differ in what happens to the settings it drove. */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="sm" variant="ghost" icon={Trash} trailingIcon={ChevronDown}>
+              Remove
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuItem icon={Trash} danger onSelect={() => remove(false)}>
+              {slider.targets.length ? 'Remove, keep how it looks now' : `Remove ${slider.label}`}
+            </DropdownMenuItem>
+            {slider.targets.length ? (
+              <DropdownMenuItem icon={Undo2} danger onSelect={() => remove(true)}>
+                Remove and put back how it was
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   )
@@ -202,11 +241,16 @@ function TargetRow({ slider, target, index, words }: { slider: Slider; target: S
   return (
     <li className="group/t flex flex-col rounded px-1 text-xs text-fg hover:bg-hover/60" data-testid="slider-target">
       <div className="flex min-h-6 items-center gap-1 py-0.5">
-        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-1 text-left" title={`${target.on} ${target.field}${target.scene === '*' ? ' (every scene)' : ''}`}>
-          <ChevronRight size={12} strokeWidth={2} aria-hidden className={cn('shrink-0 text-fg-subtle transition-transform duration-150', open && 'rotate-90')} />
-          <span className="min-w-0 flex-1 leading-4 line-clamp-2">{words}</span>
-          {target.scene === '*' ? <span className="shrink-0 text-[10px] text-fg-subtle">every scene</span> : null}
-        </button>
+        <Tooltip content={`${words}${target.scene === '*' ? ', in every scene' : ''}`}>
+          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-w-0 flex-1 items-start gap-1 text-left">
+            <ChevronRight size={12} strokeWidth={2} aria-hidden className={cn('mt-0.5 shrink-0 text-fg-subtle transition-transform duration-150', open && 'rotate-90')} />
+            {/* Whole words, wrapped: "PlatformerCharacter · run speed" must never be cut to "· r…". */}
+            <span className="min-w-0 flex-1 leading-4 [overflow-wrap:anywhere]">
+              {words}
+              {target.scene === '*' ? <span className="ml-1 text-[10px] whitespace-nowrap text-fg-subtle">every scene</span> : null}
+            </span>
+          </button>
+        </Tooltip>
         <IconButton label="Stop driving this" icon={X} size="sm" className="opacity-0 group-hover/t:opacity-100 focus-visible:opacity-100" onClick={() => removeTarget(slider.id, index)} />
       </div>
       {open ? (

@@ -57,5 +57,7 @@ the game made while running, with what made it; or \`ui\`, a piece of the game's
   after "Make this screen my own" (\`ui_screen from: "title"\` does the same).
 
 ### Leave the user where they were
-Pausing, picking and pictures change nothing in the game. Continue only when the user asked or
+Pausing, picking and pictures change nothing in the game. Without a \`mode\`, play_game acts on a
+game that runs or is paused (a \`capture\` is a picture of it as it is); \`mode: "start"\` (or scene,
+restart, waitMs) restarts it, and what the user paused is gone, so ask first. Continue only when the user asked or
 the work needs the game running (input steps); otherwise leave it paused for them.`

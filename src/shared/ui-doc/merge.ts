@@ -9,7 +9,7 @@
  *   back only the fields that step changed and nobody changed since, so
  *   Claude's later changes to other fields stay.
  */
-import { DOC_KEY } from './edit'
+import { DOC_KEY, handMarked } from './edit'
 import { findNode, readUiDoc, walkNodes, type UiDoc, type UiNode } from './format'
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -93,7 +93,7 @@ export function keepHandFields(theirs: UiDoc, ours: UiDoc): UiDoc {
       }
       const hand = (out.hand ??= {})
       const list = (hand[id] ??= [])
-      if (!list.includes(field)) {
+      if (!handMarked(list, field)) {
         list.push(field)
         changed = true
       }

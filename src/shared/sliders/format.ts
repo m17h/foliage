@@ -103,6 +103,13 @@ export const SliderTargetSchema = z.object({
    * how it was" restores. Omitted: `base` is that.
    */
   origin: z.union([TargetValueSchema, z.record(z.string(), TargetValueSchema)]).optional(),
+  /**
+   * Filled in by the engine when hand edits made the things a "set" or "blend" target drives
+   * differ (one enemy's speed typed by hand): the target became "add" (each moves from its own
+   * value) and the panel shows the slider as mixed. When they are all the same again it goes
+   * back to this mapping.
+   */
+  from: z.enum(['set', 'blend']).optional(),
 })
 export type SliderTarget = z.infer<typeof SliderTargetSchema>
 

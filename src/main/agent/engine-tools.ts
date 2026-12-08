@@ -6,6 +6,7 @@ import { MOODS_2D } from '../../shared/layers2d/moods'
 import { QUALITY_LEVELS } from '../../shared/look/schema'
 import { ENTITY_PRESETS } from '../../shared/scene-ops'
 import { ACTION_ID_PATTERN, GAME_INPUT_LIMITS, KEY_CODE_PATTERN, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
+import type { PlayStatus } from '../../shared/play'
 import type { EngineInvoker } from './types'
 import { boardTools } from './board-tools'
 import { referenceTool } from './reference-tool'
@@ -55,7 +56,7 @@ const part = z.record(z.string(), z.unknown()).nullable().optional()
 const components = z.record(z.string(), z.unknown()).optional().describe('Merged into what is there: behaviors per name and parameter, other components field by field; null removes a component, behavior, parameter or field. Unmentioned values stay.')
 const replace = z.boolean().optional().describe('Replace each supplied component whole instead of merging')
 
-/** play_game modes: start (default) or restart, act on the running game, stop it. */
+/** play_game modes: start or restart, act on the running game, stop it (default: running when a game runs or is paused, else start). */
 export const PLAY_MODES = ['start', 'running', 'stop'] as const
 
 export const engineSchemas = {
@@ -93,7 +94,7 @@ export const engineSchemas = {
     behaviors: z.boolean().optional().describe('Also list the behaviors the code defines (name, description, parameters with types and defaults, source file) as the editor shows them'),
   },
   play_game: {
-    mode: z.enum(PLAY_MODES).optional().describe('start (default): save, rebuild, (re)start the saved scene, then the test fields; running: act on the running game; stop: back to editing'),
+    mode: z.enum(PLAY_MODES).optional().describe('start: save, rebuild, (re)start the saved scene, then the test fields; running: act on the running game (default while one runs or is paused); stop: back to editing'),
     scene: z.string().min(1).max(500).optional().describe('start: project-relative scene file, e.g. "scenes/main.scene.json" (default: the one open in the editor)'),
     restart: z.boolean().optional().describe('start while running: true (default) restarts with the latest code and saved scene; false leaves it running'),
     waitMs: z.number().int().min(0).max(10_000).optional().describe('start: ms to run before reporting (default 1500)'),
@@ -218,8 +219,34 @@ async function viewCapture(invoke: EngineInvoker, view: { at: [number, number, n
   }
 }
 
-function playGameAs(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'pick' | 'view'>) {
-  const { mode = 'start', scene, restart, waitMs, input, watch, capture, stop, consoleLimit, sinceConsoleId, entities, maxSize } = p
+/** The game's status, or 'stopped' when the editor does not answer. */
+async function playStatus(invoke: EngineInvoker): Promise<PlayStatus> {
+  try {
+    return ((await invoke('game.state', { consoleLimit: 0, entities: false })) as { status?: PlayStatus }).status ?? 'stopped'
+  } catch {
+    return 'stopped'
+  }
+}
+
+/**
+ * Without a mode, a game that already runs (or that the user paused) is acted on as it is: a picture or
+ * input never restarts it. It starts only when stopped, or when start fields (scene, restart, waitMs) are
+ * given. A start that restarts a paused game says so plainly.
+ */
+async function playGameAs(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'pick' | 'view'>): Promise<Result> {
+  if (p.mode === 'stop' || p.mode === 'running') return playGameIn(invoke, p, p.mode)
+  const status = await playStatus(invoke)
+  const startAsked = p.mode === 'start' || p.scene !== undefined || p.restart !== undefined || p.waitMs !== undefined
+  if (!startAsked && status !== 'stopped') {
+    const note = `The game was already ${status === 'paused' ? 'paused' : 'running'}, so this acted on it as it is (not restarted). After changing code or the scene, mode "start" restarts it.`
+    return noted(playGameIn(invoke, p, 'running'), note)
+  }
+  if (status === 'paused' && p.restart !== false) return noted(playGameIn(invoke, p, 'start'), 'The user had paused the game: it was restarted from the beginning, so what they paused is gone.')
+  return playGameIn(invoke, p, 'start')
+}
+
+function playGameIn(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'pick' | 'view'>, mode: (typeof PLAY_MODES)[number]): Promise<Result> {
+  const { scene, restart, waitMs, input, watch, capture, stop, consoleLimit, sinceConsoleId, entities, maxSize } = p
   const colliders = capture === 'colliders' ? { colliders: true as const } : capture === 'navmesh' ? { navmesh: true } : {}
   const given = (fields: Record<string, unknown>) => Object.entries(fields).filter(([, v]) => v !== undefined).map(([k]) => k)
   if (mode === 'stop') {

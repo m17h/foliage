@@ -20,6 +20,7 @@ import { MOTION_SIDECAR_SUFFIX, parseSidecar } from './motion/format'
 import { parsePixelDoc, PIXEL_FILE_SUFFIX } from './pixel/format'
 import { BAKE_FILE_SUFFIX, parseBakeRecipe } from './bake/recipe'
 import { parseSound, SOUND_FILE_SUFFIX } from './sound/format'
+import { FILTER_SUFFIX, parseFilter } from './filters/format'
 
 type Result = { ok: boolean; error?: string; warnings?: string[] }
 
@@ -52,6 +53,7 @@ const KINDS: Kind[] = [
   { name: 'pixel document', test: suffix(PIXEL_FILE_SUFFIX), parse: (text) => parsePixelDoc(text), topic: 'pixel-art' },
   { name: 'bake recipe', test: suffix(BAKE_FILE_SUFFIX), parse: parseBakeRecipe, topic: 'pixel-art-from-3d' },
   { name: 'sound', test: suffix(SOUND_FILE_SUFFIX), parse: parseSound },
+  { name: 'screen filter', test: suffix(FILTER_SUFFIX), parse: parseFilter, topic: 'filters' },
 ]
 
 /** Paths of object fields in `raw` that are gone from what it was read as (at most 8). */

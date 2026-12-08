@@ -7,14 +7,19 @@
  */
 import type { ParamSpec } from '../behavior'
 import { setTimeOfDay } from '../look/moods'
-import { FogSchema, LookSchema, SkySchema } from '../look/schema'
 import { FillSchema } from '../layers2d/format'
+import { filterPath, type FilterDoc } from '../filters/format'
 import type { MaterialFields } from '../material'
 import type { Entity, SceneDoc } from '../scene'
 import type { TerrainDoc } from '../terrain/format'
 import {
+  baseKeyFor,
   baseOf,
+  ENV_PART_DEFAULTS,
+  envPartDefaults,
   entityFieldSegments,
+  filterFieldSegments,
+  isEveryScene,
   entityHasField,
   entityValue,
   environmentValue,
@@ -49,13 +54,21 @@ export interface SliderContext {
   material(path: string): MaterialFields | null
   /** A behavior's parameter declaration; undefined while the project's behaviors are not known. */
   paramSpec?(behavior: string, param: string): ParamSpec | null | undefined
+  /** All of a behavior's parameters (for "no such parameter" answers); undefined when the behavior is not known. */
+  behaviorParams?(behavior: string): Record<string, ParamSpec> | undefined
+  /** A screen filter (filters/<id>.filter.json), null when there is none. */
+  filter?(id: string): FilterDoc | null
+  /** The project's screen filter ids. */
+  filterIds?(): string[]
 }
 
-export type TargetKind = 'environment' | 'entity' | 'terrain' | 'material' | 'layer'
+export type TargetKind = 'environment' | 'entity' | 'terrain' | 'material' | 'layer' | 'filter'
 
 export interface TargetMatch {
-  /** Base key: entity id, terrain or material path, or "" for the environment. */
+  /** What is written: entity id, terrain or material path, layer or filter id, or "" for the environment. */
   key: string
+  /** Where its base is kept: `key`, or "<scene>#<key>" for every-scene targets. */
+  baseKey: string
   /** Plain name for people: "Sun", "terrains/meadow.terrain.json". */
   label: string
   /** The value now (with defaults filled in). */
@@ -70,9 +83,11 @@ export interface TargetResolution {
   on: ParsedOn | null
   segs: string[]
   info: FieldInfo | null
-  /** Scene targets: the scene they are in, and whether it is the open one (they apply now). */
+  /** Scene targets: the scene they are in, and whether it is the open one (they apply now). Every-scene targets: the open one. */
   scene: string | null
   inOpenScene: boolean
+  /** The target applies in every scene ("*"). */
+  everyScene: boolean
   /** Terrain and material targets: the file. */
   file: string | null
   matches: TargetMatch[]
@@ -81,12 +96,8 @@ export interface TargetResolution {
   soft: boolean
 }
 
-const ENV_PARTS = new Set(['sky', 'fog', 'look'])
-const PART_DEFAULTS: Record<string, () => Record<string, unknown>> = {
-  sky: () => SkySchema.parse({}),
-  fog: () => FogSchema.parse({}),
-  look: () => LookSchema.parse({}),
-}
+const ENV_PARTS = new Set(Object.keys(ENV_PART_DEFAULTS))
+const PART_DEFAULTS = ENV_PART_DEFAULTS
 
 function list(items: string[], max = 10): string {
   if (items.length === 0) return 'none'
@@ -116,16 +127,44 @@ function fieldHelp(kind: TargetKind, segs: string[], sample: unknown): string {
   return `"${segs[i] ?? ''}" is not in ${where}. There: ${list(keys, 16)}.`
 }
 
+/** "speed (Run speed, number 0–20, default 6; 0 = Automatic)" for each parameter a slider can drive. */
+export function describeParams(params: Record<string, ParamSpec>): string {
+  const parts: string[] = []
+  for (const [key, spec] of Object.entries(params)) {
+    if (!['number', 'boolean', 'color', 'select'].includes(spec.type)) continue
+    const bits: string[] = []
+    if (spec.label && spec.label.toLowerCase() !== key.toLowerCase()) bits.push(spec.label)
+    if (spec.type === 'number') {
+      const range = spec.min !== undefined || spec.max !== undefined ? ` ${spec.min ?? '…'}–${spec.max ?? '…'}${spec.unit ? ' ' + spec.unit : ''}` : ''
+      bits.push(`number${range}, default ${spec.default}${spec.zero ? `; 0 = ${spec.zero}` : ''}`)
+    } else if (spec.type === 'select') bits.push(`one of ${spec.options.map((o) => (typeof o === 'string' ? o : o.value)).join(' | ')}`)
+    else bits.push(spec.type === 'boolean' ? 'on/off' : 'color')
+    if (spec.slider) bits.push(`follows the slider "${spec.slider}"`)
+    parts.push(`${key} (${bits.join(', ')})`)
+  }
+  return parts.join('; ') || 'none a slider can drive'
+}
+
 /** Finds what a target drives now, with the current values. */
 export function resolveTarget(target: SliderTarget, index: number, ctx: SliderContext): TargetResolution {
-  const out: TargetResolution = { index, kind: null, on: null, segs: [], info: null, scene: null, inOpenScene: false, file: null, matches: [], error: null, soft: false }
+  const resolution = resolveTargetMatches(target, index, ctx)
+  if (resolution.on) {
+    const on = resolution.on
+    for (const m of resolution.matches) m.baseKey = baseKeyFor(target, on, ctx.scenePath, m.key)
+  }
+  return resolution
+}
+
+function resolveTargetMatches(target: SliderTarget, index: number, ctx: SliderContext): TargetResolution {
+  const out: TargetResolution = { index, kind: null, on: null, segs: [], info: null, scene: null, inOpenScene: false, everyScene: false, file: null, matches: [], error: null, soft: false }
   const parsed = parseOn(target.on)
   if (!parsed.ok) return { ...out, error: parsed.error }
   const on = parsed.on
   out.on = on
   if (isSceneTarget(on)) {
-    out.scene = target.scene ?? ctx.scenePath
-    out.inOpenScene = !!ctx.doc && (!target.scene || target.scene === ctx.scenePath)
+    out.everyScene = isEveryScene(target)
+    out.scene = out.everyScene ? ctx.scenePath : (target.scene ?? ctx.scenePath)
+    out.inOpenScene = !!ctx.doc && (!target.scene || out.everyScene || target.scene === ctx.scenePath)
     if (!out.inOpenScene) {
       out.kind = on.type === 'environment' ? 'environment' : 'entity'
       out.segs = on.type === 'environment' ? splitField(target.field) : entityFieldSegments(on, target.field)
@@ -140,7 +179,7 @@ export function resolveTarget(target: SliderTarget, index: number, ctx: SliderCo
       out.info = fieldInfo('environment', segs)
       const { value, present } = environmentValue(doc.environment, segs)
       if (value === undefined || !out.info) return { ...out, error: fieldHelp('environment', segs, { ...PART_DEFAULTS_ALL(), ...doc.environment }) }
-      out.matches = [{ key: '', label: 'Scene look', value, present }]
+      out.matches = [{ key: '', baseKey: '', label: 'Scene look', value, present }]
       return out
     }
     if (on.type === 'layer') {
@@ -155,7 +194,7 @@ export function resolveTarget(target: SliderTarget, index: number, ctx: SliderCo
       out.info = fieldInfo('layer', segs)
       const { value, present } = layerValue(layer, segs)
       if (value === undefined || !out.info) return { ...out, error: fieldHelp('layer', segs, { ...layer, fill: layer.fill ?? FillSchema.parse({}) }) }
-      out.matches = [{ key: layer.id, label: layer.name || layer.id, value, present }]
+      out.matches = [{ key: layer.id, baseKey: layer.id, label: layer.name || layer.id, value, present }]
       return out
     }
     out.kind = 'entity'
@@ -176,7 +215,10 @@ export function resolveTarget(target: SliderTarget, index: number, ctx: SliderCo
     }
     const [root, behavior, param] = segs
     const spec = root === 'behaviors' && behavior && param ? ctx.paramSpec?.(behavior, param) : undefined
-    if (root === 'behaviors' && spec === null) return { ...out, error: `The behavior "${behavior}" has no parameter "${param}".` }
+    if (root === 'behaviors' && spec === null) {
+      const params = ctx.behaviorParams?.(behavior!)
+      return { ...out, error: `The behavior "${behavior}" has no parameter "${param}".${params ? ` Its parameters: ${describeParams(params)}.` : ''}` }
+    }
     out.info = fieldInfo('entity', segs, spec)
     const problems: string[] = []
     for (const entity of entities) {
@@ -189,7 +231,7 @@ export function resolveTarget(target: SliderTarget, index: number, ctx: SliderCo
         problems.push(`${entityName(entity)}: ${fieldHelp('entity', segs, { enabled: entity.enabled, transform: entity.transform, ...entity.components })}`)
         continue
       }
-      out.matches.push({ key: entity.id, label: entity.name || entity.id, value, present })
+      out.matches.push({ key: entity.id, baseKey: entity.id, label: entity.name || entity.id, value, present })
     }
     if (out.matches.length === 0) return { ...out, error: problems[0] ?? `Nothing matched "${target.field}".` }
     return out
@@ -206,7 +248,26 @@ export function resolveTarget(target: SliderTarget, index: number, ctx: SliderCo
     out.info = fieldInfo('terrain', segs)
     const { value, present } = terrainValue(doc, segs)
     if (value === undefined || !out.info) return { ...out, error: fieldHelp('terrain', segs, doc) }
-    out.matches = [{ key: path, label: path, value, present }]
+    out.matches = [{ key: path, baseKey: path, label: path, value, present }]
+    return out
+  }
+  if (on.type === 'filter') {
+    out.kind = 'filter'
+    const segs = filterFieldSegments(target.field)
+    out.segs = segs
+    out.file = filterPath(on.id)
+    const doc = ctx.filter?.(on.id) ?? null
+    if (!doc) return { ...out, error: `There is no screen filter "${on.id}" (${filterPath(on.id)}). Filters: ${list(ctx.filterIds?.() ?? [])}.` }
+    const label = doc.label ?? on.id
+    if (segs.length === 1 && segs[0] === 'enabled') {
+      out.info = { type: 'boolean' }
+      out.matches = [{ key: on.id, baseKey: on.id, label, value: doc.enabled, present: true }]
+      return out
+    }
+    const u = segs.length === 2 && segs[0] === 'uniforms' ? doc.uniforms[segs[1]!] : undefined
+    if (!u) return { ...out, error: `"${target.field}" is not in the filter "${on.id}". Fields: enabled, ${Object.keys(doc.uniforms).map((n) => `uniforms.${n}`).join(', ') || '(no uniforms)'}.` }
+    out.info = u.type === 'number' ? { type: 'number', ...(u.min !== undefined ? { min: u.min } : {}), ...(u.max !== undefined ? { max: u.max } : {}) } : { type: u.type === 'color' ? 'color' : 'boolean' }
+    out.matches = [{ key: on.id, baseKey: on.id, label: u.label ? `${label} ${u.label.toLowerCase()}` : label, value: u.value, present: true }]
     return out
   }
   // material
@@ -220,11 +281,11 @@ export function resolveTarget(target: SliderTarget, index: number, ctx: SliderCo
   out.info = fieldInfo('material', segs)
   const { value, present } = materialValue(fields, segs)
   if (value === undefined || !out.info) return { ...out, error: `"${segs.join('.')}" is not a material field. Fields: color, roughness, metalness, emissive, emissiveIntensity, opacity, normalScale, alphaCutoff, tileSize.` }
-  out.matches = [{ key: path, label: path, value, present }]
+  out.matches = [{ key: path, baseKey: path, label: path, value, present }]
   return out
 }
 
-const PART_DEFAULTS_ALL = () => ({ sky: PART_DEFAULTS.sky!(), fog: PART_DEFAULTS.fog!(), look: PART_DEFAULTS.look!() })
+const PART_DEFAULTS_ALL = envPartDefaults
 
 /** What the setting is when it is not written down (for "was not set" bases). */
 function fallbackOf(resolution: TargetResolution, ctx: SliderContext, key: string): TargetValue | undefined {
@@ -285,16 +346,16 @@ export function planSlider(slider: Slider, value: SliderValue, ctx: SliderContex
     }
     if (!resolution.kind || !resolution.on) return
     for (const match of resolution.matches) {
-      const stored = baseOf(target, resolution.on, match.key)
+      const stored = baseOf(target, resolution.on, match.baseKey)
       let base: TargetValue
       if (stored.has) base = stored.value
       else {
         base = match.present ? match.value : null
-        plan.captures.push({ target: index, key: match.key, value: base })
+        plan.captures.push({ target: index, key: match.baseKey, value: base })
       }
       if (mode === 'putBack') {
         if (!stored.has) continue
-        const original = target.origin !== undefined ? baseOf({ base: target.origin }, resolution.on, match.key) : stored
+        const original = target.origin !== undefined ? baseOf({ base: target.origin, scene: target.scene }, resolution.on, match.baseKey) : stored
         if (!original.has) continue
         const back = original.value === null ? undefined : original.value
         plan.writes.push({ kind: resolution.kind, key: match.key, segs: resolution.segs, value: back })
@@ -408,6 +469,24 @@ export function applyToTerrain(doc: TerrainDoc, path: string, writes: readonly T
   return next
 }
 
+/** A screen filter with its writes applied (the same object when nothing changed). */
+export function applyToFilter(doc: FilterDoc, id: string, writes: readonly TargetWrite[]): FilterDoc {
+  let next = doc
+  for (const w of writes) {
+    if (w.kind !== 'filter' || w.key !== id || w.value === undefined) continue
+    if (w.segs.length === 1 && w.segs[0] === 'enabled') {
+      if (typeof w.value === 'boolean' && next.enabled !== w.value) next = { ...next, enabled: w.value }
+      continue
+    }
+    const name = w.segs[0] === 'uniforms' ? w.segs[1] : undefined
+    const u = name ? next.uniforms[name] : undefined
+    if (!name || !u || sameValue(u.value, w.value)) continue
+    if (typeof w.value !== 'number' && typeof w.value !== 'boolean' && typeof w.value !== 'string') continue
+    next = { ...next, uniforms: { ...next.uniforms, [name]: { ...u, value: w.value } } }
+  }
+  return next
+}
+
 /** Material fields with their writes applied (the same object when nothing changed). */
 export function applyToMaterial(fields: MaterialFields, path: string, writes: readonly TargetWrite[]): MaterialFields {
   let next = fields
@@ -422,7 +501,7 @@ export function applyToMaterial(fields: MaterialFields, path: string, writes: re
 
 /** One line per target for people and the agent: what it drives now. */
 export function describeResolution(r: TargetResolution, target: SliderTarget): string {
-  const head = `${target.on} ${target.field} (${target.map})`
+  const head = `${target.on} ${target.field} (${target.map})${r.everyScene ? ' [every scene]' : ''}`
   if (r.error) return `${head}: ${r.soft ? 'matches nothing yet' : 'ERROR'}: ${r.error}`
   if (r.on && isSceneTarget(r.on) && !r.inOpenScene) return `${head}: in ${r.scene} (not open; applied when the slider moves)`
   const shown = r.matches.slice(0, 6).map((m) => `${m.label} = ${JSON.stringify(m.value)}`)
@@ -463,13 +542,13 @@ export function anchorTarget(slider: Slider, value: SliderValue, target: SliderT
   const on = resolution.on
   const expected = new Map<string, TargetValue>()
   for (const m of resolution.matches) {
-    const stored = baseOf(target, on, m.key)
+    const stored = baseOf(target, on, m.baseKey)
     const base = stored.has && stored.value !== null ? stored.value : (stored.has ? (fallbackOf(resolution, ctx, m.key) ?? m.value) : null)
     if (base === null) continue // Not applied to this one yet: nothing to compare with.
     const mapped = mapTargetValue(slider, value, target, base)
-    expected.set(m.key, mapped === null ? null : fitValue(resolution.info, tidyValue(mapped)))
+    expected.set(m.baseKey, mapped === null ? null : fitValue(resolution.info, tidyValue(mapped)))
   }
-  const edited = resolution.matches.filter((m) => expected.has(m.key) && expected.get(m.key) !== null && !nearlyEqual(m.value, expected.get(m.key)))
+  const edited = resolution.matches.filter((m) => expected.has(m.baseKey) && expected.get(m.baseKey) !== null && !nearlyEqual(m.value, expected.get(m.baseKey)))
   if (!edited.length) return null
   const op = operandFor(slider, value, target)
   // The values from before the slider took over stay what "Put back" restores.
@@ -479,14 +558,14 @@ export function anchorTarget(slider: Slider, value: SliderValue, target: SliderT
   const sub = (v: TargetValue, o: number): TargetValue => (Array.isArray(v) ? v.map((x) => x - o) : typeof v === 'number' ? v - o : v)
   if (numeric && typeof op === 'number') {
     if (target.map === 'multiply') {
-      if (op === 0) return { target: withBases(target, edited.map((m) => [m.key, m.value])), exact: false }
-      return { target: withBases(target, edited.map((m) => [m.key, Array.isArray(m.value) ? m.value.map((x) => x / op) : (m.value as number) / op])), exact: true }
+      if (op === 0) return { target: withBases(target, edited.map((m) => [m.baseKey, m.value])), exact: false }
+      return { target: withBases(target, edited.map((m) => [m.baseKey, Array.isArray(m.value) ? m.value.map((x) => x / op) : (m.value as number) / op])), exact: true }
     }
-    if (target.map === 'add') return { target: withBases(target, edited.map((m) => [m.key, sub(m.value, op)])), exact: true }
+    if (target.map === 'add') return { target: withBases(target, edited.map((m) => [m.baseKey, sub(m.value, op)])), exact: true }
     if (target.map === 'set' || target.map === 'blend') {
       // From each match's value now, by how far the slider moves (the range stays the same).
       const next: SliderTarget = { ...target, map: 'add' }
-      return { target: withBases(next, resolution.matches.map((m) => [m.key, sub(m.value, op)])), exact: true }
+      return { target: withBases(next, resolution.matches.map((m) => [m.baseKey, sub(m.value, op)])), exact: true }
     }
     return null
   }
@@ -494,20 +573,20 @@ export function anchorTarget(slider: Slider, value: SliderValue, target: SliderT
   if (colors && typeof op === 'number') {
     switch (target.map) {
       case 'hueShift':
-        return { target: withBases(target, edited.map((m) => [m.key, shiftHue(m.value as string, -op)])), exact: true }
+        return { target: withBases(target, edited.map((m) => [m.baseKey, shiftHue(m.value as string, -op)])), exact: true }
       case 'saturation':
-        return op > 0 ? { target: withBases(target, edited.map((m) => [m.key, scaleSaturation(m.value as string, 1 / op)])), exact: true } : null
+        return op > 0 ? { target: withBases(target, edited.map((m) => [m.baseKey, scaleSaturation(m.value as string, 1 / op)])), exact: true } : null
       case 'brightness':
       case 'multiply':
-        return op > 0 ? { target: withBases(target, edited.map((m) => [m.key, scaleBrightness(m.value as string, 1 / op)])), exact: true } : null
+        return op > 0 ? { target: withBases(target, edited.map((m) => [m.baseKey, scaleBrightness(m.value as string, 1 / op)])), exact: true } : null
       case 'hue': {
         const allColored = resolution.matches.every((m) => isHexColor(m.value) && rgbToHsv(hexToRgb(m.value))[1] > 0.05)
         if (allColored) {
           const next: SliderTarget = { ...target, map: 'hueShift', amount: undefined }
-          return { target: withBases(next, resolution.matches.map((m) => [m.key, shiftHue(m.value as string, -op)])), exact: true }
+          return { target: withBases(next, resolution.matches.map((m) => [m.baseKey, shiftHue(m.value as string, -op)])), exact: true }
         }
         // Gray: its brightness is kept, the slider gives it its hue again when it moves.
-        return { target: withBases(target, edited.map((m) => [m.key, m.value])), exact: false }
+        return { target: withBases(target, edited.map((m) => [m.baseKey, m.value])), exact: false }
       }
     }
   }

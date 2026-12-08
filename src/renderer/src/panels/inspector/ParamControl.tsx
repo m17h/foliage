@@ -6,6 +6,7 @@
  * play controller.
  */
 import { SliderSource } from '@/sliders/MakeSlider'
+import { FollowedParam } from '@/sliders/Followed'
 import { memo, useState } from 'react'
 import { Wand2 } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
@@ -313,7 +314,10 @@ export const ParamRow = memo(function ParamRow({
         ) : null
       }
     >
-      {SLIDABLE.has(spec.type) ? (
+      {spec.slider ? (
+        // The parameter follows a Tuning control (`slider: '<id>'` in its declaration): shown, not edited here.
+        <FollowedParam id={spec.slider}>{control}</FollowedParam>
+      ) : SLIDABLE.has(spec.type) ? (
         <SliderSource address={{ on: ids.slice(0, 24).map((id) => `object:${id}`), field: `behaviors.${behavior}.${paramKey}`, label: text, ...(spec.type === 'number' ? { min: spec.min, max: spec.max, step: spec.step, unit: spec.unit } : {}) }} color={spec.type === 'color'}>
           {control}
         </SliderSource>

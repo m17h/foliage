@@ -14,7 +14,7 @@ import type { BuildMessage, BuildResult } from '@shared/play'
 import type { FileChangeEvent } from '@shared/project'
 import type { EnginePaths } from './engine-paths'
 import { ENTRY_SPECIFIER, generateEntrySource, pickEntryFile, scanBehaviorFiles } from './entry'
-import { scanObjectFiles } from './object-files'
+import { scanFilterFiles, scanObjectFiles } from './object-files'
 import { toBuildMessages, type MessageContext } from './messages'
 import { gamePlugin, isInside } from './resolve'
 
@@ -100,6 +100,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
         behaviorFiles,
         entryFile,
         objectFiles: await scanObjectFiles(projectRoot),
+        filterFiles: await scanFilterFiles(projectRoot),
       })
       const esbuild = await load()
       if (!ctx) {

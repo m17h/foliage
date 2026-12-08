@@ -31,3 +31,18 @@ export async function scanObjectFiles(projectRoot: string): Promise<string[]> {
   await walk(projectRoot, 0)
   return found.sort()
 }
+
+/** The project's screen filter files (`filters/*.filter.json`), sorted; the game reads them when it starts. */
+export async function scanFilterFiles(projectRoot: string): Promise<string[]> {
+  let entries
+  try {
+    entries = await readdir(join(projectRoot, 'filters'), { withFileTypes: true })
+  } catch {
+    return []
+  }
+  return entries
+    .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.filter.json') && !e.name.startsWith('.'))
+    .map((e) => `filters/${e.name}`)
+    .sort()
+    .slice(0, 64)
+}

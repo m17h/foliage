@@ -116,8 +116,9 @@ function lerpValue(a: TargetValue, b: TargetValue, t: number): TargetValue {
   return t < 0.5 ? a : b
 }
 
-/** The operand a target gets from the slider: its value, or the point between `to[0]` and `to[1]`. */
-export function operandFor(slider: Pick<Slider, 'kind' | 'min' | 'max' | 'options'>, value: SliderValue, target: Pick<SliderTarget, 'to' | 'curve'>): TargetValue {
+/** The operand a target gets from the slider: its value, or the point between `to[0]` and `to[1]`. A number slider switched off (`toggle`) gives its off value. */
+export function operandFor(slider: Pick<Slider, 'kind' | 'min' | 'max' | 'options' | 'toggle'>, value: SliderValue, target: Pick<SliderTarget, 'to' | 'curve'>): TargetValue {
+  if (slider.kind === 'number' && slider.toggle && !slider.toggle.on) value = slider.toggle.offValue ?? sliderRange(slider)[0]
   const to = target.to
   if (to && !Array.isArray(to)) {
     // Choice -> value table.
@@ -149,7 +150,7 @@ function numberOp(base: TargetValue, operand: number, op: (a: number, b: number)
  * a number); the caller reports that.
  */
 export function mapTargetValue(
-  slider: Pick<Slider, 'kind' | 'min' | 'max' | 'options'>,
+  slider: Pick<Slider, 'kind' | 'min' | 'max' | 'options' | 'toggle'>,
   value: SliderValue,
   target: Pick<SliderTarget, 'map' | 'to' | 'curve' | 'amount'>,
   base: TargetValue,

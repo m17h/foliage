@@ -110,3 +110,106 @@ helpful errors; one undo step per call; hand-edit rebasing; good reference examp
   "Show while playing" star: in Play only starred controls show as a compact pill that expands on hover;
   while paused everything shows.
 - Follow the UI kit README (`src/renderer/src/components/ui/**`): sentence case, kit components, words.
+
+## Implementation notes (2026-12-08, branch wt/tuning)
+
+All items 1–13 and the panel design are in. What was built, where, and the calls made on the way.
+
+**Name.** Every user-visible "Sliders" is "Tuning" (panel title and aria label, pill, toolbar
+tooltip, View menu, Find, Learn, the kit README's words). The command id `view.sliders`, the file
+(`sliders.json`, `foliage.sliders`), `game.sliders` and the tool name `sliders` stay. Find aliases:
+sliders, toggles, switches, controls, knobs, tweak (CommandPalette keywords + Learn synonyms and
+entries). The Controls screen is untouched. Shortcut: Mod+7 (a command key, shown in the View menu
+and the toolbar tooltip).
+
+1. **Every-scene targets.** `scene: "*"` (`EVERY_SCENE`). `fillScenes(doc, everyScene)` gives
+   tag/behavior/all/environment targets of sliders the AI makes (the tool, or sliders.json written
+   from outside) `"*"`; object targets, targets given a scene, and everything made by hand stay
+   pinned. Bases of `"*"` targets are a record keyed `"<scene>#<match>"` (`baseKeyFor`; environment:
+   `"<scene>#"`); pinned targets keep their old single/record bases, so old files read and write
+   byte-identical (test). Editor: the open scene now, other scene files when a gesture ends (a queue,
+   one slider after another, each with the slider as it is then; bases recorded meanwhile are merged
+   into later commits by `keepBases`), and a scene opened later takes the values
+   (`applyEverySceneTargets`). The scene list comes from the project tree and the file watcher (asking
+   the main process for the tree on every move could stall behind other work). Runtime: `"*"` targets
+   apply on every scene start (from that scene's own values).
+2. **Runtime gaps.** `effect.*` → `EffectPlayback.apply`; `sound.*` changes the component in place
+   (no `setData`, no false warning); camera fields refit the view through `host.cameraChanged` (zoom
+   / orthoSize, pixels per unit...); one object failing never skips the others (per-object try).
+3. **Environment parts.** `ENV_PART_DEFAULTS` (address.ts, used by apply.ts too) covers sky, fog,
+   look, indoor, weather, sound, screen, light2d. Scene sound is created silent (automatic off,
+   ambience none). Whole-number fields (screen colors, light bands) are rounded (`FieldInfo.int`).
+   Note: creating `light2d` switches that scene to 2D light units (as setting it in the Look does).
+4. **Panel in Play / paused.** Same placement code (overlay zones) in Play and while paused, it
+   registers its zone in both, fits the view's height and scrolls. After every pointer gesture while
+   the game runs, focus goes back to the game frame (`giveBackFocus`), so arrow keys move the player;
+   keyboard use of the panel keeps focus. While the game runs and the pointer is elsewhere the panel
+   is at 55% opacity (the game and its HUD show through); starred controls ("Show while playing",
+   `inPlay`) make it a pill in Play that opens on hover. The game's HTML HUD position is not known
+   to the editor; the corner, the fade and the pill are how it stays out of the way. Paused: changes
+   redraw the paused frame (runtime `needsRender`), checked by the UI scenario.
+5. **Toggle + strength.** `toggle: {on, offValue?}` on number sliders; `operandFor` (shared by the
+   editor's `planSlider` and the runtime) gives the off value; `drivenValue` is what game code reads.
+   Row: switch on the label line, value reads "Off", the track dims (dragging it turns it on). The
+   tool: `values: {id: false|true}` flips it, a number turns it on.
+6. **Claude.** Wrong behavior parameters list the real ones with labels, ranges, defaults and what 0
+   means (`describeParams`). A speed whose 0 means Automatic starts at the middle of the slider's range
+   with a note. Switch/color/choice controls made for a setting start at its value. Static warnings
+   for transforms on dynamic bodies or behavior-moved objects. The reference (`engine_reference
+   ("sliders")`, rewritten) has the kinds, every-scene, the three characters' speed params, bloom
+   toggle, filter strength, code-only and button examples, "things that fight a slider" and the verify
+   loop; the tool says "Check each new control works…" after every make and reports "IN PLAY: …" fights.
+7. **Buttons.** `kind: 'button'` (no value in the file, no targets, no undo); full-width secondary
+   button, disabled with a tooltip while the game is not running; works paused (the frame redraws).
+   Message `slider-press`; runtime `game.sliders.onPress(id, fn)`; tool `press: [ids]`.
+8. **Inspector.** A parameter declared `slider: '<id>'` shows "Follows <label> in Tuning" with the value,
+   read only; a click reveals the row (`sliders/Followed.tsx`).
+9. **Fights.** The runtime records what it set on live objects (transforms, behavior params as the
+   running behavior has them, enabled, sprite/model/body/collider fields) and compares two frames later
+   (`afterFrame`); a change is reported once per slider and target (`slider-fought`), with the reason
+   (physics body, moving behaviors, code). The row shows it (icon + words); the tool lists it.
+10. **Screen filters.** See the README. Contract: `vec4 effect(vec2 uv)`; inputs `tDiffuse`,
+    `resolution`, `time`, declared uniforms (number/color/switch); GLSL ES 3.00 via a RawShaderMaterial
+    with `#line 1` before the author's code, so compile logs map to the author's lines; each version is
+    compiled on its own first (`checkFilterCompiles`), failing ones are never drawn. Drawn by
+    `WorldLook.draw` after the whole picture (post stack, 2D compositor or plain path): the picture is
+    copied from its framebuffer, then filters ping-pong in order, the last back into it; depth is left
+    alone so editor helpers drawn after stay occluded (the viewport now always draws helpers separately
+    when filters are on). Editor time is 0 (a still view, like 2D drift); the game passes its clock.
+    Editor: `filters/store.ts` (reads `filters/`, follows the watcher, writes throttled, compiles on a
+    small WebGL2 context of its own, reports to the Console); the Look's More lists them (on/off, draw
+    earlier/later, settings, right-click → Make a slider). Game: `game.look` (`FilterRegistry`): the
+    build lists `filters/*.filter.json` (`filterFiles` boot option, exports too); in the editor the
+    editor sends them (`set-filters`) at start and on every change. Agent: `filters` / `removeFilters`
+    in the `sliders` tool (validated and compiled before writing; nothing written on an error) and
+    `engine_reference("filters")` with three compiled examples; the file check knows `*.filter.json`.
+    Tool budget: 69,289 of 72,000 (+491 for `sliders`). Filter edits from the Look are written to the
+    file but are not undo steps (like other filter-file edits).
+11. **Set by the game.** `game.sliders.set` posts `slider-set`; the row shows the game's value with a
+    "Game" badge until the user moves it or Play stops. The runtime keeps a code-set value when the
+    editor sends sliders for another reason (it used to be overwritten).
+12. **Put back** restores other scenes (pinned and every-scene). Undo during a drag: the drag counts
+    as the newest change, becomes its own step and is undone; the rest of that gesture is ignored.
+    A change of sliders.json from outside during a drag waits for the drag to end, and the editor
+    does not save over it meanwhile (two separate steps).
+13. **Tests.** `shared/sliders/tuning.test.ts`, `shared/filters/filters.test.ts`,
+    `runtime/sliders/sliders.test.ts` (every scene, toggle, buttons, code-set values, camera/effect/
+    sound, fights), `runtime/filters.test.ts`, `renderer/src/sliders/store.test.ts` (store, handlers and
+    actions), UI scenario 11 in `scripts/ui-tests/scenarios.mjs` (made through the tool, a real drag in
+    Play, focus back in the game, pause, the paused frame redrawn).
+
+**Messages (for merging, all in one block of `src/shared/play.ts`):** editor → game `slider-press
+{id}` and `set-filters {filters}` (`TuningHostMessage`); game → editor `slider-set {id, value}` and
+`slider-fought {id, target, note}` (`TuningGameMessage`), validated in `renderer/src/play/protocol.ts`,
+handled in `controller.ts` (`tuningFromGame`, `sendTuningOnReady`, `watchTuning`, `pressSliderButton`)
+and `runtime/game.ts` (cases `slider-press`, `set-filters`; `boot.ts` keeps an early `set-filters`).
+
+**Panel design as built.** Rows use the kit `Slider` (extended with `marks`, `trackBackground`,
+`onReset`, `dimmed`), `Switch`, `ColorField`, `SegmentedControl`/`Select`, `Button`; value click-to-type;
+double-click the track resets; a faint tick marks the default. Groups are collapsible sentence-case
+headings remembered per name (`foliage.tuning.group.<name>`). Header: "+" (ask the AI) and "…" (ask, add
+a code-only slider/switch/button). Empty state: one line, three chips that fill in the chat, one accent
+button. The toolbar button is always there, with a "+" badge while there are no controls. The editor
+popover (Edit…) changes name, group, description, kind, range/step/unit, the row switch and its off
+value, choice options, "Show while playing", and per setting how it follows and its curve, with
+"Ask the AI to change this…". The app has one (dark) theme.

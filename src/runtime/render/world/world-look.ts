@@ -51,6 +51,7 @@ import { fogDensityFor, groundFogFor, worldFogUniforms } from './fog'
 import { IndoorLight } from './indoor'
 import { ModelLods } from '../models/lod'
 import { PostStack, type PostRenderOptions } from './post'
+import { ScreenFilters } from './filters'
 import { CASCADE_SCENE_RADIUS, QUALITY, type QualitySettings } from './settings'
 import { SkyDome, type SkyMode } from './sky'
 import { SkyImages } from './sky-images'
@@ -108,6 +109,8 @@ const _horizon = new Color()
 export class WorldLook {
   readonly sky: SkyDome
   readonly post = new PostStack()
+  /** The project's screen filters, drawn over the finished picture (see ./filters.ts). */
+  readonly filters: ScreenFilters
   /** 2D scenes with layers are drawn by the layer compositor (see ../layers2d). */
   readonly flat2d: Flat2DRenderer
   private readonly images: SkyImages
@@ -168,6 +171,7 @@ export class WorldLook {
   ) {
     this.sky = new SkyDome()
     this.flat2d = new Flat2DRenderer(renderer, scene)
+    this.filters = new ScreenFilters(renderer)
     this.sky.mesh.layers.set(options.skyLayer ?? 0)
     this.sky.mesh.visible = false
     scene.add(this.sky.mesh)
@@ -484,8 +488,20 @@ export class WorldLook {
 
   private cameraForLayers: Camera | null = null
 
-  /** Draws the scene: through the post stack when there is a look, else directly into the current target. */
+  /**
+   * Draws the scene: through the post stack when there is a look, else directly into the current target;
+   * then the screen filters over the finished picture (the same in the editor and the game).
+   */
   draw(camera: Camera, clearColor: Color, options: PostRenderOptions = {}): void {
+    this.drawPicture(camera, clearColor, options)
+    if (!this.filters.active) return
+    frameProfile.beginGpu(GPU.post)
+    this.filters.apply(options.output ?? null)
+    frameProfile.endGpu()
+    this.renderer.setRenderTarget(null)
+  }
+
+  private drawPicture(camera: Camera, clearColor: Color, options: PostRenderOptions): void {
     const renderer = this.renderer
     if (this.flat2d.active) {
       frameProfile.beginGpu(GPU.scene)
@@ -674,6 +690,7 @@ export class WorldLook {
   /** The GPU context came back: rebuild what lives on it. */
   contextRestored(): void {
     this.flat2d.contextRestored()
+    this.filters.contextRestored()
     this.sky.resetGpu()
     this.indoor.contextRestored()
     this.envTexture = null
@@ -692,6 +709,7 @@ export class WorldLook {
     this.sunLight?.dispose()
     this.sky.dispose()
     this.post.dispose()
+    this.filters.dispose()
     this.previewPost?.dispose()
     this.images.dispose()
     if (this.scene.fog === this.fog) this.scene.fog = null

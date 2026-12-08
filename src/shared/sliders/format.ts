@@ -1,7 +1,9 @@
 /**
- * Sliders: the project's own controls, made by the user or by the AI on
- * request ("give me a slider for grass density"). A slider is a remote
- * control: a label, a range and the things it drives. Moving it changes those
+ * Sliders: the project's own controls (the Tuning panel), made by the user or
+ * by the AI on request ("give me a slider for grass density"). A slider is a
+ * remote control: a label, a range and the things it drives; besides number
+ * sliders there are switches, colors, choices and buttons (a button drives
+ * nothing: game code runs when it is pressed). Moving it changes those
  * real settings (the scene's look, object properties, a terrain, a material
  * file), so the files always hold what the game shows; game code can read
  * every slider's value too (`game.sliders.get('grass')`), which makes a
@@ -38,7 +40,7 @@ export const SLIDERS_VERSION = 1
 export const MAX_SLIDERS = 64
 export const MAX_TARGETS = 24
 
-export const SLIDER_KINDS = ['number', 'switch', 'color', 'choice'] as const
+export const SLIDER_KINDS = ['number', 'switch', 'color', 'choice', 'button'] as const
 export type SliderKind = (typeof SLIDER_KINDS)[number]
 
 /**
@@ -83,7 +85,11 @@ export const SliderTargetSchema = z.object({
   curve: z.enum(SLIDER_CURVES).optional(),
   /** `hue`: saturation given to gray colors (0-1, default 0.5). */
   amount: z.number().min(0).max(1).optional(),
-  /** Scene the objects or environment are in (filled in by the engine; omitted: the open scene). */
+  /**
+   * Scene the objects or environment are in: a scene path, or "*" for every
+   * scene (the target applies in whichever scene runs: "the player's run
+   * speed" in level 2 too). Filled in by the engine; omitted: the open scene.
+   */
   scene: z.string().min(1).max(500).optional(),
   /**
    * The value before the slider took over, filled in by the engine: one
@@ -120,7 +126,16 @@ export const SliderSchema = z.object({
   options: z.array(z.string().min(1).max(40)).min(2).max(12).optional(),
   /** Where "Reset" goes. Omitted: the value when the slider was made. */
   default: SliderValueSchema.optional(),
+  /** The value (buttons have none: it is always false). */
   value: SliderValueSchema,
+  /**
+   * number: a switch on the slider's row ("Bloom: on/off + strength"). Off:
+   * the targets get `offValue` (default the slider's min) and game code
+   * reads that; on: the slider's value.
+   */
+  toggle: z.object({ on: z.boolean(), offValue: z.number().optional() }).optional(),
+  /** Shown while playing: when some controls have it, only those show in Play (everything shows while paused). */
+  inPlay: z.boolean().optional(),
   targets: z.array(SliderTargetSchema).max(MAX_TARGETS).default([]),
 })
 export type Slider = z.infer<typeof SliderSchema>
@@ -166,8 +181,19 @@ export function coerceSliderValue(slider: Pick<Slider, 'kind' | 'min' | 'max' | 
       return typeof value === 'string' && HexColor.safeParse(value).success ? normalizeHex(value) : null
     case 'choice':
       return typeof value === 'string' && (slider.options ?? []).includes(value) ? value : null
+    case 'button':
+      return false
   }
 }
+
+/** The value a slider's targets (and game code) get: a number slider switched off gives its off value. */
+export function drivenValue(slider: Pick<Slider, 'kind' | 'min' | 'max' | 'toggle' | 'value'>): SliderValue {
+  if (slider.kind === 'number' && slider.toggle && !slider.toggle.on) return slider.toggle.offValue ?? sliderRange(slider)[0]
+  return slider.value
+}
+
+/** Every scene ("*"): the target applies in whichever scene runs. */
+export const EVERY_SCENE = '*'
 
 export function normalizeHex(hex: string): string {
   const h = hex.toLowerCase()
@@ -184,6 +210,8 @@ function check(doc: SlidersDoc): string | null {
     if (s.kind === 'choice' && new Set(s.options).size !== s.options!.length) return `Slider "${s.id}": options must be different.`
     if (coerceSliderValue(s, s.value) === null) return `Slider "${s.id}": value ${JSON.stringify(s.value)} does not fit a ${s.kind} slider${s.kind === 'choice' ? ` (options: ${s.options!.join(', ')})` : ''}.`
     if (s.default !== undefined && coerceSliderValue(s, s.default) === null) return `Slider "${s.id}": default ${JSON.stringify(s.default)} does not fit a ${s.kind} slider.`
+    if (s.kind === 'button' && s.targets.length) return `Slider "${s.id}" is a button: buttons drive nothing themselves; game code runs when it is pressed (game.sliders.onPress("${s.id}", () => ...)). Remove its targets.`
+    if (s.toggle && s.kind !== 'number') return `Slider "${s.id}": "toggle" (a switch on the row) is for number sliders.`
     for (const [i, t] of s.targets.entries()) {
       if (t.map === 'blend' && !t.to) return `Slider "${s.id}", target ${i + 1}: "blend" needs "to": [value at min, value at max].`
     }
@@ -198,9 +226,17 @@ function formatZodError(error: z.ZodError): string {
     .join('\n')
 }
 
+/** Buttons have no value in the file: false stands in for it. */
+function withButtonValues(value: unknown): unknown {
+  const doc = value as { sliders?: unknown } | null
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.sliders)) return value
+  if (!doc.sliders.some((s) => s && typeof s === 'object' && (s as { kind?: unknown }).kind === 'button' && (s as { value?: unknown }).value === undefined)) return value
+  return { ...doc, sliders: doc.sliders.map((s) => (s && typeof s === 'object' && (s as { kind?: unknown }).kind === 'button' && (s as { value?: unknown }).value === undefined ? { ...s, value: false } : s)) }
+}
+
 export function validateSliders(value: unknown): SlidersParseResult {
   // Targets of features Foliage no longer has (removed-features.ts).
-  const parsed = SlidersDocSchema.safeParse(slidersWithoutRemovedTargets(value))
+  const parsed = SlidersDocSchema.safeParse(withButtonValues(slidersWithoutRemovedTargets(value)))
   if (!parsed.success) return { ok: false, error: formatZodError(parsed.error) }
   const problem = check(parsed.data)
   if (problem) return { ok: false, error: problem }
@@ -221,7 +257,15 @@ export function parseSliders(text: string): SlidersParseResult {
 export function serializeSliders(doc: SlidersDoc): string {
   const checked = validateSliders(doc)
   if (!checked.ok) throw new Error(`Cannot save sliders: ${checked.error}`)
-  return stringifyPretty(checked.doc)
+  // A button's value means nothing: it is not written.
+  const sliders = checked.doc.sliders.map((s) => {
+    if (s.kind !== 'button') return s
+    const { value: _value, default: _default, ...rest } = s
+    void _value
+    void _default
+    return rest
+  })
+  return stringifyPretty({ ...checked.doc, sliders })
 }
 
 /** The value "Reset" goes to. */

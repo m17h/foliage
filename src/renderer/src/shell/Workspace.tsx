@@ -202,7 +202,7 @@ function ViewportArea() {
         </PanelBoundary>
         <EmptyWorldCue />
         <PlayLayer />
-        <PanelBoundary name="Sliders">
+        <PanelBoundary name="Tuning">
           <SlidersPanel />
         </PanelBoundary>
       </div>

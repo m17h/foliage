@@ -9,12 +9,12 @@
  *   top right      the axis gizmo (3D, 96 px)
  *   bottom left    the 2D zoom readout
  *   bottom center  "Editing <object>", drag hints, the empty-world card
- *   a corner       the Sliders panel (dragged there); a pill when the
+ *   a corner       the Tuning panel (dragged there); a pill when the
  *                  viewport is narrow, until opened
  *
  * Everything is computed from the viewport's size and what is shown, by
  * `layoutZones` (pure, tested); components read it through `useZones`.
- * Toasts are the window's (bottom right); the Sliders panel steps over them
+ * Toasts are the window's (bottom right); the Tuning panel steps over them
  * when it sits in that corner of the window.
  */
 import { create } from 'zustand'
@@ -33,9 +33,9 @@ export const ZOOM_READOUT = { width: 132, height: 22 }
 export const BAR_FULL = 440
 /** Below this the top has no room for a bar at all: it moves to the bottom. */
 export const BAR_MIN = 250
-/** Below this viewport width the Sliders panel starts as a pill. */
+/** Below this viewport width the Tuning panel starts as a pill. */
 export const SLIDERS_NARROW = 600
-export const SLIDERS_WIDTH = 252
+export const SLIDERS_WIDTH = 264
 export const SLIDERS_MARGIN = 12
 
 export interface ZoneInput {
@@ -49,7 +49,7 @@ export interface ZoneInput {
   bar: boolean
   /** Items at the bottom center, by name, with the width they need. */
   bottom: Record<string, number>
-  /** The Sliders panel as shown: where and how big, or null. */
+  /** The Tuning panel as shown: where and how big, or null. */
   sliders: { corner: Corner; width: number; height: number } | null
 }
 
@@ -93,7 +93,7 @@ export function layoutZones(input: ZoneInput): Zones {
   const topRoom = width - topLeftWidth - topRight
   const barOnTop = topRoom >= BAR_MIN
 
-  // The Sliders panel: clear of the rail, the gizmo and the zoom readout.
+  // The Tuning panel: clear of the rail, the gizmo and the zoom readout.
   const sliders: SlidersPlacement = { maxWidth: Math.max(160, width - 2 * SLIDERS_MARGIN), maxHeight: Math.max(120, height - 2 * SLIDERS_MARGIN) }
   if (s) {
     const top = s.corner[0] === 't'
@@ -125,7 +125,7 @@ export function layoutZones(input: ZoneInput): Zones {
   // The bottom center: everything that sits there, plus the bar when it moved down.
   const items = Object.entries(input.bottom)
   if (input.bar && !barOnTop) items.unshift(['bar', Math.min(width - 2 * EDGE, BAR_FULL)])
-  // What sits in the bottom corners: the zoom readout (2D) and a Sliders panel at the bottom.
+  // What sits in the bottom corners: the zoom readout (2D) and a Tuning panel at the bottom.
   const blockers: Array<{ side: 'l' | 'r'; width: number; top: number }> = []
   if (input.flat) blockers.push({ side: 'l', width: EDGE + ZOOM_READOUT.width + GAP, top: EDGE + ZOOM_READOUT.height })
   if (s && s.corner[0] === 'b') blockers.push({ side: s.corner[1] as 'l' | 'r', width: (s.corner[1] === 'l' ? sliders.left! : sliders.right!) + s.width + GAP, top: sliders.bottom! + s.height })

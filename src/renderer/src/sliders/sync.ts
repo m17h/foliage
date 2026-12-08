@@ -8,9 +8,19 @@ import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { readProjectText } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
 import { installCleanCapture } from '@/shell/clean-capture'
-import { connectSliders, slidersStore, type SlidersConnection } from './store'
+import type { FileNode } from '@shared/project'
+import { connectSliders, isSceneFile, slidersStore, type SlidersConnection } from './store'
 
 let connection: SlidersConnection | null = null
+
+/** Scene files in a project file tree (forward slashes). */
+function sceneFiles(nodes: readonly FileNode[], out: string[] = []): string[] {
+  for (const n of nodes) {
+    if (n.kind === 'directory') sceneFiles(n.children ?? [], out)
+    else if (isSceneFile(n.path)) out.push(n.path.replaceAll('\\', '/'))
+  }
+  return out
+}
 
 const normalize = (path: string) => path.replaceAll('\\', '/').replace(/^\.\//, '')
 
@@ -31,6 +41,11 @@ export function startSlidersSync(): () => void {
             const result = await bridge.invoke('project:writeFile', path, text)
             return result.ok ? { ok: true } : { ok: false, error: result.error }
           },
+          // The project's file tree as the editor has it (read when the project opened), else asked for.
+          listScenes: async () => {
+            const files = projectStore.getState().files
+            return sceneFiles(files.length ? files : await bridge.invoke('project:listFiles'))
+          },
         })
       : null
   }
@@ -39,7 +54,7 @@ export function startSlidersSync(): () => void {
     if (state.project?.path !== previous.project?.path) connect(state.project?.path ?? null)
   })
   const unsubscribeFiles = bridge.on('project:fileChanged', (event) => {
-    if (!event.isDirectory) connection?.fileChanged(normalize(event.path))
+    if (!event.isDirectory) connection?.fileChanged(normalize(event.path), event.kind)
   })
   if (DEV_HOOKS) {
     const hooks = window as unknown as { __foliage?: Record<string, unknown>; __foliageSliders?: unknown }

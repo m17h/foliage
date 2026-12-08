@@ -48,6 +48,7 @@ const KEYWORDS: Partial<Record<CommandId, string>> = {
   'view.plan': 'board story quests ideas cards',
   'view.make': 'make create build gallery features everything possible what can i start new ideas',
   'view.controls': 'keys input bindings controller gamepad keyboard',
+  'view.sliders': 'sliders slider toggles switches controls knobs tweak tune buttons filters custom panel',
   'view.world': 'scene editor viewport',
   'app.settings': 'preferences connections blender pixellab token',
   'tool.toggleSpace': 'world local space transform axes',

@@ -245,11 +245,12 @@ export const PLACE_HOWTOS: HowTo[] = [
   },
   {
     id: 'place.sliders',
-    title: 'Sliders',
-    sentence: 'This project’s own sliders: each drives real settings; remove any you don’t need.',
-    where: 'View › Sliders',
-    asks: ['sliders panel'],
-    ask: 'Make me a slider that ',
+    title: 'Tuning',
+    sentence: 'This project’s own sliders, switches and buttons: each changes real settings, in the editor and while playing.',
+    where: 'View › Tuning (Mod+7), or the toolbar’s sliders button',
+    asks: ['tuning panel', 'sliders panel', 'my sliders', 'toggles', 'switches', 'knobs'],
+    keywords: 'sliders toggles switches controls knobs tweak',
+    ask: 'Make me a Tuning control for ',
     preview: { kind: 'drawn', id: 'sliders' },
   },
   {

@@ -1,6 +1,7 @@
 /**
- * Sliders in plain words for people: what a target drives ("Sun · light
- * color"), how the value reads ("1.4×", "35°"), and the panel's open state.
+ * Tuning controls in plain words for people: what a target drives ("Sun ·
+ * light color"), how the value reads ("1.4×", "35°"), and the Tuning panel's
+ * open state.
  */
 import { create } from 'zustand'
 import { parseOn } from '@shared/sliders/address'
@@ -8,6 +9,7 @@ import { sliderRange, type Slider, type SliderTarget } from '@shared/sliders/for
 import type { SceneDoc } from '@shared/scene'
 import { planSlider, type SliderContext } from '@shared/sliders/apply'
 import { COVER_DENSITY_CAP } from '@shared/terrain/density'
+import { filterDoc } from '@/filters/store'
 
 const WORDS: Record<string, string> = {
   timeOfDay: 'time of day',
@@ -36,6 +38,11 @@ const WORDS: Record<string, string> = {
 /** "fog.amount" -> "fog amount", "behaviors.Jumper.height" -> "height". */
 export function fieldWords(target: Pick<SliderTarget, 'on' | 'field'>): string {
   const parts = target.field.split('.').filter(Boolean)
+  if (target.on.startsWith('filter:')) {
+    const name = parts[0] === 'uniforms' ? parts[1] : parts[0]
+    const u = name ? filterDoc(target.on.slice(7).trim())?.uniforms[name] : undefined
+    return (u?.label ?? name ?? '').toLowerCase()
+  }
   if (parts[0] === 'transform') return [parts[1] === 'scale' && parts.length === 2 ? 'size' : parts[1], parts[2]?.toUpperCase()].filter(Boolean).join(' ')
   const shown = parts[0] === 'behaviors' ? parts.slice(2) : parts[0] === 'scatter' || parts[0] === 'layers' ? [parts[1] ?? '', ...parts.slice(2)] : parts
   return shown
@@ -67,6 +74,8 @@ export function onWords(target: Pick<SliderTarget, 'on'>, doc: SceneDoc | null):
       return `Material ${fileName(on.path)}`
     case 'layer':
       return `Layer ${doc?.layers?.find((l) => l.id === on.id)?.name ?? on.id}`
+    case 'filter':
+      return `Filter ${filterDoc(on.id)?.label ?? on.id}`
   }
 }
 
@@ -95,7 +104,9 @@ export function targetWords(target: SliderTarget, doc: SceneDoc | null): string 
 /** The value as the row shows it. */
 export function valueText(slider: Slider): string {
   const v = slider.value
+  if (slider.kind === 'button') return ''
   if (slider.kind === 'switch') return v ? 'On' : 'Off'
+  if (slider.kind === 'number' && slider.toggle && !slider.toggle.on) return 'Off'
   if (slider.kind !== 'number' || typeof v !== 'number') return String(v)
   const [min, max] = sliderRange(slider)
   const span = Math.abs(max - min)
@@ -192,7 +203,7 @@ export const useSlidersPanel = create<PanelState>((set, get) => ({
   },
 }))
 
-/** Find's "Sliders" and the View menu: shows the panel (with how to get sliders when there are none) or hides it. */
+/** Find's "Tuning", the toolbar button, Mod+7 and the View menu: shows the panel (with how to get controls when there are none) or hides it. */
 export function toggleSlidersPanel(): void {
   const panel = useSlidersPanel.getState()
   if (panel.open && (panel.emptyPinned || document.querySelector('[data-testid="sliders-panel"]'))) panel.setOpen(false)

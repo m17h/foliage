@@ -267,7 +267,7 @@ export const editorHandlers: Handlers = {
     else if (area === 'inspector') root = panel('inspector')
     else if (area === 'assets') root = panel('bottom')
     else if (area === 'ai') root = panel('agent')
-    else if (area === 'sliders') root = document.querySelector('[aria-label="Sliders"]:not(button)')
+    else if (area === 'sliders') root = document.querySelector('[aria-label="Tuning"]:not(button)')
     else if (area === 'layers') root = document.querySelector('[role="listbox"][aria-label="Layers"]')?.closest('[role="dialog"], [data-radix-popper-content-wrapper]') ?? document.querySelector('[role="listbox"][aria-label="Layers"]')
     else if (area === 'dialog') {
       const open = [...document.querySelectorAll('[role="dialog"], [role="menu"], [role="alertdialog"], [data-radix-popper-content-wrapper]')].filter((el) => el.getBoundingClientRect().width > 0)

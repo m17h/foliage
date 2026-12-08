@@ -12,14 +12,18 @@
  *   terrain                  the scene's terrain (its first)         "scatter.<type id>.density", "scatter.<id>.tint",
  *   terrain:<file>           a terrain file                          "layers.<id>.tiling", "water.level", "water.color"
  *   material:<file>          a *.material.json file                  "color", "roughness", "emissiveIntensity"...
+ *   filter:<id>              a screen filter (filters/<id>.filter.json) "enabled", "uniforms.<name>" (or just "<name>")
  *
+ * Scene targets (environment, objects, layers) belong to the scene they were
+ * made in, or to every scene with `scene: "*"`; one base is then kept per
+ * scene and object ("scenes/level2.scene.json#hero").
  * Array items are addressed by their `id` ("scatter.grass") or index;
  * vectors take x / y / z or 0 / 1 / 2. Paths are checked against the
  * engine's schemas, so a wrong one is answered with what exists there.
  */
 import { z } from 'zod'
 import type { ParamSpec } from '../behavior'
-import { FogSchema, LookSchema, SkySchema } from '../look/schema'
+import { FogSchema, IndoorSchema, LookSchema, SkySchema } from '../look/schema'
 import { MaterialFieldsSchema, resolveMaterialFields, type MaterialFields } from '../material'
 import { LAYER_DEFAULTS } from '../surface/layers'
 import {
@@ -35,9 +39,11 @@ import {
   type Entity,
   type SceneDoc,
 } from '../scene'
-import { FillSchema, Layer2DSchema, type Layer2D } from '../layers2d/format'
+import { FillSchema, Layer2DSchema, Light2DSettingsSchema, ScreenSchema, type Layer2D } from '../layers2d/format'
+import { WeatherSchema } from '../effects/weather'
+import { SceneSoundSchema } from '../sound/scene'
 import { ScatterTypeSchema, TerrainDocSchema, TerrainLayerSchema, WaterSchema, type TerrainDoc } from '../terrain/format'
-import type { SliderTarget, TargetValue } from './format'
+import { EVERY_SCENE, type SliderTarget, type TargetValue } from './format'
 import { SoundComponentSchema } from '../sound/format'
 
 // --- addresses ---------------------------------------------------------------------------
@@ -53,10 +59,11 @@ export type ParsedOn =
   | { type: 'terrain'; path: string | null }
   | { type: 'material'; path: string }
   | { type: 'layer'; id: string }
+  | { type: 'filter'; id: string }
 
 export type ParseOnResult = { ok: true; on: ParsedOn } | { ok: false; error: string }
 
-const ON_HELP = 'Use "environment", "object:<id>", "tag:<tag>", "behavior:<Name>", "all:<component>", "layer:<id>" (2D scenes), "terrain", "terrain:<file>" or "material:<file>".'
+const ON_HELP = 'Use "environment", "object:<id>", "tag:<tag>", "behavior:<Name>", "all:<component>", "layer:<id>" (2D scenes), "terrain", "terrain:<file>", "material:<file>" or "filter:<id>" (a screen filter).'
 
 export function parseOn(on: string): ParseOnResult {
   const text = on.trim()
@@ -82,6 +89,8 @@ export function parseOn(on: string): ParseOnResult {
       return { ok: true, on: { type: 'layer', id: rest } }
     case 'material':
       return { ok: true, on: { type: 'material', path: rest.replaceAll('\\', '/') } }
+    case 'filter':
+      return { ok: true, on: { type: 'filter', id: rest } }
     default:
       return { ok: false, error: `"${kind}:" is not a kind of target. ${ON_HELP}` }
   }
@@ -95,6 +104,28 @@ export function isSceneTarget(on: ParsedOn): boolean {
 /** Targets that can match several objects or files keep one base per match. */
 export function hasManyBases(on: ParsedOn): boolean {
   return on.type === 'tag' || on.type === 'behavior' || on.type === 'all' || (on.type === 'terrain' && on.path === null)
+}
+
+/** A scene target that applies in every scene ("*"). */
+export function isEveryScene(target: Pick<SliderTarget, 'scene'>): boolean {
+  return target.scene === EVERY_SCENE
+}
+
+/** Whether a target keeps a record of bases (several matches, or one per scene for every-scene targets). */
+function manyBases(target: Pick<SliderTarget, 'scene'>, on: ParsedOn): boolean {
+  return hasManyBases(on) || (isEveryScene(target) && isSceneTarget(on))
+}
+
+/** The key a match's base is kept under: the match itself, or "<scene>#<match>" for every-scene targets. */
+export function baseKeyFor(target: Pick<SliderTarget, 'scene'>, on: ParsedOn, scenePath: string | null, key: string): string {
+  return isEveryScene(target) && isSceneTarget(on) ? `${scenePath ?? ''}#${key}` : key
+}
+
+/** A screen filter's field segments: "enabled", or "uniforms.<name>" (a bare name means the uniform). */
+export function filterFieldSegments(field: string): string[] {
+  const segs = splitField(field)
+  if (segs.length === 1 && segs[0] !== 'enabled') return ['uniforms', segs[0]!]
+  return segs
 }
 
 // --- paths -------------------------------------------------------------------------------
@@ -193,6 +224,8 @@ export interface FieldInfo {
   type: 'number' | 'boolean' | 'color' | 'string' | 'vector' | 'other'
   min?: number
   max?: number
+  /** Whole numbers only (screen colors, light bands...). */
+  int?: boolean
   options?: string[]
 }
 
@@ -201,7 +234,8 @@ function infoOfSchema(s: z.ZodType | undefined): FieldInfo | null {
   if (s instanceof z.ZodNumber) {
     const min = s.minValue
     const max = s.maxValue
-    return { type: 'number', ...(min !== null && Number.isFinite(min) ? { min } : {}), ...(max !== null && Number.isFinite(max) ? { max } : {}) }
+    const int = (s as { isInt?: boolean }).isInt === true
+    return { type: 'number', ...(min !== null && Number.isFinite(min) ? { min } : {}), ...(max !== null && Number.isFinite(max) ? { max } : {}), ...(int ? { int } : {}) }
   }
   if (s instanceof z.ZodBoolean) return { type: 'boolean' }
   if (s instanceof z.ZodEnum) return { type: 'string', options: (s.options as unknown[]).map(String) }
@@ -231,7 +265,16 @@ const COMPONENT_SCHEMAS: Record<string, z.ZodType> = {
   sound: SoundComponentSchema,
 }
 
-const ENVIRONMENT_SCHEMA = EnvironmentSchema.extend({ sky: SkySchema, fog: FogSchema, look: LookSchema })
+const ENVIRONMENT_SCHEMA = EnvironmentSchema.extend({
+  sky: SkySchema,
+  fog: FogSchema,
+  look: LookSchema,
+  indoor: IndoorSchema,
+  weather: WeatherSchema,
+  sound: SceneSoundSchema,
+  screen: ScreenSchema,
+  light2d: Light2DSettingsSchema,
+})
 /** Material fields plus what the color-only mapping needs. */
 const MATERIAL_SCHEMA = MaterialFieldsSchema
 /** A 2D scene layer (layers2d/format.ts), its fill always there for addressing. */
@@ -286,7 +329,8 @@ export function fitValue(info: FieldInfo | null, value: TargetValue): TargetValu
   switch (info.type) {
     case 'number': {
       if (typeof value !== 'number' || !Number.isFinite(value)) return null
-      return Math.min(info.max ?? Infinity, Math.max(info.min ?? -Infinity, value))
+      const v = Math.min(info.max ?? Infinity, Math.max(info.min ?? -Infinity, value))
+      return info.int ? Math.round(v) : v
     }
     case 'boolean':
       return typeof value === 'boolean' ? value : null
@@ -304,13 +348,30 @@ export function fitValue(info: FieldInfo | null, value: TargetValue): TargetValu
 
 // --- defaults ----------------------------------------------------------------------------
 
-const ENV_PART_DEFAULTS: Record<string, () => unknown> = {
+/**
+ * Parts of the environment a scene may leave out, as a slider finds them
+ * when it drives one the scene does not have yet (the part is then written
+ * with these values and the driven one). Scene sound starts silent (no
+ * automatic sounds, no ambience): a slider on its music volume must not
+ * start sounds the scene never had.
+ */
+export const ENV_PART_DEFAULTS: Record<string, () => Record<string, unknown>> = {
   sky: () => SkySchema.parse({}),
   fog: () => FogSchema.parse({}),
   look: () => LookSchema.parse({}),
+  indoor: () => IndoorSchema.parse({}),
+  weather: () => WeatherSchema.parse({}),
+  sound: () => ({ ...SceneSoundSchema.parse({}), automatic: false, ambience: 'none' }),
+  screen: () => ScreenSchema.parse({}),
+  light2d: () => Light2DSettingsSchema.parse({}),
 }
 
-/** An environment field's value, with the defaults of a part (sky, fog, look) the scene does not have yet. */
+/** Every part with its defaults (what a scene without them reads as). */
+export function envPartDefaults(): Record<string, Record<string, unknown>> {
+  return Object.fromEntries(Object.entries(ENV_PART_DEFAULTS).map(([k, make]) => [k, make()]))
+}
+
+/** An environment field's value, with the defaults of a part (sky, fog, look, weather, sound...) the scene does not have yet. */
 export function environmentValue(environment: SceneDoc['environment'], segs: readonly string[]): { value: TargetValue | undefined; present: boolean } {
   const direct = getPath(environment, segs)
   if (direct !== undefined) return { value: direct as TargetValue, present: true }
@@ -429,11 +490,11 @@ export function sceneTerrainPath(doc: SceneDoc | null): string | null {
   return null
 }
 
-/** The base stored for a match: a value (one-match targets) or the entry for `key`. */
-export function baseOf(target: Pick<SliderTarget, 'base'>, on: ParsedOn, key: string): { has: boolean; value: TargetValue } {
+/** The base stored for a match: a value (one-match targets) or the entry for `key` (see baseKeyFor). */
+export function baseOf(target: Pick<SliderTarget, 'base' | 'scene'>, on: ParsedOn, key: string): { has: boolean; value: TargetValue } {
   const base = target.base
   if (base === undefined) return { has: false, value: null }
-  if (hasManyBases(on)) {
+  if (manyBases(target, on)) {
     if (base && typeof base === 'object' && !Array.isArray(base) && Object.hasOwn(base, key)) return { has: true, value: (base as Record<string, TargetValue>)[key]! }
     return { has: false, value: null }
   }
@@ -442,8 +503,8 @@ export function baseOf(target: Pick<SliderTarget, 'base'>, on: ParsedOn, key: st
 }
 
 /** The target with the base for `key` recorded (null records "was not set"). */
-export function withBase<T extends Pick<SliderTarget, 'base'>>(target: T, on: ParsedOn, key: string, value: TargetValue): T {
-  if (hasManyBases(on)) {
+export function withBase<T extends Pick<SliderTarget, 'base' | 'scene'>>(target: T, on: ParsedOn, key: string, value: TargetValue): T {
+  if (manyBases(target, on)) {
     const current = target.base && typeof target.base === 'object' && !Array.isArray(target.base) ? (target.base as Record<string, TargetValue>) : {}
     return { ...target, base: { ...current, [key]: value } }
   }

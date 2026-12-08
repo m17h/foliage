@@ -133,6 +133,9 @@ const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('settings'), data: z.string().max(210_000).nullable() }),
   // New event trace entries (shared/event-trace.ts).
   z.object({ type: z.literal('trace'), entries: z.array(TraceEntrySchema).max(TRACE_BATCH + 64), lost: z.number().int().nonnegative() }),
+  // The Tuning panel: game code moved a slider; something keeps changing what a slider sets.
+  z.object({ type: z.literal('slider-set'), id: capped(40), value: z.union([z.number(), z.boolean(), capped(60)]) }),
+  z.object({ type: z.literal('slider-fought'), id: capped(40), target: capped(800), note: capped(MAX_TEXT) }),
 ])
 
 /**

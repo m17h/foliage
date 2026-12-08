@@ -9,6 +9,7 @@
  */
 import { patchField, SliderSource } from '@/sliders/MakeSlider'
 import { HelpButton } from '@/learn/HelpButton'
+import { ScreenFilterRows } from '@/filters/FilterRows'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, SunMedium } from 'lucide-react'
 import { MOODS, findMood, sceneTimeOfDay, setTimeOfDay } from '@shared/look/moods'
@@ -422,6 +423,7 @@ export function LookSection() {
       <More id="inspector.look" changed={windChanged}>
         <WindFields />
         <Customize environment={environment} hours={hours} />
+        <ScreenFilterRows />
       </More>
     </Section>
   )

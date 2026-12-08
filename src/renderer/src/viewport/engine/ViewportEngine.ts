@@ -79,6 +79,7 @@ import type { Camera, OrthographicCamera } from 'three'
 import { CameraController, type CameraPose } from './cameraController'
 import { LAYER_HELPERS, LAYER_SCENE, LAYER_SKY } from './constants'
 import { findSunLight, sunAmong, WorldLook } from '@runtime/render/world/world-look'
+import { drawableFilters, filtersStore } from '@/filters/store'
 import { SceneScan, useFastMatrices } from '@runtime/render/scan'
 import { compileInBackground, uncompiledMaterials } from '@runtime/render/warmup'
 import { flatDropPosition, isSpriteAssetPath, spriteNameFromPath, surfaceDropPosition, type DropLayout } from './drop'
@@ -384,6 +385,15 @@ export class ViewportEngine implements ViewportHandle {
       meshes: () => this.scan.meshes,
     })
     this.look.setLegacyEnvironment(this.backend.environment)
+    // Screen filters as in Play (the filters store compiles them and says their errors).
+    const applyFilters = () => {
+      this.look.filters.set(drawableFilters())
+      this.requestRender()
+    }
+    applyFilters()
+    this.unsubscribers.push(filtersStore.subscribe((state, previous) => {
+      if (state.filters !== previous.filters) applyFilters()
+    }))
     // Effects light up after the frame's sun is final, and draw after the scene (soft, half resolution).
     this.look.effects = { lights: (look) => this.sync.effects.host.lights(look), pass: this.sync.effects.host.pass }
     // 2D layers: the editor shows a still picture (no drift) and lets the Layers panel reach the compositor.
@@ -892,7 +902,8 @@ export class ViewportEngine implements ViewportHandle {
     }
     // Scene, sky, fog and look as in Play (WorldLook); editor helpers on top, never graded or fogged.
     const look = this.look
-    const separateHelpers = look.active
+    // Helpers are drawn after the picture (never graded, fogged or filtered).
+    const separateHelpers = look.active || look.filters.active
     const layers = camera.layers.mask
     if (separateHelpers) camera.layers.set(LAYER_SCENE)
     let t = performance.now()

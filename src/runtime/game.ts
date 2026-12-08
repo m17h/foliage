@@ -37,6 +37,7 @@ import { Sequences } from './sequence'
 import type { SequencePlayer } from './sequence-api'
 import type { Tween, TweenGroupOptions, TweenOptions, TweenStep, TweenTo } from './tween-api'
 import { SlidersImpl } from './sliders'
+import { FilterRegistry } from './filters'
 import { EntityImpl, fitCameraToView, SceneWorld } from './world'
 import { TerrainAssets } from './terrain/runtime'
 import { TilemapAssets } from './tilemap/runtime'
@@ -159,6 +160,8 @@ export class GameRuntime implements Game {
   readonly layers: LayersImpl
   /** The project's sliders (sliders.json): values, change events, live targets. */
   readonly sliders: SlidersImpl
+  /** Screen filters for game code (`game.look`): the project's filter files and game code's own. */
+  readonly look: FilterRegistry
   private environment: Environment | null = null
   /** The scene as its file has it (copies expanded): the placement lint measures from it. */
   private sceneDoc: SceneDoc | null = null
@@ -366,7 +369,27 @@ export class GameRuntime implements Game {
       warn: (message) => this.warn(message),
       changed: () => (this.needsRender = true),
       layers: () => this.view.look?.flat2d?.layers ?? null,
+      filters: { doc: (id) => this.look.doc(id), setEnabled: (id, on) => this.look.setEnabled(id, on), setUniform: (id, name, value) => this.look.setUniform(id, name, value) },
+      cameraChanged: (entity) => {
+        if (entity !== this.activeEntity || !this.activeComponent) return
+        this.activeComponent = { ...this.activeComponent, ...(entity.components.camera as Partial<CameraComponent>) }
+        this.fitActiveCamera()
+        this.needsRender = true
+      },
+      gameSet: (id, value) => this.host.post({ type: 'slider-set', id, value }),
+      fought: (id, target, note) => this.host.post({ type: 'slider-fought', id, target, note }),
     })
+    // Screen filters: a filter that does not compile is skipped and said once (in the editor, the editor says it for the project's files).
+    this.look = new FilterRegistry({
+      renderer: () => this.view.look?.filters ?? null,
+      warn: (message) => this.warn(message),
+      own: (dispose) => (currentOwner() ?? this.persistent).own(dispose),
+      changed: () => (this.needsRender = true),
+      url: projectUrl,
+    })
+    if (this.view.look) this.view.look.filters.onError = (id, message) => {
+      if (!options.editor || !this.look.filters().some((f) => f.id === id && !f.fromCode)) this.warn(message)
+    }
 
     // By the game's id; a save an export from before game ids kept (by the project's name) is still found.
     const local = () => localBackend(saveKey(options.projectName, options.gameId), undefined, saveKey(options.projectName))
@@ -946,6 +969,16 @@ export class GameRuntime implements Game {
       case 'set-controls':
         this.applyHostControls(message.controls)
         break
+      // The Tuning panel: a button pressed (runs at once, also while paused), the screen filter files.
+      case 'slider-press':
+        if (typeof message.id === 'string' && this.running) {
+          this.sliders.press(message.id)
+          this.needsRender = true
+        }
+        break
+      case 'set-filters':
+        this.look.fromHost(message.filters)
+        break
       case 'input':
         if (Array.isArray(message.events)) this.input.applySynthetic(message.events)
         break
@@ -1154,6 +1187,8 @@ ${error}`)
     }
     this.input.updateGamepads(pollGamepads())
     if (!runFrame(this, plan, this.isLoading)) return
+    // A slider's value that something changed right back is told to the editor (once).
+    this.sliders.afterFrame()
     // Paused by the game: the world doesn't change, so it is drawn only when something asks.
     if (clock.held && !this.needsRender) return
     this.render()
@@ -1181,6 +1216,7 @@ ${error}`)
       const snap = !!component && component.projection === 'orthographic' && component.pixelPerfect && this.active instanceof OrthographicCamera
       const size = this.view.renderer.getDrawingBufferSize(this._drawingBuffer)
       setSpritePixelSnap(snap, size.x, size.y)
+      if (this.view.look) this.view.look.filters.time = this.clock.elapsed
       this.view.render(this.active, this.prepareRender)
       if (this.outlines) {
         const lines = colliderLines(this.physics, { tiles: this.outlines.tiles })

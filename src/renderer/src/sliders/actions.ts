@@ -262,3 +262,162 @@ const tidy = (n: number) => Number(n.toPrecision(6))
 export function setTargetEnds(id: string, index: number, ends: [number, number]): void {
   replace(id, (s) => ({ ...s, targets: s.targets.map((t, i) => (i === index ? { ...t, to: [tidy(ends[0]), tidy(ends[1])] as [number, number] } : t)) }), 'Change what a slider drives')
 }
+
+// --- toggles, buttons, kinds -------------------------------------------------------------------
+
+/** A number slider's switch (toggle + strength): off gives its targets the off value. */
+export function setSliderOn(id: string, on: boolean): void {
+  const slider = findSlider(id)
+  if (!slider || slider.kind !== 'number') return
+  void prepareTargets(slider).then(() => replace(id, (s) => (s.toggle?.on === on ? s : { ...s, toggle: { ...(s.toggle ?? {}), on } }), `${on ? 'Turn on' : 'Turn off'} ${slider.label}`))
+}
+
+/** Gives a number slider a switch on its row (or takes it away; the slider is then on). */
+export function setSliderHasSwitch(id: string, has: boolean): void {
+  replace(id, (s) => {
+    if (s.kind !== 'number' || !!s.toggle === has) return s
+    if (has) return { ...s, toggle: { on: true } }
+    const next = { ...s }
+    delete next.toggle
+    return next
+  }, has ? 'Add a switch to slider' : 'Remove switch from slider')
+}
+
+/** "Show while playing": in Play, when some controls have it, only those show. */
+export function setSliderInPlay(id: string, inPlay: boolean): void {
+  replace(id, (s) => {
+    if (!!s.inPlay === inPlay) return s
+    const next = { ...s }
+    if (inPlay) next.inPlay = true
+    else delete next.inPlay
+    return next
+  }, inPlay ? 'Show slider while playing' : 'Hide slider while playing')
+}
+
+/** Presses a button in the running game. False when no game runs (buttons work in Play). */
+export async function pressButton(id: string): Promise<boolean> {
+  const { pressSliderButton } = await import('@/play/controller')
+  return pressSliderButton(id)
+}
+
+/** The options of a choice (2 to 12, different); the value stays when it is still an option. */
+export function setChoiceOptions(id: string, options: string[]): void {
+  const clean = [...new Set(options.map((o) => o.trim().slice(0, 40)).filter(Boolean))].slice(0, 12)
+  if (clean.length < 2) {
+    toast.error('A choice needs at least two options')
+    return
+  }
+  replace(id, (s) => {
+    if (s.kind !== 'choice' || JSON.stringify(s.options) === JSON.stringify(clean)) return s
+    const value = clean.includes(String(s.value)) ? s.value : clean[0]!
+    const def = s.default !== undefined && clean.includes(String(s.default)) ? s.default : undefined
+    // Targets with a value per option keep the options that are still there.
+    const targets = s.targets.map((t) => (t.to && !Array.isArray(t.to) ? { ...t, to: Object.fromEntries(Object.entries(t.to).filter(([k]) => clean.includes(k))) } : t))
+    const next: Slider = { ...s, options: clean, value, targets }
+    if (def === undefined) delete next.default
+    else next.default = def
+    return next
+  }, 'Change choice options')
+}
+
+/** How a target follows the slider (set, multiply, add...). */
+export function setTargetMap(id: string, index: number, map: SliderTarget['map']): void {
+  replace(id, (s) => ({ ...s, targets: s.targets.map((t, i) => (i === index && t.map !== map ? { ...t, map, ...(map === 'blend' && !t.to ? { to: blendEnds(s, t) } : {}) } : t)) }), 'Change how a slider drives')
+}
+
+/** The shape of the slider's travel for a target (linear, smooth, ease in/out). */
+export function setTargetCurve(id: string, index: number, curve: NonNullable<SliderTarget['curve']>): void {
+  replace(id, (s) => ({ ...s, targets: s.targets.map((t, i) => {
+    if (i !== index || (t.curve ?? 'linear') === curve) return t
+    const next: SliderTarget = { ...t, curve }
+    if (curve === 'linear') delete next.curve
+    return next
+  }) }), 'Change slider curve')
+}
+
+/** Ends for a target that starts to blend: from the setting's base at the slider's min to the slider's range at its max. */
+function blendEnds(slider: Slider, target: SliderTarget): [TargetValue, TargetValue] {
+  const [min, max] = sliderRange(slider)
+  const base = typeof target.base === 'number' ? target.base : null
+  return base !== null ? [tidy(base * 0.5), tidy(base * 1.5)] : [min, max]
+}
+
+/**
+ * A different kind of control. What fits is kept (a number's targets as a
+ * switch drive between its min and max...); targets that cannot follow the
+ * new kind are dropped, with a note.
+ */
+export function setSliderKind(id: string, kind: Slider['kind']): void {
+  const slider = findSlider(id)
+  if (!slider || slider.kind === kind) return
+  let dropped = 0
+  replace(id, (s) => {
+    const next: Slider = { ...s, kind }
+    delete next.default
+    delete next.toggle
+    if (kind !== 'number') {
+      delete next.min
+      delete next.max
+      delete next.step
+      delete next.unit
+    }
+    if (kind !== 'choice') delete next.options
+    const keep = (t: SliderTarget): boolean => {
+      if (kind === 'button') return false
+      if (kind === 'number') return !t.to || Array.isArray(t.to)
+      if (kind === 'switch') return t.map === 'set' || t.map === 'blend'
+      if (kind === 'color') return t.map === 'set' || t.map === 'multiply'
+      return !!t.to && !Array.isArray(t.to)
+    }
+    next.targets = s.targets.filter(keep)
+    dropped = s.targets.length - next.targets.length
+    switch (kind) {
+      case 'number': {
+        next.min = 0
+        next.max = 1
+        next.step = 0.01
+        next.value = typeof s.value === 'number' ? Math.min(1, Math.max(0, s.value)) : s.value === true ? 1 : 0
+        break
+      }
+      case 'switch':
+        next.value = typeof s.value === 'number' ? s.value > (s.min ?? 0) : s.value === true
+        break
+      case 'color':
+        next.value = typeof s.value === 'string' && s.value.startsWith('#') ? s.value : '#ffffff'
+        break
+      case 'choice':
+        next.options = s.options ?? ['Low', 'Medium', 'High']
+        next.value = next.options.includes(String(s.value)) ? s.value : next.options[0]!
+        break
+      case 'button':
+        next.value = false
+        break
+    }
+    return next
+  }, `Make ${slider.label} a ${kind === 'button' ? 'button' : kind === 'choice' ? 'choice' : kind}`)
+  if (dropped) toast.info(`${dropped} setting${dropped === 1 ? '' : 's'} it drove cannot follow a ${kind} and ${dropped === 1 ? 'was' : 'were'} let go`)
+}
+
+/** A new control the user adds by hand: a code-only slider, switch or button (game code reads it). */
+export function addControl(kind: 'number' | 'switch' | 'button', label: string): string | null {
+  const state = slidersStore.getState()
+  if (!state.connected) return null
+  const id = sliderIdFor(label, state.doc.sliders.map((s) => s.id))
+  const slider: Slider =
+    kind === 'number' ? { id, label, kind, min: 0, max: 1, step: 0.01, value: 0.5, default: 0.5, targets: [] }
+    : kind === 'switch' ? { id, label, kind, value: false, default: false, targets: [] }
+    : { id, label, kind: 'button', value: false, targets: [] }
+  try {
+    commitSliders(`Add ${label}`, { ...state.doc, sliders: [...state.doc.sliders, slider] }, { putBackOnUndo: [id] })
+  } catch (error) {
+    toast.error('Cannot add this control', { description: error instanceof Error ? error.message : String(error) })
+    return null
+  }
+  revealSliders([id])
+  return id
+}
+
+/** What a number slider's targets get while its switch is off. */
+export function setToggleOffValue(id: string, offValue: number): void {
+  replace(id, (s) => (s.kind !== 'number' || !s.toggle || s.toggle.offValue === offValue ? s : { ...s, toggle: { ...s.toggle, offValue } }), 'Change value when off')
+}

@@ -207,7 +207,8 @@ export const PROJECT_LAYOUT_GUIDE = `## Project layout
 - \`game.ts\` — optional entry for game-wide systems.
 - \`assets/\` — models, textures, audio, \`*.material.json\`, \`*.effect.json\`;
   reusable objects in \`assets/objects/\` (\`*.object.json\`).
-- \`terrains/\` — terrains; \`sliders.json\` — the user's sliders;
+- \`terrains/\` — terrains; \`sliders.json\` — the Tuning panel's controls;
+  \`filters/\` — screen filters (\`*.filter.json\`);
   \`boards/\` — plan boards (\`*.board.json\`).
 - Game code is TypeScript on the engine's runtime (see Game code). Helper
   modules can live anywhere and are imported with relative paths.
@@ -353,7 +354,7 @@ components, \`tags\`, \`hasTag\`, \`addTag\`, \`removeTag\`. \`behaviors\` (name
   \`findByBehavior(Behavior | name)\`, \`spawn(spec | entity | 'assets/objects/x',
   { parent, position, rotation }?)\` (spec = scene-file entity format with
   optional \`children\`; returns the entity after its behaviors ran setup and
-  start). Also \`sliders\`, \`effects\`, \`terrain\`, \`layers\`, \`sky\` (topics).
+  start). Also \`sliders\`, \`look\` (screen filters: topic \`filters\`), \`effects\`, \`terrain\`, \`layers\`, \`sky\` (topics).
 - \`events.on(name, fn)\` / \`once\` / \`emit(name, payload)\`: messages between
   behaviors. \`after(seconds, fn)\`, \`every(seconds, fn)\` on game time; both
   return a cancel function.

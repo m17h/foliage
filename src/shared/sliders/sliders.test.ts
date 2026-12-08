@@ -119,7 +119,7 @@ describe('addresses', () => {
     expect(resolveTarget({ on: 'behavior:Jumper', field: 'speed', map: 'set' }, 0, ctx).error).toMatch(/has no parameter "speed"/)
 
     const fog = resolveTarget({ on: 'environment', field: 'fog.amount', map: 'set' }, 0, ctx)
-    expect(fog.matches).toEqual([{ key: '', label: 'Scene look', value: 0.15, present: false }])
+    expect(fog.matches).toEqual([{ key: '', baseKey: '', label: 'Scene look', value: 0.15, present: false }])
     const jump = resolveTarget({ on: 'tag:player', field: 'behaviors.Jumper.height', map: 'set' }, 0, ctx)
     expect(jump.matches.map((m) => [m.key, m.value, m.present])).toEqual([['hero', 3, true], ['twin', 2, false]])
     const elsewhere = resolveTarget({ on: 'environment', field: 'fog.amount', map: 'set', scene: 'scenes/level2.scene.json' }, 0, ctx)

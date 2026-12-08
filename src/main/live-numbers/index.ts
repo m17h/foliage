@@ -1,0 +1,85 @@
+/**
+ * Live numbers in the main process: `live:scan` (a code file's values) and
+ * `live:write` (one value written back). Writes go through the project's own
+ * write path, so they count as the editor's (the user's) writes: tracked for
+ * "Undo Claude's changes" and the lock guards, seen by the watcher, rebuilt.
+ * Writes to one file wait for each other.
+ */
+import { readFile } from 'node:fs/promises'
+import type { LiveScan, LiveWriteRequest, LiveWriteResult } from '@shared/live-numbers/format'
+import { handle } from '../context'
+import { resolveInProject, writeProjectFile } from '../project/service'
+import { MAX_SCAN_BYTES, scanLiveNumbers, sha1, type ScanResult } from './scan'
+import { publicNumber, publicScan, rewriteLiveNumber } from './write'
+
+const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/i
+const CACHE_SIZE = 64
+
+/** Recent scans by file, reused while the text is the same. */
+const cache = new Map<string, ScanResult>()
+
+function scanCached(text: string, file: string): ScanResult {
+  const hash = sha1(text)
+  const hit = cache.get(file)
+  if (hit && hit.hash === hash) return hit
+  const scan = scanLiveNumbers(text, file)
+  cache.delete(file)
+  cache.set(file, scan)
+  while (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
+  return scan
+}
+
+const normalize = (path: string) => path.replaceAll('\\', '/').replace(/^(?:\.\/)+/, '')
+
+function codePath(path: unknown): { file: string; absolute: string } | null {
+  if (typeof path !== 'string' || path.length > 500) return null
+  const file = normalize(path)
+  if (!CODE_FILE.test(file) || /\.d\.[cm]?ts$/i.test(file) || file.split('/').some((p) => p.startsWith('.') || p === 'node_modules')) return null
+  const absolute = resolveInProject(file)
+  return absolute ? { file, absolute } : null
+}
+
+async function readText(absolute: string): Promise<string | null> {
+  try {
+    const text = await readFile(absolute, 'utf8')
+    return text.length > MAX_SCAN_BYTES ? null : text
+  } catch {
+    return null
+  }
+}
+
+export async function scanProjectFile(path: unknown): Promise<LiveScan | null> {
+  const where = codePath(path)
+  if (!where) return null
+  const text = await readText(where.absolute)
+  return text === null ? null : publicScan(scanCached(text, where.file))
+}
+
+const queues = new Map<string, Promise<unknown>>()
+
+export function writeLiveNumber(request: LiveWriteRequest): Promise<LiveWriteResult> {
+  const where = codePath(request?.file)
+  if (!where || typeof request.anchor !== 'string' || typeof request.label !== 'string') return Promise.resolve({ ok: false, error: 'That file is not a code file of this project.' })
+  const run = async (): Promise<LiveWriteResult> => {
+    const text = await readText(where.absolute)
+    if (text === null) return { ok: false, error: `${where.file} could not be read.` }
+    const rewrite = rewriteLiveNumber(text, { ...request, file: where.file, section: typeof request.section === 'string' ? request.section : '' })
+    if (!rewrite.ok) return { ok: false, error: rewrite.error, scan: publicScan(rewrite.scan) }
+    const written = await writeProjectFile(where.file, rewrite.text)
+    if (!written.ok) return { ok: false, error: `${where.file} could not be saved: ${written.error}`, scan: publicScan(rewrite.scan) }
+    cache.set(where.file, rewrite.scan)
+    return { ok: true, scan: publicScan(rewrite.scan), number: publicNumber(rewrite.number), from: rewrite.from, to: rewrite.to }
+  }
+  const previous = queues.get(where.file) ?? Promise.resolve()
+  const next = previous.then(run, run)
+  queues.set(where.file, next)
+  void next.finally(() => {
+    if (queues.get(where.file) === next) queues.delete(where.file)
+  })
+  return next
+}
+
+export function registerLiveNumbers(): void {
+  handle('live:scan', (path) => scanProjectFile(path))
+  handle('live:write', (request) => writeLiveNumber(request))
+}

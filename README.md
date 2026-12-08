@@ -213,6 +213,27 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   file and selected lines; "Open in my editor" (`project:openInEditor`) hands
   a project file to VS Code, Cursor or VSCodium at the line, else to a safe
   app (scripts never go to the default app, which could run them).
+- **Live numbers: the values in the code are hand controls.** Numbers,
+  colors, on/off settings, short texts and vectors Claude writes straight into
+  game code (`const JUMP_POWER = 7`, `{ speed: 4.5 }`, `'#ff8800'`,
+  `game.after(1.5, …)`, `new Vector3(0, 2, 0)`) are found by a real parser
+  and named from their context ("Jump power", "Delay (after)"); declared
+  behavior parameters, indexes, loop and equality numbers, state and types are
+  left out (`src/main/live-numbers/scan.ts`). A behavior card lists its file's
+  under "Numbers in its code" with the usual controls (the rest in its More),
+  and the code view highlights them: drag one left or right, or click it to
+  type a value. A change shows in the running or paused game at once: the
+  editor's Play build reads each value from a small table (`__flv(slot, 7)`,
+  an esbuild plugin with an inline source map, never in exported games;
+  module-level names are assigned in place), and the game says when a value is
+  only read when things start ("Used when Hero starts · Start it again"). On
+  release exactly that literal is rewritten in the file (an editor write, one
+  undo step; found again by its anchor, refused with a reason when Claude
+  changed it meanwhile), the rebuild that follows does not restart the game,
+  and Claude is told with its next message. "Make a slider for this" puts one
+  in Tuning (target `code:<file>`, field: the anchor). See
+  `docs/design/2026-12-08-live-numbers.md`, `src/renderer/src/live-numbers`,
+  `src/runtime/live.ts`.
 - **Game code is type-checked against the engine's API.** When a project
   opens, the engine's declarations (emitted from `src/runtime` once per engine
   version, plus three.js, zod and Rapier types) are written into

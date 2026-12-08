@@ -23,6 +23,7 @@ import { observeProjectWrites } from '@/lib/bridge'
 import { terrainStore } from '@/terrain/store'
 import { slidersStore } from '@/sliders/store'
 import { uiDocsStore } from '@/ui-docs/store'
+import { liveNumbersStore } from '@/live-numbers/store'
 import { currentAiOrigin, isAiEdit, observeAiCalls } from './ai-edits'
 import { observeDocumentSaves } from './document-saves'
 import { isAiStamp, stampOrigin } from './history-stamp'
@@ -95,6 +96,10 @@ export function editorSteps(): Step[] {
   for (const [path, file] of Object.entries(boardsStore.getState().files)) add(path, file.past, file.future, marked, labelled)
   const controls = controlsStore.getState()
   add(CONTROLS_FILE, controls.past, controls.future, marked, labelled)
+  // Values written in code files by hand (Live numbers): the user's.
+  const live = liveNumbersStore.getState()
+  for (const item of live.past) add(item.file, [item], [], stamped, labelled)
+  for (const item of live.future) add(item.file, [], [item], stamped, labelled)
   return out
 }
 

@@ -397,6 +397,7 @@ export type GameMessage =
   /** Answer to `edit-ui-boxes`: each node's box on the game view (null: not shown). */
   | { type: 'ui-node-boxes'; requestId: number; boxes: { node: string; rect: UiRect | null }[] }
   | TuningGameMessage
+  | LiveGameMessage
 
 // --- editor -> game ---------------------------------------------------------
 
@@ -491,6 +492,7 @@ export type HostMessage =
   /** A UI document changed by hand in the editor (`doc`: the whole document as its file has it now): what shows of it is drawn again. Also while playing. */
   | { type: 'set-ui-doc'; path: string; doc: unknown }
   | TuningHostMessage
+  | LiveHostMessage
 
 // --- Tuning panel (the project's sliders, buttons and screen filters) --------
 
@@ -524,6 +526,25 @@ export interface UiBox {
   height: number
 }
 export const UI_BOXES_MAX = 40
+
+// --- Live numbers (values written in the game's code, changed by hand) ---------------------
+
+/** How the running game reads a live number: a module-level name (changed in place), as it plays, only when things start, or not yet. */
+export type LiveReadsKind = 'binding' | 'live' | 'start' | 'unread'
+
+/** Editor -> game (Play builds in the editor; exported games ignore them). */
+export type LiveHostMessage =
+  /** A live number changed (shared/live-numbers): reads of `id` give `value` from now on. `report`: answer with `live-value-applied`. */
+  | { type: 'set-live-value'; id: string; value: number | string | boolean; report?: boolean }
+  /** Start these behaviors again on every object that uses them (a value their setup read was changed). */
+  | { type: 'restart-behaviors'; names: string[] }
+
+/** Game -> editor. */
+export type LiveGameMessage =
+  /** How the game reads a value it was just given; `behaviors`: the ones its file defines (what a restart would start again). */
+  | { type: 'live-value-applied'; id: string; reads: LiveReadsKind; behaviors: string[] }
+  /** `restart-behaviors` done: how many objects' behaviors started again, and how many could not. */
+  | { type: 'behaviors-restarted'; names: string[]; restarted: number; failed: number }
 
 /** Envelope for `postMessage` in both directions, so unrelated messages are ignored. */
 export interface GameEnvelope<M> {

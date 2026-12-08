@@ -14,6 +14,8 @@ import { BEHAVIORS_DIR, GAME_CHANNEL, GAME_ENTRY_FILES } from '@shared/play'
 export const RUNTIME_BOOT_SPECIFIER = 'foliage:runtime-boot'
 /** Specifier of the code that edits the paused game (the runtime's `edit/host.ts`): imported on first use, Play builds only. */
 export const EDIT_HOST_SPECIFIER = 'foliage:runtime-edit'
+/** Specifier of the live numbers table (the runtime's `live.ts`): loaded before the project's code, Play builds only. */
+export const LIVE_TABLE_SPECIFIER = 'foliage:runtime-live'
 export const ENTRY_SPECIFIER = 'foliage:entry'
 
 export const BEHAVIOR_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs'] as const
@@ -89,6 +91,8 @@ export interface EntryOptions {
   gameId?: string
   /** Play in the editor: the game can load the code that edits it while paused (never in exported games). */
   editHost?: boolean
+  /** Play in the editor: the live numbers table is set up before the project's code loads (never in exported games). */
+  liveNumbers?: boolean
 }
 
 /** Picks the project entry module among `GAME_ENTRY_FILES`, given the files that exist. */
@@ -116,6 +120,7 @@ export function generateEntrySource(options: EntryOptions): string {
     `    return null`,
     `  }`,
     `}`,
+    ...(options.liveNumbers ? [`__foliageLoad('Live numbers', () => require(${literal(LIVE_TABLE_SPECIFIER)}), false)`] : []),
     `const __foliageRuntime = __foliageLoad('The engine runtime', () => require(${literal(RUNTIME_BOOT_SPECIFIER)}), true)`,
     `const __foliageModules = []`,
     `let __foliageExports`,

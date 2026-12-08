@@ -12,6 +12,7 @@ import { planSlider, type SliderContext } from '@shared/sliders/apply'
 import { COVER_DENSITY_CAP } from '@shared/terrain/density'
 import { filterDoc } from '@/filters/store'
 import { plainWords } from '@shared/naming'
+import { liveNumber } from '@/live-numbers/store'
 
 const WORDS: Record<string, string> = {
   timeOfDay: 'time of day',
@@ -40,6 +41,10 @@ const WORDS: Record<string, string> = {
 /** "fog.amount" -> "fog amount", "behaviors.Jumper.height" -> "height". */
 export function fieldWords(target: Pick<SliderTarget, 'on' | 'field'>): string {
   const parts = target.field.split('.').filter(Boolean)
+  if (target.on.startsWith('code:')) {
+    const n = liveNumber(target.on.slice('code:'.length).trim(), target.field)
+    return n ? `${n.label.toLowerCase()} (line ${n.line})` : 'a value in the code'
+  }
   if (target.on.startsWith('filter:')) {
     const name = parts[0] === 'uniforms' ? parts[1] : parts[0]
     const u = name ? filterDoc(target.on.slice(7).trim())?.uniforms[name] : undefined
@@ -80,6 +85,8 @@ export function onWords(target: Pick<SliderTarget, 'on'>, doc: SceneDoc | null):
       return `Layer ${doc?.layers?.find((l) => l.id === on.id)?.name ?? on.id}`
     case 'filter':
       return `Filter ${filterDoc(on.id)?.label ?? on.id}`
+    case 'code':
+      return `Code ${on.file.split('/').pop() ?? on.file}`
   }
 }
 

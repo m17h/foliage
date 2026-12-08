@@ -6,6 +6,7 @@
 import { z } from 'zod'
 import { BehaviorInfoSchema, type BehaviorInfo } from '@shared/behavior'
 import { TRACE_BATCH } from '@shared/event-trace'
+import { MAX_LIVE_ID } from '@shared/live-numbers/format'
 import {
   BACKDROP_WHY,
   EDIT_POSES_MAX,
@@ -241,6 +242,9 @@ const MessageSchema = z.discriminatedUnion('type', [
     boxes: z.array(z.object({ x: finite.min(-100_000).max(100_000), y: finite.min(-100_000).max(100_000), width: finite.min(0).max(100_000), height: finite.min(0).max(100_000) })).max(UI_BOXES_MAX),
     size: z.object({ width: finite.min(0).max(100_000), height: finite.min(0).max(100_000) }),
   }),
+  // Live numbers: how the game reads a value it was given; behaviors started again.
+  z.object({ type: z.literal('live-value-applied'), id: z.string().max(MAX_LIVE_ID), reads: z.enum(['binding', 'live', 'start', 'unread']), behaviors: z.array(capped(80)).max(40) }),
+  z.object({ type: z.literal('behaviors-restarted'), names: z.array(capped(80)).max(40), restarted: z.number().int().min(0), failed: z.number().int().min(0) }),
 ])
 
 /**

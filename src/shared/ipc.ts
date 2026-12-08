@@ -17,6 +17,7 @@ import type {
 } from './agent'
 import type { ConnectionId, ConnectionOptions, ConnectionsState, ProgramId, ProgramOptions } from './connections'
 import type { DemoCopy, DemoId } from './demos'
+import type { LiveBuildInfo, LiveScan, LiveWriteRequest, LiveWriteResult } from './live-numbers/format'
 import type { ModelConversion, ModelConversionsState } from './model-convert'
 import type { ExportDefaults, ExportOptions, ExportProgress, ExportResult } from './export'
 import type { EngineRpcCancel, EngineRpcRequest, EngineRpcResponse } from './engine-rpc'
@@ -56,6 +57,8 @@ export interface GameBuildInfo {
   latestOkId: number | null
   /** Why the build ran: the project opened, its code changed, or someone asked for it. */
   trigger: 'open' | 'change' | 'request'
+  /** Live numbers of a successful Play build (main/live-numbers): a build whose `live.shape` is the same differs only in their values. */
+  live?: LiveBuildInfo
 }
 
 /** The type check of a successful build's game code (main/game/type-console.ts), for the Console. */
@@ -182,6 +185,10 @@ export interface IpcInvokeMap {
   'game:endFrames': { args: [names: string[]]; result: number }
   /** The newest type check result of the open project's game code, or null (the editor catching up after opening). */
   'game:types': { args: []; result: GameTypesInfo | null }
+  /** Live numbers (main/live-numbers): the values written in a project code file, people's names for them and where they are. */
+  'live:scan': { args: [path: string]; result: LiveScan | null }
+  /** Writes one live number back into its file (found again by its anchor; refused, with why, when it changed meanwhile). An editor write. */
+  'live:write': { args: [request: LiveWriteRequest]; result: LiveWriteResult }
 
   /** Export game (src/main/export): the dialog's starting values; null when no project is open. */
   'export:defaults': { args: []; result: ExportDefaults | null }
@@ -297,6 +304,8 @@ export const IPC_INVOKE_CHANNELS = [
   'game:mapStacks',
   'game:endFrames',
   'game:types',
+  'live:scan',
+  'live:write',
   'export:defaults',
   'export:run',
   'export:reveal',

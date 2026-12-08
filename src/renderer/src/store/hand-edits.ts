@@ -14,7 +14,8 @@
  *
  * Other documents (tile maps, terrain, pixel art, characters, plan boards,
  * controls) are told coarsely, by the labels of the user's new undo steps;
- * sliders with their values.
+ * sliders with their values; values in the code changed by hand (Live
+ * numbers, also through a Tuning slider) by name, file:line and value.
  *
  * A conversation's window opens when a message is sent and is read (and
  * opened again) when the next one is; the first message of a conversation
@@ -23,6 +24,7 @@
 import type { Entity, SceneDoc } from '@shared/scene'
 import { SLIDERS_FILE, type SlidersDoc } from '@shared/sliders/format'
 import { slidersStore } from '@/sliders/store'
+import { isLiveStep, liveChangesSince } from '@/live-numbers/store'
 import { pauseEditStore } from '@/play/edit/store'
 import { snapBackLines } from '@/play/edit/snap-backs'
 import { isAiEdit } from './ai-edits'
@@ -314,7 +316,7 @@ function documentLines(seen: WeakSet<object>, scenePaths: Set<string>): string[]
   const byPath = new Map<string, Map<string, number>>()
   for (const step of editorSteps()) {
     if (!step.done || seen.has(step.entry) || step.ai || step.external) continue
-    if (scenePaths.has(step.path) || step.path === SLIDERS_FILE) continue
+    if (scenePaths.has(step.path) || step.path === SLIDERS_FILE || isLiveStep(step.entry)) continue
     let labels = byPath.get(step.path)
     if (!labels) byPath.set(step.path, (labels = new Map()))
     labels.set(step.label, (labels.get(step.label) ?? 0) + 1)
@@ -323,6 +325,24 @@ function documentLines(seen: WeakSet<object>, scenePaths: Set<string>): string[]
     const list = [...labels].map(([label, n]) => (n > 1 ? `${label} ×${n}` : label))
     return clip(`${path}: ${list.slice(0, 3).join(', ')}${list.length > 3 ? `, +${list.length - 3} more` : ''}`)
   })
+}
+
+/** Values in the code the user changed by hand: `Jump power in behaviors/Hero.ts:12 (a number in the code): 7 → 9`. */
+function liveLines(since: number): string[] {
+  const byId = new Map<string, { file: string; line: number; label: string; from: string; to: string }>()
+  for (const c of liveChangesSince(since)) {
+    const known = byId.get(c.id)
+    if (known) {
+      known.to = c.to
+      known.line = c.line
+    } else byId.set(c.id, { file: c.file, line: c.line, label: c.label, from: c.from, to: c.to })
+  }
+  const lines: string[] = []
+  for (const c of byId.values()) {
+    if (c.from === c.to) continue
+    lines.push(clip(`${c.label} in ${c.file}:${c.line} (a value written in the code, changed by hand; keep it): ${c.from} → ${c.to}`))
+  }
+  return lines
 }
 
 /** Every history step there is now (the window's baseline for other documents). */
@@ -347,6 +367,7 @@ function summarize(window: Window): string[] {
     // Behaviors that ignored the user's hand move (the engine restarted them): Claude can add edited().
     ...snapBackLines(window.since).map(clip),
     ...sliderLines(window.seen),
+    ...liveLines(window.since),
     ...documentLines(window.seen, scenePaths),
   ]
   if (lines.length <= MAX_LINES) return lines

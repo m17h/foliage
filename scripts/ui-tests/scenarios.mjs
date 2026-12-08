@@ -979,4 +979,91 @@ export const scenarios = [
       await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'the last Stop')
     },
   },
+  {
+    name: 'Live numbers: a speed written in a behavior\'s code, dragged in the inspector while playing, written back, undone',
+    async run(t) {
+      const { app } = t
+      const folder = await newProject(t, '3d', 'UI Live numbers')
+      // A behavior the way Claude often writes one: the speed is a number in its code, not a parameter.
+      const code = [
+        "import { defineBehavior } from 'engine'",
+        '',
+        '// How fast it slides, in meters per second.',
+        'const SPEED = 2',
+        '',
+        'export default defineBehavior({',
+        "  name: 'Runner',",
+        "  description: 'Slides along X at a speed written in its code.',",
+        '  params: {},',
+        '  setup({ entity }) {',
+        '    return {',
+        '      update(dt) {',
+        '        entity.position.x += SPEED * dt',
+        '      },',
+        '    }',
+        '  },',
+        '})',
+        '',
+      ].join('\n')
+      await app.eval(`window.bridge.invoke('project:writeFile', 'behaviors/Runner.ts', ${JSON.stringify(code)})`)
+      await app.eval(`${S}.scene.getState().commit('Add Runner', (doc) => ({ ...doc, entities: [...doc.entities, { id: 'runner', name: 'Runner', parent: null, enabled: true, transform: { position: [0, 0.5, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, components: { mesh: { shape: 'box', color: '#e8a33d' }, behaviors: { Runner: {} } } }] }))`)
+      await app.waitFor(`${S}.play.getState().behaviors.some((b) => b.name === 'Runner')`, 'the new behavior to build', 60_000)
+      await app.eval(`${S}.scene.getState().select('runner', 'replace')`)
+      // The inspector's Runner card lists the number in its code, as a setting.
+      const row = '[data-live-number="behaviors/Runner.ts#SPEED@n0"]'
+      await app.waitFor(`document.querySelector('[data-testid=code-numbers] ${row}')`, 'the card\'s "Numbers in its code" row for Speed', 20_000)
+      expect((await app.eval(`document.querySelector('${row} label')?.textContent`)) === 'Speed', 'The value in the code is not called "Speed".')
+      // A narrow inspector shows numbers alone (as for settings); widened by its edge, the slider shows.
+      const edge = await app.eval(`(() => { const r = document.querySelector('.dock-sep[data-reset="inspector"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+      await app.drag(edge, [edge[0] - 180, edge[1]], 10)
+      await app.waitFor(`(() => { const el = document.querySelector('${row} [role=slider]'); return el && el.getBoundingClientRect().width > 0 })()`, 'the slider to show in the wider inspector')
+
+      const play = `[role=group][aria-label="Play controls"] button`
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
+      await app.waitForGame('window.__game.running && window.__game.totalFrames > 20', 'the game to run')
+      // A mark on this run of the game: a restart would lose it.
+      await app.gameEval('(window.__liveRun = 1, true)')
+      const x = `window.__game.world.getEntity('runner').position.x`
+      const speed = async () => {
+        const a = await app.gameEval(`[${x}, window.__game.clock.elapsed]`)
+        const frames = await app.gameEval('window.__game.totalFrames')
+        await app.waitForGame(`window.__game.totalFrames > ${frames + 40}`, '40 frames')
+        const b = await app.gameEval(`[${x}, window.__game.clock.elapsed]`)
+        return (b[0] - a[0]) / (b[1] - a[1])
+      }
+      const before = await speed()
+      expect(Math.abs(before - 2) < 0.2, `The runner moves at ${before.toFixed(2)} m/s, not 2.`)
+
+      // A real drag of the row's slider (0 to 10 for a 2), to the right.
+      const track = await app.eval(`(() => { let el = document.querySelector('${row} [role=slider]'); while (el && el.getBoundingClientRect().width < 60) el = el.parentElement; const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })()`)
+      const startX = track[0] + track[2] * 0.2
+      await app.drag([startX, track[1] + track[3] / 2], [track[0] + track[2] * 0.8, track[1] + track[3] / 2], 12)
+      // Released: the literal is written into the file, and nothing else changed.
+      const file = join(folder, 'behaviors', 'Runner.ts')
+      await app.waitFor(`${S}.live.getState().past.length === 1`, 'the change to be written (one undo step)', 10_000)
+      const written = readFileSync(file, 'utf8')
+      const value = Number(/const SPEED = ([\d.]+)/.exec(written)?.[1])
+      expect(value > 6 && value < 9.5, `The file has SPEED ${value} after dragging to about 8.`)
+      expect(written === code.replace('const SPEED = 2', `const SPEED = ${/const SPEED = ([\d.]+)/.exec(written)[1]}`), 'Writing the value changed more of the file than the number.')
+      // The game took it at once, and the rebuild that follows the write did not restart it.
+      const builds = await app.eval(`${S}.play.getState().build?.id`)
+      await app.waitFor(`${S}.play.getState().build?.id > ${builds} && ${S}.play.getState().buildStatus === 'ok'`, 'the rebuild after the write', 20_000)
+      const after = await speed()
+      expect(Math.abs(after - value) < value * 0.1, `After the drag the runner moves at ${after.toFixed(2)} m/s, not ${value}.`)
+      expect(await app.gameEval('window.__liveRun === 1'), 'The game restarted after the value was written.')
+
+      // Undo (Ctrl+Z) writes the old number back and the running game goes back to it.
+      await app.eval(`document.activeElement?.blur()`)
+      await app.key('z', ['control'])
+      await app.waitFor(`${S}.live.getState().past.length === 0 && ${S}.live.getState().future.length === 1`, 'the undo', 10_000)
+      await app.waitFor(`${S}.live.getState().scans['behaviors/Runner.ts']?.numbers.find((n) => n.label === 'Speed')?.value === 2`, 'the file to have SPEED 2 again', 10_000)
+      expect(readFileSync(file, 'utf8') === code, 'Undo did not put the file back exactly as it was.')
+      const undone = await speed()
+      expect(Math.abs(undone - 2) < 0.2, `After undo the runner moves at ${undone.toFixed(2)} m/s, not 2.`)
+      expect(await app.gameEval('window.__liveRun === 1'), 'The game restarted after the undo.')
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+    },
+  },
 ]

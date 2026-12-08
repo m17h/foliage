@@ -13,6 +13,7 @@
  */
 import type { FramePlan, GameClock } from './clock'
 import { FIXED_DELTA } from './clock'
+import { livePhase } from './live-phase'
 import type { InputState } from './input'
 import type { PhysicsWorld } from './physics/world'
 import type { Timers } from './scope'
@@ -39,6 +40,8 @@ export interface FrameParts {
 export function runFrame(parts: FrameParts, plan: FramePlan, stop: () => boolean = () => false): boolean {
   const { clock, input, world, physics, timers, tweens, sequences } = parts
   if (clock.held) return runPausedFrame(parts, stop)
+  // Live numbers (Play in the editor): values read from here on are read as the game plays.
+  livePhase.frame++
   // Where the time goes (perf/profile.ts): physics, game code, animation.
   const profile = frameProfile
   input.beginFrame(clock.unscaledDelta)

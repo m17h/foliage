@@ -56,6 +56,7 @@ import { ANIMATIONS_GROUP, AnimationChoices, CHARACTER_2D_BEHAVIORS, Character2D
 import { PreviewScreensButton, SCREENS_BEHAVIORS } from '@/screens-preview/PreviewScreensButton'
 import { CodeXml } from 'lucide-react'
 import { behaviorCode, viewBehaviorCode } from '../code/code-actions'
+import { CodeNumbersBlock, CodeNumbersMore, useCodeNumbers } from '@/live-numbers/CodeNumbers'
 
 /** `"Player" (id player)` for each entity, for requests to the agent. */
 export function describeForAgent(ids: readonly string[]): string {
@@ -349,15 +350,35 @@ function ReadyBody({
   const firstMore = groups.findIndex((g) => isMoreGroup(g.title))
   const shown = groups.filter((g, i) => !isMoreGroup(g.title) || i === firstMore)
   const row = (key: string) => <ParamRow key={key} ids={ids} behavior={name} behaviorTitle={title} paramKey={key} spec={info.params[key]!} overridesList={overridesList} />
+  // Values written in its code (Live numbers): after its settings; the rest in the same More.
+  const code = useCodeNumbers(info.source, name)
+  const codeCount = code.rows.length + code.extra.length
+  const more =
+    moreGroups.length || code.extra.length ? (
+      // Groups the code names "More" (and "More: Fighting"...) and the rest of its code's values: the app's one disclosure, remembered per behavior.
+      <More key="more-settings" id={`behavior.${name}`} count={moreCount + code.extra.length}>
+        {[...moreGroups].sort((a, b) => Number(a.title !== 'More') - Number(b.title !== 'More')).map((g) =>
+          g.title === 'More' ? (
+            g.keys.map(row)
+          ) : (
+            <div key={g.title} role="group" aria-label={moreHeading(g.title) ?? undefined} className="flex flex-col gap-1 pt-1">
+              <GroupHeading>{moreHeading(g.title)}</GroupHeading>
+              {g.keys.map(row)}
+            </div>
+          ),
+        )}
+        <CodeNumbersMore numbers={code} />
+      </More>
+    ) : null
   return (
     <>
       {info.description ? <p className="pb-1 text-xs text-fg-subtle">{info.description}</p> : null}
-      {groups.length === 0 ? <p className="text-xs text-fg-faint">This behavior has no settings to tune.</p> : null}
+      {groups.length === 0 && codeCount === 0 ? <p className="text-xs text-fg-faint">This behavior has no settings to tune.</p> : null}
       {/* The engine's 2D characters: how they move, their art, which animation plays when (characters2d). */}
       {(CHARACTER_2D_BEHAVIORS as readonly string[]).includes(name) && info.source.startsWith('engine:') ? <Character2DCardTop name={name} ids={ids} /> : null}
       {/* The game rules' screens, the HUD and their style: see and arrange them over the world (screens-preview). */}
       {SCREENS_BEHAVIORS.includes(name) ? <PreviewScreensButton behavior={name} file={name === 'UiScreen' ? primary?.file : name === 'Hud' ? primary?.layout : undefined} /> : null}
-      {[...shown].sort((a, b) => Number(a.title === ANIMATIONS_GROUP) - Number(b.title === ANIMATIONS_GROUP)).map((group) => {
+      {[...shown].filter((g) => !isMoreGroup(g.title)).sort((a, b) => Number(a.title === ANIMATIONS_GROUP) - Number(b.title === ANIMATIONS_GROUP)).map((group) => {
         if (group.title === ANIMATIONS_GROUP && (CHARACTER_2D_BEHAVIORS as readonly string[]).includes(name))
           return <AnimationChoices key="animations" name={name} ids={ids} info={info} keys={group.keys} overridesList={overridesList} />
         const rows = group.keys.map((key) => (
@@ -371,22 +392,6 @@ function ReadyBody({
             overridesList={overridesList}
           />
         ))
-        if (isMoreGroup(group.title))
-          return (
-            // Groups the code names "More" (and "More: Fighting"...): the app's one disclosure, remembered per behavior.
-            <More key="more-settings" id={`behavior.${name}`} count={moreCount}>
-              {[...moreGroups].sort((a, b) => Number(a.title !== 'More') - Number(b.title !== 'More')).map((g) =>
-                g.title === 'More' ? (
-                  g.keys.map(row)
-                ) : (
-                  <div key={g.title} role="group" aria-label={moreHeading(g.title) ?? undefined} className="flex flex-col gap-1 pt-1">
-                    <GroupHeading>{moreHeading(g.title)}</GroupHeading>
-                    {g.keys.map(row)}
-                  </div>
-                ),
-              )}
-            </More>
-          )
         return (
           <div key={group.title ?? ''} role={group.title ? 'group' : undefined} aria-label={group.title ?? undefined} className="flex flex-col gap-1">
             {group.title ? <GroupHeading>{group.title}</GroupHeading> : null}
@@ -394,6 +399,8 @@ function ReadyBody({
           </div>
         )
       })}
+      <CodeNumbersBlock numbers={code} />
+      {more}
       <LinksList ids={ids} info={info} />
       <UnusedValues ids={ids} name={name} keys={unused} overrides={primary} />
     </>

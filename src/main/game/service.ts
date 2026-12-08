@@ -43,12 +43,14 @@ function failed(text: string): BuildResult {
 }
 
 function info(current: Session, result: BuildResult, hash: string | null, trigger: BuildTrigger): GameBuildInfo {
+  const live = hash === null ? null : (current.outputs.find((o) => o.id === result.id)?.live ?? null)
   return {
     projectPath: current.project.path,
     result,
     hash,
     latestOkId: current.outputs.at(-1)?.id ?? null,
     trigger,
+    ...(live ? { live } : {}),
   }
 }
 

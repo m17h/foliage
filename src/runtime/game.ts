@@ -72,6 +72,7 @@ import { tilePits, tileReachability } from './placement-reach'
 import { OutlineOverlay } from './render/outline-overlay'
 import { colliderLines } from './physics/debug-lines'
 import { startTrace, traceOf } from './trace'
+import type { LiveTable } from './live'
 // UI documents (game.screens).
 import { attachScreens, type ScreensImpl } from './ui-doc/screens'
 
@@ -1044,6 +1045,29 @@ export class GameRuntime implements Game {
       case 'set-filters':
         this.look.fromHost(message.filters)
         break
+      // Live numbers (Play in the editor): a value written in the code changed by hand; behaviors started again.
+      case 'set-live-value': {
+        const table = (globalThis as { __foliageLive?: LiveTable }).__foliageLive
+        const { id, value } = message
+        if (!table || typeof id !== 'string' || id.length > 400) break
+        if (typeof value !== 'boolean' && typeof value !== 'string' && !(typeof value === 'number' && Number.isFinite(value))) break
+        const reads = table.set(id, value)
+        this.needsRender = true
+        if (message.report === true) {
+          const file = id.slice(0, Math.max(0, id.indexOf('#')))
+          const behaviors = [...this.options.registry.byName.values()].filter((b) => b.info.source === file).map((b) => b.info.name).slice(0, 40)
+          this.host.post({ type: 'live-value-applied', id, reads, behaviors })
+        }
+        break
+      }
+      case 'restart-behaviors': {
+        if (!Array.isArray(message.names) || !this.running) break
+        const names = message.names.filter((n): n is string => typeof n === 'string').slice(0, 40)
+        const { restarted, failed } = this.world.restartBehaviors(names)
+        this.needsRender = true
+        this.host.post({ type: 'behaviors-restarted', names, restarted, failed })
+        break
+      }
       case 'input':
         if (Array.isArray(message.events)) this.input.applySynthetic(message.events)
         break

@@ -63,6 +63,8 @@ export class CameraController {
   readonly perspective = new PerspectiveCamera(FOV, 1, 0.01, 1000)
   readonly orthographic = new OrthographicCamera(-1, 1, 1, -1, -1000, 1000)
   projection: ViewProjection = 'perspective'
+  /** Vertical field of view in degrees (the editor's 50; the paused game's Look around takes the game camera's). */
+  fov = FOV
 
   readonly current: CameraPose = { target: new Vector3(), yaw: Math.PI / 4, pitch: -0.5, distance: 10 }
   readonly goal: CameraPose = clonePose(this.current)
@@ -163,7 +165,7 @@ export class CameraController {
   /** Keeps the flat view's goal within the pan limits. */
   private clampFlatGoal(): void {
     const g = this.goal
-    const halfH = Math.tan(MathUtils.degToRad(FOV / 2)) * g.distance
+    const halfH = Math.tan(MathUtils.degToRad(this.fov / 2)) * g.distance
     const [x, y] = clampCenter2D(g.target.x, g.target.y, this.contentBounds2D, halfH * this.aspect, halfH)
     g.target.x = x
     g.target.y = y
@@ -202,7 +204,7 @@ export class CameraController {
   rayAt(ndcX: number, ndcY: number, pose: CameraPose = this.current, out: Ray = new Ray()): Ray {
     this.basisOf(pose, _right, _up, _fwd)
     const pos = this.positionOf(pose, _v)
-    const halfH = Math.tan(MathUtils.degToRad(FOV / 2))
+    const halfH = Math.tan(MathUtils.degToRad(this.fov / 2))
     if (this.projection === 'perspective') {
       out.origin.copy(pos)
       out.direction
@@ -235,7 +237,7 @@ export class CameraController {
 
   /** Flat view: frames an XY box (center and size in world units). */
   frameFlat(cx: number, cy: number, width: number, height: number, animate = true, padding = 0.1): void {
-    const tan = Math.tan(MathUtils.degToRad(FOV / 2))
+    const tan = Math.tan(MathUtils.degToRad(this.fov / 2))
     const half = Math.max(height / 2, width / 2 / Math.max(1e-6, this.aspect), 0.25) * (1 + padding * 2)
     this.goal.target.set(cx, cy, 0)
     this.goal.distance = MathUtils.clamp(half / tan, FLAT_MIN_DISTANCE, FLAT_MAX_DISTANCE)
@@ -246,13 +248,13 @@ export class CameraController {
 
   /** Flat view: world units per device pixel for a camera distance. */
   flatWorldPerDevicePixel(distance = this.current.distance): number {
-    return (2 * Math.tan(MathUtils.degToRad(FOV / 2)) * distance) / this.bufferHeight
+    return (2 * Math.tan(MathUtils.degToRad(this.fov / 2)) * distance) / this.bufferHeight
   }
 
   /** Smoothly frames a bounding sphere, keeping the current orientation. */
   frame(sphere: Sphere, animate = true): void {
     const radius = Math.max(sphere.radius, 0.05)
-    const halfV = MathUtils.degToRad(FOV / 2)
+    const halfV = MathUtils.degToRad(this.fov / 2)
     const halfH = Math.atan(Math.tan(halfV) * this.aspect)
     const half = Math.min(halfV, halfH)
     const distance = MathUtils.clamp((radius / Math.sin(half)) * 1.08, MIN_DISTANCE * 4, MAX_DISTANCE)
@@ -364,13 +366,14 @@ export class CameraController {
     p.position.copy(position)
     p.quaternion.copy(quaternion)
     p.aspect = this.aspect
+    p.fov = this.fov
     p.near = MathUtils.clamp(d * 0.004, 0.001, 5)
     p.far = Math.max(MathUtils.clamp(d * 1200, 500, 4e6), toScene * 1.5, p.near * 1000)
     p.updateProjectionMatrix()
     p.updateMatrixWorld(true)
 
     const o = this.orthographic
-    const halfH = Math.tan(MathUtils.degToRad(FOV / 2)) * d
+    const halfH = Math.tan(MathUtils.degToRad(this.fov / 2)) * d
     const back = this.orthoBackoff()
     if (this.flat) {
       // Exactly square device pixels. The view itself is not snapped to the pixel grid (that would
@@ -431,7 +434,7 @@ export class CameraController {
 
   /** World units per CSS pixel at the target plane. */
   worldPerPixelAtTarget(pose: CameraPose, viewHeightPx: number): number {
-    return (2 * Math.tan(MathUtils.degToRad(FOV / 2)) * pose.distance) / Math.max(1, viewHeightPx)
+    return (2 * Math.tan(MathUtils.degToRad(this.fov / 2)) * pose.distance) / Math.max(1, viewHeightPx)
   }
 
   /** World units per CSS pixel at a world point, for constant screen-size helpers. */
@@ -442,6 +445,6 @@ export class CameraController {
     }
     camera.getWorldDirection(_fwd)
     const depth = Math.max(_v2.copy(point).sub(camera.position).dot(_fwd), this.perspective.near)
-    return (2 * Math.tan(MathUtils.degToRad(FOV / 2)) * depth) / Math.max(1, viewHeightPx)
+    return (2 * Math.tan(MathUtils.degToRad(this.fov / 2)) * depth) / Math.max(1, viewHeightPx)
   }
 }

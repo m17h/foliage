@@ -40,6 +40,7 @@ import { DEV_HOOKS } from './lib/dev-hooks'
 import { characterStore, useNewCharacterDialog } from './panels/character/character-store'
 import { useMotionBrowser } from './panels/motion/motion-store'
 import { useSequenceView } from './sequences/store'
+import { pauseEditDev } from './play/edit/dev'
 
 startPersistence()
 // A change from disk (Claude, a restore, another program) replaced edits that were not saved yet: say so, and how to get them back.
@@ -101,12 +102,14 @@ declare global {
       newCharacter?: typeof useNewCharacterDialog
       motion?: typeof useMotionBrowser
       sequences?: typeof useSequenceView
+      /** The paused game (play/edit/dev.ts). */
+      pauseEdit?: typeof pauseEditDev
     }
   }
 }
 if (DEV_HOOKS) {
   window.__foliageOpenProject = (path) => projectStore.getState().open(path)
-  window.__foliage = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor, rigs: rigsStore, pixel: pixelStore, bake: bakeStore, characters: characterStore, newCharacter: useNewCharacterDialog, motion: useMotionBrowser, sequences: useSequenceView }
+  window.__foliage = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor, rigs: rigsStore, pixel: pixelStore, bake: bakeStore, characters: characterStore, newCharacter: useNewCharacterDialog, motion: useMotionBrowser, sequences: useSequenceView, pauseEdit: pauseEditDev }
   installBakeDevHook()
 }
 

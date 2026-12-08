@@ -36,6 +36,10 @@ function displayPath(path: string, cwd: string): string {
 /** What a play_game call does, in the words the old separate tools used. */
 function playLabel(p: Record<string, unknown>): string {
   if (p.mode === 'stop') return 'Stop game'
+  if (p.pause === true) return p.pick ? 'Pause game and pick' : 'Pause game'
+  if (p.pause === false) return 'Continue game'
+  if (p.pick) return 'Pick in game'
+  if (p.view) return 'Capture paused game'
   if (p.mode === 'running') return p.input ? 'Send game input' : p.capture && !p.stop ? 'Capture game' : p.stop ? 'Stop game' : 'Get game state'
   return p.input ? 'Play and test game' : 'Play game'
 }
@@ -194,7 +198,7 @@ export function turnUsage(result: SDKResultMessage, previous: UsageTotals): Agen
 
 export function userPrompt(request: AgentSendRequest): string {
   if (!request.context) return request.text
-  const { scenePath, selection, board, pixel, character, screen, play, recent, consoleErrors, undone, handEdits, pixelLimit } = request.context
+  const { scenePath, selection, board, pixel, character, screen, play, pausedGame, recent, consoleErrors, undone, handEdits, pixelLimit } = request.context
   // Replies the user undid (or brought back) since: those files are as listed now, whatever Claude remembers of them.
   const undoneContext = undone?.length ? { undone: undone.map((u) => `The user ${u.action === 'undone' ? 'undid your reply' : 'brought back your reply'} ${u.reply}; ${u.action === 'undone' ? 'these files are back as they were before it' : 'these files have its changes again'}: ${u.files.join(', ')}${u.more ? ` and ${u.more} more` : ''}.`) } : {}
   // The plan board only while the user looks at it or has cards selected, compactly.
@@ -207,7 +211,7 @@ export function userPrompt(request: AgentSendRequest): string {
   const characterContext = character ? { character } : {}
   // The user's limit for this reply: the editor refuses pixel changes outside it (frames count from 0).
   const limitContext = pixelLimit ? { pixelRequestLimit: `This reply may change only ${scopeSummary(pixelLimit)}. Changes outside it are refused; work inside it and say what you left alone.` } : {}
-  return `<editor-context>\n${JSON.stringify({ scenePath, selection, ...boardContext, ...pixelContext, ...limitContext, ...characterContext, ...(screen ? { screen } : {}), ...(play ? { play } : {}), ...(recent?.length ? { recent } : {}), ...(consoleErrors ? { consoleErrors } : {}), ...undoneContext, ...(handEdits?.length ? { changedByUserSinceYourLastReply: handEdits } : {}) }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
+  return `<editor-context>\n${JSON.stringify({ scenePath, selection, ...boardContext, ...pixelContext, ...limitContext, ...characterContext, ...(screen ? { screen } : {}), ...(play ? { play } : {}), ...(pausedGame ? { pausedGame } : {}), ...(recent?.length ? { recent } : {}), ...(consoleErrors ? { consoleErrors } : {}), ...undoneContext, ...(handEdits?.length ? { changedByUserSinceYourLastReply: handEdits } : {}) }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
 }
 export function friendlyError(error: unknown): string {
   const text = (error instanceof Error ? error.message : String(error)).slice(0, 1800)

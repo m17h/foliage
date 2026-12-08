@@ -62,6 +62,8 @@ export interface AgentEditorContext {
   screen?: string
   /** Play state when not stopped (playing, paused, starting). */
   play?: string
+  /** While the user has the game paused to change it: what they picked there. Omitted otherwise. */
+  pausedGame?: AgentPausedGameContext
   /** The user's latest undo steps, newest last (at most 5): what they just did. */
   recent?: string[]
   /** Errors in the console now. */
@@ -79,6 +81,18 @@ export interface AgentEditorContext {
    * the editor refuses Claude's pixel changes outside it until the reply ends. Omitted when there is none.
    */
   pixelLimit?: PixelScope | null
+}
+
+/** The paused game the user is changing (BUILD-PLAN 4g; docs/design/2026-12-08-pause-edit.md §7). */
+export interface AgentPausedGameContext {
+  /** The scene the game plays. */
+  scene: string
+  /** Selected objects of the scene (at most 20): where they are in the game when that differs from where they start. */
+  selected?: { id: string; name: string; at?: [number, number, number]; startsAt?: [number, number, number] }[]
+  /** A selected object the game made while running (not in the scene file), and what made it. */
+  spawned?: { id: string; name: string; madeBy: string }
+  /** A selected piece of the game's own UI: its setting (`param`), UI document and node, or the code that made it. */
+  ui?: { label: string; param?: string; doc?: string; node?: string; madeBy?: string }
 }
 
 /** Who made a change: the reply (its turn id) and the action within it (an engine call, a file tool or command). */

@@ -27,6 +27,8 @@ import { createGameFrame, focusPlayFrame, gameUrl, mountInspectFrame, setPlayFra
 import { envelope, isConsoleMessage, parseGameEnvelope, peekGameMessage, RateLimiter, type ParsedGameMessage } from './protocol'
 import { addTrace, beginTraceRun } from './trace-store'
 import { setWalkableForCapture, useWalkableView, walkableWanted } from './walkable-view'
+import { bindEditSession, bridge as liveBridge, editFromGame, endEditing, setGameScene, startEditing, stopSession, watchHistory } from './edit/session'
+import { pauseEditStore } from './edit/store'
 import { clearPlaySave, MAX_PLAY_SAVE, MAX_PLAY_SETTINGS, readPlaySave, readPlaySettings, setSavedProgressProject, writePlaySave, writePlaySettings } from './saved-progress'
 
 const START_TIMEOUT_MS = 20_000
@@ -222,7 +224,12 @@ function applyBuild(info: GameBuildInfo): void {
       if (!inspect || inspect.hash !== info.hash) runInspect(result.id, info.hash)
     }
     const current = session
-    if (current && info.hash !== current.hash) void restartAfterChange()
+    if (current && info.hash !== current.hash) {
+      // While the game is paused (and being changed), a restart would throw away what the person is looking
+      // at: the game keeps its code and offers "Restart" (PlayLayer) until they choose to.
+      if (playStore.getState().status === 'paused' || pauseEditStore.getState().pendingRestart) pauseEditStore.setState({ pendingRestart: true })
+      else void restartAfterChange()
+    }
   } else {
     if (playStore.getState().behaviorsLoaded === false && latestOk === null) playStore.setState({ behaviorsLoaded: true })
     resolveInspectWaiters()
@@ -386,6 +393,8 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
       current.started = true
       const status = playStore.getState().status
       playStore.setState({ status: status === 'paused' ? 'paused' : 'playing', scene: message.scene || current.scene })
+      // The scene the game is in now: live edits go to it only (it may have moved on to another level).
+      setGameScene(message.scene || current.scene)
       if (first) {
         focusPlayFrame()
         settle(current, { ok: true })
@@ -443,6 +452,15 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'slider-fought':
       tuningFromGame(message)
       break
+    // Changing the paused game (play/edit/session.ts).
+    case 'pick':
+    case 'edit-hovered':
+    case 'edit-view':
+    case 'poses':
+    case 'edit-applied':
+    case 'edit-ui-rect':
+      editFromGame(message)
+      break
   }
 }
 
@@ -487,6 +505,8 @@ function onWindowMessage(event: MessageEvent): void {
 /** Removes a session's frame and resets the play state, if it is still the current session. */
 function teardown(target: PlaySession): void {
   if (session !== target) return
+  // Changing the paused game ends; a drag going on is kept as one step (nothing is lost).
+  stopSession()
   session = null
   settle(target, { ok: false, error: 'Play was stopped.' })
   // A game that stopped talking (and was not paused) is stuck; its process must not be reused.
@@ -642,11 +662,15 @@ function pause(): void {
   if (!current || playStore.getState().status !== 'playing') return
   post(current, { type: 'pause' })
   playStore.setState({ status: 'paused' })
+  // Pausing is changing: the game answers picks and outlines what is selected (play/edit).
+  startEditing()
 }
 
 function resume(): void {
   const current = running()
   if (!current || playStore.getState().status !== 'paused') return
+  // Drags end (kept), the game drops outlines and the Look around camera, then runs on.
+  endEditing()
   post(current, { type: 'resume' })
   playStore.setState({ status: 'playing' })
   focusPlayFrame()
@@ -896,6 +920,17 @@ const actions: PlayActions = { start, stop, restart, pause, resume, step, clearC
 
 export function startController(): { actions: PlayActions; stop: () => void } {
   const unsubscribers: Array<() => void> = []
+  // Changing the paused game: the session talks to the game through this controller's frame.
+  bindEditSession({
+    post: (message) => {
+      const current = running()
+      if (!current) return false
+      post(current, message)
+      return true
+    },
+  })
+  unsubscribers.push(() => bindEditSession(null))
+  unsubscribers.push(watchHistory())
   window.addEventListener('message', onWindowMessage)
   unsubscribers.push(() => window.removeEventListener('message', onWindowMessage))
   unsubscribers.push(bridge.on('game:buildStarted', (event) => {
@@ -922,12 +957,17 @@ export function startController(): { actions: PlayActions; stop: () => void } {
   unsubscribers.push(sceneStore.subscribe((state, previous) => {
     const current = session
     if (!current) return
-    if (state.path !== current.scene) {
-      // Another scene was opened (or the scene was closed).
-      if (state.path !== previous.path) stop()
+    const gameScene = pauseEditStore.getState().gameScene ?? current.scene
+    if (state.path !== previous.path) {
+      // Another scene was opened (or the scene was closed); the one the game is in now keeps it running ("Open it here").
+      if (state.path !== gameScene) stop()
+      else liveBridge.reset()
       return
     }
-    if (!current.started || !state.doc || !previous.doc || state.doc === previous.doc) return
+    if (state.path !== gameScene || !current.started || !state.doc || !previous.doc) return
+    // Objects, transforms and components (play/edit/bridge.ts); also the end of a drag, which changes no document.
+    liveBridge.sceneChanged(previous.doc, state.doc, state.gestureBase !== null, previous.gestureBase !== null)
+    if (state.doc === previous.doc) return
     for (const change of paramChanges(previous.doc, state.doc)) post(current, change)
     for (const change of pathChanges(previous.doc, state.doc)) post(current, change)
     for (const change of jointChanges(previous.doc, state.doc)) post(current, change)
@@ -945,7 +985,9 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     const effectFile = event.path.toLowerCase().endsWith('.effect.json')
     // Sounds too (the AI rewrote a recipe): the game renders it again.
     const soundFile = isSoundPath(event.path) || isAudioPath(event.path)
-    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile || materialFile || effectFile || soundFile)) return
+    // UI documents too (Claude rewrote a menu): the game's screens reload them (runtime/ui-doc/screens.ts).
+    const uiFile = event.path.toLowerCase().endsWith('.ui.json')
+    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile || materialFile || effectFile || soundFile || uiFile)) return
     changedArt.push(event.path.replaceAll('\\', '/'))
     artTimer ??= setTimeout(() => {
       artTimer = null

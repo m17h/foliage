@@ -66,6 +66,7 @@ import { droppedPaths, importPaths, isFileManagerDrag } from '@/panels/assets/im
 import { DEFAULT_IMPORT_FOLDER } from '@/panels/assets/import-model'
 import { editorStore, type EditorState, type ViewMode } from '@/store/editor'
 import { projectStore } from '@/store/project'
+import { playStore } from '@/store/play'
 import { sceneStore, type SceneState } from '@/store/scene'
 import { isSharedMaterial } from '@runtime/render/materials/library'
 import { arrange, type ArrangeDirection, type ArrangeItem } from '../arrange'
@@ -85,7 +86,7 @@ import { compileInBackground, uncompiledMaterials } from '@runtime/render/warmup
 import { flatDropPosition, isSpriteAssetPath, spriteNameFromPath, surfaceDropPosition, type DropLayout } from './drop'
 import { FlatMove, offsetTransforms, type FlatConstraint } from './flatMove'
 import { GIZMO_SIZE_PX, TransformGizmo, type HandleId } from './gizmo'
-import { GizmoDrag, dragEntity, type DragEntity, type SnapSettings } from './gizmoDrag'
+import { GizmoDrag, applyTransforms, axisColor, dragEntity, type DragEntity, type SnapSettings } from './gizmoDrag'
 import { PathLayer, beginPathDrag, updatePathDrag, type PathDrag } from './path-handles'
 import { JointLayer, beginJointDrag, updateJointDrag, type JointDrag } from './joint-handles'
 import { withJointChange } from '@/joints/actions'
@@ -112,6 +113,7 @@ import { CrowdRenderer } from '@runtime/render/crowd'
 import { frameProfile, STAGE } from '@runtime/perf/profile'
 import { beginRendererFrame, endRendererFrame, profileRenderer } from '@runtime/perf/renderer'
 import { placeObject } from '@/world/actions'
+import { replaceImageOf, replaceModelOf, paintWithMaterial } from '@/world/drop-actions'
 import { isObjectPath } from '@shared/objects/format'
 import { isSoundDropPath, soundDropTarget } from '@/sound/viewport'
 import { addSoundObject, attachSound } from '@/sound/actions'
@@ -120,6 +122,9 @@ import { editorTilemapSource } from '@/tilemap/store'
 import { TilePainter } from '@/tilemap/painter'
 import type { Box2, Guide, Snap2DOptions } from './snap2d'
 import { dominantPixelsPerUnit, gridWorldSize, zoomPercent } from './view2d'
+
+/** Where placed things go: a point of the view (CSS px) or a point of the world. */
+export type PlaceAt = { x: number; y: number } | { world: [number, number, number] }
 
 type DragKind = 'pending' | 'pending-body' | 'marquee' | 'orbit' | 'pan' | 'zoom' | 'rmb' | 'gizmo' | 'flatmove' | 'terrain' | 'world' | 'surface' | 'tiles' | 'path' | 'joint'
 
@@ -249,6 +254,8 @@ export class ViewportEngine implements ViewportHandle {
   private disposed = false
   private rafId = 0
   private needsRender = false
+  /** The running (or paused) game covers the view: frames wait until it goes (the scene stays in sync). */
+  private covered = false
   private lastFrameTime = 0
   private shadowsDirty = true
   private terrainShadowsDirty = false
@@ -418,6 +425,18 @@ export class ViewportEngine implements ViewportHandle {
     this.unsubscribers.push(editorStore.subscribe((state, prev) => this.onEditorState(state, prev)))
     this.unsubscribers.push(modelPreviewStore.subscribe((state) => this.onModelPreview(state.ids, state.clips)))
     this.unsubscribers.push(characterTryStore.subscribe(() => this.schedule()))
+    // Play covers the view (PlayLayer): drawing it then is wasted work, especially while the paused game is
+    // changed (every drag step changes the scene); it draws once when Play stops.
+    const coveredBy = (status: string) => status === 'playing' || status === 'paused'
+    this.covered = coveredBy(playStore.getState().status)
+    this.unsubscribers.push(
+      playStore.subscribe((state) => {
+        const covered = coveredBy(state.status)
+        if (covered === this.covered) return
+        this.covered = covered
+        if (!covered) this.requestRender()
+      }),
+    )
     this.unsubscribers.push(
       projectStore.subscribe((state, prev) => {
         if (state.project?.path !== prev.project?.path) this.sync.spriteAssets.invalidateAll()
@@ -811,8 +830,8 @@ export class ViewportEngine implements ViewportHandle {
       // Next interaction starts with a fresh dt.
       this.lastFrameTime = 0
     }
-    if (this.hoverDirty && !moving) this.updateHover()
-    if (this.needsRender) {
+    if (this.hoverDirty && !moving && !this.covered) this.updateHover()
+    if (this.needsRender && !this.covered) {
       this.needsRender = false
       this.renderView(false)
     }
@@ -2275,11 +2294,8 @@ export class ViewportEngine implements ViewportHandle {
       const id = this.flat ? null : this.meshUnder(x, y)
       const store = sceneStore.getState()
       const target = id && store.doc ? findEntity(store.doc, id) : undefined
-      const mesh = target?.components.mesh
-      if (target && mesh) {
-        store.commit(`Use ${spriteNameFromPath(path)} on ${target.name}`, (doc) => updateEntity(doc, target.id, { components: { mesh: { ...mesh, material: path } } }))
-        store.select(target.id, 'replace')
-      }
+      // Shared with drops on the paused game (world/drop-actions.ts).
+      if (target?.components.mesh) paintWithMaterial(target, path)
       this.setHovered(null)
       this.clearDropPreview()
       return
@@ -2293,17 +2309,8 @@ export class ViewportEngine implements ViewportHandle {
     const store = sceneStore.getState()
     if (preview?.replaceId) {
       const target = store.doc && findEntity(store.doc, preview.replaceId)
-      const sprite = target?.components.sprite
-      const mesh = target?.components.mesh
-      if (target && !sprite && mesh) {
-        store.commit(`Use ${spriteNameFromPath(path)} on ${target.name}`, (doc) => updateEntity(doc, target.id, { components: { mesh: { ...mesh, material: path } } }))
-        store.select(target.id, 'replace')
-      } else if (target && sprite) {
-        store.commit(`Replace image of ${target.name}`, (doc) =>
-          updateEntity(doc, target.id, { components: { sprite: { ...sprite, image: path, frame: 0, animation: '' } } }),
-        )
-        store.select(target.id, 'replace')
-      }
+      if (target && !target.components.sprite && target.components.mesh) paintWithMaterial(target, path)
+      else if (target?.components.sprite) replaceImageOf(target, path)
     } else if (preview) {
       const position = preview.view.object.parent ? preview.view.object.parent.position.toArray() : [0, 0, 0]
       const entity = createEntity('empty', {
@@ -2443,12 +2450,17 @@ export class ViewportEngine implements ViewportHandle {
     return out
   }
 
-  async placeAssets(paths: string[], at?: { x: number; y: number }): Promise<string[]> {
+  /** 2D grid cell in world units (the paused game's flat handles snap to it too). */
+  gridCell2d(): number {
+    return this.gridCell()
+  }
+
+  async placeAssets(paths: string[], at?: PlaceAt): Promise<string[]> {
     // FBX / OBJ / Collada: their converted .glb (lib/model-conversions.ts).
     if (paths.some(isConvertibleModelPath)) paths = await modelPathsForPlacing(paths)
     const placedObjects: string[] = []
     for (const path of paths.filter(isObjectPath)) {
-      const id = await placeObject(path, at)
+      const id = await placeObject(path, at && 'world' in at ? { world: at.world } : at)
       if (id) placedObjects.push(id)
     }
     if (placedObjects.length && paths.every(isObjectPath)) return placedObjects
@@ -2456,8 +2468,6 @@ export class ViewportEngine implements ViewportHandle {
     const placedModels = models.length ? await this.placeModels(models, at) : []
     const sprites = paths.filter(isSpriteAssetPath)
     if (!sprites.length || !sceneStore.getState().doc) return placedModels
-    const x = at?.x ?? this.backend.width / 2
-    const y = at?.y ?? this.backend.height / 2
     // Load each image first, so it lands like a drop from Assets (resting on the surface, edges on the grid).
     const views = sprites.map((path) => {
       const view = new SpriteView(this.sync.spriteAssets, { onChange: () => this.requestRender() })
@@ -2476,7 +2486,7 @@ export class ViewportEngine implements ViewportHandle {
     // Several: side by side to the right of the first, a quarter unit apart (edge to edge).
     let rightEdge: number | null = null
     for (const { path, view } of views) {
-      const position = this.dropPosition(x, y, view)
+      const position = this.placePosition(at, view)
       const width = view.sheet ? view.layout.width : 1
       const center = view.sheet ? view.layout.centerX : 0
       if (rightEdge !== null) position[0] = rightEdge + 0.25 + width / 2 - center
@@ -2506,10 +2516,8 @@ export class ViewportEngine implements ViewportHandle {
   // --- models dropped into the world --------------------------------------------------
 
   /** Places models like a drop at (x, y): loaded first, standing on the surface, side by side. One undo step. */
-  private async placeModels(paths: string[], at?: { x: number; y: number }): Promise<string[]> {
+  private async placeModels(paths: string[], at?: PlaceAt): Promise<string[]> {
     if (!sceneStore.getState().doc) return []
-    const x = at?.x ?? this.backend.width / 2
-    const y = at?.y ?? this.backend.height / 2
     const views = paths.map((path) => {
       const view = new ModelView(this.sync.modelAssets)
       view.apply(ModelComponentSchema.parse({ file: path }))
@@ -2523,7 +2531,7 @@ export class ViewportEngine implements ViewportHandle {
     let rightEdge: number | null = null
     for (const { path, view } of views) {
       if (this.disposed) break
-      const position = this.modelDropPosition(x, y, view)
+      const position = this.modelPlacePosition(at, view)
       const box = view.localBounds(_box)
       if (rightEdge !== null) position[0] = rightEdge + 0.25 - box.min.x
       rightEdge = position[0] + box.max.x
@@ -2547,6 +2555,31 @@ export class ViewportEngine implements ViewportHandle {
     store.select(entities.map((e) => e.id), 'replace')
     this.requestRender()
     return entities.map((e) => e.id)
+  }
+
+  /** Where a placed model stands: at a view point like a drop (default the middle), or on a world point (the paused game's drops). */
+  private modelPlacePosition(at: PlaceAt | undefined, view: ModelView): [number, number, number] {
+    if (!at || !('world' in at)) return this.modelDropPosition(at?.x ?? this.backend.width / 2, at?.y ?? this.backend.height / 2, view)
+    const bottom = view.model ? view.localBounds(_box2).min.y : 0
+    const [wx, wy, wz] = at.world
+    if (this.flat) {
+      const snap = this.snap2dActive() && editorStore.getState().snap2dGrid ? this.gridCell() : 0
+      const p = flatDropPosition(wx, wy, null, snap)
+      return [p[0], p[1] - bottom, 0]
+    }
+    return [wx, wy - bottom, wz]
+  }
+
+  /** Where a placed sprite goes: at a view point like a drop (default the middle), or on a world point (the paused game's drops). */
+  private placePosition(at: PlaceAt | undefined, view: SpriteView): [number, number, number] {
+    if (!at || !('world' in at)) return this.dropPosition(at?.x ?? this.backend.width / 2, at?.y ?? this.backend.height / 2, view)
+    const layout: DropLayout | null = view.sheet ? view.layout : null
+    const [wx, wy, wz] = at.world
+    if (this.flat) {
+      const snap = this.snap2dActive() && editorStore.getState().snap2dGrid ? this.gridCell() : 0
+      return flatDropPosition(wx, wy, layout, snap)
+    }
+    return surfaceDropPosition({ x: wx, y: wy, z: wz }, layout)
   }
 
   /** Where a model dropped at (x, y) stands: its lowest point on the surface (3D) or at the point (2D). */
@@ -2602,11 +2635,7 @@ export class ViewportEngine implements ViewportHandle {
     const store = sceneStore.getState()
     if (drop?.replaceId) {
       const target = store.doc && findEntity(store.doc, drop.replaceId)
-      const model = target?.components.model
-      if (target && model) {
-        store.commit(`Replace model of ${target.name}`, (doc) => updateEntity(doc, target.id, { components: { model: { ...model, file: path, animation: '' } } }))
-        store.select(target.id, 'replace')
-      }
+      if (target?.components.model) replaceModelOf(target, path)
     } else if (drop) {
       const p = drop.holder.position
       const entity = createEntity('empty', {
@@ -3125,32 +3154,6 @@ function orthoView(camera: Camera): { minX: number; maxX: number; minY: number; 
 
 function previewComponent(path: string): SpriteComponent {
   return SpriteComponentSchema.parse({ image: path, opacity: 0.75 })
-}
-
-function applyTransforms(doc: SceneDoc, transforms: Map<string, Partial<Transform>>): SceneDoc {
-  let next = doc
-  for (const [id, patch] of transforms) {
-    const entity = findEntity(next, id)
-    if (!entity) continue
-    const changed: Partial<Transform> = {}
-    let any = false
-    for (const key of ['position', 'rotation', 'scale'] as const) {
-      const value = patch[key]
-      if (value && !vec3Equal(value, entity.transform[key])) {
-        changed[key] = value
-        any = true
-      }
-    }
-    if (any) next = updateEntity(next, id, { transform: changed })
-  }
-  return next
-}
-
-function axisColor(handle: HandleId): string {
-  if (handle === 'x' || handle === 'yz') return '#f25468'
-  if (handle === 'y' || handle === 'xz') return '#7fd04a'
-  if (handle === 'z' || handle === 'xy') return '#4c8dff'
-  return '#ffffff'
 }
 
 function formatSpeed(speed: number): string {

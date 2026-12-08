@@ -12,6 +12,19 @@ export type FieldMarker = (scope: string | null, label: ReactNode, field: string
 export const FieldMarks = createContext<FieldMarker | null>(null)
 export const FieldScope = createContext<string | null>(null)
 
+/**
+ * A badge after a section's title, decided by an ancestor for the section's scope (`FieldScope`),
+ * e.g. "Next play" on parts of an object that show only the next time the game starts.
+ */
+export type SectionBadger = (scope: string | null) => ReactNode
+export const SectionBadges = createContext<SectionBadger | null>(null)
+
+export function useSectionBadge(): ReactNode {
+  const badger = useContext(SectionBadges)
+  const scope = useContext(FieldScope)
+  return badger ? badger(scope) : null
+}
+
 export function useFieldMark(label: ReactNode, field: string | undefined): ReactNode {
   const marker = useContext(FieldMarks)
   const scope = useContext(FieldScope)

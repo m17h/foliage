@@ -110,6 +110,29 @@ function guardLocks(before: SceneDoc, after: SceneDoc): void {
   if (problems.length) throw new Error(lockRefusal(problems))
 }
 
+type HistoryMoveListener = (entry: HistoryEntry, direction: 'undo' | 'redo') => void
+const historyListeners = new Set<HistoryMoveListener>()
+
+/**
+ * Hears every undo and redo of the scene just before the document changes, with the step that
+ * moves (its `id` stays the same while it is undone and redone). The paused game's bridge uses it
+ * to put a moved object back where it was in the game, not where the file had it (play/edit).
+ */
+export function onHistoryMove(listener: HistoryMoveListener): () => void {
+  historyListeners.add(listener)
+  return () => historyListeners.delete(listener)
+}
+
+function historyMoved(entry: HistoryEntry, direction: 'undo' | 'redo'): void {
+  for (const listener of historyListeners) {
+    try {
+      listener(entry, direction)
+    } catch {
+      // A listener never stops an undo.
+    }
+  }
+}
+
 function pruneSelection(doc: SceneDoc | null, selection: string[]): string[] {
   if (!doc) return []
   const next = selection.filter((id) => findEntity(doc, id))
@@ -267,6 +290,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
       if (!doc || !entry) return
       // The AI's undo is a change like any other: it cannot unlock or change what the user locked.
       if (ai) guardLocks(doc, entry.doc)
+      historyMoved(entry, 'undo')
       set({
         doc: entry.doc,
         selection: pruneSelection(entry.doc, entry.selection),
@@ -283,6 +307,7 @@ export const useSceneStore = create<SceneState>((set, get) => {
         checkAiCalls()
         guardLocks(doc, entry.doc)
       }
+      historyMoved(entry, 'redo')
       set({
         doc: entry.doc,
         selection: pruneSelection(entry.doc, entry.selection),

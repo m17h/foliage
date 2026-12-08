@@ -259,11 +259,18 @@ function PreviewOverlay() {
 
 const sceneDoc = () => sceneStore.getState().doc
 
-function SettingsPanel({ screen, part, left, look, hasRules, rulesId }: { screen: PreviewScreen; part: UiPart | null; left: boolean; look: string; hasRules: boolean; rulesId: string | null }) {
+/**
+ * The settings of one UI part (or of the look of every screen): ScreenStyle's rows for it and, on a
+ * card, its words (GameRules). Shared by Preview screens and the inspector's card for a UI part picked
+ * in the paused game (play/edit); chunk 4 moves it into its own file (PartSettings.tsx).
+ */
+export function PartSettingsBody({ screen, part, look }: { screen: PreviewScreen; part: UiPart | null; look: string }) {
   const doc = useSceneStore((s) => s.doc)
   const infos = usePlayStore((s) => s.behaviors)
   const h = holders(doc)
   const style = h.style
+  const hasRules = !!h.rules
+  const rulesId = h.rules?.id ?? null
   const overrides = style ? ((style.components.behaviors as Record<string, Record<string, unknown>>)[SCREEN_STYLE] ?? {}) : undefined
   const rulesInfo = findBehavior(infos, 'GameRules')
   const rulesOverrides = h.rules ? ((h.rules.components.behaviors as Record<string, Record<string, unknown>>).GameRules ?? {}) : undefined
@@ -271,6 +278,38 @@ function SettingsPanel({ screen, part, left, look, hasRules, rulesId }: { screen
   const styleRow = (key: string) =>
     style && paramShown(specs[key]!, specs, overrides) ? <ParamRow key={key} ids={[style.id]} behavior={SCREEN_STYLE} behaviorTitle="Screen style" paramKey={key} spec={specs[key]!} overridesList={[overrides]} /> : null
   const words = SCREEN_WORDS[screen] ?? []
+  return (
+    <>
+      {!style ? (
+        <div className="flex flex-col gap-2 pb-2 text-xs text-fg-subtle">
+          <p>Drag any part to move it, or its corner to size it. Fonts, colors and corners are set here.</p>
+          <Button size="sm" variant="secondary" onClick={() => commitScene('Add screen style', (d) => writeStyle(d, {}))}>
+            Style these screens
+          </Button>
+        </div>
+      ) : part ? (
+        partKeys(part).map(styleRow)
+      ) : (
+        <>
+          <p className="pb-1 text-2xs text-fg-subtle">Over the {look} look. Click a part to place it; drag it or its corner.</p>
+          {LOOK_KEYS.map(styleRow)}
+        </>
+      )}
+      {hasRules && rulesInfo && rulesId && words.length && (!part || part === 'card') ? (
+        <div className="mt-2 flex flex-col gap-1 border-t border-line pt-2" role="group" aria-label="Words on this screen">
+          <span className="text-2xs font-medium uppercase tracking-wide text-fg-faint">Words (Game rules)</span>
+          {words
+            .filter((k) => rulesInfo.params[k] && paramShown(rulesInfo.params[k]!, rulesInfo.params, rulesOverrides))
+            .map((k) => (
+              <ParamRow key={k} ids={[rulesId]} behavior="GameRules" behaviorTitle="Game rules" paramKey={k} spec={rulesInfo.params[k]!} overridesList={[rulesOverrides]} />
+            ))}
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+function SettingsPanel({ screen, part, left, look }: { screen: PreviewScreen; part: UiPart | null; left: boolean; look: string; hasRules: boolean; rulesId: string | null }) {
   const panelStyle = { '--field-label-width': '92px' } as CSSProperties
   // Folded to a small button, so the whole screen shows in a narrow view.
   const [folded, setFolded] = useState(false)
@@ -296,31 +335,7 @@ function SettingsPanel({ screen, part, left, look, hasRules, rulesId }: { screen
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 py-2">
-        {!style ? (
-          <div className="flex flex-col gap-2 pb-2 text-xs text-fg-subtle">
-            <p>Drag any part to move it, or its corner to size it. Fonts, colors and corners are set here.</p>
-            <Button size="sm" variant="secondary" onClick={() => commitScene('Add screen style', (d) => writeStyle(d, {}))}>
-              Style these screens
-            </Button>
-          </div>
-        ) : part ? (
-          partKeys(part).map(styleRow)
-        ) : (
-          <>
-            <p className="pb-1 text-2xs text-fg-subtle">Over the {look} look. Click a part to place it; drag it or its corner.</p>
-            {LOOK_KEYS.map(styleRow)}
-          </>
-        )}
-        {hasRules && rulesInfo && rulesId && words.length && (!part || part === 'card') ? (
-          <div className="mt-2 flex flex-col gap-1 border-t border-line pt-2" role="group" aria-label="Words on this screen">
-            <span className="text-2xs font-medium uppercase tracking-wide text-fg-faint">Words (Game rules)</span>
-            {words
-              .filter((k) => rulesInfo.params[k] && paramShown(rulesInfo.params[k]!, rulesInfo.params, rulesOverrides))
-              .map((k) => (
-                <ParamRow key={k} ids={[rulesId]} behavior="GameRules" behaviorTitle="Game rules" paramKey={k} spec={rulesInfo.params[k]!} overridesList={[rulesOverrides]} />
-              ))}
-          </div>
-        ) : null}
+        <PartSettingsBody screen={screen} part={part} look={look} />
       </div>
     </div>
   )

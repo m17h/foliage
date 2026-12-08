@@ -34,6 +34,9 @@ import type {
   SceneReadResult,
 } from './project'
 
+/** Shortcuts the main process forwards from anywhere in the window (`app:shortcut`). */
+export type AppShortcut = 'palette' | 'play.toggle' | 'play.pause' | 'play.step' | 'play.restart'
+
 export interface AppInfo {
   name: string
   version: string
@@ -209,9 +212,10 @@ export interface IpcEventMap {
   'game:types': GameTypesInfo
   /**
    * An app-wide shortcut pressed anywhere in the window, including inside the
-   * running game's frame, which editor key listeners never see (Mod+K: Find anything).
+   * running game's frame, which editor key listeners never see (Mod+K: Find anything;
+   * F5, F6, F7, Shift+F5: the play commands).
    */
-  'app:shortcut': { command: 'palette' }
+  'app:shortcut': { command: AppShortcut }
   /** How far an export is (Export game, from the dialog or the AI). */
   'export:progress': ExportProgress
   /** An export started by the AI: write unsaved edits now, then answer `export:flushed` with the id. */

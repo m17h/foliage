@@ -65,7 +65,8 @@ export const engineSchemas = {
     transform: transform.optional(), components, select: z.boolean().optional().describe('Select it (default: the user\'s selection stays)'), layer: z.string().min(1).optional(),
     entities: z.array(z.record(z.string(), z.unknown())).min(1).max(500).optional().describe('Many in ONE undo step instead: [{preset, id?, name?, parent?, transform?, components?, layer?}, ...]; parent may be an id given earlier in the list') },
   update_entity: { id: id.optional(), patch: z.object({ name: z.string().min(1).optional(), enabled: z.boolean().optional(), transform: transform.optional(), components, layer: z.string().min(1).nullable().optional() }).strict().optional(), parent, replace,
-    updates: z.array(z.record(z.string(), z.unknown())).min(1).max(1000).optional().describe('Many in ONE undo step instead: [{id, patch, parent?, replace?}, ...]') },
+    fromGame: z.boolean().optional().describe('Paused game: transform = where it is in the game now (patch fields win)'),
+    updates: z.array(z.record(z.string(), z.unknown())).min(1).max(1000).optional().describe('Many in ONE undo step instead: [{id, patch, parent?, replace?, fromGame?}, ...]') },
   delete_entities: { ids },
   // Zod 4 partial() still applies inner defaults. Strip those defaults so a
   // background-only patch never resets the scene's ambient lighting.
@@ -92,7 +93,7 @@ export const engineSchemas = {
     behaviors: z.boolean().optional().describe('Also list the behaviors the code defines (name, description, parameters with types and defaults, source file) as the editor shows them'),
   },
   play_game: {
-    mode: z.enum(PLAY_MODES).optional().describe('start (default): save, rebuild, (re)start the saved scene, then the test fields; running: the running game, not restarted; stop: back to editing'),
+    mode: z.enum(PLAY_MODES).optional().describe('start (default): save, rebuild, (re)start the saved scene, then the test fields; running: act on the running game; stop: back to editing'),
     scene: z.string().min(1).max(500).optional().describe('start: project-relative scene file, e.g. "scenes/main.scene.json" (default: the one open in the editor)'),
     restart: z.boolean().optional().describe('start while running: true (default) restarts with the latest code and saved scene; false leaves it running'),
     waitMs: z.number().int().min(0).max(10_000).optional().describe('start: ms to run before reporting (default 1500)'),
@@ -104,6 +105,9 @@ export const engineSchemas = {
     sinceConsoleId: z.number().int().min(0).optional().describe('running report: only console lines after this id (the last you saw)'),
     entities: z.boolean().optional().describe('running report: include the entity snapshot (default true)'),
     maxSize: z.number().int().positive().max(4096).optional().describe('Screenshot size limit, px (default 1280)'),
+    pause: z.boolean().optional().describe('true pauses (then pick, view, fromGame), false continues'),
+    pick: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict().optional(),
+    view: z.object({ at: Vec3Schema, from: Vec3Schema.optional() }).strict().optional(),
   },
 }
 
@@ -122,7 +126,9 @@ export async function engineToolCall<M extends EngineRpcMethod>(invoke: EngineIn
 }
 
 const createItem = z.object({ preset: z.enum(ENTITY_PRESETS), id: z.string().min(1).max(100).optional(), name: z.string().min(1).optional(), parent, transform: transform.optional(), components, layer: z.string().min(1).optional() }).strict()
-const updateItem = z.object({ id, patch: engineSchemas.update_entity.patch.unwrap(), parent, replace }).strict()
+const updateItem = z.object({ id, patch: engineSchemas.update_entity.patch, parent, replace, fromGame: engineSchemas.update_entity.fromGame }).strict()
+  .refine((u) => u.patch || u.fromGame, { message: 'Give patch, or fromGame: true', path: ['patch'] })
+  .transform((u) => ({ ...u, patch: u.patch ?? {} }))
 
 /** Many creations or edits in one undo step: each item checked first, so a mistake changes nothing. */
 async function batchCall(invoke: EngineInvoker, kind: 'create' | 'update', items: Record<string, unknown>[], first: Record<string, unknown>[]) {
@@ -154,6 +160,65 @@ async function noted<T extends { content: unknown[] }>(result: Promise<T>, note:
  * refused, naming only the fields actually given.
  */
 export function playGame(invoke: EngineInvoker, p: PlayInput) {
+  const { pause, pick, view, ...rest } = p
+  if (pause !== undefined || pick || view) return pausedGame(invoke, p)
+  return playGameAs(invoke, rest)
+}
+
+type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
+type Result = { isError?: boolean; content: Content[] }
+
+/**
+ * The paused game: pause or continue, pick (what is at a point), view (a picture from elsewhere while
+ * paused), then whatever else the call asks of the running game (input, capture, stop, report), in that
+ * order. Without a mode these act on the running game (mode "running").
+ */
+async function pausedGame(invoke: EngineInvoker, p: PlayInput): Promise<Result> {
+  const { pause, pick, view, ...rest } = p
+  const mode = rest.mode ?? 'running'
+  const named = ['pause', 'pick', 'view'].filter((k) => p[k as keyof PlayInput] !== undefined).join(', ')
+  if (mode !== 'running') return fail(`${named} act on the running game: use mode "running" (or leave mode out).`)
+  if (pause && rest.input) return fail('input plays the game: give pause: false to continue first, or leave pause out.')
+  if (view && !rest.capture) return fail('view is where the picture is taken from: give capture with it.')
+  if (view && pause === false) return fail('view works on the paused game: leave out pause: false (continue after the picture).')
+  const out: Content[] = []
+  const step = async (result: Promise<Result>) => {
+    const r = await result
+    out.push(...r.content)
+    return !r.isError
+  }
+  if (pause !== undefined && !(await step(engineToolCall(invoke, 'game.pause', { pause })))) return { isError: true, content: out }
+  if (pick && !(await step(engineToolCall(invoke, 'game.pick', pick)))) return { isError: true, content: out }
+  if (view) {
+    const colliders = rest.capture === 'colliders' ? { colliders: true as const } : rest.capture === 'navmesh' ? { navmesh: true } : {}
+    if (!(await step(viewCapture(invoke, view, { maxSize: rest.maxSize, ...colliders })))) return { isError: true, content: out }
+  }
+  const more = { ...rest, mode: 'running' as const, capture: view ? undefined : rest.capture }
+  if (more.input || more.watch || more.capture || more.stop) {
+    const r = await playGameAs(invoke, more)
+    return { ...(r.isError ? { isError: true } : {}), content: [...out, ...(r.content as Content[])] }
+  }
+  return { content: out }
+}
+
+/** A picture of the paused game from `view` (Look around); the user's view is put back unless they were looking around. */
+async function viewCapture(invoke: EngineInvoker, view: { at: [number, number, number]; from?: [number, number, number] }, params: EngineRpcParams<'game.capture'>): Promise<Result> {
+  let before: { wasLookingAround: boolean }
+  try {
+    before = await invoke('game.view', view)
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] }
+  }
+  try {
+    const shot = await engineToolCall(invoke, 'game.capture', params)
+    const note = before.wasLookingAround ? 'The user was looking around: their view now shows this one.' : "Taken from that view; the user's view is back as it was."
+    return { ...shot, content: [...(shot.content as Content[]), { type: 'text', text: note }] }
+  } finally {
+    if (!before.wasLookingAround) await invoke('game.view', { off: true }).catch(() => undefined)
+  }
+}
+
+function playGameAs(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'pick' | 'view'>) {
   const { mode = 'start', scene, restart, waitMs, input, watch, capture, stop, consoleLimit, sinceConsoleId, entities, maxSize } = p
   const colliders = capture === 'colliders' ? { colliders: true as const } : capture === 'navmesh' ? { navmesh: true } : {}
   const given = (fields: Record<string, unknown>) => Object.entries(fields).filter(([, v]) => v !== undefined).map(([k]) => k)
@@ -212,8 +277,8 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
     tool('update_entity', 'Update live entities: one, or many in one undo step with updates. Only supplied fields change; locked objects refuse. Transform merges by vector field; components merge (behaviors per parameter), null deletes; replace: true swaps whole components. Parent omitted keeps; null reparents to root. layer null: inherit.', engineSchemas.update_entity, (p) => {
       const { updates, ...one } = p
       if (updates) return batchCall(invoke, 'update', updates, one.id ? [one] : [])
-      if (!one.id || !one.patch) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'Give id and patch (one entity) or updates (several).' }] })
-      return engineToolCall(invoke, 'scene.updateEntity', one as EngineRpcParams<'scene.updateEntity'>)
+      if (!one.id || !(one.patch || one.fromGame)) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'Give id and patch or fromGame (one entity), or updates (several).' }] })
+      return engineToolCall(invoke, 'scene.updateEntity', { ...one, patch: one.patch ?? {} } as EngineRpcParams<'scene.updateEntity'>)
     }),
     tool('delete_entities', 'Delete entities AND all descendants from the live scene. Undoable; locked objects refuse.', engineSchemas.delete_entities, (p) => engineToolCall(invoke, 'scene.deleteEntities', p)),
     tool('set_environment', 'Change the 3D look in one undoable step: mood first, then sky/fog/look fields merged over it (null removes; fields: engine_reference("look")), then timeOfDay; sound. Colors hex. Omitted fields unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p)),
@@ -225,7 +290,7 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
       const list = await engineToolCall(invoke, 'game.listBehaviors', {})
       return { ...(list.isError ? { isError: true } : {}), content: [...check.content, ...list.content] }
     }),
-    compactTool('play_game', 'Run and test the game; never add test code to it. Reports errors, first console lines, stats, entities, placement (floating, in walls, off the map) and events (what fired, failed links). Test in the SAME call: input steps held like a player, watch, capture, stop; after each step: positions, animations, facing, console. mode running with nothing else: full report (console lines with ids and file:line, fps, entities); capture alone: screenshot with HUD.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED): true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: KeyboardEvent.code ("KeyW") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]` } }, (p) => playGame(invoke, p)),
+    compactTool('play_game', 'Run and test the game; never add test code to it. Reports errors, first console lines, stats, entities, placement (floating, in walls, off the map) and events (what fired, failed links). Test in the SAME call: input steps held like a player, watch, capture, stop; after each step: positions, animations, facing, console. mode running with nothing else: full report (console lines with ids and file:line, fps, entities); capture alone: screenshot with HUD.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED): true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: KeyboardEvent.code ("KeyW") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]`, pick: 'What is here (0..1 of the view): UI, objects', view: 'Paused: picture from here' } }, (p) => playGame(invoke, p)),
     referenceTool(),
     ...boardTools(invoke),
     ...pixelTools(invoke),

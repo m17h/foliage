@@ -309,12 +309,13 @@ export function entitiesFor(source: PlaceSource, transform: { position: Vec3; ro
  * Places a reusable object (or kit object) standing on what is under a
  * viewport point, or in the middle of the view. Resolves the new copy's id.
  */
-export async function placeObject(path: string, at?: { x: number; y: number }): Promise<string | null> {
+export async function placeObject(path: string, at?: { x: number; y: number } | { world: Vec3 }): Promise<string | null> {
   const file = await materializeObject(path)
   if (!file) return null
   await ensureObjects([file])
   const viewport = worldViewport()
-  const point = viewport?.placePoint(at) ?? { position: [0, 0, 0] as Vec3, normal: [0, 1, 0] as Vec3 }
+  // A point of the world (a drop on the paused game) or of the viewport.
+  const point = at && 'world' in at ? { position: [...at.world] as Vec3 } : (viewport?.placePoint(at) ?? { position: [0, 0, 0] as Vec3, normal: [0, 1, 0] as Vec3 })
   const entities = newCopyEntities(file, { position: point.position })
   if (!entities) return null
   const [id] = addGroups(`Add ${entities[0]!.name}`, [entities])

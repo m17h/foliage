@@ -12,7 +12,7 @@ import {
   type EntitySummary,
   type RendererEngineRpcMethod,
 } from '@shared/engine-rpc'
-import { EnvironmentSchema, EntitySchema, Vec3Schema, type Entity, type SceneDoc } from '@shared/scene'
+import { EnvironmentSchema, EntitySchema, Vec3Schema, type Entity, type SceneDoc, type Transform } from '@shared/scene'
 import { patchEnvironment } from '@shared/look/patch'
 import { findMood, sceneTimeOfDay } from '@shared/look/moods'
 import { QUALITY_LEVELS } from '@shared/look/schema'
@@ -33,7 +33,7 @@ import { runAsAi } from '@/store/ai-edits'
 import { takeClaudeNotes } from '@/store/pixel-scope'
 import { projectStore } from '@/store/project'
 import { getViewportHandle } from '@/viewport/handle'
-import { gameCanvasCapture, gameState, gameViewRect, listBehaviors, playGame, sendGameInput, stopGame } from '@/play/agent'
+import { gameCanvasCapture, gameState, gameViewRect, listBehaviors, pauseGame, pickInGame, playGame, sendGameInput, startsFromGame, stopGame, viewPausedGame } from '@/play/agent'
 import { setGameNavmesh, setGameOutlines } from '@/play/controller'
 import { findBehavior, playStore } from '@/store/play'
 import { behaviorListProblem } from '@shared/param-list'
@@ -161,11 +161,20 @@ function buildEntity(doc: SceneDoc, params: EngineRpcMethods['scene.createEntity
   return entity
 }
 
+/** Where the objects of `fromGame` updates are in the paused game, as scene-file transforms (empty when none asks). */
+function gameStarts(updates: readonly EngineRpcMethods['scene.updateEntity']['params'][]): Promise<Map<string, Transform>> {
+  const ids = updates.filter((u) => u.fromGame).map((u) => u.id)
+  return ids.length ? startsFromGame(ids) : Promise.resolve(new Map())
+}
+
 /** The scene after an update call (the same doc when nothing changes), without committing it. */
-function applyUpdate(doc: SceneDoc, { id, patch, parent, replace }: EngineRpcMethods['scene.updateEntity']['params']): SceneDoc {
+function applyUpdate(doc: SceneDoc, { id, patch, parent, replace, fromGame }: EngineRpcMethods['scene.updateEntity']['params'], live?: Map<string, Transform>): SceneDoc {
   const current = requireEntity(doc, id)
   if (parent !== undefined && parent !== null) requireEntity(doc, parent)
   const { layer, ...rest } = patch ?? {}
+  // fromGame: where it is in the paused game becomes its start; transform fields given in the patch win.
+  const start = fromGame ? live?.get(id) : undefined
+  if (start) rest.transform = { ...start, ...rest.transform }
   if (layer) requireLayer(doc, layer)
   // Components merge so a small change keeps what it does not mention (the user's tuned values); replace: whole components.
   checkBehaviorLists(rest.components as Record<string, unknown> | undefined)
@@ -185,6 +194,38 @@ function applyUpdate(doc: SceneDoc, { id, patch, parent, replace }: EngineRpcMet
   if (next === doc) return doc
   const entity = validated(requireEntity(next, id))
   return { ...next, entities: next.entities.map((e) => (e.id === id ? entity : e)) }
+}
+
+/** Many creations and edits in one undo step (scene.batch). */
+function batchUpdate({ create = [], update = [] }: EngineRpcMethods['scene.batch']['params'], live?: Map<string, Transform>): EngineRpcMethods['scene.batch']['result'] {
+  const doc = requireDoc()
+  if (!create.length && !update.length) throw new Error('Nothing to do: give entities to create or updates.')
+  let next = doc
+  const created: { id: string; name: string }[] = []
+  for (const [i, params] of create.entries()) {
+    try {
+      // Parents may be entities created earlier in the same call.
+      const entity = buildEntity(next, params)
+      next = params.layer ? setEntitiesLayer(addEntity(next, entity), [entity.id], params.layer) : addEntity(next, entity)
+      created.push({ id: entity.id, name: entity.name })
+    } catch (error) { throw new Error(`entities[${i}]: ${error instanceof Error ? error.message : String(error)} (nothing was changed)`) }
+  }
+  for (const [i, params] of update.entries()) {
+    try { next = applyUpdate(next, params, live) } catch (error) { throw new Error(`updates[${i}] (${params.id}): ${error instanceof Error ? error.message : String(error)} (nothing was changed)`) }
+  }
+  const label = create.length && update.length ? `Agent: create ${create.length} and edit ${update.length} objects` : create.length ? (create.length === 1 ? `Agent: create ${created[0]!.name}` : `Agent: create ${create.length} objects`) : `Agent: edit ${update.length} objects`
+  if (next !== doc) sceneStore.getState().commit(label, () => next)
+  return { created, updated: update.map((u) => u.id) }
+}
+
+/** One edit (scene.updateEntity). */
+function updateOne(params: EngineRpcMethods['scene.updateEntity']['params'], live?: Map<string, Transform>): EngineRpcMethods['scene.updateEntity']['result'] {
+  const doc = requireDoc()
+  const current = requireEntity(doc, params.id)
+  const next = applyUpdate(doc, params, live)
+  if (next === doc) return { entity: current }
+  sceneStore.getState().commit(`Agent: edit ${current.name}`, () => next)
+  return { entity: requireEntity(requireDoc(), params.id) }
 }
 
 const handlers: Handlers = {
@@ -229,35 +270,9 @@ const handlers: Handlers = {
     return { entity: requireEntity(requireDoc(), entity.id) }
   },
 
-  'scene.batch'({ create = [], update = [] }) {
-    const doc = requireDoc()
-    if (!create.length && !update.length) throw new Error('Nothing to do: give entities to create or updates.')
-    let next = doc
-    const created: { id: string; name: string }[] = []
-    for (const [i, params] of create.entries()) {
-      try {
-        // Parents may be entities created earlier in the same call.
-        const entity = buildEntity(next, params)
-        next = params.layer ? setEntitiesLayer(addEntity(next, entity), [entity.id], params.layer) : addEntity(next, entity)
-        created.push({ id: entity.id, name: entity.name })
-      } catch (error) { throw new Error(`entities[${i}]: ${error instanceof Error ? error.message : String(error)} (nothing was changed)`) }
-    }
-    for (const [i, params] of update.entries()) {
-      try { next = applyUpdate(next, params) } catch (error) { throw new Error(`updates[${i}] (${params.id}): ${error instanceof Error ? error.message : String(error)} (nothing was changed)`) }
-    }
-    const label = create.length && update.length ? `Agent: create ${create.length} and edit ${update.length} objects` : create.length ? (create.length === 1 ? `Agent: create ${created[0]!.name}` : `Agent: create ${create.length} objects`) : `Agent: edit ${update.length} objects`
-    if (next !== doc) sceneStore.getState().commit(label, () => next)
-    return { created, updated: update.map((u) => u.id) }
-  },
-
-  'scene.updateEntity'(params) {
-    const doc = requireDoc()
-    const current = requireEntity(doc, params.id)
-    const next = applyUpdate(doc, params)
-    if (next === doc) return { entity: current }
-    sceneStore.getState().commit(`Agent: edit ${current.name}`, () => next)
-    return { entity: requireEntity(requireDoc(), params.id) }
-  },
+  // fromGame asks the paused game first; without it the edit lands synchronously, as always.
+  'scene.batch': (params) => (params.update?.some((u) => u.fromGame) ? gameStarts(params.update).then((live) => batchUpdate(params, live)) : batchUpdate(params)),
+  'scene.updateEntity': (params) => (params.fromGame ? gameStarts([params]).then((live) => updateOne(params, live)) : updateOne(params)),
 
   'scene.deleteEntities'({ ids }) {
     const doc = requireDoc()
@@ -319,6 +334,9 @@ const handlers: Handlers = {
   'game.canvasCapture': (params) => gameCanvasCapture(params),
   'game.outlines': (params) => ({ ok: setGameOutlines(params.on, params.tiles !== false) }),
   'game.navmesh': (params) => ({ ok: setGameNavmesh(params.on, 'capture') }),
+  'game.pause': (params) => pauseGame(params),
+  'game.pick': (params) => pickInGame(params),
+  'game.view': (params) => viewPausedGame(params),
   ...boardHandlers,
   ...pixelHandlers,
   ...pixelCraftHandlers,
@@ -414,7 +432,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       transform, components, select: z.boolean().optional(), layer: z.string().min(1).optional(),
     })
     const updateParams = z.strictObject({
-      id, parent: id.nullable().optional(), replace: z.boolean().optional(),
+      id, parent: id.nullable().optional(), replace: z.boolean().optional(), fromGame: z.boolean().optional(),
       patch: z.strictObject({ name: z.string().optional(), enabled: z.boolean().optional(), transform, components, layer: z.string().min(1).nullable().optional() }),
     })
     const schemas = {
@@ -456,6 +474,9 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       'game.canvasCapture': z.strictObject({ maxSize: z.number().int().min(16).max(4096).optional() }),
       'game.outlines': z.strictObject({ on: z.boolean(), tiles: z.boolean().optional() }),
       'game.navmesh': z.strictObject({ on: z.boolean() }),
+      'game.pause': z.strictObject({ pause: z.boolean() }),
+      'game.pick': z.strictObject({ x: z.number().finite().min(0).max(1), y: z.number().finite().min(0).max(1) }),
+      'game.view': z.union([z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional() }), z.strictObject({ off: z.literal(true) })]),
       ...boardSchemas,
       ...pixelSchemas,
       ...pixelCraftSchemas,

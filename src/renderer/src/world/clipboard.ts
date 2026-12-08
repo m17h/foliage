@@ -215,6 +215,14 @@ function groupsOf(entities: Entity[], roots: readonly string[]): Entity[][] {
   })
 }
 
+/** Where the pointer is in the world when something other than the viewport shows the scene (the paused game), or null. */
+let pastePointSource: (() => Promise<Vec3 | null>) | null = null
+
+/** The paused game's overlay says where its pointer is in the world (play/edit); null: the viewport's pointer again. */
+export function setPastePointSource(source: (() => Promise<Vec3 | null>) | null): void {
+  pastePointSource = source
+}
+
 /** Paste: at the pointer (standing on what is under it) or, `inPlace`, where the objects were. One undo step. */
 export async function pasteObjects(inPlace = false): Promise<string[]> {
   const store = sceneStore.getState()
@@ -231,7 +239,10 @@ export async function pasteObjects(inPlace = false): Promise<string[]> {
   const viewport = worldViewport()
   let offset: Vec3 = [0, 0, 0]
   const pointer = viewportPointer()
-  if (!inPlace && viewport) {
+  // Over the paused game: where its pointer is in the game's world.
+  const gamePoint = !inPlace && pastePointSource ? await pastePointSource().catch(() => null) : null
+  if (gamePoint) offset = [gamePoint[0] - clip.anchor[0], gamePoint[1] - clip.anchor[1], flat ? 0 : gamePoint[2] - clip.anchor[2]]
+  else if (!inPlace && viewport) {
     const point = viewport.placePoint(pointer ?? undefined)
     offset = [point.position[0] - clip.anchor[0], point.position[1] - clip.anchor[1], flat ? 0 : point.position[2] - clip.anchor[2]]
   }

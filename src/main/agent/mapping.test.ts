@@ -96,7 +96,12 @@ describe('labels, context, usage and errors', () => {
     expect(busy).toContain('"recent":["Move Cube","Delete Lamp"]')
     expect(busy).toContain('"play":"paused"')
     expect(busy).toContain('"consoleErrors":2')
-    expect(userPrompt({ threadId: 't', provider: 'claude', text: 'x', permissionMode: 'ask', model: null, context: { scenePath: null, selection: [] } })).not.toMatch(/screen|recent|consoleErrors|changedByUser/)
+    expect(userPrompt({ threadId: 't', provider: 'claude', text: 'x', permissionMode: 'ask', model: null, context: { scenePath: null, selection: [] } })).not.toMatch(/screen|recent|consoleErrors|changedByUser|pausedGame/)
+    // The paused game: what the user picked there (4g), right after the play state.
+    const paused = userPrompt({ threadId: 't', provider: 'claude', text: 'x', permissionMode: 'ask', model: null, context: { scenePath: 'scenes/main.scene.json', selection: [{ id: 'crate', name: 'Crate' }], play: 'paused', pausedGame: { scene: 'scenes/main.scene.json', selected: [{ id: 'crate', name: 'Crate', at: [12.3, 0, 4.1], startsAt: [2, 0, 1] }] } } })
+    expect(paused).toContain('"play":"paused","pausedGame":{"scene":"scenes/main.scene.json","selected":[{"id":"crate","name":"Crate","at":[12.3,0,4.1],"startsAt":[2,0,1]}]}')
+    const spawned = userPrompt({ threadId: 't', provider: 'claude', text: 'x', permissionMode: 'ask', model: null, context: { scenePath: null, selection: [], play: 'paused', pausedGame: { scene: 's', spawned: { id: 'arrow-7', name: 'Arrow', madeBy: 'Bow on “Player” · behaviors/Bow.ts:42' } } } })
+    expect(spawned).toContain('"spawned":{"id":"arrow-7","name":"Arrow","madeBy":"Bow on “Player” · behaviors/Bow.ts:42"}')
     // What the user changed by hand since the last reply; nothing when there is none.
     const hand = userPrompt({ threadId: 't', provider: 'claude', text: 'x', permissionMode: 'ask', model: null, context: { scenePath: null, selection: [], handEdits: ['Enemy (e1): Enemy.speed 3 → 5'] } })
     expect(hand).toContain('"changedByUserSinceYourLastReply":["Enemy (e1): Enemy.speed 3 → 5"]')

@@ -10,6 +10,7 @@ type Modules = {
   history: typeof import('./history-stamp')
   sliders: typeof import('@/sliders/store')
   terrain: typeof import('@/terrain/store')
+  pause: typeof import('@/play/edit/store')
 }
 let m: Modules
 
@@ -23,6 +24,7 @@ beforeAll(async () => {
     history: await import('./history-stamp'),
     sliders: await import('@/sliders/store'),
     terrain: await import('@/terrain/store'),
+    pause: await import('@/play/edit/store'),
   }
   const stop = m.hand.startHandEdits()
   return () => stop()
@@ -153,5 +155,23 @@ describe('what the user changed by hand since the last message', () => {
     m.terrain.terrainStore.setState({ past: [terrainStep('Sculpt'), terrainStep('Sculpt'), terrainStep('Paint grass'), terrainStep('Agent: raise', true)] as never })
     expect(send()).toEqual(['Slider "Jump height" (sliders.json): 4 → 6', 'terrain/main.terrain.json: Sculpt ×2, Paint grass'])
     expect(send()).toEqual([])
+  })
+
+  it('says which edits were made in the paused game (BUILD-PLAN 4g)', () => {
+    send()
+    m.pause.pauseEditStore.setState({ editing: true })
+    try {
+      state().commit('Move', moveTo('e1', [2, 0, 1]))
+    } finally {
+      m.pause.pauseEditStore.setState({ editing: false })
+    }
+    state().commit('Move', moveTo('w1', [1, 1, 1]))
+    expect(send()).toEqual(['Enemy (e1) (in the paused game): moved to [2, 0, 1]', 'Well (w1): moved to [1, 1, 1]'])
+    // Given back (the message was not sent): still told as made in the paused game.
+    m.pause.pauseEditStore.setState({ editing: true })
+    state().commit('Move', moveTo('e1', [5, 0, 1]))
+    m.pause.pauseEditStore.setState({ editing: false })
+    m.hand.takeHandEdits('thread').giveBack()
+    expect(send()).toEqual(['Enemy (e1) (in the paused game): moved to [5, 0, 1]'])
   })
 })

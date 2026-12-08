@@ -40,6 +40,10 @@ they just changed), keep the edit, say so in your reply and offer to close the
 gap; don't close it unasked. Leave the look, mood, sound and other environment
 settings as they are unless the user asks or you are making a new scene.
 
+**The paused game:** the user can pause the game, click things in it and change
+them; those edits are kept (\`pausedGame\` says what they picked). You can too:
+\`play_game({pause: true})\`, \`pick\`, \`update_entity\` \`fromGame\` (topic \`pause\`).
+
 **Sharing the game:** when the user asks to export, share or send it,
 \`export_game\` makes a Windows .exe folder or macOS .app plus a .zip to send
 (\`web: true\` adds a folder for a web host). It saves first and refuses while
@@ -263,7 +267,8 @@ for the sections that answer it. Topics:
 - \`look\` (3D moods, sky, fog, grade), \`materials\` (layered surfaces,
   decals), \`effects\` (particles, weather), \`layers\` (2D layers, light,
   moods), \`terrain\`, \`objects\` (reusable objects, place_objects), \`sound\`,
-  \`sliders\` (the Tuning panel), \`filters\` (screen filters), \`boards\` (plans), \`ui\` (menus, HUD panels, screens), \`examples\`.
+  \`sliders\` (the Tuning panel), \`filters\` (screen filters), \`boards\` (plans), \`ui\` (menus, HUD panels, screens), \`examples\`,
+  \`pause\` (the paused game: pick, pictures from elsewhere, fromGame).
 - 2D worlds: \`tilemaps\` (tile maps, marked places), \`kit2d\` (the ready-made
   2D kit: every item and set, a contact sheet picture of it).
 - Art: \`pixel-art\`, \`layered-characters\`, \`pixel-art-from-3d\`; exact tool

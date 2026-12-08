@@ -340,18 +340,18 @@ exist is **Claude does the hard work, and you can point at anything and change i
   spawner object or the code file); edits go there, or "Ask AI about this" names it for Claude.
 
 **Stages, in order:**
-- [ ] **G1. Click to select in the paused game** (3D and 2D). The game answers what is under
+- [x] **G1. Click to select in the paused game** (3D and 2D; done 2026-12-08, chunks 1 and 3). The game answers what is under
   the pointer (new `pick` message in `src/shared/play.ts`), the editor selects it, outlines
   it in the game view and shows its card in the inspector. Edits reach the paused game at
   once (new live set message for transforms, look and components) and save to the scene. (M)
-- [ ] **G2. Handles on the paused game**: move, rotate and scale drawn over the paused frame
-  with the game's own camera. (M)
+- [x] **G2. Handles on the paused game**: move, rotate and scale drawn over the paused frame
+  with the game's own camera. (M) (done 2026-12-08, chunk 3, with Look around and drops from Assets)
 - [ ] **G3. Click the game's UI**: HUD parts, title, pause and game-over screen buttons are
   clickable while paused and drag/resize like "Preview screens". (M)
 - [ ] **G4. Menus as data (UI builder)**: screens and menus Claude makes are a layout file
   the editor can show and edit by hand, not code only. Claude's guide sends custom menus
   here. (L)
-- [ ] **G5. "Ask AI about this"** on anything selected in the game, so a request carries
+- [x] **G5. "Ask AI about this"** (done 2026-12-08, chunk 3) on anything selected in the game, so a request carries
   exactly what was clicked ("make this glow", not "the second building on the left"). (S)
 
 - [x] **G6. Tuning panel works really well** (owner, 2026-12-08; done 2026-12-08: implementation notes at the end of the design): custom sliders, switches,
@@ -926,4 +926,11 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   full suite (2889 passed, 0 failed), build and `dist:dir` (compiler + type packages + Recast ship) pass.
   Not yet done: a Mac run of the packaged type checker; LOD versions are made on the main thread at
   load (~110 ms per 330k-triangle mesh); indoor light doesn't enter through doors/windows by itself.
+- 2026-12-08: 4g chunk 3, changing the paused game: overlay with the editor's handles over the game's
+  camera (3D and 2D), click/Shift/Alt selection with the copy rule, Look around, drops from Assets, object
+  menu, edit bar, Saved pill, first-pause card, in-the-moment hints, Learn entry; document-diff bridge (live
+  in the paused game, once per frame while dragging), undo back to the game pose, code changes held while
+  paused (Restart pill), game-scene tracking; inspector: Moved during play + Start here, Next play, Made
+  while playing, UI part cards; Ask AI about this with exact identities; agent `play_game` pause/pick/view,
+  `update_entity fromGame`, `pausedGame` context. G3/G4 editing of game UI by hand is chunk 4.
 - 2026-12-08: Gaussian splats removed completely (code, Settings › Experimental, World Labs/Brush/COLMAP, AI tools and guide, `fzstd`); old projects' splat components are dropped on load with one console line.

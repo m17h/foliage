@@ -19,6 +19,7 @@ import {
   Gamepad2,
   Hand,
   ListTree,
+  MousePointerClick,
   Move3d,
   PersonStanding,
   Play,
@@ -712,6 +713,7 @@ const ICONS: Record<string, { icon: LucideIcon; tint: string }> = {
   shield: { icon: Shield, tint: '#9aa4b2' },
   hand: { icon: Hand, tint: '#9aa4b2' },
   play: { icon: Play, tint: '#6fcf97' },
+  pause: { icon: MousePointerClick, tint: '#f2c94c' },
   sliders: { icon: SlidersHorizontal, tint: '#7aa2ff' },
 }
 

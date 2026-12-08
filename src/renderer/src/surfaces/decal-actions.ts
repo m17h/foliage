@@ -29,10 +29,11 @@ function nameFor(image: string): string {
 }
 
 /** Adds a decal on the surface at a viewport point (default: the middle of the view). Returns its id. */
-export function addDecal(options: { image?: string; material?: string; at?: { x: number; y: number }; size?: number } = {}): string | null {
+export function addDecal(options: { image?: string; material?: string; at?: { x: number; y: number }; place?: { position: Vec3; normal: Vec3 }; size?: number } = {}): string | null {
   const store = sceneStore.getState()
   if (!store.doc || store.doc.mode === '2d') return null
-  const place = worldViewport()?.placePoint(options.at) ?? { position: [0, 0, 0] as Vec3, normal: [0, 1, 0] as Vec3 }
+  // `place`: a point of the world and its surface's direction (a drop on the paused game).
+  const place = options.place ?? worldViewport()?.placePoint(options.at) ?? { position: [0, 0, 0] as Vec3, normal: [0, 1, 0] as Vec3 }
   const image = options.image ?? 'builtin:puddle'
   const builtin = builtinDecalName(image)
   const [width, length] = options.size ? [options.size, options.size] : ((builtin ? DECAL_INFO[builtin].size : undefined) ?? [NEW_DECAL_SCALE[0], NEW_DECAL_SCALE[2]])

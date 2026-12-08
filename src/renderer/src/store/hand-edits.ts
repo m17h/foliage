@@ -23,6 +23,7 @@
 import type { Entity, SceneDoc } from '@shared/scene'
 import { SLIDERS_FILE, type SlidersDoc } from '@shared/sliders/format'
 import { slidersStore } from '@/sliders/store'
+import { pauseEditStore } from '@/play/edit/store'
 import { isAiEdit } from './ai-edits'
 import { isAiStamp } from './history-stamp'
 import { sceneStore, type SceneState } from './scene'
@@ -46,6 +47,8 @@ interface ObjectChanges {
   name: string
   /** By setting key (see `keyOf`). */
   keys: Map<string, Change>
+  /** Changed while the game was paused to be changed (BUILD-PLAN 4g): told "(in the paused game)". */
+  paused?: boolean
 }
 
 interface Window {
@@ -146,13 +149,14 @@ function sceneChanges(before: SceneDoc, after: SceneDoc): Noted[] {
   return out
 }
 
-function note(window: Window, path: string, changes: readonly Noted[]): void {
+function note(window: Window, path: string, changes: readonly Noted[], paused = false): void {
   let scene = window.scenes.get(path)
   if (!scene) window.scenes.set(path, (scene = new Map()))
   for (const c of changes) {
     let object = scene.get(c.id)
     if (!object) scene.set(c.id, (object = { name: c.name, keys: new Map() }))
     object.name = c.name
+    if (paused) object.paused = true
     const known = object.keys.get(c.key)
     if (known) known.to = c.to
     else object.keys.set(c.key, { from: c.from, to: c.to })
@@ -183,7 +187,8 @@ function followScene(next: SceneState, prev: SceneState): void {
   if (!user) return
   const changes = sceneChanges(prev.doc!, next.doc!)
   if (!changes.length) return
-  for (const window of windows.values()) note(window, next.path!, changes)
+  const paused = pauseEditStore.getState().editing
+  for (const window of windows.values()) note(window, next.path!, changes, paused)
 }
 
 // --- describing --------------------------------------------------------------
@@ -269,7 +274,7 @@ function sceneLines(path: string, objects: Map<string, ObjectChanges>): string[]
     }
     if (parts.length > MAX_PARTS) parts = [...parts.slice(0, MAX_PARTS - 1), `${parts.length - MAX_PARTS + 1} more`]
     const label = id ? `${current?.name ?? object.name} (${id})` : object.name
-    lines.push(clip(`${label}${where}: ${parts.join('; ')}`))
+    lines.push(clip(`${label}${where}${object.paused ? ' (in the paused game)' : ''}: ${parts.join('; ')}`))
   }
   return lines
 }
@@ -375,7 +380,7 @@ export function takeHandEdits(threadId: string): HandEditsTaken {
       // What changed since stays on top of what was taken.
       for (const [path, objects] of fresh.scenes) {
         for (const [id, object] of objects) {
-          note(old, path, [...object.keys].map(([key, change]) => ({ id, name: object.name, key, from: change.from, to: change.to })))
+          note(old, path, [...object.keys].map(([key, change]) => ({ id, name: object.name, key, from: change.from, to: change.to })), object.paused)
         }
       }
       windows.set(threadId, old)

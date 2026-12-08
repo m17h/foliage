@@ -20,6 +20,7 @@ import {
 import type { Vec3Tuple } from '@/components/ui'
 import { useSceneStore } from '@/store/scene'
 import { applyToEntities, commitEntities, describeEntities, makeGesture, useEntitySlice } from './edit'
+import { MovedDuringPlay } from '@/play/edit/inspector'
 
 type TransformKey = keyof Transform
 
@@ -235,6 +236,8 @@ export function TransformSection({ ids }: { ids: readonly string[] }) {
           <VectorRow ids={ids} field="scale" locked={scaleLocked} onLockedChange={onLockedChange} />
         </>
       )}
+      {/* The paused game: it is somewhere else in the game than where it starts (Start here). */}
+      <MovedDuringPlay ids={ids} />
     </Section>
   )
 }

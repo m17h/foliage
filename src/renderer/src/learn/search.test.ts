@@ -9,6 +9,10 @@ import './entries'
  * [question, the right answer (or answers equally right), the open scene's kind]
  */
 const PHRASINGS: [string, string | string[], ('2d' | '3d')?][] = [
+  // Changing the paused game (play/edit)
+  ['pause and change', 'play.pauseEdit'],
+  ['look around while paused', 'play.pauseEdit'],
+  ['start here', 'play.pauseEdit'],
   // Preview screens (menus and HUD by hand)
   ['move the hud', 'play.screens'],
   ['change the menu font', 'play.screens'],

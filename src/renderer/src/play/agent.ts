@@ -6,10 +6,14 @@ import type {
   GameBuildSummary,
   GameConsoleLine,
   GameInputStep,
+  GamePickMaker,
+  GamePickReport,
   GamePlayReport,
   GameStateReport,
 } from '@shared/engine-rpc'
-import type { ConsoleEntry, SyntheticInput } from '@shared/play'
+import { PICK_MAX, type ConsoleEntry, type PlayStatus, type SpawnOrigin, type SyntheticInput } from '@shared/play'
+import type { Transform, Vec3 } from '@shared/scene'
+import { findEntity } from '@shared/scene-ops'
 import { playStore } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
@@ -18,6 +22,10 @@ import { behaviorsSettled, captureGameCanvas, currentSession, flushConsole, next
 import { playFrameRect } from './frames'
 import { checkSceneLinks, linkProblemLines, traceSummary } from '@shared/event-trace'
 import { useTraceStore } from './trace-store'
+import { liveStart, madeAt } from './edit/actions'
+import { getPauseEditHandle } from './edit/handle'
+import { pick, poses, sceneIsLive } from './edit/session'
+import { pauseEditStore } from './edit/store'
 
 const MAX_TEXT = 1000
 const STACK_LINES = 6
@@ -148,7 +156,7 @@ export function gameState(params: { consoleLimit?: number; sinceConsoleId?: numb
 export async function sendGameInput(params: { steps: GameInputStep[]; consoleLimit?: number }): Promise<GameStateReport & { inputMs: number }> {
   const session = currentSession()
   if (!session || !session.started) throw new Error('The game is not running. Start it with play_game first.')
-  if (playStore.getState().status === 'paused') throw new Error('The game is paused. Resume it before sending input.')
+  if (playStore.getState().status === 'paused') throw new Error('The game is paused. Continue it with play_game({pause: false}) first (it can go in the same call as input).')
   const firstEntry = nextConsoleId()
   const firstEvent = lastEventSeq()
   const started = performance.now()
@@ -208,4 +216,135 @@ export function gameViewRect() {
   if (!rect) throw new Error('The game view is not visible in the editor right now.')
   if (rect.width < 2 || rect.height < 2) throw new Error('The game view is too small to capture.')
   return { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
+}
+
+// --- the paused game (BUILD-PLAN 4g; docs/design/2026-12-08-pause-edit.md §8) ---------------------------
+
+export const NOT_PAUSED = 'The game is not paused. Pause it with play_game({pause: true}) first.'
+const NOT_RUNNING = 'The game is not running. Start it with play_game first.'
+
+/** Waits until `ready()` or `ms` passed (checked every animation frame). */
+function until(ready: () => boolean, ms: number): Promise<boolean> {
+  const end = performance.now() + ms
+  return new Promise((resolve) => {
+    const check = () => {
+      if (ready()) return resolve(true)
+      if (performance.now() >= end) return resolve(false)
+      requestAnimationFrame(check)
+    }
+    check()
+  })
+}
+
+/** The game is paused in the editor and answers edits (else throws, saying how to pause). */
+function requirePausedEditing(): void {
+  if (!currentSession()) throw new Error(NOT_RUNNING)
+  if (playStore.getState().status !== 'paused' || !pauseEditStore.getState().editing) throw new Error(NOT_PAUSED)
+}
+
+/** play_game pause: true pauses (the user can click and change things), false continues. */
+export async function pauseGame({ pause }: { pause: boolean }): Promise<{ status: PlayStatus; note?: string }> {
+  const store = playStore.getState()
+  if (!currentSession() || store.status === 'stopped') throw new Error(NOT_RUNNING)
+  // Pausing waits for the game to have started (a play_game start just before).
+  if (pause && store.status === 'starting') await until(() => playStore.getState().status !== 'starting', 10_000)
+  if (pause && playStore.getState().status === 'playing') playStore.getState().pause()
+  if (!pause && playStore.getState().status === 'paused') playStore.getState().resume()
+  const status = playStore.getState().status
+  if (pause && status !== 'paused') throw new Error(`The game could not be paused (it is ${status}).`)
+  return pause
+    ? { status, note: 'Paused. The user can click and change things in the game now; changes are kept. pick: what is at a point; update_entity fromGame: where it is in the game becomes its start.' }
+    : { status }
+}
+
+const round = (n: number) => {
+  const r = Math.round(n * 100) / 100
+  return Object.is(r, -0) ? 0 : r
+}
+const roundVec = (v: readonly number[]): [number, number, number] => [round(v[0] ?? 0), round(v[1] ?? 0), round(v[2] ?? 0)]
+
+/** What made an object the game made while running, in words, with the code line when it can be found. */
+export async function makerOf(origin: SpawnOrigin): Promise<GamePickMaker> {
+  const by = origin.by
+  const code = await madeAt(origin).catch(() => null)
+  return {
+    by: by ? `${by.behavior} on “${by.entityName || by.entityId}” (${by.entityId})` : origin.tilemap ? `the tile map ${origin.tilemap}` : "the game's own code",
+    ...(code ? { code } : {}),
+    ...(origin.template ? { template: origin.template } : {}),
+    ...(origin.param ? { param: origin.param } : {}),
+    ...(origin.clonedFrom ? { clonedFrom: origin.clonedFrom } : {}),
+  }
+}
+
+/** play_game pick: the UI piece on top and the objects at a point of the game view (fractions 0..1), front to back. */
+export async function pickInGame({ x, y }: { x: number; y: number }): Promise<GamePickReport> {
+  if (!currentSession()) throw new Error(NOT_RUNNING)
+  const rect = playFrameRect()
+  const size = pauseEditStore.getState().view?.size ?? (rect ? { width: rect.width, height: rect.height } : null)
+  if (!size || size.width < 2 || size.height < 2) throw new Error('The game view is not visible in the editor right now.')
+  const px = x * size.width
+  const py = y * size.height
+  // The first question may wait for the game to load its edit side: asked once more.
+  const answer = (await pick(px, py, { max: PICK_MAX })) ?? (await pick(px, py, { max: PICK_MAX }))
+  if (!answer) throw new Error('The game did not answer (busy, or stopped by an error). play_game({mode: "running"}) reports its state.')
+  const objects = await Promise.all(
+    answer.hits.slice(0, PICK_MAX).map(async (hit) => ({
+      id: hit.id,
+      name: hit.name,
+      kind: hit.kind,
+      inScene: hit.inScene,
+      at: roundVec(hit.pose.world.position),
+      ...(hit.madeBy ? { madeBy: await makerOf(hit.madeBy) } : {}),
+    })),
+  )
+  const ui = answer.ui ? (({ rect: _rect, ...rest }) => rest)(answer.ui) : null
+  const notes: string[] = []
+  if (objects.some((o) => !o.inScene)) notes.push('inScene false: made while playing, not in the scene file; change what made it (madeBy) instead.')
+  const open = sceneStore.getState().path
+  const game = pauseEditStore.getState().gameScene ?? currentSession()?.scene ?? null
+  if (game && game !== open) notes.push(`The game plays ${game}, not the scene open in the editor (${open ?? 'none'}): ids are that scene's.`)
+  return { paused: playStore.getState().status === 'paused', ui, objects, ...(notes.length ? { note: notes.join(' ') } : {}) }
+}
+
+/** Paused game: Look around to a view for a picture (or off again). */
+export async function viewPausedGame(params: { at: Vec3; from?: Vec3 } | { off: true }): Promise<{ wasLookingAround: boolean }> {
+  requirePausedEditing()
+  const handle = getPauseEditHandle()
+  if (!handle) throw new Error('The paused game is not shown in the editor right now.')
+  const wasLookingAround = handle.lookingAround
+  if ('off' in params) {
+    handle.setLookAround(false)
+    await until(() => !pauseEditStore.getState().view?.free, 500)
+    return { wasLookingAround }
+  }
+  handle.viewFrom(params.at, params.from)
+  // The game draws from that camera once it says so (edit-view free), then a frame or two more to show it.
+  let frames = 0
+  await until(() => pauseEditStore.getState().view?.free === true && ++frames > 2, 1500)
+  return { wasLookingAround }
+}
+
+/**
+ * update_entity fromGame: for each object, the scene file's transform that makes where it is in the
+ * paused game its start (asked from the game now). Throws when the game is not paused, plays another
+ * scene, or an object is not in it.
+ */
+export async function startsFromGame(ids: readonly string[]): Promise<Map<string, Transform>> {
+  requirePausedEditing()
+  const scene = sceneStore.getState()
+  if (!sceneIsLive(scene.path)) throw new Error(`The game plays ${pauseEditStore.getState().gameScene ?? 'another scene'}, not the open scene (${scene.path ?? 'none'}): fromGame works on the scene the game plays.`)
+  const doc = scene.doc
+  const known = doc ? ids.filter((id) => findEntity(doc, id)) : []
+  if (!known.length) return new Map()
+  if (!(await poses(known))) throw new Error('The paused game did not answer where things are. Nothing was changed; try again.')
+  const now = sceneStore.getState().doc
+  const out = new Map<string, Transform>()
+  const missing: string[] = []
+  for (const id of known) {
+    const start = liveStart(now, id)
+    if (start) out.set(id, start)
+    else missing.push(id)
+  }
+  if (missing.length) throw new Error(`Not in the paused game now (removed or turned off while playing): ${missing.join(', ')}. Nothing was changed.`)
+  return out
 }

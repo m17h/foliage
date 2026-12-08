@@ -8,10 +8,47 @@
  */
 import { copyOfEntity } from '@shared/objects/format'
 import { ownersOf } from '@shared/objects/link'
-import type { SceneDoc } from '@shared/scene'
+import type { Entity, SceneDoc } from '@shared/scene'
 import { findEntity } from '@shared/scene-ops'
 import { toast } from '@/components/ui'
 import { sceneStore } from '@/store/scene'
+
+/** A brushed set: a top-level group the place brush paints into (world/viewport-tools.ts). */
+export function isPaintedSet(e: Entity): boolean {
+  return e.parent === null && (e.components as Record<string, unknown>).paintedGroup === true
+}
+
+/**
+ * What a click on an object selects (the viewport and the paused game share it): a part of a
+ * copy selects the whole copy, unless that copy (or one of its parts) is selected already; then
+ * the part itself. Inside a brushed set the set comes first, then the item. `whole`: always the
+ * copy (marquee). Pure.
+ */
+export function selectTargetFor(doc: SceneDoc, selection: readonly string[], id: string, whole = false): string {
+  let root: string | null = null
+  for (let at = id.indexOf('/'); at > 0; at = id.indexOf('/', at + 1)) {
+    const prefix = id.slice(0, at)
+    const e = findEntity(doc, prefix)
+    if (e && copyOfEntity(e)) {
+      root = prefix
+      break
+    }
+  }
+  // An item of a brushed set (or a part of one): the whole set first, then the item, then the part.
+  const item = root ?? id
+  const parentId = findEntity(doc, item)?.parent ?? null
+  const parent = parentId ? findEntity(doc, parentId) : undefined
+  const set = parent && isPaintedSet(parent) ? parent.id : null
+  if (whole) return root ?? id
+  const inSet = (s: string) => {
+    for (let e = findEntity(doc, s.includes('/') ? s.slice(0, s.indexOf('/')) : s); e; e = e.parent ? findEntity(doc, e.parent) : undefined) if (e.id === set) return true
+    return false
+  }
+  if (set && !selection.some(inSet)) return set
+  if (!root) return id
+  const inside = selection.some((s) => s === root || s.startsWith(`${root}/`))
+  return inside ? id : root
+}
 
 /** The outermost copy a part belongs to, or null for anything that is not a part. */
 function copyOfPart(doc: SceneDoc, id: string): string | null {

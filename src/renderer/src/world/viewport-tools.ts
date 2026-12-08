@@ -33,6 +33,7 @@ import { placingStore } from './placing-store'
 import { localFromWorld, localMatrix, worldMatrix } from './transforms'
 import { hintStore } from './hint'
 import { hiddenStore } from './hidden'
+import { isPaintedSet, selectTargetFor } from './structure'
 
 export interface WorldHost {
   readonly sync: SceneSync
@@ -72,11 +73,6 @@ const _ground = new Plane(new Vector3(0, 1, 0), 0)
 const SNAP_PX = 10
 /** The name of a brushed set that mixes more than two kinds of things. */
 const BRUSH_GROUP = 'Painted objects'
-
-/** A brushed set: a top-level group the brush paints into, one per mix of things it places. */
-function isPaintedSet(e: Entity): boolean {
-  return e.parent === null && (e.components as Record<string, unknown>).paintedGroup === true
-}
 
 function sourcesKey(sources: readonly string[]): string {
   return [...new Set(sources)].sort().join('|')
@@ -200,31 +196,7 @@ export class WorldTools {
    */
   selectTarget(id: string, whole = false): string {
     const store = sceneStore.getState()
-    const doc = store.doc
-    if (!doc) return id
-    let root: string | null = null
-    for (let at = id.indexOf('/'); at > 0; at = id.indexOf('/', at + 1)) {
-      const prefix = id.slice(0, at)
-      const e = findEntity(doc, prefix)
-      if (e && copyOfEntity(e)) {
-        root = prefix
-        break
-      }
-    }
-    // An item of a brushed set (or a part of one): the whole set first, then the item, then the part.
-    const item = root ?? id
-    const parentId = findEntity(doc, item)?.parent ?? null
-    const parent = parentId ? findEntity(doc, parentId) : undefined
-    const set = parent && isPaintedSet(parent) ? parent.id : null
-    if (whole) return root ?? id
-    const inSet = (s: string) => {
-      for (let e = findEntity(doc, s.includes('/') ? s.slice(0, s.indexOf('/')) : s); e; e = e.parent ? findEntity(doc, e.parent) : undefined) if (e.id === set) return true
-      return false
-    }
-    if (set && !store.selection.some(inSet)) return set
-    if (!root) return id
-    const inside = store.selection.some((s) => s === root || s.startsWith(`${root}/`))
-    return inside ? id : root
+    return store.doc ? selectTargetFor(store.doc, store.selection, id, whole) : id
   }
 
   // --- surfaces -------------------------------------------------------------------------------

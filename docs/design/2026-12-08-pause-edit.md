@@ -316,3 +316,96 @@ type `ScreenRules {run(action), read(key), menuSound?}`. Internals: `ScreensImpl
 same way on a clean checkout of this worktree ("the engine package three could not be loaded": its
 `node_modules` is a junction); `main/game/type-check.test.ts` can time out under the full run's load and
 passes alone (it also checks the engine declarations, `game.screens` included).
+
+## Implementation notes (chunk 3: the editor session and G5)
+
+Written 2026-12-08 after the editor side was built. Modules, all in `src/renderer/src/play/` unless noted:
+`entity-changes.ts` (pure diff → live messages), `edit/bridge.ts` (`LiveBridge`: per-frame coalescing,
+final moves, undo overrides), `edit/session.ts` (editing on/off, picks with a 500 ms timeout, hover with
+one question in flight, poses, highlight, locked list, "Saved" notes, undo memory hook), `edit/store.ts`
+(`pauseEditStore`), `edit/start-pose.ts`, `edit/undo-memory.ts`, `edit/click.ts` (pure click rule),
+`edit/view-camera.ts`, `edit/overlay-engine.ts` (`PausedEditOverlay`), `edit/PausedEdit.tsx` (bar, pills,
+cards, hover pill, arrow, drop hint, menu host), `edit/ObjectMenu.tsx`, `edit/inspector.tsx`,
+`edit/actions.ts` (Start here, maker lookups, Ask AI texts), `edit/teach.ts` (in-the-moment hints),
+`edit/handle.ts`, `edit/ui-handles.tsx` (chunk 4's slot), `edit/opener.ts`, `edit/dev.ts`
+(`window.__foliage.pauseEdit`). Shared: `world/structure.ts selectTargetFor`, `world/drop-actions.ts`,
+`main/app-shortcuts.ts`, `learn/entries/pause-edit.ts`, kit `SectionBadges` (`components/ui/field-mark.tsx`).
+
+**As built, where it differs from the text above**
+- **Handles use the game's camera as reported** (`edit-view`), never the Look around controller directly:
+  they always sit exactly on the picture the game drew. While orbiting, the handles follow the game's next
+  frame (one frame behind the pointer); drags happen with a still camera, so they never lag. The
+  `CameraController` only turns input into an `edit-camera`; it gained a `fov` field (the game camera's,
+  50 for the editor) so entering Look around never jumps.
+- **Poses follow the bridge.** Every `set-transform` the bridge sends also updates `pauseEditStore.poses`
+  (`withChannels`, what the game will do), so the handles and the inspector's "Moved during play" move with
+  the drag at once; `edit-poses` refreshes the selection after committed changes and selection changes, and
+  the game's own `poses` after F7 keep it true.
+- **Coalescing** is per object per animation frame while a scene gesture is open; when the gesture ends
+  (which changes no document) the bridge sends one `final` move of every channel the drag touched.
+  `set-components` also carries `locked`, custom components, and `behaviors` when one was added or removed
+  (the game answers `later: ['behaviors']`); parameter edits stay `set-params`.
+- **Undo memory** is recorded for drags of the handles only (not for typed inspector values).
+  `sceneStore.onHistoryMove(listener)` (`store/scene.ts`) runs just before the document changes in
+  undo and redo; the bridge then replaces the undone step's channels with the remembered game pose.
+- **The viewport stops drawing while Play covers it** (it still syncs every change): no second render per
+  drag step. It draws once when Play stops.
+- **F5/F6/F7/Shift+F5 always come from the main process** (`app-shortcuts.ts`): the page never sees those
+  key events itself any more (so nothing runs twice); synthetic page events still reach `shortcuts.ts`.
+  `runForwardedShortcut` keeps the old rules (an open menu or dialog owns the keyboard, F7 repeats).
+- **Commands**: Q/W/E/R/X act while the paused game is in front (`handlesInFront`); F frames the selection in
+  the paused game (Look around); new `play.lookAround` (C); Esc also lets go of a spawned object or UI piece.
+  Delete, Mod+D, Mod+C/V, Mod+Z/Y were already available while playing. Paste puts things where the
+  pointer is in the paused game (`world/clipboard.ts setPastePointSource`). Arrow-key nudges in 2D are not
+  done in the paused game.
+- **2D drags**: the flat move snaps to the grid (Tool options) but not to other objects (the game does not
+  send other objects' bounds). Surface riding and side snapping of `WorldTools` are not used on the paused
+  game (they measure the editor's scene, not the game's).
+- **Banner "The game is in X · Open it here"** lives in the edit bar's middle, not a separate banner. The
+  controller's scene check compares with the scene the game is in.
+- **Look badge** sits top right under the bar's row (a camera, "Your camera · C game view"); the bar says
+  "Your view" and its button becomes "Game view".
+- **First-pause card**: counted globally (`foliage.pauseEdit.seen`, shown until "Got it" or 3 pauses), and it
+  goes at the first selection. The "Want to change something? Press F6" prompt when the game opens its own
+  pause menu is not done: the editor hears nothing when the game pauses itself.
+- **Saved pill** texts: "Crate starts here now / turned like this / this size" for Move/Rotate/Scale steps,
+  "Saved: <step>" otherwise, "Saved · shows the next time you play" with `later`; the AI's steps and reloads
+  are not noted. One Undo button.
+- **Hover**: the pill names what is under the pointer after 150 ms and hides over what is already selected.
+  The game's hover outline is the editor viewport's (thin, light); clicking empty sky in a 2D scene selects
+  the sky sprite (what the game draws there), as in the viewport.
+- **Clicking UI pieces** selects them (`pauseEditStore.ui`): accent box with its name (`ui-handles.tsx`), the
+  inspector's "UI part" card shows Screen style's rows for that part and the card's words
+  (`PartSettingsBody`, extracted from `ScreensPreview.tsx`), code UI shows "Made by ScoreDisplay on Game" and a
+  UI document node shows its file; all have Ask AI. Moving and resizing them is chunk 4.
+- **Agent** (by a helper agent; see its notes in the code): RPC `game.pause {pause}`, `game.pick {x, y}`,
+  `game.view {at, from?} | {off}`; `play_game` fields `pause`, `pick` (fractions), `view` (with capture; the
+  user's view is put back when Look around was off); `update_entity fromGame` (single and in `updates`);
+  `pausedGame` in the editor context (`{scene, selected, spawned, ui}`); hand-edit lines end "(in the paused
+  game)"; `engine_reference("pause")`. `select_entities` has no `ui` field. Tool budget 70,981 of 72,000;
+  `play_game` is at 2,964 of its 3,000.
+
+**For chunk 4 (UI handles, UI documents)**
+- The slot is `play/edit/ui-handles.tsx` (`UiHandles`), rendered inside the overlay's container. The
+  overlay's canvas is appended after React's children, so handles that take the pointer need `z-20` (or more)
+  and `pointer-events-auto`, and should `stopPropagation` on pointerdown. Read `pauseEditStore.ui`,
+  `uiRect` (kept up to date by the game's `edit-ui-rect` while selected) and `hover?.ui`.
+- Selection: `clickTarget` (`edit/click.ts`) returns `{kind: 'ui', ui}`; the overlay sets
+  `pauseEditStore.setState({ ui, uiRect: ui.rect, spawned: null })` and clears the scene selection; the session
+  sends `edit-highlight {selected, ui: uiRefOf(ui)}`. Alt+click looks past UI. A double-click handler for
+  retyping text does not exist yet (add one in `overlay-engine.ts` for `kind: 'ui'`).
+- Inspector: `GameUiCard` in `edit/inspector.tsx` (move `PartSettingsBody` to `screens-preview/PartSettings.tsx`).
+  Ask AI: `askAboutUi(ui)` in `edit/actions.ts`. "Saved" note: `noteSaved(text, { undo: true })`.
+- The UI-document store the inspector and handles expect (`src/renderer/src/ui-docs/store.ts`): per path
+  `get(path) → UiDoc | null`, `apply(path, sets, { byHand: true, label })` (one undo step through
+  `applySets`), `beginGesture(path) / updateGesture(path, sets) / endGesture(label)` for drags, joining the
+  world's undo through a registry that generalizes `terrain/store.ts`'s `worldUndoTarget` (scene, terrain,
+  UI docs ordered by history stamps), saving with `project:writeFile`, and posting `set-ui-doc {path, doc}`
+  to the game (declare it in `src/shared/play.ts` and `play/protocol.ts`; the runtime handles it).
+- Code UI place: `components.uiPlace` on the owner (`shared/gameplay/ui-place.ts`); the bridge already
+  sends it in `set-components` and the custom-data card no longer shows it.
+
+**Known gaps**: 2D arrow-key nudges and object snapping on the paused game; the game's-own-pause-menu
+prompt; double-click to retype UI text (chunk 4); the "Moved during play" note also shows for things that
+only bob or spin in place (it is true, but noisy for pickups); drops show their hint only for real drags
+from Assets (the payload is peeked); spawned objects have no handles ("later" in §3).

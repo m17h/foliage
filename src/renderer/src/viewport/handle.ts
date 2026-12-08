@@ -35,10 +35,13 @@ export interface ViewportHandle {
   /**
    * Adds images or sprite sheets of the project to the world as sprites,
    * placed exactly like a drop from Assets at `at` (viewport pixels; default
-   * the middle of the view), side by side when there are several. One undo
-   * step. Resolves the new entities' ids.
+   * the middle of the view; or `{world}`: standing on that point of the world,
+   * as drops on the paused game), side by side when there are several. One
+   * undo step. Resolves the new entities' ids.
    */
-  placeAssets(paths: string[], at?: { x: number; y: number }): Promise<string[]>
+  placeAssets(paths: string[], at?: { x: number; y: number } | { world: [number, number, number] }): Promise<string[]>
+  /** The 2D grid cell in world units (Tool options' grid size at the scene's pixels per unit). */
+  gridCell2d?(): number
   /** Where something placed "at the view centre" goes: the surface (ground, terrain, objects) under the middle of the view. */
   groundAtViewCenter(): [number, number, number]
   /** Small JPEG data URLs of the scene from the current view with each mood ("none" = plain) applied. */

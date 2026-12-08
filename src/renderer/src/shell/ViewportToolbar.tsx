@@ -10,6 +10,8 @@
  * when the game starts). While the game runs, the editing tools on
  * the left (which act on the covered editor viewport) give way to the play
  * session status; undo / redo stay, because the scene can still be edited.
+ * While it is paused, the tools come back beside the status: they act on
+ * the paused game's handles (play/edit), where they always live.
  */
 import {
   Box,
@@ -49,6 +51,7 @@ import {
 import { cn } from '@/lib/cn'
 import { editorStore, useEditorStore, type GridUnit, type TransformTool } from '@/store/editor'
 import { usePlayStore } from '@/store/play'
+import { usePauseEdit } from '@/play/edit/store'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
 import { useTerrainStore, worldUndoTarget } from '@/terrain/store'
@@ -462,8 +465,21 @@ function EditingTools() {
   )
 }
 
+/** While the game is paused: the tools that act on its handles (Select, Move, Rotate, Scale, snapping), then the status. */
+function PausedTools() {
+  return (
+    <>
+      <ToolPicker />
+      <SnapControl />
+      <Divider />
+      <PlaySessionStatus />
+    </>
+  )
+}
+
 export function ViewportToolbar() {
   const status = usePlayStore((s) => s.status)
+  const editing = usePauseEdit((s) => s.editing)
   const playing = status !== 'stopped'
   return (
     <div
@@ -480,7 +496,7 @@ export function ViewportToolbar() {
             : 'border-b-accent-line bg-[color-mix(in_srgb,var(--color-accent)_7%,var(--color-panel))]',
       )}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">{playing ? <PlaySessionStatus /> : <EditingTools />}</div>
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">{status === 'paused' && editing ? <PausedTools /> : playing ? <PlaySessionStatus /> : <EditingTools />}</div>
       <div className="flex shrink-0 items-center @min-[1040px]:absolute @min-[1040px]:left-1/2 @min-[1040px]:-translate-x-1/2">
         <PlayControls />
       </div>

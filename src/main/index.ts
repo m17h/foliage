@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, nativeTheme, shell } from 'electron'
 import { join } from 'node:path'
 import type { AppInfo } from '@shared/ipc'
+import { playShortcut } from './app-shortcuts'
 import { registerAgentIpc, shutdownAgents } from './agent'
 import { registerConnectionsIpc } from './connections'
 import { emit, handle, listen, setMainWindow } from './context'
@@ -163,13 +164,24 @@ function enableDevToolsShortcut(window: BrowserWindow): void {
 }
 
 /**
- * Mod+K (Find anything) from anywhere in the window: text fields, open menus,
- * dialogs and the running game's frame (whose keys never reach the editor
- * page). Handled here once, so it behaves the same in every state.
+ * Mod+K (Find anything) and the play keys from anywhere in the window: text
+ * fields, open menus, dialogs and the running game's frame (whose keys never
+ * reach the editor page, so F6 pauses a game that has the keyboard). Handled
+ * here once, so they behave the same in every state; the page never sees
+ * these keys itself.
  */
 function forwardAppShortcuts(window: BrowserWindow): void {
   window.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || input.isAutoRepeat) return
+    if (input.type !== 'keyDown') return
+    const play = playShortcut(input)
+    if (play) {
+      event.preventDefault()
+      // Holding F7 steps on; the others act once per press.
+      if (input.isAutoRepeat && play !== 'play.step') return
+      emit('app:shortcut', { command: play })
+      return
+    }
+    if (input.isAutoRepeat) return
     const mod = process.platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta
     if (!mod || input.shift || input.alt || input.key.toLowerCase() !== 'k') return
     event.preventDefault()

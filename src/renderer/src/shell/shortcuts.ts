@@ -114,6 +114,18 @@ function onKeyDown(event: KeyboardEvent) {
   command.run()
 }
 
+/**
+ * A play key forwarded by the main process (F5, F6, F7, Shift+F5 pressed anywhere, the game's frame
+ * included): runs like the same key in the window, except while a menu or dialog owns the keyboard.
+ */
+export function runForwardedShortcut(id: CommandId, repeat = false): boolean {
+  if (overlayOpen()) return false
+  if (repeat && !getCommand(id).repeat) return false
+  if (!canRun(id)) return false
+  getCommand(id).run()
+  return true
+}
+
 /** Installs the global shortcut listener for the lifetime of the calling component. */
 export function useGlobalShortcuts(): void {
   useEffect(() => {

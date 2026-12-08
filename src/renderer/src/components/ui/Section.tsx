@@ -5,6 +5,7 @@ import { Collapsible } from 'radix-ui'
 import { cn } from '@/lib/cn'
 import { renderIcon } from './icon'
 import type { IconSource } from './icon'
+import { useSectionBadge } from './field-mark'
 import './ui.css'
 
 export interface SectionProps {
@@ -54,6 +55,8 @@ export function Section({
   children,
 }: SectionProps) {
   const [openState, setOpenState] = useState(() => readStored(storageKey, defaultOpen))
+  // A badge an ancestor gives this section's scope ("Next play"), after the title.
+  const badge = useSectionBadge()
   const open = collapsible ? (openProp ?? openState) : true
 
   const setOpen = (next: boolean) => {
@@ -80,6 +83,7 @@ export function Section({
       ) : null}
       {icon ? <span className="flex shrink-0 text-fg-subtle">{renderIcon(icon, 14)}</span> : null}
       <span className="truncate text-sm font-semibold text-fg">{title}</span>
+      {badge}
     </>
   )
 

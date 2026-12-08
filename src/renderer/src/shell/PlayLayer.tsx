@@ -5,18 +5,23 @@
  *
  * Play mode is marked by a thin frame around the game (accent while playing,
  * amber while paused) and small hints: how to give the game control, and
- * how to get the mouse back while the game has captured it.
+ * how to get the mouse back while the game has captured it. While paused,
+ * the game can be changed: the paused game's overlay (play/edit) takes the
+ * pointer and the keyboard. The game is never dimmed, so its colors can be
+ * judged true.
  */
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
-import { MousePointerClick, Pause, SquareDashed } from 'lucide-react'
+import { MousePointerClick, SquareDashed } from 'lucide-react'
 import { ICON_STROKE, Kbd, Spinner } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { GameView } from '@/play'
+import { PausedEdit, RestartPill } from '@/play/edit/PausedEdit'
+// Learn's "Make it" for changing the paused game.
+import '@/play/edit/opener'
 import { usePlayStore } from '@/store/play'
 import { useSceneStore } from '@/store/scene'
 import { isEmptyWorld } from '@shared/scene-ops'
-import { shortcutOf } from './commands'
 import { PanelBoundary } from './PanelBoundary'
 
 /** Whether keyboard focus is inside the game (an iframe focus blurs the editor window). */
@@ -123,13 +128,9 @@ export function PlayLayer() {
         <SquareDashed size={13} strokeWidth={ICON_STROKE} aria-hidden className="text-fg-subtle" />
         Nothing in your world yet: stop the game and add something to see it here
       </Hint>
-      <Hint show={paused} placement="center">
-        <Pause size={12} strokeWidth={ICON_STROKE} fill="currentColor" aria-hidden className="text-warning" />
-        Paused
-        <span className="text-fg-faint">·</span>
-        <Kbd keys={shortcutOf('play.pause') ?? 'F6'} />
-        resumes
-      </Hint>
+      {/* Pausing is changing (BUILD-PLAN 4g): click anything to change it. */}
+      {paused ? <PausedEdit /> : null}
+      <RestartPill />
     </div>
   )
 }

@@ -62,6 +62,12 @@ const requestSchema = z.object({
     }).nullable().optional(),
     screen: z.string().max(40).optional(),
     play: z.string().max(40).optional(),
+    pausedGame: z.object({
+      scene: z.string().max(500),
+      selected: z.array(z.object({ id: z.string().max(300), name: z.string().max(300), at: z.tuple([z.number(), z.number(), z.number()]).optional(), startsAt: z.tuple([z.number(), z.number(), z.number()]).optional() })).max(20).optional(),
+      spawned: z.object({ id: z.string().max(300), name: z.string().max(300), madeBy: z.string().max(400) }).optional(),
+      ui: z.object({ label: z.string().max(300), param: z.string().max(100).optional(), doc: z.string().max(500).optional(), node: z.string().max(200).optional(), madeBy: z.string().max(400).optional() }).optional(),
+    }).optional(),
     recent: z.array(z.string().max(200)).max(5).optional(),
     consoleErrors: z.number().int().min(0).optional(),
     undone: z.array(z.object({

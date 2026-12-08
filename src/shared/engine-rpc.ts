@@ -24,7 +24,7 @@ import type { SurfaceRpcMethods } from './surface/rpc'
 import type { EditorRpcMethods } from './editor-rpc'
 import type { ExportRpcMethods } from './export'
 import type { UiRpcMethods } from './ui-doc/rpc'
-import type { BuildMessage, ErrorOrigin, GameSnapshot, GameStats, LogLevel, PlayStatus } from './play'
+import type { BuildMessage, ErrorOrigin, GameSnapshot, GameStats, LogLevel, PlayStatus, UiHit } from './play'
 import type { EntityPatch, EntityPreset } from './scene-ops'
 import type { Entity, Environment, Transform } from './scene'
 
@@ -121,6 +121,41 @@ export interface EngineCapture {
   note?: string
 }
 
+/** What made an object that appeared while the game ran, as told to the agent (play_game pick). */
+export interface GamePickMaker {
+  /** "Bow on “Player” (player)", "the game's own code" or "the tile map …". */
+  by: string
+  /** Where in the project's code it was made ("behaviors/Bow.ts:42"), when known. */
+  code?: string
+  /** The reusable object it is a copy of, and the maker's parameter that names it. */
+  template?: string
+  param?: string
+  /** The object it is a clone of. */
+  clonedFrom?: string
+}
+
+/** One object at the picked point, front to back. */
+export interface GamePickObject {
+  id: string
+  name: string
+  /** "Shape", "Sprite", "Model"... */
+  kind: string
+  /** false: the game made it while running (not in the scene file; see `madeBy`). */
+  inScene: boolean
+  /** World position in the game now. */
+  at: [number, number, number]
+  madeBy?: GamePickMaker
+}
+
+/** What is at a point of the game view (play_game pick). */
+export interface GamePickReport {
+  paused: boolean
+  /** The piece of the game's own UI on top there (a built-in part, a UI document's node or code-made UI). */
+  ui: Omit<UiHit, 'rect'> | null
+  objects: GamePickObject[]
+  note?: string
+}
+
 /** Board methods are declared in `board-rpc.ts`. */
 export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, PixelCraftRpcMethods, RigRpcMethods, BlenderRpcMethods, ModelRpcMethods, BakeRpcMethods, CharacterRpcMethods, TerrainRpcMethods, TilemapRpcMethods, SlidersRpcMethods, EffectRpcMethods, SoundRpcMethods, WorldRpcMethods, SurfaceRpcMethods, EditorRpcMethods, ExportRpcMethods, UiRpcMethods {
   /** Overview of the open scene. */
@@ -170,7 +205,9 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
      * patch.components merge (behaviors per name and parameter, see `mergeComponentPatch`);
      * replace: true replaces each supplied component whole instead.
      */
-    params: { id: string; patch: EntityPatch & { layer?: string | null }; parent?: string | null; replace?: boolean }
+    params: { id: string; patch: EntityPatch & { layer?: string | null }; parent?: string | null; replace?: boolean
+      /** Paused game: the transform becomes where the object is in the game now (patch.transform fields win). */
+      fromGame?: boolean }
     result: { entity: Entity }
   }
   /** Many creations and edits in ONE undo step (create_entity entities, update_entity updates). */
@@ -253,6 +290,24 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   'game.capture': {
     params: { maxSize?: number; colliders?: CaptureColliders; navmesh?: boolean }
     result: EngineCapture
+  }
+  /** Pauses the running game (the user can then click and change things in it) or continues it. */
+  'game.pause': {
+    params: { pause: boolean }
+    result: { status: PlayStatus; note?: string }
+  }
+  /** What is at a point of the game view: `x`, `y` are fractions (0..1) from its top-left corner. */
+  'game.pick': {
+    params: { x: number; y: number }
+    result: GamePickReport
+  }
+  /**
+   * Paused game: Look around to this view (the game draws from it; for a picture with game.capture),
+   * or `off` (the game's own camera again). Answers whether Look around was on before.
+   */
+  'game.view': {
+    params: { at: [number, number, number]; from?: [number, number, number] } | { off: true }
+    result: { wasLookingAround: boolean }
   }
 }
 

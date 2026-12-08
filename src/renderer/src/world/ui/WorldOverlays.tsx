@@ -287,7 +287,9 @@ function EditOriginalBar() {
 function PlacingHint() {
   const text = hintStore((s) => s.text)
   const brush = usePlacing((s) => s.brush)
-  const shown = !!text && !brush
+  // While the game is shown, the paused game's overlay shows the line (play/edit/PausedEdit.tsx).
+  const covered = usePlayStore((s) => s.status === 'playing' || s.status === 'paused')
+  const shown = !!text && !brush && !covered
   useOccupyBottom('hint', shown ? 360 : null)
   const zones = useZones()
   if (!shown) return null

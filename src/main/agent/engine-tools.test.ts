@@ -165,6 +165,89 @@ describe('engine MCP tools', () => {
     expect(text(await playGame(invoke, { mode: 'running', input: [{ ms: 10 }] }))).not.toContain('Ignored')
   })
 
+  it('play_game pause, pick and view: the paused game, in order, mode "running" implied (4g)', async () => {
+    const play = z.object(engineSchemas.play_game)
+    expect(play.safeParse({ pause: true, pick: { x: 0.5, y: 0.25 } }).success).toBe(true)
+    expect(play.safeParse({ pick: { x: 1.5, y: 0 } }).success).toBe(false)
+    expect(play.safeParse({ pick: { x: 0.5 } }).success).toBe(false)
+    expect(play.safeParse({ capture: true, view: { at: [0, 1, 0], from: [4, 3, 4] } }).success).toBe(true)
+    expect(play.safeParse({ capture: true, view: { from: [4, 3, 4] } }).success).toBe(false)
+    const shot = { base64: 'jpg', mimeType: 'image/jpeg', width: 2, height: 2 }
+    const calls: [string, unknown][] = []
+    let lookingAround = false
+    const invoke = vi.fn(async (method: string, params: unknown) => {
+      calls.push([method, params])
+      if (method === 'game.capture') return shot
+      if (method === 'game.view') return { wasLookingAround: lookingAround }
+      if (method === 'game.pick') return { paused: true, ui: null, objects: [{ id: 'crate', name: 'Crate', kind: 'Shape', inScene: true, at: [1, 0, 2] }] }
+      return { status: 'paused' }
+    }) as unknown as EngineInvoker
+    const types = (r: { content: unknown[] }) => (r.content as { type: string }[]).map((c) => c.type)
+
+    expect((await playGame(invoke, { pause: true })).isError).toBeFalsy()
+    expect(calls).toEqual([['game.pause', { pause: true }]])
+    calls.length = 0
+    const picked = await playGame(invoke, { pause: true, pick: { x: 0.5, y: 0.5 }, capture: true })
+    expect(calls.map(([m]) => m)).toEqual(['game.pause', 'game.pick', 'game.capture'])
+    expect(calls[1]).toEqual(['game.pick', { x: 0.5, y: 0.5 }])
+    expect(types(picked)).toEqual(['text', 'text', 'image'])
+    expect((picked.content[1] as { text: string }).text).toContain('"id":"crate"')
+
+    // A picture from elsewhere: Look around, the picture, then the user's view back.
+    calls.length = 0
+    const viewed = await playGame(invoke, { capture: 'colliders', view: { at: [0, 1, 0] }, maxSize: 600 })
+    expect(calls).toEqual([['game.view', { at: [0, 1, 0] }], ['game.capture', { maxSize: 600, colliders: true }], ['game.view', { off: true }]])
+    expect(JSON.stringify(viewed.content)).toContain('back as it was')
+    // The user was looking around: their view stays at this one, and the result says so.
+    calls.length = 0
+    lookingAround = true
+    const kept = await playGame(invoke, { capture: true, view: { at: [0, 1, 0], from: [3, 3, 3] } })
+    expect(calls.map(([m]) => m)).toEqual(['game.view', 'game.capture'])
+    expect(JSON.stringify(kept.content)).toContain('their view now shows this one')
+
+    // Continue, then input in the same call.
+    calls.length = 0
+    await playGame(invoke, { pause: false, input: [{ ms: 10 }] })
+    expect(calls.map(([m]) => m)).toEqual(['game.pause', 'game.input'])
+  })
+
+  it('play_game refuses pause, pick and view where they cannot work, and stops at the first error', async () => {
+    const invoke = vi.fn() as unknown as EngineInvoker
+    expect(await playGame(invoke, { mode: 'start', pause: true })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('running game') }] })
+    expect(await playGame(invoke, { mode: 'stop', pick: { x: 0, y: 0 } })).toMatchObject({ isError: true })
+    expect(await playGame(invoke, { view: { at: [0, 0, 0] } })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('capture') }] })
+    expect(await playGame(invoke, { pause: true, input: [{ ms: 10 }] })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('pause: false') }] })
+    expect(await playGame(invoke, { pause: false, view: { at: [0, 0, 0] }, capture: true })).toMatchObject({ isError: true })
+    expect(invoke).not.toHaveBeenCalled()
+    const notPaused = vi.fn(async (method: string) => {
+      if (method === 'game.view') throw new Error('The game is not paused. Pause it with play_game({pause: true}) first.')
+      return { status: 'playing' }
+    }) as unknown as EngineInvoker
+    const refused = await playGame(notPaused, { capture: true, view: { at: [0, 0, 0] }, stop: true })
+    expect(refused).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('pause: true') }] })
+    expect(notPaused).toHaveBeenCalledTimes(1)
+  })
+
+  it('update_entity fromGame: one or per item, a patch optional with it; without either, refused before any call', async () => {
+    const calls: [string, unknown][] = []
+    const invoke = (async (m: string, p: unknown) => { calls.push([m, p]); return { ok: true } }) as unknown as EngineInvoker
+    const server = createEngineServer(invoke) as unknown as { instance: { server: { _requestHandlers: Map<string, (r: unknown, e: unknown) => Promise<{ isError?: boolean; content: { text?: string }[] }>> } } }
+    const call = (args: unknown) => server.instance.server._requestHandlers.get('tools/call')!({ method: 'tools/call', params: { name: 'update_entity', arguments: args } }, {})
+    await call({ id: 'crate', fromGame: true })
+    await call({ id: 'crate', fromGame: true, patch: { transform: { rotation: [0, 0, 0] } } })
+    await call({ updates: [{ id: 'a', fromGame: true }, { id: 'b', patch: { name: 'B' } }] })
+    expect(calls).toEqual([
+      ['scene.updateEntity', { id: 'crate', fromGame: true, patch: {} }],
+      ['scene.updateEntity', { id: 'crate', fromGame: true, patch: { transform: { rotation: [0, 0, 0] } } }],
+      ['scene.batch', { update: [{ id: 'a', fromGame: true, patch: {} }, { id: 'b', patch: { name: 'B' } }] }],
+    ])
+    expect((await call({ id: 'crate' })).isError).toBe(true)
+    const bad = await call({ updates: [{ id: 'a' }] })
+    expect(bad.isError).toBe(true)
+    expect(bad.content[0]!.text).toContain('fromGame')
+    expect(calls).toHaveLength(3)
+  })
+
   it('describe_scene gives the summary, or the asked entities in full; check_game_code can list behaviors too', async () => {
     const calls: [string, unknown][] = []
     const invoke = (async (m: string, p: unknown) => { calls.push([m, p]); return { ok: true } }) as unknown as EngineInvoker

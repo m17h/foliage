@@ -42,6 +42,8 @@ import { openFrameTime } from '@/perf/FrameTime'
 import { savedProgressStore } from '@/play/saved-progress'
 import { clearSavedProgress, setGameNavmesh } from '@/play/controller'
 import { useWalkableView } from '@/play/walkable-view'
+import { pauseEditStore, pausedEditing } from '@/play/edit/store'
+import { getPauseEditHandle } from '@/play/edit/handle'
 
 export const FOCUS_AGENT_EVENT = 'foliage:focus-agent-input'
 
@@ -86,6 +88,15 @@ const spritesScreenOpen = () => shellStore.getState().screen === 'sprites'
 const worldCovered = () => shellStore.getState().screen !== 'world'
 /** The viewport is in front and not showing the game: viewport tools and view commands have something to act on. */
 const viewportInFront = () => !worldCovered() && notPlaying()
+/** The world is in front and the game paused in it: the tools act on the paused game (play/edit). */
+const pausedGameInFront = () => !worldCovered() && pausedEditing()
+/** Viewport tools (Move, Rotate, Scale, arrows) have handles to act on: the viewport or the paused game. */
+const handlesInFront = () => viewportInFront() || pausedGameInFront()
+/** Something of the paused game is selected that is not an object of the scene (a spawned object, a UI piece). */
+const gameSelection = () => {
+  const s = pauseEditStore.getState()
+  return pausedGameInFront() && (s.spawned !== null || s.ui !== null)
+}
 
 interface UndoTarget {
   canUndo: boolean
@@ -226,7 +237,14 @@ export function focusAgentInput(): void {
 }
 
 export function frameSelection(): void {
-  getViewportHandle()?.focusSelection()
+  if (pausedGameInFront()) getPauseEditHandle()?.frameSelection()
+  else getViewportHandle()?.focusSelection()
+}
+
+/** C while the game is paused: look around with the editor's camera, or back to the game's own view. */
+export function toggleLookAround(): void {
+  const handle = getPauseEditHandle()
+  handle?.setLookAround(!pauseEditStore.getState().lookAround)
 }
 
 async function revealProject() {
@@ -371,22 +389,27 @@ export const COMMANDS = {
     category: 'Edit',
     keys: ['Escape'],
     editor: true,
-    enabled: () => (planScreenOpen() ? hasBoardSelection() : !worldCovered() && hasSelection()),
-    run: () => (planScreenOpen() ? boardsStore.getState().select([]) : scene().clearSelection()),
+    enabled: () => (planScreenOpen() ? hasBoardSelection() : !worldCovered() && (hasSelection() || gameSelection())),
+    run: () => {
+      if (planScreenOpen()) return boardsStore.getState().select([])
+      scene().clearSelection()
+      if (gameSelection()) pauseEditStore.setState({ spawned: null, ui: null, uiRect: null })
+    },
   },
 
   // --- Tools
   // Viewport tools have nothing to act on while the game or a screen covers the viewport.
-  'tool.select': { label: 'Select', category: 'Tools', keys: ['Q'], editor: true, enabled: viewportInFront, run: () => setTool('select') },
-  'tool.move': { label: 'Move', category: 'Tools', keys: ['W'], editor: true, enabled: viewportInFront, run: () => setTool('move') },
-  'tool.rotate': { label: 'Rotate', category: 'Tools', keys: ['E'], editor: true, enabled: viewportInFront, run: () => setTool('rotate') },
-  'tool.scale': { label: 'Scale', category: 'Tools', keys: ['R'], editor: true, enabled: viewportInFront, run: () => setTool('scale') },
+  // While the game is paused they act on its handles (play/edit).
+  'tool.select': { label: 'Select', category: 'Tools', keys: ['Q'], editor: true, enabled: handlesInFront, run: () => setTool('select') },
+  'tool.move': { label: 'Move', category: 'Tools', keys: ['W'], editor: true, enabled: handlesInFront, run: () => setTool('move') },
+  'tool.rotate': { label: 'Rotate', category: 'Tools', keys: ['E'], editor: true, enabled: handlesInFront, run: () => setTool('rotate') },
+  'tool.scale': { label: 'Scale', category: 'Tools', keys: ['R'], editor: true, enabled: handlesInFront, run: () => setTool('scale') },
   'tool.toggleSpace': {
     label: 'Arrows: global or local',
     category: 'Tools',
     keys: ['X'],
     editor: true,
-    enabled: viewportInFront,
+    enabled: handlesInFront,
     run: () => editor().toggleSpace(),
   },
   // The grid size lives in Tool options (the chevron beside snapping); this opens it there.
@@ -414,7 +437,8 @@ export const COMMANDS = {
     category: 'View',
     keys: ['F'],
     editor: true,
-    enabled: viewportInFront,
+    // In the paused game: looks at the selection (Look around).
+    enabled: () => viewportInFront() || (pausedGameInFront() && (hasSelection() || gameSelection())),
     run: frameSelection,
   },
   'view.resetCamera': {
@@ -625,6 +649,14 @@ export const COMMANDS = {
     global: true,
     enabled: () => play().status === 'playing' || play().status === 'paused',
     run: restartPlay,
+  },
+  'play.lookAround': {
+    label: 'Look around or game view',
+    category: 'Play',
+    keys: ['C'],
+    editor: true,
+    enabled: pausedGameInFront,
+    run: toggleLookAround,
   },
   'play.frameTime': {
     label: 'Frame time',

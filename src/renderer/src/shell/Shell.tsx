@@ -20,7 +20,7 @@ import { ExportDialog } from '@/export/ExportDialog'
 import { MotionBrowser } from '@/panels/motion/MotionBrowser'
 import { PixelFlow } from '@/learn/flows/PixelFlow'
 import { TourLayer } from '@/learn/Tour'
-import { useGlobalShortcuts } from './shortcuts'
+import { runForwardedShortcut, useGlobalShortcuts } from './shortcuts'
 import { bridge } from '@/lib/bridge'
 import { shellStore } from './shell-store'
 import { StatusBar } from './StatusBar'
@@ -53,11 +53,14 @@ export function Shell() {
   useGlobalShortcuts()
   useProjectErrorToasts()
 
-  // Mod+K comes from the main process so it works from every state, the running game included.
+  // Mod+K and the play keys come from the main process so they work from every state, the running game included.
   useEffect(
     () =>
       bridge.on('app:shortcut', ({ command }) => {
-        if (command !== 'palette') return
+        if (command !== 'palette') {
+          runForwardedShortcut(command)
+          return
+        }
         const shell = shellStore.getState()
         shell.setPaletteOpen(!shell.paletteOpen)
       }),

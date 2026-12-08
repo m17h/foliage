@@ -9,11 +9,18 @@
  * written (moving never rewrites rotation or scale).
  */
 import { Matrix4, MathUtils, Plane, Quaternion, Ray, Vector2, Vector3 } from 'three'
-import type { Transform, Vec3 } from '@shared/scene'
+import type { SceneDoc, Transform, Vec3 } from '@shared/scene'
+import { findEntity, updateEntity } from '@shared/scene-ops'
 import type { TransformSpace } from '@/store/editor'
 import type { CameraController } from './cameraController'
+
+/**
+ * The camera a drag measures with: the viewport's controller, or the paused game's camera as the game
+ * reports it (play/edit/view-camera.ts). `current.distance` bounds how far one drag can move.
+ */
+export type DragCamera = Pick<CameraController, 'camera' | 'projection' | 'rayAt'> & { current: { distance: number } }
 import { GIZMO_SIZE_PX, RING_RADIUS, type GizmoMode, type HandleId } from './gizmo'
-import { cleanVec3, eulerDegreesToQuaternion, quaternionToEulerDegrees, snapTo } from './math'
+import { cleanVec3, eulerDegreesToQuaternion, quaternionToEulerDegrees, snapTo, vec3Equal } from './math'
 
 export interface DragEntity {
   id: string
@@ -104,7 +111,7 @@ export class GizmoDrag {
   constructor(
     readonly setup: DragSetup,
     readonly entities: DragEntity[],
-    private readonly controller: CameraController,
+    private readonly controller: DragCamera,
     grabPoint: Vector3 | null,
   ) {
     this.axes = AXES.map((a) => a.clone().applyQuaternion(setup.orientation))
@@ -180,7 +187,7 @@ export class GizmoDrag {
   private rayAt(x: number, y: number): Ray {
     const ndcX = (x / this.setup.viewWidth) * 2 - 1
     const ndcY = -(y / this.setup.viewHeight) * 2 + 1
-    return this.controller.rayAt(ndcX, ndcY, this.controller.current, _ray)
+    return this.controller.rayAt(ndcX, ndcY, undefined, _ray)
   }
 
   private projectToScreen(point: Vector3, out: Vector2): Vector2 {
@@ -432,4 +439,32 @@ export function dragEntity(id: string, start: Transform, parentWorld: Matrix4 | 
     parentWorld: parentWorld ? parentWorld.clone() : new Matrix4(),
     startWorldPosition: worldPosition.clone(),
   }
+}
+
+/** A drag's result written into a document: only the channels that differ (the viewport and the paused game share it). */
+export function applyTransforms(doc: SceneDoc, transforms: Map<string, Partial<Transform>>): SceneDoc {
+  let next = doc
+  for (const [id, patch] of transforms) {
+    const entity = findEntity(next, id)
+    if (!entity) continue
+    const changed: Partial<Transform> = {}
+    let any = false
+    for (const key of ['position', 'rotation', 'scale'] as const) {
+      const value = patch[key]
+      if (value && !vec3Equal(value, entity.transform[key])) {
+        changed[key] = value
+        any = true
+      }
+    }
+    if (any) next = updateEntity(next, id, { transform: changed })
+  }
+  return next
+}
+
+/** The color of a handle's axis (the rotation arc is drawn in it). */
+export function axisColor(handle: HandleId): string {
+  if (handle === 'x' || handle === 'yz') return '#f25468'
+  if (handle === 'y' || handle === 'xz') return '#7fd04a'
+  if (handle === 'z' || handle === 'xy') return '#4c8dff'
+  return '#ffffff'
 }

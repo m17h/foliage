@@ -47,7 +47,9 @@ Big jobs are one call: `create_entity` `entities` and `update_entity`
 One tool per job, not one per variation: the model chooses better among
 fewer tools, so closely related actions share a tool and a field picks the
 variation. `play_game` starts, tests, acts on the running game (`mode:
-"running"`: input, picture, full report) or stops it (`mode: "stop"`);
+"running"`: input, picture, full report; `pause`, `pick` and a paused
+picture from elsewhere with `view`, engine_reference("pause")) or stops it (`mode: "stop"`);
+`update_entity` `fromGame` makes where an object is in the paused game its start;
 `describe_scene` with `ids` returns entities in full; `check_game_code` with
 `behaviors` lists the behaviors; `pixel_create` with `source` imports;
 `pixel_draw` takes draw, fix and structure ops and `undo`/`redo`;

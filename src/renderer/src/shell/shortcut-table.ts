@@ -29,6 +29,10 @@ export const VIEWPORT_KEYS: readonly ContextKey[] = [
   { keys: 'Alt', label: 'Drag the arrows to copy', when: 'Moving an object' },
   { keys: 'Enter', label: 'Keep the copies', when: 'Repeat is open' },
   { keys: 'F2', label: 'Rename', when: 'In the Objects panel' },
+  { keys: 'Shift', label: 'Shift+click adds to the selection', when: 'The game is paused' },
+  { keys: 'Alt', label: 'Alt+click picks what is behind', when: 'The game is paused' },
+  { keys: 'Ctrl', label: 'Hold while dragging to snap (or not)', when: 'The game is paused' },
+  { keys: 'Escape', label: 'Cancel a drag', when: 'The game is paused', replaces: 'edit.deselect' },
 ]
 
 /** The viewport keys grouped by when they work, in order. */

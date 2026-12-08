@@ -121,6 +121,38 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   back to project files. While a game plays (started by the user or the
   agent) it keeps running at full speed when the window is covered, hidden
   or minimized; normal background throttling returns as soon as play stops.
+- **Pause and change (BUILD-PLAN 4g).** Pausing is changing: F6 (forwarded
+  by the main process, so it works while the game has the keyboard), the
+  toolbar's Pause or Claude's `play_game({pause: true})` freezes the game and
+  every object in it can be clicked (`src/renderer/src/play/edit/`). The game
+  page answers what is under the pointer and draws the hover and selection
+  outlines (`src/runtime/edit/`); a transparent canvas over it takes every
+  pointer event and draws the editor's own move/rotate/scale handles with
+  the game's camera (W, E, R, X, snapping and Ctrl as in the viewport; 2D
+  objects drag by their body). Click selects (a copy first, again for the
+  part inside), Shift adds, Alt picks what is behind, right-click opens the
+  object menu (Duplicate, Delete, Start here, Look at it, View code, Ask AI
+  about this); files from Assets drop onto objects with the viewport's rules
+  (`world/drop-actions.ts`) or into the world where the pointer meets it.
+  "Look around" (C, right-drag, wheel, F on the selection) draws the game
+  from the editor's camera; Continue (F6) goes back to the game's. Every
+  change goes through the scene store, so it is undoable and saved, and a
+  document-diff bridge (`play/entity-changes.ts`, `play/edit/bridge.ts`)
+  sends it to the game live, once per frame while dragging: the inspector,
+  the Objects panel, Claude, undo and reloads all reach the paused game
+  this way, and saving never restarts it. Look and settings changes change
+  saved values; moving, turning or sizing with the handles makes the new
+  pose the start of the channels that changed ("Crate starts here now ·
+  Undo"). Undo of such a drag puts the object back where it was in the game.
+  The inspector shows "Moved during play · now at …" with Start here,
+  "Next play" on what shows only after a restart, and cards for objects the
+  game made ("Made while playing": the behavior and file:line that made it)
+  and for pieces of the game's own UI (their Screen style settings). A code
+  change while paused never throws the moment away: the game keeps its code
+  and offers "Game code changed · Restart". "Ask AI about this" (edit bar,
+  menu, cards) fills the chat with exactly what was clicked; Claude also gets
+  `pausedGame` in its editor context, `play_game` `pick`/`view` and
+  `update_entity` `fromGame` (`engine_reference("pause")`).
 - **You can always see the code.** The code view (`panels/code`, a Code tab
   in the bottom dock while a file is open, so the world stays in view) shows
   any code or text file read only: colors (sugar-high), line numbers, find

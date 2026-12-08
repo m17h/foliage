@@ -450,4 +450,145 @@ export const scenarios = [
       await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
     },
   },
+  {
+    name: 'Pause and change (2D): F6 in the game pauses, click and drag a platform, undo, tint, Ask AI, kept after Stop',
+    async run(t) {
+      const { app } = t
+      await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
+      await app.click({ text: 'Play the Lantern Hollow demo' })
+      await waitForEditor(t, 60_000)
+      const play = `[role=group][aria-label="Play controls"] button`
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
+      const rules = `window.__game.world.getEntity('game').get('GameRules').state`
+      await app.waitForGame(`${rules} === 'title'`, 'the title card')
+      await startFromTitle(app, rules, 'Start to begin the game')
+      // The hero walks over to the first platform (the camera follows).
+      await app.gameEval(`(window.__game.world.getEntity('player').position.set(3, 0.2, 0), true)`)
+      const walked = await app.gameEval('window.__game.totalFrames')
+      await app.waitForGame(`window.__game.totalFrames > ${walked + 40}`, 'the camera to follow the hero')
+      // The game has the keyboard (a click on it), and F6 still pauses: the main process forwards it.
+      const view = await app.eval(`(() => { const r = document.querySelector('[data-play-layer]').getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })()`)
+      await app.call('dev:click', { x: view[0] + view[2] / 2, y: view[1] + view[3] * 0.85, ms: 50 })
+      await settleFocus(app)
+      expect(await app.eval(`document.activeElement?.tagName === 'IFRAME'`), 'Clicking the game did not give it the keyboard.')
+      await app.key('F6')
+      await app.waitFor(`${S}.play.getState().status === 'paused' && ${S}.pauseEdit.store.getState().view`, 'F6 in the game to pause it and editing to start', 10_000)
+      // The first pause explains itself once; Got it closes it.
+      await app.waitFor(`document.querySelector('[data-testid=pause-first]')`, 'the first-pause card')
+      await app.click('[data-testid=pause-first-ok]')
+      // A real click on a platform selects it.
+      const pos = (id) => `(() => { const e = window.__game.world.getEntity(${JSON.stringify(id)}); const v = e.object3D.getWorldPosition(new e.object3D.position.constructor()); return [v.x, v.y, v.z] })()`
+      // A platform the game shows now (the camera follows the hero).
+      const inView = await app.eval(`(() => { const c = document.querySelector('[data-pause-edit=canvas]').getBoundingClientRect(); return [c.width, c.height] })()`)
+      let platform = null
+      let start = null
+      let center = null
+      for (const id of ['platform-1', 'platform-2', 'platform-3', 'platform-4', 'platform-5', 'platform-6', 'platform-7']) {
+        const p = await app.eval(`${S}.pauseEdit.centerOf(${JSON.stringify(id)})`)
+        if (p && p.x > 40 && p.x < inView[0] - 60 && p.y > 130 && p.y < inView[1] - 60) {
+          platform = id
+          start = await app.gameEval(pos(id))
+          center = p
+          break
+        }
+      }
+      expect(platform, 'No platform is in view of the paused game.')
+      const canvasAt = await app.eval(`(() => { const c = document.querySelector('[data-pause-edit=canvas]').getBoundingClientRect(); return [c.x, c.y] })()`)
+      const at = [canvasAt[0] + center.x, canvasAt[1] + center.y]
+      await app.call('dev:click', { x: at[0], y: at[1], ms: 50 })
+      await app.waitFor(`${S}.scene.getState().selection.join() === ${JSON.stringify(platform)}`, 'the click to select the platform')
+      // A real drag moves it (2D: by its body); the scene and the paused game agree.
+      const docX = `${S}.scene.getState().doc.entities.find((e) => e.id === ${JSON.stringify(platform)}).transform.position[0]`
+      const savedX = await app.eval(docX)
+      await app.drag(at, [at[0] + 120, at[1]], 12)
+      await app.waitFor(`${docX} > ${savedX + 0.5}`, 'the drag to move the platform in the scene')
+      const movedX = await app.eval(docX)
+      await app.waitForGame(`Math.abs(${pos(platform)}[0] - ${movedX}) < 0.01`, 'the paused game to show the platform where the scene has it')
+      expect(await app.eval(`document.querySelector('[data-testid=pause-saved]')?.textContent.includes('starts here now')`), 'No "Saved" note after the drag.')
+      // Undo while paused: back in the scene and in the game.
+      await app.key('z', ['control'])
+      await app.waitFor(`Math.abs(${docX} - ${savedX}) < 1e-6`, 'undo to put the platform back in the scene')
+      await app.waitForGame(`Math.abs(${pos(platform)}[0] - ${start[0]}) < 0.01`, 'undo to put the platform back in the game')
+      await app.key('y', ['control'])
+      await app.waitFor(`Math.abs(${docX} - ${movedX}) < 1e-6`, 'redo')
+      // A look change (the inspector's way: one undo step on the scene) shows in the paused game at once.
+      await app.eval(`${S}.scene.getState().commit('Tint Platform', (doc) => ({ ...doc, entities: doc.entities.map((e) => e.id === ${JSON.stringify(platform)} ? { ...e, components: { ...e.components, sprite: { ...e.components.sprite, color: '#ff4040' } } } : e) }))`)
+      await app.waitForGame(`window.__game.world.getEntity(${JSON.stringify(platform)}).components.sprite.color === '#ff4040'`, 'the tint to reach the paused game')
+      // Ask AI about this: the chat box gets the exact object.
+      await app.click('[data-testid=pause-ask]')
+      await app.waitFor(`[...document.querySelectorAll('textarea')].some((t) => t.value.includes('(' + ${JSON.stringify(platform)} + ')') && t.value.includes('paused game'))`, 'the request to name the platform by id')
+      // Stop and Play: it starts where it was put.
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play again', 60_000)
+      await app.waitForGame(`Math.abs(${pos(platform)}[0] - ${movedX}) < 0.01`, 'the platform to start where it was moved while paused')
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'the last Stop')
+    },
+  },
+  {
+    name: 'Pause and change (3D): handles, Look around, a code change waits, objects the game made',
+    async run(t) {
+      const { app } = t
+      await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
+      await app.eval(`localStorage.setItem('foliage.pauseEdit.seen', '3')`)
+      await app.click({ text: 'Play the Ring Runner demo' })
+      await waitForEditor(t, 60_000)
+      const play = `[role=group][aria-label="Play controls"] button`
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
+      await app.waitForGame('window.__game.running && window.__game.totalFrames > 30', 'the game to run')
+      // Something the game makes while running.
+      await app.gameEval(`(() => { const p = window.__game.world.findByName('Player'); const v = p.object3D.getWorldPosition(new p.object3D.position.constructor()); window.__game.spawn({ name: 'Spark', components: { mesh: { shape: 'sphere', color: '#ffcc33' } } }, { position: [v.x + 1.6, v.y + 1.4, v.z], scale: 0.6 }); return true })()`)
+      await app.click({ text: 'Pause', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'paused' && ${S}.pauseEdit.store.getState().view`, 'Pause and editing to start', 10_000)
+      const crate = await app.eval(`${S}.scene.getState().doc.entities.find((e) => e.name === 'Crate').id`)
+      const pos = (id) => `(() => { const e = window.__game.world.getEntity(${JSON.stringify(id)}); const v = e.object3D.getWorldPosition(new e.object3D.position.constructor()); return [v.x, v.y, v.z] })()`
+      const canvas = await app.eval(`(() => { const r = document.querySelector('[data-pause-edit=canvas]').getBoundingClientRect(); return [r.x, r.y] })()`)
+      const screen = async (world) => {
+        const p = await app.eval(`${S}.pauseEdit.screenOf(${JSON.stringify(world)})`)
+        return [canvas[0] + p.x, canvas[1] + p.y]
+      }
+      await app.call('dev:click', { ...Object.fromEntries((await screen(await app.gameEval(pos(crate)))).map((v, i) => [i ? 'y' : 'x', v])), ms: 50 })
+      await app.waitFor(`${S}.scene.getState().selection.join() === ${JSON.stringify(crate)}`, 'the click to select the crate')
+      // The move handle's X arrow, dragged for real.
+      const handles = await app.waitFor(`${S}.pauseEdit.handles()`, 'the handles on the crate')
+      const docX = `${S}.scene.getState().doc.entities.find((e) => e.id === ${JSON.stringify(crate)}).transform.position[0]`
+      const before = await app.eval(docX)
+      const from = [canvas[0] + handles.x.x, canvas[1] + handles.x.y]
+      const dir = [handles.x.x - handles.pivot.x, handles.x.y - handles.pivot.y]
+      await app.drag(from, [from[0] + dir[0] * 2, from[1] + dir[1] * 2], 14)
+      await app.waitFor(`${docX} > ${before + 0.2}`, 'the X arrow to move the crate')
+      const after = await app.eval(docX)
+      await app.waitForGame(`Math.abs(${pos(crate)}[0] - ${after}) < 0.02`, 'the crate to be there in the paused game')
+      // The tools' keys act on the paused game's handles.
+      await app.key('e')
+      await app.waitFor(`${S}.editor.getState().tool === 'rotate'`, 'E to pick the rotate tool')
+      await app.key('w')
+      // Look around: C, the wheel, C back to the game's camera.
+      await app.key('c')
+      await app.waitFor(`${S}.pauseEdit.store.getState().lookAround && ${S}.pauseEdit.store.getState().view.free`, 'C to look around with the editor camera')
+      await app.eval(`(() => { const c = document.querySelector('[data-pause-edit=canvas]'); const r = c.getBoundingClientRect(); c.dispatchEvent(new WheelEvent('wheel', { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, deltaY: 400, bubbles: true, cancelable: true })) })()`)
+      await app.key('c')
+      await app.waitFor(`!${S}.pauseEdit.store.getState().lookAround && !${S}.pauseEdit.store.getState().view.free`, 'C to go back to the game view')
+      // A code change while paused does not restart the game: it offers Restart.
+      const buildId = await app.eval(`${S}.play.getState().build?.id ?? 0`)
+      const frames = await app.gameEval('window.__game.totalFrames')
+      const code = "import { defineBehavior } from 'engine'\nexport default defineBehavior({ name: 'Wobble', description: 'Added while the game was paused.', params: {}, setup() {} })\n"
+      await app.eval(`window.bridge.invoke('project:writeFile', 'behaviors/Wobble.ts', ${JSON.stringify(code)})`)
+      await app.waitFor(`(${S}.play.getState().build?.id ?? 0) > ${buildId}`, 'the code to build again', 60_000)
+      await app.waitFor(`${S}.pauseEdit.store.getState().pendingRestart && document.querySelector('[data-testid=pause-restart]')`, 'the "Game code changed" pill')
+      expect((await app.eval(`${S}.play.getState().status`)) === 'paused', 'The game did not stay paused after a code change.')
+      expect((await app.gameEval('window.__game.totalFrames')) >= frames, 'The game restarted after a code change while paused.')
+      // An object the game made: its card says so.
+      const spark = await app.gameEval(`window.__game.world.findByName('Spark').id`)
+      await app.call('dev:click', { ...Object.fromEntries((await screen(await app.gameEval(pos(spark)))).map((v, i) => [i ? 'y' : 'x', v])), ms: 50 })
+      await app.waitFor(`${S}.pauseEdit.store.getState().spawned?.name === 'Spark'`, 'the click to pick the spawned spark')
+      await app.waitFor(`document.querySelector('[data-testid=pause-made]')?.textContent.toLowerCase().includes('made while playing')`, 'the inspector card of an object made while playing')
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+    },
+  },
 ]

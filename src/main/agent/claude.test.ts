@@ -293,6 +293,20 @@ describe('restore points and the file check after commands', () => {
     await h.provider.shutdown()
   })
 
+  it('tells Claude what the user picked in the paused game (not dropped by the request check), bounded', async () => {
+    const h = harness()
+    const q = setQuery()
+    const pausedGame = { scene: 'scenes/main.scene.json', ui: { label: '“Start” button on the title screen', param: 'startText' } }
+    expect(await h.provider.send({ ...request, context: { scenePath: null, selection: [], play: 'paused', pausedGame } })).toEqual({ ok: true, value: null })
+    await tick()
+    const text = JSON.stringify(q.prompts[0]?.message.content)
+    expect(text).toContain('pausedGame')
+    expect(text).toContain('startText')
+    const many = { scene: 's', selected: Array.from({ length: 21 }, (_, i) => ({ id: `e${i}`, name: 'E' })) }
+    expect((await h.provider.send({ ...request, threadId: 't2', context: { scenePath: null, selection: [], pausedGame: many } })).ok).toBe(false)
+    await h.provider.shutdown()
+  })
+
   it('refuses a scene write whose locks cannot be checked, records what Claude wrote, and tells the user', async () => {
     const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')
     const { tmpdir } = await import('node:os')

@@ -34,7 +34,7 @@ seconds while the user is dragging something.
 
 **Values the user changed by hand are theirs:** don't reset them; if your
 change needs to, say so. \`changedByUserSinceYourLastReply\` lists the latest
-ones: keep them unless asked. When it says their edit opened a way out of the
+ones (values in your code too): keep them unless asked. When it says their edit opened a way out of the
 play area (or \`play_game\`'s "can leave the playable area" line is at a spot
 they just changed), keep the edit, say so in your reply and offer to close the
 gap; don't close it unasked. Leave the look, mood, sound and other environment
@@ -346,7 +346,11 @@ no allocations per frame. Expose every tunable value as a parameter with a
 plain \`label\`, \`description\`, \`unit\`, \`min\`/\`max\` (types number,
 boolean, string, select, color, vec3, entity, action, object, sound, and
 \`list\` for waves, loot tables, lines: \`code\` topic);
-\`params\` is live, never assign it. \`needs: { body: { kind: 'kinematic' },
+\`params\` is live, never assign it. Values left in code are hand controls too
+(Live numbers: the user drags them in the inspector and code view, which
+rewrites the literal), so keep them plain named literals
+(\`const JUMP_POWER = 7\`), and keep a value the user set there when you edit
+the file.\`needs: { body: { kind: 'kinematic' },
 collider: {} }\` adds missing parts. Entity: \`position\`, \`rotation\`,
 \`getWorldPosition\`, \`getForward\`, \`lookAt\`, \`body\`, \`sprite\`, \`model\`,
 \`get(behavior)\`, \`tags\`, \`destroy\`, \`clone\`. Game: \`time\`, \`input\`,

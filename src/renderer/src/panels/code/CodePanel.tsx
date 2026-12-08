@@ -4,7 +4,9 @@
  * at it; changing code is the AI's job (or your own editor's), so this is a
  * viewer, not an editor: colors, line numbers, find (Mod+F; ":42" goes to a
  * line), copy, word wrap, and it follows the file on disk live, lighting up
- * the lines that just changed while the AI edits.
+ * the lines that just changed while the AI edits. The values written in game
+ * code (Live numbers) are the exception: highlighted, dragged or clicked to
+ * change them (live-numbers/CodeToken.tsx), written back into the file.
  *
  * Opens from Assets (double-click a code or text file, or "View code"), a
  * behavior card ("View code"), Console errors (the file:line link) and Find.
@@ -75,6 +77,9 @@ import { CodeLines, type LineRange } from './CodeLines'
 import { openCodeView, useCodeView, type CodeTarget } from './code-store'
 import { openInMyEditor } from './code-actions'
 import './code.css'
+import { isLiveCodeFile, loadLiveScan, useLiveNumbers } from '@/live-numbers/store'
+import { closeTokenEditor } from '@/live-numbers/CodeToken'
+import type { LiveNumber } from '@shared/live-numbers/format'
 import './opener'
 
 const WRAP_KEY = 'code.wrap'
@@ -98,6 +103,22 @@ function readWrap(): boolean {
 /** What the request to the AI calls the file. */
 function describeTarget(target: CodeTarget): string {
   return target.source === 'engine' ? `the engine's built-in ${target.name} behavior (${target.name}.ts)` : target.path
+}
+
+/**
+ * The live numbers to show on each line (0-based), only when they are where the text has them (a scan
+ * of an older version of the file shows nothing until the new one is read).
+ */
+function liveByLine(numbers: readonly LiveNumber[], lines: readonly string[]): ReadonlyMap<number, readonly LiveNumber[]> | null {
+  const out = new Map<number, LiveNumber[]>()
+  for (const n of numbers) {
+    const line = lines[n.line - 1]
+    if (line === undefined || line.slice(n.column, n.endColumn) !== n.raw) return null
+    const list = out.get(n.line - 1)
+    if (list) list.push(n)
+    else out.set(n.line - 1, [n])
+  }
+  return out
 }
 
 /** Lines (1-based) the user selected by dragging over the code, from the page selection. */
@@ -246,6 +267,25 @@ export function CodePanel({ tabs }: { tabs?: ReactNode }) {
   const tokens = useMemo(() => (text === null ? [] : tokenizeLines(text, language)), [text, language])
   const jumpTo = lineQuery(query)
   const matches = useMemo(() => (jumpTo === null ? findMatches(lines, query) : []), [lines, query, jumpTo])
+
+  // Live numbers: the values written in this file can be dragged or typed (live-numbers/CodeToken.tsx).
+  const livePath = target?.source === 'project' && isLiveCodeFile(target.path) ? target.path : null
+  useEffect(() => {
+    if (livePath) void loadLiveScan(livePath)
+    return closeTokenEditor
+  }, [livePath])
+  const liveScan = useLiveNumbers((s) => (livePath ? s.scans[livePath] : undefined))
+  // Right after a value is written the scan is newer than the text for a moment: the last scan that
+  // matched keeps the values in place (an open value editor stays open) until the text catches up.
+  const lastMatched = useRef<readonly LiveNumber[]>([])
+  const live = useMemo(() => {
+    const fresh = liveByLine(liveScan?.numbers ?? [], lines)
+    if (fresh) {
+      lastMatched.current = liveScan?.numbers ?? []
+      return fresh
+    }
+    return liveByLine(lastMatched.current, lines) ?? new Map<number, LiveNumber[]>()
+  }, [liveScan, lines])
 
   const scrollToLine = useCallback((line: number, behavior: ScrollBehavior = 'auto') => {
     const el = scrollRef.current?.querySelector<HTMLElement>(`[data-line="${line}"]`)
@@ -522,6 +562,7 @@ export function CodePanel({ tabs }: { tabs?: ReactNode }) {
               selected={range}
               target={pointed}
               changed={changed}
+              live={live}
               onGutterClick={onGutterClick}
             />
           </div>
@@ -558,15 +599,21 @@ export function CodePanel({ tabs }: { tabs?: ReactNode }) {
       {body}
       {load.state === 'ready' || load.state === 'missing' ? (
         <PanelFooter className="flex h-6 items-center gap-3 px-3 text-2xs text-fg-subtle">
-          <span className="flex items-center gap-1.5" title="This view only shows the code. The AI writes it; or open it in your own editor.">
+          <span className="flex items-center gap-1.5 whitespace-nowrap" title="This view only shows the code. The AI writes it; or open it in your own editor.">
             <Lock size={11} aria-hidden />
             Read only ·{' '}
             <button type="button" onClick={askToChange} className="rounded-sm underline decoration-fg-faint underline-offset-2 hover:text-fg-muted">
               ask the AI to change it
             </button>
           </span>
-          {changedNote ? <span className="text-success">Changed just now</span> : null}
-          <span className="ml-auto tabular">
+          {live.size ? (
+            <span className="hidden items-center gap-1.5 whitespace-nowrap @min-[760px]:flex" title="Values highlighted in the code: drag one left or right to change it (also while the game runs), or click it to type a value or make a slider for it.">
+              <span aria-hidden className="h-2.5 w-3 rounded-[2px] bg-accent-soft shadow-[inset_0_-1px_0_var(--color-accent)]" />
+              Drag or click a highlighted value
+            </span>
+          ) : null}
+          {changedNote ? <span className="whitespace-nowrap text-success">Changed just now</span> : null}
+          <span className="ml-auto tabular whitespace-nowrap">
             {rangeLabel ? `${rangeLabel.charAt(0).toUpperCase()}${rangeLabel.slice(1)} selected · ` : ''}
             {lines.length} {lines.length === 1 ? 'line' : 'lines'} · {languageLabel(language)}
           </span>

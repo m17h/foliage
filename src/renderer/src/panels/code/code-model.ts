@@ -161,6 +161,50 @@ export function segmentLine(tokens: readonly Token[], ranges: ReadonlyArray<read
   return out
 }
 
+/** A line's segments with the parts that are live numbers grouped (each keeps its own colors and marks). */
+export function liveSegments<L extends { column: number; endColumn: number }>(segments: readonly Segment[], live: readonly L[]): Array<Segment | { live: L; segments: Segment[] }> {
+  const sorted = [...live].sort((a, b) => a.column - b.column)
+  const out: Array<Segment | { live: L; segments: Segment[] }> = []
+  let offset = 0
+  let k = 0
+  let group: { live: L; segments: Segment[] } | null = null
+  for (const s of segments) {
+    let text = s.text
+    let at = offset
+    while (text.length) {
+      while (k < sorted.length && sorted[k]!.endColumn <= at) {
+        if (group && group.live === sorted[k]) group = null
+        k++
+      }
+      const next = sorted[k]
+      if (!next || next.column >= at + text.length) {
+        out.push({ ...s, text })
+        at += text.length
+        text = ''
+        break
+      }
+      if (next.column > at) {
+        const cut = next.column - at
+        out.push({ ...s, text: text.slice(0, cut) })
+        text = text.slice(cut)
+        at += cut
+        continue
+      }
+      // Inside the live number.
+      const cut = Math.min(text.length, next.endColumn - at)
+      if (!group || group.live !== next) {
+        group = { live: next, segments: [] }
+        out.push(group)
+      }
+      group.segments.push({ ...s, text: text.slice(0, cut) })
+      text = text.slice(cut)
+      at += cut
+    }
+    offset += s.text.length
+  }
+  return out
+}
+
 // --- live reload -------------------------------------------------------------------
 
 /**

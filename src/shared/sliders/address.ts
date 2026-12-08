@@ -13,6 +13,8 @@
  *   terrain:<file>           a terrain file                          "layers.<id>.tiling", "water.level", "water.color"
  *   material:<file>          a *.material.json file                  "color", "roughness", "emissiveIntensity"...
  *   filter:<id>              a screen filter (filters/<id>.filter.json) "enabled", "uniforms.<name>" (or just "<name>")
+ *   code:<file>              a value written in a code file (a live      the value's anchor, as Live numbers names it
+ *                            number, shared/live-numbers)                ("default.setup.JUMP@n0"); written into the file
  *
  * Scene targets (environment, objects, layers) belong to the scene they were
  * made in, or to every scene with `scene: "*"`; one base is then kept per
@@ -60,10 +62,11 @@ export type ParsedOn =
   | { type: 'material'; path: string }
   | { type: 'layer'; id: string }
   | { type: 'filter'; id: string }
+  | { type: 'code'; file: string }
 
 export type ParseOnResult = { ok: true; on: ParsedOn } | { ok: false; error: string }
 
-const ON_HELP = 'Use "environment", "object:<id>", "tag:<tag>", "behavior:<Name>", "all:<component>", "layer:<id>" (2D scenes), "terrain", "terrain:<file>", "material:<file>" or "filter:<id>" (a screen filter).'
+const ON_HELP = 'Use "environment", "object:<id>", "tag:<tag>", "behavior:<Name>", "all:<component>", "layer:<id>" (2D scenes), "terrain", "terrain:<file>", "material:<file>", "filter:<id>" (a screen filter) or "code:<file>" (a value in the code; field: its anchor).'
 
 export function parseOn(on: string): ParseOnResult {
   const text = on.trim()
@@ -91,6 +94,11 @@ export function parseOn(on: string): ParseOnResult {
       return { ok: true, on: { type: 'material', path: rest.replaceAll('\\', '/') } }
     case 'filter':
       return { ok: true, on: { type: 'filter', id: rest } }
+    case 'code': {
+      const file = rest.replaceAll('\\', '/')
+      if (!/\.(?:[cm]?[jt]sx?)$/i.test(file) || file.split('/').some((p) => p === '..' || p.startsWith('.'))) return { ok: false, error: `"${on}" is not a code file of the project ("code:behaviors/Hero.ts").` }
+      return { ok: true, on: { type: 'code', file } }
+    }
     default:
       return { ok: false, error: `"${kind}:" is not a kind of target. ${ON_HELP}` }
   }

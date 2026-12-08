@@ -42,6 +42,7 @@ import {
   type ParsedOn,
 } from './address'
 import type { Slider, SliderTarget, SliderValue, TargetValue } from './format'
+import type { LiveNumber } from '../live-numbers/format'
 import { hexToRgb, invertTargetValue, isHexColor, mapTargetValue, operandFor, rgbToHsv, scaleBrightness, scaleSaturation, shiftHue, tidyValue } from './mapping'
 import { sliderRange } from './format'
 
@@ -61,9 +62,11 @@ export interface SliderContext {
   filter?(id: string): FilterDoc | null
   /** The project's screen filter ids. */
   filterIds?(): string[]
+  /** A live number (a value written in a code file, by its anchor); null: not there; undefined: the file is not read yet. */
+  code?(file: string, anchor: string): LiveNumber | null | undefined
 }
 
-export type TargetKind = 'environment' | 'entity' | 'terrain' | 'material' | 'layer' | 'filter'
+export type TargetKind = 'environment' | 'entity' | 'terrain' | 'material' | 'layer' | 'filter' | 'code'
 
 export interface TargetMatch {
   /** What is written: entity id, terrain or material path, layer or filter id, or "" for the environment. */
@@ -258,6 +261,18 @@ function resolveTargetMatches(target: SliderTarget, index: number, ctx: SliderCo
     const { value, present } = terrainValue(doc, segs)
     if (value === undefined || !out.info) return { ...out, error: fieldHelp('terrain', segs, doc) }
     out.matches = [{ key: path, baseKey: path, label: path, value, present }]
+    return out
+  }
+  if (on.type === 'code') {
+    out.kind = 'code'
+    out.file = on.file
+    out.segs = [target.field]
+    const n = ctx.code?.(on.file, target.field)
+    if (n === undefined) return { ...out, soft: true, error: `${on.file} is not read yet.` }
+    if (!n) return { ...out, error: `${on.file} has no value "${target.field}" (the code changed since the slider was made). Make the slider again from the value.` }
+    if (n.kind === 'text') return { ...out, error: `"${n.label}" is text; sliders drive numbers, switches and colors.` }
+    out.info = n.kind === 'number' ? { type: 'number' } : { type: n.kind === 'color' ? 'color' : 'boolean' }
+    out.matches = [{ key: n.id, baseKey: n.id, label: `${n.label} (${on.file}:${n.line})`, value: n.value, present: true }]
     return out
   }
   if (on.type === 'filter') {

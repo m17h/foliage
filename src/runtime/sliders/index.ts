@@ -389,7 +389,10 @@ export class SlidersImpl implements Sliders {
         else if (on.type === 'terrain') this.applyTerrain(slider, target, on)
         else if (on.type === 'layer') this.applyLayer(slider, target, on)
         else if (on.type === 'filter') this.applyFilter(slider, target, on)
-        else if (on.type === 'material') {
+        else if (on.type === 'code') {
+          // A value in the code (Live numbers): the editor changes it in the game (set-live-value) and in the file.
+          if (fromCode) this.warnOnce(`Slider "${slider.id}" drives a value written in the code; moving it from game code leaves that value as it is.`)
+        } else if (on.type === 'material') {
           // The editor rewrites the material file (the game reloads it); game code cannot change files.
           if (fromCode) this.warnOnce(`Slider "${slider.id}" drives a material file; moving it from game code leaves that material as it is.`)
         } else this.applyEntities(slider, target, on)

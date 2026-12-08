@@ -47,6 +47,7 @@ import { applyLightComponent, applyMeshComponent, createLight } from './render/l
 import type { PrimitiveLibrary } from './render/primitives'
 import { pixelPerfectFit, type SpriteAssets } from './render/sprites'
 import { currentOwner, swapOwner, type ErrorReporter, type Owner } from './scope'
+import { livePhase } from './live-phase'
 import { SpriteImpl } from './sprite'
 import { ModelImpl } from './model'
 import { fitPoint, type ModelAssets } from './render/models'
@@ -798,6 +799,7 @@ export class SceneWorld {
     const previous = swapOwner(instance)
     const starting = this.starting
     this.starting = instance
+    livePhase.depth++
     let result: unknown
     try {
       result = instance.behavior.definition.setup({ entity, params: instance.params.values as never, game: this.services.game })
@@ -805,6 +807,7 @@ export class SceneWorld {
       instance.fail(error, 'setup')
       return false
     } finally {
+      livePhase.depth--
       this.starting = starting
       swapOwner(previous)
     }
@@ -842,11 +845,32 @@ export class SceneWorld {
   private startInstance(instance: BehaviorInstance): void {
     const starting = this.starting
     this.starting = instance
+    livePhase.depth++
     try {
       this.callHook(instance, 'start')
     } finally {
+      livePhase.depth--
       this.starting = starting
     }
+  }
+
+  /**
+   * Starts every running copy of these behaviors again on its object (Play in the editor: a live
+   * number their `setup` read was changed). Returns how many started again and how many could not.
+   */
+  restartBehaviors(names: readonly string[]): { restarted: number; failed: number } {
+    const wanted = new Set(names)
+    let restarted = 0
+    let failed = 0
+    for (const entity of [...this.entities.values()]) {
+      if (entity.destroyed) continue
+      for (const instance of [...entity.instances]) {
+        if (!instance.live || !wanted.has(instance.name)) continue
+        if (this.restartInstance(instance)) restarted++
+        else failed++
+      }
+    }
+    return { restarted, failed }
   }
 
   /**

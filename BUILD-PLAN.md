@@ -361,6 +361,12 @@ exist is **Claude does the hard work, and you can point at anything and change i
   the paused game, custom screen filters, a verify loop for Claude. Plan:
   `docs/design/2026-12-08-tuning-controls.md`. (L)
 
+- [x] **G7. Live numbers** (owner, 2026-12-08; done 2026-12-08, branch `wt/live-numbers`): the numbers,
+  colors, switches, texts and vectors Claude writes into code are hand controls (behavior cards' "Numbers in
+  its code", draggable values in the code view, "Make a slider for this"), live in Play and the paused game,
+  written back into the file as an undoable edit Claude is told about. Design:
+  `docs/design/2026-12-08-live-numbers.md`. (L)
+
 Full design for G1–G5: `docs/design/2026-12-08-pause-edit.md`.
 
 **Status 2026-12-08:** G1–G6 built, reviewed hands-on by three independent Opus reviewers, all their

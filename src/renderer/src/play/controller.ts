@@ -15,6 +15,8 @@ import { looksLikeJoint } from '@shared/joint/format'
 import { bridge } from '@/lib/bridge'
 import { controlsStore } from '@/store/controls'
 import { noteFight, noteGameValue, slidersStore } from '@/sliders/store'
+import { adoptLiveBuild, connectLiveGame, liveFileChanged, flushLiveWrites, liveValuesOnly, noteBehaviorsRestarted, noteLiveReads, resetLiveNumbers, setLiveSession, startLiveNumbers } from '@/live-numbers/store'
+import type { LiveBuildInfo } from '@shared/live-numbers/format'
 import { drawableFilters, filtersStore } from '@/filters/store'
 import { playStore, type PlayActions, type PlayStartResult } from '@/store/play'
 import { projectStore } from '@/store/project'
@@ -60,6 +62,8 @@ interface PlaySession {
   stats: RateLimiter
   /** This run's number in the event trace (trace-store.ts). */
   traceRun: number
+  /** The live numbers of the code it runs (Play builds; main/live-numbers). */
+  live: LiveBuildInfo | null
 }
 
 interface InspectRun {
@@ -91,6 +95,8 @@ let lastAppliedBuild: number | null = null
 let latestOk: { id: number; hash: string | null } | null = null
 let inspect: InspectRun | null = null
 let inspectedHash: string | null | undefined
+/** The live numbers shape of the build whose behaviors are known (a build of the same shape has the same behaviors). */
+let inspectedShape: string | null = null
 let inspectWaiters: Array<() => void> = []
 let nextEntryId = 1
 let snapshotId = 0
@@ -221,11 +227,18 @@ function applyBuild(info: GameBuildInfo): void {
   }))
   if (result.ok) {
     latestOk = { id: result.id, hash: info.hash }
+    // Only live values changed (a value written back from the editor): the behaviors are the same.
+    if (info.live && inspectedShape === info.live.shape && inspectedHash !== undefined && !inspect && playStore.getState().behaviorsLoaded) inspectedHash = info.hash
     if (inspectedHash === undefined || info.hash !== inspectedHash || !playStore.getState().behaviorsLoaded) {
-      if (!inspect || inspect.hash !== info.hash) runInspect(result.id, info.hash)
+      if (!inspect || inspect.hash !== info.hash) runInspect(result.id, info.hash, info.live?.shape ?? null)
     }
     const current = session
-    if (current && info.hash !== current.hash) {
+    if (current && info.hash !== current.hash && liveValuesOnly(current.live, info.live)) {
+      // Only values the running game already has changed (written into the file from the editor): it keeps running.
+      current.hash = info.hash
+      current.live = info.live ?? null
+      if (info.live) adoptLiveBuild(info.live)
+    } else if (current && info.hash !== current.hash) {
       // While the game is paused (and being changed), a restart would throw away what the person is looking
       // at: the game keeps its code and offers "Restart" (PlayLayer) until they choose to.
       if (playStore.getState().status === 'paused' || pauseEditStore.getState().pendingRestart) pauseEditStore.setState({ pendingRestart: true })
@@ -246,6 +259,12 @@ function applyTypes(info: GameTypesInfo | null): void {
   playStore.setState((state) => replaceTypeEntries(state, typeEntries(info.errors, info.total, Date.now()), () => nextEntryId++))
 }
 
+async function restartAfterLiveChange(): Promise<void> {
+  if (!session) return
+  const result = await restart()
+  if (!result.ok && result.error) logEngine('error', `The game could not restart: ${result.error}`)
+}
+
 async function restartAfterChange(): Promise<void> {
   if (!session) return
   logEngine('info', 'Game restarted after a code change.')
@@ -255,8 +274,9 @@ async function restartAfterChange(): Promise<void> {
 
 // --- behaviors (inspect mode) ----------------------------------------------
 
-function runInspect(buildId: number, hash: string | null): void {
+function runInspect(buildId: number, hash: string | null, shape: string | null = null): void {
   cancelInspect()
+  pendingInspectShape = shape
   const frame = createGameFrame(gameUrl({ mode: 'inspect', build: buildId }), 'inspect')
   const run: InspectRun = {
     frame,
@@ -282,10 +302,14 @@ function cancelInspect(hung = false): void {
   if (hung) endHungFrame(run.frame)
 }
 
+/** The live numbers shape of the build being inspected. */
+let pendingInspectShape: string | null = null
+
 function finishInspect(run: InspectRun, message: Extract<ParsedGameMessage, { type: 'ready' }> | null, failure?: string, hung = false): void {
   if (inspect !== run) return
   cancelInspect(hung)
   inspectedHash = run.hash
+  inspectedShape = message ? pendingInspectShape : null
   if (message) {
     playStore.setState({ behaviors: message.behaviors, behaviorsLoaded: true })
     for (const problem of message.invalid) logEngine('warn', `Behavior ignored, its definition is invalid: ${problem}`)
@@ -399,6 +423,8 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
       if (first) {
         focusPlayFrame()
         settle(current, { ok: true })
+        // The values written in its code can be changed while it runs.
+        setLiveSession(current.live)
       }
       if (gpuProfiling) post(current, { type: 'profile', gpu: true })
       break
@@ -452,6 +478,13 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'slider-set':
     case 'slider-fought':
       tuningFromGame(message)
+      break
+    // Live numbers: how the game reads a value it was given; behaviors started again for one.
+    case 'live-value-applied':
+      noteLiveReads(message.id, message.reads, message.behaviors)
+      break
+    case 'behaviors-restarted':
+      noteBehaviorsRestarted(message.names, message.restarted, message.failed)
       break
     // The game opened (or closed) its own pause menu: the toolbar offers F6 to change things.
     case 'game-paused':
@@ -519,6 +552,7 @@ function teardown(target: PlaySession): void {
   // Changing the paused game ends; a drag going on is kept as one step (nothing is lost).
   stopSession()
   session = null
+  setLiveSession(null)
   settle(target, { ok: false, error: 'Play was stopped.' })
   // A game that stopped talking (and was not paused) is stuck; its process must not be reused.
   const hung = playStore.getState().status !== 'paused' && now() - target.lastMessageAt > HUNG_AFTER_MS
@@ -574,6 +608,8 @@ async function doStart(): Promise<PlayStartResult> {
     await flushTilemapSaves()
     // UI documents changed by hand (a menu moved in Preview screens).
     await flushUiDocs()
+    // Values written into the code by hand (Live numbers).
+    await flushLiveWrites()
   } catch {
     // Checked below.
   }
@@ -624,6 +660,7 @@ async function doStart(): Promise<PlayStartResult> {
     logs: new RateLimiter(LOG_RATE, LOG_BURST, now()),
     stats: new RateLimiter(STATS_RATE, STATS_RATE, now()),
     traceRun: beginTraceRun(scenePath),
+    live: info.live ?? null,
   }
   session = current
   const started = new Promise<PlayStartResult>((resolve) => {
@@ -906,6 +943,8 @@ function onProjectChanged(path: string | null): void {
   lastAppliedBuild = null
   latestOk = null
   inspectedHash = undefined
+  inspectedShape = null
+  resetLiveNumbers()
   resolveInspectWaiters()
   playStore.setState({
     buildStatus: path ? 'building' : 'idle',
@@ -943,6 +982,18 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     },
   })
   unsubscribers.push(() => bindEditSession(null))
+  // Live numbers: values written in the code, changed in the running game (live-numbers/store.ts).
+  connectLiveGame({
+    post: (message) => {
+      const current = running()
+      if (!current) return false
+      post(current, message)
+      return true
+    },
+    restartGame: () => void restartAfterLiveChange(),
+  })
+  unsubscribers.push(() => connectLiveGame(null))
+  unsubscribers.push(startLiveNumbers())
   unsubscribers.push(watchHistory())
   window.addEventListener('message', onWindowMessage)
   unsubscribers.push(() => window.removeEventListener('message', onWindowMessage))
@@ -998,6 +1049,8 @@ export function startController(): { actions: PlayActions; stop: () => void } {
   let changedArt: string[] = []
   let artTimer: ReturnType<typeof setTimeout> | null = null
   unsubscribers.push(bridge.on('project:fileChanged', (event) => {
+    // Code files shown with their live numbers are read again (one listener for both: the bridge's are counted).
+    liveFileChanged(event)
     const terrainFile = isTerrainPath(event.path) || /\.terrain[\\/][hpco]-\d+-\d+\.bin$/.test(event.path)
     // Material files too (a slider moving a material's roughness or color).
     const materialFile = event.path.toLowerCase().endsWith('.material.json')

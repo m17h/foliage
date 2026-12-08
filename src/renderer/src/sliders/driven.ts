@@ -32,6 +32,9 @@ export function addressKeys(on: string, field: string, doc: SceneDoc | null): st
     }
     case 'material':
       return [`material|${p.path}|${splitField(field).join('.')}`]
+    case 'code':
+      // A value in the code: its anchor, whole (anchors have dots of their own).
+      return [`code|${p.file}|${field}`]
     default: {
       const segs = entityFieldSegments(p, field).join('.')
       if (p.type === 'object') return [`entity|${p.id}|${segs}`]

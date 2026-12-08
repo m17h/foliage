@@ -13,6 +13,7 @@ import { registerExport } from './export'
 import { registerPixelIpc, shutdownPaintSandbox } from './pixel'
 import { registerMotionIpc } from './motion'
 import { registerProjectIpc } from './project'
+import { registerLiveNumbers } from './live-numbers'
 import { closeProject } from './project/service'
 import { CloseHandshake } from './close-handshake'
 import { applyDevDockIcon, devWindowIcon } from './app-icon'
@@ -215,6 +216,7 @@ void app.whenReady().then(() => {
   registerAgentIpc()
   registerConnectionsIpc()
   registerGame()
+  registerLiveNumbers()
   registerExport()
   registerPixelIpc()
   registerMotionIpc()

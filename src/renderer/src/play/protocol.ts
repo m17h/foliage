@@ -6,6 +6,7 @@
 import { z } from 'zod'
 import { BehaviorInfoSchema, type BehaviorInfo } from '@shared/behavior'
 import { TRACE_BATCH } from '@shared/event-trace'
+import { MAX_LIVE_ID } from '@shared/live-numbers/format'
 import {
   EDIT_POSES_MAX,
   GAME_CHANNEL,
@@ -229,6 +230,9 @@ const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('slider-set'), id: capped(40), value: z.union([z.number(), z.boolean(), capped(60)]) }),
   z.object({ type: z.literal('slider-fought'), id: capped(40), target: capped(800), note: capped(MAX_TEXT) }),
   z.object({ type: z.literal('slider-pressed'), id: capped(40), handlers: z.number().int().min(0), failed: z.array(capped(300)).max(3) }),
+  // Live numbers: how the game reads a value it was given; behaviors started again.
+  z.object({ type: z.literal('live-value-applied'), id: z.string().max(MAX_LIVE_ID), reads: z.enum(['binding', 'live', 'start', 'unread']), behaviors: z.array(capped(80)).max(40) }),
+  z.object({ type: z.literal('behaviors-restarted'), names: z.array(capped(80)).max(40), restarted: z.number().int().min(0), failed: z.number().int().min(0) }),
 ])
 
 /**

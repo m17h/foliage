@@ -36,6 +36,7 @@ import {
 import { anchorTarget, unmixedTarget, applyToFilter, applyToMaterial, applyToScene, applyToTerrain, planSlider, resolveTarget, withCaptures, type SliderContext, type TargetWrite } from '@shared/sliders/apply'
 import { isEveryScene, isSceneTarget, parseOn, sceneTerrainPath } from '@shared/sliders/address'
 import { filterDoc, filterIds, filtersStore, setFilterDocQuietly, setFilterFollow } from '@/filters/store'
+import { driveLive, liveNumber, liveNumberById, loadLiveScan, useLiveNumbers } from '@/live-numbers/store'
 import { filterPath as filterPathOf, type FilterDoc } from '@shared/filters/format'
 import { materialFileText, parseMaterialFile, type MaterialFields } from '@shared/material'
 import { parseScene, SCENE_FILE_SUFFIX, serializeScene, type SceneDoc } from '@shared/scene'
@@ -156,6 +157,7 @@ function context(): SliderContext {
     behaviorParams: (behavior) => (play.behaviorsLoaded ? findBehavior(play.behaviors, behavior)?.params : undefined),
     filter: (id) => filterDoc(id),
     filterIds,
+    code: (file, anchor) => liveNumber(file, anchor),
   }
 }
 
@@ -171,6 +173,7 @@ export async function prepareTargets(slider: Pick<Slider, 'targets'>): Promise<v
       const path = on.path ?? sceneTerrainPath(doc)
       if (path && !getTerrain(path)) waits.push(openTerrain(path))
     } else if (on.type === 'material' && !materials.has(on.path)) waits.push(loadMaterial(on.path))
+    else if (on.type === 'code' && useLiveNumbers.getState().scans[on.file] === undefined) waits.push(loadLiveScan(on.file))
   }
   await Promise.all(waits)
 }
@@ -213,6 +216,18 @@ function writeMaterials(writes: readonly TargetWrite[]): void {
     materials.set(path, next)
     ownWrites.add(path)
     void io?.write(path, materialFileText(next))
+  }
+}
+
+/**
+ * Values written in the code (Live numbers): the running game takes them at once; the file is
+ * written when the move ends (`live` false). The slider's own step is the undo step.
+ */
+function writeCode(writes: readonly TargetWrite[], live: boolean): void {
+  for (const w of writes) {
+    if (w.kind !== 'code' || w.value === undefined || w.value === null || Array.isArray(w.value)) continue
+    const n = liveNumberById(w.key)
+    if (n) driveLive(n, w.value, live)
   }
 }
 
@@ -317,6 +332,7 @@ function applySlider(slider: Slider, value: SliderValue, options: { live?: boole
   const terrain = plan.writes.filter((w) => w.kind === 'terrain')
   const material = plan.writes.filter((w) => w.kind === 'material')
   writeScene(scene)
+  writeCode(plan.writes, options.live === true)
   // Screen filters change at once (the viewport and a running game follow); their files a few times a second.
   writeFilters(plan.writes)
   if (options.live) {

@@ -7,7 +7,7 @@
  * build get the result of a build that started after their request.
  */
 import { createHash } from 'node:crypto'
-import { statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import type { BuildContext, BuildFailure, BuildOptions, Message, Metafile } from 'esbuild'
 import type { BuildMessage, BuildResult } from '@shared/play'
@@ -17,6 +17,8 @@ import { ENTRY_SPECIFIER, generateEntrySource, pickEntryFile, scanBehaviorFiles 
 import { scanFilterFiles, scanObjectFiles } from './object-files'
 import { toBuildMessages, type MessageContext } from './messages'
 import { gamePlugin, isInside } from './resolve'
+import type { LiveBuildInfo } from '@shared/live-numbers/format'
+import { createLivePlugin } from '../live-numbers/transform'
 
 export type BuildTrigger = 'open' | 'change' | 'request'
 
@@ -30,6 +32,8 @@ export interface RawBuild {
   map: string | null
   /** Project-relative paths of every project file in the bundle (forward slashes). */
   inputs: string[]
+  /** The live numbers the bundle reads from its table (null: none, or not a Play build). */
+  live?: LiveBuildInfo | null
 }
 
 export interface BuildRunner {
@@ -43,6 +47,8 @@ export interface BuildOutput {
   map: string
   /** Content hash of `js`; equal hashes mean the game did not change. */
   hash: string
+  /** Live numbers of this bundle (Play builds): its shape, the files' hashes and the values as built. */
+  live: LiveBuildInfo | null
 }
 
 export interface RunnerOptions {
@@ -50,6 +56,8 @@ export interface RunnerOptions {
   projectName: string
   mainScene: string
   engine: EnginePaths
+  /** Play in the editor (default): project literals become live numbers (main/live-numbers). Never for exported games. */
+  liveNumbers?: boolean
 }
 
 const toPosix = (path: string) => path.split(sep).join('/')
@@ -69,6 +77,10 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
   let entrySource = ''
   let ctx: BuildContext<BuildOptions & { write: false; metafile: true }> | null = null
   let disposed = false
+  // The live numbers table ships with the runtime; an engine without it (tests' stand-ins) builds as before.
+  const live = options.liveNumbers === false || !existsSync(join(engine.runtimeDir, 'live.ts'))
+    ? null
+    : createLivePlugin({ projectRoot, isProjectFile: (path) => isInside(projectRoot, path) && !isInside(join(projectRoot, 'node_modules'), path) })
 
   const projectInputs = (metafile: Metafile | undefined): string[] => {
     if (!metafile) return []
@@ -102,6 +114,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
         objectFiles: await scanObjectFiles(projectRoot),
         // Play in the editor: the paused game can be changed by hand (exports leave this code out).
         editHost: true,
+        liveNumbers: live !== null,
         filterFiles: await scanFilterFiles(projectRoot),
       })
       const esbuild = await load()
@@ -124,7 +137,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
           // Ignore tsconfig files found on disk (including any above the project).
           tsconfigRaw: { compilerOptions: { useDefineForClassFields: true, verbatimModuleSyntax: false } },
           define: { 'process.env.NODE_ENV': '"development"' },
-          plugins: [gamePlugin({ projectRoot, engine, entrySource: () => entrySource })],
+          plugins: [gamePlugin({ projectRoot, engine, entrySource: () => entrySource }), ...(live ? [live.plugin] : [])],
         })
       }
       if (disposed) throw new Error('The build was cancelled because the project closed.')
@@ -132,6 +145,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
         const result = await ctx.rebuild()
         const js = result.outputFiles.find((file) => file.path.endsWith('.js'))?.text ?? null
         const map = result.outputFiles.find((file) => file.path.endsWith('.js.map'))?.text ?? null
+        const inputs = projectInputs(result.metafile)
         return {
           ok: js !== null,
           errors: js === null ? [{ text: 'The bundler produced no output.' }] : [],
@@ -139,7 +153,8 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
           behaviorFiles,
           js,
           map,
-          inputs: projectInputs(result.metafile),
+          inputs,
+          live: live && js !== null ? live.info(js, inputs) : null,
         }
       } catch (error) {
         if (!isBuildFailure(error)) throw error
@@ -325,7 +340,7 @@ export class BuildQueue {
         }
         if (raw.ok) this.inputs = new Set(raw.inputs)
         const output = raw.ok && raw.js !== null
-          ? { id, js: raw.js, map: raw.map ?? '{"version":3,"sources":[],"mappings":""}', hash: createHash('sha1').update(raw.js).digest('hex') }
+          ? { id, js: raw.js, map: raw.map ?? '{"version":3,"sources":[],"mappings":""}', hash: createHash('sha1').update(raw.js).digest('hex'), live: raw.live ?? null }
           : null
         this.lastResult = result
         try {

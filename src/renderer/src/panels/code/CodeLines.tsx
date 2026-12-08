@@ -7,7 +7,9 @@
 import { memo } from 'react'
 import type { MouseEvent } from 'react'
 import { cn } from '@/lib/cn'
-import { segmentLine, type Match, type Token } from './code-model'
+import type { LiveNumber } from '@shared/live-numbers/format'
+import { LiveToken } from '@/live-numbers/CodeToken'
+import { liveSegments, segmentLine, type Match, type Token } from './code-model'
 
 export interface LineRange {
   /** 1-based, inclusive. */
@@ -26,6 +28,8 @@ export interface CodeLinesProps {
   target: number | null
   /** Lines that just changed (1-based, inclusive) and a number that grows on every change, to replay the highlight. */
   changed: (LineRange & { generation: number }) | null
+  /** Values that can be changed by hand (Live numbers), by 0-based line. */
+  live?: ReadonlyMap<number, readonly LiveNumber[]>
   onGutterClick?: (line: number, event: MouseEvent) => void
 }
 
@@ -38,10 +42,12 @@ const Line = memo(function Line({
   selected,
   target,
   changed,
+  live,
   onGutterClick,
 }: {
   index: number
   tokens: readonly Token[]
+  live: readonly LiveNumber[] | undefined
   ranges: ReadonlyArray<readonly [number, number, 1 | 2]>
   gutterWidth: number
   wrap: boolean
@@ -52,6 +58,7 @@ const Line = memo(function Line({
 }) {
   const line = index + 1
   const segments = segmentLine(tokens, ranges)
+  const parts = live?.length ? liveSegments(segments, live) : null
   return (
     <div
       data-line={line}
@@ -70,11 +77,29 @@ const Line = memo(function Line({
         {line}
       </span>
       <span className={cn('min-w-0 flex-1 pr-4', wrap ? 'whitespace-pre-wrap break-all' : 'whitespace-pre')}>
-        {segments.length === 0 ? '​' : segments.map((s, i) => (
-          <span key={i} className={cn(`tk-${s.type}`, s.mark === 1 && 'hit', s.mark === 2 && 'hit-current')}>
-            {s.text}
-          </span>
-        ))}
+        {segments.length === 0
+          ? '​'
+          : parts
+            ? parts.map((p, i) =>
+                'live' in p ? (
+                  <LiveToken key={p.live.id} n={p.live}>
+                    {p.segments.map((s, j) => (
+                      <span key={j} className={cn(`tk-${s.type}`, s.mark === 1 && 'hit', s.mark === 2 && 'hit-current')}>
+                        {s.text}
+                      </span>
+                    ))}
+                  </LiveToken>
+                ) : (
+                  <span key={i} className={cn(`tk-${p.type}`, p.mark === 1 && 'hit', p.mark === 2 && 'hit-current')}>
+                    {p.text}
+                  </span>
+                ),
+              )
+            : segments.map((s, i) => (
+                <span key={i} className={cn(`tk-${s.type}`, s.mark === 1 && 'hit', s.mark === 2 && 'hit-current')}>
+                  {s.text}
+                </span>
+              ))}
       </span>
     </div>
   )
@@ -82,7 +107,7 @@ const Line = memo(function Line({
 
 const EMPTY: ReadonlyArray<readonly [number, number, 1 | 2]> = []
 
-export function CodeLines({ tokens, wrap, matches, current, selected, target, changed, onGutterClick }: CodeLinesProps) {
+export function CodeLines({ tokens, wrap, matches, current, selected, target, changed, live, onGutterClick }: CodeLinesProps) {
   const gutterWidth = String(tokens.length).length
   // Search hits per line, as [start, end, mark] (2: the current hit).
   const byLine = new Map<number, Array<readonly [number, number, 1 | 2]>>()
@@ -101,6 +126,7 @@ export function CodeLines({ tokens, wrap, matches, current, selected, target, ch
             key={isChanged ? `${index}:${changed.generation}` : index}
             index={index}
             tokens={lineTokens}
+            live={live?.get(index)}
             ranges={byLine.get(index) ?? EMPTY}
             gutterWidth={gutterWidth}
             wrap={wrap}

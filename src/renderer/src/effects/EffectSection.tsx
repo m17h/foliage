@@ -10,7 +10,7 @@
  */
 import { useMemo } from 'react'
 import { HelpButton } from '@/learn/HelpButton'
-import { ChevronDown, Play, Sparkles } from 'lucide-react'
+import { BookmarkPlus, ChevronDown, Play, Sparkles } from 'lucide-react'
 import { EffectComponentSchema, EFFECT_STYLES, isBuiltinEffect, type EffectComponent, type EffectStyle } from '@shared/effects/format'
 import { builtinEffect } from '@shared/effects/library'
 import { Button, ColorField, Field, IconButton, More, Section, SegmentedControl, Slider, Switch } from '@/components/ui'
@@ -27,6 +27,8 @@ import { useEffectFile } from './effect-files'
 import { ImpactFields } from './ImpactFields'
 import { EffectStyleRow, SceneBudgetWarning } from './EffectStyleCard'
 import { EntityPicker } from '@/panels/inspector/EntityPicker'
+import { effectRefOf } from '@shared/effects/refs'
+import { saveToMyEffects } from './my-effects'
 
 const STYLE_LABELS: Record<EffectStyle, string> = { auto: 'Automatic', smooth: 'Smooth', pixel: 'Pixel art' }
 
@@ -211,13 +213,17 @@ export function EffectSection({ ids }: { ids: readonly string[] }) {
         </Field>
         <ImpactFields ids={ids} effect={c.effect} />
         <EffectStyleRow />
-        {!own ? (
-          <div className="flex justify-end pt-1">
+        <div className="flex justify-end gap-1 pt-1">
+          {/* Kept in my effects: in the effect picker of every project (my-effects.ts). */}
+          <Button size="sm" variant="ghost" icon={BookmarkPlus} onClick={() => void saveToMyEffects(effectRefOf(c.effect))} data-testid="effect-save-mine">
+            Save to my effects
+          </Button>
+          {!own ? (
             <Button size="sm" variant="secondary" onClick={() => void makeOwnEffect(ids, c.effect)}>
               Make my own from this…
             </Button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </More>
     </Section>
   )

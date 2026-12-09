@@ -72,12 +72,17 @@ export async function importPaths(paths: string[], folder: string, options: Impo
     assetsStore.getState().revealFiles(parentFolder(first), summary.paths)
   }
   const single = summary.paths.length === 1 && first && isSpriteAssetPath(first) ? first : null
+  // An effect file (.effect) became the project's effect with its pictures (main/my-effects); it can go to my effects too.
+  const packages = result.value.files.filter((f) => f.ok && /\.effect$/i.test(f.source))
+  const effectPackage = packages.length === 1 && summary.paths.length === 1 ? packages[0]!.source : null
   toast[summary.kind](summary.title, {
     description: summary.description,
     action:
       single && options.offerNextStep !== false && getViewportHandle()
         ? { label: 'Add to the world', onClick: () => void getViewportHandle()?.placeAssets([single]) }
-        : undefined,
+        : effectPackage
+          ? { label: 'Keep in my effects too', onClick: () => void import('@/effects/my-effects').then((m) => m.importIntoMyEffects(effectPackage)) }
+          : undefined,
   })
   return summary.paths
 }

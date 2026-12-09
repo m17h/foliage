@@ -17,6 +17,7 @@ import { NewPixelArtDialog } from '@/panels/pixel/NewPixelArtDialog'
 import { SheetCutDialog } from '@/panels/pixel/SheetCutDialog'
 import { PixelArtDialog } from '@/panels/pixel/PixelArtDialog'
 import { ExportDialog } from '@/export/ExportDialog'
+import { MyEffectsDialogs } from '@/effects/MyEffectsUi'
 import { MotionBrowser } from '@/panels/motion/MotionBrowser'
 import { PixelFlow } from '@/learn/flows/PixelFlow'
 import { TourLayer } from '@/learn/Tour'
@@ -91,6 +92,7 @@ export function Shell() {
       <SettingsDialog />
       {editor ? <MotionBrowser /> : null}
       {editor ? <ExportDialog /> : null}
+      {editor ? <MyEffectsDialogs /> : null}
       {editor ? <PixelFlow /> : null}
       <TourLayer />
       <Toaster />

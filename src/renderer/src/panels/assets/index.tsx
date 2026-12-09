@@ -34,6 +34,8 @@ import {
   MapPin,
   UserRoundPlus,
   Gamepad2,
+  BookmarkPlus,
+  Upload,
 } from 'lucide-react'
 import type { DragEvent, MouseEvent, ReactNode } from 'react'
 import type { FileNode } from '@shared/project'
@@ -78,6 +80,7 @@ import { fileKind, isProjectInternal, isSpriteSource } from './file-types'
 import { openPixelStudio } from '../pixel/studio-store'
 import { isEffectPath } from '@shared/effects/format'
 import { openEffectWorkbench } from '@/effects/workbench/store'
+import { exportEffectFile, saveToMyEffects } from '@/effects/my-effects'
 import { openCharacterEditor, openNewCharacterDialog } from '../character/character-store'
 import { newPixelArt } from '../pixel/NewPixelArtDialog'
 import { isImagePath } from '@shared/sprite'
@@ -379,6 +382,13 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
           <>
             <ContextMenuItem icon={Flame} onSelect={() => openEffectWorkbench(node.path)}>
               Open in workbench
+            </ContextMenuItem>
+            {/* Kept for every project, or shared as one file with its pictures (effects/my-effects.ts). */}
+            <ContextMenuItem icon={BookmarkPlus} onSelect={() => void saveToMyEffects(node.path)}>
+              Save to my effects
+            </ContextMenuItem>
+            <ContextMenuItem icon={Upload} onSelect={() => void exportEffectFile({ ref: node.path })}>
+              Export as a file…
             </ContextMenuItem>
             <ContextMenuSeparator />
           </>

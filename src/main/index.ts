@@ -12,6 +12,7 @@ import { registerGame, registerGameScheme, secureGameFrames, stopGameService } f
 import { registerExport } from './export'
 import { registerPixelIpc, shutdownPaintSandbox } from './pixel'
 import { registerMotionIpc } from './motion'
+import { registerMyEffectsIpc } from './my-effects'
 import { registerProjectIpc } from './project'
 import { registerLiveNumbers } from './live-numbers'
 import { closeProject } from './project/service'
@@ -220,6 +221,7 @@ void app.whenReady().then(() => {
   registerExport()
   registerPixelIpc()
   registerMotionIpc()
+  registerMyEffectsIpc()
 
   const open = () => {
     const window = createMainWindow()

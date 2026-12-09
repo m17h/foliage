@@ -34,6 +34,7 @@ import { PartsList } from './PartsList'
 import { SettingsPanel } from './SettingsPanel'
 import { useWorkbench, workbenchStore } from './store'
 import { WorkbenchStage } from './WorkbenchStage'
+import { MyEffectsMenu } from '../MyEffectsUi'
 
 export function WorkbenchScreen() {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -130,6 +131,8 @@ function Header({ effect }: { effect: WorkbenchEffect | null }) {
         {effect ? <span className="truncate text-xs text-fg-subtle">{builtin ? 'Built-in: your first change makes your own copy' : effect.ref}</span> : null}
       </div>
       <span className="flex-1" />
+      {/* Keep it for every project, or share it as one file (effects/my-effects.ts). */}
+      {effect?.doc ? <MyEffectsMenu effect={effect.ref} name={effect.doc.name} /> : null}
       <IconButton label={undo.undoLabel ? `Undo ${undo.undoLabel}` : 'Nothing to undo'} icon={Undo2} shortcut={shortcutOf('edit.undo')} disabled={!undo.canUndo} onClick={() => undo.undo()} />
       <IconButton label={undo.redoLabel ? `Redo ${undo.redoLabel}` : 'Nothing to redo'} icon={Redo2} shortcut={shortcutOf('edit.redo')} disabled={!undo.canRedo} onClick={() => undo.redo()} />
       <span aria-hidden className="mx-0.5 h-4 w-px bg-line" />

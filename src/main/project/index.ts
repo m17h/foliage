@@ -3,6 +3,8 @@ import { mkdir, stat } from 'node:fs/promises'
 import { app, shell } from 'electron'
 import { handle } from '../context'
 import { getCurrentProject } from './state'
+import type { ImportFileResult, ImportResult, Result } from '@shared/project'
+import { importEffectPackageFile, isEffectPackagePath } from '../my-effects'
 import { importFiles } from './import'
 import { openInEditor } from './open-in-editor'
 import {
@@ -25,6 +27,31 @@ import {
   writeProjectFile,
   writeProjectBytes,
 } from './service'
+
+/**
+ * Imports files; an effect package (`.effect`) is not copied as it is but
+ * unpacked into the project (its effect in effects/, its pictures beside it,
+ * src/main/my-effects), reported as the effect file it became.
+ */
+async function importWithEffects(paths: unknown, folder: unknown): Promise<Result<ImportResult>> {
+  const list = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : []
+  const packages = list.filter(isEffectPackagePath)
+  if (!packages.length) return importFiles(paths, folder)
+  const others = list.filter((p) => !isEffectPackagePath(p))
+  const rest = others.length ? await importFiles(others, folder) : null
+  if (rest && !rest.ok) return rest
+  const files: ImportFileResult[] = []
+  for (const source of packages) {
+    const name = source.replaceAll('\\', '/').split('/').pop() ?? source
+    const result = await importEffectPackageFile(source)
+    files.push(result.ok ? { source, name, ok: true, path: result.value.path, ...(result.value.reused ? { alreadyInProject: true } : {}) } : { source, name, ok: false, error: result.error })
+  }
+  // Each in the order asked.
+  const all = [...files, ...(rest?.value.files ?? [])]
+  const ordered = list.map((p) => all.find((f) => f.source === p)).filter((f): f is ImportFileResult => !!f)
+  // Effects go to effects/ (their pictures beside them), whatever folder was shown.
+  return { ok: true, value: { folder: rest?.value.folder ?? 'effects', files: ordered } }
+}
 
 export function registerProjectIpc(): void {
   handle('project:listRecent', () => listRecent())
@@ -70,5 +97,5 @@ export function registerProjectIpc(): void {
   )
   handle('project:trashFile', (relativePath, origin) => trashProjectFile(relativePath, origin))
   handle('project:pickFilesToImport', () => pickFilesToImport())
-  handle('project:importFiles', (paths, folder) => importFiles(paths, folder))
+  handle('project:importFiles', (paths, folder) => importWithEffects(paths, folder))
 }

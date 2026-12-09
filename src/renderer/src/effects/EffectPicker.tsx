@@ -1,8 +1,9 @@
 /**
  * Add > Effect: every effect with a moving picture, grouped in plain words
  * (Fire, Smoke, Water, Magic, Nature, Impacts) plus the project's own
- * effects. Picking one places it in the middle of the view, on the ground,
- * playing. The same picker swaps the effect of a selected object and
+ * effects, and My effects (the person's own, kept for every project:
+ * my-effects.ts; using one copies it into the project). Picking one places
+ * it in the middle of the view, on the ground, playing. The same picker swaps the effect of a selected object and
  * chooses a behavior's effect setting: then it shows the current choice on
  * top, with "Make my own from this" (a built-in becomes the project's own
  * copy, which is then chosen) and, for settings, "No effect".
@@ -31,6 +32,9 @@ import { addEffect } from './actions'
 import { copyBuiltin, flushEffectSaves } from './effect-files'
 import { openEffectWorkbench } from './workbench/store'
 import { EffectStyleButton } from './EffectStyleCard'
+import { isMineRef, MINE_PREFIX, mineRef, myEffectPreview, putMyEffectInProject, refreshMyEffects, useMyEffects } from './my-effects'
+import { EffectCardMenu, MyEffectsEmpty, MyEffectsGroupActions } from './MyEffectsUi'
+import type { MyEffectInfo } from '@shared/effects/my-effects'
 
 export interface EffectPickerOptions {
   /** The dialog's title and the line under it (default: choosing the selected object's effect). */
@@ -124,9 +128,11 @@ function pump(): void {
     }
     if (!strips.has(job.key)) {
       try {
-        const doc = job.ref.startsWith('builtin:') ? builtinEffect(job.ref.slice(8)) : (await loadEffectFresh(job.ref)).doc
+        // A saved effect (My effects) is drawn with its own saved pictures.
+        const saved = isMineRef(job.ref) ? await myEffectPreview(job.ref.slice(MINE_PREFIX.length)) : null
+        const doc = saved ? saved.doc : job.ref.startsWith('builtin:') ? builtinEffect(job.ref.slice(8)) : (await loadEffectFresh(job.ref)).doc
         if (doc) {
-          const strip = renderThumbnailStrip(doc, THUMB_W * 2, THUMB_H * 2, FRAMES, { pixel: job.pixel, pixelsPerUnit: 16 })
+          const strip = renderThumbnailStrip(doc, THUMB_W * 2, THUMB_H * 2, FRAMES, { pixel: job.pixel, pixelsPerUnit: 16, ...(saved ? { pictures: saved.pictures } : {}) })
           strips.set(job.key, strip)
           latest.set(baseKey(job.ref, job.pixel), strip)
           plays.set(job.ref, { once: !doc.loop })
@@ -157,15 +163,17 @@ function useStripBump(): void {
 function useStrip(ref: string, pixel: boolean): Strip | null {
   useStripBump()
   const builtin = ref.startsWith('builtin:')
-  if (!builtin && !versions.has(ref)) versions.set(ref, 0)
-  const key = `${baseKey(ref, pixel)}|${builtin ? 0 : versions.get(ref)}`
+  const mine = isMineRef(ref)
+  const savedVersion = useMyEffects((s) => (mine ? (s.versions[ref.slice(MINE_PREFIX.length)] ?? 0) : 0))
+  if (!builtin && !mine && !versions.has(ref)) versions.set(ref, 0)
+  const key = `${baseKey(ref, pixel)}|${builtin ? 0 : mine ? savedVersion : versions.get(ref)}`
   useEffect(() => {
-    if (!builtin) watchFiles()
+    if (!builtin && !mine) watchFiles()
     if (!strips.has(key) && !queue.some((j) => j.key === key)) {
       queue.push({ key, ref, pixel })
       pump()
     }
-  }, [key, ref, pixel, builtin])
+  }, [key, ref, pixel, builtin, mine])
   return strips.get(key) ?? latest.get(baseKey(ref, pixel)) ?? null
 }
 
@@ -215,19 +223,27 @@ interface Item {
   group: string
   /** Plays once; null: a project effect not read yet (its card asks `useOnce`). */
   once: boolean | null
+  /** One of my effects. */
+  saved?: MyEffectInfo
 }
 
-const GROUP_ORDER: string[] = [...EFFECT_CATEGORIES.filter((c) => c !== 'other').map((c) => CATEGORY_LABELS[c]), 'Your effects', CATEGORY_LABELS.other]
+const PROJECT_GROUP = 'This project'
+const MINE_GROUP = 'My effects'
+const GROUP_ORDER: string[] = [PROJECT_GROUP, MINE_GROUP, ...EFFECT_CATEGORIES.filter((c) => c !== 'other').map((c) => CATEGORY_LABELS[c]), CATEGORY_LABELS.other]
+
+const savedLine = (e: MyEffectInfo) => `Saved${e.source ? ` from ${e.source.project}` : ''} on ${new Date(e.savedAt).toLocaleDateString()}${e.description ? `. ${e.description}` : ''}`
 
 function useItems(): Item[] {
   const files = useProjectStore((s) => s.files)
+  const savedList = useMyEffects((s) => s.list)
   return useMemo(() => {
     const builtins: Item[] = builtinEffectInfos().map((e) => ({ ref: e.ref, name: e.name, description: e.description, group: CATEGORY_LABELS[e.category as EffectCategory], once: !e.loop }))
     const own: Item[] = getFileIndex(files)
       .all.filter((n) => n.kind === 'file' && isEffectPath(n.path))
-      .map((n) => ({ ref: n.path, name: n.name.replace(/\.effect\.json$/i, ''), description: n.path, group: 'Your effects', once: null }))
-    return [...builtins, ...own]
-  }, [files])
+      .map((n) => ({ ref: n.path, name: n.name.replace(/\.effect\.json$/i, ''), description: n.path, group: PROJECT_GROUP, once: null }))
+    const saved: Item[] = savedList.map((e) => ({ ref: mineRef(e.id), name: e.name, description: savedLine(e), group: MINE_GROUP, once: e.once, saved: e }))
+    return [...builtins, ...own, ...saved]
+  }, [files, savedList])
 }
 
 function OnceBadge({ item }: { item: Item }) {
@@ -292,19 +308,25 @@ export function EffectPicker() {
   const [query, setQuery] = useState('')
   const items = useItems()
   useEffect(() => {
-    if (open) setQuery('')
+    if (!open) return
+    setQuery('')
+    void refreshMyEffects()
   }, [open])
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
     const list = q ? items.filter((i) => `${i.name} ${i.group} ${i.description}`.toLowerCase().includes(q)) : items
-    return GROUP_ORDER.map((group) => ({ group, items: list.filter((i) => i.group === group) })).filter((g) => g.items.length)
+    // My effects shows while there are none too (how to fill it), unless searching.
+    return GROUP_ORDER.map((group) => ({ group, items: list.filter((i) => i.group === group) })).filter((g) => g.items.length || (g.group === MINE_GROUP && !q))
   }, [items, query])
 
-  const pick = (item: Item) => {
+  const pick = async (item: Item) => {
+    // One of my effects: copied into the project first (or found there), then chosen like a project effect.
+    const ref = item.saved ? await putMyEffectInProject(item.saved.id) : item.ref
+    if (!ref) return
     hide()
-    if (onPick) onPick(item.ref)
-    else addEffect(item.ref, item.name)
+    if (onPick) onPick(ref)
+    else addEffect(ref, item.name)
   }
   const chosen = options.current !== undefined ? effectRefOf(options.current) : null
   const pickRef = (ref: string) => {
@@ -331,7 +353,11 @@ export function EffectPicker() {
           {shown.length === 0 ? <p className="py-6 text-center text-sm text-fg-muted">No effect matches “{query}”.</p> : null}
           {shown.map(({ group, items: groupItems }) => (
             <section key={group} className="mb-3">
-              <h3 className="pb-1.5 text-2xs font-medium uppercase tracking-wide text-fg-subtle">{group}</h3>
+              <h3 className="flex min-h-6 items-center justify-between pb-1.5 text-2xs font-medium uppercase tracking-wide text-fg-subtle">
+                {group}
+                {group === MINE_GROUP ? <MyEffectsGroupActions /> : null}
+              </h3>
+              {group === MINE_GROUP && !groupItems.length ? <MyEffectsEmpty /> : null}
               <div className="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-2">
                 {groupItems.map((item) => (
                   <div key={item.ref} className="group/card relative min-w-0">
@@ -340,7 +366,7 @@ export function EffectPicker() {
                       title={item.description}
                       data-effect={item.ref}
                       aria-pressed={chosen !== null ? chosen === item.ref : undefined}
-                      onClick={() => pick(item)}
+                      onClick={() => void pick(item)}
                       className={cn(
                         'group flex w-full min-w-0 flex-col overflow-hidden rounded-md border text-left transition-colors duration-100 ease-out hover:border-line-strong focus-visible:border-accent focus-visible:outline-none',
                         chosen === item.ref ? 'border-accent' : 'border-line',
@@ -352,16 +378,11 @@ export function EffectPicker() {
                         <OnceBadge item={item} />
                       </span>
                     </button>
-                    {/* Open it on its own, with every setting (effects/workbench). */}
-                    <IconButton
-                      label="Open in workbench"
-                      icon={Flame}
-                      variant="subtle"
-                      tooltipSide="bottom"
-                      data-testid="effect-picker-open"
-                      className="absolute top-1 right-1 opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100"
-                      onClick={() => openInWorkbench(item.ref)}
-                    />
+                    <span className="absolute top-1 right-1 flex gap-0.5 opacity-0 transition-opacity group-hover/card:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100">
+                      {/* Open it on its own, with every setting (effects/workbench); a saved one opens from its menu (it is copied in first). */}
+                      {item.saved ? null : <IconButton label="Open in workbench" icon={Flame} variant="subtle" tooltipSide="bottom" data-testid="effect-picker-open" onClick={() => openInWorkbench(item.ref)} />}
+                      <EffectCardMenu effect={item.ref} info={item.saved} onLeave={hide} />
+                    </span>
                   </div>
                 ))}
               </div>

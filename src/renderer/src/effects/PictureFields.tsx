@@ -20,6 +20,7 @@ import { useProjectStore, projectStore } from '@/store/project'
 import { useSceneStore } from '@/store/scene'
 import { createPixelDocFile } from '@/store/pixel'
 import { ImagePicker } from '@/panels/sprites/ImagePicker'
+import { shellStore } from '@/shell/shell-store'
 import { openPixelStudio } from '@/panels/pixel/studio-store'
 import { getFileIndex } from '@/panels/assets/file-index'
 import { scenePixelsPerUnit } from '@/world/placed-art'
@@ -36,7 +37,8 @@ const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 /** "coin" for a pixel art document, "runes.png" for an image. */
 const pictureName = (path: string) => basename(path).replace(/\.pixel\.json$/i, '')
 const isShape = (value: string) => (PARTICLE_SHAPES as readonly string[]).includes(value)
-const RETURN = { screen: 'world' as const, label: 'the effect' }
+/** Pixel Studio's Back goes where the picture was chosen: the workbench, or the world. */
+const returnTo = () => (shellStore.getState().screen === 'effect' ? { screen: 'effect' as const, label: 'the effect workbench' } : { screen: 'world' as const, label: 'the effect' })
 
 function allPaths(nodes: readonly FileNode[], out = new Set<string>()): Set<string> {
   for (const node of nodes) {
@@ -89,7 +91,7 @@ export function PictureControl({
       const made = startingPicture(emitter, pictureSide(emitter, ppu), palette, basename(path).replace(/\.pixel\.json$/i, ''))
       await createPixelDocFile(path, made)
       gesture.commit(path)
-      openPixelStudio(path, { returnTo: RETURN })
+      openPixelStudio(path, { returnTo: returnTo() })
     } catch (error) {
       toast.error('Could not make the picture', { description: error instanceof Error ? error.message : String(error) })
     } finally {
@@ -112,7 +114,7 @@ export function PictureControl({
               else gesture.commit(v)
             }}
           />
-          {own && value.toLowerCase().endsWith('.pixel.json') ? <IconButton label="Edit in Pixel Studio…" icon={Brush} onClick={() => openPixelStudio(value, { returnTo: RETURN })} /> : null}
+          {own && value.toLowerCase().endsWith('.pixel.json') ? <IconButton label="Edit in Pixel Studio…" icon={Brush} onClick={() => openPixelStudio(value, { returnTo: returnTo() })} /> : null}
         </div>
       </PopoverAnchor>
       {/* Opened from the Select's menu: focus going back to the Select as it closes must not close this. */}

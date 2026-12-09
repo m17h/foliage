@@ -781,6 +781,69 @@ export const scenarios = [
     },
   },
   {
+    name: 'Effect workbench: open from the inspector, a built-in becomes my own copy on the first change, add a part with a burst, undo',
+    async run(t) {
+      const { app } = t
+      const folder = await newProject(t, '3d')
+      // An object playing the built-in campfire, selected (the quickest way: the store).
+      const id = await app.eval(`${S}.scene.getState().createFromPreset('empty', { name: 'Fire', position: [0, 0, 0], components: { effect: { effect: 'builtin:campfire' } }, select: true })`)
+      await app.waitFor(`document.querySelector('[data-testid=particles-open-workbench]')`, "the inspector's Open in workbench")
+      await app.click('[data-testid=particles-open-workbench]')
+      await app.waitFor(`${S}.shell.getState().screen === 'effect' && document.querySelector('[data-testid=workbench-title]')?.textContent === 'Campfire'`, 'the workbench to open on the campfire', 20_000)
+      await app.waitFor(`document.querySelector('[data-testid=workbench-stage] canvas')?.width > 100`, 'the stage to draw')
+
+      // Pick the smoke part and type its number per second.
+      await app.click('[data-testid=workbench-parts] [data-part=smoke]')
+      await app.waitFor(`document.querySelector('[data-testid=workbench-settings] h3')?.textContent === 'smoke'`, "the smoke part's settings")
+      const rate = `[data-testid=workbench-settings] input[aria-label='Per second']`
+      await app.click(rate)
+      await app.key('a', ['control'])
+      await app.type('12')
+      await app.key('Enter')
+      // The first change made the project's own copy, played by the object, with the value marked as set by hand.
+      const copy = 'effects/my-campfire.effect.json'
+      await app.waitFor(`${S}.scene.getState().doc.entities.find((e) => e.id === ${JSON.stringify(id)}).components.effect.effect === ${JSON.stringify(copy)}`, 'the object to play the copy')
+      await app.waitFor(`document.querySelector('[data-testid=workbench-title]')?.textContent === 'My campfire'`, 'the workbench to show the copy')
+      const file = join(folder, 'effects', 'my-campfire.effect.json')
+      const read = () => JSON.parse(readFileSync(file, 'utf8'))
+      await app.waitFor(`window.__foliageEffects.particles.effectFile(${JSON.stringify(copy)})?.raw?.emitters.find((e) => e.name === 'smoke')?.rate === 12`, 'smoke to come out 12 a second')
+      await app.eval(`window.__foliageEffects.particles.flushEffectSaves()`)
+      expect(read().emitters.find((e) => e.name === 'smoke').rate === 12, 'The file does not say 12 a second for smoke.')
+      expect(read().hand?.smoke?.includes('rate'), 'The smoke rate is not marked as set by hand.')
+
+      // Add a blank part, name it, give it a burst.
+      await app.click('[data-testid=workbench-add-part]')
+      await app.click({ text: 'Blank part', selector: '[role=menuitem]' })
+      await app.waitFor(`document.activeElement?.getAttribute('aria-label') === 'Part name'`, 'the new part to take its name')
+      await app.key('a', ['control'])
+      await app.type('sparkles')
+      await app.key('Enter')
+      const parts = `window.__foliageEffects.particles.effectFile(${JSON.stringify(copy)})?.raw?.emitters.map((e) => e.name).join(',')`
+      await app.waitFor(`${parts}?.includes('sparkles')`, 'the part to be called sparkles')
+      await app.waitFor(`document.querySelector('[data-testid=workbench-settings] h3')?.textContent === 'sparkles'`, "the new part's settings")
+      await app.click('[data-testid=workbench-add-burst]')
+      const bursts = `JSON.stringify(window.__foliageEffects.particles.effectFile(${JSON.stringify(copy)})?.raw?.emitters.find((e) => e.name === 'sparkles')?.bursts ?? null)`
+      await app.waitFor(`${bursts} === '[{"time":0,"count":10}]'`, 'the part to get a burst of 10 at the start')
+      await app.shot('workbench-part')
+
+      // Undo (Ctrl+Z, the world's history) takes the burst away again, then the rename.
+      await app.eval(`document.activeElement?.blur()`)
+      await app.key('z', ['control'])
+      await app.waitFor(`${bursts} === 'null'`, 'undo to take the burst away')
+      await app.key('z', ['control'])
+      await app.waitFor(`!${parts}.includes('sparkles') && ${parts}.includes('part')`, 'undo to take the name back')
+
+      // Hide and solo only change the stage, never the file.
+      const before = await app.eval(`JSON.stringify(window.__foliageEffects.particles.effectFile(${JSON.stringify(copy)}).raw)`)
+      await app.eval(`document.querySelector('[data-testid="part-solo-flames"]').click()`)
+      await app.waitFor(`window.__foliageEffects.workbench.store.getState().solo === 'flames'`, 'flames to be shown alone')
+      expect((await app.eval(`JSON.stringify(window.__foliageEffects.particles.effectFile(${JSON.stringify(copy)}).raw)`)) === before, 'Showing one part alone changed the effect.')
+
+      await app.click('[data-testid=workbench-close]')
+      await app.waitFor(`${S}.shell.getState().screen === 'world'`, 'Close to go back to the world')
+    },
+  },
+  {
     name: 'Pause and change things that move by themselves (3D): moved while paused, they go on from the new place after Continue',
     async run(t) {
       const { app } = t

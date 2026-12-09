@@ -3,7 +3,7 @@
  * for how a screen is hosted and how to add one.
  */
 import type { ReactNode } from 'react'
-import { Brush, Gamepad2, GalleryThumbnails, Globe, Sparkles, Waypoints, PersonStanding, Wand2 } from 'lucide-react'
+import { Brush, Flame, Gamepad2, GalleryThumbnails, Globe, Sparkles, Waypoints, PersonStanding, Wand2 } from 'lucide-react'
 import { MakeScreen } from '@/learn/MakeScreen'
 import type { LucideIcon } from 'lucide-react'
 import { BoardScreen } from '@/panels/board'
@@ -12,6 +12,7 @@ import { SpriteEditorHost } from '@/panels/sprites/SpriteEditorHost'
 import { BakeScreen } from '@/panels/bake'
 import { PixelStudioHost } from '@/panels/pixel/PixelStudioHost'
 import { CharacterScreen } from '@/panels/character'
+import { WorkbenchScreen } from '@/effects/workbench/WorkbenchScreen'
 import type { CommandId } from './commands'
 import type { ScreenId } from './shell-store'
 
@@ -108,6 +109,15 @@ export const SCREENS: readonly ScreenSpec[] = [
     inSwitcher: false,
     escapeLeaves: false,
     render: () => <CharacterScreen />,
+  },
+  {
+    // One effect on its own: watch it, scrub it, move it, and change every part of it (effects/workbench).
+    id: 'effect',
+    label: 'Effect workbench',
+    icon: Flame,
+    description: 'Effect workbench: see one effect on its own and change every part of it',
+    inSwitcher: false,
+    render: () => <WorkbenchScreen />,
   },
 ]
 

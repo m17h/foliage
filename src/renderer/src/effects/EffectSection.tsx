@@ -112,7 +112,7 @@ export function EffectSection({ ids }: { ids: readonly string[] }) {
       <Field label="Effect" hint={own ? c.effect : 'Choose another effect (they play as you hover)'}>
         <button
           type="button"
-          onClick={() => openEffectPicker((ref) => ref && patchEffect(ids, 'Change effect', { effect: ref }), { current: c.effect })}
+          onClick={() => openEffectPicker((ref) => ref && patchEffect(ids, 'Change effect', { effect: ref }), { current: c.effect, ids })}
           aria-label={`Effect: ${effectName(c.effect)}`}
           className="flex h-6 w-full min-w-0 items-center gap-2 overflow-hidden rounded-md border border-line bg-raised pr-1.5 text-left text-sm text-fg hover:border-line-strong"
           data-testid="effect-choose"

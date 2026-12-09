@@ -224,6 +224,17 @@ export const PLACE_HOWTOS: HowTo[] = [
     since: '2026-11-30',
   },
   {
+    id: 'place.workbench',
+    title: 'Effect workbench',
+    sentence: 'One effect on its own: play, pause, scrub and slow it down, move it along a path to see its trails, compare with before, and change every part of it (add, rename, reorder, hide or show only one part), its bursts, which part starts another, trails, colors and pixel art.',
+    where: 'Inspector › Particles › Open in workbench, or double-click an effect in Assets',
+    asks: ['effect workbench', 'slow motion effect', 'scrub effect', 'add a part to the effect', 'sub emitter', 'effect trail', 'burst list'],
+    keywords: 'workbench parts chains sub-emitters bursts trail scrub slow motion before after solo hide',
+    ask: 'Look at this effect in the workbench with me and make its impact stronger.',
+    preview: { kind: 'effect', ref: 'builtin:firework' },
+    since: '2026-12-08',
+  },
+  {
     id: 'place.sound',
     title: 'Sound',
     sentence: 'What this object sounds like, how loud and how far it carries; play it with the play button.',

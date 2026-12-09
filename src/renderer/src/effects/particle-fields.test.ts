@@ -8,7 +8,7 @@ import { BUILTIN_EFFECTS, builtinEffect, builtinEffectSource } from '@shared/eff
 import { applyOps, pairToRange, rangeToPair, type EffectRaw } from '@shared/effects/edit'
 import { paletteColors } from '@shared/effects/picture'
 import type { Gradient } from '@shared/effects/format'
-import { fieldLabel, fieldOps, fieldValue, PARTICLE_FIELDS, visibleFields, type ParticleField } from './particle-fields'
+import { FIELD_GROUPS, fieldLabel, fieldOps, fieldValue, groupFields, PARTICLE_FIELDS, visibleFields, type ParticleField } from './particle-fields'
 
 const gradientStopsHex = (g: Gradient): string[] => (typeof g === 'string' ? [g] : (g as unknown[]).map((v) => (Array.isArray(v) ? (v[1] as string) : (v as string)))).map((c) => c.toLowerCase())
 
@@ -47,6 +47,12 @@ function another(field: ParticleField, value: unknown): unknown {
       return c.options.find((o) => o.value !== value)!.value
     case 'palette':
       return value === 'meadow' ? '' : 'meadow'
+    case 'colors':
+      return (value as string[]).length ? [] : ['#ff0000', '#00ff00']
+    case 'flags':
+      return (value as string[]).includes(c.options[0]!.value) ? (value as string[]).filter((v) => v !== c.options[0]!.value) : [...(value as string[]), c.options[0]!.value]
+    case 'sound':
+      return value === 'builtin:fire' ? '' : 'builtin:fire'
   }
 }
 
@@ -68,9 +74,30 @@ describe('Particles settings', () => {
     }
   })
 
-  it('common settings cover what people change most', () => {
-    const common = new Set(PARTICLE_FIELDS.filter((f) => !f.more).map((f) => f.id))
-    for (const id of ['loop', 'rate', 'burst', 'lifetime', 'speed', 'spread', 'gravity', 'size', 'sizeOverLife', 'color', 'opacity', 'shape', 'picture', 'blend']) expect(common.has(id)).toBe(true)
+  it('the inspector shows about six settings first: what people change most, swirl among them', () => {
+    const loop = builtinEffect('campfire')!
+    const once = builtinEffect('explosion')!
+    const simple = (doc: EffectDoc) => visibleFields(doc, doc.emitters[0]!, false).map((f) => f.id)
+    expect(simple(loop)).toEqual(['loop', 'rate', 'lifetime', 'swirl', 'size', 'color', 'picture'])
+    // A one-shot part shows its burst instead of a stream.
+    expect(simple(once)).toContain('burst')
+    expect(simple(once)).not.toContain('rate')
+    // Movement like gravity, speed and spread is one step away, under More.
+    const more = visibleFields(loop, loop.emitters[0]!, true).map((f) => f.id)
+    for (const id of ['speed', 'spread', 'gravity', 'drag', 'sizeOverLife', 'opacity', 'blend', 'brightness', 'shape', 'palette']) expect(more).toContain(id)
+  })
+
+  it('the workbench shows every setting in a group, and the inspector keeps all its settings', () => {
+    for (const f of PARTICLE_FIELDS) expect(FIELD_GROUPS).toContain(f.group)
+    const doc = builtinEffect('campfire')!
+    const e = doc.emitters[0]!
+    const inspector = new Set([...visibleFields(doc, e, false), ...visibleFields(doc, e, true)].map((f) => f.id))
+    const workbench = new Set(FIELD_GROUPS.flatMap((g) => groupFields(doc, e, g)).map((f) => f.id))
+    for (const f of PARTICLE_FIELDS) {
+      if (f.when && !f.when(e, doc)) continue
+      if (f.only !== 'workbench') expect(inspector.has(f.id), f.id).toBe(true)
+      if (f.only !== 'inspector') expect(workbench.has(f.id), f.id).toBe(true)
+    }
   })
 
   it('on every built-in: each shown setting writes a valid effect and reads back what it wrote', () => {
@@ -79,7 +106,8 @@ describe('Particles settings', () => {
       const raw = builtinEffectSource(b.id)!
       const doc = builtinEffect(b.id)!
       for (const emitter of doc.emitters) {
-        for (const field of [...visibleFields(doc, emitter, false), ...visibleFields(doc, emitter, true)]) {
+        const fields = new Set([...visibleFields(doc, emitter, false), ...visibleFields(doc, emitter, true), ...FIELD_GROUPS.flatMap((g) => groupFields(doc, emitter, g))])
+        for (const field of fields) {
           const value = fieldValue(field, doc, emitter)
           expect(value, `${b.id} ${emitter.name} ${field.id}`).not.toBe(undefined)
           // Writing the same value keeps the effect valid and the same.
@@ -98,7 +126,7 @@ describe('Particles settings', () => {
         }
       }
     }
-    expect(checked).toBeGreaterThan(500)
+    expect(checked).toBeGreaterThan(900)
   })
 
   it('a burst set to 0 removes it, and one set on an effect without bursts starts the cycle', () => {

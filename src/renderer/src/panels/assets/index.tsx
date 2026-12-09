@@ -14,6 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   Copy,
   ExternalLink,
+  Flame,
   FileCode,
   FolderOpen,
   SquareArrowOutUpRight,
@@ -75,6 +76,8 @@ import { useMotionBrowser } from '../motion/motion-store'
 import { editorModelAssets } from '@/lib/model-assets'
 import { fileKind, isProjectInternal, isSpriteSource } from './file-types'
 import { openPixelStudio } from '../pixel/studio-store'
+import { isEffectPath } from '@shared/effects/format'
+import { openEffectWorkbench } from '@/effects/workbench/store'
 import { openCharacterEditor, openNewCharacterDialog } from '../character/character-store'
 import { newPixelArt } from '../pixel/NewPixelArtDialog'
 import { isImagePath } from '@shared/sprite'
@@ -255,6 +258,8 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
       else if (fileKind(node) === 'character') openCharacterEditor(node.path)
       else if (isSpriteSource(node.path)) openSpriteEditor(node.path)
       else if (isObjectPath(node.path)) void editOriginal(node.path)
+      // Effects: the effect workbench, to watch and change it.
+      else if (isEffectPath(node.path)) openEffectWorkbench(node.path)
       // Audio files and sound recipes: listen.
       else if (isSoundDropPath(node.path)) togglePreview(node.path)
       // UI documents: see and change them in Preview screens.
@@ -366,6 +371,14 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
           <>
             <ContextMenuItem icon={Brush} onSelect={() => openPixelStudio(node.path)}>
               Open in Pixel Studio
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+          </>
+        ) : null}
+        {node.kind === 'file' && isEffectPath(node.path) ? (
+          <>
+            <ContextMenuItem icon={Flame} onSelect={() => openEffectWorkbench(node.path)}>
+              Open in workbench
             </ContextMenuItem>
             <ContextMenuSeparator />
           </>

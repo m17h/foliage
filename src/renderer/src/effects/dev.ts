@@ -7,11 +7,14 @@
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { BUILTIN_EFFECT_IDS, builtinEffect } from '@shared/effects/library'
 import { renderContactSheet, renderThumbnailStrip, type ContactSheetOptions } from './stage'
-import { loadEffectFresh } from './effect-handlers'
+import { effectHandlers, loadEffectFresh } from './effect-handlers'
 import { effectsPreview } from './preview'
 import { addEffect, makeOwnEffect } from './actions'
 import { openEffectPicker } from './EffectPicker'
 import * as particles from './effect-files'
+import { openEffectWorkbench, workbenchStore } from './workbench/store'
+import { workbenchPath } from './workbench/edit'
+import { sheetTimes } from './stage-time'
 
 export function installEffectsDevHooks(): void {
   if (!DEV_HOOKS || typeof window === 'undefined') return
@@ -32,5 +35,13 @@ export function installEffectsDevHooks(): void {
     openPicker: () => openEffectPicker(),
     /** The Particles section's edits (effect-files.ts): changeEffect, ownCopy, copyForObjects, effectFile... */
     particles,
+    /** The effect workbench: open an effect, read and set what the stage shows. */
+    workbench: { open: openEffectWorkbench, store: workbenchStore, path: workbenchPath },
+    sheetTimes,
+    /** What Claude's view_effect answers: its words and its contact sheet (a PNG data URL). */
+    async view(params: Parameters<(typeof effectHandlers)['effect.view']>[0]) {
+      const result = await effectHandlers['effect.view'](params)
+      return { summary: result.summary, url: `data:image/png;base64,${result.sheet.base64}` }
+    },
   }
 }

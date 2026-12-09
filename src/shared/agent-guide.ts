@@ -391,8 +391,10 @@ components, \`tags\`, \`hasTag\`, \`addTag\`, \`removeTag\`. \`behaviors\` (name
 - \`ui\`: HTML layer over the game; \`addUI(html | element)\` adds to it. It
   ignores the mouse; set \`pointer-events: auto\` on buttons.
 - \`camera\`, \`setCamera(entity | THREE camera)\`, \`scene\` (THREE.Scene),
-  \`renderer\`, \`loadScene(path, { fade: true | seconds | { seconds, color } }?)\`
-  (the new scene shows once built), \`url('assets/x.glb')\` for loaders,
+  \`renderer\`, \`loadScene(path, { transition: 'iris' | true | { kind, color, out, in, ... } }?)\`
+  (the scene's own transition with another kind, or options; \`{ fade: true }\` still works; the new scene
+  shows once built; topic \`gameplay\` "Scene transitions"), \`transition.out(kind?)\` / \`in()\` to cover
+  the view yourself, \`url('assets/x.glb')\` for loaders,
   \`physics\`, \`projectName\`, \`scenePath\`, \`sceneMode\` ('3d' | '2d'),
   \`pointerToWorld(v?, planeZ = 0)\` (the world point under the pointer on the
   plane z = planeZ: aiming and clicking in 2D).

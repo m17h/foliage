@@ -45,7 +45,8 @@ export const ParamSpecSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('boolean'), default: z.boolean(), ...common }),
   z.object({ type: z.literal('string'), default: z.string(), multiline: z.boolean().optional(), ...common }),
-  z.object({ type: z.literal('select'), default: z.string(), options: z.array(selectOption).min(1).max(100), ...common }),
+  /** `picker: 'transition'`: the card shows scene transitions as moving pictures (renderer/transitions). */
+  z.object({ type: z.literal('select'), default: z.string(), options: z.array(selectOption).min(1).max(100), picker: z.enum(['transition']).optional(), ...common }),
   z.object({ type: z.literal('color'), default: hex, ...common }),
   z.object({ type: z.literal('vec3'), default: Vec3Schema, ...common }),
   /** Reference to another entity in the scene, stored as its id. */

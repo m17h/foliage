@@ -69,6 +69,8 @@ export type ParamSpecInput =
       type: 'select'
       default: string
       options: readonly (string | { readonly value: string; readonly label: string })[]
+      /** 'transition': the card shows the choices as moving pictures of scene transitions (values: fade, dissolve, iris, wipe, pixelate, shutter, none; others as words), with "Try it". */
+      picker?: 'transition'
     })
   /** Hex color string like "#ffcc00". */
   | (ParamCommon & { type: 'color'; default: string })
@@ -1196,6 +1198,51 @@ export interface GameSettings {
 export interface SceneLoadOptions {
   /** Fade out and in: true (a short black fade), seconds, or `{ seconds, color }`. Default: no fade. */
   fade?: boolean | number | { seconds?: number; color?: string }
+  /**
+   * A transition out and in (instead of `fade`): a kind (`'iris'`, the scene's own color and times),
+   * `true` (the scene's own: GameRules' "Scene change"), or options. See engine_reference "gameplay".
+   */
+  transition?: boolean | TransitionName | TransitionOptions
+}
+
+/** The kinds of scene transition. */
+export type TransitionName = 'fade' | 'dissolve' | 'iris' | 'wipe' | 'pixelate' | 'shutter'
+
+/** A scene transition; what is left out comes from the scene's own (GameRules' "Scene change"). */
+export interface TransitionOptions {
+  /** 'fade' | 'dissolve' (dots; whole art pixels in pixel art) | 'iris' (a circle closes on `at`) | 'wipe' | 'pixelate' | 'shutter' (blinds), or 'none' (a cut). */
+  kind?: TransitionName | 'none'
+  /** Hex color the view is covered with. Default black. */
+  color?: string
+  /** Seconds out and back in, together (half each). */
+  seconds?: number
+  /** Seconds going out (covering) and coming in, each. */
+  out?: number
+  in?: number
+  /** 'smooth' (default) | 'linear' | 'both' (gentle at both ends) | 'steps' (a few even steps, retro). */
+  ease?: 'smooth' | 'linear' | 'both' | 'steps'
+  /** Iris, wipe, shutter: a soft edge (dithered in pixel art) or a hard one. Default soft. */
+  edge?: 'soft' | 'hard'
+  /** Wipe, shutter: the way the color moves. Default 'right'. */
+  direction?: 'right' | 'left' | 'up' | 'down' | 'up-right' | 'up-left' | 'down-right' | 'down-left'
+  /** Wipe, shutter: the way as an angle (degrees clockwise from right on screen), instead of `direction`. */
+  angle?: number
+  /** Iris: where it closes and opens: 'player' (default), 'center', an object (or its name or id), or a point of the view `{ x, y }` (0..1 from the top-left). */
+  at?: 'player' | 'center' | Entity | string | { x: number; y: number } | { object: string }
+}
+
+/**
+ * `game.transition`: cover the view and uncover it yourself (a death that closes an iris on the
+ * player, a cut to another place in the same scene). Runs on real time, so it plays while paused.
+ *   await game.transition.out('iris'); player.position.copy(start); await game.transition.in()
+ */
+export interface ScreenTransition {
+  /** Covers the view (the scene's transition, a kind, or options). Resolves once covered. */
+  out(transition?: TransitionName | TransitionOptions): Promise<void>
+  /** Uncovers it (the same way it was covered, unless told otherwise). Resolves once clear. */
+  in(transition?: TransitionName | TransitionOptions): Promise<void>
+  /** Whether the view is covered (or being covered) now. */
+  readonly covered: boolean
 }
 
 export interface Events {
@@ -1312,9 +1359,13 @@ export interface Game {
   readonly screens: Screens
   /**
    * Switches to another scene (project-relative path). The current scene is destroyed first.
-   * `{ fade: true }` fades out and in (seconds, or `{ seconds, color }`); the new scene shows only when it is built.
+   * `{ fade: true }` fades out and in (seconds, or `{ seconds, color }`); `{ transition: 'iris' }` (or true, or
+   * options: dissolve, wipe, pixelate, shutter...) plays a transition, the scene's own colors and times unless
+   * given. The new scene shows only when it is built.
    */
   loadScene(path: string, options?: SceneLoadOptions): Promise<void>
+  /** Covering and uncovering the view yourself: `await game.transition.out('iris')`, then `game.transition.in()`. */
+  readonly transition: ScreenTransition
   /**
    * Pauses the game: game time stands still (no physics, timers, `update`), the world goes quiet
    * and the music soft, the mouse is let go. Behaviors' `pausedUpdate(dt)` still run (a menu).

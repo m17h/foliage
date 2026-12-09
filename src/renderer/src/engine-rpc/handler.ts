@@ -34,7 +34,7 @@ import { runAsAi } from '@/store/ai-edits'
 import { takeClaudeNotes } from '@/store/pixel-scope'
 import { projectStore } from '@/store/project'
 import { getViewportHandle } from '@/viewport/handle'
-import { gameCanvasCapture, gameState, gameViewRect, listBehaviors, pauseGame, pickInGame, playGame, sendGameInput, startsFromGame, stopGame, viewPausedGame } from '@/play/agent'
+import { gameCanvasCapture, gameState, gameViewRect, listBehaviors, pauseGame, pickInGame, playGame, playGameTransition, sendGameInput, startsFromGame, stopGame, viewPausedGame } from '@/play/agent'
 import { setGameNavmesh, setGameOutlines } from '@/play/controller'
 import { findBehavior, playStore } from '@/store/play'
 import { behaviorListProblem } from '@shared/param-list'
@@ -350,6 +350,7 @@ const handlers: Handlers = {
   'game.navmesh': (params) => ({ ok: setGameNavmesh(params.on, 'capture') }),
   'game.pause': (params) => pauseGame(params),
   'game.pick': (params) => pickInGame(params),
+  'game.transition': (params) => playGameTransition(params),
   'game.view': (params) => viewPausedGame(params),
   ...boardHandlers,
   ...pixelHandlers,
@@ -490,6 +491,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       'game.navmesh': z.strictObject({ on: z.boolean() }),
       'game.pause': z.strictObject({ pause: z.boolean() }),
       'game.pick': z.strictObject({ x: z.number().finite().min(0).max(1), y: z.number().finite().min(0).max(1) }),
+      'game.transition': z.strictObject({ transition: z.union([z.boolean(), z.string().min(1).max(40)]) }),
       'game.view': z.union([z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional() }), z.strictObject({ off: z.literal(true) })]),
       ...boardSchemas,
       ...pixelSchemas,

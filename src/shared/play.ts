@@ -452,6 +452,8 @@ export type HostMessage =
   | { type: 'outlines'; on: boolean; tiles?: boolean }
   /** The navmesh (where 3D walkers can go) drawn over every frame, or not (runtime/nav/overlay.ts). */
   | { type: 'navmesh'; on: boolean }
+  /** Plays a scene transition on the scene as it is (out, a moment covered, back in): the editor's "Try it", play_game's `transition`. A kind, true (the scene's own) or options. */
+  | { type: 'try-transition'; transition: unknown }
   /** Project images or sprite sheets changed on disk (e.g. pixel art re-exported): sprites using them reload. */
   | { type: 'files-changed'; paths: string[] }
   /** Time GPU passes too (the frame breakdown is open); costs a little, so only while someone looks. */

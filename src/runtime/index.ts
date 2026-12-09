@@ -13,6 +13,8 @@ export { defineBehavior, defineGame } from './behaviors'
 export * from './character2d'
 // The gameplay kit: health, damage, teams, fighting, the enemy brain, path finding, inventory, links, HUD (builtin/Health, Enemy, Pickup...).
 export * from './gameplay'
+// Scene transitions from a behavior's "Scene change" settings (builtin/GameRules).
+export { sceneChangeTransition, type SceneChangeParams } from './transition/rules'
 export type {
   ActionKind,
   AnimationBlendOptions,
@@ -65,6 +67,9 @@ export type {
   SettingsRebind,
   VolumeGroup,
   SceneLoadOptions,
+  ScreenTransition,
+  TransitionName,
+  TransitionOptions,
   SceneMode,
   SpawnOptions,
   Sprite,

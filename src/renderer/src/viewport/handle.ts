@@ -44,6 +44,8 @@ export interface ViewportHandle {
   gridCell2d?(): number
   /** Where something placed "at the view centre" goes: the surface (ground, terrain, objects) under the middle of the view. */
   groundAtViewCenter(): [number, number, number]
+  /** CSS-pixel position of a world point in the viewport (scene transitions' "Try it" closes an iris there). */
+  worldToScreen?(x: number, y: number, z?: number): [number, number]
   /** An object's world bounds as drawn (with its children), or null when it is not in the view. */
   objectBounds?(id: string): { min: [number, number, number]; max: [number, number, number] } | null
   /** Small JPEG data URLs of the scene from the current view with each mood ("none" = plain) applied. */

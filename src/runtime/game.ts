@@ -13,7 +13,7 @@
 import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector2, Vector3, type Mesh, type MeshStandardMaterial } from 'three'
 import type { ErrorOrigin, HostMessage } from '@shared/play'
 import { parseScene, type CameraComponent, type Components, type Environment, type SceneDoc, type SceneMode } from '@shared/scene'
-import type { Behavior, Entity, EntitySpec, Game, GameSettings, GameSetup, SaveData, SceneLoadOptions, SpawnOptions } from './api'
+import type { Behavior, Entity, EntitySpec, Game, GameSettings, GameSetup, SaveData, SceneLoadOptions, ScreenTransition, SpawnOptions } from './api'
 import type { Registry } from './behaviors'
 import { GameClock } from './clock'
 import { runFrame } from './frame'
@@ -59,7 +59,9 @@ import { isObjectPath } from '@shared/objects/format'
 import { SoundSystem } from './sound/system'
 import type { Music, Sounds } from './sound/api'
 import { inventoryOf, sceneEntered } from './gameplay/kit'
-import { attachSaves, createSaveApi, DEFAULT_FADE, enterScene, saveOnQuit, sceneBuilt, type FadeSpec } from './gameplay/progress'
+import { attachSaves, createSaveApi, DEFAULT_FADE, enterScene, saveOnQuit, sceneBuilt, sceneTransition, type FadeSpec } from './gameplay/progress'
+import { GameTransitions, specOf } from './transition/screen'
+import { DEFAULT_TRANSITION, fadeTransition, type TransitionSpec } from '@shared/transition/format'
 import { focusLost } from './gameplay/pause'
 import { localBackend, saveKey, SaveStore, type SaveBackend } from './save'
 import { attachSettings, browserFullscreen, settingsApi, settingsKey, SettingsStore } from './settings'
@@ -114,6 +116,16 @@ function decoderBaseUrl(): string | null {
   }
 }
 
+/**
+ * A `loadScene` call's transition: `transition` (a kind, true, options: over the scene's own) wins over
+ * `fade` (as before). Null: none, a cut.
+ */
+export function loadTransitionOf(options: { fade?: SceneLoadOptions['fade']; transition?: unknown } | undefined, scene: TransitionSpec | null, warn?: (message: string) => void): TransitionSpec | null {
+  if (options?.transition !== undefined && options.transition !== false) return specOf(options.transition, scene ?? DEFAULT_TRANSITION, warn)
+  const fade = fadeOf(options?.fade)
+  return fade ? fadeTransition(fade) : null
+}
+
 /** A `loadScene` fade option as seconds and color, or null (no fade). */
 export function fadeOf(option: SceneLoadOptions['fade'] | null): FadeSpec | null {
   if (option === undefined || option === false || option === null) return null
@@ -157,9 +169,7 @@ export class GameRuntime implements Game {
   /** `game.tween`, `chain`, `parallel` (runtime/tween.ts): advanced by the frame loop. */
   readonly tweens: Tweens = new Tweens({ entities: () => this.world.entities.values(), warn: (message) => this.warn(message) })
   /** `game.sequence` (runtime/sequence.ts): Sequence objects' timelines, advanced by the frame loop. */
-  readonly sequences: Sequences = new Sequences({ game: this, tweens: this.tweens, warn: (message) => this.warn(message), setFade: (amount, color) => this.setSequenceFade(amount, color) })
-  /** The screen fade sequences draw (under the scene-change cover). */
-  private sequenceFade: HTMLDivElement | null = null
+  readonly sequences: Sequences = new Sequences({ game: this, tweens: this.tweens, warn: (message) => this.warn(message), setFade: (amount, color, style) => this.setSequenceFade(amount, color, style) })
   readonly ui: HTMLDivElement
   /** `game.screens`: UI documents (runtime/ui-doc); the frame loop moves them on (frame.ts). */
   readonly screens: ScreensImpl
@@ -182,8 +192,8 @@ export class GameRuntime implements Game {
   /** Saved progress (`game.save`; runtime/save.ts). */
   readonly saves: SaveStore
   private saveApi: SaveData | null = null
-  /** Covers the view while scenes change (a fade): above everything the game draws. */
-  private cover: HTMLDivElement | null = null
+  /** Covers the view while scenes change (a transition): above everything the game draws (runtime/transition). */
+  readonly transitions: GameTransitions
   /** The pointer was locked when the game paused itself: it locks again on resume. */
   private lockedBeforePause = false
   /** Collider outlines over every frame, while the editor asks for them (a "colliders" picture). */
@@ -282,6 +292,19 @@ export class GameRuntime implements Game {
       color: '#fff',
     })
     container.appendChild(this.ui)
+    this.transitions = new GameTransitions({
+      game: this,
+      ui: this.ui,
+      canvas: this.view.canvas,
+      camera: () => this.editCamera ?? this.active,
+      pixelCamera: () => {
+        const c = this.activeComponent
+        return this.sceneMode === '2d' && c && c.projection === 'orthographic' && c.pixelPerfect ? { orthoSize: c.orthoSize, pixelsPerUnit: c.pixelsPerUnit } : null
+      },
+      renderNow: () => this.render(),
+      sceneTransition: () => sceneTransition(this),
+      warn: (message) => this.warn(message),
+    })
     if (options.editor && typeof getComputedStyle === 'function') this.hudBoxes = new HudBoxReporter(this.ui, (boxes, size) => this.host.post({ type: 'ui-boxes', boxes, size }))
 
     this.physics = new PhysicsWorld({
@@ -721,17 +744,13 @@ export class GameRuntime implements Game {
   sequence(target: Entity | string): SequencePlayer | null {
     return this.sequences.of(target)
   }
-  private setSequenceFade(amount: number, color: string): void {
-    if (!this.sequenceFade) {
-      if (amount <= 0) return
-      this.sequenceFade = document.createElement('div')
-      this.sequenceFade.dataset.sequenceFade = ''
-      Object.assign(this.sequenceFade.style, { position: 'absolute', inset: '0', pointerEvents: 'none', zIndex: '900' })
-      this.ui.appendChild(this.sequenceFade)
-    }
-    this.sequenceFade.style.background = color
-    this.sequenceFade.style.opacity = String(Math.min(1, Math.max(0, amount)))
-    this.sequenceFade.style.display = amount > 0 ? '' : 'none'
+  /** A sequence's screen cover (under the scene-change cover): the fade box as before, or a transition's moment (`style`). */
+  private setSequenceFade(amount: number, color: string, style?: string): void {
+    this.transitions.sequenceCover(amount, color, style)
+  }
+  /** `game.transition`: covering and uncovering the view from game code. */
+  get transition(): ScreenTransition {
+    return this.transitions.gameApi
   }
   url(path: string): string {
     return projectUrl(path)
@@ -777,7 +796,7 @@ export class GameRuntime implements Game {
     if (typeof path !== 'string' || !path.endsWith('.scene.json')) {
       return Promise.reject(new Error(`game.loadScene(path) needs a scene file path like "scenes/level2.scene.json" (got ${JSON.stringify(path)}).`))
     }
-    const fade = fadeOf(options?.fade)
+    const fade = loadTransitionOf(options, sceneTransition(this), (message) => this.warn(`game.loadScene: ${message}`))
     const covered = typeof options?.covered === 'function' ? options.covered : null
     this.loading = true
     const run = this.loadChain.then(async () => {
@@ -800,43 +819,15 @@ export class GameRuntime implements Game {
     return run
   }
 
-  /** Fades the view to the fade's color (half its time; at once with `instant`). Resolves when covered. */
-  coverScreen(fade: FadeSpec, instant = false): Promise<void> {
-    if (!this.cover) {
-      this.cover = document.createElement('div')
-      this.cover.dataset.sceneFade = ''
-      Object.assign(this.cover.style, { position: 'absolute', inset: '0', opacity: '0', pointerEvents: 'none', zIndex: '1000' })
-      this.ui.appendChild(this.cover)
-    }
-    const box = this.cover.style
-    const half = instant ? 0 : Math.max(0, fade.seconds / 2)
-    box.background = fade.color
-    box.transition = half > 0 ? `opacity ${half}s ease-in` : 'none'
-    void this.cover.offsetWidth
-    box.opacity = '1'
-    return new Promise((resolve) => setTimeout(resolve, half * 1000 + 20))
+  /** Covers the view with a transition (a legacy fade: half its time; at once with `instant`). Resolves when covered. */
+  coverScreen(transition: TransitionSpec | FadeSpec, instant = false): Promise<void> {
+    const spec = 'kind' in transition ? transition : fadeTransition(transition)
+    return this.transitions.cover(spec, instant)
   }
 
-  /** Fades the new scene in once its first frames are drawn. */
-  private uncoverScreen(fade: FadeSpec): void {
-    const cover = this.cover
-    if (!cover) return
-    const half = Math.max(0, fade.seconds / 2)
-    const lift = () => {
-      cover.style.transition = half > 0 ? `opacity ${half}s ease-out` : 'none'
-      cover.style.opacity = '0'
-    }
-    // A few frames first: the new scene is drawn under the cover before it lifts.
-    let frames = 0
-    const wait = () => {
-      if (++frames < 3) requestAnimationFrame(wait)
-      else lift()
-    }
-    requestAnimationFrame(wait)
-    // Frames stop while the window is hidden: lift it anyway.
-    setTimeout(() => {
-      if (frames < 3) lift()
-    }, 600)
+  /** Uncovers the view once the new scene's first frames are drawn. */
+  private uncoverScreen(transition: TransitionSpec): void {
+    this.transitions.uncoverAfterFrames(transition)
   }
 
   private async doLoad(path: string): Promise<void> {
@@ -1130,6 +1121,10 @@ export class GameRuntime implements Game {
         this.host.post({ type: 'placement', requestId: message.requestId, lines })
         break
       }
+      case 'try-transition':
+        // The editor's "Try it" and Claude's play_game transition: plays on the scene as it is.
+        void this.transitions.tryIt(message.transition)
+        break
       case 'outlines':
         if (message.on) {
           this.outlines ??= { overlay: new OutlineOverlay(), tiles: true }
@@ -1405,6 +1400,8 @@ ${error}`)
       } finally {
         this.impact.afterDraw()
       }
+      // Pixelate coming in makes its blocks from this frame (read now, while the drawing is intact).
+      this.transitions.afterRender()
       if (this.outlines) {
         const lines = colliderLines(this.physics, { tiles: this.outlines.tiles })
         for (const kind of ['solid', 'trigger', 'oneWay'] as const) this.outlines.overlay.set(kind, lines[kind])
@@ -1476,6 +1473,7 @@ ${error}`)
     this.outlines?.overlay.dispose()
     this.navOverlay?.dispose()
     this.editHost?.dispose()
+    this.transitions.dispose()
     this.editHost = null
     this.view.dispose()
     this.ui.remove()

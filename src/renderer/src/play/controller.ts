@@ -815,6 +815,14 @@ export function setGameNavmesh(on: boolean, source: 'user' | 'capture'): boolean
   return true
 }
 
+/** Plays a scene transition in the running game on the scene as it is ("Try it", play_game's transition). False when no game runs. */
+export function tryGameTransition(transition: unknown): boolean {
+  const current = running()
+  if (!current) return false
+  post(current, { type: 'try-transition', transition })
+  return true
+}
+
 /** Collider outlines over the running game's frames (a "colliders" picture), or off again. */
 export function setGameOutlines(on: boolean, tiles = true): boolean {
   const current = running()

@@ -211,6 +211,8 @@ export async function createTestGame(
     chain: (steps: unknown[], o?: object) => tweens.chain(steps as never, o),
     parallel: (steps: unknown[], o?: object) => tweens.parallel(steps as never, o),
     sequence: (target: Entity | string) => sequences.of(target),
+    // Headless games have no view to cover: covering and uncovering happen at once.
+    transition: headlessTransition(),
     spawn: (...args: Parameters<SceneWorld['spawn']>) => world.spawn(...args),
     getEntity: (id: string) => world.getEntity(id),
     findByName: (name: string) => world.findByName(name),
@@ -288,6 +290,24 @@ export async function createTestGame(
       primitives.dispose()
       sprites.dispose()
       models.dispose()
+    },
+  }
+}
+
+/** `game.transition` without a view: says it is covered between `out()` and `in()`, at once. */
+function headlessTransition() {
+  let covered = false
+  return {
+    out() {
+      covered = true
+      return Promise.resolve()
+    },
+    in() {
+      covered = false
+      return Promise.resolve()
+    },
+    get covered() {
+      return covered
     },
   }
 }

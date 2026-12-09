@@ -88,6 +88,7 @@ import { capturePointer } from '@/panels/character/model/capture'
 import { EntityPicker } from '@/panels/inspector/EntityPicker'
 import { ActionPicker } from '@/panels/controls'
 import { SoundParamPicker } from '@/sound/SoundParamPicker'
+import { TRANSITION_INFO, TRANSITION_KINDS, type TransitionKind } from '@shared/transition/format'
 import { beginKeyDrag, editSequence, keyValue } from './actions'
 import { keepPending, keyNow, putBackPending, startSequencePreview, togglePlay, usePreviewInfo } from './controller'
 import { pendingWords, trackTarget } from './preview'
@@ -757,6 +758,7 @@ function KeyDetails({ id, seq, refKey, byId }: { id: string; seq: SequenceCompon
       <span className="shrink-0 text-xs font-medium text-fg-muted">{e ? `${e.name} · ` : ''}{info.label}</span>
       {field('At', <NumberField value={key.time} min={0} max={600} step={SNAP} precision={3} unit=" s" aria-label="Time in seconds" onCommit={setTime} onScrubEnd={setTime} />, 'w-24')}
       {body}
+      {track.property === 'fade' ? <CoverFields id={id} index={refKey.track} track={track} /> : null}
       {isValueProperty(track.property) && track.property !== 'visible' ? (
         field(
           'Gets here',
@@ -771,6 +773,43 @@ function KeyDetails({ id, seq, refKey, byId }: { id: string; seq: SequenceCompon
         )
       ) : null}
     </div>
+  )
+}
+
+/** The screen fade track's color and how it covers (as a scene transition does: dissolve, iris, wipe...). */
+function CoverFields({ id, index, track }: { id: string; index: number; track: SequenceTrack }) {
+  const setTrack = (label: string, fields: { color?: string; style?: TransitionKind }) =>
+    editSequence(id, label, (s) => ({
+      ...s,
+      tracks: s.tracks.map((t, i) => {
+        if (i !== index) return t
+        const next: SequenceTrack = { ...t, ...fields }
+        if (!next.color || next.color.toLowerCase() === '#000000') delete next.color
+        if (!next.style || next.style === 'fade') delete next.style
+        return next
+      }),
+    }))
+  return (
+    <>
+      <label className="flex shrink-0 items-center gap-1.5">
+        <span className="text-xs text-fg-subtle">Color</span>
+        <div className="flex w-32 min-w-0">
+          <ColorField value={track.color ?? '#000000'} aria-label="Cover color" onCommit={(v) => setTrack('Change the cover color', { color: v })} onChangeEnd={(v) => setTrack('Change the cover color', { color: v })} />
+        </div>
+      </label>
+      <label className="flex shrink-0 items-center gap-1.5">
+        <span className="text-xs text-fg-subtle">Covers as</span>
+        <div className="flex w-32 min-w-0">
+          <Select
+            size="sm"
+            value={track.style ?? 'fade'}
+            options={TRANSITION_KINDS.map((k) => ({ value: k, label: TRANSITION_INFO[k].label }))}
+            onValueChange={(v) => setTrack(`Cover as ${TRANSITION_INFO[v as TransitionKind]?.label.toLowerCase() ?? v}`, { style: v as TransitionKind })}
+            aria-label="How the screen is covered"
+          />
+        </div>
+      </label>
+    </>
   )
 }
 

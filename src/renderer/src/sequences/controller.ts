@@ -36,7 +36,7 @@ export interface PreviewInfo {
   pending: Pending[]
   problems: SequenceProblem[]
   /** Screen fade shown over the view (0: none). */
-  fade: { amount: number; color: string } | null
+  fade: { amount: number; color: string; style?: string } | null
 }
 
 export const usePreviewInfo = create<PreviewInfo>(() => ({ active: false, pending: [], problems: [], fade: null }))

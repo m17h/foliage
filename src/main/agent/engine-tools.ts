@@ -105,10 +105,12 @@ export const engineSchemas = {
     every: z.number().optional().describe('ms between frames (100)'),
     stop: z.boolean().optional().describe('Stop the game at the end'),
     consoleLimit: z.number().int().min(0).max(200).optional().describe('Console lines returned, newest last (default 30)'),
-    sinceConsoleId: z.number().int().min(0).optional().describe('running report: only console lines after this id (the last you saw)'),
+    sinceConsoleId: z.number().int().min(0).optional().describe('running report: only console lines after this id'),
     entities: z.boolean().optional().describe('running report: include the entity snapshot (default true)'),
     maxSize: z.number().int().positive().max(4096).optional().describe('Screenshot size limit, px (default 1280)'),
     pause: z.boolean().optional().describe('true pauses (then pick, view, fromGame), false continues'),
+    // Checked in the editor (true or a kind); loose here to keep the tool small.
+    transition: z.unknown().optional().describe('Plays a scene transition (true or a kind)'),
     pick: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict().optional(),
     view: z.object({ at: Vec3Schema, from: Vec3Schema.optional() }).strict().optional(),
   },
@@ -163,9 +165,24 @@ async function noted<T extends { content: unknown[] }>(result: Promise<T>, note:
  * refused, naming only the fields actually given.
  */
 export function playGame(invoke: EngineInvoker, p: PlayInput) {
-  const { pause, pick, view, ...rest } = p
+  const { pause, pick, view, transition, ...rest } = p
+  if (transition !== undefined) return transitionThen(invoke, transition, { pause, pick, view, ...rest })
   if (pause !== undefined || pick || view) return pausedGame(invoke, p)
   return playGameAs(invoke, rest)
+}
+
+/** A scene transition on the running game (true: the scene's own; or a kind), then the rest (frames to see it). */
+async function transitionThen(invoke: EngineInvoker, transition: unknown, rest: Omit<PlayInput, 'transition'>): Promise<Result> {
+  if (typeof transition !== 'boolean' && typeof transition !== 'string') return fail('transition is true (the scene’s own) or a kind: fade, dissolve, iris, wipe, pixelate, shutter.')
+  const mode = rest.mode ?? 'running'
+  if (mode !== 'running') return fail('transition plays on the running game: start it first (play_game), then give transition with mode "running" (or leave mode out).')
+  if (rest.input) return fail('transition plays on the scene as it is: give input in another call.')
+  const played = await engineToolCall(invoke, 'game.transition', { transition })
+  if (played.isError) return played as Result
+  const more = { ...rest, mode: 'running' as const }
+  if (!(more.capture || more.frames || more.stop || more.pause !== undefined)) return played as Result
+  const r = (await (more.pause !== undefined || more.pick || more.view ? pausedGame(invoke, more) : playGameAs(invoke, more))) as Result
+  return { ...(r.isError ? { isError: true } : {}), content: [...(played.content as Content[]), ...r.content] }
 }
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }

@@ -11,7 +11,7 @@
  * - for a piece of the game's UI: its settings (Preview screens' own rows) or who made it.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Code2, Crosshair, LayoutTemplate, MapPin, MousePointerClick, Move, RotateCcw, ScanSearch, Sparkles, SquareDashed } from 'lucide-react'
+import { Code2, Copy, Crosshair, FolderOpen, LayoutTemplate, MapPin, MousePointerClick, Move, RotateCcw, ScanSearch, Sparkles, SquareDashed } from 'lucide-react'
 import type { PickHit, UiHit } from '@shared/play'
 import { Badge, Button, Field, ICON_STROKE, IconButton, NumberField, Section, SectionBadges, Slider, Tooltip } from '@/components/ui'
 import { HelpButton } from '@/learn/HelpButton'
@@ -29,7 +29,8 @@ import { codeAnchor, writeCodePlace } from '@/ui-docs/ui-edit'
 import { previewLook } from '@runtime/gameplay/ui-preview'
 import { previewInputs } from '@/screens-preview/model'
 import { UI_PARTS, type UiPart } from '@runtime/gameplay/ui-style'
-import { askAboutSelection, formatPoint, madeAt, makerLine, movedTo, selectMaker, startHere, viewCodeAt } from './actions'
+import { askAboutSelection, effectSetting, formatPoint, madeAt, makerLine, movedTo, ownSpawnedEffect, selectMaker, showEffectFile, spawnedEffect, startHere, viewCodeAt } from './actions'
+import { isBuiltinEffect } from '@shared/effects/format'
 import { getPauseEditHandle } from './handle'
 
 import { noteSaved, sceneName, usePauseEdit } from './store'
@@ -173,6 +174,7 @@ export function MadeWhilePlaying({ hit }: { hit: PickHit }) {
       </Card>
     )
   }
+  if (spawnedEffect(hit)) return <EffectMadeWhilePlaying hit={hit} where={where} />
   const by = hit.madeBy?.by
   const template = hit.madeBy?.template
   return (
@@ -201,6 +203,74 @@ export function MadeWhilePlaying({ hit }: { hit: PickHit }) {
         <Button size="sm" variant="ghost" icon={ScanSearch} onClick={() => getPauseEditHandle()?.frameSelection()}>
           Look at it
         </Button>
+        {ask}
+      </div>
+    </Card>
+  )
+}
+
+/**
+ * An effect game code spawned (a pickup's sparkle, a hit spark): what played it, the setting that
+ * chose it, and the effect itself: its file in Assets, or for a built-in "Make my own from this" (the
+ * maker's setting then plays the copy).
+ */
+function EffectMadeWhilePlaying({ hit, where }: { hit: PickHit; where: string | null }) {
+  const ref = spawnedEffect(hit)!
+  const by = hit.madeBy?.by
+  const setting = effectSetting(hit)
+  const builtin = isBuiltinEffect(ref)
+  const [made, setMade] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const makeOwn = async () => {
+    setBusy(true)
+    const path = await ownSpawnedEffect(hit).catch(() => null)
+    setBusy(false)
+    setMade(path)
+  }
+  return (
+    <Card title={hit.name} kind="Effect" badge="Made while playing" testId="pause-made-effect">
+      <div className="flex flex-col gap-0.5 rounded-md bg-raised px-2 py-1.5 text-xs leading-4">
+        <span className="text-fg">{makerLine(hit).replace(/^./, (c) => c.toUpperCase())}</span>
+        {where ? <span className="truncate font-mono text-[11px] text-fg-muted">{where}</span> : null}
+      </div>
+      <p className="text-xs leading-4 text-fg-subtle">
+        {builtin ? (
+          <>
+            A built-in effect{setting ? <>, chosen in {by?.behavior}’s <span className="text-fg">{setting.label}</span> setting</> : null}. Make your own copy to change how it looks.
+          </>
+        ) : (
+          <>
+            Plays <span className="font-mono text-[11px] text-fg-muted">{ref}</span>
+            {setting ? <>, chosen in {by?.behavior}’s <span className="text-fg">{setting.label}</span> setting</> : null}.
+          </>
+        )}
+      </p>
+      {made ? (
+        <p className="text-xs leading-4 text-fg-muted" data-testid="pause-effect-made">
+          {by?.entityName ?? 'Its maker'} now plays your copy, <span className="font-mono text-[11px]">{made}</span>. Ask the AI to change it, or place it in the scene to tune it by hand.
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-1.5">
+        {by ? (
+          <Button size="sm" variant="secondary" icon={Crosshair} onClick={() => selectMaker(hit)} data-testid="pause-select-maker">
+            Select {by.entityName || 'its maker'}
+          </Button>
+        ) : null}
+        {builtin && setting && !made ? (
+          <Button size="sm" variant="secondary" icon={Copy} loading={busy} onClick={() => void makeOwn()} data-testid="pause-effect-own">
+            Make my own from this
+          </Button>
+        ) : null}
+        {!builtin || made ? (
+          <Button size="sm" variant="ghost" icon={FolderOpen} onClick={() => showEffectFile(made ?? ref)}>
+            Show in Assets
+          </Button>
+        ) : null}
+        {where ? (
+          <Button size="sm" variant="ghost" icon={Code2} onClick={() => viewCodeAt(where)}>
+            View code
+          </Button>
+        ) : null}
         {ask}
       </div>
     </Card>

@@ -295,11 +295,13 @@ export async function pickInGame({ x, y }: { x: number; y: number }): Promise<Ga
       inScene: hit.inScene,
       at: roundVec(hit.pose.world.position),
       ...(hit.madeBy ? { madeBy: await makerOf(hit.madeBy) } : {}),
+      ...(hit.effect ? { effect: hit.effect } : {}),
     })),
   )
   const ui = answer.ui ? (({ rect: _rect, ...rest }) => rest)(answer.ui) : null
   const notes: string[] = []
   if (objects.some((o) => !o.inScene)) notes.push('inScene false: made while playing, not in the scene file; change what made it (madeBy) instead.')
+  if (objects.some((o) => !o.inScene && o.effect)) notes.push('A spawned effect: change the effect file (view_effect set), or the setting of its maker that chose it (madeBy).')
   const open = sceneStore.getState().path
   const game = pauseEditStore.getState().gameScene ?? currentSession()?.scene ?? null
   if (game && game !== open) notes.push(`The game plays ${game}, not the scene open in the editor (${open ?? 'none'}): ids are that scene's.`)

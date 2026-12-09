@@ -17,7 +17,8 @@ import type { AnyCamera, EditContext, EditHostApi } from '../edit-link'
 import { EditCameras, editCameraOf } from './camera'
 import { LiveEdits } from './apply'
 import { EditOutlines } from './outline'
-import { kindOf, pickHitOf, pickWorld, type WorldHit } from './pick'
+import { hitId, kindOf, pickHitOf, pickWorld, type WorldHit } from './pick'
+import { effectDisplayName } from '@shared/effects/refs'
 import { poseOf } from './pose'
 import { domPickEnv, findUi, pickUi, sameRef, uiRectOf, type UiElementLike, type UiPickEnv } from './ui-pick'
 
@@ -93,7 +94,7 @@ export class EditHost implements EditHostApi {
         const max = Math.min(PICK_MAX, Math.max(1, finite(message.max) ? Math.floor(message.max) : PICK_MAX))
         const at = finite(message.x) && finite(message.y) ? { x: message.x, y: message.y } : null
         const ui = at && message.ui !== false ? this.pickUiAt(at.x, at.y) : null
-        const hits = at ? this.pickAt(at.x, at.y, max).map((hit) => pickHitOf(hit, this.ctx.world, this.edits.sceneParentOf(hit.entity.id))) : []
+        const hits = at ? this.pickAt(at.x, at.y, max).map((hit) => pickHitOf(hit, this.ctx.world, hit.entity ? this.edits.sceneParentOf(hit.entity.id) : undefined)) : []
         this.ctx.post({ type: 'pick', requestId: message.requestId, ui, hits })
         break
       }
@@ -205,7 +206,7 @@ export class EditHost implements EditHostApi {
     if (!(width > 0) || !(height > 0)) return []
     const ndcX = (x / width) * 2 - 1
     const ndcY = -(y / height) * 2 + 1
-    return pickWorld(this.ctx.world, this.camera(), ndcX, ndcY, { max, locked: this.locked, flat2d: this.ctx.view.look?.flat2d ?? null, backdrops: true })
+    return pickWorld(this.ctx.world, this.camera(), ndcX, ndcY, { max, locked: this.locked, flat2d: this.ctx.view.look?.flat2d ?? null, backdrops: true, viewHeight: height })
   }
 
   private pickUiAt(x: number, y: number): UiHit | null {
@@ -222,8 +223,10 @@ export class EditHost implements EditHostApi {
     const ui = point ? this.pickUiAt(point.x, point.y) : null
     const top = point && !ui ? (this.pickAt(point.x, point.y, 1)[0] ?? null) : null
     // A backdrop (the sky, the ground) is not outlined: a click goes through it (Alt+click selects it).
-    this.setHovered(top && !top.backdrop ? top.entity.id : null)
-    const hit: EditHover | null = top ? { id: top.entity.id, name: top.entity.name, kind: kindOf(top.entity), inScene: top.entity.origin === null, ...(top.backdrop ? { backdrop: true } : {}), ...(top.backdropWhy ? { backdropWhy: top.backdropWhy } : {}) } : null
+    // (An effect code spawned has no object to outline; its pill still says what it is.)
+    this.setHovered(top?.entity && !top.backdrop ? top.entity.id : null)
+    const what = top ? (top.entity ? { id: top.entity.id, name: top.entity.name, kind: kindOf(top.entity), inScene: top.entity.origin === null } : { id: hitId(top), name: effectDisplayName(top.effect?.ref ?? ''), kind: 'Effect', inScene: false }) : null
+    const hit: EditHover | null = top && what ? { ...what, ...(top.backdrop ? { backdrop: true } : {}), ...(top.backdropWhy ? { backdropWhy: top.backdropWhy } : {}) } : null
     this.ctx.post({ type: 'edit-hovered', at: point, hit, ui })
   }
 

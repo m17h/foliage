@@ -387,6 +387,7 @@ export class GameRuntime implements Game {
     this.effectsHost.lightList = () => this.view.scan?.lights ?? null
     this.effects = new EffectsManager(effectContext, () => this.world.root)
     this.effects.onSpawn = (effect, anchor, alive) => this.soundSystem.effectSpawned(effect, anchor, alive)
+    this.effects.originOf = (effect) => this.world.effectOrigin(effect)
     this.sliders = new SlidersImpl({
       world: this.world,
       terrains: this.terrains,

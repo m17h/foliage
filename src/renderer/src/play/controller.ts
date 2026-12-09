@@ -26,6 +26,7 @@ import { flushPendingSave } from '@/store/persistence'
 import { flushTerrainSaves } from '@/terrain/store'
 import { flushUiDocs, uiDocsStore } from '@/ui-docs/store'
 import { flushTilemapSaves } from '@/tilemap/store'
+import { linkTilemapsToGame, type TilemapLink } from './tilemap-changes'
 import { appendConsole, buildEntries, formatBuildMessage, isTypeEntry, removeConsole, replaceTypeEntries, sameEntry, typeEntries, type ConsoleInput } from './console'
 import { createGameFrame, focusPlayFrame, gameUrl, mountInspectFrame, setPlayFrame } from './frames'
 import { envelope, isConsoleMessage, parseGameEnvelope, peekGameMessage, RateLimiter, type ParsedGameMessage } from './protocol'
@@ -431,6 +432,8 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
         setLiveSession(current.live)
       }
       if (gpuProfiling) post(current, { type: 'profile', gpu: true })
+      // Tile map changes made while it started (or restarted after a code change) go now.
+      tilemapLink?.flush()
       break
     }
     case 'log':
@@ -726,6 +729,9 @@ async function restart(): Promise<PlayStartResult> {
 function running(): PlaySession | null {
   return session && session.started ? session : null
 }
+
+/** Tile maps changed in the editor reach the running or paused game (./tilemap-changes.ts). */
+let tilemapLink: TilemapLink | null = null
 
 function pause(): void {
   const current = running()
@@ -1046,6 +1052,21 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     if (session && state.connected && (state.doc !== previous.doc || state.dragging !== previous.dragging)) post(session, { type: 'set-sliders', sliders: state.doc, live: state.dragging !== null })
   }))
   unsubscribers.push(watchTuning())
+  // Tile maps changed in the editor (settings, painting, undo, Claude, the file on disk): the game's maps follow at once.
+  tilemapLink = linkTilemapsToGame(
+    (message) => {
+      const current = running()
+      if (current) post(current, message)
+    },
+    () => (running() ? 'live' : session || playStore.getState().status === 'starting' ? 'hold' : 'none'),
+  )
+  unsubscribers.push(() => {
+    tilemapLink?.dispose()
+    tilemapLink = null
+  })
+  unsubscribers.push(playStore.subscribe((state, previous) => {
+    if (state.status !== previous.status) tilemapLink?.flush()
+  }))
   // UI documents changed by hand (the paused game's handles, Preview screens, undo): the game draws them again at once.
   unsubscribers.push(uiDocsStore.subscribe((state, previous) => {
     if (!session || state.docs === previous.docs) return

@@ -149,7 +149,12 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   document-diff bridge (`play/entity-changes.ts`, `play/edit/bridge.ts`)
   sends it to the game live, once per frame while dragging: the inspector,
   the Objects panel, Claude, undo and reloads all reach the paused game
-  this way, and saving never restarts it. Look and settings changes change
+  this way, and saving never restarts it. Tile maps too: a map setting
+  (water, sway, color cycles, light, look), painting, undo, Claude's
+  `tilemap_edit` and a map file changed on disk reach the running or paused
+  game at once (`play/tilemap-changes.ts` sends the new description and only
+  the cells written since, or the whole map after a resize, as `set-tilemap`;
+  `runtime/tilemap/runtime.ts` applies it and redraws the paused frame). Look and settings changes change
   saved values; moving, turning or sizing with the handles makes the new
   pose the start of the channels that changed ("Crate starts here now ·
   Undo"). Undo of such a drag puts the object back where it was in the game.
@@ -525,6 +530,17 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   springs and movers in `src/runtime/sway.ts` (Play, and the editor while
   View › Play effects is on), tiles in `src/runtime/tilemap/sway.ts`; game
   code `entity.sprite.sway`, wind `game.effects.wind`.
+- **Tile map settings are kept field by field.** Claude changes a map's
+  settings (water, sway, cycles, blocksLight, tileLight, liquidFront, ends,
+  look) with `tilemap_edit`'s `settings` op, merged key by key, never by
+  rewriting the map file; when the file changes on disk anyway, the editor
+  merges it with settings changed by hand and not saved yet (the hand-set
+  value wins where both changed, with a note), instead of dropping them
+  (`src/shared/tilemap/merge.ts`). Things the map generators place get
+  alive: plants sway (base anchor; hanging things from the top), pillars,
+  crates, barrels, rocks and buildings block 2D light with a box at their
+  base (`src/shared/kit2d/placed.ts`; new placements only, a change of the
+  copy, so the reusable objects and older scenes stay as they are).
 - **2D water is alive.** A tile map's `water` (map file; new maps have
   `{}`, older maps keep plain water) and the Water area object (Add › More ›
   Water area: a rectangle, its top the surface in side view) reflect what is

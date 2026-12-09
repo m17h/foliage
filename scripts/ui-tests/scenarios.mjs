@@ -1368,4 +1368,93 @@ export const scenarios = [
       await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
     },
   },
+  {
+    name: 'Tile map settings in the paused game: water color typed, Claude\'s settings op, living water off and undo, tiles painted, all shown at once and kept after Stop',
+    async run(t) {
+      const { app } = t
+      const folder = await newProject(t, '2d', 'UI Pond')
+      // Setup: a meadow with a pond (as Add › Tile map makes it), made the quickest way.
+      const made = await app.eval(`window.__foliageTilemap.actions.createTilemap({ start: 'meadow', size: [48, 36], seed: 7, select: false }).then((r) => ({ id: r.id, file: r.file }))`, 90_000)
+      const file = JSON.stringify(made.file)
+      const map = `window.__foliageTilemap.store.tilemapStore.getState().maps[${file}]`
+      // The meadow's plants the dressing placed sway like its plant tiles (bottom anchor); rocks stand still.
+      const sprites = (name) => `${S}.scene.getState().doc.entities.filter((e) => /^${name}( [0-9]+)?$/.test(e.name)).map((e) => e.components.sprite)`
+      const plants = await app.eval(`[...${sprites('Tall grass')}, ...${sprites('(Red|Blue|Yellow) flowers')}, ...${sprites('Bush')}].map((s) => s?.sway?.anchor ?? null)`)
+      expect(plants.length > 3 && plants.every((a) => a === 'bottom'), `The meadow's placed plants do not all sway (${JSON.stringify(plants)}).`)
+      expect(await app.eval(`${sprites('Log')}.every((s) => !s.sway)`), 'A placed log sways.')
+      const gameMap = `window.__game.tilemaps.get(${file})`
+      // Where the pond is (world point of its middle), to look at it.
+      const pond = await app.eval(`(() => { const m = ${map}; const k = m.doc.terrains.findIndex((t) => t.id === 'water') + 1; let sx = 0, sy = 0, n = 0; for (let l = 0; l < m.doc.layers.length; l++) for (let y = 0; y < m.data.height; y++) for (let x = 0; x < m.data.width; x++) if (m.data.get(l, x, y) === k) { sx += x; sy += y; n++ } const e = ${S}.scene.getState().doc.entities.find((q) => q.id === ${JSON.stringify(made.id)}); const p = e.transform.position; return n ? { x: p[0] + sx / n + 0.5, y: p[1] - sy / n - 0.5, cx: Math.round(sx / n), cy: Math.round(sy / n), n } : null })()`)
+      expect(pond, 'The meadow has no pond.')
+      const play = `[role=group][aria-label="Play controls"] button`
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
+      await app.waitForGame(`${gameMap}?.doc.water`, 'the game to load the map with living water')
+      // The hero goes to the pond's shore (the camera follows), so the pond is in the picture.
+      await app.gameEval(`(() => { const w = window.__game.world; const hero = [...w.findByBehavior('TopDownCharacter'), ...w.findByBehavior('PlatformerCharacter')][0]; if (hero) hero.position.set(${pond.x}, ${pond.y - 3}, hero.position.z); const cam = w.list.find((e) => e.components?.camera); if (cam && !w.findByBehavior('FollowCamera2D').length) cam.position.set(${pond.x}, ${pond.y}, cam.position.z); return true })()`)
+      const walked = await app.gameEval('window.__game.totalFrames')
+      await app.waitForGame(`window.__game.totalFrames > ${walked + 30}`, 'the camera to reach the pond')
+      await app.click({ text: 'Pause', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'paused'`, 'Pause', 10_000)
+      const first = await app.eval(`document.querySelector('[data-testid=pause-first-ok]') ? true : false`)
+      if (first) await app.click('[data-testid=pause-first-ok]')
+      await app.eval(`${S}.scene.getState().select(${JSON.stringify(made.id)}, 'replace')`)
+      await app.waitFor(`document.querySelector('[data-testid=tilemap-living-water]')`, 'the inspector to show the map\'s water')
+      await app.shot('paused-before')
+      const frames = () => app.gameEval('window.__game.view.renderer.info.render.frame')
+      const time = await app.gameEval('window.__game.clock.elapsed')
+
+      // By hand: the water's color, typed into the inspector. The paused game takes it and draws again.
+      let drawn = await frames()
+      await app.fill('input[aria-label="Water color hex"]', 'ff3355')
+      await app.key('Enter')
+      await app.waitFor(`${map}.doc.water?.color === '#ff3355'`, 'the typed color to change the map')
+      await app.waitForGame(`${gameMap}.doc.water?.color === '#ff3355'`, 'the paused game to take the water color')
+      await app.waitForGame(`window.__game.view.renderer.info.render.frame > ${drawn}`, 'the paused frame to be drawn again')
+      await app.shot('water-color')
+
+      // Claude's settings op while paused: merged with the hand-set color, plants sway more; tiles painted on the shore.
+      drawn = await frames()
+      const shore = [pond.cx - 1, pond.cy + 6]
+      const r = await app.call('tool:tilemap_edit', { map: made.id, ops: [{ op: 'settings', water: { waves: 0.8 }, sway: { amount: 2 } }, { op: 'fill', terrain: 'sand', rect: [shore[0], shore[1], 3, 2] }] })
+      expect(!r?.isError, `tilemap_edit failed: ${r?.text}`)
+      await app.waitForGame(`${gameMap}.doc.water?.waves === 0.8 && ${gameMap}.doc.water?.color === '#ff3355' && ${gameMap}.doc.sway?.amount === 2`, 'the paused game to take Claude\'s settings with the hand-set color')
+      const cell = `((m) => { const k = m.doc.terrains.findIndex((t) => t.id === 'sand') + 1; for (let l = 0; l < m.doc.layers.length; l++) if (m.data.get(l, ${shore[0] + 1}, ${shore[1]}) === k) return true; return false })`
+      await app.waitFor(`${cell}(${map})`, 'the sand to be painted in the editor')
+      await app.waitForGame(`${cell}(${gameMap})`, 'the paused game to show the painted sand')
+      await app.waitForGame(`window.__game.view.renderer.info.render.frame > ${drawn}`, 'the paused frame to be drawn again')
+
+      // By hand: Living water off, then undo brings it back with both values.
+      drawn = await frames()
+      await app.click('[data-testid=tilemap-living-water]')
+      await app.waitForGame(`${gameMap}.doc.water === undefined`, 'the paused game to show plain water')
+      await app.waitForGame(`window.__game.view.renderer.info.render.frame > ${drawn}`, 'the paused frame to be drawn again')
+      await app.shot('plain-water')
+      await app.eval(`document.activeElement?.blur()`)
+      await app.key('z', ['control'])
+      await app.waitForGame(`${gameMap}.doc.water?.color === '#ff3355' && ${gameMap}.doc.water?.waves === 0.8`, 'undo to bring the living water back in the paused game')
+      expect((await app.gameEval('window.__game.clock.elapsed')) === time, 'Game time ran while paused.')
+
+      // Kept after Stop: the map file has what was set.
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+      await app.waitFor(`!Object.keys(window.__foliageTilemap.store.tilemapStore.getState().unsaved).length`, 'the map to save', 30_000)
+      const saved = JSON.parse(readFileSync(join(folder, made.file), 'utf8'))
+      expect(saved.water?.color === '#ff3355' && saved.water?.waves === 0.8, `The map file's water is ${JSON.stringify(saved.water)}.`)
+      expect(saved.sway?.amount === 2, `The map file's sway is ${JSON.stringify(saved.sway)}.`)
+      const sceneText = readFileSync(join(folder, 'scenes', 'main.scene.json'), 'utf8')
+      expect(sceneText.includes('"sprite.sway"'), "The placed plants' sway was not saved with the scene.")
+      // Played again: the game starts with them.
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play again', 60_000)
+      await app.waitForGame(`${gameMap}?.doc.water?.color === '#ff3355' && ${cell}(${gameMap})`, 'the next play to start with the changes')
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'the last Stop')
+      // Dungeon rooms: the pillars, crates and barrels it places block 2D light at their base.
+      await app.eval(`window.__foliageTilemap.actions.createTilemap({ start: 'dungeon', size: [48, 48], seed: 3, select: false }).then(() => true)`, 90_000)
+      const props = await app.eval(`[...${sprites('Pillar')}, ...${sprites('Crate')}, ...${sprites('Barrel')}].map((s) => s?.occluder?.shape ?? null)`)
+      expect(props.length > 0 && props.every((shape) => shape === 'box'), `The dungeon's placed props do not all block light (${JSON.stringify(props)}).`)
+      expect(await app.eval(`${sprites('Bones')}.every((s) => !s.occluder) && ${sprites('Wall torch')}.every((s) => !s.occluder)`), 'Bones or torches block light.')
+    },
+  },
 ]

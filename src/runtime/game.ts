@@ -1132,6 +1132,13 @@ export class GameRuntime implements Game {
           }
         }
         break
+      case 'set-tilemap':
+        // A tile map changed in the editor (settings, painting, undo, Claude): the running or paused game shows it at once.
+        if (typeof message.path === 'string') {
+          this.tilemaps.applyLive(message.path, message)
+          this.needsRender = true
+        }
+        break
       case 'capture':
         this.host.post({ type: 'capture', requestId: message.requestId, image: this.captureCanvas(message.maxSize) })
         break

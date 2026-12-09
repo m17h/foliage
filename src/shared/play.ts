@@ -501,6 +501,13 @@ export type HostMessage =
   | { type: 'set-entities'; entities: SceneEntity[]; removed?: string[] }
   /** A UI document changed by hand in the editor (`doc`: the whole document as its file has it now): what shows of it is drawn again. Also while playing. */
   | { type: 'set-ui-doc'; path: string; doc: unknown }
+  /**
+   * A tile map changed in the editor while playing (settings, painting, undo, Claude's edits, the file changed on disk):
+   * the game's copy follows at once. `doc`: its description now (when it changed); `cells`: changed cells, four numbers
+   * each (layer, x, y, value); `chunks`: whole chunks of cells replaced (big changes), every layer's cells or null.
+   * `whole`: `chunks` are the whole map (it was resized or its layers changed): the game's copy starts again from them.
+   */
+  | { type: 'set-tilemap'; path: string; doc?: unknown; cells?: Int32Array; chunks?: TilemapChunkCells[]; whole?: boolean }
   | TuningHostMessage
   | LiveHostMessage
 
@@ -527,6 +534,12 @@ export type TuningGameMessage =
    * the Tuning panel and its pill sit where they cover the least of it.
    */
   | { type: 'ui-boxes'; boxes: UiBox[]; size: { width: number; height: number } }
+
+/** One chunk of a tile map's cells (`set-tilemap`): its key (shared/tilemap/data) and each layer's 32 x 32 cells (null: empty). */
+export interface TilemapChunkCells {
+  key: number
+  layers: (Uint16Array | null)[]
+}
 
 /** A box on the game view (CSS pixels from its top-left corner). */
 export interface UiBox {

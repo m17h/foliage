@@ -17,7 +17,8 @@ import { cellInfo } from '@shared/tilemap/query'
 import { MapResolver } from '@shared/tilemap/autotile'
 import { atlasSource } from '@runtime/tilemap/sheets'
 import { dressMarks } from '@shared/kit2d/sets'
-import { kitObjectPath, parseKitObjectPath } from '@shared/kit2d/catalog'
+import { kit2dItem, kitObjectPath, parseKitObjectPath, type KitRef } from '@shared/kit2d/catalog'
+import { placedKitOccluder, placedKitSway } from '@shared/kit2d/placed'
 import type { Mark } from '@shared/kit2d/marks'
 import { projectFileUrl } from '@/lib/project-files'
 import { sceneStore } from '@/store/scene'
@@ -249,12 +250,14 @@ export async function dressPlaces(entityId: string, options: { kinds?: string[];
   }
   if (!placements.length) return { placed: [], asked: 0, missing: [] }
   const files = new Map<string, string | null>()
+  const refs = new Map<string, KitRef>()
   const missing: string[] = []
   const kit = { look: map.doc.look, view: map.doc.view }
   for (const p of placements) {
     if (files.has(p.source)) continue
     // Short kit sources ("2D kit/cottage") take the map's look and view.
     const ref = parseKitObjectPath(p.source, kit)
+    if (ref) refs.set(p.source, ref)
     const full = ref ? kitObjectPath(ref) : p.source
     let file: string | null = null
     let why = ''
@@ -272,10 +275,27 @@ export async function dressPlaces(entityId: string, options: { kinds?: string[];
     const file = files.get(p.source)
     if (!file) continue
     const made = entitiesFor(file, { position: [p.x, p.y, 0], ...(p.flipX ? { scale: [-1, 1, 1] } : {}) })
-    if (made) groups.push(made)
+    if (made) groups.push(aliveKitCopy(made, refs.get(p.source)))
   }
   const ids = addGroups(`Dress ${target.entity.name}`, groups, false)
   return { placed: ids.map((id) => ({ id, name: findEntity(sceneStore.getState().doc!, id)?.name ?? id })), asked: placements.length, missing }
+}
+
+/**
+ * A kit thing a generator places, made alive (shared/kit2d/placed.ts): plants sway with the wind,
+ * hanging things swing, solid props block 2D light at their base. A change of the new copy only
+ * (saved as the copy's own setting), so the reusable object and copies already placed stay as they are.
+ */
+function aliveKitCopy(made: Entity[], ref: KitRef | undefined): Entity[] {
+  const def = ref ? kit2dItem(ref.id) : null
+  const root = made[0]
+  const sprite = root?.components.sprite
+  if (!def || !ref || !root || !sprite) return made
+  const sway = placedKitSway(def)
+  const occluder = placedKitOccluder(def, ref.view)
+  if (!sway && !occluder) return made
+  const next = { ...sprite, ...(sway && !sprite.sway ? { sway } : {}), ...(occluder && !sprite.occluder ? { occluder } : {}) }
+  return [{ ...root, components: { ...root.components, sprite: next } }, ...made.slice(1)]
 }
 
 /** World point of the scene's tilemap's player start (feet), or null. */

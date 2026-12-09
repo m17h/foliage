@@ -31,6 +31,8 @@ export class TilemapData {
   version = 0
   /** Called once before each write to a chunk's cells (undo snapshots taken only of what changes). */
   beforeWrite: ((key: ChunkKey) => void) | null = null
+  /** Also called before each write to a chunk's cells, kept whatever `beforeWrite` is set to (the editor's live link to a running game). */
+  readonly writeHooks = new Set<(key: ChunkKey) => void>()
   private pending: Set<ChunkKey> | null = null
   private batchDepth = 0
 
@@ -73,12 +75,12 @@ export class TilemapData {
     const i = (y & 31) * CHUNK + (x & 31)
     if (!chunk) {
       if (value === EMPTY) return false
-      this.beforeWrite?.(key)
+      this.willWrite(key)
       chunk = new Uint16Array(CHUNK * CHUNK)
       map.set(key, chunk)
     } else {
       if (chunk[i] === value) return false
-      this.beforeWrite?.(key)
+      this.willWrite(key)
     }
     chunk[i] = value
     this.changed(key)
@@ -101,7 +103,7 @@ export class TilemapData {
   setChunk(layer: number, key: ChunkKey, cells: Uint16Array | null): void {
     const map = this.layers[layer]
     if (!map) return
-    this.beforeWrite?.(key)
+    this.willWrite(key)
     if (!cells || cells.every((v) => v === EMPTY)) map.delete(key)
     else map.set(key, cells)
     this.changed(key)
@@ -111,6 +113,11 @@ export class TilemapData {
       const ny = cy + dy
       if ((dx || dy) && nx >= 0 && ny >= 0 && nx < this.chunksX && ny < this.chunksY) this.touched(chunkKey(nx, ny))
     }
+  }
+
+  private willWrite(key: ChunkKey): void {
+    this.beforeWrite?.(key)
+    for (const fn of this.writeHooks) fn(key)
   }
 
   /** Groups many writes into one notification. */

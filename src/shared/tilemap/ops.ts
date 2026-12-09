@@ -8,7 +8,10 @@
  * more cells than `TILEMAP_OP_LIMITS` (before anything changes).
  */
 import { z } from 'zod'
-import { MAX_TILEMAP_SIZE, PLACE_KINDS, PlaceSchema, type Place, type TilemapDoc } from './format'
+import { LOOKS, MAX_TILEMAP_SIZE, PLACE_KINDS, PlaceSchema, type Place, type TilemapDoc } from './format'
+import { WaterSettingsSchema, type WaterSettings } from '../water/format'
+import { ColorCyclesSchema } from '../color-cycle'
+import { DEFAULT_TILE_SWAY, TileSwaySchema } from './sway'
 import { EMPTY, TILE_BASE, type TilemapData } from './data'
 import { builtinTerrain, BUILTIN_TERRAINS } from './terrains'
 
@@ -25,6 +28,24 @@ const Area = {
 const Terrain = z.string().min(1).max(500).describe('Terrain id: grass, path, water, stone-wall, cliff, oak... or a tileset terrain')
 const Layer = z.string().min(1).max(40).optional().describe("Layer id; omitted: the terrain's usual layer")
 
+/**
+ * The map's own settings (not its cells), changed field by field: what is not given stays as it is
+ * (a value set by hand included); null takes a setting away. `water` and `sway` merge key by key.
+ */
+export const TilemapSettingsShape = {
+  water: WaterSettingsSchema.nullable().optional().describe('Living water, merged key by key (engine_reference("water")); null: plain water tiles'),
+  // Not TileSwaySchema.partial(): its defaults would fill in what was not given and undo hand-set values.
+  sway: z.object({ amount: z.number().min(0).max(2).optional(), touch: z.number().min(0).max(1).optional() }).nullable().optional().describe('Plants sway {amount 0..2, touch 0..1}, merged; null: still plants'),
+  cycles: ColorCyclesSchema.nullable().optional().describe('Color cycles of the tiles (replaces the list); null: none'),
+  blocksLight: z.boolean().nullable().optional().describe('Walls and solid tiles block 2D light (default true)'),
+  tileLight: z.number().min(0).max(3).nullable().optional().describe('Torch and lava tile light 0..3 (default 1)'),
+  liquidFront: z.number().min(0).max(1).nullable().optional().describe('Side view: water over what is in it 0..1'),
+  ends: z.enum(['walls', 'open']).nullable().optional().describe('Side view: map ends stop the player or not'),
+  look: z.enum(LOOKS).optional().describe('Built-in tiles: classic 16 px or rich 32 px'),
+}
+const TilemapSettingsSchema = z.object(TilemapSettingsShape)
+export type TilemapSettings = z.infer<typeof TilemapSettingsSchema>
+
 export const TilemapOpSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('fill'), terrain: Terrain, layer: Layer, ...Area, all: z.boolean().optional(), ragged: z.number().min(0).max(1).optional().describe('Rough, natural outline (0..1)'), chance: z.number().min(0).max(1).optional().describe('Share of cells filled (sparse decor)'), on: z.array(z.string()).max(20).optional().describe('Only over these terrains (any layer)'), seed: z.number().int().optional() }),
   z.strictObject({ op: z.literal('erase'), layer: Layer, ...Area, all: z.boolean().optional() }),
@@ -36,6 +57,7 @@ export const TilemapOpSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('grid'), at: P.describe('Top-left cell'), rows: z.array(z.string().max(1024)).min(1).max(1024), legend: z.record(z.string().length(1), z.string().max(500)).describe('char -> terrain ("" erases); "." keeps what is there'), layer: Layer }),
   z.strictObject({ op: z.literal('place'), place: PlaceSchema }),
   z.strictObject({ op: z.literal('unplace'), id: z.string().max(60) }),
+  z.strictObject({ op: z.literal('settings'), ...TilemapSettingsShape }),
   z.strictObject({ op: z.literal('populate'), kind: z.array(z.enum(PLACE_KINDS)).max(20).optional().describe('Place kinds (default all)'), tag: z.string().max(40).optional(), object: z.string().max(500).optional().describe('This object at each place; omitted: the 2D kit dresses them by rule'), seed: z.number().int().optional() }),
 ])
 export type TilemapOp = z.infer<typeof TilemapOpSchema>
@@ -510,6 +532,12 @@ export function applyOps(doc: TilemapDoc, data: TilemapData, ops: readonly Tilem
           lines.push(`place ${op.place.kind} "${op.place.id}" at ${op.place.x},${op.place.y}`)
           break
         }
+        case 'settings': {
+          const { op: _op, ...settings } = op
+          const changed = mergeTilemapSettings(doc, settings)
+          lines.push(changed.length ? `settings: ${changed.join(', ')}` : 'settings: nothing changed')
+          break
+        }
         case 'populate':
           lines.push('populate: done by the editor')
           break
@@ -523,4 +551,35 @@ export function applyOps(doc: TilemapDoc, data: TilemapData, ops: readonly Tilem
     }
   })
   return { lines, changed }
+}
+
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+
+/**
+ * Changes a map's settings field by field (in place): fields not given stay as they are, null
+ * removes one, `water` and `sway` merge key by key (a water color set by hand stays when only the
+ * waves are given). Returns the names of the settings that changed.
+ */
+export function mergeTilemapSettings(doc: TilemapDoc, settings: Partial<Record<keyof TilemapSettings, unknown>>): string[] {
+  const parsed = TilemapSettingsSchema.parse(settings)
+  const changed: string[] = []
+  const set = <K extends keyof TilemapDoc>(key: K, value: TilemapDoc[K] | undefined) => {
+    if (sameJson(doc[key], value)) return
+    if (value === undefined) delete doc[key]
+    else doc[key] = value
+    changed.push(key)
+  }
+  for (const key of Object.keys(TilemapSettingsShape) as (keyof TilemapSettings)[]) {
+    if (!(key in settings) || settings[key] === undefined) continue
+    const value = parsed[key]
+    if (key === 'water') {
+      const water = value as WaterSettings | null
+      set('water', water === null ? undefined : WaterSettingsSchema.parse({ ...doc.water, ...water }))
+    } else if (key === 'sway') {
+      const sway = value as Partial<TilemapDoc['sway']> | null
+      set('sway', sway === null ? undefined : TileSwaySchema.parse({ ...DEFAULT_TILE_SWAY, ...doc.sway, ...sway }))
+    } else if (key === 'look') set('look', value as TilemapDoc['look'])
+    else set(key, (value ?? undefined) as TilemapDoc[typeof key])
+  }
+  return changed
 }

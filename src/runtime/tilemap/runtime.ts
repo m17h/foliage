@@ -14,12 +14,13 @@
 import RAPIER from '@dimforge/rapier3d-compat'
 import { Vector2, Vector3, type Camera, type Object3D } from 'three'
 import { CHUNK, isTilemapPath, mapEnds, parseChunkPath, parseTilemapDoc, tilemapDataDir, type Place, type TilemapComponent, type TilemapDoc } from '@shared/tilemap/format'
-import { chunkKey, chunkOf, EMPTY, type ChunkKey, type TilemapData } from '@shared/tilemap/data'
+import { chunkKey, chunkOf, EMPTY, TilemapData, type ChunkKey } from '@shared/tilemap/data'
 import { decodeChunk, loadTilemapData } from '@shared/tilemap/chunks'
 import { decodePack, PACK_NAME } from '@shared/tilemap/pack'
 import { cellInfo, chunkShapes, findPath, WalkGrid } from '@shared/tilemap/query'
 import { layerIndex, terrainValue } from '@shared/tilemap/ops'
 import type { Entity, EntitySpec } from '../api'
+import type { TilemapChunkCells } from '@shared/play'
 import type { BodyImpl, PhysicsEntity, PhysicsWorld } from '../physics/world'
 import type { FindSpotOptions, MapPlace, PathOptions, Tilemap, TileInfo } from './api'
 import { TilemapView } from './view'
@@ -156,10 +157,72 @@ export class TilemapAssets {
     }
   }
 
+  /**
+   * The editor changed a map while the game runs (`set-tilemap`, shared/play.ts): its description
+   * and the cells that changed follow at once, so the running or paused game shows them. A map not
+   * loaded yet takes the change when it arrives; one the game never loads ignores it.
+   */
+  applyLive(path: string, change: { doc?: unknown; cells?: Int32Array; chunks?: TilemapChunkCells[]; whole?: boolean }): void {
+    const ready = this.ready.get(path)
+    if (!ready) {
+      void this.loaded.get(path)?.then((m) => m && this.applyLive(path, change))
+      return
+    }
+    let doc = ready.doc
+    if (change.doc !== undefined) {
+      const parsed = parseTilemapDoc(JSON.stringify(change.doc))
+      if (!parsed.ok) {
+        this.options.warn?.(`Tilemap "${path}" sent from the editor is not valid: ${parsed.error}`)
+        return
+      }
+      doc = parsed.doc
+    }
+    const fits = (d: TilemapData) => d.width === doc.size[0] && d.height === doc.size[1] && d.layers.length === doc.layers.length
+    let data = ready.data
+    if (change.whole || !fits(data)) {
+      // Resized or layers changed: the map starts again from the cells sent (an older copy without them stays as it was).
+      if (!change.whole) return
+      data = TilemapData.forDoc(doc)
+    }
+    data.batch(() => {
+      for (const chunk of change.chunks ?? []) {
+        if (typeof chunk?.key !== 'number' || !Array.isArray(chunk.layers)) continue
+        chunk.layers.forEach((cells, layer) => {
+          if (layer < data.layers.length) data.setChunk(layer, chunk.key, cells instanceof Uint16Array && cells.length === CHUNK * CHUNK ? cells.slice() : null)
+        })
+      }
+      const cells = change.cells
+      if (cells instanceof Int32Array) for (let i = 0; i + 3 < cells.length; i += 4) data.set(cells[i]!, cells[i + 1]!, cells[i + 2]!, cells[i + 3]!)
+    })
+    data.dirty.clear()
+    if (data !== ready.data) {
+      // A new map for those using it (their colliders and pictures are made again).
+      const next: LoadedTilemap = { path, doc, data }
+      this.ready.set(path, next)
+      this.loaded.set(path, Promise.resolve(next))
+      this.emit(next)
+    } else if (doc !== ready.doc) {
+      ready.doc = doc
+      this.emit(ready)
+    } else this.options.onChange?.()
+  }
+
   private emit(map: LoadedTilemap): void {
     for (const fn of this.listeners.get(map.path) ?? []) fn(map)
     this.options.onChange?.()
   }
+}
+
+function onlyWaterDiffers(a: TilemapDoc, b: TilemapDoc): boolean {
+  if (a === b) return false
+  const { water: _a, ...restA } = a
+  const { water: _b, ...restB } = b
+  return JSON.stringify(restA) === JSON.stringify(restB)
+}
+
+/** What the map's colliders are made from, besides its cells. */
+function collisionSignature(doc: TilemapDoc): string {
+  return JSON.stringify([doc.size, doc.view, doc.ends ?? null, doc.layers.map((l) => [l.id, l.collide]), doc.terrains, doc.tiles])
 }
 
 // --- physics ---------------------------------------------------------------------------------
@@ -290,6 +353,9 @@ const _v = new Vector3()
 export class TilemapImpl implements Tilemap {
   readonly view: TilemapView
   private map: LoadedTilemap | null = null
+  /** The description and cells shown now (the loaded map's are changed in place when the editor changes them). */
+  private shown: TilemapDoc | null = null
+  private shownData: TilemapData | null = null
   private physics: TilemapPhysics | null = null
   private walk: WalkGrid | null = null
   private walkStale = new Set<ChunkKey>()
@@ -335,13 +401,24 @@ export class TilemapImpl implements Tilemap {
   }
 
   private use(map: LoadedTilemap): void {
-    if (this.map?.data !== map.data) {
-      this.map?.data.listeners.delete(this.dataListener)
+    const before = this.shown
+    const sameData = this.shownData === map.data
+    if (!sameData) {
+      this.shownData?.listeners.delete(this.dataListener)
       map.data.listeners.add(this.dataListener)
     }
     this.map = map
+    this.shown = map.doc
+    this.shownData = map.data
+    // Only the water's settings changed (a slider dragged in the paused game): the water follows, tiles and colliders stay.
+    if (sameData && before && onlyWaterDiffers(before, map.doc)) {
+      this.view.setWaterDoc(map.doc)
+      return
+    }
     this.view.setMap(map.doc, map.data)
     this.walk = null
+    // Colliders depend on the cells, terrains, layers and ends, not on how the map looks (sway, light, cycles).
+    if (sameData && before && collisionSignature(before) === collisionSignature(map.doc)) return
     if (this.services.physics && this.component.collider !== false) {
       this.physics ??= new TilemapPhysics(this.services.physics, this.entity, this.services)
       this.physics.rebuildAll(map.data)

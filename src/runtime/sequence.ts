@@ -370,6 +370,9 @@ export class SequenceImpl implements SequencePlayer {
         if (e.model) tweens.takeOver(e.model, 'opacity')
         if (e.mesh) tweens.takeOver(e.mesh.material, 'opacity')
         break
+      case 'dissolve':
+        if (e.sprite) tweens.takeOver(e.sprite, 'dissolve')
+        break
       case 'color':
         if (e.sprite) tweens.takeOver(e.sprite, 'color')
         if (e.model) tweens.takeOver(e.model, 'color')
@@ -407,6 +410,8 @@ export class SequenceImpl implements SequencePlayer {
         if (e.model) return fullValue(track, e.model.color)
         if (e.mesh) return `#${(e.mesh.material as Material & { color: Color }).color.getHexString()}`
         return undefined
+      case 'dissolve':
+        return e.sprite ? e.sprite.dissolve : undefined
       case 'light.intensity':
         return e.light ? e.light.intensity : undefined
       case 'light.color':
@@ -671,6 +676,9 @@ function write(e: Entity, track: SequenceTrack, v: FullValue): void {
       else if (e.mesh) (e.mesh.material as Material & { color: Color }).color.set(c)
       break
     }
+    case 'dissolve':
+      if (e.sprite) e.sprite.dissolve = v as number
+      break
     case 'light.intensity':
       if (e.light) e.light.intensity = v as number
       break

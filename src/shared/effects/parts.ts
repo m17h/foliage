@@ -125,6 +125,40 @@ export function blankTrail(name: string, color = '#ffffff'): Part {
   }
 }
 
+/** A new bending part: a gentle heat haze rising from the object (bends the picture behind it; no color). */
+export function blankBend(name: string): Part {
+  return {
+    name,
+    rate: 4,
+    lifetime: [1.2, 1.8],
+    speed: [0.3, 0.5],
+    spread: 8,
+    size: [0.7, 1],
+    sizeOverLife: [0.7, 1.2],
+    opacity: [0, 1, 0],
+    forces: { gravity: -0.4 },
+    distort: { kind: 'haze' },
+  }
+}
+
+/** A new part that breaks the object's own picture into its pixels, which burst out and fall. */
+export function blankPictureBreak(name: string): Part {
+  return {
+    name,
+    rate: 0,
+    bursts: [{ time: 0, count: 5000 }],
+    max: 2048,
+    lifetime: [0.7, 1.2],
+    speed: [1.2, 2.6],
+    spread: 30,
+    shape: { type: 'picture', outward: 0.8 },
+    rotation: 0,
+    opacity: [1, 1, 0],
+    forces: { gravity: 6, drag: 1 },
+    render: { shape: 'square', blend: 'normal' },
+  }
+}
+
 /** Adds a part (after `after`, else at the end) under a free name. Returns the file and the name it got. */
 export function addPart(raw: EffectRaw, part: Part, after?: string | null): { raw: EffectRaw; name: string } {
   const parts = partsOf(raw)

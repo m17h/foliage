@@ -54,7 +54,7 @@ export function trackTarget(target: string | undefined, sequenceId: string): str
   return target === 'self' ? sequenceId : target
 }
 
-const VALUE_KEYS: readonly SequenceProperty[] = ['position', 'rotation', 'scale', 'visible', 'color', 'opacity', 'light.intensity', 'light.color']
+const VALUE_KEYS: readonly SequenceProperty[] = ['position', 'rotation', 'scale', 'visible', 'color', 'opacity', 'dissolve', 'light.intensity', 'light.color']
 
 /**
  * Objects changed by hand since the preview began, for the tracks the

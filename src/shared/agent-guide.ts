@@ -94,7 +94,9 @@ Built-in components:
   (among sprites at the same Z, higher in front), \`lit\` (true: shaded by the
   lights with the sheet's normal map; only lit sprites cast and receive
   shadows), \`billboard\` (\`none\`, \`camera\`, \`upright\`: turns only around
-  Y, for 2.5D). Size = frame pixels / \`pixelsPerUnit\` x entity scale.
+  Y, for 2.5D), \`dissolve\` { amount 0-1, edgeColor, edgeWidth, pattern }
+  (eaten away in whole art pixels with a glowing edge; engine_reference
+  "effects"). Size = frame pixels / \`pixelsPerUnit\` x entity scale.
   Sprites draw back to front by Z, then \`order\`; opaque meshes hide sprites
   behind them.
 - \`model\`: a glTF 3D model (\`.glb\`, or \`.gltf\` with its files): \`file\`,

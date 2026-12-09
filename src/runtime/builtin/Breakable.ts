@@ -24,7 +24,7 @@ export default defineBehavior({
     drop: { type: 'object', default: '', label: 'Drops', description: 'A reusable object left behind (a coin, a heart).' },
     dropChance: { type: 'number', default: 1, min: 0, max: 1, step: 0.05, label: 'Drop chance', group: 'More' },
     sound: { type: 'sound', default: 'builtin:thud', label: 'Sound', group: 'More' },
-    effect: { type: 'effect', default: 'dust-puff', label: 'Effect', description: 'Effect when it breaks.', group: 'More' },
+    effect: { type: 'effect', default: 'dust-puff', label: 'Effect', description: 'Effect when it breaks. Pixel burst and Crumble break its own picture into its pixels.', group: 'More' },
   },
 
   setup({ entity, params, game }) {
@@ -38,7 +38,7 @@ export default defineBehavior({
       broken = true
       entity.getWorldPosition(here)
       if (params.sound) game.sound.play(params.sound, { at: here })
-      if (params.effect) game.effects?.spawn(params.effect, here.clone().add(new THREE.Vector3(0, game.sceneMode === '2d' ? 0.3 : 0.4, 0.01)), { size: game.sceneMode === '2d' ? 0.7 : 1, light: false })
+      if (params.effect) game.effects?.spawn(params.effect, here.clone().add(new THREE.Vector3(0, game.sceneMode === '2d' ? 0.3 : 0.4, 0.01)), { size: game.sceneMode === '2d' ? 0.7 : 1, light: false, source: entity })
       if (params.drop && Math.random() < params.dropChance) {
         try {
           game.spawn(params.drop, { position: [here.x, here.y, game.sceneMode === '2d' ? entity.position.z : here.z] })

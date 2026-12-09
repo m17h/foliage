@@ -34,6 +34,8 @@ import type { PlaneGround } from './plane'
 import { EffectProps } from './props'
 import { pictureFps, type EffectPictures, type PaletteEntry, type PictureEntry } from './pictures'
 import { EffectSim, KIND_BEAM, KIND_PARTICLES, KIND_RIBBON, PARTICLE_STRIDE, RIBBON_STRIDE, type EmitterSim, type GroundFn, type SimOptions } from './sim'
+import { createDistortMaterial, DISTORT_LAYER, registerDistortMesh, unregisterDistortMesh, type DistortInfo } from './distortion'
+import { unpackCellColor } from './source'
 
 export interface EffectViewOptions extends SimOptions {
   /** Pixel art: art pixels per meter (0: smooth particles). */
@@ -123,7 +125,11 @@ interface EmitterDraw {
   /** Beams: width and colors along them. */
   widthLut: Float32Array | null
   lengthColorLut: Float32Array | null
+  /** Bending parts: what the distortion pass reads (the mesh is drawn only there). */
+  distort: DistortInfo | null
 }
+
+const _cell = new Float32Array(3)
 
 interface PixelRibbon {
   mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>
@@ -222,7 +228,9 @@ export class EffectView {
         // Pixel art on a palette, or a picture in its own colors: drawn exactly (like sprites).
         exact: this.pixel > 0 && (this.paletteOn || (!!picture && !def.render.picture!.tint)),
       }
-      const material = createParticleMaterial(materialOptions)
+      // A part breaking the object's picture shows its pixels' own colors exactly in pixel art.
+      if (def.shape.type === 'picture' && this.pixel > 0) materialOptions.exact = true
+      const material = def.distort ? createDistortMaterial(def.distort) : createParticleMaterial(materialOptions)
       const mesh = new Mesh(geometry, material)
       mesh.name = def.name
       mesh.frustumCulled = true
@@ -230,7 +238,16 @@ export class EffectView {
       mesh.raycast = () => {}
       mesh.userData.effectPart = true
       // Big soft particles cost the most fill: the effects pass may draw them at half resolution.
-      mesh.userData.effectHeavy = !pictured && ['smoke', 'soft', 'glow', 'flame'].includes(def.render.shape) && sim.startSize[1] >= 0.35
+      mesh.userData.effectHeavy = !def.distort && !pictured && ['smoke', 'soft', 'glow', 'flame'].includes(def.render.shape) && sim.startSize[1] >= 0.35
+      let distort: DistortInfo | null = null
+      if (def.distort) {
+        // Bending parts are drawn only by the distortion pass (their own layer, hidden from every other draw).
+        distort = { active: false, settings: def.distort, pixelsPerUnit: this.pixel, center: new Vector3(), radius: 0 }
+        mesh.userData.distort = distort
+        mesh.layers.set(DISTORT_LAYER)
+        mesh.visible = false
+        registerDistortMesh(mesh)
+      }
       if (!sim.local) {
         // World-space particles: draw with an identity model matrix.
         mesh.matrixAutoUpdate = false
@@ -297,6 +314,7 @@ export class EffectView {
         strip,
         widthLut: def.beam ? curveTable(def.beam.widthOverLength) : null,
         lengthColorLut: def.beam?.colorOverLength ? gradientTable(gradientStops(recolorGradient(def.beam.colorOverLength, this.sim.recolor)), this.sim.colorSteps) : null,
+        distort,
       })
     }
     const light = doc.light
@@ -448,6 +466,14 @@ export class EffectView {
       // A picture still loading shows nothing (never a wrong picture for a moment); hidden parts neither.
       const shown = n > 0 && !this.hidden?.has(sim.name)
       draw.mesh.visible = shown && (!draw.picture || draw.picture.state !== 'loading' || draw.picture.data !== null)
+      if (draw.distort) {
+        // Drawn by the distortion pass only.
+        draw.mesh.visible = false
+        draw.distort.active = shown
+        const u = draw.mesh.material.uniforms
+        u.uTime!.value = this.sim.time
+        u.uStrength!.value = draw.distort.settings.strength * this.sim.sizeScale
+      }
       if (draw.ribbon) draw.ribbon.mesh.visible = shown
       if (draw.pixelRibbon) draw.pixelRibbon.mesh.visible = shown
       if (!shown) continue
@@ -507,6 +533,12 @@ export class EffectView {
         // Color from the gradient (and the per-particle variation), times brightness.
         const ci = Math.min(LUT_SIZE - 1, Math.max(0, life * (LUT_SIZE - 1))) | 0
         let r = colorLut[ci * 3]!, g = colorLut[ci * 3 + 1]!, b = colorLut[ci * 3 + 2]!
+        // A piece of the object's picture: its own color (times the colors over life).
+        if (d[o + 15]! >= 1 && unpackCellColor(d[o + 15]!, _cell)) {
+          r *= _cell[0]!
+          g *= _cell[1]!
+          b *= _cell[2]!
+        }
         if (palette) {
           const pi = Math.min(paletteCount - 1, (d[o + 12]! * paletteCount) | 0) * 3
           r *= palette[pi]!
@@ -547,6 +579,10 @@ export class EffectView {
       sphere.center.addVectors(_a, _b).multiplyScalar(0.5)
       sphere.radius = _a.distanceTo(_b) / 2 + maxSize
       if (sim.local) _a.applyMatrix4(parentMatrix), _b.applyMatrix4(parentMatrix)
+      if (draw.distort) {
+        draw.distort.center.addVectors(_a, _b).multiplyScalar(0.5)
+        draw.distort.radius = _a.distanceTo(_b) / 2 + maxSize / 2
+      }
       if (!any) {
         this.bounds.center.addVectors(_a, _b).multiplyScalar(0.5)
         this.bounds.radius = _a.distanceTo(_b) / 2 + maxSize
@@ -1345,7 +1381,8 @@ export class EffectView {
   meshes(): Object3D[] {
     const out: Object3D[] = []
     for (const draw of this.draws) {
-      out.push(draw.mesh)
+      // Bending parts are drawn by the distortion pass only.
+      if (!draw.distort) out.push(draw.mesh)
       if (draw.ribbon) out.push(draw.ribbon.mesh)
       if (draw.pixelRibbon) out.push(draw.pixelRibbon.mesh)
       if (draw.strip) out.push(draw.strip.mesh)
@@ -1358,6 +1395,10 @@ export class EffectView {
     this.disposed = true
     this.object.removeFromParent()
     for (const draw of this.draws) {
+      if (draw.distort) {
+        draw.distort.active = false
+        unregisterDistortMesh(draw.mesh)
+      }
       draw.mesh.geometry.dispose()
       draw.mesh.material.dispose()
       draw.ribbon?.mesh.geometry.dispose()

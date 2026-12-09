@@ -19,6 +19,7 @@
 import { curveTable, gradientStops, gradientTable, LUT_SIZE, lut, makeRecolor, rangeOf, recolorGradient, seededRandom } from '@shared/effects/curves'
 import type { EffectDoc, Emitter } from '@shared/effects/format'
 import type { PlaneGround } from './plane'
+import type { PictureSource } from './source'
 
 /** Ground height under a world point, or null when there is none (falls forever). */
 export type GroundFn = (x: number, z: number) => number | null
@@ -35,6 +36,8 @@ export interface SimOptions {
   seed?: number
   /** Pixel art: gradients keep at most this many colors (0 smooth). */
   colorSteps?: number
+  /** The object's own picture, for parts that come from it (`shape: "picture"`). Without it they come from a small ball. */
+  source?: PictureSource | null
 }
 
 export interface SimFrame {
@@ -71,8 +74,11 @@ export const IMPACT_START = 1
 export const IMPACT_BURST = 2
 
 /** Floats per particle in the pool. */
-const P_X = 0, P_Y = 1, P_Z = 2, P_VX = 3, P_VY = 4, P_VZ = 5, P_LIVED = 6, P_LIFE = 7, P_SIZE = 8, P_ROT = 9, P_SPIN = 10, P_RAND = 11, P_MIX = 12, P_TRAIL = 13, P_FLOOR = 14
-export const PARTICLE_STRIDE = 15
+const P_X = 0, P_Y = 1, P_Z = 2, P_VX = 3, P_VY = 4, P_VZ = 5, P_LIVED = 6, P_LIFE = 7, P_SIZE = 8, P_ROT = 9, P_SPIN = 10, P_RAND = 11, P_MIX = 12, P_TRAIL = 13, P_FLOOR = 14, P_COLOR = 15
+export const PARTICLE_STRIDE = 16
+
+/** Picture parts without a picture (a 3D model, an empty object) come from a ball, at most this many at once. */
+export const PICTURE_FALLBACK_COUNT = 64
 
 /** What a part draws: particles, beams (each "particle" one beam), or the object's trail. */
 export const KIND_PARTICLES = 0
@@ -123,6 +129,8 @@ export class EmitterSim {
   readonly turbulence: { strength: number; scale: number; speed: number }
   carry = 0
   meterCarry = 0
+  /** Picture parts with a break time: cells owed but not yet sent. */
+  breakCarry = 0
   /** Particles emitted this frame by bursts (lights that flash). */
   burstFlash = 0
   private readonly dirX: number
@@ -133,7 +141,8 @@ export class EmitterSim {
     this.def = def
     this.name = def.name
     this.kind = def.beam ? KIND_BEAM : def.ribbon ? KIND_RIBBON : KIND_PARTICLES
-    this.local = def.space === 'local' || this.kind === KIND_BEAM
+    // Pieces of a picture stay where they broke off.
+    this.local = (def.space === 'local' && def.shape.type !== 'picture') || this.kind === KIND_BEAM
     this.triggered = triggered
     this.capacity = def.max
     this.data = new Float32Array(this.capacity * PARTICLE_STRIDE)
@@ -208,6 +217,8 @@ export class EffectSim {
   /** How the effect is recolored (the component's color), and the pixel-art color steps: views color beams with them too. */
   readonly recolor: ((hex: string) => string) | null
   readonly colorSteps: number
+  /** The object's own picture (parts with `shape: "picture"`). */
+  readonly source: PictureSource | null
   /** The next step that plays is the start of a play. */
   private starting = true
   private readonly random: () => number
@@ -228,6 +239,7 @@ export class EffectSim {
     this.amount = options.amount ?? 1
     this.sizeScale = options.size ?? 1
     this.random = seededRandom(options.seed ?? 1)
+    this.source = options.source ?? null
     const recolor = makeRecolor(doc.color, options.color)
     this.recolor = recolor
     this.colorSteps = options.colorSteps ?? 0
@@ -267,6 +279,7 @@ export class EffectSim {
     this.cycleTime = 0
     this.cycles = 0
     this.firedBursts.clear()
+    if (this.source && !this.source.once) this.source.emitted = 0
   }
 
   clear(): void {
@@ -274,6 +287,7 @@ export class EffectSim {
       e.count = 0
       e.carry = 0
       e.meterCarry = 0
+      e.breakCarry = 0
       e.ribbonCount = 0
     }
   }
@@ -391,7 +405,17 @@ export class EffectSim {
         // Continuous rate over the part of this step inside [start, end).
         const a = Math.max(previous, start)
         const b = Math.min(now, end, this.loop ? Infinity : duration)
-        if (b > a && def.rate > 0) {
+        const breakTime = def.shape.type === 'picture' ? def.shape.breakTime : undefined
+        if (breakTime) {
+          // The whole picture breaks off over its break time, from when the part starts.
+          if (b > a) {
+            const total = this.source ? this.source.count : PICTURE_FALLBACK_COUNT
+            e.breakCarry += (total * (b - a)) / breakTime
+            const n = Math.floor(e.breakCarry)
+            e.breakCarry -= n
+            if (n > 0) this.spawnFromShape(i, n, 0, dt, fromX, fromY, fromZ)
+          }
+        } else if (b > a && def.rate > 0) {
           e.carry += def.rate * this.amount * effectBudget.scale * (b - a)
           const n = Math.floor(e.carry)
           e.carry -= n
@@ -510,7 +534,8 @@ export class EffectSim {
         if (t >= from && t < to && !this.firedBursts.has(key)) {
           this.firedBursts.add(key)
           if (this.random() > burst.chance) continue
-          const count = Math.max(0, Math.round(burst.count * this.amount * (burst.count > 4 ? effectBudget.scale : 1)))
+          // A picture breaks into all its pieces whatever the quality.
+          const count = e.def.shape.type === 'picture' ? burst.count : Math.max(0, Math.round(burst.count * this.amount * (burst.count > 4 ? effectBudget.scale : 1)))
           this.spawnFromShape(i, count, 0, 0)
           e.burstFlash += count
           if (count > 0) this.impacts |= IMPACT_BURST
@@ -547,6 +572,11 @@ export class EffectSim {
     const e = this.emitters[index]!
     const def = e.def
     const shape = def.shape
+    if (shape.type === 'picture') {
+      // The object's own picture; without one (or started by another part) a small ball, a few at a time.
+      if (!this.atPoint && this.spawnPicture(index, n)) return
+      n = Math.min(n, PICTURE_FALLBACK_COUNT)
+    }
     const s = this.sizeScale
     const rnd = this.random
     const m = this.matrix
@@ -557,6 +587,7 @@ export class EffectSim {
       let dx = e.direction[0], dy = e.direction[1], dz = e.direction[2]
       const r = shape.radius * s
       switch (shape.type) {
+        case 'picture':
         case 'sphere': {
           // Uniform direction, radius from the cube root for a filled ball.
           const u = rnd() * 2 - 1
@@ -565,7 +596,7 @@ export class EffectSim {
           dx = q * Math.cos(phi)
           dy = u
           dz = q * Math.sin(phi)
-          const rr = shape.surface ? r : r * Math.cbrt(rnd())
+          const rr = shape.type === 'picture' ? Math.max(0.05, r * 0.3) * Math.cbrt(rnd()) : shape.surface ? r : r * Math.cbrt(rnd())
           px = dx * rr
           py = dy * rr
           pz = dz * rr
@@ -620,7 +651,7 @@ export class EffectSim {
       py += shape.offset[1] * s
       pz += shape.offset[2] * s
       // Spread around the direction (shapes other than sphere and cone).
-      if (def.spread > 0 && shape.type !== 'sphere') {
+      if (def.spread > 0 && shape.type !== 'sphere' && shape.type !== 'picture') {
         const spread = def.spread * DEG
         const cosMax = Math.cos(spread)
         const cz = 1 - rnd() * (1 - cosMax)
@@ -663,6 +694,87 @@ export class EffectSim {
     }
   }
 
+  /** Spawning at a particle (sub-emitters): a picture part comes from a small ball there. */
+  private atPoint = false
+
+  /**
+   * Picture parts: the next cells of the object's picture, each where it is drawn, as big as it is, in its
+   * color, flying along the part's direction (with its spread) or out from the picture's middle (`outward`).
+   * False when there is no picture to break.
+   */
+  private spawnPicture(index: number, n: number): boolean {
+    const source = this.source
+    const m = source?.matrix()
+    if (!source || !m || source.count === 0) return false
+    const e = this.emitters[index]!
+    const def = e.def
+    const s = this.sizeScale
+    const rnd = this.random
+    if (source.emitted >= source.count) {
+      // Every piece went: a loop breaks it again; breaking apart is once.
+      if (source.once) return true
+      source.emitted = 0
+    }
+    const ax = m[0]!, ay = m[1]!, az = m[2]!
+    const bx = m[4]!, by = m[5]!, bz = m[6]!
+    const cx = m[12]!, cy = m[13]!, cz = m[14]!
+    const cell = (Math.hypot(ax, ay, az) * source.cellW + Math.hypot(bx, by, bz) * source.cellH) / 2
+    const outward = def.shape.outward ?? 0
+    const cells = source.cells
+    const d = e.data
+    const take = Math.min(n, source.count - source.emitted)
+    this.dirToWorld(e.direction[0], e.direction[1], e.direction[2], this.tmpQ)
+    const ql = Math.hypot(this.tmpQ[0]!, this.tmpQ[1]!, this.tmpQ[2]!) || 1
+    const ux = this.tmpQ[0]! / ql, uy = this.tmpQ[1]! / ql, uz = this.tmpQ[2]! / ql
+    this.dirToWorld(def.velocity[0] * s, def.velocity[1] * s, def.velocity[2] * s, this.tmpV)
+    const pushX = this.tmpV[0]!, pushY = this.tmpV[1]!, pushZ = this.tmpV[2]!
+    let sent = 0
+    for (let k = 0; k < take; k++) {
+      if (e.count >= e.capacity) break
+      const o = source.emitted * 3
+      source.emitted++
+      sent++
+      const qx = cells[o]!, qy = cells[o + 1]!
+      const wx = cx + ax * qx + bx * qy
+      const wy = cy + ay * qx + by * qy
+      const wz = cz + az * qx + bz * qy
+      let dx = ux, dy = uy, dz = uz
+      if (def.spread > 0) {
+        const spread = def.spread * DEG
+        const cosMax = Math.cos(spread)
+        const czz = 1 - rnd() * (1 - cosMax)
+        const sz = Math.sqrt(Math.max(0, 1 - czz * czz))
+        const phi = rnd() * Math.PI * 2
+        ;[dx, dy, dz] = alignUp(sz * Math.cos(phi), czz, sz * Math.sin(phi), [dx, dy, dz])
+      }
+      if (outward > 0) {
+        // Out from the middle of the picture (in its plane), with a little scatter so rows do not fly as lines.
+        let ox = ax * qx + bx * qy, oy = ay * qx + by * qy, oz = az * qx + bz * qy
+        const ol = Math.hypot(ox, oy, oz)
+        if (ol > 1e-6) {
+          ox /= ol
+          oy /= ol
+          oz /= ol
+        } else [ox, oy, oz] = [dx, dy, dz]
+        dx += (ox - dx) * outward
+        dy += (oy - dy) * outward
+        dz += (oz - dz) * outward
+        const dl = Math.hypot(dx, dy, dz) || 1
+        dx /= dl
+        dy /= dl
+        dz /= dl
+      }
+      const speed = e.speed[0] + (e.speed[1] - e.speed[0]) * rnd()
+      const slot = this.add(index, wx, wy, wz, dx * speed + pushX + this.velX * def.inherit, dy * speed + pushY + this.velY * def.inherit, dz * speed + pushZ + this.velZ * def.inherit, 0)
+      if (slot < 0) break
+      const p = slot * PARTICLE_STRIDE
+      d[p + P_SIZE] = cell
+      d[p + P_COLOR] = cells[o + 2]!
+    }
+    if (sent > 0) source.onProgress?.(Math.min(1, source.emitted / source.count))
+    return true
+  }
+
   /** Adds one particle to emitter `index` (position already in the emitter's space). Returns its slot or -1. */
   private add(index: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, lived: number): number {
     const e = this.emitters[index]!
@@ -685,6 +797,7 @@ export class EffectSim {
     d[o + P_RAND] = rnd()
     d[o + P_MIX] = e.palette ? rnd() : e.mixColor ? rnd() * e.mixAmount : 0
     d[o + P_TRAIL] = 0
+    d[o + P_COLOR] = 0
     // Top-down 2D: the line it started on is its ground.
     d[o + P_FLOOR] = y
     if (e.trail) {
@@ -741,7 +854,9 @@ export class EffectSim {
     m[14] = z
     const savedLocal = e.local
     ;(e as { local: boolean }).local = false
+    this.atPoint = true
     this.spawnFromShape(index, count, 0, 0)
+    this.atPoint = false
     ;(e as { local: boolean }).local = savedLocal
     m[12] = sx
     m[13] = sy
@@ -1027,5 +1142,5 @@ export function lifeOf(data: Float32Array, slot: number): number {
   return data[o + P_LIVED]! / data[o + P_LIFE]!
 }
 
-export const PARTICLE = { X: P_X, Y: P_Y, Z: P_Z, VX: P_VX, VY: P_VY, VZ: P_VZ, LIVED: P_LIVED, LIFE: P_LIFE, SIZE: P_SIZE, ROT: P_ROT, SPIN: P_SPIN, RAND: P_RAND, MIX: P_MIX, FLOOR: P_FLOOR } as const
+export const PARTICLE = { X: P_X, Y: P_Y, Z: P_Z, VX: P_VX, VY: P_VY, VZ: P_VZ, LIVED: P_LIVED, LIFE: P_LIFE, SIZE: P_SIZE, ROT: P_ROT, SPIN: P_SPIN, RAND: P_RAND, MIX: P_MIX, FLOOR: P_FLOOR, COLOR: P_COLOR } as const
 export { LUT_SIZE, lut }

@@ -50,6 +50,7 @@ import type { Tilemap } from './tilemap/api'
 import { EffectAssets } from './effects/assets'
 import { EffectsHost } from './effects/host'
 import { ImpactDriver } from './effects/impact'
+import { shakingScale, SHAKING_SETTING } from '@shared/effects/impact'
 import { effectRef, EffectsManager } from './effects/runtime'
 import { sceneWarmList } from './warm'
 import type { Terrain } from './terrain/api'
@@ -609,6 +610,8 @@ export class GameRuntime implements Game {
     const component = this.activeComponent
     const pixel = this.sceneMode === '2d' && !!component && component.projection === 'orthographic' && component.pixelPerfect ? component.pixelsPerUnit : 0
     this.effectsHost.prepare(camera, { scene: this.view.scene, renderer: this.view.renderer, quality: this.view.look?.quality ?? 'medium', pixelsPerUnit: pixel, weatherTime: this.clock.elapsed, surfaceInterval: 1 })
+    // Strong bends of the whole picture (shockwaves) follow the player's "Shaking and flashing".
+    if (this.view.look) this.view.look.distortion.calm = shakingScale(this.settings.get(SHAKING_SETTING, 'full'))
   }
 
   material(ref: string): MeshStandardMaterial {

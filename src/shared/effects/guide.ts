@@ -12,6 +12,8 @@ import { MAX_VARIANTS } from './takes'
 import { EFFECT_SOUNDS } from '../sound/library'
 import { BUILTIN_PICTURES } from './builtin-pictures'
 import { WEATHER_KINDS } from './weather'
+import { DISTORT_KINDS } from './distort'
+import { DISSOLVE_PATTERNS } from '../sprite-dissolve'
 
 const code = (values: readonly string[]) => values.map((v) => `\`${v}\``).join(', ')
 
@@ -158,7 +160,8 @@ picker): give the game's own effects tags, and a family to versions you make
 of one effect.
 
 Each emitter: \`name\`; \`shape\` { type ${code(EMITTER_SHAPES)}, radius,
-size [x,y,z], angle (cone), surface (only the shell/rim), offset };
+size [x,y,z], angle (cone), surface (only the shell/rim), offset; picture:
+chunk, outward, breakTime (below) };
 \`rate\` (per s), \`ratePerMeter\` (trails behind moving objects), \`bursts\`
 [{ time, count, cycles, interval, chance }], \`delay\`, \`duration\`, \`max\`
 alive; \`lifetime\`, \`speed\`, \`size\`, \`rotation\`, \`spin\` take a value or
@@ -185,7 +188,8 @@ smoke), \`soft\` (m of fade into the ground), \`frames\` (flipbook plays per
 life), \`trail\` { length s, width m, points, color }, \`order\`, \`picture\`
 (the project's own art instead of \`shape\`: below) };
 \`subEmitters\` [{ on death|collide|birth, emitter (another emitter's name,
-which then only emits this way), count, chance, inherit }].
+which then only emits this way), count, chance, inherit }]; \`distort\`
+(the part bends the picture instead of drawing: below).
 
 A small fire of your own (coordinates in meters, Y up):
 
@@ -232,6 +236,65 @@ point: a blade; attach the effect to the hand \`bone\`) }. It needs motion:
 check it with \`view_effect\` \`motion\` (\`swing\` turns a blade back and forth;
 view_effect moves trails by itself). Built-ins: \`dash-trail\`,
 \`spell-trail\`, \`sword-swing\`. A one-shot slash that needs no motion: \`slash\`.
+
+**Bending the picture** (a part with \`distort\`): its particles draw no
+color; each one bends the picture behind it. \`distort\` { \`kind\`
+${code(DISTORT_KINDS)}, \`strength\` (m the picture moves at most; in 2D pixel
+art it moves whole art pixels, so at 16 px a meter 0.07 is one pixel: haze
+0.05-0.08, a hit's shockwave 0.15-0.25, a boss slam 0.4), \`scale\` (m, ripple
+size: haze, wobble), \`speed\` (ripples, the swirl's shimmer), \`ring\`
+(shockwave ring width, share of its radius), \`soft\` (edge fade 0-1),
+\`split\` (0-1, colors split apart where it bends: shockwaves) }. The part's
+\`size\` x \`sizeOverLife\` is how big each bend is (a shockwave: one particle
+growing from 0.1 to 1), \`opacity\` its strength over life, and speed, gravity
+and the rest move it (haze: a few big particles rising with negative
+gravity). When to use: heat over fire, lava, forges and deserts (\`haze\`);
+the moment of a big hit, a stomp, an explosion or a boss slam
+(\`shockwave\`, with the explosion's own parts; one per hit, not on small
+ones); portals, rifts, spells pulling things in (\`swirl\`); under water,
+dreams, poison or drunk screens (\`wobble\`, one big long-lived particle over
+the area). Keep it subtle: a bend is felt more than seen, and it costs a
+full-screen pass while one is alive (nothing otherwise). Shockwaves and bends
+covering much of the screen follow the player's "Shaking and flashing"
+setting (less: 30%, off: none). It hides behind what stands in front of it in
+3D. \`view_effect\` and the workbench draw bends over a test pattern so they
+show; check it in the game too. Built-ins: \`heat-haze\`, \`shockwave\`,
+\`shockwave-large\`, \`portal-swirl\`, \`underwater-wobble\`.
+
+**Breaking an object into its pixels** (a part with \`shape\` { \`type\`:
+\`"picture"\` }): one particle per art pixel of the object's sprite as it is
+drawn now (its frame, flips), from where each pixel is, in its own colors
+(\`color\` over life multiplies them: keep it white, or end on a tint), as big
+as the pixel (\`size\` is used only without a picture). \`shape\` { \`chunk\`
+(art pixels per piece; omitted: every pixel of pixel art, blobs of painted
+art, bigger when the picture has more pixels than the part's \`max\`),
+\`outward\` 0-1 (fly out from the picture's middle rather than along
+\`direction\`), \`breakTime\` (s: the whole picture breaks off piece by
+piece, a crumble; else a burst with a big \`count\`, e.g. 5000, sends every
+piece at once) }. Pieces go in the order the sprite dissolves, so the sprite
+loses exactly the pixels that fly. Use \`render\` { shape \`square\`, blend
+\`normal\` }, \`rotation: 0\`, gravity and \`collide\` so they land; \`max\`
+1024-2048. On an object without a sprite (a 3D model) the part comes from a
+small ball. Where the picture comes from: an \`effect\` component on the
+object (live, as it animates), \`game.effects.spawn(effect, { source: enemy
+})\` (the object as it is now; what is left of its picture stays and
+dissolves with the pieces, so destroy it right after), the defeat effect of
+Health and the break effect of Breakable (they pass the object), and
+\`entity.breakApart(effect?, { keep, size, color })\` (default
+\`pixel-burst\`: plays it, dissolves the sprite in step and removes the object
+when the last piece left). Built-ins: \`pixel-burst\` (a defeat for any
+sprite), \`crumble\`, \`pixel-vortex\` (sucked into a point: banished,
+teleported, taken by a portal).
+
+**Dissolving a sprite** (the sprite's \`dissolve\` { \`amount\` 0-1, \`edgeColor\`,
+\`edgeWidth\` 0-0.5, \`pattern\` ${code(DISSOLVE_PATTERNS)} }): eats the art away
+in whole art pixels (soft blobs on painted art) with a glowing edge: 0 as
+drawn, 1 gone. Animate it: \`game.tween(enemy.sprite, { dissolve: 1 }, 0.8)\`,
+\`entity.sprite.dissolve = { amount: 0.5, edgeColor: "#66ccff", pattern: "top"
+}\` (a number sets the amount), or a sequence's \`dissolve\` track. For
+teleporting out, a ghost fading, a burning letter, a spawn-in (tween from 1 to
+0). The person sets it by hand under the Sprite section's More (Dissolve, with
+a preview).
 
 **2D ground**: in 2D, parts with \`collide\` land on what is solid. Side view
 (scene gravity): tiles and fixed objects (bounce off walls too). Top-down (no
@@ -370,7 +433,8 @@ hand stays when the mood changes). Set it with
 \`game.effects.spawn('explosion', position)\` plays a one-shot that removes
 itself (a looping effect plays one cycle); options \`{ size, color, amount,
 rotation, duration (a looping effect plays that long), loop: true (keeps
-playing until stopped), attach: entity, bone: 'hand_r', light, seed }\`
+playing until stopped), attach: entity, bone: 'hand_r', light, seed, source:
+entity (whose picture its picture parts break) }\`
 (\`spawn('torch', { attach: hero, bone: 'hand_r' })\` follows the hand until
 destroyed). Beams: \`spawn('lightning', { from: wizard, to: enemy })\` (\`from\` an
 entity it follows or a point, \`to\` an entity, its id or name, or a point);

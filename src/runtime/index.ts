@@ -70,6 +70,8 @@ export type {
   Sprite,
   SpriteBillboard,
   SpritePlayOptions,
+  SpriteDissolveSettings,
+  BreakApartOptions,
   SpriteRig,
   Time,
 } from './api'

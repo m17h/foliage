@@ -13,6 +13,9 @@ import type { EffectsHost } from './host'
 import { EffectView, type BeamTarget } from './view'
 import type { Effects, EffectPlayer, EffectTarget, SpawnedEffect, SpawnEffectOptions, WindSettings } from './api'
 import type { SpawnOrigin } from '@shared/play'
+import { grabPicture, LivePictureSource, picturePart, pictureSourceFor, type PictureGrab } from './sprite-source'
+import type { PictureSource } from './source'
+import { PictureRemnant } from './remnant'
 
 /** Resolves "explosion" to "builtin:explosion"; paths stay as they are. */
 export function effectRef(name: string): string {
@@ -29,6 +32,18 @@ export interface EffectContext {
   warn(message: string): void
   /** An object of the scene by id or name (beam targets), or null. */
   findObject?(ref: string): Object3D | null
+}
+
+/** The picture an effect's picture parts break (`shape: "picture"`), when it is not its owner's own sprite. */
+export interface PictureOptions {
+  /** A snapshot (game code, behaviors: the object may be gone next frame); null: no picture at all. */
+  grab?: PictureGrab | null
+  /** Pieces go once, in order (breakApart). */
+  once?: boolean
+  /** The object is gone: the effect draws what is left of its picture, dissolving as the pieces leave. */
+  remnant?: boolean
+  /** Called with each source made (breakApart links the sprite's dissolve to it). */
+  onSource?: (source: PictureSource | null, doc: EffectDoc | null) => void
 }
 
 /** Finds a model bone of an object (entity.model.bone), or null. */
@@ -55,6 +70,19 @@ export class EffectPlayback implements EffectPlayer {
   private pendingWait = 0
   /** A target given as a point from the owner (the component's [x, y, z]). */
   private targetPoint: Object3D | null = null
+  /**
+   * The picture its picture parts break (`shape: "picture"`): a snapshot given when it was spawned
+   * (`source`), else the owner's own sprite, live; null: none (those parts come from a ball).
+   */
+  grab: PictureGrab | null | undefined = undefined
+  /** Pieces go once, in order (breakApart), instead of breaking again each cycle. */
+  breakOnce = false
+  /** The picture its parts break now (made with the view). */
+  source: PictureSource | null = null
+  private remnantWanted = false
+  private remnant: PictureRemnant | null = null
+  /** Called with each new source (breakApart links the sprite's dissolve to it). */
+  onSource: ((source: PictureSource | null, doc: EffectDoc | null) => void) | null = null
 
   constructor(
     readonly name: string,
@@ -63,7 +91,12 @@ export class EffectPlayback implements EffectPlayer {
     private readonly context: EffectContext,
     private readonly bones: () => BoneSource,
     autoplay: boolean,
+    picture: PictureOptions = {},
   ) {
+    if (picture.grab !== undefined) this.grab = picture.grab
+    this.breakOnce = !!picture.once
+    this.remnantWanted = !!picture.remnant
+    this.onSource = picture.onSource ?? null
     this.anchor.name = 'Effect'
     this.anchor.userData.effectPart = true
     // The paused game's click finds who plays the particles under it (edit/particles.ts).
@@ -83,10 +116,14 @@ export class EffectPlayback implements EffectPlayer {
   private useDoc(doc: EffectDoc | null): void {
     if (this.disposed) return
     this.doc = doc
+    // An effect that could not load breaks nothing (breakApart then lets the object go at once).
+    if (!doc) this.onSource?.(null, null)
     this.rebuild()
   }
 
   private rebuild(): void {
+    this.remnant?.dispose()
+    this.remnant = null
     if (this.view) {
       this.context.host.remove(this.view)
       this.view.dispose()
@@ -95,7 +132,10 @@ export class EffectPlayback implements EffectPlayer {
     const doc = this.doc
     if (!doc) return
     const s = this.settings
+    this.source = this.pictureSource(doc)
+    this.onSource?.(this.source, doc)
     const view = new EffectView(doc, {
+      source: this.source,
       amount: this._amount,
       size: s.size,
       color: s.color,
@@ -108,6 +148,17 @@ export class EffectPlayback implements EffectPlayer {
       pictures: this.context.assets.pictures,
     })
     this.anchor.add(view.object)
+    // The object is gone: what is left of its picture stays where it was until its last piece left.
+    if (this.remnantWanted && this.grab && this.source && this.source.count > 0) {
+      const remnant = new PictureRemnant(this.grab)
+      view.object.add(remnant.mesh)
+      const before = this.source.onProgress
+      this.source.onProgress = (share) => {
+        before?.(share)
+        remnant.setBroken(share)
+      }
+      this.remnant = remnant
+    }
     view.timeScale = this._speed
     view.target = this.resolved
     this.view = view
@@ -120,6 +171,15 @@ export class EffectPlayback implements EffectPlayer {
       this.context.host.warm(view, Math.min(6, Math.max(doc.duration, maxLifetime(doc))))
     }
     this.onView?.(view)
+  }
+
+  /** The picture its picture parts break: the one it was given, else its owner's sprite as it is drawn. */
+  private pictureSource(doc: EffectDoc): PictureSource | null {
+    const part = picturePart(doc)
+    if (!part) return null
+    if (this.grab === null) return null
+    if (this.grab) return pictureSourceFor(this.grab, doc, this.breakOnce)
+    return new LivePictureSource(this.owner, part)
   }
 
   get target(): EffectTarget | null {
@@ -255,6 +315,8 @@ export class EffectPlayback implements EffectPlayer {
     if (this.disposed) return
     this.disposed = true
     this.unsubscribe?.()
+    this.remnant?.dispose()
+    this.remnant = null
     if (this.view) {
       this.context.host.remove(this.view)
       this.view.dispose()
@@ -294,8 +356,8 @@ export class Spawned extends EffectPlayback implements SpawnedEffect {
   /** What spawned it: the behavior whose code ran (and its setting naming the effect), else the game's own code. */
   origin: SpawnOrigin | null = null
 
-  constructor(name: string, owner: Object3D, settings: EffectComponent, context: EffectContext, bones: () => BoneSource, duration: number | undefined) {
-    super(name, owner, settings, context, bones, true)
+  constructor(name: string, owner: Object3D, settings: EffectComponent, context: EffectContext, bones: () => BoneSource, duration: number | undefined, picture: PictureOptions = {}) {
+    super(name, owner, settings, context, bones, true, picture)
     this.remaining = duration ?? Infinity
   }
 
@@ -372,7 +434,17 @@ export class EffectsManager implements Effects {
     if (settings.loop === undefined && options.duration === undefined && !attach) settings.loop = false
     const owner = attach?.object3D ?? this.root()
     const model = attach?.model as BoneSource
-    const spawned = new Spawned(ref, owner, settings, this.context, () => model, options.duration)
+    // `source`: the object whose picture its picture parts break, as it is now (it may be gone next frame).
+    const picture: PictureOptions = (options as { picture?: PictureOptions }).picture ?? {}
+    if ((options as { picture?: PictureOptions }).picture) {
+      // breakApart: its own picture, already taken.
+    } else if (options.source) {
+      const object = (options.source as { object3D?: Object3D }).object3D ?? ((options.source as Object3D).isObject3D ? (options.source as Object3D) : null)
+      if (!object) throw new TypeError('effects.spawn(..., { source }): the source is an object (an entity) whose picture the effect breaks into pieces.')
+      picture.grab = grabPicture(object, true)
+      picture.remnant = true
+    } else if (!attach) picture.grab = null
+    const spawned = new Spawned(ref, owner, settings, this.context, () => model, options.duration, picture)
     spawned.origin = this.originOf?.(ref) ?? null
     if (options.to !== undefined) spawned.target = options.to
     const anchor = spawned.anchor
@@ -433,8 +505,46 @@ export class EffectsManager implements Effects {
     return this.warmed.size
   }
 
+  /** Objects whose picture finished breaking apart: removed at the start of the next frame (never mid-draw). */
+  private readonly broken: (() => void)[] = []
+
+  /**
+   * Breaks an object into the pieces of its picture (`entity.breakApart`): plays `effect` with the object's
+   * picture as it is now; its sprite dissolves in step as pieces go (all at once for a burst, piece by piece for
+   * a crumble), and `done` runs once the last piece went (at once when the effect breaks no picture).
+   */
+  breakApart(effect: string, object: Object3D, options: { size?: number; color?: string }, progress: (share: number) => void, done: () => void): SpawnedEffect {
+    const grab = grabPicture(object, true)
+    let finished = false
+    const finish = () => {
+      if (finished) return
+      finished = true
+      this.broken.push(done)
+    }
+    object.updateWorldMatrix(true, false)
+    const where = new Vector3().setFromMatrixPosition(object.matrixWorld)
+    return this.spawn(effect, where, {
+      ...(options.size !== undefined ? { size: options.size } : {}),
+      ...(options.color ? { color: options.color } : {}),
+      light: false,
+      picture: {
+        grab,
+        once: true,
+        onSource: (source: PictureSource | null) => {
+          if (!source || source.count === 0) return finish()
+          source.onProgress = (share: number) => {
+            if (finished) return
+            progress(share)
+            if (share >= 1) finish()
+          }
+        },
+      },
+    } as SpawnEffectOptions)
+  }
+
   /** Each frame: follow bones, time limits, and remove finished one-shots. */
   update(dt: number): void {
+    if (this.broken.length) for (const done of this.broken.splice(0)) done()
     for (const s of this.spawned) {
       if (s.destroyed) {
         this.spawned.delete(s)
@@ -456,6 +566,7 @@ export class EffectsManager implements Effects {
   clear(): void {
     for (const s of this.spawned) s.destroy()
     this.spawned.clear()
+    this.broken.length = 0
     this.windOverride = null
     this.warmGroup.removeFromParent()
     for (const view of this.warmed.values()) {

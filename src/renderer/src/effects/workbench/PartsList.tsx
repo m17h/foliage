@@ -10,11 +10,11 @@
  */
 import { useMemo, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Copy, CornerDownRight, Crosshair, Eye, EyeOff, Layers, MoreHorizontal, Pencil, Plus, Sparkles, Trash2, Wind, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUp, Copy, CornerDownRight, Crosshair, Eye, EyeOff, Grid2x2, Layers, MoreHorizontal, Pencil, Plus, Sparkles, Trash2, Waves, Wind, Zap } from 'lucide-react'
 import type { EffectDoc, Emitter } from '@shared/effects/format'
 import { BUILTIN_EFFECTS, builtinEffect, builtinEffectSource } from '@shared/effects/library'
 import { gradientToStops } from '@shared/effects/edit'
-import { addPart, addParts, blankBeam, blankPart, blankTrail, chainedOnlyBy, duplicatePart, MAX_PARTS, movePart, partNameProblem, partWithChain, removePart, renamePart, descendants, startedBy } from '@shared/effects/parts'
+import { addPart, addParts, blankBeam, blankBend, blankPart, blankPictureBreak, blankTrail, chainedOnlyBy, duplicatePart, MAX_PARTS, movePart, partNameProblem, partWithChain, removePart, renamePart, descendants, startedBy } from '@shared/effects/parts'
 import {
   Button,
   ContextMenu,
@@ -39,8 +39,13 @@ import { cn } from '@/lib/cn'
 import { changeWorkbenchEffect, type WorkbenchEffect } from './edit'
 import { useWorkbench, workbenchStore } from './store'
 
+/** What a bending part shows as its swatch (it draws no color of its own). */
+const BEND_SWATCH = 'repeating-conic-gradient(#9aa1ad 0% 25%, #4a505c 0% 50%) 50% / 6px 6px'
+
 /** The part's colors over life as a small CSS gradient (its swatch). */
 function swatch(e: Emitter): string {
+  // A bend draws no color: a small checker it would bend.
+  if (e.distort) return BEND_SWATCH
   const stops = gradientToStops(e.color)
   if (stops.length === 1) return stops[0]!.color
   return `linear-gradient(90deg, ${stops.map((s) => `${s.color} ${Math.round(s.t * 100)}%`).join(', ')})`
@@ -69,10 +74,11 @@ export function PartsList({ effect }: { effect: WorkbenchEffect }) {
   const full = names.length >= MAX_PARTS
   const select = (part: string | null) => workbenchStore.getState().set({ part })
 
-  const add = (kind: 'particles' | 'beam' | 'trail' = 'particles') => {
+  const add = (kind: 'particles' | 'beam' | 'trail' | 'bend' | 'pieces' = 'particles') => {
     let added = ''
-    const part = kind === 'beam' ? blankBeam('beam', doc.color) : kind === 'trail' ? blankTrail('trail', doc.color) : blankPart('part', doc.color)
-    const ok = changeWorkbenchEffect(kind === 'beam' ? 'Add a beam' : kind === 'trail' ? 'Add a trail of its path' : 'Add a part', (raw) => {
+    const part = kind === 'beam' ? blankBeam('beam', doc.color) : kind === 'trail' ? blankTrail('trail', doc.color) : kind === 'bend' ? blankBend('bend') : kind === 'pieces' ? blankPictureBreak('pieces') : blankPart('part', doc.color)
+    const label = { particles: 'Add a part', beam: 'Add a beam', trail: 'Add a trail of its path', bend: 'Add a part that bends the picture', pieces: "Add a part that breaks the object's picture" }[kind]
+    const ok = changeWorkbenchEffect(label, (raw) => {
       const result = addPart(raw, part, selected)
       added = result.name
       return result.raw
@@ -159,7 +165,7 @@ export function PartsList({ effect }: { effect: WorkbenchEffect }) {
         <span className="text-xs text-fg-subtle tabular">{names.length}</span>
         <span className="flex-1" />
         <DropdownMenu>
-          <Tooltip content={full ? `An effect has at most ${MAX_PARTS} parts` : 'Add a part: particles of their own (flames, smoke, sparks…), a beam or a trail'}>
+          <Tooltip content={full ? `An effect has at most ${MAX_PARTS} parts` : 'Add a part: particles of their own (flames, smoke, sparks…), a beam, a trail, a bend of the picture, or the object’s own picture in pieces'}>
             <DropdownMenuTrigger asChild disabled={full}>
               <Button size="sm" variant="ghost" icon={Plus} disabled={full} data-testid="workbench-add-part">
                 Add part
@@ -176,6 +182,12 @@ export function PartsList({ effect }: { effect: WorkbenchEffect }) {
             </DropdownMenuItem>
             <DropdownMenuItem icon={Wind} onSelect={() => add('trail')} data-testid="workbench-add-trail">
               Trail of its path
+            </DropdownMenuItem>
+            <DropdownMenuItem icon={Waves} onSelect={() => add('bend')} data-testid="workbench-add-bend">
+              Bend the picture
+            </DropdownMenuItem>
+            <DropdownMenuItem icon={Grid2x2} onSelect={() => add('pieces')} data-testid="workbench-add-pieces">
+              Break the object into pixels
             </DropdownMenuItem>
             <DropdownMenuItem icon={Sparkles} onSelect={() => setFromBuiltin(true)}>
               From a built-in effect…

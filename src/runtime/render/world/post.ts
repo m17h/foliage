@@ -467,6 +467,11 @@ export class PostStack {
     renderer.render(this.quad, this.camera)
   }
 
+  /** The scene's depth from the last `render` (effects that bend the picture hide behind what is in front), or null. */
+  get sceneDepth(): DepthTextureType | null {
+    return this.sceneTarget?.depthTexture ?? null
+  }
+
   /** Renders `scene` through the stack to the screen (the default framebuffer). */
   render(renderer: WebGLRenderer, scene: Scene, camera: Camera, clearColor: { r: number; g: number; b: number }, options: PostRenderOptions = {}): void {
     if (!this.look || !this.quality) throw new Error('PostStack.configure must be called before render.')

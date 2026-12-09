@@ -96,7 +96,12 @@ function EffectSettings({ effect, doc }: { effect: WorkbenchEffect; doc: EffectD
   )
 }
 
+/** What a bending part shows as its swatch (it draws no color of its own). */
+const BEND_SWATCH = 'repeating-conic-gradient(#9aa1ad 0% 25%, #4a505c 0% 50%) 50% / 6px 6px'
+
 const swatchOf = (e: Emitter): string => {
+  // A bend draws no color: a small checker it would bend.
+  if (e.distort) return BEND_SWATCH
   const c = e.color
   if (typeof c === 'string') return c
   const list = (c as unknown[]).map((v) => (Array.isArray(v) ? (v[1] as string) : (v as string)))
@@ -109,9 +114,10 @@ const range = (r: number | readonly [number, number]) => (typeof r === 'number' 
 /** What a part does, in a line: "30 a second · lives 0.55–0.95 s". */
 function partSummary(e: Emitter): string {
   if (e.ribbon) return `a trail of its path · ${num(e.ribbon.length)} s long${e.ribbon.minSpeed > 0 ? ` · from ${num(e.ribbon.minSpeed)} m/s` : ''}`
+  if (e.shape.type === 'picture' && e.shape.breakTime) return `the object's picture breaks off over ${num(e.shape.breakTime)} s · lives ${range(e.lifetime)} s`
   const amount = [e.rate > 0 ? `${num(e.rate)} a second` : '', e.bursts.length ? `${e.bursts.length === 1 ? `a burst of ${e.bursts[0]!.count}` : `${e.bursts.length} bursts`}` : '', e.ratePerMeter > 0 ? `${num(e.ratePerMeter)} a meter moved` : '']
   const shown = amount.filter(Boolean).join(', ') || 'nothing comes out'
-  return `${e.beam ? `beams: ${shown}` : shown} · lives ${range(e.lifetime)} s${e.subEmitters.length ? ` · starts ${e.subEmitters.map((s) => s.emitter).join(', ')}` : ''}`
+  return `${e.beam ? `beams: ${shown}` : e.distort ? `bends: ${shown}` : e.shape.type === 'picture' ? `pieces of its picture: ${shown}` : shown} · lives ${range(e.lifetime)} s${e.subEmitters.length ? ` · starts ${e.subEmitters.map((s) => s.emitter).join(', ')}` : ''}`
 }
 
 function PartSettings({ effect, doc, emitter }: { effect: WorkbenchEffect; doc: EffectDoc; emitter: Emitter }) {
@@ -135,7 +141,7 @@ function PartSettings({ effect, doc, emitter }: { effect: WorkbenchEffect; doc: 
   const common = groupFields(doc, emitter, 'common')
   const kind = partKind(emitter)
   // A beam or a trail has its own group first; groups with nothing for this kind of part stay out.
-  const own = kind === 'beam' ? (['beam'] as const) : kind === 'ribbon' ? (['ribbon'] as const) : []
+  const own = kind === 'beam' ? (['beam'] as const) : kind === 'ribbon' ? (['ribbon'] as const) : kind === 'distort' ? (['bend'] as const) : []
   const groups = PART_GROUPS.filter((g) => groupFields(doc, emitter, g).length > 0)
   const amount = groupFields(doc, emitter, 'amount')
   return (

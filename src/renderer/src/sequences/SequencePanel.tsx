@@ -442,7 +442,7 @@ const Timeline = memo(function Timeline({ id, seq }: { id: string; seq: Sequence
   )
 })
 
-const SEQ_ORDER = (p: SequenceProperty) => (['camera', 'fade', 'action', 'wait', 'sound', 'position', 'rotation', 'scale', 'visible', 'color', 'opacity', 'light.intensity', 'light.color', 'animation'] as const).indexOf(p as never)
+const SEQ_ORDER = (p: SequenceProperty) => (['camera', 'fade', 'action', 'wait', 'sound', 'position', 'rotation', 'scale', 'visible', 'color', 'opacity', 'dissolve', 'light.intensity', 'light.color', 'animation'] as const).indexOf(p as never)
 
 /** Ruler marks: every 0.1, 0.25, 0.5, 1, 2, 5 or 10 s, whatever keeps them about 60 px apart. */
 function tickTimes(span: number, pps: number): number[] {

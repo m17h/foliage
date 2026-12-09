@@ -45,6 +45,11 @@ export function entityValue(entity: SceneObject, property: SequenceProperty): Fu
       if (!holder) return undefined
       return fullValue({ property }, typeof holder.color === 'string' ? holder.color : mesh && !sprite ? '#b9bec9' : '#ffffff')
     }
+    case 'dissolve': {
+      if (!sprite) return undefined
+      const d = obj(sprite.dissolve)
+      return d && typeof d.amount === 'number' ? d.amount : 0
+    }
     case 'light.intensity':
       return light ? (typeof light.intensity === 'number' ? light.intensity : 1) : undefined
     case 'light.color':
@@ -92,6 +97,12 @@ export function withValue<E extends SceneObject>(entity: E, property: SequencePr
       if (!key) return entity
       return { ...entity, components: { ...c, [key]: { ...obj(c[key])!, color: value as string } } }
     }
+    case 'dissolve': {
+      const sprite = obj(c.sprite)
+      if (!sprite) return entity
+      const amount = Math.min(1, Math.max(0, value as number))
+      return { ...entity, components: { ...c, sprite: { ...sprite, dissolve: { ...(obj(sprite.dissolve) ?? {}), amount } } } }
+    }
     case 'light.intensity':
     case 'light.color': {
       const light = obj(c.light)
@@ -109,6 +120,7 @@ export function keyableProperties(entity: Pick<SceneObject, 'components'>, mode:
   const c = entity.components as Components
   const out: SequenceProperty[] = ['position', 'rotation', 'scale', 'visible']
   if (c.sprite || c.mesh || c.model) out.push('color', 'opacity')
+  if (c.sprite) out.push('dissolve')
   if (c.light) out.push('light.intensity', 'light.color')
   if (c.sprite || c.model) out.push('animation')
   out.push('sound')

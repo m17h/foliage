@@ -44,6 +44,7 @@ import { resolveClip, type FrameUv, type ResolvedClip } from './math'
 import { browserPixels, imageSource, isRigAssetKey, parseRigAssetKey, RigLibrary, type RigSheetInfo } from './rig'
 import { prepareSheet, type SpriteImage } from './textures'
 import { lazyOpaque, type OpaqueRect } from './fit'
+import { addSpriteDissolve } from './dissolve'
 
 // --- paths -------------------------------------------------------------------------
 
@@ -180,6 +181,8 @@ export function createSpriteMaterial(map: Texture | null, normalMap: Texture | n
     ? new MeshStandardMaterial({ ...common, normalMap, roughness: 1, metalness: 0 })
     : new MeshBasicMaterial({ ...common, toneMapped: false })
   patchSpriteShader(material, lit, pixelSnap)
+  // A sprite can be eaten away (its `dissolve`): read per sprite from its geometry, nothing changes at amount 0.
+  addSpriteDissolve(material, lit)
   material.name = lit ? 'SpriteLit' : 'Sprite'
   return material
 }

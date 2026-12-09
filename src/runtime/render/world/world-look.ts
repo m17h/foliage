@@ -52,6 +52,7 @@ import { IndoorLight } from './indoor'
 import { ModelLods } from '../models/lod'
 import { PostStack, type PostRenderOptions } from './post'
 import { ScreenFilters } from './filters'
+import { DistortionPass } from '../../effects/distortion'
 import { CASCADE_SCENE_RADIUS, QUALITY, type QualitySettings } from './settings'
 import { SkyDome, type SkyMode } from './sky'
 import { SkyImages } from './sky-images'
@@ -113,6 +114,8 @@ export class WorldLook {
   readonly filters: ScreenFilters
   /** 2D scenes with layers are drawn by the layer compositor (see ../layers2d). */
   readonly flat2d: Flat2DRenderer
+  /** Effects that bend the picture (heat haze, shockwaves): over the finished picture, before the filters (runtime/effects/distortion.ts). */
+  readonly distortion = new DistortionPass()
   private readonly images: SkyImages
   private readonly fog = new FogExp2(0xffffff, 0)
   private sunLight: SunLight | null = null
@@ -494,6 +497,13 @@ export class WorldLook {
    */
   draw(camera: Camera, clearColor: Color, options: PostRenderOptions = {}): void {
     this.drawPicture(camera, clearColor, options)
+    // Bending effects (nothing while none is alive), then the filters over what they bent.
+    if (this.distortion.gather(this.scene)) {
+      frameProfile.beginGpu(GPU.post)
+      this.distortion.apply(this.renderer, camera, options.output ?? null, { depth: this.usesPost && !this.flat2d.active ? this.post.sceneDepth : null })
+      frameProfile.endGpu()
+      this.renderer.setRenderTarget(null)
+    }
     if (!this.filters.active) return
     frameProfile.beginGpu(GPU.post)
     this.filters.apply(options.output ?? null)
@@ -691,6 +701,7 @@ export class WorldLook {
   contextRestored(): void {
     this.flat2d.contextRestored()
     this.filters.contextRestored()
+    this.distortion.contextRestored()
     this.sky.resetGpu()
     this.indoor.contextRestored()
     this.envTexture = null
@@ -710,6 +721,7 @@ export class WorldLook {
     this.sky.dispose()
     this.post.dispose()
     this.filters.dispose()
+    this.distortion.dispose()
     this.previewPost?.dispose()
     this.images.dispose()
     if (this.scene.fog === this.fog) this.scene.fog = null

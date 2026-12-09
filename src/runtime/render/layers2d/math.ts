@@ -40,9 +40,14 @@ export function layerCameraPosition(input: LayerCameraInput, out: [number, numbe
 
 /**
  * Snaps a camera position to whole device pixels (`step` = world units per
- * device pixel) and, for pixel-perfect cameras, to whole art pixels. Every
- * layer then moves in whole pixels: generated fills and art keep their
- * pixel widths while scrolling (no shimmer) and nothing is resampled (no blur).
+ * device pixel; the compositor passes that for every camera, pixel-perfect
+ * or not, never a whole art pixel). Every layer then moves in whole device
+ * pixels: with a pixel-perfect camera each art pixel still covers exactly
+ * zoom x zoom screen pixels, so art and generated fills keep their pixel
+ * widths while scrolling (no shimmer), nothing is resampled (no blur), and
+ * scrolling is as smooth as the screen allows (one device pixel at a time,
+ * each layer by its own parallax). Sprites and tiles snap their corners to
+ * device pixels too (sprites/assets.ts SNAP_CHUNK).
  */
 export function snapPosition(value: number, step: number): number {
   if (!(step > 0) || !Number.isFinite(step)) return value

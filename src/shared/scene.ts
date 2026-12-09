@@ -25,6 +25,7 @@ import { PathFieldSchema } from './path/format'
 import { JointFieldSchema } from './joint/format'
 import { SequenceFieldSchema } from './sequence/format'
 import { withoutRemovedComponents } from './removed-features'
+import { SpriteDissolveSchema } from './sprite-dissolve'
 
 export const SCENE_FORMAT = 'foliage.scene'
 export const SCENE_VERSION = 1
@@ -164,6 +165,8 @@ export const SpriteComponentSchema = z.object({
   equip: z.record(z.string(), z.string()).optional(),
   // Per-sprite layering: mix, shadow, outline, overlay, gradient map, stacked images, glow (see layers2d/format.ts).
   ...SpriteLayeringShape,
+  /** Eaten away in whole art pixels with a glowing edge (0 as drawn .. 1 gone); see sprite-dissolve.ts. */
+  dissolve: SpriteDissolveSchema.optional(),
 })
 export type SpriteComponent = z.infer<typeof SpriteComponentSchema>
 

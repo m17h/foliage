@@ -936,7 +936,8 @@ export class ViewportEngine implements ViewportHandle {
     // Scene, sky, fog and look as in Play (WorldLook); editor helpers on top, never graded or fogged.
     const look = this.look
     // Helpers are drawn after the picture (never graded, fogged or filtered).
-    const separateHelpers = look.active || look.filters.active
+    // (Effects that bend the picture bend only the picture, never the helpers.)
+    const separateHelpers = look.active || look.filters.active || look.distortion.gather(this.scene)
     const layers = camera.layers.mask
     if (separateHelpers) camera.layers.set(LAYER_SCENE)
     let t = performance.now()

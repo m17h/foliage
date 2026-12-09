@@ -34,6 +34,7 @@ import { rigAssetKey, type RigOverridesSpec } from './rig'
 import { drawnFit, kitFit, mirrorFit, type SpriteFit } from './fit'
 import { isRigPath } from '@shared/rig/format'
 import { SpriteLayeringShape } from '@shared/layers2d/format'
+import { addDissolveAttributes, dissolveKey, writeDissolve } from './dissolve'
 
 const SPRITE_LAYERING_KEYS = Object.keys(SpriteLayeringShape)
 
@@ -51,6 +52,7 @@ function createSpriteGeometry(): BufferGeometry {
   geometry.setAttribute('normal', QUAD_NORMALS)
   geometry.setAttribute('uv', new BufferAttribute(new Float32Array(FULL_UVS), 2).setUsage(DynamicDrawUsage))
   geometry.setAttribute('color', new BufferAttribute(new Float32Array(16).fill(1), 4).setUsage(DynamicDrawUsage))
+  addDissolveAttributes(geometry, (size) => new BufferAttribute(new Float32Array(4 * size), size).setUsage(DynamicDrawUsage))
   geometry.boundingBox = null
   geometry.computeBoundingSphere()
   geometry.computeBoundingBox()
@@ -207,6 +209,7 @@ export class SpriteView {
     Object.assign(this.component, component)
     if (!component.equip) delete this.component.equip
     if (!component.direction) delete this.component.direction
+    if (!component.dissolve) delete this.component.dissolve
     // 2D layering fields (shadow, glow, mix...) that were removed go too (layers2d).
     for (const key of SPRITE_LAYERING_KEYS) if (!(key in component)) delete (this.component as Record<string, unknown>)[key]
     if (imageChanged) this.setImage(component.image)
@@ -561,6 +564,7 @@ export class SpriteView {
       }
       const frame = data.frames[index]!
       this.setLayout(frame.width, frame.height, frame.pivot, data.sheet.pixelsPerUnit)
+      this.applyDissolve(frame.width, frame.height, data.sheet.filter !== 'pixel')
     }
 
     this.applyColor()
@@ -581,6 +585,16 @@ export class SpriteView {
 
   private shownColor = ''
   private shownOpacity = -1
+  private shownDissolve = ''
+
+  /** Writes the sprite's dissolve (how much of its art is eaten away) when it changed. */
+  private applyDissolve(width: number, height: number, smooth: boolean): void {
+    const d = this.component.dissolve
+    const key = dissolveKey(d, width, height, smooth)
+    if (key === this.shownDissolve) return
+    this.shownDissolve = key
+    writeDissolve(this.object.geometry, d, width, height, smooth)
+  }
 
   private applyColor(): void {
     const { color, opacity } = this.component

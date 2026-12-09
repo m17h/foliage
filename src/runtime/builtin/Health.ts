@@ -72,7 +72,7 @@ export default defineBehavior({
     hurtSound: { type: 'sound', default: 'builtin:hurt', label: 'Hurt sound', group: 'More' },
     defeatSound: { type: 'sound', default: 'builtin:defeat', label: 'Defeat sound', group: 'More' },
     hurtEffect: { type: 'effect', default: 'hurt', label: 'Hurt effect', description: 'An effect at its middle when it is hit (the attacker’s hit effect plays too). Empty for none.', group: 'More' },
-    defeatEffect: { type: 'effect', default: 'defeat-puff', label: 'Defeat effect', description: 'An effect when it is removed.', group: 'More' },
+    defeatEffect: { type: 'effect', default: 'defeat-puff', label: 'Defeat effect', description: 'An effect when it is removed. Pixel burst, Crumble and Pixel vortex break its own picture into its pixels.', group: 'More' },
     start: { type: 'number', default: 0, min: 0, max: 100000, step: 0.5, zero: 'Full', label: 'Starts with', group: 'More' },
   },
 
@@ -141,7 +141,8 @@ export default defineBehavior({
       const choice = params.atZero === 'auto' ? (isPlayer() ? 'respawn' : 'remove') : params.atZero
       if (choice === 'remove') {
         entity.getWorldPosition(here)
-        if (params.defeatEffect) game.effects?.spawn(params.defeatEffect, here, { size: game.sceneMode === '2d' ? 0.7 : 1, light: false })
+        // `source`: an effect that breaks the picture (Pixel burst, Crumble) breaks this object's sprite as it is now.
+        if (params.defeatEffect) game.effects?.spawn(params.defeatEffect, here, { size: game.sceneMode === '2d' ? 0.7 : 1, light: false, source: entity })
         // "Drops", then each row of "Also drops" (rolled on its own, set a little apart so they don't stack).
         const drops = [{ item: params.drop, chance: params.dropChance }, ...params.moreDrops]
         drops.forEach(({ item, chance }, i) => {

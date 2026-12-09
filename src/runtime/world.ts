@@ -38,7 +38,7 @@ import {
   type SceneDoc,
   type SpriteComponent,
 } from '@shared/scene'
-import type { Behavior, BehaviorHooks, EditChange, Entity, EntitySpec, Game, SpawnOptions } from './api'
+import type { Behavior, BehaviorHooks, EditChange, Entity, EntitySpec, Game, SpawnOptions, BreakApartOptions } from './api'
 import { HOOK_NAMES, isBehavior, suspiciousHookNames, type HookName, type Registry, type RegisteredBehavior } from './behaviors'
 import { createLiveParams, type LiveParams } from './params'
 import type { ModelShape, SpriteBox } from './physics/colliders'
@@ -55,7 +55,8 @@ import type { MaterialLibrary } from './render/materials/library'
 import type { SurfaceSystem } from './render/surfaces/system'
 import { TerrainImpl, type TerrainAssets } from './terrain/runtime'
 import { TilemapImpl, type TilemapAssets } from './tilemap/runtime'
-import { EffectImpl, type EffectContext } from './effects/runtime'
+import { EffectImpl, type EffectContext, type EffectsManager } from './effects/runtime'
+import type { Effects, SpawnedEffect } from './effects/api'
 import type { EntitySound, SoundSystem } from './sound/system'
 import type { SoundPlayer } from './sound/api'
 import type { HealthApi } from './gameplay/types'
@@ -443,6 +444,29 @@ export class EntityImpl implements Entity, PhysicsEntity {
 
   destroy(): void {
     this.world.destroyEntity(this)
+  }
+
+  breakApart(effect = 'pixel-burst', options: BreakApartOptions = {}): SpawnedEffect {
+    if (this.destroyed) throw new Error(`entity.breakApart(): "${this.name}" was destroyed.`)
+    if (options !== null && typeof options !== 'object') throw new TypeError('entity.breakApart(effect, { keep, size, color }): options is an object.')
+    const manager = this.world.services.game.effects as Effects & Partial<Pick<EffectsManager, 'breakApart'>>
+    if (typeof manager?.breakApart !== 'function') throw new Error('entity.breakApart(): effects are not available here.')
+    const sprite = this.sprite
+    return manager.breakApart(
+      effect,
+      this.object3D,
+      { size: options.size, color: options.color },
+      // The sprite loses its pixels as they fly.
+      (share) => {
+        if (sprite && !this.destroyed) sprite.dissolve = share
+      },
+      () => {
+        if (this.destroyed) return
+        if (options.keep) {
+          if (sprite) sprite.dissolve = 1
+        } else this.destroy()
+      },
+    )
   }
 
   clone(options?: SpawnOptions): Entity {

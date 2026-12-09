@@ -3,6 +3,7 @@
  * premultiplied; mixing modes work on display (sRGB) colors like drawing
  * apps; the screen pass writes display colors.
  */
+import { DISSOLVE_FRAGMENT, DISSOLVE_VERTEX, DISSOLVE_VERTEX_PARS } from '../sprites/dissolve'
 
 export const COLOR_FUNCTIONS = /* glsl */ `
   vec3 toDisplay( vec3 c ) {
@@ -82,6 +83,7 @@ const SNAP = /* glsl */ `
  * past the art.
  */
 export const SPRITE_VERTEX = /* glsl */ `
+  ${DISSOLVE_VERTEX_PARS}
   uniform vec3 spriteSnap;
   uniform vec2 uExpand;
   uniform vec4 uRect;
@@ -101,6 +103,7 @@ export const SPRITE_VERTEX = /* glsl */ `
     vec4 mvPosition = modelViewMatrix * vec4( position.xy * grow, position.z, 1.0 );
     gl_Position = projectionMatrix * mvPosition;
     ${SNAP}
+    ${DISSOLVE_VERTEX}
   }
 `
 
@@ -115,9 +118,11 @@ export const SPRITE_FX_FRAGMENT = /* glsl */ `
   uniform float uGradientAmount;
   varying vec2 vUv;
   varying vec4 vColor;
+  ${DISSOLVE_FRAGMENT}
   void main() {
     vec4 c = texture2D( map, vUv ) * vColor;
     if ( c.a < 0.004 ) discard;
+    float edge = dissolveEdgeMix();
     c.rgb = mix( c.rgb, uOverlay.rgb, uOverlay.a );
     if ( uStopCount >= 2 && uGradientAmount > 0.0 ) {
       float l = lumOf( toDisplay( c.rgb ) );
@@ -130,6 +135,7 @@ export const SPRITE_FX_FRAGMENT = /* glsl */ `
       }
       c.rgb = mix( c.rgb, toLinear( g ), uGradientAmount );
     }
+    c.rgb = mix( c.rgb, vDissolveEdge.rgb, edge );
     gl_FragColor = premultipliedOutput( c.rgb, c.a );
   }
 `
@@ -153,6 +159,7 @@ export const SHADOW_FRAGMENT = /* glsl */ `
   uniform vec4 uShadow;
   varying vec2 vUv;
   varying vec4 vColor;
+  ${DISSOLVE_FRAGMENT}
   ${FRAME_ALPHA}
   ${PREMULTIPLIED_OUTPUT}
   void main() {
@@ -171,7 +178,7 @@ export const SHADOW_FRAGMENT = /* glsl */ `
       }
       a /= total;
     }
-    a *= uShadow.a * vColor.a;
+    a *= uShadow.a * vColor.a * ( 1.0 - vDissolve.x );
     if ( a < 0.004 ) discard;
     gl_FragColor = premultipliedOutput( uShadow.rgb, a );
   }
@@ -186,6 +193,7 @@ export const OUTLINE_FRAGMENT = /* glsl */ `
   uniform vec4 uOutline;
   varying vec2 vUv;
   varying vec4 vColor;
+  ${DISSOLVE_FRAGMENT}
   ${FRAME_ALPHA}
   ${PREMULTIPLIED_OUTPUT}
   void main() {
@@ -198,7 +206,7 @@ export const OUTLINE_FRAGMENT = /* glsl */ `
         near = max( near, step( 0.5, frameAlpha( vUv + vec2( float( x ), float( y ) ) * uTexel ) ) );
       }
     }
-    float a = near * uOutline.a * vColor.a;
+    float a = near * uOutline.a * vColor.a * ( 1.0 - vDissolve.x );
     if ( a < 0.004 ) discard;
     gl_FragColor = premultipliedOutput( uOutline.rgb, a );
   }
@@ -218,9 +226,11 @@ export const MASK_FRAGMENT = /* glsl */ `
   uniform float uEmissive;
   varying vec2 vUv;
   varying vec4 vColor;
+  ${DISSOLVE_FRAGMENT}
   void main() {
     float a = texture2D( map, vUv ).a * vColor.a;
     if ( a < 0.5 ) discard;
+    dissolveEdgeMix();
     vec3 n = vec3( 0.0, 0.0, 1.0 );
     if ( uHasNormal > 0.5 ) {
       vec3 t = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;
@@ -243,9 +253,11 @@ export const GLOW_FRAGMENT = /* glsl */ `
   uniform float uHalo;
   varying vec2 vUv;
   varying vec4 vColor;
+  ${DISSOLVE_FRAGMENT}
   void main() {
     vec4 c = texture2D( map, vUv ) * vColor;
     if ( c.a < 0.004 ) discard;
+    dissolveEdgeMix();
     gl_FragColor = vec4( c.rgb * c.a * uHalo, c.a );
   }
 `

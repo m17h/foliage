@@ -62,6 +62,12 @@ export interface SpawnEffectOptions {
   /** Its light (default true). */
   light?: boolean
   seed?: number
+  /**
+   * The object whose picture its picture parts (`shape: "picture"`) break into pieces, as it looks now:
+   * `game.effects.spawn('pixel-burst', { source: enemy })` before `enemy.destroy()`. Without it, an
+   * attached effect breaks the object it is attached to.
+   */
+  source?: { object3D: import('three').Object3D } | import('three').Object3D
 }
 
 export interface SpawnedEffect extends EffectPlayer {

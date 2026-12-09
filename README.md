@@ -585,6 +585,21 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   simulated on the CPU in typed arrays and drawn instanced, the same in the
   editor (selected effects play; View > Play effects plays all; nothing
   runs while idle) and in Play, smooth in 3D and as pixel art in 2D.
+  A part with `distort` bends the picture behind it instead of drawing
+  (heat haze, shockwave rings with split colors, swirls, wobble): its
+  particles go into a half-resolution offset buffer and the finished picture
+  is drawn again through it, after the look and before the screen filters
+  (`src/runtime/effects/distortion.ts`, in WorldLook, the paused game and the
+  effect stage), in whole art pixels for 2D pixel art, hidden behind what
+  stands in front in 3D, skipped entirely while no bend is alive; strong ones
+  follow the player's "Shaking and flashing". A part with `shape: "picture"`
+  breaks the object's own sprite into its art pixels (in its colors, from
+  where each pixel is, in the order the sprite dissolves): `entity.breakApart()`,
+  `game.effects.spawn(id, { source })`, Health's and Breakable's effects. A
+  sprite's `dissolve` eats it away in whole art pixels with a glowing edge
+  (shader chunks in `src/runtime/render/sprites/dissolve.ts`, sequence track
+  `dissolve`, Sprite › More › Dissolve). The workbench and `view_effect` draw
+  bends over a test pattern and break a test creature.
   `environment.weather` (next to the mood) adds rain, heavy rain with
   splashes, snow, leaves, dust or mist around the camera (GPU-only, kept out
   from under roofs by a small top-down height map) and the wind that

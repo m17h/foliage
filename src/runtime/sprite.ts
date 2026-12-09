@@ -9,7 +9,8 @@ import { isRigPath, rigOrigin } from '@shared/rig/format'
 import { directionalAnimation } from '@shared/sprite'
 import type { SpriteBillboard, SpriteComponent } from '@shared/scene'
 import { SPRITE_BILLBOARDS } from '@shared/scene'
-import type { Sprite, SpritePlayOptions, SpriteRig } from './api'
+import type { Sprite, SpriteDissolveSettings, SpritePlayOptions, SpriteRig } from './api'
+import { DEFAULT_DISSOLVE, SpriteDissolveSchema, type SpriteDissolve } from '@shared/sprite-dissolve'
 import { SpriteView, type SpriteAssets } from './render/sprites'
 import { currentOwner, runAs, type Owner } from './scope'
 
@@ -263,6 +264,27 @@ export class SpriteImpl implements Sprite {
   }
   set opacity(value: number) {
     this.view.setColor(this.view.component.color, Number.isFinite(value) ? value : 1)
+    this.sync()
+  }
+
+  get dissolve(): number {
+    return this.view.component.dissolve?.amount ?? 0
+  }
+  set dissolve(value: number | SpriteDissolveSettings) {
+    const now = this.view.component.dissolve ?? DEFAULT_DISSOLVE
+    let next: SpriteDissolve
+    if (typeof value === 'number') {
+      next = { ...now, amount: Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0 }
+    } else if (value && typeof value === 'object') {
+      const parsed = SpriteDissolveSchema.safeParse({ ...now, ...value })
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0]
+        throw new TypeError(`sprite.dissolve: ${issue?.path.join('.') || 'value'} ${issue?.message ?? 'is not valid'}. Use an amount 0..1, or { amount, edgeColor: "#ffb347", edgeWidth: 0..0.5, pattern: "noise" | "dither" | "bottom" | "top" }.`)
+      }
+      next = parsed.data
+    } else throw new TypeError('sprite.dissolve is an amount 0..1, or { amount, edgeColor, edgeWidth, pattern }.')
+    this.view.component.dissolve = next
+    this.view.refresh()
     this.sync()
   }
 

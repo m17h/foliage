@@ -14,7 +14,7 @@ import type { LookControl } from './filters'
 import type { HealthApi, Inventory } from './gameplay/types'
 import type { Terrain } from './terrain/api'
 import type { Tilemap } from './tilemap/api'
-import type { EffectPlayer, Effects } from './effects/api'
+import type { EffectPlayer, Effects, SpawnedEffect } from './effects/api'
 import type { Music, SoundPlayer, Sounds } from './sound/api'
 import type { Tween, TweenGroupOptions, TweenOptions, TweenStep, TweenTo } from './tween-api'
 import type { SequencePlayer } from './sequence-api'
@@ -432,8 +432,38 @@ export interface Entity {
 
   /** Removes the entity and its children from the game. Their behaviors' `destroy` hooks run first. */
   destroy(): void
+  /**
+   * Breaks the object into the pieces of its picture, then removes it: its sprite's art pixels burst apart
+   * (`"pixel-burst"`, the default), crumble away (`"crumble"`), get sucked into a portal (`"portal-suck"`) or
+   * whatever an effect with a `shape: "picture"` part does, in their own colors. The sprite dissolves in step
+   * with the pieces (all at once for a burst, piece by piece for a crumble). Without a sprite it plays the
+   * effect where the object is and removes it at once. Returns the effect.
+   */
+  breakApart(effect?: string, options?: BreakApartOptions): SpawnedEffect
   /** Spawns a copy (components, behaviors with their parameters, current transform, children). */
   clone(options?: SpawnOptions): Entity
+}
+
+/** Options of `entity.breakApart`. */
+export interface BreakApartOptions {
+  /** Keep the object (dissolved, invisible) instead of removing it once its picture broke apart. */
+  keep?: boolean
+  /** Bigger or smaller effect (its speeds and spread; the pieces stay the picture's own size). */
+  size?: number
+  /** Recolors the effect's other parts around this color (the pieces keep the picture's colors). */
+  color?: string
+}
+
+/** A sprite's dissolve settings (see `sprite.dissolve`). */
+export interface SpriteDissolveSettings {
+  /** 0 as drawn .. 1 all gone. */
+  amount?: number
+  /** The glowing edge where the art is going (hex). */
+  edgeColor?: string
+  /** How wide the edge is, a share of the way (0 none .. 0.5). */
+  edgeWidth?: number
+  /** `noise` pixel by pixel at random, `dither` an even pattern, `bottom` / `top` from that edge. */
+  pattern?: 'noise' | 'dither' | 'bottom' | 'top'
 }
 
 /** Options of `sprite.play`. */
@@ -509,6 +539,13 @@ export interface Sprite {
   opacity: number
   /** Draw order among sprites at the same depth (Z); higher is in front. */
   order: number
+  /**
+   * How much of the art is eaten away: 0 as drawn .. 1 gone, in whole art pixels with a glowing edge (blobs on
+   * painted art). Reads the amount; set an amount, or settings (`{ amount, edgeColor, edgeWidth, pattern }`).
+   * Tween it: `game.tween(enemy.sprite, { dissolve: 1 }, 0.8)`.
+   */
+  get dissolve(): number
+  set dissolve(value: number | SpriteDissolveSettings)
   /** Shaded by the scene's lights (with the sheet's normal map) instead of showing the image as drawn. */
   lit: boolean
   billboard: SpriteBillboard

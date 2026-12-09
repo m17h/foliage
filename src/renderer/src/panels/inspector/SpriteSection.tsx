@@ -45,6 +45,7 @@ import { useSpriteSource } from '../sprites/sprite-assets'
 import type { SpriteSource } from '../sprites/sprite-assets'
 import { BoundCheckbox, BoundColor, BoundNumber, BoundSelect, BoundSlider, useBoundGesture } from './bound-fields'
 import { useEntitySlice } from './edit'
+import { SpriteDissolveFields } from './SpriteDissolveFields'
 import { ComponentSectionShell, RANGES, SectionNote, changed, labelFor, resetComponent, setField } from './section-kit'
 
 const R = RANGES.sprite
@@ -535,7 +536,7 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
         <SectionNote tone="warning">Frame {String(primary.frame)} doesn’t exist in this sheet; the first frame is used.</SectionNote>
       ) : null}
 
-      <More id="inspector.sprite" changed={changed('sprite', comps, ['color', 'opacity', 'order', 'lit', 'billboard', 'speed', 'autoplay', 'flipX', 'flipY'])}>
+      <More id="inspector.sprite" changed={changed('sprite', comps, ['color', 'opacity', 'order', 'lit', 'billboard', 'speed', 'autoplay', 'flipX', 'flipY', 'dissolve'])}>
       <Field label="Flip" hint="Mirror the image, e.g. to make a character face the other way">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
           <BoundCheckbox ids={ids} values={pick('flipX')} label={label} apply={setField('sprite', 'flipX')} text="Horizontally" aria-label="Flip horizontally" />
@@ -558,6 +559,7 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
       <Field label="Opacity" hint="0 is invisible, 1 is fully solid">
         <BoundSlider ids={ids} values={pick('opacity')} label={label} apply={setField('sprite', 'opacity')} {...R.opacity} aria-label="Opacity" />
       </Field>
+      <SpriteDissolveFields ids={ids} comps={comps} label={label} />
       {standSorted ? (
         <>
           <Field label="Stands" hint="In a scene sorted by where things stand: standing things lower on screen draw in front; flat things lie under them">

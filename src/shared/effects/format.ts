@@ -32,6 +32,7 @@ import { z } from 'zod'
 import { formatField } from '../naming'
 import { BUILTIN_PALETTES } from '../pixel/palettes'
 import { BUILTIN_PICTURE_NAMES, builtinPicture, isBuiltinPicture } from './builtin-pictures'
+import { DistortSchema } from './distort'
 
 export const EFFECT_FORMAT = 'foliage.effect'
 export const EFFECT_VERSION = 1
@@ -42,7 +43,8 @@ export const BUILTIN_EFFECT_PREFIX = 'builtin:'
 export const EFFECT_CATEGORIES = ['fire', 'smoke', 'water', 'magic', 'nature', 'impacts', 'movement', 'rewards', 'other'] as const
 export type EffectCategory = (typeof EFFECT_CATEGORIES)[number]
 
-export const EMITTER_SHAPES = ['point', 'sphere', 'box', 'cone', 'disc', 'circle', 'line'] as const
+/** `picture`: the object's own picture, one particle per art pixel (or small block) where it is drawn, in its colors (breaking sprites). */
+export const EMITTER_SHAPES = ['point', 'sphere', 'box', 'cone', 'disc', 'circle', 'line', 'picture'] as const
 export type EmitterShapeKind = (typeof EMITTER_SHAPES)[number]
 
 /** Particle pictures drawn by the engine (no image files); `render.picture` uses the project's own art instead. */
@@ -104,6 +106,12 @@ export const EmitterShapeSchema = z.strictObject({
   surface: z.boolean().default(false),
   /** Offset of the shape from the object, local meters. */
   offset: Vec3.default([0, 0, 0]),
+  /** picture: art pixels per particle side (1 every pixel; 2 blocks of 2 x 2). Omitted: 1 for pixel art, bigger for painted art and when the picture has more pixels than the part's `max`. */
+  chunk: z.number().int().min(1).max(16).optional(),
+  /** picture: how much particles fly out from the picture's middle (1) rather than along `direction` (0). */
+  outward: z.number().min(0).max(1).optional(),
+  /** picture: the whole picture breaks off over this many seconds, in the order the sprite dissolves (crumbling); omitted: as rate and bursts say. */
+  breakTime: z.number().min(0.01).max(60).optional(),
 })
 export type EmitterShape = z.infer<typeof EmitterShapeSchema>
 
@@ -348,13 +356,15 @@ export const EmitterSchema = z.strictObject({
   beam: BeamSchema.optional(),
   /** This part draws the object's own path as a trail instead of particles. */
   ribbon: RibbonSchema.optional(),
+  /** This part's particles bend the picture behind them instead of drawing color (heat haze, shockwaves, swirls, wobble). */
+  distort: DistortSchema.optional(),
 })
 export type Emitter = z.infer<typeof EmitterSchema>
 
-/** What a part draws: particles (the default), beams, or the object's trail. */
-export type PartKind = 'particles' | 'beam' | 'ribbon'
-export function partKind(e: Pick<Emitter, 'beam' | 'ribbon'>): PartKind {
-  return e.beam ? 'beam' : e.ribbon ? 'ribbon' : 'particles'
+/** What a part draws: particles (the default), beams, the object's trail, or bends of the picture behind it. */
+export type PartKind = 'particles' | 'beam' | 'ribbon' | 'distort'
+export function partKind(e: Pick<Emitter, 'beam' | 'ribbon'> & { distort?: unknown }): PartKind {
+  return e.beam ? 'beam' : e.ribbon ? 'ribbon' : e.distort ? 'distort' : 'particles'
 }
 export type EmitterInput = z.input<typeof EmitterSchema>
 
@@ -575,6 +585,9 @@ function integrity(doc: EffectDoc): { error: string | null; warnings: string[] }
   const triggered = new Set(doc.emitters.flatMap((e) => e.subEmitters.map((s) => s.emitter)))
   for (const e of doc.emitters) {
     if (e.beam && e.ribbon) return { error: `emitters.${e.name}: a part draws a beam or a trail (ribbon), not both.`, warnings }
+    if (e.distort && (e.beam || e.ribbon)) return { error: `emitters.${e.name}: a part bends the picture (distort) or draws a ${e.beam ? 'beam' : 'trail (ribbon)'}, not both.`, warnings }
+    if (e.shape.type === 'picture' && (e.beam || e.ribbon || e.distort)) return { error: `emitters.${e.name}.shape: "picture" (the object's own pixels) is for particle parts; a ${e.beam ? 'beam' : e.ribbon ? 'trail' : 'bending'} part comes from a point.`, warnings }
+    if (e.shape.type === 'picture' && triggered.has(e.name)) warnings.push(`Part "${e.name}" comes from the object's picture but is started by another part's subEmitters: it starts at that particle as a small ball instead.`)
     if ((e.beam || e.ribbon) && triggered.has(e.name)) return { error: `emitters.${e.name}: a ${e.beam ? 'beam' : 'trail (ribbon)'} part cannot be started by another part's subEmitters; it starts with the effect.`, warnings }
     if (e.ribbon && e.subEmitters.length) warnings.push(`Part "${e.name}" draws a trail, which has no particles to start other parts: its subEmitters do nothing.`)
     if (e.ribbon && firstValue(e.opacity) < 0.05) warnings.push(`Part "${e.name}" is a trail whose opacity starts at 0 at the object (opacity runs along the trail, from the object to its end): use [1, 0].`)
@@ -593,7 +606,7 @@ function integrity(doc: EffectDoc): { error: string | null; warnings: string[] }
     return { error: `pixel.palette: there is no built-in palette "${palette}". Built-ins: ${BUILTIN_PALETTES.map((p) => p.name).join(', ')}; or name a project *.pixel.json or *.pixelstyle.json, or give hex colors.`, warnings }
   }
   for (const e of doc.emitters) {
-    if (!triggered.has(e.name) && !e.ribbon && e.rate === 0 && e.bursts.length === 0 && e.ratePerMeter === 0) warnings.push(`Emitter "${e.name}" has no rate, ratePerMeter or bursts, so it never emits.`)
+    if (!triggered.has(e.name) && !e.ribbon && e.rate === 0 && e.bursts.length === 0 && e.ratePerMeter === 0 && !(e.shape.type === 'picture' && e.shape.breakTime)) warnings.push(`Emitter "${e.name}" has no rate, ratePerMeter or bursts, so it never emits.`)
     const life = Array.isArray(e.lifetime) ? Math.max(...e.lifetime) : e.lifetime
     if (life <= 0) return { error: `emitters.${e.name}.lifetime: particles must live longer than 0 seconds.`, warnings }
   }

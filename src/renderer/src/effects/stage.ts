@@ -44,6 +44,9 @@ import type { EffectPictures } from '@runtime/effects/pictures'
 import { editorPictures } from './pictures'
 import { defaultTimes, longestLife, motionAt, motionReach, motionTurn, stageMotionKind, activeStripPlan, stripSeconds, stripTimes, SWING_SPEED, type StripPlan, Timeline, type StageMotion } from './stage-time'
 import { stageLift } from './stage-lift'
+import { BendBackdrop, breaksPicture, hasBends, TestCreature } from './stage-bends'
+import { DistortionPass } from '@runtime/effects/distortion'
+import { pictureSourceFor } from '@runtime/effects/sprite-source'
 
 export { defaultTimes, type StripPlan } from './stage-time'
 
@@ -166,6 +169,11 @@ export class EffectStage {
   readonly timeline: Timeline<EffectView>
   /** Screen pixels per art pixel of the last pixel-art picture (0 in 3D). */
   zoom = 0
+  /** Effects that bend the picture: a test pattern behind them and the pass that bends it. */
+  private readonly backdrop: BendBackdrop | null = null
+  private readonly bends: DistortionPass | null = null
+  /** Effects that break an object's picture: a test creature that breaks apart. */
+  private readonly creature: TestCreature | null = null
 
   constructor(readonly doc: EffectDoc, readonly options: StageOptions = {}) {
     this.pixel = options.pixel ? (options.pixelsPerUnit ?? 16) : 0
@@ -189,6 +197,16 @@ export class EffectStage {
       this.ground.scale.setScalar(Math.max(60, extent * 40))
     }
     this.holder.updateMatrixWorld(true)
+    if (hasBends(doc)) {
+      this.backdrop = new BendBackdrop(this.pixel, extent)
+      this.scene.add(this.backdrop.wall)
+      this.ground.material.map = this.backdrop.floorMap()
+      this.bends = new DistortionPass()
+    }
+    if (breaksPicture(doc)) {
+      this.creature = new TestCreature(this.pixel)
+      this.holder.add(this.creature.mesh)
+    }
     const aim = stageBeamTarget(doc, options.size ?? 1)
     this.beamTarget = aim ? new Vector3(aim[0], aim[1] + this.baseY, aim[2]) : null
     if (this.beamTarget) {
@@ -230,7 +248,14 @@ export class EffectStage {
 
   private makeView(): EffectView {
     const o = this.options
-    const view = new EffectView(this.doc, { seed: o.seed ?? 7, size: o.size, color: o.color, amount: o.amount, pixelsPerUnit: this.pixel, particleScale: o.particleScale, pictures: o.pictures ?? editorPictures })
+    // A picture part breaks the test creature, which dissolves as its pieces go.
+    const creature = this.creature
+    const source = creature ? pictureSourceFor(creature.grab(), this.doc, !this.doc.loop) : null
+    if (creature && source) {
+      creature.setBroken(0)
+      source.onProgress = (share) => creature.setBroken(share)
+    }
+    const view = new EffectView(this.doc, { seed: o.seed ?? 7, size: o.size, color: o.color, amount: o.amount, pixelsPerUnit: this.pixel, particleScale: o.particleScale, pictures: o.pictures ?? editorPictures, source })
     view.setHiddenParts(this.hidden)
     view.target = this.beamTarget
     this.holder.add(view.object)
@@ -260,7 +285,8 @@ export class EffectStage {
   setBackground(kind: StageBackground | StageSet): void {
     const b = typeof kind === 'string' ? BACKGROUNDS[kind] : kind
     this.scene.background = new Color(b.sky)
-    this.ground.material.color.set(b.ground)
+    this.ground.material.color.set(this.backdrop?.floorMap() ? '#ffffff' : b.ground)
+    this.backdrop?.setColors(b.sky, b.ground)
     this.ambient.intensity = b.ambient
     this.sun.intensity = b.sun
   }
@@ -334,6 +360,11 @@ export class EffectStage {
     const w = Math.max(2, Math.round(width))
     const h = Math.max(2, Math.round(height))
     const camera = this.frame(w, h, framing)
+    // The test creature faces the camera in 3D, as a billboard sprite does.
+    if (this.creature && !this.pixel) {
+      this.creature.mesh.quaternion.copy(camera.quaternion)
+      this.creature.mesh.updateMatrixWorld()
+    }
     this.view.prepare(camera)
     updateEffectLighting(this.scene)
     renderer.setSize(w, h, false)
@@ -350,6 +381,11 @@ export class EffectStage {
       renderer.clear(true, true, true)
       renderer.render(this.scene, camera)
     }
+    // Bends of the picture, as the game draws them (whole art pixels in pixel art).
+    if (this.bends?.gather(this.scene)) {
+      this.bends.apply(renderer, camera, null, { depth: this.post && this.options.look && !this.pixel ? this.post.sceneDepth : null })
+      renderer.setRenderTarget(null)
+    }
     return renderer.domElement
   }
 
@@ -365,6 +401,9 @@ export class EffectStage {
     this.ground.material.dispose()
     this.marker?.geometry.dispose()
     this.marker?.material.dispose()
+    this.backdrop?.dispose()
+    this.bends?.dispose()
+    this.creature?.dispose()
     this.post?.dispose()
     this.post = null
   }

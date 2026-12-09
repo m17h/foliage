@@ -127,6 +127,8 @@ export function effectColors(doc: EffectDoc): string[] {
   if (doc.light) add([doc.light.color])
   if (doc.impact?.flash) add([doc.impact.flash.color])
   for (const e of doc.emitters) {
+    // A bend draws no color.
+    if (e.distort) continue
     add(gradientColors(e.color))
     if (e.palette) add(e.palette)
     if (e.colorVariation) add([e.colorVariation.color])
@@ -273,7 +275,8 @@ export function effectFindings(doc: EffectDoc, m: EffectMeasure, ctx: CheckConte
     const ppu = ctx.pixelsPerUnit
     const tiny: { e: Emitter; lo: number; hi: number }[] = []
     for (const e of doc.emitters) {
-      if (e.render.picture) continue
+      // Pictures, bends and pieces of the object's picture are as big as they are drawn.
+      if (e.render.picture || e.distort || e.shape.type === 'picture') continue
       const [smin, smax] = rangeOf(e.size)
       const [lo, hi] = sizeSpan(e)
       const k = doc.pixel.size * ppu
@@ -334,7 +337,7 @@ export function numbersLine(doc: EffectDoc, m: EffectMeasure, ctx: CheckContext,
     let smallest = Infinity
     let which = ''
     for (const e of doc.emitters) {
-      if (e.render.picture) continue
+      if (e.render.picture || e.distort || e.shape.type === 'picture') continue
       const px = rangeOf(e.size)[0] * sizeSpan(e)[0] * doc.pixel.size * ctx.pixelsPerUnit
       if (px < smallest) {
         smallest = px

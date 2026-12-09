@@ -23,6 +23,7 @@ import { NATURE_EFFECTS } from './library/nature'
 import { IMPACTS_EFFECTS } from './library/impacts'
 import { MOVEMENT_EFFECTS } from './library/movement'
 import { REWARDS_EFFECTS } from './library/rewards'
+import { BEND_FIRE, BEND_IMPACTS, BEND_MAGIC, BEND_WATER } from './library/bends'
 import { EFFECT_SOUNDS } from '../sound/library'
 
 export type { Builtin } from './library/common'
@@ -30,11 +31,15 @@ export type { Builtin } from './library/common'
 /** Every built-in, in picker order (category by category). */
 export const BUILTIN_EFFECTS: readonly Builtin[] = [
   ...FIRE_EFFECTS,
+  ...BEND_FIRE,
   ...SMOKE_EFFECTS,
   ...WATER_EFFECTS,
+  ...BEND_WATER,
   ...MAGIC_EFFECTS,
+  ...BEND_MAGIC,
   ...NATURE_EFFECTS,
   ...IMPACTS_EFFECTS,
+  ...BEND_IMPACTS,
   ...MOVEMENT_EFFECTS,
   ...REWARDS_EFFECTS,
 ]

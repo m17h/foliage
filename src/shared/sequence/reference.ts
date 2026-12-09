@@ -28,7 +28,9 @@ Tracks: one per object and property (\`target\` is the object's id;
   may give [x, y]: depth stays), \`rotation\` [x, y, z] degrees (720 spins
   twice; 2D turns z), \`scale\` (a number or [x, y, z]), \`visible\` (true or
   false, holds until the next key), \`opacity\` 0..1 and \`color\` "#hex" (a
-  sprite, model or shape), \`light.intensity\`, \`light.color\`, and \`fade\`
+  sprite, model or shape), \`dissolve\` 0..1 (a sprite eaten away in whole
+  art pixels with its glowing edge: 1 gone), \`light.intensity\`,
+  \`light.color\`, and \`fade\`
   (no target: the screen covered 0..1, track \`color\` default black).
   \`ease\` on a key is how the value ARRIVES at it from the key before
   (default "smooth"; ${EASE_FAMILIES.slice(0, 4).join(', ')}... with In/Out/InOut,

@@ -10,10 +10,13 @@ import {
   EMITTER_SHAPES,
   PARTICLE_ALIGNS,
   PARTICLE_SHAPES,
+  PICTURE_PLAY_MODES,
   type EffectDoc,
   type Emitter,
+  type ParticleShape,
 } from '@shared/effects/format'
 import { docField, isPlainObject, readField, tidy, type EffectRaw, type FieldOp } from '@shared/effects/edit'
+import { paletteColors, paletteOps, pictureKind } from '@shared/effects/picture'
 
 export type Control =
   | { kind: 'slider'; min: number; max: number; step: number; unit?: string; precision?: number }
@@ -27,6 +30,10 @@ export type Control =
   | { kind: 'text' }
   | { kind: 'curve'; max: number }
   | { kind: 'gradient' }
+  /** An engine shape or the project's own picture (a file path), with "Your own picture…" and "Draw your own…". */
+  | { kind: 'picture'; options: readonly { value: string; label: string }[] }
+  /** A palette the whole effect moves onto: '' none, a built-in name or a project file. */
+  | { kind: 'palette' }
 
 export interface ParticleField {
   id: string
@@ -82,6 +89,32 @@ export const PICTURE_LABELS: Record<(typeof PARTICLE_SHAPES)[number], string> = 
 
 const BLEND_LABELS: Record<(typeof BLEND_MODES)[number], string> = { add: 'Glow', normal: 'Normal' }
 const ALIGN_LABELS: Record<(typeof PARTICLE_ALIGNS)[number], string> = { camera: 'The camera', velocity: 'Where they go', ground: 'Flat on the ground', upright: 'Upright' }
+
+const PLAY_LABELS: Record<(typeof PICTURE_PLAY_MODES)[number], string> = { life: 'Over its life', random: 'One at random', fps: 'Per second' }
+
+const hasPicture = (e: Emitter) => !!e.render.picture
+const isShape = (value: unknown): value is ParticleShape => typeof value === 'string' && (PARTICLE_SHAPES as readonly string[]).includes(value)
+
+/** The picture a part draws: its own picture's file, or the engine shape. */
+export function pictureValue(e: Emitter): string {
+  return e.render.picture?.file ?? e.render.shape
+}
+
+/** The changes that make a part draw an engine shape or a picture file (keeping how a picture plays). */
+export function pictureOps(value: string, raw: EffectRaw, emitter: string): FieldOp[] {
+  if (isShape(value)) return [set(emitter, ['render', 'shape'], value), set(emitter, ['render', 'picture'], undefined)]
+  const before = readField(raw, { emitter, path: ['render', 'picture'] })
+  const keep = isPlainObject(before) ? before : {}
+  const next: Record<string, unknown> = { file: value }
+  for (const key of ['play', 'fps', 'loop', 'tint']) if (keep[key] !== undefined) next[key] = keep[key]
+  return [set(emitter, ['render', 'picture'], next)]
+}
+
+/** The palette value to write: a name or file and its colors (a project file's colors are read by the caller). */
+export interface PaletteChoice {
+  spec: string
+  colors: readonly string[] | null
+}
 
 const hasRadius = (e: Emitter) => e.shape.type === 'sphere' || e.shape.type === 'cone' || e.shape.type === 'disc' || e.shape.type === 'circle'
 
@@ -155,9 +188,32 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
     write: (value, _raw, emitter) => [set(emitter, ['shape', 'size'], [tidy(Number(value)), 0, 0])],
   },
   // --- the look
-  { id: 'picture', scope: 'emitter', path: ['render', 'shape'], label: 'Picture', hint: 'What each particle looks like (all drawn by the engine)', control: { kind: 'select', options: opt(PARTICLE_SHAPES, PICTURE_LABELS) } },
+  {
+    id: 'picture',
+    scope: 'emitter',
+    path: ['render', 'shape'],
+    label: 'Picture',
+    hint: 'What each particle looks like: a picture drawn by the engine, or your own (a pixel art document or an image)',
+    control: { kind: 'picture', options: opt(PARTICLE_SHAPES, PICTURE_LABELS) },
+    read: (e) => pictureValue(e),
+    write: (value, raw, emitter) => pictureOps(String(value), raw, emitter),
+  },
   { id: 'blend', scope: 'emitter', path: ['render', 'blend'], label: 'Mixing', hint: 'Glow adds light (fire, sparks, magic); Normal covers (smoke, dust, leaves)', control: { kind: 'segmented', options: opt(BLEND_MODES, BLEND_LABELS) } },
   { id: 'brightness', scope: 'emitter', path: ['brightness'], label: 'Brightness', hint: 'Above 1 glows (fire 4–6, sparks 8–10)', control: { kind: 'slider', min: 0, max: 12, step: 0.1, precision: 1 } },
+  {
+    id: 'palette',
+    scope: 'effect',
+    path: ['pixel', 'palette'],
+    label: 'Palette',
+    hint: 'Moves every color of the effect onto a palette (one step to undo); in pixel art its colors then stay on it',
+    control: { kind: 'palette' },
+    read: (_e, doc) => (typeof doc.pixel.palette === 'string' ? doc.pixel.palette : doc.pixel.palette ? 'colors' : ''),
+    write: (value, raw) => {
+      const choice: PaletteChoice = typeof value === 'string' ? { spec: value, colors: paletteColors(value) } : (value as PaletteChoice)
+      if (choice.spec === 'colors') return []
+      return paletteOps(raw, choice.spec || undefined, choice.colors)
+    },
+  },
 
   // --- More: the part
   { id: 'max', scope: 'emitter', path: ['max'], label: 'Most at once', hint: 'Particles alive at the same time at most', more: true, control: { kind: 'number', min: 1, max: 20000, step: 10, precision: 0 } },
@@ -215,7 +271,40 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
   { id: 'stretch', scope: 'emitter', path: ['render', 'stretch'], label: 'Stretch', hint: 'Seconds of motion each particle stretches over (rain about 0.03)', more: true, control: { kind: 'number', min: 0, max: 2, step: 0.01, unit: ' s', precision: 3 }, when: (e) => e.render.align === 'velocity' },
   { id: 'lit', scope: 'emitter', path: ['render', 'lit'], label: 'Lit by scene', hint: 'Shaded by the scene\'s light (smoke, dust)', more: true, control: { kind: 'switch' } },
   { id: 'soft', scope: 'emitter', path: ['render', 'soft'], label: 'Soft edge', hint: 'Fades out within this many meters of the ground instead of cutting into it', more: true, control: { kind: 'number', min: 0, max: 20, step: 0.05, unit: ' m', precision: 2 } },
-  { id: 'frames', scope: 'emitter', path: ['render', 'frames'], label: 'Animation', hint: 'How many times smoke and flame pictures animate over a life', more: true, control: { kind: 'number', min: 0, max: 20, step: 0.1, precision: 1 }, when: (e) => e.render.shape === 'smoke' || e.render.shape === 'flame' },
+  {
+    id: 'picturePlay',
+    scope: 'emitter',
+    path: ['render', 'picture', 'play'],
+    label: 'Frames play',
+    hint: 'How the picture\'s frames play: over each particle\'s life, one frame at random for each particle, or a set number per second',
+    more: true,
+    control: { kind: 'segmented', options: opt(PICTURE_PLAY_MODES, PLAY_LABELS) },
+    when: hasPicture,
+  },
+  { id: 'pictureFps', scope: 'emitter', path: ['render', 'picture', 'fps'], label: 'Frames a second', hint: 'How fast the picture\'s frames play', more: true, control: { kind: 'number', min: 0.1, max: 60, step: 1, precision: 1 }, when: (e) => e.render.picture?.play === 'fps', read: (e) => e.render.picture?.fps ?? 12 },
+  { id: 'pictureLoop', scope: 'emitter', path: ['render', 'picture', 'loop'], label: 'Repeats', hint: 'Starts the frames again after the last one (each particle from its own frame), or stays on the last one', more: true, control: { kind: 'switch' }, when: (e) => e.render.picture?.play === 'fps' },
+  {
+    id: 'pictureTint',
+    scope: 'emitter',
+    path: ['render', 'picture', 'tint'],
+    label: 'Takes colors',
+    hint: 'The picture takes the colors over life (white art turns the effect\'s colors); off keeps the picture\'s own colors',
+    more: true,
+    control: { kind: 'switch' },
+    when: hasPicture,
+  },
+  { id: 'pictureColumns', scope: 'emitter', path: ['render', 'picture', 'columns'], label: 'Frames across', hint: 'The image is a sheet of frames: how many across', more: true, control: { kind: 'number', min: 1, max: 64, step: 1, precision: 0 }, when: (e) => !!e.render.picture && pictureKind(e.render.picture.file) === 'image' },
+  { id: 'pictureRows', scope: 'emitter', path: ['render', 'picture', 'rows'], label: 'Frames down', hint: 'The image is a sheet of frames: how many down', more: true, control: { kind: 'number', min: 1, max: 64, step: 1, precision: 0 }, when: (e) => !!e.render.picture && pictureKind(e.render.picture.file) === 'image' },
+  {
+    id: 'frames',
+    scope: 'emitter',
+    path: ['render', 'frames'],
+    label: 'Animation',
+    hint: 'How many times the picture animates over a life',
+    more: true,
+    control: { kind: 'number', min: 0, max: 20, step: 0.1, precision: 1 },
+    when: (e) => (e.render.picture ? e.render.picture.play === 'life' : e.render.shape === 'smoke' || e.render.shape === 'flame'),
+  },
   {
     id: 'space',
     scope: 'emitter',
@@ -244,6 +333,17 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
   // --- More: the effect
   { id: 'duration', scope: 'effect', path: ['duration'], label: 'Cycle', hint: 'Seconds of one cycle (bursts and delays count from its start)', more: true, control: { kind: 'number', min: 0.05, max: 600, step: 0.1, unit: ' s', precision: 2 } },
   { id: 'prewarm', scope: 'effect', path: ['prewarm'], label: 'Already going', hint: 'Starts as if it had been playing a while (fire is already burning)', more: true, control: { kind: 'switch' } },
+  {
+    id: 'pixelFps',
+    scope: 'effect',
+    path: ['pixel', 'fps'],
+    label: 'Pixel steps',
+    hint: 'In pixel art, particles move and animate in steps, like hand-drawn effects (12 a second is classic)',
+    more: true,
+    control: { kind: 'select', options: [{ value: '0', label: 'Smooth' }, { value: '24', label: '24 a second' }, { value: '12', label: '12 a second' }, { value: '8', label: '8 a second' }, { value: '6', label: '6 a second' }] },
+    read: (_e, doc) => String(doc.pixel.fps ?? 0),
+    write: (value) => [set(null, ['pixel', 'fps'], Number(value) > 0 ? Number(value) : undefined)],
+  },
   {
     id: 'light',
     scope: 'effect',
@@ -287,7 +387,13 @@ const fmt = (value: unknown): string => {
 
 /** The undo label (also what Claude is told the user changed by hand): "flames: per second 60". */
 export function fieldLabel(field: ParticleField, value: unknown, emitter: string | null): string {
-  const shown = field.control.kind === 'select' || field.control.kind === 'segmented' ? (field.control.options.find((o) => o.value === value)?.label ?? fmt(value)) : fmt(value)
+  const c = field.control
+  const shown =
+    c.kind === 'select' || c.kind === 'segmented' || c.kind === 'picture'
+      ? (c.options.find((o) => o.value === value)?.label ?? (typeof value === 'string' ? (value.split('/').pop() ?? value) : fmt(value)))
+      : c.kind === 'palette'
+        ? (typeof value === 'string' ? value : (value as PaletteChoice | null)?.spec) || 'own colors'
+        : fmt(value)
   const what = `${field.label.toLowerCase()}${shown ? ` ${shown}` : ''}`
   return `Effect ${field.scope === 'emitter' && emitter ? `${emitter}: ` : ''}${what}`
 }

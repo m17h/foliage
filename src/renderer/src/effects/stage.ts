@@ -27,6 +27,8 @@ import type { EffectDoc } from '@shared/effects/format'
 import { configureRenderer } from '@runtime/render/look'
 import { EffectView } from '@runtime/effects/view'
 import { updateEffectLighting } from '@runtime/effects/host'
+import type { EffectPictures } from '@runtime/effects/pictures'
+import { editorPictures } from './pictures'
 
 export type StageBackground = 'neutral' | 'dark' | 'dusk'
 
@@ -47,6 +49,8 @@ export interface StageOptions {
   seed?: number
   /** Draw particles bigger (thumbnails of wide effects with tiny particles). */
   particleScale?: number
+  /** Where the effect's own pictures come from (default the editor's; load them first: `loadEffectFresh`). */
+  pictures?: EffectPictures
 }
 
 let shared: { renderer: WebGLRenderer; canvas: HTMLCanvasElement } | null = null
@@ -81,7 +85,7 @@ export class EffectStage {
     this.sun.position.set(3, 6, 4)
     this.scene.add(this.ground, this.ambient, this.sun, this.holder)
     const pixel = options.pixel ? (options.pixelsPerUnit ?? 16) : 0
-    this.view = new EffectView(doc, { seed: options.seed ?? 7, size: options.size, color: options.color, amount: options.amount, pixelsPerUnit: pixel, particleScale: options.particleScale })
+    this.view = new EffectView(doc, { seed: options.seed ?? 7, size: options.size, color: options.color, amount: options.amount, pixelsPerUnit: pixel, particleScale: options.particleScale, pictures: options.pictures ?? editorPictures })
     this.holder.add(this.view.object)
     // Tall effects (fireworks, smoke columns) are framed by their height.
     const tall = /firework|column|chimney|waterfall/.test(doc.name.toLowerCase())

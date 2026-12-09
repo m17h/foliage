@@ -91,6 +91,7 @@ export class EffectPlayback implements EffectPlayer {
       props: s.props,
       pooledLight: true,
       pixelsPerUnit: this.context.pixelsPerUnit(s.style),
+      pictures: this.context.assets.pictures,
     })
     this.anchor.add(view.object)
     view.timeScale = this._speed
@@ -317,13 +318,15 @@ export class EffectsManager implements Effects {
   async warm(names: readonly string[]): Promise<void> {
     const refs = [...new Set(names.map((n) => effectRef(n)))].filter((r) => !this.warmed.has(r))
     const docs = await Promise.all(refs.map((r) => this.context.assets.load(r).catch(() => null)))
+    // Their own pictures too, so the first spawn shows them at once.
+    await Promise.all(docs.map((doc) => (doc ? this.context.assets.pictures.load(doc).catch(() => undefined) : undefined)))
     const style = EffectComponentSchema.parse({}).style
     this.warmGroup.name = 'Effects warming up'
     for (const [i, ref] of refs.entries()) {
       const doc = docs[i]
       if (!doc) continue
       // No light of its own (a new point light would recompile every lit material); light comes from the pool when spawned.
-      const view = new EffectView(doc, { seed: 1, light: false, pooledLight: true, pixelsPerUnit: this.context.pixelsPerUnit(style) })
+      const view = new EffectView(doc, { seed: 1, light: false, pooledLight: true, pixelsPerUnit: this.context.pixelsPerUnit(style), pictures: this.context.assets.pictures })
       view.sim.stop()
       this.warmGroup.add(view.object)
       this.warmed.set(ref, view)

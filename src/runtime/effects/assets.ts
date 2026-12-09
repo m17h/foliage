@@ -6,6 +6,7 @@
  */
 import { isBuiltinEffect, parseEffect, BUILTIN_EFFECT_PREFIX, type EffectDoc } from '@shared/effects/format'
 import { builtinEffect, BUILTIN_EFFECT_IDS } from '@shared/effects/library'
+import { EffectPictures } from './pictures'
 
 export interface EffectAssetsOptions {
   url(path: string): string
@@ -13,6 +14,8 @@ export interface EffectAssetsOptions {
   read?(path: string): Promise<string | null>
   warn?(message: string): void
   onChange?(path: string): void
+  /** Shares a picture store (the editor's thumbnails and viewport); default one of its own. */
+  pictures?: EffectPictures
 }
 
 type Listener = (doc: EffectDoc | null) => void
@@ -26,7 +29,13 @@ export class EffectAssets {
   /** Texts `put` while a slider moved, whose saves may still land. */
   private readonly expected = new Map<string, string[]>()
 
-  constructor(private readonly options: EffectAssetsOptions) {}
+  /** The project's own particle pictures and palettes the effects use (`render.picture`, `pixel.palette`). */
+  readonly pictures: EffectPictures
+
+  constructor(private readonly options: EffectAssetsOptions) {
+    this.pictures = options.pictures ?? new EffectPictures({ url: options.url, warn: options.warn })
+    if (!options.pictures) this.pictures.subscribe(() => options.onChange?.(''))
+  }
 
   /** Already available (built-ins always), or undefined while loading / not asked for. */
   get(ref: string): EffectDoc | null | undefined {
@@ -116,6 +125,7 @@ export class EffectAssets {
    * echoes of its own saves): the effects keep the document they use.
    */
   invalidate(path: string): void {
+    this.pictures.invalidate(path)
     if (!this.docs.has(path) && !this.loading.has(path)) return
     const current = this.texts.get(path)
     const kept = this.docs.get(path)

@@ -29,6 +29,7 @@ import { openEffectPicker } from './EffectPicker'
 import { CurveField, GradientField } from './LifeControls'
 import { copyForObjects, effectFile, effectGesture, ownCopy, replaceEffect, startFrom, useEffectFile, type EffectGesture } from './effect-files'
 import { fieldLabel, fieldOps, fieldValue, visibleFields, type ParticleField } from './particle-fields'
+import { PaletteControl, PictureControl } from './PictureFields'
 
 /** Where gestures look up the file at the moment they start (a built-in becomes the own copy there). */
 interface Current {
@@ -54,7 +55,7 @@ function useFieldGesture(current: RefObject<Current>, field: ParticleField, part
   )
 }
 
-function FieldControl({ field, value, gesture }: { field: ParticleField; value: unknown; gesture: EffectGesture<unknown> }) {
+function FieldControl({ field, value, gesture, part }: { field: ParticleField; value: unknown; gesture: EffectGesture<unknown>; part: { doc: EffectDoc; emitter: Emitter; effect: string } }) {
   const c = field.control
   const live = {
     onChangeStart: gesture.begin,
@@ -118,6 +119,10 @@ function FieldControl({ field, value, gesture }: { field: ParticleField; value: 
       return <CurveField value={value as Curve} max={c.max} aria-label={field.label} className="flex-1" {...(live as object)} />
     case 'gradient':
       return <GradientField value={value as Gradient} aria-label={field.label} className="flex-1" {...(live as object)} />
+    case 'picture':
+      return <PictureControl field={field} value={String(value)} gesture={gesture} doc={part.doc} emitter={part.emitter} effect={part.effect} />
+    case 'palette':
+      return <PaletteControl field={field} value={String(value ?? '')} gesture={gesture} />
   }
 }
 
@@ -161,7 +166,7 @@ function FieldRowFor({ current, field, doc, emitter }: { current: RefObject<Curr
   const tall = field.control.kind === 'curve' || field.control.kind === 'gradient'
   return (
     <Field label={field.label} hint={field.hint} alignTop={tall}>
-      <FieldControl field={field} value={value} gesture={gesture} />
+      <FieldControl field={field} value={value} gesture={gesture} part={{ doc, emitter, effect: current.current.ref }} />
     </Field>
   )
 }

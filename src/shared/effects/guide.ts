@@ -47,9 +47,13 @@ partial effect (\`{ emitters: [{ name: "flames", rate: 60, forces: { gravity:
 removes one, \`null\` removes a field). On an object playing a built-in it
 makes that object's own copy first. The user also tunes effects by hand
 (Inspector › Particles: rate, lifetime, speed, gravity, size and color over
-life...); their values are kept unless you pass \`force: true\`, which is for
-when they asked for that change. Writing the whole file works too, but
-replaces what they tuned.
+life...). The editor records those fields in the file's \`hand\` record
+(\`"hand": { "flames": ["rate", "forces.gravity"], "@effect": ["loop"] }\`,
+per part name, \`@effect\` for the effect's own fields): \`set\` keeps their
+values unless you pass \`force: true\`, which is for when they asked for that
+change. Prefer \`set\`; if you write the whole file, keep every hand-set value
+and the \`hand\` record as they are (a write that drops them is flagged), and
+never add marks to it yourself.
 
 Each emitter: \`name\`; \`shape\` { type ${code(EMITTER_SHAPES)}, radius,
 size [x,y,z], angle (cone), surface (only the shell/rim), offset };

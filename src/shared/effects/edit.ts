@@ -262,7 +262,8 @@ export function patchOps(raw: EffectRaw, patch: Record<string, unknown>): { ops:
     ops.push({ kind: 'set', target: { emitter, path }, value: value === null ? undefined : clone(value) })
   }
   for (const [key, value] of Object.entries(patch)) {
-    if (key === 'format' || key === 'version') continue
+    // The record of what the user set by hand is the editor's to keep (markHand), not a setting.
+    if (key === 'format' || key === 'version' || key === 'hand') continue
     if (key !== 'emitters') {
       walk(raw[key], value, null, [key])
       continue
@@ -313,6 +314,142 @@ export interface TunedValue {
   value: unknown
 }
 
+// --- the file's record of what was set by hand ------------------------------------------------
+
+/**
+ * The key of the effect's own fields in the file's `hand` record (parts go by their name):
+ * `"hand": { "@effect": ["loop"], "flames": ["rate", "forces.gravity"] }`.
+ */
+export const HAND_EFFECT_KEY = '@effect'
+
+const handKeyOf = (target: FieldTarget) => target.emitter ?? HAND_EFFECT_KEY
+const handFieldOf = (target: FieldTarget) => target.path.join('.')
+
+/** The file's `hand` record (empty when it has none or it is not a record of lists). */
+export function handRecord(raw: EffectRaw): Record<string, string[]> {
+  const hand = raw.hand
+  if (!isPlainObject(hand)) return {}
+  const out: Record<string, string[]> = {}
+  for (const [key, list] of Object.entries(hand)) if (Array.isArray(list)) out[key] = list.filter((f): f is string => typeof f === 'string' && f.length > 0)
+  return out
+}
+
+/** The fields the file says were set by hand, each with the value it has now. */
+export function handValues(raw: EffectRaw): TunedValue[] {
+  const out: TunedValue[] = []
+  for (const [key, fields] of Object.entries(handRecord(raw))) {
+    const emitter = key === HAND_EFFECT_KEY ? null : key
+    if (emitter !== null && emitterIndex(raw, emitter) < 0) continue
+    for (const field of fields) {
+      const target = { emitter, path: field.split('.') }
+      out.push({ target, value: clone(readField(raw, target)) })
+    }
+  }
+  return out
+}
+
+/** Whether the file marks this field (exactly) as set by hand. */
+export function isHandMarked(raw: EffectRaw, target: FieldTarget): boolean {
+  return (handRecord(raw)[handKeyOf(target)] ?? []).includes(handFieldOf(target))
+}
+
+function withHand(raw: EffectRaw, hand: Record<string, string[]>): EffectRaw {
+  const tidy = Object.fromEntries(Object.entries(hand).filter(([, list]) => list.length > 0))
+  const { hand: _old, ...rest } = raw
+  void _old
+  // Kept last in the file: it is bookkeeping, read after the effect itself.
+  return Object.keys(tidy).length ? { ...rest, hand: tidy } : rest
+}
+
+/** The fields among `targets` the file does not mark yet (each once). */
+export function unmarkedFields(raw: EffectRaw, targets: readonly FieldTarget[]): FieldTarget[] {
+  const out: FieldTarget[] = []
+  for (const t of targets) {
+    if (isHandMarked(raw, t) || out.some((o) => fieldKey(o) === fieldKey(t))) continue
+    out.push({ emitter: t.emitter, path: [...t.path] })
+  }
+  return out
+}
+
+/** Marks fields as set by hand (the AI's later changes keep them). */
+export function markHand(raw: EffectRaw, targets: readonly FieldTarget[]): EffectRaw {
+  if (!targets.length) return raw
+  const hand = handRecord(raw)
+  for (const t of targets) {
+    const key = handKeyOf(t)
+    const list = hand[key] ?? []
+    if (!list.includes(handFieldOf(t))) hand[key] = [...list, handFieldOf(t)]
+  }
+  return withHand(raw, hand)
+}
+
+/** Takes the hand marks of these fields away (an undone hand change). */
+export function unmarkHand(raw: EffectRaw, targets: readonly FieldTarget[]): EffectRaw {
+  if (!targets.length || !isPlainObject(raw.hand)) return raw
+  const hand = handRecord(raw)
+  for (const t of targets) {
+    const key = handKeyOf(t)
+    if (hand[key]) hand[key] = hand[key].filter((f) => f !== handFieldOf(t))
+  }
+  return withHand(raw, hand)
+}
+
+/**
+ * The `hand` record after a change from `before` to `after`: marks of parts that are gone, and
+ * (with `changedToo`) of fields whose value changed, are dropped; the user's value is not there
+ * any more, so there is nothing of theirs to keep.
+ */
+export function pruneHand(before: EffectRaw, after: EffectRaw, changedToo: boolean): EffectRaw {
+  if (!isPlainObject(after.hand)) return after
+  const hand = handRecord(after)
+  let changed = false
+  for (const [key, fields] of Object.entries(hand)) {
+    const emitter = key === HAND_EFFECT_KEY ? null : key
+    if (emitter !== null && emitterIndex(after, emitter) < 0) {
+      delete hand[key]
+      changed = true
+      continue
+    }
+    if (!changedToo) continue
+    const keep = fields.filter((f) => {
+      const target = { emitter, path: f.split('.') }
+      return sameValue(readField(before, target), readField(after, target))
+    })
+    if (keep.length !== fields.length) {
+      hand[key] = keep
+      changed = true
+    }
+  }
+  return changed ? withHand(after, hand) : after
+}
+
+/**
+ * What the user set by hand in `before` that `after` changed or dropped ("flames rate",
+ * "smoke (removed)", "flames size (no longer marked as set by hand)"), compared as the engine
+ * reads them (defaults filled in). Empty when nothing of theirs was lost.
+ */
+export function effectHandDropped(before: EffectRaw, after: EffectRaw): string[] {
+  const a = validateEffect(before)
+  const b = validateEffect(after)
+  if (!a.ok || !b.ok) return []
+  const out: string[] = []
+  for (const [key, fields] of Object.entries(handRecord(before))) {
+    const emitter = key === HAND_EFFECT_KEY ? null : key
+    if (emitter !== null && !a.doc.emitters.some((e) => e.name === emitter)) continue
+    if (emitter !== null && !b.doc.emitters.some((e) => e.name === emitter)) {
+      out.push(`${emitter} (removed)`)
+      continue
+    }
+    for (const field of fields) {
+      const target = { emitter, path: field.split('.') }
+      const words = fieldWords(target)
+      if (!sameValue(docField(a.doc, target), docField(b.doc, target))) out.push(words)
+      else if (!isHandMarked(after, target)) out.push(`${words} (no longer marked as set by hand)`)
+    }
+  }
+  return out
+}
+
 /** Plain words for a field: "flames gravity", "light color". */
 export function fieldWords(target: FieldTarget): string {
   return [target.emitter, ...target.path].filter(Boolean).join(' ')
@@ -331,10 +468,10 @@ export function protectTuned(raw: EffectRaw, ops: readonly PatchOp[], tuned: Ite
     let hits: TunedValue[] = []
     if (op.kind === 'set') {
       const key = fieldKey(op.target)
-      hits = live.filter((t) => {
-        const k = fieldKey(t.target)
-        return (k === key && !sameValue(op.value, t.value)) || (t.target.emitter === op.target.emitter && k.startsWith(`${key}.`))
-      })
+      // The field itself, an object holding it, or a field inside it (a hand-set turbulence's
+      // scale): a hit when the change would leave the user's value different.
+      const touches = (k: string) => k === key || k.startsWith(`${key}.`) || key.startsWith(`${k}.`)
+      hits = live.filter((t) => t.target.emitter === op.target.emitter && touches(fieldKey(t.target)) && !sameValue(readField(writeField(raw, op.target, op.value), t.target), t.value))
     } else if (op.kind === 'remove-emitter') hits = live.filter((t) => t.target.emitter === op.name)
     if (hits.length) {
       for (const hit of hits) if (!kept.includes(hit)) kept.push(hit)
@@ -345,7 +482,9 @@ export function protectTuned(raw: EffectRaw, ops: readonly PatchOp[], tuned: Ite
 
 /**
  * The AI's partial effect merged into a file's JSON: the result checked as an
- * effect, which hand-tuned values were kept, and what changed.
+ * effect, which hand-tuned values were kept, and what changed. The fields the
+ * file's `hand` record names are kept as well as any `tuned` given; a forced
+ * change over one takes its mark away (the value is the AI's now).
  */
 export function mergeEffect(
   raw: EffectRaw,
@@ -354,8 +493,9 @@ export function mergeEffect(
 ): { ok: true; raw: EffectRaw; doc: EffectDoc; kept: TunedValue[]; changed: number; warnings: string[] } | { ok: false; error: string } {
   const planned = patchOps(raw, patch)
   if ('error' in planned) return { ok: false, error: planned.error }
-  const { ops, kept } = options.force ? { ops: planned.ops, kept: [] } : protectTuned(raw, planned.ops, options.tuned ?? [])
-  const next = applyPatchOps(raw, ops)
+  const tuned = [...handValues(raw), ...(options.tuned ?? [])]
+  const { ops, kept } = options.force ? { ops: planned.ops, kept: [] } : protectTuned(raw, planned.ops, tuned)
+  const next = pruneHand(raw, applyPatchOps(raw, ops), true)
   const checked = validateEffect(next)
   if (!checked.ok) return { ok: false, error: checked.error }
   return { ok: true, raw: next, doc: checked.doc, kept, changed: ops.length, warnings: checked.warnings }

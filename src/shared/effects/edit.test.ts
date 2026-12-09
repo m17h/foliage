@@ -5,7 +5,12 @@ import {
   applyOps,
   copyEffectRaw,
   curveToKeys,
+  effectHandDropped,
   effectUsers,
+  handValues,
+  markHand,
+  pruneHand,
+  unmarkHand,
   freeEffectPathIn,
   gradientToStops,
   inverseOps,
@@ -213,6 +218,66 @@ describe("merging the AI's changes", () => {
     ], tuned)
     expect(ops).toHaveLength(1)
     expect(kept).toHaveLength(1)
+  })
+})
+
+describe("the file's record of what the user set by hand", () => {
+  it('marks and unmarks fields per part and for the effect itself, and stays a valid effect', () => {
+    const raw = markHand(fire(), [
+      { emitter: 'flames', path: ['rate'] },
+      { emitter: 'flames', path: ['forces', 'gravity'] },
+      { emitter: null, path: ['loop'] },
+      { emitter: 'flames', path: ['rate'] },
+    ])
+    expect(raw.hand).toEqual({ flames: ['rate', 'forces.gravity'], '@effect': ['loop'] })
+    expect(validateEffect(raw).ok).toBe(true)
+    expect(handValues(raw).map((t) => [t.target.emitter, t.target.path.join('.'), t.value])).toEqual([
+      ['flames', 'rate', 40],
+      ['flames', 'forces.gravity', -2],
+      [null, 'loop', undefined],
+    ])
+    const back = unmarkHand(unmarkHand(raw, [{ emitter: 'flames', path: ['rate'] }, { emitter: 'flames', path: ['forces', 'gravity'] }]), [{ emitter: null, path: ['loop'] }])
+    // An empty record leaves the file as it was.
+    expect(back).not.toHaveProperty('hand')
+    expect(back).toEqual(fire())
+  })
+
+  it("the AI's merge keeps the file's hand-set values after a restart, and a forced change takes the mark", () => {
+    const raw = markHand(fire(), [{ emitter: 'flames', path: ['rate'] }])
+    const merged = mergeEffect(raw, { emitters: [{ name: 'flames', rate: 10, spread: 12 }] })
+    expect(merged.ok && (merged.raw.emitters as EffectRaw[])[0]!.rate).toBe(40)
+    expect(merged.ok && (merged.raw.emitters as EffectRaw[])[0]!.spread).toBe(12)
+    expect(merged.ok && merged.kept.map((k) => k.value)).toEqual([40])
+    expect(merged.ok && merged.raw.hand).toEqual({ flames: ['rate'] })
+    const forced = mergeEffect(raw, { emitters: [{ name: 'flames', rate: 10 }] }, { force: true })
+    expect(forced.ok && (forced.raw.emitters as EffectRaw[])[0]!.rate).toBe(10)
+    expect(forced.ok && forced.raw).not.toHaveProperty('hand')
+    // The AI cannot write the record itself.
+    const sneaky = mergeEffect(raw, { hand: { flames: [] } })
+    expect(sneaky.ok && sneaky.raw.hand).toEqual({ flames: ['rate'] })
+  })
+
+  it('keeps a field inside a hand-set object, and lets a change that leaves the value alone through', () => {
+    const raw = markHand(fire(), [{ emitter: 'flames', path: ['forces', 'turbulence'] }])
+    const inner = mergeEffect(raw, { emitters: [{ name: 'flames', forces: { turbulence: 2, gravity: -3 } }] })
+    expect(inner.ok && (inner.raw.emitters as EffectRaw[])[0]!.forces).toEqual({ gravity: -3, turbulence: 0.8 })
+    const same = mergeEffect(raw, { emitters: [{ name: 'flames', forces: { turbulence: 0.8 } }] })
+    expect(same.ok && same.kept).toEqual([])
+  })
+
+  it('a removed part takes its marks along', () => {
+    const raw = markHand(fire(), [{ emitter: 'smoke', path: ['rate'] }, { emitter: 'flames', path: ['rate'] }])
+    const without = { ...raw, emitters: (raw.emitters as EffectRaw[]).slice(0, 1) }
+    expect(pruneHand(raw, without, false).hand).toEqual({ flames: ['rate'] })
+  })
+
+  it('names what a whole-file write lost: changed values, removed parts and dropped marks', () => {
+    const raw = markHand(fire(), [{ emitter: 'flames', path: ['rate'] }, { emitter: 'smoke', path: ['color'] }, { emitter: null, path: ['loop'] }])
+    expect(effectHandDropped(raw, raw)).toEqual([])
+    // The same values written differently (a default written out) are not a loss.
+    expect(effectHandDropped(raw, { ...raw, loop: true })).toEqual([])
+    const rewritten = { ...fire(), emitters: [{ ...(fire().emitters as EffectRaw[])[0]!, rate: 90 }] }
+    expect(effectHandDropped(raw, rewritten)).toEqual(['flames rate', 'smoke (removed)', 'loop (no longer marked as set by hand)'])
   })
 })
 

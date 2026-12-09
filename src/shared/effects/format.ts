@@ -303,6 +303,11 @@ export const EffectFieldsSchema = z.strictObject({
   /** The sound it carries (a built-in or project sound) in scenes with automatic sound; loops while it plays, one-shots when it starts. */
   sound: z.string().min(1).max(500).optional(),
   pixel: PixelVariantSchema.default(PixelVariantSchema.parse({})),
+  /**
+   * Fields the user set by hand, per part name ("@effect" for the effect's own), as dotted paths
+   * ("forces.gravity"): the editor writes it, and Claude's changes keep these values.
+   */
+  hand: z.record(z.string().min(1).max(80), z.array(z.string().min(1).max(120)).max(100)).optional(),
 })
 
 export const EffectDocSchema = EffectFieldsSchema.extend({

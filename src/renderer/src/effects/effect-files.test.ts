@@ -249,6 +249,48 @@ describe("the AI's changes and the user's values", () => {
     expect(files._tunedKeys(path)).toEqual([])
   })
 
+  it('saves what the user set by hand in the file, so it is kept after the editor restarts', async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    files.changeEffect(path, 'rate', [{ emitter: 'flames', path: ['rate'], value: 60 }])
+    files.changeEffect(path, 'loop', [{ emitter: null, path: ['loop'], value: false }])
+    await flush()
+    expect(read(path).hand).toEqual({ flames: ['rate'], '@effect': ['loop'] })
+    // A restart: nothing in memory, only the file.
+    files.reset()
+    history.length = 0
+    await open(path)
+    expect(files._tunedKeys(path)).toEqual(['flames/rate', '/loop'])
+    aiEdit = true
+    const result = await files.aiChangeEffect(path, { loop: true, emitters: [{ name: 'flames', rate: 5 }] }, false)
+    expect(result.kept.map((k) => k.value)).toEqual([false, 60])
+    expect(read(path).emitters[0]!.rate).toBe(60)
+    expect(read(path).loop).toBe(false)
+  })
+
+  it('an old file without a record opens and saves unchanged until a hand change', async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    expect(files._tunedKeys(path)).toEqual([])
+    aiEdit = true
+    files.changeEffect(path, 'rate', [{ emitter: 'flames', path: ['rate'], value: 41 }])
+    await flush()
+    expect(read(path)).not.toHaveProperty('hand')
+  })
+
+  it('removing a part by hand drops its marks; undo brings them back', async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    files.changeEffect(path, 'smoke rate', [{ emitter: 'smoke', path: ['rate'], value: 6 }])
+    const raw = files.effectFile(path)!.raw!
+    files.replaceEffect(path, 'Remove smoke', { ...raw, emitters: (raw.emitters as unknown[]).slice(0, 1) })
+    await flush()
+    expect(read(path)).not.toHaveProperty('hand')
+    undo()
+    await flush()
+    expect(read(path).hand).toEqual({ smoke: ['rate'] })
+  })
+
   it('reports a mistake in the change without touching the file', async () => {
     const path = 'effects/fire.effect.json'
     await open(path)

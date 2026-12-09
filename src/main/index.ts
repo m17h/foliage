@@ -20,6 +20,7 @@ import { applyDevDockIcon, devWindowIcon } from './app-icon'
 import { migrateUserData } from './user-data-migration'
 import { LEGACY } from '@shared/naming'
 import { setupPackagedApp } from './packaged'
+import { ThumbCache } from './thumbs'
 
 declare const __APP_VERSION__: string
 
@@ -199,6 +200,10 @@ function registerAppIpc(): void {
     platform: process.platform as AppInfo['platform'],
     dev: isDev,
   }))
+  // Thumbnails drawn once and read back in later sessions (the effect picker's moving pictures).
+  const thumbs = new ThumbCache(join(app.getPath('userData'), 'thumbs'))
+  handle('thumbs:read', (kind, key) => thumbs.read(kind, key))
+  handle('thumbs:write', (kind, key, base64) => thumbs.write(kind, key, base64))
 }
 
 void app.whenReady().then(() => {

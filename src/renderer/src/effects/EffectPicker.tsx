@@ -1,36 +1,41 @@
 /**
- * Add > Effect: every effect with a moving picture, grouped in plain words
- * (Fire, Smoke, Water, Magic, Nature, Impacts) plus the project's own
- * effects. Picking one places it in the middle of the view, on the ground,
- * playing. The same picker swaps the effect of a selected object and
+ * Add > Effect: every effect with a moving picture, the project's own first
+ * ("Your effects"), then the built-ins by kind (Fire, Smoke, Water, Magic,
+ * Nature, Impacts). Picking one places it in the middle of the view, on the
+ * ground, playing. The same picker swaps the effect of a selected object and
  * chooses a behavior's effect setting: then it shows the current choice on
  * top, with "Make my own from this" (a built-in becomes the project's own
  * copy, which is then chosen) and, for settings, "No effect".
  *
- * Thumbnails are short strips of frames rendered by the runtime (stage.ts)
- * and played back by CSS, so the open picker costs no GPU time; they are
- * made one per animation frame so the dialog opens at once. A project
- * effect's strip is made again when its file changes (by hand or by the AI),
- * the old one showing until the new one is ready.
+ * Search covers names, tags, kinds and the about text, best match first;
+ * quick filters show only effects that repeat or that play once. Versions of
+ * one effect (`family`) are one card with each version on it. The list is
+ * virtual: only the rows on screen are drawn, and only their thumbnails are
+ * made (effect-thumbs.tsx, kept on disk between sessions), so hundreds of
+ * effects stay smooth. The model (items, ranking, cards, rows) is pure:
+ * picker-model.ts.
  */
-import { useEffect, useMemo, useState } from 'react'
-import { Copy, Flame, Sparkles } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown, Copy, Flame } from 'lucide-react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { create } from 'zustand'
-import { EFFECT_CATEGORIES, isEffectPath, type EffectCategory } from '@shared/effects/format'
+import { isEffectPath } from '@shared/effects/format'
 import { builtinEffect, builtinEffectInfos, CATEGORY_LABELS } from '@shared/effects/library'
-import { Button, Dialog, DialogContent, IconButton, SearchInput, toast } from '@/components/ui'
 import { effectDisplayName, effectRefOf } from '@shared/effects/refs'
+import { Button, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, IconButton, SearchInput, SegmentedControl, toast } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useProjectStore } from '@/store/project'
 import { useSceneStore } from '@/store/scene'
 import { getFileIndex } from '@/panels/assets/file-index'
-import { bridge } from '@/lib/bridge'
-import { renderThumbnailStrip } from './stage'
-import { loadEffectFresh } from './effect-handlers'
 import { addEffect } from './actions'
 import { copyBuiltin, flushEffectSaves } from './effect-files'
+import { EffectThumbnail, THUMB_H, THUMB_W, useOnce } from './effect-thumbs'
 import { openEffectWorkbench } from './workbench/store'
 import { EffectStyleButton } from './EffectStyleCard'
+import { groupCards, pickerRows, playFilter, PROJECT_GROUP, rankEffects, type PickerCard, type PickerItem, type PlayFilter } from './picker-model'
+import { useProjectEffects } from './project-effects'
+
+export { EffectThumbnail } from './effect-thumbs'
 
 export interface EffectPickerOptions {
   /** The dialog's title and the line under it (default: choosing the selected object's effect). */
@@ -66,171 +71,22 @@ export function openEffectPicker(onPick?: (ref: string) => void, options?: Effec
   useEffectPicker.getState().show(onPick, options)
 }
 
-const THUMB_W = 132
-const THUMB_H = 92
-const FRAMES = 14
-
-interface Strip {
-  url: string
-  seconds: number
-}
-
-const strips = new Map<string, Strip>()
-/** The newest strip of each effect and style, shown while a changed file's new one is made. */
-const latest = new Map<string, Strip>()
-/** Whether each effect plays once (read with its strip: project effects say so in their file). */
-const plays = new Map<string, { once: boolean }>()
-/** Each project effect's version: one more each time its file changes. */
-const versions = new Map<string, number>()
-const listeners = new Set<() => void>()
-const queue: { key: string; ref: string; pixel: boolean }[] = []
-let pumping = false
-const notify = () => {
-  for (const fn of listeners) fn()
-}
-
-const normalize = (path: string) => path.replaceAll('\\', '/').replace(/^\.\//, '')
-const changeTimers = new Map<string, ReturnType<typeof setTimeout>>()
-let watching = false
-
-/** Watches project effect files: a change makes their pictures again (once it settles: a slider drag saves often). */
-function watchFiles(): void {
-  if (watching || typeof window === 'undefined' || !(window as { bridge?: unknown }).bridge) return
-  watching = true
-  bridge.on('project:fileChanged', (event) => {
-    const path = normalize(event.path)
-    if (event.isDirectory || !isEffectPath(path) || !versions.has(path)) return
-    clearTimeout(changeTimers.get(path))
-    changeTimers.set(
-      path,
-      setTimeout(() => {
-        changeTimers.delete(path)
-        versions.set(path, (versions.get(path) ?? 0) + 1)
-        for (const key of [...strips.keys()]) if (key.startsWith(`${path}|`)) strips.delete(key)
-        notify()
-      }, 350),
-    )
-  })
-}
-
-function pump(): void {
-  if (pumping) return
-  pumping = true
-  const next = async () => {
-    const job = queue.shift()
-    if (!job) {
-      pumping = false
-      return
-    }
-    if (!strips.has(job.key)) {
-      try {
-        const doc = job.ref.startsWith('builtin:') ? builtinEffect(job.ref.slice(8)) : (await loadEffectFresh(job.ref)).doc
-        if (doc) {
-          const strip = renderThumbnailStrip(doc, THUMB_W * 2, THUMB_H * 2, FRAMES, { pixel: job.pixel, pixelsPerUnit: 16 })
-          strips.set(job.key, strip)
-          latest.set(baseKey(job.ref, job.pixel), strip)
-          plays.set(job.ref, { once: !doc.loop })
-        }
-      } catch {
-        // A broken file shows its name without a picture.
-      }
-      notify()
-    }
-    requestAnimationFrame(() => void next())
-  }
-  requestAnimationFrame(() => void next())
-}
-
-const baseKey = (ref: string, pixel: boolean) => `${ref}|${pixel ? 'p' : 's'}`
-
-/** Re-renders when a strip is made or an effect file changes. */
-function useStripBump(): void {
-  const [, bump] = useState(0)
-  useEffect(() => {
-    const fn = () => bump((n) => n + 1)
-    listeners.add(fn)
-    return () => void listeners.delete(fn)
-  }, [])
-}
-
-/** A moving thumbnail of an effect (a built-in's made once per session, a project effect's again when its file changes). */
-function useStrip(ref: string, pixel: boolean): Strip | null {
-  useStripBump()
-  const builtin = ref.startsWith('builtin:')
-  if (!builtin && !versions.has(ref)) versions.set(ref, 0)
-  const key = `${baseKey(ref, pixel)}|${builtin ? 0 : versions.get(ref)}`
-  useEffect(() => {
-    if (!builtin) watchFiles()
-    if (!strips.has(key) && !queue.some((j) => j.key === key)) {
-      queue.push({ key, ref, pixel })
-      pump()
-    }
-  }, [key, ref, pixel, builtin])
-  return strips.get(key) ?? latest.get(baseKey(ref, pixel)) ?? null
-}
-
-/** Whether a project effect plays once, known once its picture is made (null until then). */
-function useOnce(ref: string): boolean | null {
-  useStripBump()
-  return plays.get(ref)?.once ?? null
-}
-
-const STYLE_ID = 'foliage-effect-strip'
-function ensureStripStyle(): void {
-  if (document.getElementById(STYLE_ID)) return
-  const style = document.createElement('style')
-  style.id = STYLE_ID
-  style.textContent = `@keyframes foliage-effect-strip { from { background-position: 0% 0; } to { background-position: 100% 0; } }
-@media (prefers-reduced-motion: reduce) { [data-effect-strip] { animation-play-state: paused !important; } }`
-  document.head.appendChild(style)
-}
-
-export function EffectThumbnail({ effect, pixel, className }: { effect: string; pixel: boolean; className?: string }) {
-  const strip = useStrip(effect, pixel)
-  useEffect(ensureStripStyle, [])
-  return (
-    <span
-      aria-hidden
-      data-effect-strip=""
-      className={cn('block bg-[#22262e]', pixel && '[image-rendering:pixelated]', className)}
-      style={
-        strip
-          ? {
-              backgroundImage: `url(${strip.url})`,
-              backgroundSize: `${FRAMES * 100}% 100%`,
-              animation: `foliage-effect-strip ${strip.seconds}s steps(${FRAMES - 1}, jump-none) infinite`,
-            }
-          : undefined
-      }
-    >
-      {strip ? null : <Sparkles className="m-auto mt-[30%] size-4 text-fg-subtle" strokeWidth={1.75} />}
-    </span>
-  )
-}
-
-interface Item {
-  ref: string
-  name: string
-  description: string
-  group: string
-  /** Plays once; null: a project effect not read yet (its card asks `useOnce`). */
-  once: boolean | null
-}
-
-const GROUP_ORDER: string[] = [...EFFECT_CATEGORIES.filter((c) => c !== 'other').map((c) => CATEGORY_LABELS[c]), 'Your effects', CATEGORY_LABELS.other]
-
-function useItems(): Item[] {
+/** Every effect the picker lists: the built-ins and the project's own (read for their names, tags and kinds). */
+function useItems(): PickerItem[] {
   const files = useProjectStore((s) => s.files)
-  return useMemo(() => {
-    const builtins: Item[] = builtinEffectInfos().map((e) => ({ ref: e.ref, name: e.name, description: e.description, group: CATEGORY_LABELS[e.category as EffectCategory], once: !e.loop }))
-    const own: Item[] = getFileIndex(files)
-      .all.filter((n) => n.kind === 'file' && isEffectPath(n.path))
-      .map((n) => ({ ref: n.path, name: n.name.replace(/\.effect\.json$/i, ''), description: n.path, group: 'Your effects', once: null }))
-    return [...builtins, ...own]
-  }, [files])
+  const paths = useMemo(() => getFileIndex(files).all.filter((n) => n.kind === 'file' && isEffectPath(n.path)).map((n) => n.path), [files])
+  const reads = useProjectEffects(paths)
+  const builtins = useMemo<PickerItem[]>(() => builtinEffectInfos().map((e) => ({ ref: e.ref, name: e.name, description: e.description, category: e.category, tags: e.tags, family: e.family, once: !e.loop, group: CATEGORY_LABELS[e.category] })), [])
+  const own = useMemo(() => paths.map((path): PickerItem => {
+    const doc = reads.get(path)?.doc ?? null
+    const stem = path.split('/').pop()!.replace(/\.effect\.json$/i, '')
+    return { ref: path, name: doc?.name ?? stem, description: doc?.description || path, category: doc?.category ?? 'other', tags: doc?.tags ?? [], family: doc?.family ?? null, once: doc ? !doc.loop : null, group: PROJECT_GROUP }
+  }), [paths, reads])
+  // The user's own collection ("My effects") joins here as another source of items.
+  return useMemo(() => [...own, ...builtins], [own, builtins])
 }
 
-function OnceBadge({ item }: { item: Item }) {
+function OnceBadge({ item }: { item: PickerItem }) {
   const read = useOnce(item.ref)
   return (item.once ?? read) ? <span className="shrink-0 text-2xs text-fg-subtle">once</span> : null
 }
@@ -283,6 +139,12 @@ function CurrentChoice({ current, pixel, none, onPick, onOpen }: { current: stri
   )
 }
 
+const FILTERS: { value: PlayFilter; label: string; tooltip: string }[] = [
+  { value: 'all', label: 'All', tooltip: 'Every effect' },
+  { value: 'loops', label: 'Repeats', tooltip: 'Effects that play again and again: fire, fountains, fireflies' },
+  { value: 'once', label: 'Once', tooltip: 'Effects that play once: hits, explosions, pickups' },
+]
+
 export function EffectPicker() {
   const open = useEffectPicker((s) => s.open)
   const onPick = useEffectPicker((s) => s.onPick)
@@ -290,18 +152,12 @@ export function EffectPicker() {
   const hide = useEffectPicker((s) => s.hide)
   const pixel = useSceneStore((s) => s.doc?.mode === '2d')
   const [query, setQuery] = useState('')
-  const items = useItems()
+  const [filter, setFilter] = useState<PlayFilter>('all')
   useEffect(() => {
     if (open) setQuery('')
   }, [open])
 
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const list = q ? items.filter((i) => `${i.name} ${i.group} ${i.description}`.toLowerCase().includes(q)) : items
-    return GROUP_ORDER.map((group) => ({ group, items: list.filter((i) => i.group === group) })).filter((g) => g.items.length)
-  }, [items, query])
-
-  const pick = (item: Item) => {
+  const pick = (item: PickerItem) => {
     hide()
     if (onPick) onPick(item.ref)
     else addEffect(item.ref, item.name)
@@ -326,49 +182,148 @@ export function EffectPicker() {
         footer={<EffectStyleButton />}
       >
         {onPick && options.current !== undefined ? <CurrentChoice current={options.current} pixel={pixel} none={!!options.none} onPick={pickRef} onOpen={openInWorkbench} /> : null}
-        <SearchInput value={query} onValueChange={setQuery} placeholder="Search effects" autoFocus className="mb-3" />
-        <div className="-mx-1 max-h-[60vh] overflow-y-auto px-1" data-testid="effect-picker">
-          {shown.length === 0 ? <p className="py-6 text-center text-sm text-fg-muted">No effect matches “{query}”.</p> : null}
-          {shown.map(({ group, items: groupItems }) => (
-            <section key={group} className="mb-3">
-              <h3 className="pb-1.5 text-2xs font-medium uppercase tracking-wide text-fg-subtle">{group}</h3>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-2">
-                {groupItems.map((item) => (
-                  <div key={item.ref} className="group/card relative min-w-0">
-                    <button
-                      type="button"
-                      title={item.description}
-                      data-effect={item.ref}
-                      aria-pressed={chosen !== null ? chosen === item.ref : undefined}
-                      onClick={() => pick(item)}
-                      className={cn(
-                        'group flex w-full min-w-0 flex-col overflow-hidden rounded-md border text-left transition-colors duration-100 ease-out hover:border-line-strong focus-visible:border-accent focus-visible:outline-none',
-                        chosen === item.ref ? 'border-accent' : 'border-line',
-                      )}
-                    >
-                      <EffectThumbnail effect={item.ref} pixel={pixel} className="aspect-[132/92] w-full" />
-                      <span className="flex items-center justify-between gap-1 bg-raised px-2 py-1 text-xs text-fg-muted group-hover:text-fg">
-                        <span className="truncate">{item.name}</span>
-                        <OnceBadge item={item} />
-                      </span>
-                    </button>
-                    {/* Open it on its own, with every setting (effects/workbench). */}
-                    <IconButton
-                      label="Open in workbench"
-                      icon={Flame}
-                      variant="subtle"
-                      tooltipSide="bottom"
-                      data-testid="effect-picker-open"
-                      className="absolute top-1 right-1 opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100"
-                      onClick={() => openInWorkbench(item.ref)}
-                    />
-                  </div>
-                ))}
-              </div>
-            </section>
-          ))}
+        <div className="mb-3 flex items-center gap-2">
+          <SearchInput value={query} onValueChange={setQuery} placeholder="Search effects: name, kind or a word like hit, coin, magic" autoFocus className="min-w-0 flex-1" data-testid="effect-picker-search" />
+          <SegmentedControl<PlayFilter> value={filter} options={FILTERS} aria-label="Show" onValueChange={setFilter} />
         </div>
+        {open ? <Results query={query} filter={filter} pixel={pixel} chosen={chosen} onPick={pick} onOpen={openInWorkbench} /> : null}
       </DialogContent>
     </Dialog>
+  )
+}
+
+const GAP = 8
+const MIN_CARD = 124
+/** The name line under a thumbnail. */
+const CAPTION = 24
+const HEADER = 30
+
+/** The effects, searched, filtered and grouped, as a virtual grid. */
+function Results({ query, filter, pixel, chosen, onPick, onOpen }: { query: string; filter: PlayFilter; pixel: boolean; chosen: string | null; onPick: (item: PickerItem) => void; onOpen: (ref: string) => void }) {
+  const items = useItems()
+  const scroller = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    const measure = () => setWidth(el.clientWidth - 8)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const searching = query.trim().length > 0
+  const groups = useMemo(() => {
+    const shown = rankEffects(playFilter(items, filter), query)
+    // A search shows the best matches first, in one list; browsing shows the groups.
+    return searching ? (shown.length ? [{ group: `${shown.length} effect${shown.length === 1 ? '' : 's'} match`, cards: groupCards(shown.map((i) => ({ ...i, group: 'found' })), true)[0]!.cards }] : []) : groupCards(shown)
+  }, [items, filter, query, searching])
+  const columns = Math.max(1, Math.floor((width + GAP) / (MIN_CARD + GAP)))
+  const cardWidth = width ? (width - GAP * (columns - 1)) / columns : MIN_CARD
+  const rows = useMemo(() => pickerRows(groups, columns), [groups, columns])
+  const cardRow = Math.round((cardWidth * THUMB_H) / THUMB_W + CAPTION + 2 + GAP)
+  const virtual = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: (i) => (rows[i]?.kind === 'header' ? HEADER : cardRow),
+    getItemKey: (i) => rows[i]?.key ?? i,
+    overscan: 2,
+  })
+  useEffect(() => virtual.measure(), [cardRow, columns, rows]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => virtual.scrollToOffset(0), [query, filter]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div ref={scroller} className="-mx-1 h-[60vh] overflow-y-auto px-1" data-testid="effect-picker">
+      {rows.length === 0 ? (
+        <p className="py-6 text-center text-sm text-fg-muted">{searching ? `No effect matches “${query.trim()}”.` : filter === 'once' ? 'No effect plays once.' : 'No effect repeats.'}</p>
+      ) : null}
+      <div className="relative w-full" style={{ height: virtual.getTotalSize() }}>
+        {width
+          ? virtual.getVirtualItems().map((v) => {
+              const row = rows[v.index]!
+              return (
+                <div key={v.key} data-index={v.index} ref={virtual.measureElement} className="absolute top-0 left-0 w-full" style={{ transform: `translateY(${v.start}px)` }}>
+                  {row.kind === 'header' ? (
+                    <h3 className="flex h-[30px] items-end gap-1.5 pb-1.5 text-2xs font-medium tracking-wide text-fg-subtle uppercase" data-testid="effect-picker-group">
+                      {row.group}
+                      {!searching ? <span className="font-normal tabular normal-case">{row.count}</span> : null}
+                    </h3>
+                  ) : (
+                    <div className="grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: GAP, paddingBottom: GAP }}>
+                      {row.cards.map((card) => (
+                        <EffectCard key={card.key} card={card} pixel={pixel} chosen={chosen} onPick={onPick} onOpen={onOpen} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })
+          : null}
+      </div>
+    </div>
+  )
+}
+
+/** One effect (or one family of versions: the first shown, each version in its menu). */
+function EffectCard({ card, pixel, chosen, onPick, onOpen }: { card: PickerCard; pixel: boolean; chosen: string | null; onPick: (item: PickerItem) => void; onOpen: (ref: string) => void }) {
+  const item = card.lead
+  const versions = card.versions.length
+  const picked = chosen !== null && card.versions.some((v) => v.ref === chosen)
+  const tags = item.tags.length ? ` · ${item.tags.join(', ')}` : ''
+  return (
+    <div className="group/card relative min-w-0">
+      <button
+        type="button"
+        title={`${item.description}${tags}`}
+        data-effect={item.ref}
+        aria-pressed={chosen !== null ? picked : undefined}
+        onClick={() => onPick(item)}
+        className={cn(
+          'group flex w-full min-w-0 flex-col overflow-hidden rounded-md border text-left transition-colors duration-100 ease-out hover:border-line-strong focus-visible:border-accent focus-visible:outline-none',
+          picked ? 'border-accent' : 'border-line',
+        )}
+      >
+        <EffectThumbnail effect={item.ref} pixel={pixel} className="aspect-[132/92] w-full" />
+        <span className="flex h-6 items-center justify-between gap-1 bg-raised px-2 text-xs text-fg-muted group-hover:text-fg">
+          <span className="truncate">{item.name}</span>
+          <OnceBadge item={item} />
+        </span>
+      </button>
+      {versions > 1 ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={`${versions} versions of ${item.name}`}
+              data-testid="effect-picker-versions"
+              className="absolute right-1 bottom-7 flex h-5 items-center gap-0.5 rounded-sm bg-black/55 pr-1 pl-1.5 text-2xs text-white/90 hover:bg-black/75 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            >
+              {versions} versions <ChevronDown size={10} strokeWidth={2} aria-hidden />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-48">
+            <DropdownMenuLabel>Versions</DropdownMenuLabel>
+            {card.versions.map((v) => (
+              <DropdownMenuItem key={v.ref} onSelect={() => onPick(v)}>
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <EffectThumbnail effect={v.ref} pixel={pixel} className="h-[23px] w-[33px] shrink-0 rounded-sm" />
+                  <span className="truncate">{v.name}</span>
+                </span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+      {/* Open it on its own, with every setting (effects/workbench). */}
+      <IconButton
+        label="Open in workbench"
+        icon={Flame}
+        variant="subtle"
+        tooltipSide="bottom"
+        data-testid="effect-picker-open"
+        className="absolute top-1 right-1 opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100"
+        onClick={() => onOpen(item.ref)}
+      />
+    </div>
   )
 }

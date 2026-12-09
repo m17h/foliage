@@ -152,6 +152,10 @@ export interface IpcInvokeMap {
 
   /** Runs a paint script in the isolated paint sandbox (see src/main/pixel/sandbox.ts). */
   'pixel:runScript': { args: [request: PaintRunRequest]; result: PaintRunResult }
+  /** A thumbnail cached in the user's app data (main/thumbs.ts): the PNG as base64, or null. The key names exactly what was drawn. */
+  'thumbs:read': { args: [kind: 'effects', key: string]; result: string | null }
+  /** Keeps a thumbnail (PNG as base64) in the cache; old ones are pruned. */
+  'thumbs:write': { args: [kind: 'effects', key: string, base64: string]; result: void }
 
   /** Optional outside services (per user). The renderer never receives a token back. */
   'connections:getState': { args: []; result: ConnectionsState }
@@ -290,6 +294,8 @@ export const IPC_INVOKE_CHANNELS = [
   'motion:useClip',
   'motion:revealPacks',
   'pixel:runScript',
+  'thumbs:read',
+  'thumbs:write',
   'connections:getState',
   'connections:setToken',
   'connections:check',

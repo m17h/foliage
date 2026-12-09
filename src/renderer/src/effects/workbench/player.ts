@@ -22,6 +22,8 @@ export interface PlayerSetup {
   framing: StageFraming
   /** 2D: seen from the side or from above (the scene's). */
   plane2d?: 'side' | 'top'
+  /** Drawn by the takes' own renderer (the workbench's Takes strip). */
+  renderer?: 'takes'
 }
 
 /** Seconds a one-shot rests at its end before it plays again. */
@@ -114,7 +116,7 @@ export class WorkbenchPlayer {
   }
 
   private make(doc: EffectDoc, setup: PlayerSetup): EffectStage {
-    const stage = new EffectStage(doc, { pixel: setup.pixel, pixelsPerUnit: setup.pixelsPerUnit, look: setup.look, motion: setup.motion, hidden: setup.hidden, plane2d: setup.plane2d })
+    const stage = new EffectStage(doc, { pixel: setup.pixel, pixelsPerUnit: setup.pixelsPerUnit, look: setup.look, motion: setup.motion, hidden: setup.hidden, plane2d: setup.plane2d, renderer: setup.renderer })
     stage.setBackground(setup.set)
     return stage
   }

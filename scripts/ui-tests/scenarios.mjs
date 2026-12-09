@@ -844,6 +844,54 @@ export const scenarios = [
     },
   },
   {
+    name: 'Effect takes: open the workbench, make takes, keep one (pinned, one undo step), pin a setting, undo',
+    async run(t) {
+      const { app } = t
+      await newProject(t, '2d')
+      await app.eval(`${S}.scene.getState().createFromPreset('empty', { name: 'Torch', position: [0, 0, 0], components: { effect: { effect: 'builtin:torch' } }, select: true })`)
+      await app.waitFor(`document.querySelector('[data-testid=particles-open-workbench]')`, "the inspector's Open in workbench")
+      await app.click('[data-testid=particles-open-workbench]')
+      await app.waitFor(`document.querySelector('[data-testid=workbench-title]')?.textContent === 'Torch'`, 'the workbench to open on the torch', 20_000)
+
+      // Takes: six live previews under the stage.
+      await app.click('[data-testid=workbench-takes-button]')
+      await app.waitFor(`document.querySelectorAll('[data-testid=takes-grid] [data-testid^=take-]').length === 6`, 'six takes')
+      await app.waitFor(`[...document.querySelectorAll('[data-testid=takes-grid] canvas')].every((c) => c.width > 50)`, 'the takes to draw')
+      const titles = `[...document.querySelectorAll('[data-testid=takes-grid] [data-testid^=take-]')].map((b) => b.getAttribute('aria-label')).join('|')`
+      const first = await app.eval(titles)
+      await app.click('[data-testid=takes-shuffle]')
+      await app.waitFor(`${titles} !== ${JSON.stringify(first)}`, 'Shuffle to make new takes')
+
+      // Keep the second take: the project's own copy plays it, what it changed is pinned (marked as set by hand).
+      await app.click('[data-testid=take-1]')
+      const copy = 'effects/my-torch.effect.json'
+      const raw = `window.__foliageEffects.particles.effectFile(${JSON.stringify(copy)})?.raw`
+      await app.waitFor(`!!${raw}?.hand`, 'the kept take to be pinned in the copy')
+      await app.waitFor(`document.querySelector('[data-testid=takes-status]')?.textContent.includes('Kept take 2')`, 'the strip to say which take was kept')
+      await app.shot('takes-kept')
+      const kept = await app.eval(`JSON.stringify(${raw})`)
+
+      // A pinned setting never changes in new takes: pin the flames' speed, then shuffle a few times.
+      await app.eval(`window.__foliageEffects.workbench.store.getState().set({ part: 'flames' })`)
+      await app.waitFor(`document.querySelector('[data-testid=pin-speed]')`, "the flames' speed pin")
+      const pinnedBefore = await app.eval(`!!${raw}.hand?.flames?.includes('speed')`)
+      if (!pinnedBefore) {
+        await app.eval(`document.querySelector('[data-testid=pin-speed]').click()`)
+        await app.waitFor(`${raw}.hand?.flames?.includes('speed')`, "the flames' speed to be pinned")
+      }
+
+      // Undo (the world's Ctrl+Z) takes the pin away, then the kept take.
+      await app.eval(`document.activeElement?.blur()`)
+      if (!pinnedBefore) {
+        await app.key('z', ['control'])
+        await app.waitFor(`JSON.stringify(${raw}) === ${JSON.stringify(kept)}`, 'undo to take the pin away')
+      }
+      await app.key('z', ['control'])
+      await app.waitFor(`!${raw}?.hand`, 'undo to take the kept take back')
+      expect((await app.eval(`JSON.stringify(${raw}.emitters.map((e) => e.name))`)) === JSON.stringify(['flames', 'core', 'sparks', 'smoke', 'glow']), 'Undo did not leave the torch as copied.')
+    },
+  },
+  {
     name: "Effect impact in Play (3D and 2D): shake, flash and freeze; the player's Shaking and flashing setting turns shake and flash off",
     async run(t) {
       const { app } = t

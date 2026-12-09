@@ -53,6 +53,8 @@ function another(field: ParticleField, value: unknown): unknown {
       return (value as string[]).includes(c.options[0]!.value) ? (value as string[]).filter((v) => v !== c.options[0]!.value) : [...(value as string[]), c.options[0]!.value]
     case 'sound':
       return value === 'builtin:fire' ? '' : 'builtin:fire'
+    case 'tags':
+      return (value as string[]).length ? [] : ['hit', 'blue']
   }
 }
 

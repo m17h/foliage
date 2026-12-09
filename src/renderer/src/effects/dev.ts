@@ -14,6 +14,7 @@ import { openEffectPicker } from './EffectPicker'
 import * as particles from './effect-files'
 import { openEffectWorkbench, workbenchStore } from './workbench/store'
 import { workbenchPath } from './workbench/edit'
+import { takesStore } from './workbench/takes'
 import { sheetTimes } from './stage-time'
 
 export function installEffectsDevHooks(): void {
@@ -36,8 +37,8 @@ export function installEffectsDevHooks(): void {
     openPicker: () => openEffectPicker(),
     /** The Particles section's edits (effect-files.ts): changeEffect, ownCopy, copyForObjects, effectFile... */
     particles,
-    /** The effect workbench: open an effect, read and set what the stage shows. */
-    workbench: { open: openEffectWorkbench, store: workbenchStore, path: workbenchPath },
+    /** The effect workbench: open an effect, read and set what the stage shows, and its Takes strip. */
+    workbench: { open: openEffectWorkbench, store: workbenchStore, path: workbenchPath, takes: takesStore },
     sheetTimes,
     /** What Claude's view_effect answers: its words and its contact sheet (a PNG data URL). */
     async view(params: Parameters<(typeof effectHandlers)['effect.view']>[0]) {

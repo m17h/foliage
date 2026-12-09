@@ -2,7 +2,10 @@
  * Add > Effect: every effect with a moving picture, grouped in plain words
  * (Fire, Smoke, Water, Magic, Nature, Impacts) plus the project's own
  * effects. Picking one places it in the middle of the view, on the ground,
- * playing. The same picker swaps the effect of a selected object.
+ * playing. The same picker swaps the effect of a selected object and
+ * chooses a behavior's effect setting: then it shows the current choice on
+ * top, with "Make my own from this" (a built-in becomes the project's own
+ * copy, which is then chosen) and, for settings, "No effect".
  *
  * Thumbnails are short strips of frames rendered by the runtime (stage.ts)
  * and played back by CSS, so the open picker costs no GPU time; they are
@@ -11,11 +14,12 @@
  * the old one showing until the new one is ready.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import { Copy, Sparkles } from 'lucide-react'
 import { create } from 'zustand'
 import { EFFECT_CATEGORIES, isEffectPath, type EffectCategory } from '@shared/effects/format'
 import { builtinEffect, builtinEffectInfos, CATEGORY_LABELS } from '@shared/effects/library'
-import { Dialog, DialogContent, SearchInput } from '@/components/ui'
+import { Button, Dialog, DialogContent, SearchInput, toast } from '@/components/ui'
+import { effectDisplayName, effectRefOf } from '@shared/effects/refs'
 import { cn } from '@/lib/cn'
 import { useProjectStore } from '@/store/project'
 import { useSceneStore } from '@/store/scene'
@@ -24,25 +28,38 @@ import { bridge } from '@/lib/bridge'
 import { renderThumbnailStrip } from './stage'
 import { loadEffectFresh } from './effect-handlers'
 import { addEffect } from './actions'
+import { copyBuiltin, flushEffectSaves } from './effect-files'
+
+export interface EffectPickerOptions {
+  /** The dialog's title and the line under it (default: choosing the selected object's effect). */
+  title?: string
+  description?: string
+  /** The effect chosen now ("" for none): shown on top with "Make my own from this". */
+  current?: string
+  /** Offer "No effect" (a behavior's effect setting); the pick is then "". */
+  none?: boolean
+}
 
 interface PickerState {
   open: boolean
-  /** Replacing the effect of these objects instead of adding one. */
+  /** Replacing the effect of these objects (or a setting) instead of adding one. */
   onPick: ((ref: string) => void) | null
-  show(onPick?: (ref: string) => void): void
+  options: EffectPickerOptions
+  show(onPick?: (ref: string) => void, options?: EffectPickerOptions): void
   hide(): void
 }
 
 export const useEffectPicker = create<PickerState>((set) => ({
   open: false,
   onPick: null,
-  show: (onPick) => set({ open: true, onPick: onPick ?? null }),
-  hide: () => set({ open: false, onPick: null }),
+  options: {},
+  show: (onPick, options) => set({ open: true, onPick: onPick ?? null, options: options ?? {} }),
+  hide: () => set({ open: false, onPick: null, options: {} }),
 }))
 
-/** Opens the picker (Add > Effect…). */
-export function openEffectPicker(onPick?: (ref: string) => void): void {
-  useEffectPicker.getState().show(onPick)
+/** Opens the picker (Add > Effect…, or choosing with `onPick`). */
+export function openEffectPicker(onPick?: (ref: string) => void, options?: EffectPickerOptions): void {
+  useEffectPicker.getState().show(onPick, options)
 }
 
 const THUMB_W = 132
@@ -214,9 +231,53 @@ function OnceBadge({ item }: { item: Item }) {
   return (item.once ?? read) ? <span className="shrink-0 text-2xs text-fg-subtle">once</span> : null
 }
 
+/** The choice now, on top of the picker: its moving picture and name, "Make my own from this" for a built-in, "No effect". */
+function CurrentChoice({ current, pixel, none, onPick }: { current: string; pixel: boolean; none: boolean; onPick: (ref: string) => void }) {
+  const ref = effectRefOf(current)
+  const builtin = ref.startsWith('builtin:') && !!builtinEffect(ref.slice(8))
+  const [copying, setCopying] = useState(false)
+  const makeOwn = async () => {
+    setCopying(true)
+    const path = copyBuiltin(ref)
+    if (!path) {
+      setCopying(false)
+      toast.error('Could not copy the effect')
+      return
+    }
+    await flushEffectSaves(path)
+    setCopying(false)
+    onPick(path)
+    toast.success('Your own copy is in the project', { description: `${path} plays here now. Ask the AI to change it, or place it in the scene to tune it by hand.` })
+  }
+  return (
+    <div className="mb-3 flex items-center gap-3 rounded-md border border-line bg-raised p-2" data-testid="effect-picker-current">
+      {ref ? (
+        <EffectThumbnail effect={ref} pixel={pixel} className="h-[46px] w-[66px] shrink-0 rounded-sm" />
+      ) : (
+        <span aria-hidden className="h-[46px] w-[66px] shrink-0 rounded-sm border border-dashed border-line" />
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="text-2xs text-fg-subtle">Now</div>
+        <div className="truncate text-sm text-fg">{ref ? effectDisplayName(ref) : 'No effect'}</div>
+      </div>
+      {builtin ? (
+        <Button size="sm" variant="secondary" icon={Copy} loading={copying} onClick={() => void makeOwn()}>
+          Make my own from this
+        </Button>
+      ) : null}
+      {none && ref ? (
+        <Button size="sm" variant="ghost" onClick={() => onPick('')}>
+          No effect
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
 export function EffectPicker() {
   const open = useEffectPicker((s) => s.open)
   const onPick = useEffectPicker((s) => s.onPick)
+  const options = useEffectPicker((s) => s.options)
   const hide = useEffectPicker((s) => s.hide)
   const pixel = useSceneStore((s) => s.doc?.mode === '2d')
   const [query, setQuery] = useState('')
@@ -236,14 +297,20 @@ export function EffectPicker() {
     if (onPick) onPick(item.ref)
     else addEffect(item.ref, item.name)
   }
+  const chosen = options.current !== undefined ? effectRefOf(options.current) : null
+  const pickRef = (ref: string) => {
+    hide()
+    onPick?.(ref)
+  }
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? null : hide())}>
       <DialogContent
-        title={onPick ? 'Choose an effect' : 'Add an effect'}
-        description={onPick ? 'The selected object plays the one you pick.' : 'It goes in the middle of the view, on the ground, playing.'}
+        title={options.title ?? (onPick ? 'Choose an effect' : 'Add an effect')}
+        description={options.description ?? (onPick ? 'The selected object plays the one you pick.' : 'It goes in the middle of the view, on the ground, playing.')}
         size="lg"
       >
+        {onPick && options.current !== undefined ? <CurrentChoice current={options.current} pixel={pixel} none={!!options.none} onPick={pickRef} /> : null}
         <SearchInput value={query} onValueChange={setQuery} placeholder="Search effects" autoFocus className="mb-3" />
         <div className="-mx-1 max-h-[60vh] overflow-y-auto px-1" data-testid="effect-picker">
           {shown.length === 0 ? <p className="py-6 text-center text-sm text-fg-muted">No effect matches “{query}”.</p> : null}
@@ -257,8 +324,12 @@ export function EffectPicker() {
                     type="button"
                     title={item.description}
                     data-effect={item.ref}
+                    aria-pressed={chosen !== null ? chosen === item.ref : undefined}
                     onClick={() => pick(item)}
-                    className="group flex min-w-0 flex-col overflow-hidden rounded-md border border-line text-left transition-colors duration-100 ease-out hover:border-line-strong focus-visible:border-accent focus-visible:outline-none"
+                    className={cn(
+                      'group flex min-w-0 flex-col overflow-hidden rounded-md border text-left transition-colors duration-100 ease-out hover:border-line-strong focus-visible:border-accent focus-visible:outline-none',
+                      chosen === item.ref ? 'border-accent' : 'border-line',
+                    )}
                   >
                     <EffectThumbnail effect={item.ref} pixel={pixel} className="aspect-[132/92] w-full" />
                     <span className="flex items-center justify-between gap-1 bg-raised px-2 py-1 text-xs text-fg-muted group-hover:text-fg">

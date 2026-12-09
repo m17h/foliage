@@ -26,7 +26,7 @@ export default defineBehavior({
     icon: { type: 'string', default: '', label: 'Icon', description: 'What the HUD shows for the counter: coin, ring, key, gem, heart, star, potion, arrow, bomb, apple, scroll, or an image (empty: from the name).', group: 'More', when: { gives: ['counter', 'both'] } },
     bob: { type: 'boolean', default: true, label: 'Bobs', group: 'More' },
     sound: { type: 'sound', default: 'builtin:coin', label: 'Sound', group: 'More' },
-    effect: { type: 'string', default: 'magic-sparkle', label: 'Effect', description: 'Effect when it is picked up (empty: none).', group: 'More' },
+    effect: { type: 'effect', default: 'magic-sparkle', label: 'Effect', description: 'Effect when it is picked up.', group: 'More' },
     comesBack: { type: 'number', default: 0, min: 0, max: 3600, step: 0.5, unit: 's', zero: 'Never', label: 'Comes back after', group: 'More' },
     onlyWhenHurt: { type: 'boolean', default: true, label: 'Only when hurt', description: 'Healing pickups stay put while the player is at full health.', group: 'More', when: { gives: ['health'] } },
   },

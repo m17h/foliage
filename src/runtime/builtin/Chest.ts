@@ -31,7 +31,7 @@ export default defineBehavior({
     icon: { type: 'string', default: '', label: 'Icon', description: 'The HUD icon for what it holds (empty: from the name).', group: 'More' },
     message: { type: 'string', default: 'You found {amount} {name}!', label: 'Message', description: '{amount} and {name} are filled in. Empty: no message.', group: 'More' },
     sound: { type: 'sound', default: 'builtin:creak', label: 'Sound', group: 'More' },
-    effect: { type: 'string', default: 'confetti', label: 'Effect', group: 'More' },
+    effect: { type: 'effect', default: 'confetti', label: 'Effect', description: 'Effect when it opens.', group: 'More' },
   },
 
   setup({ entity, params, game }) {

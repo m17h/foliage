@@ -54,6 +54,7 @@ export const ListItemSpecSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('action'), default: z.string().optional(), kind: z.enum(['button', 'direction', 'amount']).optional(), ...itemCommon }),
   z.object({ type: z.literal('object'), default: z.string().optional(), ...itemCommon }),
   z.object({ type: z.literal('sound'), default: z.string().optional(), ...itemCommon }),
+  z.object({ type: z.literal('effect'), default: z.string().optional(), ...itemCommon }),
 ])
 export type ListItemSpec = z.infer<typeof ListItemSpecSchema>
 export type ListItemType = ListItemSpec['type']
@@ -243,6 +244,8 @@ export function describeItemType(spec: ListItemSpec): string {
       return 'reusable object path'
     case 'sound':
       return 'sound'
+    case 'effect':
+      return 'effect'
   }
 }
 

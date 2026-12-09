@@ -130,6 +130,8 @@ playing until stopped), attach: entity, bone: 'hand_r', light, seed }\`
 (\`spawn('torch', { attach: hero, bone: 'hand_r' })\` follows the hand until
 destroyed). \`game.effects.wind
 = { strength: 0.8, direction: 90 }\` changes the wind while playing;
-\`game.effects.builtins\` lists the built-ins. The engine's character
+\`game.effects.builtins\` lists the built-ins. A behavior setting that
+chooses an effect is \`{ type: 'effect', default: 'dust-puff' }\` (the card
+shows the effect picker; the value is what \`spawn\` takes, \`''\` for none). The engine's character
 controllers play \`footstep-dust\` under each step on dusty ground
 (parameter \`footstepDust\`).`

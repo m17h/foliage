@@ -71,8 +71,8 @@ export default defineBehavior({
     removeAfter: { type: 'number', default: 0.9, min: 0, max: 10, step: 0.1, unit: 's', label: 'Time to fall', description: 'Seconds from the defeat to what comes next (its defeat animation plays meanwhile).', group: 'More' },
     hurtSound: { type: 'sound', default: 'builtin:hurt', label: 'Hurt sound', group: 'More' },
     defeatSound: { type: 'sound', default: 'builtin:defeat', label: 'Defeat sound', group: 'More' },
-    hurtEffect: { type: 'string', default: '', label: 'Hurt effect', description: 'An effect where it is hit (empty: none; the attacker’s hit effect plays anyway).', group: 'More' },
-    defeatEffect: { type: 'string', default: 'dust-puff', label: 'Defeat effect', description: 'An effect when it is removed (empty: none).', group: 'More' },
+    hurtEffect: { type: 'effect', default: '', label: 'Hurt effect', description: 'An effect where it is hit (the attacker’s hit effect plays anyway).', group: 'More' },
+    defeatEffect: { type: 'effect', default: 'dust-puff', label: 'Defeat effect', description: 'An effect when it is removed.', group: 'More' },
     start: { type: 'number', default: 0, min: 0, max: 100000, step: 0.5, zero: 'Full', label: 'Starts with', group: 'More' },
   },
 

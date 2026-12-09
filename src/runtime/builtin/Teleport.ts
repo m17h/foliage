@@ -33,7 +33,7 @@ export default defineBehavior({
     finishText: { type: 'string', default: 'Level complete!', label: 'Message', description: 'Shown when it ends the level.', group: 'More' },
     restartAfter: { type: 'number', default: 2.5, min: 0, max: 30, step: 0.5, unit: 's', label: 'Starts over after', description: 'Seconds from the message to starting the scene over (0: never; the "finished" event can do something else).', group: 'More' },
     sound: { type: 'sound', default: 'builtin:portal', label: 'Sound', group: 'More' },
-    effect: { type: 'string', default: 'portal', label: 'Effect', group: 'More' },
+    effect: { type: 'effect', default: 'portal', label: 'Effect', description: 'Effect where something arrives.', group: 'More' },
   },
 
   setup({ entity, params, game }) {

@@ -69,6 +69,9 @@ export class SwaySystem {
   private frame = 0
   private readonly states = new WeakMap<SpriteView, State>()
   private readonly tracks = new Map<Object3D, Track>()
+  private readonly swaying: SpriteView[] = []
+  private readonly movers: SwayMover[] = []
+  private readonly moverPool: SwayMover[] = []
   /** Swaying sprites last frame. */
   count = 0
   /** Something pushed through a sprite with `rustle` (its effect, where). */
@@ -93,8 +96,12 @@ export class SwaySystem {
     field.topDown = topDown
     field.active = active
     this.frame++
-    const swaying: SpriteView[] = []
-    const movers: SwayMover[] = []
+    // Lists and movers are kept from frame to frame (nothing is made per frame).
+    const swaying = this.swaying
+    swaying.length = 0
+    const movers = this.movers
+    movers.length = 0
+    let used = 0
     for (const view of views) {
       const mesh = view.object
       if (!mesh.visible || !mesh.parent) continue
@@ -123,13 +130,21 @@ export class SwaySystem {
       if (field.time - track.moved > LINGER) continue
       const halfW = Math.hypot(e[0]!, e[1]!) / 2
       const halfH = Math.hypot(e[4]!, e[5]!) / 2
-      movers.push({ x, bottom: y - halfH, halfW, height: halfH * 2, vx: track.vx, vy: track.vy })
+      const mover = (this.moverPool[used++] ??= { x: 0, bottom: 0, halfW: 0, height: 0, vx: 0, vy: 0 })
+      mover.x = x
+      mover.bottom = y - halfH
+      mover.halfW = halfW
+      mover.height = halfH * 2
+      mover.vx = track.vx
+      mover.vy = track.vy
+      movers.push(mover)
     }
     // Sprites gone for a while are forgotten.
     if (this.frame % 120 === 0) for (const [mesh, track] of this.tracks) if (this.frame - track.seen > 120) this.tracks.delete(mesh)
     if (movers.length > MAX_SWAY_MOVERS) {
-      const c = near ?? { x: 0, y: 0 }
-      movers.sort((a, b) => Math.hypot(a.x - c.x, a.bottom - c.y) - Math.hypot(b.x - c.x, b.bottom - c.y))
+      const cx = near?.x ?? 0
+      const cy = near?.y ?? 0
+      movers.sort((a, b) => Math.hypot(a.x - cx, a.bottom - cy) - Math.hypot(b.x - cx, b.bottom - cy))
       movers.length = MAX_SWAY_MOVERS
     }
     field.movers = movers

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   activeCycles,
+  cycleLimitProblem,
   applyCyclesToRgba,
   colorCycle,
   ColorCycleSchema,
@@ -129,6 +130,24 @@ describe('recoloring pixels', () => {
     expect(activeCycles(big)).toHaveLength(2)
     expect(activeCycles([colorCycle({ colors: RAMP, on: false })], [colorCycle({ colors: RAMP })])).toHaveLength(1)
     expect(describeCycle(colorCycle({ name: 'water', colors: RAMP, mode: 'back-and-forth', unevenness: 0.3 }), 0)).toBe('water: 4 colors, 8 steps/s, back-and-forth, unevenness 0.3')
+  })
+
+  it('a cycle too big for what is left is skipped, smaller ones after it still act, and the ones left out are named', () => {
+    const ramp = (n: number) => Array.from({ length: n }, (_, i) => `#00${i.toString(16).padStart(2, '0')}00`)
+    const sheet = [colorCycle({ name: 'sea', colors: ramp(30) }), colorCycle({ name: 'lava', colors: ramp(30) })]
+    const own = [colorCycle({ name: 'falls', colors: ramp(10) }), colorCycle({ name: 'runes', colors: RAMP })]
+    // 30 + 30 fit, 10 more do not (70 > 64), the 4 of runes do.
+    expect(activeCycles(sheet, own).map((c) => c.name)).toEqual(['sea', 'lava', 'runes'])
+    const problem = cycleLimitProblem('"art/cave.sprite.json"', sheet, own)!
+    expect(problem).toContain('"falls" (10 colors)')
+    expect(problem).not.toContain('"runes"')
+    expect(problem).toMatch(/at most 8 cycles and 64 colors in all/)
+    expect(cycleLimitProblem('x', sheet)).toBeNull()
+    // Nine small cycles: the ninth is left out.
+    const nine = Array.from({ length: 9 }, (_, i) => colorCycle({ name: `c${i}`, colors: RAMP }))
+    expect(cycleLimitProblem('x', nine)).toContain('"c8"')
+    // Switched-off cycles are no problem.
+    expect(cycleLimitProblem('x', [...nine.slice(0, 8), colorCycle({ colors: RAMP, on: false })])).toBeNull()
   })
 })
 

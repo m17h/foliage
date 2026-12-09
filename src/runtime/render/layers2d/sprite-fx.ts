@@ -36,6 +36,7 @@ import type { GradientMap, SpriteMixMode, StackImage } from '@shared/layers2d/fo
 import { spritePixelSnap, SpriteView, type SpriteAssets } from '../sprites'
 import { GLOW_FRAGMENT, MASK_FRAGMENT, OUTLINE_FRAGMENT, SHADOW_FRAGMENT, SPRITE_FX_FRAGMENT, SPRITE_VERTEX } from './shaders'
 import { hexToLinear } from './math'
+import { bindColorCycles } from '../color-cycle'
 import { SWAY_ATTRIBUTE_DEFAULTS } from '../sprites/sway'
 
 /** Sprite component with the layering fields (they are optional on every sprite). */
@@ -204,25 +205,43 @@ export class MaskMaterials {
   }
 }
 
-/** Halo materials of glowing sprites, shared per texture and strength. */
+function glowMaterial(texture: Texture, halo: number): ShaderMaterial {
+  const material = spriteShader(GLOW_FRAGMENT, { map: { value: texture }, uHalo: { value: halo } }, false)
+  // Color adds up; alpha keeps the art's coverage (MAX) so the halo is left out over the art itself.
+  material.blending = CustomBlending
+  material.blendEquation = AddEquation
+  material.blendSrc = OneFactor
+  material.blendDst = OneFactor
+  material.blendEquationAlpha = MaxEquation
+  material.blendSrcAlpha = OneFactor
+  material.blendDstAlpha = OneFactor
+  material.name = 'SpriteGlow'
+  return material
+}
+
+/**
+ * Halo materials of glowing sprites, shared per texture and strength; a sprite whose colors cycle
+ * gets its own (its cycles' uniforms and clock), so its halo shows the colors it shows now.
+ */
 export class GlowMaterials {
   private readonly cache = new Map<string, ShaderMaterial>()
+  private readonly cycling = new Map<SpriteView, ShaderMaterial>()
 
-  get(texture: Texture, halo: number): ShaderMaterial {
+  get(texture: Texture, halo: number, view?: SpriteView): ShaderMaterial {
     const h = Math.round(halo * 20) / 20
+    if (view?.cycling) {
+      let own = this.cycling.get(view)
+      if (!own) this.cycling.set(view, (own = glowMaterial(texture, h)))
+      own.uniforms.map!.value = texture
+      own.uniforms.uHalo!.value = h
+      bindColorCycles(own, view.colorCycles)
+      return own
+    }
+    this.drop(view)
     const key = `${texture.uuid}|${h}`
     let material = this.cache.get(key)
     if (!material) {
-      material = spriteShader(GLOW_FRAGMENT, { map: { value: texture }, uHalo: { value: h } }, false)
-      // Color adds up; alpha keeps the art's coverage (MAX) so the halo is left out over the art itself.
-      material.blending = CustomBlending
-      material.blendEquation = AddEquation
-      material.blendSrc = OneFactor
-      material.blendDst = OneFactor
-      material.blendEquationAlpha = MaxEquation
-      material.blendSrcAlpha = OneFactor
-      material.blendDstAlpha = OneFactor
-      material.name = 'SpriteGlow'
+      material = glowMaterial(texture, h)
       this.cache.set(key, material)
       texture.addEventListener('dispose', () => {
         this.cache.get(key)?.dispose()
@@ -232,9 +251,24 @@ export class GlowMaterials {
     return material
   }
 
+  /** A sprite's own halo material goes (it stopped cycling, or it is gone). */
+  drop(view: SpriteView | undefined): void {
+    const own = view && this.cycling.get(view)
+    if (!own) return
+    own.dispose()
+    this.cycling.delete(view)
+  }
+
+  /** Own halo materials of sprites no longer in a scene. */
+  sweep(): void {
+    for (const view of this.cycling.keys()) if (!view.object.parent) this.drop(view)
+  }
+
   dispose(): void {
     for (const m of this.cache.values()) m.dispose()
     this.cache.clear()
+    for (const m of this.cycling.values()) m.dispose()
+    this.cycling.clear()
   }
 }
 

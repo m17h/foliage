@@ -387,7 +387,7 @@ export interface Entity {
   readonly terrain: Terrain | null
   /** The `tilemap` component's map: cells, meaning, places, paths (see engine_reference "tilemaps"). */
   readonly tilemap: Tilemap | null
-  /** Its 2D water (a Water area, or a tile map with living water): surface, splashes, settings (see engine_reference "tilemaps"). */
+  /** Its 2D water (a Water area, or a tile map with living water): surface, splashes, settings (see engine_reference "water"). */
   readonly water: WaterBodyApi | null
   /** The `effect` component's player: `play()`, `stop()`, `burst(30)`, `amount`, `speed` (see engine_reference "effects"). */
   readonly effect: EffectPlayer | null
@@ -443,7 +443,7 @@ export interface Entity {
   destroy(): void
   /**
    * Breaks the object into the pieces of its picture, then removes it: its sprite's art pixels burst apart
-   * (`"pixel-burst"`, the default), crumble away (`"crumble"`), get sucked into a portal (`"portal-suck"`) or
+   * (`"pixel-burst"`, the default), crumble away (`"crumble"`), get sucked into a point (`"pixel-vortex"`) or
    * whatever an effect with a `shape: "picture"` part does, in their own colors. The sprite dissolves in step
    * with the pieces (all at once for a burst, piece by piece for a crumble). Without a sprite it plays the
    * effect where the object is and removes it at once. Returns the effect.
@@ -575,14 +575,15 @@ export interface Sprite {
   /**
    * How much of the art is eaten away: 0 as drawn .. 1 gone, in whole art pixels with a glowing edge (blobs on
    * painted art). Reads the amount; set an amount, or settings (`{ amount, edgeColor, edgeWidth, pattern }`).
-   * Tween it: `game.tween(enemy.sprite, { dissolve: 1 }, 0.8)`.
+   * Tween it: `game.tween(enemy.sprite, { dissolve: 1 }, { seconds: 0.8 })`.
    */
   get dissolve(): number
   set dissolve(value: number | SpriteDissolveSettings)
   /**
    * Sways with the scene's wind (`game.effects.wind`, gusts running across the scene) and bends where
    * things move through it, springing back: plants, banners, lanterns. Null when it stands still.
-   * Set settings to start or change it (`{ amount: 0.5, anchor: 'top' }`, merged with what it has), null to stop.
+   * Set settings to start or change it (`{ amount: 0.5, anchor: 'top' }`, merged with what it has), null to stop
+   * (copies made after that stay still too). See engine_reference "wind".
    */
   get sway(): Readonly<Required<Omit<SpriteSwaySettings, 'rustle'>>> & { readonly rustle?: string } | null
   set sway(value: SpriteSwaySettings | null)
@@ -591,7 +592,7 @@ export interface Sprite {
   /**
    * 2D shadows: how it blocks light when the scene's shadows are on (null: light passes it). Set `true` or
    * `"art"` (its shape), `"box"` (a box at its base), `{ shape, size: [w, h] }`, or `null` / `false`.
-   * Lasts until the scene loads again.
+   * Lasts until the scene loads again. See engine_reference "light2d-shadows".
    */
   get occluder(): SpriteOccluderSettings | null
   set occluder(value: boolean | 'art' | 'box' | SpriteOccluderSettings | null)

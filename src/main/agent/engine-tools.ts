@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { EnvironmentSchema, Vec3Schema } from '../../shared/scene'
 import { MOOD_IDS } from '../../shared/look/patch'
 import { MOODS_2D } from '../../shared/layers2d/moods'
+import { TRANSITION_KINDS } from '../../shared/transition/format'
 import { QUALITY_LEVELS } from '../../shared/look/schema'
 import { ENTITY_PRESETS } from '../../shared/scene-ops'
 import { ACTION_ID_PATTERN, GAME_INPUT_LIMITS, KEY_CODE_PATTERN, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
@@ -31,11 +32,11 @@ import { playTypeNote } from '../game/type-report'
 
 const id = z.string().min(1).describe('Stable entity id, not its display name')
 const ids = z.array(id).describe('Entity ids; an empty list means no entities')
-const parent = id.nullable().optional().describe('Parent id; null: scene root; omitted: kept')
+const parent = id.nullable().optional().describe('Parent id; null moves to scene root; omitted keeps the current parent')
 const transform = z.object({
   position: Vec3Schema.optional().describe('Local, meters; Y-up, -Z forward'),
   rotation: Vec3Schema.optional().describe('Local XYZ Euler degrees'),
-  scale: Vec3Schema.optional(),
+  scale: Vec3Schema.optional().describe('Local XYZ scale factors'),
 }).strict()
 const axis = z.number().min(-1).max(1)
 const inputStep = z.object({
@@ -109,8 +110,7 @@ export const engineSchemas = {
     entities: z.boolean().optional().describe('running report: include the entity snapshot (default true)'),
     maxSize: z.number().int().positive().max(4096).optional().describe('Screenshot size limit, px (default 1280)'),
     pause: z.boolean().optional().describe('true pauses (then pick, view, fromGame), false continues'),
-    // Checked in the editor (true or a kind); loose here to keep the tool small.
-    transition: z.unknown().optional().describe('Plays a scene transition (true or a kind)'),
+    transition: z.union([z.literal(true), z.enum(TRANSITION_KINDS)]).optional().describe('Plays a scene transition: true (the scene’s own) or a kind'),
     pick: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict().optional(),
     view: z.object({ at: Vec3Schema, from: Vec3Schema.optional() }).strict().optional(),
   },
@@ -322,7 +322,7 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
       if (!one.preset) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'Give preset (one entity) or entities (several).' }] })
       return engineToolCall(invoke, 'scene.createEntity', one as EngineRpcParams<'scene.createEntity'>)
     }),
-    tool('update_entity', 'Update live entities: one, or many in one undo step with updates. Only supplied fields change; locked objects refuse. Transform merges by vector field; components merge (behaviors per parameter), null deletes; replace: true swaps whole components. Parent omitted keeps; null reparents to root. layer null: inherit.', engineSchemas.update_entity, (p) => {
+    tool('update_entity', 'Update live entities: one, or many in one undo step with updates. Only supplied fields change; locked objects refuse. Transform merges by vector field; components merge field by field, settings like sprite.sway too (behaviors per parameter), null deletes; replace: true swaps whole components. Parent omitted keeps; null reparents to root. layer null: inherit.', engineSchemas.update_entity, (p) => {
       const { updates, ...one } = p
       if (updates) return batchCall(invoke, 'update', updates, one.id ? [one] : [])
       if (!one.id || !(one.patch || one.fromGame)) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'Give id and patch or fromGame (one entity), or updates (several).' }] })

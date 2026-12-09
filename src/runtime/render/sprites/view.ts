@@ -35,14 +35,13 @@ import { drawnFit, kitFit, mirrorFit, type SpriteFit } from './fit'
 import { isRigPath } from '@shared/rig/format'
 import { movesLive } from '@shared/rig/motion'
 import { LiveRig, type GroundProbe } from './rig-live'
-import { SpriteLayeringShape } from '@shared/layers2d/format'
 import { addDissolveAttributes, dissolveKey, writeDissolve } from './dissolve'
 import { ColorCycler, withColorCycles } from '../color-cycle'
+import { cycleLimitProblem } from '@shared/color-cycle'
 import { createSpriteMaterial } from './assets'
 import { addSwayAttributes, swayMode, writeSpriteSway } from './sway'
 import { DEFAULT_SWAY } from '@shared/sway'
 
-const SPRITE_LAYERING_KEYS = Object.keys(SpriteLayeringShape)
 
 // Shared quad: 1 x 1, centered, facing +Z. Vertex order: top-left, top-right, bottom-left, bottom-right.
 const QUAD_POSITIONS = new Float32BufferAttribute([-0.5, 0.5, 0, 0.5, 0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 0], 3)
@@ -244,7 +243,13 @@ export class SpriteView {
     const sheetCycles = this.asset?.data?.sheet.cycles
     const own = this.component.cycles
     if (!this.cycler && !sheetCycles?.length && !own?.length) return
-    if (this.colorCycles.set(sheetCycles, own) && !this.cycler!.active) this.disposeCycleMaterials()
+    const fresh = !this.cycler
+    // (A new cycler takes the cycles when made, so `set` then reports no change.)
+    if (!this.colorCycles.set(sheetCycles, own) && !fresh) return
+    if (!this.cycler!.active) this.disposeCycleMaterials()
+    // Past the shader's limits some cycles are left out: say so instead of leaving them still.
+    const limit = cycleLimitProblem(`"${this.component.image}"`, sheetCycles, own)
+    if (limit) this.problem(limit.replace(/\.$/, ''))
   }
 
   /**
@@ -334,8 +339,11 @@ export class SpriteView {
     // Sway with every setting filled in (a scene written by hand may give only some).
     if (!component.sway) delete this.component.sway
     else this.component.sway = { ...DEFAULT_SWAY, ...component.sway }
-    // 2D layering fields (shadow, glow, mix...) that were removed go too (layers2d).
-    for (const key of SPRITE_LAYERING_KEYS) if (!(key in component)) delete (this.component as Record<string, unknown>)[key]
+    // Every optional setting that was removed goes too (shadow, glow, occluder, sort, reflect...);
+    // settings with a default keep the one shown.
+    for (const key of Object.keys(this.component)) {
+      if (!(key in DEFAULT_COMPONENT) && (component as Record<string, unknown>)[key] === undefined) delete (this.component as Record<string, unknown>)[key]
+    }
     if (imageChanged) this.setImage(component.image)
     const equip = JSON.stringify(component.equip ?? {})
     if (equip !== this.shownEquip) {

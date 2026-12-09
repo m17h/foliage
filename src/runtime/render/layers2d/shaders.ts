@@ -299,13 +299,21 @@ export const GLOW_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   varying vec4 vColor;
   ${DISSOLVE_FRAGMENT}
+  #ifdef COLOR_CYCLES
+  ${COLOR_CYCLE_GLSL}
+  #endif
   ${SWAY_FRAGMENT}
   ${SWAY_DISSOLVE_FRAGMENT}
   void main() {
     float swayIn;
     vec2 uv = swayUv( vUv, swayIn );
     if ( swayIn < 0.5 ) discard;
-    vec4 c = texture2D( map, uv ) * vColor;
+    vec4 c = texture2D( map, uv );
+    // The halo shows the colors the art shows now (pulsing runes pulse their glow too).
+    #ifdef COLOR_CYCLES
+    c.rgb = applyColorCycles( c.rgb );
+    #endif
+    c *= vColor;
     if ( c.a < 0.004 ) discard;
     dissolveEdgeMixAt( swayDissolveAt( uv ) );
     gl_FragColor = vec4( c.rgb * c.a * uHalo, c.a );

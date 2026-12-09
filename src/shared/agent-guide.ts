@@ -10,6 +10,9 @@ import { BAKE_GUIDE } from './bake/guide'
 import { LOOK_GUIDE } from './look/guide'
 import { LAYERS_GUIDE } from './layers2d/guide'
 import { WATER_GUIDE } from './water/guide'
+import { MAX_CYCLE_COLORS, MAX_CYCLE_TABLE, MAX_CYCLES } from './color-cycle'
+import { SHADOWS_2D_GUIDE } from './layers2d/shadows-guide'
+import { WIND_GUIDE } from './sway-guide'
 import { EFFECTS_GUIDE, EFFECTS_LIBRARY_GUIDE } from './effects/guide'
 import { OBJECTS_GUIDE } from './objects/guide'
 import { CHARACTERS_GUIDE } from './animator/guide'
@@ -99,7 +102,7 @@ Built-in components:
   (eaten away in whole art pixels with a glowing edge; engine_reference
   "effects"), \`sway\` { amount, anchor bottom|top|whole, touch, stiffness,
   speed, rustle } (plants and hanging things move with the wind and bend
-  when things pass; engine_reference "layers"). Size = frame pixels / \`pixelsPerUnit\` x entity scale.
+  when things pass; engine_reference "wind"). Size = frame pixels / \`pixelsPerUnit\` x entity scale.
   Sprites draw back to front by Z, then \`order\`; opaque meshes hide sprites
   behind them.
 - \`model\`: a glTF 3D model (\`.glb\`, or \`.gltf\` with its files): \`file\`,
@@ -189,7 +192,10 @@ tags that game code can search for.
   centered.
 - Color cycling (water, lava, runes, belts without extra frames): \`"cycles"\`
   on a sheet (Pixel Studio writes it from ramps marked to cycle) or on a
-  sprite component (any image, imported PNGs too), up to 8:
+  sprite component (any image, imported PNGs too). At most ${MAX_CYCLES} cycles and ${MAX_CYCLE_TABLE}
+  colors in all act on one sprite or tile map (the sheet's or tileset's and
+  its own together; one cycle up to ${MAX_CYCLE_COLORS} colors); past that the rest are left
+  out with a warning in the game's console:
   \`{ "name": "water", "colors": ["#1d3f73", "#2f6fb0", "#5aa7e0"], "speed": 8, "mode": "loop", "unevenness": 0, "smooth": false, "tolerance": 2, "on": true }\`.
   Pixels of a listed color show the colors after it in turn (\`speed\` steps
   per second of game time), so a pattern drawn in the colors in order flows
@@ -832,6 +838,8 @@ export const GUIDE_TOPICS: Record<string, string> = {
   'pixel-art-from-3d': BAKE_GUIDE,
   look: LOOK_GUIDE,
   layers: LAYERS_GUIDE,
+  'light2d-shadows': SHADOWS_2D_GUIDE,
+  wind: WIND_GUIDE,
   water: WATER_GUIDE,
   effects: EFFECTS_GUIDE,
   'effects-library': EFFECTS_LIBRARY_GUIDE,
@@ -862,11 +870,13 @@ export function buildEngineGuideFile(extra: readonly string[] = []): string {
 
 Written by the engine and refreshed whenever the project is opened in it:
 do not edit (changes are overwritten). Sections: Project layout; Scene files
-(Sprite sheets, 2D scenes); The look of 3D worlds (Materials and textures); Effects and weather; Built-in effects; Game code (Behaviors, Parameters, Entity, Game,
-Input, Physics, Sprites and 2D, 3D models, Shared motion, examples, Common
-mistakes); 2D layers; Effects and weather; Plan boards; Pixel art; Layered
-characters; Pixel art from 3D models; Characters; Reusable objects; Sliders;
-Sound; then the terrain and layered materials references.
+(Sprite sheets, 2D scenes); The look of 3D worlds (Materials and textures); 2D
+layers; Shadows from 2D light; Wind and touch; 2D water; Effects and weather;
+Built-in effects; Game code (Behaviors, Parameters, Entity, Game, Input,
+Physics, Sprites and 2D, 3D models, Shared motion, examples, Common mistakes);
+Plan boards; Pixel art; Layered characters; Pixel art from 3D models;
+Characters; Reusable objects; Sliders; Sound; then the terrain and layered
+materials references.
 
 ${PROJECT_LAYOUT_GUIDE}
 
@@ -875,6 +885,12 @@ ${SCENE_FORMAT_GUIDE}
 ${LOOK_GUIDE}
 
 ${LAYERS_GUIDE}
+
+${SHADOWS_2D_GUIDE}
+
+${WIND_GUIDE}
+
+${WATER_GUIDE}
 
 ${EFFECTS_GUIDE}
 

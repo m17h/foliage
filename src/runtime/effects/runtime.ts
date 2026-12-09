@@ -6,7 +6,7 @@
  */
 import { Group, Object3D, Vector3 } from 'three'
 import { EffectComponentSchema, type EffectComponent, type EffectDoc } from '@shared/effects/format'
-import { BUILTIN_EFFECT_IDS } from '@shared/effects/library'
+import { BUILTIN_EFFECT_IDS, builtinEffect } from '@shared/effects/library'
 import { MAX_WIND } from '@shared/effects/weather'
 import type { EffectAssets } from './assets'
 import type { EffectsHost } from './host'
@@ -22,6 +22,45 @@ export function effectRef(name: string): string {
   if (typeof name !== 'string' || !name) throw new TypeError('An effect name is needed: a built-in like "explosion" or a project file like "effects/fire.effect.json".')
   if (name.startsWith('builtin:') || name.includes('/') || name.endsWith('.json')) return name
   return `builtin:${name}`
+}
+
+/** Edit distance, for "did you mean" on a mistyped effect name. */
+function distance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))
+    row = next
+  }
+  return row[b.length]!
+}
+
+/** Built-ins that break a picture into its pieces (for entity.breakApart). */
+function pictureBuiltins(): string[] {
+  return BUILTIN_EFFECT_IDS.filter((id) => {
+    const doc = builtinEffect(id)
+    return !!doc && !!picturePart(doc)
+  })
+}
+
+/**
+ * The problem with an effect name that names no built-in (`builtin:portal-suck`), with the closest
+ * names, or null when it is a built-in or a project file (a missing file is reported when it loads).
+ */
+export function unknownEffectProblem(ref: string, caller: string, pictureOnly = false): string | null {
+  if (!ref.startsWith('builtin:')) return null
+  const id = ref.slice('builtin:'.length)
+  if (builtinEffect(id)) return null
+  const pool = pictureOnly ? pictureBuiltins() : [...BUILTIN_EFFECT_IDS]
+  const close = pool
+    .map((name) => ({ name, d: Math.min(distance(id, name), name.includes(id) || id.includes(name) ? 1 : Infinity) }))
+    .filter((c) => c.d <= Math.max(2, Math.floor(id.length / 3)))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 3)
+    .map((c) => `"${c.name}"`)
+  const hint = close.length ? ` Did you mean ${close.join(' or ')}?` : ''
+  const list = pictureOnly ? ` Built-ins that break a picture: ${pool.map((n) => `"${n}"`).join(', ')}, or a project effect with a \`shape: "picture"\` part.` : ' Use a built-in from the effect library (game.effects.builtins lists them) or a project file like "effects/fire.effect.json".'
+  return `${caller}: there is no built-in effect "${id}", so nothing plays.${hint}${list}`
 }
 
 export interface EffectContext {
@@ -407,8 +446,20 @@ export class EffectsManager implements Effects {
     this.context.host.setWind({ x: Math.sin(a) * speed, z: -Math.cos(a) * speed, strength })
   }
 
+  /** Effect names already reported as unknown (once each, not every spawn). */
+  private readonly reported = new Set<string>()
+
+  private reportUnknown(ref: string, caller: string, pictureOnly = false): void {
+    if (this.reported.has(ref)) return
+    const problem = unknownEffectProblem(ref, caller, pictureOnly)
+    if (!problem) return
+    this.reported.add(ref)
+    this.context.warn(problem)
+  }
+
   spawn(effect: string, positionOrOptions?: Vector3 | [number, number, number] | SpawnEffectOptions, maybeOptions?: SpawnEffectOptions): SpawnedEffect {
     const ref = effectRef(effect)
+    this.reportUnknown(ref, `game.effects.spawn("${effect}")`)
     let options: SpawnEffectOptions = maybeOptions ?? {}
     if (positionOrOptions instanceof Vector3 || Array.isArray(positionOrOptions)) options = { ...options, position: positionOrOptions }
     else if (positionOrOptions && typeof positionOrOptions === 'object') options = { ...positionOrOptions, ...options }
@@ -514,6 +565,7 @@ export class EffectsManager implements Effects {
    * a crumble), and `done` runs once the last piece went (at once when the effect breaks no picture).
    */
   breakApart(effect: string, object: Object3D, options: { size?: number; color?: string }, progress: (share: number) => void, done: () => void): SpawnedEffect {
+    this.reportUnknown(effectRef(effect), `entity.breakApart("${effect}")`, true)
     const grab = grabPicture(object, true)
     let finished = false
     const finish = () => {

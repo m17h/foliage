@@ -5,6 +5,7 @@ import { applyMood2d } from './moods'
 import { groundOf, sceneShadows, shadowBudget, SpriteOccluderSchema } from './shadows'
 import { defaultOccluder, setSceneShadows, shadowsCanShow } from './shadow-ops'
 import { LAYERS_GUIDE } from './guide'
+import { SHADOWS_2D_GUIDE } from './shadows-guide'
 
 const scene = (fields: Record<string, unknown>): SceneDoc => {
   const parsed = parseScene(JSON.stringify({ format: 'foliage.scene', mode: '2d', ...fields }))
@@ -93,6 +94,9 @@ describe('2D shadows: edits', () => {
   })
 
   it('the guide tells the AI every field, game code and a worked example', () => {
-    for (const word of ['"shadows"', 'occluder', '"mode": "lights"', 'blocksLight', 'entity.light.shadows', 'entity.sprite.occluder', 'torch-lit dungeon']) expect(LAYERS_GUIDE).toContain(word)
+    for (const word of ['"shadows"', 'occluder', '"mode": "lights"', 'blocksLight', 'entity.light.shadows', 'entity.sprite.occluder', 'torch-lit dungeon']) expect(SHADOWS_2D_GUIDE).toContain(word)
+    // The layers topic points to it (and to wind and water) instead of holding it.
+    for (const topic of ['engine_reference("light2d-shadows")', 'engine_reference("wind")', 'engine_reference("water")']) expect(LAYERS_GUIDE).toContain(topic)
+    expect(LAYERS_GUIDE).not.toContain('torch-lit dungeon.**')
   })
 })

@@ -5,6 +5,7 @@ import { SpriteComponentSchema } from '@shared/scene'
 import { bindColorCycles, ColorCycler, withColorCycles } from './color-cycle'
 import { SpriteAssets, SpriteView, type SpriteAssetIO } from './sprites'
 import { SpriteImpl } from '../sprite'
+import { GlowMaterials } from './layers2d/sprite-fx'
 
 const RAMP = ['#102040', '#204080', '#4080c0']
 
@@ -115,6 +116,51 @@ describe('sprites that cycle colors', () => {
     expect(plain.object.material).toBe(assets.get('plain.sprite.json').material(false))
     plain.dispose()
     sheet.dispose()
+  })
+
+  it('give glowing sprites a halo that cycles with them; others share one halo material', async () => {
+    const assets = new SpriteAssets({ url: (p) => p, io })
+    await assets.whenSettled(['water.sprite.json', 'plain.sprite.json'])
+    const glows = new GlowMaterials()
+    const water = new SpriteView(assets)
+    water.apply(SpriteComponentSchema.parse({ image: 'water.sprite.json', glow: { halo: 1.5 } }))
+    const plain = new SpriteView(assets)
+    plain.apply(SpriteComponentSchema.parse({ image: 'plain.sprite.json', glow: { halo: 1.5 } }))
+    const own = glows.get(water.sheet!.texture, 1.5, water)
+    expect(own.defines).toHaveProperty('COLOR_CYCLES')
+    expect(own.uniforms.uCycles).toBe(water.colorCycles.uniforms.uCycles)
+    expect(own.fragmentShader).toContain('applyColorCycles( c.rgb )')
+    expect(glows.get(water.sheet!.texture, 1.5, water)).toBe(own)
+    // Not cycling: the shared one, without cycles.
+    const shared = glows.get(plain.sheet!.texture, 1.5, plain)
+    expect(shared).not.toBe(own)
+    expect(shared.defines ?? {}).not.toHaveProperty('COLOR_CYCLES')
+    expect(glows.get(plain.sheet!.texture, 1.5)).toBe(shared)
+    // A sprite gone from the scene loses its own halo material.
+    let disposed = false
+    own.addEventListener('dispose', () => void (disposed = true))
+    glows.sweep()
+    expect(disposed).toBe(true)
+    glows.dispose()
+    water.dispose()
+    plain.dispose()
+  })
+
+  it('report cycles left out past the limits instead of leaving them still without a word', async () => {
+    const assets = new SpriteAssets({ url: (p) => p, io })
+    await assets.whenSettled(['water.sprite.json'])
+    const problems: string[] = []
+    const view = new SpriteView(assets, { onProblem: (_v, m) => void problems.push(m) })
+    const many = Array.from({ length: 8 }, (_, i) => ({ name: `glint${i}`, colors: ['#ff0000', '#00ff00'] }))
+    // The sheet's water cycle + 8 of its own = 9: the last is left out, once.
+    view.apply(SpriteComponentSchema.parse({ image: 'water.sprite.json', cycles: many }))
+    view.update(0.1)
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toContain('"glint7" (2 colors)')
+    expect(problems[0]).toContain('"water.sprite.json"')
+    view.apply(SpriteComponentSchema.parse({ image: 'water.sprite.json', cycles: many.slice(0, 7) }))
+    expect(problems).toHaveLength(1)
+    view.dispose()
   })
 
   it('are paused, sped up and switched off from game code (entity.sprite.cycles)', async () => {

@@ -1,6 +1,6 @@
 /**
- * The 2D water reference (engine_reference("water"), also part of the
- * "layers" topic and pointed to from "tilemaps"): living water on tile maps,
+ * The 2D water reference (engine_reference("water"), pointed to from the
+ * "layers" and "tilemaps" topics): living water on tile maps,
  * the Water area object, settings, game code and how to check it.
  */
 import { WATER_DEFAULTS } from './format'

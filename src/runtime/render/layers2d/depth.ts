@@ -185,13 +185,22 @@ export class LayerDepth {
   }
 
   private targets(width: number, height: number): DepthTargets {
-    let t = this.sets.find((s) => s.width === width && s.height === height)
-    if (!t) {
-      t = new DepthTargets(width, height)
-      this.sets.push(t)
+    const sets = this.sets
+    let at = -1
+    for (let i = 0; i < sets.length; i++) if (sets[i]!.width === width && sets[i]!.height === height) at = i
+    if (at < 0) {
+      const t = new DepthTargets(width, height)
+      sets.push(t)
       // The view's size and one other (a preview or the layer thumbnails).
-      while (this.sets.length > 2) this.sets.shift()!.dispose()
-    } else this.sets = [...this.sets.filter((s) => s !== t), t]
+      while (sets.length > 2) sets.shift()!.dispose()
+      return t
+    }
+    // The one used last goes to the end (moved in place: nothing is made per frame).
+    const t = sets[at]!
+    if (at !== sets.length - 1) {
+      sets.splice(at, 1)
+      sets.push(t)
+    }
     return t
   }
 

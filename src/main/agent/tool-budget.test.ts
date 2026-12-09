@@ -30,7 +30,12 @@ const EXCEPTION_LIMIT = 6_000
  */
 // 79,000 since the tilemap tools (2,500). The aim is fewer, larger steps, not more tools.
 // 72,000 since overlapping tools were merged (69 tools and 73,700 characters before).
-const TOTAL = 72_000
+// 74,000 for 2D comes alive (4i), an allotment of 2,000: scene transitions on play_game (a real
+// true-or-kind schema), colour cycle pictures in pixel_view, chains and stepping legs in
+// view_character, living water, colour cycles and plant sway in the tile map tools, and settings
+// objects (sprite.sway, shadow...) merging in update_entity. How each works stays in
+// engine_reference topics (water, wind, light2d-shadows, sprites), which cost nothing here.
+const TOTAL = 74_000
 
 type Listed = { name: string; description?: string; inputSchema: unknown }
 

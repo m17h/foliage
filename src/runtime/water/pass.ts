@@ -70,6 +70,7 @@ const _box = new Box3()
 const _part = new Box3()
 const _mirror = new Matrix4()
 const _color = new Color()
+const _savedClear = new Color()
 const FLAT_BELOW = -0.25
 
 export class WaterPass {
@@ -82,6 +83,14 @@ export class WaterPass {
   windToward = 1
   private root: Object3D | null = null
   private readonly gathered: WaterBody[] = []
+  /** Per-frame lists, kept: the water drawn, its top-down part, their meshes, and the stage's empty list. */
+  private readonly shown: WaterBody[] = []
+  private readonly tops: WaterBody[] = []
+  private readonly meshes: Object3D[] = []
+  private readonly noChildren: Object3D[] = []
+  private readonly boxes: Box3[] = []
+  private readonly boxPool: Box3[] = []
+  private readonly chosen: Object3D[] = []
   private readonly stage = new Scene()
   private source: FramebufferTexture | null = null
   private reflect: WebGLRenderTarget | null = null
@@ -119,40 +128,48 @@ export class WaterPass {
    * first. The render target is left as `output`.
    */
   apply(renderer: WebGLRenderer, camera: Camera, output: WebGLRenderTarget | null, options: WaterApplyOptions = {}): void {
-    const list = (options.bodies ?? this.gathered).filter((b) => b.active)
     this.lastCount = 0
-    if (!list.length) return
+    camera.updateMatrixWorld()
+    // Only active water in view (lists kept from frame to frame: nothing is made per frame).
+    const inView = this.shown
+    inView.length = 0
+    for (const b of options.bodies ?? this.gathered) if (b.active && this.inView(b, camera)) inView.push(b)
+    if (!inView.length) return
     const size = output ? _size.set(output.width, output.height) : renderer.getDrawingBufferSize(_size)
     const width = Math.max(1, Math.floor(size.x))
     const height = Math.max(1, Math.floor(size.y))
-    camera.updateMatrixWorld()
-    // Only water in view.
-    const inView = list.filter((b) => this.inView(b, camera))
-    if (!inView.length) return
     this.ensure(width, height)
     const savedTarget = renderer.getRenderTarget()
     const savedAutoClear = renderer.autoClear
     const savedLayers = camera.layers.mask
-    const savedClear = renderer.getClearColor(_color.clone())
+    const savedClear = renderer.getClearColor(_savedClear)
     const savedAlpha = renderer.getClearAlpha()
     renderer.autoClear = false
     try {
       renderer.setRenderTarget(output)
       renderer.copyFramebufferToTexture(this.source!)
       // Top-down reflections: sprites at the water's edge, upside down about their feet.
-      const tops = inView.filter((b) => b.view === 'top' && b.settings.reflect && b.settings.strength > 0)
+      const tops = this.tops
+      tops.length = 0
+      for (const b of inView) if (b.view === 'top' && b.settings.reflect && b.settings.strength > 0) tops.push(b)
       const reflected = tops.length ? this.drawReflections(renderer, camera, tops, options.objects) : false
+      tops.length = 0
       camera.layers.set(WATER_LAYER)
+      const meshes = this.meshes
+      meshes.length = 0
       for (const body of inView) {
         this.uniforms(body, camera, width, height, reflected, options.glow ?? null)
         body.mesh.visible = true
+        meshes.push(body.mesh)
       }
-      ;(this.stage as unknown as { children: Object3D[] }).children = inView.map((b) => b.mesh)
+      ;(this.stage as unknown as { children: Object3D[] }).children = meshes
       renderer.setRenderTarget(output)
       renderer.render(this.stage, camera)
       this.lastCount = inView.length
     } finally {
-      ;(this.stage as unknown as { children: Object3D[] }).children = []
+      ;(this.stage as unknown as { children: Object3D[] }).children = this.noChildren
+      this.meshes.length = 0
+      inView.length = 0
       camera.layers.mask = savedLayers
       renderer.autoClear = savedAutoClear
       renderer.setClearColor(savedClear, savedAlpha)
@@ -256,13 +273,18 @@ export class WaterPass {
   private drawReflections(renderer: WebGLRenderer, camera: Camera, bodies: readonly WaterBody[], objects: readonly Object3D[] | undefined): boolean {
     const root = this.root
     if (!root && !objects) return false
-    const boxes: Box3[] = []
+    // Boxes and the chosen list are kept from frame to frame.
+    const boxes = this.boxes
+    let count = 0
     for (const body of bodies) {
       const geometry = body.mesh.geometry
       if (!geometry.boundingBox) continue
-      boxes.push(new Box3().copy(geometry.boundingBox).applyMatrix4(body.mesh.matrixWorld))
+      const box = (this.boxPool[count] ??= new Box3())
+      boxes[count++] = box.copy(geometry.boundingBox).applyMatrix4(body.mesh.matrixWorld)
     }
-    const chosen: Object3D[] = []
+    boxes.length = count
+    const chosen = this.chosen
+    chosen.length = 0
     const consider = (object: Object3D) => {
       const view = object.userData.spriteView as { component?: { reflect?: boolean; sort?: string } } | undefined
       if (!view || object.userData.layers2dFx || !(object as Mesh).isMesh) return
@@ -318,7 +340,8 @@ export class WaterPass {
       for (const o of shown) o.visible = false
       saved.length = 0
       hidden.length = 0
-      ;(this.stage as unknown as { children: Object3D[] }).children = []
+      chosen.length = 0
+      ;(this.stage as unknown as { children: Object3D[] }).children = this.noChildren
     }
   }
 

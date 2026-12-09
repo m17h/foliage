@@ -289,7 +289,7 @@ teleported, taken by a portal).
 **Dissolving a sprite** (the sprite's \`dissolve\` { \`amount\` 0-1, \`edgeColor\`,
 \`edgeWidth\` 0-0.5, \`pattern\` ${code(DISSOLVE_PATTERNS)} }): eats the art away
 in whole art pixels (soft blobs on painted art) with a glowing edge: 0 as
-drawn, 1 gone. Animate it: \`game.tween(enemy.sprite, { dissolve: 1 }, 0.8)\`,
+drawn, 1 gone. Animate it: \`game.tween(enemy.sprite, { dissolve: 1 }, { seconds: 0.8 })\`,
 \`entity.sprite.dissolve = { amount: 0.5, edgeColor: "#66ccff", pattern: "top"
 }\` (a number sets the amount), or a sequence's \`dissolve\` track. For
 teleporting out, a ghost fading, a burning letter, a spawn-in (tween from 1 to

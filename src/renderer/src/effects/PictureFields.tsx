@@ -1,7 +1,7 @@
 /**
  * The Particles section's Picture and Palette rows.
  *
- * Picture: the engine's pictures, the part's own picture (a pixel art
+ * Picture: the engine's pictures (shapes, and its own pixel art: `builtin:sparkle`; "Edit a copy" makes one editable), the part's own picture (a pixel art
  * document or an image of the project), "Your own picture…" (choose one) and
  * "Draw your own…" (a small pixel art document started from what the part
  * looks like now, opened in Pixel Studio; Back returns to the effect, which
@@ -14,6 +14,7 @@ import { useMemo, useState } from 'react'
 import { Brush } from 'lucide-react'
 import { isBuiltinEffect, PARTICLE_SHAPES, type EffectDoc, type Emitter } from '@shared/effects/format'
 import { BUILTIN_PALETTE_NAMES, isPaletteFile } from '@shared/effects/picture'
+import { BUILTIN_PICTURES, builtinPicture, builtinPictureDoc, isBuiltinPicture } from '@shared/effects/builtin-pictures'
 import type { FileNode } from '@shared/project'
 import { IconButton, Popover, PopoverAnchor, PopoverContent, Select, toast, type SelectOptionEntry } from '@/components/ui'
 import { useProjectStore, projectStore } from '@/store/project'
@@ -36,7 +37,8 @@ const NONE = '\u0000none'
 
 const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 /** "coin" for a pixel art document, "runes.png" for an image. */
-const pictureName = (path: string) => basename(path).replace(/\.pixel\.json$/i, '')
+const pictureName = (path: string) => builtinPicture(path)?.label ?? basename(path).replace(/\.pixel\.json$/i, '')
+const BUILTIN_OPTIONS = BUILTIN_PICTURES.map((p) => ({ value: `builtin:${p.name}`, label: p.label }))
 const isShape = (value: string) => (PARTICLE_SHAPES as readonly string[]).includes(value)
 /** Pixel Studio's Back goes where the picture was chosen: the workbench, or the world. */
 const returnTo = () => (shellStore.getState().screen === 'effect' ? { screen: 'effect' as const, label: 'the effect workbench' } : { screen: 'world' as const, label: 'the effect' })
@@ -68,16 +70,18 @@ export function PictureControl({
   const [choosing, setChoosing] = useState(false)
   const [drawing, setDrawing] = useState(false)
   const own = !isShape(value)
+  const builtin = isBuiltinPicture(value)
   const c = field.control as Extract<ParticleField['control'], { kind: 'picture' }>
   const options = useMemo<SelectOptionEntry[]>(
     () => [
-      ...(own ? [{ group: 'Your picture', options: [{ value, label: pictureName(value) }] }, 'separator' as const] : []),
+      ...(own && !builtin ? [{ group: 'Your picture', options: [{ value, label: pictureName(value) }] }, 'separator' as const] : []),
       { group: 'Drawn by the engine', options: c.options },
+      { group: 'Pixel art by the engine', options: BUILTIN_OPTIONS },
       'separator',
       { value: OWN, label: 'Your own picture…' },
       { value: DRAW, label: 'Draw your own…' },
     ],
-    [own, value, c.options],
+    [own, builtin, value, c.options],
   )
 
   const draw = async () => {
@@ -107,6 +111,25 @@ export function PictureControl({
     }
   }
 
+  /** An engine picture can't be changed: a copy in the project can, and the part draws the copy from now on. */
+  const editCopy = async () => {
+    const picture = builtinPicture(value)
+    if (!picture || drawing) return
+    setDrawing(true)
+    try {
+      const taken = allPaths(projectStore.getState().files)
+      let path = `effects/${picture.name}.pixel.json`
+      for (let n = 2; taken.has(path); n++) path = `effects/${picture.name}-${n}.pixel.json`
+      await createPixelDocFile(path, builtinPictureDoc(picture))
+      gesture.commit(path)
+      openPixelStudio(path, { returnTo: returnTo() })
+    } catch (error) {
+      toast.error('Could not copy the picture', { description: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setDrawing(false)
+    }
+  }
+
   return (
     <Popover open={choosing} onOpenChange={setChoosing}>
       <PopoverAnchor asChild>
@@ -123,6 +146,7 @@ export function PictureControl({
             }}
           />
           {own && value.toLowerCase().endsWith('.pixel.json') ? <IconButton label="Edit in Pixel Studio…" icon={Brush} onClick={() => openPixelStudio(value, { returnTo: returnTo() })} /> : null}
+          {builtin ? <IconButton label="Edit a copy in Pixel Studio…" icon={Brush} onClick={() => void editCopy()} /> : null}
         </div>
       </PopoverAnchor>
       {/* Opened from the Select's menu: focus going back to the Select as it closes must not close this. */}

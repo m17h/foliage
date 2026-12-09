@@ -16,6 +16,7 @@
  */
 import { ClampToEdgeWrapping, DataTexture, LinearFilter, LinearMipmapLinearFilter, NearestFilter, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three'
 import type { EffectDoc, Picture } from '@shared/effects/format'
+import { builtinPicture, builtinPictureFrames } from '@shared/effects/builtin-pictures'
 import { effectFiles, isPaletteFile, paletteColors, pictureKind, DEFAULT_PICTURE_FPS } from '@shared/effects/picture'
 import { parsePixelDoc, type PixelDoc } from '@shared/pixel/format'
 import { flattenFrame } from '@shared/pixel/compose'
@@ -452,6 +453,13 @@ export class EffectPictures {
   private async readPicture(entry: PictureEntry): Promise<PictureData> {
     const { file, columns, rows, animation } = entry.picture
     const kind = pictureKind(file)
+    if (kind === 'builtin') {
+      // The engine's own pictures are part of the code: nothing to read.
+      const picture = builtinPicture(file)
+      if (!picture) throw new Error('there is no such built-in picture')
+      const { frames, width, height, fps } = builtinPictureFrames(picture)
+      return packFrames(frames, width, height, fps)
+    }
     if (kind === 'pixel') {
       const text = await this.text(file)
       if (text === null) throw new Error('the file was not found')

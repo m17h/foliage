@@ -26,7 +26,7 @@ export default defineBehavior({
     icon: { type: 'string', default: '', label: 'Icon', description: 'What the HUD shows for the counter: coin, ring, key, gem, heart, star, potion, arrow, bomb, apple, scroll, or an image (empty: from the name).', group: 'More', when: { gives: ['counter', 'both'] } },
     bob: { type: 'boolean', default: true, label: 'Bobs', group: 'More' },
     sound: { type: 'sound', default: 'builtin:coin', label: 'Sound', group: 'More' },
-    effect: { type: 'effect', default: 'magic-sparkle', label: 'Effect', description: 'Effect when it is picked up.', group: 'More' },
+    effect: { type: 'effect', default: 'coin-pickup', label: 'Effect', description: 'Effect when it is picked up (a healing one shows the heal effect instead of the coin one).', group: 'More' },
     comesBack: { type: 'number', default: 0, min: 0, max: 3600, step: 0.5, unit: 's', zero: 'Never', label: 'Comes back after', group: 'More' },
     onlyWhenHurt: { type: 'boolean', default: true, label: 'Only when hurt', description: 'Healing pickups stay put while the player is at full health.', group: 'More', when: { gives: ['health'] } },
   },
@@ -47,7 +47,9 @@ export default defineBehavior({
       if (heals) health?.heal(params.heals)
       entity.getWorldPosition(at)
       if (params.sound) game.sound.play(params.gives === 'health' && params.sound === 'builtin:coin' ? 'builtin:heal' : params.sound, { at })
-      if (params.effect) game.effects?.spawn(params.effect, at, { size: game.sceneMode === '2d' ? 0.6 : 1, light: false })
+      // Like the sound: a healing pickup with the coin's effect shows healing instead.
+      const effect = params.gives === 'health' && params.effect === 'coin-pickup' ? 'heal' : params.effect
+      if (effect) game.effects?.spawn(effect, at, { size: game.sceneMode === '2d' ? 0.6 : 1, light: false })
       fire(game, entity, 'collected', { by, name: params.name, amount: params.amount })
       if (params.comesBack <= 0) remember(game, entity, 'taken')
       if (params.comesBack > 0) {

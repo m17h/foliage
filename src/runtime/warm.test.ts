@@ -20,14 +20,14 @@ function withBehaviors(doc: SceneDoc, id: string, behaviors: Record<string, Reco
 describe('pre-warming what a scene uses', () => {
   it('finds the effects and sounds of behavior parameters (defaults too), effect components and what built-in behaviors play by themselves', () => {
     let doc: SceneDoc = { ...createEmptyScene('Level'), mode: '2d' }
-    // The pilot: coins with Pickup's defaults (magic-sparkle, builtin:coin), a hero, a slime.
+    // The pilot: coins with Pickup's defaults (coin-pickup, builtin:coin), a hero, a slime.
     for (let i = 0; i < 6; i++) doc = withBehaviors(doc, `coin${i}`, { Pickup: {} })
     doc = withBehaviors(doc, 'hero', { PlatformerCharacter: {}, Health: {} })
     doc = withBehaviors(doc, 'slime', { Patroller: {}, Health: { defeatEffect: 'effects/poof.effect.json', hurtSound: '' } })
     doc = withBehaviors(doc, 'fire', {}, { effect: { effect: 'builtin:campfire' } })
     const list = sceneWarmList(doc, info)
-    expect(list.effects[0]).toBe('magic-sparkle')
-    expect(list.effects).toEqual(expect.arrayContaining(['footstep-dust', 'dust-puff', 'effects/poof.effect.json', 'builtin:campfire']))
+    expect(list.effects[0]).toBe('coin-pickup')
+    expect(list.effects).toEqual(expect.arrayContaining(['jump-dust', 'land-dust', 'hurt', 'defeat-puff', 'effects/poof.effect.json', 'builtin:campfire']))
     expect(list.sounds[0]).toBe('builtin:coin')
     expect(list.sounds).toEqual(expect.arrayContaining(['jump', 'land', 'builtin:hurt', 'builtin:defeat', 'hit']))
     // An emptied sound parameter warms nothing; unknown behaviors (user code not loaded) are skipped.

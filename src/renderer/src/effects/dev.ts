@@ -5,7 +5,7 @@
  * builds (DEV_HOOKS).
  */
 import { DEV_HOOKS } from '@/lib/dev-hooks'
-import { BUILTIN_EFFECT_IDS, builtinEffect } from '@shared/effects/library'
+import { BUILTIN_EFFECT_IDS, BUILTIN_EFFECTS, builtinEffect, CATEGORY_LABELS } from '@shared/effects/library'
 import { renderContactSheet, renderThumbnailStrip, stageLook, type ContactSheetOptions } from './stage'
 import { effectHandlers, loadEffectFresh } from './effect-handlers'
 import { effectsPreview } from './preview'
@@ -20,6 +20,7 @@ import * as mine from './my-effects'
 import { getViewportHandle } from '@/viewport/handle'
 import { editorPictures } from './pictures'
 import type { EffectDoc } from '@shared/effects/format'
+import { renderGallery, type GalleryOptions } from './gallery'
 
 export function installEffectsDevHooks(): void {
   if (!DEV_HOOKS || typeof window === 'undefined') return
@@ -29,8 +30,24 @@ export function installEffectsDevHooks(): void {
     async sheet(ref: string, options: Omit<ContactSheetOptions, 'look'> & { look?: ContactSheetOptions['look'] | true } = {}) {
       const doc = ref.startsWith('builtin:') ? builtinEffect(ref.slice(8)) : (await loadEffectFresh(ref)).doc
       if (!doc) throw new Error(`No effect ${ref}`)
+      await editorPictures.load(doc)
       // look: true draws with the default look (bloom as in a game).
       return renderContactSheet(doc, { ...options, look: options.look === true ? stageLook(null) : options.look }).toDataURL('image/png')
+    },
+    /** The built-ins by category, in picker order: [{ category, label, ids }] (scripts/effect-gallery.mjs). */
+    categories() {
+      const out: { category: string; label: string; ids: string[] }[] = []
+      for (const e of BUILTIN_EFFECTS) {
+        let group = out.find((g) => g.category === e.category)
+        if (!group) out.push((group = { category: e.category, label: CATEGORY_LABELS[e.category], ids: [] }))
+        group.ids.push(e.id)
+      }
+      return out
+    },
+    /** Several built-ins' contact sheets (3D with bloom, 2D pixel art) stacked in one PNG data URL. */
+    async gallery(ids: string[], options: GalleryOptions = {}) {
+      const entries = ids.map((id) => ({ id, doc: builtinEffect(id) })).filter((e): e is { id: string; doc: NonNullable<typeof e.doc> } => !!e.doc)
+      return (await renderGallery(entries, options)).toDataURL('image/png')
     },
     strip(id: string, width = 120, height = 90, frames = 12) {
       return renderThumbnailStrip(builtinEffect(id)!, width, height, frames).url

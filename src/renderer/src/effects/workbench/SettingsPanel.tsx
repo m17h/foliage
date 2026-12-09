@@ -9,7 +9,7 @@
 import { useMemo, useRef } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { CornerDownRight, Link2, Plus, Sparkles, Trash2 } from 'lucide-react'
-import { SUB_EVENTS, type EffectDoc, type Emitter, type SubEvent } from '@shared/effects/format'
+import { partKind, SUB_EVENTS, type EffectDoc, type Emitter, type SubEvent } from '@shared/effects/format'
 import { pairToRange, rangeToPair, type EffectRaw } from '@shared/effects/edit'
 import { addBurstOps, addChainOps, CHAIN_EVENT_LABELS, chainTargets, MAX_BURSTS, MAX_CHAINS, removeBurstOps, removeChainOps, setBurstOps, setChainOps } from '@shared/effects/parts'
 import { Button, Field, ICON_STROKE, IconButton, NumberField, Section, Select, Tooltip } from '@/components/ui'
@@ -20,7 +20,7 @@ import { changeWorkbenchFields, workbenchPath, type WorkbenchEffect } from './ed
 import { useWorkbench, workbenchStore } from './store'
 
 const PART_GROUPS: readonly FieldGroup[] = ['start', 'motion', 'look', 'color', 'trail', 'ground']
-const EFFECT_GROUPS: readonly FieldGroup[] = ['effect', 'light', 'pixel']
+const EFFECT_GROUPS: readonly FieldGroup[] = ['effect', 'light', 'pixel', 'plane']
 
 const panelStyle = { '--field-label-width': '100px' } as CSSProperties
 
@@ -81,9 +81,10 @@ const range = (r: number | readonly [number, number]) => (typeof r === 'number' 
 
 /** What a part does, in a line: "30 a second · lives 0.55–0.95 s". */
 function partSummary(e: Emitter): string {
+  if (e.ribbon) return `a trail of its path · ${num(e.ribbon.length)} s long${e.ribbon.minSpeed > 0 ? ` · from ${num(e.ribbon.minSpeed)} m/s` : ''}`
   const amount = [e.rate > 0 ? `${num(e.rate)} a second` : '', e.bursts.length ? `${e.bursts.length === 1 ? `a burst of ${e.bursts[0]!.count}` : `${e.bursts.length} bursts`}` : '', e.ratePerMeter > 0 ? `${num(e.ratePerMeter)} a meter moved` : '']
   const shown = amount.filter(Boolean).join(', ') || 'nothing comes out'
-  return `${shown} · lives ${range(e.lifetime)} s${e.subEmitters.length ? ` · starts ${e.subEmitters.map((s) => s.emitter).join(', ')}` : ''}`
+  return `${e.beam ? `beams: ${shown}` : shown} · lives ${range(e.lifetime)} s${e.subEmitters.length ? ` · starts ${e.subEmitters.map((s) => s.emitter).join(', ')}` : ''}`
 }
 
 function PartSettings({ effect, doc, emitter }: { effect: WorkbenchEffect; doc: EffectDoc; emitter: Emitter }) {
@@ -105,6 +106,11 @@ function PartSettings({ effect, doc, emitter }: { effect: WorkbenchEffect; doc: 
     partSummary(emitter)
   )
   const common = groupFields(doc, emitter, 'common')
+  const kind = partKind(emitter)
+  // A beam or a trail has its own group first; groups with nothing for this kind of part stay out.
+  const own = kind === 'beam' ? (['beam'] as const) : kind === 'ribbon' ? (['ribbon'] as const) : []
+  const groups = PART_GROUPS.filter((g) => groupFields(doc, emitter, g).length > 0)
+  const amount = groupFields(doc, emitter, 'amount')
   return (
     <>
       <Header title={emitter.name} line={line} swatch={swatchOf(emitter)} />
@@ -114,22 +120,39 @@ function PartSettings({ effect, doc, emitter }: { effect: WorkbenchEffect; doc: 
             <FieldRowFor key={f.id} resolve={workbenchPath} effect={effect.ref} field={f} doc={doc} emitter={emitter} />
           ))}
         </div>
-        <Section title={GROUP_TITLES.amount} storageKey="workbench.amount">
-          <BurstList effect={effect} emitter={emitter} />
-          {groupFields(doc, emitter, 'amount').map((f) => (
-            <FieldRowFor key={f.id} resolve={workbenchPath} effect={effect.ref} field={f} doc={doc} emitter={emitter} />
-          ))}
-        </Section>
-        {PART_GROUPS.map((group) => (
+        {own.map((group) => (
+          <Section key={group} title={GROUP_TITLES[group]} storageKey={`workbench.${group}`}>
+            {groupFields(doc, emitter, group).map((f) => (
+              <FieldRowFor key={f.id} resolve={workbenchPath} effect={effect.ref} field={f} doc={doc} emitter={emitter} />
+            ))}
+          </Section>
+        ))}
+        {kind !== 'ribbon' ? (
+          <Section title={GROUP_TITLES.amount} storageKey="workbench.amount">
+            <BurstList effect={effect} emitter={emitter} />
+            {amount.map((f) => (
+              <FieldRowFor key={f.id} resolve={workbenchPath} effect={effect.ref} field={f} doc={doc} emitter={emitter} />
+            ))}
+          </Section>
+        ) : amount.length ? (
+          <Section title="When" storageKey="workbench.when">
+            {amount.map((f) => (
+              <FieldRowFor key={f.id} resolve={workbenchPath} effect={effect.ref} field={f} doc={doc} emitter={emitter} />
+            ))}
+          </Section>
+        ) : null}
+        {groups.map((group) => (
           <Section key={group} title={GROUP_TITLES[group]} storageKey={`workbench.${group}`} defaultOpen={false}>
             {groupFields(doc, emitter, group).map((f) => (
               <FieldRowFor key={f.id} resolve={workbenchPath} effect={effect.ref} field={f} doc={doc} emitter={emitter} />
             ))}
           </Section>
         ))}
-        <Section title="Starts other parts" storageKey="workbench.chains" defaultOpen={emitter.subEmitters.length > 0}>
-          <ChainList effect={effect} doc={doc} emitter={emitter} />
-        </Section>
+        {kind !== 'ribbon' ? (
+          <Section title="Starts other parts" storageKey="workbench.chains" defaultOpen={emitter.subEmitters.length > 0}>
+            <ChainList effect={effect} doc={doc} emitter={emitter} />
+          </Section>
+        ) : null}
       </div>
     </>
   )

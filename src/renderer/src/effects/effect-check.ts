@@ -130,6 +130,7 @@ export function effectColors(doc: EffectDoc): string[] {
     if (e.palette) add(e.palette)
     if (e.colorVariation) add([e.colorVariation.color])
     if (e.render.trail?.color) add(gradientColors(e.render.trail.color))
+    if (e.beam?.colorOverLength) add(gradientColors(e.beam.colorOverLength))
   }
   return [...out]
 }
@@ -229,8 +230,9 @@ export function effectFindings(doc: EffectDoc, m: EffectMeasure, ctx: CheckConte
     }
   }
 
-  // Invisible tails: alive (counted, simulated) after they faded to nothing.
+  // Invisible tails: alive (counted, simulated) after they faded to nothing. (A trail's fade runs along it, not over a life.)
   for (const e of doc.emitters) {
+    if (e.ribbon) continue
     const f = visibleLife(e)
     if (f <= 0 || f >= 0.72) continue
     const life = rangeOf(e.lifetime)

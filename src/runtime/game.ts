@@ -323,6 +323,11 @@ export class GameRuntime implements Game {
       host: null as unknown as EffectsHost,
       pixelsPerUnit: (style: 'auto' | 'smooth' | 'pixel') => (style === 'pixel' || (style === 'auto' && this.sceneMode === '2d') ? (this.activeComponent?.pixelsPerUnit ?? 16) : 0),
       warn: (message: string) => this.warn(message),
+      // Beam targets: an object by id, else by name.
+      findObject: (ref: string) => {
+        const entity = this.world.getEntity(ref) ?? this.world.findByName(ref)
+        return entity && !entity.destroyed ? entity.object3D : null
+      },
     }
     this.soundSystem = new SoundSystem({
       url: projectUrl,
@@ -384,6 +389,8 @@ export class GameRuntime implements Game {
     this.world.recordSpawnStacks = options.editor === true
     this.view.scene.add(this.world.root)
     effectContext.host = this.effectsHost = new EffectsHost(this.world.root)
+    // 2D particles land on what physics knows is solid (tiles and fixed objects).
+    this.effectsHost.solidSpans = this.physics.solidSpans
     // Effects light up after the frame's sun is final, and draw after the scene (soft, half resolution).
     if (this.view.look) this.view.look.effects = { lights: (look) => this.effectsHost.lights(look), pass: this.effectsHost.pass }
     // Lit particles take the lights the frame's walk found (no walk of their own).
@@ -886,6 +893,8 @@ export class GameRuntime implements Game {
     this.sceneMode = doc.mode
     this.physics.planar = doc.mode === '2d'
     this.physics.gravity.set(doc.gravity[0], doc.gravity[1], doc.gravity[2])
+    // A 2D scene without gravity is seen from above: particles that land use a fake height there.
+    this.effectsHost.topDown = doc.mode === '2d' && Math.hypot(doc.gravity[0], doc.gravity[1], doc.gravity[2]) < 1e-6
     // "Sort by where things stand" (render/sprites/stand-sort.ts): draw order only.
     this.view.scene.userData.sort2d = doc.mode === '2d' && doc.sort2d === 'feet' ? 'feet' : 'depth'
     this.environment = doc.environment

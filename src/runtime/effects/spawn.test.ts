@@ -32,7 +32,8 @@ describe('game.effects.spawn lifetimes', () => {
       const spawned = effects.spawn(id, new Vector3(0, 1, 0), { size: 0.6, light: false })
       const doc = builtinEffect(id)!
       // One cycle plus the longest particle life (and a frame of slack).
-      const lives = doc.emitters.map((e) => (typeof e.lifetime === 'number' ? e.lifetime : Math.max(...e.lifetime)))
+      // A beam never outlives its effect (it fades as the effect stops); a trail lasts its length.
+      const lives = doc.emitters.map((e) => (e.ribbon ? e.ribbon.length : e.beam ? 0.15 : typeof e.lifetime === 'number' ? e.lifetime : Math.max(...e.lifetime)))
       run(doc.duration + Math.max(...lives) + 0.2)
       if (!spawned.destroyed) lingering.push(id)
     }
@@ -69,5 +70,41 @@ describe('game.effects.spawn lifetimes', () => {
     attached.destroy()
     run(0.1)
     expect(effects.count).toBe(0)
+  })
+})
+
+describe('beams from game code', () => {
+  it('spawn(id, { from, to }) follows `from` and aims at `to`; target changes where they go', () => {
+    const { root, effects, run, context } = setup()
+    const wizard = new Group()
+    wizard.position.set(1, 0, 0)
+    const enemy = new Group()
+    enemy.position.set(6, 2, 0)
+    root.add(wizard, enemy)
+    const zap = effects.spawn('lightning', { from: { object3D: wizard }, to: { object3D: enemy }, loop: true })
+    run(0.1)
+    const view = [...context.host.views()][0]!
+    expect(view.target).toBe(enemy)
+    const end = [0, 0, 0]
+    view.sim.beamEnd(0, end)
+    expect(end).toEqual([6, 2, 0])
+    // The beam's start follows the wizard (it is attached).
+    wizard.position.set(2, 0, 0)
+    enemy.position.set(8, 1, 0)
+    run(0.1)
+    view.sim.beamEnd(0, end)
+    expect(end).toEqual([8, 1, 0])
+    expect(view.object.getWorldPosition(new Vector3()).x).toBeCloseTo(2)
+    // A point, then back to the beam's own point.
+    zap.target = [0, 5, 0]
+    run(0.05)
+    view.sim.beamEnd(0, end)
+    expect(end).toEqual([0, 5, 0])
+    zap.target = null
+    run(0.05)
+    view.sim.beamEnd(0, end)
+    expect(end[0]).toBeCloseTo(2 + 3)
+    expect(() => (zap.target = [1, 2] as unknown as [number, number, number])).toThrow(/point/)
+    zap.destroy()
   })
 })

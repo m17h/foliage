@@ -75,6 +75,17 @@ export class EditorEffects {
       host: this.host,
       pixelsPerUnit: (style) => (style === 'pixel' || (style === 'auto' && this.mode === '2d') ? this.pixelsPerUnit : 0),
       warn: (message) => console.warn(message),
+      // Beam targets: an object of the scene by id, else by name.
+      findObject: (ref) => {
+        let byName: Object3D | null = null
+        let byId: Object3D | null = null
+        root.traverse((object) => {
+          if (byId || object.userData.effectPart) return
+          if (object.userData.entityId === ref) byId = object
+          else if (!byName && object.userData.entityId && object.name === ref) byName = object
+        })
+        return byId ?? byName
+      },
     }
     this.previewAll = effectsPreview.getState().all
     this.unsubscribe = effectsPreview.subscribe((state) => {
@@ -92,7 +103,11 @@ export class EditorEffects {
   }
 
   /** The scene's environment (weather, wind) and kind (2D effects are pixel art). */
-  setScene(environment: Environment, mode: SceneMode, pixelsPerUnit: number): void {
+  setScene(environment: Environment, mode: SceneMode, pixelsPerUnit: number, topDown = false): void {
+    if (topDown !== this.host.topDown) {
+      this.host.topDown = topDown
+      this.host.invalidate()
+    }
     const weatherBefore = JSON.stringify((this.environment as { weather?: unknown } | null)?.weather ?? null)
     const modeChanged = mode !== this.mode || pixelsPerUnit !== this.pixelsPerUnit
     this.mode = mode

@@ -6,7 +6,7 @@
  */
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { BUILTIN_EFFECT_IDS, builtinEffect } from '@shared/effects/library'
-import { renderContactSheet, renderThumbnailStrip, type ContactSheetOptions } from './stage'
+import { renderContactSheet, renderThumbnailStrip, stageLook, type ContactSheetOptions } from './stage'
 import { effectHandlers, loadEffectFresh } from './effect-handlers'
 import { effectsPreview } from './preview'
 import { addEffect, makeOwnEffect } from './actions'
@@ -21,10 +21,11 @@ export function installEffectsDevHooks(): void {
   ;(window as unknown as { __foliageEffects?: unknown }).__foliageEffects = {
     ids: () => [...BUILTIN_EFFECT_IDS],
     /** A contact sheet as a PNG data URL. */
-    async sheet(ref: string, options: ContactSheetOptions = {}) {
+    async sheet(ref: string, options: Omit<ContactSheetOptions, 'look'> & { look?: ContactSheetOptions['look'] | true } = {}) {
       const doc = ref.startsWith('builtin:') ? builtinEffect(ref.slice(8)) : (await loadEffectFresh(ref)).doc
       if (!doc) throw new Error(`No effect ${ref}`)
-      return renderContactSheet(doc, options).toDataURL('image/png')
+      // look: true draws with the default look (bloom as in a game).
+      return renderContactSheet(doc, { ...options, look: options.look === true ? stageLook(null) : options.look }).toDataURL('image/png')
     },
     strip(id: string, width = 120, height = 90, frames = 12) {
       return renderThumbnailStrip(builtinEffect(id)!, width, height, frames).url

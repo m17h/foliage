@@ -162,6 +162,8 @@ export class TilemapView {
 
   constructor(private readonly options: TilemapViewOptions = {}) {
     this.object.name = 'Tilemap'
+    // Effects find the solid tiles under their particles in 2D (effects/tile-ground.ts).
+    this.object.userData.tilemapView = this
   }
 
   get mapDoc(): TilemapDoc | null {

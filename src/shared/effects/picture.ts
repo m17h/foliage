@@ -203,6 +203,8 @@ export function paletteOps(raw: EffectRaw, spec: string | readonly string[] | un
     if (typeof variation === 'string') push(['colorVariation', 'color'], nearest(variation))
     const trail = read(['render', 'trail', 'color'])
     if (trail !== undefined) push(['render', 'trail', 'color'], mapGradient(trail, nearest))
+    const along = read(['beam', 'colorOverLength'])
+    if (along !== undefined) push(['beam', 'colorOverLength'], mapGradient(along, nearest))
   }
   return ops
 }

@@ -163,6 +163,64 @@ export const TrailSchema = z.strictObject({
   color: GradientSchema.optional(),
 })
 
+/** Forks off a beam (lightning). */
+export const BeamBranchesSchema = z.strictObject({
+  /** Forks on each beam. */
+  count: z.number().int().min(0).max(8).default(2),
+  /** How long a fork is, as a share of the beam (0..1). */
+  length: z.number().min(0.02).max(1).default(0.3),
+  /** Degrees a fork turns away from the beam. */
+  spread: z.number().min(0).max(90).default(35),
+})
+
+/**
+ * A beam part (`beam`): instead of particles, the part draws beams from the
+ * object to a target (lasers, lightning, loot beams, tethers). Each beam is
+ * one "particle" of the part: rate and bursts start beams, `lifetime` is how
+ * long each shows, `size` is its width, and colors, fade and size change over
+ * life work as for particles. The target is a point set from game code or the
+ * effect component (another object, or a point), else `to`.
+ */
+export const BeamSchema = z.strictObject({
+  /** Where it ends when nothing else sets a target: a point from the object (local meters). [0, 4, 0] stands straight up (loot beams). */
+  to: Vec3.default([0, 3, 0]),
+  /** Straight pieces along it: more pieces bend in more places. */
+  segments: z.number().int().min(1).max(64).default(16),
+  /** How far it strays sideways at most (meters): 0 straight (lasers), 0.2-0.6 lightning. */
+  jag: z.number().min(0).max(20).default(0),
+  /** A new jagged shape this many times a second (lightning flicker; 0 keeps one shape for its life). */
+  rejag: z.number().min(0).max(60).default(0),
+  /** Forks off the beam (lightning). */
+  branches: BeamBranchesSchema.optional(),
+  /** Width along it, from the object (left) to the target (right), times the part's size. */
+  widthOverLength: CurveSchema.default(1),
+  /** Colors along it, from the object to the target (multiplied with the colors over life). */
+  colorOverLength: GradientSchema.optional(),
+  /** A soft glow around the core, times its width (0 none). Pixel art draws it as a darker rim. */
+  glow: z.number().min(0).max(8).default(1.5),
+  /** Seconds it takes to reach the target from the object (0 at once): zaps, loot beams rising. */
+  grow: z.number().min(0).max(10).default(0),
+})
+export type Beam = z.infer<typeof BeamSchema>
+
+/**
+ * A trail part (`ribbon`): instead of particles, the part draws the object's
+ * own path behind it (sword swings, dashes, comets). Along the trail, from the
+ * object to its end, it takes the part's colors (`color`), fade (`opacity`)
+ * and width (`size` times `sizeOverLife`), as a particle's life would.
+ */
+export const RibbonSchema = z.strictObject({
+  /** Seconds of the object's path it keeps (a longer trail). */
+  length: z.number().min(0.02).max(10).default(0.3),
+  /** Points along it (more is smoother; fast swings want more). */
+  points: z.number().int().min(3).max(64).default(24),
+  /** It draws only while the object moves at least this fast (m/s): a dash shows, walking does not. */
+  minSpeed: z.number().min(0).max(500).default(0),
+  /** A band from the object to this point (local meters) instead of a line: a sword's blade, [0, 0.9, 0]. */
+  edge: Vec3.optional(),
+})
+export type Ribbon = z.infer<typeof RibbonSchema>
+
 /** How a particle picture with several frames plays: over each particle's life, one random frame each, or at a fixed speed. */
 export const PICTURE_PLAY_MODES = ['life', 'random', 'fps'] as const
 export type PicturePlayMode = (typeof PICTURE_PLAY_MODES)[number]
@@ -283,8 +341,18 @@ export const EmitterSchema = z.strictObject({
   space: z.enum(SPACES).default('world'),
   render: RenderSchema.default(RenderSchema.parse({})),
   subEmitters: z.array(SubEmitterSchema).max(6).default([]),
+  /** This part draws beams from the object to a target instead of particles. */
+  beam: BeamSchema.optional(),
+  /** This part draws the object's own path as a trail instead of particles. */
+  ribbon: RibbonSchema.optional(),
 })
 export type Emitter = z.infer<typeof EmitterSchema>
+
+/** What a part draws: particles (the default), beams, or the object's trail. */
+export type PartKind = 'particles' | 'beam' | 'ribbon'
+export function partKind(e: Pick<Emitter, 'beam' | 'ribbon'>): PartKind {
+  return e.beam ? 'beam' : e.ribbon ? 'ribbon' : 'particles'
+}
 export type EmitterInput = z.input<typeof EmitterSchema>
 
 export const EffectLightSchema = z.strictObject({
@@ -343,6 +411,24 @@ export const ImpactSchema = z.strictObject({
 })
 export type Impact = z.infer<typeof ImpactSchema>
 
+/**
+ * What particles that hit the ground (`collide`) land on in 2D scenes: `auto` lands on what is solid
+ * (tiles and fixed objects) in side view, and uses a fake height in top-down scenes (no gravity);
+ * `solid` and `height` choose one; `none` lets them fall through (as before 2D had ground).
+ */
+export const GROUND_2D_MODES = ['auto', 'solid', 'height', 'none'] as const
+export type Ground2DMode = (typeof GROUND_2D_MODES)[number]
+
+export const Ground2DSchema = z.strictObject({
+  mode: z.enum(GROUND_2D_MODES).default('auto'),
+  /**
+   * Height mode (top-down): particles fly up and fall back to the line they started on, and the effect's
+   * depth (Z) spreads them over the ground by this much (0 keeps them on one line; 0.5 a 3/4 view).
+   */
+  depth: z.number().min(0).max(2).default(0.5),
+})
+export type Ground2D = z.infer<typeof Ground2DSchema>
+
 /** Scenery an effect brings in 3D (generated): logs with coals, a ring of stones, a torch stick, a brazier. */
 export const EFFECT_PROPS = ['logs', 'stones', 'torch', 'brazier'] as const
 export type EffectProp = (typeof EFFECT_PROPS)[number]
@@ -370,6 +456,8 @@ export const EffectFieldsSchema = z.strictObject({
   pixel: PixelVariantSchema.default(PixelVariantSchema.parse({})),
   /** Shake, flash and hit-stop when it starts or bursts (Play and exported games). */
   impact: ImpactSchema.optional(),
+  /** 2D scenes: what particles that hit the ground land on (omitted: automatic). */
+  ground2d: Ground2DSchema.optional(),
   /**
    * Fields the user set by hand, per part name ("@effect" for the effect's own), as dotted paths
    * ("forces.gravity"): the editor writes it, and Claude's changes keep these values.
@@ -416,6 +504,8 @@ export const EffectComponentSchema = z.object({
   style: z.enum(EFFECT_STYLES).default('auto'),
   /** Bone of the object's model to follow (e.g. "hand_r"): the effect moves with it. */
   bone: z.string().min(1).max(100).optional(),
+  /** Where its beams go: another object (its id or name) or a point from this object ([x, y, z] meters); omitted: the beam's own `to`. */
+  target: z.union([z.string().min(1).max(200), Vec3]).optional(),
   /** Fixed random seed: the effect plays the same way every time. */
   seed: z.number().int().min(0).max(2 ** 31 - 1).optional(),
   /** The sound it carries: omitted, the effect's own (scenes with automatic sound); `false` silent; a sound ("builtin:fire", a .sound.json or audio file) instead. */
@@ -472,6 +562,12 @@ function integrity(doc: EffectDoc): { error: string | null; warnings: string[] }
     if (loop) return { error: loop, warnings }
   }
   const triggered = new Set(doc.emitters.flatMap((e) => e.subEmitters.map((s) => s.emitter)))
+  for (const e of doc.emitters) {
+    if (e.beam && e.ribbon) return { error: `emitters.${e.name}: a part draws a beam or a trail (ribbon), not both.`, warnings }
+    if ((e.beam || e.ribbon) && triggered.has(e.name)) return { error: `emitters.${e.name}: a ${e.beam ? 'beam' : 'trail (ribbon)'} part cannot be started by another part's subEmitters; it starts with the effect.`, warnings }
+    if (e.ribbon && e.subEmitters.length) warnings.push(`Part "${e.name}" draws a trail, which has no particles to start other parts: its subEmitters do nothing.`)
+    if (e.ribbon && firstValue(e.opacity) < 0.05) warnings.push(`Part "${e.name}" is a trail whose opacity starts at 0 at the object (opacity runs along the trail, from the object to its end): use [1, 0].`)
+  }
   if (doc.emitters.every((e) => triggered.has(e.name))) return { error: 'emitters: every emitter is a sub-emitter, so nothing starts the effect.', warnings }
   for (const e of doc.emitters) {
     const picture = e.render.picture
@@ -482,11 +578,18 @@ function integrity(doc: EffectDoc): { error: string | null; warnings: string[] }
     return { error: `pixel.palette: there is no built-in palette "${palette}". Built-ins: ${BUILTIN_PALETTES.map((p) => p.name).join(', ')}; or name a project *.pixel.json or *.pixelstyle.json, or give hex colors.`, warnings }
   }
   for (const e of doc.emitters) {
-    if (!triggered.has(e.name) && e.rate === 0 && e.bursts.length === 0 && e.ratePerMeter === 0) warnings.push(`Emitter "${e.name}" has no rate, ratePerMeter or bursts, so it never emits.`)
+    if (!triggered.has(e.name) && !e.ribbon && e.rate === 0 && e.bursts.length === 0 && e.ratePerMeter === 0) warnings.push(`Emitter "${e.name}" has no rate, ratePerMeter or bursts, so it never emits.`)
     const life = Array.isArray(e.lifetime) ? Math.max(...e.lifetime) : e.lifetime
     if (life <= 0) return { error: `emitters.${e.name}.lifetime: particles must live longer than 0 seconds.`, warnings }
   }
   return { error: null, warnings }
+}
+
+/** A curve's first value (at the start of a life, or the object's end of a trail). */
+function firstValue(curve: Curve): number {
+  if (typeof curve === 'number') return curve
+  const first = curve[0]
+  return Array.isArray(first) ? first[1] : (first ?? 1)
 }
 
 /** Validates an already parsed value as an effect. Errors name the field and what is allowed. */

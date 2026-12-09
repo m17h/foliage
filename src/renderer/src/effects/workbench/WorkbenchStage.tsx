@@ -63,9 +63,10 @@ function useSetup(doc: EffectDoc | null): (PlayerSetup & { auto: StageViewChoice
     const names = doc.emitters.map((e) => e.name)
     const hidden = hiddenSet(names, s.hidden, s.solo)
     const framing = s.gameSize ? { pxPerMeter: gameSize(scene, { entityId: s.target?.ids[0] ?? null, pixel, pixelsPerUnit }).pxPerMeter } : {}
-    return { doc, pixel, pixelsPerUnit, set, look, motion, hidden, framing, auto }
+    const plane2d = scene?.mode === '2d' && Math.hypot(...scene.gravity) < 1e-6 ? 'top' : 'side'
+    return { doc, pixel, pixelsPerUnit, set, look, motion, hidden, framing, auto, plane2d }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, scene?.mode, scene?.environment, scene?.entities, s.view, s.background, s.motion, s.motionSpeed, s.hidden, s.solo, s.gameSize, s.target?.ids])
+  }, [doc, scene?.mode, scene?.gravity, scene?.environment, scene?.entities, s.view, s.background, s.motion, s.motionSpeed, s.hidden, s.solo, s.gameSize, s.target?.ids])
 }
 
 export function WorkbenchStage({ effect }: { effect: WorkbenchEffect }) {
@@ -195,11 +196,21 @@ export function WorkbenchStage({ effect }: { effect: WorkbenchEffect }) {
 
   const span = player.span
   const once = !!doc && !doc.loop
+  // A trail of the object's path shows only while it moves.
+  const stillTrail = !!doc && !setup?.motion && doc.emitters.some((e) => e.ribbon)
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-app">
       <StageToolbar auto={setup?.auto ?? '3d'} canCompare={!!beforeDoc} holding={holding} setHolding={setHolding} />
       <div ref={hostRef} className="relative min-h-0 flex-1 overflow-hidden" data-testid="workbench-stage">
         <canvas ref={canvasRef} className={cn('absolute inset-0 block', setup?.pixel && '[image-rendering:pixelated]')} aria-label={doc ? `${doc.name}, playing on the stage` : 'The stage'} role="img" />
+        {stillTrail ? (
+          <div className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md border border-line bg-panel/90 py-1 pr-1 pl-2.5 text-xs text-fg-muted shadow-sm" data-testid="workbench-trail-hint">
+            Its trail shows while it moves
+            <Button size="sm" variant="secondary" icon={Move} onClick={() => workbenchStore.getState().set({ motion: 'line' })}>
+              Move it
+            </Button>
+          </div>
+        ) : null}
         {holding && beforeDoc ? (
           <span className="pointer-events-none absolute top-2 left-2 rounded-md border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs text-warning" data-testid="workbench-before">
             Before your changes

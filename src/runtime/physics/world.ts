@@ -69,6 +69,8 @@ const OFF_HEAD_SPEED = 3
 const _pos = new Vector3()
 const _quat = new Quaternion()
 const _scale = new Vector3()
+/** Tops found by `solidSpans`, per collider handle. */
+const _spanTops = new Map<number, number>()
 /** Seconds a 3D character keeps going with what it stood on after leaving it (riding). */
 const RIDE_GRACE = 0.15
 const _ridePos = new Vector3()
@@ -1392,6 +1394,34 @@ export class PhysicsWorld implements Physics {
       point: new Vector3(origin.x + dir.x * distance, origin.y + dir.y * distance, origin.z + dir.z * distance),
       normal: new Vector3(hit.normal.x, hit.normal.y, hit.normal.z),
     }
+  }
+
+  /**
+   * What is solid along the vertical line at `x` (2D scenes, Z 0) between `yBottom` and `yTop`, for effect
+   * particles that land (runtime/effects/plane.ts): pushes a [top, bottom] pair per collider of a fixed body
+   * (tiles, level pieces; moving things and triggers are left out). Two rays: down for the tops, up for the bottoms.
+   */
+  solidSpans = (x: number, yTop: number, yBottom: number, out: number[]): void => {
+    const height = yTop - yBottom
+    if (!(height > 0)) return
+    const flags = RAPIER.QueryFilterFlags.EXCLUDE_SENSORS | RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC
+    const tops = _spanTops
+    tops.clear()
+    this.world.intersectionsWithRay(new RAPIER.Ray({ x, y: yTop, z: 0 }, { x: 0, y: -1, z: 0 }), height, true, (hit) => {
+      tops.set(hit.collider.handle, yTop - hit.timeOfImpact)
+      return true
+    }, flags)
+    if (!tops.size) return
+    this.world.intersectionsWithRay(new RAPIER.Ray({ x, y: yBottom, z: 0 }, { x: 0, y: 1, z: 0 }), height, true, (hit) => {
+      const top = tops.get(hit.collider.handle)
+      if (top !== undefined) {
+        out.push(top, yBottom + hit.timeOfImpact)
+        tops.delete(hit.collider.handle)
+      }
+      return true
+    }, flags)
+    // Hit going down but not up (open shapes): a surface of no thickness.
+    for (const top of tops.values()) out.push(top, top)
   }
 
   sphereCast(origin: Vector3, direction: Vector3, radius: number, maxDistance = 1000, options?: QueryOptions): RaycastHit | null {

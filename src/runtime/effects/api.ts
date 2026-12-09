@@ -6,9 +6,13 @@
  *   entity.effect?.burst(30)         // a puff right now
  *   game.effects.spawn('explosion', position)              // one-shot, cleans itself up
  *   game.effects.spawn('builtin:torch', { attach: hero, bone: 'hand_r' })
+ *   game.effects.spawn('lightning', { from: wizard, to: enemy })   // a beam between two things
  *   game.effects.wind = { strength: 0.8, direction: 90 }   // gusts for a storm
  */
 import type { Vector3 } from 'three'
+
+/** Where an effect's beams go: an object (followed as it moves), its id or name, or a world point. */
+export type EffectTarget = { object3D: import('three').Object3D } | import('three').Object3D | Vector3 | [number, number, number] | string
 
 export interface EffectPlayer {
   /** The effect it plays: `builtin:<id>` or a project `*.effect.json`. */
@@ -29,11 +33,17 @@ export interface EffectPlayer {
   amount: number
   /** Time multiplier. */
   speed: number
+  /** Where its beams go (an object, its id or name, or a world point); null: each beam's own `to`. */
+  target: EffectTarget | null
 }
 
 export interface SpawnEffectOptions {
   /** World position (default: the attached object's position, else the origin). */
   position?: Vector3 | [number, number, number]
+  /** Where it starts: an object (it follows it, like `attach`) or a world point (like `position`). */
+  from?: { object3D: import('three').Object3D; model?: unknown } | Vector3 | [number, number, number]
+  /** Where its beams go: an object (followed), its id or name, or a world point. */
+  to?: EffectTarget
   /** Turns the effect (radians, XYZ) - e.g. a muzzle flash along a gun. */
   rotation?: [number, number, number]
   /** Follows this object (and its `bone` when it has a model). */

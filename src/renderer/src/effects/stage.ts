@@ -28,6 +28,7 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   Scene,
+  SphereGeometry,
   Vector3,
   WebGLRenderer,
 } from 'three'
@@ -38,6 +39,7 @@ import { PostStack } from '@runtime/render/world/post'
 import { QUALITY } from '@runtime/render/world/settings'
 import { EffectView, type EffectEnvironment } from '@runtime/effects/view'
 import { updateEffectLighting } from '@runtime/effects/host'
+import { flatFloor, ground2dMode } from '@runtime/effects/plane'
 import type { EffectPictures } from '@runtime/effects/pictures'
 import { editorPictures } from './pictures'
 import { defaultTimes, longestLife, motionAt, motionReach, Timeline, type StageMotion } from './stage-time'
@@ -82,6 +84,21 @@ export interface StageOptions {
   motion?: StageMotion | null
   /** Parts not drawn (they still simulate). */
   hidden?: ReadonlySet<string> | null
+  /** 2D: seen from the side (particles land on the floor line) or from above (a fake height: they land where they started). */
+  plane2d?: 'side' | 'top'
+}
+
+/**
+ * Where the stage aims an effect's beams: a beam pointing sideways (a laser, lightning, a tether) aims at a
+ * fixed point (marked), so "Move it" shows it turning to stay on it; a beam pointing up (a loot beam) rises
+ * from its object and moves with it. Null: no beam, or one that moves with the object.
+ */
+export function stageBeamTarget(doc: EffectDoc, size = 1): [number, number, number] | null {
+  const beam = doc.emitters.find((e) => e.beam)?.beam
+  if (!beam) return null
+  const [x, y, z] = beam.to
+  if (Math.abs(y) >= Math.hypot(x, z)) return null
+  return [x * size, y * size, z * size]
 }
 
 /** How the camera frames the effect: around it (default), or at a fixed number of screen pixels per meter (the game's size). */
@@ -111,10 +128,16 @@ function stageRenderer(): WebGLRenderer {
 
 const TALL = /firework|column|chimney|waterfall/
 
+/** The 2D stage's floor line (side view). */
+const STAGE_FLOOR = flatFloor(0)
+
 /** One effect on a small set: ground, light, a camera framing it. */
 export class EffectStage {
   readonly scene = new Scene()
   private readonly ground: Mesh<PlaneGeometry, MeshStandardMaterial>
+  /** The fixed point sideways beams aim at (`stageBeamTarget`), marked by a small dot. */
+  private readonly beamTarget: Vector3 | null
+  private readonly marker: Mesh<SphereGeometry, MeshStandardMaterial> | null = null
   private readonly ambient = new AmbientLight(0xffffff, 1)
   private readonly sun = new DirectionalLight(0xffffff, 1)
   private readonly holder = new Group()
@@ -149,6 +172,14 @@ export class EffectStage {
       this.ground.scale.setScalar(Math.max(60, extent * 40))
     }
     this.holder.updateMatrixWorld(true)
+    const aim = stageBeamTarget(doc, options.size ?? 1)
+    this.beamTarget = aim ? new Vector3(aim[0], aim[1] + this.baseY, aim[2]) : null
+    if (this.beamTarget) {
+      const r = Math.max(0.04, extent * 0.025)
+      this.marker = new Mesh(new SphereGeometry(r, 12, 8), new MeshStandardMaterial({ color: '#8a8f99', roughness: 0.8 }))
+      this.marker.position.copy(this.beamTarget)
+      this.scene.add(this.marker)
+    }
     this.timeline = new Timeline(
       () => this.makeView(),
       (view, dt, time) => this.stepView(view, dt, time),
@@ -166,8 +197,10 @@ export class EffectStage {
   }
 
   private environment(): EffectEnvironment {
-    // 2D effects have no ground (as in the game).
-    return { windX: 0, windZ: 0, ground: this.pixel ? null : () => 0 }
+    if (!this.pixel) return { windX: 0, windZ: 0, ground: () => 0 }
+    // 2D as in the game: particles that hit the ground land on the floor line (side view) or where they started (top-down).
+    const mode = ground2dMode(this.doc, this.options.plane2d === 'top')
+    return { windX: 0, windZ: 0, ground: null, plane: mode === 'solid' ? STAGE_FLOOR : null, height: mode === 'height' }
   }
 
   private place(time: number): void {
@@ -180,6 +213,7 @@ export class EffectStage {
     const o = this.options
     const view = new EffectView(this.doc, { seed: o.seed ?? 7, size: o.size, color: o.color, amount: o.amount, pixelsPerUnit: this.pixel, particleScale: o.particleScale, pictures: o.pictures ?? editorPictures })
     view.setHiddenParts(this.hidden)
+    view.target = this.beamTarget
     this.holder.add(view.object)
     this.place(0)
     if (this.doc.prewarm && this.doc.loop) view.warm(Math.min(6, this.doc.duration * 2), this.environment())
@@ -218,6 +252,14 @@ export class EffectStage {
     const extent = this.doc.extent * size
     const reach = motionReach(this.options.motion ?? null)
     const circleUp = this.pixel && this.options.motion?.path === 'circle' ? reach : 0
+    // A beam is framed from its start to its end.
+    const beam = this.doc.emitters.find((e) => e.beam)?.beam
+    if (beam) {
+      const [x, y, z] = beam.to.map((v) => v * size) as [number, number, number]
+      const half = Math.hypot(x, y, z) / 2
+      // Its start and its end in the picture, with a little room around.
+      return { center: new Vector3(x / 2, this.baseY + Math.max(y / 2, extent * 0.2) + circleUp, this.pixel ? 0 : z / 2), reach: Math.max(extent, half * 2.1) + reach * 2 }
+    }
     const centerY = extent * (this.tall ? 0.85 : 0.28) + this.baseY * 0.6 + circleUp
     return { center: new Vector3(0, centerY, 0), reach: extent + reach * 2 }
   }
@@ -301,6 +343,8 @@ export class EffectStage {
     this.timeline.close()
     this.ground.geometry.dispose()
     this.ground.material.dispose()
+    this.marker?.geometry.dispose()
+    this.marker?.material.dispose()
     this.post?.dispose()
     this.post = null
   }
@@ -372,10 +416,14 @@ export function renderThumbnailStrip(doc: EffectDoc, width: number, height: numb
   let biggest = 0
   for (const e of doc.emitters) biggest = Math.max(biggest, typeof e.size === 'number' ? e.size : Math.max(...e.size))
   const particleScale = options.particleScale ?? Math.min(4, Math.max(1, (doc.extent * 0.05) / Math.max(0.005, biggest)))
-  const stage = new EffectStage(doc, { ...options, particleScale })
-  stage.setBackground(options.background ?? thumbnailBackground(doc))
   const life = longestLife(doc)
   const seconds = doc.loop ? Math.max(1.2, Math.min(3, doc.duration)) : Math.min(2.5, Math.max(1, life + 0.4))
+  // A trail of the object's path shows only while it moves (fast enough): the thumbnail moves it round a circle once per strip.
+  const trails = doc.emitters.filter((e) => e.ribbon)
+  const speed = Math.max(8, ...trails.map((e) => e.ribbon!.minSpeed * 1.5))
+  const motion = options.motion ?? (trails.length ? { path: 'circle' as const, speed, span: (speed * seconds) / Math.PI } : null)
+  const stage = new EffectStage(doc, { ...options, particleScale, motion })
+  stage.setBackground(options.background ?? thumbnailBackground(doc))
   // Loops start warmed so the strip repeats seamlessly enough; one-shots just after they fire.
   const start = doc.loop ? Math.min(6, Math.max(doc.duration * 2, life)) : 0.05
   const canvas = document.createElement('canvas')

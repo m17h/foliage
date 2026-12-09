@@ -12,11 +12,10 @@ import { BUILTIN_PALETTE_NAMES, isPaletteFile } from '@shared/effects/picture'
 import { EFFECT_LOOKS, isPlainStyle, type EffectLook } from '@shared/effects/style'
 import { Button, Field, NumberField, Popover, PopoverContent, PopoverTrigger, SegmentedControl, Select, Slider, toast, type SelectOptionEntry } from '@/components/ui'
 import { cn } from '@/lib/cn'
-import { getFileIndex } from '@/panels/assets/file-index'
-import { useProjectStore } from '@/store/project'
 import { editorPictures } from './pictures'
 import { setEffectStyle, useProjectEffectStyle } from './effect-style'
 import { useSceneParticleBudget } from './scene-budget'
+import { paletteOption, usePaletteColors, useProjectPalettes } from './palette-options'
 
 const NONE = '\u0000none'
 const LOOK_LABELS: Record<EffectLook, string> = { soft: 'Soft', chunky: 'Chunky' }
@@ -25,25 +24,20 @@ const capital = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
 
 function PaletteChoice() {
   const { style } = useProjectEffectStyle()
-  const files = useProjectStore((s) => s.files)
   const [busy, setBusy] = useState(false)
-  const project = useMemo(
-    () =>
-      getFileIndex(files)
-        .all.filter((n) => n.kind === 'file' && isPaletteFile(n.path))
-        .map((n) => n.path.replaceAll('\\', '/'))
-        .sort((a, b) => Number(b.endsWith('.pixelstyle.json')) - Number(a.endsWith('.pixelstyle.json')) || a.localeCompare(b)),
-    [files],
-  )
+  // Palette files of the project, without particle pictures (palette-options.tsx), each with its colors.
+  const project = useProjectPalettes()
   const value = style.palette === undefined ? NONE : Array.isArray(style.palette) ? 'colors' : style.palette
+  const other = value !== NONE && value !== 'colors' && !BUILTIN_PALETTE_NAMES.includes(value) && !project.includes(value) ? value : null
+  const colors = usePaletteColors(useMemo(() => [...BUILTIN_PALETTE_NAMES, ...project, ...(other ? [other] : [])], [project, other]))
   const options = useMemo<SelectOptionEntry[]>(() => {
     const out: SelectOptionEntry[] = [{ value: NONE, label: 'Each effect’s own colors' }]
     if (value === 'colors') out.push({ value: 'colors', label: 'A list of colors' })
-    if (value !== NONE && value !== 'colors' && !BUILTIN_PALETTE_NAMES.includes(value) && !project.includes(value)) out.push({ value, label: basename(value) })
-    out.push('separator', { group: 'Built-in palettes', options: BUILTIN_PALETTE_NAMES.map((n) => ({ value: n, label: capital(n) })) })
-    if (project.length) out.push({ group: 'This project', options: project.map((p) => ({ value: p, label: basename(p).replace(/\.(pixel|pixelstyle)\.json$/i, '') })) })
+    if (other) out.push(paletteOption(other, colors))
+    out.push('separator', { group: 'Built-in palettes', options: BUILTIN_PALETTE_NAMES.map((n) => paletteOption(n, colors)) })
+    if (project.length) out.push({ group: 'This project', options: project.map((p) => paletteOption(p, colors)) })
     return out
-  }, [value, project])
+  }, [value, other, project, colors])
   const pick = async (v: string) => {
     if (v === 'colors' || v === value) return
     if (v === NONE) return setEffectStyle({ palette: undefined }, 'Effects keep their own colors')
@@ -147,7 +141,7 @@ export function EffectStyleRow() {
   const words = !exists || isPlainStyle(style) ? 'not set' : [palette, style.look === 'chunky' ? 'chunky' : null].filter(Boolean).join(', ') || 'soft'
   return (
     <div className="flex items-center gap-2 px-1 pt-2" data-testid="effect-style-row">
-      <span className="min-w-0 flex-1 truncate text-xs text-fg-muted">Game’s effect style: {words}</span>
+      <span className="min-w-0 flex-1 text-xs leading-4 text-fg-muted">Game’s effect style: {words}</span>
       <EffectStyleButton label="Change…" />
     </div>
   )

@@ -224,3 +224,32 @@ export function stripSeconds(doc: EffectDoc): number {
   const life = longestLife(doc)
   return doc.loop ? Math.max(1.2, Math.min(3, doc.duration)) : Math.min(2.5, Math.max(1, life + 0.4))
 }
+
+/**
+ * The moments of a moving thumbnail's frames when they are not found by playing it (stage.ts
+ * `stripPlan` plays one-shots to find their active part): a loop's cycle, warmed up, evenly (the
+ * strip repeats seamlessly); a one-shot from just after it fires, more frames early.
+ */
+export function stripTimes(doc: EffectDoc, frames: number): number[] {
+  const seconds = stripSeconds(doc)
+  const life = longestLife(doc)
+  const start = doc.loop ? Math.min(6, Math.max(doc.duration * 2, life)) : 0.05
+  return Array.from({ length: frames }, (_, i) => {
+    const k = i / frames
+    return doc.loop ? start + seconds * k : start + seconds * k * k
+  })
+}
+
+/** What a moving thumbnail shows: the moments of its frames and how long the strip plays. */
+export interface StripPlan {
+  times: number[]
+  seconds: number
+}
+
+/** Frames across a one-shot's active part (`start` to `end` seconds), eased toward the start; played over at least 0.9 s. */
+export function activeStripPlan(start: number, end: number, frames: number): StripPlan {
+  const n = Math.max(1, frames)
+  const out = Array.from({ length: n }, (_, i) => start + (end - start) * (n === 1 ? 0 : (i / (n - 1)) ** 1.35))
+  return { times: out, seconds: Math.min(2.5, Math.max(0.9, (end - start) * 1.1 + 0.2)) }
+}
+

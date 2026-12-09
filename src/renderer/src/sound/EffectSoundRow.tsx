@@ -117,7 +117,7 @@ export function EffectSoundVolumeRow({ ids, effect }: { ids: readonly string[]; 
   )
   if (!c || !automatic || c.sound === false || !(typeof c.sound === 'string' || own)) return null
   return (
-    <Field label="Sound volume" hint="How loud the effect’s sound is">
+    <Field label="Volume" hint="How loud the effect’s sound is">
       <SliderSource address={{ on: ids.slice(0, 24).map((id) => `object:${id}`), field: 'effect.soundVolume', label: 'Effect sound volume', min: 0, max: 2, step: 0.05 }}>
         <Slider
           value={c.soundVolume ?? 1}

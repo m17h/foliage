@@ -24,7 +24,7 @@ import { bridge } from '@/lib/bridge'
 import { projectStore } from '@/store/project'
 import { loadEffectFresh } from './effect-handlers'
 import { flushEffectSaves } from './effect-files'
-import { EffectStage, thumbnailBackground } from './stage'
+import { EffectStage } from './stage'
 import { refreshThumb, registerThumbSource } from './effect-thumbs'
 
 /** Picker refs of saved effects: `mine:<id>`. */
@@ -78,7 +78,7 @@ function bump(id: string): void {
 function stillOf(doc: EffectDoc, pictures?: EffectPictures): string | null {
   try {
     const stage = new EffectStage(doc, { pixelsPerUnit: 16, ...(pictures ? { pictures } : {}) })
-    stage.setBackground(thumbnailBackground(doc))
+    stage.setBackground('thumb')
     stage.advanceTo(doc.loop ? Math.min(6, Math.max(1, doc.duration * 2)) : Math.min(0.35, doc.duration * 0.3 + 0.05))
     const canvas = document.createElement('canvas')
     canvas.width = 264

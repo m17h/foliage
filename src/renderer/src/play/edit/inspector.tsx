@@ -11,7 +11,7 @@
  * - for a piece of the game's UI: its settings (Preview screens' own rows) or who made it.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Code2, Copy, Crosshair, FolderOpen, LayoutTemplate, MapPin, MousePointerClick, Move, RotateCcw, ScanSearch, Sparkles, SquareDashed } from 'lucide-react'
+import { Code2, Copy, Crosshair, Flame, FolderOpen, LayoutTemplate, MapPin, MousePointerClick, Move, RotateCcw, ScanSearch, Sparkles, SquareDashed } from 'lucide-react'
 import type { PickHit, UiHit } from '@shared/play'
 import { Badge, Button, Field, ICON_STROKE, IconButton, NumberField, Section, SectionBadges, Slider, Tooltip } from '@/components/ui'
 import { HelpButton } from '@/learn/HelpButton'
@@ -31,6 +31,8 @@ import { previewInputs } from '@/screens-preview/model'
 import { UI_PARTS, type UiPart } from '@runtime/gameplay/ui-style'
 import { askAboutSelection, effectSetting, formatPoint, madeAt, makerLine, movedTo, ownSpawnedEffect, selectMaker, showEffectFile, spawnedEffect, startHere, viewCodeAt } from './actions'
 import { isBuiltinEffect } from '@shared/effects/format'
+import { openOwnCopy } from '@/effects/actions'
+import { openEffectWorkbench } from '@/effects/workbench/store'
 import { getPauseEditHandle } from './handle'
 
 import { noteSaved, sceneName, usePauseEdit } from './store'
@@ -212,7 +214,7 @@ export function MadeWhilePlaying({ hit }: { hit: PickHit }) {
 /**
  * An effect game code spawned (a pickup's sparkle, a hit spark): what played it, the setting that
  * chose it, and the effect itself: its file in Assets, or for a built-in "Make my own from this" (the
- * maker's setting then plays the copy).
+ * maker's setting then plays the copy, opened in the effect workbench over the paused game to change it).
  */
 function EffectMadeWhilePlaying({ hit, where }: { hit: PickHit; where: string | null }) {
   const ref = spawnedEffect(hit)!
@@ -226,6 +228,8 @@ function EffectMadeWhilePlaying({ hit, where }: { hit: PickHit; where: string | 
     const path = await ownSpawnedEffect(hit).catch(() => null)
     setBusy(false)
     setMade(path)
+    // Changed in the workbench, over the paused game (Close comes back here).
+    if (path) openOwnCopy(path)
   }
   return (
     <Card title={hit.name} kind="Effect" badge="Made while playing" testId="pause-made-effect">
@@ -249,7 +253,7 @@ function EffectMadeWhilePlaying({ hit, where }: { hit: PickHit; where: string | 
       </p>
       {made ? (
         <p className="text-xs leading-4 text-fg-muted" data-testid="pause-effect-made">
-          {by?.entityName ?? 'Its maker'} now plays your copy, <span className="font-mono text-[11px]">{made}</span>. Ask the AI to change it, or place it in the scene to tune it by hand.
+          {by?.entityName ?? 'Its maker'} now plays your copy, <span className="font-mono text-[11px]">{made}</span>. Change it in the workbench, or ask the AI to.
         </p>
       ) : null}
       <div className="flex flex-wrap gap-1.5">
@@ -261,6 +265,11 @@ function EffectMadeWhilePlaying({ hit, where }: { hit: PickHit; where: string | 
         {builtin && setting && !made ? (
           <Button size="sm" variant="secondary" icon={Copy} loading={busy} onClick={() => void makeOwn()} data-testid="pause-effect-own">
             Make my own from this
+          </Button>
+        ) : null}
+        {!builtin || made ? (
+          <Button size="sm" variant="secondary" icon={Flame} onClick={() => openEffectWorkbench(made ?? ref)} data-testid="pause-effect-workbench">
+            Open in workbench
           </Button>
         ) : null}
         {!builtin || made ? (

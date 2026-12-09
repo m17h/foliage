@@ -14,7 +14,9 @@ import { pairToRange, rangeToPair, type EffectRaw } from '@shared/effects/edit'
 import { addBurstOps, addChainOps, CHAIN_EVENT_LABELS, chainTargets, MAX_BURSTS, MAX_CHAINS, removeBurstOps, removeChainOps, setBurstOps, setChainOps } from '@shared/effects/parts'
 import { Button, Field, ICON_STROKE, IconButton, NumberField, Section, Select, Tooltip } from '@/components/ui'
 import { effectGesture } from '../effect-files'
-import { FieldRowFor } from '../field-controls'
+import { EffectViewContext, FieldRowFor } from '../field-controls'
+import { useSceneStore } from '@/store/scene'
+import { ImpactFields } from '../ImpactFields'
 import { GroupPin, RowPin, TargetPin } from './pins'
 import { GROUP_TITLES, groupFields, type FieldGroup, type ParticleField } from '../particle-fields'
 import { changeWorkbenchFields, workbenchPath, type WorkbenchEffect } from './edit'
@@ -24,6 +26,7 @@ const PART_GROUPS: readonly FieldGroup[] = ['start', 'motion', 'look', 'color', 
 const EFFECT_GROUPS: readonly FieldGroup[] = ['effect', 'light', 'pixel', 'plane']
 
 const panelStyle = { '--field-label-width': '100px' } as CSSProperties
+const NO_IDS: string[] = []
 
 /** A setting's row with its pin (takes and Claude leave a pinned setting as it is). */
 function Row({ effect, field, doc, emitter }: { effect: WorkbenchEffect; field: ParticleField; doc: EffectDoc; emitter: Emitter }) {
@@ -34,9 +37,16 @@ export function SettingsPanel({ effect }: { effect: WorkbenchEffect }) {
   const doc = effect.doc!
   const part = useWorkbench((s) => s.part)
   const emitter = part ? doc.emitters.find((e) => e.name === part) : undefined
+  // As the stage shows it: 2D pixel art (from the side unless the scene is top-down) or 3D.
+  const mode = useSceneStore((s) => s.doc?.mode)
+  const gravity = useSceneStore((s) => s.doc?.gravity)
+  const chosen = useWorkbench((s) => s.view)
+  const pixel = (chosen ?? (mode === '2d' ? 'pixel' : '3d')) === 'pixel'
+  const topDown = mode === '2d' && !!gravity && Math.hypot(...gravity) < 1e-6
+  const view = useMemo(() => ({ pixel, side2d: pixel && !topDown }), [pixel, topDown])
   return (
     <aside aria-label="Settings" className="flex w-[352px] shrink-0 flex-col border-l border-line bg-panel" style={panelStyle} data-testid="workbench-settings">
-      {emitter ? <PartSettings key={emitter.name} effect={effect} doc={doc} emitter={emitter} /> : <EffectSettings effect={effect} doc={doc} />}
+      <EffectViewContext.Provider value={view}>{emitter ? <PartSettings key={emitter.name} effect={effect} doc={doc} emitter={emitter} /> : <EffectSettings effect={effect} doc={doc} />}</EffectViewContext.Provider>
     </aside>
   )
 }
@@ -56,19 +66,30 @@ function Header({ icon, title, line, swatch }: { icon?: typeof Sparkles; title: 
 
 function EffectSettings({ effect, doc }: { effect: WorkbenchEffect; doc: EffectDoc }) {
   const first = doc.emitters[0]!
+  const ids = useWorkbench((s) => s.target?.ids ?? NO_IDS)
+  const impact = doc.impact
+  const impactOn = !!impact && (impact.shake > 0 || (impact.flash?.strength ?? 0) > 0 || impact.hitStop > 0)
+  // Impact (shake, flash, freeze) comes right after the effect's own settings: how it hits in the game.
+  const impactSection = (
+    <Section key="impact" title="Impact" storageKey="workbench.impact" defaultOpen={impactOn}>
+      <p className="pb-1 text-xs text-fg-subtle">How it hits when it plays in the game. The stage shows it when the effect starts{impact?.when === 'bursts' ? ' and bursts' : ''}.</p>
+      <ImpactFields ids={ids} effect={effect.ref} doc={doc} resolve={workbenchPath} heading={false} />
+    </Section>
+  )
   return (
     <>
       <Header icon={Sparkles} title="The whole effect" line={`${doc.emitters.length} part${doc.emitters.length === 1 ? '' : 's'} · ${doc.loop ? `repeats every ${doc.duration} s` : `plays once over ${doc.duration} s`}`} />
       <div className="min-h-0 flex-1 overflow-y-auto pb-6">
         {EFFECT_GROUPS.map((group) => {
           const fields = groupFields(doc, first, group)
-          return (
+          return [
             <Section key={group} title={GROUP_TITLES[group]} storageKey={`workbench.${group}`} actions={<GroupPin raw={effect.raw} title={GROUP_TITLES[group]} fields={fields} emitter={first} />}>
               {fields.map((f) => (
                 <Row key={f.id} effect={effect} field={f} doc={doc} emitter={first} />
               ))}
-            </Section>
-          )
+            </Section>,
+            group === 'effect' ? impactSection : null,
+          ]
         })}
       </div>
     </>

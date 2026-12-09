@@ -284,6 +284,9 @@ function Previews({ items, setup, sound, onKept }: { items: TakeItem[]; setup: O
     return () => cancelAnimationFrame(frame)
   }, [players, items.length])
 
+  // The card just kept now shows a new take: it offers no "Keep" until the pointer leaves it, and loses focus.
+  const [rested, setRested] = useState<number | null>(null)
+
   // The effect's sound while a take is hovered or focused ("select to hear").
   const soundTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const listen = (on: boolean) => {
@@ -305,16 +308,23 @@ function Previews({ items, setup, sound, onKept }: { items: TakeItem[]; setup: O
             type="button"
             aria-label={`Keep take ${item.number}: ${item.title}`}
             data-testid={`take-${i}`}
-            onClick={() => {
+            onClick={(event) => {
               listen(false)
-              if (item.keep()) onKept(item.number)
+              if (!item.keep()) return
+              onKept(item.number)
+              setRested(i)
+              event.currentTarget.blur()
             }}
             onPointerEnter={() => listen(true)}
-            onPointerLeave={() => listen(false)}
+            onPointerLeave={() => {
+              listen(false)
+              if (rested === i) setRested(null)
+            }}
             onFocus={() => listen(true)}
             onBlur={() => listen(false)}
             className={cn(
-              'group/take relative flex min-w-0 flex-col overflow-hidden rounded-md border bg-app text-left transition-colors duration-100 ease-out hover:border-accent focus-visible:border-accent focus-visible:outline-none',
+              'group/take relative flex min-w-0 flex-col overflow-hidden rounded-md border bg-app text-left transition-colors duration-100 ease-out focus-visible:border-accent focus-visible:outline-none',
+              rested !== i && 'hover:border-accent',
               item.now ? 'border-accent/60' : 'border-line',
             )}
           >
@@ -333,7 +343,7 @@ function Previews({ items, setup, sound, onKept }: { items: TakeItem[]; setup: O
             />
             <span className="pointer-events-none absolute top-1 left-1 rounded-sm bg-black/45 px-1 text-2xs text-white/90 tabular">{item.number}</span>
             {item.now ? <span className="pointer-events-none absolute top-1 right-1 rounded-sm bg-accent px-1 text-2xs font-medium text-white">Now</span> : null}
-            <span className="pointer-events-none absolute inset-x-0 bottom-6 hidden justify-center group-hover/take:flex group-focus-visible/take:flex">
+            <span className={cn('pointer-events-none absolute inset-x-0 bottom-6 hidden justify-center', rested !== i && 'group-hover/take:flex group-focus-visible/take:flex')}>
               <span className="rounded-sm bg-accent px-1.5 py-0.5 text-2xs font-medium text-white shadow-sm">Keep</span>
             </span>
             <span className="truncate border-t border-line bg-raised px-1.5 py-0.5 text-xs text-fg-muted group-hover/take:text-fg">{item.title}</span>

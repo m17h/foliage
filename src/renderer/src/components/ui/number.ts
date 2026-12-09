@@ -112,3 +112,31 @@ export function decimalsOf(step: number): number {
   if (exp?.[1]) return Number(exp[1])
   return text.split('.')[1]?.length ?? 0
 }
+
+/** What a NumberField shows (pure, so it is unit tested). */
+export interface NumberFieldTextState {
+  /** The text being edited (null: not editing). */
+  draft: string | null
+  /** Whether that text was typed since the field last showed its value. */
+  typed: boolean
+  /** The value while scrubbing (null: not scrubbing). */
+  scrubValue: number | null
+  value: number
+  mixed: boolean
+  precision: number
+  unit?: string
+}
+
+/**
+ * The field's text: what is typed while it is typed; otherwise the value as it is now, so a field
+ * still focused after Enter follows a value changed from outside (another object selected, undo).
+ */
+export function numberFieldText(s: NumberFieldTextState): string {
+  if (s.draft !== null) {
+    if (s.typed || s.mixed) return s.draft
+    return formatNumber(s.value, s.precision)
+  }
+  if (s.scrubValue !== null) return formatNumber(s.scrubValue, s.precision) + (s.unit ?? '')
+  if (s.mixed) return '—'
+  return formatNumber(s.value, s.precision) + (s.unit ?? '')
+}

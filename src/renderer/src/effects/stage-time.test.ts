@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { validateEffect, type EffectDoc } from '@shared/effects/format'
 import { builtinEffect } from '@shared/effects/library'
 import { EffectSim } from '@runtime/effects/sim'
-import { burstTimes, defaultTimes, motionAt, sheetTimes, STAGE_STEP, Timeline } from './stage-time'
+import { activeStripPlan, burstTimes, defaultTimes, motionAt, sheetTimes, STAGE_STEP, stripTimes, Timeline } from './stage-time'
 
 const doc = (raw: unknown): EffectDoc => {
   const r = validateEffect(raw)
@@ -71,5 +71,27 @@ describe('the effect stage', () => {
     // Without bursts: the moments across the effect.
     const stream = builtinEffect('campfire')!
     expect(sheetTimes(stream)).toEqual(defaultTimes(stream))
+  })
+})
+
+describe('moving thumbnails', () => {
+  it("spread a one-shot's frames over its active part only, slowed down when it is quick", () => {
+    const plan = activeStripPlan(0.02, 0.32, 14)
+    expect(plan.times).toHaveLength(14)
+    expect(plan.times[0]).toBeCloseTo(0.02)
+    expect(plan.times[13]).toBeCloseTo(0.32)
+    // Every frame is inside the part where something shows, and more of them come early.
+    for (const t of plan.times) expect(t).toBeGreaterThanOrEqual(0.02 - 1e-9)
+    expect(plan.times[7]! - plan.times[6]!).toBeLessThan(plan.times[13]! - plan.times[12]!)
+    // A 0.3 s hit plays over almost a second, so it can be seen.
+    expect(plan.seconds).toBeGreaterThanOrEqual(0.9)
+    // A long one-shot is played faster, never longer than 2.5 s.
+    expect(activeStripPlan(0, 6, 14).seconds).toBe(2.5)
+  })
+
+  it('show a loop as one even cycle', () => {
+    const times = stripTimes(builtinEffect('campfire')!, 14)
+    const steps = times.slice(1).map((t, i) => t - times[i]!)
+    for (const d of steps) expect(d).toBeCloseTo(steps[0]!)
   })
 })

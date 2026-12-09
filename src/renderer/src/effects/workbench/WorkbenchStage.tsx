@@ -8,11 +8,17 @@
  *               Hold to see before (or hold B)
  *   transport   play and pause (Space), Play again for one-shots, the scrub
  *               bar (the same moment every time: fixed seed), speed 1×, ½×, ¼×
+ *
+ * An effect with an impact shakes and flashes the stage a little when it
+ * starts (or bursts) and holds still for its freeze, so its feel can be
+ * judged here; with reduced motion the stage does not shake and the flash
+ * is faint.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, Monitor, Move, Pause, Play, RotateCcw } from 'lucide-react'
-import { validateEffect, type EffectDoc } from '@shared/effects/format'
+import { validateEffect, type EffectDoc, type Impact } from '@shared/effects/format'
 import { sameValue } from '@shared/effects/edit'
+import { impactAmounts } from '@shared/effects/impact'
 import {
   Button,
   DropdownMenu,
@@ -40,6 +46,32 @@ import { hiddenSet, SPEEDS, useWorkbench, workbenchStore, type MotionChoice, typ
 import type { WorkbenchEffect } from './edit'
 import { TakesButton, TakesStrip } from './TakesStrip'
 import { useTakes } from './takes'
+
+/** Screen pixels the stage moves at full shake (a hint of the game's shake, kept small). */
+const STAGE_SHAKE_PX = 10
+
+const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+/** Shakes and flashes the stage for an impact (the game's own amounts, on the stage's scale). */
+function playStageImpact(impact: Impact, shakeEl: HTMLElement | null, flashEl: HTMLElement | null): void {
+  const a = impactAmounts(impact, 1)
+  const reduced = reducedMotion()
+  if (shakeEl && impact.shake > 0 && !reduced) {
+    const frames = 10
+    const amp = impact.shake * STAGE_SHAKE_PX
+    const keyframes = Array.from({ length: frames + 1 }, (_, i) => {
+      const k = i === frames ? 0 : (1 - i / frames) ** 2
+      const x = Math.round((Math.random() * 2 - 1) * amp * k)
+      const y = Math.round((Math.random() * 2 - 1) * amp * k)
+      return { transform: `translate(${x}px, ${y}px)` }
+    })
+    shakeEl.animate(keyframes, { duration: Math.max(80, a.shakeSeconds * 1000), easing: 'linear' })
+  }
+  if (flashEl && a.flash > 0) {
+    flashEl.style.background = a.flashColor
+    flashEl.animate([{ opacity: reduced ? a.flash * 0.35 : a.flash }, { opacity: 0 }], { duration: Math.max(60, a.flashSeconds * 1000), easing: 'ease-out' })
+  }
+}
 
 const SPEED_LABELS: Record<Speed, string> = { 1: '1×', 0.5: '½×', 0.25: '¼×' }
 const MOTION_LABELS: Record<MotionChoice, string> = { still: 'Still', line: 'Along a line', circle: 'In a circle', swing: 'Swinging, like a blade' }
@@ -82,6 +114,7 @@ export function WorkbenchStage({ effect }: { effect: WorkbenchEffect }) {
   const player = useMemo(() => new WorkbenchPlayer(), [])
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
+  const flashRef = useRef<HTMLDivElement>(null)
   const [, setTick] = useState(0)
   const [holding, setHolding] = useState(false)
 
@@ -125,6 +158,14 @@ export function WorkbenchStage({ effect }: { effect: WorkbenchEffect }) {
     }
     return () => {
       player.onChange = null
+    }
+  }, [player])
+
+  // The effect's impact on the stage: a little shake and a flash when it starts or bursts.
+  useEffect(() => {
+    player.onImpact = (impact) => playStageImpact(impact, canvasRef.current, flashRef.current)
+    return () => {
+      player.onImpact = null
     }
   }, [player])
 
@@ -209,6 +250,7 @@ export function WorkbenchStage({ effect }: { effect: WorkbenchEffect }) {
       <StageToolbar auto={setup?.auto ?? '3d'} canCompare={!!beforeDoc} holding={holding} setHolding={setHolding} />
       <div ref={hostRef} className="relative min-h-0 flex-1 overflow-hidden" data-testid="workbench-stage">
         <canvas ref={canvasRef} className={cn('absolute inset-0 block', setup?.pixel && '[image-rendering:pixelated]')} aria-label={doc ? `${doc.name}, playing on the stage` : 'The stage'} role="img" />
+        <div ref={flashRef} aria-hidden className="pointer-events-none absolute inset-0 opacity-0" data-testid="workbench-flash" />
         {stillTrail ? (
           <div className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md border border-line bg-panel/90 py-1 pr-1 pl-2.5 text-xs text-fg-muted shadow-sm" data-testid="workbench-trail-hint">
             Its trail shows while it moves

@@ -3,10 +3,14 @@
  * scrubbing, one-shots playing again after a short pause, and "Hold to see
  * before". Edits rebuild the stage and go on from the same moment (the effect
  * is simulated from its start with a fixed seed, so the moment is the same).
+ * When the effect has an impact and it starts or bursts while playing, the
+ * screen is told (`onImpact`: a shake and a flash of the stage) and the stage
+ * holds still for its freeze, as the game does.
  * Not React: the screen calls `update` when something changes and `frame`
  * once per animation frame.
  */
-import type { EffectDoc } from '@shared/effects/format'
+import type { EffectDoc, Impact } from '@shared/effects/format'
+import { IMPACT_BURST, IMPACT_START } from '@runtime/effects/sim'
 import type { Look } from '@shared/look/schema'
 import { EffectStage, type StageFraming, type StageSet } from '../stage'
 import { longestLife, type StageMotion } from '../stage-time'
@@ -63,6 +67,10 @@ export class WorkbenchPlayer {
   dirty = true
   /** Called when the shown time or playing state changes (the transport bar follows). */
   onChange: (() => void) | null = null
+  /** Called when the effect's impact plays (it started or burst while playing). */
+  onImpact: ((impact: Impact) => void) | null = null
+  /** Seconds the stage still holds still for an impact's freeze (hit-stop). */
+  private frozen = 0
 
   get span(): number {
     return this.setup ? playSpan(this.setup.doc) : 1
@@ -100,6 +108,8 @@ export class WorkbenchPlayer {
     this.stage?.dispose()
     this.stage = this.make(setup.doc, setup)
     this.stage.advanceTo(at)
+    // Rebuilt after an edit: the impact played already (it plays again when the effect starts again).
+    if (at > 0) this.stage.view.sim.impacts = 0
     this.offset = this.stage.time - Math.min(shown, playSpan(setup.doc))
     if (this.before) {
       this.before.dispose()
@@ -138,6 +148,9 @@ export class WorkbenchPlayer {
     this.rest = 0
     this.stage.advanceTo(t)
     this.before?.advanceTo(t)
+    // Jumping to a moment plays no impact; from the start, the next step starts it (and plays it).
+    this.stage.view.sim.impacts = 0
+    this.frozen = 0
     this.dirty = true
     this.onChange?.()
   }
@@ -165,13 +178,33 @@ export class WorkbenchPlayer {
       if (this.rest >= REST) this.seek(0)
       return
     }
+    if (this.frozen > 0) {
+      // A freeze is wall time, as in the game, whatever the speed.
+      this.frozen = Math.max(0, this.frozen - seconds)
+      return
+    }
     const steps = this.stage.timeline.advance(seconds, this.speed)
+    if (steps) this.playImpact()
     if (this.before && steps) this.before.advanceTo(this.stage.time)
     if (this.setup.doc.loop && this.time >= span) this.offset += this.setup.doc.duration * Math.ceil((this.time - span + 1e-9) / this.setup.doc.duration)
     if (steps) {
       this.dirty = true
       this.onChange?.()
     }
+  }
+
+  /** The effect's impact, when it started or burst since the last look (as the game's effects host plays it). */
+  private playImpact(): void {
+    const stage = this.stage
+    const impact = this.setup?.doc.impact
+    if (!stage) return
+    const flags = stage.view.sim.impacts
+    stage.view.sim.impacts = 0
+    if (!impact || !flags || this.showBefore) return
+    const wanted = impact.when === 'bursts' ? (flags & IMPACT_BURST) !== 0 : (flags & IMPACT_START) !== 0
+    if (!wanted) return
+    if (impact.hitStop > 0) this.frozen = impact.hitStop / 1000
+    this.onImpact?.(impact)
   }
 
   /** Draws the stage into a canvas of width x height device pixels. */

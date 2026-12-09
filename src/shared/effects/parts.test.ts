@@ -104,6 +104,15 @@ describe('effect parts', () => {
     expect((raw.emitters as EffectRaw[])[0]).not.toHaveProperty('subEmitters')
   })
 
+  it("removing a part takes away the hand mark of a chain list it emptied, and keeps the others' marks", () => {
+    const marked = { ...firework(), hand: { rocket: ['subEmitters', 'rate'], smoke: ['size'] } }
+    const raw = valid(removePart(marked, 'stars'))
+    expect(raw.hand).toEqual({ rocket: ['rate'], smoke: ['size'] })
+    // A chain list that keeps a link keeps its mark.
+    const two = applyOps(marked, [{ emitter: 'rocket', path: ['subEmitters'], value: [{ emitter: 'stars' }, { emitter: 'smoke' }] }])
+    expect(valid(removePart(two, 'stars')).hand).toEqual({ rocket: ['subEmitters', 'rate'], smoke: ['size'] })
+  })
+
   it('removing a part with its chained parts takes only the parts nothing else starts', () => {
     expect(chainedOnlyBy(firework(), 'rocket')).toEqual(['stars', 'glitter'])
     const raw = valid(removePart(firework(), 'rocket', { withChained: true }))

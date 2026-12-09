@@ -11,7 +11,7 @@
  * parts start it, a removed part is no longer started by anyone) and keeps the
  * file's `hand` record in step (a renamed part's hand-set fields stay marked).
  */
-import { emitterNameOf, HAND_EFFECT_KEY, isPlainObject, readField, type EffectRaw, type FieldOp } from './edit'
+import { emitterNameOf, HAND_EFFECT_KEY, isPlainObject, readField, unmarkHand, type EffectRaw, type FieldOp, type FieldTarget } from './edit'
 import { SUB_EVENTS, type SubEvent } from './format'
 
 /** The format's limit on parts in one effect. */
@@ -241,15 +241,20 @@ export function removePart(raw: EffectRaw, name: string, options: { withChained?
   const going = new Set([name, ...(options.withChained ? chainedOnlyBy(raw, name) : [])])
   const left = partsOf(raw).filter((p) => !going.has(emitterNameOf(p)))
   if (!left.length) return null
+  // Parts whose last chain went with the removed part: the mark that the person set their chains goes too.
+  const unlinked: FieldTarget[] = []
   const parts = left.map((p) => {
     if (!Array.isArray(p.subEmitters)) return p
     const links = (p.subEmitters.filter(isPlainObject) as Part[]).filter((l) => !going.has(targetOf(l)))
     const copy = { ...p }
     if (links.length) copy.subEmitters = links
-    else delete copy.subEmitters
+    else {
+      delete copy.subEmitters
+      unlinked.push({ emitter: emitterNameOf(p), path: ['subEmitters'] })
+    }
     return copy
   })
-  return withParts(raw, parts)
+  return unmarkHand(withParts(raw, parts), unlinked)
 }
 
 /** Moves a part to position `to` in the list (clamped). */

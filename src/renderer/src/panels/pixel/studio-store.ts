@@ -86,6 +86,8 @@ export interface StudioReturn {
   focus?: string
   /** Shown as “Back to <label>”. */
   label: string
+  /** What is drawn is part of something else (an effect's particle picture), not placed by itself: no "Place in scene". */
+  noPlace?: boolean
 }
 
 export interface StudioTarget {

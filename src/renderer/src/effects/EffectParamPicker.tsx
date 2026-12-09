@@ -9,12 +9,13 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
 import { isEffectPath } from '@shared/effects/format'
-import { effectDisplayName, effectRefOf, sameEffect } from '@shared/effects/refs'
+import { effectRefOf, sameEffect } from '@shared/effects/refs'
 import { IconButton, buttonFieldSurface } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { getAssetDrag, hasAssetDrag, peekAssetDrag } from '@/lib/asset-drag'
 import { useSceneStore } from '@/store/scene'
 import { EffectThumbnail, openEffectPicker } from './EffectPicker'
+import { useEffectName } from './project-effects'
 
 export function EffectParamPicker({
   value,
@@ -36,6 +37,8 @@ export function EffectParamPicker({
   const [over, setOver] = useState(false)
   const pixel = useSceneStore((s) => s.doc?.mode === '2d')
   const ref = mixed ? '' : effectRefOf(value)
+  // A project effect's own name ("My campfire"), as the workbench shows it.
+  const name = useEffectName(ref)
   const choose = (picked: string) => onChange(picked && defaultValue && sameEffect(picked, defaultValue) ? defaultValue : picked)
   return (
     <div
@@ -57,14 +60,14 @@ export function EffectParamPicker({
     >
       <button
         type="button"
-        aria-label={`${ariaLabel}: ${mixed ? 'Mixed' : ref ? effectDisplayName(ref) : 'None'}`}
+        aria-label={`${ariaLabel}: ${mixed ? 'Mixed' : ref ? name : 'None'}`}
         data-effect-param={ariaLabel}
         onClick={() => openEffectPicker(choose, { title: `Choose: ${ariaLabel}`, description: description ?? 'The effect it plays.', current: mixed ? '' : value, none: true })}
-        title={ref ? effectDisplayName(ref) : undefined}
+        title={ref ? name : undefined}
         className={cn(buttonFieldSurface, 'flex h-6 min-w-0 flex-1 items-center gap-1.5 overflow-hidden pr-2 text-left text-xs', !ref && 'pl-2')}
       >
         {ref ? <EffectThumbnail effect={ref} pixel={pixel} className="h-full w-6 shrink-0" /> : null}
-        <span className={cn('min-w-0 flex-1 truncate', ref ? 'text-fg' : 'text-fg-subtle')}>{mixed ? 'Mixed' : ref ? effectDisplayName(ref) : 'None'}</span>
+        <span className={cn('min-w-0 flex-1 truncate', ref ? 'text-fg' : 'text-fg-subtle')}>{mixed ? 'Mixed' : ref ? name : 'None'}</span>
       </button>
       {ref ? <IconButton label="No effect" icon={X} onClick={() => onChange('')} /> : null}
     </div>

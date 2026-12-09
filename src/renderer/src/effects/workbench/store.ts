@@ -124,13 +124,12 @@ export const useWorkbench = create<WorkbenchState>((set, get) => ({
 
 export const workbenchStore = useWorkbench
 
-// Another project: the effect shown belonged to the one before.
+// Another project: the effect shown belonged to the one before, and "Game size" measured its camera.
 if (typeof window !== 'undefined') {
   projectStore.subscribe((state, previous) => {
-    if (state.project !== previous.project && useWorkbench.getState().target) {
-      visibility.clear()
-      useWorkbench.setState({ target: null, part: null, hidden: [], solo: null })
-    }
+    if (state.project === previous.project) return
+    visibility.clear()
+    useWorkbench.setState({ target: null, part: null, hidden: [], solo: null, gameSize: false, view: null })
   })
 }
 

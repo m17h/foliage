@@ -1,7 +1,9 @@
 /**
- * The Effect section's Impact rows: how the effect hits when it plays in the
- * game (the effect file's `impact`): the screen shakes, flashes a color, or
- * freezes for a split second (hit-stop). They change the effect file like the
+ * The Impact rows: how the effect hits when it plays in the game (the effect
+ * file's `impact`): the screen shakes, flashes a color, or freezes for a
+ * split second (hit-stop). In the inspector's Effect section (under More)
+ * and the workbench's whole-effect settings (its own group; the stage shows
+ * them when the effect plays). They change the effect file like the
  * Particles section does (one undo step each; a built-in first becomes the
  * project's own copy), and Claude's later changes keep them.
  */
@@ -16,6 +18,8 @@ import { effectGesture, ownCopy, useEffectFile, type EffectGesture } from './eff
 interface Current {
   ref: string
   ids: readonly string[]
+  /** Where changes go (the workbench's own route); default: the effect, a built-in copied for `ids`. */
+  resolve?: () => string | null
 }
 
 const NEUTRAL = ImpactSchema.parse({})
@@ -27,7 +31,8 @@ function useImpactGesture<V>(current: RefObject<Current>, label: string, toChang
     () =>
       effectGesture<V>(
         () => {
-          const { ref, ids } = current.current
+          const { ref, ids, resolve } = current.current
+          if (resolve) return resolve()
           if (!isBuiltinEffect(ref)) return ref
           const copy = ownCopy(ids, ref)
           if (copy) current.current = { ref: copy, ids }
@@ -43,12 +48,26 @@ function useImpactGesture<V>(current: RefObject<Current>, label: string, toChang
 
 const WHEN_LABELS: Record<ImpactWhen, string> = { start: 'At start', bursts: 'Each burst' }
 
-export function ImpactFields({ ids, effect }: { ids: readonly string[]; effect: string }) {
+export function ImpactFields({
+  ids,
+  effect,
+  doc: given,
+  resolve,
+  heading = true,
+}: {
+  ids: readonly string[]
+  effect: string
+  /** The effect as it is (default: read here). */
+  doc?: EffectDoc | null
+  resolve?: () => string | null
+  /** Its "Impact" heading (off where a section already says it). */
+  heading?: boolean
+}) {
   const builtin = isBuiltinEffect(effect)
-  const file = useEffectFile(builtin ? null : effect)
-  const doc: EffectDoc | null = builtin ? builtinEffect(effect.slice(8)) : (file?.doc ?? null)
-  const current = useRef<Current>({ ref: effect, ids })
-  current.current = { ref: effect, ids }
+  const file = useEffectFile(builtin || given ? null : effect)
+  const doc: EffectDoc | null = given ?? (builtin ? builtinEffect(effect.slice(8)) : (file?.doc ?? null))
+  const current = useRef<Current>({ ref: effect, ids, resolve })
+  current.current = { ref: effect, ids, resolve }
   const shake = useImpactGesture<number>(current, 'Change the effect’s shake', (v) => ({ shake: v }))
   const flash = useImpactGesture<number>(current, 'Change the effect’s flash', (v) => ({ flash: { strength: v } }))
   const flashColor = useImpactGesture<string>(current, 'Change the flash color', (v) => ({ flash: { color: v } }))
@@ -62,7 +81,7 @@ export function ImpactFields({ ids, effect }: { ids: readonly string[]; effect: 
   const live = <V,>(g: EffectGesture<V>) => ({ onChangeStart: g.begin, onChange: (v: V) => g.live(v), onChangeEnd: (v: V) => g.end(v), onCommit: (v: V) => g.commit(v) })
   return (
     <div className="flex flex-col gap-1" data-testid="effect-impact">
-      <div className="px-1 pt-2 text-2xs font-medium uppercase tracking-wide text-fg-subtle">Impact</div>
+      {heading ? <div className="px-1 pt-2 text-xs font-medium text-fg-muted">Impact</div> : null}
       <Field label="Shake" hint="Shakes the screen when it plays in the game (players can turn it down in Settings)">
         <Slider value={impact.shake} min={0} max={1} step={0.05} withInput precision={2} className="flex-1" aria-label="Shake" dimmed={impact.shake <= 0} {...live(shake)} />
       </Field>

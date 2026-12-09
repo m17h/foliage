@@ -42,12 +42,12 @@ import { updateEffectLighting } from '@runtime/effects/host'
 import { flatFloor, ground2dMode } from '@runtime/effects/plane'
 import type { EffectPictures } from '@runtime/effects/pictures'
 import { editorPictures } from './pictures'
-import { defaultTimes, longestLife, motionAt, motionReach, motionTurn, stageMotionKind, stripSeconds, SWING_SPEED, Timeline, type StageMotion } from './stage-time'
+import { defaultTimes, longestLife, motionAt, motionReach, motionTurn, stageMotionKind, activeStripPlan, stripSeconds, stripTimes, SWING_SPEED, type StripPlan, Timeline, type StageMotion } from './stage-time'
 import { stageLift } from './stage-lift'
 
-export { defaultTimes } from './stage-time'
+export { defaultTimes, type StripPlan } from './stage-time'
 
-export type StageBackground = 'neutral' | 'dark' | 'dusk' | 'light'
+export type StageBackground = 'neutral' | 'dark' | 'dusk' | 'light' | 'thumb'
 
 /** The colors and light of the set behind the effect. */
 export interface StageSet {
@@ -63,6 +63,12 @@ const BACKGROUNDS: Record<StageBackground, StageSet> = {
   /** Thumbnails: dark enough for glows, light enough for smoke and water. */
   dusk: { sky: '#2b3240', ground: '#22262e', ambient: 0.75, sun: 1.1 },
   light: { sky: '#e6eaf0', ground: '#c3c8cf', ambient: 1.1, sun: 2 },
+  /**
+   * Moving thumbnails (the picker, the inspector, behavior settings, My effects): one background for
+   * every effect, so they read as one set. A mid slate: white puffs and snow stand out against it, so
+   * do dark smoke and debris, and glows still glow.
+   */
+  thumb: { sky: '#4a5262', ground: '#363b46', ambient: 0.85, sun: 1.3 },
 }
 
 export const STAGE_BACKGROUNDS = BACKGROUNDS
@@ -451,34 +457,96 @@ export function thumbnailBackground(doc: EffectDoc): StageBackground {
   return glowing > doc.emitters.length / 2 ? 'dusk' : 'neutral'
 }
 
+/** Side of the tiny pictures a one-shot is sampled with to find when it shows something. */
+const SAMPLE_W = 48
+const SAMPLE_H = 34
+
 /**
- * A strip of `frames` frames (one loop of the effect) for a moving
+ * How much of a one-shot shows over its life: tiny pictures at up to 48 moments, each compared with
+ * the empty set (the moment before it starts), as the thumbnail will draw it (pixel art or smooth,
+ * its pictures, its fades and size changes). Counting particles alive is not enough: a puff that
+ * breaks up or a spark that fades is alive long after it stops showing.
+ */
+function coverageOverTime(doc: EffectDoc, options: StageOptions): { times: number[]; cover: number[] } {
+  const stage = new EffectStage(doc, { ...options, look: null, motion: null })
+  stage.setBackground('thumb')
+  const canvas = document.createElement('canvas')
+  canvas.width = SAMPLE_W
+  canvas.height = SAMPLE_H
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  const end = Math.min(8, doc.duration + longestLife(doc) * 3 + 0.2)
+  const step = Math.max(1 / 30, end / 48)
+  const times: number[] = []
+  const cover: number[] = []
+  try {
+    if (!ctx) return { times, cover }
+    stage.renderTo(ctx, 0, 0, SAMPLE_W, SAMPLE_H)
+    const empty = ctx.getImageData(0, 0, SAMPLE_W, SAMPLE_H).data.slice()
+    for (let t = step; t <= end + 1e-6; t += step) {
+      stage.advanceTo(t)
+      stage.renderTo(ctx, 0, 0, SAMPLE_W, SAMPLE_H)
+      const d = ctx.getImageData(0, 0, SAMPLE_W, SAMPLE_H).data
+      let n = 0
+      for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i]! - empty[i]!) + Math.abs(d[i + 1]! - empty[i + 1]!) + Math.abs(d[i + 2]! - empty[i + 2]!) > 48) n++
+      times.push(t)
+      cover.push(n)
+    }
+  } finally {
+    stage.dispose()
+  }
+  return { times, cover }
+}
+
+/**
+ * The moments a moving thumbnail shows. A loop: one cycle, warmed up. A one-shot: only the part
+ * where something shows, from when it appears until most of it has gone (found by drawing it small,
+ * as the thumbnail draws it), more frames early where the action is, so no frame of the strip is
+ * empty and a quick hit is slowed down enough to read.
+ */
+export function stripPlan(doc: EffectDoc, frames: number, options: StageOptions = {}): StripPlan {
+  if (doc.loop || typeof document === 'undefined') return { times: stripTimes(doc, frames), seconds: stripSeconds(doc) }
+  const { times, cover } = coverageOverTime(doc, options)
+  const peak = Math.max(0, ...cover)
+  if (peak === 0) return { times: stripTimes(doc, frames), seconds: stripSeconds(doc) }
+  const first = Math.max(0, cover.findIndex((n) => n > 0) - 1)
+  // Until most of it has gone: the last few fading specks are not worth half the strip.
+  const floor = peak * 0.25
+  let last = first
+  for (let i = cover.length - 1; i > first; i--) {
+    if (cover[i]! >= floor) {
+      last = i
+      break
+    }
+  }
+  const start = first === 0 ? 0.02 : times[first]!
+  const end = Math.max(start + 0.12, times[Math.min(cover.length - 1, last + 1)]!)
+  return activeStripPlan(start, end, frames)
+}
+
+/**
+ * A strip of `frames` frames (one loop of the effect, or a one-shot's active part) for a moving
  * thumbnail: played by CSS `steps()` over `seconds`.
  */
-export function renderThumbnailStrip(doc: EffectDoc, width: number, height: number, frames = 16, options: StageOptions & { background?: StageBackground } = {}): { url: string; seconds: number } {
+export function renderThumbnailStrip(doc: EffectDoc, width: number, height: number, frames = 16, options: StageOptions & { background?: StageBackground; plan?: StripPlan } = {}): { url: string; seconds: number } {
   // Wide effects made of tiny particles (embers, fireflies, motes) would be specks in a thumbnail.
   let biggest = 0
   for (const e of doc.emitters) biggest = Math.max(biggest, typeof e.size === 'number' ? e.size : Math.max(...e.size))
   const particleScale = options.particleScale ?? Math.min(4, Math.max(1, (doc.extent * 0.05) / Math.max(0.005, biggest)))
-  const life = longestLife(doc)
-  const seconds = stripSeconds(doc)
+  const plan = options.plan ?? stripPlan(doc, frames, { ...options, particleScale })
+  const seconds = plan.seconds
   // What shows only while it moves (a trail of its path, parts that emit per meter) goes round a circle once per
   // strip, fast enough for its trail; a blade swings.
   const kind = stageMotionKind(doc)
   const speed = Math.max(8, ...doc.emitters.filter((e) => e.ribbon).map((e) => e.ribbon!.minSpeed * 1.5))
   const motion = options.motion ?? (kind === 'swing' ? { path: 'swing' as const, speed: SWING_SPEED, span: 0 } : kind ? { path: 'circle' as const, speed, span: (speed * seconds) / Math.PI } : null)
   const stage = new EffectStage(doc, { ...options, particleScale, motion })
-  stage.setBackground(options.background ?? thumbnailBackground(doc))
-  // Loops start warmed so the strip repeats seamlessly enough; one-shots just after they fire.
-  const start = doc.loop ? Math.min(6, Math.max(doc.duration * 2, life)) : 0.05
+  stage.setBackground(options.background ?? 'thumb')
   const canvas = document.createElement('canvas')
   canvas.width = width * frames
   canvas.height = height
   const ctx = canvas.getContext('2d')!
   for (let i = 0; i < frames; i++) {
-    // One-shots: more frames early, where the action is.
-    const k = i / frames
-    stage.advanceTo(doc.loop ? start + seconds * k : 0.05 + seconds * k * k)
+    stage.advanceTo(plan.times[Math.min(i, plan.times.length - 1)] ?? 0)
     stage.renderTo(ctx, i * width, 0, width, height)
   }
   stage.dispose()

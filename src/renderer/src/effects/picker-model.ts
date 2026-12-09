@@ -61,7 +61,9 @@ function wordScore(term: string, text: string, exact: number, prefix: number, in
 
 /**
  * How well an item matches a search (0: it does not). Every typed word must match somewhere:
- * the name counts most, then tags, the kind and family, then the about text.
+ * the name counts most, then tags, the kind and family, then the about text. Words match from
+ * their start ("hit" finds "Hit spark" and "hits", not "white smoke"); only a name is also found
+ * by a piece inside one of its words ("ball" finds "Fireball"), and below every word-start match.
  */
 export function searchScore(item: PickerItem, query: string): number {
   const terms = words(query)
@@ -69,11 +71,11 @@ export function searchScore(item: PickerItem, query: string): number {
   let total = 0
   for (const term of terms) {
     const best = Math.max(
-      wordScore(term, item.name, 100, 80, 45),
-      ...item.tags.map((t) => wordScore(term, t, 70, 55, 25)),
+      wordScore(term, item.name, 100, 80, 12),
+      ...item.tags.map((t) => wordScore(term, t, 70, 55, 0)),
       wordScore(term, CATEGORY_LABELS[item.category] ?? item.category, 40, 35, 0),
-      item.family ? wordScore(term, item.family, 40, 35, 15) : 0,
-      wordScore(term, item.description, 20, 15, 8),
+      item.family ? wordScore(term, item.family, 40, 35, 0) : 0,
+      wordScore(term, item.description, 20, 15, 0),
     )
     if (best === 0) return 0
     total += best
@@ -165,7 +167,8 @@ export function pickerRows(groups: readonly PickerGroup[], columns: number): Pic
   const per = Math.max(1, Math.floor(columns))
   const rows: PickerRow[] = []
   for (const g of groups) {
-    rows.push({ kind: 'header', key: `h:${g.group}`, group: g.group, count: g.cards.reduce((n, c) => n + c.versions.length, 0) })
+    // As many as the cards under it (a family of versions is one card).
+    rows.push({ kind: 'header', key: `h:${g.group}`, group: g.group, count: g.cards.length })
     for (let i = 0; i < g.cards.length; i += per) rows.push({ kind: 'cards', key: `r:${g.group}:${i}`, cards: g.cards.slice(i, i + per) })
   }
   return rows

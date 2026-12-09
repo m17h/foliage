@@ -490,7 +490,7 @@ function Header({ path, returnTo, onClose }: { path: string; returnTo?: StudioRe
       {status}
       <span className="flex-1" />
       <AiWorking />
-      <PlaceInSceneButton path={placePath} before={() => flushPixelSaves()} disabled={!file?.doc} />
+      {returnTo?.noPlace ? null : <PlaceInSceneButton path={placePath} before={() => flushPixelSaves()} disabled={!file?.doc} />}
       <DropdownMenu>
         <Tooltip content="Ask the AI for help with this picture (fills the chat, you send it)">
           <DropdownMenuTrigger asChild>

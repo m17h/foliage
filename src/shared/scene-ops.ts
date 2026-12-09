@@ -5,6 +5,7 @@
  */
 import {
   CameraComponentSchema,
+  ComponentsSchema,
   IDENTITY_TRANSFORM,
   LightComponentSchema,
   MeshComponentSchema,
@@ -292,13 +293,68 @@ function setKey(target: Record<string, unknown>, key: string, value: unknown): v
   Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
 }
 
-/** `base` with `patch` laid over it; a null in `patch` removes that key. */
-function mergeFields(base: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
+/**
+ * Which fields of a value are settings objects of their own (a sprite's `sway`, `shadow`, `glow`...):
+ * field -> its own settings fields. Read from the scene schemas, so new settings merge without a list.
+ * Arrays, records (name -> value), unions and plain values are not in it: they are replaced whole.
+ */
+type MergeTree = ReadonlyMap<string, MergeTree>
+const NO_TREE: MergeTree = new Map()
+
+interface SchemaLike {
+  _zod?: { def?: { type?: string; innerType?: SchemaLike; in?: SchemaLike; shape?: Record<string, SchemaLike> } }
+}
+
+/** The object schema under optional/default/nullable/pipe wrappers, or null when it is no plain object. */
+function objectShape(schema: SchemaLike | undefined): Record<string, SchemaLike> | null {
+  let s = schema
+  for (let i = 0; s && i < 8; i++) {
+    const def = s._zod?.def
+    if (!def) return null
+    if (def.type === 'object') return def.shape ?? null
+    if (def.type === 'optional' || def.type === 'default' || def.type === 'nullable' || def.type === 'catch' || def.type === 'prefault' || def.type === 'readonly') s = def.innerType
+    else if (def.type === 'pipe') s = def.in
+    else return null
+  }
+  return null
+}
+
+function mergeTreeOf(shape: Record<string, SchemaLike>, depth = 0): MergeTree {
+  const tree = new Map<string, MergeTree>()
+  if (depth > 4) return tree
+  for (const [key, field] of Object.entries(shape)) {
+    const inner = objectShape(field)
+    if (inner) tree.set(key, mergeTreeOf(inner, depth + 1))
+  }
+  return tree
+}
+
+const componentTrees = new Map<string, MergeTree>()
+/** Settings objects inside a built-in component (none for custom components, behaviors and sequences). */
+function componentTree(key: string): MergeTree {
+  let tree = componentTrees.get(key)
+  if (!tree) {
+    const shape = Object.hasOwn(ComponentsSchema.shape, key) ? objectShape((ComponentsSchema.shape as Record<string, SchemaLike>)[key]) : null
+    tree = shape ? mergeTreeOf(shape) : NO_TREE
+    componentTrees.set(key, tree)
+  }
+  return tree
+}
+
+/**
+ * `base` with `patch` laid over it; a null in `patch` removes that key. Fields that are settings
+ * objects (`tree`) merge the same way, so `{ sway: { amount: 1 } }` keeps the sway's other settings.
+ */
+function mergeFields(base: Record<string, unknown>, patch: Record<string, unknown>, tree: MergeTree = NO_TREE): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(base)) setKey(out, key, value)
   for (const [key, value] of Object.entries(patch)) {
+    const sub = tree.get(key)
     if (value === null) delete out[key]
-    else setKey(out, key, value)
+    else if (sub && isPlainObject(value)) {
+      const before = Object.hasOwn(base, key) ? base[key] : undefined
+      setKey(out, key, mergeFields(isPlainObject(before) ? before : {}, value, sub))
+    } else setKey(out, key, value)
   }
   return out
 }
@@ -307,9 +363,10 @@ function mergeFields(base: Record<string, unknown>, patch: Record<string, unknow
  * Turns a merge-style component patch (what the AI sends) into the
  * whole-component patch `updateEntity` takes, so a small change never wipes
  * what it did not mention: `behaviors` merge per behavior name and then per
- * parameter, other components merge field by field over the current value.
- * A null removes a component, a behavior, a parameter or a field. Values that
- * are not objects (arrays, numbers...) replace what was there.
+ * parameter, other components merge field by field over the current value,
+ * and so do their settings objects (a sprite's `sway`, `shadow`, `glow`...).
+ * A null removes a component, a behavior, a parameter, a field or a setting.
+ * Values that are not objects (arrays, numbers...) replace what was there.
  */
 export function mergeComponentPatch(current: Components, patch: Record<string, unknown>): Record<string, unknown | null> {
   const out: Record<string, unknown | null> = {}
@@ -327,7 +384,7 @@ export function mergeComponentPatch(current: Components, patch: Record<string, u
       continue
     }
     if (key !== 'behaviors') {
-      setKey(out, key, mergeFields(base, value))
+      setKey(out, key, mergeFields(base, value, componentTree(key)))
       continue
     }
     const behaviors = mergeFields(base, {})

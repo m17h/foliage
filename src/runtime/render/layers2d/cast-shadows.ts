@@ -62,7 +62,7 @@ export class CastShadows {
   private readonly casters: SpriteView[] = []
   private readonly lights: ShadowLight[] = []
   private readonly shadows: CastShadow[] = []
-  private seen = new Set<SpriteView>()
+  private readonly seen = new Set<SpriteView>()
 
   /** Called for every object of the scene before a frame (lights, glowing sprites, tile lights, sprites with such a shadow). */
   see(object: Object3D): void {
@@ -79,21 +79,26 @@ export class CastShadows {
     if (component.shadow?.mode === 'lights') this.casters.push(view)
   }
 
+  /** Some sprite casts a light-following shadow this frame (else `update` needs no frame: it only clears). */
+  get casting(): boolean {
+    return this.casters.length > 0
+  }
+
   /** Anyone to shadow this frame (else `update` only clears). */
   get wanted(): boolean {
     return this.casters.length > 0 || this.quads.size > 0
   }
 
   /** Places this frame's shadows (after world matrices are up to date) and forgets what was seen. */
-  update(frame: CastFrame): void {
+  update(frame: CastFrame | null): void {
     try {
-      if (this.casters.length) this.place(frame)
+      if (this.casters.length && frame) this.place(frame)
       for (const [view, quads] of this.quads) {
         if (this.seen.has(view)) continue
         this.remove(view, quads)
       }
     } finally {
-      this.seen = new Set()
+      this.seen.clear()
       this.lightObjects.length = 0
       this.tileSets.length = 0
       this.glowViews.length = 0

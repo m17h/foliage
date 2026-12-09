@@ -121,6 +121,7 @@ import type { WaterPass } from '../../water/pass'
 import type { WaterBody } from '../../water/body'
 import { sceneShadows } from '@shared/layers2d/shadows'
 import { Shadows2D, shadowDepthLayer } from './shadows2d'
+import type { ShadowLight } from './shadow-math'
 import { CastShadows } from './cast-shadows'
 
 /** What the compositor needs to know about the scene beyond its environment. */
@@ -368,6 +369,11 @@ export class Flat2DRenderer {
   private readonly masks = new MaskMaterials()
   private readonly glows = new GlowMaterials()
   private readonly fx = new Map<SpriteView, FxMaterial>()
+  /** Whether a light reaches a point past the walls (light-following shadows with the scene's shadows on). */
+  private readonly reachesPastWalls = (light: ShadowLight, x: number, y: number): boolean => light.kind === 2 || !this.shadows2d!.blocked(light.x, light.y, x, y)
+  /** This frame's water bodies per layer index, and their lists kept from frame to frame. */
+  private readonly waterOf = new Map<number, WaterBody[]>()
+  private readonly waterLists = new Map<number, WaterBody[]>()
   private readonly extras = new SpriteExtras()
   /** Painted depth: haze and blur of layers drawn apart (./depth.ts). */
   private readonly depth = new LayerDepth((material, target) => this.drawQuad(material, target))
@@ -801,7 +807,7 @@ export class Flat2DRenderer {
     }
     for (const object of glowing) {
       const view = object.userData.spriteView as SpriteView
-      this.setMaterial(object as Mesh, this.glows.get(view.sheet!.texture, (view.component as LayeredSprite).glow!.halo))
+      this.setMaterial(object as Mesh, this.glows.get(view.sheet!.texture, (view.component as LayeredSprite).glow!.halo, view))
       object.visible = true
     }
     this.render(cam, tiles, glowTarget)
@@ -857,15 +863,19 @@ export class Flat2DRenderer {
     this.scene.matrixWorldAutoUpdate = false
     // Light-following sprite shadows (cast-shadows.ts); walls hide lights when the scene's shadows are on.
     const shadowSettings = sceneShadows(env)
-    const walls = shadowSettings ? this.shadows2d : null
-    this.cast.update({
-      units2d,
-      ambient: hexToLinear(env?.ambientColor ?? '#ffffff'),
-      ambientIntensity: env?.ambientIntensity ?? 0,
-      ground: this.sceneInfo?.ground ?? 'side',
-      time: this.time,
-      reaches: walls ? (light, x, y) => light.kind === 2 || !walls.blocked(light.x, light.y, x, y) : undefined,
-    })
+    // Nothing is made for it in frames without such shadows (only what is left over is cleared).
+    this.cast.update(
+      this.cast.casting
+        ? {
+            units2d,
+            ambient: hexToLinear(env?.ambientColor ?? '#ffffff'),
+            ambientIntensity: env?.ambientIntensity ?? 0,
+            ground: this.sceneInfo?.ground ?? 'side',
+            time: this.time,
+            reaches: shadowSettings && this.shadows2d ? this.reachesPastWalls : undefined,
+          }
+        : null,
+    )
 
     // What is drawn, per layer.
     const index = new Map(layers.map((l, i) => [l.id, i]))
@@ -899,13 +909,19 @@ export class Flat2DRenderer {
     })
     for (const group of groups) for (const object of group) object.visible = false
     // Water per layer (drawn over the picture once its layer is drawn).
-    const waterOf = new Map<number, WaterBody[]>()
+    const waterOf = this.waterOf
+    waterOf.clear()
+    for (const list of this.waterLists.values()) list.length = 0
     if (this.water && solo === null && this.water.gather(this.scene)) {
       for (const body of this.water.bodies) {
         const i = layerOf(body.owner)
-        const list = waterOf.get(i)
-        if (list) list.push(body)
-        else waterOf.set(i, [body])
+        let list = waterOf.get(i)
+        if (!list) {
+          list = this.waterLists.get(i)
+          if (!list) this.waterLists.set(i, (list = []))
+          waterOf.set(i, list)
+        }
+        list.push(body)
       }
     }
     let lightsScaled = false
@@ -1150,12 +1166,13 @@ export class Flat2DRenderer {
         }
       }
 
-      // Effect materials of sprites that are gone.
+      // Effect and own halo materials of sprites that are gone.
       for (const [view, fx] of this.fx) {
         if (view.object.parent) continue
         fx.dispose()
         this.fx.delete(view)
       }
+      this.glows.sweep()
 
     } finally {
       // Everything back as it was (also when something failed: objects never stay hidden).

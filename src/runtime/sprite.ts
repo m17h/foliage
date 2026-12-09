@@ -79,6 +79,9 @@ export class SpriteImpl implements Sprite {
   sync(): void {
     const c = this.view.component
     Object.assign(this.data, c)
+    // Settings turned off (sway = null, occluder = false, a removed shadow...) go from the
+    // entity's data too, or copies (clone, spawn, snapshots) would bring them back.
+    for (const key of Object.keys(this.data)) if (!(key in c)) delete (this.data as Record<string, unknown>)[key]
     // A clone restarts what is playing now.
     this.data.autoplay = this.view.animator.playing || (this.data.autoplay && !!c.animation && !this.view.animator.clip)
   }
@@ -93,7 +96,6 @@ export class SpriteImpl implements Sprite {
     for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
     this.view.apply(next as SpriteComponent)
     this.sync()
-    for (const key of Object.keys(this.data)) if (!(key in next)) delete (this.data as Record<string, unknown>)[key]
   }
 
   get image(): string {
@@ -320,7 +322,6 @@ export class SpriteImpl implements Sprite {
   set occluder(value: boolean | 'art' | 'box' | SpriteOccluderSettings | null) {
     if (value === null || value === false || value === undefined) {
       delete this.view.component.occluder
-      delete this.data.occluder
     } else {
       const raw = value === true ? {} : typeof value === 'string' ? { shape: value } : value
       const parsed = SpriteOccluderSchema.safeParse(raw)

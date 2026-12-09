@@ -272,7 +272,9 @@ for the sections that answer it. Topics:
   \`sliders\` (the Tuning panel), \`filters\` (screen filters), \`boards\` (plans), \`ui\` (menus, HUD panels, screens), \`examples\`,
   \`pause\` (the paused game: pick, pictures from elsewhere, fromGame).
 - 2D worlds: \`tilemaps\` (tile maps, marked places), \`water\` (2D water that
-  reflects and waves: tile maps and Water areas), \`kit2d\` (the ready-made
+  reflects and waves: tile maps and Water areas), \`light2d-shadows\` (walls
+  and sprites that block 2D light, shadows that lean from lights), \`wind\`
+  (plants and hanging things that sway and bend), \`kit2d\` (the ready-made
   2D kit: every item and set, a contact sheet picture of it).
 - Art: \`pixel-art\`, \`layered-characters\`, \`pixel-art-from-3d\`; exact tool
   fields: \`pixel-ops\`, \`bake-settings\`, \`character-edit\`...;

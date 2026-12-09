@@ -45,6 +45,7 @@ import { atlasSource, loadSheet, type ReadBytes } from './sheets'
 import { requestBuiltinAtlas } from './atlas-cache'
 import { chunkKeysOf, chunkLights, terrainGlows, tileLightOf, type TileGlow, type TileLight } from '@shared/tilemap/lights'
 import { ColorCycler, withColorCycles } from '../render/color-cycle'
+import { cycleLimitProblem } from '@shared/color-cycle'
 import { touchPush, type SwayMover } from '@shared/sway'
 import { addSway } from '../render/sprites/sway'
 import type { SwayField } from '../sway'
@@ -145,6 +146,8 @@ export interface TilemapViewOptions {
   onChange?(): void
   /** Reads project files (outside tilesets the map uses); without it only built-in tiles show. */
   read?: ReadBytes
+  /** Something in the map cannot show as written (too many color cycles). */
+  warn?(message: string): void
 }
 
 const _v = new Vector3()
@@ -177,6 +180,8 @@ export class TilemapView {
   private time = 0
   /** Color cycles per atlas (the map's and the tileset's), with the map's own tile materials while they cycle. */
   private readonly cycles = new Map<TileAtlas, { cycler: ColorCycler; materials: Map<string, MeshBasicMaterial> }>()
+  /** Color cycle limits already reported (once each). */
+  private readonly reportedLimits = new Set<string>()
   /** Wind, movers and time for plants (maps with `sway`): Play's or the editor's (runtime/sway.ts). */
   swayField: SwayField | null = null
   /** Which pictures sway (maps with `sway`). */
@@ -522,7 +527,13 @@ export class TilemapView {
       if (!doc.cycles?.length && !atlas.cycles?.length) continue
       let entry = this.cycles.get(atlas)
       if (!entry) this.cycles.set(atlas, (entry = { cycler: new ColorCycler(), materials: new Map() }))
-      entry.cycler.set(doc.cycles, atlas.cycles)
+      if (entry.cycler.set(doc.cycles, atlas.cycles)) {
+        const limit = cycleLimitProblem('tile map', doc.cycles, atlas.cycles)
+        if (limit && !this.reportedLimits.has(limit)) {
+          this.reportedLimits.add(limit)
+          this.options.warn?.(limit)
+        }
+      }
       entry.cycler.setTime(this.time)
       if (entry.cycler.active) keep.add(atlas)
     }

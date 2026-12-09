@@ -102,6 +102,12 @@ describe('sway system', () => {
     for (let x = -2; x <= -0.3; x += 0.05) most = Math.max(most, run(x))
     expect(most).toBeGreaterThan(1)
     expect(touched.field.movers.length).toBe(1)
+    // The movers list and its entries are kept from frame to frame (nothing made per frame).
+    const list = touched.field.movers
+    const mover = list[0]
+    run(-0.25)
+    expect(touched.field.movers).toBe(list)
+    expect(touched.field.movers[0]).toBe(mover)
     // Step away: it swings back past where the breeze has it, then settles.
     let low = Infinity
     for (let i = 0; i < 90; i++) low = Math.min(low, run(-3))

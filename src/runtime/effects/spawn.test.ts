@@ -108,3 +108,31 @@ describe('beams from game code', () => {
     zap.destroy()
   })
 })
+
+describe('unknown effect names', () => {
+  it('game.effects.spawn and entity.breakApart report a name that is no built-in once, with the closest names', () => {
+    const { effects, context, run } = setup()
+    const warnings: string[] = []
+    context.warn = (message) => void warnings.push(message)
+    effects.spawn('explosoin', [0, 0, 0])
+    effects.spawn('explosoin', [0, 0, 0])
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toMatch(/game\.effects\.spawn\("explosoin"\): there is no built-in effect "explosoin"/)
+    expect(warnings[0]).toMatch(/Did you mean "explosion"/)
+
+    let done = false
+    effects.breakApart('portal-suck', new Group(), {}, () => {}, () => void (done = true))
+    expect(warnings).toHaveLength(2)
+    expect(warnings[1]).toMatch(/entity\.breakApart\("portal-suck"\)/)
+    expect(warnings[1]).toContain('"pixel-vortex"')
+    expect(warnings[1]).toContain('"pixel-burst"')
+    // The object still goes (nothing breaks).
+    run(0.1)
+    expect(done).toBe(true)
+    // Real names and project files say nothing here (a missing file is reported when it loads).
+    effects.spawn('explosion', [0, 0, 0])
+    effects.breakApart('pixel-vortex', new Group(), {}, () => {}, () => {})
+    effects.spawn('effects/mine.effect.json', [0, 0, 0])
+    expect(warnings).toHaveLength(2)
+  })
+})

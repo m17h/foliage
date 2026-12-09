@@ -309,7 +309,7 @@ export class TilemapImpl implements Tilemap {
     readonly component: TilemapComponent,
     private readonly services: TilemapEntityServices,
   ) {
-    this.view = new TilemapView({ onChange: services.onChange, read: services.read })
+    this.view = new TilemapView({ onChange: services.onChange, read: services.read, warn: services.warn ? (message) => services.warn!(`Entity "${entity.name}" ${message}`) : undefined })
     this.view.object.userData.entityId = entity.id
   }
 

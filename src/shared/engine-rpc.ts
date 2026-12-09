@@ -204,7 +204,8 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   'scene.updateEntity': {
     /**
      * patch.layer: a 2D layer id, or null to inherit the parent's (or the default) layer.
-     * patch.components merge (behaviors per name and parameter, see `mergeComponentPatch`);
+     * patch.components merge field by field, settings objects such as sprite.sway too (behaviors per
+     * name and parameter, see `mergeComponentPatch`);
      * replace: true replaces each supplied component whole instead.
      */
     params: { id: string; patch: EntityPatch & { layer?: string | null }; parent?: string | null; replace?: boolean

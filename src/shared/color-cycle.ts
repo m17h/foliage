@@ -160,23 +160,49 @@ export function cycleHex(r: number, g: number, b: number): string {
   return `#${part(r)}${part(g)}${part(b)}`
 }
 
+type CycleLists = readonly (readonly ColorCycle[] | undefined | null)[]
+
 /**
  * The cycles that act together (a sheet's, then a sprite's own), as the
  * renderer takes them: switched-on cycles with at least two colors, at most
- * `MAX_CYCLES`, and only while their colors fit the shared table.
+ * `MAX_CYCLES`, and only cycles whose colors still fit the shared table of
+ * `MAX_CYCLE_TABLE` (one that does not fit is left out; later, smaller ones may).
  */
-export function activeCycles(...lists: readonly (readonly ColorCycle[] | undefined | null)[]): ColorCycle[] {
+export function activeCycles(...lists: CycleLists): ColorCycle[] {
   const out: ColorCycle[] = []
   let colors = 0
   for (const list of lists) {
     for (const cycle of list ?? []) {
       if (!cycle.on || cycle.colors.length < 2) continue
-      if (out.length >= MAX_CYCLES || colors + cycle.colors.length > MAX_CYCLE_TABLE) return out
+      if (out.length >= MAX_CYCLES) return out
+      if (colors + cycle.colors.length > MAX_CYCLE_TABLE) continue
       out.push(cycle)
       colors += cycle.colors.length
     }
   }
   return out
+}
+
+/**
+ * What is wrong when switched-on cycles are left out because together they pass the limits
+ * (`MAX_CYCLES` cycles, `MAX_CYCLE_TABLE` colors in all, the sheet's and the sprite's own
+ * together), naming them; null when every one acts. `what` names the owner ("Sprite sheet ...").
+ */
+export function cycleLimitProblem(what: string, ...lists: CycleLists): string | null {
+  const active = new Set(activeCycles(...lists))
+  const left: string[] = []
+  let on = 0
+  let colors = 0
+  for (const list of lists) {
+    ;(list ?? []).forEach((cycle, i) => {
+      if (!cycle.on || cycle.colors.length < 2) return
+      on++
+      colors += cycle.colors.length
+      if (!active.has(cycle)) left.push(`"${cycleName(cycle, i)}" (${cycle.colors.length} colors)`)
+    })
+  }
+  if (!left.length) return null
+  return `${what}: ${on} color cycles with ${colors} colors in all are on, but at most ${MAX_CYCLES} cycles and ${MAX_CYCLE_TABLE} colors in all act on one sprite or tile map (its sheet's or tileset's and its own together), so ${left.join(', ')} ${left.length === 1 ? 'does' : 'do'} not cycle. Use fewer or shorter cycles, or switch some off ("on": false).`
 }
 
 /**

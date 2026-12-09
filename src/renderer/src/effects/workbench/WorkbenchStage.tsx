@@ -32,7 +32,7 @@ import { useSceneStore } from '@/store/scene'
 import { scenePixelsPerUnit } from '@/world/placed-art'
 import { editorPictures } from '../pictures'
 import { STAGE_BACKGROUNDS } from '../stage'
-import { motionSpan, STAGE_STEP } from '../stage-time'
+import { motionSpan, STAGE_STEP, stageMotionKind, SWING_SPEED } from '../stage-time'
 import { gameSize } from '../game-size'
 import { sceneLook, sceneSet } from './scene-set'
 import { WorkbenchPlayer, type PlayerSetup } from './player'
@@ -42,7 +42,7 @@ import { TakesButton, TakesStrip } from './TakesStrip'
 import { useTakes } from './takes'
 
 const SPEED_LABELS: Record<Speed, string> = { 1: '1×', 0.5: '½×', 0.25: '¼×' }
-const MOTION_LABELS: Record<MotionChoice, string> = { still: 'Still', line: 'Along a line', circle: 'In a circle' }
+const MOTION_LABELS: Record<MotionChoice, string> = { still: 'Still', line: 'Along a line', circle: 'In a circle', swing: 'Swinging, like a blade' }
 const MOTION_SPEEDS = [
   { value: '1.5', label: 'Slow (1.5 m/s)' },
   { value: '4', label: 'Walking pace (4 m/s)' },
@@ -61,7 +61,9 @@ function useSetup(doc: EffectDoc | null): (PlayerSetup & { auto: StageViewChoice
     const pixelsPerUnit = doc.pixel.pixelsPerUnit ?? (scene?.mode === '2d' ? scenePixelsPerUnit(scene) : null) ?? 16
     const set = s.background === 'scene' ? sceneSet(scene) : STAGE_BACKGROUNDS[s.background]
     const look = sceneLook(scene, pixel, s.background === 'scene')
-    const motion = s.motion === 'still' ? null : { path: s.motion, speed: s.motionSpeed, span: motionSpan(doc.extent) }
+    // A swing at walking pace is a quick blade (14 radians a second), faster speeds swing faster.
+    const speed = s.motion === 'swing' ? Math.min(40, (SWING_SPEED * s.motionSpeed) / 4) : s.motionSpeed
+    const motion = s.motion === 'still' ? null : { path: s.motion, speed, span: motionSpan(doc.extent) }
     const names = doc.emitters.map((e) => e.name)
     const hidden = hiddenSet(names, s.hidden, s.solo)
     const framing = s.gameSize ? { pxPerMeter: gameSize(scene, { entityId: s.target?.ids[0] ?? null, pixel, pixelsPerUnit }).pxPerMeter } : {}
@@ -199,8 +201,9 @@ export function WorkbenchStage({ effect }: { effect: WorkbenchEffect }) {
   const span = player.span
   const once = !!doc && !doc.loop
   const takesOpen = useTakes((s) => s.open)
-  // A trail of the object's path shows only while it moves.
-  const stillTrail = !!doc && !setup?.motion && doc.emitters.some((e) => e.ribbon)
+  // A trail of the object's path (or a blade's) shows only while it moves.
+  const moves = doc && !setup?.motion ? stageMotionKind(doc) : null
+  const stillTrail = !!moves
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-app">
       <StageToolbar auto={setup?.auto ?? '3d'} canCompare={!!beforeDoc} holding={holding} setHolding={setHolding} />
@@ -209,8 +212,8 @@ export function WorkbenchStage({ effect }: { effect: WorkbenchEffect }) {
         {stillTrail ? (
           <div className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md border border-line bg-panel/90 py-1 pr-1 pl-2.5 text-xs text-fg-muted shadow-sm" data-testid="workbench-trail-hint">
             Its trail shows while it moves
-            <Button size="sm" variant="secondary" icon={Move} onClick={() => workbenchStore.getState().set({ motion: 'line' })}>
-              Move it
+            <Button size="sm" variant="secondary" icon={Move} onClick={() => workbenchStore.getState().set({ motion: moves ?? 'line' })}>
+              {moves === 'swing' ? 'Swing it' : 'Move it'}
             </Button>
           </div>
         ) : null}
@@ -306,7 +309,7 @@ function StageToolbar({ auto, canCompare, holding, setHolding }: { auto: StageVi
         </Tooltip>
         <DropdownMenuContent align="start" className="min-w-56">
           <DropdownMenuRadioGroup value={motion} onValueChange={(v) => set({ motion: v as MotionChoice })}>
-            {(['still', 'line', 'circle'] as const).map((m) => (
+            {(['still', 'line', 'circle', 'swing'] as const).map((m) => (
               <DropdownMenuRadioItem key={m} value={m}>
                 {MOTION_LABELS[m]}
               </DropdownMenuRadioItem>

@@ -6,8 +6,10 @@
  *     fixed seed, so a moment looks the same however it is reached: played,
  *     slowed down or scrubbed to (going back starts over from the start);
  *   - `motionAt`: "Move it", where the effect is at a moment when it travels
- *     a line (back and forth) or a circle, to judge trails and per-meter
- *     spawning;
+ *     a line (back and forth) or a circle, or swings like a blade in a hand
+ *     (`motionTurn`), to judge trails and per-meter spawning;
+ *   - `stageMotionKind`: whether an effect only shows while it moves (a
+ *     trail of its path, a blade's swing, parts that emit per meter);
  *   - the moments a contact sheet shows: across the effect, and more of them
  *     just after each burst (where the action is).
  */
@@ -79,14 +81,60 @@ export class Timeline<T> {
 
 // --- moving the effect ("Move it") ---------------------------------------------------------------
 
-export type MotionPath = 'line' | 'circle'
+export type MotionPath = 'line' | 'circle' | 'swing'
 
 export interface StageMotion {
   path: MotionPath
-  /** Meters per second. */
+  /** Meters per second (swing: of a point a meter from where it turns, so radians per second). */
   speed: number
-  /** Line: its length; circle: its width (meters). */
+  /** Line: its length; circle: its width (meters); swing: unused (it turns in place). */
   span: number
+}
+
+/** How far a swing sweeps: from raised behind to low in front, as a blade is swung (200°). */
+const SWING_ARC = (200 * Math.PI) / 180
+
+/** A swing fast enough to draw a blade's trail, a little slower than a real one so the sweep is seen (radians per second). */
+export const SWING_SPEED = 14
+
+/**
+ * How far the effect is turned around its Z axis (radians) `time` seconds after the start when it swings:
+ * raised (+100°), a beat held, a fast sweep down through the front, held, then the sweep back (a backhand).
+ * It turns in the picture's plane, so 2D shows it as 3D does. 0 for the other paths.
+ */
+export function motionTurn(motion: StageMotion | null, time: number): number {
+  if (!motion || motion.path !== 'swing' || motion.speed <= 0) return 0
+  const sweep = SWING_ARC / motion.speed
+  const hold = Math.max(0.25, sweep * 1.2)
+  const t = Math.max(0, time) % (2 * (sweep + hold))
+  const ease = (k: number) => k * k * (3 - 2 * k)
+  const half = SWING_ARC / 2
+  if (t < hold / 2) return half
+  if (t < hold / 2 + sweep) return half - SWING_ARC * ease((t - hold / 2) / sweep)
+  if (t < hold * 1.5 + sweep) return -half
+  if (t < hold * 1.5 + 2 * sweep) return -half + SWING_ARC * ease((t - hold * 1.5 - sweep) / sweep)
+  return half
+}
+
+/** The object's world matrix (column-major, as three's Matrix4.elements) at `time` on the path: moved and turned, raised by `lift`. */
+export function motionMatrix(motion: StageMotion | null, time: number, flat: boolean, lift = 0): number[] {
+  const [x, y, z] = motionAt(motion, time, flat)
+  const a = motionTurn(motion, time)
+  const c = Math.cos(a)
+  const s = Math.sin(a)
+  return [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, x, y + lift, z, 1]
+}
+
+/**
+ * Whether the effect only shows while it moves, and how to move it to show it: `swing` for a blade (a trail
+ * from the hand to an edge), `line` for a trail of its path or parts that emit only per meter travelled
+ * (a fireball's trail, speed lines); null when it shows standing still.
+ */
+export function stageMotionKind(doc: EffectDoc): 'swing' | 'line' | null {
+  if (doc.emitters.some((e) => e.ribbon?.edge)) return 'swing'
+  const chained = new Set(doc.emitters.flatMap((e) => e.subEmitters.map((s) => s.emitter)))
+  const perMeterOnly = doc.emitters.some((e) => !e.ribbon && !e.beam && !chained.has(e.name) && e.ratePerMeter > 0 && e.rate === 0 && e.bursts.length === 0)
+  return doc.emitters.some((e) => e.ribbon) || perMeterOnly ? 'line' : null
 }
 
 /** A path sized for the effect: a few times its size, at least 2 m and at most 12 m. */
@@ -101,7 +149,7 @@ export function motionSpan(extent: number): number {
  * starts at its bottom, on the ground).
  */
 export function motionAt(motion: StageMotion | null, time: number, flat: boolean): [number, number, number] {
-  if (!motion || motion.speed <= 0) return [0, 0, 0]
+  if (!motion || motion.speed <= 0 || motion.path === 'swing') return [0, 0, 0]
   const span = Math.max(0.1, motion.span)
   const travel = motion.speed * Math.max(0, time)
   if (motion.path === 'line') {
@@ -116,7 +164,7 @@ export function motionAt(motion: StageMotion | null, time: number, flat: boolean
 
 /** How far the path reaches from the middle (to frame it). */
 export function motionReach(motion: StageMotion | null): number {
-  return motion && motion.speed > 0 ? motion.span / 2 : 0
+  return motion && motion.speed > 0 && motion.path !== 'swing' ? motion.span / 2 : 0
 }
 
 // --- the moments a contact sheet shows ------------------------------------------------------------

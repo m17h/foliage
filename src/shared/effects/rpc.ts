@@ -20,7 +20,7 @@ export const effectRpcSchemas = {
     pixel: z.boolean().optional().describe('The 2D pixel-art version'),
     motion: z
       .strictObject({
-        path: z.enum(['line', 'circle']),
+        path: z.enum(['line', 'circle', 'swing']),
         speed: z.number().min(0.1).max(60).default(4).describe('Meters per second'),
       })
       .optional()

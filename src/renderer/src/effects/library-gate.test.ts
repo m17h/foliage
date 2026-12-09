@@ -19,6 +19,7 @@ import { curveTable, LUT_SIZE } from '@shared/effects/curves'
 import { effectFiles } from '@shared/effects/picture'
 import { EffectSim, KIND_PARTICLES, PARTICLE, PARTICLE_STRIDE, type SimFrame } from '@runtime/effects/sim'
 import { effectFindings, measureEffect, type CheckContext } from './effect-check'
+import { stageMotionKind } from './stage-time'
 
 /** The starter kit: the game moments every game has, held to a stricter standard. */
 const STARTER_KIT = ['coin-pickup', 'hit', 'hurt', 'defeat-puff', 'level-up', 'dash', 'heal', 'power-up', 'jump-dust', 'land-dust', 'menu-sparkle', 'gem-shine']
@@ -28,8 +29,8 @@ const PEAK_LIMIT = 400
 const DT = 1 / 30
 const SPEED = 6
 
-/** Effects whose look is a trail of their own path draw only while they move. */
-const moves = (doc: EffectDoc) => doc.emitters.some((e) => e.ribbon)
+/** Effects whose look is a trail of their own path (or parts that emit per meter) draw only while they move. */
+const moves = (doc: EffectDoc) => stageMotionKind(doc) !== null
 
 function frameAt(x: number): SimFrame {
   return { matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1], windX: 0, windZ: 0, ground: () => 0 }
@@ -54,7 +55,8 @@ function play(doc: EffectDoc) {
         const o = k * PARTICLE_STRIDE
         const life = e.data[o + PARTICLE.LIVED]! / Math.max(1e-6, e.data[o + PARTICLE.LIFE]!)
         if (opacity[i]![Math.min(LUT_SIZE - 1, Math.floor(life * (LUT_SIZE - 1)))]! < 0.15) continue
-        xs.push(e.data[o + PARTICLE.X]! - x)
+        // Particles in the object's own space (local) are already relative to it.
+        xs.push(e.data[o + PARTICLE.X]! - (e.local ? 0 : x))
         ys.push(e.data[o + PARTICLE.Y]!)
         zs.push(e.data[o + PARTICLE.Z]!)
       }

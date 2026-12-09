@@ -199,8 +199,9 @@ it runs along the trail) and width \`size\` x \`sizeOverLife\`. \`ribbon\` {
 \`length\` (s of path kept), \`points\`, \`minSpeed\` (m/s; draws only while the
 object moves this fast), \`edge\` [x,y,z] (a band from the object to this
 point: a blade; attach the effect to the hand \`bone\`) }. It needs motion:
-check it with \`view_effect\` \`motion\`. Built-ins: \`dash-trail\`,
-\`sword-swing\`.
+check it with \`view_effect\` \`motion\` (\`swing\` turns a blade back and forth;
+view_effect moves trails by itself). Built-ins: \`dash-trail\`,
+\`sword-swing\`. A one-shot slash that needs no motion: \`slash\`.
 
 **2D ground**: in 2D, parts with \`collide\` land on what is solid. Side view
 (scene gravity): tiles and fixed objects (bounce off walls too). Top-down (no

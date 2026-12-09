@@ -16,7 +16,7 @@ import { projectStore } from '@/store/project'
 
 export type StageBackgroundChoice = 'dark' | 'light' | 'scene'
 export type StageViewChoice = 'pixel' | '3d'
-export type MotionChoice = 'still' | 'line' | 'circle'
+export type MotionChoice = 'still' | 'line' | 'circle' | 'swing'
 export const SPEEDS = [1, 0.5, 0.25] as const
 export type Speed = (typeof SPEEDS)[number]
 
@@ -86,7 +86,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => ({
   speed: SPEEDS.includes(stored.speed as Speed) ? (stored.speed as Speed) : 1,
   background: stored.background === 'light' || stored.background === 'scene' ? stored.background : 'dark',
   view: null,
-  motion: stored.motion === 'line' || stored.motion === 'circle' ? stored.motion : 'still',
+  motion: stored.motion === 'line' || stored.motion === 'circle' || stored.motion === 'swing' ? stored.motion : 'still',
   motionSpeed: typeof stored.motionSpeed === 'number' ? stored.motionSpeed : 4,
   gameSize: false,
   open: (ref, options) => {

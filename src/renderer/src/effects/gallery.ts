@@ -8,7 +8,7 @@
  */
 import type { EffectDoc } from '@shared/effects/format'
 import { renderContactSheet, stageLook } from './stage'
-import { sheetTimes, type StageMotion } from './stage-time'
+import { sheetTimes, stageMotionKind, SWING_SPEED, type StageMotion } from './stage-time'
 import { editorPictures } from './pictures'
 
 export interface GalleryOptions {
@@ -24,9 +24,11 @@ export interface GalleryOptions {
 
 const HEADER = 26
 
-/** Effects with a trail of their own path show it only while they move: they travel a line (as view_effect shows them). */
+/** Effects that show only while they move travel a line (a trail of their path, per-meter parts) or swing (a blade), as view_effect shows them. */
 function motionOf(doc: EffectDoc): StageMotion | null {
-  return doc.emitters.some((e) => e.ribbon) ? { path: 'line', speed: 8, span: Math.max(2, doc.extent * 2) } : null
+  const kind = stageMotionKind(doc)
+  if (kind === 'swing') return { path: 'swing', speed: SWING_SPEED, span: 0 }
+  return kind ? { path: 'line', speed: 8, span: Math.max(2, doc.extent * 2) } : null
 }
 
 /** One image with a band per effect: name and notes, then its sheets side by side. */
@@ -41,11 +43,13 @@ export async function renderGallery(entries: readonly { id: string; doc: EffectD
     // Evenly picked from the stage's own moments (denser around bursts).
     const times = Array.from({ length: n }, (_, i) => all[Math.round((i * (all.length - 1)) / Math.max(1, n - 1))]!)
     const motion = motionOf(doc)
+    // A moving effect is followed by the camera, so it is seen at the size of a still one.
+    const follow = motion?.path === 'line'
     const sheets = [
-      renderContactSheet(doc, { times, cell, backgrounds: ['dusk', 'light'], look: stageLook(null), motion }),
-      renderContactSheet(doc, { times, cell, backgrounds: ['dark', 'light'], pixel: true, pixelsPerUnit: ppu, motion, plane2d: 'side' }),
+      renderContactSheet(doc, { times, cell, backgrounds: ['dusk', 'light'], look: stageLook(null), motion, follow }),
+      renderContactSheet(doc, { times, cell, backgrounds: ['dark', 'light'], pixel: true, pixelsPerUnit: ppu, motion, follow, plane2d: 'side' }),
     ]
-    if (options.top) sheets.push(renderContactSheet(doc, { times, cell, backgrounds: ['neutral'], pixel: true, pixelsPerUnit: ppu, motion, plane2d: 'top' }))
+    if (options.top) sheets.push(renderContactSheet(doc, { times, cell, backgrounds: ['neutral'], pixel: true, pixelsPerUnit: ppu, motion, follow, plane2d: 'top' }))
     bands.push({ id, doc, sheets })
   }
   const gap = 10

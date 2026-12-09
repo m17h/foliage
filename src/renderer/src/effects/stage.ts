@@ -42,7 +42,8 @@ import { updateEffectLighting } from '@runtime/effects/host'
 import { flatFloor, ground2dMode } from '@runtime/effects/plane'
 import type { EffectPictures } from '@runtime/effects/pictures'
 import { editorPictures } from './pictures'
-import { defaultTimes, longestLife, motionAt, motionReach, stripSeconds, Timeline, type StageMotion } from './stage-time'
+import { defaultTimes, longestLife, motionAt, motionReach, motionTurn, stageMotionKind, stripSeconds, SWING_SPEED, Timeline, type StageMotion } from './stage-time'
+import { stageLift } from './stage-lift'
 
 export { defaultTimes } from './stage-time'
 
@@ -82,6 +83,8 @@ export interface StageOptions {
   look?: Look | null
   /** The effect travels a path ("Move it"). */
   motion?: StageMotion | null
+  /** The camera follows it along its path (as a game camera follows what it plays on), framing just the effect. */
+  follow?: boolean
   /** Parts not drawn (they still simulate). */
   hidden?: ReadonlySet<string> | null
   /** 2D: seen from the side (particles land on the floor line) or from above (a fake height: they land where they started). */
@@ -148,6 +151,8 @@ export class EffectStage {
   private readonly perspective = new PerspectiveCamera(40, 1, 0.05, 2000)
   private readonly ortho = new OrthographicCamera(-1, 1, 1, -1, 0.1, 100)
   private readonly baseY: number
+  /** Meters a mid-air effect (a hit, a pickup) is held off the floor (stage-lift.ts), else 0. */
+  readonly lift: number
   private readonly pixel: number
   private readonly tall: boolean
   private post: PostStack | null = null
@@ -165,7 +170,9 @@ export class EffectStage {
     this.sun.position.set(3, 6, 4)
     this.scene.add(this.ground, this.ambient, this.sun, this.holder)
     // Effects held up by their scenery in 3D (a torch on its stick) stand above the floor; 2D draws no scenery.
-    this.baseY = !this.pixel && (doc.props.includes('torch') || doc.props.includes('brazier')) ? 0.8 * (options.size ?? 1) : 0
+    // Effects that play in mid-air (hits, sparks, pickups) are held up off the floor, or half of them would be buried.
+    this.lift = stageLift(doc) * (options.size ?? 1)
+    this.baseY = (!this.pixel && (doc.props.includes('torch') || doc.props.includes('brazier')) ? 0.8 * (options.size ?? 1) : 0) + this.lift
     this.holder.position.y = this.baseY
     if (this.pixel) {
       // 2D: the effect stands on a floor line seen from the front.
@@ -210,6 +217,8 @@ export class EffectStage {
   private place(time: number): void {
     const [x, y, z] = motionAt(this.options.motion ?? null, time, !this.pixel)
     this.holder.position.set(x, this.baseY + y, z)
+    // A swing turns it in the picture's plane, round where it is held (a blade in a hand).
+    this.holder.rotation.z = motionTurn(this.options.motion ?? null, time)
     this.holder.updateMatrixWorld(true)
   }
 
@@ -254,7 +263,7 @@ export class EffectStage {
   private target(): { center: Vector3; reach: number } {
     const size = this.options.size ?? 1
     const extent = this.doc.extent * size
-    const reach = motionReach(this.options.motion ?? null)
+    const reach = this.options.follow ? 0 : motionReach(this.options.motion ?? null)
     const circleUp = this.pixel && this.options.motion?.path === 'circle' ? reach : 0
     // A beam is framed from its start to its end.
     const beam = this.doc.emitters.find((e) => e.beam)?.beam
@@ -264,7 +273,8 @@ export class EffectStage {
       // Its start and its end in the picture, with a little room around.
       return { center: new Vector3(x / 2, this.baseY + Math.max(y / 2, extent * 0.2) + circleUp, this.pixel ? 0 : z / 2), reach: Math.max(extent, half * 2.1) + reach * 2 }
     }
-    const centerY = extent * (this.tall ? 0.85 : 0.28) + this.baseY * 0.6 + circleUp
+    // A mid-air effect is framed round its middle, with the floor in sight below it.
+    const centerY = (this.lift > 0 ? this.baseY * 0.85 + extent * 0.05 : extent * (this.tall ? 0.85 : 0.28) + this.baseY * 0.6) + circleUp
     return { center: new Vector3(0, centerY, 0), reach: extent + reach * 2 }
   }
 
@@ -272,7 +282,7 @@ export class EffectStage {
   private frame(width: number, height: number, framing: StageFraming): PerspectiveCamera | OrthographicCamera {
     const { center, reach } = this.target()
     // At the game's size the camera follows the effect, as a game camera follows what it plays on.
-    if (framing.pxPerMeter && this.options.motion) {
+    if ((framing.pxPerMeter || this.options.follow) && this.options.motion) {
       center.x = this.holder.position.x
       if (!this.pixel) center.z = this.holder.position.z
     }
@@ -452,10 +462,11 @@ export function renderThumbnailStrip(doc: EffectDoc, width: number, height: numb
   const particleScale = options.particleScale ?? Math.min(4, Math.max(1, (doc.extent * 0.05) / Math.max(0.005, biggest)))
   const life = longestLife(doc)
   const seconds = stripSeconds(doc)
-  // A trail of the object's path shows only while it moves (fast enough): the thumbnail moves it round a circle once per strip.
-  const trails = doc.emitters.filter((e) => e.ribbon)
-  const speed = Math.max(8, ...trails.map((e) => e.ribbon!.minSpeed * 1.5))
-  const motion = options.motion ?? (trails.length ? { path: 'circle' as const, speed, span: (speed * seconds) / Math.PI } : null)
+  // What shows only while it moves (a trail of its path, parts that emit per meter) goes round a circle once per
+  // strip, fast enough for its trail; a blade swings.
+  const kind = stageMotionKind(doc)
+  const speed = Math.max(8, ...doc.emitters.filter((e) => e.ribbon).map((e) => e.ribbon!.minSpeed * 1.5))
+  const motion = options.motion ?? (kind === 'swing' ? { path: 'swing' as const, speed: SWING_SPEED, span: 0 } : kind ? { path: 'circle' as const, speed, span: (speed * seconds) / Math.PI } : null)
   const stage = new EffectStage(doc, { ...options, particleScale, motion })
   stage.setBackground(options.background ?? thumbnailBackground(doc))
   // Loops start warmed so the strip repeats seamlessly enough; one-shots just after they fire.

@@ -10,7 +10,8 @@ import { sceneStore } from '@/store/scene'
 import type { Look } from '@shared/look/schema'
 import { renderContactSheet, renderTakesSheet } from './stage'
 import { sceneLook } from './workbench/scene-set'
-import { motionAt, motionSpan, sheetTimes, STAGE_STEP, type StageMotion } from './stage-time'
+import { motionMatrix, motionSpan, sheetTimes, STAGE_STEP, stageMotionKind, SWING_SPEED, type StageMotion } from './stage-time'
+import { stageLift } from './stage-lift'
 import { gameSize } from './game-size'
 import { scenePixelsPerUnit } from '@/world/placed-art'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
@@ -62,20 +63,16 @@ export function viewSetup(doc: EffectDoc, ref: string, entity: string | null, pi
 }
 
 /** Facts at each moment from the simulation alone (alive, how high and wide), stepped as the stage steps (moving with `motion`). */
-function facts(doc: EffectDoc, times: number[], options: { size?: number; seed?: number; motion?: StageMotion | null; pixel?: boolean }): string[] {
+function facts(doc: EffectDoc, times: number[], options: { size?: number; seed?: number; motion?: StageMotion | null; pixel?: boolean; lift?: number }): string[] {
   const sim = new EffectSim(doc, { size: options.size, seed: options.seed ?? 7 })
-  const matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
-  const frame = { matrix, windX: 0, windZ: 0, ground: () => 0 }
+  const frame = { matrix: motionMatrix(options.motion ?? null, 0, !options.pixel, options.lift), windX: 0, windZ: 0, ground: () => 0 }
   if (doc.prewarm && doc.loop) sim.warm(Math.min(6, doc.duration * 2), frame, 1 / 30)
   const lines: string[] = []
   let steps = 0
   for (const t of times) {
     for (const target = Math.round(t / STAGE_STEP); steps < target; ) {
       steps++
-      const [x, y, z] = motionAt(options.motion ?? null, steps * STAGE_STEP, !options.pixel)
-      matrix[12] = x
-      matrix[13] = y
-      matrix[14] = z
+      frame.matrix = motionMatrix(options.motion ?? null, steps * STAGE_STEP, !options.pixel, options.lift)
       sim.step(STAGE_STEP, frame)
     }
     let minY = Infinity, maxY = -Infinity, maxR = 0
@@ -193,11 +190,15 @@ export const effectHandlers: Handlers = {
     const { doc, warnings } = await loadEffectFresh(ref, { freshPictures: true })
     // Drawn as the person sees it in the workbench: the scene's pixels per meter, bloom in 3D, its size in the game.
     const view = viewSetup(doc, ref, p.entity ?? null, p.pixel)
-    // A trail of the object's own path shows only when it moves: without motion it is shown moving along a line.
-    const trailOnly = !p.motion && doc.emitters.some((e) => e.ribbon)
-    const asked = p.motion ?? (trailOnly ? { path: 'line' as const, speed: 6 } : null)
+    // What shows only while it moves (a trail of its own path, per-meter parts) is shown moving along a line
+    // without motion; a blade (a trail to an edge) swings.
+    const moves = p.motion ? null : stageMotionKind(doc)
+    const lift = stageLift(doc) * (size ?? 1)
+    const asked = p.motion ?? (moves === 'swing' ? { path: 'swing' as const, speed: SWING_SPEED } : moves ? { path: 'line' as const, speed: 6 } : null)
     const motion: StageMotion | null = asked ? { path: asked.path, speed: asked.speed, span: motionSpan(doc.extent * (size ?? 1)) } : null
-    if (trailOnly) notes.push('It has a trail of its own path, so it is shown moving along a line at 6 m/s (pass motion to choose).')
+    if (moves === 'swing') notes.push(`It draws a blade's trail, so it is shown swinging (a 200° sweep at ${SWING_SPEED} rad/s, then back; pass motion to choose).`)
+    else if (moves) notes.push('It shows only while it moves (a trail of its path, or parts that emit per meter), so it is shown moving along a line at 6 m/s (pass motion to choose).')
+    if (lift > 0) notes.push(`It plays in mid-air, so it is shown ${r1(lift)} m above the ground.`)
     const times = p.times ?? sheetTimes(doc)
     if (p.variants) return viewTakes(ref, doc, p.variants, { force: p.force === true, entity: p.entity ?? null, times, view, motion, color, size, notes: [...notes, ...warnings.map((w) => `Note: ${w}`)] })
     const canvas = renderContactSheet(doc, { times, pixel: view.pixel, pixelsPerUnit: view.pixelsPerUnit, color, size, cell: 220, look: view.look, motion, gameSize: view.game, plane2d: view.plane2d })
@@ -207,7 +208,7 @@ export const effectHandlers: Handlers = {
     const head = `Effect "${doc.name}" (${ref}): ${doc.loop ? `loops every ${doc.duration} s` : `plays once over ${doc.duration} s`}, ${doc.emitters.length} emitter${doc.emitters.length > 1 ? 's' : ''} (${doc.emitters.map((e) => e.name).join(', ')}), about ${doc.extent} m across${doc.light ? `, light ${doc.light.color}` : ''}; drawn with ${how.filter(Boolean).join(', ')}. Top row neutral background, bottom row dark; ground at height 0. The last column is its size on the player's screen (${view.game.label}): about ${Math.round(doc.extent * (size ?? 1) * view.game.pxPerMeter)} px across.`
     // Numbers (budget, lingering, palette, sub-pixel) and the project's effect style; with check, findings with fixes.
     const report = await effectReport(ref, doc, { pixel: view.pixel, check: p.check })
-    return { summary: [...notes, head, ...facts(doc, times, { size, motion, pixel: view.pixel }), ...report, ...warnings.map((w) => `Note: ${w}`)].join('\n'), sheet }
+    return { summary: [...notes, head, ...facts(doc, times, { size, motion, pixel: view.pixel, lift }), ...report, ...warnings.map((w) => `Note: ${w}`)].join('\n'), sheet }
   },
 }
 

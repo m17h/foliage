@@ -15,7 +15,8 @@ import { addBurstOps, addChainOps, CHAIN_EVENT_LABELS, chainTargets, MAX_BURSTS,
 import { Button, Field, ICON_STROKE, IconButton, NumberField, Section, Select, Tooltip } from '@/components/ui'
 import { effectGesture } from '../effect-files'
 import { FieldRowFor } from '../field-controls'
-import { GROUP_TITLES, groupFields, type FieldGroup } from '../particle-fields'
+import { GroupPin, RowPin, TargetPin } from './pins'
+import { GROUP_TITLES, groupFields, type FieldGroup, type ParticleField } from '../particle-fields'
 import { changeWorkbenchFields, workbenchPath, type WorkbenchEffect } from './edit'
 import { useWorkbench, workbenchStore } from './store'
 
@@ -23,6 +24,11 @@ const PART_GROUPS: readonly FieldGroup[] = ['start', 'motion', 'look', 'color', 
 const EFFECT_GROUPS: readonly FieldGroup[] = ['effect', 'light', 'pixel', 'plane']
 
 const panelStyle = { '--field-label-width': '100px' } as CSSProperties
+
+/** A setting's row with its pin (takes and Claude leave a pinned setting as it is). */
+function Row({ effect, field, doc, emitter }: { effect: WorkbenchEffect; field: ParticleField; doc: EffectDoc; emitter: Emitter }) {
+  return <FieldRowFor resolve={workbenchPath} effect={effect.ref} field={field} doc={doc} emitter={emitter} accessory={<RowPin raw={effect.raw} field={field} emitter={emitter} />} />
+}
 
 export function SettingsPanel({ effect }: { effect: WorkbenchEffect }) {
   const doc = effect.doc!
@@ -57,9 +63,9 @@ function EffectSettings({ effect, doc }: { effect: WorkbenchEffect; doc: EffectD
         {EFFECT_GROUPS.map((group) => {
           const fields = groupFields(doc, first, group)
           return (
-            <Section key={group} title={GROUP_TITLES[group]} storageKey={`workbench.${group}`}>
+            <Section key={group} title={GROUP_TITLES[group]} storageKey={`workbench.${group}`} actions={<GroupPin raw={effect.raw} title={GROUP_TITLES[group]} fields={fields} emitter={first} />}>
               {fields.map((f) => (
-                <FieldRowFor key={f.id} resolve={workbenchPath} effect={effect.ref} field={f} doc={doc} emitter={first} />
+                <Row key={f.id} effect={effect} field={f} doc={doc} emitter={first} />
               ))}
             </Section>
           )
@@ -117,34 +123,34 @@ function PartSettings({ effect, doc, emitter }: { effect: WorkbenchEffect; doc: 
       <div className="min-h-0 flex-1 overflow-y-auto pb-6" data-testid="workbench-part-settings">
         <div className="flex flex-col gap-1 px-3 py-2">
           {common.map((f) => (
-            <FieldRowFor key={f.id} resolve={workbenchPath} effect={effect.ref} field={f} doc={doc} emitter={emitter} />
+            <Row key={f.id} effect={effect} field={f} doc={doc} emitter={emitter} />
           ))}
         </div>
         {own.map((group) => (
-          <Section key={group} title={GROUP_TITLES[group]} storageKey={`workbench.${group}`}>
+          <Section key={group} title={GROUP_TITLES[group]} storageKey={`workbench.${group}`} actions={<GroupPin raw={effect.raw} title={GROUP_TITLES[group]} fields={groupFields(doc, emitter, group)} emitter={emitter} />}>
             {groupFields(doc, emitter, group).map((f) => (
-              <FieldRowFor key={f.id} resolve={workbenchPath} effect={effect.ref} field={f} doc={doc} emitter={emitter} />
+              <Row key={f.id} effect={effect} field={f} doc={doc} emitter={emitter} />
             ))}
           </Section>
         ))}
         {kind !== 'ribbon' ? (
-          <Section title={GROUP_TITLES.amount} storageKey="workbench.amount">
+          <Section title={GROUP_TITLES.amount} storageKey="workbench.amount" actions={<GroupPin raw={effect.raw} title={GROUP_TITLES.amount} fields={amount} emitter={emitter} extra={[{ emitter: emitter.name, path: ['bursts'] }]} />}>
             <BurstList effect={effect} emitter={emitter} />
             {amount.map((f) => (
-              <FieldRowFor key={f.id} resolve={workbenchPath} effect={effect.ref} field={f} doc={doc} emitter={emitter} />
+              <Row key={f.id} effect={effect} field={f} doc={doc} emitter={emitter} />
             ))}
           </Section>
         ) : amount.length ? (
-          <Section title="When" storageKey="workbench.when">
+          <Section title="When" storageKey="workbench.when" actions={<GroupPin raw={effect.raw} title="When" fields={amount} emitter={emitter} />}>
             {amount.map((f) => (
-              <FieldRowFor key={f.id} resolve={workbenchPath} effect={effect.ref} field={f} doc={doc} emitter={emitter} />
+              <Row key={f.id} effect={effect} field={f} doc={doc} emitter={emitter} />
             ))}
           </Section>
         ) : null}
         {groups.map((group) => (
-          <Section key={group} title={GROUP_TITLES[group]} storageKey={`workbench.${group}`} defaultOpen={false}>
+          <Section key={group} title={GROUP_TITLES[group]} storageKey={`workbench.${group}`} defaultOpen={false} actions={<GroupPin raw={effect.raw} title={GROUP_TITLES[group]} fields={groupFields(doc, emitter, group)} emitter={emitter} />}>
             {groupFields(doc, emitter, group).map((f) => (
-              <FieldRowFor key={f.id} resolve={workbenchPath} effect={effect.ref} field={f} doc={doc} emitter={emitter} />
+              <Row key={f.id} effect={effect} field={f} doc={doc} emitter={emitter} />
             ))}
           </Section>
         ))}
@@ -197,7 +203,7 @@ function BurstList({ effect, emitter }: { effect: WorkbenchEffect; emitter: Emit
   if (chained) return <p className="pb-1 text-xs text-fg-subtle">This part comes out when another part starts it, so it has no bursts of its own.</p>
   return (
     <div className="flex flex-col gap-1 pb-1.5" data-testid="workbench-bursts">
-      <Field label="Bursts" hint="Particles all at once, at a time in the cycle; a burst can come several times, and only by chance">
+      <Field label="Bursts" hint="Particles all at once, at a time in the cycle; a burst can come several times, and only by chance" className="group/row" accessory={<TargetPin raw={effect.raw} target={{ emitter: part, path: ['bursts'] }} name="Bursts" what={`${part} bursts`} testId="pin-bursts" />}>
         <span className="text-xs text-fg-subtle">{emitter.bursts.length ? '' : 'None: only per second'}</span>
       </Field>
       {emitter.bursts.length ? (

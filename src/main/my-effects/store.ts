@@ -84,6 +84,8 @@ export class MyEffectsStore {
       name: manifest.name,
       description: checked.ok ? checked.doc.description : '',
       category: checked.ok ? checked.doc.category : 'other',
+      tags: checked.ok ? (checked.doc.tags ?? []) : [],
+      family: checked.ok ? (checked.doc.family ?? null) : null,
       once: checked.ok ? !checked.doc.loop : false,
       savedAt: manifest.savedAt,
       source: manifest.source,

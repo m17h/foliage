@@ -73,6 +73,9 @@ export interface MyEffectInfo {
   name: string
   description: string
   category: string
+  /** Its tags and family (versions of one effect), for the picker's search and cards. */
+  tags: string[]
+  family: string | null
   /** Plays once (a hit) rather than again and again (a torch). */
   once: boolean
   savedAt: string

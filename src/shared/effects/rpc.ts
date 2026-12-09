@@ -10,12 +10,13 @@
  */
 import { z } from 'zod'
 import type { EngineCapture } from '../engine-rpc'
+import { MAX_VARIANTS } from './takes'
 
 export const effectRpcSchemas = {
   'effect.view': z.strictObject({
     effect: z.string().min(1).max(500).optional().describe('builtin:<id> or a project .effect.json path'),
     entity: z.string().min(1).optional().describe('Or an object with an effect component (its settings apply)'),
-    times: z.array(z.number().min(0).max(60)).min(1).max(8).optional().describe('Seconds to show (default: across one cycle)'),
+    times: z.array(z.number().min(0).max(60)).min(1).max(8).optional().describe('Seconds to show'),
     pixel: z.boolean().optional().describe('The 2D pixel-art version'),
     motion: z
       .strictObject({
@@ -26,9 +27,10 @@ export const effectRpcSchemas = {
       .describe('Moves it while it plays'),
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
     size: z.number().min(0.05).max(50).optional(),
-    set: z.record(z.string(), z.unknown()).optional().describe('Change the effect file first: fields merge (emitters by name, null removes); values the user set by hand stay unless force'),
+    set: z.record(z.string(), z.unknown()).optional().describe('Change the file first: merges (emitters by name, null removes); hand-set values stay unless force'),
     force: z.boolean().optional(),
     check: z.boolean().optional().describe('Findings, each with a fix, instead of the numbers line'),
+    variants: z.array(z.record(z.string(), z.unknown())).min(1).max(MAX_VARIANTS).optional().describe('Takes: set patches shown side by side, not written; the user can keep one'),
   }),
 }
 

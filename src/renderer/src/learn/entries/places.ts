@@ -235,6 +235,17 @@ export const PLACE_HOWTOS: HowTo[] = [
     since: '2026-12-08',
   },
   {
+    id: 'place.takes',
+    title: 'Takes',
+    sentence: 'Six versions of an effect to choose from, made at once: its colors, swirl, speed, how many, size, lifetime and spread change a little or a lot (How different), and Shuffle makes six new ones. Click one to keep it; Undo takes it back. Settings you pinned or changed yourself stay as they are. Claude can make takes too, and they show in the same strip.',
+    where: 'Effect workbench › Takes, in the stage’s toolbar; the pin next to a setting’s name',
+    asks: ['effect variations', 'random effect', 'shuffle effect', 'try variations', 'pin a setting', 'lock a setting', 'show me options'],
+    keywords: 'takes variations versions shuffle randomize pin lock options alternatives',
+    ask: 'Make me a few takes of this effect to choose from.',
+    preview: { kind: 'effect', ref: 'builtin:magic-sparkle' },
+    since: '2026-12-09',
+  },
+  {
     id: 'place.sound',
     title: 'Sound',
     sentence: 'What this object sounds like, how loud and how far it carries; play it with the play button.',

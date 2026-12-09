@@ -82,7 +82,7 @@ Built-ins (\`builtin:<id>\`): ${BUILTIN_EFFECTS.map((e) => `\`${e.id}\` (${e.cat
 
 **Effect files** (\`effects/<name>.effect.json\`; every built-in is this
 format, so start from one: the inspector's "Make my own from this…" copies
-it into the project). An effect has \`name\`, \`category\`, \`duration\` (s of
+it into the project). An effect has \`name\`, \`category\`, \`tags\`, \`duration\` (s of
 one cycle; bursts and delays count from its start), \`loop\`, \`prewarm\`
 (starts as if already burning), \`color\` (its main color, for recoloring),
 \`extent\` (m across, for framing), \`emitters\` (1-12), optional \`light\`
@@ -104,7 +104,27 @@ per part name, \`@effect\` for the effect's own fields): \`set\` keeps their
 values unless you pass \`force: true\`, which is for when they asked for that
 change. Prefer \`set\`; if you write the whole file, keep every hand-set value
 and the \`hand\` record as they are (a write that drops them is flagged), and
-never add marks to it yourself.
+never add marks to it yourself. In the workbench the user also pins settings
+(the pin by a setting, or a whole group's): a pin is a \`hand\` mark, so
+pinned values stay exactly like hand-set ones.
+
+**Takes (variations to choose from).** When the user wants options ("show me
+a few", "make it more magical", unsure what they want), show takes instead of
+changing the file: \`view_effect({ effect or entity, variants: [{...}, ...] })\`
+with 2-6 \`set\` patches, each a different direction (colors, motion, shape,
+timing), in the effect's and the project's style. Nothing is written: you get
+one row per take ("Now" first) and the user sees the same takes in the effect
+workbench as "Claude's takes", where they keep one by clicking it (one undo
+step; what it changed becomes hand-set). Hand-set and pinned values stay in
+each take unless \`force: true\`. Keep a take yourself only when they ask
+("keep the second one"): call \`view_effect\` with \`set\` = that take's patch.
+The workbench also makes takes by itself, without you (Takes, Shuffle).
+
+**Finding effects.** Optional \`tags\` (short words the picker's search finds
+it by: \`["hit", "coin", "pickup"]\`) and \`family\` (effects with the same
+family are versions of one effect, sizes or colors, shown as one card in the
+picker): give the game's own effects tags, and a family to versions you make
+of one effect.
 
 Each emitter: \`name\`; \`shape\` { type ${code(EMITTER_SHAPES)}, radius,
 size [x,y,z], angle (cone), surface (only the shell/rim), offset };

@@ -56,6 +56,8 @@ export type Control =
   | { kind: 'flags'; options: readonly { value: string; label: string }[] }
   /** A sound ('' none): built-in or the project's. */
   | { kind: 'sound' }
+  /** Short words (the effect's tags): chips with a field to add one. */
+  | { kind: 'tags' }
 
 /**
  * Where a setting shows in the workbench: `common` on top of a part; named
@@ -642,6 +644,29 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
   { id: 'name', scope: 'effect', path: ['name'], label: 'Name', hint: 'The effect\'s name', group: 'effect', control: { kind: 'text' } },
   { id: 'description', scope: 'effect', path: ['description'], label: 'About', hint: 'A line about the effect (shown in the picker)', group: 'effect', only: 'workbench', control: { kind: 'text' } },
   { id: 'category', scope: 'effect', path: ['category'], label: 'Kind', hint: 'Where it is listed in the picker', group: 'effect', only: 'workbench', control: { kind: 'select', options: opt(EFFECT_CATEGORIES, CATEGORY_LABELS) } },
+  {
+    id: 'tags',
+    scope: 'effect',
+    path: ['tags'],
+    label: 'Tags',
+    hint: 'Words the effect picker’s search finds it by (hit, coin, pickup, blue...)',
+    group: 'effect',
+    control: { kind: 'tags' },
+    read: (_e, doc) => doc.tags ?? [],
+    write: (value) => [set(null, ['tags'], Array.isArray(value) && value.length ? value : undefined)],
+  },
+  {
+    id: 'family',
+    scope: 'effect',
+    path: ['family'],
+    label: 'Family',
+    hint: 'Effects with the same family show as one card in the effect picker, with each version on it (sizes or colors of one effect)',
+    group: 'effect',
+    only: 'workbench',
+    control: { kind: 'text' },
+    read: (_e, doc) => doc.family ?? '',
+    write: (value) => [set(null, ['family'], typeof value === 'string' && value.trim() ? value.trim().slice(0, 60) : undefined)],
+  },
   { id: 'duration', scope: 'effect', path: ['duration'], label: 'Cycle', hint: 'Seconds of one cycle (bursts and delays count from its start)', group: 'effect', control: { kind: 'number', min: 0.05, max: 600, step: 0.1, unit: ' s', precision: 2 } },
   { id: 'prewarm', scope: 'effect', path: ['prewarm'], label: 'Already going', hint: 'Starts as if it had been playing a while (fire is already burning)', group: 'effect', control: { kind: 'switch' } },
   { id: 'mainColor', scope: 'effect', path: ['color'], label: 'Main color', hint: 'The color the Effect section\'s Color recolors from', group: 'effect', control: { kind: 'color' } },

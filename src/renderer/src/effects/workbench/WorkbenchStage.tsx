@@ -38,6 +38,8 @@ import { sceneLook, sceneSet } from './scene-set'
 import { WorkbenchPlayer, type PlayerSetup } from './player'
 import { hiddenSet, SPEEDS, useWorkbench, workbenchStore, type MotionChoice, type Speed, type StageBackgroundChoice, type StageViewChoice } from './store'
 import type { WorkbenchEffect } from './edit'
+import { TakesButton, TakesStrip } from './TakesStrip'
+import { useTakes } from './takes'
 
 const SPEED_LABELS: Record<Speed, string> = { 1: '1×', 0.5: '½×', 0.25: '¼×' }
 const MOTION_LABELS: Record<MotionChoice, string> = { still: 'Still', line: 'Along a line', circle: 'In a circle' }
@@ -196,6 +198,7 @@ export function WorkbenchStage({ effect }: { effect: WorkbenchEffect }) {
 
   const span = player.span
   const once = !!doc && !doc.loop
+  const takesOpen = useTakes((s) => s.open)
   // A trail of the object's path shows only while it moves.
   const stillTrail = !!doc && !setup?.motion && doc.emitters.some((e) => e.ribbon)
   return (
@@ -235,6 +238,7 @@ export function WorkbenchStage({ effect }: { effect: WorkbenchEffect }) {
           onValueChange={(v) => workbenchStore.getState().set({ speed: Number(v) as Speed })}
         />
       </div>
+      {takesOpen ? <TakesStrip effect={effect} setup={setup} /> : null}
     </div>
   )
 }
@@ -324,6 +328,7 @@ function StageToolbar({ auto, canCompare, holding, setHolding }: { auto: StageVi
           Game size
         </Button>
       </Tooltip>
+      <TakesButton />
       <span className="flex-1" />
       {canCompare ? (
         <Tooltip content="Hold to see the effect as it was when you opened it" shortcut="B">

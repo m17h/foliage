@@ -25,6 +25,7 @@ import { projectStore } from '@/store/project'
 import { loadEffectFresh } from './effect-handlers'
 import { flushEffectSaves } from './effect-files'
 import { EffectStage, thumbnailBackground } from './stage'
+import { refreshThumb, registerThumbSource } from './effect-thumbs'
 
 /** Picker refs of saved effects: `mine:<id>`. */
 export const MINE_PREFIX = 'mine:'
@@ -40,15 +41,13 @@ interface Asking {
 interface MyEffectsState {
   list: MyEffectInfo[]
   loaded: boolean
-  /** One more each time a saved effect's files change (its picture is drawn again). */
-  versions: Record<string, number>
   /** Saving under a name in use: the question shown (MyEffectsDialogs). */
   asking: Asking | null
   /** Renaming this one (MyEffectsDialogs). */
   renaming: MyEffectInfo | null
 }
 
-export const useMyEffects = create<MyEffectsState>(() => ({ list: [], loaded: false, versions: {}, asking: null, renaming: null }))
+export const useMyEffects = create<MyEffectsState>(() => ({ list: [], loaded: false, asking: null, renaming: null }))
 export const myEffectsStore = useMyEffects
 
 const hasBridge = () => typeof window !== 'undefined' && !!(window as { bridge?: unknown }).bridge
@@ -67,9 +66,10 @@ export function refreshMyEffects(): Promise<MyEffectInfo[]> {
   return loading
 }
 
+/** A saved effect's files changed (replaced, removed): its moving picture is drawn again. */
 function bump(id: string): void {
-  useMyEffects.setState((s) => ({ versions: { ...s.versions, [id]: (s.versions[id] ?? 0) + 1 } }))
   previews.delete(id)
+  refreshThumb(mineRef(id))
 }
 
 // --- pictures -----------------------------------------------------------------------------------
@@ -94,6 +94,15 @@ function stillOf(doc: EffectDoc, pictures?: EffectPictures): string | null {
 interface Preview {
   doc: EffectDoc
   pictures: EffectPictures
+  /** The effect and its files as they decide its picture (the thumbnail kept on disk is keyed by it). */
+  content: string
+}
+
+/** FNV-1a of bytes, as hex (a file's part of `content`). */
+function hashBytes(bytes: Uint8Array): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i]!, 0x01000193)
+  return (h >>> 0).toString(16)
 }
 const previews = new Map<string, Promise<Preview>>()
 
@@ -118,7 +127,8 @@ export function myEffectPreview(id: string): Promise<Preview> {
           void bridge.invoke('myEffects:setThumbnail', id, bytes).then(() => undefined, () => undefined)
         }
       }
-      return { doc: checked.doc, pictures }
+      const content = JSON.stringify({ effect: result.value.effect, files: result.value.files.map((f) => [f.path, f.bytes.byteLength, hashBytes(f.bytes)]) })
+      return { doc: checked.doc, pictures, content }
     })()
     previews.set(id, preview)
     preview.catch(() => previews.delete(id))
@@ -303,3 +313,9 @@ export async function importIntoMyEffects(path?: string): Promise<MyEffectInfo |
     return value.saved
   }
 }
+
+// The picker's thumbnails of saved effects: drawn with their own saved pictures, kept on disk by their content.
+registerThumbSource(MINE_PREFIX, async (ref) => {
+  const preview = await myEffectPreview(ref.slice(MINE_PREFIX.length))
+  return { doc: preview.doc, content: preview.content, pictures: preview.pictures }
+})

@@ -9,8 +9,8 @@
  * built-in becomes the project's own copy there (each caller decides for
  * which objects).
  */
-import { useMemo, useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { Plus, Trash2, X } from 'lucide-react'
 import type { Curve, EffectDoc, Emitter, Gradient, Range } from '@shared/effects/format'
 import { pairToRange, rangeToPair } from '@shared/effects/edit'
 import { Button, Checkbox, ColorField, ColorPicker, Field, FieldRow, IconButton, NumberField, Popover, PopoverContent, PopoverTrigger, SegmentedControl, Select, Slider, Switch, VectorField } from '@/components/ui'
@@ -130,7 +130,50 @@ export function FieldControl({ field, value, gesture, part }: { field: ParticleF
     }
     case 'sound':
       return <SoundParamPicker value={String(value ?? '')} mixed={false} aria-label={field.label} onChange={(v) => gesture.commit(v)} />
+    case 'tags':
+      return <TagList value={(value as string[]) ?? []} label={field.label} onChange={(tags) => gesture.commit(tags)} />
   }
+}
+
+/** Words as chips (× removes one) and a field that adds what is typed (Enter or a comma). */
+export function TagList({ value, label, onChange }: { value: readonly string[]; label: string; onChange: (tags: string[]) => void }) {
+  const [text, setText] = useState('')
+  const add = (typed: string) => {
+    const words = typed
+      .split(',')
+      .map((w) => w.trim().toLowerCase().slice(0, 40))
+      .filter((w) => w && !value.includes(w))
+    if (words.length) onChange([...value, ...new Set(words)].slice(0, 20))
+    setText('')
+  }
+  return (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 py-0.5" role="group" aria-label={label}>
+      {value.map((tag) => (
+        <span key={tag} className="flex h-5 items-center gap-0.5 rounded-sm bg-raised pr-0.5 pl-1.5 text-xs text-fg-muted">
+          {tag}
+          <button type="button" aria-label={`Remove ${tag}`} className="flex size-4 items-center justify-center rounded-sm text-fg-subtle hover:bg-hover hover:text-fg" onClick={() => onChange(value.filter((t) => t !== tag))}>
+            <X size={10} strokeWidth={2.25} aria-hidden />
+          </button>
+        </span>
+      ))}
+      {value.length < 20 ? (
+        <input
+          value={text}
+          aria-label={`Add to ${label.toLowerCase()}`}
+          placeholder={value.length ? 'Add…' : 'Add a word…'}
+          className="h-5 min-w-16 flex-1 bg-transparent px-1 text-xs text-fg outline-none placeholder:text-fg-faint"
+          onChange={(e) => (e.target.value.includes(',') ? add(e.target.value) : setText(e.target.value))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              add(text)
+            } else if (e.key === 'Backspace' && !text && value.length) onChange(value.slice(0, -1))
+          }}
+          onBlur={() => text.trim() && add(text)}
+        />
+      ) : null}
+    </div>
+  )
 }
 
 /** Shortest and longest (or smallest and largest): two numbers; the same twice is one value in the file. */
@@ -213,13 +256,17 @@ function ColorList({ value, label, gesture }: { value: readonly string[]; label:
   )
 }
 
-/** A setting's row: label, hint and control, for the part called `emitter.name` (effect settings ignore the part). */
-export function FieldRowFor({ resolve, effect, field, doc, emitter }: { resolve: ResolveEffect; effect: string; field: ParticleField; doc: EffectDoc; emitter: Emitter }) {
+/**
+ * A setting's row: label, hint and control, for the part called `emitter.name` (effect settings
+ * ignore the part). `accessory` sits after the label (the workbench's pin; it may show on hover of
+ * the row: `group-hover/row`).
+ */
+export function FieldRowFor({ resolve, effect, field, doc, emitter, accessory }: { resolve: ResolveEffect; effect: string; field: ParticleField; doc: EffectDoc; emitter: Emitter; accessory?: ReactNode }) {
   const gesture = useFieldGesture(resolve, field, emitter.name)
   const value = fieldValue(field, doc, emitter)
-  const tall = field.control.kind === 'curve' || field.control.kind === 'gradient' || field.control.kind === 'flags'
+  const tall = field.control.kind === 'curve' || field.control.kind === 'gradient' || field.control.kind === 'flags' || field.control.kind === 'tags'
   return (
-    <Field label={field.label} hint={field.hint} alignTop={tall}>
+    <Field label={field.label} hint={field.hint} alignTop={tall} accessory={accessory} className={accessory ? 'group/row' : undefined}>
       <FieldControl field={field} value={value} gesture={gesture} part={{ doc, emitter, effect }} />
     </Field>
   )

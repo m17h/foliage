@@ -437,6 +437,13 @@ export const EffectFieldsSchema = z.strictObject({
   name: z.string().min(1).max(80).default('Effect'),
   description: z.string().max(400).default(''),
   category: z.enum(EFFECT_CATEGORIES).default('other'),
+  /** Words the picker's search finds it by besides its name and kind ("hit", "coin", "pickup", "blue"). */
+  tags: z.array(z.string().min(1).max(40)).max(20).optional(),
+  /**
+   * Effects of one family are versions of one effect (sizes, colors: "fireball" small, big and
+   * blue): the picker shows them as one card with each version on it.
+   */
+  family: z.string().min(1).max(60).optional(),
   /** Seconds of one cycle: bursts and delays count from its start. */
   duration: z.number().min(0.05).max(600).default(2),
   /** Plays again and again (fire, fountains) or once (explosions, hits). */
@@ -459,8 +466,9 @@ export const EffectFieldsSchema = z.strictObject({
   /** 2D scenes: what particles that hit the ground land on (omitted: automatic). */
   ground2d: Ground2DSchema.optional(),
   /**
-   * Fields the user set by hand, per part name ("@effect" for the effect's own), as dotted paths
-   * ("forces.gravity"): the editor writes it, and Claude's changes keep these values.
+   * Fields the user set by hand or pinned, per part name ("@effect" for the effect's own), as dotted
+   * paths ("forces.gravity"): the editor writes it, Claude's changes keep these values and the
+   * workbench's Takes never change them (a pin covers what is inside the field too).
    */
   hand: z.record(z.string().min(1).max(80), z.array(z.string().min(1).max(120)).max(100)).optional(),
 })

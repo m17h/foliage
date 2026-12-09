@@ -82,6 +82,8 @@ const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const pendingTexts = new Map<string, string>()
 /** The last write of each file still on its way to the disk. */
 const writing = new Map<string, Promise<void>>()
+/** Files whose change on disk was read while the editor's own newer write was on its way. */
+const staleReads = new Set<string>()
 
 let started = false
 let projectPath: string | null = null
@@ -112,6 +114,7 @@ export function reset(): void {
   saveTimers.clear()
   pendingTexts.clear()
   writing.clear()
+  staleReads.clear()
   echoes.clear()
   useEffectFiles.setState({ files: {} })
 }
@@ -150,11 +153,16 @@ export async function reload(path: string): Promise<void> {
   const text = await readProjectText(path)
   const list = echoes.get(path)
   if (text !== null && list?.includes(text)) {
-    // Our own save: drop it and any older ones.
-    list.splice(0, list.indexOf(text) + 1)
+    // Our own save: drop the older ones. It stays known, as the watcher may tell of the same write twice.
+    list.splice(0, list.indexOf(text))
     return
   }
-  if (pendingTexts.has(path)) return
+  // A newer change of the editor is waiting or on its way to the disk: what was read is older than what
+  // shows (it would undo a change just made). Read again once that write has landed.
+  if (pendingTexts.has(path) || writing.has(path)) {
+    staleReads.add(path)
+    return
+  }
   setFile(path, parse(text))
 }
 
@@ -192,7 +200,13 @@ function save(path: string, text: string, now: boolean): void {
     }, () => undefined)
     writing.set(path, done)
     void done.then(() => {
-      if (writing.get(path) === done) writing.delete(path)
+      if (writing.get(path) !== done) return
+      writing.delete(path)
+      // A change on disk seen meanwhile: read it now (the editor's own write comes back as an echo).
+      if (staleReads.has(path) && !pendingTexts.has(path)) {
+        staleReads.delete(path)
+        void reload(path)
+      }
     })
   }
   if (now) {

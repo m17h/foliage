@@ -402,21 +402,29 @@ this area. Design and findings: `docs/design/2026-12-08-effects-yours.md`.
 - [x] (done 2026-12-08) E0.3 Effect picker for behavior settings (`effect` param type) (S)
 - [x] (done 2026-12-08) E0.4 Small fixes: thumbnails refresh, "once" badge, part copy on built-ins, one copy route (S)
 
-**Step 1 (effects that are yours):**
-- [ ] E1 Effect workbench, sharing its renderer with `view_effect` (M–L)
-- [x] (done 2026-12-08) E2 Your own particle pictures + pixel art done right (stepped fps, rotation snap, pixel ribbons, palette lock) (L)
-- [ ] E3 Project effect style + guide rule: signature moments get custom effects (S–M)
-- [ ] E4 Full hand controls in the workbench; simpler inspector layer (M)
-- [ ] E5 Claude's eyes: motion, bloom, real pixels per unit, useful numbers, `check`, budget, VFX craft guide (M)
-- [ ] E6 Impact feel: shake, flash, hit-stop on effects + "less shaking and flashing" (S–M)
-- [ ] E7 Starter kit of ~12 game-moment effects, verified 2D and 3D (M)
-- [ ] E8 Takes: variation strip in the workbench, by hand and from Claude (S–M)
+**Step 1 (effects that are yours):** all done 2026-12-08/09
+- [x] E1 Effect workbench, sharing its renderer with `view_effect` (`renderer/src/effects/workbench/`)
+- [x] E2 Your own particle pictures + pixel art done right (stepped fps, quarter turns, pixel ribbons, palette lock)
+- [x] E3 Project effect style (`effects/style.json`) + guide rule: signature moments get custom effects
+- [x] E4 Full hand controls in the workbench (parts, chains, bursts, every field); inspector keeps ~7 rows
+- [x] E5 Claude's eyes: motion/swing, bloom, real pixels per unit, game-size cell, numbers, `check`, budget, craft guide, `play_game` frames
+- [x] E6 Impact feel: shake, flash, hit-stop (own clock channel) + player "Shaking and flashing" setting
+- [x] E7 Starter kit (12 game moments) + built-in pixel pictures; behaviors use them as new defaults
+- [x] E8 Takes: variation strip, pins, Claude's takes (`view_effect` `variants`)
 
-**Step 2:** [ ] 2D ground and top-down height (M) · [ ] Beams: laser, lightning, loot beam (M) ·
-[ ] Object trails (M) · [ ] Tags, search, cached thumbnails (S–M)
+**Step 2:** [x] 2D ground and top-down height · [x] Beams: laser, lightning, loot beam ·
+[x] Object trails (dash, sword swing) · [x] Tags, families, search, disk-cached thumbnails
 
-**Step 3:** [ ] Library to ~70 with variants and a quality gate (L) · [ ] My effects across
-projects + import/export (M)
+**Step 3:** [x] Library: 79 built-ins with families, a quality gate (`library-gate.test.ts`) and a
+gallery (`scripts/effect-gallery.mjs`) · [x] My effects across projects + `.effect` import/export
+
+**Status 2026-12-09:** built by Opus agents in 6 waves, reviewed hands-on by two independent Opus
+reviewers (UI, and Claude's path/robustness), all their important findings fixed. 4006 unit tests and
+23/23 UI scenarios pass. Older projects get a one-time upgrade (`upgrades` stamp in the project file)
+that keeps their old behavior effect defaults, so their timing doesn't change.
+Known small gaps: the behavior-settings summary line shows an effect's file name; "Plays" squeezes
+at the narrowest inspector; 2D "skid sparks" and pale additive effects on light 2D backgrounds are weak.
+Next: the owner tries it (make a hit, a pickup and a spell for one game, with Claude and by hand).
 
 ---
 
@@ -1013,3 +1021,4 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   `check_game_code` warns about starts kept without `edited`; drag to reorder parts inside a menu or HUD
   panel (paused game and Preview screens); the type-check test runs in its own lane after the rest.
 - 2026-12-08: Gaussian splats removed completely (code, Settings › Experimental, World Labs/Brush/COLMAP, AI tools and guide, `fzstd`); old projects' splat components are dropped on load with one console line.
+- 2026-12-09: 4h Effects that are yours done (owner approved building all of it on 2026-12-08): Step 0 (hand record in effect files, effect picker for behavior settings, click particles while paused), the effect workbench with full hand controls, custom particle pictures and pixel-art fixes, project effect style, Claude's eyes (`view_effect` motion/check/variants/copyTo/source, `play_game` frames), impact (shake/flash/hit-stop), takes and pins, 2D ground, beams, object trails, tags/search/thumbnail cache, My effects + `.effect` packages, library 26 -> 79 with a quality gate and gallery. Review fixes: built-in copies keep their sound (51 built-ins have sounds), older projects keep their old behavior defaults via a one-time upgrade, hit-stop no longer touches `time.scale`, hand-edit guard covers retries after broken writes and shell commands, a file-watcher race that could undo quick edits fixed, kit NumberField no longer shows stale text.

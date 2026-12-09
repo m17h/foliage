@@ -4,10 +4,11 @@
  * effects. Picking one places it in the middle of the view, on the ground,
  * playing. The same picker swaps the effect of a selected object.
  *
- * Thumbnails are short strips of frames rendered once per session by the
- * runtime (stage.ts) and played back by CSS, so the open picker costs no
- * GPU time; they are made one per animation frame so the dialog opens at
- * once.
+ * Thumbnails are short strips of frames rendered by the runtime (stage.ts)
+ * and played back by CSS, so the open picker costs no GPU time; they are
+ * made one per animation frame so the dialog opens at once. A project
+ * effect's strip is made again when its file changes (by hand or by the AI),
+ * the old one showing until the new one is ready.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Sparkles } from 'lucide-react'
@@ -19,6 +20,7 @@ import { cn } from '@/lib/cn'
 import { useProjectStore } from '@/store/project'
 import { useSceneStore } from '@/store/scene'
 import { getFileIndex } from '@/panels/assets/file-index'
+import { bridge } from '@/lib/bridge'
 import { renderThumbnailStrip } from './stage'
 import { loadEffectFresh } from './effect-handlers'
 import { addEffect } from './actions'
@@ -53,9 +55,42 @@ interface Strip {
 }
 
 const strips = new Map<string, Strip>()
+/** The newest strip of each effect and style, shown while a changed file's new one is made. */
+const latest = new Map<string, Strip>()
+/** Whether each effect plays once (read with its strip: project effects say so in their file). */
+const plays = new Map<string, { once: boolean }>()
+/** Each project effect's version: one more each time its file changes. */
+const versions = new Map<string, number>()
 const listeners = new Set<() => void>()
 const queue: { key: string; ref: string; pixel: boolean }[] = []
 let pumping = false
+const notify = () => {
+  for (const fn of listeners) fn()
+}
+
+const normalize = (path: string) => path.replaceAll('\\', '/').replace(/^\.\//, '')
+const changeTimers = new Map<string, ReturnType<typeof setTimeout>>()
+let watching = false
+
+/** Watches project effect files: a change makes their pictures again (once it settles: a slider drag saves often). */
+function watchFiles(): void {
+  if (watching || typeof window === 'undefined' || !(window as { bridge?: unknown }).bridge) return
+  watching = true
+  bridge.on('project:fileChanged', (event) => {
+    const path = normalize(event.path)
+    if (event.isDirectory || !isEffectPath(path) || !versions.has(path)) return
+    clearTimeout(changeTimers.get(path))
+    changeTimers.set(
+      path,
+      setTimeout(() => {
+        changeTimers.delete(path)
+        versions.set(path, (versions.get(path) ?? 0) + 1)
+        for (const key of [...strips.keys()]) if (key.startsWith(`${path}|`)) strips.delete(key)
+        notify()
+      }, 350),
+    )
+  })
+}
 
 function pump(): void {
   if (pumping) return
@@ -69,31 +104,54 @@ function pump(): void {
     if (!strips.has(job.key)) {
       try {
         const doc = job.ref.startsWith('builtin:') ? builtinEffect(job.ref.slice(8)) : (await loadEffectFresh(job.ref)).doc
-        if (doc) strips.set(job.key, renderThumbnailStrip(doc, THUMB_W * 2, THUMB_H * 2, FRAMES, { pixel: job.pixel, pixelsPerUnit: 16 }))
+        if (doc) {
+          const strip = renderThumbnailStrip(doc, THUMB_W * 2, THUMB_H * 2, FRAMES, { pixel: job.pixel, pixelsPerUnit: 16 })
+          strips.set(job.key, strip)
+          latest.set(baseKey(job.ref, job.pixel), strip)
+          plays.set(job.ref, { once: !doc.loop })
+        }
       } catch {
         // A broken file shows its name without a picture.
       }
-      for (const fn of listeners) fn()
+      notify()
     }
     requestAnimationFrame(() => void next())
   }
   requestAnimationFrame(() => void next())
 }
 
-/** A moving thumbnail of an effect (made once per session). */
-function useStrip(ref: string, pixel: boolean): Strip | null {
-  const key = `${ref}|${pixel ? 'p' : 's'}`
+const baseKey = (ref: string, pixel: boolean) => `${ref}|${pixel ? 'p' : 's'}`
+
+/** Re-renders when a strip is made or an effect file changes. */
+function useStripBump(): void {
   const [, bump] = useState(0)
   useEffect(() => {
     const fn = () => bump((n) => n + 1)
     listeners.add(fn)
+    return () => void listeners.delete(fn)
+  }, [])
+}
+
+/** A moving thumbnail of an effect (a built-in's made once per session, a project effect's again when its file changes). */
+function useStrip(ref: string, pixel: boolean): Strip | null {
+  useStripBump()
+  const builtin = ref.startsWith('builtin:')
+  if (!builtin && !versions.has(ref)) versions.set(ref, 0)
+  const key = `${baseKey(ref, pixel)}|${builtin ? 0 : versions.get(ref)}`
+  useEffect(() => {
+    if (!builtin) watchFiles()
     if (!strips.has(key) && !queue.some((j) => j.key === key)) {
       queue.push({ key, ref, pixel })
       pump()
     }
-    return () => void listeners.delete(fn)
-  }, [key, ref, pixel])
-  return strips.get(key) ?? null
+  }, [key, ref, pixel, builtin])
+  return strips.get(key) ?? latest.get(baseKey(ref, pixel)) ?? null
+}
+
+/** Whether a project effect plays once, known once its picture is made (null until then). */
+function useOnce(ref: string): boolean | null {
+  useStripBump()
+  return plays.get(ref)?.once ?? null
 }
 
 const STYLE_ID = 'foliage-effect-strip'
@@ -134,7 +192,8 @@ interface Item {
   name: string
   description: string
   group: string
-  once: boolean
+  /** Plays once; null: a project effect not read yet (its card asks `useOnce`). */
+  once: boolean | null
 }
 
 const GROUP_ORDER: string[] = [...EFFECT_CATEGORIES.filter((c) => c !== 'other').map((c) => CATEGORY_LABELS[c]), 'Your effects', CATEGORY_LABELS.other]
@@ -145,9 +204,14 @@ function useItems(): Item[] {
     const builtins: Item[] = builtinEffectInfos().map((e) => ({ ref: e.ref, name: e.name, description: e.description, group: CATEGORY_LABELS[e.category as EffectCategory], once: !e.loop }))
     const own: Item[] = getFileIndex(files)
       .all.filter((n) => n.kind === 'file' && isEffectPath(n.path))
-      .map((n) => ({ ref: n.path, name: n.name.replace(/\.effect\.json$/i, ''), description: n.path, group: 'Your effects', once: false }))
+      .map((n) => ({ ref: n.path, name: n.name.replace(/\.effect\.json$/i, ''), description: n.path, group: 'Your effects', once: null }))
     return [...builtins, ...own]
   }, [files])
+}
+
+function OnceBadge({ item }: { item: Item }) {
+  const read = useOnce(item.ref)
+  return (item.once ?? read) ? <span className="shrink-0 text-2xs text-fg-subtle">once</span> : null
 }
 
 export function EffectPicker() {
@@ -199,7 +263,7 @@ export function EffectPicker() {
                     <EffectThumbnail effect={item.ref} pixel={pixel} className="aspect-[132/92] w-full" />
                     <span className="flex items-center justify-between gap-1 bg-raised px-2 py-1 text-xs text-fg-muted group-hover:text-fg">
                       <span className="truncate">{item.name}</span>
-                      {item.once ? <span className="shrink-0 text-2xs text-fg-subtle">once</span> : null}
+                      <OnceBadge item={item} />
                     </span>
                   </button>
                 ))}

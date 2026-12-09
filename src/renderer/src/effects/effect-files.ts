@@ -360,28 +360,44 @@ function pointAt(ids: readonly string[], path: string, label: string): void {
   }))
 }
 
-/** Writes a new effect file from `raw` (shown at once, saved now) and points `ids` at it as one undo step. */
-function newFileFor(ids: readonly string[], raw: EffectRaw, label: string): string | null {
+/** Writes a new effect file from `raw` under a free name in effects/ (shown at once, saved now). */
+function newFile(raw: EffectRaw): string | null {
   const checked = validateEffect(raw)
   if (!checked.ok) return null
   const path = freeEffectPathIn(EFFECTS_FOLDER, String(raw.name ?? 'effect'), takenPaths())
   start()
-  if (!put(path, raw, { now: true })) return null
-  pointAt(ids, path, label)
+  return put(path, raw, { now: true }) ? path : null
+}
+
+/** Writes a new effect file from `raw` and points `ids` at it as one undo step. */
+function newFileFor(ids: readonly string[], raw: EffectRaw, label: string): string | null {
+  const path = newFile(raw)
+  if (path) pointAt(ids, path, label)
   return path
 }
 
 /**
- * The project's own copy of a built-in for these objects (made on the first
- * change, so a built-in can be tuned like any effect). Returns its path.
+ * The one way a built-in becomes the project's own: a copy named "My <name>" in effects/,
+ * shown at once and saved now (`flushEffectSaves` waits for the disk). Returns its path; a
+ * project effect is already the project's own and comes back as it is.
  */
-export function ownCopy(ids: readonly string[], ref: string): string | null {
+export function copyBuiltin(ref: string): string | null {
   if (!isBuiltinEffect(ref)) return ref
   const id = ref.slice(8)
   const source = builtinEffectSource(id)
   if (!source) return null
-  const name = `My ${String(builtinEffect(id)?.name ?? id).toLowerCase()}`
-  return newFileFor(ids, copyEffectRaw(source, name), `Make my own copy of ${builtinEffect(id)?.name ?? id}`)
+  return newFile(copyEffectRaw(source, `My ${String(builtinEffect(id)?.name ?? id).toLowerCase()}`))
+}
+
+/**
+ * The project's own copy of a built-in for these objects ("Make my own from this…", and the
+ * first change of a built-in, so a built-in can be tuned like any effect). Returns its path.
+ */
+export function ownCopy(ids: readonly string[], ref: string): string | null {
+  if (!isBuiltinEffect(ref)) return ref
+  const path = copyBuiltin(ref)
+  if (path) pointAt(ids, path, `Make my own copy of ${builtinEffect(ref.slice(8))?.name ?? ref.slice(8)}`)
+  return path
 }
 
 /** "Make a copy for this object": these objects get their own file, the others keep the shared one. */

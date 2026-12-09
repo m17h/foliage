@@ -188,6 +188,18 @@ describe('editing effect files', () => {
     expect(read(path!).emitters[0]!.spread).toBe(33)
   })
 
+  it('copying a built-in into the project alone changes no object, and a project effect is its own already', async () => {
+    const path = files.copyBuiltin('builtin:sparks')
+    expect(path).toBe('effects/my-sparks.effect.json')
+    expect(scene.labels).toEqual([])
+    await files.flushEffectSaves(path!)
+    expect(read(path!).name).toBe('My sparks')
+    // A second copy gets a free name.
+    expect(files.copyBuiltin('builtin:sparks')).toBe('effects/my-sparks-2.effect.json')
+    expect(files.copyBuiltin('effects/fire.effect.json')).toBe('effects/fire.effect.json')
+    expect(files.copyBuiltin('builtin:nope')).toBeNull()
+  })
+
   it('"Make a copy for this object" gives only the selected object a new file', async () => {
     const path = 'effects/fire.effect.json'
     await open(path)

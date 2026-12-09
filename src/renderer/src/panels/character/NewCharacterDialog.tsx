@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Dog, Droplet, FolderOpen, Image as ImageIcon, PersonStanding, Sparkles, SquareDashed, Footprints, Bug } from 'lucide-react'
-import { Button, Checkbox, Dialog, DialogContent, Field, Input, Popover, PopoverContent, PopoverTrigger, SegmentedControl, Select, toast } from '@/components/ui'
+import { Button, Checkbox, Dialog, DialogContent, Field, Input, Popover, PopoverContent, PopoverTrigger, Select, toast } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { draftAgentRequest } from '@/shell/agent-handoff'
 import { useProjectStore } from '@/store/project'
@@ -18,8 +18,8 @@ import { characterStore, openCharacterEditor, useNewCharacterDialog } from './ch
 
 export { openNewCharacterDialog, useNewCharacterDialog } from './character-store'
 import { RIG_EXAMPLES, type RigExample } from '@shared/rig/examples'
-import { createCharacter, emptyRig, exampleToDoc, freeCharacterPath, readSprite, rigFromImages, splitToDoc, type BodyType, type Facings } from './split-flow'
-import { characterStem, partNameFromFile } from './model/paths'
+import { createCharacter, emptyRig, exampleToDoc, fileSlug, freeCharacterPath, readSprite, rigFromImages, splitToDoc, type BodyType, type Facings } from './split-flow'
+import { partNameFromFile } from './model/paths'
 
 type Start = 'sprite' | 'parts' | 'empty' | 'example'
 
@@ -36,6 +36,35 @@ export function spriteName(path: string): string {
   const stem = path.slice(path.lastIndexOf('/') + 1).replace(/.[^.]+$/, '')
   return stem.replace(/[-_.]+/g, ' ').trim().replace(/w/g, (c) => c.toUpperCase()) || 'Character'
 }
+
+/** A row of choices as small cards (an icon over a word), in a grid that fits the dialog's width. */
+function ChoiceCards<T extends string>({ value, onChange, options, label }: { value: T; onChange: (value: T) => void; options: { value: T; label: string; icon: typeof PersonStanding; hint: string }[]; label: string }) {
+  return (
+    <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          title={o.hint}
+          onClick={() => onChange(o.value)}
+          className={cn('flex min-w-0 flex-col items-center gap-1 rounded-md border px-1 py-2 text-xs transition-colors duration-100', value === o.value ? 'border-accent-line bg-accent-soft text-fg' : 'border-line bg-raised text-fg-muted hover:border-line-strong hover:text-fg')}
+        >
+          <o.icon size={18} strokeWidth={1.75} aria-hidden />
+          <span className="max-w-full truncate">{o.label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const STARTS: { value: Start; label: string; icon: typeof PersonStanding; hint: string }[] = [
+  { value: 'sprite', label: 'One sprite', icon: ImageIcon, hint: 'Split a finished sprite into parts automatically' },
+  { value: 'parts', label: 'Part images', icon: FolderOpen, hint: 'A folder with one image per part (head.png, arm-front.png…)' },
+  { value: 'empty', label: 'Empty', icon: SquareDashed, hint: 'Add parts yourself, or let the AI draw them' },
+  { value: 'example', label: 'Example', icon: Bug, hint: 'A ready-made creature that moves by itself, to learn from or change' },
+]
 
 export function NewCharacterDialog() {
   const { open, sprite: initialSprite, folder: initialFolder } = useNewCharacterDialog()
@@ -74,6 +103,21 @@ export function NewCharacterDialog() {
   const close = () => useNewCharacterDialog.getState().set({ open: false, sprite: null, onCreated: null })
   const saveFolder = initialFolder ?? (sprite ? sprite.slice(0, sprite.lastIndexOf('/')) : 'assets/characters')
   const splitTemplate = body === 'quadruped' ? 'quadruped' : body === 'blob' ? 'blob' : 'humanoid'
+  // The file it will really be saved as (a free name: "snake-2" when "snake" is taken).
+  const plainPath = `${saveFolder || 'assets/characters'}/${fileSlug(name)}.rig.json`
+  const [savedAs, setSavedAs] = useState(plainPath)
+  useEffect(() => {
+    if (!open) return
+    setSavedAs(plainPath)
+    let live = true
+    void freeCharacterPath(saveFolder || 'assets/characters', name.trim() || 'character').then(
+      (path) => live && setSavedAs(path),
+      () => undefined,
+    )
+    return () => {
+      live = false
+    }
+  }, [open, plainPath, saveFolder, name, files])
   const canCreate = !!name.trim() && !busy && (start !== 'sprite' || !!sprite) && (start !== 'parts' || !!partsFolder)
 
   const createIt = async () => {
@@ -170,22 +214,7 @@ export function NewCharacterDialog() {
           {start !== 'example' ? (
           <>
           <Field label="Body" alignTop>
-            <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Body type">
-              {BODIES.map((b) => (
-                <button
-                  key={b.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={body === b.value}
-                  title={b.hint}
-                  onClick={() => setBody(b.value)}
-                  className={cn('flex flex-col items-center gap-1 rounded-md border px-1 py-2 text-xs transition-colors duration-100', body === b.value ? 'border-accent-line bg-accent-soft text-fg' : 'border-line bg-raised text-fg-muted hover:border-line-strong hover:text-fg')}
-                >
-                  <b.icon size={18} strokeWidth={1.75} aria-hidden />
-                  {b.label}
-                </button>
-              ))}
-            </div>
+            <ChoiceCards value={body} onChange={setBody} options={BODIES} label="Body type" />
           </Field>
           <Field label="Directions" hint={facings === 'side' ? 'Faces right; the game mirrors it to face left' : 'Some directions are drawn by mirroring others'}>
             <Select
@@ -201,17 +230,8 @@ export function NewCharacterDialog() {
           </Field>
           </>
           ) : null}
-          <Field label="Start from">
-            <SegmentedControl<Start>
-              value={start}
-              onValueChange={setStart}
-              options={[
-                { value: 'sprite', label: 'One sprite', icon: ImageIcon, tooltip: 'Split a finished sprite into parts automatically' },
-                { value: 'parts', label: 'Part images', icon: FolderOpen, tooltip: 'A folder with one image per part (head.png, arm-front.png…)' },
-                { value: 'empty', label: 'Empty', icon: SquareDashed, tooltip: 'Add parts yourself, or let the AI draw them' },
-                { value: 'example', label: 'Example', icon: Bug, tooltip: 'A ready-made creature that moves by itself, to learn from or change' },
-              ]}
-            />
+          <Field label="Start from" alignTop>
+            <ChoiceCards value={start} onChange={setStart} options={STARTS} label="Start from" />
           </Field>
           {start === 'sprite' ? (
             <>
@@ -257,7 +277,7 @@ export function NewCharacterDialog() {
               <Select value={String(size)} onValueChange={(v) => setSize(Number(v))} options={[16, 24, 32, 48, 64, 96, 128].map((n) => ({ value: String(n), label: `${n} × ${n}` }))} />
             </Field>
           )}
-          <p className="text-xs text-fg-subtle">Saved as {saveFolder || 'assets/characters'}/{name.trim() ? name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') : 'character'}.rig.json</p>
+          <p className="truncate text-xs text-fg-subtle" title={savedAs}>Saved as {savedAs}</p>
         </div>
       </DialogContent>
     </Dialog>

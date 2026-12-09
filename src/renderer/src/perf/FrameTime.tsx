@@ -34,7 +34,8 @@ const STAGES: [key: string, label: string][] = [
 const GPU_PASSES: [key: string, label: string][] = [
   ['shadows', 'Shadows'],
   ['scene', 'Objects'],
-  ['effects', 'Particles'],
+  // Particles drawn after the scene (3D through the look) and every effect that bends the picture.
+  ['effects', 'Effects'],
   ['post', 'Look'],
 ]
 

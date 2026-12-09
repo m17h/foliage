@@ -1399,7 +1399,8 @@ export class Flat2DRenderer {
     u.uPixel!.value = settings?.pixel === false ? 0 : pixel
     u.uBands!.value = settings?.bands ?? 0
     u.uShape!.value = settings?.shape ?? 1
-    for (const light of lights) {
+    // Where it is on screen and what it covers; false when it is off screen.
+    const place = (light: FrameLight): boolean => {
       ;(u.uColor!.value as Vector3).copy(light.color)
       u.uKind!.value = light.kind
       u.uSoft!.value = light.softness
@@ -1407,21 +1408,36 @@ export class Flat2DRenderer {
       if (light.kind === 2) {
         ;(u.uDir3!.value as Vector3).copy(light.dir3)
         bounds.set(-1, -1, 1, 1)
-      } else {
-        const px = rect.minX + light.screen.x * w
-        const py = rect.minY + light.screen.y * h
-        ;(u.uPos!.value as Vector2).set(px, py)
-        ;(u.uRadius!.value as Vector2).copy(light.radius)
-        ;(u.uDir!.value as Vector2).copy(light.dir)
-        ;(u.uCone!.value as Vector2).copy(light.cone)
-        u.uHeight!.value = Math.max(light.radius.x, light.radius.y) * LIGHT_HEIGHT + 0.25
-        const x0 = ((px - light.radius.x - rect.minX) / w) * 2 - 1
-        const x1 = ((px + light.radius.x - rect.minX) / w) * 2 - 1
-        const y0 = ((py - light.radius.y - rect.minY) / h) * 2 - 1
-        const y1 = ((py + light.radius.y - rect.minY) / h) * 2 - 1
-        if (x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) continue
-        bounds.set(Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1))
+        return true
       }
+      const px = rect.minX + light.screen.x * w
+      const py = rect.minY + light.screen.y * h
+      ;(u.uPos!.value as Vector2).set(px, py)
+      ;(u.uRadius!.value as Vector2).copy(light.radius)
+      ;(u.uDir!.value as Vector2).copy(light.dir)
+      ;(u.uCone!.value as Vector2).copy(light.cone)
+      u.uHeight!.value = Math.max(light.radius.x, light.radius.y) * LIGHT_HEIGHT + 0.25
+      const x0 = ((px - light.radius.x - rect.minX) / w) * 2 - 1
+      const x1 = ((px + light.radius.x - rect.minX) / w) * 2 - 1
+      const y0 = ((py - light.radius.y - rect.minY) / h) * 2 - 1
+      const y1 = ((py + light.radius.y - rect.minY) / h) * 2 - 1
+      if (x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) return false
+      bounds.set(Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1))
+      return true
+    }
+    // Shadow darkness: while the buffer holds only the fill light, each casting light takes it out of its shadow.
+    if (shadows) {
+      const s2d = this.shadows2d!
+      for (const light of lights) {
+        const darken = s2d.darkenFor(light, ambient)
+        if (darken <= 0 || !place(light)) continue
+        s2d.setLight(light)
+        s2d.darkenMaterial.uniforms.uDarken!.value = darken
+        this.drawQuad(s2d.darkenMaterial, lightTarget)
+      }
+    }
+    for (const light of lights) {
+      if (!place(light)) continue
       const shadowed = shadows && this.shadows2d!.casts(light)
       if (shadowed) this.shadows2d!.setLight(light)
       this.drawQuad(shadowed ? this.shadows2d!.material : this.lightMaterial, lightTarget)

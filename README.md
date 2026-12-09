@@ -484,15 +484,22 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   1D polar shadow map per casting light (3 at Low, 6 above; the rest light
   without shadows), read by the light shader with filtering across
   directions; faces turned to a light stay lit, standing art seen from above
-  is tested at its feet (`runtime/render/layers2d/shadows2d.ts`). A sprite
+  is tested at its feet (`runtime/render/layers2d/shadows2d.ts`). Shadow
+  `darkness` (default 0.75) also takes that share of the fill light out of
+  each light's shadow near the light (one pass per casting light before the
+  lights are added), so shadows read in dark scenes with a bright fill; the
+  Look says so when nothing in the scene blocks light yet. A sprite
   `shadow` with `mode: "lights"` leans away from up to three nearby lights
   instead (`cast-shadows.ts`, `shadow-math.ts`).
   A 2D look (grade, bloom, vignette, retro screen effects) and five
   2D moods finish it. Painted (non-pixel) scenes get depth per layer:
-  `haze` (pulls a layer toward the air's color) and `blur` (world units at
+  `haze` (pulls a layer toward the air's color, mixed in display colors so
+  an amount reads as that share on screen) and `blur` (world units at
   the screen, a Gaussian at reduced resolution that keeps transparency;
   pixel-art scenes ignore it unless `blurPixelArt`); the panel's Add depth
   sets both from each layer's parallax in one undo step, previewed live
+  (a preview is not an unsaved change; dark scenes get less haze by default,
+  toward the sky's color as it looks, glow layers included)
   (`src/shared/layers2d/depth.ts`, `src/runtime/render/layers2d/depth.ts`).
   One compositor draws it in the editor and in Play,
   always in whole pixels; scenes without `layers` draw exactly as before.
@@ -674,8 +681,13 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   `game.effects.spawn(id, { source })`, Health's and Breakable's effects. A
   sprite's `dissolve` eats it away in whole art pixels with a glowing edge
   (shader chunks in `src/runtime/render/sprites/dissolve.ts`, sequence track
-  `dissolve`, Sprite › More › Dissolve). The workbench and `view_effect` draw
-  bends over a test pattern and break a test creature.
+  `dissolve`, Sprite › More › Dissolve). The workbench, `view_effect` and
+  the picker's thumbnails draw bends and breaking over a little scene (a
+  brick wall with a window and worn patches, a stone floor in 3D, in tones of
+  the set) and break a test creature framed close
+  (`src/renderer/src/effects/stage-bends.ts`); `node scripts/effect-gallery.mjs
+  --strips` adds the picker's thumbnails, every frame, to the gallery. Bend
+  passes count as GPU "Effects" in the frame breakdown.
   `environment.weather` (next to the mood) adds rain, heavy rain with
   splashes, snow, leaves, dust or mist around the camera (GPU-only, kept out
   from under roofs by a small top-down height map) and the wind that

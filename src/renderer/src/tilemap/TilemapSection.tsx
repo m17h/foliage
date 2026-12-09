@@ -5,7 +5,7 @@
  */
 import { useState } from 'react'
 import { HelpButton } from '@/learn/HelpButton'
-import { Brush, Grid3x3, Play, Shirt, Square } from 'lucide-react'
+import { Brush, Grid3x3, Minus, Play, Plus, Shirt, Square } from 'lucide-react'
 import { effectsPreview } from '@/effects/preview'
 import { updateEntity } from '@shared/scene-ops'
 import { liquidFrontOf, type TilemapComponent } from '@shared/tilemap/format'
@@ -213,18 +213,26 @@ function SizeRow({ file, size }: { file: string; size: [number, number] }) {
       if (r) toast(`The map is ${r.size[0]} x ${r.size[1]} tiles`, { description: sign > 0 ? 'The new space has the main ground of the map. Undo takes it back.' : 'What was past the new edge is gone. Undo brings it back.' })
     })
   }
+  const cannotShrink = side === 'left' || side === 'right' ? size[0] - n < 4 : side === 'top' || side === 'bottom' ? size[1] - n < 4 : size[0] - 2 * n < 4 || size[1] - 2 * n < 4
+  const sideName = side === 'all' ? 'every side' : `the ${side}`
   return (
-    <Field label="Size">
-      <div className="flex flex-1 flex-wrap items-center gap-1.5" data-testid="tilemap-size">
-        <span className="text-xs text-fg-muted">{size[0]} x {size[1]}</span>
-        <Select size="sm" aria-label="Which side" value={side} onValueChange={(v) => setSide(v as keyof MapEdges | 'all')} options={SIDES} />
-        <NumberField aria-label="Tiles" value={n} min={1} max={1024} step={1} precision={0} onChange={(v) => setN(Math.round(v))} className="w-14" />
-        <Button size="sm" variant="secondary" data-testid="tilemap-grow" onClick={() => change(1)}>
-          Grow
-        </Button>
-        <Button size="sm" variant="ghost" data-testid="tilemap-shrink" disabled={side === 'left' || side === 'right' ? size[0] - n < 4 : side === 'top' || side === 'bottom' ? size[1] - n < 4 : size[0] - 2 * n < 4 || size[1] - 2 * n < 4} onClick={() => change(-1)}>
-          Shrink
-        </Button>
+    <Field label="Size" alignTop>
+      <div className="flex min-w-0 flex-1 flex-col gap-1" data-testid="tilemap-size">
+        <span className="pt-1 text-xs text-fg-muted">
+          {size[0]} x {size[1]} tiles
+        </span>
+        <div className="flex min-w-0 items-center gap-1">
+          <Select size="sm" aria-label="Which side" value={side} onValueChange={(v) => setSide(v as keyof MapEdges | 'all')} options={SIDES} className="min-w-0 flex-1" />
+          <NumberField aria-label="Tiles" value={n} min={1} max={1024} step={1} precision={0} unit=" tiles" onChange={(v) => setN(Math.round(v))} className="w-20 shrink-0" />
+        </div>
+        <div className="flex min-w-0 items-center gap-1">
+          <Button size="sm" variant="secondary" icon={Plus} title={`Add ${n} tiles on ${sideName}`} data-testid="tilemap-grow" onClick={() => change(1)}>
+            Grow
+          </Button>
+          <Button size="sm" variant="ghost" icon={Minus} title={`Take ${n} tiles off ${sideName}`} data-testid="tilemap-shrink" disabled={cannotShrink} onClick={() => change(-1)}>
+            Shrink
+          </Button>
+        </div>
       </div>
     </Field>
   )

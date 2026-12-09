@@ -24,6 +24,19 @@ export function shadowsCanShow(doc: Pick<SceneDoc, 'layers'>): boolean {
   return !!doc.layers?.some((l) => l.light && l.visible && Math.abs(l.parallax[0] - 1) < 0.02 && Math.abs(l.parallax[1] - 1) < 0.02)
 }
 
+/**
+ * Something in the scene can block light: a sprite marked `occluder`, or a tile map whose walls block light
+ * (`mapBlocks` says for a map file; null when it is not known yet, which counts as blocking).
+ */
+export function sceneBlocksLight(doc: Pick<SceneDoc, 'entities'>, mapBlocks: (file: string) => boolean | null): boolean {
+  for (const e of doc.entities) {
+    if (e.components.sprite?.occluder) return true
+    const file = e.components.tilemap?.file
+    if (file && mapBlocks(file) !== false) return true
+  }
+  return false
+}
+
 /** How a sprite blocks light by default: seen from above a box at its base (what stands on the ground), side view its whole shape. */
 export function defaultOccluder(ground: 'side' | 'top', shape?: OccluderShape): SpriteOccluder {
   return SpriteOccluderSchema.parse({ shape: shape ?? (ground === 'top' ? 'box' : 'art') })

@@ -2,9 +2,10 @@
  * What the effect stage (workbench, view_effect, thumbnails) adds for effects
  * that bend the picture or break an object's picture, so both show:
  *
- *   - a test pattern behind the effect (a bend of an empty background is
- *     invisible): a checker in two tones of the set's background, in whole
- *     art pixels in 2D;
+ *   - a little scene behind the effect (a bend of an empty background is
+ *     invisible): a brick wall (and a stone floor in 3D) in tones of the
+ *     set's colors, whose straight lines show every bend, in whole art
+ *     pixels in 2D;
  *   - a little test creature for parts that come from the object's own
  *     picture (`shape: "picture"`), which breaks apart into its pixels and
  *     dissolves in step with them, as an enemy would in the game.
@@ -14,6 +15,8 @@ import {
   Color,
   DataTexture,
   DoubleSide,
+  LinearFilter,
+  LinearMipmapLinearFilter,
   Mesh,
   MeshBasicMaterial,
   NearestFilter,
@@ -41,92 +44,204 @@ export function breaksPicture(doc: EffectDoc): boolean {
   return doc.emitters.some((e) => e.shape.type === 'picture' && !e.distort && !e.beam && !e.ribbon)
 }
 
-// --- the test pattern ---------------------------------------------------------------------------
+// --- the little scene behind it ------------------------------------------------------------------
 
 const _a = new Color()
-const _b = new Color()
+const _c = new Color()
 
-/** A 2 x 2 checker in two tones around a background color (repeated by the material). */
-function checkerTexture(): DataTexture {
-  const texture = new DataTexture(new Uint8Array(16), 2, 2, RGBAFormat, UnsignedByteType)
+/**
+ * Texels of one repeat of the brick wall: bricks of 8 x 4 (mortar included), every other row shifted, with
+ * an arched window and darker weathered patches (never green: the test creature is), so a smooth bend that moves whole areas (a wobble) shows against
+ * something that does not repeat every brick.
+ */
+const WALL_W = 64
+const WALL_H = 32
+/** Texels of one repeat of the stone floor (2 x 2 flagstones of 8). */
+const FLOOR_N = 16
+
+/** A small repeatable picture; pixel art keeps hard texels, 3D is filtered smoothly. */
+function sceneTexture(width: number, height: number, pixel: boolean): DataTexture {
+  const texture = new DataTexture(new Uint8Array(width * height * 4), width, height, RGBAFormat, UnsignedByteType)
   texture.colorSpace = SRGBColorSpace
-  texture.magFilter = NearestFilter
-  texture.minFilter = NearestFilter
+  texture.magFilter = pixel ? NearestFilter : LinearFilter
+  texture.minFilter = pixel ? NearestFilter : LinearMipmapLinearFilter
+  texture.generateMipmaps = !pixel
+  texture.anisotropy = pixel ? 1 : 4
   texture.wrapS = RepeatWrapping
   texture.wrapT = RepeatWrapping
-  texture.generateMipmaps = false
   return texture
 }
 
-function paintChecker(texture: DataTexture, background: string): void {
+/** The same small numbers every time (each brick its own shade). */
+function hash(x: number, y: number): number {
+  const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453
+  return h - Math.floor(h)
+}
+
+/** Lightness steps of the scene around a background: lighter on dark sets, darker on light ones, so the scene always reads. */
+function tones(background: string): { h: number; s: number; base: number; dir: number } {
   _a.set(background)
   const hsl = { h: 0, s: 0, l: 0 }
   _a.getHSL(hsl)
-  // Two tones a little either side of the background, so the set still reads as its color.
-  const dark = Math.max(0, hsl.l - 0.08)
-  const light = Math.min(1, hsl.l + (hsl.l < 0.25 ? 0.12 : 0.08))
-  _a.setHSL(hsl.h, hsl.s, light)
-  _b.setHSL(hsl.h, hsl.s, dark)
-  const data = texture.image.data as Uint8Array
-  const put = (i: number, c: Color) => {
-    const hex = c.getHex()
-    data[i * 4] = (hex >> 16) & 255
-    data[i * 4 + 1] = (hex >> 8) & 255
-    data[i * 4 + 2] = hex & 255
-    data[i * 4 + 3] = 255
+  // Bricks a little lighter than a dark or mid set, a little darker than a light one.
+  return { h: hsl.h, s: Math.min(0.35, hsl.s * 0.9), base: hsl.l, dir: hsl.l > 0.6 ? -1 : 1 }
+}
+
+function put(data: Uint8Array, i: number, h: number, s: number, l: number): void {
+  _c.setHSL(((h % 1) + 1) % 1, Math.max(0, Math.min(1, s)), Math.max(0, Math.min(1, l)))
+  const hex = _c.getHex()
+  data[i * 4] = (hex >> 16) & 255
+  data[i * 4 + 1] = (hex >> 8) & 255
+  data[i * 4 + 2] = hex & 255
+  data[i * 4 + 3] = 255
+}
+
+/** Where the wall's window is (texels from the top left): an arch of 8 x 13 with a sill below. */
+const WINDOW = { x: 44, y: 7, w: 8, h: 13 }
+/** Weathered patches: middle and radius in texels. */
+const WORN = [
+  { x: 12, y: 27, r: 6 },
+  { x: 30, y: 4, r: 4 },
+  { x: 58, y: 25, r: 5 },
+]
+
+function inWindow(x: number, y: number): boolean {
+  const { x: wx, y: wy, w, h } = WINDOW
+  if (x < wx || x >= wx + w || y < wy || y >= wy + h) return false
+  // The arch: a half circle over the top.
+  const r = w / 2
+  const dy = y - (wy + r)
+  if (dy >= 0) return true
+  const dx = x + 0.5 - (wx + r)
+  return dx * dx + (dy + 0.5) * (dy + 0.5) <= r * r
+}
+
+/** How weathered a texel is (0..1), wrapping round the repeat. */
+function worn(x: number, y: number): number {
+  let best = 0
+  for (const m of WORN) {
+    const dx = Math.min(Math.abs(x - m.x), WALL_W - Math.abs(x - m.x))
+    const dy = Math.min(Math.abs(y - m.y), WALL_H - Math.abs(y - m.y))
+    const d = Math.hypot(dx, dy * 1.4) / m.r + (hash(x, y) - 0.5) * 0.5
+    best = Math.max(best, 1 - d)
   }
-  put(0, _a)
-  put(1, _b)
-  put(2, _b)
-  put(3, _a)
+  return Math.max(0, Math.min(1, best * 2))
+}
+
+/** A brick wall in tones of the background: straight mortar lines show every bend, each brick its own shade. */
+function paintWall(texture: DataTexture, background: string): void {
+  const { h, s, base, dir } = tones(background)
+  const data = texture.image.data as Uint8Array
+  for (let y = 0; y < WALL_H; y++) {
+    const row = Math.floor(y / 4)
+    const shift = row % 2 ? 4 : 0
+    const inY = y % 4
+    for (let x = 0; x < WALL_W; x++) {
+      const i = (WALL_H - 1 - y) * WALL_W + x
+      // The window: dark glass with a lighter frame inside its edge, and a sill under it.
+      if (inWindow(x, y)) {
+        const frame = !inWindow(x - 1, y) || !inWindow(x + 1, y) || !inWindow(x, y - 1)
+        const bar = x === WINDOW.x + WINDOW.w / 2 || y === WINDOW.y + 8
+        put(data, i, h, s * 0.8, frame || bar ? base + 0.03 * dir : base - (dir > 0 ? 0.12 : 0.3))
+        continue
+      }
+      if (y === WINDOW.y + WINDOW.h && x >= WINDOW.x - 1 && x <= WINDOW.x + WINDOW.w) {
+        put(data, i, h, s, base + 0.14 * dir)
+        continue
+      }
+      const bx = (x + shift) % WALL_W
+      const brick = Math.floor(bx / 8)
+      const inX = bx % 8
+      const wear = worn(x, y)
+      // Rows from the top: the mortar line is each brick's bottom row and its last column.
+      if (inY === 3 || inX === 7) {
+        put(data, i, h, s * 0.6, base - (0.05 + wear * 0.02) * dir)
+        continue
+      }
+      const shade = (hash(brick, row) - 0.5) * 0.07
+      const edge = inY === 0 ? 0.035 : inY === 2 ? -0.02 : 0
+      put(data, i, h, s, base + (0.085 + shade + edge - wear * 0.045) * dir)
+    }
+  }
   texture.needsUpdate = true
 }
 
-/** The test pattern behind a bending effect: a wall (and, in 3D, the floor) in a checker of the set's colors. */
+/** A stone floor in tones of the ground: flagstones with dark joints. */
+function paintFloor(texture: DataTexture, ground: string): void {
+  const { h, s, base, dir } = tones(ground)
+  const data = texture.image.data as Uint8Array
+  for (let y = 0; y < FLOOR_N; y++) {
+    for (let x = 0; x < FLOOR_N; x++) {
+      const i = y * FLOOR_N + x
+      if (x % 8 === 7 || y % 8 === 7) {
+        put(data, i, h, s * 0.6, base - 0.04 * dir)
+        continue
+      }
+      const shade = (hash(Math.floor(x / 8) + 5, Math.floor(y / 8) + 3) - 0.5) * 0.06
+      const edge = y % 8 === 0 || x % 8 === 0 ? 0.025 : 0
+      put(data, i, h, s, base + (0.07 + shade + edge) * dir)
+    }
+  }
+  texture.needsUpdate = true
+}
+
+/** Texels a pixel-art wall's texel spans (whole art pixels, dividing the wall's span so the grid stays on the art's). */
+const PIXEL_STEPS = [1, 2, 3, 4, 6, 8]
+
+/**
+ * The little scene behind a bending effect (a bend of an empty background is invisible): a brick wall
+ * and, in 3D, a stone floor, in tones of the set's colors. Straight lines and edges show every bend, and
+ * it reads as a place, not a test card. Bricks are whole art pixels in 2D, a size to suit the effect.
+ */
 export class BendBackdrop {
   readonly wall: Mesh<PlaneGeometry, MeshBasicMaterial>
-  private readonly texture = checkerTexture()
-  private readonly floorTexture = checkerTexture()
+  private readonly texture: DataTexture
+  private readonly floorTexture: DataTexture
 
   constructor(
     private readonly pixel: number,
     extent: number,
   ) {
-    // Unlit: the pattern shows on every set, the dark one too.
+    this.texture = sceneTexture(WALL_W, WALL_H, !!pixel)
+    this.floorTexture = sceneTexture(FLOOR_N, FLOOR_N, !!pixel)
+    // Unlit: the scene shows on every set, the dark one too.
     const material = new MeshBasicMaterial({ map: this.texture, side: DoubleSide })
     this.wall = new Mesh(new PlaneGeometry(1, 1), material)
-    this.wall.name = 'Test pattern'
+    this.wall.name = 'Little scene'
     this.wall.raycast = () => {}
     if (pixel) {
-      // 2D: behind everything, cells of whole art pixels (3 at least, more for wide effects framed from far).
-      const span = 400
-      const cell = Math.max(3, Math.round((extent * pixel) / 10)) / pixel
+      // 2D: behind everything; a texel is whole art pixels (more for wide effects framed from far).
+      const span = 384
+      const wanted = (extent * pixel) / 40
+      const step = PIXEL_STEPS.reduce((best, k) => (Math.abs(k - wanted) < Math.abs(best - wanted) ? k : best), 1)
+      const texel = step / pixel
       this.wall.scale.set(span, span, 1)
       this.wall.position.set(0, 0, -2)
-      this.texture.repeat.set(span / (cell * 2), span / (cell * 2))
+      this.texture.repeat.set(span / (WALL_W * texel), span / (WALL_H * texel))
     } else {
-      // 3D: a wall behind the effect, facing the stage's camera; cells of a fifth of the effect.
+      // 3D: a wall behind the effect, facing the stage's camera; bricks a third of the effect wide.
       const span = Math.max(40, extent * 30)
-      const cell = Math.max(0.05, extent / 5)
+      const brick = Math.max(0.12, extent / 3)
       this.wall.scale.set(span, span, 1)
-      this.texture.repeat.set(span / (cell * 2), span / (cell * 2))
+      this.texture.repeat.set(span / (brick * (WALL_W / 8)), span / (brick * (WALL_H / 8)))
       const dir = { x: 0.62, z: 0.78 }
       const len = Math.hypot(dir.x, dir.z)
       const back = Math.max(1.5, extent * 1.4)
       this.wall.position.set((-dir.x / len) * back, span / 2 - 0.01, (-dir.z / len) * back)
       this.wall.rotation.y = Math.atan2(dir.x, dir.z)
-      this.floorTexture.repeat.set(span / (cell * 2), span / (cell * 2))
+      const stone = Math.max(0.15, extent / 2.5)
+      this.floorTexture.repeat.set(span / (stone * 2), span / (stone * 2))
     }
   }
 
-  /** The floor's own checker (3D). */
+  /** The floor's own picture (3D). */
   floorMap(): DataTexture | null {
     return this.pixel ? null : this.floorTexture
   }
 
   setColors(background: string, ground: string): void {
-    paintChecker(this.texture, background)
-    paintChecker(this.floorTexture, ground)
+    paintWall(this.texture, background)
+    paintFloor(this.floorTexture, ground)
   }
 
   dispose(): void {

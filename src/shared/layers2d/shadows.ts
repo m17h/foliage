@@ -29,6 +29,12 @@ export const Shadows2DSchema = z.object({
   on: z.boolean().default(true),
   /** How soft shadow edges are (0 crisp .. 1 very soft); each light's own softness adds to it. */
   softness: z.number().min(0).max(1).default(0.5),
+  /**
+   * How dark shadows are (0 .. 1): besides the light a blocker stops, this share of the scene's fill
+   * light goes too in that light's shadow, most near the light, so shadows read in a dark scene with
+   * a bright fill. 0: only the light itself is blocked.
+   */
+  darkness: z.number().min(0).max(1).default(0.75),
   /** Sharpness and how many lights cast at once; `auto` follows the scene's quality. */
   quality: z.enum(SHADOW_QUALITIES).default('auto'),
 })

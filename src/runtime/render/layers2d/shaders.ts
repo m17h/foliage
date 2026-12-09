@@ -344,13 +344,23 @@ export const LIGHT_FRAGMENT = /* glsl */ `
       if ( q >= 1.0 ) discard;
       float w = 1.0 - q * q;
       f = w * w / ( 1.0 + ( 2.0 + 10.0 * uSoft ) * q * q );
+      float spot = 1.0;
       if ( uKind == 1 ) {
         float c = dot( normalize( d + vec2( 1e-6 ) ), uDir );
-        f *= smoothstep( uCone.x, uCone.y, c );
+        spot = smoothstep( uCone.x, uCone.y, c );
       }
+      f *= spot;
       #ifdef LIGHT_SHADOWS
         // Shadows from things that block light (shadow-shaders.ts); standing art seen from above is tested at its feet.
-        f *= lightShadowPoint( p, m.a * 8.0, uPos, max( uRadius.x, uRadius.y ), uRect );
+        float vis = lightShadowPoint( p, m.a * 8.0, uPos, max( uRadius.x, uRadius.y ), uRect );
+        #ifdef SHADOW_DARKEN
+          // Before the lights: the fill light in this light's shadow goes too, most near the light.
+          float dark = clamp( uDarken * ( 1.0 - vis ) * w * spot, 0.0, 1.0 );
+          if ( uBands > 0.0 ) dark = floor( dark * uBands + 0.5 ) / uBands;
+          gl_FragColor = vec4( 0.0, 0.0, 0.0, dark );
+          return;
+        #endif
+        f *= vis;
       #endif
       L = normalize( vec3( -d, uHeight ) );
     } else if ( uKind == 2 ) {

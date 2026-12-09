@@ -12,7 +12,7 @@ import type { EffectDoc } from '@shared/effects/format'
 import { effectFiles } from '@shared/effects/picture'
 
 /** Raise when the way strips are drawn changes (every kept strip is drawn again). */
-export const STRIP_RENDER_VERSION = 2
+export const STRIP_RENDER_VERSION = 3
 
 /** A 64-bit FNV-1a hash of a text as 16 hex digits (two 32-bit halves). */
 export function contentHash(text: string): string {

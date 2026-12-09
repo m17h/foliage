@@ -8,8 +8,8 @@
  * a way to move. Every change is one undo step and shows live in the viewport
  * and in Play.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeftRight, ArrowRight, Pipette, Plus, Trash2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeftRight, ArrowRight, Pipette, Plus, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { colorCycle, cycleHex, cycleName, DEFAULT_CYCLE_SPEED, DEFAULT_CYCLE_TOLERANCE, MAX_CYCLE_COLORS, MAX_CYCLES, type ColorCycle } from '@shared/color-cycle'
 import { Button, Checkbox, Field, IconButton, Input, More, Popover, PopoverAnchor, PopoverContent, SegmentedControl, Slider, Switch } from '@/components/ui'
 import { cn } from '@/lib/cn'
@@ -279,16 +279,58 @@ function CycleEditor(props: {
   )
 }
 
-/** The art, big and crisp, as an eyedropper: clicking a pixel picks its color. */
+/** Most of the art's own colors shown as swatches under it. */
+const MAX_SWATCHES = 40
+
+/** The art's colors, most used first (opaque pixels; the swatches under the picker), then ordered by hue and lightness. */
+export function artColors(art: PickerArt, limit = MAX_SWATCHES): string[] {
+  const counts = new Map<number, number>()
+  const d = art.data
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3]! < 8) continue
+    const key = (d[i]! << 16) | (d[i + 1]! << 8) | d[i + 2]!
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, limit)
+  const order = (key: number) => {
+    const r = ((key >> 16) & 255) / 255
+    const g = ((key >> 8) & 255) / 255
+    const b = (key & 255) / 255
+    const max = Math.max(r, g, b)
+    const min = Math.min(r, g, b)
+    const light = (max + min) / 2
+    // Grays first (by lightness), then by hue, each hue dark to light.
+    if (max - min < 0.08) return light
+    const h = max === r ? ((g - b) / (max - min) + 6) % 6 : max === g ? (b - r) / (max - min) + 2 : (r - g) / (max - min) + 4
+    return 1 + Math.floor(h * 2) + light * 0.99
+  }
+  return top.sort((a, b) => order(a[0]) - order(b[0])).map(([key]) => cycleHex((key >> 16) & 255, (key >> 8) & 255, key & 255))
+}
+
+/** Screen pixels per art pixel the picker offers after "Fit". */
+const ZOOMS = [2, 3, 4, 6, 8, 12, 16]
+
+/**
+ * The art, big and crisp, as an eyedropper: clicking a pixel picks its color. Big art (a tileset) fits
+ * the box at first; zoom in to see single pixels (the box then scrolls), or click one of the art's own
+ * colors under it.
+ */
 function ArtPicker({ art, picked, onPick }: { art: PickerArt | null; picked: readonly string[]; onPick(hex: string): void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [hover, setHover] = useState<string | null>(null)
+  /** Screen pixels per art pixel; 0 fits the box. */
+  const [zoom, setZoom] = useState(0)
   const width = art?.width ?? 1
   const height = art?.height ?? 1
   const box = 264
-  const scale = Math.min(box / width, 160 / height, width < box ? Math.max(1, Math.floor(Math.min(box / width, 160 / height))) : 1)
+  const boxH = 160
+  const fit = Math.min(box / width, boxH / height, width < box ? Math.max(1, Math.floor(Math.min(box / width, boxH / height))) : 1)
+  const scale = zoom || fit
   const w = Math.max(1, Math.round(width * scale))
   const h = Math.max(1, Math.round(height * scale))
+  const zoomIn = ZOOMS.find((z) => z > scale + 1e-6) ?? null
+  const zoomOut = zoom ? ([...ZOOMS].reverse().find((z) => z < scale - 1e-6 && z > fit + 1e-6) ?? 0) : null
+  const swatches = useMemo(() => (art ? artColors(art) : []), [art])
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas || !art) return
@@ -309,9 +351,10 @@ function ArtPicker({ art, picked, onPick }: { art: PickerArt | null; picked: rea
   }
 
   if (!art) return <div className="grid h-16 place-items-center rounded-sm border border-line text-2xs text-fg-subtle">Loading the art…</div>
+  const zoomed = w > box || h > boxH
   return (
     <div className="flex flex-col gap-1">
-      <div className="pixel-transparent grid place-items-center overflow-hidden rounded-sm border border-line p-1">
+      <div className={cn('pixel-transparent relative rounded-sm border border-line p-1', zoomed ? 'max-h-[176px] overflow-auto' : 'grid place-items-center overflow-hidden')} data-testid="cycle-art">
         <canvas
           ref={canvasRef}
           aria-label="Pick colors from the art"
@@ -325,18 +368,46 @@ function ArtPicker({ art, picked, onPick }: { art: PickerArt | null; picked: rea
           }}
         />
       </div>
-      <div className="flex h-4 items-center gap-1.5 text-2xs text-fg-subtle">
-        <Pipette aria-hidden className="size-3" />
-        {hover ? (
-          <>
-            <span className="size-3 rounded-[2px] border border-line-strong" style={{ background: hover }} />
-            <span className="tabular">{hover}</span>
-            <span>{picked.includes(hover) ? 'already in the cycle' : 'click to add'}</span>
-          </>
-        ) : (
-          <span>Click the art to add a color</span>
-        )}
+      <div className="flex h-5 items-center gap-1.5 text-2xs text-fg-subtle">
+        <Pipette aria-hidden className="size-3 shrink-0" />
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          {hover ? (
+            <>
+              <span className="size-3 shrink-0 rounded-[2px] border border-line-strong" style={{ background: hover }} />
+              <span className="tabular">{hover}</span>
+              <span className="truncate">{picked.includes(hover) ? 'already in the cycle' : 'click to add'}</span>
+            </>
+          ) : (
+            <span className="truncate">Click the art or a color below</span>
+          )}
+        </span>
+        <IconButton label="Zoom out" icon={ZoomOut} size="sm" disabled={zoomOut === null} onClick={() => setZoom(zoomOut ?? 0)} />
+        <button type="button" className="tabular w-8 shrink-0 rounded-sm text-center text-2xs text-fg-muted hover:text-fg" title="Fit the art in the box" onClick={() => setZoom(0)}>
+          {zoom ? `${scale}×` : 'Fit'}
+        </button>
+        <IconButton label="Zoom in" icon={ZoomIn} size="sm" disabled={zoomIn === null} onClick={() => zoomIn && setZoom(zoomIn)} />
       </div>
+      {swatches.length > 1 ? (
+        <div className="flex flex-wrap gap-0.5" aria-label="Colors in the art" data-testid="cycle-swatches">
+          {swatches.map((c) => {
+            const isPicked = picked.includes(c)
+            return (
+              <button
+                key={c}
+                type="button"
+                title={`${c}: ${isPicked ? 'already in the cycle' : 'click to add'}`}
+                aria-label={`Add ${c}`}
+                aria-pressed={isPicked}
+                onClick={() => onPick(c)}
+                onPointerEnter={() => setHover(c)}
+                onPointerLeave={() => setHover(null)}
+                className={cn('size-[14px] rounded-[2px] border border-line-strong', isPicked && 'ring-1 ring-accent ring-offset-1 ring-offset-overlay')}
+                style={{ background: c }}
+              />
+            )
+          })}
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -424,7 +424,8 @@ export function waitForGestureEnd(maxMs = AI_GESTURE_WAIT_MS): Promise<void> {
 
 // --- selectors --------------------------------------------------------------
 
-export const selectIsDirty = (state: SceneState) => state.doc !== state.savedDoc
+/** The scene differs from what is on disk. A gesture still going (a drag, a live preview) is not a change yet: until it ends, its starting point counts. */
+export const selectIsDirty = (state: SceneState) => (state.gestureBase ?? state.doc) !== state.savedDoc
 export const selectCanUndo = (state: SceneState) => state.past.length > 0
 export const selectCanRedo = (state: SceneState) => state.future.length > 0
 export const selectPrimaryId = (state: SceneState) => state.selection[state.selection.length - 1] ?? null

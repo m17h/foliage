@@ -514,9 +514,9 @@ export class WorldLook {
       frameProfile.endGpu()
       this.renderer.setRenderTarget(null)
     }
-    // Bending effects (nothing while none is alive), then the filters over what they bent.
+    // Bending effects (nothing while none is alive; timed with the effects), then the filters over what they bent.
     if (this.distortion.gather(this.scene)) {
-      frameProfile.beginGpu(GPU.post)
+      frameProfile.beginGpu(GPU.effects)
       this.distortion.apply(this.renderer, camera, options.output ?? null, { depth: this.usesPost && !this.flat2d.active ? this.post.sceneDepth : null })
       frameProfile.endGpu()
       this.renderer.setRenderTarget(null)

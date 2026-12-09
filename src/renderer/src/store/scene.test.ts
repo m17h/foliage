@@ -27,6 +27,12 @@ describe('scene lifecycle and history', () => {
     expect(state().doc).toBe(doc)
     expect(selectIsDirty(state())).toBe(false)
     expect(selectCanUndo(state())).toBe(false)
+    // A live preview (a gesture not ended yet) is not an unsaved change; cancelling it leaves nothing.
+    state().beginGesture()
+    state().updateGesture((d) => removeEntities(d, ['a']))
+    expect(selectIsDirty(state())).toBe(false)
+    state().cancelGesture()
+    expect(selectIsDirty(state())).toBe(false)
     state().unload()
     state().markSaved(sample(), 'late ack')
     state().commit('Ignored', () => sample())

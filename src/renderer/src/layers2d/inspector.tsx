@@ -40,7 +40,7 @@ import { applyMood, moveObjectsToLayer } from './actions'
 import { SliderSource } from '@/sliders/MakeSlider'
 import { useLayersStore } from './store'
 import { renderMood2dPreviews } from './bridge'
-import { ShadowQualityField, SpriteBlocksLightField, SpriteBlocksWithField, SpriteShadowFallsField } from './ShadowFields'
+import { ShadowMoreFields, SpriteBlocksLightField, SpriteBlocksWithField, SpriteShadowFallsField } from './ShadowFields'
 
 // --- the scene's 2D look ------------------------------------------------------------------
 
@@ -199,7 +199,7 @@ export function Look2DMore({ children }: { children?: ReactNode } = {}) {
         />
       </Field>
       {slider('light2d.shape', 'Shape', light.shape, g.shape, 0, 2, 'How strongly shaped (normal-mapped) art reacts to light')}
-      <ShadowQualityField />
+      <ShadowMoreFields />
       <div className="pt-1 text-xs font-medium text-fg-muted">Screen</div>
       {slider('screen.scanlines', 'Scanlines', screen.scanlines, g.scanlines, 0, 1, 'Dark lines like an old screen')}
       {slider('screen.aberration', 'Color split', screen.aberration, g.aberration, 0, 1, 'Colors split at the edges')}

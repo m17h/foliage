@@ -47,7 +47,7 @@ import { BoundCheckbox, BoundColor, BoundNumber, BoundSelect, BoundSlider, useBo
 import { useEntitySlice } from './edit'
 import { SpriteDissolveFields } from './SpriteDissolveFields'
 import { SpriteCyclesField } from './SpriteCyclesField'
-import { SpriteSwayFields } from './SpriteSwayFields'
+import { SpriteSwayFields, SpriteSwayMoreFields, swayMoreChanged } from './SpriteSwayFields'
 import { ComponentSectionShell, RANGES, SectionNote, changed, labelFor, resetComponent, setField } from './section-kit'
 
 const R = RANGES.sprite
@@ -538,7 +538,8 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
         <SectionNote tone="warning">Frame {String(primary.frame)} doesn’t exist in this sheet; the first frame is used.</SectionNote>
       ) : null}
 
-      <More id="inspector.sprite" changed={changed('sprite', comps, ['color', 'opacity', 'order', 'lit', 'billboard', 'speed', 'autoplay', 'flipX', 'flipY', 'dissolve', 'cycles'])}>
+      <SpriteSwayFields ids={ids} comps={comps} label={label} />
+      <More id="inspector.sprite" changed={changed('sprite', comps, ['color', 'opacity', 'order', 'lit', 'billboard', 'speed', 'autoplay', 'flipX', 'flipY', 'dissolve', 'cycles']) || swayMoreChanged(comps)}>
       <Field label="Flip" hint="Mirror the image, e.g. to make a character face the other way">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
           <BoundCheckbox ids={ids} values={pick('flipX')} label={label} apply={setField('sprite', 'flipX')} text="Horizontally" aria-label="Flip horizontally" />
@@ -595,8 +596,9 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
       {ready && sameImage && primary ? (
         <SpriteCyclesField ids={ids} sprite={primary} sheetCycles={ready.sheet.cycles ?? []} image={ready.image} frame={frames[frameAt >= 0 ? frameAt : 0] ?? null} />
       ) : null}
+      {/* How a swaying sprite moves (Sway is above the More). */}
+      <SpriteSwayMoreFields ids={ids} comps={comps} label={label} />
       </More>
-      <SpriteSwayFields ids={ids} comps={comps} label={label} />
     </ComponentSectionShell>
   )
 })

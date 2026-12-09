@@ -42,6 +42,9 @@ import {
   Trash,
   Undo2,
   Package,
+  BringToFront,
+  SendToBack,
+  Wind,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -188,7 +191,27 @@ function EditMenu() {
       <CommandItem id="edit.delete" icon={Trash} />
       <DropdownMenuSeparator />
       <CommandItem id="edit.deselect" icon={SquareDashed} />
+      <DropdownMenuSeparator />
+      <ArrangeSubmenu />
+      <CommandItem id="sprite.sway" icon={Wind} />
     </>
+  )
+}
+
+/** Draw order of the selected sprites (also in the viewport's right-click menu). */
+function ArrangeSubmenu() {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger icon={BringToFront} disabled={!canRun('arrange.front')}>
+        Arrange
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent>
+        <CommandItem id="arrange.front" icon={BringToFront} />
+        <CommandItem id="arrange.forward" inset />
+        <CommandItem id="arrange.backward" inset />
+        <CommandItem id="arrange.back" icon={SendToBack} />
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   )
 }
 

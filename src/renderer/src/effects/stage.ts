@@ -169,7 +169,7 @@ export class EffectStage {
   readonly timeline: Timeline<EffectView>
   /** Screen pixels per art pixel of the last pixel-art picture (0 in 3D). */
   zoom = 0
-  /** Effects that bend the picture: a test pattern behind them and the pass that bends it. */
+  /** Effects that bend the picture: a little scene behind them and the pass that bends it. */
   private readonly backdrop: BendBackdrop | null = null
   private readonly bends: DistortionPass | null = null
   /** Effects that break an object's picture: a test creature that breaks apart. */
@@ -197,12 +197,13 @@ export class EffectStage {
       this.ground.scale.setScalar(Math.max(60, extent * 40))
     }
     this.holder.updateMatrixWorld(true)
-    if (hasBends(doc)) {
+    // Bends and breaking objects are seen against a little scene (a bend of an empty background is invisible).
+    if (hasBends(doc) || breaksPicture(doc)) {
       this.backdrop = new BendBackdrop(this.pixel, extent)
       this.scene.add(this.backdrop.wall)
       this.ground.material.map = this.backdrop.floorMap()
-      this.bends = new DistortionPass()
     }
+    if (hasBends(doc)) this.bends = new DistortionPass()
     if (breaksPicture(doc)) {
       this.creature = new TestCreature(this.pixel)
       this.holder.add(this.creature.mesh)
@@ -271,6 +272,11 @@ export class EffectStage {
     view.step(dt, env)
   }
 
+  /** Shows or hides the test creature an effect breaks (finding when a one-shot shows). */
+  showCreature(shown: boolean): void {
+    if (this.creature) this.creature.mesh.visible = shown
+  }
+
   /** Shows the moment `seconds` after the start (going back starts over: the same seed, the same picture). */
   advanceTo(seconds: number): void {
     this.timeline.seek(seconds)
@@ -304,6 +310,12 @@ export class EffectStage {
       const half = Math.hypot(x, y, z) / 2
       // Its start and its end in the picture, with a little room around.
       return { center: new Vector3(x / 2, this.baseY + Math.max(y / 2, extent * 0.2) + circleUp, this.pixel ? 0 : z / 2), reach: Math.max(extent, half * 2.1) + reach * 2 }
+    }
+    // An effect that breaks an object's picture is framed round the test creature it breaks, close enough to
+    // see it come apart (its pieces may fly out of the picture).
+    if (this.creature) {
+      const near = this.pixel ? Math.min(extent, Math.max(1.2, extent * 0.6)) : Math.min(extent, Math.max(0.9, extent * 0.4))
+      return { center: new Vector3(0, this.baseY + 0.5 * (this.creature.mesh.scale.y) + near * 0.12 + circleUp, 0), reach: near + reach * 2 }
     }
     // A mid-air effect is framed round its middle, with the floor in sight below it.
     const centerY = (this.lift > 0 ? this.baseY * 0.85 + extent * 0.05 : extent * (this.tall ? 0.85 : 0.28) + this.baseY * 0.6) + circleUp
@@ -519,7 +531,10 @@ function coverageOverTime(doc: EffectDoc, options: StageOptions): { times: numbe
   const cover: number[] = []
   try {
     if (!ctx) return { times, cover }
+    // Empty: the set alone (without the test creature an effect breaks, so it counts while it shows and not once it is gone).
+    stage.showCreature(false)
     stage.renderTo(ctx, 0, 0, SAMPLE_W, SAMPLE_H)
+    stage.showCreature(true)
     const empty = ctx.getImageData(0, 0, SAMPLE_W, SAMPLE_H).data.slice()
     for (let t = step; t <= end + 1e-6; t += step) {
       stage.advanceTo(t)

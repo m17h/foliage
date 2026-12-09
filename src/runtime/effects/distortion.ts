@@ -152,10 +152,13 @@ void main() {
     off = ( vQ / max( r, 1e-4 ) ) * prof * s;
     split = prof * uSplit * vAlpha * uCalm;
   } else if ( uKind < 2.5 ) {
-    // Swirl: the picture turns round the middle, most halfway out.
+    // Swirl: the picture turns round the middle (a real turn, so strong swirls twist instead of
+    // smearing outward), most halfway out, where it moves about its strength.
     float fall = sin( 3.14159 * r ) * edge;
-    float twist = s * fall * ( 1.0 + 0.3 * sin( r * 12.0 - t * 4.0 ) );
-    off = vec2( -vQ.y, vQ.x ) / max( r, 1e-4 ) * twist;
+    float angle = 2.0 * s * fall * ( 1.0 + 0.3 * sin( r * 12.0 - t * 4.0 ) ) / max( vHalf, 1e-3 );
+    float ca = cos( angle );
+    float sa = sin( angle );
+    off = ( vec2( ca * vQ.x - sa * vQ.y, sa * vQ.x + ca * vQ.y ) - vQ ) * vHalf;
   } else {
     // Wobble: slow waves both ways (underwater, dreams).
     off = vec2( sin( p.y * 6.2832 + t * 2.0 + vRand * 6.2832 ), cos( p.x * 5.0265 + t * 1.6 + vRand * 3.0 ) ) * s * edge;

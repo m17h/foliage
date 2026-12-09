@@ -80,6 +80,14 @@ describe('the scene view', () => {
   it('suggests the horizon of the sky as the air color', () => {
     expect(suggestedHazeColor(scene(painted()))).toBe('#9fb4d4')
     expect(suggestedHazeColor(scene([defaultLayer({ id: 'world' })]))).toBe('#203048')
+    // A glow over the sky (screen) lightens it rather than replacing it.
+    const glow = defaultLayer({ id: 'glow', parallax: [0, 0], mix: 'screen', opacity: 0.5, fill: { kind: 'gradient', colors: ['#000000', '#806040'] } as never })
+    expect(suggestedHazeColor(scene([glow]))).toBe('#58575f')
+  })
+
+  it('hazes dark scenes less by default', () => {
+    expect(defaultDepthOptions(scene(painted())).haze).toBeGreaterThan(0.4)
+    expect(defaultDepthOptions(scene([defaultLayer({ id: 'world' })])).haze).toBeLessThan(0.3)
   })
 
   it('gives the blur slider a round range from the view', () => {

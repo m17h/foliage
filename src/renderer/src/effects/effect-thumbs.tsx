@@ -112,7 +112,6 @@ async function make(ref: string, pixel: boolean): Promise<Strip | null> {
   plays.set(ref, { once: !doc.loop })
   const width = THUMB_W * 2
   const height = THUMB_H * 2
-  const options = { pixel, pixelsPerUnit: THUMB_PPU, ...(effect.pictures ? { pictures: effect.pictures } : {}) }
   const key = effect.content !== null && stripCacheable(doc) && hasBridge() ? stripCacheKey(effect.content, { pixel, pixelsPerUnit: THUMB_PPU, width, height, frames: FRAMES, app: await version() }) : null
   if (key) {
     // A kept strip says how long it plays (a one-shot's time is found when it is drawn).
@@ -120,12 +119,24 @@ async function make(ref: string, pixel: boolean): Promise<Strip | null> {
     const seconds = kept ? stripSecondsOf(kept) : null
     if (kept && seconds) return { url: `data:image/png;base64,${kept}`, seconds }
   }
-  // Which moments the frames show and how long they play (a one-shot is drawn small first to find when it shows).
-  const plan = stripPlan(doc, FRAMES, options)
-  const strip = renderThumbnailStrip(doc, width, height, FRAMES, { ...options, plan })
+  const strip = drawThumbStrip(doc, pixel, effect.pictures)
   if (key) void bridge.invoke('thumbs:write', 'effects', key, withStripSeconds(strip.url.slice(strip.url.indexOf(',') + 1), strip.seconds)).catch(() => undefined)
   return strip
 }
+
+/**
+ * Draws an effect's moving thumbnail as the picker shows it (not kept): which moments the frames show and
+ * how long they play (a one-shot is drawn small first to find when it shows). The gallery's strip sheets
+ * (scripts/effect-gallery.mjs --strips) draw them this way too.
+ */
+export function drawThumbStrip(doc: EffectDoc, pixel: boolean, pictures?: EffectPictures): Strip {
+  const options = { pixel, pixelsPerUnit: THUMB_PPU, ...(pictures ? { pictures } : {}) }
+  const plan = stripPlan(doc, FRAMES, options)
+  return renderThumbnailStrip(doc, THUMB_W * 2, THUMB_H * 2, FRAMES, { ...options, plan })
+}
+
+/** Frames in a moving thumbnail's strip. */
+export const THUMB_FRAMES = FRAMES
 
 function pump(): void {
   if (pumping) return

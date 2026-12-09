@@ -101,7 +101,7 @@ export const POLAR_FRAGMENT = /* glsl */ `
     float dt = R / max( steps, 1.0 );
     vec2 start = L.xy;
     bool inside0 = all( greaterThanEqual( start, vec2( 0.0 ) ) ) && all( lessThanEqual( start, vec2( 1.0 ) ) );
-    vec4 s0 = inside0 ? texture2D( tOcc, start ) : vec4( 0.0 );
+    vec4 s0 = inside0 ? textureLod( tOcc, start, 0.0 ) : vec4( 0.0 );
     bool inStart = s0.r > 0.5;
     float d0 = inStart ? s0.g * ${DEPTH_RANGE.toFixed(1)} : 0.0;
     float e0 = 0.0;
@@ -112,7 +112,7 @@ export const POLAR_FRAGMENT = /* glsl */ `
       float t = ( float( i ) + 0.5 ) * dt;
       vec2 q = start + dir * t;
       // Outside the mask nothing blocks (a light off the view still reaches into it).
-      vec4 o = q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0 ? vec4( 0.0 ) : texture2D( tOcc, q );
+      vec4 o = q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0 ? vec4( 0.0 ) : textureLod( tOcc, q, 0.0 );
       if ( inStart ) {
         if ( o.r < 0.5 ) { inStart = false; e0 = t; }
         continue;
@@ -152,11 +152,11 @@ export const LIGHT_SHADOW_PARS = /* glsl */ `
 
   float shadowOccAt( vec2 m ) {
     if ( m.x < 0.0 || m.y < 0.0 || m.x > 1.0 || m.y > 1.0 ) return 0.0;
-    return texture2D( tOcc, m ).r;
+    return textureLod( tOcc, m, 0.0 ).r;
   }
 
   vec4 shadowPolar( float ang, float R ) {
-    return texture2D( tPolar, vec2( ang * 0.15915494309 + 0.5, uPolarV ) ) * R;
+    return textureLod( tPolar, vec2( ang * 0.15915494309 + 0.5, uPolarV ), 0.0 ) * R;
   }
 
   float lightShadowPoint( vec2 at, float stand, vec2 lightPos, float R, vec4 rect ) {

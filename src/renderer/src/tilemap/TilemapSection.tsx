@@ -15,6 +15,7 @@ import { useEditorStore } from '@/store/editor'
 import { dressPlaces, resizeTilemapEdges, setTilemapLayerVisible, setTilemapLiquidFront, setTilemapTileLight, type MapEdges } from './actions'
 import { tileTools, useTileTools } from './painter'
 import { useTilemapStore } from './store'
+import { TilemapCyclesField } from './TilemapCyclesField'
 
 export function TilemapSection({ id }: { id: string }) {
   const component = useSceneStore((s) => s.doc?.entities.find((e) => e.id === id)?.components.tilemap as TilemapComponent | undefined)
@@ -64,7 +65,7 @@ export function TilemapSection({ id }: { id: string }) {
             ))}
           </div>
         ) : null}
-        <More id="inspector.tilemap" count={map?.doc.view === 'side' ? 5 : 4}>
+        <More id="inspector.tilemap" count={map?.doc.view === 'side' ? 6 : 5} changed={!!map?.doc.cycles?.length}>
           {map ? <SizeRow file={map.path} size={map.doc.size} /> : null}
           {map?.doc.view === 'side' ? (
             <Field label="Water tint" hint="Side view: how much water and lava show over a hero, enemy or coin in them (0%: drawn only behind them)">
@@ -98,6 +99,8 @@ export function TilemapSection({ id }: { id: string }) {
               />
             </Field>
           ) : null}
+          {/* Color cycling: water and lava flowing without extra frames (TilemapCyclesField). */}
+          {map ? <TilemapCyclesField file={map.path} doc={map.doc} fixed={[]} /> : null}
           <Checkbox
             checked={component.collider !== false}
             label="Tiles collide"

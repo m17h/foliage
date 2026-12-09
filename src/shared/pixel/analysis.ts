@@ -117,7 +117,8 @@ export function checkRaster(r: Raster, model: PaletteModel, options: { frame?: n
     for (let x = 0; x < w; x++) {
       const i = y * w + x
       const v = data[i]!
-      if (!v || model.rampOf[v]! < 0) continue
+      // Cycling ramps (color cycling) are drawn in bands on purpose.
+      if (!v || model.rampOf[v]! < 0 || model.cycling[v]) continue
       rampPixels++
       for (const [dx, dy] of [[1, 0], [0, 1]] as [number, number][]) {
         const a = x - dx >= 0 && y - dy >= 0 ? data[(y - dy) * w + x - dx]! : 0

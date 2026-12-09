@@ -4,6 +4,7 @@
  * apps; the screen pass writes display colors.
  */
 import { DISSOLVE_FRAGMENT, DISSOLVE_VERTEX, DISSOLVE_VERTEX_PARS } from '../sprites/dissolve'
+import { COLOR_CYCLE_GLSL } from '../color-cycle'
 
 export const COLOR_FUNCTIONS = /* glsl */ `
   vec3 toDisplay( vec3 c ) {
@@ -119,8 +120,15 @@ export const SPRITE_FX_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   varying vec4 vColor;
   ${DISSOLVE_FRAGMENT}
+  #ifdef COLOR_CYCLES
+  ${COLOR_CYCLE_GLSL}
+  #endif
   void main() {
-    vec4 c = texture2D( map, vUv ) * vColor;
+    vec4 c = texture2D( map, vUv );
+    #ifdef COLOR_CYCLES
+    c.rgb = applyColorCycles( c.rgb );
+    #endif
+    c *= vColor;
     if ( c.a < 0.004 ) discard;
     float edge = dissolveEdgeMix();
     c.rgb = mix( c.rgb, uOverlay.rgb, uOverlay.a );

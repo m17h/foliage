@@ -44,6 +44,7 @@ import { sheetsOf } from '@shared/tilemap/imported'
 import { atlasSource, loadSheet, type ReadBytes } from './sheets'
 import { requestBuiltinAtlas } from './atlas-cache'
 import { chunkKeysOf, chunkLights, terrainGlows, tileLightOf, type TileGlow, type TileLight } from '@shared/tilemap/lights'
+import { ColorCycler, withColorCycles } from '../render/color-cycle'
 
 /**
  * What the 2D renderer reads from `object.userData.tileLights`: the lights of glowing tiles (torches,
@@ -101,15 +102,21 @@ export function tileMaterial(map: DataTexture, opacity: number): MeshBasicMateri
   const key = `${map.uuid}|${o}`
   let m = materials.get(key)
   if (!m) {
-    m = new MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, alphaTest: 0.004, toneMapped: false, opacity: o })
-    m.onBeforeCompile = (shader) => {
-      shader.uniforms.spriteSnap = spritePixelSnap
-      shader.vertexShader = 'uniform vec3 spriteSnap;\n' + shader.vertexShader.replace('#include <project>', SNAP)
-    }
-    m.customProgramCacheKey = () => 'foliage-tiles'
-    m.name = 'Tiles'
+    m = makeTileMaterial(map, o)
     materials.set(key, m)
   }
+  return m
+}
+
+/** A new tile material (unlit, pixel-snapped); `tileMaterial` shares them. */
+function makeTileMaterial(map: DataTexture, opacity: number): MeshBasicMaterial {
+  const m = new MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, alphaTest: 0.004, toneMapped: false, opacity })
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.spriteSnap = spritePixelSnap
+    shader.vertexShader = 'uniform vec3 spriteSnap;\n' + shader.vertexShader.replace('#include <project>', SNAP)
+  }
+  m.customProgramCacheKey = () => 'foliage-tiles'
+  m.name = 'Tiles'
   return m
 }
 
@@ -156,6 +163,8 @@ export class TilemapView {
     this.options.onChange?.()
   }
   private time = 0
+  /** Color cycles per atlas (the map's and the tileset's), with the map's own tile materials while they cycle. */
+  private readonly cycles = new Map<TileAtlas, { cycler: ColorCycler; materials: Map<number, MeshBasicMaterial> }>()
   /** Chunks built in the last prepare (stats). */
   lastBuilt = 0
   private disposed = false
@@ -207,6 +216,7 @@ export class TilemapView {
     this.glows = terrainGlows(doc)
     this.lightsStale = null
     this.clear()
+    this.updateCycles(doc)
     this.options.onChange?.()
   }
 
@@ -249,6 +259,7 @@ export class TilemapView {
     this.updateLights(doc, data)
     if (this.waiting) return
     this.time = time
+    this.stepCycles(time)
     this.lastBuilt = 0
     const want = this.visibleChunks(camera, data)
     // Changed chunks in view first.
@@ -407,7 +418,7 @@ export class TilemapView {
     geometry.computeBoundingBox()
     geometry.computeBoundingSphere()
     const tex = atlasTextures(atlas)
-    const mesh = new Mesh(geometry, tileMaterial(tex.map, opacity))
+    const mesh = new Mesh(geometry, this.materialFor(atlas, tex.map, opacity))
     const above = slot === 1 || layerSlot === 'above'
     mesh.renderOrder = (above ? TILE_ABOVE_ORDER : TILE_BELOW_ORDER) + layer
     mesh.userData.sort2d = above ? 'above' : 'below'
@@ -460,6 +471,48 @@ export class TilemapView {
     }
   }
 
+  // --- color cycles ------------------------------------------------------------------------
+
+  /** The map's cycles changed (or its atlases): one cycler per atlas whose tiles cycle. */
+  private updateCycles(doc: TilemapDoc): void {
+    const keep = new Set<TileAtlas>()
+    for (const atlas of this.atlases) {
+      if (!doc.cycles?.length && !atlas.cycles?.length) continue
+      let entry = this.cycles.get(atlas)
+      if (!entry) this.cycles.set(atlas, (entry = { cycler: new ColorCycler(), materials: new Map() }))
+      entry.cycler.set(doc.cycles, atlas.cycles)
+      entry.cycler.setTime(this.time)
+      if (entry.cycler.active) keep.add(atlas)
+    }
+    for (const [atlas, entry] of this.cycles) {
+      if (keep.has(atlas)) continue
+      for (const m of entry.materials.values()) m.dispose()
+      this.cycles.delete(atlas)
+    }
+  }
+
+  /** The shared tile material, or this map's own one while the atlas's tiles cycle colors. */
+  private materialFor(atlas: TileAtlas, map: DataTexture, opacity: number): MeshBasicMaterial {
+    const entry = this.cycles.get(atlas)
+    if (!entry) return tileMaterial(map, opacity)
+    const o = Math.round(opacity * 100) / 100
+    let m = entry.materials.get(o)
+    if (!m) entry.materials.set(o, (m = withColorCycles(makeTileMaterial(map, o), entry.cycler.uniforms)))
+    return m
+  }
+
+  /** Shows the colors at `time` seconds; whether what shows changed. */
+  stepCycles(time: number): boolean {
+    let changed = false
+    for (const { cycler } of this.cycles.values()) if (cycler.setTime(time)) changed = true
+    return changed
+  }
+
+  /** Some tiles of the map cycle colors (the editor keeps redrawing while they show). */
+  get cyclingColors(): boolean {
+    return this.cycles.size > 0
+  }
+
   /** Is anything animated in view (the editor redraws for it only then)? */
   get animating(): boolean {
     for (const entries of this.built.values()) for (const e of entries) for (const m of e.meshes) if (m.animated.length) return true
@@ -481,6 +534,8 @@ export class TilemapView {
     this.disposed = true
     this.data?.listeners.delete(this.listener)
     this.clear()
+    for (const entry of this.cycles.values()) for (const m of entry.materials.values()) m.dispose()
+    this.cycles.clear()
     this.object.removeFromParent()
   }
 }

@@ -14,6 +14,7 @@
  * drawing code does not care where a picture came from.
  */
 import { z } from 'zod'
+import { ColorCyclesSchema } from '../color-cycle'
 import type { AtlasPic, AtlasSlot, TerrainPics, TileAtlas } from './art/atlas'
 import { BLOB_MASKS, reduceMask } from './art/shapes'
 import type { TilemapLook, TilemapView } from './format'
@@ -37,6 +38,8 @@ export const TilesetFileSchema = z.object({
   surface: z.string().max(20).optional(),
   tiles: z.array(z.object({ id: z.number().int().min(0), mask: z.number().int().min(0).max(255).optional(), corners: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(), variantOf: z.number().int().optional(), background: z.boolean().optional() })).default([]),
   variants: z.record(z.string(), z.array(z.number().int())).default({}),
+  /** Color cycles of the art (water, lava flowing without extra frames): see color-cycle.ts. */
+  cycles: ColorCyclesSchema.optional(),
 })
 export type TilesetFile = z.infer<typeof TilesetFileSchema>
 
@@ -129,7 +132,7 @@ export function importedAtlas(path: string, sheet: RgbaSheet, file: TilesetFile 
     const variants = full >= 0 ? [full, ...(file.variants[String(full)] ?? []).filter((v) => v < count)] : []
     terrains.set(spec.id, { id: spec.id, spec, period: 1, full: variants, blob, blobs: [blob], face: [], links: [], variants: [], single: full })
   }
-  return { look: options.look, view: options.view, tile: tw, width, height, pixels, normals: flatNormals(width, height), slots, pics, terrains, buildMs: 0 }
+  return { look: options.look, view: options.view, tile: tw, width, height, pixels, normals: flatNormals(width, height), slots, pics, terrains, buildMs: 0, ...(file?.cycles?.length ? { cycles: file.cycles } : {}) }
 }
 
 function flatNormals(width: number, height: number): Uint8ClampedArray {

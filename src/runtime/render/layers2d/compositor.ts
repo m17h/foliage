@@ -112,6 +112,7 @@ import { flickerAt, hashString, hexToLinear, layerCameraPosition, repeatOffsets,
 import { generatedNormalTexture, textureGlowColor } from './normals'
 import { isTiled, planLayers, type LayerFacts } from './plan'
 import type { TileLights } from '../../tilemap/view'
+import { bindColorCycles } from '../color-cycle'
 
 /** What the compositor needs to know about the scene beyond its environment. */
 export interface Flat2DScene {
@@ -752,6 +753,8 @@ export class Flat2DRenderer {
           this.fx.set(view, fx)
         }
         fx.update(view.sheet.texture, component)
+        // Color cycles of the sprite (render/color-cycle.ts).
+        bindColorCycles(fx.material, view.cycling ? view.colorCycles : null)
         this.setMaterial(object as Mesh, fx.material)
       } else if (lit && component.lit) {
         const unlit = view.unlitMaterial()

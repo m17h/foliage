@@ -183,6 +183,18 @@ tags that game code can search for.
 - \`normalMap\`: same layout, OpenGL style (green = up), used by lit sprites.
 - A sprite pointing at a plain image gets one frame, ${DEFAULT_PIXELS_PER_UNIT} px per unit, smooth,
   centered.
+- Color cycling (water, lava, runes, belts without extra frames): \`"cycles"\`
+  on a sheet (Pixel Studio writes it from ramps marked to cycle) or on a
+  sprite component (any image, imported PNGs too), up to 8:
+  \`{ "name": "water", "colors": ["#1d3f73", "#2f6fb0", "#5aa7e0"], "speed": 8, "mode": "loop", "unevenness": 0, "smooth": false, "tolerance": 2, "on": true }\`.
+  Pixels of a listed color show the colors after it in turn (\`speed\` steps
+  per second of game time), so a pattern drawn in the colors in order flows
+  from the first color's pixels toward the last's; \`back-and-forth\` pulses
+  (runes, breathing lava), \`unevenness\` 0-1 makes fire irregular, \`smooth\`
+  blends (painted art), \`tolerance\` (0-64, default 2 = exact pixel-art
+  colors) widens the match for imported or compressed art. Tile maps take
+  the same \`cycles\` in the map file. Check with \`play_game\` captures a
+  moment apart, or \`pixel_view\` mode \`cycles\` for pixel documents.
 
 ### 2D scenes
 
@@ -543,7 +555,10 @@ facings) and returns the facing, \`direction\` sets one by name, \`directions\`
 lists them; \`play('walk')\` then shows "walk@<facing>". **\`speedOf(name?)\`**:
 the ground speed in world units per second (with \`speed\` and the entity's
 scale) at which that walk or run's feet don't slide, 0 when the art has none;
-move at it while the animation plays.
+move at it while the animation plays. \`cycles\` controls the sprite's color
+cycles (sheet's and own, on game time): \`pause()\`, \`resume()\`, \`playing\`,
+\`speed\` (multiplier), \`time\` (settable, to put sprites out of step),
+\`names\`, \`enable(name, on?)\`.
 
 2D conventions: \`input.move.y\` is up; angles are \`rotation.z\` (radians,
 counter-clockwise); face left/right with \`flipX\`; "forward" of a ship drawn

@@ -4,6 +4,7 @@
  */
 import { z } from 'zod'
 import { BLEND_MODES } from './format'
+import { CYCLE_MODES } from '../color-cycle'
 import { DITHER_PATTERNS } from './raster'
 
 const n = z.number()
@@ -88,6 +89,20 @@ export const StructureOpSchemas = [
   sop('removeColor', { color, replaceWith: color.optional() }, 'Remove a palette color'),
   sop('moveColor', { color, index: int.min(1).max(255).describe('New palette position (1-based)') }, 'Reorder the palette; pixels and ramps follow their colors exactly'),
   sop('setRamp', { name: z.string().min(1).max(60), colors: z.array(color).min(1).max(32) }, 'Define a ramp, darkest first'),
+  sop('cycleRamp', {
+    name: z.string().min(1).max(60),
+    cycle: z.union([
+      z.strictObject({
+        speed: n.min(0).max(60).optional().describe('Steps per second (default 8; water 6-10, lava 3-5, runes 2-4)'),
+        mode: z.enum(CYCLE_MODES).optional().describe('loop (default: water, belts) or back-and-forth (pulsing runes, breathing lava)'),
+        unevenness: n.min(0).max(1).optional().describe('0 steady (default) .. 1 uneven timing (fire, flicker)'),
+        smooth: z.boolean().optional().describe('Blend between steps (default false; whole-color swaps suit pixel art)'),
+        reverse: z.boolean().optional().describe('Flow from the last color towards the first'),
+        on: z.boolean().optional(),
+      }),
+      z.null(),
+    ]).describe('Cycle settings, merged into the current ones (null: stop cycling)'),
+  }, 'Color cycling: the ramp colors move along it over time (pixels drawn in its colors, in ramp order, flow from the first color to the last). Exported into the sheet; check with pixel_view mode "cycles"'),
   sop('removeRamp', { name: z.string().min(1).max(60) }, 'Delete a ramp'),
   sop('addRamp', { name: z.string().min(1).max(40), base: z.string().min(4).max(9), steps: int.min(2).max(12).optional(), at: int.min(0).optional(), hueShift: n.min(0).max(120).optional() }, 'Generate a hue-shifted ramp around a base color'),
   sop('setPalette', { palette: z.union([z.string().min(1).max(60), z.array(z.strictObject({ name: z.string().min(1).max(60), color: z.string().min(4).max(9), key: z.string().min(1).max(2).optional() })).max(255)]), ramps: z.array(z.strictObject({ name: z.string().min(1).max(60), colors: z.array(int.min(1).max(255)).max(32) })).max(64).optional(), remap: z.enum(['nearest', 'index']).optional() }, 'Replace the palette (built-in name or colors)'),
@@ -106,7 +121,7 @@ export const PixelOpSchema = z.discriminatedUnion('op', [...DrawOpSchemas, ...Fi
 export const DrawOrFixOpSchema = z.discriminatedUnion('op', [...DrawOpSchemas, ...FixOpSchemas])
 
 export const PreviewParamsSchema = z.strictObject({
-  mode: z.enum(['frame', 'frames', 'onion', 'compare', 'context', 'layers', 'tiles', 'reference']).optional(),
+  mode: z.enum(['frame', 'frames', 'onion', 'compare', 'context', 'layers', 'tiles', 'cycles', 'reference']).optional(),
   frames: FrameSelSchema.optional(),
   layers: z.array(ref).max(64).optional(),
   region: rect.optional(),

@@ -27,6 +27,7 @@
  */
 import { z } from 'zod'
 import { formatField } from '../naming'
+import { ColorCyclesSchema } from '../color-cycle'
 
 export const TILEMAP_FORMAT = 'foliage.tilemap'
 export const TILEMAP_VERSION = 1
@@ -171,6 +172,12 @@ export const TilemapDocSchema = z.object({
    * 0: no light). Unset: 1 (see tilemap/lights.ts).
    */
   tileLight: z.number().min(0).max(3).optional(),
+  /**
+   * Color cycles of the map's tiles (color-cycle.ts): pixels of a cycle's colors move along it
+   * over game time, so water and lava flow without extra frames. They act on every tile of the map
+   * (built-in and outside tilesets); an outside tileset's own `cycles` add to them for its tiles.
+   */
+  cycles: ColorCyclesSchema.optional(),
 })
 export type TilemapDoc = z.infer<typeof TilemapDocSchema>
 

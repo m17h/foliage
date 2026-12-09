@@ -556,6 +556,35 @@ export interface Sprite {
   readonly object: Mesh<BufferGeometry, Material>
   /** Layered characters (`*.rig.json`): swap parts, hear animation events, find where parts are. Null for plain images and sheets. */
   readonly rig: SpriteRig | null
+  /** Color cycles (the sheet's and the sprite's own): pause, resume, speed them up, turn one off. */
+  readonly cycles: SpriteCycles
+}
+
+/**
+ * A sprite's color cycles: colors of the art that move along a ramp over
+ * game time (water, lava, runes). They come from the sheet (`cycles` in
+ * `*.sprite.json`, Pixel Studio's cycling ramps) and the sprite component's
+ * own `cycles`. Runtime changes here are not saved.
+ *
+ *   entity.sprite.cycles.pause()             // freeze the colors
+ *   entity.sprite.cycles.speed = 2           // twice as fast
+ *   entity.sprite.cycles.enable('runes', false)
+ */
+export interface SpriteCycles {
+  /** Names of the cycles ("cycle 1", "cycle 2"... for unnamed ones), on or off. */
+  readonly names: readonly string[]
+  /** Colors are moving (some cycle is on and not paused). */
+  readonly playing: boolean
+  /** Freezes the colors where they are. */
+  pause(): void
+  /** Moves them on again. */
+  resume(): void
+  /** Multiplier on every cycle's speed (1 = as set, 0 holds still). */
+  speed: number
+  /** Seconds the colors have moved (times speed). Set it to start sprites out of step, e.g. `Math.random() * 10`. */
+  time: number
+  /** Turns one cycle on (default) or off by name. False when the sprite has no cycle of that name. */
+  enable(name: string, on?: boolean): boolean
 }
 
 /**

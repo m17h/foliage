@@ -51,6 +51,7 @@ import { userApply } from './actions'
 import { useDocField, useDocUi } from './hooks'
 import { useStudioContext } from './studio-context'
 import { useStudio } from './studio-store'
+import { RampCycleControl } from './RampCycleControl'
 
 type Layout = 'ramps' | 'all'
 
@@ -72,6 +73,7 @@ export function PalettePanel({ path }: { path: string }) {
     return model.ramps.map((values, i) => ({ name: named.get(i) ?? null, explicit: !!model.explicit[values[0]!], values }))
   }, [palette, ramps])
 
+  const rampNamed = (name: string) => ramps.find((r) => r.name === name)
   const pick = (value: number, secondary: boolean) => patchDoc(path, secondary ? { secondary: value } : { primary: value })
 
   const reorder = (from: number, to: number) => {
@@ -155,7 +157,9 @@ export function PalettePanel({ path }: { path: string }) {
           {groups.map((g, i) => (
             <div key={i} className="flex items-center gap-1.5">
               <div className="flex flex-wrap gap-px rounded-sm bg-app p-px">{g.values.map(swatch)}</div>
-              {g.explicit && g.name ? <span className="min-w-0 truncate text-2xs text-fg-faint">{g.name}</span> : null}
+              {g.explicit && g.name ? <span className="min-w-0 flex-1 truncate text-2xs text-fg-faint">{g.name}</span> : null}
+              {/* Color cycling (RampCycleControl): water, lava, runes moving along the ramp. */}
+              {g.explicit && g.name && rampNamed(g.name) ? <RampCycleControl path={path} ramp={rampNamed(g.name)!} palette={palette} /> : null}
             </div>
           ))}
         </div>

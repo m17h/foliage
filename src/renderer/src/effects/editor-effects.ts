@@ -21,6 +21,7 @@ import { EffectsHost } from '@runtime/effects/host'
 import { EffectPlayback, maxLifetime, type EffectContext } from '@runtime/effects/runtime'
 import type { EffectView } from '@runtime/effects/view'
 import { effectsPreview } from './preview'
+import { editorPictures } from './pictures'
 
 const _frustum = new Frustum()
 const _matrix = new Matrix4()
@@ -65,7 +66,8 @@ export class EditorEffects {
   private readonly context: EffectContext
 
   constructor(root: Object3D, private readonly options: EditorEffectsOptions) {
-    this.assets = new EffectAssets({ url: options.url, warn: (message) => console.warn(message), onChange: () => options.onChange() })
+    this.assets = new EffectAssets({ url: options.url, warn: (message) => console.warn(message), onChange: () => options.onChange(), pictures: editorPictures })
+    this.unsubscribePictures = editorPictures.subscribe(() => options.onChange())
     this.host = new EffectsHost(root)
     this.host.snapWetness = true
     this.context = {
@@ -83,6 +85,7 @@ export class EditorEffects {
   }
 
   private readonly unsubscribe: () => void
+  private readonly unsubscribePictures: () => void
 
   get size(): number {
     return this.entries.size
@@ -241,6 +244,7 @@ export class EditorEffects {
 
   dispose(): void {
     this.unsubscribe()
+    this.unsubscribePictures()
     for (const id of [...this.entries.keys()]) this.remove(id)
     this.host.dispose()
   }

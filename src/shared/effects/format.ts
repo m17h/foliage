@@ -30,6 +30,7 @@
  */
 import { z } from 'zod'
 import { formatField } from '../naming'
+import { BUILTIN_PALETTES } from '../pixel/palettes'
 
 export const EFFECT_FORMAT = 'foliage.effect'
 export const EFFECT_VERSION = 1
@@ -43,7 +44,7 @@ export type EffectCategory = (typeof EFFECT_CATEGORIES)[number]
 export const EMITTER_SHAPES = ['point', 'sphere', 'box', 'cone', 'disc', 'circle', 'line'] as const
 export type EmitterShapeKind = (typeof EMITTER_SHAPES)[number]
 
-/** Particle pictures, all drawn by the engine (no image files). */
+/** Particle pictures drawn by the engine (no image files); `render.picture` uses the project's own art instead. */
 export const PARTICLE_SHAPES = [
   'soft', 'glow', 'spark', 'streak', 'smoke', 'flame', 'ring', 'star', 'leaf', 'drop', 'snow', 'bubble', 'confetti', 'square', 'heart', 'cross', 'petal', 'shard',
 ] as const
@@ -162,8 +163,42 @@ export const TrailSchema = z.strictObject({
   color: GradientSchema.optional(),
 })
 
+/** How a particle picture with several frames plays: over each particle's life, one random frame each, or at a fixed speed. */
+export const PICTURE_PLAY_MODES = ['life', 'random', 'fps'] as const
+export type PicturePlayMode = (typeof PICTURE_PLAY_MODES)[number]
+
+/**
+ * The project's own particle picture (instead of an engine shape): a
+ * `*.pixel.json` document (its frames), a `*.sprite.json` sheet (its frames)
+ * or an image (PNG...; a sprite sheet when it has columns and rows). In 2D
+ * pixel art one picture pixel is one art pixel: the picture's size sets the
+ * particle's size there.
+ */
+export const PictureSchema = z.strictObject({
+  /** Project path: `effects/coin.pixel.json`, `art/puff.png`, `art/runes.sprite.json`. */
+  file: z.string().min(1).max(500),
+  /** Images only: frames across and down (a sprite sheet read left to right, top to bottom). */
+  columns: z.number().int().min(1).max(64).default(1),
+  rows: z.number().int().min(1).max(64).default(1),
+  /** Frames used (omitted: all of them). */
+  frames: z.number().int().min(1).max(4096).optional(),
+  /** Pixel documents and sprite sheets: play this animation (tag) only. */
+  animation: z.string().min(1).max(60).optional(),
+  /** `life`: the frames play over each particle's life (render.frames times); `random`: each particle shows one random frame; `fps`: frames per second. */
+  play: z.enum(PICTURE_PLAY_MODES).default('life'),
+  /** With play fps: frames per second (omitted: the picture's own timing, else 12). */
+  fps: z.number().min(0.1).max(60).optional(),
+  /** With play fps: start again after the last frame (each particle from its own frame), or stay on the last one. */
+  loop: z.boolean().default(true),
+  /** Multiply the picture by the color over life (white art takes the effect's colors); off keeps the picture's own colors. */
+  tint: z.boolean().default(false),
+})
+export type Picture = z.infer<typeof PictureSchema>
+
 export const RenderSchema = z.strictObject({
   shape: z.enum(PARTICLE_SHAPES).default('soft'),
+  /** The project's own picture instead of `shape` (shape stays the fallback while it loads or if it is missing). */
+  picture: PictureSchema.optional(),
   /** `add` glows (fire, sparks, magic); `normal` covers (smoke, dust, leaves). */
   blend: z.enum(BLEND_MODES).default('add'),
   align: z.enum(PARTICLE_ALIGNS).default('camera'),
@@ -276,6 +311,10 @@ export const PixelVariantSchema = z.strictObject({
   colors: z.number().int().min(2).max(8).default(4),
   /** Pixels per meter of the art (omitted: the scene's camera, else 16). */
   pixelsPerUnit: z.number().min(1).max(512).optional(),
+  /** Stepped motion: particles move and animate at this many frames per second, like hand-drawn effects (12 is classic; omitted: every frame). */
+  fps: z.number().min(1).max(60).optional(),
+  /** Every color drawn snaps to this palette: a built-in palette name ("meadow"), a project `*.pixel.json` or `*.pixelstyle.json` (its palette), or hex colors. */
+  palette: z.union([z.string().min(1).max(500), z.array(HexColor).min(2).max(64)]).optional(),
 })
 
 /** Scenery an effect brings in 3D (generated): logs with coals, a ring of stones, a torch stick, a brazier. */
@@ -374,6 +413,8 @@ function issues(error: z.ZodError): string {
     .join('\n')
 }
 
+const PICTURE_FILE = /\.(pixel\.json|sprite\.json|png|jpe?g|webp|gif)$/i
+
 /** Checks what the schema cannot: sub-emitter names, loops of sub-emitters. */
 function integrity(doc: EffectDoc): { error: string | null; warnings: string[] } {
   const names = new Set<string>()
@@ -404,6 +445,14 @@ function integrity(doc: EffectDoc): { error: string | null; warnings: string[] }
   }
   const triggered = new Set(doc.emitters.flatMap((e) => e.subEmitters.map((s) => s.emitter)))
   if (doc.emitters.every((e) => triggered.has(e.name))) return { error: 'emitters: every emitter is a sub-emitter, so nothing starts the effect.', warnings }
+  for (const e of doc.emitters) {
+    const picture = e.render.picture
+    if (picture && !PICTURE_FILE.test(picture.file)) return { error: `emitters.${e.name}.render.picture.file: "${picture.file}" is not a picture. Use a project *.pixel.json, *.sprite.json or image (png, jpg, webp, gif).`, warnings }
+  }
+  const palette = doc.pixel.palette
+  if (typeof palette === 'string' && !/\.(pixel|pixelstyle)\.json$/i.test(palette) && !BUILTIN_PALETTES.some((p) => p.name === palette.toLowerCase())) {
+    return { error: `pixel.palette: there is no built-in palette "${palette}". Built-ins: ${BUILTIN_PALETTES.map((p) => p.name).join(', ')}; or name a project *.pixel.json or *.pixelstyle.json, or give hex colors.`, warnings }
+  }
   for (const e of doc.emitters) {
     if (!triggered.has(e.name) && e.rate === 0 && e.bursts.length === 0 && e.ratePerMeter === 0) warnings.push(`Emitter "${e.name}" has no rate, ratePerMeter or bursts, so it never emits.`)
     const life = Array.isArray(e.lifetime) ? Math.max(...e.lifetime) : e.lifetime

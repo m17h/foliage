@@ -6,7 +6,11 @@ import { describe, expect, it } from 'vitest'
 import { validateEffect, type EffectDoc } from '@shared/effects/format'
 import { BUILTIN_EFFECTS, builtinEffect, builtinEffectSource } from '@shared/effects/library'
 import { applyOps, pairToRange, rangeToPair, type EffectRaw } from '@shared/effects/edit'
+import { paletteColors } from '@shared/effects/picture'
+import type { Gradient } from '@shared/effects/format'
 import { fieldLabel, fieldOps, fieldValue, PARTICLE_FIELDS, visibleFields, type ParticleField } from './particle-fields'
+
+const gradientStopsHex = (g: Gradient): string[] => (typeof g === 'string' ? [g] : (g as unknown[]).map((v) => (Array.isArray(v) ? (v[1] as string) : (v as string)))).map((c) => c.toLowerCase())
 
 /** A different valid value for a setting (what a person would set). */
 function another(field: ParticleField, value: unknown): unknown {
@@ -39,6 +43,10 @@ function another(field: ParticleField, value: unknown): unknown {
       return [0, 0.5, 1]
     case 'gradient':
       return ['#ff0000', '#00ff00']
+    case 'picture':
+      return c.options.find((o) => o.value !== value)!.value
+    case 'palette':
+      return value === 'meadow' ? '' : 'meadow'
   }
 }
 
@@ -107,6 +115,51 @@ describe('Particles settings', () => {
     const swirl = PARTICLE_FIELDS.find((f) => f.id === 'swirl')!
     const next = applyOps(raw, fieldOps(swirl, 4, raw, 'main'))
     expect(((next.emitters as EffectRaw[])[0]!.forces as EffectRaw).turbulence).toEqual({ strength: 4, scale: 2, speed: 3 })
+  })
+
+  it('a part can draw a picture of the project, and back to an engine shape (how it plays is kept across pictures)', () => {
+    const raw: EffectRaw = { format: 'foliage.effect', emitters: [{ name: 'main', rate: 5, render: { shape: 'star' } }] }
+    const picture = PARTICLE_FIELDS.find((f) => f.id === 'picture')!
+    const own = applyOps(raw, fieldOps(picture, 'art/coin.pixel.json', raw, 'main'))
+    const doc = docOf(own)
+    expect(doc.emitters[0]!.render.picture).toMatchObject({ file: 'art/coin.pixel.json', play: 'life', tint: false })
+    expect(fieldValue(picture, doc, doc.emitters[0]!)).toBe('art/coin.pixel.json')
+    // The picture's own settings show only now.
+    const more = visibleFields(doc, doc.emitters[0]!, true).map((f) => f.id)
+    expect(more).toEqual(expect.arrayContaining(['picturePlay', 'pictureTint', 'frames']))
+    expect(more).not.toContain('pictureColumns')
+    const fps = applyOps(own, fieldOps(PARTICLE_FIELDS.find((f) => f.id === 'picturePlay')!, 'fps', own, 'main'))
+    const swapped = applyOps(fps, fieldOps(picture, 'art/runes.png', fps, 'main'))
+    const swappedDoc = docOf(swapped)
+    expect(swappedDoc.emitters[0]!.render.picture).toMatchObject({ file: 'art/runes.png', play: 'fps' })
+    expect(visibleFields(swappedDoc, swappedDoc.emitters[0]!, true).map((f) => f.id)).toEqual(expect.arrayContaining(['pictureColumns', 'pictureRows', 'pictureFps', 'pictureLoop']))
+    const back = applyOps(swapped, fieldOps(picture, 'leaf', swapped, 'main'))
+    expect((back.emitters as EffectRaw[])[0]!.render).toEqual({ shape: 'leaf' })
+  })
+
+  it('the Palette row moves every color of the effect onto the palette in one change, and clears it again', () => {
+    const raw = builtinEffectSource('campfire')!
+    const palette = PARTICLE_FIELDS.find((f) => f.id === 'palette')!
+    const ops = fieldOps(palette, 'meadow', raw, 'flames')
+    const moved = applyOps(raw, ops)
+    const doc = docOf(moved)
+    expect(doc.pixel.palette).toBe('meadow')
+    const colors = new Set(paletteColors('meadow'))
+    for (const e of doc.emitters) for (const c of gradientStopsHex(e.color)) expect(colors.has(c), `${e.name} ${c}`).toBe(true)
+    expect(colors.has(doc.color.toLowerCase())).toBe(true)
+    const cleared = applyOps(moved, fieldOps(palette, '', moved, 'flames'))
+    expect(docOf(cleared).pixel.palette).toBeUndefined()
+    // Colors stay where the palette put them (one undo step brings the old ones back).
+    expect(docOf(cleared).emitters[0]!.color).toEqual(doc.emitters[0]!.color)
+  })
+
+  it('pixel steps are a choice of frame rates (smooth by default)', () => {
+    const raw: EffectRaw = { format: 'foliage.effect', emitters: [{ name: 'main' }] }
+    const steps = PARTICLE_FIELDS.find((f) => f.id === 'pixelFps')!
+    expect(fieldValue(steps, docOf(raw), docOf(raw).emitters[0]!)).toBe('0')
+    const twelve = applyOps(raw, fieldOps(steps, '12', raw, 'main'))
+    expect(docOf(twelve).pixel.fps).toBe(12)
+    expect(docOf(applyOps(twelve, fieldOps(steps, '0', twelve, 'main'))).pixel.fps).toBeUndefined()
   })
 
   it('undo labels say what and to what, by part', () => {

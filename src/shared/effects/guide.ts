@@ -4,6 +4,7 @@
  * examples. Lists come from the schemas and the library so they never drift.
  */
 import { BLEND_MODES, EMITTER_SHAPES, PARTICLE_ALIGNS, PARTICLE_SHAPES } from './format'
+import { BUILTIN_PALETTE_NAMES } from './picture'
 import { BUILTIN_EFFECTS } from './library'
 import { WEATHER_KINDS } from './weather'
 
@@ -38,7 +39,8 @@ one cycle; bursts and delays count from its start), \`loop\`, \`prewarm\`
 (starts as if already burning), \`color\` (its main color, for recoloring),
 \`extent\` (m across, for framing), \`emitters\` (1-12), optional \`light\`
 { color, intensity, range, flicker 0-1, followBursts (flashes with bursts:
-explosions), fade, offset }, and \`pixel\` { size, colors } for the 2D version.
+explosions), fade, offset }, and \`pixel\` { size, colors, fps, palette } for
+the 2D version (below).
 
 **Changing an effect**: \`view_effect({ effect or entity, set: {...} })\` merges
 the change into the file and shows the result in one call: \`set\` is a
@@ -74,13 +76,14 @@ object's up), acceleration [x,y,z] }; \`collide\` { bounce, friction, die,
 offset } (hits the terrain or the floor under the effect); \`space\`
 \`world\` (particles stay where born: smoke behind a moving torch) or
 \`local\` (move with the object: portals); \`render\` { shape
-${code(PARTICLE_SHAPES)} (all drawn by the engine; smoke and flame are
+${code(PARTICLE_SHAPES)} (drawn by the engine; smoke and flame are
 animated), blend ${code(BLEND_MODES)} (add glows: fire, sparks, magic;
 normal covers: smoke, dust, leaves), align ${code(PARTICLE_ALIGNS)}
 (velocity stretches along motion by \`stretch\` seconds: rain, sparks;
 ground lies flat: ripples, shockwaves), \`lit\` (takes the scene's light:
 smoke), \`soft\` (m of fade into the ground), \`frames\` (flipbook plays per
-life), \`trail\` { length s, width m, points, color }, \`order\` };
+life), \`trail\` { length s, width m, points, color }, \`order\`, \`picture\`
+(the project's own art instead of \`shape\`: below) };
 \`subEmitters\` [{ on death|collide|birth, emitter (another emitter's name,
 which then only emits this way), count, chance, inherit }].
 
@@ -109,6 +112,53 @@ particles fire \`glitter\` on death with chance 0.45. Rain that splashes:
 drops with \`collide: { die: true }\` and \`subEmitters\` [{ on: "collide",
 emitter: "splash" }]. A file with a mistake is reported (field and what is
 allowed) and shows nothing until fixed.
+
+**Your own particle pictures** (\`render.picture\`): a part draws the
+project's own art instead of an engine shape: \`{ "file":
+"effects/coin.pixel.json" }\` (a pixel art document: its frames), a
+\`*.sprite.json\` (its frames; \`animation\` picks one), or an image (PNG;
+\`columns\` and \`rows\` make it a sheet of frames). Frames play by \`play\`:
+\`life\` (default: over each particle's life, \`render.frames\` times: puffs that
+break up, a hit flash), \`random\` (each particle keeps one random frame:
+leaves, debris, runes), \`fps\` (\`fps\` frames a second, default the
+document's own timing or 12; \`loop\` false stops on the last frame: spinning
+coins). \`frames\` uses only the first N. \`tint\` (default false) multiplies
+the art by the color over life: draw white art with tint true to recolor it;
+keep it false for art in its own colors. \`shape\` stays as the fallback
+while the file loads or if it is missing. In 2D pixel art one picture pixel is
+one art pixel: a 12x12 picture is 12 art pixels across when the particle is
+at the middle of its \`size\` range (size and sizeOverLife grow it in whole
+steps 2x, 3x, shrink it in whole pixels), turns only in quarter turns, and
+keeps its exact colors (drawn like a sprite, covering, unless tinted); in 3D it is \`size\` meters, smoothly filtered.
+Repainting the file updates the effect at once, in the editor and in Play.
+
+When to draw one: built-in shapes are right for background things (torches,
+dust, fireflies). The game's signature moments (coin pickups, a skull when an
+enemy dies, runes of a spell, hand-drawn hit puffs, a level-up burst) look
+like *this* game with its own pictures. Draw it with the pixel tools in the
+game's palette: \`pixel_create\` a small document next to the effect (8-24 px,
+about the particle's size in art pixels: size in m x the scene's pixels per
+unit; 2-8 frames for life or fps play), draw with \`pixel_draw\` or
+\`pixel_script\`, check it with \`pixel_view\` (frames mode), then point
+\`render.picture\` at it and check the motion with \`view_effect\` (\`pixel:
+true\` for 2D). Big readable shapes, few colors, an outline from the darkest
+color, shapes that break up instead of fading. \`pixel_generate\` kind effect
+(slash, impact, explosion, smoke, fire, sparkle, magic, splash) makes such a
+clip in the palette in one call: use it as a picture with play life. The
+person can also pick or draw pictures by hand (Particles › Picture › "Draw
+your own…" opens Pixel Studio).
+
+**Pixel art done right** (2D, \`pixel\`): particles always snap to the art's
+pixel grid and are redrawn in upright pixels (never a rotated grid); trails
+are drawn as whole pixels. \`pixel.fps\` (e.g. 12) moves and animates the
+effect in steps like hand-drawn effects (omitted: every frame).
+\`pixel.palette\` locks every drawn color to a palette: a built-in
+(${BUILTIN_PALETTE_NAMES.map((n) => `\`${n}\``).join(', ')}), a project
+\`*.pixel.json\` or \`*.pixelstyle.json\` (its palette), or a list of hex
+colors; glowing parts then cover instead of adding, so the screen shows
+exactly the palette. Use the game's own palette for every effect of a pixel
+game, and write the effect's colors in it too (the Particles section's
+Palette row moves a whole effect onto a palette in one step).
 
 **Weather** is a scene setting next to the mood: \`environment.weather\` {
 kind ${code(WEATHER_KINDS)}, amount 0-1, wind 0-1 (0 calm, 1 a gale; moves

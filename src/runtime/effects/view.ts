@@ -25,10 +25,12 @@ import {
   type Object3D,
   type ShaderMaterial,
 } from 'three'
-import type { EffectDoc } from '@shared/effects/format'
+import { rangeMid, type EffectDoc, type Emitter } from '@shared/effects/format'
 import { hexToLinear, lut, LUT_SIZE } from '@shared/effects/curves'
-import { createParticleMaterial, createRibbonMaterial, INSTANCE_FLOATS } from './material'
+import { paletteColors, PLAY_INDEX } from '@shared/effects/picture'
+import { createParticleMaterial, createRibbonMaterial, INSTANCE_FLOATS, setParticlePalette, setParticlePicture, type ParticleMaterialOptions } from './material'
 import { EffectProps } from './props'
+import { pictureFps, type EffectPictures, type PaletteEntry, type PictureEntry } from './pictures'
 import { EffectSim, PARTICLE_STRIDE, type EmitterSim, type GroundFn, type SimOptions } from './sim'
 
 export interface EffectViewOptions extends SimOptions {
@@ -42,6 +44,8 @@ export interface EffectViewOptions extends SimOptions {
   particleScale?: number
   /** Show the effect's scenery (3D only). */
   props?: boolean
+  /** Where the project's own particle pictures and palettes come from (without it, parts draw their engine shapes). */
+  pictures?: EffectPictures
 }
 
 /** What the view reads from its surroundings each step. */
@@ -81,12 +85,35 @@ interface EmitterDraw {
   order: Uint32Array | null
   keys: Float32Array | null
   ribbon: { mesh: Mesh<BufferGeometry, ShaderMaterial>; positions: Float32Array; colors: Float32Array; position: BufferAttribute; color: BufferAttribute } | null
+  /** Pixel-art trails: a line of whole art pixels along each particle's path. */
+  pixelRibbon: PixelRibbon | null
   brightness: number
+  /** The project's own picture (null: an engine shape). */
+  picture: PictureEntry | null
+  /** Picture version the material shows (-1: none yet). */
+  pictureVersion: number
+  /** What the material was made from (to make it again without the picture when it fails). */
+  materialOptions: ParticleMaterialOptions
+}
+
+interface PixelRibbon {
+  mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>
+  buffer: InstancedInterleavedBuffer
+  array: Float32Array
+  capacity: number
 }
 
 /** Noise for light flicker: smooth, irregular. */
 function flickerNoise(t: number, seed: number): number {
   return (Math.sin(t * 11.3 + seed) * 0.5 + Math.sin(t * 23.7 + seed * 1.7) * 0.3 + Math.sin(t * 5.1 + seed * 0.3) * 0.2) * 0.5 + 0.5
+}
+
+/** Cells a pixel-art trail drew this frame (each art pixel once). */
+const _cells = new Set<number>()
+
+/** The particle size at which a picture shows at its own pixel size in pixel art: the middle of the part's size. */
+export function pictureReferenceSize(def: Emitter): number {
+  return Math.max(1e-6, rangeMid(def.size))
 }
 
 export class EffectView {
@@ -113,6 +140,14 @@ export class EffectView {
     this.seed = options.seed ?? 1
     this.pixel = options.pixelsPerUnit ?? 0
     this.particleScale = options.particleScale ?? 1
+    this.pictures = options.pictures ?? null
+    // Pixel art locks its colors to the effect's palette (a built-in or color list at once, a project file once loaded).
+    const paletteSpec = doc.pixel.palette
+    if (this.pixel > 0 && paletteSpec) {
+      this.paletteOn = true
+      this.palette = this.pictures ? this.pictures.palette(paletteSpec) : null
+      this.paletteFixed = this.palette ? null : paletteColors(paletteSpec)
+    }
     this.sim = new EffectSim(doc, { ...options, colorSteps: this.pixel > 0 ? doc.pixel.colors : options.colorSteps })
     this.object.name = `Effect: ${doc.name}`
     this.object.userData.effect = this
@@ -121,17 +156,10 @@ export class EffectView {
       const array = new Float32Array(sim.capacity * INSTANCE_FLOATS)
       const buffer = new InstancedInterleavedBuffer(array, INSTANCE_FLOATS)
       buffer.setUsage(DynamicDrawUsage)
-      const geometry = new InstancedBufferGeometry()
-      const quad = sharedQuad()
-      geometry.setAttribute('position', quad.getAttribute('position'))
-      geometry.setIndex(quad.getIndex())
-      geometry.setAttribute('iPos', new InterleavedBufferAttribute(buffer, 4, 0))
-      geometry.setAttribute('iColor', new InterleavedBufferAttribute(buffer, 4, 4))
-      geometry.setAttribute('iVel', new InterleavedBufferAttribute(buffer, 4, 8))
-      geometry.setAttribute('iMisc', new InterleavedBufferAttribute(buffer, 4, 12))
-      geometry.instanceCount = 0
-      geometry.boundingSphere = new Sphere(new Vector3(), 1)
-      const material = createParticleMaterial({
+      const geometry = this.instancedGeometry(buffer)
+      const brightness = this.pixel > 0 ? Math.min(1.15, Math.max(0.85, def.brightness)) : def.brightness
+      const picture = def.render.picture && options.pictures ? options.pictures.picture(def.render.picture) : null
+      const materialOptions: ParticleMaterialOptions = {
         shape: def.render.shape,
         blend: def.render.blend,
         align: def.render.align,
@@ -143,7 +171,13 @@ export class EffectView {
         flicker: def.flicker,
         pixelsPerUnit: this.pixel,
         local: sim.local,
-      })
+        picture: !!picture && picture.state !== 'error',
+        palette: this.paletteOn,
+        brightness,
+        // Pixel art on a palette, or a picture in its own colors: drawn exactly (like sprites).
+        exact: this.pixel > 0 && (this.paletteOn || (!!picture && !def.render.picture!.tint)),
+      }
+      const material = createParticleMaterial(materialOptions)
       const mesh = new Mesh(geometry, material)
       mesh.name = def.name
       mesh.frustumCulled = true
@@ -151,7 +185,7 @@ export class EffectView {
       mesh.raycast = () => {}
       mesh.userData.effectPart = true
       // Big soft particles cost the most fill: the effects pass may draw them at half resolution.
-      mesh.userData.effectHeavy = ['smoke', 'soft', 'glow', 'flame'].includes(def.render.shape) && sim.startSize[1] >= 0.35
+      mesh.userData.effectHeavy = !def.render.picture && ['smoke', 'soft', 'glow', 'flame'].includes(def.render.shape) && sim.startSize[1] >= 0.35
       if (!sim.local) {
         // World-space particles: draw with an identity model matrix.
         mesh.matrixAutoUpdate = false
@@ -160,7 +194,9 @@ export class EffectView {
       }
       this.object.add(mesh)
       let ribbon: EmitterDraw['ribbon'] = null
-      if (sim.trail) {
+      let pixelRibbon: PixelRibbon | null = null
+      if (sim.trail && this.pixel > 0) pixelRibbon = this.makePixelRibbon(def, sim)
+      else if (sim.trail) {
         const points = sim.trailPoints
         const verts = sim.capacity * points * 2
         const positions = new Float32Array(verts * 3)
@@ -201,8 +237,12 @@ export class EffectView {
         order: def.render.blend === 'normal' ? new Uint32Array(sim.capacity) : null,
         keys: def.render.blend === 'normal' ? new Float32Array(sim.capacity) : null,
         ribbon,
+        pixelRibbon,
         // Pixel art has no bloom to glow through: keep colors near their drawn values.
-        brightness: this.pixel > 0 ? Math.min(1.15, Math.max(0.85, def.brightness)) : def.brightness,
+        brightness,
+        picture,
+        pictureVersion: -1,
+        materialOptions,
       })
     }
     const light = doc.light
@@ -217,6 +257,7 @@ export class EffectView {
       if (!options.pooledLight) this.object.add(point)
     }
     if (this.pixel > 0) for (const draw of this.draws) draw.mesh.material.uniforms.uPixel!.value.set(1, this.pixel, 1)
+    this.syncPictures()
     if (doc.props.length && options.props !== false && this.pixel === 0) {
       this.props = new EffectProps(doc.props, options.size ?? 1, options.seed ?? 3)
       this.object.add(this.props.group)
@@ -225,6 +266,15 @@ export class EffectView {
 
   /** Logs, stones... (3D). */
   props: EffectProps | null = null
+
+  private readonly pictures: EffectPictures | null = null
+  private paletteOn = false
+  private palette: PaletteEntry | null = null
+  private paletteFixed: string[] | null = null
+  private paletteVersion = -1
+  /** Stepped motion (pixel.fps): the step last drawn. */
+  private lastStep = -1
+  private lastTime = -1
 
   /** Particles drawn bigger than simulated (thumbnails). */
   particleScale = 1
@@ -258,6 +308,19 @@ export class EffectView {
   /** Copies particles into the GPU buffers for `camera`. Call right before drawing. */
   prepare(camera: Camera): void {
     if (this.disposed) return
+    this.syncPictures()
+    // Stepped motion (pixel.fps): particles keep where they were drawn until the next step, like hand-drawn frames.
+    const fps = this.pixel > 0 ? this.doc.pixel.fps : undefined
+    if (fps) {
+      const time = this.sim.time
+      const step = Math.floor(time * fps + 1e-9)
+      if (step === this.lastStep && time >= this.lastTime && this.lastTime >= 0) {
+        this.updateLight()
+        return
+      }
+      this.lastStep = step
+      this.lastTime = time
+    }
     camera.getWorldPosition(_camera)
     camera.getWorldDirection(_forward)
     let any = false
@@ -270,8 +333,10 @@ export class EffectView {
       const n = sim.count
       const geometry = draw.mesh.geometry
       geometry.instanceCount = n
-      draw.mesh.visible = n > 0
+      // A picture still loading shows nothing (never a wrong picture for a moment).
+      draw.mesh.visible = n > 0 && (!draw.picture || draw.picture.state !== 'loading' || draw.picture.data !== null)
       if (draw.ribbon) draw.ribbon.mesh.visible = n > 0
+      if (draw.pixelRibbon) draw.pixelRibbon.mesh.visible = n > 0
       if (n === 0) continue
       const d = sim.data
       const out = draw.array
@@ -348,7 +413,7 @@ export class EffectView {
         out[w + 12] = life
         out[w + 13] = d[o + 11]!
         out[w + 14] = ground ? (ground(x, z) ?? -1e5) : -1e5
-        out[w + 15] = 0
+        out[w + 15] = d[o + 6]!
         if (x < _min.x) _min.x = x
         if (y < _min.y) _min.y = y
         if (z < _min.z) _min.z = z
@@ -374,6 +439,7 @@ export class EffectView {
         this.bounds.union(new Sphere(_a.clone().add(_b).multiplyScalar(0.5), _a.distanceTo(_b) / 2 + maxSize))
       }
       if (draw.ribbon) this.writeRibbon(draw, order)
+      if (draw.pixelRibbon) this.writePixelRibbon(draw)
       _min.set(Infinity, Infinity, Infinity)
       _max.set(-Infinity, -Infinity, -Infinity)
     }
@@ -386,6 +452,7 @@ export class EffectView {
         const order = draw.sim.def.render.order * 100_000 - Math.min(99_999, Math.round(distance * 100))
         draw.mesh.renderOrder = order
         if (draw.ribbon) draw.ribbon.mesh.renderOrder = order
+        if (draw.pixelRibbon) draw.pixelRibbon.mesh.renderOrder = order - 1
       }
     }
     this.updateLight()
@@ -465,6 +532,207 @@ export class EffectView {
     ribbon.mesh.geometry.boundingSphere!.radius += def.length * 20
   }
 
+  /** Pictures and the palette: take what has loaded or changed since the last frame. */
+  private syncPictures(): void {
+    for (const draw of this.draws) {
+      const entry = draw.picture
+      if (!entry || entry.version === draw.pictureVersion) continue
+      draw.pictureVersion = entry.version
+      if (entry.state === 'error') {
+        // Missing or broken: the part draws its engine shape (made again without the picture).
+        if (draw.materialOptions.picture) this.remakeMaterial(draw, { ...draw.materialOptions, picture: false, exact: this.pixel > 0 && this.paletteOn })
+        continue
+      }
+      if (!draw.materialOptions.picture) this.remakeMaterial(draw, { ...draw.materialOptions, picture: true, exact: this.pixel > 0 && (this.paletteOn || !draw.sim.def.render.picture!.tint) })
+      const data = entry.data
+      const def = draw.sim.def
+      const picture = def.render.picture!
+      if (!data) continue
+      setParticlePicture(draw.mesh.material, {
+        texture: entry.texture(this.pixel > 0),
+        columns: data.columns,
+        rows: data.rows,
+        frames: Math.min(data.frames, picture.frames ?? data.frames),
+        frameWidth: data.frameWidth,
+        frameHeight: data.frameHeight,
+        play: PLAY_INDEX[picture.play],
+        fps: pictureFps(picture, data),
+        loop: picture.loop,
+        repeats: def.render.frames,
+        tint: picture.tint,
+        referenceSize: pictureReferenceSize(def),
+      })
+    }
+    if (this.paletteOn) {
+      const version = this.palette ? this.palette.version : 0
+      if (version !== this.paletteVersion) {
+        this.paletteVersion = version
+        const colors = this.palette ? this.palette.colors : this.paletteFixed
+        for (const draw of this.draws) {
+          setParticlePalette(draw.mesh.material, colors)
+          if (draw.pixelRibbon) setParticlePalette(draw.pixelRibbon.mesh.material, colors)
+        }
+      }
+    }
+  }
+
+  private remakeMaterial(draw: EmitterDraw, options: ParticleMaterialOptions): void {
+    const before = draw.mesh.material
+    const material = createParticleMaterial(options)
+    material.uniforms.uPixel!.value.copy(before.uniforms.uPixel!.value)
+    material.uniforms.uOwnLight!.value.copy(before.uniforms.uOwnLight!.value)
+    draw.mesh.material = material
+    draw.materialOptions = options
+    before.dispose()
+    this.paletteVersion = -1
+  }
+
+  /** The instanced pixels a pixel-art trail draws with (grows as trails get longer). */
+  private makePixelRibbon(def: Emitter, sim: EmitterSim): PixelRibbon {
+    const capacity = Math.max(64, Math.min(4096, sim.capacity * sim.trailPoints * 2))
+    const array = new Float32Array(capacity * INSTANCE_FLOATS)
+    const buffer = new InstancedInterleavedBuffer(array, INSTANCE_FLOATS)
+    buffer.setUsage(DynamicDrawUsage)
+    const geometry = this.instancedGeometry(buffer)
+    const material = createParticleMaterial({
+      shape: 'square',
+      blend: def.render.blend,
+      align: 'camera',
+      stretch: 0,
+      aspect: 1,
+      lit: def.render.lit,
+      soft: 0,
+      frames: 1,
+      flicker: 0,
+      pixelsPerUnit: this.pixel,
+      local: sim.local,
+      palette: this.paletteOn,
+      exact: this.paletteOn,
+    })
+    material.uniforms.uPixel!.value.set(1, this.pixel, 1)
+    const mesh = new Mesh(geometry, material)
+    mesh.name = `${def.name} trail`
+    mesh.raycast = () => {}
+    mesh.userData.effectPart = true
+    mesh.renderOrder = def.render.order
+    if (!sim.local) {
+      mesh.matrixAutoUpdate = false
+      mesh.matrixWorldAutoUpdate = false
+      mesh.matrixWorld.copy(IDENTITY)
+    }
+    this.object.add(mesh)
+    return { mesh, buffer, array, capacity }
+  }
+
+  private instancedGeometry(buffer: InstancedInterleavedBuffer): InstancedBufferGeometry {
+    const geometry = new InstancedBufferGeometry()
+    const quad = sharedQuad()
+    geometry.setAttribute('position', quad.getAttribute('position'))
+    geometry.setIndex(quad.getIndex())
+    geometry.setAttribute('iPos', new InterleavedBufferAttribute(buffer, 4, 0))
+    geometry.setAttribute('iColor', new InterleavedBufferAttribute(buffer, 4, 4))
+    geometry.setAttribute('iVel', new InterleavedBufferAttribute(buffer, 4, 8))
+    geometry.setAttribute('iMisc', new InterleavedBufferAttribute(buffer, 4, 12))
+    geometry.instanceCount = 0
+    geometry.boundingSphere = new Sphere(new Vector3(), 1)
+    return geometry
+  }
+
+  /**
+   * Pixel-art trails: each particle's path drawn as whole art pixels (a square
+   * brush stepped one pixel at a time, narrowing by whole pixels toward the
+   * tail; every pixel drawn once), so trails look drawn, never smeared.
+   */
+  private writePixelRibbon(draw: EmitterDraw): void {
+    const ribbon = draw.pixelRibbon!
+    const sim = draw.sim
+    const trail = sim.trail!
+    const points = sim.trailPoints
+    const def = sim.def.render.trail!
+    const ppu = this.pixel
+    const width = def.width * this.sim.sizeScale * this.pixelSize
+    const d = sim.data
+    const lutColor = sim.trailColorLut ?? sim.colorLut
+    const bright = draw.brightness
+    const seen = _cells
+    seen.clear()
+    let count = 0
+    let out = ribbon.array
+    const emit = (cx: number, cy: number, z: number, r: number, g: number, b: number, a: number, life: number) => {
+      const key = cx * 2097152 + cy
+      if (seen.has(key)) return
+      seen.add(key)
+      if (count >= ribbon.capacity) {
+        if (ribbon.capacity >= 65536) return
+        this.growPixelRibbon(ribbon, ribbon.capacity * 2)
+        out = ribbon.array
+      }
+      const w = count * INSTANCE_FLOATS
+      out[w] = (cx + 0.5) / ppu
+      out[w + 1] = (cy + 0.5) / ppu
+      out[w + 2] = z
+      out[w + 3] = 1 / ppu
+      out[w + 4] = r
+      out[w + 5] = g
+      out[w + 6] = b
+      out[w + 7] = a
+      out[w + 8] = 0
+      out[w + 9] = 0
+      out[w + 10] = 0
+      out[w + 11] = 0
+      out[w + 12] = life
+      out[w + 13] = 0.5
+      out[w + 14] = -1e5
+      out[w + 15] = 0
+      count++
+    }
+    for (let i = 0; i < sim.count; i++) {
+      const o = i * PARTICLE_STRIDE
+      const life = d[o + 6]! / d[o + 7]!
+      const alpha = lut(sim.opacityLut, life)
+      const ci = Math.min(LUT_SIZE - 1, Math.max(0, life * (LUT_SIZE - 1))) | 0
+      const r = lutColor[ci * 3]! * bright, g = lutColor[ci * 3 + 1]! * bright, b = lutColor[ci * 3 + 2]! * bright
+      const base = i * points * 3
+      for (let p = 0; p < points - 1; p++) {
+        const t = base + p * 3
+        const ax = trail[t]!, ay = trail[t + 1]!, az = trail[t + 2]!
+        const bx = trail[t + 3]!, by = trail[t + 4]!
+        const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * ppu))
+        for (let s = 0; s < steps; s++) {
+          const f = s / steps
+          const taper = 1 - (p + f) / (points - 1)
+          const x = ax + (bx - ax) * f
+          const y = ay + (by - ay) * f
+          const brush = Math.max(1, Math.round(width * taper * ppu))
+          const cx0 = Math.floor(x * ppu) - ((brush - 1) >> 1)
+          const cy0 = Math.floor(y * ppu) - ((brush - 1) >> 1)
+          // Solid most of the way; only the tail breaks up (a pixel line with holes all along reads as noise).
+          const fade = alpha * Math.min(1, taper * 2.5)
+          for (let by2 = 0; by2 < brush; by2++) for (let bx2 = 0; bx2 < brush; bx2++) emit(cx0 + bx2, cy0 + by2, az, r, g, b, fade, life)
+        }
+      }
+    }
+    ribbon.mesh.geometry.instanceCount = count
+    ribbon.buffer.clearUpdateRanges()
+    ribbon.buffer.addUpdateRange(0, count * INSTANCE_FLOATS)
+    ribbon.buffer.needsUpdate = true
+    ribbon.mesh.geometry.boundingSphere!.copy(draw.mesh.geometry.boundingSphere!)
+    ribbon.mesh.geometry.boundingSphere!.radius += def.length * 20
+  }
+
+  private growPixelRibbon(ribbon: PixelRibbon, capacity: number): void {
+    const array = new Float32Array(capacity * INSTANCE_FLOATS)
+    array.set(ribbon.array)
+    const buffer = new InstancedInterleavedBuffer(array, INSTANCE_FLOATS)
+    buffer.setUsage(DynamicDrawUsage)
+    const old = ribbon.mesh.geometry
+    ribbon.mesh.geometry = this.instancedGeometry(buffer)
+    old.dispose()
+    ribbon.array = array
+    ribbon.buffer = buffer
+    ribbon.capacity = capacity
+  }
+
   private updateLight(): void {
     const light = this.light
     const def = this.doc.light
@@ -500,6 +768,7 @@ export class EffectView {
     for (const draw of this.draws) {
       out.push(draw.mesh)
       if (draw.ribbon) out.push(draw.ribbon.mesh)
+      if (draw.pixelRibbon) out.push(draw.pixelRibbon.mesh)
     }
     return out
   }
@@ -513,6 +782,8 @@ export class EffectView {
       draw.mesh.material.dispose()
       draw.ribbon?.mesh.geometry.dispose()
       draw.ribbon?.mesh.material.dispose()
+      draw.pixelRibbon?.mesh.geometry.dispose()
+      draw.pixelRibbon?.mesh.material.dispose()
     }
     this.light?.dispose()
     this.props?.dispose()

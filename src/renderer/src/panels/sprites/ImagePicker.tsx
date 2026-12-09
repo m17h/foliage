@@ -5,8 +5,9 @@
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { Check, CircleSlash } from 'lucide-react'
+import { Brush, Check, CircleSlash } from 'lucide-react'
 import { isSpriteSheetPath } from '@shared/sprite'
+import { isRigPath } from '@shared/rig/format'
 import { SearchInput } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useProjectStore } from '@/store/project'
@@ -22,6 +23,7 @@ export function ImagePicker({
   onPick,
   sheets = true,
   allowNone = false,
+  pixelDocs = false,
   'aria-label': ariaLabel,
 }: {
   value: string | null
@@ -29,6 +31,8 @@ export function ImagePicker({
   /** Include sprite sheets (default true); false lists plain images only. */
   sheets?: boolean
   allowNone?: boolean
+  /** Pictures for particles: pixel art documents first, then sheets and images (no layered characters). */
+  pixelDocs?: boolean
   'aria-label': string
 }) {
   const files = useProjectStore((s) => s.files)
@@ -47,11 +51,12 @@ export function ImagePicker({
 
   const all = useMemo(() => {
     const index = getFileIndex(files)
+    const isDoc = (path: string) => pixelDocs && path.toLowerCase().endsWith('.pixel.json')
     return index.all
-      .filter((n) => n.kind === 'file' && isSpriteSource(n.path) && (sheets || !isSpriteSheetPath(n.path)))
-      // Sheets first (they carry frames and animations), then images, each A-Z by path.
-      .sort((a, b) => Number(isSpriteSheetPath(b.path)) - Number(isSpriteSheetPath(a.path)) || a.path.localeCompare(b.path))
-  }, [files, sheets])
+      .filter((n) => n.kind === 'file' && (isDoc(n.path) || (isSpriteSource(n.path) && (sheets || !isSpriteSheetPath(n.path)) && !(pixelDocs && isRigPath(n.path)))))
+      // Pixel documents first (when asked), then sheets (they carry frames and animations), then images, each A-Z by path.
+      .sort((a, b) => Number(isDoc(b.path)) - Number(isDoc(a.path)) || Number(isSpriteSheetPath(b.path)) - Number(isSpriteSheetPath(a.path)) || a.path.localeCompare(b.path))
+  }, [files, sheets, pixelDocs])
 
   const needle = query.trim().toLowerCase()
   const rows = useMemo(() => {
@@ -86,7 +91,7 @@ export function ImagePicker({
           ref={inputRef}
           value={query}
           onValueChange={setQuery}
-          placeholder={sheets ? 'Search images and sprite sheets' : 'Search images'}
+          placeholder={pixelDocs ? 'Search pixel art and images' : sheets ? 'Search images and sprite sheets' : 'Search images'}
           aria-label={ariaLabel}
           role="combobox"
           aria-expanded
@@ -100,7 +105,9 @@ export function ImagePicker({
         {rows.length === 0 ? (
           <div role="presentation" className="px-2 py-4 text-center text-xs text-fg-subtle">
             {all.length === 0
-              ? 'This project has no images yet. Add PNG files to the project folder, or ask the AI to make some.'
+              ? pixelDocs
+                ? 'This project has no pixel art or images yet. Draw your own, add PNG files to the project folder, or ask the AI to draw some.'
+                : 'This project has no images yet. Add PNG files to the project folder, or ask the AI to make some.'
               : 'No image matches.'}
           </div>
         ) : (
@@ -109,6 +116,7 @@ export function ImagePicker({
             const selected = none ? value === null || value === '' : value === path
             const name = none ? 'None' : path.slice(path.lastIndexOf('/') + 1)
             const folder = none ? '' : parentFolder(path)
+            const doc = !none && path.toLowerCase().endsWith('.pixel.json')
             return (
               <div
                 key={path}
@@ -126,6 +134,10 @@ export function ImagePicker({
                   <span className="flex size-8 shrink-0 items-center justify-center text-fg-subtle">
                     <CircleSlash size={14} strokeWidth={1.75} aria-hidden />
                   </span>
+                ) : doc ? (
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-success-soft text-success">
+                    <Brush size={14} strokeWidth={1.75} aria-hidden />
+                  </span>
                 ) : (
                   <AssetThumb path={path} box={32} />
                 )}
@@ -133,7 +145,7 @@ export function ImagePicker({
                   <span className="truncate text-sm text-fg">{name}</span>
                   {none ? null : (
                     <span className="truncate text-xs text-fg-subtle">
-                      {/.rig.json$/i.test(path) ? 'Layered character' : isSpriteSheetPath(path) ? 'Sprite sheet' : parts.has(path) ? 'Part of a layered character' : 'Image'}
+                      {doc ? 'Pixel art' : /.rig.json$/i.test(path) ? 'Layered character' : isSpriteSheetPath(path) ? 'Sprite sheet' : parts.has(path) ? 'Part of a layered character' : 'Image'}
                       {partCount.get(path) ? ` · ${partCount.get(path)} parts (search to pick one)` : folder ? ` · ${folder}` : ''}
                     </span>
                   )}

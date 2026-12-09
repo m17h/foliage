@@ -11,18 +11,23 @@ import { defaultTimes, renderContactSheet } from './stage'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { fieldWords } from '@shared/effects/edit'
 import { aiChangeEffect, ownCopy } from './effect-files'
+import { editorPictures } from './pictures'
 
 type Handlers = { [M in keyof EffectRpcMethods]: (params: EffectRpcMethods[M]['params']) => Promise<EffectRpcMethods[M]['result']> }
 
 export const effectSchemas = effectRpcSchemas
 
 /** Loads an effect fresh (the AI may have just written the file); throws the file's problems. */
-export async function loadEffectFresh(ref: string): Promise<{ doc: EffectDoc; warnings: string[] }> {
+export async function loadEffectFresh(ref: string, options: { freshPictures?: boolean } = {}): Promise<{ doc: EffectDoc; warnings: string[] }> {
   const warnings: string[] = []
   let error = ''
-  const assets = new EffectAssets({ url: projectFileUrl, warn: (message) => (message.includes('not valid') || message.includes('not found') || message.includes('no built-in') ? (error = message) : warnings.push(message)) })
+  const assets = new EffectAssets({ url: projectFileUrl, warn: (message) => (message.includes('not valid') || message.includes('not found') || message.includes('no built-in') ? (error = message) : warnings.push(message)), pictures: editorPictures })
   const doc = await assets.load(ref)
   if (!doc) throw new Error(error || `Effect "${ref}" could not be loaded.${isBuiltinEffect(ref) ? ` Built-ins: ${BUILTIN_EFFECT_IDS.join(', ')}.` : ''}`)
+  // Its own pictures and palette, ready before anything draws it (contact sheets, thumbnails).
+  if (options.freshPictures) for (const file of editorPictures.files(doc)) editorPictures.invalidate(file)
+  await editorPictures.load(doc)
+  for (const problem of editorPictures.problems(doc)) warnings.push(problem)
   return { doc, warnings }
 }
 
@@ -88,7 +93,8 @@ export const effectHandlers: Handlers = {
         notes.push(`Kept what the user set by hand: ${kept}. Pass force: true only if they asked to change these.`)
       }
     }
-    const { doc, warnings } = await loadEffectFresh(ref)
+    // The AI may have just drawn or changed a picture: its files are read again.
+    const { doc, warnings } = await loadEffectFresh(ref, { freshPictures: true })
     const times = p.times ?? defaultTimes(doc)
     const canvas = renderContactSheet(doc, { times, pixel: p.pixel, color, size, cell: 220 })
     const base64 = canvas.toDataURL('image/png').split(',')[1] ?? ''

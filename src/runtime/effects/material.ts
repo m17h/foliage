@@ -1,17 +1,23 @@
 /**
  * The particle material: instanced quads that face the camera, stretch along
  * their motion, lie on the ground or stand upright; pictures from the
- * engine's atlas (flipbooks blend between frames); soft edges where they
+ * engine's atlas (flipbooks blend between frames) or the project's own
+ * (`render.picture`, a texture each: runtime/effects/pictures.ts); soft edges where they
  * meet the ground; the world fog (additive particles fade out with distance,
  * covering ones melt into the fog color); lit particles take the scene's
  * light color; HDR brightness glows through the post stack's bloom.
  *
  * Pixel art: positions and sizes snap to the art's pixel grid, the picture is
  * sampled once per art pixel with a hard (dithered) edge and gradients keep
- * few colors, so effects in 2D look drawn, never blurry.
+ * few colors, so effects in 2D look drawn, never blurry. Seen by a 2D
+ * (orthographic) camera, every art pixel of the world's grid reads the
+ * picture at its middle, so turned particles are redrawn in upright pixels
+ * (never a rotated grid) and line up with the sprites around them. Project
+ * pictures (`render.picture`) show one picture pixel per art pixel, grow in
+ * whole steps and turn in quarter turns; `pixel.palette` snaps every color.
  *
  * Instance layout (16 floats): position xyz + size, color rgb + alpha,
- * velocity xyz + rotation, life 0..1, random, ground height, spare.
+ * velocity xyz + rotation, life 0..1, random, ground height, seconds lived.
  */
 import {
   ClampToEdgeWrapping,
@@ -36,6 +42,7 @@ import {
 import type { BlendMode, ParticleAlign, ParticleShape } from '@shared/effects/format'
 import { worldFogUniforms, WORLD_FOG_FUNCTIONS } from '../render/world/fog'
 import { ATLAS_COLUMNS, ATLAS_HEIGHT, ATLAS_ROWS, ATLAS_WIDTH, particleAtlas, SHAPE_TILES } from './shapes'
+import { MAX_LOCK_COLORS, paletteUniform } from './pictures'
 
 export const INSTANCE_FLOATS = 16
 
@@ -104,28 +111,64 @@ uniform float uStretch;
 uniform float uAspect;
 uniform vec3 uPixel; // on, art pixels per meter, screen pixels per art pixel (unused)
 uniform float uLocal;
+#ifdef PICTURE
+uniform vec4 uPicSize; // frame width px, frame height px, reference size (m), unused
+#endif
 varying vec2 vUv;
 varying vec4 vColor;
 varying vec3 vWorld;
 varying float vGround;
 varying float vLife;
 varying float vRand;
-varying float vSizePx;
+varying float vAge;
+varying vec2 vSizePx;
 varying float vSize;
 varying float vViewZ;
+varying vec3 vCenter;
+varying vec3 vRight;
+varying vec3 vUp;
+
+#define QUARTER_TURN 1.5707963267948966
+
+// Art pixels a picture side takes at relative size s: whole multiples growing, whole pixels shrinking (picture.ts pixelSpan).
+float pixelSpan( float pixels, float s ) {
+  return s >= 1.0 ? pixels * max( 1.0, floor( s + 0.5 ) ) : max( 1.0, floor( pixels * s + 0.5 ) );
+}
 
 void main() {
   vec3 center = ( modelMatrix * vec4( iPos.xyz, 1.0 ) ).xyz;
   float size = iPos.w;
   float ppu = uPixel.y;
-  if ( uPixel.x > 0.5 ) {
-    center = floor( center * ppu + 0.5 ) / ppu;
-    size = max( 1.0, floor( size * ppu + 0.5 ) ) / ppu;
-  }
-  vSizePx = size * ppu;
-  vSize = size;
-  vec2 c = position.xy;
+  bool pixel = uPixel.x > 0.5;
   float rot = iVel.w;
+  // Width and height of the quad (meters).
+  float w = size * uAspect;
+  float h = size;
+  #ifdef PICTURE
+    w *= uPicSize.x / max( uPicSize.y, 1.0 );
+    if ( pixel ) {
+      // One picture pixel is one art pixel; sizes change in whole steps; quarter turns only.
+      float rel = size / max( uPicSize.z, 1e-6 );
+      w = pixelSpan( uPicSize.x, rel * uAspect ) / ppu;
+      h = pixelSpan( uPicSize.y, rel ) / ppu;
+      rot = floor( rot / QUARTER_TURN + 0.5 ) * QUARTER_TURN;
+    }
+  #else
+    if ( pixel ) {
+      w = max( 1.0, floor( w * ppu + 0.5 ) ) / ppu;
+      h = max( 1.0, floor( h * ppu + 0.5 ) ) / ppu;
+    }
+  #endif
+  if ( pixel ) {
+    // Edges on the art's pixel grid: odd sizes center on the middle of a pixel.
+    float turned = mod( floor( rot / QUARTER_TURN + 0.5 ), 2.0 );
+    vec2 halfPx = ( turned > 0.5 ? vec2( h, w ) : vec2( w, h ) ) * ppu * 0.5;
+    center.xy = ( floor( center.xy * ppu - halfPx + 0.5 ) + halfPx ) / ppu;
+    center.z = floor( center.z * ppu + 0.5 ) / ppu;
+  }
+  vSizePx = vec2( w, h ) * ppu;
+  vSize = max( w, h );
+  vec2 c = position.xy;
   float cr = cos( rot );
   float sr = sin( rot );
   vec3 camRight = vec3( viewMatrix[ 0 ][ 0 ], viewMatrix[ 1 ][ 0 ], viewMatrix[ 2 ][ 0 ] );
@@ -139,28 +182,38 @@ void main() {
     vec3 flatVel = vel - dot( vel, toCam ) * toCam;
     float speed = length( flatVel );
     vec3 dir = speed > 1e-4 ? flatVel / speed : camUp;
-    float len = size + length( vel ) * uStretch;
+    float len = h + length( vel ) * uStretch;
     up = dir * len;
-    right = normalize( cross( dir, toCam ) ) * size * uAspect;
+    right = normalize( cross( dir, toCam ) ) * w;
   #elif ALIGN == 2
-    right = vec3( cr, 0.0, sr ) * size * uAspect;
-    up = vec3( sr, 0.0, -cr ) * size; // faces up (right x up = +Y)
+    right = vec3( cr, 0.0, sr ) * w;
+    up = vec3( sr, 0.0, -cr ) * h; // faces up (right x up = +Y)
   #elif ALIGN == 3
     vec3 side = cross( vec3( 0.0, 1.0, 0.0 ), toCam );
     side = length( side ) > 1e-4 ? normalize( side ) : camRight;
-    right = side * size * uAspect;
-    up = vec3( 0.0, 1.0, 0.0 ) * size;
+    right = side * w;
+    up = vec3( 0.0, 1.0, 0.0 ) * h;
   #else
-    right = ( camRight * cr + camUp * sr ) * size * uAspect;
-    up = ( -camRight * sr + camUp * cr ) * size;
+    right = ( camRight * cr + camUp * sr ) * w;
+    up = ( -camRight * sr + camUp * cr ) * h;
   #endif
-  vec3 world = center + right * c.x + up * c.y;
+  // Pixel art seen by a 2D camera samples the picture on the world's pixel grid (fragment shader), so the quad
+  // grows by an art pixel each way: whole pixels at its edges are drawn whole, turned or not.
+  vec2 grow = vec2( 1.0 );
+  #if ALIGN != 2
+    if ( pixel && ortho ) grow = 1.0 + 2.0 / max( vec2( length( right ), length( up ) ) * ppu, vec2( 1e-3 ) );
+  #endif
+  vec3 world = center + right * c.x * grow.x + up * c.y * grow.y;
   vWorld = world;
-  vUv = c + 0.5;
+  vCenter = center;
+  vRight = right;
+  vUp = up;
+  vUv = c * grow + 0.5;
   vColor = iColor;
   vLife = iMisc.x;
   vRand = iMisc.y;
   vGround = iMisc.z;
+  vAge = iMisc.w;
   vec4 mvPosition = viewMatrix * vec4( world, 1.0 );
   vViewZ = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
@@ -181,15 +234,30 @@ uniform vec3 uPixel;
 uniform float uAdditive;
 uniform float uNearFade;
 uniform float uGlowPixel;
+uniform float uBright;
+#ifdef PICTURE
+uniform sampler2D uPicture;
+uniform vec4 uPicGrid; // columns, rows, frames used, play (0 over life, 1 random frame, 2 frames per second)
+uniform vec4 uPicAnim; // frames per second, loop, plays per life, tint
+uniform vec4 uPicSize; // frame width px, frame height px, reference size (m), unused
+#endif
+#ifdef PALETTE
+uniform vec3 uPalette[ ${MAX_LOCK_COLORS} ]; // OKLab
+uniform int uPaletteCount;
+#endif
 varying vec2 vUv;
 varying vec4 vColor;
 varying vec3 vWorld;
 varying float vGround;
 varying float vLife;
 varying float vRand;
-varying float vSizePx;
+varying float vAge;
+varying vec2 vSizePx;
 varying float vSize;
 varying float vViewZ;
+varying vec3 vCenter;
+varying vec3 vRight;
+varying vec3 vUp;
 ${SOFT_DEPTH_GLSL}
 
 vec4 tileSample( float tile, vec2 uv ) {
@@ -198,6 +266,67 @@ vec4 tileSample( float tile, vec2 uv ) {
   vec2 st = ( cell + vec2( inset.x, 1.0 - inset.y ) ) / vec2( ${ATLAS_COLUMNS}.0, ${ATLAS_ROWS}.0 );
   return texture2D( uAtlas, st );
 }
+
+#ifdef PICTURE
+// The frame a particle shows (shared/effects/picture.ts pictureFrame computes the same).
+float pictureFrame() {
+  float n = uPicGrid.z;
+  if ( n <= 1.0 ) return 0.0;
+  if ( uPicGrid.w > 1.5 ) {
+    float step = floor( max( vAge, 0.0 ) * uPicAnim.x );
+    if ( uPicAnim.y > 0.5 ) return mod( step + floor( vRand * n ), n );
+    return min( n - 1.0, step );
+  }
+  if ( uPicGrid.w > 0.5 ) return min( n - 1.0, floor( vRand * n ) );
+  if ( uPicAnim.z <= 1.0 && vLife >= 1.0 ) return n - 1.0;
+  float t = max( vLife, 0.0 ) * max( 0.0001, uPicAnim.z );
+  return min( n - 1.0, floor( fract( t ) * n ) );
+}
+
+vec4 pictureSample( vec2 uv ) {
+  float f = pictureFrame();
+  vec2 cell = vec2( mod( f, uPicGrid.x ), floor( f / uPicGrid.x ) );
+  vec2 inset = clamp( uv, 0.5 / uPicSize.xy, 1.0 - 0.5 / uPicSize.xy );
+  return texture2D( uPicture, ( cell + vec2( inset.x, 1.0 - inset.y ) ) / uPicGrid.xy );
+}
+#endif
+
+#ifdef PALETTE
+// OKLab (a perceptual color space: the nearest palette color is the one that looks nearest).
+vec3 toOklab( vec3 c ) {
+  c = max( c, vec3( 0.0 ) );
+  float l = pow( 0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b, 1.0 / 3.0 );
+  float m = pow( 0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b, 1.0 / 3.0 );
+  float s = pow( 0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b, 1.0 / 3.0 );
+  return vec3( 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s );
+}
+vec3 fromOklab( vec3 lab ) {
+  float l = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
+  float m = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
+  float s = lab.x - 0.0894841775 * lab.y - 1.291485548 * lab.z;
+  l = l * l * l;
+  m = m * m * m;
+  s = s * s * s;
+  return vec3( 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s );
+}
+// The nearest palette color (palette in OKLab).
+vec3 paletteLock( vec3 c ) {
+  if ( uPaletteCount <= 0 ) return c;
+  vec3 lab = toOklab( c );
+  float best = 1e9;
+  vec3 pick = lab;
+  for ( int i = 0; i < ${MAX_LOCK_COLORS}; i ++ ) {
+    if ( i >= uPaletteCount ) break;
+    vec3 d = lab - uPalette[ i ];
+    float e = dot( d, d );
+    if ( e < best ) {
+      best = e;
+      pick = uPalette[ i ];
+    }
+  }
+  return fromOklab( pick );
+}
+#endif
 
 float bayer4( vec2 p ) {
   vec2 q = mod( floor( p ), 4.0 );
@@ -215,26 +344,48 @@ float bayer4( vec2 p ) {
 void main() {
   vec2 uv = vUv;
   bool pixel = uPixel.x > 0.5;
-  if ( pixel ) {
-    float n = max( 1.0, floor( vSizePx + 0.5 ) );
+  bool onGrid = false;
+  #if ALIGN != 2
+    if ( pixel && isOrthographic ) {
+      // Pixel art in 2D: each pixel of the world's art grid reads the picture at its middle, so a turned or
+      // stretched particle is redrawn in upright pixels (never a rotated grid) and lines up with sprites.
+      vec2 cellCenter = ( floor( vWorld.xy * uPixel.y ) + 0.5 ) / uPixel.y;
+      vec3 d = vec3( cellCenter, vWorld.z ) - vCenter;
+      uv = vec2( dot( d, vRight ) / max( dot( vRight, vRight ), 1e-12 ), dot( d, vUp ) / max( dot( vUp, vUp ), 1e-12 ) ) + 0.5;
+      if ( uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 ) discard;
+      onGrid = true;
+    }
+  #endif
+  if ( pixel && !onGrid ) {
+    vec2 n = max( vec2( 1.0 ), floor( vSizePx + 0.5 ) );
     uv = ( floor( uv * n ) + 0.5 ) / n;
-    // Tiny particles (1-3 art pixels) read their picture near its middle, so they never vanish.
-    uv = 0.5 + ( uv - 0.5 ) * clamp( ( n - 1.0 ) / max( n, 1.0 ), 0.0, 1.0 ) * min( 1.0, n / 4.0 );
   }
-  float frames = uTile.y;
   vec4 tex;
-  if ( frames > 1.0 ) {
-    float f = fract( vLife * uTile.z + vRand ) * frames;
-    float f0 = floor( f );
-    float f1 = mod( f0 + 1.0, frames );
-    vec4 a = tileSample( uTile.x + f0, uv );
-    vec4 b = tileSample( uTile.x + f1, uv );
-    tex = pixel ? a : mix( a, b, fract( f ) );
-  } else {
-    tex = tileSample( uTile.x, uv );
-  }
+  vec3 color;
+  #ifdef PICTURE
+    tex = pictureSample( uv );
+    // Tinted: the picture takes the color over life; else its own colors (brightness still applies).
+    color = uPicAnim.w > 0.5 ? tex.rgb * vColor.rgb : tex.rgb * uBright;
+  #else
+    if ( pixel ) {
+      // Tiny particles (1-3 art pixels) read their picture near its middle, so they never vanish.
+      vec2 n = max( vec2( 1.0 ), floor( vSizePx + 0.5 ) );
+      uv = 0.5 + ( uv - 0.5 ) * clamp( ( n - 1.0 ) / max( n, vec2( 1.0 ) ), 0.0, 1.0 ) * min( vec2( 1.0 ), n / 4.0 );
+    }
+    float frames = uTile.y;
+    if ( frames > 1.0 ) {
+      float f = fract( vLife * uTile.z + vRand ) * frames;
+      float f0 = floor( f );
+      float f1 = mod( f0 + 1.0, frames );
+      vec4 a = tileSample( uTile.x + f0, uv );
+      vec4 b = tileSample( uTile.x + f1, uv );
+      tex = pixel ? a : mix( a, b, fract( f ) );
+    } else {
+      tex = tileSample( uTile.x, uv );
+    }
+    color = tex.rgb * vColor.rgb;
+  #endif
   float alpha = tex.a * vColor.a;
-  vec3 color = tex.rgb * vColor.rgb;
   if ( uLit > 0.5 ) color *= uLight + uOwnLight;
   if ( uTile.w > 0.0 ) {
     float tw = sin( vLife * 90.0 + vRand * 40.0 ) * 0.5 + 0.5;
@@ -260,6 +411,13 @@ void main() {
       else if ( a > halo ) { alpha = 1.0; color *= 0.42; }
       else alpha = 0.0;
     } else alpha = a > threshold + 0.1 ? 1.0 : 0.0;
+    #ifdef PALETTE
+      #ifdef PICTURE
+        if ( uPicAnim.w > 0.5 ) color = paletteLock( color );
+      #else
+        color = paletteLock( color );
+      #endif
+    #endif
   }
   if ( alpha < 0.002 ) discard;
   #ifdef USE_FOG
@@ -298,6 +456,65 @@ export interface ParticleMaterialOptions {
   /** Pixel art: art pixels per meter (0 smooth). */
   pixelsPerUnit: number
   local: boolean
+  /** The part draws a picture of the project (`render.picture`): set it with `setParticlePicture` once loaded. */
+  picture?: boolean
+  /** Pixel art snaps every color to a palette (`pixel.palette`): set it with `setParticlePalette`. */
+  palette?: boolean
+  /** Its brightness (pictures that keep their own colors are multiplied by it). */
+  brightness?: number
+  /**
+   * Exact colors, like unlit sprites (pixel art with a palette, or showing a
+   * picture's own colors): not tone mapped, and glowing parts cover instead of
+   * adding, so what is drawn is exactly the palette's or the picture's colors.
+   */
+  exact?: boolean
+}
+
+let blankTexture: DataTexture | null = null
+/** A see-through pixel: what a picture shows until it has loaded. */
+function blank(): DataTexture {
+  if (blankTexture) return blankTexture
+  blankTexture = new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat, UnsignedByteType)
+  blankTexture.needsUpdate = true
+  return blankTexture
+}
+
+/** How a part plays its picture (from `render.picture` and the loaded file). */
+export interface PictureSettings {
+  texture: Texture | null
+  columns: number
+  rows: number
+  /** Frames used. */
+  frames: number
+  frameWidth: number
+  frameHeight: number
+  /** 0 over life, 1 one random frame, 2 frames per second. */
+  play: number
+  fps: number
+  loop: boolean
+  /** Plays per life (render.frames). */
+  repeats: number
+  tint: boolean
+  /** Particle size (meters) at which the picture shows at its own pixel size in pixel art. */
+  referenceSize: number
+}
+
+export function setParticlePicture(material: ShaderMaterial, p: PictureSettings): void {
+  const u = material.uniforms
+  if (!u.uPicture) return
+  u.uPicture.value = p.texture ?? blank()
+  ;(u.uPicGrid!.value as Vector4).set(p.columns, p.rows, Math.max(1, p.frames), p.play)
+  ;(u.uPicAnim!.value as Vector4).set(p.fps, p.loop ? 1 : 0, Math.max(0.0001, p.repeats), p.tint ? 1 : 0)
+  ;(u.uPicSize!.value as Vector4).set(Math.max(1, p.frameWidth), Math.max(1, p.frameHeight), Math.max(1e-6, p.referenceSize), 0)
+}
+
+/** The palette pixel-art colors snap to (null: none). */
+export function setParticlePalette(material: ShaderMaterial, colors: readonly string[] | null): void {
+  const u = material.uniforms
+  if (!u.uPalette) return
+  const { values, count } = paletteUniform(colors, u.uPalette.value as Float32Array<ArrayBuffer>)
+  u.uPalette.value = values
+  u.uPaletteCount!.value = count
 }
 
 export function createParticleMaterial(options: ParticleMaterialOptions): ShaderMaterial {
@@ -314,18 +531,34 @@ export function createParticleMaterial(options: ParticleMaterialOptions): Shader
     uOwnLight: { value: new Vector3() },
     uPixel: { value: new Vector3(options.pixelsPerUnit > 0 ? 1 : 0, Math.max(1, options.pixelsPerUnit), 1) },
     // Pixel art draws solid pixels on its grid; additive ones add light (2D layers composite premultiplied color).
-    uAdditive: { value: options.blend === 'add' ? 1 : 0 },
+    uAdditive: { value: options.blend === 'add' && !options.exact ? 1 : 0 },
     uNearFade: { value: options.pixelsPerUnit > 0 ? 0 : 0.6 },
     uGlowPixel: { value: options.pixelsPerUnit > 0 && options.blend === 'add' && (options.shape === 'glow' || options.shape === 'spark' || options.shape === 'star') ? 1 : 0 },
     uLocal: { value: options.local ? 1 : 0 },
+    uBright: { value: options.brightness ?? 1 },
     ...worldFogUniforms,
     ...effectDepth,
   })
+  const defines: Record<string, number> = { ALIGN: ALIGN_INDEX[options.align] }
+  if (options.picture) {
+    defines.PICTURE = 1
+    Object.assign(uniforms, {
+      uPicture: { value: blank() },
+      uPicGrid: { value: new Vector4(1, 1, 1, 0) },
+      uPicAnim: { value: new Vector4(12, 1, 1, 0) },
+      uPicSize: { value: new Vector4(16, 16, 1, 0) },
+    })
+    uniforms.uGlowPixel!.value = 0
+  }
+  if (options.palette) {
+    defines.PALETTE = 1
+    Object.assign(uniforms, { uPalette: { value: new Float32Array(MAX_LOCK_COLORS * 3) }, uPaletteCount: { value: 0 } })
+  }
   const material = new ShaderMaterial({
     uniforms,
     vertexShader,
     fragmentShader,
-    defines: { ALIGN: ALIGN_INDEX[options.align] },
+    defines,
     side: DoubleSide,
     transparent: true,
     depthWrite: false,
@@ -334,9 +567,10 @@ export function createParticleMaterial(options: ParticleMaterialOptions): Shader
   })
   material.blending = CustomBlending
   material.blendSrc = OneFactor
-  material.blendDst = options.blend === 'add' ? OneFactor : OneMinusSrcAlphaFactor
+  material.blendDst = options.blend === 'add' && !options.exact ? OneFactor : OneMinusSrcAlphaFactor
   material.blendSrcAlpha = OneFactor
   material.blendDstAlpha = OneMinusSrcAlphaFactor
+  if (options.exact) material.toneMapped = false
   // Sharp pixel art samples the atlas without mipmap blur.
   if (options.pixelsPerUnit > 0) material.uniforms.uAtlas!.value = pixelAtlasTexture()
   return material

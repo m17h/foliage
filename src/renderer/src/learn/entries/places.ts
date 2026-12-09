@@ -215,10 +215,10 @@ export const PLACE_HOWTOS: HowTo[] = [
   {
     id: 'place.particles',
     title: 'Particles',
-    sentence: 'Change the effect itself: how many, how long they live, speed, gravity, size and color over life, the shape they come from. A change shows at once, also while playing; a built-in becomes your own copy.',
+    sentence: 'Change the effect itself: how many, how long they live, speed, gravity, size and color over life, the shape they come from, the picture each particle shows (a built-in one, your own image, or one you draw in Pixel Studio) and the palette it keeps to. A change shows at once, also while playing; a built-in becomes your own copy.',
     where: 'Select an effect › Inspector › Particles',
-    asks: ['edit particles', 'change the particle color', 'particle settings', 'make the fire taller', 'more sparks', 'edit effect without code', 'particle gravity', 'color over lifetime', 'emission rate', 'particle editor'],
-    keywords: 'particles emitter rate lifetime gradient curve burst vfx',
+    asks: ['edit particles', 'change the particle color', 'particle settings', 'make the fire taller', 'more sparks', 'edit effect without code', 'particle gravity', 'color over lifetime', 'emission rate', 'particle editor', 'draw my own particle', 'custom particle picture', 'particle sprite', 'effect palette'],
+    keywords: 'particles emitter rate lifetime gradient curve burst vfx picture texture sprite pixel palette',
     ask: 'Make this effect fit the scene better; keep the values I set by hand.',
     preview: { kind: 'effect', ref: 'builtin:campfire' },
     since: '2026-11-30',

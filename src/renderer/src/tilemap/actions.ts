@@ -106,6 +106,8 @@ export async function createTilemap(options: CreateTilemapOptions): Promise<{ id
   const name = options.name ?? info?.name ?? 'Map'
   const file = await freeTilemapPath(name)
   const { doc, data, settled } = generateMap({ start: options.start, size: options.size, look: options.look ?? sceneLook(), seed: options.seed ?? 1 + Math.floor(Math.random() * 99999), view: options.view, rough: options.rough, edges: options.edges })
+  // New maps have living water (reflections, waves); maps made before keep their plain water (shared/water).
+  doc.water ??= {}
   await addTilemap(file, doc, data)
   const entity = createEntity('empty', { parent: null })
   const position = options.position ?? centered(doc)

@@ -466,6 +466,23 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   the AI reads `engine_reference("layers")`; game code uses `game.layers`
   and `entity.layer`. See `src/shared/layers2d`, `src/runtime/render/layers2d`
   and `src/renderer/src/layers2d`.
+- **2D water is alive.** A tile map's `water` (map file; new maps have
+  `{}`, older maps keep plain water) and the Water area object (Add › More ›
+  Water area: a rectangle, its top the surface in side view) reflect what is
+  above them (side view: the picture above the surface flipped at it, glows
+  included; top-down: sprites at the edge upside down about their feet,
+  optional clouds), ripple in whole art pixels, tint and darken with depth,
+  wobble what is under them and can shimmer. Side-view surfaces are spring
+  columns: falling in, climbing out and wading make waves (and the `splash`
+  effect), the weather's wind small idle ones; they move only in Play. A water
+  pass draws each body after its own layer (the compositor ends shared
+  renders there) or over the finished picture in scenes without layers: one
+  picture copy and the water's own pixels, nothing without water in view.
+  Settings in the inspector (Water under Tilemap, the Water area's section;
+  Sprite › More › In water). Game code: `game.water` (surfaceAt, depthAt,
+  contains, splash, wave) and `entity.water`; the AI reads
+  `engine_reference("water")`. See `src/shared/water`, `src/runtime/water`
+  and `src/renderer/src/water`.
 - **Terrain is painted.** A `terrain` component points at
   `terrains/<name>.terrain.json` (size, layers, scatter types, water) and its
   folder of 128 x 128 tiles (heights, paint, ground cover, objects), each

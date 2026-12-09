@@ -17,8 +17,8 @@ import type { SplashOptions, Water, WaterBodyApi, WaterLook } from './api'
 /** Falling into water faster than this (m/s) plays the splash effect. */
 export const SPLASH_SPEED = 3.2
 /** How much of a fall's speed goes into the surface. */
-const ENTER_PUSH = 0.32
-const LEAVE_PUSH = 0.18
+const ENTER_PUSH = 0.9
+const LEAVE_PUSH = 0.3
 /** Wake of something moving sideways through the surface (per m/s, per second). */
 const WAKE = 2.2
 /** Least time between two splash effects of one object (s). */
@@ -219,7 +219,7 @@ function splashIn(system: WaterSystem, bodies: readonly WaterBody[], x: number, 
   if (!hit) return false
   if (!hit.body.waves) hit.body.makeWaves()
   const s = Math.max(0, Math.min(2, Number.isFinite(strength) ? strength : 0.5))
-  hit.body.push(x, hit.surface, -4 * s, 0.35 + 0.4 * s)
+  hit.body.push(x, hit.surface, -6 * s, 0.35 + 0.4 * s)
   if (s > 0.05) system.effectAt(hit.body, x, hit.surface, options.effect)
   return true
 }

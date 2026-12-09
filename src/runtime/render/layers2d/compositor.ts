@@ -924,7 +924,10 @@ export class Flat2DRenderer {
           }
         }
         const drawn = solo !== null ? layer.id === solo : layer.visible && layer.opacity > 0 && (group.length > 0 || !!layer.fill)
-        facts[i] = { drawn, seeThrough, tintable, tiled: isTiled(tiles[i]!), water: waterOf.has(i) }
+        // Water in view only: water elsewhere costs nothing (no split render, no pass).
+        const water = drawn && !!waterOf.get(i)?.some((b) => this.water!.inView(b, cam))
+        if (!water) waterOf.delete(i)
+        facts[i] = { drawn, seeThrough, tintable, tiled: isTiled(tiles[i]!), water }
       })
 
       // three's own lighting (lit sprites and meshes) in the file's units while drawing.
@@ -987,7 +990,7 @@ export class Flat2DRenderer {
             object.matrixWorld.elements[12]! -= dx
             object.matrixWorld.elements[13]! -= dy
           }
-          for (const li of s.layers) if (waterOf.has(li)) this.drawWater(waterOf.get(li)!, cams[li]!, picture)
+          for (const li of s.layers) if (waterOf.has(li)) this.drawWater(waterOf.get(li)!, cams[li]!, picture, groups[li]!)
           continue
         }
 
@@ -1073,7 +1076,7 @@ export class Flat2DRenderer {
         }
         if (glowSprites.length) glowUsed = this.drawGlows(group, cam, tiles[i]!) || glowUsed
         this.composite(layer, layerTarget, picture)
-        if (waterOf.has(i)) this.drawWater(waterOf.get(i)!, cam, picture)
+        if (waterOf.has(i)) this.drawWater(waterOf.get(i)!, cam, picture, group)
       }
 
       if (solo === null) {
@@ -1118,8 +1121,8 @@ export class Flat2DRenderer {
   }
 
   /** A layer's water over the picture drawn so far (reflecting the halos of glowing sprites drawn so far too). */
-  private drawWater(bodies: readonly WaterBody[], cam: AnyCamera, picture: WebGLRenderTarget | null): void {
-    this.water!.apply(this.renderer, cam, picture, { bodies, glow: this.glowStarted ? this.targets!.glow.texture : null })
+  private drawWater(bodies: readonly WaterBody[], cam: AnyCamera, picture: WebGLRenderTarget | null, objects: readonly Object3D[]): void {
+    this.water!.apply(this.renderer, cam, picture, { bodies, glow: this.glowStarted ? this.targets!.glow.texture : null, objects })
     this.renderer.setRenderTarget(picture)
   }
 

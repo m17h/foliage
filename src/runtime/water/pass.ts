@@ -45,6 +45,12 @@ export interface WaterApplyOptions {
   bodies?: readonly WaterBody[]
   /** Halos of glowing sprites (the compositor's glow buffer), reflected too. */
   glow?: Texture | null
+  /**
+   * What may stand at the water's edge (top-down reflections): the compositor passes the objects of
+   * the water's layer, which it keeps hidden while it draws (they are shown just for the reflection).
+   * Default: everything shown under the scene.
+   */
+  objects?: readonly Object3D[]
 }
 
 /** Under `root` with everything above it shown. */
@@ -121,7 +127,7 @@ export class WaterPass {
     const height = Math.max(1, Math.floor(size.y))
     camera.updateMatrixWorld()
     // Only water in view.
-    const inView = list.filter((b) => this.onScreen(b, camera))
+    const inView = list.filter((b) => this.inView(b, camera))
     if (!inView.length) return
     this.ensure(width, height)
     const savedTarget = renderer.getRenderTarget()
@@ -135,7 +141,7 @@ export class WaterPass {
       renderer.copyFramebufferToTexture(this.source!)
       // Top-down reflections: sprites at the water's edge, upside down about their feet.
       const tops = inView.filter((b) => b.view === 'top' && b.settings.reflect && b.settings.strength > 0)
-      const reflected = tops.length ? this.drawReflections(renderer, camera, tops) : false
+      const reflected = tops.length ? this.drawReflections(renderer, camera, tops, options.objects) : false
       camera.layers.set(WATER_LAYER)
       for (const body of inView) {
         this.uniforms(body, camera, width, height, reflected, options.glow ?? null)
@@ -154,7 +160,8 @@ export class WaterPass {
     }
   }
 
-  private onScreen(body: WaterBody, camera: Camera): boolean {
+  /** Whether any of a body's water is in the camera's view. */
+  inView(body: WaterBody, camera: Camera): boolean {
     const geometry = body.mesh.geometry
     if (!geometry.boundingBox) geometry.computeBoundingBox()
     if (!geometry.boundingBox || geometry.boundingBox.isEmpty()) return false
@@ -243,9 +250,9 @@ export class WaterPass {
   }
 
   /** Sprites whose reflection reaches top-down water in view, upside down about their feet; false when none. */
-  private drawReflections(renderer: WebGLRenderer, camera: Camera, bodies: readonly WaterBody[]): boolean {
+  private drawReflections(renderer: WebGLRenderer, camera: Camera, bodies: readonly WaterBody[], objects: readonly Object3D[] | undefined): boolean {
     const root = this.root
-    if (!root) return false
+    if (!root && !objects) return false
     const boxes: Box3[] = []
     for (const body of bodies) {
       const geometry = body.mesh.geometry
@@ -253,7 +260,7 @@ export class WaterPass {
       boxes.push(new Box3().copy(geometry.boundingBox).applyMatrix4(body.mesh.matrixWorld))
     }
     const chosen: Object3D[] = []
-    root.traverseVisible((object) => {
+    const consider = (object: Object3D) => {
       const view = object.userData.spriteView as { component?: { reflect?: boolean; sort?: string } } | undefined
       if (!view || object.userData.layers2dFx || !(object as Mesh).isMesh) return
       const component = view.component ?? {}
@@ -270,8 +277,13 @@ export class WaterPass {
         chosen.push(object)
         return
       }
-    })
+    }
+    if (objects) for (const object of objects) consider(object)
+    else root!.traverseVisible(consider)
     if (!chosen.length) return false
+    // Objects the compositor hides while it draws are shown for this one render.
+    const shown = objects ? chosen.filter((o) => !o.visible) : []
+    for (const o of shown) o.visible = true
     const target = this.reflect!
     const saved = this.saved
     const hidden = this.hidden
@@ -300,6 +312,7 @@ export class WaterPass {
     } finally {
       for (const [o, m] of saved) o.matrixWorld.copy(m)
       for (const o of hidden) o.visible = true
+      for (const o of shown) o.visible = false
       saved.length = 0
       hidden.length = 0
       ;(this.stage as unknown as { children: Object3D[] }).children = []

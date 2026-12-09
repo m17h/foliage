@@ -15,7 +15,7 @@ import { WaterFields, type WaterBinding } from './WaterFields'
 /** A patch writing one field of a Water area (null when nothing changes or it would not be valid). */
 function setArea(entity: Entity, patch: Partial<WaterArea>) {
   const current = entity.components.water as WaterArea | undefined
-  if (!current) return null
+  if (!current || typeof current !== 'object') return null
   const next = { ...current, ...patch }
   const parsed = WaterAreaSchema.safeParse(next)
   if (!parsed.success || JSON.stringify(parsed.data) === JSON.stringify(current)) return null
@@ -23,7 +23,9 @@ function setArea(entity: Entity, patch: Partial<WaterArea>) {
 }
 
 export const WaterAreaSection = memo(function WaterAreaSection({ ids }: { ids: readonly string[] }) {
-  const areas = useEntitySlice(ids, (e) => e.components.water as WaterArea | undefined).filter((a): a is WaterArea => !!a)
+  // Read leniently: a component written by hand or by Claude may leave fields to their defaults.
+  const raws = useEntitySlice(ids, (e) => e.components.water as WaterArea | undefined)
+  const areas = raws.map((a) => (a ? WaterAreaSchema.safeParse(a) : null)).flatMap((p) => (p?.success ? [p.data] : []))
   const primary = areas[areas.length - 1]
   const label = () => `Edit ${describeEntities(ids)} water`
   const gestures = useMemo(() => new Map<string, Gesture<unknown>>(), [ids])

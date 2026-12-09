@@ -6,6 +6,7 @@
  */
 import { FILL_KINDS, FILL_MIX, MIX_INFO, MIX_MODES, SPRITE_MIX_MODES } from './format'
 import { MOODS_2D } from './moods'
+import { WATER_GUIDE } from '../water/guide'
 
 const code = (values: readonly string[]) => values.map((v) => `\`${v}\``).join(', ')
 
@@ -130,4 +131,6 @@ lantern: a child of the player with \`"light": { "kind": "point", "color":
 "#ffc477", "intensity": 1.4, "range": 6, "softness": 0.3, "flicker": 0.3 }\`, and
 \`"glow": { "light": 0, "halo": 1.2 }\` on the lantern sprite. Add
 \`"look": { "bloom": 0.45, "vignette": 0.2, "grade": "warm" }\` to the
-environment. \`capture_viewport\` and adjust.`
+environment. \`capture_viewport\` and adjust.
+
+${WATER_GUIDE}`

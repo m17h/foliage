@@ -196,7 +196,8 @@ void main() {
     float k = uReflect * exp( -depth / max( uFade, 0.05 ) ) * inside;
     color = mix( base, refl, clamp( k, 0.0, 1.0 ) );
   }
-  if ( uHasArt < 0.5 && vSeg.x > -0.5 && depthPx < artPx * ( uGrid.x > 0.5 ? 1.0 : 1.5 ) ) color = mix( color, vec3( 1.0 ), 0.45 );
+  // The surface line (it moves with the waves): bright on a Water area, a light touch over a tile map's own.
+  if ( vSeg.x > -0.5 && depthPx < artPx * ( uGrid.x > 0.5 ? 1.0 : 1.5 ) ) color = mix( color, vec3( 1.0 ), uHasArt > 0.5 ? 0.3 : 0.45 );
   gl_FragColor = vec4( color, 1.0 );
 }
 `

@@ -28,6 +28,7 @@ const SYNONYMS: Record<string, string[]> = {
   roll: ['dodge'], dodge: ['roll'], test: ['play_game', 'input', 'watch'],
   wind: ['weather', 'effects', 'wind'], grass: ['terrain', 'scatter', 'grass'], tree: ['terrain', 'scatter', 'plants'],
   rain: ['weather', 'effects'], snow: ['weather', 'effects'], fog: ['look', 'mood', 'mist'], footstep: ['sound', 'steps'],
+  water: ['reflection', 'waves', 'splash'], reflection: ['water', 'reflect'], pond: ['water'], lake: ['water'], waves: ['water', 'splash'], swim: ['water'],
 }
 
 function stem(word: string): string {

@@ -30,7 +30,7 @@ export interface WaveTuning {
 /** The springs for a "waves" setting (0 still .. 1 lively): lively water carries waves further. */
 export function waveTuning(waves: number): WaveTuning {
   const w = Math.min(1, Math.max(0, waves))
-  return { speed: 2.2 + 1.6 * w, tension: 6 + 4 * w, damping: 3.2 - 2.2 * w }
+  return { speed: 2.0 + 1.4 * w, tension: 30 + 30 * w, damping: 2.8 - 1.6 * w }
 }
 
 /** Idle waves from the wind at x (m) and time t (s): `wind` 0..1, `toward` -1..1 (its sideways direction), `waves` the setting. */
@@ -86,7 +86,7 @@ export class WaveColumns {
     const r = Math.max(this.spacing, radius)
     const i0 = Math.max(0, Math.floor((x - r) / this.spacing))
     const i1 = Math.min(this.count - 1, Math.ceil((x + r) / this.spacing))
-    const limit = 6
+    const limit = 8
     const dv = Math.max(-limit, Math.min(limit, velocity))
     for (let i = i0; i <= i1; i++) {
       const d = Math.abs(i * this.spacing - x) / r

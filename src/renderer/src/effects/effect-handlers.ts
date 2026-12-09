@@ -7,7 +7,12 @@ import { EffectAssets } from '@runtime/effects/assets'
 import { EffectSim, PARTICLE, PARTICLE_STRIDE } from '@runtime/effects/sim'
 import { projectFileUrl } from '@/lib/project-files'
 import { sceneStore } from '@/store/scene'
-import { defaultTimes, renderContactSheet } from './stage'
+import type { Look } from '@shared/look/schema'
+import { renderContactSheet } from './stage'
+import { sceneLook } from './workbench/scene-set'
+import { motionAt, motionSpan, sheetTimes, STAGE_STEP, type StageMotion } from './stage-time'
+import { gameSize } from './game-size'
+import { scenePixelsPerUnit } from '@/world/placed-art'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { fieldWords } from '@shared/effects/edit'
 import { aiChangeEffect, ownCopy } from './effect-files'
@@ -33,16 +38,39 @@ export async function loadEffectFresh(ref: string, options: { freshPictures?: bo
 
 const r1 = (v: number) => Math.round(v * 10) / 10
 
-/** Facts at each moment from the simulation alone (alive, how high and wide). */
-function facts(doc: EffectDoc, times: number[], options: { size?: number; seed?: number }): string[] {
+/**
+ * How the stage draws an effect for the AI, as the workbench draws it for the person: pixel art in
+ * a 2D scene that plays it (at the scene's pixels per meter), else smooth with the scene's bloom;
+ * and its size on the player's screen.
+ */
+export function viewSetup(doc: EffectDoc, ref: string, entity: string | null, pixelAsked: boolean | undefined): { pixel: boolean; pixelsPerUnit: number; look: Look | null; game: { pxPerMeter: number; label: string } } {
+  const scene = sceneStore.getState().doc
+  const plays = (e: { components: Record<string, unknown> }) => (e.components.effect as { effect?: unknown } | undefined)?.effect === ref
+  const user = entity ?? scene?.entities.find(plays)?.id ?? null
+  const inScene = !!scene && !!user
+  const pixel = pixelAsked ?? (inScene && scene.mode === '2d')
+  const pixelsPerUnit = doc.pixel.pixelsPerUnit ?? (inScene ? scenePixelsPerUnit(scene) : null) ?? 16
+  const game = gameSize(inScene ? scene : null, { entityId: user, pixel, pixelsPerUnit })
+  return { pixel, pixelsPerUnit, look: sceneLook(inScene ? scene : null, pixel, false), game: { pxPerMeter: game.pxPerMeter, label: game.label } }
+}
+
+/** Facts at each moment from the simulation alone (alive, how high and wide), stepped as the stage steps (moving with `motion`). */
+function facts(doc: EffectDoc, times: number[], options: { size?: number; seed?: number; motion?: StageMotion | null; pixel?: boolean }): string[] {
   const sim = new EffectSim(doc, { size: options.size, seed: options.seed ?? 7 })
-  const frame = { matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], windX: 0, windZ: 0, ground: () => 0 }
-  if (doc.prewarm && doc.loop) sim.warm(Math.min(6, doc.duration * 2), frame, 1 / 45)
+  const matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  const frame = { matrix, windX: 0, windZ: 0, ground: () => 0 }
+  if (doc.prewarm && doc.loop) sim.warm(Math.min(6, doc.duration * 2), frame, 1 / 30)
   const lines: string[] = []
-  let at = 0
+  let steps = 0
   for (const t of times) {
-    sim.warm(t - at, frame, 1 / 45)
-    at = t
+    for (const target = Math.round(t / STAGE_STEP); steps < target; ) {
+      steps++
+      const [x, y, z] = motionAt(options.motion ?? null, steps * STAGE_STEP, !options.pixel)
+      matrix[12] = x
+      matrix[13] = y
+      matrix[14] = z
+      sim.step(STAGE_STEP, frame)
+    }
     let minY = Infinity, maxY = -Infinity, maxR = 0
     const per: string[] = []
     for (const e of sim.emitters) {
@@ -95,12 +123,16 @@ export const effectHandlers: Handlers = {
     }
     // The AI may have just drawn or changed a picture: its files are read again.
     const { doc, warnings } = await loadEffectFresh(ref, { freshPictures: true })
-    const times = p.times ?? defaultTimes(doc)
-    const canvas = renderContactSheet(doc, { times, pixel: p.pixel, color, size, cell: 220 })
+    // Drawn as the person sees it in the workbench: the scene's pixels per meter, bloom in 3D, its size in the game.
+    const view = viewSetup(doc, ref, p.entity ?? null, p.pixel)
+    const motion: StageMotion | null = p.motion ? { path: p.motion.path, speed: p.motion.speed, span: motionSpan(doc.extent * (size ?? 1)) } : null
+    const times = p.times ?? sheetTimes(doc)
+    const canvas = renderContactSheet(doc, { times, pixel: view.pixel, pixelsPerUnit: view.pixelsPerUnit, color, size, cell: 220, look: view.look, motion, gameSize: view.game })
     const base64 = canvas.toDataURL('image/png').split(',')[1] ?? ''
     const sheet: EngineCapture = { mimeType: 'image/png', base64, width: canvas.width, height: canvas.height }
-    const head = `Effect "${doc.name}" (${ref}): ${doc.loop ? `loops every ${doc.duration} s` : `plays once over ${doc.duration} s`}, ${doc.emitters.length} emitter${doc.emitters.length > 1 ? 's' : ''} (${doc.emitters.map((e) => e.name).join(', ')}), about ${doc.extent} m across${doc.light ? `, light ${doc.light.color}` : ''}${p.pixel ? ', pixel art' : ''}. Top row neutral background, bottom row dark; ground at height 0.`
-    return { summary: [...notes, head, ...facts(doc, times, { size }), ...warnings.map((w) => `Note: ${w}`)].join('\n'), sheet }
+    const how = [view.pixel ? `pixel art at ${view.pixelsPerUnit} px a meter` : 'bloom as in the game', motion ? `moving along a ${motion.path} at ${motion.speed} m/s (${r1(motion.span)} m across)` : '']
+    const head = `Effect "${doc.name}" (${ref}): ${doc.loop ? `loops every ${doc.duration} s` : `plays once over ${doc.duration} s`}, ${doc.emitters.length} emitter${doc.emitters.length > 1 ? 's' : ''} (${doc.emitters.map((e) => e.name).join(', ')}), about ${doc.extent} m across${doc.light ? `, light ${doc.light.color}` : ''}; drawn with ${how.filter(Boolean).join(', ')}. Top row neutral background, bottom row dark; ground at height 0. The last column is its size on the player's screen (${view.game.label}): about ${Math.round(doc.extent * (size ?? 1) * view.game.pxPerMeter)} px across.`
+    return { summary: [...notes, head, ...facts(doc, times, { size, motion, pixel: view.pixel }), ...warnings.map((w) => `Note: ${w}`)].join('\n'), sheet }
   },
 }
 

@@ -1,12 +1,24 @@
 /**
- * The settings of the inspector's Particles section, in plain words: which
- * field of the effect file each one changes, how it reads and writes it, and
- * which control shows it. Common settings first; the rest is under More.
- * Pure (no React), so the editing model is unit tested: every setting writes
- * a valid effect and reads back what it wrote.
+ * The settings of an effect file in plain words: which field each one
+ * changes, how it reads and writes it, which control shows it, and where it
+ * shows. Pure (no React), so the editing model is unit tested: every setting
+ * writes a valid effect and reads back what it wrote.
+ *
+ * Two places show them:
+ *   - the inspector's Particles section: the `simple` settings (about six),
+ *     the rest of the plain ones under More, and "Open in workbench";
+ *   - the effect workbench: every setting, in named groups (`group`): the
+ *     part's common settings on top, then How many, Where they start,
+ *     Movement, Look, Colors, Trail, Hits the ground; for the effect itself
+ *     Effect, Light and Pixel art. Lists (bursts, chains between parts) have
+ *     their own editors there (workbench/).
+ *
+ * A setting added here (with a group) shows in the workbench by itself.
  */
 import {
   BLEND_MODES,
+  EFFECT_CATEGORIES,
+  EFFECT_PROPS,
   EMITTER_SHAPES,
   PARTICLE_ALIGNS,
   PARTICLE_SHAPES,
@@ -15,6 +27,7 @@ import {
   type Emitter,
   type ParticleShape,
 } from '@shared/effects/format'
+import { CATEGORY_LABELS } from '@shared/effects/library'
 import { docField, isPlainObject, readField, tidy, type EffectRaw, type FieldOp } from '@shared/effects/edit'
 import { paletteColors, paletteOps, pictureKind } from '@shared/effects/picture'
 
@@ -34,6 +47,34 @@ export type Control =
   | { kind: 'picture'; options: readonly { value: string; label: string }[] }
   /** A palette the whole effect moves onto: '' none, a built-in name or a project file. */
   | { kind: 'palette' }
+  /** A short list of colors (each particle picks one). */
+  | { kind: 'colors' }
+  /** Any of these, on or off (a list of the chosen values). */
+  | { kind: 'flags'; options: readonly { value: string; label: string }[] }
+  /** A sound ('' none): built-in or the project's. */
+  | { kind: 'sound' }
+
+/**
+ * Where a setting shows in the workbench: `common` on top of a part; named
+ * groups after it. `effect`, `light` and `pixel` are settings of the whole effect.
+ */
+export const FIELD_GROUPS = ['common', 'amount', 'start', 'motion', 'look', 'color', 'trail', 'ground', 'effect', 'light', 'pixel'] as const
+export type FieldGroup = (typeof FIELD_GROUPS)[number]
+
+/** Workbench group titles (sentence case, plain words). */
+export const GROUP_TITLES: Record<FieldGroup, string> = {
+  common: 'Part',
+  amount: 'How many',
+  start: 'Where they start',
+  motion: 'Movement',
+  look: 'Look',
+  color: 'Colors',
+  trail: 'Trail',
+  ground: 'Hits the ground',
+  effect: 'Effect',
+  light: 'Light',
+  pixel: 'Pixel art',
+}
 
 export interface ParticleField {
   id: string
@@ -44,8 +85,12 @@ export interface ParticleField {
   label: string
   hint: string
   control: Control
-  /** Under More. */
-  more?: boolean
+  /** Where it shows in the workbench. */
+  group: FieldGroup
+  /** The inspector's first view (the rest is under More); a function decides per part. */
+  simple?: boolean | ((emitter: Emitter, doc: EffectDoc) => boolean)
+  /** Shows only in the inspector (the workbench has a fuller editor for it) or only in the workbench. */
+  only?: 'inspector' | 'workbench'
   /** Shown only when this holds. */
   when?: (emitter: Emitter, doc: EffectDoc) => boolean
   /** Reads the value in effect (default: the field at `path`, defaults filled in). */
@@ -89,6 +134,7 @@ export const PICTURE_LABELS: Record<(typeof PARTICLE_SHAPES)[number], string> = 
 
 const BLEND_LABELS: Record<(typeof BLEND_MODES)[number], string> = { add: 'Glow', normal: 'Normal' }
 const ALIGN_LABELS: Record<(typeof PARTICLE_ALIGNS)[number], string> = { camera: 'The camera', velocity: 'Where they go', ground: 'Flat on the ground', upright: 'Upright' }
+const PROP_LABELS: Record<(typeof EFFECT_PROPS)[number], string> = { logs: 'Logs', stones: 'Stones', torch: 'Torch stick', brazier: 'Brazier' }
 
 const PLAY_LABELS: Record<(typeof PICTURE_PLAY_MODES)[number], string> = { life: 'Over its life', random: 'One at random', fps: 'Per second' }
 
@@ -132,27 +178,45 @@ function writeBurst(field: string, value: number, raw: EffectRaw, emitter: strin
   return [set(emitter, ['bursts'], [{ ...first, [field]: value }, ...list.slice(1)])]
 }
 
+const turbulenceStrength = (e: Emitter) => (typeof e.forces.turbulence === 'number' ? e.forces.turbulence : e.forces.turbulence.strength)
+
+/** Writes one field of the turbulence, turning a plain strength into `{ strength, scale, speed }` when needed. */
+function writeTurbulence(key: 'strength' | 'scale' | 'speed', value: unknown, raw: EffectRaw, emitter: string): FieldOp[] {
+  const now = readField(raw, { emitter, path: ['forces', 'turbulence'] })
+  if (isPlainObject(now)) return [set(emitter, ['forces', 'turbulence', key], value)]
+  if (key === 'strength') return [set(emitter, ['forces', 'turbulence'], value)]
+  return [set(emitter, ['forces', 'turbulence'], { strength: typeof now === 'number' ? now : 0, [key]: value })]
+}
+
+/** Loops: a stream (per second) is what people change; one-shots: their burst. */
+const burstFirst = (e: Emitter) => e.rate === 0 && e.bursts.length > 0
+
 export const PARTICLE_FIELDS: readonly ParticleField[] = [
-  // --- the effect: common
+  // --- the effect: how it plays (the inspector's first row)
   {
     id: 'loop',
     scope: 'effect',
     path: ['loop'],
     label: 'Plays',
     hint: 'Again and again (fire, fountains) or once (explosions, hits)',
+    group: 'effect',
+    simple: true,
     control: { kind: 'segmented', options: [{ value: 'loop', label: 'Repeats' }, { value: 'once', label: 'Once' }] },
     read: (_e, doc) => (doc.loop ? 'loop' : 'once'),
     write: (value) => [set(null, ['loop'], value === 'loop')],
   },
 
-  // --- the part: how many
-  { id: 'rate', scope: 'emitter', path: ['rate'], label: 'Per second', hint: 'How many particles come out each second', control: { kind: 'slider', min: 0, max: 300, step: 1, precision: 0 } },
+  // --- a part: the common settings
+  { id: 'rate', scope: 'emitter', path: ['rate'], label: 'Per second', hint: 'How many particles come out each second', group: 'common', simple: (e) => !burstFirst(e), control: { kind: 'slider', min: 0, max: 300, step: 1, precision: 0 } },
   {
     id: 'burst',
     scope: 'emitter',
     path: ['bursts'],
     label: 'Burst',
     hint: 'Particles all at once at the start of each cycle (0: none)',
+    group: 'amount',
+    only: 'inspector',
+    simple: burstFirst,
     control: { kind: 'number', min: 0, max: 5000, step: 1, precision: 0 },
     read: (e) => e.bursts[0]?.count ?? 0,
     write: (value, raw, emitter) => {
@@ -161,70 +225,52 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
       return writeBurst('count', count, raw, emitter)
     },
   },
-  // --- how long and how they move
-  { id: 'lifetime', scope: 'emitter', path: ['lifetime'], label: 'Lifetime', hint: 'Seconds each particle lives (shortest to longest)', control: { kind: 'range', min: 0.01, max: 60, step: 0.05, unit: ' s' } },
-  { id: 'speed', scope: 'emitter', path: ['speed'], label: 'Speed', hint: 'How fast they leave (meters per second, slowest to fastest)', control: { kind: 'range', min: 0, max: 100, step: 0.1, unit: ' m/s' } },
-  { id: 'spread', scope: 'emitter', path: ['spread'], label: 'Spread', hint: 'How far they stray from their direction', control: { kind: 'slider', min: 0, max: 180, step: 1, unit: '°', precision: 0 } },
-  { id: 'gravity', scope: 'emitter', path: ['forces', 'gravity'], label: 'Gravity', hint: 'Pulls them down; below 0 they rise like hot air (9.8 falls like a stone)', control: { kind: 'slider', min: -15, max: 15, step: 0.1, precision: 1 } },
-  // --- how they look over their life
-  { id: 'size', scope: 'emitter', path: ['size'], label: 'Size', hint: 'Particle size in meters (smallest to largest)', control: { kind: 'range', min: 0.001, max: 50, step: 0.01, unit: ' m' } },
-  { id: 'sizeOverLife', scope: 'emitter', path: ['sizeOverLife'], label: 'Size change', hint: 'Size over each particle’s life: grows or shrinks from birth (left) to end (right). Drag points; click to add one, double-click one to remove it', control: { kind: 'curve', max: 3 } },
-  { id: 'color', scope: 'emitter', path: ['color'], label: 'Colors', hint: 'Color over each particle’s life, from birth (left) to end (right). Click a mark to change its color, drag it to move it, click the bar to add one', control: { kind: 'gradient' } },
-  { id: 'opacity', scope: 'emitter', path: ['opacity'], label: 'Fade', hint: 'How visible they are over their life, from birth (left) to end (right). Drag points; click to add one, double-click one to remove it', control: { kind: 'curve', max: 1 } },
-  // --- where they come from
-  { id: 'shape', scope: 'emitter', path: ['shape', 'type'], label: 'Comes from', hint: 'The shape particles start in', control: { kind: 'select', options: opt(EMITTER_SHAPES, EMITTER_SHAPE_LABELS) } },
-  { id: 'radius', scope: 'emitter', path: ['shape', 'radius'], label: 'Radius', hint: 'How wide the shape is (meters)', control: { kind: 'number', min: 0, max: 1000, step: 0.05, unit: ' m', precision: 2 }, when: hasRadius },
-  { id: 'angle', scope: 'emitter', path: ['shape', 'angle'], label: 'Cone angle', hint: '0 a straight jet, 90 a half ball', control: { kind: 'slider', min: 0, max: 180, step: 1, unit: '°', precision: 0 }, when: (e) => e.shape.type === 'cone' },
-  { id: 'boxSize', scope: 'emitter', path: ['shape', 'size'], label: 'Box size', hint: 'Width, height and depth in meters', control: { kind: 'vec3', step: 0.1, unit: ' m' }, when: (e) => e.shape.type === 'box' },
+  { id: 'lifetime', scope: 'emitter', path: ['lifetime'], label: 'Lifetime', hint: 'Seconds each particle lives (shortest to longest)', group: 'common', simple: true, control: { kind: 'range', min: 0.01, max: 60, step: 0.05, unit: ' s' } },
+  { id: 'speed', scope: 'emitter', path: ['speed'], label: 'Speed', hint: 'How fast they leave (meters per second, slowest to fastest)', group: 'common', control: { kind: 'range', min: 0, max: 100, step: 0.1, unit: ' m/s' } },
+  { id: 'spread', scope: 'emitter', path: ['spread'], label: 'Spread', hint: 'How far they stray from their direction', group: 'common', control: { kind: 'slider', min: 0, max: 180, step: 1, unit: '°', precision: 0 } },
+  { id: 'gravity', scope: 'emitter', path: ['forces', 'gravity'], label: 'Gravity', hint: 'Pulls them down; below 0 they rise like hot air (9.8 falls like a stone)', group: 'common', control: { kind: 'slider', min: -15, max: 15, step: 0.1, precision: 1 } },
   {
-    id: 'lineLength',
+    id: 'swirl',
     scope: 'emitter',
-    path: ['shape', 'size'],
-    label: 'Length',
-    hint: 'How long the line is (meters, along X)',
-    control: { kind: 'number', min: 0, max: 1000, step: 0.1, unit: ' m', precision: 2 },
-    when: (e) => e.shape.type === 'line',
-    read: (e) => e.shape.size[0],
-    write: (value, _raw, emitter) => [set(emitter, ['shape', 'size'], [tidy(Number(value)), 0, 0])],
+    path: ['forces', 'turbulence'],
+    label: 'Swirl',
+    hint: 'Swirling motion (smoke, magic)',
+    group: 'common',
+    simple: true,
+    control: { kind: 'slider', min: 0, max: 10, step: 0.05, precision: 2 },
+    read: turbulenceStrength,
+    write: (value, raw, emitter) => writeTurbulence('strength', value, raw, emitter),
   },
-  // --- the look
+  { id: 'size', scope: 'emitter', path: ['size'], label: 'Size', hint: 'Particle size in meters (smallest to largest)', group: 'common', simple: true, control: { kind: 'range', min: 0.001, max: 50, step: 0.01, unit: ' m' } },
+  { id: 'sizeOverLife', scope: 'emitter', path: ['sizeOverLife'], label: 'Size change', hint: 'Size over each particle’s life: grows or shrinks from birth (left) to end (right). Drag points; click to add one, double-click one to remove it', group: 'common', control: { kind: 'curve', max: 3 } },
+  { id: 'color', scope: 'emitter', path: ['color'], label: 'Colors', hint: 'Color over each particle’s life, from birth (left) to end (right). Click a mark to change its color, drag it to move it, click the bar to add one', group: 'common', simple: true, control: { kind: 'gradient' } },
+  { id: 'opacity', scope: 'emitter', path: ['opacity'], label: 'Fade', hint: 'How visible they are over their life, from birth (left) to end (right). Drag points; click to add one, double-click one to remove it', group: 'common', control: { kind: 'curve', max: 1 } },
   {
     id: 'picture',
     scope: 'emitter',
     path: ['render', 'shape'],
     label: 'Picture',
     hint: 'What each particle looks like: a picture drawn by the engine, or your own (a pixel art document or an image)',
+    group: 'common',
+    simple: true,
     control: { kind: 'picture', options: opt(PARTICLE_SHAPES, PICTURE_LABELS) },
     read: (e) => pictureValue(e),
     write: (value, raw, emitter) => pictureOps(String(value), raw, emitter),
   },
-  { id: 'blend', scope: 'emitter', path: ['render', 'blend'], label: 'Mixing', hint: 'Glow adds light (fire, sparks, magic); Normal covers (smoke, dust, leaves)', control: { kind: 'segmented', options: opt(BLEND_MODES, BLEND_LABELS) } },
-  { id: 'brightness', scope: 'emitter', path: ['brightness'], label: 'Brightness', hint: 'Above 1 glows (fire 4–6, sparks 8–10)', control: { kind: 'slider', min: 0, max: 12, step: 0.1, precision: 1 } },
-  {
-    id: 'palette',
-    scope: 'effect',
-    path: ['pixel', 'palette'],
-    label: 'Palette',
-    hint: 'Moves every color of the effect onto a palette (one step to undo); in pixel art its colors then stay on it',
-    control: { kind: 'palette' },
-    read: (_e, doc) => (typeof doc.pixel.palette === 'string' ? doc.pixel.palette : doc.pixel.palette ? 'colors' : ''),
-    write: (value, raw) => {
-      const choice: PaletteChoice = typeof value === 'string' ? { spec: value, colors: paletteColors(value) } : (value as PaletteChoice)
-      if (choice.spec === 'colors') return []
-      return paletteOps(raw, choice.spec || undefined, choice.colors)
-    },
-  },
+  { id: 'blend', scope: 'emitter', path: ['render', 'blend'], label: 'Mixing', hint: 'Glow adds light (fire, sparks, magic); Normal covers (smoke, dust, leaves)', group: 'common', control: { kind: 'segmented', options: opt(BLEND_MODES, BLEND_LABELS) } },
+  { id: 'brightness', scope: 'emitter', path: ['brightness'], label: 'Brightness', hint: 'Above 1 glows (fire 4–6, sparks 8–10)', group: 'common', control: { kind: 'slider', min: 0, max: 12, step: 0.1, precision: 1 } },
 
-  // --- More: the part
-  { id: 'max', scope: 'emitter', path: ['max'], label: 'Most at once', hint: 'Particles alive at the same time at most', more: true, control: { kind: 'number', min: 1, max: 20000, step: 10, precision: 0 } },
-  { id: 'perMeter', scope: 'emitter', path: ['ratePerMeter'], label: 'Per meter moved', hint: 'Extra particles as the object moves (trails)', more: true, control: { kind: 'number', min: 0, max: 1000, step: 1, precision: 1 } },
+  // --- How many
+  { id: 'perMeter', scope: 'emitter', path: ['ratePerMeter'], label: 'Per meter moved', hint: 'Extra particles as the object moves (trails)', group: 'amount', control: { kind: 'number', min: 0, max: 1000, step: 1, precision: 1 } },
+  { id: 'max', scope: 'emitter', path: ['max'], label: 'Most at once', hint: 'Particles alive at the same time at most', group: 'amount', control: { kind: 'number', min: 1, max: 20000, step: 10, precision: 0 } },
   {
     id: 'burstCycles',
     scope: 'emitter',
     path: ['bursts'],
     label: 'Burst repeats',
     hint: 'How many times the burst comes each cycle',
-    more: true,
+    group: 'amount',
+    only: 'inspector',
     control: { kind: 'number', min: 1, max: 100, step: 1, precision: 0 },
     when: (e) => e.bursts.length > 0,
     read: (e) => e.bursts[0]?.cycles ?? 1,
@@ -236,132 +282,364 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
     path: ['bursts'],
     label: 'Repeats every',
     hint: 'Seconds between repeats of the burst',
-    more: true,
+    group: 'amount',
+    only: 'inspector',
     control: { kind: 'number', min: 0.01, max: 60, step: 0.05, unit: ' s', precision: 2 },
     when: (e) => (e.bursts[0]?.cycles ?? 1) > 1,
     read: (e) => e.bursts[0]?.interval ?? 0.1,
     write: (value, raw, emitter) => writeBurst('interval', tidy(Number(value)), raw, emitter),
   },
-  { id: 'delay', scope: 'emitter', path: ['delay'], label: 'Starts after', hint: 'Seconds into each cycle before this part starts', more: true, control: { kind: 'number', min: 0, max: 600, step: 0.05, unit: ' s', precision: 2 } },
-  { id: 'direction', scope: 'emitter', path: ['direction'], label: 'Direction', hint: 'Which way they leave (Y is up); balls send them outward', more: true, control: { kind: 'vec3', step: 0.1 } },
-  { id: 'velocity', scope: 'emitter', path: ['velocity'], label: 'Extra push', hint: 'Start velocity added to every particle (m/s)', more: true, control: { kind: 'vec3', step: 0.1, unit: ' m/s' } },
-  { id: 'inherit', scope: 'emitter', path: ['inherit'], label: 'Takes motion', hint: 'How much of the object\'s own motion new particles take', more: true, control: { kind: 'slider', min: 0, max: 1, step: 0.01, precision: 2 } },
-  { id: 'drag', scope: 'emitter', path: ['forces', 'drag'], label: 'Air drag', hint: 'How fast they lose speed', more: true, control: { kind: 'slider', min: 0, max: 10, step: 0.05, precision: 2 } },
-  { id: 'wind', scope: 'emitter', path: ['forces', 'wind'], label: 'Wind', hint: 'How much the scene\'s wind carries them (1 like a leaf)', more: true, control: { kind: 'slider', min: 0, max: 4, step: 0.05, precision: 2 } },
+  { id: 'delay', scope: 'emitter', path: ['delay'], label: 'Starts after', hint: 'Seconds into each cycle before this part starts', group: 'amount', control: { kind: 'number', min: 0, max: 600, step: 0.05, unit: ' s', precision: 2 } },
   {
-    id: 'swirl',
+    id: 'partStops',
     scope: 'emitter',
-    path: ['forces', 'turbulence'],
-    label: 'Swirl',
-    hint: 'Swirling motion (smoke, magic)',
-    more: true,
-    control: { kind: 'slider', min: 0, max: 10, step: 0.05, precision: 2 },
-    read: (e) => (typeof e.forces.turbulence === 'number' ? e.forces.turbulence : e.forces.turbulence.strength),
-    write: (value, raw, emitter) =>
-      isPlainObject(readField(raw, { emitter, path: ['forces', 'turbulence'] }))
-        ? [set(emitter, ['forces', 'turbulence', 'strength'], value)]
-        : [set(emitter, ['forces', 'turbulence'], value)],
-  },
-  { id: 'orbit', scope: 'emitter', path: ['forces', 'orbit'], label: 'Orbit', hint: 'Spin around the object\'s up axis (degrees per second: portals, whirls)', more: true, control: { kind: 'number', min: -3600, max: 3600, step: 5, unit: '°/s', precision: 0 } },
-  { id: 'rotation', scope: 'emitter', path: ['rotation'], label: 'Start turn', hint: 'How each particle is turned at birth (degrees)', more: true, control: { kind: 'range', min: -360, max: 360, step: 1, unit: '°' } },
-  { id: 'spin', scope: 'emitter', path: ['spin'], label: 'Spin', hint: 'Degrees per second each particle turns', more: true, control: { kind: 'range', min: -3600, max: 3600, step: 5, unit: '°/s' } },
-  { id: 'aspect', scope: 'emitter', path: ['aspect'], label: 'Width ÷ height', hint: '1 square, 2 twice as wide', more: true, control: { kind: 'number', min: 0.05, max: 20, step: 0.05, precision: 2 } },
-  { id: 'flicker', scope: 'emitter', path: ['flicker'], label: 'Twinkle', hint: 'Rapid on and off', more: true, control: { kind: 'slider', min: 0, max: 1, step: 0.01, precision: 2 } },
-  { id: 'align', scope: 'emitter', path: ['render', 'align'], label: 'Faces', hint: 'Which way each particle faces', more: true, control: { kind: 'select', options: opt(PARTICLE_ALIGNS, ALIGN_LABELS) } },
-  { id: 'stretch', scope: 'emitter', path: ['render', 'stretch'], label: 'Stretch', hint: 'Seconds of motion each particle stretches over (rain about 0.03)', more: true, control: { kind: 'number', min: 0, max: 2, step: 0.01, unit: ' s', precision: 3 }, when: (e) => e.render.align === 'velocity' },
-  { id: 'lit', scope: 'emitter', path: ['render', 'lit'], label: 'Lit by scene', hint: 'Shaded by the scene\'s light (smoke, dust)', more: true, control: { kind: 'switch' } },
-  { id: 'soft', scope: 'emitter', path: ['render', 'soft'], label: 'Soft edge', hint: 'Fades out within this many meters of the ground instead of cutting into it', more: true, control: { kind: 'number', min: 0, max: 20, step: 0.05, unit: ' m', precision: 2 } },
-  {
-    id: 'picturePlay',
-    scope: 'emitter',
-    path: ['render', 'picture', 'play'],
-    label: 'Frames play',
-    hint: 'How the picture\'s frames play: over each particle\'s life, one frame at random for each particle, or a set number per second',
-    more: true,
-    control: { kind: 'segmented', options: opt(PICTURE_PLAY_MODES, PLAY_LABELS) },
-    when: hasPicture,
-  },
-  { id: 'pictureFps', scope: 'emitter', path: ['render', 'picture', 'fps'], label: 'Frames a second', hint: 'How fast the picture\'s frames play', more: true, control: { kind: 'number', min: 0.1, max: 60, step: 1, precision: 1 }, when: (e) => e.render.picture?.play === 'fps', read: (e) => e.render.picture?.fps ?? 12 },
-  { id: 'pictureLoop', scope: 'emitter', path: ['render', 'picture', 'loop'], label: 'Repeats', hint: 'Starts the frames again after the last one (each particle from its own frame), or stays on the last one', more: true, control: { kind: 'switch' }, when: (e) => e.render.picture?.play === 'fps' },
-  {
-    id: 'pictureTint',
-    scope: 'emitter',
-    path: ['render', 'picture', 'tint'],
-    label: 'Takes colors',
-    hint: 'The picture takes the colors over life (white art turns the effect\'s colors); off keeps the picture\'s own colors',
-    more: true,
+    path: ['duration'],
+    label: 'Stops early',
+    hint: 'This part stops coming out before the cycle ends (off: it comes out the whole cycle)',
+    group: 'amount',
+    only: 'workbench',
     control: { kind: 'switch' },
-    when: hasPicture,
+    read: (e) => e.duration !== undefined,
+    write: (value, raw, emitter) => {
+      const cycle = typeof raw.duration === 'number' ? raw.duration : 2
+      return [set(emitter, ['duration'], value ? tidy(Math.max(0.05, cycle / 2), 2) : undefined)]
+    },
   },
-  { id: 'pictureColumns', scope: 'emitter', path: ['render', 'picture', 'columns'], label: 'Frames across', hint: 'The image is a sheet of frames: how many across', more: true, control: { kind: 'number', min: 1, max: 64, step: 1, precision: 0 }, when: (e) => !!e.render.picture && pictureKind(e.render.picture.file) === 'image' },
-  { id: 'pictureRows', scope: 'emitter', path: ['render', 'picture', 'rows'], label: 'Frames down', hint: 'The image is a sheet of frames: how many down', more: true, control: { kind: 'number', min: 1, max: 64, step: 1, precision: 0 }, when: (e) => !!e.render.picture && pictureKind(e.render.picture.file) === 'image' },
+  { id: 'partDuration', scope: 'emitter', path: ['duration'], label: 'Comes out for', hint: 'Seconds this part comes out in each cycle (after it starts)', group: 'amount', only: 'workbench', control: { kind: 'number', min: 0, max: 600, step: 0.05, unit: ' s', precision: 2 }, when: (e) => e.duration !== undefined },
+
+  // --- Where they start
+  { id: 'shape', scope: 'emitter', path: ['shape', 'type'], label: 'Comes from', hint: 'The shape particles start in', group: 'start', control: { kind: 'select', options: opt(EMITTER_SHAPES, EMITTER_SHAPE_LABELS) } },
+  { id: 'radius', scope: 'emitter', path: ['shape', 'radius'], label: 'Radius', hint: 'How wide the shape is (meters)', group: 'start', control: { kind: 'number', min: 0, max: 1000, step: 0.05, unit: ' m', precision: 2 }, when: hasRadius },
+  { id: 'angle', scope: 'emitter', path: ['shape', 'angle'], label: 'Cone angle', hint: '0 a straight jet, 90 a half ball', group: 'start', control: { kind: 'slider', min: 0, max: 180, step: 1, unit: '°', precision: 0 }, when: (e) => e.shape.type === 'cone' },
+  { id: 'boxSize', scope: 'emitter', path: ['shape', 'size'], label: 'Box size', hint: 'Width, height and depth in meters', group: 'start', control: { kind: 'vec3', step: 0.1, unit: ' m' }, when: (e) => e.shape.type === 'box' },
   {
-    id: 'frames',
+    id: 'lineLength',
     scope: 'emitter',
-    path: ['render', 'frames'],
-    label: 'Animation',
-    hint: 'How many times the picture animates over a life',
-    more: true,
-    control: { kind: 'number', min: 0, max: 20, step: 0.1, precision: 1 },
-    when: (e) => (e.render.picture ? e.render.picture.play === 'life' : e.render.shape === 'smoke' || e.render.shape === 'flame'),
+    path: ['shape', 'size'],
+    label: 'Length',
+    hint: 'How long the line is (meters, along X)',
+    group: 'start',
+    control: { kind: 'number', min: 0, max: 1000, step: 0.1, unit: ' m', precision: 2 },
+    when: (e) => e.shape.type === 'line',
+    read: (e) => e.shape.size[0],
+    write: (value, _raw, emitter) => [set(emitter, ['shape', 'size'], [tidy(Number(value)), 0, 0])],
   },
+  { id: 'surface', scope: 'emitter', path: ['shape', 'surface'], label: 'Edge only', hint: 'Start only on the shape\'s edge (ball shell, ring rim, box faces)', group: 'start', control: { kind: 'switch' }, when: (e) => e.shape.type !== 'point' && e.shape.type !== 'line' },
+  { id: 'offset', scope: 'emitter', path: ['shape', 'offset'], label: 'Shape offset', hint: 'Where the shape sits from the object (meters)', group: 'start', control: { kind: 'vec3', step: 0.05, unit: ' m' } },
+  { id: 'direction', scope: 'emitter', path: ['direction'], label: 'Direction', hint: 'Which way they leave (Y is up); balls send them outward', group: 'start', control: { kind: 'vec3', step: 0.1 } },
+  { id: 'velocity', scope: 'emitter', path: ['velocity'], label: 'Extra push', hint: 'Start velocity added to every particle (m/s)', group: 'start', control: { kind: 'vec3', step: 0.1, unit: ' m/s' } },
+  { id: 'inherit', scope: 'emitter', path: ['inherit'], label: 'Takes motion', hint: 'How much of the object\'s own motion new particles take', group: 'start', control: { kind: 'slider', min: 0, max: 1, step: 0.01, precision: 2 } },
+
+  // --- Movement
+  { id: 'drag', scope: 'emitter', path: ['forces', 'drag'], label: 'Air drag', hint: 'How fast they lose speed', group: 'motion', control: { kind: 'slider', min: 0, max: 10, step: 0.05, precision: 2 } },
+  { id: 'wind', scope: 'emitter', path: ['forces', 'wind'], label: 'Wind', hint: 'How much the scene\'s wind carries them (1 like a leaf)', group: 'motion', control: { kind: 'slider', min: 0, max: 4, step: 0.05, precision: 2 } },
+  {
+    id: 'swirlScale',
+    scope: 'emitter',
+    path: ['forces', 'turbulence', 'scale'],
+    label: 'Swirl size',
+    hint: 'How big the swirls are: small makes jittery motion, big makes slow waves',
+    group: 'motion',
+    only: 'workbench',
+    control: { kind: 'slider', min: 0.05, max: 10, step: 0.05, precision: 2 },
+    when: (e) => turbulenceStrength(e) > 0,
+    read: (e) => (typeof e.forces.turbulence === 'number' ? 1 : e.forces.turbulence.scale),
+    write: (value, raw, emitter) => writeTurbulence('scale', value, raw, emitter),
+  },
+  {
+    id: 'swirlSpeed',
+    scope: 'emitter',
+    path: ['forces', 'turbulence', 'speed'],
+    label: 'Swirl speed',
+    hint: 'How fast the swirls change',
+    group: 'motion',
+    only: 'workbench',
+    control: { kind: 'slider', min: 0, max: 20, step: 0.05, precision: 2 },
+    when: (e) => turbulenceStrength(e) > 0,
+    read: (e) => (typeof e.forces.turbulence === 'number' ? 1 : e.forces.turbulence.speed),
+    write: (value, raw, emitter) => writeTurbulence('speed', value, raw, emitter),
+  },
+  { id: 'orbit', scope: 'emitter', path: ['forces', 'orbit'], label: 'Orbit', hint: 'Spin around the object\'s up axis (degrees per second: portals, whirls)', group: 'motion', control: { kind: 'number', min: -3600, max: 3600, step: 5, unit: '°/s', precision: 0 } },
+  {
+    id: 'attract',
+    scope: 'emitter',
+    path: ['forces', 'attract'],
+    label: 'Pull',
+    hint: 'Pulled toward a point (or pushed away from it): portals, magnets, gathering magic',
+    group: 'motion',
+    only: 'workbench',
+    control: { kind: 'switch' },
+    read: (e) => !!e.forces.attract,
+    write: (value, _raw, emitter) => [set(emitter, ['forces', 'attract'], value ? { strength: 2 } : undefined)],
+  },
+  { id: 'attractStrength', scope: 'emitter', path: ['forces', 'attract', 'strength'], label: 'Pull strength', hint: 'Above 0 pulls in, below 0 pushes out', group: 'motion', only: 'workbench', control: { kind: 'slider', min: -20, max: 20, step: 0.1, precision: 1 }, when: (e) => !!e.forces.attract },
+  { id: 'attractPoint', scope: 'emitter', path: ['forces', 'attract', 'point'], label: 'Pull toward', hint: 'The point they are pulled to, from the object (meters)', group: 'motion', only: 'workbench', control: { kind: 'vec3', step: 0.05, unit: ' m' }, when: (e) => !!e.forces.attract },
+  { id: 'acceleration', scope: 'emitter', path: ['forces', 'acceleration'], label: 'Steady push', hint: 'A push that keeps speeding them up (m/s² along X, Y and Z)', group: 'motion', only: 'workbench', control: { kind: 'vec3', step: 0.1, unit: ' m/s²' } },
   {
     id: 'space',
     scope: 'emitter',
     path: ['space'],
     label: 'When it moves',
     hint: 'Particles stay where they were born (smoke behind a torch), or move with the object (portals)',
-    more: true,
+    group: 'motion',
     control: { kind: 'segmented', options: [{ value: 'world', label: 'Stay behind' }, { value: 'local', label: 'Move with it' }] },
   },
+
+  // --- Look
+  { id: 'rotation', scope: 'emitter', path: ['rotation'], label: 'Start turn', hint: 'How each particle is turned at birth (degrees)', group: 'look', control: { kind: 'range', min: -360, max: 360, step: 1, unit: '°' } },
+  { id: 'spin', scope: 'emitter', path: ['spin'], label: 'Spin', hint: 'Degrees per second each particle turns', group: 'look', control: { kind: 'range', min: -3600, max: 3600, step: 5, unit: '°/s' } },
+  { id: 'aspect', scope: 'emitter', path: ['aspect'], label: 'Width ÷ height', hint: '1 square, 2 twice as wide', group: 'look', control: { kind: 'number', min: 0.05, max: 20, step: 0.05, precision: 2 } },
+  { id: 'flicker', scope: 'emitter', path: ['flicker'], label: 'Twinkle', hint: 'Rapid on and off', group: 'look', control: { kind: 'slider', min: 0, max: 1, step: 0.01, precision: 2 } },
+  { id: 'align', scope: 'emitter', path: ['render', 'align'], label: 'Faces', hint: 'Which way each particle faces', group: 'look', control: { kind: 'select', options: opt(PARTICLE_ALIGNS, ALIGN_LABELS) } },
+  { id: 'stretch', scope: 'emitter', path: ['render', 'stretch'], label: 'Stretch', hint: 'Seconds of motion each particle stretches over (rain about 0.03)', group: 'look', control: { kind: 'number', min: 0, max: 2, step: 0.01, unit: ' s', precision: 3 }, when: (e) => e.render.align === 'velocity' },
+  { id: 'lit', scope: 'emitter', path: ['render', 'lit'], label: 'Lit by scene', hint: 'Shaded by the scene\'s light (smoke, dust)', group: 'look', control: { kind: 'switch' } },
+  { id: 'soft', scope: 'emitter', path: ['render', 'soft'], label: 'Soft edge', hint: 'Fades out within this many meters of the ground instead of cutting into it', group: 'look', control: { kind: 'number', min: 0, max: 20, step: 0.05, unit: ' m', precision: 2 } },
+  {
+    id: 'picturePlay',
+    scope: 'emitter',
+    path: ['render', 'picture', 'play'],
+    label: 'Frames play',
+    hint: 'How the picture\'s frames play: over each particle\'s life, one frame at random for each particle, or a set number per second',
+    group: 'look',
+    control: { kind: 'segmented', options: opt(PICTURE_PLAY_MODES, PLAY_LABELS) },
+    when: hasPicture,
+  },
+  { id: 'pictureFps', scope: 'emitter', path: ['render', 'picture', 'fps'], label: 'Frames a second', hint: 'How fast the picture\'s frames play', group: 'look', control: { kind: 'number', min: 0.1, max: 60, step: 1, precision: 1 }, when: (e) => e.render.picture?.play === 'fps', read: (e) => e.render.picture?.fps ?? 12 },
+  { id: 'pictureLoop', scope: 'emitter', path: ['render', 'picture', 'loop'], label: 'Repeats', hint: 'Starts the frames again after the last one (each particle from its own frame), or stays on the last one', group: 'look', control: { kind: 'switch' }, when: (e) => e.render.picture?.play === 'fps' },
+  {
+    id: 'pictureTint',
+    scope: 'emitter',
+    path: ['render', 'picture', 'tint'],
+    label: 'Takes colors',
+    hint: 'The picture takes the colors over life (white art turns the effect\'s colors); off keeps the picture\'s own colors',
+    group: 'look',
+    control: { kind: 'switch' },
+    when: hasPicture,
+  },
+  { id: 'pictureColumns', scope: 'emitter', path: ['render', 'picture', 'columns'], label: 'Frames across', hint: 'The image is a sheet of frames: how many across', group: 'look', control: { kind: 'number', min: 1, max: 64, step: 1, precision: 0 }, when: (e) => !!e.render.picture && pictureKind(e.render.picture.file) === 'image' },
+  { id: 'pictureRows', scope: 'emitter', path: ['render', 'picture', 'rows'], label: 'Frames down', hint: 'The image is a sheet of frames: how many down', group: 'look', control: { kind: 'number', min: 1, max: 64, step: 1, precision: 0 }, when: (e) => !!e.render.picture && pictureKind(e.render.picture.file) === 'image' },
+  {
+    id: 'pictureFrames',
+    scope: 'emitter',
+    path: ['render', 'picture', 'frames'],
+    label: 'Frames used',
+    hint: 'How many of the picture\'s frames are used, from the first (0: all of them)',
+    group: 'look',
+    only: 'workbench',
+    control: { kind: 'number', min: 0, max: 4096, step: 1, precision: 0 },
+    when: hasPicture,
+    read: (e) => e.render.picture?.frames ?? 0,
+    write: (value, _raw, emitter) => [set(emitter, ['render', 'picture', 'frames'], Math.round(Number(value)) > 0 ? Math.round(Number(value)) : undefined)],
+  },
+  {
+    id: 'pictureAnimation',
+    scope: 'emitter',
+    path: ['render', 'picture', 'animation'],
+    label: 'Its animation',
+    hint: 'Plays only this animation of the picture (its name; empty: every frame)',
+    group: 'look',
+    only: 'workbench',
+    control: { kind: 'text' },
+    when: (e) => !!e.render.picture && pictureKind(e.render.picture.file) !== 'image',
+    read: (e) => e.render.picture?.animation ?? '',
+    write: (value, _raw, emitter) => [set(emitter, ['render', 'picture', 'animation'], String(value ?? '').trim() || undefined)],
+  },
+  {
+    id: 'frames',
+    scope: 'emitter',
+    path: ['render', 'frames'],
+    label: 'Animation',
+    hint: 'How many times the picture animates over a life',
+    group: 'look',
+    control: { kind: 'number', min: 0, max: 20, step: 0.1, precision: 1 },
+    when: (e) => (e.render.picture ? e.render.picture.play === 'life' : e.render.shape === 'smoke' || e.render.shape === 'flame'),
+  },
+  { id: 'order', scope: 'emitter', path: ['render', 'order'], label: 'Draw order', hint: 'Higher draws on top of other effects', group: 'look', control: { kind: 'number', min: -100, max: 100, step: 1, precision: 0 } },
+
+  // --- Colors
+  {
+    id: 'randomColors',
+    scope: 'emitter',
+    path: ['palette'],
+    label: 'Random colors',
+    hint: 'Each particle picks one of these colors, mixed with its colors over life (confetti, autumn leaves)',
+    group: 'color',
+    only: 'workbench',
+    control: { kind: 'colors' },
+    read: (e) => e.palette ?? [],
+    write: (value, _raw, emitter) => [set(emitter, ['palette'], Array.isArray(value) && value.length ? [...value] : undefined)],
+  },
+  {
+    id: 'variation',
+    scope: 'emitter',
+    path: ['colorVariation'],
+    label: 'Color variation',
+    hint: 'Each particle’s color is mixed a random amount toward another color',
+    group: 'color',
+    only: 'workbench',
+    control: { kind: 'switch' },
+    read: (e) => !!e.colorVariation,
+    write: (value, _raw, emitter) => [set(emitter, ['colorVariation'], value ? { color: '#ffffff', amount: 0.5 } : undefined)],
+  },
+  { id: 'variationColor', scope: 'emitter', path: ['colorVariation', 'color'], label: 'Varies toward', hint: 'The color particles may be mixed toward', group: 'color', only: 'workbench', control: { kind: 'color' }, when: (e) => !!e.colorVariation },
+  { id: 'variationAmount', scope: 'emitter', path: ['colorVariation', 'amount'], label: 'Up to', hint: 'How far toward it a particle may go (1: all the way)', group: 'color', only: 'workbench', control: { kind: 'slider', min: 0, max: 1, step: 0.01, precision: 2 }, when: (e) => !!e.colorVariation },
+
+  // --- Trail
+  {
+    id: 'trail',
+    scope: 'emitter',
+    path: ['render', 'trail'],
+    label: 'Trail',
+    hint: 'A ribbon behind each particle (sparks, comets, magic bolts)',
+    group: 'trail',
+    only: 'workbench',
+    control: { kind: 'switch' },
+    read: (e) => !!e.render.trail,
+    write: (value, _raw, emitter) => [set(emitter, ['render', 'trail'], value ? {} : undefined)],
+  },
+  { id: 'trailLength', scope: 'emitter', path: ['render', 'trail', 'length'], label: 'Trail length', hint: 'Seconds of motion the ribbon follows', group: 'trail', only: 'workbench', control: { kind: 'number', min: 0.02, max: 5, step: 0.02, unit: ' s', precision: 2 }, when: (e) => !!e.render.trail },
+  { id: 'trailWidth', scope: 'emitter', path: ['render', 'trail', 'width'], label: 'Trail width', hint: 'Width at the particle (meters); it narrows to nothing at the end', group: 'trail', only: 'workbench', control: { kind: 'number', min: 0.001, max: 10, step: 0.01, unit: ' m', precision: 3 }, when: (e) => !!e.render.trail },
+  { id: 'trailPoints', scope: 'emitter', path: ['render', 'trail', 'points'], label: 'Smoothness', hint: 'Points along each ribbon (more is smoother, and costs more)', group: 'trail', only: 'workbench', control: { kind: 'number', min: 3, max: 24, step: 1, precision: 0 }, when: (e) => !!e.render.trail },
+  {
+    id: 'trailOwnColor',
+    scope: 'emitter',
+    path: ['render', 'trail', 'color'],
+    label: 'Own colors',
+    hint: 'The trail has colors of its own (off: the particles’ colors)',
+    group: 'trail',
+    only: 'workbench',
+    control: { kind: 'switch' },
+    when: (e) => !!e.render.trail,
+    read: (e) => e.render.trail?.color !== undefined,
+    write: (value, raw, emitter) => {
+      const color = readField(raw, { emitter, path: ['color'] })
+      return [set(emitter, ['render', 'trail', 'color'], value ? (color ?? '#ffffff') : undefined)]
+    },
+  },
+  { id: 'trailColor', scope: 'emitter', path: ['render', 'trail', 'color'], label: 'Trail colors', hint: 'The trail’s color from the particle (left) to its end (right)', group: 'trail', only: 'workbench', control: { kind: 'gradient' }, when: (e) => e.render.trail?.color !== undefined },
+
+  // --- Hits the ground
   {
     id: 'collide',
     scope: 'emitter',
     path: ['collide'],
     label: 'Hits ground',
     hint: 'Bounces on the terrain or the floor under the effect',
-    more: true,
+    group: 'ground',
     control: { kind: 'switch' },
     read: (e) => !!e.collide,
     write: (value, _raw, emitter) => [set(emitter, ['collide'], value ? {} : undefined)],
   },
-  { id: 'bounce', scope: 'emitter', path: ['collide', 'bounce'], label: 'Bounce', hint: '0 stops dead, 1 bounces back with all its speed', more: true, control: { kind: 'slider', min: 0, max: 1, step: 0.01, precision: 2 }, when: (e) => !!e.collide },
-  { id: 'surface', scope: 'emitter', path: ['shape', 'surface'], label: 'Edge only', hint: 'Start only on the shape\'s edge (ball shell, ring rim, box faces)', more: true, control: { kind: 'switch' }, when: (e) => e.shape.type !== 'point' && e.shape.type !== 'line' },
-  { id: 'offset', scope: 'emitter', path: ['shape', 'offset'], label: 'Shape offset', hint: 'Where the shape sits from the object (meters)', more: true, control: { kind: 'vec3', step: 0.05, unit: ' m' } },
-  { id: 'order', scope: 'emitter', path: ['render', 'order'], label: 'Draw order', hint: 'Higher draws on top of other effects', more: true, control: { kind: 'number', min: -100, max: 100, step: 1, precision: 0 } },
+  { id: 'bounce', scope: 'emitter', path: ['collide', 'bounce'], label: 'Bounce', hint: '0 stops dead, 1 bounces back with all its speed', group: 'ground', control: { kind: 'slider', min: 0, max: 1, step: 0.01, precision: 2 }, when: (e) => !!e.collide },
+  { id: 'friction', scope: 'emitter', path: ['collide', 'friction'], label: 'Slide', hint: 'Speed kept along the ground on a hit (0 stops, 1 slides on)', group: 'ground', only: 'workbench', control: { kind: 'slider', min: 0, max: 1, step: 0.01, precision: 2 }, when: (e) => !!e.collide },
+  { id: 'collideDie', scope: 'emitter', path: ['collide', 'die'], label: 'End on the ground', hint: 'Particles end when they touch the ground (rain drops); a chain can start a splash then', group: 'ground', only: 'workbench', control: { kind: 'switch' }, when: (e) => !!e.collide },
+  { id: 'collideOffset', scope: 'emitter', path: ['collide', 'offset'], label: 'Ground height', hint: 'Extra height above the ground that counts as touching it (meters)', group: 'ground', only: 'workbench', control: { kind: 'number', min: -10, max: 10, step: 0.01, unit: ' m', precision: 2 }, when: (e) => !!e.collide },
 
-  // --- More: the effect
-  { id: 'duration', scope: 'effect', path: ['duration'], label: 'Cycle', hint: 'Seconds of one cycle (bursts and delays count from its start)', more: true, control: { kind: 'number', min: 0.05, max: 600, step: 0.1, unit: ' s', precision: 2 } },
-  { id: 'prewarm', scope: 'effect', path: ['prewarm'], label: 'Already going', hint: 'Starts as if it had been playing a while (fire is already burning)', more: true, control: { kind: 'switch' } },
+  // --- the effect itself
+  { id: 'name', scope: 'effect', path: ['name'], label: 'Name', hint: 'The effect\'s name', group: 'effect', control: { kind: 'text' } },
+  { id: 'description', scope: 'effect', path: ['description'], label: 'About', hint: 'A line about the effect (shown in the picker)', group: 'effect', only: 'workbench', control: { kind: 'text' } },
+  { id: 'category', scope: 'effect', path: ['category'], label: 'Kind', hint: 'Where it is listed in the picker', group: 'effect', only: 'workbench', control: { kind: 'select', options: opt(EFFECT_CATEGORIES, CATEGORY_LABELS) } },
+  { id: 'duration', scope: 'effect', path: ['duration'], label: 'Cycle', hint: 'Seconds of one cycle (bursts and delays count from its start)', group: 'effect', control: { kind: 'number', min: 0.05, max: 600, step: 0.1, unit: ' s', precision: 2 } },
+  { id: 'prewarm', scope: 'effect', path: ['prewarm'], label: 'Already going', hint: 'Starts as if it had been playing a while (fire is already burning)', group: 'effect', control: { kind: 'switch' } },
+  { id: 'mainColor', scope: 'effect', path: ['color'], label: 'Main color', hint: 'The color the Effect section\'s Color recolors from', group: 'effect', control: { kind: 'color' } },
+  { id: 'extent', scope: 'effect', path: ['extent'], label: 'Size across', hint: 'How big it is in meters (for framing and previews)', group: 'effect', control: { kind: 'number', min: 0.05, max: 1000, step: 0.1, unit: ' m', precision: 2 } },
   {
-    id: 'pixelFps',
+    id: 'sound',
     scope: 'effect',
-    path: ['pixel', 'fps'],
-    label: 'Pixel steps',
-    hint: 'In pixel art, particles move and animate in steps, like hand-drawn effects (12 a second is classic)',
-    more: true,
-    control: { kind: 'select', options: [{ value: '0', label: 'Smooth' }, { value: '24', label: '24 a second' }, { value: '12', label: '12 a second' }, { value: '8', label: '8 a second' }, { value: '6', label: '6 a second' }] },
-    read: (_e, doc) => String(doc.pixel.fps ?? 0),
-    write: (value) => [set(null, ['pixel', 'fps'], Number(value) > 0 ? Number(value) : undefined)],
+    path: ['sound'],
+    label: 'Sound',
+    hint: 'The sound it carries in scenes with automatic sound: loops while it plays, or plays once when it starts',
+    group: 'effect',
+    only: 'workbench',
+    control: { kind: 'sound' },
+    read: (_e, doc) => doc.sound ?? '',
+    write: (value) => [set(null, ['sound'], String(value ?? '') || undefined)],
   },
+  {
+    id: 'props',
+    scope: 'effect',
+    path: ['props'],
+    label: 'Scenery in 3D',
+    hint: 'What it comes with in 3D scenes (a campfire’s logs and stones)',
+    group: 'effect',
+    only: 'workbench',
+    control: { kind: 'flags', options: opt(EFFECT_PROPS, PROP_LABELS) },
+    write: (value) => [set(null, ['props'], Array.isArray(value) && value.length ? [...value] : undefined)],
+  },
+
+  // --- its light
   {
     id: 'light',
     scope: 'effect',
     path: ['light'],
     label: 'Light',
     hint: 'A light the effect gives off',
-    more: true,
+    group: 'light',
     control: { kind: 'switch' },
     read: (_e, doc) => !!doc.light,
     write: (value, raw) => [set(null, ['light'], value ? { color: typeof raw.color === 'string' ? raw.color : '#ffffff' } : undefined)],
   },
-  { id: 'lightColor', scope: 'effect', path: ['light', 'color'], label: 'Light color', hint: 'The color of its light', more: true, control: { kind: 'color' }, when: (_e, doc) => !!doc.light },
-  { id: 'lightIntensity', scope: 'effect', path: ['light', 'intensity'], label: 'Light strength', hint: 'How bright its light is', more: true, control: { kind: 'slider', min: 0, max: 40, step: 0.1, precision: 1 }, when: (_e, doc) => !!doc.light },
-  { id: 'lightRange', scope: 'effect', path: ['light', 'range'], label: 'Light reach', hint: 'Meters its light reaches', more: true, control: { kind: 'number', min: 0.1, max: 500, step: 0.5, unit: ' m', precision: 1 }, when: (_e, doc) => !!doc.light },
-  { id: 'lightFlicker', scope: 'effect', path: ['light', 'flicker'], label: 'Light flicker', hint: '0 steady, 1 flickers strongly (fire)', more: true, control: { kind: 'slider', min: 0, max: 1, step: 0.01, precision: 2 }, when: (_e, doc) => !!doc.light },
-  { id: 'mainColor', scope: 'effect', path: ['color'], label: 'Main color', hint: 'The color the Effect section\'s Color recolors from', more: true, control: { kind: 'color' } },
-  { id: 'extent', scope: 'effect', path: ['extent'], label: 'Size across', hint: 'How big it is in meters (for framing and previews)', more: true, control: { kind: 'number', min: 0.05, max: 1000, step: 0.1, unit: ' m', precision: 2 } },
-  { id: 'name', scope: 'effect', path: ['name'], label: 'Name', hint: 'The effect\'s name', more: true, control: { kind: 'text' } },
+  { id: 'lightColor', scope: 'effect', path: ['light', 'color'], label: 'Light color', hint: 'The color of its light', group: 'light', control: { kind: 'color' }, when: (_e, doc) => !!doc.light },
+  { id: 'lightIntensity', scope: 'effect', path: ['light', 'intensity'], label: 'Light strength', hint: 'How bright its light is', group: 'light', control: { kind: 'slider', min: 0, max: 40, step: 0.1, precision: 1 }, when: (_e, doc) => !!doc.light },
+  { id: 'lightRange', scope: 'effect', path: ['light', 'range'], label: 'Light reach', hint: 'Meters its light reaches', group: 'light', control: { kind: 'number', min: 0.1, max: 500, step: 0.5, unit: ' m', precision: 1 }, when: (_e, doc) => !!doc.light },
+  { id: 'lightFlicker', scope: 'effect', path: ['light', 'flicker'], label: 'Light flicker', hint: '0 steady, 1 flickers strongly (fire)', group: 'light', control: { kind: 'slider', min: 0, max: 1, step: 0.01, precision: 2 }, when: (_e, doc) => !!doc.light },
+  { id: 'lightFollow', scope: 'effect', path: ['light', 'followBursts'], label: 'Flashes', hint: 'The light flashes with each burst, then fades (explosions, hits)', group: 'light', only: 'workbench', control: { kind: 'switch' }, when: (_e, doc) => !!doc.light },
+  { id: 'lightFade', scope: 'effect', path: ['light', 'fade'], label: 'Fades in', hint: 'Seconds the light takes to fade after a burst', group: 'light', only: 'workbench', control: { kind: 'number', min: 0.01, max: 30, step: 0.05, unit: ' s', precision: 2 }, when: (_e, doc) => !!doc.light?.followBursts },
+  { id: 'lightOffset', scope: 'effect', path: ['light', 'offset'], label: 'Light at', hint: 'Where the light sits from the object (meters)', group: 'light', only: 'workbench', control: { kind: 'vec3', step: 0.05, unit: ' m' }, when: (_e, doc) => !!doc.light },
+
+  // --- pixel art
+  {
+    id: 'palette',
+    scope: 'effect',
+    path: ['pixel', 'palette'],
+    label: 'Palette',
+    hint: 'Moves every color of the effect onto a palette (one step to undo); in pixel art its colors then stay on it',
+    group: 'pixel',
+    control: { kind: 'palette' },
+    read: (_e, doc) => (typeof doc.pixel.palette === 'string' ? doc.pixel.palette : doc.pixel.palette ? 'colors' : ''),
+    write: (value, raw) => {
+      const choice: PaletteChoice = typeof value === 'string' ? { spec: value, colors: paletteColors(value) } : (value as PaletteChoice)
+      if (choice.spec === 'colors') return []
+      return paletteOps(raw, choice.spec || undefined, choice.colors)
+    },
+  },
+  {
+    id: 'pixelFps',
+    scope: 'effect',
+    path: ['pixel', 'fps'],
+    label: 'Pixel steps',
+    hint: 'In pixel art, particles move and animate in steps, like hand-drawn effects (12 a second is classic)',
+    group: 'pixel',
+    control: { kind: 'select', options: [{ value: '0', label: 'Smooth' }, { value: '24', label: '24 a second' }, { value: '12', label: '12 a second' }, { value: '8', label: '8 a second' }, { value: '6', label: '6 a second' }] },
+    read: (_e, doc) => String(doc.pixel.fps ?? 0),
+    write: (value) => [set(null, ['pixel', 'fps'], Number(value) > 0 ? Number(value) : undefined)],
+  },
+  { id: 'pixelSize', scope: 'effect', path: ['pixel', 'size'], label: 'Pixel size', hint: 'Particles are this much bigger or smaller in pixel art', group: 'pixel', only: 'workbench', control: { kind: 'number', min: 0.05, max: 20, step: 0.05, unit: '×', precision: 2 } },
+  { id: 'pixelColors', scope: 'effect', path: ['pixel', 'colors'], label: 'Colors each', hint: 'In pixel art, each part’s colors over life use at most this many colors', group: 'pixel', only: 'workbench', control: { kind: 'number', min: 2, max: 8, step: 1, precision: 0 } },
+  {
+    id: 'pixelOwnScale',
+    scope: 'effect',
+    path: ['pixel', 'pixelsPerUnit'],
+    label: 'Own pixel scale',
+    hint: 'Its pixel art has a scale of its own (off: like the scene, as its sprites)',
+    group: 'pixel',
+    only: 'workbench',
+    control: { kind: 'switch' },
+    read: (_e, doc) => doc.pixel.pixelsPerUnit !== undefined,
+    write: (value) => [set(null, ['pixel', 'pixelsPerUnit'], value ? 16 : undefined)],
+  },
+  {
+    id: 'pixelsPerUnit',
+    scope: 'effect',
+    path: ['pixel', 'pixelsPerUnit'],
+    label: 'Pixels a meter',
+    hint: 'How fine its pixel art is: art pixels per meter',
+    group: 'pixel',
+    only: 'workbench',
+    control: { kind: 'number', min: 1, max: 512, step: 1, precision: 0 },
+    when: (_e, doc) => doc.pixel.pixelsPerUnit !== undefined,
+    write: (value) => [set(null, ['pixel', 'pixelsPerUnit'], Math.max(1, Math.round(Number(value))))],
+  },
 ]
 
 /** The setting's value in effect for a part of the effect. */
@@ -393,12 +671,22 @@ export function fieldLabel(field: ParticleField, value: unknown, emitter: string
       ? (c.options.find((o) => o.value === value)?.label ?? (typeof value === 'string' ? (value.split('/').pop() ?? value) : fmt(value)))
       : c.kind === 'palette'
         ? (typeof value === 'string' ? value : (value as PaletteChoice | null)?.spec) || 'own colors'
-        : fmt(value)
+        : c.kind === 'sound'
+          ? (typeof value === 'string' && value ? (value.split('/').pop() ?? value) : 'none')
+          : fmt(value)
   const what = `${field.label.toLowerCase()}${shown ? ` ${shown}` : ''}`
   return `Effect ${field.scope === 'emitter' && emitter ? `${emitter}: ` : ''}${what}`
 }
 
-/** The settings shown for this part now (common or More). */
+const isSimple = (field: ParticleField, emitter: Emitter, doc: EffectDoc) => (typeof field.simple === 'function' ? field.simple(emitter, doc) : !!field.simple)
+const shows = (field: ParticleField, emitter: Emitter, doc: EffectDoc) => !field.when || field.when(emitter, doc)
+
+/** The inspector's settings for this part now: its first view (`more` false) or under More. */
 export function visibleFields(doc: EffectDoc, emitter: Emitter, more: boolean): ParticleField[] {
-  return PARTICLE_FIELDS.filter((f) => !!f.more === more && (!f.when || f.when(emitter, doc)))
+  return PARTICLE_FIELDS.filter((f) => f.only !== 'workbench' && isSimple(f, emitter, doc) !== more && shows(f, emitter, doc))
+}
+
+/** The workbench's settings of one group for this part now. */
+export function groupFields(doc: EffectDoc, emitter: Emitter, group: FieldGroup): ParticleField[] {
+  return PARTICLE_FIELDS.filter((f) => f.group === group && f.only !== 'inspector' && shows(f, emitter, doc))
 }

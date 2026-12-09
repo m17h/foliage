@@ -14,11 +14,11 @@
  * the old one showing until the new one is ready.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Copy, Sparkles } from 'lucide-react'
+import { Copy, Flame, Sparkles } from 'lucide-react'
 import { create } from 'zustand'
 import { EFFECT_CATEGORIES, isEffectPath, type EffectCategory } from '@shared/effects/format'
 import { builtinEffect, builtinEffectInfos, CATEGORY_LABELS } from '@shared/effects/library'
-import { Button, Dialog, DialogContent, SearchInput, toast } from '@/components/ui'
+import { Button, Dialog, DialogContent, IconButton, SearchInput, toast } from '@/components/ui'
 import { effectDisplayName, effectRefOf } from '@shared/effects/refs'
 import { cn } from '@/lib/cn'
 import { useProjectStore } from '@/store/project'
@@ -29,6 +29,7 @@ import { renderThumbnailStrip } from './stage'
 import { loadEffectFresh } from './effect-handlers'
 import { addEffect } from './actions'
 import { copyBuiltin, flushEffectSaves } from './effect-files'
+import { openEffectWorkbench } from './workbench/store'
 
 export interface EffectPickerOptions {
   /** The dialog's title and the line under it (default: choosing the selected object's effect). */
@@ -38,6 +39,8 @@ export interface EffectPickerOptions {
   current?: string
   /** Offer "No effect" (a behavior's effect setting); the pick is then "". */
   none?: boolean
+  /** The objects being chosen for: "Open in workbench" uses a copy of a built-in on them when it is changed. */
+  ids?: readonly string[]
 }
 
 interface PickerState {
@@ -232,7 +235,7 @@ function OnceBadge({ item }: { item: Item }) {
 }
 
 /** The choice now, on top of the picker: its moving picture and name, "Make my own from this" for a built-in, "No effect". */
-function CurrentChoice({ current, pixel, none, onPick }: { current: string; pixel: boolean; none: boolean; onPick: (ref: string) => void }) {
+function CurrentChoice({ current, pixel, none, onPick, onOpen }: { current: string; pixel: boolean; none: boolean; onPick: (ref: string) => void; onOpen: (ref: string) => void }) {
   const ref = effectRefOf(current)
   const builtin = ref.startsWith('builtin:') && !!builtinEffect(ref.slice(8))
   const [copying, setCopying] = useState(false)
@@ -260,6 +263,11 @@ function CurrentChoice({ current, pixel, none, onPick }: { current: string; pixe
         <div className="text-2xs text-fg-subtle">Now</div>
         <div className="truncate text-sm text-fg">{ref ? effectDisplayName(ref) : 'No effect'}</div>
       </div>
+      {ref ? (
+        <Button size="sm" variant="ghost" icon={Flame} onClick={() => onOpen(ref)} data-testid="effect-picker-open-current">
+          Open in workbench
+        </Button>
+      ) : null}
       {builtin ? (
         <Button size="sm" variant="secondary" icon={Copy} loading={copying} onClick={() => void makeOwn()}>
           Make my own from this
@@ -302,6 +310,11 @@ export function EffectPicker() {
     hide()
     onPick?.(ref)
   }
+  const openInWorkbench = (ref: string) => {
+    const ids = options.ids ?? []
+    hide()
+    openEffectWorkbench(ref, { ids })
+  }
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? null : hide())}>
@@ -310,7 +323,7 @@ export function EffectPicker() {
         description={options.description ?? (onPick ? 'The selected object plays the one you pick.' : 'It goes in the middle of the view, on the ground, playing.')}
         size="lg"
       >
-        {onPick && options.current !== undefined ? <CurrentChoice current={options.current} pixel={pixel} none={!!options.none} onPick={pickRef} /> : null}
+        {onPick && options.current !== undefined ? <CurrentChoice current={options.current} pixel={pixel} none={!!options.none} onPick={pickRef} onOpen={openInWorkbench} /> : null}
         <SearchInput value={query} onValueChange={setQuery} placeholder="Search effects" autoFocus className="mb-3" />
         <div className="-mx-1 max-h-[60vh] overflow-y-auto px-1" data-testid="effect-picker">
           {shown.length === 0 ? <p className="py-6 text-center text-sm text-fg-muted">No effect matches “{query}”.</p> : null}
@@ -319,24 +332,35 @@ export function EffectPicker() {
               <h3 className="pb-1.5 text-2xs font-medium uppercase tracking-wide text-fg-subtle">{group}</h3>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-2">
                 {groupItems.map((item) => (
-                  <button
-                    key={item.ref}
-                    type="button"
-                    title={item.description}
-                    data-effect={item.ref}
-                    aria-pressed={chosen !== null ? chosen === item.ref : undefined}
-                    onClick={() => pick(item)}
-                    className={cn(
-                      'group flex min-w-0 flex-col overflow-hidden rounded-md border text-left transition-colors duration-100 ease-out hover:border-line-strong focus-visible:border-accent focus-visible:outline-none',
-                      chosen === item.ref ? 'border-accent' : 'border-line',
-                    )}
-                  >
-                    <EffectThumbnail effect={item.ref} pixel={pixel} className="aspect-[132/92] w-full" />
-                    <span className="flex items-center justify-between gap-1 bg-raised px-2 py-1 text-xs text-fg-muted group-hover:text-fg">
-                      <span className="truncate">{item.name}</span>
-                      <OnceBadge item={item} />
-                    </span>
-                  </button>
+                  <div key={item.ref} className="group/card relative min-w-0">
+                    <button
+                      type="button"
+                      title={item.description}
+                      data-effect={item.ref}
+                      aria-pressed={chosen !== null ? chosen === item.ref : undefined}
+                      onClick={() => pick(item)}
+                      className={cn(
+                        'group flex w-full min-w-0 flex-col overflow-hidden rounded-md border text-left transition-colors duration-100 ease-out hover:border-line-strong focus-visible:border-accent focus-visible:outline-none',
+                        chosen === item.ref ? 'border-accent' : 'border-line',
+                      )}
+                    >
+                      <EffectThumbnail effect={item.ref} pixel={pixel} className="aspect-[132/92] w-full" />
+                      <span className="flex items-center justify-between gap-1 bg-raised px-2 py-1 text-xs text-fg-muted group-hover:text-fg">
+                        <span className="truncate">{item.name}</span>
+                        <OnceBadge item={item} />
+                      </span>
+                    </button>
+                    {/* Open it on its own, with every setting (effects/workbench). */}
+                    <IconButton
+                      label="Open in workbench"
+                      icon={Flame}
+                      variant="subtle"
+                      tooltipSide="bottom"
+                      data-testid="effect-picker-open"
+                      className="absolute top-1 right-1 opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100"
+                      onClick={() => openInWorkbench(item.ref)}
+                    />
+                  </div>
                 ))}
               </div>
             </section>

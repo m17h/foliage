@@ -1,9 +1,10 @@
 /**
  * The inspector's Particles section: the settings of the effect the selected
- * object plays, edited without touching its file. Common settings first
- * (how many, lifetime, speed, spread, gravity, size, color and fade over
- * life, where they come from, the look); everything else under More. Labels
- * and the settings themselves are in `particle-fields.ts`.
+ * object plays, edited without touching its file. About six settings first
+ * (how it plays, how many, lifetime, swirl, size, colors, picture);
+ * everything else under More; "Open in workbench" for the whole effect on
+ * its own with every setting (effects/workbench). Labels and the settings
+ * themselves are in `particle-fields.ts`.
  *
  * - Live: the viewport's effect changes while a slider moves, and a running
  *   game follows (effect-files.ts).
@@ -14,161 +15,25 @@
  * - Undo: each change is one step in the world's history; the AI is told
  *   what the user changed and its later `view_effect` `set` keeps it.
  */
-import { useMemo, useRef, useState, type RefObject } from 'react'
-import { Copy, LayoutTemplate, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
+import { Copy, Flame, LayoutTemplate, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { EffectComponentSchema, isBuiltinEffect, type EffectDoc, type Emitter } from '@shared/effects/format'
 import { builtinEffect } from '@shared/effects/library'
-import { effectUsers, emitterNameOf, pairToRange, rangeToPair, type EffectRaw } from '@shared/effects/edit'
-import type { Curve, Gradient, Range } from '@shared/effects/format'
-import { Button, ColorField, Field, FieldRow, IconButton, More, NumberField, Section, SegmentedControl, Select, Slider, Switch, VectorField } from '@/components/ui'
+import { effectUsers, emitterNameOf, type EffectRaw } from '@shared/effects/edit'
+import { Button, Field, IconButton, More, Section, Select } from '@/components/ui'
 import { HelpButton } from '@/learn/HelpButton'
-import { CommitInput } from '@/panels/inspector/EntityHeader'
 import { useEntitySlice } from '@/panels/inspector/edit'
 import { useSceneStore } from '@/store/scene'
 import { openEffectPicker } from './EffectPicker'
-import { CurveField, GradientField } from './LifeControls'
-import { copyForObjects, effectFile, effectGesture, ownCopy, replaceEffect, startFrom, useEffectFile, type EffectGesture } from './effect-files'
-import { fieldLabel, fieldOps, fieldValue, visibleFields, type ParticleField } from './particle-fields'
-import { PaletteControl, PictureControl } from './PictureFields'
+import { copyForObjects, effectFile, ownCopy, replaceEffect, startFrom, useEffectFile } from './effect-files'
+import { FieldRowFor } from './field-controls'
+import { visibleFields } from './particle-fields'
+import { openEffectWorkbench } from './workbench/store'
 
 /** Where gestures look up the file at the moment they start (a built-in becomes the own copy there). */
 interface Current {
   ref: string
   ids: readonly string[]
-}
-
-function useFieldGesture(current: RefObject<Current>, field: ParticleField, part: string): EffectGesture<unknown> {
-  return useMemo(
-    () =>
-      effectGesture<unknown>(
-        () => {
-          const { ref, ids } = current.current
-          if (!isBuiltinEffect(ref)) return ref
-          const copy = ownCopy(ids, ref)
-          if (copy) current.current = { ref: copy, ids }
-          return copy
-        },
-        (value) => fieldLabel(field, value, part),
-        (value, raw) => fieldOps(field, value, raw, part),
-      ),
-    [current, field, part],
-  )
-}
-
-function FieldControl({ field, value, gesture, part }: { field: ParticleField; value: unknown; gesture: EffectGesture<unknown>; part: { doc: EffectDoc; emitter: Emitter; effect: string } }) {
-  const c = field.control
-  const live = {
-    onChangeStart: gesture.begin,
-    onChange: (v: unknown) => gesture.live(v),
-    onChangeEnd: (v: unknown) => gesture.end(v),
-    onCommit: (v: unknown) => gesture.commit(v),
-  }
-  switch (c.kind) {
-    case 'slider': {
-      const n = Number(value ?? 0)
-      // Wide values (rain at 2000 a second) widen the slider instead of being cut.
-      const max = Math.max(c.max, n * 1.5)
-      const min = Math.min(c.min, n * 1.5)
-      return <Slider value={n} min={min} max={max} step={c.step} withInput precision={c.precision ?? 2} unit={c.unit} className="flex-1" aria-label={field.label} {...live} />
-    }
-    case 'number':
-      return (
-        <NumberField
-          value={Number(value ?? 0)}
-          min={c.min}
-          max={c.max}
-          step={c.step}
-          precision={c.precision ?? 2}
-          unit={c.unit}
-          className="flex-1"
-          aria-label={field.label}
-          onScrubStart={gesture.begin}
-          onChange={(v) => gesture.live(v)}
-          onScrubEnd={(v) => gesture.end(v)}
-          onCommit={(v) => gesture.commit(v)}
-        />
-      )
-    case 'range':
-      return <RangeControl field={field} value={value as Range} gesture={gesture} />
-    case 'switch':
-      return <Switch checked={!!value} aria-label={field.label} onCheckedChange={(on) => gesture.commit(on)} />
-    case 'select':
-      return <Select value={String(value)} options={c.options} className="flex-1" aria-label={field.label} onValueChange={(v) => gesture.commit(v)} />
-    case 'segmented':
-      return <SegmentedControl value={String(value)} options={c.options} fullWidth className="flex-1" aria-label={field.label} onValueChange={(v) => gesture.commit(v)} />
-    case 'vec3':
-      return (
-        <VectorField
-          value={(value as [number, number, number]) ?? [0, 0, 0]}
-          step={c.step}
-          unit={c.unit}
-          precision={2}
-          aria-label={field.label}
-          className="flex-1"
-          onScrubStart={gesture.begin}
-          onChange={(v) => gesture.live([...v])}
-          onScrubEnd={(v) => gesture.end([...v])}
-          onCommit={(v) => gesture.commit([...v])}
-        />
-      )
-    case 'color':
-      return <ColorField value={String(value ?? '#ffffff')} aria-label={field.label} className="flex-1" {...(live as object)} />
-    case 'text':
-      return <CommitInput value={String(value ?? '')} aria-label={field.label} className="flex-1" onCommit={(v) => v.trim() && gesture.commit(v.trim())} />
-    case 'curve':
-      return <CurveField value={value as Curve} max={c.max} aria-label={field.label} className="flex-1" {...(live as object)} />
-    case 'gradient':
-      return <GradientField value={value as Gradient} aria-label={field.label} className="flex-1" {...(live as object)} />
-    case 'picture':
-      return <PictureControl field={field} value={String(value)} gesture={gesture} doc={part.doc} emitter={part.emitter} effect={part.effect} />
-    case 'palette':
-      return <PaletteControl field={field} value={String(value ?? '')} gesture={gesture} />
-  }
-}
-
-/** Shortest and longest (or smallest and largest): two numbers; the same twice is one value in the file. */
-function RangeControl({ field, value, gesture }: { field: ParticleField; value: Range; gesture: EffectGesture<unknown> }) {
-  const c = field.control as Extract<ParticleField['control'], { kind: 'range' }>
-  const [lo, hi] = rangeToPair(value ?? 0)
-  const part = (which: 0 | 1) => {
-    const make = (v: number) => (which === 0 ? pairToRange(v, Math.max(v, hi)) : pairToRange(Math.min(lo, v), v))
-    return (
-      <NumberField
-        value={which === 0 ? lo : hi}
-        min={c.min}
-        max={c.max}
-        step={c.step}
-        precision={3}
-        unit={c.unit}
-        className="min-w-0 flex-1"
-        aria-label={`${field.label} ${which === 0 ? 'from' : 'to'}`}
-        onScrubStart={gesture.begin}
-        onChange={(v) => gesture.live(make(v))}
-        onScrubEnd={(v) => gesture.end(make(v))}
-        onCommit={(v) => gesture.commit(make(v))}
-      />
-    )
-  }
-  return (
-    <FieldRow className="min-w-0 flex-1">
-      {part(0)}
-      <span className="text-xs text-fg-subtle" aria-hidden>
-        to
-      </span>
-      {part(1)}
-    </FieldRow>
-  )
-}
-
-function FieldRowFor({ current, field, doc, emitter }: { current: RefObject<Current>; field: ParticleField; doc: EffectDoc; emitter: Emitter }) {
-  const gesture = useFieldGesture(current, field, emitter.name)
-  const value = fieldValue(field, doc, emitter)
-  const tall = field.control.kind === 'curve' || field.control.kind === 'gradient'
-  return (
-    <Field label={field.label} hint={field.hint} alignTop={tall}>
-      <FieldControl field={field} value={value} gesture={gesture} part={{ doc, emitter, effect: current.current.ref }} />
-    </Field>
-  )
 }
 
 function partLabel(doc: EffectDoc, e: Emitter): string {
@@ -284,26 +149,35 @@ function ParticleFields({
   current: RefObject<Current>
   setPart: (name: string) => void
 }) {
-  const common = visibleFields(doc, emitter, false)
+  const simple = visibleFields(doc, emitter, false)
   const more = visibleFields(doc, emitter, true)
+  // A built-in becomes the project's own copy for the selected objects when a change starts.
+  const resolve = useCallback(() => {
+    const { ref, ids } = current.current
+    if (!isBuiltinEffect(ref)) return ref
+    const copy = ownCopy(ids, ref)
+    if (copy) current.current = { ref: copy, ids }
+    return copy
+  }, [current])
+  const effect = current.current.ref
   // How it plays belongs to the whole effect: it comes before the part.
-  const loopField = common.find((f) => f.id === 'loop')
-  const partFields = common.filter((f) => f !== loopField)
+  const loopField = simple.find((f) => f.id === 'loop')
+  const partFields = simple.filter((f) => f !== loopField)
   const canRemove = doc.emitters.length > 1 && !doc.emitters.some((e) => e.subEmitters.some((s) => s.emitter === emitter.name)) && !emitter.subEmitters.length
   return (
     <>
-      {loopField ? <FieldRowFor current={current} field={loopField} doc={doc} emitter={emitter} /> : null}
+      {loopField ? <FieldRowFor resolve={resolve} effect={effect} field={loopField} doc={doc} emitter={emitter} /> : null}
       {doc.emitters.length > 1 ? (
         <Field label="Part" hint="This effect is made of parts (flames, smoke, sparks...): the settings below are for this part">
           <Select value={emitter.name} options={doc.emitters.map((e) => ({ value: e.name, label: partLabel(doc, e) }))} className="flex-1" aria-label="Part" onValueChange={setPart} />
         </Field>
       ) : null}
       {partFields.map((f) => (
-        <FieldRowFor key={`${emitter.name}.${f.id}`} current={current} field={f} doc={doc} emitter={emitter} />
+        <FieldRowFor key={`${emitter.name}.${f.id}`} resolve={resolve} effect={effect} field={f} doc={doc} emitter={emitter} />
       ))}
       <More id="inspector.particles">
         {more.map((f) => (
-          <FieldRowFor key={`${emitter.name}.${f.id}`} current={current} field={f} doc={doc} emitter={emitter} />
+          <FieldRowFor key={`${emitter.name}.${f.id}`} resolve={resolve} effect={effect} field={f} doc={doc} emitter={emitter} />
         ))}
         <div className="flex justify-end gap-1 pt-1">
           {doc.emitters.length < 12 ? (
@@ -318,6 +192,18 @@ function ParticleFields({
           ) : null}
         </div>
       </More>
+      <div className="flex pt-1">
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={Flame}
+          fullWidth
+          data-testid="particles-open-workbench"
+          onClick={() => openEffectWorkbench(current.current.ref, { ids: current.current.ids, part: emitter.name })}
+        >
+          Open in workbench
+        </Button>
+      </div>
     </>
   )
 }

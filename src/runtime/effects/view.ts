@@ -279,6 +279,13 @@ export class EffectView {
   /** Particles drawn bigger than simulated (thumbnails). */
   particleScale = 1
 
+  private hidden: ReadonlySet<string> | null = null
+  /** Parts not drawn (the effect workbench's hide and solo); they go on simulating, so chains still start. */
+  setHiddenParts(names: ReadonlySet<string> | null): void {
+    this.hidden = names && names.size ? names : null
+    this.lastStep = -1
+  }
+
   /** Particle sizes in pixel art are scaled by the effect's pixel variant. */
   private get pixelSize(): number {
     return this.pixel > 0 ? this.doc.pixel.size : 1
@@ -333,11 +340,12 @@ export class EffectView {
       const n = sim.count
       const geometry = draw.mesh.geometry
       geometry.instanceCount = n
-      // A picture still loading shows nothing (never a wrong picture for a moment).
-      draw.mesh.visible = n > 0 && (!draw.picture || draw.picture.state !== 'loading' || draw.picture.data !== null)
-      if (draw.ribbon) draw.ribbon.mesh.visible = n > 0
-      if (draw.pixelRibbon) draw.pixelRibbon.mesh.visible = n > 0
-      if (n === 0) continue
+      // A picture still loading shows nothing (never a wrong picture for a moment); hidden parts neither.
+      const shown = n > 0 && !this.hidden?.has(sim.name)
+      draw.mesh.visible = shown && (!draw.picture || draw.picture.state !== 'loading' || draw.picture.data !== null)
+      if (draw.ribbon) draw.ribbon.mesh.visible = shown
+      if (draw.pixelRibbon) draw.pixelRibbon.mesh.visible = shown
+      if (!shown) continue
       const d = sim.data
       const out = draw.array
       // Order: back to front for covering particles (insertion sort, nearly sorted frame to frame).

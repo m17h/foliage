@@ -13,7 +13,7 @@ export function effectTools(invoke: EngineInvoker) {
   return [
     compactTool(
       'view_effect',
-      'See a particle effect move: a contact sheet of moments over time on a neutral and a dark background, with particle counts and reach. Pass a builtin:<id>, an .effect.json path or an object id. set changes the file first, merged (the quick way to tune an effect; keeps values the user set by hand). Shows its own particle pictures (render.picture) as drawn, re-read each call; pixel: true shows the 2D pixel-art version. Check every effect you write; format: engine_reference("effects").',
+      'See a particle effect move, drawn as in the person’s effect workbench: moments on a neutral and a dark background (more just after bursts), game bloom, and a last cell at its size on the player’s screen; with counts and reach. Pass a builtin:<id>, an .effect.json path or an object id. set changes the file first, merged (keeps values the user set by hand). pixel: the 2D version at the scene’s pixels per meter (automatic in 2D scenes). motion moves it, to judge trails. Check every effect you write; format: engine_reference("effects").',
       effectRpcSchemas['effect.view'].shape,
       {},
       async (p) => {

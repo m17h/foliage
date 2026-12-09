@@ -353,6 +353,11 @@ function takenPaths(): Set<string> {
   return taken
 }
 
+/** These objects' effect components play `path` now (one undo step). */
+export function pointObjectsAt(ids: readonly string[], path: string, label: string): void {
+  pointAt(ids, path, label)
+}
+
 function pointAt(ids: readonly string[], path: string, label: string): void {
   sceneStore.getState().commit(label, (doc) => ({
     ...doc,

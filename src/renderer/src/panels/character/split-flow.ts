@@ -15,6 +15,7 @@ import { motionsForRig } from '@shared/rig/motions'
 import { setAnimation } from '@shared/rig/ops'
 import { rigFromSplit, splitSprite, type SplitResult, type SplitTemplate } from '@shared/rig/split'
 import type { RigImageLookup } from '@shared/rig/compose'
+import { buildExample, type RigExample } from '@shared/rig/examples'
 import { partNameFromFile, relativeTo } from './model/paths'
 
 export type BodyType = 'humanoid' | 'topdown' | 'quadruped' | 'blob'
@@ -179,6 +180,22 @@ export async function splitToDoc(
   splits.set(path, { sprite, image, template: options.template, split })
   void image
   return { doc, split }
+}
+
+/**
+ * An example character that moves by itself (snake, spider, jellyfish,
+ * painted hero): writes its pictures next to `path` (in `<stem>-parts/`)
+ * and returns the document to create.
+ */
+export async function exampleToDoc(path: string, example: RigExample, name: string): Promise<RigDoc> {
+  const folder = path.slice(0, path.lastIndexOf('/') + 1)
+  const stem = path.slice(folder.length).replace(/\.rig\.json$/i, '')
+  const built = buildExample(example, name, stem)
+  for (const [rel, image] of Object.entries(built.images)) {
+    const written = await bridge.invoke('project:writeBytes', folder + rel, await pngBase64(image))
+    if (!written.ok) throw new Error(`Could not write ${folder + rel}: ${written.error}`)
+  }
+  return built.doc
 }
 
 /** Reads a project image's pixels. */

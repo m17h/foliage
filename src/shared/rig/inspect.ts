@@ -36,6 +36,14 @@ export function rigWarnings(rig: RigDoc, animations: Record<string, RigAnimation
       }
     }
   }
+  // Chains and stepping feet (and the upper legs IK turns) move by themselves.
+  for (const part of rig.parts) if (part.chain) moving.add(part.name)
+  for (const foot of rig.legs?.feet ?? []) {
+    moving.add(foot)
+    const parent = rig.parts.find((p) => p.name === foot)?.parent
+    if (parent) moving.add(parent)
+  }
+  out.push(...selfMotionWarnings(rig, animations, lookup))
   for (const part of rig.parts) {
     const image = part.image && lookup ? lookup(part.image) : null
     if (part.image && lookup && !image) out.push(`part "${part.name}": its image "${sourcePath(part.image)}" is missing`)
@@ -82,6 +90,9 @@ export function describeRig(rig: RigDoc, animations: Record<string, RigAnimation
         Object.keys(p.variants).length ? `variants ${Object.keys(p.variants).join('/')}${p.variant ? ` (shows ${p.variant})` : ''}` : '',
         Object.keys(p.points).length ? `points ${Object.entries(p.points).map(([n, v]) => `${n} ${vec(v)}`).join(', ')}` : '',
         p.visible ? '' : 'hidden',
+        p.spring ? 'spring' : '',
+        p.chain ? `chain of ${p.chain.count} (${[p.chain.follow ? 'follow' : '', p.chain.wave ? `wave ${fmt(p.chain.wave.amplitude)}°` : '', p.chain.hang ? 'hang' : ''].filter(Boolean).join(' + ') || 'still'}; segments ${p.name}#2..${p.name}#${p.chain.count})` : '',
+        p.flex ? `flex${p.flex.breathe ? ' + breathe' : ''}${rig.style === 'pixel' ? ' (ignored: pixel style)' : ''}` : '',
       ].filter(Boolean)
       lines.push(`${indent}- ${p.name} [${fmt(p.order)}] ${size} pivot ${vec(partPivot(p, image))} at ${vec(p.at)}${extra.length ? ` ${extra.join('; ')}` : ''}`)
       walk(p.name, indent + '  ')
@@ -96,10 +107,42 @@ export function describeRig(rig: RigDoc, animations: Record<string, RigAnimation
     const ms = Math.round((a.frames / a.fps) * 1000)
     lines.push(`- ${name}: ${a.frames} frames at ${fmt(a.fps)} fps (${ms} ms)${a.loop ? ', loops' : ', once'}; ${a.poses.length} poses; moves ${keyed.length} parts${a.events.length ? `; events ${a.events.map(([f, n]) => `${n}@${f}`).join(', ')}` : ''}${a.speed ? `; ground speed ${fmt(a.speed)} px/s` : ''}${options.sources?.[name] ? ` (from ${options.sources[name]})` : ''}`)
   }
+  if (rig.legs) lines.push(`Legs that step: feet ${rig.legs.feet.map((f, i) => `${f} (group ${rig.legs!.groups?.[i] ?? i % 2})`).join(', ')}; stride ${fmt(rig.legs.stride)} px, lift ${fmt(rig.legs.lift)} px, step ${fmt(rig.legs.stepTime)} s, bob ${fmt(rig.legs.bob)} px, ${rig.legs.ground === 'top' ? 'top-down' : 'side view (stands on the ground)'}. Sheets show the gait at each animation's speed; games step live.`)
   if (rig.use.length) lines.push(`Uses animation sets: ${rig.use.map((u) => `${u.file}${Object.keys(u.map).length ? ` (renamed ${Object.entries(u.map).map(([a, b]) => `${a}->${b}`).join(', ')})` : ''}${u.offsetScale !== 1 ? ` offsets x${u.offsetScale}` : ''}`).join('; ')}`)
   const warnings = [...(options.warnings ?? []), ...rigWarnings(rig, animations, options.lookup), ...(options.lookup ? motionWarnings(rig, animations, options.lookup) : [])]
   if (warnings.length) lines.push('Warnings:', ...warnings.slice(0, 30).map((w) => `- ${w}`))
   return lines.join('\n')
+}
+
+/** Problems with chains, stepping legs and bending parts. */
+export function selfMotionWarnings(rig: RigDoc, animations: Record<string, RigAnimation>, lookup?: RigImageLookup): string[] {
+  const out: string[] = []
+  const byName = new Map(rig.parts.map((p) => [p.name, p]))
+  for (const foot of rig.legs?.feet ?? []) {
+    const part = byName.get(foot)
+    const parent = part?.parent ? byName.get(part.parent) : undefined
+    if (!parent) out.push(`legs: foot "${foot}" has no upper leg (give it a parent leg part for the two-bone IK)`)
+    else if (parent.parent === null) out.push(`legs: foot "${foot}" hangs from the root "${parent.name}"; IK would turn the whole body (put an upper leg between them)`)
+    for (const [name, anim] of Object.entries(animations)) if (mergedKeys(anim).get(foot)?.has('reach')) {
+      out.push(`legs: animation "${name}" keys reach on "${foot}"; stepping legs replace it (key the body instead)`)
+      break
+    }
+  }
+  for (const part of rig.parts) {
+    if (part.flex && rig.style === 'pixel') out.push(`part "${part.name}": flex only bends smooth (painted) rigs; pixel art stays rigid`)
+    if (part.chain && part.spring) out.push(`part "${part.name}": has both a chain and a spring; use the chain's "hang" instead`)
+  }
+  if (lookup && rig.parts.some((p) => p.chain)) {
+    // Does every chain fit in the frame at rest?
+    const composer = new RigComposer(lookup)
+    const placed = composer.place(rig, restPose(rig))
+    for (const part of rig.parts) {
+      if (!part.chain) continue
+      const out_ = Object.entries(placed).filter(([n, p]) => n.startsWith(part.name + '#') && (p.pivot[0] < 0 || p.pivot[1] < 0 || p.pivot[0] > rig.size[0] || p.pivot[1] > rig.size[1]))
+      if (out_.length) out.push(`part "${part.name}": ${out_.length} of its ${part.chain.count} chain segments are outside the ${rig.size[0]}x${rig.size[1]} frame at rest (make the frame bigger, the spacing smaller or the chain shorter)`)
+    }
+  }
+  return out
 }
 
 // --- joint checks ---------------------------------------------------------------------------------

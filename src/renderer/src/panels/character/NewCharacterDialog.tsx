@@ -5,7 +5,7 @@
  * character…" with the sprite filled in.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Dog, Droplet, FolderOpen, Image as ImageIcon, PersonStanding, Sparkles, SquareDashed, Footprints } from 'lucide-react'
+import { Dog, Droplet, FolderOpen, Image as ImageIcon, PersonStanding, Sparkles, SquareDashed, Footprints, Bug } from 'lucide-react'
 import { Button, Checkbox, Dialog, DialogContent, Field, Input, Popover, PopoverContent, PopoverTrigger, SegmentedControl, Select, toast } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { draftAgentRequest } from '@/shell/agent-handoff'
@@ -17,10 +17,11 @@ import { isRigPath, type Vec2 } from '@shared/rig/format'
 import { characterStore, openCharacterEditor, useNewCharacterDialog } from './character-store'
 
 export { openNewCharacterDialog, useNewCharacterDialog } from './character-store'
-import { createCharacter, emptyRig, freeCharacterPath, readSprite, rigFromImages, splitToDoc, type BodyType, type Facings } from './split-flow'
+import { RIG_EXAMPLES, type RigExample } from '@shared/rig/examples'
+import { createCharacter, emptyRig, exampleToDoc, freeCharacterPath, readSprite, rigFromImages, splitToDoc, type BodyType, type Facings } from './split-flow'
 import { characterStem, partNameFromFile } from './model/paths'
 
-type Start = 'sprite' | 'parts' | 'empty'
+type Start = 'sprite' | 'parts' | 'empty' | 'example'
 
 
 const BODIES: { value: BodyType; label: string; icon: typeof PersonStanding; hint: string }[] = [
@@ -48,6 +49,7 @@ export function NewCharacterDialog() {
   const [sprite, setSprite] = useState<string | null>(null)
   const [partsFolder, setPartsFolder] = useState<string>('')
   const [starter, setStarter] = useState(true)
+  const [example, setExample] = useState<RigExample>('spider')
   const [busy, setBusy] = useState(false)
 
   const index = useMemo(() => getFileIndex(files), [files])
@@ -79,7 +81,15 @@ export function NewCharacterDialog() {
     setBusy(true)
     try {
       const path = await freeCharacterPath(saveFolder || 'assets/characters', name)
-      if (start === 'empty') {
+      if (start === 'example') {
+        const doc = await exampleToDoc(path, example, name.trim())
+        if (await createCharacter(path, doc)) {
+          useNewCharacterDialog.getState().onCreated?.(path)
+          characterStore.getState().setMode('animate')
+          openCharacterEditor(path)
+          close()
+        }
+      } else if (start === 'empty') {
         if (await createCharacter(path, emptyRig(name.trim(), [size, size], facings))) {
           useNewCharacterDialog.getState().onCreated?.(path)
           characterStore.getState().setMode('rest')
@@ -157,6 +167,8 @@ export function NewCharacterDialog() {
           <Field label="Name">
             <Input autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} aria-label="Character name" />
           </Field>
+          {start !== 'example' ? (
+          <>
           <Field label="Body" alignTop>
             <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Body type">
               {BODIES.map((b) => (
@@ -187,6 +199,8 @@ export function NewCharacterDialog() {
               ]}
             />
           </Field>
+          </>
+          ) : null}
           <Field label="Start from">
             <SegmentedControl<Start>
               value={start}
@@ -195,6 +209,7 @@ export function NewCharacterDialog() {
                 { value: 'sprite', label: 'One sprite', icon: ImageIcon, tooltip: 'Split a finished sprite into parts automatically' },
                 { value: 'parts', label: 'Part images', icon: FolderOpen, tooltip: 'A folder with one image per part (head.png, arm-front.png…)' },
                 { value: 'empty', label: 'Empty', icon: SquareDashed, tooltip: 'Add parts yourself, or let the AI draw them' },
+                { value: 'example', label: 'Example', icon: Bug, tooltip: 'A ready-made creature that moves by itself, to learn from or change' },
               ]}
             />
           </Field>
@@ -222,6 +237,17 @@ export function NewCharacterDialog() {
                 <Checkbox checked={starter} onCheckedChange={(v) => setStarter(v === true)} label="Add starter motions fitted to it (walk, run, attack…)" />
               </Field>
             </>
+          ) : start === 'example' ? (
+            <Field label="Example" hint={RIG_EXAMPLES[example].hint}>
+              <Select
+                value={example}
+                onValueChange={(v) => {
+                  if (name === RIG_EXAMPLES[example].label || name === 'Hero') setName(RIG_EXAMPLES[v as RigExample].label)
+                  setExample(v as RigExample)
+                }}
+                options={(Object.keys(RIG_EXAMPLES) as RigExample[]).map((id) => ({ value: id, label: `${RIG_EXAMPLES[id].label}: ${RIG_EXAMPLES[id].hint.split(';')[1]?.trim() ?? RIG_EXAMPLES[id].hint}` }))}
+              />
+            </Field>
           ) : start === 'parts' ? (
             <Field label="Images in" hint="Each image becomes a part named after its file; you drag them into place">
               <Select value={partsFolder} onValueChange={setPartsFolder} placeholder={imageFolders.length ? 'Pick a folder' : 'No folder with part images yet'} options={imageFolders} />

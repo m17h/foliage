@@ -24,6 +24,8 @@ interface RigListener {
 
 export interface SpriteHost {
   readonly name: string
+  /** Ground under a world point (world y), or null within `maxDistance`: stepping legs of layered characters stand on it. */
+  groundBelow?(x: number, y: number, maxDistance: number): number | null
   /** The sheet finished loading or the image changed: refit an `auto` collider. */
   spriteChanged(): void
   warn(message: string): void
@@ -42,6 +44,8 @@ export class SpriteImpl implements Sprite {
   ) {
     let lastLayout = ''
     this.view = new SpriteView(assets, {
+      live: true,
+      groundBelow: host.groundBelow ? (x, y, d) => host.groundBelow!(x, y, d) : undefined,
       onChange: () => {
         const l = this.view.layout
         const key = `${l.width},${l.height},${l.centerX},${l.centerY}`
@@ -309,10 +313,19 @@ export class SpriteImpl implements Sprite {
     const placed = (name: string) => {
       const rig = info()
       if (!rig) return null
+      const live = view.live?.placements
+      if (live) return live[name] ?? null
       const clip = view.animator.clip
       return rig.parts(clip?.name ?? '', clip ? view.animator.step : 0)[name] ?? null
     }
     const self = this
+    // Kept here too so they apply once a live character finished loading (or reloaded).
+    const waves = new Map<string, number>()
+    let legsPaused = false
+    view.onLiveCreated = (live) => {
+      for (const [k, v] of waves) live.motion.waves.set(k, v)
+      live.motion.legsPaused = legsPaused
+    }
     return {
       get parts() {
         return info()?.loaded.rig.parts.map((p) => p.name) ?? []
@@ -368,6 +381,24 @@ export class SpriteImpl implements Sprite {
         return target
       },
       speed: (animation) => self.speedOf(animation),
+      setWave(chain, strength) {
+        if (typeof chain !== 'string' || !chain || !Number.isFinite(strength)) throw new TypeError('sprite.rig.setWave(chain, strength) needs a chain part name and a number (1 as made, 0 still).')
+        const p = part(chain)
+        if (info() && !p?.chain) throw new Error(`sprite.rig.setWave: "${view.component.image}" has no chain "${chain}" (chains: ${info()!.loaded.rig.parts.filter((x) => x.chain).map((x) => x.name).join(', ') || 'none'}).`)
+        waves.set(chain, Math.max(0, strength))
+        view.live?.motion.waves.set(chain, Math.max(0, strength))
+      },
+      wave: (chain) => waves.get(chain) ?? 1,
+      get legsPaused() {
+        return legsPaused
+      },
+      set legsPaused(value: boolean) {
+        legsPaused = !!value
+        if (view.live) view.live.motion.legsPaused = legsPaused
+      },
+      get live() {
+        return !!view.live
+      },
       angle(name) {
         const p = placed(name)
         if (!p) return null

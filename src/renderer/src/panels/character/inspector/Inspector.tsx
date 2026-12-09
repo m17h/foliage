@@ -43,6 +43,8 @@ import { fixChecksRequest, redrawFilledRequest } from '../model/requests'
 import { relativeTo, partNameFromFile } from '../model/paths'
 import { RealSizePreview } from '../Playback'
 import { applySpring } from '../parts/PartsPanel'
+import { ImageButton } from './ImageButton'
+import { ChainFields, FlexFields, LegsSection } from './MotionFields'
 import { PartThumb } from '../parts/PartThumb'
 import { drawTarget, openDrawTarget } from '../parts/studio-link'
 import { keySelected } from '../keyboard'
@@ -72,6 +74,7 @@ export function Inspector({ onClose }: { onClose?: () => void }) {
         ) : null}
         {s.mode === 'animate' && s.anim ? <AnimationSection s={s} /> : null}
         {s.names.length ? <ChecksSection s={s} /> : null}
+        <LegsSection s={s} />
         <CharacterSection s={s} />
       </div>
     </aside>
@@ -315,18 +318,22 @@ function PartSection({ s, name }: { s: Session; name: string }) {
           />
         </div>
       </Field>
-      <Field label="Trails" hint="Follow-through: it lags behind, overshoots and settles by itself (scarves, tails, capes)">
-        <SegmentedControl<string>
-          value={preset ?? 'off'}
-          onValueChange={(v) => applySpring(s, [name], v === 'off' ? null : (v as SpringPreset))}
-          options={[{ value: 'off', label: 'Off' }, ...(Object.keys(SPRING_PRESETS) as SpringPreset[]).map((id) => ({ value: id, label: SPRING_PRESETS[id].label, tooltip: SPRING_PRESETS[id].hint }))]}
-        />
-      </Field>
-      {part.spring ? (
+      {!part.chain ? (
+        <Field label="Trails" hint="Follow-through: it lags behind, overshoots and settles by itself (capes, ears, hair). For tails and tentacles, use Chain.">
+          <SegmentedControl<string>
+            value={preset ?? 'off'}
+            onValueChange={(v) => applySpring(s, [name], v === 'off' ? null : (v as SpringPreset))}
+            options={[{ value: 'off', label: 'Off' }, ...(Object.keys(SPRING_PRESETS) as SpringPreset[]).map((id) => ({ value: id, label: SPRING_PRESETS[id].label, tooltip: SPRING_PRESETS[id].hint }))]}
+          />
+        </Field>
+      ) : null}
+      {part.spring && !part.chain ? (
         <Field label="Stiffness">
           <Slider value={part.spring.stiffness} min={0.05} max={1} step={0.01} withInput inputClassName="w-14" onChange={(v) => setPartField(s, name, `Stiffness of ${name}`, { spring: { ...part.spring!, stiffness: v } }, `spring:${name}`)} />
         </Field>
       ) : null}
+      <ChainFields s={s} name={name} />
+      <FlexFields s={s} name={name} />
       <Field label="Outline">
         <Checkbox checked={part.outline} onCheckedChange={(v) => setPartField(s, name, `${v ? 'Outline' : 'No outline on'} ${name}`, { outline: v === true })} label="Part of the drawn outline" />
       </Field>
@@ -343,30 +350,6 @@ function replaceImage(s: Session, name: string, image: string): void {
   const own = s.doc.parts.find((p) => p.name === name)
   if (facing && (own?.views?.[facing]?.image !== undefined || facing !== defaultView(s.doc))) editRest(s, name, `Replace the ${facing} image of ${name}`, { image })
   else setPartField(s, name, `Replace the image of ${name}`, { image, filled: undefined })
-}
-
-function ImageButton({ label, icon = ImagePlus, onPick }: { label: string; icon?: typeof ImagePlus; onPick(path: string): void }) {
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button size="sm" variant="ghost" icon={icon}>
-          {label}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 p-0">
-        <ImagePicker
-          value={null}
-          sheets={false}
-          aria-label="Pick an image"
-          onPick={(path) => {
-            if (!path) return
-            if (isRigPath(path)) return toast.info('Pick an image', { description: 'A part shows a PNG image, not another character.' })
-            onPick(path)
-          }}
-        />
-      </PopoverContent>
-    </Popover>
-  )
 }
 
 function AnimationSection({ s }: { s: Session }) {

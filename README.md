@@ -667,6 +667,21 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   tree, posing on the stage (move, turn, reach), a timeline with holds,
   easing and events, craft actions, motion checks and facings, beside the
   agent panel. See `src/renderer/src/panels/character`.
+  Characters can also move by themselves: a part can be a **chain** of
+  segments ("tail#2"...) that follows, waves and hangs (tails, tentacles,
+  snakes, scarves), a rig can have **legs that step** (each foot planted,
+  stepping in alternating groups with two-bone IK, on the ground found
+  below in side view), and smooth parts can **flex** (Spine-style meshes
+  weighted across the joint, optional breathing; pixel rigs stay rigid).
+  Sheets bake it at each animation's ground speed; in a game, rigs with
+  chains or legs are composed live per object (`render/sprites/rig-live.ts`:
+  own texture, only when the pose changed) so they react to the real
+  motion; game code has `rig.setWave`, `rig.legsPaused`, `point('tail#6')`.
+  Solvers in `src/shared/rig/chains.ts`, `legs.ts`, `flex.ts`, `motion.ts`;
+  editor controls in the inspector (Chain, Bends, Legs that step); four
+  examples (snake, spider, jellyfish, painted hero) in "New layered
+  character…" and `create_character` `example`; reference topic
+  `engine_reference("character-motion")`.
 - **Pixel art lives in pixel documents** (`*.pixel.json`: palette with
   ramps, layers, frames, animations, references, saved paint scripts).
   Saving exports the sprite sheet (`*.sprite.json`, PNG, optional normal

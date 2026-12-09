@@ -552,6 +552,17 @@ export interface SpriteRig {
   angle(part: string): number | null
   /** The same as `sprite.speedOf(animation)`. */
   speed(animation: string): number
+  /**
+   * Chains (a tail, tentacle or snake made with `chain` in the rig): how strongly a chain's wave
+   * moves, 1 as made, 0 still, 2 twice as much. Chain segments are parts too: `point('tail#5')`.
+   */
+  setWave(chain: string, strength: number): void
+  /** Wave strength of a chain (1 unless changed with `setWave`). */
+  wave(chain: string): number
+  /** Legs that step by themselves (`legs` in the rig): true keeps every foot where it is (an attack, a pounce). */
+  legsPaused: boolean
+  /** Whether the character is drawn live (it has chains or stepping legs that react to how it moves). */
+  readonly live: boolean
 }
 
 /** Options of `model.play`. */

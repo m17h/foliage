@@ -24,6 +24,8 @@ import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
 import { projectRigIO } from '@/lib/rig-source'
 import { composeOpenRig, flushRigSaves, rigsStore } from '@/store/rig'
+import { exampleToDoc } from '@/panels/character/split-flow'
+import { useProjectStore } from '@/store/project'
 
 type Handlers = { [M in keyof RigRpcMethods]: (params: RigRpcMethods[M]['params']) => Promise<RigRpcMethods[M]['result']> }
 
@@ -105,6 +107,8 @@ export function applyRigEdit(doc: RigDoc, edit: RigEdit, lookup: RigImageLookup 
     if (!parsed.ok) throw new Error(parsed.error)
     warnings.push(...parsed.warnings)
     next = { ...next, ...parsed.rig, parts: next.parts, animations: next.animations, use: next.use }
+    // Legs: null (or no feet left) removes them.
+    if (!parsed.rig.legs) delete next.legs
     changes.push(`settings (${Object.keys(s).join(', ')})`)
   }
   if (edit.use) {
@@ -118,10 +122,17 @@ export function applyRigEdit(doc: RigDoc, edit: RigEdit, lookup: RigImageLookup 
   }
   for (const { name, rename, ...patch } of edit.updateParts ?? []) {
     // Views and springs are read like a new part's (defaults filled in).
-    if (patch.views || patch.spring) {
-      const parsed = readRig({ parts: [{ name, image: 'x.png', views: patch.views, spring: patch.spring }] })
-      if (parsed.ok && parsed.rig.parts[0]) Object.assign(patch, { views: patch.views && parsed.rig.parts[0].views, spring: patch.spring && parsed.rig.parts[0].spring })
+    if (patch.views || patch.spring || patch.chain || patch.flex) {
+      const parsed = readRig({ parts: [{ name, image: 'x.png', views: patch.views, spring: patch.spring, chain: patch.chain, flex: patch.flex }] })
+      if (parsed.ok && parsed.rig.parts[0]) {
+        const p = parsed.rig.parts[0]
+        warnings.push(...parsed.warnings.filter((w) => !w.includes('x.png')))
+        Object.assign(patch, { views: patch.views && p.views, spring: patch.spring && p.spring, chain: patch.chain && p.chain, flex: patch.flex && p.flex })
+      }
     }
+    // null removes a chain or flex.
+    if (patch.chain === null) (patch as Record<string, unknown>).chain = undefined
+    if (patch.flex === null) (patch as Record<string, unknown>).flex = undefined
     next = updatePart(next, name, { ...patch, ...(rename ? { name: rename } : {}) } as never)
     changes.push(`updated part ${name}${rename ? ` (now ${rename})` : ''}`)
   }
@@ -230,6 +241,15 @@ export const rigHandlers: Handlers = {
 
   async 'rig.create'(params) {
     const path = characterPath(params.path)
+    if (params.example) {
+      const doc = await exampleToDoc(path, params.example, params.name ?? params.example)
+      await store().create(path, doc)
+      await useProjectStore.getState().refreshFiles()
+      const { text, composed, doc: current } = await describeOpen(path, [`Created ${path} from the ${params.example} example (pictures in its -parts folder). Change its parts, chain or legs with edit_character.`])
+      const images = await animationSheets(current, composed, Object.keys(composed.clips).filter((n) => !n.startsWith('_')).slice(0, 3))
+      return result(path, text, images)
+    }
+    if (!params.parts?.length) throw new Error('create_character needs "parts" (or an "example").')
     const raw = { name: params.name, size: params.size, origin: params.origin, pixelsPerUnit: params.pixelsPerUnit, style: params.style, outline: params.outline, parts: params.parts }
     const parsed = readRig(raw)
     if (!parsed.ok) throw new Error(parsed.error)

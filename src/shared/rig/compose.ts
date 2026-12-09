@@ -31,6 +31,9 @@ import { animationForView, baseAnimationNames, defaultView, mirrorImage, mirrorP
 import { blendPixel, createImage, hashImage, parseHex, sameImage, type PixelImage } from './image'
 import { deriveNormals, normalMatrix, transformNormal } from './normals'
 import { apply, multiply, rotation, transformImage, type Mat2, type Raster, type RotationMethod } from './raster'
+import { expandRig, partAxis, withSegments, type ExpandedRig } from './chains'
+import { flexes, flexRaster } from './flex'
+import { applyMotion, type MotionContext } from './motion'
 
 /** Gives the composer the pixels of a part source (null when missing or still loading). */
 export type RigImageLookup = (source: RigSource) => PixelImage | null
@@ -75,6 +78,11 @@ export interface ComposeOptions {
   normals?: boolean
   /** Rotation method; default `clean` for pixel style, `smooth` for smooth style. */
   method?: RotationMethod
+  /**
+   * Live frames (a character drawn every game frame): pixels no part normal covers (outlines) get a
+   * normal from the silhouette's edge instead of a full derived bevel. Sheets leave it off.
+   */
+  quickNormals?: boolean
 }
 
 /** One animation of a composed sheet. */
@@ -171,6 +179,7 @@ export class RigComposer {
   private rasters = new Map<string, Raster | null>()
   private derived = new WeakMap<PixelImage, PixelImage>()
   private clips = new Map<string, CachedClip>()
+  private expansions = new WeakMap<RigDoc, ExpandedRig>()
 
   constructor(private images: RigImageLookup) {}
 
@@ -183,6 +192,44 @@ export class RigComposer {
   clear(): void {
     this.rasters.clear()
     this.clips.clear()
+    this.expansions = new WeakMap()
+  }
+
+  /**
+   * The rig with chain parts expanded into their segments ("tail#2"...), the
+   * same object for a rig without chains. Cached per rig object.
+   */
+  expand(rig: RigDoc): ExpandedRig {
+    const cached = this.expansions.get(rig)
+    if (cached) return cached
+    let complete = true
+    const size = (source: RigSource) => {
+      const image = this.images(source)
+      if (!image) complete = false
+      return image
+    }
+    const ex = expandRig(rig, size, (part) => this.pivotOf(part, part.variant ?? null, undefined, part.image ? this.images(part.image) : null))
+    // Images still loading give guessed sizes: try again next time.
+    if (complete || !ex.chains.length) {
+      this.expansions.set(rig, ex)
+      this.expansions.set(ex.rig, ex)
+    }
+    return ex
+  }
+
+  /** What the self-motion solvers need for a rig (motion.ts). */
+  motionContext(rig: RigDoc, overrides?: RigOverrides): MotionContext {
+    const expanded = this.expand(rig)
+    const x = expanded.rig
+    return {
+      expanded,
+      place: (pose) => this.place(x, pose, overrides),
+      restEnd: (part) => this.restEnd(x, part, overrides),
+      end: (part) => {
+        const image = this.partImage(part, part.variant ?? null, overrides)
+        return this.partEnd(x, part, image, this.pivotOf(part, part.variant ?? null, overrides, image))
+      },
+    }
   }
 
   /** Source shown for a part (null when an override image replaces it). */
@@ -241,6 +288,11 @@ export class RigComposer {
 
   /** Places every part (no pixels): pivots, matrices, points. */
   place(rig: RigDoc, pose: Pose, overrides?: RigOverrides): Record<string, PlacedPart> {
+    const ex = this.expand(rig)
+    if (ex.chains.length) {
+      rig = ex.rig
+      pose = withSegments(ex, pose)
+    }
     const out: Record<string, PlacedPart> = {}
     const snap = rig.style === 'pixel'
     const origin = rigOrigin(rig)
@@ -353,6 +405,11 @@ export class RigComposer {
 
   /** Composes one pose into a frame of `rig.size`. */
   compose(rig: RigDoc, pose: Pose, options: ComposeOptions = {}): ComposedFrame {
+    const ex = this.expand(rig)
+    if (ex.chains.length) {
+      rig = ex.rig
+      pose = withSegments(ex, pose)
+    }
     const [w, h] = rig.size
     const color = createImage(w, h)
     const wantNormals = (options.normals ?? true) && rig.normals !== 'none'
@@ -362,9 +419,9 @@ export class RigComposer {
     // Owner of each frame pixel (part index + 1), for outlines.
     const owner = new Int16Array(w * h)
     const drawOrder = rig.parts
-      .map((part, i) => ({ part, i, order: pose[part.name]!.order }))
+      .map((part, i) => ({ part, i, order: pose[part.name]!.order, sort: ex.sortIndex[i] ?? i }))
       .filter(({ part }) => placed[part.name]!.visible)
-      .sort((a, b) => a.order - b.order || a.i - b.i)
+      .sort((a, b) => a.order - b.order || a.sort - b.sort)
     const mode = rig.outline.mode
     const outlineRgb = parseHex(rig.outline.color)
     const innerRgb = parseHex(rig.outline.inner ?? rig.outline.color)
@@ -394,7 +451,8 @@ export class RigComposer {
       const state = pose[part.name]!
       const image = this.partImage(part, state.variant, options.overrides)
       if (!image) return
-      const r = this.raster(image, this.pivotOf(part, state.variant, options.overrides, image), at, matrix, method)
+      const pivot = this.pivotOf(part, state.variant, options.overrides, image)
+      const r = (smear === 0 && part.flex && rig.style === 'smooth' ? this.flexed(rig, part, image, pivot, placed, state.breath ?? 0) : null) ?? this.raster(image, pivot, at, matrix, method)
       if (!r) return
       const look = looks.get(part.name)!
       const tint = look.tint
@@ -468,8 +526,38 @@ export class RigComposer {
     }
 
     if (mode === 'character') this.outlineCharacter(rig, color, owner, outlineRgb)
-    if (normal) this.finishNormals(rig, color, normal)
+    if (normal) {
+      if (options.quickNormals && rig.normals === 'parts') quickFinishNormals(color, normal)
+      else this.finishNormals(rig, color, normal)
+    }
+    // Segments of chains belong to their chain's part (editors pick the part).
+    if (ex.chains.length) for (let i = 0; i < owner.length; i++) if (owner[i]! > 0) owner[i] = ex.source[owner[i]! - 1]! + 1
     return { color, normal, parts: placed, owner }
+  }
+
+  /** A smooth part bent at its joints (flex.ts), or null to draw it rigid. */
+  private flexed(rig: RigDoc, part: RigPart, image: PixelImage, pivot: Vec2, placed: Record<string, PlacedPart>, breath: number): Raster | null {
+    const self = placed[part.name]
+    if (!self || !part.flex) return null
+    const wrap = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180
+    const parentPart = part.parent ? rig.parts.find((p) => p.name === part.parent) : undefined
+    const parentPlaced = parentPart ? placed[parentPart.name] : undefined
+    const kids = rig.parts.filter((p) => p.parent === part.name && p.flex && placed[p.name])
+    const { axis, length } = partAxis(rig, part, image, pivot)
+    const kid = kids.length === 1 ? kids[0]! : null
+    const input = {
+      image,
+      pivot,
+      at: self.pivot,
+      matrix: self.matrix,
+      axis,
+      length,
+      soft: part.flex.soft,
+      parent: parentPart && parentPlaced ? { delta: wrap(self.angle - parentPlaced.angle - part.rotation), full: !parentPart.flex } : null,
+      child: kid ? { joint: placed[kid.name]!.pivot, delta: wrap(placed[kid.name]!.angle - self.angle - kid.rotation), t: (kid.at[0] * axis[0] + kid.at[1] * axis[1]) / Math.max(1e-6, length), soft: part.flex.soft } : null,
+      breathe: (part.flex.breathe?.amount ?? 0) * breath,
+    }
+    return flexes(input) ? flexRaster(input) : null
   }
 
   /** `parts` outline: a ring around one part, drawn before it. No line over its parent or children. */
@@ -557,14 +645,15 @@ export class RigComposer {
    * moving while a pose is held). `frameOfTick[i]` is the animation frame a
    * tick shows.
    */
-  animationTicks(rig: RigDoc, anim: RigAnimation, animations: Record<string, RigAnimation>, overrides?: RigOverrides): { poses: Pose[]; frameOfTick: number[] } {
+  animationTicks(rig: RigDoc, anim: RigAnimation, animations: Record<string, RigAnimation>, overrides?: RigOverrides, options: { view?: RigView | null; motion?: boolean } = {}): { poses: Pose[]; frameOfTick: number[] } {
     const frames = Math.max(1, Math.round(anim.frames))
     const frameOfTick: number[] = []
     for (let f = 0; f < frames; f++) for (let h = 0; h < Math.max(1, anim.holds?.[f] ?? 1); h++) frameOfTick.push(f)
     const byFrame = new Map<number, Pose>()
+    const ex = this.expand(rig)
     const poses = frameOfTick.map((f) => {
       let pose = byFrame.get(f)
-      if (!pose) byFrame.set(f, (pose = evaluateLayered(rig, anim, f, animations)))
+      if (!pose) byFrame.set(f, (pose = withSegments(ex, evaluateLayered(rig, anim, f, animations))))
       return JSON.parse(JSON.stringify(pose)) as Pose
     })
     applySprings(rig, anim, poses, {
@@ -574,6 +663,8 @@ export class RigComposer {
         return this.partEnd(rig, part, image, this.pivotOf(part, part.variant ?? null, overrides, image))
       },
     })
+    // Chains, stepping legs and breathing, as if moving at the animation's ground speed.
+    if (options.motion !== false) applyMotion(this.motionContext(rig, overrides), anim, poses, options.view ?? null)
     return { poses, frameOfTick }
   }
 
@@ -625,7 +716,7 @@ export class RigComposer {
       const flip = view ? viewSource(rig, view).mirrored : false
       // Layers look up the animation they play over for this direction.
       const viewAnimations = view ? new Proxy(animations, { get: (t, k) => (typeof k === 'string' ? animationForView(rig, t, k, view) : undefined) }) : animations
-      const ticks = anim ? this.animationTicks(viewRig, anim, viewAnimations, options.overrides) : { poses: [restPose(viewRig)], frameOfTick: [0] }
+      const ticks = anim ? this.animationTicks(viewRig, anim, viewAnimations, options.overrides, { view }) : { poses: [restPose(viewRig)], frameOfTick: [0] }
       const clip: CachedClip = { key, frames: [], normals: [], parts: [], frameOfTick: ticks.frameOfTick }
       for (const pose of ticks.poses) {
         const frame = this.compose(viewRig, pose, { ...options, normals: wantNormals })
@@ -720,6 +811,37 @@ export class RigComposer {
       mirror,
       defaultView: allViews.length ? first : null,
       stats: { ms: now() - started, composed, reused },
+    }
+  }
+}
+
+/** Fills normals no part covered from the silhouette's local slope (cheap; live frames). */
+function quickFinishNormals(color: PixelImage, normal: PixelImage): void {
+  const w = color.width
+  const h = color.height
+  const c = color.data
+  const n = normal.data
+  const alpha = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : c[(y * w + x) * 4 + 3]! / 255)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4
+      if (c[o + 3]! === 0) {
+        n[o] = 128
+        n[o + 1] = 128
+        n[o + 2] = 255
+        n[o + 3] = 0
+        continue
+      }
+      if (n[o + 3]! === 0) {
+        // Slope away from the inside: x right, y up.
+        const gx = alpha(x - 1, y) - alpha(x + 1, y)
+        const gy = alpha(x, y + 1) - alpha(x, y - 1)
+        const len = Math.hypot(gx * 0.8, gy * 0.8, 1)
+        n[o] = Math.round(((gx * 0.8) / len) * 127.5 + 127.5)
+        n[o + 1] = Math.round(((gy * 0.8) / len) * 127.5 + 127.5)
+        n[o + 2] = Math.round((1 / len) * 127.5 + 127.5)
+      }
+      n[o + 3] = 255
     }
   }
 }

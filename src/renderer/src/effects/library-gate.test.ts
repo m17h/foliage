@@ -54,7 +54,8 @@ function play(doc: EffectDoc) {
         const o = k * PARTICLE_STRIDE
         const life = e.data[o + PARTICLE.LIVED]! / Math.max(1e-6, e.data[o + PARTICLE.LIFE]!)
         if (opacity[i]![Math.min(LUT_SIZE - 1, Math.floor(life * (LUT_SIZE - 1)))]! < 0.15) continue
-        xs.push(e.data[o + PARTICLE.X]! - x)
+        // Parts in local space keep positions relative to the object already.
+        xs.push(e.data[o + PARTICLE.X]! - (e.local ? 0 : x))
         ys.push(e.data[o + PARTICLE.Y]!)
         zs.push(e.data[o + PARTICLE.Z]!)
       }

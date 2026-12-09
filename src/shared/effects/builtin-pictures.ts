@@ -267,7 +267,73 @@ const hit: BuiltinPicture = {
   ],
 }
 
-export const BUILTIN_PICTURES: readonly BuiltinPicture[] = [sparkle, sparkleSmall, star, plus, puff, dust, hit]
+/** A heart with a dark rim that pops in, holds and shrinks back: health pickups, love, charm. */
+const heart: BuiltinPicture = {
+  name: 'heart',
+  label: 'Heart',
+  description: 'A heart with a dark rim that pops in, holds and shrinks back: health pickups, love, charm.',
+  frameMs: 90,
+  frames: [
+    ['.........', '.........', '..--.--..', '.-#o-oo-.', '.-ooooo-.', '..-oo+-..', '...-+-...', '....-....'],
+    ['.--...--.', '-##o-ooo-', '-#ooooo+-', '-oooooo+-', '.-oooo+-.', '..-oo+-..', '...-+-...', '....-....'],
+    ['.--...--.', '-##o-ooo-', '-#ooooo+-', '-oooooo+-', '.-oooo+-.', '..-oo+-..', '...-+-...', '....-....'],
+    ['.--...--.', '-##o-ooo-', '-#ooooo+-', '-oooooo+-', '.-oooo+-.', '..-oo+-..', '...-+-...', '....-....'],
+    ['.--...--.', '-##o-ooo-', '-#ooooo+-', '-oooooo+-', '.-oooo+-.', '..-oo+-..', '...-+-...', '....-....'],
+    ['.........', '.........', '..--.--..', '.-#o-oo-.', '.-ooooo-.', '..-oo+-..', '...-+-...', '....-....'],
+  ],
+}
+
+/** A round bubble with a glint that wobbles up and pops into four specks at the end of its life. */
+const bubble: BuiltinPicture = {
+  name: 'bubble',
+  label: 'Bubble',
+  description: 'A hollow bubble with a glint that pops into specks at the end: underwater, potions, swamps, soap.',
+  frameMs: 120,
+  frames: [
+    ['.oo.', 'o#.o', 'o..+', '.++.'],
+    ['.oo.', 'o#.o', 'o..+', '.++.'],
+    ['.oo.', 'o#.o', 'o..+', '.++.'],
+    ['.oo.', 'o#.o', 'o..+', '.++.'],
+    ['.oo.', 'o#.o', 'o..+', '.++.'],
+    ['o..o', '....', '....', 'o..+'],
+  ],
+}
+
+/** A small falling drop of water, light at the top left. */
+const drop: BuiltinPicture = {
+  name: 'drop',
+  label: 'Drop',
+  description: 'A small drop of water with a highlight and a dark rim: drips, rain, splashes, sweat.',
+  frameMs: 100,
+  frames: [['.o.', '.#.', 'o#+', '#o-', '.-.']],
+}
+
+/** An arrow pointing up with a dark rim: stat boosts (turned upside down: stat drops). */
+const arrow: BuiltinPicture = {
+  name: 'arrow',
+  label: 'Arrow',
+  description: 'A chunky arrow pointing up with a dark rim: buffs and stat boosts; turned over, debuffs.',
+  frameMs: 100,
+  frames: [['...-...', '..-#-..', '.-#oo-.', '-#oooo-', '--#o+--', '.-#o+-.', '.-#o+-.', '.-----.']],
+}
+
+/** Glowing glyphs, one per frame: play them `random` so each particle shows its own rune. */
+const rune: BuiltinPicture = {
+  name: 'rune',
+  label: 'Runes',
+  description: 'Six glowing rune glyphs, one per frame (play random): summoning circles, spells, curses, wards.',
+  frameMs: 100,
+  frames: [
+    ['.#...', '.#.#.', '.##..', '.#.#.', '.##..', '.#...', '.#...'],
+    ['#.#.#', '.###.', '..#..', '..#..', '..#..', '..o..', '..#..'],
+    ['..#..', '.#.#.', '#...#', '.#.#.', '..#..', '.#.#.', '#...#'],
+    ['###..', '#..#.', '###..', '#.#..', '#..#.', '#...#', '#....'],
+    ['...#.', '..#..', '.#...', '..#..', '...#.', '..#..', '.#...'],
+    ['..#..', '.###.', '#.#.#', '..#..', '..o..', '..#..', '.###.'],
+  ],
+}
+
+export const BUILTIN_PICTURES: readonly BuiltinPicture[] = [sparkle, sparkleSmall, star, plus, puff, dust, hit, heart, bubble, drop, arrow, rune]
 
 export const BUILTIN_PICTURE_NAMES: readonly string[] = BUILTIN_PICTURES.map((p) => p.name)
 

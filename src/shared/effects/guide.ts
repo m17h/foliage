@@ -199,7 +199,7 @@ it runs along the trail) and width \`size\` x \`sizeOverLife\`. \`ribbon\` {
 \`length\` (s of path kept), \`points\`, \`minSpeed\` (m/s; draws only while the
 object moves this fast), \`edge\` [x,y,z] (a band from the object to this
 point: a blade; attach the effect to the hand \`bone\`) }. It needs motion:
-check it with \`view_effect\` \`motion\`. Built-ins: \`dash-trail\`,
+check it with \`view_effect\` \`motion\`. Built-ins: \`dash-trail\`, \`spell-trail\`,
 \`sword-swing\`.
 
 **2D ground**: in 2D, parts with \`collide\` land on what is solid. Side view

@@ -409,10 +409,10 @@ export default defineBehavior({
       return false
     }
 
-    const puff = (size: number) => {
+    const puff = (effect: 'jump-dust' | 'land-dust', size: number) => {
       if (!params.dust) return
       entity.getWorldPosition(feet)
-      game.effects.spawn('footstep-dust', feet, { size, light: false })
+      game.effects.spawn(effect, feet, { size, light: false })
     }
 
     return {
@@ -536,7 +536,7 @@ export default defineBehavior({
         for (const event of motor.events) {
           if (event === 'jump' || event === 'air-jump' || event === 'wall-jump') {
             if (sounds()) game.sound.play('jump', { at: entity, volume: 0.7 * params.stepVolume })
-            puff(0.6)
+            puff('jump-dust', 1)
           }
           if (event === 'land') landFor = 0.12
           if (event === 'dash' && params.dashSafe > 0) healthOf(entity)?.makeSafe(params.dashSafe)
@@ -586,7 +586,7 @@ export default defineBehavior({
               game.sound.play('land', { at: feet, volume: Math.min(1.2, 0.4 + fall / 16) * params.stepVolume })
               game.sound.footstep(feet, { volume: 0.8 * params.stepVolume, by: entity })
             }
-            if (fall > 9) puff(Math.min(1.4, fall / 14))
+            if (fall > 9) puff('land-dust', Math.min(1.3, Math.max(0.7, fall / 14)))
           }
           airborne = 0
           fall = 0

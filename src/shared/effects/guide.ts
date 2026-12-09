@@ -6,6 +6,7 @@
 import { BLEND_MODES, EMITTER_SHAPES, PARTICLE_ALIGNS, PARTICLE_SHAPES } from './format'
 import { BUILTIN_PALETTE_NAMES } from './picture'
 import { BUILTIN_EFFECTS } from './library'
+import { BUILTIN_PICTURES } from './builtin-pictures'
 import { WEATHER_KINDS } from './weather'
 
 const code = (values: readonly string[]) => values.map((v) => `\`${v}\``).join(', ')
@@ -233,6 +234,16 @@ at the middle of its \`size\` range (size and sizeOverLife grow it in whole
 steps 2x, 3x, shrink it in whole pixels), turns only in quarter turns, and
 keeps its exact colors (drawn like a sprite, covering, unless tinted); in 3D it is \`size\` meters, smoothly filtered.
 Repainting the file updates the effect at once, in the editor and in Play.
+A smaller effect (component or spawn \`size\` under 1) never shrinks a picture below its own pixels
+(that would drop pixels of the art); keep a picture part's \`size\` one value and \`sizeOverLife\`
+1 to under 1.5 and let its frames animate it.
+\`pixelOnly: true\` draws the picture only in 2D pixel art and the part's \`shape\` in smooth 3D
+(pixel art scaled up in 3D looks blurry): then \`size\` sets the 3D look and the picture the 2D look.
+
+**The engine's own pixel art** (\`"file": "builtin:<name>"\`, no file needed, drawn in grays
+to take the part's colors: use \`tint: true\`): ${BUILTIN_PICTURES.map((p) => `\`builtin:${p.name}\` (${p.frames[0]![0]!.length}x${p.frames[0]!.length}${p.frames.length > 1 ? `, ${p.frames.length} frames` : ''}: ${p.description.split(':')[0]!.toLowerCase()})`).join(', ')}.
+The starter built-ins (coin-pickup, hit, defeat-puff...) use them with \`pixelOnly\`. The person
+copies one into the project to change it (the Picture row's "Edit a copy").
 
 When to draw one: for the signature moments above (coin pickups, a skull when
 an enemy dies, runes of a spell, hand-drawn hit puffs, a level-up burst),
@@ -317,4 +328,6 @@ entity it follows or a point, \`to\` an entity, its id or name, or a point);
 chooses an effect is \`{ type: 'effect', default: 'dust-puff' }\` (the card
 shows the effect picker; the value is what \`spawn\` takes, \`''\` for none). The engine's character
 controllers play \`footstep-dust\` under each step on dusty ground
-(parameter \`footstepDust\`).`
+(parameter \`footstepDust\`); the platformer plays \`jump-dust\` and \`land-dust\` with its
+\`dust\` parameter. Behaviors' effect defaults: Pickup \`coin-pickup\` (\`heal\` for healing
+pickups), Health \`hurt\` and \`defeat-puff\`, attacks \`hit\`.`

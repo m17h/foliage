@@ -71,8 +71,8 @@ export default defineBehavior({
     removeAfter: { type: 'number', default: 0.9, min: 0, max: 10, step: 0.1, unit: 's', label: 'Time to fall', description: 'Seconds from the defeat to what comes next (its defeat animation plays meanwhile).', group: 'More' },
     hurtSound: { type: 'sound', default: 'builtin:hurt', label: 'Hurt sound', group: 'More' },
     defeatSound: { type: 'sound', default: 'builtin:defeat', label: 'Defeat sound', group: 'More' },
-    hurtEffect: { type: 'effect', default: '', label: 'Hurt effect', description: 'An effect where it is hit (the attacker’s hit effect plays anyway).', group: 'More' },
-    defeatEffect: { type: 'effect', default: 'dust-puff', label: 'Defeat effect', description: 'An effect when it is removed.', group: 'More' },
+    hurtEffect: { type: 'effect', default: 'hurt', label: 'Hurt effect', description: 'An effect at its middle when it is hit (the attacker’s hit effect plays too). Empty for none.', group: 'More' },
+    defeatEffect: { type: 'effect', default: 'defeat-puff', label: 'Defeat effect', description: 'An effect when it is removed.', group: 'More' },
     start: { type: 'number', default: 0, min: 0, max: 100000, step: 0.5, zero: 'Full', label: 'Starts with', group: 'More' },
   },
 
@@ -125,6 +125,16 @@ export default defineBehavior({
         }
       }
       entity.model?.animator.die()
+    }
+
+    /** The middle of its body (its collider's), where a hurt effect shows; where it stands without one. In 2D just in front of it. */
+    const bodyMiddle = (out: THREE.Vector3): THREE.Vector3 => {
+      entity.getWorldPosition(out)
+      const raw = entity.collider?.raw as { translation?: () => { x: number; y: number; z?: number } } | undefined
+      const t = raw?.translation?.()
+      if (t) out.set(t.x, t.y, game.sceneMode === '2d' ? out.z + 0.01 : (t.z ?? out.z))
+      else if (game.sceneMode === '2d') out.z += 0.01
+      return out
     }
 
     const afterDefeat = () => {
@@ -200,7 +210,7 @@ export default defineBehavior({
         }
         if (params.flash) flashFor = 0.12
         blinkFor = model.safeFor
-        if (params.hurtEffect) game.effects?.spawn(params.hurtEffect, entity.getWorldPosition(here))
+        if (params.hurtEffect) game.effects?.spawn(params.hurtEffect, bodyMiddle(here), { size: game.sceneMode === '2d' ? 0.7 : 1, light: false })
         emit('hurt', info2)
         emit('changed', { entity, amount: model.amount, max: model.max })
         if (outcome === 'defeated') {

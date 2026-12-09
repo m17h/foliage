@@ -335,10 +335,10 @@ export const IMPACTS_EFFECTS: readonly Builtin[] = [
       {
         // Thrown out of the puff a moment later, across the view and up, then falling.
         name: 'stars',
-        shape: { type: 'cone', radius: 0.15, angle: 90, surface: true, offset: [0, 0.55, 0] },
+        shape: { type: 'cone', radius: 0.35, angle: 90, surface: true, offset: [0, 0.5, 0] },
         direction: [0, 0, 1],
         rate: 0,
-        bursts: [{ time: 0.07, count: 4 }],
+        bursts: [{ time: 0.1, count: 4 }],
         max: 6,
         lifetime: [0.5, 0.7],
         speed: [3, 4],

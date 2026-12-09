@@ -397,14 +397,14 @@ type something you would rather have grabbed. That list orders G3–G5 and what 
 this area. Design and findings: `docs/design/2026-12-08-effects-yours.md`.
 
 **Step 0 (protect and connect):**
-- [ ] E0.1 Hand edits saved in the effect file (`hand` record + write guard) (S)
-- [ ] E0.2 Click a particle in the paused game selects what plays it (S–M)
-- [ ] E0.3 Effect picker for behavior settings (`effect` param type) (S)
-- [ ] E0.4 Small fixes: thumbnails refresh, "once" badge, part copy on built-ins, one copy route (S)
+- [x] (done 2026-12-08) E0.1 Hand edits saved in the effect file (`hand` record + write guard) (S)
+- [x] (done 2026-12-08) E0.2 Click a particle in the paused game selects what plays it (S–M)
+- [x] (done 2026-12-08) E0.3 Effect picker for behavior settings (`effect` param type) (S)
+- [x] (done 2026-12-08) E0.4 Small fixes: thumbnails refresh, "once" badge, part copy on built-ins, one copy route (S)
 
 **Step 1 (effects that are yours):**
 - [ ] E1 Effect workbench, sharing its renderer with `view_effect` (M–L)
-- [ ] E2 Your own particle pictures + pixel art done right (stepped fps, rotation snap, pixel ribbons, palette lock) (L)
+- [x] (done 2026-12-08) E2 Your own particle pictures + pixel art done right (stepped fps, rotation snap, pixel ribbons, palette lock) (L)
 - [ ] E3 Project effect style + guide rule: signature moments get custom effects (S–M)
 - [ ] E4 Full hand controls in the workbench; simpler inspector layer (M)
 - [ ] E5 Claude's eyes: motion, bloom, real pixels per unit, useful numbers, `check`, budget, VFX craft guide (M)

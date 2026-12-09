@@ -50,6 +50,13 @@ export interface WorkbenchEffect {
   loading: boolean
 }
 
+/** Built-ins' own JSON, one object each (read only: the workbench's takes compare it as it is). */
+const builtinRaws = new Map<string, EffectRaw | null>()
+function builtinRaw(id: string): EffectRaw | null {
+  if (!builtinRaws.has(id)) builtinRaws.set(id, builtinEffectSource(id))
+  return builtinRaws.get(id)!
+}
+
 /** The effect the workbench shows (a built-in's own definition until it is copied). */
 export function useWorkbenchEffect(): WorkbenchEffect | null {
   const ref = useWorkbench((s) => s.target?.ref ?? null)
@@ -59,7 +66,7 @@ export function useWorkbenchEffect(): WorkbenchEffect | null {
   if (builtin) {
     const id = ref.slice(8)
     const doc = builtinEffect(id)
-    return { ref, builtin, doc, raw: builtinEffectSource(id), error: doc ? null : `There is no built-in effect “${id}”.`, loading: false }
+    return { ref, builtin, doc, raw: builtinRaw(id), error: doc ? null : `There is no built-in effect “${id}”.`, loading: false }
   }
   return { ref, builtin, doc: file?.doc ?? null, raw: file?.raw ?? null, error: file?.error ?? null, loading: file?.loading !== false }
 }

@@ -10,7 +10,7 @@
  *   Claude's takes  what Claude showed with view_effect `variants`, the same
  *                   takes it saw; "Ask Claude for takes" drafts the request.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Dices, Shuffle, Sparkles, X } from 'lucide-react'
 import { validateEffect, type EffectDoc } from '@shared/effects/format'
 import { sameValue, type EffectRaw, type FieldOp } from '@shared/effects/edit'
@@ -46,8 +46,23 @@ function useTakePalette(doc: EffectDoc | null): string[] | null {
       live = false
     }
   }, [spec])
-  if (spec !== undefined) return typeof spec === 'string' && isPaletteFile(spec) ? (file?.spec === spec ? file.colors : null) : paletteColors(spec)
+  const key = spec === undefined ? null : JSON.stringify(spec)
+  // The same colors keep the same list (takes are made again only when they change).
+  const own = useMemo(() => (key === null ? null : (JSON.parse(key) as string | string[])), [key])
+  const builtin = useMemo(() => (own !== null && !(typeof own === 'string' && isPaletteFile(own)) ? paletteColors(own) : null), [own])
+  if (own !== null) return typeof own === 'string' && isPaletteFile(own) ? (file?.spec === own ? file.colors : null) : builtin
   return style.style.palette !== undefined ? style.colors : null
+}
+
+/** The value once it has stayed the same for `ms` (takes follow a slider drag when it settles, not every frame). */
+function useSettled<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value)
+  useEffect(() => {
+    if (settled === value) return
+    const timer = setTimeout(() => setSettled(value), ms)
+    return () => clearTimeout(timer)
+  }, [value, settled, ms])
+  return settled
 }
 
 interface TakeItem {
@@ -71,12 +86,13 @@ const sameEffect = (a: EffectRaw, b: EffectRaw) => {
   return sameValue(x, y)
 }
 
-export function TakesStrip({ effect, setup }: { effect: WorkbenchEffect; setup: Omit<PlayerSetup, 'doc'> | null }) {
+/** Memoized: the stage above re-renders every frame while it plays; the strip only when its effect or setup changes. */
+export const TakesStrip = memo(function TakesStrip({ effect, setup }: { effect: WorkbenchEffect; setup: Omit<PlayerSetup, 'doc'> | null }) {
   const tab = useTakes((s) => s.tab)
   const seed = useTakes((s) => s.seed)
   const amount = useTakes((s) => s.amount)
   const claude = useTakes((s) => s.claude)
-  const raw = effect.raw
+  const raw = useSettled(effect.raw, 250)
   const palette = useTakePalette(effect.doc)
   const mine = takesMatch(claude) ? claude : null
   // "Kept take 3" for a moment after a take is kept (the strip then shows takes of the new effect).
@@ -131,7 +147,7 @@ export function TakesStrip({ effect, setup }: { effect: WorkbenchEffect; setup: 
       )}
     </div>
   )
-}
+})
 
 function AskClaude({ effect, variant }: { effect: WorkbenchEffect; variant: 'primary' | 'accent' }) {
   const name = effect.doc?.name ?? effect.ref

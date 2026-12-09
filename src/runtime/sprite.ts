@@ -9,7 +9,8 @@ import { isRigPath, rigOrigin } from '@shared/rig/format'
 import { directionalAnimation } from '@shared/sprite'
 import type { SpriteBillboard, SpriteComponent } from '@shared/scene'
 import { SPRITE_BILLBOARDS } from '@shared/scene'
-import type { Sprite, SpriteDissolveSettings, SpritePlayOptions, SpriteRig } from './api'
+import type { Sprite, SpriteDissolveSettings, SpritePlayOptions, SpriteRig, SpriteSwaySettings } from './api'
+import { nextSway, type SpriteSway } from '@shared/sway'
 import { DEFAULT_DISSOLVE, SpriteDissolveSchema, type SpriteDissolve } from '@shared/sprite-dissolve'
 import { SpriteView, type SpriteAssets } from './render/sprites'
 import { currentOwner, runAs, type Owner } from './scope'
@@ -288,6 +289,25 @@ export class SpriteImpl implements Sprite {
       next = parsed.data
     } else throw new TypeError('sprite.dissolve is an amount 0..1, or { amount, edgeColor, edgeWidth, pattern }.')
     this.view.component.dissolve = next
+    this.view.refresh()
+    this.sync()
+  }
+
+  get sway(): SpriteSway | null {
+    const s = this.view.component.sway
+    return s ? { ...s } : null
+  }
+  set sway(value: SpriteSwaySettings | null) {
+    if (value === null || value === undefined) {
+      delete this.view.component.sway
+    } else if (typeof value === 'object') {
+      try {
+        this.view.component.sway = nextSway(this.view.component.sway, value as Partial<SpriteSway>)
+      } catch (error) {
+        const issue = (error as { issues?: { path: (string | number)[]; message: string }[] }).issues?.[0]
+        throw new TypeError(`sprite.sway: ${issue?.path.join('.') || 'value'} ${issue?.message ?? 'is not valid'}. Use { amount: 0..2, anchor: "bottom" | "top" | "whole", touch: 0..1, stiffness: 0..1, speed: 0.1..4, rustle?: effect }, or null to stop.`)
+      }
+    } else throw new TypeError('sprite.sway is settings like { amount: 0.5, anchor: "bottom" }, or null to stop.')
     this.view.refresh()
     this.sync()
   }

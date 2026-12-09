@@ -96,7 +96,9 @@ Built-in components:
   shadows), \`billboard\` (\`none\`, \`camera\`, \`upright\`: turns only around
   Y, for 2.5D), \`dissolve\` { amount 0-1, edgeColor, edgeWidth, pattern }
   (eaten away in whole art pixels with a glowing edge; engine_reference
-  "effects"). Size = frame pixels / \`pixelsPerUnit\` x entity scale.
+  "effects"), \`sway\` { amount, anchor bottom|top|whole, touch, stiffness,
+  speed, rustle } (plants and hanging things move with the wind and bend
+  when things pass; engine_reference "layers"). Size = frame pixels / \`pixelsPerUnit\` x entity scale.
   Sprites draw back to front by Z, then \`order\`; opaque meshes hide sprites
   behind them.
 - \`model\`: a glTF 3D model (\`.glb\`, or \`.gltf\` with its files): \`file\`,

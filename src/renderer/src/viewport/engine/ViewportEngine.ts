@@ -831,7 +831,10 @@ export class ViewportEngine implements ViewportHandle {
     // Effects of the selection (or all, when previewing them) play; nothing ticks when none is visible.
     const effects = this.sync.effects.animating && this.sync.effects.tick(dt, this.controller.camera)
     if (effects) this.needsRender = true
-    const previewing = this.previewIds.length > 0 || trying || effects
+    // Plants and banners sway with the wind while effects play (and settle back when that stops).
+    const swaying = this.sync.tickSway(dt, this.controller.camera)
+    if (swaying) this.needsRender = true
+    const previewing = this.previewIds.length > 0 || trying || effects || swaying
     if (this.previewIds.length > 0 && this.sync.animateModels(this.previewIds, dt)) {
       // Animated poses: redraw, and shadows follow.
       this.needsRender = true

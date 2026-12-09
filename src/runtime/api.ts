@@ -466,6 +466,22 @@ export interface SpriteDissolveSettings {
   pattern?: 'noise' | 'dither' | 'bottom' | 'top'
 }
 
+/** How a sprite sways in the wind (see `sprite.sway`). */
+export interface SpriteSwaySettings {
+  /** How far it moves: 0 still, 0.5 a plant, 1 a lot, 2 at most. */
+  amount?: number
+  /** `bottom` its base stays put (plants), `top` it hangs and swings (banners, vines, lanterns), `whole` it bobs as one. */
+  anchor?: 'bottom' | 'top' | 'whole'
+  /** How much things passing through push it aside, 0..1. */
+  touch?: number
+  /** 0 soft and slow .. 1 stiff and quick. */
+  stiffness?: number
+  /** How fast its own flutter is (1 normal). */
+  speed?: number
+  /** An effect played where something pushes through it (e.g. "builtin:falling-leaves"); none without. */
+  rustle?: string
+}
+
 /** Options of `sprite.play`. */
 export interface SpritePlayOptions {
   /** Start over even when this animation is already playing. Default false. */
@@ -546,6 +562,13 @@ export interface Sprite {
    */
   get dissolve(): number
   set dissolve(value: number | SpriteDissolveSettings)
+  /**
+   * Sways with the scene's wind (`game.effects.wind`, gusts running across the scene) and bends where
+   * things move through it, springing back: plants, banners, lanterns. Null when it stands still.
+   * Set settings to start or change it (`{ amount: 0.5, anchor: 'top' }`, merged with what it has), null to stop.
+   */
+  get sway(): Readonly<Required<Omit<SpriteSwaySettings, 'rustle'>>> & { readonly rustle?: string } | null
+  set sway(value: SpriteSwaySettings | null)
   /** Shaded by the scene's lights (with the sheet's normal map) instead of showing the image as drawn. */
   lit: boolean
   billboard: SpriteBillboard

@@ -7,6 +7,7 @@ import type { Camera, Group } from 'three'
 import type { TilemapComponent, TilemapDoc } from '@shared/tilemap/format'
 import { TilemapData } from '@shared/tilemap/data'
 import { TilemapView } from '@runtime/tilemap/view'
+import type { SwayField } from '@runtime/sway'
 import { TERRAIN_PART } from '@/terrain/terrain-views'
 import { projectFileUrl } from '@/lib/project-files'
 
@@ -139,6 +140,17 @@ export class EditorTilemaps {
     if (!entry) return
     entry.view.dispose()
     this.entries.delete(id)
+  }
+
+  /** Wind, movers and time for the plants of maps with `sway` (the editor's "Play effects"). */
+  setSwayField(field: SwayField): void {
+    for (const e of this.entries.values()) e.view.swayField = field
+  }
+
+  /** Some map shown has plants that move with the wind. */
+  hasSway(): boolean {
+    for (const e of this.entries.values()) if (e.doc?.sway && e.view.object.parent?.visible !== false) return true
+    return false
   }
 
   prepare(camera: Camera): void {

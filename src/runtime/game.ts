@@ -51,6 +51,7 @@ import { EffectAssets } from './effects/assets'
 import { EffectsHost } from './effects/host'
 import { ImpactDriver } from './effects/impact'
 import { shakingScale, SHAKING_SETTING } from '@shared/effects/impact'
+import { swayWindOf } from '@shared/sway'
 import { effectRef, EffectsManager } from './effects/runtime'
 import { sceneWarmList } from './warm'
 import type { Terrain } from './terrain/api'
@@ -405,6 +406,15 @@ export class GameRuntime implements Game {
     this.effects = new EffectsManager(effectContext, () => this.world.root)
     this.effects.onSpawn = (effect, anchor, alive) => this.soundSystem.effectSpawned(effect, anchor, alive)
     this.effects.originOf = (effect) => this.world.effectOrigin(effect)
+    // Something pushed through a plant with a rustle effect (sprite `sway.rustle`).
+    this.world.sway.onRustle = (effect, x, y, z) => {
+      try {
+        // A short puff: a looping effect (falling leaves) emits for a moment only.
+        this.effects.spawn(effect, [x, y, z], { duration: 0.35 })
+      } catch (error) {
+        this.report(error, { hook: 'sway rustle' })
+      }
+    }
     this.sliders = new SlidersImpl({
       world: this.world,
       terrains: this.terrains,
@@ -1378,6 +1388,9 @@ ${error}`)
   private readonly prepareRender = (camera: PerspectiveCamera | OrthographicCamera) => {
     this.world.faceCamera(camera)
     this.world.prepareTerrains(camera, this.view.renderer, this.clock.elapsed)
+    // Plants and banners lean with the wind (game.effects.wind) and bend where things pass (before tile maps draw theirs).
+    const at = camera.matrixWorld.elements
+    this.world.prepareSway(swayWindOf(this.effectsHost.wind), this.effectsHost.topDown, { x: at[12]!, y: at[13]! })
     this.world.prepareTilemaps(camera, this.clock.elapsed)
     setSurfaceQuality(this.view.look.quality)
     this.surfaces.prepare()

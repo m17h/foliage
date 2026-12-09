@@ -8,6 +8,7 @@
  */
 import { defaultLayers, type Place, type TilemapDoc, type TilemapLook, type TilemapView } from './format'
 import { EMPTY, TilemapData } from './data'
+import { DEFAULT_TILE_SWAY } from './sway'
 import { fbm2, noise2, rand, terrainValue, wanderLine } from './ops'
 import { DEFAULT_SIDE_KNOBS, finishSide, sideCastle, sideCaveRun, sideFloating, sideGround, sideHills, type SideFinishReport, type SideKnobs } from './generate-side'
 
@@ -773,6 +774,8 @@ export function generateMap(options: GenerateOptions): Generated {
     places: [],
     seed,
     start: `${options.start} ${size[0]}x${size[1]} seed ${seed}`,
+    // New maps' plants move with the wind (maps made before keep standing still).
+    sway: { ...DEFAULT_TILE_SWAY },
   }
   const sideStart = view === 'side' && info.id !== 'blank'
   const knobs: SideKnobs = { rough: Math.max(0, Math.min(1, options.rough ?? DEFAULT_SIDE_KNOBS.rough)), edges: options.edges ?? DEFAULT_SIDE_KNOBS.edges }

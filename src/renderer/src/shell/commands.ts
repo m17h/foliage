@@ -25,6 +25,7 @@ import { openNewCharacterDialog } from '@/panels/character/character-store'
 import { newPixelArt } from '@/panels/pixel/NewPixelArtDialog'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
+import { toggleSway } from '@/panels/inspector/sway-actions'
 import { addFillLayer, addObjectLayer, moveObjectsToLayer } from '@/layers2d/actions'
 import { activeLayerId, useLayersStore } from '@/layers2d/store'
 import { worldUndoTarget } from '@/terrain/store'
@@ -603,6 +604,13 @@ export const COMMANDS = {
     editor: true,
     enabled: hasSpriteSelection,
     run: () => getViewportHandle()?.arrange('back'),
+  },
+  'sprite.sway': {
+    label: 'Sway in the wind',
+    category: 'Edit',
+    editor: true,
+    enabled: hasSpriteSelection,
+    run: () => toggleSway(scene().selection),
   },
   'view.resetLayout': {
     label: 'Reset panel layout',

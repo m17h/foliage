@@ -4,6 +4,7 @@
  * apps; the screen pass writes display colors.
  */
 import { DISSOLVE_FRAGMENT, DISSOLVE_VERTEX, DISSOLVE_VERTEX_PARS } from '../sprites/dissolve'
+import { SWAY_DISSOLVE_FRAGMENT, SWAY_FRAGMENT, SWAY_VERTEX_PARS } from '../sprites/sway'
 
 export const COLOR_FUNCTIONS = /* glsl */ `
   vec3 toDisplay( vec3 c ) {
@@ -84,6 +85,7 @@ const SNAP = /* glsl */ `
  */
 export const SPRITE_VERTEX = /* glsl */ `
   ${DISSOLVE_VERTEX_PARS}
+  ${SWAY_VERTEX_PARS}
   uniform vec3 spriteSnap;
   uniform vec2 uExpand;
   uniform vec4 uRect;
@@ -100,7 +102,10 @@ export const SPRITE_VERTEX = /* glsl */ `
     #else
       vColor = vec4( 1.0 );
     #endif
-    vec4 mvPosition = modelViewMatrix * vec4( position.xy * grow, position.z, 1.0 );
+    // Swaying art (sprites/sway.ts) gets room to move; nothing changes otherwise.
+    vec3 placed = vec3( position.xy * grow, position.z );
+    vUv += swayGrow( placed );
+    vec4 mvPosition = modelViewMatrix * vec4( placed, 1.0 );
     gl_Position = projectionMatrix * mvPosition;
     ${SNAP}
     ${DISSOLVE_VERTEX}
@@ -119,10 +124,15 @@ export const SPRITE_FX_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   varying vec4 vColor;
   ${DISSOLVE_FRAGMENT}
+  ${SWAY_FRAGMENT}
+  ${SWAY_DISSOLVE_FRAGMENT}
   void main() {
-    vec4 c = texture2D( map, vUv ) * vColor;
+    float swayIn;
+    vec2 uv = swayUv( vUv, swayIn );
+    if ( swayIn < 0.5 ) discard;
+    vec4 c = texture2D( map, uv ) * vColor;
     if ( c.a < 0.004 ) discard;
-    float edge = dissolveEdgeMix();
+    float edge = dissolveEdgeMixAt( swayDissolveAt( uv ) );
     c.rgb = mix( c.rgb, uOverlay.rgb, uOverlay.a );
     if ( uStopCount >= 2 && uGradientAmount > 0.0 ) {
       float l = lumOf( toDisplay( c.rgb ) );
@@ -143,6 +153,9 @@ export const SPRITE_FX_FRAGMENT = /* glsl */ `
 /** Alpha of the frame at uv (0 outside the frame's rectangle, so neighbours in the sheet never leak in). */
 const FRAME_ALPHA = /* glsl */ `
   float frameAlpha( vec2 uv ) {
+    float swayIn;
+    uv = swayUv( uv, swayIn );
+    if ( swayIn < 0.5 ) return 0.0;
     vec2 lo = min( uRect.xy, uRect.zw );
     vec2 hi = max( uRect.xy, uRect.zw );
     if ( uv.x < lo.x || uv.y < lo.y || uv.x > hi.x || uv.y > hi.y ) return 0.0;
@@ -160,6 +173,7 @@ export const SHADOW_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   varying vec4 vColor;
   ${DISSOLVE_FRAGMENT}
+  ${SWAY_FRAGMENT}
   ${FRAME_ALPHA}
   ${PREMULTIPLIED_OUTPUT}
   void main() {
@@ -194,6 +208,7 @@ export const OUTLINE_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   varying vec4 vColor;
   ${DISSOLVE_FRAGMENT}
+  ${SWAY_FRAGMENT}
   ${FRAME_ALPHA}
   ${PREMULTIPLIED_OUTPUT}
   void main() {
@@ -227,13 +242,19 @@ export const MASK_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   varying vec4 vColor;
   ${DISSOLVE_FRAGMENT}
+  ${SWAY_FRAGMENT}
+  ${SWAY_DISSOLVE_FRAGMENT}
   void main() {
-    float a = texture2D( map, vUv ).a * vColor.a;
+    float swayIn;
+    vec2 uv = swayUv( vUv, swayIn );
+    if ( swayIn < 0.5 ) discard;
+    float a = texture2D( map, uv ).a * vColor.a;
     if ( a < 0.5 ) discard;
-    dissolveEdgeMix();
+    dissolveEdgeMixAt( swayDissolveAt( uv ) );
     vec3 n = vec3( 0.0, 0.0, 1.0 );
     if ( uHasNormal > 0.5 ) {
-      vec3 t = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;
+      vec3 t = texture2D( normalMap, uv ).xyz * 2.0 - 1.0;
+      // The art's directions from the unswayed coordinates (sway only moves pixels sideways).
       vec2 dx = dFdx( vUv );
       vec2 dy = dFdy( vUv );
       float det = dx.x * dy.y - dy.x * dx.y;
@@ -254,10 +275,15 @@ export const GLOW_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   varying vec4 vColor;
   ${DISSOLVE_FRAGMENT}
+  ${SWAY_FRAGMENT}
+  ${SWAY_DISSOLVE_FRAGMENT}
   void main() {
-    vec4 c = texture2D( map, vUv ) * vColor;
+    float swayIn;
+    vec2 uv = swayUv( vUv, swayIn );
+    if ( swayIn < 0.5 ) discard;
+    vec4 c = texture2D( map, uv ) * vColor;
     if ( c.a < 0.004 ) discard;
-    dissolveEdgeMix();
+    dissolveEdgeMixAt( swayDissolveAt( uv ) );
     gl_FragColor = vec4( c.rgb * c.a * uHalo, c.a );
   }
 `

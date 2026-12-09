@@ -71,6 +71,7 @@ export type {
   SpriteBillboard,
   SpritePlayOptions,
   SpriteDissolveSettings,
+  SpriteSwaySettings,
   BreakApartOptions,
   SpriteRig,
   Time,

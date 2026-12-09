@@ -32,7 +32,8 @@ vDissolveAt = position.xy + 0.5;
 
 /**
  * Fragment declarations and functions: `dissolveEdgeMix()` discards a pixel that is gone and says how much
- * edge color the pixel takes (0 or 1); `vDissolve.x` is the amount (outlines and shadows fade with it).
+ * edge color the pixel takes (0 or 1); `dissolveEdgeMixAt( at )` does it for a place on the art (0..1;
+ * swaying sprites, sway.ts); `vDissolve.x` is the amount (outlines and shadows fade with it).
  */
 export const DISSOLVE_FRAGMENT = /* glsl */ `
 varying vec4 vDissolve;
@@ -63,11 +64,11 @@ float dissolveBayer( vec2 g ) {
   const float m[ 16 ] = float[ 16 ]( 0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0 );
   return m[ i ];
 }
-float dissolveThreshold() {
+float dissolveThresholdAt( vec2 at ) {
   float packed = vDissolveEdge.w;
   float w = floor( packed / 4096.0 );
   vec2 size = max( vec2( w, packed - w * 4096.0 ), vec2( 1.0 ) );
-  vec2 px = floor( clamp( vDissolveAt, 0.0, 0.99999 ) * size );
+  vec2 px = floor( clamp( at, 0.0, 0.99999 ) * size );
   float grain = vDissolve.w;
   float pattern = vDissolve.z;
   vec2 c = px + 0.5;
@@ -83,13 +84,16 @@ float dissolveThreshold() {
   }
   return clamp( t, 0.0, 0.9999 ) * 0.98 + 0.01;
 }
-float dissolveEdgeMix() {
+float dissolveEdgeMixAt( vec2 at ) {
   float amount = vDissolve.x;
   if ( amount <= 0.0 ) return 0.0;
   if ( amount >= 1.0 ) discard;
-  float t = dissolveThreshold();
+  float t = dissolveThresholdAt( at );
   if ( t <= amount ) discard;
   return t <= amount + vDissolve.y ? 1.0 : 0.0;
+}
+float dissolveEdgeMix() {
+  return dissolveEdgeMixAt( vDissolveAt );
 }
 `
 

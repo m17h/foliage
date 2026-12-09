@@ -5,14 +5,16 @@
  */
 import { useState } from 'react'
 import { HelpButton } from '@/learn/HelpButton'
-import { Brush, Grid3x3, Shirt } from 'lucide-react'
+import { Brush, Grid3x3, Play, Shirt, Square } from 'lucide-react'
+import { effectsPreview } from '@/effects/preview'
 import { updateEntity } from '@shared/scene-ops'
 import { liquidFrontOf, type TilemapComponent } from '@shared/tilemap/format'
 import { tileLightOf } from '@shared/tilemap/lights'
-import { Button, Checkbox, Field, More, NumberField, Section, Select, toast } from '@/components/ui'
+import { Button, Checkbox, Field, IconButton, More, NumberField, Section, Select, toast } from '@/components/ui'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { useEditorStore } from '@/store/editor'
-import { dressPlaces, resizeTilemapEdges, setTilemapLayerVisible, setTilemapLiquidFront, setTilemapTileLight, type MapEdges } from './actions'
+import { DEFAULT_TILE_SWAY } from '@shared/tilemap/sway'
+import { dressPlaces, resizeTilemapEdges, setTilemapLayerVisible, setTilemapLiquidFront, setTilemapSway, setTilemapTileLight, type MapEdges } from './actions'
 import { tileTools, useTileTools } from './painter'
 import { useTilemapStore } from './store'
 
@@ -24,6 +26,7 @@ export function TilemapSection({ id }: { id: string }) {
   const painting = useTileTools((s) => s.mapId === id && !!s.tool)
   const flat = useEditorStore((s) => s.viewMode === '2d')
   const [dressing, setDressing] = useState(false)
+  const previewing = effectsPreview((s) => s.all)
   if (!component) return null
   const places = map?.doc.places ?? []
   const counts = new Map<string, number>()
@@ -64,7 +67,26 @@ export function TilemapSection({ id }: { id: string }) {
             ))}
           </div>
         ) : null}
-        <More id="inspector.tilemap" count={map?.doc.view === 'side' ? 5 : 4}>
+        {map ? (
+          <div className="flex items-center gap-1">
+            <div className="min-w-0 flex-1">
+              <Checkbox
+                checked={!!map.doc.sway}
+                label="Plants sway in the wind"
+                data-testid="tilemap-sway"
+                title="Grass, flowers, bushes and trees lean with the scene's wind and bend when something walks through them; vines swing. Moves in Play, and here while effects play (▶)"
+                onCheckedChange={(v) => setTilemapSway(map.path, v === true ? {} : null)}
+              />
+            </div>
+            <IconButton
+              label={previewing ? 'Stop effects in the view' : 'Play effects in the view (sway, weather, effects)'}
+              icon={previewing ? Square : Play}
+              onClick={() => effectsPreview.getState().toggle()}
+              data-testid="tilemap-sway-preview"
+            />
+          </div>
+        ) : null}
+        <More id="inspector.tilemap" count={(map?.doc.view === 'side' ? 5 : 4) + (map?.doc.sway ? 2 : 0)}>
           {map ? <SizeRow file={map.path} size={map.doc.size} /> : null}
           {map?.doc.view === 'side' ? (
             <Field label="Water tint" hint="Side view: how much water and lava show over a hero, enemy or coin in them (0%: drawn only behind them)">
@@ -97,6 +119,38 @@ export function TilemapSection({ id }: { id: string }) {
                 className="w-20"
               />
             </Field>
+          ) : null}
+          {map?.doc.sway ? (
+            <>
+              <Field label="Plant sway" hint="How far plants move with the wind (100%: as made)">
+                <NumberField
+                  aria-label="Plant sway"
+                  data-testid="tilemap-sway-amount"
+                  value={Math.round((map.doc.sway.amount ?? DEFAULT_TILE_SWAY.amount) * 100)}
+                  min={0}
+                  max={200}
+                  step={10}
+                  precision={0}
+                  unit="%"
+                  onChange={(v) => setTilemapSway(map.path, { amount: v / 100 })}
+                  className="w-20"
+                />
+              </Field>
+              <Field label="Plant touch" hint="How much characters walking through push plants aside (0%: not at all)">
+                <NumberField
+                  aria-label="Plant touch"
+                  data-testid="tilemap-sway-touch"
+                  value={Math.round((map.doc.sway.touch ?? DEFAULT_TILE_SWAY.touch) * 100)}
+                  min={0}
+                  max={100}
+                  step={10}
+                  precision={0}
+                  unit="%"
+                  onChange={(v) => setTilemapSway(map.path, { touch: v / 100 })}
+                  className="w-20"
+                />
+              </Field>
+            </>
           ) : null}
           <Checkbox
             checked={component.collider !== false}

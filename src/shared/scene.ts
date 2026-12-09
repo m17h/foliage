@@ -26,6 +26,7 @@ import { JointFieldSchema } from './joint/format'
 import { SequenceFieldSchema } from './sequence/format'
 import { withoutRemovedComponents } from './removed-features'
 import { SpriteDissolveSchema } from './sprite-dissolve'
+import { SpriteSwaySchema } from './sway'
 
 export const SCENE_FORMAT = 'foliage.scene'
 export const SCENE_VERSION = 1
@@ -167,6 +168,8 @@ export const SpriteComponentSchema = z.object({
   ...SpriteLayeringShape,
   /** Eaten away in whole art pixels with a glowing edge (0 as drawn .. 1 gone); see sprite-dissolve.ts. */
   dissolve: SpriteDissolveSchema.optional(),
+  /** Sways with the scene's wind and bends when things pass through (plants, banners, lanterns); see sway.ts. */
+  sway: SpriteSwaySchema.optional(),
 })
 export type SpriteComponent = z.infer<typeof SpriteComponentSchema>
 

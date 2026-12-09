@@ -27,6 +27,7 @@
  */
 import { z } from 'zod'
 import { formatField } from '../naming'
+import { TileSwaySchema } from './sway'
 
 export const TILEMAP_FORMAT = 'foliage.tilemap'
 export const TILEMAP_VERSION = 1
@@ -171,6 +172,12 @@ export const TilemapDocSchema = z.object({
    * 0: no light). Unset: 1 (see tilemap/lights.ts).
    */
   tileLight: z.number().min(0).max(3).optional(),
+  /**
+   * Plants move with the scene's wind and bend where things walk through them (grass, flowers, bushes,
+   * trees; vines and chains swing; tall grass ripples). Unset: they stand still as drawn (maps made
+   * before it). New maps have it. See tilemap/sway.ts.
+   */
+  sway: TileSwaySchema.optional(),
 })
 export type TilemapDoc = z.infer<typeof TilemapDocSchema>
 

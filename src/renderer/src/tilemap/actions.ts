@@ -5,6 +5,7 @@
  */
 import { addEntity, createEntity, findEntity } from '@shared/scene-ops'
 import { DEFAULT_TILE_LIGHT } from '@shared/tilemap/lights'
+import { DEFAULT_TILE_SWAY, TileSwaySchema, type TileSway } from '@shared/tilemap/sway'
 import { SpriteComponentSchema, type Entity, type SceneDoc } from '@shared/scene'
 import { backdropSize, backdropSprite, type BackdropKind } from '@shared/tilemap/backdrop'
 import { TILEMAPS_DIR, type Place, type TilemapDoc, type TilemapLook } from '@shared/tilemap/format'
@@ -447,6 +448,27 @@ export function setTilemapTileLight(file: string, value: number): void {
   }
   set(next)
   pushWorldStep(file, 'Tile light', { undo: () => set(before), redo: () => set(next) })
+}
+
+/**
+ * Whether the map's plants move with the wind and bend where things walk through them (null: they
+ * stand still as drawn), or a change of how much (saved with the map). One undo step.
+ */
+export function setTilemapSway(file: string, change: Partial<TileSway> | null): void {
+  const map = getTilemap(file)
+  if (!map) return
+  const before = map.doc.sway
+  const next = change === null ? undefined : TileSwaySchema.parse({ ...DEFAULT_TILE_SWAY, ...before, ...change })
+  if (JSON.stringify(before ?? null) === JSON.stringify(next ?? null)) return
+  const set = (v: TileSway | undefined) => {
+    const m = getTilemap(file)
+    if (!m) return
+    const { sway: _old, ...rest } = m.doc
+    m.doc = v === undefined ? rest : { ...rest, sway: v }
+    tilemapDocChanged(file)
+  }
+  set(next)
+  pushWorldStep(file, change === null ? 'Plants stand still' : before ? 'Plant sway' : 'Plants sway in the wind', { undo: () => set(before), redo: () => set(next) })
 }
 
 /**

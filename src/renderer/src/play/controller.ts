@@ -34,7 +34,8 @@ import { setWalkableForCapture, useWalkableView, walkableWanted } from './walkab
 import { bindEditSession, bridge as liveBridge, editFromGame, endEditing, setGameScene, startEditing, stopSession, watchHistory } from './edit/session'
 import { pauseEditStore } from './edit/store'
 import { noteSnapBack } from './edit/snap-backs'
-import { clearPlaySave, MAX_PLAY_SAVE, MAX_PLAY_SETTINGS, readPlaySave, readPlaySettings, setSavedProgressProject, writePlaySave, writePlaySettings } from './saved-progress'
+import { clearPlaySave, MAX_PLAY_SAVE, MAX_PLAY_SETTINGS, readPlaySave, readPlaySettings, setPlaySettingValue, setSavedProgressProject, writePlaySave, writePlaySettings } from './saved-progress'
+import { playSettingChanged } from './shaking'
 
 const START_TIMEOUT_MS = 20_000
 const INSPECT_TIMEOUT_MS = 15_000
@@ -414,6 +415,7 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
       break
     case 'settings':
       if (projectPath && (message.data === null || message.data.length <= MAX_PLAY_SETTINGS)) writePlaySettings(projectPath, message.data)
+      playSettingChanged()
       break
     case 'started': {
       const first = !current.started
@@ -541,6 +543,13 @@ function onRetiredMessage(event: MessageEvent): boolean {
   const message = parseGameEnvelope(event.data)
   if (message?.type === 'save' && (message.data === null || message.data.length <= MAX_PLAY_SAVE)) writePlaySave(frame.project, message.data)
   return true
+}
+
+/** Sets one of the player's settings for Play of the open project (a running game keeps it itself and sends it back). */
+export function setPlaySetting(key: string, value: unknown): void {
+  if (session) post(session, { type: 'set-setting', key, value })
+  else if (projectPath) setPlaySettingValue(projectPath, key, value)
+  playSettingChanged()
 }
 
 /** Forgets the open project's saved progress from Play (Play menu › Clear saved progress); a running game forgets it too. */

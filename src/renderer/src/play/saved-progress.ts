@@ -100,3 +100,36 @@ export function writePlaySettings(projectPath: string, data: string | null): voi
     // Storage full: the game plays on with them; the next change tries again.
   }
 }
+
+/** A value kept with a project's settings from Play (`game.settings.get(key)`), or undefined. */
+export function playSettingValue(projectPath: string, key: string): unknown {
+  const text = readPlaySettings(projectPath)
+  if (!text) return undefined
+  try {
+    const record = JSON.parse(text) as { values?: Record<string, unknown> }
+    return record && typeof record === 'object' && record.values && typeof record.values === 'object' ? record.values[key] : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Keeps a value with a project's settings from Play while no game runs (the editor's own choices for
+ * Play, such as Play menu › Less shaking and flashing); a running game is told instead and keeps it itself.
+ * Settings that cannot be read are left alone.
+ */
+export function setPlaySettingValue(projectPath: string, key: string, value: unknown): void {
+  const text = readPlaySettings(projectPath)
+  let record: { format: string; version: number; volumes: Record<string, unknown>; bindings: Record<string, unknown>; values: Record<string, unknown> }
+  if (text) {
+    try {
+      record = JSON.parse(text)
+    } catch {
+      return
+    }
+    if (!record || typeof record !== 'object' || typeof record.values !== 'object' || record.values === null) return
+  } else record = { format: 'foliage.settings', version: 1, volumes: {}, bindings: {}, values: {} }
+  if (value === undefined) delete record.values[key]
+  else record.values[key] = value
+  writePlaySettings(projectPath, JSON.stringify(record))
+}

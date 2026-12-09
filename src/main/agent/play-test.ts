@@ -19,6 +19,8 @@ export interface PlayTestOptions {
   watch?: string[]
   /** A picture at the end; "colliders": with the physics outlines drawn over it. */
   capture?: boolean | 'colliders' | 'navmesh'
+  /** A strip of pictures over time right after the steps: `count` pictures, `every` ms apart (real time). */
+  frames?: { count: number; every: number }
   stop?: boolean
   consoleLimit?: number
   /** Screenshot size limit in px. */
@@ -59,6 +61,34 @@ function stateText(r: GameStateReport, watch?: readonly string[]): string {
 function consoleText(r: GameStateReport): string {
   if (!r.console.length) return 'console: nothing new'
   return `console (newest last${r.consoleOmitted ? `, ${r.consoleOmitted} older left out` : ''}):\n${r.console.map((l) => `  ${JSON.stringify(l)}`).join('\n')}`
+}
+
+/** Pictures in a strip are at most this big unless maxSize says less (several go back at once). */
+export const FRAME_SIZE = 560
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * A strip of pictures over time (play_game `frames`, `every`): an effect, a hit or an animation judged
+ * in time with its moment, which one picture cannot show. The game runs in real time meanwhile; each
+ * picture says when it was taken (a picture itself takes some milliseconds, so gaps are at least that).
+ */
+export async function frameStrip(invoke: EngineInvoker, frames: { count: number; every: number }, maxSize?: number, now: () => number = () => Date.now()): Promise<{ text: string; content: Content[] }> {
+  const count = Math.max(2, Math.min(8, Math.round(frames.count)))
+  const every = Math.max(0, frames.every)
+  const size = Math.min(maxSize ?? FRAME_SIZE, FRAME_SIZE)
+  const content: Content[] = []
+  const times: number[] = []
+  const start = now()
+  for (let i = 0; i < count; i++) {
+    const wait = start + i * every - now()
+    if (wait > 0) await sleep(wait)
+    const at = now() - start
+    const shot = (await invoke('game.capture', { maxSize: size })) as EngineCapture
+    times.push(at)
+    content.push({ type: 'text', text: `frame ${i + 1}: ${at} ms` }, { type: 'image', data: shot.base64, mimeType: shot.mimeType })
+  }
+  return { text: `frames: ${count} pictures at ${times.join(', ')} ms after the last input (in order below)`, content }
 }
 
 /** The placement lint's lines as Claude reads them (shared/placement.ts). */
@@ -151,6 +181,11 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
       if (happened) out.push(happened)
     }
     if (last) out.push(`end: ${stateText(last, options.watch).split('\n')[0]}`)
+    if (options.frames) {
+      const strip = await frameStrip(invoke, options.frames, options.maxSize)
+      out.push(strip.text)
+      content.push(...strip.content)
+    }
     if (options.capture) {
       const shot = (await invoke('game.capture', { ...(options.maxSize ? { maxSize: options.maxSize } : {}), ...(options.capture === 'colliders' ? { colliders: true } : {}), ...(options.capture === 'navmesh' ? { navmesh: true } : {}) })) as EngineCapture & { note?: string }
       content.push({ type: 'image', data: shot.base64, mimeType: shot.mimeType })

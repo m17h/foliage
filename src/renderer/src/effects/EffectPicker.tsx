@@ -29,6 +29,7 @@ import { renderThumbnailStrip } from './stage'
 import { loadEffectFresh } from './effect-handlers'
 import { addEffect } from './actions'
 import { copyBuiltin, flushEffectSaves } from './effect-files'
+import { EffectStyleButton } from './EffectStyleCard'
 
 export interface EffectPickerOptions {
   /** The dialog's title and the line under it (default: choosing the selected object's effect). */
@@ -309,6 +310,7 @@ export function EffectPicker() {
         title={options.title ?? (onPick ? 'Choose an effect' : 'Add an effect')}
         description={options.description ?? (onPick ? 'The selected object plays the one you pick.' : 'It goes in the middle of the view, on the ground, playing.')}
         size="lg"
+        footer={<EffectStyleButton />}
       >
         {onPick && options.current !== undefined ? <CurrentChoice current={options.current} pixel={pixel} none={!!options.none} onPick={pickRef} /> : null}
         <SearchInput value={query} onValueChange={setQuery} placeholder="Search effects" autoFocus className="mb-3" />

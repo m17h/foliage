@@ -101,6 +101,8 @@ export const engineSchemas = {
     input: z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).optional(),
     watch: z.array(z.string().min(1)).max(12).optional().describe('Entity ids or names reported after each step (default: the player)'),
     capture: z.union([z.boolean(), z.literal('colliders'), z.literal('navmesh')]).optional().describe('Screenshot as the user sees it (HUD included), at the end; "colliders": physics outlines; "navmesh" (3D): walkable area, walker routes orange'),
+    frames: z.number().optional().describe('2-8 pictures over time after the input'),
+    every: z.number().optional().describe('ms between frames (100)'),
     stop: z.boolean().optional().describe('Stop the game at the end'),
     consoleLimit: z.number().int().min(0).max(200).optional().describe('Console lines returned, newest last (default 30)'),
     sinceConsoleId: z.number().int().min(0).optional().describe('running report: only console lines after this id (the last you saw)'),
@@ -247,10 +249,11 @@ async function playGameAs(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'p
 
 function playGameIn(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'pick' | 'view'>, mode: (typeof PLAY_MODES)[number]): Promise<Result> {
   const { scene, restart, waitMs, input, watch, capture, stop, consoleLimit, sinceConsoleId, entities, maxSize } = p
+  const frames = p.frames ? { count: p.frames, every: p.every ?? 100 } : undefined
   const colliders = capture === 'colliders' ? { colliders: true as const } : capture === 'navmesh' ? { navmesh: true } : {}
   const given = (fields: Record<string, unknown>) => Object.entries(fields).filter(([, v]) => v !== undefined).map(([k]) => k)
   if (mode === 'stop') {
-    const extra = given({ scene, restart, waitMs, input, watch, capture })
+    const extra = given({ scene, restart, waitMs, input, watch, capture, frames })
     if (extra.length) return fail(`mode "stop" only stops the game (got ${extra.join(', ')}). To test and then stop, give stop: true with mode "start" or "running".`)
     return noted(engineToolCall(invoke, 'game.stop', {}), ignoredNote(given({ consoleLimit, sinceConsoleId, entities, maxSize }), 'mode "stop" gives no report'))
   }
@@ -258,19 +261,20 @@ function playGameIn(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'pick' |
     const note = ignoredNote(given({ sinceConsoleId, entities }), 'they shape the report of play_game({mode: "running"}) without input')
     // Type errors in the game code, checked while the game starts: one line when there are any.
     const types = playTypeNote()
-    if (!(input || watch || capture || stop)) return withTypeNote(noted(playStarted(invoke, { scene, restart, waitMs }), note), types)
-    return withTypeNote(noted(playTest(invoke, { scene, restart, waitMs }, { steps: input, watch, capture, stop, consoleLimit, maxSize }), note), types)
+    if (!(input || watch || capture || stop || frames)) return withTypeNote(noted(playStarted(invoke, { scene, restart, waitMs }), note), types)
+    return withTypeNote(noted(playTest(invoke, { scene, restart, waitMs }, { steps: input, watch, capture, frames, stop, consoleLimit, maxSize }), note), types)
   }
   const extra = given({ scene, restart, waitMs })
   if (extra.length) return fail(`${extra.join(', ')}: these start a game; leave them out with mode "running" (or use mode "start").`)
   if (input) {
     const note = ignoredNote(given({ sinceConsoleId, entities }), 'they shape the report without input; with input, watch picks what is reported')
-    if (watch || capture || stop) return noted(playTest(invoke, null, { steps: input, watch, capture, stop, consoleLimit, maxSize }), note)
+    if (watch || capture || stop || frames) return noted(playTest(invoke, null, { steps: input, watch, capture, frames, stop, consoleLimit, maxSize }), note)
     return noted(engineToolCall(invoke, 'game.input', { steps: input, consoleLimit }), note)
   }
   if (watch) return fail('watch reports after input steps. Without input, play_game({mode: "running"}) reports every entity.')
-  if (capture || stop) {
+  if (capture || stop || frames) {
     const note = ignoredNote(given({ sinceConsoleId, entities, consoleLimit }), 'they shape the report, which capture and stop do not give')
+    if (frames) return noted(playTest(invoke, null, { capture, frames, stop, maxSize }), note)
     if (capture && !stop) return noted(engineToolCall(invoke, 'game.capture', { maxSize, ...colliders }), note)
     if (stop && !capture) return noted(engineToolCall(invoke, 'game.stop', {}), note)
     return noted(playTest(invoke, null, { capture, stop, maxSize }), note)
@@ -317,7 +321,7 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
       const list = await engineToolCall(invoke, 'game.listBehaviors', {})
       return { ...(list.isError ? { isError: true } : {}), content: [...check.content, ...list.content] }
     }),
-    compactTool('play_game', 'Run and test the game; never add test code to it. Reports errors, first console lines, stats, entities, placement (floating, in walls, off the map) and events (what fired, failed links). Test in the SAME call: input steps held like a player, watch, capture, stop; after each step: positions, animations, facing, console. mode running with nothing else: full report (console lines with ids and file:line, fps, entities); capture alone: screenshot with HUD.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED): true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: KeyboardEvent.code ("KeyW") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]`, pick: 'What is here (0..1 of the view): UI, objects', view: 'Paused: picture from here' } }, (p) => playGame(invoke, p)),
+    compactTool('play_game', 'Run and test the game; never add test code to it. Reports errors, first console lines, stats, entities, placement (floating, in walls, off the map) and events (what fired, failed links). Test in the SAME call: input steps held like a player, watch, capture, frames, stop; after each step: positions, animations, facing, console. mode running with nothing else: full report (console lines with ids and file:line, fps, entities); capture alone: screenshot with HUD.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED): true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: KeyboardEvent.code ("KeyW") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]`, pick: 'What is here (0..1 of the view): UI, objects', view: 'Paused: picture from here' } }, (p) => playGame(invoke, p)),
     referenceTool(),
     ...boardTools(invoke),
     ...pixelTools(invoke),

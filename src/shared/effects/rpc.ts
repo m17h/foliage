@@ -18,6 +18,7 @@ export const effectRpcSchemas = {
     size: z.number().min(0.05).max(50).optional(),
     set: z.record(z.string(), z.unknown()).optional().describe('Change the effect file first: fields merge (emitters by name, null removes); values the user set by hand stay unless force'),
     force: z.boolean().optional(),
+    check: z.boolean().optional().describe('Findings with fixes (budget, lingering, colors off the palette, sub-pixel particles, the project style) instead of the numbers line'),
   }),
 }
 

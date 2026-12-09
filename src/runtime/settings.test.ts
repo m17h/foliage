@@ -9,7 +9,7 @@ import { DEFAULT_CONTROLS, type ControlsDoc } from '@shared/controls'
 import { PLACEHOLDER_COLLIDER } from '@shared/character2d/placeholder'
 import { createTestGame, type TestGame } from './testing'
 import { InputState } from './input'
-import { controlsHint, fillHint, gameplayUI, newGame, SettingsMenu, type ScreenSpec } from './gameplay'
+import { controlsHint, fillHint, gameplayUI, newGame, SettingsMenu, shakingAmount, type ScreenSpec } from './gameplay'
 import { emptySettings, parseSettings, rebind, SETTINGS_FORMAT, settingsKey, SettingsStore, withPlayerBindings, type FullscreenControl } from './settings'
 import { memoryBackend, saveKey } from './save'
 
@@ -274,7 +274,7 @@ describe('the Settings screen', () => {
     expect(last(shown).choices).toEqual(['Resume', 'Restart level', 'How to play', 'Settings'])
     choose(shown, 'Settings')
     expect(last(shown).kind).toBe('settings')
-    expect(last(shown).choices).toEqual(['Master volume', 'Music', 'Effects', 'Controls', 'Back'])
+    expect(last(shown).choices).toEqual(['Master volume', 'Music', 'Effects', 'Shaking and flashing', 'Controls', 'Back'])
     // Left lowers the master volume a step; right raises it again.
     press('ArrowLeft')
     expect(t.game.settings.volume('master')).toBeCloseTo(0.9)
@@ -288,6 +288,21 @@ describe('the Settings screen', () => {
     press('ArrowLeft')
     for (const g of ['effects', 'ambience', 'voices', 'interface'] as const) expect(t.game.sound.volumes[g]).toBeCloseTo(0.8)
     expect(t.game.sound.volumes.music).toBe(1)
+    // Shaking and flashing: full, right to less and off (kept with the settings), left back; the follow camera reads it.
+    press('ArrowDown')
+    expect(last(shown).rows![3]).toMatchObject({ value: 'Full' })
+    press('ArrowRight')
+    expect(t.game.settings.get('shaking')).toBe('less')
+    expect(shakingAmount(t.game)).toBeCloseTo(0.3)
+    press('ArrowRight')
+    expect(last(shown).rows![3]).toMatchObject({ value: 'Off' })
+    expect(shakingAmount(t.game)).toBe(0)
+    press('ArrowRight')
+    expect(t.game.settings.get('shaking')).toBe('off')
+    press('ArrowLeft')
+    press('ArrowLeft')
+    expect(last(shown).rows![3]).toMatchObject({ value: 'Full' })
+    expect(shakingAmount(t.game)).toBe(1)
     // Controls: the character's actions, with their keys on both devices.
     choose(shown, 'Controls')
     expect(last(shown).kind).toBe('controls')

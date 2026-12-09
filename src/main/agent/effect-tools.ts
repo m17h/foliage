@@ -13,7 +13,7 @@ export function effectTools(invoke: EngineInvoker) {
   return [
     compactTool(
       'view_effect',
-      'See a particle effect move: a contact sheet of moments over time on a neutral and a dark background, with particle counts and reach. Pass a builtin:<id>, an .effect.json path or an object id. set changes the file first, merged (the quick way to tune an effect; keeps values the user set by hand). Shows its own particle pictures (render.picture) as drawn, re-read each call; pixel: true shows the 2D pixel-art version. Check every effect you write; format: engine_reference("effects").',
+      'See a particle effect move: a contact sheet of moments over time on a neutral and a dark background, with particle counts and reach. Pass a builtin:<id>, an .effect.json path or an object id. set changes the file first, merged (the quick way to tune an effect; keeps values the user set by hand). Shows its own particle pictures (render.picture) as drawn, re-read each call; pixel: true shows the 2D pixel-art version. Reports numbers (peak particles vs the project budget, lingering, colors off the palette, sub-pixel particles) and the project effect style; check: true lists findings, each with a fix (a set patch). Check every effect you write; format: engine_reference("effects").',
       effectRpcSchemas['effect.view'].shape,
       {},
       async (p) => {
@@ -29,5 +29,5 @@ export function effectTools(invoke: EngineInvoker) {
 }
 
 export function effectToolLabels(p: Record<string, unknown>): Record<string, string> {
-  return { view_effect: `${p.set ? 'Change' : 'View'} effect ${JSON.stringify(typeof p.effect === 'string' ? p.effect : typeof p.entity === 'string' ? p.entity : '')}` }
+  return { view_effect: `${p.set ? 'Change' : p.check ? 'Check' : 'View'} effect ${JSON.stringify(typeof p.effect === 'string' ? p.effect : typeof p.entity === 'string' ? p.entity : '')}` }
 }

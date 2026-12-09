@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createEngineServer } from './engine-tools'
-import { entityLine, pickWatched, playTest } from './play-test'
+import { entityLine, frameStrip, FRAME_SIZE, pickWatched, playTest } from './play-test'
 import type { EngineInvoker } from './types'
 
 const knight = (x: number, animation: string) => ({ id: 'player', name: 'Knight', enabled: true, position: [x, 0, 0], rotation: [0, 0, 0], velocity: [x ? 3 : 0, 0, 0], behaviors: ['TopDownCharacter'], sprite: { animation, direction: 'right' } })
@@ -93,6 +93,40 @@ describe('testing a game in one call', () => {
     expect(calls.map(([m]) => m)).toEqual(['game.state', 'game.play', 'game.input', 'game.stop'])
     const plain = await call({ method: 'tools/call', params: { name: 'play_game', arguments: {} } }, {})
     expect(JSON.parse(plain.content[0]!.text!)).toMatchObject({ ok: true, status: 'playing' })
+  })
+
+  it('frames: a strip of pictures over time right after the input, each saying when it was taken', async () => {
+    const { invoke, calls } = fake()
+    const r = await playTest(invoke, {}, { steps: [{ actions: { primary: true }, ms: 100 }], frames: { count: 3, every: 20 }, stop: true })
+    expect(calls.map(([m]) => m)).toEqual(['game.play', 'game.input', 'game.capture', 'game.capture', 'game.capture', 'game.stop'])
+    // Small pictures: several go back at once.
+    expect(calls.find(([m]) => m === 'game.capture')![1]).toEqual({ maxSize: FRAME_SIZE })
+    const text = (r.content[0] as { text: string }).text
+    expect(text).toMatch(/frames: 3 pictures at 0, \d+, \d+ ms after the last input/)
+    expect(r.content.filter((c) => c.type === 'image')).toHaveLength(3)
+    expect(r.content[1]).toMatchObject({ type: 'text', text: 'frame 1: 0 ms' })
+  })
+
+  it('frames are spaced by the clock and never more than 8', async () => {
+    let clock = 0
+    const shots: number[] = []
+    const invoke = (async () => {
+      shots.push(clock)
+      clock += 30
+      return { base64: 'P', mimeType: 'image/jpeg' }
+    }) as unknown as EngineInvoker
+    const strip = await frameStrip(invoke, { count: 20, every: 0 }, 300, () => clock)
+    expect(shots).toHaveLength(8)
+    expect(strip.text).toContain('frames: 8 pictures at 0, 30, 60')
+  })
+
+  it('play_game frames on the running game reaches the strip without input', async () => {
+    const { invoke, calls } = fake()
+    const server = createEngineServer(invoke) as unknown as { instance: { server: { _requestHandlers: Map<string, (r: unknown, e: unknown) => Promise<{ content: { type: string; text?: string }[] }>> } } }
+    const call = server.instance.server._requestHandlers.get('tools/call')!
+    const r = await call({ method: 'tools/call', params: { name: 'play_game', arguments: { mode: 'running', frames: 2, every: 30 } } }, {})
+    expect(calls.map(([m]) => m)).toEqual(['game.capture', 'game.capture'])
+    expect(r.content.filter((c) => c.type === 'image')).toHaveLength(2)
   })
 
   it('create_entity and update_entity take many in one undo step, checked first', async () => {

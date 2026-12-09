@@ -15,6 +15,53 @@ export const EFFECTS_GUIDE = `## Effects and weather
 Fire, smoke, sparks, splashes, magic and weather are particle effects,
 drawn the same in the editor and in Play, in 3D and (as pixel art) in 2D.
 
+**Built-in or the game's own.** Built-ins are right for background and
+ambient things: torches, campfires, dust, fireflies, rain splashes. The
+game's signature moments (the player's attack, pickups, level-ups, getting
+hurt, a boss's moves, defeating an enemy) get the project's OWN effects,
+made in the project's effect style, with custom pictures where they help
+(a coin, a skull, runes, hand-drawn hit puffs): those make a game look like
+itself. Start from the closest built-in (\`view_effect\` with \`entity\` and
+\`set\` makes the object's own copy, in the style) or write one from scratch
+in \`effects/<name>.effect.json\`. Always look at what you made with
+\`view_effect\` (and \`check: true\` before calling it done), then in the
+game with \`play_game\` \`frames\`.
+
+**The project's effect style** (\`effects/style.json\`, optional; the user
+sets it by hand in "Effect style…"): \`{ "format": "foliage.effectstyle",
+"version": 1, "palette": "meadow", "look": "chunky", "pixelSize": 1,
+"budget": 2000 }\`. \`palette\` (a built-in palette, a project
+\`*.pixel.json\`/\`*.pixelstyle.json\`, or hex colors): write the effect's
+colors in it and set its \`pixel.palette\` to it. \`look\` \`soft\` (smooth
+motion) or \`chunky\` (pixel art steps: \`pixel.fps\` 12, \`pixel.colors\` 3).
+\`pixelSize\` (\`pixel.size\` of new effects). \`budget\`: particles the
+effects placed in one scene may reach together (default 2000; the editor
+warns above it). Every field is optional; read it before making effects for a
+game, follow it, and set it (write the file) when the user asks for a look.
+\`view_effect\` reports it, and the copies "Make my own" and your \`set\` on a
+built-in make are already in it.
+
+**Craft (what makes an effect read).**
+- Timing: anticipation (a short gather or flash), impact (the brightest,
+  biggest moment, very fast), dissipation (slower, breaking up). Most of an
+  effect's life is the falloff; fast in, slow out.
+- Hot core to cool edge: the center brightest and lightest (white, yellow),
+  the edges darker and cooler (orange, red, purple); colors over life follow
+  the same path.
+- Value contrast with the background: a dark game needs bright effects, a
+  bright one needs dark outlines or darker cores; check on both backgrounds
+  of the contact sheet.
+- Silhouette before detail: the shape must read in one frame at game size
+  (a ring, a burst, a slash); detail second.
+- Pixel art: few, big particles (2+ art pixels) that break apart into
+  smaller ones instead of fading out; uneven timing (hold the impact frame,
+  then quick steps); \`pixel.fps\` 8-12 for stepped hand-drawn motion; keep
+  to the palette (\`pixel.palette\`). No particle under one art pixel.
+- Keep it short: hits and pickups 0.2-0.6 s, explosions under 1.5 s (smoke
+  may trail); nothing should linger after its moment.
+- Restraint: one strong effect beats five busy ones; leave the budget room
+  for the rest of the scene.
+
 **Put one in a scene**: an object with an \`effect\` component.
 \`{ "effect": { "effect": "builtin:campfire" } }\` is all it needs; it plays
 when the scene starts. Fields: \`effect\` (\`builtin:<id>\` or a project
@@ -40,7 +87,8 @@ one cycle; bursts and delays count from its start), \`loop\`, \`prewarm\`
 \`extent\` (m across, for framing), \`emitters\` (1-12), optional \`light\`
 { color, intensity, range, flicker 0-1, followBursts (flashes with bursts:
 explosions), fade, offset }, and \`pixel\` { size, colors, fps, palette } for
-the 2D version (below).
+the 2D version, and \`impact\` { shake, flash, hitStop } for how it hits
+(both below).
 
 **Changing an effect**: \`view_effect({ effect or entity, set: {...} })\` merges
 the change into the file and shows the result in one call: \`set\` is a
@@ -132,10 +180,9 @@ steps 2x, 3x, shrink it in whole pixels), turns only in quarter turns, and
 keeps its exact colors (drawn like a sprite, covering, unless tinted); in 3D it is \`size\` meters, smoothly filtered.
 Repainting the file updates the effect at once, in the editor and in Play.
 
-When to draw one: built-in shapes are right for background things (torches,
-dust, fireflies). The game's signature moments (coin pickups, a skull when an
-enemy dies, runes of a spell, hand-drawn hit puffs, a level-up burst) look
-like *this* game with its own pictures. Draw it with the pixel tools in the
+When to draw one: for the signature moments above (coin pickups, a skull when
+an enemy dies, runes of a spell, hand-drawn hit puffs, a level-up burst),
+where the game's own pictures make it look like *this* game. Draw it with the pixel tools in the
 game's palette: \`pixel_create\` a small document next to the effect (8-24 px,
 about the particle's size in art pixels: size in m x the scene's pixels per
 unit; 2-8 frames for life or fps play), draw with \`pixel_draw\` or
@@ -159,6 +206,36 @@ colors; glowing parts then cover instead of adding, so the screen shows
 exactly the palette. Use the game's own palette for every effect of a pixel
 game, and write the effect's colors in it too (the Particles section's
 Palette row moves a whole effect onto a palette in one step).
+
+**Impact** (optional \`impact\` on the effect: how a hit feels): \`{ "shake":
+0.3, "shakeTime": 0.25, "flash": { "color": "#ffffff", "strength": 0.4 },
+"hitStop": 60, "when": "start" }\`. \`shake\` 0-1 (0.1 a footstep thud, 0.3 a
+sword hit, 0.7+ a big explosion; seconds \`shakeTime\`), \`flash\` a color over
+the whole screen fading at once (0.2-0.5; white for hits, the effect's color
+for magic), \`hitStop\` ms the game freezes (40-80 for hits, 100-150 for a
+heavy finisher; at most 250, repeated freezes are capped so they never
+stall), \`when\` \`start\` (once as it plays) or \`bursts\` (every burst: each
+hit of a volley). It plays in Play and exported games, not in the editor's
+view, and only for effects on screen; shake goes through the follow camera
+(\`camera-shake\` event) or the view itself. Players can turn shaking and
+flashing down (Settings › Shaking and flashing: full, less, off; Play menu ›
+Less shaking and flashing in the editor), so never carry meaning by a flash
+alone. Use it for the game's big moments only: the player's hits, getting
+hurt, explosions, a boss landing; never on ambient or looping effects. The
+user tunes it by hand in the Effect section (More › Impact: Shake, Flash,
+Freeze).
+
+**Checking an effect.** \`view_effect\` shows a contact sheet and reports
+numbers: peak particles against the project's budget, when a one-shot's last
+particle is gone, colors off the palette (the effect's own, else the effect
+style's), the smallest particle in art pixels (2D), and the scene's placed
+effects together. \`check: true\` lists findings instead, each with a fix and
+usually a \`set\` patch to pass back: \`budget\` (too many particles), \`linger\`
+(a one-shot's particles outlive its moment), \`invisible-tail\` (alive after
+fading out), \`off-palette\`, \`sub-pixel\` (pixel-art particles under one art
+pixel), \`style-look\`. Then see it in the game at its moment: \`play_game\`
+with the \`input\` that triggers it and \`frames: 6, every: 80\` returns a strip
+of pictures over time right after the input.
 
 **Weather** is a scene setting next to the mood: \`environment.weather\` {
 kind ${code(WEATHER_KINDS)}, amount 0-1, wind 0-1 (0 calm, 1 a gale; moves

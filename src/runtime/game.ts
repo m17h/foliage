@@ -49,6 +49,7 @@ import { TilemapAssets } from './tilemap/runtime'
 import type { Tilemap } from './tilemap/api'
 import { EffectAssets } from './effects/assets'
 import { EffectsHost } from './effects/host'
+import { ImpactDriver } from './effects/impact'
 import { effectRef, EffectsManager } from './effects/runtime'
 import { sceneWarmList } from './warm'
 import type { Terrain } from './terrain/api'
@@ -202,6 +203,8 @@ export class GameRuntime implements Game {
   readonly effectAssets: EffectAssets
   /** Effects and weather of the running scene. */
   readonly effectsHost: EffectsHost
+  /** Effects' shake, flash and hit-stop (runtime/effects/impact.ts). */
+  readonly impact: ImpactDriver
   /** `game.effects`: one-shots, wind. */
   readonly effects: EffectsManager
   /** Sound: the audio engine, ambience, music, what plays by itself (runtime/sound). */
@@ -385,6 +388,12 @@ export class GameRuntime implements Game {
     if (this.view.look) this.view.look.effects = { lights: (look) => this.effectsHost.lights(look), pass: this.effectsHost.pass }
     // Lit particles take the lights the frame's walk found (no walk of their own).
     this.effectsHost.lightList = () => this.view.scan?.lights ?? null
+    // An effect with an impact started or burst: shake, flash, hit-stop.
+    this.impact = new ImpactDriver({ time: this.clock, events: this.events, settings: { get: (key, fallback) => this.settings.get(key, fallback) } }, () => this.ui)
+    this.impact.camera = () => this.active
+    this.effectsHost.onImpact = (view, impacts) => {
+      if (view.doc.impact) this.impact.play(view.doc.impact, impacts, view.object)
+    }
     this.effects = new EffectsManager(effectContext, () => this.world.root)
     this.effects.onSpawn = (effect, anchor, alive) => this.soundSystem.effectSpawned(effect, anchor, alive)
     this.effects.originOf = (effect) => this.world.effectOrigin(effect)
@@ -826,6 +835,7 @@ export class GameRuntime implements Game {
     this.loading = true
     try {
       this.effects.clear()
+      this.impact.reset()
       this.sequences.clear()
       this.world.destroyAll()
       this.effectsHost.invalidate()
@@ -993,6 +1003,10 @@ export class GameRuntime implements Game {
         break
       case 'set-audio':
         this.soundSystem.setHost(message.muted === true, typeof message.volume === 'number' ? message.volume : 1)
+        break
+      case 'set-setting':
+        // The person changed one of the player's settings from the editor (Play menu): kept like the player's own.
+        if (typeof message.key === 'string' && message.key) this.settings.set(message.key, message.value)
         break
       case 'set-save':
         // The editor cleared (or replaced) the saved progress: Play menu › Clear saved progress.
@@ -1336,6 +1350,8 @@ ${error}`)
     }
     this.input.updateGamepads(pollGamepads())
     if (!runFrame(this, plan, this.isLoading)) return
+    // Hit-stops end and flashes fade on real time.
+    this.impact.frame(clock.unscaledDelta)
     // A slider's value that something changed right back is told to the editor (once).
     this.sliders.afterFrame()
     // Paused by the game: the world doesn't change, so it is drawn only when something asks.
@@ -1370,7 +1386,13 @@ ${error}`)
       const size = this.view.renderer.getDrawingBufferSize(this._drawingBuffer)
       setSpritePixelSnap(snap, size.x, size.y)
       if (this.view.look) this.view.look.filters.time = this.clock.elapsed
-      this.view.render(camera, this.prepareRender)
+      // An effect's shake when no follow camera shakes by itself (not while looking around).
+      if (!this.editCamera) this.impact.beforeDraw(camera)
+      try {
+        this.view.render(camera, this.prepareRender)
+      } finally {
+        this.impact.afterDraw()
+      }
       if (this.outlines) {
         const lines = colliderLines(this.physics, { tiles: this.outlines.tiles })
         for (const kind of ['solid', 'trigger', 'oneWay'] as const) this.outlines.overlay.set(kind, lines[kind])

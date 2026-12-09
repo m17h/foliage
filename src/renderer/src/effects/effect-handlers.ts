@@ -12,6 +12,7 @@ import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { fieldWords } from '@shared/effects/edit'
 import { aiChangeEffect, ownCopy } from './effect-files'
 import { editorPictures } from './pictures'
+import { effectReport } from './effect-report'
 
 type Handlers = { [M in keyof EffectRpcMethods]: (params: EffectRpcMethods[M]['params']) => Promise<EffectRpcMethods[M]['result']> }
 
@@ -100,7 +101,9 @@ export const effectHandlers: Handlers = {
     const base64 = canvas.toDataURL('image/png').split(',')[1] ?? ''
     const sheet: EngineCapture = { mimeType: 'image/png', base64, width: canvas.width, height: canvas.height }
     const head = `Effect "${doc.name}" (${ref}): ${doc.loop ? `loops every ${doc.duration} s` : `plays once over ${doc.duration} s`}, ${doc.emitters.length} emitter${doc.emitters.length > 1 ? 's' : ''} (${doc.emitters.map((e) => e.name).join(', ')}), about ${doc.extent} m across${doc.light ? `, light ${doc.light.color}` : ''}${p.pixel ? ', pixel art' : ''}. Top row neutral background, bottom row dark; ground at height 0.`
-    return { summary: [...notes, head, ...facts(doc, times, { size }), ...warnings.map((w) => `Note: ${w}`)].join('\n'), sheet }
+    // Numbers (budget, lingering, palette, sub-pixel) and the project's effect style; with check, findings with fixes.
+    const report = await effectReport(ref, doc, { pixel: p.pixel, check: p.check })
+    return { summary: [...notes, head, ...facts(doc, times, { size }), ...report, ...warnings.map((w) => `Note: ${w}`)].join('\n'), sheet }
   },
 }
 

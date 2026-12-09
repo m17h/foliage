@@ -59,6 +59,10 @@ const EVENT_INDEX = { death: 0, collide: 1, birth: 2 } as const
 /** Share of particles spawned at the scene's Quality (the host sets it: Low 0.5, Medium 0.75, High 1). */
 export const effectBudget = { scale: 1 }
 
+/** What happened since the host last looked (`EffectSim.impacts`): the effect started playing, a burst fired. */
+export const IMPACT_START = 1
+export const IMPACT_BURST = 2
+
 /** Floats per particle in the pool. */
 const P_X = 0, P_Y = 1, P_Z = 2, P_VX = 3, P_VY = 4, P_VZ = 5, P_LIVED = 6, P_LIFE = 7, P_SIZE = 8, P_ROT = 9, P_SPIN = 10, P_RAND = 11, P_MIX = 12, P_TRAIL = 13
 export const PARTICLE_STRIDE = 14
@@ -172,6 +176,10 @@ export class EffectSim {
   playing = true
   /** Light level 0..1 for effects whose light follows bursts. */
   flash = 0
+  /** IMPACT_START | IMPACT_BURST since the host last cleared it: the effect's `impact` plays on these. */
+  impacts = 0
+  /** The next step that plays is the start of a play. */
+  private starting = true
   private readonly random: () => number
   private prevX = 0
   private prevY = 0
@@ -222,6 +230,7 @@ export class EffectSim {
   /** Starts over (a fresh cycle) and spawns again. */
   restart(): void {
     this.playing = true
+    this.starting = true
     this.cycleTime = 0
     this.cycles = 0
     this.firedBursts.clear()
@@ -245,6 +254,7 @@ export class EffectSim {
       e.burstFlash += count
     }
     this.flash = 1
+    if (count > 0) this.impacts |= IMPACT_BURST
   }
 
   /** Runs `seconds` of the effect at once in small steps (prewarm, previews). */
@@ -295,6 +305,10 @@ export class EffectSim {
     const previous = this.cycleTime
     this.time += dt
     if (this.playing) {
+      if (this.starting) {
+        this.starting = false
+        this.impacts |= IMPACT_START
+      }
       let now = previous + dt
       for (let i = 0; i < this.emitters.length; i++) {
         const e = this.emitters[i]!
@@ -358,6 +372,7 @@ export class EffectSim {
           const count = Math.max(0, Math.round(burst.count * this.amount * (burst.count > 4 ? effectBudget.scale : 1)))
           this.spawnFromShape(i, count, 0, 0)
           e.burstFlash += count
+          if (count > 0) this.impacts |= IMPACT_BURST
         }
       }
     }

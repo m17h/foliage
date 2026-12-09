@@ -317,6 +317,32 @@ export const PixelVariantSchema = z.strictObject({
   palette: z.union([z.string().min(1).max(500), z.array(HexColor).min(2).max(64)]).optional(),
 })
 
+/** When an effect's impact plays: as it starts, or on every burst (each hit of a combo, each blast of a volley). */
+export const IMPACT_WHEN = ['start', 'bursts'] as const
+export type ImpactWhen = (typeof IMPACT_WHEN)[number]
+
+/** Longest hit-stop (milliseconds): a freeze longer than this reads as a stutter, not a hit. */
+export const MAX_HIT_STOP_MS = 250
+
+/**
+ * Impact feel (all optional): the screen shakes, flashes or freezes for a moment when the effect
+ * starts or bursts. Plays in Play and exported games (never in the editor's view); the player can turn
+ * shaking and flashing down in the game's Settings.
+ */
+export const ImpactSchema = z.strictObject({
+  /** Screen shake strength, 0 none .. 1 a big explosion. */
+  shake: z.number().min(0).max(1).default(0),
+  /** Seconds the shake lasts. */
+  shakeTime: z.number().min(0.02).max(2).default(0.25),
+  /** A flash of the whole screen: its color and strength (0..1). */
+  flash: z.strictObject({ color: HexColor.default('#ffffff'), strength: z.number().min(0).max(1).default(0.4) }).optional(),
+  /** Hit-stop: the game freezes this many milliseconds (0 none; at most MAX_HIT_STOP_MS). */
+  hitStop: z.number().min(0).max(MAX_HIT_STOP_MS).default(0),
+  /** `start`: once when it starts; `bursts`: on every burst. */
+  when: z.enum(IMPACT_WHEN).default('start'),
+})
+export type Impact = z.infer<typeof ImpactSchema>
+
 /** Scenery an effect brings in 3D (generated): logs with coals, a ring of stones, a torch stick, a brazier. */
 export const EFFECT_PROPS = ['logs', 'stones', 'torch', 'brazier'] as const
 export type EffectProp = (typeof EFFECT_PROPS)[number]
@@ -342,6 +368,8 @@ export const EffectFieldsSchema = z.strictObject({
   /** The sound it carries (a built-in or project sound) in scenes with automatic sound; loops while it plays, one-shots when it starts. */
   sound: z.string().min(1).max(500).optional(),
   pixel: PixelVariantSchema.default(PixelVariantSchema.parse({})),
+  /** Shake, flash and hit-stop when it starts or bursts (Play and exported games). */
+  impact: ImpactSchema.optional(),
   /**
    * Fields the user set by hand, per part name ("@effect" for the effect's own), as dotted paths
    * ("forces.gravity"): the editor writes it, and Claude's changes keep these values.

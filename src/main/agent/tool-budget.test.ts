@@ -12,7 +12,9 @@ import { referenceFor, REFERENCE_TOPICS } from './reference-tool'
  */
 const PER_TOOL = 3_000
 /** A few tools may justify more; name them here with the reason. */
-const EXCEPTIONS: Record<string, string> = {}
+const EXCEPTIONS: Record<string, string> = {
+  play_game: 'every way of running and testing the game in one tool (start, input steps, watch, capture, a strip of frames over time, pause and pick)',
+}
 const EXCEPTION_LIMIT = 6_000
 /**
  * Raised from 60,000 for the 3D areas. Each area has an allotment so one

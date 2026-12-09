@@ -13,12 +13,14 @@
  *   - A project effect's strip is made again when its file changes (by hand
  *     or by Claude), the old one showing until the new one is ready.
  *
- * Other sources of effects (the user's own collection) register how to read
- * theirs (`registerThumbSource`).
+ * Other sources of effects (My effects, my-effects.ts) register how to read
+ * theirs (`registerThumbSource`): the document, its own pictures, and the
+ * content that decides its picture; `refreshThumb` draws one again.
  */
 import { useEffect, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { isBuiltinEffect, type EffectDoc } from '@shared/effects/format'
+import type { EffectPictures } from '@runtime/effects/pictures'
 import { builtinEffect, builtinEffectSource } from '@shared/effects/library'
 import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
@@ -43,6 +45,8 @@ export interface Strip {
 export interface ThumbSourceEffect {
   doc: EffectDoc
   content: string | null
+  /** Where its pictures come from (default: the open project's). */
+  pictures?: EffectPictures
 }
 
 const sources = new Map<string, (ref: string) => Promise<ThumbSourceEffect | null>>()
@@ -50,6 +54,15 @@ const sources = new Map<string, (ref: string) => Promise<ThumbSourceEffect | nul
 /** How refs starting with `prefix` are read for their thumbnails (another source of effects). */
 export function registerThumbSource(prefix: string, load: (ref: string) => Promise<ThumbSourceEffect | null>): void {
   sources.set(prefix, load)
+}
+
+const sourceVersions = new Map<string, number>()
+const fromSource = (ref: string) => [...sources.keys()].some((prefix) => ref.startsWith(prefix))
+
+/** A source's effect changed: its thumbnail is drawn again (the old one shows meanwhile). */
+export function refreshThumb(ref: string): void {
+  sourceVersions.set(ref, (sourceVersions.get(ref) ?? 0) + 1)
+  notify()
 }
 
 async function loadForThumb(ref: string): Promise<ThumbSourceEffect | null> {
@@ -99,7 +112,7 @@ async function make(ref: string, pixel: boolean): Promise<Strip | null> {
     const kept = await bridge.invoke('thumbs:read', 'effects', key).catch(() => null)
     if (kept) return { url: `data:image/png;base64,${kept}`, seconds: stripSeconds(doc) }
   }
-  const strip = renderThumbnailStrip(doc, width, height, FRAMES, { pixel, pixelsPerUnit: THUMB_PPU })
+  const strip = renderThumbnailStrip(doc, width, height, FRAMES, { pixel, pixelsPerUnit: THUMB_PPU, ...(effect.pictures ? { pictures: effect.pictures } : {}) })
   if (key) void bridge.invoke('thumbs:write', 'effects', key, strip.url.slice(strip.url.indexOf(',') + 1)).catch(() => undefined)
   return strip
 }
@@ -150,9 +163,10 @@ function useStripBump(): void {
 export function useStrip(ref: string, pixel: boolean): Strip | null {
   useStripBump()
   const builtin = isBuiltinEffect(ref)
-  const key = `${baseKey(ref, pixel)}|${builtin ? 0 : projectEffectVersion(ref)}`
+  const source = !builtin && fromSource(ref)
+  const key = `${baseKey(ref, pixel)}|${builtin ? 0 : source ? `s${sourceVersions.get(ref) ?? 0}` : projectEffectVersion(ref)}`
   useEffect(() => {
-    if (!builtin) void readProjectEffect(ref).then(() => undefined, () => undefined)
+    if (!builtin && !source) void readProjectEffect(ref).then(() => undefined, () => undefined)
     if (strips.has(key)) return
     const job = queue.get(key) ?? { ref, pixel, wanted: 0 }
     job.wanted++
@@ -163,7 +177,7 @@ export function useStrip(ref: string, pixel: boolean): Strip | null {
     return () => {
       job.wanted--
     }
-  }, [key, ref, pixel, builtin])
+  }, [key, ref, pixel, builtin, source])
   return strips.get(key) ?? latest.get(baseKey(ref, pixel)) ?? null
 }
 

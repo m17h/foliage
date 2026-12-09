@@ -291,6 +291,22 @@ pixel), \`style-look\`. Then see it in the game at its moment: \`play_game\`
 with the \`input\` that triggers it and \`frames: 6, every: 80\` returns a strip
 of pictures over time right after the input.
 
+**My effects** are the person's own effects, kept in the app's data (in no
+project) and offered in every project's effect picker. List them:
+\`editor_command({ find: "my effects" })\` (rows \`mine:<id>\`). Use one:
+\`editor_command({ id: "mine:<id>" })\` copies it into the project
+(\`effects/<name>.effect.json\`, its pictures in \`effects/<name>/\`; a name
+in use gets \`-2\`) and says its path, then it plays like any project effect
+(\`args: { add: true }\` also adds an object playing it). When they want an
+effect kept for other games: \`editor_command({ id: "effects.saveMine", args:
+{ effect: "effects/coin.effect.json" } })\` (its pictures and sound go too).
+If that name is saved already it stops: ask them, then pass \`replace: true\`
+or \`keepBoth: true\`. Never write into that folder yourself. An \`.effect\`
+file (format \`foliage.effect-package\`) is one effect with its files, for
+sharing: JSON { name, effect (naming its files \`files/<name>\`), files: [{
+path: "files/coin.png", data: base64 }] }. People export them (workbench,
+Assets, the picker) and import them (Assets › Import, or drop one in).
+
 **Weather** is a scene setting next to the mood: \`environment.weather\` {
 kind ${code(WEATHER_KINDS)}, amount 0-1, wind 0-1 (0 calm, 1 a gale; moves
 effects, terrain grass and trees), windDirection (compass degrees it blows

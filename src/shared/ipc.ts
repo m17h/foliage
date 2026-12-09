@@ -23,6 +23,7 @@ import type { ExportDefaults, ExportOptions, ExportProgress, ExportResult } from
 import type { EngineRpcCancel, EngineRpcRequest, EngineRpcResponse } from './engine-rpc'
 import type { PaintRunRequest, PaintRunResult } from './pixel/rpc'
 import type { MotionPackInfo } from './motion/format'
+import type { MyEffectExportRequest, MyEffectImportRequest, MyEffectImportResult, MyEffectInfo, MyEffectPreview, MyEffectSaveRequest, MyEffectSaveResult, MyEffectUseResult } from './effects/my-effects'
 import type { BuildMessage, BuildResult } from './play'
 import type {
   CreateProjectOptions,
@@ -149,6 +150,19 @@ export interface IpcInvokeMap {
   'motion:readPackFile': { args: [id: string, file: string]; result: Uint8Array }
   'motion:useClip': { args: [request: { ref: string; model?: string | null }]; result: Result<{ library: string; clip: string; added: boolean; clips: number; bytes: number; sidecar: string | null }> }
   'motion:revealPacks': { args: []; result: void }
+
+  /** My effects (src/main/my-effects): the person's own effects, kept in the app's data for every project. List, read one (for its moving picture), save a project effect or built-in, use one (copied into the project), rename, remove and bring back, its still picture, show the folder, and `.effect` files out and in. */
+  'myEffects:list': { args: []; result: MyEffectInfo[] }
+  'myEffects:read': { args: [id: string]; result: Result<MyEffectPreview> }
+  'myEffects:save': { args: [request: MyEffectSaveRequest]; result: Result<MyEffectSaveResult> }
+  'myEffects:use': { args: [id: string]; result: Result<MyEffectUseResult> }
+  'myEffects:rename': { args: [id: string, name: string]; result: Result<MyEffectInfo> }
+  'myEffects:remove': { args: [id: string]; result: Result<{ token: string }> }
+  'myEffects:restore': { args: [token: string]; result: Result<MyEffectInfo> }
+  'myEffects:setThumbnail': { args: [id: string, png: Uint8Array]; result: Result<null> }
+  'myEffects:reveal': { args: [id?: string | null]; result: void }
+  'myEffects:export': { args: [request: MyEffectExportRequest]; result: Result<{ path: string; missing: string[] } | null> }
+  'myEffects:import': { args: [request: MyEffectImportRequest]; result: Result<MyEffectImportResult | null> }
 
   /** Runs a paint script in the isolated paint sandbox (see src/main/pixel/sandbox.ts). */
   'pixel:runScript': { args: [request: PaintRunRequest]; result: PaintRunResult }
@@ -293,6 +307,17 @@ export const IPC_INVOKE_CHANNELS = [
   'motion:readPackFile',
   'motion:useClip',
   'motion:revealPacks',
+  'myEffects:list',
+  'myEffects:read',
+  'myEffects:save',
+  'myEffects:use',
+  'myEffects:rename',
+  'myEffects:remove',
+  'myEffects:restore',
+  'myEffects:setThumbnail',
+  'myEffects:reveal',
+  'myEffects:export',
+  'myEffects:import',
   'pixel:runScript',
   'thumbs:read',
   'thumbs:write',

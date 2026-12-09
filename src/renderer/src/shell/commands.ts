@@ -35,6 +35,7 @@ import { clearWorldFocus, layoutStore, toggleWorldFocus } from './layout-store'
 import { shellStore } from './shell-store'
 import { WORLD_COMMANDS } from '@/world/commands'
 import { SOUND_COMMANDS } from '@/sound/commands'
+import { MY_EFFECTS_COMMANDS } from '@/effects/my-effects-commands'
 import { KIT2D_COMMANDS } from '@/kit2d/commands'
 import { EXPORT_COMMANDS } from '@/export/commands'
 import { copySelection, hasTextSelection, pasteObjects } from '@/world/clipboard'
@@ -818,6 +819,8 @@ export const COMMANDS = {
   ...WORLD_COMMANDS,
   // --- Sound: sound/commands.ts
   ...SOUND_COMMANDS,
+  // --- My effects: effects/my-effects-commands.ts
+  ...MY_EFFECTS_COMMANDS,
   // --- 2D kit: kit2d/commands.ts
   ...KIT2D_COMMANDS,
   // --- Export game: export/commands.ts

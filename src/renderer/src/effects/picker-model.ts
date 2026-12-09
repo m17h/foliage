@@ -5,8 +5,8 @@
  * cards in groups laid out as rows for a virtual list, so hundreds of
  * effects scroll smoothly. Pure and unit tested.
  *
- * Sources: the built-ins, the project's own effects ("Your effects") and any
- * other source (the user's personal collection, "My effects") give items;
+ * Sources: the built-ins, the project's own effects ("This project") and any
+ * other source (the user's personal collection, "My effects", my-effects.ts) give items;
  * each item names its group, and groups come in `PICKER_GROUP_ORDER` (a
  * group not listed goes before "Other").
  */
@@ -30,7 +30,7 @@ export interface PickerItem {
 }
 
 /** The project's own effects. */
-export const PROJECT_GROUP = 'Your effects'
+export const PROJECT_GROUP = 'This project'
 /** The user's personal collection (shown in every project). */
 export const MINE_GROUP = 'My effects'
 

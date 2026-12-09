@@ -16,6 +16,10 @@ import { openEffectWorkbench, workbenchStore } from './workbench/store'
 import { workbenchPath } from './workbench/edit'
 import { takesStore } from './workbench/takes'
 import { sheetTimes } from './stage-time'
+import * as mine from './my-effects'
+import { getViewportHandle } from '@/viewport/handle'
+import { editorPictures } from './pictures'
+import type { EffectDoc } from '@shared/effects/format'
 
 export function installEffectsDevHooks(): void {
   if (!DEV_HOOKS || typeof window === 'undefined') return
@@ -40,6 +44,13 @@ export function installEffectsDevHooks(): void {
     /** The effect workbench: open an effect, read and set what the stage shows, and its Takes strip. */
     workbench: { open: openEffectWorkbench, store: workbenchStore, path: workbenchPath, takes: takesStore },
     sheetTimes,
+    /** My effects (my-effects.ts): save, putMyEffectInProject, refreshMyEffects, the store... */
+    mine,
+    /** What an object's effect is doing in the viewport now: particles alive, and what keeps its pictures from showing. */
+    playing(id: string) {
+      const view = (getViewportHandle() as unknown as { sync?: { effects?: { view?(id: string): { sim: { alive: number }; doc: EffectDoc } | null } } } | null)?.sync?.effects?.view?.(id)
+      return view ? { alive: view.sim.alive, problems: editorPictures.problems(view.doc) } : null
+    },
     /** What Claude's view_effect answers: its words and its contact sheet (a PNG data URL). */
     async view(params: Parameters<(typeof effectHandlers)['effect.view']>[0]) {
       const result = await effectHandlers['effect.view'](params)

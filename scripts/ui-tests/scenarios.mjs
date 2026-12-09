@@ -8,7 +8,7 @@
  * set up the rest the quickest reliable way (the stores). Check state, not
  * pixels, and wait for it (`waitFor`), never sleep.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 
@@ -841,6 +841,47 @@ export const scenarios = [
 
       await app.click('[data-testid=workbench-close]')
       await app.waitFor(`${S}.shell.getState().screen === 'world'`, 'Close to go back to the world')
+    },
+  },
+  {
+    name: 'My effects: save an effect with its picture in one project, use it from the picker in another, it plays; saving again asks',
+    async run(t) {
+      const { app } = t
+      const one = await newProject(t, '2d', 'UI fx one')
+      // An effect with its own picture (the quickest way: write the files).
+      writeFileSync(join(one, 'coin.png'), Buffer.from(solidPng(6, 6, [255, 210, 63, 255]), 'base64'))
+      const effect = { format: 'foliage.effect', version: 1, name: 'Gold burst', duration: 1, emitters: [{ name: 'coins', rate: 12, lifetime: 0.8, speed: [1, 2], size: 0.3, render: { shape: 'square', picture: { file: 'coin.png' } } }] }
+      mkdirSync(join(one, 'effects'), { recursive: true })
+      writeFileSync(join(one, 'effects', 'gold-burst.effect.json'), JSON.stringify(effect, null, 2))
+      await app.eval(`${S}.project.getState().refreshFiles()`)
+      await app.eval(`window.__foliageEffects.workbench.open('effects/gold-burst.effect.json')`)
+      await app.waitFor(`document.querySelector('[data-testid=workbench-title]')?.textContent === 'Gold burst'`, 'the workbench to show the effect', 20_000)
+
+      // Save to my effects from the workbench's My effects menu.
+      await app.click('[data-testid=workbench-my-effects]')
+      await app.click({ text: 'Save to my effects', selector: '[role=menuitem]' })
+      const saved = `window.__foliageEffects.mine.myEffectsStore.getState().list`
+      await app.waitFor(`${saved}.some((e) => e.name === 'Gold burst' && e.files === 1)`, 'the effect and its picture to be in my effects')
+
+      // Another project: the picker offers it; picking it copies it in and places it, playing.
+      const two = await newProject(t, '2d', 'UI fx two')
+      expect(!existsSync(join(two, 'effects', 'gold-burst.effect.json')), 'The new project has the effect before it was used.')
+      await app.eval(`window.__foliageEffects.openPicker()`)
+      await app.waitFor(`document.querySelector('[data-effect="mine:gold-burst"] [data-effect-strip]')?.style.backgroundImage`, 'its moving picture in My effects', 20_000)
+      await app.click('[data-effect="mine:gold-burst"]')
+      const path = 'effects/gold-burst.effect.json'
+      const id = await app.waitFor(`${S}.scene.getState().doc.entities.find((e) => e.components.effect?.effect === ${JSON.stringify(path)})?.id`, 'an object playing the copy in the project')
+      const copy = JSON.parse(readFileSync(join(two, 'effects', 'gold-burst.effect.json'), 'utf8'))
+      expect(copy.emitters[0].render.picture.file === 'effects/gold-burst/coin.png', `The copy's picture is ${copy.emitters[0].render.picture.file}.`)
+      expect(existsSync(join(two, 'effects', 'gold-burst', 'coin.png')), 'The picture did not come into the project.')
+      await app.waitFor(`(() => { const p = window.__foliageEffects.playing(${JSON.stringify(id)}); return p && p.alive > 0 && p.problems.length === 0 })()`, 'the effect to play with its picture')
+      await app.shot('my-effects-used')
+
+      // Saving it again under its name asks; Keep both saves a second one.
+      await app.eval(`void window.__foliageEffects.mine.saveToMyEffects(${JSON.stringify(path)})`)
+      await app.waitFor(`document.querySelector('[data-testid=my-effects-clash]')`, 'the question: replace or keep both')
+      await app.click('[data-testid=my-effects-keep-both]')
+      await app.waitFor(`${saved}.map((e) => e.name).sort().join() === 'Gold burst,Gold burst 2'`, 'both to be in my effects')
     },
   },
   {

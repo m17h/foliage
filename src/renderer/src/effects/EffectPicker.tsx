@@ -1,6 +1,8 @@
 /**
  * Add > Effect: every effect with a moving picture, the project's own first
- * ("Your effects"), then the built-ins by kind (Fire, Smoke, Water, Magic,
+ * ("This project"), then My effects (the person's own, kept for every
+ * project: my-effects.ts; picking one copies it into the project), then
+ * the built-ins by kind (Fire, Smoke, Water, Magic,
  * Nature, Impacts). Picking one places it in the middle of the view, on the
  * ground, playing. The same picker swaps the effect of a selected object and
  * chooses a behavior's effect setting: then it shows the current choice on
@@ -16,7 +18,7 @@
  * picker-model.ts.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, Copy, Flame } from 'lucide-react'
+import { Bookmark, ChevronDown, Copy, Flame } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { create } from 'zustand'
 import { isEffectPath } from '@shared/effects/format'
@@ -32,8 +34,10 @@ import { copyBuiltin, flushEffectSaves } from './effect-files'
 import { EffectThumbnail, THUMB_H, THUMB_W, useOnce } from './effect-thumbs'
 import { openEffectWorkbench } from './workbench/store'
 import { EffectStyleButton } from './EffectStyleCard'
-import { groupCards, pickerRows, playFilter, PROJECT_GROUP, rankEffects, type PickerCard, type PickerItem, type PlayFilter } from './picker-model'
+import { groupCards, MINE_GROUP, pickerRows, playFilter, PROJECT_GROUP, rankEffects, type PickerCard, type PickerGroup, type PickerItem, type PickerRow, type PlayFilter } from './picker-model'
 import { useProjectEffects } from './project-effects'
+import { isMineRef, MINE_PREFIX, mineRef, putMyEffectInProject, refreshMyEffects, useMyEffects } from './my-effects'
+import { EffectCardMenu, MyEffectsEmpty, MyEffectsGroupActions } from './MyEffectsUi'
 
 export { EffectThumbnail } from './effect-thumbs'
 
@@ -82,8 +86,10 @@ function useItems(): PickerItem[] {
     const stem = path.split('/').pop()!.replace(/\.effect\.json$/i, '')
     return { ref: path, name: doc?.name ?? stem, description: doc?.description || path, category: doc?.category ?? 'other', tags: doc?.tags ?? [], family: doc?.family ?? null, once: doc ? !doc.loop : null, group: PROJECT_GROUP }
   }), [paths, reads])
-  // The user's own collection ("My effects") joins here as another source of items.
-  return useMemo(() => [...own, ...builtins], [own, builtins])
+  // The person's own collection (My effects, my-effects.ts): in every project.
+  const savedList = useMyEffects((s) => s.list)
+  const saved = useMemo(() => savedList.map((e): PickerItem => ({ ref: mineRef(e.id), name: e.name, description: `Saved${e.source ? ` from ${e.source.project}` : ''} on ${new Date(e.savedAt).toLocaleDateString()}${e.description ? `. ${e.description}` : ''}`, category: (e.category as PickerItem['category']) ?? 'other', tags: e.tags ?? [], family: e.family ?? null, once: e.once, group: MINE_GROUP })), [savedList])
+  return useMemo(() => [...own, ...saved, ...builtins], [own, saved, builtins])
 }
 
 function OnceBadge({ item }: { item: PickerItem }) {
@@ -154,13 +160,18 @@ export function EffectPicker() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<PlayFilter>('all')
   useEffect(() => {
-    if (open) setQuery('')
+    if (!open) return
+    setQuery('')
+    void refreshMyEffects()
   }, [open])
 
-  const pick = (item: PickerItem) => {
+  const pick = async (item: PickerItem) => {
+    // One of my effects: copied into the project first (or found there, used before), then chosen like a project effect.
+    const ref = isMineRef(item.ref) ? await putMyEffectInProject(item.ref.slice(MINE_PREFIX.length)) : item.ref
+    if (!ref) return
     hide()
-    if (onPick) onPick(item.ref)
-    else addEffect(item.ref, item.name)
+    if (onPick) onPick(ref)
+    else addEffect(ref, item.name)
   }
   const chosen = options.current !== undefined ? effectRefOf(options.current) : null
   const pickRef = (ref: string) => {
@@ -186,7 +197,7 @@ export function EffectPicker() {
           <SearchInput value={query} onValueChange={setQuery} placeholder="Search effects: name, kind or a word like hit, coin, magic" autoFocus className="min-w-0 flex-1" data-testid="effect-picker-search" />
           <SegmentedControl<PlayFilter> value={filter} options={FILTERS} aria-label="Show" onValueChange={setFilter} />
         </div>
-        {open ? <Results query={query} filter={filter} pixel={pixel} chosen={chosen} onPick={pick} onOpen={openInWorkbench} /> : null}
+        {open ? <Results query={query} filter={filter} pixel={pixel} chosen={chosen} onPick={(item) => void pick(item)} onOpen={openInWorkbench} onLeave={hide} /> : null}
       </DialogContent>
     </Dialog>
   )
@@ -197,10 +208,15 @@ const MIN_CARD = 124
 /** The name line under a thumbnail. */
 const CAPTION = 24
 const HEADER = 30
+/** My effects while there are none: what it is for. */
+const MINE_EMPTY = 64
+
+type Row = PickerRow | { kind: 'mine-empty'; key: string }
 
 /** The effects, searched, filtered and grouped, as a virtual grid. */
-function Results({ query, filter, pixel, chosen, onPick, onOpen }: { query: string; filter: PlayFilter; pixel: boolean; chosen: string | null; onPick: (item: PickerItem) => void; onOpen: (ref: string) => void }) {
+function Results({ query, filter, pixel, chosen, onPick, onOpen, onLeave }: { query: string; filter: PlayFilter; pixel: boolean; chosen: string | null; onPick: (item: PickerItem) => void; onOpen: (ref: string) => void; onLeave: () => void }) {
   const items = useItems()
+  const savedCount = useMyEffects((s) => s.list.length)
   const scroller = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
@@ -216,16 +232,20 @@ function Results({ query, filter, pixel, chosen, onPick, onOpen }: { query: stri
   const groups = useMemo(() => {
     const shown = rankEffects(playFilter(items, filter), query)
     // A search shows the best matches first, in one list; browsing shows the groups.
-    return searching ? (shown.length ? [{ group: `${shown.length} effect${shown.length === 1 ? '' : 's'} match`, cards: groupCards(shown.map((i) => ({ ...i, group: 'found' })), true)[0]!.cards }] : []) : groupCards(shown)
-  }, [items, filter, query, searching])
+    if (searching) return shown.length ? [{ group: `${shown.length} effect${shown.length === 1 ? '' : 's'} match`, cards: groupCards(shown.map((i) => ({ ...i, group: 'found' })), true)[0]!.cards }] : []
+    const browsing: PickerGroup[] = groupCards(shown)
+    // My effects shows while there are none too (how to fill it), after the project's own.
+    if (!savedCount) browsing.splice(browsing[0]?.group === PROJECT_GROUP ? 1 : 0, 0, { group: MINE_GROUP, cards: [] })
+    return browsing
+  }, [items, filter, query, searching, savedCount])
   const columns = Math.max(1, Math.floor((width + GAP) / (MIN_CARD + GAP)))
   const cardWidth = width ? (width - GAP * (columns - 1)) / columns : MIN_CARD
-  const rows = useMemo(() => pickerRows(groups, columns), [groups, columns])
+  const rows = useMemo<Row[]>(() => pickerRows(groups, columns).flatMap((r): Row[] => (r.kind === 'header' && r.group === MINE_GROUP && r.count === 0 ? [r, { kind: 'mine-empty', key: 'mine-empty' }] : [r])), [groups, columns])
   const cardRow = Math.round((cardWidth * THUMB_H) / THUMB_W + CAPTION + 2 + GAP)
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
-    estimateSize: (i) => (rows[i]?.kind === 'header' ? HEADER : cardRow),
+    estimateSize: (i) => (rows[i]?.kind === 'header' ? HEADER : rows[i]?.kind === 'mine-empty' ? MINE_EMPTY : cardRow),
     getItemKey: (i) => rows[i]?.key ?? i,
     overscan: 2,
   })
@@ -234,7 +254,7 @@ function Results({ query, filter, pixel, chosen, onPick, onOpen }: { query: stri
 
   return (
     <div ref={scroller} className="-mx-1 h-[60vh] overflow-y-auto px-1" data-testid="effect-picker">
-      {rows.length === 0 ? (
+      {rows.every((r) => r.kind !== 'cards') && (searching || filter !== 'all' || !items.length) ? (
         <p className="py-6 text-center text-sm text-fg-muted">{searching ? `No effect matches “${query.trim()}”.` : filter === 'once' ? 'No effect plays once.' : 'No effect repeats.'}</p>
       ) : null}
       <div className="relative w-full" style={{ height: virtual.getTotalSize() }}>
@@ -247,11 +267,20 @@ function Results({ query, filter, pixel, chosen, onPick, onOpen }: { query: stri
                     <h3 className="flex h-[30px] items-end gap-1.5 pb-1.5 text-2xs font-medium tracking-wide text-fg-subtle uppercase" data-testid="effect-picker-group">
                       {row.group}
                       {!searching ? <span className="font-normal tabular normal-case">{row.count}</span> : null}
+                      {row.group === MINE_GROUP && !searching ? (
+                        <span className="ml-auto self-center">
+                          <MyEffectsGroupActions />
+                        </span>
+                      ) : null}
                     </h3>
+                  ) : row.kind === 'mine-empty' ? (
+                    <div className="pb-3">
+                      <MyEffectsEmpty />
+                    </div>
                   ) : (
                     <div className="grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: GAP, paddingBottom: GAP }}>
                       {row.cards.map((card) => (
-                        <EffectCard key={card.key} card={card} pixel={pixel} chosen={chosen} onPick={onPick} onOpen={onOpen} />
+                        <EffectCard key={card.key} card={card} pixel={pixel} chosen={chosen} onPick={onPick} onOpen={onOpen} onLeave={onLeave} />
                       ))}
                     </div>
                   )}
@@ -265,8 +294,9 @@ function Results({ query, filter, pixel, chosen, onPick, onOpen }: { query: stri
 }
 
 /** One effect (or one family of versions: the first shown, each version in its menu). */
-function EffectCard({ card, pixel, chosen, onPick, onOpen }: { card: PickerCard; pixel: boolean; chosen: string | null; onPick: (item: PickerItem) => void; onOpen: (ref: string) => void }) {
+function EffectCard({ card, pixel, chosen, onPick, onOpen, onLeave }: { card: PickerCard; pixel: boolean; chosen: string | null; onPick: (item: PickerItem) => void; onOpen: (ref: string) => void; onLeave: () => void }) {
   const item = card.lead
+  const saved = useMyEffects((s) => (isMineRef(item.ref) ? s.list.find((e) => mineRef(e.id) === item.ref) : undefined))
   const versions = card.versions.length
   const picked = chosen !== null && card.versions.some((v) => v.ref === chosen)
   const tags = item.tags.length ? ` · ${item.tags.join(', ')}` : ''
@@ -285,7 +315,11 @@ function EffectCard({ card, pixel, chosen, onPick, onOpen }: { card: PickerCard;
       >
         <EffectThumbnail effect={item.ref} pixel={pixel} className="aspect-[132/92] w-full" />
         <span className="flex h-6 items-center justify-between gap-1 bg-raised px-2 text-xs text-fg-muted group-hover:text-fg">
-          <span className="truncate">{item.name}</span>
+          <span className="flex min-w-0 items-center gap-1">
+            {/* One of my effects (so it reads apart from a project copy in search results). */}
+            {saved ? <Bookmark size={11} strokeWidth={2} aria-label="My effects" className="shrink-0 text-accent" /> : null}
+            <span className="truncate">{item.name}</span>
+          </span>
           <OnceBadge item={item} />
         </span>
       </button>
@@ -314,16 +348,12 @@ function EffectCard({ card, pixel, chosen, onPick, onOpen }: { card: PickerCard;
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
-      {/* Open it on its own, with every setting (effects/workbench). */}
-      <IconButton
-        label="Open in workbench"
-        icon={Flame}
-        variant="subtle"
-        tooltipSide="bottom"
-        data-testid="effect-picker-open"
-        className="absolute top-1 right-1 opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100"
-        onClick={() => onOpen(item.ref)}
-      />
+      <span className="absolute top-1 right-1 flex gap-0.5 opacity-0 transition-opacity group-hover/card:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100">
+        {/* Open it on its own, with every setting (effects/workbench); a saved one opens from its menu (copied into the project first). */}
+        {saved ? null : <IconButton label="Open in workbench" icon={Flame} variant="subtle" tooltipSide="bottom" data-testid="effect-picker-open" onClick={() => onOpen(item.ref)} />}
+        {/* Save to my effects, export; a saved one's rename, folder, remove (MyEffectsUi.tsx). */}
+        <EffectCardMenu effect={item.ref} info={saved} onLeave={onLeave} />
+      </span>
     </div>
   )
 }

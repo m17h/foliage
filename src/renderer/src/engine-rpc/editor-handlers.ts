@@ -36,6 +36,7 @@ import { isBoardPath } from '@shared/board'
 import { isRigPath } from '@shared/rig/format'
 import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
 import { boardHandlers } from './board-handlers'
+import { loadMyEffectRows, myEffectRows, saveMineFor, SAVE_MINE_ARGS } from '@/effects/my-effects-commands'
 
 type Handlers = { [M in keyof EditorRpcMethods as M extends 'editor.capture' ? never : M]: (params: EditorRpcMethods[M]['params']) => EditorRpcMethods[M]['result'] | Promise<EditorRpcMethods[M]['result']> }
 
@@ -88,6 +89,7 @@ const ARGS: Record<string, string> = {
   'world.saveReusable': '{ name?, path? }',
   'world.editOriginal': '{ path? } (default: the selected copy\'s original)',
   'tool.gridSize': '{ size, unit?: "px"|"m" } (2D view: the grid, in image pixels or world units; 3D: the move snapping step, m)',
+  'effects.saveMine': SAVE_MINE_ARGS,
 }
 
 const scene = () => sceneStore.getState()
@@ -164,6 +166,8 @@ function rows(): Row[] {
       }
     }
   }
+  // The person's saved effects: `mine:<id>` copies one into the project.
+  if (projectStore.getState().project) out.push(...myEffectRows())
   for (const id of Object.keys(COMMANDS) as CommandId[]) {
     if (id === 'panel.console.show' || !canRun(id)) continue
     const command = getCommand(id)
@@ -221,6 +225,11 @@ async function runWithArgs(id: string, args: Record<string, unknown>): Promise<b
     setGridSize(num(args.size, 'size', 0.001, 10000)!, unit)
     return true
   }
+  // My effects (effects/my-effects-commands.ts): Claude's save never opens the person's question.
+  if (id === 'effects.saveMine') {
+    await saveMineFor(args)
+    return true
+  }
   if (id === 'world.editOriginal' && args.path !== undefined) {
     await editOriginal(str(args.path, 'path'))
     return true
@@ -229,7 +238,8 @@ async function runWithArgs(id: string, args: Record<string, unknown>): Promise<b
 }
 
 export const editorHandlers: Handlers = {
-  'editor.commands'({ find }) {
+  async 'editor.commands'({ find }) {
+    await loadMyEffectRows()
     const all: (EditorCommandRow & { keywords?: string })[] = rows()
     const ranked = find?.trim() ? rankPalette([...all, ...unavailable()], find) : all
     const limit = find?.trim() ? 40 : 400
@@ -241,11 +251,12 @@ export const editorHandlers: Handlers = {
     if (Object.hasOwn(INSTEAD, id)) throw new Error(INSTEAD[id]!)
     if (id === 'edit.undo' || id === 'edit.redo') checkAiUndo(id === 'edit.undo')
     const before = new Set(toastTexts())
+    if (id.startsWith('mine:')) await loadMyEffectRows()
     let ran = await runWithArgs(id, args)
     if (!ran) {
       const row = rows().find((r) => r.id === id)
       if (!row) {
-        const known = id in COMMANDS || id.startsWith('add:') || id.startsWith('component:')
+        const known = id in COMMANDS || id.startsWith('add:') || id.startsWith('component:') || id.startsWith('mine:')
         if (known) throw new Error(`"${id}" cannot run right now${id in COMMANDS ? ` (${getCommand(id as CommandId).label}: it needs ${(getCommand(id as CommandId) as { editor?: boolean }).editor ? 'an open scene, ' : ''}the right selection or screen)` : ''}. editor_command() lists what can run.`)
         const close = rankPalette(rows(), id.replace(/[._:-]+/g, ' ')).slice(0, 5).map((r) => r.id)
         throw new Error(`No command "${id}".${close.length ? ` Close: ${close.join(', ')}.` : ''} editor_command() lists them.`)

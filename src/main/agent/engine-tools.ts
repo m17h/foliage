@@ -31,11 +31,11 @@ import { playTypeNote } from '../game/type-report'
 
 const id = z.string().min(1).describe('Stable entity id, not its display name')
 const ids = z.array(id).describe('Entity ids; an empty list means no entities')
-const parent = id.nullable().optional().describe('Parent id; null moves to scene root; omitted preserves the current parent')
+const parent = id.nullable().optional().describe('Parent id; null: scene root; omitted: kept')
 const transform = z.object({
-  position: Vec3Schema.optional().describe('Local XYZ position in meters; Y-up, -Z forward'),
-  rotation: Vec3Schema.optional().describe('Local XYZ Euler rotation in degrees'),
-  scale: Vec3Schema.optional().describe('Local XYZ scale factors'),
+  position: Vec3Schema.optional().describe('Local, meters; Y-up, -Z forward'),
+  rotation: Vec3Schema.optional().describe('Local XYZ Euler degrees'),
+  scale: Vec3Schema.optional(),
 }).strict()
 const axis = z.number().min(-1).max(1)
 const inputStep = z.object({

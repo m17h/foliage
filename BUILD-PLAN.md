@@ -390,6 +390,36 @@ type something you would rather have grabbed. That list orders G3–G5 and what 
 
 ---
 
+## 4h. Effects that are yours (owner approved 2026-12-08: build all of it)
+
+**Why:** built-in effects alone won't satisfy people; they want effects made for their game
+(with Claude or by hand) that stand out, plus good built-ins. The owner lifted the freeze for
+this area. Design and findings: `docs/design/2026-12-08-effects-yours.md`.
+
+**Step 0 (protect and connect):**
+- [ ] E0.1 Hand edits saved in the effect file (`hand` record + write guard) (S)
+- [ ] E0.2 Click a particle in the paused game selects what plays it (S–M)
+- [ ] E0.3 Effect picker for behavior settings (`effect` param type) (S)
+- [ ] E0.4 Small fixes: thumbnails refresh, "once" badge, part copy on built-ins, one copy route (S)
+
+**Step 1 (effects that are yours):**
+- [ ] E1 Effect workbench, sharing its renderer with `view_effect` (M–L)
+- [ ] E2 Your own particle pictures + pixel art done right (stepped fps, rotation snap, pixel ribbons, palette lock) (L)
+- [ ] E3 Project effect style + guide rule: signature moments get custom effects (S–M)
+- [ ] E4 Full hand controls in the workbench; simpler inspector layer (M)
+- [ ] E5 Claude's eyes: motion, bloom, real pixels per unit, useful numbers, `check`, budget, VFX craft guide (M)
+- [ ] E6 Impact feel: shake, flash, hit-stop on effects + "less shaking and flashing" (S–M)
+- [ ] E7 Starter kit of ~12 game-moment effects, verified 2D and 3D (M)
+- [ ] E8 Takes: variation strip in the workbench, by hand and from Claude (S–M)
+
+**Step 2:** [ ] 2D ground and top-down height (M) · [ ] Beams: laser, lightning, loot beam (M) ·
+[ ] Object trails (M) · [ ] Tags, search, cached thumbnails (S–M)
+
+**Step 3:** [ ] Library to ~70 with variants and a quality gate (L) · [ ] My effects across
+projects + import/export (M)
+
+---
+
 ## 5. Phase 3: Next (about 1–2 months)
 
 - [x] (done 2026-11-30) **Finish-a-game kit** as inspector-editable pieces: save/load, `game.pause()`,

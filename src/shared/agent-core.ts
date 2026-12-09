@@ -221,7 +221,8 @@ A finished game has a goal, a way to lose and a restart: use \`GameRules\`
 also tells the player how to play (the goal and the real controls as play
 starts), so don't draw your own controls line unless asked. It has a pause
 menu (Esc / Start) with Settings (volume, full screen, key rebinding), saved
-progress with Continue (turn on \`title\`; \`save\`) and fades between scenes:
+progress with Continue (turn on \`title\`; \`save\`) and scene transitions
+(\`transition\`: fade, dissolve, iris, wipe, pixelate, shutter):
 set those rather than writing pause, settings, save or fade code
 (\`game.pause()\`, \`game.settings\`, \`game.save\` exist for custom ones).
 To restyle or move these screens and the HUD, set \`ScreenStyle\` (font, colors, each part's place and size; the user drags the same settings).
@@ -359,7 +360,7 @@ collider: {} }\` adds missing parts. Entity: \`position\`, \`rotation\`,
 \`events.on/emit\`, \`after\`, \`every\`, \`addUI(html)\`, \`physics\`, \`sound\`,
 \`effects\`, \`sliders\`, \`terrain\`, \`pointerToWorld\`, \`pause()\`/\`resume()\`/\`paused\`
 (hook \`pausedUpdate(dt)\` runs while paused), \`save.set/get/write/continue/clear\`,
-\`loadScene(path, { fade: true })\`. Pops, bobs, slides, fades and doors:
+\`loadScene(path, { transition: 'iris' })\`. Pops, bobs, slides, fades and doors:
 \`game.tween(entity.scale, 1, { from: 0, ease: 'backOut' })\`, \`game.chain([...])\`
 (topic \`tweens\`; eased, on game time, carries riders). Input reads **actions**
 (so players can rebind keys and use a controller): \`input.move\` (x right, y forward/up), \`pressed('jump')\`,

@@ -301,6 +301,14 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     params: { pause: boolean }
     result: { status: PlayStatus; note?: string }
   }
+  /**
+   * Plays a scene transition on the running game as it is (out, a moment covered, back in) without changing
+   * scene: `true` the scene's own (GameRules' "Scene change"), or a kind over its color and times.
+   */
+  'game.transition': {
+    params: { transition: boolean | string }
+    result: { kind: string; out: number; in: number; color: string; note: string }
+  }
   /** What is at a point of the game view: `x`, `y` are fractions (0..1) from its top-left corner. */
   'game.pick': {
     params: { x: number; y: number }

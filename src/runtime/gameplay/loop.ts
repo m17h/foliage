@@ -6,7 +6,8 @@
  * and doors as they were), and the run's own state goes back to how it was
  * when the scene started: the inventory (no "10 / 20" coins after a restart),
  * the checkpoint of this scene, what was done in it, the HUD's remembered
- * totals, the game speed. Each change fades out and in (gameplay/progress.ts).
+ * totals, the game speed. Each change plays the scene's transition out and in
+ * (gameplay/progress.ts), or the one asked for (`transition`: a kind like "iris", "none").
  */
 import type { Game } from '../api'
 import { carryLives, loopRules, rewindLevel } from './kit'
@@ -17,6 +18,13 @@ import { gameplayUI } from './ui'
 export interface RestartOptions {
   /** A new game: lives start full again (game over, "Play again"). Default: the lives left carry over. */
   fresh?: boolean
+  /** Another transition than the scene's own (a kind like "iris", "none" for a cut, or options). */
+  transition?: unknown
+}
+
+export interface SceneChangeOptions {
+  /** Another transition than the scene's own (a kind like "iris", "none" for a cut, or options). */
+  transition?: unknown
 }
 
 /** Starts the running scene over (see the file's header). */
@@ -28,26 +36,26 @@ export function restartLevel(game: Game, options: RestartOptions = {}): Promise<
     carryLives(game, lives)
     game.time.scale = 1
     gameplayUI(game).newTry()
-  })
+  }, { transition: options.transition })
 }
 
 /** Goes on to another scene (the next level), keeping what was collected and the lives left. */
-export function goToLevel(game: Game, scene: string): Promise<void> {
+export function goToLevel(game: Game, scene: string, options: SceneChangeOptions = {}): Promise<void> {
   const lives = loopRules(game)?.livesLeft() ?? null
   return changeScene(game, scene, () => {
     carryLives(game, lives)
     game.time.scale = 1
     gameplayUI(game).newTry()
-  })
+  }, { transition: options.transition })
 }
 
 /** Takes the player to another scene (a Teleport, a door between scenes), arriving at an object there (name or id; empty: where it starts the player). */
-export function travelTo(game: Game, scene: string, arrive = ''): Promise<void> {
+export function travelTo(game: Game, scene: string, arrive = '', options: SceneChangeOptions = {}): Promise<void> {
   const lives = loopRules(game)?.livesLeft() ?? null
   return changeScene(game, scene, () => {
     arriveAt(game, arrive)
     carryLives(game, lives)
     game.time.scale = 1
     gameplayUI(game).newTry()
-  })
+  }, { transition: options.transition })
 }

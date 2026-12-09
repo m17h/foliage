@@ -17,6 +17,7 @@ import type { Game } from '../api'
 import { currentOwner } from '../scope'
 import { controlsHint, hasAction } from '../gameplay/help'
 import { restartLevel } from '../gameplay/loop'
+import { sceneTransition } from '../gameplay/progress'
 import { menuPressed } from '../gameplay/pause'
 import { SettingsMenu } from '../gameplay/settings-menu'
 import { gameplayUI, type HudLook } from '../gameplay/ui'
@@ -474,7 +475,9 @@ export class ScreensImpl implements Screens {
         return
       case 'scene': {
         const path = action.path.endsWith('.scene.json') ? action.path : `${action.path}.scene.json`
-        game.loadScene(path, action.fade === false ? undefined : { fade: true }).catch((error: unknown) => this.warn(`${entry.path}: the scene "${path}" could not load: ${error instanceof Error ? error.message : String(error)}`))
+        // The scene's own transition (GameRules' "Scene change") when it is more than the plain fade these always had.
+        const own = sceneTransition(game)
+        game.loadScene(path, action.fade === false ? undefined : own && own.kind !== 'fade' ? { transition: own } : { fade: true }).catch((error: unknown) => this.warn(`${entry.path}: the scene "${path}" could not load: ${error instanceof Error ? error.message : String(error)}`))
         return
       }
       case 'event': {

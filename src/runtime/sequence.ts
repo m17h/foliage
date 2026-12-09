@@ -43,8 +43,8 @@ export interface SequenceHost {
   game: Game
   tweens: Tweens
   warn(message: string): void
-  /** Shows the screen fade (0 clear .. 1 covered) in a color; absent without a screen (tests). */
-  setFade?(amount: number, color: string): void
+  /** Shows the screen fade (0 clear .. 1 covered) in a color, drawn as a transition `style` covers (default the fade); absent without a screen (tests). */
+  setFade?(amount: number, color: string, style?: string): void
 }
 
 type State = 'idle' | 'playing' | 'paused' | 'finished'
@@ -436,7 +436,7 @@ export class SequenceImpl implements SequencePlayer {
     if (!p || !track || !isValueProperty(track.property)) return
     if (track.property === 'fade') {
       const v = valueAt(track, t, p.base[i] ?? 0)
-      if (typeof v === 'number') this.setFade(v, track.color ?? '#000000')
+      if (typeof v === 'number') this.setFade(v, track.color ?? '#000000', track.style)
       return
     }
     const e = p.targets[i]
@@ -578,9 +578,9 @@ export class SequenceImpl implements SequencePlayer {
 
   // --- ending -------------------------------------------------------------------------------
 
-  private setFade(amount: number, color: string): void {
+  private setFade(amount: number, color: string, style?: string): void {
     this.fade = amount
-    this.sys.fade(this, amount, color)
+    this.sys.fade(this, amount, color, style)
   }
 
   /** Back to how things were when it started (`stop('start')`). */
@@ -589,7 +589,7 @@ export class SequenceImpl implements SequencePlayer {
     seq.tracks.forEach((track, i) => {
       const base = p.base[i]
       if (base === undefined || !isValueProperty(track.property)) return
-      if (track.property === 'fade') return this.setFade(base as number, track.color ?? '#000000')
+      if (track.property === 'fade') return this.setFade(base as number, track.color ?? '#000000', track.style)
       const e = p.targets[i]
       if (e && !e.destroyed) write(e, track, base)
     })
@@ -783,13 +783,14 @@ export class Sequences {
     }
   }
 
-  fade(player: SequenceImpl, amount: number, color: string): void {
+  fade(player: SequenceImpl, amount: number, color: string, style?: string): void {
     if (amount > 0) this.fadeOwner = player
     else if (this.fadeOwner !== player) return
     else this.fadeOwner = null
     this.fadeAmount = amount
     this.fadeColor = color
-    this.host.setFade?.(amount, color)
+    if (style) this.host.setFade?.(amount, color, style)
+    else this.host.setFade?.(amount, color)
   }
 
   /** The screen fade now (0 clear .. 1 covered), for tests and the HUD. */

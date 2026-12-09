@@ -18,7 +18,9 @@ import { playStore } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { formatLocation, isTypeEntry } from './console'
-import { behaviorsSettled, captureGameCanvas, currentSession, flushConsole, nextConsoleId, placementLines } from './controller'
+import { behaviorsSettled, captureGameCanvas, currentSession, flushConsole, nextConsoleId, placementLines, tryGameTransition } from './controller'
+import { DEFAULT_TRANSITION, isTransitionKind } from '@shared/transition/format'
+import { cardTransition } from '@/transitions/preview'
 import { playFrameRect } from './frames'
 import { checkSceneLinks, linkProblemLines, traceSummary } from '@shared/event-trace'
 import { useTraceStore } from './trace-store'
@@ -255,6 +257,31 @@ export async function pauseGame({ pause }: { pause: boolean }): Promise<{ status
   return pause
     ? { status, note: 'Paused. The user can click and change things in the game now; changes are kept. pick: what is at a point; update_entity fromGame: where it is in the game becomes its start.' }
     : { status }
+}
+
+/**
+ * Plays a scene transition in the running game, on the scene as it is (play_game's `transition`): the scene's
+ * own (`true`) or a kind over its color and times. Says when the view is covered and clear again, so pictures
+ * (frames) can be timed.
+ */
+export async function playGameTransition({ transition }: { transition: boolean | string }): Promise<{ kind: string; out: number; in: number; color: string; note: string }> {
+  const store = playStore.getState()
+  if (!currentSession() || store.status === 'stopped') throw new Error(NOT_RUNNING)
+  if (store.status === 'starting') await until(() => playStore.getState().status !== 'starting', 10_000)
+  if (transition === false || transition === 'none') throw new Error('A cut has nothing to play: give true (the scene’s own transition) or a kind: fade, dissolve, iris, wipe, pixelate, shutter.')
+  if (typeof transition === 'string' && !isTransitionKind(transition)) throw new Error(`There is no transition "${transition}". Kinds: fade, dissolve, iris, wipe, pixelate, shutter (or true: the scene’s own).`)
+  // The editor's scene settings tell the times (the game itself plays its own scene's).
+  const spec = cardTransition(sceneStore.getState().doc, playStore.getState().behaviors, transition === true ? 'auto' : transition) ?? { ...DEFAULT_TRANSITION, kind: typeof transition === 'string' && isTransitionKind(transition) ? transition : 'fade' }
+  if (!tryGameTransition(transition === true ? true : transition)) throw new Error(NOT_RUNNING)
+  const r2 = (n: number) => Math.round(n * 100) / 100
+  const clear = spec.out + 0.35 + spec.in
+  return {
+    kind: spec.kind,
+    out: r2(spec.out),
+    in: r2(spec.in),
+    color: spec.color,
+    note: `Playing now: covered after ${r2(spec.out)} s, held 0.35 s, clear again after ${r2(clear)} s (real time; it plays while paused too). Take frames now to see it.`,
+  }
 }
 
 const round = (n: number) => {

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, openRulesScreen, setScreenRules, captureProgress, checkpointOf, continueGame, continuesByItself, controlsHint, fillHint, findPlayer, fire, gameplayUI, gameReadsPause, goToLevel, healthOf, holdPlayer, iconFor, inEditor, inventoryOf, levelThreat, loopRules, menuPressed, newGame, onFocusLost, playerAbilities, playerCanDefeat, playerCanFall, quitToTitle, restartLevel, saveProgress, savesOf, setLoopRules, setSaving, setSceneFade, SettingsMenu, stillInScene, takeCarriedLives, takeContinued, takeRestarted, titleShown, type Entity, type HelpSpec, type HudLook, type LoopRules, type PlayerAbilities } from 'engine'
+import { defineBehavior, openRulesScreen, setScreenRules, captureProgress, checkpointOf, continueGame, continuesByItself, controlsHint, fillHint, findPlayer, fire, gameplayUI, gameReadsPause, goToLevel, healthOf, holdPlayer, iconFor, inEditor, inventoryOf, levelThreat, loopRules, menuPressed, newGame, onFocusLost, playerAbilities, playerCanDefeat, playerCanFall, quitToTitle, restartLevel, saveProgress, savesOf, setLoopRules, setSaving, setSceneTransition, sceneChangeTransition, SettingsMenu, stillInScene, takeCarriedLives, takeContinued, takeRestarted, titleShown, type Entity, type HelpSpec, type HudLook, type LoopRules, type PlayerAbilities } from 'engine'
 
 /**
  * The game's loop, as settings instead of code: what wins (reach the exit,
@@ -28,7 +28,8 @@ import { defineBehavior, openRulesScreen, setScreenRules, captureProgress, check
  * player is between plays: the title card offers Continue and New game.
  * Settings (gameplay/settings-menu.ts: volumes, full screen, the player's own
  * keys) are on the title card too, and are kept apart from saved progress.
- * Scene changes fade out and in.
+ * Scene changes play a transition out and in ("Scene change": fade, dissolve,
+ * iris, wipe, pixelate, shutter or a cut; runtime/transition).
  *
  * The title, pause, win and game-over cards can be UI documents of the
  * project's (`titleScreen`, `pauseScreen`, `winScreen`, `loseScreen`:
@@ -52,6 +53,28 @@ function clock(seconds: number): string {
   const s = Math.max(0, Math.ceil(seconds - 1e-6))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
+
+/** The scene changes the card offers (shared/transition). */
+const SCENE_CHANGES = [
+  { value: 'fade', label: 'Fade' },
+  { value: 'dissolve', label: 'Dissolve' },
+  { value: 'iris', label: 'Iris' },
+  { value: 'wipe', label: 'Wipe' },
+  { value: 'pixelate', label: 'Pixelate' },
+  { value: 'shutter', label: 'Shutter' },
+  { value: 'none', label: 'None (cut)' },
+]
+const KINDS = ['fade', 'dissolve', 'iris', 'wipe', 'pixelate', 'shutter']
+const DIRECTIONS = [
+  { value: 'right', label: 'Right' },
+  { value: 'left', label: 'Left' },
+  { value: 'down', label: 'Down' },
+  { value: 'up', label: 'Up' },
+  { value: 'down-right', label: 'Down and right' },
+  { value: 'down-left', label: 'Down and left' },
+  { value: 'up-right', label: 'Up and right' },
+  { value: 'up-left', label: 'Up and left' },
+]
 
 const CONFIRM = ['Space', 'Enter', 'NumpadEnter', 'GamepadA', 'GamepadStart'] as const
 const UP = ['ArrowUp', 'KeyW', 'GamepadUp'] as const
@@ -172,9 +195,15 @@ export default defineBehavior({
     continueText: { type: 'string', default: 'Continue', label: 'Continue', group: 'Saving', when: { save: ['auto', 'on'] } },
     newGameText: { type: 'string', default: 'New game', label: 'New game', group: 'Saving', when: { save: ['auto', 'on'] } },
     newGameAsk: { type: 'string', default: 'Start a new game? Your saved progress will be replaced.', label: 'New game asks', description: 'Asked before New game replaces a save: the question, then what it means.', group: 'Saving', when: { save: ['auto', 'on'] } },
-    transition: { type: 'select', default: 'fade', options: [{ value: 'fade', label: 'Fade' }, { value: 'none', label: 'None (cut)' }], label: 'Scene change', description: 'How the view goes from one scene to the next: a restart, the next level, a Teleport to another scene, Continue.', group: 'Scene change' },
-    transitionTime: { type: 'number', default: 0.5, min: 0.1, max: 3, step: 0.05, unit: 's', label: 'Fade time', description: 'Out and back in, together.', group: 'Scene change', when: { transition: ['fade'] } },
-    transitionColor: { type: 'color', default: '#000000', label: 'Fade color', group: 'Scene change', when: { transition: ['fade'] } },
+    transition: { type: 'select', picker: 'transition', default: 'fade', options: SCENE_CHANGES, label: 'Scene change', description: 'How the view goes from one scene to the next: a restart, the next level, a Teleport to another scene, Continue, Quit to title.', group: 'Scene change' },
+    transitionTime: { type: 'number', default: 0.5, min: 0.1, max: 3, step: 0.05, unit: 's', label: 'Time', description: 'Going out and coming back in, together (More: each on its own).', group: 'Scene change', when: { transition: KINDS } },
+    transitionColor: { type: 'color', default: '#000000', label: 'Color', group: 'Scene change', when: { transition: KINDS } },
+    transitionDirection: { type: 'select', default: 'right', options: DIRECTIONS, label: 'Direction', description: 'The way the color moves across the view.', group: 'Scene change', when: { transition: ['wipe', 'shutter'] } },
+    transitionOut: { type: 'number', default: 0, zero: 'Half the time', min: 0, max: 3, step: 0.05, unit: 's', label: 'Going out', description: 'Seconds the old scene takes to go (Half the time: half of Time).', group: 'More: Scene change', when: { transition: KINDS } },
+    transitionIn: { type: 'number', default: 0, zero: 'Half the time', min: 0, max: 3, step: 0.05, unit: 's', label: 'Coming in', description: 'Seconds the new scene takes to show.', group: 'More: Scene change', when: { transition: KINDS } },
+    transitionEase: { type: 'select', default: 'smooth', options: [{ value: 'smooth', label: 'Smooth' }, { value: 'linear', label: 'Even' }, { value: 'both', label: 'Gentle' }, { value: 'steps', label: 'Steps (retro)' }], label: 'Easing', description: 'Smooth: eases into the cover and out of it. Gentle: slow at both ends. Steps: a few even steps, like old consoles.', group: 'More: Scene change', when: { transition: KINDS } },
+    transitionEdge: { type: 'select', default: 'soft', options: [{ value: 'soft', label: 'Soft' }, { value: 'hard', label: 'Hard' }], label: 'Edge', description: 'A soft edge (dithered in pixel art) or a hard one.', group: 'More: Scene change', when: { transition: ['iris', 'wipe', 'shutter'] } },
+    transitionAt: { type: 'entity', auto: { behaviors: ['PlatformerCharacter', 'TopDownCharacter', 'ThirdPersonCharacter', 'FirstPersonCharacter'], tag: 'player' }, label: 'Iris closes on', description: 'The object the circle closes on (empty: the player). It opens on the new scene’s player.', group: 'More: Scene change', when: { transition: ['iris'] } },
     winEvent: { type: 'string', default: '', label: 'Wins on event', description: 'A game event that wins, for the game’s own code (game.events.emit("goal-reached")); empty: none.', group: 'More' },
     showStatus: { type: 'boolean', default: true, label: 'Lives and time on screen', group: 'More' },
     fade: { type: 'boolean', default: true, label: 'Fade when a life is lost', description: 'The view dims and comes back with the lives left.', group: 'More' },
@@ -241,7 +270,7 @@ export default defineBehavior({
     /** Whether the game saves progress: always, never, or (the default) when there is a title screen to offer Continue on. */
     const saving = (): boolean => params.save === 'on' || (params.save === 'auto' && params.title)
     setSaving(game, saving)
-    setSceneFade(game, () => (params.transition === 'none' ? null : { seconds: Math.max(0.05, params.transitionTime), color: params.transitionColor || '#000000' }))
+    setSceneTransition(game, () => sceneChangeTransition(params))
     /** The pause menu opens here: on, or (Automatic) unless the game's own code reads the pause keys. */
     const pauseMenuOn = (): boolean => params.pauseMenu === 'on' || (params.pauseMenu === 'auto' && !gameReadsPause(game))
     const sound = (ref: string) => {

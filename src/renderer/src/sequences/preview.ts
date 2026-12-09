@@ -45,7 +45,7 @@ export interface SequenceFrame {
   pending: Pending[]
   /** Mesh and model opacity, set on the drawn objects. */
   direct: { id: string; opacity: number }[]
-  fade: { amount: number; color: string } | null
+  fade: { amount: number; color: string; style?: string } | null
   camera: CameraView | null
 }
 
@@ -107,7 +107,7 @@ export function showSequence(doc: SceneDoc, sequenceId: string, time: number, ba
   for (const track of seq.tracks) {
     if (track.property === 'fade') {
       const v = valueAt(track, time, 0)
-      if (typeof v === 'number' && v > 0) fade = { amount: v, color: track.color ?? '#000000' }
+      if (typeof v === 'number' && v > 0) fade = { amount: v, color: track.color ?? '#000000', ...(track.style ? { style: track.style } : {}) }
       continue
     }
     const id = trackTarget(track.target, sequenceId)

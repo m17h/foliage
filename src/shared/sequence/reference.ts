@@ -29,7 +29,9 @@ Tracks: one per object and property (\`target\` is the object's id;
   twice; 2D turns z), \`scale\` (a number or [x, y, z]), \`visible\` (true or
   false, holds until the next key), \`opacity\` 0..1 and \`color\` "#hex" (a
   sprite, model or shape), \`light.intensity\`, \`light.color\`, and \`fade\`
-  (no target: the screen covered 0..1, track \`color\` default black).
+  (no target: the screen covered 0..1, track \`color\` default black, track
+  \`style\` "dissolve" | "iris" | "wipe" | "pixelate" | "shutter" covers as that
+  scene transition does, the value how far).
   \`ease\` on a key is how the value ARRIVES at it from the key before
   (default "smooth"; ${EASE_FAMILIES.slice(0, 4).join(', ')}... with In/Out/InOut,
   \`backOut\` pops, \`bounceOut\` lands). Before the first key the value comes

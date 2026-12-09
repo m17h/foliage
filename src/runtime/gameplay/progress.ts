@@ -18,9 +18,11 @@
  * or quits to the title. `game.save.write()` saves any time.
  *
  * Scene changes the kit makes (restart, next level, a Teleport to another
- * scene, Continue, Quit to title) fade out and in (GameRules' "Scene change"
- * settings; a short black fade without them), so the old scene never blinks
- * away and the new one never shows half-built.
+ * scene, Continue, Quit to title) play the scene's transition out and in
+ * (GameRules' "Scene change": a fade, dissolve, iris, wipe, pixelate or
+ * shutter; a short black fade without them; shared/transition), so the old
+ * scene never blinks away and the new one never shows half-built. A change
+ * can ask for another kind (a Teleport's own "Scene change").
  */
 import { Vector3 } from 'three'
 import type { Entity, Game, SaveData, SceneLoadOptions } from '../api'
@@ -28,6 +30,7 @@ import { MAX_SAVE_CHARS, memoryBackend, SaveStore, type ProgressRecord, type Sav
 import { carryLives, checkpointOf, findPlayer, inventoryOf, kitHooks, levelEntry, loopRules, resetRun, restoreRun, setCheckpoint } from './kit'
 import { arriveAt, peekArrival } from './travel'
 import { gameplayUI } from './ui'
+import { DEFAULT_TRANSITION, fadeTransition, isTransitionSpec, transitionOf, type TransitionSpec } from '@shared/transition/format'
 
 /** A scene change's fade: total seconds (half out, half in) and the color between; null: none. */
 export interface FadeSpec {
@@ -62,8 +65,8 @@ interface ProgressState {
   arrived: string
   /** Objects the running scene was built with (only these are remembered: spawned ones get new ids every time). */
   built: Set<string>
-  /** This scene's fade for the kit's scene changes (read when a change starts). */
-  fade: Live<FadeSpec | null>
+  /** This scene's transition for the kit's scene changes (read when a change starts; a legacy fade from older GameRules copies). */
+  fade: Live<TransitionSpec | FadeSpec | null>
   /** Play in the editor (not an exported game), and the project's main scene. */
   editor: boolean
   mainScene: string | null
@@ -74,7 +77,7 @@ const states = new WeakMap<object, ProgressState>()
 function stateOf(game: Game): ProgressState {
   let s = states.get(game)
   if (!s) {
-    s = { store: new SaveStore(memoryBackend()), saving: false, done: new Map(), continued: false, restore: null, welcome: false, place: null, first: null, title: null, arrived: '', built: new Set(), fade: { ...DEFAULT_FADE }, editor: false, mainScene: null }
+    s = { store: new SaveStore(memoryBackend()), saving: false, done: new Map(), continued: false, restore: null, welcome: false, place: null, first: null, title: null, arrived: '', built: new Set(), fade: { ...DEFAULT_TRANSITION }, editor: false, mainScene: null }
     states.set(game, s)
   }
   return s
@@ -110,13 +113,26 @@ export function savingOn(game: Game): boolean {
   return read(stateOf(game).saving) === true
 }
 
-/** The scene's fade for the kit's scene changes (GameRules sets it; null: none; a function is read each time). */
-export function setSceneFade(game: Game, fade: FadeSpec | null | (() => FadeSpec | null)): void {
+/**
+ * The scene's transition for the kit's scene changes (GameRules sets it; null: none, a cut; a function is
+ * read each time). A `{ seconds, color }` fade (GameRules copied into a project before transitions) still works.
+ */
+export function setSceneFade(game: Game, fade: TransitionSpec | FadeSpec | null | (() => TransitionSpec | FadeSpec | null)): void {
   stateOf(game).fade = fade
 }
+export const setSceneTransition = setSceneFade
 
+/** The scene's transition, as a full spec (null: a cut). */
+export function sceneTransition(game: Game): TransitionSpec | null {
+  const v = read(stateOf(game).fade)
+  if (!v) return null
+  return isTransitionSpec(v) ? v : fadeTransition(v as FadeSpec)
+}
+
+/** The scene's fade as seconds and color (older code reads this; null: none). */
 export function sceneFade(game: Game): FadeSpec | null {
-  return read(stateOf(game).fade)
+  const t = sceneTransition(game)
+  return t ? { seconds: t.out + t.in, color: t.color } : null
 }
 
 /** True once, when the running scene was just continued from a save. */
@@ -186,7 +202,7 @@ export function forgetLevel(game: Game, scene = game.scenePath): void {
 export function enterScene(game: Game): void {
   const s = stateOf(game)
   s.first ??= game.scenePath
-  s.fade = { ...DEFAULT_FADE }
+  s.fade = { ...DEFAULT_TRANSITION }
   s.built = new Set()
   s.place = null
   s.arrived = peekArrival(game)
@@ -291,20 +307,33 @@ function canFade(game: Game): boolean {
   return typeof (game as { coverScreen?: unknown }).coverScreen === 'function'
 }
 
+export interface ChangeSceneOptions {
+  /** Covered at once (the game is just starting). */
+  instant?: boolean
+  /** Another transition than the scene's own: a kind ("iris", over the scene's color and times), "none" (a cut), options. Empty or "auto": the scene's. */
+  transition?: unknown
+}
+
+/** The transition a scene change plays: the scene's own, or the one asked for over it. */
+export function transitionFor(game: Game, asked?: unknown): TransitionSpec | null {
+  const own = sceneTransition(game)
+  if (asked === undefined || asked === null || asked === '' || asked === 'auto') return own
+  return transitionOf(asked, own ?? DEFAULT_TRANSITION, (message) => console.warn(message))
+}
+
 /**
- * Changes scene the kit's way: the scene's fade out, then `whenCovered` (the
- * run's state for the new scene), then the new scene, then the fade in.
- * `instant`: covered at once (the game is just starting).
+ * Changes scene the kit's way: the transition out, then `whenCovered` (the
+ * run's state for the new scene), then the new scene, then the transition in.
  */
-export function changeScene(game: Game, path: string, whenCovered: () => void = () => {}, options: { instant?: boolean } = {}): Promise<void> {
+export function changeScene(game: Game, path: string, whenCovered: () => void = () => {}, options: ChangeSceneOptions = {}): Promise<void> {
   if (game.paused) game.resume?.()
-  const fade = sceneFade(game)
+  const transition = transitionFor(game, options.transition)
   const file = typeof path === 'string' && path && !path.endsWith('.scene.json') ? `${path}.scene.json` : path
-  if (!fade || !canFade(game)) {
+  if (!transition || !canFade(game)) {
     whenCovered()
     return game.loadScene(file)
   }
-  const load: SceneLoadOptions & { covered?: () => void; instant?: boolean } = { fade, covered: whenCovered, instant: options.instant }
+  const load: SceneLoadOptions & { covered?: () => void; instant?: boolean } = { transition, covered: whenCovered, instant: options.instant }
   return game.loadScene(file, load)
 }
 

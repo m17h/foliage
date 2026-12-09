@@ -49,6 +49,7 @@ import type { Overrides } from './behavior-model'
 import { commitEntities, describeEntities } from './edit'
 import { EntityPicker } from './EntityPicker'
 import { ListParam } from './ListParam'
+import { TransitionPicker } from '@/transitions/TransitionPicker'
 import { ActionPicker } from '@/panels/controls'
 import { ObjectParamPicker } from '@/world/ui/ObjectParamPicker'
 import { SoundParamPicker } from '@/sound/SoundParamPicker'
@@ -226,6 +227,8 @@ export const ParamRow = memo(function ParamRow({
 }) {
   // Lists and tables: their own block (rows below the label), see ListParam.tsx.
   if (spec.type === 'list') return <ListParam ids={ids} behavior={behavior} behaviorTitle={behaviorTitle} paramKey={paramKey} spec={spec} overridesList={overridesList} />
+  // Scene transitions: small moving pictures and Try it (transitions/TransitionPicker.tsx).
+  if (spec.type === 'select' && spec.picker === 'transition') return <TransitionPicker ids={ids} behavior={behavior} behaviorTitle={behaviorTitle} paramKey={paramKey} spec={spec} overridesList={overridesList} />
   const merged = mergeParam(spec, paramKey, overridesList)
   const text = paramLabel(paramKey, spec)
   const label: LabelFn = Object.assign(() => `Change ${text} (${behaviorTitle})`, { accessibleName: text })

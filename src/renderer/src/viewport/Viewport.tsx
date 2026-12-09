@@ -25,6 +25,7 @@ import { setViewportSize } from './overlay-zones'
 import { trackViewportPointer } from './pointer'
 import { CharacterTryOverlay } from './CharacterTryOverlay'
 import { SequenceFadeOverlay } from '@/sequences/FadeOverlay'
+import { TransitionLayer } from '@/transitions/TransitionLayer'
 import { ScreensPreview } from '@/screens-preview/ScreensPreview'
 import { OverlayBoundary } from '@/shell/PanelBoundary'
 import { WayOutNotice } from './way-out/WayOutNotice'
@@ -148,6 +149,7 @@ export function Viewport() {
             </div>
           </div>
           <SequenceFadeOverlay />
+          <TransitionLayer />
           <OverlayBoundary name="Trying the character">
             <CharacterTryOverlay />
           </OverlayBoundary>

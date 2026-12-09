@@ -48,10 +48,10 @@ export {
   type LoopRules,
 } from './kit'
 export { restartLevel, goToLevel, travelTo } from './loop'
-export { remember, remembered, forget, savingOn, setSaving, saveProgress, continueGame, newGame, quitToTitle, changeScene, sceneFade, setSceneFade, savesOf, titleShown, continuesByItself, inEditor, takeContinued, captureProgress, DEFAULT_FADE } from './progress'
-export type { FadeSpec } from './progress'
+export { remember, remembered, forget, savingOn, setSaving, saveProgress, continueGame, newGame, quitToTitle, changeScene, sceneFade, setSceneFade, sceneTransition, setSceneTransition, transitionFor, savesOf, titleShown, continuesByItself, inEditor, takeContinued, captureProgress, DEFAULT_FADE } from './progress'
+export type { FadeSpec, ChangeSceneOptions } from './progress'
 export { menuPressed, gameReadsPause, onFocusLost, focusLost } from './pause'
-export type { RestartOptions } from './loop'
+export type { RestartOptions, SceneChangeOptions } from './loop'
 export { CharacterActions, FIGHT_PARAMS, spawnShot } from './actions'
 export type { ActionHost, ActionState, ActionEvent, FightValues, ShotOptions } from './actions'
 export { gameplayUI, GameplayUI, HUD_LOOKS, HUD_CORNERS } from './ui'

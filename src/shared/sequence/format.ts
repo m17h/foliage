@@ -28,6 +28,7 @@
  */
 import { z } from 'zod'
 import { EASE_NAMES, easeNameOf } from '../tween/ease'
+import { TRANSITION_KINDS, type TransitionKind } from '../transition/format'
 
 export const SEQUENCE_KEY = 'sequence'
 
@@ -152,6 +153,8 @@ export interface SequenceTrack {
   keys: SequenceKey[]
   /** Screen fade: the color it fades to. Default black. */
   color?: string
+  /** Screen fade: how it covers the view, as a scene transition does ("dissolve", "iris", "wipe", "pixelate", "shutter"); the value is how far. Default the fade. */
+  style?: TransitionKind
 }
 
 export interface SequenceComponent {
@@ -225,6 +228,7 @@ const TrackShape = z.object({
   property: z.string().min(1).max(40),
   keys: z.array(z.unknown()).max(SEQUENCE_MAX_KEYS).default([]),
   color: hex.optional(),
+  style: z.enum(TRANSITION_KINDS).optional(),
 })
 
 /** The track's identity: one track per object and property (and one of each lane without an object). */
@@ -273,6 +277,7 @@ export const SequenceComponentSchema = z
       })
       const track: SequenceTrack = { ...(t.target && info.target !== 'none' ? { target: t.target } : {}), property, keys }
       if (property === 'fade' && t.color) track.color = t.color
+      if (property === 'fade' && t.style && t.style !== 'fade') track.style = t.style
       tracks.push(track)
     })
     return { ...(raw.length !== undefined ? { length: raw.length } : {}), ...(raw.loop !== undefined ? { loop: raw.loop } : {}), tracks }

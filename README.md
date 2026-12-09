@@ -314,6 +314,22 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   whose target, event or action is missing, and `play_game` gives Claude the
   same lines, failures first. See `src/shared/event-trace.ts`,
   `src/runtime/trace.ts`, `src/renderer/src/panels/console/EventsView.tsx`.
+  Scene changes (restart, next level, a Teleport to another scene,
+  Continue, Quit to title, a menu's scene button, `game.loadScene(path,
+  { transition })`) play a transition (BUILD-PLAN 4i C4,
+  `src/shared/transition`, `src/runtime/transition`): fade (what older
+  games keep), dissolve (an ordered dither in whole art pixels in pixel
+  art, fine grain elsewhere), iris (closes on the player or an object,
+  opens on the new scene's player), wipe and shutter (8 directions, soft or
+  hard edge), pixelate (blocks grow and darken, the new scene sharpens),
+  with a color, out and in times and an easing ("Steps" for retro). In
+  pixel-art scenes every edge is whole art pixels. GameRules' "Scene change"
+  is the scene's own; a Teleport can pick another; the card shows each as a
+  small moving picture and "Try it" plays it over the view or in the
+  running game. It draws above the game and below the editor's overlays, on
+  real time (pauses and hit-stops don't stop it); `game.transition.out/in`
+  covers the view from code, a sequence's fade track can cover as any kind
+  (`style`), and `play_game({ transition })` lets Claude see one in frames.
   Top-down scenes sort by where things stand (`sort2d: "feet"`:
   lower on screen draws in front, by pivot and `sortOffset`; draw order only,
   and 2D physics ignores z). The inspector's Add groups behaviors as

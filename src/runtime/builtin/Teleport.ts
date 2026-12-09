@@ -28,6 +28,24 @@ export default defineBehavior({
     to: { type: 'entity', label: 'Goes to', description: 'An object of this scene to arrive at (empty: use "Scene").' },
     scene: { type: 'string', default: '', label: 'Scene', description: 'Another scene to go to ("scenes/house.scene.json"; empty: stays in this one).' },
     arriveAt: { type: 'string', default: '', label: 'Arrive at', description: 'Name of an object in that scene to arrive at (empty: where its player starts).', group: 'More' },
+    transition: {
+      type: 'select',
+      picker: 'transition',
+      default: 'auto',
+      options: [
+        { value: 'auto', label: 'As game rules' },
+        { value: 'fade', label: 'Fade' },
+        { value: 'dissolve', label: 'Dissolve' },
+        { value: 'iris', label: 'Iris' },
+        { value: 'wipe', label: 'Wipe' },
+        { value: 'pixelate', label: 'Pixelate' },
+        { value: 'shutter', label: 'Shutter' },
+        { value: 'none', label: 'None (cut)' },
+      ],
+      label: 'Scene change',
+      description: 'Going to another scene: the transition this one plays (As game rules: their "Scene change", with its color and time).',
+      group: 'More',
+    },
     on: { type: 'select', default: 'touch', options: [{ value: 'touch', label: 'Touch' }, { value: 'use', label: 'When used' }], label: 'Works on' },
     finish: { type: 'boolean', default: false, label: 'Ends the level', description: 'When it goes nowhere (no "Goes to", no "Scene"): shows the message, then starts the scene over.' },
     finishText: { type: 'string', default: 'Level complete!', label: 'Message', description: 'Shown when it ends the level.', group: 'More' },
@@ -44,9 +62,9 @@ export default defineBehavior({
       fire(game, entity, 'used', { by: who })
       if (params.sound) game.sound.play(params.sound, { at: entity })
       if (params.scene) {
-        // Fades out and in (Game rules' "Scene change"), keeps the lives left, arrives at "Arrive at".
+        // Its "Scene change" (else Game rules'), keeps the lives left, arrives at "Arrive at".
         cooldown = Infinity
-        void travelTo(game, params.scene, params.arriveAt)
+        void travelTo(game, params.scene, params.arriveAt, { transition: params.transition === 'auto' ? undefined : params.transition })
         return
       }
       const to = params.to

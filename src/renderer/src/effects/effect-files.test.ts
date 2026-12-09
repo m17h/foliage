@@ -13,11 +13,14 @@ const history: { label: string; undo(): void; redo(): void }[] = []
 const redoStack: typeof history = []
 const puts: string[] = []
 let aiEdit = false
+/** While set, writes wait for it (a write still on its way to the disk). */
+let gate: Promise<void> | null = null
 
 vi.mock('@/lib/bridge', () => ({
   bridge: {
     invoke: vi.fn(async (channel: string, path: string, text: string) => {
       if (channel !== 'project:writeFile') throw new Error(`unexpected ${channel}`)
+      if (gate) await gate
       disk.set(path, text)
       return { ok: true }
     }),
@@ -95,6 +98,7 @@ beforeEach(() => {
   redoStack.length = 0
   puts.length = 0
   aiEdit = false
+  gate = null
   disk.set('effects/fire.effect.json', JSON.stringify(FIRE))
   for (const e of scene.doc.entities) if (e.id !== 'c') e.components.effect.effect = 'effects/fire.effect.json'
   scene.doc.entities[2]!.components.effect.effect = 'builtin:campfire'
@@ -102,6 +106,31 @@ beforeEach(() => {
 })
 
 describe('editing effect files', () => {
+  it('a late look at the disk never takes back a change on its way there (watcher events of older saves)', async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    const rate = () => (files.effectFile(path)!.raw!.emitters as Record<string, unknown>[])[0]!.rate
+    files.changeEffect(path, 'Effect flames: per second 50', [{ emitter: 'flames', path: ['rate'], value: 50 }])
+    await flush()
+    // The watcher tells of that save (an echo), then a newer change starts on its way.
+    await files.reload(path)
+    let land = () => {}
+    gate = new Promise((r) => (land = r))
+    files.changeEffect(path, 'Effect flames: per second 60', [{ emitter: 'flames', path: ['rate'], value: 60 }])
+    // The watcher tells of the first save again, and of a change by someone else, while the disk has older text.
+    await files.reload(path)
+    expect(rate()).toBe(60)
+    disk.set(path, JSON.stringify({ ...FIRE, name: 'Changed elsewhere' }))
+    await files.reload(path)
+    expect(rate()).toBe(60)
+    // Once the write lands, the disk is read again: the editor's own text.
+    land()
+    gate = null
+    for (let i = 0; i < 5; i++) await flush()
+    expect(read(path).emitters[0]!.rate).toBe(60)
+    expect(rate()).toBe(60)
+  })
+
   it('saves a change, shows it at once and undoes and redoes it as one step', async () => {
     const path = 'effects/fire.effect.json'
     await open(path)

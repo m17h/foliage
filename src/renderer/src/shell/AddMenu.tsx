@@ -5,9 +5,10 @@
  * reusable objects included), the last three things added, then about six
  * rows with families one step away.
  */
+import { addWaterArea } from '@/water/actions'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentType, KeyboardEvent, ReactNode } from 'react'
-import { Boxes, Brush, Grid3x3, Ellipsis, Gamepad2, Import, LayoutGrid, Lightbulb, Trees, MountainSnow, PersonStanding, Search, Shapes, Sparkles, Stamp, UserRoundPlus, Volume2, Skull, Heart, SquareDashed, Flag, Flame, Scan, Timer, SunMoon, Trophy, Route, Link2, Spline, Clapperboard, PanelsTopLeft, Store, PanelTop, SlidersHorizontal, MessageSquare } from 'lucide-react'
+import { Boxes, Brush, Grid3x3, Ellipsis, Gamepad2, Import, LayoutGrid, Lightbulb, Trees, MountainSnow, PersonStanding, Search, Shapes, Sparkles, Stamp, UserRoundPlus, Volume2, Skull, Heart, SquareDashed, Flag, Flame, Scan, Timer, SunMoon, Trophy, Route, Link2, Spline, Clapperboard, PanelsTopLeft, Store, PanelTop, SlidersHorizontal, MessageSquare, Waves } from 'lucide-react'
 import { addGameplayThing, isGameplayAdd } from '@/gameplay/add'
 import { addScreenByHand, isScreenAdd } from '@/ui-docs/add'
 import { startFlow } from '@/learn/flows/store'
@@ -77,6 +78,7 @@ const ACTION_ICONS: Record<AddAction, LucideIcon> = {
   sequence: Clapperboard,
   chain: Link2,
   'rope-bridge': Spline,
+  'water-area': Waves,
   'pixel-from-3d': UserRoundPlus,
   enemy: Skull,
   hud: Heart,
@@ -161,6 +163,7 @@ export function runAddAction(id: AddAction): void {
   else if (id === 'sequence') addSequenceObject()
   else if (id === 'chain') addChain('chain')
   else if (id === 'rope-bridge') addChain('bridge')
+  else if (id === 'water-area') addWaterArea()
   else if (id === 'pixel-from-3d') startFlow('pixel-from-3d')
   else if (isGameplayAdd(id)) addGameplayThing(id)
   else if (isScreenAdd(id)) void addScreenByHand(id)

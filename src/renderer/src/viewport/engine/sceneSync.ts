@@ -20,6 +20,7 @@
  * same way: the editor shows the chosen animation's first frame; previews
  * advance it (`animateModels`) without changing the document.
  */
+import { removeWaterArea, syncWaterArea } from '@runtime/water/area'
 import {
   AmbientLight,
   Box3,
@@ -297,6 +298,7 @@ export class SceneSync {
     this.terrains.apply(view.id, view.group, entity.components.terrain)
     this.tilemaps.apply(view.id, view.group, entity.components.tilemap)
     this.effects.apply(view.id, view.group, entity.components.effect, () => view.model)
+    syncWaterArea(view.group, entity.components.water, entity.id)
     this.surfaces.apply(this.surfaceInput(view))
     return view
   }
@@ -320,6 +322,7 @@ export class SceneSync {
       if (prev.components.terrain !== entity.components.terrain) this.terrains.apply(view.id, view.group, entity.components.terrain)
       if (prev.components.tilemap !== entity.components.tilemap) this.tilemaps.apply(view.id, view.group, entity.components.tilemap)
       if (prev.components.effect !== entity.components.effect) this.effects.apply(view.id, view.group, entity.components.effect, () => view.model)
+      if (prev.components.water !== entity.components.water) syncWaterArea(view.group, entity.components.water, entity.id)
       this.surfaces.apply(this.surfaceInput(view))
     }
     if (prev.transform !== entity.transform) this.surfaces.moved(view.id)
@@ -506,6 +509,7 @@ export class SceneSync {
     this.terrains.remove(view.id)
     this.tilemaps.remove(view.id)
     this.effects.remove(view.id)
+    removeWaterArea(view.group)
     this.surfaces.remove(view.id)
   }
 

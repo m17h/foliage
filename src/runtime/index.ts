@@ -77,6 +77,7 @@ export type {
 } from './api'
 export type { Terrain, TerrainHit, TerrainObject } from './terrain/api'
 export type { Tilemap, TileInfo, MapPlace, FindSpotOptions as TilemapSpotOptions, PathOptions as TilemapPathOptions } from './tilemap/api'
+export type { Water, WaterBodyApi, WaterLook, SplashOptions as WaterSplashOptions } from './water/api'
 export type { EffectPlayer, Effects, SpawnedEffect, SpawnEffectOptions, WindSettings } from './effects/api'
 export type { AmbienceChoice, FootstepOptions, Music, MusicOptions, PlaySoundOptions, SoundGroup, SoundInstance, SoundPlace, SoundPlayer, Sounds, Surface } from './sound/api'
 export type { BehaviorInfo, ParamSpec } from '@shared/behavior'

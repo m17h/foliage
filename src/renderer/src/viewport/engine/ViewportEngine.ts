@@ -937,7 +937,8 @@ export class ViewportEngine implements ViewportHandle {
     const look = this.look
     // Helpers are drawn after the picture (never graded, fogged or filtered).
     // (Effects that bend the picture bend only the picture, never the helpers.)
-    const separateHelpers = look.active || look.filters.active || look.distortion.gather(this.scene)
+    // (2D water reflects and wobbles only the picture too.)
+    const separateHelpers = look.active || look.filters.active || look.distortion.gather(this.scene) || look.water.gather(this.scene)
     const layers = camera.layers.mask
     if (separateHelpers) camera.layers.set(LAYER_SCENE)
     let t = performance.now()

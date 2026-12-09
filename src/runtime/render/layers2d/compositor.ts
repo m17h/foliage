@@ -112,6 +112,8 @@ import { flickerAt, hashString, hexToLinear, layerCameraPosition, repeatOffsets,
 import { generatedNormalTexture, textureGlowColor } from './normals'
 import { isTiled, planLayers, type LayerFacts } from './plan'
 import type { TileLights } from '../../tilemap/view'
+import type { WaterPass } from '../../water/pass'
+import type { WaterBody } from '../../water/body'
 
 /** What the compositor needs to know about the scene beyond its environment. */
 export interface Flat2DScene {
@@ -327,6 +329,8 @@ export class Flat2DRenderer {
   solo: string | null = null
   /** Called first thing every frame (game code's layer fades). */
   beforeDraw: (() => void) | null = null
+  /** 2D water (runtime/water): drawn over the picture right after its own layer. */
+  water: WaterPass | null = null
   /** Statistics of the last frame. */
   stats: Flat2DStats = { layers: 0, objects: 0, lights: 0, litLayers: 0, offscreenLayers: 0, renders: 0 }
 
@@ -859,6 +863,16 @@ export class Flat2DRenderer {
       if (view?.sheet && (view.component as LayeredSprite).glow) glowSprites.push({ view, layer })
     })
     for (const group of groups) for (const object of group) object.visible = false
+    // Water per layer (drawn over the picture once its layer is drawn).
+    const waterOf = new Map<number, WaterBody[]>()
+    if (this.water && solo === null && this.water.gather(this.scene)) {
+      for (const body of this.water.bodies) {
+        const i = layerOf(body.owner)
+        const list = waterOf.get(i)
+        if (list) list.push(body)
+        else waterOf.set(i, [body])
+      }
+    }
     let lightsScaled = false
     let stats: Flat2DStats = { layers: 0, objects: 0, lights: 0, litLayers: 0, offscreenLayers: 0, renders: 0 }
     try {
@@ -910,7 +924,7 @@ export class Flat2DRenderer {
           }
         }
         const drawn = solo !== null ? layer.id === solo : layer.visible && layer.opacity > 0 && (group.length > 0 || !!layer.fill)
-        facts[i] = { drawn, seeThrough, tintable, tiled: isTiled(tiles[i]!) }
+        facts[i] = { drawn, seeThrough, tintable, tiled: isTiled(tiles[i]!), water: waterOf.has(i) }
       })
 
       // three's own lighting (lit sprites and meshes) in the file's units while drawing.
@@ -973,6 +987,7 @@ export class Flat2DRenderer {
             object.matrixWorld.elements[12]! -= dx
             object.matrixWorld.elements[13]! -= dy
           }
+          for (const li of s.layers) if (waterOf.has(li)) this.drawWater(waterOf.get(li)!, cams[li]!, picture)
           continue
         }
 
@@ -1058,6 +1073,7 @@ export class Flat2DRenderer {
         }
         if (glowSprites.length) glowUsed = this.drawGlows(group, cam, tiles[i]!) || glowUsed
         this.composite(layer, layerTarget, picture)
+        if (waterOf.has(i)) this.drawWater(waterOf.get(i)!, cam, picture)
       }
 
       if (solo === null) {
@@ -1099,6 +1115,12 @@ export class Flat2DRenderer {
     }
     stats.renders = this.renders
     if (solo === null) this.stats = stats
+  }
+
+  /** A layer's water over the picture drawn so far (reflecting the halos of glowing sprites drawn so far too). */
+  private drawWater(bodies: readonly WaterBody[], cam: AnyCamera, picture: WebGLRenderTarget | null): void {
+    this.water!.apply(this.renderer, cam, picture, { bodies, glow: this.glowStarted ? this.targets!.glow.texture : null })
+    this.renderer.setRenderTarget(picture)
   }
 
   /** Mixes a layer's own picture onto the picture below. */

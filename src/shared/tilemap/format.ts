@@ -27,6 +27,7 @@
  */
 import { z } from 'zod'
 import { formatField } from '../naming'
+import { WaterSettingsSchema } from '../water/format'
 
 export const TILEMAP_FORMAT = 'foliage.tilemap'
 export const TILEMAP_VERSION = 1
@@ -171,6 +172,11 @@ export const TilemapDocSchema = z.object({
    * 0: no light). Unset: 1 (see tilemap/lights.ts).
    */
   tileLight: z.number().min(0).max(3).optional(),
+  /**
+   * Living water (shared/water/format.ts): its water tiles reflect, wave and wobble what is under
+   * them. `{}` uses the usual look. Unset: water tiles draw as they always did.
+   */
+  water: WaterSettingsSchema.optional(),
 })
 export type TilemapDoc = z.infer<typeof TilemapDocSchema>
 

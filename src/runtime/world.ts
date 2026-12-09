@@ -4,6 +4,9 @@
  * and the per-frame hook dispatch. Has no DOM or WebGL dependency, so it runs
  * in tests under Node.
  */
+import { removeWaterArea, syncWaterArea, type WaterAreaView } from './water/area'
+import type { WaterSystem } from './water/system'
+import type { WaterBodyApi } from './water/api'
 import {
   Euler,
   Group,
@@ -75,7 +78,7 @@ import { HandMove, WATCH_SECONDS, clonePose, emptyPose, readPose, type Channel }
 /** Components the engine interprets; everything else is custom data. */
 /** Behaviors the editor may add to an object of the running game (they only change how things are drawn); others start the next time the game starts. */
 const LIVE_ADDED_BEHAVIORS: ReadonlySet<string> = new Set(['ScreenStyle'])
-const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'model', 'light', 'camera', 'body', 'collider', 'terrain', 'tilemap', 'effect', 'sound', BEHAVIORS_KEY])
+const BUILTIN_KEYS = new Set(['mesh', 'sprite', 'model', 'light', 'camera', 'body', 'collider', 'terrain', 'tilemap', 'effect', 'sound', 'water', BEHAVIORS_KEY])
 
 const _v = new Vector3()
 const _q = new Quaternion()
@@ -389,6 +392,13 @@ export class EntityImpl implements Entity, PhysicsEntity {
   /** The `joint` component's connection (physics/joints.ts). */
   get joint() {
     return this.world.joints.of(this)
+  }
+
+  /** `entity.water`: its Water area, or its tile map's living water. */
+  get water(): WaterBodyApi | null {
+    const body = (this.object3D.userData.waterArea as WaterAreaView | undefined)?.body ?? this.tilemap?.view.water.body ?? null
+    const system = (this.world.services.game as unknown as { water?: WaterSystem }).water
+    return body && system ? system.of(body) : null
   }
 
   data<T = any>(key: string): T | undefined {
@@ -721,6 +731,7 @@ export class SceneWorld {
       this.tilemapEntities.add(entity)
     }
     if (c.effect) this.addEffect(entity, c.effect)
+    if ((c as { water?: unknown }).water) syncWaterArea(object, (c as { water?: unknown }).water, entity.id)
     if ((c as { sound?: unknown }).sound && this.services.sound) entity.soundPlayer = this.services.sound.entitySound(entity)
     const path = pathOf(components)
     if (path) entity.path = new PathImpl(object, path)
@@ -1399,6 +1410,7 @@ export class SceneWorld {
       this.tilemapEntities.delete(entity)
     }
     entity.light?.dispose()
+    removeWaterArea(entity.object3D)
     this.services.surfaces?.remove(entity.id)
     for (const tag of entity.tags) this.tagIndex.get(tag)?.delete(entity)
     const cameraIndex = this.cameraEntities.indexOf(entity)
@@ -1670,6 +1682,10 @@ export class SceneWorld {
         }
         set()
         if (value !== undefined) this.addEffect(entity, c.effect)
+        return 'done'
+      case 'water':
+        set()
+        syncWaterArea(entity.object3D, value, entity.id)
         return 'done'
       case 'terrain':
       case 'tilemap':

@@ -108,6 +108,12 @@ export class EditorTilemaps {
         }
         continue
       }
+      // Only its water settings changed (a slider being dragged): the water follows, the tiles stay.
+      if (map === entry.map && entry.doc && map.doc !== entry.doc && onlyWaterChanged(entry.doc, map.doc)) {
+        entry.doc = map.doc
+        entry.view.setWaterDoc(map.doc)
+        continue
+      }
       // A new map object, or its description changed (terrains added, layers shown or hidden).
       if (map !== entry.map || map.doc !== entry.doc || docSignature(map.doc) !== entry.sig) this.show(entry, map)
     }
@@ -155,6 +161,13 @@ export class EditorTilemaps {
 }
 
 /** The parts of a description that change how chunks draw. */
+/** Two descriptions that differ only in their `water` settings. */
+function onlyWaterChanged(a: TilemapDoc, b: TilemapDoc): boolean {
+  const { water: _a, ...restA } = a
+  const { water: _b, ...restB } = b
+  return JSON.stringify(restA) === JSON.stringify(restB)
+}
+
 function docSignature(doc: TilemapDoc): string {
   return `${JSON.stringify(doc.layers)}|${JSON.stringify(doc.terrains)}|${JSON.stringify(doc.tiles ?? null)}|${doc.look}|${doc.seed}`
 }

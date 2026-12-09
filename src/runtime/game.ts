@@ -52,6 +52,8 @@ import { EffectsHost } from './effects/host'
 import { ImpactDriver } from './effects/impact'
 import { shakingScale, SHAKING_SETTING } from '@shared/effects/impact'
 import { effectRef, EffectsManager } from './effects/runtime'
+import { WaterSystem } from './water/system'
+import { waterMovers } from './water/movers'
 import { sceneWarmList } from './warm'
 import type { Terrain } from './terrain/api'
 import { RuntimeObjects } from './objects'
@@ -208,6 +210,8 @@ export class GameRuntime implements Game {
   readonly impact: ImpactDriver
   /** `game.effects`: one-shots, wind. */
   readonly effects: EffectsManager
+  /** `game.water`: 2D water's waves, splashes and surface (runtime/water). */
+  readonly water: WaterSystem
   /** Sound: the audio engine, ambience, music, what plays by itself (runtime/sound). */
   readonly soundSystem: SoundSystem
   private effectsEnvironment: Environment | null = null
@@ -405,6 +409,11 @@ export class GameRuntime implements Game {
     this.effects = new EffectsManager(effectContext, () => this.world.root)
     this.effects.onSpawn = (effect, anchor, alive) => this.soundSystem.effectSpawned(effect, anchor, alive)
     this.effects.originOf = (effect) => this.world.effectOrigin(effect)
+    this.water = new WaterSystem({
+      root: () => this.world.root,
+      movers: () => waterMovers(this.world.list),
+      spawnEffect: (ref, x, y, z) => void this.effects.spawn(ref, [x, y, z]),
+    })
     this.sliders = new SlidersImpl({
       world: this.world,
       terrains: this.terrains,
@@ -607,6 +616,9 @@ export class GameRuntime implements Game {
     }
     const dt = this.world.stepEffects()
     this.effects.update(dt)
+    // 2D water: waves step with game time; things moving through it make them.
+    this.water.update(dt)
+    if (this.view.look) this.view.look.water.time = this.water.time
     const component = this.activeComponent
     const pixel = this.sceneMode === '2d' && !!component && component.projection === 'orthographic' && component.pixelPerfect ? component.pixelsPerUnit : 0
     this.effectsHost.prepare(camera, { scene: this.view.scene, renderer: this.view.renderer, quality: this.view.look?.quality ?? 'medium', pixelsPerUnit: pixel, weatherTime: this.clock.elapsed, surfaceInterval: 1 })
@@ -845,6 +857,7 @@ export class GameRuntime implements Game {
     this.loading = true
     try {
       this.effects.clear()
+      this.water.reset()
       this.impact.reset()
       this.sequences.clear()
       this.world.destroyAll()

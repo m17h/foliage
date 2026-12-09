@@ -10,6 +10,8 @@ import { chunkFileName, isTilemapPath, parseChunkPath, parseTilemapDoc, serializ
 import { chunkKey, chunkOf, TilemapData, type ChunkKey } from '@shared/tilemap/data'
 import { allChunks, decodeChunk, encodeChunk, loadTilemapData, takeDirtyChunks } from '@shared/tilemap/chunks'
 import { encodePack, PACK_NAME } from '@shared/tilemap/pack'
+import { changedTilemapSettings, mergeTilemapDoc } from '@shared/tilemap/merge'
+import { toast } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
 import { noteDataFileSave } from '@/store/document-saves'
 import { projectFileUrl } from '@/lib/project-files'
@@ -53,6 +55,8 @@ async function readText(path: string): Promise<string | null> {
 
 /** What we wrote last per path, so the watcher's echo of our own saves is ignored. */
 const ownWrites = new Map<string, string>()
+/** Each open map's description as the file has it (read or last saved): what an outside change is merged against. */
+const diskDocs = new Map<string, TilemapDoc>()
 
 export interface TilemapWriter {
   text(path: string, text: string): Promise<void>
@@ -109,6 +113,7 @@ export function openTilemap(path: string): Promise<OpenTilemap | null> {
         list: list ? async () => list : undefined,
       })
       const map: OpenTilemap = { path, doc: parsed.doc, data, files, texts, problems: problems.map((p) => `${p.path}: ${p.error}`) }
+      diskDocs.set(path, structuredClone(parsed.doc))
       adopt(map)
       schedulePack(path)
       return map
@@ -148,6 +153,7 @@ export async function addTilemap(path: string, doc: TilemapDoc, data: TilemapDat
   const map: OpenTilemap = { path, doc, data, files: new Set(), texts: new Map(), problems: [] }
   for (const key of data.usedChunks()) data.dirty.add(key)
   await writer.text(path, serializeTilemapDoc(doc))
+  diskDocs.set(path, structuredClone(doc))
   adopt(map)
   await saveTilemap(path)
   return map
@@ -211,7 +217,10 @@ export async function saveTilemap(path: string, background = false): Promise<voi
           map.texts.set(name, w.text)
         }))
       }
-      if (docText !== null) await writer.text(path, docText)
+      if (docText !== null) {
+        await writer.text(path, docText)
+        diskDocs.set(path, JSON.parse(docText) as TilemapDoc)
+      }
       if (writes.length || docText !== null) schedulePack(path)
       if (!timers.has(path)) {
         tilemapStore.setState((s) => {
@@ -402,6 +411,7 @@ function closeTilemap(path: string): void {
   }
   docDirty.delete(path)
   ownWrites.delete(path)
+  diskDocs.delete(path)
   tilemapStore.setState((s) => {
     const maps = { ...s.maps }
     delete maps[path]
@@ -425,20 +435,28 @@ async function fileChanged(path: string, kind: 'added' | 'changed' | 'removed'):
     const parsed = text ? parseTilemapDoc(text) : null
     if (!parsed?.ok) return
     const map = maps[path]!
+    const base = diskDocs.get(path)
     const same = parsed.doc.size.join() === map.doc.size.join() && parsed.doc.layers.map((l) => l.id).join() === map.doc.layers.map((l) => l.id).join()
     if (!same) {
-      // A different map altogether: load it again.
+      // A different map altogether: load it again. Settings changed by hand and not saved yet carry over.
+      const hand = base ? changedTilemapSettings(base, map.doc) : {}
       tilemapStore.setState((s) => {
         const next = { ...s.maps }
         delete next[path]
         return { maps: next, version: s.version + 1 }
       })
       dropWorldSteps(path)
-      await openTilemap(path)
+      const fresh = await openTilemap(path)
+      if (fresh && Object.keys(hand).length) keepHandSettings(fresh, hand)
       return
     }
-    map.doc = parsed.doc
+    // Changes made by hand and not saved yet stay (a water color set a moment before Claude's write): merged field by field.
+    diskDocs.set(path, structuredClone(parsed.doc))
+    const merged = base ? mergeTilemapDoc(base, map.doc, parsed.doc) : { doc: parsed.doc, kept: [], conflicts: [] }
+    map.doc = merged.doc
     tilemapStore.setState((s) => ({ version: s.version + 1 }))
+    if (merged.kept.length) markTilemapUnsaved(path, true)
+    if (merged.conflicts.length) noteKeptHandSettings(path, merged.conflicts)
     return
   }
   for (const map of Object.values(maps)) {
@@ -461,6 +479,28 @@ async function fileChanged(path: string, kind: 'added' | 'changed' | 'removed'):
   }
 }
 
+/** Settings set by hand on a map that was then reloaded from disk: put back on it (saved). */
+function keepHandSettings(map: OpenTilemap, hand: Partial<TilemapDoc>): void {
+  const doc = { ...map.doc } as Record<string, unknown>
+  for (const [key, value] of Object.entries(hand)) {
+    if (value === undefined) delete doc[key]
+    else doc[key] = value
+  }
+  map.doc = doc as unknown as TilemapDoc
+  tilemapStore.setState((s) => ({ version: s.version + 1 }))
+  markTilemapUnsaved(map.path, true)
+  noteKeptHandSettings(map.path, Object.keys(hand))
+}
+
+const SETTING_NAMES: Record<string, string> = { water: 'water', sway: 'plant sway', cycles: 'color cycles', blocksLight: 'light blocking', tileLight: 'tile light', liquidFront: 'water tint', ends: 'map ends', look: 'look' }
+
+/** Says (once per change) that a hand-set value was kept over the file's when both changed it. */
+function noteKeptHandSettings(path: string, keys: readonly string[]): void {
+  const names = keys.map((k) => SETTING_NAMES[k] ?? k)
+  const name = path.split('/').pop()?.replace(/\.tilemap\.json$/i, '') ?? path
+  toast.info('Your map changes were kept', { description: `The file of ${name} changed on disk while you were changing its ${names.join(', ')}; your values stay.` })
+}
+
 export function startTilemapSync(): () => void {
   // Built-in atlases: built in a worker, kept between sessions (runtime/tilemap/atlas-cache.ts).
   installAtlasMaker()
@@ -472,6 +512,7 @@ export function startTilemapSync(): () => void {
     timers.clear()
     packTimers.clear()
     docDirty.clear()
+    diskDocs.clear()
     tilemapStore.setState({ maps: {}, errors: {}, unsaved: {}, version: 0 })
   }
   const a = projectStore.subscribe((state, previous) => {

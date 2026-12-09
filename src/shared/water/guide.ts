@@ -13,7 +13,9 @@ export const WATER_GUIDE = `## 2D water (reflections, waves, wobble)
 in, and wobbles and darkens what is under it. Two places hold it:
 - a tile map's \`"water"\` (in its \`*.tilemap.json\`): its water tiles (not lava)
   come alive. Maps without it draw their water exactly as before; new maps
-  are made with \`"water": {}\`. Remove the field to go back to plain tiles.
+  are made with \`"water": {}\`. Set it with \`tilemap_edit\` op \`settings\`
+  (\`{ "op": "settings", "water": { ... } }\` merges field by field and keeps
+  what the user set by hand; \`"water": null\` goes back to plain tiles).
 - a Water area object for scenes without tile maps: \`components.water\`
   \`{ "size": [w, h], "view": "side" | "top", ...settings }\`, a rectangle
   centered on the object (side view: its top edge is the surface). It is drawn
@@ -52,7 +54,7 @@ setup({ entity, game }) {
   }
 },
 \`\`\`
-Example, a pond on a side-view map (tile map file):
+Example, a pond on a side-view map (the \`settings\` op's \`water\`, or the map file):
 \`\`\`json
 "water": { "strength": 0.6, "waves": 0.8, "color": "#3a7fc0", "clearness": 0.6, "shimmer": 0.3 }
 \`\`\`

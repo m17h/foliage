@@ -17,6 +17,7 @@ import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { fieldWords } from '@shared/effects/edit'
 import { aiChangeEffect, ownCopy } from './effect-files'
 import { editorPictures } from './pictures'
+import { effectReport } from './effect-report'
 
 type Handlers = { [M in keyof EffectRpcMethods]: (params: EffectRpcMethods[M]['params']) => Promise<EffectRpcMethods[M]['result']> }
 
@@ -132,7 +133,9 @@ export const effectHandlers: Handlers = {
     const sheet: EngineCapture = { mimeType: 'image/png', base64, width: canvas.width, height: canvas.height }
     const how = [view.pixel ? `pixel art at ${view.pixelsPerUnit} px a meter` : 'bloom as in the game', motion ? `moving along a ${motion.path} at ${motion.speed} m/s (${r1(motion.span)} m across)` : '']
     const head = `Effect "${doc.name}" (${ref}): ${doc.loop ? `loops every ${doc.duration} s` : `plays once over ${doc.duration} s`}, ${doc.emitters.length} emitter${doc.emitters.length > 1 ? 's' : ''} (${doc.emitters.map((e) => e.name).join(', ')}), about ${doc.extent} m across${doc.light ? `, light ${doc.light.color}` : ''}; drawn with ${how.filter(Boolean).join(', ')}. Top row neutral background, bottom row dark; ground at height 0. The last column is its size on the player's screen (${view.game.label}): about ${Math.round(doc.extent * (size ?? 1) * view.game.pxPerMeter)} px across.`
-    return { summary: [...notes, head, ...facts(doc, times, { size, motion, pixel: view.pixel }), ...warnings.map((w) => `Note: ${w}`)].join('\n'), sheet }
+    // Numbers (budget, lingering, palette, sub-pixel) and the project's effect style; with check, findings with fixes.
+    const report = await effectReport(ref, doc, { pixel: view.pixel, check: p.check })
+    return { summary: [...notes, head, ...facts(doc, times, { size, motion, pixel: view.pixel }), ...report, ...warnings.map((w) => `Note: ${w}`)].join('\n'), sheet }
   },
 }
 

@@ -2,8 +2,10 @@
  * The inspector's Effect section: which effect (with its moving picture),
  * then what people change most: amount, size, speed, color and looping.
  * Everything else is one step away under More: plays on start, its light,
- * pixel art or smooth, following a bone, a fixed seed, making your own copy,
- * and playing every effect in the view. The selected object's effect plays
+ * pixel art or smooth, following a bone, a fixed seed, its impact (shake,
+ * flash, freeze), making your own copy, the project's effect style, and
+ * playing every effect in the view. A warning shows when the scene's effects
+ * can reach more particles than the project's budget. The selected object's effect plays
  * in the viewport while it is selected.
  */
 import { useMemo } from 'react'
@@ -21,6 +23,9 @@ import { makeOwnEffect } from './actions'
 import { effectsPreview } from './preview'
 import { SliderSource } from '@/sliders/MakeSlider'
 import { EffectSoundRow, EffectSoundVolumeRow } from '@/sound/EffectSoundRow'
+import { useEffectFile } from './effect-files'
+import { ImpactFields } from './ImpactFields'
+import { EffectStyleRow, SceneBudgetWarning } from './EffectStyleCard'
 
 const STYLE_LABELS: Record<EffectStyle, string> = { auto: 'Automatic', smooth: 'Smooth', pixel: 'Pixel art' }
 
@@ -87,13 +92,16 @@ export function EffectSection({ ids }: { ids: readonly string[] }) {
   const previewAll = effectsPreview((s) => s.all)
   const primary = components[components.length - 1]
   const color = useEffectGesture(ids, 'color', 'Change effect color')
+  const primaryRef = primary ? EffectComponentSchema.safeParse(primary) : null
+  const file = useEffectFile(primaryRef?.success && !isBuiltinEffect(primaryRef.data.effect) ? primaryRef.data.effect : null)
   if (!primary) return null
   const c = EffectComponentSchema.parse(primary)
   const doc = isBuiltinEffect(c.effect) ? builtinEffect(c.effect.slice(8)) : null
-  const loopsByDefault = doc ? doc.loop : true
+  const impactSet = !!(doc ?? file?.doc)?.impact
+  const loopsByDefault = (doc ?? file?.doc)?.loop ?? true
   const loops = c.loop ?? loopsByDefault
   const own = !isBuiltinEffect(c.effect)
-  const changed = !c.autoplay || !c.light || c.style !== 'auto' || !!c.bone || c.seed !== undefined || c.speed !== 1 || c.loop !== undefined
+  const changed = !c.autoplay || !c.light || c.style !== 'auto' || !!c.bone || c.seed !== undefined || c.speed !== 1 || c.loop !== undefined || impactSet
   const replay = () => {
     const id = ids[ids.length - 1]!
     const handle = getViewportHandle() as unknown as { sync?: { effects?: { replay(id: string): void } } } | null
@@ -146,6 +154,7 @@ export function EffectSection({ ids }: { ids: readonly string[] }) {
       </Field>
       {/* The sound the effect carries (sound/EffectSoundRow). */}
       <EffectSoundRow ids={ids} effect={c.effect} />
+      <SceneBudgetWarning />
       <More id="inspector.effect" changed={changed}>
         <EffectSoundVolumeRow ids={ids} effect={c.effect} />
         <NumberRow ids={ids} field="speed" label="Speed" hint="Plays faster or slower" value={c.speed} min={0} max={3} step={0.05} />
@@ -185,6 +194,8 @@ export function EffectSection({ ids }: { ids: readonly string[] }) {
         <Field label="In the view" hint="Play every effect and the weather in the editor, not only the selected ones">
           <Switch checked={previewAll} aria-label="Play every effect in the view" onCheckedChange={(on) => effectsPreview.getState().setAll(on)} />
         </Field>
+        <ImpactFields ids={ids} effect={c.effect} />
+        <EffectStyleRow />
         {!own ? (
           <div className="flex justify-end pt-1">
             <Button size="sm" variant="secondary" onClick={() => void makeOwnEffect(ids, c.effect)}>

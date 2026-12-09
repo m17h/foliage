@@ -465,6 +465,8 @@ export type HostMessage =
   | { type: 'set-save'; data: string | null }
   /** Play in the editor: the player's settings from earlier Play of the project, sent right before `set-save`. */
   | { type: 'set-settings'; data: string | null }
+  /** Play in the editor: one of the player's settings changed by the person in the editor (Play menu › Less shaking and flashing); kept as `game.settings.set` keeps it. */
+  | { type: 'set-setting'; key: string; value: unknown }
   /** Play is stopping (the user pressed Stop): the game saves as when it quits and goes quiet; the frame goes a moment later. */
   | { type: 'closing' }
   // Pause and change (Play in the editor only; see "pause and change" above).

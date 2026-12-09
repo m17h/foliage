@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior } from 'engine'
+import { defineBehavior, shakingAmount } from 'engine'
 
 /**
  * A 2D camera that follows the player smoothly: it looks ahead the way they
@@ -112,6 +112,9 @@ export default defineBehavior({
     }
 
     const shake = (strength = 0.25, seconds = 0.35) => {
+      // The player's Settings › Shaking and flashing (full, less, off).
+      strength *= shakingAmount(game)
+      if (!(strength > 0)) return
       shakeStrength = Math.max(shakeLeft > 0 ? shakeStrength : 0, strength)
       shakeLeft = Math.max(shakeLeft, seconds)
       shakeTime = 0

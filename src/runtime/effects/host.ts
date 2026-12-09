@@ -241,8 +241,17 @@ export class EffectsHost {
       const ground = this.groundFor(entry)
       view.lastGround = ground
       view.step(dt, { windX: wx, windZ: wz, ground })
+      // It started or burst: its impact (shake, flash, hit-stop) plays in the game.
+      const impacts = view.sim.impacts
+      if (impacts) {
+        view.sim.impacts = 0
+        if (view.doc.impact) this.onImpact?.(view, impacts)
+      }
     }
   }
+
+  /** An effect with an `impact` started or burst (IMPACT_START | IMPACT_BURST): the game plays it (runtime/effects/impact.ts); the editor leaves it unset. */
+  onImpact: ((view: EffectView, impacts: number) => void) | null = null
 
   /** Runs a view ahead (prewarm, editor stills). */
   warm(view: EffectView, seconds: number): void {
@@ -252,6 +261,8 @@ export class EffectsHost {
     view.lastGround = ground
     const [wx, wz] = gustyWind(this.wind, this.time)
     view.warm(seconds, { windX: wx, windZ: wz, ground })
+    // Running ahead is not playing: a prewarmed effect does not shake the screen as the scene starts.
+    view.sim.impacts = 0
   }
 
   burst(view: EffectView, count: number): void {

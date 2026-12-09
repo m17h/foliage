@@ -27,6 +27,7 @@ import { scenePixelsPerUnit } from '@/world/placed-art'
 import type { EffectGesture } from './effect-files'
 import { picturePath, pictureSide, startingPicture, effectPaletteColors } from './draw-picture'
 import { editorPictures } from './pictures'
+import { effectStyleNow, useProjectEffectStyle } from './effect-style'
 import type { PaletteChoice, ParticleField } from './particle-fields'
 
 const OWN = '\u0000own'
@@ -85,7 +86,14 @@ export function PictureControl({
     try {
       const scene = useSceneStore.getState().doc
       const ppu = doc.pixel.pixelsPerUnit ?? scenePixelsPerUnit(scene) ?? 16
-      const palette = typeof doc.pixel.palette === 'string' && isPaletteFile(doc.pixel.palette) ? await editorPictures.paletteColors(doc.pixel.palette) : effectPaletteColors(doc)
+      // The effect's palette, else the project's effect style's, else the effect's own colors.
+      const style = effectStyleNow()
+      const palette =
+        typeof doc.pixel.palette === 'string' && isPaletteFile(doc.pixel.palette)
+          ? await editorPictures.paletteColors(doc.pixel.palette)
+          : !doc.pixel.palette && style.colors?.length
+            ? style.colors
+            : effectPaletteColors(doc)
       const taken = allPaths(projectStore.getState().files)
       const path = picturePath(isBuiltinEffect(effect) ? 'effects/x' : effect, doc, emitter, taken)
       const made = startingPicture(emitter, pictureSide(emitter, ppu), palette, basename(path).replace(/\.pixel\.json$/i, ''))
@@ -139,6 +147,9 @@ const label = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
 
 export function PaletteControl({ field, value, gesture }: { field: ParticleField; value: string; gesture: EffectGesture<unknown> }) {
   const files = useProjectStore((s) => s.files)
+  // The project's effect style's palette is marked, so moving an effect onto it is one obvious pick.
+  const stylePalette = useProjectEffectStyle().style.palette
+  const styleSpec = typeof stylePalette === 'string' ? stylePalette : null
   const [busy, setBusy] = useState(false)
   const project = useMemo(
     () =>
@@ -152,10 +163,11 @@ export function PaletteControl({ field, value, gesture }: { field: ParticleField
     const out: SelectOptionEntry[] = [{ value: NONE, label: 'Its own colors' }]
     if (value === 'colors') out.push({ value: 'colors', label: 'Its own list of colors' })
     if (value && value !== 'colors' && !BUILTIN_PALETTE_NAMES.includes(value) && !project.includes(value)) out.push({ value, label: basename(value) })
-    out.push('separator', { group: 'Built-in palettes', options: BUILTIN_PALETTE_NAMES.map((n) => ({ value: n, label: label(n) })) })
-    if (project.length) out.push({ group: 'This project', options: project.map((p) => ({ value: p, label: basename(p).replace(/\.(pixel|pixelstyle)\.json$/i, '') })) })
+    const styled = (v: string, text: string) => (v === styleSpec ? `${text} (effect style)` : text)
+    out.push('separator', { group: 'Built-in palettes', options: BUILTIN_PALETTE_NAMES.map((n) => ({ value: n, label: styled(n, label(n)) })) })
+    if (project.length) out.push({ group: 'This project', options: project.map((p) => ({ value: p, label: styled(p, basename(p).replace(/\.(pixel|pixelstyle)\.json$/i, '')) })) })
     return out
-  }, [value, project])
+  }, [value, project, styleSpec])
 
   const pick = async (v: string) => {
     if (v === NONE) return gesture.commit('')

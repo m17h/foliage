@@ -16,7 +16,8 @@
  *     that drops them is answered with a warning (shared/file-check.ts).
  *
  * A built-in cannot change: the first change makes the project's own copy
- * for the objects being edited (`ownCopy`), one undo step of its own.
+ * for the objects being edited (`ownCopy`), one undo step of its own. A copy
+ * (and "Start from…") is put in the project's effect style (effect-style.ts).
  */
 import { useEffect } from 'react'
 import { create } from 'zustand'
@@ -50,6 +51,7 @@ import { sceneStore } from '@/store/scene'
 import { isAiEdit } from '@/store/ai-edits'
 import { pushWorldStep } from '@/terrain/store'
 import { getViewportHandle } from '@/viewport/handle'
+import { inProjectStyle } from './effect-style'
 
 export const EFFECTS_FOLDER = 'effects'
 /** Saves at most this often while a slider moves (ms): a running game follows the drag. */
@@ -391,7 +393,8 @@ export function copyBuiltin(ref: string): string | null {
   const id = ref.slice(8)
   const source = builtinEffectSource(id)
   if (!source) return null
-  return newFile(copyEffectRaw(source, `My ${String(builtinEffect(id)?.name ?? id).toLowerCase()}`))
+  // In the project's effect style (its palette, its look): a new effect of this game.
+  return newFile(inProjectStyle(copyEffectRaw(source, `My ${String(builtinEffect(id)?.name ?? id).toLowerCase()}`)))
 }
 
 /**
@@ -418,7 +421,7 @@ export function startFrom(path: string, ref: string): boolean {
   const raw = effectFile(path)?.raw
   const source = isBuiltinEffect(ref) ? builtinEffectSource(ref.slice(8)) : null
   if (!raw || !source) return false
-  const next = copyEffectRaw(source, String(raw.name ?? source.name ?? 'Effect'))
+  const next = inProjectStyle(copyEffectRaw(source, String(raw.name ?? source.name ?? 'Effect')))
   return replaceEffect(path, `Start the effect from ${builtinEffect(ref.slice(8))?.name ?? ref}`, next)
 }
 

@@ -844,6 +844,89 @@ export const scenarios = [
     },
   },
   {
+    name: "Effect impact in Play (3D and 2D): shake, flash and freeze; the player's Shaking and flashing setting turns shake and flash off",
+    async run(t) {
+      const { app } = t
+      await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
+      const hit = { format: 'foliage.effect', version: 1, name: 'Big hit', loop: false, duration: 0.4, emitters: [{ name: 'burst', rate: 0, lifetime: 0.3, bursts: [{ time: 0, count: 12 }] }], impact: { shake: 0.8, shakeTime: 0.5, flash: { color: '#ffffff', strength: 0.6 }, hitStop: 150 } }
+      const play = `[role=group][aria-label="Play controls"] button`
+      // In the game: spawn it where the camera looks, then a few frames later see what it did.
+      const strike = (where) => `(async () => {
+        const g = window.__game
+        const frame = () => new Promise((r) => requestAnimationFrame(() => r()))
+        const cam = g.camera.getWorldPosition(new g.camera.position.constructor())
+        const at = ${where}
+        const scaleBefore = g.time.scale
+        const camPos = () => g.camera.getWorldPosition(new g.camera.position.constructor())
+        g.effects.spawn('effects/hit.effect.json', at)
+        let frozen = false, flash = 0, moved = 0
+        for (let i = 0; i < 6; i++) {
+          await frame()
+          frozen ||= g.impact.frozen
+          const el = document.querySelector('[data-impact-flash]')
+          if (el && el.style.display !== 'none') flash = Math.max(flash, Number(el.style.opacity))
+          const p = camPos()
+          moved = Math.max(moved, p.distanceTo(cam))
+        }
+        // The freeze ends by itself and gives the game its speed back; the shake (0.5 s) is over too.
+        await new Promise((r) => setTimeout(r, 750))
+        await frame()
+        await frame()
+        return { frozen, flash, moved, scaleAfter: g.time.scale, scaleBefore, listeners: g.events.listenerCount('camera-shake') }
+      })()`
+      const strikeAndShake = async (where, what) => {
+        // The view's own shake moves the camera only while drawing: look at it from inside a draw.
+        await app.gameEval(`(() => { const g = window.__game; window.__drawShift = 0; const r = g.view.renderer; if (!r.__wrapped) { const base = r.render.bind(r); r.render = (scene, camera) => { if (camera === window.__game.camera) { const p = camera.getWorldPosition(new camera.position.constructor()); window.__drawAt ??= p.clone(); window.__drawShift = Math.max(window.__drawShift, p.distanceTo(window.__drawAt)) } return base(scene, camera) }; r.__wrapped = true } window.__drawAt = null; return true })()`)
+        const r = await app.gameEval(strike(where))
+        r.drawShift = await app.gameEval('window.__drawShift')
+        void what
+        return r
+      }
+
+      // 3D: Ring Runner (no follow camera listens to camera-shake: the view shakes by itself).
+      await app.click({ text: 'Play the Ring Runner demo' })
+      await waitForEditor(t, 60_000)
+      await app.eval(`window.bridge.invoke('project:writeFile', 'effects/hit.effect.json', ${JSON.stringify(JSON.stringify(hit))})`)
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
+      await app.waitForGame('window.__game.running && window.__game.totalFrames > 30', 'the game to run')
+      await app.gameEval(`window.__game.effects.warm(['effects/hit.effect.json']).then(() => true)`)
+      const ahead = `(() => { const d = g.camera.getWorldDirection(new g.camera.position.constructor()); return cam.clone().addScaledVector(d, 6) })()`
+      const full = await strikeAndShake(ahead, '3D')
+      expect(full.frozen, `3D: the hit did not freeze the game: ${JSON.stringify(full)}`)
+      expect(full.flash > 0.2, `3D: no flash over the game: ${JSON.stringify(full)}`)
+      expect(full.listeners > 0 ? full.moved > 0.02 : full.drawShift > 0.02, `3D: the view did not shake: ${JSON.stringify(full)}`)
+      expect(full.scaleAfter === full.scaleBefore, `3D: the game did not get its speed back after the freeze: ${JSON.stringify(full)}`)
+      // The player turns shaking and flashing off (as the Settings screen does): the freeze stays, the rest goes.
+      await app.gameEval(`window.__game.settings.set('shaking', 'off')`)
+      const calm = await strikeAndShake(ahead, '3D off')
+      expect(calm.frozen && calm.flash === 0 && calm.drawShift < 1e-6 && calm.moved < 1e-6, `3D, shaking off: ${JSON.stringify(calm)}`)
+      await app.waitFor(`(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('foliage.playSettings.v1:')) ?? 'x') ?? '{}').values ?? {}).shaking === 'off'`, 'the editor to keep the setting for Play')
+      await app.shot('impact-3d')
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+
+      // 2D: a new project whose camera follows a hero with FollowCamera2D (it listens to camera-shake and shakes itself).
+      await newProject(t, '2d', 'UI impact 2d')
+      await app.eval(`window.bridge.invoke('project:writeFile', 'effects/hit.effect.json', ${JSON.stringify(JSON.stringify(hit))})`)
+      await app.eval(`${S}.scene.getState().commit('Follow camera', (doc) => ({ ...doc, entities: [...doc.entities.map((e) => (e.components.camera ? { ...e, components: { ...e.components, behaviors: { FollowCamera2D: { target: 'hero' } } } } : e)), { id: 'hero', name: 'Hero', parent: null, enabled: true, transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, components: {} }] }))`)
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start (2D)', 60_000)
+      await app.waitForGame('window.__game.running && window.__game.totalFrames > 30', 'the 2D game to run')
+      await app.gameEval(`window.__game.effects.warm(['effects/hit.effect.json']).then(() => true)`)
+      const onScreen = `(() => { const p = cam.clone(); p.z = 0; return p })()`
+      const flat = await app.gameEval(strike(onScreen))
+      expect(flat.listeners > 0, `2D: FollowCamera2D does not listen to camera-shake: ${JSON.stringify(flat)}`)
+      expect(flat.moved > 0.1 && flat.frozen && flat.flash > 0.2, `2D: the follow camera did not shake, freeze or flash: ${JSON.stringify(flat)}`)
+      await app.gameEval(`window.__game.settings.set('shaking', 'off')`)
+      const still = await app.gameEval(strike(onScreen))
+      // Less than one art pixel (1/16 m): the camera's own pixel snapping, no shake.
+      expect(still.moved < 0.05 && still.flash === 0, `2D, shaking off: the camera still shook or flashed: ${JSON.stringify(still)}`)
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+    },
+  },
+  {
     name: 'Pause and change things that move by themselves (3D): moved while paused, they go on from the new place after Continue',
     async run(t) {
       const { app } = t

@@ -41,7 +41,9 @@ import { copySelection, hasTextSelection, pasteObjects } from '@/world/clipboard
 import { openToolOptions } from './tool-options'
 import { openFrameTime } from '@/perf/FrameTime'
 import { savedProgressStore } from '@/play/saved-progress'
-import { clearSavedProgress, setGameNavmesh } from '@/play/controller'
+import { clearSavedProgress, setGameNavmesh, setPlaySetting } from '@/play/controller'
+import { usePlayShaking } from '@/play/shaking'
+import { SHAKING_SETTING } from '@shared/effects/impact'
 import { useWalkableView } from '@/play/walkable-view'
 import { pauseEditStore, pausedEditing } from '@/play/edit/store'
 import { getPauseEditHandle } from '@/play/edit/handle'
@@ -694,6 +696,13 @@ export const COMMANDS = {
       clearSavedProgress()
       toast('Saved progress cleared', { id: 'play-save', description: 'Play starts a new game now.' })
     },
+  },
+  'play.lessShaking': {
+    label: 'Less shaking and flashing',
+    category: 'Play',
+    editor: true,
+    // The player's own setting (the game's Settings › Shaking and flashing), for Play of this project.
+    run: () => setPlaySetting(SHAKING_SETTING, usePlayShaking.getState().level === 'full' ? 'less' : 'full'),
   },
   'play.clearConsole': {
     label: 'Clear console',

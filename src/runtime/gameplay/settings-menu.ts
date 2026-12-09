@@ -1,6 +1,7 @@
 /**
  * The Settings screen (GameRules opens it from the pause menu and the title
- * card): sound volumes, full screen where the game can switch it, and the
+ * card): sound volumes, full screen where the game can switch it, how much
+ * the screen shakes and flashes (full, less, off), and the
  * player's own keys and controller buttons, on two pages drawn as the other
  * screens are (`gameplayUI(game).showScreen`, kinds "settings" and
  * "controls"), in the same look.
@@ -16,6 +17,7 @@
  * prompts, how to play, the title card's controls) shows the new keys.
  */
 import type { Game, SettingsControl, VolumeGroup } from '../api'
+import { SHAKING_LABELS, SHAKING_LEVELS, SHAKING_SETTING, shakingLevel, shakingScale, type ShakingLevel } from '@shared/effects/impact'
 import { EFFECT_GROUPS } from '../settings'
 import { menuPressed } from './pause'
 import { gameplayUI, type ScreenRow, type ScreenSpec } from './ui'
@@ -33,8 +35,23 @@ export const VOLUME_STEP = 0.1
 /** Seconds waiting for a key before it gives up. */
 export const WAIT_FOR_KEY = 8
 
+/** The player's "Shaking and flashing" (full, less, off), as `game.settings` keeps it. */
+export function shakingOf(game: Game): ShakingLevel {
+  return shakingLevel(game.settings.get(SHAKING_SETTING, 'full'))
+}
+
+/** How much of a screen shake or flash shows for this player (1 full, 0.3 less, 0 off): cameras that shake multiply by it. */
+export function shakingAmount(game: Game): number {
+  try {
+    return shakingScale(game.settings.get(SHAKING_SETTING, 'full'))
+  } catch {
+    return 1
+  }
+}
+
 export type SettingsItem =
   | { kind: 'volume'; label: string; groups: readonly VolumeGroup[] }
+  | { kind: 'shaking'; label: string }
   | { kind: 'fullscreen'; label: string }
   | { kind: 'controls'; label: string }
   | { kind: 'bind'; label: string; control: SettingsControl }
@@ -86,6 +103,8 @@ export class SettingsMenu {
       { kind: 'volume', label: 'Effects', groups: EFFECT_GROUPS },
     ]
     if (s.fullscreenAvailable) out.push({ kind: 'fullscreen', label: 'Full screen' })
+    // Screen shake and flashes (hits, explosions): turned down for players they bother.
+    out.push({ kind: 'shaking', label: 'Shaking and flashing' })
     if (s.controls().length) out.push({ kind: 'controls', label: 'Controls' })
     out.push({ kind: 'back', label: this.options.backLabel || 'Back' })
     return out
@@ -102,6 +121,7 @@ export class SettingsMenu {
         return { bar: v, value: `${Math.round(v * 100)}%` }
       }
       if (item.kind === 'fullscreen') return { value: s.fullscreen ? 'On' : 'Off' }
+      if (item.kind === 'shaking') return { value: SHAKING_LABELS[shakingOf(this.game)] }
       if (item.kind === 'controls') return { value: '›' }
       if (item.kind === 'bind') {
         const waiting = this.waiting?.index === i
@@ -182,6 +202,14 @@ export class SettingsMenu {
       this.draw()
     } else if (item.kind === 'fullscreen' && by !== 0) {
       this.setFullscreen(by > 0)
+    } else if (item.kind === 'shaking' && by !== 0) {
+      // Right: less and then off; left: back to full.
+      const at = SHAKING_LEVELS.indexOf(shakingOf(this.game))
+      const next = SHAKING_LEVELS[Math.max(0, Math.min(SHAKING_LEVELS.length - 1, at + (by > 0 ? 1 : -1)))]!
+      if (next === SHAKING_LEVELS[at]) return
+      this.game.settings.set(SHAKING_SETTING, next)
+      this.options.sound?.()
+      this.draw()
     }
   }
 
@@ -194,6 +222,13 @@ export class SettingsMenu {
       case 'fullscreen':
         this.setFullscreen(!this.game.settings.fullscreen)
         break
+      case 'shaking': {
+        // Enter goes round: full, less, off.
+        const at = SHAKING_LEVELS.indexOf(shakingOf(this.game))
+        this.game.settings.set(SHAKING_SETTING, SHAKING_LEVELS[(at + 1) % SHAKING_LEVELS.length]!)
+        this.draw()
+        break
+      }
       case 'controls':
         this.page = 'controls'
         this.selected = 0

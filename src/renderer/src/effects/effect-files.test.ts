@@ -200,6 +200,27 @@ describe('editing effect files', () => {
     expect(files.copyBuiltin('builtin:nope')).toBeNull()
   })
 
+  it("a copy is made in the project's effect style: its palette (colors moved) and its look", async () => {
+    const { useEffectStyle } = await import('./effect-style')
+    const { paletteColors } = await import('@shared/effects/picture')
+    const { defaultEffectStyle } = await import('@shared/effects/style')
+    const before = useEffectStyle.getState()
+    const colors = paletteColors('ember')!
+    useEffectStyle.setState({ style: { ...defaultEffectStyle(), palette: 'ember', look: 'chunky' }, colors, exists: true, loaded: true })
+    try {
+      const path = files.copyBuiltin('builtin:sparks')!
+      await files.flushEffectSaves(path)
+      const copy = read(path)
+      expect(copy.pixel).toMatchObject({ palette: 'ember', fps: 12, colors: 3 })
+      const on = new Set(colors)
+      for (const e of copy.emitters) for (const c of [e.color].flat() as string[]) expect(on.has(c), c).toBe(true)
+      // No hand marks: nothing here was set by the user.
+      expect(copy.hand).toBeUndefined()
+    } finally {
+      useEffectStyle.setState(before)
+    }
+  })
+
   it('"Make a copy for this object" gives only the selected object a new file', async () => {
     const path = 'effects/fire.effect.json'
     await open(path)

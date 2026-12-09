@@ -47,6 +47,7 @@ import { layerThumbnails } from './bridge'
 import { LayerSettings, layerAddress } from './LayerSettings'
 import { SliderSource } from '@/sliders/MakeSlider'
 import { FILL_ICONS } from './icons'
+import { AddDepthButton } from './DepthSettings'
 
 const ENTITY_DRAG = 'application/x-foliage-entities'
 const LAYER_DRAG = 'application/x-foliage-layer'
@@ -138,6 +139,7 @@ export function LayersPanel() {
             <Switch checked={preview} onCheckedChange={setPreview} label="Depth" aria-label="Preview depth while panning" />
           </span>
         </Tooltip>
+        <AddDepthButton />
         <AddLayerMenu />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto py-1" role="listbox" aria-label="Layers">
@@ -216,6 +218,8 @@ function LayerRow({ layer, active, thumb, drop, canDelete, onSelect, onDragOver,
     layer.fill ? FILL_LABELS[layer.fill.kind] : null,
     Math.abs(layer.parallax[0] - 1) > 0.02 || Math.abs(layer.parallax[1] - 1) > 0.02 ? depthLabel(layer.parallax[0]) : null,
     layer.light ? 'Lit' : null,
+    layer.haze && layer.haze.amount > 0 ? 'Haze' : null,
+    layer.blur ? 'Blur' : null,
     layer.opacity < 0.995 ? `${Math.round(layer.opacity * 100)}%` : null,
   ].filter(Boolean)
   return (

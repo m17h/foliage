@@ -120,7 +120,7 @@ export function setSpritePixelSnap(enabled: boolean, width: number, height: numb
   spritePixelSnap.value.set(enabled ? 1 : 0, Math.max(1, width), Math.max(1, height))
 }
 
-const SNAP_CHUNK = /* glsl */ `#include <project>
+const SNAP_CHUNK = /* glsl */ `#include <project_vertex>
 if ( spriteSnap.x > 0.5 && projectionMatrix[ 3 ][ 3 ] == 1.0 ) {
 	// Move the whole quad so its bottom-left corner lands on a screen pixel: art pixels
 	// then cover whole screen pixels and never shimmer while things move.
@@ -141,7 +141,7 @@ function patchSpriteShader(material: Material, lit: boolean, pixelSnap: boolean)
   material.onBeforeCompile = (shader) => {
     if (pixelSnap) {
       shader.uniforms.spriteSnap = spritePixelSnap
-      shader.vertexShader = 'uniform vec3 spriteSnap;\n' + shader.vertexShader.replace('#include <project>', SNAP_CHUNK)
+      shader.vertexShader = 'uniform vec3 spriteSnap;\n' + shader.vertexShader.replace('#include <project_vertex>', SNAP_CHUNK)
     }
     if (lit) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', '')
   }

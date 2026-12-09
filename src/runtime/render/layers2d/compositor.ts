@@ -15,7 +15,8 @@
  *     premultiplied): its fill, its objects, its 2D light (light mask of
  *     its sprites, the fill light and lights as pools and cones, light from
  *     glowing sprites; other objects such as effects keep their own light
- *     and are drawn over its sprites after), then it is mixed onto the
+ *     and are drawn over its sprites after), its painted depth (haze, and
+ *     blur at reduced resolution: ./depth.ts), then it is mixed onto the
  *     picture on display colors with its tint, opacity and mixing mode.
  *     Light the buffer holds beyond what covers it (additive effects, light
  *     brighter than the art) is added on top.
@@ -81,6 +82,7 @@ import {
   type Light,
   type Material,
   type Object3D,
+  type Texture,
   type WebGLRenderer,
 } from 'three'
 import { mixIndex, type Fill, type Layer2D, FILL_KINDS } from '@shared/layers2d/format'
@@ -113,6 +115,8 @@ import { generatedNormalTexture, textureGlowColor } from './normals'
 import { isTiled, planLayers, type LayerFacts } from './plan'
 import type { TileLights } from '../../tilemap/view'
 import { bindColorCycles } from '../color-cycle'
+import { depthShown } from '@shared/layers2d/depth'
+import { LayerDepth } from './depth'
 
 /** What the compositor needs to know about the scene beyond its environment. */
 export interface Flat2DScene {
@@ -352,6 +356,8 @@ export class Flat2DRenderer {
   private readonly glows = new GlowMaterials()
   private readonly fx = new Map<SpriteView, FxMaterial>()
   private readonly extras = new SpriteExtras()
+  /** Painted depth: haze and blur of layers drawn apart (./depth.ts). */
+  private readonly depth = new LayerDepth((material, target) => this.drawQuad(material, target))
   private readonly cameras: AnyCamera[] = []
   /** Targets per size (the view and, now and then, a preview of another size). */
   private targetSets: Targets[] = []
@@ -913,7 +919,7 @@ export class Flat2DRenderer {
           }
         }
         const drawn = solo !== null ? layer.id === solo : layer.visible && layer.opacity > 0 && (group.length > 0 || !!layer.fill)
-        facts[i] = { drawn, seeThrough, tintable, tiled: isTiled(tiles[i]!) }
+        facts[i] = { drawn, seeThrough, tintable, tiled: isTiled(tiles[i]!), depth: depthShown(layer, ppu > 0) }
       })
 
       // three's own lighting (lit sprites and meshes) in the file's units while drawing.
@@ -988,7 +994,7 @@ export class Flat2DRenderer {
         stats.layers++
         stats.objects += group.length
         // Only a fill (a wash, mist, clouds...) with a simple mix: straight onto the picture, no buffer of its own.
-        if (layer.fill && group.length === 0 && !layer.light && solo === null && this.simpleMaterials.has(mixIndex(layer.mix))) {
+        if (layer.fill && group.length === 0 && !layer.light && !facts[i]!.depth && solo === null && this.simpleMaterials.has(mixIndex(layer.mix))) {
           this.drawFillDirect(layer, rect, pixel, picture, this.time + (this.ownTime.get(layer.id) ?? 0))
           continue
         }
@@ -1053,14 +1059,16 @@ export class Flat2DRenderer {
             for (const object of others) object.visible = false
           }
         }
+        // Painted depth: haze onto the layer, then its blur (a smaller copy) is what is mixed.
+        const shown = facts[i]!.depth ? this.depth.apply(layer, layerTarget, { unitsPerPixel: step, pixelArt: ppu > 0, width: T.width, height: T.height }) : layerTarget.texture
         if (solo !== null) {
           this.clear(output, 0, 0, 0, 0)
-          this.soloMaterial.uniforms.tLayer!.value = layerTarget.texture
+          this.soloMaterial.uniforms.tLayer!.value = shown
           this.drawQuad(this.soloMaterial, output)
           break
         }
         if (glowSprites.length) glowUsed = this.drawGlows(group, cam, tiles[i]!) || glowUsed
-        this.composite(layer, layerTarget, picture)
+        this.composite(layer, shown, picture)
       }
 
       if (solo === null) {
@@ -1105,13 +1113,13 @@ export class Flat2DRenderer {
   }
 
   /** Mixes a layer's own picture onto the picture below. */
-  private composite(layer: Layer2D, layerTarget: WebGLRenderTarget, picture: WebGLRenderTarget | null): void {
+  private composite(layer: Layer2D, layerTexture: Texture, picture: WebGLRenderTarget | null): void {
     const mode = mixIndex(layer.mix)
     const tint = hexToLinear(layer.tint)
     const simple = this.simpleMaterials.get(mode)
     if (simple) {
       const u = simple.uniforms
-      u.tLayer!.value = layerTarget.texture
+      u.tLayer!.value = layerTexture
       u.uOpacity!.value = layer.opacity
       ;(u.uTint!.value as Vector3).fromArray(tint)
       this.drawQuad(simple, picture)
@@ -1120,7 +1128,7 @@ export class Flat2DRenderer {
     const backdrop = this.copyPicture(picture)
     const u = this.advancedMaterial.uniforms
     u.tBackdrop!.value = backdrop
-    u.tLayer!.value = layerTarget.texture
+    u.tLayer!.value = layerTexture
     u.uOpacity!.value = layer.opacity
     ;(u.uTint!.value as Vector3).fromArray(tint)
     u.uMode!.value = mode
@@ -1407,10 +1415,12 @@ export class Flat2DRenderer {
   /** The GPU context came back: targets are rebuilt on the next frame. */
   contextRestored(): void {
     this.disposeTargets()
+    this.depth.reset()
   }
 
   dispose(): void {
     this.disposeTargets()
+    this.depth.dispose()
     for (const fx of this.fx.values()) fx.dispose()
     this.fx.clear()
     this.extras.dispose()

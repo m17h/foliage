@@ -44,6 +44,7 @@ import {
   type SceneDoc,
 } from '../scene'
 import { FillSchema, Layer2DSchema, Light2DSettingsSchema, ScreenSchema, type Layer2D } from '../layers2d/format'
+import { HazeSchema } from '../layers2d/depth'
 import { WeatherSchema } from '../effects/weather'
 import { SceneSoundSchema } from '../sound/scene'
 import { ScatterTypeSchema, TerrainDocSchema, TerrainLayerSchema, WaterSchema, type TerrainDoc } from '../terrain/format'
@@ -400,10 +401,13 @@ export function layerValue(layer: Layer2D, segs: readonly string[]): { value: Ta
   const direct = getPath(layer, segs)
   if (direct !== undefined) return { value: direct as TargetValue, present: true }
   if (segs[0] === 'fill' && !layer.fill) return { value: getPath(FillSchema.parse({}), segs.slice(1)) as TargetValue | undefined, present: false }
+  // Painted depth the layer does not have yet: sharp (blur 0), no haze (amount 0).
+  if (segs.length === 1 && segs[0] === 'blur') return { value: 0, present: false }
+  if (segs[0] === 'haze' && !layer.haze) return { value: getPath({ ...HazeSchema.parse({}), amount: 0 }, segs.slice(1)) as TargetValue | undefined, present: false }
   return { value: undefined, present: false }
 }
 
-/** A copy of the layer with the field set; `undefined` on a fill field removes the fill (it was not there). */
+/** A copy of the layer with the field set; `undefined` on a fill, haze or blur field removes it (it was not there). */
 export function withLayerValue(layer: Layer2D, segs: readonly string[], value: TargetValue | undefined): Layer2D {
   if (value === undefined) {
     if (segs[0] === 'fill' && layer.fill) {
@@ -411,9 +415,14 @@ export function withLayerValue(layer: Layer2D, segs: readonly string[], value: T
       delete next.fill
       return next
     }
+    if ((segs[0] === 'haze' && layer.haze) || (segs[0] === 'blur' && layer.blur !== undefined)) {
+      const next = { ...layer }
+      delete next[segs[0]]
+      return next
+    }
     return layer
   }
-  const base = segs[0] === 'fill' && !layer.fill ? { ...layer, fill: FillSchema.parse({}) } : layer
+  const base = segs[0] === 'fill' && !layer.fill ? { ...layer, fill: FillSchema.parse({}) } : segs[0] === 'haze' && !layer.haze ? { ...layer, haze: HazeSchema.parse({}) } : layer
   return setPath(base, segs, value) as Layer2D
 }
 

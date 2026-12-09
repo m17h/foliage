@@ -211,7 +211,22 @@ const CameraSection = memo(function CameraSection({ ids }: { ids: readonly strin
           {pixelPerfect ? <SectionNote>Use the same number as your sprite sheets.</SectionNote> : null}
         </>
       ) : null}
-      <More id="inspector.camera" changed={changed('camera', comps, ['near', 'far'])}>
+      <More id="inspector.camera" changed={changed('camera', comps, ['near', 'far']) || comps.some((c) => c.pixelArtMotion === true)}>
+      {pixelPerfect ? (
+        <>
+          <Field label="Motion" hint="Pixel-art motion: sprites move in whole art pixels, never between the pixels of the world behind them (a retro style). Off: they move in screen pixels, smoother.">
+            <BoundCheckbox
+              ids={ids}
+              values={comps.map((c) => c.pixelArtMotion === true)}
+              label={label}
+              apply={setField('camera', 'pixelArtMotion')}
+              text="Pixel-art motion"
+              aria-label="Pixel-art motion"
+            />
+          </Field>
+          <SectionNote>Sprites step one art pixel at a time, like old consoles.</SectionNote>
+        </>
+      ) : null}
       <Field label="Clip planes" hint="The camera sees nothing nearer than N or farther than F (near and far clipping)">
         <FieldRow>
           <BoundNumber

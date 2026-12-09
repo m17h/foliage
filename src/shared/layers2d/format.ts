@@ -19,6 +19,7 @@
  * `light2d` (how 2D light falls). All optional: see the spreads at the end.
  */
 import { z } from 'zod'
+import { LayerDepthShape } from './depth'
 
 const HexColor = z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, 'Expected a hex color like "#aabbcc"')
 const Vec2 = z.tuple([z.number(), z.number()])
@@ -168,6 +169,8 @@ export const Layer2DSchema = z.object({
   light: z.boolean().default(false),
   /** A generated fill drawn before the layer's objects. */
   fill: FillSchema.optional(),
+  /** Painted depth: `blur`, `blurPixelArt`, `haze` (./depth.ts). */
+  ...LayerDepthShape,
 })
 export type Layer2D = z.infer<typeof Layer2DSchema>
 

@@ -114,6 +114,12 @@ export const CameraComponentSchema = z.object({
   pixelPerfect: z.boolean().default(false),
   /** With `pixelPerfect`: art pixels per world unit; use the same value as the sprite sheets. */
   pixelsPerUnit: z.number().positive().default(16),
+  /**
+   * With `pixelPerfect`, a retro style: pixel-art sprites move in whole art
+   * pixels (never between the pixels of the world behind them) while the
+   * camera still scrolls smoothly. Off (default): they move in screen pixels.
+   */
+  pixelArtMotion: z.boolean().optional(),
 })
 export type CameraComponent = z.infer<typeof CameraComponentSchema>
 

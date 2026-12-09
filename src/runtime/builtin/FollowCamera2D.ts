@@ -5,7 +5,9 @@ import { defineBehavior, shakingAmount } from 'engine'
  * A 2D camera that follows the player smoothly: it looks ahead the way they
  * run, ignores small hops (a vertical dead zone), can keep the view inside
  * the level's edges whatever the window size, and moves in whole screen
- * pixels so pixel art never shimmers. Put it on the object with the camera.
+ * pixels so pixel art never shimmers. While it follows, it steps exactly
+ * when the player's sprite steps, so the player holds still on the screen
+ * (no one-pixel wobble). Put it on the object with the camera.
  * "Follow" on Automatic finds the player character.
  *
  * Shake the screen from anywhere: `game.events.emit('camera-shake', {
@@ -32,6 +34,54 @@ export function viewHalfSize(camera: THREE.Camera, distance: number, target = ne
     return target.set(half * camera.aspect, half)
   }
   return target.set(0, 0)
+}
+
+/** One axis of a camera that keeps its target steady on screen (see `steadyAxis`). */
+export interface SteadyAxis {
+  /** Fraction of a pixel added to the camera before rounding (held while not following together). */
+  phase: number
+  /** Where the target was drawn last frame, pixels from the camera (null: not yet). */
+  screen: number | null
+  camera: number | null
+  target: number | null
+}
+
+export const steadyAxisState = (): SteadyAxis => ({ phase: 0, screen: null, camera: null, target: null })
+
+/** How far (pixels) the target may drift from where it is drawn before it is drawn a pixel over: keeps it from flickering between two. */
+const STEADY_HOLD = 0.3
+
+/**
+ * Rounds a camera to whole screen pixels along one axis so the target it
+ * follows holds still on screen. `camera` is where the camera wants to be and
+ * `target` where the target's sprite is drawn from (its corner), both in
+ * screen pixels. Rounding each on its own makes a followed player wobble a
+ * pixel back and forth; here, while the two move together, the camera steps
+ * exactly when the target does. When they don't (the camera easing to a
+ * stop, a jump inside the dead zone, a shake) the camera keeps its rounding
+ * and the world stays still. Returns the camera's whole pixel.
+ *
+ * With "Pixel-art motion" the target is drawn in whole art pixels (a
+ * staircase): `moving` is where it really is (whether they move together is
+ * judged on that) and `step` the art pixel's size in screen pixels, so the
+ * camera steps an art pixel at a time with it.
+ */
+export function steadyAxis(s: SteadyAxis, camera: number, target: number, moving = target, step = 1): number {
+  const dc = s.camera === null ? 0 : camera - s.camera
+  const dt = s.target === null ? 0 : moving - s.target
+  s.camera = camera
+  s.target = moving
+  const together = Math.abs(dt) > 1e-4 && Math.abs(dc - dt) <= 0.25 * Math.abs(dt) + 0.02
+  if (together || s.screen === null) {
+    const d = target - camera
+    // In art pixels the drawn target sits up to half an art pixel from where it really is: that is held too.
+    const limit = 0.5 + STEADY_HOLD + (step > 1 ? step / 2 : 0)
+    if (s.screen === null || Math.abs(d - s.screen) > limit) s.screen = Math.round(d)
+    s.phase = d - s.screen
+  }
+  const k = Math.round(camera + s.phase)
+  s.screen = Math.round(target) - k
+  return k
 }
 
 export default defineBehavior({
@@ -79,6 +129,40 @@ export default defineBehavior({
     /** Seen from above (nothing falls): look ahead and keep a dead zone both ways. */
     const fromAbove = () => game.physics.gravity.lengthSq() < 1e-6
 
+    /** The camera's rounding per axis, keeping the followed target steady on screen. */
+    const steadyX = steadyAxisState()
+    const steadyY = steadyAxisState()
+    const corner = new THREE.Vector3()
+
+    /**
+     * Where the target's sprite is drawn from, in screen pixels (the sprite snaps its corner to a
+     * whole pixel, or with the camera's "Pixel-art motion" to a whole art pixel); its position
+     * when it has no sprite. Measured as it will be drawn this frame.
+     */
+    const drawnAt = (step: number): { x: number; y: number; rawX: number; rawY: number; art: number } | null => {
+      const t = target()
+      if (!t) return null
+      const mesh = t.sprite?.object
+      let x: number
+      let y: number
+      if (mesh?.parent) {
+        mesh.updateWorldMatrix(true, false)
+        const e = mesh.matrixWorld.elements
+        x = e[12]! - 0.5 * e[0]! - 0.5 * e[4]!
+        y = e[13]! - 0.5 * e[1]! - 0.5 * e[5]!
+      } else {
+        t.getWorldPosition(corner)
+        x = corner.x
+        y = corner.y
+      }
+      // Screen pixels count from the view's edge: half the drawing buffer from its middle.
+      const ox = buffer.x / 2
+      const oy = buffer.y / 2
+      const art = Number((entity.camera ?? game.camera)?.userData?.artPixelMotion) || 0
+      if (!(art > 0)) return { x: x / step + ox, y: y / step + oy, rawX: x / step + ox, rawY: y / step + oy, art: 1 }
+      return { x: Math.round(x * art) / art / step + ox, y: Math.round(y * art) / art / step + oy, rawX: x / step + ox, rawY: y / step + oy, art: 1 / art / step }
+    }
+
     /** Size of one screen pixel in world units (0 when unknown). */
     const pixel = () => {
       const camera = entity.camera ?? game.camera
@@ -110,8 +194,21 @@ export default defineBehavior({
         y += Math.cos(shakeTime * 57) * shakeStrength * fade
       }
       const step = params.pixelSnap ? pixel() : 0
-      entity.position.x = step > 0 ? Math.round(x / step) * step : x
-      entity.position.y = step > 0 ? Math.round(y / step) * step : y
+      if (!(step > 0)) {
+        entity.position.x = x
+        entity.position.y = y
+        return
+      }
+      // Whole pixels, stepping with the target while following it (it holds still on screen).
+      const at = drawnAt(step)
+      entity.position.x = (at ? steadyAxis(steadyX, x / step, at.x, at.rawX, at.art) : Math.round(x / step)) * step
+      entity.position.y = (at ? steadyAxis(steadyY, y / step, at.y, at.rawY, at.art) : Math.round(y / step)) * step
+    }
+
+    /** A jump (start, respawn, door): the camera's rounding starts over. */
+    const restart = () => {
+      Object.assign(steadyX, steadyAxisState())
+      Object.assign(steadyY, steadyAxisState())
     }
 
     const shake = (strength = 0.25, seconds = 0.35, scaled = false) => {
@@ -147,6 +244,7 @@ export default defineBehavior({
         vxs = 0
         still = 0
         runDir = 0
+        restart()
         place(goal.x, goal.y, 0)
       },
 
@@ -158,6 +256,7 @@ export default defineBehavior({
         aimY = goal.y
         lastX = goal.x
         lastY = goal.y
+        restart()
         place(goal.x, goal.y, 0)
       },
 

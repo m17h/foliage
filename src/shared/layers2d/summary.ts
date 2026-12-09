@@ -28,6 +28,8 @@ export function layerSummary(doc: Doc): string[] {
     if (l.offset[0] || l.offset[1]) parts.push(`offset ${vec(l.offset)}`)
     if (l.repeat !== 'none') parts.push(`repeat ${l.repeat}`)
     if (l.light) parts.push('lit')
+    if (l.haze && l.haze.amount > 0) parts.push(`haze ${l.haze.color} ${vec([l.haze.amount])}`)
+    if (l.blur) parts.push(`blur ${vec([l.blur])}${l.blurPixelArt ? ' (pixel art too)' : ''}`)
     const n = counts.get(l.id) ?? 0
     parts.push(`${n} object${n === 1 ? '' : 's'}`)
     const by = layerLockedBy(l)

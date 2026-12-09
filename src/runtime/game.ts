@@ -30,6 +30,7 @@ import { MaterialLibrary } from './render/materials/library'
 import { SurfaceSystem } from './render/surfaces/system'
 import { setSurfaceQuality } from './render/surfaces/settings'
 import { setSpritePixelSnap, SpriteAssets } from './render/sprites'
+import { ArtMotion } from './render/sprites/art-motion'
 import { createModelDecoders, ModelAssets, type DisposableModelDecoders } from './render/models'
 import { currentOwner, EventBus, Scope, setFallbackOwner, Timers, withOwner } from './scope'
 import { Tweens } from './tween'
@@ -1379,9 +1380,13 @@ ${error}`)
   }
 
   private readonly _drawingBuffer = new Vector2()
+  private readonly artMotion = new ArtMotion()
+  /** Art pixels per unit pixel-art sprites step by this frame (0: screen pixels). */
+  private artMotionPpu = 0
   /** Runs after world matrices are updated, right before drawing. */
   private readonly prepareRender = (camera: PerspectiveCamera | OrthographicCamera) => {
     this.world.faceCamera(camera)
+    if (this.artMotionPpu > 0) this.artMotion.snap(this.world.activeSpriteViews(), this.artMotionPpu)
     this.world.prepareTerrains(camera, this.view.renderer, this.clock.elapsed)
     // Plants and banners lean with the wind (game.effects.wind) and bend where things pass (before tile maps draw theirs).
     const at = camera.matrixWorld.elements
@@ -1405,12 +1410,15 @@ ${error}`)
       const snap = !this.editCamera && !!component && component.projection === 'orthographic' && component.pixelPerfect && this.active instanceof OrthographicCamera
       const size = this.view.renderer.getDrawingBufferSize(this._drawingBuffer)
       setSpritePixelSnap(snap, size.x, size.y)
+      // The camera's "Pixel-art motion": pixel-art sprites drawn in whole art pixels (prepareRender).
+      this.artMotionPpu = snap && component?.pixelArtMotion ? component.pixelsPerUnit : 0
       if (this.view.look) this.view.look.filters.time = this.clock.elapsed
       // An effect's shake when no follow camera shakes by itself (not while looking around).
       if (!this.editCamera) this.impact.beforeDraw(camera)
       try {
         this.view.render(camera, this.prepareRender)
       } finally {
+        this.artMotion.restore()
         this.impact.afterDraw()
       }
       // Pixelate coming in makes its blocks from this frame (read now, while the drawing is intact).

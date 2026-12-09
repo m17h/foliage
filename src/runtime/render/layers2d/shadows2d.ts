@@ -53,6 +53,9 @@ import {
   Vector4,
   WebGLRenderTarget,
   NoBlending,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  ZeroFactor,
   Color,
   type Material,
   type Object3D,
@@ -67,7 +70,7 @@ import type { SpriteView } from '../sprites'
 import type { TilemapView } from '../../tilemap/view'
 import type { LayeredSprite } from './sprite-fx'
 import type { Rect } from './math'
-import { pickShadowLights, type ShadowLight } from './shadow-math'
+import { pickShadowLights } from './shadow-math'
 import {
   DEPTH_RANGE,
   LIGHT_SHADOW_PARS,
@@ -139,6 +142,11 @@ interface MapEntry {
 export class Shadows2D {
   /** The light material of layers that receive shadows (shares the plain light material's uniforms). */
   readonly material: ShaderMaterial
+  /**
+   * Drawn for each casting light before the lights (`darkness`): takes the fill light out of that light's
+   * shadow, most near the light (the light buffer then holds only the fill). Shares the uniforms too.
+   */
+  readonly darkenMaterial: ShaderMaterial
   /** Shadows are drawn this frame (`prepare` found receivers and casting lights). */
   ready = false
   private readonly occluderSprites: { view: SpriteView; layer: number }[] = []
@@ -178,6 +186,7 @@ export class Shadows2D {
         uMinAngle: { value: 0.01 },
         uEdge: { value: 0.05 },
         uShadowStrength: { value: 1 },
+        uDarken: { value: 0 },
         uSunReach: { value: SUN_REACH },
         uStandLift: { value: 0.1 },
       },
@@ -197,6 +206,19 @@ export class Shadows2D {
     m.blendDstAlpha = lightMaterial.blendDstAlpha
     m.transparent = true
     m.name = 'Light2DShadowed'
+    // The same shader, ending early with how much of the fill goes: the buffer keeps (1 - that) of itself.
+    const d = (this.darkenMaterial = this.material.clone())
+    d.uniforms = this.material.uniforms
+    d.defines = { LIGHT_SHADOWS: '', SHADOW_DARKEN: '' }
+    d.blending = CustomBlending
+    d.blendEquation = AddEquation
+    d.blendEquationAlpha = AddEquation
+    d.blendSrc = ZeroFactor
+    d.blendDst = OneMinusSrcAlphaFactor
+    d.blendSrcAlpha = ZeroFactor
+    d.blendDstAlpha = OneFactor
+    d.transparent = true
+    d.name = 'Light2DShadowDarken'
 
     this.polarMaterial = new ShaderMaterial({
       vertexShader: /* glsl */ `void main() { gl_Position = vec4( position.xy * 2.0, 0.0, 1.0 ); }`,
@@ -396,6 +418,20 @@ export class Shadows2D {
     u.uShadowStrength!.value = light.shadowStrength ?? 1
     // The light's apparent size: softer lights and softer scene shadows give wider penumbrae.
     u.uLightSize!.value = soft * 2 * (0.12 + 0.88 * light.softness) * reach * 0.2
+  }
+
+  /**
+   * How much of the fill light a casting light's shadow takes near the light (0: none, then nothing is
+   * drawn for it): the scene's darkness, less for a light that is dim beside the fill (its shadow would be
+   * no darker than the fill around it). The sun's shadows already carry the fill's share.
+   */
+  darkenFor(light: ShadowFrameLight, ambient: Vector3): number {
+    const darkness = this.settings?.darkness ?? 0
+    if (!(darkness > 0) || light.kind === 2 || !this.casts(light)) return 0
+    const l = luminance(light.color)
+    const a = luminance(ambient)
+    const share = l + a > 1e-6 ? Math.min(1, (2 * l) / (l + a)) : 0
+    return darkness * share * (light.shadowStrength ?? 1)
   }
 
   /** A light is drawn with shadows in a receiving layer. */
@@ -623,6 +659,7 @@ export class Shadows2D {
     this.mask = null
     this.polar = null
     this.material.dispose()
+    this.darkenMaterial.dispose()
     this.polarMaterial.dispose()
     this.polarQuad.geometry.dispose()
     this.tileGeometry.dispose()

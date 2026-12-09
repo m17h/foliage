@@ -88,16 +88,48 @@ export function sceneViewHeight(doc: Pick<Doc, 'entities'>): number {
   return Math.max(0.01, 2 * Math.tan(((camera.fov * Math.PI) / 180) / 2) * distance)
 }
 
-/** A good air color for a scene: the horizon of its sky gradient, else its sky color, else its background. */
+const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
+
+function hexRgb(hex: string): [number, number, number] {
+  let h = hex.replace('#', '')
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('')
+  const n = Number.parseInt(h, 16)
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
+}
+
+const rgbHex = (c: readonly number[]) => '#' + c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('')
+
+/**
+ * A good air color for a scene: what its sky looks like near the horizon. The background, then each
+ * sky fill in front of it as it mixes: a gradient's last color or a flat color, covering (normal) or
+ * glowing over it (screen, add: a sky glow layer lightens the sky, it does not replace it).
+ */
 export function suggestedHazeColor(doc: Doc): string {
+  const bg = doc.environment?.background
+  let sky: [number, number, number] = hexRgb(typeof bg === 'string' && HEX.test(bg) ? bg : '#a9bcd6')
   for (const layer of doc.layers ?? []) {
     const fill = layer.fill
-    if (!fill || !layer.visible) continue
-    if (fill.kind === 'gradient' && fill.colors?.length) return fill.colors[fill.colors.length - 1]!
-    if (fill.kind === 'gradient' || (fill.kind === 'color' && layer.mix === 'normal')) return fill.color
+    if (!fill || !layer.visible || (fill.kind !== 'gradient' && fill.kind !== 'color')) continue
+    const hex = fill.kind === 'gradient' && fill.colors?.length ? fill.colors[fill.colors.length - 1]! : fill.color
+    if (!HEX.test(hex)) continue
+    const c = hexRgb(hex)
+    const k = Math.min(1, Math.max(0, layer.opacity ?? 1))
+    if (layer.mix === 'normal') sky = [0, 1, 2].map((i) => sky[i]! + (c[i]! - sky[i]!) * k) as [number, number, number]
+    else if (layer.mix === 'screen') sky = [0, 1, 2].map((i) => 1 - (1 - sky[i]!) * (1 - c[i]! * k)) as [number, number, number]
+    else if (layer.mix === 'add') sky = [0, 1, 2].map((i) => sky[i]! + c[i]! * k) as [number, number, number]
   }
-  const bg = doc.environment?.background
-  return typeof bg === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(bg) ? bg : '#a9bcd6'
+  return rgbHex(sky)
+}
+
+/**
+ * How much "Add depth" hazes by default: less in a dark scene (a night sky, a cave), where far layers
+ * fading into a dark air soon read as gone, more in a bright one.
+ */
+export function defaultHazeFor(airColor: string): number {
+  const [r, g, b] = hexRgb(HEX.test(airColor) ? airColor : '#a9bcd6')
+  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  const t = Math.min(1, Math.max(0, (light - 0.15) / 0.35))
+  return Math.round((0.25 + 0.25 * t * t * (3 - 2 * t)) * 100) / 100
 }
 
 // --- "Add depth" ------------------------------------------------------------------
@@ -119,7 +151,8 @@ export const FAR_BLUR = 0.012
 export const NEAR_BLUR = 0.04
 
 export function defaultDepthOptions(doc: Doc): DepthOptions {
-  return { haze: 0.5, blur: 0.5, color: suggestedHazeColor(doc), focus: 1 }
+  const color = suggestedHazeColor(doc)
+  return { haze: defaultHazeFor(color), blur: 0.5, color, focus: 1 }
 }
 
 /**

@@ -138,6 +138,7 @@ export const LIGHT_SHADOW_PARS = /* glsl */ `
   uniform float uMinAngle;
   uniform float uEdge;
   uniform float uShadowStrength;
+  uniform float uDarken;
   uniform float uSunReach;
   uniform float uStandLift;
 

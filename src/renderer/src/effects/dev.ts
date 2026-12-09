@@ -21,6 +21,7 @@ import { getViewportHandle } from '@/viewport/handle'
 import { editorPictures } from './pictures'
 import type { EffectDoc } from '@shared/effects/format'
 import { renderGallery, type GalleryOptions } from './gallery'
+import { drawThumbStrip, THUMB_FRAMES, THUMB_H, THUMB_W } from './effect-thumbs'
 
 export function installEffectsDevHooks(): void {
   if (!DEV_HOOKS || typeof window === 'undefined') return
@@ -53,6 +54,41 @@ export function installEffectsDevHooks(): void {
     async strip(id: string, width = 120, height = 90, frames = 12, pixel = false) {
       await editorPictures.load(builtinEffect(id)!)
       return renderThumbnailStrip(builtinEffect(id)!, width, height, frames, pixel ? { pixel, pixelsPerUnit: 16 } : {}).url
+    },
+    /**
+     * The picker's moving thumbnails of several built-ins, every frame side by side (2D pixel art, then 3D),
+     * exactly as the picker draws them, in one PNG data URL (scripts/effect-gallery.mjs --strips).
+     */
+    async stripSheet(ids: string[]) {
+      const rows: { label: string; strip: { url: string; seconds: number } }[] = []
+      for (const id of ids) {
+        const doc = builtinEffect(id)
+        if (!doc) continue
+        await editorPictures.load(doc)
+        for (const pixel of [true, false]) rows.push({ label: `${doc.name} · ${pixel ? '2D pixel art' : '3D'}`, strip: drawThumbStrip(doc, pixel) })
+      }
+      const w = THUMB_W
+      const h = THUMB_H
+      const label = 18
+      const canvas = document.createElement('canvas')
+      canvas.width = w * THUMB_FRAMES
+      canvas.height = Math.max(1, rows.length * (h + label))
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = '#101216'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      ctx.font = '12px system-ui, sans-serif'
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r]!
+        const image = new Image()
+        image.src = row.strip.url
+        await image.decode()
+        const top = r * (h + label)
+        ctx.fillStyle = '#c9ced8'
+        ctx.fillText(`${row.label} · plays ${row.strip.seconds.toFixed(2)} s`, 6, top + 13)
+        ctx.imageSmoothingEnabled = false
+        ctx.drawImage(image, 0, 0, image.width, image.height, 0, top + label, w * THUMB_FRAMES, h)
+      }
+      return canvas.toDataURL('image/png')
     },
     /** Which moments a moving thumbnail shows and how long it plays (stage.ts `stripPlan`). */
     async stripPlan(id: string, frames = 14, pixel = false) {

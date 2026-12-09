@@ -7,8 +7,9 @@
  * layer's transparency is respected: a blurred tree's edge fades out
  * without a dark or light fringe, and haze colors only what the layer
  * covers.
- *   - Haze is one blended quad onto the buffer: color x amount x coverage
- *     + the layer x (1 - amount).
+ *   - Haze is one quad from the buffer into a copy, mixing each pixel toward
+ *     the air's color in display colors (so an amount means what it says),
+ *     keeping its coverage.
  *   - Blur is a Gaussian at reduced resolution: the buffer is halved
  *     (a 4 x 4 tent per step, so moving art does not flicker) until the
  *     blur is at most a few pixels there, then blurred across and down.
@@ -18,26 +19,27 @@
  * Nothing here runs unless a layer has depth (no cost otherwise).
  */
 import {
-  AddEquation,
-  CustomBlending,
-  DstAlphaFactor,
   HalfFloatType,
   LinearFilter,
   NoBlending,
-  OneFactor,
-  OneMinusSrcAlphaFactor,
   RGBAFormat,
   ShaderMaterial,
   Vector2,
   Vector3,
   WebGLRenderTarget,
-  ZeroFactor,
   type Texture,
 } from 'three'
 import type { Layer2D } from '@shared/layers2d/format'
 import { blurShown, hazeShown } from '@shared/layers2d/depth'
-import { hexToLinear } from './math'
-import { QUAD_VERTEX } from './shaders'
+import { COLOR_FUNCTIONS, QUAD_VERTEX } from './shaders'
+
+/** A hex color as display (sRGB) values 0..1. */
+function hexToDisplay(hex: string): [number, number, number] {
+  let h = hex.replace('#', '')
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('')
+  const n = Number.parseInt(h, 16)
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
+}
 
 /** Most taps on each side of the Gaussian. */
 const MAX_TAPS = 12
@@ -46,12 +48,27 @@ const MAX_DOWN = 16
 /** The blur at the reduced size stays at most this many of its pixels (sigma), so it stays smooth. */
 const SIGMA_PER_LEVEL = 3
 
+/**
+ * Haze, mixed in display colors (as a painter mixes, and as the number reads: 0.3 is 30% of the way to
+ * the air's color on screen; mixing linear light would let a bright color take over far more). The
+ * layer's buffer is linear and premultiplied; light brighter than white (a lit layer's highlights) keeps
+ * its extra, faded by the haze.
+ */
 const HAZE_FRAGMENT = /* glsl */ `
+  ${COLOR_FUNCTIONS}
+  uniform sampler2D tSource;
   uniform vec3 uColor;
   uniform float uAmount;
+  varying vec2 vUv;
   void main() {
-    // Blending: rgb = this x the layer's coverage + the layer x (1 - amount); coverage unchanged.
-    gl_FragColor = vec4( uColor * uAmount, uAmount );
+    vec4 c = texture2D( tSource, vUv );
+    if ( c.a <= 1e-5 ) {
+      gl_FragColor = c;
+      return;
+    }
+    vec3 lin = max( c.rgb / c.a, 0.0 );
+    vec3 mixed = toLinear( mix( toDisplay( lin ), uColor, uAmount ) ) + max( lin - 1.0, 0.0 ) * ( 1.0 - uAmount );
+    gl_FragColor = vec4( mixed * c.a, c.a );
   }
 `
 
@@ -171,15 +188,7 @@ export class LayerDepth {
   blurred = 0
 
   constructor(private readonly drawQuad: (material: ShaderMaterial, target: WebGLRenderTarget | null) => void) {
-    this.haze = quad(HAZE_FRAGMENT, { uColor: { value: new Vector3(1, 1, 1) }, uAmount: { value: 0 } })
-    this.haze.blending = CustomBlending
-    this.haze.blendEquation = AddEquation
-    this.haze.blendEquationAlpha = AddEquation
-    this.haze.blendSrc = DstAlphaFactor
-    this.haze.blendDst = OneMinusSrcAlphaFactor
-    this.haze.blendSrcAlpha = ZeroFactor
-    this.haze.blendDstAlpha = OneFactor
-    this.haze.transparent = true
+    this.haze = quad(HAZE_FRAGMENT, { tSource: { value: null }, uColor: { value: new Vector3(1, 1, 1) }, uAmount: { value: 0 } })
     this.down = quad(DOWN_FRAGMENT, { tSource: { value: null }, uTexel: { value: new Vector2() } })
     this.gauss = quad(GAUSS_FRAGMENT, { tSource: { value: null }, uStep: { value: new Vector2() }, uSigma: { value: 1 }, uTaps: { value: 1 } })
   }
@@ -205,15 +214,18 @@ export class LayerDepth {
   }
 
   /**
-   * Applies a layer's haze (onto its buffer) and blur; returns the picture to
-   * mix: the buffer itself, or a smaller blurred copy.
+   * Applies a layer's haze and blur; returns the picture to mix: the buffer
+   * itself, a hazed copy, or a smaller blurred copy.
    */
   apply(layer: Layer2D, buffer: WebGLRenderTarget, frame: DepthFrame): Texture {
     if (hazeShown(layer)) {
+      const hazed = this.targets(frame.width, frame.height).get('haze', buffer.width, buffer.height)
       const u = this.haze.uniforms
-      ;(u.uColor!.value as Vector3).fromArray(hexToLinear(layer.haze!.color))
+      u.tSource!.value = buffer.texture
+      ;(u.uColor!.value as Vector3).fromArray(hexToDisplay(layer.haze!.color))
       u.uAmount!.value = Math.min(1, Math.max(0, layer.haze!.amount))
-      this.drawQuad(this.haze, buffer)
+      this.drawQuad(this.haze, hazed)
+      buffer = hazed
     }
     if (!blurShown(layer, frame.pixelArt)) return buffer.texture
     const plan = blurPlan(blurSigma(layer.blur ?? 0, frame.unitsPerPixel))

@@ -27,12 +27,19 @@ import { commitScene, makeGesture } from './edit'
 import { SectionNote } from './section-kit'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { WeatherFields, WindFields, useWindChanged } from '@/effects/WeatherFields'
+import { applyMood as applyMood2dByHand } from '@/layers2d/actions'
+import { setSceneShadows } from '@shared/layers2d/shadow-ops'
+import type { Shadows2D } from '@shared/layers2d/shadows'
 
 // Scripted checks (scripts/shot.mjs --eval): change the look the way the inspector does.
 if (DEV_HOOKS && typeof window !== 'undefined') {
   ;(window as unknown as { __foliageLook: unknown }).__foliageLook = {
     patch: (patch: EnvironmentPatch) => commitScene('Change the look', (doc) => patchEnvironment(doc, patch)),
     moods: () => MOODS.map((m) => m.id),
+    /** A 2D mood (`2d-night`...), as its tile in the 2D Look does. */
+    mood2d: (id: string) => applyMood2dByHand(id),
+    /** The 2D shadows' settings (on, softness, strength, quality), as the Look's controls change them. */
+    shadows2d: (patch: Partial<Shadows2D>) => commitScene('Edit shadows', (doc) => setSceneShadows(doc, patch)),
   }
 }
 

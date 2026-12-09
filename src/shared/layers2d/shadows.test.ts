@@ -3,7 +3,7 @@ import { parseScene, serializeScene, type SceneDoc } from '../scene'
 import { layerSceneInfo } from './ops'
 import { applyMood2d } from './moods'
 import { groundOf, sceneShadows, shadowBudget, SpriteOccluderSchema } from './shadows'
-import { defaultOccluder, setSceneShadows, shadowsCanShow } from './shadow-ops'
+import { defaultOccluder, sceneBlocksLight, setSceneShadows, shadowsCanShow } from './shadow-ops'
 import { LAYERS_GUIDE } from './guide'
 import { SHADOWS_2D_GUIDE } from './shadows-guide'
 
@@ -30,14 +30,14 @@ describe('2D shadows: format', () => {
 
   it('reads every field a file can hold', () => {
     const doc = scene({
-      environment: { light2d: { shadows: { softness: 0.2, quality: 'low' } } },
+      environment: { light2d: { shadows: { softness: 0.2, darkness: 0.4, quality: 'low' } } },
       layers: [{ id: 'world', light: true }],
       entities: [
         { id: 'lamp', components: { light: { kind: 'point', shadows: false } } },
         { id: 'tree', components: { sprite: { image: 't.png', occluder: { shape: 'box' }, shadow: { mode: 'lights' } } } },
       ],
     })
-    expect(sceneShadows(doc.environment)).toEqual({ on: true, softness: 0.2, quality: 'low' })
+    expect(sceneShadows(doc.environment)).toEqual({ on: true, softness: 0.2, darkness: 0.4, quality: 'low' })
     expect(doc.entities[0]!.components.light!.shadows).toBe(false)
     expect(doc.entities[1]!.components.sprite!.occluder).toEqual({ shape: 'box', size: [0.6, 0.3] })
     expect(doc.entities[1]!.components.sprite!.shadow!.mode).toBe('lights')
@@ -69,7 +69,7 @@ describe('2D shadows: edits', () => {
     expect(on.layers).toBeDefined()
     expect(on.environment.ambientIntensity).toBeCloseTo(1, 3)
     expect(on.entities[0]!.components.light!.intensity).toBeCloseTo(2, 3)
-    expect(sceneShadows(on.environment)).toMatchObject({ on: true, softness: 0.5, quality: 'auto' })
+    expect(sceneShadows(on.environment)).toMatchObject({ on: true, softness: 0.5, darkness: 0.75, quality: 'auto' })
     const softer = setSceneShadows(on, { softness: 0.9 })
     expect(softer.environment.light2d!.shadows).toMatchObject({ on: true, softness: 0.9 })
     const off = setSceneShadows(softer, { on: false })
@@ -98,5 +98,18 @@ describe('2D shadows: edits', () => {
     // The layers topic points to it (and to wind and water) instead of holding it.
     for (const topic of ['engine_reference("light2d-shadows")', 'engine_reference("wind")', 'engine_reference("water")']) expect(LAYERS_GUIDE).toContain(topic)
     expect(LAYERS_GUIDE).not.toContain('torch-lit dungeon.**')
+  })
+})
+
+describe('2D shadows: what blocks light', () => {
+  const blank = (entities: unknown[]) => scene({ layers: [{ id: 'world', light: true }], entities })
+  it('a marked sprite or a tile map whose walls block light counts; plain sprites do not', () => {
+    expect(sceneBlocksLight(blank([{ id: 'a', components: { sprite: { image: 'a.png' } } }]), () => true)).toBe(false)
+    expect(sceneBlocksLight(blank([{ id: 'a', components: { sprite: { image: 'a.png', occluder: {} } } }]), () => false)).toBe(true)
+    const map = blank([{ id: 'm', components: { tilemap: { file: 'tilemaps/a.tilemap.json' } } }])
+    expect(sceneBlocksLight(map, () => true)).toBe(true)
+    expect(sceneBlocksLight(map, () => false)).toBe(false)
+    // A map not loaded yet counts as blocking (no note that might be wrong).
+    expect(sceneBlocksLight(map, () => null)).toBe(true)
   })
 })

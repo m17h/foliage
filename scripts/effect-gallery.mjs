@@ -8,6 +8,8 @@
  *   node scripts/effect-gallery.mjs --only rewards   one category, or ids: --only hit,hurt
  *   node scripts/effect-gallery.mjs --top            add a top-down 2D sheet per effect
  *   node scripts/effect-gallery.mjs --ppu 32         2D at another pixels per meter
+ *   node scripts/effect-gallery.mjs --strips         add the picker's moving thumbnails, every frame
+ *                                                    (2D and 3D), as <category>-strips.png
  *   node scripts/effect-gallery.mjs --no-build       reuse the newest app build as it is
  *
  * Output: .shots/effect-gallery/<category>.png and index.html (replaced on every run).
@@ -70,6 +72,12 @@ try {
       const file = join(outDir, `${group.category}${group.ids.length > BATCH ? `-${i / BATCH + 1}` : ''}.png`)
       writeFileSync(file, Buffer.from(String(url).split(',')[1] ?? '', 'base64'))
       parts.push({ file, ids })
+      if (flag('strips')) {
+        const stripsUrl = await app.eval(`window.__foliageEffects.stripSheet(${JSON.stringify(ids)})`, 240_000)
+        const stripsFile = join(outDir, `${group.category}${group.ids.length > BATCH ? `-${i / BATCH + 1}` : ''}-strips.png`)
+        writeFileSync(stripsFile, Buffer.from(String(stripsUrl).split(',')[1] ?? '', 'base64'))
+        parts.push({ file: stripsFile, ids })
+      }
       console.log('done')
     }
     written.push({ group, parts })

@@ -1,8 +1,10 @@
 /**
  * Hand controls for shadows from 2D light (layers2d/shadows.ts):
  *   - SceneShadowsField: the 2D Look's "Shadows" switch and softness, with a
- *     note when no layer that moves with the world is lit (where they fall);
- *   - ShadowQualityField: their quality (the Look's More, with how light falls);
+ *     note when no layer that moves with the world is lit (where they fall) or
+ *     nothing in the scene blocks light yet;
+ *   - ShadowMoreFields (ShadowQualityField, ShadowDarknessField): their quality
+ *     and darkness (the Look's More, after how light falls);
  *   - LightShadowsField: a light's "Casts shadows" (2D);
  *   - SpriteShadowFallsField / SpriteBlocksLightField / SpriteBlocksWithField:
  *     a sprite shadow that leans away from lights, and sprites that block light;
@@ -17,20 +19,47 @@ import { useSceneStore } from '@/store/scene'
 import { applyToEntities, makeGesture } from '@/panels/inspector/edit'
 import { withLayers } from '@shared/layers2d/ops'
 import { defaultShadows2d, groundOf, SHADOW_QUALITIES, type ShadowQuality } from '@shared/layers2d/shadows'
-import { defaultOccluder, OCCLUDER_LABELS, OCCLUDER_SHAPES, setSceneShadows, shadowsCanShow } from '@shared/layers2d/shadow-ops'
+import { defaultOccluder, OCCLUDER_LABELS, OCCLUDER_SHAPES, sceneBlocksLight, setSceneShadows, shadowsCanShow } from '@shared/layers2d/shadow-ops'
 import type { SceneDoc, SpriteComponent } from '@shared/scene'
 import type { TilemapDoc } from '@shared/tilemap/format'
 import { builtinTerrain } from '@shared/tilemap/terrains'
 import { setTerrainBlocksLight, setTilemapBlocksLight } from '@/tilemap/light-actions'
+import { useTilemapStore } from '@/tilemap/store'
 
 // --- the scene ---------------------------------------------------------------------------
 
 const softnessGesture = makeGesture<number>({ label: () => 'Edit shadows', apply: (doc, value) => setSceneShadows(doc, { softness: value }) })
+const darknessGesture = makeGesture<number>({ label: () => 'Edit shadows', apply: (doc, value) => setSceneShadows(doc, { darkness: value }) })
+
+/** Terrains of a map whose tiles are solid (the ones that can block light), in the map's order. */
+function solidTerrains(doc: TilemapDoc): TilemapDoc['terrains'] {
+  return doc.terrains.filter((t) => {
+    const spec = builtinTerrain(t.source ?? t.id)
+    const blocks = t.blocks ?? spec?.blocks ?? false
+    const water = t.water ?? spec?.water ?? false
+    return blocks && !water && spec?.kind !== 'slope'
+  })
+}
+
+/** Something in the open scene blocks light (tile maps not loaded yet count as blocking). */
+function useSceneBlocksLight(): boolean {
+  const maps = useTilemapStore((s) => s.maps)
+  return useSceneStore((s) =>
+    s.doc
+      ? sceneBlocksLight(s.doc, (file) => {
+          const doc = maps[file]?.doc
+          if (!doc) return null
+          return doc.blocksLight !== false && solidTerrains(doc).some((t) => t.blocksLight !== false)
+        })
+      : true,
+  )
+}
 
 /** "Shadows" in a 2D scene's Look: lights cast shadows from what blocks light. */
 export function SceneShadowsField() {
   const shadows = useSceneStore((s) => s.doc?.environment.light2d?.shadows)
   const canShow = useSceneStore((s) => (s.doc ? shadowsCanShow(s.doc) : false))
+  const blocks = useSceneBlocksLight()
   const on = !!shadows?.on
   return (
     <>
@@ -64,6 +93,10 @@ export function SceneShadowsField() {
         <p className="pb-1 pl-[calc(var(--field-label-width,80px)+8px)] text-xs text-fg-subtle" data-testid="scene-shadows-note">
           Shadows fall where 2D light does: pick Dusk, Night or Cave above, or light the World layer.
         </p>
+      ) : on && !blocks ? (
+        <p className="pb-1 pl-[calc(var(--field-label-width,80px)+8px)] text-xs text-fg-subtle" data-testid="scene-shadows-note">
+          Nothing blocks light yet: walls of tile maps and objects set to Blocks light cast shadows.
+        </p>
       ) : null}
     </>
   )
@@ -71,12 +104,25 @@ export function SceneShadowsField() {
 
 const QUALITY_LABELS: Record<ShadowQuality, string> = { auto: 'With the scene', low: 'Low (3 lights)', medium: 'Medium (6 lights)', high: 'High (6, sharper)' }
 
-/** Shadow quality, beside how light falls (the Look's More). Only while shadows are on. */
+/** Shadows' quality and darkness under their own heading, beside how light falls (the Look's More). Only while shadows are on. */
+export function ShadowMoreFields() {
+  const on = useSceneStore((s) => !!s.doc?.environment.light2d?.shadows?.on)
+  if (!on) return null
+  return (
+    <>
+      <div className="pt-1 text-xs font-medium text-fg-muted">Shadows</div>
+      <ShadowQualityField />
+      <ShadowDarknessField />
+    </>
+  )
+}
+
+/** Shadow quality. Only while shadows are on. */
 export function ShadowQualityField() {
   const shadows = useSceneStore((s) => s.doc?.environment.light2d?.shadows)
   if (!shadows?.on) return null
   return (
-    <Field label="Shadow quality" hint="How sharp shadows are and how many lights cast them at once">
+    <Field label="Quality" hint="How sharp shadows are and how many lights cast them at once">
       <Select
         value={shadows.quality}
         onValueChange={(value) => useSceneStore.getState().commit('Change shadow quality', (doc) => setSceneShadows(doc, { quality: value as ShadowQuality }))}
@@ -84,6 +130,30 @@ export function ShadowQualityField() {
         aria-label="Shadow quality"
         className="flex-1"
       />
+    </Field>
+  )
+}
+
+/** How dark shadows are, beside their quality (the Look's More). Only while shadows are on. */
+export function ShadowDarknessField() {
+  const shadows = useSceneStore((s) => s.doc?.environment.light2d?.shadows)
+  if (!shadows?.on) return null
+  return (
+    <Field label="Darkness" hint="How dark shadows are: besides the light a wall or object stops, some of the scene's fill light goes too, most near the light">
+      <SliderSource address={{ on: ['environment'], field: 'light2d.shadows.darkness', label: 'Shadow darkness', min: 0, max: 1, step: 0.01 }}>
+        <Slider
+          value={shadows.darkness ?? defaultShadows2d().darkness}
+          min={0}
+          max={1}
+          step={0.01}
+          aria-label="Shadow darkness"
+          className="min-w-0 flex-1"
+          onChangeStart={darknessGesture.begin}
+          onChange={darknessGesture.live}
+          onChangeEnd={darknessGesture.end}
+          onCommit={darknessGesture.commit}
+        />
+      </SliderSource>
     </Field>
   )
 }
@@ -236,13 +306,7 @@ export const SpriteBlocksWithField = memo(function SpriteBlocksWithField({ ids, 
 /** A tile map's walls block light, and per terrain (its More). */
 export function TilemapShadowFields({ file, doc }: { file: string; doc: TilemapDoc }) {
   const on = doc.blocksLight !== false
-  // Terrains whose tiles are solid (the ones that can block light), in the map's order.
-  const solid = doc.terrains.filter((t) => {
-    const spec = builtinTerrain(t.source ?? t.id)
-    const blocks = t.blocks ?? spec?.blocks ?? false
-    const water = t.water ?? spec?.water ?? false
-    return blocks && !water && spec?.kind !== 'slope'
-  })
+  const solid = solidTerrains(doc)
   return (
     <div className="flex flex-col gap-1" data-testid="tilemap-shadows">
       <Checkbox checked={on} label="Walls block light" onCheckedChange={(v) => setTilemapBlocksLight(file, v === true)} />

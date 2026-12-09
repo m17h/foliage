@@ -7,7 +7,7 @@
  * transition in the view: over the editor's world, or in the running game.
  */
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Play } from 'lucide-react'
+import { Link2, Play } from 'lucide-react'
 import type { ParamSpec } from '@shared/behavior'
 import { TRANSITION_INFO, isTransitionKind, type TransitionSpec } from '@shared/transition/format'
 import { Button, Tooltip } from '@/components/ui'
@@ -148,13 +148,22 @@ function Tile({ value, label, hint, spec: given, pixel, selected, onPick }: { va
           selected ? 'bg-accent/15 ring-1 ring-accent' : 'hover:bg-hover',
         )}
       >
-        <canvas
-          ref={canvas}
-          width={pixel ? MINI_W * scale : 160}
-          height={pixel ? MINI_H * scale : 100}
-          className={cn('aspect-[8/5] w-full rounded-sm border', selected ? 'border-accent' : 'border-line')}
-          style={pixel ? { imageRendering: 'pixelated' } : undefined}
-        />
+        <span className="relative block">
+          <canvas
+            ref={canvas}
+            width={pixel ? MINI_W * scale : 160}
+            height={pixel ? MINI_H * scale : 100}
+            className={cn('block aspect-[8/5] w-full rounded-sm border', selected ? 'border-accent' : 'border-line')}
+            style={pixel ? { imageRendering: 'pixelated' } : undefined}
+          />
+          {/* "As game rules" plays whatever Game rules' Scene change is: marked so it never reads as just another Fade. */}
+          {value === 'auto' ? (
+            <span aria-hidden className="absolute top-1 right-1 flex items-center gap-0.5 rounded-sm bg-black/60 px-1 py-px text-[9px] leading-3 font-medium text-white">
+              <Link2 className="size-2.5" strokeWidth={2.25} />
+              Rules
+            </span>
+          ) : null}
+        </span>
         <span className={cn('truncate px-0.5 text-2xs leading-4', selected ? 'text-fg' : 'text-fg-muted group-hover/tile:text-fg')}>{label}</span>
       </button>
     </Tooltip>

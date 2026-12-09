@@ -27,6 +27,8 @@ export const ProjectManifestSchema = z.object({
   mainScene: z.string().min(1).default('scenes/main.scene.json'),
   /** The game's own id, made at its first export: exported games keep their saved progress under it (main/export/game-id.ts). */
   gameId: z.string().regex(/^[a-z0-9-]{6,64}$/).optional().catch(undefined),
+  /** How many project upgrades it has had (shared/project-upgrades.ts; missing: made before them). */
+  upgrades: z.number().int().min(0).optional().catch(undefined),
 })
 export type ProjectManifest = z.infer<typeof ProjectManifestSchema>
 /** What a game id looks like ("g-" and 32 hex digits when made by Foliage). */
@@ -37,6 +39,8 @@ export interface ProjectInfo {
   path: string
   name: string
   manifest: ProjectManifest
+  /** Said to the person once as it opens (an older game kept as it was: main/project/upgrade.ts). */
+  notice?: string
 }
 
 export interface RecentProject {

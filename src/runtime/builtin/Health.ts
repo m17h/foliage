@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, HealthModel, checkpointOf, fire, planAnimations, playerDefeated, restartLevel, type DamageInfo, type DamageOutcome, type Entity, type HealthApi } from 'engine'
+import { defineBehavior, HealthModel, checkpointOf, shakingAmount, fire, planAnimations, playerDefeated, restartLevel, type DamageInfo, type DamageOutcome, type Entity, type HealthApi } from 'engine'
 
 /**
  * Health for anything that can be hurt: the player, enemies, a boss, a
@@ -223,7 +223,8 @@ export default defineBehavior({
           if (!over && params.atZero !== 'event' && params.atZero !== 'stay') defeatTimer = game.after(params.removeAfter, afterDefeat)
         } else if (params.hurtSound) game.sound.play(params.hurtSound, { at: entity, volume: 0.8 })
         if (isPlayer()) {
-          game.events.emit('camera-shake', { strength: 0.18, seconds: 0.25 })
+          // After the player's "Shaking and flashing" setting, so a camera of the game's own follows it too.
+          game.events.emit('camera-shake', { strength: 0.18 * shakingAmount(game), seconds: 0.25, scaled: true })
           game.input.vibrate(0.5, 0.15)
         }
         return outcome

@@ -2,7 +2,8 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { checkWrittenFile } from './file-check-hook'
+import { checkWrittenFile, WriteBefore } from './file-check-hook'
+import { handBaselines } from './hand-baselines'
 
 describe('the check after the agent writes a project file', () => {
   let dir = ''
@@ -21,6 +22,27 @@ describe('the check after the agent writes a project file', () => {
     expect(problem).toContain('assets/wall.material.json is not a valid material')
     expect(problem).toContain('base')
     expect(await checkWrittenFile('Edit', { file_path: 'sliders.json' }, dir)).toContain('Invalid JSON')
+  })
+
+  it("a retry after a broken write is compared with the last valid text: hand-set values it drops are still told", async () => {
+    handBaselines.clear()
+    const file = join(dir, 'effects', 'fire.effect.json')
+    await mkdir(join(dir, 'effects'), { recursive: true })
+    const effect = (rate: number, hand = true) => JSON.stringify({ format: 'foliage.effect', version: 1, name: 'Fire', emitters: [{ name: 'flames', rate }], ...(hand ? { hand: { flames: ['rate'] } } : {}) })
+    await writeFile(file, effect(40))
+    const writes = new WriteBefore()
+    // A write that does not read.
+    await writes.before('w1', 'Write', { file_path: file }, dir)
+    await writeFile(file, '{ "format": "foliage.effect", ')
+    expect(await checkWrittenFile('Write', { file_path: file }, dir, undefined, writes.take('w1'))).toContain('not a valid effect')
+    // The retry is valid but drops the hand-set rate (and the record): told, though the text before it was broken.
+    await writes.before('w2', 'Write', { file_path: file }, dir)
+    await writeFile(file, effect(90, false))
+    const told = await checkWrittenFile('Write', { file_path: file }, dir, undefined, writes.take('w2'))
+    expect(told).toContain('flames rate')
+    // A file that did not exist before has nothing of the user's to lose.
+    await writes.before('w3', 'Write', { file_path: join(dir, 'effects', 'new.effect.json') }, dir)
+    expect(writes.take('w3')).toBeNull()
   })
 
   it('stays quiet for good files, other files, other tools and paths outside the project', async () => {

@@ -15,6 +15,12 @@
  *     keep them after a restart too (`mergeEffect`), and a whole-file write
  *     that drops them is answered with a warning (shared/file-check.ts).
  *
+ * A write by someone else (Claude's whole-file write, another program) that
+ * lands while the editor's own change is on its way (a slider being dragged,
+ * a save not landed yet) is not overwritten: the editor's change is put on top
+ * of it (shared/effects/edit.ts `rebaseEdit`, from what was last on disk),
+ * saved, and the person is told; a slider being dragged goes on from there.
+ *
  * A built-in cannot change: the first change makes the project's own copy
  * for the objects being edited (`ownCopy`), one undo step of its own. A copy
  * (and "Start from…") is put in the project's effect style (effect-style.ts).
@@ -22,7 +28,7 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import { stringifyPretty } from '@shared/scene'
-import { isBuiltinEffect, validateEffect, type EffectDoc } from '@shared/effects/format'
+import { EFFECT_FILE_SUFFIX, isBuiltinEffect, validateEffect, type EffectDoc } from '@shared/effects/format'
 import { builtinEffect, builtinEffectSource } from '@shared/effects/library'
 import {
   applyOps,
@@ -34,6 +40,7 @@ import {
   markHand,
   mergeEffect,
   pruneHand,
+  rebaseEdit,
   sameValue,
   unmarkedFields,
   unmarkHand,
@@ -84,6 +91,12 @@ const pendingTexts = new Map<string, string>()
 const writing = new Map<string, Promise<void>>()
 /** Files whose change on disk was read while the editor's own newer write was on its way. */
 const staleReads = new Set<string>()
+/** Each file as last known on disk (read, or the editor's write landed): what the editor's unsaved change is made from. */
+const known = new Map<string, EffectRaw>()
+/** Counts writes by others put under the editor's change, per file: a write of the editor's from before one is not "known". */
+const rebases = new Map<string, number>()
+/** Sliders being dragged, per file: they go on from a write by someone else that lands meanwhile. */
+const gestures = new Map<string, Set<(raw: EffectRaw) => EffectRaw>>()
 
 let started = false
 let projectPath: string | null = null
@@ -116,6 +129,9 @@ export function reset(): void {
   writing.clear()
   staleReads.clear()
   echoes.clear()
+  known.clear()
+  rebases.clear()
+  gestures.clear()
   useEffectFiles.setState({ files: {} })
 }
 
@@ -157,13 +173,42 @@ export async function reload(path: string): Promise<void> {
     list.splice(0, list.indexOf(text))
     return
   }
-  // A newer change of the editor is waiting or on its way to the disk: what was read is older than what
-  // shows (it would undo a change just made). Read again once that write has landed.
-  if (pendingTexts.has(path) || writing.has(path)) {
+  // A change of the editor is waiting, on its way to the disk or being dragged: what was read is not the
+  // editor's own (that came back as an echo above), so someone else wrote it meanwhile. Both are kept: the
+  // editor's change goes on top of theirs. Not a valid effect: read again once the editor's write has landed.
+  if (pendingTexts.has(path) || writing.has(path) || gestures.get(path)?.size) {
+    const theirs = parse(text)
+    if (theirs.raw && !theirs.error) {
+      underTheirs(path, theirs.raw)
+      return
+    }
     staleReads.add(path)
     return
   }
-  setFile(path, parse(text))
+  const state = parse(text)
+  setFile(path, state)
+  if (state.raw && !state.error) known.set(path, state.raw)
+}
+
+/** A write by someone else landed while the editor's own change was on its way: that change is put on top of it (see the top). */
+function underTheirs(path: string, theirs: EffectRaw): void {
+  const ours = effectFile(path)?.raw
+  // The editor's own change since what was last on disk (all of it, for a file it made itself).
+  let merged = ours ? rebaseEdit(known.get(path) ?? {}, ours, theirs) : theirs
+  for (const rebase of gestures.get(path) ?? []) merged = rebase(merged)
+  known.set(path, theirs)
+  rebases.set(path, (rebases.get(path) ?? 0) + 1)
+  // What was waiting to be saved is made from the old version: the merged one replaces it.
+  const timer = saveTimers.get(path)
+  if (timer) clearTimeout(timer)
+  saveTimers.delete(path)
+  pendingTexts.delete(path)
+  if (!ours || sameValue(merged, theirs) || !validateEffect(merged).ok) {
+    setFile(path, parse(textOf(theirs)))
+    return
+  }
+  put(path, merged, { now: true, quiet: true })
+  toast.info('Both changes are kept', { description: `${String(theirs.name ?? path)} was changed elsewhere (by Claude or another program) while you were changing it. Your change is on top of the new version.` })
 }
 
 /** The effect file's state for a component (starts loading it). */
@@ -195,8 +240,11 @@ function save(path: string, text: string, now: boolean): void {
     const list = echoes.get(path) ?? []
     list.push(latest)
     echoes.set(path, list.slice(-12))
+    const generation = rebases.get(path) ?? 0
     const done = bridge.invoke('project:writeFile', path, latest).then((result) => {
       if (!result.ok) toast.error('The effect could not be saved', { description: result.error })
+      // On disk now: the editor's later changes are made from it (unless a write by someone else came meanwhile).
+      else if ((rebases.get(path) ?? 0) === generation) known.set(path, JSON.parse(latest) as EffectRaw)
     }, () => undefined)
     writing.set(path, done)
     void done.then(() => {
@@ -309,26 +357,44 @@ export interface EffectGesture<V> {
  * the project's own copy there); `toOps` turns the control's value into field changes.
  */
 export function effectGesture<V>(path: () => string | null, label: (value: V) => string, toOps: (value: V, raw: EffectRaw) => FieldOp[]): EffectGesture<V> {
-  let active: { path: string; base: EffectRaw } | null = null
+  let active: { path: string; base: EffectRaw; value?: { v: V } } | null = null
   const target = () => {
     const p = path()
     return p && effectFile(p)?.raw ? p : null
   }
+  // A write by someone else landed meanwhile (underTheirs): the drag goes on from it. Its own fields are
+  // as they were before the drag in the new base (so its undo puts them back), with the dragged value on top.
+  const rebase = (merged: EffectRaw): EffectRaw => {
+    if (!active) return merged
+    const moved = active.value ? toOps(active.value.v, active.base) : []
+    active.base = applyOps(merged, inverseOps(active.base, moved))
+    return active.value ? applyOps(active.base, toOps(active.value.v, active.base)) : merged
+  }
+  const release = () => {
+    if (!active) return
+    const set = gestures.get(active.path)
+    set?.delete(rebase)
+    if (set && !set.size) gestures.delete(active.path)
+  }
   const gesture: EffectGesture<V> = {
     begin() {
+      release()
       const p = target()
       const raw = p ? effectFile(p)?.raw : null
       active = p && raw ? { path: p, base: raw } : null
+      if (active) gestures.set(active.path, (gestures.get(active.path) ?? new Set()).add(rebase))
     },
     live(value) {
       if (!active) {
         gesture.commit(value)
         return
       }
+      active.value = { v: value }
       put(active.path, applyOps(active.base, toOps(value, active.base)), { now: false, quiet: true })
     },
     end(value) {
       if (!active) return
+      release()
       const { path: p, base } = active
       active = null
       const ops = toOps(value, base)
@@ -422,6 +488,51 @@ export function ownCopy(ids: readonly string[], ref: string): string | null {
   return path
 }
 
+/** A name for an effect from its file name: "effects/goblin-hit.effect.json" -> "Goblin hit". */
+export function effectNameFromPath(path: string): string {
+  const stem = (path.split('/').pop() ?? '').slice(0, -EFFECT_FILE_SUFFIX.length).replace(/[-_]+/g, ' ').trim()
+  return stem ? `${stem[0]!.toUpperCase()}${stem.slice(1)}`.slice(0, 80) : 'Effect'
+}
+
+/** Why `path` cannot be a new effect file (null when it can): inside the project, an .effect.json, not taken. */
+export function newEffectPathProblem(path: string): string | null {
+  const p = normalize(path)
+  if (!p.toLowerCase().endsWith(EFFECT_FILE_SUFFIX)) return `"${path}" is not an effect file name: end it with ${EFFECT_FILE_SUFFIX}.`
+  if (/^[a-z]:|^\/|(^|\/)\.\.?(\/|$)/i.test(p)) return `"${path}" is not a path inside the project.`
+  if (takenPaths().has(p)) return `"${p}" exists already: choose another name (or change that file).`
+  return null
+}
+
+/**
+ * A copy of `raw` (a built-in's source or a project effect's JSON) written at `path` (a project
+ * effect file that does not exist yet), shown at once and saved now. A built-in's copy is in the
+ * project's effect style and keeps the sound it carries. Throws when the path cannot be used.
+ */
+export function copyEffectTo(raw: EffectRaw, path: string, options: { builtin: boolean }): string {
+  const problem = newEffectPathProblem(path)
+  if (problem) throw new Error(problem)
+  const p = normalize(path)
+  const copy = copyEffectRaw(raw, effectNameFromPath(p))
+  const next = options.builtin ? inProjectStyle(copy) : copy
+  const checked = validateEffect(next)
+  if (!checked.ok) throw new Error(`The copy is not a valid effect: ${checked.error}`)
+  start()
+  if (!put(p, next, { now: true, quiet: true })) throw new Error(`Could not write ${p}.`)
+  return p
+}
+
+/** One object's behavior setting (an effect setting such as Health's hurtEffect) now names `path` (one undo step). */
+export function pointSettingAt(id: string, behavior: string, setting: string, path: string, label: string): void {
+  sceneStore.getState().commit(label, (doc) => ({
+    ...doc,
+    entities: doc.entities.map((e) => {
+      const behaviors = e.components.behaviors
+      if (e.id !== id || !behaviors?.[behavior]) return e
+      return { ...e, components: { ...e.components, behaviors: { ...behaviors, [behavior]: { ...behaviors[behavior], [setting]: path } } } }
+    }),
+  }))
+}
+
 /** "Make a copy for this object": these objects get their own file, the others keep the shared one. */
 export function copyForObjects(ids: readonly string[], path: string): string | null {
   const raw = effectFile(path)?.raw
@@ -462,7 +573,9 @@ export async function aiChangeEffect(path: string, patch: Record<string, unknown
   if (!merged.ok) throw new Error(`Nothing was changed: ${merged.error}`)
   if (merged.changed > 0) {
     const before = raw as EffectRaw
-    const after = merged.raw
+    // A slider the person is dragging on this effect right now goes on from Claude's change (and keeps its value).
+    let after = merged.raw
+    for (const rebase of gestures.get(path) ?? []) after = rebase(after)
     put(path, after, { now: true })
     pushWorldStep(path, 'Change the effect', { undo: () => void put(path, before, { now: true }), redo: () => void put(path, after, { now: true }) })
     await flushEffectSaves(path)

@@ -78,6 +78,8 @@ export default defineBehavior({
     footsteps: { type: 'boolean', default: true, label: 'Step sounds', description: 'Steps, jumps and landings make sounds that match the ground in scenes whose sound is automatic.', group: 'More' },
     stepVolume: { type: 'number', default: 1, min: 0, max: 2, step: 0.05, label: 'Step volume', description: 'How loud the steps, jumps and landings are.', group: 'More' },
     dust: { type: 'boolean', default: false, label: 'Dust puffs', description: 'A small puff when it jumps and lands hard.', group: 'More' },
+    jumpDust: { type: 'effect', default: 'jump-dust', label: 'Jump dust', description: 'The puff when it jumps.', group: 'More', when: { dust: [true] } },
+    landDust: { type: 'effect', default: 'land-dust', label: 'Landing dust', description: 'The puff when it lands hard.', group: 'More', when: { dust: [true] } },
     playIdle: { type: 'string', default: '', label: 'Standing', group: ANIMS },
     playWalk: { type: 'string', default: '', label: 'Walking', group: ANIMS },
     playRun: { type: 'string', default: '', label: 'Running', group: ANIMS },
@@ -409,8 +411,13 @@ export default defineBehavior({
       return false
     }
 
-    const puff = (effect: 'jump-dust' | 'land-dust', size: number) => {
-      if (!params.dust) return
+    /** A dust puff at the feet; `fall`: how fast it landed (m/s). */
+    const puff = (when: 'jump' | 'land', fall = 0) => {
+      const effect = when === 'jump' ? params.jumpDust : params.landDust
+      if (!params.dust || !effect) return
+      // Games made before the jump and land puffs keep the footstep puff at the sizes it had then.
+      const old = effect === 'footstep-dust' || effect === 'builtin:footstep-dust'
+      const size = when === 'jump' ? (old ? 0.6 : 1) : old ? Math.min(1.4, fall / 14) : Math.min(1.3, Math.max(0.7, fall / 14))
       entity.getWorldPosition(feet)
       game.effects.spawn(effect, feet, { size, light: false })
     }
@@ -536,7 +543,7 @@ export default defineBehavior({
         for (const event of motor.events) {
           if (event === 'jump' || event === 'air-jump' || event === 'wall-jump') {
             if (sounds()) game.sound.play('jump', { at: entity, volume: 0.7 * params.stepVolume })
-            puff('jump-dust', 1)
+            puff('jump')
           }
           if (event === 'land') landFor = 0.12
           if (event === 'dash' && params.dashSafe > 0) healthOf(entity)?.makeSafe(params.dashSafe)
@@ -586,7 +593,7 @@ export default defineBehavior({
               game.sound.play('land', { at: feet, volume: Math.min(1.2, 0.4 + fall / 16) * params.stepVolume })
               game.sound.footstep(feet, { volume: 0.8 * params.stepVolume, by: entity })
             }
-            if (fall > 9) puff('land-dust', Math.min(1.3, Math.max(0.7, fall / 14)))
+            if (fall > 9) puff('land', fall)
           }
           airborne = 0
           fall = 0

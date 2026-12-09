@@ -11,7 +11,7 @@
  * parts start it, a removed part is no longer started by anyone) and keeps the
  * file's `hand` record in step (a renamed part's hand-set fields stay marked).
  */
-import { emitterNameOf, HAND_EFFECT_KEY, isPlainObject, readField, type EffectRaw, type FieldOp } from './edit'
+import { emitterNameOf, isPlainObject, readField, renameEmitterRaw, type EffectRaw, type FieldOp } from './edit'
 import { SUB_EVENTS, type SubEvent } from './format'
 
 /** The format's limit on parts in one effect. */
@@ -190,18 +190,7 @@ export function partNameProblem(raw: EffectRaw, from: string, to: string): strin
 export function renamePart(raw: EffectRaw, from: string, to: string): EffectRaw | null {
   const name = to.trim()
   if (partNameProblem(raw, from, name) || !partNames(raw).includes(from)) return null
-  if (name === from) return raw
-  const parts = partsOf(raw).map((p) => {
-    const copy: Part = emitterNameOf(p) === from ? { ...p, name } : { ...p }
-    if (Array.isArray(copy.subEmitters)) copy.subEmitters = (copy.subEmitters.filter(isPlainObject) as Part[]).map((l) => (targetOf(l) === from ? { ...l, emitter: name } : l))
-    return copy
-  })
-  const next = withParts(raw, parts)
-  if (isPlainObject(raw.hand) && from !== HAND_EFFECT_KEY && Array.isArray(raw.hand[from])) {
-    const { [from]: marks, ...rest } = raw.hand
-    next.hand = { ...rest, [name]: marks }
-  }
-  return next
+  return renameEmitterRaw(raw, from, name)
 }
 
 /** Whether a part can be removed: an effect keeps at least one part. */

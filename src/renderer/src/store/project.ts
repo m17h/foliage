@@ -6,6 +6,7 @@ import { create } from 'zustand'
 import type { DemoId } from '@shared/demos'
 import type { CreateProjectOptions, FileNode, ProjectInfo, RecentProject, Result } from '@shared/project'
 import { bridge } from '@/lib/bridge'
+import { toast } from '@/components/ui'
 import { sceneStore } from './scene'
 
 /**
@@ -133,7 +134,10 @@ export const useProjectStore = create<ProjectState>((set, get) => {
   const enter = async (project: ProjectInfo): Promise<boolean> => {
     sceneRequest++
     sceneStore.getState().unload()
-    set({ project, error: null })
+    // An older game kept as it was (main/project/upgrade.ts): said once, in plain words.
+    const { notice, ...info } = project
+    if (notice) toast.info('Kept as it was made', { description: notice, duration: 10000 })
+    set({ project: info, error: null })
     void get().refreshFiles()
     void get().refreshRecent()
     return loadScene(project.manifest.mainScene)

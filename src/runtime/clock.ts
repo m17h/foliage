@@ -11,6 +11,10 @@
  *     (everything stops, the game's menus too); `held` is the game pausing
  *     itself (`game.pause()`, its pause menu): game time stands still but
  *     frames go on with real seconds, so menus work
+ *   - `hitStop` is a third channel: an effect's hit-stop (effects/impact.ts)
+ *     makes game time crawl for a few milliseconds without touching `scale`,
+ *     so code that saves and restores `scale` (slow motion) can never leave
+ *     the game frozen, and a freeze never undoes the game's own `scale`
  */
 import type { Time } from './api'
 
@@ -18,6 +22,8 @@ export const FIXED_DELTA = 1 / 60
 /** Longest real frame gap that counts as game time, in seconds. */
 export const MAX_FRAME_DELTA = 0.1
 export const MAX_STEPS_PER_FRAME = 5
+/** How fast game time runs during a hit-stop: not 0, so code dividing by `delta` stays well. */
+export const HIT_STOP_RATE = 1e-4
 
 export interface FramePlan {
   /** Fixed steps to run this frame. */
@@ -36,6 +42,8 @@ export class GameClock implements Time {
   paused = false
   /** The game paused itself (`game.pause()`): game time stands still; only `pausedUpdate` hooks run, with real seconds. */
   held = false
+  /** An effect's hit-stop holds the game (effects/impact.ts): game time crawls at HIT_STOP_RATE; `scale` is left alone. */
+  hitStop = false
   /**
    * How far rendering is between the last two fixed steps (0..1). Moving
    * bodies are drawn interpolated by this much so motion is smooth at any
@@ -85,7 +93,7 @@ export class GameClock implements Time {
       this.delta = 0
       return plan
     }
-    const delta = real * this._scale
+    const delta = real * this._scale * (this.hitStop ? HIT_STOP_RATE : 1)
     this.accumulator += delta
     let steps = 0
     while (this.accumulator >= FIXED_DELTA - 1e-9 && steps < MAX_STEPS_PER_FRAME) {

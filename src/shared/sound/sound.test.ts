@@ -4,7 +4,7 @@ import { BUILTIN_SOUND_IDS, BUILTIN_SOUNDS, builtinSound, EFFECT_SOUNDS, footste
 import { hashText, normalize, renderSound, renderVariants, rng, ONE_SHOT_LEVEL, LOOP_LEVEL, PEAK_LEVEL } from './synth'
 import { analyzeSound, fft } from './analysis'
 import { AMBIENCES, autoAmbience, sceneAmbience, sceneSound, weatherSounds } from './scene'
-import { BUILTIN_EFFECT_IDS } from '../effects/library'
+import { BUILTIN_EFFECT_IDS, builtinEffect, builtinEffectSource } from '../effects/library'
 import { validateScene, type Environment } from '../scene'
 
 const SR = 22050
@@ -77,6 +77,17 @@ describe('the built-in library', () => {
       expect(builtinSound(sound.slice(8)), sound).not.toBeNull()
     }
     for (const a of Object.values(AMBIENCES)) for (const s of [...a.beds, ...a.spots]) expect(builtinSound(s.sound.slice(8)), s.sound).not.toBeNull()
+  })
+
+  it('a copy of a built-in carries its sound; the first built-ins that were silent stay silent', () => {
+    for (const id of BUILTIN_EFFECT_IDS) {
+      expect(builtinEffectSource(id)!.sound, id).toBe(EFFECT_SOUNDS[id])
+      expect(builtinEffect(id)!.sound, id).toBe(EFFECT_SOUNDS[id])
+    }
+    // Games made with these sound as they did.
+    for (const id of ['footstep-dust', 'dust-puff', 'fireflies', 'falling-leaves', 'pollen', 'snow-puff', 'smoke-column', 'chimney-smoke']) expect(EFFECT_SOUNDS[id], id).toBeUndefined()
+    // The game's moments have one.
+    for (const id of ['hit', 'hurt', 'coin-pickup', 'level-up', 'explosion-big', 'lightning', 'laser', 'defeat-puff']) expect(EFFECT_SOUNDS[id], id).toBeTruthy()
   })
 
   it('recognizes surfaces from names', () => {

@@ -1,20 +1,21 @@
 /**
  * Impact feel while the game runs (impact.ts): an effect with an `impact`
  * shakes, flashes and freezes when it starts or bursts, through the host's
- * report from the simulation; hit-stop freezes `time.scale` and gives it
- * back (unless game code changed it meanwhile); off-screen effects do
+ * report from the simulation; hit-stop holds the clock on its own channel
+ * and never touches `time.scale`; off-screen effects do
  * nothing; the player's setting turns shake and flash down; prewarming and
  * effects without an impact never trigger anything.
  */
 import { describe, expect, it } from 'vitest'
 import { Group, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three'
 import { EffectDocSchema, ImpactSchema, type EffectDocInput } from '@shared/effects/format'
-import { SHAKE_METERS } from '@shared/effects/impact'
+import { SHAKE_METERS, shakingScale } from '@shared/effects/impact'
 import { EffectAssets } from './assets'
 import { EffectsHost } from './host'
 import { EffectsManager, type EffectContext } from './runtime'
 import { EffectSim, IMPACT_BURST, IMPACT_START } from './sim'
-import { HIT_STOP_SCALE, ImpactDriver, type ImpactGame } from './impact'
+import { ImpactDriver, type ImpactGame } from './impact'
+import { GameClock, HIT_STOP_RATE } from '../clock'
 
 const STILL = { matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], windX: 0, windZ: 0, ground: null }
 
@@ -32,8 +33,8 @@ const hitDoc = (impact: unknown, extra: Partial<EffectDocInput> = {}): EffectDoc
 function fakeGame(settings: Record<string, unknown> = {}) {
   const emitted: { name: string; payload: unknown }[] = []
   let listeners = 0
-  const game: ImpactGame & { listen(n: number): void; emitted: typeof emitted } = {
-    time: { scale: 1 },
+  const game: ImpactGame & { time: { scale: number; hitStop: boolean }; listen(n: number): void; emitted: typeof emitted } = {
+    time: { scale: 1, hitStop: false },
     events: {
       emit: (name, payload) => void emitted.push({ name, payload }),
       listenerCount: () => listeners,
@@ -123,12 +124,17 @@ describe('the host hands impacts to the game', () => {
 describe('impact driver', () => {
   const where = new Group()
 
-  it('shakes through camera-shake when something listens, with the strength before the player setting', () => {
+  it('shakes through camera-shake when something listens, with the strength after the player setting (marked scaled)', () => {
     const game = fakeGame({ shaking: 'less' })
     game.listen(1)
     const driver = new ImpactDriver(game)
     driver.play(ImpactSchema.parse({ shake: 0.5, shakeTime: 0.3 }), IMPACT_START, where, 0)
-    expect(game.emitted).toEqual([{ name: 'camera-shake', payload: { strength: 0.5 * SHAKE_METERS, seconds: 0.3 } }])
+    expect(game.emitted).toEqual([{ name: 'camera-shake', payload: { strength: 0.5 * SHAKE_METERS * shakingScale('less'), seconds: 0.3, scaled: true } }])
+    // Shaking off: nothing to send.
+    const off = fakeGame({ shaking: 'off' })
+    off.listen(1)
+    new ImpactDriver(off).play(ImpactSchema.parse({ shake: 0.5 }), IMPACT_START, where, 0)
+    expect(off.emitted).toEqual([])
   })
 
   it('shakes the view itself when nothing listens (3D), only while drawing, and fades', () => {
@@ -165,30 +171,52 @@ describe('impact driver', () => {
     driver.beforeDraw(camera)
     expect(camera.position.length()).toBe(0)
     driver.afterDraw()
-    expect(game.time.scale).toBe(HIT_STOP_SCALE)
+    expect(game.time.hitStop).toBe(true)
   })
 
-  it('hit-stop freezes game time and gives back the scale it had (slow motion stays slow)', () => {
+  it('hit-stop holds game time on its own channel and never touches time.scale (slow motion stays slow)', () => {
     const game = fakeGame()
     game.time.scale = 0.5
     const driver = new ImpactDriver(game)
     driver.play(ImpactSchema.parse({ hitStop: 80 }), IMPACT_START, where, 1000)
-    expect(game.time.scale).toBe(HIT_STOP_SCALE)
+    expect(game.time.hitStop).toBe(true)
+    expect(game.time.scale).toBe(0.5)
     expect(driver.frozen).toBe(true)
     driver.frame(0.05, 1050)
-    expect(game.time.scale).toBe(HIT_STOP_SCALE)
+    expect(game.time.hitStop).toBe(true)
     driver.frame(0.05, 1100)
+    expect(game.time.hitStop).toBe(false)
     expect(game.time.scale).toBe(0.5)
     expect(driver.frozen).toBe(false)
   })
 
-  it('game code that sets time.scale during a freeze keeps its value (a win card freezing the game)', () => {
+  it('game code that saves and restores time.scale around a freeze never leaves the game frozen', () => {
     const game = fakeGame()
     const driver = new ImpactDriver(game)
     driver.play(ImpactSchema.parse({ hitStop: 80 }), IMPACT_START, where, 0)
-    game.time.scale = 0
+    // Slow motion starting during the freeze: it saves what it reads and puts it back later.
+    const saved = game.time.scale
+    game.time.scale = 0.2
     driver.frame(0.1, 100)
+    game.time.scale = saved
+    expect(game.time.scale).toBe(1)
+    expect(game.time.hitStop).toBe(false)
+    // A menu freezing the game (scale 0) keeps it.
+    driver.play(ImpactSchema.parse({ hitStop: 80 }), IMPACT_START, where, 2000)
+    game.time.scale = 0
+    driver.frame(0.1, 2100)
     expect(game.time.scale).toBe(0)
+  })
+
+  it('the game clock crawls during a hit-stop and runs at its own scale after', () => {
+    const clock = new GameClock()
+    clock.scale = 0.5
+    clock.advance(0)
+    clock.hitStop = true
+    expect(clock.advance(100).delta).toBeCloseTo(0.1 * 0.5 * HIT_STOP_RATE, 9)
+    expect(clock.scale).toBe(0.5)
+    clock.hitStop = false
+    expect(clock.advance(200).delta).toBeCloseTo(0.05, 9)
   })
 
   it('plays on start or on bursts as the effect says', () => {
@@ -218,7 +246,7 @@ describe('impact driver', () => {
     far.updateMatrixWorld()
     driver.play(ImpactSchema.parse({ shake: 0.5, hitStop: 60 }), IMPACT_START, far, 0)
     expect(game.emitted).toHaveLength(0)
-    expect(game.time.scale).toBe(1)
+    expect(game.time.hitStop).toBe(false)
     const near = new Group()
     near.updateMatrixWorld()
     driver.play(ImpactSchema.parse({ shake: 0.5 }), IMPACT_START, near, 0)
@@ -233,7 +261,7 @@ describe('impact driver', () => {
     for (let now = 0; now < 5000; now += 16) {
       // A frame: the game runs with the scale it has, then the effect bursts again.
       driver.frame(0.016, now)
-      if (game.time.scale === 1) running++
+      if (!game.time.hitStop) running++
       driver.play(hit, IMPACT_BURST, where, now)
     }
     expect(running / (5000 / 16)).toBeGreaterThan(0.55)
@@ -244,7 +272,7 @@ describe('impact driver', () => {
     const driver = new ImpactDriver(game)
     driver.play(ImpactSchema.parse({ hitStop: 200 }), IMPACT_START, where, 0)
     driver.reset()
-    expect(game.time.scale).toBe(1)
+    expect(game.time.hitStop).toBe(false)
     expect(driver.frozen).toBe(false)
   })
 })

@@ -10,6 +10,9 @@ import { defineBehavior, shakingAmount } from 'engine'
  *
  * Shake the screen from anywhere: `game.events.emit('camera-shake', {
  * strength: 0.3, seconds: 0.4 })`, or `entity.get(FollowCamera2D).shake()`.
+ * It is scaled by the player's "Shaking and flashing" setting
+ * (`shakingAmount(game)`), except events marked `scaled: true` (the engine's
+ * own hits and effects, which carry the strength after the setting).
  *
  * This file comes with the engine. To change how it works, copy it into the
  * project's behaviors/ folder (the copy replaces the engine's everywhere).
@@ -111,15 +114,15 @@ export default defineBehavior({
       entity.position.y = step > 0 ? Math.round(y / step) * step : y
     }
 
-    const shake = (strength = 0.25, seconds = 0.35) => {
-      // The player's Settings › Shaking and flashing (full, less, off).
-      strength *= shakingAmount(game)
+    const shake = (strength = 0.25, seconds = 0.35, scaled = false) => {
+      // The player's Settings › Shaking and flashing (full, less, off), unless the sender applied it.
+      if (!scaled) strength *= shakingAmount(game)
       if (!(strength > 0)) return
       shakeStrength = Math.max(shakeLeft > 0 ? shakeStrength : 0, strength)
       shakeLeft = Math.max(shakeLeft, seconds)
       shakeTime = 0
     }
-    game.events.on('camera-shake', (payload: { strength?: number; seconds?: number } | undefined) => shake(payload?.strength, payload?.seconds))
+    game.events.on('camera-shake', (payload: { strength?: number; seconds?: number; scaled?: boolean } | undefined) => shake(payload?.strength, payload?.seconds, payload?.scaled === true))
 
     return {
       /** Shakes the view: `strength` in meters, for `seconds`. */

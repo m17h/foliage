@@ -16,6 +16,7 @@ import { Quaternion, Vector3 } from 'three'
 import type { Entity, Game, ParamSpecInput } from '../api'
 import { Cooldown, Dodge, MeleeCombo, type MeleeSettings } from './rules'
 import { damage, fire, healthOf, hitArea, teamOf } from './kit'
+import { shakingAmount } from './settings-menu'
 import type { DamageInfo } from './types'
 
 const FIGHT = 'More: Fighting'
@@ -340,7 +341,7 @@ export class CharacterActions {
       if (v.hitEffect) this.game.effects?.spawn(v.hitEffect, where, { size: host.plane === '2d' ? 0.6 : 1 })
       if (v.hitSound) this.game.sound.play(outcome === 'blocked' ? 'builtin:hit-metal' : v.hitSound, { at: where, volume: 0.85 })
     }
-    if (hits.length) this.game.events.emit('camera-shake', { strength: 0.06 * this.combo.power, seconds: 0.12 })
+    if (hits.length) this.game.events.emit('camera-shake', { strength: 0.06 * this.combo.power * shakingAmount(this.game), seconds: 0.12, scaled: true })
     return hits
   }
 }

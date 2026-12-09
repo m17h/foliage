@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  compactHandFields,
+  MAX_HAND_FIELDS,
+  rebaseEdit,
   addKey,
   addStop,
   applyOps,
@@ -278,6 +281,61 @@ describe("the file's record of what the user set by hand", () => {
     expect(effectHandDropped(raw, { ...raw, loop: true })).toEqual([])
     const rewritten = { ...fire(), emitters: [{ ...(fire().emitters as EffectRaw[])[0]!, rate: 90 }] }
     expect(effectHandDropped(raw, rewritten)).toEqual(['flames rate', 'smoke (removed)', 'loop (no longer marked as set by hand)'])
+  })
+})
+
+describe('many hand-set fields, renaming parts and two changes at once', () => {
+  it('a part with more marks than the format allows keeps every one protected, merged into the fields holding them', () => {
+    const many = Array.from({ length: MAX_HAND_FIELDS + 5 }, (_, i) => `forces.f${i}`)
+    const compact = compactHandFields(many)
+    expect(compact.length).toBeLessThanOrEqual(MAX_HAND_FIELDS)
+    expect(compact).toEqual(['forces'])
+    // Marking past the limit never makes the file invalid, and a field inside a marked one counts as marked.
+    let raw = fire()
+    for (let i = 0; i < MAX_HAND_FIELDS + 10; i++) raw = markHand(raw, [{ emitter: 'flames', path: ['render', `k${i}`] }])
+    expect((raw.hand as Record<string, string[]>).flames!.length).toBeLessThanOrEqual(MAX_HAND_FIELDS)
+    expect(validateEffect(raw).ok).toBe(true)
+    const kept = mergeEffect(raw, { emitters: [{ name: 'flames', render: { k3: 1 } }] })
+    expect(kept.ok && kept.kept.length).toBeGreaterThan(0)
+    // Deeper groups merge first, so the protection stays as narrow as it can.
+    expect(compactHandFields(['a.b.c', 'a.b.d', 'a.e', 'x'], 3)).toEqual(['a.e', 'x', 'a.b'])
+  })
+
+  it('renames a part through set, keeping its hand marks and the chains that start it, then merges its fields', () => {
+    const raw = markHand({ ...fire(), emitters: [{ ...(fire().emitters as EffectRaw[])[0]!, subEmitters: [{ on: 'death', emitter: 'smoke' }] }, (fire().emitters as EffectRaw[])[1]!] }, [{ emitter: 'smoke', path: ['rate'] }])
+    const merged = mergeEffect(raw, { emitters: [{ name: 'smoke', rename: 'soot', rate: 9, color: '#333333' }] })
+    expect(merged.ok).toBe(true)
+    if (!merged.ok) return
+    const parts = merged.raw.emitters as EffectRaw[]
+    expect(parts.map((e) => e.name)).toEqual(['flames', 'soot'])
+    expect(parts[0]!.subEmitters).toEqual([{ on: 'death', emitter: 'soot' }])
+    expect(merged.raw.hand).toEqual({ soot: ['rate'] })
+    // The hand-set rate stays; the color is changed; the rename counts as a change.
+    expect(parts[1]!.rate).toBe(4)
+    expect(parts[1]!.color).toBe('#333333')
+    expect(merged.changed).toBe(2)
+    expect(merged.kept.map((k) => k.target.emitter)).toEqual(['soot'])
+    // Names in use, missing parts and empty names are refused.
+    expect(mergeEffect(raw, { emitters: [{ name: 'smoke', rename: 'flames' }] })).toMatchObject({ ok: false })
+    expect(mergeEffect(raw, { emitters: [{ name: 'nope', rename: 'x' }] })).toMatchObject({ ok: false })
+    expect(mergeEffect(raw, { emitters: [{ name: 'smoke', rename: ' ' }] })).toMatchObject({ ok: false })
+  })
+
+  it("puts the editor's change on top of a whole-file write by someone else", () => {
+    const base = fire()
+    // The editor: flames rate 60 (marked), a new part, smoke removed.
+    const ours = markHand({ ...base, emitters: [{ ...(base.emitters as EffectRaw[])[0]!, rate: 60 }, { name: 'sparks', rate: 5 }] }, [{ emitter: 'flames', path: ['rate'] }])
+    // Claude: another color, flames spread, smoke rate.
+    const theirs = { ...base, color: '#3080ff', emitters: [{ ...(base.emitters as EffectRaw[])[0]!, spread: 20 }, { ...(base.emitters as EffectRaw[])[1]!, rate: 9 }] }
+    const out = rebaseEdit(base, ours, theirs)
+    expect(out.color).toBe('#3080ff')
+    const parts = out.emitters as EffectRaw[]
+    expect(parts.map((e) => e.name)).toEqual(['flames', 'sparks'])
+    expect(parts[0]).toMatchObject({ rate: 60, spread: 20 })
+    expect(out.hand).toEqual({ flames: ['rate'] })
+    expect(validateEffect(out).ok).toBe(true)
+    // Nothing of the editor's: theirs as it is.
+    expect(rebaseEdit(base, base, theirs)).toEqual(theirs)
   })
 })
 

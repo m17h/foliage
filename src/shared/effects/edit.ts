@@ -284,13 +284,14 @@ export function patchOps(raw: EffectRaw, patch: Record<string, unknown>): { ops:
         continue
       }
       if (index < 0) {
-        const { remove: _remove, ...fresh } = item
+        const { remove: _remove, rename: _rename, ...fresh } = item
         void _remove
+        void _rename
         ops.push({ kind: 'add-emitter', emitter: clone({ ...fresh, name }) })
         continue
       }
       for (const [field, v] of Object.entries(item)) {
-        if (field === 'name' || field === 'remove') continue
+        if (field === 'name' || field === 'remove' || field === 'rename') continue
         walk((existing[index] as Record<string, unknown>)[field], v, name, [field])
       }
     }
@@ -324,6 +325,8 @@ export const HAND_EFFECT_KEY = '@effect'
 
 const handKeyOf = (target: FieldTarget) => target.emitter ?? HAND_EFFECT_KEY
 const handFieldOf = (target: FieldTarget) => target.path.join('.')
+/** Whether `field` is marked in `list`, itself or through a marked field holding it ("forces" holds "forces.gravity"). */
+const coveredBy = (list: readonly string[], field: string) => list.some((f) => f === field || field.startsWith(`${f}.`))
 
 /** The file's `hand` record (empty when it has none or it is not a record of lists). */
 export function handRecord(raw: EffectRaw): Record<string, string[]> {
@@ -348,9 +351,9 @@ export function handValues(raw: EffectRaw): TunedValue[] {
   return out
 }
 
-/** Whether the file marks this field (exactly) as set by hand. */
+/** Whether the file marks this field as set by hand (itself, or a field holding it). */
 export function isHandMarked(raw: EffectRaw, target: FieldTarget): boolean {
-  return (handRecord(raw)[handKeyOf(target)] ?? []).includes(handFieldOf(target))
+  return coveredBy(handRecord(raw)[handKeyOf(target)] ?? [], handFieldOf(target))
 }
 
 function withHand(raw: EffectRaw, hand: Record<string, string[]>): EffectRaw {
@@ -371,14 +374,46 @@ export function unmarkedFields(raw: EffectRaw, targets: readonly FieldTarget[]):
   return out
 }
 
-/** Marks fields as set by hand (the AI's later changes keep them). */
+/** The format's limit on fields marked per part (format.ts `hand`). */
+export const MAX_HAND_FIELDS = 100
+
+/**
+ * A part's marks within the format's limit: the largest group of fields inside one field
+ * ("forces.gravity", "forces.drag") becomes that field ("forces"), again until it fits. A mark
+ * on a field covers what is inside it, so nothing set by hand loses its protection.
+ */
+export function compactHandFields(list: readonly string[], max = MAX_HAND_FIELDS): string[] {
+  let out = [...list]
+  while (out.length > max) {
+    const groups = new Map<string, number>()
+    for (const f of out) {
+      const parts = f.split('.')
+      // Every field that holds this one (deepest first), so the smallest group that helps is merged.
+      for (let i = parts.length - 1; i > 0; i--) {
+        const head = parts.slice(0, i).join('.')
+        groups.set(head, (groups.get(head) ?? 0) + 1)
+      }
+    }
+    const best = [...groups].filter(([, n]) => n > 1).sort((a, b) => b[0].split('.').length - a[0].split('.').length || b[1] - a[1])[0]
+    if (!best) {
+      // Nothing to merge (more than the limit of separate top fields: never in a valid effect): keep the newest.
+      out = out.slice(out.length - max)
+      break
+    }
+    const head = best[0]
+    out = [...out.filter((f) => f !== head && !f.startsWith(`${head}.`)), head]
+  }
+  return out
+}
+
+/** Marks fields as set by hand (the AI's later changes keep them); a part's marks stay within the format's limit. */
 export function markHand(raw: EffectRaw, targets: readonly FieldTarget[]): EffectRaw {
   if (!targets.length) return raw
   const hand = handRecord(raw)
   for (const t of targets) {
     const key = handKeyOf(t)
     const list = hand[key] ?? []
-    if (!list.includes(handFieldOf(t))) hand[key] = [...list, handFieldOf(t)]
+    if (!coveredBy(list, handFieldOf(t))) hand[key] = compactHandFields([...list, handFieldOf(t)])
   }
   return withHand(raw, hand)
 }
@@ -480,6 +515,61 @@ export function protectTuned(raw: EffectRaw, ops: readonly PatchOp[], tuned: Ite
   return { ops: out, kept }
 }
 
+// --- renaming a part -------------------------------------------------------------------------------
+
+/**
+ * A part renamed: its `name`, every chain that starts it (`subEmitters[].emitter`) and its marks in
+ * the `hand` record (what was set by hand stays set by hand). The caller checks the new name.
+ */
+export function renameEmitterRaw(raw: EffectRaw, from: string, to: string): EffectRaw {
+  if (from === to || emitterIndex(raw, from) < 0) return raw
+  const emitters = (Array.isArray(raw.emitters) ? raw.emitters : []).map((e) => {
+    if (!isPlainObject(e)) return e
+    const copy: Record<string, unknown> = emitterNameOf(e) === from ? { ...e, name: to } : { ...e }
+    if (Array.isArray(copy.subEmitters)) copy.subEmitters = copy.subEmitters.map((l) => (isPlainObject(l) && l.emitter === from ? { ...l, emitter: to } : l))
+    return copy
+  })
+  const next: EffectRaw = { ...raw, emitters }
+  if (isPlainObject(raw.hand) && from !== HAND_EFFECT_KEY && Array.isArray(raw.hand[from])) {
+    const { [from]: marks, ...rest } = raw.hand
+    next.hand = { ...rest, [to]: marks }
+  }
+  return next
+}
+
+/**
+ * Renames a patch asks for (`emitters: [{ name: "old", rename: "new", ...fields }]`), done on the
+ * file first: the rest of the patch then names the part by its new name. Errors name what is wrong.
+ */
+export function applyRenames(raw: EffectRaw, patch: Record<string, unknown>): { raw: EffectRaw; patch: Record<string, unknown>; renamed: number } | { error: string } {
+  if (!Array.isArray(patch.emitters) || !patch.emitters.some((e) => isPlainObject(e) && e.rename !== undefined)) return { raw, patch, renamed: 0 }
+  let out = raw
+  let renamed = 0
+  const items: unknown[] = []
+  for (const item of patch.emitters) {
+    if (!isPlainObject(item) || item.rename === undefined) {
+      items.push(item)
+      continue
+    }
+    const names = (Array.isArray(out.emitters) ? out.emitters : []).map(emitterNameOf)
+    const from = typeof item.name === 'string' ? item.name : names.length === 1 ? names[0]! : null
+    const to = typeof item.rename === 'string' ? item.rename.trim() : ''
+    if (from === null) return { error: `set.emitters: say which part to rename by its name (${names.join(', ')}).` }
+    if (!names.includes(from)) return { error: `set.emitters: there is no part "${from}" to rename (${names.join(', ')}).` }
+    if (item.remove === true) return { error: `set.emitters: "${from}" cannot be renamed and removed at once.` }
+    if (!to || to.length > 60) return { error: `set.emitters: rename "${from}" to a name of 1-60 letters.` }
+    if (to !== from && names.includes(to)) return { error: `set.emitters: there is a part "${to}" already.` }
+    if (to !== from) {
+      out = renameEmitterRaw(out, from, to)
+      renamed++
+    }
+    const { rename: _rename, ...rest } = item
+    void _rename
+    items.push({ ...rest, name: to })
+  }
+  return { raw: out, patch: { ...patch, emitters: items }, renamed }
+}
+
 /**
  * The AI's partial effect merged into a file's JSON: the result checked as an
  * effect, which hand-tuned values were kept, and what changed. The fields the
@@ -491,14 +581,70 @@ export function mergeEffect(
   patch: Record<string, unknown>,
   options: { tuned?: Iterable<TunedValue>; force?: boolean } = {},
 ): { ok: true; raw: EffectRaw; doc: EffectDoc; kept: TunedValue[]; changed: number; warnings: string[] } | { ok: false; error: string } {
-  const planned = patchOps(raw, patch)
+  // Parts renamed first (with their hand marks and chains), so the rest names them by the new name.
+  const renamed = applyRenames(raw, patch)
+  if ('error' in renamed) return { ok: false, error: renamed.error }
+  const base = renamed.raw
+  const planned = patchOps(base, renamed.patch)
   if ('error' in planned) return { ok: false, error: planned.error }
-  const tuned = [...handValues(raw), ...(options.tuned ?? [])]
-  const { ops, kept } = options.force ? { ops: planned.ops, kept: [] } : protectTuned(raw, planned.ops, tuned)
-  const next = pruneHand(raw, applyPatchOps(raw, ops), true)
+  const tuned = [...handValues(base), ...(options.tuned ?? [])]
+  const { ops, kept } = options.force ? { ops: planned.ops, kept: [] } : protectTuned(base, planned.ops, tuned)
+  const next = pruneHand(base, applyPatchOps(base, ops), true)
   const checked = validateEffect(next)
   if (!checked.ok) return { ok: false, error: checked.error }
-  return { ok: true, raw: next, doc: checked.doc, kept, changed: ops.length, warnings: checked.warnings }
+  return { ok: true, raw: next, doc: checked.doc, kept, changed: ops.length + renamed.renamed, warnings: checked.warnings }
+}
+
+// --- two changes at once ---------------------------------------------------------------------------
+
+/** Field changes from `a` to `b` inside one object (objects field by field, anything else whole). */
+function diffFields(a: unknown, b: unknown, emitter: string | null, path: string[], out: FieldOp[]): void {
+  if (sameValue(a, b)) return
+  if (isPlainObject(a) && isPlainObject(b) && path.length > 0) {
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) diffFields(a[key], b[key], emitter, [...path, key], out)
+    return
+  }
+  out.push({ emitter, path, value: clone(b) })
+}
+
+/**
+ * The editor's own change (from `base`, what was last on disk, to `ours`) put on top of a version
+ * written meanwhile by someone else (`theirs`: Claude's whole-file write, another program): their
+ * fields stay, the fields the editor changed take its values, parts it added or removed are added
+ * or removed (by name), and its new hand marks are added (taken-away ones taken away). Used when a
+ * write lands while the person drags a slider, so neither change is lost.
+ */
+export function rebaseEdit(base: EffectRaw, ours: EffectRaw, theirs: EffectRaw): EffectRaw {
+  const ops: FieldOp[] = []
+  for (const key of new Set([...Object.keys(base), ...Object.keys(ours)])) {
+    if (key === 'emitters' || key === 'hand' || key === 'format' || key === 'version') continue
+    diffFields(base[key], ours[key], null, [key], ops)
+  }
+  let out = theirs
+  const list = (raw: EffectRaw) => (Array.isArray(raw.emitters) ? raw.emitters.filter(isPlainObject) : [])
+  const baseParts = new Map(list(base).map((e) => [emitterNameOf(e), e]))
+  const ourParts = new Map(list(ours).map((e) => [emitterNameOf(e), e]))
+  for (const [name, part] of ourParts) {
+    const was = baseParts.get(name)
+    if (!was) {
+      // Added by the editor: added to theirs (or in place of theirs of the same name).
+      const parts = list(out)
+      const at = parts.findIndex((e) => emitterNameOf(e) === name)
+      out = { ...out, emitters: at < 0 ? [...parts, clone(part)] : parts.map((e, i) => (i === at ? clone(part) : e)) }
+      continue
+    }
+    for (const key of new Set([...Object.keys(was), ...Object.keys(part)])) if (key !== 'name') diffFields(was[key], part[key], name, [key], ops)
+  }
+  for (const name of baseParts.keys()) {
+    if (ourParts.has(name) || list(out).length <= 1) continue
+    out = { ...out, emitters: list(out).filter((e) => emitterNameOf(e) !== name) }
+  }
+  out = applyOps(out, ops)
+  const before = handRecord(base)
+  const after = handRecord(ours)
+  const targets = (from: Record<string, string[]>, not: Record<string, string[]>) =>
+    Object.entries(from).flatMap(([key, fields]) => fields.filter((f) => !(not[key] ?? []).includes(f)).map((f) => ({ emitter: key === HAND_EFFECT_KEY ? null : key, path: f.split('.') })))
+  return unmarkHand(markHand(out, targets(after, before)), targets(before, after))
 }
 
 // --- sharing -------------------------------------------------------------------------------------

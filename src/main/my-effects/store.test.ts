@@ -1,8 +1,9 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { packEffect, useEffectPackage, type EffectPackage } from '../../shared/effects/package'
+import { builtinEffectSource } from '../../shared/effects/library'
 import { MyEffectsStore } from './store'
 
 const root = mkdtempSync(join(tmpdir(), 'foliage-my-effects-'))
@@ -90,6 +91,57 @@ describe('My effects store', () => {
     const used = await useEffectPackage(await store.read('coin-burst'), { read: async (p) => files.get(p) ?? null, write: async (p, d) => void files.set(p, typeof d === 'string' ? enc.encode(d) : d) })
     expect(used.path).toBe('effects/coin-burst.effect.json')
     expect([...files.keys()].sort()).toEqual(['effects/coin-burst.effect.json', 'effects/coin-burst/coin.png'])
+  })
+
+  it('a write that fails leaves no half-written folder behind', async () => {
+    const store = fresh()
+    // The disk fills up while the effect is written.
+    store.fs = { ...store.fs, writeFile: async () => Promise.reject(new Error('disk full')) }
+    await expect(store.save(await coin())).rejects.toThrow('disk full')
+    expect(readdirSync(store.dir)).toEqual([])
+  })
+
+  it('replacing one whose new folder cannot be put in place keeps the old one', async () => {
+    const store = fresh()
+    await store.save(await coin())
+    const changed = await coin()
+    changed.effect = { ...changed.effect, duration: 3 }
+    let calls = 0
+    const real = store.fs
+    store.fs = { ...real, rename: async (from, to) => (++calls === 2 ? Promise.reject(Object.assign(new Error('locked'), { code: 'EIO' })) : real.rename(from, to)) }
+    await expect(store.save(changed, { onClash: 'replace' })).rejects.toThrow('locked')
+    store.fs = real
+    expect((await store.read('coin-burst')).effect.duration).not.toBe(3)
+    expect(readdirSync(store.dir).filter((n) => n.startsWith('.'))).toEqual([])
+  })
+
+  it('finishes or undoes a replace cut short, and sweeps old leftovers, when next used', async () => {
+    const dir = join(root, `store-${n++}`)
+    const first = new MyEffectsStore(dir)
+    await first.save(await coin())
+    await first.save(await coin('Spark'))
+    // The app stopped mid-replace: "coin-burst" moved aside and the new one never came; "spark" moved aside after the new one was in.
+    renameSync(join(dir, 'coin-burst'), join(dir, '.replacing-coin-burst~1'))
+    mkdirSync(join(dir, '.replacing-spark~2'))
+    mkdirSync(join(dir, '.saving-old'))
+    mkdirSync(join(dir, '.saving-new'))
+    const old = (Date.now() - 3600_000) / 1000
+    utimesSync(join(dir, '.saving-old'), old, old)
+    const store = new MyEffectsStore(dir)
+    expect((await store.list()).map((e) => e.id).sort()).toEqual(['coin-burst', 'spark'])
+    // A save going on right now (a recent .saving folder) is left alone.
+    expect(readdirSync(dir).filter((n) => n.startsWith('.')).sort()).toEqual(['.saving-new'])
+  })
+
+  it('a built-in saved to my effects keeps its sound, and so does the copy a project gets from it', async () => {
+    const store = fresh()
+    const { pkg } = await packEffect(builtinEffectSource('coin-pickup')!, async () => null)
+    await store.save(pkg)
+    const back = await store.read('coin-pickup')
+    expect(back.effect.sound).toBe('builtin:coin')
+    const files = new Map<string, Uint8Array>()
+    const used = await useEffectPackage(back, { read: async (p) => files.get(p) ?? null, write: async (p, d) => void files.set(p, typeof d === 'string' ? enc.encode(d) : d) })
+    expect(JSON.parse(new TextDecoder().decode(files.get(used.path)!)).sound).toBe('builtin:coin')
   })
 
   it('lists nothing (and does not fail) before anything is saved', async () => {

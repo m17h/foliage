@@ -35,6 +35,7 @@ import { LEGACY } from '@shared/naming'
 import { parseScene } from '@shared/scene'
 import { emit, getMainWindow } from '../context'
 import { manifestPathOf, migrateProject } from './migrate'
+import { upgradeProject } from './upgrade'
 import { getCurrentProject, setCurrentProject } from './state'
 import { buildDemoFiles, buildTemplateFiles } from './templates'
 
@@ -229,6 +230,14 @@ export async function openProject(path: string): Promise<Result<ProjectInfo>> {
   } else if (migration.state === 'kept-legacy') {
     console.warn(`Kept the project's names from before the rename to Foliage: ${migration.error}`)
   }
+  // A game made before a behavior default changed keeps the value it had (shared/project-upgrades.ts).
+  const upgrade = await upgradeProject(result.value.path)
+  if (upgrade.written.length || upgrade.failed.length) console.info(`Project upgrade: kept old defaults in ${upgrade.written.join(', ') || 'no file'}${upgrade.failed.length ? `; could not upgrade ${upgrade.failed.join(', ')}` : ''}.`)
+  if (upgrade.written.length) {
+    const again = await readProject(result.value.path)
+    if (again.ok) result = again
+  }
+  if (upgrade.notice) result = { ok: true, value: { ...result.value, notice: upgrade.notice } }
 
   await stopWatching()
   setCurrentProject(result.value)

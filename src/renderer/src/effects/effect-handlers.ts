@@ -19,7 +19,7 @@ import { fieldWords, type EffectRaw } from '@shared/effects/edit'
 import { builtinEffectSource } from '@shared/effects/library'
 import { patchTakes } from '@shared/effects/takes'
 import { readProjectText } from '@/lib/project-files'
-import { aiChangeEffect, flushEffectSaves, ownCopy } from './effect-files'
+import { aiChangeEffect, copyEffectTo, flushEffectSaves, newEffectPathProblem, ownCopy, pointObjectsAt, pointSettingAt } from './effect-files'
 import { showClaudeTakes } from './workbench/takes'
 import { editorPictures } from './pictures'
 import { effectReport } from './effect-report'
@@ -158,23 +158,46 @@ export const effectHandlers: Handlers = {
     let ref = p.effect
     let size = p.size
     let color = p.color
-    if (p.entity) {
-      const entity = sceneStore.getState().doc?.entities.find((e) => e.id === p.entity)
-      if (!entity) throw new Error(`No object with id "${p.entity}".`)
-      const component = entity.components.effect
-      if (!component) throw new Error(`Object "${entity.name}" has no effect component.`)
-      const settings = EffectComponentSchema.parse(component)
-      ref ??= settings.effect
+    const entity = p.entity ? sceneStore.getState().doc?.entities.find((e) => e.id === p.entity) : undefined
+    if (p.entity && !entity) throw new Error(`No object with id "${p.entity}".`)
+    // What the object's effect component plays (its size and color apply when that is what is shown).
+    const settings = entity?.components.effect ? EffectComponentSchema.parse(entity.components.effect) : null
+    if (entity && !settings && !ref) throw new Error(`Object "${entity.name}" has no effect component: pass effect too.`)
+    ref ??= settings?.effect
+    if (settings && settings.effect === ref) {
       size ??= settings.size
       color ??= settings.color
     }
     if (!ref) throw new Error('Say which effect: effect ("builtin:campfire" or "effects/my.effect.json") or entity (an object with an effect component).')
     const notes: string[] = []
+    if (p.use && !(p.copyTo && entity)) throw new Error('use needs copyTo and entity: the object whose behavior setting is pointed at the copy.')
+    if (p.copyTo) {
+      // Everything is checked before anything is written.
+      const problem = newEffectPathProblem(p.copyTo)
+      if (problem) throw new Error(problem)
+      const [behavior, setting] = p.use ? (p.use.split('.') as [string, string]) : [null, null]
+      if (entity && behavior && !entity.components.behaviors?.[behavior]) throw new Error(`Object "${entity.name}" has no ${behavior} behavior (it has ${Object.keys(entity.components.behaviors ?? {}).join(', ') || 'none'}).`)
+      if (entity && !behavior && settings?.effect !== ref) throw new Error(`Object "${entity.name}" does not play ${ref}${settings ? ` (its effect component plays ${settings.effect})` : ''}: pass use ("Behavior.setting") to point one of its behavior settings at the copy, or leave entity out to only copy.`)
+      const copy = copyEffectTo(await currentRaw(ref), p.copyTo, { builtin: isBuiltinEffect(ref) })
+      notes.push(`Copied ${ref} to ${copy}; it is the project's own now.`)
+      if (entity && behavior && setting) {
+        pointSettingAt(entity.id, behavior, setting, copy, `Use ${copy} for ${behavior} ${setting}`)
+        notes.push(`${behavior}.${setting} of "${entity.name}" plays ${copy} now.`)
+      } else if (entity) {
+        pointObjectsAt([entity.id], copy, `Play ${copy}`)
+        notes.push(`"${entity.name}" plays ${copy} now.`)
+      }
+      ref = copy
+      await flushEffectSaves(copy)
+    }
     if (p.set) {
       // Change the file first, merged into what is there (effect-files.ts).
       if (isBuiltinEffect(ref)) {
-        if (!p.entity) throw new Error('Built-in effects do not change. Pass entity (that object gets its own copy to change) or write a project .effect.json.')
-        const copy = ownCopy([p.entity], ref)
+        // Only the object's own built-in is copied for it: never repoint an object that plays something else.
+        if (!entity || settings?.effect !== ref) {
+          throw new Error(`Built-in effects do not change: pass copyTo ("effects/<name>.effect.json") to make the project's own copy first${entity ? ` (with use: "Behavior.setting" to point a behavior of "${entity.name}" at it; its effect component plays ${settings?.effect ?? 'nothing'})` : ', with entity to point an object at it'}.`)
+        }
+        const copy = ownCopy([entity.id], ref)
         if (!copy) throw new Error(`Could not copy ${ref}.`)
         notes.push(`Made the object's own copy of ${ref}: ${copy}.`)
         ref = copy
@@ -208,7 +231,9 @@ export const effectHandlers: Handlers = {
     const head = `Effect "${doc.name}" (${ref}): ${doc.loop ? `loops every ${doc.duration} s` : `plays once over ${doc.duration} s`}, ${doc.emitters.length} emitter${doc.emitters.length > 1 ? 's' : ''} (${doc.emitters.map((e) => e.name).join(', ')}), about ${doc.extent} m across${doc.light ? `, light ${doc.light.color}` : ''}; drawn with ${how.filter(Boolean).join(', ')}. Top row neutral background, bottom row dark; ground at height 0. The last column is its size on the player's screen (${view.game.label}): about ${Math.round(doc.extent * (size ?? 1) * view.game.pxPerMeter)} px across.`
     // Numbers (budget, lingering, palette, sub-pixel) and the project's effect style; with check, findings with fixes.
     const report = await effectReport(ref, doc, { pixel: view.pixel, check: p.check })
-    return { summary: [...notes, head, ...facts(doc, times, { size, motion, pixel: view.pixel, lift }), ...report, ...warnings.map((w) => `Note: ${w}`)].join('\n'), sheet }
+    // Its JSON as written (a built-in's own, with its sound): to read before changing or copying it.
+    const source = p.source ? [`Its JSON (${ref}):`, JSON.stringify(await currentRaw(ref))] : []
+    return { summary: [...notes, head, ...facts(doc, times, { size, motion, pixel: view.pixel, lift }), ...report, ...warnings.map((w) => `Note: ${w}`), ...source].join('\n'), sheet }
   },
 }
 

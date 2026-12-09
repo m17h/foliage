@@ -10,8 +10,10 @@
  *   - while a slider moves, the editor's effects take the new settings at
  *     once (EffectAssets.put) and the file is saved a few times a second, so a
  *     running game follows too; the undo step is made when it is let go;
- *   - values the user set by hand are remembered for the session, so the
- *     AI's later changes keep them (shared/effects/edit.ts `protectTuned`).
+ *   - the fields the user sets by hand are marked in the file's own `hand`
+ *     record (shared/effects/edit.ts `markHand`), so the AI's later changes
+ *     keep them after a restart too (`mergeEffect`), and a whole-file write
+ *     that drops them is answered with a warning (shared/file-check.ts).
  *
  * A built-in cannot change: the first change makes the project's own copy
  * for the objects being edited (`ownCopy`), one undo step of its own.
@@ -26,10 +28,14 @@ import {
   copyEffectRaw,
   fieldKey,
   freeEffectPathIn,
+  handValues,
   inverseOps,
+  markHand,
   mergeEffect,
-  readField,
+  pruneHand,
   sameValue,
+  unmarkedFields,
+  unmarkHand,
   type EffectRaw,
   type FieldOp,
   type FieldTarget,
@@ -74,8 +80,6 @@ const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const pendingTexts = new Map<string, string>()
 /** The last write of each file still on its way to the disk. */
 const writing = new Map<string, Promise<void>>()
-/** Hand-set values by file, then by field key. */
-const tuned = new Map<string, Map<string, TunedValue>>()
 
 let started = false
 let projectPath: string | null = null
@@ -107,7 +111,6 @@ export function reset(): void {
   pendingTexts.clear()
   writing.clear()
   echoes.clear()
-  tuned.clear()
   useEffectFiles.setState({ files: {} })
 }
 
@@ -219,43 +222,37 @@ export async function flushEffectSaves(path?: string): Promise<void> {
 
 // --- hand-set values ---------------------------------------------------------------------------
 
-function remember(path: string, ops: readonly FieldOp[]): void {
-  let map = tuned.get(path)
-  if (!map) tuned.set(path, (map = new Map()))
-  for (const op of ops) map.set(fieldKey(op), { target: { emitter: op.emitter, path: [...op.path] }, value: op.value })
-}
-
-function forget(path: string, ops: readonly FieldOp[]): void {
-  const map = tuned.get(path)
-  for (const op of ops) map?.delete(fieldKey(op))
-}
-
-/** The values the user set by hand in this file this session (the AI's changes keep them). */
+/** The values the user set by hand in this file (its `hand` record; the AI's changes keep them). */
 export function tunedValues(path: string): TunedValue[] {
-  return [...(tuned.get(path)?.values() ?? [])]
+  const raw = effectFile(path)?.raw
+  return raw ? handValues(raw) : []
 }
 
 // --- changes -----------------------------------------------------------------------------------
 
-function applyNow(path: string, ops: readonly FieldOp[]): void {
+/** Applies field changes to the file as it is now, marking (`mark`) or unmarking (`unmark`) fields as set by hand. */
+function applyNow(path: string, ops: readonly FieldOp[], hand: { mark?: readonly FieldTarget[]; unmark?: readonly FieldTarget[] } = {}): void {
   const raw = effectFile(path)?.raw
   if (!raw) return
-  put(path, applyOps(raw, ops), { now: true })
+  put(path, unmarkHand(markHand(applyOps(raw, ops), hand.mark ?? []), hand.unmark ?? []), { now: true })
 }
 
-/** Records a field change made from `before` (inverse ops) to `after` as one undo step. */
-function step(path: string, label: string, before: FieldOp[], after: FieldOp[]): void {
-  const byUser = !isAiEdit()
-  if (byUser) remember(path, after)
+/**
+ * The file after a change: the user's own changes mark what they set as set by hand (the AI's
+ * are not marked). Returns the new JSON and the marks it added (an undo takes only those away).
+ */
+function withMarks(base: EffectRaw, ops: readonly FieldOp[]): { next: EffectRaw; marks: FieldTarget[] } {
+  const next = applyOps(base, ops)
+  if (isAiEdit()) return { next, marks: [] }
+  const marks = unmarkedFields(next, ops)
+  return { next: markHand(next, marks), marks }
+}
+
+/** Records a field change made from `before` (inverse ops) to `after` as one undo step; `marks`: the hand marks it added. */
+function step(path: string, label: string, before: FieldOp[], after: FieldOp[], marks: FieldTarget[]): void {
   pushWorldStep(path, label, {
-    undo: () => {
-      applyNow(path, before)
-      if (byUser) forget(path, after)
-    },
-    redo: () => {
-      applyNow(path, after)
-      if (byUser) remember(path, after)
-    },
+    undo: () => applyNow(path, before, { unmark: marks }),
+    redo: () => applyNow(path, after, { mark: marks }),
   })
 }
 
@@ -263,17 +260,19 @@ function step(path: string, label: string, before: FieldOp[], after: FieldOp[]):
 export function changeEffect(path: string, label: string, ops: readonly FieldOp[]): boolean {
   const raw = effectFile(path)?.raw
   if (!raw || ops.length === 0) return false
-  const next = applyOps(raw, ops)
-  if (sameValue(next, raw)) return false
+  if (sameValue(applyOps(raw, ops), raw)) return false
+  const { next, marks } = withMarks(raw, ops)
   const before = inverseOps(raw, ops)
   if (!put(path, next, { now: true })) return false
-  step(path, label, before, [...ops])
+  step(path, label, before, [...ops], marks)
   return true
 }
 
 /** Replaces the whole effect (start from a built-in, add or remove a part) as one undo step. */
-export function replaceEffect(path: string, label: string, next: EffectRaw): boolean {
+export function replaceEffect(path: string, label: string, replacement: EffectRaw): boolean {
   const raw = effectFile(path)?.raw
+  // A removed part's hand marks go with it.
+  const next = raw ? pruneHand(raw, replacement, false) : replacement
   if (!raw || sameValue(raw, next)) return false
   if (!put(path, next, { now: true })) return false
   const before = raw
@@ -317,16 +316,16 @@ export function effectGesture<V>(path: () => string | null, label: (value: V) =>
       const { path: p, base } = active
       active = null
       const ops = toOps(value, base)
-      const next = applyOps(base, ops)
-      if (sameValue(next, base)) {
+      if (sameValue(applyOps(base, ops), base)) {
         put(p, base, { now: true, quiet: true })
         return
       }
+      const { next, marks } = withMarks(base, ops)
       if (!put(p, next, { now: true })) {
         put(p, base, { now: true, quiet: true })
         return
       }
-      step(p, label(value), inverseOps(base, ops), ops)
+      step(p, label(value), inverseOps(base, ops), ops, marks)
     },
     commit(value) {
       const p = target()
@@ -361,28 +360,44 @@ function pointAt(ids: readonly string[], path: string, label: string): void {
   }))
 }
 
-/** Writes a new effect file from `raw` (shown at once, saved now) and points `ids` at it as one undo step. */
-function newFileFor(ids: readonly string[], raw: EffectRaw, label: string): string | null {
+/** Writes a new effect file from `raw` under a free name in effects/ (shown at once, saved now). */
+function newFile(raw: EffectRaw): string | null {
   const checked = validateEffect(raw)
   if (!checked.ok) return null
   const path = freeEffectPathIn(EFFECTS_FOLDER, String(raw.name ?? 'effect'), takenPaths())
   start()
-  if (!put(path, raw, { now: true })) return null
-  pointAt(ids, path, label)
+  return put(path, raw, { now: true }) ? path : null
+}
+
+/** Writes a new effect file from `raw` and points `ids` at it as one undo step. */
+function newFileFor(ids: readonly string[], raw: EffectRaw, label: string): string | null {
+  const path = newFile(raw)
+  if (path) pointAt(ids, path, label)
   return path
 }
 
 /**
- * The project's own copy of a built-in for these objects (made on the first
- * change, so a built-in can be tuned like any effect). Returns its path.
+ * The one way a built-in becomes the project's own: a copy named "My <name>" in effects/,
+ * shown at once and saved now (`flushEffectSaves` waits for the disk). Returns its path; a
+ * project effect is already the project's own and comes back as it is.
  */
-export function ownCopy(ids: readonly string[], ref: string): string | null {
+export function copyBuiltin(ref: string): string | null {
   if (!isBuiltinEffect(ref)) return ref
   const id = ref.slice(8)
   const source = builtinEffectSource(id)
   if (!source) return null
-  const name = `My ${String(builtinEffect(id)?.name ?? id).toLowerCase()}`
-  return newFileFor(ids, copyEffectRaw(source, name), `Make my own copy of ${builtinEffect(id)?.name ?? id}`)
+  return newFile(copyEffectRaw(source, `My ${String(builtinEffect(id)?.name ?? id).toLowerCase()}`))
+}
+
+/**
+ * The project's own copy of a built-in for these objects ("Make my own from this…", and the
+ * first change of a built-in, so a built-in can be tuned like any effect). Returns its path.
+ */
+export function ownCopy(ids: readonly string[], ref: string): string | null {
+  if (!isBuiltinEffect(ref)) return ref
+  const path = copyBuiltin(ref)
+  if (path) pointAt(ids, path, `Make my own copy of ${builtinEffect(ref.slice(8))?.name ?? ref.slice(8)}`)
+  return path
 }
 
 /** "Make a copy for this object": these objects get their own file, the others keep the shared one. */
@@ -406,8 +421,8 @@ export function startFrom(path: string, ref: string): boolean {
 
 /**
  * The AI's partial effect, merged into the file (see shared/effects/edit.ts
- * `mergeEffect`): one undo step, stamped as the AI's. Values the user set by
- * hand stay unless `force`.
+ * `mergeEffect`): one undo step, stamped as the AI's. Values the file's `hand`
+ * record names stay unless `force` (which takes their marks away).
  */
 export async function aiChangeEffect(path: string, patch: Record<string, unknown>, force: boolean): Promise<{ kept: TunedValue[]; changed: number; warnings: string[] }> {
   start()
@@ -421,7 +436,7 @@ export async function aiChangeEffect(path: string, patch: Record<string, unknown
     throw new Error(`Effect "${path}" is not readable JSON (${(error as Error).message}); write the whole file instead.`)
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`Effect "${path}" is not an effect; write the whole file instead.`)
-  const merged = mergeEffect(raw as EffectRaw, patch, { tuned: tunedValues(path), force })
+  const merged = mergeEffect(raw as EffectRaw, patch, { force })
   if (!merged.ok) throw new Error(`Nothing was changed: ${merged.error}`)
   if (merged.changed > 0) {
     const before = raw as EffectRaw
@@ -429,21 +444,13 @@ export async function aiChangeEffect(path: string, patch: Record<string, unknown
     put(path, after, { now: true })
     pushWorldStep(path, 'Change the effect', { undo: () => void put(path, before, { now: true }), redo: () => void put(path, after, { now: true }) })
     await flushEffectSaves(path)
-    // A value forced over the user's is the AI's now.
-    if (force) {
-      const map = tuned.get(path)
-      for (const key of [...(map?.keys() ?? [])]) {
-        const value = map!.get(key)!
-        if (!sameValue(readField(after, value.target), value.value)) map!.delete(key)
-      }
-    }
   }
   return { kept: merged.kept, changed: merged.changed, warnings: merged.warnings }
 }
 
-/** For tests: the hand-set record for a file, by key. */
+/** For tests: the fields the file marks as set by hand, by key. */
 export function _tunedKeys(path: string): string[] {
-  return [...(tuned.get(path)?.keys() ?? [])]
+  return tunedValues(path).map((t) => fieldKey(t.target))
 }
 
 /** Field target helper for the effect itself. */

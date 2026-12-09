@@ -68,6 +68,7 @@ import { JointSystem } from './physics/joints'
 import { specSourceIds } from './spec-sources'
 import { jointOf } from '@shared/joint/format'
 import { normalizeObjectPath } from '@shared/objects/format'
+import { sameEffect } from '@shared/effects/refs'
 import { HandMove, WATCH_SECONDS, clonePose, emptyPose, readPose, type Channel } from './hand-moves'
 
 /** Components the engine interprets; everything else is custom data. */
@@ -1273,6 +1274,28 @@ export class SceneWorld {
     const maker = currentOwner()
     if (maker instanceof BehaviorInstance && maker === this.starting && created[0]) maker.startSpawns.push(created[0])
     return created[0]!
+  }
+
+  /**
+   * Where an effect game code spawns comes from: the behavior running now (and its setting naming the
+   * effect, "hitEffect"), else the game's own code; the call stack in Play in the editor.
+   */
+  effectOrigin(effect: string): SpawnOrigin {
+    const owner = currentOwner()
+    const maker = owner instanceof BehaviorInstance ? owner : null
+    const origin: SpawnOrigin = {
+      by: maker ? { entityId: maker.entity.id, entityName: maker.entity.name, behavior: maker.name, ...(maker.behavior.info.source ? { source: maker.behavior.info.source } : {}) } : null,
+    }
+    if (maker) {
+      const values = maker.params.values as Record<string, unknown>
+      const param = Object.keys(values).find((key) => typeof values[key] === 'string' && values[key] !== '' && sameEffect(values[key] as string, effect))
+      if (param) origin.param = param
+    }
+    if (this.recordSpawnStacks) {
+      const stack = new Error().stack
+      if (stack) origin.stack = stack.length > 4000 ? stack.slice(0, 4000) : stack
+    }
+    return origin
   }
 
   /** Where a spawned object comes from: the behavior running now (else the game's own code), and what `made` says. */

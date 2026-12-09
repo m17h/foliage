@@ -36,8 +36,8 @@ async function sceneWith(entities: unknown[], layers?: Layer2D[]) {
 describe('picking the paused world', () => {
   it('finds objects front to back, one hit each, at most `max`', async () => {
     const { pick } = await scene([box('back', -3), box('front', 2), box('middle', 0)])
-    expect(pick().map((h) => h.entity.id)).toEqual(['front', 'middle', 'back'])
-    expect(pick(0, 0, { max: 2 }).map((h) => h.entity.id)).toEqual(['front', 'middle'])
+    expect(pick().map((h) => h.entity!.id)).toEqual(['front', 'middle', 'back'])
+    expect(pick(0, 0, { max: 2 }).map((h) => h.entity!.id)).toEqual(['front', 'middle'])
     expect(pick(0.9, 0.9)).toEqual([])
     const [hit] = pick()
     expect(hit!.point.z).toBeCloseTo(2.5, 5)
@@ -54,7 +54,7 @@ describe('picking the paused world', () => {
     car.object3D.add(new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial()))
     t.world.root.updateMatrixWorld(true)
     const hits = pick()
-    expect(hits.map((h) => h.entity.id)).toEqual(['wheel', 'car'])
+    expect(hits.map((h) => h.entity!.id)).toEqual(['wheel', 'car'])
     const hit = pickHitOf(hits[0]!, t.world, 'car')
     expect(hit).toMatchObject({ id: 'wheel', name: 'Wheel', chain: ['wheel', 'car'], kind: 'Shape', inScene: true })
     expect(hit.pose.parent).toBe('car')
@@ -78,8 +78,8 @@ describe('picking the paused world', () => {
     faded.transparent = true
     faded.opacity = 0
     t.world.getEntity('gone')!.destroy()
-    expect(pick(0, 0, { locked: new Set(['held']) }).map((h) => h.entity.id)).toEqual(['wall'])
-    expect(pick().map((h) => h.entity.id)).toEqual(['held', 'child', 'wall'])
+    expect(pick(0, 0, { locked: new Set(['held']) }).map((h) => h.entity!.id)).toEqual(['wall'])
+    expect(pick().map((h) => h.entity!.id)).toEqual(['held', 'child', 'wall'])
   })
 
   it('clicks through the see-through pixels of a sprite to what is behind', async () => {
@@ -92,8 +92,8 @@ describe('picking the paused world', () => {
     t.world.getEntity('tree')!.object3D.add(quad)
     t.world.root.updateMatrixWorld(true)
     // Just left of the middle lands on the drawn half, just right on the empty half.
-    expect(pick(-0.02, 0).map((h) => h.entity.id)).toEqual(['tree', 'rock'])
-    expect(pick(0.02, 0).map((h) => h.entity.id)).toEqual(['rock'])
+    expect(pick(-0.02, 0).map((h) => h.entity!.id)).toEqual(['tree', 'rock'])
+    expect(pick(0.02, 0).map((h) => h.entity!.id)).toEqual(['rock'])
   })
 
   it('keeps the ids of copies\x27 parts and says what made objects the game spawned', async () => {
@@ -101,7 +101,7 @@ describe('picking the paused world', () => {
       { id: 'crate-1', name: 'Crate', transform: { position: [0, 0, -1] }, components: { mesh: { shape: 'box' } } },
       { id: 'crate-1/lid', name: 'Lid', parent: 'crate-1', transform: { position: [0, 0, 1.5] }, components: { mesh: { shape: 'box' }, } },
     ])
-    expect(pick().map((h) => h.entity.id)).toEqual(['crate-1/lid', 'crate-1'])
+    expect(pick().map((h) => h.entity!.id)).toEqual(['crate-1/lid', 'crate-1'])
     const arrow = t.game.spawn({ name: 'Arrow', transform: { position: [0, 0, 3] }, components: { mesh: { shape: 'box' } } })
     t.world.root.updateMatrixWorld(true)
     const [first] = pick()

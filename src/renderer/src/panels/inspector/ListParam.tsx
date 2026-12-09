@@ -36,6 +36,7 @@ import { useSceneStore } from '@/store/scene'
 import { ActionPicker } from '@/panels/controls'
 import { ObjectParamPicker } from '@/world/ui/ObjectParamPicker'
 import { SoundParamPicker } from '@/sound/SoundParamPicker'
+import { EffectParamPicker } from '@/effects/EffectParamPicker'
 import { useBoundGesture } from './bound-fields'
 import type { Apply } from './bound-fields'
 import { defaultStep, formatStoredValue, paramLabel, removeParamsPatch, selectOptions, unitSuffix } from './behavior-model'
@@ -117,6 +118,8 @@ function Cell({ ids, item, value, mixed, apply, label, compact }: CellProps) {
       return <ObjectParamPicker value={value as string} mixed={mixed} aria-label={name} onChange={commit} />
     case 'sound':
       return <SoundParamPicker value={value as string} mixed={mixed} aria-label={name} onChange={commit} />
+    case 'effect':
+      return <EffectParamPicker value={value as string} mixed={mixed} aria-label={name} onChange={commit} />
   }
 }
 

@@ -46,7 +46,7 @@ export const FIGHT_PARAMS = {
   dodgeAction: { type: 'action', kind: 'button', default: 'dodge', label: 'Dodge with', group: FIGHT, when: { dodge: [true] } },
   attackSound: { type: 'sound', default: 'builtin:swing', label: 'Swing sound', group: FIGHT, when: { attack: ['melee', 'both'] } },
   hitSound: { type: 'sound', default: 'builtin:hit', label: 'Hit sound', group: FIGHT, when: { attack: ['melee', 'ranged', 'both'] } },
-  hitEffect: { type: 'string', default: 'hit-spark', label: 'Hit effect', description: 'Effect where a hit lands (an effect name; empty: none).', group: FIGHT, when: { attack: ['melee', 'ranged', 'both'] } },
+  hitEffect: { type: 'effect', default: 'hit-spark', label: 'Hit effect', description: 'Effect where a hit lands.', group: FIGHT, when: { attack: ['melee', 'ranged', 'both'] } },
 } as const satisfies Record<string, ParamSpecInput & { when?: Record<string, readonly (string | boolean)[]> }>
 
 /** The values of FIGHT_PARAMS a character passes in (its live params). */

@@ -62,7 +62,9 @@ export function pausedGameContext(): AgentPausedGameContext | null {
       ...(ui.kind === 'code' ? { madeBy: `${ui.behavior ?? 'game code'}${owner ? ` on “${owner}”` : ''}` } : {}),
     }
   } else if (edit.spawned) {
-    out.spawned = { id: edit.spawned.id, name: edit.spawned.name, madeBy: makerText(edit.spawned) }
+    // A spawned effect says which effect it is (the id lasts only while it plays).
+    const name = edit.spawned.effect && !edit.spawned.inScene ? `${edit.spawned.name} effect (${edit.spawned.effect})` : edit.spawned.name
+    out.spawned = { id: edit.spawned.id, name, madeBy: makerText(edit.spawned) }
   } else if (scene.doc && scene.path === gameScene && scene.selection.length) {
     const doc = scene.doc
     out.selected = scene.selection.slice(0, MAX_SELECTED).flatMap((id) => {

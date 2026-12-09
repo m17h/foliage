@@ -91,6 +91,8 @@ export type ParamSpecInput =
   | (ParamCommon & { type: 'object'; default: string })
   /** A sound ("builtin:coin", a .sound.json or an audio file; empty: none): `game.sound.play(params.hit)`. The user picks it from a list. */
   | (ParamCommon & { type: 'sound'; default: string })
+  /** A particle effect ("dust-puff", "builtin:dust-puff" or an .effect.json path; empty: none): `game.effects.spawn(params.hitEffect, position)`. The user picks it from the effect picker. */
+  | (ParamCommon & { type: 'effect'; default: string })
   /**
    * A list the user edits on the card (add, remove, reorder). `item`: a list of single values,
    * e.g. `{ type: 'list', item: { type: 'sound' }, default: ['builtin:coin'] }` -> `readonly string[]`.
@@ -128,6 +130,7 @@ export type ListItemInput =
   | (ListItemCommon & { type: 'action'; default?: string; kind?: ActionKind })
   | (ListItemCommon & { type: 'object'; default?: string })
   | (ListItemCommon & { type: 'sound'; default?: string })
+  | (ListItemCommon & { type: 'effect'; default?: string })
 
 export type ParamSpecs = Record<string, ParamSpecInput>
 
@@ -154,7 +157,7 @@ type ParamValueSimple<S> = S extends { type: 'number' }
             ? ActionName<K>
             : S extends { type: 'action' }
               ? ActionName
-              : S extends { type: 'string' | 'color' | 'key' | 'object' | 'sound' }
+              : S extends { type: 'string' | 'color' | 'key' | 'object' | 'sound' | 'effect' }
             ? string
             : never
 

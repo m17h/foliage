@@ -8,8 +8,8 @@
  *
  * Read from the scene, so it is the same for every game: effect components,
  * every behavior parameter that names a sound (`type: 'sound'`) or an
- * effect (a built-in effect name or an `.effect.json` path, defaults
- * included), and what the engine's own behaviors spawn by themselves
+ * effect (`type: 'effect'`, or text naming a built-in effect or an
+ * `.effect.json` path, defaults included), and what the engine's own behaviors spawn by themselves
  * (footstep dust, jump and landing sounds). Capped, so a scene with hundreds
  * of objects warms what matters first and its start stays quick.
  */
@@ -82,14 +82,14 @@ export function sceneWarmList(doc: Pick<SceneDoc, 'entities'>, behaviorInfo: (na
             for (const [type, cell] of cells) {
               if (typeof cell !== 'string' || !cell) continue
               if (type === 'sound') add(sounds, cell)
-              else if (type === 'string' && namesEffect(cell)) add(effects, cell)
+              else if ((type === 'string' || type === 'effect') && namesEffect(cell)) add(effects, cell)
             }
           }
           continue
         }
         if (typeof value !== 'string' || !value) continue
         if (spec.type === 'sound') add(sounds, value)
-        else if (spec.type === 'string' && namesEffect(value)) add(effects, value)
+        else if ((spec.type === 'string' || spec.type === 'effect') && namesEffect(value)) add(effects, value)
       }
     }
   }

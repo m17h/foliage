@@ -77,6 +77,12 @@ export const ParamSpecSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('object'), default: z.string(), ...common }),
   /** A sound ("builtin:coin", a .sound.json or an audio file path; empty: none): `game.sound.play(params.x)`. The user picks it from a list. */
   z.object({ type: z.literal('sound'), default: z.string(), ...common }),
+  /**
+   * A particle effect: a built-in ("dust-puff" or "builtin:dust-puff"), a project `.effect.json` path, or empty
+   * for none: `game.effects.spawn(params.x, position)`. The user picks it from the effect picker (moving
+   * pictures, the project's own effects, "Make my own from this").
+   */
+  z.object({ type: z.literal('effect'), default: z.string(), ...common }),
   /** Several values (`item`) or a table of records (`fields`), edited on the card (param-list.ts). */
   z.object({ ...listParamShape, ...common }).superRefine(checkListSpec),
 ])
@@ -96,6 +102,7 @@ export interface ParamValueByType {
   action: string
   object: string
   sound: string
+  effect: string
   /** Items of the item type, or records `{ field: value }` (see param-list.ts). */
   list: unknown[]
 }
@@ -163,6 +170,7 @@ export function resolveParam(spec: ParamSpec, stored: unknown): ParamValueByType
     case 'action':
     case 'object':
     case 'sound':
+    case 'effect':
       return typeof stored === 'string' ? stored : spec.default
     case 'select': {
       const values = spec.options.map((option) => (typeof option === 'string' ? option : option.value))

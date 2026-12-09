@@ -8,6 +8,7 @@
  */
 import type { ParamSpec } from '@shared/behavior'
 import { keyDisplayName } from '@shared/key-names'
+import { effectDisplayName } from '@shared/effects/refs'
 import { LIST_MAX_ITEMS, itemDefault, newListItem, normalizeListValue, resolveList, type ListItemSpec } from '@shared/param-list'
 import type { Entity } from '@shared/scene'
 import type { EntityPatch } from '@shared/scene-ops'
@@ -223,6 +224,8 @@ export function itemText(spec: ListItemSpec, value: unknown, entityName?: (id: s
     case 'object':
     case 'sound':
       return typeof value === 'string' && value ? shortName(value) : 'None'
+    case 'effect':
+      return typeof value === 'string' && value ? effectDisplayName(value) : 'None'
     default: {
       const text = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : ''
       if (!text) return spec.type === 'string' ? '(empty)' : 'None'

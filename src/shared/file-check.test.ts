@@ -43,6 +43,18 @@ describe('checking project files as the editor reads them', () => {
     expect(checkProjectFile('ui/shop.ui.json', before, before)).toBeNull()
   })
 
+  it('says when a write to an effect lost what the user set by hand', () => {
+    const doc = { format: 'foliage.effect', version: 1, name: 'Fire', emitters: [{ name: 'flames', rate: 60 }, { name: 'smoke', rate: 4 }], hand: { flames: ['rate'] } }
+    const before = JSON.stringify(doc)
+    // Unrelated changes keeping the hand-set value and its mark: no complaint.
+    expect(checkProjectFile('effects/fire.effect.json', JSON.stringify({ ...doc, emitters: [doc.emitters[0], { name: 'smoke', rate: 9 }] }), before)).toBeNull()
+    const lost = checkProjectFile('effects/fire.effect.json', JSON.stringify({ ...doc, emitters: [{ name: 'flames', rate: 20 }, doc.emitters[1]], hand: undefined }), before)
+    expect(lost).toContain('set these by hand')
+    expect(lost).toContain('flames rate')
+    // An old effect without a record is checked as before.
+    expect(checkProjectFile('effects/fire.effect.json', JSON.stringify({ ...doc, hand: undefined }), JSON.stringify({ ...doc, hand: undefined }))).toBeNull()
+  })
+
   it('checks the hand-set style of a UI document key by key', () => {
     const doc = { format: 'foliage.ui', version: 1, name: 'Shop', nodes: [{ id: 'buy', type: 'button', text: 'Buy', style: { textSize: 1.4 } }], hand: { buy: ['style.textSize'] } }
     const before = JSON.stringify(doc)

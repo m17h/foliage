@@ -145,6 +145,8 @@ export interface GamePickObject {
   /** World position in the game now. */
   at: [number, number, number]
   madeBy?: GamePickMaker
+  /** Its particles were hit: the effect (an object's own, or one game code spawned: kind "Effect", inScene false). */
+  effect?: string
 }
 
 /** What is at a point of the game view (play_game pick). */

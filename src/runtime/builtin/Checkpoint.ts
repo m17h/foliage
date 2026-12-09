@@ -20,7 +20,7 @@ export default defineBehavior({
   params: {
     heals: { type: 'boolean', default: true, label: 'Heals', description: 'Reaching it fills the player’s health.' },
     sound: { type: 'sound', default: 'builtin:sparkle', label: 'Sound', group: 'More' },
-    effect: { type: 'string', default: 'magic-sparkle', label: 'Effect', group: 'More' },
+    effect: { type: 'effect', default: 'magic-sparkle', label: 'Effect', description: 'Effect when it is reached.', group: 'More' },
     message: { type: 'string', default: '', label: 'Message', description: 'Shown when reached (empty: none).', group: 'More' },
   },
 

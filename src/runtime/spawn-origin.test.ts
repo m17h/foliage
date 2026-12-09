@@ -62,4 +62,23 @@ describe('where spawned objects come from', () => {
     const snapshot = t.world.snapshot('s', 0, 0, true)
     expect(snapshot.entities.find((e) => e.id === thing.id)!.madeBy).toEqual({ by: null })
   })
+
+  it('an effect code spawns names its maker and the setting choosing it ("dust-puff" names builtin:dust-puff)', async () => {
+    let seen: unknown = null
+    const Wand = defineBehavior({
+      name: 'Wand',
+      params: { zap: { type: 'effect', default: 'dust-puff' }, label: { type: 'string', default: 'Zap' } },
+      setup({ entity }) {
+        return {
+          start() {
+            seen = (entity as EntityImpl).world.effectOrigin('builtin:dust-puff')
+          },
+        }
+      },
+    })
+    const t = (current = await createTestGame({ entities: [{ id: 'mage', name: 'Mage', components: { behaviors: { Wand: {} } } }] }, [{ path: 'behaviors/Wand.ts', exports: { default: Wand } }]))
+    expect(seen).toEqual({ by: { entityId: 'mage', entityName: 'Mage', behavior: 'Wand', source: 'behaviors/Wand.ts' }, param: 'zap' })
+    // Outside any behavior: the game's own code.
+    expect(t.world.effectOrigin('builtin:dust-puff')).toEqual({ by: null })
+  })
 })

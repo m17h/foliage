@@ -22,6 +22,12 @@ import { startKey } from './store'
 import { noteSaved, pauseEditStore } from './store'
 import { loadUiDoc } from '@/ui-docs/store'
 import { nodeLabelOf } from '@/ui-docs/ui-edit'
+import { effectDisplayName, effectRefOf } from '@shared/effects/refs'
+import { isBuiltinEffect } from '@shared/effects/format'
+import { copyBuiltin, flushEffectSaves } from '@/effects/effect-files'
+import { setParamPatch } from '@/panels/inspector/behavior-model'
+import { assetsStore } from '@/panels/assets/assets-store'
+import { editorStore } from '@/store/editor'
 
 const num = (n: number) => {
   const v = Math.round(n * 10) / 10
@@ -167,11 +173,58 @@ export function selectMaker(hit: PickHit): boolean {
   return true
 }
 
-/** "Arrow, made by Bow on Player" (no code location). */
+/** "Arrow, made by Bow on Player" (no code location); an effect is "played by" what spawned it. */
 export function makerLine(hit: PickHit): string {
   const by = hit.madeBy?.by
-  if (!by) return hit.madeBy?.tilemap ? `placed by the tile map ${hit.madeBy.tilemap}` : "made by the game's own code"
-  return `made by ${by.behavior} on ${by.entityName || by.entityId}`
+  const verb = spawnedEffect(hit) ? 'played' : 'made'
+  if (!by) return hit.madeBy?.tilemap ? `placed by the tile map ${hit.madeBy.tilemap}` : `${verb} by the game's own code`
+  return `${verb} by ${by.behavior} on ${by.entityName || by.entityId}`
+}
+
+// --- effects the game spawned ------------------------------------------------------------------------
+
+/** An effect game code spawned (not an object's own effect): the effect it plays, or null. */
+export function spawnedEffect(hit: PickHit): string | null {
+  return !hit.inScene && hit.effect ? effectRefOf(hit.effect) : null
+}
+
+/** The maker's setting that chose a spawned effect, when the maker is in the open scene: its entity id, behavior and setting. */
+export function effectSetting(hit: PickHit): { entityId: string; behavior: string; param: string; label: string } | null {
+  const by = hit.madeBy?.by
+  const param = hit.madeBy?.param
+  const doc = sceneStore.getState().doc
+  if (!by || !param || !doc || !findEntity(doc, by.entityId)) return null
+  const spec = findBehavior(playStore.getState().behaviors, by.behavior)?.params[param]
+  if (!spec || (spec.type !== 'effect' && spec.type !== 'string')) return null
+  return { entityId: by.entityId, behavior: by.behavior, param, label: spec.label ?? param }
+}
+
+/** Shows a project effect file in Assets (opens the panel). */
+export function showEffectFile(path: string): void {
+  editorStore.getState().showBottomTab('assets')
+  const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
+  assetsStore.getState().revealFiles(folder, [path])
+}
+
+/**
+ * "Make my own from this" on a built-in effect the game spawned: the project gets its own copy and the
+ * maker's setting that chose it points at the copy (one undo step), so every later one plays the copy.
+ * Returns the copy's path.
+ */
+export async function ownSpawnedEffect(hit: PickHit): Promise<string | null> {
+  const ref = spawnedEffect(hit)
+  const setting = effectSetting(hit)
+  if (!ref || !isBuiltinEffect(ref) || !setting) return null
+  const spec = findBehavior(playStore.getState().behaviors, setting.behavior)?.params[setting.param]
+  const path = copyBuiltin(ref)
+  if (!path || !spec) return null
+  await flushEffectSaves(path)
+  sceneStore.getState().commit(`Use my own ${effectDisplayName(ref).toLowerCase()} (${setting.behavior} · ${setting.label})`, (doc) => {
+    const entity = findEntity(doc, setting.entityId)
+    const patch = entity ? setParamPatch(entity, setting.behavior, setting.param, spec, path) : null
+    return entity && patch ? updateEntity(doc, setting.entityId, patch) : doc
+  })
+  return path
 }
 
 // --- Ask AI about this (G5) ---------------------------------------------------------------------------
@@ -200,6 +253,11 @@ export async function askAboutSpawned(hit: PickHit): Promise<string> {
   if (hit.inScene) return `About “${hit.name}” (${hit.id}) in the paused game, in another scene than the one open: `
   const by = hit.madeBy?.by
   const maker = by ? ` by ${by.behavior} on “${by.entityName || by.entityId}”` : hit.madeBy?.tilemap ? ` by the tile map ${hit.madeBy.tilemap}` : " by the game's own code"
+  const effect = spawnedEffect(hit)
+  if (effect) {
+    const setting = hit.madeBy?.param ? `, chosen by its “${hit.madeBy.param}” setting` : ''
+    return `About the “${effectDisplayName(effect)}” effect (${effect}) the game played while running, spawned${maker}${setting}${where ? ` (${where})` : ''}: `
+  }
   const template = hit.madeBy?.template ? `, a copy of ${hit.madeBy.template}` : ''
   return `About an “${hit.name}” made while playing${maker}${template}${where ? ` (${where})` : ''}: `
 }

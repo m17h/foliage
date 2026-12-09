@@ -52,6 +52,8 @@ import { ListParam } from './ListParam'
 import { ActionPicker } from '@/panels/controls'
 import { ObjectParamPicker } from '@/world/ui/ObjectParamPicker'
 import { SoundParamPicker } from '@/sound/SoundParamPicker'
+import { EffectParamPicker } from '@/effects/EffectParamPicker'
+import { effectDisplayName } from '@shared/effects/refs'
 import { controlsStore } from '@/store/controls'
 
 /** An entity parameter's `pick`: only objects with that part are offered (one function per part, so pickers keep their list). */
@@ -289,6 +291,8 @@ export const ParamRow = memo(function ParamRow({
         return <ObjectParamPicker value={merged.value as string} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
       case 'sound':
         return <SoundParamPicker value={merged.value as string} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
+      case 'effect':
+        return <EffectParamPicker value={merged.value as string} mixed={merged.mixed} aria-label={text} onChange={commitValue} defaultValue={spec.default} description={spec.description} />
     }
   })()
 
@@ -363,6 +367,8 @@ function formatDefault(spec: ParamSpec): string {
       return spec.default ? `“${spec.default.length > 24 ? `${spec.default.slice(0, 23)}…` : spec.default}”` : 'empty'
     case 'key':
       return keyDisplayName(spec.default, isMac ? 'mac' : 'other')
+    case 'effect':
+      return spec.default ? effectDisplayName(spec.default) : 'none'
     case 'action': {
       const action = controlsStore.getState().doc.actions.find((a) => a.id === spec.default)
       return action ? `“${action.label || action.id}”` : spec.default ? `“${spec.default}”` : 'none'

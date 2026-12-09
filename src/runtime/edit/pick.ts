@@ -5,10 +5,13 @@
  * where their image shows, the one drawn on top at equal depth. Terrain is
  * hit through its own height data; 2D objects where their layer draws them
  * (parallax), never on hidden or locked layers. Hidden, see-through,
- * destroyed and locked objects are passed over.
+ * destroyed and locked objects are passed over. Particles are hit too
+ * (particles.ts): an object's own effect stands for that object, an effect
+ * game code spawned is a hit of its own (made while playing).
  */
-import { Box3, Raycaster, Vector2, Vector3, type Intersection, type Material, type Mesh, type Object3D } from 'three'
-import type { BackdropWhy, PickHit, SpawnOrigin } from '@shared/play'
+import { Box3, Matrix4, Quaternion, Raycaster, Vector2, Vector3, type Intersection, type Material, type Mesh, type Object3D } from 'three'
+import type { BackdropWhy, EntityPose, PickHit, SpawnOrigin } from '@shared/play'
+import { effectDisplayName } from '@shared/effects/refs'
 import type { Vec3 } from '@shared/scene'
 import type { Layer2D } from '@shared/layers2d/format'
 import { isSceneryLayer, looksLikePlayer } from '@shared/layers2d/scenery'
@@ -17,11 +20,23 @@ import { layerPickTest, shiftToDrawn } from '../render/layers2d/shift'
 import type { AnyCamera } from '../edit-link'
 import type { EntityImpl, SceneWorld } from '../world'
 import { compareHits, hitEntityId, visibleHit } from './pick-math'
-import { boundsOf, poseOf } from './pose'
+import { boundsOf, degreesOf, poseOf } from './pose'
+import { pickParticles } from './particles'
+
+/** Particles hit: the effect they belong to. */
+export interface EffectPartHit {
+  /** The effect (`builtin:<id>` or a project path). */
+  ref: string
+  /** World bounds of its particles (for how much of the view it covers, and framing). */
+  bounds: Box3 | null
+  /** Spawned by game code (null: the object's own effect component). */
+  spawned: { id: string; origin: SpawnOrigin | null; anchor: Object3D; attachedTo: EntityImpl | null } | null
+}
 
 /** An object found under the point. */
 export interface WorldHit {
-  entity: EntityImpl
+  /** The object hit; null for an effect game code spawned (`effect.spawned`). */
+  entity: EntityImpl | null
   /** Distance along the ray (world units). */
   distance: number
   point: Vector3
@@ -30,6 +45,13 @@ export interface WorldHit {
   backdrop?: boolean
   /** Why it is one (`backdropWhy`). */
   backdropWhy?: BackdropWhy
+  /** Particles of an effect were hit. */
+  effect?: EffectPartHit
+}
+
+/** The id a hit goes by: the object's, or a spawned effect's ("effect-3"). */
+export function hitId(hit: WorldHit): string {
+  return hit.entity?.id ?? hit.effect?.spawned?.id ?? ''
 }
 
 export interface PickWorldOptions {
@@ -41,6 +63,8 @@ export interface PickWorldOptions {
   flat2d?: Flat2DRenderer | null
   /** Tell which hits are backdrops (`isBackdrop`). */
   backdrops?: boolean
+  /** The view's height in pixels: how small a particle may be drawn and still be clicked (default 600). */
+  viewHeight?: number
 }
 
 const raycaster = new Raycaster()
@@ -83,12 +107,27 @@ export function pickWorld(world: SceneWorld, camera: AnyCamera, ndcX: number, nd
       const hit = e.terrain.raycast(ray.origin, ray.direction)
       if (hit) found.push({ entity: e, distance: hit.distance, point: hit.point.clone(), normal: hit.normal.clone() })
     }
+    // Particles: an object's own effect stands for the object; an effect code spawned is its own hit.
+    for (const p of pickParticles(world.root, camera, raycaster.ray, options.viewHeight ?? 0)) {
+      // Not on a hidden or locked 2D layer.
+      if (layerOk && !p.view.meshes().some((mesh) => layerOk(mesh))) continue
+      const id = hitEntityId(p.playback.anchor)
+      const owner = id ? world.getEntity(id) : null
+      const live = owner && !owner.destroyed && owner.active ? owner : null
+      const effect: EffectPartHit = { ref: p.ref, bounds: p.box.isEmpty() ? null : p.box, spawned: null }
+      if (p.spawned) {
+        effect.spawned = { id: p.playback.pickId!, origin: p.playback.origin ?? null, anchor: p.playback.anchor, attachedTo: live }
+        found.push({ entity: null, distance: p.distance, point: p.point, normal: null, effect })
+      } else if (live && (live.effect as unknown) === p.playback) found.push({ entity: live, distance: p.distance, point: p.point, normal: null, effect })
+    }
     found.sort((a, b) => a.distance - b.distance)
 
     const seen = new Set<string>()
     for (const hit of found) {
-      if (seen.has(hit.entity.id) || isLocked(hit.entity, options.locked)) continue
-      seen.add(hit.entity.id)
+      const key = hitId(hit)
+      const owner = hit.entity ?? hit.effect?.spawned?.attachedTo ?? null
+      if (!key || seen.has(key) || (owner && isLocked(owner, options.locked))) continue
+      seen.add(key)
       out.push(hit)
       if (out.length >= max) break
     }
@@ -97,7 +136,9 @@ export function pickWorld(world: SceneWorld, camera: AnyCamera, ndcX: number, nd
       const layers = flat2d?.layers ?? null
       const player = layers?.length ? playerLayerOf(world) : null
       for (const hit of out) {
-        const why = backdropWhy(hit.entity, camera, layers, player)
+        // Particles covering most of the view (rain, fog, a swarm) are clicked through like the sky.
+        let why = hit.entity ? backdropWhy(hit.entity, camera, layers, player) : null
+        if (!why && hit.effect?.bounds && coverOfBox(hit.effect.bounds, camera) >= BACKDROP_COVER) why = 'cover'
         hit.backdrop = why !== null
         if (why) hit.backdropWhy = why
       }
@@ -161,8 +202,12 @@ export function playerLayerOf(world: SceneWorld): string | null {
 export function coverOf(entity: EntityImpl, camera: AnyCamera): number {
   const bounds = boundsOf(entity.object3D)
   if (!bounds) return 0
-  _coverBox.min.set(...bounds.min)
-  _coverBox.max.set(...bounds.max)
+  return coverOfBox(new Box3(new Vector3(...bounds.min), new Vector3(...bounds.max)), camera)
+}
+
+/** The share of the view (0..1) a world box covers. */
+export function coverOfBox(box: Box3, camera: AnyCamera): number {
+  _coverBox.copy(box)
   // Flat things (a ground plane, a sprite) still have a little depth to be hit.
   _coverBox.expandByScalar(1e-3)
   let hits = 0
@@ -241,9 +286,48 @@ export function chainOf(entity: EntityImpl): string[] {
 const round = (n: number) => Math.round(n * 1e5) / 1e5
 const vec = (v: Vector3): Vec3 => [round(v.x), round(v.y), round(v.z)]
 
+const IDENTITY = new Matrix4().toArray()
+
+/** An effect game code spawned, as the editor gets it: made while playing, by what spawned it. */
+function spawnedEffectHit(hit: WorldHit): PickHit {
+  const effect = hit.effect!
+  const spawned = effect.spawned!
+  const anchor = spawned.anchor
+  anchor.updateWorldMatrix(true, false)
+  const p = new Vector3()
+  const q = new Quaternion()
+  const sc = new Vector3()
+  anchor.matrixWorld.decompose(p, q, sc)
+  const box = effect.bounds
+  const pose: EntityPose = {
+    local: { position: vec(anchor.position), rotation: degreesOf(anchor.quaternion), scale: vec(anchor.scale) },
+    world: { position: vec(p), quaternion: [round(q.x), round(q.y), round(q.z), round(q.w)], scale: vec(sc) },
+    parent: spawned.attachedTo?.id ?? null,
+    parentWorld: anchor.parent && !anchor.parent.userData.identityRoot ? [...anchor.parent.matrixWorld.elements] : [...IDENTITY],
+    bounds: box ? { min: vec(box.min), max: vec(box.max) } : null,
+  }
+  const out: PickHit = {
+    id: spawned.id,
+    name: effectDisplayName(effect.ref),
+    chain: [spawned.id],
+    behaviors: [],
+    kind: 'Effect',
+    inScene: false,
+    point: vec(hit.point),
+    normal: null,
+    pose,
+    effect: effect.ref,
+    madeBy: spawned.origin ? originOf(spawned.origin) : { by: null },
+  }
+  if (hit.backdrop) out.backdrop = true
+  if (hit.backdropWhy) out.backdropWhy = hit.backdropWhy
+  return out
+}
+
 /** A hit as the editor gets it. `sceneParent`: the scene file's parent of the object, when known. */
 export function pickHitOf(hit: WorldHit, world: SceneWorld, sceneParent?: string | null): PickHit {
   const entity = hit.entity
+  if (!entity) return spawnedEffectHit(hit)
   const out: PickHit = {
     id: entity.id,
     name: entity.name,
@@ -256,6 +340,7 @@ export function pickHitOf(hit: WorldHit, world: SceneWorld, sceneParent?: string
     pose: poseOf(entity, world, sceneParent),
   }
   if (entity.origin) out.madeBy = originOf(entity.origin)
+  if (hit.effect) out.effect = hit.effect.ref
   if (hit.backdrop) out.backdrop = true
   if (hit.backdropWhy) out.backdropWhy = hit.backdropWhy
   return out

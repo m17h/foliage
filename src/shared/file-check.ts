@@ -22,6 +22,7 @@ import { BAKE_FILE_SUFFIX, parseBakeRecipe } from './bake/recipe'
 import { parseSound, SOUND_FILE_SUFFIX } from './sound/format'
 import { parseUiDoc, UI_DOC_SUFFIX } from './ui-doc/format'
 import { handDropped } from './ui-doc/edit'
+import { effectHandDropped } from './effects/edit'
 import { FILTER_SUFFIX, parseFilter } from './filters/format'
 
 type Result = { ok: boolean; error?: string; warnings?: string[] }
@@ -44,7 +45,7 @@ const KINDS: Kind[] = [
   { name: 'scene', test: suffix(SCENE_FILE_SUFFIX), parse: parseScene },
   { name: 'sliders file', test: rootFile(SLIDERS_FILE), parse: parseSliders, topic: 'sliders' },
   { name: 'material', test: suffix(MATERIAL_FILE_SUFFIX), parse: parseMaterialFile, topic: 'materials' },
-  { name: 'effect', test: suffix(EFFECT_FILE_SUFFIX), parse: parseEffect, topic: 'effects' },
+  { name: 'effect', test: suffix(EFFECT_FILE_SUFFIX), parse: parseEffect, topic: 'effects', compare: effectHandKept },
   { name: 'reusable object', test: suffix(OBJECT_FILE_SUFFIX), parse: parseObject, topic: 'objects' },
   { name: 'terrain', test: suffix(TERRAIN_FILE_SUFFIX), parse: parseTerrainDoc, topic: 'terrain' },
   { name: 'sprite sheet', test: suffix('.sprite.json'), parse: parseSpriteSheet, topic: 'sprites' },
@@ -72,6 +73,25 @@ export function uiHandKept(before: string, after: string): string | null {
   const dropped = handDropped(a.doc, b.doc)
   if (!dropped.length) return null
   return `The user set these by hand and this write changed or dropped them: ${dropped.slice(0, 12).join(', ')}. Put them back as they were (and keep their "hand" entries), unless the user asked to change exactly these; ui_screen keeps them for you (force: true only when asked).`
+}
+
+/**
+ * An effect's fields the user set by hand (`hand`) that a write changed or dropped. Null when
+ * everything set by hand is as it was.
+ */
+export function effectHandKept(before: string, after: string): string | null {
+  let a: unknown
+  let b: unknown
+  try {
+    a = JSON.parse(before)
+    b = JSON.parse(after)
+  } catch {
+    return null
+  }
+  if (!a || typeof a !== 'object' || Array.isArray(a) || !b || typeof b !== 'object' || Array.isArray(b)) return null
+  const dropped = effectHandDropped(a as Record<string, unknown>, b as Record<string, unknown>)
+  if (!dropped.length) return null
+  return `The user set these by hand and this write changed or dropped them: ${dropped.slice(0, 12).join(', ')}. Put them back as they were (and keep the "hand" record), unless the user asked to change exactly these; view_effect set keeps them for you (force: true only when asked).`
 }
 
 /** Paths of object fields in `raw` that are gone from what it was read as (at most 8). */

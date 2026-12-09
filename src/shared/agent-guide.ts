@@ -315,6 +315,13 @@ editor adds the missing ones. Types and runtime values:
 - \`action\` (\`default: 'jump'\`, optional \`kind: 'button' | 'direction' |
   'amount'\`) -> an input action id the user picks, typed for its kind:
   \`input.pressed(params.fireAction)\`. Only when the user should choose it.
+- \`effect\` (\`default: 'dust-puff'\`, a built-in id, \`builtin:<id>\` or an
+  \`effects/*.effect.json\` path; \`''\` for none) -> string:
+  \`if (params.hitEffect) game.effects.spawn(params.hitEffect, position)\`. The
+  card shows the effect picker (moving pictures, the project's own effects,
+  "Make my own from this"). Use it for every effect a designer might swap,
+  never a plain \`string\`. Likewise \`sound\` (\`game.sound.play(params.x)\`)
+  and \`object\` (a reusable object path: \`game.spawn(params.x)\`).
 - \`list\`: several values the user adds, removes, reorders and edits on the
   card (wave lists, loot tables, shop items, dialogue lines, sounds to pick
   from). \`item: { type: 'sound' }\` -> \`readonly string[]\`; \`fields\` makes a

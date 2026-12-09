@@ -106,6 +106,8 @@ const PickHitSchema = z.object({
   normal: vec3.nullable(),
   pose: PoseSchema,
   madeBy: SpawnOriginSchema.optional(),
+  /** Particles were hit: the effect they belong to. */
+  effect: capped(500).optional().catch(undefined),
   backdrop: z.boolean().optional(),
   backdropWhy: z.enum(BACKDROP_WHY).optional().catch(undefined),
 })

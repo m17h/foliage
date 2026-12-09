@@ -231,6 +231,12 @@ export interface PickHit {
   pose: EntityPose
   madeBy?: SpawnOrigin
   /**
+   * Particles were hit: the effect they belong to (`builtin:<id>` or a project path). On an object it is
+   * its own effect; with `kind` "Effect" and `inScene` false, an effect game code spawned (`madeBy` says
+   * who), whose `id` ("effect-3") lasts only while it plays.
+   */
+  effect?: string
+  /**
    * A backdrop: the sky, the ground, a background layer (its `backdrop` component, a terrain or tile
    * map, a 2D scenery layer or another layer than the player's, or it covers most of the view). A plain
    * click in the paused game goes through it; Alt+click still selects it.

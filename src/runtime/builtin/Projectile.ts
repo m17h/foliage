@@ -24,7 +24,7 @@ export default defineBehavior({
     team: { type: 'select', default: 'auto', options: [{ value: 'auto', label: 'The shooter’s' }, { value: 'player', label: 'Player' }, { value: 'enemy', label: 'Enemies' }, { value: 'neutral', label: 'Nobody’s' }], label: 'Team', group: 'More' },
     knockback: { type: 'number', default: 1, min: 0, max: 5, step: 0.1, unit: '×', label: 'Knockback', group: 'More' },
     pierce: { type: 'boolean', default: false, label: 'Goes through', description: 'Keeps flying through what it hurts (it still stops at walls).', group: 'More' },
-    hitEffect: { type: 'string', default: 'impact', label: 'Hit effect', group: 'More' },
+    hitEffect: { type: 'effect', default: 'impact', label: 'Hit effect', description: 'Effect where it hits.', group: 'More' },
     hitSound: { type: 'sound', default: 'builtin:hit', label: 'Hit sound', group: 'More' },
     gravity: { type: 'number', default: 0, min: 0, max: 100, step: 0.5, unit: 'm/s²', label: 'Falls', description: 'Drops as it flies (thrown things, 3D arrows).', group: 'More' },
   },

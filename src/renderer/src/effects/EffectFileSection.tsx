@@ -249,10 +249,23 @@ export function EffectFileSection({ ids }: { ids: readonly string[] }) {
           <p className="px-1 text-xs text-fg-muted">{file?.loading !== false ? 'Reading the effect…' : 'This effect could not be read.'}</p>
         )
       ) : (
-        <ParticleFields doc={doc} emitter={emitter} current={current} setPart={setPartChoice} builtin={builtin} path={ref} />
+        <ParticleFields doc={doc} emitter={emitter} current={current} setPart={setPartChoice} />
       )}
     </Section>
   )
+}
+
+/**
+ * Changes the parts list of the effect the objects play as one undo step; a built-in first becomes
+ * the project's own copy for them (like any other change), then that copy changes.
+ */
+function changeParts(current: RefObject<Current>, label: string, change: (raw: EffectRaw) => EffectRaw): void {
+  const { ref, ids } = current.current
+  const path = isBuiltinEffect(ref) ? ownCopy(ids, ref) : ref
+  if (!path) return
+  if (path !== ref) current.current = { ref: path, ids }
+  const raw = effectFile(path)?.raw
+  if (raw) replaceEffect(path, label, change(raw))
 }
 
 function ParticleFields({
@@ -260,22 +273,17 @@ function ParticleFields({
   emitter,
   current,
   setPart,
-  builtin,
-  path,
 }: {
   doc: EffectDoc
   emitter: Emitter
   current: RefObject<Current>
   setPart: (name: string) => void
-  builtin: boolean
-  path: string
 }) {
   const common = visibleFields(doc, emitter, false)
   const more = visibleFields(doc, emitter, true)
   // How it plays belongs to the whole effect: it comes before the part.
   const loopField = common.find((f) => f.id === 'loop')
   const partFields = common.filter((f) => f !== loopField)
-  const raw = builtin ? null : (effectFile(path)?.raw ?? null)
   const canRemove = doc.emitters.length > 1 && !doc.emitters.some((e) => e.subEmitters.some((s) => s.emitter === emitter.name)) && !emitter.subEmitters.length
   return (
     <>
@@ -292,20 +300,18 @@ function ParticleFields({
         {more.map((f) => (
           <FieldRowFor key={`${emitter.name}.${f.id}`} current={current} field={f} doc={doc} emitter={emitter} />
         ))}
-        {raw ? (
-          <div className="flex justify-end gap-1 pt-1">
-            {doc.emitters.length < 12 ? (
-              <Button size="sm" variant="ghost" icon={Copy} onClick={() => replaceEffect(path, `Copy the ${emitter.name} part`, copyPart(raw, emitter.name))}>
-                Copy this part
-              </Button>
-            ) : null}
-            {canRemove ? (
-              <Button size="sm" variant="ghost" icon={Trash2} onClick={() => replaceEffect(path, `Remove the ${emitter.name} part`, removePart(raw, emitter.name))}>
-                Remove this part
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
+        <div className="flex justify-end gap-1 pt-1">
+          {doc.emitters.length < 12 ? (
+            <Button size="sm" variant="ghost" icon={Copy} onClick={() => changeParts(current, `Copy the ${emitter.name} part`, (raw) => copyPart(raw, emitter.name))}>
+              Copy this part
+            </Button>
+          ) : null}
+          {canRemove ? (
+            <Button size="sm" variant="ghost" icon={Trash2} onClick={() => changeParts(current, `Remove the ${emitter.name} part`, (raw) => removePart(raw, emitter.name))}>
+              Remove this part
+            </Button>
+          ) : null}
+        </div>
       </More>
     </>
   )

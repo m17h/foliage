@@ -24,7 +24,7 @@ export default defineBehavior({
     drop: { type: 'object', default: '', label: 'Drops', description: 'A reusable object left behind (a coin, a heart).' },
     dropChance: { type: 'number', default: 1, min: 0, max: 1, step: 0.05, label: 'Drop chance', group: 'More' },
     sound: { type: 'sound', default: 'builtin:thud', label: 'Sound', group: 'More' },
-    effect: { type: 'string', default: 'dust-puff', label: 'Effect', group: 'More' },
+    effect: { type: 'effect', default: 'dust-puff', label: 'Effect', description: 'Effect when it breaks.', group: 'More' },
   },
 
   setup({ entity, params, game }) {

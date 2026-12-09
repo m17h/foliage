@@ -18,16 +18,19 @@ const WRITERS = new Set(['Write', 'Edit', 'MultiEdit'])
 /** Type errors after code files changed (game/type-report.ts `typeReportAfterChange`), or null. */
 export type TypeReport = (root: string, files: readonly string[]) => Promise<string | null>
 
+/** Files that keep a record of what the user set by hand (`hand`): UI documents and effects. */
+const HAND_KEEPING = ['.ui.json', '.effect.json']
+
 /**
- * Files whose text before a write matters to the check (UI documents: what the user set by hand
- * must survive Claude's rewrite): read before the tool runs, by its call id.
+ * Files whose text before a write matters to the check (UI documents and effects: what the user
+ * set by hand must survive Claude's rewrite): read before the tool runs, by its call id.
  */
 export class WriteBefore {
   private readonly texts = new Map<string, string | null>()
   async before(toolUseId: string, toolName: string, toolInput: unknown, cwd: string): Promise<void> {
     if (!WRITERS.has(toolName)) return
     const file = object(toolInput).file_path
-    if (typeof file !== 'string' || !file || !insideProject(file, cwd) || !file.toLowerCase().endsWith('.ui.json')) return
+    if (typeof file !== 'string' || !file || !insideProject(file, cwd) || !HAND_KEEPING.some((suffix) => file.toLowerCase().endsWith(suffix))) return
     if (this.texts.size > 64) this.texts.clear()
     this.texts.set(toolUseId, await readFile(resolve(cwd, file), 'utf8').catch(() => null))
   }

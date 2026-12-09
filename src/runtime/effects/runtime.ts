@@ -12,6 +12,7 @@ import type { EffectAssets } from './assets'
 import type { EffectsHost } from './host'
 import { EffectView } from './view'
 import type { Effects, EffectPlayer, SpawnedEffect, SpawnEffectOptions, WindSettings } from './api'
+import type { SpawnOrigin } from '@shared/play'
 
 /** Resolves "explosion" to "builtin:explosion"; paths stay as they are. */
 export function effectRef(name: string): string {
@@ -55,6 +56,8 @@ export class EffectPlayback implements EffectPlayer {
   ) {
     this.anchor.name = 'Effect'
     this.anchor.userData.effectPart = true
+    // The paused game's click finds who plays the particles under it (edit/particles.ts).
+    this.anchor.userData.effectPlayback = this
     this.wantPlaying = autoplay
     this._amount = settings.amount
     this._speed = settings.speed
@@ -213,9 +216,16 @@ export class EffectImpl extends EffectPlayback {
 
 // --- game.effects ---------------------------------------------------------------------------------
 
-class Spawned extends EffectPlayback implements SpawnedEffect {
+let spawnedCount = 0
+
+/** An effect game code spawned (`game.effects.spawn`). */
+export class Spawned extends EffectPlayback implements SpawnedEffect {
   destroyed = false
   remaining: number
+  /** Its name in the paused game's picks while it plays ("effect-3"; it is not an object of the scene). */
+  readonly pickId = `effect-${++spawnedCount}`
+  /** What spawned it: the behavior whose code ran (and its setting naming the effect), else the game's own code. */
+  origin: SpawnOrigin | null = null
 
   constructor(name: string, owner: Object3D, settings: EffectComponent, context: EffectContext, bones: () => BoneSource, duration: number | undefined) {
     super(name, owner, settings, context, bones, true)
@@ -235,6 +245,8 @@ export class EffectsManager implements Effects {
   private windOverride: WindSettings | null = null
   /** Called for every effect code spawns (sound plays the sound the effect carries). */
   onSpawn: ((effect: string, anchor: Object3D, alive: () => boolean) => void) | null = null
+  /** Where a spawn comes from (the game sets it: the behavior running now), kept for the paused game's click. */
+  originOf: ((effect: string) => SpawnOrigin | null) | null = null
   /** Effects built once while the scene loads (`warm`): kept, not drawn, until the scene ends. */
   private readonly warmed = new Map<string, EffectView>()
   private readonly warmGroup = new Group()
@@ -290,6 +302,7 @@ export class EffectsManager implements Effects {
     const owner = attach?.object3D ?? this.root()
     const model = attach?.model as BoneSource
     const spawned = new Spawned(ref, owner, settings, this.context, () => model, options.duration)
+    spawned.origin = this.originOf?.(ref) ?? null
     const anchor = spawned.anchor
     if (options.position) {
       const p = options.position instanceof Vector3 ? options.position : new Vector3(...options.position)

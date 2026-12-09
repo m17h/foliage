@@ -492,6 +492,21 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   the AI reads `engine_reference("layers")`; game code uses `game.layers`
   and `entity.layer`. See `src/shared/layers2d`, `src/runtime/render/layers2d`
   and `src/renderer/src/layers2d`.
+  Plants and hanging things move with the wind: a sprite's `sway` (amount,
+  anchor bottom/top/whole, touch, stiffness, flutter speed, optional rustle
+  effect; Sprite › "Sway in the wind", the Edit command of that name for many
+  objects) and the plant tiles of maps with `sway` (Tilemap › "Plants sway in
+  the wind"; new maps have it, older maps stay still) lean with the scene's
+  wind, with gusts running across the scene, their own flutter and a breeze
+  when calm, and bend away from any sprite moving through them (the nearest
+  16 movers a frame), springing back with an overshoot. Pixel art moves in
+  whole art pixels per row band, smooth art bends; one shader function
+  (`src/runtime/render/sprites/sway.ts`) is used by every material a sprite
+  or tile is drawn with, so outlines, shadows, glows, light masks, stacked
+  images and dissolve follow. Math in `src/shared/sway.ts`, the per-frame
+  springs and movers in `src/runtime/sway.ts` (Play, and the editor while
+  View › Play effects is on), tiles in `src/runtime/tilemap/sway.ts`; game
+  code `entity.sprite.sway`, wind `game.effects.wind`.
 - **Terrain is painted.** A `terrain` component points at
   `terrains/<name>.terrain.json` (size, layers, scatter types, water) and its
   folder of 128 x 128 tiles (heights, paint, ground cover, objects), each

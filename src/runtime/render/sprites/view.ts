@@ -39,6 +39,8 @@ import { SpriteLayeringShape } from '@shared/layers2d/format'
 import { addDissolveAttributes, dissolveKey, writeDissolve } from './dissolve'
 import { ColorCycler, withColorCycles } from '../color-cycle'
 import { createSpriteMaterial } from './assets'
+import { addSwayAttributes, swayMode, writeSpriteSway } from './sway'
+import { DEFAULT_SWAY } from '@shared/sway'
 
 const SPRITE_LAYERING_KEYS = Object.keys(SpriteLayeringShape)
 
@@ -57,6 +59,7 @@ function createSpriteGeometry(): BufferGeometry {
   geometry.setAttribute('uv', new BufferAttribute(new Float32Array(FULL_UVS), 2).setUsage(DynamicDrawUsage))
   geometry.setAttribute('color', new BufferAttribute(new Float32Array(16).fill(1), 4).setUsage(DynamicDrawUsage))
   addDissolveAttributes(geometry, (size) => new BufferAttribute(new Float32Array(4 * size), size).setUsage(DynamicDrawUsage))
+  addSwayAttributes(geometry, (count, size) => new BufferAttribute(new Float32Array(count * size), size).setUsage(DynamicDrawUsage))
   geometry.boundingBox = null
   geometry.computeBoundingSphere()
   geometry.computeBoundingBox()
@@ -328,6 +331,9 @@ export class SpriteView {
     if (!component.direction) delete this.component.direction
     if (!component.dissolve) delete this.component.dissolve
     if (!component.cycles) delete this.component.cycles
+    // Sway with every setting filled in (a scene written by hand may give only some).
+    if (!component.sway) delete this.component.sway
+    else this.component.sway = { ...DEFAULT_SWAY, ...component.sway }
     // 2D layering fields (shadow, glow, mix...) that were removed go too (layers2d).
     for (const key of SPRITE_LAYERING_KEYS) if (!(key in component)) delete (this.component as Record<string, unknown>)[key]
     if (imageChanged) this.setImage(component.image)
@@ -671,6 +677,8 @@ export class SpriteView {
         this.shownFrame = -1
       }
       this.setLayout(1, 1, [0.5, 0.5], 1)
+      this.swayArt = null
+      this.applySway()
     } else {
       mesh.visible = true
       const material = this.materialFor(component.lit)!
@@ -694,6 +702,8 @@ export class SpriteView {
       const frame = data.frames[index]!
       this.setLayout(frame.width, frame.height, frame.pivot, data.sheet.pixelsPerUnit)
       this.applyDissolve(frame.width, frame.height, data.sheet.filter !== 'pixel')
+      this.swayArt = { width: frame.width, height: frame.height, smooth: data.sheet.filter !== 'pixel' }
+      this.applySway()
     }
 
     this.applyColor()
@@ -710,6 +720,44 @@ export class SpriteView {
     const mesh = this.object
     mesh.scale.set(l.width || 1e-6, l.height || 1e-6, 1)
     mesh.position.set(l.centerX, l.centerY, 0)
+  }
+
+  /** How far the art's far end leans now (art pixels; the scene's wind and touch set it, see runtime sway). */
+  private swayX = 0
+  private swayY = 0
+  private shownSway = ''
+  /** The frame shown, for sway (null: nothing drawn). */
+  private swayArt: { width: number; height: number; smooth: boolean } | null = null
+
+  /** Size in art pixels of the frame shown (null while nothing is drawn). */
+  get artSize(): { width: number; height: number } | null {
+    return this.swayArt
+  }
+
+  /** Where the art's far end is moved to by sway (art pixels; x right, y up). */
+  get swayShift(): { x: number; y: number } {
+    return { x: this.swayX, y: this.swayY }
+  }
+
+  /** Moves the art's far end (`sway`'s anchor decides which end stays): art pixels, x right, y up. 0, 0 draws it as made. */
+  setSway(x: number, y: number): void {
+    if (x === this.swayX && y === this.swayY) return
+    this.swayX = x
+    this.swayY = y
+    this.applySway()
+  }
+
+  /** Writes the sway attributes when they changed. */
+  private applySway(): void {
+    const art = this.swayArt
+    const anchor = this.component.sway?.anchor
+    const moving = !!anchor && !!art && (this.swayX !== 0 || this.swayY !== 0)
+    const mode = moving ? swayMode(anchor, art.smooth) : 0
+    const key = mode ? `${mode}|${this.swayX}|${this.swayY}|${art!.width}|${art!.height}|${this.shownFrame}|${this.shownFlipX}|${this.shownFlipY}|${this.shownVersion}` : ''
+    if (key === this.shownSway) return
+    this.shownSway = key
+    const uv = this.object.geometry.getAttribute('uv') as BufferAttribute
+    writeSpriteSway(this.object.geometry, mode, this.swayX, this.swayY, art?.width ?? 1, art?.height ?? 1, uv.array as Float32Array)
   }
 
   private shownColor = ''

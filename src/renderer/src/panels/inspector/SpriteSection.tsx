@@ -47,6 +47,7 @@ import { BoundCheckbox, BoundColor, BoundNumber, BoundSelect, BoundSlider, useBo
 import { useEntitySlice } from './edit'
 import { SpriteDissolveFields } from './SpriteDissolveFields'
 import { SpriteCyclesField } from './SpriteCyclesField'
+import { SpriteSwayFields } from './SpriteSwayFields'
 import { ComponentSectionShell, RANGES, SectionNote, changed, labelFor, resetComponent, setField } from './section-kit'
 
 const R = RANGES.sprite
@@ -590,6 +591,7 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
         <SpriteCyclesField ids={ids} sprite={primary} sheetCycles={ready.sheet.cycles ?? []} image={ready.image} frame={frames[frameAt >= 0 ? frameAt : 0] ?? null} />
       ) : null}
       </More>
+      <SpriteSwayFields ids={ids} comps={comps} label={label} />
     </ComponentSectionShell>
   )
 })

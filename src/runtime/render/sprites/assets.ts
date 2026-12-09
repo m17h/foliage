@@ -45,6 +45,7 @@ import { browserPixels, imageSource, isRigAssetKey, parseRigAssetKey, RigLibrary
 import { prepareSheet, type SpriteImage } from './textures'
 import { lazyOpaque, type OpaqueRect } from './fit'
 import { addSpriteDissolve } from './dissolve'
+import { addSway } from './sway'
 
 // --- paths -------------------------------------------------------------------------
 
@@ -183,6 +184,8 @@ export function createSpriteMaterial(map: Texture | null, normalMap: Texture | n
   patchSpriteShader(material, lit, pixelSnap)
   // A sprite can be eaten away (its `dissolve`): read per sprite from its geometry, nothing changes at amount 0.
   addSpriteDissolve(material, lit)
+  // And sway in the wind (its `sway`, also per sprite from its geometry; nothing changes while it does not).
+  addSway(material)
   material.name = lit ? 'SpriteLit' : 'Sprite'
   return material
 }

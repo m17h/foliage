@@ -45,7 +45,7 @@ import type { ModelShape, SpriteBox } from './physics/colliders'
 import { BodyImpl, type CollisionEvent, type PhysicsEntity, type PhysicsWorld } from './physics/world'
 import { applyLightComponent, applyMeshComponent, createLight } from './render/look'
 import type { PrimitiveLibrary } from './render/primitives'
-import { pixelPerfectFit, type SpriteAssets } from './render/sprites'
+import { pixelPerfectFit, type SpriteAssets, type SpriteView } from './render/sprites'
 import { currentOwner, swapOwner, type ErrorReporter, type Owner } from './scope'
 import { livePhase } from './live-phase'
 import { SpriteImpl } from './sprite'
@@ -71,6 +71,8 @@ import { jointOf } from '@shared/joint/format'
 import { normalizeObjectPath } from '@shared/objects/format'
 import { sameEffect } from '@shared/effects/refs'
 import { HandMove, WATCH_SECONDS, clonePose, emptyPose, readPose, type Channel } from './hand-moves'
+import { SwaySystem } from './sway'
+import type { SwayWind } from '@shared/sway'
 
 /** Components the engine interprets; everything else is custom data. */
 /** Behaviors the editor may add to an object of the running game (they only change how things are drawn); others start the next time the game starts. */
@@ -546,6 +548,8 @@ export class SceneWorld {
   readonly effectEntities = new Set<EntityImpl>()
   /** Game time effects have not been stepped by yet (they step right before drawing, with current matrices). */
   private effectTime = 0
+  /** Wind and touch: sprites with `sway` and the plant tiles of maps with `sway` (sway.ts). */
+  readonly sway = new SwaySystem()
 
   /** Joints of `joint` components (physics/joints.ts). */
   readonly joints: JointSystem
@@ -1056,6 +1060,7 @@ export class SceneWorld {
   /** Advances sprite animations by `dt` seconds of game time (after `update`, so `play()` there shows this frame). */
   animateSprites(dt: number): void {
     if (!(dt > 0)) return
+    this.sway.advance(dt)
     for (const entity of this.spriteEntities) {
       if (entity.active) entity.sprite!.view.update(dt)
     }
@@ -1112,6 +1117,20 @@ export class SceneWorld {
     if (!effects) return 0
     if (dt > 0) effects.host.step(dt)
     return dt
+  }
+
+  /**
+   * Swaying sprites lean with `wind` and bend where things move through them; tile maps get the
+   * same wind and movers for their plants. Call right before drawing (matrices current).
+   */
+  prepareSway(wind: SwayWind, topDown: boolean, near?: { x: number; y: number }): void {
+    if (!this.spriteEntities.size && !this.tilemapEntities.size) return
+    this.sway.update(this.activeSpriteViews(), wind, topDown, true, near)
+    for (const entity of this.tilemapEntities) entity.tilemap!.view.swayField = this.sway.field
+  }
+
+  private *activeSpriteViews(): Generator<SpriteView> {
+    for (const entity of this.spriteEntities) if (entity.active) yield entity.sprite!.view
   }
 
   /** Tilemaps build the chunks in view, step animated tiles and catch their colliders up. */

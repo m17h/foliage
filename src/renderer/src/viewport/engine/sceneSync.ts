@@ -48,6 +48,8 @@ import { isSharedMaterial, MaterialLibrary } from '@runtime/render/materials/lib
 import { EditorTerrains, isTerrainPart, type TerrainSource } from '@/terrain/terrain-views'
 import { EditorTilemaps, type TilemapSource } from '@/tilemap/views'
 import { EditorEffects } from '@/effects/editor-effects'
+import { SwaySystem } from '@runtime/sway'
+import { swayWindOf } from '@shared/sway'
 import { SurfaceSystem } from '@runtime/render/surfaces/system'
 import { setSurfaceQuality } from '@runtime/render/surfaces/settings'
 
@@ -203,6 +205,34 @@ export class SceneSync {
 
   /** Effects of `effect` components, and the weather. */
   readonly effects: EditorEffects
+
+  /** Wind and touch for sprites with `sway` and plant tiles: they move while every effect plays in the view, as in Play. */
+  readonly sway = new SwaySystem()
+  private swayShown = false
+
+  /**
+   * Steps sway by `dt` while "Play effects in the view" is on (dragging a character through bushes
+   * pushes them aside). Returns true when the view must be drawn again; once the preview stops,
+   * everything is drawn as made again.
+   */
+  tickSway(dt: number, camera: Camera): boolean {
+    const on = this.effects.previewAll
+    if (!on && !this.swayShown) return false
+    if (on) this.sway.advance(dt)
+    this.root.updateMatrixWorld()
+    const at = camera.matrixWorld.elements
+    const count = this.sway.update(this.swaySprites(), swayWindOf(this.effects.host.wind), this.effects.host.topDown, on, { x: at[12]!, y: at[13]! })
+    this.tilemaps.setSwayField(this.sway.field)
+    const moving = on && (count > 0 || this.tilemaps.hasSway())
+    const draw = moving || this.swayShown
+    this.swayShown = moving
+    if (draw) this.version++
+    return draw
+  }
+
+  private *swaySprites(): Generator<SpriteView> {
+    for (const view of this.views.values()) if (view.sprite) yield view.sprite
+  }
 
   /** Surfaces of the scene (decals, overrides, paint, ground blending). */
   readonly surfaces: SurfaceSystem

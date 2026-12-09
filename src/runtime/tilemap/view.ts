@@ -45,6 +45,10 @@ import { atlasSource, loadSheet, type ReadBytes } from './sheets'
 import { requestBuiltinAtlas } from './atlas-cache'
 import { chunkKeysOf, chunkLights, terrainGlows, tileLightOf, type TileGlow, type TileLight } from '@shared/tilemap/lights'
 import { ColorCycler, withColorCycles } from '../render/color-cycle'
+import { touchPush, type SwayMover } from '@shared/sway'
+import { addSway } from '../render/sprites/sway'
+import type { SwayField } from '../sway'
+import { moversInMap, picSwayOf, planMeshSway, rippleFrame, stepMeshSway, type MeshSway, type PicSway } from './sway'
 
 /**
  * What the 2D renderer reads from `object.userData.tileLights`: the lights of glowing tiles (torches,
@@ -96,26 +100,28 @@ if ( spriteSnap.x > 0.5 && projectionMatrix[ 3 ][ 3 ] == 1.0 ) {
 
 const materials = new Map<string, MeshBasicMaterial>()
 
-/** Unlit, pixel-snapped tile material per atlas texture and opacity (shared). */
-export function tileMaterial(map: DataTexture, opacity: number): MeshBasicMaterial {
+/** Unlit, pixel-snapped tile material per atlas texture and opacity (shared); `sway` for chunks with plants that move. */
+export function tileMaterial(map: DataTexture, opacity: number, sway = false): MeshBasicMaterial {
   const o = Math.round(opacity * 100) / 100
-  const key = `${map.uuid}|${o}`
+  const key = `${map.uuid}|${o}${sway ? '|sway' : ''}`
   let m = materials.get(key)
   if (!m) {
-    m = makeTileMaterial(map, o)
+    m = makeTileMaterial(map, o, sway)
     materials.set(key, m)
   }
   return m
 }
 
 /** A new tile material (unlit, pixel-snapped); `tileMaterial` shares them. */
-function makeTileMaterial(map: DataTexture, opacity: number): MeshBasicMaterial {
+function makeTileMaterial(map: DataTexture, opacity: number, sway = false): MeshBasicMaterial {
   const m = new MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, alphaTest: 0.004, toneMapped: false, opacity })
   m.onBeforeCompile = (shader) => {
     shader.uniforms.spriteSnap = spritePixelSnap
     shader.vertexShader = 'uniform vec3 spriteSnap;\n' + shader.vertexShader.replace('#include <project>', SNAP)
   }
   m.customProgramCacheKey = () => 'foliage-tiles'
+  // Plants moving with the wind (maps with `sway`, tilemap/sway.ts).
+  if (sway) addSway(m)
   m.name = 'Tiles'
   return m
 }
@@ -126,6 +132,8 @@ interface ChunkMesh {
   animated: [number, number][]
   atlas: TileAtlas
   frameKey: number
+  /** Its plants that move with the wind (maps with `sway`), or null. */
+  sway: MeshSway | null
 }
 
 interface ChunkEntry {
@@ -164,7 +172,11 @@ export class TilemapView {
   }
   private time = 0
   /** Color cycles per atlas (the map's and the tileset's), with the map's own tile materials while they cycle. */
-  private readonly cycles = new Map<TileAtlas, { cycler: ColorCycler; materials: Map<number, MeshBasicMaterial> }>()
+  private readonly cycles = new Map<TileAtlas, { cycler: ColorCycler; materials: Map<string, MeshBasicMaterial> }>()
+  /** Wind, movers and time for plants (maps with `sway`): Play's or the editor's (runtime/sway.ts). */
+  swayField: SwayField | null = null
+  /** Which pictures sway (maps with `sway`). */
+  private picSway: PicSway = new Map()
   /** Chunks built in the last prepare (stats). */
   lastBuilt = 0
   private disposed = false
@@ -213,6 +225,7 @@ export class TilemapView {
     const source = atlasSource(doc, this.sheets, this.waiting)
     this.atlases = source.atlases
     this.resolver = new MapResolver(doc, source)
+    this.picSway = doc.sway ? picSwayOf(doc, this.resolver) : new Map()
     this.glows = terrainGlows(doc)
     this.lightsStale = null
     this.clear()
@@ -349,7 +362,7 @@ export class TilemapView {
         const [ai, slot] = k.split('|').map(Number) as [number, number]
         const atlas = this.atlases[ai]
         if (!atlas) continue
-        entry.meshes.push(this.makeMesh(atlas, list, slot, li, layer.opacity, layer.slot === 'above' ? 'above' : 'below'))
+        entry.meshes.push(this.makeMesh(atlas, list, slot, li, layer.opacity, layer.slot === 'above' ? 'above' : 'below', ai))
       }
       // Side view: water and lava again over what is in them, see-through (a hero wading in a pond
       // is under its surface, not pasted on it). Behind, they stay whole, so the pond looks the same.
@@ -375,7 +388,9 @@ export class TilemapView {
     this.built.set(key, entries)
   }
 
-  private makeMesh(atlas: TileAtlas, quads: readonly Quad[], slot: number, layer: number, opacity: number, layerSlot: string): ChunkMesh {
+  private makeMesh(atlas: TileAtlas, quads: readonly Quad[], slot: number, layer: number, opacity: number, layerSlot: string, atlasIndex = -1): ChunkMesh {
+    // Bending plants show their first frame (the wind moves them instead).
+    const bends = this.doc?.sway ? this.picSway.get(atlasIndex) : undefined
     const n = quads.length
     const pos = new Float32Array(n * 12)
     const uv = new Float32Array(n * 8)
@@ -390,7 +405,7 @@ export class TilemapView {
       pos.set([x0, yBottom, 0, x1, yBottom, 0, x1, yTop, 0, x0, yTop, 0], i * 12)
       const pic = atlas.pics[q.pic]!
       if (pic.frames.length > 1 && pic.fps > 0) animated.push([i, q.pic])
-      this.writeUv(uv, i, atlas, q, frameOf(pic, this.time))
+      this.writeUv(uv, i, atlas, q, bends?.get(q.pic)?.kind === 'bend' ? pic.frames[0]! : frameOf(pic, this.time))
       if (q.shade) {
         // Corners: bottom-left, bottom-right, top-right, top-left (shade: top-left, top-right, bottom-left, bottom-right).
         const [tl, tr, bl, br] = q.shade.map((v) => Math.max(0, Math.min(255, Math.round(255 * v))))
@@ -417,8 +432,9 @@ export class TilemapView {
     geometry.userData.quads = quads
     geometry.computeBoundingBox()
     geometry.computeBoundingSphere()
+    const sway = bends && this.doc?.sway ? planMeshSway(geometry, quads, atlas, atlasIndex, this.picSway, this.doc.sway, animated) : null
     const tex = atlasTextures(atlas)
-    const mesh = new Mesh(geometry, this.materialFor(atlas, tex.map, opacity))
+    const mesh = new Mesh(geometry, this.materialFor(atlas, tex.map, opacity, !!sway?.quads.length))
     const above = slot === 1 || layerSlot === 'above'
     mesh.renderOrder = (above ? TILE_ABOVE_ORDER : TILE_BELOW_ORDER) + layer
     mesh.userData.sort2d = above ? 'above' : 'below'
@@ -429,7 +445,7 @@ export class TilemapView {
     mesh.userData.entityId = this.object.userData.entityId
     mesh.name = `tiles ${layer}${above ? ' above' : ''}`
     this.object.add(mesh)
-    return { mesh, animated, atlas, frameKey: -1 }
+    return { mesh, animated, atlas, frameKey: -1, sway }
   }
 
   private writeUv(uv: Float32Array, i: number, atlas: TileAtlas, q: Quad, slotIndex: number): void {
@@ -445,11 +461,23 @@ export class TilemapView {
   }
 
   private animate(want: Set<ChunkKey> | null): void {
+    // Plants of maps with `sway` move with the wind and what walks through them.
+    const field = this.doc?.sway && this.swayField?.active ? this.swayField : null
+    if (this.doc?.sway && this.swayField) this.object.updateWorldMatrix(true, false)
+    const e = this.object.matrixWorld.elements
+    const local = field && field.movers.length ? moversInMap(field.movers, e) : []
+    for (const [key, entries] of this.built) {
+      if (want && !want.has(key)) continue
+      for (const en of entries) for (const m of en.meshes) {
+        if (m.sway && this.swayField && this.doc?.sway && stepMeshSway(m.mesh.geometry, m.sway, this.swayField, e, local, this.doc.sway)) this.options.onChange?.()
+      }
+    }
     for (const [key, entries] of this.built) {
       if (want && !want.has(key)) continue
       for (const e of entries) for (const m of e.meshes) {
         if (!m.animated.length) continue
-        const frameKey = Math.floor(this.time * 24)
+        const ripple = field ? m.sway?.ripple : undefined
+        const frameKey = Math.floor((ripple?.size ? field!.time : this.time) * 24)
         if (frameKey === m.frameKey) continue
         m.frameKey = frameKey
         const attr = m.mesh.geometry.getAttribute('uv') as BufferAttribute
@@ -460,7 +488,8 @@ export class TilemapView {
           const pic = m.atlas.pics[picId]!
           const before = arr[i * 8]!
           const beforeV = arr[i * 8 + 1]!
-          this.writeUv(arr, i, m.atlas, quads[i]!, frameOf(pic, this.time))
+          const r = ripple?.get(i)
+          this.writeUv(arr, i, m.atlas, quads[i]!, r === undefined ? frameOf(pic, this.time) : pic.frames[this.rippleFrameOf(m.sway!, r, pic.frames.length, field!, local)]!)
           if (arr[i * 8] !== before || arr[i * 8 + 1] !== beforeV) changed = true
         }
         if (changed) {
@@ -492,12 +521,13 @@ export class TilemapView {
   }
 
   /** The shared tile material, or this map's own one while the atlas's tiles cycle colors. */
-  private materialFor(atlas: TileAtlas, map: DataTexture, opacity: number): MeshBasicMaterial {
+  private materialFor(atlas: TileAtlas, map: DataTexture, opacity: number, sway = false): MeshBasicMaterial {
     const entry = this.cycles.get(atlas)
-    if (!entry) return tileMaterial(map, opacity)
+    if (!entry) return tileMaterial(map, opacity, sway)
     const o = Math.round(opacity * 100) / 100
-    let m = entry.materials.get(o)
-    if (!m) entry.materials.set(o, (m = withColorCycles(makeTileMaterial(map, o), entry.cycler.uniforms)))
+    const key = `${o}${sway ? '|sway' : ''}`
+    let m = entry.materials.get(key)
+    if (!m) entry.materials.set(key, (m = withColorCycles(makeTileMaterial(map, o, sway), entry.cycler.uniforms)))
     return m
   }
 
@@ -511,6 +541,16 @@ export class TilemapView {
   /** Some tiles of the map cycle colors (the editor keeps redrawing while they show). */
   get cyclingColors(): boolean {
     return this.cycles.size > 0
+  }
+
+  /** Frame of a rippling tile (tall grass) at its cell, bent where a gust passes or something walks through. */
+  private rippleFrameOf(sway: MeshSway, k: number, frames: number, field: SwayField, local: readonly SwayMover[]): number {
+    const lx = sway.rippleAt[k * 2]!
+    const ly = sway.rippleAt[k * 2 + 1]!
+    const e = this.object.matrixWorld.elements
+    const touch = this.doc?.sway?.touch ?? 0
+    const push = local.length && touch > 0 ? touch * touchPush({ x: lx, bottom: ly - 0.5, halfW: 0.5, height: 1 }, local, field.topDown) : 0
+    return rippleFrame(frames, field, e[12]! + lx * e[0]!, e[13]! + ly * e[5]!, push)
   }
 
   /** Is anything animated in view (the editor redraws for it only then)? */

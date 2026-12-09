@@ -36,6 +36,7 @@ import type { GradientMap, SpriteMixMode, StackImage } from '@shared/layers2d/fo
 import { spritePixelSnap, SpriteView, type SpriteAssets } from '../sprites'
 import { GLOW_FRAGMENT, MASK_FRAGMENT, OUTLINE_FRAGMENT, SHADOW_FRAGMENT, SPRITE_FX_FRAGMENT, SPRITE_VERTEX } from './shaders'
 import { hexToLinear } from './math'
+import { SWAY_ATTRIBUTE_DEFAULTS } from '../sprites/sway'
 
 /** Sprite component with the layering fields (they are optional on every sprite). */
 export type LayeredSprite = SpriteComponent
@@ -85,6 +86,9 @@ function spriteShader(fragmentShader: string, uniforms: Record<string, { value: 
     toneMapped: false,
     fog: false,
   })
+  // Meshes without the sprite attributes (tile map chunks in lit layers) neither sway nor dissolve.
+  const defaults: Record<string, number[]> = { ...material.defaultAttributeValues, ...SWAY_ATTRIBUTE_DEFAULTS, dissolve: [0, 0, 0, 0], dissolveEdge: [0, 0, 0, 0] }
+  ;(material as { defaultAttributeValues: Record<string, number[]> }).defaultAttributeValues = defaults
   return material
 }
 
@@ -358,6 +362,10 @@ export class SpriteExtras {
       extra.holder.visible = view.object.visible
       stacked.component.flipX = component.flipX
       stacked.component.flipY = component.flipY
+      // Stacked images sway with the sprite.
+      if (component.sway) stacked.component.sway = component.sway
+      else delete stacked.component.sway
+      stacked.setSway(view.swayShift.x, view.swayShift.y)
       if (item.animation) stacked.update(dt)
       else {
         const own = stacked.sheet

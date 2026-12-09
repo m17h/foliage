@@ -566,6 +566,7 @@ export class EffectView {
         const order = draw.sim.def.render.order * 100_000 - Math.min(99_999, Math.round(distance * 100))
         draw.mesh.renderOrder = order
         if (draw.ribbon) draw.ribbon.mesh.renderOrder = order
+        if (draw.strip) draw.strip.mesh.renderOrder = order
         if (draw.pixelRibbon) draw.pixelRibbon.mesh.renderOrder = order - 1
       }
     }

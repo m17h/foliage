@@ -416,10 +416,14 @@ export function renderThumbnailStrip(doc: EffectDoc, width: number, height: numb
   let biggest = 0
   for (const e of doc.emitters) biggest = Math.max(biggest, typeof e.size === 'number' ? e.size : Math.max(...e.size))
   const particleScale = options.particleScale ?? Math.min(4, Math.max(1, (doc.extent * 0.05) / Math.max(0.005, biggest)))
-  const stage = new EffectStage(doc, { ...options, particleScale })
-  stage.setBackground(options.background ?? thumbnailBackground(doc))
   const life = longestLife(doc)
   const seconds = doc.loop ? Math.max(1.2, Math.min(3, doc.duration)) : Math.min(2.5, Math.max(1, life + 0.4))
+  // A trail of the object's path shows only while it moves (fast enough): the thumbnail moves it round a circle once per strip.
+  const trails = doc.emitters.filter((e) => e.ribbon)
+  const speed = Math.max(8, ...trails.map((e) => e.ribbon!.minSpeed * 1.5))
+  const motion = options.motion ?? (trails.length ? { path: 'circle' as const, speed, span: (speed * seconds) / Math.PI } : null)
+  const stage = new EffectStage(doc, { ...options, particleScale, motion })
+  stage.setBackground(options.background ?? thumbnailBackground(doc))
   // Loops start warmed so the strip repeats seamlessly enough; one-shots just after they fire.
   const start = doc.loop ? Math.min(6, Math.max(doc.duration * 2, life)) : 0.05
   const canvas = document.createElement('canvas')

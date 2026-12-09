@@ -759,7 +759,7 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
       return [set(null, ['ground2d'], value === 'auto' && depth === undefined ? undefined : { ...(depth !== undefined ? { depth } : {}), mode: value })]
     },
   },
-  { id: 'ground2dDepth', scope: 'effect', path: ['ground2d', 'depth'], label: 'Spread on the ground', hint: 'Seen from above: how much its depth spreads particles over the ground (0 one line)', group: 'plane', control: { kind: 'slider', min: 0, max: 2, step: 0.05, precision: 2 }, read: (_e, doc) => doc.ground2d?.depth ?? 0.5, when: (_e, doc) => (doc.ground2d?.mode ?? 'auto') !== 'solid' && (doc.ground2d?.mode ?? 'auto') !== 'none' },
+  { id: 'ground2dDepth', scope: 'effect', path: ['ground2d', 'depth'], label: 'Spread out', hint: 'Seen from above: how much its depth spreads particles over the ground (0 one line)', group: 'plane', control: { kind: 'slider', min: 0, max: 2, step: 0.05, precision: 2 }, read: (_e, doc) => doc.ground2d?.depth ?? 0.5, when: (_e, doc) => (doc.ground2d?.mode ?? 'auto') !== 'solid' && (doc.ground2d?.mode ?? 'auto') !== 'none' },
 ]
 
 /** The setting's value in effect for a part of the effect. */

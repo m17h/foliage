@@ -10,6 +10,7 @@ import { effectsPreview } from '@/effects/preview'
 import { updateEntity } from '@shared/scene-ops'
 import { liquidFrontOf, type TilemapComponent } from '@shared/tilemap/format'
 import { tileLightOf } from '@shared/tilemap/lights'
+import { TilemapShadowFields } from '@/layers2d/ShadowFields'
 import { Button, Checkbox, Field, IconButton, More, NumberField, Section, Select, toast } from '@/components/ui'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { useEditorStore } from '@/store/editor'
@@ -155,6 +156,7 @@ export function TilemapSection({ id }: { id: string }) {
               </Field>
             </>
           ) : null}
+          {map ? <TilemapShadowFields file={map.path} doc={map.doc} /> : null}
           <Checkbox
             checked={component.collider !== false}
             label="Tiles collide"

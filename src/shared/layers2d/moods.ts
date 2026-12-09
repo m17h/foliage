@@ -7,7 +7,8 @@
  */
 import { LookSchema, type Look } from '../look/schema'
 import type { SceneDoc } from '../scene'
-import { defaultLayer, FillSchema, type Fill, type Layer2D, type MixMode } from './format'
+import { defaultLayer, defaultLight2d, FillSchema, type Fill, type Layer2D, type MixMode } from './format'
+import { defaultShadows2d } from './shadows'
 import { defaultLayerId, use2dLightUnits, withLayers } from './ops'
 
 export interface Mood2D {
@@ -24,6 +25,8 @@ export interface Mood2D {
   wash?: { fill: Partial<Fill>; mix: MixMode; opacity: number }
   /** Two swatch colors for the chooser. */
   swatch: [string, string]
+  /** Turns on shadows from lights (walls and solid tiles block light; layers2d/shadows.ts). */
+  shadows?: boolean
 }
 
 export const MOOD_WASH_ID = 'mood-wash'
@@ -60,6 +63,7 @@ export const MOODS_2D: Mood2D[] = [
     look: { grade: 'cool', bloom: 0.55, vignette: 0.35, saturation: -0.1 },
     wash: { fill: { kind: 'color', color: '#47549a' }, mix: 'multiply', opacity: 0.45 },
     swatch: ['#141c3d', '#4f63b8'],
+    shadows: true,
   },
   {
     id: '2d-cave',
@@ -71,6 +75,7 @@ export const MOODS_2D: Mood2D[] = [
     look: { bloom: 0.6, vignette: 0.45, contrast: 0.08, saturation: -0.05 },
     wash: { fill: { kind: 'vignette', color: '#000000', amount: 0.7, softness: 0.7 }, mix: 'multiply', opacity: 0.9 },
     swatch: ['#09080d', '#3a3348'],
+    shadows: true,
   },
   {
     id: '2d-dream',
@@ -138,12 +143,15 @@ export function applyMood2d(doc: SceneDoc, id: string): SceneDoc {
     }
     fill = Math.round((mood.ambientIntensity - Math.min(total, allowed)) * 1000) / 1000
   }
+  // Dark moods turn shadows from lights on (choosing another mood leaves them as they are).
+  const light2d = mood.shadows ? { ...(layered.environment.light2d ?? defaultLight2d()), shadows: { ...(layered.environment.light2d?.shadows ?? defaultShadows2d()), on: true } } : layered.environment.light2d
   return {
     ...layered,
     entities,
     layers,
     environment: {
       ...layered.environment,
+      ...(light2d ? { light2d } : {}),
       ambientColor: mood.ambientColor,
       ambientIntensity: fill,
       look: LookSchema.parse({ ...mood.look, ao: 0, antialias: false }),

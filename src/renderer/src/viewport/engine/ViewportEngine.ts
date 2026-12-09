@@ -625,7 +625,7 @@ export class ViewportEngine implements ViewportHandle {
     // "Sort by where things stand" (runtime/render/sprites/stand-sort.ts): draw order only, as in Play.
     if (doc) this.scene.userData.sort2d = doc.mode === '2d' && doc.sort2d === 'feet' ? 'feet' : 'depth'
     // 2D layers: drawn by the layer compositor (render/layers2d); the camera's start is where parallax is measured from.
-    if (doc && (!prevDoc || !this.hadDoc || prevDoc.layers !== doc.layers || prevDoc.mode !== doc.mode || prevDoc.entities !== doc.entities)) this.look.setLayers(layerSceneInfo(doc))
+    if (doc && (!prevDoc || !this.hadDoc || prevDoc.layers !== doc.layers || prevDoc.mode !== doc.mode || prevDoc.entities !== doc.entities || prevDoc.gravity !== doc.gravity || prevDoc.sort2d !== doc.sort2d)) this.look.setLayers(layerSceneInfo(doc))
     const changed = this.sync.sync(doc)
     if (changed) this.spriteCycles.wake()
     if (changed) {

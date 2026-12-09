@@ -92,6 +92,9 @@ export const SPRITE_VERTEX = /* glsl */ `
   uniform vec4 uRect;
   varying vec2 vUv;
   varying vec4 vColor;
+  #ifdef STAND_HEIGHT
+    varying float vStand;
+  #endif
   void main() {
     vec2 grow = 1.0 + 2.0 * uExpand;
     vec2 center = ( uRect.xy + uRect.zw ) * 0.5;
@@ -108,6 +111,10 @@ export const SPRITE_VERTEX = /* glsl */ `
     vUv += swayGrow( placed );
     vec4 mvPosition = modelViewMatrix * vec4( placed, 1.0 );
     gl_Position = projectionMatrix * mvPosition;
+    #ifdef STAND_HEIGHT
+      // Height above the bottom of the art (world units): top-down shadows test standing art at its feet (shadows2d.ts).
+      vStand = ( modelMatrix * vec4( position.xy * grow, position.z, 1.0 ) ).y - ( modelMatrix * vec4( position.x * grow.x, -0.5, position.z, 1.0 ) ).y;
+    #endif
     ${SNAP}
     ${DISSOLVE_VERTEX}
   }
@@ -249,6 +256,9 @@ export const MASK_FRAGMENT = /* glsl */ `
   uniform float uEmissive;
   varying vec2 vUv;
   varying vec4 vColor;
+  #ifdef STAND_HEIGHT
+    varying float vStand;
+  #endif
   ${DISSOLVE_FRAGMENT}
   ${SWAY_FRAGMENT}
   ${SWAY_DISSOLVE_FRAGMENT}
@@ -272,7 +282,13 @@ export const MASK_FRAGMENT = /* glsl */ `
         n = normalize( vec3( t.x * du + t.y * dv, max( t.z, 0.05 ) ) );
       }
     }
-    gl_FragColor = vec4( n.xy * 0.5 + 0.5, uEmissive > 0.5 ? 0.0 : 1.0, 1.0 );
+    // Alpha: how high above its feet this is (/ 8 world units; standing art seen from above), else 0.
+    #ifdef STAND_HEIGHT
+      float stand = clamp( vStand / 8.0, 0.0, 1.0 );
+    #else
+      float stand = 0.0;
+    #endif
+    gl_FragColor = vec4( n.xy * 0.5 + 0.5, uEmissive > 0.5 ? 0.0 : 1.0, stand );
   }
 `
 
@@ -332,9 +348,16 @@ export const LIGHT_FRAGMENT = /* glsl */ `
         float c = dot( normalize( d + vec2( 1e-6 ) ), uDir );
         f *= smoothstep( uCone.x, uCone.y, c );
       }
+      #ifdef LIGHT_SHADOWS
+        // Shadows from things that block light (shadow-shaders.ts); standing art seen from above is tested at its feet.
+        f *= lightShadowPoint( p, m.a * 8.0, uPos, max( uRadius.x, uRadius.y ), uRect );
+      #endif
       L = normalize( vec3( -d, uHeight ) );
     } else if ( uKind == 2 ) {
       L = uDir3;
+      #ifdef LIGHT_SHADOWS
+        f *= lightShadowSun( uv, uRect, uPixel, uDir3, m.a * 8.0 );
+      #endif
     }
     if ( uBands > 0.0 ) f = ceil( f * uBands - 1e-4 ) / uBands;
     float facing = max( dot( n, L ), 0.0 ) / max( L.z, 0.05 );

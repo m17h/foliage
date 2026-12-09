@@ -72,7 +72,7 @@ export function setMixBlending(material: Material, mode: SpriteMixMode): void {
   }
 }
 
-function spriteShader(fragmentShader: string, uniforms: Record<string, { value: unknown }>, pixelSnap: boolean): ShaderMaterial {
+export function spriteShader(fragmentShader: string, uniforms: Record<string, { value: unknown }>, pixelSnap: boolean): ShaderMaterial {
   const material = new ShaderMaterial({
     vertexShader: SPRITE_VERTEX,
     fragmentShader,
@@ -170,8 +170,9 @@ export class MaskMaterials {
   /** Objects 2D light does not change (meshes lit by the scene's 3D lights, effects). */
   readonly unlit = new MeshBasicMaterial({ color: new Color().setRGB(0.5, 0.5, 0), toneMapped: false, fog: false })
 
-  get(texture: Texture, normal: Texture | null, emissive: boolean, pixelSnap: boolean): ShaderMaterial {
-    const key = `${texture.uuid}|${normal?.uuid ?? ''}|${emissive ? 1 : 0}|${pixelSnap ? 1 : 0}`
+  /** `stand`: the mask carries how high above its feet each pixel is (top-down shadows, shadows2d.ts). */
+  get(texture: Texture, normal: Texture | null, emissive: boolean, pixelSnap: boolean, stand = false): ShaderMaterial {
+    const key = `${texture.uuid}|${normal?.uuid ?? ''}|${emissive ? 1 : 0}|${pixelSnap ? 1 : 0}|${stand ? 1 : 0}`
     let material = this.cache.get(key)
     if (!material) {
       material = spriteShader(
@@ -179,6 +180,7 @@ export class MaskMaterials {
         { map: { value: texture }, normalMap: { value: normal }, uHasNormal: { value: normal ? 1 : 0 }, uEmissive: { value: emissive ? 1 : 0 } },
         pixelSnap,
       )
+      if (stand) material.defines.STAND_HEIGHT = ''
       material.transparent = false
       material.blending = CustomBlending
       material.blendSrc = OneFactor
@@ -255,9 +257,14 @@ interface Extras {
   stack: StackExtra[]
 }
 
+/** The sprite's shadow sits where its offset says (light-following shadows are cast-shadows.ts's). */
+function fixedShadow(component: LayeredSprite): boolean {
+  return !!component.shadow && component.shadow.mode !== 'lights'
+}
+
 /** Margin (texels) a shadow or outline needs past the art. */
 function margin(component: LayeredSprite): { shadow: number; outline: number } {
-  return { shadow: component.shadow ? Math.ceil(component.shadow.blur) + 1 : 0, outline: component.outline ? component.outline.width : 0 }
+  return { shadow: fixedShadow(component) ? Math.ceil(component.shadow!.blur) + 1 : 0, outline: component.outline ? component.outline.width : 0 }
 }
 
 /** Keeps the extra quads of sprites in step with them (see the file comment). */
@@ -277,7 +284,7 @@ export class SpriteExtras {
     const component = view.component as LayeredSprite
     const parent = view.object.parent
     let extras = this.extras.get(view)
-    const wants = !!(component.shadow || component.outline || component.stack?.length)
+    const wants = !!(fixedShadow(component) || component.outline || component.stack?.length)
     if (!wants || !parent) {
       if (extras) this.remove(view, extras)
       return
@@ -295,7 +302,7 @@ export class SpriteExtras {
 
     // Shadow and outline: quads sharing the sprite's geometry.
     const m = margin(component)
-    extras.shadow = this.quad(extras.shadow, !!component.shadow, view, parent, SHADOW_FRAGMENT, 'shadow', pixelSnap)
+    extras.shadow = this.quad(extras.shadow, fixedShadow(component), view, parent, SHADOW_FRAGMENT, 'shadow', pixelSnap)
     extras.outline = this.quad(extras.outline, !!component.outline, view, parent, OUTLINE_FRAGMENT, 'outline', pixelSnap)
     for (const [extra, kind] of [
       [extras.shadow, 'shadow'],

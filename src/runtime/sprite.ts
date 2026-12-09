@@ -9,8 +9,9 @@ import { isRigPath, rigOrigin } from '@shared/rig/format'
 import { directionalAnimation } from '@shared/sprite'
 import type { SpriteBillboard, SpriteComponent } from '@shared/scene'
 import { SPRITE_BILLBOARDS } from '@shared/scene'
-import type { Sprite, SpriteCycles, SpriteDissolveSettings, SpritePlayOptions, SpriteRig, SpriteSwaySettings } from './api'
+import type { Sprite, SpriteCycles, SpriteDissolveSettings, SpriteOccluderSettings, SpritePlayOptions, SpriteRig, SpriteSwaySettings } from './api'
 import { nextSway, type SpriteSway } from '@shared/sway'
+import { SpriteOccluderSchema } from '@shared/layers2d/shadows'
 import { DEFAULT_DISSOLVE, SpriteDissolveSchema, type SpriteDissolve } from '@shared/sprite-dissolve'
 import { SpriteView, type SpriteAssets } from './render/sprites'
 import { currentOwner, runAs, type Owner } from './scope'
@@ -309,6 +310,23 @@ export class SpriteImpl implements Sprite {
       }
     } else throw new TypeError('sprite.sway is settings like { amount: 0.5, anchor: "bottom" }, or null to stop.')
     this.view.refresh()
+    this.sync()
+  }
+
+  get occluder(): SpriteOccluderSettings | null {
+    const o = this.view.component.occluder
+    return o ? { shape: o.shape, size: [o.size[0], o.size[1]] } : null
+  }
+  set occluder(value: boolean | 'art' | 'box' | SpriteOccluderSettings | null) {
+    if (value === null || value === false || value === undefined) {
+      delete this.view.component.occluder
+      delete this.data.occluder
+    } else {
+      const raw = value === true ? {} : typeof value === 'string' ? { shape: value } : value
+      const parsed = SpriteOccluderSchema.safeParse(raw)
+      if (!parsed.success) throw new TypeError('sprite.occluder is true, "art", "box", { shape: "art" | "box", size: [w, h] (0..1) } or null.')
+      this.view.component.occluder = parsed.data
+    }
     this.sync()
   }
 

@@ -18,6 +18,7 @@
  */
 import { curveTable, gradientStops, gradientTable, LUT_SIZE, lut, makeRecolor, rangeOf, recolorGradient, seededRandom } from '@shared/effects/curves'
 import type { EffectDoc, Emitter } from '@shared/effects/format'
+import type { PlaneGround } from './plane'
 
 /** Ground height under a world point, or null when there is none (falls forever). */
 export type GroundFn = (x: number, z: number) => number | null
@@ -43,6 +44,12 @@ export interface SimFrame {
   windX: number
   windZ: number
   ground: GroundFn | null
+  /** 2D side view: what is solid in the picture's plane (tiles, fixed objects); used instead of `ground`. */
+  plane?: PlaneGround | null
+  /** 2D top-down: particles that hit the ground land back on the line they started on (a fake height). */
+  height?: boolean
+  /** Where beams go (world point); null or omitted: each beam's own `to`. */
+  target?: ArrayLike<number> | null
 }
 
 interface SubLink {
@@ -64,13 +71,25 @@ export const IMPACT_START = 1
 export const IMPACT_BURST = 2
 
 /** Floats per particle in the pool. */
-const P_X = 0, P_Y = 1, P_Z = 2, P_VX = 3, P_VY = 4, P_VZ = 5, P_LIVED = 6, P_LIFE = 7, P_SIZE = 8, P_ROT = 9, P_SPIN = 10, P_RAND = 11, P_MIX = 12, P_TRAIL = 13
-export const PARTICLE_STRIDE = 14
+const P_X = 0, P_Y = 1, P_Z = 2, P_VX = 3, P_VY = 4, P_VZ = 5, P_LIVED = 6, P_LIFE = 7, P_SIZE = 8, P_ROT = 9, P_SPIN = 10, P_RAND = 11, P_MIX = 12, P_TRAIL = 13, P_FLOOR = 14
+export const PARTICLE_STRIDE = 15
+
+/** What a part draws: particles, beams (each "particle" one beam), or the object's trail. */
+export const KIND_PARTICLES = 0
+export const KIND_BEAM = 1
+export const KIND_RIBBON = 2
+/** Floats per sample of an object trail: where the object was, the band's other edge, when. */
+export const RIBBON_STRIDE = 7
+/** Seconds a beam takes to fade once its effect stops (stopped, or a one-shot's cycle ended). */
+const BEAM_STOP_FADE = 0.12
 
 /** One emitter's compiled settings and its pool. */
 export class EmitterSim {
   readonly name: string
   readonly def: Emitter
+  /** KIND_PARTICLES, KIND_BEAM or KIND_RIBBON. */
+  readonly kind: number
+  /** Beams start where the object is now, so their start is kept in the object's space. */
   readonly local: boolean
   readonly triggered: boolean
   /** Particle data, PARTICLE_STRIDE floats each. */
@@ -90,6 +109,12 @@ export class EmitterSim {
   readonly trailColorLut: Float32Array | null
   readonly trailStep: number
   readonly subs: SubLink[] = []
+  /** Object trails: samples (RIBBON_STRIDE numbers each, newest first) and how many there are. */
+  readonly ribbon: Float64Array | null
+  ribbonCount = 0
+  /** Object trails: where the trail's point and edge were last step (x, y, z, ex, ey, ez), and whether known. */
+  readonly ribbonPrev = new Float64Array(6)
+  ribbonPrevKnown = false
   readonly lifetime: [number, number]
   readonly speed: [number, number]
   readonly startSize: [number, number]
@@ -107,7 +132,8 @@ export class EmitterSim {
   constructor(def: Emitter, recolor: ((hex: string) => string) | null, colorSteps: number, triggered: boolean, sizeScale: number) {
     this.def = def
     this.name = def.name
-    this.local = def.space === 'local'
+    this.kind = def.beam ? KIND_BEAM : def.ribbon ? KIND_RIBBON : KIND_PARTICLES
+    this.local = def.space === 'local' || this.kind === KIND_BEAM
     this.triggered = triggered
     this.capacity = def.max
     this.data = new Float32Array(this.capacity * PARTICLE_STRIDE)
@@ -132,6 +158,7 @@ export class EmitterSim {
     this.trail = trail ? new Float32Array(this.capacity * trail.points * 3) : null
     this.trailColorLut = trail?.color ? gradientTable(gradientStops(recolorGradient(trail.color, recolor)), colorSteps) : null
     this.trailStep = trail ? trail.length / (trail.points - 1) : 0
+    this.ribbon = def.ribbon ? new Float64Array(def.ribbon.points * RIBBON_STRIDE) : null
     this.lifetime = rangeOf(def.lifetime)
     const s = sizeScale
     const speed = rangeOf(def.speed)
@@ -178,6 +205,9 @@ export class EffectSim {
   flash = 0
   /** IMPACT_START | IMPACT_BURST since the host last cleared it: the effect's `impact` plays on these. */
   impacts = 0
+  /** How the effect is recolored (the component's color), and the pixel-art color steps: views color beams with them too. */
+  readonly recolor: ((hex: string) => string) | null
+  readonly colorSteps: number
   /** The next step that plays is the start of a play. */
   private starting = true
   private readonly random: () => number
@@ -199,6 +229,8 @@ export class EffectSim {
     this.sizeScale = options.size ?? 1
     this.random = seededRandom(options.seed ?? 1)
     const recolor = makeRecolor(doc.color, options.color)
+    this.recolor = recolor
+    this.colorSteps = options.colorSteps ?? 0
     const triggered = new Set(doc.emitters.flatMap((e) => e.subEmitters.map((s) => s.emitter)))
     this.emitters = doc.emitters.map((e) => new EmitterSim(e, recolor, options.colorSteps ?? 0, triggered.has(e.name), this.sizeScale))
     const index = new Map(this.emitters.map((e, i) => [e.name, i]))
@@ -213,7 +245,8 @@ export class EffectSim {
   /** Total particles alive. */
   get alive(): number {
     let n = 0
-    for (const e of this.emitters) n += e.count
+    // An object trail still showing counts as one.
+    for (const e of this.emitters) n += e.count + (e.ribbonCount > 1 ? 1 : 0)
     return n
   }
 
@@ -241,6 +274,7 @@ export class EffectSim {
       e.count = 0
       e.carry = 0
       e.meterCarry = 0
+      e.ribbonCount = 0
     }
   }
 
@@ -249,8 +283,9 @@ export class EffectSim {
     this.capture(frame)
     for (let i = 0; i < this.emitters.length; i++) {
       const e = this.emitters[i]!
-      if (e.triggered) continue
-      this.spawnFromShape(i, Math.round(count * this.amount), 0, 0)
+      if (e.triggered || e.kind === KIND_RIBBON) continue
+      // One beam per burst is a beam (a burst of 20 beams is a burst of light no one wants).
+      this.spawnFromShape(i, e.kind === KIND_BEAM ? Math.min(1, count) : Math.round(count * this.amount), 0, 0)
       e.burstFlash += count
     }
     this.flash = 1
@@ -270,6 +305,43 @@ export class EffectSim {
   private capture(frame: SimFrame): void {
     const m = frame.matrix
     for (let i = 0; i < 16; i++) this.matrix[i] = m[i]!
+    const target = frame.target
+    this.hasTarget = !!target
+    if (target) {
+      this.target[0] = target[0]!
+      this.target[1] = target[1]!
+      this.target[2] = target[2]!
+    }
+    this.plane = frame.plane ?? null
+    this.heightMode = !!frame.height
+  }
+
+  /** The beams' target this step (world), when one is set. */
+  private readonly target = new Float64Array(3)
+  private hasTarget = false
+  private plane: PlaneGround | null = null
+  private heightMode = false
+
+  /** Where a beam part's beams end now (world): the target, else its own `to` from the object. */
+  beamEnd(index: number, out: Float64Array | number[]): void {
+    const e = this.emitters[index]!
+    if (this.hasTarget) {
+      out[0] = this.target[0]!
+      out[1] = this.target[1]!
+      out[2] = this.target[2]!
+      return
+    }
+    const to = e.def.beam?.to ?? [0, 0, 0]
+    const s = this.sizeScale
+    this.toWorld(to[0] * s, to[1] * s, to[2] * s, this.tmpP)
+    out[0] = this.tmpP[0]!
+    out[1] = this.tmpP[1]!
+    out[2] = this.tmpP[2]!
+  }
+
+  /** The object's world matrix as of the last step. */
+  get objectMatrix(): Float64Array {
+    return this.matrix
   }
 
   /** Advances by `dt` seconds. */
@@ -312,7 +384,7 @@ export class EffectSim {
       let now = previous + dt
       for (let i = 0; i < this.emitters.length; i++) {
         const e = this.emitters[i]!
-        if (e.triggered) continue
+        if (e.triggered || e.kind === KIND_RIBBON) continue
         const def = e.def
         const start = def.delay
         const end = def.duration !== undefined ? def.delay + def.duration : Infinity
@@ -341,7 +413,7 @@ export class EffectSim {
           this.cycles++
           this.firedBursts.clear()
           // The new cycle's start falls in this step too.
-          for (let i = 0; i < this.emitters.length; i++) if (!this.emitters[i]!.triggered) this.fireBursts(i, 0, now + 1e-9)
+          for (let i = 0; i < this.emitters.length; i++) if (!this.emitters[i]!.triggered && this.emitters[i]!.kind !== KIND_RIBBON) this.fireBursts(i, 0, now + 1e-9)
         } else {
           this.playing = false
           now = duration
@@ -350,11 +422,80 @@ export class EffectSim {
       this.cycleTime = now
     }
 
+    // Object trails record where the object went.
+    for (const e of this.emitters) if (e.kind === KIND_RIBBON) this.record(e, dt, moved > 50)
+
     // Light envelope for burst lights.
     let flashed = 0
     for (const e of this.emitters) flashed += e.burstFlash
     const fade = this.doc.light?.fade ?? 0.4
     this.flash = flashed > 0 ? 1 : this.flash * Math.exp(-dt / fade)
+  }
+
+  /**
+   * An object trail (`ribbon` part): while the effect plays (in the part's time) and the trail's point moves
+   * at least `minSpeed`, the newest sample follows the object and a new one is kept every
+   * length / (points - 1) seconds; samples older than the trail's length go (one is kept past it so the
+   * view can cut the end at the exact length, and the end shrinks smoothly).
+   */
+  private record(e: EmitterSim, dt: number, teleported: boolean): void {
+    const def = e.def.ribbon!
+    const data = e.ribbon!
+    const now = this.time
+    const S = RIBBON_STRIDE
+    if (teleported) {
+      e.ribbonCount = 0
+      e.ribbonPrevKnown = false
+    }
+    const s = this.sizeScale
+    const off = e.def.shape.offset
+    this.toWorld(off[0] * s, off[1] * s, off[2] * s, this.tmpP)
+    const px = this.tmpP[0]!, py = this.tmpP[1]!, pz = this.tmpP[2]!
+    let ex = px, ey = py, ez = pz
+    if (def.edge) {
+      this.toWorld(def.edge[0] * s, def.edge[1] * s, def.edge[2] * s, this.tmpP)
+      ex = this.tmpP[0]!
+      ey = this.tmpP[1]!
+      ez = this.tmpP[2]!
+    }
+    const prev = e.ribbonPrev
+    // The faster of the trail's point and its edge (a blade's tip moves faster than the hand).
+    const speed = e.ribbonPrevKnown ? Math.max(Math.hypot(px - prev[0]!, py - prev[1]!, pz - prev[2]!), Math.hypot(ex - prev[3]!, ey - prev[4]!, ez - prev[5]!)) / dt : 0
+    prev[0] = px
+    prev[1] = py
+    prev[2] = pz
+    prev[3] = ex
+    prev[4] = ey
+    prev[5] = ez
+    const wasKnown = e.ribbonPrevKnown
+    e.ribbonPrevKnown = true
+    const start = e.def.delay
+    const end = e.def.duration !== undefined ? start + e.def.duration : Infinity
+    const on = this.playing && this.cycleTime >= start && this.cycleTime < end
+    const write = (k: number) => {
+      const o = k * S
+      data[o] = px
+      data[o + 1] = py
+      data[o + 2] = pz
+      data[o + 3] = ex
+      data[o + 4] = ey
+      data[o + 5] = ez
+      data[o + 6] = now
+    }
+    if (on && (def.minSpeed <= 0 || (wasKnown && speed >= def.minSpeed))) {
+      if (e.ribbonCount === 0) {
+        write(0)
+        write(1)
+        e.ribbonCount = 2
+      } else if (data[6]! - data[S + 6]! >= def.length / (def.points - 1)) {
+        // The newest point is far enough from the last one kept: it is kept, and a new newest follows the object.
+        data.copyWithin(S, 0, (def.points - 1) * S)
+        e.ribbonCount = Math.min(def.points, e.ribbonCount + 1)
+        write(0)
+      } else write(0)
+    }
+    while (e.ribbonCount > 1 && now - data[(e.ribbonCount - 2) * S + 6]! > def.length) e.ribbonCount--
+    if (e.ribbonCount === 1) e.ribbonCount = 0
   }
 
   /** Bursts of emitter `i` whose time falls in [from, to) of the cycle. */
@@ -395,6 +536,7 @@ export class EffectSim {
 
   private readonly tmpP = new Float64Array(3)
   private readonly tmpV = new Float64Array(3)
+  private readonly tmpQ = new Float64Array(3)
 
   /**
    * Spawns `n` particles from emitter `index`'s shape. With a previous
@@ -490,6 +632,8 @@ export class EffectSim {
       let vx = dx * speed + def.velocity[0] * s
       let vy = dy * speed + def.velocity[1] * s
       let vz = dz * speed + def.velocity[2] * s
+      // A beam stays where it starts on the object.
+      if (e.kind === KIND_BEAM) vx = vy = vz = 0
 
       // Where along this step's motion it was born, and how old it already is.
       const along = n > 1 ? (k + rnd()) / n : rnd()
@@ -541,6 +685,8 @@ export class EffectSim {
     d[o + P_RAND] = rnd()
     d[o + P_MIX] = e.palette ? rnd() : e.mixColor ? rnd() * e.mixAmount : 0
     d[o + P_TRAIL] = 0
+    // Top-down 2D: the line it started on is its ground.
+    d[o + P_FLOOR] = y
     if (e.trail) {
       const t = e.trail
       const base = slot * e.trailPoints * 3
@@ -567,7 +713,12 @@ export class EffectSim {
       // Particle position in world space.
       let x = d[o + P_X]!, y = d[o + P_Y]!, z = d[o + P_Z]!
       let vx = d[o + P_VX]! * sub.inherit, vy = d[o + P_VY]! * sub.inherit, vz = d[o + P_VZ]! * sub.inherit
-      if (e.local) {
+      if (e.kind === KIND_BEAM) {
+        // A beam starts other parts where it hits: its end.
+        this.beamEnd(index, this.tmpQ)
+        ;[x, y, z] = [this.tmpQ[0]!, this.tmpQ[1]!, this.tmpQ[2]!]
+        vx = vy = vz = 0
+      } else if (e.local) {
         this.toWorld(x, y, z, this.tmpP)
         ;[x, y, z] = [this.tmpP[0]!, this.tmpP[1]!, this.tmpP[2]!]
         this.dirToWorld(vx, vy, vz, this.tmpV)
@@ -608,6 +759,10 @@ export class EffectSim {
   private simulate(index: number, dt: number, frame: SimFrame): void {
     const e = this.emitters[index]!
     if (e.count === 0) return
+    if (e.kind === KIND_BEAM) {
+      this.ageBeams(index, dt)
+      return
+    }
     const def = e.def
     const f = def.forces
     const s = this.sizeScale
@@ -640,8 +795,13 @@ export class EffectSim {
     const windZ = frame.windZ
     const collide = def.collide
     const ground = frame.ground
+    // 2D: top-down lands on the line each particle started on; side view on what is solid in the plane.
+    const height = !!frame.height
+    const plane = height ? null : (frame.plane ?? null)
     // Local emitters collide with the ground under the object.
-    const localGround = collide && e.local && ground ? (ground(m[12]!, m[14]!) ?? -Infinity) - m[13]! : -Infinity
+    const localGround = collide && !height && !plane && e.local && ground ? (ground(m[12]!, m[14]!) ?? -Infinity) - m[13]! : -Infinity
+    const tx = e.local ? m[12]! : 0
+    const ty = e.local ? m[13]! : 0
     const trail = e.trail
     const tp = e.trailPoints
     const trailStep = e.trailStep
@@ -663,6 +823,8 @@ export class EffectSim {
       let x = d[o + P_X]!
       let y = d[o + P_Y]!
       let z = d[o + P_Z]!
+      const x0 = x
+      const y0 = y
       vy -= gravity * dt
       vx += ax * dt
       vy += ay * dt
@@ -707,12 +869,46 @@ export class EffectSim {
         this.remove(index, i)
         continue
       }
-      if (collide && vy < 0) {
-        const floor = e.local ? localGround : ground ? ground(x, z) : null
-        if (floor !== null && floor !== -Infinity && y < floor + collide.offset) {
+      if (collide) {
+        // 1 a floor (bounces up), 2 a wall (bounces back), 3 a ceiling or a fall onto a surface missed below, 4 a corner.
+        let hit = 0
+        let floor = 0
+        if (height) {
+          if (vy < 0) {
+            floor = d[o + P_FLOOR]!
+            if (y < floor + collide.offset) hit = 1
+          }
+        } else if (plane) {
+          const wx = x + tx, wy = y + ty, px = x0 + tx, py = y0 + ty
+          // Born inside something solid (an effect placed in the ground): it may leave it.
+          if (!plane.solid(px, py)) {
+            if (vy < 0) {
+              const f = plane.floor(wx, py)
+              if (f !== null && wy < f + collide.offset) {
+                hit = 1
+                floor = f - ty
+              }
+            }
+            if (!hit && plane.solid(wx, wy)) {
+              const sideways = !plane.solid(px, wy)
+              const vertical = !plane.solid(wx, py)
+              hit = sideways && !vertical ? 2 : vertical && !sideways ? 3 : 4
+            }
+          }
+        } else if (vy < 0) {
+          const f = e.local ? localGround : ground ? ground(x, z) : null
+          if (f !== null && f !== -Infinity && y < f + collide.offset) {
+            hit = 1
+            floor = f
+          }
+        }
+        if (hit) {
+          if (hit === 1) y = floor + collide.offset
+          if (hit === 2 || hit === 4) x = x0
+          if (hit === 3 || hit === 4) y = y0
           if (collide.die) {
             d[o + P_X] = x
-            d[o + P_Y] = floor + collide.offset
+            d[o + P_Y] = y
             d[o + P_Z] = z
             if (e.subs.length) {
               this.fire(index, i, 1)
@@ -721,10 +917,18 @@ export class EffectSim {
             this.remove(index, i)
             continue
           }
-          y = floor + collide.offset
-          vy = -vy * collide.bounce
-          vx *= collide.friction
-          vz *= collide.friction
+          if (hit === 2) {
+            vx = -vx * collide.bounce
+            vy *= collide.friction
+            vz *= collide.friction
+          } else if (hit === 4) {
+            vx = -vx * collide.bounce
+            vy = -vy * collide.bounce
+          } else {
+            vy = -vy * collide.bounce
+            vx *= collide.friction
+            vz *= collide.friction
+          }
           if (e.subs.length) {
             d[o + P_X] = x
             d[o + P_Y] = y
@@ -753,6 +957,30 @@ export class EffectSim {
         trail[base + 1] = y
         trail[base + 2] = z
       }
+      i++
+    }
+  }
+
+  /**
+   * Beams only age (they are drawn from the object to the target each frame). A beam lives its lifetime but
+   * never past its effect: once the effect stops (or a one-shot's cycle ends) its beams fade quickly, so a
+   * steady laser is one beam with a long lifetime that lasts exactly as long as the effect plays.
+   */
+  private ageBeams(index: number, dt: number): void {
+    const e = this.emitters[index]!
+    const d = e.data
+    const fade = !this.playing
+    let i = 0
+    while (i < e.count) {
+      const o = i * PARTICLE_STRIDE
+      const lived = d[o + P_LIVED]! + dt
+      if (fade && d[o + P_LIFE]! > lived + BEAM_STOP_FADE) d[o + P_LIFE] = lived + BEAM_STOP_FADE
+      if (lived >= d[o + P_LIFE]!) {
+        if (e.subs.length) this.fire(index, i, 0)
+        this.remove(index, i)
+        continue
+      }
+      d[o + P_LIVED] = lived
       i++
     }
   }
@@ -799,5 +1027,5 @@ export function lifeOf(data: Float32Array, slot: number): number {
   return data[o + P_LIVED]! / data[o + P_LIFE]!
 }
 
-export const PARTICLE = { X: P_X, Y: P_Y, Z: P_Z, VX: P_VX, VY: P_VY, VZ: P_VZ, LIVED: P_LIVED, LIFE: P_LIFE, SIZE: P_SIZE, ROT: P_ROT, SPIN: P_SPIN, RAND: P_RAND, MIX: P_MIX } as const
+export const PARTICLE = { X: P_X, Y: P_Y, Z: P_Z, VX: P_VX, VY: P_VY, VZ: P_VZ, LIVED: P_LIVED, LIFE: P_LIFE, SIZE: P_SIZE, ROT: P_ROT, SPIN: P_SPIN, RAND: P_RAND, MIX: P_MIX, FLOOR: P_FLOOR } as const
 export { LUT_SIZE, lut }

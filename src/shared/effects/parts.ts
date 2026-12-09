@@ -92,6 +92,39 @@ export function blankPart(name: string, color = '#ffffff'): Part {
   }
 }
 
+/** A new beam part: one glowing beam each cycle from the object to a point beside it (aimed by game code or the object's target). */
+export function blankBeam(name: string, color = '#ffffff'): Part {
+  return {
+    name,
+    rate: 0,
+    bursts: [{ time: 0, count: 1 }],
+    max: 4,
+    lifetime: 0.6,
+    speed: 0,
+    size: 0.08,
+    color: ['#ffffff', color],
+    opacity: [1, 1, 0],
+    brightness: 4,
+    beam: { to: [3, 0.5, 0], glow: 2 },
+    render: { blend: 'add' },
+  }
+}
+
+/** A new trail of the object's path: a soft streak that fades behind it while it moves. */
+export function blankTrail(name: string, color = '#ffffff'): Part {
+  return {
+    name,
+    rate: 0,
+    size: 0.3,
+    sizeOverLife: [1, 0.2],
+    color: ['#ffffff', color],
+    opacity: [0.9, 0],
+    brightness: 2,
+    ribbon: { length: 0.3 },
+    render: { blend: 'add' },
+  }
+}
+
 /** Adds a part (after `after`, else at the end) under a free name. Returns the file and the name it got. */
 export function addPart(raw: EffectRaw, part: Part, after?: string | null): { raw: EffectRaw; name: string } {
   const parts = partsOf(raw)

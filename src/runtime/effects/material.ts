@@ -653,4 +653,83 @@ export function createRibbonMaterial(blend: BlendMode): ShaderMaterial {
   return material
 }
 
+/**
+ * Strips (beams and object trails, smooth): like ribbons, plus `edge` across the strip (-1..1). The middle
+ * `1 / (1 + glow)` of the half width is the core, brightest and lighter at its center (hot core to cool
+ * edge); the rest is a soft glow fading out (bloom takes it further in 3D).
+ */
+const stripVertex = /* glsl */ `
+#include <common>
+#include <fog_pars_vertex>
+attribute vec4 color4;
+attribute float edge;
+varying vec4 vColor;
+varying vec3 vWorld;
+varying float vEdge;
+void main() {
+  vColor = color4;
+  vEdge = edge;
+  vec4 world = modelMatrix * vec4( position, 1.0 );
+  vWorld = world.xyz;
+  vec4 mvPosition = viewMatrix * world;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}
+`
+
+const stripFragment = /* glsl */ `
+#include <common>
+#include <fog_pars_fragment>
+uniform float uAdditive;
+uniform float uGlow;
+varying vec4 vColor;
+varying vec3 vWorld;
+varying float vEdge;
+void main() {
+  float e = abs( vEdge );
+  float core = 1.0 / ( 1.0 + uGlow );
+  float hot = 1.0 - smoothstep( 0.0, core, e );
+  float shape;
+  if ( e <= core ) shape = 1.0 - smoothstep( core * 0.7, core, e ) * ( uGlow > 0.0 ? 0.35 : 1.0 );
+  else {
+    float g = 1.0 - ( e - core ) / max( 1.0 - core, 1e-3 );
+    shape = 0.65 * g * g;
+  }
+  vec3 color = vColor.rgb * ( 1.0 + hot * 0.6 ) + hot * 0.2 * vec3( max( vColor.r, max( vColor.g, vColor.b ) ) );
+  float alpha = vColor.a * shape;
+  if ( alpha < 0.002 ) discard;
+  #ifdef USE_FOG
+    #ifdef FOG_EXP2
+      vec3 fogRay = vFogWorld - cameraPosition;
+      float fogDist = length( fogRay );
+      vec3 fogDir = fogRay / max( fogDist, 1e-4 );
+      float fogFactor = 1.0 - exp( - worldFogDepth( cameraPosition, fogDir, fogDist, fogDensity, worldFogParams ) );
+      vec3 fogTint = worldFogTint( fogColor, fogDir, worldFogSun, worldFogRayleigh, worldFogMie );
+    #else
+      float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+      vec3 fogTint = fogColor;
+    #endif
+    if ( uAdditive > 0.5 ) color *= 1.0 - fogFactor;
+    else color = mix( color, fogTint, fogFactor );
+  #endif
+  gl_FragColor = vec4( color, alpha );
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  gl_FragColor = vec4( gl_FragColor.rgb * alpha, uAdditive > 0.5 ? 0.0 : alpha );
+}
+`
+
+/** Beams and object trails drawn smooth (3D, smooth 2D): a soft-edged strip with a glow of `glow` times the core's width. */
+export function createStripMaterial(blend: BlendMode, glow: number): ShaderMaterial {
+  const uniforms = UniformsUtils.merge([UniformsLib.fog])
+  Object.assign(uniforms, { uAdditive: { value: blend === 'add' ? 1 : 0 }, uGlow: { value: Math.max(0, glow) }, ...worldFogUniforms })
+  const material = new ShaderMaterial({ uniforms, vertexShader: stripVertex, fragmentShader: stripFragment, transparent: true, depthWrite: false, fog: true, side: DoubleSide })
+  material.blending = CustomBlending
+  material.blendSrc = OneFactor
+  material.blendDst = blend === 'add' ? OneFactor : OneMinusSrcAlphaFactor
+  material.blendSrcAlpha = OneFactor
+  material.blendDstAlpha = OneMinusSrcAlphaFactor
+  return material
+}
+
 export { WORLD_FOG_FUNCTIONS }

@@ -24,6 +24,8 @@ import type { Layer2D } from '@shared/layers2d/format'
 import { effectBudget } from './sim'
 import type { WorldLook } from '../render/world/world-look'
 import type { GroundFn } from './sim'
+import { ground2dMode, PlaneGroundCache, type SolidSpans } from './plane'
+import { tileSpans } from './tile-ground'
 
 const _p = new Vector3()
 const _c = new Color()
@@ -38,7 +40,15 @@ interface Entry {
   groundTime: number
   /** How far around the effect its floor counts (meters). */
   reach: number
+  /** 2D side view: the solid ground around it (asked lazily, made again when it moves or a second passes). */
+  plane: PlaneGroundCache | null
+  /** 2D top-down: particles land on the line they started on. */
+  height: boolean
 }
+
+/** 2D ground cache: how far up and down from the effect it asks (meters). */
+const PLANE_UP = 16
+const PLANE_DOWN = 48
 
 export class EffectsHost {
   readonly weather = new WeatherView()
@@ -61,8 +71,18 @@ export class EffectsHost {
   /** The scene the effects are in (for lighting). */
   scene: Scene | null = null
 
+  /**
+   * 2D: what is solid along a vertical line (the game sets physics' `solidSpans`; without it, the scene's
+   * solid tiles). `topDown`: the 2D scene is seen from above (no gravity), so particles that hit the ground
+   * use a fake height instead.
+   */
+  solidSpans: SolidSpans | null = null
+  topDown = false
+  private readonly tiles: ReturnType<typeof tileSpans>
+
   constructor(private readonly root: Object3D) {
     this.ground = new SceneGround(root)
+    this.tiles = tileSpans(root)
     this.pass = new EffectsPass({
       passObjects: (out) => {
         for (const view of this.entries.keys()) if (view.object.visible) for (const mesh of view.meshes()) out.push(mesh)
@@ -192,7 +212,8 @@ export class EffectsHost {
 
   add(view: EffectView, reach = 2): void {
     if (this.entries.has(view)) return
-    this.entries.set(view, { view, ground: null, groundAt: new Vector3(Infinity, 0, 0), groundTime: -Infinity, reach })
+    // groundTime -Infinity: its ground is found at its first step.
+    this.entries.set(view, { view, ground: null, groundAt: new Vector3(Infinity, 0, 0), groundTime: -Infinity, reach, plane: null, height: false })
     if (view.doc.emitters.some((e) => e.render.lit)) this.litCount++
   }
 
@@ -213,6 +234,7 @@ export class EffectsHost {
   invalidate(): void {
     this.sceneDirty = true
     this.ground.invalidate()
+    this.tiles.invalidate()
     for (const entry of this.entries.values()) entry.groundTime = -Infinity
   }
 
@@ -221,12 +243,29 @@ export class EffectsHost {
     const object = entry.view.object
     object.getWorldPosition(_p)
     const moved = _p.distanceToSquared(entry.groundAt) > 0.25
-    if (moved || this.time - entry.groundTime > 1 || !entry.ground) {
+    if (moved || this.time - entry.groundTime > 1) {
       entry.groundAt.copy(_p)
       entry.groundTime = this.time
-      entry.ground = this.mode === '2d' ? null : this.ground.groundFor(_p.x, _p.y, _p.z, entry.reach)
+      if (this.mode === '2d') {
+        // 2D: solid tiles and fixed objects in side view, a fake height top-down (only effects that collide pay).
+        const mode = ground2dMode(entry.view.doc, this.topDown)
+        entry.height = mode === 'height'
+        entry.plane = mode === 'solid' ? new PlaneGroundCache(this.solidSpans ?? this.tiles.spans, _p.y + PLANE_UP, _p.y - PLANE_DOWN, 1 / Math.max(8, entry.view.pixelsPerUnit || 16)) : null
+        entry.ground = null
+      } else {
+        entry.height = false
+        entry.plane = null
+        entry.ground = this.ground.groundFor(_p.x, _p.y, _p.z, entry.reach)
+      }
     }
     return entry.ground
+  }
+
+  /** What the view reads this step: wind, ground (3D) or the 2D ground. */
+  private environment(entry: Entry, wx: number, wz: number) {
+    const ground = this.groundFor(entry)
+    entry.view.lastGround = ground
+    return { windX: wx, windZ: wz, ground, plane: entry.plane, height: entry.height }
   }
 
   /** Advances `views` (all when omitted) by `dt` seconds. World matrices must be current. */
@@ -238,9 +277,7 @@ export class EffectsHost {
     for (const view of list) {
       const entry = this.entries.get(view)
       if (!entry) continue
-      const ground = this.groundFor(entry)
-      view.lastGround = ground
-      view.step(dt, { windX: wx, windZ: wz, ground })
+      view.step(dt, this.environment(entry, wx, wz))
       // It started or burst: its impact (shake, flash, hit-stop) plays in the game.
       const impacts = view.sim.impacts
       if (impacts) {
@@ -257,10 +294,8 @@ export class EffectsHost {
   warm(view: EffectView, seconds: number): void {
     const entry = this.entries.get(view)
     if (!entry) return
-    const ground = this.groundFor(entry)
-    view.lastGround = ground
     const [wx, wz] = gustyWind(this.wind, this.time)
-    view.warm(seconds, { windX: wx, windZ: wz, ground })
+    view.warm(seconds, this.environment(entry, wx, wz))
     // Running ahead is not playing: a prewarmed effect does not shake the screen as the scene starts.
     view.sim.impacts = 0
   }
@@ -268,10 +303,8 @@ export class EffectsHost {
   burst(view: EffectView, count: number): void {
     const entry = this.entries.get(view)
     if (!entry) return
-    const ground = this.groundFor(entry)
-    view.lastGround = ground
     const [wx, wz] = gustyWind(this.wind, this.time)
-    view.burst(count, { windX: wx, windZ: wz, ground })
+    view.burst(count, this.environment(entry, wx, wz))
   }
 
   /** Before drawing: light for lit particles, weather around the camera, particle buffers. */

@@ -20,6 +20,8 @@ export interface PlayerSetup {
   motion: StageMotion | null
   hidden: ReadonlySet<string>
   framing: StageFraming
+  /** 2D: seen from the side or from above (the scene's). */
+  plane2d?: 'side' | 'top'
 }
 
 /** Seconds a one-shot rests at its end before it plays again. */
@@ -42,7 +44,7 @@ export function playSpan(doc: EffectDoc): number {
   return Math.min(30, Math.round((doc.duration + life * chains + 0.2) * 100) / 100)
 }
 
-const sameSetup = (a: PlayerSetup, b: PlayerSetup) => a.doc === b.doc && a.pixel === b.pixel && a.pixelsPerUnit === b.pixelsPerUnit && JSON.stringify(a.look) === JSON.stringify(b.look) && JSON.stringify(a.motion) === JSON.stringify(b.motion)
+const sameSetup = (a: PlayerSetup, b: PlayerSetup) => a.doc === b.doc && a.pixel === b.pixel && a.pixelsPerUnit === b.pixelsPerUnit && JSON.stringify(a.look) === JSON.stringify(b.look) && JSON.stringify(a.motion) === JSON.stringify(b.motion) && a.plane2d === b.plane2d
 
 export class WorkbenchPlayer {
   private stage: EffectStage | null = null
@@ -112,7 +114,7 @@ export class WorkbenchPlayer {
   }
 
   private make(doc: EffectDoc, setup: PlayerSetup): EffectStage {
-    const stage = new EffectStage(doc, { pixel: setup.pixel, pixelsPerUnit: setup.pixelsPerUnit, look: setup.look, motion: setup.motion, hidden: setup.hidden })
+    const stage = new EffectStage(doc, { pixel: setup.pixel, pixelsPerUnit: setup.pixelsPerUnit, look: setup.look, motion: setup.motion, hidden: setup.hidden, plane2d: setup.plane2d })
     stage.setBackground(setup.set)
     return stage
   }

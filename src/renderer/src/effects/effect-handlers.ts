@@ -44,7 +44,7 @@ const r1 = (v: number) => Math.round(v * 10) / 10
  * a 2D scene that plays it (at the scene's pixels per meter), else smooth with the scene's bloom;
  * and its size on the player's screen.
  */
-export function viewSetup(doc: EffectDoc, ref: string, entity: string | null, pixelAsked: boolean | undefined): { pixel: boolean; pixelsPerUnit: number; look: Look | null; game: { pxPerMeter: number; label: string } } {
+export function viewSetup(doc: EffectDoc, ref: string, entity: string | null, pixelAsked: boolean | undefined): { pixel: boolean; pixelsPerUnit: number; look: Look | null; game: { pxPerMeter: number; label: string }; plane2d: 'side' | 'top' } {
   const scene = sceneStore.getState().doc
   const plays = (e: { components: Record<string, unknown> }) => (e.components.effect as { effect?: unknown } | undefined)?.effect === ref
   const user = entity ?? scene?.entities.find(plays)?.id ?? null
@@ -52,7 +52,9 @@ export function viewSetup(doc: EffectDoc, ref: string, entity: string | null, pi
   const pixel = pixelAsked ?? (inScene && scene.mode === '2d')
   const pixelsPerUnit = doc.pixel.pixelsPerUnit ?? (inScene ? scenePixelsPerUnit(scene) : null) ?? 16
   const game = gameSize(inScene ? scene : null, { entityId: user, pixel, pixelsPerUnit })
-  return { pixel, pixelsPerUnit, look: sceneLook(inScene ? scene : null, pixel, false), game: { pxPerMeter: game.pxPerMeter, label: game.label } }
+  // A 2D scene without gravity is seen from above (particles that land use a fake height there).
+  const plane2d = scene?.mode === '2d' && Math.hypot(...scene.gravity) < 1e-6 ? 'top' : 'side'
+  return { pixel, pixelsPerUnit, look: sceneLook(inScene ? scene : null, pixel, false), game: { pxPerMeter: game.pxPerMeter, label: game.label }, plane2d }
 }
 
 /** Facts at each moment from the simulation alone (alive, how high and wide), stepped as the stage steps (moving with `motion`). */
@@ -126,9 +128,13 @@ export const effectHandlers: Handlers = {
     const { doc, warnings } = await loadEffectFresh(ref, { freshPictures: true })
     // Drawn as the person sees it in the workbench: the scene's pixels per meter, bloom in 3D, its size in the game.
     const view = viewSetup(doc, ref, p.entity ?? null, p.pixel)
-    const motion: StageMotion | null = p.motion ? { path: p.motion.path, speed: p.motion.speed, span: motionSpan(doc.extent * (size ?? 1)) } : null
+    // A trail of the object's own path shows only when it moves: without motion it is shown moving along a line.
+    const trailOnly = !p.motion && doc.emitters.some((e) => e.ribbon)
+    const asked = p.motion ?? (trailOnly ? { path: 'line' as const, speed: 6 } : null)
+    const motion: StageMotion | null = asked ? { path: asked.path, speed: asked.speed, span: motionSpan(doc.extent * (size ?? 1)) } : null
+    if (trailOnly) notes.push('It has a trail of its own path, so it is shown moving along a line at 6 m/s (pass motion to choose).')
     const times = p.times ?? sheetTimes(doc)
-    const canvas = renderContactSheet(doc, { times, pixel: view.pixel, pixelsPerUnit: view.pixelsPerUnit, color, size, cell: 220, look: view.look, motion, gameSize: view.game })
+    const canvas = renderContactSheet(doc, { times, pixel: view.pixel, pixelsPerUnit: view.pixelsPerUnit, color, size, cell: 220, look: view.look, motion, gameSize: view.game, plane2d: view.plane2d })
     const base64 = canvas.toDataURL('image/png').split(',')[1] ?? ''
     const sheet: EngineCapture = { mimeType: 'image/png', base64, width: canvas.width, height: canvas.height }
     const how = [view.pixel ? `pixel art at ${view.pixelsPerUnit} px a meter` : 'bloom as in the game', motion ? `moving along a ${motion.path} at ${motion.speed} m/s (${r1(motion.span)} m across)` : '']

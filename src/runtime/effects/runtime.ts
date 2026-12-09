@@ -4,14 +4,14 @@
  * themselves up, effects attached to moving things or a character's bone).
  * Both draw through EffectsHost, like the editor.
  */
-import { Group, Vector3, type Object3D } from 'three'
+import { Group, Object3D, Vector3 } from 'three'
 import { EffectComponentSchema, type EffectComponent, type EffectDoc } from '@shared/effects/format'
 import { BUILTIN_EFFECT_IDS } from '@shared/effects/library'
 import { MAX_WIND } from '@shared/effects/weather'
 import type { EffectAssets } from './assets'
 import type { EffectsHost } from './host'
-import { EffectView } from './view'
-import type { Effects, EffectPlayer, SpawnedEffect, SpawnEffectOptions, WindSettings } from './api'
+import { EffectView, type BeamTarget } from './view'
+import type { Effects, EffectPlayer, EffectTarget, SpawnedEffect, SpawnEffectOptions, WindSettings } from './api'
 import type { SpawnOrigin } from '@shared/play'
 
 /** Resolves "explosion" to "builtin:explosion"; paths stay as they are. */
@@ -27,6 +27,8 @@ export interface EffectContext {
   /** Pixels per meter for pixel-art effects (2D scenes), 0 for smooth ones. */
   pixelsPerUnit(style: EffectComponent['style']): number
   warn(message: string): void
+  /** An object of the scene by id or name (beam targets), or null. */
+  findObject?(ref: string): Object3D | null
 }
 
 /** Finds a model bone of an object (entity.model.bone), or null. */
@@ -45,6 +47,14 @@ export class EffectPlayback implements EffectPlayer {
   private _speed: number
   /** Called after the view is (re)built (the editor makes its still frame here). */
   onView: ((view: EffectView) => void) | null = null
+  /** Where its beams go, as given, and what that is now (an object or a world point). */
+  private _target: EffectTarget | null = null
+  private resolved: BeamTarget | null = null
+  /** A target named but not found yet (asked again now and then). */
+  private pending: string | null = null
+  private pendingWait = 0
+  /** A target given as a point from the owner (the component's [x, y, z]). */
+  private targetPoint: Object3D | null = null
 
   constructor(
     readonly name: string,
@@ -62,6 +72,7 @@ export class EffectPlayback implements EffectPlayer {
     this._amount = settings.amount
     this._speed = settings.speed
     owner.add(this.anchor)
+    if (settings.target !== undefined) this.setComponentTarget(settings.target)
     const ref = name
     const cached = context.assets.get(ref)
     if (cached !== undefined) this.useDoc(cached)
@@ -98,6 +109,7 @@ export class EffectPlayback implements EffectPlayer {
     })
     this.anchor.add(view.object)
     view.timeScale = this._speed
+    view.target = this.resolved
     this.view = view
     this.context.host.add(view, doc.extent * s.size)
     if (!this.wantPlaying) view.sim.stop()
@@ -110,8 +122,59 @@ export class EffectPlayback implements EffectPlayer {
     this.onView?.(view)
   }
 
+  get target(): EffectTarget | null {
+    return this._target
+  }
+
+  set target(value: EffectTarget | null) {
+    this._target = value ?? null
+    this.resolveTarget()
+  }
+
+  /** The component's target: an object's id or name, or a point from the owner. */
+  private setComponentTarget(target: EffectComponent['target']): void {
+    if (Array.isArray(target)) {
+      this.targetPoint ??= new Object3D()
+      this.targetPoint.name = 'Effect target'
+      this.targetPoint.position.set(target[0], target[1], target[2])
+      if (this.targetPoint.parent !== this.owner) this.owner.add(this.targetPoint)
+      this.target = this.targetPoint
+    } else {
+      this.targetPoint?.removeFromParent()
+      this.target = target ?? null
+    }
+  }
+
+  private resolveTarget(): void {
+    const t = this._target
+    let resolved: BeamTarget | null = null
+    this.pending = null
+    if (typeof t === 'string') {
+      resolved = this.context.findObject?.(t) ?? null
+      if (!resolved) this.pending = t
+    } else if (Array.isArray(t)) {
+      if (t.length !== 3 || !t.every((v) => Number.isFinite(v))) throw new TypeError('effect.target: a point is [x, y, z] in meters.')
+      resolved = new Vector3(t[0], t[1], t[2])
+    } else if (t && (t as Vector3).isVector3) resolved = t as Vector3
+    else if (t && (t as Object3D).isObject3D) resolved = t as Object3D
+    else if (t && typeof t === 'object' && (t as { object3D?: Object3D }).object3D) resolved = (t as { object3D: Object3D }).object3D
+    else if (t !== null) throw new TypeError('effect.target is an object, its id or name, a point [x, y, z], or null.')
+    this.resolved = resolved
+    if (this.view) this.view.target = resolved
+  }
+
   /** Keeps the view on its bone (models load later and may be replaced). */
   follow(): void {
+    // A named target that was not there yet (spawned later): asked again every few frames.
+    if (this.pending && ++this.pendingWait >= 15) {
+      this.pendingWait = 0
+      const found = this.context.findObject?.(this.pending) ?? null
+      if (found) {
+        this.pending = null
+        this.resolved = found
+        if (this.view) this.view.target = found
+      }
+    }
     const bone = this.settings.bone
     if (!bone) return
     const target = this.bones()?.bone(bone) ?? this.owner
@@ -178,9 +241,11 @@ export class EffectPlayback implements EffectPlayer {
   /** Changes the component's settings (game code or a hot reload). */
   apply(settings: EffectComponent): void {
     const rebuild = settings.size !== this.settings.size || settings.color !== this.settings.color || settings.style !== this.settings.style || settings.light !== this.settings.light || settings.loop !== this.settings.loop || settings.props !== this.settings.props
+    const retarget = JSON.stringify(settings.target ?? null) !== JSON.stringify(this.settings.target ?? null)
     this.settings = settings
     this._amount = settings.amount
     this._speed = settings.speed
+    if (retarget) this.setComponentTarget(settings.target)
     if (this.view) this.view.timeScale = settings.speed
     if (rebuild) this.rebuild()
     else if (this.view) (this.view.sim as { amount: number }).amount = settings.amount
@@ -196,6 +261,7 @@ export class EffectPlayback implements EffectPlayer {
       this.view = null
     }
     this.anchor.removeFromParent()
+    this.targetPoint?.removeFromParent()
   }
 }
 
@@ -295,6 +361,10 @@ export class EffectsManager implements Effects {
       ...(options.bone ? { bone: options.bone } : {}),
       ...(options.seed !== undefined ? { seed: options.seed } : {}),
     })
+    // `from`: an object to follow (like attach) or a world point (like position).
+    const from = options.from
+    if (from && !Array.isArray(from) && !(from as Vector3).isVector3 && (from as { object3D?: Object3D }).object3D) options = { ...options, attach: options.attach ?? (from as { object3D: Object3D }) }
+    else if (from) options = { ...options, position: options.position ?? (from as Vector3 | [number, number, number]) }
     const attach = options.attach ?? null
     // A spawn with nothing saying how long it lasts (no duration, no loop, not attached) is a one-shot,
     // as spawn promises: a looping effect (magic-sparkle, portal, heal...) plays one cycle and is removed,
@@ -304,6 +374,7 @@ export class EffectsManager implements Effects {
     const model = attach?.model as BoneSource
     const spawned = new Spawned(ref, owner, settings, this.context, () => model, options.duration)
     spawned.origin = this.originOf?.(ref) ?? null
+    if (options.to !== undefined) spawned.target = options.to
     const anchor = spawned.anchor
     if (options.position) {
       const p = options.position instanceof Vector3 ? options.position : new Vector3(...options.position)

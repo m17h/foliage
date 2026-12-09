@@ -9,11 +9,11 @@
  */
 import { useMemo, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Copy, CornerDownRight, Crosshair, Eye, EyeOff, Layers, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Copy, CornerDownRight, Crosshair, Eye, EyeOff, Layers, MoreHorizontal, Pencil, Plus, Sparkles, Trash2, Wind, Zap } from 'lucide-react'
 import type { EffectDoc, Emitter } from '@shared/effects/format'
 import { BUILTIN_EFFECTS, builtinEffect, builtinEffectSource } from '@shared/effects/library'
 import { gradientToStops } from '@shared/effects/edit'
-import { addPart, addParts, blankPart, chainedOnlyBy, duplicatePart, MAX_PARTS, movePart, partNameProblem, partWithChain, removePart, renamePart, descendants } from '@shared/effects/parts'
+import { addPart, addParts, blankBeam, blankPart, blankTrail, chainedOnlyBy, duplicatePart, MAX_PARTS, movePart, partNameProblem, partWithChain, removePart, renamePart, descendants } from '@shared/effects/parts'
 import {
   Button,
   ContextMenu,
@@ -68,10 +68,11 @@ export function PartsList({ effect }: { effect: WorkbenchEffect }) {
   const full = names.length >= MAX_PARTS
   const select = (part: string | null) => workbenchStore.getState().set({ part })
 
-  const add = () => {
+  const add = (kind: 'particles' | 'beam' | 'trail' = 'particles') => {
     let added = ''
-    const ok = changeWorkbenchEffect('Add a part', (raw) => {
-      const result = addPart(raw, blankPart('part', doc.color), selected)
+    const part = kind === 'beam' ? blankBeam('beam', doc.color) : kind === 'trail' ? blankTrail('trail', doc.color) : blankPart('part', doc.color)
+    const ok = changeWorkbenchEffect(kind === 'beam' ? 'Add a beam' : kind === 'trail' ? 'Add a trail of its path' : 'Add a part', (raw) => {
+      const result = addPart(raw, part, selected)
       added = result.name
       return result.raw
     })
@@ -153,7 +154,7 @@ export function PartsList({ effect }: { effect: WorkbenchEffect }) {
         <span className="text-xs text-fg-subtle tabular">{names.length}</span>
         <span className="flex-1" />
         <DropdownMenu>
-          <Tooltip content={full ? `An effect has at most ${MAX_PARTS} parts` : 'Add a part: particles of their own (flames, smoke, sparks…)'}>
+          <Tooltip content={full ? `An effect has at most ${MAX_PARTS} parts` : 'Add a part: particles of their own (flames, smoke, sparks…), a beam or a trail'}>
             <DropdownMenuTrigger asChild disabled={full}>
               <Button size="sm" variant="ghost" icon={Plus} disabled={full} data-testid="workbench-add-part">
                 Add part
@@ -162,8 +163,14 @@ export function PartsList({ effect }: { effect: WorkbenchEffect }) {
           </Tooltip>
           {/* The new part's name field keeps the focus (not the menu's button). */}
           <DropdownMenuContent align="end" className="min-w-56" onCloseAutoFocus={(event) => event.preventDefault()}>
-            <DropdownMenuItem icon={Plus} onSelect={add}>
+            <DropdownMenuItem icon={Plus} onSelect={() => add()}>
               Blank part
+            </DropdownMenuItem>
+            <DropdownMenuItem icon={Zap} onSelect={() => add('beam')} data-testid="workbench-add-beam">
+              Beam to a target
+            </DropdownMenuItem>
+            <DropdownMenuItem icon={Wind} onSelect={() => add('trail')} data-testid="workbench-add-trail">
+              Trail of its path
             </DropdownMenuItem>
             <DropdownMenuItem icon={Sparkles} onSelect={() => setFromBuiltin(true)}>
               From a built-in effect…

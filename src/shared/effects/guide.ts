@@ -71,7 +71,8 @@ light, 1), \`speed\` (time x, 1), \`color\` (recolors the whole effect around
 it: blue fire, green smoke), \`light\` (its flickering light, true), \`style\`
 \`auto\`|\`smooth\`|\`pixel\` (auto: pixel art in 2D scenes, snapped to the
 camera's pixels per unit), \`bone\` (follow a bone of the object's model,
-e.g. "hand_r" for a torch in the hand), \`seed\`. Put effects on the ground
+e.g. "hand_r" for a torch in the hand), \`target\` (where its beams go:
+another object's id or name, or [x, y, z] from this object), \`seed\`. Put effects on the ground
 where they belong (campfires at the terrain height: \`game.terrain\`/the
 editor places them for you). The object needs no mesh; the editor shows a
 sparkle icon. Check what you made with \`view_effect\` (a contact sheet over
@@ -153,6 +154,39 @@ A small fire of your own (coordinates in meters, Y up):
       "render": { "shape": "smoke", "blend": "normal", "lit": true } } ],
   "light": { "color": "#ff9040", "intensity": 4, "range": 5, "flicker": 0.4 } }
 \`\`\`
+
+**Beams** (a part with \`beam\`): instead of particles the part draws beams
+from the object to a target: lasers, lightning, loot beams, tethers. Each
+beam is one "particle" of the part: \`bursts\`/\`rate\` start beams (usually
+one burst of 1, \`max\` small), \`lifetime\` is how long one shows (a beam never
+outlives its effect: it fades when the effect stops, so a steady laser is one
+beam with a long lifetime), \`size\` is its width, and \`color\`, \`opacity\`,
+\`sizeOverLife\`, \`brightness\`, \`flicker\` work over its life; \`shape.offset\`
+is where it starts. \`beam\` { \`to\` [x,y,z] (where it ends from the object when
+nothing aims it; [0, 4, 0] stands up: loot beams), \`segments\`, \`jag\` (m it
+strays sideways: 0 laser, 0.2-0.6 lightning), \`rejag\` (new shape per
+second: lightning flicker), \`branches\` { count, length (share), spread
+(deg) }, \`widthOverLength\` (curve from object to target), \`colorOverLength\`,
+\`glow\` (soft glow x width; a darker rim in pixel art), \`grow\` (s to reach
+the target) }. Chains of a beam start at its end (sparks where it hits).
+Built-ins: \`lightning\`, \`laser\`, \`loot-beam\`.
+
+**Trails of an object's path** (a part with \`ribbon\`): the part draws where
+the object went (dashes, sword swings, comets), not particles. Along it, from
+the object to its end, it takes the part's \`color\`, \`opacity\` (write [1, 0]:
+it runs along the trail) and width \`size\` x \`sizeOverLife\`. \`ribbon\` {
+\`length\` (s of path kept), \`points\`, \`minSpeed\` (m/s; draws only while the
+object moves this fast), \`edge\` [x,y,z] (a band from the object to this
+point: a blade; attach the effect to the hand \`bone\`) }. It needs motion:
+check it with \`view_effect\` \`motion\`. Built-ins: \`dash-trail\`,
+\`sword-swing\`.
+
+**2D ground**: in 2D, parts with \`collide\` land on what is solid. Side view
+(scene gravity): tiles and fixed objects (bounce off walls too). Top-down (no
+gravity): a fake height: they fly up and fall back to the line each started
+on, and the effect's depth (Z) spreads them over the ground. Effect field
+\`ground2d\` { mode \`auto\`|\`solid\`|\`height\`|\`none\` (fall through), depth
+(0-2, 0.5) } overrides it.
 
 Chains: a firework is a \`rocket\` (one burst, a trail, \`subEmitters\`
 [{ on: "death", emitter: "burst", count: 140 }]), a \`burst\` sphere whose
@@ -255,7 +289,9 @@ itself (a looping effect plays one cycle); options \`{ size, color, amount,
 rotation, duration (a looping effect plays that long), loop: true (keeps
 playing until stopped), attach: entity, bone: 'hand_r', light, seed }\`
 (\`spawn('torch', { attach: hero, bone: 'hand_r' })\` follows the hand until
-destroyed). \`game.effects.wind
+destroyed). Beams: \`spawn('lightning', { from: wizard, to: enemy })\` (\`from\` an
+entity it follows or a point, \`to\` an entity, its id or name, or a point);
+\`effect.target = enemy\` (or null) aims beams of a playing effect. \`game.effects.wind
 = { strength: 0.8, direction: 90 }\` changes the wind while playing;
 \`game.effects.builtins\` lists the built-ins. A behavior setting that
 chooses an effect is \`{ type: 'effect', default: 'dust-puff' }\` (the card

@@ -87,17 +87,40 @@ describe('Particles settings', () => {
     for (const id of ['speed', 'spread', 'gravity', 'drag', 'sizeOverLife', 'opacity', 'blend', 'brightness', 'shape', 'palette']) expect(more).toContain(id)
   })
 
-  it('the workbench shows every setting in a group, and the inspector keeps all its settings', () => {
+  it('the workbench shows every setting in a group, and the inspector keeps all its settings (for each kind of part)', () => {
     for (const f of PARTICLE_FIELDS) expect(FIELD_GROUPS).toContain(f.group)
-    const doc = builtinEffect('campfire')!
-    const e = doc.emitters[0]!
-    const inspector = new Set([...visibleFields(doc, e, false), ...visibleFields(doc, e, true)].map((f) => f.id))
-    const workbench = new Set(FIELD_GROUPS.flatMap((g) => groupFields(doc, e, g)).map((f) => f.id))
-    for (const f of PARTICLE_FIELDS) {
-      if (f.when && !f.when(e, doc)) continue
-      if (f.only !== 'workbench') expect(inspector.has(f.id), f.id).toBe(true)
-      if (f.only !== 'inspector') expect(workbench.has(f.id), f.id).toBe(true)
+    for (const [id, kind] of [['campfire', 'particles'], ['lightning', 'beam'], ['dash-trail', 'ribbon']] as const) {
+      const doc = builtinEffect(id)!
+      const e = doc.emitters[0]!
+      const inspector = new Set([...visibleFields(doc, e, false), ...visibleFields(doc, e, true)].map((f) => f.id))
+      const workbench = new Set(FIELD_GROUPS.flatMap((g) => groupFields(doc, e, g)).map((f) => f.id))
+      for (const f of PARTICLE_FIELDS) {
+        if (f.when && !f.when(e, doc)) continue
+        const fits = f.scope === 'effect' || (f.kinds ?? ['particles']).includes(kind)
+        if (f.only !== 'workbench') expect(inspector.has(f.id), `${kind} ${f.id}`).toBe(fits)
+        if (f.only !== 'inspector') expect(workbench.has(f.id), `${kind} ${f.id}`).toBe(fits)
+      }
     }
+  })
+
+  it('a part turns into a beam or a trail of its path and back, and keeps working', () => {
+    const raw: EffectRaw = { format: 'foliage.effect', emitters: [{ name: 'main', rate: 30 }] }
+    const kind = PARTICLE_FIELDS.find((f) => f.id === 'kind')!
+    const beam = applyOps(raw, fieldOps(kind, 'beam', raw, 'main'))
+    const beamDoc = docOf(beam)
+    expect(beamDoc.emitters[0]!.beam).toBeDefined()
+    // One beam a cycle, not thirty a second.
+    expect(beamDoc.emitters[0]!.rate).toBe(0)
+    expect(beamDoc.emitters[0]!.bursts).toEqual([{ time: 0, count: 1, cycles: 1, interval: 0.1, chance: 1 }])
+    const trail = applyOps(beam, fieldOps(kind, 'ribbon', beam, 'main'))
+    const trailDoc = docOf(trail)
+    expect(trailDoc.emitters[0]!.beam).toBeUndefined()
+    expect(trailDoc.emitters[0]!.ribbon).toBeDefined()
+    // A new trail fades along its length (visible at the object).
+    expect(trailDoc.emitters[0]!.opacity).toEqual([1, 0])
+    const back = docOf(applyOps(trail, fieldOps(kind, 'particles', trail, 'main')))
+    expect(back.emitters[0]!.ribbon).toBeUndefined()
+    expect(back.emitters[0]!.beam).toBeUndefined()
   })
 
   it('on every built-in: each shown setting writes a valid effect and reads back what it wrote', () => {

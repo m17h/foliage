@@ -121,10 +121,15 @@ export function motionReach(motion: StageMotion | null): number {
 
 // --- the moments a contact sheet shows ------------------------------------------------------------
 
-/** Longest particle life in the effect (seconds). */
+/** Longest particle life in the effect (seconds): a beam never outlives a one-shot, a trail lasts its length. */
 export function longestLife(doc: EffectDoc): number {
   let life = 0
-  for (const e of doc.emitters) life = Math.max(life, typeof e.lifetime === 'number' ? e.lifetime : Math.max(...e.lifetime))
+  for (const e of doc.emitters) {
+    let own = typeof e.lifetime === 'number' ? e.lifetime : Math.max(...e.lifetime)
+    if (e.ribbon) own = e.ribbon.length
+    else if (e.beam && !doc.loop) own = Math.min(own, Math.max(0, doc.duration - e.delay) + 0.15)
+    life = Math.max(life, own)
+  }
   return life
 }
 

@@ -26,6 +26,7 @@ import { EffectSoundRow, EffectSoundVolumeRow } from '@/sound/EffectSoundRow'
 import { useEffectFile } from './effect-files'
 import { ImpactFields } from './ImpactFields'
 import { EffectStyleRow, SceneBudgetWarning } from './EffectStyleCard'
+import { EntityPicker } from '@/panels/inspector/EntityPicker'
 
 const STYLE_LABELS: Record<EffectStyle, string> = { auto: 'Automatic', smooth: 'Smooth', pixel: 'Pixel art' }
 
@@ -98,6 +99,9 @@ export function EffectSection({ ids }: { ids: readonly string[] }) {
   const c = EffectComponentSchema.parse(primary)
   const doc = isBuiltinEffect(c.effect) ? builtinEffect(c.effect.slice(8)) : null
   const impactSet = !!(doc ?? file?.doc)?.impact
+  // An effect with beams aims them: at another object, or at its own point.
+  const beams = !!(doc ?? file?.doc)?.emitters.some((e) => e.beam)
+  const self = ids[ids.length - 1]
   const loopsByDefault = (doc ?? file?.doc)?.loop ?? true
   const loops = c.loop ?? loopsByDefault
   const own = !isBuiltinEffect(c.effect)
@@ -132,6 +136,17 @@ export function EffectSection({ ids }: { ids: readonly string[] }) {
       </Field>
       <NumberRow ids={ids} field="amount" label="Amount" hint="How many particles" value={c.amount} min={0} max={3} step={0.05} />
       <NumberRow ids={ids} field="size" label="Size" hint="Scales the whole effect: particles, spread and light" value={c.size} min={0.1} max={5} step={0.05} />
+      {beams ? (
+        <Field label="Aims at" hint="Where its beams go: another object (they follow it), or the beam's own point">
+          <EntityPicker
+            value={typeof c.target === 'string' ? c.target : null}
+            aria-label="Aims at"
+            noneLabel="Its own point"
+            filter={(entity) => entity.id !== self}
+            onChange={(id) => patchEffect(ids, id ? 'Aim the effect’s beams' : 'Aim the beams at their own point', (cur) => ({ ...cur, target: id ?? undefined }))}
+          />
+        </Field>
+      ) : null}
       <Field label="Color" hint="Recolors the whole effect around this color">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <SliderSource address={{ on: ids.slice(0, 24).map((id) => `object:${id}`), field: 'effect.color', label: 'Effect color' }} color>

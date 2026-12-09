@@ -232,7 +232,7 @@ export class SceneSync {
       if (doc.mode === '3d') setSurfaceQuality(env.quality ?? 'medium')
     }
 
-    this.effects.setScene(doc.environment, doc.mode, scenePixelsPerUnit(doc))
+    this.effects.setScene(doc.environment, doc.mode, scenePixelsPerUnit(doc), doc.mode === '2d' && Math.hypot(doc.gravity[0], doc.gravity[1], doc.gravity[2]) < 1e-6)
     this.effects.host.setLayers(doc.mode === '2d' ? doc.layers : undefined)
     if (prev && prev.entities === doc.entities) return true
     this.effects.sceneChanged()

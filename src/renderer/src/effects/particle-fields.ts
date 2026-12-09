@@ -20,6 +20,9 @@ import {
   EFFECT_CATEGORIES,
   EFFECT_PROPS,
   EMITTER_SHAPES,
+  GROUND_2D_MODES,
+  partKind,
+  type PartKind,
   PARTICLE_ALIGNS,
   PARTICLE_SHAPES,
   PICTURE_PLAY_MODES,
@@ -58,12 +61,14 @@ export type Control =
  * Where a setting shows in the workbench: `common` on top of a part; named
  * groups after it. `effect`, `light` and `pixel` are settings of the whole effect.
  */
-export const FIELD_GROUPS = ['common', 'amount', 'start', 'motion', 'look', 'color', 'trail', 'ground', 'effect', 'light', 'pixel'] as const
+export const FIELD_GROUPS = ['common', 'beam', 'ribbon', 'amount', 'start', 'motion', 'look', 'color', 'trail', 'ground', 'effect', 'light', 'pixel', 'plane'] as const
 export type FieldGroup = (typeof FIELD_GROUPS)[number]
 
 /** Workbench group titles (sentence case, plain words). */
 export const GROUP_TITLES: Record<FieldGroup, string> = {
   common: 'Part',
+  beam: 'Beam',
+  ribbon: 'Trail of its path',
   amount: 'How many',
   start: 'Where they start',
   motion: 'Movement',
@@ -74,6 +79,7 @@ export const GROUP_TITLES: Record<FieldGroup, string> = {
   effect: 'Effect',
   light: 'Light',
   pixel: 'Pixel art',
+  plane: 'Ground in 2D',
 }
 
 export interface ParticleField {
@@ -87,6 +93,8 @@ export interface ParticleField {
   control: Control
   /** Where it shows in the workbench. */
   group: FieldGroup
+  /** The kinds of part it belongs to (part settings; default particles only). */
+  kinds?: readonly PartKind[]
   /** The inspector's first view (the rest is under More); a function decides per part. */
   simple?: boolean | ((emitter: Emitter, doc: EffectDoc) => boolean)
   /** Shows only in the inspector (the workbench has a fuller editor for it) or only in the workbench. */
@@ -139,6 +147,20 @@ const PROP_LABELS: Record<(typeof EFFECT_PROPS)[number], string> = { logs: 'Logs
 const PLAY_LABELS: Record<(typeof PICTURE_PLAY_MODES)[number], string> = { life: 'Over its life', random: 'One at random', fps: 'Per second' }
 
 const hasPicture = (e: Emitter) => !!e.render.picture
+const ALL_KINDS: readonly PartKind[] = ['particles', 'beam', 'ribbon']
+const PARTS_AND_BEAMS: readonly PartKind[] = ['particles', 'beam']
+const BEAM: readonly PartKind[] = ['beam']
+const RIBBON: readonly PartKind[] = ['ribbon']
+const KIND_LABELS: Record<PartKind, string> = { particles: 'Particles', beam: 'A beam', ribbon: 'A trail' }
+
+/** The changes that make a part draw particles, a beam or the trail of its path (a new trail fades along its length). */
+export function kindOps(kind: PartKind, raw: EffectRaw, emitter: string): FieldOp[] {
+  const ops: FieldOp[] = [set(emitter, ['beam'], kind === 'beam' ? (readField(raw, { emitter, path: ['beam'] }) ?? {}) : undefined), set(emitter, ['ribbon'], kind === 'ribbon' ? (readField(raw, { emitter, path: ['ribbon'] }) ?? {}) : undefined)]
+  if (kind === 'ribbon' && readField(raw, { emitter, path: ['opacity'] }) === undefined) ops.push(set(emitter, ['opacity'], [1, 0]))
+  // A beam starts as one beam each cycle (a stream of particles would be a stream of beams).
+  if (kind === 'beam' && readField(raw, { emitter, path: ['beam'] }) === undefined) ops.push(set(emitter, ['rate'], 0), set(emitter, ['bursts'], [{ time: 0, count: 1 }]), set(emitter, ['max'], 4))
+  return ops
+}
 const isShape = (value: unknown): value is ParticleShape => typeof value === 'string' && (PARTICLE_SHAPES as readonly string[]).includes(value)
 
 /** The picture a part draws: its own picture's file, or the engine shape. */
@@ -206,10 +228,33 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
     write: (value) => [set(null, ['loop'], value === 'loop')],
   },
 
+  // --- a part: what it draws
+  {
+    id: 'kind',
+    kinds: ALL_KINDS,
+    scope: 'emitter',
+    path: ['beam'],
+    label: 'Draws',
+    hint: 'Particles; a beam from the object to a target (lasers, lightning, loot beams); or a trail along the path the object moves (dashes, sword swings, comets)',
+    group: 'common',
+    only: 'workbench',
+    control: { kind: 'segmented', options: (['particles', 'beam', 'ribbon'] as const).map((value) => ({ value, label: KIND_LABELS[value] })) },
+    // Parts started by other parts stay particles (a beam or a trail starts with the effect).
+    when: (e, doc) => !doc.emitters.some((p) => p.subEmitters.some((s) => s.emitter === e.name)),
+    read: (e) => partKind(e),
+    write: (value, raw, emitter) => kindOps(value as PartKind, raw, emitter),
+  },
+  { id: 'beamWidth', kinds: BEAM, scope: 'emitter', path: ['size'], label: 'Width', hint: 'How wide each beam is (meters, narrowest to widest beam)', group: 'common', simple: true, control: { kind: 'range', min: 0.001, max: 20, step: 0.01, unit: ' m' } },
+  { id: 'ribbonWidth', kinds: RIBBON, scope: 'emitter', path: ['size'], label: 'Width', hint: 'How wide the trail is at the object (meters)', group: 'common', simple: true, control: { kind: 'range', min: 0.001, max: 20, step: 0.01, unit: ' m' } },
+  { id: 'ribbonColor', kinds: RIBBON, scope: 'emitter', path: ['color'], label: 'Colors along', hint: 'The trail’s colors from the object (left) to its end (right)', group: 'common', simple: true, control: { kind: 'gradient' } },
+  { id: 'ribbonFade', kinds: RIBBON, scope: 'emitter', path: ['opacity'], label: 'Fade along', hint: 'How visible the trail is from the object (left) to its end (right)', group: 'common', simple: true, control: { kind: 'curve', max: 1 } },
+  { id: 'ribbonWidthAlong', kinds: RIBBON, scope: 'emitter', path: ['sizeOverLife'], label: 'Width along', hint: 'How wide the trail is from the object (left) to its end (right), times its width', group: 'common', control: { kind: 'curve', max: 3 } },
+
   // --- a part: the common settings
-  { id: 'rate', scope: 'emitter', path: ['rate'], label: 'Per second', hint: 'How many particles come out each second', group: 'common', simple: (e) => !burstFirst(e), control: { kind: 'slider', min: 0, max: 300, step: 1, precision: 0 } },
+  { id: 'rate', kinds: PARTS_AND_BEAMS, scope: 'emitter', path: ['rate'], label: 'Per second', hint: 'How many particles come out each second', group: 'common', simple: (e) => !burstFirst(e), control: { kind: 'slider', min: 0, max: 300, step: 1, precision: 0 } },
   {
     id: 'burst',
+    kinds: PARTS_AND_BEAMS,
     scope: 'emitter',
     path: ['bursts'],
     label: 'Burst',
@@ -225,7 +270,7 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
       return writeBurst('count', count, raw, emitter)
     },
   },
-  { id: 'lifetime', scope: 'emitter', path: ['lifetime'], label: 'Lifetime', hint: 'Seconds each particle lives (shortest to longest)', group: 'common', simple: true, control: { kind: 'range', min: 0.01, max: 60, step: 0.05, unit: ' s' } },
+  { id: 'lifetime', kinds: PARTS_AND_BEAMS, scope: 'emitter', path: ['lifetime'], label: 'Lifetime', hint: 'Seconds each particle lives (shortest to longest)', group: 'common', simple: true, control: { kind: 'range', min: 0.01, max: 60, step: 0.05, unit: ' s' } },
   { id: 'speed', scope: 'emitter', path: ['speed'], label: 'Speed', hint: 'How fast they leave (meters per second, slowest to fastest)', group: 'common', control: { kind: 'range', min: 0, max: 100, step: 0.1, unit: ' m/s' } },
   { id: 'spread', scope: 'emitter', path: ['spread'], label: 'Spread', hint: 'How far they stray from their direction', group: 'common', control: { kind: 'slider', min: 0, max: 180, step: 1, unit: '°', precision: 0 } },
   { id: 'gravity', scope: 'emitter', path: ['forces', 'gravity'], label: 'Gravity', hint: 'Pulls them down; below 0 they rise like hot air (9.8 falls like a stone)', group: 'common', control: { kind: 'slider', min: -15, max: 15, step: 0.1, precision: 1 } },
@@ -242,9 +287,9 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
     write: (value, raw, emitter) => writeTurbulence('strength', value, raw, emitter),
   },
   { id: 'size', scope: 'emitter', path: ['size'], label: 'Size', hint: 'Particle size in meters (smallest to largest)', group: 'common', simple: true, control: { kind: 'range', min: 0.001, max: 50, step: 0.01, unit: ' m' } },
-  { id: 'sizeOverLife', scope: 'emitter', path: ['sizeOverLife'], label: 'Size change', hint: 'Size over each particle’s life: grows or shrinks from birth (left) to end (right). Drag points; click to add one, double-click one to remove it', group: 'common', control: { kind: 'curve', max: 3 } },
-  { id: 'color', scope: 'emitter', path: ['color'], label: 'Colors', hint: 'Color over each particle’s life, from birth (left) to end (right). Click a mark to change its color, drag it to move it, click the bar to add one', group: 'common', simple: true, control: { kind: 'gradient' } },
-  { id: 'opacity', scope: 'emitter', path: ['opacity'], label: 'Fade', hint: 'How visible they are over their life, from birth (left) to end (right). Drag points; click to add one, double-click one to remove it', group: 'common', control: { kind: 'curve', max: 1 } },
+  { id: 'sizeOverLife', kinds: PARTS_AND_BEAMS, scope: 'emitter', path: ['sizeOverLife'], label: 'Size change', hint: 'Size over each particle’s life: grows or shrinks from birth (left) to end (right). Drag points; click to add one, double-click one to remove it', group: 'common', control: { kind: 'curve', max: 3 } },
+  { id: 'color', kinds: PARTS_AND_BEAMS, scope: 'emitter', path: ['color'], label: 'Colors', hint: 'Color over each particle’s life, from birth (left) to end (right). Click a mark to change its color, drag it to move it, click the bar to add one', group: 'common', simple: true, control: { kind: 'gradient' } },
+  { id: 'opacity', kinds: PARTS_AND_BEAMS, scope: 'emitter', path: ['opacity'], label: 'Fade', hint: 'How visible they are over their life, from birth (left) to end (right). Drag points; click to add one, double-click one to remove it', group: 'common', control: { kind: 'curve', max: 1 } },
   {
     id: 'picture',
     scope: 'emitter',
@@ -257,14 +302,70 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
     read: (e) => pictureValue(e),
     write: (value, raw, emitter) => pictureOps(String(value), raw, emitter),
   },
-  { id: 'blend', scope: 'emitter', path: ['render', 'blend'], label: 'Mixing', hint: 'Glow adds light (fire, sparks, magic); Normal covers (smoke, dust, leaves)', group: 'common', control: { kind: 'segmented', options: opt(BLEND_MODES, BLEND_LABELS) } },
-  { id: 'brightness', scope: 'emitter', path: ['brightness'], label: 'Brightness', hint: 'Above 1 glows (fire 4–6, sparks 8–10)', group: 'common', control: { kind: 'slider', min: 0, max: 12, step: 0.1, precision: 1 } },
+  { id: 'blend', kinds: ALL_KINDS, scope: 'emitter', path: ['render', 'blend'], label: 'Mixing', hint: 'Glow adds light (fire, sparks, magic); Normal covers (smoke, dust, leaves)', group: 'common', control: { kind: 'segmented', options: opt(BLEND_MODES, BLEND_LABELS) } },
+  { id: 'brightness', kinds: ALL_KINDS, scope: 'emitter', path: ['brightness'], label: 'Brightness', hint: 'Above 1 glows (fire 4–6, sparks 8–10)', group: 'common', control: { kind: 'slider', min: 0, max: 12, step: 0.1, precision: 1 } },
+
+  // --- Beam
+  { id: 'beamTo', kinds: BEAM, scope: 'emitter', path: ['beam', 'to'], label: 'Ends at', hint: 'Where it goes when nothing aims it: a point from the object (meters, Y up). Game code or the object’s target aims it at something', group: 'beam', control: { kind: 'vec3', step: 0.1, unit: ' m' } },
+  { id: 'beamJag', kinds: BEAM, scope: 'emitter', path: ['beam', 'jag'], label: 'Jagged', hint: 'How far it strays sideways at most (meters): 0 straight like a laser, 0.2–0.6 lightning', group: 'beam', control: { kind: 'slider', min: 0, max: 2, step: 0.01, unit: ' m', precision: 2 } },
+  { id: 'beamSegments', kinds: BEAM, scope: 'emitter', path: ['beam', 'segments'], label: 'Bends', hint: 'Straight pieces along it: more pieces bend in more places', group: 'beam', control: { kind: 'number', min: 1, max: 64, step: 1, precision: 0 } },
+  { id: 'beamRejag', kinds: BEAM, scope: 'emitter', path: ['beam', 'rejag'], label: 'New shape', hint: 'A new jagged shape this many times a second (lightning flickers; 0 keeps one shape)', group: 'beam', control: { kind: 'slider', min: 0, max: 60, step: 1, unit: '/s', precision: 0 } },
+  {
+    id: 'beamForks',
+    kinds: BEAM,
+    scope: 'emitter',
+    path: ['beam', 'branches'],
+    label: 'Forks',
+    hint: 'Smaller forks off the beam (lightning)',
+    group: 'beam',
+    control: { kind: 'switch' },
+    read: (e) => !!e.beam?.branches,
+    write: (value, _raw, emitter) => [set(emitter, ['beam', 'branches'], value ? {} : undefined)],
+  },
+  { id: 'beamForkCount', kinds: BEAM, scope: 'emitter', path: ['beam', 'branches', 'count'], label: 'How many forks', hint: 'Forks on each beam', group: 'beam', control: { kind: 'number', min: 0, max: 8, step: 1, precision: 0 }, when: (e) => !!e.beam?.branches },
+  { id: 'beamForkLength', kinds: BEAM, scope: 'emitter', path: ['beam', 'branches', 'length'], label: 'Fork length', hint: 'How long a fork is, as a share of the beam', group: 'beam', control: { kind: 'slider', min: 0.02, max: 1, step: 0.01, precision: 2 }, when: (e) => !!e.beam?.branches },
+  { id: 'beamForkSpread', kinds: BEAM, scope: 'emitter', path: ['beam', 'branches', 'spread'], label: 'Fork angle', hint: 'How far forks turn away from the beam', group: 'beam', control: { kind: 'slider', min: 0, max: 90, step: 1, unit: '°', precision: 0 }, when: (e) => !!e.beam?.branches },
+  { id: 'beamWidthAlong', kinds: BEAM, scope: 'emitter', path: ['beam', 'widthOverLength'], label: 'Width along', hint: 'How wide it is from the object (left) to the target (right), times its width', group: 'beam', control: { kind: 'curve', max: 3 } },
+  {
+    id: 'beamOwnColors',
+    kinds: BEAM,
+    scope: 'emitter',
+    path: ['beam', 'colorOverLength'],
+    label: 'Colors along',
+    hint: 'Colors change from the object to the target too (mixed with its colors over its life)',
+    group: 'beam',
+    control: { kind: 'switch' },
+    read: (e) => e.beam?.colorOverLength !== undefined,
+    write: (value, _raw, emitter) => [set(emitter, ['beam', 'colorOverLength'], value ? ['#ffffff', '#ffffff'] : undefined)],
+  },
+  { id: 'beamColors', kinds: BEAM, scope: 'emitter', path: ['beam', 'colorOverLength'], label: 'Along it', hint: 'Its colors from the object (left) to the target (right)', group: 'beam', control: { kind: 'gradient' }, when: (e) => e.beam?.colorOverLength !== undefined },
+  { id: 'beamGlow', kinds: BEAM, scope: 'emitter', path: ['beam', 'glow'], label: 'Glow', hint: 'A soft glow around its core, times its width (0 none); in pixel art a rim in its last color', group: 'beam', control: { kind: 'slider', min: 0, max: 8, step: 0.1, precision: 1 } },
+  { id: 'beamGrow', kinds: BEAM, scope: 'emitter', path: ['beam', 'grow'], label: 'Grows in', hint: 'Seconds it takes to reach the target from the object (0 at once)', group: 'beam', control: { kind: 'number', min: 0, max: 10, step: 0.05, unit: ' s', precision: 2 } },
+
+  // --- Trail of its path
+  { id: 'ribbonLength', kinds: RIBBON, scope: 'emitter', path: ['ribbon', 'length'], label: 'Trail length', hint: 'Seconds of its path the trail keeps (a longer trail)', group: 'ribbon', control: { kind: 'number', min: 0.02, max: 10, step: 0.02, unit: ' s', precision: 2 } },
+  { id: 'ribbonMinSpeed', kinds: RIBBON, scope: 'emitter', path: ['ribbon', 'minSpeed'], label: 'Shows from', hint: 'It draws only while the object moves at least this fast: a dash shows, walking does not (0 always)', group: 'ribbon', control: { kind: 'number', min: 0, max: 500, step: 0.5, unit: ' m/s', precision: 1 } },
+  { id: 'ribbonPoints', kinds: RIBBON, scope: 'emitter', path: ['ribbon', 'points'], label: 'Smoothness', hint: 'Points along it (fast swings want more; more costs a little more)', group: 'ribbon', control: { kind: 'number', min: 3, max: 64, step: 1, precision: 0 } },
+  {
+    id: 'ribbonBand',
+    kinds: RIBBON,
+    scope: 'emitter',
+    path: ['ribbon', 'edge'],
+    label: 'A band',
+    hint: 'A band from the object to a second point instead of a line: the sweep of a blade',
+    group: 'ribbon',
+    control: { kind: 'switch' },
+    read: (e) => e.ribbon?.edge !== undefined,
+    write: (value, _raw, emitter) => [set(emitter, ['ribbon', 'edge'], value ? [0, 0.9, 0] : undefined)],
+  },
+  { id: 'ribbonEdge', kinds: RIBBON, scope: 'emitter', path: ['ribbon', 'edge'], label: 'Band to', hint: 'The band’s other edge: a point from the object (meters), like a blade’s tip', group: 'ribbon', control: { kind: 'vec3', step: 0.05, unit: ' m' }, when: (e) => e.ribbon?.edge !== undefined },
 
   // --- How many
   { id: 'perMeter', scope: 'emitter', path: ['ratePerMeter'], label: 'Per meter moved', hint: 'Extra particles as the object moves (trails)', group: 'amount', control: { kind: 'number', min: 0, max: 1000, step: 1, precision: 1 } },
-  { id: 'max', scope: 'emitter', path: ['max'], label: 'Most at once', hint: 'Particles alive at the same time at most', group: 'amount', control: { kind: 'number', min: 1, max: 20000, step: 10, precision: 0 } },
+  { id: 'max', kinds: PARTS_AND_BEAMS, scope: 'emitter', path: ['max'], label: 'Most at once', hint: 'Particles alive at the same time at most', group: 'amount', control: { kind: 'number', min: 1, max: 20000, step: 10, precision: 0 } },
   {
     id: 'burstCycles',
+    kinds: PARTS_AND_BEAMS,
     scope: 'emitter',
     path: ['bursts'],
     label: 'Burst repeats',
@@ -278,6 +379,7 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
   },
   {
     id: 'burstInterval',
+    kinds: PARTS_AND_BEAMS,
     scope: 'emitter',
     path: ['bursts'],
     label: 'Repeats every',
@@ -289,9 +391,10 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
     read: (e) => e.bursts[0]?.interval ?? 0.1,
     write: (value, raw, emitter) => writeBurst('interval', tidy(Number(value)), raw, emitter),
   },
-  { id: 'delay', scope: 'emitter', path: ['delay'], label: 'Starts after', hint: 'Seconds into each cycle before this part starts', group: 'amount', control: { kind: 'number', min: 0, max: 600, step: 0.05, unit: ' s', precision: 2 } },
+  { id: 'delay', kinds: ALL_KINDS, scope: 'emitter', path: ['delay'], label: 'Starts after', hint: 'Seconds into each cycle before this part starts', group: 'amount', control: { kind: 'number', min: 0, max: 600, step: 0.05, unit: ' s', precision: 2 } },
   {
     id: 'partStops',
+    kinds: ALL_KINDS,
     scope: 'emitter',
     path: ['duration'],
     label: 'Stops early',
@@ -305,7 +408,7 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
       return [set(emitter, ['duration'], value ? tidy(Math.max(0.05, cycle / 2), 2) : undefined)]
     },
   },
-  { id: 'partDuration', scope: 'emitter', path: ['duration'], label: 'Comes out for', hint: 'Seconds this part comes out in each cycle (after it starts)', group: 'amount', only: 'workbench', control: { kind: 'number', min: 0, max: 600, step: 0.05, unit: ' s', precision: 2 }, when: (e) => e.duration !== undefined },
+  { id: 'partDuration', kinds: ALL_KINDS, scope: 'emitter', path: ['duration'], label: 'Comes out for', hint: 'Seconds this part comes out in each cycle (after it starts)', group: 'amount', only: 'workbench', control: { kind: 'number', min: 0, max: 600, step: 0.05, unit: ' s', precision: 2 }, when: (e) => e.duration !== undefined },
 
   // --- Where they start
   { id: 'shape', scope: 'emitter', path: ['shape', 'type'], label: 'Comes from', hint: 'The shape particles start in', group: 'start', control: { kind: 'select', options: opt(EMITTER_SHAPES, EMITTER_SHAPE_LABELS) } },
@@ -325,7 +428,7 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
     write: (value, _raw, emitter) => [set(emitter, ['shape', 'size'], [tidy(Number(value)), 0, 0])],
   },
   { id: 'surface', scope: 'emitter', path: ['shape', 'surface'], label: 'Edge only', hint: 'Start only on the shape\'s edge (ball shell, ring rim, box faces)', group: 'start', control: { kind: 'switch' }, when: (e) => e.shape.type !== 'point' && e.shape.type !== 'line' },
-  { id: 'offset', scope: 'emitter', path: ['shape', 'offset'], label: 'Shape offset', hint: 'Where the shape sits from the object (meters)', group: 'start', control: { kind: 'vec3', step: 0.05, unit: ' m' } },
+  { id: 'offset', kinds: ALL_KINDS, scope: 'emitter', path: ['shape', 'offset'], label: 'Shape offset', hint: 'Where the shape sits from the object (meters)', group: 'start', control: { kind: 'vec3', step: 0.05, unit: ' m' } },
   { id: 'direction', scope: 'emitter', path: ['direction'], label: 'Direction', hint: 'Which way they leave (Y is up); balls send them outward', group: 'start', control: { kind: 'vec3', step: 0.1 } },
   { id: 'velocity', scope: 'emitter', path: ['velocity'], label: 'Extra push', hint: 'Start velocity added to every particle (m/s)', group: 'start', control: { kind: 'vec3', step: 0.1, unit: ' m/s' } },
   { id: 'inherit', scope: 'emitter', path: ['inherit'], label: 'Takes motion', hint: 'How much of the object\'s own motion new particles take', group: 'start', control: { kind: 'slider', min: 0, max: 1, step: 0.01, precision: 2 } },
@@ -389,7 +492,7 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
   { id: 'rotation', scope: 'emitter', path: ['rotation'], label: 'Start turn', hint: 'How each particle is turned at birth (degrees)', group: 'look', control: { kind: 'range', min: -360, max: 360, step: 1, unit: '°' } },
   { id: 'spin', scope: 'emitter', path: ['spin'], label: 'Spin', hint: 'Degrees per second each particle turns', group: 'look', control: { kind: 'range', min: -3600, max: 3600, step: 5, unit: '°/s' } },
   { id: 'aspect', scope: 'emitter', path: ['aspect'], label: 'Width ÷ height', hint: '1 square, 2 twice as wide', group: 'look', control: { kind: 'number', min: 0.05, max: 20, step: 0.05, precision: 2 } },
-  { id: 'flicker', scope: 'emitter', path: ['flicker'], label: 'Twinkle', hint: 'Rapid on and off', group: 'look', control: { kind: 'slider', min: 0, max: 1, step: 0.01, precision: 2 } },
+  { id: 'flicker', kinds: PARTS_AND_BEAMS, scope: 'emitter', path: ['flicker'], label: 'Twinkle', hint: 'Rapid on and off', group: 'look', control: { kind: 'slider', min: 0, max: 1, step: 0.01, precision: 2 } },
   { id: 'align', scope: 'emitter', path: ['render', 'align'], label: 'Faces', hint: 'Which way each particle faces', group: 'look', control: { kind: 'select', options: opt(PARTICLE_ALIGNS, ALIGN_LABELS) } },
   { id: 'stretch', scope: 'emitter', path: ['render', 'stretch'], label: 'Stretch', hint: 'Seconds of motion each particle stretches over (rain about 0.03)', group: 'look', control: { kind: 'number', min: 0, max: 2, step: 0.01, unit: ' s', precision: 3 }, when: (e) => e.render.align === 'velocity' },
   { id: 'lit', scope: 'emitter', path: ['render', 'lit'], label: 'Lit by scene', hint: 'Shaded by the scene\'s light (smoke, dust)', group: 'look', control: { kind: 'switch' } },
@@ -454,7 +557,7 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
     control: { kind: 'number', min: 0, max: 20, step: 0.1, precision: 1 },
     when: (e) => (e.render.picture ? e.render.picture.play === 'life' : e.render.shape === 'smoke' || e.render.shape === 'flame'),
   },
-  { id: 'order', scope: 'emitter', path: ['render', 'order'], label: 'Draw order', hint: 'Higher draws on top of other effects', group: 'look', control: { kind: 'number', min: -100, max: 100, step: 1, precision: 0 } },
+  { id: 'order', kinds: ALL_KINDS, scope: 'emitter', path: ['render', 'order'], label: 'Draw order', hint: 'Higher draws on top of other effects', group: 'look', control: { kind: 'number', min: -100, max: 100, step: 1, precision: 0 } },
 
   // --- Colors
   {
@@ -640,6 +743,23 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
     when: (_e, doc) => doc.pixel.pixelsPerUnit !== undefined,
     write: (value) => [set(null, ['pixel', 'pixelsPerUnit'], Math.max(1, Math.round(Number(value))))],
   },
+
+  // --- 2D ground
+  {
+    id: 'ground2d',
+    scope: 'effect',
+    path: ['ground2d', 'mode'],
+    label: 'Lands on',
+    hint: 'In 2D games, what its parts that hit the ground land on: automatic is solid tiles and objects seen from the side, and the line they started on seen from above (a pretend height)',
+    group: 'plane',
+    control: { kind: 'select', options: opt(GROUND_2D_MODES, { auto: 'Automatic', solid: 'Solid tiles and objects', height: 'Where they started (seen from above)', none: 'Nothing: they fall through' }) },
+    read: (_e, doc) => doc.ground2d?.mode ?? 'auto',
+    write: (value, raw) => {
+      const depth = readField(raw, { emitter: null, path: ['ground2d', 'depth'] })
+      return [set(null, ['ground2d'], value === 'auto' && depth === undefined ? undefined : { ...(depth !== undefined ? { depth } : {}), mode: value })]
+    },
+  },
+  { id: 'ground2dDepth', scope: 'effect', path: ['ground2d', 'depth'], label: 'Spread on the ground', hint: 'Seen from above: how much its depth spreads particles over the ground (0 one line)', group: 'plane', control: { kind: 'slider', min: 0, max: 2, step: 0.05, precision: 2 }, read: (_e, doc) => doc.ground2d?.depth ?? 0.5, when: (_e, doc) => (doc.ground2d?.mode ?? 'auto') !== 'solid' && (doc.ground2d?.mode ?? 'auto') !== 'none' },
 ]
 
 /** The setting's value in effect for a part of the effect. */
@@ -679,7 +799,9 @@ export function fieldLabel(field: ParticleField, value: unknown, emitter: string
 }
 
 const isSimple = (field: ParticleField, emitter: Emitter, doc: EffectDoc) => (typeof field.simple === 'function' ? field.simple(emitter, doc) : !!field.simple)
-const shows = (field: ParticleField, emitter: Emitter, doc: EffectDoc) => !field.when || field.when(emitter, doc)
+/** A part's setting shows for the kinds of part it belongs to (a beam has no spin); the effect's own always. */
+const fits = (field: ParticleField, emitter: Emitter) => field.scope === 'effect' || (field.kinds ?? ['particles']).includes(partKind(emitter))
+const shows = (field: ParticleField, emitter: Emitter, doc: EffectDoc) => fits(field, emitter) && (!field.when || field.when(emitter, doc))
 
 /** The inspector's settings for this part now: its first view (`more` false) or under More. */
 export function visibleFields(doc: EffectDoc, emitter: Emitter, more: boolean): ParticleField[] {

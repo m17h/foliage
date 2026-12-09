@@ -4,6 +4,7 @@
  * Every operation that changes layers writes them out (an old scene's
  * implicit layer becomes an explicit "World" layer first).
  */
+import { groundOf } from './shadows'
 import type { Entity, SceneDoc } from '../scene'
 import { DEFAULT_LAYER_ID, defaultLayer, defaultLight2d, implicitLayers, type Layer2D } from './format'
 
@@ -228,10 +229,12 @@ export function parallaxOrigin(doc: Pick<SceneDoc, 'entities'>): [number, number
 }
 
 /** What the 2D layer compositor needs from a scene: its layers (when layered), the parallax origin and the pixel-art scale. */
-export function layerSceneInfo(doc: Pick<SceneDoc, 'mode' | 'entities'> & { layers?: Layer2D[] }): { layers: Layer2D[] | undefined; origin: [number, number]; pixelsPerUnit: number } {
+export function layerSceneInfo(
+  doc: Pick<SceneDoc, 'mode' | 'entities'> & { layers?: Layer2D[]; gravity?: SceneDoc['gravity']; sort2d?: SceneDoc['sort2d'] },
+): { layers: Layer2D[] | undefined; origin: [number, number]; pixelsPerUnit: number; ground: 'side' | 'top' } {
   const camera = doc.entities.find((e) => e.enabled !== false && e.components.camera)?.components.camera
   const pixelsPerUnit = camera?.projection === 'orthographic' && camera.pixelPerfect ? camera.pixelsPerUnit : 0
-  return { layers: isLayered(doc) ? doc.layers : undefined, origin: parallaxOrigin(doc), pixelsPerUnit }
+  return { layers: isLayered(doc) ? doc.layers : undefined, origin: parallaxOrigin(doc), pixelsPerUnit, ground: groundOf(doc) }
 }
 
 /**

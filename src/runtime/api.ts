@@ -368,7 +368,11 @@ export interface Entity {
   readonly object3D: Group
   /** The `mesh` component's object (it has its own material, safe to change). */
   readonly mesh: Mesh<BufferGeometry, MeshStandardMaterial> | null
-  readonly light: Light | null
+  /**
+   * The `light` component's three.js light. In 2D scenes whose shadows are on, `shadows` says whether it
+   * casts shadows from walls, solid tiles and sprites that block light (true unless turned off).
+   */
+  readonly light: (Light & { shadows: boolean }) | null
   readonly camera: PerspectiveCamera | OrthographicCamera | null
   /** The `sprite` component's image and animation player, or null without one. */
   readonly sprite: Sprite | null
@@ -466,6 +470,14 @@ export interface SpriteDissolveSettings {
   pattern?: 'noise' | 'dither' | 'bottom' | 'top'
 }
 
+/** How a sprite blocks 2D light (see `sprite.occluder`). */
+export interface SpriteOccluderSettings {
+  /** `art`: the art's own shape; `box`: a box at the bottom middle of the art (a trunk, a crate's base). */
+  shape: 'art' | 'box'
+  /** Box: width and height as parts of the art's frame (0..1). */
+  size?: [number, number]
+}
+
 /** Options of `sprite.play`. */
 export interface SpritePlayOptions {
   /** Start over even when this animation is already playing. Default false. */
@@ -548,6 +560,13 @@ export interface Sprite {
   set dissolve(value: number | SpriteDissolveSettings)
   /** Shaded by the scene's lights (with the sheet's normal map) instead of showing the image as drawn. */
   lit: boolean
+  /**
+   * 2D shadows: how it blocks light when the scene's shadows are on (null: light passes it). Set `true` or
+   * `"art"` (its shape), `"box"` (a box at its base), `{ shape, size: [w, h] }`, or `null` / `false`.
+   * Lasts until the scene loads again.
+   */
+  get occluder(): SpriteOccluderSettings | null
+  set occluder(value: boolean | 'art' | 'box' | SpriteOccluderSettings | null)
   billboard: SpriteBillboard
   /** Size of the frame shown in world units (before the entity's scale): frame pixels / pixels per unit. */
   readonly width: number

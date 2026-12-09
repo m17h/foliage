@@ -9,6 +9,7 @@ import { Brush, Grid3x3, Shirt } from 'lucide-react'
 import { updateEntity } from '@shared/scene-ops'
 import { liquidFrontOf, type TilemapComponent } from '@shared/tilemap/format'
 import { tileLightOf } from '@shared/tilemap/lights'
+import { TilemapShadowFields } from '@/layers2d/ShadowFields'
 import { Button, Checkbox, Field, More, NumberField, Section, Select, toast } from '@/components/ui'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { useEditorStore } from '@/store/editor'
@@ -64,7 +65,7 @@ export function TilemapSection({ id }: { id: string }) {
             ))}
           </div>
         ) : null}
-        <More id="inspector.tilemap" count={map?.doc.view === 'side' ? 5 : 4}>
+        <More id="inspector.tilemap" count={map?.doc.view === 'side' ? 6 : 5}>
           {map ? <SizeRow file={map.path} size={map.doc.size} /> : null}
           {map?.doc.view === 'side' ? (
             <Field label="Water tint" hint="Side view: how much water and lava show over a hero, enemy or coin in them (0%: drawn only behind them)">
@@ -98,6 +99,7 @@ export function TilemapSection({ id }: { id: string }) {
               />
             </Field>
           ) : null}
+          {map ? <TilemapShadowFields file={map.path} doc={map.doc} /> : null}
           <Checkbox
             checked={component.collider !== false}
             label="Tiles collide"

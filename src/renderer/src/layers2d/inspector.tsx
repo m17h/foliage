@@ -40,6 +40,7 @@ import { applyMood, moveObjectsToLayer } from './actions'
 import { SliderSource } from '@/sliders/MakeSlider'
 import { useLayersStore } from './store'
 import { renderMood2dPreviews } from './bridge'
+import { ShadowQualityField, SpriteBlocksLightField, SpriteBlocksWithField, SpriteShadowFallsField } from './ShadowFields'
 
 // --- the scene's 2D look ------------------------------------------------------------------
 
@@ -198,6 +199,7 @@ export function Look2DMore({ children }: { children?: ReactNode } = {}) {
         />
       </Field>
       {slider('light2d.shape', 'Shape', light.shape, g.shape, 0, 2, 'How strongly shaped (normal-mapped) art reacts to light')}
+      <ShadowQualityField />
       <div className="pt-1 text-xs font-medium text-fg-muted">Screen</div>
       {slider('screen.scanlines', 'Scanlines', screen.scanlines, g.scanlines, 0, 1, 'Dark lines like an old screen')}
       {slider('screen.aberration', 'Color split', screen.aberration, g.aberration, 0, 1, 'Colors split at the edges')}
@@ -248,7 +250,7 @@ export const ObjectLayerField = memo(function ObjectLayerField({ ids }: { ids: r
 
 // --- per-sprite layering ----------------------------------------------------------------
 
-type SpriteFx = Pick<SpriteComponent, 'mix' | 'shadow' | 'outline' | 'overlay' | 'gradientMap' | 'stack' | 'glow' | 'light' | 'normals'>
+type SpriteFx = Pick<SpriteComponent, 'mix' | 'shadow' | 'outline' | 'overlay' | 'gradientMap' | 'stack' | 'glow' | 'light' | 'normals' | 'occluder'>
 
 function setSprite(ids: readonly string[], label: string, patch: (sprite: SpriteComponent) => Partial<SpriteComponent>): void {
   useSceneStore.getState().commit(label, (doc) => spriteApply(doc, ids, patch))
@@ -299,7 +301,7 @@ export const SpriteLayeringSection = memo(function SpriteLayeringSection({ ids }
   const glow = sprite.glow
   const shadow = sprite.shadow
   const outline = sprite.outline
-  const changed = !!(sprite.outline || sprite.overlay || sprite.gradientMap || sprite.stack?.length || sprite.light || sprite.normals)
+  const changed = !!(sprite.outline || sprite.overlay || sprite.gradientMap || sprite.stack?.length || sprite.light || sprite.normals || sprite.occluder)
   return (
     <Section title="Light and color" icon={Sparkles} storageKey="inspector.layering">
       <Field label="Mixing" hint="How it mixes with what is drawn before it in its layer">
@@ -323,6 +325,9 @@ export const SpriteLayeringSection = memo(function SpriteLayeringSection({ ids }
           {shadow ? <Slider value={shadow.opacity} min={0} max={1} step={0.01} aria-label="Shadow strength" className="min-w-0 flex-1" onChangeStart={g.shadowOpacity.begin} onChange={g.shadowOpacity.live} onChangeEnd={g.shadowOpacity.end} onCommit={g.shadowOpacity.commit} /> : null}
         </div>
       </Field>
+      {/* Shadows from 2D light: one that leans away from lights, and blocking light (ShadowFields). */}
+      <SpriteShadowFallsField ids={ids} sprite={sprite} />
+      <SpriteBlocksLightField ids={ids} sprite={sprite} />
       <More id="inspector.layering" changed={changed}>
         <Field label="Outline" hint="An outline around the art, in art pixels">
           <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -362,17 +367,18 @@ export const SpriteLayeringSection = memo(function SpriteLayeringSection({ ids }
             <Field label="Shadow color">
               <ColorField value={shadow.color} aria-label="Shadow color" className="flex-1" onChangeStart={g.shadowColor.begin} onChange={g.shadowColor.live} onChangeEnd={g.shadowColor.end} onCommit={g.shadowColor.commit} />
             </Field>
-            <Field label="Shadow at" hint="Where it falls, in art pixels">
+            {shadow.mode !== 'lights' ? <Field label="Shadow at" hint="Where it falls, in art pixels">
               <div className="flex flex-1 gap-1">
                 <NumberField value={shadow.offset[0]} step={1} precision={0} label="X" aria-label="Shadow X" className="min-w-0 flex-1" onScrubStart={g.shadowX.begin} onChange={g.shadowX.live} onScrubEnd={g.shadowX.end} onCommit={g.shadowX.commit} />
                 <NumberField value={shadow.offset[1]} step={1} precision={0} label="Y" aria-label="Shadow Y" className="min-w-0 flex-1" onScrubStart={g.shadowY.begin} onChange={g.shadowY.live} onScrubEnd={g.shadowY.end} onCommit={g.shadowY.commit} />
               </div>
-            </Field>
+            </Field> : null}
             <Field label="Softness" hint="0 is a crisp pixel shadow">
               <Slider value={shadow.blur} min={0} max={8} step={0.5} aria-label="Shadow softness" className="flex-1" onChangeStart={g.shadowBlur.begin} onChange={g.shadowBlur.live} onChangeEnd={g.shadowBlur.end} onCommit={g.shadowBlur.commit} />
             </Field>
           </>
         ) : null}
+        <SpriteBlocksWithField ids={ids} sprite={sprite} />
         <Field label="Color over" hint="A flat color over the art (a hit flash, a silhouette)">
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <Switch checked={!!sprite.overlay} onCheckedChange={(on) => setSprite(ids, on ? 'Add a color over the sprite' : 'Remove the color', () => ({ overlay: on ? { color: '#ffffff', amount: 0.6 } : undefined }))} aria-label="Color over the art" />

@@ -117,7 +117,7 @@ Built-in components:
   \`.glb\` to use.
 - \`light\`: \`kind\` (${LIGHT_KINDS.map((s) => `\`${s}\``).join(', ')}), \`color\`, \`intensity\`,
   \`range\` (point/spot), \`angle\` (spot: the full cone angle in degrees),
-  \`castShadow\`. Directional and spot lights shine along the entity's local
+  \`castShadow\` (3D; 2D shadows are \`shadows\`, topic \`layers\`). Directional and spot lights shine along the entity's local
   -Z axis. Intensities are physically based: roughly 1-3 for a directional
   sun, 5-50 for point and spot lights a few meters from what they light.
 - \`camera\`: \`projection\` (\`perspective\` | \`orthographic\`), \`fov\`,

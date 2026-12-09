@@ -84,8 +84,35 @@ adds the light's full color at its middle (0.6-2 typical; a glow's \`light\` 1 d
 while playing). A light acts at its spot on screen, in every lit layer.
 \`environment.light2d\`: { \`pixel\` (light changes in whole art pixels,
 default true), \`bands\` (0 smooth, 2-8 steps), \`shape\` (0-2, how strongly
-normal-mapped art reacts) }. Light does not cast shadows from sprites (use
-\`shadow\` on sprites, or a \`multiply\` layer).
+normal-mapped art reacts), \`shadows\` (below) }.
+
+**Shadows from light.** Two kinds, both off until set:
+- Things that block light: \`environment.light2d.shadows\`: { \`on\` (true),
+  \`softness\` 0-1 (0.5; each light's own \`softness\` widens its penumbra too),
+  \`quality\` \`auto\` (the scene's) | \`low\` (3 lights cast at once) | \`medium\` |
+  \`high\` (6) }. Then walls and solid tiles of tile maps block light (not water,
+  slopes or one-way platforms; a map's \`"blocksLight": false\`, or a terrain's in
+  its \`terrains\`, lets light through), and so does any sprite with
+  \`"occluder": { "shape": "box", "size": [0.6, 0.3] }\` (a box at the bottom
+  middle of its art, width and height as parts of the frame: right for things
+  that stand seen from above, trees, pillars, crates) or \`{ "shape": "art" }\`
+  (its whole shape: side views). Every point, cone and directional light casts
+  (glowing sprites and torch tiles too) unless its \`light\` says
+  \`"shadows": false\`; the strongest in view cast at once (the quality's number),
+  the rest light without shadows. Faces turned to a light stay lit (a wall's
+  face under a torch, the grassy top of side-view ground); seen from above,
+  standing art is shadowed by what is between the light and its feet. Shadows
+  fall in lit layers that move with the world (parallax [1, 1]), from blockers
+  in such layers; pixel art gets them in whole art pixels and in \`bands\` steps.
+  The Night and Cave moods turn them on.
+- Shadows that follow light: a sprite \`shadow\` with \`"mode": "lights"\` leans
+  away from the lights near it instead of sitting at its \`offset\`: a contact
+  shadow under it plus one per strong light (up to three), as dark as lights
+  carry the scene against the fill light (\`opacity\` at most). Seen from above
+  (scenes sorted by where things stand, or without gravity) its silhouette is
+  cast along the ground away from each light, longer the farther and lower the
+  light; side view, a flat shadow on the ground slides and stretches away. With
+  the scene's shadows on, a light behind a wall casts none.
 
 **2D look** (layered scenes): \`environment.look\` as in 3D, using
 \`exposure\`, \`grade\`, \`temperature\`, \`tint\`, \`contrast\`, \`saturation\`, \`bloom\`
@@ -105,7 +132,9 @@ ${MOODS_2D.map((m) => `- ${m.label} (\`${m.id}\`): fill \`${m.ambientColor}\` x 
 2 s of game time). \`game.layers.list\`. \`entity.layer = 'foreground'\` moves an
 object. Lights flicker by code with \`entity.light.intensity = ...\`; a glow
 sprite's light by \`entity.sprite\`'s component is in the scene file only.
-Changes last until the scene loads again.
+\`entity.light.shadows = false\` stops a light casting shadows;
+\`entity.sprite.occluder = 'box'\` (or \`'art'\`, \`{ shape, size }\`, \`null\`)
+makes an object block light. Changes last until the scene loads again.
 
 **Worked example: dressing a flat scene.** A 2D platformer with ground and
 a player (16 px per unit, pixel-perfect camera at [0, 2, 50]):
@@ -130,4 +159,21 @@ lantern: a child of the player with \`"light": { "kind": "point", "color":
 "#ffc477", "intensity": 1.4, "range": 6, "softness": 0.3, "flicker": 0.3 }\`, and
 \`"glow": { "light": 0, "halo": 1.2 }\` on the lantern sprite. Add
 \`"look": { "bloom": 0.45, "vignette": 0.2, "grade": "warm" }\` to the
-environment. \`capture_viewport\` and adjust.`
+environment. \`capture_viewport\` and adjust.
+
+**Worked example: a torch-lit dungeon.** A top-down pixel-art scene
+(\`"sort2d": "feet"\`, gravity [0, 0, 0]) with a dungeon tile map whose stone
+walls and wall-torch tiles are painted, the \`world\` layer lit:
+\`\`\`json
+"environment": { "ambientColor": "#2c2838", "ambientIntensity": 0.16,
+  "light2d": { "shadows": { "on": true, "softness": 0.4 } } }
+\`\`\`
+Torch tiles light the rooms and their walls cast soft shadows. Add a brazier:
+an object with \`"light": { "kind": "point", "color": "#ff9a3c", "intensity":
+1.3, "range": 7, "softness": 0.4, "flicker": 0.4 }\`. Make pillars and crates
+block light: \`"occluder": { "shape": "box", "size": [0.7, 0.35] }\` on their
+sprites. Give the player \`"shadow": { "opacity": 0.6, "blur": 1, "mode":
+"lights" }\` so its shadow swings away from each torch it passes.
+\`capture_viewport\` (shadows show in the editor too; \`play_game\` \`capture\`
+shows flicker) and adjust softness, the fill light and light ranges until the
+rooms read well.`

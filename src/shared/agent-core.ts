@@ -241,7 +241,7 @@ on a board (\`create_board\`).
 
 **Make it look better.** Finish, harder: 3D layered materials
 (\`builtin:mossy-stone\`...), decals, effects (\`builtin:campfire\`, fireflies),
-weather; 2D layers with depth, mist, 2D lights and glowing sprites. Capture
+weather; 2D layers with depth, mist, 2D lights, shadows from walls and glowing sprites. Capture
 before and after. Signature moments (attacks, pickups, hurt, bosses) get the
 game's own effects in its effect style, with impact (topic \`effects\`).`
 

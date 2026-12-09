@@ -14,6 +14,7 @@ import { ScreenFilterRows } from '@/filters/FilterRows'
 import { WeatherFields, WindFields } from '@/effects/WeatherFields'
 import { SceneSoundSection } from '@/sound/SceneSoundSection'
 import { Look2DMoods, Look2DMore } from '@/layers2d/inspector'
+import { SceneShadowsField } from '@/layers2d/ShadowFields'
 
 const INTENSITY_MIN = EnvironmentSchema.shape.ambientIntensity.unwrap().minValue ?? 0
 
@@ -207,6 +208,8 @@ export function SceneSettings() {
             />
           </div>
         </Field>
+        {/* Shadows from 2D light (layers2d/ShadowFields). */}
+        <SceneShadowsField />
         {/* Wind, then grade, glow, vignette, screen effects, how 2D light falls (layers2d). */}
         <Look2DMore>
           <WindFields />

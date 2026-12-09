@@ -19,6 +19,7 @@
  * `light2d` (how 2D light falls). All optional: see the spreads at the end.
  */
 import { z } from 'zod'
+import { Light2DShadowShape, LightShadowShape, SpriteOccluderShape, SpriteShadowModeShape } from './shadows'
 
 const HexColor = z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, 'Expected a hex color like "#aabbcc"')
 const Vec2 = z.tuple([z.number(), z.number()])
@@ -228,6 +229,8 @@ export const SpriteShadowSchema = z.object({
   offset: Vec2.default([2, -2]),
   /** Softness in art pixels (0 = a crisp pixel shadow). */
   blur: z.number().min(0).max(16).default(2),
+  // Shadows that lean away from lights (shadows.ts).
+  ...SpriteShadowModeShape,
 })
 export type SpriteShadow = z.infer<typeof SpriteShadowSchema>
 
@@ -310,6 +313,8 @@ export const SpriteLayeringShape = {
    * art; `flat` lights it evenly.
    */
   normals: z.enum(NORMAL_MODES).optional(),
+  // Blocks 2D light (shadows.ts).
+  ...SpriteOccluderShape,
 }
 
 /** Fields added to the light component for 2D light (all optional). */
@@ -318,6 +323,8 @@ export const Light2DShape = {
   softness: z.number().min(0).max(1).optional(),
   /** 2D light: flickers like a flame (0 steady, 1 strongly). */
   flicker: z.number().min(0).max(1).optional(),
+  // Casts shadows in 2D (shadows.ts).
+  ...LightShadowShape,
 }
 
 // --- environment ------------------------------------------------------------------
@@ -345,6 +352,8 @@ export const Light2DSettingsSchema = z.object({
   bands: z.number().int().min(0).max(8).default(0),
   /** How strongly shaped (normal-mapped) art reacts to light, 0..2. */
   shape: z.number().min(0).max(2).default(1),
+  // Walls, solid tiles and marked sprites block light (shadows.ts).
+  ...Light2DShadowShape,
 })
 export type Light2DSettings = z.infer<typeof Light2DSettingsSchema>
 

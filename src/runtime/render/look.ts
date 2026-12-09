@@ -127,6 +127,7 @@ export function createLight(kind: LightKind): LightObjects {
   }
   // three places directional/spot lights at (0, 1, 0) by default; the entity transform is the light's.
   light.position.set(0, 0, 0)
+  defineLightShadows(light)
   let target: Object3D | null = null
   if (light instanceof DirectionalLight || light instanceof SpotLight) {
     target = new Object3D()
@@ -149,7 +150,26 @@ export function applyLightComponent(light: Light, component: LightComponent): vo
   }
   light.castShadow = component.kind !== 'ambient' && component.castShadow
   // How the light falls in 2D scenes with layers (layers2d compositor).
-  light.userData.light2d = { softness: component.softness, flicker: component.flicker }
+  light.userData.light2d = { softness: component.softness, flicker: component.flicker, shadows: component.shadows }
+}
+
+/**
+ * Game code's `entity.light.shadows` (2D): whether the light casts shadows
+ * from things that block light (when the scene's shadows are on). Reads and
+ * writes what the 2D renderer reads (`userData.light2d.shadows`).
+ */
+function defineLightShadows(light: Light): void {
+  Object.defineProperty(light, 'shadows', {
+    configurable: true,
+    enumerable: false,
+    get(this: Light): boolean {
+      return (this.userData.light2d as { shadows?: boolean } | undefined)?.shadows !== false
+    },
+    set(this: Light, value: boolean) {
+      const extra = (this.userData.light2d ??= {}) as { shadows?: boolean }
+      extra.shadows = value !== false
+    },
+  })
 }
 
 // --- directional shadows ---------------------------------------------------------

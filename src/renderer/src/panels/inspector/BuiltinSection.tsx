@@ -32,6 +32,7 @@ import { useSceneStore } from '@/store/scene'
 import { ComponentSectionShell, RANGE, SectionNote, addComponent, changed, labelFor, resetComponent, setField } from './section-kit'
 import { SpriteSection } from './SpriteSection'
 import { Light2DFields } from '@/layers2d/inspector'
+import { LightShadowsField } from '@/layers2d/ShadowFields'
 import { ModelSection } from './ModelSection'
 
 export { BUILTIN_META, builtinDefaults } from './section-kit'
@@ -136,6 +137,7 @@ const LightSection = memo(function LightSection({ ids }: { ids: readonly string[
   const has = (...kinds: LightComponent['kind'][]) => comps.some((c) => kinds.includes(c.kind))
   const sunId = useSceneStore((s) => (s.doc && s.doc.mode === '3d' && s.doc.environment.sky?.kind === 'procedural' ? findSunEntity(s.doc)?.id : undefined))
   const litBySky = ids.length === 1 && ids[0] === sunId
+  const flat = useSceneStore((s) => s.doc?.mode === '2d')
   return (
     <ComponentSectionShell componentKey="light" ids={ids} onReset={() => resetComponent('light', ids, 'kind')}>
       <Field label="Type">
@@ -160,9 +162,14 @@ const LightSection = memo(function LightSection({ ids }: { ids: readonly string[
       {litBySky ? <SectionNote>This is the sun: the sky warms and dims it near the horizon, and the moon shines instead at night. Set the time of day in the scene’s Look.</SectionNote> : null}
       {has('directional', 'point', 'spot') ? (
         <More id="inspector.light">
-          <Field label="Shadows">
-            <BoundCheckbox ids={ids} values={pick('castShadow')} label={label} apply={setField('light', 'castShadow')} text="Cast" aria-label="Cast shadows" />
-          </Field>
+          {/* 2D scenes: shadows from things that block 2D light (layers2d/ShadowFields); 3D: shadow maps. */}
+          {flat ? (
+            <LightShadowsField ids={ids} />
+          ) : (
+            <Field label="Shadows">
+              <BoundCheckbox ids={ids} values={pick('castShadow')} label={label} apply={setField('light', 'castShadow')} text="Cast" aria-label="Cast shadows" />
+            </Field>
+          )}
           {/* 2D scenes: softness and flicker (layers2d). */}
           <Light2DFields ids={ids} />
         </More>

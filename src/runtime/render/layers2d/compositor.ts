@@ -112,6 +112,9 @@ import { flickerAt, hashString, hexToLinear, layerCameraPosition, repeatOffsets,
 import { generatedNormalTexture, textureGlowColor } from './normals'
 import { isTiled, planLayers, type LayerFacts } from './plan'
 import type { TileLights } from '../../tilemap/view'
+import { sceneShadows } from '@shared/layers2d/shadows'
+import { Shadows2D, shadowDepthLayer } from './shadows2d'
+import { CastShadows } from './cast-shadows'
 
 /** What the compositor needs to know about the scene beyond its environment. */
 export interface Flat2DScene {
@@ -120,6 +123,8 @@ export interface Flat2DScene {
   origin: [number, number]
   /** Art pixels per world unit of the scene's pixel art (its pixel-perfect camera), 0 when it is not pixel art. */
   pixelsPerUnit: number
+  /** Which way shadows fall on the ground (light-following sprite shadows); omitted: from the scene (shadows.ts groundOf). */
+  ground?: 'side' | 'top'
 }
 
 export interface Flat2DDrawOptions {
@@ -151,6 +156,10 @@ interface FrameLight {
   dir: Vector2
   cone: Vector2
   dir3: Vector3
+  /** Shadows (shadows2d.ts): it casts them, and its row this frame. */
+  casts?: boolean
+  shadowRow?: number
+  shadowStrength?: number
 }
 
 const QUALITY_BLOOM: Record<Quality, number> = { low: 3, medium: 4, high: 5 }
@@ -367,6 +376,9 @@ export class Flat2DRenderer {
   private renders = 0
   private shadowsDone = false
   private lastTime = -1
+  /** Shadows from 2D light (made when a scene first turns them on) and light-following sprite shadows. */
+  private shadows2d: Shadows2D | null = null
+  private readonly cast = new CastShadows()
 
   constructor(
     private readonly renderer: WebGLRenderer,
@@ -822,6 +834,7 @@ export class Flat2DRenderer {
     this.scene.traverse((object) => {
       const view = object.userData.spriteView as SpriteView | undefined
       if (view && !object.userData.layers2dFx) views.push(view)
+      this.cast.see(object)
     })
     for (const view of views) this.extras.sync(view, dt)
     views.length = 0
@@ -829,6 +842,17 @@ export class Flat2DRenderer {
     this.scene.updateMatrixWorld()
     base.updateMatrixWorld()
     this.scene.matrixWorldAutoUpdate = false
+    // Light-following sprite shadows (cast-shadows.ts); walls hide lights when the scene's shadows are on.
+    const shadowSettings = sceneShadows(env)
+    const walls = shadowSettings ? this.shadows2d : null
+    this.cast.update({
+      units2d,
+      ambient: hexToLinear(env?.ambientColor ?? '#ffffff'),
+      ambientIntensity: env?.ambientIntensity ?? 0,
+      ground: this.sceneInfo?.ground ?? 'side',
+      time: this.time,
+      reaches: walls ? (light, x, y) => light.kind === 2 || !walls.blocked(light.x, light.y, x, y) : undefined,
+    })
 
     // What is drawn, per layer.
     const index = new Map(layers.map((l, i) => [l.id, i]))
@@ -845,6 +869,7 @@ export class Flat2DRenderer {
       }
       return fallback
     }
+    if (shadowSettings) this.shadowsFor().begin()
     this.scene.traverseVisible((object) => {
       if ((object as Light).isLight) {
         lights.push({ light: object as Light, layer: layerOf(object) })
@@ -852,6 +877,7 @@ export class Flat2DRenderer {
       }
       const tileLights = object.userData.tileLights as TileLights | undefined
       if (tileLights) tileLightSets.push({ object, lights: tileLights, layer: layerOf(object) })
+      if (shadowSettings && (object.userData.tilemapView || object.userData.spriteView)) this.shadowsFor().collect(object, layerOf(object))
       if (!isRenderable(object) || !object.layers.test(base.layers)) return
       const layer = layerOf(object)
       groups[layer]!.push(object)
@@ -921,6 +947,23 @@ export class Flat2DRenderer {
       const anyLit = layers.some((l, i) => facts[i]!.drawn && l.light)
       const frameLights = anyLit ? this.frameLights(lights, glowSprites, layers, cams, tileLightSets) : []
       const ambient = anyLit ? this.ambient(lights, units2d) : new Vector3()
+      // Shadows from things that block light (shadows2d.ts): the mask and each casting light's shadow map.
+      if (shadowSettings && anyLit) {
+        this.shadowsFor().prepare({
+          renderer,
+          scene: this.scene,
+          layers,
+          drawn: facts.map((f) => f.drawn),
+          cams,
+          rects,
+          lights: frameLights,
+          width: this.width,
+          height: this.height,
+          pixel: env?.light2d?.pixel === false ? 0 : pixel,
+          quality: this.qualityOverride ?? this.qualityName,
+          settings: shadowSettings,
+        })
+      } else if (this.shadows2d) this.shadows2d.ready = false
 
       // The picture: the canvas, or a target that behaves like it.
       const picture = solo === null && output ? T.picture : null
@@ -1011,6 +1054,8 @@ export class Flat2DRenderer {
           const maskTarget = T.mask
           this.clear(maskTarget, 0.5, 0.5, 1, 0)
           const masked: Object3D[] = []
+          // Seen from above, standing art is tested for shadows at its feet (shadows2d.ts).
+          const standing = !!this.shadows2d?.ready && this.sceneInfo?.ground === 'top' && shadowDepthLayer(layer)
           for (const object of sprites) {
             // Tilemap chunks: lit like pixel-art sprites, with their atlas's normal map (runtime/tilemap/view.ts).
             const tiles = object.userData.tileChunk as { map: import('three').Texture; normalMap: import('three').Texture | null } | undefined
@@ -1030,14 +1075,14 @@ export class Flat2DRenderer {
             const mode = component.normals ?? 'auto'
             const normal =
               mode === 'flat' ? null : mode === 'art' ? generatedNormalTexture(sheet.texture) : (sheet.normalTexture ?? (sheet.sheet.filter === 'pixel' ? generatedNormalTexture(sheet.texture) : null))
-            this.setMaterial(object as Mesh, this.masks.get(sheet.texture, normal, emissive, sheet.sheet.filter === 'pixel'))
+            this.setMaterial(object as Mesh, this.masks.get(sheet.texture, normal, emissive, sheet.sheet.filter === 'pixel', standing && standsUp(object, component)))
             object.visible = true
             masked.push(object)
           }
           if (masked.length) this.render(cam, tiles[i]!, maskTarget)
           this.restoreMaterials()
           for (const object of masked) object.visible = false
-          this.drawLights(frameLights, ambient, rect, pixel)
+          this.drawLights(frameLights, ambient, rect, pixel, !!this.shadows2d?.ready && shadowDepthLayer(layer))
           const u = this.applyLightMaterial.uniforms
           u.tMask!.value = maskTarget.texture
           u.tLight!.value = T.light.texture
@@ -1101,6 +1146,11 @@ export class Flat2DRenderer {
     if (solo === null) this.stats = stats
   }
 
+  /** Shadows from 2D light, made the first time a scene turns them on. */
+  private shadowsFor(): Shadows2D {
+    return (this.shadows2d ??= new Shadows2D(this.lightMaterial))
+  }
+
   /** Mixes a layer's own picture onto the picture below. */
   private composite(layer: Layer2D, layerTarget: WebGLRenderTarget, picture: WebGLRenderTarget | null): void {
     const mode = mixIndex(layer.mix)
@@ -1162,7 +1212,7 @@ export class Flat2DRenderer {
     const out: FrameLight[] = []
     for (const { light, layer } of lights) {
       if ((light as AmbientLight).isAmbientLight || !layers[layer]?.visible || !(light.intensity > 0)) continue
-      const extra = (light.userData.light2d ?? {}) as { softness?: number; flicker?: number }
+      const extra = (light.userData.light2d ?? {}) as { softness?: number; flicker?: number; shadows?: boolean }
       const flicker = flickerAt(this.time, extra.flicker ?? 0, hashString(String(light.userData.entityId ?? light.uuid)))
       _color.copy(light.color).multiplyScalar(light.intensity * flicker * k)
       const entry: FrameLight = {
@@ -1174,6 +1224,7 @@ export class Flat2DRenderer {
         dir: new Vector2(0, -1),
         cone: new Vector2(0.7, 0.9),
         dir3: new Vector3(0, 0, 1),
+        casts: extra.shadows !== false,
       }
       if ((light as DirectionalLight).isDirectionalLight) {
         const d = light as DirectionalLight
@@ -1219,6 +1270,7 @@ export class Flat2DRenderer {
         dir: new Vector2(0, -1),
         cone: new Vector2(0, 0),
         dir3: new Vector3(0, 0, 1),
+        casts: true,
       }
       _v.project(cams[layer]!)
       entry.screen.set(_v.x * 0.5 + 0.5, _v.y * 0.5 + 0.5)
@@ -1242,6 +1294,7 @@ export class Flat2DRenderer {
           dir: new Vector2(0, -1),
           cone: new Vector2(0.7, 0.9),
           dir3: new Vector3(0, 0, 1),
+          casts: true,
         })
       }
     }
@@ -1296,7 +1349,7 @@ export class Flat2DRenderer {
     this.drawQuad(material, output)
   }
 
-  private drawLights(lights: FrameLight[], ambient: Vector3, rect: Rect, pixel: number): void {
+  private drawLights(lights: FrameLight[], ambient: Vector3, rect: Rect, pixel: number, shadows = false): void {
     const settings = this.environment?.light2d
     const T = this.targets!
     const lightTarget = T.light
@@ -1333,7 +1386,9 @@ export class Flat2DRenderer {
         if (x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) continue
         bounds.set(Math.max(-1, x0), Math.max(-1, y0), Math.min(1, x1), Math.min(1, y1))
       }
-      this.drawQuad(this.lightMaterial, lightTarget)
+      const shadowed = shadows && this.shadows2d!.casts(light)
+      if (shadowed) this.shadows2d!.setLight(light)
+      this.drawQuad(shadowed ? this.shadows2d!.material : this.lightMaterial, lightTarget)
     }
   }
 
@@ -1411,6 +1466,9 @@ export class Flat2DRenderer {
     for (const fx of this.fx.values()) fx.dispose()
     this.fx.clear()
     this.extras.dispose()
+    this.cast.dispose()
+    this.shadows2d?.dispose()
+    this.shadows2d = null
     this.masks.dispose()
     this.glows.dispose()
     const materials = [
@@ -1431,6 +1489,13 @@ export class Flat2DRenderer {
     for (const m of materials) m.dispose()
     this.quad.geometry.dispose()
   }
+}
+
+/** A sprite stands up out of the ground (not a rug or path lying flat: `sort: "flat"`, or below z = -0.25 without a sort). */
+function standsUp(object: Object3D, component: { sort?: string }): boolean {
+  if (component.sort === 'flat') return false
+  if (component.sort) return true
+  return object.matrixWorld.elements[14]! >= -0.25
 }
 
 /** "#rrggbb" to display RGB 0..1. */

@@ -88,6 +88,8 @@ export const MapTerrainSchema = z.object({
   surface: z.string().max(20).optional(),
   /** Walking cost for path finding (1 = normal; higher is avoided). */
   cost: z.number().min(0.1).max(100).optional(),
+  /** 2D shadows: false lets light through its solid tiles (fences, glass). Omitted: solid tiles block light. */
+  blocksLight: z.boolean().optional(),
 })
 export type MapTerrain = z.infer<typeof MapTerrainSchema>
 
@@ -171,6 +173,11 @@ export const TilemapDocSchema = z.object({
    * 0: no light). Unset: 1 (see tilemap/lights.ts).
    */
   tileLight: z.number().min(0).max(3).optional(),
+  /**
+   * When the scene's 2D light has shadows: its walls and solid tiles block light (default true;
+   * false: light passes the whole map). Per terrain: `blocksLight` on its terrain.
+   */
+  blocksLight: z.boolean().optional(),
 })
 export type TilemapDoc = z.infer<typeof TilemapDocSchema>
 

@@ -189,7 +189,7 @@ export class BehaviorInstance implements Owner {
 export class EntityImpl implements Entity, PhysicsEntity {
   readonly object3D = new Group()
   mesh: Mesh<BufferGeometry, MeshStandardMaterial> | null = null
-  light: Light | null = null
+  light: (Light & { shadows: boolean }) | null = null
   camera: PerspectiveCamera | OrthographicCamera | null = null
   sprite: SpriteImpl | null = null
   model: ModelImpl | null = null
@@ -756,7 +756,8 @@ export class SceneWorld {
     applyLightComponent(light, component)
     entity.object3D.add(light)
     if (target) entity.object3D.add(target)
-    entity.light = light
+    // createLight gave it `shadows` (game code's switch for 2D shadows).
+    entity.light = light as Light & { shadows: boolean }
   }
 
   private addSprite(entity: EntityImpl, component: SpriteComponent): void {

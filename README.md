@@ -459,8 +459,16 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   `tileLight` strength (`src/shared/tilemap/lights.ts`), normal maps made from pixel art automatically; light values read
   1 = the art as drawn, marked by `environment.light2d`); sprites can mix,
   glow, cast a soft shadow, have an outline, be recolored and stack extra
-  images. A 2D look (grade, bloom, vignette, retro screen effects) and five
-  2D moods finish it. One compositor draws it in the editor and in Play,
+  images. With `environment.light2d.shadows` on, walls and solid tiles of
+  tile maps and sprites marked `occluder` (their art, or a box at their base)
+  block light with soft shadows: a small occluder mask around the view and a
+  1D polar shadow map per casting light (3 at Low, 6 above; the rest light
+  without shadows), read by the light shader with filtering across
+  directions; faces turned to a light stay lit, standing art seen from above
+  is tested at its feet (`runtime/render/layers2d/shadows2d.ts`). A sprite
+  `shadow` with `mode: "lights"` leans away from up to three nearby lights
+  instead (`cast-shadows.ts`, `shadow-math.ts`). A 2D look (grade, bloom,
+  vignette, retro screen effects) and five 2D moods finish it. One compositor draws it in the editor and in Play,
   always in whole pixels; scenes without `layers` draw exactly as before.
   The Layers button in the viewport toolbar (2D scenes) opens the panel;
   the AI reads `engine_reference("layers")`; game code uses `game.layers`
@@ -877,7 +885,9 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   what shadows, the sun, instancing and lights need; shaders compile in the
   background, several at once (`render/warmup.ts`), before the first frame of
   Play and when new things appear in the editor. Low quality also draws one
-  pixel per CSS pixel and lets 6 lights shine at once. The benchmark (big
+  pixel per CSS pixel and lets 6 lights shine at once. 2D shadows cost
+  nothing while off; on a busy dungeon (21 lights, 40 blockers) about 0.5 ms
+  of GPU and 0.4 ms of CPU per frame at Medium. The benchmark (big
   worlds, 10,000 objects, busy 2D, demos, a mid-range stand-in) is
   `node .shots/speed/bench.mjs` in a working copy (`.shots` is not committed).
 

@@ -11,7 +11,7 @@
  * the paused game like the rest of the Look.
  */
 import { memo, useMemo } from 'react'
-import { Checkbox, Field, Select, Slider, Switch } from '@/components/ui'
+import { Checkbox, Field, NumberField, Select, Slider, Switch } from '@/components/ui'
 import { SliderSource } from '@/sliders/MakeSlider'
 import { useSceneStore } from '@/store/scene'
 import { applyToEntities, makeGesture } from '@/panels/inspector/edit'
@@ -141,7 +141,7 @@ export const SpriteShadowFallsField = memo(function SpriteShadowFallsField({ ids
   const shadow = sprite.shadow
   if (!shadow) return null
   return (
-    <Field label="Shadow falls" hint="Away from lights: it leans away from the lights near it (up to three), longer the lower and farther they are">
+    <Field label="Falls" hint="Where the shadow falls. Away from lights: it leans away from the lights near it (up to three), longer the lower and farther they are">
       <Select
         value={shadow.mode === 'lights' ? 'lights' : 'drop'}
         onValueChange={(value) =>
@@ -220,10 +220,10 @@ export const SpriteBlocksWithField = memo(function SpriteBlocksWithField({ ids, 
         />
       </Field>
       {occluder.shape === 'box' ? (
-        <Field label="Box" hint="Its width and height, as parts of the art">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <Slider value={occluder.size?.[0] ?? 0.6} min={0.05} max={1} step={0.01} aria-label="Box width" className="min-w-0 flex-1" onChangeStart={size.begin} onChange={size.live} onChangeEnd={size.end} onCommit={size.commit} />
-            <Slider value={occluder.size?.[1] ?? 0.3} min={0.05} max={1} step={0.01} aria-label="Box height" className="min-w-0 flex-1" onChangeStart={height.begin} onChange={height.live} onChangeEnd={height.end} onCommit={height.commit} />
+        <Field label="Box" hint="Its width and height, as parts of the art's frame (it sits at the bottom middle)">
+          <div className="flex min-w-0 flex-1 gap-1">
+            <NumberField value={occluder.size?.[0] ?? 0.6} min={0.05} max={1} step={0.05} precision={2} label="W" aria-label="Box width" className="min-w-0 flex-1" onScrubStart={size.begin} onChange={size.live} onScrubEnd={size.end} onCommit={size.commit} />
+            <NumberField value={occluder.size?.[1] ?? 0.3} min={0.05} max={1} step={0.05} precision={2} label="H" aria-label="Box height" className="min-w-0 flex-1" onScrubStart={height.begin} onChange={height.live} onScrubEnd={height.end} onCommit={height.commit} />
           </div>
         </Field>
       ) : null}

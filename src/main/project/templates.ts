@@ -4,6 +4,7 @@
  * paths -> content (text, or bytes for images) that `materializeProject` in
  * the service writes to disk.
  */
+import { PROJECT_UPGRADE_LEVEL } from '@shared/project-upgrades'
 import { ENGINE_GUIDE_FILE, buildProjectAgentsFile } from '@shared/agent-guide'
 import { engineGuideFileText } from '../agent/guide-file'
 import { PROJECT_TSCONFIG, projectTsconfigText } from '../game/type-check'
@@ -78,6 +79,8 @@ function assembleProject(name: string, content: Iterable<[string, string | Uint8
     version: PROJECT_VERSION,
     name,
     mainScene: MAIN_SCENE,
+    // Made now: it has every upgrade, so its behaviors follow today's defaults (shared/project-upgrades.ts).
+    upgrades: PROJECT_UPGRADE_LEVEL,
   }
   return new Map<string, string | Uint8Array>([
     [PROJECT_MANIFEST_FILE, stringifyPretty(manifest)],

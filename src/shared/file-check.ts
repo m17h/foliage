@@ -109,6 +109,28 @@ export function droppedFields(raw: unknown, parsed: unknown, path = '', out: str
   return out
 }
 
+/** Whether a file keeps a record of what the user set by hand (`hand`: effects, UI documents), which a write is compared with. */
+export function keepsHandRecord(path: string): boolean {
+  const p = path.replaceAll('\\', '/').replace(/^\.\//, '')
+  return !!KINDS.find((k) => k.test(p))?.compare
+}
+
+/**
+ * Whether `text` reads as a valid file of the kind `path` names, for files that keep a `hand`
+ * record: only a valid text says what the user set by hand, so a write after a broken one is
+ * compared with the last valid one (main/agent/hand-baselines.ts).
+ */
+export function validHandText(path: string, text: string): boolean {
+  const p = path.replaceAll('\\', '/').replace(/^\.\//, '')
+  const kind = KINDS.find((k) => k.test(p))
+  if (!kind?.compare) return false
+  try {
+    return kind.parse(text).ok
+  } catch {
+    return false
+  }
+}
+
 /** The kind of a project file the editor reads, or null for files it does not check. */
 export function projectFileKind(path: string): string | null {
   const p = path.replaceAll('\\', '/').replace(/^\.\//, '')

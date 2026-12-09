@@ -26,7 +26,7 @@ export const WARM_SOUND_LIMIT = 32
 
 /** Effects and sounds the engine's behaviors play by themselves (not named in a parameter). */
 export const BUILTIN_BEHAVIOR_USES: Readonly<Record<string, { effects?: readonly string[]; sounds?: readonly string[] }>> = {
-  PlatformerCharacter: { effects: ['jump-dust', 'land-dust'], sounds: ['jump', 'land', 'hurt'] },
+  PlatformerCharacter: { sounds: ['jump', 'land', 'hurt'] },
   ThirdPersonCharacter: { effects: ['footstep-dust'], sounds: ['jump', 'land'] },
   FirstPersonCharacter: { sounds: ['jump', 'land'] },
   TopDownCharacter: { sounds: ['hurt'] },

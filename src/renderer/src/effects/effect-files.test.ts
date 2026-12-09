@@ -28,7 +28,7 @@ vi.mock('@/lib/bridge', () => ({
   },
 }))
 vi.mock('@/lib/project-files', () => ({ readProjectText: vi.fn(async (path: string) => disk.get(path) ?? null), projectFileUrl: (p: string) => p }))
-vi.mock('@/components/ui', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/components/ui', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }))
 vi.mock('@/viewport/handle', () => ({ getViewportHandle: () => ({ sync: { effects: { assets: { put: (path: string, _doc: EffectDoc) => puts.push(path) } } } }) }))
 vi.mock('@/store/ai-edits', () => ({ isAiEdit: () => aiEdit }))
 vi.mock('@/terrain/store', () => ({
@@ -209,6 +209,8 @@ describe('editing effect files', () => {
     expect(scene.doc.entities[2]!.components.effect.effect).toBe(path)
     expect(scene.labels).toEqual(['Make my own copy of Campfire'])
     expect(read(path!).name).toBe('My campfire')
+    // It sounds like the built-in: the copy carries the built-in's sound itself (in the editor and the game).
+    expect(read(path!).sound).toBe('builtin:fire')
     // The other objects are untouched.
     expect(scene.doc.entities[0]!.components.effect.effect).toBe('effects/fire.effect.json')
     const first = files.effectFile(path!)!.doc!.emitters[0]!.name
@@ -227,6 +229,72 @@ describe('editing effect files', () => {
     expect(files.copyBuiltin('builtin:sparks')).toBe('effects/my-sparks-2.effect.json')
     expect(files.copyBuiltin('effects/fire.effect.json')).toBe('effects/fire.effect.json')
     expect(files.copyBuiltin('builtin:nope')).toBeNull()
+  })
+
+  it('copies an effect to a chosen path (with its sound), refusing a path that is taken or not an effect file', async () => {
+    const source = (await import('@shared/effects/library')).builtinEffectSource('hit')!
+    const path = files.copyEffectTo(source, 'effects/goblin-hit.effect.json', { builtin: true })
+    await files.flushEffectSaves(path)
+    expect(path).toBe('effects/goblin-hit.effect.json')
+    expect(read(path).name).toBe('Goblin hit')
+    expect(read(path).sound).toBe('builtin:hit')
+    expect(() => files.copyEffectTo(source, 'effects/goblin-hit.effect.json', { builtin: true })).toThrow(/exists already/)
+    expect(() => files.copyEffectTo(source, 'effects/goblin.json', { builtin: true })).toThrow(/\.effect\.json/)
+    expect(() => files.copyEffectTo(source, '../outside.effect.json', { builtin: true })).toThrow(/inside the project/)
+    expect(scene.labels).toEqual([])
+    // A behavior setting pointed at it (one undo step on the scene).
+    const withHealth = scene.doc.entities[0] as unknown as { components: Record<string, unknown> }
+    withHealth.components.behaviors = { Health: { max: 3 } }
+    files.pointSettingAt('a', 'Health', 'hurtEffect', path, 'Use it')
+    expect((scene.doc.entities[0] as unknown as { components: { behaviors: Record<string, Record<string, unknown>> } }).components.behaviors.Health).toEqual({ max: 3, hurtEffect: path })
+    delete withHealth.components.behaviors
+  })
+
+  it("a whole-file write by someone else during a slider drag is kept, with the drag on top (and its undo)", async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    const rate = (raw = read(path)) => raw.emitters[0]!.rate
+    const gesture = files.effectGesture<number>(() => path, (v) => `rate ${v}`, (v) => [{ emitter: 'flames', path: ['rate'], value: v }])
+    gesture.begin()
+    gesture.live(45)
+    // Claude rewrites the whole file meanwhile, from what it read before the drag: a new color and a new part.
+    disk.set(path, JSON.stringify({ ...FIRE, color: '#3080ff', emitters: [...FIRE.emitters, { name: 'sparks', rate: 10 }] }))
+    await files.reload(path)
+    for (let i = 0; i < 3; i++) await flush()
+    expect(read(path).color).toBe('#3080ff')
+    expect(rate()).toBe(45)
+    gesture.live(50)
+    gesture.end(55)
+    for (let i = 0; i < 3; i++) await flush()
+    const now = read(path)
+    expect(now.color).toBe('#3080ff')
+    expect(now.emitters.map((e) => e.name)).toEqual(['flames', 'smoke', 'sparks'])
+    expect(rate(now)).toBe(55)
+    expect(files._tunedKeys(path)).toEqual(['flames/rate'])
+    // Undo puts back the rate it had before the drag; Claude's change stays.
+    undo()
+    await flush()
+    expect(rate()).toBe(40)
+    expect(read(path).color).toBe('#3080ff')
+    expect(read(path).emitters).toHaveLength(3)
+  })
+
+  it("the AI's set during a slider drag stays, and the drag goes on from it", async () => {
+    const path = 'effects/fire.effect.json'
+    await open(path)
+    const gesture = files.effectGesture<number>(() => path, (v) => `rate ${v}`, (v) => [{ emitter: 'flames', path: ['rate'], value: v }])
+    gesture.begin()
+    gesture.live(45)
+    aiEdit = true
+    await files.aiChangeEffect(path, { color: '#30ff80', emitters: [{ name: 'smoke', rate: 7 }] }, false)
+    aiEdit = false
+    gesture.live(60)
+    gesture.end(60)
+    for (let i = 0; i < 3; i++) await flush()
+    const now = read(path)
+    expect(now.color).toBe('#30ff80')
+    expect(now.emitters[1]!.rate).toBe(7)
+    expect(now.emitters[0]!.rate).toBe(60)
   })
 
   it("a copy is made in the project's effect style: its palette (colors moved) and its look", async () => {

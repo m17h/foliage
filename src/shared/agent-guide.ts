@@ -9,7 +9,7 @@ import { RIG_GUIDE } from './rig/guide'
 import { BAKE_GUIDE } from './bake/guide'
 import { LOOK_GUIDE } from './look/guide'
 import { LAYERS_GUIDE } from './layers2d/guide'
-import { EFFECTS_GUIDE } from './effects/guide'
+import { EFFECTS_GUIDE, EFFECTS_LIBRARY_GUIDE } from './effects/guide'
 import { OBJECTS_GUIDE } from './objects/guide'
 import { CHARACTERS_GUIDE } from './animator/guide'
 import { SOUND_GUIDE } from './sound/guide'
@@ -807,6 +807,7 @@ export const GUIDE_TOPICS: Record<string, string> = {
   look: LOOK_GUIDE,
   layers: LAYERS_GUIDE,
   effects: EFFECTS_GUIDE,
+  'effects-library': EFFECTS_LIBRARY_GUIDE,
   characters: CHARACTERS_GUIDE,
   objects: OBJECTS_GUIDE,
   sound: SOUND_GUIDE,
@@ -834,7 +835,7 @@ export function buildEngineGuideFile(extra: readonly string[] = []): string {
 
 Written by the engine and refreshed whenever the project is opened in it:
 do not edit (changes are overwritten). Sections: Project layout; Scene files
-(Sprite sheets, 2D scenes); The look of 3D worlds (Materials and textures); Effects and weather; Game code (Behaviors, Parameters, Entity, Game,
+(Sprite sheets, 2D scenes); The look of 3D worlds (Materials and textures); Effects and weather; Built-in effects; Game code (Behaviors, Parameters, Entity, Game,
 Input, Physics, Sprites and 2D, 3D models, Shared motion, examples, Common
 mistakes); 2D layers; Effects and weather; Plan boards; Pixel art; Layered
 characters; Pixel art from 3D models; Characters; Reusable objects; Sliders;
@@ -849,6 +850,8 @@ ${LOOK_GUIDE}
 ${LAYERS_GUIDE}
 
 ${EFFECTS_GUIDE}
+
+${EFFECTS_LIBRARY_GUIDE}
 
 ${GAME_CODE_GUIDE}
 

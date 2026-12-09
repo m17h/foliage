@@ -1,11 +1,15 @@
 /**
  * The `effects` reference topic (engine_reference("effects")): effect files,
  * the `effect` component, weather and wind, game code, with worked
- * examples. Lists come from the schemas and the library so they never drift.
+ * examples; and the `effects-library` topic: every built-in by kind, with
+ * what it is for. Lists come from the schemas and the library so they never
+ * drift.
  */
-import { BLEND_MODES, EMITTER_SHAPES, PARTICLE_ALIGNS, PARTICLE_SHAPES } from './format'
+import { BLEND_MODES, EFFECT_CATEGORIES, EFFECT_PROPS, EMITTER_SHAPES, PARTICLE_ALIGNS, PARTICLE_SHAPES } from './format'
 import { BUILTIN_PALETTE_NAMES } from './picture'
-import { BUILTIN_EFFECTS } from './library'
+import { BUILTIN_EFFECTS, CATEGORY_LABELS } from './library'
+import { MAX_VARIANTS } from './takes'
+import { EFFECT_SOUNDS } from '../sound/library'
 import { BUILTIN_PICTURES } from './builtin-pictures'
 import { WEATHER_KINDS } from './weather'
 
@@ -22,9 +26,9 @@ game's signature moments (the player's attack, pickups, level-ups, getting
 hurt, a boss's moves, defeating an enemy) get the project's OWN effects,
 made in the project's effect style, with custom pictures where they help
 (a coin, a skull, runes, hand-drawn hit puffs): those make a game look like
-itself. Start from the closest built-in (\`view_effect\` with \`entity\` and
-\`set\` makes the object's own copy, in the style) or write one from scratch
-in \`effects/<name>.effect.json\`. Always look at what you made with
+itself. Start from the closest built-in (\`view_effect\` \`copyTo\` makes the
+project's own copy, in the style: below) or write one from scratch in
+\`effects/<name>.effect.json\`. Always look at what you made with
 \`view_effect\` (and \`check: true\` before calling it done), then in the
 game with \`play_game\` \`frames\`.
 
@@ -79,25 +83,51 @@ editor places them for you). The object needs no mesh; the editor shows a
 sparkle icon. Check what you made with \`view_effect\` (a contact sheet over
 time) and \`capture_viewport\`.
 
-Built-ins (\`builtin:<id>\`): ${BUILTIN_EFFECTS.map((e) => `\`${e.id}\` (${e.category}${e.loop === false ? ', once' : ''})`).join(', ')}.
+Built-ins (\`builtin:<id>\`, ${BUILTIN_EFFECTS.length} of them): engine_reference("effects-library")
+lists every one by kind with what it is for, whether it plays once and its sound.
 
 **Effect files** (\`effects/<name>.effect.json\`; every built-in is this
 format, so start from one: the inspector's "Make my own from this…" copies
-it into the project). An effect has \`name\`, \`category\`, \`tags\`, \`duration\` (s of
-one cycle; bursts and delays count from its start), \`loop\`, \`prewarm\`
-(starts as if already burning), \`color\` (its main color, for recoloring),
-\`extent\` (m across, for framing), \`emitters\` (1-12), optional \`light\`
-{ color, intensity, range, flicker 0-1, followBursts (flashes with bursts:
-explosions), fade, offset }, and \`pixel\` { size, colors, fps, palette } for
-the 2D version, and \`impact\` { shake, flash, hitStop } for how it hits
-(both below).
+it into the project). An effect has \`name\`, \`description\` (one plain
+sentence: what it is and where it goes; the picker shows it), \`category\`
+(one of ${code(EFFECT_CATEGORIES)}: where the picker lists it), \`tags\`,
+\`duration\` (s of one cycle; bursts and delays count from its start),
+\`loop\`, \`prewarm\` (starts as if already burning), \`color\` (its main
+color, for recoloring), \`extent\` (m across, for framing), \`emitters\`
+(1-12), optional \`light\` { color, intensity, range, flicker 0-1, followBursts
+(flashes with bursts: explosions), fade, offset }, \`props\` (scenery it
+brings in 3D, up to 4 of ${code(EFFECT_PROPS)}; the component's \`props:
+false\` hides it), \`sound\` (the sound it carries in scenes with automatic
+sound, a built-in or a project sound: loops while it plays, a one-shot when
+it starts; a copy of a built-in keeps the built-in's), \`pixel\` { size,
+colors, fps, palette, pixelsPerUnit (art pixels per meter; omitted: the
+scene's camera, else 16) } for the 2D version, and \`impact\` { shake, flash,
+hitStop } for how it hits (both below).
 
 **Changing an effect**: \`view_effect({ effect or entity, set: {...} })\` merges
 the change into the file and shows the result in one call: \`set\` is a
 partial effect (\`{ emitters: [{ name: "flames", rate: 60, forces: { gravity:
 -3 } }] }\`; emitters by name, a new name adds one, \`{ name, remove: true }\`
-removes one, \`null\` removes a field). On an object playing a built-in it
-makes that object's own copy first. The user also tunes effects by hand
+removes one, \`{ name: "smoke", rename: "soot" }\` renames one (its hand-set
+fields and the chains that start it follow; other fields in the same entry
+are merged into it), \`null\` removes a field). \`source: true\` adds the
+effect's JSON as written to the answer (a built-in's too): read it before
+rewriting or copying one.
+
+**Making a built-in the project's own.** Built-ins never change. \`view_effect({
+effect: "builtin:hit", copyTo: "effects/goblin-hit.effect.json" })\` copies it
+there (in the project's effect style, with its sound; the name comes from the
+file name; a path that exists is refused), then \`set\` in the same call
+changes the copy. To point what plays it at the copy, add \`entity\`: alone it
+repoints that object's effect component (only when it plays that built-in),
+and with \`use: "Health.hurtEffect"\` (behavior.setting) it sets that
+behavior setting of the object instead, one undo step. \`set\` on a built-in
+with \`entity\` also gives that object its own copy, but only when its effect
+component plays exactly that built-in; anything else is refused with what to
+pass. Copy before changing what a behavior uses (Pickup's \`effect\`, Health's
+\`hurtEffect\`...): the built-in stays as it is for every other object.
+
+**What the user set by hand.** The user also tunes effects by hand
 (Inspector › Particles: rate, lifetime, speed, gravity, size and color over
 life...). The editor records those fields in the file's \`hand\` record
 (\`"hand": { "flames": ["rate", "forces.gravity"], "@effect": ["loop"] }\`,
@@ -112,7 +142,7 @@ pinned values stay exactly like hand-set ones.
 **Takes (variations to choose from).** When the user wants options ("show me
 a few", "make it more magical", unsure what they want), show takes instead of
 changing the file: \`view_effect({ effect or entity, variants: [{...}, ...] })\`
-with 2-6 \`set\` patches, each a different direction (colors, motion, shape,
+with 1-${MAX_VARIANTS} \`set\` patches (3-4 is usual), each a different direction (colors, motion, shape,
 timing), in the effect's and the project's style. Nothing is written: you get
 one row per take ("Now" first) and the user sees the same takes in the effect
 workbench as "Claude's takes", where they keep one by clicking it (one undo
@@ -242,7 +272,7 @@ A smaller effect (component or spawn \`size\` under 1) never shrinks a picture b
 (pixel art scaled up in 3D looks blurry): then \`size\` sets the 3D look and the picture the 2D look.
 
 **The engine's own pixel art** (\`"file": "builtin:<name>"\`, no file needed, drawn in grays
-to take the part's colors: use \`tint: true\`): ${BUILTIN_PICTURES.map((p) => `\`builtin:${p.name}\` (${p.frames[0]![0]!.length}x${p.frames[0]!.length}${p.frames.length > 1 ? `, ${p.frames.length} frames` : ''}: ${p.description.split(':')[0]!.toLowerCase()})`).join(', ')}.
+to take the part's colors: use \`tint: true\`): ${BUILTIN_PICTURES.map((p) => `\`builtin:${p.name}\` (${p.frames[0]![0]!.length}x${p.frames[0]!.length}${p.frames.length > 1 ? `, ${p.frames.length} frames` : ''}: ${p.description.split(':')[0]!.replace(/[.\s]+$/, '').toLowerCase()})`).join(', ')}.
 The starter built-ins (coin-pickup, hit, defeat-puff...) use them with \`pixelOnly\`. The person
 copies one into the project to change it (the Picture row's "Edit a copy").
 
@@ -278,15 +308,20 @@ Palette row moves a whole effect onto a palette in one step).
 "hitStop": 60, "when": "start" }\`. \`shake\` 0-1 (0.1 a footstep thud, 0.3 a
 sword hit, 0.7+ a big explosion; seconds \`shakeTime\`), \`flash\` a color over
 the whole screen fading at once (0.2-0.5; white for hits, the effect's color
-for magic), \`hitStop\` ms the game freezes (40-80 for hits, 100-150 for a
+for magic), \`hitStop\` ms game time holds (40-80 for hits, 100-150 for a
 heavy finisher; at most 250, repeated freezes are capped so they never
-stall), \`when\` \`start\` (once as it plays) or \`bursts\` (every burst: each
+stall; it is a clock of its own, \`game.time.scale\` is never touched, so your
+slow motion stays yours), \`when\` \`start\` (once as it plays) or \`bursts\` (every burst: each
 hit of a volley). It plays in Play and exported games, not in the editor's
 view, and only for effects on screen; shake goes through the follow camera
 (\`camera-shake\` event) or the view itself. Players can turn shaking and
 flashing down (Settings › Shaking and flashing: full, less, off; Play menu ›
 Less shaking and flashing in the editor), so never carry meaning by a flash
-alone. Use it for the game's big moments only: the player's hits, getting
+alone. The engine's \`camera-shake\` events carry the strength after that
+setting, marked \`scaled: true\`: a camera of your own that listens uses
+\`strength\` as it is. For shakes and flashes your code makes, multiply by
+\`shakingAmount(game)\` (from 'engine': 1 full, 0.3 less, 0 off), or emit
+\`camera-shake\` without \`scaled\` and the follow camera applies it. Use it for the game's big moments only: the player's hits, getting
 hurt, explosions, a boss landing; never on ambient or looping effects. The
 user tunes it by hand in the Effect section (More › Impact: Shake, Flash,
 Freeze).
@@ -345,6 +380,31 @@ entity it follows or a point, \`to\` an entity, its id or name, or a point);
 chooses an effect is \`{ type: 'effect', default: 'dust-puff' }\` (the card
 shows the effect picker; the value is what \`spawn\` takes, \`''\` for none). The engine's character
 controllers play \`footstep-dust\` under each step on dusty ground
-(parameter \`footstepDust\`); the platformer plays \`jump-dust\` and \`land-dust\` with its
-\`dust\` parameter. Behaviors' effect defaults: Pickup \`coin-pickup\` (\`heal\` for healing
-pickups), Health \`hurt\` and \`defeat-puff\`, attacks \`hit\`.`
+(parameter \`footstepDust\`); with its \`dust\` parameter the platformer plays
+\`jumpDust\` and \`landDust\` (\`jump-dust\`, \`land-dust\`). Behaviors' effect
+defaults: Pickup \`coin-pickup\` (\`heal\` for healing pickups), Health \`hurt\`
+and \`defeat-puff\`, attacks \`hitEffect\` \`hit\`. Games made before these
+defaults keep the ones they had (\`hit-spark\`, no hurt effect, \`dust-puff\`,
+\`magic-sparkle\`, \`footstep-dust\`): the editor wrote those into their
+behaviors when they were opened, so a setting you see written is a choice.`
+
+/** One line per built-in: id, what it is (its description's first sentence, kept short), once, its sound. */
+const libraryLine = (e: (typeof BUILTIN_EFFECTS)[number]): string => {
+  const what = String(e.description ?? '').split(/\.(?:\s|$)/)[0]!.trim()
+  const short = what.length > 130 ? `${what.slice(0, 128).replace(/[\s,:;]+\S*$/, '')}…` : what
+  const sound = EFFECT_SOUNDS[e.id]
+  return `- \`${e.id}\`${e.loop === false ? ' (once)' : ''}: ${short}${sound ? ` [${sound.slice(8)}]` : ''}`
+}
+
+export const EFFECTS_LIBRARY_GUIDE = `## Built-in effects
+
+Every built-in (\`builtin:<id>\`, or the bare id in \`spawn\` and behavior
+settings), by kind: what it is for, "(once)" when it plays once, and [the
+sound it carries] in scenes with automatic sound. Look at one with
+\`view_effect\` before using it, and read its JSON with \`source: true\`. For
+the game's signature moments, copy the closest one (\`copyTo\`) and make it
+the game's own.
+
+${EFFECT_CATEGORIES.filter((c) => BUILTIN_EFFECTS.some((e) => e.category === c))
+  .map((c) => `### ${CATEGORY_LABELS[c]} (\`${c}\`)\n${BUILTIN_EFFECTS.filter((e) => e.category === c).map(libraryLine).join('\n')}`)
+  .join('\n\n')}`

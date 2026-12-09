@@ -15,22 +15,24 @@ import { MAX_VARIANTS } from './takes'
 export const effectRpcSchemas = {
   'effect.view': z.strictObject({
     effect: z.string().min(1).max(500).optional().describe('builtin:<id> or a project .effect.json path'),
-    entity: z.string().min(1).optional().describe('Or an object with an effect component (its settings apply)'),
+    entity: z.string().min(1).optional().describe('Or an object with an effect component'),
     times: z.array(z.number().min(0).max(60)).min(1).max(8).optional().describe('Seconds to show'),
     pixel: z.boolean().optional().describe('The 2D pixel-art version'),
     motion: z
       .strictObject({
         path: z.enum(['line', 'circle', 'swing']),
-        speed: z.number().min(0.1).max(60).default(4).describe('Meters per second'),
+        speed: z.number().min(0.1).max(60).default(4).describe('m/s'),
       })
-      .optional()
-      .describe('Moves it while it plays'),
+      .optional(),
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
     size: z.number().min(0.05).max(50).optional(),
-    set: z.record(z.string(), z.unknown()).optional().describe('Change the file first: merges (emitters by name, null removes); hand-set values stay unless force'),
+    copyTo: z.string().min(1).max(300).optional().describe('First copy it to this new project .effect.json'),
+    use: z.string().regex(/^[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*$/).optional().describe('With copyTo and entity: the behavior setting to repoint, "Health.hurtEffect"'),
+    set: z.record(z.string(), z.unknown()).optional().describe('Merged into the file first'),
     force: z.boolean().optional(),
-    check: z.boolean().optional().describe('Findings, each with a fix, instead of the numbers line'),
-    variants: z.array(z.record(z.string(), z.unknown())).min(1).max(MAX_VARIANTS).optional().describe('Takes: set patches shown side by side, not written; the user can keep one'),
+    check: z.boolean().optional().describe('Findings with fixes'),
+    source: z.boolean().optional().describe('Its JSON too'),
+    variants: z.array(z.record(z.string(), z.unknown())).min(1).max(MAX_VARIANTS).optional().describe('Takes: set patches, not written'),
   }),
 }
 

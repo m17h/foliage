@@ -688,26 +688,74 @@ export const SOUND_CATEGORY_LABELS: Record<SoundCategory, string> = {
 
 // --- sounds things carry ------------------------------------------------------------------
 
-/** The sound each built-in effect brings (scenes with automatic sound); missing: silent. */
+/**
+ * The sound each built-in effect brings (scenes with automatic sound); missing: silent. A copy of a
+ * built-in carries it in its own `sound` field (effects/library.ts `builtinEffectSource`), so it keeps
+ * it once it is the project's own. The first 26 built-ins keep what they had (footstep-dust,
+ * dust-puff, fireflies, falling-leaves, pollen, snow-puff, smoke-column and chimney-smoke stay
+ * silent: games made with them sound as they did). Ambient and background effects stay silent, and
+ * so do the movement puffs the character controllers play next to their own jump and land sounds.
+ * A behavior that plays its own sound with an effect carrying the same one is heard once
+ * (runtime/sound/system.ts `effectSpawned`).
+ */
 export const EFFECT_SOUNDS: Record<string, string> = {
+  // fire
   campfire: 'builtin:fire',
   torch: 'builtin:torch',
   embers: 'builtin:embers',
   sparks: 'builtin:sparks',
   explosion: 'builtin:explosion',
+  'explosion-small': 'builtin:explosion',
+  'explosion-big': 'builtin:explosion',
+  'mushroom-cloud': 'builtin:explosion',
+  fireball: 'builtin:torch',
+  brazier: 'builtin:fire',
+  burning: 'builtin:fire',
+  // smoke
+  steam: 'builtin:steam',
+  'smoke-bomb': 'builtin:pop',
+  'poison-cloud': 'builtin:bubbling',
+  // water
   'water-splash': 'builtin:splash',
   'waterfall-mist': 'builtin:waterfall',
   fountain: 'builtin:fountain',
   bubbles: 'builtin:bubbling',
-  steam: 'builtin:steam',
+  'rain-cloud': 'builtin:rain-light',
+  'sea-spray': 'builtin:shore',
+  // magic
   'magic-sparkle': 'builtin:sparkle',
   heal: 'builtin:heal',
   portal: 'builtin:portal',
   firework: 'builtin:firework',
   confetti: 'builtin:pop',
+  lightning: 'builtin:thunder',
+  laser: 'builtin:cast',
+  'buff-aura': 'builtin:power-up',
+  'summon-circle': 'builtin:portal',
+  'teleport-out': 'builtin:cast',
+  'teleport-in': 'builtin:sparkle',
+  'phoenix-rebirth': 'builtin:ignite',
+  // impacts
   'hit-spark': 'builtin:hit-metal',
   'muzzle-flash': 'builtin:shot',
   impact: 'builtin:thud',
+  hit: 'builtin:hit',
+  hurt: 'builtin:hurt',
+  'defeat-puff': 'builtin:pop',
+  'crit-hit': 'builtin:hit',
+  slash: 'builtin:swing',
+  'shield-block': 'builtin:hit-metal',
+  'bullet-impact': 'builtin:hit-metal',
+  'electric-hit': 'builtin:sparks',
+  // movement
+  dash: 'builtin:whoosh',
+  'skid-sparks': 'builtin:sparks',
+  // rewards
+  'coin-pickup': 'builtin:coin',
+  'level-up': 'builtin:level-complete',
+  'power-up': 'builtin:power-up',
+  'star-burst': 'builtin:sparkle',
+  'heart-pickup': 'builtin:pickup',
 }
 
 export const SURFACES = ['grass', 'dirt', 'stone', 'wood', 'sand', 'snow', 'water', 'metal'] as const

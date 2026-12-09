@@ -5,11 +5,14 @@
  *   - Shake goes out as the game's `camera-shake` event, so the follow camera
  *     shakes as it does for hits (FollowCamera2D); when nothing listens (most
  *     3D games, 2D games without it) the view itself shakes while it is drawn.
+ *     The event carries the strength after the player's setting (`scaled: true`),
+ *     so a camera of the game's own that listens follows the setting too.
  *   - Flash is a color over the game (under its HUD) that fades in real time.
- *   - Hit-stop freezes game time (`time.scale`) for a few milliseconds through
- *     a clock that never lets freezes stack into a stall (shared/effects/impact.ts).
- *     Physics simply takes no steps meanwhile; game code that changes
- *     `time.scale` during a freeze keeps its own value.
+ *   - Hit-stop holds game time for a few milliseconds on its own clock channel
+ *     (clock.ts `hitStop`), through a clock that never lets freezes stack into a
+ *     stall (shared/effects/impact.ts). Physics simply takes no steps meanwhile.
+ *     `time.scale` is never touched: game code's slow motion (saving and
+ *     restoring it) stays its own and can never leave the game frozen.
  *
  * Effects that start off screen play no impact. The player's Settings
  * ("Shaking and flashing": full, less, off) scale the shake and the flash.
@@ -19,11 +22,9 @@ import type { Impact } from '@shared/effects/format'
 import { HitStopClock, impactAmounts, shakingScale, SHAKING_SETTING } from '@shared/effects/impact'
 import { IMPACT_BURST, IMPACT_START } from './sim'
 
-/** `time.scale` while frozen by a hit-stop: not 0, so code that reads 0 as "a menu froze the game" is not confused, and it is told apart from the game's own values. */
-export const HIT_STOP_SCALE = 1e-4
-
 export interface ImpactGame {
-  readonly time: { scale: number }
+  /** The game's clock: `hitStop` holds game time without touching `scale` (clock.ts). */
+  readonly time: { hitStop: boolean }
   readonly events: { emit(name: string, payload?: unknown): void; listenerCount?(name: string): number }
   readonly settings: { get<T = unknown>(key: string, fallback?: T): T }
 }
@@ -32,8 +33,8 @@ const _p = new Vector3()
 
 export class ImpactDriver {
   private readonly hitStops = new HitStopClock()
-  /** The game's time.scale before the freeze (null: not frozen by us). */
-  private savedScale: number | null = null
+  /** Whether this driver holds the game's clock now. */
+  private holding = false
   private flashElement: HTMLDivElement | null = null
   private flashLeft = 0
   private flashTime = 0
@@ -59,7 +60,7 @@ export class ImpactDriver {
     if (!wanted || !this.onScreen(where)) return
     const scale = shakingScale(this.setting())
     const a = impactAmounts(impact, scale)
-    if (a.shake > 0) this.shake(impactAmounts(impact, 1).shake, scale, a.shakeSeconds)
+    if (a.shake > 0) this.shake(a.shake, a.shakeSeconds)
     if (a.flash > 0) this.flash(a.flashColor, a.flash, a.flashSeconds)
     if (a.hitStop > 0) this.freeze(a.hitStop, now)
   }
@@ -83,16 +84,16 @@ export class ImpactDriver {
     return Math.abs(_p.x) <= 1.3 && Math.abs(_p.y) <= 1.3 && _p.z <= 1
   }
 
-  /** `meters`: the shake before the player's setting, `scale`: the setting's share of it. */
-  private shake(meters: number, scale: number, seconds: number): void {
+  /** `meters`: the shake after the player's setting ("Shaking and flashing"). */
+  private shake(meters: number, seconds: number): void {
     const listeners = this.game.events.listenerCount?.('camera-shake') ?? 1
-    // Followers that shake by themselves get the event (as for hits); they scale every shake by the
-    // player's setting themselves (FollowCamera2D), so it carries the strength before the setting.
+    // Followers that shake by themselves get the event (as for hits), already scaled by the player's
+    // setting (`scaled`: FollowCamera2D does not scale it again; a game's own camera can use it as it is).
     if (listeners > 0) {
-      this.game.events.emit('camera-shake', { strength: meters, seconds })
+      this.game.events.emit('camera-shake', { strength: meters, seconds, scaled: true })
       return
     }
-    this.shakeStrength = Math.max(this.shakeLeft > 0 ? this.shakeStrength : 0, meters * scale)
+    this.shakeStrength = Math.max(this.shakeLeft > 0 ? this.shakeStrength : 0, meters)
     this.shakeLeft = Math.max(this.shakeLeft, seconds)
     this.shakeTime = 0
   }
@@ -122,22 +123,21 @@ export class ImpactDriver {
 
   private freeze(ms: number, now: number): void {
     const added = this.hitStops.request(ms, now)
-    if (added <= 0 || this.savedScale !== null) return
-    this.savedScale = this.game.time.scale
-    this.game.time.scale = HIT_STOP_SCALE
+    if (added <= 0) return
+    this.holding = true
+    this.game.time.hitStop = true
   }
 
   /** Whether a hit-stop holds the game now. */
   get frozen(): boolean {
-    return this.savedScale !== null
+    return this.holding
   }
 
   /** Every frame, in real seconds (the flash fades and the freeze ends on real time). */
   frame(realDt: number, now = performance.now()): void {
-    if (this.savedScale !== null && !this.hitStops.frozen(now)) {
-      // Code that set its own time.scale meanwhile (a menu, slow motion) keeps it.
-      if (this.game.time.scale === HIT_STOP_SCALE) this.game.time.scale = this.savedScale
-      this.savedScale = null
+    if (this.holding && !this.hitStops.frozen(now)) {
+      this.holding = false
+      this.game.time.hitStop = false
     }
     const dt = Math.max(0, Math.min(0.1, realDt))
     if (this.flashLeft > 0 && this.flashElement) {
@@ -175,8 +175,8 @@ export class ImpactDriver {
 
   /** A new scene (or the game stopped): no freeze, flash or shake carries over. */
   reset(): void {
-    if (this.savedScale !== null && this.game.time.scale === HIT_STOP_SCALE) this.game.time.scale = this.savedScale
-    this.savedScale = null
+    if (this.holding) this.game.time.hitStop = false
+    this.holding = false
     this.hitStops.reset()
     this.flashLeft = 0
     if (this.flashElement) this.flashElement.style.display = 'none'

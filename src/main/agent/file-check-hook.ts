@@ -12,6 +12,7 @@ import { relative, resolve, sep } from 'node:path'
 import { checkProjectFile, projectFileKind } from '../../shared/file-check'
 import { isGameCodePath } from '../game/type-check'
 import { insideProject, object } from './mapping'
+import { handBaselines } from './hand-baselines'
 
 const WRITERS = new Set(['Write', 'Edit', 'MultiEdit'])
 
@@ -32,7 +33,9 @@ export class WriteBefore {
     const file = object(toolInput).file_path
     if (typeof file !== 'string' || !file || !insideProject(file, cwd) || !HAND_KEEPING.some((suffix) => file.toLowerCase().endsWith(suffix))) return
     if (this.texts.size > 64) this.texts.clear()
-    this.texts.set(toolUseId, await readFile(resolve(cwd, file), 'utf8').catch(() => null))
+    const text = await readFile(resolve(cwd, file), 'utf8').catch(() => null)
+    // A broken text says nothing of what the user set by hand: the write is compared with the last valid one.
+    this.texts.set(toolUseId, handBaselines.baseline(resolve(cwd, file), projectPath(file, cwd), text))
   }
   take(toolUseId: string): string | null {
     const text = this.texts.get(toolUseId) ?? null
@@ -40,6 +43,8 @@ export class WriteBefore {
     return text
   }
 }
+
+const projectPath = (file: string, cwd: string) => relative(resolve(cwd), resolve(cwd, file)).split(sep).join('/')
 
 /** `typeReport`: a written game code file is type-checked too (errors in it listed first); `before`: the file's text before the write. */
 export async function checkWrittenFile(toolName: string, toolInput: unknown, cwd: string, typeReport?: TypeReport, before?: string | null): Promise<string | null> {
@@ -54,5 +59,7 @@ export async function checkWrittenFile(toolName: string, toolInput: unknown, cwd
   } catch {
     return null
   }
+  // A valid result is what the next write of it is compared with, if that one follows a broken write.
+  handBaselines.remember(resolve(cwd, file), path, text)
   return checkProjectFile(path, text, before)
 }

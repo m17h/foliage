@@ -23,6 +23,7 @@ import { NATURE_EFFECTS } from './library/nature'
 import { IMPACTS_EFFECTS } from './library/impacts'
 import { MOVEMENT_EFFECTS } from './library/movement'
 import { REWARDS_EFFECTS } from './library/rewards'
+import { EFFECT_SOUNDS } from '../sound/library'
 
 export type { Builtin } from './library/common'
 
@@ -64,18 +65,26 @@ export function builtinEffect(id: string): EffectDoc | null {
   if (cached) return cached
   const source = builtinSource(id)
   if (!source) return null
-  const { id: _id, ...fields } = source
-  const doc = EffectDocSchema.parse(fields)
+  const doc = EffectDocSchema.parse(fieldsOf(source))
   parsed.set(id, doc)
   return doc
 }
 
-/** A built-in as file text for copying into a project ("Make my own from this…"). */
+/** A built-in's own fields, with the sound it carries (sound/library.ts EFFECT_SOUNDS) written in. */
+function fieldsOf(source: Builtin): Record<string, unknown> {
+  const { id, ...fields } = source
+  const sound = (fields as { sound?: unknown }).sound ?? EFFECT_SOUNDS[id]
+  return sound ? { ...fields, sound } : fields
+}
+
+/**
+ * A built-in as file text for copying into a project ("Make my own from this…", Claude's copies,
+ * My effects): with its sound, so the copy sounds like the built-in in the editor and the game.
+ */
 export function builtinEffectSource(id: string): Record<string, unknown> | null {
   const source = builtinSource(id)
   if (!source) return null
-  const { id: _id, ...fields } = source
-  return { format: 'foliage.effect', version: 1, ...fields }
+  return { format: 'foliage.effect', version: 1, ...fieldsOf(source) }
 }
 
 export interface EffectInfo {

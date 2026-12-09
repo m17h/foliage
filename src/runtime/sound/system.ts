@@ -32,6 +32,8 @@ const _f = new Vector3()
 const _u = new Vector3()
 const _cam = new Vector3()
 const DOWN = new Vector3(0, -1, 0)
+/** Seconds within which a behavior's own sound and the same sound of the effect it spawned are one sound. */
+const SAME_SOUND_WINDOW = 0.1
 
 /** What the sound system needs to know about an object. */
 export interface SoundEntity {
@@ -229,6 +231,10 @@ export class SoundSystem implements Sounds {
   private spotsFor: AmbienceId | null | undefined = undefined
   private readonly carried = new Map<EffectCarrier, { handle: SoundHandle | null; wasPlaying: boolean; ref: string | null }>()
   private readonly spawned = new Set<{ anchor: Object3D; handle: SoundHandle; alive: () => boolean }>()
+  /** Spawned effects' sounds waiting for the frame's end (a behavior's own play of the same sound wins). */
+  private readonly effectSounds: { ref: string; anchor: Object3D; alive: () => boolean; at: number }[] = []
+  /** When each sound was last played by game code or a behavior (`play`), by ref. */
+  private readonly lastPlayed = new Map<string, number>()
   private water: { handle: SoundHandle; at: Vector3; volume: number } | null = null
   private waterCheck = 0
   private time = 0
@@ -274,6 +280,8 @@ export class SoundSystem implements Sounds {
     this.carried.clear()
     for (const s of this.spawned) s.handle.stop(0.2)
     this.spawned.clear()
+    this.effectSounds.length = 0
+    this.lastPlayed.clear()
     this.water?.handle.stop(0.5)
     this.water = null
     this.spots = []
@@ -338,6 +346,7 @@ export class SoundSystem implements Sounds {
     this.time += dt
     if (!engine) return
     this.placeEars()
+    this.startEffectSounds()
     const environment = this.host.environment()
     const settings = sceneSound(environment)
     const sceneVolume = settings?.volume ?? 1
@@ -550,14 +559,29 @@ export class SoundSystem implements Sounds {
     return own ? soundRef(own) : null
   }
 
-  /** game.effects.spawn: the effect's sound plays where it appears (one-shots), or follows it while it lasts (loops). */
+  /**
+   * game.effects.spawn: the effect's sound plays where it appears (one-shots), or follows it while it
+   * lasts (loops). It starts at the frame's end: when a behavior or game code plays the same sound
+   * that frame (Pickup's coin with the coin-pickup effect, Health's hurt with the hurt effect), it is
+   * heard once, whichever came first.
+   */
   effectSpawned(effect: string, anchor: Object3D, alive: () => boolean): void {
     if (!this.automatic || !this.engine) return
     const ref = this.effectSoundRef(effect)
     if (!ref) return
+    if (this.effectSounds.length > 64) this.effectSounds.shift()
+    this.effectSounds.push({ ref: soundRef(ref), anchor, alive, at: this.time })
+  }
+
+  private startEffectSounds(): void {
+    if (!this.effectSounds.length) return
     const volume = this.settings()?.volume ?? 1
-    const handle = this.play(ref, { at: { object3D: anchor }, volume })
-    if (handle instanceof SoundHandle) this.spawned.add({ anchor, handle, alive })
+    for (const s of this.effectSounds.splice(0)) {
+      const played = this.lastPlayed.get(s.ref)
+      if ((played !== undefined && played >= s.at - SAME_SOUND_WINDOW) || !s.alive()) continue
+      const handle = this.playSound(s.ref, { at: { object3D: s.anchor }, volume })
+      if (handle instanceof SoundHandle) this.spawned.add({ anchor: s.anchor, handle, alive: s.alive })
+    }
   }
 
   /** Water laps near the terrain's shore: the nearest water within reach, louder the closer. */
@@ -615,6 +639,11 @@ export class SoundSystem implements Sounds {
   // --- game.sound -----------------------------------------------------------------
 
   play(name: string, options: PlaySoundOptions = {}, owner: object | null = null, extra: { offsetRandom?: boolean } = {}): SoundInstance | null {
+    if (this.engine) this.lastPlayed.set(soundRef(name), this.time)
+    return this.playSound(name, options, owner, extra)
+  }
+
+  private playSound(name: string, options: PlaySoundOptions = {}, owner: object | null = null, extra: { offsetRandom?: boolean } = {}): SoundInstance | null {
     if (!this.engine) return null
     const ref = soundRef(name)
     const handle = new SoundHandle(ref)

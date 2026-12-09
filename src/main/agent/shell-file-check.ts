@@ -29,7 +29,8 @@
  */
 import { lstat, readdir, readFile, rm } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
-import { checkProjectFile, projectFileKind } from '../../shared/file-check'
+import { checkProjectFile, keepsHandRecord, projectFileKind } from '../../shared/file-check'
+import { handBaselines } from './hand-baselines'
 import { PROJECT_DATA_DIRS } from '../../shared/project'
 import { holdFileEvents } from '../project/file-event-hold'
 import { editorWriteSeq, lastEditorWrite, sha256Hex } from '../project/editor-writes'
@@ -50,6 +51,8 @@ const TEMP_FILE = /\.[0-9a-f]{16}\.tmp$/i
 const MAX_REPORTED = 6
 /** Scene text read before a command to find the ones holding locks (scenes are small; past this the rest can't be protected, and Claude and the user are told). */
 export const MAX_KEPT_BYTES = 50 * 1024 * 1024
+/** Effects and UI documents larger than this are not kept before a command (they are small). */
+const MAX_HAND_FILE = 256 * 1024
 
 type Stamps = Map<string, string>
 const lower = (name: string) => (process.platform === 'win32' || process.platform === 'darwin' ? name.toLowerCase() : name)
@@ -81,15 +84,22 @@ export async function listCheckable(root: string, checkable = true): Promise<Sta
   return out
 }
 
-/** Checks project files changed between two lists; a message for the agent, or null when all are fine. */
-export async function checkChangedFiles(root: string, before: Stamps, after: Stamps): Promise<string | null> {
+/**
+ * Checks project files changed between two lists; a message for the agent, or null when all are fine.
+ * `texts`: files that keep a `hand` record as they were before (what the user set by hand that the
+ * command dropped is said first, as for Claude's own writes).
+ */
+export async function checkChangedFiles(root: string, before: Stamps, after: Stamps, texts: ReadonlyMap<string, string> = new Map()): Promise<string | null> {
   const problems: string[] = []
   let more = 0
   for (const [path, stamp] of after) {
     if (before.get(path) === stamp || !projectFileKind(path)) continue
     let text: string
     try { text = await readFile(join(root, path), 'utf8') } catch { continue }
-    const problem = checkProjectFile(path, text)
+    const file = join(root, path)
+    const was = keepsHandRecord(path) ? handBaselines.baseline(file, path, texts.get(path) ?? null) : null
+    handBaselines.remember(file, path, text)
+    const problem = checkProjectFile(path, text, was)
     if (!problem) continue
     if (problems.length < MAX_REPORTED) problems.push(problem)
     else more++
@@ -106,6 +116,8 @@ interface Snapshot {
   locked: Map<string, Buffer>
   /** Scenes whose locks could not be found out (unreadable, or past the memory limit). */
   unchecked: string[]
+  /** Effects and UI documents (they keep a `hand` record): their text, by project path. */
+  hand: Map<string, string>
   /** The editor-write number when the list was taken (editor-writes.ts). */
   since: number
 }
@@ -116,8 +128,18 @@ export async function takeSnapshot(root: string, maxKept = MAX_KEPT_BYTES): Prom
   const stamps = await listCheckable(root, false)
   const locked = new Map<string, Buffer>()
   const unchecked: string[] = []
+  const hand = new Map<string, string>()
   let read = 0
-  for (const path of stamps.keys()) {
+  for (const [path, stamp] of stamps) {
+    // Effects and UI documents with hand-set values: a script that rewrites one is checked like a write.
+    if (keepsHandRecord(path)) {
+      if (Number(stamp.split(':')[0]) > MAX_HAND_FILE || read > maxKept) continue
+      const text = await readFile(join(root, path), 'utf8').catch(() => null)
+      if (text === null) continue
+      read += text.length
+      hand.set(path, text)
+      continue
+    }
     if (!isScenePath(path)) continue
     if (read > maxKept) { unchecked.push(path); continue }
     let bytes: Buffer
@@ -129,7 +151,7 @@ export async function takeSnapshot(root: string, maxKept = MAX_KEPT_BYTES): Prom
     if (read > maxKept) { unchecked.push(path); continue }
     if (lockedScene(bytes.toString('utf8'))) locked.set(path, bytes)
   }
-  return { stamps, locked, unchecked, since }
+  return { stamps, locked, unchecked, hand, since }
 }
 
 const say = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -226,7 +248,7 @@ export class ShellFileCheck {
         }
       }
       const { messages, failures, keptAside } = await guardLocks(this.root, before, now)
-      const problems = await checkChangedFiles(this.root, before.stamps, now.stamps)
+      const problems = await checkChangedFiles(this.root, before.stamps, now.stamps, before.hand)
       const types = await this.typesAfter(before.stamps, now.stamps)
       const unchecked = [...new Set(before.unchecked.filter((p) => before.stamps.get(p) !== now.stamps.get(p)))]
       const notices: string[] = []

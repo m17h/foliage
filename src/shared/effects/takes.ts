@@ -19,7 +19,7 @@
  * strip change the same things the same way. Pure and unit tested.
  */
 import { hexToRgb, hslToRgb, makeRecolor, rgbToHsl, seededRandom } from './curves'
-import { applyOps, handRecord, HAND_EFFECT_KEY, isPlainObject, markHand, mergeEffect, readField, sameValue, tidy, type EffectRaw, type FieldOp, type FieldTarget, type TunedValue } from './edit'
+import { applyOps, compactHandFields, handRecord, HAND_EFFECT_KEY, isPlainObject, markHand, mergeEffect, readField, sameValue, tidy, type EffectRaw, type FieldOp, type FieldTarget, type TunedValue } from './edit'
 import { partKind, validateEffect, type EffectDoc, type Emitter, type Gradient, type Range } from './format'
 import { paletteMatcher } from './picture'
 
@@ -92,7 +92,7 @@ export function setPinned(raw: EffectRaw, targets: readonly FieldTarget[], on: b
     const field = t.path.join('.')
     const list = hand[key] ?? []
     if (on) {
-      if (!list.some((f) => pathsTouch(f, field))) hand[key] = [...list, field]
+      if (!list.some((f) => pathsTouch(f, field))) hand[key] = compactHandFields([...list, field])
     } else hand[key] = list.filter((f) => !pathsTouch(f, field))
   }
   const tidyHand = Object.fromEntries(Object.entries(hand).filter(([, list]) => list.length > 0))

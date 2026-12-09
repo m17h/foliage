@@ -266,7 +266,7 @@ for the sections that answer it. Topics:
 - \`sprites\`: sprite API, sheets, pixel-perfect cameras. \`models\`:
   \`entity.model\`, clips, bones, shared motion.
 - \`look\` (3D moods, sky, fog, grade), \`materials\` (layered surfaces,
-  decals), \`effects\` (particles, weather), \`layers\` (2D layers, light,
+  decals), \`effects\` (particles, weather; \`effects-library\`: every built-in), \`layers\` (2D layers, light,
   moods), \`terrain\`, \`objects\` (reusable objects, place_objects), \`sound\`,
   \`sliders\` (the Tuning panel), \`filters\` (screen filters), \`boards\` (plans), \`ui\` (menus, HUD panels, screens), \`examples\`,
   \`pause\` (the paused game: pick, pictures from elsewhere, fromGame).

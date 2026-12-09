@@ -56,6 +56,23 @@ describe('the file check after a shell command', () => {
     expect(problem).not.toContain('old-broken')
   })
 
+  it('tells what the user set by hand that a command dropped from an effect or a UI document', async () => {
+    const effect = (rate: number, hand: boolean) => JSON.stringify({ format: 'foliage.effect', version: 1, name: 'Fire', emitters: [{ name: 'flames', rate }, { name: 'smoke', rate: 2 }], ...(hand ? { hand: { flames: ['rate'] } } : {}) })
+    await put('effects/fire.effect.json', effect(40, true))
+    await put('effects/plain.effect.json', effect(40, false))
+    const check = new ShellFileCheck(dir)
+    await check.start('call-1')
+    // A script (sed, a Node script) rewrites both: the hand-set rate and the record are gone from one.
+    await put('effects/fire.effect.json', effect(70, false))
+    await put('effects/plain.effect.json', effect(70, false))
+    const result = await check.finish('call-1')
+    expect(result.message).toContain('effects/fire.effect.json: The user set these by hand')
+    expect(result.message).toContain('flames rate')
+    expect(result.message).not.toContain('plain.effect.json')
+    // Snapshots keep the text of effects and UI documents before a command.
+    expect((await takeSnapshot(dir)).hand.get('effects/fire.effect.json')).toBe(effect(70, false))
+  })
+
   it('type-checks game code a command made, changed or removed, and says nothing when no code changed', async () => {
     await put('behaviors/Old.ts', 'export {}')
     const calls: (readonly string[])[] = []

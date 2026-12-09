@@ -10,6 +10,8 @@ engine_reference("layers")). Two kinds, both off until set:
 
 **Things that block light.** \`environment.light2d.shadows\`: { \`on\` (true),
 \`softness\` 0-1 (0.5; each light's own \`softness\` widens its penumbra too),
+\`darkness\` 0-1 (0.75; how much of the fill light the shadow takes away too, so
+shadows read in dark scenes; 0 blocks only the light itself),
 \`quality\` \`auto\` (the scene's) | \`low\` (3 lights cast at once) | \`medium\` |
 \`high\` (6) }. Then walls and solid tiles of tile maps block light (not water,
 slopes or one-way platforms; a map's \`"blocksLight": false\`, or a terrain's in

@@ -97,12 +97,16 @@ describe('clicking particles in the paused game', () => {
     run(2, camera)
     let covered = 0
     const grid = Array.from({ length: 21 * 21 }, (_, i) => [((i % 21) / 10) - 1, (Math.floor(i / 21) / 10) - 1])
-    for (const [x, y] of grid) {
-      if (covered >= 3) break
-      const hits = pickWorld(t.world, camera, x!, y!, { max: 8, backdrops: true }).filter((h) => h.effect?.spawned && h.effect.ref === 'builtin:fireflies')
-      if (hits.length) {
-        expect(hits[0]!.backdropWhy).toBe('cover')
-        covered++
+    // Fireflies are few, random and fade in and out: look again a little later when none is under the grid.
+    for (let look = 0; look < 8 && covered === 0; look++) {
+      if (look) run(0.5, camera)
+      for (const [x, y] of grid) {
+        if (covered >= 3) break
+        const hits = pickWorld(t.world, camera, x!, y!, { max: 8, backdrops: true }).filter((h) => h.effect?.spawned && h.effect.ref === 'builtin:fireflies')
+        if (hits.length) {
+          expect(hits[0]!.backdropWhy).toBe('cover')
+          covered++
+        }
       }
     }
     expect(covered).toBeGreaterThan(0)

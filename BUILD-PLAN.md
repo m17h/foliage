@@ -465,6 +465,20 @@ noted. The owner lifted the freeze for this area.
 
 **Then:** two independent hands-on reviews (UI, and Claude's path/robustness), fixes, the full checks.
 
+**Status 2026-12-09:** all nine built by Opus agents in two waves (each in its own worktree), merged
+with the overlaps combined by hand, reviewed hands-on by two independent Opus reviewers (UI and look;
+Claude's path and robustness), and all their findings fixed by three more agents. 4291 unit tests and
+24/24 UI scenarios pass. Found on the way: the sprite/tile pixel-snap shader patch had never applied
+(three.js names the chunk `project_vertex`), fixed in C9; tile map changes never reached a running or
+paused game (painting, settings, Claude's edits), fixed in the review round with a new `settings` op
+for Claude and hand edits merged on file reloads. Older projects render the same except the snap fix
+(sprites at in-between positions now land on whole screen pixels).
+Known small gaps: side-view water reflects the whole picture (per-object "doesn't reflect" is top-down
+only); parallax layers neither cast nor receive 2D shadows; top-down torch light is short, so shadows
+in generated dungeons are short; animations can't key single chain segments; glow halos in blurred
+layers stay sharp.
+Next: the owner tries it (a night level with torches, water, swaying plants, a dissolve and an iris).
+
 ---
 
 ## 5. Phase 3: Next (about 1–2 months)
@@ -1061,3 +1075,15 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   panel (paused game and Preview screens); the type-check test runs in its own lane after the rest.
 - 2026-12-08: Gaussian splats removed completely (code, Settings › Experimental, World Labs/Brush/COLMAP, AI tools and guide, `fzstd`); old projects' splat components are dropped on load with one console line.
 - 2026-12-09: 4h Effects that are yours done (owner approved building all of it on 2026-12-08): Step 0 (hand record in effect files, effect picker for behavior settings, click particles while paused), the effect workbench with full hand controls, custom particle pictures and pixel-art fixes, project effect style, Claude's eyes (`view_effect` motion/check/variants/copyTo/source, `play_game` frames), impact (shake/flash/hit-stop), takes and pins, 2D ground, beams, object trails, tags/search/thumbnail cache, My effects + `.effect` packages, library 26 -> 79 with a quality gate and gallery. Review fixes: built-in copies keep their sound (51 built-ins have sounds), older projects keep their old behavior defaults via a one-time upgrade, hit-stop no longer touches `time.scale`, hand-edit guard covers retries after broken writes and shell commands, a file-watcher race that could undo quick edits fixed, kit NumberField no longer shows stale text.
+- 2026-12-09: 4i 2D comes alive (owner approved building all of it): bending effects (heat haze,
+  shockwave, swirl, wobble) and sprites that break into their pixels or dissolve; colour cycling on pixel
+  ramps, sprites and tile maps; scene transitions (fade, dissolve, iris, wipe, pixelate, shutter); rig
+  chains, legs that step and bending painted parts with four examples; wind and touch for sprites and
+  plant tiles; 2D water that reflects, waves and wobbles (tile maps and a Water area); shadows from 2D
+  light (walls, solid tiles and marked sprites block light; shadows that lean away from lights); layer
+  haze and blur with Add depth; a steady follow camera and optional Pixel-art motion. C1 (smooth pixel
+  camera) was measured first and not needed: scrolling was already in whole screen pixels. Review fixes:
+  tile map changes reach the running and paused game, a `settings` op in `tilemap_edit`, nested
+  settings merge in `update_entity`, sway/occluder removal kept on copies, new reference topics
+  (`light2d-shadows`, `wind`), tool budget 74,000 with a 4i allotment, readable bend thumbnails and
+  stronger built-ins, shadow darkness and a hint when nothing blocks light, perceptual haze.

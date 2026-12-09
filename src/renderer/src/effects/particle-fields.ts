@@ -176,7 +176,9 @@ export function pictureOps(value: string, raw: EffectRaw, emitter: string): Fiel
   const before = readField(raw, { emitter, path: ['render', 'picture'] })
   const keep = isPlainObject(before) ? before : {}
   const next: Record<string, unknown> = { file: value }
-  for (const key of ['play', 'fps', 'loop', 'tint']) if (keep[key] !== undefined) next[key] = keep[key]
+  for (const key of ['play', 'fps', 'loop', 'tint', 'pixelOnly']) if (keep[key] !== undefined) next[key] = keep[key]
+  // The engine's own pictures are drawn in grays to take the part's colors.
+  if (pictureKind(value) === 'builtin' && next.tint === undefined) next.tint = true
   return [set(emitter, ['render', 'picture'], next)]
 }
 
@@ -521,6 +523,20 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
     control: { kind: 'switch' },
     when: hasPicture,
   },
+  {
+    id: 'picturePixelOnly',
+    scope: 'emitter',
+    path: ['render', 'picture', 'pixelOnly'],
+    label: 'Only in pixel art',
+    hint: 'Draws the picture in 2D pixel art only; smooth 3D draws an engine picture instead (chosen below)',
+    group: 'look',
+    only: 'workbench',
+    control: { kind: 'switch' },
+    when: hasPicture,
+    read: (e) => e.render.picture?.pixelOnly ?? false,
+    write: (value, _raw, emitter) => [set(emitter, ['render', 'picture', 'pixelOnly'], value ? true : undefined)],
+  },
+  { id: 'pictureSmoothShape', scope: 'emitter', path: ['render', 'shape'], label: 'In 3D', hint: 'The engine picture smooth 3D draws instead of the pixel art picture', group: 'look', only: 'workbench', control: { kind: 'select', options: opt(PARTICLE_SHAPES, PICTURE_LABELS) }, when: (e) => !!e.render.picture?.pixelOnly },
   { id: 'pictureColumns', scope: 'emitter', path: ['render', 'picture', 'columns'], label: 'Frames across', hint: 'The image is a sheet of frames: how many across', group: 'look', control: { kind: 'number', min: 1, max: 64, step: 1, precision: 0 }, when: (e) => !!e.render.picture && pictureKind(e.render.picture.file) === 'image' },
   { id: 'pictureRows', scope: 'emitter', path: ['render', 'picture', 'rows'], label: 'Frames down', hint: 'The image is a sheet of frames: how many down', group: 'look', control: { kind: 'number', min: 1, max: 64, step: 1, precision: 0 }, when: (e) => !!e.render.picture && pictureKind(e.render.picture.file) === 'image' },
   {
@@ -545,7 +561,7 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
     group: 'look',
     only: 'workbench',
     control: { kind: 'text' },
-    when: (e) => !!e.render.picture && pictureKind(e.render.picture.file) !== 'image',
+    when: (e) => !!e.render.picture && (pictureKind(e.render.picture.file) === 'pixel' || pictureKind(e.render.picture.file) === 'sheet'),
     read: (e) => e.render.picture?.animation ?? '',
     write: (value, _raw, emitter) => [set(emitter, ['render', 'picture', 'animation'], String(value ?? '').trim() || undefined)],
   },

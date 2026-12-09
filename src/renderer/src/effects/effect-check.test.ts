@@ -46,13 +46,13 @@ describe('measuring', () => {
     expect(loop.lastAlive).toBe(Infinity)
   })
 
-  it('built-ins: no budget, lingering or invisible-tail warnings at the default budget except the known hit debris', () => {
+  it('built-ins: no budget, lingering or invisible-tail warnings at the default budget', () => {
     const noisy: string[] = []
     for (const e of BUILTIN_EFFECTS) {
       const doc = builtinEffect(e.id)!
       for (const f of effectFindings(doc, measureEffect(doc), ctx(null))) if (f.severity !== 'info') noisy.push(`${e.id}:${f.id}`)
     }
-    expect(noisy).toEqual(['impact:linger'])
+    expect(noisy).toEqual([])
   })
 })
 

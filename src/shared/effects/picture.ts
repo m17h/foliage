@@ -16,14 +16,17 @@ import { BUILTIN_PALETTES, builtinPalette } from '../pixel/palettes'
 import { rgbToOklab } from '../pixel/color'
 import { isImagePath, isSpriteSheetPath } from '../sprite'
 import { readField, type EffectRaw, type FieldOp } from './edit'
+import { isBuiltinPicture } from './builtin-pictures'
 import type { EffectDoc, Gradient, PicturePlayMode } from './format'
 
 // --- picture files ----------------------------------------------------------------------------
 
-export type PictureKind = 'pixel' | 'sheet' | 'image'
+/** A pixel art document, a sprite sheet, an image, or one of the engine's own pictures (`builtin:sparkle`). */
+export type PictureKind = 'pixel' | 'sheet' | 'image' | 'builtin'
 
 /** What kind of file a picture is, or null when it cannot be one. */
 export function pictureKind(path: string): PictureKind | null {
+  if (isBuiltinPicture(path)) return 'builtin'
   const lower = path.toLowerCase()
   if (lower.endsWith('.pixel.json')) return 'pixel'
   if (isSpriteSheetPath(lower)) return 'sheet'
@@ -34,7 +37,8 @@ export function pictureKind(path: string): PictureKind | null {
 /** Project files an effect reads besides itself (pictures, a palette file): for loading, reloading and exports. */
 export function effectFiles(doc: EffectDoc): string[] {
   const out = new Set<string>()
-  for (const e of doc.emitters) if (e.render.picture) out.add(e.render.picture.file)
+  // Built-in pictures ship inside the engine: no file to load, copy or export.
+  for (const e of doc.emitters) if (e.render.picture && !isBuiltinPicture(e.render.picture.file)) out.add(e.render.picture.file)
   const palette = doc.pixel.palette
   if (typeof palette === 'string' && isPaletteFile(palette)) out.add(palette)
   return [...out]
@@ -189,6 +193,7 @@ export function paletteOps(raw: EffectRaw, spec: string | readonly string[] | un
   }
   effectColor(['color'])
   effectColor(['light', 'color'])
+  effectColor(['impact', 'flash', 'color'])
   const emitters = Array.isArray(raw.emitters) ? raw.emitters : []
   for (const e of emitters) {
     const name = e && typeof e === 'object' && typeof (e as { name?: unknown }).name === 'string' ? (e as { name: string }).name : 'main'

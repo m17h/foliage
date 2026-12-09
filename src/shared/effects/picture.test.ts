@@ -10,11 +10,13 @@ describe('particle pictures in effect files', () => {
       const doc = builtinEffect(b.id)!
       expect(Object.keys(doc.pixel), b.id).not.toContain('fps')
       expect(Object.keys(doc.pixel), b.id).not.toContain('palette')
-      for (const e of doc.emitters) expect(Object.keys(e.render), b.id).not.toContain('picture')
       expect(doc.pixel.fps).toBeUndefined()
       expect(doc.pixel.palette).toBeUndefined()
-      for (const e of doc.emitters) expect(e.render.picture).toBeUndefined()
+      // Built-ins only ever draw the engine's own pictures (they need no files).
+      for (const e of doc.emitters) if (e.render.picture) expect(e.render.picture.file, b.id).toMatch(/^builtin:/)
     }
+    const plain = validateEffect({ emitters: [{ render: { shape: 'spark' } }] })
+    expect(plain.ok && Object.keys(plain.doc.emitters[0]!.render)).not.toContain('picture')
   })
 
   it('reads a picture with its defaults, and names what is wrong', () => {
@@ -38,6 +40,7 @@ describe('particle pictures in effect files', () => {
     expect(pictureKind('a/b.sprite.json')).toBe('sheet')
     expect(pictureKind('a/b.pixel.json')).toBe('pixel')
     expect(pictureKind('a/b.txt')).toBeNull()
+    expect(pictureKind('builtin:sparkle')).toBe('builtin')
   })
 })
 

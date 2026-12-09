@@ -125,6 +125,7 @@ export function effectColors(doc: EffectDoc): string[] {
   const add = (list: string[]) => list.forEach((c) => out.add(hex6(c)))
   add([doc.color])
   if (doc.light) add([doc.light.color])
+  if (doc.impact?.flash) add([doc.impact.flash.color])
   for (const e of doc.emitters) {
     add(gradientColors(e.color))
     if (e.palette) add(e.palette)

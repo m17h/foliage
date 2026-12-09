@@ -31,6 +31,7 @@
 import { z } from 'zod'
 import { formatField } from '../naming'
 import { BUILTIN_PALETTES } from '../pixel/palettes'
+import { BUILTIN_PICTURE_NAMES, builtinPicture, isBuiltinPicture } from './builtin-pictures'
 
 export const EFFECT_FORMAT = 'foliage.effect'
 export const EFFECT_VERSION = 1
@@ -38,7 +39,7 @@ export const EFFECT_FILE_SUFFIX = '.effect.json'
 /** Built-in effects are named `builtin:<id>` (see ./library). */
 export const BUILTIN_EFFECT_PREFIX = 'builtin:'
 
-export const EFFECT_CATEGORIES = ['fire', 'smoke', 'water', 'magic', 'nature', 'impacts', 'other'] as const
+export const EFFECT_CATEGORIES = ['fire', 'smoke', 'water', 'magic', 'nature', 'impacts', 'movement', 'rewards', 'other'] as const
 export type EffectCategory = (typeof EFFECT_CATEGORIES)[number]
 
 export const EMITTER_SHAPES = ['point', 'sphere', 'box', 'cone', 'disc', 'circle', 'line'] as const
@@ -233,7 +234,7 @@ export type PicturePlayMode = (typeof PICTURE_PLAY_MODES)[number]
  * particle's size there.
  */
 export const PictureSchema = z.strictObject({
-  /** Project path: `effects/coin.pixel.json`, `art/puff.png`, `art/runes.sprite.json`. */
+  /** Project path: `effects/coin.pixel.json`, `art/puff.png`, `art/runes.sprite.json`; or one of the engine's own (`builtin:sparkle`). */
   file: z.string().min(1).max(500),
   /** Images only: frames across and down (a sprite sheet read left to right, top to bottom). */
   columns: z.number().int().min(1).max(64).default(1),
@@ -250,6 +251,8 @@ export const PictureSchema = z.strictObject({
   loop: z.boolean().default(true),
   /** Multiply the picture by the color over life (white art takes the effect's colors); off keeps the picture's own colors. */
   tint: z.boolean().default(false),
+  /** Only pixel art (2D) draws the picture; smooth drawing (3D) draws the part's engine `shape` instead. */
+  pixelOnly: z.boolean().optional(),
 })
 export type Picture = z.infer<typeof PictureSchema>
 
@@ -579,7 +582,11 @@ function integrity(doc: EffectDoc): { error: string | null; warnings: string[] }
   if (doc.emitters.every((e) => triggered.has(e.name))) return { error: 'emitters: every emitter is a sub-emitter, so nothing starts the effect.', warnings }
   for (const e of doc.emitters) {
     const picture = e.render.picture
-    if (picture && !PICTURE_FILE.test(picture.file)) return { error: `emitters.${e.name}.render.picture.file: "${picture.file}" is not a picture. Use a project *.pixel.json, *.sprite.json or image (png, jpg, webp, gif).`, warnings }
+    if (picture && isBuiltinPicture(picture.file)) {
+      if (!builtinPicture(picture.file)) return { error: `emitters.${e.name}.render.picture.file: there is no built-in picture "${picture.file}". Built-ins: ${BUILTIN_PICTURE_NAMES.map((n) => `builtin:${n}`).join(', ')}.`, warnings }
+      continue
+    }
+    if (picture && !PICTURE_FILE.test(picture.file)) return { error: `emitters.${e.name}.render.picture.file: "${picture.file}" is not a picture. Use a project *.pixel.json, *.sprite.json or image (png, jpg, webp, gif), or a built-in picture (${BUILTIN_PICTURE_NAMES.map((n) => `builtin:${n}`).join(', ')}).`, warnings }
   }
   const palette = doc.pixel.palette
   if (typeof palette === 'string' && !/\.(pixel|pixelstyle)\.json$/i.test(palette) && !BUILTIN_PALETTES.some((p) => p.name === palette.toLowerCase())) {

@@ -201,7 +201,9 @@ export class EffectView {
       buffer.setUsage(DynamicDrawUsage)
       const geometry = this.instancedGeometry(buffer)
       const brightness = this.pixel > 0 ? Math.min(1.15, Math.max(0.85, def.brightness)) : def.brightness
-      const picture = def.render.picture && options.pictures ? options.pictures.picture(def.render.picture) : null
+      // A picture made for pixel art only (`pixelOnly`) leaves smooth drawing to the part's engine shape.
+      const pictured = def.render.picture && !(def.render.picture.pixelOnly && this.pixel === 0) ? def.render.picture : null
+      const picture = pictured && options.pictures ? options.pictures.picture(pictured) : null
       const materialOptions: ParticleMaterialOptions = {
         shape: def.render.shape,
         blend: def.render.blend,
@@ -228,7 +230,7 @@ export class EffectView {
       mesh.raycast = () => {}
       mesh.userData.effectPart = true
       // Big soft particles cost the most fill: the effects pass may draw them at half resolution.
-      mesh.userData.effectHeavy = !def.render.picture && ['smoke', 'soft', 'glow', 'flame'].includes(def.render.shape) && sim.startSize[1] >= 0.35
+      mesh.userData.effectHeavy = !pictured && ['smoke', 'soft', 'glow', 'flame'].includes(def.render.shape) && sim.startSize[1] >= 0.35
       if (!sim.local) {
         // World-space particles: draw with an identity model matrix.
         mesh.matrixAutoUpdate = false
@@ -677,7 +679,9 @@ export class EffectView {
         loop: picture.loop,
         repeats: def.render.frames,
         tint: picture.tint,
-        referenceSize: pictureReferenceSize(def),
+        // A smaller effect (size under 1) never shrinks pixel art pictures below their own pixels (that would
+        // drop pixels of the art); a bigger one grows them in whole steps, and size over life still shrinks them.
+        referenceSize: pictureReferenceSize(def) * Math.min(1, this.sim.sizeScale),
       })
     }
     if (this.paletteOn) {

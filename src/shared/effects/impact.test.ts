@@ -10,8 +10,19 @@ import { ImpactSchema, MAX_HIT_STOP_MS, validateEffect } from './format'
 import { HIT_STOP_BUDGET_MS, HIT_STOP_REST_MS, HitStopClock, impactAmounts, MAX_FLASH, nextImpact, SHAKE_METERS, shakingLevel, shakingScale } from './impact'
 
 describe('impact in effect files', () => {
-  it('is optional: built-ins and old files have none and parse as before', () => {
-    for (const e of BUILTIN_EFFECTS) expect(builtinEffect(e.id)!.impact, e.id).toBeUndefined()
+  it('is optional: old files and ambient built-ins have none and parse as before; only big one-shot moments carry one', () => {
+    for (const e of BUILTIN_EFFECTS) {
+      const doc = builtinEffect(e.id)!
+      if (doc.loop) expect(doc.impact, e.id).toBeUndefined()
+    }
+    for (const id of ['campfire', 'explosion', 'hit-spark', 'dust-puff', 'coin-pickup', 'jump-dust', 'land-dust', 'menu-sparkle']) expect(builtinEffect(id)!.impact, id).toBeUndefined()
+    // Gentle defaults: a small shake and a short freeze at most.
+    for (const id of ['hit', 'hurt', 'defeat-puff']) {
+      const impact = builtinEffect(id)!.impact!
+      expect(impact.shake, id).toBeLessThanOrEqual(0.25)
+      expect(impact.hitStop, id).toBeGreaterThanOrEqual(40)
+      expect(impact.hitStop, id).toBeLessThanOrEqual(100)
+    }
     const raw = builtinEffectSource('explosion')!
     const checked = validateEffect(raw)
     expect(checked.ok && checked.doc.impact).toBe(undefined)

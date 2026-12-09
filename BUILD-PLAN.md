@@ -438,29 +438,29 @@ works in 2D on several kinds of game, and leaves existing projects looking as th
 noted. The owner lifted the freeze for this area.
 
 **Wave 1:**
-- [ ] C1 **Smooth pixel camera**: pixel-perfect cameras scroll smoothly (the finished picture is
-  shifted by the leftover fraction of an art pixel, per parallax layer) while art stays on its grid;
-  a camera setting turns it back to snapped scrolling (M)
-- [ ] C2 **Bending effects and breaking sprites**: a distortion part in effects (heat haze, shockwave
+- [x] (done 2026-12-09) C1 **Smooth pixel camera**: measured first: the camera already scrolls in whole
+  screen pixels (a code comment said art pixels; fixed). The real problem was a followed player wobbling
+  ±1 px; fixed in C9 (steady follow), with an optional "Pixel-art motion" camera setting (M)
+- [x] (done 2026-12-09) C2 **Bending effects and breaking sprites**: a distortion part in effects (heat haze, shockwave
   ring, swirl, wobble) drawn in 2D (whole art pixels) and 3D; sprites that break into their own pixels
   and dissolve away (with an edge glow); workbench controls and library entries (L)
-- [ ] C3 **Colour cycling**: palette ramps (Pixel Studio) and any sprite's colours can cycle over time
+- [x] (done 2026-12-09) C3 **Colour cycling**: palette ramps (Pixel Studio) and any sprite's colours can cycle over time
   (waterfalls, lava, runes), loop or back-and-forth, with a speed; tile maps too (M)
-- [ ] C4 **Scene transitions**: fade, pixel dissolve, iris (to a point such as the player), wipe and
+- [x] (done 2026-12-09) C4 **Scene transitions**: fade, pixel dissolve, iris (to a point such as the player), wipe and
   pixelate for scene changes and the finish-a-game screens, with colour and time (S–M)
-- [ ] C5 **Creatures that animate themselves and painted characters that bend**: rig chains (tails,
+- [x] (done 2026-12-09) C5 **Creatures that animate themselves and painted characters that bend**: rig chains (tails,
   tentacles, snakes, scarves) that follow and wave, legs that step on their own, and smooth (non-pixel)
   rig parts that bend at joints like Spine meshes (L)
 
 **Wave 2:**
-- [ ] C6 **Wind and touch**: 2D sprites and plant tiles sway with the scene's wind and bend when
+- [x] (done 2026-12-09) C6 **Wind and touch**: 2D sprites and plant tiles sway with the scene's wind and bend when
   something walks through, in whole art pixels; hanging things swing (M)
-- [ ] C7 **Water that reflects**: 2D water (side view and top-down, tile maps and a plain water area)
+- [x] (done 2026-12-09) C7 **Water that reflects**: 2D water (side view and top-down, tile maps and a plain water area)
   reflects what is above it, ripples, has surface waves that react to things entering, and wobbles
   what is under it (L)
-- [ ] C8 **Shadows from 2D light**: sprite shadows that lean away from lights, and walls, solid tiles
+- [x] (done 2026-12-09) C8 **Shadows from 2D light**: sprite shadows that lean away from lights, and walls, solid tiles
   and marked sprites that block 2D light with soft shadows (L)
-- [ ] C9 **Painted 2D depth**: layer blur and atmospheric haze for non-pixel 2D art (pixel art stays
+- [x] (done 2026-12-09) C9 **Painted 2D depth**: layer blur and atmospheric haze for non-pixel 2D art (pixel art stays
   crisp) (S–M)
 
 **Then:** two independent hands-on reviews (UI, and Claude's path/robustness), fixes, the full checks.

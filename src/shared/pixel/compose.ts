@@ -9,6 +9,8 @@ import { paletteLut, type BlendMode, type PixelDoc, type PixelLayer } from './fo
 import { normalMap } from './normal'
 import { sheetDirections } from './directions'
 import { encodePng, type RgbaImage } from './png'
+import { toHex } from './color'
+import { MAX_CYCLES, type ColorCycle } from '../color-cycle'
 
 export type Rgba8 = RgbaImage & { data: Uint8ClampedArray }
 
@@ -218,24 +220,41 @@ export function resolveDocRelative(docPath: string, relative: string): string | 
 /** Stable JSON for sprite sheets (same layout as the sprite editor writes). */
 function sheetText(sheet: SpriteSheet): string {
   const anims = Object.entries(sheet.animations)
-  const lines = [
-    '{',
-    `  "format": ${JSON.stringify(sheet.format)},`,
-    `  "version": ${sheet.version},`,
-    `  "image": ${JSON.stringify(sheet.image)},`,
-    ...(sheet.normalMap ? [`  "normalMap": ${JSON.stringify(sheet.normalMap)},`] : []),
-    `  "pixelsPerUnit": ${sheet.pixelsPerUnit},`,
-    `  "filter": ${JSON.stringify(sheet.filter)},`,
-    `  "pivot": ${JSON.stringify(sheet.pivot)},`,
-    ...(sheet.frames ? [`  "frames": ${JSON.stringify(sheet.frames)},`] : []),
-    (anims.length
+  const fields = [
+    `  "format": ${JSON.stringify(sheet.format)}`,
+    `  "version": ${sheet.version}`,
+    `  "image": ${JSON.stringify(sheet.image)}`,
+    ...(sheet.normalMap ? [`  "normalMap": ${JSON.stringify(sheet.normalMap)}`] : []),
+    `  "pixelsPerUnit": ${sheet.pixelsPerUnit}`,
+    `  "filter": ${JSON.stringify(sheet.filter)}`,
+    `  "pivot": ${JSON.stringify(sheet.pivot)}`,
+    ...(sheet.frames ? [`  "frames": ${JSON.stringify(sheet.frames)}`] : []),
+    anims.length
       ? `  "animations": {\n${anims.map(([name, a]) => `    ${JSON.stringify(name)}: ${JSON.stringify(a)}`).join(',\n')}\n  }`
-      : '  "animations": {}') + (sheet.directions ? ',' : ''),
-    ...(sheet.directions ? [`  "directions": ${JSON.stringify(sheet.directions)}${sheet.mirror ? ',' : ''}`] : []),
+      : '  "animations": {}',
+    ...(sheet.directions ? [`  "directions": ${JSON.stringify(sheet.directions)}`] : []),
     ...(sheet.directions && sheet.mirror ? [`  "mirror": ${JSON.stringify(sheet.mirror)}`] : []),
-    '}',
+    ...(sheet.cycles?.length ? [`  "cycles": [\n${sheet.cycles.map((c) => `    ${JSON.stringify(c)}`).join(',\n')}\n  ]`] : []),
   ]
-  return lines.join('\n') + '\n'
+  return ['{', fields.join(',\n'), '}'].join('\n') + '\n'
+}
+
+/**
+ * The color cycles of a document's cycling ramps, as sprite sheets carry
+ * them (shared/color-cycle.ts): colors in the order they move.
+ */
+export function exportCycles(doc: Pick<PixelDoc, 'palette' | 'ramps'>): ColorCycle[] {
+  const out: ColorCycle[] = []
+  for (const ramp of doc.ramps) {
+    const cycle = ramp.cycle
+    if (!cycle) continue
+    const colors = ramp.colors.filter((v) => v >= 1 && v <= doc.palette.length).map((v) => toHex(doc.palette[v - 1]!.color).slice(0, 7))
+    if (colors.length < 2) continue
+    if (cycle.reverse) colors.reverse()
+    out.push({ name: ramp.name, colors, speed: cycle.speed, mode: cycle.mode, unevenness: cycle.unevenness, smooth: cycle.smooth, on: cycle.on })
+    if (out.length >= MAX_CYCLES) break
+  }
+  return out
 }
 
 /** Everything a save writes besides the document itself. `docPath` is project-relative. */
@@ -261,6 +280,8 @@ export function buildExport(doc: PixelDoc, docPath: string): PixelExportFiles {
     animations: exportAnimations(doc),
     ...sheetDirections(doc),
   }
+  const cycles = exportCycles(doc)
+  if (cycles.length) sheetData.cycles = cycles
   const normal = normalPath
     ? { path: normalPath, bytes: encodePng(normalMap(image, { frameWidth: doc.width, frameHeight: doc.height, ...settings.normal })) }
     : null

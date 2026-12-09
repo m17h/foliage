@@ -49,13 +49,22 @@ export class EditorTilemaps {
 
   constructor(private readonly options: { onChange(): void; source: TilemapSource | null }) {
     this.unsubscribe = options.source?.subscribe(() => this.refresh()) ?? (() => {})
-    // Water, torches and grass keep moving in the editor (a few redraws a second, only while some are in view).
+    // Water, torches and grass keep moving in the editor (a few redraws a second, only while some are in view);
+    // color cycles redraw when their colors step (render/color-cycle.ts).
+    let lastAnimated = 0
     this.timer = setInterval(() => {
-      for (const e of this.entries.values()) if (e.view.animating && e.view.object.parent?.visible !== false) {
-        this.options.onChange()
-        return
+      const now = performance.now()
+      const time = (now - this.started) / 1000
+      let redraw = false
+      for (const e of this.entries.values()) {
+        if (e.view.object.parent?.visible === false) continue
+        if (e.view.animating && now - lastAnimated >= 120) redraw = true
+        if (e.view.cyclingColors && e.view.stepCycles(time)) redraw = true
       }
-    }, 125)
+      if (!redraw) return
+      lastAnimated = now
+      this.options.onChange()
+    }, 1000 / 30)
   }
 
   apply(id: string, group: Group, component: TilemapComponent | undefined): void {

@@ -25,6 +25,7 @@ import { PathFieldSchema } from './path/format'
 import { JointFieldSchema } from './joint/format'
 import { SequenceFieldSchema } from './sequence/format'
 import { withoutRemovedComponents } from './removed-features'
+import { ColorCyclesSchema } from './color-cycle'
 
 export const SCENE_FORMAT = 'foliage.scene'
 export const SCENE_VERSION = 1
@@ -162,6 +163,8 @@ export const SpriteComponentSchema = z.object({
   billboard: z.enum(SPRITE_BILLBOARDS).default('none'),
   /** Layered characters (`*.rig.json`): part -> variant it shows whatever the animations say (equipment, another look). */
   equip: z.record(z.string(), z.string()).optional(),
+  /** Color cycles of this sprite, on top of its sheet's (color-cycle.ts): colors picked from the art that move over time. */
+  cycles: ColorCyclesSchema.optional(),
   // Per-sprite layering: mix, shadow, outline, overlay, gradient map, stacked images, glow (see layers2d/format.ts).
   ...SpriteLayeringShape,
 })

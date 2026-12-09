@@ -452,6 +452,13 @@ export class SceneSync {
   }
 
   /** Advances the animations of previewed models by `dt` seconds. Returns true when any pose changed. */
+  /** Sprites that cycle colors, and whether each shows now (the viewport moves their colors on; color-cycles.ts). */
+  *spriteViewsForCycles(): Generator<{ view: SpriteView; visible: boolean }> {
+    for (const [id, view] of this.views) {
+      if (view.sprite?.cycling) yield { view: view.sprite, visible: this.isEffectivelyVisible(id) }
+    }
+  }
+
   animateModels(ids: Iterable<string>, dt: number): boolean {
     let any = false
     for (const id of ids) {

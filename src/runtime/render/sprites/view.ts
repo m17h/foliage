@@ -34,6 +34,8 @@ import { rigAssetKey, type RigOverridesSpec } from './rig'
 import { drawnFit, kitFit, mirrorFit, type SpriteFit } from './fit'
 import { isRigPath } from '@shared/rig/format'
 import { SpriteLayeringShape } from '@shared/layers2d/format'
+import { ColorCycler, withColorCycles } from '../color-cycle'
+import { createSpriteMaterial } from './assets'
 
 const SPRITE_LAYERING_KEYS = Object.keys(SpriteLayeringShape)
 
@@ -127,6 +129,10 @@ export class SpriteView {
   private baseAnimation = ''
   /** The clip shown is another direction's, drawn flipped (a mirrored direction). */
   private directionFlip = false
+  /** Color cycles (the sheet's and the component's), made when first needed. */
+  private cycler: ColorCycler | null = null
+  /** This sprite's own materials while it cycles colors (the sheet's shared ones cannot). */
+  private cycleMaterials: { data: SpriteSheetData | null; lit: Material | null; unlit: Material | null } = { data: null, lit: null, unlit: null }
 
   constructor(
     readonly assets: SpriteAssets,
@@ -155,7 +161,64 @@ export class SpriteView {
 
   /** The sheet's unlit material (2D-lit layers draw lit sprites with it; layers2d), or null while not loaded. */
   unlitMaterial(): Material | null {
-    return this.asset?.material(false) ?? null
+    return this.materialFor(false)
+  }
+
+  // --- color cycles -------------------------------------------------------------------
+
+  /** The sprite's color cycles and their clock (created on first use; see render/color-cycle.ts). */
+  get colorCycles(): ColorCycler {
+    if (!this.cycler) {
+      this.cycler = new ColorCycler()
+      this.cycler.set(this.asset?.data?.sheet.cycles, this.component.cycles)
+    }
+    return this.cycler
+  }
+
+  /** Some color cycle of the sheet or the sprite is on. */
+  get cycling(): boolean {
+    return !!this.cycler?.active
+  }
+
+  /** The cycles changed (component or sheet): swap between the shared and an own material. */
+  private updateCycles(): void {
+    const sheetCycles = this.asset?.data?.sheet.cycles
+    const own = this.component.cycles
+    if (!this.cycler && !sheetCycles?.length && !own?.length) return
+    if (this.colorCycles.set(sheetCycles, own) && !this.cycler!.active) this.disposeCycleMaterials()
+  }
+
+  /**
+   * Moves the colors on by `dt` seconds (the runtime calls it through
+   * `update` with game time; the editor with real time). Returns whether
+   * what shows changed.
+   */
+  advanceCycles(dt: number): boolean {
+    return this.cycler?.active ? this.cycler.advance(dt) : false
+  }
+
+  private disposeCycleMaterials(): void {
+    const m = this.cycleMaterials
+    m.lit?.dispose()
+    m.unlit?.dispose()
+    this.cycleMaterials = { data: null, lit: null, unlit: null }
+  }
+
+  /** The material the sprite draws with: the sheet's shared one, or its own while it cycles colors. */
+  private materialFor(lit: boolean): Material | null {
+    const asset = this.asset
+    const data = asset?.data
+    if (!asset || !data) return null
+    if (!this.cycler?.active) return asset.material(lit)
+    if (this.cycleMaterials.data !== data) {
+      this.disposeCycleMaterials()
+      this.cycleMaterials.data = data
+    }
+    const key = lit ? 'lit' : 'unlit'
+    return (this.cycleMaterials[key] ??= withColorCycles(
+      createSpriteMaterial(data.texture, lit ? data.normalTexture : null, lit, data.sheet.filter === 'pixel'),
+      this.cycler.uniforms,
+    ))
   }
 
   /** Index of the frame shown, or -1 while nothing is shown. */
@@ -207,6 +270,7 @@ export class SpriteView {
     Object.assign(this.component, component)
     if (!component.equip) delete this.component.equip
     if (!component.direction) delete this.component.direction
+    if (!component.cycles) delete this.component.cycles
     // 2D layering fields (shadow, glow, mix...) that were removed go too (layers2d).
     for (const key of SPRITE_LAYERING_KEYS) if (!(key in component)) delete (this.component as Record<string, unknown>)[key]
     if (imageChanged) this.setImage(component.image)
@@ -225,6 +289,7 @@ export class SpriteView {
       if (component.animation && component.autoplay) this.play(component.animation, { restart: true })
     }
     this.animator.speed = component.speed
+    this.updateCycles()
     if (directionChanged) this.reresolve()
     else this.refresh()
   }
@@ -278,6 +343,7 @@ export class SpriteView {
   private onAssetChanged(notify = true): void {
     if (this.disposed) return
     const data = this.asset?.data
+    this.updateCycles()
     if (data) {
       this.staticFrame = this.resolveFrame(this.component.frame)
       const pending = this.pending
@@ -476,7 +542,8 @@ export class SpriteView {
 
   /** Advances the animation by `dt` seconds of game time. Returns true when the frame shown changed. */
   update(dt: number): boolean {
-    if (!this.animator.playing) return false
+    const recolored = this.advanceCycles(dt)
+    if (!this.animator.playing) return recolored
     const finished = this.animator.advance(dt)
     const before = this.shownFrame
     this.refresh()
@@ -487,7 +554,7 @@ export class SpriteView {
       if (this.options.runCallback) this.options.runCallback(fn)
       else fn()
     }
-    return this.shownFrame !== before
+    return this.shownFrame !== before || recolored
   }
 
   /** Fires the events of every step reached since the last call (layered characters). */
@@ -541,7 +608,7 @@ export class SpriteView {
       this.setLayout(1, 1, [0.5, 0.5], 1)
     } else {
       mesh.visible = true
-      const material = asset!.material(component.lit)!
+      const material = this.materialFor(component.lit)!
       if (mesh.material !== material) mesh.material = material
       const flipX = component.flipX !== this.directionFlip
       let index = this.animator.clip ? this.animator.frameIndex : this.staticFrame
@@ -639,6 +706,7 @@ export class SpriteView {
     this.incoming = null
     this.unsubscribe?.()
     this.unsubscribe = null
+    this.disposeCycleMaterials()
     this.object.removeFromParent()
     disposeSpriteGeometry(this.object.geometry)
   }

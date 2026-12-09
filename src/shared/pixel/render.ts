@@ -8,7 +8,8 @@
  * Everything returns RGBA; callers encode PNG. Sizes stay within `maxSize`
  * (default 1024) by choosing the scale.
  */
-import { blit, flattenFrame, newImage, type FlattenOptions, type Rgba8 } from './compose'
+import { blit, exportCycles, flattenFrame, newImage, type FlattenOptions, type Rgba8 } from './compose'
+import { applyCyclesToRgba, cycleMatches, cyclePeriod } from '../color-cycle'
 import { parseHex } from './color'
 import { FONT_ADVANCE, drawText, textWidth } from './font'
 import type { PixelDoc } from './format'
@@ -220,7 +221,7 @@ function crop(img: Rgba8, rect: Rect): Rgba8 {
   return out
 }
 
-export type PreviewMode = 'frame' | 'frames' | 'onion' | 'compare' | 'context' | 'layers' | 'tiles'
+export type PreviewMode = 'frame' | 'frames' | 'onion' | 'compare' | 'context' | 'layers' | 'tiles' | 'cycles'
 
 export interface PreviewRequest {
   mode: PreviewMode
@@ -340,6 +341,39 @@ export function renderPreview(doc: PixelDoc, req: PreviewRequest): Rgba8 {
       for (let ty = 0; ty < 3; ty++) for (let tx = 0; tx < 3; tx++) blit(tiled, img, tx * img.width, ty * img.height)
       const scale = req.scale ?? fitScale(tiled.width, tiled.height, 1, maxSize - 60, false)
       return layoutPanels([renderPanel(tiled, { scale, background: bg, label: `F${f} TILED 3X3`, grid: req.grid ?? false }), renderPanel(tiled, { scale: 1, background: 'mid', label: '1X' })], { maxWidth: maxSize + 200, title: req.title })
+    }
+    case 'cycles': {
+      // Color cycling (ramps marked to cycle): the frame at successive whole steps of every cycle,
+      // and which pixels cycle at all (magenta), so a flow can be judged without playing it.
+      const f = frames[0] ?? 0
+      const cycles = exportCycles(doc).filter((c) => c.on)
+      const img = frameImg(doc, f)
+      if (!cycles.length) {
+        const scale = req.scale ?? fitScale(region.w, region.h, 1, maxSize, false)
+        return layoutPanels([renderPanel(img, { scale, background: bg, label: `F${f}`, origin })], { maxWidth: maxSize, title: req.title ?? 'NO RAMP CYCLES COLORS' })
+      }
+      const steps = Math.max(2, Math.min(8, Math.max(...cycles.map(cyclePeriod))))
+      const scale = req.scale ?? fitScale(region.w, region.h, steps + 1, maxSize, false)
+      const panels: Rgba8[] = []
+      for (let k = 0; k < steps; k++) {
+        const shown = newImage(img.width, img.height)
+        shown.data.set(img.data)
+        applyCyclesToRgba(shown.data, cycles.map((c) => ({ ...c, speed: 1, unevenness: 0, smooth: false })), k + 0.5)
+        panels.push(renderPanel(shown, { scale, background: bg, label: `STEP ${k}`, origin }))
+      }
+      const mask = newImage(img.width, img.height)
+      mask.data.set(img.data)
+      let count = 0
+      for (let p = 0; p < mask.data.length; p += 4) {
+        if (!mask.data[p + 3]) continue
+        if (cycleMatches(cycles, img.data[p]!, img.data[p + 1]!, img.data[p + 2]!)) {
+          count++
+          mask.data.set([255, 0, 255, 255], p)
+        } else mask.data[p + 3] = 70
+      }
+      panels.push(renderPanel(mask, { scale, background: 'dark', label: `CYCLING ${count}PX`, origin }))
+      const names = cycles.map((c) => `${c.name ?? 'CYCLE'} ${c.colors.length}C ${c.speed}/S ${c.mode === 'loop' ? 'LOOP' : 'BACK+FORTH'}`).join(' · ')
+      return layoutPanels(panels, { maxWidth: maxSize, title: req.title ?? `CYCLES: ${names}`.toUpperCase() })
     }
     case 'layers': {
       const f = frames[0] ?? 0

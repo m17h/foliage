@@ -23,6 +23,7 @@ import { activeFrame, activeLayerId, userGesture, userSetCels, type UserGesture 
 import { HIGHLIGHT_MS, liveHighlights, onHighlight } from './ai-activity'
 import { drawCanvas, effectiveZoom, type DrawInput } from './canvas-draw'
 import { FrameComposite, mergedValues, valueAt } from './composite'
+import { watchCycleColors } from './cycle-preview'
 import {
   combineSelection,
   lassoSelection,
@@ -354,6 +355,22 @@ export const PixelCanvas = forwardRef<PixelCanvasHandle, PixelCanvasProps>(funct
       setTimeout(() => requestAnimationFrame(tick), 50)
     }
   }
+
+  // Color cycling preview (cycle-preview.ts): the canvas shows the colors moving while it plays.
+  useEffect(
+    () =>
+      watchCycleColors(path, (valueMap) => {
+        const s = state.current
+        const d = doc()
+        if (!d) return
+        s.composite ??= new FrameComposite()
+        s.frame = activeFrame(path, d)
+        s.composite.full(d, s.frame, { valueMap })
+        invalidate()
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [path],
+  )
 
   // Redraw on any change of the document (dirty rectangles only).
   useEffect(() => {

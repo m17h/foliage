@@ -26,7 +26,7 @@ export function describePalette(doc: PixelDoc): string {
       used.add(v)
       const p = doc.palette[v - 1]!
       return `${v} "${p.key}" ${p.name} ${toHex(p.color)}`
-    }).join(' | ')}`)
+    }).join(' | ')}${r.cycle ? `  [cycles: ${r.cycle.speed} steps/s, ${r.cycle.mode}${r.cycle.unevenness ? `, unevenness ${r.cycle.unevenness}` : ''}${r.cycle.reverse ? ', reversed' : ''}${r.cycle.smooth ? ', smooth' : ''}${r.cycle.on ? '' : ', off'}]` : ''}`)
   }
   const rest = doc.palette.map((_, i) => i + 1).filter((v) => !used.has(v))
   if (rest.length) lines.push(`  ${doc.ramps.length ? 'other' : 'colors'}: ${rest.map((v) => `${v} "${doc.palette[v - 1]!.key}" ${doc.palette[v - 1]!.name} ${toHex(doc.palette[v - 1]!.color)}`).join(' | ')}`)

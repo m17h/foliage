@@ -44,7 +44,7 @@ for (const f of range(3)) layer('Slime', f).stamp(body, 0, [0, 1, 0][f] + 3)
 animation('idle', 0, 2, { fps: 6 })`
 
 /** Picture modes of pixel_view (as the editor's preview takes them). */
-const PICTURE_MODES = ['frame', 'frames', 'onion', 'compare', 'context', 'layers', 'tiles', 'reference'] as const
+const PICTURE_MODES = ['frame', 'frames', 'onion', 'compare', 'context', 'layers', 'tiles', 'cycles', 'reference'] as const
 /** pixel_view modes: facts (info), the craft review (check), or a picture. */
 export const PIXEL_VIEW_MODES = ['info', 'check', ...PICTURE_MODES] as const
 
@@ -203,7 +203,7 @@ export function pixelTools(invoke: EngineInvoker) {
       }),
     compactTool('pixel_script', 'Run a paint script: JavaScript that draws layers and frames procedurally (loops, math-driven poses, seeded noise, reusable parts, isometric boxes) in a sandbox. Read the API first: engine_reference("pixel-script"). The script is saved with the document, so "make the scarf longer" is a small edit and a re-run (script: id, source: new version). Use it for anything procedural or repeated across frames; pixel_draw for small precise edits.', pixelSchemas.pixel_script, { loose: { preview: PREVIEW_NOTE } },
       (p) => pixelCall(invoke, 'pixel.script', p)),
-    compactTool('pixel_view', 'Look at a pixel document. mode info (default): size, palette by ramp (index, grid key, name, hex), layers, frames, animations, scripts, quality warnings (strays, banding, pillow shading, outline gaps, boiling); rows: pixels as text. Pictures: crisp upscale with grid and coordinates, game size, strip, onion skin, before/after, layers, tiled, beside its reference; check every piece at 1x too. check: the craft review pixel artists use (ramps, values, jaggies, outlines, contrast; animations: loop, flicker, jitter, timing, missing in-betweens, parts that jump, twitches, follow-through, holds), findings with where and the fix, score 0-100, "passed" = no blocking errors: before calling art done. No doc: lists documents and palettes.', pixelSchemas.pixel_view, { loose: { rows: '', region: 'Pictures: zoom into a region' } },
+    compactTool('pixel_view', 'Look at a pixel document. mode info (default): size, palette by ramp (index, grid key, name, hex), layers, frames, animations, scripts, quality warnings (strays, banding, pillow shading, outline gaps, boiling); rows: pixels as text. Pictures: crisp upscale with grid and coordinates, game size, strip, onion skin, before/after, layers, tiled, color cycle steps (mode cycles), beside its reference; check every piece at 1x too. check: the craft review pixel artists use (ramps, values, jaggies, outlines, contrast; animations: loop, flicker, jitter, timing, missing in-betweens, parts that jump, twitches, follow-through, holds), findings with where and the fix, score 0-100, "passed" = no blocking errors: before calling art done. No doc: lists documents and palettes.', pixelSchemas.pixel_view, { loose: { rows: '', region: 'Pictures: zoom into a region' } },
       (p) => {
         const { doc, mode = 'info' } = p
         const fields = given(p, ALL_VIEW_FIELDS)

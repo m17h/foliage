@@ -67,6 +67,9 @@ then sprite \`order\`). Unknown layer ids are an error in the scene file.
 - \`light\`: \`"none"\` = shows as drawn in a lit layer; \`normals\`: \`auto\` (the
   sheet's normal map, else one made from pixel art automatically), \`art\`
   (always made from the art), \`flat\`.
+- \`cycles\`: color cycling (colors of the art moving along a ramp: water,
+  lava, runes), in any scene, layered or not; fields under "Sprite sheets"
+  (\`engine_reference("sprites")\`). Works with every field above.
 
 **2D light.** In layers with \`"light": true\` the picture is the art times
 (the fill light + lights). Units: 1 = the art as drawn, when

@@ -24,10 +24,13 @@ import {
   PIXEL_LIMITS,
   assignKeys,
   newId,
+  rampCycle,
   validatePixelDoc,
   type BlendMode,
   type PixelDoc,
   type PixelLayer,
+  type Ramp,
+  type RampCycle,
 } from './format'
 import { outline, shade, removeStrays, fixJaggies, removeAntiAliasing, type OutlineColor } from './effects'
 import { buildPaletteModel } from './palette-model'
@@ -128,6 +131,7 @@ export type StructureOp =
   | { op: 'removeColor'; color: ColorRef; replaceWith?: ColorRef }
   | { op: 'moveColor'; color: ColorRef; index: number }
   | { op: 'setRamp'; name: string; colors: ColorRef[] }
+  | { op: 'cycleRamp'; name: string; cycle: Partial<RampCycle> | null }
   | { op: 'removeRamp'; name: string }
   | { op: 'addRamp'; name: string; base: string; steps?: number; at?: number; hueShift?: number }
   | { op: 'setPalette'; palette: string | { name: string; color: string; key?: string }[]; ramps?: { name: string; colors: number[] }[]; remap?: 'nearest' | 'index' }
@@ -145,7 +149,7 @@ export type PixelOp = DrawOp | FixOp | StructureOp
 
 export const DRAW_OPS = ['pixels', 'line', 'polyline', 'rect', 'ellipse', 'circle', 'polygon', 'fill', 'replace', 'grid', 'erase', 'copy', 'move', 'flip', 'rotate', 'scale', 'shift', 'dither'] as const
 export const FIX_OPS = ['outline', 'shade', 'removeStrays', 'fixJaggies', 'removeAntiAliasing', 'remap', 'polish', 'cleanup'] as const
-export const STRUCTURE_OPS = ['addLayer', 'updateLayer', 'removeLayer', 'moveLayer', 'mergeDown', 'addFrames', 'removeFrames', 'moveFrame', 'setDuration', 'setAnimation', 'removeAnimation', 'addColor', 'setColor', 'removeColor', 'moveColor', 'setRamp', 'removeRamp', 'addRamp', 'setPalette', 'resize', 'setPivot', 'setLight', 'setExport', 'setNotes', 'addReference', 'updateReference', 'removeReference', 'tuneRamp'] as const
+export const STRUCTURE_OPS = ['addLayer', 'updateLayer', 'removeLayer', 'moveLayer', 'mergeDown', 'addFrames', 'removeFrames', 'moveFrame', 'setDuration', 'setAnimation', 'removeAnimation', 'addColor', 'setColor', 'removeColor', 'moveColor', 'setRamp', 'cycleRamp', 'removeRamp', 'addRamp', 'setPalette', 'resize', 'setPivot', 'setLight', 'setExport', 'setNotes', 'addReference', 'updateReference', 'removeReference', 'tuneRamp'] as const
 
 /** Where draw and fix operations apply. */
 export interface OpTarget {
@@ -723,9 +727,22 @@ function applyStructure(work: Work, op: StructureOp): string {
     case 'setRamp': {
       const colors = op.colors.map((c) => resolveColor(doc, c)).filter((c) => c > 0)
       if (!colors.length) throw new Error('A ramp needs at least one palette color.')
-      const ramp = { name: op.name, colors }
+      const old = doc.ramps.find((r) => r.name === op.name)
+      const ramp: Ramp = { name: op.name, colors, ...(old?.cycle ? { cycle: old.cycle } : {}) }
       set({ ...doc, ramps: doc.ramps.some((r) => r.name === op.name) ? doc.ramps.map((r) => (r.name === op.name ? ramp : r)) : [...doc.ramps, ramp] })
       return `Ramp "${op.name}": ${colors.join(', ')}.`
+    }
+    case 'cycleRamp': {
+      const ramp = doc.ramps.find((r) => r.name === op.name)
+      if (!ramp) throw new Error(missingRampMessage(op.name, doc.ramps.map((r) => r.name), didYouMean))
+      if (op.cycle === null) {
+        set({ ...doc, ramps: doc.ramps.map((r) => (r === ramp ? { name: r.name, colors: r.colors } : r)) })
+        return `Ramp "${op.name}" no longer cycles its colors.`
+      }
+      if (ramp.colors.length < 2) throw new Error(`Ramp "${op.name}" needs at least two colors to cycle.`)
+      const cycle = rampCycle({ ...ramp.cycle, ...op.cycle })
+      set({ ...doc, ramps: doc.ramps.map((r) => (r === ramp ? { ...r, cycle } : r)) })
+      return `Ramp "${op.name}" cycles: ${cycle.speed} steps/s, ${cycle.mode}${cycle.unevenness ? `, unevenness ${cycle.unevenness}` : ''}${cycle.reverse ? ', reversed' : ''}${cycle.smooth ? ', smooth' : ''}${cycle.on ? '' : ', off'}. Check it with pixel_view mode "cycles".`
     }
     case 'removeRamp': {
       set({ ...doc, ramps: doc.ramps.filter((r) => r.name !== op.name) })
@@ -773,7 +790,9 @@ function applyStructure(work: Work, op: StructureOp): string {
       })
       const cels: PixelDoc['cels'] = {}
       for (const [id, list] of Object.entries(doc.cels)) cels[id] = list.map((cel) => (cel ? cel.map((p) => lut[p]!) : null))
-      set({ ...doc, palette, ramps: ramps.map((r) => ({ name: r.name, colors: r.colors.filter((c) => c >= 1 && c <= palette.length) })).filter((r) => r.colors.length), cels })
+      // Ramps keep their color cycles when they keep their name.
+      const cycleOf = (name: string) => doc.ramps.find((r) => r.name === name)?.cycle
+      set({ ...doc, palette, ramps: ramps.map((r): Ramp => { const cycle = cycleOf(r.name); return { name: r.name, colors: r.colors.filter((c) => c >= 1 && c <= palette.length), ...(cycle ? { cycle } : {}) } }).filter((r) => r.colors.length), cels })
       return `Palette replaced (${palette.length} colors); existing pixels were mapped ${op.remap === 'index' ? 'by index' : 'to the nearest new color'}.`
     }
     case 'resize': {

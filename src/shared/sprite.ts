@@ -8,6 +8,7 @@
 import { z } from 'zod'
 import { formatField } from './naming'
 import { stringifyPretty } from './scene'
+import { ColorCyclesSchema } from './color-cycle'
 
 export const SPRITE_FILE_SUFFIX = '.sprite.json'
 export const SPRITE_FORMAT = 'foliage.sprite'
@@ -112,6 +113,12 @@ export const SpriteSheetSchema = z.object({
    * their own frames: `{ "left": "right" }` draws "right" flipped for "left".
    */
   mirror: z.record(z.string().min(1).max(40), z.string().min(1).max(40)).optional(),
+  /**
+   * Color cycles of the art (see color-cycle.ts): pixels of a cycle's colors
+   * move along it over time (water, lava, runes). Pixel Studio writes them from
+   * ramps marked to cycle; every sprite showing the sheet cycles.
+   */
+  cycles: ColorCyclesSchema.optional(),
 })
 export type SpriteSheet = z.infer<typeof SpriteSheetSchema>
 

@@ -10,6 +10,7 @@
  * Built by code on first use (a few hundred milliseconds), the same for a
  * given look and view everywhere (the editor, Play, exported games).
  */
+import type { ColorCycle } from '../../color-cycle'
 import type { TilemapLook, TilemapView } from '../format'
 import { tileLook, type TileLook } from '../look'
 import { BUILTIN_TERRAINS, type TerrainSpec } from '../terrains'
@@ -78,6 +79,8 @@ export interface TileAtlas {
   terrains: Map<string, TerrainPics>
   /** Milliseconds it took to build (diagnostics). */
   buildMs: number
+  /** Color cycles that come with the art (an outside tileset's `cycles`). */
+  cycles?: ColorCycle[]
 }
 
 const GUTTER = 1

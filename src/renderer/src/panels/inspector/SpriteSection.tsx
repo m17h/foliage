@@ -45,6 +45,7 @@ import { useSpriteSource } from '../sprites/sprite-assets'
 import type { SpriteSource } from '../sprites/sprite-assets'
 import { BoundCheckbox, BoundColor, BoundNumber, BoundSelect, BoundSlider, useBoundGesture } from './bound-fields'
 import { useEntitySlice } from './edit'
+import { SpriteCyclesField } from './SpriteCyclesField'
 import { ComponentSectionShell, RANGES, SectionNote, changed, labelFor, resetComponent, setField } from './section-kit'
 
 const R = RANGES.sprite
@@ -535,7 +536,7 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
         <SectionNote tone="warning">Frame {String(primary.frame)} doesn’t exist in this sheet; the first frame is used.</SectionNote>
       ) : null}
 
-      <More id="inspector.sprite" changed={changed('sprite', comps, ['color', 'opacity', 'order', 'lit', 'billboard', 'speed', 'autoplay', 'flipX', 'flipY'])}>
+      <More id="inspector.sprite" changed={changed('sprite', comps, ['color', 'opacity', 'order', 'lit', 'billboard', 'speed', 'autoplay', 'flipX', 'flipY', 'cycles'])}>
       <Field label="Flip" hint="Mirror the image, e.g. to make a character face the other way">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
           <BoundCheckbox ids={ids} values={pick('flipX')} label={label} apply={setField('sprite', 'flipX')} text="Horizontally" aria-label="Flip horizontally" />
@@ -581,6 +582,10 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
           </Field>
           {facing && billboards.every((b) => b === facing) ? <SectionNote>{BILLBOARD_HELP[facing]}</SectionNote> : null}
         </>
+      ) : null}
+      {/* Color cycling: colors of the art that move over time (SpriteCyclesField). */}
+      {ready && sameImage && primary ? (
+        <SpriteCyclesField ids={ids} sprite={primary} sheetCycles={ready.sheet.cycles ?? []} image={ready.image} frame={frames[frameAt >= 0 ? frameAt : 0] ?? null} />
       ) : null}
       </More>
     </ComponentSectionShell>

@@ -24,6 +24,7 @@ import { formatField } from '../naming'
 import { base64ToBytes, bytesToBase64 } from './base64'
 import { isHexColor, parseHex, toHex, type Rgba } from './color'
 import { deflate, inflate } from './zlib'
+import { CYCLE_MODES, DEFAULT_CYCLE_SPEED, type CycleMode } from '../color-cycle'
 
 export const PIXEL_FILE_SUFFIX = '.pixel.json'
 export const PIXEL_FORMAT = 'foliage.pixel'
@@ -57,6 +58,40 @@ export interface PaletteColor {
 export interface Ramp {
   name: string
   colors: number[]
+  /**
+   * The ramp's colors move along it over time (color cycling: water, lava,
+   * runes; shared/color-cycle.ts). Pixels drawn in its colors, in order, flow
+   * from the first color towards the last (`reverse`: the other way). Saved
+   * into the exported sheet's `cycles`.
+   */
+  cycle?: RampCycle
+}
+
+/** How a ramp cycles its colors (see `Ramp.cycle`). */
+export interface RampCycle {
+  /** Steps per second. */
+  speed: number
+  mode: CycleMode
+  /** 0 steady .. 1 very uneven timing (fire). */
+  unevenness: number
+  /** Blend between steps (rarely right for pixel art). */
+  smooth: boolean
+  /** Flow from the last color towards the first. */
+  reverse: boolean
+  /** Off: kept, but the colors stay as drawn. */
+  on: boolean
+}
+
+/** A ramp's cycle with every setting filled in. */
+export function rampCycle(partial: Partial<RampCycle> = {}): RampCycle {
+  return {
+    speed: Math.max(0, Math.min(60, partial.speed ?? DEFAULT_CYCLE_SPEED)),
+    mode: partial.mode && CYCLE_MODES.includes(partial.mode) ? partial.mode : 'loop',
+    unevenness: Math.max(0, Math.min(1, partial.unevenness ?? 0)),
+    smooth: partial.smooth ?? false,
+    reverse: partial.reverse ?? false,
+    on: partial.on ?? true,
+  }
 }
 
 export interface PixelLayer {
@@ -280,7 +315,18 @@ const FileSchema = z.object({
   width: z.number().int().min(1).max(PIXEL_LIMITS.maxSize),
   height: z.number().int().min(1).max(PIXEL_LIMITS.maxSize),
   palette: z.array(z.object({ name: z.string().max(60).catch('color'), color: Hex, key: z.string().max(4).optional() })).default([]),
-  ramps: z.array(z.object({ name: z.string().max(60), colors: z.array(z.number().int().min(1).max(255)).max(32) })).catch([]).default([]),
+  ramps: z.array(z.object({
+    name: z.string().max(60),
+    colors: z.array(z.number().int().min(1).max(255)).max(32),
+    cycle: z.object({
+      speed: finite.min(0).max(60).catch(8).default(8),
+      mode: z.enum(CYCLE_MODES).catch('loop').default('loop'),
+      unevenness: finite.min(0).max(1).catch(0).default(0),
+      smooth: z.boolean().catch(false).default(false),
+      reverse: z.boolean().catch(false).default(false),
+      on: z.boolean().catch(true).default(true),
+    }).optional().catch(undefined),
+  })).catch([]).default([]),
   layers: z.array(z.object({
     id: z.string().min(1).max(40),
     name: z.string().max(80).catch('Layer'),
@@ -471,7 +517,7 @@ export function parsePixelDoc(text: string, base = 'art'): PixelParseResult {
     if (animations.some((x) => x.name === a.name)) continue
     animations.push({ name: a.name, from, to: Math.min(to, frameCount - 1), loop: a.loop, direction: a.direction, ...(a.approved ? { approved: true } : {}) })
   }
-  const ramps = f.ramps.map((r) => ({ name: r.name, colors: r.colors.filter((c) => c <= palette.length) })).filter((r) => r.colors.length)
+  const ramps: Ramp[] = f.ramps.map((r) => ({ name: r.name, colors: r.colors.filter((c) => c <= palette.length), ...(r.cycle ? { cycle: rampCycle(r.cycle) } : {}) })).filter((r) => r.colors.length)
   const scripts = f.scripts.map((s) => ({ ...s, layers: s.layers.filter((id) => seen.has(id)) }))
   const doc: PixelDoc = {
     width: f.width,

@@ -15,19 +15,24 @@ export interface CompositeOptions {
   tint?: [number, number, number, number]
   /** Only this layer (isolate) instead of every visible layer. */
   only?: string | null
+  /** Shows each palette value as another one (the color cycling preview, cycle-preview.ts). */
+  valueMap?: Uint8Array | null
 }
 
 const luts = new WeakMap<PixelDoc['palette'], Uint32Array>()
-function lutOf(doc: PixelDoc): Uint32Array {
+function lutOf(doc: PixelDoc, valueMap?: Uint8Array | null): Uint32Array {
   let lut = luts.get(doc.palette)
   if (!lut) luts.set(doc.palette, (lut = paletteLut(doc.palette)))
-  return lut
+  if (!valueMap) return lut
+  const mapped = new Uint32Array(lut.length)
+  for (let v = 0; v < lut.length; v++) mapped[v] = lut[valueMap[v] ?? v] ?? lut[v]!
+  return mapped
 }
 
 /** RGBA of a rectangle of one frame (visible layers, bottom to top). */
 export function composeRect(doc: PixelDoc, frame: number, rect: Rect, options: CompositeOptions = {}): Uint8ClampedArray<ArrayBuffer> {
   const out = newImage(rect.w, rect.h)
-  const lut = lutOf(doc)
+  const lut = lutOf(doc, options.valueMap)
   const full = rect.x === 0 && rect.y === 0 && rect.w === doc.width && rect.h === doc.height
   const piece = full ? null : new Uint8Array(rect.w * rect.h)
   for (const layer of doc.layers) {

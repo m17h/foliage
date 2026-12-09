@@ -3,6 +3,7 @@
  * premultiplied; mixing modes work on display (sRGB) colors like drawing
  * apps; the screen pass writes display colors.
  */
+import { COLOR_CYCLE_GLSL } from '../color-cycle'
 
 export const COLOR_FUNCTIONS = /* glsl */ `
   vec3 toDisplay( vec3 c ) {
@@ -115,8 +116,15 @@ export const SPRITE_FX_FRAGMENT = /* glsl */ `
   uniform float uGradientAmount;
   varying vec2 vUv;
   varying vec4 vColor;
+  #ifdef COLOR_CYCLES
+  ${COLOR_CYCLE_GLSL}
+  #endif
   void main() {
-    vec4 c = texture2D( map, vUv ) * vColor;
+    vec4 c = texture2D( map, vUv );
+    #ifdef COLOR_CYCLES
+    c.rgb = applyColorCycles( c.rgb );
+    #endif
+    c *= vColor;
     if ( c.a < 0.004 ) discard;
     c.rgb = mix( c.rgb, uOverlay.rgb, uOverlay.a );
     if ( uStopCount >= 2 && uGradientAmount > 0.0 ) {

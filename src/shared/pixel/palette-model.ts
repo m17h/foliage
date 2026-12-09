@@ -17,6 +17,8 @@ export interface PaletteModel {
   explicit: Uint8Array
   /** True when the document defines any ramps. */
   hasExplicit: boolean
+  /** 1 for colors of ramps that cycle (color cycling): their 1 px bands are drawn on purpose. */
+  cycling: Uint8Array
   /** OKLab lightness per value. */
   light: Float32Array
   /** The darkest color of the palette (outline fallback). */
@@ -27,7 +29,7 @@ export interface PaletteModel {
   rampDarkest(value: number): number
 }
 
-export function buildPaletteModel(palette: readonly Rgba[], ramps: readonly { colors: readonly number[] }[] = []): PaletteModel {
+export function buildPaletteModel(palette: readonly Rgba[], ramps: readonly { colors: readonly number[]; cycle?: { on: boolean } }[] = []): PaletteModel {
   const n = palette.length
   const colors: (Rgba | null)[] = [null, ...palette]
   const light = new Float32Array(256)
@@ -37,6 +39,8 @@ export function buildPaletteModel(palette: readonly Rgba[], ramps: readonly { co
   const posOf = new Int16Array(256).fill(-1)
   const list: number[][] = []
   const explicit = new Uint8Array(256)
+  const cycling = new Uint8Array(256)
+  for (const r of ramps) if (r.cycle?.on) for (const v of r.colors) if (v >= 1 && v <= 255) cycling[v] = 1
   for (const r of ramps) {
     const vals = r.colors.filter((v) => v >= 1 && v <= n && rampOf[v] === -1)
     if (!vals.length) continue
@@ -81,6 +85,7 @@ export function buildPaletteModel(palette: readonly Rgba[], ramps: readonly { co
   return {
     colors,
     ramps: list,
+    cycling,
     rampOf,
     posOf,
     explicit,

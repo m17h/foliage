@@ -462,6 +462,16 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   images. A 2D look (grade, bloom, vignette, retro screen effects) and five
   2D moods finish it. One compositor draws it in the editor and in Play,
   always in whole pixels; scenes without `layers` draw exactly as before.
+  Colors can cycle (the classic pixel-art trick: water flows, lava churns,
+  runes pulse without extra frames): `cycles` on a sprite sheet (written by
+  Pixel Studio from ramps marked "Cycle colors"), on a sprite component
+  (picked from the art in the inspector's More, imported PNGs too) and on a
+  tile map or tileset; each is a ramp, a speed, loop or back-and-forth,
+  unevenness, an optional blend and a color match. The shader swaps whole
+  colors by a small uniform table (objects without cycles keep their shared
+  materials); time is game time, so pause and hit-stop freeze it, and the
+  editor moves them on real time while they show. Game code: `entity.sprite.cycles`.
+  See `src/shared/color-cycle.ts`, `src/runtime/render/color-cycle.ts`.
   The Layers button in the viewport toolbar (2D scenes) opens the panel;
   the AI reads `engine_reference("layers")`; game code uses `game.layers`
   and `entity.layer`. See `src/shared/layers2d`, `src/runtime/render/layers2d`
@@ -679,7 +689,10 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   sprite sheet image comes in with its frames, from its `*.sprite.json` or,
   after the user confirms it, the sheet editor's automatic cut),
   beside the agent panel and on the same document, so the AI's changes
-  appear live and are undoable; see `src/renderer/src/panels/pixel`.
+  appear live and are undoable; see `src/renderer/src/panels/pixel`. A ramp
+  can cycle its colors (the button beside it: speed, loop or back-and-forth,
+  flow order, previewed live on the canvas; the `cycleRamp` op, `pixel_view`
+  mode `cycles` for the agent); the export writes it into the sheet.
 - **Games read actions, not keys.** `controls.json` names the game's
   actions (move, jump, ...) and what triggers them on keyboard, mouse and
   controllers. The Controls screen rebinds them, with a "try it" mode;

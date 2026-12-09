@@ -10,6 +10,7 @@ import { SegmentedControl, Tooltip } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { activeFrame } from './doc-view'
 import { FrameComposite } from './composite'
+import { watchCycleColors } from './cycle-preview'
 import { useDocField } from './hooks'
 
 type Bg = 'dark' | 'light' | 'checker'
@@ -58,6 +59,20 @@ export function PreviewPanel({ path }: { path: string }) {
     composite.current.full(doc, activeFrame(path, doc))
     draw()
   }, [path, frame, size, scales.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Color cycling preview (cycle-preview.ts).
+  useEffect(
+    () =>
+      watchCycleColors(path, (valueMap) => {
+        const doc = pixelFile(path)?.doc
+        if (!doc) return
+        composite.current ??= new FrameComposite()
+        composite.current.full(doc, activeFrame(path, doc), { valueMap })
+        draw()
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [path],
+  )
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null

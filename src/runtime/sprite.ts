@@ -9,7 +9,7 @@ import { isRigPath, rigOrigin } from '@shared/rig/format'
 import { directionalAnimation } from '@shared/sprite'
 import type { SpriteBillboard, SpriteComponent } from '@shared/scene'
 import { SPRITE_BILLBOARDS } from '@shared/scene'
-import type { Sprite, SpritePlayOptions, SpriteRig } from './api'
+import type { Sprite, SpriteCycles, SpritePlayOptions, SpriteRig } from './api'
 import { SpriteView, type SpriteAssets } from './render/sprites'
 import { currentOwner, runAs, type Owner } from './scope'
 
@@ -290,6 +290,46 @@ export class SpriteImpl implements Sprite {
   }
   get height(): number {
     return this.view.layout.height
+  }
+
+  private cyclesApi: SpriteCycles | null = null
+
+  get cycles(): SpriteCycles {
+    if (this.cyclesApi) return this.cyclesApi
+    const view = this.view
+    const cycler = () => view.colorCycles
+    this.cyclesApi = {
+      get names() {
+        return [...cycler().cycleNames]
+      },
+      get playing() {
+        return cycler().active && !cycler().paused && cycler().speed > 0
+      },
+      pause: () => void (cycler().paused = true),
+      resume: () => void (cycler().paused = false),
+      get speed() {
+        return cycler().speed
+      },
+      set speed(value: number) {
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new TypeError('sprite.cycles.speed must be a number of 0 or more (1 = as set).')
+        cycler().speed = value
+      },
+      get time() {
+        return cycler().time
+      },
+      set time(value: number) {
+        if (typeof value !== 'number' || !Number.isFinite(value)) throw new TypeError('sprite.cycles.time must be a number of seconds.')
+        cycler().setTime(value)
+        view.refresh()
+      },
+      enable(name: string, on = true) {
+        if (typeof name !== 'string' || !name) throw new TypeError('sprite.cycles.enable(name, on) needs a cycle name, e.g. "water".')
+        const ok = cycler().enable(name, on !== false)
+        view.refresh()
+        return ok
+      },
+    }
+    return this.cyclesApi
   }
 
   get rig(): SpriteRig | null {

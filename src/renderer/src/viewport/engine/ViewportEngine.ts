@@ -61,6 +61,7 @@ import { CharacterTryDriver, characterTryStore } from '../character-try'
 import { addEntity, createEntity, descendantsOf, findEntity, topLevelOnly, updateEntity } from '@shared/scene-ops'
 import { DEFAULT_PIXELS_PER_UNIT, isImagePath } from '@shared/sprite'
 import { setSpritePixelSnap, SpriteView } from '@runtime/render/sprites'
+import { EditorSpriteCycles } from './color-cycles'
 import { toast } from '@/components/ui'
 import { clearAssetDrag, getAssetDrag, hasAssetDrag, peekAssetDrag } from '@/lib/asset-drag'
 import { bridge } from '@/lib/bridge'
@@ -299,6 +300,7 @@ export class ViewportEngine implements ViewportHandle {
   private modelDrop: { view: ModelView; holder: Group; path: string; replaceId: string | null } | null = null
   /** Entities whose models preview their animation. */
   private previewIds: readonly string[] = []
+  private readonly spriteCycles: EditorSpriteCycles
   /** "Try it" on a character (Model section): drives its animator in the view. */
   private readonly characterTry = new CharacterTryDriver(
     (id) => this.sync.views.get(id)?.model ?? null,
@@ -352,6 +354,8 @@ export class ViewportEngine implements ViewportHandle {
       tilemaps: editorTilemapSource,
       onTilemapChange: () => this.requestRender(),
     })
+    // Color cycles of sprites keep moving in the viewport (color-cycles.ts).
+    this.spriteCycles = new EditorSpriteCycles(() => this.sync.spriteViewsForCycles(), () => this.requestRender())
     this.terrainBrush = new TerrainBrushController(this.sync.terrains, () => this.requestRender())
     this.tilePainter = new TilePainter(this.sync.tilemaps, () => this.requestRender())
     this.terrainBrush.rayFor = (event) => {
@@ -542,6 +546,7 @@ export class ViewportEngine implements ViewportHandle {
     this.surfacePaint.dispose()
     this.world.dispose()
     this.crowd.dispose()
+    this.spriteCycles.dispose()
     this.sync.dispose()
     this.helpers.dispose()
     this.paths.dispose()
@@ -622,6 +627,7 @@ export class ViewportEngine implements ViewportHandle {
     // 2D layers: drawn by the layer compositor (render/layers2d); the camera's start is where parallax is measured from.
     if (doc && (!prevDoc || !this.hadDoc || prevDoc.layers !== doc.layers || prevDoc.mode !== doc.mode || prevDoc.entities !== doc.entities)) this.look.setLayers(layerSceneInfo(doc))
     const changed = this.sync.sync(doc)
+    if (changed) this.spriteCycles.wake()
     if (changed) {
       this.helpers.sync(this.sync, sceneStore.getState().selection, this.hoveredId)
       this.sync.fitShadows()
@@ -661,6 +667,7 @@ export class ViewportEngine implements ViewportHandle {
 
   private onSpriteAssetChange(): void {
     if (this.disposed) return
+    this.spriteCycles.wake()
     this.sync.root.updateMatrixWorld(true)
     this.sync.fitShadows()
     this.shadowsDirty = true

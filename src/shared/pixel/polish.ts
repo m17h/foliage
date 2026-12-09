@@ -804,7 +804,7 @@ export function ensureRampsFor(
 ): { palette: { name: string; color: Rgba; key?: string }[]; ramps: { name: string; colors: number[] }[]; added: string[] } {
   const minSteps = options.minSteps ?? 4
   const outPalette = palette.map((p) => ({ ...p }))
-  const outRamps = ramps.map((r) => ({ name: r.name, colors: [...r.colors] }))
+  const outRamps = ramps.map((r) => ({ ...r, colors: [...r.colors] }))
   const added: string[] = []
   const inRamp = new Map<number, number>()
   outRamps.forEach((r, k) => r.colors.forEach((v) => inRamp.set(v, k)))
@@ -842,14 +842,15 @@ export function ensureRampsFor(
     const name = palette[v - 1]?.name ?? `c${v}`
     const values = tones.map((t, j) => (j === baseIndex ? v : findOrAdd(t, `${name}-${j < baseIndex ? 'd' : 'l'}${Math.abs(j - baseIndex)}`))).filter((x) => x > 0)
     const uniq = [...new Set(values)]
-    if (k !== undefined && !force.has(v)) outRamps[k] = { name: outRamps[k]!.name, colors: uniq }
+    if (k !== undefined && !force.has(v)) outRamps[k] = { ...outRamps[k]!, colors: uniq }
     else outRamps.push({ name: `${name}-ramp`, colors: uniq })
     uniq.forEach((u) => inRamp.set(u, k !== undefined && !force.has(v) ? k : outRamps.length - 1))
   }
   // A value may only be in one ramp: drop it from earlier ramps when a later one claims it.
   const owner = new Map<number, number>()
   outRamps.forEach((r, k) => r.colors.forEach((u) => owner.set(u, k)))
-  const finalRamps = outRamps.map((r, k) => ({ name: r.name, colors: r.colors.filter((u) => owner.get(u) === k) })).filter((r) => r.colors.length)
+  // Extra ramp settings (a color cycle) stay with their ramp.
+  const finalRamps = outRamps.map((r, k) => ({ ...r, colors: r.colors.filter((u) => owner.get(u) === k) })).filter((r) => r.colors.length)
   return { palette: outPalette, ramps: finalRamps, added }
 }
 

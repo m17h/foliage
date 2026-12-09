@@ -1070,6 +1070,11 @@ export class SceneWorld {
     for (const entity of this.modelEntities) if (entity.active) entity.model!.updateFollowers()
   }
 
+  /** Sprites of active objects ("Pixel-art motion" snaps them while drawing: render/sprites/art-motion.ts). */
+  *activeSpriteViews(): Generator<import('./render/sprites/view').SpriteView> {
+    for (const entity of this.spriteEntities) if (entity.active) yield entity.sprite!.view
+  }
+
   /** Turns billboard sprites towards the camera. World matrices must be up to date. */
   faceCamera(camera: PerspectiveCamera | OrthographicCamera): void {
     for (const entity of this.spriteEntities) {
@@ -1996,6 +2001,8 @@ function createCamera(component: CameraComponent): PerspectiveCamera | Orthograp
  * that much (see pixelPerfectFit), so art pixels cover whole screen pixels.
  */
 export function fitCameraToView(camera: PerspectiveCamera | OrthographicCamera, widthPx: number, heightPx: number, component?: CameraComponent): void {
+  // "Pixel-art motion": art pixels per world unit sprites step by (0 off); FollowCamera2D reads it.
+  camera.userData.artPixelMotion = component?.projection === 'orthographic' && component.pixelPerfect && component.pixelArtMotion ? component.pixelsPerUnit : 0
   if (camera instanceof OrthographicCamera && component?.projection === 'orthographic' && component.pixelPerfect) {
     const fit = pixelPerfectFit(widthPx, heightPx, component.orthoSize, component.pixelsPerUnit)
     camera.left = -fit.halfWidth

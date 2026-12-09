@@ -5,11 +5,14 @@
  *   game.layers.get('mist').opacity = 0.3
  *   await game.layers.get('dusk').fade(0, 2)       // fade a wash away over 2 s
  *   game.layers.get('clouds').drift = [0.5, 0]
+ *   game.layers.get('far-hills').haze = { color: '#b8c8e0', amount: 0.5 }  // fade into the air
+ *   game.layers.get('branches').blur = 0.3        // out of focus (world units; not in pixel art)
  *   entity.layer = 'foreground'                     // move an object to another layer
  *
  * Lights are entities: flicker one with `entity.light.intensity = ...`.
  */
 import { MIX_MODES, type Fill, type Layer2D, type MixMode } from '@shared/layers2d/format'
+import type { Haze } from '@shared/layers2d/depth'
 import type { Flat2DRenderer } from './render/layers2d'
 
 /** One layer of a 2D scene, live (see engine_reference "layers"). */
@@ -34,6 +37,15 @@ export interface Layer2DControl {
   light: boolean
   /** The generated fill's fields (change them in place), or null when the layer has none. */
   readonly fill: Fill | null
+  /**
+   * Softens the layer: how far its picture spreads, world units at the screen (0: sharp).
+   * Pixel-art scenes keep layers crisp unless `blurPixelArt` is true.
+   */
+  blur: number
+  /** Blur this layer even in a pixel-art scene. */
+  blurPixelArt: boolean
+  /** Pulls the layer toward a color like distant things fading into the air: { color, amount 0-1 }, or null for none. */
+  haze: { color: string; amount: number } | null
   /** Changes opacity to `to` over `seconds` of game time (0: at once). Resolves when done. */
   fade(to: number, seconds: number): Promise<void>
 }
@@ -125,6 +137,35 @@ class LayerControlImpl implements Layer2DControl {
   }
   get fill() {
     return this.spec.fill ?? null
+  }
+  get blur() {
+    return this.spec.blur ?? 0
+  }
+  set blur(v: number) {
+    const n = Number(v)
+    if (!Number.isFinite(n) || n < 0) throw new TypeError('layer.blur needs a number of world units, 0 or more (0 = sharp).')
+    this.spec.blur = Math.min(1000, n)
+  }
+  get blurPixelArt() {
+    return this.spec.blurPixelArt === true
+  }
+  set blurPixelArt(v: boolean) {
+    this.spec.blurPixelArt = Boolean(v)
+  }
+  get haze() {
+    return this.spec.haze ?? null
+  }
+  set haze(v: { color: string; amount: number } | null) {
+    if (v === null || v === undefined) {
+      delete this.spec.haze
+      return
+    }
+    const color = v.color ?? this.spec.haze?.color ?? '#a9bcd6'
+    if (typeof color !== 'string' || !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(color)) throw new TypeError('layer.haze.color needs a hex color like "#b8c8e0".')
+    const amount = Number(v.amount ?? 0.4)
+    if (!Number.isFinite(amount)) throw new TypeError('layer.haze.amount needs a number from 0 to 1.')
+    const haze: Haze = { color, amount: Math.min(1, Math.max(0, amount)) }
+    this.spec.haze = haze
   }
   fade(to: number, seconds: number): Promise<void> {
     return this.layers.fade(this.spec, to, seconds)

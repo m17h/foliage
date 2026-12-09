@@ -13,6 +13,7 @@ import { sceneStore } from '@/store/scene'
 import { layerGesture, setLayerFields } from './actions'
 import { SliderSource } from '@/sliders/MakeSlider'
 import { useLayersStore } from './store'
+import { depthChanged, LayerDepthFields, LayerDepthMore } from './DepthSettings'
 
 /** What a slider made from a layer control drives (sliders' `layer:<id>` target). */
 export const layerAddress = (layer: Layer2D, field: string, label: string, range?: { min: number; max: number; step: number }) => ({
@@ -82,7 +83,7 @@ export function LayerSettings({ layer }: { layer: Layer2D }) {
   const oy = usePair(id, 'offset', 1)
   const fill = layer.fill
   const changed =
-    layer.tint.toLowerCase() !== '#ffffff' || layer.drift[0] !== 0 || layer.drift[1] !== 0 || layer.offset[0] !== 0 || layer.offset[1] !== 0 || layer.repeat !== 'none' || layer.parallax[0] !== layer.parallax[1]
+    layer.tint.toLowerCase() !== '#ffffff' || layer.drift[0] !== 0 || layer.drift[1] !== 0 || layer.offset[0] !== 0 || layer.offset[1] !== 0 || layer.repeat !== 'none' || layer.parallax[0] !== layer.parallax[1] || depthChanged(layer)
   const screenFill = fill && (fill.kind === 'color' || fill.kind === 'gradient' || fill.kind === 'vignette')
 
   return (
@@ -113,6 +114,8 @@ export function LayerSettings({ layer }: { layer: Layer2D }) {
       <Field label="Light" hint="Lights and the scene's fill light shade this layer; off shows it as drawn">
         <Switch checked={layer.light} onCheckedChange={(on) => setLayerFields(id, { light: on }, on ? `Light layer ${layer.name}` : `Unlight layer ${layer.name}`)} aria-label="Light falls on this layer" />
       </Field>
+      {/* Painted depth: haze and blur (./DepthSettings.tsx). */}
+      <LayerDepthFields layer={layer} />
       {fill ? (
         <>
           {fill.kind === 'gradient' ? (
@@ -169,6 +172,7 @@ export function LayerSettings({ layer }: { layer: Layer2D }) {
           />
         </Field>
         {fill ? <FillMore id={id} fill={fill} /> : null}
+        <LayerDepthMore layer={layer} />
       </More>
     </div>
   )

@@ -85,7 +85,7 @@ export function atlasTextures(atlas: TileAtlas): AtlasTextures {
   return t
 }
 
-const SNAP = /* glsl */ `#include <project>
+const SNAP = /* glsl */ `#include <project_vertex>
 if ( spriteSnap.x > 0.5 && projectionMatrix[ 3 ][ 3 ] == 1.0 ) {
 	// The map's origin lands on a screen pixel: every tile edge then does too.
 	vec4 tileOrigin = projectionMatrix * modelViewMatrix * vec4( 0.0, 0.0, 0.0, 1.0 );
@@ -104,7 +104,7 @@ export function tileMaterial(map: DataTexture, opacity: number): MeshBasicMateri
     m = new MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, alphaTest: 0.004, toneMapped: false, opacity: o })
     m.onBeforeCompile = (shader) => {
       shader.uniforms.spriteSnap = spritePixelSnap
-      shader.vertexShader = 'uniform vec3 spriteSnap;\n' + shader.vertexShader.replace('#include <project>', SNAP)
+      shader.vertexShader = 'uniform vec3 spriteSnap;\n' + shader.vertexShader.replace('#include <project_vertex>', SNAP)
     }
     m.customProgramCacheKey = () => 'foliage-tiles'
     m.name = 'Tiles'

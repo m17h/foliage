@@ -21,6 +21,8 @@ export interface LayerFacts {
   tintable: boolean
   /** Drawn more than once, or once but moved by its repeat (a repeating layer whose copy in view is not the original). */
   tiled: boolean
+  /** Painted depth is drawn: haze, or blur outside pixel art (shared/layers2d/depth.ts). */
+  depth?: boolean
 }
 
 export type DrawStep =
@@ -35,8 +37,8 @@ export function isWhite(hex: string): boolean {
 }
 
 /** Whether a layer must be drawn in a pass of its own. */
-export function needsOwnPass(layer: Layer2D, facts: Pick<LayerFacts, 'tintable'>): boolean {
-  return layer.mix !== 'normal' || layer.opacity < 0.999 || layer.light || !!layer.fill || (!isWhite(layer.tint) && !facts.tintable)
+export function needsOwnPass(layer: Layer2D, facts: Pick<LayerFacts, 'tintable' | 'depth'>): boolean {
+  return layer.mix !== 'normal' || layer.opacity < 0.999 || layer.light || !!layer.fill || (!isWhite(layer.tint) && !facts.tintable) || !!facts.depth
 }
 
 /**

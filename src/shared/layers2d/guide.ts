@@ -89,10 +89,32 @@ normal-mapped art reacts) }. Light does not cast shadows from sprites (use
 
 **2D look** (layered scenes): \`environment.look\` as in 3D, using
 \`exposure\`, \`grade\`, \`temperature\`, \`tint\`, \`contrast\`, \`saturation\`, \`bloom\`
-(glow of bright light and of glowing sprites) and \`vignette\` (2D art is
-never softened: no blur, no anti-aliasing). \`environment.screen\` (retro):
+(glow of bright light and of glowing sprites) and \`vignette\` (the look never
+softens 2D art: no blur, no anti-aliasing; soften chosen layers with \`blur\`, below). \`environment.screen\` (retro):
 \`scanlines\`, \`aberration\`, \`grain\`, \`curvature\` (0-1), \`colors\` (0 = all, else
 levels per channel, dithered in art pixels). Without \`look\` nothing is graded.
+
+**Painted depth** (painted, non-pixel 2D: the Hollow Knight or Ori look).
+Distance in painted 2D comes from far layers fading into the air and from
+soft focus. Layer fields (all optional; absent = as drawn):
+- \`haze\`: { \`color\` (the air: usually the sky near the horizon), \`amount\`
+  0-1 }: pulls the layer toward the color, keeping its shape (far hills pale
+  and bluish). Pixel art may use it too: it recolors, never softens.
+- \`blur\`: how far the layer's picture spreads, in world units at the screen
+  (the same look at any window size): about 0.3-0.8% of the view's height for
+  far layers, 1-3% for an out-of-focus foreground. Transparency is kept (soft
+  edges, no fringes). **Pixel-art scenes** (a pixel-perfect camera) ignore
+  \`blur\` so pixels stay crisp, unless the layer also has
+  \`"blurPixelArt": true\` (only when the user asks for blurred pixel art).
+  Layers without blur or haze cost nothing extra.
+The Layers panel's **Add depth** sets both for every layer from its parallax
+in one step: the layer that stays sharp (the world, parallax 1) is clear;
+farther layers get more haze and a little blur, nearer ones more blur. It
+leaves alone layers with a generated fill, a mixing mode other than normal,
+or parallax 0. By hand, with a view 10 units tall (\`orthoSize\` 5): far
+mountains at parallax 0.2 \`"haze": { "color": "#9fb4d4", "amount": 0.4 },
+"blur": 0.05\`; hills at 0.55 haze 0.22, blur 0.03; the world sharp; branches
+in front at parallax 1.5 \`"blur": 0.1\`. \`capture_viewport\` and adjust.
 
 **Moods** (one choice: fill light, look, which layers are lit, a "Mood" wash
 layer \`mood-wash\` at the front). The Look section's swatches apply them; by
@@ -101,7 +123,8 @@ ${MOODS_2D.map((m) => `- ${m.label} (\`${m.id}\`): fill \`${m.ambientColor}\` x 
 
 **Game code.** \`game.layers.get('mist')\` (id or name) gives the live layer:
 \`visible\`, \`opacity\`, \`tint\`, \`mix\`, \`parallax\`, \`drift\`, \`offset\`, \`light\`,
-\`fill\` (change its fields in place) and \`await layer.fade(0, 2)\` (opacity over
+\`fill\` (change its fields in place), \`blur\` (0 = sharp), \`blurPixelArt\`,
+\`haze\` ({ color, amount } or null; change its fields in place) and \`await layer.fade(0, 2)\` (opacity over
 2 s of game time). \`game.layers.list\`. \`entity.layer = 'foreground'\` moves an
 object. Lights flicker by code with \`entity.light.intensity = ...\`; a glow
 sprite's light by \`entity.sprite\`'s component is in the scene file only.

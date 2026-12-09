@@ -123,7 +123,8 @@ Built-in components:
 - \`camera\`: \`projection\` (\`perspective\` | \`orthographic\`), \`fov\`,
   \`orthoSize\` (orthographic: half the visible height, width follows the
   window), \`near\`, \`far\`, \`pixelPerfect\` and \`pixelsPerUnit\` (16; see 2D
-  scenes). Cameras look along local -Z. The game renders from the first
+  scenes), \`pixelArtMotion\` (pixel-perfect only, off by default: a retro
+  style where sprites step in whole art pixels). Cameras look along local -Z. The game renders from the first
   enabled camera.
 - \`body\` (physics; simulated only while playing): \`kind\` (${list(BODY_KINDS)};
   default dynamic = moved by physics, kinematic = moved by code and pushes
@@ -198,7 +199,10 @@ Pixel art: give the camera \`"pixelPerfect": true\` and the sheets'
 \`pixelsPerUnit\`. Every art pixel then covers a whole number of screen pixels
 (the largest zoom that still shows \`2 * orthoSize\` units vertically, so in
 between window sizes a little more is visible) and \`pixel\` sprites snap to
-screen pixels: no blur or shimmer. Keep entity scales whole numbers.`
+screen pixels: no blur or shimmer. Keep entity scales whole numbers.
+FollowCamera2D steps with the player it follows, so the player holds still
+on screen. \`"pixelArtMotion": true\` on the camera (only when the user wants
+that retro look) makes pixel sprites move in whole art pixels instead.`
 
 export const PROJECT_LAYOUT_GUIDE = `## Project layout
 

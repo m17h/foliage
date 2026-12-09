@@ -266,7 +266,10 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   bounce, events), TopDownCharacter (8 or 4 directions or tile by tile,
   run, interact), Patroller (a 2D enemy that turns at walls and ledges,
   chases, hurts, can be stomped) and FollowCamera2D (look-ahead, dead zone,
-  level edges, whole-pixel moves, `camera-shake`). They pick the sprite's
+  level edges, whole-pixel moves that step with the followed sprite so it
+  holds still on screen, `camera-shake`; a pixel-perfect camera's
+  `pixelArtMotion` makes pixel sprites step in whole art pixels instead,
+  `src/runtime/render/sprites/art-motion.ts`). They pick the sprite's
   animations by name (`src/shared/character2d/animations.ts`; overridden
   on the card's "Which animation plays when"), keep walks in step with
   `speedOf` and turn the art to face where they go. `builtin:sprout` (with
@@ -460,7 +463,13 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   1 = the art as drawn, marked by `environment.light2d`); sprites can mix,
   glow, cast a soft shadow, have an outline, be recolored and stack extra
   images. A 2D look (grade, bloom, vignette, retro screen effects) and five
-  2D moods finish it. One compositor draws it in the editor and in Play,
+  2D moods finish it. Painted (non-pixel) scenes get depth per layer:
+  `haze` (pulls a layer toward the air's color) and `blur` (world units at
+  the screen, a Gaussian at reduced resolution that keeps transparency;
+  pixel-art scenes ignore it unless `blurPixelArt`); the panel's Add depth
+  sets both from each layer's parallax in one undo step, previewed live
+  (`src/shared/layers2d/depth.ts`, `src/runtime/render/layers2d/depth.ts`).
+  One compositor draws it in the editor and in Play,
   always in whole pixels; scenes without `layers` draw exactly as before.
   The Layers button in the viewport toolbar (2D scenes) opens the panel;
   the AI reads `engine_reference("layers")`; game code uses `game.layers`

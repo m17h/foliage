@@ -1304,7 +1304,7 @@ export interface Game {
   url(path: string): string
   /** The 3D world's time of day (turns the sun; sky, fog and shadows follow) and rendering quality. */
   readonly sky: SkyControl
-  /** 2D scenes with layers: each layer live (opacity, tint, mix, parallax, drift, offset, light, fill, `fade(to, seconds)`); see engine_reference "layers". */
+  /** 2D scenes with layers: each layer live (opacity, tint, mix, parallax, drift, offset, light, fill, blur, haze, `fade(to, seconds)`); see engine_reference "layers". */
   readonly layers: Layers2D
   /** The scene's terrain (its first one), or null: `game.terrain?.heightAt(x, z)`, `layerAt(x, z)`, `raycast(origin, direction)`. */
   readonly terrain: Terrain | null

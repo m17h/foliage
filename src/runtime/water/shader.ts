@@ -55,6 +55,7 @@ uniform float uSky;
 uniform float uGlowOn;
 uniform vec3 uColor;     // display color
 uniform vec3 uIdle;      // amplitude (m), direction (-1 | 1), waves setting
+uniform vec4 uRect;      // a Water area's rectangle (local x0, y0, x1, y1); empty for tile maps
 uniform vec2 uWavesSize; // columns across and rows of tWaves
 uniform float uColumns;  // columns per meter
 varying float vSurface;
@@ -130,7 +131,14 @@ void main() {
     float wob = uGrid.x > 0.5 ? uWobble * 1.6 * uGrid.x : uWobble * 0.03 * pxPerM;
     vec2 woff = vec2( whole( sin( local.y * 5.0 + t * 1.6 ) * wob ), 0.0 );
     vec3 base = pic( P + woff );
-    if ( uHasArt < 0.5 ) base = mix( base, uColor, ( 1.0 - uClear ) * 0.6 + 0.18 );
+    if ( uHasArt < 0.5 ) {
+      // A Water area has no picture of its own: the water's color over what is under it, glints moving on it.
+      base = mix( base, uColor, 0.42 + ( 1.0 - uClear ) * 0.5 );
+      // Short light streaks (two art pixels wide, one high) that come and go.
+      vec2 g = floor( local * ( uArt > 0.0 ? vec2( uArt / 2.0, uArt ) : vec2( 6.0, 12.0 ) ) );
+      float glint = step( 0.985, hash( g + floor( vec2( t * 0.6, t * 0.35 ) + local.y * 0.7 ) ) );
+      base = mix( base, vec3( 1.0 ), glint * 0.35 );
+    }
     else base = mix( base, uColor, ( 1.0 - uClear ) * 0.25 );
     if ( uSky > 0.5 ) {
       vec2 q = local * vec2( 0.16, 0.3 ) + vec2( t * 0.03 * uIdle.y, 0.0 );
@@ -146,6 +154,12 @@ void main() {
       base = base * ( 1.0 - r.a * k ) + rc * k;
     }
     if ( uShimmer > 0.0 ) base += caustic( local * 1.4, t ) * uShimmer * 0.25 * mix( vec3( 1.0 ), uColor, 0.3 );
+    if ( uRect.z > uRect.x ) {
+      // A light rim where the area meets the shore.
+      vec2 px = vec2( abs( uLocal.x ), abs( uLocal.z ) );
+      float edge = min( min( local.x - uRect.x, uRect.z - local.x ) * px.x, min( local.y - uRect.y, uRect.w - local.y ) * px.y );
+      if ( edge < artPx * ( uGrid.x > 0.5 ? 1.0 : 1.5 ) ) base = mix( base, vec3( 1.0 ), 0.35 );
+    }
     gl_FragColor = vec4( base, 1.0 );
     return;
   }

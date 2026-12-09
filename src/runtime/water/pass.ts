@@ -247,6 +247,9 @@ export class WaterPass {
     u.tWaves!.value = waves.texture
     ;(u.uWavesSize!.value as Vector2).set(waves.width, waves.height)
     u.uColumns!.value = COLUMNS_PER_METER
+    // A Water area (one rectangle, no picture of its own) gets a rim at its edges.
+    const rim = !body.hasArt && body.rects.length === 1 ? body.rects[0]! : null
+    ;(u.uRect!.value as Vector4).set(rim?.x ?? 0, rim?.y ?? 0, rim ? rim.x + rim.w : 0, rim ? rim.y + rim.h : 0)
   }
 
   /** Sprites whose reflection reaches top-down water in view, upside down about their feet; false when none. */

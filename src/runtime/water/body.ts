@@ -143,6 +143,7 @@ export class WaterBody {
         uGlowOn: { value: 0 },
         uColor: { value: new Vector3(0.25, 0.5, 0.8) },
         uIdle: { value: new Vector3(0, 1, 0) },
+        uRect: { value: new Vector4(0, 0, 0, 0) },
         uWavesSize: { value: new Vector2(0, 0) },
         uColumns: { value: COLUMNS_PER_METER },
         uSnap: { value: new Vector3(0, 1, 1) },

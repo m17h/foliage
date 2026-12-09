@@ -170,3 +170,9 @@ export function sheetTimes(doc: EffectDoc, max = 10): number[] {
   for (const t of base) add(t)
   return merged.sort((a, b) => a - b)
 }
+
+/** Seconds a moving thumbnail's strip of frames plays: a loop's cycle (1.2-3 s), a one-shot until it is gone (1-2.5 s). */
+export function stripSeconds(doc: EffectDoc): number {
+  const life = longestLife(doc)
+  return doc.loop ? Math.max(1.2, Math.min(3, doc.duration)) : Math.min(2.5, Math.max(1, life + 0.4))
+}

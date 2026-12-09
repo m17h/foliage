@@ -1,6 +1,6 @@
 /** Engine RPC handlers for effects (see shared/effects/rpc): contact sheets for the AI. */
 import { effectRpcSchemas, type EffectRpcMethods } from '@shared/effects/rpc'
-import { EffectComponentSchema, isBuiltinEffect, type EffectDoc } from '@shared/effects/format'
+import { EffectComponentSchema, isBuiltinEffect, validateEffect, type EffectDoc } from '@shared/effects/format'
 import type { EngineCapture } from '@shared/engine-rpc'
 import { BUILTIN_EFFECT_IDS } from '@shared/effects/library'
 import { EffectAssets } from '@runtime/effects/assets'
@@ -8,14 +8,18 @@ import { EffectSim, PARTICLE, PARTICLE_STRIDE } from '@runtime/effects/sim'
 import { projectFileUrl } from '@/lib/project-files'
 import { sceneStore } from '@/store/scene'
 import type { Look } from '@shared/look/schema'
-import { renderContactSheet } from './stage'
+import { renderContactSheet, renderTakesSheet } from './stage'
 import { sceneLook } from './workbench/scene-set'
 import { motionAt, motionSpan, sheetTimes, STAGE_STEP, type StageMotion } from './stage-time'
 import { gameSize } from './game-size'
 import { scenePixelsPerUnit } from '@/world/placed-art'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
-import { fieldWords } from '@shared/effects/edit'
-import { aiChangeEffect, ownCopy } from './effect-files'
+import { fieldWords, type EffectRaw } from '@shared/effects/edit'
+import { builtinEffectSource } from '@shared/effects/library'
+import { patchTakes } from '@shared/effects/takes'
+import { readProjectText } from '@/lib/project-files'
+import { aiChangeEffect, flushEffectSaves, ownCopy } from './effect-files'
+import { showClaudeTakes } from './workbench/takes'
 import { editorPictures } from './pictures'
 import { effectReport } from './effect-report'
 
@@ -91,6 +95,67 @@ function facts(doc: EffectDoc, times: number[], options: { size?: number; seed?:
   return lines
 }
 
+/** The effect's JSON as it is now: a built-in's own, or the project file on disk (the editor's waiting saves first). */
+async function currentRaw(ref: string): Promise<EffectRaw> {
+  if (isBuiltinEffect(ref)) {
+    const source = builtinEffectSource(ref.slice(8))
+    if (!source) throw new Error(`There is no built-in effect "${ref}". Built-ins: ${BUILTIN_EFFECT_IDS.join(', ')}.`)
+    return source
+  }
+  await flushEffectSaves(ref)
+  const text = await readProjectText(ref)
+  const raw: unknown = text === null ? null : JSON.parse(text)
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`Effect "${ref}" could not be read.`)
+  return raw as EffectRaw
+}
+
+/** Spread-out moments for takes side by side (at most four). */
+function takeTimes(times: readonly number[]): number[] {
+  if (times.length <= 4) return [...times]
+  return [0, 1, 2, 3].map((i) => times[Math.round((i * (times.length - 1)) / 3)]!)
+}
+
+/**
+ * `variants`: Claude's takes, drawn side by side (a row each, "Now" first) without writing
+ * anything, and handed to the workbench's Takes strip, where the person keeps one.
+ */
+async function viewTakes(
+  ref: string,
+  doc: EffectDoc,
+  variants: Record<string, unknown>[],
+  o: { force: boolean; entity: string | null; times: number[]; view: ReturnType<typeof viewSetup>; motion: StageMotion | null; color?: string; size?: number; notes: string[] },
+): Promise<{ summary: string; sheet: EngineCapture }> {
+  const raw = await currentRaw(ref)
+  const takes = patchTakes(raw, variants, { force: o.force })
+  const rows: { label: string; doc: EffectDoc }[] = [{ label: 'Now', doc }]
+  const lines: string[] = []
+  for (const take of takes) {
+    const name = `Take ${take.index + 1}`
+    if (!take.ok) {
+      lines.push(`${name}: not shown, it is not a valid effect: ${take.error}`)
+      continue
+    }
+    const checked = validateEffect(take.raw)
+    if (!checked.ok) {
+      lines.push(`${name}: not shown: ${checked.error}`)
+      continue
+    }
+    await editorPictures.load(checked.doc)
+    rows.push({ label: name, doc: checked.doc })
+    const kept = take.kept.length ? `; kept what the user set by hand: ${take.kept.map((t) => fieldWords(t.target)).join(', ')}` : ''
+    lines.push(`${name}: ${take.changed ? `changes ${take.changed} field${take.changed > 1 ? 's' : ''}` : 'changes nothing'}${kept}.`)
+  }
+  const shown = rows.length - 1
+  if (shown) showClaudeTakes({ ref, name: doc.name, patches: variants, force: o.force, ids: o.entity ? [o.entity] : [] })
+  const canvas = renderTakesSheet(rows, { times: takeTimes(o.times), pixel: o.view.pixel, pixelsPerUnit: o.view.pixelsPerUnit, color: o.color, size: o.size, look: o.view.look, motion: o.motion, plane2d: o.view.plane2d })
+  const base64 = canvas.toDataURL('image/png').split(',')[1] ?? ''
+  const head = `Takes of "${doc.name}" (${ref}), nothing written: one row each, "Now" first, the same moments in each, ${o.view.pixel ? `pixel art at ${o.view.pixelsPerUnit} px a meter` : 'bloom as in the game'}.`
+  const after = shown
+    ? `The user sees ${shown === 1 ? 'it' : 'them'} in the effect workbench as Claude's takes and can keep one. To keep one yourself (only when they ask), call view_effect with set: that take's patch.`
+    : 'None of them could be shown.'
+  return { summary: [...o.notes, head, ...lines, after].join('\n'), sheet: { mimeType: 'image/png', base64, width: canvas.width, height: canvas.height } }
+}
+
 export const effectHandlers: Handlers = {
   async 'effect.view'(p) {
     let ref = p.effect
@@ -134,6 +199,7 @@ export const effectHandlers: Handlers = {
     const motion: StageMotion | null = asked ? { path: asked.path, speed: asked.speed, span: motionSpan(doc.extent * (size ?? 1)) } : null
     if (trailOnly) notes.push('It has a trail of its own path, so it is shown moving along a line at 6 m/s (pass motion to choose).')
     const times = p.times ?? sheetTimes(doc)
+    if (p.variants) return viewTakes(ref, doc, p.variants, { force: p.force === true, entity: p.entity ?? null, times, view, motion, color, size, notes: [...notes, ...warnings.map((w) => `Note: ${w}`)] })
     const canvas = renderContactSheet(doc, { times, pixel: view.pixel, pixelsPerUnit: view.pixelsPerUnit, color, size, cell: 220, look: view.look, motion, gameSize: view.game, plane2d: view.plane2d })
     const base64 = canvas.toDataURL('image/png').split(',')[1] ?? ''
     const sheet: EngineCapture = { mimeType: 'image/png', base64, width: canvas.width, height: canvas.height }

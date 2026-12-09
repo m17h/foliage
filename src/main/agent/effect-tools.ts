@@ -13,7 +13,7 @@ export function effectTools(invoke: EngineInvoker) {
   return [
     compactTool(
       'view_effect',
-      'See a particle effect move as the workbench draws it: moments on neutral and dark backgrounds (more after bursts), game bloom, a last cell at its size on the player’s screen; plus numbers (peak vs the project budget, lingering, off-palette colors, sub-pixel) and the project effect style. set merges into the file first (hand-set values stay). pixel: the 2D version at the scene’s pixels per meter (automatic in 2D scenes). Check every effect you write; format: engine_reference("effects").',
+      'See a particle effect move as the workbench draws it: moments on neutral and dark backgrounds (more after bursts), game bloom, a cell at its size on the player’s screen; plus numbers (peak vs budget, lingering, off-palette, sub-pixel) and the project effect style. set merges into the file first (hand-set values stay). pixel: the 2D version (automatic in 2D scenes). Check every effect you write; format and variants: engine_reference("effects").',
       effectRpcSchemas['effect.view'].shape,
       {},
       async (p) => {
@@ -29,5 +29,5 @@ export function effectTools(invoke: EngineInvoker) {
 }
 
 export function effectToolLabels(p: Record<string, unknown>): Record<string, string> {
-  return { view_effect: `${p.set ? 'Change' : p.check ? 'Check' : 'View'} effect ${JSON.stringify(typeof p.effect === 'string' ? p.effect : typeof p.entity === 'string' ? p.entity : '')}` }
+  return { view_effect: `${p.variants ? 'Takes of' : p.set ? 'Change' : p.check ? 'Check' : 'View'} effect ${JSON.stringify(typeof p.effect === 'string' ? p.effect : typeof p.entity === 'string' ? p.entity : '')}` }
 }

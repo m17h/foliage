@@ -42,7 +42,7 @@ import { updateEffectLighting } from '@runtime/effects/host'
 import { flatFloor, ground2dMode } from '@runtime/effects/plane'
 import type { EffectPictures } from '@runtime/effects/pictures'
 import { editorPictures } from './pictures'
-import { defaultTimes, longestLife, motionAt, motionReach, Timeline, type StageMotion } from './stage-time'
+import { defaultTimes, longestLife, motionAt, motionReach, stripSeconds, Timeline, type StageMotion } from './stage-time'
 
 export { defaultTimes } from './stage-time'
 
@@ -86,6 +86,8 @@ export interface StageOptions {
   hidden?: ReadonlySet<string> | null
   /** 2D: seen from the side (particles land on the floor line) or from above (a fake height: they land where they started). */
   plane2d?: 'side' | 'top'
+  /** Drawn by the renderer kept for the workbench's takes (all one small size, so it never resizes between the big stage and them). */
+  renderer?: 'takes'
 }
 
 /**
@@ -112,17 +114,19 @@ export function stageLook(look: Look | null | undefined, full = false): Look {
   return full ? { ...base, ao: 0 } : { ...base, ao: 0, vignette: 0 }
 }
 
-let shared: { renderer: WebGLRenderer; canvas: HTMLCanvasElement } | null = null
+const shared = new Map<'main' | 'takes', WebGLRenderer>()
 
-function stageRenderer(): WebGLRenderer {
-  if (shared) return shared.renderer
+/** The stage's off-screen renderer (one for everything, and one for the workbench's takes). */
+function stageRenderer(kind: 'main' | 'takes' = 'main'): WebGLRenderer {
+  const made = shared.get(kind)
+  if (made) return made
   const canvas = document.createElement('canvas')
   canvas.width = 2
   canvas.height = 2
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true })
   configureRenderer(renderer)
   renderer.setPixelRatio(1)
-  shared = { renderer, canvas }
+  shared.set(kind, renderer)
   return renderer
 }
 
@@ -310,7 +314,7 @@ export class EffectStage {
 
   /** Draws the stage now into the shared renderer's canvas (width x height) and returns that canvas. */
   render(width: number, height: number, framing: StageFraming = {}): HTMLCanvasElement {
-    const renderer = stageRenderer()
+    const renderer = stageRenderer(this.options.renderer ?? 'main')
     const w = Math.max(2, Math.round(width))
     const h = Math.max(2, Math.round(height))
     const camera = this.frame(w, h, framing)
@@ -399,6 +403,36 @@ export function renderContactSheet(doc: EffectDoc, options: ContactSheetOptions 
   return canvas
 }
 
+/**
+ * Takes side by side (view_effect `variants`): a row per version ("Now", then each take), the
+ * same moments in each, on one background, so the differences read at a glance.
+ */
+export function renderTakesSheet(rows: readonly { label: string; doc: EffectDoc }[], options: StageOptions & { times: number[]; cell?: number; background?: StageBackground }): HTMLCanvasElement {
+  const times = [...options.times].sort((a, b) => a - b).slice(0, 6)
+  const cell = options.cell ?? 180
+  const label = 18
+  const canvas = document.createElement('canvas')
+  canvas.width = cell * times.length
+  canvas.height = (cell + label) * rows.length
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#16181d'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.font = '12px system-ui, sans-serif'
+  rows.forEach((row, r) => {
+    const stage = new EffectStage(row.doc, options)
+    stage.setBackground(options.background ?? thumbnailBackground(row.doc))
+    const top = r * (cell + label)
+    times.forEach((t, col) => {
+      stage.advanceTo(t)
+      stage.renderTo(ctx, col * cell, top + label, cell, cell)
+      ctx.fillStyle = r === 0 ? '#c9ced8' : '#e8c66a'
+      ctx.fillText(`${col === 0 ? `${row.label} · ` : ''}${t.toFixed(2)} s`, col * cell + 6, top + 13)
+    })
+    stage.dispose()
+  })
+  return canvas
+}
+
 /** A background the effect reads against: glowing effects at dusk, fireflies at night, smoke, water and dust by day. */
 export function thumbnailBackground(doc: EffectDoc): StageBackground {
   if (doc.category === 'fire' || doc.category === 'magic') return 'dusk'
@@ -417,7 +451,7 @@ export function renderThumbnailStrip(doc: EffectDoc, width: number, height: numb
   for (const e of doc.emitters) biggest = Math.max(biggest, typeof e.size === 'number' ? e.size : Math.max(...e.size))
   const particleScale = options.particleScale ?? Math.min(4, Math.max(1, (doc.extent * 0.05) / Math.max(0.005, biggest)))
   const life = longestLife(doc)
-  const seconds = doc.loop ? Math.max(1.2, Math.min(3, doc.duration)) : Math.min(2.5, Math.max(1, life + 0.4))
+  const seconds = stripSeconds(doc)
   // A trail of the object's path shows only while it moves (fast enough): the thumbnail moves it round a circle once per strip.
   const trails = doc.emitters.filter((e) => e.ribbon)
   const speed = Math.max(8, ...trails.map((e) => e.ribbon!.minSpeed * 1.5))

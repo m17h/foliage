@@ -7,7 +7,8 @@
  * ground, playing. The same picker swaps the effect of a selected object and
  * chooses a behavior's effect setting: then it shows the current choice on
  * top, with "Make my own from this" (a built-in becomes the project's own
- * copy, which is then chosen) and, for settings, "No effect".
+ * copy, which is then chosen and opened in the workbench) and, for settings,
+ * "No effect".
  *
  * Search covers names, tags, kinds and the about text, best match first;
  * quick filters show only effects that repeat or that play once. Versions of
@@ -23,19 +24,19 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { create } from 'zustand'
 import { isEffectPath } from '@shared/effects/format'
 import { builtinEffect, builtinEffectInfos, CATEGORY_LABELS } from '@shared/effects/library'
-import { effectDisplayName, effectRefOf } from '@shared/effects/refs'
+import { effectRefOf } from '@shared/effects/refs'
 import { Button, Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, IconButton, SearchInput, SegmentedControl, toast } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useProjectStore } from '@/store/project'
 import { useSceneStore } from '@/store/scene'
 import { getFileIndex } from '@/panels/assets/file-index'
-import { addEffect } from './actions'
+import { addEffect, openOwnCopy } from './actions'
 import { copyBuiltin, flushEffectSaves } from './effect-files'
 import { EffectThumbnail, THUMB_H, THUMB_W, useOnce } from './effect-thumbs'
 import { openEffectWorkbench } from './workbench/store'
 import { EffectStyleButton } from './EffectStyleCard'
 import { groupCards, MINE_GROUP, pickerRows, playFilter, PROJECT_GROUP, rankEffects, type PickerCard, type PickerGroup, type PickerItem, type PickerRow, type PlayFilter } from './picker-model'
-import { useProjectEffects } from './project-effects'
+import { useEffectName, useProjectEffects } from './project-effects'
 import { isMineRef, MINE_PREFIX, mineRef, putMyEffectInProject, refreshMyEffects, useMyEffects } from './my-effects'
 import { EffectCardMenu, MyEffectsEmpty, MyEffectsGroupActions } from './MyEffectsUi'
 
@@ -98,8 +99,9 @@ function OnceBadge({ item }: { item: PickerItem }) {
 }
 
 /** The choice now, on top of the picker: its moving picture and name, "Make my own from this" for a built-in, "No effect". */
-function CurrentChoice({ current, pixel, none, onPick, onOpen }: { current: string; pixel: boolean; none: boolean; onPick: (ref: string) => void; onOpen: (ref: string) => void }) {
+function CurrentChoice({ current, pixel, none, ids, onPick, onOpen }: { current: string; pixel: boolean; none: boolean; ids: readonly string[]; onPick: (ref: string) => void; onOpen: (ref: string) => void }) {
   const ref = effectRefOf(current)
+  const name = useEffectName(ref)
   const builtin = ref.startsWith('builtin:') && !!builtinEffect(ref.slice(8))
   const [copying, setCopying] = useState(false)
   const makeOwn = async () => {
@@ -112,8 +114,9 @@ function CurrentChoice({ current, pixel, none, onPick, onOpen }: { current: stri
     }
     await flushEffectSaves(path)
     setCopying(false)
+    // Chosen here (the object or the setting plays it now), then opened in the workbench to change it.
     onPick(path)
-    toast.success('Your own copy is in the project', { description: `${path} plays here now. Ask the AI to change it, or place it in the scene to tune it by hand.` })
+    openOwnCopy(path, ids)
   }
   return (
     <div className="mb-3 flex items-center gap-3 rounded-md border border-line bg-raised p-2" data-testid="effect-picker-current">
@@ -124,7 +127,7 @@ function CurrentChoice({ current, pixel, none, onPick, onOpen }: { current: stri
       )}
       <div className="min-w-0 flex-1">
         <div className="text-2xs text-fg-subtle">Now</div>
-        <div className="truncate text-sm text-fg">{ref ? effectDisplayName(ref) : 'No effect'}</div>
+        <div className="truncate text-sm text-fg">{ref ? name : 'No effect'}</div>
       </div>
       {ref ? (
         <Button size="sm" variant="ghost" icon={Flame} onClick={() => onOpen(ref)} data-testid="effect-picker-open-current">
@@ -192,7 +195,7 @@ export function EffectPicker() {
         size="lg"
         footer={<EffectStyleButton />}
       >
-        {onPick && options.current !== undefined ? <CurrentChoice current={options.current} pixel={pixel} none={!!options.none} onPick={pickRef} onOpen={openInWorkbench} /> : null}
+        {onPick && options.current !== undefined ? <CurrentChoice current={options.current} pixel={pixel} none={!!options.none} ids={options.ids ?? []} onPick={pickRef} onOpen={openInWorkbench} /> : null}
         <div className="mb-3 flex items-center gap-2">
           <SearchInput value={query} onValueChange={setQuery} placeholder="Search effects: name, kind or a word like hit, coin, magic" autoFocus className="min-w-0 flex-1" data-testid="effect-picker-search" />
           <SegmentedControl<PlayFilter> value={filter} options={FILTERS} aria-label="Show" onValueChange={setFilter} />
@@ -264,9 +267,9 @@ function Results({ query, filter, pixel, chosen, onPick, onOpen, onLeave }: { qu
               return (
                 <div key={v.key} data-index={v.index} ref={virtual.measureElement} className="absolute top-0 left-0 w-full" style={{ transform: `translateY(${v.start}px)` }}>
                   {row.kind === 'header' ? (
-                    <h3 className="flex h-[30px] items-end gap-1.5 pb-1.5 text-2xs font-medium tracking-wide text-fg-subtle uppercase" data-testid="effect-picker-group">
+                    <h3 className="flex h-[30px] items-end gap-1.5 pb-1.5 text-xs font-medium text-fg-muted" data-testid="effect-picker-group">
                       {row.group}
-                      {!searching ? <span className="font-normal tabular normal-case">{row.count}</span> : null}
+                      {!searching ? <span className="font-normal text-fg-subtle tabular">{row.count}</span> : null}
                       {row.group === MINE_GROUP && !searching ? (
                         <span className="ml-auto self-center">
                           <MyEffectsGroupActions />

@@ -27,6 +27,18 @@ describe('effect picker search', () => {
     expect(searchScore(item({ ref: 'x', name: 'Firework' }), 'fire')).toBeGreaterThan(searchScore(item({ ref: 'y', name: 'Campfire' }), 'fire'))
   })
 
+  it('matches words from their start: "hit" finds hits, not "white" steam', () => {
+    const all = builtins()
+    const hit = rankEffects(all, 'hit').map((i) => i.name)
+    expect(hit.length).toBeGreaterThan(0)
+    expect(hit).not.toContain('Steam')
+    for (const found of rankEffects(all, 'hit')) expect(`${found.name} ${found.tags.join(' ')} ${found.description} ${found.family ?? ''}`.toLowerCase()).toMatch(/(^|[^a-z0-9])hit/)
+    // A piece inside a word still finds a name, after every word-start match.
+    const list = [item({ ref: 'a', name: 'Fireball' }), item({ ref: 'b', name: 'Ball lightning' }), item({ ref: 'c', name: 'Glow', description: 'a white ball of light' })]
+    expect(rankEffects(list, 'ball').map((i) => i.ref)).toEqual(['b', 'c', 'a'])
+    expect(rankEffects([item({ ref: 'd', name: 'Steam', description: 'white puffs' })], 'hit')).toEqual([])
+  })
+
   it('an empty search keeps every effect in its order', () => {
     const all = builtins()
     expect(rankEffects(all, '  ')).toEqual(all)

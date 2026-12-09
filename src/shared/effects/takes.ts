@@ -15,8 +15,8 @@
  * and what holds it (a pinned `forces.turbulence` keeps its strength).
  *
  * Takes are deterministic: the same effect, seed, amount and palette make
- * the same takes (tests check them; Shuffle is a new seed). Pure and unit
- * tested.
+ * the same takes (tests check them; Shuffle is a new seed), and no two in a
+ * strip change the same things the same way. Pure and unit tested.
  */
 import { hexToRgb, hslToRgb, makeRecolor, rgbToHsl, seededRandom } from './curves'
 import { applyOps, handRecord, HAND_EFFECT_KEY, isPlainObject, markHand, mergeEffect, readField, sameValue, tidy, type EffectRaw, type FieldOp, type FieldTarget, type TunedValue } from './edit'
@@ -357,11 +357,16 @@ export function makeTakes(raw: EffectRaw, options: TakeOptions): Take[] {
   const hand = handRecord(raw)
   const pinned = (target: FieldTarget) => (hand[keyOf(target)] ?? []).some((f) => pathsTouch(f, target.path.join('.')))
   const takes: Take[] = []
-  for (let index = 0; index < count; index++) {
-    const rand = takeRandom(options.seed, index)
+  // What each take changed, in words: no two takes in the strip say the same ("New colors, slower" twice).
+  const seen = new Set<string>()
+  // Each take leads with the next aspect from a place the seed picks, so the leads differ across the strip.
+  const start = Math.floor(takeRandom(options.seed, -1)() * TAKE_ASPECTS.length)
+  // A few more tries than takes, for those that came out like another or changed nothing.
+  for (let attempt = 0; attempt < count * 3 && takes.length < count; attempt++) {
+    const rand = takeRandom(options.seed, attempt)
     const p: Planner = { doc: checked.doc, raw, ops: [], words: [], pinned }
-    // A different aspect leads each take; then one to three more, in a shuffled order.
-    const lead = TAKE_ASPECTS[(index + Math.floor(rand() * TAKE_ASPECTS.length)) % TAKE_ASPECTS.length]!
+    const lead = TAKE_ASPECTS[(start + attempt) % TAKE_ASPECTS.length]!
+    // Then one to three more, in a shuffled order.
     const rest = TAKE_ASPECTS.filter((a) => a !== lead)
       .map((a) => ({ a, k: rand() }))
       .sort((x, y) => x.k - y.k)
@@ -373,8 +378,11 @@ export function makeTakes(raw: EffectRaw, options: TakeOptions): Take[] {
       if (applyAspect(aspect, p, rand, amount, palette)) done++
     }
     if (!p.ops.length) continue
+    const said = [...p.words].sort().join('|')
+    if (seen.has(said)) continue
     const next = applyOps(raw, p.ops)
     if (!validateEffect(next).ok) continue
+    seen.add(said)
     takes.push({ index: takes.length, ops: p.ops, raw: next, words: p.words })
   }
   return takes

@@ -6,7 +6,7 @@
  */
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { BUILTIN_EFFECT_IDS, BUILTIN_EFFECTS, builtinEffect, CATEGORY_LABELS } from '@shared/effects/library'
-import { renderContactSheet, renderThumbnailStrip, stageLook, type ContactSheetOptions } from './stage'
+import { renderContactSheet, renderThumbnailStrip, stageLook, stripPlan, type ContactSheetOptions } from './stage'
 import { effectHandlers, loadEffectFresh } from './effect-handlers'
 import { effectsPreview } from './preview'
 import { addEffect, makeOwnEffect } from './actions'
@@ -49,8 +49,15 @@ export function installEffectsDevHooks(): void {
       const entries = ids.map((id) => ({ id, doc: builtinEffect(id) })).filter((e): e is { id: string; doc: NonNullable<typeof e.doc> } => !!e.doc)
       return (await renderGallery(entries, options)).toDataURL('image/png')
     },
-    strip(id: string, width = 120, height = 90, frames = 12) {
-      return renderThumbnailStrip(builtinEffect(id)!, width, height, frames).url
+    /** A moving thumbnail's strip of frames (as the picker makes it; `pixel`: 2D pixel art at 16 px a meter). */
+    async strip(id: string, width = 120, height = 90, frames = 12, pixel = false) {
+      await editorPictures.load(builtinEffect(id)!)
+      return renderThumbnailStrip(builtinEffect(id)!, width, height, frames, pixel ? { pixel, pixelsPerUnit: 16 } : {}).url
+    },
+    /** Which moments a moving thumbnail shows and how long it plays (stage.ts `stripPlan`). */
+    async stripPlan(id: string, frames = 14, pixel = false) {
+      await editorPictures.load(builtinEffect(id)!)
+      return stripPlan(builtinEffect(id)!, frames, pixel ? { pixel, pixelsPerUnit: 16 } : {})
     },
     preview: effectsPreview,
     add: addEffect,

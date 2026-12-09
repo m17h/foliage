@@ -225,7 +225,7 @@ export class EditHost implements EditHostApi {
     // A backdrop (the sky, the ground) is not outlined: a click goes through it (Alt+click selects it).
     // (An effect code spawned has no object to outline; its pill still says what it is.)
     this.setHovered(top?.entity && !top.backdrop ? top.entity.id : null)
-    const what = top ? (top.entity ? { id: top.entity.id, name: top.entity.name, kind: kindOf(top.entity), inScene: top.entity.origin === null } : { id: hitId(top), name: effectDisplayName(top.effect?.ref ?? ''), kind: 'Effect', inScene: false }) : null
+    const what = top ? (top.entity ? { id: top.entity.id, name: top.entity.name, kind: kindOf(top.entity), inScene: top.entity.origin === null } : { id: hitId(top), name: top.effect?.name?.trim() || effectDisplayName(top.effect?.ref ?? ''), kind: 'Effect', inScene: false }) : null
     const hit: EditHover | null = top && what ? { ...what, ...(top.backdrop ? { backdrop: true } : {}), ...(top.backdropWhy ? { backdropWhy: top.backdropWhy } : {}) } : null
     this.ctx.post({ type: 'edit-hovered', at: point, hit, ui })
   }

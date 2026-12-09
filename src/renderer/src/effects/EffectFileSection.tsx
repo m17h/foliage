@@ -26,7 +26,7 @@ import { useEntitySlice } from '@/panels/inspector/edit'
 import { useSceneStore } from '@/store/scene'
 import { openEffectPicker } from './EffectPicker'
 import { copyForObjects, effectFile, ownCopy, replaceEffect, startFrom, useEffectFile } from './effect-files'
-import { FieldRowFor } from './field-controls'
+import { EffectViewContext, effectViewOf, FieldRowFor } from './field-controls'
 import { visibleFields } from './particle-fields'
 import { openEffectWorkbench } from './workbench/store'
 
@@ -65,6 +65,8 @@ function removePart(raw: EffectRaw, name: string): EffectRaw {
 export function EffectFileSection({ ids }: { ids: readonly string[] }) {
   const components = useEntitySlice(ids, (e) => e.components.effect)
   const entities = useSceneStore((s) => s.doc?.entities)
+  const mode = useSceneStore((s) => s.doc?.mode)
+  const gravity = useSceneStore((s) => s.doc?.gravity)
   const primary = components[components.length - 1]
   const settings = primary ? EffectComponentSchema.safeParse(primary) : null
   const ref = settings?.success ? settings.data.effect : null
@@ -119,7 +121,9 @@ export function EffectFileSection({ ids }: { ids: readonly string[] }) {
           <p className="px-1 text-xs text-fg-muted">{file?.loading !== false ? 'Reading the effect…' : 'This effect could not be read.'}</p>
         )
       ) : (
-        <ParticleFields doc={doc} emitter={emitter} current={current} setPart={setPartChoice} />
+        <EffectViewContext.Provider value={effectViewOf({ mode, gravity }, settings?.success ? settings.data.style : 'auto')}>
+          <ParticleFields doc={doc} emitter={emitter} current={current} setPart={setPartChoice} />
+        </EffectViewContext.Provider>
       )}
     </Section>
   )

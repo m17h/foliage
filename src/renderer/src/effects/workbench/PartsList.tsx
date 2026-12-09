@@ -5,7 +5,8 @@
  * (solo); the menu (right click or ⋯) duplicates, moves, removes. Parts that
  * another part starts (chains) are indented and say by which. "Add part"
  * adds a blank part or one copied from a built-in effect (with the parts it
- * starts). Removing a part that starts others asks whether those go too.
+ * starts). Removing a part that starts others asks whether those go too;
+ * removing a part another part starts says that its chain goes with it.
  */
 import { useMemo, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
@@ -13,7 +14,7 @@ import { ArrowDown, ArrowUp, Copy, CornerDownRight, Crosshair, Eye, EyeOff, Laye
 import type { EffectDoc, Emitter } from '@shared/effects/format'
 import { BUILTIN_EFFECTS, builtinEffect, builtinEffectSource } from '@shared/effects/library'
 import { gradientToStops } from '@shared/effects/edit'
-import { addPart, addParts, blankBeam, blankPart, blankTrail, chainedOnlyBy, duplicatePart, MAX_PARTS, movePart, partNameProblem, partWithChain, removePart, renamePart, descendants } from '@shared/effects/parts'
+import { addPart, addParts, blankBeam, blankPart, blankTrail, chainedOnlyBy, duplicatePart, MAX_PARTS, movePart, partNameProblem, partWithChain, removePart, renamePart, descendants, startedBy } from '@shared/effects/parts'
 import {
   Button,
   ContextMenu,
@@ -61,7 +62,7 @@ export function PartsList({ effect }: { effect: WorkbenchEffect }) {
   const hidden = useWorkbench((s) => s.hidden)
   const solo = useWorkbench((s) => s.solo)
   const [renaming, setRenaming] = useState<string | null>(null)
-  const [removing, setRemoving] = useState<{ name: string; chained: string[] } | null>(null)
+  const [removing, setRemoving] = useState<Removing | null>(null)
   const [fromBuiltin, setFromBuiltin] = useState(false)
   const [drop, setDrop] = useState<{ name: string; where: 'above' | 'below' } | null>(null)
   const names = doc.emitters.map((e) => e.name)
@@ -114,8 +115,12 @@ export function PartsList({ effect }: { effect: WorkbenchEffect }) {
 
   const askRemove = (name: string) => {
     if (names.length <= 1) return
-    const chained = effect.raw ? chainedOnlyBy(effect.raw, name) : []
-    if (chained.length && chained.length < names.length - 1) setRemoving({ name, chained })
+    const raw = effect.raw
+    const chained = raw ? chainedOnlyBy(raw, name) : []
+    // Parts it starts that would go with it (not when that would leave nothing), and parts that start it (their chain to it goes).
+    const going = chained.length && chained.length < names.length - 1 ? chained : []
+    const starters = raw ? startedBy(raw, name).filter((n) => n !== name) : []
+    if (going.length || starters.length) setRemoving({ name, chained: going, starters })
     else remove(name, false)
   }
 
@@ -355,45 +360,60 @@ function PartMenu({ name, index, count, full, onRename, onDuplicate, onMove, onR
   )
 }
 
-/** Removing a part that starts others: they can go too, or stay (and come out on their own settings). */
-function RemoveDialog({ removing, onClose, onRemove }: { removing: { name: string; chained: string[] } | null; onClose: () => void; onRemove: (name: string, withChained: boolean) => void }) {
-  const list = removing?.chained.join(', ') ?? ''
+interface Removing {
+  name: string
+  /** Parts only it starts: they can go too, or stay. */
+  chained: string[]
+  /** Parts that start it: their chain to it goes with it. */
+  starters: string[]
+}
+
+const listWords = (names: readonly string[]) => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
+
+/**
+ * Removing a part that is chained to others says what happens: the parts that start it lose that
+ * chain; the parts it starts can go too or stay (named on the buttons: "Keep glitter").
+ */
+function RemoveDialog({ removing, onClose, onRemove }: { removing: Removing | null; onClose: () => void; onRemove: (name: string, withChained: boolean) => void }) {
+  const chained = removing?.chained ?? []
+  const starters = removing?.starters ?? []
+  const them = listWords(chained)
+  const lines: string[] = []
+  if (removing && starters.length) lines.push(`Removing it also removes the ${starters.length > 1 ? 'chains' : 'chain'} from ${listWords(starters)} to it.`)
+  if (removing && chained.length) lines.push(`It is the only part that starts ${them}. Kept, ${chained.length > 1 ? 'they come' : 'it comes'} out on ${chained.length > 1 ? 'their' : 'its'} own settings (a part with nothing per second and no bursts shows nothing).`)
+  const done = (withChained: boolean) => {
+    if (removing) onRemove(removing.name, withChained)
+    onClose()
+  }
   return (
     <Dialog open={!!removing} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
         title={removing ? `Remove ${removing.name}?` : ''}
-        description={removing ? `It starts ${removing.chained.length > 1 ? 'these parts' : 'this part'}: ${list}. Nothing else starts ${removing.chained.length > 1 ? 'them' : 'it'}.` : ''}
+        description={lines[0] ?? ''}
         size="sm"
         footer={
           <>
             <Button variant="ghost" size="sm" onClick={onClose}>
               Cancel
             </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                if (removing) onRemove(removing.name, false)
-                onClose()
-              }}
-            >
-              Keep {removing && removing.chained.length > 1 ? 'them' : 'it'}
-            </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              data-testid="workbench-remove-chained"
-              onClick={() => {
-                if (removing) onRemove(removing.name, true)
-                onClose()
-              }}
-            >
-              Remove {removing && removing.chained.length > 1 ? 'them' : 'it'} too
-            </Button>
+            {chained.length ? (
+              <>
+                <Button variant="secondary" size="sm" data-testid="workbench-remove-keep" onClick={() => done(false)}>
+                  Keep {them}
+                </Button>
+                <Button variant="danger" size="sm" data-testid="workbench-remove-chained" onClick={() => done(true)}>
+                  Remove {them} too
+                </Button>
+              </>
+            ) : (
+              <Button variant="danger" size="sm" data-testid="workbench-remove-part" onClick={() => done(false)}>
+                Remove {removing?.name}
+              </Button>
+            )}
           </>
         }
       >
-        <p className="text-sm text-fg-muted">Kept parts no longer start with {removing?.name}: they come out on their own settings (a part with nothing per second and no bursts shows nothing).</p>
+        {lines[1] ? <p className="text-sm text-fg-muted">{lines[1]}</p> : null}
       </DialogContent>
     </Dialog>
   )

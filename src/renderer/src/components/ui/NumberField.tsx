@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, Ref } from 'react'
 import { cn } from '@/lib/cn'
-import { clamp, decimalsOf, formatNumber, parseNumberInput, roundTo } from './number'
+import { clamp, decimalsOf, formatNumber, numberFieldText, parseNumberInput, roundTo } from './number'
 import { fieldClass } from './styles'
 
 export interface NumberFieldProps {
@@ -83,6 +83,13 @@ function NumberFieldImpl(props: NumberFieldProps) {
   const precision = props.precision ?? Math.max(3, decimalsOf(step))
 
   const [draft, setDraft] = useState<string | null>(null)
+  /**
+   * Whether the text being edited was typed since the field last showed its value (focus, Enter,
+   * a step, the wheel). Until it is, the field shows the current value, so a value changed from
+   * outside (another object selected, undo) is never hidden behind old text, and leaving the field
+   * commits nothing.
+   */
+  const [typed, setTypedState] = useState(false)
   const [scrubValue, setScrubValue] = useState<number | null>(null)
 
   const rootRef = useRef<HTMLDivElement>(null)
@@ -90,6 +97,7 @@ function NumberFieldImpl(props: NumberFieldProps) {
   const inputRef = useRef<HTMLInputElement | null>(null)
   const propsRef = useRef(props)
   const draftRef = useRef(draft)
+  const typedRef = useRef(typed)
   const selectOnRender = useRef(false)
   const skipBlurCommit = useRef(false)
   const gestureCleanup = useRef<(() => void) | null>(null)
@@ -98,7 +106,13 @@ function NumberFieldImpl(props: NumberFieldProps) {
   useLayoutEffect(() => {
     propsRef.current = props
     draftRef.current = draft
+    typedRef.current = typed
   })
+
+  const setTyped = (on: boolean) => {
+    typedRef.current = on
+    setTypedState(on)
+  }
 
   const editing = draft !== null
   const scrubbing = scrubValue !== null
@@ -162,7 +176,7 @@ function NumberFieldImpl(props: NumberFieldProps) {
       const { step: s, precision: prec, normalize } = settings()
       const mult = event.shiftKey ? 10 : event.altKey ? 0.1 : 1
       const w = wheel.current
-      let base = w.active ? w.value : parseNumberInput(draftRef.current ?? '', p.unit)
+      let base = w.active ? w.value : typedRef.current ? parseNumberInput(draftRef.current ?? '', p.unit) : p.value
       if (Number.isNaN(base)) base = p.value
       const next = normalize(base + (delta < 0 ? 1 : -1) * s * mult)
       if (!w.active) {
@@ -174,6 +188,7 @@ function NumberFieldImpl(props: NumberFieldProps) {
       w.timer = window.setTimeout(endWheel, 450)
       p.onChange?.(next)
       selectOnRender.current = true
+      setTyped(false)
       setDraft(formatNumber(next, prec))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
@@ -326,24 +341,29 @@ function NumberFieldImpl(props: NumberFieldProps) {
     if (propsRef.current.readOnly) return
     selectOnRender.current = true
     const p = propsRef.current
+    setTyped(false)
     setDraft(p.mixed ? '' : formatNumber(p.value, precision))
   }
 
   const onBlur = () => {
     endWheel()
-    if (!skipBlurCommit.current && draftRef.current !== null) commitText(draftRef.current)
+    // Only what was typed is committed: text that shows the value as it was (an object since
+    // deselected, a value undone) is never written back.
+    if (!skipBlurCommit.current && draftRef.current !== null && typedRef.current) commitText(draftRef.current)
     skipBlurCommit.current = false
+    setTyped(false)
     setDraft(null)
   }
 
   const stepBy = (direction: 1 | -1, event: KeyboardEvent<HTMLInputElement>) => {
     const { p, step: s, precision: prec, normalize } = settings()
     const mult = event.shiftKey ? 10 : event.altKey ? 0.1 : 1
-    let base = parseNumberInput(draftRef.current ?? '', p.unit)
+    let base = typedRef.current ? parseNumberInput(draftRef.current ?? '', p.unit) : p.value
     if (Number.isNaN(base)) base = p.value
     const next = normalize(base + direction * s * mult)
     if (p.mixed || next !== p.value) emitCommit(next)
     selectOnRender.current = true
+    setTyped(false)
     setDraft(formatNumber(next, prec))
   }
 
@@ -352,8 +372,9 @@ function NumberFieldImpl(props: NumberFieldProps) {
     switch (event.key) {
       case 'Enter': {
         event.preventDefault()
-        const next = commitText(draftRef.current ?? '')
+        const next = typedRef.current ? commitText(draftRef.current ?? '') : null
         selectOnRender.current = true
+        setTyped(false)
         setDraft(formatNumber(next ?? propsRef.current.value, precision))
         break
       }
@@ -376,11 +397,7 @@ function NumberFieldImpl(props: NumberFieldProps) {
 
   // --- render ---
 
-  let text: string
-  if (editing) text = draft
-  else if (scrubbing) text = formatNumber(scrubValue, precision) + (unit ?? '')
-  else if (mixed) text = '—'
-  else text = formatNumber(value, precision) + (unit ?? '')
+  const text = numberFieldText({ draft, typed, scrubValue, value, mixed: !!mixed, precision, unit })
 
   const ariaLabel = props['aria-label'] ?? (typeof label === 'string' ? label : undefined)
 
@@ -431,7 +448,10 @@ function NumberFieldImpl(props: NumberFieldProps) {
         spellCheck={false}
         autoComplete="off"
         value={text}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          setTyped(true)
+          setDraft(event.target.value)
+        }}
         onFocus={onFocus}
         onBlur={onBlur}
         onKeyDown={onKeyDown}

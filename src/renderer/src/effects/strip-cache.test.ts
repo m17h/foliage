@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { validateEffect } from '@shared/effects/format'
 import { BUILTIN_EFFECT_IDS, builtinEffect, builtinEffectSource } from '@shared/effects/library'
-import { contentHash, stripCacheable, stripCacheKey, type StripLook } from './strip-cache'
+import { contentHash, stripCacheable, stripCacheKey, stripSecondsOf, withStripSeconds, type StripLook } from './strip-cache'
 
 const look: StripLook = { pixel: false, pixelsPerUnit: 16, width: 264, height: 184, frames: 14, app: '0.9.0' }
 
@@ -43,5 +43,20 @@ describe('effect thumbnail cache keys', () => {
     expect(withPicture.ok && stripCacheable(withPicture.doc)).toBe(false)
     expect(withPalette.ok && stripCacheable(withPalette.doc)).toBe(false)
     expect(builtinPalette.ok && stripCacheable(builtinPalette.doc)).toBe(true)
+  })
+})
+
+describe('how long a kept strip plays', () => {
+  // A 1x1 PNG.
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  it('is written in the PNG and read back', () => {
+    const kept = withStripSeconds(PNG, 1.35)
+    expect(stripSecondsOf(kept)).toBe(1.35)
+    // Still a PNG: the signature and the header come first.
+    expect(kept.slice(0, 20)).toBe(PNG.slice(0, 20))
+  })
+  it('is unknown for a strip that does not say', () => {
+    expect(stripSecondsOf(PNG)).toBe(null)
+    expect(stripSecondsOf('not base64 !')).toBe(null)
   })
 })

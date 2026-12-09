@@ -8,8 +8,13 @@
  * `resolve()` names the file to change at the moment a change starts: a
  * built-in becomes the project's own copy there (each caller decides for
  * which objects).
+ *
+ * How the effect is seen where it is edited (`EffectViewContext`) decides
+ * what applies: a 2D side view has no depth, so points and directions show
+ * X and Y only (Z keeps its value); in pixel art a part's own picture sets
+ * its size (one picture pixel is one art pixel), which its Size row says.
  */
-import { useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { Plus, Trash2, X } from 'lucide-react'
 import type { Curve, EffectDoc, Emitter, Gradient, Range } from '@shared/effects/format'
 import { pairToRange, rangeToPair } from '@shared/effects/edit'
@@ -23,6 +28,25 @@ import { PaletteControl, PictureControl } from './PictureFields'
 
 /** The effect file a change goes to, decided when the change starts (null: nothing to change). */
 export type ResolveEffect = () => string | null
+
+/** How the effect being edited is seen: smooth 3D, or 2D (pixel art or not) from the side or from above. */
+export interface EffectView {
+  /** 2D seen from the side (a platformer): no depth. */
+  side2d: boolean
+  /** Drawn as pixel art. */
+  pixel: boolean
+}
+
+export const EffectViewContext = createContext<EffectView>({ side2d: false, pixel: false })
+
+/** How an effect is seen in a scene: 2D side view when the scene is 2D with gravity; pixel art as its style says (automatic: in 2D). */
+export function effectViewOf(scene: { mode?: string; gravity?: readonly number[] } | null | undefined, style: 'auto' | 'smooth' | 'pixel' = 'auto'): EffectView {
+  const flat = scene?.mode === '2d'
+  const gravity = scene?.gravity ? Math.hypot(...scene.gravity) : 1
+  return { side2d: flat && gravity > 1e-6, pixel: style === 'pixel' || (style === 'auto' && flat) }
+}
+
+const XY: readonly (0 | 1 | 2)[] = [0, 1]
 
 export function useFieldGesture(resolve: ResolveEffect, field: ParticleField, part: string): EffectGesture<unknown> {
   return useMemo(
@@ -45,6 +69,7 @@ interface PartContext {
 
 export function FieldControl({ field, value, gesture, part }: { field: ParticleField; value: unknown; gesture: EffectGesture<unknown>; part: PartContext }) {
   const c = field.control
+  const view = useContext(EffectViewContext)
   const live = {
     onChangeStart: gesture.begin,
     onChange: (v: unknown) => gesture.live(v),
@@ -93,6 +118,7 @@ export function FieldControl({ field, value, gesture, part }: { field: ParticleF
           precision={2}
           aria-label={field.label}
           className="flex-1"
+          axes={view.side2d ? XY : undefined}
           onScrubStart={gesture.begin}
           onChange={(v) => gesture.live([...v])}
           onScrubEnd={(v) => gesture.end([...v])}
@@ -265,9 +291,19 @@ export function FieldRowFor({ resolve, effect, field, doc, emitter, accessory }:
   const gesture = useFieldGesture(resolve, field, emitter.name)
   const value = fieldValue(field, doc, emitter)
   const tall = field.control.kind === 'curve' || field.control.kind === 'gradient' || field.control.kind === 'flags' || field.control.kind === 'tags'
-  return (
-    <Field label={field.label} hint={field.hint} alignTop={tall} accessory={accessory} className={accessory ? 'group/row' : undefined}>
+  const view = useContext(EffectViewContext)
+  // Pixel art draws a part's own picture at its own pixels: the size only varies it around that.
+  const pictureSized = field.id === 'size' && view.pixel && !!emitter.render.picture
+  const row = (
+    <Field label={field.label} hint={pictureSized ? 'In pixel art the picture sets the size: one picture pixel is one art pixel. These only make some particles smaller or larger than others' : field.hint} alignTop={tall} accessory={accessory} className={accessory ? 'group/row' : undefined}>
       <FieldControl field={field} value={value} gesture={gesture} part={{ doc, emitter, effect }} />
     </Field>
+  )
+  if (!pictureSized) return row
+  return (
+    <div className="flex flex-col gap-0.5" data-testid="size-from-picture">
+      {row}
+      <p className="pl-[calc(var(--field-label-width,80px)+8px)] text-2xs leading-4 text-fg-subtle">Set by the picture in pixel art (its pixels are art pixels); this only varies it.</p>
+    </div>
   )
 }

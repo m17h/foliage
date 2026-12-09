@@ -82,6 +82,15 @@ describe('takes', () => {
     }
   })
 
+  it('no two takes in a strip change the same things the same way, for every built-in and several seeds', () => {
+    for (const id of BUILTIN_EFFECT_IDS) {
+      for (const seed of [1, 7, 12345]) {
+        const said = makeTakes(builtinEffectSource(id)!, { seed }).map((t) => [...t.words].sort().join(', '))
+        expect(new Set(said).size, `${id} seed ${seed}: ${said.join(' / ')}`).toBe(said.length)
+      }
+    }
+  })
+
   it('a bigger amount changes more', () => {
     const spread = (amount: number) => {
       let total = 0

@@ -1,6 +1,6 @@
 /** Built-in effects: fire. One file per picker category, so effects are added side by side (see ../library.ts). */
 import type { EmitterInput } from '../format'
-import { type Builtin, EMBER, smoke, glow } from './common'
+import { type Builtin, EMBER, engineArt, smoke, glow } from './common'
 
 /** Fire cooling from white-hot to dark red and soot, for billows (fireballs, explosions). */
 const BILLOW = ['#fff0c0', '#ffc060', '#ff7a20', '#b8340a', '#3a1a10']
@@ -77,9 +77,10 @@ function blast({ k, n, t, chunks }: BlastOptions): EmitterInput[] {
       sizeOverLife: [0.6, 1.5, 2.3],
       spin: [-15, 15],
       color: ['#6a4632', '#6e6660', '#8c8884', '#9a9692'],
-      opacity: [0, 0.7, 0.45, 0],
+      opacity: [0, 0.72, 0.56, 0],
       forces: { gravity: f(-0.8 * k), drag: f(1.7 / t), wind: 1, turbulence: f(0.5 * k) },
-      render: { shape: 'smoke', blend: 'normal', lit: true, soft: r(0.8), frames: 0.5 },
+      // In 2D pixel art, drawn puffs that break up: see-through smoke would only dither into a checkerboard there.
+      render: { shape: 'smoke', blend: 'normal', lit: true, soft: r(0.8), frames: 0.5, picture: engineArt('puff') },
     }),
     {
       name: 'debris',
@@ -132,9 +133,9 @@ function blast({ k, n, t, chunks }: BlastOptions): EmitterInput[] {
       size: span(0.8, 1.2),
       sizeOverLife: [0.6, 1.5, 2],
       color: ['#a89884', '#8c8276'],
-      opacity: [0.7, 0.4, 0],
+      opacity: [0.7, 0.5, 0],
       forces: { gravity: f(0.3 * k), drag: f(3 / t), wind: 0.6 },
-      render: { shape: 'smoke', blend: 'normal', lit: true, soft: r(0.5), frames: 0.5 },
+      render: { shape: 'smoke', blend: 'normal', lit: true, soft: r(0.5), frames: 0.5, picture: engineArt('puff') },
     }),
   ]
 }
@@ -497,9 +498,9 @@ export const FIRE_EFFECTS: readonly Builtin[] = [
         sizeOverLife: [0.6, 1.5, 2.3],
         spin: [-15, 15],
         color: ['#6a4632', '#6e6660', '#8c8884', '#9a9692'],
-        opacity: [0, 0.7, 0.45, 0],
+        opacity: [0, 0.72, 0.56, 0],
         forces: { gravity: -0.8, drag: 1.7, wind: 1, turbulence: 0.5 },
-        render: { shape: 'smoke', blend: 'normal', lit: true, soft: 0.8, frames: 0.5 },
+        render: { shape: 'smoke', blend: 'normal', lit: true, soft: 0.8, frames: 0.5, picture: engineArt('puff') },
       }),
       {
         name: 'debris',
@@ -550,9 +551,9 @@ export const FIRE_EFFECTS: readonly Builtin[] = [
         size: [0.8, 1.2],
         sizeOverLife: [0.6, 1.5, 2],
         color: ['#a89884', '#8c8276'],
-        opacity: [0.7, 0.4, 0],
+        opacity: [0.7, 0.5, 0],
         forces: { gravity: 0.3, drag: 3, wind: 0.6 },
-        render: { shape: 'smoke', blend: 'normal', lit: true, soft: 0.5, frames: 0.5 },
+        render: { shape: 'smoke', blend: 'normal', lit: true, soft: 0.5, frames: 0.5, picture: engineArt('puff') },
       }),
     ],
     light: { color: '#ff9a40', intensity: 70, range: 18, followBursts: true, fade: 0.55, offset: [0, 1.2, 0] },

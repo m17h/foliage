@@ -193,19 +193,22 @@ export const MAGIC_EFFECTS: readonly Builtin[] = [
         subEmitters: [{ on: 'death', emitter: 'burst', count: 140 }],
       },
       {
+        // Stars that fly outward for most of their life and only droop at the end, so their streaks
+        // point out from the middle (with more drag they soon fall straight down and all point up).
         name: 'burst',
         shape: { type: 'sphere', radius: 0.1, surface: true },
         rate: 0,
         max: 300,
-        lifetime: [1.2, 1.8],
-        speed: [6, 8],
+        lifetime: [1, 1.5],
+        speed: [5, 6.5],
         size: [0.4, 0.55],
+        sizeOverLife: [1, 0.85, 0.35],
         rotation: 0,
         color: ['#ffd0e8', '#ff6ab0', '#ff2f8a', '#7a0c40'],
         opacity: [1, 1, 0],
         brightness: 4,
-        forces: { gravity: 3, drag: 1.4 },
-        render: { shape: 'spark', blend: 'add', soft: 0, trail: { length: 0.4, width: 0.22, points: 8 } },
+        forces: { gravity: 2.2, drag: 0.8 },
+        render: { shape: 'spark', blend: 'add', soft: 0, trail: { length: 0.35, width: 0.13, points: 8 } },
         subEmitters: [{ on: 'death', emitter: 'glitter', count: [1, 2], chance: 0.45 }],
       },
       {

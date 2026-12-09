@@ -759,7 +759,7 @@ export const scenarios = [
       await app.waitFor(`document.querySelector('[data-testid=pause-made-effect]')?.textContent.includes('Campfire')`, 'the card of the effect the game played')
       await app.shot('spawned-effect')
       // One a behavior's setting chose (the card is set up through the store: what a Pickup's sparkle gives):
-      // "Make my own from this" copies the built-in and points the setting at the copy.
+      // "Make my own from this" copies the built-in, points the setting at the copy and opens it in the workbench.
       const crate = await app.eval(`${S}.scene.getState().doc.entities.find((e) => e.name === 'Crate').id`)
       await app.eval(`(() => { const id = ${JSON.stringify(crate)}; ${S}.scene.getState().commit('Add Pickup', (doc) => ({ ...doc, entities: doc.entities.map((e) => (e.id === id ? { ...e, components: { ...e.components, behaviors: { ...(e.components.behaviors ?? {}), Pickup: {} } } } : e)) })); const st = ${S}.pauseEdit.store; st.setState({ spawned: { ...st.getState().spawned, name: 'Magic sparkle', effect: 'builtin:magic-sparkle', madeBy: { by: { entityId: id, entityName: 'Crate', behavior: 'Pickup' }, param: 'effect' } } }); return true })()`)
       await app.waitFor(`document.querySelector('[data-testid=pause-effect-own]')`, 'Make my own from this on the card')
@@ -768,6 +768,10 @@ export const scenarios = [
       const setting = `${S}.scene.getState().doc.entities.find((e) => e.id === ${JSON.stringify(crate)}).components.behaviors.Pickup.effect`
       await app.waitFor(`${setting} === 'effects/my-magic-sparkle.effect.json'`, "the Pickup's effect setting to play the copy")
       await app.waitFor(`document.querySelector('[data-testid=pause-effect-made]')`, 'the note that the copy plays now')
+      await app.waitFor(`${S}.shell.getState().screen === 'effect' && document.querySelector('[data-testid=workbench-title]')?.textContent === 'My magic sparkle'`, 'the copy to open in the workbench', 20_000)
+      await app.shot('spawned-effect-own-workbench')
+      await app.click('[data-testid=workbench-close]')
+      await app.waitFor(`${S}.shell.getState().screen === 'world'`, 'back to the paused game')
       const projectDir = await app.eval(`${S}.project.getState().project.path`)
       expect(existsSync(join(projectDir, 'effects', 'my-magic-sparkle.effect.json')), 'The copy of the effect is not in the project.')
       // The torch's flame: selects the torch object.

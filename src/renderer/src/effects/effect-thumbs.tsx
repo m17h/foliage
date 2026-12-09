@@ -8,8 +8,11 @@
  *     newest first, one per animation frame, so scrolling stays smooth; a
  *     thumbnail scrolled away before its turn is not made.
  *   - Kept on disk in the user's app data (main/thumbs.ts), keyed by the
- *     effect's content and how it is drawn (strip-cache.ts), so the next
- *     session shows them at once; and in memory for this session.
+ *     effect's content and how it is drawn (strip-cache.ts), with how long
+ *     the strip plays written in it, so the next session shows them at
+ *     once; and in memory for this session.
+ *   - A one-shot shows only the part where something happens (stage.ts
+ *     `stripPlan`), slowed down when it is quick, so no frame is empty.
  *   - A project effect's strip is made again when its file changes (by hand
  *     or by Claude), the old one showing until the new one is ready.
  *
@@ -26,9 +29,8 @@ import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
 import { editorPictures } from './pictures'
 import { projectEffectVersion, readProjectEffect } from './project-effects'
-import { renderThumbnailStrip } from './stage'
-import { stripSeconds } from './stage-time'
-import { stripCacheable, stripCacheKey } from './strip-cache'
+import { renderThumbnailStrip, stripPlan } from './stage'
+import { stripCacheable, stripCacheKey, stripSecondsOf, withStripSeconds } from './strip-cache'
 
 export const THUMB_W = 132
 export const THUMB_H = 92
@@ -69,7 +71,10 @@ async function loadForThumb(ref: string): Promise<ThumbSourceEffect | null> {
   if (isBuiltinEffect(ref)) {
     const id = ref.slice(8)
     const doc = builtinEffect(id)
-    return doc ? { doc, content: JSON.stringify(builtinEffectSource(id)) } : null
+    if (!doc) return null
+    // Its pixel art pictures (builtin:puff...) are ready before it is drawn, or 2D draws their stand-in shapes.
+    await editorPictures.load(doc)
+    return { doc, content: JSON.stringify(builtinEffectSource(id)) }
   }
   for (const [prefix, load] of sources) if (ref.startsWith(prefix)) return load(ref)
   const read = await readProjectEffect(ref)
@@ -107,13 +112,18 @@ async function make(ref: string, pixel: boolean): Promise<Strip | null> {
   plays.set(ref, { once: !doc.loop })
   const width = THUMB_W * 2
   const height = THUMB_H * 2
+  const options = { pixel, pixelsPerUnit: THUMB_PPU, ...(effect.pictures ? { pictures: effect.pictures } : {}) }
   const key = effect.content !== null && stripCacheable(doc) && hasBridge() ? stripCacheKey(effect.content, { pixel, pixelsPerUnit: THUMB_PPU, width, height, frames: FRAMES, app: await version() }) : null
   if (key) {
+    // A kept strip says how long it plays (a one-shot's time is found when it is drawn).
     const kept = await bridge.invoke('thumbs:read', 'effects', key).catch(() => null)
-    if (kept) return { url: `data:image/png;base64,${kept}`, seconds: stripSeconds(doc) }
+    const seconds = kept ? stripSecondsOf(kept) : null
+    if (kept && seconds) return { url: `data:image/png;base64,${kept}`, seconds }
   }
-  const strip = renderThumbnailStrip(doc, width, height, FRAMES, { pixel, pixelsPerUnit: THUMB_PPU, ...(effect.pictures ? { pictures: effect.pictures } : {}) })
-  if (key) void bridge.invoke('thumbs:write', 'effects', key, strip.url.slice(strip.url.indexOf(',') + 1)).catch(() => undefined)
+  // Which moments the frames show and how long they play (a one-shot is drawn small first to find when it shows).
+  const plan = stripPlan(doc, FRAMES, options)
+  const strip = renderThumbnailStrip(doc, width, height, FRAMES, { ...options, plan })
+  if (key) void bridge.invoke('thumbs:write', 'effects', key, withStripSeconds(strip.url.slice(strip.url.indexOf(',') + 1), strip.seconds)).catch(() => undefined)
   return strip
 }
 
@@ -197,6 +207,21 @@ function ensureStripStyle(): void {
   document.head.appendChild(style)
 }
 
+/**
+ * How a strip of FRAMES frames plays in a box: the strip is FRAMES boxes wide, and its position steps
+ * from the first frame (0%) to the last (100%) in FRAMES even steps. With `jump-none`, n steps show n
+ * positions, the first and the last included: 0, 1/(n-1), ... 1 of the way, so n = FRAMES lands on
+ * every frame exactly (a percentage position p moves the strip by p x (box - strip) = p x (FRAMES - 1)
+ * boxes). Any other count stops between frames, showing parts of two side by side.
+ */
+export function stripStyle(strip: Strip): { backgroundImage: string; backgroundSize: string; animation: string } {
+  return {
+    backgroundImage: `url(${strip.url})`,
+    backgroundSize: `${FRAMES * 100}% 100%`,
+    animation: `foliage-effect-strip ${strip.seconds}s steps(${FRAMES}, jump-none) infinite`,
+  }
+}
+
 export function EffectThumbnail({ effect, pixel, className }: { effect: string; pixel: boolean; className?: string }) {
   const strip = useStrip(effect, pixel)
   useEffect(ensureStripStyle, [])
@@ -205,16 +230,8 @@ export function EffectThumbnail({ effect, pixel, className }: { effect: string; 
       aria-hidden
       data-effect-strip=""
       data-ready={strip ? '' : undefined}
-      className={cn('block bg-[#22262e]', pixel && '[image-rendering:pixelated]', className)}
-      style={
-        strip
-          ? {
-              backgroundImage: `url(${strip.url})`,
-              backgroundSize: `${FRAMES * 100}% 100%`,
-              animation: `foliage-effect-strip ${strip.seconds}s steps(${FRAMES - 1}, jump-none) infinite`,
-            }
-          : undefined
-      }
+      className={cn('block bg-[#363b46]', pixel && '[image-rendering:pixelated]', className)}
+      style={strip ? stripStyle(strip) : undefined}
     >
       {strip ? null : <Sparkles className="m-auto mt-[30%] size-4 text-fg-subtle" strokeWidth={1.75} />}
     </span>

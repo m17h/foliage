@@ -201,7 +201,7 @@ object moves this fast), \`edge\` [x,y,z] (a band from the object to this
 point: a blade; attach the effect to the hand \`bone\`) }. It needs motion:
 check it with \`view_effect\` \`motion\` (\`swing\` turns a blade back and forth;
 view_effect moves trails by itself). Built-ins: \`dash-trail\`,
-\`sword-swing\`. A one-shot slash that needs no motion: \`slash\`.
+\`spell-trail\`, \`sword-swing\`. A one-shot slash that needs no motion: \`slash\`.
 
 **2D ground**: in 2D, parts with \`collide\` land on what is solid. Side view
 (scene gravity): tiles and fixed objects (bounce off walls too). Top-down (no

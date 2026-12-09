@@ -20,6 +20,7 @@ import { boardEditInput } from './board-tools'
 import { bakeSettingsInput } from './bake-tools'
 import { PIXEL_ANIMATE_NOTES, PIXEL_GENERATE_NOTES, PIXEL_SCRIPT_API } from './pixel-tools'
 import { MOTION_INFO } from '../../shared/rig/motions'
+import { RIG_MOTION_REFERENCE } from '../../shared/rig/guide'
 import { SLIDERS_REFERENCE } from '../../shared/sliders/reference'
 import { FILTERS_REFERENCE } from '../../shared/filters/reference'
 import { kit2dReference } from '../../shared/kit2d/reference'
@@ -44,6 +45,7 @@ const TOOL_TOPICS: Record<string, () => string> = {
   'character-parts': () => referenceText('Character parts (create_character parts[], edit_character addParts/updateParts)', partInput),
   'character-edit': () => `${referenceText('edit_character edit', rigEditInput)}
 Starter motions (fitted to the character): ${Object.entries(MOTION_INFO).map(([name, info]) => `${name} (${info})`).join('; ')}`,
+  'character-motion': () => RIG_MOTION_REFERENCE,
   'board-edit': () => referenceText('Board edit (edit_board edit, create_board edit)', boardEditInput),
   terrain: () => terrainReference(),
   tilemaps: () => tilemapReference(),

@@ -33,6 +33,8 @@ import { directionalAnimation } from '@shared/sprite'
 import { rigAssetKey, type RigOverridesSpec } from './rig'
 import { drawnFit, kitFit, mirrorFit, type SpriteFit } from './fit'
 import { isRigPath } from '@shared/rig/format'
+import { movesLive } from '@shared/rig/motion'
+import { LiveRig, type GroundProbe } from './rig-live'
 import { SpriteLayeringShape } from '@shared/layers2d/format'
 import { addDissolveAttributes, dissolveKey, writeDissolve } from './dissolve'
 
@@ -95,6 +97,13 @@ export interface SpriteViewOptions {
   onProblem?(view: SpriteView, message: string): void
   /** A layered character's animation reached a frame with an event ("footstep", "hit"). */
   onEvent?(view: SpriteView, event: string, animation: string): void
+  /**
+   * Draw layered characters that move by themselves (chains, stepping legs) live, reacting to how
+   * the object moves (a running game). Off in editors, which show the composed sheet.
+   */
+  live?: boolean
+  /** Ground under a world point for stepping legs in side view (a running game's physics). */
+  groundBelow?: GroundProbe
 }
 
 export class SpriteView {
@@ -129,6 +138,8 @@ export class SpriteView {
   private baseAnimation = ''
   /** The clip shown is another direction's, drawn flipped (a mirrored direction). */
   private directionFlip = false
+  /** Live drawing of a layered character that moves by itself (rig-live.ts). */
+  private liveRig: LiveRig | null = null
 
   constructor(
     readonly assets: SpriteAssets,
@@ -141,9 +152,52 @@ export class SpriteView {
     this.object.visible = false
   }
 
-  /** The loaded sheet, or null (no image, still loading, or failed). */
+  /** The loaded sheet, or null (no image, still loading, or failed). Live characters: their own frame's texture. */
   get sheet(): SpriteSheetData | null {
-    return this.asset?.data ?? null
+    return this.liveRig?.asset.data ?? this.asset?.data ?? null
+  }
+
+  /** Called when live drawing starts (game code settings carry over to it). */
+  onLiveCreated: ((live: LiveRig) => void) | null = null
+
+  /** The live drawing of a self-moving layered character in a game, or null. */
+  get live(): LiveRig | null {
+    return this.liveRig
+  }
+
+  /** Starts or stops live drawing to match the loaded sheet. */
+  private syncLive(): void {
+    const data = this.asset?.data ?? null
+    const wanted = !!this.options.live && !!data?.rig && movesLive(data.rig.loaded.rig)
+    if (this.liveRig && (!wanted || this.liveRig.base !== data)) {
+      this.liveRig.dispose()
+      this.liveRig = null
+    }
+    if (wanted && !this.liveRig) {
+      this.liveRig = new LiveRig(data!)
+      this.onLiveCreated?.(this.liveRig)
+      this.drawLive(0)
+    }
+  }
+
+  /** Composes the live frame for this moment. */
+  private drawLive(dt: number): void {
+    const live = this.liveRig
+    if (!live) return
+    const clip = this.animator.clip
+    const name = clip ? clip.name : this.restClipName()
+    const step = clip ? this.animator.step : 0
+    live.update(name, step, this.object.parent, this.component.flipX !== this.directionFlip, dt, this.options.groundBelow ?? null)
+  }
+
+  /** Name of the rest clip for the facing shown ('' for one-facing art). */
+  private restClipName(): string {
+    const data = this.asset?.data
+    const direction = this.component.direction ?? ''
+    if (!data || !direction) return data?.sheet.directions?.length ? '_rest@' + (data.rig?.composed.defaultView ?? '') : ''
+    if (data.clips.get('_rest@' + direction)) return '_rest@' + direction
+    const source = data.sheet.mirror?.[direction]
+    return source && data.clips.get('_rest@' + source) ? '_rest@' + source : ''
   }
 
   /** `loading`, `ready`, `empty` (no image) or `error` (see `error`). */
@@ -281,6 +335,7 @@ export class SpriteView {
   private onAssetChanged(notify = true): void {
     if (this.disposed) return
     const data = this.asset?.data
+    this.syncLive()
     if (data) {
       this.staticFrame = this.resolveFrame(this.component.frame)
       const pending = this.pending
@@ -479,9 +534,16 @@ export class SpriteView {
 
   /** Advances the animation by `dt` seconds of game time. Returns true when the frame shown changed. */
   update(dt: number): boolean {
+    if (this.liveRig && !this.animator.playing) {
+      // Still drawn live: the character moves, chains swing and legs step without an animation.
+      this.drawLive(dt)
+      this.refresh()
+      return false
+    }
     if (!this.animator.playing) return false
     const finished = this.animator.advance(dt)
     const before = this.shownFrame
+    this.drawLive(dt)
     this.refresh()
     this.fireEvents()
     if (finished && this.onFinish) {
@@ -525,7 +587,7 @@ export class SpriteView {
     if (this.disposed) return
     const mesh = this.object
     const component = this.component
-    const asset = this.asset
+    const asset = this.liveRig?.asset ?? this.asset
     const data = asset?.data ?? null
     const geometry = mesh.geometry
     const uv = geometry.getAttribute('uv') as BufferAttribute
@@ -653,6 +715,8 @@ export class SpriteView {
     this.incoming = null
     this.unsubscribe?.()
     this.unsubscribe = null
+    this.liveRig?.dispose()
+    this.liveRig = null
     this.object.removeFromParent()
     disposeSpriteGeometry(this.object.geometry)
   }

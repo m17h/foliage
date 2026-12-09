@@ -40,6 +40,8 @@ export interface PartState {
   flash: number
   /** Arc of the smear drawn behind the part (degrees). */
   smear: number
+  /** Breathing of a part that flexes, -1 (out) .. 1 (in); set by the motion of `flex.breathe`, not by keys. */
+  breath?: number
 }
 
 /** Part name -> state, for every part of the rig. */

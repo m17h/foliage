@@ -24,6 +24,7 @@ import {
   Trash2,
   Wind,
   X,
+  Link2,
 } from 'lucide-react'
 import {
   ConfirmDialog,
@@ -57,6 +58,7 @@ import { draftAgentRequest } from '@/shell/agent-handoff'
 import { useProjectStore } from '@/store/project'
 import { isRigPath, type RigPart } from '@shared/rig/format'
 import { SPRING_PRESETS, setFollowThrough, springPreset, type SpringPreset } from '@shared/rig/craft'
+import { CHAIN_PRESETS, chainPreset, presetChain, type ChainPreset } from '@shared/rig/motion-presets'
 import { treeOrder } from '@shared/rig/compose'
 import { getFileIndex } from '@/panels/assets/file-index'
 import { characterStore, useCharacter } from '../character-store'
@@ -486,6 +488,25 @@ const PartRow = memo(function PartRow({
               <>
                 <ContextMenuSeparator />
                 <ContextMenuItem onSelect={() => setPartField(s, part.name, `No follow-through on ${part.name}`, { spring: undefined })}>None</ContextMenuItem>
+              </>
+            ) : null}
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+        <ContextMenuSub>
+          <ContextMenuSubTrigger icon={Link2}>Chain</ContextMenuSubTrigger>
+          <ContextMenuSubContent className="min-w-60">
+            {(Object.keys(CHAIN_PRESETS) as ChainPreset[]).map((id) => (
+              <ContextMenuItem key={id} onSelect={() => setPartField(s, part.name, `Make ${part.name} a ${CHAIN_PRESETS[id].label.toLowerCase()}`, { chain: presetChain(id, part.chain), spring: undefined })}>
+                <span className="flex flex-col">
+                  <span>{CHAIN_PRESETS[id].label}{chainPreset(part.chain) === id ? ' ✓' : ''}</span>
+                  <span className="text-2xs text-fg-subtle">{CHAIN_PRESETS[id].hint}</span>
+                </span>
+              </ContextMenuItem>
+            ))}
+            {part.chain ? (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem onSelect={() => setPartField(s, part.name, `No chain on ${part.name}`, { chain: undefined })}>Off (one piece)</ContextMenuItem>
               </>
             ) : null}
           </ContextMenuSubContent>

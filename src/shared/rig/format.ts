@@ -168,6 +168,17 @@ export interface RigPart {
    */
   spring?: RigSpring
   /**
+   * The part is a chain of segments (a tail, tentacle, snake, scarf, rope of hair): the part itself
+   * is the first segment and the others hang from its end, one after another, and move by themselves
+   * (follow, wave, hang). See `RigChain`.
+   */
+  chain?: RigChain
+  /**
+   * Smooth (painted) art only: the picture bends near its joint like a mesh instead of hinging
+   * (elbows, knees, tails, torsos), and may breathe. Pixel rigs stay rigid. See `RigFlex`.
+   */
+  flex?: RigFlex
+  /**
    * Areas of the part image (rectangles [x, y, w, h] in image pixels) that were
    * invented to fill hidden places when the character was split from one
    * sprite automatically: worth a look or a redraw. Editors mark them; drop
@@ -197,6 +208,90 @@ export interface RigSpring {
   gravity: number
   /** How much the character's own movement (`speed`) blows the part back. */
   drag: number
+}
+
+/**
+ * A chain: the part repeated `count` times, each segment hanging from the end of the one before.
+ * Its moves can be combined: follow + wave makes a snake, wave + hang a tentacle, follow + hang a rope.
+ * Segments are named "<part>#2" .. "<part>#<count>" (the part itself is segment 1), so game code can
+ * ask for `point('tail#5')`.
+ */
+export interface RigChain {
+  /** Number of segments, the part included (2..48). */
+  count: number
+  /** Pixels from one segment's joint to the next one's, along the part. Default: the part's length (less a pixel of overlap). */
+  spacing?: number
+  /** Pictures for segments 2, 3, ... (the last one listed repeats); default the part's own picture. */
+  images?: RigSource[]
+  /** Picture of the last segment (a tail's tip, a snake's tail end). */
+  tip?: RigSource
+  /** Size of the last segment compared with the first (1 the same, 0.4 a thin tip). Default 1. */
+  taper?: number
+  /** The tip is drawn in front of the base (default: each segment behind the one before, like a snake's body behind its head). */
+  tipInFront?: boolean
+  /** Each segment trails the one before it (follow-the-leader) and bends at most `maxBend` degrees. */
+  follow?: RigChainFollow
+  /** A wave travels along the chain from the base to the tip, stronger at the tip. */
+  wave?: RigChainWave
+  /** The chain hangs and swings: gravity pulls it, it springs back and reacts to the character's motion. */
+  hang?: RigChainHang
+}
+
+export interface RigChainFollow {
+  /** Most a joint bends, degrees (5..90). Default 35. */
+  maxBend: number
+  /** How fast the chain straightens back to its drawn shape, 0 (stays where it was dragged) .. 1 (at once). Default 0.1. */
+  straighten: number
+}
+
+export interface RigChainWave {
+  /** Bend of each joint at the tip, degrees (0..60). Default 15. */
+  amplitude: number
+  /** Segments per wave (1..48): short waves wiggle, long ones sway. Default 6. */
+  length: number
+  /** Waves per second (-10..10; negative travels from the tip to the base). Default 1. Animations loop it a whole number of times. */
+  speed: number
+}
+
+export interface RigChainHang {
+  /** Pull down, 0 (none) .. 3. Default 1. */
+  gravity: number
+  /** 0 (a limp rope) .. 1 (keeps its drawn shape). Default 0.3. */
+  stiffness: number
+  /** 0 (keeps swinging) .. 1 (settles at once). Default 0.3. */
+  damping: number
+}
+
+/** How a smooth part bends (Spine-style mesh weighted between the part and its parent). */
+export interface RigFlex {
+  /** How much of the part near its joint bends, as a share of its length (0.05..1). Default 0.35. */
+  soft: number
+  /** Gentle breathing: the part swells and shrinks by `amount` (0..0.2), `speed` breaths per second. */
+  breathe?: { amount: number; speed: number }
+}
+
+/**
+ * Legs that step by themselves (a spider, crab, insect or four-legged animal): each foot stays planted
+ * and steps to a new spot when it gets too far from where it rests, in alternating groups. Uses the
+ * same two-bone IK as `reach` (the feet are lower leg parts; their parents are the upper legs).
+ */
+export interface RigLegs {
+  /** Lower leg parts whose end is the foot. */
+  feet: string[]
+  /** Step group (0 or 1) of each foot, in the order of `feet`; default alternating 0, 1, 0, 1... Groups take turns. */
+  groups?: number[]
+  /** How far (pixels) a foot may get from its rest spot before it steps. Default 4. */
+  stride: number
+  /** How high (pixels) a foot lifts while stepping. Default 2. */
+  lift: number
+  /** Seconds one step takes. Default 0.15. */
+  stepTime: number
+  /** How far (pixels) the body bobs while stepping. Default 1. */
+  bob: number
+  /** side: side view, feet stand on the ground below (found with a ray in the game); top: seen from above, feet stay where they are put. Default side. */
+  ground: 'side' | 'top'
+  /** Part that bobs (default the root part). */
+  body?: string
 }
 
 /** A key: [frame, value] or [frame, value, ease]. The ease shapes the way to the next key. */
@@ -307,6 +402,8 @@ export interface RigDoc {
   views?: Partial<Record<RigView, { mirror?: RigView }>>
   /** Direction shown by default (and for frame 0). Default: down for a character with views, else right. */
   defaultView?: RigView
+  /** Legs that step by themselves (creatures). */
+  legs?: RigLegs
 }
 
 export interface RigAnimsDoc {
@@ -488,11 +585,123 @@ function readPart(raw: unknown, index: number, warn: Warn): RigPart | null {
       drag: num(sp.drag, 1, `${where}.spring.drag`, warn, 0, 5),
     }
   }
+  if (raw.chain !== undefined && raw.chain !== false && raw.chain !== null) {
+    const chain = readChain(raw.chain, `${where}.chain`, warn)
+    if (chain) part.chain = chain
+  }
+  if (raw.flex !== undefined && raw.flex !== false && raw.flex !== null) part.flex = readFlex(raw.flex, `${where}.flex`, warn)
   if (Array.isArray(raw.filled)) {
     const rects = raw.filled.filter((r): r is [number, number, number, number] => Array.isArray(r) && r.length === 4 && r.every(finite) && (r[2] as number) > 0 && (r[3] as number) > 0)
     if (rects.length) part.filled = rects.map((r) => r.map((n) => Math.round(n)) as [number, number, number, number])
   }
   return part
+}
+
+/** Default chain moves (also what the editor turns on). */
+export const CHAIN_DEFAULTS = {
+  follow: { maxBend: 35, straighten: 0.1 } as RigChainFollow,
+  wave: { amplitude: 15, length: 6, speed: 1 } as RigChainWave,
+  hang: { gravity: 1, stiffness: 0.3, damping: 0.3 } as RigChainHang,
+}
+
+function readChain(raw: unknown, where: string, warn: Warn): RigChain | null {
+  // `"chain": 6` is a chain of 6 segments that follows.
+  const c = finite(raw) ? { count: raw, follow: true } : raw === true ? { count: 4, follow: true } : raw
+  if (!isObject(c)) {
+    warn(`${where}: expected { "count", "follow", "wave", "hang" }`)
+    return null
+  }
+  const chain: RigChain = { count: Math.round(num(c.count ?? c.segments, 4, `${where}.count`, warn, 2, 48)) }
+  if (c.spacing !== undefined) chain.spacing = num(c.spacing, 4, `${where}.spacing`, warn, 0.5, 256)
+  if (Array.isArray(c.images)) {
+    const images = c.images.map((s, i) => source(s, `${where}.images[${i}]`, warn)).filter((s): s is RigSource => s !== undefined && s !== '')
+    if (images.length) chain.images = images
+  }
+  const tip = c.tip === undefined || c.tip === '' ? undefined : source(c.tip, `${where}.tip`, warn)
+  if (tip) chain.tip = tip
+  if (c.taper !== undefined) chain.taper = num(c.taper, 1, `${where}.taper`, warn, 0.1, 2)
+  if (c.tipInFront === true) chain.tipInFront = true
+  const sub = <T extends object>(v: unknown, defaults: T, name: string, read: (o: Record<string, unknown>, d: T) => T): T | undefined => {
+    if (v === undefined || v === false || v === null) return undefined
+    if (v === true) return { ...defaults }
+    if (!isObject(v)) {
+      warn(`${where}.${name}: expected true or an object`)
+      return undefined
+    }
+    return read(v, defaults)
+  }
+  const follow = sub(c.follow, CHAIN_DEFAULTS.follow, 'follow', (o, d) => ({
+    maxBend: num(o.maxBend, d.maxBend, `${where}.follow.maxBend`, warn, 5, 90),
+    straighten: num(o.straighten, d.straighten, `${where}.follow.straighten`, warn, 0, 1),
+  }))
+  if (follow) chain.follow = follow
+  const wave = sub(c.wave, CHAIN_DEFAULTS.wave, 'wave', (o, d) => ({
+    amplitude: num(o.amplitude, d.amplitude, `${where}.wave.amplitude`, warn, 0, 60),
+    length: num(o.length, d.length, `${where}.wave.length`, warn, 1, 48),
+    speed: num(o.speed, d.speed, `${where}.wave.speed`, warn, -10, 10),
+  }))
+  if (wave) chain.wave = wave
+  const hang = sub(c.hang, CHAIN_DEFAULTS.hang, 'hang', (o, d) => ({
+    gravity: num(o.gravity, d.gravity, `${where}.hang.gravity`, warn, 0, 3),
+    stiffness: num(o.stiffness, d.stiffness, `${where}.hang.stiffness`, warn, 0, 1),
+    damping: num(o.damping, d.damping, `${where}.hang.damping`, warn, 0, 1),
+  }))
+  if (hang) chain.hang = hang
+  // A "mode" string is accepted too: "follow", "wave", "hang", "wave+hang"...
+  if (typeof c.mode === 'string') {
+    for (const m of c.mode.toLowerCase().split(/[^a-z]+/)) {
+      if (m === 'follow' && !chain.follow) chain.follow = { ...CHAIN_DEFAULTS.follow }
+      else if (m === 'wave' && !chain.wave) chain.wave = { ...CHAIN_DEFAULTS.wave }
+      else if (m === 'hang' && !chain.hang) chain.hang = { ...CHAIN_DEFAULTS.hang }
+    }
+  }
+  return chain
+}
+
+function readFlex(raw: unknown, where: string, warn: Warn): RigFlex {
+  const o = isObject(raw) ? raw : {}
+  if (raw !== true && !isObject(raw)) warn(`${where}: expected true or { "soft", "breathe" }`)
+  const flex: RigFlex = { soft: num(o.soft, 0.35, `${where}.soft`, warn, 0.05, 1) }
+  if (o.breathe !== undefined && o.breathe !== false && o.breathe !== null) {
+    const b = isObject(o.breathe) ? o.breathe : {}
+    flex.breathe = { amount: num(b.amount, 0.04, `${where}.breathe.amount`, warn, 0, 0.2), speed: num(b.speed, 0.4, `${where}.breathe.speed`, warn, 0.05, 4) }
+  }
+  return flex
+}
+
+function readLegs(raw: unknown, partNames: Set<string>, warn: Warn): RigLegs | undefined {
+  if (raw === undefined || raw === null || raw === false) return undefined
+  if (!isObject(raw)) {
+    warn('legs: expected { "feet": [...], "stride", "lift", ... }')
+    return undefined
+  }
+  const feet: string[] = []
+  for (const f of Array.isArray(raw.feet) ? raw.feet : []) {
+    if (typeof f !== 'string' || !f) continue
+    if (!partNames.has(f)) warn(`legs.feet: there is no part "${f}"; left out`)
+    else if (!feet.includes(f)) feet.push(f)
+  }
+  if (!feet.length) {
+    warn('legs: no feet (list the lower leg parts whose end is the foot); left out')
+    return undefined
+  }
+  const legs: RigLegs = {
+    feet,
+    stride: num(raw.stride, 4, 'legs.stride', warn, 0.5, 256),
+    lift: num(raw.lift, 2, 'legs.lift', warn, 0, 128),
+    stepTime: num(raw.stepTime, 0.15, 'legs.stepTime', warn, 0.03, 2),
+    bob: num(raw.bob, 1, 'legs.bob', warn, 0, 64),
+    ground: oneOf(raw.ground, ['side', 'top'] as const, 'side', 'legs.ground', warn),
+  }
+  if (Array.isArray(raw.groups)) {
+    const groups = feet.map((_, i) => (finite((raw.groups as unknown[])[i]) ? ((raw.groups as number[])[i]! >= 0.5 ? 1 : 0) : i % 2))
+    if (groups.some((g, i) => g !== i % 2)) legs.groups = groups
+  }
+  if (typeof raw.body === 'string' && raw.body) {
+    if (partNames.has(raw.body)) legs.body = raw.body
+    else warn(`legs.body: there is no part "${raw.body}"`)
+  }
+  return legs
 }
 
 /** Reads one property value; null when it is not valid for the property. */
@@ -796,6 +1005,8 @@ export function readRig(raw: unknown): RigParseResult {
     if (Object.keys(views).length) rig.views = views
   }
   if (typeof raw.defaultView === 'string' && (RIG_VIEWS as readonly string[]).includes(raw.defaultView)) rig.defaultView = raw.defaultView as RigView
+  const legs = readLegs(raw.legs, seen, warn)
+  if (legs) rig.legs = legs
   return { ok: true, rig, warnings }
 }
 
@@ -895,6 +1106,8 @@ function compactPart(part: RigPart): Record<string, unknown> {
     tint: part.tint,
     views: part.views,
     spring: part.spring,
+    chain: part.chain,
+    flex: part.flex,
     filled: part.filled?.length ? part.filled : undefined,
   }
 }
@@ -928,6 +1141,7 @@ export function serializeRig(rig: RigDoc): string {
     normals: rig.normals === 'parts' ? undefined : rig.normals,
     views: rig.views,
     defaultView: rig.defaultView,
+    legs: rig.legs,
     use: rig.use.length
       ? rig.use.map((u) => (Object.keys(u.map).length || u.offsetScale !== 1 || u.only ? { file: u.file, map: Object.keys(u.map).length ? u.map : undefined, offsetScale: u.offsetScale === 1 ? undefined : u.offsetScale, only: u.only } : u.file))
       : undefined,
@@ -994,7 +1208,8 @@ export function rigSources(rig: Pick<RigDoc, 'parts'>): RigSource[] {
   const out = new Map<string, RigSource>()
   for (const part of rig.parts) {
     const viewSources = Object.values(part.views ?? {}).flatMap((v) => [v.image, ...Object.values(v.variants ?? {})])
-    for (const s of [part.image, part.normalMap, ...Object.values(part.variants), ...viewSources]) if (s && sourcePath(s)) out.set(sourceKey(s), s)
+    const chainSources = part.chain ? [...(part.chain.images ?? []), part.chain.tip] : []
+    for (const s of [part.image, part.normalMap, ...Object.values(part.variants), ...viewSources, ...chainSources]) if (s && sourcePath(s)) out.set(sourceKey(s), s)
   }
   return [...out.values()]
 }

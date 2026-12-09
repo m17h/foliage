@@ -84,7 +84,8 @@ export function renamePart(doc: RigDoc, from: string, to: string): RigDoc {
   if (doc.parts.some((p) => p.name === to)) throw new RigEditError(`A part named "${to}" already exists.`)
   const parts = doc.parts.map((p) => ({ ...p, name: p.name === from ? to : p.name, parent: p.parent === from ? to : p.parent }))
   const animations = Object.fromEntries(Object.entries(doc.animations).map(([n, a]) => [n, renameInAnimation(a, from, to)]))
-  return { ...doc, parts, animations }
+  const legs = doc.legs ? { ...doc.legs, feet: doc.legs.feet.map((f) => (f === from ? to : f)), ...(doc.legs.body === from ? { body: to } : {}) } : undefined
+  return legs ? { ...doc, parts, animations, legs } : { ...doc, parts, animations }
 }
 
 function renameInAnimation(anim: RigAnimation, from: string, to: string): RigAnimation {
@@ -113,7 +114,14 @@ export function removeParts(doc: RigDoc, names: string[]): RigDoc {
       },
     ]),
   )
-  return { ...doc, parts, animations }
+  if (!doc.legs) return { ...doc, parts, animations }
+  // Stepping legs lose removed feet (and go when none is left).
+  const keep = doc.legs.feet.map((f, i) => [f, doc.legs!.groups?.[i] ?? i % 2] as const).filter(([f]) => !gone.has(f))
+  const { legs: _legs, ...rest } = doc
+  if (!keep.length) return { ...rest, parts, animations }
+  const legs = { ...doc.legs, feet: keep.map(([f]) => f), groups: keep.map(([, g]) => g) }
+  if (legs.body && gone.has(legs.body)) delete legs.body
+  return { ...rest, parts, animations, legs }
 }
 
 /** Sets or replaces a whole animation. */

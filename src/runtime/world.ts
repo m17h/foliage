@@ -760,8 +760,17 @@ export class SceneWorld {
   }
 
   private addSprite(entity: EntityImpl, component: SpriteComponent): void {
+    const physics = this.services.physics
+    const rayFrom = new Vector3()
+    const rayDown = new Vector3(0, -1, 0)
     const sprite = new SpriteImpl(this.services.sprites, component, {
       name: entity.name,
+      // Stepping legs of layered characters stand on whatever is below (tiles, platforms, terrain).
+      groundBelow: (x, y, maxDistance) => {
+        rayFrom.set(x, y, entity.object3D.matrixWorld.elements[14]!)
+        const hit = physics.raycast(rayFrom, rayDown, maxDistance, { exclude: entity })
+        return hit ? hit.point.y : null
+      },
       spriteChanged: () => {
         if (entity.body && !entity.destroyed) this.services.physics.refitCollider(entity.body)
       },

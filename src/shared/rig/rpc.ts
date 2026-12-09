@@ -5,6 +5,10 @@
  * sheets) the agent can look at.
  */
 import type { RigEase, RigOutlineMode, RigNormals, RigStyle, RigProp, RigView, RigPartView, RigSpring } from './format'
+
+/** A chain or legs as tools accept them (`true` turns a move on with its defaults). */
+export type RigChainInput = { count: number; spacing?: number; images?: RigSourceInput[]; tip?: RigSourceInput; taper?: number; tipInFront?: boolean; follow?: true | { maxBend?: number; straighten?: number }; wave?: true | { amplitude?: number; length?: number; speed?: number }; hang?: true | { gravity?: number; stiffness?: number; damping?: number } }
+export type RigLegsInput = { feet: string[]; groups?: (0 | 1)[]; stride?: number; lift?: number; stepTime?: number; bob?: number; ground?: 'side' | 'top'; body?: string }
 import type { SplitTemplate, Rect } from './split'
 
 /** A part source as tools accept it (paths relative to the character file). */
@@ -27,6 +31,8 @@ export interface RigPartInput {
   outline?: boolean
   views?: Partial<Record<RigView, RigPartView>>
   spring?: Partial<RigSpring>
+  chain?: RigChainInput | null
+  flex?: true | { soft?: number; breathe?: { amount?: number; speed?: number } } | null
 }
 
 export type RigPoseValue = number | Record<string, unknown>
@@ -60,6 +66,7 @@ export interface RigEdit {
     normals?: RigNormals
     views?: Partial<Record<RigView, { mirror?: RigView }>>
     defaultView?: RigView
+    legs?: RigLegsInput | null
   }
   addParts?: RigPartInput[]
   updateParts?: (Partial<RigPartInput> & { name: string; rename?: string })[]
@@ -111,7 +118,8 @@ export interface RigRpcMethods {
       pixelsPerUnit?: number
       style?: RigStyle
       outline?: { mode: RigOutlineMode; color?: string; inner?: string; corners?: boolean }
-      parts: RigPartInput[]
+      parts?: RigPartInput[]
+      example?: 'snake' | 'spider' | 'jellyfish' | 'painted'
       starterMotions?: string[] | boolean
     }
     result: RigToolResult

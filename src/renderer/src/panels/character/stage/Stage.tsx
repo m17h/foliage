@@ -29,7 +29,7 @@ import { rigsStore } from '@/store/rig'
 import { characterStore, useCharacter } from '../character-store'
 import { commit, editRest, poseParts, restOf, restPatch } from '../actions'
 import { FrameSource, isMirrored, mirrorAxis, viewRigOf, type ShownFrame } from '../model/frames'
-import { cyclePick, ownerAt, partQuad, partsUnder, pickInPartsView, pivotNear, type PickPart } from '../model/picking'
+import { cyclePick, ownerAt, partQuad, partsUnder, pickInPartsView, pivotNear, toImage, type PickPart } from '../model/picking'
 import {
   dragTurn,
   mirrorPoint,
@@ -45,7 +45,9 @@ import {
   type DragKind,
 } from '../model/pose-math'
 import { useSession, type Session } from '../session'
-import { fillBackground, hatchPattern, imageCanvas, strokeOwnerEdge, tintedCanvas } from './draw'
+import { fillBackground, flexWeightCanvas, hatchPattern, imageCanvas, strokeOwnerEdge, tintedCanvas } from './draw'
+import { partAxis } from '@shared/rig/chains'
+import { bendWeight } from '@shared/rig/flex'
 
 const ACCENT = '#6e7bff'
 const HOVER = 'rgba(231, 233, 238, 0.55)'
@@ -274,6 +276,27 @@ export function Stage() {
           ctx.strokeStyle = HOVER
           strokeOwnerEdge(ctx, shown.owner, fw, fh, new Set([i + 1]), ox, oy, zoom)
         }
+      }
+    }
+
+    // Bend weights of a selected painted part that bends (warm: curves with the joint).
+    if (!partsView && !playing && selection.length === 1 && s.doc.style === 'smooth') {
+      const rigNow = viewRigOf(s.doc, s.view)
+      const part = rigNow.parts.find((x) => x.name === selection[0])
+      const pick = picks.find((p) => p.name === selection[0])
+      const index = partIndex.get(selection[0]!)
+      if (part?.flex && pick?.image && index !== undefined) {
+        const { axis, length } = partAxis(rigNow, part, pick.image, pick.pivot)
+        const parent = part.parent ? rigNow.parts.find((x) => x.name === part.parent) : undefined
+        const kids = rigNow.parts.filter((x) => x.parent === part.name && x.flex)
+        const childT = kids.length === 1 ? (kids[0]!.at[0] * axis[0] + kids[0]!.at[1] * axis[1]) / Math.max(1e-6, length) : null
+        const soft = part.flex.soft
+        const weights = flexWeightCanvas(shown.owner, fw, fh, index + 1, (x, y) => {
+          const [ix, iy] = toImage(pick, [x, y])
+          const t = ((ix - pick.pivot[0]) * axis[0] + (iy - pick.pivot[1]) * axis[1]) / Math.max(1e-6, length)
+          return bendWeight(t, soft, parent ? { full: !parent.flex } : null, childT)
+        })
+        ctx.drawImage(weights, ox, oy, W, H)
       }
     }
 

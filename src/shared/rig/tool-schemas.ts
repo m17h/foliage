@@ -20,6 +20,29 @@ export const sourceInput = z.union([
   z.strictObject({ sheet: z.string().min(1).max(500), frame: z.union([z.number().int().min(0), z.string().min(1)]), pivot: vec.optional() }),
 ]).describe('Image path relative to the character file, or { "image", "rect": [x, y, w, h] } for a rectangle of an image, or { "sheet": "x.sprite.json", "frame": 3 }. Object forms may carry their own "pivot" (a sword held by its grip).')
 
+const chainInput = z.strictObject({
+  count: z.number().int().min(2).max(48).describe('Segments, the part included'),
+  spacing: z.number().min(0.5).max(256).optional().describe('Pixels from one joint to the next along the part (default: the picture\'s length less 1 px overlap; smooth rigs 85%)'),
+  images: z.array(sourceInput).max(48).optional().describe('Pictures for segments 2, 3, ... (the last repeats): e.g. body segments of a snake whose part is the head'),
+  tip: sourceInput.optional().describe('Picture of the last segment (a tail tip)'),
+  taper: z.number().min(0.1).max(2).optional().describe('Size of the last segment vs the first (0.5 thins to half); for pixel art prefer images'),
+  tipInFront: z.boolean().optional().describe('Draw the tip in front (default each segment is behind the one before)'),
+  follow: z.union([z.literal(true), z.strictObject({ maxBend: z.number().min(5).max(90).optional(), straighten: z.number().min(0).max(1).optional() })]).optional().describe('Follow-the-leader: segments stay where they were and are dragged by the one before (snakes, worms, trailing scarves). maxBend degrees per joint (35); straighten 0 stays curved .. 1 snaps back (0.1)'),
+  wave: z.union([z.literal(true), z.strictObject({ amplitude: z.number().min(0).max(60).optional(), length: z.number().min(1).max(48).optional(), speed: z.number().min(-10).max(10).optional() })]).optional().describe('Travelling wave: amplitude degrees per joint at the tip (15), length segments per wave (6), speed waves/s (1, negative runs tip to base). Looping animations repeat it a whole number of times'),
+  hang: z.union([z.literal(true), z.strictObject({ gravity: z.number().min(0).max(3).optional(), stiffness: z.number().min(0).max(1).optional(), damping: z.number().min(0).max(1).optional() })]).optional().describe('Hangs and swings: gravity (1; 0 for top-down), stiffness 0 limp rope .. 1 keeps its drawn shape (0.3), damping (0.3). Reacts to the character\'s motion (sheets: the animation\'s speed)'),
+})
+
+const legsInput = z.strictObject({
+  feet: z.array(name).min(1).max(16).describe('Lower leg parts whose end is the foot; each needs a parent (the upper leg) for the two-bone IK'),
+  groups: z.array(z.union([z.literal(0), z.literal(1)])).max(16).optional().describe('Step group per foot (default alternating 0, 1, 0, 1). Spiders: left 1 & 3 with right 2 & 4 in one group'),
+  stride: z.number().min(0.5).max(256).optional().describe('Pixels a foot may get from its rest spot before stepping (4)'),
+  lift: z.number().min(0).max(128).optional().describe('Pixels a foot lifts while stepping (2)'),
+  stepTime: z.number().min(0.03).max(2).optional().describe('Seconds per step (0.15)'),
+  bob: z.number().min(0).max(64).optional().describe('Pixels the body bobs while stepping (1)'),
+  ground: z.enum(['side', 'top']).optional().describe('side (default): side view, feet stand on the ground found below in the game; top: top-down, feet stay where they were put'),
+  body: name.optional().describe('Part that bobs (default the root)'),
+})
+
 export const partInput = z.strictObject({
   name: name.describe('Part name. Conventional names make starter motions and shared animations work: torso (root), head, armBack, armFront, thighBack, shinBack, footBack, thighFront, shinFront, footFront, item; chains like scarfTail1, cape1, tail1, hair1'),
   parent: name.nullable().optional().describe('Parent part; null or omitted for the root (the body)'),
@@ -41,6 +64,9 @@ export const partInput = z.strictObject({
   spring: z.strictObject({
     stiffness: z.number().min(0.01).max(1).optional(), damping: z.number().min(0).max(1).optional(), gravity: z.number().min(-2).max(2).optional(), drag: z.number().min(0).max(10).optional(),
   }).optional().describe('Secondary motion: the part lags behind, overshoots and settles on its own (scarf, tail, cape, hair, ears). Stiffness 0.05 floppy .. 1 stiff (0.3), damping 0 keeps swinging .. 1 no overshoot (0.3), gravity pull down in px/frame² (0.1), drag: how much the animation speed blows it back (1). Keys on the part still set where it rests'),
+  chain: chainInput.nullable().optional().describe('Make the part a chain of segments that moves by itself (tail, tentacle, snake body, scarf, rope of hair, worm): the part is segment 1, segments "<part>#2".."<part>#<count>" hang from its end. Draw ONE segment (joint at its start, body along the picture). Moves combine: follow (trails behind as the character moves, max bend per joint), wave (travelling wave, stronger at the tip), hang (gravity and swing). E.g. a tail { "count": 6, "hang": true, "wave": { "amplitude": 8 } }, a snake { "count": 10, "follow": true, "wave": { "amplitude": 12, "length": 5 } }. null removes it. Use instead of spring for anything longer than 2 parts'),
+  flex: z.union([z.literal(true), z.strictObject({ soft: z.number().min(0.05).max(1).optional(), breathe: z.strictObject({ amount: z.number().min(0).max(0.2).optional(), speed: z.number().min(0.05).max(4).optional() }).optional() })]).nullable().optional()
+    .describe('Smooth (painted) rigs only: the picture bends near its joint like a Spine mesh instead of hinging (upper arm + forearm, thigh + shin, torso, tail segments). Give it to both parts of a joint for the smoothest bend. soft: share of the part near the joint that curves (0.35); breathe { amount 0.02-0.06, speed breaths/s }: a torso or belly that breathes. Pixel rigs ignore it (pixel art stays rigid). null removes it'),
 })
 
 const partPoseValue = z.union([
@@ -89,6 +115,7 @@ export const rigEditInput = z.strictObject({
     normals: z.enum(RIG_NORMALS).optional(),
     views: z.partialRecord(z.enum(RIG_VIEWS), z.strictObject({ mirror: z.enum(RIG_VIEWS).optional() })).optional().describe('Facing directions the character has (top-down): { "down": {}, "up": {}, "right": {}, "left": { "mirror": "right" } }. Mirrored ones are drawn flipped. Animations made for one direction are named "walk@up"; plain "walk" is used for the others'),
     defaultView: z.enum(RIG_VIEWS).optional().describe('Direction shown when the game sets none'),
+    legs: legsInput.nullable().optional().describe('Legs that step by themselves (spider, crab, insect, quadruped): feet stay planted and step when too far from their rest spot, in alternating groups; the body bobs. Sheets show a steady gait at each animation\'s speed; in the game they react to the real motion and ground. Keyed reach on these feet is replaced. null removes'),
   }).optional(),
   addParts: z.array(partInput).max(100).optional(),
   updateParts: z.array(partInput.partial().extend({ name, rename: name.optional() })).max(100).optional().describe('Only the given fields change; "rename" renames the part everywhere (animations included)'),
@@ -114,7 +141,8 @@ export const rigToolSchemas = {
     pixelsPerUnit: z.number().positive().max(10000).optional().describe('Default 16'),
     style: z.enum(RIG_STYLES).optional().describe('pixel (default): clean pixel rotation, whole-pixel placement; smooth: painted art'),
     outline: outlineInput.optional(),
-    parts: z.array(partInput).min(1).max(100),
+    parts: z.array(partInput).min(1).max(100).optional(),
+    example: z.enum(['snake', 'spider', 'jellyfish', 'painted']).optional().describe('Instead of parts: a ready-made self-moving creature (character-motion)'),
     starterMotions: z.union([z.boolean(), z.array(z.string()).max(20)]).optional().describe('true adds all starter motions of the body template (fitted to the parts), or a list of names'),
   },
   character_from_image: {

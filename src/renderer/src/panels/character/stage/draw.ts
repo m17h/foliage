@@ -101,3 +101,29 @@ export function hatchPattern(ctx: CanvasRenderingContext2D): CanvasPattern | str
   hatch = ctx.createPattern(c, 'repeat')
   return hatch ?? 'rgba(240, 85, 200, 0.4)'
 }
+
+/**
+ * Bend weights of a flexing part as a see-through overlay of the frame: warm
+ * where the picture curves with the part across the joint, clear where it
+ * moves with its own part.
+ */
+export function flexWeightCanvas(owner: Int16Array, width: number, height: number, ownerIndex: number, weightAt: (x: number, y: number) => number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')!
+  const img = ctx.createImageData(width, height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x
+      if (owner[i] !== ownerIndex) continue
+      const w = Math.max(0, Math.min(1, weightAt(x + 0.5, y + 0.5)))
+      img.data[i * 4] = 255
+      img.data[i * 4 + 1] = Math.round(190 - 110 * w)
+      img.data[i * 4 + 2] = 60
+      img.data[i * 4 + 3] = Math.round(25 + 165 * w)
+    }
+  }
+  ctx.putImageData(img, 0, 0)
+  return canvas
+}

@@ -12,7 +12,9 @@
  * swap never stalls a frame for long.
  */
 import { RigComposer, type ComposedSheet, type PlacedPart, type RigOverrides } from '@shared/rig/compose'
-import { isRigPath } from '@shared/rig/format'
+import { isRigPath, splitAnimationName, type RigDoc } from '@shared/rig/format'
+import { restPose, type Pose } from '@shared/rig/evaluate'
+import { animationForView, defaultView, rigForView, rigViews } from '@shared/rig/views'
 import type { PixelImage } from '@shared/rig/image'
 import { loadRig, type LoadedRig, type RigLoadIO } from '@shared/rig/load'
 
@@ -59,14 +61,41 @@ export interface RigSheetInfo {
   events(clip: string, step: number): readonly string[]
   /** Where each part is at a step of an animation (or the rest pose for '' / unknown). */
   parts(clip: string, step: number): Readonly<Record<string, PlacedPart>>
+  /** The composer and runtime changes this sheet was made with (live drawing composes more frames). */
+  readonly composer: RigComposer
+  readonly overrides: RigOverrides
+  /**
+   * The rig as a clip sees it (its facing) and its poses per step without the
+   * self-motion (chains, legs, breathing), for drawing it live. Rest clips
+   * ('' and "_rest@down") have one pose.
+   */
+  clipPoses(clip: string): { rig: RigDoc; poses: readonly Pose[] }
 }
 
-function info(path: string, loaded: LoadedRig, composed: ComposedSheet, spec: RigOverridesSpec): RigSheetInfo {
+function info(path: string, loaded: LoadedRig, composed: ComposedSheet, spec: RigOverridesSpec, composer: RigComposer, overrides: RigOverrides): RigSheetInfo {
   const events = new Map<string, Map<number, string[]>>()
   for (const [name, clip] of Object.entries(composed.clips)) {
     const byStep = new Map<number, string[]>()
     for (const [step, event] of clip.events) byStep.set(step, [...(byStep.get(step) ?? []), event])
     events.set(name, byStep)
+  }
+  const poses = new Map<string, { rig: RigDoc; poses: readonly Pose[] }>()
+  const clipPoses = (clip: string) => {
+    let out = poses.get(clip)
+    if (out) return out
+    const rig = loaded.rig
+    const views = rigViews(rig)
+    const { name, view: own } = splitAnimationName(clip)
+    const view = own ?? (views.length ? defaultView(rig) : null)
+    const viewRig = view ? rigForView(rig, view) : rig
+    const anim = name.startsWith('_rest') || !name ? undefined : view ? animationForView(rig, loaded.animations, name, view) : loaded.animations[name]
+    if (!anim) out = { rig: viewRig, poses: [restPose(viewRig)] }
+    else {
+      const animations = view ? new Proxy(loaded.animations, { get: (t, k) => (typeof k === 'string' ? animationForView(rig, t, k, view) : undefined) }) : loaded.animations
+      out = { rig: viewRig, poses: composer.animationTicks(viewRig, anim, animations, overrides, { view, motion: false }).poses }
+    }
+    poses.set(clip, out)
+    return out
   }
   return {
     path,
@@ -75,6 +104,9 @@ function info(path: string, loaded: LoadedRig, composed: ComposedSheet, spec: Ri
     spec,
     events: (clip, step) => events.get(clip)?.get(step) ?? [],
     parts: (clip, step) => composed.clips[clip]?.parts[step] ?? composed.rest,
+    composer,
+    overrides,
+    clipPoses,
   }
 }
 
@@ -159,7 +191,7 @@ export class RigLibrary {
       }
     }
     const composed = composer.composeSheet(loaded.rig, loaded.animations, { overrides })
-    return { info: info(path, loaded, composed, spec), files: [...files], warnings }
+    return { info: info(path, loaded, composed, spec, composer, overrides), files: [...files], warnings }
   }
 }
 

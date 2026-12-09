@@ -331,3 +331,72 @@ describe.skipIf(!process.env.RIG_BENCH)('checks bench', () => {
     if (loaded) report('ranger', motionWarnings(loaded.rig, loaded.animations, loaded.lookup))
   })
 })
+
+describe.skipIf(!process.env.RIG_BENCH)('self-motion bench', () => {
+  it('examples: chains, stepping legs and bending painted parts, baked and live', async () => {
+    const { buildExample, RIG_EXAMPLES } = await import('../../shared/rig/examples')
+    const { RigMotion } = await import('../../shared/rig/motion')
+    const { restPose } = await import('../../shared/rig/evaluate')
+    const { sourceKey } = await import('../../shared/rig/format')
+    const lines: string[] = []
+    for (const id of Object.keys(RIG_EXAMPLES) as (keyof typeof RIG_EXAMPLES)[]) {
+      const { doc, images } = buildExample(id, id, id)
+      const byKey = new Map(Object.entries(images))
+      const composer = new RigComposer((s) => byKey.get(sourceKey(s)) ?? null)
+      const started = performance.now()
+      const sheet = composer.composeSheet(doc)
+      lines.push(`${id}: sheet ${sheet.frameCount} frames in ${Math.round(performance.now() - started)} ms`)
+      const scale = doc.style === 'smooth' ? 2 : 4
+      for (const [name, clip] of Object.entries(sheet.clips)) {
+        if (name.startsWith('_')) continue
+        const frames: ContactFrame[] = clip.frames.map((f, i) => {
+          const fw = sheet.frameWidth
+          const fh = sheet.frameHeight
+          const x = (f % sheet.columns) * fw
+          const y = Math.floor(f / sheet.columns) * fh
+          const img = { width: fw, height: fh, data: new Uint8ClampedArray(fw * fh * 4) }
+          for (let r = 0; r < fh; r++) img.data.set(sheet.image.data.subarray(((y + r) * sheet.image.width + x) * 4, ((y + r) * sheet.image.width + x + fw) * 4), r * fw * 4)
+          return { image: img, label: String(i) }
+        })
+        save(`motion-${id}-${name}`, contactSheet(frames.slice(0, 16), { columns: 8, scale, title: `${id} ${name}` }))
+      }
+      // Live: the object runs right then stops; 60 steps a second, every 4th shown.
+      const ctx = composer.motionContext(doc)
+      const motion = new RigMotion()
+      const ground = (_x: number, _y: number) => (doc.origin ? doc.origin[1] : doc.size[1])
+      const live: ContactFrame[] = []
+      let ms = 0
+      for (let i = 0; i < 96; i++) {
+        const v = i < 56 ? 50 : 0
+        const pose = restPose(ctx.expanded.rig)
+        const t0 = performance.now()
+        motion.step(ctx, pose, { dt: 1 / 60, carry: (x, y) => [x - v / 60, y], velocity: [v, 0], ground: doc.legs ? ground : null })
+        const frame = composer.compose(doc, pose, { normals: false })
+        ms += performance.now() - t0
+        if (i % 4 === 0) live.push({ image: frame.color, label: String(i) })
+      }
+      lines.push(`${id}: live step + compose ${(ms / 96).toFixed(3)} ms per frame`)
+      save(`motion-${id}-live`, contactSheet(live, { columns: 8, scale, title: `${id} live (moves right, then stops)` }))
+    }
+    // 20 live spiders at once.
+    {
+      const { doc, images } = buildExample('spider', 'spider', 'spider')
+      const byKey = new Map(Object.entries(images))
+      const composer = new RigComposer((s) => byKey.get(sourceKey(s)) ?? null)
+      const ctx = composer.motionContext(doc)
+      const crowd = Array.from({ length: 20 }, () => new RigMotion())
+      const t0 = performance.now()
+      for (let i = 0; i < 120; i++) {
+        for (const [k, motion] of crowd.entries()) {
+          const v = 20 + k * 3
+          const pose = restPose(ctx.expanded.rig)
+          motion.step(ctx, pose, { dt: 1 / 60, carry: (x, y) => [x - v / 60, y], velocity: [v, 0], ground: () => 34 })
+          composer.compose(doc, pose, { normals: true, quickNormals: true })
+        }
+      }
+      lines.push(`20 live spiders: ${((performance.now() - t0) / 120).toFixed(2)} ms per game frame`)
+    }
+    console.log(lines.join('\n'))
+    writeFileSync(join(out, 'motion-timings.txt'), lines.join('\n'))
+  })
+})

@@ -49,6 +49,7 @@ import { touchPush, type SwayMover } from '@shared/sway'
 import { addSway } from '../render/sprites/sway'
 import type { SwayField } from '../sway'
 import { moversInMap, picSwayOf, planMeshSway, rippleFrame, stepMeshSway, type MeshSway, type PicSway } from './sway'
+import { TileWater } from '../water/tile-water'
 
 /**
  * What the 2D renderer reads from `object.userData.tileLights`: the lights of glowing tiles (torches,
@@ -165,7 +166,10 @@ export class TilemapView {
   private readonly lights = new Map<ChunkKey, TileLight[]>()
   private lightsStale: Set<ChunkKey> | null = null
   private glows: (TileGlow | null)[] = []
+  /** Living water over the map's water tiles (the map's `water`; runtime/water). */
+  readonly water = new TileWater(this.object)
   private readonly listener = (keys: ReadonlySet<ChunkKey>) => {
+    this.water.invalidate()
     if (this.lightsStale) for (const k of keys) this.lightsStale.add(k)
     for (const k of keys) if (this.built.has(k)) this.stale.add(k)
     this.options.onChange?.()
@@ -228,8 +232,16 @@ export class TilemapView {
     this.picSway = doc.sway ? picSwayOf(doc, this.resolver) : new Map()
     this.glows = terrainGlows(doc)
     this.lightsStale = null
+    this.water.invalidate()
     this.clear()
     this.updateCycles(doc)
+    this.options.onChange?.()
+  }
+
+  /** Only the map's water settings changed (shared/water): the water follows, the tiles stay as they are. */
+  setWaterDoc(doc: TilemapDoc): void {
+    if (!this.doc) return
+    this.doc = doc
     this.options.onChange?.()
   }
 
@@ -270,6 +282,7 @@ export class TilemapView {
     const data = this.data
     if (!doc || !data || this.disposed) return
     this.updateLights(doc, data)
+    if (this.resolver) this.water.update(doc, data, this.resolver, this.options.onChange)
     if (this.waiting) return
     this.time = time
     this.stepCycles(time)
@@ -573,6 +586,7 @@ export class TilemapView {
   dispose(): void {
     this.disposed = true
     this.data?.listeners.delete(this.listener)
+    this.water.dispose()
     this.clear()
     for (const entry of this.cycles.values()) for (const m of entry.materials.values()) m.dispose()
     this.cycles.clear()

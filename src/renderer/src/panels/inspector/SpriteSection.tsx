@@ -572,6 +572,11 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
           </Field>
         </>
       ) : null}
+      {sceneMode === '2d' ? (
+        <Field label="In water" hint="Standing at the edge of water seen from above, it shows upside down in it (Water areas and tile maps with living water)">
+          <BoundCheckbox ids={ids} values={pick('reflect').map((v) => v !== false)} label={label} apply={setField('sprite', 'reflect')} text="Shows a reflection" aria-label="Shows a reflection in water" />
+        </Field>
+      ) : null}
       <Field label="Draw order" hint="In front of or behind other sprites at the same depth: higher numbers are drawn in front">
         <BoundNumber ids={ids} values={pick('order')} label={label} apply={setField('sprite', 'order')} {...R.order} step={1} scrubStep={0.2} precision={0} aria-label="Draw order" />
       </Field>

@@ -23,6 +23,8 @@ import { TransformSection } from './TransformSection'
 import { TagsSection } from './TagsSection'
 import { TerrainSection } from '@/terrain/TerrainSection'
 import { TilemapSection } from '@/tilemap/TilemapSection'
+import { TileWaterSection } from '@/water/TileWaterSection'
+import { WaterAreaSection } from '@/water/WaterAreaSection'
 import { EffectSection } from '@/effects/EffectSection'
 import { EffectFileSection } from '@/effects/EffectFileSection'
 import { SoundSection } from '@/sound/SoundSection'
@@ -166,7 +168,13 @@ export function InspectorPanel() {
           ) : key === 'terrain' ? (
             <FieldScope.Provider key={key} value="terrain"><TerrainSection id={selection[selection.length - 1]!} /></FieldScope.Provider>
           ) : key === 'tilemap' ? (
-            <FieldScope.Provider key={key} value="tilemap"><TilemapSection id={selection[selection.length - 1]!} /></FieldScope.Provider>
+            <FieldScope.Provider key={key} value="tilemap">
+              <TilemapSection id={selection[selection.length - 1]!} />
+              {/* Its living water (reflections, waves), when the map has water (water/). */}
+              <TileWaterSection id={selection[selection.length - 1]!} />
+            </FieldScope.Provider>
+          ) : key === 'water' ? (
+            <FieldScope.Provider key={key} value="water"><WaterAreaSection ids={selection} /></FieldScope.Provider>
           ) : key === 'path' ? (
             <PathSection key={key} ids={selection} />
           ) : key === 'joint' ? (

@@ -28,6 +28,7 @@ import { withoutRemovedComponents } from './removed-features'
 import { SpriteDissolveSchema } from './sprite-dissolve'
 import { ColorCyclesSchema } from './color-cycle'
 import { SpriteSwaySchema } from './sway'
+import { WaterAreaSchema } from './water/format'
 
 export const SCENE_FORMAT = 'foliage.scene'
 export const SCENE_VERSION = 1
@@ -165,6 +166,8 @@ export const SpriteComponentSchema = z.object({
   sort: z.enum(['feet', 'flat', 'none']).optional(),
   /** Moves the line it stands on this many meters above (+) or below (-) its pivot. */
   sortOffset: z.number().min(-1000).max(1000).optional(),
+  /** `false`: it shows no reflection in top-down 2D water (shared/water). Omitted: it reflects. */
+  reflect: z.boolean().optional(),
   /** Lit sprites are shaded by the scene's lights (and use the sheet's normal map); unlit sprites show the image as drawn. */
   lit: z.boolean().default(false),
   /** Turn towards the camera: `camera` faces it fully, `upright` only turns around the vertical axis (2.5D characters). */
@@ -341,6 +344,8 @@ export const ComponentsSchema = z
     joint: JointFieldSchema.optional(),
     /** Sequence: a short timeline of keys for doors, camera moves, light changes and cutscenes (shared/sequence/format.ts). */
     sequence: SequenceFieldSchema.optional(),
+    /** Water area: a rectangle of 2D water that reflects, waves and wobbles what is under it (shared/water/format.ts). */
+    water: WaterAreaSchema.optional(),
     behaviors: BehaviorsComponentSchema.optional(),
   })
   .catchall(z.unknown())

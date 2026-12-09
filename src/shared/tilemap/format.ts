@@ -29,6 +29,7 @@ import { z } from 'zod'
 import { formatField } from '../naming'
 import { ColorCyclesSchema } from '../color-cycle'
 import { TileSwaySchema } from './sway'
+import { WaterSettingsSchema } from '../water/format'
 
 export const TILEMAP_FORMAT = 'foliage.tilemap'
 export const TILEMAP_VERSION = 1
@@ -185,6 +186,11 @@ export const TilemapDocSchema = z.object({
    * before it). New maps have it. See tilemap/sway.ts.
    */
   sway: TileSwaySchema.optional(),
+  /**
+   * Living water (shared/water/format.ts): its water tiles reflect, wave and wobble what is under
+   * them. `{}` uses the usual look. Unset: water tiles draw as they always did.
+   */
+  water: WaterSettingsSchema.optional(),
 })
 export type TilemapDoc = z.infer<typeof TilemapDocSchema>
 

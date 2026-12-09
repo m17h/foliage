@@ -23,6 +23,8 @@ export interface LayerFacts {
   tiled: boolean
   /** Painted depth is drawn: haze, or blur outside pixel art (shared/layers2d/depth.ts). */
   depth?: boolean
+  /** Holds 2D water, drawn over the picture right after this layer: the layers after it start a new render. */
+  water?: boolean
 }
 
 export type DrawStep =
@@ -68,11 +70,12 @@ export function planLayers(layers: readonly Layer2D[], facts: readonly LayerFact
     const shareable = f.seeThrough && !f.tiled && tint === null
     if (run && shareable) {
       run.layers.push(i)
+      if (f.water) run = null
       return
     }
     const step = { kind: 'direct' as const, layers: [i], tint }
     steps.push(step)
-    run = shareable ? step : null
+    run = shareable && !f.water ? step : null
   })
   return steps
 }

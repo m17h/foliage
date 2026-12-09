@@ -22,7 +22,7 @@ export type SceneKind = '2d' | '3d'
 export const ONLY_3D: readonly string[] = ['decal']
 
 /** Something that is not a preset: it opens a dialog or a picker, or makes several objects. */
-export type AddAction = 'playable-character' | 'terrain' | 'tilemap' | 'pixel-art' | 'layered-character' | 'import' | 'effect' | 'decal' | 'sound' | 'pixel-from-3d' | 'path' | 'chain' | 'rope-bridge' | 'sequence' | GameplayAddAction | ScreenAddAction
+export type AddAction = 'playable-character' | 'terrain' | 'tilemap' | 'pixel-art' | 'layered-character' | 'import' | 'effect' | 'decal' | 'sound' | 'pixel-from-3d' | 'path' | 'chain' | 'rope-bridge' | 'sequence' | 'water-area' | GameplayAddAction | ScreenAddAction
 
 /** The gameplay kit's things that need no art (gameplay/add.ts). */
 export type GameplayAddAction = 'enemy' | 'hud' | 'game-rules' | 'trigger-area' | 'checkpoint' | 'hazard-area' | 'camera-zone' | 'timer' | 'day-night'
@@ -64,7 +64,7 @@ export interface AddMenuLayout {
   searchOnly: AddItem[]
 }
 
-const ACTIONS: readonly string[] = ['playable-character', 'terrain', 'tilemap', 'pixel-art', 'layered-character', 'import', 'effect', 'decal', 'sound', 'pixel-from-3d', 'path', 'chain', 'rope-bridge', 'sequence', ...GAMEPLAY_ITEMS, ...SCREEN_ITEMS]
+const ACTIONS: readonly string[] = ['playable-character', 'terrain', 'tilemap', 'pixel-art', 'layered-character', 'import', 'effect', 'decal', 'sound', 'pixel-from-3d', 'path', 'chain', 'rope-bridge', 'sequence', 'water-area', ...GAMEPLAY_ITEMS, ...SCREEN_ITEMS]
 
 const item = (id: AddItemId, label: string, keywords = ''): AddItem => ({
   id,
@@ -96,6 +96,8 @@ export const ADD_ITEMS: Record<AddItemId, AddItem> = {
   // Jointed pieces made in one go (renderer/src/joints, shared/joint/chain.ts).
   chain: item('chain', 'Chain', 'hanging chain links rope swing lamp wrecking ball joints physics'),
   'rope-bridge': item('rope-bridge', 'Rope bridge', 'bridge planks sway sag hanging suspension wobbly joints physics'),
+  // 2D water without a tile map (renderer/src/water): reflects, waves, wobbles what is under it.
+  'water-area': item('water-area', 'Water area', 'water pond lake river sea pool puddle reflection reflect mirror waves swim splash ocean'),
   sound: item('sound', 'Sound…', 'audio sfx noise music ambience crackle footsteps water birds wind speaker'),
   sprite: item('sprite', 'Sprite', 'image picture 2d'),
   'pixel-art': item('pixel-art', 'New pixel art…', 'draw paint sprite image pixel studio'),
@@ -135,7 +137,7 @@ const row = (entry: AddItem): AddEntry => ({ kind: 'item', item: entry })
 
 /** Ids placed by the layouts below; anything else registered in ADD_ITEMS lands in More, so a new item is never lost. */
 const PLACED = new Set<string>([
-  'playable-character', 'layered-character', 'pixel-from-3d', 'empty', ...SHAPE_IDS, 'model', 'terrain', 'tilemap', 'decal', 'effect', 'sprite', 'pixel-art',
+  'playable-character', 'layered-character', 'pixel-from-3d', 'empty', ...SHAPE_IDS, 'model', 'terrain', 'tilemap', 'decal', 'effect', 'sprite', 'pixel-art', 'water-area',
   'directional-light', 'point-light', 'spot-light', 'camera', 'import', ...GAMEPLAY_ITEMS, ...SCREEN_ITEMS,
 ])
 
@@ -158,7 +160,7 @@ export function addMenuLayout(kind: SceneKind): AddMenuLayout {
         sub(
           'more',
           'More',
-          [{ label: null, items: [...pick('pixel-from-3d', 'layered-character', 'camera', 'empty'), ...extra] }, { label: 'Gameplay', items: pick(...GAMEPLAY_ITEMS) }, { label: 'Screens', items: pick(...SCREEN_ITEMS) }],
+          [{ label: null, items: [...pick('water-area', 'pixel-from-3d', 'layered-character', 'camera', 'empty'), ...extra] }, { label: 'Gameplay', items: pick(...GAMEPLAY_ITEMS) }, { label: 'Screens', items: pick(...SCREEN_ITEMS) }],
           // The other kind of scene, one more step away: rarely what a 2D scene is made of.
           { label: '3D', groups: [{ label: null, items: pick('playable-character') }, { label: 'Shapes', items: pick(...SHAPE_IDS) }, { label: null, items: pick('model', 'terrain') }] },
         ),
@@ -178,7 +180,7 @@ export function addMenuLayout(kind: SceneKind): AddMenuLayout {
         { label: null, items: [...pick('decal', 'model', 'camera', 'empty'), ...extra] },
         { label: 'Gameplay', items: pick(...GAMEPLAY_ITEMS) },
         { label: 'Screens', items: pick(...SCREEN_ITEMS) },
-        { label: '2D', items: pick('tilemap', 'sprite', 'pixel-art', 'layered-character', 'pixel-from-3d') },
+        { label: '2D', items: pick('tilemap', 'sprite', 'pixel-art', 'layered-character', 'pixel-from-3d', 'water-area') },
       ]),
     ],
     searchOnly: pick('import'),

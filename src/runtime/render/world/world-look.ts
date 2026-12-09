@@ -53,6 +53,8 @@ import { ModelLods } from '../models/lod'
 import { PostStack, type PostRenderOptions } from './post'
 import { ScreenFilters } from './filters'
 import { DistortionPass } from '../../effects/distortion'
+import { WaterPass } from '../../water/pass'
+import { waterWind } from '../../water/wind'
 import { CASCADE_SCENE_RADIUS, QUALITY, type QualitySettings } from './settings'
 import { SkyDome, type SkyMode } from './sky'
 import { SkyImages } from './sky-images'
@@ -116,6 +118,8 @@ export class WorldLook {
   readonly flat2d: Flat2DRenderer
   /** Effects that bend the picture (heat haze, shockwaves): over the finished picture, before the filters (runtime/effects/distortion.ts). */
   readonly distortion = new DistortionPass()
+  /** 2D water: reflections, waves, wobble (runtime/water). With 2D layers the compositor draws it after its layer. */
+  readonly water = new WaterPass()
   private readonly images: SkyImages
   private readonly fog = new FogExp2(0xffffff, 0)
   private sunLight: SunLight | null = null
@@ -174,6 +178,7 @@ export class WorldLook {
   ) {
     this.sky = new SkyDome()
     this.flat2d = new Flat2DRenderer(renderer, scene)
+    this.flat2d.water = this.water
     this.filters = new ScreenFilters(renderer)
     this.sky.mesh.layers.set(options.skyLayer ?? 0)
     this.sky.mesh.visible = false
@@ -209,6 +214,8 @@ export class WorldLook {
   /** A 2D scene's layers (with where parallax is measured from and its pixel art scale). */
   setLayers(info: Flat2DScene): void {
     this.flat2d.setScene(info)
+    // Water areas move in the scene's whole art pixels (its pixel-perfect camera).
+    this.water.pixelsPerUnit = info.pixelsPerUnit
   }
 
   get quality(): Quality {
@@ -241,6 +248,9 @@ export class WorldLook {
     this.captureKey = ''
     this.tableKey = ''
     this.flat2d.setEnvironment(environment, mode)
+    const wind = waterWind(environment.weather)
+    this.water.wind = wind.wind
+    this.water.windToward = wind.toward
     this.indoor.configure(mode === '3d' ? environment.indoor : null, this.quality)
     if (!this.active3d) {
       this.sky.mesh.visible = false
@@ -497,6 +507,13 @@ export class WorldLook {
    */
   draw(camera: Camera, clearColor: Color, options: PostRenderOptions = {}): void {
     this.drawPicture(camera, clearColor, options)
+    // 2D water over the finished picture (2D scenes without layers; the compositor draws it per layer).
+    if (this.mode === '2d' && !this.flat2d.active && this.water.gather(this.scene)) {
+      frameProfile.beginGpu(GPU.post)
+      this.water.apply(this.renderer, camera, options.output ?? null)
+      frameProfile.endGpu()
+      this.renderer.setRenderTarget(null)
+    }
     // Bending effects (nothing while none is alive), then the filters over what they bent.
     if (this.distortion.gather(this.scene)) {
       frameProfile.beginGpu(GPU.post)
@@ -702,6 +719,7 @@ export class WorldLook {
     this.flat2d.contextRestored()
     this.filters.contextRestored()
     this.distortion.contextRestored()
+    this.water.contextRestored()
     this.sky.resetGpu()
     this.indoor.contextRestored()
     this.envTexture = null
@@ -722,6 +740,7 @@ export class WorldLook {
     this.post.dispose()
     this.filters.dispose()
     this.distortion.dispose()
+    this.water.dispose()
     this.previewPost?.dispose()
     this.images.dispose()
     if (this.scene.fog === this.fog) this.scene.fog = null

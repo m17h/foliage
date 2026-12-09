@@ -14,6 +14,7 @@ import type { LookControl } from './filters'
 import type { HealthApi, Inventory } from './gameplay/types'
 import type { Terrain } from './terrain/api'
 import type { Tilemap } from './tilemap/api'
+import type { Water, WaterBodyApi } from './water/api'
 import type { EffectPlayer, Effects, SpawnedEffect } from './effects/api'
 import type { Music, SoundPlayer, Sounds } from './sound/api'
 import type { Tween, TweenGroupOptions, TweenOptions, TweenStep, TweenTo } from './tween-api'
@@ -382,6 +383,8 @@ export interface Entity {
   readonly terrain: Terrain | null
   /** The `tilemap` component's map: cells, meaning, places, paths (see engine_reference "tilemaps"). */
   readonly tilemap: Tilemap | null
+  /** Its 2D water (a Water area, or a tile map with living water): surface, splashes, settings (see engine_reference "tilemaps"). */
+  readonly water: WaterBodyApi | null
   /** The `effect` component's player: `play()`, `stop()`, `burst(30)`, `amount`, `speed` (see engine_reference "effects"). */
   readonly effect: EffectPlayer | null
   /** Sounds from this object: `entity.sound.play('door')`, the `sound` component's sound (see engine_reference "sound"). */
@@ -1413,6 +1416,8 @@ export interface Game {
   readonly terrain: Terrain | null
   /** The scene's tilemap (its first one), or null: `game.tilemap?.infoAt(x, y)`, `findPath(from, to)`, `places('building')`, `setTerrain(x, y, 'path')`. */
   readonly tilemap: Tilemap | null
+  /** The scene's 2D water: `surfaceAt(x)` (bobbing), `depthAt(x, y)`, `contains(x, y)`, `splash(x, y, strength)`, `wave(x, y, velocity)`. */
+  readonly water: Water
   /**
    * A shared material for a reference ("builtin:mossy-stone", a .material.json
    * file, an image), with its layers: `entity.mesh.material = game.material('builtin:snowy-rock')`.

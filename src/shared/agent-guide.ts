@@ -9,6 +9,7 @@ import { RIG_GUIDE } from './rig/guide'
 import { BAKE_GUIDE } from './bake/guide'
 import { LOOK_GUIDE } from './look/guide'
 import { LAYERS_GUIDE } from './layers2d/guide'
+import { WATER_GUIDE } from './water/guide'
 import { EFFECTS_GUIDE, EFFECTS_LIBRARY_GUIDE } from './effects/guide'
 import { OBJECTS_GUIDE } from './objects/guide'
 import { CHARACTERS_GUIDE } from './animator/guide'
@@ -831,6 +832,7 @@ export const GUIDE_TOPICS: Record<string, string> = {
   'pixel-art-from-3d': BAKE_GUIDE,
   look: LOOK_GUIDE,
   layers: LAYERS_GUIDE,
+  water: WATER_GUIDE,
   effects: EFFECTS_GUIDE,
   'effects-library': EFFECTS_LIBRARY_GUIDE,
   characters: CHARACTERS_GUIDE,

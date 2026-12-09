@@ -38,6 +38,8 @@ export interface ParticleHit {
   spawned: boolean
   distance: number
   point: Vector3
+  /** World box around its particles that show (how much of the view it covers). */
+  box: Box3
 }
 
 const _ray = new Ray()
@@ -45,6 +47,7 @@ const _inverse = new Matrix4()
 const _center = new Vector3()
 const _toward = new Vector3()
 const _sphere = new Sphere()
+const _world = new Vector3()
 
 /** World units one pixel spans at `distance` along the view (orthographic: the same everywhere). */
 function worldPerPixel(camera: AnyCamera, distance: number, viewHeight: number): number {
@@ -88,6 +91,7 @@ export function pickParticles(root: Object3D, camera: AnyCamera, ray: Ray, viewH
     parent.updateWorldMatrix(true, false)
     let best = Infinity
     const bestPoint = new Vector3()
+    const box = new Box3()
     for (const sim of view.sim.emitters) {
       if (sim.count === 0) continue
       // Local emitters keep their particles in the object's own space: the ray goes there instead.
@@ -106,6 +110,7 @@ export function pickParticles(root: Object3D, camera: AnyCamera, ray: Ray, viewH
         const t = life > 0 ? Math.min(1, d[o + PARTICLE.LIVED]! / life) : 1
         if (lut(sim.opacityLut, t) < MIN_OPACITY) continue
         _center.set(d[o + PARTICLE.X]!, d[o + PARTICLE.Y]!, d[o + PARTICLE.Z]!)
+        box.expandByPoint(sim.local ? _world.copy(_center).applyMatrix4(parent.matrixWorld) : _center)
         const along = _toward.subVectors(_center, r.origin).dot(r.direction)
         if (along <= 0) continue
         const worldAlong = along * scale
@@ -121,14 +126,7 @@ export function pickParticles(root: Object3D, camera: AnyCamera, ray: Ray, viewH
     }
     if (best === Infinity) continue
     const spawned = typeof playback.pickId === 'string'
-    out.push({ view, playback, ref: playback.name, spawned, distance: best, point: bestPoint })
+    out.push({ view, playback, ref: playback.name, spawned, distance: best, point: bestPoint, box })
   }
   return out.sort((a, b) => a.distance - b.distance)
-}
-
-/** World bounds of the particles an effect drew last (null: nothing alive). */
-export function particleBounds(view: EffectView): Box3 | null {
-  if (!view.hasBounds) return null
-  const { center, radius } = view.bounds
-  return new Box3(center.clone().subScalar(radius), center.clone().addScalar(radius))
 }

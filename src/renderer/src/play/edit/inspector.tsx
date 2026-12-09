@@ -234,10 +234,12 @@ function EffectMadeWhilePlaying({ hit, where }: { hit: PickHit; where: string | 
         {where ? <span className="truncate font-mono text-[11px] text-fg-muted">{where}</span> : null}
       </div>
       <p className="text-xs leading-4 text-fg-subtle">
-        {builtin ? (
+        {builtin && setting ? (
           <>
-            A built-in effect{setting ? <>, chosen in {by?.behavior}’s <span className="text-fg">{setting.label}</span> setting</> : null}. Make your own copy to change how it looks.
+            A built-in effect, chosen in {by?.behavior}’s <span className="text-fg">{setting.label}</span> setting. Make your own copy to change how it looks.
           </>
+        ) : builtin ? (
+          <>A built-in effect started by game code. To change how it looks, ask the AI to play your own copy here.</>
         ) : (
           <>
             Plays <span className="font-mono text-[11px] text-fg-muted">{ref}</span>
@@ -271,6 +273,9 @@ function EffectMadeWhilePlaying({ hit, where }: { hit: PickHit; where: string | 
             View code
           </Button>
         ) : null}
+        <Button size="sm" variant="ghost" icon={ScanSearch} onClick={() => getPauseEditHandle()?.frameSelection()}>
+          Look at it
+        </Button>
         {ask}
       </div>
     </Card>

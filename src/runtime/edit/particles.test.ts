@@ -91,6 +91,22 @@ describe('clicking particles in the paused game', () => {
     expect(hit).toMatchObject({ kind: 'Effect', name: 'Campfire', inScene: false, effect: 'builtin:campfire', madeBy: { by: { entityName: 'Torch', behavior: 'Pickup' }, param: 'effect' } })
     expect(hit.id).toMatch(/^effect-\d+$/)
     expect(hit.pose.bounds).not.toBeNull()
+    // A campfire is not a backdrop; fireflies all around the camera are (clicked through like the sky).
+    expect(pickWorld(t.world, camera, fire.x, fire.y, { max: 4, backdrops: true })[0]).toMatchObject({ backdrop: false })
+    const around = effects.spawn('fireflies', [0, 1, 8], { loop: true, size: 6 })
+    run(2, camera)
+    let covered = 0
+    const grid = Array.from({ length: 21 * 21 }, (_, i) => [((i % 21) / 10) - 1, (Math.floor(i / 21) / 10) - 1])
+    for (const [x, y] of grid) {
+      if (covered >= 3) break
+      const hits = pickWorld(t.world, camera, x!, y!, { max: 8, backdrops: true }).filter((h) => h.effect?.spawned && h.effect.ref === 'builtin:fireflies')
+      if (hits.length) {
+        expect(hits[0]!.backdropWhy).toBe('cover')
+        covered++
+      }
+    }
+    expect(covered).toBeGreaterThan(0)
+    around.destroy()
     // Locked objects are passed over with their effects.
     expect(pickWorld(t.world, camera, own.x, own.y, { max: 4, locked: new Set(['torch']) }).map((h) => h.entity?.id)).not.toContain('torch')
   })

@@ -21,7 +21,7 @@ import type { AnyCamera } from '../edit-link'
 import type { EntityImpl, SceneWorld } from '../world'
 import { compareHits, hitEntityId, visibleHit } from './pick-math'
 import { boundsOf, degreesOf, poseOf } from './pose'
-import { particleBounds, pickParticles } from './particles'
+import { pickParticles } from './particles'
 
 /** Particles hit: the effect they belong to. */
 export interface EffectPartHit {
@@ -114,7 +114,7 @@ export function pickWorld(world: SceneWorld, camera: AnyCamera, ndcX: number, nd
       const id = hitEntityId(p.playback.anchor)
       const owner = id ? world.getEntity(id) : null
       const live = owner && !owner.destroyed && owner.active ? owner : null
-      const effect: EffectPartHit = { ref: p.ref, bounds: particleBounds(p.view), spawned: null }
+      const effect: EffectPartHit = { ref: p.ref, bounds: p.box.isEmpty() ? null : p.box, spawned: null }
       if (p.spawned) {
         effect.spawned = { id: p.playback.pickId!, origin: p.playback.origin ?? null, anchor: p.playback.anchor, attachedTo: live }
         found.push({ entity: null, distance: p.distance, point: p.point, normal: null, effect })

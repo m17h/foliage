@@ -104,6 +104,9 @@ describe('pause and change messages', () => {
     expect(parseGameEnvelope(wrap({ type: 'pick', requestId: 4, ui, hits: [hit] }))).toMatchObject({ type: 'pick', requestId: 4, ui: { part: 'card', param: 'startText' }, hits: [{ id: 'crate', pose: { parentWorld: I } }] })
     const spawned = { ...hit, id: 'arrow-3', inScene: false, madeBy: { by: { entityId: 'player', entityName: 'Player', behavior: 'Bow', source: 'behaviors/Bow.ts' }, template: 'assets/objects/arrow.object.json', param: 'arrow', stack: 'at Bow (game.js:1:2)' } }
     expect(parseGameEnvelope(wrap({ type: 'pick', requestId: 5, ui: null, hits: [spawned] }))).toMatchObject({ hits: [{ madeBy: { by: { behavior: 'Bow' }, param: 'arrow' } }] })
+    // Particles: the effect they belong to comes through (an effect the game spawned, or an object's own).
+    const sparkle = { ...hit, id: 'effect-2', kind: 'Effect', inScene: false, effect: 'builtin:magic-sparkle', madeBy: { by: null } }
+    expect(parseGameEnvelope(wrap({ type: 'pick', requestId: 6, ui: null, hits: [sparkle] }))).toMatchObject({ hits: [{ id: 'effect-2', effect: 'builtin:magic-sparkle' }] })
     expect(parseGameEnvelope(wrap({ type: 'edit-hovered', at: { x: 3, y: 4 }, hit: { id: 'crate', name: 'Crate', kind: 'Shape', inScene: true }, ui: null }))).toMatchObject({ type: 'edit-hovered', hit: { name: 'Crate' } })
     expect(parseGameEnvelope(wrap({ type: 'edit-hovered', at: null, hit: null, ui: null }))?.type).toBe('edit-hovered')
     expect(parseGameEnvelope(wrap({ type: 'edit-view', camera, size: { width: 800, height: 450 }, flat: false, free: false }))).toMatchObject({ camera: { fov: 50 } })

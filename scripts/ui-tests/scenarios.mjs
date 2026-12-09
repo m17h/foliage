@@ -718,6 +718,69 @@ export const scenarios = [
     },
   },
   {
+    name: "Pause and click particles (3D): an object's own effect selects it, an effect the game spawned shows what played it",
+    async run(t) {
+      const { app } = t
+      await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
+      await app.eval(`localStorage.setItem('foliage.pauseEdit.seen', '3')`)
+      await app.click({ text: 'Play the Ring Runner demo' })
+      await waitForEditor(t, 60_000)
+      // A torch object of the scene (its own effect component), beside the player.
+      const torch = await app.eval(`(() => { const s = ${S}.scene.getState(); const p = s.doc.entities.find((e) => e.name === 'Player').transform.position; return s.createFromPreset('empty', { name: 'Wall torch', position: [p[0] - 1.6, p[1], p[2]], components: { effect: { effect: 'builtin:torch' } } }) })()`)
+      expect(typeof torch === 'string', 'Could not add the torch object.')
+      const play = `[role=group][aria-label="Play controls"] button`
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
+      await app.waitForGame('window.__game.running && window.__game.totalFrames > 30', 'the game to run')
+      // An effect game code spawns (looping, so it is there when paused), on the player's other side.
+      const fire = await app.gameEval(`(() => { const p = window.__game.world.findByName('Player'); const v = p.object3D.getWorldPosition(new p.object3D.position.constructor()); window.__game.effects.spawn('campfire', [v.x + 1.6, v.y, v.z], { loop: true }); return [v.x + 1.6, v.y, v.z] })()`)
+      const frames = await app.gameEval('window.__game.totalFrames')
+      await app.waitForGame(`window.__game.totalFrames > ${frames + 60}`, 'the effects to fill')
+      await app.click({ text: 'Pause', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'paused' && ${S}.pauseEdit.store.getState().view`, 'Pause and editing to start', 10_000)
+      const canvas = await app.eval(`(() => { const r = document.querySelector('[data-pause-edit=canvas]').getBoundingClientRect(); return [r.x, r.y] })()`)
+      // Where particles are: the game asked at points around the effect, the first that hits its particles.
+      const find = async (world, test) => {
+        for (const dy of [0.35, 0.5, 0.25, 0.7, 0.15]) {
+          for (const dx of [0, 0.08, -0.08]) {
+            const p = await app.eval(`${S}.pauseEdit.screenOf(${JSON.stringify([world[0] + dx, world[1] + dy, world[2]])})`)
+            if (!p) continue
+            const hit = await app.eval(`${S}.pauseEdit.session.pick(${p.x}, ${p.y}, { max: 1, ui: false }).then((a) => a?.hits[0] ?? null)`)
+            if (hit && (await app.eval(`(${test})(${JSON.stringify(hit)})`))) return { x: canvas[0] + p.x, y: canvas[1] + p.y }
+          }
+        }
+        return null
+      }
+      // The spawned campfire's flames: made while playing, with what played it.
+      const flame = await find(fire, `(h) => h.kind === 'Effect' && !h.inScene && h.effect === 'builtin:campfire'`)
+      expect(flame, "No point of the paused game hits the spawned campfire's particles.")
+      await app.call('dev:click', { ...flame, ms: 50 })
+      await app.waitFor(`${S}.pauseEdit.store.getState().spawned?.effect === 'builtin:campfire'`, 'the click to pick the spawned effect')
+      await app.waitFor(`document.querySelector('[data-testid=pause-made-effect]')?.textContent.includes('Campfire')`, 'the card of the effect the game played')
+      await app.shot('spawned-effect')
+      // One a behavior's setting chose (the card is set up through the store: what a Pickup's sparkle gives):
+      // "Make my own from this" copies the built-in and points the setting at the copy.
+      const crate = await app.eval(`${S}.scene.getState().doc.entities.find((e) => e.name === 'Crate').id`)
+      await app.eval(`(() => { const id = ${JSON.stringify(crate)}; ${S}.scene.getState().commit('Add Pickup', (doc) => ({ ...doc, entities: doc.entities.map((e) => (e.id === id ? { ...e, components: { ...e.components, behaviors: { ...(e.components.behaviors ?? {}), Pickup: {} } } } : e)) })); const st = ${S}.pauseEdit.store; st.setState({ spawned: { ...st.getState().spawned, name: 'Magic sparkle', effect: 'builtin:magic-sparkle', madeBy: { by: { entityId: id, entityName: 'Crate', behavior: 'Pickup' }, param: 'effect' } } }); return true })()`)
+      await app.waitFor(`document.querySelector('[data-testid=pause-effect-own]')`, 'Make my own from this on the card')
+      await app.shot('spawned-effect-setting')
+      await app.click('[data-testid=pause-effect-own]')
+      const setting = `${S}.scene.getState().doc.entities.find((e) => e.id === ${JSON.stringify(crate)}).components.behaviors.Pickup.effect`
+      await app.waitFor(`${setting} === 'effects/my-magic-sparkle.effect.json'`, "the Pickup's effect setting to play the copy")
+      await app.waitFor(`document.querySelector('[data-testid=pause-effect-made]')`, 'the note that the copy plays now')
+      const projectDir = await app.eval(`${S}.project.getState().project.path`)
+      expect(existsSync(join(projectDir, 'effects', 'my-magic-sparkle.effect.json')), 'The copy of the effect is not in the project.')
+      // The torch's flame: selects the torch object.
+      const torchAt = await app.eval(`${S}.scene.getState().doc.entities.find((e) => e.id === ${JSON.stringify(torch)}).transform.position`)
+      const onTorch = await find(torchAt, `(h) => h.id === ${JSON.stringify(torch)} && h.effect === 'builtin:torch'`)
+      expect(onTorch, "No point of the paused game hits the torch's particles.")
+      await app.call('dev:click', { ...onTorch, ms: 50 })
+      await app.waitFor(`${S}.scene.getState().selection.join() === ${JSON.stringify(torch)}`, 'the click on the flame to select the torch')
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+    },
+  },
+  {
     name: 'Pause and change things that move by themselves (3D): moved while paused, they go on from the new place after Continue',
     async run(t) {
       const { app } = t

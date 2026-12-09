@@ -7,7 +7,7 @@
  * the setting's default stores the default as written ("dust-puff").
  */
 import { useState } from 'react'
-import { ChevronDown, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { isEffectPath } from '@shared/effects/format'
 import { effectDisplayName, effectRefOf, sameEffect } from '@shared/effects/refs'
 import { IconButton, buttonFieldSurface } from '@/components/ui'
@@ -60,11 +60,11 @@ export function EffectParamPicker({
         aria-label={`${ariaLabel}: ${mixed ? 'Mixed' : ref ? effectDisplayName(ref) : 'None'}`}
         data-effect-param={ariaLabel}
         onClick={() => openEffectPicker(choose, { title: `Choose: ${ariaLabel}`, description: description ?? 'The effect it plays.', current: mixed ? '' : value, none: true })}
-        className={cn(buttonFieldSurface, 'flex h-6 min-w-0 flex-1 items-center gap-2 overflow-hidden pr-1.5 text-left text-xs')}
+        title={ref ? effectDisplayName(ref) : undefined}
+        className={cn(buttonFieldSurface, 'flex h-6 min-w-0 flex-1 items-center gap-1.5 overflow-hidden pr-2 text-left text-xs', !ref && 'pl-2')}
       >
-        {ref ? <EffectThumbnail effect={ref} pixel={pixel} className="h-full w-8 shrink-0" /> : <span className="w-0.5 shrink-0" aria-hidden />}
+        {ref ? <EffectThumbnail effect={ref} pixel={pixel} className="h-full w-6 shrink-0" /> : null}
         <span className={cn('min-w-0 flex-1 truncate', ref ? 'text-fg' : 'text-fg-subtle')}>{mixed ? 'Mixed' : ref ? effectDisplayName(ref) : 'None'}</span>
-        <ChevronDown size={12} strokeWidth={2} aria-hidden className="shrink-0 text-fg-subtle" />
       </button>
       {ref ? <IconButton label="No effect" icon={X} onClick={() => onChange('')} /> : null}
     </div>

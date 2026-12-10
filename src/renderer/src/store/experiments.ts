@@ -14,6 +14,7 @@ import { experimentName } from '@shared/experiments/merge'
 export { experimentName }
 import { bridge } from '@/lib/bridge'
 import { toast } from '@/components/ui'
+import { agentStore } from './agent'
 import { projectStore } from './project'
 import { sceneStore } from './scene'
 import { flushEditorSaves, describeUnsaved } from './flush-editor'
@@ -188,7 +189,7 @@ export async function viewExperiment(id: string | null): Promise<boolean> {
   if (state.switching || projectStore.getState().busy) return false
   useExperiments.setState({ switching: true })
   // Replies working now no longer have this window's editor for the whole of their reply.
-  for (const thread of (await import('./agent')).agentStore.getState().threads) if (thread.running) awayTurns.add(thread.id)
+  for (const thread of agentStore.getState().threads) if (thread.running) awayTurns.add(thread.id)
   try {
     if (from && sceneStore.getState().path) scenes.set(from.toLowerCase(), sceneStore.getState().path!)
     const released = await bridge.invoke('experiments:release', dir)

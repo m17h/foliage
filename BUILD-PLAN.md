@@ -512,7 +512,7 @@ everywhere, and for several Claude conversations at once that know about each ot
 - [x] (done 2026-12-10) **Which asset is this?** Under an object's name the inspector shows the asset it uses, where it
   is and who else in the scene shares it; several objects selected say whether they use the same one
 - [x] (done 2026-12-10) **Loading box** with real progress for every project opened, made or copied
-- [ ] Later, only if wanted: **Try it separately** (a conversation works in a copy of the project; compare, keep or drop)
+- [x] (done 2026-12-10, as 4k Experiments) Later, only if wanted: **Try it separately** (a conversation works in a copy of the project; compare, keep or drop)
 - [ ] **Proposed, for the owner to decide: skins for 2D characters** (UV-mapped sprites: each animation pixel
   stores which pixel of a small skin picture it shows, so one animation set wears many skins). Best first step
   is characters baked from 3D models, where the mapping can be made automatically; optional, never the default
@@ -533,7 +533,7 @@ copy, merged and reviewed here):
 - [ ] **Beyond newtest:** fresh one-prompt games in all three views, judged against newtest and the best
   pixel-art games, and engine-wide fixes to what holds them back (art, animation, the guide, the tools).
   Measured before and after; never tuned to one game
-- [ ] **Experiments** ("Try it separately"): a conversation can work in a copy of the project kept out
+- [x] (done 2026-12-10; `docs/design/2026-12-10-experiments.md`) **Experiments** ("Try it separately"): a conversation can work in a copy of the project kept out
   of sight. A flask on its tab; a switch at the top between "My game" and the experiment, both playable;
   "Bring into my game" lists what changed in plain words (objects, art, code and settings, with before
   and after), every part can be left out, what the user changed meanwhile is marked, Claude finishes the
@@ -1186,3 +1186,14 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   never reports what is inside ignored folders (the engine's own `.foliage` set off dozens on opening): the owner's
   "newtest" went from a redraw five times a second and 106 ms frames while idle to none, worst frame 7 ms. No installer
   until the owner asks for one.
+- 2026-12-10: 4k, experiments: a conversation works in a copy of the game in the app's user data (made copy-on-write
+  where the disk can, from a restore point pinned as the merge's base); one agent host runs every conversation and
+  sends the engine calls of a folder not in view to a hidden second Foliage that has it open (`src/main/experiments`).
+  Switch beside the menus (My game | Night version), flask on tabs, Try separately (one to three versions), Move to
+  an experiment, Claude's "Try separately?", Bring into my game (objects, art with before and after, code and settings;
+  what the user changed too is marked and keeps theirs until they choose; Claude finishes; one undo), keep or throw
+  away, kept after a restart. Measured: a hidden editor adds about 710 to 780 MB (it quits after two minutes idle, at
+  most three); switching takes 0.4 to 1.2 s, the first time into a copy 2 to 3.4 s (the main process prepares that
+  folder's game code; the same as opening any project). A real Haiku turn in a copy of Lantern Hollow changed only the
+  copy. Not yet: hand edits made in a copy while its reply ran (with a switch in the middle) are not told apart for
+  that reply's undo; macOS hidden editors are not tried; colors in "new color" are words, not swatches.

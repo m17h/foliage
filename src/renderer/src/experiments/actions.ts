@@ -51,7 +51,8 @@ export async function sendSeparately(thread: AgentThread, text: string, versions
 /** The conversation goes on in a new experiment (from its tab, its menu, or Claude's suggestion). */
 export async function moveConversation(thread: AgentThread): Promise<ExperimentInfo | null> {
   if (thread.running || thread.finishing || experimentOfThread(thread.id)) return null
-  const asked = thread.items.find((i) => i.kind === 'user')
+  // Named for what was asked last (the change it is moved for).
+  const asked = thread.items.findLast((i) => i.kind === 'user')
   const name = experimentName(asked?.kind === 'user' ? asked.text : thread.title)
   const made = await moveToExperiment(thread.id, name, thread.items)
   if (made) note(thread.id, `Moved into the experiment “${made.name}”: from here on Claude works in a copy of your game. Your game stays as it is.`)

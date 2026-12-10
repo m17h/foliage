@@ -1953,4 +1953,74 @@ export const scenarios = [
       expect(entityNames(readFileSync(sceneFile, 'utf8')).includes('Tree'), 'The game changed when the experiment was thrown away.')
     },
   },
+  {
+    name: 'Experiments (3D): Claude suggests trying separately, two versions to compare, a conversation started while one is in view works in it',
+    timeoutMs: 300_000,
+    async run(t) {
+      const { app } = t
+      const A = `${S}.agent.getState()`
+      const X = `${S}.experiments.getState()`
+      const folder = await newProject(t, '3d', 'Compare test')
+      const sceneFile = join(folder, 'scenes', 'main.scene.json')
+      const first = await app.call('dev:scriptedChat', { text: 'Make it night everywhere', calls: [['scene.createEntity', { preset: 'box', name: 'Crate' }]] }, 90_000)
+      expect(first?.outcome === 'completed', 'The first reply did not complete.')
+      const thread = await app.eval(`${A}.activeThreadId`)
+      // Claude asks before a big change (its last line); the answer is a click.
+      await app.eval(`${S}.agent.setState((s) => ({ threads: s.threads.map((x) => (x.id === ${JSON.stringify(thread)} ? { ...x, items: [...x.items, { kind: 'text', id: 'suggest', text: 'Making it night touches every light and the sky.' + String.fromCharCode(10, 10) + 'Try separately? It changes the whole look.' }] } : x)) }))`)
+      await app.waitFor(`document.querySelector('[data-testid=suggested-experiment]')`, 'the suggestion')
+      await settledShot(app, '1-suggestion')
+      await app.call('dev:scriptNext', { calls: [['scene.createEntity', { preset: 'sphere', name: 'Night sky' }]] })
+      await app.click({ text: 'Try separately', selector: '[data-testid=suggested-experiment] button' })
+      await app.waitFor(`${X}.list.length === 1 && ${X}.list[0].threads.includes(${JSON.stringify(thread)})`, 'the conversation to move into an experiment', 60_000)
+      await app.waitFor(`${A}.threads.find((x) => x.id === ${JSON.stringify(thread)}).outcome === 'completed' && !${A}.threads.find((x) => x.id === ${JSON.stringify(thread)}).running && ${A}.threads.find((x) => x.id === ${JSON.stringify(thread)}).items.some((i) => i.kind === 'notice' && i.text.startsWith('Moved into'))`, 'the reply in the experiment', 120_000)
+      const night = await app.eval(`${X}.list[0]`)
+      await untilFile(join(night.dir, 'scenes', 'main.scene.json'), (text) => entityNames(text).includes('Night sky'), 'the night sky in the copy')
+      expect(!entityNames(readFileSync(sceneFile, 'utf8')).includes('Night sky'), 'The night sky reached the game.')
+
+      // Two versions of one idea, from a new conversation.
+      await app.click(`[data-agent-panel] button[aria-label='New conversation']`)
+      await app.waitFor(`${A}.activeThreadId !== ${JSON.stringify(thread)}`, 'a new conversation')
+      await app.click(`[data-agent-panel] textarea`)
+      await app.type('Redo the crate so it feels heavier')
+      await app.click(`[data-testid=try-separately]`)
+      await app.click(`[data-agent-panel] button[aria-label='How many versions']`)
+      await app.click({ text: 'Two versions to compare', selector: '[role=menuitem]' })
+      await app.waitFor(`document.querySelector('[data-testid=try-separately]').textContent.includes('Try 2 versions')`, 'two versions chosen')
+      await settledShot(app, '2-two-versions')
+      await app.call('dev:scriptNext', { calls: [['scene.createEntity', { preset: 'box', name: 'Heavy crate A' }]] })
+      await app.call('dev:scriptNext', { calls: [['scene.createEntity', { preset: 'box', name: 'Heavy crate B' }]] })
+      await app.click(`[data-agent-panel] button[aria-label='Send message']`)
+      await app.waitFor(`${X}.list.length === 3 && ${A}.threads.filter((x) => x.items.some((i) => i.kind === 'reply-end' && i.after)).length >= 3 && !${A}.threads.some((x) => x.running || x.finishing)`, 'both versions to finish', 180_000)
+      const versions = await app.eval(`${X}.list.slice(1).map((e) => ({ id: e.id, name: e.name, dir: e.dir }))`)
+      expect(versions[0].name === 'Crate' && versions[1].name === 'Crate 2', `The versions are called ${versions.map((v) => v.name).join(', ')}.`)
+      const made = versions.map((v) => entityNames(readFileSync(join(v.dir, 'scenes', 'main.scene.json'), 'utf8')).filter((n) => n.startsWith('Heavy')))
+      expect(made.flat().length === 2 && made.every((m) => m.length === 1), `Each version has its own crate: ${JSON.stringify(made)}`)
+      const hosts = await app.eval(`window.bridge.invoke('experiments:hosts')`)
+      console.log(`    hidden editors: ${hosts.map((h) => `${h.memoryMB} MB`).join(', ')}`)
+      expect(hosts.length >= 1 && hosts.length <= 3, `Hidden editors: ${JSON.stringify(hosts)}`)
+
+      // Compare: look at each, the menu lists them all.
+      await app.eval(`${X.replace('.getState()', '')}.api.viewExperiment(${JSON.stringify(versions[0].id)})`, 60_000)
+      await waitForEditor(t)
+      await app.click(`[data-testid=experiment-switch] button[aria-label='Experiments']`)
+      await app.waitFor(`[...document.querySelectorAll('[role=menuitem]')].filter((m) => /Night everywhere|Crate/.test(m.textContent)).length === 3`, 'the three experiments in the menu')
+      await settledShot(app, '3-compare-menu')
+      await app.click({ text: 'Crate 2', selector: '[role=menuitem]' })
+      await app.waitFor(`${X}.viewing === ${JSON.stringify(versions[1].id)} && !${X}.switching`, 'the second version in view', 60_000)
+      await waitForEditor(t)
+      await app.waitFor(`${S}.scene.getState().doc.entities.some((x) => x.name.startsWith('Heavy crate'))`, 'its crate in view')
+
+      // A new conversation while it is in view works in it.
+      await app.click(`[data-agent-panel] button[aria-label='New conversation']`)
+      await app.waitFor(`document.querySelector('[data-agent-panel] textarea').placeholder.includes('Crate 2')`, 'the composer to say where it works')
+      await settledShot(app, '4-new-in-experiment')
+      await app.call('dev:scriptNext', { calls: [['scene.createEntity', { preset: 'cone', name: 'Marker' }]] })
+      await app.click(`[data-agent-panel] textarea`)
+      await app.type('Add a marker')
+      await app.click(`[data-agent-panel] button[aria-label='Send message']`)
+      await app.waitFor(`${X}.list.find((e) => e.id === ${JSON.stringify(versions[1].id)}).threads.length === 2 && !${A}.threads.some((x) => x.running || x.finishing)`, 'the new conversation to join the version', 90_000)
+      await untilFile(join(versions[1].dir, 'scenes', 'main.scene.json'), (text) => entityNames(text).includes('Marker'), 'the marker in the version in view')
+      expect(!entityNames(readFileSync(sceneFile, 'utf8')).includes('Marker'), 'The marker reached the game.')
+    },
+  },
 ]

@@ -21,11 +21,11 @@ import {
   Tooltip,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
-import { useAgentStore } from '@/store/agent'
+import { agentStore, useAgentStore } from '@/store/agent'
 import type { AgentThread } from '@/store/agent'
 import { experimentOfThread, renameExperiment, useExperiments, viewExperiment } from '@/store/experiments'
 import type { ExperimentInfo } from '@shared/experiments/types'
-import { experimentWorking, openBringIn, throwAway } from './actions'
+import { experimentWorking, moveConversation, openBringIn, throwAway } from './actions'
 
 /** The experiment shown in the switch beside "My game": the one in view, else the newest. */
 function useFeatured(): ExperimentInfo | null {
@@ -133,6 +133,28 @@ export function ExperimentBar({ thread }: { thread: AgentThread }) {
         <Tooltip content={thread.running ? 'Wait for Claude to finish, or stop it' : 'Choose the parts to bring into your game'}>
           <span><Button size="sm" variant="accent" icon={GitMerge} disabled={thread.running} onClick={() => void openBringIn(experiment.id)}>Bring into my game…</Button></span>
         </Tooltip>
+      </span>
+    </div>
+  )
+}
+
+/** Claude's reply ends with "Try separately? <why>" (shared/agent-core.ts, Big changes). */
+export const suggestsExperiment = (text: string): boolean => /^[\s*_>-]*Try (?:it )?separately\?/im.test(text.trim().split('\n').at(-1) ?? '')
+
+/** Under such a reply: the two answers. */
+export function SuggestedExperiment({ thread }: { thread: AgentThread }) {
+  const inExperiment = useExperiments((s) => experimentOfThread(thread.id, s) !== null)
+  const making = useExperiments((s) => s.making !== null)
+  if (inExperiment) return null
+  return (
+    <div data-testid="suggested-experiment" className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-accent/30 bg-accent-soft/40 px-3 py-2 text-xs text-fg-muted">
+      <Icon icon={FlaskConical} size={14} className="shrink-0 text-accent" />
+      <span className="min-w-0 flex-[1_1_10rem]">Try it in a copy of your game? Your game stays as it is until you bring in what you like.</span>
+      <span className="ml-auto flex shrink-0 items-center gap-1">
+        <Button size="sm" variant="ghost" disabled={making} onClick={() => void agentStore.getState().send('Go ahead in my game.', { threadId: thread.id })}>In my game</Button>
+        <Button size="sm" variant="accent" icon={FlaskConical} loading={making} onClick={async () => {
+          if (await moveConversation(thread)) void agentStore.getState().send('Yes: go ahead, in the experiment.', { threadId: thread.id })
+        }}>Try separately</Button>
       </span>
     </div>
   )

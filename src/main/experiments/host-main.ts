@@ -106,7 +106,8 @@ function connectMain(address: string, page: (command: { type: 'open'; path: stri
         answer(id, true, editorWritesSince(0).filter((w) => w.origin?.reply === message.turn).map((w) => w.path))
         return
       case 'stats': {
-        const bytes = app.getAppMetrics().reduce((sum, m) => sum + (m.memory?.workingSetSize ?? 0), 0)
+        // Its own memory (private where the system says, else the working set): what it adds to the machine.
+        const bytes = app.getAppMetrics().reduce((sum, m) => sum + (m.memory?.privateBytes ?? m.memory?.workingSetSize ?? 0), 0)
         answer(id, true, Math.round(bytes / 1024))
         return
       }

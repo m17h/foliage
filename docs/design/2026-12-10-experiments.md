@@ -52,7 +52,7 @@ One registry in main (`hosts.ts`) knows which host has which project.
   local pipe, JSON lines; stop and time-outs cancel it there too). Gates are per folder: replies in
   different copies don't wait for each other, and each copy has its own game to test.
 - A host is started when a conversation of a project not in view starts a reply (in parallel with
-  Claude's first thinking), opens that project, and quits after five minutes without work. At most
+  Claude's first thinking), opens that project, and quits after two minutes without work. At most
   three; a fourth waits for one to be free.
 - **Switching** what the main window shows: the main window saves, the host that had the target
   saves and lets it go, the main window opens it behind the loading box, and when a conversation

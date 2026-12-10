@@ -21,8 +21,8 @@ import { samePath } from './registry'
 
 /** At most this many hidden editors; another folder waits until one is free. */
 export const MAX_HOSTS = 3
-/** A host with nothing to do for this long quits. */
-const IDLE_MS = 5 * 60_000
+/** A host with nothing to do for this long quits (it takes most of a second editor's memory; starting one again takes seconds). */
+const IDLE_MS = 2 * 60_000
 /** Starting the app and opening a game (the first time takes longest). */
 const START_MS = 90_000
 const OPEN_MS = 120_000

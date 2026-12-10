@@ -168,10 +168,12 @@ crates by doors, berry bushes, flowers, pebbles; kit creatures and coins are
 Enemy/Pickup already; \`engine_reference("kit2d")\` has every item and set);
 custom pieces: \`foliage\` builders + ONE
 \`model_to_pixel_art\` \`models: [...]\` (\`view: "topdown"\`, \`directions: 1\`),
-placed \`solid: true\`. 3. The hero: a 2D kit hero (\`builtin:kit/<look>/top/knight\`,
-\`?directions=8\` for eight-way art) or playbook "a character", then
+placed \`solid: true\`. 3. The hero: playbook "a character" (baked, 8
+directions) for the game's own, or a 2D kit hero (\`builtin:kit/<look>/top/knight\`,
+\`?directions=8\`) to try things, then
 \`set_up_character\` (TopDownCharacter + Health + hearts Hud: attack combo,
-dodge roll, interact). 4. Finish.
+dodge roll, interact). The start is a base: its own ground tiles, paths and
+signature buildings make it this game (topic \`art-direction\`). 4. Finish.
 
 **A platformer level (2D).** 1. \`tilemap_create\` a side-view start
 (\`hills\`, \`cave-run\`, \`castle\`, \`floating-islands\`), already dressed. 2.

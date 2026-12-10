@@ -214,7 +214,7 @@ export class WorldLook {
 
   /** The scene has its own look: a 3D sky, fog or look, or 2D layers (the editor then draws its helpers on top). */
   get active(): boolean {
-    return this.active3d || this.flat2d.active
+    return this.active3d || !!this.pixelSettings || this.flat2d.active
   }
 
   /** The picture goes through the post stack (or the 2D compositor). */

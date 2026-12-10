@@ -358,13 +358,29 @@ const pixelUpFragment = /* glsl */ `
   uniform vec2 uShift;
   uniform vec2 uOut;
   uniform float uStretch;
+  uniform float uNear;
+  uniform float uFar;
+  uniform float uOrtho;
+  // One depth per art pixel would hide the editor's grid and handles lying on surfaces near the camera:
+  // the depth written is pushed back 2% (the overlays are drawn after, depth tested against it).
+  float pushedBack( float d ) {
+    if ( d >= 1.0 ) return d;
+    if ( uOrtho > 0.5 ) {
+      float z = uNear + d * ( uFar - uNear );
+      return clamp( ( z * 1.02 + 0.02 - uNear ) / ( uFar - uNear ), 0.0, 1.0 );
+    }
+    float z = 2.0 * uNear * uFar / ( uFar + uNear - ( d * 2.0 - 1.0 ) * ( uFar - uNear ) );
+    z = z * 1.02 + 0.02;
+    float ndc = ( uFar + uNear - 2.0 * uNear * uFar / z ) / ( uFar - uNear );
+    return clamp( ndc * 0.5 + 0.5, 0.0, 1.0 );
+  }
   void main() {
     vec2 t = floor( gl_FragCoord.xy / uScale + uShift );
     // A camera that could not be offset drew exactly the screen: stretched instead.
     vec2 uv = uStretch > 0.5 ? ( floor( gl_FragCoord.xy / uOut * uLow ) + 0.5 ) / uLow : ( t + 0.5 ) / uLow;
     gl_FragColor = vec4( texture2D( tPixels, uv ).rgb, 1.0 );
     #ifdef WRITE_DEPTH
-      gl_FragDepth = texture2D( tDepth, uv ).r;
+      gl_FragDepth = pushedBack( texture2D( tDepth, uv ).r );
     #endif
   }
 `
@@ -518,6 +534,9 @@ export class PostStack {
     uShift: { value: new Vector2() },
     uOut: { value: new Vector2() },
     uStretch: { value: 0 },
+    uNear: { value: 0.1 },
+    uFar: { value: 100 },
+    uOrtho: { value: 0 },
   })
   /** 3D drawn as pixel art (environment.pixels), or null. */
   private pixels: PixelLook | null = null
@@ -748,6 +767,9 @@ export class PostStack {
       ;(u.uShift!.value as Vector2).set(1 + this.snap.x, grid.bottom / grid.scale + this.snap.y)
       ;(u.uOut!.value as Vector2).set(outWidth, outHeight)
       u.uStretch!.value = view ? 0 : 1
+      u.uNear!.value = cam.near
+      u.uFar!.value = cam.far
+      u.uOrtho!.value = cam.isOrthographicCamera ? 1 : 0
       setDefine(this.pixelUp, 'WRITE_DEPTH', writeDepth)
       this.pixelUp.depthTest = writeDepth
       this.pixelUp.depthWrite = writeDepth

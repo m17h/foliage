@@ -30,6 +30,8 @@ import type {
   FileChangeEvent,
   FileNode,
   ImportResult,
+  MadeFiles,
+  NewProjectFile,
   ProjectInfo,
   RecentProject,
   Result,
@@ -115,6 +117,10 @@ export interface IpcInvokeMap {
   'project:openInEditor': { args: [relativePath: string, line?: number]; result: Result<{ app: string }> }
   /** Moves a project file (not a folder) to the system trash, so the user can still get it back. */
   'project:trashFile': { args: [relativePath: string, origin?: EditOrigin | null]; result: Result<null> }
+  /** Makes several files, all or none, never over an existing one; `replacing`: copies just made that these stand in for (main/project/make-files.ts). */
+  'project:makeFiles': { args: [files: NewProjectFile[], replacing?: string[] | null, origin?: EditOrigin | null]; result: Result<MadeFiles> }
+  /** Takes files made that way back (to the system trash), with the folders made for them. */
+  'project:removeFiles': { args: [paths: string[], folders: string[], origin?: EditOrigin | null]; result: Result<null> }
   /** Shows the system file picker (several files). Resolves the chosen absolute paths; empty when cancelled. */
   'project:pickFilesToImport': { args: []; result: string[] }
   /**
@@ -297,6 +303,8 @@ export const IPC_INVOKE_CHANNELS = [
   'project:reveal',
   'project:openInEditor',
   'project:trashFile',
+  'project:makeFiles',
+  'project:removeFiles',
   'project:pickFilesToImport',
   'project:importFiles',
   'agent:getStatus',

@@ -386,7 +386,7 @@ export type GameMessage =
   | { type: 'edit-hovered'; at: { x: number; y: number } | null; hit: EditHover | null; ui: UiHit | null }
   /** While editing: the camera the game draws with and the view's size (CSS pixels); sent on start, resize, step and camera change. `free`: the editor's Look around camera. */
   | { type: 'edit-view'; camera: EditCamera; size: { width: number; height: number }; flat: boolean; free: boolean }
-  /** Where objects are now: the answer to `edit-poses` (`requestId`), or null after a step for the selected objects. `pose` null: not in the game. */
+  /** Where objects are now: the answer to `edit-poses` (`requestId`), or null after a step, and once added objects are made, for the selected ones. `pose` null: not in the game. */
   | { type: 'poses'; requestId: number | null; poses: { id: string; pose: EntityPose | null }[] }
   /** The game paused or resumed itself (`game.pause()` / `game.resume()`, e.g. its own pause menu). */
   | { type: 'game-paused'; paused: boolean }

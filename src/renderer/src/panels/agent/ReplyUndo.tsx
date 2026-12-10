@@ -166,7 +166,7 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
         {offered.length ? (
           <div role="group" aria-label="Files others changed too" className="mt-2.5 flex flex-col gap-1.5 rounded-md bg-warning-soft px-2.5 py-2 text-sm">
             <p className="text-fg">
-              {offered.length === 1 ? 'This file was' : 'These files were'} not only changed by Claude. {mode === 'undo' ? 'Undo' : 'Change'} {offered.length === 1 ? 'it' : 'them'} too?
+              {offered.length === 1 ? 'This file was' : 'These files were'} not only changed by this reply. {mode === 'undo' ? 'Undo' : 'Change'} {offered.length === 1 ? 'it' : 'them'} too?
             </p>
             {offered.map((c) => (
               <div key={c.path} className="flex min-w-0 flex-col gap-0.5">
@@ -196,7 +196,7 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
         ) : null}
         {mode === 'undo' && plan.kept.length ? (
           <div className="mt-2.5 text-xs text-fg-muted">
-            <p>{plan.kept.length === 1 ? 'You changed this file during the reply; it stays as it is:' : 'You changed these files during the reply; they stay as they are:'}</p>
+            <p>{plan.kept.length === 1 ? 'You or another conversation changed this file during the reply; it stays as it is:' : 'You or another conversation changed these files during the reply; they stay as they are:'}</p>
             <FileList paths={plan.kept} className="mt-1 text-fg-subtle" />
           </div>
         ) : null}

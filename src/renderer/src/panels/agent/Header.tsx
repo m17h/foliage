@@ -1,6 +1,5 @@
-/** Panel header: provider, conversation switcher, new conversation, overflow. */
-import { Check, ChevronDown, Copy, Ellipsis, RefreshCw, SquarePen, X } from 'lucide-react'
-import { DropdownMenu as DM } from 'radix-ui'
+/** Panel header: every conversation (the list), the ones at hand (tabs), a new one, overflow. */
+import { Copy, Ellipsis, MessagesSquare, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { AgentProviderStatus } from '@shared/agent'
 import {
   DropdownMenu,
@@ -9,115 +8,18 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Icon,
   IconButton,
-  MenuItemContent,
   PanelHeader,
-  Spinner,
-  Tooltip,
-  menuItemClass,
   toast,
 } from '@/components/ui'
-import { cn } from '@/lib/cn'
 import { useAgentStore } from '@/store/agent'
 import type { AgentThread } from '@/store/agent'
+import { ConversationTabs } from './ConversationTabs'
 import { copyText } from './CopyButton'
 import { ProviderGlyph } from './ProviderGlyph'
 import { threadToMarkdown } from './lib/export'
 import { prettyModel } from './lib/format'
-import { focusComposer } from './lib/ui-store'
-
-function ConversationsMenu({ thread }: { thread: AgentThread }) {
-  const threads = useAgentStore((s) => s.threads)
-  const selectThread = useAgentStore((s) => s.selectThread)
-  const closeThread = useAgentStore((s) => s.closeThread)
-  const newThread = useAgentStore((s) => s.newThread)
-  const othersRunning = threads.some((t) => t.id !== thread.id && t.running)
-
-  return (
-    <DropdownMenu>
-      <Tooltip content="Conversations" side="bottom">
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            aria-label={`Conversation: ${thread.title}. Switch conversation`}
-            className={cn(
-              'flex h-6 max-w-full min-w-0 items-center gap-1 rounded-md px-1 text-sm font-semibold text-fg',
-              'transition-colors duration-100 ease-out hover:bg-hover data-[state=open]:bg-active',
-            )}
-          >
-            <span className="min-w-0 truncate">{thread.title}</span>
-            {othersRunning ? (
-              <span aria-label="Another conversation is running" className="size-1.5 shrink-0 rounded-full bg-accent" />
-            ) : null}
-            <Icon icon={ChevronDown} size={12} className="shrink-0 text-fg-subtle" />
-          </button>
-        </DropdownMenuTrigger>
-      </Tooltip>
-      <DropdownMenuContent align="start" className="w-72 max-w-[calc(100vw-16px)]">
-        <DropdownMenuLabel>Conversations</DropdownMenuLabel>
-        {threads
-          .slice()
-          .reverse()
-          .map((t) => {
-            const active = t.id === thread.id
-            return (
-              <DM.Item
-                key={t.id}
-                className={cn(menuItemClass, 'pr-1')}
-                onSelect={() => {
-                  selectThread(t.id)
-                  focusComposer()
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Delete') {
-                    event.preventDefault()
-                    closeThread(t.id)
-                  }
-                }}
-              >
-                <MenuItemContent
-                  icon={active ? Check : undefined}
-                  inset={!active}
-                  trailing={
-                    <span className="ml-1 flex shrink-0 items-center gap-1">
-                      {t.running ? <Spinner size={12} label="Running" className="text-fg-subtle" /> : null}
-                      <span
-                        role="button"
-                        aria-label={`Close ${t.title}`}
-                        title="Close conversation (Delete)"
-                        className="flex size-5 items-center justify-center rounded-sm text-fg-faint opacity-0 transition-opacity group-data-highlighted/item:opacity-100 hover:bg-hover hover:text-fg"
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onClick={(event) => {
-                          event.preventDefault()
-                          event.stopPropagation()
-                          closeThread(t.id)
-                        }}
-                      >
-                        <Icon icon={X} size={12} />
-                      </span>
-                    </span>
-                  }
-                >
-                  <span className={cn(!active && 'text-fg-muted')}>{t.title}</span>
-                </MenuItemContent>
-              </DM.Item>
-            )
-          })}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          icon={SquarePen}
-          onSelect={() => {
-            newThread()
-            focusComposer()
-          }}
-        >
-          New conversation
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
+import { focusComposer, useAgentUi } from './lib/ui-store'
 
 export function AgentHeader({
   thread,
@@ -129,36 +31,32 @@ export function AgentHeader({
   ready: boolean
 }) {
   const newThread = useAgentStore((s) => s.newThread)
-  const closeThread = useAgentStore((s) => s.closeThread)
   const refreshStatus = useAgentStore((s) => s.refreshStatus)
   const statusLoading = useAgentStore((s) => s.statusLoading)
+  const listOpen = useAgentUi((s) => s.listOpen)
+  const setListOpen = useAgentUi((s) => s.setListOpen)
   const providerLabel = provider?.label ?? 'Claude Code'
   const model = thread.activeModel ? prettyModel(thread.activeModel) : null
   const identity = [providerLabel, provider?.version, model].filter(Boolean).join(' · ')
 
   return (
     <PanelHeader
-      icon={
-        <Tooltip content={identity} side="bottom">
-          <span className="flex text-fg-muted" aria-label={identity}>
-            <ProviderGlyph size={14} />
-          </span>
-        </Tooltip>
-      }
-      title={ready ? <ConversationsMenu thread={thread} /> : providerLabel}
+      className={ready ? 'gap-1 pl-1' : undefined}
+      icon={<ProviderGlyph size={14} />}
+      title={ready ? `Conversation: ${thread.title}` : providerLabel}
+      tabs={ready ? (
+        <>
+          <IconButton label={listOpen ? 'Back to the chat' : 'All conversations'} icon={MessagesSquare} tooltipSide="bottom" pressed={listOpen} onClick={() => setListOpen(!listOpen)} />
+          {listOpen ? <span className="agent-fade-in min-w-0 flex-1 truncate px-1 text-sm font-semibold text-fg">Conversations</span> : <ConversationTabs />}
+        </>
+      ) : undefined}
       actions={
         <>
-          {ready && model ? (
-            <span className="mr-1 hidden max-w-28 truncate text-xs text-fg-faint select-none @sm:inline" title={thread.activeModel ?? ''}>
-              {model}
-            </span>
-          ) : null}
-          {ready ? (
+          {ready && !listOpen ? (
             <IconButton
               label="New conversation"
-              icon={SquarePen}
+              icon={Plus}
               tooltipSide="bottom"
-              disabled={thread.items.length === 0}
               onClick={() => {
                 newThread()
                 focusComposer()
@@ -170,6 +68,7 @@ export function AgentHeader({
               <IconButton label="More" icon={Ellipsis} tooltipSide="bottom" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuLabel>{identity}</DropdownMenuLabel>
               {ready ? (
                 <DropdownMenuItem
                   icon={Copy}
@@ -187,13 +86,8 @@ export function AgentHeader({
               {ready ? (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    icon={X}
-                    danger
-                    disabled={thread.items.length === 0 && !thread.running}
-                    onSelect={() => closeThread(thread.id)}
-                  >
-                    Close conversation
+                  <DropdownMenuItem icon={Trash2} danger disabled={thread.items.length === 0 && !thread.running} onSelect={() => useAgentUi.getState().askDelete(thread.id)}>
+                    Delete conversation…
                   </DropdownMenuItem>
                 </>
               ) : null}

@@ -46,6 +46,32 @@ describe("whose changes a reply's undo covers (by stamps)", () => {
     })
   })
 
+  it("leaves another conversation's files alone, and offers the ones both changed", async () => {
+    const ledger = new ReplyLedger()
+    const dirFor = (projectDir: string) => join(projectDir, '.store', 'replies')
+    ledger.configure(dirFor)
+    ledger.start('mine', editorWriteSeq(), root)
+    ledger.start('theirs', editorWriteSeq(), root)
+    ledger.noteClaudeWrites('mine', ['a.ts', 'shared.ts'], 'w1')
+    ledger.noteClaudeWrites('theirs', ['b.ts', 'shared.ts'], 'w2')
+    noteEditorWrite('art/theirs.pixel.json', '{}', { reply: 'theirs', action: 'e1' })
+    noteEditorWrite('scenes/main.scene.json', '{}')
+    noteEditorWrite('maps/theirs.tilemap.json', '{}')
+    ledger.finish('mine', editorWriteSeq(), { ai: ['scenes/main.scene.json'], user: [], others: ['scenes/main.scene.json', 'maps/theirs.tilemap.json'] })
+    const changed = ['a.ts', 'art/theirs.pixel.json', 'b.ts', 'maps/theirs.tilemap.json', 'scenes/main.scene.json', 'shared.ts']
+    const expected = {
+      claude: ['a.ts'],
+      conflicts: [{ path: 'scenes/main.scene.json', reason: 'conversation' }, { path: 'shared.ts', reason: 'conversation' }],
+      kept: ['art/theirs.pixel.json', 'b.ts', 'maps/theirs.tilemap.json'],
+    }
+    expect(ledger.scope('mine', changed, () => true)).toEqual(expected)
+    await ledger.flush()
+    const later = new ReplyLedger()
+    later.configure(dirFor)
+    await later.load(root, 'mine')
+    expect(later.scope('mine', changed, () => true)).toEqual(expected)
+  })
+
   it('knows nothing of a reply it never saw: every file is a choice of unknown origin, none is taken', () => {
     expect(new ReplyLedger().scope('gone', ['a.ts'], () => true)).toEqual({ claude: [], conflicts: [{ path: 'a.ts', reason: 'unknown' }], kept: [] })
   })

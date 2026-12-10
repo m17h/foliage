@@ -67,11 +67,52 @@ a tool is missing); merging is how the count goes down.
 Each accepted turn uses a new SDK `query` with streaming input and an explicit
 `resume` session id on subsequent turns. Input stays open until the result so
 permissions and in-process MCP retain their control transport. There is no idle
-CLI process between turns. One turn per thread is accepted; sends while cleanup
-is finishing are rejected as busy. Interrupted sessions can also be resumed.
+CLI process between turns. One turn per thread; a send right after one waits for
+its process to close. Interrupted sessions can also be resumed, and so can those
+of an earlier run of the app (`AgentSendRequest.resume`); when Claude Code no
+longer has the session the same message starts a new one, and the chat says so.
+
+Several threads run at the same time (at most 8): see "Several conversations".
+
+A message can join the turn in progress (`steer`): it is yielded into the open
+input with `priority: 'next'` and a uuid, Claude Code folds it in between two
+steps and, with `--replay-user-messages`, echoes it when it is read (`steer`
+event, `read`). One that crosses the result on its way keeps the turn open for a
+second result; one never read is reported `missed` and the panel queues it.
+The queue itself lives in the panel (store/agent.ts).
+
+`effort` is the SDK option of the same name; each model's levels come with
+`supportedModels()` (`AgentModelOption.efforts`).
+
+## Several conversations
+
+`conversations.ts` follows what every conversation is doing (what was asked, its
+step, its plan, the files and objects it changed) and tells the others: with
+their next message (`<other-conversations>`), in the middle of a reply (added to
+a tool result when one starts, finishes or writes a plan), and on request (the
+`other_conversations` tool). It also keeps them apart:
+
+- the first change to a file or object another working conversation changed in
+  its current reply is refused once, saying who and why; the same call goes
+  through the next time. Claude Code's own check (a file changed since it was
+  read) covers the rest;
+- engine calls of two replies never overlap (`EngineGate`), so every edit is
+  stamped for the right reply;
+- the running game is one conversation's test at a time (`GameLease`): until it
+  stops the game, ends its reply or leaves it alone for 20 s;
+- a conversation can't open another scene while one works in the open scene.
+
+A failing check or play test names code others are in the middle of. Undo stays
+per reply: files only another conversation changed are left alone, files both
+changed are offered (`reply-ledger.ts`, reason `conversation`). Restoring still
+waits until no conversation works.
+
+`conversation-store.ts` keeps the conversations in
+`<userData>/conversations/<project key>/` (never in the project); what a record
+holds is the panel's business (renderer `store/agent-persist.ts`).
 
 SDK options: `cwd`, `pathToClaudeCodeExecutable`, `resume` (continuations only),
-`model` (when selected), `abortController`, `includePartialMessages: true`,
+`model` and `effort` (when selected), `abortController`, `includePartialMessages: true`,
 `systemPrompt` using the `claude_code` preset with the guide appended, and
 the isolation options of `session-options.ts`: `settingSources: ['user',
 'project', 'local']` (the user's login, provider and model settings and the

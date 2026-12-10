@@ -20,6 +20,8 @@
  * - the user's: only the editor wrote it, for the user's own edits: left alone;
  * - of unknown origin (`unknown`): changed during the reply, but no stamp
  *   explains it (another program, a background job): offered, never taken;
+ * - another conversation's (they may work at the same time): left alone when
+ *   only they changed it, a conflict (`conversation`) when both did;
  * - `unsure`: the editor saved it during the reply but never said for whom.
  *
  * The actions are kept on disk next to the project's restore points
@@ -46,6 +48,8 @@ interface Reply {
   ai: Set<string> | null
   /** Documents the user changed by hand during the reply. */
   user: Set<string>
+  /** Files other conversations changed while this reply ran (taken when it ends). */
+  others: Set<string>
   /** The editor's saves during the reply (taken when it ends, so they survive a restart). */
   editorWrites: { path: string; origin: EditOrigin | null }[] | null
   /** The files the last undo of this reply put back (what "Bring them back" restores). */
@@ -57,7 +61,7 @@ export interface ReplyScope {
   claude: string[]
   /** Files the user may restore too (their choice). */
   conflicts: { path: string; reason: AgentRestoreConflict['reason'] }[]
-  /** Files changed during the reply only by the user: left as they are. */
+  /** Files changed during the reply only by the user or another conversation: left as they are. */
   kept: string[]
 }
 
@@ -68,6 +72,7 @@ interface Stored {
   actions: ReplyAction[]
   ai: string[] | null
   user: string[]
+  others?: string[]
   editorWrites: { path: string; origin: EditOrigin | null }[] | null
   undone: string[] | null
 }
@@ -92,7 +97,7 @@ export class ReplyLedger {
   start(turnId: string, seq: number, projectDir: string | null = null): void {
     this.replies.delete(turnId)
     const file = projectDir && this.dirFor && SAFE_ID.test(turnId) ? join(this.dirFor(projectDir), `${turnId}.json`) : null
-    this.replies.set(turnId, { id: turnId, file, startedAt: Date.now(), startSeq: seq, endSeq: null, actions: new Map(), ai: null, user: new Set(), editorWrites: null, undone: null })
+    this.replies.set(turnId, { id: turnId, file, startedAt: Date.now(), startSeq: seq, endSeq: null, actions: new Map(), ai: null, user: new Set(), others: new Set(), editorWrites: null, undone: null })
     while (this.replies.size > MAX_REPLIES) this.replies.delete(this.replies.keys().next().value!)
     this.persist(turnId)
   }
@@ -122,12 +127,14 @@ export class ReplyLedger {
    * The reply is over and its restore point taken: what the editor changed for
    * it (by action) and for the user. `report` null: the editor did not say.
    */
-  finish(turnId: string, seq: number, report: { ai: readonly string[]; user: readonly string[]; actions?: Record<string, readonly string[]> } | null): void {
+  finish(turnId: string, seq: number, report: { ai: readonly string[]; user: readonly string[]; others?: readonly string[]; actions?: Record<string, readonly string[]> } | null): void {
     const reply = this.replies.get(turnId)
     if (!reply) return
     reply.endSeq = seq
     reply.editorWrites = editorWritesSince(reply.startSeq).filter((w) => w.seq <= seq).map((w) => ({ path: w.path, origin: w.origin }))
+    reply.others = this.changedByOthers(reply)
     if (report) {
+      for (const path of report.others ?? []) reply.others.add(path)
       reply.ai = new Set(report.ai)
       reply.user = new Set(report.user)
       for (const [id, files] of Object.entries(report.actions ?? {})) {
@@ -136,6 +143,17 @@ export class ReplyLedger {
       }
     }
     this.persist(turnId)
+  }
+
+  /** Files other replies' own actions and stamped editor writes changed since this reply started. */
+  private changedByOthers(reply: Reply): Set<string> {
+    const out = new Set<string>()
+    for (const other of this.replies.values()) {
+      if (other.id === reply.id) continue
+      for (const action of other.actions.values()) if (action.kind !== 'engine' && action.at >= reply.startedAt) for (const f of action.files) out.add(f)
+    }
+    for (const w of editorWritesSince(reply.startSeq)) if (w.origin && w.origin.reply !== reply.id && (reply.endSeq === null || w.seq <= reply.endSeq)) out.add(w.path)
+    return out
   }
 
   has(turnId: string): boolean {
@@ -168,7 +186,7 @@ export class ReplyLedger {
       if (stored?.version !== 1 || stored.id !== turnId || !Array.isArray(stored.actions)) return false
       this.replies.set(turnId, {
         id: turnId, file, startedAt: stored.startedAt, startSeq: Number.MAX_SAFE_INTEGER, endSeq: Number.MAX_SAFE_INTEGER,
-        actions: new Map(stored.actions.map((a) => [a.id, a])), ai: stored.ai ? new Set(stored.ai) : null, user: new Set(stored.user ?? []),
+        actions: new Map(stored.actions.map((a) => [a.id, a])), ai: stored.ai ? new Set(stored.ai) : null, user: new Set(stored.user ?? []), others: new Set(stored.others ?? []),
         editorWrites: stored.editorWrites ?? [], undone: stored.undone ?? null,
       })
       return true
@@ -190,7 +208,7 @@ export class ReplyLedger {
       while (this.dirty.delete(turnId)) {
         const r = this.replies.get(turnId)
         if (!r) break
-        const stored: Stored = { version: 1, id: r.id, startedAt: r.startedAt, actions: [...r.actions.values()], ai: r.ai ? [...r.ai] : null, user: [...r.user], editorWrites: r.editorWrites, undone: r.undone }
+        const stored: Stored = { version: 1, id: r.id, startedAt: r.startedAt, actions: [...r.actions.values()], ai: r.ai ? [...r.ai] : null, user: [...r.user], others: [...r.others], editorWrites: r.editorWrites, undone: r.undone }
         const temp = `${file}.${randomBytes(6).toString('hex')}.tmp`
         try {
           await mkdir(join(file, '..'), { recursive: true })
@@ -225,9 +243,10 @@ export class ReplyLedger {
     const editorOnOwn = new Set<string>()
     for (const w of writes) {
       if (w.origin?.reply === reply.id) claude.add(pathKey(w.path))
-      else editorOnOwn.add(pathKey(w.path))
+      else if (!w.origin) editorOnOwn.add(pathKey(w.path))
     }
     const user = new Set([...reply.user].map(pathKey))
+    const others = new Set([...(reply.endSeq === null ? this.changedByOthers(reply) : reply.others)].map(pathKey))
     // A file of a document's data folder (a tile map's chunks, a terrain's tiles) is saved in the
     // background, unstamped, after the step that changed the document: it is whoever's the document is.
     const owner = (key: string, set: Set<string>) => {
@@ -239,9 +258,10 @@ export class ReplyLedger {
       const key = pathKey(path)
       if (owner(key, claude)) {
         if (owner(key, user)) out.conflicts.push({ path, reason: 'both' })
+        else if (owner(key, others)) out.conflicts.push({ path, reason: 'conversation' })
         else if (reply.ai === null && editorOnOwn.has(key)) out.conflicts.push({ path, reason: 'unsure' })
         else out.claude.push(path)
-      } else if (owner(key, user)) out.kept.push(path)
+      } else if (owner(key, user) || owner(key, others)) out.kept.push(path)
       else if (editorOnOwn.has(key)) {
         if (reply.ai === null) out.conflicts.push({ path, reason: 'unsure' })
         else out.kept.push(path)

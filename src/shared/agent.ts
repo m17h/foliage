@@ -17,7 +17,13 @@ export interface AgentModelOption {
   id: string
   label: string
   description: string | null
+  /** Reasoning levels the model takes; null: it has none. Omitted: not known yet (every level is offered). */
+  efforts?: AgentEffort[] | null
 }
+
+/** How much the model thinks before and while it works (Claude Code's effort levels), least first. */
+export const AGENT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+export type AgentEffort = (typeof AGENT_EFFORTS)[number]
 
 export interface AgentProviderStatus {
   id: AgentProviderId
@@ -168,7 +174,45 @@ export interface AgentSendRequest {
   permissionMode: AgentPermissionMode
   /** Provider model id/alias; null uses the provider default. */
   model: string | null
+  /** Reasoning level; null or omitted: the user's Claude Code default. */
+  effort?: AgentEffort | null
+  /** The conversation's name, for the others (main/agent/conversations.ts). */
+  title?: string
+  /** A conversation kept from an earlier run of the app: the provider session to go on with. */
+  resume?: AgentResume | null
   context: AgentEditorContext | null
+}
+
+export interface AgentResume {
+  sessionId: string
+  /** The session's totals when it was last used (its next result counts them again). */
+  totals?: AgentSessionTotals | null
+}
+export interface AgentSessionTotals { input: number; output: number; cost: number }
+
+/** A message for the reply in progress: Claude reads it at its next step and goes on with it. */
+export interface AgentSteerRequest {
+  threadId: string
+  /** The message's id (a UUID): `steer` events say what became of it. */
+  id: string
+  text: string
+  context: AgentEditorContext | null
+}
+
+/** A conversation kept with the project (main/agent/conversation-store.ts), as listed. */
+export interface AgentConversationInfo {
+  id: string
+  title: string
+  /** When it last changed (ms since 1970). */
+  updatedAt: number
+  /** Shown as a tab. */
+  open: boolean
+  /** The start of the last thing said in it. */
+  preview: string
+}
+/** The whole conversation; `data` is the chat panel's own (store/agent-persist.ts). */
+export interface AgentConversationRecord extends AgentConversationInfo {
+  data: unknown
 }
 
 export type AgentToolKind = 'read' | 'edit' | 'command' | 'search' | 'web' | 'engine' | 'task' | 'other'
@@ -218,9 +262,10 @@ export interface AgentRestoreConflict {
   /**
    * both: the user changed it in the editor too (restoring undoes their edit as well);
    * unknown: changed during the reply, but nothing of Claude's is known to have changed it (another program, a background job);
-   * unsure: the editor saved it during the reply, and it is not known for whom.
+   * unsure: the editor saved it during the reply, and it is not known for whom;
+   * conversation: another conversation that worked at the same time changed it too.
    */
-  reason: 'both' | 'unknown' | 'unsure'
+  reason: 'both' | 'unknown' | 'unsure' | 'conversation'
   /** What restoring it would do; null when it is already as it was. */
   change: 'revert' | 'recreate' | 'remove' | null
   /** Changed again since the reply. */
@@ -241,7 +286,7 @@ export interface AgentRestorePlan {
   unavailable: string[]
   /** Files others changed too: not in the lists above, restored only when chosen (`AgentRestoreRequest.include`). */
   conflicts: AgentRestoreConflict[]
-  /** Files changed during the reply only by the user: left as they are. */
+  /** Files changed during the reply only by the user, or only by another conversation: left as they are. */
   kept: string[]
   /** How every file this plan covers is now (content hash; null: missing): the confirmation is bound to it. */
   seen: Record<string, string | null>
@@ -259,6 +304,8 @@ export interface AgentReplyReport {
   ai: string[] | null
   /** Documents the user changed by hand meanwhile. */
   user: string[]
+  /** Documents other conversations' engine calls changed meanwhile. */
+  others?: string[]
   /** Documents each of Claude's engine calls changed (action id: paths), from the stamps on the editor's history steps. */
   actions?: Record<string, string[]>
 }
@@ -336,6 +383,11 @@ export type AgentEvent = { threadId: string } & (
       connection?: AgentConnectionNotice
     }
   | { type: 'permission-resolved'; requestId: string; decision: AgentPermissionDecision }
+  /**
+   * A message sent into the reply (`AgentSteerRequest.id`): `read` once Claude has it,
+   * `missed` when the reply ended first (it was never read).
+   */
+  | { type: 'steer'; id: string; state: 'read' | 'missed' }
   /** Something the user must know about the reply (a lock check that could not be done...), shown in the chat. */
   | { type: 'notice'; tone: 'error' | 'info'; text: string }
   | {
@@ -345,6 +397,8 @@ export type AgentEvent = { threadId: string } & (
       /** Present when outcome is "error". */
       error: string | null
       usage: AgentUsage | null
+      /** The session's running totals (kept to go on with it after a restart: `AgentResume`). */
+      totals?: AgentSessionTotals
     }
 )
 

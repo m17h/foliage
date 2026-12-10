@@ -3,13 +3,14 @@ import { spawn, execFile } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { AgentEvent, AgentPermissionResponse, AgentSendRequest, AgentUsage } from '../../shared/agent'
+import { AGENT_EFFORTS } from '../../shared/agent'
+import type { AgentEvent, AgentPermissionResponse, AgentSendRequest, AgentSteerRequest, AgentUsage } from '../../shared/agent'
 import type { Result } from '../../shared/project'
 import { buildAgentSystemGuide } from '../../shared/agent-guide'
 import { z } from 'zod'
 import { ClaudeDiscovery, childEnvironment, findNode } from './discovery'
 import { createEngineServer } from './engine-tools'
-import { createMappingState, friendlyError, insideProject, mapMessage, object, resultTotals, turnUsage, userPrompt } from './mapping'
+import { addUsage, createMappingState, friendlyError, insideProject, mapMessage, object, resultTotals, turnUsage, userPrompt } from './mapping'
 import type { UsageTotals } from './mapping'
 import { ThreadPermissions } from './permissions'
 import { checkWrittenFile, WriteBefore } from './file-check-hook'
@@ -20,73 +21,89 @@ import { replyLedger } from './reply-ledger'
 import { BLENDER_TOOL } from '../../shared/blender'
 import { editorWriteSeq } from '../project/editor-writes'
 import { relative, resolve, sep } from 'node:path'
+import { Conversations, EngineGate, GameLease, engineChanges, engineTargets } from './conversations'
+import { conversationTool } from './conversation-tool'
 import { isolationOptions } from './session-options'
-import type { AgentHostDependencies, AgentProvider } from './types'
+import type { AgentHostDependencies, AgentProvider, EngineInvoker } from './types'
 
+/** What the user sees in the editor, sent with a message. */
+const contextSchema = z.object({
+  scenePath: z.string().nullable(),
+  selection: z.array(z.object({ id: z.string(), name: z.string() })),
+  board: z.object({
+    path: z.string().max(500),
+    title: z.string().max(200),
+    open: z.boolean(),
+    cards: z.array(z.object({ id: z.string().max(300), title: z.string().max(300), status: z.string().max(20) })).max(50),
+  }).nullable().optional(),
+  pixel: z.object({
+    path: z.string().max(500),
+    size: z.tuple([z.number().int(), z.number().int()]),
+    frame: z.number().int().min(0),
+    frames: z.number().int().min(1),
+    layer: z.object({ id: z.string().max(40), name: z.string().max(80) }).nullable(),
+    selectedFrames: z.array(z.number().int().min(0)).max(256).optional(),
+    selection: z.object({ x: z.number().int(), y: z.number().int(), w: z.number().int(), h: z.number().int() }).optional(),
+    animation: z.string().max(60).optional(),
+    approved: z.object({ animations: z.array(z.string().max(60)).max(64), frames: z.array(z.number().int().min(0)).max(256) }).optional(),
+    lockedByUser: z.array(z.string().max(80)).max(64).optional(),
+  }).nullable().optional(),
+  character: z.object({
+    path: z.string().max(500),
+    mode: z.enum(['rest', 'animate']),
+    animation: z.string().max(100).optional(),
+    frame: z.number().int().min(0).optional(),
+    frames: z.number().int().min(0).optional(),
+    facing: z.string().max(40).optional(),
+    parts: z.array(z.string().max(80)).max(30).optional(),
+    frameRange: z.tuple([z.number().int(), z.number().int()]).optional(),
+  }).nullable().optional(),
+  screen: z.string().max(40).optional(),
+  play: z.string().max(40).optional(),
+  pausedGame: z.object({
+    scene: z.string().max(500),
+    selected: z.array(z.object({ id: z.string().max(300), name: z.string().max(300), at: z.tuple([z.number(), z.number(), z.number()]).optional(), startsAt: z.tuple([z.number(), z.number(), z.number()]).optional() })).max(20).optional(),
+    spawned: z.object({ id: z.string().max(300), name: z.string().max(300), madeBy: z.string().max(400) }).optional(),
+    ui: z.object({ label: z.string().max(300), param: z.string().max(100).optional(), doc: z.string().max(500).optional(), node: z.string().max(200).optional(), madeBy: z.string().max(400).optional() }).optional(),
+  }).optional(),
+  recent: z.array(z.string().max(200)).max(5).optional(),
+  consoleErrors: z.number().int().min(0).optional(),
+  undone: z.array(z.object({
+    reply: z.number().int().min(1),
+    action: z.enum(['undone', 'brought back']),
+    files: z.array(z.string().max(500)).max(40),
+    more: z.number().int().min(0).optional(),
+  })).max(20).optional(),
+  handEdits: z.array(z.string().max(300)).max(25).optional(),
+  pixelLimit: z.object({
+    path: z.string().max(500),
+    frames: z.array(z.number().int().min(0)).max(256).nullable(),
+    layer: z.object({ id: z.string().max(40), name: z.string().max(80) }).nullable(),
+    area: z.object({ x: z.number().int(), y: z.number().int(), w: z.number().int().positive(), h: z.number().int().positive() }).nullable(),
+  }).nullable().optional(),
+}).nullable()
 const requestSchema = z.object({
   threadId: z.string().min(1).max(200),
   provider: z.literal('claude'),
   text: z.string().min(1),
   permissionMode: z.enum(['ask', 'accept-edits', 'auto']),
   model: z.string().min(1).nullable(),
-  context: z.object({
-    scenePath: z.string().nullable(),
-    selection: z.array(z.object({ id: z.string(), name: z.string() })),
-    board: z.object({
-      path: z.string().max(500),
-      title: z.string().max(200),
-      open: z.boolean(),
-      cards: z.array(z.object({ id: z.string().max(300), title: z.string().max(300), status: z.string().max(20) })).max(50),
-    }).nullable().optional(),
-    pixel: z.object({
-      path: z.string().max(500),
-      size: z.tuple([z.number().int(), z.number().int()]),
-      frame: z.number().int().min(0),
-      frames: z.number().int().min(1),
-      layer: z.object({ id: z.string().max(40), name: z.string().max(80) }).nullable(),
-      selectedFrames: z.array(z.number().int().min(0)).max(256).optional(),
-      selection: z.object({ x: z.number().int(), y: z.number().int(), w: z.number().int(), h: z.number().int() }).optional(),
-      animation: z.string().max(60).optional(),
-      approved: z.object({ animations: z.array(z.string().max(60)).max(64), frames: z.array(z.number().int().min(0)).max(256) }).optional(),
-      lockedByUser: z.array(z.string().max(80)).max(64).optional(),
-    }).nullable().optional(),
-    character: z.object({
-      path: z.string().max(500),
-      mode: z.enum(['rest', 'animate']),
-      animation: z.string().max(100).optional(),
-      frame: z.number().int().min(0).optional(),
-      frames: z.number().int().min(0).optional(),
-      facing: z.string().max(40).optional(),
-      parts: z.array(z.string().max(80)).max(30).optional(),
-      frameRange: z.tuple([z.number().int(), z.number().int()]).optional(),
-    }).nullable().optional(),
-    screen: z.string().max(40).optional(),
-    play: z.string().max(40).optional(),
-    pausedGame: z.object({
-      scene: z.string().max(500),
-      selected: z.array(z.object({ id: z.string().max(300), name: z.string().max(300), at: z.tuple([z.number(), z.number(), z.number()]).optional(), startsAt: z.tuple([z.number(), z.number(), z.number()]).optional() })).max(20).optional(),
-      spawned: z.object({ id: z.string().max(300), name: z.string().max(300), madeBy: z.string().max(400) }).optional(),
-      ui: z.object({ label: z.string().max(300), param: z.string().max(100).optional(), doc: z.string().max(500).optional(), node: z.string().max(200).optional(), madeBy: z.string().max(400).optional() }).optional(),
-    }).optional(),
-    recent: z.array(z.string().max(200)).max(5).optional(),
-    consoleErrors: z.number().int().min(0).optional(),
-    undone: z.array(z.object({
-      reply: z.number().int().min(1),
-      action: z.enum(['undone', 'brought back']),
-      files: z.array(z.string().max(500)).max(40),
-      more: z.number().int().min(0).optional(),
-    })).max(20).optional(),
-    handEdits: z.array(z.string().max(300)).max(25).optional(),
-    pixelLimit: z.object({
-      path: z.string().max(500),
-      frames: z.array(z.number().int().min(0)).max(256).nullable(),
-      layer: z.object({ id: z.string().max(40), name: z.string().max(80) }).nullable(),
-      area: z.object({ x: z.number().int(), y: z.number().int(), w: z.number().int().positive(), h: z.number().int().positive() }).nullable(),
-    }).nullable().optional(),
-  }).nullable(),
+  effort: z.enum(AGENT_EFFORTS).nullable().optional(),
+  title: z.string().max(200).optional(),
+  resume: z.object({ sessionId: z.string().regex(/^[A-Za-z0-9-]{8,100}$/), totals: z.object({ input: z.number().min(0), output: z.number().min(0), cost: z.number().min(0) }).nullable().optional() }).nullable().optional(),
+  context: contextSchema,
 })
+const steerSchema = z.object({ threadId: z.string().min(1).max(200), id: z.uuid(), text: z.string().min(1), context: contextSchema })
 /** How long after a reply another conversation waits for the editor to save and the restore point after it. */
 const FINISHING_MS = 30_000
+/** Conversations working at once (each is a Claude Code process). */
+const MAX_WORKING = 8
+/** After a result with messages it has not answered: how long Claude Code gets to start on them. */
+const STEER_GRACE_MS = 10_000
+/** Engine calls that need the running game (one conversation's test at a time). */
+const USES_GAME = /^game\.(?:play|stop|state|input|viewRect|canvasCapture|outlines|navmesh|capture|pause|pick|transition|view)$/
+/** Engine calls that change nothing in the editor's documents while they run (or run outside it). */
+const OUTSIDE_EDITOR = /^(?:game|blender)\./
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** The short description of an action for the reply's log (the command, the object's name...). */
 function summarize(input: unknown, keys: readonly string[]): string {
@@ -123,10 +140,17 @@ interface Turn {
   done?: Promise<void>
   interrupted: boolean
   finished: boolean
+  /** Messages for the reply in progress, not handed to Claude Code yet. */
+  inbox: SDKUserMessage[]
+  wake: () => void
+  /** Messages handed over that Claude has not read yet (ids). */
+  unread: Set<string>
 }
 interface Thread {
   cwd: string
   session?: string
+  /** The session was kept from an earlier run of the app and has not answered yet. */
+  reopened: boolean
   totals: UsageTotals
   permissions: ThreadPermissions
   turn?: Turn
@@ -143,7 +167,11 @@ export class ClaudeProvider implements AgentProvider {
   private readonly threads = new Map<string, Thread>()
   private readonly discovery = new ClaudeDiscovery()
   private closing = false
-  /** Replies whose end the editor is still saving and checkpointing (turn id): no other conversation's turn starts meanwhile. */
+  /** What each conversation is doing, told to the others; and the editor and the game shared between them. */
+  readonly conversations = new Conversations()
+  private readonly gate = new EngineGate()
+  private readonly game = new GameLease()
+  /** Replies whose end the editor is still saving and checkpointing (turn id): nothing is restored meanwhile. */
   private readonly finishing = new Map<string, { threadId: string; timer: ReturnType<typeof setTimeout> }>()
   /**
    * Development only (dev-automation `dev:scriptedChat`, never in a packaged app): engine calls
@@ -162,6 +190,7 @@ export class ClaudeProvider implements AgentProvider {
   }
   status(refresh = false) { return this.discovery.status(refresh) }
   private emit(event: AgentEvent): void {
+    this.conversations.follow(event)
     // Renderer teardown must never break the SDK or leave a permission parked.
     // Connection tokens never leave the main process, even if a tool echoed one.
     try { this.host.emit(this.host.connections ? this.host.connections.redact(event) : event) } catch { /* window is closing */ }
@@ -176,40 +205,61 @@ export class ClaudeProvider implements AgentProvider {
       if (!cwd) return { ok: false, error: 'Open a project before sending a message.' }
       let thread = this.threads.get(request.threadId)
       if (thread && thread.cwd !== cwd) return { ok: false, error: 'This thread belongs to another project. Start a new thread.' }
+      // Its last reply is over and only its process is still closing (a queued message follows right away).
+      if (thread?.turn?.finished) await thread.turn.done
       if (thread?.turn || thread?.disposed) return { ok: false, error: 'This thread is still running or stopping. Interrupt it or wait for it to finish.' }
-      // One turn changes a project at a time, until the restore point after it is saved.
-      for (const [id, other] of this.threads) {
-        if (id !== request.threadId && other.turn && !other.turn.finished && other.cwd === cwd) return { ok: false, error: 'Claude is working in another conversation in this project. Wait for it to finish, or stop it, then send again.' }
-      }
-      for (const { threadId } of this.finishing.values()) {
-        if (threadId !== request.threadId) return { ok: false, error: 'Claude is finishing a reply in another conversation. Send again in a moment.' }
-      }
+      // Several conversations work at once (conversations.ts keeps them out of each other's way).
+      if ([...this.threads.values()].filter((t) => t.turn && !t.turn.finished).length >= MAX_WORKING) return { ok: false, error: `${MAX_WORKING} conversations are working already. Wait for one to finish, or stop one, then send again.` }
       if (!thread) {
-        thread = { cwd, totals: { input: 0, output: 0, cost: 0 }, disposed: false,
+        thread = { cwd, ...(request.resume ? { session: request.resume.sessionId } : {}), reopened: !!request.resume,
+          totals: request.resume?.totals ?? { input: 0, output: 0, cost: 0 }, disposed: false,
           permissions: new ThreadPermissions(request.threadId, cwd, (e) => this.emit(e)) }
         this.threads.set(request.threadId, thread)
       }
-      const turn: Turn = { id: randomUUID(), abort: new AbortController(), interrupted: false, finished: false }
+      const turn: Turn = { id: randomUUID(), abort: new AbortController(), interrupted: false, finished: false, inbox: [], wake: () => undefined, unread: new Set() }
       thread.turn = turn
+      this.conversations.begin(request.threadId, { cwd, title: request.title ?? '', ask: request.text, scene: request.context?.scenePath ?? null })
       this.emit({ threadId: request.threadId, type: 'turn-started', turnId: turn.id })
       turn.done = this.run(thread, turn, request)
       return { ok: true, value: null }
     } catch (error) { return { ok: false, error: friendlyError(error) } }
   }
 
+  /** Hands a message to the reply in progress: Claude reads it between two steps and goes on with it. */
+  async steer(request: AgentSteerRequest): Promise<Result<null>> {
+    const parsed = steerSchema.safeParse(request)
+    if (!parsed.success) return { ok: false, error: 'Invalid message.' }
+    const { threadId, id, text } = parsed.data
+    const turn = this.threads.get(threadId)?.turn
+    if (!turn || turn.finished || turn.abort.signal.aborted) return { ok: false, error: 'The reply is already over.' }
+    turn.unread.add(id)
+    turn.inbox.push({ type: 'user', message: { role: 'user', content: userPrompt(parsed.data, { steer: true }) }, parent_tool_use_id: null, priority: 'next', uuid: id as SDKUserMessage['uuid'] })
+    this.conversations.steered(threadId, text)
+    turn.wake()
+    return { ok: true, value: null }
+  }
+  private steerRead(threadId: string, turn: Turn, ids: Iterable<string | undefined>): void {
+    for (const id of ids) if (id && turn.unread.delete(id)) this.emit({ threadId, type: 'steer', id, state: 'read' })
+  }
+
   private finish(threadId: string, turn: Turn, outcome: 'completed' | 'interrupted' | 'error', error: string | null = null, usage: AgentUsage | null = null): void {
     if (turn.finished) return
     turn.finished = true
-    // With restore points, the editor now saves and takes the one after the reply (replyFinished); until then no other conversation starts.
+    turn.wake()
+    for (const id of turn.unread) this.emit({ threadId, type: 'steer', id, state: 'missed' })
+    turn.unread.clear()
+    this.conversations.end(threadId)
+    this.game.release(threadId)
+    // With restore points, the editor now saves and takes the one after the reply (replyFinished); nothing is restored until then.
     if (this.host.checkpoints) {
       clearTimeout(this.finishing.get(turn.id)?.timer)
       const timer = setTimeout(() => this.finishing.delete(turn.id), FINISHING_MS)
       ;(timer as { unref?: () => void }).unref?.()
       this.finishing.set(turn.id, { threadId, timer })
     }
-    this.emit({ threadId, type: 'turn-finished', turnId: turn.id, outcome, error, usage })
+    this.emit({ threadId, type: 'turn-finished', turnId: turn.id, outcome, error, usage, totals: this.threads.get(threadId)?.totals })
   }
-  /** The editor saved its edits and the restore point after the reply (or gave up): other turns may start. */
+  /** The editor saved its edits and the restore point after the reply (or gave up). */
   replyFinished(turnId: string): void {
     clearTimeout(this.finishing.get(turnId)?.timer)
     this.finishing.delete(turnId)
@@ -217,11 +267,23 @@ export class ClaudeProvider implements AgentProvider {
   private notice(threadId: string, text: string, tone: 'error' | 'info' = 'error'): void {
     this.emit({ threadId, type: 'notice', tone, text })
   }
+  /**
+   * A conversation kept from an earlier run whose session Claude Code no longer has (cleaned up, or
+   * the project moved): true, and it starts a new session with the same message.
+   */
+  private lostSession(threadId: string, thread: Thread, turn: Turn, error: string): boolean {
+    if (!thread.reopened || turn.interrupted || turn.finished || !/no conversation found|session (?:id|not found)/i.test(error)) return false
+    thread.session = undefined
+    thread.reopened = false
+    thread.totals = { input: 0, output: 0, cost: 0 }
+    this.notice(threadId, "Claude Code no longer has this older conversation, so Claude doesn't remember what was said above.", 'info')
+    return true
+  }
   private async run(thread: Thread, turn: Turn, request: AgentSendRequest): Promise<void> {
     let state = createMappingState(request.threadId, turn.id, thread.cwd)
     // Project file checks after writes and commands; scenes the user locked things in are guarded (scene-lock-guard.ts).
     // Game code it changes is type-checked against the engine's API too (game/type-report.ts).
-    const shellCheck = new ShellFileCheck(thread.cwd, undefined, typeReportAfterChange)
+    const shellCheck = new ShellFileCheck(thread.cwd, undefined, typeReportAfterChange, (path, since) => this.conversations.changedByOther(request.threadId, path, since))
     const writesBefore = new WriteBefore()
     const sceneWrites = new SceneWriteGuard(thread.cwd, (kept) => this.notice(request.threadId, `Claude's version of a scene that touched your locked things was kept in ${kept} (you can open or delete it).`, 'info'))
     let releaseInput!: () => void
@@ -256,18 +318,14 @@ export class ClaudeProvider implements AgentProvider {
       const watched = [BLENDER_TOOL, ...(connections?.tools ?? []).map((t) => `mcp__engine__${t.name}`)].map(escapeRegex)
       const watchedServers = Object.keys(connections?.servers ?? {}).map((name) => `mcp__${escapeRegex(name)}__.*`)
       const WATCHED = `^(?:${[...watched, ...watchedServers].join('|')})$`
-      const engine = createEngineServer((method, params) => {
-        if (turn.abort.signal.aborted || this.host.getProjectDir() !== thread.cwd) return Promise.reject(new Error('The project or turn is no longer active.'))
-        // The call carries this turn's identity and its own (the editor stamps its changes with both);
-        // Stop cancels it in the editor too (engine-rpc.ts).
-        const action = randomUUID()
-        replyLedger.action(turn.id, { id: action, kind: 'engine', tool: method, summary: summarize(params, ['name', 'path', 'label', 'preset', 'id']), objects: namedObjects(params) })
-        return this.host.invokeEngine(method, params, { turn: turn.id, action, signal: turn.abort.signal })
-      }, connections?.tools)
+      const engine = createEngineServer(this.engineInvoker(request.threadId, thread, turn), [conversationTool(this.conversations, request.threadId), ...(connections?.tools ?? [])])
       const options: Options = {
         cwd: thread.cwd, pathToClaudeCodeExecutable: status.executablePath,
         ...(thread.session ? { resume: thread.session } : {}),
         ...(request.model ? { model: request.model } : {}),
+        ...(request.effort ? { effort: request.effort } : {}),
+        // Claude Code says when it reads a message sent into the reply (`steer`).
+        extraArgs: { 'replay-user-messages': null },
         abortController: turn.abort, includePartialMessages: true,
         // The user's login, provider and model settings and the project's CLAUDE.md; not their
         // connectors, MCP servers, plugins or skills (session-options.ts).
@@ -297,11 +355,17 @@ export class ClaudeProvider implements AgentProvider {
         }] },
         // Lists the project files the editor reads before a command, to check the ones it changes (shell-file-check.ts).
         { matcher: SHELL_START_TOOLS.source, hooks: [async (input) => {
-          if (input.hook_event_name === 'PreToolUse') await shellCheck.start(input.tool_use_id)
+          if (input.hook_event_name === 'PreToolUse') {
+            this.conversations.commandStarted(request.threadId, input.tool_use_id)
+            await shellCheck.start(input.tool_use_id)
+          }
           return {}
         }] },
         { matcher: WATCHED, hooks: [async (input) => {
-          if (input.hook_event_name === 'PreToolUse') await shellCheck.start(input.tool_use_id)
+          if (input.hook_event_name === 'PreToolUse') {
+            this.conversations.commandStarted(request.threadId, input.tool_use_id)
+            await shellCheck.start(input.tool_use_id)
+          }
           return {}
         }] },
         // A write to a scene that would change what the user locked is refused before it touches the disk.
@@ -318,13 +382,16 @@ export class ClaudeProvider implements AgentProvider {
             refusal = `Not done: the user's locks in this scene could not be checked (${why}), so the write was refused. Try again; if it keeps failing, tell the user.`
             this.notice(request.threadId, `Claude's change to a scene was refused because your locks in it couldn't be checked (${why}).`)
           }
+          // A file another conversation is working on: held once, so the change is made knowingly.
+          const target = writtenPath(input.tool_input, thread.cwd)
+          refusal ??= target ? this.conversations.clash(request.threadId, [target]) : null
           return refusal ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: refusal } } : {}
         }] }],
         // A project file the agent just wrote that the editor cannot read (or reads with changes) is said right there.
         PostToolUse: [{ matcher: 'Write|Edit|MultiEdit', hooks: [async (input) => {
           if (input.hook_event_name !== 'PostToolUse') return {}
           const written = writtenPath(input.tool_input, thread.cwd)
-          if (written) replyLedger.noteClaudeWrites(turn.id, [written], input.tool_use_id, input.tool_name)
+          if (written) this.wrote(request.threadId, turn, written, input)
           // One that got through anyway (its result could not be worked out beforehand): what it did to locked things is put back.
           const refused = await this.lockedAfterWrite(request.threadId, sceneWrites, input.tool_use_id)
           const problem = refused ?? await checkWrittenFile(input.tool_name, input.tool_input, thread.cwd, typeReportAfterChange, writesBefore.take(input.tool_use_id)).catch(() => null)
@@ -340,6 +407,13 @@ export class ClaudeProvider implements AgentProvider {
           if (input.hook_event_name !== 'PostToolUse') return {}
           const problem = await this.afterCommand(request.threadId, turn.id, shellCheck, input)
           return problem ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: problem } } : {}
+        }] },
+        // After any tool: what the other conversations started, finished or plan, as soon as there is something to say.
+        { hooks: [async (input) => {
+          if (input.hook_event_name !== 'PostToolUse') return {}
+          const unfinished = /__(?:play_game|check_game_code)$/.test(input.tool_name) ? this.conversations.unfinishedCode(request.threadId) : null
+          const said = [this.conversations.news(request.threadId), unfinished].filter(Boolean).join('\n\n')
+          return said ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: said } } : {}
         }] }],
         // A command that failed may still have changed files.
         PostToolUseFailure: [{ matcher: SHELL_TOOLS.source, hooks: [async (input) => {
@@ -355,7 +429,7 @@ export class ClaudeProvider implements AgentProvider {
         { matcher: 'Write|Edit|MultiEdit', hooks: [async (input) => {
           if (input.hook_event_name !== 'PostToolUseFailure') return {}
           const written = writtenPath(input.tool_input, thread.cwd)
-          if (written) replyLedger.noteClaudeWrites(turn.id, [written], input.tool_use_id, input.tool_name)
+          if (written) this.wrote(request.threadId, turn, written, input)
           const refused = await this.lockedAfterWrite(request.threadId, sceneWrites, input.tool_use_id)
           return refused ? { hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: refused } } : {}
         }] }] },
@@ -392,14 +466,21 @@ export class ClaudeProvider implements AgentProvider {
       // One query per turn + explicit resume preserves the on-disk conversation
       // without keeping idle subprocesses alive. Streaming input stays open until
       // result so MCP and permission control requests retain their transport.
-      const prompt = userPrompt(request)
+      const prompt = userPrompt(request, { others: this.conversations.brief(request.threadId) })
       let releasePrompt!: () => void
       const promptReady = new Promise<void>((r) => { releasePrompt = r })
       async function* input(): AsyncGenerator<SDKUserMessage> {
         // Connection servers are in place before the model sees the message.
         await promptReady
         yield { type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null, session_id: thread.session ?? '' }
-        await inputDone
+        // Messages sent into the reply, as they come.
+        let over = false
+        void inputDone.then(() => { over = true; turn.wake() })
+        while (!over) {
+          const next = turn.inbox.shift()
+          if (next) yield { ...next, session_id: thread.session ?? '' }
+          else await new Promise<void>((r) => { turn.wake = r })
+        }
       }
       turn.query = query({ prompt: input(), options })
       if (connections && Object.keys(connections.servers).length) {
@@ -411,14 +492,19 @@ export class ClaudeProvider implements AgentProvider {
       }
       releasePrompt()
       let assistantError: string | undefined
+      let usage: AgentUsage | null = null
+      let grace: ReturnType<typeof setTimeout> | undefined
       for await (const message of turn.query) {
+        clearTimeout(grace)
         if (turn.finished || turn.abort.signal.aborted) break
         if (message.type === 'system' && message.subtype === 'init') {
           thread.session = message.session_id
+          thread.reopened = false
           // Model listing requires an initialized CLI, so status starts with
           // aliases and upgrades cheaply here (no extra process/model request).
           void turn.query.supportedModels().then((models) => this.discovery.rememberModels(models)).catch(() => undefined)
         }
+        if (message.type === 'user' && 'isReplay' in message && message.isReplay) this.steerRead(request.threadId, turn, [message.uuid])
         if (message.type === 'assistant' && !message.parent_tool_use_id && message.error) {
           assistantError = `${message.error}: ${message.message.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ')}`
         }
@@ -426,20 +512,39 @@ export class ClaudeProvider implements AgentProvider {
         state = mapped.state
         for (const event of mapped.events) this.emit(event)
         if (message.type === 'result') {
-          thread.session = message.session_id
-          const usage = turnUsage(message, thread.totals)
+          if (!thread.reopened) thread.session = message.session_id
+          usage = addUsage(usage, turnUsage(message, thread.totals))
           const total = resultTotals(message)
           // A zeroed startup/crash result does not erase the known transcript
           // baseline; doing so would bill the old turns again on the next resume.
           if (!message.is_error || total.input || total.output || total.cost) thread.totals = total
           const error = message.is_error ? ('errors' in message ? message.errors.join('\n') : message.result) : assistantError
+          this.steerRead(request.threadId, turn, message.user_message_uuids ?? [])
+          // A message arrived just as Claude finished: it goes on with that one in the same reply.
+          if (!error && !message.is_error && !turn.interrupted && turn.unread.size) {
+            const soFar = usage
+            grace = setTimeout(() => { this.finish(request.threadId, turn, 'completed', null, soFar); turn.abort.abort() }, STEER_GRACE_MS)
+            continue
+          }
+          if (error && this.lostSession(request.threadId, thread, turn, error)) {
+            releaseInput()
+            turn.query.close()
+            await this.run(thread, turn, request)
+            return
+          }
           if (error || message.is_error) this.discovery.invalidate()
           this.finish(request.threadId, turn, turn.interrupted ? 'interrupted' : error || message.is_error ? 'error' : 'completed', error ? friendlyError(error) : message.is_error ? friendlyError(message.subtype) : null, usage)
           break
         }
       }
+      clearTimeout(grace)
       if (!turn.finished && !turn.interrupted) throw new Error('The Claude Code process ended before reporting a result.')
     } catch (error) {
+      if (this.lostSession(request.threadId, thread, turn, String(error))) {
+        releaseInput()
+        await this.run(thread, turn, request)
+        return
+      }
       this.discovery.invalidate()
       this.finish(request.threadId, turn, turn.interrupted ? 'interrupted' : 'error', turn.interrupted ? null : friendlyError(error))
     } finally {
@@ -452,18 +557,60 @@ export class ClaudeProvider implements AgentProvider {
       if (thread.turn === turn) thread.turn = undefined
     }
   }
+  /** A file Claude's own tools wrote: recorded for the reply's undo, and for the other conversations. */
+  private wrote(threadId: string, turn: Turn, path: string, input: { tool_use_id: string; tool_name: string }): void {
+    replyLedger.noteClaudeWrites(turn.id, [path], input.tool_use_id, input.tool_name)
+    this.conversations.touchFiles(threadId, [path], true)
+  }
+  /**
+   * Engine calls of one reply. Each carries the turn's identity and its own (the editor stamps its
+   * changes with both), and Stop cancels it in the editor too (engine-rpc.ts). Other conversations
+   * are kept apart: calls of two replies never overlap, the game is one's at a time, and the first
+   * change to something another is working on is held (conversations.ts).
+   */
+  private engineInvoker(threadId: string, thread: Thread, turn: Turn): EngineInvoker {
+    const { signal } = turn.abort
+    return async (method, params) => {
+      const active = () => { if (signal.aborted || this.host.getProjectDir() !== thread.cwd) throw new Error('The project or turn is no longer active.') }
+      active()
+      const call = () => {
+        active()
+        const action = randomUUID()
+        replyLedger.action(turn.id, { id: action, kind: 'engine', tool: method, summary: summarize(params, ['name', 'path', 'label', 'preset', 'id']), objects: namedObjects(params) })
+        return this.host.invokeEngine(method, params, { turn: turn.id, action, signal })
+      }
+      if (USES_GAME.test(method)) return this.game.run(threadId, signal, (id) => this.conversations.title(id), call, method === 'game.stop')
+      if (OUTSIDE_EDITOR.test(method)) return call()
+      return this.gate.run(turn.id, signal, async () => {
+        const scene = method.startsWith('scene.') || method === 'world.place'
+        const moved = scene && method !== 'scene.describe' ? this.conversations.sceneMoved(threadId) : null
+        const opens = method === 'editor.run' && object(params).id === 'file.open' ? object(object(params).args).path : null
+        const openScene = typeof opens === 'string' && opens.toLowerCase().endsWith('.scene.json') ? opens : null
+        const targets = engineTargets(method, params)
+        const held = moved ?? (openScene ? this.conversations.sceneInUse(threadId, openScene) : null) ?? this.conversations.clash(threadId, targets.files, targets.objects)
+        if (held) throw new Error(held)
+        const result = await call()
+        const changed = engineChanges(method, params, result)
+        this.conversations.touchFiles(threadId, changed.files)
+        if (changed.objects.length || (scene && !/describe|getEntities/.test(method))) this.conversations.touchObjects(threadId, changed.objects)
+        if (method === 'scene.describe') {
+          const path = object(result).path
+          if (typeof path === 'string') this.conversations.setScene(threadId, path)
+        }
+        if (openScene) this.conversations.sceneOpened(threadId, openScene)
+        return result
+      })
+    }
+  }
+
   /** A scripted turn (development only): its engine calls, each an action of the reply as Claude's are. */
   private async runScript(threadId: string, turn: Turn, calls: [string, unknown][]): Promise<void> {
     const results: unknown[] = []
     // Each engine call is an action of the reply, stamped as Claude's are (the `engine` server of `run`).
-    const invoke = ((method: string, params: unknown) => {
-      const action = randomUUID()
-      replyLedger.action(turn.id, { id: action, kind: 'engine', tool: method, summary: summarize(params, ['name', 'path', 'label', 'preset', 'id']), objects: namedObjects(params) })
-      return this.host.invokeEngine(method as never, params as never, { turn: turn.id, action, signal: turn.abort.signal })
-    }) as Parameters<typeof createEngineServer>[0]
+    const invoke = this.engineInvoker(threadId, this.threads.get(threadId)!, turn)
     // "tool:<name>" goes through the engine tool as Claude calls it (input checks and all).
     type ToolHandler = (request: unknown, extra: unknown) => Promise<unknown>
-    const server = createEngineServer(invoke) as unknown as { instance: { server: { _requestHandlers: Map<string, ToolHandler> } } }
+    const server = createEngineServer(invoke, [conversationTool(this.conversations, threadId)]) as unknown as { instance: { server: { _requestHandlers: Map<string, ToolHandler> } } }
     const toolCall = server.instance.server._requestHandlers.get('tools/call')
     let id = 0
     for (const [method, params] of calls) {
@@ -509,10 +656,13 @@ export class ClaudeProvider implements AgentProvider {
    */
   private async afterCommand(threadId: string, turnId: string, check: ShellFileCheck, input: { tool_use_id: string; tool_name: string; tool_input: unknown }): Promise<string | null> {
     try {
+      const shared = this.conversations.commandEnded(threadId, input.tool_use_id)
       const result = await check.finish(input.tool_use_id)
       const shell = SHELL_TOOLS.test(input.tool_name)
       replyLedger.action(turnId, { id: input.tool_use_id, kind: shell ? 'command' : 'tool', tool: input.tool_name,
         summary: summarize(input.tool_input, ['command', 'script_path', 'description', 'name', 'prompt']), files: result.changed })
+      // Two conversations' commands at once: either may have changed these, so neither claims them alone.
+      this.conversations.touchFiles(threadId, result.changed, !shared)
       if (result.notice) this.notice(threadId, result.notice)
       for (const kept of result.keptAside) this.notice(threadId, `Claude's version of a scene that touched your locked things was kept in ${kept} (you can open or delete it).`, 'info')
       return result.message
@@ -553,6 +703,7 @@ export class ClaudeProvider implements AgentProvider {
     thread.disposed = true
     await this.interrupt(threadId)
     this.threads.delete(threadId)
+    this.conversations.forget(threadId)
     // A closed conversation's reply holds no one.
     for (const [turnId, entry] of this.finishing) if (entry.threadId === threadId) this.replyFinished(turnId)
   }

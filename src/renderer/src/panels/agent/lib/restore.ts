@@ -43,6 +43,7 @@ export const isEmptyPlan = (plan: AgentRestorePlan) => !plan.revert.length && !p
 export function conflictReason(reason: AgentRestoreConflict['reason'], mode: RestoreMode): string {
   if (reason === 'both') return mode === 'undo' ? 'You changed it too during the reply. Undoing puts back your edits as well.' : 'You changed it too.'
   if (reason === 'unknown') return 'Unknown origin: changed during the reply, but nothing shows Claude did it (another program, a background job?).'
+  if (reason === 'conversation') return mode === 'undo' ? 'Another conversation changed it at the same time. Undoing puts back its changes as well.' : 'Another conversation changed it too.'
   return 'Saved by the editor during the reply; it isn’t known whether by you or for Claude.'
 }
 

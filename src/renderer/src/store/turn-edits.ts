@@ -13,6 +13,9 @@
  * the editor writes for it (lib/bridge.ts). A step with no stamp is the
  * user's. Steps that only load a file changed on disk are no one's here.
  *
+ * Several conversations may work at once: each reply is followed on its own,
+ * and what the calls of another reply changed is told apart (`others`).
+ *
  * The histories are looked at as AI calls start and end (and when the reply
  * ends), so steps that later fall off a history are still counted.
  */
@@ -104,8 +107,6 @@ export function editorSteps(): Step[] {
 }
 
 interface Tracking {
-  /** The conversation whose reply this is (one reply changes a project at a time). */
-  threadId: string
   /** Steps already looked at: by `key` where they have one, else by entry. */
   seen: WeakSet<object>
   seenKeys: Set<string>
@@ -122,18 +123,17 @@ export interface TurnEdits {
   ai: string[]
   /** Documents the user changed by hand. */
   user: string[]
+  /** Documents other conversations' calls changed meanwhile. */
+  others: string[]
   /** Documents each of Claude's actions changed (action id: paths). */
   actions: Record<string, string[]>
 }
 
-let tracking: Tracking | null = null
+/** Replies in progress, by conversation. */
+const tracked = new Map<string, Tracking>()
 
 /** Notes the steps not seen yet (`baseline`: they came before the reply). */
-function look(baseline = false): void {
-  const t = tracking
-  if (!t) return
-  let steps: Step[]
-  try { steps = editorSteps() } catch { return }
+function note(t: Tracking, steps: readonly Step[], baseline = false): void {
   for (const step of steps) {
     if (step.key !== null ? t.seenKeys.has(step.key) : t.seen.has(step.entry)) continue
     if (step.key !== null) t.seenKeys.add(step.key)
@@ -141,25 +141,37 @@ function look(baseline = false): void {
     if (!baseline && !step.external) t.steps.push(step)
   }
 }
+function stepsNow(): Step[] {
+  try { return editorSteps() } catch { return [] }
+}
+function look(): void {
+  if (!tracked.size) return
+  const steps = stepsNow()
+  for (const t of tracked.values()) note(t, steps)
+}
 
 /** A reply in `threadId` starts: what is in the histories now is from before it. */
 export function beginTurnEdits(threadId: string): void {
-  tracking = { threadId, seen: new WeakSet(), seenKeys: new Set(), steps: [], writes: [], saves: new Map() }
-  look(true)
+  // Replies already in progress first see what came before this one.
+  look()
+  const t: Tracking = { seen: new WeakSet(), seenKeys: new Set(), steps: [], writes: [], saves: new Map() }
+  tracked.set(threadId, t)
+  note(t, stepsNow(), true)
 }
 
 /**
  * The reply (`replyId`, its turn id) ended: what Claude's calls and the user
- * changed during it (project-relative paths). Steps stamped for another reply
- * are neither. Null when it was not tracked.
+ * changed during it (project-relative paths), and what other replies did
+ * (`others`). Null when it was not tracked.
  */
 export function finishTurnEdits(threadId: string, replyId: string): TurnEdits | null {
-  const t = tracking
-  if (!t || t.threadId !== threadId) return null
+  const t = tracked.get(threadId)
+  if (!t) return null
   look()
-  tracking = null
+  tracked.delete(threadId)
   const ai = new Set<string>()
   const user = new Set<string>()
+  const others = new Set<string>()
   const actions = new Map<string, Set<string>>()
   const claude = (path: string, origin: EditOrigin | null) => {
     ai.add(path)
@@ -168,12 +180,14 @@ export function finishTurnEdits(threadId: string, replyId: string): TurnEdits | 
   for (const step of t.steps) {
     if (step.origin) {
       if (step.origin.reply === replyId) claude(step.path, step.origin)
+      else others.add(step.path)
     } else if (step.ai) claude(step.path, null)
     else user.add(step.path)
   }
   for (const write of t.writes) {
     if (!write.origin) claude(write.path, null)
     else if (write.origin.reply === replyId) claude(write.path, write.origin)
+    else others.add(write.path)
   }
   // Files saved for a document later, outside any call (a tile map's chunks, a pixel file's
   // exported image): whoever changed the document changed them.
@@ -184,32 +198,36 @@ export function finishTurnEdits(threadId: string, replyId: string): TurnEdits | 
       for (const paths of actions.values()) if (paths.has(document)) paths.add(file)
     }
     if (user.has(document)) user.add(file)
+    if (others.has(document)) others.add(file)
   }
   return {
     ai: [...ai].sort(),
     user: [...user].sort(),
+    others: [...others].sort(),
     actions: Object.fromEntries([...actions].map(([id, paths]) => [id, [...paths].sort()])),
   }
 }
 
 /** The message was not sent after all. */
 export function cancelTurnEdits(threadId: string): void {
-  if (tracking?.threadId === threadId) tracking = null
+  tracked.delete(threadId)
 }
 
 /** Starts watching AI calls and editor writes. Returns a function that stops it. */
 export function startTurnEdits(): () => void {
   const stopCalls = observeAiCalls(() => look())
   const stopWrites = observeProjectWrites((path) => {
-    if (tracking && isAiEdit()) tracking.writes.push({ path: normalize(path), origin: currentAiOrigin() })
+    if (!tracked.size || !isAiEdit()) return
+    const write = { path: normalize(path), origin: currentAiOrigin() }
+    for (const t of tracked.values()) t.writes.push(write)
   })
   const stopSaves = observeDocumentSaves((document, file) => {
-    if (tracking) tracking.saves.set(normalize(file), normalize(document))
+    for (const t of tracked.values()) t.saves.set(normalize(file), normalize(document))
   })
   return () => {
     stopCalls()
     stopWrites()
     stopSaves()
-    tracking = null
+    tracked.clear()
   }
 }

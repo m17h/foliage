@@ -1,20 +1,27 @@
 /** Transcript items other than tool calls. All memoized by item reference. */
 import { memo } from 'react'
-import { ChevronRight, CircleAlert } from 'lucide-react'
+import { Check, ChevronRight, CircleAlert, CornerDownRight } from 'lucide-react'
 import { Icon } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import type { ChatItem } from '@/store/agent'
 import { Markdown } from './Markdown'
+import { useElapsed } from './lib/status'
 import { useAgentUi } from './lib/ui-store'
 
 type Of<K extends ChatItem['kind']> = Extract<ChatItem, { kind: K }>
 
 export const UserMessage = memo(function UserMessage({ item }: { item: Of<'user'> }) {
   return (
-    <div className="flex justify-end">
+    <div className="agent-rise-in flex flex-col items-end gap-1">
       <div className="selectable max-w-[88%] rounded-lg border border-line bg-raised px-3 py-2 text-base break-words whitespace-pre-wrap text-fg">
         {item.text}
       </div>
+      {item.steer ? (
+        <span className="flex items-center gap-1 text-2xs text-fg-subtle select-none" role="status">
+          <Icon icon={item.steer === 'read' ? Check : CornerDownRight} size={11} className={item.steer === 'read' ? 'text-success' : undefined} />
+          {item.steer === 'read' ? 'Claude read this' : 'Claude reads this at its next step'}
+        </span>
+      ) : null}
     </div>
   )
 })
@@ -47,7 +54,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({ item, active }: { ite
           />
         </span>
         {active ? (
-          <span className="agent-shimmer shrink-0">Thinking</span>
+          <span className="agent-alive shrink-0">Thinking</span>
         ) : (
           <span className="shrink-0 text-fg-subtle">Thought</span>
         )}
@@ -90,14 +97,16 @@ export const Notice = memo(function Notice({ item }: { item: Of<'notice'> }) {
   )
 })
 
-/** Quiet live indicator while the agent works between visible outputs. */
-export function WorkingIndicator() {
+/** Live line while the agent works between visible outputs, with how long the reply has taken. */
+export function WorkingIndicator({ startedAt }: { startedAt: number | null }) {
+  const elapsed = useElapsed(startedAt)
   return (
-    <div className="flex h-6 items-center gap-2 text-sm" role="status" aria-label="Claude Code is working">
+    <div className="flex h-6 items-center gap-2 text-sm" role="status" aria-label="Claude is working">
       <span className="flex size-3.5 shrink-0 items-center justify-center">
-        <span className="size-1.5 animate-pulse rounded-full bg-fg-subtle" />
+        <span className="agent-ring" />
       </span>
-      <span className="agent-shimmer">Working</span>
+      <span className="agent-alive font-medium">Working</span>
+      {elapsed ? <span className="text-xs text-fg-faint tabular" aria-hidden>{elapsed}</span> : null}
     </div>
   )
 }

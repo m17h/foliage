@@ -1,16 +1,19 @@
 /**
  * Message composer pinned to the bottom of the panel: auto-growing input,
- * send / stop, permission mode and model, and the editor context that will be
- * attached to the message.
+ * send / stop, permission mode, model and reasoning, and the editor context
+ * that will be attached to the message.
+ *
+ * While Claude works a message has two ways to go: Steer (Enter) hands it to
+ * the reply in progress, Queue (Alt+Enter) sends it when the reply is done.
  */
 import { useEffect, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
-import { ArrowUp, Boxes, FileBox, FilePen, FileText, Hand, MousePointer2, ShieldCheck, Square, X, Zap } from 'lucide-react'
+import { ArrowUp, Boxes, CornerDownRight, FileBox, FilePen, FileText, Hand, ListPlus, MousePointer2, ShieldCheck, Square, X, Zap } from 'lucide-react'
 import type { AgentPermissionMode, AgentProviderStatus } from '@shared/agent'
 import { findEntity } from '@shared/scene-ops'
 import { scopeParts } from '@shared/pixel/protect'
 import { setDraftScope, usePixelScopes } from '@/store/pixel-scope'
-import { Button, Icon, Textarea, Tooltip, isMac } from '@/components/ui'
+import { Button, Icon, IconButton, Textarea, Tooltip, isMac } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { agentStore, useAgentStore } from '@/store/agent'
 import type { AgentThread } from '@/store/agent'
@@ -20,7 +23,8 @@ import { usePauseEdit } from '@/play/edit/store'
 import { ConnectionsChip } from '@/panels/connections/ConnectionsChip'
 import { OptionMenu } from './OptionMenu'
 import type { MenuOption } from './OptionMenu'
-import { prettyModel } from './lib/format'
+import { ModelMenu } from './ModelMenu'
+import { QueueList } from './QueueList'
 import { useAgentUi } from './lib/ui-store'
 
 export const PERMISSION_MODE_OPTIONS: readonly MenuOption<AgentPermissionMode>[] = [
@@ -39,8 +43,6 @@ export const PERMISSION_MODE_OPTIONS: readonly MenuOption<AgentPermissionMode>[]
     tone: 'warning',
   },
 ]
-
-const DEFAULT_MODEL = '__default__'
 
 function ContextChip({ icon, label, tooltip }: { icon: typeof FileBox; label: string; tooltip: string }) {
   return (
@@ -124,16 +126,14 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const draft = useAgentUi((s) => s.drafts[thread.id] ?? '')
   const setDraft = useAgentUi((s) => s.setDraft)
-  const permissionMode = useAgentStore((s) => s.permissionMode)
-  const setPermissionMode = useAgentStore((s) => s.setPermissionMode)
-  const model = useAgentStore((s) => s.model)
-  const setModel = useAgentStore((s) => s.setModel)
-  const send = useAgentStore((s) => s.send)
   const interrupt = useAgentStore((s) => s.interrupt)
-  const running = thread.running
-  // One reply changes the project at a time: another conversation working (or saving its reply) holds this one.
-  const elsewhere = useAgentStore((s) => s.threads.some((t) => t.id !== thread.id && t.running))
-  const canSend = !running && !thread.finishing && !elsewhere && draft.trim().length > 0
+  const limited = usePixelScopes((s) => thread.id in s.drafts)
+  const setPermissionMode = useAgentStore((s) => s.setPermissionMode)
+  const { running } = thread
+  const written = draft.trim().length > 0
+  const canSend = thread.loaded && written
+  // A limit holds for a whole reply, so a limited message can't join one in progress.
+  const canSteer = canSend && !limited
 
   useEffect(() => {
     const focus = () =>
@@ -148,13 +148,22 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
     return () => window.removeEventListener('foliage:focus-agent-input', focus)
   }, [])
 
-  const submit = async () => {
+  /** `queue`: after the reply in progress. Otherwise into it, or as a message when Claude is free. */
+  const submit = async (queue = false) => {
     const text = draft.trim()
-    if (!text || running || elsewhere) return
+    if (!text || !thread.loaded) return
     const before = thread.items.length
-    setDraft(thread.id, '')
+    const store = agentStore.getState()
     textareaRef.current?.focus()
-    const accepted = await send(text)
+    if (running ? queue || limited : thread.finishing || thread.queue.length > 0) {
+      setDraft(thread.id, '')
+      store.enqueue(text)
+      // Writing again after a stop is going on: what waits goes first, then this.
+      if (!running) void store.resumeQueue(thread.id)
+      return
+    }
+    setDraft(thread.id, '')
+    const accepted = running ? await store.steer(text) : await store.send(text)
     if (!accepted) {
       // Put the text back if the message never made it into the conversation (a notice may say why).
       const now = agentStore.getState().threads.find((t) => t.id === thread.id)
@@ -164,7 +173,10 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
-    if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
+    if (event.key === 'Enter' && event.altKey && !event.shiftKey) {
+      event.preventDefault()
+      void submit(true)
+    } else if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
       const mod = isMac ? event.metaKey : event.ctrlKey
       // Mod+Enter answers a pending approval (handled by the panel) instead of sending.
       if (mod && running) return
@@ -176,19 +188,13 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
     }
   }
 
-  const models = provider?.models.filter((m) => m.id !== 'default') ?? []
-  const modelOptions: MenuOption<string>[] = [
-    { value: DEFAULT_MODEL, label: 'Default', description: 'Use your Claude Code default model.' },
-    ...models.map((m) => ({ value: m.id, label: m.label, description: m.description })),
-  ]
-  const modelValue = model ?? DEFAULT_MODEL
-  if (model && !models.some((m) => m.id === model)) modelOptions.push({ value: model, label: prettyModel(model) })
-
   return (
     <div className="shrink-0 px-2.5 pt-1 pb-2.5">
+      <QueueList thread={thread} />
       <div
+        data-working={running || undefined}
         className={cn(
-          'rounded-lg border border-line bg-raised transition-colors duration-100 ease-out',
+          'agent-composer relative rounded-lg border border-line bg-raised transition-colors duration-200 ease-out',
           'focus-within:border-line-strong',
         )}
         onMouseDown={(event) => {
@@ -201,59 +207,58 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
       >
         <ContextChips />
         <LimitChip threadId={thread.id} />
-        <Textarea
-          ref={textareaRef}
-          bare
-          minRows={1}
-          maxRows={11}
-          value={draft}
-          onChange={(event) => setDraft(thread.id, event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder={running ? 'Claude Code is working…' : elsewhere ? 'Claude is working in another conversation…' : 'Describe what to build or change'}
-          aria-label="Message Claude Code"
-          className="px-2.5 py-2"
-        />
+        <div className="relative">
+          <Textarea
+            ref={textareaRef}
+            bare
+            minRows={1}
+            maxRows={11}
+            value={draft}
+            onChange={(event) => setDraft(thread.id, event.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder={running ? '' : 'Describe what to build or change'}
+            aria-label={running ? 'Message Claude while it works' : 'Message Claude'}
+            className="px-2.5 py-2"
+          />
+          {running && !draft ? (
+            <div aria-hidden className="agent-fade-in pointer-events-none absolute inset-x-2.5 top-2 flex min-w-0 items-baseline gap-2 text-sm select-none">
+              <span className="agent-alive shrink-0 font-medium">Claude is working…</span>
+              <span className="min-w-0 truncate text-xs text-fg-subtle">write to steer it</span>
+            </div>
+          ) : null}
+        </div>
         {/* Wraps rather than cutting the labels short in a narrow panel (an empty chat's panel is narrow). */}
         <div className="flex min-w-0 flex-wrap items-center gap-0.5 px-1 pb-1">
           <OptionMenu
             label="Permission mode"
-            heading="When Claude Code wants to act"
-            value={permissionMode}
+            heading="When Claude wants to act"
+            value={thread.settings.permissionMode}
             options={PERMISSION_MODE_OPTIONS}
             onValueChange={setPermissionMode}
             footer="Scene and viewport changes never ask. The mode applies to your next message."
           />
-          <OptionMenu
-            label="Model"
-            heading="Model"
-            value={modelValue}
-            options={modelOptions}
-            onValueChange={(value) => setModel(value === DEFAULT_MODEL ? null : value)}
-          />
+          <ModelMenu settings={thread.settings} provider={provider} />
           <ConnectionsChip />
-          <span className="min-w-2 flex-1" />
-          {running ? (
-            <Tooltip content="Stop" shortcut="Esc">
-              <Button
-                size="sm"
-                icon={<Square size={9} fill="currentColor" strokeWidth={0} aria-hidden />}
-                onClick={() => void interrupt()}
-              >
-                Stop
-              </Button>
-            </Tooltip>
-          ) : (
-            <Tooltip content={elsewhere ? 'Claude is working in another conversation. Wait for it to finish, or stop it there.' : 'Send'} shortcut={elsewhere ? undefined : 'Enter'}>
-              <Button
-                variant="primary"
-                size="sm"
-                icon={ArrowUp}
-                aria-label="Send message"
-                disabled={!canSend}
-                onClick={() => void submit()}
-              />
-            </Tooltip>
-          )}
+          <span className="ml-auto flex shrink-0 items-center gap-1 pl-1">
+            {running ? (
+              <IconButton label="Stop" shortcut="Esc" variant="subtle" icon={<Square size={9} fill="currentColor" strokeWidth={0} aria-hidden />} onClick={() => void interrupt()} />
+            ) : null}
+            {running && written ? (
+              <Tooltip content="Send it when Claude finishes this reply" shortcut="Alt+Enter">
+                <Button size="sm" variant={canSteer ? 'secondary' : 'primary'} icon={ListPlus} className="agent-fade-in" onClick={() => void submit(true)}>Queue</Button>
+              </Tooltip>
+            ) : null}
+            {running && canSteer ? (
+              <Tooltip content="Claude reads it at its next step and adjusts, without starting over" shortcut="Enter">
+                <Button size="sm" variant="primary" icon={CornerDownRight} className="agent-fade-in" onClick={() => void submit()}>Steer</Button>
+              </Tooltip>
+            ) : null}
+            {running ? null : (
+              <Tooltip content="Send" shortcut="Enter">
+                <Button variant="primary" size="sm" icon={ArrowUp} aria-label="Send message" disabled={!canSend} onClick={() => void submit()} />
+              </Tooltip>
+            )}
+          </span>
         </div>
       </div>
     </div>

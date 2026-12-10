@@ -12,6 +12,8 @@ import { bridge } from './lib/bridge'
 import { flushPendingSave, onUnsavedEditsReplaced, startPersistence } from './store/persistence'
 import { toast } from './components/ui'
 import { agentStore, startAgentEvents } from './store/agent'
+import { flushConversations } from './store/agent-persist'
+import { startAgentNotices } from './panels/agent/notices'
 import { startPlay } from './play'
 import { controlsStore } from './store/controls'
 import { flushControlsSave, startControlsSync } from './store/controls-sync'
@@ -53,6 +55,7 @@ onUnsavedEditsReplaced(({ undo }) => toast.warning('The scene was changed outsid
 }))
 startEngineRpc()
 startAgentEvents()
+startAgentNotices()
 startPlay()
 startControlsSync()
 startBoardsSync()
@@ -78,7 +81,7 @@ bridge.on('app:closeRequested', () => {
     () => {
       // Fields that save when they lose focus (board cards, inline names) save now.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves(), flushTerrainSaves(), flushTilemapSaves(), flushSlidersSave(), flushUiDocs()])
+      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves(), flushTerrainSaves(), flushTilemapSaves(), flushSlidersSave(), flushUiDocs(), flushConversations()])
     },
   )
 })

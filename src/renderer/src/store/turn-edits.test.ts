@@ -45,11 +45,11 @@ describe('what changed during a reply, and for whom (by stamps)', () => {
     state().commit('Before the reply', move('a', 1))
     m.turn.beginTurnEdits('thread')
     await m.ai.runAsAi(() => state().commit('Agent: move', move('b', 5)), undefined, call('e1'))
-    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH], user: [], actions: { e1: [PATH] } })
+    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH], user: [], others: [], actions: { e1: [PATH] } })
 
     m.turn.beginTurnEdits('thread')
     state().commit('Move', move('a', 2))
-    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [], user: [PATH], actions: {} })
+    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [], user: [PATH], others: [], actions: {} })
   })
 
   it('never counts the user’s edit between two calls as Claude’s; a file an AI call writes carries its action', async () => {
@@ -64,7 +64,7 @@ describe('what changed during a reply, and for whom (by stamps)', () => {
     }, undefined, call('e2'))
     // The user's own write (outside any AI call) is not Claude's.
     await m.bridge.bridge.invoke('project:writeFile', 'notes/mine.md', 'x')
-    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: ['art/hero.pixel.json', PATH], user: [PATH], actions: { e1: [PATH], e2: ['art/hero.pixel.json'] } })
+    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: ['art/hero.pixel.json', PATH], user: [PATH], others: [], actions: { e1: [PATH], e2: ['art/hero.pixel.json'] } })
     // The write reached main with its reply and action (the editor-write log records them).
     expect(invoke).toHaveBeenCalledWith('project:writeFile', 'art/hero.pixel.json', '{}', { reply: 'r1', action: 'e2' })
     expect(invoke).toHaveBeenCalledWith('project:writeFile', 'notes/mine.md', 'x')
@@ -78,7 +78,7 @@ describe('what changed during a reply, and for whom (by stamps)', () => {
     expect(m.history.stampOrigin(state().past.at(-1)!.stamp)).toEqual(call('e3'))
     state().undo()
     expect(m.history.stampOrigin(state().future.at(-1)!.stamp)).toEqual(call('e3'))
-    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH], user: [], actions: { e3: [PATH] } })
+    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH], user: [], others: [PATH], actions: { e3: [PATH] } })
   })
 
   // Q4 (2026-11-17 quality review): a reusable object file appearing during the reply rebuilds every
@@ -92,11 +92,11 @@ describe('what changed during a reply, and for whom (by stamps)', () => {
     // What rebaseStore does: the same steps, new entry objects.
     m.scene.sceneStore.setState((s) => ({ past: s.past.map((entry) => ({ ...entry })), future: s.future.map((entry) => ({ ...entry })) }))
     await m.ai.runAsAi(() => state().commit('Agent: add checkpoint', move('b', 8)), undefined, call('e2'))
-    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH], user: [], actions: { e1: [PATH], e2: [PATH] } })
+    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH], user: [], others: [], actions: { e1: [PATH], e2: [PATH] } })
     // An undo or redo is still a new step (its stamp is renewed); undoing Claude's step keeps its stamp's origin.
     m.turn.beginTurnEdits('thread')
     state().undo()
-    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH], user: [], actions: { e2: [PATH] } })
+    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH], user: [], others: [], actions: { e2: [PATH] } })
   })
 
   it('files saved later for a document (tile map chunks, exported images) belong to whoever changed it', async () => {
@@ -110,20 +110,34 @@ describe('what changed during a reply, and for whom (by stamps)', () => {
     saves.noteDataFileSave('tilemaps/level1.tilemap/1-0.chunk')
     saves.noteDocumentSave('art/hero.pixel.json', 'art/hero.png')
     saves.noteDataFileSave('notes/not-a-data-folder.txt')
-    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH, 'scenes/main.preview.png'].sort(), user: [], actions: { e1: [PATH, 'scenes/main.preview.png'].sort() } })
+    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [PATH, 'scenes/main.preview.png'].sort(), user: [], others: [], actions: { e1: [PATH, 'scenes/main.preview.png'].sort() } })
 
     // The user's document: its later files are the user's too.
     m.turn.beginTurnEdits('thread')
     state().commit('Move', move('a', 1))
     saves.noteDocumentSave(PATH, 'scenes/main.preview.png')
-    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [], user: [PATH, 'scenes/main.preview.png'].sort(), actions: {} })
+    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [], user: [PATH, 'scenes/main.preview.png'].sort(), others: [], actions: {} })
+  })
+
+  it('follows replies of two conversations at once, each with its own changes and the other’s', async () => {
+    const state = () => m.scene.sceneStore.getState()
+    m.turn.beginTurnEdits('one')
+    await m.ai.runAsAi(() => state().commit('Agent: one', move('a', 5)), undefined, call('e1', 'r1'))
+    m.turn.beginTurnEdits('two')
+    expect(m.turn.finishTurnEdits('one', 'r1')).toEqual({ ai: [PATH], user: [], others: [], actions: { e1: [PATH] } })
+    m.turn.beginTurnEdits('one')
+    await m.ai.runAsAi(() => state().commit('Agent: two', move('b', 5)), undefined, call('e2', 'r2'))
+    expect(m.turn.finishTurnEdits('two', 'r2')).toEqual({ ai: [PATH], user: [], others: [], actions: { e2: [PATH] } })
+    state().commit('Move', move('a', 2))
+    expect(m.turn.finishTurnEdits('one', 'r3')).toEqual({ ai: [], user: [PATH], others: [PATH], actions: {} })
+    expect(m.turn.finishTurnEdits('one', 'r3')).toBeNull()
   })
 
   it('does not count a change read from disk as anyone’s', () => {
     m.turn.beginTurnEdits('thread')
     const doc = updateEntity(m.scene.sceneStore.getState().doc!, 'a', { name: 'From disk' })
     m.scene.sceneStore.getState().replaceFromDisk(doc, serializeScene(doc))
-    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [], user: [], actions: {} })
+    expect(m.turn.finishTurnEdits('thread', 'r1')).toEqual({ ai: [], user: [], others: [], actions: {} })
   })
 })
 

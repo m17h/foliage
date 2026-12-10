@@ -153,7 +153,7 @@ export function Transcript({ thread }: { thread: AgentThread }) {
           })}
           {working ? (
             <div className={cn('agent-fade-in', items.length && (isActivity(items[items.length - 1]) ? '' : 'mt-2.5'))}>
-              <WorkingIndicator />
+              <WorkingIndicator startedAt={thread.startedAt} />
             </div>
           ) : null}
           <WhereItLives thread={thread} />

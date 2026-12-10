@@ -235,34 +235,135 @@ describe('restore points and the file check after commands', () => {
     await provider.shutdown()
   })
 
-  it('lets one conversation change a project at a time, until the reply after it is saved', async () => {
-    const events: AgentEvent[] = []
-    const h = { events, provider: new ClaudeProvider({ emit: (e) => events.push(e), invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => cwd, checkpoints: { create: async () => 'cp' } }) }
-    // A turn that stays open until released.
-    let release!: () => void
-    const held = new Promise<void>((r) => { release = r })
-    mock.query.mockImplementation((args: { prompt: AsyncIterable<SDKUserMessage> }) => Object.assign((async function* () {
-      await args.prompt[Symbol.asyncIterator]().next()
-      yield init
-      await held
-      yield result()
-    })(), { close: vi.fn(), supportedModels: vi.fn().mockResolvedValue([]) }))
-    expect(await h.provider.send({ ...request, threadId: 'a' })).toEqual({ ok: true, value: null })
+  /** Queries that stay open until released, one per conversation, with their options and what they were sent. */
+  function openQueries() {
+    const runs: { options: Options; sent: SDKUserMessage[]; say: (m: SDKMessage) => void; end: () => void }[] = []
+    mock.query.mockImplementation((args: { options: Options; prompt: AsyncIterable<SDKUserMessage> }) => {
+      const queue: (SDKMessage | null)[] = [init]
+      let wake: () => void = () => undefined
+      const push = (m: SDKMessage | null) => { queue.push(m); wake() }
+      const run = { options: args.options, sent: [] as SDKUserMessage[], say: push, end: () => push(null) }
+      runs.push(run)
+      void (async () => { for await (const m of args.prompt) run.sent.push(m) })()
+      return Object.assign((async function* () {
+        for (;;) {
+          if (!queue.length) await new Promise<void>((r) => { wake = r })
+          const next = queue.shift()
+          if (next === null) return
+          if (next) yield next
+        }
+      })(), { close: vi.fn(), supportedModels: vi.fn().mockResolvedValue([]) })
+    })
+    return runs
+  }
+
+  it('lets conversations work at the same time, each told about the other', async () => {
+    const h = harness()
+    const runs = openQueries()
+    expect(await h.provider.send({ ...request, threadId: 'a', title: 'Enemies', text: 'add bats' })).toEqual({ ok: true, value: null })
     await tick()
-    const busy = await h.provider.send({ ...request, threadId: 'b' })
-    expect(busy).toMatchObject({ ok: false, error: expect.stringContaining('another conversation') })
-    release()
+    expect(await h.provider.send({ ...request, threadId: 'b', title: 'Menu', text: 'title screen', effort: 'high' })).toEqual({ ok: true, value: null })
     await tick()
-    await tick()
-    // Finished, but the editor has not saved the restore point after it yet: still held.
-    const turnId = (h.events.find((e) => e.type === 'turn-finished') as { turnId: string }).turnId
-    expect(await h.provider.send({ ...request, threadId: 'b' })).toMatchObject({ ok: false, error: expect.stringContaining('finishing a reply') })
-    expect(h.provider.busy()).toBe(true)
-    h.provider.replyFinished(turnId)
-    setQuery()
-    expect(await h.provider.send({ ...request, threadId: 'b' })).toEqual({ ok: true, value: null })
-    await tick()
+    expect(runs).toHaveLength(2)
+    expect(runs[0]!.options.effort).toBeUndefined()
+    expect(runs[1]!.options.effort).toBe('high')
+    // The first had no one to hear about; the second hears of the first.
+    expect(runs[0]!.sent[0]!.message.content).toBe('add bats')
+    expect(runs[1]!.sent[0]!.message.content).toContain('"conversation":"Enemies"')
+    // The first hears of the second with its next tool result, once.
+    const opts = { signal: new AbortController().signal }
+    const after = runs[0]!.options.hooks!.PostToolUse!.find((m) => !m.matcher)!.hooks[0]!
+    const read = { hook_event_name: 'PostToolUse', tool_use_id: 'r', session_id: 's', transcript_path: '', cwd, tool_name: 'Read', tool_input: {}, tool_response: '' } as const
+    expect(await after(read, 'r', opts)).toMatchObject({ hookSpecificOutput: { additionalContext: expect.stringContaining('"Menu" started working: title screen') } })
+    expect(await after(read, 'r', opts)).toEqual({})
+    // A file one is writing is held once for the other.
+    const write = (run: number, event: 'PreToolUse' | 'PostToolUse') => runs[run]!.options.hooks![event]!.find((m) => m.matcher === 'Write|Edit|MultiEdit')!.hooks[0]!
+    const call = { ...read, tool_name: 'Write', tool_input: { file_path: resolve(cwd, 'no-such-dir/Bat.ts'), content: 'x' } }
+    expect(await write(0, 'PreToolUse')({ ...call, hook_event_name: 'PreToolUse' }, 'w', opts)).toEqual({})
+    await write(0, 'PostToolUse')(call, 'w', opts)
+    expect(await write(1, 'PreToolUse')({ ...call, hook_event_name: 'PreToolUse' }, 'w', opts)).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('"Enemies" is working on no-such-dir/Bat.ts') } })
+    expect(await write(1, 'PreToolUse')({ ...call, hook_event_name: 'PreToolUse' }, 'w', opts)).toEqual({})
+    runs[0]!.say(result())
+    runs[1]!.say(result())
+    await vi.waitFor(() => expect(h.events.filter((e) => e.type === 'turn-finished')).toHaveLength(2))
     await h.provider.shutdown()
+  })
+
+  it('hands a message to the reply in progress, says when Claude read it, and goes on with one that came at the last moment', async () => {
+    const h = harness()
+    const runs = openQueries()
+    const one = '11111111-1111-4111-8111-111111111111'
+    const two = '22222222-2222-4222-8222-222222222222'
+    const three = '33333333-3333-4333-8333-333333333333'
+    expect(await h.provider.steer({ threadId: 't', id: one, text: 'x', context: null })).toMatchObject({ ok: false })
+    await h.provider.send(request)
+    await tick()
+    const run = runs[0]!
+    expect(run.options.extraArgs).toEqual({ 'replay-user-messages': null })
+    expect(await h.provider.steer({ threadId: 't', id: one, text: 'make it blue', context: null })).toEqual({ ok: true, value: null })
+    await tick()
+    expect(run.sent[1]).toMatchObject({ uuid: one, priority: 'next', message: { content: expect.stringContaining('make it blue') } })
+    expect(h.events.some((e) => e.type === 'steer')).toBe(false)
+    run.say(frame({ type: 'user', isReplay: true, uuid: one, message: { role: 'user', content: 'make it blue' }, parent_tool_use_id: null }))
+    await vi.waitFor(() => expect(h.events.at(-1)).toEqual({ threadId: 't', type: 'steer', id: one, state: 'read' }))
+    // This one crosses the result on the way: the reply is not over.
+    await h.provider.steer({ threadId: 't', id: two, text: 'and bigger', context: null })
+    run.say(result())
+    await tick()
+    expect(h.events.some((e) => e.type === 'turn-finished')).toBe(false)
+    run.say(frame({ ...(result(3) as object), user_message_uuids: [two] }))
+    await vi.waitFor(() => expect(h.events.at(-1)).toMatchObject({ type: 'turn-finished', outcome: 'completed', usage: { inputTokens: 30 }, totals: { input: 30 } }))
+    expect(h.events.at(-2)).toEqual({ threadId: 't', type: 'steer', id: two, state: 'read' })
+    // Stopped before Claude read it: said, so the panel can keep the message.
+    await h.provider.send(request)
+    await tick()
+    await h.provider.steer({ threadId: 't', id: three, text: 'one more', context: null })
+    const stopping = h.provider.interrupt('t')
+    await tick()
+    runs[1]!.end()
+    await stopping
+    expect(h.events.slice(-2)).toMatchObject([{ type: 'steer', id: three, state: 'missed' }, { type: 'turn-finished', outcome: 'interrupted' }])
+    await h.provider.shutdown()
+  })
+
+  it('goes on with a conversation kept from an earlier run, and starts fresh when Claude Code no longer has it', async () => {
+    const h = harness()
+    const q = setQuery([init, result(5)])
+    const resume = { sessionId: 'abcdef01-2345', totals: { input: 40, output: 4, cost: 0.04 } }
+    await h.provider.send({ ...request, threadId: 'kept', resume })
+    await tick()
+    expect(q.options().resume).toBe('abcdef01-2345')
+    // Only this reply's usage, not the whole session again.
+    expect(h.events.at(-1)).toMatchObject({ type: 'turn-finished', usage: { inputTokens: 10, outputTokens: 1 } })
+    let calls = 0
+    mock.query.mockImplementation((args: { options: Options }) => {
+      const first = calls++ === 0
+      if (!first) expect(args.options.resume).toBeUndefined()
+      return Object.assign((async function* () {
+        if (first) yield frame({ ...(result(0) as object), subtype: 'error_during_execution', is_error: true, errors: ['No conversation found with session ID: abcdef01-2345'] })
+        else { yield init; yield result() }
+      })(), { close: vi.fn(), supportedModels: vi.fn().mockResolvedValue([]) })
+    })
+    await h.provider.send({ ...request, threadId: 'gone', resume })
+    await vi.waitFor(() => expect(h.events.at(-1)).toMatchObject({ threadId: 'gone', type: 'turn-finished', outcome: 'completed' }))
+    expect(calls).toBe(2)
+    expect(h.events.some((e) => e.type === 'notice' && e.text.includes('no longer has this older conversation'))).toBe(true)
+    expect(h.events.filter((e) => e.threadId === 'gone' && e.type === 'turn-finished')).toHaveLength(1)
+    await h.provider.shutdown()
+  })
+
+  it('is busy (nothing may be restored) until the restore point after a reply is saved, without holding anyone', async () => {
+    const events: AgentEvent[] = []
+    const provider = new ClaudeProvider({ emit: (e) => events.push(e), invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => cwd, checkpoints: { create: async () => 'cp' } })
+    setQuery()
+    await provider.send({ ...request, threadId: 'a' })
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('turn-finished'))
+    expect(provider.busy()).toBe(true)
+    expect(await provider.send({ ...request, threadId: 'b' })).toEqual({ ok: true, value: null })
+    // The same conversation's next message follows right away, even while its process is closing.
+    expect(await provider.send({ ...request, threadId: 'a' })).toEqual({ ok: true, value: null })
+    await vi.waitFor(() => expect(events.filter((e) => e.type === 'turn-finished')).toHaveLength(3))
+    await provider.shutdown()
   })
 
   it('tells Claude which of its replies the user undid, and which files are back', async () => {

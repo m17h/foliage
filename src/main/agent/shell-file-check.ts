@@ -87,13 +87,13 @@ export async function listCheckable(root: string, checkable = true): Promise<Sta
 /**
  * Checks project files changed between two lists; a message for the agent, or null when all are fine.
  * `texts`: files that keep a `hand` record as they were before (what the user set by hand that the
- * command dropped is said first, as for Claude's own writes).
+ * command dropped is said first, as for Claude's own writes). `skip`: files someone else changed.
  */
-export async function checkChangedFiles(root: string, before: Stamps, after: Stamps, texts: ReadonlyMap<string, string> = new Map()): Promise<string | null> {
+export async function checkChangedFiles(root: string, before: Stamps, after: Stamps, texts: ReadonlyMap<string, string> = new Map(), skip: (path: string) => boolean = () => false): Promise<string | null> {
   const problems: string[] = []
   let more = 0
   for (const [path, stamp] of after) {
-    if (before.get(path) === stamp || !projectFileKind(path)) continue
+    if (before.get(path) === stamp || !projectFileKind(path) || skip(path)) continue
     let text: string
     try { text = await readFile(join(root, path), 'utf8') } catch { continue }
     const file = join(root, path)
@@ -120,11 +120,14 @@ interface Snapshot {
   hand: Map<string, string>
   /** The editor-write number when the list was taken (editor-writes.ts). */
   since: number
+  /** When it was taken (ms): what another conversation changed after it is not this command's. */
+  at: number
 }
 
 /** The list, and the scenes in it that hold locks. */
 export async function takeSnapshot(root: string, maxKept = MAX_KEPT_BYTES): Promise<Snapshot> {
   const since = editorWriteSeq()
+  const at = Date.now()
   const stamps = await listCheckable(root, false)
   const locked = new Map<string, Buffer>()
   const unchecked: string[] = []
@@ -151,7 +154,7 @@ export async function takeSnapshot(root: string, maxKept = MAX_KEPT_BYTES): Prom
     if (read > maxKept) { unchecked.push(path); continue }
     if (lockedScene(bytes.toString('utf8'))) locked.set(path, bytes)
   }
-  return { stamps, locked, unchecked, hand, since }
+  return { stamps, locked, unchecked, hand, since, at }
 }
 
 const say = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -211,8 +214,11 @@ export class ShellFileCheck {
   private readonly pending = new Map<string, Promise<Snapshot | Error>>()
   private readonly holds = new Map<string, () => void>()
   private last: Promise<Snapshot | Error> | null = null
-  /** `typeReport`: game code files a command changed are type-checked too (file-check-hook.ts). */
-  constructor(private readonly root: string, private readonly maxKept = MAX_KEPT_BYTES, private readonly typeReport?: TypeReport) {}
+  /**
+   * `typeReport`: game code files a command changed are type-checked too (file-check-hook.ts).
+   * `others`: whether another conversation changed a file since then (it is neither this command's nor its problem).
+   */
+  constructor(private readonly root: string, private readonly maxKept = MAX_KEPT_BYTES, private readonly typeReport?: TypeReport, private readonly others: (path: string, since: number) => boolean = () => false) {}
 
   /** Before a command runs: resolves once the list is taken (the command must not start earlier). */
   async start(toolUseId: string): Promise<void> {
@@ -248,8 +254,8 @@ export class ShellFileCheck {
         }
       }
       const { messages, failures, keptAside } = await guardLocks(this.root, before, now)
-      const problems = await checkChangedFiles(this.root, before.stamps, now.stamps, before.hand)
-      const types = await this.typesAfter(before.stamps, now.stamps)
+      const problems = await checkChangedFiles(this.root, before.stamps, now.stamps, before.hand, (path) => this.others(path, before.at))
+      const types = await this.typesAfter(before, now.stamps)
       const unchecked = [...new Set(before.unchecked.filter((p) => before.stamps.get(p) !== now.stamps.get(p)))]
       const notices: string[] = []
       if (failures.length) {
@@ -269,9 +275,9 @@ export class ShellFileCheck {
   }
 
   /** Type errors when the command changed (made, edited or removed) game code. */
-  private async typesAfter(before: Stamps, now: Stamps): Promise<string | null> {
+  private async typesAfter({ stamps: before, at }: Snapshot, now: Stamps): Promise<string | null> {
     if (!this.typeReport) return null
-    const changed = [...new Set([...before.keys(), ...now.keys()])].filter((path) => before.get(path) !== now.get(path) && isGameCodePath(path)).sort()
+    const changed = [...new Set([...before.keys(), ...now.keys()])].filter((path) => before.get(path) !== now.get(path) && isGameCodePath(path) && !this.others(path, at)).sort()
     return changed.length ? this.typeReport(this.root, changed).catch(() => null) : null
   }
 
@@ -281,6 +287,7 @@ export class ShellFileCheck {
     const paths = new Set([...before.stamps.keys(), ...now.stamps.keys()])
     for (const path of paths) {
       if (before.stamps.get(path) === now.stamps.get(path)) continue
+      if (this.others(path, before.at)) continue
       const editor = lastEditorWrite(path, before.since)
       if (editor) {
         const bytes = await readFile(join(this.root, path)).catch(() => null)

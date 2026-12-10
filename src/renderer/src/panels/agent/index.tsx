@@ -4,13 +4,14 @@
  */
 import { useEffect } from 'react'
 import type { KeyboardEvent } from 'react'
-import { Panel, isMac } from '@/components/ui'
+import { ConfirmDialog, Panel, Spinner, isMac } from '@/components/ui'
 import { agentStore, selectActiveThread, selectProvider, useAgentStore } from '@/store/agent'
 import { Composer } from './Composer'
+import { ConversationList } from './ConversationList'
 import { AgentHeader } from './Header'
 import { CheckingState, EmptyConversation, NotInstalledState, SignInState } from './Setup'
 import { Transcript } from './Transcript'
-import { answerPermission } from './lib/ui-store'
+import { answerPermission, useAgentUi } from './lib/ui-store'
 import './agent.css'
 
 type PanelState = 'checking' | 'missing' | 'signin' | 'ready'
@@ -30,7 +31,26 @@ function onPanelKeyDown(event: KeyboardEvent<HTMLElement>) {
   answerPermission(pending.permission.requestId, isDeny ? 'deny' : event.shiftKey ? 'allow-always' : 'allow')
 }
 
+/** Deleting a conversation asks first: it can't be brought back. The game keeps what Claude made in it. */
+function DeleteConversation() {
+  const id = useAgentUi((s) => s.deleting)
+  const askDelete = useAgentUi((s) => s.askDelete)
+  const thread = useAgentStore((s) => s.threads.find((t) => t.id === id) ?? null)
+  return (
+    <ConfirmDialog
+      open={thread !== null}
+      onOpenChange={(open) => { if (!open) askDelete(null) }}
+      title={`Delete “${thread?.title ?? ''}”?`}
+      description={`${thread?.running ? 'Claude is still working in it and will be stopped. ' : ''}The conversation is removed for good. Everything Claude made in your game stays, but its replies can no longer be undone from here.`}
+      confirmLabel="Delete"
+      danger
+      onConfirm={() => { if (id) agentStore.getState().deleteThread(id) }}
+    />
+  )
+}
+
 export function AgentPanel() {
+  const listOpen = useAgentUi((s) => s.listOpen)
   const providers = useAgentStore((s) => s.providers)
   const provider = useAgentStore((s) => selectProvider(s, 'claude'))
   const thread = useAgentStore(selectActiveThread)
@@ -58,11 +78,17 @@ export function AgentPanel() {
       {state === 'missing' ? <NotInstalledState provider={provider} /> : null}
       {state === 'signin' && provider ? <SignInState provider={provider} /> : null}
       {ready ? (
-        <>
-          {thread.items.length === 0 ? <EmptyConversation threadId={thread.id} /> : <Transcript thread={thread} />}
-          <Composer thread={thread} provider={provider} />
-        </>
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div key={thread.id} className="agent-fade-in flex min-h-0 flex-1 flex-col" inert={listOpen}>
+            {!thread.loaded ? (
+              <div className="flex flex-1 items-center justify-center text-fg-subtle"><Spinner size={16} label="Opening the conversation" /></div>
+            ) : thread.items.length === 0 ? <EmptyConversation threadId={thread.id} /> : <Transcript thread={thread} />}
+            <Composer thread={thread} provider={provider} />
+          </div>
+          {listOpen ? <div className="agent-list-in absolute inset-0 z-10"><ConversationList onClose={() => useAgentUi.getState().setListOpen(false)} /></div> : null}
+        </div>
       ) : null}
+      <DeleteConversation />
     </Panel>
   )
 }

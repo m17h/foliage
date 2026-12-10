@@ -383,6 +383,85 @@ export const scenarios = [
     },
   },
   {
+    name: 'AI conversations: reasoning level, a second one with its own, tabs, the queue, rename in the list, kept when the project opens again, delete',
+    async run(t) {
+      const { app } = t
+      const A = `${S}.agent.getState()`
+      const folder = await newProject(t, '3d')
+      const say = (text, name) => app.call('dev:scriptedChat', { text, calls: [['scene.createEntity', { preset: 'box', name }]] }, 90_000)
+      const active = `${A}.threads.find((x) => x.id === ${A}.activeThreadId)`
+
+      // Reasoning: a click on the third bar.
+      await app.click(`button[aria-label^='Model and reasoning']`)
+      await app.click(`[role=slider][aria-label='Reasoning level'] button[aria-label='High']`)
+      await app.waitFor(`${active}.settings.effort === 'high'`, 'the reasoning level to be High')
+      await app.key('Escape')
+      await app.waitFor(`document.querySelector("button[aria-label^='Model and reasoning']").textContent.includes('High')`, 'the composer to show the level')
+      expect((await say('Make a red crate', 'Crate'))?.outcome === 'completed', 'The first scripted reply did not complete.')
+      const first = await app.eval(`${A}.activeThreadId`)
+
+      // A second conversation: its own settings, and tabs for both.
+      await app.click(`[data-agent-panel] button[aria-label='New conversation']`)
+      await app.waitFor(`${A}.activeThreadId !== ${JSON.stringify(first)}`, 'a new conversation')
+      await app.waitFor(`document.querySelectorAll('[data-conversation-tab]').length === 2`, 'two tabs')
+      await app.click(`button[aria-label^='Model and reasoning']`)
+      await app.click(`[role=slider][aria-label='Reasoning level'] button[aria-label='Low']`)
+      await app.key('Escape')
+      await app.waitFor(`${active}.settings.effort === 'low' && ${A}.threads.find((x) => x.id === ${JSON.stringify(first)}).settings.effort === 'high'`, 'each conversation to keep its own level')
+      expect((await say('Make a blue ball', 'Ball'))?.outcome === 'completed', 'The second scripted reply did not complete.')
+      const second = await app.eval(`${A}.activeThreadId`)
+
+      // While Claude works: Enter steers, Alt+Enter queues (the reply is only pretended here).
+      await app.eval(`${S}.agent.setState((s) => ({ threads: s.threads.map((x) => (x.id === ${JSON.stringify(second)} ? { ...x, running: true, startedAt: Date.now() } : x)) }))`)
+      await app.waitFor(`document.querySelector('.agent-composer')?.innerText.includes('Claude is working')`, 'the composer to say Claude is working')
+      await app.click(`[data-agent-panel] textarea`)
+      await app.type('Then a green cone')
+      await app.waitFor(`[...document.querySelectorAll('.agent-composer button')].some((b) => b.textContent === 'Steer')`, 'the Steer button')
+      await app.click({ text: 'Queue', selector: '.agent-composer button' })
+      await app.waitFor(`document.querySelector('[data-testid=agent-queue]')?.innerText.includes('Then a green cone')`, 'the message to wait in the queue')
+      await app.click(`[data-testid=agent-queue] button[aria-label='Edit']`)
+      await app.waitFor(`document.querySelector('[data-agent-panel] textarea').value === 'Then a green cone' && !document.querySelector('[data-testid=agent-queue]')`, 'the message to come back to be edited')
+      await app.eval(`${S}.agent.setState((s) => ({ threads: s.threads.map((x) => (x.id === ${JSON.stringify(second)} ? { ...x, running: false, startedAt: null } : x)) }))`)
+
+      // The list: both are there; rename the first, go to it.
+      await app.click(`button[aria-label='All conversations']`)
+      const row = `[data-conversation-row='${first}']`
+      await app.waitFor(`document.querySelector(${JSON.stringify(row)})`, 'the list of conversations')
+      await app.eval(`document.querySelector(${JSON.stringify(`${row} button[aria-label='Rename']`)}).click()`)
+      await app.waitFor(`document.activeElement?.getAttribute('aria-label') === 'Conversation name'`, 'the name field')
+      await app.key('a', ['control'])
+      await app.type('Crates')
+      await app.key('Enter')
+      await app.waitFor(`${A}.threads.find((x) => x.id === ${JSON.stringify(first)}).title === 'Crates'`, 'the new name')
+      await app.click({ text: 'Crates', selector: `${row} button` })
+      await app.waitFor(`${A}.activeThreadId === ${JSON.stringify(first)} && !document.querySelector("[aria-label='All conversations'][role=region]")`, 'the first conversation to show')
+
+      // Close its tab, then the project: both conversations are there when it opens again.
+      await app.eval(`document.querySelector(${JSON.stringify(`[data-conversation-tab='${first}'] button[aria-label^='Close']`)}).click()`)
+      await app.waitFor(`${A}.activeThreadId === ${JSON.stringify(second)} && !${A}.threads.find((x) => x.id === ${JSON.stringify(first)}).open`, 'the tab to close')
+      await app.eval(`${S}.project.getState().close()`, 30_000)
+      await app.waitFor(`!${S}.project.getState().project && ${A}.threads.length === 1`, 'the project to close')
+      await app.eval(`window.__foliageOpenProject(${JSON.stringify(folder)})`, 60_000)
+      await waitForEditor(t)
+      await app.waitFor(`${A}.activeThreadId === ${JSON.stringify(second)} && ${active}.loaded`, 'the open conversation to come back')
+      const kept = await app.eval(`({ said: ${active}.items.filter((i) => i.kind === 'user').map((i) => i.text), effort: ${active}.settings.effort, titles: ${A}.threads.map((x) => x.title) })`)
+      expect(kept.said.includes('Make a blue ball') && kept.effort === 'low', `The conversation came back as ${JSON.stringify(kept)}.`)
+      expect(kept.titles.includes('Crates'), `The closed conversation is missing: ${JSON.stringify(kept.titles)}.`)
+
+      // Undo still works on a reply from before.
+      await app.click({ text: 'Undo Claude’s changes', selector: 'button' }, 30_000)
+      await app.click({ text: 'Undo changes', selector: 'section[aria-label="Undo Claude’s changes"] button' })
+      await app.waitFor(`!${S}.scene.getState().doc.entities.some((e) => e.name === 'Ball') && ${S}.scene.getState().doc.entities.some((e) => e.name === 'Crate')`, 'only the ball to be undone', 30_000)
+
+      // Delete asks first.
+      await app.click(`button[aria-label='All conversations']`)
+      await app.waitFor(`document.querySelector(${JSON.stringify(row)})`, 'the list again')
+      await app.eval(`document.querySelector(${JSON.stringify(`${row} button[aria-label='Delete']`)}).click()`)
+      await app.click({ text: 'Delete', selector: '[role=alertdialog] button, [role=dialog] button' })
+      await app.waitFor(`!${A}.threads.some((x) => x.id === ${JSON.stringify(first)})`, 'the conversation to be deleted')
+    },
+  },
+  {
     name: 'Exports a game with a web version',
     timeoutMs: 180_000,
     async run(t) {

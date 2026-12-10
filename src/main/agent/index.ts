@@ -1,13 +1,14 @@
 import { join } from 'node:path'
 import { app, shell } from 'electron'
-import type { AgentEvent, AgentProviderStatus, AgentReplyReport, AgentRestoreRequest, AgentUsage } from '../../shared/agent'
+import type { AgentConversationRecord, AgentEvent, AgentProviderStatus, AgentReplyReport, AgentRestoreRequest, AgentUsage } from '../../shared/agent'
 import type { Result } from '../../shared/project'
 import { emit, handle } from '../context'
 import { invokeEngine } from '../engine-rpc'
 import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
 import { agentConnections } from '../connections'
 import { ClaudeProvider } from './claude'
-import { CheckpointError, CheckpointManager, type RestoreScope } from './checkpoints'
+import { CheckpointError, CheckpointManager, projectCheckpointDir, type RestoreScope } from './checkpoints'
+import { ConversationStore } from './conversation-store'
 import { replyLedger } from './reply-ledger'
 import { pruneRefused } from './scene-lock-guard'
 import { editorWriteSeq, pathKey } from '../project/editor-writes'
@@ -20,6 +21,14 @@ const checkpoints = () => (checkpointManager ??= new CheckpointManager(join(app.
   // A file too large to keep a copy of is never deleted outright: it goes to the system trash.
   trash: (path) => shell.trashItem(path),
 }))
+/** Each project's kept conversations (conversation-store.ts), by its folder under the app's user data. */
+const conversationStores = new Map<string, ConversationStore>()
+function conversationsOf(projectDir: string): ConversationStore {
+  const dir = projectCheckpointDir(join(app.getPath('userData'), 'conversations'), projectDir)
+  let store = conversationStores.get(dir)
+  if (!store) conversationStores.set(dir, (store = new ConversationStore(dir)))
+  return store
+}
 const claude = new ClaudeProvider({ emit: (event) => { emit('agent:event', event); for (const listener of listeners) listener(event) }, invokeEngine, getProjectDir: () => getCurrentProject()?.path ?? null, connections: agentConnections,
   checkpoints: { create: async (projectDir) => (await checkpoints().for(projectDir).create('before-reply')).id } })
 const codex: AgentProviderStatus = { id: 'codex', label: 'Codex', supported: false, installed: false,
@@ -43,12 +52,12 @@ const isRestoreRequest = (r: unknown): r is AgentRestoreRequest => {
 }
 const replyReport = (r: unknown): AgentReplyReport | null => {
   const o = r as Partial<Record<keyof AgentReplyReport, unknown>> | null
-  if (!o || typeof o.turnId !== 'string' || o.turnId.length >= 100 || !(o.ai === null || paths(o.ai)) || !paths(o.user)) return null
+  if (!o || typeof o.turnId !== 'string' || o.turnId.length >= 100 || !(o.ai === null || paths(o.ai)) || !paths(o.user) || !(o.others === undefined || paths(o.others))) return null
   const actions: Record<string, string[]> = {}
   if (o.actions && typeof o.actions === 'object') {
     for (const [id, files] of Object.entries(o.actions as Record<string, unknown>).slice(0, 5000)) if (id.length < 200 && paths(files)) actions[id] = files
   }
-  return { turnId: o.turnId, ai: o.ai, user: o.user, actions }
+  return { turnId: o.turnId, ai: o.ai, user: o.user, others: o.others ?? [], actions }
 }
 /**
  * Which files a restore covers: those Claude changed in the reply (reply-ledger.ts), others
@@ -90,6 +99,23 @@ export function registerAgentIpc(): void {
       return request?.provider === 'claude' ? await claude.send(request) : { ok: false, error: 'Codex support is coming later.' }
     } catch { return { ok: false, error: 'The agent host could not accept this message.' } }
   })
+  handle('agent:steer', async (request) => {
+    try { return await claude.steer(request) } catch { return { ok: false, error: 'The agent host could not accept this message.' } }
+  })
+  handle('agent:listConversations', async () => {
+    const project = getCurrentProject()
+    return project ? conversationsOf(project.path).list() : []
+  })
+  handle('agent:readConversation', async (id) => {
+    const project = getCurrentProject()
+    return project && typeof id === 'string' ? conversationsOf(project.path).read(id) : null
+  })
+  handle('agent:saveConversation', async (project, record) => {
+    if (typeof project === 'string' && project) await conversationsOf(project).save(record as AgentConversationRecord)
+  })
+  handle('agent:deleteConversation', async (project, id) => {
+    if (typeof project === 'string' && project && typeof id === 'string') await conversationsOf(project).delete(id)
+  })
   handle('agent:interrupt', async (id) => { await claude.interrupt(id).catch(() => undefined) })
   handle('agent:respondPermission', (response) => { claude.respondPermission(response) })
   handle('agent:disposeThread', async (id) => { await claude.disposeThread(id).catch(() => undefined) })
@@ -102,7 +128,7 @@ export function registerAgentIpc(): void {
       return await withCheckpoints(async (store) => {
         const seq = editorWriteSeq()
         const saved = await store.create('after-reply')
-        if (report) replyLedger.finish(report.turnId, seq, report.ai ? { ai: report.ai, user: report.user, actions: report.actions } : null)
+        if (report) replyLedger.finish(report.turnId, seq, report.ai ? { ai: report.ai, user: report.user, others: report.others, actions: report.actions } : null)
         let changed = 0
         if (typeof since === 'string' && (await store.has(since))) {
           if (report) {
@@ -113,7 +139,7 @@ export function registerAgentIpc(): void {
         return { id: saved.id, changed }
       })
     } finally {
-      // Other conversations may start now (claude.ts holds them while the reply finishes).
+      // The reply is settled: files may be restored again (claude.ts `busy`).
       if (report) claude.replyFinished(report.turnId)
     }
   })
@@ -150,6 +176,7 @@ export function registerAgentIpc(): void {
 export async function shutdownAgents(): Promise<void> {
   await projectReset
   await claude.shutdown()
+  await Promise.all([...conversationStores.values()].map((store) => store.flush()))
 }
 
 export interface LiveTurnReport {

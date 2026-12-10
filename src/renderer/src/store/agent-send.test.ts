@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AgentRestorePlan, AgentSendRequest } from '@shared/agent'
+import type { AgentEvent, AgentRestorePlan, AgentSendRequest } from '@shared/agent'
 import type { SaveReport } from './flush-editor'
 
 const saves = vi.hoisted(() => ({ next: { ok: true, unsaved: [] } as SaveReport }))
@@ -57,14 +57,187 @@ describe('sending waits for the editor to have saved what the user sees', () => 
   })
 })
 
-describe('one conversation changes the project at a time', () => {
-  it('refuses to send while another conversation is working', async () => {
-    agent.agentStore.setState((s) => ({ threads: s.threads.map((t) => ({ ...t, running: true, items: [{ kind: 'user', id: 'u', text: 'hi' }] })) }))
+const threadOf = (id: string) => store().threads.find((t) => t.id === id)!
+const event = (e: Record<string, unknown> & { threadId: string }) =>
+  agent.agentStore.setState((s) => ({ threads: s.threads.map((t) => (t.id === e.threadId ? agent.reduceThread(t, e as unknown as AgentEvent) : t)) }))
+/** Claude's reply ends (as main says it), and the editor saves after it. */
+async function ends(threadId: string, outcome = 'completed') {
+  event({ threadId, type: 'turn-finished', turnId: 'turn', outcome, error: null, usage: null })
+  await store().finishReply(threadId, 'turn')
+  await new Promise((r) => setTimeout(r, 0))
+}
+
+describe('several conversations at once', () => {
+  it('sends while another works, each with its own model, reasoning and mode', async () => {
+    const first = store().activeThreadId
+    store().setModel('opus')
+    store().setEffort('high')
+    expect(await store().send('add bats')).toBe(true)
     store().newThread()
-    expect(store().threads).toHaveLength(2)
-    expect(await store().send('another thing')).toBe(false)
-    expect(sends()).toEqual([])
-    expect(store().threads.at(-1)!.items.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('another conversation') })
+    const second = store().activeThreadId
+    expect(second).not.toBe(first)
+    // A new one starts with the last choices; changing them leaves the other alone.
+    store().setEffort('low')
+    store().setPermissionMode('auto')
+    expect(await store().send('title screen')).toBe(true)
+    expect(sends().map((r) => [r.threadId, r.title, r.model, r.effort, r.permissionMode])).toEqual([
+      [first, 'add bats', 'opus', 'high', 'accept-edits'], [second, 'title screen', 'opus', 'low', 'auto'],
+    ])
+    expect(threadOf(first).settings.effort).toBe('high')
+    expect(store().threads.filter((t) => t.running)).toHaveLength(2)
+    store().setModel(null)
+    store().setEffort(null)
+    store().setPermissionMode('accept-edits')
+  })
+
+  it('closing a tab keeps the conversation, a working one stays, deleting stops and forgets it', async () => {
+    const first = store().activeThreadId
+    await store().send('one')
+    store().closeThread(first)
+    expect(threadOf(first).open).toBe(true)
+    await ends(first)
+    store().newThread()
+    const second = store().activeThreadId
+    store().selectThread(first)
+    store().closeThread(first)
+    expect(threadOf(first)).toMatchObject({ open: false })
+    expect(store().activeThreadId).toBe(second)
+    store().renameThread(first, '  My   bats ')
+    expect(threadOf(first)).toMatchObject({ title: 'My bats', renamed: true })
+    store().deleteThread(first)
+    expect(store().threads.map((t) => t.id)).toEqual([second])
+    expect(invoke).toHaveBeenCalledWith('agent:disposeThread', first)
+    store().deleteThread(second)
+    expect(store().threads).toHaveLength(1)
+    expect(store().threads[0]!.id).toBe(store().activeThreadId)
+  })
+})
+
+describe('steering and queueing while Claude works', () => {
+  it('hands a message to the reply in progress, and shows when it was read', async () => {
+    const id = store().activeThreadId
+    await store().send('build a house')
+    expect(await store().steer('make it red')).toBe(true)
+    const steer = invoke.mock.calls.find((c) => c[0] === 'agent:steer')![1] as { id: string; text: string; threadId: string }
+    expect(steer).toMatchObject({ threadId: id, text: 'make it red' })
+    expect(threadOf(id).items.at(-1)).toMatchObject({ kind: 'user', id: steer.id, steer: 'sending' })
+    event({ threadId: id, type: 'steer', id: steer.id, state: 'read' })
+    expect(threadOf(id).items.at(-1)).toMatchObject({ steer: 'read' })
+    expect(sends()).toHaveLength(1)
+  })
+
+  it('never loses a message that came too late: it is sent as the next one', async () => {
+    const id = store().activeThreadId
+    await store().send('build a house')
+    invoke.mockImplementation(async (channel: string) => (channel === 'agent:steer' ? { ok: false, error: 'over' } : { ok: true, value: null }))
+    await store().steer('make it red')
+    expect(threadOf(id).queue.map((q) => q.text)).toEqual(['make it red'])
+    await ends(id)
+    expect(sends().map((r) => r.text)).toEqual(['build a house', 'make it red'])
+    expect(threadOf(id).queue).toEqual([])
+  })
+
+  it('sends what waits one by one as replies end', async () => {
+    const id = store().activeThreadId
+    await store().send('one')
+    store().enqueue('two')
+    store().enqueue('three')
+    store().moveQueued(id, threadOf(id).queue[1]!.id, 0)
+    expect(sends()).toHaveLength(1)
+    await ends(id)
+    expect(sends().map((r) => r.text)).toEqual(['one', 'three'])
+    await ends(id)
+    expect(sends().map((r) => r.text)).toEqual(['one', 'three', 'two'])
+    await ends(id)
+    expect(sends()).toHaveLength(3)
+  })
+
+  it('holds the queue after a stop until the user goes on, and keeps an unread message in it', async () => {
+    const id = store().activeThreadId
+    await store().send('one')
+    store().enqueue('two')
+    await store().steer('quick note')
+    const steer = invoke.mock.calls.find((c) => c[0] === 'agent:steer')![1] as { id: string }
+    event({ threadId: id, type: 'steer', id: steer.id, state: 'missed' })
+    await ends(id, 'interrupted')
+    expect(sends()).toHaveLength(1)
+    expect(threadOf(id)).toMatchObject({ queueHeld: true, queue: [{ text: 'quick note' }, { text: 'two' }] })
+    expect(threadOf(id).items.some((i) => i.kind === 'user' && i.text === 'quick note')).toBe(false)
+    // Edited away; the rest goes on.
+    expect(store().takeQueued(id, steer.id)?.text).toBe('quick note')
+    await store().resumeQueue(id)
+    expect(sends().map((r) => r.text)).toEqual(['one', 'two'])
+  })
+
+  it('a message that could not be sent keeps its place, and says why', async () => {
+    const id = store().activeThreadId
+    await store().send('one')
+    store().enqueue('two')
+    invoke.mockImplementation(async (channel: string) => (channel === 'agent:send' ? { ok: false, error: 'Claude Code is missing.' } : { ok: true, value: null }))
+    await ends(id)
+    expect(threadOf(id)).toMatchObject({ running: false, queueHeld: true, queue: [{ text: 'two' }] })
+    expect(threadOf(id).items.at(-1)).toMatchObject({ kind: 'notice', text: 'Claude Code is missing.' })
+  })
+
+  it('steers with a waiting message, unless it carries a pixel-art limit', async () => {
+    const id = store().activeThreadId
+    await store().send('one')
+    store().enqueue('two')
+    expect(await store().sendQueued(id, threadOf(id).queue[0]!.id)).toBe(true)
+    expect(threadOf(id).queue).toEqual([])
+    const { setDraftScope, draftScope } = await import('./pixel-scope')
+    const limit = { path: 'art/hero.pixel.json', frames: [1], layer: null, area: null }
+    setDraftScope(id, limit)
+    store().enqueue('only this frame')
+    expect(draftScope(id)).toBeNull()
+    expect(await store().sendQueued(id, threadOf(id).queue[0]!.id)).toBe(false)
+    await ends(id)
+    expect(sends().at(-1)).toMatchObject({ text: 'only this frame', context: { pixelLimit: limit } })
+  })
+})
+
+describe('conversations kept with the project', () => {
+  it('lists them, opens where the user left off, reads messages when shown, and goes on with the session', async () => {
+    const { toRecord } = await import('./agent-persist')
+    await store().send('build a house')
+    const id = store().activeThreadId
+    event({ threadId: id, type: 'session', sessionId: 'session-123', model: 'm' })
+    event({ threadId: id, type: 'text-delta', blockId: 'b', text: 'Here is **your** house.' })
+    event({ threadId: id, type: 'turn-finished', turnId: 'turn', outcome: 'completed', error: null, usage: null, totals: { input: 5, output: 1, cost: 0 } })
+    const record = JSON.parse(JSON.stringify(toRecord(threadOf(id)))) as ReturnType<typeof toRecord>
+    expect(record).toMatchObject({ title: 'build a house', open: true, preview: 'Here is your house.' })
+
+    store().reset()
+    invoke.mockImplementation(async (channel: string) => (channel === 'agent:readConversation' ? record : { ok: true, value: null }))
+    store().addKept([{ id: 'older', title: 'Older', updatedAt: 1, open: false, preview: 'x' }, record])
+    expect(store().activeThreadId).toBe(id)
+    expect(store().threads.map((t) => [t.id, t.loaded])).toEqual([['older', false], [id, false]])
+    // Not before its messages are here.
+    expect(await store().send('too early')).toBe(false)
+    await vi.waitFor(() => expect(threadOf(id).loaded).toBe(true))
+    expect(threadOf(id).items.map((i) => i.kind)).toEqual(['user', 'text'])
+    await store().send('and a garden')
+    expect(sends().at(-1)).toMatchObject({ threadId: id, title: 'build a house', resume: { sessionId: 'session-123', totals: { input: 5, output: 1, cost: 0 } } })
+  })
+
+  it('comes back stopped but undoable when the app closed while Claude worked; nothing is sent by itself', async () => {
+    const { toRecord, fromRecord } = await import('./agent-persist')
+    const id = store().activeThreadId
+    await store().send('build')
+    event({ threadId: id, type: 'turn-started', turnId: 't9' })
+    event({ threadId: id, type: 'checkpoint', turnId: 't9', checkpointId: 'cp-9', error: null })
+    event({ threadId: id, type: 'tool-started', toolCallId: 'w', name: 'Write', kind: 'edit', title: 'Write a.ts', input: { file_path: 'a.ts', content: 'x'.repeat(50_000) } })
+    store().enqueue('then this')
+    await store().steer('unread')
+    const record = JSON.parse(JSON.stringify(toRecord(threadOf(id)))) as ReturnType<typeof toRecord>
+    expect(JSON.stringify(record).length).toBeLessThan(12_000)
+    const back = fromRecord(record, agent.parseSettings)!
+    expect(back.items.map((i) => i.kind)).toEqual(['user', 'tool', 'notice', 'reply-end'])
+    expect(back.items[1]).toMatchObject({ status: 'error', input: { file_path: 'a.ts' } })
+    expect(back.items[3]).toMatchObject({ turnId: 't9', before: 'cp-9', changed: -1 })
+    expect(back.queue.map((q) => q.text)).toEqual(['unread', 'then this'])
+    expect(back.queueHeld).toBe(true)
+    expect(fromRecord({ ...record, data: null }, agent.parseSettings)).toBeNull()
   })
 })
 

@@ -13,20 +13,30 @@ interface AgentUiState {
   expanded: Record<string, boolean>
   /** Decisions sent for a permission request, until the host resolves it. */
   responded: Record<string, AgentPermissionDecision>
+  /** The list of conversations covers the chat. */
+  listOpen: boolean
+  /** The conversation about to be deleted, until the user confirms. */
+  deleting: string | null
   setDraft(threadId: string, text: string): void
   setExpanded(itemId: string, open: boolean): void
+  setListOpen(open: boolean): void
+  askDelete(threadId: string | null): void
 }
 
 export const useAgentUi = create<AgentUiState>((set) => ({
   drafts: {},
   expanded: {},
   responded: {},
+  listOpen: false,
+  deleting: null,
   setDraft(threadId, text) {
     set((state) => (state.drafts[threadId] === text ? state : { drafts: { ...state.drafts, [threadId]: text } }))
   },
   setExpanded(itemId, open) {
     set((state) => ({ expanded: { ...state.expanded, [itemId]: open } }))
   },
+  setListOpen: (listOpen) => set({ listOpen }),
+  askDelete: (deleting) => set({ deleting }),
 }))
 
 /** Answers a permission request once (repeat clicks / key presses are ignored). */
@@ -38,5 +48,6 @@ export function answerPermission(requestId: string, decision: AgentPermissionDec
 
 /** Asks the composer to take focus (same event the app shell dispatches). */
 export function focusComposer() {
+  useAgentUi.getState().setListOpen(false)
   window.dispatchEvent(new CustomEvent('foliage:focus-agent-input'))
 }

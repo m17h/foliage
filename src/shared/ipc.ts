@@ -13,7 +13,7 @@ import type {
   AgentReplyReport,
   ReplyAction,
   EditOrigin,
-  AgentSendRequest,
+  AgentConversationInfo, AgentConversationRecord, AgentSendRequest, AgentSteerRequest,
 } from './agent'
 import type { ConnectionId, ConnectionOptions, ConnectionsState, ProgramId, ProgramOptions } from './connections'
 import type { DemoCopy, DemoId } from './demos'
@@ -128,6 +128,8 @@ export interface IpcInvokeMap {
   'agent:getStatus': { args: [refresh?: boolean]; result: AgentProviderStatus[] }
   /** Resolves once the turn has been accepted; progress arrives as `agent:event`. */
   'agent:send': { args: [request: AgentSendRequest]; result: Result<null> }
+  /** Hands a message to the reply in progress. An error when there is none (send it as a message instead). */
+  'agent:steer': { args: [request: AgentSteerRequest]; result: Result<null> }
   'agent:interrupt': { args: [threadId: string]; result: void }
   'agent:respondPermission': { args: [response: AgentPermissionResponse]; result: void }
   /** Forgets a thread and stops anything it is running. */
@@ -140,6 +142,12 @@ export interface IpcInvokeMap {
   'agent:restore': { args: [request: AgentRestoreRequest]; result: Result<AgentRestoreOutcome> }
   /** A reply's end is handled without a restore point after it (none before it, or saving failed): other conversations may start. */
   'agent:replyFinished': { args: [turnId: string]; result: void }
+  /** The open project's conversations kept on this computer, newest first (main/agent/conversation-store.ts). */
+  'agent:listConversations': { args: []; result: AgentConversationInfo[] }
+  'agent:readConversation': { args: [id: string]; result: AgentConversationRecord | null }
+  /** Keeps a conversation (`project`: the folder it belongs to, so a late save never lands in another project). */
+  'agent:saveConversation': { args: [project: string, record: AgentConversationRecord]; result: void }
+  'agent:deleteConversation': { args: [project: string, id: string]; result: void }
   /** Everything Claude did in a reply (its turn id), action by action: tool, summary, files and objects touched. */
   'agent:replyActions': { args: [replyId: string]; result: Result<ReplyAction[]> }
 
@@ -293,6 +301,7 @@ export const IPC_INVOKE_CHANNELS = [
   'project:importFiles',
   'agent:getStatus',
   'agent:send',
+  'agent:steer',
   'agent:interrupt',
   'agent:respondPermission',
   'agent:disposeThread',
@@ -300,6 +309,10 @@ export const IPC_INVOKE_CHANNELS = [
   'agent:planRestore',
   'agent:restore',
   'agent:replyFinished',
+  'agent:listConversations',
+  'agent:readConversation',
+  'agent:saveConversation',
+  'agent:deleteConversation',
   'agent:replyActions',
   'motion:listPacks',
   'motion:installPack',

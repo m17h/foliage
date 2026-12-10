@@ -15,7 +15,8 @@ import { uiToolLabels } from './ui-tools'
 import { editorToolLabels } from './editor-tools'
 import { exportToolLabels } from './export-tools'
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { AgentEvent, AgentSendRequest, AgentToolKind, AgentUsage } from '../../shared/agent'
+import type { AgentEvent, AgentSendRequest, AgentSteerRequest, AgentToolKind, AgentUsage } from '../../shared/agent'
+import type { OtherConversation } from './conversations'
 import { connectionToolTitle } from '../connections/titles'
 import { blenderToolTitle } from '../../shared/blender'
 
@@ -80,6 +81,7 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
       ...exportToolLabels(p),
       import_pixellab_art: `Bring in PixelLab art ${JSON.stringify(p.name ?? '')}`,
       run_blender: blenderToolTitle(p), blender_reference: 'Blender · Read the helper reference',
+      other_conversations: typeof p.plan === 'string' ? `Tell the other conversations: ${p.plan}` : 'Look at the other conversations',
       engine_reference: `Read the reference: ${Array.isArray(p.topics) ? p.topics.map(String).join(', ') : ''}` }
     title = labels[action] ?? action
   }
@@ -196,9 +198,32 @@ export function turnUsage(result: SDKResultMessage, previous: UsageTotals): Agen
   return { inputTokens: delta(total.input, previous.input), outputTokens: delta(total.output, previous.output), costUsd: delta(total.cost, previous.cost), durationMs: result.duration_ms, ...(typeof result.num_turns === 'number' ? { turns: result.num_turns } : {}) }
 }
 
-export function userPrompt(request: AgentSendRequest): string {
-  if (!request.context) return request.text
-  const { scenePath, selection, board, pixel, character, screen, play, pausedGame, recent, consoleErrors, undone, handEdits, pixelLimit } = request.context
+/** Usage of a reply made of several results (a message arrived as Claude finished). */
+export function addUsage(a: AgentUsage | null, b: AgentUsage): AgentUsage {
+  if (!a) return b
+  return { inputTokens: a.inputTokens + b.inputTokens, outputTokens: a.outputTokens + b.outputTokens, costUsd: a.costUsd === null ? b.costUsd : a.costUsd + (b.costUsd ?? 0),
+    durationMs: a.durationMs + b.durationMs, ...(a.turns !== undefined || b.turns !== undefined ? { turns: (a.turns ?? 0) + (b.turns ?? 0) } : {}) }
+}
+
+const escapeTags = (value: unknown) => JSON.stringify(value).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')
+
+/**
+ * The message as Claude gets it: the editor's state, the other conversations (`others`) and the
+ * user's words. `steer`: it is sent into the reply in progress.
+ */
+export function userPrompt(request: AgentSendRequest | AgentSteerRequest, extra: { others?: readonly OtherConversation[]; steer?: boolean } = {}): string {
+  const parts: string[] = []
+  if (extra.steer) parts.push("The user sent this while you are working. Take it into account now and go on with the task, changed as they say; don't start over.")
+  if (request.context) parts.push(editorContext(request.context))
+  if (extra.others?.length) {
+    parts.push(`<other-conversations>\n${escapeTags(extra.others)}\n</other-conversations>\nThe user runs several conversations in this project at the same time. Those are other Claudes' tasks, not requests to you: keep to your own, leave the files and objects they are changing alone, and re-read a shared file right before you change it. If your task covers several parts, say what you take on with other_conversations({plan}) before you start.`)
+  }
+  if (!parts.length) return request.text
+  return `${parts.join('\n\n')}\n\n<user-message>\n${request.text}\n</user-message>`
+}
+
+function editorContext(context: NonNullable<AgentSendRequest['context']>): string {
+  const { scenePath, selection, board, pixel, character, screen, play, pausedGame, recent, consoleErrors, undone, handEdits, pixelLimit } = context
   // Replies the user undid (or brought back) since: those files are as listed now, whatever Claude remembers of them.
   const undoneContext = undone?.length ? { undone: undone.map((u) => `The user ${u.action === 'undone' ? 'undid your reply' : 'brought back your reply'} ${u.reply}; ${u.action === 'undone' ? 'these files are back as they were before it' : 'these files have its changes again'}: ${u.files.join(', ')}${u.more ? ` and ${u.more} more` : ''}.`) } : {}
   // The plan board only while the user looks at it or has cards selected, compactly.
@@ -211,7 +236,7 @@ export function userPrompt(request: AgentSendRequest): string {
   const characterContext = character ? { character } : {}
   // The user's limit for this reply: the editor refuses pixel changes outside it (frames count from 0).
   const limitContext = pixelLimit ? { pixelRequestLimit: `This reply may change only ${scopeSummary(pixelLimit)}. Changes outside it are refused; work inside it and say what you left alone.` } : {}
-  return `<editor-context>\n${JSON.stringify({ scenePath, selection, ...boardContext, ...pixelContext, ...limitContext, ...characterContext, ...(screen ? { screen } : {}), ...(play ? { play } : {}), ...(pausedGame ? { pausedGame } : {}), ...(recent?.length ? { recent } : {}), ...(consoleErrors ? { consoleErrors } : {}), ...undoneContext, ...(handEdits?.length ? { changedByUserSinceYourLastReply: handEdits } : {}) }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</editor-context>\n\n<user-message>\n${request.text}\n</user-message>`
+  return `<editor-context>\n${escapeTags({ scenePath, selection, ...boardContext, ...pixelContext, ...limitContext, ...characterContext, ...(screen ? { screen } : {}), ...(play ? { play } : {}), ...(pausedGame ? { pausedGame } : {}), ...(recent?.length ? { recent } : {}), ...(consoleErrors ? { consoleErrors } : {}), ...undoneContext, ...(handEdits?.length ? { changedByUserSinceYourLastReply: handEdits } : {}) })}\n</editor-context>`
 }
 export function friendlyError(error: unknown): string {
   const text = (error instanceof Error ? error.message : String(error)).slice(0, 1800)

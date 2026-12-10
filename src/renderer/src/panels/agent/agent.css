@@ -153,30 +153,111 @@
 
 /* --- activity --------------------------------------------------------------- */
 
-@keyframes agent-shimmer {
-  from {
-    background-position: 100% 0;
-  }
+/*
+ * Claude at work: one look wherever it shows (the composer, the chat, tabs, the
+ * list). Text filled with slowly flowing color, and a ring that turns in the
+ * same colors.
+ */
+[data-agent-panel] {
+  --alive-1: #8d98ff;
+  --alive-2: #c39bff;
+  --alive-3: #ff9fc6;
+  --alive-4: #74dcd6;
+}
+
+@property --agent-turn {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes agent-flow {
   to {
-    background-position: -100% 0;
+    background-position: -200% 0;
+  }
+}
+@keyframes agent-turn {
+  to {
+    --agent-turn: 360deg;
   }
 }
 
-/* Live label ("Thinking", "Working"): a slow highlight sweeping over the text. */
-.agent-shimmer {
+.agent-alive {
   background-image: linear-gradient(
-    90deg,
-    var(--color-fg-subtle) 0%,
-    var(--color-fg-subtle) 35%,
-    var(--color-fg) 50%,
-    var(--color-fg-subtle) 65%,
-    var(--color-fg-subtle) 100%
+    100deg,
+    var(--alive-1) 0%,
+    var(--alive-2) 25%,
+    var(--alive-3) 50%,
+    var(--alive-4) 75%,
+    var(--alive-1) 100%
   );
   background-size: 200% 100%;
   background-clip: text;
   -webkit-background-clip: text;
   color: transparent;
-  animation: agent-shimmer 1.8s linear infinite;
+  animation: agent-flow 4s linear infinite;
+}
+
+.agent-ring {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: conic-gradient(from var(--agent-turn), transparent 10%, var(--alive-1) 40%, var(--alive-2) 65%, var(--alive-3) 100%);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  animation: agent-turn 1.1s linear infinite;
+}
+
+/* The composer's edge glows softly while Claude works: the same colors travel around it. */
+.agent-composer::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--agent-turn),
+    transparent 0%,
+    var(--alive-1) 12%,
+    var(--alive-2) 20%,
+    var(--alive-3) 28%,
+    transparent 42%,
+    transparent 100%
+  );
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 400ms var(--ease-out);
+}
+.agent-composer[data-working]::before {
+  opacity: 0.9;
+  animation: agent-turn 5s linear infinite;
+}
+
+/* Names fade out at the edge of a tab instead of ending in dots (one that fits ends before the fade). */
+.agent-tab-name {
+  padding-right: 14px;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent);
+}
+.agent-tabs {
+  scrollbar-width: none;
+}
+
+@keyframes agent-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+.agent-pop-in {
+  animation: agent-pop-in 260ms var(--ease-out);
+}
+@keyframes agent-attention {
+  50% {
+    box-shadow: 0 0 0 4px var(--color-warning-soft);
+  }
+}
+.agent-attention {
+  animation: agent-attention 1.6s ease-in-out infinite;
 }
 
 @keyframes agent-fade-in {
@@ -198,10 +279,21 @@
   animation: agent-rise-in 160ms var(--ease-out);
 }
 
+@keyframes agent-list-in {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+.agent-list-in {
+  animation: agent-list-in 220ms var(--ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .agent-shimmer {
+  .agent-alive,
+  .agent-ring,
+  .agent-attention,
+  .agent-composer[data-working]::before {
     animation: none;
-    background-image: none;
-    color: var(--color-fg-muted);
   }
 }

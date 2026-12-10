@@ -74,7 +74,8 @@ export class ClaudeDiscovery {
   private models: AgentModelOption[] = CLAUDE_MODELS
   rememberModels(models: ModelInfo[]): void {
     if (!models.length) return
-    this.models = models.map((m) => ({ id: m.value, label: m.displayName, description: m.description || null }))
+    this.models = models.map((m) => ({ id: m.value, label: m.displayName, description: m.description || null,
+      efforts: m.supportedEffortLevels ?? (m.supportsEffort ? undefined : null) }))
     if (this.cached) this.cached.value = { ...this.cached.value, models: this.models }
   }
   invalidate(): void { this.cached = undefined }

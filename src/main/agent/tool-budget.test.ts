@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { blenderTools } from '../blender/tool'
 import { pixelLabImportTool } from '../connections/pixellab/adapter'
+import { conversationTool } from './conversation-tool'
+import { Conversations } from './conversations'
 import { createEngineServer } from './engine-tools'
 import { referenceFor, REFERENCE_TOPICS } from './reference-tool'
 
@@ -42,6 +44,7 @@ type Listed = { name: string; description?: string; inputSchema: unknown }
 /** The tool definitions exactly as the engine's MCP server lists them to Claude Code. */
 async function listedTools(): Promise<Listed[]> {
   const extra = [
+    conversationTool(new Conversations(), 'test'),
     ...blenderTools({ run: async () => { throw new Error('not in tests') } }, undefined),
     pixelLabImportTool({} as never, (async () => { throw new Error('not in tests') }) as never),
   ]

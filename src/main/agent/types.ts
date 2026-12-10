@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentPermissionResponse, AgentProviderStatus, AgentSendRequest } from '../../shared/agent'
+import type { AgentEvent, AgentPermissionResponse, AgentProviderStatus, AgentSendRequest, AgentSteerRequest } from '../../shared/agent'
 import type { EngineRpcMethod, EngineRpcParams, EngineRpcResult } from '../../shared/engine-rpc'
 import type { Result } from '../../shared/project'
 import type { AgentConnections } from '../connections/agent-types'
@@ -18,6 +18,7 @@ export interface AgentHostDependencies {
 export interface AgentProvider {
   status(refresh?: boolean): Promise<AgentProviderStatus>
   send(request: AgentSendRequest): Promise<Result<null>>
+  steer(request: AgentSteerRequest): Promise<Result<null>>
   interrupt(threadId: string): Promise<void>
   respondPermission(response: AgentPermissionResponse): void
   disposeThread(threadId: string): Promise<void>

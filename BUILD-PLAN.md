@@ -484,6 +484,31 @@ Next: the owner tries it (a night level with torches, water, swaying plants, a d
 
 ---
 
+## 4j. Feels good to use: motion and many conversations (owner request, 2026-12-10)
+
+**Why:** after a first real test ("newtest", great results) the owner asked for smooth opening and closing
+everywhere, and for several Claude conversations at once that know about each other.
+
+- [ ] **Motion:** every panel, window, screen and floating layer opens and closes smoothly, from one shared
+  set of tokens and kit pieces; reduced motion respected
+- [x] (done 2026-12-10) **Several conversations at once**, each aware of the others: told who works on what
+  with a message and in the middle of a reply, `other_conversations` tool, the first change to something
+  another is working on is held, engine calls never overlap, the game is one test at a time, the open scene
+  is not pulled away, undo leaves the other's files alone (`src/main/agent/README.md`, "Several conversations")
+- [x] (done 2026-12-10) **Conversations easy to manage:** tabs with live status, a list of all of them
+  (working, open, earlier) with search, rename, stop and delete; kept with the project on this computer
+  and continued after a restart, queue and undo included
+- [x] (done 2026-12-10) **Reasoning level** per conversation, with the model in one menu
+- [x] (done 2026-12-10) **Steer or queue** while Claude works (Enter / Alt+Enter); waiting messages can be
+  edited, moved, sent now or dropped, and wait for the user after a stop
+- [x] (done 2026-12-10) **"Claude is working…"** in flowing color, a glow around the box, the same look in
+  the chat, tabs and list
+- [ ] **Proposed, for the owner to decide: skins for 2D characters** (UV-mapped sprites: each animation pixel
+  stores which pixel of a small skin picture it shows, so one animation set wears many skins). Best first step
+  is characters baked from 3D models, where the mapping can be made automatically; optional, never the default
+
+---
+
 ## 5. Phase 3: Next (about 1–2 months)
 
 - [x] (done 2026-11-30) **Finish-a-game kit** as inspector-editable pieces: save/load, `game.pause()`,
@@ -497,7 +522,7 @@ Next: the owner tries it (a night level with torches, water, swaying plants, a d
 - [ ] **One Claude reply = one undo step**, and what it changed is outlined in the
   world (M)
 - [x] (done 2026-11-30, as G7) **Effects editor**: change a Claude-made particle effect without JSON (M)
-- [ ] **Chat and history saved per project** (S–M)
+- [x] (done 2026-12-10, in 4j) **Chat and history saved per project** (S–M)
 - [x] (done 2026-11-30; Mac run still to do) **Windows installer**, plus one Mac test run (M)
 - [x] (done 2026-11-30; CI waits for a GitHub remote) **About 8 scripted UI tests** on the existing dev-automation hooks, plus ESLint
   and CI (M)
@@ -1097,3 +1122,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   torches added after a mood were pi times too bright; wall torch tiles were hidden behind walls (new
   top-down maps have an "On walls" layer) while still giving light; "Glowing lava" turned beige; the UI
   test driver dropped tool results, so failed tools went unnoticed.
+- 2026-12-10: 4j, conversations: several at once, aware of each other and kept apart; tabs, a list, kept per
+  project; reasoning level; steer and queue; the working look. Checked live with two real conversations writing
+  the same file (the second was held, re-read it and kept the first's line), a steer read mid-reply, a queued
+  message, a restart and a lost session; UI test "AI conversations".

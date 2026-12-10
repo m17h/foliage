@@ -13,6 +13,7 @@ import { isEmptyWorld } from '@shared/scene-ops'
 import { kindForGravity } from '@/characters2d/playable'
 import { agentStore, type AgentThread } from '@/store/agent'
 import { editorStore } from '@/store/editor'
+import { stampOrigin } from '@/store/history-stamp'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { shellStore } from '@/shell/shell-store'
 import { whereItLives, type WhereLine } from './changes'
@@ -33,17 +34,33 @@ const lastUserId = (thread: AgentThread) => {
   return null
 }
 
-const started = new Map<string, { doc: SceneDoc | null; user: string | null }>()
+const started = new Map<string, { doc: SceneDoc | null; user: string | null; shared: boolean }>()
+
+/** Objects of the open scene the reply's own steps made or changed (another conversation may have worked in it too). */
+function changedInReply(turnId: string | null): Set<string> {
+  const { past, doc } = sceneStore.getState()
+  const ids = new Set<string>()
+  past.forEach((step, i) => {
+    if (!turnId || stampOrigin(step.stamp)?.reply !== turnId) return
+    const before = new Set(step.doc.entities)
+    for (const entity of (past[i + 1]?.doc ?? doc)?.entities ?? []) if (!before.has(entity)) ids.add(entity.id)
+  })
+  return ids
+}
 
 agentStore.subscribe((state, previous) => {
+  if (state.threads === previous.threads) return
+  const working = state.threads.filter((t) => t.running).length
+  if (working > 1) for (const start of started.values()) start.shared = true
   for (const thread of state.threads) {
     const was = previous.threads.find((t) => t.id === thread.id)
-    if (thread.running && !was?.running) started.set(thread.id, { doc: sceneStore.getState().doc, user: lastUserId(thread) })
+    if (thread.running && !was?.running) started.set(thread.id, { doc: sceneStore.getState().doc, user: lastUserId(thread), shared: working > 1 })
     if (!thread.running && was?.running) {
       const start = started.get(thread.id)
       started.delete(thread.id)
       if (!start?.user) continue
-      const lines = whereItLives(start.doc, sceneStore.getState().doc)
+      const mine = start.shared ? changedInReply(was.turnId) : null
+      const lines = whereItLives(start.doc, sceneStore.getState().doc, mine ? 100 : undefined).filter((line) => !mine || (line.entityId !== null && mine.has(line.entityId))).slice(0, 3)
       if (lines.length) useTurnLines.setState((s) => ({ lines: { ...s.lines, [start.user!]: lines } }))
     }
   }

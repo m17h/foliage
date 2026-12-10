@@ -169,6 +169,8 @@ light.intensity = base + Math.sin(t * 9) * 0.35
 
   const thread = (tid, title, items, extra = {}) => ({
     id: tid, provider: 'claude', title, items, running: false, turnId: null, sessionId: 's-' + tid,
+    renamed: false, settings: a.getState().defaults, loaded: true, preview: '', open: true, updatedAt: Date.now(), startedAt: extra.running ? Date.now() - 72000 : null,
+    unread: false, queue: [], queueHeld: false, finishing: false, undoNotes: [], sessionTotals: null, checkpoint: null,
     activeModel: 'claude-sonnet-4-5-20250929', lastUsage: null, totalCostUsd: 0, totalTokens: 0, ...extra,
   })
 
@@ -196,6 +198,20 @@ light.intensity = base + Math.sin(t * 9) * 0.35
     }
     if (s === 'working') {
       threads = [thread('mock-work', 'Working test', forestItems.slice(0, 3), { running: true })]
+      active = 'mock-work'
+    }
+    if (s === 'many') {
+      // Several at once: one working (with messages waiting), one that needs an answer, one finished, some from earlier.
+      const queued = (text) => ({ id: id(), text, context: null, limit: null })
+      const ago = (min) => Date.now() - min * 60000
+      threads = [
+        thread('mock-old-1', 'Explain how the scene is organized', [user('Explain how this scene is organized'), text('The scene has four objects: the hero, a camera...')], { open: false, updatedAt: ago(60 * 26) }),
+        thread('mock-old-2', 'Rain and puddles in the village', [user('Rain'), text('It rains now, and puddles reflect the lanterns.')], { open: false, updatedAt: ago(60 * 5) }),
+        thread('mock-forest', 'Cave bats', forestItems, { running: true, updatedAt: ago(0.2) }),
+        thread('mock-done', 'Title screen', doneItems, { unread: true, updatedAt: ago(2) }),
+        thread('mock-work', 'Hero run animation', forestItems.slice(0, 4).concat(opts.steered ? [{ kind: 'user', id: id(), text: 'Make the scarf longer', steer: 'read' }] : []), { running: true, queue: opts.queue === false ? [] : [queued('Then give the hero a double jump with a little puff of dust'), queued('Add a sound for landing')] }),
+      ]
+      if (opts.held) Object.assign(threads[4], { running: false, startedAt: null, queueHeld: true })
       active = 'mock-work'
     }
     if (s === 'stream') {
@@ -257,9 +273,10 @@ light.intensity = base + Math.sin(t * 9) * 0.35
   }
 
   if (opts.menu) {
-    const label = { mode: 'Permission mode', model: 'Model', threads: 'Conversation' }[opts.menu]
+    const label = { mode: 'Permission mode', model: 'Model', threads: 'All conversations' }[opts.menu]
     const trigger = [...panel.querySelectorAll('button[aria-label]')].find((b) => b.getAttribute('aria-label').startsWith(label))
     trigger?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }))
+    if (opts.menu !== 'mode') trigger?.click()
   }
 
   if (s === 'stream') {

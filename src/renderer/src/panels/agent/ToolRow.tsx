@@ -54,10 +54,16 @@ function PermissionMarker({ item }: { item: ToolItem }) {
 /** A change the editor held back because it touched what the user protected (a request's limit, an approval, a lock). */
 const leftAlone = (item: ToolItem): boolean => item.status === 'error' && /\bLeft alone: /.test(item.output ?? '')
 
+/** The conversation this change was held for (main/agent/conversations.ts `clash`), or null. */
+function heldForOther(item: ToolItem): string | null {
+  return item.status === 'error' ? (/Not done yet: the conversation "(.+?)" is working on /.exec(item.output)?.[1] ?? null) : null
+}
+
 function StatusMark({ item }: { item: ToolItem }) {
   if (item.status === 'running') return <Spinner size={12} label="Running" className="text-fg-subtle" />
   if (item.status === 'ok') return <Icon icon={Check} size={13} className="text-success/70" />
   if (leftAlone(item)) return <span className="text-2xs text-fg-subtle select-none" title="Claude tried to change something you protected; it was kept as it was">Left alone</span>
+  if (heldForOther(item)) return <span className="text-2xs text-fg-subtle select-none" title="Another conversation is working on the same thing: Claude looks at it again before changing it">Looks again first</span>
   if (item.permission?.state === 'deny') return null
   if (endedWithoutResult(item)) return <span className="text-2xs text-fg-faint select-none">Not run</span>
   return <Icon icon={X} size={13} className="text-danger" />
@@ -80,7 +86,8 @@ export const ToolRow = memo(function ToolRow({ item, shortcuts }: ToolRowProps) 
   const open = expandable && (explicit ?? false)
   const failed = item.status === 'error' && !endedWithoutResult(item)
   const guarded = leftAlone(item)
-  const reason = failed && !open ? firstLine(item.output).replace(/^.*?\bLeft alone: /, 'Kept as it was: ').replace(/\. Nothing was changed\..*$/, '.') : ''
+  const other = heldForOther(item)
+  const reason = other ? (open ? '' : `“${other}” is working on this too.`) : failed && !open ? firstLine(item.output).replace(/^.*?\bLeft alone: /, 'Kept as it was: ').replace(/\. Nothing was changed\..*$/, '.') : ''
   const edit = item.toolKind === 'edit' ? editPreview(item) : null
   const KindIcon = toolIcon(item)
 
@@ -124,7 +131,7 @@ export const ToolRow = memo(function ToolRow({ item, shortcuts }: ToolRowProps) 
         </span>
       </button>
       {reason ? (
-        <p className={cn('selectable truncate pr-1.5 pb-0.5 pl-7 text-xs', guarded ? 'text-fg-subtle' : 'text-danger/90')} title={reason}>
+        <p className={cn('selectable truncate pr-1.5 pb-0.5 pl-7 text-xs', guarded || other ? 'text-fg-subtle' : 'text-danger/90')} title={reason}>
           {reason}
         </p>
       ) : null}

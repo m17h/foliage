@@ -28,6 +28,7 @@ import {
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import {
+  defaultValue,
   fieldLabel,
   oneOf,
   pictureField,
@@ -54,7 +55,8 @@ export function TableView({ id, path, table }: { id: string; path: string; table
   const view = useDataUi((s) => viewOf(s, path))
   const query = useDataUi((s) => s.queries[path] ?? '')
   const selectedRow = useDataUi((s) => s.rows[path] ?? null)
-  const rows = useMemo(() => searchRows(table, query), [table, query])
+  const sort = useDataUi((s) => s.sorts[path])
+  const rows = useMemo(() => sortRows(table, searchRows(table, query), sort), [table, query, sort])
   const one = oneOf(table)
   const Icon = DATA_ICON[table.icon ?? 'table']
   // The selected row stays one that exists (the first when none is picked).
@@ -100,12 +102,26 @@ export function TableView({ id, path, table }: { id: string; path: string; table
         <SheetView id={id} path={path} table={table} rows={rows} />
       ) : (
         <div className="flex min-h-0 flex-1">
-          <RowList id={id} path={path} table={table} rows={rows} current={current} query={query} />
+          <RowList id={id} path={path} table={table} rows={rows} current={current} query={query || (sort ? 'sorted' : '')} />
           {current ? <RowForm key={`${path}:${current.id}`} id={id} table={table} row={current} /> : <NoRows table={table} id={id} filtered={!!query && table.rows.length > 0} />}
         </div>
       )}
     </div>
   )
+}
+
+/** Rows in the order a sort asks for (numbers by value, the rest as text; ties keep the table's order). */
+function sortRows(table: DataTable, rows: DataRow[], sort: { key: string; dir: 1 | -1 } | undefined): DataRow[] {
+  const field = sort ? table.fields.find((f) => f.key === sort.key) : null
+  if (!sort || !field) return rows
+  const at = new Map(table.rows.map((r, i) => [r.id, i]))
+  const value = (r: DataRow) => (r[field.key] === undefined ? defaultValue(field) : r[field.key])
+  return [...rows].sort((a, b) => {
+    const x = value(a)
+    const y = value(b)
+    const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), undefined, { numeric: true, sensitivity: 'base' })
+    return c * sort.dir || at.get(a.id)! - at.get(b.id)!
+  })
 }
 
 export const plural = (one: string): string => (/[^aeiou]y$/.test(one) ? `${one.slice(0, -1)}ies` : /(s|sh|ch|x|z)$/.test(one) ? `${one}es` : `${one}s`)

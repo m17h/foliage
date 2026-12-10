@@ -10,7 +10,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { CopyPlus, Plus, Trash2, BetweenHorizontalStart } from 'lucide-react'
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, CopyPlus, Plus, Trash2, BetweenHorizontalStart } from 'lucide-react'
 import {
   Button,
   ContextMenu,
@@ -146,7 +146,7 @@ export function SheetView({ id, path, table, rows }: { id: string; path: string;
           <div role="row" className="sticky top-0 z-20 grid h-8 border-b border-line bg-panel text-xs text-fg-muted select-none" style={{ gridTemplateColumns: template }}>
             <div role="columnheader" aria-label="Row" className="sticky left-0 z-10 border-r border-line bg-panel" />
             {columns.map((f, c) => (
-              <ColumnHeader key={f.key} tableId={id} field={f} sticky={c === 0 && !!title} open={fresh === f.key} onClosed={() => setFresh(null)} onKeyChange={setFresh} />
+              <ColumnHeader key={f.key} path={path} tableId={id} field={f} sticky={c === 0 && !!title} open={fresh === f.key} onClosed={() => setFresh(null)} onKeyChange={setFresh} />
             ))}
             <div className="flex items-center justify-center">
               <AddFieldMenu tableId={id} onAdded={(k) => setFresh(k)}>
@@ -213,14 +213,15 @@ export function SheetView({ id, path, table, rows }: { id: string; path: string;
   )
 }
 
-function ColumnHeader({ tableId, field, sticky, open: openAtFirst, onClosed, onKeyChange }: { tableId: string; field: DataField; sticky: boolean; open: boolean; onClosed: () => void; onKeyChange: (key: string) => void }) {
+function ColumnHeader({ path, tableId, field, sticky, open: openAtFirst, onClosed, onKeyChange }: { path: string; tableId: string; field: DataField; sticky: boolean; open: boolean; onClosed: () => void; onKeyChange: (key: string) => void }) {
+  const sort = useDataUi((s) => (s.sorts[path]?.key === field.key ? s.sorts[path]!.dir : 0))
   const [open, setOpen] = useState(openAtFirst)
   useEffect(() => {
     if (openAtFirst) setOpen(true)
   }, [openAtFirst])
   const Icon = FIELD_TYPE_INFO[field.type].icon
   return (
-    <div role="columnheader" className={cn('flex min-w-0 items-center border-r border-line', sticky && 'sticky left-10 z-10 bg-panel', field.type === 'number' && 'justify-end')}>
+    <div role="columnheader" aria-sort={sort === 1 ? 'ascending' : sort === -1 ? 'descending' : 'none'} className={cn('group/col flex min-w-0 items-center border-r border-line', sticky && 'sticky left-10 z-10 bg-panel', field.type === 'number' && 'justify-end')}>
       <Popover
         open={open}
         onOpenChange={(o) => {
@@ -238,6 +239,15 @@ function ColumnHeader({ tableId, field, sticky, open: openAtFirst, onClosed, onK
           <FieldSettings tableId={tableId} field={field} onClose={() => setOpen(false)} onKeyChange={onKeyChange} />
         </PopoverContent>
       </Popover>
+      {field.type !== 'list' ? (
+        <IconButton
+          label={sort === 1 ? `Sorted by ${fieldLabel(field)}, low to high: sort high to low` : sort === -1 ? `Sorted by ${fieldLabel(field)}, high to low: show the table's own order` : `Sort by ${fieldLabel(field)}`}
+          icon={sort === -1 ? ArrowDownWideNarrow : ArrowUpNarrowWide}
+          tooltip={false}
+          className={cn('mr-1 shrink-0', sort ? 'text-accent' : 'opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100')}
+          onClick={() => useDataUi.getState().cycleSort(path, field.key)}
+        />
+      ) : null}
     </div>
   )
 }

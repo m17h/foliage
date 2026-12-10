@@ -1856,6 +1856,14 @@ scenarios.push({
     await app.waitFor(`${GD}.getTable('table').rows[1].topSpeed === 0`, 'undo to put the second top speed back')
     await app.key('y', ['control'])
     await app.waitFor(`${GD}.getTable('table').rows[1].topSpeed === 180`, 'redo')
+    // Sorted by a column (the view only; the file keeps its order): the slower car first, then back.
+    const firstShown = `document.querySelector('[data-cell="0:0"]')?.textContent`
+    await app.click('[role=columnheader] [aria-label^="Sort by Top speed"]')
+    await app.waitFor(`${firstShown}?.includes('New car')`, 'the sort to show the slower car first')
+    expect(await app.eval(`${GD}.getTable('table').rows[0].id === 'roadster'`), 'Sorting changed the table itself.')
+    await app.click('[role=columnheader] [aria-label^="Sorted by Top speed, low to high"]')
+    await app.click('[role=columnheader] [aria-label^="Sorted by Top speed, high to low"]')
+    await app.waitFor(`${firstShown}?.includes('Roadster')`, 'the table's own order again')
     // Claude rewrites the file meanwhile (another row); undo of the user's step keeps Claude's row.
     const doc = JSON.parse(readFileSync(file, 'utf8'))
     doc.rows.push({ id: 'van', name: 'Van', topSpeed: 120 })

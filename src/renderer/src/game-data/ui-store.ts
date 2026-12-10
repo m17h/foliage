@@ -15,10 +15,14 @@ export interface DataUiState {
   views: Record<string, DataView>
   /** Search text per table. */
   queries: Record<string, string>
+  /** How a table's rows are shown sorted (the file keeps its own order), per table. */
+  sorts: Record<string, { key: string; dir: 1 | -1 } | undefined>
   select(path: string | null): void
   selectRow(path: string, id: string | null): void
   setView(path: string, view: DataView): void
   setQuery(path: string, query: string): void
+  /** Sorts by a field: up, then down, then back to the table's own order. */
+  cycleSort(path: string, key: string): void
   reset(): void
 }
 
@@ -36,6 +40,7 @@ export const useDataUi = create<DataUiState>((set) => ({
   rows: {},
   views: {},
   queries: {},
+  sorts: {},
   select: (path) => set({ selected: path }),
   selectRow: (path, id) => set((s) => ({ rows: { ...s.rows, [path]: id } })),
   setView: (path, view) => {
@@ -47,7 +52,13 @@ export const useDataUi = create<DataUiState>((set) => ({
     set((s) => ({ views: { ...s.views, [path]: view } }))
   },
   setQuery: (path, query) => set((s) => ({ queries: { ...s.queries, [path]: query } })),
-  reset: () => set({ selected: null, rows: {}, views: {}, queries: {} }),
+  cycleSort: (path, key) =>
+    set((s) => {
+      const now = s.sorts[path]
+      const next = now?.key !== key ? { key, dir: 1 as const } : now.dir === 1 ? { key, dir: -1 as const } : undefined
+      return { sorts: { ...s.sorts, [path]: next } }
+    }),
+  reset: () => set({ selected: null, rows: {}, views: {}, queries: {}, sorts: {} }),
 }))
 
 /** The view a table shows in: its own, else the last one picked anywhere. */

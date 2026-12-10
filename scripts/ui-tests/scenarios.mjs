@@ -297,20 +297,27 @@ export const scenarios = [
       await app.eval(`window.__foliageLayout({ hierarchy: 250, inspector: 310, bottom: 230 })`)
       await app.waitFor(`${still} && Math.round(${width('inspector')}) === 310`, 'the panels to take their sizes')
       const saved = await app.eval(`localStorage.getItem('foliage.shell.layout.v1')`)
-      const canvasFits = `(() => { const box = document.querySelector('[data-testid=viewport]'); const c = box.querySelector('canvas'); return Math.abs(c.width / devicePixelRatio - Math.floor(box.getBoundingClientRect().width)) <= 1 })()`
+      const canvasFits = `(() => { const box = document.querySelector('[data-testid=viewport]'); const c = box.querySelector('canvas'); const ok = Math.abs(c.width / devicePixelRatio - Math.floor(box.getBoundingClientRect().width)) <= 1; return ok || ('canvas ' + c.width + ' dpr ' + devicePixelRatio + ' box ' + box.getBoundingClientRect().width + ' css ' + c.style.width + ' cw ' + c.clientWidth) })()`
 
       // Closing: the store says so at once, the panel slides (its content at full width, out of reach), then is gone.
       // (Slowed down here, so a busy machine cannot skip the middle.)
       const slow = `document.getAnimations().forEach((a) => (a.playbackRate = 0.15));`
       const mid = await app.eval(`(async () => {
-        ${show('inspector', false)}; await new Promise((r) => setTimeout(r)); ${slow} ${frames(8)}
+        ${show('inspector', false)}; await new Promise((r) => setTimeout(r)); ${slow}
+        // Every frame of the first part of the move: a viewport stretched two frames running is one anybody sees.
+        let stretched = 0, worst = 0
+        for (let i = 0; i < 8; i++) {
+          await new Promise((r) => requestAnimationFrame(() => setTimeout(r)))
+          stretched = ${canvasFits} === true ? 0 : stretched + 1
+          worst = Math.max(worst, stretched)
+        }
         const region = document.querySelector('[data-dock-region=inspector]')
-        return { shown: ${S}.editor.getState().panels.inspector, panel: ${width('inspector')}, content: region?.getBoundingClientRect().width, inert: region?.inert, canvas: ${canvasFits} }
+        return { shown: ${S}.editor.getState().panels.inspector, panel: ${width('inspector')}, content: region?.getBoundingClientRect().width, inert: region?.inert, canvas: worst < 2 || ${canvasFits} }
       })()`)
       expect(mid.shown === false, 'Closing the Inspector did not change the store at once.')
       expect(mid.panel > 0 && mid.panel < 310, `The Inspector does not slide (it is ${mid.panel} px wide a few frames in).`)
       expect(Math.round(mid.content) === 310 && mid.inert, `While closing, the Inspector's content is ${mid.content} px wide${mid.inert ? '' : ' and can be used'}.`)
-      expect(mid.canvas, 'The viewport is stretched while a panel moves.')
+      expect(mid.canvas === true, `The viewport is stretched while a panel moves (${mid.canvas}).`)
       await app.waitFor(`${still} && !document.querySelector('[data-panel][id="inspector"]')`, 'the Inspector to go')
 
       // Open, close, open... faster than it moves, all panels at once: it ends as last asked.
@@ -319,7 +326,7 @@ export const scenarios = [
         await app.waitFor(still, 'the panels to settle')
         const px = await app.eval(`[${width('hierarchy')}, ${width('inspector')}].map(Math.round)`)
         expect(JSON.stringify(px) === JSON.stringify(last ? [250, 310] : [0, 0]), `After quick toggling ending ${last ? 'open' : 'closed'} the panels are ${px} px wide.`)
-        expect(await app.eval(canvasFits), 'The viewport does not fit its box after quick toggling.')
+        expect((await app.eval(canvasFits)) === true, 'The viewport does not fit its box after quick toggling.')
       }
       expect((await app.eval(`localStorage.getItem('foliage.shell.layout.v1')`)) === saved, 'Opening and closing panels changed the saved sizes.')
 

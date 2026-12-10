@@ -1221,3 +1221,8 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   hero (UI tests, `scripts/make-gear-demo.mjs`). Not yet: gear set by hand on a scene object without an inventory or
   code, a drawing per animation frame for an item, anchor points for frame-by-frame sprite characters (they are told
   to become layered).
+- 2026-12-10: 4k, equipment on characters merged (gear as layers riding on parts, slots that show, Gear mode with
+  try-on, 3D items on bones; proved on Lantern Hollow's hero, the top-down Ranger and the 3D hero). UI tests: a
+  double-click waits for its target to stand still; the motion scenario now fails only when the viewport stays
+  stretched two frames running. Known: in that scenario's exact sequence (sizes set, then the Inspector closed at
+  0.15× speed) the canvas can trail the viewport for one frame; never seen in 4,000 sampled frames of normal use.

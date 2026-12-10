@@ -241,6 +241,12 @@ restyles these by hand, also in the paused game: keep what they set by hand
 \`widget\` inside a UI file. Built-in GameRules and Hud screens are quickest; to
 change them beyond ScreenStyle, \`ui_screen\` \`from: "title"\` (topic \`ui\`).
 
+**Items, stats and lists of things** (weapons, enemies, levels, cars, cards, shop stock,
+dialogue): game data, the user's own tables in \`data/<id>.data.json\` (fields they name and
+type, one row per line) and inventories in \`data/<id>.inventory.json\` (spaces, slots, stats);
+code reads \`game.data.get(table, id)\` and \`game.inventories.get(kind)\`. The user tunes them on the
+Data screen while playing; keep what they set (topic \`data\`).
+
 **A map.** A world or dungeon map is a tilemap (rooms and roads:
 \`tilemap_edit\`); a 3D map is a terrain (\`terrain_view\`). Plans and quests
 on a board (\`create_board\`).
@@ -274,7 +280,7 @@ for the sections that answer it. Topics:
 - \`look\` (3D moods, sky, fog, grade), \`materials\` (layered surfaces,
   decals), \`effects\` (particles, weather; \`effects-library\`: every built-in), \`layers\` (2D layers, light,
   moods), \`terrain\`, \`objects\` (reusable objects, place_objects), \`sound\`,
-  \`sliders\` (the Tuning panel), \`filters\` (screen filters), \`boards\` (plans), \`ui\` (menus, HUD panels, screens), \`examples\`,
+  \`sliders\` (the Tuning panel), \`filters\` (screen filters), \`boards\` (plans), \`ui\` (menus, HUD panels, screens), \`data\` (tables, inventories), \`examples\`,
   \`pause\` (the paused game: pick, pictures from elsewhere, fromGame).
 - 2D worlds: \`tilemaps\` (tile maps, marked places), \`water\` (2D water that
   reflects and waves: tile maps and Water areas), \`light2d-shadows\` (walls
@@ -291,7 +297,8 @@ export const LAYOUT_CORE = `## Project layout
 (input actions), \`behaviors/<Name>.ts\` (one behavior each), \`game.ts\`
 (optional, game-wide), \`assets/\` (models, images, \`*.material.json\`,
 \`*.effect.json\`, \`*.sound.json\`, reusable objects in \`assets/objects/\`),
-\`terrains/\`, \`sliders.json\`, \`boards/\`, \`ui/\` (menus and screens). A new project holds a camera
+\`terrains/\`, \`sliders.json\`, \`boards/\`, \`ui/\` (menus and screens), \`data/\` (game data:
+tables and inventories). A new project holds a camera
 (\`main-camera\`) and a light, nothing else.`
 
 export const SCENE_CORE = `## Scene files

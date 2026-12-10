@@ -759,3 +759,39 @@ export function slotTakes(slot: InventorySlot, table: string, row: Record<string
 
 /** Whether an inventory kind takes rows of `table` at all. */
 export const inventoryHolds = (inv: Pick<InventoryKind, 'holds'>, table: string): boolean => !inv.holds.length || inv.holds.includes(table)
+
+// --- types for the type check ---------------------------------------------------------------------
+
+function tsType(spec: ValueSpec): string {
+  switch (spec.type) {
+    case 'number':
+      return 'number'
+    case 'yesno':
+      return 'boolean'
+    case 'choice':
+      return spec.options.length ? `${spec.options.map((o) => JSON.stringify(o)).join(' | ')} | ''` : 'string'
+    case 'list':
+      return spec.fields?.length ? `readonly { ${spec.fields.map((f) => `readonly ${f.key}: ${tsType(f)}`).join('; ')} }[]` : `readonly ${tsType(spec.of ?? { type: 'text' })}[]`
+    default:
+      return 'string'
+  }
+}
+
+/**
+ * The project's tables as TypeScript (written to `.foliage/types/game-data.d.ts` before a type check),
+ * so `game.data.get('weapons', 'iron-sword').attack` is a number and a misspelled field is caught.
+ */
+export function gameDataTypesText(tables: Readonly<Record<string, Pick<DataTable, 'fields' | 'name'>>>): string {
+  const lines = Object.entries(tables)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, t]) => `    /** ${t.name.replace(/\*\//g, '')} (data/${id}.data.json) */\n    ${JSON.stringify(id)}: {\n      readonly id: string\n${t.fields.map((f) => `      /** ${(f.label || f.key).replace(/\*\//g, '')}${f.description ? `: ${f.description.replace(/\*\//g, '')}` : ''} */\n      readonly ${f.key}: ${tsType(f)}`).join('\n')}\n    }`)
+  return `// Written by Foliage from data/*.data.json before each type check: do not edit.
+// The project's tables, so game code reading game.data gets their fields' types.
+export {}
+declare module 'engine/runtime/data/types' {
+  interface GameDataTables {
+${lines.join('\n')}
+  }
+}
+`
+}

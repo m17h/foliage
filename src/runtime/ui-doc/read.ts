@@ -9,6 +9,54 @@ import { DEFAULT_CONTROLS } from '@shared/controls'
 import type { Game } from '../api'
 import { actionHint } from '../bindings'
 import { findPlayer, healthOf, iconFor, inventoryOf, loopRules, stillInScene } from '../gameplay/kit'
+import { gameDataOf, type DataRow, type GameDataImpl, type ItemStack } from '../data'
+
+/** A row as UI documents see it: its fields, and `label`, `picture` and `item` ("table/id"). */
+function rowView(data: GameDataImpl, table: string, row: DataRow): Record<string, unknown> {
+  return { ...row, label: data.nameOf(row), picture: data.pictureOf(row), item: `${table}/${row.id}` }
+}
+
+/** A space or slot as UI documents see it (empty ones too, so a grid shows every space). */
+function stackView(stack: ItemStack | null, index: number | string): Record<string, unknown> {
+  if (!stack) return { index, empty: true, item: '', label: '', picture: '', count: 0, countText: '' }
+  return { ...(stack.row ?? {}), index, empty: false, item: stack.item, id: stack.id, table: stack.table, label: stack.name, picture: stack.picture, count: stack.count, countText: stack.count > 1 ? String(stack.count) : '' }
+}
+
+/** `tables.*` and `inventories.*`: game data for UI documents. */
+function readGameData(game: Game, p: BindPath): unknown {
+  const data = gameDataOf(game)
+  const [a, b, c] = p.keys
+  if (!data || !a) return undefined
+  if (p.root === 'tables') {
+    if (b === undefined) return data.rowsOf(a).map((r) => rowView(data, a, r))
+    const row = data.rowOf(a, b)
+    return row ? dig(rowView(data, a, row), p.keys.slice(2)) : undefined
+  }
+  const kind = data.kinds.get(a)
+  if (!kind) return undefined
+  const box = data.inventories.get(a)
+  switch (b) {
+    case 'spaces':
+      return box.spaces.map((s, i) => stackView(s, i))
+    case 'slots':
+      return kind.slots.map((slot) => {
+        const view = stackView(box.slots[slot.id] ?? null, slot.id)
+        return { ...view, label: view.empty ? 'empty' : view.label, slot: slot.id, slotName: slot.name }
+      })
+    case 'slot':
+      return c ? dig({ ...stackView(box.slots[c] ?? null, c), slotName: kind.slots.find((s) => s.id === c)?.name ?? c }, p.keys.slice(3)) : undefined
+    case 'stats':
+      return c ? (box.stats[c] ?? 0) : box.stats
+    case 'used':
+      return box.spaces.filter(Boolean).length
+    case 'size':
+      return box.spaces.length
+    case 'count':
+      return c ? box.count(p.keys.slice(2).join('/')) : box.items().reduce((n, s) => n + s.count, 0)
+    default:
+      return undefined
+  }
+}
 
 /**
  * GameRules' side of its screens when they are UI documents: the actions of its cards (start,
@@ -92,6 +140,9 @@ export function gameReader(game: Game, data: Map<string, unknown>, rules: () => 
         return a ? game.sliders?.get(a) : undefined
       case 'data':
         return a ? dig(data.get(a), p.keys.slice(1)) : undefined
+      case 'tables':
+      case 'inventories':
+        return readGameData(game, p)
       case 'scene':
         if (a === 'path') return game.scenePath
         if (a === 'name') return sceneName(game.scenePath)

@@ -419,6 +419,25 @@ export class UiDocView {
       case 'choice':
         return this.control(node, ctx)
       case 'image': {
+        // A picture from what is shown ("{item.picture}" in a list of game data): follows it.
+        if (node.image?.includes('{')) {
+          const parts = template(node.image)
+          const img = el('img', { display: 'block', maxWidth: '100%', objectFit: node.fit ?? 'contain', imageRendering: t.pixel ? 'pixelated' : 'auto', margin: '0 auto' }) as HTMLImageElement
+          img.setAttribute?.('alt', '')
+          img.setAttribute?.('draggable', 'false')
+          if (node.height !== undefined) img.style.height = this.length(node.height, ctx, 'h')
+          let last: string | null = null
+          const draw = () => {
+            const path = fillTemplate(parts, ctx.read)
+            if (path === last) return
+            last = path
+            img.style.visibility = path ? '' : 'hidden'
+            if (path) img.setAttribute?.('src', resolveUrl(path, this.host.url))
+          }
+          draw()
+          ctx.scope.updaters.push(draw)
+          return img
+        }
         const src = node.image ? resolveUrl(node.image, this.host.url) : ''
         if (!src) return el('div')
         const img = el('img', { display: 'block', maxWidth: '100%', objectFit: node.fit ?? 'contain', imageRendering: t.pixel ? 'pixelated' : 'auto', margin: '0 auto' }) as HTMLImageElement
@@ -430,7 +449,21 @@ export class UiDocView {
       }
       case 'icon': {
         const size = t.pixel ? `${ctx.u * 9}px` : '1.35em'
-        const e = el('div', { width: size, height: size, flex: 'none', display: 'inline-block' })
+        const e = el('div', { width: size, height: size, flex: 'none', display: 'inline-block', imageRendering: t.pixel ? 'pixelated' : 'auto' })
+        if (node.icon?.includes('{')) {
+          // An item's picture in a list ("{item.picture}"): empty spaces show nothing.
+          const parts = template(node.icon)
+          let last: string | null = null
+          const draw = () => {
+            const icon = fillTemplate(parts, ctx.read)
+            if (icon === last) return
+            last = icon
+            e.innerHTML = icon ? iconArtHtml(t, icon, this.host.url) : ''
+          }
+          draw()
+          ctx.scope.updaters.push(draw)
+          return e
+        }
         e.innerHTML = iconArtHtml(t, node.icon ?? 'star', this.host.url)
         return e
       }
@@ -568,9 +601,20 @@ export class UiDocView {
     const kind = node.type
     const button = kind === 'button'
     const e = el('div', { cursor: 'pointer', boxSizing: 'border-box' })
+    // A button with a width and a height set is a tile (an inventory's space): its picture fills it, its text sits under it.
+    const tile = button && node.width !== undefined && node.height !== undefined
     if (button && node.icon) {
-      const icon = el('span', { display: 'inline-block', width: t.pixel ? `${ctx.u * 7}px` : '1.1em', height: t.pixel ? `${ctx.u * 7}px` : '1.1em', verticalAlign: '-0.15em', marginRight: '0.45em' }, e)
-      icon.innerHTML = iconArtHtml(t, node.icon, this.host.url)
+      const icon = el('span', tile ? { display: 'block', width: '100%', flex: '1 1 0', minHeight: '0', imageRendering: t.pixel ? 'pixelated' : 'auto' } : { display: 'inline-block', width: t.pixel ? `${ctx.u * 7}px` : '1.1em', height: t.pixel ? `${ctx.u * 7}px` : '1.1em', verticalAlign: '-0.15em', marginRight: '0.45em' }, e)
+      const parts = node.icon.includes('{') ? template(node.icon) : null
+      let last: string | null = null
+      const draw = () => {
+        const art = parts ? fillTemplate(parts, ctx.read) : node.icon!
+        if (art === last) return
+        last = art
+        icon.innerHTML = art ? iconArtHtml(t, art, this.host.url) : ''
+      }
+      draw()
+      if (parts) ctx.scope.updaters.push(draw)
     }
     const label = el('span', { whiteSpace: 'nowrap' }, e)
     const side = button ? null : el('span', { display: 'inline-flex', alignItems: 'center', gap: '0.6em', whiteSpace: 'nowrap' }, e)
@@ -638,10 +682,12 @@ export class UiDocView {
       const base = cardChoiceCss(t, this.look, t.accent, focused && enabled, ctx.u)
       // A button is at least 9em wide inside its padding, as the kit's card buttons (never wider than a box whose width was set); its icon and words stay on one line.
       const padX = t.pixel ? `${ctx.u * 6}px` : '1.6em'
-      const layout = button
+      const layout = tile
+        ? `display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.1em;width:${this.length(node.width!, ctx, 'w')};height:${this.length(node.height!, ctx, 'h')};min-width:0;text-align:center;white-space:nowrap;font-size:0.8em`
+        : button
         ? `display:${ctx.inRow ? 'inline-block' : 'block'};min-width:${ctx.inRow ? '6em' : ctx.sized ? `min(calc(9em + 2 * ${padX}), 100%)` : `calc(9em + 2 * ${padX})`};text-align:center;white-space:nowrap`
         : `display:flex;align-items:center;justify-content:space-between;gap:1.2em;text-align:left;width:${node.width === undefined ? '100%' : e.style.width};min-width:min(22em, ${Math.round(this.m.width * 0.8)}px)`
-      painted = applyCss(e, `cursor:${enabled ? 'pointer' : 'default'};padding:${pad};${layout};${base};opacity:${enabled ? '' : '0.45'}${ctx.shown.on ? '' : ';display:none'}`, painted)
+      painted = applyCss(e, `cursor:${enabled ? 'pointer' : 'default'};padding:${tile ? `${t.pixel ? ctx.u : 3}px` : pad};${layout};${base};opacity:${enabled ? '' : '0.45'}${ctx.shown.on ? '' : ';display:none'}`, painted)
     }
     const focusable: Focusable = {
       node,
@@ -651,7 +697,7 @@ export class UiDocView {
       enabled: () => !(disabled && evalCondition(disabled, ctx.read)),
       paint,
       activate: () => {
-        if (kind === 'button') this.host.run(actionList(node.action), node)
+        if (kind === 'button') this.host.run(boundActions(actionList(node.action), ctx.read), node)
         else if (kind === 'toggle') writes(!current())
         else focusable.adjust?.(1)
       },
@@ -996,6 +1042,16 @@ export class UiDocView {
 // --- helpers ------------------------------------------------------------------------------------
 
 const templates = new Map<string, TemplatePart[]>()
+/** Actions with what is shown filled in (a button in a list: "{index}", "{item.item}"). */
+function boundActions(actions: UiAction[], read: BindReader): UiAction[] {
+  const fill = (s: string | undefined) => (s !== undefined && s.includes('{') ? fillTemplate(template(s), read) : s)
+  return actions.map((a) => {
+    if (a.do === 'item') return { ...a, at: fill(a.at), item: fill(a.item) }
+    if (a.do === 'event' && typeof a.payload === 'string' && a.payload.includes('{')) return { ...a, payload: fill(a.payload) }
+    return a
+  })
+}
+
 function template(text: string): TemplatePart[] {
   let t = templates.get(text)
   if (!t) {

@@ -18,7 +18,7 @@ export interface DataRow {
 }
 
 /** The row type of a table: typed for the project's tables, `DataRow` for any other name. */
-export type RowOf<T extends string> = T extends keyof GameDataTables ? GameDataTables[T] & DataRow : DataRow
+export type RowOf<T extends string> = T extends keyof GameDataTables ? GameDataTables[T] : DataRow
 
 /** A field of a table as game code sees it. */
 export interface DataFieldInfo {

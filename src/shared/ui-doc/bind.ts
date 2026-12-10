@@ -13,7 +13,7 @@
  */
 
 /** Where a path starts: what part of the game it reads. */
-export const BIND_ROOTS = ['inventory', 'player', 'rules', 'settings', 'save', 'sliders', 'data', 'scene', 'game', 'item', 'index'] as const
+export const BIND_ROOTS = ['inventory', 'player', 'rules', 'settings', 'save', 'sliders', 'data', 'tables', 'inventories', 'scene', 'game', 'item', 'index'] as const
 export type BindRoot = (typeof BIND_ROOTS)[number]
 
 /** What each root reads, for messages and the reference. */
@@ -25,6 +25,8 @@ export const BIND_ROOT_HELP: Readonly<Record<BindRoot, string>> = {
   save: 'save.<key> (values the game keeps with its save)',
   sliders: 'sliders.<id>',
   data: 'data.<key> (set by game code: game.screens.data.set)',
+  tables: 'tables.<table> (a list of its rows, each with its fields, label and picture), tables.<table>.<rowId>.<field> (game data)',
+  inventories: 'inventories.<kind>.spaces / .slots (lists: index, empty, item, label, picture, count, countText, slot, slotName and its row fields), inventories.<kind>.stats.<field>, .used, .size, .count.<table>.<id>',
   scene: 'scene.name, scene.path',
   game: 'game.paused, game.device (keyboard | gamepad), game.name',
   item: 'item.<field> (inside a list: the item shown)',

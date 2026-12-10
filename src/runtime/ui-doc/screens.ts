@@ -17,6 +17,8 @@ import type { Game } from '../api'
 import { currentOwner } from '../scope'
 import { controlsHint, hasAction } from '../gameplay/help'
 import { restartLevel } from '../gameplay/loop'
+import { inventoryOf } from '../gameplay/kit'
+import { gameDataOf } from '../data'
 import { sceneTransition } from '../gameplay/progress'
 import { menuPressed } from '../gameplay/pause'
 import { SettingsMenu } from '../gameplay/settings-menu'
@@ -506,6 +508,11 @@ export class ScreensImpl implements Screens {
       case 'sound':
         game.sound.play(action.id, { group: 'interface', volume: 0.7 })
         return
+      case 'item': {
+        const why = itemAction(game, action)
+        if (why) this.warn(`${entry.path}: "${node.id}" could not ${action.act}: ${why}`)
+        return
+      }
     }
   }
 
@@ -672,6 +679,65 @@ export class ScreensImpl implements Screens {
     for (const e of [...this.stack]) {
       e.view?.dispose()
       this.removeEntry(e)
+    }
+  }
+}
+
+/** A UI document's `item` action on game data inventories. Null when done (or nothing to do), else why not. */
+export function itemAction(game: Game, action: Extract<UiAction, { do: 'item' }>): string | null {
+  const data = gameDataOf(game)
+  if (!data?.kinds.has(action.inventory)) return `there is no inventory "${action.inventory}" (data/${action.inventory}.inventory.json)`
+  const box = game.inventories.get(action.inventory)
+  const at = action.at ?? ''
+  const place = /^d+$/.test(at) ? Number(at) : at
+  const stack = typeof place === 'number' ? box.spaces[place] : place ? box.slots[place] : null
+  switch (action.act) {
+    case 'use':
+      if (stack) box.use(place)
+      return null
+    case 'unequip':
+      if (stack && typeof place === 'string' && !box.unequip(place)) gameplayUI(game).message('No room to take it off.', 1.6)
+      return null
+    case 'drop':
+      if (stack) box.remove(stack.item, stack.count)
+      return null
+    case 'equip': {
+      if (!stack) return null
+      // Into this inventory's own slots, else one whose things come from here (its bag), else any that takes it.
+      const kinds = [action.inventory, ...[...data.kinds].filter(([k, def]) => k !== action.inventory && def.slots.length && def.bag === action.inventory).map(([k]) => k), ...[...data.kinds].filter(([k, def]) => k !== action.inventory && def.slots.length && def.bag !== action.inventory).map(([k]) => k)]
+      for (const k of kinds) {
+        const target = game.inventories.get(k)
+        if (!Object.keys(target.slots).length) continue
+        if (k === action.inventory && typeof place === 'number' ? target.equip(place) : target.equip(stack.item)) return null
+        if (k !== action.inventory && Object.keys(target.slots).some((s) => target.fits(stack.item, s))) {
+          // Its slots take things from another inventory: move it there through a free fitting slot.
+          const slot = Object.keys(target.slots).find((s) => target.fits(stack.item, s) && !target.slots[s]) ?? Object.keys(target.slots).find((s) => target.fits(stack.item, s))!
+          const old = target.slots[slot]
+          if (old && !target.unequip(slot)) continue
+          if (typeof place === 'number' && box.move(place, slot, target)) return null
+        }
+      }
+      gameplayUI(game).message(`${stack.name} can't be put on.`, 1.6)
+      return null
+    }
+    case 'buy': {
+      const ref = action.item ?? ''
+      const row = data.item(ref)
+      if (!row) return `"${ref}" is not a row of game data`
+      const priceField = action.price ?? 'price'
+      const price = typeof row[priceField] === 'number' ? (row[priceField] as number) : 0
+      const currency = action.currency ?? 'coins'
+      const counters = inventoryOf(game)
+      if (!counters.has(currency, price)) {
+        gameplayUI(game).message(`Not enough ${currency}.`, 1.6)
+        return null
+      }
+      if (!box.add(ref, 1)) {
+        gameplayUI(game).message(`No room for ${data.nameOf(row)}.`, 1.6)
+        return null
+      }
+      if (price > 0) counters.take(currency, price)
+      return null
     }
   }
 }

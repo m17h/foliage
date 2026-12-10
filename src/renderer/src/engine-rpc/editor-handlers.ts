@@ -67,7 +67,7 @@ const INSTEAD: Record<string, string> = {
 }
 
 /** Screens whose undo history is not the world's (shell/commands.ts undoTarget): the AI cannot tell its steps there from the user's. */
-const OWN_UNDO_SCREENS = new Set(['plan', 'controls', 'sprites', 'pixel', 'character', 'bake'])
+const OWN_UNDO_SCREENS = new Set(['plan', 'controls', 'data', 'sprites', 'pixel', 'character', 'bake'])
 
 /**
  * Undo and redo are shared with the user: the AI may take back (or redo) only

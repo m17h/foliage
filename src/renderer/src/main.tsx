@@ -30,6 +30,8 @@ import { startFiltersSync } from './filters/sync'
 import { startBakeSync } from './bake/controller'
 import { startUiDocsSync } from './ui-docs/sync'
 import { flushUiDocs } from './ui-docs/store'
+import { startGameDataSync } from './game-data/sync'
+import { flushGameData } from './game-data/store'
 import { startWorldBuilding } from './world'
 import { installBakeDevHook } from './bake/dev'
 import { bakeStore } from './store/bake'
@@ -67,6 +69,7 @@ startSlidersSync()
 startFiltersSync()
 startBakeSync()
 startUiDocsSync()
+startGameDataSync()
 startWorldBuilding()
 // Another project: the character open in the editor belonged to the old one.
 projectStore.subscribe((state, previous) => {
@@ -81,7 +84,7 @@ bridge.on('app:closeRequested', () => {
     () => {
       // Fields that save when they lose focus (board cards, inline names) save now.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves(), flushTerrainSaves(), flushTilemapSaves(), flushSlidersSave(), flushUiDocs(), flushConversations()])
+      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves(), flushTerrainSaves(), flushTilemapSaves(), flushSlidersSave(), flushUiDocs(), flushGameData(), flushConversations()])
     },
   )
 })

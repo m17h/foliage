@@ -36,12 +36,14 @@ export default defineBehavior({
         { value: 'always', label: 'Always (a HUD panel)' },
         { value: 'start', label: 'At the start' },
         { value: 'paused', label: 'On the pause key (Esc, Start)' },
+        { value: 'button', label: 'On a button (I for an inventory)' },
         { value: 'links', label: 'When a link or code opens it' },
         { value: 'event', label: 'On a game event' },
       ],
       label: 'Shows',
       description: 'When it opens. Its own buttons (or Esc) close it, unless it always shows.',
     },
+    button: { type: 'action', kind: 'button', default: 'inventory', label: 'Button', description: 'The input action that opens it and closes it again (controls.json); a key code like "KeyI" works too.', when: { shows: ['button'] } },
     event: { type: 'string', default: '', label: 'Event', description: 'A game event that opens it (game.events.emit("open-shop")); empty: none.', when: { shows: ['event'] } },
     pauses: {
       type: 'select',
@@ -100,11 +102,17 @@ export default defineBehavior({
       update() {
         // The pause key opens it (when GameRules' own pause menu is off or the scene has none).
         if (params.shows === 'paused' && !game.paused && !game.screens.isOpen(params.file) && menuPressed(game, 'pause')) show()
+        // Its button opens it (and closes it again, also while it stops the game: pausedUpdate).
+        if (params.shows === 'button' && params.button && menuPressed(game, params.button)) {
+          if (game.screens.isOpen(params.file)) hide()
+          else show()
+        }
         // Always: it comes back if something closed it.
         if (params.shows === 'always' && params.file && !failed && !game.screens.isOpen(params.file)) show()
         follow()
       },
       pausedUpdate() {
+        if (params.shows === 'button' && params.button && game.screens.isOpen(params.file) && menuPressed(game, params.button)) hide()
         follow()
       },
       destroy() {

@@ -25,6 +25,7 @@ import { sceneStore } from '@/store/scene'
 import { flushPendingSave } from '@/store/persistence'
 import { flushTerrainSaves } from '@/terrain/store'
 import { flushUiDocs, uiDocsStore } from '@/ui-docs/store'
+import { flushGameData, gameDataStore } from '@/game-data/store'
 import { flushTilemapSaves } from '@/tilemap/store'
 import { linkTilemapsToGame, type TilemapLink } from './tilemap-changes'
 import { appendConsole, buildEntries, formatBuildMessage, isTypeEntry, removeConsole, replaceTypeEntries, sameEntry, typeEntries, type ConsoleInput } from './console'
@@ -631,6 +632,8 @@ async function doStart(): Promise<PlayStartResult> {
     await flushTilemapSaves()
     // UI documents changed by hand (a menu moved in Preview screens).
     await flushUiDocs()
+    // Tables and inventories (the Data screen).
+    await flushGameData()
     // Values written into the code by hand (Live numbers).
     await flushLiveWrites()
   } catch {
@@ -1073,6 +1076,14 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     for (const [path, entry] of Object.entries(state.docs)) {
       if (entry.doc && entry.doc !== previous.docs[path]?.doc) post(session, { type: 'set-ui-doc', path, doc: entry.doc })
     }
+  }))
+  // Game data changed (the Data screen, undo, Claude's writes): game.data and inventories follow at once.
+  unsubscribers.push(gameDataStore.subscribe((state, previous) => {
+    if (!session || state.files === previous.files) return
+    for (const [path, entry] of Object.entries(state.files)) {
+      if (entry.doc && entry.doc !== previous.files[path]?.doc) post(session, { type: 'set-data', path, doc: entry.doc })
+    }
+    for (const path of Object.keys(previous.files)) if (!state.files[path]) post(session, { type: 'set-data', path, doc: null })
   }))
   unsubscribers.push(sceneStore.subscribe((state, previous) => {
     const current = session

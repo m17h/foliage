@@ -1788,3 +1788,46 @@ export const scenarios = [
     },
   },
 ]
+
+// --- Game data (BUILD-PLAN 4k): the Data screen, tables, inventories ---------------------------------------
+
+const GD = `${S}.gameData`
+
+/** Pictures of the Data screen in its states (empty, list, sheet, field settings, inventory), for judging by eye. */
+scenarios.push({
+  name: 'Data screen pictures: starting points, a table as a list and a sheet, a field\'s settings, an inventory',
+  timeoutMs: 180_000,
+  async run(t) {
+    const { app } = t
+    await newProject(t, '2d', 'Data pictures')
+    await app.key('8', ['control'])
+    await app.waitFor(`document.querySelector('[role=region][aria-label="Data"]')`, 'the Data screen')
+    await app.waitFor(`!${GD}.store.getState().loading`, 'game data to load')
+    await app.shot('starts')
+    await app.click({ text: 'Weapons' })
+    await app.waitFor(`${GD}.getTable('weapons')`, 'the Weapons table')
+    await app.click({ text: 'Armor' , selector: 'button' }).catch(() => null)
+    await app.eval(`${GD}.store.getState()`)
+    await app.click({ text: 'New table', selector: 'button' })
+    await app.click({ text: 'From a starting point', selector: '[role=menuitem]' })
+    await app.click({ text: 'Items', selector: '[role=menuitem]' })
+    await app.waitFor(`${GD}.getTable('items')`, 'the Items table')
+    await app.click({ text: 'Weapons', selector: 'nav button' })
+    await settleFocus(app)
+    await app.shot('list')
+    await app.click({ text: 'Sheet', selector: '[role=radio]' })
+    await settleFocus(app)
+    await app.shot('sheet')
+    await app.click('[role=columnheader] button')
+    await settleFocus(app)
+    await app.shot('field-settings')
+    await app.key('Escape')
+    await app.click({ text: 'New inventory', selector: 'button' })
+    await app.click({ text: 'Equipment', selector: '[role=menuitem]' })
+    await app.click({ text: 'New inventory', selector: 'button' })
+    await app.click({ text: 'Bag', selector: '[role=menuitem]' })
+    await app.click({ text: 'Equipment', selector: 'nav button' })
+    await settleFocus(app)
+    await app.shot('inventory')
+  },
+})

@@ -15,6 +15,7 @@ import { DEFAULT_PANELS, PANEL_IDS, editorStore, type BottomTab, type PanelId, t
 import { playStore } from '@/store/play'
 import type { PlayStartResult } from '@/store/play'
 import { controlsStore, selectCanRedoControls, selectCanUndoControls } from '@/store/controls'
+import { canRedoData, canUndoData, redoData, undoData } from '@/game-data/store'
 import { boardsStore, selectCanRedoBoard, selectCanUndoBoard } from '@/store/boards'
 import { deleteBoardSelection, duplicateBoardSelection, hasBoardSelection } from '@/panels/board/actions'
 import { sheetEditorHandle } from '@/panels/sprites/editor-store'
@@ -122,6 +123,8 @@ function undoTarget(): UndoTarget {
     const controls = controlsStore.getState()
     return { canUndo: selectCanUndoControls(controls), canRedo: selectCanRedoControls(controls), undo: controls.undo, redo: controls.redo }
   }
+  // The Data screen: its own steps (tables and inventories), which also join the world's Ctrl+Z.
+  if (shellStore.getState().screen === 'data') return { canUndo: canUndoData(), canRedo: canRedoData(), undo: undoData, redo: redoData }
   if (spritesScreenOpen()) {
     const sheet = sheetEditorHandle.current
     return { canUndo: !!sheet?.canUndo, canRedo: !!sheet?.canRedo, undo: () => sheet?.undo(), redo: () => sheet?.redo() }
@@ -798,6 +801,18 @@ export const COMMANDS = {
     editor: true,
     global: true,
     run: toggleControls,
+  },
+  /** The Data screen: the game's tables (items, enemies, levels...) and inventories. */
+  'view.data': {
+    label: 'Data',
+    category: 'Screens',
+    keys: ['Mod+8'],
+    editor: true,
+    global: true,
+    run: () => {
+      const shell = shellStore.getState()
+      shell.setScreen(shell.screen === 'data' ? 'world' : 'data')
+    },
   },
   /** The Tuning panel: the project's own sliders, switches and buttons, floating over the world (shown with an empty state when there are none). */
   'view.sliders': {

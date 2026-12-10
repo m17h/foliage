@@ -3,7 +3,8 @@
  * for how a screen is hosted and how to add one.
  */
 import type { ReactNode } from 'react'
-import { Brush, Flame, Gamepad2, GalleryThumbnails, Globe, Sparkles, Waypoints, PersonStanding, Wand2 } from 'lucide-react'
+import { Brush, Database, Flame, Gamepad2, GalleryThumbnails, Globe, Sparkles, Waypoints, PersonStanding, Wand2 } from 'lucide-react'
+import { DataScreen } from '@/game-data/DataScreen'
 import { MakeScreen } from '@/learn/MakeScreen'
 import type { LucideIcon } from 'lucide-react'
 import { BoardScreen } from '@/panels/board'
@@ -74,6 +75,16 @@ export const SCREENS: readonly ScreenSpec[] = [
     inSwitcher: true,
     escapeLeaves: false,
     render: () => <ControlsScreen />,
+  },
+  {
+    // The game's tables (items, enemies, levels...) and inventories (game-data/DataScreen.tsx).
+    id: 'data',
+    label: 'Data',
+    icon: Database,
+    description: 'Data: items, enemies, levels and anything else your game has, with their stats',
+    command: 'view.data',
+    inSwitcher: true,
+    render: () => <DataScreen />,
   },
   {
     id: 'sprites',

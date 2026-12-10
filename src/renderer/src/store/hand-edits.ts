@@ -24,6 +24,8 @@
 import type { Entity, SceneDoc } from '@shared/scene'
 import { SLIDERS_FILE, type SlidersDoc } from '@shared/sliders/format'
 import { slidersStore } from '@/sliders/store'
+import { gameDataStore } from '@/game-data/store'
+import { isGameDataPath, rowTitle, type DataTable } from '@shared/game-data/format'
 import { isLiveStep, liveChangesSince } from '@/live-numbers/store'
 import { pauseEditStore } from '@/play/edit/store'
 import { snapBackLines } from '@/play/edit/snap-backs'
@@ -311,12 +313,69 @@ function sliderLines(seen: WeakSet<object>): string[] {
   return lines
 }
 
+/**
+ * Game data the user changed by hand (the Data screen), cell by cell from the first value to the last:
+ * `data/weapons.data.json (Weapons): Iron sword attack 5 → 7; added Bow; field "weight" added`.
+ */
+function dataLines(seen: WeakSet<object>): string[] {
+  const files = new Map<string, { name: string; cells: Map<string, Change>; rows: Map<string, string>; other: Set<string> }>()
+  for (const step of gameDataStore.getState().past) {
+    if (seen.has(step) || isAiStamp(step.stamp)) continue
+    for (const c of step.changes) {
+      let file = files.get(c.path)
+      if (!file) files.set(c.path, (file = { name: (c.after ?? c.before)?.name ?? c.path, cells: new Map(), rows: new Map(), other: new Set() }))
+      if (!c.before || !c.after) {
+        file.other.add(c.after ? 'made' : 'deleted')
+        continue
+      }
+      if (!('rows' in c.before) || !('rows' in c.after)) {
+        file.other.add('settings changed')
+        continue
+      }
+      const a = c.before as DataTable
+      const b = c.after as DataTable
+      const beforeRows = new Map(a.rows.map((r) => [r.id, r]))
+      const afterRows = new Map(b.rows.map((r) => [r.id, r]))
+      for (const [id, r] of afterRows) {
+        const old = beforeRows.get(id)
+        if (!old) {
+          file.rows.set(id, `added ${rowTitle(b, r)}`)
+          continue
+        }
+        for (const f of b.fields) {
+          if (equal(old[f.key], r[f.key])) continue
+          const key = `${rowTitle(b, r)} ${f.key}`
+          const known = file.cells.get(key)
+          file.cells.set(key, { from: known ? known.from : old[f.key], to: r[f.key] })
+        }
+      }
+      for (const [id, r] of beforeRows) if (!afterRows.has(id)) file.rows.set(id, `deleted ${rowTitle(a, r)}`)
+      const fieldsBefore = new Set(a.fields.map((f) => f.key))
+      const fieldsAfter = new Set(b.fields.map((f) => f.key))
+      for (const k of fieldsAfter) if (!fieldsBefore.has(k)) file.other.add(`field "${k}" added`)
+      for (const k of fieldsBefore) if (!fieldsAfter.has(k)) file.other.add(`field "${k}" removed`)
+      if (!equal(a.fields, b.fields) && equal([...fieldsBefore], [...fieldsAfter])) file.other.add('fields changed')
+      if (!equal({ ...a, rows: [], fields: [] }, { ...b, rows: [], fields: [] })) file.other.add('table settings changed')
+      if (!equal(a.rows.map((r) => r.id), b.rows.map((r) => r.id)) && a.rows.length === b.rows.length) file.other.add('rows reordered')
+    }
+  }
+  const lines: string[] = []
+  for (const [path, file] of files) {
+    const cells = [...file.cells].filter(([, c]) => !equal(c.from, c.to)).map(([key, c]) => `${key} ${JSON.stringify(c.from) ?? 'empty'} → ${JSON.stringify(c.to) ?? 'empty'}`)
+    const parts = [...cells, ...file.rows.values(), ...file.other]
+    if (!parts.length) continue
+    const shown = parts.length > 10 ? [...parts.slice(0, 9), `${parts.length - 9} more`] : parts
+    lines.push(clip(`${path} (${file.name}, game data set by hand; keep it): ${shown.join('; ')}`))
+  }
+  return lines
+}
+
 /** Other documents the user's new steps changed, by their undo labels: `terrain/a.terrain.json: Sculpt ×3`. */
 function documentLines(seen: WeakSet<object>, scenePaths: Set<string>): string[] {
   const byPath = new Map<string, Map<string, number>>()
   for (const step of editorSteps()) {
     if (!step.done || seen.has(step.entry) || step.ai || step.external) continue
-    if (scenePaths.has(step.path) || step.path === SLIDERS_FILE || isLiveStep(step.entry)) continue
+    if (scenePaths.has(step.path) || step.path === SLIDERS_FILE || isLiveStep(step.entry) || isGameDataPath(step.path)) continue
     let labels = byPath.get(step.path)
     if (!labels) byPath.set(step.path, (labels = new Map()))
     labels.set(step.label, (labels.get(step.label) ?? 0) + 1)
@@ -352,6 +411,7 @@ function seenNow(): WeakSet<object> {
     for (const step of editorSteps()) seen.add(step.entry)
   } catch { /* a store not ready: nothing seen */ }
   for (const step of [...slidersStore.getState().past, ...slidersStore.getState().future]) seen.add(step)
+  for (const step of [...gameDataStore.getState().past, ...gameDataStore.getState().future]) seen.add(step)
   return seen
 }
 
@@ -368,6 +428,7 @@ function summarize(window: Window): string[] {
     ...snapBackLines(window.since).map(clip),
     ...sliderLines(window.seen),
     ...liveLines(window.since),
+    ...dataLines(window.seen),
     ...documentLines(window.seen, scenePaths),
   ]
   if (lines.length <= MAX_LINES) return lines

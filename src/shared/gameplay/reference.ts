@@ -183,7 +183,7 @@ Places: each part has <part>At="auto" (auto: its usual place | top-left|top|top-
 
 ### UiScreen
 Shows a screen, menu or HUD panel made as a UI document (ui/<name>.ui.json; engine_reference("ui")). Its card is called "Screen".
-Params: file="" (the document); shows="start" (always: a HUD panel | start | paused: the pause key opens it | links: a link's open/toggle or code | event); event="" (a game event that opens it, with shows "event"); pauses="auto" (auto: as the document says | yes | no)
+Params: file="" (the document); shows="start" (always: a HUD panel | start | paused: the pause key opens it | links: a link's open/toggle or code | event | button: its button opens and closes it); button="inventory" (an input action or key code, with shows "button"); event="" (a game event that opens it, with shows "event"); pauses="auto" (auto: as the document says | yes | no)
 Events: opened, closed
 Actions: open, close, toggle
 

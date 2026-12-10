@@ -507,7 +507,7 @@ everywhere, and for several Claude conversations at once that know about each ot
   keeps it and the later one passes on its wishes; hand edits reach working conversations at once; any number
   that changed the same things are checked together by a fresh Claude when all are done, which fixes small
   clashes or asks. Always visible (a card in each chat), nothing to do for the user
-- [ ] **Duplicate** (owner's spec, 2026-12-10): in the world, another of the same (shares its asset) or as
+- [x] (done 2026-12-10) **Duplicate** (owner's spec, 2026-12-10): in the world, another of the same (shares its asset) or as
   unique (its own copies); in Assets, always an independent copy
 - [ ] Later, only if wanted: **Try it separately** (a conversation works in a copy of the project; compare, keep or drop)
 - [ ] **Proposed, for the owner to decide: skins for 2D characters** (UV-mapped sprites: each animation pixel
@@ -1140,3 +1140,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
 - 2026-12-10: 4j, working on the same thing: hand-over, hand edits told live, groups checked together. Live runs with
   three conversations on one totem (Haiku and Sonnet): one totem with everyone's changes, the hand move kept, the check
   play-tested it, and asked the user when two wanted different colors.
+- 2026-12-10: 4j, Duplicate: in the world another of the same (Ctrl+D) or as unique (Ctrl+Shift+D, its own copies of
+  everything it is made of), in Assets always an independent copy; the rules for what belongs to each kind of asset are
+  in `src/shared/duplicate/rules.ts`; Claude starts variants this way (`edit.duplicateUnique`, `assets.duplicate`).
+  Not yet: duplicating folders, renaming any file in Assets, Ctrl+Z for a Duplicate made in Assets (its message has Undo).

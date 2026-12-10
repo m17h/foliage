@@ -15,6 +15,12 @@ recipe, never the PNG.
 - Defaults are good: pass only view, directions and height the game needs;
   then look at the pictures, adjust one thing at a time (\`model_to_pixel_art\` with \`recipe\`),
   and fix single frames with \`baked_pixel_art\` (faces, hands).
+- A game's hero deserves more than the defaults: side view 48-72 px tall,
+  \`detail\` high, \`turn\` 20-30 (or -20 to -30) so it faces a little toward
+  the player (three-quarter, chest and face readable), \`motion\` smooth and
+  per-clip \`frames\` for key moves (idle 8-10, run 10-12, attacks 8-12). Look
+  at every animation's strip (\`baked_pixel_art\`) at 4x and fix what reads
+  badly (a weapon lost against the body, a face, a stiff pose) in the model.
 - Models that bake well: low detail, flat colors (one material per color),
   nothing thinner than two output pixels (blades and straps are kept, but
   fingers are mush: mitten hands), bold proportions (big head and hands,

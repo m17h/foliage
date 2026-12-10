@@ -91,7 +91,7 @@ export function referenceTool() {
   return tool(
     'engine_reference',
     'Read the engine reference: topics by name (the index in your instructions; tools with large inputs name theirs, e.g. pixel-ops), several in one call, or a question in plain words ("how do I make a top-down character attack?") answered with the sections that cover it.',
-    { topics: z.array(z.enum(topics as [string, ...string[]])).max(6).optional(), question: z.string().min(3).max(300).optional() },
+    { topics: z.array(z.enum(topics as [string, ...string[]])).max(6).optional(), question: z.string().min(3).max(800).optional() },
     async ({ topics: asked, question }) => ({ content: [{ type: 'text' as const, text: [...(asked ?? []).map((t) => referenceFor(t)), ...(question ? [referenceAnswer(question)] : [])].join('\n\n') || `Give topics or a question. Topics: ${topics.join(', ')}.` }] }),
     // The instructions send the agent here before most work: listed up front even when tool search defers the rest.
     { alwaysLoad: true, annotations: { readOnlyHint: true } },

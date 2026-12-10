@@ -2,9 +2,9 @@
 /**
  * Quality benchmark: one-prompt games built in Foliage exactly as a user builds them (a fresh
  * project from the 2D or 3D template, the prompt sent from the chat panel with the user's own Claude
- * Code and default model, full auto), then looked at: the game when it starts, after moving and
- * attacking, a strip of frames right after an attack, the editor view, the turn's numbers and play
- * report, and contact sheets of every animated sprite the project has (scripts/sprite-strips.mjs).
+ * Code and default model, full auto), then looked at: the game when it starts, after moving, a
+ * strip of frames right after an attack, a strip of the hero standing (idle), the game further
+ * along, the turn's numbers and play report, and contact sheets of every animated sprite the project has (scripts/sprite-strips.mjs).
  * It judges nothing by itself: the pictures are for a person (or Claude) to compare by eye, against
  * an earlier run of the same prompts and against great games.
  *
@@ -73,6 +73,11 @@ const MOVE = [
   { actions: { move: [0, 1] }, ms: 500 }, { actions: { move: [-1, 0] }, ms: 300 }, { ms: 300 },
 ]
 const ATTACK = [{ actions: { move: [1, 0] }, ms: 150 }, { actions: { primary: true }, ms: 60 }]
+/** On through the level (right, then up for top-down and 2.5D), for a second look at more of it. */
+const FURTHER = [
+  { actions: { move: [1, 0] }, ms: 1400 }, { actions: { move: [1, 0], jump: true }, ms: 250 }, { actions: { move: [1, 0] }, ms: 900 },
+  { actions: { move: [0, 1] }, ms: 900 }, { ms: 400 },
+]
 
 function runShot(calls, project, template, name) {
   return new Promise((done) => {
@@ -96,12 +101,14 @@ for (const [i, prompt] of prompts.entries()) {
   console.log(`[${i + 1}/${prompts.length}] ${prompt.id}: building (up to ${minutes} min)...`)
   const calls = [
     ['dev:chat', { text: prompt.text, timeoutMs: minutes * 60_000 }],
-    ['tool:play_game', { mode: 'start', waitMs: 3000, capture: true, maxSize: 1280 }],
+    // A title card waits for Enter (as a player presses it); in games without one Enter does nothing much.
+    ['tool:play_game', { mode: 'start', waitMs: 2500, input: [{ keys: ['Enter'], ms: 120 }, { ms: 900 }], capture: true, maxSize: 1280 }],
     ['tool:play_game', { mode: 'running', input: MOVE, capture: true, maxSize: 1280 }],
     ['tool:play_game', { mode: 'running', input: ATTACK, frames: 8, every: 70, maxSize: 900 }],
     ['tool:play_game', { mode: 'running', entities: false }],
+    ['tool:play_game', { mode: 'running', input: [{ ms: 600 }], frames: 6, every: 160, maxSize: 900 }],
+    ['tool:play_game', { mode: 'running', input: FURTHER, capture: true, maxSize: 1280 }],
     ['tool:play_game', { mode: 'stop' }],
-    ['tool:capture_viewport', { maxSize: 1280 }],
   ]
   const name = `qb-${label}-${prompt.id}`.slice(0, 60)
   const started = Date.now()
@@ -110,12 +117,14 @@ for (const [i, prompt] of prompts.entries()) {
   try { engine = JSON.parse(readFileSync(join(root, '.shots', `${name}.json`), 'utf8')).__engine ?? [] } catch { /* none */ }
   const pictures = []
   const keepPic = (file, as) => { if (file && existsSync(file)) { copyFileSync(file, join(dir, as)); pictures.push(as) } }
-  const [build, start, moved, attack, report, , editor] = engine
-  keepPic(start?.images?.[0], '1-start.png')
-  keepPic(moved?.images?.[0], '2-moved.png')
-  ;(attack?.images ?? []).forEach((f, n) => keepPic(f, `3-attack-${n}.png`))
-  keepPic(editor?.images?.[0], '4-editor.png')
-  for (const f of [start, moved, attack, editor].flatMap((e) => e?.images ?? [])) rmSync(f, { force: true })
+  const [build, start, moved, attack, report, idle, further] = engine
+  const ext = (f) => (f && f.toLowerCase().endsWith('.jpg') ? 'jpg' : 'png')
+  keepPic(start?.images?.[0], `1-start.${ext(start?.images?.[0])}`)
+  keepPic(moved?.images?.[0], `2-moved.${ext(moved?.images?.[0])}`)
+  ;(attack?.images ?? []).forEach((f, n) => keepPic(f, `3-attack-${n}.${ext(f)}`))
+  ;(idle?.images ?? []).forEach((f, n) => keepPic(f, `4-idle-${n}.${ext(f)}`))
+  keepPic(further?.images?.[0], `5-further.${ext(further?.images?.[0])}`)
+  for (const f of [start, moved, attack, idle, further].flatMap((e) => e?.images ?? [])) rmSync(f, { force: true })
   rmSync(join(root, '.shots', `${name}.png`), { force: true })
   const turn = build?.result ?? null
   const record = {
@@ -123,6 +132,7 @@ for (const [i, prompt] of prompts.entries()) {
     turn: turn ? turnNumbers(turn) : { error: build?.error ?? `no result (exit ${proc.code}): ${proc.log.slice(-500)}` },
     tools: (turn?.tools ?? []).map((t) => t.name),
     playStart: start?.text ?? start?.error ?? null, playMoved: moved?.text ?? moved?.error ?? null, playAttack: attack?.text ?? attack?.error ?? null, playReport: report?.text ?? report?.error ?? null,
+    playFurther: further?.text ?? further?.error ?? null,
     pictures,
   }
   writeFileSync(join(dir, 'report.json'), JSON.stringify(record, null, 1))

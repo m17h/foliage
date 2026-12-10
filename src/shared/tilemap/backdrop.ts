@@ -173,6 +173,51 @@ function silhouette(img: Img, profile: (x: number) => number, ramp: Rgba[], base
   }
 }
 
+/** A small leaf-shaped cluster of pixels (offsets). */
+const CLUSTER: readonly (readonly [number, number])[] = [[0, -1], [-1, 0], [0, 0], [1, 0], [0, 1], [1, 1]]
+
+/** 2D value noise wrapping at `period` along x (pixels); `cell` the feature size. */
+function noise2(x: number, z: number, cell: number, period: number, seed: number): number {
+  const n = Math.max(1, Math.round(period / cell))
+  const fx = x / (period / n)
+  const ix = Math.floor(fx)
+  const iz = Math.floor(z)
+  const tx = fx - ix
+  const tz = z - iz
+  const sx = tx * tx * (3 - 2 * tx)
+  const sz = tz * tz * (3 - 2 * tz)
+  const h = (i: number, j: number) => hash((((i % n) + n) % n) + j * 7919, seed)
+  const a = h(ix, iz) + (h(ix + 1, iz) - h(ix, iz)) * sx
+  const b = h(ix, iz + 1) + (h(ix + 1, iz + 1) - h(ix, iz + 1)) * sx
+  return a + (b - a) * sz
+}
+
+/** Ridged noise (sharp crests, soft valleys), 0..1, wrapping along x. */
+function ridged(x: number, z: number, period: number, cells: number[], seed: number): number {
+  let sum = 0
+  let amp = 1
+  let total = 0
+  for (let k = 0; k < cells.length; k++) {
+    const q = 1 - Math.abs(2 * noise2(x, z * (k + 1), cells[k]!, period, seed + k * 31) - 1)
+    sum += q * q * amp
+    total += amp
+    amp *= 0.5
+  }
+  return sum / total
+}
+
+/** Every open pixel below something drawn in its column gets `c` (the haze at the feet of ridges). */
+function fillDown(img: Img, c: Rgba): void {
+  for (let x = 0; x < img.width; x++) {
+    let seen = false
+    for (let y = 0; y < img.height; y++) {
+      const o = (y * img.width + x) * 4 + 3
+      if (img.data[o]) seen = true
+      else if (seen) put(img, x, y, c)
+    }
+  }
+}
+
 function blank(w: number, h: number): Img {
   return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }
 }
@@ -218,70 +263,98 @@ function draw(kind: BackdropKind, look: TilemapLook): Img {
   const base = tl.base
   switch (kind) {
     case 'mountains': {
+      // A ridged height field drawn ridge behind ridge, far to near: every row lit by its own slope
+      // (light from the upper left), snow on the high parts, each farther row hazier.
       const stone = rampOf(look, 'stone')
       const snow = rampOf(look, 'snow')
-      silhouette(
-        img,
-        (x) => {
-          const r = fbm1(x, W, [W / 3, W / 7, W / 18], 11)
-          const ridge = 1 - Math.abs(2 * fbm1(x, W, [W / 4, W / 9], 12) - 1)
-          return H * (0.25 + 0.3 * r + 0.42 * ridge * ridge)
-        },
-        stone,
-        base,
-        FADE.mountains,
-        (x, y, top, c) => {
-          // Snow on the high parts, ragged at its lower edge.
-          const alt = 1 - y / H
-          const line = 0.62 + (fbm1(x, W, [W / 24, W / 60], 5) - 0.5) * 0.12
-          if (alt > line) return c === stone[base + 1] || c === stone[base] ? (c === stone[base + 1] ? snow[base + 1] ?? snow[base]! : snow[base]!) : snow[base - 1]!
-          return c
-        },
-      )
+      const rows = Math.max(16, Math.round(H / 10))
+      const ht = (x: number, z: number) => {
+        const r = ridged(x, z, W, [W / 3, W / 8, W / 20], 11)
+        return r * (0.5 + 0.5 * fbm1(x + z * 97, W, [W / 2.5], 13))
+      }
+      const hs = new Float32Array(W)
+      for (let k = 0; k < rows; k++) {
+        const u = k / (rows - 1)
+        const z = 3 - u * 1.6
+        const baseY = H * (0.5 + 0.45 * u)
+        const amp = H * (0.8 - 0.45 * u)
+        for (let x = 0; x < W; x++) hs[x] = ht(x, z)
+        const air = Math.min(0.9, FADE.mountains + (1 - u) * 0.3)
+        for (let x = 0; x < W; x++) {
+          const h = hs[x]!
+          const y0 = Math.round(baseY - h * amp)
+          const slope = (hs[(x + 4) % W]! - hs[(x - 4 + W) % W]!) * 6
+          const tone = slope > 0.3 ? base + 1 : slope > -0.12 ? base : slope > -0.5 ? base - 1 : base - 2
+          const high = h * (1.1 - 0.45 * u) > 0.5 + (fbm1(x, W, [W / 30], 15) - 0.5) * 0.1
+          const ramp = high ? snow : stone
+          const c = mix(ramp[Math.max(1, Math.min(ramp.length - 1, tone))]!, HAZE, Math.round(air * 8) / 8)
+          const deep = Math.ceil(H / rows) + 6
+          for (let y = Math.max(0, y0); y < Math.min(H, y0 + deep); y++) put(img, x, y, c)
+        }
+      }
+      // Whatever is still open below the ridges is the haze at their feet.
+      fillDown(img, mix(stone[base - 1]!, HAZE, 0.7))
       break
     }
     case 'hills': {
+      // Rolling rows of hills, each topped with a fringe of tiny trees and sinking into mist at its foot.
       const grass = rampOf(look, 'grass')
-      const leaf = rampOf(look, 'pine')
-      silhouette(
-        img,
-        (x) => {
-          const h = H * (0.35 + 0.4 * fbm1(x, W, [W / 2, W / 5, W / 12], 21))
-          // Clumps of trees on the crests.
-          const tree = hash(Math.floor(x / (P * 0.6)), 22) < 0.35 ? P * 0.5 * Math.sin(((x % (P * 0.6)) / (P * 0.6)) * Math.PI) : 0
-          return h + tree
-        },
-        grass,
-        base,
-        FADE.hills,
-        (x, y, top) => {
-          if (y - top < P * 0.5 && hash(Math.floor(x / (P * 0.6)), 22) < 0.35) return (x % Math.round(P * 0.6)) < P * 0.3 ? leaf[base]! : leaf[base - 1]!
-          if (y - top < 2) return grass[base + 1]!
-          // Fields: soft horizontal bands of a darker green, dithered at their edges.
-          const band = Math.sin((y / P) * 1.7 + fbm1(x, W, [W / 5], 23) * 6)
-          return band > 0.55 ? grass[base - 1]! : band > 0.35 && dither(x, y, 0.5) ? grass[base - 1]! : grass[base]!
-        },
-        () => 0,
-      )
+      const pine = rampOf(look, 'pine')
+      const leaf = rampOf(look, 'leaf')
+      const rows = 4
+      for (let r = 0; r < rows; r++) {
+        const u = r / (rows - 1)
+        const top = (x: number) => H * (0.28 + 0.2 * u + 0.28 * fbm1(x, W, [W / 2, W / 5, W / 13], 21 + r * 5))
+        const haze = FADE.hills + (1 - u) * 0.32
+        for (let x = 0; x < W; x++) {
+          const t = Math.round(top(x))
+          const slope = (top(x + 4) - top(x - 4)) * 0.15
+          for (let y = t; y < H; y++) {
+            const d = (y - t) / (H - t + 1)
+            const lit = y - t < 2 ? 1 : slope > 0.2 ? 0 : slope < -0.25 ? -1 : 0
+            const band = Math.sin((y / P) * 1.4 + fbm1(x, W, [W / 6], 23 + r) * 5) > 0.6 ? -1 : 0
+            let c = grass[Math.max(1, Math.min(grass.length - 1, base + lit + band))]!
+            // Mist gathers at each row's foot.
+            const mist = Math.min(1, haze + d * 0.9)
+            c = mix(c, HAZE, Math.round(mist * 7) / 7)
+            put(img, x, y, c)
+          }
+          // Trees along the crest: small pines and round trees, lit on the left.
+          if (hash(x, 24 + r) < 0.16 + 0.1 * u) {
+            const th = Math.round(P * (0.25 + 0.35 * u) * (0.7 + 0.6 * hash(x, 25 + r)))
+            const round = hash(x, 26 + r) < 0.4
+            for (let dy = 0; dy < th; dy++) {
+              const w = round ? Math.round(Math.sqrt(Math.max(0, 1 - ((dy - th / 2) / (th / 2)) ** 2)) * th * 0.45) : Math.round((dy / th) * th * 0.32)
+              for (let dx = -w; dx <= w; dx++) {
+                const k = dx < 0 ? base : dx === 0 ? base - 1 : base - 2
+                const ramp2 = round ? leaf : pine
+                put(img, ((x + dx) % W + W) % W, t - th + dy + 1, mix(ramp2[Math.max(1, k)]!, HAZE, Math.round(haze * 7) / 7))
+              }
+            }
+          }
+        }
+      }
       break
     }
     case 'trees': {
-      // A tree line: tiered pines and round trees of different heights, drawn back to front, the gaps filled with shade.
+      // A wood's edge: crowns built from many small leaf clusters, dark inside and lit only on the
+      // side facing the light, pines between them, trunks in the shade below.
       const pine = rampOf(look, 'pine')
-      const leaf = rampOf(look, 'leaf-dark')
-      const at = (ramp: Rgba[], k: number) => ramp[Math.max(0, Math.min(ramp.length - 1, k))]!
+      const leaf = rampOf(look, 'leaf')
+      const dark = rampOf(look, 'leaf-dark')
+      const bark = rampOf(look, 'bark')
+      const at = (ramp: Rgba[], k: number) => ramp[Math.max(1, Math.min(ramp.length - 1, k))]!
       const paint = (x: number, y: number, c: Rgba) => {
         if (y < 0 || y >= H) return
-        put(img, ((x % W) + W) % W, y, mix(c, HAZE, FADE.trees))
+        put(img, ((Math.round(x) % W) + W) % W, Math.round(y), mix(c, HAZE, FADE.trees))
       }
-      // The shade the trees stand in (a low band along the bottom).
       for (let x = 0; x < W; x++) {
-        const h = Math.round(H * (0.3 + 0.08 * fbm1(x, W, [W / 6, W / 14], 33)))
-        for (let y = H - h; y < H; y++) paint(x, y, at(pine, base - 2))
+        const h = Math.round(H * (0.34 + 0.08 * fbm1(x, W, [W / 6, W / 14], 33)))
+        for (let y = H - h; y < H; y++) paint(x, y, at(dark, base - 2 - (y > H - h * 0.5 ? 1 : 0)))
       }
-      const step = Math.max(4, Math.round(P * 0.7))
-      const trees: { x: number; h: number; pine: boolean; w: number }[] = []
-      for (let i = 0, x0 = 0; x0 < W - step / 2; i++, x0 += step) trees.push({ x: x0 + Math.round((hash(i, 34) - 0.5) * step * 0.8), h: H * (0.5 + 0.42 * hash(i, 31)), pine: hash(i, 32) < 0.62, w: step * (1.5 + 0.8 * hash(i, 35)) })
+      const step = Math.max(4, Math.round(P * 0.8))
+      const trees: { x: number; h: number; pine: boolean; w: number; i: number }[] = []
+      for (let i = 0, x0 = 0; x0 < W - step / 2; i++, x0 += step) trees.push({ i, x: x0 + Math.round((hash(i, 34) - 0.5) * step * 0.8), h: H * (0.55 + 0.4 * hash(i, 31)), pine: hash(i, 32) < 0.4, w: step * (1.4 + 0.9 * hash(i, 35)) })
       trees.sort((p1, p2) => p1.h - p2.h)
       for (const t of trees) {
         const top = H - t.h
@@ -290,27 +363,41 @@ function draw(kind: BackdropKind, look: TilemapLook): Img {
           for (let y = Math.floor(top); y < H; y++) {
             const v = (y - top) / t.h
             const tier = (v * tiers) % 1
-            const half = (t.w / 2) * Math.min(1, v * 1.15) * (0.6 + 0.4 * tier)
+            const half = (t.w / 2) * Math.min(1, v * 1.15) * (0.55 + 0.45 * tier)
             for (let dx = -Math.ceil(half); dx <= Math.ceil(half); dx++) {
               if (Math.abs(dx) > half) continue
-              const edge = Math.abs(dx) > half - 1
-              const k = dx < -half * 0.2 ? base + (tier < 0.25 ? 1 : 0) : dx > half * 0.4 ? base - 2 : base - 1
-              paint(t.x + dx, y, edge && dx > 0 ? at(pine, base - 2) : at(pine, k))
+              const ragged = hash(t.x + dx, y) < 0.25 && Math.abs(dx) > half - 1.5
+              if (ragged) continue
+              const k = dx < -half * 0.25 ? base + (tier < 0.3 ? 1 : 0) : dx > half * 0.35 ? base - 2 : base - 1
+              paint(t.x + dx, y, at(pine, k))
             }
           }
         } else {
-          const r = t.w * 0.75
-          const ry = Math.max(r, t.h * 0.28)
+          const r = t.w * 0.8
+          const ry = Math.max(r * 0.9, t.h * 0.3)
           const cy = top + ry
-          // Trunk first, then the canopy over it.
-          for (let y = Math.floor(cy); y < H; y++) for (let dx = -1; dx <= 1; dx++) paint(t.x + dx, y, at(rampOf(look, 'bark'), dx < 0 ? base : base - 2))
-          for (let y = Math.floor(top); y < cy + ry; y++) for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++) {
-            const bump = Math.sin((dx / r) * 5 + t.x) * 0.08 + Math.sin(((y - cy) / ry) * 5) * 0.07
-            const d = Math.hypot(dx / r, (y - cy) / ry)
-            if (d > 1 + bump) continue
-            const lx = dx / r + (y - cy) / ry
-            const k = lx < -0.5 ? base + 1 : lx < 0.1 ? base : lx < 0.6 ? base - 1 : base - 2
-            paint(t.x + dx, y, dither(t.x + dx, y, 0.5) && lx > -0.6 && lx < -0.4 ? at(leaf, base) : at(leaf, k))
+          for (let y = Math.floor(cy); y < H; y++) for (let dx = -1; dx <= 1; dx++) paint(t.x + dx, y, at(bark, dx < 0 ? base : base - 2))
+          // The crown's dark body (a bumpy round), then clusters of leaves: mid tones where light reaches,
+          // the lightest only on the side facing it.
+          for (let y = Math.floor(cy - ry - 1); y < cy + ry + 1; y++) for (let dx = -Math.ceil(r) - 1; dx <= Math.ceil(r) + 1; dx++) {
+            const ang = Math.atan2(y - cy, dx)
+            const bump = 0.08 * Math.sin(ang * 7 + t.i) + 0.06 * Math.sin(ang * 13 + t.i * 3)
+            if (Math.hypot(dx / r, (y - cy) / ry) > 0.92 + bump) continue
+            paint(t.x + dx, y, at(leaf, base - 2))
+          }
+          const n = Math.round((r * ry) / 1.6)
+          for (let pass = 1; pass < 3; pass++) {
+            for (let m = 0; m < n * (pass === 1 ? 1 : 0.6); m++) {
+              const a = hash(m * 3 + pass, t.i + 90) * Math.PI * 2
+              const q = Math.sqrt(hash(m * 5 + pass, t.i + 91)) * 0.9
+              const nx = Math.cos(a) * q
+              const ny = Math.sin(a) * q
+              const light = -nx * 0.55 - ny * 0.8
+              if (pass === 1 && light < -0.2) continue
+              if (pass === 2 && light < 0.3) continue
+              const k = pass === 1 ? (light > 0.1 ? base : base - 1) : base + 1
+              for (const [ox, oy] of CLUSTER) paint(t.x + nx * r + ox, cy + ny * ry + oy, at(leaf, k))
+            }
           }
         }
       }

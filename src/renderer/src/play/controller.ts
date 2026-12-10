@@ -42,6 +42,8 @@ import { playSettingChanged } from './shaking'
 const START_TIMEOUT_MS = 20_000
 const INSPECT_TIMEOUT_MS = 15_000
 const SNAPSHOT_TIMEOUT_MS = 2_000
+/** The placement lint may wait up to 4 s for a map's own tilesets to arrive (runtime/game.ts). */
+const PLACEMENT_TIMEOUT_MS = 6_000
 /** Control messages (not console output) accepted from one frame per second (bursts up to twice that). */
 const MESSAGE_RATE = 2000
 /** Console lines accepted from the game per second (bursts up to `LOG_BURST`). */
@@ -805,7 +807,7 @@ export function placementLines(): Promise<string[] | null> {
     const timer = setTimeout(() => {
       placements.delete(requestId)
       resolve(null)
-    }, SNAPSHOT_TIMEOUT_MS)
+    }, PLACEMENT_TIMEOUT_MS)
     placements.set(requestId, { session: current, resolve, timer })
     post(current, { type: 'placement', requestId })
   })

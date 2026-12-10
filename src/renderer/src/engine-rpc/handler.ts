@@ -467,6 +467,8 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
         fog: z.record(z.string(), z.unknown()).nullable().optional(),
         look: z.record(z.string(), z.unknown()).nullable().optional(),
         quality: z.enum(QUALITY_LEVELS).nullable().optional(),
+        indoor: z.record(z.string(), z.unknown()).nullable().optional(),
+        pixels: z.record(z.string(), z.unknown()).nullable().optional(),
         weather: z.record(z.string(), z.unknown()).nullable().optional(),
         sound: z.record(z.string(), z.unknown()).nullable().optional(),
       }) }),

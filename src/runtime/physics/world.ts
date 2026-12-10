@@ -1207,6 +1207,21 @@ export class PhysicsWorld implements Physics {
     return out
   }
 
+  /**
+   * Puts colliders added since the last step (a tileset that arrived while a title card holds the game)
+   * into the scene queries (raycasts, shape casts) without moving anything: a step a millionth of a second
+   * long, for the paused game's checks.
+   */
+  refreshQueries(): void {
+    const saved = this.world.timestep
+    this.world.timestep = 1e-6
+    try {
+      this.world.step()
+    } finally {
+      this.world.timestep = saved
+    }
+  }
+
   /** Pooled event objects and the reused list returned by `step`. */
   private readonly eventPool: CollisionEvent[] = []
   private readonly stepEvents: CollisionEvent[] = []

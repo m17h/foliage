@@ -276,6 +276,39 @@ function IndoorRows({ environment }: { environment: Environment }) {
   )
 }
 
+/**
+ * 3D drawn as pixel art (2.5D). The switch and how chunky the pixels are stay in view (a big
+ * creative choice); outlines, inner edges and shading steps sit under More.
+ */
+function PixelRows({ environment, detail }: { environment: Environment; detail: boolean }) {
+  const pixels = environment.pixels
+  if (detail) {
+    if (!pixels) return null
+    return (
+      <Group title="Pixel art">
+        <LookSlider label="Outlines" hint="Dark lines around shapes, where something stands in front of what is behind it" value={pixels.outline} undo="Change pixel outlines" patch={(v) => ({ pixels: { outline: v } })} />
+        <LookSlider label="Inner edges" hint="Light lines along ridges and corners inside shapes (roof tops, box edges)" value={pixels.edges} undo="Change inner edges" patch={(v) => ({ pixels: { edges: v } })} />
+        <LookSlider label="Shading steps" hint="Light falls in this many tones, like hand-drawn shading (0 smooth)" value={pixels.shades} min={0} max={12} step={1} precision={0} undo="Change shading steps" patch={(v) => ({ pixels: { shades: Math.round(v) } })} />
+      </Group>
+    )
+  }
+  return (
+    <>
+      <Field label="Pixel art" hint="Draw this 3D world as pixel art: a low resolution enlarged with hard square pixels, with outlines. The world stays 3D, so any camera angle works.">
+        <Switch
+          id="look-pixel-art"
+          checked={!!pixels}
+          label="Pixel art"
+          onCheckedChange={(on) => commitScene(on ? 'Draw as pixel art' : 'Stop drawing as pixel art', (doc) => patchEnvironment(doc, { pixels: on ? {} : null }))}
+        />
+      </Field>
+      {pixels ? (
+        <LookSlider label="Pixels tall" hint="How many art pixels fit from the top to the bottom of the screen: fewer means bigger, chunkier pixels" value={pixels.height} min={90} max={720} step={10} precision={0} undo="Change pixel size" patch={(v) => ({ pixels: { height: Math.round(v) } })} />
+      ) : null}
+    </>
+  )
+}
+
 function Customize({ environment, hours }: { environment: Environment; hours: number }) {
   const sky = environment.sky ?? defaultSky()
   const fog = environment.fog ?? { ...defaultFog(), amount: 0 }
@@ -323,6 +356,7 @@ function Customize({ environment, hours }: { environment: Environment; hours: nu
       <>
         {lightRows}
         <IndoorRows environment={environment} />
+        <PixelRows environment={environment} detail />
         <SectionNote>Pick a mood above to give this world a sky, sunlight and fog.</SectionNote>
       </>
     )
@@ -395,6 +429,8 @@ function Customize({ environment, hours }: { environment: Environment; hours: nu
         <LookSlider label="Vignette" hint="Darker corners" value={look.vignette} undo="Change vignette" patch={(v) => ({ look: { vignette: v } })} />
       </Group>
 
+      <PixelRows environment={environment} detail />
+
       <Group title="Performance">
         <Field label="Quality" hint="Scales shadows, contact shadows, glow and smoothing. Medium suits most computers.">
           <SegmentedControl<Quality>
@@ -426,6 +462,7 @@ export function LookSection() {
       <MoodGrid current={current} images={images} />
       <div className="pt-1">
         <WeatherFields />
+        <PixelRows environment={environment} detail={false} />
       </div>
       <More id="inspector.look" changed={windChanged}>
         <WindFields />

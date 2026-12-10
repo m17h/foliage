@@ -44,7 +44,7 @@ function engineBehavior(entity: Entity, behavior: string): boolean {
 }
 
 /** Engine behaviors that never hurt anyone when put on the player. */
-const HARMLESS_ON_PLAYER = new Set(['Health', 'Hud', 'GameRules', 'Checkpoint', 'Talk', 'Sign', 'Companion', 'Ladder', 'CameraZone', 'Timer', 'DayNightClock', 'TriggerArea', 'ThirdPersonCamera', 'FollowCamera2D', 'Pickup'])
+const HARMLESS_ON_PLAYER = new Set(['Health', 'Hud', 'GameRules', 'Checkpoint', 'Talk', 'Sign', 'Companion', 'Ladder', 'CameraZone', 'Timer', 'DayNightClock', 'TriggerArea', 'ThirdPersonCamera', 'AngleCamera', 'FollowCamera2D', 'Pickup'])
 const CHARACTERS = ['ThirdPersonCharacter', 'PlatformerCharacter', 'TopDownCharacter', 'FirstPersonCharacter'] as const
 
 /** What the player's character can do, and with which input action. */
@@ -118,7 +118,8 @@ export function playerAbilities(game: Game, player: Entity | null = currentPlaye
       const dodge = action(p.dodgeAction, 'dodge')
       if (dodge) out.dodge = { action: dodge, label: 'Dodge' }
       out.sprint = hasAction(game, 'sprint') ? 'sprint' : null
-      out.look = true
+      // A fixed angle from above (AngleCamera) is not turned with "look".
+      out.look = !game.findByBehavior('AngleCamera').length
       break
     }
     case 'FirstPersonCharacter':

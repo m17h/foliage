@@ -55,7 +55,9 @@ export function kitGameplay(id: string, tags: readonly string[] = []): KitGamepl
 
   // Characters and creatures.
   if (has(t, 'creature', 'enemy', 'monster') && !has(t, 'npc', 'townsfolk', 'player')) {
-    return { behaviors: { Enemy: newBehaviorSettings('Enemy'), Health: { max: has(t, 'boss') ? 12 : 2 } }, body: { kind: 'kinematic' }, tags: ['enemy'] }
+    // Bats, ghosts and birds fly in side view (top-down and 3D ignore it).
+    const enemy = has(t, 'flying') ? { ...newBehaviorSettings('Enemy'), flies: true } : newBehaviorSettings('Enemy')
+    return { behaviors: { Enemy: enemy, Health: { max: has(t, 'boss') ? 12 : 2 } }, body: { kind: 'kinematic' }, tags: ['enemy'] }
   }
   if (has(t, 'townsfolk', 'npc', 'villager')) {
     return { behaviors: { Companion: { does: 'stand' }, Talk: { text: 'Lovely day, isn’t it?' } }, body: { kind: 'kinematic' }, collider: { solid: true } }

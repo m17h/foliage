@@ -113,8 +113,14 @@ export const characterHandlers: Handlers = {
           }
           if (camera && e.id === camera.id) {
             const behaviors: Record<string, Record<string, unknown>> = { ...(e.components.behaviors ?? {}) }
-            if (!behaviors.ThirdPersonCamera) changed.push(`${e.name} follows ${entity.name} (ThirdPersonCamera)`)
-            behaviors.ThirdPersonCamera = { ...(behaviors.ThirdPersonCamera ?? {}), target: entity.id }
+            // One following camera at a time: the angled one (2.5D) or the one behind the character.
+            const [use, drop] = p.camera === 'angled' ? ['AngleCamera', 'ThirdPersonCamera'] : ['ThirdPersonCamera', 'AngleCamera']
+            if (behaviors[drop]) {
+              delete behaviors[drop]
+              changed.push(`removed ${drop} from ${e.name}`)
+            }
+            if (!behaviors[use]) changed.push(`${e.name} follows ${entity.name} (${use})`)
+            behaviors[use] = { ...(behaviors[use] ?? {}), target: entity.id }
             return { ...e, components: { ...e.components, behaviors } }
           }
           return e
@@ -209,7 +215,7 @@ export const characterSchemas = {
     entity: z.string().min(1),
     as: z.enum(CHARACTER_KINDS).optional(),
     fill: z.boolean().optional(),
-    camera: z.boolean().optional(),
+    camera: z.union([z.boolean(), z.literal('angled')]).optional(),
     params: z.record(z.string(), z.unknown()).optional(),
     clips: z.record(z.string().min(1).max(60), z.string().max(700)).optional(),
     eject: z.boolean().optional(),

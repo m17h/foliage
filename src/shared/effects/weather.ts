@@ -26,7 +26,8 @@ export const WEATHER_LABELS: Record<WeatherKind, string> = {
 }
 
 export const WeatherSchema = z.object({
-  kind: z.enum(WEATHER_KINDS).default('none'),
+  // "clear", "sunny" and "off" are read as none (a natural word for no weather should never stop a game from starting).
+  kind: z.preprocess((v) => (typeof v === 'string' && ['clear', 'sunny', 'off', 'calm'].includes(v) ? 'none' : v), z.enum(WEATHER_KINDS).default('none')),
   /** How much: 0 a few drops, 1 a downpour. */
   amount: z.number().min(0).max(1).default(0.6),
   /** Wind strength: 0 calm, 1 a gale (about 14 m/s). Moves effects, grass, trees and the weather. */

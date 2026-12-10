@@ -106,7 +106,9 @@ export function importedAtlas(path: string, sheet: RgbaSheet, file: TilesetFile 
       material: 'dirt',
       priority: 45,
       layer: 'ground',
-      blocks: file.blocks,
+      // A ground set seen from the side is what the hero stands on: solid unless the file says otherwise
+      // (a one-way ledge, water, a hazard). Seen from above it is floor.
+      blocks: file.blocks ?? (options.view === 'side' && !file.oneWay && !file.water && !file.hazard),
       water: file.water,
       hazard: file.hazard,
       oneWay: file.oneWay,

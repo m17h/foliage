@@ -157,6 +157,11 @@ export class TilemapView {
   private doc: TilemapDoc | null = null
   private data: TilemapData | null = null
   resolver: MapResolver | null = null
+  /**
+   * Counts outside tilesets arriving: each can change what cells mean (an own ground set is solid), so
+   * whoever built colliders from the resolver before builds them again (TilemapImpl.flushPhysics).
+   */
+  sheetsLoaded = 0
   /** The built-in atlas is on its way: nothing draws yet. */
   waiting = false
   private atlases: TileAtlas[] = []
@@ -197,6 +202,11 @@ export class TilemapView {
   }
 
   /** Its tile pictures are still on their way. */
+  /** Outside tilesets still on their way (until they arrive their cells mean nothing solid). */
+  get loadingTilesets(): boolean {
+    return this.loading.size > 0
+  }
+
   get loadingPictures(): boolean {
     return this.waiting || this.loading.size > 0
   }
@@ -226,6 +236,7 @@ export class TilemapView {
         this.loading.delete(path)
         if (!atlas || this.disposed) return
         this.sheets.set(path, atlas)
+        this.sheetsLoaded++
         if (this.doc && this.data) this.setMap(this.doc, this.data)
       })
     }

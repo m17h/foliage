@@ -1044,6 +1044,8 @@ def _export_objects(objs):
         objs = [o for o in bpy.context.scene.objects if o.type in ("MESH", "ARMATURE", "EMPTY", "CURVE")]
     out = set()
     for o in objs:
+        # The helper's wrappers (a Rig from character()/humanoid()) stand for their Blender object.
+        o = getattr(o, "obj", o)
         out.add(o)
         out.update(o.children_recursive)
     return [o for o in out if o.type in ("MESH", "ARMATURE", "EMPTY", "CURVE")]

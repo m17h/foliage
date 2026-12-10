@@ -244,6 +244,33 @@ describe('gameplay kit: engine behaviors', () => {
     expect(t.errors).toEqual([])
   })
 
+  it('side view: a flying enemy hovers off the ground and goes for the player through the air; a walking one stays on its feet', async () => {
+    const scene = (sight: number) => ({
+      format: 'foliage.scene',
+      name: 'Bats',
+      mode: '2d',
+      gravity: [0, -9.81, 0],
+      entities: [
+        { id: 'ground', name: 'Ground', transform: { position: [0, -0.5, 0], scale: [40, 1, 1] }, components: { collider: { shape: 'box' } } },
+        { id: 'player', name: 'Hero', transform: { position: [-3, 0.02, 0] }, components: { sprite: SPROUT, body: { kind: 'kinematic' }, collider: PLACEHOLDER_COLLIDER, behaviors: { PlatformerCharacter: {}, Health: { max: 30 } } } },
+        slime('bat', [0, 3, 0], { flies: true, does: 'guard', sight, hearing: 0, touchDamage: 0, attack: 'none' }),
+        slime('walker', [6, 3, 0], { does: 'guard', sight: 0, hearing: 0, touchDamage: 0 }),
+      ],
+    })
+    t = await createTestGame(scene(0))
+    t.step(120)
+    // Two seconds in: the bat still hangs in the air (bobbing), the walker fell to the ground.
+    expect(t.world.getEntity('bat')!.position.y).toBeGreaterThan(2)
+    expect(t.world.getEntity('walker')!.position.y).toBeLessThan(0.3)
+    t.dispose()
+    // Seeing the player below, it comes down at them through the air.
+    t = await createTestGame(scene(10))
+    t.step(150)
+    const bat = t.world.getEntity('bat')!.position
+    expect(Math.hypot(bat.x + 3, bat.y - 0.5)).toBeLessThan(2)
+    expect(t.errors).toEqual([])
+  })
+
   it('an archer\'s bolt flies, hurts an enemy in its way, stops at walls; breakables break and drop; a timer runs out; a teleport moves the player', async () => {
     const crate = { id: 'crate', name: 'Crate', transform: { position: [0, -3, 0] }, components: { collider: { shape: 'box', size: [0.8, 0.8, 1] }, behaviors: { Breakable: { hits: 1 } } } }
     const timer = { id: 'timer', name: 'Timer', components: { behaviors: { Timer: { seconds: 0.5 } }, links: [{ when: 'finished', do: 'give', value: 'ticks 1' }] } }

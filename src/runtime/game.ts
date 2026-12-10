@@ -1175,13 +1175,33 @@ export class GameRuntime implements Game {
         this.host.post({ type: 'capture', requestId: message.requestId, image: this.captureCanvas(message.maxSize) })
         break
       case 'placement': {
-        let lines: string[] = []
-        try {
-          if (this.sceneDoc && !this.loading) lines = placementReport({ doc: this.sceneDoc, world: this.world, physics: this.physics, reachability: tileReachability, pits: tilePits })
-        } catch (error) {
-          lines = [`(the placement check failed: ${errorParts(error).message})`]
+        const requestId = message.requestId
+        const report = () => {
+          let lines: string[] = []
+          try {
+            // Paused (a title card, the paused game): colliders made since the last step are not in the queries yet.
+            if (this.paused) {
+              this.world.flushTilemapPhysics()
+              this.physics.refreshQueries()
+            }
+            if (this.sceneDoc && !this.loading) lines = placementReport({ doc: this.sceneDoc, world: this.world, physics: this.physics, reachability: tileReachability, pits: tilePits })
+          } catch (error) {
+            lines = [`(the placement check failed: ${errorParts(error).message})`]
+          }
+          this.host.post({ type: 'placement', requestId, lines })
         }
-        this.host.post({ type: 'placement', requestId: message.requestId, lines })
+        // A map's own tilesets decide what is ground: checked before they arrive, everything on them
+        // "falls out of the world". Wait for them (a few seconds at most), and for their colliders.
+        if (!this.world.tilemapsLoading) report()
+        else {
+          const started = performance.now()
+          const wait = () => {
+            if (this.world.tilemapsLoading && performance.now() - started < 4000) return void setTimeout(wait, 50)
+            this.world.flushTilemapPhysics()
+            setTimeout(report, 120)
+          }
+          wait()
+        }
         break
       }
       case 'try-transition':

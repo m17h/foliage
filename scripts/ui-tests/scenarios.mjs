@@ -832,6 +832,37 @@ export const scenarios = [
     },
   },
   {
+    name: '3D as pixel art (2.5D): the Look switch and Pixels tall, Claude sets it too, undo, drawn in Play',
+    async run(t) {
+      const { app } = t
+      await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
+      await app.click({ text: 'Play the Ring Runner demo' })
+      await waitForEditor(t, 60_000)
+      const env = `${S}.scene.getState().doc.environment`
+      // By hand: the switch in the scene's Look.
+      await app.click('#look-pixel-art')
+      await app.waitFor(`${env}.pixels && ${env}.pixels.height === 270`, 'the switch to draw the world as pixel art')
+      await app.waitFor(`document.querySelector('[aria-label="Pixels tall"]')`, 'the Pixels tall slider to show')
+      // Claude's way: set_environment merges fields (indoor light too, which the editor used to refuse).
+      const answer = await app.call('tool:set_environment', { environment: { pixels: { height: 200, shades: 4 }, indoor: {} } })
+      expect(!answer.isError, `set_environment refused pixels or indoor: ${answer.text}`)
+      await app.waitFor(`${env}.pixels.height === 200 && ${env}.pixels.shades === 4 && ${env}.pixels.outline > 0 && !!${env}.indoor`, 'Claude to change the pixel look')
+      await app.key('z', ['control'])
+      await app.waitFor(`${env}.pixels.height === 270 && !${env}.indoor`, 'undo to put the hand setting back')
+      await app.shot('pixel-art-3d-editor')
+      const play = `[role=group][aria-label="Play controls"] button`
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
+      await app.waitForGame('window.__game.running && window.__game.totalFrames > 60', 'the game to run with the pixel look')
+      await app.shot('pixel-art-3d-game')
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+      // Off again by hand.
+      await app.click('#look-pixel-art')
+      await app.waitFor(`!${env}.pixels`, 'the switch to turn pixel art off')
+    },
+  },
+  {
     name: 'Pause and change (3D): handles, Look around, a code change waits, objects the game made',
     async run(t) {
       const { app } = t

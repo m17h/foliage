@@ -423,12 +423,28 @@ export class TilemapImpl implements Tilemap {
       this.physics ??= new TilemapPhysics(this.services.physics, this.entity, this.services)
       this.physics.rebuildAll(map.data)
       this.physics.setEnds(map.doc)
+      this.physicsSheets = this.view.sheetsLoaded
     }
   }
 
+  /** Outside tilesets of the map still loading (their cells get their meaning, and colliders, when they arrive). */
+  get loadingTilesets(): boolean {
+    return this.view.loadingTilesets
+  }
+
+  /** Outside tilesets loaded when the colliders were last built from scratch. */
+  private physicsSheets = 0
+
   /** Colliders of changed chunks (and new parts). Call once a frame, outside the physics step. */
   flushPhysics(): void {
-    if (this.map && this.physics) this.physics.flush(this.map, this.view.resolver)
+    if (!this.map || !this.physics) return
+    // An outside tileset arrived after the colliders were built: what its cells mean (solid ground, a
+    // one-way ledge, water) is known only now, so every chunk is built again.
+    if (this.physicsSheets !== this.view.sheetsLoaded) {
+      this.physicsSheets = this.view.sheetsLoaded
+      this.physics.rebuildAll(this.map.data)
+    }
+    this.physics.flush(this.map, this.view.resolver)
   }
 
   prepare(camera: Camera | null, time: number): void {

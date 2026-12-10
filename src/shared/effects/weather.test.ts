@@ -5,6 +5,12 @@ import { patchEnvironment } from '../look/patch'
 import { MAX_WIND, weatherForMood, windVector, WeatherSchema } from './weather'
 
 describe('weather', () => {
+  it('reads "clear" and other words for no weather as none instead of refusing the scene', () => {
+    for (const kind of ['clear', 'sunny', 'off', 'calm']) expect(WeatherSchema.parse({ kind }).kind).toBe('none')
+    expect(WeatherSchema.parse({}).kind).toBe('none')
+    expect(() => WeatherSchema.parse({ kind: 'hail' })).toThrow()
+  })
+
   it('scenes without weather stay without it', () => {
     const doc = createEmptyScene('a')
     expect(doc.environment.weather).toBeUndefined()

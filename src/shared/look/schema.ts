@@ -130,6 +130,27 @@ export const IndoorSchema = z.object({
 })
 export type Indoor = z.infer<typeof IndoorSchema>
 
+/**
+ * Pixel art for 3D worlds (2.5D): the scene is drawn at a low resolution and
+ * enlarged with hard square pixels, so models, terrain, light and effects all
+ * read as pixel art while the world stays real 3D (any camera angle). Present
+ * = on. `height` is the picture's height in art pixels (whole-number enlarging
+ * on any window, so pixels stay square and even); an orthographic camera is
+ * also snapped to the pixel grid (moves stay smooth, edges do not crawl).
+ * Outlines and inner edges come from the depth, like drawn line art.
+ */
+export const PixelLookSchema = z.object({
+  /** Art pixels from the top to the bottom of the picture: fewer = chunkier pixels. */
+  height: z.number().int().min(90).max(1080).default(270),
+  /** Dark outlines around shapes (where something stands in front of what is behind it): 0 none, 1 strong. */
+  outline: unit(0.45),
+  /** Light lines along creases and edges inside shapes (roof ridges, box corners): 0 none, 1 strong. */
+  edges: unit(0.25),
+  /** Light falls in this many steps of brightness, like shading drawn in a few tones; 0 smooth. */
+  shades: z.number().int().min(0).max(16).default(0),
+})
+export type PixelLook = z.infer<typeof PixelLookSchema>
+
 export const QUALITY_LEVELS = ['low', 'medium', 'high'] as const
 export type Quality = (typeof QUALITY_LEVELS)[number]
 export const DEFAULT_QUALITY: Quality = 'medium'
@@ -145,9 +166,12 @@ export const LookEnvironmentShape = {
   quality: z.enum(QUALITY_LEVELS).optional(),
   /** Indoor light for rooms and caves (see IndoorSchema). Omitted: off, everything lit as outdoors. */
   indoor: IndoorSchema.optional(),
+  /** 3D drawn as pixel art (2.5D, see PixelLookSchema). Omitted: off. 2D scenes ignore it. */
+  pixels: PixelLookSchema.optional(),
 }
 
 export const defaultSky = (): Sky => SkySchema.parse({})
 export const defaultFog = (): Fog => FogSchema.parse({})
 export const defaultLook = (): Look => LookSchema.parse({})
 export const defaultIndoor = (): Indoor => IndoorSchema.parse({})
+export const defaultPixelLook = (): PixelLook => PixelLookSchema.parse({})

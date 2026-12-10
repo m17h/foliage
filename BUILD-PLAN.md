@@ -530,9 +530,14 @@ references). Everything gets a hand control and a path for Claude, as always.
 **Order** (decided by me, the owner left it to me; three Opus agents work in parallel, each in its own
 copy, merged and reviewed here):
 
-- [ ] **Beyond newtest:** fresh one-prompt games in all three views, judged against newtest and the best
+- [x] (first pass done 2026-12-10, branch t3/pixel-art-game-quality) **Beyond newtest:** fresh one-prompt games in all three views, judged against newtest and the best
   pixel-art games, and engine-wide fixes to what holds them back (art, animation, the guide, the tools).
-  Measured before and after; never tuned to one game
+  Measured before and after; never tuned to one game. Review: `docs/reviews/2026-12-10-beyond-newtest/`.
+  Done: 3D pixel look (`environment.pixels`, Look › Pixel art), AngleCamera (fixed angle, see-through
+  blockers), art-direction topic and higher-aiming playbooks, richer built-in backdrops, flying enemies,
+  own tilesets (added once, solid, colliders after loading), `scripts/quality-bench.mjs`.
+  Next: top-down kit art (village, farm, characters) and an easy own-tileset path for top-down; a
+  banded "pixel" material for 2.5D models; the placement check's false "no ground below" on own tiles
 - [x] (done 2026-12-10; `docs/design/2026-12-10-experiments.md`) **Experiments** ("Try it separately"): a conversation can work in a copy of the project kept out
   of sight. A flask on its tab; a switch at the top between "My game" and the experiment, both playable;
   "Bring into my game" lists what changed in plain words (objects, art, code and settings, with before
@@ -1226,3 +1231,10 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   double-click waits for its target to stand still; the motion scenario now fails only when the viewport stays
   stretched two frames running. Known: in that scenario's exact sequence (sizes set, then the Inspector closed at
   0.15× speed) the canvas can trail the viewport for one frame; never seen in 4,000 sampled frames of normal use.
+- 2026-12-10: 4k "Beyond newtest" (first pass): 15 one-prompt builds through the app (`scripts/quality-bench.mjs`,
+  before 6 at 18a53bc, after 7, one rerun; about $91 API-equivalent on the subscription). The guide had capped
+  2D art at the kit ("more far art only when asked"); 2.5D had no engine path (Claude wrote screen filters). Now:
+  3D pixel look and AngleCamera, an art-direction topic, richer built-in backdrops, flying enemies, own-tileset
+  fixes (duplicates, solid, colliders after loading), and smaller fixes from the newtest session (40 motion
+  clips per call, weather "clear", longer questions, `indoor` accepted by the editor, export_glb with a Rig).
+  Side view lifted most, 2.5D gained a real path, top-down least (kit art remains its ceiling).

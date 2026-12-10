@@ -1152,6 +1152,12 @@ export class SceneWorld {
   }
 
   /** Colliders of changed tilemap chunks (before a physics step). */
+  /** Some tile map is still loading, or waits for an outside tileset (what its cells mean is not known yet). */
+  get tilemapsLoading(): boolean {
+    for (const entity of this.tilemapEntities) if (entity.active && (!entity.tilemap!.loaded || entity.tilemap!.loadingTilesets)) return true
+    return false
+  }
+
   flushTilemapPhysics(): void {
     for (const entity of this.tilemapEntities) if (entity.active) entity.tilemap!.flushPhysics()
   }

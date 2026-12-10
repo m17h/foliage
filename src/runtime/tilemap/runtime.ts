@@ -427,6 +427,11 @@ export class TilemapImpl implements Tilemap {
     }
   }
 
+  /** Outside tilesets of the map still loading (their cells get their meaning, and colliders, when they arrive). */
+  get loadingTilesets(): boolean {
+    return this.view.loadingTilesets
+  }
+
   /** Outside tilesets loaded when the colliders were last built from scratch. */
   private physicsSheets = 0
 

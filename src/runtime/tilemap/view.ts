@@ -202,6 +202,11 @@ export class TilemapView {
   }
 
   /** Its tile pictures are still on their way. */
+  /** Outside tilesets still on their way (until they arrive their cells mean nothing solid). */
+  get loadingTilesets(): boolean {
+    return this.loading.size > 0
+  }
+
   get loadingPictures(): boolean {
     return this.waiting || this.loading.size > 0
   }

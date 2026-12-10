@@ -26,7 +26,7 @@ export const BIND_ROOT_HELP: Readonly<Record<BindRoot, string>> = {
   sliders: 'sliders.<id>',
   data: 'data.<key> (set by game code: game.screens.data.set)',
   tables: 'tables.<table> (a list of its rows, each with its fields, label and picture), tables.<table>.<rowId>.<field> (game data)',
-  inventories: 'inventories.<kind>.spaces / .slots (lists: index, empty, item, label, picture, count, countText, slot, slotName and its row fields), inventories.<kind>.stats.<field>, .used, .size, .count.<table>.<id>',
+  inventories: 'inventories.<kind>.spaces / .slots (lists: index, empty, item, label, picture, count, countText, slot, slotName and its row fields), inventories.<kind>.stats.<field>, .used, .size, .count.<table>.<id>; inventories.<kind>.of.<owner>.<...> for another owner (a name without spaces: a car, a shop)',
   scene: 'scene.name, scene.path',
   game: 'game.paused, game.device (keyboard | gamepad), game.name',
   item: 'item.<field> (inside a list: the item shown)',

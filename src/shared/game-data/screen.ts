@@ -1,7 +1,7 @@
 /**
  * A ready-made inventory screen as a UI document (menus as data): the
- * inventory's spaces as a grid of tiles with pictures and counts, the slots
- * of what is worn beside them, the stats they add up to, and the keys. Every
+ * inventory's spaces as a grid of tiles with pictures and counts (the first
+ * one picked when it opens), the slots of what is worn beside them, the stats they add up to, and the keys. Every
  * part is an ordinary node the user moves, sizes and retypes by hand, and
  * Claude changes with `ui_screen`; the buttons equip, take off and use with
  * the `item` action.
@@ -54,15 +54,35 @@ export function inventoryScreen(id: string, kinds: Readonly<Record<string, Inven
   const name = inv?.name || 'Inventory'
   const columns = Math.max(4, Math.min(8, Math.ceil(Math.sqrt(Math.max(bag?.spaces ?? 0, 16)))))
   const children: UiNode[] = []
+  if (spaces && bag) {
+    children.push({
+      id: 'carried',
+      type: 'column',
+      gap: 0.35,
+      align: 'start',
+      children: [
+        ...(spaces !== id ? [{ id: 'carried-title', type: 'text' as const, role: 'subtitle' as const, text: bag.name }] : []),
+        {
+          id: 'spaces',
+          type: 'list',
+          items: `inventories.${spaces}.spaces`,
+          columns,
+          gap: 0.25,
+          empty: 'Nothing here yet.',
+          template: { id: 'space', type: 'button', width: '3.2em', height: '3.2em', icon: '{item.picture}', text: '{item.countText}', action: { do: 'item', act: slots ? 'equip' : 'use', inventory: spaces, at: '{index}' } },
+        },
+      ],
+    })
+  }
   if (slots && gear) {
     children.push({
       id: 'worn',
       type: 'column',
       gap: 0.35,
       align: 'stretch',
-      width: '13em',
+      width: '17em',
       children: [
-        { id: 'worn-title', type: 'text', role: 'subtitle', text: gear.name },
+        ...(slots !== id ? [{ id: 'worn-title', type: 'text' as const, role: 'subtitle' as const, text: gear.name }] : []),
         {
           id: 'slots',
           type: 'list',
@@ -73,26 +93,6 @@ export function inventoryScreen(id: string, kinds: Readonly<Record<string, Inven
         ...(gear.stats.length
           ? [{ id: 'stats', type: 'text' as const, role: 'line' as const, text: gear.stats.map((s) => `${statLabel(s.field, tables)} {inventories.${slots}.stats.${s.field}}`).join('\n') }]
           : []),
-      ],
-    })
-  }
-  if (spaces && bag) {
-    children.push({
-      id: 'carried',
-      type: 'column',
-      gap: 0.35,
-      align: 'start',
-      children: [
-        { id: 'carried-title', type: 'text', role: 'subtitle', text: bag.name },
-        {
-          id: 'spaces',
-          type: 'list',
-          items: `inventories.${spaces}.spaces`,
-          columns,
-          gap: 0.25,
-          empty: 'Nothing here yet.',
-          template: { id: 'space', type: 'button', width: '3.2em', height: '3.2em', icon: '{item.picture}', text: '{item.countText}', action: { do: 'item', act: slots ? 'equip' : 'use', inventory: spaces, at: '{index}' } },
-        },
       ],
     })
   }

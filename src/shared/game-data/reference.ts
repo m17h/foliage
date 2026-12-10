@@ -90,7 +90,8 @@ fine when the data doesn't fit. Never assume an RPG: name tables and fields for 
   equips: true }: picked up into the inventory (stays when there is no room). Chest { item: "items/potion" }.
 - UI documents read \`tables.<table>\` (rows with \`label\`, \`picture\`, \`item\`), \`tables.<table>.<id>.<field>\`,
   \`inventories.<kind>.spaces\` / \`.slots\` (index, empty, item, label, picture, count, countText, slot, slotName and the
-  row's fields), \`inventories.<kind>.stats.<field>\`, \`.used\`, \`.size\`. In a list, an icon or image can be
+  row's fields), \`inventories.<kind>.stats.<field>\`, \`.used\`, \`.size\`; another owner's (a car, a shop; a name without
+  spaces): \`inventories.<kind>.of.<owner>.stats.topSpeed\`. In a list, an icon or image can be
   "{item.picture}"; buttons do \`{ "do": "item", "act": "use" | "equip" | "unequip" | "drop", "inventory": "bag",
   "at": "{index}" }\` (slots: "{item.slot}") or \`{ "do": "item", "act": "buy", "inventory": "bag", "item": "{item.item}",
   "price": "price", "currency": "coins" }\`; a button with width and height is a tile (picture over its text).

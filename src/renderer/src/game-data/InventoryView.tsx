@@ -74,12 +74,17 @@ export function InventoryView({ id, path, inv }: { id: string; path: string; inv
         <NumberField value={inv.spaces} min={0} max={500} step={1} precision={0} onCommit={(v) => set(`${inv.name}: ${Math.round(v)} spaces`, (i) => ({ ...i, spaces: Math.round(v) }))} aria-label="Spaces" className="w-28" />
         <span className="text-xs text-fg-subtle">{inv.spaces === 0 && !inv.grows ? 'none: only slots' : ''}</span>
       </Field>
-      <Field label="Grows when full" hint="More spaces are added as things come in (no limit)">
-        <Switch checked={!!inv.grows} onCheckedChange={(b) => set(b ? `${inv.name} grows when full` : `${inv.name} has a limit`, (i) => ({ ...i, grows: b || undefined }))} aria-label="Grows when full" />
-      </Field>
-      <Field label="Holds" alignTop>
-        <TableChips value={inv.holds} tables={tables} anyLabel="Anything" onChange={(holds, what) => set(`${inv.name} holds ${what}`, (i) => ({ ...i, holds }))} />
-      </Field>
+      {/* Slots only (equipment): what spaces would hold doesn't matter until it has some. */}
+      {inv.spaces > 0 || inv.grows || !inv.slots.length ? (
+        <>
+          <Field label="Grows when full" hint="More spaces are added as things come in (no limit)">
+            <Switch checked={!!inv.grows} onCheckedChange={(b) => set(b ? `${inv.name} grows when full` : `${inv.name} has a limit`, (i) => ({ ...i, grows: b || undefined }))} aria-label="Grows when full" />
+          </Field>
+          <Field label="Holds" alignTop>
+            <TableChips value={inv.holds} tables={tables} anyLabel="Anything" onChange={(holds, what) => set(`${inv.name} holds ${what}`, (i) => ({ ...i, holds }))} />
+          </Field>
+        </>
+      ) : null}
     </Part>
   )
   const slotsPart = (

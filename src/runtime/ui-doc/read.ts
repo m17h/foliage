@@ -25,16 +25,20 @@ function stackView(stack: ItemStack | null, index: number | string): Record<stri
 /** `tables.*` and `inventories.*`: game data for UI documents. */
 function readGameData(game: Game, p: BindPath): unknown {
   const data = gameDataOf(game)
-  const [a, b, c] = p.keys
-  if (!data || !a) return undefined
+  if (!data || !p.keys[0]) return undefined
   if (p.root === 'tables') {
+    const [a, b] = p.keys as [string, string | undefined]
     if (b === undefined) return data.rowsOf(a).map((r) => rowView(data, a, r))
     const row = data.rowOf(a, b)
     return row ? dig(rowView(data, a, row), p.keys.slice(2)) : undefined
   }
+  // inventories.<kind>.of.<owner>.<...>: someone else's (a car's parts, a chest, a shop); else the player's.
+  const other = p.keys[1] === 'of' && p.keys[2] ? p.keys[2] : null
+  const keys = other ? [p.keys[0]!, ...p.keys.slice(3)] : p.keys
+  const [a, b, c] = keys as [string, string | undefined, string | undefined]
   const kind = data.kinds.get(a)
   if (!kind) return undefined
-  const box = data.inventories.get(a)
+  const box = data.inventories.get(a, other ?? 'player')
   switch (b) {
     case 'spaces':
       return box.spaces.map((s, i) => stackView(s, i))
@@ -44,7 +48,7 @@ function readGameData(game: Game, p: BindPath): unknown {
         return { ...view, label: view.empty ? 'empty' : view.label, slot: slot.id, slotName: slot.name }
       })
     case 'slot':
-      return c ? dig({ ...stackView(box.slots[c] ?? null, c), slotName: kind.slots.find((s) => s.id === c)?.name ?? c }, p.keys.slice(3)) : undefined
+      return c ? dig({ ...stackView(box.slots[c] ?? null, c), slotName: kind.slots.find((s) => s.id === c)?.name ?? c }, keys.slice(3)) : undefined
     case 'stats':
       return c ? (box.stats[c] ?? 0) : box.stats
     case 'used':
@@ -52,7 +56,7 @@ function readGameData(game: Game, p: BindPath): unknown {
     case 'size':
       return box.spaces.length
     case 'count':
-      return c ? box.count(p.keys.slice(2).join('/')) : box.items().reduce((n, s) => n + s.count, 0)
+      return c ? box.count(keys.slice(2).join('/')) : box.items().reduce((n, s) => n + s.count, 0)
     default:
       return undefined
   }

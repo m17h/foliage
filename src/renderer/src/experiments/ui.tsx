@@ -51,7 +51,7 @@ export function ExperimentSwitch() {
   const working = featured ? experimentWorking(featured, threads) : false
   const go = (id: string | null) => { if (!switching) void viewExperiment(id) }
   return (
-    <nav aria-label="My game or an experiment" data-testid="experiment-switch" className="app-no-drag flex h-7 max-w-full min-w-0 items-center gap-0.5 rounded-md border border-line bg-raised p-0.5">
+    <nav aria-label="My game or an experiment" data-testid="experiment-switch" data-alive-colors="" className="app-no-drag flex h-7 max-w-full min-w-0 items-center gap-0.5 rounded-md border border-line bg-raised p-0.5">
       <Tooltip content={`Your game${homeName ? `, ${homeName}` : ''}: what you play and keep`} side="bottom">
         <button type="button" aria-current={viewing === null ? 'page' : undefined} onClick={() => go(null)} className={cn(segment(viewing === null), 'shrink-0')}>
           <Gamepad2 size={14} strokeWidth={ICON_STROKE} aria-hidden />
@@ -124,9 +124,11 @@ export function ExperimentBar({ thread }: { thread: AgentThread }) {
   const inView = viewing === experiment.id
   return (
     <div data-testid="experiment-bar" className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-accent/25 bg-accent-soft/40 px-3 py-1.5 text-xs text-fg-muted">
-      <Icon icon={FlaskConical} size={13} className="shrink-0 text-accent" />
-      <span className="min-w-0 flex-1">Works in <span className="font-medium text-fg">{experiment.name}</span>, a copy of your game.</span>
-      <span className="flex shrink-0 items-center gap-1">
+      <span className="flex min-w-0 flex-[1_1_13rem] items-center gap-2">
+        <Icon icon={FlaskConical} size={13} className="shrink-0 text-accent" />
+        <span className="min-w-0 truncate">Works in <span className="font-medium text-fg">{experiment.name}</span>, a copy of your game</span>
+      </span>
+      <span className="ml-auto flex shrink-0 items-center gap-1">
         <Button size="sm" variant="ghost" disabled={switching} onClick={() => void viewExperiment(inView ? null : experiment.id)}>{inView ? 'Back to my game' : 'Look at it'}</Button>
         <Tooltip content={thread.running ? 'Wait for Claude to finish, or stop it' : 'Choose the parts to bring into your game'}>
           <span><Button size="sm" variant="accent" icon={GitMerge} disabled={thread.running} onClick={() => void openBringIn(experiment.id)}>Bring into my game…</Button></span>

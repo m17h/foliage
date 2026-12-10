@@ -315,6 +315,11 @@ export async function devScriptedChatTurn(page: DevPage, text: string, calls: [s
   }
 }
 
+/** Development only: the next reply (sent however the panel sends it) runs these engine calls instead of Claude. */
+export function devScriptNextTurn(calls: [string, unknown][]): void {
+  claude.scriptNextTurn(calls)
+}
+
 export async function devChatTurn(page: DevPage, text: string, options: { timeoutMs?: number; model?: string | null } = {}): Promise<LiveTurnReport & { threadId: string | null }> {
   const started = Date.now()
   const threadId = await page.executeJavaScript(`(() => {

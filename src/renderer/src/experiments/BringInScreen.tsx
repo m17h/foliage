@@ -146,7 +146,7 @@ function Group({ id, title, parts, choices, set, experiment }: { id: PartGroup; 
       </div>
       {places.map(([where, list]) => (
         <div key={where} className="flex flex-col">
-          {id !== 'art' && places.length > 1 || id === 'objects' ? <div className="px-1 pt-1 pb-0.5 text-2xs font-medium tracking-wide text-fg-faint uppercase">{id === 'objects' && list[0]!.file.endsWith('.scene.json') ? `Scene ${where}` : where}</div> : null}
+          {(id !== 'art' && places.length > 1) || id === 'objects' ? <div className="px-1 pt-1.5 pb-0.5 text-2xs font-medium text-fg-subtle">{id === 'objects' && list[0]!.file.endsWith('.scene.json') ? `In the scene “${where}”` : `In ${where}`}</div> : null}
           {list.map((part) => <PartRow key={part.id} part={part} choice={choices[part.id] ?? 'out'} onChoice={(c) => set([part.id], c)} experiment={experiment} />)}
         </div>
       ))}
@@ -242,7 +242,7 @@ function Done({ experiment, count, finishing }: { experiment: ExperimentInfo; co
     <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
       <span className="flex size-10 items-center justify-center rounded-full bg-success/15 text-success"><GitMerge size={20} strokeWidth={ICON_STROKE} aria-hidden /></span>
       <div className="flex flex-col gap-1">
-        <h3 className="text-md font-semibold text-fg">{count} change{count === 1 ? '' : 's'} from “{experiment.name}” are in your game</h3>
+        <h3 className="text-md font-semibold text-fg">{count === 1 ? '1 change' : `${count} changes`} from “{experiment.name}” {count === 1 ? 'is' : 'are'} in your game</h3>
         <p className="max-w-110 text-sm text-fg-muted">{finishing ? 'Claude is making sure it all works together (in the AI panel).' : 'Play your game to try them.'} One undo puts everything back as it was.</p>
       </div>
       <div className="flex items-center gap-2">

@@ -18,7 +18,7 @@ import { animationForView, defaultView, rigForView, rigViews } from '@shared/rig
 import type { PixelImage } from '@shared/rig/image'
 import { loadRig, type LoadedRig, type RigLoadIO } from '@shared/rig/load'
 import { loadLook, lookKey, type ColorSwap, type GearLook } from '@shared/gear/look'
-import { hideImages, wearGear, type WornItem } from '@shared/gear/wear'
+import { wearGear, type WornItem } from '@shared/gear/wear'
 
 /** Serializable runtime changes of a character. */
 export interface RigOverridesSpec {
@@ -217,7 +217,7 @@ export class RigLibrary {
       }
       const dressed = wearGear(loaded.rig, worn, plain)
       for (const [key, image] of dressed.images) gearImages.set(key, image)
-      if (dressed.hidden.length) overrides.images = { ...hideImages(loaded.rig, dressed.hidden, plain) }
+      if (dressed.hidden.length) overrides.hidden = dressed.hidden
       const lookup: LoadedRig['lookup'] = (source) => (typeof source === 'string' ? gearImages.get(source) : undefined) ?? plain(source)
       loaded = { ...loaded, rig: dressed.rig, lookup }
     }

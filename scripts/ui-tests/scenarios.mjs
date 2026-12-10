@@ -8,6 +8,7 @@
  * set up the rest the quickest reliable way (the stores). Check state, not
  * pixels, and wait for it (`waitFor`), never sleep.
  */
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
@@ -2342,6 +2343,163 @@ scenarios.push({
     await still(app)
     await app.shot('sheet-while-paused')
     await app.key('8', ['control'])
+    await app.click({ text: 'Stop', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+  },
+})
+
+// --- Gear on characters (docs/design/2026-12-10-gear.md) -------------------------------------------------
+
+const HERO = 'assets/characters/hero.rig.json'
+/** Gear art, tables and an Equipment inventory written into the open project (scripts/make-gear-demo.mjs). */
+async function gearDemo(t, extra = []) {
+  const dir = await t.app.eval(`${S}.project.getState().project.path`)
+  execFileSync(process.execPath, [join(t.root, 'scripts', 'make-gear-demo.mjs'), dir, ...extra], { stdio: 'ignore' })
+  await t.app.waitFor(`${GD}.getTable('armor')?.rows.length === 7 && ${GD}.getInventory('equipment')?.slots.length === 6`, 'the gear tables and the Equipment inventory', 30_000)
+  return dir
+}
+const rigDoc = (path) => `${S}.rigs.getState().files[${JSON.stringify(path)}]?.doc`
+const tried = (path) => `${S}.gear.getState().byPath[${JSON.stringify(path)}]`
+/** The playing game's composed character of an object. */
+const sheetOf = (id) => `window.__game.world.getEntity(${JSON.stringify(id)}).sprite.view.sheet?.rig`
+
+scenarios.push({
+  name: 'Gear on a side-view character (Lantern Hollow): a slot that shows, try on in the Gear view, a helmet hides the hat, nudge and undo, worn while playing in every animation, the sword follows the attack, taken off, recolored while paused',
+  timeoutMs: 300_000,
+  async run(t) {
+    const { app } = t
+    await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
+    await app.click({ text: 'Play the Lantern Hollow demo' })
+    await waitForEditor(t, 60_000)
+    const dir = await gearDemo(t)
+    // The hero wears its wanderer hat in this scene, so a helmet has something to hide.
+    await app.eval(`${S}.scene.getState().commit('Hat on', (doc) => ({ ...doc, entities: doc.entities.map((e) => (e.id === 'player' ? { ...e, components: { ...e.components, sprite: { ...e.components.sprite, equip: { ...(e.components.sprite.equip ?? {}), hat: 'pointed' } } } } : e)) }))`)
+
+    // Data: a new slot, and where things in it show on characters, by clicks.
+    await app.key('8', ['control'])
+    await app.waitFor(`document.querySelector('[role=region][aria-label="Data"]') && !${GD}.store.getState().loading`, 'the Data screen')
+    await app.click({ text: 'Equipment', selector: 'nav button' })
+    await app.click({ text: 'Add slot', selector: 'button' })
+    await app.waitFor(`${GD}.getInventory('equipment').slots.length === 7`, 'Add slot')
+    await app.click({ text: 'What fits in Slot 7', selector: 'button' })
+    await app.click({ text: 'Shows on the character', selector: 'button' })
+    await app.click({ text: 'Back (a cape)', selector: '[role=option]' })
+    await app.waitFor(`${GD}.getInventory('equipment').slots[6].shows === 'back'`, 'Slot 7 to show on the back')
+    await settledShot(app, 'slot-shows')
+    await app.key('Escape')
+
+    // The character screen's Gear view.
+    await app.eval(`${S}.characters.getState().open(${JSON.stringify(HERO)})`)
+    await app.click({ text: 'Gear', selector: '[role=radio]' })
+    await app.waitFor(`document.querySelector('[data-testid=gear-view]') && document.querySelectorAll('[data-testid=gear-facings] canvas').length === 1`, 'the Gear view')
+    await app.click({ text: 'Head', selector: 'nav[aria-label=Slots] button' })
+    await app.click({ text: 'Iron helmet', selector: 'button' })
+    await app.waitFor(`${tried(HERO)}?.worn.head === 'armor/iron-helmet'`, 'the helmet to be tried on')
+    await app.click({ text: 'Hides', selector: 'button' })
+    await app.click({ text: 'hat', selector: 'label' })
+    await app.waitFor(`${rigDoc(HERO)}?.gear?.head?.hides?.includes('hat')`, 'the helmet to hide the hat')
+    await app.key('Escape')
+    await app.click({ text: 'Main hand', selector: 'nav[aria-label=Slots] button' })
+    await app.click({ text: 'Iron sword', selector: 'button' })
+    await app.click({ text: 'Hides', selector: 'button' })
+    await app.click({ text: 'item', selector: 'label' })
+    await app.waitFor(`${rigDoc(HERO)}?.gear?.['main-hand']?.hides?.includes('item')`, 'the sword to replace the lantern')
+    await app.key('Escape')
+    for (const [slot, name] of [['Body', 'Chain mail'], ['Feet', 'Iron boots']]) {
+      await app.click({ text: slot, selector: 'nav[aria-label=Slots] button' })
+      await app.click({ text: name, selector: 'button' })
+    }
+    await app.waitFor(`${tried(HERO)}?.worn.feet === 'armor/iron-boots'`, 'boots on')
+    // A pixel up for the sword (arrow key on the facings), one undo step.
+    await app.click({ text: 'Main hand', selector: 'nav[aria-label=Slots] button' })
+    await app.eval(`document.querySelector('[data-testid=gear-facings]').focus()`)
+    await app.key('Up')
+    await app.waitFor(`${rigDoc(HERO)}?.gear?.['main-hand']?.fits?.['weapons/iron-sword']?.y === -1`, 'Up to nudge the sword')
+    await settledShot(app, 'try-on')
+    await app.key('z', ['control'])
+    await app.waitFor(`!${rigDoc(HERO)}?.gear?.['main-hand']?.fits?.['weapons/iron-sword'] && ${rigDoc(HERO)}?.gear?.['main-hand']?.hides?.includes('item')`, 'Undo to take back only the nudge')
+    await untilFile(join(dir, HERO), (text) => !!text && JSON.parse(text).gear?.head?.hides?.includes('hat'), 'the hero file to keep where its gear goes')
+
+    // Playing: what the player equips shows at once, in every animation.
+    await app.eval(`${S}.shell.getState().setScreen('world')`)
+    const play = `[role=group][aria-label="Play controls"] button`
+    await app.click({ text: 'Play', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play', 60_000)
+    const rules = `window.__game.world.getEntity('game').get('GameRules').state`
+    await app.waitForGame(`${rules} === 'title'`, 'the title card')
+    await startFromTitle(app, rules, 'Start')
+    await app.waitForGame(`(() => { const e = window.__game.inventories.get('equipment'); for (const i of ['armor/iron-helmet', 'weapons/iron-sword', 'armor/chain-mail', 'armor/iron-boots']) { e.add(i); e.equip(i) } return Object.keys(window.__game.world.getEntity('player').sprite.rig.worn).length === 4 })()`, 'equipping four things')
+    await app.waitForGame(`['gear:head', 'gear:main-hand', 'gear:body', 'gear:feet:footBack', 'gear:feet:footFront'].every((n) => ${sheetOf('player')}?.loaded.rig.parts.some((p) => p.name === n))`, 'the hero to wear them', 30_000)
+    const facts = await app.gameEval(`(() => { const r = ${sheetOf('player')}; const c = r.composed.clips; return { clips: Object.keys(c), withGear: Object.values(c).filter((k) => k.parts.every((p) => p['gear:head'] && p['gear:main-hand'])).length, total: Object.keys(c).length, swing: new Set(c.attack.parts.map((p) => Math.round(p['gear:main-hand'].angle))).size, hidden: r.overrides.hidden ?? [] } })()`)
+    expect(['idle', 'run', 'jump', 'attack'].every((n) => facts.clips.includes(n)), `Animations with gear: ${facts.clips.join(', ')}`)
+    expect(facts.withGear === facts.total, `Every animation should show the gear on every frame (${facts.withGear} of ${facts.total}).`)
+    expect(facts.swing >= 3, `The sword should turn through the attack with the arm (${facts.swing} angles).`)
+    expect(facts.hidden.includes('hat') && facts.hidden.includes('item'), `Hidden by gear: ${facts.hidden.join(', ')}`)
+    await app.eval('new Promise((r) => setTimeout(r, 500))')
+    await app.shot('playing')
+    // Taken off: gone from the hero.
+    await app.waitForGame(`window.__game.inventories.get('equipment').unequip('head')`, 'unequip')
+    await app.waitForGame(`!${sheetOf('player')}.loaded.rig.parts.some((p) => p.name === 'gear:head') && !${sheetOf('player')}.overrides.hidden?.includes('hat')`, 'the helmet to come off (and the hat to show again)', 30_000)
+    // Paused: a row's colors changed in the Data screen reach the game at once.
+    await app.click({ text: 'Pause', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'paused'`, 'Pause', 10_000)
+    await app.eval(`${GD}.changeTable('weapons', 'Gold sword look', (t) => ({ ...t, rows: t.rows.map((r) => (r.id === 'iron-sword' ? { ...r, wornColors: [{ from: '#c8d0e0', to: '#f0d060' }] } : r)) }))`)
+    await app.waitForGame(`window.__game.world.getEntity('player').sprite.view.rigOverrides.gear['main-hand'].colors?.[0]?.[1] === '#f0d060'`, 'the recolor to reach the paused game')
+    await app.eval('new Promise((r) => setTimeout(r, 600))')
+    await app.shot('paused-recolor')
+    await app.click({ text: 'Stop', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+  },
+})
+
+scenarios.push({
+  name: 'Gear on a top-down character (8 facings) and a 3D model: try on in every facing, worn while playing in every facing, a 3D helmet and sword on bones',
+  timeoutMs: 300_000,
+  async run(t) {
+    const { app } = t
+    await newProject(t, '2d', 'UI gear top-down')
+    await gearDemo(t, ['--ranger'])
+    const RANGER = 'assets/ranger/ranger.rig.json'
+    await app.waitFor(`${S}.rigs.getState().open(${JSON.stringify(RANGER)}).then((f) => !!f.doc)`, 'the Ranger', 30_000)
+    await app.eval(`${S}.scene.getState().commit('Add Ranger', (doc) => ({ ...doc, entities: [...doc.entities, { id: 'ranger', name: 'Ranger', parent: null, enabled: true, transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, components: { sprite: { image: ${JSON.stringify(RANGER)}, animation: 'walk' } } }] }))`)
+    // Where held things go on this character (the hand, not the shoulder) and its own sword hidden, as the Gear view's More sets them.
+    await app.eval(`${S}.rigs.getState().commit(${JSON.stringify(RANGER)}, 'Hands', (doc) => ({ ...doc, gear: { 'main-hand': { on: ['armFront'], at: [1.5, 6], hides: ['sword', 'swordLeftHand'] }, 'off-hand': { on: ['armBack'], at: [1.5, 5] } } }))`)
+    await app.eval(`${S}.characters.getState().open(${JSON.stringify(RANGER)})`)
+    await app.click({ text: 'Gear', selector: '[role=radio]' })
+    await app.waitFor(`document.querySelectorAll('[data-testid=gear-facings] canvas').length === 8`, 'all eight facings side by side')
+    for (const [slot, name] of [['Head', 'Ranger helm'], ['Body', 'Ranger mail'], ['Feet', 'Ranger boots'], ['Main hand', 'Great axe'], ['Off hand', 'Round shield']]) {
+      await app.click({ text: slot, selector: 'nav[aria-label=Slots] button' })
+      await app.click({ text: name, selector: 'button' })
+    }
+    await app.waitFor(`Object.keys(${tried(RANGER)}?.worn ?? {}).length === 5`, 'five things tried on')
+    await settledShot(app, 'try-on-top-down')
+    // In the game, what the Ranger's inventory holds (an owner named after the object) shows in every facing.
+    await app.eval(`${S}.shell.getState().setScreen('world')`)
+    const play = `[role=group][aria-label="Play controls"] button`
+    await app.click({ text: 'Play', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play', 60_000)
+    await app.waitForGame(`(() => { const e = window.__game.inventories.get('equipment', 'Ranger'); for (const i of ['armor/ranger-helm', 'armor/ranger-mail', 'weapons/great-axe', 'weapons/round-shield']) { e.add(i); e.equip(i) } return true })()`, 'equipping')
+    await app.waitForGame(`${sheetOf('ranger')}?.loaded.rig.parts.some((p) => p.name === 'gear:off-hand')`, 'the Ranger to wear them', 30_000)
+    const facings = await app.gameEval(`(() => { const c = ${sheetOf('ranger')}.composed.clips; return ['down', 'down-right', 'right', 'up-right', 'up'].map((v) => [v, !!c['walk@' + v]?.parts.every((p) => p['gear:head'] && p['gear:main-hand'])]) })()`)
+    expect(facings.every(([, ok]) => ok), `Every drawn facing should wear the gear in every frame: ${JSON.stringify(facings)}`)
+    await app.waitForGame(`(window.__game.world.getEntity('ranger').sprite.face(0, 1), true)`, 'facing up')
+    await app.eval('new Promise((r) => setTimeout(r, 500))')
+    await app.shot('playing-top-down')
+    await app.click({ text: 'Stop', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+
+    // 3D: the built-in hero (no sword of its own) wears a helmet and a sword on its bones.
+    await newProject(t, '3d', 'UI gear 3D')
+    await gearDemo(t)
+    await app.eval(`${S}.scene.getState().commit('Add Knight', (doc) => ({ ...doc, entities: [...doc.entities, { id: 'knight', name: 'Knight', parent: null, enabled: true, transform: { position: [0, 0, 5], rotation: [0, 160, 0], scale: [1, 1, 1] }, components: { model: { file: 'builtin:hero?sword=0', height: 1.8, anchor: 'bottom' } } }] }))`)
+    await app.click({ text: 'Play', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play', 60_000)
+    await app.waitForGame(`(() => { const e = window.__game.inventories.get('equipment', 'Knight'); for (const i of ['armor/iron-helmet', 'weapons/iron-sword']) { e.add(i); e.equip(i) } return true })()`, 'equipping the Knight')
+    await app.waitForGame(`(() => { const v = window.__game.world.getEntity('knight').model.view; const g = v.gear; let n = 0; v.object.traverse((o) => { if (o.name.startsWith('gear:')) n++ }); return g.head && g['main-hand'] && n >= 2 })()`, 'the helmet and sword on the Knight\'s bones', 30_000)
+    const bones = await app.gameEval(`(() => { const out = {}; window.__game.world.getEntity('knight').model.view.object.traverse((o) => { if (o.name.startsWith('gear:')) out[o.name] = o.parent.name }); return out })()`)
+    expect(bones['gear:head'] && bones['gear:main-hand'], `Gear on bones: ${JSON.stringify(bones)}`)
+    await app.eval('new Promise((r) => setTimeout(r, 800))')
+    await app.shot('playing-3d')
     await app.click({ text: 'Stop', selector: play })
     await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
   },

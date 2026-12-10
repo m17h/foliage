@@ -544,7 +544,7 @@ copy, merged and reviewed here):
   (stats and more), rows to fill in, change and try out; starting tables offered, never required.
   Inventories with item types and slots the user creates, renames and deletes. Read and changed by game
   code and by Claude
-- [ ] **Equipment on characters:** slots on a character (made, renamed and deleted by the user) and
+- [x] (done 2026-12-10; `docs/design/2026-12-10-gear.md`) **Equipment on characters:** slots on a character (made, renamed and deleted by the user) and
   whether and where each one shows on it (which part, in front of or behind, what it hides); items drawn
   once per facing that move with the part they are on; a "try on" view; Claude makes items that fit a
   character's size, style and colors and checks them in every animation; recolors for variants; 3D
@@ -1207,3 +1207,17 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   Hollow and a racing game's cars and upgrades in a 3D project (UI tests). For Equipment on characters: a slot's
   `shows`, the inventory's equip/unequip events and its rows' pictures are the way in (design doc). Not yet: a
   slider in Tuning for one value of a table, a focused item's name and description in the inventory screen, sell.
+- 2026-12-10: 4k, equipment on characters (gear): gear is drawn as its own layer riding on a part of a layered
+  character (`shared/gear`: extra parts the composer moves, mirrors, smears and outlines with the part, drawn just in
+  front of or behind a part whatever order it is animated to). An inventory slot's `shows` turns it on and says roughly
+  where (a list in Data); each character's `gear` (in its .rig.json) says exactly where (part or parts, grip point,
+  in front or behind, hides, per facing, per-item fits), else a guess from `shows`. Items' looks are their rows'
+  `worn` (a picture, or a sheet with a drawing per facing and part; clothes drawn the size of a part lie over it with no
+  numbers) and `wornColors` (palette swap); 3D items' `wornModel` ride on bones (the model's sidecar `gear`, else the
+  humanoid mapping). In the game what owners have in slots that show is worn at once (equip, unequip, saves, paused
+  changes); `rig.wear` for NPCs. The character screen's Gear view tries things on in every facing at once (nudge by
+  arrows or drag, per facing, one undo step); Data rows have Try on. Claude: `view_character` `gear`, facts list slots,
+  `engine_reference("gear")`. Proved on Lantern Hollow's hero (side), the top-down Ranger (8 facings) and the built-in 3D
+  hero (UI tests, `scripts/make-gear-demo.mjs`). Not yet: gear set by hand on a scene object without an inventory or
+  code, a drawing per animation frame for an item, anchor points for frame-by-frame sprite characters (they are told
+  to become layered).

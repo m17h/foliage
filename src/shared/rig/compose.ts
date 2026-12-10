@@ -44,6 +44,8 @@ export interface RigOverrides {
   variants?: Record<string, string>
   /** Part -> image shown instead (null hides the part). */
   images?: Record<string, PixelImage | null>
+  /** Parts not drawn (their joints stay where they are, so what hangs from them doesn't move): hair under a helmet. */
+  hidden?: readonly string[]
 }
 
 /** Where a part ended up in a frame. */
@@ -453,7 +455,9 @@ export class RigComposer {
     const subtree = (name: string): string[] => [name, ...rig.parts.filter((c) => c.parent === name).flatMap((c) => subtree(c.name))]
     const indexOf = new Map(rig.parts.map((part, i) => [part.name, i]))
 
+    const hiddenParts = options.overrides?.hidden?.length ? new Set(options.overrides.hidden) : null
     const draw = (part: RigPart, i: number, at: Vec2, matrix: Mat2, smear: number) => {
+      if (hiddenParts?.has(part.name)) return
       const state = pose[part.name]!
       const image = this.partImage(part, state.variant, options.overrides)
       if (!image) return
@@ -861,7 +865,7 @@ function copyInto(dst: PixelImage, src: PixelImage, ox: number, oy: number): voi
 function overridesKey(overrides: RigOverrides | undefined): string {
   if (!overrides) return ''
   const images = overrides.images ? Object.entries(overrides.images).map(([k, v]) => [k, v ? idOf(v) : null]) : []
-  return JSON.stringify([overrides.variants ?? {}, images])
+  return JSON.stringify([overrides.variants ?? {}, images, ...(overrides.hidden?.length ? [overrides.hidden] : [])])
 }
 
 function now(): number {

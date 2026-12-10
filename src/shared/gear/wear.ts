@@ -5,14 +5,14 @@
  * smears and outlines it with that part in every animation and facing.
  *
  *   const dressed = wearGear(rig, [{ slot: 'head', item: 'armor/iron-helmet', look }], lookup)
- *   composer.composeSheet(dressed.rig, animations, { overrides: { images: hideImages(rig, dressed.hidden, lookup) } })
+ *   composer.composeSheet(dressed.rig, animations, { overrides: { hidden: dressed.hidden } })
  *
  * Gear parts are named "gear:<slot>" ("gear:<slot>:<part>" when the item has
  * pieces on several parts); their pixels come from `dressed.images` (by
  * source key), which the caller's image lookup must answer first.
  */
 import { RIG_VIEWS, type RigDoc, type RigPart, type RigPartView, type RigSource, type RigView, type Vec2 } from '../rig/format'
-import { createImage, type PixelImage } from '../rig/image'
+import type { PixelImage } from '../rig/image'
 import { rigViews, viewSource } from '../rig/views'
 import type { GearFit, GearMount, GearPlace } from './format'
 import { lookFrame, type GearLook } from './look'
@@ -222,21 +222,6 @@ export function wearGear(rig: RigDoc, worn: readonly WornItem[], lookup: ImageLo
   }
   if (!added.length && !hidden.size) return { rig, images, hidden: [], report }
   return { rig: added.length ? { ...rig, parts: [...rig.parts, ...added] } : rig, images, hidden: [...hidden], report }
-}
-
-/**
- * Image overrides that hide parts while keeping their joints where they are (a clear picture of the
- * same size; a missing image would move the pivot of a part with none set, and so its children).
- */
-export function hideImages(rig: Pick<RigDoc, 'parts'>, hidden: readonly string[], lookup: ImageLookup): Record<string, PixelImage> {
-  const out: Record<string, PixelImage> = {}
-  for (const name of hidden) {
-    const part = rig.parts.find((p) => p.name === name)
-    if (!part) continue
-    const image = part.image ? lookup(part.image) : null
-    out[name] = createImage(Math.max(1, image?.width ?? 1), Math.max(1, image?.height ?? 1))
-  }
-  return out
 }
 
 /** Every facing name, for messages. */

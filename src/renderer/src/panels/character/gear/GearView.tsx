@@ -45,7 +45,7 @@ import { Thumb } from '@/game-data/Pickers'
 import type { DataField, InventoryKind } from '@shared/game-data/format'
 import type { GearMount } from '@shared/gear/format'
 import { lookColors, lookKey, type ColorSwap, type GearLook } from '@shared/gear/look'
-import { gearSlotOf, hideImages, isGearPart, mountFor, wearGear, type WornItem } from '@shared/gear/wear'
+import { gearSlotOf, isGearPart, mountFor, wearGear, type WornItem } from '@shared/gear/wear'
 import { rigOrigin, type RigDoc, type RigSource, type RigView } from '@shared/rig/format'
 import { rigViews, viewSource } from '@shared/rig/views'
 import { animationList, FrameSource, playedAnimation } from '../model/frames'
@@ -64,6 +64,21 @@ const FACING_WORDS: Record<RigView, string> = {
   'up-right': 'Up right',
 }
 const facingWord = (v: RigView | null) => (v ? FACING_WORDS[v] : 'Side')
+const FACING_ORDER: RigView[] = ['down', 'down-right', 'right', 'up-right', 'up', 'up-left', 'left', 'down-left']
+
+/** Columns and zoom that show 
+ frames biggest in a box (whole-number zoom, at most 12). */
+function facingLayout(n: number, fw: number, fh: number, width: number, height: number): { columns: number; zoom: number } {
+  const gap = 24
+  const label = 22
+  let best = { columns: n, zoom: 1 }
+  for (let columns = 1; columns <= n; columns++) {
+    const rows = Math.ceil(n / columns)
+    const zoom = Math.floor(Math.min((width - gap * (columns + 1)) / (columns * fw), (height - gap * (rows + 1) - rows * label) / (rows * fh)))
+    if (zoom > best.zoom) best = { columns, zoom }
+  }
+  return { columns: best.columns, zoom: Math.max(1, Math.min(12, best.zoom)) }
+}
 
 /** Fields a table gets when an item's look or colors are first set here. */
 const WORN_FIELD: DataField = { key: 'worn', label: 'Worn look', type: 'asset', kind: 'image', description: 'How it looks on a character: a picture, or a sprite sheet with a drawing per facing. Empty: its picture.' }
@@ -101,11 +116,12 @@ export function GearView() {
     const lookup = (source: RigSource) => (typeof source === 'string' ? dressed.images.get(source) : undefined) ?? s.lookup(source)
     return new FrameSource(dressed.rig, s.animations, lookup)
   }, [dressed, s.animations, s.lookup])
-  const overrides = useMemo(() => (dressed.hidden.length ? { images: hideImages(s.doc, dressed.hidden, s.lookup) } : undefined), [dressed.hidden, s.doc, s.lookup])
+  const overrides = useMemo(() => (dressed.hidden.length ? { hidden: dressed.hidden } : undefined), [dressed.hidden])
 
   const names = animationList(s.animations)
   const animation = t.animation && names.includes(t.animation) ? t.animation : (['walk', 'run', 'idle'].find((n) => names.includes(n)) ?? names[0] ?? null)
-  const views: (RigView | null)[] = rigViews(s.doc).length ? rigViews(s.doc) : [null]
+  // Compass order from the front: down, down right, right, up right, up, up left, left, down left.
+  const views: (RigView | null)[] = rigViews(s.doc).length ? FACING_ORDER.filter((v) => rigViews(s.doc).includes(v)) : [null]
   const focusView = t.view && views.includes(t.view) ? t.view : views[0]!
 
   if (!slots.length) return <NoSlots />
@@ -164,6 +180,7 @@ function SlotList({ slots, selected, worn, tables, doc, onSelect }: { slots: Gea
         key={x.id}
         type="button"
         aria-pressed={selected === x.id}
+        aria-label={`${x.name}: ${item ? item.name : 'nothing'}`}
         onClick={() => onSelect(x.id)}
         className={cn('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left', selected === x.id ? 'bg-selected text-fg' : 'text-fg-muted hover:bg-hover hover:text-fg')}
       >
@@ -205,8 +222,6 @@ function Toolbar({ names, animation, t, patch }: { names: string[]; animation: s
       <IconButton label={t.playing ? 'Pause' : 'Play'} icon={t.playing ? Pause : Play} shortcut="Space" onClick={() => patch({ playing: !t.playing })} />
       <span className="flex-1" />
       <span className="hidden text-xs text-fg-subtle @min-[900px]/char:inline">Click an item on the character to pick it · arrows nudge it by a pixel</span>
-      <IconButton label="Smaller" icon={ZoomOut} onClick={() => patch({ zoom: Math.max(1, (t.zoom ?? 6) - 1) })} />
-      <IconButton label="Bigger" icon={ZoomIn} onClick={() => patch({ zoom: Math.min(16, (t.zoom ?? 6) + 1) })} />
     </div>
   )
 }
@@ -215,7 +230,7 @@ interface FacingsProps {
   s: Session
   frames: FrameSource
   dressedRig: RigDoc
-  overrides: { images: ReturnType<typeof hideImages> } | undefined
+  overrides: { hidden: string[] } | undefined
   views: (RigView | null)[]
   focusView: RigView | null
   animation: string | null
@@ -251,9 +266,8 @@ function Facings({ s, frames, dressedRig, overrides, views, focusView, animation
   }, [t.playing])
 
   const [fw, fh] = s.doc.size
-  const gap = 24
-  const fit = Math.max(1, Math.floor(Math.min((size[0] - gap * (views.length + 1)) / (views.length * fw), (size[1] - 56) / fh)))
-  const zoom = Math.min(fit, t.zoom ?? fit)
+  const layout = facingLayout(views.length, fw, fh, size[0], size[1])
+  const zoom = t.zoom ?? layout.zoom
   const selectedParts = useMemo(() => new Set(dressedRig.parts.map((p, i) => [p.name, i] as const).filter(([n]) => slot && gearSlotOf(n) === slot.id).map(([, i]) => i + 1)), [dressedRig, slot])
 
   // Nudging with the keyboard: the item in the picked slot, in every facing (or the focused one).
@@ -283,7 +297,8 @@ function Facings({ s, frames, dressedRig, overrides, views, focusView, animation
   }
 
   return (
-    <div ref={host} tabIndex={0} onKeyDown={onKeyDown} aria-label="The character in every facing" className="relative flex min-h-0 flex-1 items-center justify-center gap-6 overflow-auto bg-canvas outline-none focus-visible:ring-1 focus-visible:ring-accent-line" data-testid="gear-facings">
+    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div ref={host} tabIndex={0} onKeyDown={onKeyDown} aria-label="The character in every facing" style={{ gridTemplateColumns: `repeat(${layout.columns}, auto)` }} className="relative grid min-h-0 flex-1 place-content-center gap-6 overflow-auto bg-canvas p-6 outline-none focus-visible:ring-1 focus-visible:ring-accent-line" data-testid="gear-facings">
       {views.map((view) => {
         const anim = playedAnimation(dressedRig, frames.animations, animation, view)
         let tick = 0
@@ -313,6 +328,17 @@ function Facings({ s, frames, dressedRig, overrides, views, focusView, animation
           </figure>
         )
       })}
+    </div>
+      <div className="absolute bottom-2 left-2 flex items-center gap-0.5 rounded-md border border-line bg-overlay/90 px-1 py-0.5">
+        <IconButton label="Smaller" icon={ZoomOut} onClick={() => patch({ zoom: Math.max(1, zoom - 1) })} />
+        <span className="w-8 text-center text-xs text-fg-muted tabular">{zoom}×</span>
+        <IconButton label="Bigger" icon={ZoomIn} onClick={() => patch({ zoom: Math.min(16, zoom + 1) })} />
+        {t.zoom !== null ? (
+          <Button size="sm" variant="ghost" onClick={() => patch({ zoom: null })}>
+            Fit
+          </Button>
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -408,7 +434,7 @@ function ItemStrip({ slot, items, wornRef, onPick }: { slot: GearSlot; items: Ge
 
 function Tile({ label, picture, on, onClick }: { label: string; picture: string; on: boolean; onClick: () => void }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onClick} title={label} className={cn('flex w-[72px] shrink-0 flex-col items-center gap-1 rounded-md border p-1.5 text-center', on ? 'border-accent-line bg-accent-soft text-fg' : 'border-line text-fg-muted hover:border-line-strong hover:text-fg')}>
+    <button type="button" aria-pressed={on} aria-label={label} onClick={onClick} title={label} className={cn('flex w-[72px] shrink-0 flex-col items-center gap-1 rounded-md border p-1.5 text-center', on ? 'border-accent-line bg-accent-soft text-fg' : 'border-line text-fg-muted hover:border-line-strong hover:text-fg')}>
       <Thumb picture={picture} label={label === 'Nothing' ? '–' : label} size={36} />
       <span className="w-full truncate text-xs">{label}</span>
     </button>
@@ -416,6 +442,8 @@ function Tile({ label, picture, on, onClick }: { label: string; picture: string;
 }
 
 // --- settings ----------------------------------------------------------------------------------------
+
+const OWN_PART = '\u0000own'
 
 function PartsPicker({ value, parts, onChange, label, empty }: { value: string[]; parts: string[]; onChange: (next: string[]) => void; label: string; empty: string }) {
   return (
@@ -478,7 +506,7 @@ function SlotSection({ s, slot, report }: { s: Session; slot: GearSlot; report: 
             />
           </Field>
           <Field label="of">
-            <Select value={base.of ?? ''} onValueChange={(v) => commit(`${slot.name} drawn with ${v || 'its part'}`, { of: v || undefined })} options={[{ value: '', label: 'The part it rides on' }, ...parts.map((p) => ({ value: p, label: p }))]} aria-label="In front of or behind which part" className="w-full" />
+            <Select value={base.of ?? OWN_PART} onValueChange={(v) => commit(`${slot.name} drawn with ${v === OWN_PART ? 'its part' : v}`, { of: v === OWN_PART ? undefined : v })} options={[{ value: OWN_PART, label: 'The part it rides on' }, ...parts.map((p) => ({ value: p, label: p }))]} aria-label="In front of or behind which part" className="w-full" />
           </Field>
           <Field label="Hides">
             <PartsPicker value={base.hides ?? []} parts={parts} label="Hides" empty="Nothing" onChange={(hides) => commit(`${slot.name} hides ${hides.join(', ') || 'nothing'}`, { hides: hides.length ? hides : undefined })} />

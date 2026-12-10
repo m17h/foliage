@@ -66,10 +66,12 @@ export function readModelGear(raw: unknown): Record<string, ModelGearMount> {
 }
 
 /** Humanoid slots (the engine's skeleton names, see shared/motion) for a slot's `shows` hint. */
-const HINTS: [RegExp, string[]][] = [
+/** Held things are modeled upright (+Y, the grip at the origin); the engine's hands hold blades along their +Z. */
+const HELD: Vec3 = [90, 0, 0]
+const HINTS: [RegExp, string[], Vec3?][] = [
   [/^(head|helmet|hat|helm|hood|crown|face|mask|hair|ears?)$/i, ['Head']],
-  [/^(hand|main|mainhand|main-hand|weapon|right-?hand|hand-?right|hand-?r|held|tool)$/i, ['hand_r']],
-  [/^(offhand|off-hand|shield|left-?hand|hand-?left|hand-?l|second)$/i, ['hand_l']],
+  [/^(hand|main|mainhand|main-hand|weapon|right-?hand|hand-?right|hand-?r|held|tool)$/i, ['hand_r'], HELD],
+  [/^(offhand|off-hand|shield|left-?hand|hand-?left|hand-?l|second)$/i, ['hand_l'], HELD],
   [/^(body|chest|torso|armor|armour|shirt|top|coat|robe|clothes|back|cape|cloak|wings?|quiver|backpack)$/i, ['spine_03']],
   [/^(feet|boots?|shoes?)$/i, ['foot_l', 'foot_r']],
   [/^(legs|pants|trousers|skirt)$/i, ['thigh_l', 'thigh_r']],
@@ -82,7 +84,7 @@ const HINTS: [RegExp, string[]][] = [
 export function guessModelMount(slot: string, hint: string): ModelGearMount | null {
   for (const key of [hint, slot]) {
     const rule = HINTS.find(([re]) => re.test(key.trim()))
-    if (rule) return { bone: rule[1] }
+    if (rule) return { bone: rule[1], ...(rule[2] ? { rot: rule[2] } : {}) }
   }
   return hint.trim() ? { bone: [hint.trim()] } : null
 }

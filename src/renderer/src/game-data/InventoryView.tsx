@@ -256,6 +256,7 @@ function SlotLine({ inv, slot, index, tables, set }: { inv: InventoryKind; slot:
         <PopoverTrigger asChild>
           <button type="button" className="min-w-0 flex-1 truncate rounded-sm px-1 text-left text-xs text-fg-muted hover:bg-hover hover:text-fg" aria-label={`What fits in ${slot.name}: ${takesText}`}>
             Takes {takesText}
+            <span className="text-fg-subtle">{slot.shows?.trim() ? ` · shows on ${SHOWS_PLACES.find((p) => p.value === slot.shows!.trim().toLowerCase())?.label.toLowerCase() ?? slot.shows.trim()}` : ' · not shown'}</span>
           </button>
         </PopoverTrigger>
         <PopoverContent className="w-80">

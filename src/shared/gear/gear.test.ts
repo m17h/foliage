@@ -5,7 +5,7 @@ import { parseRig, readRig, serializeRig, type RigDoc, type RigSource } from '..
 import { art, opaqueCount, rows } from '../rig/testing'
 import { readGear, writeGear } from './format'
 import { colorSwaps, loadLook, lookFrame, recolorImage, type GearLook } from './look'
-import { gearSlotOf, guessMount, hideImages, mountFor, wearGear } from './wear'
+import { gearSlotOf, guessMount, mountFor, wearGear } from './wear'
 import type { PixelImage } from '../rig/image'
 
 const PAL = { b: '#3b8f86', s: '#f4c9a0', h: '#7a4a2a', i: '#c8d0e0', g: '#e0c040', k: '#202020' }
@@ -61,7 +61,7 @@ function composeWith(dressedRig: RigDoc, images: Map<string, PixelImage>, hidden
   const all = (source: RigSource) => images.get(typeof source === 'string' ? source : '') ?? lookup(source)
   const composer = new RigComposer(all)
   const pose = animation ? evaluate(dressedRig, dressedRig.animations[animation]!, frame) : restPose(dressedRig)
-  return composer.compose(dressedRig, pose, { normals: false, overrides: { images: hideImages(dressedRig, hidden, lookup) } })
+  return composer.compose(dressedRig, pose, { normals: false, overrides: { hidden } })
 }
 
 describe('gear format', () => {

@@ -942,6 +942,26 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   inventory screen" writes one opened by an "Inventory" action (I, Back).
   Claude reads `engine_reference("data")`. See
   `docs/design/2026-12-10-game-data.md`.
+- **Gear shows on characters.** Armor, clothes and weapons in inventory slots
+  that show (a slot's `shows`: head, main hand, back... or not shown) are drawn
+  on the owner's character as their own layer riding on a part (`shared/gear`:
+  extra rig parts, so they move, mirror, smear and outline with it in every
+  animation and facing, in front of or behind a part whatever its animated
+  order). Each layered character says where each slot sits (`gear` in its
+  .rig.json: part or parts, grip point, in front or behind, what it hides, per
+  facing, per-item fits), else it is guessed from `shows`. An item's look is its
+  row's `worn` (a picture, or a sheet with a drawing per facing and part;
+  clothes drawn the size of a part lie exactly over it) recolored by
+  `wornColors`; 3D items (`wornModel`) ride on bones (the model's sidecar `gear`,
+  else the humanoid mapping, `runtime/render/models/gear.ts`). The game dresses
+  owners at once on equip, unequip, Continue and live data changes
+  (`runtime/gear.ts`); game code has `sprite.rig.wear(slot, item)`. The character
+  screen's Gear view tries things on in every facing at once (pick a slot and an
+  item, nudge with arrows or a drag, per facing; `panels/character/gear`); Data
+  rows have Try on. Claude: `view_character` `gear`, `engine_reference("gear")`.
+  `node scripts/make-gear-demo.mjs <project> --ranger` writes example gear;
+  `GEAR_BENCH=<project> npx vitest run src/shared/gear/gear-bench.test.ts`
+  pictures it. See `docs/design/2026-12-10-gear.md`.
 - **Screen filters are the project's own post-processing.** A filter is a
   small GLSL program in `filters/<id>.filter.json` (`foliage.filter`) drawn
   over the whole finished picture, after the built-in look (bloom, grade,

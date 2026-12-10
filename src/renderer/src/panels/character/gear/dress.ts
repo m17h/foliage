@@ -7,7 +7,7 @@ import type { InventoryKind } from '@shared/game-data/format'
 import type { RigImageLookup } from '@shared/rig/compose'
 import type { RigDoc, RigSource } from '@shared/rig/format'
 import { loadLook, type GearLook } from '@shared/gear/look'
-import { hideImages, wearGear, type Dressed, type WornItem } from '@shared/gear/wear'
+import { wearGear, type Dressed, type WornItem } from '@shared/gear/wear'
 import type { SlotInfo } from '@shared/gear/describe'
 import { inventoryEntries, tablesById } from '@/game-data/store'
 import { rigLoadIO } from '@/store/rig'
@@ -22,7 +22,7 @@ export function projectSlots(doc: Pick<RigDoc, 'gear'>): SlotInfo[] {
 export interface DressedForView {
   dressed: Dressed
   lookup: RigImageLookup
-  overrides: { images: ReturnType<typeof hideImages> } | undefined
+  overrides: { hidden: string[] } | undefined
   /** Problems that stop an item from showing at all (unknown items, unreadable looks). */
   errors: string[]
 }
@@ -54,5 +54,5 @@ export async function dressCharacter(doc: RigDoc, lookup: RigImageLookup, gear: 
   }
   const dressed = wearGear(doc, worn, lookup)
   const combined: RigImageLookup = (source: RigSource) => (typeof source === 'string' ? dressed.images.get(source) : undefined) ?? lookup(source)
-  return { dressed, lookup: combined, overrides: dressed.hidden.length ? { images: hideImages(doc, dressed.hidden, lookup) } : undefined, errors }
+  return { dressed, lookup: combined, overrides: dressed.hidden.length ? { hidden: dressed.hidden } : undefined, errors }
 }

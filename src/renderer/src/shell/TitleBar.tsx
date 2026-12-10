@@ -7,6 +7,7 @@
 import {
   BotMessageSquare,
   CircleAlert,
+  FlaskConical,
   MessageSquareDashed,
   PanelBottom,
   PanelBottomDashed,
@@ -28,6 +29,8 @@ import { useAppInfo } from './platform'
 import { SCREENS } from './screens'
 import { useShellStore } from './shell-store'
 import { ProductMark } from './ProductMark'
+import { ExperimentSwitch, ThrowAwayDialog } from '@/experiments/ui'
+import { useExperiments } from '@/store/experiments'
 
 /** Width of the native caption buttons on Windows (3 x 46px) plus a little air. */
 const WINDOW_CONTROLS_WIDTH = 140
@@ -45,6 +48,8 @@ function SceneTitle() {
   const scenePath = useSceneStore((s) => s.path)
   const dirty = useSceneStore(selectIsDirty)
   const fileError = useSceneStore((s) => s.fileError !== null)
+  // An experiment in view is named for what it is (experiments/ui.tsx).
+  const experiment = useExperiments((s) => s.list.find((e) => e.id === s.viewing)?.name ?? null)
 
   if (!projectName) {
     return null
@@ -53,7 +58,12 @@ function SceneTitle() {
   const sceneName = sceneDisplayName(scenePath)
   return (
     <div className="flex min-w-0 items-center gap-1.5 text-sm">
-      <span className="truncate font-medium text-fg-muted">{projectName}</span>
+      {experiment ? (
+        <span className="flex min-w-0 items-center gap-1 font-medium text-accent">
+          <FlaskConical size={13} strokeWidth={2} aria-hidden className="shrink-0" />
+          <span className="truncate">{experiment}</span>
+        </span>
+      ) : <span className="truncate font-medium text-fg-muted">{projectName}</span>}
       {sceneName ? (
         <>
           <span className="text-fg-faint" aria-hidden>
@@ -182,10 +192,13 @@ export function TitleBar() {
   const platform = useAppInfo((s) => s.platform)
   const editor = useProjectStore((s) => s.project !== null)
   const mac = platform === 'darwin'
+  // An experiment in view: a line of its color under the title bar, so it is never taken for the game.
+  const inExperiment = useExperiments((s) => s.viewing !== null)
 
   return (
     <header
-      className="app-drag relative flex h-(--titlebar-height) shrink-0 items-center border-b border-line bg-panel select-none"
+      data-experiment-view={inExperiment || undefined}
+      className={cn('app-drag relative flex h-(--titlebar-height) shrink-0 items-center border-b bg-panel select-none transition-[border-color,box-shadow] duration-200', inExperiment ? 'border-accent/70 shadow-[inset_0_-1px_0_var(--color-accent)]' : 'border-line')}
       style={mac ? { paddingLeft: TRAFFIC_LIGHTS_WIDTH } : { paddingRight: WINDOW_CONTROLS_WIDTH }}
     >
       <div className={cn('flex h-full shrink-0 items-center gap-1', mac ? 'pl-1' : 'pl-2.5')}>
@@ -193,6 +206,7 @@ export function TitleBar() {
           <ProductMark size={17} />
         </div>
         <AppMenus editor={editor} />
+        {editor ? <div className="ml-2 flex min-w-0 items-center"><ExperimentSwitch /></div> : null}
       </div>
 
       {/* Centered title; never overlaps the side groups because they are wider than its gutters. */}
@@ -215,6 +229,7 @@ export function TitleBar() {
             ))}
           </div>
         ) : null}
+        <ThrowAwayDialog />
       </div>
     </header>
   )

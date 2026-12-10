@@ -22,6 +22,7 @@ import { migrateUserData } from './user-data-migration'
 import { LEGACY } from '@shared/naming'
 import { setupPackagedApp } from './packaged'
 import { ThumbCache } from './thumbs'
+import { hideHostWindow, hostAddress, prepareHostApp, runHost } from './experiments/host-main'
 
 declare const __APP_VERSION__: string
 
@@ -46,8 +47,11 @@ if (DEV_SEAMS && !app.isPackaged && process.env.FOLIAGE_SHOT_QUIET === '1') {
 
 app.setName(APP_NAME)
 setupPackagedApp(app)
+/** A hidden editor for the main Foliage (experiments/host-main.ts): never shown, no settings of its own to migrate. */
+const editorHost = hostAddress()
+if (editorHost) prepareHostApp()
 // Settings saved under the product's old name are copied over on the first start (automation: only from FOLIAGE_LEGACY_USER_DATA).
-{
+if (!editorHost) {
   const automated = DEV_SEAMS && !app.isPackaged && process.env.FOLIAGE_USER_DATA
   const legacy = automated ? process.env.FOLIAGE_LEGACY_USER_DATA : join(app.getPath('appData'), LEGACY.productName)
   const migrated = legacy ? migrateUserData(legacy, app.getPath('userData')) : null
@@ -91,6 +95,10 @@ function createMainWindow(): BrowserWindow {
   })
 
   window.once('ready-to-show', () => {
+    if (editorHost) {
+      hideHostWindow(window)
+      return
+    }
     // Automated capture runs (scripts/shot.mjs, FOLIAGE_SHOT_QUIET=1): never take the user's focus or screen:
     // shown without activating, far off-screen, and kept drawing at full speed there.
     if (DEV_SEAMS && process.env.FOLIAGE_SHOT && process.env.FOLIAGE_SHOT_QUIET === '1') {
@@ -200,6 +208,7 @@ function registerAppIpc(): void {
     version: __APP_VERSION__,
     platform: process.platform as AppInfo['platform'],
     dev: isDev,
+    ...(editorHost ? { host: true } : {}),
   }))
   // Thumbnails drawn once and read back in later sessions (the effect picker's moving pictures).
   const thumbs = new ThumbCache(join(app.getPath('userData'), 'thumbs'))
@@ -237,7 +246,8 @@ void app.whenReady().then(() => {
     return window
   }
   const window = open()
-  if (DEV_SEAMS && !app.isPackaged) void import('./dev-automation').then((m) => m.runDevAutomation(window))
+  if (editorHost) runHost(editorHost)
+  else if (DEV_SEAMS && !app.isPackaged) void import('./dev-automation').then((m) => m.runDevAutomation(window))
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) open()

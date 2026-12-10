@@ -74,6 +74,16 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   60,000 characters for all of them, checked by a test), and a wrong field
   is answered with what is allowed there. Projects also carry a short
   `AGENTS.md` for agents working outside the editor.
+- **Experiments ("Try separately").** A conversation can work in a copy of
+  the game kept in the app's user data (never in the project), started from
+  the message box, a conversation's menu, or Claude's "Try separately?". The
+  switch beside the menus goes between My game and its experiments; Bring
+  into my game lists what changed in plain words and puts in only the parts
+  chosen, three-way against the game as it was when the experiment began,
+  as one undo. Every conversation still runs in this app; one whose folder
+  the window does not show has its engine calls answered by a hidden second
+  Foliage (an editor host process) that has that folder open
+  (`src/main/experiments`, `docs/design/2026-12-10-experiments.md`).
 - **One window, several screens.** The title-bar switcher moves between the
   World (the scene editor and the game), the Plan (Mod+B) and the Controls
   (Mod+6). Screens cover the scene editor but leave the agent panel beside

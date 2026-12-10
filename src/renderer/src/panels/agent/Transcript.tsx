@@ -9,6 +9,7 @@ import { Appear, Button, Icon, Tooltip, motionRef } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import type { AgentThread, ChatItem } from '@/store/agent'
 import { AssistantText, Notice, ThinkingBlock, UserMessage, WorkingIndicator } from './Items'
+import { SuggestedExperiment, suggestsExperiment } from '@/experiments/ui'
 import { CheckIntro, RelayNote, TogetherCard } from './Together'
 import { ToolRow } from './ToolRow'
 import { ReplyUndo } from './ReplyUndo'
@@ -132,6 +133,8 @@ export function Transcript({ thread }: { thread: AgentThread }) {
                 break
               case 'text':
                 node = <AssistantText item={item} check={thread.review !== null} />
+                // Claude asked whether to try a big change separately: the answer is a click.
+                if (!thread.running && suggestsExperiment(item.text) && !items.slice(index + 1).some((i) => i.kind === 'user' || i.kind === 'text')) node = <>{node}<SuggestedExperiment thread={thread} /></>
                 break
               case 'thinking':
                 node = <ThinkingBlock item={item} active={thread.running && index === items.length - 1} />

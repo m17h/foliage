@@ -158,7 +158,8 @@
  * list). Text filled with slowly flowing color, and a ring that turns in the
  * same colors.
  */
-[data-agent-panel] {
+[data-agent-panel],
+[data-alive-colors] {
   --alive-1: #8d98ff;
   --alive-2: #c39bff;
   --alive-3: #ff9fc6;

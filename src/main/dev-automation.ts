@@ -21,6 +21,7 @@
  *                      ["dev:scriptedChat", {text, calls: [[method, params]...]}] (a reply sent from the chat
  *                      panel whose engine calls are `calls` instead of Claude's: no Claude Code, nothing
  *                      spent; restore points, stamps and "Undo Claude's changes" work as for a real one), or
+ *                      ["dev:scriptNext", {calls}] (the next reply the panel sends, by a real click, runs `calls`), or
  *                      ["dev:<step>", {ms?}] with step minimize, restore, hide, show, cover
  *                      (an opaque window over the editor), uncover, wait, state, eval {code},
  *                      shot {code: name, ms?} (saves <shot>-<name>.png), key {key, modifiers?} or {text}
@@ -335,6 +336,14 @@ async function runCall(ctx: CallContext, index: number, method: EngineRpcMethod,
       const p = (params ?? {}) as { text?: string; calls?: [string, unknown][] }
       const result = await devScriptedChatTurn(window.webContents, String(p.text ?? 'Scripted reply'), Array.isArray(p.calls) ? p.calls : [])
       return { method, ms: Date.now() - started, result }
+    }
+    // "dev:scriptNext" {calls: [[method, params]...]}: the next reply sent from the panel (by a real click) runs these
+    // engine calls instead of Claude's; repeated, the replies after it too.
+    if ((method as string) === 'dev:scriptNext') {
+      const { devScriptNextTurn } = await import('./agent')
+      const p = (params ?? {}) as { calls?: [string, unknown][] }
+      devScriptNextTurn(Array.isArray(p.calls) ? p.calls : [])
+      return { method, ms: 0, result: true }
     }
     if (method.startsWith('dev:')) {
       return { method, ms: 0, result: await windowStep(window, method.slice(4), params as never) }

@@ -11,6 +11,7 @@ import { ConversationList } from './ConversationList'
 import { AgentHeader } from './Header'
 import { CheckingState, EmptyConversation, NotInstalledState, SignInState } from './Setup'
 import { Transcript } from './Transcript'
+import { ExperimentBar } from '@/experiments/ui'
 import { answerPermission, useAgentUi } from './lib/ui-store'
 import './agent.css'
 
@@ -80,6 +81,7 @@ export function AgentPanel() {
       {ready ? (
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
           <div key={thread.id} className="ui-swap flex min-h-0 flex-1 flex-col" inert={listOpen}>
+            <ExperimentBar thread={thread} />
             {!thread.loaded ? (
               <div className="flex flex-1 items-center justify-center text-fg-subtle"><Spinner size={16} label="Opening the conversation" /></div>
             ) : thread.items.length === 0 ? <EmptyConversation threadId={thread.id} /> : <Transcript thread={thread} />}

@@ -45,6 +45,8 @@ import { characterStore, useNewCharacterDialog } from './panels/character/charac
 import { useMotionBrowser } from './panels/motion/motion-store'
 import { useSequenceView } from './sequences/store'
 import { pauseEditDev } from './play/edit/dev'
+import { discardExperiment, experimentsStore, moveToExperiment, refreshExperiments, renameExperiment, startExperiments, viewExperiment } from './store/experiments'
+import { startHostPage } from './experiments/host-page'
 
 startPersistence()
 // A change from disk (Claude, a restore, another program) replaced edits that were not saved yet: say so, and how to get them back.
@@ -54,7 +56,11 @@ onUnsavedEditsReplaced(({ undo }) => toast.warning('The scene was changed outsid
   duration: 12000,
 }))
 startEngineRpc()
+// Before the conversations: they follow the game the experiments belong to.
+startExperiments()
 startAgentEvents()
+// A hidden editor of an experiment (main/experiments/host-main.ts) takes its orders from main.
+void bridge.invoke('app:getInfo').then((info) => { if (info.host) startHostPage() }).catch(() => undefined)
 startAgentNotices()
 startPlay()
 startControlsSync()
@@ -110,12 +116,14 @@ declare global {
       sequences?: typeof useSequenceView
       /** The paused game (play/edit/dev.ts). */
       pauseEdit?: typeof pauseEditDev
+      experiments?: typeof experimentsStore & { api: typeof experimentsApi }
     }
   }
 }
+const experimentsApi = { moveToExperiment, viewExperiment, discardExperiment, renameExperiment, refreshExperiments }
 if (DEV_HOOKS) {
   window.__foliageOpenProject = (path) => projectStore.getState().open(path)
-  window.__foliage = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor, rigs: rigsStore, pixel: pixelStore, bake: bakeStore, characters: characterStore, newCharacter: useNewCharacterDialog, motion: useMotionBrowser, sequences: useSequenceView, pauseEdit: pauseEditDev }
+  window.__foliage = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor, rigs: rigsStore, pixel: pixelStore, bake: bakeStore, characters: characterStore, newCharacter: useNewCharacterDialog, motion: useMotionBrowser, sequences: useSequenceView, pauseEdit: pauseEditDev, experiments: Object.assign(experimentsStore, { api: experimentsApi }) }
   installBakeDevHook()
 }
 

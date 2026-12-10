@@ -126,6 +126,23 @@ per reply: files only another conversation changed are left alone, files both
 changed are offered (`reply-ledger.ts`, reason `conversation`). Restoring still
 waits until no conversation works.
 
+### Experiments
+
+A conversation of an experiment (`AgentSendRequest.experiment`) works in the
+experiment's copy of the game: its `cwd`, its restore points and reply ledger
+are the copy's, and every engine call carries the folder
+(`EngineCallIdentity.project`). `engine-rpc.ts` hands a call for a folder the
+window does not show to that folder's hidden editor host
+(`main/experiments/hosts.ts`), a second Foliage in host mode that runs no
+Claude. The engine gate and the game lease are per folder, so replies in
+different copies never wait for each other; conversations only hear about
+others in the same folder. Going between the game and its experiments keeps
+every conversation (only another game stops them); the conversation list and
+`getProjectDir` are the game's ("home") whichever is in view. Restore and undo
+of a reply made in a copy name the experiment (`AgentRestoreRequest.experiment`).
+A reply whose editor was (also) a host reports the files every editor wrote
+stamped with it (`experiments:replyWrites`) instead of the window's own record.
+
 `conversation-store.ts` keeps the conversations in
 `<userData>/conversations/<project key>/` (never in the project); what a record
 holds is the panel's business (renderer `store/agent-persist.ts`).

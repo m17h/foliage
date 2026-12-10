@@ -91,6 +91,7 @@ const requestSchema = z.object({
   effort: z.enum(AGENT_EFFORTS).nullable().optional(),
   title: z.string().max(200).optional(),
   review: z.boolean().optional(),
+  experiment: z.string().min(1).max(100).nullable().optional(),
   resume: z.object({ sessionId: z.string().regex(/^[A-Za-z0-9-]{8,100}$/), totals: z.object({ input: z.number().min(0), output: z.number().min(0), cost: z.number().min(0) }).nullable().optional() }).nullable().optional(),
   context: contextSchema,
 })
@@ -172,8 +173,23 @@ export class ClaudeProvider implements AgentProvider {
   readonly conversations = new Conversations(undefined, (group) => {
     for (const { id } of group.members) this.emit({ threadId: id, type: 'together', group: group.id, members: group.members, things: group.things })
   })
-  private readonly gate = new EngineGate()
-  private readonly game = new GameLease()
+  /** Per project folder (the game, each experiment's copy): its editor takes one reply's engine calls at a time, and its game is one test at a time. */
+  private readonly gates = new Map<string, EngineGate>()
+  private readonly games = new Map<string, GameLease>()
+  private gateOf(dir: string): EngineGate {
+    let gate = this.gates.get(dir)
+    if (!gate) this.gates.set(dir, (gate = new EngineGate()))
+    return gate
+  }
+  private gameOf(dir: string): GameLease {
+    let game = this.games.get(dir)
+    if (!game) this.games.set(dir, (game = new GameLease()))
+    return game
+  }
+  /** The folder is the open game's or one of its experiments'. */
+  private dirActive(dir: string): boolean {
+    return this.host.experiments ? this.host.experiments.active(dir) : this.host.getProjectDir() === dir
+  }
   /** Replies whose end the editor is still saving and checkpointing (turn id): nothing is restored meanwhile. */
   private readonly finishing = new Map<string, { threadId: string; timer: ReturnType<typeof setTimeout> }>()
   /**
@@ -204,9 +220,17 @@ export class ClaudeProvider implements AgentProvider {
       if (!parsed.success) return { ok: false, error: 'Invalid Claude Code message request.' }
       request = parsed.data
       if (this.closing) return { ok: false, error: 'The agent host is stopping. Try again shortly.' }
-      const cwd = this.host.getProjectDir()
-      if (!cwd) return { ok: false, error: 'Open a project before sending a message.' }
+      const home = this.host.getProjectDir()
+      if (!home) return { ok: false, error: 'Open a project before sending a message.' }
+      // A conversation of an experiment works in its copy (main/experiments).
+      const cwd = request.experiment ? this.host.experiments?.dirOf(request.experiment) ?? null : home
+      if (!cwd) return { ok: false, error: 'This experiment is no longer here. Start a new conversation.' }
       let thread = this.threads.get(request.threadId)
+      // Moved to an experiment (or back): a new session there, told what was said (the panel's recap).
+      if (thread && thread.cwd !== cwd && !thread.turn && !thread.disposed && this.dirActive(thread.cwd)) {
+        this.threads.delete(request.threadId)
+        thread = undefined
+      }
       if (thread && thread.cwd !== cwd) return { ok: false, error: 'This thread belongs to another project. Start a new thread.' }
       // Its last reply is over and only its process is still closing (a queued message follows right away).
       if (thread?.turn?.finished) await thread.turn.done
@@ -221,8 +245,12 @@ export class ClaudeProvider implements AgentProvider {
       }
       const turn: Turn = { id: randomUUID(), abort: new AbortController(), interrupted: false, finished: false, inbox: [], wake: () => undefined, unread: new Set() }
       thread.turn = turn
+      this.turnDirs.set(turn.id, cwd)
+      while (this.turnDirs.size > 500) this.turnDirs.delete(this.turnDirs.keys().next().value!)
       this.conversations.begin(request.threadId, { cwd, title: request.title ?? '', ask: request.review ? 'Foliage asked it to check that finished conversations fit together' : request.text, scene: request.context?.scenePath ?? null, review: request.review })
       this.emit({ threadId: request.threadId, type: 'turn-started', turnId: turn.id })
+      // Not in view: its hidden editor starts while Claude thinks (main/experiments/hosts.ts).
+      if (cwd !== home) this.host.experiments?.prepare(cwd)
       turn.done = this.run(thread, turn, request)
       return { ok: true, value: null }
     } catch (error) { return { ok: false, error: friendlyError(error) } }
@@ -269,7 +297,7 @@ export class ClaudeProvider implements AgentProvider {
     for (const id of turn.unread) this.emit({ threadId, type: 'steer', id, state: 'missed' })
     turn.unread.clear()
     this.conversations.end(threadId)
-    this.game.release(threadId)
+    for (const lease of this.games.values()) lease.release(threadId)
     // With restore points, the editor now saves and takes the one after the reply (replyFinished); nothing is restored until then.
     if (this.host.checkpoints) {
       clearTimeout(this.finishing.get(turn.id)?.timer)
@@ -593,17 +621,18 @@ export class ClaudeProvider implements AgentProvider {
   private engineInvoker(threadId: string, thread: Thread, turn: Turn): EngineInvoker {
     const { signal } = turn.abort
     return async (method, params) => {
-      const active = () => { if (signal.aborted || this.host.getProjectDir() !== thread.cwd) throw new Error('The project or turn is no longer active.') }
+      const active = () => { if (signal.aborted || !this.dirActive(thread.cwd)) throw new Error('The project or turn is no longer active.') }
       active()
       const call = () => {
         active()
         const action = randomUUID()
         replyLedger.action(turn.id, { id: action, kind: 'engine', tool: method, summary: summarize(params, ['name', 'path', 'label', 'preset', 'id']), objects: namedObjects(params) })
-        return this.host.invokeEngine(method, params, { turn: turn.id, action, signal })
+        return this.host.invokeEngine(method, params, { turn: turn.id, action, signal, project: thread.cwd })
       }
-      if (USES_GAME.test(method)) return this.game.run(threadId, signal, (id) => this.conversations.title(id), call, method === 'game.stop')
+      // Each project folder has its own editor, so its own game and its own turn order.
+      if (USES_GAME.test(method)) return this.gameOf(thread.cwd).run(threadId, signal, (id) => this.conversations.title(id), call, method === 'game.stop')
       if (OUTSIDE_EDITOR.test(method)) return call()
-      return this.gate.run(turn.id, signal, async () => {
+      return this.gateOf(thread.cwd).run(turn.id, signal, async () => {
         const scene = method.startsWith('scene.') || method === 'world.place'
         const moved = scene && method !== 'scene.describe' ? this.conversations.sceneMoved(threadId) : null
         const opens = method === 'editor.run' && object(params).id === 'file.open' ? object(object(params).args).path : null
@@ -694,10 +723,22 @@ export class ClaudeProvider implements AgentProvider {
       return `What this command changed could not be checked (${why}), so things the user locked may have been changed. Tell the user.`
     }
   }
-  /** True while any conversation has a turn running, stopping or finishing (restoring files then is refused). */
-  busy(): boolean {
-    for (const thread of this.threads.values()) if (thread.turn) return true
-    return this.finishing.size > 0
+  /** True while any conversation (of the folder `dir`, when given) has a turn running, stopping or finishing (restoring files then is refused). */
+  busy(dir?: string): boolean {
+    for (const thread of this.threads.values()) if (thread.turn && (dir === undefined || thread.cwd === dir)) return true
+    if (dir === undefined) return this.finishing.size > 0
+    for (const { threadId } of this.finishing.values()) if (this.threads.get(threadId)?.cwd === dir) return true
+    return false
+  }
+  /** The folder a reply worked in (recent replies of this run). */
+  cwdOfTurn(turnId: string): string | null {
+    return this.turnDirs.get(turnId) ?? null
+  }
+  private readonly turnDirs = new Map<string, string>()
+  /** A reply works in this folder now (its hidden editor stays). */
+  working(dir: string): boolean {
+    for (const thread of this.threads.values()) if (thread.turn && !thread.turn.finished && thread.cwd === dir) return true
+    return false
   }
   async interrupt(threadId: string): Promise<void> {
     const thread = this.threads.get(threadId)

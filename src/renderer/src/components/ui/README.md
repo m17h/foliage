@@ -148,3 +148,5 @@ return <Appear motion="drop" className="absolute top-2 …">…</Appear>      //
 | Tuning | the panel of the project's own controls (View › Tuning, Mod+7) | Sliders panel |
 | Game, Here | the Tuning panel's two views: the whole game; what is selected and this scene ("Use across the game", "Only here") | global, local |
 | screen filter | the project's own post-processing over the whole picture (`filters/*.filter.json`, the Look's Screen filters) | shader, post effect |
+| experiment, "Try separately" | a copy of the game a conversation works in, kept out of sight; "My game" is the game itself (the switch beside the menus) | branch, fork, sandbox |
+| Bring into my game | putting parts of an experiment into the game; "Throw away" ends one | merge, discard |

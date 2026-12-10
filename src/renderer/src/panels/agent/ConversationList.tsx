@@ -10,6 +10,7 @@ import { relativeTime } from '@/shell/time'
 import { agentStore, useAgentStore } from '@/store/agent'
 import type { AgentThread } from '@/store/agent'
 import { StatusMark } from './StatusMark'
+import { ExperimentMark } from '@/experiments/ui'
 import { STATUS_WORDS, threadLine, threadStatus, useElapsed } from './lib/status'
 import { focusComposer, useAgentUi } from './lib/ui-store'
 
@@ -33,6 +34,7 @@ function Row({ thread, active, onPick }: { thread: AgentThread; active: boolean;
         <button type="button" onClick={onPick} aria-current={active || undefined} className="flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-left">
           <span className="flex w-full min-w-0 items-center gap-1.5">
             <StatusMark status={status} />
+            <ExperimentMark threadId={thread.id} />
             <span className="min-w-0 flex-1 truncate text-sm font-medium text-fg">{thread.title}</span>
             <span className="shrink-0 text-2xs text-fg-faint tabular transition-opacity duration-100 group-focus-within/row:opacity-0 group-hover/row:opacity-0">
               {thread.running ? elapsed : relativeTime(thread.updatedAt)}

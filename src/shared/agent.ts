@@ -182,6 +182,8 @@ export interface AgentSendRequest {
   review?: boolean
   /** A conversation kept from an earlier run of the app: the provider session to go on with. */
   resume?: AgentResume | null
+  /** It works in this experiment's copy of the game (shared/experiments), not in the game itself. */
+  experiment?: string | null
   context: AgentEditorContext | null
 }
 
@@ -256,6 +258,8 @@ export interface AgentRestoreRequest {
    * When any differs now, nothing is written and the new plan comes back to review.
    */
   seen?: Record<string, string | null> | null
+  /** The reply was made in this experiment's copy: its restore points are there. */
+  experiment?: string | null
 }
 
 /** A file both Claude and someone else changed during a reply: restored only if the user chooses. */

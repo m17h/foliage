@@ -83,6 +83,7 @@ for (const scenario of picked) {
   // Stopped mid-scenario (Ctrl+C): end the app, then remove its folder.
   const dropDir = cleanupOnExit(() => {
     app.child?.kill()
+    if (t.app !== app) t.app.child?.kill()
     if (!flag('keep')) removeTree(dir)
   })
   const app = new App({
@@ -106,10 +107,12 @@ for (const scenario of picked) {
     ])
   } catch (err) {
     error = err
-    picture = await app.shot('failure').catch(() => null)
+    // A scenario may restart the app (t.app is then the new one).
+    picture = await t.app.shot('failure').catch(() => null)
   } finally {
     clearTimeout(timer)
     await app.quit()
+    if (t.app !== app) await t.app.quit()
     dropDir()
   }
   const took = Date.now() - begin

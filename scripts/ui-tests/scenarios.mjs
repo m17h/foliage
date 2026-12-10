@@ -11,6 +11,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
+import { App } from './driver.mjs'
 
 const S = 'window.__foliage'
 
@@ -89,6 +90,22 @@ async function settleFocus(app) {
 }
 
 const entityCount = `${S}.scene.getState().doc.entities.length`
+
+/** Waits until a file on disk passes `test` (the editor saves a moment after a change). */
+async function untilFile(path, test, what, timeoutMs = 30_000) {
+  for (const until = Date.now() + timeoutMs; ; ) {
+    const text = existsSync(path) ? readFileSync(path, 'utf8') : null
+    if (test(text)) return text
+    expect(Date.now() < until, `Timed out waiting for ${what}.`)
+    await new Promise((r) => setTimeout(r, 150))
+  }
+}
+/** A picture once whatever opens or closes has stopped moving. */
+async function settledShot(app, name) {
+  await app.eval('new Promise((r) => setTimeout(r, 420))')
+  await app.shot(name)
+}
+const entityNames = (text) => (text ? JSON.parse(text).entities.map((e) => e.name) : [])
 
 export const scenarios = [
   {
@@ -1785,6 +1802,225 @@ export const scenarios = [
       await app.waitFor(`${S}.pauseEdit.store.getState().poses[${JSON.stringify(copy.id)}]`, 'the editor to know where the copy is in the game')
       await app.click({ text: 'Stop', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+    },
+  },
+  {
+    name: 'Experiments: Claude works in a hidden copy while the game stays open, switch back and forth',
+    timeoutMs: 240_000,
+    async run(t) {
+      const { app } = t
+      const A = `${S}.agent.getState()`
+      const X = `${S}.experiments`
+      const folder = await newProject(t, '2d', 'Lantern test')
+      const sceneFile = join(folder, 'scenes', 'main.scene.json')
+      await app.waitFor(`${S}.scene.getState().doc === ${S}.scene.getState().savedDoc`, 'the scene to be saved')
+      // The conversation goes into an experiment (the store call "Move to an experiment" makes).
+      const made = await app.eval(`${X}.api.moveToExperiment(${A}.activeThreadId, 'Night version', []).then((e) => e && { id: e.id, dir: e.dir })`, 60_000)
+      expect(made?.dir, 'No experiment was made.')
+      const copyScene = join(made.dir, 'scenes', 'main.scene.json')
+      expect(existsSync(copyScene), 'The copy has no main scene.')
+      // A reply in the experiment: its engine call goes to a hidden editor of the copy.
+      const reply = await app.call('dev:scriptedChat', { text: 'Add a moon', calls: [['scene.createEntity', { preset: 'box', name: 'Moon', transform: { position: [1, 2, 0] } }]] }, 180_000)
+      expect(reply?.outcome === 'completed', `The reply in the experiment did not complete: ${JSON.stringify(reply?.results ?? reply?.error)}`)
+      for (const until = Date.now() + 30_000; !readFileSync(copyScene, 'utf8').includes('Moon'); ) {
+        expect(Date.now() < until, 'The moon never reached the copy.')
+        await new Promise((r) => setTimeout(r, 200))
+      }
+      expect(!readFileSync(sceneFile, 'utf8').includes('Moon'), 'The moon reached the game itself.')
+      expect(!(await app.eval(`${S}.scene.getState().doc.entities.some((e) => e.name === 'Moon')`)), 'The window shows the moon in the game.')
+      const hosts = await app.eval(`window.bridge.invoke('experiments:hosts')`)
+      expect(hosts.length === 1, `Expected one hidden editor, found ${JSON.stringify(hosts)}`)
+      // Switch to the experiment and back.
+      await app.eval(`${X}.api.viewExperiment(${JSON.stringify(made.id)})`, 60_000)
+      await waitForEditor(t)
+      await app.waitFor(`${S}.scene.getState().doc.entities.some((e) => e.name === 'Moon')`, 'the moon in view')
+      await app.eval(`${X}.api.viewExperiment(null)`, 60_000)
+      await waitForEditor(t)
+      await app.waitFor(`!${S}.scene.getState().doc.entities.some((e) => e.name === 'Moon')`, 'the game without the moon')
+    },
+  },
+  {
+    name: 'Experiments: try separately from the message box, the game edited meanwhile, bring in only some parts with a clash marked, undo, kept after a restart, throw away',
+    timeoutMs: 300_000,
+    async run(t) {
+      const { app } = t
+      const A = `${S}.agent.getState()`
+      const X = `${S}.experiments.getState()`
+      const folder = await newProject(t, '2d', 'Night test')
+      const sceneFile = join(folder, 'scenes', 'main.scene.json')
+      const lamp = await app.eval(`${S}.scene.getState().createFromPreset('box', { name: 'Lamp', position: [2, 1, 0] })`)
+      await untilFile(sceneFile, (text) => entityNames(text).includes('Lamp'), 'the lamp to be saved')
+
+      // Try separately: the switch by the message box, then Send (Claude's reply is scripted).
+      await app.click(`[data-agent-panel] textarea`)
+      await app.type('Make a night version of the whole game')
+      await app.click(`[data-testid=try-separately]`)
+      await app.waitFor(`document.querySelector('[data-testid=try-separately]').getAttribute('aria-pressed') === 'true'`, 'Try separately to be on')
+      await settledShot(app, '1-try-separately')
+      await app.call('dev:scriptNext', { calls: [
+        ['scene.createEntity', { preset: 'sphere', name: 'Moon', transform: { position: [0, 6, 0] } }],
+        ['scene.updateEntity', { id: lamp, patch: { components: { mesh: { color: '#3355aa' } } } }],
+        ['scene.setEnvironment', { environment: { background: '#0b1026' } }],
+      ] })
+      await app.click(`[data-agent-panel] button[aria-label='Send message']`)
+      await app.waitFor(`${X}.list.length === 1 && ${A}.threads.some((t) => t.items.some((i) => i.kind === 'reply-end' && i.after))`, 'the reply in the experiment to finish', 120_000)
+      const e = await app.eval(`({ id: ${X}.list[0].id, dir: ${X}.list[0].dir, name: ${X}.list[0].name, thread: ${X}.list[0].threads[0] })`)
+      expect(e.name === 'Night version', `The experiment is called ${e.name}.`)
+      const copyScene = join(e.dir, 'scenes', 'main.scene.json')
+      await untilFile(copyScene, (text) => entityNames(text).includes('Moon'), 'the moon in the copy')
+      expect(!entityNames(readFileSync(sceneFile, 'utf8')).includes('Moon'), 'The moon reached the game itself.')
+      await app.waitFor(`document.querySelector('[data-testid=experiment-switch]') && document.querySelector('[data-testid=experiment-bar]') && document.querySelector('[data-conversation-tab] [aria-label^="Experiment:"]')`, 'the switch, the bar and the flask on the tab')
+
+      // The user changes the game meanwhile: the same lamp (a clash) and a new tree.
+      await app.eval(`${S}.scene.getState().commit('Recolor', (doc) => ({ ...doc, entities: doc.entities.map((x) => (x.name === 'Lamp' ? { ...x, components: { ...x.components, mesh: { ...x.components.mesh, color: '#ff2200' } } } : x)) }))`)
+      await app.eval(`${S}.scene.getState().createFromPreset('cone', { name: 'Tree', position: [-3, 1, 0] })`)
+      await untilFile(sceneFile, (text) => entityNames(text).includes('Tree'), 'the tree to be saved')
+      // How it looks while Claude works in it (pretended).
+      await app.eval(`${S}.agent.setState((s) => ({ threads: s.threads.map((x) => (x.id === ${JSON.stringify(e.thread)} ? { ...x, running: true, startedAt: Date.now() } : x)) }))`)
+      await app.waitFor(`document.querySelector('.agent-composer')?.innerText.includes('Claude is working')`, 'the experiment to show it works')
+      await settledShot(app, '2-working')
+      await app.eval(`${S}.agent.setState((s) => ({ threads: s.threads.map((x) => (x.id === ${JSON.stringify(e.thread)} ? { ...x, running: false, startedAt: null } : x)) }))`)
+
+      // One click to the experiment, one back.
+      const releaseMs = await app.eval(`(async () => { const t0 = performance.now(); await window.bridge.invoke('experiments:release', ${JSON.stringify(e.dir)}); await window.bridge.invoke('experiments:shown', ${JSON.stringify(folder)}); return Math.round(performance.now() - t0) })()`)
+      console.log(`    hidden editor lets go: ${releaseMs} ms`)
+      const started = Date.now()
+      await app.click(`[data-testid=experiment-switch] button[data-experiment]`)
+      await app.waitFor(`${X}.viewing === ${JSON.stringify(e.id)} && !${X}.switching`, 'the experiment in view', 60_000)
+      await waitForEditor(t)
+      const toExperiment = Date.now() - started
+      await app.waitFor(`${S}.scene.getState().doc.entities.some((x) => x.name === 'Moon')`, 'the moon in view')
+      await settledShot(app, '3-viewing-experiment')
+      const back = Date.now()
+      await app.click({ text: 'My game', selector: '[data-testid=experiment-switch] button' })
+      await app.waitFor(`${X}.viewing === null && !${X}.switching`, 'the game in view', 60_000)
+      await waitForEditor(t)
+      const backMs = Date.now() - back
+      // Once more: the copy has been open in this window before.
+      const again1 = Date.now()
+      await app.click(`[data-testid=experiment-switch] button[data-experiment]`)
+      await app.waitFor(`${X}.viewing === ${JSON.stringify(e.id)} && !${X}.switching`, 'the experiment in view again', 60_000)
+      await waitForEditor(t)
+      const againMs = Date.now() - again1
+      await app.click({ text: 'My game', selector: '[data-testid=experiment-switch] button' })
+      await app.waitFor(`${X}.viewing === null && !${X}.switching`, 'the game in view again', 60_000)
+      await waitForEditor(t)
+      console.log(`    switch to the experiment ${toExperiment} ms (first time), ${againMs} ms (again); back to the game ${backMs} ms`)
+      await app.waitFor(`${S}.scene.getState().doc.entities.some((x) => x.name === 'Tree')`, 'the game again')
+
+      // Bring into my game: the moon, not the night sky; the lamp is marked and keeps the user's color.
+      await app.click({ text: 'Bring into my game', selector: '[data-testid=experiment-bar] button' })
+      await app.waitFor(`document.querySelector('[data-testid=bring-in] [data-part]')`, 'the list of changes', 30_000)
+      const rows = await app.eval(`[...document.querySelectorAll('[data-testid=bring-in] [data-part]')].map((r) => r.innerText.replace(/\\s+/g, ' '))`)
+      expect(rows.some((r) => r.startsWith('Moon')) && rows.some((r) => r.includes('Lamp') && r.includes('You changed this in your game too')) && rows.some((r) => r.includes('Background color')), `The rows say: ${JSON.stringify(rows)}`)
+      await settledShot(app, '4-bring-in')
+      await app.click(`[data-testid=bring-in] button[aria-label='Bring in Background color']`)
+      await app.waitFor(`[...document.querySelectorAll('[data-testid=bring-in] button')].some((b) => b.textContent === 'Bring in 1 change')`, 'one change chosen')
+      // Claude's finishing reply is scripted too (nothing spent).
+      await app.call('dev:scriptNext', { calls: [] })
+      await app.click({ text: 'Bring in 1 change', selector: '[data-testid=bring-in] button' })
+      await app.waitFor(`document.querySelector('[data-testid=bring-in]')?.innerText.includes('is in your game')`, 'the parts to be in', 30_000)
+      await settledShot(app, '5-brought-in')
+      const merged = JSON.parse(await untilFile(sceneFile, (text) => entityNames(text).includes('Moon'), 'the moon in the game'))
+      expect(merged.entities.find((x) => x.name === 'Lamp').components.mesh.color === '#ff2200', 'The lamp lost the user\'s color.')
+      expect(merged.entities.some((x) => x.name === 'Tree'), 'The tree the user added is gone.')
+      expect(merged.environment.background !== '#0b1026', 'The night sky came in though it was left out.')
+      await app.waitFor(`${A}.threads.some((x) => x.title.startsWith('Bring in: Night version') && x.outcome === 'completed')`, 'Claude to have finished it', 60_000)
+
+      // One undo puts it all back.
+      await app.click({ text: 'Undo', selector: '[data-testid=bring-in] button' })
+      await untilFile(sceneFile, (text) => !entityNames(text).includes('Moon') && entityNames(text).includes('Tree'), 'the game as it was')
+      await app.waitFor(`!${S}.scene.getState().doc.entities.some((x) => x.name === 'Moon')`, 'the moon to be gone from view')
+
+      // A restart keeps the experiment and its conversation.
+      await app.quit()
+      const again = new App({ ...app.options, logFile: app.options.logFile.replace(/\.log$/, '-after-restart.log') })
+      t.app = again
+      await again.start()
+      await again.eval(`window.__foliageOpenProject(${JSON.stringify(folder)})`, 60_000)
+      await waitForEditor(t)
+      await again.waitFor(`${X}.list.length === 1 && ${S}.agent.getState().threads.some((x) => x.id === ${JSON.stringify(e.thread)})`, 'the experiment and its conversation after a restart', 30_000)
+      await again.waitFor(`document.querySelector('[data-testid=experiment-switch]')`, 'the switch after a restart')
+
+      // Throw it away: asks first.
+      await again.click(`[data-testid=experiment-switch] button[aria-label='Experiments']`)
+      await again.click({ text: 'Throw away', selector: '[role=menuitem]' })
+      await again.waitFor(`document.querySelector('[role=alertdialog], [role=dialog]')?.innerText.includes('Throw away')`, 'the question')
+      await settledShot(again, '6-throw-away')
+      await again.click({ text: 'Throw away', selector: '[role=alertdialog] button, [role=dialog] button' })
+      await again.waitFor(`${X}.list.length === 0 && !document.querySelector('[data-testid=experiment-switch]') && !${S}.agent.getState().threads.some((x) => x.id === ${JSON.stringify(e.thread)})`, 'the experiment to be gone', 30_000)
+      expect(!existsSync(e.dir), 'The copy is still there.')
+      expect(entityNames(readFileSync(sceneFile, 'utf8')).includes('Tree'), 'The game changed when the experiment was thrown away.')
+    },
+  },
+  {
+    name: 'Experiments (3D): Claude suggests trying separately, two versions to compare, a conversation started while one is in view works in it',
+    timeoutMs: 300_000,
+    async run(t) {
+      const { app } = t
+      const A = `${S}.agent.getState()`
+      const X = `${S}.experiments.getState()`
+      const folder = await newProject(t, '3d', 'Compare test')
+      const sceneFile = join(folder, 'scenes', 'main.scene.json')
+      const first = await app.call('dev:scriptedChat', { text: 'Make it night everywhere', calls: [['scene.createEntity', { preset: 'box', name: 'Crate' }]] }, 90_000)
+      expect(first?.outcome === 'completed', 'The first reply did not complete.')
+      const thread = await app.eval(`${A}.activeThreadId`)
+      // Claude asks before a big change (its last line); the answer is a click.
+      await app.eval(`${S}.agent.setState((s) => ({ threads: s.threads.map((x) => (x.id === ${JSON.stringify(thread)} ? { ...x, items: [...x.items, { kind: 'text', id: 'suggest', text: 'Making it night touches every light and the sky.' + String.fromCharCode(10, 10) + 'Try separately? It changes the whole look.' }] } : x)) }))`)
+      await app.waitFor(`document.querySelector('[data-testid=suggested-experiment]')`, 'the suggestion')
+      await settledShot(app, '1-suggestion')
+      await app.call('dev:scriptNext', { calls: [['scene.createEntity', { preset: 'sphere', name: 'Night sky' }]] })
+      await app.click({ text: 'Try separately', selector: '[data-testid=suggested-experiment] button' })
+      await app.waitFor(`${X}.list.length === 1 && ${X}.list[0].threads.includes(${JSON.stringify(thread)})`, 'the conversation to move into an experiment', 60_000)
+      await app.waitFor(`${A}.threads.find((x) => x.id === ${JSON.stringify(thread)}).outcome === 'completed' && !${A}.threads.find((x) => x.id === ${JSON.stringify(thread)}).running && ${A}.threads.find((x) => x.id === ${JSON.stringify(thread)}).items.some((i) => i.kind === 'notice' && i.text.startsWith('Moved into'))`, 'the reply in the experiment', 120_000)
+      const night = await app.eval(`${X}.list[0]`)
+      await untilFile(join(night.dir, 'scenes', 'main.scene.json'), (text) => entityNames(text).includes('Night sky'), 'the night sky in the copy')
+      expect(!entityNames(readFileSync(sceneFile, 'utf8')).includes('Night sky'), 'The night sky reached the game.')
+
+      // Two versions of one idea, from a new conversation.
+      await app.click(`[data-agent-panel] button[aria-label='New conversation']`)
+      await app.waitFor(`${A}.activeThreadId !== ${JSON.stringify(thread)}`, 'a new conversation')
+      await app.click(`[data-agent-panel] textarea`)
+      await app.type('Redo the crate so it feels heavier')
+      await app.click(`[data-testid=try-separately]`)
+      await app.click(`[data-agent-panel] button[aria-label='How many versions']`)
+      await app.click({ text: 'Two versions to compare', selector: '[role=menuitem]' })
+      await app.waitFor(`document.querySelector('[data-testid=try-separately]').textContent.includes('Try 2 versions')`, 'two versions chosen')
+      await settledShot(app, '2-two-versions')
+      await app.call('dev:scriptNext', { calls: [['scene.createEntity', { preset: 'box', name: 'Heavy crate A' }]] })
+      await app.call('dev:scriptNext', { calls: [['scene.createEntity', { preset: 'box', name: 'Heavy crate B' }]] })
+      await app.click(`[data-agent-panel] button[aria-label='Send message']`)
+      await app.waitFor(`${X}.list.length === 3 && ${A}.threads.filter((x) => x.items.some((i) => i.kind === 'reply-end' && i.after)).length >= 3 && !${A}.threads.some((x) => x.running || x.finishing)`, 'both versions to finish', 180_000)
+      const versions = await app.eval(`${X}.list.slice(1).map((e) => ({ id: e.id, name: e.name, dir: e.dir }))`)
+      expect(versions[0].name === 'Crate' && versions[1].name === 'Crate 2', `The versions are called ${versions.map((v) => v.name).join(', ')}.`)
+      const made = versions.map((v) => entityNames(readFileSync(join(v.dir, 'scenes', 'main.scene.json'), 'utf8')).filter((n) => n.startsWith('Heavy')))
+      expect(made.flat().length === 2 && made.every((m) => m.length === 1), `Each version has its own crate: ${JSON.stringify(made)}`)
+      const hosts = await app.eval(`window.bridge.invoke('experiments:hosts')`)
+      console.log(`    hidden editors: ${hosts.map((h) => `${h.memoryMB} MB`).join(', ')}`)
+      expect(hosts.length >= 1 && hosts.length <= 3, `Hidden editors: ${JSON.stringify(hosts)}`)
+
+      // Compare: look at each, the menu lists them all.
+      await app.eval(`${X.replace('.getState()', '')}.api.viewExperiment(${JSON.stringify(versions[0].id)})`, 60_000)
+      await waitForEditor(t)
+      await app.click(`[data-testid=experiment-switch] button[aria-label='Experiments']`)
+      await app.waitFor(`[...document.querySelectorAll('[role=menuitem]')].filter((m) => /Night everywhere|Crate/.test(m.textContent)).length === 3`, 'the three experiments in the menu')
+      await settledShot(app, '3-compare-menu')
+      await app.click({ text: 'Crate 2', selector: '[role=menuitem]' })
+      await app.waitFor(`${X}.viewing === ${JSON.stringify(versions[1].id)} && !${X}.switching`, 'the second version in view', 60_000)
+      await waitForEditor(t)
+      await app.waitFor(`${S}.scene.getState().doc.entities.some((x) => x.name.startsWith('Heavy crate'))`, 'its crate in view')
+
+      // A new conversation while it is in view works in it.
+      await app.click(`[data-agent-panel] button[aria-label='New conversation']`)
+      await app.waitFor(`document.querySelector('[data-agent-panel] textarea').placeholder.includes('Crate 2')`, 'the composer to say where it works')
+      await settledShot(app, '4-new-in-experiment')
+      await app.call('dev:scriptNext', { calls: [['scene.createEntity', { preset: 'cone', name: 'Marker' }]] })
+      await app.click(`[data-agent-panel] textarea`)
+      await app.type('Add a marker')
+      await app.click(`[data-agent-panel] button[aria-label='Send message']`)
+      await app.waitFor(`${X}.list.find((e) => e.id === ${JSON.stringify(versions[1].id)}).threads.length === 2 && !${A}.threads.some((x) => x.running || x.finishing)`, 'the new conversation to join the version', 90_000)
+      await untilFile(join(versions[1].dir, 'scenes', 'main.scene.json'), (text) => entityNames(text).includes('Marker'), 'the marker in the version in view')
+      expect(!entityNames(readFileSync(sceneFile, 'utf8')).includes('Marker'), 'The marker reached the game.')
     },
   },
 ]

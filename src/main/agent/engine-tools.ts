@@ -81,6 +81,7 @@ export const engineSchemas = {
     sky: part, fog: part, look: part,
     quality: z.enum(QUALITY_LEVELS).nullable().optional(),
     indoor: part.describe('Rooms/caves: {} = on (covered places keep out sky light, lamps bounce); null = off'),
+    pixels: part.describe('3D drawn as pixel art (2.5D): {} = on; height, outline, edges, shades; null = off'),
     weather: part,
     sound: part.describe('Scene sound merged: {} = on (ambience follows the mood); fields: engine_reference("sound"); null = silent'),
   }).strict() },

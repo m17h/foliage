@@ -27,8 +27,12 @@ export interface CharacterSetupParams {
   as?: CharacterKind
   /** Copy missing animations from the installed packs. Default true. */
   fill?: boolean
-  /** Third-person: put ThirdPersonCamera on the scene's camera, following this character. Default true. */
-  camera?: boolean
+  /**
+   * Third-person: the scene's camera follows this character. true (default): ThirdPersonCamera
+   * (behind it, the mouse turns it); "angled": AngleCamera (a fixed angle above: 2.5D,
+   * isometric-style, top-down 3D); false: the camera is left as it is.
+   */
+  camera?: boolean | 'angled'
   /** Behavior parameters (runSpeed, jumpHeight, mode...). */
   params?: Record<string, unknown>
   /** Situation -> clip: a clip name, a pack reference, words to search for ("heavy two-handed swing"), or "" for none. Written to the animator file. */

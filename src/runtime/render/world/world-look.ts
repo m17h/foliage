@@ -43,7 +43,7 @@ import {
   skyRadiance,
   type SkyTable,
 } from '@shared/look/atmosphere'
-import { DEFAULT_QUALITY, defaultSky, type Fog, type Look, type Quality, type Sky } from '@shared/look/schema'
+import { DEFAULT_QUALITY, defaultLook, defaultSky, type Fog, type Look, type PixelLook, type Quality, type Sky } from '@shared/look/schema'
 import { sunDirectionForTime, type Vec3 } from '@shared/look/sun'
 import type { Environment, SceneMode } from '@shared/scene'
 import { ENVIRONMENT_INTENSITY } from '../look'
@@ -51,6 +51,9 @@ import { fogDensityFor, groundFogFor, worldFogUniforms } from './fog'
 import { IndoorLight } from './indoor'
 import { ModelLods } from '../models/lod'
 import { PostStack, type PostRenderOptions } from './post'
+
+/** A scene with the pixel look but no look of its own: the plain picture, no glow, contact shadows or vignette. */
+const PIXEL_ONLY_LOOK: Look = { ...defaultLook(), bloom: 0, ao: 0, vignette: 0 }
 import { ScreenFilters } from './filters'
 import { DistortionPass } from '../../effects/distortion'
 import { WaterPass, unreflected } from '../../water/pass'
@@ -128,6 +131,14 @@ export class WorldLook {
   private skySettings: Sky = defaultSky()
   private fogSettings: Fog | null = null
   private lookSettings: Look | null = null
+  /** 3D as pixel art (environment.pixels), 3D scenes only. */
+  private pixelSettings: PixelLook | null = null
+
+  /** The post stack's settings: the scene's look, or a neutral one when only the pixel look asks for the stack. */
+  private configurePost(post: PostStack = this.post): void {
+    const look = this.lookSettings ?? (this.pixelSettings ? PIXEL_ONLY_LOOK : null)
+    if (look) post.configure(look, this.qualitySettings, this.pixelSettings)
+  }
   private qualityName: Quality = DEFAULT_QUALITY
   private qualityOverride: Quality | null = null
   private table: SkyTable | null = null
@@ -208,7 +219,7 @@ export class WorldLook {
 
   /** The picture goes through the post stack (or the 2D compositor). */
   get usesPost(): boolean {
-    return (this.active3d && !!this.environment?.look) || this.flat2d.active
+    return (this.active3d && !!this.environment?.look) || !!this.pixelSettings || this.flat2d.active
   }
 
   /** A 2D scene's layers (with where parallax is measured from and its pixel art scale). */
@@ -232,7 +243,7 @@ export class WorldLook {
     this.flat2d.quality = quality
     setScatterQuality(this.quality)
     this.captureKey = ''
-    if (this.lookSettings) this.post.configure(this.lookSettings, this.qualitySettings)
+    this.configurePost()
     this.indoor.configure(this.mode === '3d' ? this.environment?.indoor : null, this.quality)
   }
 
@@ -244,7 +255,8 @@ export class WorldLook {
     this.skySettings = environment.sky ?? defaultSky()
     this.fogSettings = environment.fog ?? null
     this.lookSettings = environment.look ?? null
-    if (this.lookSettings) this.post.configure(this.lookSettings, this.qualitySettings)
+    this.pixelSettings = mode === '3d' ? environment.pixels ?? null : null
+    this.configurePost()
     this.captureKey = ''
     this.tableKey = ''
     this.flat2d.setEnvironment(environment, mode)
@@ -596,9 +608,9 @@ export class WorldLook {
 
   /** The target `drawPreview` draws the scene into (compiling its shaders ahead of time). */
   previewTarget(linear: WebGLRenderTarget, srgb: WebGLRenderTarget): WebGLRenderTarget {
-    if (this.active3d && this.environment?.look) {
+    if ((this.active3d && this.environment?.look) || this.pixelSettings) {
       const post = (this.previewPost ??= new PostStack())
-      post.configure(this.lookSettings!, this.qualitySettings)
+      this.configurePost(post)
       return post.sceneTargetFor(linear.width, linear.height)
     }
     return srgb
@@ -612,9 +624,9 @@ export class WorldLook {
    */
   drawPreview(camera: Camera, clearColor: Color, linear: WebGLRenderTarget, srgb: WebGLRenderTarget): WebGLRenderTarget {
     const renderer = this.renderer
-    if (this.active3d && this.environment?.look) {
+    if ((this.active3d && this.environment?.look) || this.pixelSettings) {
       const post = (this.previewPost ??= new PostStack())
-      post.configure(this.lookSettings!, this.qualitySettings)
+      this.configurePost(post)
       post.render(renderer, this.scene, camera, clearColor, { output: linear })
       return linear
     }

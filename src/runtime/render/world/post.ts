@@ -10,6 +10,11 @@
  *                 scene's depth so the editor's grid and helpers drawn after
  *                 it are hidden behind objects as before
  *   FXAA       -> on low quality, where MSAA is off
+ *   pixels     -> 3D as pixel art (environment.pixels): everything above runs at a low
+ *                 resolution without MSAA, the final pass adds outlines, inner edges and
+ *                 stepped shading, and an upscale pass enlarges it with hard square pixels
+ *                 (orthographic cameras snapped to the art-pixel grid, the leftover
+ *                 sub-pixel move applied when enlarging, so scrolling stays smooth)
  *
  * Everything renders into reused targets sized to the drawing buffer.
  */
@@ -43,7 +48,7 @@ import {
   type DepthTexture as DepthTextureType,
 } from 'three'
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
-import type { Look } from '@shared/look/schema'
+import type { Look, PixelLook } from '@shared/look/schema'
 import { bloomStrength, gradeParams, TONE_MAPPING_INDEX, type QualitySettings } from './settings'
 import { frameProfile, GPU, STAGE } from '../../perf/profile'
 
@@ -258,6 +263,57 @@ const finalFragment = /* glsl */ `
   uniform float uVignette;
   uniform float uAspect;
   varying vec2 vUv;
+  #ifdef PIXEL_LOOK
+    uniform float uOutline;
+    uniform float uEdges;
+    uniform float uShades;
+    uniform vec2 uTexel;
+    uniform float uNear;
+    uniform float uFar;
+    uniform float uOrtho;
+    uniform float uPixelSize;
+    float pixelDepth( vec2 uv ) {
+      float d = texture2D( tDepth, uv ).r;
+      if ( uOrtho > 0.5 ) return uNear + d * ( uFar - uNear );
+      float z = d * 2.0 - 1.0;
+      return 2.0 * uNear * uFar / ( uFar + uNear - z * ( uFar - uNear ) );
+    }
+    // Larger = nearer, and changing evenly across a flat surface on screen (depth in ortho, 1/depth in perspective).
+    float nearness( float z ) { return uOrtho > 0.5 ? -z : 1.0 / max( z, 1e-4 ); }
+    // How far one side's depth jumps beyond the trend of the surface (a surface seen at a grazing angle
+    // changes depth evenly from pixel to pixel and gets no line; an edge in front of something does).
+    float beyond( float c, float a, float b ) { return max( a - c - max( c - b, 0.0 ), b - c - max( c - a, 0.0 ) ); }
+    // Outlines where this pixel stands in front of a neighbour; light inner edges on ridges (box corners,
+    // roof tops) found from the depth alone; brightness in a few steps when uShades > 0. Thresholds are in
+    // art pixels of the world at this depth (uPixelSize: meters per art pixel in ortho, per meter of depth in perspective).
+    vec3 pixelLook( vec3 s ) {
+      float d0 = pixelDepth( vUv );
+      float dl = pixelDepth( vUv - vec2( uTexel.x, 0.0 ) );
+      float dr = pixelDepth( vUv + vec2( uTexel.x, 0.0 ) );
+      float dd = pixelDepth( vUv - vec2( 0.0, uTexel.y ) );
+      float du = pixelDepth( vUv + vec2( 0.0, uTexel.y ) );
+      float w = uOrtho > 0.5 ? uPixelSize : uPixelSize * d0;
+      float jump = 3.0 * w + 0.05;
+      float behind = max( beyond( d0, dl, dr ), beyond( d0, dd, du ) );
+      float outline = d0 < uFar * 0.999 ? step( jump, behind ) : 0.0;
+      float n0 = nearness( d0 );
+      float rx = n0 - 0.5 * ( nearness( dl ) + nearness( dr ) );
+      float ry = n0 - 0.5 * ( nearness( dd ) + nearness( du ) );
+      float ridge = max( rx, ry );
+      // One art pixel of bend, in nearness units.
+      float tol = uOrtho > 0.5 ? 0.8 * w : 0.8 * w / max( d0 * d0, 1e-4 );
+      float near = 1.0 - step( jump, max( abs( dl - d0 ), max( abs( dr - d0 ), max( abs( dd - d0 ), abs( du - d0 ) ) ) ) );
+      float inner = ( 1.0 - outline ) * near * step( tol, ridge );
+      if ( uShades > 0.5 ) {
+        float l = dot( s, vec3( 0.2126, 0.7152, 0.0722 ) );
+        float q = floor( l * uShades + 0.5 ) / uShades;
+        s *= clamp( q, 0.0, 1.2 ) / max( l, 1e-3 );
+      }
+      s = mix( s, s + ( 1.0 - s ) * 0.5, uEdges * inner );
+      vec3 ink = s * vec3( 0.32, 0.3, 0.4 );
+      return mix( s, ink, uOutline * outline );
+    }
+  #endif
 
   vec3 toSRGB( vec3 c ) {
     c = clamp( c, 0.0, 1.0 );
@@ -278,6 +334,9 @@ const finalFragment = /* glsl */ `
     s = ( s - 0.5 ) * ( 1.0 + uContrast ) + 0.5;
     s = uGain * ( s + uLift * ( 1.0 - s ) );
     s = pow( max( s, vec3( 0.0 ) ), 1.0 / uGamma );
+    #ifdef PIXEL_LOOK
+      s = pixelLook( clamp( s, 0.0, 1.0 ) );
+    #endif
     vec2 q = ( vUv - 0.5 ) * vec2( uAspect, 1.0 );
     s *= 1.0 - uVignette * smoothstep( 0.25, 1.1, length( q ) * 1.15 );
     // Dither away banding in smooth gradients (sky).
@@ -289,6 +348,69 @@ const finalFragment = /* glsl */ `
     #endif
   }
 `
+
+/** Enlarges the low-resolution pixel-art picture with hard pixels (and its depth, for the editor's overlays). */
+const pixelUpFragment = /* glsl */ `
+  uniform sampler2D tPixels;
+  uniform sampler2D tDepth;
+  uniform vec2 uLow;
+  uniform float uScale;
+  uniform vec2 uShift;
+  uniform vec2 uOut;
+  uniform float uStretch;
+  void main() {
+    vec2 t = floor( gl_FragCoord.xy / uScale + uShift );
+    // A camera that could not be offset drew exactly the screen: stretched instead.
+    vec2 uv = uStretch > 0.5 ? ( floor( gl_FragCoord.xy / uOut * uLow ) + 0.5 ) / uLow : ( t + 0.5 ) / uLow;
+    gl_FragColor = vec4( texture2D( tPixels, uv ).rgb, 1.0 );
+    #ifdef WRITE_DEPTH
+      gl_FragDepth = texture2D( tDepth, uv ).r;
+    #endif
+  }
+`
+
+/** The low-resolution grid of the pixel look for an output size: whole-number enlarging, one spare art pixel on every side. */
+export interface PixelGrid {
+  /** Screen pixels per art pixel. */
+  scale: number
+  /** Size of the low-resolution picture in art pixels (the screen plus the spare border). */
+  width: number
+  height: number
+  /** Spare screen pixels drawn beyond the bottom edge (the window starts one art pixel above the top). */
+  bottom: number
+}
+
+export function pixelGrid(outWidth: number, outHeight: number, artHeight: number): PixelGrid {
+  const scale = Math.max(1, Math.round(outHeight / Math.max(1, artHeight)))
+  const width = Math.ceil(outWidth / scale) + 2
+  const height = Math.ceil(outHeight / scale) + 2
+  return { scale, width, height, bottom: height * scale - scale - outHeight }
+}
+
+/**
+ * How far an orthographic camera sits from the art-pixel grid (art pixels along its right and up
+ * axes, -0.5..0.5): drawn from the grid point and moved back by this when enlarged, every edge
+ * keeps its pixels while the camera glides. 0 for perspective cameras (they cannot be snapped).
+ */
+export function pixelSnap(camera: Camera, grid: PixelGrid, outHeight: number, out: Vector2): Vector2 {
+  const ortho = camera as Camera & { isOrthographicCamera?: boolean; top: number; bottom: number; zoom: number }
+  if (!ortho.isOrthographicCamera) return out.set(0, 0)
+  const perPixel = (ortho.top - ortho.bottom) / Math.max(1e-6, ortho.zoom) / (outHeight / grid.scale)
+  const e = camera.matrixWorld.elements
+  const px = e[12]!, py = e[13]!, pz = e[14]!
+  const len = (x: number, y: number, z: number) => Math.hypot(x, y, z) || 1
+  const right = (e[0]! * px + e[1]! * py + e[2]! * pz) / len(e[0]!, e[1]!, e[2]!) / perPixel
+  const up = (e[4]! * px + e[5]! * py + e[6]! * pz) / len(e[4]!, e[5]!, e[6]!) / perPixel
+  return out.set(right - Math.round(right), up - Math.round(up))
+}
+
+/** Meters one art pixel covers: in ortho everywhere, in perspective per meter of distance. */
+export function artPixelSize(camera: Camera, artHeight: number): number {
+  const c = camera as Camera & { isOrthographicCamera?: boolean; top?: number; bottom?: number; zoom?: number; fov?: number }
+  const zoom = Math.max(1e-6, c.zoom ?? 1)
+  if (c.isOrthographicCamera) return ((c.top ?? 1) - (c.bottom ?? -1)) / zoom / Math.max(1, artHeight)
+  return (2 * Math.tan(((c.fov ?? 50) * Math.PI) / 360)) / zoom / Math.max(1, artHeight)
+}
 
 function quadMaterial(fragmentShader: string, uniforms: ShaderMaterial['uniforms'], defines: Record<string, string> = {}): ShaderMaterial {
   return new ShaderMaterial({ vertexShader: quadVertex, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: false, fog: false })
@@ -356,6 +478,7 @@ export class PostStack {
     uNear: { value: 0.1 },
     uFar: { value: 100 },
     uOrtho: { value: 0 },
+    uPixelSize: { value: 0.05 },
   })
   private readonly prefilter = quadMaterial(bloomPrefilter, { tSource: { value: null }, uTexel: { value: new Vector2() }, uThreshold: { value: 1 } })
   private readonly down = quadMaterial(bloomDown, { tSource: { value: null }, uTexel: { value: new Vector2() } })
@@ -378,8 +501,27 @@ export class PostStack {
     uSaturation: { value: 0 },
     uVignette: { value: 0 },
     uAspect: { value: 1 },
+    uOutline: { value: 0 },
+    uEdges: { value: 0 },
+    uShades: { value: 0 },
+    uTexel: { value: new Vector2() },
+    uNear: { value: 0.1 },
+    uFar: { value: 100 },
+    uOrtho: { value: 0 },
   })
   private readonly fxaa = fxaaMaterial()
+  private readonly pixelUp = quadMaterial(pixelUpFragment, {
+    tPixels: { value: null },
+    tDepth: { value: null },
+    uLow: { value: new Vector2() },
+    uScale: { value: 1 },
+    uShift: { value: new Vector2() },
+    uOut: { value: new Vector2() },
+    uStretch: { value: 0 },
+  })
+  /** 3D drawn as pixel art (environment.pixels), or null. */
+  private pixels: PixelLook | null = null
+  private pixelTarget: WebGLRenderTarget | null = null
   private look: Look | null = null
   private quality: QualitySettings | null = null
   /** Milliseconds the last frame's post passes were submitted in (CPU side). */
@@ -400,10 +542,15 @@ export class PostStack {
   /** Lightning: extra exposure, 0 none (set every frame by WorldLook.flash). */
   flash = 0
 
-  configure(look: Look, quality: QualitySettings): void {
+  configure(look: Look, quality: QualitySettings, pixels: PixelLook | null = null): void {
     this.look = look
     this.quality = quality
+    this.pixels = pixels
     const u = this.final.uniforms
+    setDefine(this.final, 'PIXEL_LOOK', !!pixels)
+    u.uOutline!.value = pixels?.outline ?? 0
+    u.uEdges!.value = pixels?.edges ?? 0
+    u.uShades!.value = pixels?.shades ?? 0
     const grade = gradeParams(look)
     u.uExposure!.value = look.exposure
     u.uToneMapping!.value = TONE_MAPPING_INDEX[look.toneMapping]
@@ -419,13 +566,19 @@ export class PostStack {
 
   /** The HDR target the scene is drawn into at this size (made if needed): shaders compiled for it match the frame's. */
   sceneTargetFor(width: number, height: number): WebGLRenderTarget {
-    this.ensureTargets(Math.max(1, Math.floor(width)), Math.max(1, Math.floor(height)))
+    const w = Math.max(1, Math.floor(width))
+    const h = Math.max(1, Math.floor(height))
+    if (this.pixels) {
+      const grid = pixelGrid(w, h, this.pixels.height)
+      this.ensureTargets(grid.width, grid.height)
+    } else this.ensureTargets(w, h)
     return this.sceneTarget!
   }
 
   private ensureTargets(width: number, height: number): void {
     const q = this.quality!
-    const msaa = q.msaa
+    // Pixel art keeps hard edges: no multisampling at its low resolution.
+    const msaa = this.pixels ? 0 : q.msaa
     const levels = q.bloomLevels
     if (this.sceneTarget && width === this.width && height === this.height && msaa === this.msaa && levels === this.bloomLevels) return
     this.disposeTargets()
@@ -447,8 +600,9 @@ export class PostStack {
       magFilter: LinearFilter,
     })
     this.ldrTarget = target(width, height, { type: UnsignedByteType, format: RGBAFormat })
-    const hw = Math.max(1, Math.ceil(width / 2))
-    const hh = Math.max(1, Math.ceil(height / 2))
+    // The pixel look is low resolution already: contact shadows at its full size.
+    const hw = this.pixels ? width : Math.max(1, Math.ceil(width / 2))
+    const hh = this.pixels ? height : Math.max(1, Math.ceil(height / 2))
     this.aoTarget = target(hw, hh, { type: UnsignedByteType, format: RedFormat })
     this.aoBlurTarget = target(hw, hh, { type: UnsignedByteType, format: RedFormat })
     let w = hw
@@ -479,26 +633,35 @@ export class PostStack {
     this.final.uniforms.uExposure!.value = this.look.exposure * (1 + this.flash)
     const output = options.output ?? null
     const size = output ? _size.set(output.width, output.height) : renderer.getDrawingBufferSize(_size)
-    const width = Math.max(1, Math.floor(size.x))
-    const height = Math.max(1, Math.floor(size.y))
+    const outWidth = Math.max(1, Math.floor(size.x))
+    const outHeight = Math.max(1, Math.floor(size.y))
+    const grid = this.pixels ? pixelGrid(outWidth, outHeight, this.pixels.height) : null
+    const width = grid ? grid.width : outWidth
+    const height = grid ? grid.height : outHeight
     this.ensureTargets(width, height)
     const look = this.look
     const q = this.quality
     const sceneTarget = this.sceneTarget!
     const depth = sceneTarget.depthTexture!
 
-    // Scene, linear HDR.
-    renderer.setRenderTarget(sceneTarget)
-    renderer.setClearColor(_clear.set(clearColor.r, clearColor.g, clearColor.b), 1)
-    renderer.clear(true, true, true)
-    options.beforeScene?.()
-    frameProfile.beginGpu(GPU.scene)
-    renderer.render(scene, camera)
-    if (options.afterScene) {
-      const t = performance.now()
-      frameProfile.beginGpu(GPU.effects)
-      options.afterScene(sceneTarget, depth)
-      frameProfile.add(STAGE.effects, performance.now() - t)
+    // Pixel look: the camera sees one spare art pixel around the screen, from the art-pixel grid.
+    const view = grid ? this.beginPixelView(camera, grid, outWidth, outHeight) : null
+    try {
+      // Scene, linear HDR.
+      renderer.setRenderTarget(sceneTarget)
+      renderer.setClearColor(_clear.set(clearColor.r, clearColor.g, clearColor.b), 1)
+      renderer.clear(true, true, true)
+      options.beforeScene?.()
+      frameProfile.beginGpu(GPU.scene)
+      renderer.render(scene, camera)
+      if (options.afterScene) {
+        const t = performance.now()
+        frameProfile.beginGpu(GPU.effects)
+        options.afterScene(sceneTarget, depth)
+        frameProfile.add(STAGE.effects, performance.now() - t)
+      }
+    } finally {
+      if (view) this.endPixelView(camera, view)
     }
     frameProfile.beginGpu(GPU.post)
     const submitted = performance.now()
@@ -561,6 +724,40 @@ export class PostStack {
     f.uBloom!.value = levels > 0 ? strength : 0
     f.uAspect!.value = width / height
     const writeDepth = !!options.writeDepth && !output
+    if (grid) {
+      const cam = camera as Camera & { near: number; far: number; isOrthographicCamera?: boolean }
+      ;(f.uTexel!.value as Vector2).set(1 / width, 1 / height)
+      f.uNear!.value = cam.near
+      f.uFar!.value = cam.far
+      f.uOrtho!.value = cam.isOrthographicCamera ? 1 : 0
+      f.uPixelSize!.value = artPixelSize(camera, outHeight / grid.scale)
+      f.uAspect!.value = outWidth / outHeight
+      this.final.depthTest = false
+      this.final.depthWrite = false
+      setDefine(this.final, 'WRITE_DEPTH', false)
+      if (!this.pixelTarget || this.pixelTarget.width !== width || this.pixelTarget.height !== height) {
+        this.pixelTarget?.dispose()
+        this.pixelTarget = target(width, height, { type: UnsignedByteType, format: RGBAFormat, minFilter: NearestFilter, magFilter: NearestFilter })
+      }
+      this.pass(renderer, this.final, this.pixelTarget)
+      const u = this.pixelUp.uniforms
+      u.tPixels!.value = this.pixelTarget.texture
+      u.tDepth!.value = depth
+      ;(u.uLow!.value as Vector2).set(width, height)
+      u.uScale!.value = grid.scale
+      ;(u.uShift!.value as Vector2).set(1 + this.snap.x, grid.bottom / grid.scale + this.snap.y)
+      ;(u.uOut!.value as Vector2).set(outWidth, outHeight)
+      u.uStretch!.value = view ? 0 : 1
+      setDefine(this.pixelUp, 'WRITE_DEPTH', writeDepth)
+      this.pixelUp.depthTest = writeDepth
+      this.pixelUp.depthWrite = writeDepth
+      this.pixelUp.depthFunc = AlwaysDepth
+      this.pass(renderer, this.pixelUp, output, false)
+      frameProfile.endGpu()
+      this.lastSubmitMs = performance.now() - submitted
+      frameProfile.add(STAGE.post, this.lastSubmitMs)
+      return
+    }
     const fxaa = q.fxaa && look.antialias
     const writeFinalDepth = writeDepth && !fxaa
     this.final.depthTest = writeFinalDepth
@@ -584,6 +781,32 @@ export class PostStack {
     frameProfile.add(STAGE.post, this.lastSubmitMs)
   }
 
+  /** How far the camera sat from the art-pixel grid this frame (art pixels; see pixelSnap). */
+  private readonly snap = new Vector2()
+
+  /**
+   * Points the camera at the low-resolution picture: one spare art pixel on every side and, for an
+   * orthographic camera, drawn from the art-pixel grid (a view offset is the same as moving it in
+   * its own plane; the camera itself is not touched). Returns whether to clear the offset after.
+   */
+  private beginPixelView(camera: Camera, grid: PixelGrid, outWidth: number, outHeight: number): { clear: boolean } | null {
+    const cam = camera as Camera & { view: { enabled: boolean } | null; setViewOffset?(fw: number, fh: number, x: number, y: number, w: number, h: number): void }
+    pixelSnap(camera, grid, outHeight, this.snap)
+    // A camera already drawing part of a bigger picture keeps it (stretched instead of snapped).
+    if (typeof cam.setViewOffset !== 'function' || (cam.view && cam.view.enabled)) {
+      this.snap.set(0, 0)
+      return null
+    }
+    const s = grid.scale
+    cam.setViewOffset(outWidth, outHeight, -s - this.snap.x * s, -s + this.snap.y * s, grid.width * s, grid.height * s)
+    return { clear: true }
+  }
+
+  private endPixelView(camera: Camera, saved: { clear: boolean }): void {
+    const cam = camera as Camera & { clearViewOffset?(): void }
+    if (saved.clear) cam.clearViewOffset?.()
+  }
+
   private disposeTargets(): void {
     this.sceneTarget?.depthTexture?.dispose()
     this.sceneTarget?.dispose()
@@ -597,7 +820,9 @@ export class PostStack {
 
   dispose(): void {
     this.disposeTargets()
-    for (const m of [this.ao, this.blur, this.prefilter, this.down, this.up, this.final, this.fxaa]) m.dispose()
+    this.pixelTarget?.dispose()
+    this.pixelTarget = null
+    for (const m of [this.ao, this.blur, this.prefilter, this.down, this.up, this.final, this.fxaa, this.pixelUp]) m.dispose()
     this.quad.geometry.dispose()
   }
 }
@@ -614,4 +839,4 @@ const _size = new Vector2()
 const _clear = new Color()
 
 /** The stack's fragment shaders (for tests). */
-export const POST_SHADERS = { ao: aoFragment, blur: blurFragment, bloomPrefilter, bloomDown, bloomUp, final: finalFragment } as const
+export const POST_SHADERS = { ao: aoFragment, blur: blurFragment, bloomPrefilter, bloomDown, bloomUp, final: finalFragment, pixelUp: pixelUpFragment } as const

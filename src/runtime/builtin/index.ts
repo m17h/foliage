@@ -7,6 +7,7 @@
  */
 import FirstPersonCharacter from './FirstPersonCharacter'
 import ThirdPersonCamera from './ThirdPersonCamera'
+import AngleCamera from './AngleCamera'
 import ThirdPersonCharacter from './ThirdPersonCharacter'
 import Wanderer from './Wanderer'
 import Spawner from './Spawner'
@@ -49,6 +50,7 @@ export const BUILTIN_PREFIX = 'engine:'
 export const BUILTIN_FILES: Readonly<Record<string, string>> = {
   ThirdPersonCharacter: 'builtin/ThirdPersonCharacter.ts',
   ThirdPersonCamera: 'builtin/ThirdPersonCamera.ts',
+  AngleCamera: 'builtin/AngleCamera.ts',
   FirstPersonCharacter: 'builtin/FirstPersonCharacter.ts',
   Wanderer: 'builtin/Wanderer.ts',
   Spawner: 'builtin/Spawner.ts',
@@ -88,6 +90,7 @@ export const BUILTIN_FILES: Readonly<Record<string, string>> = {
 export const BUILTIN_MODULES: readonly { path: string; exports: Record<string, unknown> }[] = [
   { path: `${BUILTIN_PREFIX}ThirdPersonCharacter.ts`, exports: { default: ThirdPersonCharacter } },
   { path: `${BUILTIN_PREFIX}ThirdPersonCamera.ts`, exports: { default: ThirdPersonCamera } },
+  { path: `${BUILTIN_PREFIX}AngleCamera.ts`, exports: { default: AngleCamera } },
   { path: `${BUILTIN_PREFIX}FirstPersonCharacter.ts`, exports: { default: FirstPersonCharacter } },
   { path: `${BUILTIN_PREFIX}Wanderer.ts`, exports: { default: Wanderer } },
   { path: `${BUILTIN_PREFIX}Spawner.ts`, exports: { default: Spawner } },

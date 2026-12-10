@@ -15,7 +15,7 @@ export const characterToolSchemas = {
     entity: z.string().min(1).describe('Entity id showing a character model or a sprite (2D)'),
     as: z.enum(CHARACTER_KINDS).optional().describe('3D default third-person; 2D default by gravity (platformer/top-down); npc: an Enemy with Health (patrols, chases, fights); none: animations only'),
     fill: z.boolean().optional().describe('Copy missing animations from installed packs (default true)'),
-    camera: z.boolean().optional().describe('Third-person: the scene camera follows it (default true)'),
+    camera: z.union([z.boolean(), z.literal('angled')]).optional().describe('Third-person: the scene camera follows it (default true: from behind; "angled": fixed angle above, 2.5D)'),
     params: z.record(z.string(), z.unknown()).optional().describe('Behavior parameters, e.g. {"runSpeed":6}'),
     clips: z.record(z.string(), z.string().max(700)).optional().describe('Situation -> clip name, pack clip, or words to search ("heavy sword swing"); 2D: sheet animation; "" none'),
     eject: z.boolean().optional().describe('Copy the behavior code into behaviors/ to change it'),
@@ -23,8 +23,8 @@ export const characterToolSchemas = {
   },
 }
 
-export function characterSetupText(r: CharacterSetupResult): string {
-  const lines = [`${r.entity} (${r.model})${r.behavior ? ` uses ${r.behavior}` : ''}${r.camera ? `; camera ${r.camera} follows it (${/2D|Platformer|TopDown|Patroller/.test(r.behavior ?? '') ? 'FollowCamera2D' : 'ThirdPersonCamera'})` : ''}. ${r.seconds} s.`]
+export function characterSetupText(r: CharacterSetupResult, angled = false): string {
+  const lines = [`${r.entity} (${r.model})${r.behavior ? ` uses ${r.behavior}` : ''}${r.camera ? `; camera ${r.camera} follows it (${/2D|Platformer|TopDown|Patroller/.test(r.behavior ?? '') ? 'FollowCamera2D' : angled ? 'AngleCamera' : 'ThirdPersonCamera'})` : ''}. ${r.seconds} s.`]
   if (r.copied.length) lines.push(`copied from packs: ${r.copied.join(', ')}`)
   lines.push(`plays: ${r.clips.map((c) => `${c.situation} ${c.clips.length ? c.clips.join('/') : c.how === 'off' ? 'off' : `none${c.fallback ? ` (uses ${c.fallback})` : ''}`}`).join('; ')}`)
   if (r.changed.length) lines.push(`changed: ${r.changed.join('; ')}`)
@@ -44,7 +44,7 @@ export function characterTools(invoke: EngineInvoker) {
       async (p) => {
         try {
           const r = (await invoke('character.setup', p)) as CharacterSetupResult
-          const content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[] = [{ type: 'text', text: characterSetupText(r) }]
+          const content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[] = [{ type: 'text', text: characterSetupText(r, p.camera === 'angled') }]
           if (r.preview) content.push({ type: 'image', data: r.preview.png, mimeType: 'image/png' })
           return { content }
         } catch (error) {

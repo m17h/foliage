@@ -188,6 +188,21 @@ describe('patchEnvironment', () => {
     expect(doc.environment.ambientIntensity).toBe(0.2)
   })
 
+  it('turns 3D pixel art on with defaults, merges its fields, keeps it through a mood and turns it off', () => {
+    const on = patchEnvironment(sceneWithSun(), { pixels: {} })
+    expect(on.environment.pixels).toEqual({ height: 270, outline: 0.55, edges: 0.3, shades: 0 })
+    const chunky = patchEnvironment(on, { pixels: { height: 180, shades: 4 }, mood: 'night' })
+    expect(chunky.environment.pixels).toMatchObject({ height: 180, shades: 4, outline: 0.55 })
+    expect(patchEnvironment(chunky, { mood: 'none' }).environment.pixels).toMatchObject({ height: 180 })
+    expect(patchEnvironment(chunky, { pixels: null }).environment.pixels).toBeUndefined()
+    expect(() => patchEnvironment(on, { pixels: { height: 20 } })).toThrow(/pixels\.height/)
+    expect(() => patchEnvironment(on, { pixels: { size: 3 } })).toThrow(/pixels: unknown field size\. Allowed: height, outline, edges, shades/)
+  })
+
+  it('turns indoor light on and off', () => {
+    expect(patchEnvironment(sceneWithSun(), { indoor: {} }).environment.indoor).toMatchObject({ sky: 0.12, bounce: 1 })
+  })
+
   it('explains bad fields with what is allowed', () => {
     expect(() => patchEnvironment(sceneWithSun(), { sky: { cloudiness: 1 } })).toThrow(/sky: unknown field cloudiness\. Allowed: kind, timeOfDay/)
     expect(() => patchEnvironment(sceneWithSun(), { look: { bloom: 3 } })).toThrow(/look\.bloom/)

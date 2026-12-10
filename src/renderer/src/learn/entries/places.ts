@@ -71,6 +71,15 @@ export const PLACE_HOWTOS: HowTo[] = [
     preview: { kind: 'drawn', id: 'controls' },
   },
   {
+    id: 'place.data',
+    title: 'Data',
+    sentence: 'Your game’s tables (items, enemies, levels...) as a list or a sheet, each with fields you name, and its inventories with spaces and slots. Game code reads them with game.data.',
+    where: 'Title bar › Data (Mod+8)',
+    asks: ['data help', 'database help', 'game data'],
+    ask: 'Look at my game data and suggest what to add or balance.',
+    preview: { kind: 'drawn', id: 'data' },
+  },
+  {
     id: 'place.sprites',
     title: 'Sprite sheet',
     sentence: 'Cut one image into frames and name its animations (idle, walk…); characters pick them by name.',

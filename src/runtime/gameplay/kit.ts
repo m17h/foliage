@@ -14,6 +14,7 @@ import type { DamageInfo, HealthApi, Inventory, InventoryItem, Link } from './ty
 import type { TraceEntry } from '@shared/event-trace'
 import { payloadText, refOf, traceOf } from '../trace'
 import { GAME_ACTIONS as LINK_GAME_ACTIONS } from '@shared/gameplay/links'
+import { gameDataOf, type SavedGameData } from '../data'
 
 // --- per game state -----------------------------------------------------------------------
 
@@ -24,8 +25,8 @@ interface KitState {
   player: Entity | null
   /** The thing a character's "interact" found last (usableInFront), for the prompt to stand by it. */
   usable: { entity: Entity; frame: number } | null
-  /** The inventory as it was when the running scene started: starting the level over puts it back (gameplay/loop.ts). */
-  entry: { scene: string; items: InventoryItem[] } | null
+  /** The inventory (and game data: inventories, values set) as it was when the running scene started: starting the level over puts it back (gameplay/loop.ts). */
+  entry: { scene: string; items: InventoryItem[]; data: SavedGameData | null } | null
   /** The scene's game rules (GameRules), when it has them: they decide what a lost life and a finished level do. */
   loop: LoopRules | null
   /** Lives carried into the next start of a scene (a restart after a defeat, the next level); null: a fresh game. */
@@ -38,7 +39,7 @@ const states = new WeakMap<object, KitState>()
 
 function stateOf(game: Game): KitState {
   let s = states.get(game)
-  if (!s) states.set(game, (s = { inventory: new InventoryImpl((name, count) => traceOf(game)?.record({ kind: 'counter', event: name, value: String(count) })), checkpoint: null, playerFrame: -1, player: null, usable: null, entry: null, loop: null, lives: null, again: false }))
+  if (!s) states.set(game, (s = { inventory: new InventoryImpl((name, count) => traceOf(game)?.record({ kind: 'counter', event: name, value: String(count) }), { count: (name) => gameDataOf(game)?.heldByPlayer(name) ?? 0, take: (name, n) => gameDataOf(game)?.takeFromPlayer(name, n) ?? 0 }), checkpoint: null, playerFrame: -1, player: null, usable: null, entry: null, loop: null, lives: null, again: false }))
   return s
 }
 
@@ -124,7 +125,7 @@ export function takeCarriedLives(game: Game): number | null {
 /** The running scene started (the engine calls this before building it): remembers the inventory to put back when the level starts over. */
 export function sceneEntered(game: Game): void {
   const s = stateOf(game)
-  s.entry = { scene: game.scenePath, items: s.inventory.snapshot() }
+  s.entry = { scene: game.scenePath, items: s.inventory.snapshot(), data: gameDataOf(game)?.snapshot() ?? null }
   traceOf(game)?.sceneStarted(game.scenePath)
   s.loop = null
 }
@@ -135,12 +136,19 @@ export function levelEntry(game: Game): InventoryItem[] {
   return s.entry && s.entry.scene === game.scenePath ? s.entry.items.map((i) => ({ ...i })) : s.inventory.snapshot()
 }
 
-/** Continuing a saved game: the inventory now, and as the running scene began. */
-export function restoreRun(game: Game, items: readonly SavedEntry[], entry: readonly SavedEntry[]): void {
+/** Continuing a saved game: the inventory (and game data) now, and as the running scene began. */
+export function restoreRun(game: Game, items: readonly SavedEntry[], entry: readonly SavedEntry[], data: SavedGameData | null = null, dataEntry: SavedGameData | null = null): void {
   const s = stateOf(game)
   const full = (list: readonly SavedEntry[]): InventoryItem[] => list.map((i) => ({ name: i.name, count: i.count, icon: i.icon || iconFor(i.name) }))
   s.inventory.restore(full(items))
-  s.entry = { scene: game.scenePath, items: full(entry) }
+  gameDataOf(game)?.restore(data)
+  s.entry = { scene: game.scenePath, items: full(entry), data: dataEntry ?? data }
+}
+
+/** Game data as the running scene began (what a save keeps for starting the level over). */
+export function levelEntryData(game: Game): SavedGameData | null {
+  const s = stateOf(game)
+  return s.entry && s.entry.scene === game.scenePath ? s.entry.data : (gameDataOf(game)?.snapshot() ?? null)
 }
 
 type SavedEntry = { name: string; count: number; icon?: string }
@@ -149,6 +157,8 @@ type SavedEntry = { name: string; count: number; icon?: string }
 export function resetRun(game: Game): void {
   const s = stateOf(game)
   s.inventory.restore([])
+  // Inventories start over with what they start with; values game code set go.
+  gameDataOf(game)?.restore(null)
   s.checkpoint = null
   s.entry = null
   s.lives = null
@@ -164,6 +174,7 @@ export function rewindLevel(game: Game): void {
   const s = stateOf(game)
   const items = s.entry && s.entry.scene === game.scenePath ? s.entry.items : []
   s.inventory.restore(items)
+  if (s.entry && s.entry.scene === game.scenePath) gameDataOf(game)?.restore(s.entry.data)
   if (s.checkpoint?.scene === game.scenePath) s.checkpoint = null
 }
 
@@ -407,8 +418,11 @@ export function iconFor(name: string): string {
 }
 
 class InventoryImpl implements Inventory {
-  /** `onCount`: a counter changed (the event trace hears it). */
-  constructor(private readonly onCount?: (name: string, count: number) => void) {}
+  /**
+   * `onCount`: a counter changed (the event trace hears it). `held`: things of game data the player
+   * holds in inventories by that id or name (a Door that needs "gold key" opens for the Gold key item).
+   */
+  constructor(private readonly onCount?: (name: string, count: number) => void, private readonly held?: { count(name: string): number; take(name: string, count: number): number }) {}
   private map = new Map<string, InventoryItem>()
   private listeners = new Map<string, Set<(count: number, name: string) => void>>()
 
@@ -416,7 +430,7 @@ class InventoryImpl implements Inventory {
     return String(name ?? '').trim().toLowerCase()
   }
   count(name: string): number {
-    return this.map.get(this.norm(name))?.count ?? 0
+    return (this.map.get(this.norm(name))?.count ?? 0) + (this.held?.count(this.norm(name)) ?? 0)
   }
   has(name: string, count = 1): boolean {
     return this.count(name) >= count
@@ -433,11 +447,14 @@ class InventoryImpl implements Inventory {
   }
   take(name: string, count = 1): boolean {
     if (!this.has(name, count)) return false
-    this.add(name, -count)
+    // Counters first, then things held in inventories.
+    const own = Math.min(count, this.map.get(this.norm(name))?.count ?? 0)
+    if (own) this.add(name, -own)
+    if (count > own) this.held?.take(this.norm(name), count - own)
     return true
   }
   set(name: string, count: number): void {
-    this.add(name, count - this.count(name))
+    this.add(name, count - (this.map.get(this.norm(name))?.count ?? 0))
   }
   get items(): readonly InventoryItem[] {
     return [...this.map.values()]

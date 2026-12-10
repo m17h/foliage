@@ -26,6 +26,7 @@ export default defineBehavior({
   params: {
     gives: { type: 'string', default: 'coins', label: 'Holds', description: 'The counter it adds to ("coins", "key", "potion"); empty: nothing.' },
     amount: { type: 'number', default: 10, min: 0, max: 100000, step: 1, label: 'How many' },
+    item: { type: 'data', of: 'row', default: '', label: 'Item', description: 'An item of game data it gives too (into the inventory that takes it).' },
     needsKey: { type: 'string', default: '', label: 'Needs a key', description: 'A counter it needs to open ("key"); empty: opens freely.' },
     spawns: { type: 'object', default: '', label: 'Spawns', description: 'A reusable object that pops out (a heart, a weapon).', group: 'More' },
     icon: { type: 'string', default: '', label: 'Icon', description: 'The HUD icon for what it holds (empty: from the name).', group: 'More' },
@@ -65,10 +66,20 @@ export default defineBehavior({
       entity.getWorldPosition(here)
       if (params.sound) game.sound.play(params.sound, { at: here })
       if (params.effect) game.effects?.spawn(params.effect, here.clone().add(new THREE.Vector3(0, game.sceneMode === '2d' ? 0.4 : 0.6, 0.01)), { size: game.sceneMode === '2d' ? 0.5 : 0.8, light: false })
-      if (params.gives && params.amount > 0) {
+      const counter = !!params.gives && params.amount > 0
+      if (counter) {
         inventoryOf(game).add(params.gives, params.amount, params.icon || undefined)
         game.sound.play('builtin:power-up', { at: here, volume: 0.6, delay: 0.25 })
         if (params.message) gameplayUI(game).message(params.message.replace('{amount}', String(params.amount)).replace('{name}', params.gives), 2.2)
+      }
+      const row = params.item ? game.data.item(params.item) : null
+      if (row) {
+        const name = game.data.nameOf(row)
+        const kind = game.inventories.placeFor(params.item)
+        if (kind && game.inventories.get(kind).add(params.item, 1)) {
+          if (!counter) game.sound.play('builtin:power-up', { at: here, volume: 0.6, delay: 0.25 })
+          if (params.message && !counter) gameplayUI(game).message(params.message.replace('{amount}', 'a').replace('{name}', name).replace(/^You found a ([aeiou])/i, 'You found an $1'), 2.2)
+        } else gameplayUI(game).message(`No room for ${name}.`, 2.2)
       }
       if (params.spawns) {
         try {

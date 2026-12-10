@@ -62,7 +62,9 @@ import { RuntimeObjects } from './objects'
 import { isObjectPath } from '@shared/objects/format'
 import { SoundSystem } from './sound/system'
 import type { Music, Sounds } from './sound/api'
-import { inventoryOf, sceneEntered } from './gameplay/kit'
+import { findPlayer, inventoryOf, sceneEntered } from './gameplay/kit'
+import { attachGameData, type GameDataImpl } from './data'
+import type { Inventories } from './data/types'
 import { attachSaves, createSaveApi, DEFAULT_FADE, enterScene, saveOnQuit, sceneBuilt, sceneTransition, type FadeSpec } from './gameplay/progress'
 import { GameTransitions, specOf } from './transition/screen'
 import { DEFAULT_TRANSITION, fadeTransition, type TransitionSpec } from '@shared/transition/format'
@@ -188,6 +190,8 @@ export class GameRuntime implements Game {
   readonly layers: LayersImpl
   /** The project's sliders (sliders.json): values, change events, live targets. */
   readonly sliders: SlidersImpl
+  /** `game.data`: the project's tables (data/*.data.json), read before game code runs (runtime/data). */
+  readonly data: GameDataImpl
   /** Screen filters for game code (`game.look`): the project's filter files and game code's own. */
   readonly look: FilterRegistry
   private environment: Environment | null = null
@@ -494,6 +498,18 @@ export class GameRuntime implements Game {
     attachSettings(this, new SettingsStore(options.settings ?? localBackend(settingsKey(options.projectName, options.gameId)), (message) => this.warn(message)), { fullscreen: options.editor ? undefined : browserFullscreen() })
     // UI documents; Claude's writes (files-changed) and hand edits (set-ui-doc) reach what shows.
     this.screens = attachScreens(this, { warn: (message) => this.warn(message), listen: (handler) => this.host.listen(handler as (message: HostMessage) => void) })
+    // Game data: tables and inventories (runtime/data); stats of equipped things change the owner's behavior settings.
+    this.data = attachGameData(this, {
+      warn: (message) => this.warn(message),
+      owner: (name) => (name === 'player' ? findPlayer(this) : this.world.findByName(name)),
+      params: (entity, behavior) => this.world.resolvedParams(entity.id, behavior),
+      setParams: (entity, behavior, params) => {
+        const ok = this.world.setParams(entity.id, behavior, params)
+        this.needsRender = true
+        return ok
+      },
+      storedParams: (entity, behavior) => ({ ...((this.world.entities.get(entity.id)?.components as { behaviors?: Record<string, Record<string, unknown>> } | undefined)?.behaviors?.[behavior] ?? {}) }),
+    })
 
     this.input.warn = (message) => this.warn(message)
     this.disposers.push(bindDomInput(this.input, this.view.canvas, (locked) => this.host.post({ type: 'pointer-lock', locked })))
@@ -675,6 +691,10 @@ export class GameRuntime implements Game {
   /** `game.inventory`: the gameplay kit's counters and items, kept for the whole run (gameplay/kit.ts). */
   get inventory(): Inventory {
     return inventoryOf(this)
+  }
+  /** `game.inventories`: the project's inventory kinds as the player and others hold them (runtime/data). */
+  get inventories(): Inventories {
+    return this.data.inventories
   }
   /** `game.nav`: the navmesh of a 3D scene (runtime/nav). */
   readonly nav: Navigation = navigationApi(this)
@@ -1054,6 +1074,13 @@ export class GameRuntime implements Game {
           // Changed by hand in the paused game: the behavior hears `edited` (a style shows at once), and a frame is drawn.
           if (this.clock.paused) this.world.editParams(message.entityId, message.behavior, message.params ?? {})
           else this.world.setParams(message.entityId, message.behavior, message.params ?? {})
+          this.needsRender = true
+        }
+        break
+      case 'set-data':
+        // A table or inventory changed in the editor: game code reads the new values from now on.
+        if (typeof message.path === 'string') {
+          this.data.fromHost(message.path, message.doc ?? null)
           this.needsRender = true
         }
         break

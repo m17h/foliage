@@ -54,6 +54,7 @@ import { ActionPicker } from '@/panels/controls'
 import { ObjectParamPicker } from '@/world/ui/ObjectParamPicker'
 import { SoundParamPicker } from '@/sound/SoundParamPicker'
 import { EffectParamPicker } from '@/effects/EffectParamPicker'
+import { DataParamPicker } from '@/game-data/DataParamPicker'
 import { effectDisplayName } from '@shared/effects/refs'
 import { controlsStore } from '@/store/controls'
 
@@ -296,6 +297,8 @@ export const ParamRow = memo(function ParamRow({
         return <SoundParamPicker value={merged.value as string} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
       case 'effect':
         return <EffectParamPicker value={merged.value as string} mixed={merged.mixed} aria-label={text} onChange={commitValue} defaultValue={spec.default} description={spec.description} />
+      case 'data':
+        return <DataParamPicker value={merged.value as string} of={spec.of} table={spec.table} mixed={merged.mixed} aria-label={text} onChange={commitValue} />
     }
   })()
 

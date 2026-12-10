@@ -87,6 +87,8 @@ export interface EntryOptions {
   objectFiles?: readonly string[]
   /** Screen filter files (`filters/*.filter.json`), read by the game when it starts. */
   filterFiles?: readonly string[]
+  /** Game data files (`data/*.data.json`, `data/*.inventory.json`), read by the game before its code runs. */
+  dataFiles?: readonly string[]
   /** Exported games: the game's own id (its saved progress is kept under it; main/export/game-id.ts). */
   gameId?: string
   /** Play in the editor: the game can load the code that edits it while paused (never in exported games). */
@@ -141,7 +143,7 @@ export function generateEntrySource(options: EntryOptions): string {
     `}`,
     `if (__foliageRuntime) {`,
     `  try {`,
-    `    Promise.resolve(__foliageRuntime.boot({ projectName: ${literal(options.projectName)}, mainScene: ${literal(options.mainScene)}, modules: __foliageModules, entry: __foliageEntry, objectFiles: ${JSON.stringify(options.objectFiles ?? [])}${options.filterFiles?.length ? `, filterFiles: ${JSON.stringify(options.filterFiles)}` : ''}${options.gameId ? `, gameId: ${literal(options.gameId)}` : ''}${options.editHost ? `, loadEditHost: () => import(${literal(EDIT_HOST_SPECIFIER)})` : ''} })).catch(__foliageFailed)`,
+    `    Promise.resolve(__foliageRuntime.boot({ projectName: ${literal(options.projectName)}, mainScene: ${literal(options.mainScene)}, modules: __foliageModules, entry: __foliageEntry, objectFiles: ${JSON.stringify(options.objectFiles ?? [])}${options.filterFiles?.length ? `, filterFiles: ${JSON.stringify(options.filterFiles)}` : ''}${options.dataFiles?.length ? `, dataFiles: ${JSON.stringify(options.dataFiles)}` : ''}${options.gameId ? `, gameId: ${literal(options.gameId)}` : ''}${options.editHost ? `, loadEditHost: () => import(${literal(EDIT_HOST_SPECIFIER)})` : ''} })).catch(__foliageFailed)`,
     `  } catch (error) {`,
     `    __foliageFailed(error)`,
     `  }`,

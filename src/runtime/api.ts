@@ -12,6 +12,7 @@ import type { Layers2D } from './layers-control'
 import type { Sliders } from './sliders'
 import type { LookControl } from './filters'
 import type { HealthApi, Inventory } from './gameplay/types'
+import type { GameData, Inventories } from './data/types'
 import type { Terrain } from './terrain/api'
 import type { Tilemap } from './tilemap/api'
 import type { Water, WaterBodyApi } from './water/api'
@@ -97,6 +98,11 @@ export type ParamSpecInput =
   /** A particle effect ("dust-puff", "builtin:dust-puff" or an .effect.json path; empty: none): `game.effects.spawn(params.hitEffect, position)`. The user picks it from the effect picker. */
   | (ParamCommon & { type: 'effect'; default: string })
   /**
+   * Game data, picked from a list with pictures: `of: 'row'` (default) a row as "table/id" (`game.data.item(params.item)`,
+   * `table` limits it to one table), `'table'` a table's id, `'inventory'` an inventory kind's id. Empty: none.
+   */
+  | (ParamCommon & { type: 'data'; default: string; of?: 'row' | 'table' | 'inventory'; table?: string })
+  /**
    * A list the user edits on the card (add, remove, reorder). `item`: a list of single values,
    * e.g. `{ type: 'list', item: { type: 'sound' }, default: ['builtin:coin'] }` -> `readonly string[]`.
    * `fields`: a table whose rows are records, e.g. a wave list
@@ -160,7 +166,7 @@ type ParamValueSimple<S> = S extends { type: 'number' }
             ? ActionName<K>
             : S extends { type: 'action' }
               ? ActionName
-              : S extends { type: 'string' | 'color' | 'key' | 'object' | 'sound' | 'effect' }
+              : S extends { type: 'string' | 'color' | 'key' | 'object' | 'sound' | 'effect' | 'data' }
             ? string
             : never
 
@@ -1466,6 +1472,16 @@ export interface Game {
   readonly look: LookControl
   /** The player's counters and items for the whole run: `game.inventory.add('coins')`, `has('gold key')`, `on('coins', fn)` (see engine_reference "gameplay"). */
   readonly inventory: Inventory
+  /**
+   * The project's tables (`data/*.data.json`, the Data screen): `game.data.get('weapons', 'iron-sword').attack`,
+   * `rows('enemies')`, `find`, `where`, `follow(row, 'upgradesTo')`, `set` (for this run, saved), `on` (see engine_reference "data").
+   */
+  readonly data: GameData
+  /**
+   * The project's inventories (`data/*.inventory.json`): `game.inventories.get('bag').add('items/potion', 3)`,
+   * `get('equipment').equip('weapons/iron-sword')`, `.stat('attack', 1)`; saved with the game's progress (see engine_reference "data").
+   */
+  readonly inventories: Inventories
   /** Where characters can walk (3D: the baked navmesh): `game.nav.path(from, to)`, `reachable`, `closest`, `randomPoint` (see engine_reference "navigation"). */
   readonly nav: Navigation
 }

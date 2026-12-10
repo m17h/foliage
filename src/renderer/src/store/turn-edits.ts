@@ -26,6 +26,7 @@ import { observeProjectWrites } from '@/lib/bridge'
 import { terrainStore } from '@/terrain/store'
 import { slidersStore } from '@/sliders/store'
 import { uiDocsStore } from '@/ui-docs/store'
+import { gameDataStore } from '@/game-data/store'
 import { liveNumbersStore } from '@/live-numbers/store'
 import { currentAiOrigin, isAiEdit, observeAiCalls } from './ai-edits'
 import { observeDocumentSaves } from './document-saves'
@@ -91,6 +92,10 @@ export function editorSteps(): Step[] {
   const uiDocs = uiDocsStore.getState()
   for (const item of uiDocs.past) add(item.path, [item], [], stamped, labelled)
   for (const item of uiDocs.future) add(item.path, [], [item], stamped, labelled)
+  // Game data changed by hand (the Data screen): labels say the row, field and values ("Iron sword: Attack 5 → 7").
+  const gameData = gameDataStore.getState()
+  for (const item of gameData.past) for (const c of item.changes) add(c.path, [item], [], stamped, labelled)
+  for (const item of gameData.future) for (const c of item.changes) add(c.path, [], [item], stamped, labelled)
   for (const [path, file] of Object.entries(pixelStore.getState().files)) {
     add(path, file.past, file.future, (e: { source: string; origin?: EditOrigin | null }) => ({ ai: e.source === 'ai' || !!e.origin, origin: e.origin ?? null }),
       (e: { source: string; label: string }) => (e.source === 'file' ? 'External change' : e.label))

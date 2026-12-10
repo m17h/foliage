@@ -14,7 +14,7 @@ Common requests:
 - 3D hero: \`ThirdPersonCharacter\` (its swings hit with attack "melee"; roll on dodge) + \`Health\`; the model animates itself.
 - Enemy: \`Enemy\` + \`Health\` (+ body, collider, the art). does "guard" | "patrol" | "wander"; attack "melee" | "ranged" | "none"; it sees within \`sight\`, hears within \`hearing\`, chases around walls, winds up before swinging (\`windup\`), can flee (\`fleeBelow\`), go home (\`leash\`), be a boss (\`boss: true\` shows a bar). Same in 3D (uses the model's animator; walks the navmesh as a crowd: engine_reference("navigation")).
 - Friendly character: \`Companion\` (follow | stand | route) + \`Talk\`.
-- Coins, gems, keys, hearts: \`Pickup\` (gives "counter" with name "coins"/"key"/"gold key", or "health"). A key opens a \`Door\` { opensWith: "key", key: "key" } or a \`Chest\` { needsKey: "key" }.
+- Coins, gems, keys, hearts: \`Pickup\` (gives "counter" with name "coins"/"key"/"gold key", or "health"). A key opens a \`Door\` { opensWith: "key", key: "key" } or a \`Chest\` { needsKey: "key" }. Items of game data (tables, inventories: engine_reference("data")): \`Pickup\` { gives: "item", item: "weapons/iron-sword", equips: true }, a Chest's \`item\`; a key item held counts as the counter of its id or name.
 - Levers, buttons, plates: \`Switch\` linked to a Door ("links" below). Signs: \`Sign\`. Talking: \`Talk\` (pages separated by an empty line, "> Yes" lines are choices).
 - Spikes, lava, pits: \`Hazard\` (pits: sendBack true). Checkpoints: \`Checkpoint\`. Crates and pots: \`Breakable\`. Portals, doors between scenes: \`Teleport\`. Rooms the camera stays in: \`CameraZone\`. Countdowns: \`Timer\`. Day and night: \`DayNightClock\`.
 - HUD: one \`Hud\` on any object (the camera is fine): hearts or a bar, counters ("coins, keys"), prompts, messages, dialog, boss bar; look "pixel" (2D), "clean" (3D) or "storybook"; it fades while the player, a pickup or an enemy is under it, so nothing hides behind it. Prompts and dialogs show even without a Hud.
@@ -89,8 +89,8 @@ Events: touched
 Actions: turnOn, turnOff, toggle
 
 ### Pickup (needs collider (trigger))
-Picked up on touch: adds to a counter (coins, keys) or heals. Bobs, makes a sound.
-Params: gives="counter" (counter|health|both); name="coins"; amount=1; heals=1; icon=""; bob=true; sound="builtin:coin"; effect="coin-pickup"; comesBack=0 (0 never); onlyWhenHurt=true
+Picked up on touch: adds to a counter (coins, keys), heals, or gives an item from game data. Bobs, makes a sound.
+Params: gives="counter" (counter|health|both|item); item="" ("table/id", gives "item"); name="coins"; amount=1; into="" (an inventory kind; empty: the first with room); equips=false (puts it on); heals=1; icon=""; bob=true; sound="builtin:coin"; effect="coin-pickup"; comesBack=0 (0 never); onlyWhenHurt=true
 Events: collected
 Actions: respawn
 
@@ -108,7 +108,7 @@ Actions: turnOn, turnOff, toggle
 
 ### Chest (needs collider)
 Opened by the player: gives what is inside (coins, a key, an item) or spawns something. Can need a key.
-Params: gives="coins"; amount=10; needsKey=""; spawns=""; icon=""; message="You found {amount} {name}!"; sound="builtin:creak"; effect="confetti"
+Params: gives="coins"; amount=10; item="" ("table/id": also gives that item into the inventory that takes it); needsKey=""; spawns=""; icon=""; message="You found {amount} {name}!"; sound="builtin:creak"; effect="confetti"
 Events: opened, locked
 Actions: open, unlock
 
@@ -183,7 +183,7 @@ Places: each part has <part>At="auto" (auto: its usual place | top-left|top|top-
 
 ### UiScreen
 Shows a screen, menu or HUD panel made as a UI document (ui/<name>.ui.json; engine_reference("ui")). Its card is called "Screen".
-Params: file="" (the document); shows="start" (always: a HUD panel | start | paused: the pause key opens it | links: a link's open/toggle or code | event); event="" (a game event that opens it, with shows "event"); pauses="auto" (auto: as the document says | yes | no)
+Params: file="" (the document); shows="start" (always: a HUD panel | start | paused: the pause key opens it | links: a link's open/toggle or code | event | button: its button opens and closes it); button="inventory" (an input action or key code, with shows "button"); event="" (a game event that opens it, with shows "event"); pauses="auto" (auto: as the document says | yes | no)
 Events: opened, closed
 Actions: open, close, toggle
 

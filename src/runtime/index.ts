@@ -90,6 +90,7 @@ export type { BehaviorInfo, ParamSpec } from '@shared/behavior'
 export type { SkyControl } from './sky-control'
 export type { Layer2DControl, Layers2D } from './layers-control'
 export type { Sliders, SliderInfo, SliderValue } from './sliders'
+export type { DataChange, DataFieldInfo, DataRow, DataTableInfo, GameData, GameDataTables, Inventories, InventoryEvent, InventoryPlace, ItemInventory, ItemRef, ItemStack, RowOf } from './data/types'
 // Tweens (game.tween, chain, parallel) and the easing curves they use.
 export type { Ease, EaseFunction, EaseName, Tween, TweenGroupOptions, TweenNumber, TweenOptions, TweenProps, TweenStep, TweenStopAt, TweenTo } from './tween-api'
 export type { SequencePlayer, SequencePlayOptions, SequenceStopAt } from './sequence-api'

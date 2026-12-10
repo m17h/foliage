@@ -9,6 +9,7 @@
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import {
+  Database,
   Bot,
   Boxes,
   Brush,
@@ -710,6 +711,7 @@ function key(ctx: CanvasRenderingContext2D, label: string, x: number, y: number,
 
 /** Pictures that are a single symbol on a soft tile (calm, until an area draws its own). */
 const ICONS: Record<string, { icon: LucideIcon; tint: string }> = {
+  data: { icon: Database, tint: '#d1a35a' },
   layered: { icon: PersonStanding, tint: '#8b7cf6' },
   model: { icon: Cuboid, tint: '#5aa9e6' },
   animations: { icon: Repeat2, tint: '#5aa9e6' },

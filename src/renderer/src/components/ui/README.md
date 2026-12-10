@@ -150,3 +150,6 @@ return <Appear motion="drop" className="absolute top-2 …">…</Appear>      //
 | screen filter | the project's own post-processing over the whole picture (`filters/*.filter.json`, the Look's Screen filters) | shader, post effect |
 | experiment, "Try separately" | a copy of the game a conversation works in, kept out of sight; "My game" is the game itself (the switch beside the menus) | branch, fork, sandbox |
 | Bring into my game | putting parts of an experiment into the game; "Throw away" ends one | merge, discard |
+| game data, Data | the project's own tables and inventories (`data/`), and the screen that shows them (title bar › Data, Mod+8) | database |
+| table, row, field | a table of game data ("Weapons"); one of its rows ("Iron sword"; buttons use the table's own word: "Add weapon"); a field is one of its named values ("Attack") | entry, record, column, property |
+| inventory, space, slot | an inventory kind ("Bag", "Gear"); a space holds one kind of thing (or a stack of it); a slot is a named place for one thing ("Head") | container, cell |

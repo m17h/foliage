@@ -2024,3 +2024,325 @@ export const scenarios = [
     },
   },
 ]
+
+// --- Game data (BUILD-PLAN 4k): the Data screen, tables, inventories ---------------------------------------
+
+const GD = `${S}.gameData`
+
+/** Types into one of the kit's inline texts (a name): click it, type over it, Enter. */
+async function renameInline(app, label, text) {
+  await app.click({ text: label, selector: 'button' })
+  await app.fill(`input[aria-label="${label}"]`, text)
+  await app.key('Enter')
+}
+
+scenarios.push({
+  name: 'Data by hand (3D): a blank table, fields named and typed, rows in the list and the sheet, undo and redo, saved to its file',
+  timeoutMs: 180_000,
+  async run(t) {
+    const { app } = t
+    const dir = await newProject(t, '3d', 'Data by hand')
+    await app.key('8', ['control'])
+    await app.waitFor(`document.querySelector('[role=region][aria-label="Data"]') && !${GD}.store.getState().loading`, 'the Data screen')
+    // A blank table, named by hand.
+    await app.click({ text: 'Blank table', selector: 'button' })
+    await app.waitFor(`${GD}.getTable('table')`, 'the new table')
+    await renameInline(app, 'Table name', 'Cars')
+    await app.waitFor(`${GD}.getTable('table')?.name === 'Cars'`, 'the table to be called Cars')
+    // A row: added, then named in its form.
+    await app.click({ text: 'Add car', selector: 'button' })
+    await app.waitFor(`${GD}.getTable('table').rows.length === 1`, 'a row')
+    await renameInline(app, 'Name', 'Roadster')
+    await app.waitFor(`${GD}.getTable('table').rows[0].name === 'Roadster'`, 'the row to be called Roadster')
+    // A number field, named: its code name follows its first name.
+    await app.click({ text: 'Add field', selector: 'button' })
+    await app.click({ text: 'Number', selector: '[role=menuitem]' })
+    await app.waitFor(`${GD}.getTable('table').fields.some((f) => f.type === 'number')`, 'the number field')
+    await renameInline(app, 'Field name', 'Top speed')
+    await app.waitFor(`${GD}.getTable('table').fields.some((f) => f.key === 'topSpeed' && f.label === 'Top speed')`, 'the field to be "Top speed" (topSpeed in code)')
+    await app.key('Escape')
+    // A choice field, made in the sheet's "+" column.
+    await app.click({ text: 'Sheet', selector: '[role=radio]' })
+    await app.waitFor(`document.querySelector('[role=grid]')`, 'the sheet')
+    await app.click('[role=grid] [aria-label="Add field"]')
+    await app.click({ text: 'Choice', selector: '[role=menuitem]' })
+    await app.waitFor(`${GD}.getTable('table').fields.some((f) => f.type === 'choice')`, 'the choice field')
+    await renameInline(app, 'Field name', 'Class')
+    await app.key('Escape')
+    // Values typed like a spreadsheet: a cell, digits, Enter (goes down; a second row is added first).
+    await app.click({ text: 'Add car', selector: 'button' })
+    await app.waitFor(`${GD}.getTable('table').rows.length === 2`, 'a second row')
+    await app.click('[data-cell="0:1"]')
+    for (const key of '240') await app.key(key)
+    await app.key('Enter')
+    await app.waitFor(`${GD}.getTable('table').rows[0].topSpeed === 240`, 'the typed top speed')
+    await app.waitFor(`document.querySelector('[data-cell="1:1"][aria-selected=true]')`, 'Enter to move down a row')
+    for (const key of '180') await app.key(key)
+    await app.key('Tab')
+    await app.waitFor(`${GD}.getTable('table').rows[1].topSpeed === 180`, 'the second top speed')
+    // The file holds it, one row per line.
+    const file = join(dir, 'data', 'table.data.json')
+    const until = Date.now() + 10_000
+    while (!(existsSync(file) && readFileSync(file, 'utf8').includes('"topSpeed": 180')) && Date.now() < until) await new Promise((r) => setTimeout(r, 100))
+    const text = readFileSync(file, 'utf8')
+    expect(/\n {4}\{ "id": "roadster", "name": "Roadster", "topSpeed": 240/.test(text), `The table file is not one row per line:\n${text}`)
+    // Undo and redo on the screen (Ctrl+Z), in the file too.
+    await app.click('[role=grid]')
+    await app.key('z', ['control'])
+    await app.waitFor(`${GD}.getTable('table').rows[1].topSpeed === 0`, 'undo to put the second top speed back')
+    await app.key('y', ['control'])
+    await app.waitFor(`${GD}.getTable('table').rows[1].topSpeed === 180`, 'redo')
+    // Sorted by a column (the view only; the file keeps its order): the slower car first, then back.
+    const firstShown = `document.querySelector('[data-cell="0:0"]')?.textContent`
+    await app.click('[role=columnheader] [aria-label^="Sort by Top speed"]')
+    await app.waitFor(`${firstShown}?.includes('New car')`, 'the sort to show the slower car first')
+    expect(await app.eval(`${GD}.getTable('table').rows[0].id === 'roadster'`), 'Sorting changed the table itself.')
+    await app.click('[role=columnheader] [aria-label^="Sorted by Top speed, low to high"]')
+    await app.click('[role=columnheader] [aria-label^="Sorted by Top speed, high to low"]')
+    await app.waitFor(`${firstShown}?.includes('Roadster')`, 'the table\'s own order again')
+    // Claude rewrites the file meanwhile (another row); undo of the user's step keeps Claude's row.
+    const doc = JSON.parse(readFileSync(file, 'utf8'))
+    doc.rows.push({ id: 'van', name: 'Van', topSpeed: 120 })
+    writeFileSync(file, JSON.stringify(doc, null, 2))
+    await app.waitFor(`${GD}.getTable('table').rows.some((r) => r.id === 'van')`, 'the outside write to be read')
+    await app.key('z', ['control'])
+    await app.waitFor(`${GD}.getTable('table').rows[1].topSpeed === 0 && ${GD}.getTable('table').rows.some((r) => r.id === 'van')`, 'undo to take back only the user\'s value')
+    // Back in the world, the table's steps are in the world's history too.
+    await app.key('8', ['control'])
+    await app.waitFor(`${S}.shell.getState().screen === 'world'`, 'the world')
+    await app.key('y', ['control'])
+    await app.waitFor(`${GD}.getTable('table').rows[1].topSpeed === 180`, 'redo from the world')
+  },
+})
+
+scenarios.push({
+  name: 'Data while playing (2D): a Pickup gives boots that are put on and add speed, a stat changed in the Data screen reaches the paused game, undo, Continue keeps them',
+  timeoutMs: 240_000,
+  async run(t) {
+    const { app } = t
+    await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
+    await app.click({ text: 'Play the Lantern Hollow demo' })
+    await waitForEditor(t, 60_000)
+    const project = await app.eval(`${S}.project.getState().project.path`)
+    // Game data written as Claude writes it (files): armor with a speed, a bag, and gear whose speed changes the hero's run speed.
+    mkdirSync(join(project, 'data'), { recursive: true })
+    writeFileSync(join(project, 'data', 'armor.data.json'), JSON.stringify({
+      format: 'foliage.data', version: 1, name: 'Armor', icon: 'shield', stack: 1,
+      fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'part', label: 'Worn on', type: 'choice', options: ['head', 'body', 'feet'] }, { key: 'speed', label: 'Speed', type: 'number', min: 0, max: 10, step: 0.5 }],
+      rows: [{ id: 'swift-boots', name: 'Swift boots', part: 'feet', speed: 3 }, { id: 'iron-helmet', name: 'Iron helmet', part: 'head', speed: 0 }],
+    }, null, 2))
+    writeFileSync(join(project, 'data', 'bag.inventory.json'), JSON.stringify({ format: 'foliage.inventory', version: 1, name: 'Bag', spaces: 8, holds: [], slots: [], stats: [], start: [{ item: 'armor/iron-helmet' }] }))
+    writeFileSync(join(project, 'data', 'gear.inventory.json'), JSON.stringify({
+      format: 'foliage.inventory', version: 1, name: 'Gear', spaces: 0, holds: [], bag: 'bag',
+      slots: [{ id: 'head', name: 'Head', takes: { tables: ['armor'], field: 'part', is: ['head'] } }, { id: 'feet', name: 'Feet', takes: { tables: ['armor'], field: 'part', is: ['feet'] }, shows: 'feet' }],
+      stats: [{ field: 'speed', how: 'add', changes: { behavior: 'PlatformerCharacter', param: 'runSpeed' } }], start: [],
+    }))
+    await app.waitFor(`${GD}.getTable('armor') && ${GD}.getInventory('gear') && ${GD}.getInventory('bag')`, 'the editor to read the game data files')
+    // A Pickup that gives the boots and puts them on, in the hero's way.
+    await app.eval(`${S}.scene.getState().commit('Add boots', (doc) => ({ ...doc, entities: [...doc.entities, { id: 'boots', name: 'Boots', parent: null, enabled: true, transform: { position: [0, 0.6, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, components: { collider: { shape: 'sphere', size: [0.6, 0.6, 0.6], trigger: true }, behaviors: { Pickup: { gives: 'item', item: 'armor/swift-boots', equips: true } } } }] }))`)
+    const play = `[role=group][aria-label="Play controls"] button`
+    await app.click({ text: 'Play', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
+    const rules = `window.__game.world.getEntity('game').get('GameRules').state`
+    await app.waitForGame(`${rules} === 'title'`, 'the title card')
+    await startFromTitle(app, rules, 'Start to begin the game')
+    const runSpeed = `window.__game.world.resolvedParams('player', 'PlatformerCharacter').runSpeed`
+    expect(await app.gameEval(runSpeed) === 7, 'The hero does not start with run speed 7.')
+    expect(await app.gameEval(`window.__game.inventories.get('bag').count('armor/iron-helmet')`) === 1, 'The bag does not start with the helmet.')
+    await app.gameEval(`(window.__game.world.getEntity('player').position.set(0, 0.6, 0), true)`)
+    await app.waitForGame(`window.__game.inventories.get('gear').slots.feet?.id === 'swift-boots'`, 'the boots to be picked up and put on')
+    await app.waitForGame(`${runSpeed} === 10`, 'the boots to add 3 to the run speed')
+    // Paused (F6), the Data screen changes the boots' speed: the paused game follows at once.
+    await app.key('F6')
+    await app.waitFor(`${S}.play.getState().status === 'paused'`, 'F6 to pause the game', 10_000)
+    await app.key('8', ['control'])
+    await app.waitFor(`document.querySelector('[role=region][aria-label="Data"]')`, 'the Data screen over the paused game')
+    await app.click({ text: 'Armor', selector: 'nav button' })
+    await app.click({ text: 'List', selector: '[role=radio]' })
+    await app.click('[data-row="swift-boots"]')
+    await app.fill('[data-row-form] input[aria-label="Speed"]', '5')
+    await app.key('Enter')
+    await app.waitFor(`${GD}.getTable('armor').rows[0].speed === 5`, 'the typed speed')
+    await app.waitForGame(`${runSpeed} === 12`, 'the paused game to take the new speed (7 + 5)')
+    // Undo on the screen: back to 3 in the file and in the game.
+    await app.click('[role=listbox][aria-label="Armor"]')
+    await app.key('z', ['control'])
+    await app.waitFor(`${GD}.getTable('armor').rows[0].speed === 3`, 'undo')
+    await app.waitForGame(`${runSpeed} === 10`, 'undo to reach the game')
+    // Back to the game, saved, stopped, played again and continued: the bag and the gear are as they were.
+    await app.key('8', ['control'])
+    await app.waitFor(`${S}.shell.getState().screen === 'world'`, 'the world')
+    await app.key('F6')
+    await app.waitFor(`${S}.play.getState().status === 'playing'`, 'F6 to go on playing', 10_000)
+    expect(await app.gameEval(`window.__game.save.write()`) === true, 'The game could not save.')
+    await app.click({ text: 'Stop', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+    await app.click({ text: 'Play', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start again', 60_000)
+    await app.waitForGame(`${rules} === 'title'`, 'the title card again')
+    await startFromTitle(app, rules, 'Continue to start the game')
+    await app.waitForGame(`window.__game.inventories.get('gear').slots.feet?.id === 'swift-boots' && window.__game.inventories.get('bag').count('armor/iron-helmet') === 1`, 'Continue to bring back the bag and the gear')
+    await app.waitForGame(`${runSpeed} === 10`, 'the boots to add their speed again after Continue')
+    await app.click({ text: 'Stop', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'the last Stop')
+  },
+})
+
+/** Waits for the interface to stand still (screens slide, popovers fade) before a picture. */
+async function still(app) {
+  await settleFocus(app)
+  await app.eval('new Promise((r) => setTimeout(r, 450))')
+}
+
+scenarios.push({
+  name: 'Example: a pixel RPG\'s gear (2D, Lantern Hollow): tables and inventories from starting points, pictures, the inventory screen in the running game',
+  timeoutMs: 240_000,
+  async run(t) {
+    const { app } = t
+    await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
+    await app.click({ text: 'Play the Lantern Hollow demo' })
+    await waitForEditor(t, 60_000)
+    await app.key('8', ['control'])
+    await app.waitFor(`document.querySelector('[role=region][aria-label="Data"]') && !${GD}.store.getState().loading`, 'the Data screen')
+    await still(app)
+    await app.shot('starts')
+    // Starting points, by clicks: Items, Weapons, Armor; then a Bag and Equipment (its slots fit the tables).
+    await app.click({ text: 'Items', selector: 'button' })
+    await app.waitFor(`${GD}.getTable('items')`, 'Items')
+    for (const name of ['Weapons', 'Armor']) {
+      await app.click({ text: 'New table', selector: 'button' })
+      await app.click({ text: 'From a starting point', selector: '[role=menuitem]' })
+      await app.click({ text: name, selector: '[role=menuitem]' })
+      await app.waitFor(`${GD}.getTable(${JSON.stringify(name.toLowerCase())})`, name)
+    }
+    for (const name of ['Bag', 'Equipment']) {
+      await app.click({ text: 'New inventory', selector: 'button' })
+      await app.click({ text: name, selector: '[role=menuitem]' })
+      await app.waitFor(`${GD}.getInventory(${JSON.stringify(name.toLowerCase())})`, name)
+    }
+    // The demo's own art as pictures, and a few rows of this game (set the quick way; the form does the same).
+    await app.eval(`(() => {
+      const g = ${GD}
+      const art = 'assets/characters/hero/'
+      g.changeTable('weapons', 'Pictures', (t) => ({ ...t, rows: [...t.rows.map((r) => ({ ...r, picture: art + 'sword.png' })), { id: 'lantern-blade', name: 'Lantern blade', picture: art + 'lantern.png', description: 'Burns the dark away.', kind: 'sword', attack: 9, speed: 1.2, price: 300 }] }))
+      g.changeTable('armor', 'Pictures', (t) => ({ ...t, rows: [{ id: 'wanderer-hat', name: 'Wanderer hat', picture: art + 'hat.png', description: '', part: 'head', defense: 1, price: 25 }, { id: 'wool-scarf', name: 'Wool scarf', picture: art + 'scarf-wool.png', description: 'Warm, and lucky.', part: 'body', defense: 2, price: 40 }, { id: 'red-scarf', name: 'Red scarf', picture: art + 'scarf.png', description: '', part: 'body', defense: 3, price: 90 }] }))
+      g.changeTable('items', 'Pictures', (t) => ({ ...t, rows: [{ ...t.rows[0], picture: 'assets/sprites/gem.png', name: 'Ember gem' }, { ...t.rows[1], picture: 'assets/sprites/wisp.png', name: 'Wisp in a jar' }] }))
+      g.changeInventory('bag', 'Starts with', (i) => ({ ...i, spaces: 15, start: [{ item: 'weapons/lantern-blade' }, { item: 'armor/red-scarf' }, { item: 'items/potion', count: 5 }, { item: 'items/old-key' }] }))
+      g.changeInventory('equipment', 'Starts with', (i) => ({ ...i, start: [{ item: 'weapons/wooden-sword', slot: 'main-hand' }, { item: 'armor/wanderer-hat', slot: 'head' }] }))
+      return true
+    })()`)
+    await app.click({ text: 'Armor', selector: 'nav button' })
+    await app.click({ text: 'List', selector: '[role=radio]' })
+    await app.click('[data-row="wool-scarf"]')
+    await still(app)
+    await app.shot('list')
+    await app.click({ text: 'Sheet', selector: '[role=radio]' })
+    await still(app)
+    await app.shot('sheet')
+    await app.click({ text: 'Equipment', selector: 'nav button' })
+    await still(app)
+    await app.shot('equipment')
+    // The ready-made inventory screen, opened with I in the running game.
+    await app.click({ text: 'Make an inventory screen', selector: 'button' })
+    await app.waitFor(`${S}.scene.getState().doc.entities.some((e) => e.components.behaviors?.UiScreen?.shows === 'button')`, 'the Screen object for the inventory')
+    await app.key('8', ['control'])
+    const play = `[role=group][aria-label="Play controls"] button`
+    await app.click({ text: 'Play', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play', 60_000)
+    const rules = `window.__game.world.getEntity('game').get('GameRules').state`
+    await app.waitForGame(`${rules} === 'title'`, 'the title card')
+    await startFromTitle(app, rules, 'Start')
+    await pressInGame(app, 'KeyI')
+    await app.waitForGame(`window.__game.screens.isOpen('ui/equipment.ui.json')`, 'I to open the inventory screen')
+    await app.eval('new Promise((r) => setTimeout(r, 600))')
+    await app.shot('in-game')
+    // Its first tile (the Lantern blade) is picked: Enter puts it in the hand, the wooden sword goes back to the bag.
+    await pressInGame(app, 'Enter')
+    await app.waitForGame(`window.__game.inventories.get('equipment').slots['main-hand']?.id === 'lantern-blade' && window.__game.inventories.get('bag').count('weapons/wooden-sword') === 1`, 'Enter on the first tile to put the Lantern blade on')
+    await app.waitForGame(`window.__game.inventories.get('equipment').stat('attack') === 9`, 'attack to add up to 9')
+    await app.eval('new Promise((r) => setTimeout(r, 400))')
+    await app.shot('in-game-equipped')
+    await pressInGame(app, 'KeyI')
+    await app.waitForGame(`!window.__game.screens.isOpen('ui/equipment.ui.json')`, 'I again to close it')
+    await app.click({ text: 'Stop', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+  },
+})
+
+scenarios.push({
+  name: 'Example: a racing game\'s cars and upgrades (3D): tables and inventories from starting points, game code reads them, an upgrade changed while paused reaches the code',
+  timeoutMs: 240_000,
+  async run(t) {
+    const { app } = t
+    const dir = await newProject(t, '3d', 'Racer')
+    await app.key('8', ['control'])
+    await app.waitFor(`document.querySelector('[role=region][aria-label="Data"]') && !${GD}.store.getState().loading`, 'the Data screen')
+    await app.click({ text: 'Vehicles', selector: 'button' })
+    await app.waitFor(`${GD}.getTable('vehicles')`, 'Vehicles')
+    await app.click({ text: 'New table', selector: 'button' })
+    await app.click({ text: 'From a starting point', selector: '[role=menuitem]' })
+    await app.click({ text: 'Upgrades', selector: '[role=menuitem]' })
+    await app.waitFor(`${GD}.getTable('upgrades')`, 'Upgrades')
+    for (const name of ['Garage', 'Parts']) {
+      await app.click({ text: 'New inventory', selector: 'button' })
+      await app.click({ text: name, selector: '[role=menuitem]' })
+      await app.waitFor(`${GD}.getInventory(${JSON.stringify(name.toLowerCase())})`, name)
+    }
+    // The Parts' slots take upgrades by their part, and add up top speed and handling.
+    expect(await app.eval(`${GD}.getInventory('parts').slots.find((s) => s.id === 'engine').takes.is[0] === 'engine' && ${GD}.getInventory('parts').stats.map((s) => s.field).join() === 'topSpeed,handling'`), 'The Parts inventory does not fit the Upgrades table.')
+    // Game code (as Claude writes it) reads the tables and each car's own parts, and follows changes.
+    writeFileSync(join(dir, 'game.ts'), [
+      "import { defineGame } from 'engine'",
+      'export default defineGame((game) => {',
+      "  const parts = game.inventories.get('parts', 'roadster')",
+      "  parts.add('upgrades/turbo', 1, { slot: 'engine' })",
+      '  const update = () => {',
+      "    const car = game.data.get('vehicles', 'roadster')",
+      "    game.screens.data.set('total', parts.stat('topSpeed', car.topSpeed))",
+      '  }',
+      '  update()',
+      "  game.data.on('*', update)",
+      '  parts.on(update)',
+      '})',
+      '',
+    ].join('\n'))
+    mkdirSync(join(dir, 'ui'), { recursive: true })
+    writeFileSync(join(dir, 'ui', 'speed.ui.json'), JSON.stringify({ format: 'foliage.ui', version: 1, name: 'Speed', layer: 'hud', look: 'clean', nodes: [{ id: 'speed', type: 'panel', place: { at: 'top-left', x: 2, y: -2, size: 1.2 }, children: [{ id: 'car', type: 'text', role: 'title', text: '{tables.vehicles.roadster.label}' }, { id: 'top', type: 'text', text: 'Top speed {data.total} km/h (+{inventories.parts.of.roadster.stats.topSpeed} from parts)' }] }] }, null, 2))
+    await app.eval(`${S}.scene.getState().commit('Add speed HUD', (doc) => ({ ...doc, entities: [...doc.entities, { id: 'speed-hud', name: 'Speed HUD', parent: null, enabled: true, transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, components: { behaviors: { UiScreen: { file: 'ui/speed.ui.json', shows: 'always' } } } }] }))`)
+    await app.click({ text: 'Vehicles', selector: 'nav button' })
+    await app.click({ text: 'List', selector: '[role=radio]' })
+    await app.click('[data-row="roadster"]')
+    await still(app)
+    await app.shot('vehicles')
+    await app.click({ text: 'Parts', selector: 'nav button' })
+    await still(app)
+    await app.shot('parts')
+    // Play: the code read 210 + 25 from the turbo.
+    await app.key('8', ['control'])
+    const play = `[role=group][aria-label="Play controls"] button`
+    await app.click({ text: 'Play', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play', 60_000)
+    await app.waitForGame(`window.__game.screens.dataMap.get('total') === 235`, 'game code to work out the roadster\'s top speed with its turbo (235)')
+    await app.eval('new Promise((r) => setTimeout(r, 500))')
+    await app.shot('in-game')
+    // Paused, the turbo gets stronger in the sheet: the code hears it and the HUD follows.
+    await app.key('F6')
+    await app.waitFor(`${S}.play.getState().status === 'paused'`, 'F6 to pause', 10_000)
+    await app.key('8', ['control'])
+    await app.waitFor(`document.querySelector('[role=region][aria-label="Data"]')`, 'the Data screen')
+    await app.click({ text: 'Upgrades', selector: 'nav button' })
+    await app.click({ text: 'Sheet', selector: '[role=radio]' })
+    const col = await app.eval(`[...document.querySelectorAll('[role=columnheader]')].findIndex((h) => h.textContent.includes('Top speed')) - 1`)
+    const row = await app.eval(`${GD}.getTable('upgrades').rows.findIndex((r) => r.id === 'turbo')`)
+    await app.click(`[data-cell="${row}:${col}"]`)
+    for (const key of '40') await app.key(key)
+    await app.key('Enter')
+    await app.waitFor(`${GD}.getTable('upgrades').rows.find((r) => r.id === 'turbo').topSpeed === 40`, 'the typed turbo speed')
+    await app.waitForGame(`window.__game.screens.dataMap.get('total') === 250`, 'the code to follow the change (210 + 40)')
+    await still(app)
+    await app.shot('sheet-while-paused')
+    await app.key('8', ['control'])
+    await app.click({ text: 'Stop', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+  },
+})

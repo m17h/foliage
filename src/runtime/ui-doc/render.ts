@@ -87,6 +87,8 @@ interface Shown {
 
 interface Focusable {
   node: UiNode
+  /** Its node's id, and inside a list which item ("space#3"): each item of a list is picked on its own. */
+  key: string
   el: HTMLElement
   shown: Shown
   inRow: boolean
@@ -98,6 +100,8 @@ interface Focusable {
 
 interface Ctx {
   t: Theme
+  /** Inside a list: which item ("#3", "#3#0" in a list in a list), for the keys of what can be picked. */
+  item?: string
   /** The pixel unit here (the pixel look; else the view's unit). */
   u: number
   /** Pixels in one em here (the pixel look only, for whole-pixel lengths; 0 otherwise). */
@@ -295,7 +299,7 @@ export class UiDocView {
     for (const node of doc.nodes) this.buildTop(node, root)
     this.update()
     const list = this.focusables()
-    if (!list.some((f) => f.node.id === this.focusId)) this.focusId = (doc.focus && list.find((f) => f.node.id === doc.focus)?.node.id) || list.find((f) => f.enabled())?.node.id || null
+    if (!list.some((f) => f.key === this.focusId)) this.focusId = (doc.focus && list.find((f) => f.node.id === doc.focus)?.key) || list.find((f) => f.enabled())?.key || null
     this.paintFocus()
   }
 
@@ -419,6 +423,25 @@ export class UiDocView {
       case 'choice':
         return this.control(node, ctx)
       case 'image': {
+        // A picture from what is shown ("{item.picture}" in a list of game data): follows it.
+        if (node.image?.includes('{')) {
+          const parts = template(node.image)
+          const img = el('img', { display: 'block', maxWidth: '100%', objectFit: node.fit ?? 'contain', imageRendering: t.pixel ? 'pixelated' : 'auto', margin: '0 auto' }) as HTMLImageElement
+          img.setAttribute?.('alt', '')
+          img.setAttribute?.('draggable', 'false')
+          if (node.height !== undefined) img.style.height = this.length(node.height, ctx, 'h')
+          let last: string | null = null
+          const draw = () => {
+            const path = fillTemplate(parts, ctx.read)
+            if (path === last) return
+            last = path
+            img.style.visibility = path ? '' : 'hidden'
+            if (path) img.setAttribute?.('src', resolveUrl(path, this.host.url))
+          }
+          draw()
+          ctx.scope.updaters.push(draw)
+          return img
+        }
         const src = node.image ? resolveUrl(node.image, this.host.url) : ''
         if (!src) return el('div')
         const img = el('img', { display: 'block', maxWidth: '100%', objectFit: node.fit ?? 'contain', imageRendering: t.pixel ? 'pixelated' : 'auto', margin: '0 auto' }) as HTMLImageElement
@@ -431,6 +454,22 @@ export class UiDocView {
       case 'icon': {
         const size = t.pixel ? `${ctx.u * 9}px` : '1.35em'
         const e = el('div', { width: size, height: size, flex: 'none', display: 'inline-block' })
+        if (node.icon?.includes('{')) {
+          // An item's picture in a list ("{item.picture}"): empty spaces show nothing.
+          // Project pictures (an item's) keep their pixels.
+          if (t.pixel) e.style.imageRendering = 'pixelated'
+          const parts = template(node.icon)
+          let last: string | null = null
+          const draw = () => {
+            const icon = fillTemplate(parts, ctx.read)
+            if (icon === last) return
+            last = icon
+            e.innerHTML = icon ? iconArtHtml(t, icon, this.host.url) : ''
+          }
+          draw()
+          ctx.scope.updaters.push(draw)
+          return e
+        }
         e.innerHTML = iconArtHtml(t, node.icon ?? 'star', this.host.url)
         return e
       }
@@ -568,9 +607,20 @@ export class UiDocView {
     const kind = node.type
     const button = kind === 'button'
     const e = el('div', { cursor: 'pointer', boxSizing: 'border-box' })
+    // A button with a width and a height set is a tile (an inventory's space): its picture fills it, its text sits under it.
+    const tile = button && node.width !== undefined && node.height !== undefined
     if (button && node.icon) {
-      const icon = el('span', { display: 'inline-block', width: t.pixel ? `${ctx.u * 7}px` : '1.1em', height: t.pixel ? `${ctx.u * 7}px` : '1.1em', verticalAlign: '-0.15em', marginRight: '0.45em' }, e)
-      icon.innerHTML = iconArtHtml(t, node.icon, this.host.url)
+      const icon = el('span', tile ? { display: 'block', width: '100%', flex: '1 1 0', minHeight: '0', imageRendering: t.pixel ? 'pixelated' : 'auto' } : { display: 'inline-block', width: t.pixel ? `${ctx.u * 7}px` : '1.1em', height: t.pixel ? `${ctx.u * 7}px` : '1.1em', verticalAlign: '-0.15em', marginRight: '0.45em' }, e)
+      const parts = node.icon.includes('{') ? template(node.icon) : null
+      let last: string | null = null
+      const draw = () => {
+        const art = parts ? fillTemplate(parts, ctx.read) : node.icon!
+        if (art === last) return
+        last = art
+        icon.innerHTML = art ? iconArtHtml(t, art, this.host.url) : ''
+      }
+      draw()
+      if (parts) ctx.scope.updaters.push(draw)
     }
     const label = el('span', { whiteSpace: 'nowrap' }, e)
     const side = button ? null : el('span', { display: 'inline-flex', alignItems: 'center', gap: '0.6em', whiteSpace: 'nowrap' }, e)
@@ -638,20 +688,24 @@ export class UiDocView {
       const base = cardChoiceCss(t, this.look, t.accent, focused && enabled, ctx.u)
       // A button is at least 9em wide inside its padding, as the kit's card buttons (never wider than a box whose width was set); its icon and words stay on one line.
       const padX = t.pixel ? `${ctx.u * 6}px` : '1.6em'
-      const layout = button
+      const layout = tile
+        ? `display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.1em;width:${this.length(node.width!, ctx, 'w')};height:${this.length(node.height!, ctx, 'h')};min-width:0;text-align:center;white-space:nowrap;font-size:0.8em`
+        : button
         ? `display:${ctx.inRow ? 'inline-block' : 'block'};min-width:${ctx.inRow ? '6em' : ctx.sized ? `min(calc(9em + 2 * ${padX}), 100%)` : `calc(9em + 2 * ${padX})`};text-align:center;white-space:nowrap`
         : `display:flex;align-items:center;justify-content:space-between;gap:1.2em;text-align:left;width:${node.width === undefined ? '100%' : e.style.width};min-width:min(22em, ${Math.round(this.m.width * 0.8)}px)`
-      painted = applyCss(e, `cursor:${enabled ? 'pointer' : 'default'};padding:${pad};${layout};${base};opacity:${enabled ? '' : '0.45'}${ctx.shown.on ? '' : ';display:none'}`, painted)
+      painted = applyCss(e, `cursor:${enabled ? 'pointer' : 'default'};padding:${tile ? `${t.pixel ? ctx.u : 3}px` : pad};${layout};${base};opacity:${enabled ? '' : '0.45'}${ctx.shown.on ? '' : ';display:none'}`, painted)
     }
+    const key = `${node.id}${ctx.item ?? ''}`
     const focusable: Focusable = {
       node,
+      key,
       el: e,
       shown: ctx.shown,
       inRow: ctx.inRow,
       enabled: () => !(disabled && evalCondition(disabled, ctx.read)),
       paint,
       activate: () => {
-        if (kind === 'button') this.host.run(actionList(node.action), node)
+        if (kind === 'button') this.host.run(boundActions(actionList(node.action), ctx.read), node)
         else if (kind === 'toggle') writes(!current())
         else focusable.adjust?.(1)
       },
@@ -682,12 +736,12 @@ export class UiDocView {
     drawSide()
     e.onclick = () => {
       if (this.covered || !focusable.enabled()) return
-      this.setFocus(node.id)
+      this.setFocus(key)
       focusable.activate()
     }
     e.onmouseenter = () => {
-      if (this.covered || !focusable.enabled() || this.focusId === node.id) return
-      this.setFocus(node.id)
+      if (this.covered || !focusable.enabled() || this.focusId === key) return
+      this.setFocus(key)
       this.host.moved?.()
     }
     return e
@@ -822,7 +876,7 @@ export class UiDocView {
           if (p.root === 'item') return p.keys.reduce<unknown>((at, k) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[k] : undefined), item)
           return ctx.read(p)
         }
-        if (node.template) this.buildNode({ ...node.template, id: `${node.template.id}` }, { ...ctx, read, scope: child, inRow: false }, e)
+        if (node.template) this.buildNode({ ...node.template, id: `${node.template.id}` }, { ...ctx, read, scope: child, inRow: (node.columns ?? 1) > 1, item: `${ctx.item ?? ''}#${index}` }, e)
       })
       for (const u of child.updaters) u()
       this.paintFocus()
@@ -871,14 +925,14 @@ export class UiDocView {
     if (this.focusId && (!f || !isShown(f.shown) || !f.enabled())) {
       const list = this.focusables()
       const next = list.find((x) => x.enabled())
-      if (next?.node.id !== this.focusId) {
-        this.focusId = next?.node.id ?? null
+      if (next?.key !== this.focusId) {
+        this.focusId = next?.key ?? null
         this.paintFocus()
       }
     } else if (!this.focusId && this.takesInput) {
       const next = this.focusables().find((x) => x.enabled())
       if (next) {
-        this.focusId = next.node.id
+        this.focusId = next.key
         this.paintFocus()
       }
     }
@@ -890,21 +944,23 @@ export class UiDocView {
   }
 
   private current(): Focusable | null {
-    return this.focusId ? (walkScope(this.scope).find((f) => f.node.id === this.focusId) ?? null) : null
+    return this.focusId ? (walkScope(this.scope).find((f) => f.key === this.focusId) ?? null) : null
   }
 
   private paintFocus(): void {
-    for (const f of walkScope(this.scope)) f.paint(f.node.id === this.focusId)
+    for (const f of walkScope(this.scope)) f.paint(f.key === this.focusId)
   }
 
-  /** The picked node's id. */
+  /** The picked node's id (inside a list, its node's id: what the document names). */
   get focused(): string | null {
-    return this.focusId
+    return this.focusId === null ? null : (walkScope(this.scope).find((f) => f.key === this.focusId)?.node.id ?? this.focusId.split('#')[0]!)
   }
 
+  /** Picks a node by id (inside a list, its first item), or by its key ("space#3"). */
   setFocus(id: string | null): void {
-    if (id === this.focusId) return
-    this.focusId = id
+    const key = id === null ? null : walkScope(this.scope).some((f) => f.key === id) ? id : (walkScope(this.scope).find((f) => f.node.id === id)?.key ?? id)
+    if (key === this.focusId) return
+    this.focusId = key
     this.paintFocus()
   }
 
@@ -912,11 +968,11 @@ export class UiDocView {
   move(step: -1 | 1): boolean {
     const list = this.focusables().filter((f) => f.enabled())
     if (!list.length) return false
-    const i = list.findIndex((f) => f.node.id === this.focusId)
+    const i = list.findIndex((f) => f.key === this.focusId)
     const from = i < 0 ? (step > 0 ? -1 : list.length) : i
     const next = list[(from + step + list.length) % list.length]!
-    if (next.node.id === this.focusId) return false
-    this.setFocus(next.node.id)
+    if (next.key === this.focusId) return false
+    this.setFocus(next.key)
     return true
   }
 
@@ -996,6 +1052,16 @@ export class UiDocView {
 // --- helpers ------------------------------------------------------------------------------------
 
 const templates = new Map<string, TemplatePart[]>()
+/** Actions with what is shown filled in (a button in a list: "{index}", "{item.item}"). */
+function boundActions(actions: UiAction[], read: BindReader): UiAction[] {
+  const fill = (s: string | undefined) => (s !== undefined && s.includes('{') ? fillTemplate(template(s), read) : s)
+  return actions.map((a) => {
+    if (a.do === 'item') return { ...a, at: fill(a.at), item: fill(a.item) }
+    if (a.do === 'event' && typeof a.payload === 'string' && a.payload.includes('{')) return { ...a, payload: fill(a.payload) }
+    return a
+  })
+}
+
 function template(text: string): TemplatePart[] {
   let t = templates.get(text)
   if (!t) {

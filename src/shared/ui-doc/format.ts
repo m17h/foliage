@@ -118,6 +118,12 @@ export const UiActionSchema = z.discriminatedUnion('do', [
   /** Waits for a key and gives it to an input action ("jump"). */
   z.object({ do: z.literal('rebind'), action: z.string().min(1).max(60) }),
   z.object({ do: z.literal('sound'), id: z.string().min(1).max(300) }),
+  /**
+   * Game data inventories (`inventory`: a kind's id): `use`, `equip`, `unequip` or `drop` the thing at `at` (a space's
+   * index or a slot's id; inside a list "{index}" or "{item.slot}"); `buy` the row `item` ("{item.item}" in a list of
+   * a table) for its number field `price` taken from the counter `currency` (default "coins").
+   */
+  z.object({ do: z.literal('item'), act: z.enum(['use', 'equip', 'unequip', 'drop', 'buy']), inventory: z.string().min(1).max(80), at: z.string().max(140).optional(), item: z.string().max(200).optional(), price: z.string().max(40).optional(), currency: z.string().max(60).optional() }),
 ])
 export type UiAction = z.infer<typeof UiActionSchema>
 export type UiActionName = UiAction['do']

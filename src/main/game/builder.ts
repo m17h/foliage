@@ -14,7 +14,7 @@ import type { BuildMessage, BuildResult } from '@shared/play'
 import type { FileChangeEvent } from '@shared/project'
 import type { EnginePaths } from './engine-paths'
 import { ENTRY_SPECIFIER, generateEntrySource, pickEntryFile, scanBehaviorFiles } from './entry'
-import { scanFilterFiles, scanObjectFiles } from './object-files'
+import { scanDataFiles, scanFilterFiles, scanObjectFiles } from './object-files'
 import { toBuildMessages, type MessageContext } from './messages'
 import { gamePlugin, isInside } from './resolve'
 import type { LiveBuildInfo } from '@shared/live-numbers/format'
@@ -116,6 +116,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
         editHost: true,
         liveNumbers: live !== null,
         filterFiles: await scanFilterFiles(projectRoot),
+        dataFiles: await scanDataFiles(projectRoot),
       })
       const esbuild = await load()
       if (!ctx) {

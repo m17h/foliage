@@ -33,8 +33,12 @@ import { engineTypesPack, runCompiler, typeScriptCompiler, type EngineTypesPack 
 import { engineExports } from './engine-exports'
 import { scanBehaviorFiles } from './entry'
 import { isInside } from './resolve'
+import { scanDataFiles } from './object-files'
+import { dataIdOf, gameDataTypesText, isDataPath, parseDataTable, type DataTable } from '../../shared/game-data/format'
 
 export const TYPES_DIR = `${PROJECT_DATA_DIR}/types`
+/** The project's tables as types (shared/game-data/format.ts gameDataTypesText), beside the engine's. */
+export const GAME_DATA_TYPES = 'game-data.d.ts'
 export const ENGINE_TSCONFIG = `${TYPES_DIR}/tsconfig.json`
 export const PROJECT_TSCONFIG = 'tsconfig.json'
 const STAMP_FILE = 'engine-types.json'
@@ -79,7 +83,7 @@ export function engineTsconfigText(): string {
         '@dimforge/rapier3d-compat': ['./node_modules/@dimforge/rapier3d-compat'],
       },
     },
-    include: [`../../${BEHAVIORS_DIR}/**/*`, ...GAME_ENTRY_FILES.map((name) => `../../${name}`)],
+    include: [`../../${BEHAVIORS_DIR}/**/*`, ...GAME_ENTRY_FILES.map((name) => `../../${name}`), `./${GAME_DATA_TYPES}`],
   }
   return `// Written by Foliage, rewritten when the engine changes: do not edit (put your own options in the project's tsconfig.json).
 // The engine's types for game code, so editors and the engine's code check see the same API.
@@ -306,6 +310,7 @@ async function runCheck(root: string, options: TypesOptions & { focus?: readonly
     return done({ checked: false, errors: [], note: `Types were not checked: the engine's types could not be set up (${error instanceof Error ? error.message : String(error)}).` })
   }
   if (!(await hasGameCode(root))) return done({ checked: true, errors: [] })
+  await writeGameDataTypes(root).catch(() => undefined)
   const run = await runCompiler(compiler, ['-p', await configFor(root), '--pretty', 'false'], root, CHECK_TIMEOUT_MS)
   if (run.timedOut) return done({ checked: false, errors: [], note: 'Types were not checked: the check took too long.' })
   // "No inputs were found": nothing to check.
@@ -314,6 +319,18 @@ async function runCheck(root: string, options: TypesOptions & { focus?: readonly
     return done({ checked: false, errors: [], note: `Types were not checked: the compiler stopped (${run.output.trim().slice(0, 300) || `exit code ${run.code}`}).` })
   }
   return done({ checked: true, errors: sortTypeErrors(errors, options.focus) })
+}
+
+/** Writes the project's tables as types (`.foliage/types/game-data.d.ts`) when they changed. */
+export async function writeGameDataTypes(root: string): Promise<void> {
+  const tables: Record<string, DataTable> = {}
+  for (const path of await scanDataFiles(root)) {
+    if (!isDataPath(path)) continue
+    const text = await readFile(join(root, ...path.split('/')), 'utf8').catch(() => null)
+    const read = text === null ? null : parseDataTable(text)
+    if (read?.ok) tables[dataIdOf(path)] = read.table
+  }
+  await writeIfChanged(join(root, ...TYPES_DIR.split('/'), GAME_DATA_TYPES), gameDataTypesText(tables))
 }
 
 interface Lane {

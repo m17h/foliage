@@ -16,7 +16,7 @@ import type { EnginePaths } from '../game/engine-paths'
 import { engineFolderLabels } from '../game/builder'
 import { ENTRY_SPECIFIER, generateEntrySource, pickEntryFile, scanBehaviorFiles } from '../game/entry'
 import { toBuildMessages } from '../game/messages'
-import { scanFilterFiles, scanObjectFiles } from '../game/object-files'
+import { scanDataFiles, scanFilterFiles, scanObjectFiles } from '../game/object-files'
 import { gamePlugin } from '../game/resolve'
 
 /** A file of code loaded on demand (`engine/<name>-<hash>.js`, next to game.js). */
@@ -61,6 +61,7 @@ export async function buildExportBundle(
     entryFile,
     objectFiles: await scanObjectFiles(projectRoot),
     filterFiles: await scanFilterFiles(projectRoot),
+    dataFiles: await scanDataFiles(projectRoot),
   })
   const context = { projectRoot, engineFolders: engineFolderLabels(engine) }
   const esbuild = await load()

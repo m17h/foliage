@@ -42,7 +42,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
   for (const note of registry.notes) console.warn(`[game] ${note.message}`)
   // The editor answers "ready" with the controls it has (they may be newer than the saved file);
   // keep them until the runtime exists.
-  const early: { controls?: unknown; sliders?: unknown; filters?: unknown; settings?: string | null } = {}
+  const early: { controls?: unknown; sliders?: unknown; filters?: unknown; settings?: string | null; data: { path: string; doc: unknown }[] } = { data: [] }
   // In the editor the project's saved progress comes from the editor, right after "ready".
   let gotSave: (text: string | null) => void = () => {}
   const savedText = new Promise<string | null>((resolve) => {
@@ -54,6 +54,8 @@ export async function boot(options: GameBootOptions): Promise<void> {
     if (message.type === 'set-controls') early.controls = message.controls
     if (message.type === 'set-sliders') early.sliders = message.sliders
     if (message.type === 'set-filters') early.filters = message.filters
+    // Game data changed in the editor while the game was starting: applied over the files once they are read.
+    if (message.type === 'set-data' && typeof message.path === 'string') early.data.push({ path: message.path, doc: message.doc ?? null })
     // The player's settings come just before the save (runtime/settings.ts), so they are here when it is.
     if (message.type === 'set-settings') early.settings = typeof message.data === 'string' ? message.data : null
     if (message.type === 'set-save') gotSave(typeof message.data === 'string' ? message.data : null)
@@ -107,6 +109,12 @@ export async function boot(options: GameBootOptions): Promise<void> {
   // Screen filters: the editor's (newer than the files) or the project's files.
   if (early.filters !== undefined) runtime.look.fromHost(early.filters)
   else await runtime.look.loadFiles(options.filterFiles ?? [])
+  // Game data (tables, inventories) before any game code: its reads are immediate (runtime/data).
+  await runtime.data.load(options.dataFiles ?? [], async (path) => {
+    const response = await fetch(projectUrl(path), { cache: 'no-store' })
+    return response.ok ? response.text() : null
+  })
+  for (const change of early.data) runtime.data.fromHost(change.path, change.doc)
   // Reusable objects first: game.ts and behaviors may spawn them right away.
   await runtime.objects.load(options.objectFiles ?? [])
   await runtime.runEntry(options.entry)

@@ -539,7 +539,7 @@ copy, merged and reviewed here):
   and after), every part can be left out, what the user changed meanwhile is marked, Claude finishes the
   merge and the overlap check runs; one undo step. Keep or throw away; several experiments of one idea
   can be compared. Claude may suggest one before a big change; the user decides
-- [ ] **Game data** (like RPG Maker's database, but every part the user's own): tables of anything the
+- [x] (done 2026-12-10) **Game data** (like RPG Maker's database, but every part the user's own): tables of anything the
   game has (items, weapons, armor, enemies, skills, classes...) with fields the user names and types
   (stats and more), rows to fill in, change and try out; starting tables offered, never required.
   Inventories with item types and slots the user creates, renames and deletes. Read and changed by game
@@ -1197,3 +1197,13 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   into a copy 2 to 4.5 s (the main process prepares that folder's game code, as when opening any project). A real Haiku turn in a copy of Lantern Hollow changed only the
   copy. Not yet: hand edits made in a copy while its reply ran (with a switch in the middle) are not told apart for
   that reply's undo; macOS hidden editors are not tried; colors in "new color" are words, not swatches.
+- 2026-12-10: 4k, game data: tables (`data/*.data.json`: fields the user names and types, one row per line) and
+  inventories (`data/*.inventory.json`: spaces, slots and what fits each, stats that can change a behavior setting,
+  what a game starts with) on a Data screen (Mod+8; a list with a form per row or a sheet; starting points for items,
+  weapons, armor, enemies, skills, characters, levels, dialogue, vehicles, upgrades, cards, buildings and bag,
+  equipment, hotbar, garage, parts). `game.data` and `game.inventories` in code (rows typed for the type check),
+  saved with progress; changes reach a running or paused game; Pickup and Chest give items; UI documents read them
+  and use, equip, take off, drop and buy ("Make an inventory screen"). Proved with a pixel RPG's gear in Lantern
+  Hollow and a racing game's cars and upgrades in a 3D project (UI tests). For Equipment on characters: a slot's
+  `shows`, the inventory's equip/unequip events and its rows' pictures are the way in (design doc). Not yet: a
+  slider in Tuning for one value of a table, a focused item's name and description in the inventory screen, sell.

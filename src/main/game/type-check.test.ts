@@ -82,6 +82,27 @@ describe.runIf(hasCompiler)('type checking game code', () => {
     expect(existsSync(join(root, TYPES_DIR, 'node_modules', '@types', 'three', 'index.d.ts'))).toBe(true)
   })
 
+  it('types the tables of the project: the fields of a row have their types and a misspelled field is caught', async () => {
+    const weapons = { format: 'foliage.data', version: 1, name: 'Weapons', fields: [{ key: 'name', type: 'text' }, { key: 'attack', type: 'number' }, { key: 'kind', type: 'choice', options: ['sword', 'bow'] }], rows: [{ id: 'iron-sword', name: 'Iron sword', attack: 5, kind: 'sword' }] }
+    const root = await project({
+      'data/weapons.data.json': JSON.stringify(weapons),
+      'game.ts': `import { defineGame } from 'engine'
+export default defineGame((game) => {
+  const sword = game.data.get('weapons', 'iron-sword')
+  const n: number = sword.attack
+  const k: 'sword' | 'bow' | '' = sword.kind
+  console.log(n, k, sword.atack)
+  const other = game.data.get('anything', 'x')
+  console.log(other?.whatever, game.inventories.get('bag').stat('attack', n))
+})
+`,
+    })
+    const result = await check(root)
+    expect(result.checked).toBe(true)
+    expect(result.errors.map((e) => [e.file, e.line, e.code])).toEqual([['game.ts', 6, 2551]])
+    expect(result.errors[0]!.text).toMatch(/'atack' does not exist.*Did you mean 'attack'/)
+  })
+
   it('checks game.ts and code imported from outside behaviors/, and wrong argument types', async () => {
     const root = await project({
       'game.ts': `import { defineGame } from 'engine'\nimport { speed } from './lib/tuning'\nexport default defineGame((game) => { game.events.emit(speed) })\n`,

@@ -235,7 +235,8 @@ export const PROJECT_LAYOUT_GUIDE = `## Project layout
 - \`assets/\` — models, textures, audio, \`*.material.json\`, \`*.effect.json\`;
   reusable objects in \`assets/objects/\` (\`*.object.json\`).
 - \`terrains/\` — terrains; \`sliders.json\` — the Tuning panel's controls;
-  \`filters/\` — screen filters (\`*.filter.json\`);
+  \`filters/\` — screen filters (\`*.filter.json\`); \`data/\` — game data: tables (\`*.data.json\`)
+  and inventories (\`*.inventory.json\`), topic \`data\`;
   \`boards/\` — plan boards (\`*.board.json\`).
 - Game code is TypeScript on the engine's runtime (see Game code). Helper
   modules can live anywhere and are imported with relative paths.

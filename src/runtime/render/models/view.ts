@@ -38,6 +38,7 @@ import type { ModelTemplate } from './template'
 import { AnimationStack } from './anim/stack'
 import { CloakChain } from './cloak'
 import { HeldBlade } from './grip'
+import { ModelGearSet, type ModelWornSpec } from './gear'
 
 export interface ModelPlayOptions {
   /** Seconds to blend from what is playing into this clip. Default 0.2 (0 when nothing plays yet). */
@@ -126,6 +127,9 @@ export class ModelView {
   private cloak: CloakChain | null = null
   /** A blade kept pointing down while clips for empty hands play (the built-in hero's sword), or null. */
   private grip: HeldBlade | null = null
+  /** Gear worn (runtime/gear.ts): item models on bones; made when first worn. */
+  private gearSet: ModelGearSet | null = null
+  private worn: Record<string, ModelWornSpec> = {}
 
   constructor(
     private readonly assets: ModelAssets,
@@ -353,6 +357,7 @@ export class ModelView {
         this.pivot.add(instance)
         this.cloak = CloakChain.attach(instance)
         this.grip = data.bladeBone ? HeldBlade.attach(instance, data.bladeBone) : null
+        this.gearSet?.set(instance, data, this.worn)
         this.animStack?.bind(instance, data.motion?.mapping ?? null)
         this.mixer = new AnimationMixer(instance)
         this.mixer.timeScale = this.component.speed
@@ -642,6 +647,21 @@ export class ModelView {
     else this.cloak?.settle()
   }
 
+  // --- gear -------------------------------------------------------------------------------
+
+  /** Shows items' models on bones (slot -> the item's worn model and the slot's `shows`); {} takes all off. */
+  setGear(worn: Record<string, ModelWornSpec>): void {
+    this.worn = { ...worn }
+    if (!this.gearSet && !Object.keys(worn).length) return
+    this.gearSet ??= new ModelGearSet(this.assets, (message) => this.problem(message))
+    this.gearSet.set(this.instance, this.template, this.worn)
+  }
+
+  /** What is worn now (slot -> item). */
+  get gear(): Record<string, string> {
+    return this.gearSet?.items ?? {}
+  }
+
   // --- bones and bounds ---------------------------------------------------------------------
 
   /** A bone or named node of the model (three's spelling or the file's), or null. */
@@ -688,6 +708,7 @@ export class ModelView {
     this.disposed = true
     this.unsubscribe?.()
     this.unsubscribe = null
+    this.gearSet?.dispose()
     this.clearInstance()
     this.object.removeFromParent()
   }

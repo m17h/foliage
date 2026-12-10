@@ -1193,7 +1193,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   an experiment, Claude's "Try separately?", Bring into my game (objects, art with before and after, code and settings;
   what the user changed too is marked and keeps theirs until they choose; Claude finishes; one undo), keep or throw
   away, kept after a restart. Measured: a hidden editor adds about 710 to 780 MB (it quits after two minutes idle, at
-  most three); switching takes 0.4 to 1.2 s, the first time into a copy 2 to 3.4 s (the main process prepares that
-  folder's game code; the same as opening any project). A real Haiku turn in a copy of Lantern Hollow changed only the
+  most three); switching takes 0.4 to 1.3 s on a quiet machine (up to 3.5 s while other apps load it), the first time
+  into a copy 2 to 4.5 s (the main process prepares that folder's game code, as when opening any project). A real Haiku turn in a copy of Lantern Hollow changed only the
   copy. Not yet: hand edits made in a copy while its reply ran (with a switch in the middle) are not told apart for
   that reply's undo; macOS hidden editors are not tried; colors in "new color" are words, not swatches.

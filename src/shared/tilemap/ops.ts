@@ -72,6 +72,9 @@ export function terrainValue(doc: TilemapDoc, id: string): number {
   const at = doc.terrains.findIndex((t) => t.id === id)
   if (at >= 0) return at + 1
   if (id.includes('#')) {
+    // The same tileset painted again: its terrain is already there (under its short name).
+    const same = doc.terrains.findIndex((t) => t.source === id)
+    if (same >= 0) return same + 1
     const local = id.slice(id.lastIndexOf('#') + 1).replace(/[^a-z0-9-]/g, '-').slice(0, 40) || 'terrain'
     let name = local
     for (let k = 2; doc.terrains.some((t) => t.id === name); k++) name = `${local}-${k}`

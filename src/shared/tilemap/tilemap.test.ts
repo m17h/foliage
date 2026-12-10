@@ -9,6 +9,8 @@ import { atlasFingerprint } from './art/fingerprint'
 import { chunkQuads, MapResolver } from './autotile'
 import { cellInfo, chunkShapes, findPath, mergeRects, WalkGrid } from './query'
 import { applyOps, terrainValue } from './ops'
+import { importedAtlas, TilesetFileSchema } from './imported'
+import { BLOB_MASKS } from './art/shapes'
 import { generateMap, STARTS } from './generate'
 import { renderMap } from './render'
 
@@ -223,6 +225,27 @@ describe('edit operations', () => {
     let path = 0
     for (let x = 0; x < 40; x++) for (let y = 15; y < 28; y++) if (doc.terrains[data.get(0, x, y) - 1]?.id === 'path') path++
     expect(path).toBeGreaterThan(60)
+  })
+
+  it('adds a tileset terrain once however often it is painted (by its full name or its short one)', () => {
+    const { doc, data } = blank(20, 10, 'side')
+    applyOps(doc, data, [{ op: 'fill', terrain: 'art/tiles/meadow.tileset.json#meadow', rect: [0, 5, 10, 5] }])
+    applyOps(doc, data, [{ op: 'fill', terrain: 'art/tiles/meadow.tileset.json#meadow', rect: [10, 6, 10, 4] }, { op: 'stamp', terrain: 'meadow', at: [[3, 4]] }])
+    expect(doc.terrains).toEqual([{ id: 'meadow', source: 'art/tiles/meadow.tileset.json#meadow' }])
+    // A different set with the same short name still gets its own.
+    expect(terrainValue(doc, 'art/other.tileset.json#meadow')).toBe(2)
+    expect(doc.terrains[1]).toEqual({ id: 'meadow-2', source: 'art/other.tileset.json#meadow' })
+  })
+
+  it('makes an outside ground tileset solid in side view (not seen from above), unless it says otherwise', () => {
+    const sheet = { width: 64, height: 64, data: new Uint8ClampedArray(64 * 64 * 4).fill(255) }
+    const tiles = BLOB_MASKS.map((mask, id) => ({ id, mask }))
+    const file = TilesetFileSchema.parse({ type: 'autotile', rule: 'blob47', tileSize: [8, 8], image: 'g.png', columns: 8, tiles })
+    const spec = (f: typeof file, view: 'top' | 'side') => [...importedAtlas('art/g.tileset.json', sheet, f, { tile: 8, look: 'classic', view }).terrains.values()][0]!.spec
+    expect(spec(file, 'side').blocks).toBe(true)
+    expect(spec(file, 'top').blocks).toBe(false)
+    expect(spec({ ...file, oneWay: true }, 'side').blocks).toBe(false)
+    expect(spec({ ...file, blocks: false }, 'side').blocks).toBe(false)
   })
 
   it('names the terrains it knows when one is unknown', () => {

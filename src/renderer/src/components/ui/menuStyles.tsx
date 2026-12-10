@@ -11,11 +11,16 @@ export const menuContentClass = cn(
   floatingSurface,
 )
 
-export const menuItemClass = cn(
-  'group/item relative flex h-6.5 cursor-default items-center gap-2 rounded-sm px-2 text-sm text-fg outline-none select-none',
+const menuRowClass = cn(
+  'group/item relative flex cursor-default gap-2 rounded-sm px-2 text-sm text-fg outline-none select-none',
   'data-highlighted:bg-active data-[state=open]:bg-active',
   'data-disabled:pointer-events-none data-disabled:opacity-40',
 )
+
+export const menuItemClass = cn(menuRowClass, 'h-6.5 items-center')
+
+/** A row with a second line under its label (`description`). */
+export const menuTallItemClass = cn(menuRowClass, 'items-start py-1')
 
 export const menuDangerClass = 'text-danger data-highlighted:bg-danger-soft'
 
@@ -32,13 +37,29 @@ export interface MenuItemContentProps {
   inset?: boolean
   shortcut?: string
   danger?: boolean
+  /** One short plain line under the label, for rows whose difference matters. */
+  description?: string
   children?: ReactNode
   /** Extra trailing content (e.g. submenu chevron). */
   trailing?: ReactNode
 }
 
 /** Icon / label / right-aligned shortcut layout for a menu row. */
-export function MenuItemContent({ icon, inset, shortcut, danger, children, trailing }: MenuItemContentProps) {
+export function MenuItemContent({ icon, inset, shortcut, danger, description, children, trailing }: MenuItemContentProps) {
+  if (description) {
+    return (
+      <>
+        {icon || inset ? <span className={cn(menuIconColumnClass, 'h-4.5', danger ? 'text-danger' : 'text-fg-subtle group-data-highlighted/item:text-fg-muted')}>{icon ? renderIcon(icon, 14) : null}</span> : null}
+        <span className="min-w-0 flex-1">
+          <span className="flex h-4.5 items-center">
+            <span className="min-w-0 flex-1 truncate">{children}</span>
+            {shortcut ? <span className="ml-auto pl-6 text-xs tracking-wide text-fg-subtle">{formatShortcut(shortcut)}</span> : null}
+          </span>
+          <span className="block text-xs leading-4 text-fg-subtle group-data-highlighted/item:text-fg-muted">{description}</span>
+        </span>
+      </>
+    )
+  }
   return (
     <>
       {icon ? (

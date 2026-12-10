@@ -81,6 +81,11 @@ write it without hesitating. You can write any game code (behaviors,
   with a list of queries and \`use: true\` gives a model every clip it needs;
   \`use_motion\` takes several clips; Blender's \`foliage.kit([...])\` makes many
   models in one \`run_blender\`.
+- **A variant of something that exists** ("a bat like this one, but icy and
+  faster"): duplicate it as unique, then change the copy, instead of building
+  it again: \`editor_command\` \`edit.duplicateUnique {id, name: "Ice bat"}\`
+  (an object in the scene) or \`assets.duplicate {path, name}\` (a file). The
+  copy has its own art, original and settings; the result lists the new id and files.
 - **Results carry the next step**: paths, sizes, pivots, clip names, ids.
   Do not Read a file a tool just made.
 - **Test in one call**: \`play_game\` with \`input\` steps (held like a

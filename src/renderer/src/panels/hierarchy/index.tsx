@@ -12,7 +12,6 @@ import {
   ChevronsUpDown,
   ClipboardPaste,
   Copy,
-  CopyPlus,
   Crosshair,
   Ellipsis,
   Eye,
@@ -58,6 +57,7 @@ import { copySelection, pasteObjects } from '@/world/clipboard'
 import { CHEVRON, INDENT, LIST_PAD_TOP, ROW_HEIGHT, ROW_PAD, TreeRow } from './TreeRow'
 import type { RowHandlers } from './TreeRow'
 import { ancestorsOf, flattenTree, getTreeIndex, isWithin, topLevelInOrder } from './tree-model'
+import { DuplicateItems } from '@/duplicate/DuplicateItems'
 import { ObjectMenuItems } from '@/world/ui/ObjectMenu'
 import { countObjects } from '@/world/keys'
 import type { TreeIndex, TreeRow as TreeRowModel } from './tree-model'
@@ -720,9 +720,7 @@ export function HierarchyPanel() {
                 <ContextMenuItem icon={ClipboardPaste} shortcut="Mod+V" onSelect={() => void pasteObjects()}>
                   Paste
                 </ContextMenuItem>
-                <ContextMenuItem icon={CopyPlus} shortcut="Mod+D" onSelect={() => sceneStore.getState().duplicateSelection()}>
-                  Duplicate
-                </ContextMenuItem>
+                <DuplicateItems menu="context" />
                 <ContextMenuItem icon={Trash} shortcut="Delete" danger onSelect={() => sceneStore.getState().deleteSelection()}>
                   {selection.length > 1 ? `Delete ${selection.length} objects` : 'Delete'}
                 </ContextMenuItem>

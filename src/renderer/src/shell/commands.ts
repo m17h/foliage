@@ -50,6 +50,7 @@ import { useWalkableView } from '@/play/walkable-view'
 import { pauseEditStore, pausedEditing } from '@/play/edit/store'
 import { getPauseEditHandle } from '@/play/edit/handle'
 import { duplicateInPausedGame } from '@/play/edit/actions'
+import { DUPLICATE_COMMANDS } from '@/duplicate/commands'
 
 export const FOCUS_AGENT_EVENT = 'foliage:focus-agent-input'
 
@@ -383,6 +384,7 @@ export const COMMANDS = {
     // While the game is paused the copies stand where the originals are in the game (play/edit/actions.ts).
     run: () => (planScreenOpen() ? duplicateBoardSelection() : pausedEditing() && duplicateInPausedGame() > 0 ? undefined : scene().duplicateSelection()),
   },
+  ...DUPLICATE_COMMANDS,
   'edit.delete': {
     label: 'Delete',
     category: 'Edit',

@@ -9,7 +9,7 @@
 import type { BuiltinComponentKey } from '@shared/scene'
 import { BUILTIN_COMPONENT_KEYS, SCENE_FILE_SUFFIX } from '@shared/scene'
 import type { EntityPreset } from '@shared/scene-ops'
-import { editorRpcSchemas, type EditorCommandRow, type EditorRpcMethods, type EditorStateSummary } from '@shared/editor-rpc'
+import { editorRpcSchemas, type EditorCommandRow, type EditorMade, type EditorRpcMethods, type EditorStateSummary } from '@shared/editor-rpc'
 import { rankPalette } from '@/shell/palette'
 import { COMMANDS, canRun, getCommand, runCommand, type CommandId } from '@/shell/commands'
 import { allAddItems, type AddAction } from '@/shell/add-items'
@@ -20,6 +20,10 @@ import { shellStore } from '@/shell/shell-store'
 import { motionSettled } from '@/components/ui/motion'
 import { BUILTIN_META, addComponent } from '@/panels/inspector/section-kit'
 import { worldPaletteRows } from '@/world/palette'
+import { assetsStore } from '@/panels/assets/assets-store'
+import { canDuplicateAsset, copyAsset } from '@/duplicate/assets'
+import { DUPLICATE_ARGS } from '@/duplicate/commands'
+import { makeUnique } from '@/duplicate/world'
 import { repeatStore } from '@/world/repeat-store'
 import { saveAsReusable, editOriginal } from '@/world/actions'
 import { sceneStore } from '@/store/scene'
@@ -91,6 +95,7 @@ const ARGS: Record<string, string> = {
   'world.editOriginal': '{ path? } (default: the selected copy\'s original)',
   'tool.gridSize': '{ size, unit?: "px"|"m" } (2D view: the grid, in image pixels or world units; 3D: the move snapping step, m)',
   'effects.saveMine': SAVE_MINE_ARGS,
+  ...DUPLICATE_ARGS,
 }
 
 const scene = () => sceneStore.getState()
@@ -119,9 +124,12 @@ function num(value: unknown, field: string, min: number, max: number): number | 
   return value
 }
 
+/** A project path as given, in the project's own spelling. */
+const projectPath = (value: unknown) => str(value, 'path').replaceAll('\\', '/').replace(/^\.\//, '')
+
 /** Opens a project file where a person would (double-click in Assets). */
 async function openFile(args: Record<string, unknown>): Promise<void> {
-  const path = str(args.path, 'path').replaceAll('\\', '/').replace(/^\.\//, '')
+  const path = projectPath(args.path)
   const lower = path.toLowerCase()
   if (lower.endsWith(SCENE_FILE_SUFFIX)) {
     if (!(await projectStore.getState().openScene(path))) throw new Error(`Could not open the scene "${path}".`)
@@ -196,7 +204,20 @@ const frames = (n: number) => new Promise<void>((resolve) => {
 })
 
 /** Special forms of commands that open a dialog for a person. */
-async function runWithArgs(id: string, args: Record<string, unknown>): Promise<boolean> {
+async function runWithArgs(id: string, args: Record<string, unknown>): Promise<boolean | EditorMade> {
+  // Awaited, and answered with what was made: "an icy bat like this one" is this call and then tweaks.
+  if (id === 'edit.duplicateUnique') {
+    return makeUnique({ ...(args.id !== undefined ? { ids: [str(args.id, 'id')] } : {}), ...(args.name !== undefined ? { name: str(args.name, 'name') } : {}) })
+  }
+  if (id === 'assets.duplicate') {
+    const path = args.path === undefined ? assetsStore.getState().selected : projectPath(args.path)
+    if (!path) throw new Error('Give the file to duplicate: { path: "art/bat.pixel.json" }.')
+    await projectStore.getState().refreshFiles()
+    if (!canDuplicateAsset(path)) throw new Error(`"${path}" is not a file of the game that can be duplicated (folders, built-in kits and project settings cannot).`)
+    const copy = await copyAsset(path, args.name !== undefined ? { name: str(args.name, 'name') } : {})
+    // The copy of the file asked for comes first.
+    return { objects: [], files: [copy.path, ...copy.files.filter((f) => f !== copy.path)] }
+  }
   if (id === 'world.repeat') {
     if (!canRun('world.repeat')) return false
     const repeat = repeatStore.getState()
@@ -253,7 +274,7 @@ export const editorHandlers: Handlers = {
     if (id === 'edit.undo' || id === 'edit.redo') checkAiUndo(id === 'edit.undo')
     const before = new Set(toastTexts())
     if (id.startsWith('mine:')) await loadMyEffectRows()
-    let ran = await runWithArgs(id, args)
+    const ran = await runWithArgs(id, args)
     if (!ran) {
       const row = rows().find((r) => r.id === id)
       if (!row) {
@@ -263,11 +284,10 @@ export const editorHandlers: Handlers = {
         throw new Error(`No command "${id}".${close.length ? ` Close: ${close.join(', ')}.` : ''} editor_command() lists them.`)
       }
       await row.run(args)
-      ran = true
     }
     await frames(2)
     const said = toastTexts().filter((t) => !before.has(t))
-    return { ...stateSummary(), ran: id, ...(said.length ? { said: said.slice(0, 5) } : {}) }
+    return { ...stateSummary(), ran: id, ...(typeof ran === 'object' ? { made: ran } : {}), ...(said.length ? { said: said.slice(0, 5) } : {}) }
   },
 
   async 'editor.region'({ area = 'window', find }) {

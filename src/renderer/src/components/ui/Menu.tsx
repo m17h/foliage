@@ -26,6 +26,7 @@ import {
   menuItemClass,
   menuLabelClass,
   menuSeparatorClass,
+  menuTallItemClass,
 } from './menuStyles'
 import { ICON_STROKE } from './styles'
 import './ui.css'
@@ -39,6 +40,8 @@ export interface MenuRowProps {
   danger?: boolean
   /** Reserve the icon column so the label aligns with siblings that have icons. */
   inset?: boolean
+  /** One short plain line under the label. Only where rows are easily mixed up and the difference matters (Duplicate, Duplicate as unique). */
+  description?: string
 }
 
 const checkIndicator = <Check size={14} strokeWidth={ICON_STROKE} aria-hidden />
@@ -112,13 +115,14 @@ export function DropdownMenuItem({
   shortcut,
   danger,
   inset,
+  description,
   className,
   children,
   ...rest
 }: ComponentProps<typeof DM.Item> & MenuRowProps) {
   return (
-    <DM.Item className={cn(menuItemClass, danger && menuDangerClass, className)} {...rest}>
-      <MenuItemContent icon={icon} inset={inset} shortcut={shortcut} danger={danger}>
+    <DM.Item className={cn(description ? menuTallItemClass : menuItemClass, danger && menuDangerClass, className)} {...rest}>
+      <MenuItemContent icon={icon} inset={inset} shortcut={shortcut} danger={danger} description={description}>
         {children}
       </MenuItemContent>
     </DM.Item>
@@ -253,13 +257,14 @@ export function ContextMenuItem({
   shortcut,
   danger,
   inset,
+  description,
   className,
   children,
   ...rest
 }: ComponentProps<typeof CM.Item> & MenuRowProps) {
   return (
-    <CM.Item className={cn(menuItemClass, danger && menuDangerClass, className)} {...rest}>
-      <MenuItemContent icon={icon} inset={inset} shortcut={shortcut} danger={danger}>
+    <CM.Item className={cn(description ? menuTallItemClass : menuItemClass, danger && menuDangerClass, className)} {...rest}>
+      <MenuItemContent icon={icon} inset={inset} shortcut={shortcut} danger={danger} description={description}>
         {children}
       </MenuItemContent>
     </CM.Item>

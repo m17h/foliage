@@ -4,11 +4,12 @@
  * scene, one the game made, a piece of the game's UI); every item is one
  * the rest of the editor has too, with the same words and keys.
  */
-import { ArrowUpToLine, Code2, CopyPlus, Crosshair, MapPin, ScanSearch, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowUpToLine, Code2, Crosshair, MapPin, ScanSearch, Sparkles, Trash2 } from 'lucide-react'
 import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui'
 import { findEntity } from '@shared/scene-ops'
 import { runCommand, shortcutOf } from '@/shell/commands'
 import { useSceneStore } from '@/store/scene'
+import { DuplicateItems } from '@/duplicate/DuplicateItems'
 import { askAboutSelection, madeAt, movedTo, selectMaker, startHere, viewCodeAt } from './actions'
 import { getPauseEditHandle } from './handle'
 import { usePauseEdit } from './store'
@@ -85,9 +86,7 @@ export function ObjectMenuItems() {
           Select {parent.name}
         </DropdownMenuItem>
       ) : null}
-      <DropdownMenuItem icon={CopyPlus} shortcut={shortcutOf('edit.duplicate')} onSelect={() => runCommand('edit.duplicate')}>
-        Duplicate
-      </DropdownMenuItem>
+      <DuplicateItems menu="dropdown" />
       <DropdownMenuItem icon={Trash2} danger shortcut={shortcutOf('edit.delete')} onSelect={() => runCommand('edit.delete')}>
         Delete
       </DropdownMenuItem>

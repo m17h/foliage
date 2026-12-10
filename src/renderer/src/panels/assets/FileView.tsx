@@ -15,6 +15,7 @@ import { AssetThumb } from '../sprites/AssetThumb'
 import { ModelThumb } from './ModelThumb'
 import { MaterialThumb } from '@/surfaces/MaterialThumb'
 import { isMaterialPath } from '@shared/material'
+import { splitAssetPath } from '@shared/duplicate/rules'
 import { KIND_INFO, fileKind, formatSize, hasThumbnail } from './file-types'
 import { parentFolder } from './file-index'
 import { ObjectThumb } from '@/world/ui/ObjectThumb'
@@ -45,9 +46,52 @@ interface ItemProps {
   onPointerDown: (event: MouseEvent, path: string) => void
   onOpen: (node: FileNode) => void
   onDragStart: (event: DragEvent, node: FileNode) => void
+  /** The name of a fresh duplicate is being typed here: called once with what was typed (the old name: keep it). */
+  onName: ((name: string) => void) | null
 }
 
-const Tile = memo(function Tile({ node, selected, dropTarget, focused, open, onPointerDown, onOpen, onDragStart, width, left, top }: ItemProps & { width: number; left: number; top: number }) {
+/** The name of a fresh duplicate, selected for typing. Enter or a click elsewhere keeps what is typed, Esc the name it has. */
+function NameField({ node, onName, className }: { node: FileNode; onName: (name: string) => void; className?: string }) {
+  const { stem, ending } = splitAssetPath(node.path)
+  const [name, setName] = useState(stem)
+  const done = useRef(false)
+  const finish = (value: string, refocus: boolean, field: HTMLElement) => {
+    if (done.current) return
+    done.current = true
+    // The list keeps the keyboard, so arrows and Enter go on from here.
+    if (refocus) field.closest<HTMLElement>('[role="listbox"]')?.focus()
+    onName(value)
+  }
+  return (
+    <input
+      ref={(el) => {
+        if (el && document.activeElement !== el && !done.current) {
+          el.focus()
+          el.select()
+        }
+      }}
+      value={name}
+      aria-label={`Name of the copy (${ending})`}
+      title={`${name}${ending}`}
+      spellCheck={false}
+      maxLength={80}
+      data-ui-consume-escape
+      data-testid="asset-name"
+      onChange={(event) => setName(event.target.value)}
+      onPointerDown={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onBlur={(event) => finish(event.currentTarget.value, false, event.currentTarget)}
+      onKeyDown={(event) => {
+        event.stopPropagation()
+        if (event.key === 'Enter') finish(event.currentTarget.value, true, event.currentTarget)
+        else if (event.key === 'Escape') finish(stem, true, event.currentTarget)
+      }}
+      className={cn('h-5 rounded-sm border border-accent-line bg-raised px-1 text-xs text-fg outline-none', className)}
+    />
+  )
+}
+
+const Tile = memo(function Tile({ node, selected, dropTarget, focused, open, onPointerDown, onOpen, onDragStart, onName, width, left, top }: ItemProps & { width: number; left: number; top: number }) {
   const info = KIND_INFO[fileKind(node)]
   const Icon = info.icon
   const picture = hasThumbnail(node)
@@ -61,7 +105,7 @@ const Tile = memo(function Tile({ node, selected, dropTarget, focused, open, onP
       title={node.path}
       onPointerDown={(event) => onPointerDown(event, node.path)}
       onDoubleClick={() => onOpen(node)}
-      draggable={node.kind === 'file'}
+      draggable={node.kind === 'file' && !onName}
       onDragStart={(event) => onDragStart(event, node)}
       onDragEnd={clearAssetDrag}
       style={{ left, top, width, height: TILE_H }}
@@ -97,12 +141,16 @@ const Tile = memo(function Tile({ node, selected, dropTarget, focused, open, onP
           />
         ) : null}
       </div>
-      <MiddleTruncate
-        text={node.name}
-        width={width - 12}
-        fontSize={11}
-        className={cn('max-w-full text-center text-xs', selected ? 'text-fg' : 'text-fg-muted')}
-      />
+      {onName ? (
+        <NameField node={node} onName={onName} className="w-full text-center" />
+      ) : (
+        <MiddleTruncate
+          text={node.name}
+          width={width - 12}
+          fontSize={11}
+          className={cn('max-w-full text-center text-xs', selected ? 'text-fg' : 'text-fg-muted')}
+        />
+      )}
     </div>
   )
 })
@@ -116,6 +164,7 @@ const ListRow = memo(function ListRow({
   onPointerDown,
   onOpen,
   onDragStart,
+  onName,
   top,
   nameWidth,
   showFolder,
@@ -133,7 +182,7 @@ const ListRow = memo(function ListRow({
       title={node.path}
       onPointerDown={(event) => onPointerDown(event, node.path)}
       onDoubleClick={() => onOpen(node)}
-      draggable={node.kind === 'file'}
+      draggable={node.kind === 'file' && !onName}
       onDragStart={(event) => onDragStart(event, node)}
       onDragEnd={clearAssetDrag}
       style={{ transform: `translateY(${top}px)`, height: LIST_ROW }}
@@ -158,7 +207,7 @@ const ListRow = memo(function ListRow({
           <Icon size={14} strokeWidth={ICON_STROKE} aria-hidden className={cn('shrink-0', info.tone)} />
         )}
         <span className="flex min-w-0 flex-1 items-center gap-2">
-          <MiddleTruncate text={node.name} width={nameWidth} fontSize={12} className="min-w-0" />
+          {onName ? <NameField node={node} onName={onName} className="w-64" /> : <MiddleTruncate text={node.name} width={nameWidth} fontSize={12} className="min-w-0" />}
           {open ? <span className="shrink-0 rounded-sm bg-accent-soft px-1.5 text-2xs leading-4 font-medium text-accent-hover">Open</span> : null}
         </span>
         {showFolder ? (
@@ -226,7 +275,12 @@ export function FileView({
   onUp,
   ariaLabel,
   dropTarget = null,
+  naming = null,
+  onName,
 }: {
+  /** A fresh duplicate whose name is being typed, and what to do with the name. */
+  naming?: string | null
+  onName?: (name: string) => void
   items: FileNode[]
   mode: ViewMode
   selected: string | null
@@ -275,14 +329,15 @@ export function FileView({
     if (at >= 0) virtualizer.scrollToIndex(Math.floor(at / cols), { align: 'auto' })
   }, [at, cols, virtualizer])
 
-  const latest = useRef({ onSelect, onOpen })
-  latest.current = { onSelect, onOpen }
+  const latest = useRef({ onSelect, onOpen, onName })
+  latest.current = { onSelect, onOpen, onName }
   const [stable] = useState(() => ({
     pointerDown: (event: MouseEvent, path: string) => {
       if (event.button === 0 || event.button === 2) latest.current.onSelect(path)
     },
     open: (node: FileNode) => latest.current.onOpen(node),
     dragStart: startDrag,
+    name: (name: string) => latest.current.onName?.(name),
   }))
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -388,6 +443,7 @@ export function FileView({
                     onPointerDown={stable.pointerDown}
                     onOpen={stable.open}
                     onDragStart={stable.dragStart}
+                    onName={node.path === naming ? stable.name : null}
                   />
                 )
               }
@@ -405,7 +461,8 @@ export function FileView({
                   open={node.path === openPath}
                   onPointerDown={stable.pointerDown}
                   onOpen={stable.open}
-                    onDragStart={stable.dragStart}
+                  onDragStart={stable.dragStart}
+                  onName={node.path === naming ? stable.name : null}
                 />
               ))
             })

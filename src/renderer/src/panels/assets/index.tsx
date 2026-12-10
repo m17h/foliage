@@ -7,12 +7,16 @@
  * folder, context menu, File menu) or by dragging them from the file manager
  * onto a folder (or anywhere: the folder shown). At the project root they go
  * to assets/. Afterwards they are shown and selected.
+ *
+ * Duplicate (right click, Mod+D while the panel has the keyboard) makes an
+ * independent copy next to the file, its name open for typing (duplicate/).
  */
 import { isSoundDropPath } from '@/sound/viewport'
 import { togglePreview } from '@/sound/preview'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Copy,
+  CopyPlus,
   ExternalLink,
   Flame,
   FileCode,
@@ -37,7 +41,7 @@ import {
   BookmarkPlus,
   Upload,
 } from 'lucide-react'
-import type { DragEvent, MouseEvent, ReactNode } from 'react'
+import type { DragEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import type { FileNode } from '@shared/project'
 import {
   Button,
@@ -100,6 +104,8 @@ import { AssetObjectMenuItems, useStarterKitShown, withStarterKit } from '@/worl
 import { useSceneKit } from '@/kit2d/actions'
 import { isObjectPath } from '@shared/objects/format'
 import { editOriginal } from '@/world/actions'
+import { canDuplicateAsset, duplicateAsset, nameCopy } from '@/duplicate/assets'
+import { isTypingTarget, matchShortcut } from '@/shell/shortcuts'
 import { importDestination } from './import-model'
 import { codeViewEntry } from '../code/code-model'
 import { openCodeView } from '../code/code-store'
@@ -189,6 +195,8 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
     setQuery('')
     setFolder(revealRequest.folder)
     setPendingSelect(revealRequest.paths[0] ?? null)
+    // Done once: opening the panel again later does not jump back here.
+    useAssetsStore.setState({ reveal: null })
   }, [revealRequest])
   useEffect(() => {
     if (pendingSelect && index.byPath.has(pendingSelect)) {
@@ -197,8 +205,11 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
     }
   }, [pendingSelect, index])
 
-  // Reset when another project opens.
+  // Reset when another project opens (not when the panel does: it may have been opened to show a file).
+  const shownProject = useRef(project?.path)
   useEffect(() => {
+    if (shownProject.current === project?.path) return
+    shownProject.current = project?.path
     setFolder('')
     setQuery('')
     setSelected(null)
@@ -230,6 +241,10 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   const selectedNode = selected ? index.byPath.get(selected) : undefined
   const selectedVisible = !!selectedNode && items.includes(selectedNode)
   const effectiveSelected = selectedVisible ? selected : null
+  // Duplicate in Find and for Claude acts on it.
+  useEffect(() => useAssetsStore.setState({ selected: effectiveSelected }), [effectiveSelected])
+  // A fresh duplicate: its name is open for typing on its tile.
+  const naming = useAssetsStore((s) => s.naming)
 
   const setView = (mode: ViewMode) => {
     setViewState(mode)
@@ -438,6 +453,11 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
             <ContextMenuSeparator />
           </>
         ) : null}
+        {canDuplicateAsset(node.path) ? (
+          <ContextMenuItem icon={CopyPlus} shortcut="Mod+D" onSelect={() => void duplicateAsset(node.path)} data-testid="menu-assets.duplicate">
+            Duplicate
+          </ContextMenuItem>
+        ) : null}
         <ContextMenuItem icon={ExternalLink} onSelect={() => void reveal(node.path)}>
           Show in file manager
         </ContextMenuItem>
@@ -495,6 +515,16 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
     void importPaths(droppedPaths(event.dataTransfer), destination)
   }
 
+  // While Assets has the keyboard, Duplicate means the file here, not the object in the world. A file
+  // has no linked duplicate, so the "as unique" key does the same.
+  const onPanelKeyDown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || isTypingTarget(event.target)) return
+    const command = matchShortcut(event.nativeEvent)
+    if ((command !== 'edit.duplicate' && command !== 'edit.duplicateUnique') || !effectiveSelected) return
+    event.preventDefault()
+    if (!event.repeat) void duplicateAsset(effectiveSelected)
+  }
+
   const contextTarget = (event: MouseEvent) => {
     const el = (event.target as Element).closest('[data-path]')
     setContextPath(el ? el.getAttribute('data-path') : null)
@@ -515,6 +545,7 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
       ref={panelRef}
       aria-label="Assets"
       className="relative"
+      onKeyDown={onPanelKeyDown}
       onDragOver={onFileDragOver}
       onDragLeave={onFileDragLeave}
       onDrop={onFileDrop}
@@ -635,6 +666,10 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
                   onSelect={setSelected}
                   onOpen={open}
                   onUp={goUp}
+                  naming={naming?.path ?? null}
+                  onName={(name) => {
+                    if (naming) void nameCopy(naming, name)
+                  }}
                   ariaLabel={searching ? 'Search results' : `Contents of ${currentFolder || rootName}`}
                   dropTarget={dropTarget}
                 />

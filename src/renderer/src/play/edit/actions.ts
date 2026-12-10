@@ -86,16 +86,13 @@ export function startHere(ids: readonly string[]): number {
 }
 
 /**
- * Duplicate while paused: the copies stand where the originals are in the game now, a little to the
- * side (to the right of the view), and that is their start. One undo step, the copies selected.
+ * The scene with duplicates of objects made while paused: they stand where the originals are in the
+ * game now, a little to the side (to the right of the view), and that is their start. Null: not live.
  */
-export function duplicateInPausedGame(): number {
-  const store = sceneStore.getState()
-  const doc = store.doc
-  if (!doc || !sceneIsLive(store.path)) return 0
-  const tops = topLevelOnly(doc, store.selection)
+export function copiesInPausedGame(doc: SceneDoc, tops: readonly string[]): { doc: SceneDoc; newIds: string[] } | null {
+  if (!sceneIsLive(sceneStore.getState().path)) return null
   const result = duplicateEntities(doc, tops)
-  if (!result.newIds.length) return 0
+  if (!result.newIds.length) return null
   const edit = pauseEditStore.getState()
   const flat = !!edit.view?.flat
   const step = startStep()
@@ -122,7 +119,15 @@ export function duplicateInPausedGame(): number {
     const position: Vec3 = [live.position[0] + shift.x, live.position[1] + shift.y, flat ? live.position[2] : live.position[2] + shift.z]
     next = updateEntity(next, copyId, { transform: roundedStart({ ...live, position }, step) })
   })
-  store.commit(result.newIds.length === 1 ? 'Duplicate object' : 'Duplicate objects', () => next)
+  return { doc: next, newIds: result.newIds }
+}
+
+/** Duplicate while paused (`copiesInPausedGame`): one undo step, the copies selected. */
+export function duplicateInPausedGame(): number {
+  const store = sceneStore.getState()
+  const result = store.doc ? copiesInPausedGame(store.doc, topLevelOnly(store.doc, store.selection)) : null
+  if (!result) return 0
+  store.commit(result.newIds.length === 1 ? 'Duplicate object' : 'Duplicate objects', () => result.doc)
   store.select(result.newIds)
   return result.newIds.length
 }

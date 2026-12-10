@@ -51,7 +51,7 @@ keyDisplayName('ShiftLeft') // "Left Shift" · keyDisplayName('Mouse0') // "Left
 <SegmentedControl value onValueChange options={[{ value, label, icon, tooltip, shortcut }]} size fullWidth />
 
 <DropdownMenu><DropdownMenuTrigger asChild>…</DropdownMenuTrigger><DropdownMenuContent align="start|end">
-  <DropdownMenuItem icon={Copy} shortcut="Mod+D" danger inset disabled onSelect />
+  <DropdownMenuItem icon={Copy} shortcut="Mod+D" danger inset disabled onSelect description="one short plain line" />   // description: only for rows easily mixed up
   <DropdownMenuCheckboxItem checked onCheckedChange shortcut />  <DropdownMenuRadioGroup value onValueChange><DropdownMenuRadioItem value /></…>
   <DropdownMenuLabel inset />  <DropdownMenuSeparator />  <DropdownMenuGroup />
   <DropdownMenuSub><DropdownMenuSubTrigger icon>…</DropdownMenuSubTrigger><DropdownMenuSubContent>…</DropdownMenuSubContent></DropdownMenuSub>
@@ -125,7 +125,9 @@ return <Appear motion="drop" className="absolute top-2 …">…</Appear>      //
 | Say | For | Not |
 | --- | --- | --- |
 | object | anything in a scene | entity, node, actor |
-| Duplicate (Mod+D) | a copy made right here | clone |
+| Duplicate (Mod+D) | one more of the same, made right here: in the world it shares the original's assets (edit the asset and both change); in Assets it is a new file of its own | clone |
+| Duplicate as unique (Mod+Shift+D) | in the world: a copy with assets of its own (edit one and the other stays the same). Not offered for something that shares nothing, where Duplicate does the same | variant, make unique, deep copy |
+| asset | a file in Assets that objects are made of: a picture, a model, a reusable object's original | resource |
 | Copy, Cut, Paste (Mod+C, X, V) | through the clipboard; Paste puts things at the pointer; "Paste in place" where they were | |
 | reusable object | an object saved to `assets/objects` to place many times ("Save as reusable") | prefab, template |
 | copy (noun), "Copy of Crate" | a placed copy of a reusable object; its file is "the original" ("Edit original", "Unlink") | instance |

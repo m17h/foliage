@@ -61,6 +61,29 @@ original) and the place brush.
   update_entity with components {"copyOf": null} on the copy's root.
 - Change the original: edit the .object.json; open scenes follow at once.
 
+### A variant: duplicate as unique
+
+"An enemy like this one, but icy and faster" starts from the one there is:
+
+1. \`editor_command({ id: "edit.duplicateUnique", args: { id: "e_bat", name: "Ice bat" } })\`
+   answers \`Made: object e_x1 "Ice bat"; files art/ice-bat.pixel.json, ...\`.
+   The new object shares nothing with the old one: a copy of a reusable object
+   has a new original (its own changes already in it), and every picture,
+   character, model, material, effect, sound recipe and map it is made of is
+   copied. Built-in art, code, recordings, palettes, animation packs, tile sets
+   and the objects its behaviors spawn stay shared.
+2. Change the copies: recolor its art (pixel tools, the bake recipe's
+   \`colors\`), its settings (\`update_entity\` for this one; its .object.json for
+   every Ice bat placed later), then move it (it stands where the old one does).
+
+A file without an object in the scene (or a scene: "a second level like this
+one"): \`editor_command({ id: "assets.duplicate", args: { path:
+"assets/objects/bat.object.json", name: "Ice bat" } })\` makes the same kind of
+independent copy next to it; the first file listed is the copy of \`path\`. Never
+copy these files by hand: they name each other and an object needs a new id.
+\`edit.duplicate\` (no args) makes one more of the same: use it, or
+place_objects, when they should stay alike.
+
 ### Placing (place_objects)
 
 Everything stands on the surface below it (terrain, Shapes, models), not at

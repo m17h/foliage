@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { HelpButton } from '@/learn/HelpButton'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
-import { CircleAlert, Clapperboard, FolderOpen, Info, PersonStanding, Plus, Redo2, Sparkles, TriangleAlert, Undo2, X } from 'lucide-react'
+import { CircleAlert, Clapperboard, FolderOpen, Info, PersonStanding, Plus, Redo2, Shirt, Sparkles, TriangleAlert, Undo2, X } from 'lucide-react'
 import { Button, EmptyState, ICON_STROKE, IconButton, SegmentedControl, Spinner, Tooltip, toast, Collapse } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
@@ -41,6 +41,8 @@ import { openNewCharacterDialog } from './character-store'
 import { SplitReviewBanner } from './SplitReview'
 import { screenKeyDown } from './keyboard'
 import { PlaceInSceneButton } from '@/shell/PlaceInScene'
+import { GearView } from './gear/GearView'
+import { useGear } from './gear/state'
 import './character.css'
 
 export function CharacterScreen() {
@@ -188,6 +190,7 @@ function Editor({ s }: { s: Session }) {
   usePlayback()
   const hostRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(1200)
+  const gear = useGear((st) => st.on)
   const partsOpen = useCharacter((st) => st.partsOpen)
   const inspectorOpen = useCharacter((st) => st.inspectorOpen)
   useEffect(() => {
@@ -202,10 +205,11 @@ function Editor({ s }: { s: Session }) {
   const tight = width < 860
 
   return (
-    <div ref={hostRef} className="flex min-h-0 flex-1 flex-col" onKeyDown={(e: ReactKeyboardEvent) => screenKeyDown(e, s)}>
+    <div ref={hostRef} className="flex min-h-0 flex-1 flex-col" onKeyDown={(e: ReactKeyboardEvent) => (gear ? gearKeyDown(e) : screenKeyDown(e, s))}>
       <Header s={s} path={s.path} compact={tight} />
       <Banners s={s} />
-      <div className="relative flex min-h-0 flex-1">
+      {gear ? <GearView key="gear" /> : null}
+      <div className={cn('relative min-h-0 flex-1', gear ? 'hidden' : 'flex')}>
         <Collapse open={!narrow || partsOpen} axis="x" anchor="end" className={narrow ? 'absolute inset-y-0 left-0 z-20 shadow-dialog' : undefined}>
           <PartsPanel onClose={narrow ? () => characterStore.getState().set({ partsOpen: false }) : undefined} />
         </Collapse>
@@ -261,6 +265,7 @@ function ModeChip({ s }: { s: Session }) {
 
 function Header({ s, path, compact }: { s: Session | null; path: string; compact?: boolean }) {
   const mode = useCharacter((st) => st.mode)
+  const gear = useGear((st) => st.on)
   const canUndo = useRigsStore((st) => !!st.files[path]?.past.length)
   const canRedo = useRigsStore((st) => !!st.files[path]?.future.length)
   const undoLabel = useRigsStore((st) => st.files[path]?.past.at(-1)?.label ?? null)
@@ -275,14 +280,19 @@ function Header({ s, path, compact }: { s: Session | null; path: string; compact
         <span className="hidden truncate text-xs text-fg-subtle @min-[1050px]/char:inline">{path}</span>
       </div>
       {s ? (
-        <SegmentedControl<EditMode>
+        <SegmentedControl<EditMode | 'gear'>
           className="ml-2 shrink-0"
-          value={mode}
-          onValueChange={(m) => characterStore.getState().setMode(m)}
+          value={gear ? 'gear' : mode}
+          onValueChange={(m) => {
+            useGear.getState().setOn(m === 'gear')
+            if (m !== 'gear') characterStore.getState().setMode(m)
+            else characterStore.getState().set({ playing: false, playTick: null })
+          }}
           aria-label="What dragging changes"
           options={[
             { value: 'rest', label: compact ? 'Rest' : 'Rest pose', icon: PersonStanding, tooltip: 'Build the character: place parts and joints. Changes show in every animation' },
             { value: 'animate', label: 'Animate', icon: Clapperboard, tooltip: 'Pose the character on frames of an animation' },
+            { value: 'gear', label: 'Gear', icon: Shirt, tooltip: 'Try armor, clothes and weapons on: see them in every facing and animation, and fit them' },
           ]}
         />
       ) : null}
@@ -420,3 +430,11 @@ function Banners({ s }: { s: Session }) {
   )
 }
 
+/** Keys in the Gear view: Escape goes back to the world; the view handles its own (arrows, Space). */
+function gearKeyDown(event: ReactKeyboardEvent): void {
+  if (event.defaultPrevented || event.key !== 'Escape') return
+  const target = event.target as HTMLElement
+  if (target.closest('input, textarea, [contenteditable=true]')) return
+  event.preventDefault()
+  shellStore.getState().setScreen('world')
+}

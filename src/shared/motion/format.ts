@@ -42,6 +42,8 @@ export const MotionSidecarSchema = z.object({
   /** Humanoid slot -> bone of this model ("" leaves the slot out). Only overrides; the rest is automatic. */
   map: z.record(z.string(), z.string().max(200)).default({}),
   retarget: RetargetSettingsSchema.default({}),
+  /** Where gear shows on this model: slot -> bone, offset, turn, fits (shared/gear/model.ts, read leniently there). */
+  gear: z.record(z.string(), z.unknown()).optional(),
 })
 export type MotionSidecar = z.infer<typeof MotionSidecarSchema>
 
@@ -68,6 +70,7 @@ export function sidecarText(sidecar: MotionSidecar): string {
   const out: Record<string, unknown> = { libraries: sidecar.libraries }
   if (Object.keys(sidecar.map).length) out.map = Object.fromEntries(Object.entries(sidecar.map).sort(([a], [b]) => a.localeCompare(b)))
   if (Object.keys(sidecar.retarget).length) out.retarget = sidecar.retarget
+  if (sidecar.gear && Object.keys(sidecar.gear).length) out.gear = sidecar.gear
   return `${JSON.stringify(out, null, 2)}\n`
 }
 

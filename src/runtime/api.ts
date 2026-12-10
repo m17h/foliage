@@ -660,6 +660,15 @@ export interface SpriteRig {
   equip(part: string, variant: string | null): void
   /** Shows another project image as a part ('' hides the part); null restores the part's own images. */
   setPartImage(part: string, image: string | null): void
+  /**
+   * Gear: shows an item of game data ("armor/iron-helmet") in a slot ("head") on this character, where
+   * the character's `gear` says (else where the inventory slot's "shows" points); null takes it off.
+   * Things the player equips through `game.inventories` show by themselves; this is for anyone else
+   * (an NPC). Its part is "gear:<slot>": `point('gear:hand')` is where the item's grip is.
+   */
+  wear(slot: string, item: string | null): void
+  /** What is worn now: slot -> "table/id" (equipped through inventories or `wear`). */
+  readonly worn: Readonly<Record<string, string>>
   /** Calls `fn` when an animation reaches a frame with this event ("*" for every event). Returns a function that stops listening. */
   on(event: string, fn: (event: string, animation: string) => void): () => void
   /**

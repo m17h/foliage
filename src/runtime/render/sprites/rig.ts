@@ -17,6 +17,8 @@ import { restPose, type Pose } from '@shared/rig/evaluate'
 import { animationForView, defaultView, rigForView, rigViews } from '@shared/rig/views'
 import type { PixelImage } from '@shared/rig/image'
 import { loadRig, type LoadedRig, type RigLoadIO } from '@shared/rig/load'
+import { loadLook, lookKey, type ColorSwap, type GearLook } from '@shared/gear/look'
+import { wearGear, type WornItem } from '@shared/gear/wear'
 
 /** Serializable runtime changes of a character. */
 export interface RigOverridesSpec {
@@ -24,6 +26,20 @@ export interface RigOverridesSpec {
   variants?: Record<string, string>
   /** Part -> project-relative image shown instead ('' hides the part). */
   images?: Record<string, string>
+  /** Gear worn (shared/gear): slot -> the item and its look. */
+  gear?: Record<string, WornSpec>
+}
+
+/** One thing worn on a layered character, as the sprite asks for it. */
+export interface WornSpec {
+  /** "table/id" (the character's fits are by item). */
+  item: string
+  /** Project path of its look (a picture or a sprite sheet); '' when it has none. */
+  look: string
+  /** Exact color swaps of the look. */
+  colors?: ColorSwap[]
+  /** The inventory slot's `shows`, used when the character has no place for the slot. */
+  hint?: string
 }
 
 const KEY_MARK = '#rig='
@@ -32,16 +48,17 @@ const KEY_MARK = '#rig='
 export function rigAssetKey(path: string, spec: RigOverridesSpec | null | undefined): string {
   const variants = Object.entries(spec?.variants ?? {}).sort(([a], [b]) => a.localeCompare(b))
   const images = Object.entries(spec?.images ?? {}).sort(([a], [b]) => a.localeCompare(b))
-  if (!variants.length && !images.length) return path
-  return `${path}${KEY_MARK}${JSON.stringify({ v: Object.fromEntries(variants), i: Object.fromEntries(images) })}`
+  const gear = Object.entries(spec?.gear ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  if (!variants.length && !images.length && !gear.length) return path
+  return `${path}${KEY_MARK}${JSON.stringify({ v: Object.fromEntries(variants), i: Object.fromEntries(images), ...(gear.length ? { g: Object.fromEntries(gear) } : {}) })}`
 }
 
 export function parseRigAssetKey(key: string): { path: string; spec: RigOverridesSpec } {
   const at = key.indexOf(KEY_MARK)
   if (at < 0) return { path: key, spec: {} }
   try {
-    const raw = JSON.parse(key.slice(at + KEY_MARK.length)) as { v?: Record<string, string>; i?: Record<string, string> }
-    return { path: key.slice(0, at), spec: { variants: raw.v ?? {}, images: raw.i ?? {} } }
+    const raw = JSON.parse(key.slice(at + KEY_MARK.length)) as { v?: Record<string, string>; i?: Record<string, string>; g?: Record<string, WornSpec> }
+    return { path: key.slice(0, at), spec: { variants: raw.v ?? {}, images: raw.i ?? {}, ...(raw.g ? { gear: raw.g } : {}) } }
   } catch {
     return { path: key.slice(0, at), spec: {} }
   }
@@ -114,6 +131,8 @@ interface Base {
   promise: Promise<LoadedRig>
   composer: RigComposer | null
   files: Set<string>
+  /** Pixels of gear parts (by source key); the composer asks here first. Keys never change meaning, so caches stay right. */
+  gear: Map<string, PixelImage>
 }
 
 const yieldToFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
@@ -129,10 +148,26 @@ export class RigLibrary {
 
   forget(file: string): void {
     for (const [path, base] of this.bases) if (base.files.has(file) || path === file) this.bases.delete(path)
+    for (const [key, look] of this.looks) if (key === file || key.startsWith(file + '|') || (look.files ?? []).includes(file)) this.looks.delete(key)
   }
 
   clear(): void {
     this.bases.clear()
+    this.looks.clear()
+  }
+
+  /** Looks of worn things, by look key (a file and its colors). */
+  private looks = new Map<string, GearLook>()
+
+  private async look(spec: WornSpec): Promise<GearLook> {
+    const colors = spec.colors ?? []
+    const key = lookKey(spec.look, colors)
+    let look = this.looks.get(key)
+    if (!look) {
+      look = await loadLook(spec.look, this.io, colors)
+      this.looks.set(key, look)
+    }
+    return look
   }
 
   private base(path: string): Base {
@@ -143,7 +178,7 @@ export class RigLibrary {
         for (const f of loaded.files) files.add(f)
         return loaded
       })
-      base = { promise, composer: null, files }
+      base = { promise, composer: null, files, gear: new Map() }
       this.bases.set(path, base)
       promise.catch(() => {
         if (this.bases.get(path) === base) this.bases.delete(path)
@@ -156,14 +191,38 @@ export class RigLibrary {
   async build(key: string): Promise<{ info: RigSheetInfo; files: string[]; warnings: string[] }> {
     const { path, spec } = parseRigAssetKey(key)
     const base = this.base(path)
-    const loaded = await base.promise
-    const composer = (base.composer ??= new RigComposer(loaded.lookup))
+    let loaded = await base.promise
+    const gearImages = base.gear
+    const plain = loaded.lookup
+    const composer = (base.composer ??= new RigComposer((source) => (typeof source === 'string' ? gearImages.get(source) : undefined) ?? plain(source)))
     const warnings = [...loaded.warnings]
     const overrides: RigOverrides = {}
     if (spec.variants && Object.keys(spec.variants).length) overrides.variants = spec.variants
     const files = new Set(base.files)
+    // Gear: extra parts riding on the character's parts (shared/gear/wear.ts).
+    if (spec.gear && Object.keys(spec.gear).length) {
+      const worn: WornItem[] = []
+      for (const [slot, w] of Object.entries(spec.gear)) {
+        let look: GearLook | null = null
+        if (w.look) {
+          try {
+            look = await this.look(w)
+            for (const f of look.files ?? [w.look]) files.add(f)
+          } catch (error) {
+            files.add(w.look)
+            warnings.push(`the look "${w.look}" of ${w.item} (worn in "${slot}") could not be loaded (${error instanceof Error ? error.message : String(error)})`)
+          }
+        }
+        worn.push({ slot, item: w.item, look, ...(w.hint ? { hint: w.hint } : {}) })
+      }
+      const dressed = wearGear(loaded.rig, worn, plain)
+      for (const [key, image] of dressed.images) gearImages.set(key, image)
+      if (dressed.hidden.length) overrides.hidden = dressed.hidden
+      const lookup: LoadedRig['lookup'] = (source) => (typeof source === 'string' ? gearImages.get(source) : undefined) ?? plain(source)
+      loaded = { ...loaded, rig: dressed.rig, lookup }
+    }
     if (spec.images && Object.keys(spec.images).length) {
-      overrides.images = {}
+      overrides.images ??= {}
       for (const [part, image] of Object.entries(spec.images)) {
         if (!image) {
           overrides.images[part] = null

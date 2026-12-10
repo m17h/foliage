@@ -153,3 +153,4 @@ return <Appear motion="drop" className="absolute top-2 …">…</Appear>      //
 | game data, Data | the project's own tables and inventories (`data/`), and the screen that shows them (title bar › Data, Mod+8) | database |
 | table, row, field | a table of game data ("Weapons"); one of its rows ("Iron sword"; buttons use the table's own word: "Add weapon"); a field is one of its named values ("Attack") | entry, record, column, property |
 | inventory, space, slot | an inventory kind ("Bag", "Gear"); a space holds one kind of thing (or a stack of it); a slot is a named place for one thing ("Head") | container, cell |
+| gear, worn look, Try on | things worn or held on a character (armor, clothes, weapons); the picture drawn on the character ("Worn look"); the character screen's Gear view and the Data row's Try on | equipment layer, attachment, paper doll |

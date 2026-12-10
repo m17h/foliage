@@ -46,6 +46,7 @@ function applyView(part: RigPart, view: RigView): RigPart {
     order: v.order ?? part.order,
     visible: v.visible ?? part.visible,
     variants: v.variants ? { ...part.variants, ...v.variants } : part.variants,
+    drawWith: v.drawWith ?? part.drawWith,
   }
 }
 

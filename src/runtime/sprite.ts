@@ -14,6 +14,7 @@ import { nextSway, type SpriteSway } from '@shared/sway'
 import { SpriteOccluderSchema } from '@shared/layers2d/shadows'
 import { DEFAULT_DISSOLVE, SpriteDissolveSchema, type SpriteDissolve } from '@shared/sprite-dissolve'
 import { SpriteView, type SpriteAssets } from './render/sprites'
+import type { WornSpec } from './render/sprites/rig'
 import { currentOwner, runAs, type Owner } from './scope'
 
 const scratch = new Vector3()
@@ -32,12 +33,18 @@ export interface SpriteHost {
   /** The sheet finished loading or the image changed: refit an `auto` collider. */
   spriteChanged(): void
   warn(message: string): void
+  /** How an item of game data is worn in a slot (its look and colors), or null when there is no such item. */
+  gear?(item: string, slot: string): WornSpec | null
 }
 
 export class SpriteImpl implements Sprite {
   readonly view: SpriteView
   private rigListeners: RigListener[] = []
   private rigApi: SpriteRig | null = null
+  /** Gear by slot: what game code put on (`rig.wear`) and what the owner's inventories have in slots that show. */
+  private wornByCode: Record<string, string> = {}
+  private wornByInventory: Record<string, { item: string; hint?: string }> = {}
+  private readonly host: SpriteHost
 
   constructor(
     assets: SpriteAssets,
@@ -45,6 +52,7 @@ export class SpriteImpl implements Sprite {
     private readonly data: SpriteComponent,
     host: SpriteHost,
   ) {
+    this.host = host
     let lastLayout = ''
     this.view = new SpriteView(assets, {
       live: true,
@@ -402,6 +410,36 @@ export class SpriteImpl implements Sprite {
     return (this.rigApi ??= this.createRigApi())
   }
 
+  // --- gear -----------------------------------------------------------------------------
+
+  /** Slot -> item worn now (inventories first, game code's `wear` on top). */
+  get worn(): Record<string, string> {
+    const out: Record<string, string> = {}
+    for (const [slot, w] of Object.entries(this.wornByInventory)) out[slot] = w.item
+    return { ...out, ...this.wornByCode }
+  }
+
+  /** What the owner's inventories have in slots that show (game data dresses the character with it). */
+  dressFromInventories(worn: Record<string, { item: string; hint?: string }>): void {
+    this.wornByInventory = { ...worn }
+    this.refreshGear()
+  }
+
+  /** Looks up every worn item's look again (a row's look or colors changed) and shows the result. */
+  refreshGear(): void {
+    const gear: Record<string, WornSpec> = {}
+    const hints = Object.fromEntries(Object.entries(this.wornByInventory).map(([s, w]) => [s, w.hint]))
+    for (const [slot, item] of Object.entries(this.worn)) {
+      const spec = this.host.gear?.(item, slot)
+      if (!spec) continue
+      const hint = hints[slot] ?? spec.hint
+      gear[slot] = { ...spec, ...(hint ? { hint } : {}) }
+    }
+    const before = JSON.stringify(this.view.rigOverrides.gear ?? {})
+    if (JSON.stringify(gear) === before) return
+    this.view.setRigOverrides({ ...this.view.rigOverrides, gear })
+  }
+
   private createRigApi(): SpriteRig {
     const view = this.view
     const info = () => view.sheet?.rig ?? null
@@ -452,6 +490,17 @@ export class SpriteImpl implements Sprite {
         if (image === null) delete images[name]
         else images[name] = image
         view.setRigOverrides({ ...view.rigOverrides, images })
+      },
+      wear(slot, item) {
+        if (typeof slot !== 'string' || !slot) throw new TypeError('sprite.rig.wear(slot, item) needs a slot id, e.g. "head".')
+        if (item !== null && (typeof item !== 'string' || !item)) throw new TypeError('sprite.rig.wear(slot, item): item is "table/id" of game data (e.g. "armor/iron-helmet"), or null to take it off.')
+        if (item !== null && self.host.gear && !self.host.gear(item, slot)) throw new Error(`sprite.rig.wear: there is no item "${item}" in the game data (use "table/id").`)
+        if (item === null) delete self.wornByCode[slot]
+        else self.wornByCode[slot] = item
+        self.refreshGear()
+      },
+      get worn() {
+        return self.worn
       },
       on(event, fn) {
         if (typeof event !== 'string' || !event || typeof fn !== 'function') throw new TypeError('sprite.rig.on(event, fn) needs an event name ("footstep", or "*" for all) and a function.')

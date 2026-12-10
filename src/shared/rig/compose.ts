@@ -44,6 +44,8 @@ export interface RigOverrides {
   variants?: Record<string, string>
   /** Part -> image shown instead (null hides the part). */
   images?: Record<string, PixelImage | null>
+  /** Parts not drawn (their joints stay where they are, so what hangs from them doesn't move): hair under a helmet. */
+  hidden?: readonly string[]
 }
 
 /** Where a part ended up in a frame. */
@@ -418,10 +420,16 @@ export class RigComposer {
     const placed = this.place(rig, pose, options.overrides)
     // Owner of each frame pixel (part index + 1), for outlines.
     const owner = new Int16Array(w * h)
-    const drawOrder = rig.parts
-      .map((part, i) => ({ part, i, order: pose[part.name]!.order, sort: ex.sortIndex[i] ?? i }))
-      .filter(({ part }) => placed[part.name]!.visible)
-      .sort((a, b) => a.order - b.order || a.sort - b.sort)
+    const entries = rig.parts.map((part, i) => ({ part, i, order: pose[part.name]!.order, sort: ex.sortIndex[i] ?? i }))
+    // Parts drawn with another (gear): just in front of or behind it, whatever order it is animated to.
+    const entryOf = new Map(entries.map((e) => [e.part.name, e]))
+    for (const e of entries) {
+      const ref = e.part.drawWith ? entryOf.get(e.part.drawWith.part) : undefined
+      if (!ref || ref === e || ref.part.drawWith) continue
+      e.order = ref.order
+      e.sort = ref.sort + (e.part.drawWith!.behind ? -0.4 : 0.4) + e.i / 1e6
+    }
+    const drawOrder = entries.filter(({ part }) => placed[part.name]!.visible).sort((a, b) => a.order - b.order || a.sort - b.sort)
     const mode = rig.outline.mode
     const outlineRgb = parseHex(rig.outline.color)
     const innerRgb = parseHex(rig.outline.inner ?? rig.outline.color)
@@ -447,7 +455,9 @@ export class RigComposer {
     const subtree = (name: string): string[] => [name, ...rig.parts.filter((c) => c.parent === name).flatMap((c) => subtree(c.name))]
     const indexOf = new Map(rig.parts.map((part, i) => [part.name, i]))
 
+    const hiddenParts = options.overrides?.hidden?.length ? new Set(options.overrides.hidden) : null
     const draw = (part: RigPart, i: number, at: Vec2, matrix: Mat2, smear: number) => {
+      if (hiddenParts?.has(part.name)) return
       const state = pose[part.name]!
       const image = this.partImage(part, state.variant, options.overrides)
       if (!image) return
@@ -855,7 +865,7 @@ function copyInto(dst: PixelImage, src: PixelImage, ox: number, oy: number): voi
 function overridesKey(overrides: RigOverrides | undefined): string {
   if (!overrides) return ''
   const images = overrides.images ? Object.entries(overrides.images).map(([k, v]) => [k, v ? idOf(v) : null]) : []
-  return JSON.stringify([overrides.variants ?? {}, images])
+  return JSON.stringify([overrides.variants ?? {}, images, ...(overrides.hidden?.length ? [overrides.hidden] : [])])
 }
 
 function now(): number {

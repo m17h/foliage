@@ -237,6 +237,11 @@ export async function openRigAssets(path: string, doc: RigDoc): Promise<OpenRigA
   return { lookup: preview.lookup ??= (source) => loaded.images.get(sourceKey(source)) ?? null, shared: loaded.animations, warnings: loaded.warnings, key: preview.key + '#' + preview.serial }
 }
 
+/** How the editor reads project files for characters (null with no project open): gear looks load through it too. */
+export function rigLoadIO(): RigLoadIO | null {
+  return sync?.io.assets ?? null
+}
+
 let previewSerial = 0
 
 function previewFor(path: string, doc: RigDoc): Preview {

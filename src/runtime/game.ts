@@ -64,6 +64,7 @@ import { SoundSystem } from './sound/system'
 import type { Music, Sounds } from './sound/api'
 import { findPlayer, inventoryOf, sceneEntered } from './gameplay/kit'
 import { attachGameData, type GameDataImpl } from './data'
+import { dressEntity, refreshWorn } from './gear'
 import type { Inventories } from './data/types'
 import { attachSaves, createSaveApi, DEFAULT_FADE, enterScene, saveOnQuit, sceneBuilt, sceneTransition, type FadeSpec } from './gameplay/progress'
 import { GameTransitions, specOf } from './transition/screen'
@@ -509,7 +510,11 @@ export class GameRuntime implements Game {
         return ok
       },
       storedParams: (entity, behavior) => ({ ...((this.world.entities.get(entity.id)?.components as { behaviors?: Record<string, Record<string, unknown>> } | undefined)?.behaviors?.[behavior] ?? {}) }),
+      // Gear on characters (runtime/gear.ts): what owners have in slots that show.
+      dress: (entity, worn) => dressEntity(this, entity, worn),
     })
+    // A row's look or colors changed (the Data screen, Claude, game code): worn things look again.
+    this.data.on('*', () => refreshWorn(this.world.entities.values()))
 
     this.input.warn = (message) => this.warn(message)
     this.disposers.push(bindDomInput(this.input, this.view.canvas, (locked) => this.host.post({ type: 'pointer-lock', locked })))

@@ -38,7 +38,7 @@ export const viewCharacterSchema = {
   ...rigToolSchemas.view_character,
   facts: z.boolean().optional().describe('Only the description in words, no pictures: read it before editing'),
 }
-const PICTURE_FIELDS = ['animations', 'scale', 'onion', 'bones', 'equip', 'parts'] as const
+const PICTURE_FIELDS = ['animations', 'scale', 'onion', 'bones', 'equip', 'gear', 'parts'] as const
 
 export function rigTools(invoke: EngineInvoker) {
   const s = rigToolSchemas

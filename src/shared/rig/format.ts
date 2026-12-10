@@ -19,6 +19,7 @@
  */
 import { z } from 'zod'
 import { isFormat } from '../naming'
+import { readGear, writeGear, type RigGear } from '../gear/format'
 
 export const RIG_FILE_SUFFIX = '.rig.json'
 export const RIG_ANIMS_SUFFIX = '.anims.json'
@@ -185,6 +186,17 @@ export interface RigPart {
    * the list when the image is redrawn.
    */
   filled?: [number, number, number, number][]
+  /**
+   * Drawn just in front of (or behind) another part, following that part's animated draw order
+   * instead of its own (gear: a sword stays in front of the hand when the arm swings behind the body).
+   */
+  drawWith?: RigDrawWith
+}
+
+/** See `RigPart.drawWith`. */
+export interface RigDrawWith {
+  part: string
+  behind?: boolean
 }
 
 /** Per-view changes of a part; anything omitted stays as the part's own. */
@@ -197,6 +209,7 @@ export interface RigPartView {
   order?: number
   visible?: boolean
   variants?: Record<string, RigSource>
+  drawWith?: RigDrawWith
 }
 
 export interface RigSpring {
@@ -404,6 +417,8 @@ export interface RigDoc {
   defaultView?: RigView
   /** Legs that step by themselves (creatures). */
   legs?: RigLegs
+  /** Where gear (the slots of game data's inventories) shows on this character: shared/gear/format.ts. */
+  gear?: RigGear
 }
 
 export interface RigAnimsDoc {
@@ -1007,6 +1022,8 @@ export function readRig(raw: unknown): RigParseResult {
   if (typeof raw.defaultView === 'string' && (RIG_VIEWS as readonly string[]).includes(raw.defaultView)) rig.defaultView = raw.defaultView as RigView
   const legs = readLegs(raw.legs, seen, warn)
   if (legs) rig.legs = legs
+  const gear = readGear(raw.gear, warn)
+  if (gear) rig.gear = gear
   return { ok: true, rig, warnings }
 }
 
@@ -1142,6 +1159,7 @@ export function serializeRig(rig: RigDoc): string {
     views: rig.views,
     defaultView: rig.defaultView,
     legs: rig.legs,
+    gear: writeGear(rig.gear),
     use: rig.use.length
       ? rig.use.map((u) => (Object.keys(u.map).length || u.offsetScale !== 1 || u.only ? { file: u.file, map: Object.keys(u.map).length ? u.map : undefined, offsetScale: u.offsetScale === 1 ? undefined : u.offsetScale, only: u.only } : u.file))
       : undefined,

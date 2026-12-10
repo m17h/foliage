@@ -256,6 +256,7 @@ function SlotLine({ inv, slot, index, tables, set }: { inv: InventoryKind; slot:
         <PopoverTrigger asChild>
           <button type="button" className="min-w-0 flex-1 truncate rounded-sm px-1 text-left text-xs text-fg-muted hover:bg-hover hover:text-fg" aria-label={`What fits in ${slot.name}: ${takesText}`}>
             Takes {takesText}
+            <span className="text-fg-subtle">{slot.shows?.trim() ? ` · shows on ${SHOWS_PLACES.find((p) => p.value === slot.shows!.trim().toLowerCase())?.label.toLowerCase() ?? slot.shows.trim()}` : ' · not shown'}</span>
           </button>
         </PopoverTrigger>
         <PopoverContent className="w-80">
@@ -289,9 +290,7 @@ function SlotLine({ inv, slot, index, tables, set }: { inv: InventoryKind; slot:
                 ) : null}
               </>
             ) : null}
-            <Field label="Shows on" hint="Where it shows on a character (a part's name: head, hand-right). Equipment on characters draws it there.">
-              <TextValue value={slot.shows ?? ''} placeholder="not shown" maxLength={60} aria-label="Shows on" onCommit={(v) => change(`${slot.name} shows on ${v.trim() || 'nothing'}`, { shows: v.trim() || undefined })} />
-            </Field>
+            <ShowsField slot={slot} change={change} />
             <Field label="In code">
               <span className="font-mono text-xs text-fg-muted">{slot.id}</span>
             </Field>
@@ -307,7 +306,52 @@ function SlotLine({ inv, slot, index, tables, set }: { inv: InventoryKind; slot:
   )
 }
 
-function StatsPart({ inv, tables, set }: { inv: InventoryKind; tables: Record<string, DataTable>; set: (label: string, change: (i: InventoryKind) => InventoryKind) => void }) {
+/** Where things in a slot show on characters (gear): a usual place, a part by name, or not at all. */
+const SHOWS_PLACES: { value: string; label: string }[] = [
+  { value: 'head', label: 'Head' },
+  { value: 'main-hand', label: 'Main hand' },
+  { value: 'off-hand', label: 'Off hand' },
+  { value: 'body', label: 'Body' },
+  { value: 'back', label: 'Back (a cape)' },
+  { value: 'hands', label: 'Both hands' },
+  { value: 'legs', label: 'Legs' },
+  { value: 'feet', label: 'Feet' },
+  { value: 'waist', label: 'Waist' },
+  { value: 'neck', label: 'Neck' },
+]
+const NOT_SHOWN = '\u0000none'
+const BY_NAME = '\u0000part'
+
+function ShowsField({ slot, change }: { slot: InventorySlot; change: (label: string, patch: Partial<InventorySlot>) => void }) {
+  const shows = slot.shows?.trim() ?? ''
+  const usual = SHOWS_PLACES.find((p) => p.value === shows.toLowerCase())
+  const [byName, setByName] = useState(!!shows && !usual)
+  const value = !shows && !byName ? NOT_SHOWN : usual && !byName ? usual.value : BY_NAME
+  return (
+    <>
+      <Field label="Shows" hint="Whether and where things in this slot show on a character. Each character can fine-tune the place in its Gear view.">
+        <Select
+          value={value}
+          onValueChange={(v) => {
+            if (v === BY_NAME) return setByName(true)
+            setByName(false)
+            change(v === NOT_SHOWN ? `${slot.name} not shown on characters` : `${slot.name} shows on ${v}`, { shows: v === NOT_SHOWN ? undefined : v })
+          }}
+          options={[{ value: NOT_SHOWN, label: 'Not shown (a ring)' }, ...SHOWS_PLACES, { value: BY_NAME, label: 'A part by name…' }]}
+          className="w-full"
+          aria-label="Shows on the character"
+        />
+      </Field>
+      {value === BY_NAME ? (
+        <Field label="Part">
+          <TextValue value={usual ? '' : shows} placeholder="a part's name, e.g. tail" maxLength={60} aria-label="Shows on part" onCommit={(v) => change(`${slot.name} shows on ${v.trim() || 'nothing'}`, { shows: v.trim() || undefined })} />
+        </Field>
+      ) : null}
+    </>
+  )
+}
+
+function StatsPart({ inv, tables, set }:{ inv: InventoryKind; tables: Record<string, DataTable>; set: (label: string, change: (i: InventoryKind) => InventoryKind) => void }) {
   const behaviors = usePlayStore((s) => s.behaviors)
   // Number fields of the tables the slots take (any table when a slot takes anything).
   const numberFields = useMemo(() => {

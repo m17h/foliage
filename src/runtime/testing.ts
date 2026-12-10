@@ -27,6 +27,7 @@ import { attachSettings, settingsApi, SettingsStore, type FullscreenControl } fr
 import { attachSaves, createSaveApi, enterScene, sceneBuilt } from './gameplay/progress'
 import { findPlayer, sceneEntered } from './gameplay/kit'
 import { attachGameData } from './data'
+import { dressEntity, refreshWorn } from './gear'
 import { isGameDataPath } from '@shared/game-data/format'
 import { navigationApi } from './nav'
 import { setNavBakeBudget } from './nav/navmesh'
@@ -241,6 +242,7 @@ export async function createTestGame(
     params: (entity, behavior) => world.resolvedParams(entity.id, behavior),
     setParams: (entity, behavior, params) => world.setParams(entity.id, behavior, params),
     storedParams: (entity, behavior) => ({ ...((world.entities.get(entity.id)?.components as { behaviors?: Record<string, Record<string, unknown>> } | undefined)?.behaviors?.[behavior] ?? {}) }),
+    dress: (entity, worn) => dressEntity(game, entity, worn),
   })
   for (const [path, bytes] of options.files ?? []) if (isGameDataPath(path)) data.useText(path, new TextDecoder().decode(bytes))
   for (const [path, doc] of Object.entries(options.data ?? {})) data.useText(path, typeof doc === 'string' ? doc : JSON.stringify(doc))
@@ -258,6 +260,8 @@ export async function createTestGame(
     report,
     warn: (message) => warnings.push(message),
   })
+  // Gear: a row's look or colors changed, worn things look again (as runtime/game.ts does).
+  data.on('*', () => refreshWorn(world.entities.values()))
   await world.preload(doc)
   build(doc)
   const parts = { clock, input, world, physics, timers, tweens, sequences, screens }

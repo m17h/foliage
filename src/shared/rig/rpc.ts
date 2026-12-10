@@ -103,6 +103,8 @@ export interface RigViewOptions {
   bones?: boolean
   /** Part -> variant shown (equipment) while rendering. */
   equip?: Record<string, string>
+  /** Slot -> item of game data ("table/id") worn while rendering (shared/gear). */
+  gear?: Record<string, string>
   /** Also show the rest pose exploded and the parts sheet. */
   parts?: boolean
 }

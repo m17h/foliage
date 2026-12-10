@@ -18,6 +18,7 @@
  * broken, foreign or newer save reads as "no save" with a reason, so the game
  * starts fresh and says so in a short message.
  */
+import { readSavedGameData, type SavedGameData } from './data'
 
 export const SAVE_FORMAT = 'foliage.save'
 export const SAVE_VERSION = 1
@@ -47,6 +48,9 @@ export interface ProgressRecord {
   entry: SavedItem[]
   /** One-time things already done, by scene and object id: coins taken, chests and doors opened. */
   done: Record<string, Record<string, unknown>>
+  /** Game data now (what inventories hold, values game code set; runtime/data), and as that scene began. */
+  data?: SavedGameData
+  dataEntry?: SavedGameData
 }
 
 export interface SaveRecord {
@@ -105,7 +109,9 @@ function progress(v: unknown): ProgressRecord | null {
     }
   }
   const arrive = typeof v.arrive === 'string' && v.arrive && v.arrive.length <= 200 ? v.arrive : undefined
-  return { scene, checkpoint, ...(arrive ? { arrive } : {}), lives, inventory: items(v.inventory), entry: items(v.entry), done }
+  const data = readSavedGameData(v.data)
+  const dataEntry = readSavedGameData(v.dataEntry)
+  return { scene, checkpoint, ...(arrive ? { arrive } : {}), lives, inventory: items(v.inventory), entry: items(v.entry), done, ...(data ? { data } : {}), ...(dataEntry ? { dataEntry } : {}) }
 }
 
 /** Reads a save's text. Never throws: anything that isn't a usable save says why. */

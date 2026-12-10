@@ -84,6 +84,12 @@ export const ParamSpecSchema = z.discriminatedUnion('type', [
    * pictures, the project's own effects, "Make my own from this").
    */
   z.object({ type: z.literal('effect'), default: z.string(), ...common }),
+  /**
+   * Game data (data/*.data.json, data/*.inventory.json), picked from a list with pictures: `of` 'row'
+   * ("table/id": `game.data.item(params.x)`; `table` limits it to one table), 'table' (its id) or
+   * 'inventory' (a kind's id). Empty: none.
+   */
+  z.object({ type: z.literal('data'), default: z.string(), of: z.enum(['row', 'table', 'inventory']).optional(), table: z.string().max(64).optional(), ...common }),
   /** Several values (`item`) or a table of records (`fields`), edited on the card (param-list.ts). */
   z.object({ ...listParamShape, ...common }).superRefine(checkListSpec),
 ])
@@ -104,6 +110,7 @@ export interface ParamValueByType {
   object: string
   sound: string
   effect: string
+  data: string
   /** Items of the item type, or records `{ field: value }` (see param-list.ts). */
   list: unknown[]
 }
@@ -172,6 +179,7 @@ export function resolveParam(spec: ParamSpec, stored: unknown): ParamValueByType
     case 'object':
     case 'sound':
     case 'effect':
+    case 'data':
       return typeof stored === 'string' ? stored : spec.default
     case 'select': {
       const values = spec.options.map((option) => (typeof option === 'string' ? option : option.value))

@@ -72,6 +72,8 @@ export interface GameBootOptions {
   objectFiles?: string[]
   /** Every screen filter file (`filters/*.filter.json`), read before the game starts (shared/filters). */
   filterFiles?: string[]
+  /** Every game data file (`data/*.data.json` tables and `data/*.inventory.json` inventories), read before game code runs (shared/game-data). */
+  dataFiles?: string[]
   /** Exported games: the game's own id; its saved progress is kept under it (runtime/save.ts `saveKey`). */
   gameId?: string
   /** Play builds only: loads the code that edits the paused game (runtime/edit/host.ts) on first use; exported games never carry it. */
@@ -501,6 +503,8 @@ export type HostMessage =
   | { type: 'set-entities'; entities: SceneEntity[]; removed?: string[] }
   /** A UI document changed by hand in the editor (`doc`: the whole document as its file has it now): what shows of it is drawn again. Also while playing. */
   | { type: 'set-ui-doc'; path: string; doc: unknown }
+  /** A table or inventory of game data changed in the editor (`doc`: as its file has it now; null: it is gone): `game.data` and inventories follow at once. */
+  | { type: 'set-data'; path: string; doc: unknown }
   /**
    * A tile map changed in the editor while playing (settings, painting, undo, Claude's edits, the file changed on disk):
    * the game's copy follows at once. `doc`: its description now (when it changed); `cells`: changed cells, four numbers

@@ -27,7 +27,8 @@
 import { Vector3 } from 'three'
 import type { Entity, Game, SaveData, SceneLoadOptions } from '../api'
 import { MAX_SAVE_CHARS, memoryBackend, SaveStore, type ProgressRecord, type SavedItem } from '../save'
-import { carryLives, checkpointOf, findPlayer, inventoryOf, kitHooks, levelEntry, loopRules, resetRun, restoreRun, setCheckpoint } from './kit'
+import { carryLives, checkpointOf, findPlayer, inventoryOf, kitHooks, levelEntry, levelEntryData, loopRules, resetRun, restoreRun, setCheckpoint } from './kit'
+import { gameDataOf } from '../data'
 import { arriveAt, peekArrival } from './travel'
 import { gameplayUI } from './ui'
 import { DEFAULT_TRANSITION, fadeTransition, isTransitionSpec, transitionOf, type TransitionSpec } from '@shared/transition/format'
@@ -211,7 +212,7 @@ export function enterScene(game: Game): void {
   s.restore = null
   if (!r || r.scene !== game.scenePath) return
   s.welcome = true
-  restoreRun(game, r.inventory, r.entry)
+  restoreRun(game, r.inventory, r.entry, r.data ?? null, r.dataEntry ?? null)
   s.done = new Map(Object.entries(r.done).map(([scene, map]) => [scene, new Map(Object.entries(map))]))
   s.continued = true
   if (r.checkpoint) {
@@ -228,6 +229,8 @@ export function enterScene(game: Game): void {
 export function sceneBuilt(game: Game): void {
   const s = stateOf(game)
   for (const e of game.entities) s.built.add(e.id)
+  // What equipped things add (stats that change behavior settings) goes onto the new objects.
+  gameDataOf(game)?.sceneBuilt()
   const at = s.place
   s.place = null
   if (!at) return
@@ -268,10 +271,22 @@ export function captureProgress(game: Game): ProgressRecord {
     inventory: items(inventoryOf(game).items),
     entry: items(levelEntry(game)),
     done,
+    ...dataParts(game),
   }
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000
+
+/** Game data for a save: only when the game has any (older saves and games without data stay as they were). */
+function dataParts(game: Game): Pick<ProgressRecord, 'data' | 'dataEntry'> {
+  const data = gameDataOf(game)
+  if (!data) return {}
+  const now = data.snapshot()
+  const entry = levelEntryData(game)
+  const empty = (d: typeof now | null) => !d || (!d.inventories.length && !Object.keys(d.values).length)
+  if (empty(now) && empty(entry)) return {}
+  return { data: now, ...(entry ? { dataEntry: entry } : {}) }
+}
 
 let warnedWrite = false
 /** Writes the save now (progress as it is, or `progress`). Says once when it can't be kept. */

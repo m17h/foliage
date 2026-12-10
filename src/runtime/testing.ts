@@ -25,7 +25,9 @@ import { silentMusic, silentSounds } from './sound/silent'
 import { memoryBackend, SaveStore } from './save'
 import { attachSettings, settingsApi, SettingsStore, type FullscreenControl } from './settings'
 import { attachSaves, createSaveApi, enterScene, sceneBuilt } from './gameplay/progress'
-import { sceneEntered } from './gameplay/kit'
+import { findPlayer, sceneEntered } from './gameplay/kit'
+import { attachGameData } from './data'
+import { isGameDataPath } from '@shared/game-data/format'
 import { navigationApi } from './nav'
 import { setNavBakeBudget } from './nav/navmesh'
 import { loadRecast } from './nav/recast'
@@ -81,6 +83,8 @@ export async function createTestGame(
     fullscreen?: FullscreenControl
     /** Play in the editor (saves don't continue by themselves unless at the main scene). */
     editor?: boolean
+    /** Game data files by path (`data/items.data.json`, `data/bag.inventory.json`); data files in `files` are read too. */
+    data?: Record<string, unknown>
   } = {},
 ): Promise<TestGame> {
   await initPhysics()
@@ -230,6 +234,18 @@ export async function createTestGame(
   // UI documents from options.files (no page: what shows is kept, not drawn).
   const screens = attachScreens(game, { dom: false, warn: (message) => warnings.push(message), read: async (path) => { const bytes = options.files?.get(path); return bytes ? new TextDecoder().decode(bytes) : null } })
   Object.defineProperty(game, 'screens', { value: screens })
+  // Game data (runtime/data): tables and inventories, read before the scene is built.
+  const data = attachGameData(game, {
+    warn: (message) => warnings.push(message),
+    owner: (name) => (name === 'player' ? findPlayer(game) : world.findByName(name)),
+    params: (entity, behavior) => world.resolvedParams(entity.id, behavior),
+    setParams: (entity, behavior, params) => world.setParams(entity.id, behavior, params),
+    storedParams: (entity, behavior) => ({ ...((world.entities.get(entity.id)?.components as { behaviors?: Record<string, Record<string, unknown>> } | undefined)?.behaviors?.[behavior] ?? {}) }),
+  })
+  for (const [path, bytes] of options.files ?? []) if (isGameDataPath(path)) data.useText(path, new TextDecoder().decode(bytes))
+  for (const [path, doc] of Object.entries(options.data ?? {})) data.useText(path, typeof doc === 'string' ? doc : JSON.stringify(doc))
+  Object.defineProperty(game, 'data', { value: data })
+  Object.defineProperty(game, 'inventories', { value: data.inventories })
   const world: SceneWorld = new SceneWorld({
     physics,
     registry,

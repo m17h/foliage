@@ -24,6 +24,7 @@ import { parseUiDoc, UI_DOC_SUFFIX } from './ui-doc/format'
 import { handDropped } from './ui-doc/edit'
 import { effectHandDropped } from './effects/edit'
 import { FILTER_SUFFIX, parseFilter } from './filters/format'
+import { DATA_SUFFIX, INVENTORY_SUFFIX, parseDataTable, parseInventory } from './game-data/format'
 
 type Result = { ok: boolean; error?: string; warnings?: string[] }
 
@@ -60,6 +61,8 @@ const KINDS: Kind[] = [
   { name: 'sound', test: suffix(SOUND_FILE_SUFFIX), parse: parseSound },
   { name: 'UI document (screen)', test: suffix(UI_DOC_SUFFIX), parse: parseUiDoc, topic: 'ui', compare: uiHandKept },
   { name: 'screen filter', test: suffix(FILTER_SUFFIX), parse: parseFilter, topic: 'filters' },
+  { name: 'table (game data)', test: suffix(DATA_SUFFIX), parse: parseDataTable, topic: 'data' },
+  { name: 'inventory (game data)', test: suffix(INVENTORY_SUFFIX), parse: parseInventory, topic: 'data' },
 ]
 
 /**

@@ -40,6 +40,8 @@ const name: DataField = { key: 'name', label: 'Name', type: 'text' }
 const picture: DataField = { key: 'picture', label: 'Picture', type: 'asset', kind: 'image' }
 const description: DataField = { key: 'description', label: 'Description', type: 'text', long: true }
 const price: DataField = { key: 'price', label: 'Price', type: 'number', min: 0, max: 999999, whole: true }
+/** How it looks on a character (gear: docs/design/2026-12-10-gear.md); empty uses its picture. */
+const worn: DataField = { key: 'worn', label: 'Worn look', type: 'asset', kind: 'image', description: 'How it looks on a character: a picture, or a sprite sheet with a drawing per facing. Empty: its picture.' }
 const stat = (key: string, label: string, max = 999, extra: Partial<Extract<DataField, { type: 'number' }>> = {}): DataField => ({ key, label, type: 'number', min: 0, max, whole: true, ...extra })
 
 const table = (n: string, icon: DataIcon, fields: DataField[], rows: DataRow[], extra: Partial<DataTable> = {}): DataTable => ({
@@ -70,7 +72,7 @@ export const TABLE_PRESETS: readonly TablePreset[] = [
     icon: 'sword',
     blurb: 'What can be held to fight with',
     make: () =>
-      table('Weapons', 'sword', [name, picture, description, { key: 'kind', label: 'Kind', type: 'choice', options: ['sword', 'axe', 'bow', 'staff'] }, stat('attack', 'Attack'), { key: 'speed', label: 'Speed', type: 'number', min: 0.1, max: 5, step: 0.1, default: 1, unit: '×' }, price], [
+      table('Weapons', 'sword', [name, picture, worn, description, { key: 'kind', label: 'Kind', type: 'choice', options: ['sword', 'axe', 'bow', 'staff'] }, stat('attack', 'Attack'), { key: 'speed', label: 'Speed', type: 'number', min: 0.1, max: 5, step: 0.1, default: 1, unit: '×' }, price], [
         { id: 'wooden-sword', name: 'Wooden sword', picture: '', description: 'Better than nothing.', kind: 'sword', attack: 2, speed: 1, price: 15 },
         { id: 'iron-sword', name: 'Iron sword', picture: '', description: 'Sharp and sturdy.', kind: 'sword', attack: 5, speed: 1, price: 60 },
       ], { stack: 1 }),
@@ -81,7 +83,7 @@ export const TABLE_PRESETS: readonly TablePreset[] = [
     icon: 'shield',
     blurb: 'What can be worn, by where it goes',
     make: () =>
-      table('Armor', 'shield', [name, picture, description, { key: 'part', label: 'Worn on', type: 'choice', options: ['head', 'body', 'hands', 'feet', 'shield'] }, stat('defense', 'Defense'), price], [
+      table('Armor', 'shield', [name, picture, worn, description, { key: 'part', label: 'Worn on', type: 'choice', options: ['head', 'body', 'hands', 'feet', 'shield'] }, stat('defense', 'Defense'), price], [
         { id: 'leather-cap', name: 'Leather cap', picture: '', description: '', part: 'head', defense: 1, price: 20 },
         { id: 'chain-mail', name: 'Chain mail', picture: '', description: '', part: 'body', defense: 4, price: 120 },
       ], { stack: 1, one: 'armor piece' }),

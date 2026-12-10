@@ -62,6 +62,11 @@ export interface GameDataHost {
   setParams(entity: Entity, behavior: string, params: Record<string, unknown>): boolean
   /** Stored settings of a behavior on an object (what the scene file says). */
   storedParams(entity: Entity, behavior: string): Record<string, unknown>
+  /**
+   * Gear: what an owner has in slots that show on a character (slot -> item "table/id" and the slot's
+   * `shows`), for its object to wear (runtime/gear.ts). Called when it changes, and with {} to take all off.
+   */
+  dress?(entity: Entity, worn: Record<string, { item: string; hint: string }>): void
 }
 
 const registry = new WeakMap<object, GameDataImpl>()
@@ -518,7 +523,46 @@ export class InventoriesImpl implements Inventories {
   sceneBuilt(): void {
     // The objects are new: nothing of this is on them yet.
     this.applied.clear()
+    this.dressed.clear()
     this.reapply()
+  }
+
+  /** What each owner's object was last dressed in (owner -> the object and its worn things as text). */
+  private readonly dressed = new Map<string, { entity: Entity; text: string }>()
+
+  /** Puts what owners have in slots that show onto their objects (gear on characters). */
+  redress(): void {
+    const dress = this.data.host.dress
+    if (!dress) return
+    const byOwner = new Map<string, Record<string, { item: string; hint: string }>>()
+    for (const box of this.boxes.values()) {
+      const kind = this.data.kinds.get(box.kind)
+      if (!kind) continue
+      const slots = box.slots
+      for (const slot of kind.slots) {
+        const hint = slot.shows?.trim()
+        const stack = slots[slot.id]
+        if (!hint || !stack) continue
+        const worn = byOwner.get(box.owner) ?? {}
+        worn[slot.id] = { item: stack.item, hint }
+        byOwner.set(box.owner, worn)
+      }
+    }
+    for (const owner of new Set([...byOwner.keys(), ...this.dressed.keys()])) {
+      const entity = this.data.host.owner(owner)
+      const worn = byOwner.get(owner) ?? {}
+      const text = JSON.stringify(worn)
+      const was = this.dressed.get(owner)
+      if (!entity || entity.destroyed) {
+        this.dressed.delete(owner)
+        continue
+      }
+      if (was && was.entity === entity && was.text === text) continue
+      if (was && was.entity !== entity && !was.entity.destroyed) dress(was.entity, {})
+      dress(entity, worn)
+      if (Object.keys(worn).length) this.dressed.set(owner, { entity, text })
+      else this.dressed.delete(owner)
+    }
   }
 
   private unapplyAll(): void {
@@ -535,6 +579,7 @@ export class InventoriesImpl implements Inventories {
     if (this.applying) return
     this.applying = true
     try {
+      this.redress()
       const wanted = new Map<string, { entity: Entity; behavior: string; param: string; value: (base: number) => number }>()
       for (const box of this.boxes.values()) {
         const kind = this.data.kinds.get(box.kind)

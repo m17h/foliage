@@ -76,6 +76,7 @@ import { sameEffect } from '@shared/effects/refs'
 import { HandMove, WATCH_SECONDS, clonePose, emptyPose, readPose, type Channel } from './hand-moves'
 import { SwaySystem } from './sway'
 import type { SwayWind } from '@shared/sway'
+import { wornSpecFor } from './gear'
 
 /** Components the engine interprets; everything else is custom data. */
 /** Behaviors the editor may add to an object of the running game (they only change how things are drawn); others start the next time the game starts. */
@@ -791,6 +792,8 @@ export class SceneWorld {
         if (entity.body && !entity.destroyed) this.services.physics.refitCollider(entity.body)
       },
       warn: (message) => this.services.warn(message, { entityId: entity.id, entityName: entity.name }),
+      // Gear (runtime/gear.ts): an item of game data as this character wears it.
+      gear: (item, slot) => wornSpecFor(this.services.game, item, slot),
     })
     sprite.object.userData.entityId = entity.id
     entity.object3D.add(sprite.object)

@@ -367,7 +367,7 @@ export class SpriteView {
 
   /** Switches to another image or sprite sheet (project-relative path). Keeps the animation name if the new sheet has it. */
   setImage(path: string): void {
-    if (path !== this.component.image) this.rigSpec = { variants: { ...(this.component.equip ?? {}) } }
+    if (path !== this.component.image) this.rigSpec = { variants: { ...(this.component.equip ?? {}) }, ...(this.rigSpec.gear ? { gear: this.rigSpec.gear } : {}) }
     this.component.image = path
     this.switchTo(this.assets.get(isRigPath(path) ? rigAssetKey(path, this.rigSpec) : path), false)
   }
@@ -383,7 +383,7 @@ export class SpriteView {
    * current look stays on screen until the new one is ready.
    */
   setRigOverrides(spec: RigOverridesSpec): void {
-    this.rigSpec = { variants: { ...(spec.variants ?? {}) }, images: { ...(spec.images ?? {}) } }
+    this.rigSpec = { variants: { ...(spec.variants ?? {}) }, images: { ...(spec.images ?? {}) }, ...(spec.gear && Object.keys(spec.gear).length ? { gear: { ...spec.gear } } : {}) }
     if (!isRigPath(this.component.image)) return
     this.switchTo(this.assets.get(rigAssetKey(this.component.image, this.rigSpec)), true)
   }

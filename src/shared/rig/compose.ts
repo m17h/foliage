@@ -418,10 +418,16 @@ export class RigComposer {
     const placed = this.place(rig, pose, options.overrides)
     // Owner of each frame pixel (part index + 1), for outlines.
     const owner = new Int16Array(w * h)
-    const drawOrder = rig.parts
-      .map((part, i) => ({ part, i, order: pose[part.name]!.order, sort: ex.sortIndex[i] ?? i }))
-      .filter(({ part }) => placed[part.name]!.visible)
-      .sort((a, b) => a.order - b.order || a.sort - b.sort)
+    const entries = rig.parts.map((part, i) => ({ part, i, order: pose[part.name]!.order, sort: ex.sortIndex[i] ?? i }))
+    // Parts drawn with another (gear): just in front of or behind it, whatever order it is animated to.
+    const entryOf = new Map(entries.map((e) => [e.part.name, e]))
+    for (const e of entries) {
+      const ref = e.part.drawWith ? entryOf.get(e.part.drawWith.part) : undefined
+      if (!ref || ref === e || ref.part.drawWith) continue
+      e.order = ref.order
+      e.sort = ref.sort + (e.part.drawWith!.behind ? -0.4 : 0.4) + e.i / 1e6
+    }
+    const drawOrder = entries.filter(({ part }) => placed[part.name]!.visible).sort((a, b) => a.order - b.order || a.sort - b.sort)
     const mode = rig.outline.mode
     const outlineRgb = parseHex(rig.outline.color)
     const innerRgb = parseHex(rig.outline.inner ?? rig.outline.color)

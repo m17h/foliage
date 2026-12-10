@@ -179,7 +179,7 @@ export class App {
   }
 
   /** A real click (through Chromium) on an element; waits until it exists, is enabled and stands still (panels slide open). */
-  async click(target, timeoutMs = 15_000, button = 'left') {
+  async click(target, timeoutMs = 15_000, button = 'left', count = 1) {
     const what = typeof target === 'string' ? target : `"${target.text}"`
     const until = Date.now() + timeoutMs
     // A project that is coming in is behind the loading box.
@@ -192,12 +192,17 @@ export class App {
         box = await this.locate(target)
       }
       if (box && !box.disabled) {
-        await this.call('dev:click', { x: box.x, y: box.y, button, ms: 50 })
+        await this.call('dev:click', { x: box.x, y: box.y, button, ms: 50, ...(count > 1 ? { count } : {}) })
         return box
       }
       if (Date.now() > until) throw new StepError(`Could not click ${what}: ${box ? 'it stays disabled' : 'not found on screen'}.`)
       await sleep(100)
     }
+  }
+
+  /** A real double-click on an element, once it stands still. */
+  doubleClick(target, timeoutMs = 15_000) {
+    return this.click(target, timeoutMs, 'left', 2)
   }
 
   /** A real right click on an element (its menu). */

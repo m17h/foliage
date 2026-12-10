@@ -1739,7 +1739,8 @@ export const scenarios = [
 
       // Ctrl+D with a file selected in Assets duplicates the file, not the object selected in the world.
       await app.eval(`${S}.editor.getState().showBottomTab('assets')`)
-      await app.call('dev:click', { ...(await app.waitFor(`(() => { const el = document.querySelector('[role=listbox] [data-path="art"]'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`, 'the art folder in Assets')), count: 2, ms: 50 })
+      // Where the folder stands once the panel has slid open.
+      await app.doubleClick('[role=listbox] [data-path="art"]')
       await app.click('[data-path="art/bat.pixel.json"]')
       const objects = await app.eval(entityCount)
       await app.key('d', ['control'])

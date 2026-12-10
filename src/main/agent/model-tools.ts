@@ -23,7 +23,7 @@ export const modelToolSchemas = {
   },
   use_motion: {
     model: z.string().min(1).max(500).describe('Project path of the character model, e.g. "assets/knight.glb"'),
-    clip: z.union([z.string().min(1).max(700), z.array(z.string().min(1).max(700)).min(1).max(12)]).describe('The "clip" value from search_motion (a clip name the model has, or a pack reference pack:<id>/<file>#<clip>), or several at once (walk, run, idle...)'),
+    clip: z.union([z.string().min(1).max(700), z.array(z.string().min(1).max(700)).min(1).max(40)]).describe('The "clip" value from search_motion (a clip name the model has, or a pack reference pack:<id>/<file>#<clip>), or several at once (walk, run, idle...)'),
     entities: z.array(z.string().min(1)).max(200).optional().describe('Entity ids (showing this model) whose model component should play the (first) clip'),
   },
 }

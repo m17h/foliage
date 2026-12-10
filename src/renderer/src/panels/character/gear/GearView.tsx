@@ -275,9 +275,10 @@ function Facings({ s, frames, dressedRig, overrides, views, focusView, animation
   const nudge = (dx: number, dy: number, view: RigView | null) => {
     if (!slot || !item) return
     const base = mountFor(s.doc, slot.id, slot.hint || slot.id)?.mount ?? { on: [] }
+    // A mirrored facing (left) is drawn from its source flipped: moves there go the other way in the source.
+    const mirrored = !!view && viewSource(s.doc, view).mirrored
     const target = t.perFacing ? view : null
-    const mirrored = !!target && viewSource(s.doc, target).mirrored
-    const drawn = mirrored ? viewSource(s.doc, target!).source : target
+    const drawn = target && mirrored ? viewSource(s.doc, target).source : target
     const sx = mirrored ? -dx : dx
     const now = fitValues(s.doc.gear, slot.id, item.ref, drawn)
     rigsStore.getState().commit(s.path, `Nudge ${item.name}`, (d) => withFit(d, slot.id, base, item.ref, drawn, { x: now.x + sx, y: now.y + dy }), { merge: `gear-nudge:${slot.id}:${item.ref}` })

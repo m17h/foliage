@@ -74,3 +74,32 @@ describe('AngleCamera', () => {
     expect(t.errors).toEqual([])
   })
 })
+
+describe('AngleCamera sees through what is in the way', () => {
+  it('draws a model with collision between the camera and the hero see-through, and solid again once it no longer hides the hero', async () => {
+    const { buildStocky } = await import('../../scripts/test-models.mjs')
+    const bytes = buildStocky() as Uint8Array
+    const modelIO = {
+      async fetchBinary(url: string): Promise<ArrayBuffer> {
+        if (!url.split('?')[0]!.endsWith('house.glb')) throw new Error('file not found')
+        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+      },
+    }
+    const doc = scene({ projection: 'orthographic', orthoSize: 5 }, { pitch: 45, heading: 0, height: 10, lookHeight: 1, lookAhead: 0, smoothing: 40, fadedOpacity: 0.3 })
+    // A "house" (a model with a big collider) on the line from the hero toward the camera (+Z, up).
+    doc.entities.push({ id: 'house', name: 'House', transform: { position: [0, 0, 3] }, components: { model: { file: 'assets/house.glb' }, collider: { shape: 'box', size: [4, 6, 2] }, body: { kind: 'static' } } } as never)
+    t = await createTestGame(doc, [], { modelIO })
+    for (let i = 0; i < 60 && !t.world.getEntity('house')!.model?.ready; i++) {
+      await new Promise((r) => setTimeout(r, 10))
+      t.step(1)
+    }
+    t.step(60)
+    const house = t.world.getEntity('house')!
+    expect(house.model!.opacity).toBeLessThan(0.4)
+    // The hero walks far to the side: the house no longer hides it and comes back.
+    t.world.getEntity('hero')!.position.set(12, 0, 0)
+    t.step(90)
+    expect(house.model!.opacity).toBe(1)
+    expect(t.errors).toEqual([])
+  })
+})

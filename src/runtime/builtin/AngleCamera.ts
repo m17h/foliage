@@ -10,7 +10,9 @@ import { defineBehavior, shakingAmount, type Entity } from 'engine'
  * runs, and shows the same amount of world on every window: "View height" is
  * the meters seen from the top to the bottom of the screen at the character
  * (orthographic cameras set their zoom, perspective ones their distance).
- * "Turn the view" lets the player turn it in steps (off by default).
+ * "Turn the view" lets the player turn it in steps (off by default). Buildings,
+ * trees and props with collision between it and the character are drawn
+ * see-through while they hide it.
  * Put it on the object with the camera. "Follow" on Automatic finds the
  * player character.
  *
@@ -49,6 +51,8 @@ export default defineBehavior({
     distance: { type: 'number', default: 40, min: 5, max: 400, step: 1, unit: 'm', label: 'Distance (orthographic)', description: 'How far away an orthographic camera stands (it changes nothing in the picture but what is cut off in front; perspective cameras use View height).', group: 'More' },
     turnAction: { type: 'action', kind: 'button', default: '', label: 'Turn the view with', description: 'A button that turns the view by the step below (empty: the view stays fixed).', group: 'More' },
     turnStep: { type: 'number', default: 90, min: 15, max: 180, step: 15, unit: '°', label: 'Turn step', group: 'More' },
+    fadeBlockers: { type: 'boolean', default: true, label: 'See through what is in the way', description: 'Buildings, trees and props with collision between the camera and the character are drawn see-through while they hide it (roofs, walls in front).', group: 'More' },
+    fadedOpacity: { type: 'number', default: 0.3, min: 0, max: 0.9, step: 0.05, label: 'Seen through at', description: 'How solid something in the way is drawn while the character is behind it.', group: 'More' },
   },
   setup({ entity, params, game }) {
     const focus = new THREE.Vector3()
@@ -116,6 +120,61 @@ export default defineBehavior({
       started = true
     }
 
+    // --- see through what hides the character ------------------------------------------------------
+    /** Faded things and how solid each is drawn now (eased back to 1 once it no longer hides the character). */
+    const faded = new Map<Entity, number>()
+    const hiding = new Set<Entity>()
+    const head = new THREE.Vector3()
+    const toCamera = new THREE.Vector3()
+    const lens = new THREE.Vector3()
+    /** The model of a thing, or of its first child that has one (a building made of parts). */
+    const modelsOf = (e: Entity): { opacity: number }[] => {
+      const out: { opacity: number }[] = []
+      const walk = (n: Entity) => {
+        if (n.model) out.push(n.model)
+        for (const c of n.children) walk(c)
+      }
+      walk(e)
+      return out
+    }
+    const seeThrough = (dt: number) => {
+      hiding.clear()
+      if (params.fadeBlockers && target && !target.destroyed) {
+        target.getWorldPosition(head)
+        head.y += Math.max(0.6, params.lookHeight)
+        entity.getWorldPosition(lens)
+        toCamera.subVectors(lens, head)
+        const length = toCamera.length()
+        if (length > 0.01) {
+          toCamera.divideScalar(length)
+          const skip: Entity[] = [target, entity]
+          for (let k = 0; k < 6; k++) {
+            const hit = game.physics.raycast(head, toCamera, length, { exclude: skip })
+            if (!hit) break
+            let root = hit.entity
+            while (root.parent && !root.terrain) root = root.parent
+            skip.push(hit.entity)
+            if (root.terrain || root.tilemap || root === target || root.hasTag('camera-ignore')) continue
+            hiding.add(root)
+          }
+        }
+      }
+      const rate = 1 - Math.exp(-10 * dt)
+      for (const e of hiding) if (!faded.has(e)) faded.set(e, 1)
+      for (const [e, alpha] of faded) {
+        if (e.destroyed) {
+          faded.delete(e)
+          continue
+        }
+        const goal = hiding.has(e) ? params.fadedOpacity : 1
+        const next = alpha + (goal - alpha) * rate
+        const done = !hiding.has(e) && next > 0.995
+        for (const m of modelsOf(e)) m.opacity = done ? 1 : next
+        if (done) faded.delete(e)
+        else faded.set(e, next)
+      }
+    }
+
     return {
       start() {
         place(0)
@@ -125,6 +184,11 @@ export default defineBehavior({
       },
       lateUpdate(dt: number) {
         place(dt)
+        seeThrough(dt)
+      },
+      destroy() {
+        for (const e of faded.keys()) if (!e.destroyed) for (const m of modelsOf(e)) m.opacity = 1
+        faded.clear()
       },
     }
   },

@@ -60,7 +60,9 @@ Standing clip in the editor:
   2.5D games; \`heading\` 0 looks north, 45 the isometric diagonal),
   \`height\` m of world from the top to the bottom of the screen (any window;
   orthographic cameras zoom, perspective ones move), eases after the hero and
-  looks ahead of the run; \`turnAction\` turns the view in \`turnStep\` steps.
+  looks ahead of the run; \`turnAction\` turns the view in \`turnStep\` steps;
+  buildings and props with collision that hide the hero are drawn
+  see-through (\`fadeBlockers\`, \`fadedOpacity\`).
   ThirdPersonCharacter moves along it (up is up on screen). An orthographic
   camera (\`projection: "orthographic"\`) suits the pixel look (environment
   \`pixels\`): it is snapped to the art-pixel grid, so edges never crawl.

@@ -4,6 +4,7 @@
  * Keep it accurate to `scene.ts` and the runtime (`src/runtime`) — agents
  * treat it as the spec.
  */
+import { ART_DIRECTION_GUIDE } from './art-direction'
 import { PIXEL_GUIDE } from './pixel/guide'
 import { RIG_GUIDE } from './rig/guide'
 import { BAKE_GUIDE } from './bake/guide'
@@ -837,6 +838,7 @@ export const GUIDE_TOPICS: Record<string, string> = {
   'layered-characters': RIG_GUIDE,
   'pixel-art-from-3d': BAKE_GUIDE,
   look: LOOK_GUIDE,
+  'art-direction': ART_DIRECTION_GUIDE,
   layers: LAYERS_GUIDE,
   'light2d-shadows': SHADOWS_2D_GUIDE,
   wind: WIND_GUIDE,
@@ -875,7 +877,7 @@ layers; Shadows from 2D light; Wind and touch; 2D water; Effects and weather;
 Built-in effects; Game code (Behaviors, Parameters, Entity, Game, Input,
 Physics, Sprites and 2D, 3D models, Shared motion, examples, Common mistakes);
 Plan boards; Pixel art; Layered characters; Pixel art from 3D models;
-Characters; Reusable objects; Sliders; Sound; then the terrain and layered
+Art direction; Characters; Reusable objects; Sliders; Sound; then the terrain and layered
 materials references.
 
 ${PROJECT_LAYOUT_GUIDE}
@@ -905,6 +907,8 @@ ${PIXEL_GUIDE}
 ${RIG_GUIDE}
 
 ${BAKE_GUIDE}
+
+${ART_DIRECTION_GUIDE}
 
 ${CHARACTERS_GUIDE}
 

@@ -117,7 +117,7 @@ write it without hesitating. You can write any game code (behaviors,
 
   | To make | Default |
   |---|---|
-  | a 2D character | a 2D kit hero |
+  | a 2D character | a 2D kit hero to try things; the game's own hero: playbook "A character" |
   | a 3D character | the built-in hero (\`builtin:hero\`) |
   | a character with its own look | \`run_blender\` \`foliage.character\`; for 2D, bake it (\`model_to_pixel_art\`) |
   | a hand-drawn (layered) character | \`create_character\`, when the user asks for one |
@@ -136,7 +136,10 @@ export const PLAYBOOKS_GUIDE = `## Playbooks: the fastest path to a finished pla
 These are the shortest known routes, not the only ones: follow one, bend
 it, or take your own when the request is unusual or the user asks for
 something specific. "Simple" means few systems, not empty: the user expects
-the first answer to look as good as anything made by hand. When you make a
+the first answer to look and play like a finished game worth paying for, and
+the next to beat it. For a new game read \`engine_reference("art-direction")\`:
+starts and kit parts are a base; the hero, ground and backdrops are worth
+making for this game. When you make a
 new scene or level, **Finish** it; other requests skip Finish:
 
 **Finish (new scenes and levels).** 1. Frame it: the hero at the map's "Player start"
@@ -150,7 +153,7 @@ a lantern or torch with its light (\`engine_reference("layers")\`, \`look\`).
 \`view\` at the hero, or \`play_game\` \`capture\`) and check: something to look
 at in every screenful (a building, props by doors, plants, worn ground)?
 the hero reads against the ground? nothing floats, overlaps or is cut off?
-light and color feel like one place? 2D: before calling a level done, take close
+light and color feel like one place? as good as the best games of its kind? 2D: before calling a level done, take close
 shots along the hero's path (\`view\` \`distance\` 3, about 100+ px/m, \`colliders: true\`)
 and fix every \`placement\` line \`play_game\` reports. Fix what fails in ONE round, adding
 only where the picture shows room (\`place_objects\` \`scatter\` with \`avoid\`;
@@ -176,8 +179,8 @@ Coins, enemies, checkpoint and exit from the 2D kit with \`place_objects\`
 (a placed coin is a Pickup, a slime an Enemy with Health). 3. Player:
 \`set_up_character\` on a 2D kit hero or your sprite (PlatformerCharacter +
 FollowCamera2D), or \`editor_command("add:playable-character")\`. The start
-brings its sky, parallax hills and dressed ground; more far art only when
-asked (\`engine_reference("layers")\`). Finish.
+brings a sky, parallax hills and dressed ground as a base; its own tiles
+(topic \`tilemaps\`) and parallax backdrops (\`layers\`) make it this game. Finish.
 
 **A 3D place to walk around.** 1. \`terrain_create\` (hills, island, valley,
 mountains, flat; painted and planted). 2. A mood (clear-day, golden-hour,
@@ -197,6 +200,12 @@ belongs only where something visible already stops the eye. Walls you build (an
 arena, a yard) need a static body and collider, at least 2.5 m tall (the
 default jump clears about 1.75 m), each running past the corner by its
 thickness so no gap opens; \`play_game\` says when the player can get out.
+
+**A 2.5D game (a 3D world seen from above at an angle, drawn as pixel art).**
+A 3D scene built as in "A 3D place" with bold, chunky models, then
+\`set_environment\` \`pixels: {}\` (the whole picture becomes pixel art with
+outlines; topic \`look\`), an orthographic camera and \`set_up_character\`
+\`camera: "angled"\` (AngleCamera, topic \`characters\`). Finish.
 
 **A character with animations.** 3D: the built-in hero first (model \`file\`
 \`builtin:hero\`, recolored in its path). 2D: a 2D kit hero first. Custom: \`run_blender\`
@@ -281,7 +290,8 @@ for the sections that answer it. Topics:
   and sprites that block 2D light, shadows that lean from lights), \`wind\`
   (plants and hanging things that sway and bend), \`kit2d\` (the ready-made
   2D kit: every item and set, a contact sheet picture of it).
-- Art: \`pixel-art\`, \`layered-characters\`, \`pixel-art-from-3d\`; exact tool
+- Art: \`art-direction\` (what makes a game look and feel finished, per view),
+  \`pixel-art\`, \`layered-characters\`, \`pixel-art-from-3d\`; exact tool
   fields: \`pixel-ops\`, \`bake-settings\`, \`character-edit\`...;
   \`blender_reference\` for the Blender helper and its builders.`
 

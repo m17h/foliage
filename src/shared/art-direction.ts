@@ -1,0 +1,109 @@
+/**
+ * `engine_reference("art-direction")`: what makes a pixel-art game look and feel
+ * finished, per view, and which engine routes get there. Written from what the
+ * best games of each view do (side view, top-down, 2.5D), never from one example
+ * game: it names qualities and techniques, not a style to copy. The per-turn
+ * core (agent-core.ts) only points here.
+ */
+export const ART_DIRECTION_GUIDE = `## Art direction: games that look and feel finished
+
+The bar for a first build is a pixel-art game a player would pay for, and
+there is no ceiling: every build should try to beat the last. Ready-made parts
+(the 2D kit, starts, built-in effects) are a quick start and good filler; what
+gives a game its identity (the hero, the ground and walls, the backdrops,
+signature props, enemies and effects) is worth making for this game, in its
+own palette, unless the user asks for quick or plain. Look at the result like
+a critic (pictures at game size and close crops), name the weakest thing,
+fix it, look again.
+
+### Every view
+- **One palette, one light.** A few hue-shifted ramps per material (shadows
+  cooler and richer, lights warmer and paler; never plain black or white
+  shading), shared by tiles, props, characters, backdrops and UI. One key
+  light direction for everything; rim light where it reads.
+- **Value plan.** The playfield in mid values, the hero with the strongest
+  contrast (dark outline, light face), backgrounds lower in contrast and
+  closer to the sky's color; things to collect or avoid stand out by hue.
+- **Texture with restraint.** Clusters, not noise: 3-5 tones per surface, a
+  lit edge on every top, dithering only in gradients. 2-4 variants of every
+  common tile so the eye finds no grid.
+- **Life everywhere.** Plants sway (\`wind\`), water moves (\`water\`), color
+  cycles for lava and runes, particles in the air (dust, leaves, embers,
+  fireflies), lights that flicker, idle animations on everything that lives.
+- **Characters read and move well.** A clear silhouette, a 1 px darker
+  outline, more frames than seems needed: idle 6-10 (breathing, cloth),
+  walk/run 8-12, jump, fall and land with anticipation and squash, attacks
+  6-10 with wind-up, a smear or arc and follow-through, hurt, defeat.
+  Secondary motion (capes, hair, tails, ears) sells it. Enemies get the same
+  care. Fastest route to many smooth frames: a model with motion baked to
+  pixel art (\`pixel-art-from-3d\`): humanoids from \`foliage.character\` (cloak,
+  hair, armour, weapons; cloth can be simulated in Blender) with the motion
+  packs; animals and creatures modelled and keyframed in Blender, then baked;
+  or a layered character (\`layered-characters\`) for drawn designs.
+- **Juice.** Hits: anticipation, a hit-stop of 40-80 ms, white flash,
+  knockback, shake on heavy hits, sparks in the game's effect style, a sound
+  (\`effects\`: impact). Moves: dust on jumps, landings and turns, squash and
+  stretch, coyote time and jump buffering (built into the characters).
+  Pickups pop, sparkle and bump their counter. The camera looks ahead and
+  eases (FollowCamera2D, AngleCamera).
+- **UI in the game's style:** \`ScreenStyle\` (font, colors) on the built-in
+  screens and HUD; icons drawn to match.
+
+### Side view
+Depth carries the picture: 3-5 parallax layers (\`layers\`): a sky gradient
+with sun or moon and clouds, far silhouettes (mountains, city, cave walls)
+washed toward the sky color, a middle layer (hills, trees, buildings, pillars)
+a little less washed, the playfield, and a dark foreground (grass, leaves,
+roots, chains) that slides past in front. Each step back is lighter, bluer
+and lower in contrast. Light shafts, mist bands and drifting particles sit
+between layers. Ground tiles: a bright lip on top (grass, moss, snow, sand),
+a textured body that darkens with depth, clean corners and slopes,
+decorations growing on surfaces. Make backdrops wide and seamless (\`repeat\`).
+
+### Top-down
+A consistent 3/4 view (fronts of walls, cliffs and buildings visible, tops lit),
+soft shadows under everything that stands (\`light2d-shadows\`), paths worn into
+grass, edges where terrains meet (sand to grass, water with foam), clutter
+in clusters by doors and walls, tall things the hero walks behind (\`sort2d\`
+feet). Characters in 4 or 8 directions (bakes do 8 at once). Night and
+interiors: dark fill, warm lights with real reach.
+
+### 2.5D (a 3D world drawn as pixel art)
+A 3D scene with \`environment.pixels\` (topic \`look\`): every model becomes pixel
+art with outlines at one pixel size, from any angle, and AngleCamera keeps a
+fixed view from above. Build chunky: bold shapes and simple flat or lightly
+textured colors (details under one art pixel vanish), a strong key light with
+long shadows, warm point lights at night, fog for depth, emissive bits that
+bloom. Choose the pixel size (\`height\` 180-320) so the hero is about 24-48
+art pixels tall. Pixel-art sprites can live in the same world (upright
+billboards) for effects or a hand-drawn cast.
+
+### Painting art with code
+Environment art painted by a script stays easy to change and re-run: a
+\`pixel_script\` (palette, ramps, noise, dither, shade, outline built in), or
+plain Node scripts in the project (\`art/src/*.mjs\`, no packages: a small PNG
+writer with zlib, then \`*.sprite.json\` / \`*.tileset.json\` beside the
+pictures) with a short \`art/README.md\` on how to re-run them. Techniques
+that carry over to any setting:
+- Ramps: 5-7 colors per material from dark to light, hue turning (cool,
+  saturated shadows to warm, pale lights); pick tones by a value plus a
+  little ordered (Bayer) dither only where values meet.
+- Foliage: many small leaf-shaped clusters, dark ones first and lit ones
+  only on the side facing the light; crowns from overlapping lobes; trunks
+  and branches as tapering curves with bark noise.
+- Rock and soil: cells or stones with a lit top-left rim and a dark lower
+  edge; grass or moss lips with blades hanging over the edge.
+- Backdrops: a noise height field drawn ridge behind ridge (lit by its
+  slope), rows of tiny trees or buildings sinking into mist, clouds as heaps
+  of round puffs lit from one side; every layer mixed toward the sky color by
+  its distance; wrap the noise so the picture repeats without a seam.
+- Light: soft beams and glows as additive layers or sprites (\`mix: "add"\`),
+  plus real 2D lights for what they touch.
+Look at each picture at game size before placing it, and again in the scene.
+
+### Fun
+A clear goal and a reason to move on, enemies that telegraph and can be
+read, a difficulty that ramps, secrets and rewards off the main path,
+feedback on every action. Play it with \`play_game\` \`input\` like a player and
+tune numbers until it feels good; leave the numbers the user will want to
+tweak on the cards or as Tuning controls.`

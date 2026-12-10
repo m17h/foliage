@@ -12,7 +12,7 @@ const code = (values: readonly string[]) => values.map((v) => `\`${v}\``).join('
 export const LOOK_GUIDE = `## The look of 3D worlds
 
 A 3D scene's \`environment\` can hold \`sky\`, \`fog\`, \`look\` (the camera's
-color and effects), \`quality\` and \`mood\`. Without them a scene is plain
+color and effects), \`pixels\` (3D drawn as pixel art), \`quality\` and \`mood\`. Without them a scene is plain
 (flat \`background\`, studio light): fine for blockouts, flat for a game.
 The editor and the game draw them identically. 2D scenes ignore them.
 
@@ -59,6 +59,21 @@ the fill light (\`ambientIntensity\`) still reaches everywhere as the floor.
 (-1..1, 0 = unchanged), \`bloom\` 0-1, \`ao\` 0-1 (contact shadows),
 \`vignette\` 0-1, \`antialias\`. \`quality\`: ${code(QUALITY_LEVELS)} (scales
 shadows, ambient occlusion, bloom, anti-aliasing; default medium).
+
+**pixels** (the whole 3D picture drawn as pixel art, for 2.5D games): \`{}\`
+on, \`null\` off. Everything (models, terrain, sky, effects) is drawn at a low
+resolution and enlarged with hard square pixels, with outlines from the
+depth, so ordinary models read as pixel art from any camera angle. Fields:
+\`height\` art pixels from top to bottom of the screen (90-1080, default 270;
+180 chunky, 360 fine), \`outline\` 0-1 (dark lines where something stands in
+front of what is behind), \`edges\` 0-1 (light lines on ridges and corners),
+\`shades\` 0-16 (light in that many tones, 0 smooth; 3-6 looks hand-shaded).
+Bold shapes, flat or simply textured colors and a clear key light read best;
+details under one art pixel vanish, so make props chunky. Pair it with
+\`AngleCamera\` (topic \`characters\`) on an orthographic camera, which is
+snapped to the pixel grid so nothing shimmers while it moves (perspective
+works too). Pixel-art sprites can stand in the same world (sprite
+\`billboard: "upright"\`, \`lit: true\`).
 
 Examples: \`{ mood: "night", fog: { amount: 0.2 } }\`; \`{ timeOfDay: 7 }\`;
 \`{ sky: { clouds: 0.8 }, look: { grade: "cinematic" } }\`; \`{ fog: null }\`.

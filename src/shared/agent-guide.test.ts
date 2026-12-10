@@ -59,7 +59,8 @@ describe('agent instructions', () => {
     const core = buildAgentSystemGuide()
     // Raised from 22,000 for sliders, surfaces, 2D layers, effects and saved objects: at most
     // 350 characters of core each (when to use it and which topic to read); the rest is topics.
-    expect(core.length).toBeLessThan(23_500)
+    // 24,000 for the art-direction pointer and the 2.5D playbook (2026-12-10).
+    expect(core.length).toBeLessThan(24_000)
     expect(core).toContain('mcp__engine__')
     expect(core).toContain(REFERENCE_INDEX)
     expect(core).toContain('mcp__engine__engine_reference')

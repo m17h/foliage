@@ -54,6 +54,17 @@ Standing clip in the editor:
   when that is not enough, fades the hero when it comes very close
   (\`model.opacity\`), starts where the view is clear; tilts between \`minPitch\`
   -10° and \`maxPitch\` 60° by default.
+- \`AngleCamera\` (on the camera, instead of ThirdPersonCamera): 2.5D,
+  isometric-style and top-down 3D. Follows the player from a fixed angle above
+  (\`pitch\` 45°: 90 straight down, about 30-35 classic isometric, 45-60 most
+  2.5D games; \`heading\` 0 looks north, 45 the isometric diagonal),
+  \`height\` m of world from the top to the bottom of the screen (any window;
+  orthographic cameras zoom, perspective ones move), eases after the hero and
+  looks ahead of the run; \`turnAction\` turns the view in \`turnStep\` steps.
+  ThirdPersonCharacter moves along it (up is up on screen). An orthographic
+  camera (\`projection: "orthographic"\`) suits the pixel look (environment
+  \`pixels\`): it is snapped to the art-pixel grid, so edges never crawl.
+  \`set_up_character\` \`camera: "angled"\` puts it on.
 - \`FirstPersonCharacter\`: look, walk, sprint, jump, attack; head bob in step;
   the camera rides at eye height; hides the model's head.
 - \`Wanderer\`: wanders around its start; \`mode\` "chase" also chases and

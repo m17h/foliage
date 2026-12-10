@@ -873,6 +873,8 @@ function sendControlsOnReady(target: PlaySession): void {
   const sliders = slidersStore.getState()
   if (sliders.connected && !sliders.loading) post(target, { type: 'set-sliders', sliders: sliders.doc })
   sendTuningOnReady(target)
+  // Every table and inventory as the editor has them: tables made since the game code was built are there too.
+  for (const entry of Object.values(gameDataStore.getState().files)) if (entry.doc) post(target, { type: 'set-data', path: entry.path, doc: entry.doc })
   // Play menu › Show walkable area, kept from earlier Play.
   if (walkableWanted()) post(target, { type: 'navmesh', on: true })
   // The editor's mute (the speaker in the status bar).

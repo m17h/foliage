@@ -81,13 +81,16 @@ export function AddFieldMenu({ tableId, index, onAdded, children }: { tableId: s
 
 const TYPE_OPTIONS = FIELD_TYPES.map((t) => ({ value: t, label: FIELD_TYPE_INFO[t].label, icon: FIELD_TYPE_INFO[t].icon }))
 
-export function FieldSettings({ tableId, field, onClose }: { tableId: string; field: DataField; onClose?: () => void }) {
+export function FieldSettings({ tableId, field, onClose, onKeyChange }: { tableId: string; field: DataField; onClose?: () => void; /** Its code name changed (a new field named for the first time). */ onKeyChange?: (key: string) => void }) {
   const files = useGameData((s) => s.files)
   const tables = tableEntries(files)
   const table = getTable(tableId)
   const index = table?.fields.findIndex((f) => f.key === field.key) ?? -1
   const count = table?.fields.length ?? 0
-  const update = (patch: Partial<DataField>, what?: string) => updateFieldOf(tableId, field.key, patch, what)
+  const update = (patch: Partial<DataField>, what?: string) => {
+    const key = updateFieldOf(tableId, field.key, patch, what)
+    if (key !== field.key) onKeyChange?.(key)
+  }
   const name = fieldLabel(field)
   const [keyDraft, setKeyDraft] = useState<string | null>(null)
   const keyText = keyDraft ?? field.key

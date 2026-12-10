@@ -5,9 +5,12 @@
  */
 import {
   fieldLabel,
+  idFromName,
+  keyFromLabel,
   oneOf,
   rowTitle,
   tablePath,
+  titleField,
   type DataField,
   type DataTable,
   type FieldInput,
@@ -51,10 +54,31 @@ function cellLabel(table: DataTable, id: string, key: string, value: unknown): s
   return `${name}: ${field ? fieldLabel(field) : key} ${valueWords(row?.[key])} → ${valueWords(value)}`
 }
 
+/**
+ * Rows made on the Data screen since it opened that still have the id they were made with: naming one
+ * ("New weapon" → "Fire sword") gives it the id code would expect (`fire-sword`), in the same step.
+ */
+const freshRows = new Set<string>()
+
 export function setValue(tableId: string, id: string, key: string, value: unknown): void {
   const table = getTable(tableId)
   if (!table) return
-  changeTable(tableId, cellLabel(table, id, key, value), (t) => setCell(t, id, key, value))
+  const label = cellLabel(table, id, key, value)
+  const next = setCell(table, id, key, value)
+  if (next === table) return
+  const title = titleField(table)
+  if (freshRows.has(`${tableId}/${id}`) && title?.key === key && typeof value === 'string' && value.trim()) {
+    const newId = idFromName(value, table.rows.filter((r) => r.id !== id).map((r) => r.id), oneOf(table))
+    const renamed = newId !== id ? renameRow(next, id, newId, tableId) : null
+    if (renamed) {
+      freshRows.delete(`${tableId}/${id}`)
+      freshRows.add(`${tableId}/${newId}`)
+      commitData(label, [{ path: tablePath(tableId), doc: renamed }, ...relinkChanges(tableId, id, newId)])
+      useDataUi.getState().selectRow(tablePath(tableId), newId)
+      return
+    }
+  }
+  commitData(label, [{ path: tablePath(tableId), doc: next }])
 }
 
 /** A number dragged: live while it moves, one step when it ends. */
@@ -81,6 +105,7 @@ export function addRowTo(tableId: string, index?: number, values: Record<string,
   const made = addRow(table, values, index, one)
   if (!made.id) return ''
   commitData(`Add ${one} to ${table.name}`, [{ path: tablePath(tableId), doc: made.table }])
+  freshRows.add(`${tableId}/${made.id}`)
   useDataUi.getState().selectRow(tablePath(tableId), made.id)
   return made.id
 }
@@ -91,6 +116,7 @@ export function duplicateRowsIn(tableId: string, ids: readonly string[]): string
   const made = duplicateRows(table, ids)
   const names = ids.map((id) => rowTitle(table, table.rows.find((r) => r.id === id) ?? { id })).join(', ')
   commitData(`Duplicate ${names}`, [{ path: tablePath(tableId), doc: made.table }])
+  for (const id of made.ids) freshRows.add(`${tableId}/${id}`)
   if (made.ids[0]) useDataUi.getState().selectRow(tablePath(tableId), made.ids.at(-1)!)
   return made.ids
 }
@@ -127,21 +153,45 @@ export function renameRowId(tableId: string, from: string, to: string): boolean 
 
 // --- fields -----------------------------------------------------------------------------------------
 
+/**
+ * Fields made on the Data screen since it opened, whose code name still follows their name: naming
+ * one ("Number" → "Top speed") names it in code too (`topSpeed`). Fields that were there before keep
+ * their code name when renamed, so game code reading them keeps working.
+ */
+const freshFields = new Set<string>()
+export const forgetFreshFields = () => {
+  freshFields.clear()
+  freshRows.clear()
+}
+
 export function addFieldTo(tableId: string, field: FieldInput, index?: number): string {
   const table = getTable(tableId)
   if (!table) return ''
   const made = addField(table, field, index)
   if (!made.key) return ''
+  freshFields.add(`${tableId}/${made.key}`)
   commitData(`Add field “${fieldLabel({ ...field, key: made.key })}” to ${table.name}`, [{ path: tablePath(tableId), doc: made.table }])
   return made.key
 }
 
-export function updateFieldOf(tableId: string, key: string, patch: Partial<DataField>, what?: string): void {
+/** Changes a field; returns its key after (a new field named for the first time gets a code name from it). */
+export function updateFieldOf(tableId: string, key: string, patch: Partial<DataField>, what?: string): string {
   const table = getTable(tableId)
   const field = table?.fields.find((f) => f.key === key)
-  if (!table || !field) return
+  if (!table || !field) return key
   const label = what ?? (patch.label !== undefined && patch.label !== field.label ? `Rename field “${fieldLabel(field)}” to “${patch.label}”` : `Change field “${fieldLabel(field)}”`)
-  changeTable(tableId, label, (t) => updateField(t, key, patch))
+  let next = patch
+  if (patch.label && patch.key === undefined && freshFields.has(`${tableId}/${key}`)) {
+    const others = table.fields.filter((f) => f.key !== key).map((f) => f.key)
+    const newKey = keyFromLabel(patch.label, others)
+    if (newKey !== key) {
+      next = { ...patch, key: newKey }
+      freshFields.delete(`${tableId}/${key}`)
+      freshFields.add(`${tableId}/${newKey}`)
+    }
+  }
+  changeTable(tableId, label, (t) => updateField(t, key, next))
+  return getTable(tableId)?.fields.some((f) => f.key === next.key) ? (next.key as string) : key
 }
 
 export function changeTypeOf(tableId: string, key: string, type: DataField['type'], extra: Record<string, unknown> = {}): void {

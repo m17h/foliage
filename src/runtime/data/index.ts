@@ -511,7 +511,8 @@ export class InventoriesImpl implements Inventories {
       this.boxes.set(key(s.kind, s.owner), box)
     }
     for (const box of this.boxes.values()) box.emit({ type: 'clear' })
-    this.reapply()
+    // Not put onto objects here: a restore comes as a scene starts (Continue, Restart level, a new game), and
+    // the scene's own objects get it once built (sceneBuilt). Looking for the player now would find none.
   }
 
   sceneBuilt(): void {

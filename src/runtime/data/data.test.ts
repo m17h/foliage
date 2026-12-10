@@ -8,7 +8,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { PLACEHOLDER_COLLIDER } from '@shared/character2d/placeholder'
 import { TABLE_PRESETS, INVENTORY_PRESETS } from '@shared/game-data/presets'
-import { serializeDataTable, serializeInventory, type DataTable } from '@shared/game-data/format'
+import { parseDataTable, parseInventory, serializeDataTable, serializeInventory, type DataTable, type InventoryKind } from '@shared/game-data/format'
+import { inventoryScreen } from '@shared/game-data/screen'
+import { readUiDoc } from '@shared/ui-doc/format'
+import { parsePath, type BindPath } from '@shared/ui-doc/bind'
+import { gameReader } from '../ui-doc/read'
+import { itemAction } from '../ui-doc/screens'
 import { createTestGame, type TestGame } from '../testing'
 import { healthOf, inventoryOf } from '../gameplay'
 import { gameDataOf } from '.'
@@ -263,5 +268,61 @@ describe('saves', () => {
     t = await createTestGame(scene({ goal: 'none', save: 'on' }))
     t.step(3)
     expect(savedJson().progress.data).toBeUndefined()
+  })
+})
+
+describe('UI documents and game data', () => {
+  it('a ready-made inventory screen reads, and its paths and item actions work on the game', async () => {
+    const f = files()
+    t = await createTestGame(scene(null), [], { data: f })
+    const kinds = Object.fromEntries(['bag', 'equipment'].map((k) => [k, (parseInventory(f[`data/${k}.inventory.json`]!) as { inventory: InventoryKind }).inventory]))
+    const tables = Object.fromEntries(['items', 'weapons', 'armor'].map((k) => [k, (parseDataTable(f[`data/${k}.data.json`]!) as { table: DataTable }).table]))
+    const doc = inventoryScreen('bag', kinds, tables)
+    const read = readUiDoc(JSON.parse(JSON.stringify(doc)))
+    expect(read.ok ? read.warnings : read.error).toEqual([])
+    const reader = gameReader(t.game, new Map(), () => null)
+    const path = (text: string) => (parsePath(text) as { value: BindPath }).value
+    const bag = t.game.inventories.get('bag')
+    bag.add('armor/chain-mail')
+    bag.add('items/potion', 3)
+    const spaces = reader(path('inventories.bag.spaces')) as { item: string; countText: string; empty: boolean }[]
+    expect(spaces).toHaveLength(4)
+    expect(spaces.slice(0, 3).map((s) => [s.item, s.countText, s.empty])).toEqual([['armor/chain-mail', '', false], ['items/potion', '3', false], ['', '', true]])
+    // The screen's tile equips (into the gear that takes from the bag) and its slot takes off.
+    expect(itemAction(t.game, { do: 'item', act: 'equip', inventory: 'bag', at: '0' })).toBeNull()
+    expect(t.game.inventories.get('equipment').slots.body?.id).toBe('chain-mail')
+    const slots = reader(path('inventories.equipment.slots')) as { slot: string; label: string }[]
+    expect(slots.find((s) => s.slot === 'body')?.label).toBe('Chain mail')
+    expect(slots.find((s) => s.slot === 'head')?.label).toBe('empty')
+    expect(itemAction(t.game, { do: 'item', act: 'unequip', inventory: 'equipment', at: 'body' })).toBeNull()
+    expect(bag.count('armor/chain-mail')).toBe(1)
+    // A shop's buy: the price from the row, the coins from the counter.
+    inventoryOf(t.game).add('coins', 12)
+    expect(itemAction(t.game, { do: 'item', act: 'buy', inventory: 'bag', item: 'items/potion' })).toBeNull()
+    expect(inventoryOf(t.game).count('coins')).toBe(2)
+    expect(bag.count('items/potion')).toBe(4)
+    expect(itemAction(t.game, { do: 'item', act: 'buy', inventory: 'bag', item: 'items/potion' })).toBeNull()
+    expect(bag.count('items/potion')).toBe(4)
+    // Tables read as lists and single values.
+    expect((reader(path('tables.weapons')) as { label: string }[]).map((r) => r.label)).toEqual(['Wooden sword', 'Iron sword'])
+    expect(reader(path('tables.weapons.iron-sword.attack'))).toBe(5)
+  })
+
+  it('stats that change a setting are put back on the new player after Continue', async () => {
+    const savedJson = () => t!.saved.text
+    t = await createTestGame(scene({ goal: 'none', save: 'on' }), [], { data: files() })
+    t.step(2)
+    t.game.inventories.get('bag').add('armor/chain-mail')
+    t.game.inventories.get('equipment').equip('armor/chain-mail')
+    t.step(1)
+    expect(healthOf(t.world.getEntity('player'))!.max).toBe(5)
+    expect(t.game.save.write()).toBe(true)
+    const text = savedJson()
+    t.dispose()
+    t = await createTestGame(scene({ goal: 'none', save: 'on' }), [], { data: files(), save: text })
+    await new Promise((r) => setTimeout(r, 0))
+    t.step(3)
+    expect(t.game.inventories.get('equipment').slots.body?.id).toBe('chain-mail')
+    expect(healthOf(t.world.getEntity('player'))!.max).toBe(5)
   })
 })

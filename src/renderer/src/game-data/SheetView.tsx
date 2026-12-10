@@ -7,7 +7,7 @@
  * opens its settings; "+" adds a field. Rows are drawn as they scroll into
  * view, so thousands stay quick.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { CopyPlus, Plus, Trash2, BetweenHorizontalStart } from 'lucide-react'
@@ -146,7 +146,7 @@ export function SheetView({ id, path, table, rows }: { id: string; path: string;
           <div role="row" className="sticky top-0 z-20 grid h-8 border-b border-line bg-panel text-xs text-fg-muted select-none" style={{ gridTemplateColumns: template }}>
             <div role="columnheader" aria-label="Row" className="sticky left-0 z-10 border-r border-line bg-panel" />
             {columns.map((f, c) => (
-              <ColumnHeader key={f.key} tableId={id} field={f} sticky={c === 0 && !!title} open={fresh === f.key} onClosed={() => setFresh(null)} />
+              <ColumnHeader key={f.key} tableId={id} field={f} sticky={c === 0 && !!title} open={fresh === f.key} onClosed={() => setFresh(null)} onKeyChange={setFresh} />
             ))}
             <div className="flex items-center justify-center">
               <AddFieldMenu tableId={id} onAdded={(k) => setFresh(k)}>
@@ -213,7 +213,7 @@ export function SheetView({ id, path, table, rows }: { id: string; path: string;
   )
 }
 
-function ColumnHeader({ tableId, field, sticky, open: openAtFirst, onClosed }: { tableId: string; field: DataField; sticky: boolean; open: boolean; onClosed: () => void }) {
+function ColumnHeader({ tableId, field, sticky, open: openAtFirst, onClosed, onKeyChange }: { tableId: string; field: DataField; sticky: boolean; open: boolean; onClosed: () => void; onKeyChange: (key: string) => void }) {
   const [open, setOpen] = useState(openAtFirst)
   useEffect(() => {
     if (openAtFirst) setOpen(true)
@@ -236,7 +236,7 @@ function ColumnHeader({ tableId, field, sticky, open: openAtFirst, onClosed }: {
           </button>
         </PopoverTrigger>
         <PopoverContent padded={false} className="w-auto">
-          <FieldSettings tableId={tableId} field={field} onClose={() => setOpen(false)} />
+          <FieldSettings tableId={tableId} field={field} onClose={() => setOpen(false)} onKeyChange={onKeyChange} />
         </PopoverContent>
       </Popover>
     </div>
@@ -293,7 +293,8 @@ function CellText({ field, row, table, tables, titleCell }: { field: DataField; 
 function CellEditor({ field, value, seed, onCommit, onCancel }: { field: DataField; value: unknown; seed: string | null; onCommit: (v: unknown, move?: [number, number] | null) => void; onCancel: () => void }) {
   const ref = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState(() => (seed ?? (value === undefined || value === null ? '' : String(value))))
-  useEffect(() => {
+  // Focused before the next paint: keys typed right after the first one land in it.
+  useLayoutEffect(() => {
     const input = ref.current
     if (!input) return
     input.focus()

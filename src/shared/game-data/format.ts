@@ -702,12 +702,20 @@ function ordered(row: DataRow, fields: readonly DataField[]): DataRow {
   return out
 }
 
+/** A field with its settings in reading order: key, label, type, then the rest. */
+function orderedField(f: DataField): Record<string, unknown> {
+  const { key, label, type, ...rest } = f as DataField & Record<string, unknown>
+  const out: Record<string, unknown> = { key, ...(label !== undefined ? { label } : {}), type, ...rest }
+  if (Array.isArray(out.fields)) out.fields = (out.fields as DataField[]).map(orderedField)
+  return out
+}
+
 /** A table as its file holds it: settings first, then one field and one row per line. */
 export function serializeDataTable(table: DataTable): string {
   const head: Record<string, unknown> = { format: DATA_FORMAT, version: DATA_VERSION, name: table.name }
   for (const k of ['one', 'icon', 'description', 'title', 'picture', 'stack'] as const) if (table[k] !== undefined && table[k] !== '') head[k] = table[k]
   const top = Object.entries(head).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`)
-  top.push(`  "fields": ${lines(table.fields)}`)
+  top.push(`  "fields": ${lines(table.fields.map(orderedField))}`)
   top.push(`  "rows": ${lines(table.rows.map((r) => ordered(r, table.fields)))}`)
   return `{\n${top.join(',\n')}\n}\n`
 }

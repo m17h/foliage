@@ -40,7 +40,7 @@ import { fileManagerName, useAppInfo } from '@/shell/platform'
 import { shellStore } from '@/shell/shell-store'
 import { BLANK_INVENTORY, BLANK_TABLE, INVENTORY_PRESETS, TABLE_PRESETS, type InventoryPreset, type TablePreset } from '@shared/game-data/presets'
 import { oneOf, type DataTable, type InventoryKind } from '@shared/game-data/format'
-import { duplicateDataFile, newInventory, newTable } from './actions'
+import { duplicateDataFile, forgetFreshFields, newInventory, newTable } from './actions'
 import { DATA_ICON, tintOf } from './icons'
 import { InventoryView } from './InventoryView'
 import { canRedoData, canUndoData, inventoryEntries, redoData, removeDataFile, tableEntries, undoData, useGameData, type DataEntry } from './store'
@@ -61,6 +61,8 @@ export function DataScreen() {
   const loading = useGameData((s) => s.loading)
   useEffect(() => {
     rootRef.current?.focus({ preventScroll: true })
+    // Fields made from now on are named in code after their names until the screen closes (actions.ts).
+    forgetFreshFields()
     // Opened for one table or row ("Go to" from a behavior card): "data/items.data.json" or "data/items.data.json#potion".
     const focus = shellStore.getState().screenFocus
     if (focus) {

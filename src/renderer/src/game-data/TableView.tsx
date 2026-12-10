@@ -315,7 +315,7 @@ function RowForm({ id, table, row }: { id: string; table: DataTable; row: DataRo
         </div>
         <div className="flex flex-col gap-1.5 [--field-label-width:150px]">
           {fields.map((f) => (
-            <FieldLine key={f.key} tableId={id} field={f} row={row} editName={fresh === f.key} onNamed={() => setFresh(null)} />
+            <FieldLine key={f.key} tableId={id} field={f} row={row} editName={fresh === f.key} onNamed={() => setFresh(null)} onKeyChange={setFresh} />
           ))}
           {!fields.length ? <p className="py-2 text-sm text-fg-subtle">Add the fields a {oneOf(table)} has: stats, a price, a kind, a picture…</p> : null}
           <div className="pt-1">
@@ -407,7 +407,7 @@ function PictureButton({ tableId, row, field, name }: { tableId: string; row: Da
 }
 
 /** One field of the row: its name (with its settings a click away) and its value. */
-function FieldLine({ tableId, field, row, editName, onNamed }: { tableId: string; field: DataField; row: DataRow; editName: boolean; onNamed: () => void }) {
+function FieldLine({ tableId, field, row, editName, onNamed, onKeyChange }: { tableId: string; field: DataField; row: DataRow; editName: boolean; onNamed: () => void; onKeyChange: (key: string) => void }) {
   const [open, setOpen] = useState(editName)
   const label = fieldLabel(field)
   return (
@@ -429,7 +429,7 @@ function FieldLine({ tableId, field, row, editName, onNamed }: { tableId: string
             </button>
           </PopoverTrigger>
           <PopoverContent padded={false} side="right" align="start" className="w-auto">
-            <FieldSettings tableId={tableId} field={field} onClose={() => setOpen(false)} />
+            <FieldSettings tableId={tableId} field={field} onClose={() => setOpen(false)} onKeyChange={onKeyChange} />
           </PopoverContent>
         </Popover>
       }

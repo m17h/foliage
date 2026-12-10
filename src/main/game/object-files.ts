@@ -41,7 +41,7 @@ export async function scanDataFiles(projectRoot: string): Promise<string[]> {
     return []
   }
   return entries
-    .filter((e) => e.isFile() && !e.name.startsWith('.') && /.(?:data|inventory).json$/i.test(e.name))
+    .filter((e) => e.isFile() && !e.name.startsWith('.') && /\.(?:data|inventory)\.json$/i.test(e.name))
     .map((e) => `data/${e.name}`)
     .sort()
     .slice(0, 200)

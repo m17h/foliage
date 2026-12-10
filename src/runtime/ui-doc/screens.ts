@@ -689,7 +689,7 @@ export function itemAction(game: Game, action: Extract<UiAction, { do: 'item' }>
   if (!data?.kinds.has(action.inventory)) return `there is no inventory "${action.inventory}" (data/${action.inventory}.inventory.json)`
   const box = game.inventories.get(action.inventory)
   const at = action.at ?? ''
-  const place = /^d+$/.test(at) ? Number(at) : at
+  const place = /^\d+$/.test(at) ? Number(at) : at
   const stack = typeof place === 'number' ? box.spaces[place] : place ? box.slots[place] : null
   switch (action.act) {
     case 'use':

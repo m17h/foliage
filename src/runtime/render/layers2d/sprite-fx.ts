@@ -182,7 +182,9 @@ export class MaskMaterials {
         pixelSnap,
       )
       if (stand) material.defines.STAND_HEIGHT = ''
-      material.transparent = false
+      // Sorted with the sprites (three sorts only see-through materials back to front): what is in front
+      // replaces the mask of what it covers, so a pillar before a torch is lit like a pillar.
+      material.transparent = true
       material.blending = CustomBlending
       material.blendSrc = OneFactor
       material.blendDst = ZeroFactor
@@ -388,6 +390,7 @@ export class SpriteExtras {
         const stacked = new SpriteView(view.assets)
         stacked.object.userData.layers2dFx = 'stack'
         stacked.object.userData.spriteView = stacked
+        stacked.object.userData.fxOwner = view
         holder.add(stacked.object)
         extra = { holder, view: stacked, spec: '' }
         extras!.stack[index] = extra

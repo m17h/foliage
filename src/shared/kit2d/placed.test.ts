@@ -1,7 +1,8 @@
 /** What map generators give the 2D kit things they place: plants sway, solid props block 2D light. */
 import { describe, expect, it } from 'vitest'
 import { KIT2D_ITEMS, kit2dItem } from './catalog'
-import { placedKitOccluder, placedKitSway } from './placed'
+import { kitLightsIn2dUnits, placedKitLight, placedKitOccluder, placedKitSway } from './placed'
+import type { Entity, SceneDoc } from '../scene'
 import { SpriteSwaySchema } from '../sway'
 import { SpriteOccluderSchema } from '../layers2d/shadows'
 
@@ -29,6 +30,24 @@ describe('kit things placed by map generators', () => {
     }
     expect(placedKitOccluder(item('pillar'), 'side')?.shape).toBe('art')
     for (const id of ['tall-grass', 'flowers-red', 'rug', 'torch', 'brazier', 'coin', 'pebbles', 'bones', 'bush']) expect(placedKitOccluder(item(id), 'top'), id).toBeNull()
+  })
+
+  it('torches and braziers light a whole room seen from above; other lights stay as made', () => {
+    for (const id of ['torch', 'brazier']) {
+      expect(placedKitLight(item(id), 'top')!.range, id).toBeGreaterThan(1)
+      expect(placedKitLight(item(id), 'side'), id).toBeNull()
+    }
+    for (const id of ['candle', 'lamp-post', 'campfire', 'pillar']) expect(placedKitLight(item(id), 'top'), id).toBeNull()
+  })
+
+  it('a kit light added to a scene in 2D light units is as bright as one that was there when it moved to them', () => {
+    const torch = [{ id: 'l', components: { light: { kind: 'point', intensity: 2.2, range: 5.5 } } }] as unknown as Entity[]
+    const scene = (light2d?: object) => ({ environment: { light2d } }) as unknown as SceneDoc
+    const intensity = (file: string, doc: SceneDoc) => kitLightsIn2dUnits(torch, file, doc)[0]!.components.light!.intensity
+    expect(intensity('assets/objects/kit2d/rich-top/torch.object.json', scene({}))).toBeCloseTo(2.2 / Math.PI, 3)
+    expect(intensity('assets/objects/kit2d/rich-top/torch.object.json', scene())).toBe(2.2)
+    // The person's own objects hold what they were saved with.
+    expect(intensity('assets/objects/my-torch.object.json', scene({}))).toBe(2.2)
   })
 
   it('writes values the sprite component accepts, for every kit item', () => {

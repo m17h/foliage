@@ -85,6 +85,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three'
+import { copyPictureTo } from '../copy-picture'
 import { mixIndex, type Fill, type Layer2D, FILL_KINDS } from '@shared/layers2d/format'
 import { defaultLayerId } from '@shared/layers2d/ops'
 import type { Environment, SceneMode } from '@shared/scene'
@@ -112,12 +113,12 @@ import {
 import { FxMaterial, GlowMaterials, MaskMaterials, needsFxMaterial, SpriteExtras, type LayeredSprite } from './sprite-fx'
 import { flickerAt, hashString, hexToLinear, layerCameraPosition, repeatOffsets, snapPosition, wrapShift, type Rect } from './math'
 import { generatedNormalTexture, textureGlowColor } from './normals'
-import { isTiled, planLayers, type LayerFacts } from './plan'
+import { isTiled, planLayers, type LayerFacts, type DrawStep } from './plan'
 import type { TileLights } from '../../tilemap/view'
 import { bindColorCycles } from '../color-cycle'
 import { depthShown } from '@shared/layers2d/depth'
 import { LayerDepth } from './depth'
-import type { WaterPass } from '../../water/pass'
+import { unreflected, type WaterPass } from '../../water/pass'
 import type { WaterBody } from '../../water/body'
 import { sceneShadows } from '@shared/layers2d/shadows'
 import { Shadows2D, shadowDepthLayer } from './shadows2d'
@@ -281,6 +282,10 @@ class Targets {
   get glow(): WebGLRenderTarget {
     return this.make('glow', this.width, this.height, { linear: true })
   }
+  /** The same for the picture side-view water mirrors, when it leaves sprites out. */
+  get mirrorGlow(): WebGLRenderTarget {
+    return this.make('mirrorGlow', this.width, this.height, { linear: true })
+  }
 
   /**
    * A picture target that behaves like the canvas (previews, thumbnails):
@@ -288,9 +293,17 @@ class Targets {
    * it keeps 8 bits per channel like the canvas.
    */
   get picture(): WebGLRenderTarget {
-    let t = this.made.get('picture')
+    return this.display('picture')
+  }
+  /** The picture without sprites that do not reflect (`reflect: false`), for side-view water to mirror. */
+  get mirror(): WebGLRenderTarget {
+    return this.display('mirror')
+  }
+
+  private display(name: string): WebGLRenderTarget {
+    let t = this.made.get(name)
     if (t) return t
-    t = this.make('picture', this.width, this.height, { depth: true, bytes: true })
+    t = this.make(name, this.width, this.height, { depth: true, bytes: true })
     t.texture.colorSpace = SRGBColorSpace
     t.texture.internalFormat = 'RGBA8'
     ;(t as { isXRRenderTarget?: boolean }).isXRRenderTarget = true
@@ -390,6 +403,8 @@ export class Flat2DRenderer {
   private readonly ownTime = new Map<string, number>()
   private readonly views: SpriteView[] = []
   private glowStarted = false
+  /** Drawing what side-view water mirrors (the picture without sprites that do not reflect). */
+  private mirroring = false
   private renders = 0
   private shadowsDone = false
   private lastTime = -1
@@ -800,7 +815,7 @@ export class Flat2DRenderer {
       if (view?.sheet && glow && glow.halo > 0) glowing.push(object)
     }
     if (!glowing.length) return false
-    const glowTarget = this.targets!.glow
+    const glowTarget = this.mirroring ? this.targets!.mirrorGlow : this.targets!.glow
     if (!this.glowStarted) {
       this.clear(glowTarget, 0, 0, 0, 0, false)
       this.glowStarted = true
@@ -839,6 +854,7 @@ export class Flat2DRenderer {
     this.renders = 0
     this.shadowsDone = false
     this.glowStarted = false
+    this.mirroring = false
     const dt = this.lastTime < 0 ? 0 : Math.max(0, Math.min(0.1, this.time - this.lastTime))
     this.lastTime = this.time
     const solo = this.solo
@@ -892,6 +908,8 @@ export class Flat2DRenderer {
       }
       return fallback
     }
+    /** A sprite says it does not reflect in water: side-view water may need a picture without it. */
+    let anyUnreflected = false
     if (shadowSettings) this.shadowsFor().begin()
     this.scene.traverseVisible((object) => {
       if ((object as Light).isLight) {
@@ -904,6 +922,7 @@ export class Flat2DRenderer {
       if (!isRenderable(object) || !object.layers.test(base.layers)) return
       const layer = layerOf(object)
       groups[layer]!.push(object)
+      if (!anyUnreflected && unreflected(object)) anyUnreflected = true
       const view = object.userData.spriteView as SpriteView | undefined
       if (view?.sheet && (view.component as LayeredSprite).glow) glowSprites.push({ view, layer })
     })
@@ -1017,8 +1036,12 @@ export class Flat2DRenderer {
       stats = { layers: 0, objects: 0, lights: frameLights.length, litLayers: 0, offscreenLayers: 0, renders: 0 }
       let glowUsed = false
 
-      const steps = solo !== null ? layers.flatMap((l, i) => (l.id === solo ? [{ kind: 'pass' as const, layer: i }] : [])) : planLayers(layers, facts)
-      for (const s of steps) {
+      const steps: DrawStep[] = solo !== null ? layers.flatMap((l, i) => (l.id === solo ? [{ kind: 'pass' as const, layer: i }] : [])) : planLayers(layers, facts)
+      /** What a step draws of a layer: all of it, or what reflects (the picture side-view water mirrors). */
+      const groupOf = (li: number): Object3D[] => (this.mirroring ? groups[li]!.filter((o) => !unreflected(o)) : groups[li]!)
+      /** Draws a step onto `picture`; `water`: with the water of its layers. */
+      const drawStep = (at: number, picture: WebGLRenderTarget | null, water = true): void => {
+        const s = steps[at]!
         if (s.kind === 'direct') {
           // Plain layers: straight onto the picture, as without layers.
           const first = s.layers[0]!
@@ -1027,9 +1050,11 @@ export class Flat2DRenderer {
           const rank = new Map<Object3D, number>()
           const shifted: [Object3D, number, number][] = []
           s.layers.forEach((li, r) => {
-            const group = groups[li]!
-            stats.layers++
-            stats.objects += group.length
+            const group = groupOf(li)
+            if (!this.mirroring) {
+              stats.layers++
+              stats.objects += group.length
+            }
             const dx = _v.x - cams[li]!.position.x
             const dy = _v.y - cams[li]!.position.y
             for (const object of group) {
@@ -1051,31 +1076,33 @@ export class Flat2DRenderer {
           if (rank.size) renderer.setTransparentSort(standAwareSort as never)
           this.restoreTint()
           this.restoreMaterials()
-          const all = s.layers.flatMap((li) => groups[li]!)
+          const all = s.layers.flatMap((li) => groupOf(li))
           for (const object of all) object.visible = false
           if (glowSprites.length) glowUsed = this.drawGlows(all, cam, tiles[first]!) || glowUsed
           for (const [object, dx, dy] of shifted) {
             object.matrixWorld.elements[12]! -= dx
             object.matrixWorld.elements[13]! -= dy
           }
-          for (const li of s.layers) if (waterOf.has(li)) this.drawWater(waterOf.get(li)!, cams[li]!, picture, groups[li]!)
-          continue
+          if (water) for (const li of s.layers) if (waterOf.has(li)) drawWater(at, li, picture)
+          return
         }
 
         // A layer of its own: linear, premultiplied.
         const i = s.layer
         const layer = layers[i]!
-        const group = groups[i]!
+        const group = groupOf(i)
         const cam = cams[i]!
         const rect = rects[i]!
-        stats.layers++
-        stats.objects += group.length
+        if (!this.mirroring) {
+          stats.layers++
+          stats.objects += group.length
+        }
         // Only a fill (a wash, mist, clouds...) with a simple mix: straight onto the picture, no buffer of its own.
         if (layer.fill && group.length === 0 && !layer.light && !facts[i]!.depth && solo === null && this.simpleMaterials.has(mixIndex(layer.mix))) {
           this.drawFillDirect(layer, rect, pixel, picture, this.time + (this.ownTime.get(layer.id) ?? 0))
-          continue
+          return
         }
-        stats.offscreenLayers++
+        if (!this.mirroring) stats.offscreenLayers++
         const layerTarget = T.layer
         this.clear(layerTarget, 0, 0, 0, 0)
         if (layer.fill) this.drawFill(layer.fill, rect, pixel, layerTarget, this.time + (this.ownTime.get(layer.id) ?? 0))
@@ -1093,7 +1120,7 @@ export class Flat2DRenderer {
           for (const object of sprites) object.visible = false
         }
         if (lit) {
-          stats.litLayers++
+          if (!this.mirroring) stats.litLayers++
           const maskTarget = T.mask
           this.clear(maskTarget, 0.5, 0.5, 1, 0)
           const masked: Object3D[] = []
@@ -1144,12 +1171,48 @@ export class Flat2DRenderer {
           this.clear(output, 0, 0, 0, 0)
           this.soloMaterial.uniforms.tLayer!.value = shown
           this.drawQuad(this.soloMaterial, output)
-          break
+          return
         }
         if (glowSprites.length) glowUsed = this.drawGlows(group, cam, tiles[i]!) || glowUsed
         this.composite(layer, shown, picture)
-        if (waterOf.has(i)) this.drawWater(waterOf.get(i)!, cam, picture, group)
+        if (water && waterOf.has(i)) drawWater(at, i, picture)
       }
+      /**
+       * A layer's water over the picture drawn so far. Side-view water mirrors that picture; when a
+       * sprite in it does not reflect, the steps so far are drawn once more without such sprites.
+       */
+      const drawWater = (at: number, li: number, picture: WebGLRenderTarget | null): void => {
+        const bodies = waterOf.get(li)!
+        const cam = cams[li]!
+        const apply = (glow: Texture | null, mirror: Texture | null) => {
+          this.water!.apply(renderer, cam, picture, { bodies, glow, objects: groups[li]!, mirror })
+          renderer.setRenderTarget(picture)
+        }
+        const layersOf = (s: DrawStep) => (s.kind === 'direct' ? s.layers : [s.layer])
+        const again =
+          anyUnreflected &&
+          !this.mirroring &&
+          steps.slice(0, at + 1).some((s) => layersOf(s).some((l) => (facts[l]!.tiled ? groups[l]!.some(unreflected) : this.water!.mirrorWithout(bodies, cam, groups[l]!, cams[l]!))))
+        if (!again) return apply(this.glowStarted ? (this.mirroring ? T.mirrorGlow : T.glow).texture : null, null)
+        const glowStarted = this.glowStarted
+        const glowBefore = glowUsed
+        this.mirroring = true
+        this.glowStarted = false
+        let glow: Texture | null
+        try {
+          renderer.setRenderTarget(T.mirror)
+          renderer.setClearColor(clearColor, 1)
+          renderer.clear(true, true, true)
+          for (let i = 0; i <= at; i++) drawStep(i, T.mirror, i < at)
+          glow = this.glowStarted ? T.mirrorGlow.texture : null
+        } finally {
+          this.mirroring = false
+          this.glowStarted = glowStarted
+          glowUsed = glowBefore
+        }
+        apply(glow, T.mirror.texture)
+      }
+      for (let at = 0; at < steps.length; at++) drawStep(at, picture)
 
       if (solo === null) {
         const look = env?.look
@@ -1193,12 +1256,6 @@ export class Flat2DRenderer {
     if (solo === null) this.stats = stats
   }
 
-  /** A layer's water over the picture drawn so far (reflecting the halos of glowing sprites drawn so far too). */
-  private drawWater(bodies: readonly WaterBody[], cam: AnyCamera, picture: WebGLRenderTarget | null, objects: readonly Object3D[]): void {
-    this.water!.apply(this.renderer, cam, picture, { bodies, glow: this.glowStarted ? this.targets!.glow.texture : null, objects })
-    this.renderer.setRenderTarget(picture)
-  }
-
   /** Shadows from 2D light, made the first time a scene turns them on. */
   private shadowsFor(): Shadows2D {
     return (this.shadows2d ??= new Shadows2D(this.lightMaterial))
@@ -1231,7 +1288,7 @@ export class Flat2DRenderer {
   private copyPicture(picture: WebGLRenderTarget | null): FramebufferTexture {
     const texture = this.targets!.backdrop()
     this.renderer.setRenderTarget(picture)
-    this.renderer.copyFramebufferToTexture(texture)
+    copyPictureTo(this.renderer, texture)
     return texture
   }
 

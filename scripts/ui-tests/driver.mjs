@@ -113,7 +113,8 @@ export class App {
     this.socket.write(`${JSON.stringify({ id, method, params })}\n`)
     const message = await this.guard(answer, timeoutMs, `${method} took longer than ${timeoutMs / 1000} s`, (code) => `The app quit during ${method} (exit ${code}).`)
     if (message.error) throw new StepError(`${method}: ${message.error}`)
-    return message.result
+    // Claude's tools ("tool:<name>") answer { text, images, isError } beside the id, not under `result`.
+    return method.startsWith('tool:') ? message : message.result
   }
 
   /** JavaScript in the editor page; its value (awaited). */

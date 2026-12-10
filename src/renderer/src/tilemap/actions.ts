@@ -4,7 +4,7 @@
  * the 2D kit's things. Each is one undo step.
  */
 import { addEntity, createEntity, findEntity } from '@shared/scene-ops'
-import { DEFAULT_TILE_LIGHT } from '@shared/tilemap/lights'
+import { DEFAULT_TILE_LIGHT, tileLightReachOf } from '@shared/tilemap/lights'
 import { DEFAULT_TILE_SWAY, TileSwaySchema, type TileSway } from '@shared/tilemap/sway'
 import { SpriteComponentSchema, type Entity, type SceneDoc } from '@shared/scene'
 import { backdropSize, backdropSprite, type BackdropKind } from '@shared/tilemap/backdrop'
@@ -18,7 +18,7 @@ import { MapResolver } from '@shared/tilemap/autotile'
 import { atlasSource } from '@runtime/tilemap/sheets'
 import { dressMarks } from '@shared/kit2d/sets'
 import { kit2dItem, kitObjectPath, parseKitObjectPath, type KitRef } from '@shared/kit2d/catalog'
-import { placedKitOccluder, placedKitSway } from '@shared/kit2d/placed'
+import { placedKitLight, placedKitOccluder, placedKitSway } from '@shared/kit2d/placed'
 import type { Mark } from '@shared/kit2d/marks'
 import { projectFileUrl } from '@/lib/project-files'
 import { sceneStore } from '@/store/scene'
@@ -283,7 +283,7 @@ export async function dressPlaces(entityId: string, options: { kinds?: string[];
 
 /**
  * A kit thing a generator places, made alive (shared/kit2d/placed.ts): plants sway with the wind,
- * hanging things swing, solid props block 2D light at their base. A change of the new copy only
+ * hanging things swing, solid props block 2D light at their base, torches light the room. A change of the new copy only
  * (saved as the copy's own setting), so the reusable object and copies already placed stay as they are.
  */
 function aliveKitCopy(made: Entity[], ref: KitRef | undefined): Entity[] {
@@ -293,9 +293,10 @@ function aliveKitCopy(made: Entity[], ref: KitRef | undefined): Entity[] {
   if (!def || !ref || !root || !sprite) return made
   const sway = placedKitSway(def)
   const occluder = placedKitOccluder(def, ref.view)
-  if (!sway && !occluder) return made
+  const light = placedKitLight(def, ref.view)
+  if (!sway && !occluder && !light) return made
   const next = { ...sprite, ...(sway && !sprite.sway ? { sway } : {}), ...(occluder && !sprite.occluder ? { occluder } : {}) }
-  return [{ ...root, components: { ...root.components, sprite: next } }, ...made.slice(1)]
+  return [{ ...root, components: { ...root.components, sprite: next } }, ...made.slice(1).map((e) => (light && e.components.light ? { ...e, components: { ...e.components, light: { ...e.components.light, range: e.components.light.range * light.range, intensity: Math.round(e.components.light.intensity * light.intensity * 1000) / 1000 } } } : e))]
 }
 
 /** World point of the scene's tilemap's player start (feet), or null. */
@@ -470,6 +471,24 @@ export function setTilemapTileLight(file: string, value: number): void {
   }
   set(next)
   pushWorldStep(file, 'Tile light', { undo: () => set(before), redo: () => set(next) })
+}
+
+/** How far torch and lava tiles light, times the usual (0.5..3; saved with the map). One undo step. */
+export function setTilemapTileLightReach(file: string, value: number): void {
+  const map = getTilemap(file)
+  if (!map) return
+  const before = map.doc.tileLightReach
+  const next = Math.round(Math.min(3, Math.max(0.5, value)) * 100) / 100
+  if (tileLightReachOf(map.doc) === next) return
+  const set = (v: number | undefined) => {
+    const m = getTilemap(file)
+    if (!m) return
+    const { tileLightReach: _old, ...rest } = m.doc
+    m.doc = v === undefined ? rest : { ...rest, tileLightReach: v }
+    tilemapDocChanged(file)
+  }
+  set(next)
+  pushWorldStep(file, 'Tile light reach', { undo: () => set(before), redo: () => set(next) })
 }
 
 /**

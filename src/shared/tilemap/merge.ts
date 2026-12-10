@@ -11,7 +11,7 @@
 import type { TilemapDoc } from './format'
 
 /** Settings the person sets by hand (inspector): the hand-set value wins when both changed. */
-export const TILEMAP_SETTING_KEYS = ['water', 'sway', 'cycles', 'blocksLight', 'tileLight', 'liquidFront', 'ends', 'look'] as const
+export const TILEMAP_SETTING_KEYS = ['water', 'sway', 'cycles', 'blocksLight', 'tileLight', 'tileLightReach', 'liquidFront', 'ends', 'look'] as const
 const SETTINGS = new Set<string>(TILEMAP_SETTING_KEYS)
 /** Settings merged key by key. */
 const NESTED = new Set(['water', 'sway'])

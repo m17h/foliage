@@ -8,7 +8,10 @@
  *      upside down about their feet into a reflection picture (only sprites
  *      whose reflection reaches water in view, none that say `reflect: false`,
  *      nothing lying flat on the ground);
- *   3. each body's mesh is drawn with the water shader over the picture,
+ *   3. side-view water mirrors the picture itself. When a sprite in it says
+ *      `reflect: false`, whoever draws the picture draws it once more without
+ *      such sprites (`mirrorWithout`) and that is mirrored;
+ *   4. each body's mesh is drawn with the water shader over the picture,
  *      reading the copy (and the reflection picture, and the halos of glowing
  *      sprites when the compositor has them).
  *
@@ -36,6 +39,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three'
+import { copyPictureTo } from '../render/copy-picture'
 import { COLUMNS_PER_METER, idleAmplitude } from '@shared/water/waves'
 import { spritePixelSnap } from '../render/sprites'
 import { WATER_LAYER, waterBodies, type WaterBody } from './body'
@@ -51,6 +55,14 @@ export interface WaterApplyOptions {
    * Default: everything shown under the scene.
    */
   objects?: readonly Object3D[]
+  /** The picture without sprites that do not reflect: side-view water mirrors it instead of the picture. */
+  mirror?: Texture | null
+}
+
+/** An object of a sprite that says `reflect: false` (its picture, or its shadow, outline or a stacked image). */
+export function unreflected(object: Object3D): boolean {
+  const view = (object.userData.fxOwner ?? object.userData.spriteView) as { component?: { reflect?: boolean } } | undefined
+  return view?.component?.reflect === false
 }
 
 /** Under `root` with everything above it shown. */
@@ -72,6 +84,8 @@ const _mirror = new Matrix4()
 const _color = new Color()
 const _savedClear = new Color()
 const FLAT_BELOW = -0.25
+/** How far ripples reach sideways, in screen halves (which sprites a surface can mirror). */
+const MIRROR_MARGIN = 0.05
 
 export class WaterPass {
   /** Seconds of water time (waves, ripples); the game and the editor's animation advance it. */
@@ -94,6 +108,7 @@ export class WaterPass {
   private readonly stage = new Scene()
   private source: FramebufferTexture | null = null
   private reflect: WebGLRenderTarget | null = null
+  private mirror: WebGLRenderTarget | null = null
   private width = 0
   private height = 0
   private readonly saved: [Object3D, Matrix4][] = []
@@ -124,6 +139,41 @@ export class WaterPass {
   }
 
   /**
+   * Whether side-view water among `bodies` would mirror a sprite of `objects` that says
+   * `reflect: false` (it is in view, over the water's width): then the picture has to be drawn once
+   * more without such sprites. `objectCamera`: the camera their own 2D layer is drawn with.
+   */
+  mirrorWithout(bodies: readonly WaterBody[], camera: Camera, objects: readonly Object3D[], objectCamera: Camera = camera): boolean {
+    for (const object of objects) {
+      if (!unreflected(object)) continue
+      bounds(object, _part)
+      if (_part.isEmpty()) continue
+      _a.set(_part.min.x, _part.min.y, _part.min.z).project(objectCamera)
+      _b.set(_part.max.x, _part.max.y, _part.max.z).project(objectCamera)
+      if (Math.max(_a.x, _b.x) < -1 || Math.min(_a.x, _b.x) > 1 || Math.max(_a.y, _b.y) < -1 || Math.min(_a.y, _b.y) > 1) continue
+      const left = Math.min(_a.x, _b.x) - MIRROR_MARGIN
+      const right = Math.max(_a.x, _b.x) + MIRROR_MARGIN
+      for (const body of bodies) {
+        if (body.view !== 'side' || !body.active || !body.settings.reflect || !(body.settings.strength > 0) || !this.inView(body, camera)) continue
+        // `inView` leaves the body's world box in _box.
+        _a.set(_box.min.x, _box.min.y, _box.min.z).project(camera)
+        _b.set(_box.max.x, _box.max.y, _box.max.z).project(camera)
+        if (right >= Math.min(_a.x, _b.x) && left <= Math.max(_a.x, _b.x)) return true
+      }
+    }
+    return false
+  }
+
+  /** Where the picture without unreflected sprites is drawn (2D scenes without layers); made when first needed. */
+  mirrorTarget(width: number, height: number): WebGLRenderTarget {
+    if (this.mirror && (this.mirror.width !== width || this.mirror.height !== height)) {
+      this.mirror.dispose()
+      this.mirror = null
+    }
+    return (this.mirror ??= displayTarget(width, height))
+  }
+
+  /**
    * Draws water over the picture in `output` (null: the canvas), which holds it now. Call `gather`
    * first. The render target is left as `output`.
    */
@@ -147,7 +197,7 @@ export class WaterPass {
     renderer.autoClear = false
     try {
       renderer.setRenderTarget(output)
-      renderer.copyFramebufferToTexture(this.source!)
+      copyPictureTo(renderer, this.source!)
       // Top-down reflections: sprites at the water's edge, upside down about their feet.
       const tops = this.tops
       tops.length = 0
@@ -158,7 +208,7 @@ export class WaterPass {
       const meshes = this.meshes
       meshes.length = 0
       for (const body of inView) {
-        this.uniforms(body, camera, width, height, reflected, options.glow ?? null)
+        this.uniforms(body, camera, width, height, reflected, options.glow ?? null, options.mirror ?? null)
         body.mesh.visible = true
         meshes.push(body.mesh)
       }
@@ -200,7 +250,7 @@ export class WaterPass {
     return maxX >= -1 && minX <= 1 && maxY >= -1 && minY <= 1
   }
 
-  private uniforms(body: WaterBody, camera: Camera, width: number, height: number, reflected: boolean, glow: Texture | null): void {
+  private uniforms(body: WaterBody, camera: Camera, width: number, height: number, reflected: boolean, glow: Texture | null, mirror: Texture | null): void {
     const u = body.mesh.material.uniforms
     const s = body.settings
     // Screen pixels from local units: where local (0, 0) and (1, 1) land.
@@ -242,6 +292,8 @@ export class WaterPass {
     }
     ;(u.uSize!.value as Vector2).set(width, height)
     u.tPicture!.value = this.source
+    // Side view: what is mirrored at the surface.
+    u.tMirror!.value = mirror ?? this.source
     u.tReflect!.value = reflected ? this.reflect!.texture : null
     u.tGlow!.value = glow
     u.uGlowOn!.value = glow ? 1 : 0
@@ -353,19 +405,16 @@ export class WaterPass {
     this.source = new FramebufferTexture(width, height)
     this.source.minFilter = NearestFilter
     this.source.magFilter = NearestFilter
-    // Behaves like the canvas: three writes display colors into it, 8 bits per channel.
-    const t = new WebGLRenderTarget(width, height, { type: UnsignedByteType, format: RGBAFormat, depthBuffer: true, minFilter: NearestFilter, magFilter: NearestFilter, generateMipmaps: false })
-    t.texture.colorSpace = SRGBColorSpace
-    t.texture.internalFormat = 'RGBA8'
-    ;(t as { isXRRenderTarget?: boolean }).isXRRenderTarget = true
-    this.reflect = t
+    this.reflect = displayTarget(width, height)
   }
 
   private disposeTargets(): void {
     this.source?.dispose()
     this.reflect?.dispose()
+    this.mirror?.dispose()
     this.source = null
     this.reflect = null
+    this.mirror = null
   }
 
   contextRestored(): void {
@@ -379,6 +428,15 @@ export class WaterPass {
     this.gathered.length = 0
     this.root = null
   }
+}
+
+/** A picture target that behaves like the canvas: three writes display colors into it, 8 bits per channel. */
+function displayTarget(width: number, height: number): WebGLRenderTarget {
+  const t = new WebGLRenderTarget(width, height, { type: UnsignedByteType, format: RGBAFormat, depthBuffer: true, minFilter: NearestFilter, magFilter: NearestFilter, generateMipmaps: false })
+  t.texture.colorSpace = SRGBColorSpace
+  t.texture.internalFormat = 'RGBA8'
+  ;(t as { isXRRenderTarget?: boolean }).isXRRenderTarget = true
+  return t
 }
 
 /** World bounds of a mesh's geometry (and the meshes under it). */

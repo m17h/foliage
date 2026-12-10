@@ -166,7 +166,7 @@ export const SpriteComponentSchema = z.object({
   sort: z.enum(['feet', 'flat', 'none']).optional(),
   /** Moves the line it stands on this many meters above (+) or below (-) its pivot. */
   sortOffset: z.number().min(-1000).max(1000).optional(),
-  /** `false`: it shows no reflection in top-down 2D water (shared/water). Omitted: it reflects. */
+  /** `false`: it shows no reflection in 2D water (shared/water). Omitted: it reflects. */
   reflect: z.boolean().optional(),
   /** Lit sprites are shaded by the scene's lights (and use the sheet's normal map); unlit sprites show the image as drawn. */
   lit: z.boolean().default(false),

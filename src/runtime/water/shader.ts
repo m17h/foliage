@@ -8,7 +8,8 @@
  * Side view: the surface is `aSurface` (local y) plus the waves (spring
  * columns in `tWaves`, idle wind waves). Under it: the picture, wobbling and
  * darker with depth, mixed with the picture above the surface mirrored at it,
- * rippled, tinted and fading with depth. Above a sunken surface (a trough) it
+ * rippled, tinted and fading with depth (sprites that say `reflect: false` are
+ * left out of it). Above a sunken surface (a trough) it
  * shows what is just above the still surface.
  *
  * Top-down: the picture under the water, mixed with `tReflect` (objects at the
@@ -35,6 +36,7 @@ void main() {
 
 export const WATER_FRAGMENT = /* glsl */ `
 uniform sampler2D tPicture;
+uniform sampler2D tMirror;  // what side-view water mirrors: the picture, or it without sprites that do not reflect
 uniform sampler2D tReflect;
 uniform sampler2D tGlow;
 uniform sampler2D tWaves;
@@ -64,6 +66,11 @@ varying vec2 vSeg;
 vec3 pic( vec2 px ) {
   px = clamp( px, vec2( 0.5 ), uSize - 0.5 );
   return texture2D( tPicture, ( floor( px ) + 0.5 ) / uSize ).rgb;
+}
+
+vec3 mirrored( vec2 px ) {
+  px = clamp( px, vec2( 0.5 ), uSize - 0.5 );
+  return texture2D( tMirror, ( floor( px ) + 0.5 ) / uSize ).rgb;
 }
 
 float column( float i ) {
@@ -199,7 +206,7 @@ void main() {
     float rx = whole( sin( local.y * 11.0 - t * 2.6 + noise( vec2( local.x * 2.0, t * 0.5 ) ) * 3.0 ) * amp * grow );
     vec2 R = vec2( P.x + rx, 2.0 * surface - P.y );
     float inside = smoothstep( uSize.y + 2.0, uSize.y - 0.08 * uSize.y, R.y );
-    vec3 refl = pic( R );
+    vec3 refl = mirrored( R );
     if ( uGlowOn > 0.5 ) {
       vec2 g = R / uSize;
       vec2 s = vec2( 3.0 ) / uSize;

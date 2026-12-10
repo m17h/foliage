@@ -8,7 +8,8 @@
  * The 2D renderer adds these lights like glowing sprites and keeps only as
  * many as the quality allows, nearest the view's middle first.
  *
- * The map's `tileLight` (0..3, default 1) scales them; 0 turns them off.
+ * The map's `tileLight` (0..3, default 1) scales them; 0 turns them off. Its
+ * `tileLightReach` (0.5..3, default 1) scales how far they reach.
  * They show where the scene uses 2D light (lit layers), like light objects.
  */
 import { CHUNK, type TilemapDoc } from './format'
@@ -56,6 +57,11 @@ export function tileLightOf(doc: Pick<TilemapDoc, 'tileLight'>): number {
   return doc.tileLight ?? DEFAULT_TILE_LIGHT
 }
 
+/** A map's `tileLightReach` (how far torch and lava tiles light, times the usual). */
+export function tileLightReachOf(doc: Pick<TilemapDoc, 'tileLightReach'>): number {
+  return doc.tileLightReach ?? 1
+}
+
 /** The glow of each terrain value the map uses (index k-1 for cell value k), or null for none. */
 export function terrainGlows(doc: Pick<TilemapDoc, 'terrains'>): (TileGlow | null)[] {
   return doc.terrains.map((t) => {
@@ -90,10 +96,11 @@ export function chunkLights(doc: TilemapDoc, data: TilemapData, key: ChunkKey, g
       s.y += -(ky * CHUNK + ly) - 0.5
     }
   })
+  const reach = tileLightReachOf(doc)
   const out: TileLight[] = []
   for (const { glow, n, x, y } of sums.values()) {
     const growth = Math.min(MAX_GROWTH, Math.sqrt(n))
-    out.push({ x: x / n, y: y / n, color: glow.color, intensity: glow.intensity * growth, range: glow.range + (growth - 1), flicker: glow.flicker })
+    out.push({ x: x / n, y: y / n, color: glow.color, intensity: glow.intensity * growth, range: (glow.range + (growth - 1)) * reach, flicker: glow.flicker })
   }
   return out
 }

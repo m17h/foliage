@@ -40,7 +40,7 @@ export interface TerrainSpec {
   /** Ground blending: higher lies on top. */
   priority: number
   /** The layer it is normally painted on. */
-  layer: 'ground' | 'details' | 'walls' | 'above' | 'back' | 'front'
+  layer: 'ground' | 'details' | 'walls' | 'on-walls' | 'above' | 'back' | 'front'
   blocks?: boolean
   oneWay?: boolean
   ladder?: boolean
@@ -108,7 +108,7 @@ const T: TerrainSpec[] = [
   { id: 'rubble', name: 'Rubble', view: 'top', kind: 'decor', material: 'stone', art: 'rubble', priority: 0, layer: 'details', surface: 'stone', sparse: 0.5, words: 'dungeon cave rocks' },
   { id: 'bush', name: 'Bush', view: 'top', kind: 'decor', material: 'leaf', art: 'bush', priority: 0, layer: 'walls', blocks: true, surface: 'grass', words: 'shrub' },
   { id: 'rock', name: 'Rock', view: 'top', kind: 'decor', material: 'rock', art: 'rock', priority: 0, layer: 'walls', blocks: true, surface: 'stone', words: 'stone boulder' },
-  { id: 'torch', name: 'Wall torch', view: 'top', kind: 'decor', material: 'fire', art: 'torch', priority: 0, layer: 'details', surface: 'stone', frames: 4, fps: 8, words: 'light fire dungeon' },
+  { id: 'torch', name: 'Wall torch', view: 'top', kind: 'decor', material: 'fire', art: 'torch', priority: 0, layer: 'on-walls', surface: 'stone', frames: 4, fps: 8, words: 'light fire dungeon' },
   // --- top-down objects (several cells, anchored at the trunk) ---------------------------------
   { id: 'oak', name: 'Oak tree', view: 'top', kind: 'object', material: 'leaf', material2: 'bark', art: 'oak', priority: 0, layer: 'walls', blocks: true, footprint: [3, 4], below: 1, surface: 'wood', words: 'tree forest' },
   { id: 'pine', name: 'Pine tree', view: 'top', kind: 'object', material: 'pine', material2: 'bark', art: 'pine', priority: 0, layer: 'walls', blocks: true, footprint: [3, 4], below: 1, surface: 'wood', words: 'tree forest conifer fir' },

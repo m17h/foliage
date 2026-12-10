@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { Group, Scene } from 'three'
+import { FramebufferTexture, Group, Mesh, OrthographicCamera, PlaneGeometry, Scene, type WebGLRenderer } from 'three'
+import { copyPictureTo } from '../render/copy-picture'
+import { MaskMaterials } from '../render/layers2d/sprite-fx'
+import { unreflected, WaterPass } from './pass'
 import { planLayers, type LayerFacts } from '../render/layers2d/plan'
 import { Layer2DSchema } from '@shared/layers2d/format'
 import { WATER_LAYER, waterBodies } from './body'
@@ -22,6 +25,70 @@ describe('2D water in the layer plan', () => {
       { kind: 'direct', layers: [0], tint: null },
       { kind: 'direct', layers: [1, 2], tint: null },
     ])
+  })
+})
+
+describe('sprites that do not reflect in side-view water', () => {
+  const setup = (view: 'side' | 'top' = 'side') => {
+    const root = new Scene()
+    const pond = new Group()
+    pond.position.set(0, -2, 0)
+    root.add(pond)
+    const area = syncWaterArea(pond, { size: [6, 2], view }, 'pond')!
+    const sprite = (x: number, reflect?: boolean) => {
+      const mesh = new Mesh(new PlaneGeometry(1, 2))
+      mesh.position.set(x, 0, 0)
+      mesh.userData.spriteView = { component: { reflect } }
+      root.add(mesh)
+      return mesh
+    }
+    const camera = new OrthographicCamera(-10, 10, 6, -6, 0.1, 100)
+    camera.position.z = 10
+    const ask = (...objects: Mesh[]) => {
+      root.updateMatrixWorld(true)
+      camera.updateMatrixWorld()
+      return new WaterPass().mirrorWithout([area.body], camera, objects)
+    }
+    return { area, sprite, ask }
+  }
+
+  it('asks for a second picture only when such a sprite is in view over the water', () => {
+    const { area, sprite, ask } = setup()
+    expect(ask(sprite(0), sprite(1, true))).toBe(false)
+    expect(ask(sprite(0, false))).toBe(true)
+    // Beside the water, or out of view.
+    expect(ask(sprite(8, false))).toBe(false)
+    expect(ask(sprite(40, false))).toBe(false)
+    // Water that mirrors nothing.
+    area.body.settings.reflect = false
+    expect(ask(sprite(0, false))).toBe(false)
+    expect(setup('top').ask(setup('top').sprite(0, false))).toBe(false)
+  })
+
+  it('counts its shadow, outline and stacked images with it', () => {
+    const extra = new Mesh()
+    extra.userData.fxOwner = { component: { reflect: false } }
+    extra.userData.spriteView = { component: {} }
+    expect(unreflected(extra)).toBe(true)
+    extra.userData.fxOwner = { component: {} }
+    expect(unreflected(extra)).toBe(false)
+    expect(unreflected(new Group())).toBe(false)
+  })
+})
+
+describe('drawing 2D light and copies of the picture', () => {
+  it('light masks sort with the sprites, so what is in front of a glowing sprite is lit as itself', () => {
+    const masks = new MaskMaterials()
+    const texture = new FramebufferTexture(4, 4)
+    for (const emissive of [true, false]) expect(masks.get(texture, null, emissive, true).transparent).toBe(true)
+    masks.dispose()
+  })
+
+  it('makes unit 0 active before copying (three copies into whatever the active unit holds)', () => {
+    const calls: string[] = []
+    const renderer = { state: { activeTexture: (slot: number) => calls.push(`unit ${slot}`) }, getContext: () => ({ TEXTURE0: 33984 }), copyFramebufferToTexture: () => calls.push('copy') }
+    copyPictureTo(renderer as unknown as WebGLRenderer, new FramebufferTexture(4, 4))
+    expect(calls).toEqual(['unit 33984', 'copy'])
   })
 })
 

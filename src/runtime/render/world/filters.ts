@@ -31,6 +31,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three'
+import { copyPictureTo } from '../copy-picture'
 import {
   describeCompileErrors,
   filterFragmentSource,
@@ -238,7 +239,7 @@ export class ScreenFilters {
     renderer.autoClear = false
     try {
       renderer.setRenderTarget(output)
-      renderer.copyFramebufferToTexture(this.source!)
+      copyPictureTo(renderer, this.source!)
       let input: Texture = this.source!
       for (let i = 0; i < list.length; i++) {
         const entry = list[i]!

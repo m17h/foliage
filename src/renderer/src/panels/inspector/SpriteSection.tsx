@@ -574,7 +574,7 @@ export const SpriteSection = memo(function SpriteSection({ ids }: { ids: readonl
         </>
       ) : null}
       {sceneMode === '2d' ? (
-        <Field label="In water" hint="Standing at the edge of water seen from above, it shows upside down in it (Water areas and tile maps with living water)">
+        <Field label="In water" hint="Whether water near it mirrors it (Water areas and tile maps with living water). Off suits ghosts, vampires and markers">
           <BoundCheckbox ids={ids} values={pick('reflect').map((v) => v !== false)} label={label} apply={setField('sprite', 'reflect')} text="Shows a reflection" aria-label="Shows a reflection in water" />
         </Field>
       ) : null}

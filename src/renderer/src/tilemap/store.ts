@@ -492,7 +492,7 @@ function keepHandSettings(map: OpenTilemap, hand: Partial<TilemapDoc>): void {
   noteKeptHandSettings(map.path, Object.keys(hand))
 }
 
-const SETTING_NAMES: Record<string, string> = { water: 'water', sway: 'plant sway', cycles: 'color cycles', blocksLight: 'light blocking', tileLight: 'tile light', liquidFront: 'water tint', ends: 'map ends', look: 'look' }
+const SETTING_NAMES: Record<string, string> = { water: 'water', sway: 'plant sway', cycles: 'color cycles', blocksLight: 'light blocking', tileLight: 'tile light', tileLightReach: 'tile light reach', liquidFront: 'water tint', ends: 'map ends', look: 'look' }
 
 /** Says (once per change) that a hand-set value was kept over the file's when both changed it. */
 function noteKeptHandSettings(path: string, keys: readonly string[]): void {

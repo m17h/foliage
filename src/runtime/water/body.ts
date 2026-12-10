@@ -123,6 +123,7 @@ export class WaterBody {
       fragmentShader: WATER_FRAGMENT,
       uniforms: {
         tPicture: { value: null },
+        tMirror: { value: null },
         tReflect: { value: null },
         tGlow: { value: null },
         tWaves: { value: null },

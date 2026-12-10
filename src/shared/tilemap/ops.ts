@@ -39,6 +39,7 @@ export const TilemapSettingsShape = {
   cycles: ColorCyclesSchema.nullable().optional().describe('Color cycles of the tiles (replaces the list); null: none'),
   blocksLight: z.boolean().nullable().optional().describe('Walls and solid tiles block 2D light (default true)'),
   tileLight: z.number().min(0).max(3).nullable().optional().describe('Torch and lava tile light 0..3 (default 1)'),
+  tileLightReach: z.number().min(0.5).max(3).nullable().optional().describe('How far it reaches, times 5 cells'),
   liquidFront: z.number().min(0).max(1).nullable().optional().describe('Side view: water over what is in it 0..1'),
   ends: z.enum(['walls', 'open']).nullable().optional().describe('Side view: map ends stop the player or not'),
   look: z.enum(LOOKS).optional().describe('Built-in tiles: classic 16 px or rich 32 px'),
@@ -108,7 +109,8 @@ export function layerIndex(doc: TilemapDoc, layer: string | undefined, terrain?:
   const below = doc.layers.map((l, k) => [l, k] as const).filter(([l]) => l.slot === 'below')
   if (want === 'walls' || want === 'front') return below[below.length - 1]?.[1] ?? 0
   if (want === 'details') return below[Math.min(1, below.length - 1)]?.[1] ?? 0
-  if (want === 'above') return doc.layers.findIndex((l) => l.slot === 'above') >= 0 ? doc.layers.findIndex((l) => l.slot === 'above') : doc.layers.length - 1
+  // Older maps: over the walls is only the layer above characters (on `details` a wall would hide it).
+  if (want === 'above' || want === 'on-walls') return doc.layers.findIndex((l) => l.slot === 'above') >= 0 ? doc.layers.findIndex((l) => l.slot === 'above') : doc.layers.length - 1
   return below[0]?.[1] ?? 0
 }
 

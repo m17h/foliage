@@ -351,6 +351,25 @@ describe('2D kit sets', () => {
     }
   })
 
+  it('hangs a room\'s torches on its back wall, between the pillars and beside an opening, and lights deep rooms', () => {
+    const rect = { x: 0, y: 0, w: 13, h: 12 }
+    const dress = (open: (x: number) => boolean) => dressMarks([{ kind: 'room' as const, rect }], { look: 'rich', view: 'top', seed: 4, blocked: (x, y) => x < 0 || x > 13 || y < 0 || (y > 12 && !open(x)) })
+    for (const open of [() => false, (x: number) => x > 3 && x < 5, (x: number) => x > 7 && x < 10]) {
+      const placed = dress(open)
+      const torches = placed.filter((p) => p.source === '2D kit/torch')
+      const pillars = placed.filter((p) => p.source === '2D kit/pillar')
+      expect(torches.length).toBeGreaterThan(0)
+      expect(pillars).toHaveLength(4)
+      for (const t of torches) {
+        expect(open(t.x - 0.5) || open(t.x + 0.5), `torch at ${t.x} hangs in the opening`).toBe(false)
+        for (const p of pillars) expect(Math.abs(t.x - p.x), 'a torch is behind a pillar').toBeGreaterThanOrEqual(0.5)
+      }
+      expect(placed.some((p) => p.source === '2D kit/brazier')).toBe(true)
+    }
+    // A back wall that is all opening gets none.
+    expect(dress(() => true).some((p) => p.source === '2D kit/torch')).toBe(false)
+  })
+
   it('keeps out of blocked places and honours chosen sets', () => {
     const marks = [{ kind: 'clearing' as const, rect: { x: 0, y: 0, w: 10, h: 10 } }]
     const all = dressMarks(marks, { look: 'classic', view: 'top', seed: 3, blocked: (x) => x < 5 })

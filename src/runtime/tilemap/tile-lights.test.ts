@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { builtinAtlas } from '@shared/tilemap/art/atlas'
 import { chunkKey, TilemapData } from '@shared/tilemap/data'
 import { defaultLayers, TilemapDocSchema, type TilemapDoc } from '@shared/tilemap/format'
-import { terrainValue } from '@shared/tilemap/ops'
+import { layerIndex, terrainValue } from '@shared/tilemap/ops'
 import { generateMap } from '@shared/tilemap/generate'
 import { chunkKeysOf, chunkLights, DEFAULT_TILE_LIGHT, GLOWING_MATERIALS, LIGHT_MERGE, tileLightOf } from '@shared/tilemap/lights'
 import { TilemapView, type TileLights } from './view'
@@ -47,6 +47,29 @@ describe('light from glowing tiles', () => {
     expect(tileLightOf(doc)).toBe(DEFAULT_TILE_LIGHT)
     expect(tileLightOf(TilemapDocSchema.parse({ ...doc, tileLight: 0 }))).toBe(0)
     expect(TilemapDocSchema.safeParse({ ...doc, tileLight: 9 }).success).toBe(false)
+  })
+
+  it('the map\'s reach scales how far they light, only that', () => {
+    const { doc, data, details, torch } = cave()
+    data.set(details, 5, 10, torch)
+    const [usual] = chunkLights(doc, data, chunkKey(0, 0))
+    const [far] = chunkLights({ ...doc, tileLightReach: 2 }, data, chunkKey(0, 0))
+    expect(far).toEqual({ ...usual, range: usual!.range * 2 })
+    expect(TilemapDocSchema.safeParse({ ...doc, tileLightReach: 9 }).success).toBe(false)
+  })
+
+  it('a wall torch goes over the walls: on its own layer, or above in maps made before it', () => {
+    const doc = TilemapDocSchema.parse({ format: 'foliage.tilemap', size: [32, 32], view: 'top', look: 'rich', layers: defaultLayers('top') })
+    const ids = doc.layers.map((l) => l.id)
+    expect(ids[layerIndex(doc, undefined, 'torch')]).toBe('on-walls')
+    expect(ids.indexOf('on-walls')).toBeGreaterThan(ids.indexOf('walls'))
+    const older = { ...doc, layers: doc.layers.filter((l) => l.id !== 'on-walls') }
+    expect(older.layers[layerIndex(older, undefined, 'torch')]!.id).toBe('above')
+  })
+
+  it('a generated dungeon has no light from tiles nobody sees', () => {
+    const { doc, data } = generateMap({ start: 'dungeon', seed: 3, size: [48, 48] })
+    expect([...chunkKeysOf(data)].flatMap((k) => chunkLights(doc, data, k))).toEqual([])
   })
 
   it('the view publishes them for the 2D renderer, follows edits and the strength, and drops them at 0', () => {

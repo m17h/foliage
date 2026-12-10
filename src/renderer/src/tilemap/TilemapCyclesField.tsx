@@ -68,10 +68,14 @@ function terrainArt(doc: TilemapDoc, atlas: TileAtlas): PickerArt | null {
   return { width, height, data }
 }
 
+/** A color halfway to glowing hot orange. */
+const hotter = (c: readonly number[]) => [255, 176, 48].map((hot, i) => Math.round(c[i]! + (hot - c[i]!) * 0.5))
+
 /**
  * Ready-made cycles from the built-in tiles' own colors: shimmering water
  * (its glints and light patches run along the water's tones) and glowing lava
- * (back and forth through its hot tones, unevenly, like a living surface).
+ * (its orange swells to a hotter one and back, unevenly, like a living surface; its own light tone is
+ * too pale to swell to: the whole pool would turn beige).
  */
 function presets(doc: TilemapDoc): { label: string; cycle: ColorCycle }[] {
   const uses = (id: string) => doc.terrains.some((t) => (t.source ?? t.id) === id)
@@ -88,7 +92,7 @@ function presets(doc: TilemapDoc): { label: string; cycle: ColorCycle }[] {
   }
   if (uses('lava')) {
     const c = tonesOf(look, 'lava')
-    out.push({ label: 'Glowing lava', cycle: colorCycle({ name: 'lava', colors: [hex(c.base), hex(c.light)].filter((v, i, a) => a.indexOf(v) === i), speed: 2, mode: 'back-and-forth', unevenness: 0.5, smooth: true }) })
+    out.push({ label: 'Glowing lava', cycle: colorCycle({ name: 'lava', colors: [hex(c.base), hex(hotter(c.base))], speed: 2, mode: 'back-and-forth', unevenness: 0.5, smooth: true }) })
   }
   return out.filter((p) => new Set(p.cycle.colors).size >= 2)
 }

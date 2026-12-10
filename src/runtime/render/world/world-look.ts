@@ -53,7 +53,7 @@ import { ModelLods } from '../models/lod'
 import { PostStack, type PostRenderOptions } from './post'
 import { ScreenFilters } from './filters'
 import { DistortionPass } from '../../effects/distortion'
-import { WaterPass } from '../../water/pass'
+import { WaterPass, unreflected } from '../../water/pass'
 import { waterWind } from '../../water/wind'
 import { CASCADE_SCENE_RADIUS, QUALITY, type QualitySettings } from './settings'
 import { SkyDome, type SkyMode } from './sky'
@@ -510,7 +510,7 @@ export class WorldLook {
     // 2D water over the finished picture (2D scenes without layers; the compositor draws it per layer).
     if (this.mode === '2d' && !this.flat2d.active && this.water.gather(this.scene)) {
       frameProfile.beginGpu(GPU.post)
-      this.water.apply(this.renderer, camera, options.output ?? null)
+      this.water.apply(this.renderer, camera, options.output ?? null, { mirror: this.waterMirror(camera, clearColor, options.output ?? null) })
       frameProfile.endGpu()
       this.renderer.setRenderTarget(null)
     }
@@ -526,6 +526,34 @@ export class WorldLook {
     this.filters.apply(options.output ?? null)
     frameProfile.endGpu()
     this.renderer.setRenderTarget(null)
+  }
+
+  /**
+   * The picture without sprites that do not reflect (`reflect: false`), for side-view water to mirror
+   * (2D scenes without layers); null when the water mirrors none.
+   */
+  private waterMirror(camera: Camera, clearColor: Color, output: WebGLRenderTarget | null): Texture | null {
+    const without: Object3D[] = []
+    this.scene.traverseVisible((object) => {
+      if (unreflected(object)) without.push(object)
+    })
+    if (!without.length || !this.water.mirrorWithout(this.water.bodies, camera, without)) return null
+    const renderer = this.renderer
+    const size = output ? _size2.set(output.width, output.height) : renderer.getDrawingBufferSize(_size2)
+    const target = this.water.mirrorTarget(Math.max(1, Math.floor(size.x)), Math.max(1, Math.floor(size.y)))
+    // A mesh hidden on its own layer mask: what hangs under it still shows.
+    const masks = without.map((o) => o.layers.mask)
+    for (const o of without) o.layers.mask = 0
+    try {
+      renderer.setRenderTarget(target)
+      renderer.setClearColor(clearColor, 1)
+      renderer.clear(true, true, true)
+      renderer.render(this.scene, camera)
+    } finally {
+      without.forEach((o, i) => (o.layers.mask = masks[i]!))
+      renderer.setRenderTarget(output)
+    }
+    return target.texture
   }
 
   private drawPicture(camera: Camera, clearColor: Color, options: PostRenderOptions): void {

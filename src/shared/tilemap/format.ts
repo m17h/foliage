@@ -177,6 +177,11 @@ export const TilemapDocSchema = z.object({
    */
   tileLight: z.number().min(0).max(3).optional(),
   /**
+   * How far that light reaches, times the usual (0.5..3). Unset: 1 (maps made before it). New castles
+   * and cave runs have more (`generate.ts`), so torches high on a wall light the floor below.
+   */
+  tileLightReach: z.number().min(0.5).max(3).optional(),
+  /**
    * Color cycles of the map's tiles (color-cycle.ts): pixels of a cycle's colors move along it
    * over game time, so water and lava flow without extra frames. They act on every tile of the map
    * (built-in and outside tilesets); an outside tileset's own `cycles` add to them for its tiles.
@@ -326,6 +331,8 @@ export function defaultLayers(view: TilemapView): TileLayer[] {
     { ...base, id: 'ground', name: 'Ground', slot: 'below', variation: 0.11 },
     { ...base, id: 'details', name: 'Details', slot: 'below' },
     { ...base, id: 'walls', name: 'Walls', slot: 'below' },
+    // What hangs on a wall (torches): over it, behind characters.
+    { ...base, id: 'on-walls', name: 'On walls', slot: 'below', collide: false },
     { ...base, id: 'above', name: 'Above', slot: 'above', collide: false },
   ]
 }

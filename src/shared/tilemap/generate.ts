@@ -628,8 +628,8 @@ function dungeon(g: Gen): void {
   // A throne room: carpet down the middle.
   const boss = rooms[rooms.length - 1]!
   g.rect('details', 'carpet', boss[0] + (boss[2] >> 1) - 1, boss[1] + 1, 3, boss[3] - 2)
-  // Torches on wall faces, rubble and bones in corners.
-  for (const [x, y, w] of rooms) for (let i = 2; i < w - 1; i += 4) if (g.get('walls', x + i, y - 1)) g.set('details', x + i, y - 1, 'torch')
+  // Rubble and bones in corners. The torches are objects the dressing hangs on each room's back wall
+  // (kit2d/sets.ts), each with its own light to select and change.
   g.scatter('details', 'rubble', 0.02, (x, y) => !g.get('walls', x, y) && !g.get('details', x, y))
   g.scatter('details', 'bones', 0.01, (x, y) => !g.get('walls', x, y) && !g.get('details', x, y))
   const [sx, sy] = center(rooms[0]!)
@@ -776,6 +776,8 @@ export function generateMap(options: GenerateOptions): Generated {
     start: `${options.start} ${size[0]}x${size[1]} seed ${seed}`,
     // New maps' plants move with the wind (maps made before keep standing still).
     sway: { ...DEFAULT_TILE_SWAY },
+    // Halls and caves are taller than a torch's usual light: their torch tiles reach the floor.
+    ...(info.id === 'castle' || info.id === 'cave-run' ? { tileLightReach: 1.8 } : {}),
   }
   const sideStart = view === 'side' && info.id !== 'blank'
   const knobs: SideKnobs = { rough: Math.max(0, Math.min(1, options.rough ?? DEFAULT_SIDE_KNOBS.rough)), edges: options.edges ?? DEFAULT_SIDE_KNOBS.edges }

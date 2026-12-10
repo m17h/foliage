@@ -10,6 +10,7 @@ import { addEntity, descendantsOf, findEntity, generateEntityId, removeEntities,
 import { COPY_KEY, OBJECTS_DIR, copyOfEntity, generateObjectId, isObjectPath, objectNameFromPath, objectRoot, parseObject, serializeObject, slugify, type ObjectDoc } from '@shared/objects/format'
 import { changeKey, ownersOf, partId, readSetting, splitChangeKey, writeSetting, type Template } from '@shared/objects/link'
 import { isKitPath, kitDoc, kitProjectPath } from '@shared/objects/kit'
+import { kitLightsIn2dUnits } from '@shared/kit2d/placed'
 import { isKit2dPath } from '@shared/kit2d/catalog'
 import { isModelPath } from '@shared/scene'
 import { modelNameFromPath } from '@runtime/render/models'
@@ -295,7 +296,10 @@ export function sourceLabel(source: PlaceSource): string {
 
 /** Entities for one placed thing from any source. Object sources must be project paths (see materializeObject). */
 export function entitiesFor(source: PlaceSource, transform: { position: Vec3; rotation?: Vec3; scale?: Vec3 }, parent: string | null = null): Entity[] | null {
-  if (isObjectPath(source)) return newCopyEntities(source, { ...transform, parent })
+  if (isObjectPath(source)) {
+    const made = newCopyEntities(source, { ...transform, parent })
+    return made && kitLightsIn2dUnits(made, source, scene().doc)
+  }
   const base = { id: generateEntityId(), parent, enabled: true, transform: { position: transform.position, rotation: transform.rotation ?? [0, 0, 0], scale: transform.scale ?? [1, 1, 1] } }
   if (isModelPath(source)) return [{ ...base, name: modelNameFromPath(source), components: { model: ModelComponentSchema.parse({ file: source }) } } as Entity]
   const shape = source as EntityPreset
@@ -316,7 +320,7 @@ export async function placeObject(path: string, at?: { x: number; y: number } | 
   const viewport = worldViewport()
   // A point of the world (a drop on the paused game) or of the viewport.
   const point = at && 'world' in at ? { position: [...at.world] as Vec3 } : (viewport?.placePoint(at) ?? { position: [0, 0, 0] as Vec3, normal: [0, 1, 0] as Vec3 })
-  const entities = newCopyEntities(file, { position: point.position })
+  const entities = entitiesFor(file, { position: point.position })
   if (!entities) return null
   const [id] = addGroups(`Add ${entities[0]!.name}`, [entities])
   if (id && viewport) await viewport.standOnSurface([id], { amend: true })

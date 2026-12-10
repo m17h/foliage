@@ -473,10 +473,13 @@ Claude's path and robustness), and all their findings fixed by three more agents
 paused game (painting, settings, Claude's edits), fixed in the review round with a new `settings` op
 for Claude and hand edits merged on file reloads. Older projects render the same except the snap fix
 (sprites at in-between positions now land on whole screen pixels).
-Known small gaps: side-view water reflects the whole picture (per-object "doesn't reflect" is top-down
-only); parallax layers neither cast nor receive 2D shadows; top-down torch light is short, so shadows
-in generated dungeons are short; animations can't key single chain segments; glow halos in blurred
-layers stay sharp.
+**Gaps closed the same day (owner approved):** a sprite that "doesn't reflect" is left out of side-view
+water too; new dungeons are lit by the torches you see (none behind pillars or in doorways, a brazier in
+deep rooms, light that reaches across the room, so shadows show), new castles and cave runs by farther
+torch tiles (new map setting Light reach). The visual pass over everything not yet seen on screen is
+done; it found older bugs, fixed for every 2D game (see the Log).
+Left until a game needs them: parallax layers neither cast nor receive 2D shadows; animations can't key
+single chain segments; glow halos in blurred layers stay sharp. Not run on macOS.
 Next: the owner tries it (a night level with torches, water, swaying plants, a dissolve and an iris).
 
 ---
@@ -1087,3 +1090,10 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   settings merge in `update_entity`, sway/occluder removal kept on copies, new reference topics
   (`light2d-shadows`, `wind`), tool budget 74,000 with a 4i allotment, readable bend thumbnails and
   stronger built-ins, shadow darkness and a hint when nothing blocks light, perceptual haze.
+- 2026-12-09: 4i gaps closed: `reflect: false` in side-view water (the picture is drawn once more without
+  such sprites, only while one is over water in view), dungeon torches and `tileLightReach`. Older bugs
+  found by looking: light masks were not sorted, so a pillar in front of a torch glowed where the torch
+  was; three.js could copy the picture into the wrong texture (`runtime/render/copy-picture.ts`); 2D kit
+  torches added after a mood were pi times too bright; wall torch tiles were hidden behind walls (new
+  top-down maps have an "On walls" layer) while still giving light; "Glowing lava" turned beige; the UI
+  test driver dropped tool results, so failed tools went unnoticed.

@@ -66,6 +66,9 @@ const round = (v: number) => Math.round(v * 1000) / 1000
 /** Lamp posts light a stretch each: never two within this many meters, whichever rule placed the first. */
 const LAMP_SPACING = 8
 
+/** Meters of back wall per torch in a room. */
+const TORCH_SPACING = 5
+
 /** A lamp post where one makes sense, unless another already lights this spot. */
 function lamp(c: Ctx, x: number, y: number): boolean {
   for (const p of c.out) if (p.source === '2D kit/lamp-post' && Math.hypot(p.x - x, p.y - y) < LAMP_SPACING) return false
@@ -258,10 +261,21 @@ function room(c: Ctx, m: Mark): void {
   const r = rectOf(m)
   if (!r) return
   const top = r.y + r.h - 0.6
-  // Torches on the back wall.
-  for (let x = r.x + 1.5; x < r.x + r.w - 1; x += 3) put(c, 'torch', x, top + 0.2, 0.3)
+  const pillars = r.w >= 7 && r.h >= 6
+  // Torches on the back wall, evenly between the pillars (never behind one). Few and far apart: each
+  // lights its own part of the room, so what stands there casts a shadow the next torch does not fill.
+  const inset = pillars ? 2 : 0.5
+  const span = r.w - inset * 2
+  const torches = Math.max(1, Math.round(span / TORCH_SPACING))
+  // Beside an opening in that wall (a corridor), never hanging in it.
+  const wall = (x: number) => x >= r.x + inset && x <= r.x + r.w - inset && (!c.o.blocked || (c.o.blocked(x - 0.5, r.y + r.h + 0.5) && c.o.blocked(x + 0.5, r.y + r.h + 0.5)))
+  for (let i = 0; i < torches; i++) {
+    const middle = r.x + inset + ((i + 0.5) * span) / torches
+    const shift = [0, 1, -1, 2, -2, 3, -3].find((d) => wall(middle + d))
+    if (shift !== undefined) put(c, 'torch', middle + shift, top + 0.2, 0.3)
+  }
   // Pillars inset in the corners of larger rooms.
-  if (r.w >= 7 && r.h >= 6) for (const [fx, fy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) put(c, 'pillar', r.x + 1.5 + fx * (r.w - 3), r.y + 1.2 + fy * (r.h - 3), 0.6)
+  if (pillars) for (const [fx, fy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) put(c, 'pillar', r.x + 1.5 + fx * (r.w - 3), r.y + 1.2 + fy * (r.h - 3), 0.6)
   // Clutter against the walls.
   const clutter = ['pot', 'pot', 'barrel', 'crate', 'crate-small', 'bones']
   for (let i = 0; i < Math.max(3, Math.round(r.w / 2)); i++) {
@@ -271,7 +285,10 @@ function room(c: Ctx, m: Mark): void {
     put(c, pick(c, clutter), back ? x : c.rand() < 0.5 ? r.x + 0.7 : r.x + r.w - 0.7, y, 0.5)
   }
   if (r.w >= 5 && chance(c, 0.6)) put(c, 'rug', r.x + r.w / 2, r.y + r.h / 2 - 1.2, 0.1)
-  if (chance(c, 0.5)) put(c, 'brazier', r.x + r.w / 2, r.y + 1, 0.5)
+  // Deep rooms: a brazier lights the far half, off the middle so it does not stand in a way through.
+  const deep = r.w >= 8 && r.h >= 9
+  if (deep) put(c, 'brazier', r.x + r.w / 2 - 2, r.y + r.h * 0.3, 0.5)
+  if (chance(c, 0.5) && !deep) put(c, 'brazier', r.x + r.w / 2, r.y + 1, 0.5)
 }
 
 function camp(c: Ctx, m: Mark): void {

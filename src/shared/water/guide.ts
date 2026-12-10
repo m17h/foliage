@@ -34,8 +34,9 @@ Side view: the reflection is the picture above the surface, flipped at it
 for pixel art and fading with depth. Waves are spring columns along the
 surface: things falling in, climbing out and wading make them; the scene's
 weather wind adds small idle waves. Top-down: sprites standing at the edge
-show upside down below their feet (things lying \`flat\` do not); a sprite with
-\`"reflect": false\` never shows in water. Waves only move in Play: check the
+show upside down below their feet (things lying \`flat\` do not). A sprite with
+\`"reflect": false\` (its shadow, outline and glow too) never shows in water, in
+either view. Waves only move in Play: check the
 still look with \`capture_viewport\`, the motion with \`play_game\` \`capture\`.
 
 Game code: \`game.water.surfaceAt(x, y?)\` is the surface's height with waves

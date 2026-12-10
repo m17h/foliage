@@ -480,7 +480,7 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   shafts); objects say which layer they are in (`layer`). Layers can be lit
   by 2D light (the fill light and `light` objects as pools and cones, glowing
   sprites, torch and lava tiles merged per 4 x 4 cells with the map's
-  `tileLight` strength (`src/shared/tilemap/lights.ts`), normal maps made from pixel art automatically; light values read
+  `tileLight` strength and `tileLightReach` (`src/shared/tilemap/lights.ts`), normal maps made from pixel art automatically; light values read
   1 = the art as drawn, marked by `environment.light2d`); sprites can mix,
   glow, cast a soft shadow, have an outline, be recolored and stack extra
   images. With `environment.light2d.shadows` on, walls and solid tiles of
@@ -538,7 +538,8 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   View › Play effects is on), tiles in `src/runtime/tilemap/sway.ts`; game
   code `entity.sprite.sway`, wind `game.effects.wind`.
 - **Tile map settings are kept field by field.** Claude changes a map's
-  settings (water, sway, cycles, blocksLight, tileLight, liquidFront, ends,
+  settings (water, sway, cycles, blocksLight, tileLight,
+  tileLightReach, liquidFront, ends,
   look) with `tilemap_edit`'s `settings` op, merged key by key, never by
   rewriting the map file; when the file changes on disk anyway, the editor
   merges it with settings changed by hand and not saved yet (the hand-set
@@ -546,14 +547,16 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   (`src/shared/tilemap/merge.ts`). Things the map generators place get
   alive: plants sway (base anchor; hanging things from the top), pillars,
   crates, barrels, rocks and buildings block 2D light with a box at their
-  base (`src/shared/kit2d/placed.ts`; new placements only, a change of the
+  base, a room's torches and braziers light all of it (`src/shared/kit2d/placed.ts`; new placements only, a change of the
   copy, so the reusable objects and older scenes stay as they are).
 - **2D water is alive.** A tile map's `water` (map file; new maps have
   `{}`, older maps keep plain water) and the Water area object (Add › More ›
   Water area: a rectangle, its top the surface in side view) reflect what is
   above them (side view: the picture above the surface flipped at it, glows
   included; top-down: sprites at the edge upside down about their feet,
-  optional clouds), ripple in whole art pixels, tint and darken with depth,
+  optional clouds; a sprite with `reflect: false` never shows, in side view by
+  drawing the picture once more without it, only while it is over water in
+  view), ripple in whole art pixels, tint and darken with depth,
   wobble what is under them and can shimmer. Side-view surfaces are spring
   columns: falling in, climbing out and wading make waves (and the `splash`
   effect), the weather's wind small idle ones; they move only in Play. A water

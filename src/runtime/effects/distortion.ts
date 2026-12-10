@@ -45,6 +45,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three'
+import { copyPictureTo } from '../render/copy-picture'
 import { DISTORT_KINDS, distortCalm, type Distort } from '@shared/effects/distort'
 
 /** Render layer bending particles wait on (only this pass's camera sees it). */
@@ -351,7 +352,7 @@ export class DistortionPass {
       ;(this.stage as unknown as { children: Object3D[] }).children = []
       // 2. The picture, bent.
       renderer.setRenderTarget(output)
-      renderer.copyFramebufferToTexture(this.source!)
+      copyPictureTo(renderer, this.source!)
       const u = this.quad.material.uniforms
       u.tPicture!.value = this.source
       u.tOffset!.value = offset.texture

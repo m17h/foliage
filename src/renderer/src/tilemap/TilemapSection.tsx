@@ -9,13 +9,13 @@ import { Brush, Grid3x3, Minus, Play, Plus, Shirt, Square } from 'lucide-react'
 import { effectsPreview } from '@/effects/preview'
 import { updateEntity } from '@shared/scene-ops'
 import { liquidFrontOf, type TilemapComponent } from '@shared/tilemap/format'
-import { tileLightOf } from '@shared/tilemap/lights'
+import { tileLightOf, tileLightReachOf } from '@shared/tilemap/lights'
 import { TilemapShadowFields } from '@/layers2d/ShadowFields'
 import { Button, Checkbox, Field, IconButton, More, NumberField, Section, Select, toast } from '@/components/ui'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { useEditorStore } from '@/store/editor'
 import { DEFAULT_TILE_SWAY } from '@shared/tilemap/sway'
-import { dressPlaces, resizeTilemapEdges, setTilemapLayerVisible, setTilemapLiquidFront, setTilemapSway, setTilemapTileLight, type MapEdges } from './actions'
+import { dressPlaces, resizeTilemapEdges, setTilemapLayerVisible, setTilemapLiquidFront, setTilemapSway, setTilemapTileLight, setTilemapTileLightReach, type MapEdges } from './actions'
 import { tileTools, useTileTools } from './painter'
 import { useTilemapStore } from './store'
 import { TilemapCyclesField } from './TilemapCyclesField'
@@ -88,7 +88,7 @@ export function TilemapSection({ id }: { id: string }) {
             />
           </div>
         ) : null}
-        <More id="inspector.tilemap" count={(map?.doc.view === 'side' ? 6 : 5) + (map?.doc.sway ? 2 : 0)} changed={!!map?.doc.cycles?.length}>
+        <More id="inspector.tilemap" count={(map?.doc.view === 'side' ? 7 : 6) + (map?.doc.sway ? 2 : 0)} changed={!!map?.doc.cycles?.length}>
           {map ? <SizeRow file={map.path} size={map.doc.size} /> : null}
           {map?.doc.view === 'side' ? (
             <Field label="Water tint" hint="Side view: how much water and lava show over a hero, enemy or coin in them (0%: drawn only behind them)">
@@ -118,6 +118,23 @@ export function TilemapSection({ id }: { id: string }) {
                 precision={0}
                 unit="%"
                 onChange={(v) => setTilemapTileLight(map.path, v / 100)}
+                className="w-20"
+              />
+            </Field>
+          ) : null}
+          {map ? (
+            <Field label="Light reach" hint="How far torch and lava tiles light (100%: about 5 tiles). Farther light throws longer shadows">
+              <NumberField
+                aria-label="Tile light reach"
+                data-testid="tilemap-tile-light-reach"
+                value={Math.round(tileLightReachOf(map.doc) * 100)}
+                min={50}
+                max={300}
+                step={10}
+                precision={0}
+                unit="%"
+                disabled={tileLightOf(map.doc) === 0}
+                onChange={(v) => setTilemapTileLightReach(map.path, v / 100)}
                 className="w-20"
               />
             </Field>

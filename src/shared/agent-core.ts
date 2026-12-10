@@ -245,10 +245,10 @@ restyles these by hand, also in the paused game: keep what they set by hand
 \`widget\` inside a UI file. Built-in GameRules and Hud screens are quickest; to
 change them beyond ScreenStyle, \`ui_screen\` \`from: "title"\` (topic \`ui\`).
 
-**Items, stats, lists of things** (gear, enemies, cars, cards): game data, the user's
+**Items, stats, lists of things** (gear, enemies, cars): game data, the user's
 tables (\`data/<id>.data.json\`, fields they name) and inventories (\`data/<id>.inventory.json\`:
-spaces, slots, stats); code: \`game.data.get(table, id)\`, \`game.inventories.get(kind)\`. The
-user tunes them on the Data screen while playing; keep what they set (topic \`data\`).
+spaces, slots, stats); code: \`game.data.get(table, id)\`, \`game.inventories.get(kind)\`. Tuned
+on the Data screen in play; keep the user's values (topic \`data\`). Worn gear: topic \`gear\`.
 
 **A map.** A world or dungeon map is a tilemap (rooms and roads:
 \`tilemap_edit\`); a 3D map is a terrain (\`terrain_view\`). Plans and quests

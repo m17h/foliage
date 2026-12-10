@@ -32,6 +32,7 @@ import { TWEENS_REFERENCE } from '../../shared/tween/reference'
 import { SEQUENCES_REFERENCE } from '../../shared/sequence/reference'
 import { UI_REFERENCE } from '../../shared/ui-doc/reference'
 import { DATA_REFERENCE } from '../../shared/game-data/reference'
+import { GEAR_REFERENCE } from '../../shared/gear/reference'
 import { PAUSE_REFERENCE } from '../../shared/pause-reference'
 import { PLAYBOOKS_GUIDE } from '../../shared/agent-core'
 import { answerQuestion, sectionsOf, type Section } from './reference-search'
@@ -62,6 +63,7 @@ Starter motions (fitted to the character): ${Object.entries(MOTION_INFO).map(([n
   sequences: () => SEQUENCES_REFERENCE,
   ui: () => UI_REFERENCE,
   data: () => DATA_REFERENCE,
+  gear: () => GEAR_REFERENCE,
   pause: () => PAUSE_REFERENCE,
   'bake-settings': () => referenceText('Pixel art bake settings (model_to_pixel_art settings; with recipe, null restores the default)', bakeSettingsInput),
 }

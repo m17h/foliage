@@ -171,6 +171,7 @@ export const rigToolSchemas = {
     onion: z.boolean().optional().describe('Previous frame in blue under each frame'),
     bones: z.boolean().optional().describe('Pivots (red), bones (yellow) and points (cyan) drawn over'),
     equip: z.record(z.string(), z.string()).optional().describe('Part -> variant to show while rendering, e.g. { "item": "sword" }'),
+    gear: z.record(z.string(), z.string()).optional().describe('Slot -> game data item worn, e.g. { "head": "armor/iron-helmet" }'),
     parts: z.boolean().optional().describe('Also the parts sheet and exploded rest pose'),
   },
 }

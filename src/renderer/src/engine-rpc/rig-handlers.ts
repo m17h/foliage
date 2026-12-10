@@ -25,6 +25,8 @@ import { readProjectText } from '@/lib/project-files'
 import { projectRigIO } from '@/lib/rig-source'
 import { composeOpenRig, flushRigSaves, rigsStore } from '@/store/rig'
 import { exampleToDoc } from '@/panels/character/split-flow'
+import { dressCharacter, projectSlots } from '@/panels/character/gear/dress'
+import { describeDressing, describeGear } from '@shared/gear/describe'
 import { useProjectStore } from '@/store/project'
 
 type Handlers = { [M in keyof RigRpcMethods]: (params: RigRpcMethods[M]['params']) => Promise<RigRpcMethods[M]['result']> }
@@ -200,7 +202,7 @@ async function describeOpen(path: string, extra: string[] = []): Promise<{ text:
   const { doc, composed, animations, lookup, warnings } = await composeOpenRig(path)
   const own = new Set(Object.keys(doc.animations))
   const sources = Object.fromEntries(Object.keys(animations).filter((n) => !own.has(n)).map((n) => [n, doc.use.map((u) => u.file).join(' / ')]))
-  const text = [...extra, describeRig(doc, animations, { lookup, sources, warnings })].join('\n')
+  const text = [...extra, describeRig(doc, animations, { lookup, sources, warnings }), ...describeGear(doc, projectSlots(doc))].join('\n')
   return { text, composed, doc, lookup }
 }
 
@@ -361,10 +363,16 @@ export const rigHandlers: Handlers = {
     return result(path, text, await animationSheets(doc, composed, names.slice(0, 2)))
   },
 
-  async 'rig.view'({ character, animations, scale, onion, bones, equip, parts }) {
+  async 'rig.view'({ character, animations, scale, onion, bones, equip, gear, parts }) {
     const path = characterPath(character)
     let { doc, composed, lookup, animations: all } = await composeOpenRig(path)
-    if (equip && Object.keys(equip).length) composed = new RigComposer(lookup).composeSheet(doc, all, { overrides: { variants: equip } })
+    // Gear: the character dressed in items of the game data (shared/gear), every animation and facing.
+    const dressing = gear && Object.keys(gear).length ? await dressCharacter(doc, lookup, gear) : null
+    if (dressing) {
+      doc = dressing.dressed.rig
+      lookup = dressing.lookup
+      composed = new RigComposer(lookup).composeSheet(doc, all, { overrides: { ...(equip ? { variants: equip } : {}), ...(dressing.overrides ?? {}) } })
+    } else if (equip && Object.keys(equip).length) composed = new RigComposer(lookup).composeSheet(doc, all, { overrides: { variants: equip } })
     const names = animations ?? Object.keys(composed.clips).slice(0, 6)
     const unknown = names.filter((n) => !composed.clips[n])
     const images = await animationSheets(doc, composed, names.filter((n) => composed.clips[n]), { scale, onion, bones })
@@ -372,6 +380,7 @@ export const rigHandlers: Handlers = {
     const lines = [
       `${path}: ${names.length} animation sheet(s)${equip ? ` with ${Object.entries(equip).map(([p, v]) => `${p}=${v}`).join(', ')}` : ''}.`,
       ...(unknown.length ? [`Not found: ${unknown.join(', ')} (animations: ${Object.keys(composed.clips).join(', ') || 'none'}).`] : []),
+      ...(dressing ? [`Wearing: ${describeDressing(dressing.dressed, gear!).join('; ')}.`, ...dressing.errors.map((e) => `Not shown: ${e}.`), ...(dressing.dressed.hidden.length ? [`Hidden by gear: ${dressing.dressed.hidden.join(', ')}.`] : [])] : []),
       `Composed ${composed.frameCount} distinct frames in ${Math.round(composed.stats.ms)} ms.`,
     ]
     return result(path, lines.join('\n'), images)

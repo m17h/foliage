@@ -50,6 +50,7 @@ import { useDataUi, viewOf } from './ui-store'
 import { FilePickList, Thumb } from './Pickers'
 import { AssetThumb } from '@/panels/sprites/AssetThumb'
 import { ValueControl, valueText } from './ValueControl'
+import { TryOnButton } from './TryOnButton'
 
 export function TableView({ id, path, table }: { id: string; path: string; table: DataTable }) {
   const view = useDataUi((s) => viewOf(s, path))
@@ -325,6 +326,7 @@ function RowForm({ id, table, row }: { id: string; table: DataTable; row: DataRo
             <RowIdLine tableId={id} row={row} />
           </div>
           <div className="flex shrink-0 items-center gap-0.5 pt-1">
+            <TryOnButton tableId={id} row={row} name={name} />
             <IconButton label={`Duplicate ${name}`} icon={CopyPlus} shortcut="Mod+D" onClick={() => duplicateRowsIn(id, [row.id])} />
             <IconButton label={`Delete ${name}`} icon={Trash2} onClick={() => deleteRowsIn(id, [row.id])} />
           </div>

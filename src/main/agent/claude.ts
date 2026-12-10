@@ -90,6 +90,7 @@ const requestSchema = z.object({
   model: z.string().min(1).nullable(),
   effort: z.enum(AGENT_EFFORTS).nullable().optional(),
   title: z.string().max(200).optional(),
+  review: z.boolean().optional(),
   resume: z.object({ sessionId: z.string().regex(/^[A-Za-z0-9-]{8,100}$/), totals: z.object({ input: z.number().min(0), output: z.number().min(0), cost: z.number().min(0) }).nullable().optional() }).nullable().optional(),
   context: contextSchema,
 })
@@ -168,7 +169,9 @@ export class ClaudeProvider implements AgentProvider {
   private readonly discovery = new ClaudeDiscovery()
   private closing = false
   /** What each conversation is doing, told to the others; and the editor and the game shared between them. */
-  readonly conversations = new Conversations()
+  readonly conversations = new Conversations(undefined, (group) => {
+    for (const { id } of group.members) this.emit({ threadId: id, type: 'together', group: group.id, members: group.members, things: group.things })
+  })
   private readonly gate = new EngineGate()
   private readonly game = new GameLease()
   /** Replies whose end the editor is still saving and checkpointing (turn id): nothing is restored meanwhile. */
@@ -218,7 +221,7 @@ export class ClaudeProvider implements AgentProvider {
       }
       const turn: Turn = { id: randomUUID(), abort: new AbortController(), interrupted: false, finished: false, inbox: [], wake: () => undefined, unread: new Set() }
       thread.turn = turn
-      this.conversations.begin(request.threadId, { cwd, title: request.title ?? '', ask: request.text, scene: request.context?.scenePath ?? null })
+      this.conversations.begin(request.threadId, { cwd, title: request.title ?? '', ask: request.review ? 'Foliage asked it to check that finished conversations fit together' : request.text, scene: request.context?.scenePath ?? null, review: request.review })
       this.emit({ threadId: request.threadId, type: 'turn-started', turnId: turn.id })
       turn.done = this.run(thread, turn, request)
       return { ok: true, value: null }
@@ -237,6 +240,23 @@ export class ClaudeProvider implements AgentProvider {
     this.conversations.steered(threadId, text)
     turn.wake()
     return { ok: true, value: null }
+  }
+  /** The user changed these by hand while the reply runs: told at its next step (conversations.ts). */
+  userEdits(threadId: string, lines: unknown): void {
+    if (Array.isArray(lines)) this.conversations.userChanged(threadId, lines.filter((l): l is string => typeof l === 'string').slice(0, 25))
+  }
+  /** Another conversation's message into this one's reply in progress; false when that reply is over. */
+  private relay(from: string, to: string, text: string): boolean {
+    const turn = this.threads.get(to)?.turn
+    if (!turn || turn.finished || turn.abort.signal.aborted) return false
+    const id = randomUUID()
+    const title = this.conversations.title(from)
+    turn.unread.add(id)
+    turn.inbox.push({ type: 'user', parent_tool_use_id: null, priority: 'next', uuid: id,
+      message: { role: 'user', content: `<from-other-conversation name=${JSON.stringify(title)}>\n${text}\n</from-other-conversation>\nAnother Claude, working for the same user in this project, passed this on because you are already doing it. Take it on as part of your task where it fits what the user asked you; where it contradicts that, keep what you were asked and say so at the end.` } })
+    this.emit({ threadId: to, type: 'relay', id, from: { id: from, title }, text })
+    turn.wake()
+    return true
   }
   private steerRead(threadId: string, turn: Turn, ids: Iterable<string | undefined>): void {
     for (const id of ids) if (id && turn.unread.delete(id)) this.emit({ threadId, type: 'steer', id, state: 'read' })
@@ -318,7 +338,7 @@ export class ClaudeProvider implements AgentProvider {
       const watched = [BLENDER_TOOL, ...(connections?.tools ?? []).map((t) => `mcp__engine__${t.name}`)].map(escapeRegex)
       const watchedServers = Object.keys(connections?.servers ?? {}).map((name) => `mcp__${escapeRegex(name)}__.*`)
       const WATCHED = `^(?:${[...watched, ...watchedServers].join('|')})$`
-      const engine = createEngineServer(this.engineInvoker(request.threadId, thread, turn), [conversationTool(this.conversations, request.threadId), ...(connections?.tools ?? [])])
+      const engine = createEngineServer(this.engineInvoker(request.threadId, thread, turn), [conversationTool(this.conversations, request.threadId, (to, message) => this.relay(request.threadId, to, message)), ...(connections?.tools ?? [])])
       const options: Options = {
         cwd: thread.cwd, pathToClaudeCodeExecutable: status.executablePath,
         ...(thread.session ? { resume: thread.session } : {}),
@@ -466,6 +486,8 @@ export class ClaudeProvider implements AgentProvider {
       // One query per turn + explicit resume preserves the on-disk conversation
       // without keeping idle subprocesses alive. Streaming input stays open until
       // result so MCP and permission control requests retain their transport.
+      const left = this.conversations.leftover(request.threadId)
+      if (left.length && request.context) request = { ...request, context: { ...request.context, handEdits: [...left, ...(request.context.handEdits ?? [])].slice(-25) } }
       const prompt = userPrompt(request, { others: this.conversations.brief(request.threadId) })
       let releasePrompt!: () => void
       const promptReady = new Promise<void>((r) => { releasePrompt = r })
@@ -560,7 +582,7 @@ export class ClaudeProvider implements AgentProvider {
   /** A file Claude's own tools wrote: recorded for the reply's undo, and for the other conversations. */
   private wrote(threadId: string, turn: Turn, path: string, input: { tool_use_id: string; tool_name: string }): void {
     replyLedger.noteClaudeWrites(turn.id, [path], input.tool_use_id, input.tool_name)
-    this.conversations.touchFiles(threadId, [path], true)
+    this.conversations.touchFiles(threadId, [path], 'own')
   }
   /**
    * Engine calls of one reply. Each carries the turn's identity and its own (the editor stamps its
@@ -610,7 +632,7 @@ export class ClaudeProvider implements AgentProvider {
     const invoke = this.engineInvoker(threadId, this.threads.get(threadId)!, turn)
     // "tool:<name>" goes through the engine tool as Claude calls it (input checks and all).
     type ToolHandler = (request: unknown, extra: unknown) => Promise<unknown>
-    const server = createEngineServer(invoke, [conversationTool(this.conversations, threadId)]) as unknown as { instance: { server: { _requestHandlers: Map<string, ToolHandler> } } }
+    const server = createEngineServer(invoke, [conversationTool(this.conversations, threadId, (to, message) => this.relay(threadId, to, message))]) as unknown as { instance: { server: { _requestHandlers: Map<string, ToolHandler> } } }
     const toolCall = server.instance.server._requestHandlers.get('tools/call')
     let id = 0
     for (const [method, params] of calls) {
@@ -662,7 +684,7 @@ export class ClaudeProvider implements AgentProvider {
       replyLedger.action(turnId, { id: input.tool_use_id, kind: shell ? 'command' : 'tool', tool: input.tool_name,
         summary: summarize(input.tool_input, ['command', 'script_path', 'description', 'name', 'prompt']), files: result.changed })
       // Two conversations' commands at once: either may have changed these, so neither claims them alone.
-      this.conversations.touchFiles(threadId, result.changed, !shared)
+      this.conversations.touchFiles(threadId, result.changed, shared ? 'unsure' : 'own')
       if (result.notice) this.notice(threadId, result.notice)
       for (const kept of result.keptAside) this.notice(threadId, `Claude's version of a scene that touched your locked things was kept in ${kept} (you can open or delete it).`, 'info')
       return result.message

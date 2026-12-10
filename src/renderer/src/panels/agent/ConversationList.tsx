@@ -40,7 +40,7 @@ function Row({ thread, active, onPick }: { thread: AgentThread; active: boolean;
           </span>
           <span className="flex w-full min-w-0 items-baseline gap-1.5 text-xs">
             {status !== 'idle' && status !== 'working' ? (
-              <span className={cn('shrink-0', status === 'approval' ? 'text-warning' : status === 'unread' ? 'text-success' : 'text-fg-muted')}>{STATUS_WORDS[status]}</span>
+              <span className={cn('shrink-0', status === 'approval' || status === 'question' ? 'text-warning' : status === 'unread' ? 'text-success' : 'text-fg-muted')}>{STATUS_WORDS[status]}</span>
             ) : null}
             <span className={cn('min-w-0 truncate', status === 'working' ? 'agent-alive' : 'text-fg-subtle')}>{line || 'Nothing said yet'}</span>
           </span>

@@ -14,6 +14,17 @@
  *   with who and what, so it is made knowingly or not at all;
  * - whenever they ask (`describe`, the `other_conversations` tool).
  *
+ * The same task twice: the conversation that started first keeps it. The later
+ * one hands over what its request adds (`other_conversations({to, message})`,
+ * delivered into the first one's reply) and does only what is left.
+ *
+ * Changed the same thing anyway (they may, after the warning): they become a
+ * group (`Together`), however many join. The chat panel has the group checked
+ * by a fresh conversation once all are done (renderer store/agent-together.ts).
+ *
+ * What the user changes by hand meanwhile reaches every working conversation
+ * at its next step, and holds a change to the same thing until it has.
+ *
  * Two parts of the editor exist once and are shared by taking turns:
  * - engine calls of different conversations never overlap (`EngineGate`), so
  *   every change is stamped for the right reply;
@@ -39,6 +50,16 @@ interface Touched {
   at: number
   /** When its own file tools or commands last wrote it (0: only through the editor, whose saves are told apart by content). */
   direct: number
+  /** own: its file tools or a command surely wrote it; editor: an engine call; scene: the scene its objects are in; unsure: one of two commands running at once. */
+  via: Via
+}
+type Via = 'own' | 'editor' | 'scene' | 'unsure'
+
+/** Conversations that changed the same things while working at the same time. */
+export interface Together {
+  id: string
+  members: { id: string; title: string }[]
+  things: string[]
 }
 
 interface Conversation {
@@ -68,6 +89,10 @@ interface Conversation {
   told: Map<string, string>
   /** Clashes already said this reply. */
   warned: Set<string>
+  /** What the user changed by hand, not told yet. */
+  hand: string[]
+  /** Foliage's check of a group: never part of one. */
+  review: boolean
 }
 
 const names = (list: Touched[]) => {
@@ -92,16 +117,19 @@ export class Conversations {
   private readonly commands = new Map<string, { id: string; start: number; end: number | null }>()
   /** The last scene a conversation opened in the editor (it is the one every scene call reaches). */
   private opened: { path: string; by: string; at: number } | null = null
-  constructor(private readonly now: () => number = Date.now) {}
+  /** Groups being worked on, by conversation. */
+  private readonly groups = new Map<string, { id: string; members: Set<string>; things: Set<string> }>()
+  /** `together`: told when a group forms or grows. */
+  constructor(private readonly now: () => number = Date.now, private readonly together: (group: Together) => void = () => undefined) {}
 
   /** A reply starts. */
-  begin(id: string, info: { cwd: string; title: string; ask: string; scene?: string | null }): void {
+  begin(id: string, info: { cwd: string; title: string; ask: string; scene?: string | null; review?: boolean }): void {
     const known = this.all.get(id)
     this.all.set(id, {
       id, cwd: info.cwd, title: clip(info.title || info.ask, 80) || 'Conversation', ask: clip(info.ask, 400), working: true,
       startedAt: this.now(), endedAt: 0, lastEndedAt: known?.endedAt ?? 0, doing: null, waiting: false, plan: null, said: '', steps: [],
       files: known?.files ?? new Map(), objects: known?.objects ?? new Map(), scene: info.scene ?? known?.scene ?? null,
-      told: known?.told ?? new Map(), warned: new Set(),
+      told: known?.told ?? new Map(), warned: new Set(), hand: known?.hand ?? [], review: info.review ?? false,
     })
   }
 
@@ -116,10 +144,15 @@ export class Conversations {
     if (!c) return
     Object.assign(c, { working: false, waiting: false, doing: null, endedAt: this.now() })
     for (const command of this.commands.values()) if (command.id === id) command.end ??= this.now()
+    // Once all of a group are done, what they share next is a new one.
+    const group = this.groups.get(id)
+    if (group && ![...group.members].some((m) => this.all.get(m)?.working)) for (const m of group.members) this.groups.delete(m)
   }
 
   forget(id: string): void {
     this.all.delete(id)
+    this.groups.get(id)?.members.delete(id)
+    this.groups.delete(id)
     for (const c of this.all.values()) c.told.delete(id)
     for (const [call, c] of this.commands) if (c.id === id) this.commands.delete(call)
   }
@@ -127,6 +160,7 @@ export class Conversations {
   clear(): void {
     this.all.clear()
     this.commands.clear()
+    this.groups.clear()
     this.opened = null
   }
 
@@ -147,18 +181,56 @@ export class Conversations {
     if (c) c.plan = clip(plan, 300) || null
   }
 
-  private touch(map: Map<string, Touched>, key: string, name: string, direct = false): void {
+  private touch(map: Map<string, Touched>, key: string, name: string, via: Via): void {
     const at = this.now()
     const known = map.get(key)
     map.delete(key)
-    map.set(key, { name, at, direct: direct ? at : known?.direct ?? 0 })
+    map.set(key, { name, at, direct: via === 'own' ? at : known?.direct ?? 0, via: via === 'scene' && known?.via === 'own' ? 'own' : via })
     if (map.size > MAX_TOUCHED) map.delete(map.keys().next().value!)
   }
-  /** `direct`: written by its own file tools or a command (not through the editor). */
-  touchFiles(id: string, paths: Iterable<string>, direct = false): void {
+  /** `via`: by its own file tools or a command, or through the editor. */
+  touchFiles(id: string, paths: Iterable<string>, via: 'own' | 'editor' | 'unsure' = 'editor'): void {
     const c = this.all.get(id)
-    if (c) for (const path of paths) this.touch(c.files, pathKey(path), path, direct)
+    if (!c) return
+    const shared: [Conversation, string][] = []
+    for (const path of paths) {
+      this.touch(c.files, pathKey(path), path, via)
+      if (via !== 'unsure') shared.push(...this.alsoChanged(c, (o) => o.files.get(pathKey(path)), path))
+    }
+    this.join(c, shared)
   }
+  /** Others that changed the same thing in a reply that overlaps this one's. */
+  private alsoChanged(c: Conversation, touched: (other: Conversation) => Touched | undefined, name: string): [Conversation, string][] {
+    if (c.review) return []
+    return this.others(c.id).filter((o) => {
+      const theirs = touched(o)
+      // A scene both work in through the editor is shared object by object, not as a file.
+      return !o.review && theirs && theirs.via !== 'unsure' && theirs.at >= o.startedAt && (o.working || o.endedAt >= c.startedAt)
+    }).map((o) => [o, name])
+  }
+  private join(c: Conversation, shared: [Conversation, string][]): void {
+    if (!shared.length) return
+    let changed = false
+    for (const [other, thing] of shared) {
+      const mine = this.groups.get(c.id)
+      const theirs = this.groups.get(other.id)
+      const group = mine ?? theirs ?? { id: `together-${this.now().toString(36)}-${++this.made}`, members: new Set<string>(), things: new Set<string>() }
+      const before = group.members.size + group.things.size
+      // Two groups that meet become one.
+      if (mine && theirs && mine !== theirs) {
+        for (const t of theirs.things) group.things.add(t)
+        for (const m of theirs.members) group.members.add(m)
+      }
+      group.things.add(thing)
+      for (const m of [c.id, other.id]) group.members.add(m)
+      for (const m of group.members) this.groups.set(m, group)
+      if (group.members.size + group.things.size !== before) changed = true
+    }
+    const group = this.groups.get(c.id)!
+    if (changed) this.together({ id: group.id, members: [...group.members].map((m) => ({ id: m, title: this.title(m) })), things: [...group.things].slice(0, 40) })
+  }
+  private made = 0
+
   /** A command of this conversation starts (what it changes is found by comparing the files before and after). */
   commandStarted(id: string, call: string): void {
     this.commands.set(call, { id, start: this.now(), end: null })
@@ -174,8 +246,46 @@ export class Conversations {
   touchObjects(id: string, ids: Iterable<string>): void {
     const c = this.all.get(id)
     if (!c) return
-    for (const object of ids) this.touch(c.objects, object, object)
-    if (c.scene) this.touch(c.files, pathKey(c.scene), c.scene)
+    const shared: [Conversation, string][] = []
+    for (const object of ids) {
+      this.touch(c.objects, object, object, 'editor')
+      shared.push(...this.alsoChanged(c, (o) => o.objects.get(object), object))
+    }
+    if (c.scene) {
+      const scene = c.scene
+      this.touch(c.files, pathKey(scene), scene, 'scene')
+      shared.push(...this.alsoChanged(c, (o) => { const t = o.files.get(pathKey(scene)); return t?.via === 'own' ? t : undefined }, scene))
+    }
+    this.join(c, shared)
+  }
+
+  /** The user changed these by hand just now (lines of the chat panel's hand-edits summary). */
+  userChanged(id: string, lines: readonly string[]): void {
+    const c = this.all.get(id)
+    if (c?.working) c.hand = [...c.hand, ...lines.map((l) => clip(l, 300))].slice(-25)
+  }
+  /** Hand edits its last reply ended without hearing of (told with the next message). */
+  leftover(id: string): string[] {
+    const c = this.all.get(id)
+    const lines = c?.hand ?? []
+    if (c) c.hand = []
+    return lines
+  }
+  private takeHand(c: Conversation): string | null {
+    if (!c.hand.length) return null
+    const lines = c.hand
+    c.hand = []
+    return `The user changed this by hand just now, while you work. Keep it: don't put it back, and build on it.\n- ${lines.join('\n- ')}`
+  }
+
+  /** The working conversation a message is for, by its name (or the start of it). */
+  find(id: string, name: string): { id: string; title: string; working: boolean } | null {
+    const plain = (text: string) => clip(text, 1000).toLowerCase().replace(/^["“]|["”]$/g, '').replace(/…$/, '').trim()
+    const want = plain(name)
+    const others = this.others(id).toSorted((a, b) => Number(b.working) - Number(a.working) || b.startedAt - a.startedAt)
+    // Its name, the start of it, or what it was asked (names are the start of that).
+    const found = others.find((c) => plain(c.title) === want) ?? others.find((c) => want.length > 3 && [c.title, c.ask].some((text) => plain(text).startsWith(want) || (plain(text).length > 12 && want.startsWith(plain(text)))))
+    return found ? { id: found.id, title: found.title, working: found.working } : null
   }
   setScene(id: string, path: string | null): void {
     const c = this.all.get(id)
@@ -256,8 +366,9 @@ export class Conversations {
         lines.push(`"${c.title}" finished (${clip(c.ask, 120)})${files.length ? `; it changed ${files.join(', ')}` : ''}`)
       }
     }
-    if (!lines.length) return null
-    return `Other conversations in this project (the user runs them at the same time; this is for your information, not a request):\n- ${lines.join('\n- ')}\nLeave their parts alone and keep to yours; other_conversations shows details.`
+    const hand = this.takeHand(me)
+    if (!lines.length) return hand
+    return `${hand ? `${hand}\n\n` : ''}Other conversations in this project (the user runs them at the same time; this is for your information, not a request):\n- ${lines.join('\n- ')}\nLeave their parts alone and keep to yours (what you were both asked for stays with the one that started first; it may pass you its wishes); other_conversations shows details.`
   }
 
   /**
@@ -267,6 +378,8 @@ export class Conversations {
   clash(id: string, files: readonly string[], objects: readonly string[] = []): string | null {
     const me = this.all.get(id)
     if (!me) return null
+    // The user's own change comes first, always: it is read before anything touches the same thing.
+    if (me.hand.some((line) => objects.some((o) => line.includes(`(${o})`)) || files.some((f) => line.includes(f)))) return `Not done yet: ${this.takeHand(me)}\nIf your change is still right with that, make the same call again.`
     const found: string[] = []
     let who: Conversation | null = null
     for (const c of this.others(id)) {
@@ -283,7 +396,7 @@ export class Conversations {
     }
     if (!who || !found.length) return null
     const other = who as Conversation
-    return `Not done yet: the conversation "${other.title}" is working on ${found.slice(0, MAX_NAMED).join(', ')}${found.length > MAX_NAMED ? ` and ${found.length - MAX_NAMED} more` : ''} right now. It was asked: ${clip(other.ask, 200)}${other.plan ? ` Its plan: ${other.plan}` : ''} If your task does not need this change, leave it. If it does, read the current state first, keep what they did, then make the same call again (it goes through the next time).`
+    return `Not done yet: the conversation "${other.title}" is working on ${found.slice(0, MAX_NAMED).join(', ')}${found.length > MAX_NAMED ? ` and ${found.length - MAX_NAMED} more` : ''} right now. It was asked: ${clip(other.ask, 200)}${other.plan ? ` Its plan: ${other.plan}` : ''} If your task does not need this change, leave it. If it does, read the current state first, keep what they did, then make the same call again (it goes through the next time). Once you are all done, Foliage has the result checked together.`
   }
 
   /** Opening another scene would pull the open one away from a conversation working in it. */

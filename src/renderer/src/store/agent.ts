@@ -41,6 +41,7 @@ import { pixelStudioContext } from '@/panels/pixel/agent-context'
 import { characterEditorContext } from '@/panels/character/agent-context'
 import { boardContext } from './boards'
 import { describeUnsaved, flushEditorSaves } from './flush-editor'
+import { startTogether, togetherCard } from './agent-together'
 import { forgetConversation, readConversation, startConversationSaves } from './agent-persist'
 import { beginTurnEdits, cancelTurnEdits, finishTurnEdits, startTurnEdits, type TurnEdits } from './turn-edits'
 import { projectStore } from './project'
@@ -62,8 +63,24 @@ export interface ToolPermission {
 }
 
 export type ChatItem =
-  /** `steer`: sent into a reply in progress; `sending` until Claude has read it. */
-  | { kind: 'user'; id: string; text: string; steer?: 'sending' | 'read' }
+  /** `steer`: sent into a reply in progress; `sending` until Claude has read it. `review`: Foliage's check of other conversations, not the user's words. */
+  | { kind: 'user'; id: string; text: string; steer?: 'sending' | 'read'; review?: { members: string[] } }
+  /** Another conversation handed this to the reply in progress. */
+  | { kind: 'relay'; id: string; from: { id: string; title: string }; text: string }
+  /** Conversations that changed the same things (agent-together.ts); `id` is the group's, the same in each of them. */
+  | {
+      kind: 'together'
+      id: string
+      members: { id: string; title: string }[]
+      things: string[]
+      /** This conversation's replies that took part. */
+      turns: string[]
+      /** ready: waits for the user's "Check now"; off: nothing left to check. */
+      state: 'working' | 'ready' | 'checking' | 'checked' | 'off'
+      /** Only the user starts its check (automatic checks are off, or one failed). */
+      manual: boolean
+      check: { threadId: string; result: string | null } | null
+    }
   | { kind: 'text'; id: string; text: string }
   | { kind: 'thinking'; id: string; text: string }
   | {
@@ -144,6 +161,12 @@ export interface AgentThread {
   startedAt: number | null
   /** It finished (or stopped) while the user was looking at another one. */
   unread: boolean
+  /** How its last reply ended; null: none yet in this run of the app. */
+  outcome: 'completed' | 'interrupted' | 'error' | null
+  /** The group it checks (agent-together.ts), for a check. */
+  review: string | null
+  /** A check that needs the user to choose: its question, until they answer. */
+  question: string | null
   /** Messages sent by themselves, in order, as replies end. */
   queue: QueuedMessage[]
   /** The queue waits for the user: the last reply was stopped or failed. */
@@ -169,7 +192,7 @@ export interface AgentThread {
 }
 
 let idCounter = 0
-const localId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${(idCounter++).toString(36)}`
+export const localId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${(idCounter++).toString(36)}`
 
 export const NEW_TITLE = 'New conversation'
 export const DEFAULT_SETTINGS: ThreadSettings = { permissionMode: 'accept-edits', model: null, effort: null }
@@ -188,6 +211,9 @@ export function createThread(provider: AgentProviderId = 'claude', settings: Thr
     updatedAt: Date.now(),
     startedAt: null,
     unread: false,
+    outcome: null,
+    review: null,
+    question: null,
     queue: [],
     queueHeld: false,
     running: false,
@@ -253,6 +279,18 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
         items: thread.items.filter((_, i) => i !== index),
         queue: [{ id: item.id, text: item.text, context: null, limit: null }, ...thread.queue],
       }
+    }
+
+    case 'relay':
+      return { ...thread, items: [...thread.items, { kind: 'relay', id: event.id, from: event.from, text: event.text }] }
+
+    case 'together': {
+      const turn = thread.turnId ?? (thread.items.findLast((i) => i.kind === 'reply-end') as ReplyEnd | undefined)?.turnId ?? null
+      // Groups that met became one: its card takes over this one's.
+      const index = thread.items.findIndex((i) => i.kind === 'together' && (i.id === event.group || i.state === 'working'))
+      const known = thread.items[index]
+      if (known?.kind !== 'together') return { ...thread, items: [...thread.items, togetherCard(event, turn)] }
+      return { ...thread, items: replaceItem(thread.items, index, { ...known, id: event.group, members: event.members, things: event.things, turns: turn && !known.turns.includes(turn) ? [...known.turns, turn] : known.turns }) }
     }
 
     case 'notice':
@@ -389,6 +427,7 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
         items,
         running: false,
         startedAt: null,
+        outcome: event.outcome,
         updatedAt: Date.now(),
         // After a stop or an error the user decides what happens to the messages that wait.
         queueHeld: event.outcome !== 'completed' && thread.queue.length > 0,
@@ -415,11 +454,13 @@ export interface AgentState {
   activeThreadId: string
   /** What a new conversation starts with: the last settings chosen. */
   defaults: ThreadSettings
+  /** Conversations that changed the same things are checked together by themselves (agent-together.ts). */
+  checkTogether: boolean
 
   /** Claude Code's installation (`refresh`: check it again now, not the answer kept for the session). */
   refreshStatus(refresh?: boolean): Promise<void>
   /** Sends a message (default: in the active conversation). Resolves false if it was not accepted. */
-  send(text: string, options?: { threadId?: string; context?: AgentEditorContext | null; limit?: PixelScope | null }): Promise<boolean>
+  send(text: string, options?: { threadId?: string; context?: AgentEditorContext | null; limit?: PixelScope | null; review?: { members: string[] } }): Promise<boolean>
   /** Hands a message to the reply in progress: Claude reads it at its next step. Without a reply in progress it is sent. */
   steer(text: string, threadId?: string): Promise<boolean>
   /** Keeps a message until the reply in progress ends, then sends it. */
@@ -447,6 +488,7 @@ export interface AgentState {
   setPermissionMode(mode: AgentPermissionMode): void
   setModel(model: string | null): void
   setEffort(effort: AgentEffort | null): void
+  setCheckTogether(on: boolean): void
   /** Conversations kept with the project (listed; their messages are read when shown). */
   addKept(list: AgentConversationInfo[]): void
   /** Forgets every conversation here, not on disk (used when the project changes). */
@@ -513,6 +555,11 @@ function editorContext(): AgentEditorContext {
 }
 
 const PREFS_KEY = 'foliage.agent.prefs'
+const CHECK_KEY = 'foliage.agent.check-together'
+
+function loadCheckTogether(): boolean {
+  try { return globalThis.localStorage?.getItem(CHECK_KEY) !== '0' } catch { return true }
+}
 
 /** Settings read back from storage: anything unknown becomes the default. */
 export function parseSettings(value: unknown): ThreadSettings {
@@ -597,6 +644,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
     threads: [initialThread],
     activeThreadId: initialThread.id,
     defaults: initialDefaults,
+    checkTogether: loadCheckTogether(),
 
     async refreshStatus(refresh = false) {
       if (get().statusLoading) return
@@ -618,7 +666,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         return false
       }
 
-      updateThread(threadId, (t) => ({ ...t, running: true, startedAt: Date.now(), open: true }))
+      updateThread(threadId, (t) => ({ ...t, running: true, startedAt: Date.now(), open: true, question: null }))
       // The agent reads project files from disk, and the restore point saved before it works
       // must hold what the user sees: write every edit the editor still holds, or don't send.
       const saves = await flushEditorSaves().catch((err: unknown) => ({ ok: false, unsaved: [{ what: 'your work', path: null, error: err instanceof Error ? err.message : String(err) }] }))
@@ -630,7 +678,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         ...t,
         title: !t.renamed && !t.items.some((i) => i.kind === 'user') ? titleFrom(trimmed) : t.title,
         updatedAt: Date.now(),
-        items: [...t.items, { kind: 'user', id: localId('user'), text: trimmed }],
+        items: [...t.items, { kind: 'user', id: localId('user'), ...(options.review ? { text: `Check that ${options.review.members.map((m) => `“${m}”`).join(' and ')} fit together`, review: options.review } : { text: trimmed }) }],
       }))
 
       let hand: HandEditsTaken | null = null
@@ -657,6 +705,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
           text: trimmed,
           ...now.settings,
           title: now.title,
+          ...(options.review ? { review: true } : {}),
           // Main forgets conversations when the app restarts; the provider keeps the session.
           ...(now.sessionId ? { resume: { sessionId: now.sessionId, totals: now.sessionTotals } } : {}),
           context: {
@@ -826,6 +875,10 @@ export const useAgentStore = create<AgentState>((set, get) => {
     setPermissionMode: (permissionMode) => setSettings({ permissionMode }),
     setModel: (model) => setSettings({ model }),
     setEffort: (effort) => setSettings({ effort }),
+    setCheckTogether(checkTogether) {
+      set({ checkTogether })
+      try { globalThis.localStorage?.setItem(CHECK_KEY, checkTogether ? '1' : '0') } catch { /* best effort */ }
+    },
 
     addKept(list) {
       const known = new Set(get().threads.map((t) => t.id))
@@ -905,6 +958,9 @@ export const useAgentStore = create<AgentState>((set, get) => {
         if (result.value.stale) return { ok: true, value: { stale: result.value.plan } }
         const { restored, failed, savedAs } = result.value
         updateReply(threadId, itemId, { redo: item.redo ? null : savedAs })
+        // One side is gone: there is nothing left to check together.
+        const undoneGroups = new Set(threadOf(threadId)?.items.flatMap((i) => (i.kind === 'together' && (i.state === 'working' || i.state === 'ready') && i.turns.includes(item.turnId) ? [i.id] : [])))
+        if (undoneGroups.size) set((state) => ({ threads: state.threads.map((t) => ({ ...t, items: t.items.map((i) => (i.kind === 'together' && undoneGroups.has(i.id) ? { ...i, state: 'off' as const } : i)) })) }))
         // Told to Claude with the next message: which reply, and which files are as they were.
         if (restored.length) {
           updateThread(threadId, (t) => {
@@ -941,6 +997,8 @@ export function startAgentEvents(): () => void {
   const stopTurnEdits = startTurnEdits()
   // What the user changes by hand between messages, told with the next one (store/hand-edits.ts).
   const stopHandEdits = startHandEdits()
+  // Conversations that share work are checked together when done; hand edits reach the working ones (agent-together.ts).
+  const stopTogether = startTogether()
 
   const flush = () => {
     scheduled = false
@@ -997,5 +1055,6 @@ export function startAgentEvents(): () => void {
     saves.stop()
     stopTurnEdits()
     stopHandEdits()
+    stopTogether()
   }
 }

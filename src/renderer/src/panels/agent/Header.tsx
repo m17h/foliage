@@ -3,6 +3,7 @@ import { Copy, Ellipsis, MessagesSquare, Plus, RefreshCw, Trash2 } from 'lucide-
 import type { AgentProviderStatus } from '@shared/agent'
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -32,6 +33,7 @@ export function AgentHeader({
 }) {
   const newThread = useAgentStore((s) => s.newThread)
   const refreshStatus = useAgentStore((s) => s.refreshStatus)
+  const checkTogether = useAgentStore((s) => s.checkTogether)
   const statusLoading = useAgentStore((s) => s.statusLoading)
   const listOpen = useAgentUi((s) => s.listOpen)
   const setListOpen = useAgentUi((s) => s.setListOpen)
@@ -83,6 +85,11 @@ export function AgentHeader({
               <DropdownMenuItem icon={RefreshCw} disabled={statusLoading} onSelect={() => void refreshStatus(true)}>
                 Check Claude Code installation
               </DropdownMenuItem>
+              {ready ? (
+                <DropdownMenuCheckboxItem checked={checkTogether} onCheckedChange={(on) => useAgentStore.getState().setCheckTogether(on === true)}>
+                  Check conversations that overlap
+                </DropdownMenuCheckboxItem>
+              ) : null}
               {ready ? (
                 <>
                   <DropdownMenuSeparator />

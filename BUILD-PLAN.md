@@ -503,6 +503,13 @@ everywhere, and for several Claude conversations at once that know about each ot
   edited, moved, sent now or dropped, and wait for the user after a stop
 - [x] (done 2026-12-10) **"Claude is working…"** in flowing color, a glow around the box, the same look in
   the chat, tabs and list
+- [x] (done 2026-12-10) **Working on the same thing** (owner's idea): asked for twice, the first conversation
+  keeps it and the later one passes on its wishes; hand edits reach working conversations at once; any number
+  that changed the same things are checked together by a fresh Claude when all are done, which fixes small
+  clashes or asks. Always visible (a card in each chat), nothing to do for the user
+- [ ] **Duplicate** (owner's spec, 2026-12-10): in the world, another of the same (shares its asset) or as
+  unique (its own copies); in Assets, always an independent copy
+- [ ] Later, only if wanted: **Try it separately** (a conversation works in a copy of the project; compare, keep or drop)
 - [ ] **Proposed, for the owner to decide: skins for 2D characters** (UV-mapped sprites: each animation pixel
   stores which pixel of a small skin picture it shows, so one animation set wears many skins). Best first step
   is characters baked from 3D models, where the mapping can be made automatically; optional, never the default
@@ -1130,3 +1137,6 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   and close from one set of tokens and pieces (UI README, Motion); docks apply their final layout at once and only
   the picture moves. The Make screen's first opening no longer freezes (6.9 s to 0.1 s). Known: the 2D demo stalls
   for up to 1.8 s at a time in its first 25 s after opening, also when idle.
+- 2026-12-10: 4j, working on the same thing: hand-over, hand edits told live, groups checked together. Live runs with
+  three conversations on one totem (Haiku and Sonnet): one totem with everyone's changes, the hand move kept, the check
+  play-tested it, and asked the user when two wanted different colors.

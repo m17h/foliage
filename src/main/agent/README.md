@@ -102,6 +102,25 @@ a tool result when one starts, finishes or writes a plan), and on request (the
   stops the game, ends its reply or leaves it alone for 20 s;
 - a conversation can't open another scene while one works in the open scene.
 
+The same task twice: whoever started first keeps it. The later conversation is
+told so, hands over what its request adds (`other_conversations({to, message})`,
+pushed into the first one's reply like a steer; `relay` event) and does the rest.
+
+The user's hand edits reach every working conversation within about two seconds
+(`agent:userEdits`, told with the next tool result); a change to the same object
+or file is held until they were read.
+
+Changing the same thing anyway puts conversations in a group (`together` event;
+any number may join, groups that meet become one). Working in the same scene is
+not sharing, changing the same object in it is. When all of a group are done the
+panel starts a fresh conversation that checks the result as a whole
+(renderer `store/agent-together.ts`, prompt in `shared/agent-review.ts`): it
+compares with the shared files as they were before any of them
+(`review-files.ts`, `.foliage/review/`), fixes small clashes, and asks the user
+when the requests contradict each other. A check is never part of a group, so
+checks can't start checks. It waits for the user after a stop, an error or a
+restart, or when they turned automatic checks off (the panel's More menu).
+
 A failing check or play test names code others are in the middle of. Undo stays
 per reply: files only another conversation changed are left alone, files both
 changed are offered (`reply-ledger.ts`, reason `conversation`). Restoring still

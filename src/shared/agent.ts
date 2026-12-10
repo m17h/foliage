@@ -178,6 +178,8 @@ export interface AgentSendRequest {
   effort?: AgentEffort | null
   /** The conversation's name, for the others (main/agent/conversations.ts). */
   title?: string
+  /** Foliage's own check of conversations that changed the same things (shared/agent-review.ts), not a message of the user's. */
+  review?: boolean
   /** A conversation kept from an earlier run of the app: the provider session to go on with. */
   resume?: AgentResume | null
   context: AgentEditorContext | null
@@ -388,6 +390,14 @@ export type AgentEvent = { threadId: string } & (
    * `missed` when the reply ended first (it was never read).
    */
   | { type: 'steer'; id: string; state: 'read' | 'missed' }
+  /** Another conversation handed this to the reply in progress (the `other_conversations` tool). */
+  | { type: 'relay'; id: string; from: { id: string; title: string }; text: string }
+  /**
+   * Conversations working at the same time changed the same things: sent to each of them, and
+   * again when another one joins or more things are shared (`group` stays). They are checked
+   * together once all are done.
+   */
+  | { type: 'together'; group: string; members: { id: string; title: string }[]; things: string[] }
   /** Something the user must know about the reply (a lock check that could not be done...), shown in the chat. */
   | { type: 'notice'; tone: 'error' | 'info'; text: string }
   | {

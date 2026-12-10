@@ -170,7 +170,7 @@ light.intensity = base + Math.sin(t * 9) * 0.35
   const thread = (tid, title, items, extra = {}) => ({
     id: tid, provider: 'claude', title, items, running: false, turnId: null, sessionId: 's-' + tid,
     renamed: false, settings: a.getState().defaults, loaded: true, preview: '', open: true, updatedAt: Date.now(), startedAt: extra.running ? Date.now() - 72000 : null,
-    unread: false, queue: [], queueHeld: false, finishing: false, undoNotes: [], sessionTotals: null, checkpoint: null,
+    unread: false, outcome: null, review: null, question: null, queue: [], queueHeld: false, finishing: false, undoNotes: [], sessionTotals: null, checkpoint: null,
     activeModel: 'claude-sonnet-4-5-20250929', lastUsage: null, totalCostUsd: 0, totalTokens: 0, ...extra,
   })
 
@@ -213,6 +213,15 @@ light.intensity = base + Math.sin(t * 9) * 0.35
       ]
       if (opts.held) Object.assign(threads[4], { running: false, startedAt: null, queueHeld: true })
       active = 'mock-work'
+      if (opts.together) {
+        // Two that share work; `together`: the state of their card.
+        const members = [{ id: 'mock-work', title: 'Hero run animation' }, { id: 'mock-done', title: 'Title screen' }]
+        const result = opts.question ? 'Should the totem be grey or gold?' : 'Both work together; the run key now also works on the title screen'
+        const card = { kind: 'together', id: 'g1', members, things: ['behaviors/Hero.ts', 'controls.json'], turns: [], state: opts.together, manual: false, check: ['checking', 'checked'].includes(opts.together) ? { threadId: 'mock-check', result } : null }
+        for (const t of threads) if (members.some((m) => m.id === t.id)) t.items = [...t.items, card]
+        if (card.check) threads.push(thread('mock-check', 'Check: Hero run animation + Title screen', [{ kind: 'user', id: id(), text: 'Check', review: { members: members.map((m) => m.title) } }, text(result)], { review: 'g1', running: opts.together === 'checking', question: opts.question ? result : null }))
+        if (opts.together !== 'working') Object.assign(threads[4], { running: false, startedAt: null, queue: [] })
+      }
     }
     if (s === 'stream') {
       threads = [thread('mock-stream', 'Streaming test', [user('Write a long design note for the forest level'), text('')], { running: true })]

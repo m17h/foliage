@@ -130,6 +130,10 @@ export interface IpcInvokeMap {
   'agent:send': { args: [request: AgentSendRequest]; result: Result<null> }
   /** Hands a message to the reply in progress. An error when there is none (send it as a message instead). */
   'agent:steer': { args: [request: AgentSteerRequest]; result: Result<null> }
+  /** What the user just changed by hand, for the reply in progress (store/hand-edits.ts lines). */
+  'agent:userEdits': { args: [threadId: string, lines: string[]]; result: void }
+  /** For checking conversations together: puts the shared files as they were at a restore point in `.foliage/review/`; the folder and the files there (null: none could be put there). */
+  'agent:prepareReview': { args: [checkpoint: string, files: string[]]; result: { dir: string; files: string[] } | null }
   'agent:interrupt': { args: [threadId: string]; result: void }
   'agent:respondPermission': { args: [response: AgentPermissionResponse]; result: void }
   /** Forgets a thread and stops anything it is running. */
@@ -302,6 +306,8 @@ export const IPC_INVOKE_CHANNELS = [
   'agent:getStatus',
   'agent:send',
   'agent:steer',
+  'agent:userEdits',
+  'agent:prepareReview',
   'agent:interrupt',
   'agent:respondPermission',
   'agent:disposeThread',

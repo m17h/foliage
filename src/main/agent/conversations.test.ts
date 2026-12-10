@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Conversations, EngineGate, GameLease, engineChanges, engineTargets, SCENE_LOOK } from './conversations'
+import type { Together } from './conversations'
 
 const cwd = 'C:/game'
 function pair() {
@@ -23,7 +24,7 @@ describe('conversations know what the others are doing', () => {
     const { c, pass } = pair()
     c.setPlan('a', 'behaviors/Bat.ts and the bats in the cave')
     c.follow({ threadId: 'a', type: 'tool-started', toolCallId: '1', name: 'Write', kind: 'edit', title: 'Write behaviors/Bat.ts', input: {} })
-    c.touchFiles('a', ['behaviors/Bat.ts'], true)
+    c.touchFiles('a', ['behaviors/Bat.ts'], 'own')
     c.begin('b', { cwd, title: 'Menu', ask: 'Make the title screen prettier' })
     expect(c.brief('b')).toEqual([{ conversation: 'Enemies', state: 'working now', askedTo: 'Add a bat that swoops', plan: 'behaviors/Bat.ts and the bats in the cave', doing: 'Write behaviors/Bat.ts', changedFiles: ['behaviors/Bat.ts'] }])
     expect(c.news('b')).toBeNull()
@@ -32,13 +33,13 @@ describe('conversations know what the others are doing', () => {
     c.setPlan('b', 'ui/title.ui.json only')
     expect(c.news('a')).toContain('"Menu" says: ui/title.ui.json only')
     pass(5000)
-    c.touchFiles('b', ['ui/title.ui.json'], true)
+    c.touchFiles('b', ['ui/title.ui.json'], 'own')
     c.end('b')
     expect(c.news('a')).toContain('"Menu" finished (Make the title screen prettier); it changed ui/title.ui.json')
     expect(c.news('a')).toBeNull()
     // Started and finished between two steps.
     c.begin('quick', { cwd, title: 'Coins', ask: 'Gold coins' })
-    c.touchFiles('quick', ['art/coin.png'], true)
+    c.touchFiles('quick', ['art/coin.png'], 'own')
     c.end('quick')
     expect(c.news('a')).toContain('"Coins" finished (Gold coins); it changed art/coin.png')
     expect(c.news('a')).toBeNull()
@@ -47,11 +48,11 @@ describe('conversations know what the others are doing', () => {
   it('tells the next message what others changed since this conversation’s last reply, and nothing older', () => {
     const { c, pass } = pair()
     c.begin('b', { cwd, title: 'Menu', ask: 'title' })
-    c.touchFiles('b', ['old.ts'], true)
+    c.touchFiles('b', ['old.ts'], 'own')
     pass(10)
     c.end('a')
     pass(10)
-    c.touchFiles('b', ['ui/title.ui.json'], true)
+    c.touchFiles('b', ['ui/title.ui.json'], 'own')
     c.end('b')
     pass(10)
     c.begin('a', { cwd, title: 'Enemies', ask: 'more' })
@@ -70,7 +71,7 @@ describe('conversations stay out of each other’s way', () => {
   it('holds the first change to a file or object another is working on, once, and lets it through after', () => {
     const { c } = pair()
     c.begin('b', { cwd, title: 'Menu', ask: 'title' })
-    c.touchFiles('a', ['behaviors/Bat.ts'], true)
+    c.touchFiles('a', ['behaviors/Bat.ts'], 'own')
     c.touchObjects('a', ['bat-1'])
     expect(c.clash('b', ['other.ts'], ['tree'])).toBeNull()
     expect(c.clash('b', ['behaviors/Bat.ts'])).toContain('"Enemies" is working on behaviors/Bat.ts')
@@ -80,7 +81,7 @@ describe('conversations stay out of each other’s way', () => {
     expect(c.clash('b', ['scenes/main.scene.json'])).toContain('scenes/main.scene.json')
     // Its own things, and those of one that finished, are no clash.
     expect(c.clash('a', ['behaviors/Bat.ts'])).toBeNull()
-    c.touchFiles('a', ['late.ts'], true)
+    c.touchFiles('a', ['late.ts'], 'own')
     c.end('a')
     expect(c.clash('b', ['late.ts'])).toBeNull()
   })
@@ -103,7 +104,7 @@ describe('conversations stay out of each other’s way', () => {
     const { c } = pair()
     c.begin('b', { cwd, title: 'Menu', ask: 'title' })
     expect(c.unfinishedCode('b')).toBeNull()
-    c.touchFiles('a', ['behaviors/Bat.ts', 'art/bat.png'], true)
+    c.touchFiles('a', ['behaviors/Bat.ts', 'art/bat.png'], 'own')
     expect(c.unfinishedCode('b')).toContain('behaviors/Bat.ts')
     expect(c.unfinishedCode('b')).not.toContain('bat.png')
   })
@@ -122,7 +123,7 @@ describe('conversations stay out of each other’s way', () => {
     const since = 5000
     expect(c.changedByOther('b', 'x.png', since)).toBe(false)
     pass(10_000)
-    c.touchFiles('a', ['x.png'], true)
+    c.touchFiles('a', ['x.png'], 'own')
     expect(c.changedByOther('b', 'x.png', since)).toBe(true)
     expect(c.changedByOther('a', 'x.png', since)).toBe(false)
   })
@@ -202,5 +203,94 @@ describe('the editor and the game are shared by taking turns', () => {
       await vi.advanceTimersByTimeAsync(5000)
       expect(await game.run('b', signal(), who, async () => 'after idle')).toBe('after idle')
     } finally { vi.useRealTimers() }
+  })
+})
+
+describe('conversations that change the same things are grouped, to be checked together', () => {
+  function three() {
+    let time = 1000
+    const groups: Together[] = []
+    const c = new Conversations(() => ++time, (g) => groups.push(g))
+    for (const id of ['a', 'b', 'c']) c.begin(id, { cwd, title: id.toUpperCase(), ask: id, scene: 'scenes/main.scene.json' })
+    return { c, groups, ids: () => groups.at(-1)?.members.map((m) => m.id).sort() }
+  }
+
+  it('groups two, takes in a third, and joins groups that meet', () => {
+    const { c, groups, ids } = three()
+    c.touchFiles('a', ['Bat.ts'], 'own')
+    c.touchObjects('b', ['hero'])
+    expect(groups).toEqual([])
+    c.touchFiles('b', ['Bat.ts'], 'own')
+    expect(groups).toEqual([{ id: expect.any(String), members: expect.arrayContaining([{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }]), things: ['Bat.ts'] }])
+    // The same again is no news.
+    c.touchFiles('a', ['Bat.ts'], 'own')
+    expect(groups).toHaveLength(1)
+    c.touchObjects('c', ['hero'])
+    expect(ids()).toEqual(['a', 'b', 'c'])
+    expect(groups.at(-1)).toMatchObject({ id: groups[0]!.id, things: ['Bat.ts', 'hero'] })
+    // Two groups that meet become one.
+    c.begin('d', { cwd, title: 'D', ask: 'd' })
+    c.begin('e', { cwd, title: 'E', ask: 'e' })
+    c.touchFiles('d', ['x.ts'], 'own')
+    c.touchFiles('e', ['x.ts'], 'own')
+    expect(ids()).toEqual(['d', 'e'])
+    c.touchFiles('e', ['Bat.ts'], 'own')
+    expect(ids()).toEqual(['a', 'b', 'c', 'd', 'e'])
+  })
+
+  it('working in the same scene is not sharing; writing its file over the other’s edits is', () => {
+    const { c, groups } = three()
+    c.touchObjects('a', ['tree'])
+    c.touchObjects('b', ['rock'])
+    expect(groups).toEqual([])
+    c.touchFiles('b', ['scenes/main.scene.json'], 'own')
+    expect(groups).toHaveLength(1)
+  })
+
+  it('ignores files two commands at once may have changed, replies that did not overlap, and checks', () => {
+    const { c, groups } = three()
+    c.touchFiles('a', ['art/x.png'], 'unsure')
+    c.touchFiles('b', ['art/x.png'], 'unsure')
+    c.touchFiles('a', ['done.ts'], 'own')
+    c.end('a')
+    c.begin('later', { cwd, title: 'Later', ask: 'l' })
+    c.touchFiles('later', ['done.ts'], 'own')
+    c.begin('check', { cwd, title: 'Check', ask: '', review: true })
+    c.touchFiles('b', ['b.ts'], 'own')
+    c.touchFiles('check', ['b.ts'], 'own')
+    expect(groups).toEqual([])
+    // One that finished while the other still worked did overlap.
+    c.touchFiles('c', ['done.ts'], 'own')
+    expect(groups).toHaveLength(1)
+  })
+})
+
+describe('the user’s own changes and messages between conversations', () => {
+  it('tells what the user changed by hand at the next step, and holds a change to the same thing until then', () => {
+    const { c } = pair()
+    c.userChanged('a', ['Hero (hero-1): moved to [3, 0, 0]'])
+    expect(c.clash('a', [], ['other'])).toBeNull()
+    expect(c.clash('a', [], ['hero-1'])).toContain('moved to [3, 0, 0]')
+    expect(c.clash('a', [], ['hero-1'])).toBeNull()
+    c.userChanged('a', ['art/hero.pixel.json: Draw ×3'])
+    expect(c.news('a')).toContain('art/hero.pixel.json: Draw ×3')
+    expect(c.news('a')).toBeNull()
+    // Not heard before the reply ended: kept for the next message.
+    c.userChanged('a', ['Tree (t): deleted'])
+    c.end('a')
+    c.begin('a', { cwd, title: 'Enemies', ask: 'more' })
+    expect(c.leftover('a')).toEqual(['Tree (t): deleted'])
+    expect(c.leftover('a')).toEqual([])
+  })
+
+  it('finds the conversation a message is for by its name, a working one first', () => {
+    const { c } = pair()
+    c.begin('b', { cwd, title: 'Make the title screen prettier and…', ask: 'x' })
+    expect(c.find('b', '“Enemies”')).toEqual({ id: 'a', title: 'Enemies', working: true })
+    expect(c.find('a', 'Make the title screen')?.id).toBe('b')
+    expect(c.find('a', 'Mak')).toBeNull()
+    expect(c.find('a', 'Make the title screen prettier and add a moon behind it')?.id).toBe('b')
+    expect(c.find('a', 'Make the title screen prettier and…')?.id).toBe('b')
+    expect(c.find('a', 'Enemies')).toBeNull()
   })
 })

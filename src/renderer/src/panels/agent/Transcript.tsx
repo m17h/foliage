@@ -9,6 +9,7 @@ import { Appear, Button, Icon, Tooltip, motionRef } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import type { AgentThread, ChatItem } from '@/store/agent'
 import { AssistantText, Notice, ThinkingBlock, UserMessage, WorkingIndicator } from './Items'
+import { CheckIntro, RelayNote, TogetherCard } from './Together'
 import { ToolRow } from './ToolRow'
 import { ReplyUndo } from './ReplyUndo'
 import { usageSummary } from './lib/format'
@@ -24,7 +25,7 @@ function gapBefore(prev: ChatItem | undefined, item: ChatItem): string {
   if (item.kind === 'user') return 'mt-6'
   if (isActivity(item) && isActivity(prev)) return ''
   if (prev.kind === 'user') return 'mt-4'
-  if (item.kind === 'notice') return 'mt-3'
+  if (item.kind === 'notice' || item.kind === 'together' || item.kind === 'relay' || prev.kind === 'together' || prev.kind === 'relay') return 'mt-3'
   if (item.kind === 'reply-end') return 'mt-1.5'
   return isActivity(item) || isActivity(prev) ? 'mt-2.5' : 'mt-3'
 }
@@ -32,7 +33,7 @@ function gapBefore(prev: ChatItem | undefined, item: ChatItem): string {
 function showWorking(thread: AgentThread): boolean {
   if (!thread.running) return false
   const last = thread.items[thread.items.length - 1]
-  if (!last || last.kind === 'user' || last.kind === 'notice') return true
+  if (!last || last.kind === 'user' || last.kind === 'notice' || last.kind === 'relay' || last.kind === 'together') return true
   if (last.kind === 'tool') return last.status !== 'running' && last.permission?.state !== 'pending'
   return false
 }
@@ -127,10 +128,10 @@ export function Transcript({ thread }: { thread: AgentThread }) {
             let node
             switch (item.kind) {
               case 'user':
-                node = <UserMessage item={item} />
+                node = item.review ? <CheckIntro members={item.review.members} /> : <UserMessage item={item} />
                 break
               case 'text':
-                node = <AssistantText item={item} />
+                node = <AssistantText item={item} check={thread.review !== null} />
                 break
               case 'thinking':
                 node = <ThinkingBlock item={item} active={thread.running && index === items.length - 1} />
@@ -140,6 +141,12 @@ export function Transcript({ thread }: { thread: AgentThread }) {
                 break
               case 'notice':
                 node = <Notice item={item} />
+                break
+              case 'relay':
+                node = <RelayNote item={item} />
+                break
+              case 'together':
+                node = <TogetherCard threadId={thread.id} item={item} />
                 break
               case 'reply-end':
                 node = <ReplyUndo threadId={thread.id} item={item} />

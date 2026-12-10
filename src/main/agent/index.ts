@@ -10,6 +10,7 @@ import { ClaudeProvider } from './claude'
 import { CheckpointError, CheckpointManager, projectCheckpointDir, type RestoreScope } from './checkpoints'
 import { ConversationStore } from './conversation-store'
 import { replyLedger } from './reply-ledger'
+import { pruneReviews, writeReviewFiles } from './review-files'
 import { pruneRefused } from './scene-lock-guard'
 import { editorWriteSeq, pathKey } from '../project/editor-writes'
 
@@ -89,7 +90,10 @@ export function registerAgentIpc(): void {
     projectReset = projectReset.then(() => claude.shutdown()).catch(() => undefined)
     // Old refused versions of scenes go (the newest few and the last week's stay).
     const project = getCurrentProject()
-    if (project) void pruneRefused(project.path).catch(() => undefined)
+    if (project) {
+      void pruneRefused(project.path).catch(() => undefined)
+      void pruneReviews(project.path).catch(() => undefined)
+    }
   })
   handle('agent:getStatus', async (refresh) => [await claude.status(refresh === true), codex])
   handle('agent:send', async (request) => {
@@ -101,6 +105,12 @@ export function registerAgentIpc(): void {
   })
   handle('agent:steer', async (request) => {
     try { return await claude.steer(request) } catch { return { ok: false, error: 'The agent host could not accept this message.' } }
+  })
+  handle('agent:userEdits', (threadId, lines) => { if (typeof threadId === 'string') claude.userEdits(threadId, lines) })
+  handle('agent:prepareReview', async (checkpoint, files) => {
+    const project = getCurrentProject()
+    if (!project || typeof checkpoint !== 'string' || !paths(files, 100)) return null
+    try { return await writeReviewFiles(project.path, files, (path) => checkpoints().for(project.path).read(checkpoint, path)) } catch { return null }
   })
   handle('agent:listConversations', async () => {
     const project = getCurrentProject()

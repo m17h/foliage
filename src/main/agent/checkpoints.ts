@@ -481,6 +481,17 @@ export class CheckpointStore {
     return this.serial(async () => { await this.load(); return this.manifests!.has(id) })
   }
 
+  /** A file as it was at a checkpoint: null when it was not there, or no copy is kept. */
+  read(id: string, path: string): Promise<Buffer | null> {
+    return this.serial(async () => {
+      await this.load()
+      const hash = this.manifestOf(id).files[path]?.hash
+      if (!hash) return null
+      const data = await readFile(this.objectPath(hash, true)).then((packed) => gunzipAsync(packed), () => readFile(this.objectPath(hash, false)).catch(() => null))
+      return data && sha256(data) === hash ? data : null
+    })
+  }
+
   /** Files that differ between two checkpoints. */
   changes(from: string, to: string): Promise<string[]> {
     return this.serial(async () => {

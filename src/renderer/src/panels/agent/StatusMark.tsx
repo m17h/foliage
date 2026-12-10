@@ -13,7 +13,7 @@ export function StatusMark({ status, className }: { status: ThreadStatus; classN
         <span
           className={cn(
             'agent-pop-in size-1.5 rounded-full',
-            status === 'approval' && 'agent-attention bg-warning',
+            (status === 'approval' || status === 'question') && 'agent-attention bg-warning',
             status === 'paused' && 'bg-fg-subtle',
             status === 'unread' && 'bg-success',
           )}

@@ -5,17 +5,19 @@ import type { AgentThread } from '@/store/agent'
 import { previewOf } from '@/store/agent-persist'
 import { formatDuration } from './format'
 
-export type ThreadStatus = 'approval' | 'working' | 'paused' | 'unread' | 'idle'
+export type ThreadStatus = 'approval' | 'question' | 'working' | 'paused' | 'unread' | 'idle'
 
 export function threadStatus(thread: AgentThread): ThreadStatus {
   if (needsApproval(thread)) return 'approval'
   if (thread.running) return 'working'
+  if (thread.question) return 'question'
   if (thread.queueHeld && thread.queue.length) return 'paused'
   return thread.unread ? 'unread' : 'idle'
 }
 
 export const STATUS_WORDS: Record<ThreadStatus, string> = {
   approval: 'Needs your OK',
+  question: 'Asks you',
   working: 'Working',
   paused: 'Messages waiting',
   unread: 'Finished',

@@ -50,15 +50,15 @@ function trimItem(item: ChatItem): ChatItem {
   return { ...item, input: trimInput(item.input), output: item.output.length > MAX_OUTPUT ? `${item.output.slice(0, MAX_OUTPUT)}…` : item.output }
 }
 
-type Kept = Pick<AgentThread, 'title' | 'renamed' | 'settings' | 'items' | 'queue' | 'queueHeld' | 'undoNotes' | 'sessionId' | 'sessionTotals' | 'activeModel' | 'lastUsage' | 'totalCostUsd' | 'totalTokens' | 'updatedAt' | 'preview'>
+type Kept = Pick<AgentThread, 'review' | 'question' | 'title' | 'renamed' | 'settings' | 'items' | 'queue' | 'queueHeld' | 'undoNotes' | 'sessionId' | 'sessionTotals' | 'activeModel' | 'lastUsage' | 'totalCostUsd' | 'totalTokens' | 'updatedAt' | 'preview'>
 
 /** The conversation as kept. */
 export function toRecord(thread: AgentThread): AgentConversationRecord {
-  const { title, renamed, settings, queue, queueHeld, undoNotes, sessionId, sessionTotals, activeModel, lastUsage, totalCostUsd, totalTokens } = thread
+  const { title, renamed, review, question, settings, queue, queueHeld, undoNotes, sessionId, sessionTotals, activeModel, lastUsage, totalCostUsd, totalTokens } = thread
   return {
     id: thread.id, title, updatedAt: thread.updatedAt, open: thread.open, preview: previewOf(thread.items),
     data: {
-      version: 1, renamed, settings, queue, queueHeld, undoNotes, sessionId, sessionTotals, activeModel, lastUsage, totalCostUsd, totalTokens,
+      version: 1, renamed, review, question, settings, queue, queueHeld, undoNotes, sessionId, sessionTotals, activeModel, lastUsage, totalCostUsd, totalTokens,
       // Set while a reply runs: if the app closes now, its changes can still be undone.
       working: thread.running ? { turnId: thread.turnId, checkpoint: thread.checkpoint } : null,
       items: thread.items.slice(-MAX_ITEMS).map(trimItem),
@@ -66,7 +66,7 @@ export function toRecord(thread: AgentThread): AgentConversationRecord {
   }
 }
 
-const KINDS = new Set<ChatItem['kind']>(['user', 'text', 'thinking', 'tool', 'notice', 'reply-end'])
+const KINDS = new Set<ChatItem['kind']>(['user', 'text', 'thinking', 'tool', 'notice', 'reply-end', 'relay', 'together'])
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 function readItem(value: unknown): ChatItem | null {
@@ -82,7 +82,13 @@ function readItem(value: unknown): ChatItem | null {
     }
   }
   if (value.kind === 'reply-end') return typeof value.turnId === 'string' && typeof value.before === 'string' ? (value as unknown as ChatItem) : null
-  if (typeof value.text !== 'string') return null
+  if (value.kind === 'together') {
+    if (!Array.isArray(value.members) || !Array.isArray(value.things) || !Array.isArray(value.turns)) return null
+    const item = value as unknown as Extract<ChatItem, { kind: 'together' }>
+    // Nothing is checked by itself after a restart: the card has a button.
+    return item.state === 'working' || item.state === 'checking' ? { ...item, state: 'ready', manual: true, check: null } : item
+  }
+  if (typeof value.text !== 'string' || (value.kind === 'relay' && !isRecord(value.from))) return null
   return value as unknown as ChatItem
 }
 
@@ -107,7 +113,7 @@ export function fromRecord(record: AgentConversationRecord, settings: (value: un
   }
   const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
   return {
-    title: record.title, renamed: d.renamed === true, settings: settings(d.settings), items, queue,
+    title: record.title, renamed: d.renamed === true, review: typeof d.review === 'string' ? d.review : null, question: typeof d.question === 'string' ? d.question : null, settings: settings(d.settings), items, queue,
     // Nothing is sent by itself after a restart.
     queueHeld: queue.length > 0,
     undoNotes: Array.isArray(d.undoNotes) ? (d.undoNotes as AgentThread['undoNotes']) : [],

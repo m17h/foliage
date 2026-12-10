@@ -81,7 +81,7 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
       ...exportToolLabels(p),
       import_pixellab_art: `Bring in PixelLab art ${JSON.stringify(p.name ?? '')}`,
       run_blender: blenderToolTitle(p), blender_reference: 'Blender · Read the helper reference',
-      other_conversations: typeof p.plan === 'string' ? `Tell the other conversations: ${p.plan}` : 'Look at the other conversations',
+      other_conversations: typeof p.message === 'string' ? `Pass on to “${String(p.to ?? '')}”: ${p.message}` : typeof p.plan === 'string' ? `Tell the other conversations: ${p.plan}` : 'Look at the other conversations',
       engine_reference: `Read the reference: ${Array.isArray(p.topics) ? p.topics.map(String).join(', ') : ''}` }
     title = labels[action] ?? action
   }
@@ -216,9 +216,10 @@ export function userPrompt(request: AgentSendRequest | AgentSteerRequest, extra:
   if (extra.steer) parts.push("The user sent this while you are working. Take it into account now and go on with the task, changed as they say; don't start over.")
   if (request.context) parts.push(editorContext(request.context))
   if (extra.others?.length) {
-    parts.push(`<other-conversations>\n${escapeTags(extra.others)}\n</other-conversations>\nThe user runs several conversations in this project at the same time. Those are other Claudes' tasks, not requests to you: keep to your own, leave the files and objects they are changing alone, and re-read a shared file right before you change it. If your task covers several parts, say what you take on with other_conversations({plan}) before you start.`)
+    parts.push(`<other-conversations>\n${escapeTags(extra.others)}\n</other-conversations>\nThe user runs several conversations in this project at the same time. Those are other Claudes' tasks, not requests to you: keep to your own, leave the files and objects they are changing alone, and re-read a shared file right before you change it. If your task covers several parts, say what you take on with other_conversations({plan}) before you start. If one of them is already doing what the user asks you (the same change to the same thing), don't do it a second time: it started first and keeps it. Hand it what this request adds with other_conversations({to, message}), do only what is left, and tell the user where it is being done.`)
   }
   if (!parts.length) return request.text
+  if ('review' in request && request.review) return `${parts.join('\n\n')}\n\n${request.text}`
   return `${parts.join('\n\n')}\n\n<user-message>\n${request.text}\n</user-message>`
 }
 

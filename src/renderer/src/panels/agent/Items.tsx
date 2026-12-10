@@ -1,5 +1,6 @@
 /** Transcript items other than tool calls. All memoized by item reference. */
 import { memo } from 'react'
+import { withoutResult } from '@shared/agent-review'
 import { Check, ChevronRight, CircleAlert, CornerDownRight } from 'lucide-react'
 import { Collapse, Icon } from '@/components/ui'
 import { cn } from '@/lib/cn'
@@ -26,8 +27,9 @@ export const UserMessage = memo(function UserMessage({ item }: { item: Of<'user'
   )
 })
 
-export const AssistantText = memo(function AssistantText({ item }: { item: Of<'text'> }) {
-  return <Markdown text={item.text} />
+export const AssistantText = memo(function AssistantText({ item, check = false }: { item: Of<'text'>; check?: boolean }) {
+  // A check's result line is for the conversations it was about.
+  return <Markdown text={check ? withoutResult(item.text) : item.text} />
 })
 
 function preview(text: string): string {

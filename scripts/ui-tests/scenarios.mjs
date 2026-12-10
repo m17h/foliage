@@ -266,6 +266,79 @@ export const scenarios = [
     },
   },
   {
+    name: 'Motion: panels and screens can be toggled mid-move, saved sizes stay, nothing is left behind',
+    async run(t) {
+      const { app } = t
+      await newProject(t, '3d')
+      const still = `!document.querySelector('[data-leaving], [data-moving]')`
+      const width = (id) => `(document.querySelector('[data-panel][id="${id}"]')?.getBoundingClientRect().width ?? 0)`
+      const show = (id, on) => `${S}.editor.getState().setPanelVisible('${id}', ${on})`
+      // (After each frame is drawn: inside its callback the layout is newer than the canvas, which is sized later in the frame.)
+      const frames = (n) => `for (let i = 0; i < ${n}; i++) await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));`
+      // Sizes of our own, so anything that writes them shows.
+      await app.eval(`window.__foliageLayout({ hierarchy: 250, inspector: 310, bottom: 230 })`)
+      await app.waitFor(`${still} && Math.round(${width('inspector')}) === 310`, 'the panels to take their sizes')
+      const saved = await app.eval(`localStorage.getItem('foliage.shell.layout.v1')`)
+      const canvasFits = `(() => { const box = document.querySelector('[data-testid=viewport]'); const c = box.querySelector('canvas'); return Math.abs(c.width / devicePixelRatio - Math.floor(box.getBoundingClientRect().width)) <= 1 })()`
+
+      // Closing: the store says so at once, the panel slides (its content at full width, out of reach), then is gone.
+      // (Slowed down here, so a busy machine cannot skip the middle.)
+      const slow = `document.getAnimations().forEach((a) => (a.playbackRate = 0.15));`
+      const mid = await app.eval(`(async () => {
+        ${show('inspector', false)}; await new Promise((r) => setTimeout(r)); ${slow} ${frames(8)}
+        const region = document.querySelector('[data-dock-region=inspector]')
+        return { shown: ${S}.editor.getState().panels.inspector, panel: ${width('inspector')}, content: region?.getBoundingClientRect().width, inert: region?.inert, canvas: ${canvasFits} }
+      })()`)
+      expect(mid.shown === false, 'Closing the Inspector did not change the store at once.')
+      expect(mid.panel > 0 && mid.panel < 310, `The Inspector does not slide (it is ${mid.panel} px wide a few frames in).`)
+      expect(Math.round(mid.content) === 310 && mid.inert, `While closing, the Inspector's content is ${mid.content} px wide${mid.inert ? '' : ' and can be used'}.`)
+      expect(mid.canvas, 'The viewport is stretched while a panel moves.')
+      await app.waitFor(`${still} && !document.querySelector('[data-panel][id="inspector"]')`, 'the Inspector to go')
+
+      // Open, close, open... faster than it moves, all panels at once: it ends as last asked.
+      for (const last of [true, false, true]) {
+        await app.eval(`(async () => { for (let i = 0; i < 7; i++) { for (const id of ['hierarchy', 'inspector', 'bottom']) ${S}.editor.getState().setPanelVisible(id, i % 2 === ${last ? 0 : 1}); ${frames(3)} } })()`)
+        await app.waitFor(still, 'the panels to settle')
+        const px = await app.eval(`[${width('hierarchy')}, ${width('inspector')}].map(Math.round)`)
+        expect(JSON.stringify(px) === JSON.stringify(last ? [250, 310] : [0, 0]), `After quick toggling ending ${last ? 'open' : 'closed'} the panels are ${px} px wide.`)
+        expect(await app.eval(canvasFits), 'The viewport does not fit its box after quick toggling.')
+      }
+      expect((await app.eval(`localStorage.getItem('foliage.shell.layout.v1')`)) === saved, 'Opening and closing panels changed the saved sizes.')
+
+      // A divider is dragged right after a panel opened: the drag is exact, and only it is saved.
+      await app.eval(`${show('hierarchy', false)}`)
+      await app.waitFor(`${still} && ${width('hierarchy')} === 0`, 'the Objects panel to go')
+      await app.eval(`${show('hierarchy', true)}`)
+      await app.waitFor(still, 'the Objects panel to open')
+      const y = 500
+      await app.eval(`${show('inspector', false)}`)
+      await app.drag([250, y], [290, y], 6)
+      await app.waitFor(`${still} && Math.abs(${width('hierarchy')} - 290) <= 2`, 'the Objects panel to follow the divider')
+      const sizes = await app.eval(`JSON.parse(localStorage.getItem('foliage.shell.layout.v1')).sizes`)
+      expect(Math.abs(sizes.hierarchy - 290) <= 2 && sizes.inspector === 310 && sizes.bottom === 230, `After the drag the saved sizes are ${JSON.stringify(sizes)}.`)
+      await app.eval(`${show('inspector', true)}`)
+
+      // Screens: the old one is gone at once (only its picture leaves), quick switching ends on the last one.
+      const screens = `[...document.querySelectorAll('[data-screen]')].map((e) => e.dataset.screen).join()`
+      const set = (id) => `${S}.shell.getState().setScreen('${id}')`
+      const seen = await app.eval(`(async () => { const out = []; for (const id of ['plan', 'controls', 'plan', 'world', 'plan', 'make', 'world', 'controls']) { ${S}.shell.getState().setScreen(id); ${frames(2)} out.push(${screens}) } return out.join(' ') })()`)
+      expect(seen === 'plan controls plan  plan make  controls', `While switching quickly the screens were "${seen}".`)
+      expect(await app.eval(`[...document.querySelectorAll('[data-leaving]')].every((e) => e.closest('[inert]') && !e.contains(document.activeElement))`), 'A leaving screen can still be used.')
+      await app.waitFor(still, 'the screens to settle')
+      await app.eval(set('plan'))
+      await app.waitFor(`document.activeElement?.closest('[data-screen=plan]')`, 'Plan to take focus')
+      await app.key('Escape')
+      await app.waitFor(`${S}.shell.getState().screen === 'world' && !document.querySelector('[data-screen]')`, 'Escape to leave Plan')
+      await app.waitFor(still, 'nothing to be left behind')
+
+      // A section folds and unfolds; its content is there only while open.
+      const section = `[...document.querySelectorAll('[data-dock-region=inspector] [class~="group/section"]')][0]`
+      const fold = await app.eval(`(async () => { const el = ${section}; const full = el.offsetHeight; const button = el.querySelector('button'); button.click(); await new Promise((r) => requestAnimationFrame(r)); ${slow} ${frames(8)} const between = el.offsetHeight; button.click(); button.click(); button.click(); return { full, between } })()`)
+      expect(fold.between < fold.full && fold.between > 30, `The section does not fold smoothly (${fold.full} px, then ${fold.between} px).`)
+      await app.waitFor(`${still} && ${section}.offsetHeight === ${fold.full}`, 'the section to be open again at its full height')
+    },
+  },
+  {
     name: 'Paints tiles on a tile map',
     async run(t) {
       const { app } = t

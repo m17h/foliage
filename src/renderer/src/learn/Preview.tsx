@@ -6,7 +6,7 @@
  * pixels). Moving pictures run only while on screen, at a calm frame rate,
  * and hold still for people who prefer less motion.
  */
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import {
   Bot,
@@ -38,7 +38,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react'
 import { builtinSpriteSheet } from '@shared/character2d/placeholder'
-import { parseKitSprite } from '@shared/kit2d/catalog'
+import { cachedKitSheet, kitSheetAsync, parseKitSprite } from '@shared/kit2d/catalog'
 import { generateTerrain, type TerrainStart } from '@shared/terrain/generate'
 import { renderTerrainMap } from '@shared/terrain/maps'
 import { EffectThumbnail } from '@/effects/EffectPicker'
@@ -116,9 +116,33 @@ interface SpriteFrames {
 
 const spriteCache = new Map<string, SpriteFrames | null>()
 
+/** Kit art that arrived so far: pictures that hold still draw again when it changes. */
+let artVersion = 0
+const artListeners = new Set<() => void>()
+const artAsked = new Set<string>()
+const onArt = (listener: () => void) => {
+  artListeners.add(listener)
+  return () => void artListeners.delete(listener)
+}
+
+/** Null while the kit draws the sheet in the background (seconds for a character: never on the page's own time). */
 function spriteFrames(sheetRef: string, animation?: string): SpriteFrames | null {
   const key = `${sheetRef}|${animation ?? ''}`
   if (spriteCache.has(key)) return spriteCache.get(key)!
+  const kit = parseKitSprite(sheetRef)
+  if (kit && !cachedKitSheet(kit)) {
+    if (!artAsked.has(sheetRef)) {
+      artAsked.add(sheetRef)
+      void kitSheetAsync(kit).then(
+        () => {
+          artVersion++
+          for (const listener of artListeners) listener()
+        },
+        () => undefined,
+      )
+    }
+    return null
+  }
   const built = builtinSpriteSheet(sheetRef)
   const grid = built?.sheet.frames
   if (!built || !grid || grid.type !== 'grid') {
@@ -780,7 +804,8 @@ function CanvasPicture({ draw, still, className }: { draw: Draw; still?: boolean
     const ctx = ref.current?.getContext('2d')
     if (ctx) draw(ctx, t)
   }
-  useEffect(() => paint(0.6), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const art = useSyncExternalStore(onArt, () => artVersion, () => artVersion)
+  useEffect(() => paint(0.6), [art]) // eslint-disable-line react-hooks/exhaustive-deps
   useTick(still ? null : paint, on && playing)
   // Wide boxes trim the sky, never the ground or feet.
   return <canvas ref={ref} width={W} height={H} className={cn('block size-full object-cover object-bottom', className)} aria-hidden />
@@ -788,10 +813,10 @@ function CanvasPicture({ draw, still, className }: { draw: Draw; still?: boolean
 
 function SpritePicture({ sheet, animation }: { sheet: string; animation?: string }) {
   const draw = useMemo<Draw>(() => {
-    const s = spriteFrames(sheet, animation)
     const top = parseKitSprite(sheet)?.view === 'top'
-    const scale = s ? fitScale(s, 78) : 4
     return (ctx, t) => {
+      const s = spriteFrames(sheet, animation)
+      const scale = s ? fitScale(s, 78) : 4
       if (top) {
         // Seen from above: a meadow with a few lighter tufts.
         ctx.fillStyle = '#4a7a3e'

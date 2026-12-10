@@ -648,7 +648,11 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   eye does (`lightAdaptation` in `src/shared/look/atmosphere.ts`), a soft
   fill keeps shade readable in every mood (cool moonlight at night), a closed
   cloud cover spreads the sun, broken clouds cast moving shadows on the
-  land, and standing water mirrors the sky. Moods set them all at once (scene settings,
+  land, and standing water mirrors the sky. `environment.pixels` draws the whole 3D picture
+  as pixel art for 2.5D games: a low-resolution render enlarged by a whole number with hard
+  pixels, outlines and inner edges from the depth, optional stepped shading, an orthographic
+  camera snapped to the art-pixel grid (`pixelGrid`, `pixelSnap` in `world/post.ts`; Look ›
+  Pixel art). Moods set them all at once (scene settings,
   or the agent's `set_environment`); a Quality choice scales the costly
   parts. Indoor light (`environment.indoor`, Look › More › Indoors, off
   unless set) keeps the sky's light out of rooms and caves: a top-down cover
@@ -770,7 +774,8 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   automatically from their names and motion, overridden in
   `<model>.animator.json`. Layers, masks, additive clips, events and root
   motion are on `entity.model.layer()` (`src/runtime/render/models/anim`).
-  Engine behaviors (ThirdPersonCharacter, ThirdPersonCamera,
+  Engine behaviors (ThirdPersonCharacter, ThirdPersonCamera, AngleCamera
+  (a fixed angle from above for 2.5D, seeing through what hides the hero),
   FirstPersonCharacter, Wanderer; `src/runtime/builtin`) attach like the
   project's own; a project file with the same name replaces one. The Model
   section's Animator area shows what plays in each situation, gets missing

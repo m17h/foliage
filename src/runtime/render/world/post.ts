@@ -295,7 +295,11 @@ const finalFragment = /* glsl */ `
       float w = uOrtho > 0.5 ? uPixelSize : uPixelSize * d0;
       float jump = 3.0 * w + 0.05;
       float behind = max( beyond( d0, dl, dr ), beyond( d0, dd, du ) );
-      float outline = d0 < uFar * 0.999 ? step( jump, behind ) : 0.0;
+      // A sliver one art pixel thin (a grass blade, a twig, a pole, gravel: far behind it on both sides
+      // along either axis) keeps its own color: inked, each would be a black speck or line.
+      float thinX = step( jump, dl - d0 ) * step( jump, dr - d0 );
+      float thinY = step( jump, dd - d0 ) * step( jump, du - d0 );
+      float outline = d0 < uFar * 0.999 && thinX + thinY < 0.5 ? step( jump, behind ) : 0.0;
       float n0 = nearness( d0 );
       float rx = n0 - 0.5 * ( nearness( dl ) + nearness( dr ) );
       float ry = n0 - 0.5 * ( nearness( dd ) + nearness( du ) );
@@ -310,7 +314,8 @@ const finalFragment = /* glsl */ `
         s *= clamp( q, 0.0, 1.2 ) / max( l, 1e-3 );
       }
       s = mix( s, s + ( 1.0 - s ) * 0.5, uEdges * inner );
-      vec3 ink = s * vec3( 0.32, 0.3, 0.4 );
+      // Ink in the pixel's own hue, darker and a little cooler (pixel artists' selective outlines).
+      vec3 ink = s * vec3( 0.42, 0.4, 0.5 );
       return mix( s, ink, uOutline * outline );
     }
   #endif

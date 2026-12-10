@@ -112,4 +112,18 @@ export interface ImportResult {
 }
 
 /** Result type for operations that can fail with a user-presentable message. */
+/** A file to make in the project: its text, its bytes, or a copy of another project file. */
+export interface NewProjectFile {
+  path: string
+  from?: string
+  text?: string
+  base64?: string
+}
+
+/** What was made: the files, and the folders that were not there before (project-relative). */
+export interface MadeFiles {
+  files: string[]
+  folders: string[]
+}
+
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }

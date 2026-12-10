@@ -303,6 +303,15 @@ describe('adding and removing objects in the paused game', () => {
     expect(lamp.destroyed).toBe(true)
   })
 
+  it('says where a selected object is once it is made (asked before its art had loaded, the answer was "not in the game")', async () => {
+    const { send, posted } = await rig([])
+    await send({ type: 'edit', on: true, locked: [] })
+    await send({ type: 'edit-highlight', selected: ['copy'], ui: null })
+    await send({ type: 'add-entities', entities: [{ id: 'copy', name: 'Copy', parent: null, transform: { position: [3, 0, 0] }, components: {} }, { id: 'other', name: 'Other', components: {} }] as never })
+    const poses = posted.filter((m) => m.type === 'poses').at(-1)
+    expect(poses).toMatchObject({ requestId: null, poses: [{ id: 'copy', pose: { world: { position: [3, 0, 0] } } }] })
+  })
+
   it('a reloaded scene changes only what differs from before (things moved by play stay where they are)', async () => {
     const { t, send } = await rig([
       ground,

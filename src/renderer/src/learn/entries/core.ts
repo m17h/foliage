@@ -169,6 +169,18 @@ export const CORE_HOWTOS: HowTo[] = [
     preview: { kind: 'drawn', id: 'reusable' },
   },
   {
+    id: 'things.unique',
+    title: 'One like this, but different',
+    sentence: 'Duplicate something as unique and change the copy: a new color, speed or picture on one never shows on the other.',
+    where: 'Right-click an object › Duplicate as unique (Ctrl+Shift+D); in Assets, right-click a file › Duplicate',
+    asks: ['make a variant', 'enemy variant', 'another enemy like this one', 'same but different color', 'copy without changing the original', 'changing one changes both', 'separate copy', 'independent copy', 'duplicate an asset', 'duplicate a file', 'second version'],
+    keywords: 'variant duplicate unique copy separate independent clone prefab variant',
+    make: { command: 'edit.duplicateUnique' },
+    ask: 'Make a variant of the selected object: duplicate it as unique, then give the copy a different look and feel. Ask me what should be different.',
+    preview: { kind: 'drawn', id: 'reusable' },
+    since: '2026-12-10',
+  },
+  {
     id: 'things.brush',
     group: 'things',
     modes: ['3d'],

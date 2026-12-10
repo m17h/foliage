@@ -143,16 +143,28 @@ export class EditHost implements EditHostApi {
         break
       case 'add-entities':
         if (Array.isArray(message.entities)) await this.edits.addEntities(message.entities)
+        this.reportAdded(message.entities)
         break
       case 'remove-entities':
         if (Array.isArray(message.ids)) this.edits.removeEntities(message.ids)
         break
       case 'set-entities':
         if (Array.isArray(message.entities)) await this.edits.setEntities(message.entities, Array.isArray(message.removed) ? message.removed : undefined)
+        this.reportAdded(message.entities)
         break
     }
     // The paused game shows every change at once.
     this.ctx.requestRender()
+  }
+
+  /**
+   * Where selected objects that were just made are. They appear once their art has loaded, which can be
+   * after the editor asked (a duplicate with new files, art dropped in): it was told "not in the game" then.
+   */
+  private reportAdded(entities: unknown): void {
+    if (!this.editing || this.disposed || !Array.isArray(entities)) return
+    const made = entities.map((e: { id?: unknown } | null) => e?.id).filter((id): id is string => typeof id === 'string' && this.selected.has(id)).slice(0, EDIT_POSES_MAX)
+    if (made.length) this.ctx.post({ type: 'poses', requestId: null, poses: this.poses(made) })
   }
 
   /** Waits for the live edits sent so far (tests). */

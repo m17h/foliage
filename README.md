@@ -618,6 +618,16 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   lock and the place brush (B) are in the object menu, Tool options and Find.
   The agent uses the files, `place_objects` and `engine_reference("objects")`.
   See `src/shared/objects`, `src/runtime/objects.ts` and `src/renderer/src/world`.
+- **Duplicate, and Duplicate as unique.** In the world, Duplicate (Ctrl+D) makes one more of
+  the same (it shares the original's assets) and Duplicate as unique (Ctrl+Shift+D) one that
+  shares nothing: a new original for a copy of a reusable object, copies of the files it is
+  made of, one undo step for the object and its files. In Assets, Duplicate always makes an
+  independent copy with everything that belongs to it, its name open for typing. What belongs
+  to each kind of asset and what stays shared is one table, `src/shared/duplicate/rules.ts`
+  (a new file format gets a row there); `plan.ts` works out names and references, the editor
+  side is `src/renderer/src/duplicate`, and files are made all or none, never over an existing
+  one (`src/main/project/make-files.ts`). Claude: `editor_command` `edit.duplicateUnique` and
+  `assets.duplicate`.
 - **3D models are glTF.** A `model` component shows a `.glb` (or a `.gltf`
   with its files; meshopt, Draco and KTX2 compression included) with its
   skeleton and animations, the same in the viewport, Assets thumbnails and

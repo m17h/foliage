@@ -4,9 +4,17 @@
  * writes it again. The step is found by its identity in the history (`id`,
  * kept while it is undone, redone and rebased), never by its place: a full
  * history keeps its length when a step is added.
+ *
+ * A step can also have made several files (Duplicate as unique): undoing it
+ * takes them away, redoing it brings them back as they were when it was
+ * undone, with whatever was painted or changed in them since.
  */
+import type { MadeFiles } from '@shared/project'
+import { isObjectPath } from '@shared/objects/format'
 import { bridge } from '@/lib/bridge'
 import { onHistoryMove, sceneStore, type SceneState } from '@/store/scene'
+import { toast } from '@/components/ui'
+import { readFiles, removeMade } from '@/duplicate/files'
 import { reloadObject } from './library'
 
 interface FileStep {
@@ -20,6 +28,17 @@ interface FileStep {
 }
 
 let steps: FileStep[] = []
+
+interface MadeStep {
+  id: number
+  made: MadeFiles
+  /** The files' contents while the step is undone. */
+  kept: { path: string; base64: string }[]
+  /** Undo and redo pressed quickly: one after the other. */
+  work: Promise<void>
+}
+
+let madeSteps: MadeStep[] = []
 
 type FileStepListener = (path: string, text: string | null, direction: 'undo' | 'redo') => void
 const fileListeners = new Set<FileStepListener>()
@@ -61,6 +80,38 @@ export function commitWithFile(label: string, update: (doc: NonNullable<SceneSta
   return id
 }
 
+/** Commits a scene step that goes with files already made (none: an ordinary step). Undo takes both away. */
+export function commitWithMadeFiles(label: string, update: (doc: NonNullable<SceneState['doc']>) => NonNullable<SceneState['doc']>, made: MadeFiles): void {
+  sceneStore.getState().commit(label, update)
+  const id = sceneStore.getState().past.at(-1)?.id
+  if (id === undefined || !made.files.length) return
+  madeSteps = madeSteps.filter((s) => s.id !== id)
+  madeSteps.push({ id, made, kept: [], work: Promise.resolve() })
+}
+
+async function takeAway(step: MadeStep): Promise<void> {
+  // Kept first: a file that could not be read is not removed either.
+  step.kept = await readFiles(step.made.files)
+  const result = await removeMade({ files: step.kept.map((f) => f.path), folders: step.made.folders })
+  if (!result.ok) console.warn(`Could not remove files of an undone step: ${result.error}`)
+}
+
+async function bringBack(step: MadeStep): Promise<void> {
+  if (!step.kept.length) return
+  const result = await bridge.invoke('project:makeFiles', step.kept)
+  if (!result.ok) {
+    toast.error('Could not bring the files of this step back', { description: result.error })
+    return
+  }
+  step.kept = []
+  for (const path of step.made.files) if (isObjectPath(path)) await reloadObject(path)
+}
+
+/** Resolves when files of undone and redone steps are where they belong (tests, and reading them right after). */
+export async function fileStepsSettled(): Promise<void> {
+  await Promise.all(madeSteps.map((s) => s.work))
+}
+
 export function startFileUndo(): () => void {
   const offMove = onHistoryMove((entry, direction) => {
     const step = steps.find((s) => s.id === entry.id)
@@ -77,6 +128,7 @@ export function startFileUndo(): () => void {
   const off = sceneStore.subscribe((state, previous) => {
     if (state.path !== previous.path) {
       steps = []
+      madeSteps = []
       return
     }
     if (state.past === previous.past && state.future === previous.future) return
@@ -89,13 +141,18 @@ export function startFileUndo(): () => void {
     if (undone) {
       const step = steps.find((s) => s.id === lastBefore.id)
       if (step) void write(step.path, step.before)
+      const made = madeSteps.find((s) => s.id === lastBefore.id)
+      if (made) made.work = made.work.then(() => takeAway(made)).catch((error: unknown) => console.warn(`Could not undo files: ${String(error)}`))
     } else if (redone) {
       const step = steps.find((s) => s.id === nextBefore.id)
       if (step) void write(step.path, step.after)
+      const made = madeSteps.find((s) => s.id === nextBefore.id)
+      if (made) made.work = made.work.then(() => bringBack(made)).catch((error: unknown) => console.warn(`Could not redo files: ${String(error)}`))
     } else if (state.future.length === 0 && previous.future.length > 0) {
       // A new step replaced what could be redone: forget steps no longer in the history.
       const kept = new Set(state.past.map((e) => e.id))
       steps = steps.filter((s) => kept.has(s.id))
+      madeSteps = madeSteps.filter((s) => kept.has(s.id))
     }
   })
   return () => {

@@ -74,6 +74,7 @@ import { selectCanRedo, selectCanUndo, useSceneStore } from '@/store/scene'
 import { sheetEditorHandle } from '@/panels/sprites/editor-store'
 import { canRun, getCommand, runCommand, shortcutOf, type CommandId } from './commands'
 import { DemoSubmenu } from './Demos'
+import { DuplicateItems } from '@/duplicate/DuplicateItems'
 import { isWorldFocused, useLayoutStore } from './layout-store'
 import { PathText } from './PathText'
 import { fileManagerName, useAppInfo } from './platform'
@@ -187,7 +188,7 @@ function EditMenu() {
       <CommandItem id="edit.copy" icon={Copy} />
       <CommandItem id="edit.paste" icon={ClipboardPaste} />
       <CommandItem id="edit.pasteInPlace" />
-      <CommandItem id="edit.duplicate" icon={CopyPlus} />
+      {plan ? <CommandItem id="edit.duplicate" icon={CopyPlus} /> : <DuplicateItems menu="dropdown" />}
       <CommandItem id="edit.delete" icon={Trash} />
       <DropdownMenuSeparator />
       <CommandItem id="edit.deselect" icon={SquareDashed} />

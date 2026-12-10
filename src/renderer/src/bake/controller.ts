@@ -151,6 +151,12 @@ export class BakeController {
     if (isBakeRecipePath(path)) {
       if (kind === 'removed') {
         this.deps.delete(path)
+        // Nothing is baked for a recipe that is gone (an undone or renamed duplicate): its files would come back.
+        const timer = this.timers.get(path)
+        if (timer) clearTimeout(timer)
+        this.timers.delete(path)
+        this.queue = this.queue.filter((p) => p !== path)
+        if (this.current === path && this.cancel) this.cancel.cancelled = true
         bakeStore.getState().clearStatus(path)
         return
       }

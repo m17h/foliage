@@ -1609,4 +1609,153 @@ export const scenarios = [
       expect(await app.eval(`${sprites('Bones')}.every((s) => !s.occluder) && ${sprites('Wall torch')}.every((s) => !s.occluder)`), 'Bones or torches block light.')
     },
   },
+  {
+    name: 'Duplicate and Duplicate as unique: a reusable tree both ways, each original changed, undo takes the files too',
+    async run(t) {
+      const { app } = t
+      const folder = await newProject(t, '3d', 'UI duplicate 3d')
+      const onDisk = (path) => existsSync(join(folder, ...path.split('/')))
+      const until = async (check, what) => {
+        for (const end = Date.now() + 15_000; !check(); await new Promise((r) => setTimeout(r, 100))) expect(Date.now() < end, `Timed out waiting for ${what}.`)
+      }
+      const byName = (name) => `${S}.scene.getState().doc.entities.find((e) => e.name === ${JSON.stringify(name)})`
+      const color = (name) => `${byName(name)}?.components.mesh?.color`
+      const tree = await app.eval(`${S}.scene.getState().createFromPreset('box', { name: 'Tree', position: [0, 0.5, 0], select: true })`)
+      await app.eval(`window.__foliageWorld.actions.saveAsReusable(${JSON.stringify(tree)})`)
+      await app.waitFor(`document.querySelector('[role=tree]')?.textContent.includes('Tree')`, 'the tree in the Objects panel')
+
+      // Right click in the world: both ways are offered, each with a line saying what happens later.
+      const middle = await app.eval(`(() => { const r = document.querySelector('[data-testid=viewport]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 + 10 } })()`)
+      await app.call('dev:click', { ...middle, button: 'right', ms: 50 })
+      const rows = await app.waitFor(`(() => { const of = (id) => document.querySelector('[data-testid="menu-' + id + '"]')?.textContent; return of('edit.duplicate') && of('edit.duplicateUnique') && [of('edit.duplicate'), of('edit.duplicateUnique')] })()`, 'both Duplicate rows in the menu')
+      expect(/both change/.test(rows[0]) && /stays the same/.test(rows[1]), `The menu does not say what differs: ${rows.join(' | ')}`)
+      await app.shot('menu')
+      await app.click('[data-testid="menu-edit.duplicate"]')
+      await app.waitFor(byName('Tree 2'), 'Duplicate to add Tree 2')
+      expect((await app.eval(`${byName('Tree 2')}.components.copyOf.file`)) === 'assets/objects/tree.object.json', 'Duplicate did not stay linked to the original.')
+      await settleFocus(app)
+      await app.key('d', ['control', 'shift'])
+      await app.waitFor(byName('Tree 3'), 'Duplicate as unique to add Tree 3')
+      const own = 'assets/objects/tree-3.object.json'
+      expect((await app.eval(`${byName('Tree 3')}.components.copyOf.file`)) === own && onDisk(own), 'The unique tree has no original of its own.')
+      expect((await app.eval(`${S}.scene.getState().selection[0] === ${byName('Tree 3')}.id`)), 'The unique tree is not selected.')
+      await app.waitFor(`document.querySelector('section[aria-label="Notifications"]')?.textContent.includes('Made “Tree 3”')`, 'the message saying what was made')
+      await app.shot('made')
+
+      // One undo takes the object and its file; redo brings both back.
+      await app.key('z', ['control'])
+      await app.waitFor(`!${byName('Tree 3')} && ${byName('Tree 2')}`, 'undo to take the unique tree away')
+      await until(() => !onDisk(own), 'undo to take its file away')
+      await app.key('z', ['control', 'shift'])
+      await until(() => onDisk(own), 'redo to bring its file back')
+      await app.waitFor(`${color('Tree 3')}`, 'redo to bring the unique tree back')
+
+      // Changing the original: the linked one follows, the unique one does not. And the other way round.
+      const paintOriginal = async (file, value) => {
+        await app.eval(`window.__foliageWorld.actions.editOriginal(${JSON.stringify(file)})`)
+        await app.waitFor(`${S}.scene.getState().path === ${JSON.stringify(file)}`, 'the original to open')
+        await app.eval(`(() => { const s = ${S}.scene.getState(); const e = s.doc.entities.find((x) => x.components.mesh); s.patchEntity(e.id, { components: { mesh: { ...e.components.mesh, color: ${JSON.stringify(value)} } } }, 'Color') })()`)
+        await app.eval(`window.__foliageWorld.actions.finishEditingOriginal()`)
+        await app.waitFor(byName('Tree 2'), 'the scene to be back')
+      }
+      const plain = await app.eval(color('Tree'))
+      await paintOriginal('assets/objects/tree.object.json', '#22aa33')
+      await app.waitFor(`${color('Tree')} === '#22aa33' && ${color('Tree 2')} === '#22aa33'`, 'the linked trees to follow the original')
+      expect((await app.eval(color('Tree 3'))) === plain, 'Changing the original changed the unique tree.')
+      await paintOriginal(own, '#88ccff')
+      await app.waitFor(`${color('Tree 3')} === '#88ccff'`, 'the unique tree to follow its own original')
+      expect((await app.eval(`${color('Tree')} === '#22aa33' && ${color('Tree 2')} === '#22aa33'`)), 'Changing the unique tree changed the others.')
+
+      // Something that shares nothing has one Duplicate: there is nothing to choose.
+      await app.eval(`${S}.scene.getState().createFromPreset('sphere', { name: 'Ball', position: [3, 0.5, 0], select: true })`)
+      await app.click({ text: 'Edit', selector: 'button' })
+      await app.waitFor(`document.querySelector('[data-testid="menu-edit.duplicate"]') && !document.querySelector('[data-testid="menu-edit.duplicateUnique"]')`, 'plain Duplicate alone for a plain Shape')
+      await app.key('Escape')
+    },
+  },
+  {
+    name: 'Duplicate in Assets (2D): pixel art with its exports, named and painted, the original untouched; undo; Claude makes a variant in one call; while paused',
+    async run(t) {
+      const { app } = t
+      const folder = await newProject(t, '2d', 'UI duplicate 2d')
+      const at = (path) => join(folder, ...path.split('/'))
+      const bytes = (path) => readFileSync(at(path)).toString('base64')
+      mkdirSync(at('art'), { recursive: true })
+      writeFileSync(at('art/source.png'), Buffer.from(solidPng(16, 16, [90, 60, 140, 255]), 'base64'))
+      const made = await app.call('tool:pixel_create', { source: 'art/source.png', path: 'art/bat.pixel.json' })
+      expect(!made?.isError, `pixel_create failed: ${made?.text}`)
+      await app.waitFor(`!window.__foliagePixelStudio.pixel.file('art/bat.pixel.json')?.dirty`, 'the bat to save', 30_000)
+      const exports = ['art/bat.pixel.json', 'art/bat.png', 'art/bat.sprite.json']
+      for (const path of exports) expect(existsSync(at(path)), `${path} was not exported.`)
+      const before = exports.map(bytes)
+      const sprite = await app.eval(`${S}.scene.getState().createFromPreset('sprite', { name: 'Bat', position: [0, 0, 0], components: { sprite: { image: 'art/bat.sprite.json' } }, select: true })`)
+
+      // Ctrl+D with a file selected in Assets duplicates the file, not the object selected in the world.
+      await app.eval(`${S}.editor.getState().showBottomTab('assets')`)
+      await app.call('dev:click', { ...(await app.waitFor(`(() => { const el = document.querySelector('[role=listbox] [data-path="art"]'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`, 'the art folder in Assets')), count: 2, ms: 50 })
+      await app.click('[data-path="art/bat.pixel.json"]')
+      const objects = await app.eval(entityCount)
+      await app.key('d', ['control'])
+      await app.waitFor(`document.activeElement?.getAttribute('data-testid') === 'asset-name' && document.activeElement.value === 'bat-2'`, 'the copy, its name open for typing')
+      await app.shot('naming')
+      await app.type('ice bat')
+      await app.key('Enter')
+      await app.waitFor(`document.querySelector('[data-path="art/ice bat.pixel.json"][aria-selected=true]')`, 'the named copy to be selected')
+      for (const path of ['art/ice bat.pixel.json', 'art/ice bat.png', 'art/ice bat.sprite.json']) expect(existsSync(at(path)), `${path} was not made.`)
+      expect(!existsSync(at('art/bat-2.pixel.json')) && !existsSync(at('art/bat-2.png')), 'The copy is still there under its first name.')
+      expect((await app.eval(entityCount)) === objects, 'Ctrl+D in Assets duplicated the object in the world.')
+
+      // Painting the copy changes its files only.
+      await app.call('tool:editor_command', { id: 'file.open', args: { path: 'art/ice bat.pixel.json' } })
+      const file = `window.__foliagePixelStudio.pixel.file('art/ice bat.pixel.json')`
+      await app.waitFor(`${S}.shell.getState().screen === 'pixel' && ${file}?.loaded && ${file}.doc`, 'the copy to open in Pixel Studio', 30_000)
+      const copyBefore = bytes('art/ice bat.pixel.json')
+      await app.click(`button[aria-label^='Eraser']`)
+      const canvas = await app.waitFor(`(() => { const c = [...document.querySelectorAll('canvas.touch-none')].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0]; if (!c) return null; const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`, 'the canvas')
+      await app.drag([canvas.x - 60, canvas.y], [canvas.x + 60, canvas.y + 10], 12)
+      await app.waitFor(`${file}.past.length === 1 && !${file}.dirty`, 'the stroke to be saved', 30_000)
+      expect(bytes('art/ice bat.pixel.json') !== copyBefore, 'The stroke did not reach the copy.')
+      expect(exports.map(bytes).join() === before.join(), 'Painting the copy changed the original bat.')
+      await app.eval(`document.activeElement?.blur()`)
+      await app.key('z', ['control'])
+      await app.waitFor(`${file}.past.length === 0`, 'undo in Pixel Studio')
+      await app.eval(`${S}.shell.getState().setScreen('world')`)
+
+      // The message's Undo takes a duplicate's files away.
+      await app.click('[data-path="art/bat.pixel.json"]')
+      await app.key('d', ['control'])
+      await app.waitFor(`document.activeElement?.getAttribute('data-testid') === 'asset-name'`, 'another copy')
+      await app.key('Escape')
+      await app.click({ text: 'Undo', selector: 'section[aria-label="Notifications"] button' })
+      await app.waitFor(`!document.querySelector('[data-path="art/bat-2.pixel.json"]')`, 'the copy to go from Assets')
+      expect(!existsSync(at('art/bat-2.pixel.json')) && !existsSync(at('art/bat-2.png')), 'Undo left files of the copy.')
+
+      // Claude: "a bat like this one, but icy" is one call, answered with the new object and its files.
+      const answer = await app.call('tool:editor_command', { id: 'edit.duplicateUnique', args: { id: sprite, name: 'Frost bat' } })
+      expect(!answer?.isError, `edit.duplicateUnique failed: ${answer?.text}`)
+      expect(/Made: object \S+ "Frost bat"; files .*art\/frost-bat\.pixel\.json/.test(answer.text), `Claude is not told what was made: ${answer.text}`)
+      const image = await app.eval(`${S}.scene.getState().doc.entities.find((e) => e.name === 'Frost bat')?.components.sprite.image`)
+      expect(image === 'art/frost-bat.sprite.json', `The variant shows ${image}.`)
+      const asset = await app.call('tool:editor_command', { id: 'assets.duplicate', args: { path: 'scenes/main.scene.json', name: 'Level 2' } })
+      expect(!asset?.isError && existsSync(at('scenes/level-2.scene.json')), `assets.duplicate failed: ${asset?.text}`)
+      expect(exports.map(bytes).join() === before.join(), 'A variant changed the original bat.')
+
+      // The paused game: the unique copy appears in it at once, beside the original.
+      const play = `[role=group][aria-label="Play controls"] button`
+      await app.click({ text: 'Play', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
+      await app.key('F6')
+      await app.waitFor(`${S}.play.getState().status === 'paused' && ${S}.pauseEdit.store.getState().view`, 'the game to pause', 15_000)
+      await app.eval(`${S}.scene.getState().select(${JSON.stringify(sprite)}, 'replace')`)
+      await app.waitFor(`${S}.pauseEdit.store.getState().poses[${JSON.stringify(sprite)}]`, 'the bat\'s place in the game')
+      await app.eval(`document.activeElement?.blur()`)
+      await app.key('d', ['control', 'shift'])
+      const copy = await app.waitFor(`(() => { const e = ${S}.scene.getState().doc.entities.find((x) => x.name === 'Bat 2'); return e && { id: e.id, x: e.transform.position[0], image: e.components.sprite.image } })()`, 'the unique copy made while paused')
+      expect(copy.image === 'art/bat-2.sprite.json' && copy.x > 0, `The copy made while paused is ${JSON.stringify(copy)}.`)
+      await app.waitForGame(`window.__game.world.getEntity(${JSON.stringify(copy.id)})`, 'the paused game to have the copy')
+      await app.waitFor(`${S}.pauseEdit.store.getState().poses[${JSON.stringify(copy.id)}]`, 'the editor to know where the copy is in the game')
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+    },
+  },
 ]

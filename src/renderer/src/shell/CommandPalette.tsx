@@ -57,6 +57,7 @@ const KEYWORDS: Partial<Record<CommandId, string>> = {
   'play.frameTime': 'fps frame rate performance speed slow lag stutter profiler cpu gpu draw calls',
   'play.lessShaking': 'screen shake flash flashing accessibility motion sickness photosensitive calm hit stop',
   'play.walkable': 'navmesh navigation walkable path finding enemy cannot reach stuck route ai debug',
+  'edit.duplicate': 'copy another one more of the same clone',
   'file.reveal': 'explorer finder file manager',
   'file.import': 'bring in images models',
   'view.toggle2d': 'flat',
@@ -130,7 +131,7 @@ function useRows(open: boolean): Row[] {
       rows.push({
         id,
         label: command.label,
-        where: WHERE[command.category],
+        where: (command as { where?: string }).where ?? WHERE[command.category],
         keywords: KEYWORDS[id] ?? (command as { keywords?: string }).keywords,
         shortcut: command.keys?.[0],
         group: GROUP_OF[command.category],

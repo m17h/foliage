@@ -29,6 +29,12 @@ export interface EditorCommandRow {
   args?: string
 }
 
+/** What a command made (the duplicates): the new objects, the project files made for them. */
+export interface EditorMade {
+  objects: { id: string; name: string }[]
+  files: string[]
+}
+
 /** What the editor shows right now (every editor answer carries it). */
 export interface EditorStateSummary {
   screen: string
@@ -48,7 +54,7 @@ export interface EditorRpcMethods {
   'editor.run': {
     params: { id: string; args?: Record<string, unknown> }
     /** `said`: notifications the command showed (what a person would read). */
-    result: EditorStateSummary & { ran: string; said?: string[] }
+    result: EditorStateSummary & { ran: string; said?: string[]; made?: EditorMade }
   }
   /** Where a part of the interface is (CSS pixels of the editor page), scrolled into view. */
   'editor.region': {

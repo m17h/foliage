@@ -42,6 +42,7 @@ import { SoundPicker } from '@/sound/SoundPicker'
 import { SoundRingHandle } from '@/sound/RingHandle'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { useEditorStore } from '@/store/editor'
+import { DuplicateItems } from '@/duplicate/DuplicateItems'
 import { ObjectMenuItems } from '@/world/ui/ObjectMenu'
 import { WorldOverlays } from '@/world/ui/WorldOverlays'
 import { LightHandles2D } from '@/layers2d/LightHandles'
@@ -67,6 +68,8 @@ function ViewportMenu() {
       {(flat ? MENU : MENU.slice(MENU.indexOf('separator') + 1)).map((item, index) =>
         item === 'separator' ? (
           <ContextMenuSeparator key={`sep-${index}`} />
+        ) : item.id === 'edit.duplicate' ? (
+          <DuplicateItems key={item.id} menu="context" />
         ) : (
           <ContextMenuItem
             key={item.id}

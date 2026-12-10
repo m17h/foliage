@@ -6,6 +6,7 @@ import { getCurrentProject } from './state'
 import type { ImportFileResult, ImportResult, Result } from '@shared/project'
 import { importEffectPackageFile, isEffectPackagePath } from '../my-effects'
 import { importFiles } from './import'
+import { makeFiles, removeFiles } from './make-files'
 import { openInEditor } from './open-in-editor'
 import {
   closeProject,
@@ -96,6 +97,8 @@ export function registerProjectIpc(): void {
     }),
   )
   handle('project:trashFile', (relativePath, origin) => trashProjectFile(relativePath, origin))
+  handle('project:makeFiles', (files, replacing, origin) => makeFiles(files, replacing, origin))
+  handle('project:removeFiles', (paths, folders, origin) => removeFiles(paths, folders, origin))
   handle('project:pickFilesToImport', () => pickFilesToImport())
   handle('project:importFiles', (paths, folder) => importWithEffects(paths, folder))
 }

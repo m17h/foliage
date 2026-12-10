@@ -17,6 +17,7 @@ import { addPresetByHand, chooseAdd, runAddAction } from '@/shell/AddMenu'
 import { addPlayable2DByHand } from '@/characters2d/actions'
 import { setGridSize } from '@/shell/tool-options'
 import { shellStore } from '@/shell/shell-store'
+import { motionSettled } from '@/components/ui/motion'
 import { BUILTIN_META, addComponent } from '@/panels/inspector/section-kit'
 import { worldPaletteRows } from '@/world/palette'
 import { repeatStore } from '@/world/repeat-store'
@@ -269,7 +270,9 @@ export const editorHandlers: Handlers = {
     return { ...stateSummary(), ran: id, ...(said.length ? { said: said.slice(0, 5) } : {}) }
   },
 
-  'editor.region'({ area = 'window', find }) {
+  async 'editor.region'({ area = 'window', find }) {
+    // Nothing half open: where things are, and the picture taken of them, is how they end up.
+    await motionSettled()
     let root: Element | null = document.body
     const panel = (id: string) => document.querySelector(`[data-panel][id="${id}"]`)
     if (area === 'screen') root = [...document.querySelectorAll('[data-screen]')].filter((el) => el.getBoundingClientRect().width > 1).pop() ?? panel('center')

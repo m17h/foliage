@@ -17,7 +17,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { HelpButton } from '@/learn/HelpButton'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { CircleAlert, Clapperboard, FolderOpen, Info, PersonStanding, Plus, Redo2, Sparkles, TriangleAlert, Undo2, X } from 'lucide-react'
-import { Button, EmptyState, ICON_STROKE, IconButton, SegmentedControl, Spinner, Tooltip, toast } from '@/components/ui'
+import { Button, EmptyState, ICON_STROKE, IconButton, SegmentedControl, Spinner, Tooltip, toast, Collapse } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
 import { draftAgentRequest } from '@/shell/agent-handoff'
@@ -65,7 +65,7 @@ export function CharacterScreen() {
       tabIndex={-1}
       role="region"
       aria-label={target ? `Character editor: ${characterStem(target.path)}` : 'Character editor'}
-      className="ui-fade @container/char flex h-full min-h-0 flex-col border-r border-line bg-panel outline-none"
+      className="@container/char flex h-full min-h-0 flex-col border-r border-line bg-panel outline-none"
       data-testid="character-screen"
     >
       {!connected ? (
@@ -206,11 +206,9 @@ function Editor({ s }: { s: Session }) {
       <Header s={s} path={s.path} compact={tight} />
       <Banners s={s} />
       <div className="relative flex min-h-0 flex-1">
-        {!narrow || partsOpen ? (
-          <div className={narrow ? 'absolute inset-y-0 left-0 z-20 flex shadow-dialog' : 'flex'}>
-            <PartsPanel onClose={narrow ? () => characterStore.getState().set({ partsOpen: false }) : undefined} />
-          </div>
-        ) : null}
+        <Collapse open={!narrow || partsOpen} axis="x" anchor="end" className={narrow ? 'absolute inset-y-0 left-0 z-20 shadow-dialog' : undefined}>
+          <PartsPanel onClose={narrow ? () => characterStore.getState().set({ partsOpen: false }) : undefined} />
+        </Collapse>
         <div className="flex min-w-0 flex-1 flex-col">
           <StageToolbar narrow={narrow} tight={tight} />
           <div className="relative flex min-h-0 flex-1">
@@ -219,11 +217,9 @@ function Editor({ s }: { s: Session }) {
           </div>
           {s.mode === 'animate' ? <Timeline /> : <RestBar />}
         </div>
-        {!tight || inspectorOpen ? (
-          <div className={tight ? 'absolute inset-y-0 right-0 z-20 flex shadow-dialog' : 'flex'}>
-            <Inspector onClose={tight ? () => characterStore.getState().set({ inspectorOpen: false }) : undefined} />
-          </div>
-        ) : null}
+        <Collapse open={!tight || inspectorOpen} axis="x" className={tight ? 'absolute inset-y-0 right-0 z-20 shadow-dialog' : undefined}>
+          <Inspector onClose={tight ? () => characterStore.getState().set({ inspectorOpen: false }) : undefined} />
+        </Collapse>
       </div>
     </div>
   )

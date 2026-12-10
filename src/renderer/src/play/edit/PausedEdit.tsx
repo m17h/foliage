@@ -13,7 +13,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, Camera, Check, ChevronDown, Eye, MousePointerClick, PanelRight, Sparkles, TriangleAlert, Undo2 } from 'lucide-react'
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, ICON_STROKE, Kbd, Tooltip, floatingSurface } from '@/components/ui'
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, ICON_STROKE, Kbd, Tooltip, floatingSurface, motionRef } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { findEntity } from '@shared/scene-ops'
 import { runCommand, shortcutOf } from '@/shell/commands'
@@ -248,7 +248,7 @@ function HoverPill() {
   const text = uiName ?? (shown.hit ? `${shown.hit.name} · ${shown.hit.inScene ? shown.hit.kind : 'made while playing'}` : '')
   return (
     <div
-      className="pointer-events-none absolute z-20 max-w-64 truncate rounded-md border border-line-strong bg-overlay/90 px-2 py-0.5 text-xs whitespace-nowrap text-fg shadow-popover backdrop-blur-sm"
+      ref={motionRef} data-motion="pop" className="pointer-events-none absolute z-20 max-w-64 truncate rounded-md border border-line-strong bg-overlay/90 px-2 py-0.5 text-xs whitespace-nowrap text-fg shadow-popover backdrop-blur-sm"
       style={{ left: shown.at.x + 14, top: shown.at.y + 18 }}
       data-testid="pause-hover"
     >
@@ -269,7 +269,7 @@ function OffscreenArrow() {
     <button
       type="button"
       onClick={() => getPauseEditHandle()?.frameSelection()}
-      className={cn(floatingSurface, 'absolute z-20 flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs whitespace-nowrap text-fg backdrop-blur-sm hover:bg-hover')}
+      ref={motionRef} data-motion="fade" className={cn(floatingSurface, 'absolute z-20 flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs whitespace-nowrap text-fg backdrop-blur-sm hover:bg-hover')}
       style={{ left: offscreen.x, top: offscreen.y, transform: `translate(${tx}, ${ty})` }}
       data-testid="pause-offscreen"
       onPointerDown={(event) => event.stopPropagation()}
@@ -288,7 +288,7 @@ function DropHint() {
   if (!hint) return null
   return (
     <div
-      className="pointer-events-none absolute z-20 max-w-80 truncate rounded-md border border-line-strong bg-overlay/95 px-2 py-1 text-xs whitespace-nowrap text-fg shadow-popover"
+      ref={motionRef} data-motion="pop" className="pointer-events-none absolute z-20 max-w-80 truncate rounded-md border border-line-strong bg-overlay/95 px-2 py-1 text-xs whitespace-nowrap text-fg shadow-popover"
       style={{ left: hint.x + 16, top: hint.y + 16 }}
       data-testid="pause-drop-hint"
     >

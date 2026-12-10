@@ -11,7 +11,7 @@ import { CircleCheck, Eye, ListChecks, Sparkles, WandSparkles, X } from 'lucide-
 import { craftReport, deflickerCels } from '@shared/pixel/craft'
 import { setCels } from '@shared/pixel/ops'
 import type { OpTarget, PixelOp } from '@shared/pixel/ops'
-import { Button, IconButton, Section, Spinner, Switch, Tooltip } from '@/components/ui'
+import { Button, IconButton, Section, Spinner, Switch, Tooltip, Collapse } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { handOff as draftAgentRequest } from './handoff'
 import { file as pixelFile, onPixelChange, usePixelStore } from '@/store/pixel'
@@ -176,7 +176,7 @@ export function ChecksPanel({ path }: { path: string }) {
                   />
                 </div>
                 <p className="pl-3 text-2xs leading-4 text-fg-muted">{issue.detail}</p>
-                {picked === issue.key ? (
+                <Collapse open={picked === issue.key} gap={4}>
                   <div className="flex flex-wrap gap-1 pl-3" onClick={(e) => e.stopPropagation()}>
                     {issue.frame !== undefined && issue.frame !== frame ? (
                       <Tooltip content={`Go to frame ${issue.frame}`}>
@@ -207,7 +207,7 @@ export function ChecksPanel({ path }: { path: string }) {
                       </Button>
                     </Tooltip>
                   </div>
-                ) : null}
+                </Collapse>
               </div>
             </li>
           ))}

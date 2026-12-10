@@ -52,6 +52,8 @@ import {
   Spinner,
   Tooltip,
   isMac,
+  motionRef,
+  Collapse,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { projectFileUrl } from '@/lib/project-files'
@@ -399,12 +401,14 @@ export function PixelStudio({ path, returnTo }: { path: string; returnTo?: Studi
                       </ContextMenuItem>
                     </ContextMenuContent>
                   </ContextMenu>
-                  {refView === 'beside' && reference ? <ReferenceBeside src={reference} /> : null}
+                  <Collapse open={refView === 'beside' && !!reference} axis="x" className="max-w-[34%]">
+                    {reference ? <ReferenceBeside src={reference} /> : null}
+                  </Collapse>
                   <CanvasStatus path={path} hover={hover} />
                   <AiNote path={path} />
                   <LeftAloneNote path={path} />
                   {notice ? (
-                    <div role="status" className="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-md border border-line-strong bg-overlay px-3 py-1.5 text-xs text-fg shadow-popover">
+                    <div role="status" ref={motionRef} data-motion="drop" className="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-md border border-line-strong bg-overlay px-3 py-1.5 text-xs text-fg shadow-popover">
                       {notice}
                     </div>
                   ) : null}
@@ -574,7 +578,7 @@ function LeftAloneNote({ path }: { path: string }) {
   if (!recent.length) return null
   const text = recent[recent.length - 1]!.text.split(';')[0]!.replace(/\.$/, '')
   return (
-    <div role="status" data-testid="pixel-left-alone" className="absolute bottom-12 left-3 z-10 flex max-w-[28rem] items-center gap-2 rounded-md border border-line bg-overlay py-1.5 pr-2.5 pl-2.5 text-xs shadow-popover">
+    <div role="status" ref={motionRef} data-motion="rise" data-testid="pixel-left-alone" className="absolute bottom-12 left-3 z-10 flex max-w-[28rem] items-center gap-2 rounded-md border border-line bg-overlay py-1.5 pr-2.5 pl-2.5 text-xs shadow-popover">
       <ShieldCheck size={13} strokeWidth={1.75} aria-hidden className="shrink-0 text-success" />
       <span className="min-w-0 text-fg-muted">
         <span className="text-fg">Kept as you asked:</span> {text}{recent.length > 1 ? <span className="text-fg-subtle"> (and {recent.length - 1} more)</span> : null}
@@ -600,7 +604,7 @@ function AiNote({ path }: { path: string }) {
   if (!note) return null
   const canUndo = depth === note.depth && depth > 0
   return (
-    <div role="status" className="absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-md border border-accent-line bg-overlay py-1 pr-1 pl-2.5 text-xs shadow-popover">
+    <div role="status" ref={motionRef} data-motion="rise" className="absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-md border border-accent-line bg-overlay py-1 pr-1 pl-2.5 text-xs shadow-popover">
       <Sparkles size={13} strokeWidth={1.75} aria-hidden className="text-accent-hover" />
       <span className="max-w-72 truncate text-fg">
         {/^Changes (by the AI|from the file)$/.test(note.label) ? (note.source === 'ai' ? 'The AI changed the picture' : 'The file changed on disk') : `${note.source === 'ai' ? 'AI' : 'From the file'}: ${note.label}`}
@@ -653,7 +657,7 @@ function EmptyHint({ path }: { path: string }) {
   if (!empty) return null
   return (
     <div className="pointer-events-none absolute inset-x-0 top-14 z-10 flex justify-center">
-      <div className="pointer-events-auto flex max-w-md flex-col items-center gap-2 rounded-lg border border-line bg-overlay/95 px-4 py-3 text-center shadow-popover">
+      <div ref={motionRef} data-motion="rise" className="pointer-events-auto flex max-w-md flex-col items-center gap-2 rounded-lg border border-line bg-overlay/95 px-4 py-3 text-center shadow-popover">
         <p className="text-sm font-medium text-fg">An empty canvas</p>
         <p className="text-xs text-fg-muted">Pick a color on the right and draw with the pencil (B), or let the AI make a first version you can change.</p>
         <Button
@@ -674,7 +678,7 @@ function EmptyHint({ path }: { path: string }) {
 
 function ReferenceBeside({ src }: { src: { path: string } }) {
   return (
-    <div className="flex w-[34%] max-w-80 min-w-40 shrink-0 flex-col border-l border-line bg-app">
+    <div className="flex w-80 max-w-full min-w-40 flex-col border-l border-line bg-app">
       <p className="truncate px-2 py-1 text-2xs text-fg-subtle">Reference · {src.path.split('/').pop()}</p>
       <div className="flex min-h-0 flex-1 items-center justify-center p-2">
         <img src={projectFileUrl(src.path)} alt="Reference" className="max-h-full max-w-full object-contain" />
@@ -691,13 +695,14 @@ function FileBanner({ path }: { path: string }) {
   const text = conflicts.length
     ? `You and someone else (likely the AI) changed the same ${conflicts.length === 1 ? 'frame' : 'frames'} at once (${conflicts.slice(0, 3).join(', ')}). Your version was kept; Undo shows theirs.`
     : warnings[0] ?? ''
-  if (!text || text === dismissed) return null
   return (
+    <Collapse open={!!text && text !== dismissed}>
     <div role="status" className="flex min-h-9 shrink-0 items-center gap-2 border-b border-line bg-warning-soft px-3 py-1.5 text-xs text-warning">
       <TriangleAlert size={14} strokeWidth={1.75} aria-hidden className="shrink-0" />
       <span className="min-w-0 flex-1 text-fg-muted">{text}{warnings.length > 1 && !conflicts.length ? ` (and ${warnings.length - 1} more)` : ''}</span>
       <IconButton label="Dismiss" icon={X} onClick={() => setDismissed(text)} />
     </div>
+    </Collapse>
   )
 }
 

@@ -3,9 +3,12 @@ import type { ComponentProps, ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { AlertDialog as AlertPrimitive, Dialog as DialogPrimitive } from 'radix-ui'
 import { cn } from '@/lib/cn'
+import { useMotionRef } from './Appear'
 import { Button } from './Button'
+import { LayerOpen, useHeld, useHeldInLayer, useLayerOpen } from './held'
 import { keepOpenForEditingEscape } from './styles'
 import { IconButton } from './IconButton'
+import { motionRef } from './motion'
 import './ui.css'
 
 export type DialogSize = 'sm' | 'md' | 'lg'
@@ -16,14 +19,21 @@ const widths: Record<DialogSize, string> = {
   lg: 'max-w-160',
 }
 
-const overlayClass = 'ui-fade fixed inset-0 z-50 bg-black/55'
+const overlayClass = 'fixed inset-0 z-50 bg-black/55'
 const contentClass = cn(
-  'ui-dialog fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col',
+  'fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col',
   'rounded-lg border border-line-strong bg-overlay text-sm text-fg shadow-dialog outline-none',
 )
 
 /** Modal dialog root (`open` / `onOpenChange`). */
-export const Dialog = DialogPrimitive.Root
+export function Dialog(props: ComponentProps<typeof DialogPrimitive.Root>) {
+  const [open, setOpen] = useLayerOpen(props)
+  return (
+    <LayerOpen value={open}>
+      <DialogPrimitive.Root {...props} open={open} onOpenChange={setOpen} />
+    </LayerOpen>
+  )
+}
 export const DialogTrigger = DialogPrimitive.Trigger
 /** Wrap a Button with `asChild` to close the dialog on click. */
 export const DialogClose = DialogPrimitive.Close
@@ -69,22 +79,27 @@ export function focusDialogStart(root: HTMLElement): boolean {
  * click close it; focus is trapped while open.
  */
 export function DialogContent({
-  title,
-  description,
-  footer,
   size = 'md',
   hideClose,
   className,
   bodyClassName,
-  children,
+  title: titleNow,
+  description: descriptionNow,
+  footer: footerNow,
+  children: childrenNow,
   onEscapeKeyDown,
   onOpenAutoFocus,
+  ref,
   ...rest
 }: DialogContentProps) {
+  const contentRef = useMotionRef(ref)
+  const { title, description, footer, children } = useHeldInLayer({ title: titleNow, description: descriptionNow, footer: footerNow, children: childrenNow })
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className={overlayClass} />
+      <DialogPrimitive.Overlay ref={motionRef} data-motion="fade" className={overlayClass} />
       <DialogPrimitive.Content
+        ref={contentRef}
+        data-motion="dialog"
         className={cn(contentClass, widths[size], className)}
         {...(description ? {} : { 'aria-describedby': undefined })}
         onEscapeKeyDown={(event) => {
@@ -151,17 +166,9 @@ export interface ConfirmDialogProps {
 }
 
 /** Confirmation prompt. Overlay clicks do not dismiss it; Escape and Cancel do. */
-export function ConfirmDialog({
-  open,
-  onOpenChange,
-  title,
-  description,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
-  danger,
-  onConfirm,
-  children,
-}: ConfirmDialogProps) {
+export function ConfirmDialog(props: ConfirmDialogProps) {
+  const { open, onOpenChange, onConfirm } = props
+  const { title, description, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger, children } = useHeld(props, open)
   const [busy, setBusy] = useState(false)
 
   const confirm = async () => {
@@ -182,8 +189,10 @@ export function ConfirmDialog({
   return (
     <AlertPrimitive.Root open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <AlertPrimitive.Portal>
-        <AlertPrimitive.Overlay className={overlayClass} />
+        <AlertPrimitive.Overlay ref={motionRef} data-motion="fade" className={overlayClass} />
         <AlertPrimitive.Content
+          ref={motionRef}
+          data-motion="dialog"
           className={cn(contentClass, widths.sm)}
           onEscapeKeyDown={keepOpenForEditingEscape}
           {...(description ? {} : { 'aria-describedby': undefined })}

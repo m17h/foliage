@@ -9,6 +9,7 @@ Mount once at the root: `<TooltipProvider>` (wrap the app) and `<Toaster />`.
 - Sizes: `sm` 24px (panels/inspector, default for fields), `md` 28px (Button default), `lg` 32px (dialogs, welcome).
 - Icons: pass the lucide component, not an element: `icon={Plus}`. Sized/stroked automatically (14px in sm, 16px in md/lg, stroke 1.75).
 - `className` is for layout (width, margin, flex). It is not merged against internal classes (no tailwind-merge), so don't use it to override colors/padding.
+- Motion: anything that opens or closes uses `Appear` / `motionRef` or `Collapse` (see Motion below), never a bare `open ? … : null`.
 - Undo model for continuous controls: `onChange` = live (each frame while dragging/scrubbing), `onScrubStart`/`onScrubEnd` (NumberField, VectorField) or `onChangeStart`/`onChangeEnd` (Slider, ColorField) bracket a gesture, `onCommit` = discrete change (typed, stepped, preset). If `onCommit` is omitted, discrete changes go to `onChange`, so simple callers need only `onChange`.
 - Inputs that handle Escape themselves (editing NumberField, hex fields, non-empty SearchInput) carry `data-ui-consume-escape`; Dialog/Popover ignore that Escape so the first press only cancels the edit.
 
@@ -75,6 +76,36 @@ toast('Saved') · toast.success / info / warning / error(message, { description,
 ```
 
 Class recipes for custom controls: `fieldClass(state)`, `buttonFieldSurface`, `floatingSurface`, `buttonClassName({ variant, size })`, `menuItemClass`, `menuContentClass`, `controlHeight`, `controlIconSize`, `ICON_STROKE`.
+
+## Motion
+
+**Anything that opens or closes uses one of these. Nothing pops.** State changes at once (stores, focus, keys); only the picture takes its time.
+
+| What it is | Use |
+| --- | --- |
+| A menu, popover, select, dialog, tooltip, toast, `Section`, `More`, `TabsContent` | The kit component: it already moves, both ways, also when the code around it just stops rendering it. |
+| Something floating (absolute, fixed) that is rendered or not | `<Appear motion="rise">`, or `ref={motionRef} data-motion="rise"` on your own element |
+| Something in the flow (a row, a banner, a strip, a panel beside another) | `<Collapse open={open}>` |
+| A view swapped for another in the same place | `key` it and give it the class `ui-swap` (a short fade) |
+| A dock or a full-size screen | Nothing to do: `shell/dock-motion.ts`, `shell/CoverScreen.tsx` |
+
+```tsx
+if (!shown) return null
+return <Appear motion="drop" className="absolute top-2 …">…</Appear>      // a div; motion: rise | drop | left | right | corner | pop | dialog | fade
+<nav ref={motionRef} data-motion="left" />                                  // any element; with a ref of your own: ref={useMotionRef(ref)}
+<Collapse open={open} gap={4}>…</Collapse>                                  // gap: the parent's gap in px, folded away with it
+<Collapse open={open} axis="x" anchor="end">…</Collapse>                    // sideways; anchor="end" for a panel on the left
+<Collapse open={!!problem}>{problem ? <Row problem={problem} /> : null}</Collapse>   // keeps what it last showed while it closes
+<Collapse open={item.open} appear gap={8}>…</Collapse>                      // appear: also opens when it mounts (rows added to a list)
+```
+
+- **Pick the side it lives on**: things at the bottom `rise`, at the top `drop`, at the left or right come from `left` or `right`; a panel in a corner is `corner` (with a `transform-origin`); something placed with its own `transform`, or a whole layer, is `fade`.
+- **How leaving works** (`motion.ts`): a floating thing is unmounted the moment it closes. What is seen leaving is its picture: the element React let go of, put back inert and without role or test id. So `return null` is all a component needs, it can never be clicked, typed into or found while it goes, and opening it again takes over from the picture. Put the ref on the element that moves; a box that only positions it may be around it, but nothing else in that box.
+- **Time and curves** are tokens in `styles/theme.css`: `--motion-open` 220 ms and `--motion-close` 160 ms (`-fast` 150 and 100 ms for menus and tooltips), `--ease-out` to arrive, `--ease-panel` for things that travel, `--ease-exit` to leave. Closing is always faster than opening. No bounce, no delays, nothing longer.
+- Animate `transform` and `opacity`. Sizes only through `Collapse` and the docks.
+- Dragging is never animated: what the pointer holds follows it exactly.
+- Reduced motion (the system setting) is handled for CSS in `theme.css`; code asks `reducedMotion()` or `motionMs('--motion-open')` (0 then).
+- Pictures of the interface wait for `motionSettled()`.
 
 ## Rules the whole app follows
 

@@ -65,6 +65,7 @@ import {
   Tooltip,
   ICON_STROKE,
   toast,
+  motionRef,
 } from '@/components/ui'
 import { bakeController } from '@/bake/controller'
 import { takeOverAnimation } from '@/bake/handoff'
@@ -112,7 +113,7 @@ export function BakeScreen() {
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => root.current?.focus(), [])
   return (
-    <div ref={root} tabIndex={-1} role="region" aria-label="Pixel art from a 3D model" className="ui-fade @container/bake flex h-full min-h-0 flex-col border-r border-line bg-panel outline-none">
+    <div ref={root} tabIndex={-1} role="region" aria-label="Pixel art from a 3D model" className="@container/bake flex h-full min-h-0 flex-col border-r border-line bg-panel outline-none">
       {session ? <Workspace key={session.request} session={session} /> : <Nothing />}
     </div>
   )
@@ -415,7 +416,7 @@ function Workspace({ session }: { session: BakeSession }) {
           <div className="relative flex min-h-0 flex-1">
             <Preview frames={frames} background={background} light={light} playing={playing && !touchUp} drawing={drawing} onDrawing={setDrawing} paint={paint} className="flex-1" />
             {work.busy ? (
-              <div className="pointer-events-none absolute top-3 right-3 flex items-center gap-1.5 rounded-md bg-overlay/90 px-2 py-1 text-xs text-fg-muted">
+              <div ref={motionRef} data-motion="fade" className="pointer-events-none absolute top-3 right-3 flex items-center gap-1.5 rounded-md bg-overlay/90 px-2 py-1 text-xs text-fg-muted">
                 <Spinner size={12} /> Updating…
               </div>
             ) : null}
@@ -434,7 +435,7 @@ function Workspace({ session }: { session: BakeSession }) {
               </Tooltip>
             </div>
             {touchUp ? (
-              <div className="absolute right-3 bottom-3 flex max-w-[60%] flex-wrap items-center gap-1 rounded-md bg-overlay/95 p-1.5">
+              <div ref={motionRef} data-motion="rise" className="absolute right-3 bottom-3 flex max-w-[60%] flex-wrap items-center gap-1 rounded-md bg-overlay/95 p-1.5">
                 <IconButton label="Eraser" icon={Eraser} variant={paintColor === null ? 'subtle' : 'ghost'} onClick={() => setPaintColor(null)} />
                 {palette.map((hex) => (
                   <button

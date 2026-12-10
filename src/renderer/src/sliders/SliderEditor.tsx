@@ -9,7 +9,7 @@
  */
 import { useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Plus, RotateCcw, Sparkles, Trash, Undo2, X } from 'lucide-react'
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Field, IconButton, Input, NumberField, Select, Switch, toast, Tooltip } from '@/components/ui'
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Field, IconButton, Input, NumberField, Select, Switch, toast, Tooltip, Collapse } from '@/components/ui'
 import { worldUndoTarget } from '@/terrain/store'
 import { cn } from '@/lib/cn'
 import { SLIDER_CURVES, SLIDER_KINDS, sliderDefault, sliderRange, type Slider, type SliderTarget } from '@shared/sliders/format'
@@ -254,7 +254,7 @@ function TargetRow({ slider, target, index, words }: { slider: Slider; target: S
         </Tooltip>
         <IconButton label="Stop driving this" icon={X} size="sm" className="opacity-0 group-hover/t:opacity-100 focus-visible:opacity-100" onClick={() => removeTarget(slider.id, index)} />
       </div>
-      {open ? (
+      <Collapse open={open}>
         <div className="flex flex-col gap-1 pb-1.5 pl-4 [--field-label-width:44px]">
           {maps.length > 1 ? (
             <Field label="How">
@@ -276,7 +276,7 @@ function TargetRow({ slider, target, index, words }: { slider: Slider; target: S
             </Field>
           ) : null}
         </div>
-      ) : null}
+      </Collapse>
     </li>
   )
 }

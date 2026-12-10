@@ -9,7 +9,7 @@
  */
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Sparkles, Trash, TriangleAlert } from 'lucide-react'
-import { ColorField, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Field, IconButton, Slider, Switch, Tooltip } from '@/components/ui'
+import { ColorField, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Field, IconButton, Slider, Switch, Tooltip, Collapse } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { draftAgentRequest } from '@/shell/agent-handoff'
 import { LazySliderSource } from '@/sliders/LazySliderSource'
@@ -98,13 +98,11 @@ function FilterRow({ entry, first, last }: { entry: FilterEntry; first: boolean;
           <Switch checked={!!doc?.enabled && !problem} disabled={!doc || !!problem} onCheckedChange={(on) => setFilterEnabled(entry.id, on)} aria-label={`${doc?.label ?? entry.id} on`} />
         </LazySliderSource>
       </div>
-      {open && doc ? (
+      <Collapse open={open && !!doc}>
         <div className="flex flex-col gap-1 pb-1.5 pl-4">
-          {uniforms.map(([name, u]) => (
-            <UniformField key={name} id={entry.id} doc={doc} name={name} u={u} />
-          ))}
+          {doc ? uniforms.map(([name, u]) => <UniformField key={name} id={entry.id} doc={doc} name={name} u={u} />) : null}
         </div>
-      ) : null}
+      </Collapse>
     </div>
   )
 }

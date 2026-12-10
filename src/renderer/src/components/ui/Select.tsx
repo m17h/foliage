@@ -3,6 +3,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { Select as SelectPrimitive } from 'radix-ui'
 import { cn } from '@/lib/cn'
+import { useMotionRef } from './Appear'
 import { renderIcon } from './icon'
 import type { IconSource } from './icon'
 import { menuContentClass, menuItemClass, menuLabelClass, menuSeparatorClass } from './menuStyles'
@@ -53,10 +54,13 @@ export function SelectTrigger({ size = 'sm', className, children, ...rest }: Sel
 export type SelectContentProps = ComponentProps<typeof SelectPrimitive.Content>
 
 /** Floating list, positioned below the trigger and at least as wide. */
-export function SelectContent({ className, children, position = 'popper', sideOffset = 4, ...rest }: SelectContentProps) {
+export function SelectContent({ className, children, position = 'popper', sideOffset = 4, ref, ...rest }: SelectContentProps) {
+  const motionRef = useMotionRef(ref)
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
+        ref={motionRef}
+        data-motion="pop"
         position={position}
         sideOffset={sideOffset}
         collisionPadding={8}

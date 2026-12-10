@@ -68,5 +68,5 @@ export function TabsTrigger({ icon, count, className, children, ...rest }: TabsT
 }
 
 export function TabsContent({ className, ...rest }: ComponentProps<typeof TabsPrimitive.Content>) {
-  return <TabsPrimitive.Content className={cn('min-h-0 outline-none', className)} {...rest} />
+  return <TabsPrimitive.Content className={cn('ui-swap min-h-0 outline-none', className)} {...rest} />
 }

@@ -15,6 +15,8 @@ import type { ComponentProps } from 'react'
 import { Check, ChevronRight } from 'lucide-react'
 import { ContextMenu as CM, DropdownMenu as DM } from 'radix-ui'
 import { cn } from '@/lib/cn'
+import { useMotionRef } from './Appear'
+import { LayerOpen, useHeldInLayer, useLayerOpen } from './held'
 import type { IconSource } from './icon'
 import {
   MenuItemContent,
@@ -57,7 +59,14 @@ function closeAutoFocus(own?: (event: Event) => void) {
 
 // --- DropdownMenu ------------------------------------------------------------
 
-export const DropdownMenu = DM.Root
+export function DropdownMenu(props: ComponentProps<typeof DM.Root>) {
+  const [open, setOpen] = useLayerOpen(props)
+  return (
+    <LayerOpen value={open}>
+      <DM.Root {...props} open={open} onOpenChange={setOpen} />
+    </LayerOpen>
+  )
+}
 /** Use with `asChild` around a Button / IconButton. */
 export const DropdownMenuTrigger = DM.Trigger
 export const DropdownMenuGroup = DM.Group
@@ -70,11 +79,17 @@ export function DropdownMenuContent({
   align = 'start',
   collisionPadding = 8,
   onCloseAutoFocus,
+  ref,
+  children,
   ...rest
 }: ComponentProps<typeof DM.Content>) {
+  const shown = useHeldInLayer(children)
+  const motionRef = useMotionRef(ref)
   return (
     <DM.Portal>
       <DM.Content
+        ref={motionRef}
+        data-motion="pop"
         onCloseAutoFocus={closeAutoFocus(onCloseAutoFocus)}
         sideOffset={sideOffset}
         align={align}
@@ -85,7 +100,9 @@ export function DropdownMenuContent({
           className,
         )}
         {...rest}
-      />
+      >
+        {shown}
+      </DM.Content>
     </DM.Portal>
   )
 }
@@ -169,11 +186,15 @@ export function DropdownMenuSubContent({
   sideOffset = 4,
   alignOffset = -5,
   collisionPadding = 8,
+  ref,
   ...rest
 }: ComponentProps<typeof DM.SubContent>) {
+  const motionRef = useMotionRef(ref)
   return (
     <DM.Portal>
       <DM.SubContent
+        ref={motionRef}
+        data-motion="pop"
         sideOffset={sideOffset}
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}
@@ -190,17 +211,28 @@ export function DropdownMenuSubContent({
 
 // --- ContextMenu -------------------------------------------------------------
 
-export const ContextMenu = CM.Root
+export function ContextMenu(props: ComponentProps<typeof CM.Root>) {
+  const [open, setOpen] = useLayerOpen({ onOpenChange: props.onOpenChange })
+  return (
+    <LayerOpen value={open}>
+      <CM.Root {...props} onOpenChange={setOpen} />
+    </LayerOpen>
+  )
+}
 /** Wrap the area that opens the menu on right-click (use `asChild` to avoid an extra element). */
 export const ContextMenuTrigger = CM.Trigger
 export const ContextMenuGroup = CM.Group
 export const ContextMenuRadioGroup = CM.RadioGroup
 export const ContextMenuSub = CM.Sub
 
-export function ContextMenuContent({ className, collisionPadding = 8, onCloseAutoFocus, ...rest }: ComponentProps<typeof CM.Content>) {
+export function ContextMenuContent({ className, collisionPadding = 8, onCloseAutoFocus, ref, children, ...rest }: ComponentProps<typeof CM.Content>) {
+  const shown = useHeldInLayer(children)
+  const motionRef = useMotionRef(ref)
   return (
     <CM.Portal>
       <CM.Content
+        ref={motionRef}
+        data-motion="pop"
         onCloseAutoFocus={closeAutoFocus(onCloseAutoFocus)}
         collisionPadding={collisionPadding}
         className={cn(
@@ -209,7 +241,9 @@ export function ContextMenuContent({ className, collisionPadding = 8, onCloseAut
           className,
         )}
         {...rest}
-      />
+      >
+        {shown}
+      </CM.Content>
     </CM.Portal>
   )
 }
@@ -293,11 +327,15 @@ export function ContextMenuSubContent({
   sideOffset = 4,
   alignOffset = -5,
   collisionPadding = 8,
+  ref,
   ...rest
 }: ComponentProps<typeof CM.SubContent>) {
+  const motionRef = useMotionRef(ref)
   return (
     <CM.Portal>
       <CM.SubContent
+        ref={motionRef}
+        data-motion="pop"
         sideOffset={sideOffset}
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}

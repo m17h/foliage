@@ -7,7 +7,7 @@ import { floatingSurface } from './styles'
 
 /** Shared look for DropdownMenu, ContextMenu and Select lists. */
 export const menuContentClass = cn(
-  'ui-pop z-50 min-w-44 overflow-x-hidden overflow-y-auto p-1 text-sm text-fg outline-none',
+  'z-50 min-w-44 overflow-x-hidden overflow-y-auto p-1 text-sm text-fg outline-none',
   floatingSurface,
 )
 

@@ -3,7 +3,7 @@
  * shell dialogs, tooltip provider and toaster. Mounted once by `App`.
  */
 import { useEffect } from 'react'
-import { Toaster, TooltipProvider, toast } from '@/components/ui'
+import { Appear, Toaster, TooltipProvider, toast } from '@/components/ui'
 import { projectStore, useProjectStore } from '@/store/project'
 import { SettingsDialog } from '@/panels/connections'
 import { DemoCopyDialog } from './Demos'
@@ -77,8 +77,19 @@ export function Shell() {
     <TooltipProvider>
       <div className="flex h-full flex-col overflow-hidden bg-app">
         <TitleBar />
-        {editor ? <Workspace /> : <Welcome />}
-        {editor ? <StatusBar /> : null}
+        {/* Opening a project: the editor fades in as the welcome screen goes. */}
+        <div className="relative min-h-0 flex-1">
+          {editor ? (
+            <div key="editor" data-motion="fade" className="absolute inset-0 flex flex-col">
+              <Workspace />
+              <StatusBar />
+            </div>
+          ) : (
+            <Appear key="welcome" motion="screen" className="absolute inset-0 flex flex-col">
+              <Welcome />
+            </Appear>
+          )}
+        </div>
       </div>
       <NewProjectDialog />
       <DemoCopyDialog />

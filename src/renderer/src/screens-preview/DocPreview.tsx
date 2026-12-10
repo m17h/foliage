@@ -25,7 +25,7 @@ import { UiDocView, type RenderHost } from '@runtime/ui-doc/render'
 import { sampleKeys, sampleReader } from '@runtime/ui-doc/read'
 import { previewLook, type PreviewInputs } from '@runtime/gameplay/ui-preview'
 import { styleFromParams } from '@runtime/gameplay/ui-style'
-import { IconButton, InlineText } from '@/components/ui'
+import { IconButton, InlineText, motionRef } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { projectFileUrl } from '@/lib/project-files'
 import { applyUiDoc, loadUiDoc, useUiDocs } from '@/ui-docs/store'
@@ -369,14 +369,14 @@ export function DocPreview({ path, inputs, panelSlot }: { path: string; inputs: 
         <div key={`${g.axis}${g.at}`} aria-hidden className="pointer-events-none absolute" style={g.axis === 'x' ? { left: Math.round(g.at), top: 0, bottom: 0, width: 1, background: GUIDE } : { top: Math.round(g.at), left: 0, right: 0, height: 1, background: GUIDE }} />
       ))}
       {typing && selectedRect && selectedNode ? (
-        <div className="absolute z-30 rounded-md bg-overlay p-0.5 shadow-popover" style={{ left: selectedRect.x + selectedRect.width / 2 - Math.max(160, Math.min(420, selectedRect.width + 24)) / 2, top: selectedRect.y + selectedRect.height / 2 - 15, width: Math.max(160, Math.min(420, selectedRect.width + 24)) }}>
+        <div ref={motionRef} data-motion="pop" className="absolute z-30 rounded-md bg-overlay p-0.5 shadow-popover" style={{ left: selectedRect.x + selectedRect.width / 2 - Math.max(160, Math.min(420, selectedRect.width + 24)) / 2, top: selectedRect.y + selectedRect.height / 2 - 15, width: Math.max(160, Math.min(420, selectedRect.width + 24)) }}>
           <InlineText value={selectedNode.text ?? ''} autoEdit commitOnUnmount aria-label="Words" className="h-6 text-sm leading-6" onCommit={(text) => applyUiDoc(path, [{ node: selectedNode.id, text }], { label: `Retype ${nodeLabel(selectedNode)}` })} onEditingChange={(on) => {
             if (!on) setTyping(false)
           }} />
         </div>
       ) : null}
       {note && selectedRect ? (
-        <div className="pointer-events-none absolute z-30 max-w-72 rounded-lg border border-line-strong bg-overlay/95 px-2.5 py-1.5 text-xs leading-4 text-fg shadow-popover" style={{ left: Math.max(8, Math.min(view.width - 296, selectedRect.x)), top: selectedRect.y + selectedRect.height + 10 }} data-testid="doc-preview-note">
+        <div ref={motionRef} data-motion="rise" className="pointer-events-none absolute z-30 max-w-72 rounded-lg border border-line-strong bg-overlay/95 px-2.5 py-1.5 text-xs leading-4 text-fg shadow-popover" style={{ left: Math.max(8, Math.min(view.width - 296, selectedRect.x)), top: selectedRect.y + selectedRect.height + 10 }} data-testid="doc-preview-note">
           {note}
         </div>
       ) : null}
@@ -394,7 +394,7 @@ function DocPanel({ path, doc, selected, left, onClose }: { path: string; doc: U
   if (folded) return null
   return (
     <div
-      className={cn('pointer-events-auto absolute top-14 bottom-3 flex w-[272px] max-w-[45%] min-w-[220px] flex-col overflow-hidden rounded-lg border border-line-strong bg-overlay/95 shadow-popover backdrop-blur-sm', left ? 'left-3' : 'right-3')}
+      ref={motionRef} data-motion="right" className={cn('pointer-events-auto absolute top-14 bottom-3 flex w-[272px] max-w-[45%] min-w-[220px] flex-col overflow-hidden rounded-lg border border-line-strong bg-overlay/95 shadow-popover backdrop-blur-sm', left ? 'left-3' : 'right-3')}
       style={panelStyle}
       data-testid="doc-preview-panel"
     >

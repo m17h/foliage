@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, SyntheticEvent } from 'react'
 import { CircleAlert, ExternalLink, Eye, EyeOff, KeyRound, RefreshCw, ShieldAlert } from 'lucide-react'
 import type { ConnectionInfo, ConnectionStatus } from '@shared/connections'
-import { Badge, Button, ConfirmDialog, Icon, IconButton, Input, Spinner, Switch } from '@/components/ui'
+import { Badge, Button, ConfirmDialog, Icon, IconButton, Input, Spinner, Switch, Collapse } from '@/components/ui'
 import type { BadgeVariant } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
@@ -182,7 +182,9 @@ export function ConnectionCard({ info, status, secure, secureProblem }: { info: 
             </div>
             {status.check.message && !checking ? <Note tone={status.check.state === 'rejected' ? 'danger' : 'warning'}>{status.check.message}</Note> : null}
             {status.unreadable && !replacing ? <Note tone="warning">The saved token can’t be read on this computer anymore. Replace it with your token to keep using {info.name}.</Note> : null}
-            {replacing || status.unreadable ? <TokenForm info={info} status={status} secure={secure} onDone={() => setReplacing(false)} /> : null}
+            <Collapse open={replacing || status.unreadable} gap={12}>
+              <TokenForm info={info} status={status} secure={secure} onDone={() => setReplacing(false)} />
+            </Collapse>
 
             <div className="flex flex-col gap-2 border-t border-line pt-3">
               <SettingRow

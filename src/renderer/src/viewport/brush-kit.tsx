@@ -13,7 +13,7 @@
  */
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
-import { Button, Popover, PopoverContent, PopoverTrigger, Slider, Tooltip, floatingSurface } from '@/components/ui'
+import { Button, Popover, PopoverContent, PopoverTrigger, Slider, Tooltip, floatingSurface, motionRef, useMotionRef } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { EDGE, RAIL_WIDTH } from './overlay-zones'
 import { useOccupyBar, useOccupyTopLeft, useZones } from './use-zones'
@@ -33,7 +33,8 @@ export function BrushRail({ label, testId, children }: { label: string; testId: 
   useOccupyTopLeft(testId, true, RAIL_WIDTH, height)
   return (
     <nav
-      ref={ref}
+      ref={useMotionRef(ref)}
+      data-motion="left"
       aria-label={label}
       data-testid={testId}
       className={cn(floatingSurface, 'pointer-events-auto absolute z-20 flex w-9 flex-col items-center gap-1 py-1.5 backdrop-blur-sm')}
@@ -59,6 +60,8 @@ export function BrushBar({ title, testId, label = 'Brush settings', children }: 
   return (
     <div className="pointer-events-none absolute z-20 flex justify-center" style={{ left: bar.left, right: bar.right, ...place }}>
       <div
+        ref={motionRef}
+        data-motion={bar.side === 'top' ? 'drop' : 'rise'}
         role="toolbar"
         aria-label={label}
         data-testid={testId}

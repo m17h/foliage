@@ -30,6 +30,7 @@ import {
   Tooltip,
   VectorField,
   decimalsOf,
+  Collapse,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useSceneStore } from '@/store/scene'
@@ -396,7 +397,7 @@ export function ListParam({
           </button>
           {menu(index)}
         </div>
-        {isOpen ? (
+        <Collapse open={isOpen}>
           <div className="flex flex-col gap-1 pt-0.5 pb-1 pl-4">
             {Object.entries(fields).map(([field, fieldSpec]) => (
               <Field key={field} label={fieldLabel(field, fieldSpec)} hint={fieldSpec.description ? `${fieldLabel(field, fieldSpec)}: ${fieldSpec.description}` : undefined} alignTop={fieldSpec.type === 'string' && !!fieldSpec.multiline}>
@@ -404,7 +405,7 @@ export function ListParam({
               </Field>
             ))}
           </div>
-        ) : null}
+        </Collapse>
       </>,
     )
   })

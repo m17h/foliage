@@ -18,7 +18,7 @@ import { findNode } from '@shared/ui-doc/format'
 import { OWN_FILES } from '@shared/ui-doc/own'
 import type { Entity } from '@shared/scene'
 import { updateEntity } from '@shared/scene-ops'
-import { Button, IconButton, InlineText, floatingSurface } from '@/components/ui'
+import { Button, IconButton, InlineText, floatingSurface, motionRef } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { holders } from '@/screens-preview/model'
 import { sceneStore, useSceneStore } from '@/store/scene'
@@ -249,7 +249,7 @@ function Offer({ ui, rect, offer, view }: { ui: UiHit; rect: UiRect; offer: UiOf
   }
   return (
     <div
-      className={cn(floatingSurface, 'pointer-events-auto absolute z-30 flex items-start gap-2 rounded-lg py-2 pr-1.5 pl-3 text-xs leading-[18px] text-fg shadow-popover')}
+      ref={motionRef} data-motion="rise" className={cn(floatingSurface, 'pointer-events-auto absolute z-30 flex items-start gap-2 rounded-lg py-2 pr-1.5 pl-3 text-xs leading-[18px] text-fg shadow-popover')}
       style={{ left, width, ...(under ? { top: Math.min(view.height - 90, around.y + around.height + 10) } : { bottom: view.height - around.y + 10 }) }}
       onPointerDown={(e) => e.stopPropagation()}
       data-testid="pause-ui-offer"
@@ -310,7 +310,7 @@ function Retype({ ui, rect }: { ui: UiHit; rect: UiRect }) {
   }
   return (
     <div
-      className="pointer-events-auto absolute z-30 rounded-md bg-overlay p-0.5 shadow-popover"
+      ref={motionRef} data-motion="pop" className="pointer-events-auto absolute z-30 rounded-md bg-overlay p-0.5 shadow-popover"
       style={{ left, top: rect.y + rect.height / 2 - 15, width }}
       onPointerDown={(e) => e.stopPropagation()}
       data-testid="pause-ui-retype"

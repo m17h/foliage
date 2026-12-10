@@ -5,6 +5,7 @@ import { CircleCheck, CircleX, Info, TriangleExclamationPoint, X } from 'lucide-
 import { create } from 'zustand'
 import { cn } from '@/lib/cn'
 import { Button } from './Button'
+import { Collapse } from './Collapse'
 import { ICON_STROKE } from './styles'
 import './ui.css'
 
@@ -36,7 +37,8 @@ interface ToastItem {
 }
 
 const MAX_TOASTS = 4
-const EXIT_MS = 150
+/** A little longer than --motion-close. */
+const EXIT_MS = 200
 
 const useToastStore = create<{ toasts: ToastItem[] }>(() => ({ toasts: [] }))
 
@@ -166,12 +168,14 @@ export function Toaster() {
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       className={cn(
-        'fixed right-3 bottom-3 z-[60] flex w-80 flex-col gap-2',
-        toasts.length === 0 ? 'pointer-events-none' : '',
+        'fixed right-3 bottom-3 z-[60] flex w-80 flex-col gap-2 [--collapse-bleed:32px]',
+        toasts.some((t) => t.open) ? '' : 'pointer-events-none',
       )}
     >
       {toasts.map((item) => (
-        <ToastView key={item.id} item={item} paused={paused} />
+        <Collapse key={item.id} open={item.open} appear gap={8}>
+          <ToastView item={item} paused={paused} />
+        </Collapse>
       ))}
     </section>,
     document.body,

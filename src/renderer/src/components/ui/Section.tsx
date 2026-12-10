@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Collapsible } from 'radix-ui'
 import { cn } from '@/lib/cn'
+import { Collapse } from './Collapse'
 import { renderIcon } from './icon'
 import type { IconSource } from './icon'
 import { useSectionBadge } from './field-mark'
@@ -78,7 +79,7 @@ export function Section({
           size={12}
           strokeWidth={2}
           aria-hidden
-          className="shrink-0 text-fg-subtle transition-transform duration-150 ease-out group-data-[state=open]/section:rotate-90"
+          className="shrink-0 text-fg-subtle transition-transform duration-200 ease-out group-data-[state=open]/section:rotate-90"
         />
       ) : null}
       {icon ? <span className="flex shrink-0 text-fg-subtle">{renderIcon(icon, 14)}</span> : null}
@@ -108,8 +109,11 @@ export function Section({
           </div>
         ) : null}
       </div>
-      <Collapsible.Content className={cn('ui-collapse flex flex-col gap-1 px-3 pt-0.5 pb-3', contentClassName)}>
-        {children}
+      {/* forceMount: Collapse keeps the content until it has closed. */}
+      <Collapsible.Content forceMount>
+        <Collapse open={open} contentClassName={cn('flex flex-col gap-1 px-3 pt-0.5 pb-3', contentClassName)}>
+          {children}
+        </Collapse>
       </Collapsible.Content>
     </Collapsible.Root>
   )

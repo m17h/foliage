@@ -5,7 +5,7 @@
  */
 import { Image, Plus, Sparkles, Wand2 } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { ICON_STROKE } from '@/components/ui'
+import { ICON_STROKE, motionRef } from '@/components/ui'
 import { isEmptyWorld } from '@shared/scene-ops'
 import { usePlayStore } from '@/store/play'
 import { useSceneStore } from '@/store/scene'
@@ -43,7 +43,7 @@ export function EmptyWorldCue() {
       style={{ left: zones.bottom.left, right: zones.bottom.right, bottom: (zones.stack['empty-world'] ?? 8) + 8 }}
       data-testid="empty-world-cue"
     >
-      <div className="flex max-w-full flex-col gap-2.5 rounded-lg border border-line-strong bg-overlay/90 px-4 py-3 shadow-popover backdrop-blur-sm">
+      <div ref={motionRef} data-motion="rise" className="flex max-w-full flex-col gap-2.5 rounded-lg border border-line-strong bg-overlay/90 px-4 py-3 shadow-popover backdrop-blur-sm">
         <p className="text-sm font-medium text-fg">Your {flat ? '2D' : '3D'} world is empty</p>
         <ul className="flex flex-col gap-1.5 text-xs text-fg-muted">
           <Row icon={Plus}>

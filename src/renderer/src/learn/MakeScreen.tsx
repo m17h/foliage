@@ -27,7 +27,7 @@ export function MakeScreen() {
   const visit = useLearnMemory((s) => s.visitMake)
   useEffect(() => visit(), [visit])
   return (
-    <div ref={root} tabIndex={-1} role="region" aria-label="Make" className="ui-fade @container/make flex h-full min-h-0 flex-col border-r border-line bg-panel outline-none">
+    <div ref={root} tabIndex={-1} role="region" aria-label="Make" className="@container/make flex h-full min-h-0 flex-col border-r border-line bg-panel outline-none">
       <MakeGallery />
     </div>
   )

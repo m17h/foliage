@@ -570,8 +570,10 @@ export class ViewportEngine implements ViewportHandle {
     this.picker.setSize(this.backend.width, this.backend.height)
     this.outline.setSize(this.backend.bufferWidth, this.backend.bufferHeight)
     if (this.flat) this.helpers.setCameraFrames(this.gameViewSize())
-    // Render synchronously so a resized canvas never shows a stretched frame.
-    this.renderNow()
+    // Render synchronously so a resized canvas never shows a stretched frame (docks opening resize it every
+    // frame). Covered by the game there is nothing to see: it draws once when Play stops.
+    if (this.covered) this.needsRender = true
+    else this.renderNow()
   }
 
   /** Device-pixel size of the game view when playing (Play covers this viewport). */

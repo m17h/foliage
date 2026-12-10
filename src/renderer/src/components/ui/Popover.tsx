@@ -1,11 +1,20 @@
 import type { ComponentProps } from 'react'
 import { Popover as PopoverPrimitive } from 'radix-ui'
 import { cn } from '@/lib/cn'
+import { useMotionRef } from './Appear'
+import { LayerOpen, useHeldInLayer, useLayerOpen } from './held'
 import { floatingSurface, keepOpenForEditingEscape } from './styles'
 import './ui.css'
 
 /** Popover root. Controlled via `open` / `onOpenChange` or uncontrolled. */
-export const Popover = PopoverPrimitive.Root
+export function Popover(props: ComponentProps<typeof PopoverPrimitive.Root>) {
+  const [open, setOpen] = useLayerOpen(props)
+  return (
+    <LayerOpen value={open}>
+      <PopoverPrimitive.Root {...props} open={open} onOpenChange={setOpen} />
+    </LayerOpen>
+  )
+}
 /** Use with `asChild` around a Button / IconButton. */
 export const PopoverTrigger = PopoverPrimitive.Trigger
 /** Positions the popover against an element other than the trigger. */
@@ -25,16 +34,22 @@ export function PopoverContent({
   collisionPadding = 8,
   padded = true,
   onEscapeKeyDown,
+  ref,
+  children,
   ...rest
 }: PopoverContentProps) {
+  const motionRef = useMotionRef(ref)
+  const shown = useHeldInLayer(children)
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
+        ref={motionRef}
+        data-motion="pop"
         sideOffset={sideOffset}
         align={align}
         collisionPadding={collisionPadding}
         className={cn(
-          'ui-pop z-50 text-sm text-fg outline-none',
+          'z-50 text-sm text-fg outline-none',
           'origin-(--radix-popover-content-transform-origin)',
           floatingSurface,
           padded && 'p-3',
@@ -45,7 +60,9 @@ export function PopoverContent({
           onEscapeKeyDown?.(event)
         }}
         {...rest}
-      />
+      >
+        {shown}
+      </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>
   )
 }

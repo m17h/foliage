@@ -28,6 +28,7 @@ import {
   Spinner,
   More,
   toast,
+  Collapse,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { draftAgentRequest } from '@/shell/agent-handoff'
@@ -100,7 +101,7 @@ function UnusedValues({ ids, name, keys, overrides }: { ids: readonly string[]; 
           {keys.length === 1 ? '1 saved value isn’t used' : `${keys.length} saved values aren’t used`} by this behavior anymore
         </span>
       </button>
-      {open ? (
+      <Collapse open={open}>
         <div className="flex flex-col gap-1.5 pt-1 pl-4">
           <p className="text-xs text-fg-subtle">
             The behavior’s code no longer has these settings. They are kept in case it gets them back.
@@ -121,7 +122,7 @@ function UnusedValues({ ids, name, keys, overrides }: { ids: readonly string[]; 
             </Button>
           </div>
         </div>
-      ) : null}
+      </Collapse>
     </div>
   )
 }

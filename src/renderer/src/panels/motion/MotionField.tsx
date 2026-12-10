@@ -9,7 +9,8 @@ import { useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Library, Plus, TriangleAlert, X } from 'lucide-react'
 import { HUMANOID_BODY, sidecarPathFor, type RetargetReport } from '@shared/motion'
 import type { ModelTemplate } from '@runtime/render/models'
-import { Button, Checkbox, Field, IconButton, Popover, PopoverContent, PopoverTrigger, SearchList, Select, toast } from '@/components/ui'
+import { Button, Checkbox, Field, IconButton, Popover, PopoverContent, PopoverTrigger, SearchList, Select, toast, Collapse } from '@/components/ui'
+import { cn } from '@/lib/cn'
 import { useProjectStore } from '@/store/project'
 import { getFileIndex } from '../assets/file-index'
 import { SectionNote } from '../inspector/section-kit'
@@ -143,10 +144,12 @@ export function MotionField({ model, template, onBrowse }: { model: string; temp
             className="flex h-6 items-center gap-1 self-start rounded-sm px-1 text-xs text-fg-muted hover:text-fg"
             aria-expanded={showMap}
           >
-            {showMap ? <ChevronDown size={13} strokeWidth={1.75} aria-hidden /> : <ChevronRight size={13} strokeWidth={1.75} aria-hidden />}
+            <ChevronRight size={13} strokeWidth={1.75} aria-hidden className={cn('transition-transform duration-200 ease-out', showMap && 'rotate-90')} />
             Bone mapping · {report.targetScheme}
           </button>
-          {showMap ? <BoneMap model={model} template={template} report={report} write={write} /> : null}
+          <Collapse open={showMap} gap={4}>
+            <BoneMap model={model} template={template} report={report} write={write} />
+          </Collapse>
         </>
       ) : null}
     </>

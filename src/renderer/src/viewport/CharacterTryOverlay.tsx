@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowBigUpDash, Footprints, Sword, Undo2, Zap } from 'lucide-react'
-import { Button, IconButton } from '@/components/ui'
+import { Button, IconButton, motionRef } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useSceneStore } from '@/store/scene'
 import { characterTryStore, type TryAction } from './character-try'
@@ -101,7 +101,7 @@ export function CharacterTryOverlay() {
   const press = (action: TryAction) => () => characterTryStore.getState().press(action)
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-20" data-testid="character-try">
+    <div ref={motionRef} data-motion="fade" className="pointer-events-none absolute inset-0 z-20" data-testid="character-try">
       <div className="pointer-events-auto absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-line-strong bg-overlay/90 py-1 pr-1 pl-3.5 text-sm text-fg-muted shadow-popover backdrop-blur-sm">
         <span className="max-w-48 truncate font-medium text-fg">{name || 'Character'}</span>
         <span className="tabular">{status.state ? `${status.state}${status.action ? ` · ${status.action}` : ''}` : '…'}</span>

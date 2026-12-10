@@ -39,6 +39,7 @@ import { SOUND_COMMANDS } from '@/sound/commands'
 import { MY_EFFECTS_COMMANDS } from '@/effects/my-effects-commands'
 import { KIT2D_COMMANDS } from '@/kit2d/commands'
 import { EXPORT_COMMANDS } from '@/export/commands'
+import { EXPERIMENT_COMMANDS } from '@/experiments/commands'
 import { copySelection, hasTextSelection, pasteObjects } from '@/world/clipboard'
 import { openToolOptions } from './tool-options'
 import { openFrameTime } from '@/perf/FrameTime'
@@ -835,6 +836,8 @@ export const COMMANDS = {
   ...KIT2D_COMMANDS,
   // --- Export game: export/commands.ts
   ...EXPORT_COMMANDS,
+  // --- Experiments: experiments/commands.ts
+  ...EXPERIMENT_COMMANDS,
 
   // --- Help
   'help.palette': {

@@ -5,7 +5,7 @@
  * spot quiet. Nothing here changes the scene.
  */
 import { DoorOpen } from 'lucide-react'
-import { Button, ICON_STROKE, floatingSurface } from '@/components/ui'
+import { Button, ICON_STROKE, floatingSurface, motionRef } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { usePlayStore } from '@/store/play'
 import { useSceneStore } from '@/store/scene'
@@ -27,7 +27,7 @@ export function WayOutNotice() {
     <div className="pointer-events-none absolute z-20 flex justify-center" style={{ left: zones.bottom.left, right: zones.bottom.right, bottom: zones.stack['way-out'] ?? 12 }}>
       <div
         role="status"
-        data-testid="way-out-notice"
+        ref={motionRef} data-motion="rise" data-testid="way-out-notice"
         className={cn(floatingSurface, 'pointer-events-auto flex max-w-full min-w-0 items-center gap-2.5 py-1 pr-1 pl-3 backdrop-blur-sm')}
         style={{ maxWidth: WIDTH }}
       >

@@ -15,7 +15,7 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { Paintbrush, PanelRightClose, PanelRightOpen, X } from 'lucide-react'
 import { PREVIEW_PARTS, PREVIEW_SCREENS, PREVIEW_SCREEN_LABELS, ScreenPreview, previewLook, type PreviewScreen } from '@runtime/gameplay/ui-preview'
 import { UI_PART_LABELS, type UiPart } from '@runtime/gameplay/ui-style'
-import { Button, IconButton, SegmentedControl, Select } from '@/components/ui'
+import { Button, IconButton, SegmentedControl, Select, motionRef, useMotionRef } from '@/components/ui'
 import { isUiDocPath } from '@shared/ui-doc/format'
 import { projectPaths } from '@/ui-docs/add'
 import { loadUiDoc, useUiDocs } from '@/ui-docs/store'
@@ -192,7 +192,7 @@ function PreviewOverlay() {
   const h = holders(doc)
 
   return (
-    <div ref={outerRef} className="absolute inset-0 z-20 overflow-hidden" data-testid="screens-preview">
+    <div ref={useMotionRef(outerRef)} data-motion="fade" className="absolute inset-0 z-20 overflow-hidden" data-testid="screens-preview">
       {/* The stage: the game's view, as big as fits in the space the bar and the panel leave free (same shape as the viewport). */}
       {/* Around the stage: the world dimmed, so the game's view stands out. */}
       {[
@@ -316,7 +316,7 @@ function SettingsPanel({ screen, part, left, look }: { screen: PreviewScreen; pa
   if (folded) return null
   return (
     <div
-      className={cn('pointer-events-auto absolute top-14 bottom-3 flex w-[252px] max-w-[45%] min-w-[200px] flex-col overflow-hidden rounded-lg border border-line-strong bg-overlay/95 shadow-popover backdrop-blur-sm', left ? 'left-3' : 'right-3')}
+      ref={motionRef} data-motion="right" className={cn('pointer-events-auto absolute top-14 bottom-3 flex w-[252px] max-w-[45%] min-w-[200px] flex-col overflow-hidden rounded-lg border border-line-strong bg-overlay/95 shadow-popover backdrop-blur-sm', left ? 'left-3' : 'right-3')}
       style={panelStyle}
       data-testid="screens-preview-panel"
     >

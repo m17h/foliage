@@ -23,6 +23,14 @@ export { clamp, decimalsOf, evaluateExpression, formatNumber, parseNumberInput, 
 export { DEFAULT_COLOR_PRESETS, hexToHsv, hexToRgb, hsvToHex, normalizeHex, rgbToHex } from './color'
 export type { Hsv } from './color'
 
+// Motion: anything that opens or closes (README.md, Motion)
+export { Appear, useMotionRef } from './Appear'
+export type { AppearProps } from './Appear'
+export { Collapse } from './Collapse'
+export type { CollapseProps } from './Collapse'
+export { motionMs, motionRef, motionSettled, reducedMotion } from './motion'
+export type { Motion } from './motion'
+
 // Buttons
 export { Button, buttonClassName } from './Button'
 export type { ButtonProps, ButtonVariant } from './Button'

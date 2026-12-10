@@ -44,6 +44,7 @@ import {
   Tooltip,
   isMac,
   toast,
+  Collapse,
 } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
@@ -767,19 +768,21 @@ export function SheetEditor({
   return (
     <div ref={rootRef} tabIndex={-1} onKeyDown={onKeyDown} className="@container flex h-full min-h-0 flex-col bg-panel outline-none">
       {header}
-      {banner ? (
-        <BannerRow banner={banner} onDismiss={() => setBanner(null)} />
-      ) : savedNewSheet && candidates.length ? (
-        <BannerRow
-          banner={{
-            tone: 'success',
-            text: `Saved ${basename(sheetPath)}. ${candidates.length === 1 ? `“${candidates[0]!.name}” still shows` : `${candidates.length} objects still show`} the plain image ${basename(imagePath)}.`,
-            // oxlint-disable-next-line react/rules-of-hooks -- not a React hook: a plain function whose name starts with "use"
-            actions: [{ label: candidates.length === 1 ? `Use this sheet on “${candidates[0]!.name}”` : `Use this sheet on all ${candidates.length}`, run: () => useOnSelected(candidates.map((e) => e.id)), primary: true }],
-          }}
-          onDismiss={() => setSavedNewSheet(false)}
-        />
-      ) : null}
+      <Collapse open={!!banner || (savedNewSheet && candidates.length > 0)}>
+        {banner ? (
+          <BannerRow banner={banner} onDismiss={() => setBanner(null)} />
+        ) : savedNewSheet && candidates.length ? (
+          <BannerRow
+            banner={{
+              tone: 'success',
+              text: `Saved ${basename(sheetPath)}. ${candidates.length === 1 ? `“${candidates[0]!.name}” still shows` : `${candidates.length} objects still show`} the plain image ${basename(imagePath)}.`,
+              // oxlint-disable-next-line react/rules-of-hooks -- not a React hook: a plain function whose name starts with "use"
+              actions: [{ label: candidates.length === 1 ? `Use this sheet on “${candidates[0]!.name}”` : `Use this sheet on all ${candidates.length}`, run: () => useOnSelected(candidates.map((e) => e.id)), primary: true }],
+            }}
+            onDismiss={() => setSavedNewSheet(false)}
+          />
+        ) : null}
+      </Collapse>
       <div className="flex min-h-0 flex-1">
         {canvas}
         <aside aria-label="Sheet settings" className="flex w-[336px] shrink-0 flex-col border-l border-line [--field-label-width:92px]">

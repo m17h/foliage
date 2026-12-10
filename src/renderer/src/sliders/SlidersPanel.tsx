@@ -75,6 +75,9 @@ import {
   floatingSurface,
   toast,
   useToastsShown,
+  Collapse,
+  motionMs,
+  useMotionRef,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { drivenValue, groupSliders, sliderDefault, sliderRange, type Slider as SliderDef, type SliderValue } from '@shared/sliders/format'
@@ -150,6 +153,9 @@ export function SlidersPanel() {
   const [lit, setLit] = useState<string[]>([])
   const bodyRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const motionPanelRef = useMotionRef(panelRef)
+  /** Where it was let go: it glides from there to its corner. */
+  const glideFrom = useRef<DOMRect | null>(null)
   const [drag, setDrag] = useState<{ dx: number; dy: number } | null>(null)
   // A narrow viewport shows the panel as its pill until it is opened (overlay-zones.ts).
   const viewportWidth = overlayStore((s) => s.width)
@@ -213,6 +219,15 @@ export function SlidersPanel() {
     measure()
     return () => observer.disconnect()
   })
+  useLayoutEffect(() => {
+    const el = panelRef.current
+    const from = glideFrom.current
+    if (!el || !from || drag) return
+    glideFrom.current = null
+    const to = el.getBoundingClientRect()
+    const duration = motionMs('--motion-open')
+    if (duration) el.animate([{ translate: `${from.left - to.left}px ${from.top - to.top}px` }, { translate: '0 0' }], { duration, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' })
+  }, [drag])
   useEffect(() => {
     occupySliders(shown ? { corner: effective, width: size.width, height: size.height } : null)
     return () => occupySliders(null)
@@ -309,6 +324,7 @@ export function SlidersPanel() {
       target.removeEventListener('pointermove', move)
       target.removeEventListener('pointerup', up)
       target.removeEventListener('pointercancel', up)
+      if (moved) glideFrom.current = panel.getBoundingClientRect()
       setDrag(null)
       if (!moved) return
       const r = region.getBoundingClientRect()
@@ -343,7 +359,11 @@ export function SlidersPanel() {
 
   const shell = (children: ReactNode, pill: boolean) => (
     <div
-      ref={panelRef}
+      // Small and whole are two things that grow out of the same corner. Over the running game they stay one
+      // element (its pill opens under the pointer, which must not leave it).
+      key={playCompact ? 'play' : pill ? 'pill' : 'panel'}
+      ref={motionPanelRef}
+      data-motion="corner"
       className={cn(
         floatingSurface,
         'pointer-events-auto absolute z-30 flex flex-col bg-overlay/95 backdrop-blur-sm',
@@ -351,7 +371,7 @@ export function SlidersPanel() {
         hudPlace && !drag ? 'transition-[opacity,top,bottom] duration-300 ease-out' : 'transition-opacity duration-200',
         drag ? 'cursor-grabbing opacity-90' : arriving ? 'opacity-0' : faded ? 'opacity-55' : null,
       )}
-      style={{ ...placeStyle, ...(drag ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : {}) }}
+      style={{ ...placeStyle, transformOrigin: `${top ? 'top' : 'bottom'} ${left ? 'left' : 'right'}`, ...(drag ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : {}) }}
       data-testid="sliders-panel"
       data-editor-overlay=""
       data-corner={effective}
@@ -442,6 +462,7 @@ export function SlidersPanel() {
         {error ? (
           <Problem text={`The ${TUNING} file cannot be read, so these are the last good ones. Ask the AI to fix it. (${error})`} />
         ) : null}
+        <div key={playCompact ? 'starred' : view} className="ui-swap">
         {playCompact ? (
           groups.map((group, gi) => (
             <GroupBlock key={group.group ?? '_'} name={group.group} first={gi === 0}>
@@ -453,6 +474,7 @@ export function SlidersPanel() {
         ) : (
           <HereBody lists={lists} grouped={grouped} lit={lit} />
         )}
+        </div>
       </div>
     </>,
     false,
@@ -708,7 +730,9 @@ function GroupBlock({ name, first, children }: { name: string | null; first: boo
         <ChevronRight size={12} strokeWidth={2} aria-hidden className={cn('shrink-0 transition-transform duration-150', open && 'rotate-90')} />
         <span className="min-w-0 flex-1 truncate">{name}</span>
       </button>
-      {open ? <div className="flex flex-col gap-0.5 pb-0.5">{children}</div> : null}
+      <Collapse open={open} contentClassName="flex flex-col gap-0.5 pb-0.5">
+        {children}
+      </Collapse>
     </div>
   )
 }

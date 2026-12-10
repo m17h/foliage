@@ -64,6 +64,7 @@ import {
   Select,
   Tooltip,
   VectorField,
+  Collapse,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import type { Entity } from '@shared/scene'
@@ -355,8 +356,10 @@ const Timeline = memo(function Timeline({ id, seq }: { id: string; seq: Sequence
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Toolbar id={id} seq={seq} time={time} playing={playing} length={length} lookThrough={lookThrough} pending={pending.length > 0} selection={selection} entities={entities ?? []} mode={mode} />
-      {gamePlaying ? <Strip tone="info">The game is playing: the view shows the game. Stop it to see the sequence here.</Strip> : null}
-      {pending.length ? (
+      <Collapse open={gamePlaying}>
+        <Strip tone="info">The game is playing: the view shows the game. Stop it to see the sequence here.</Strip>
+      </Collapse>
+      <Collapse open={pending.length > 0}>
         <Strip tone="accent">
           <span className="min-w-0 flex-1 truncate">
             {pending.slice(0, 3).map(pendingWords).join(', ')}
@@ -366,16 +369,16 @@ const Timeline = memo(function Timeline({ id, seq }: { id: string; seq: Sequence
           <Tooltip content="Leave it there as its own place in the scene (no key)"><Button size="sm" variant="ghost" onClick={keepPending}>Keep as its place</Button></Tooltip>
           <Button size="sm" variant="ghost" onClick={putBackPending}>Put back</Button>
         </Strip>
-      ) : null}
-      {problems.length ? (
+      </Collapse>
+      <Collapse open={problems.length > 0}>
         <Strip tone="warning">
           <TriangleAlert size={13} aria-hidden className="shrink-0" />
           <span className="min-w-0 flex-1 truncate" title={problems.map((p) => p.message).join('\n')}>
-            {problems[0]!.message}
+            {problems[0]?.message}
             {problems.length > 1 ? ` (and ${problems.length - 1} more; the game skips them)` : ' (the game skips it)'}
           </span>
         </Strip>
-      ) : null}
+      </Collapse>
       <ContextMenu>
         <ContextMenuTrigger asChild>
           <div
@@ -438,7 +441,7 @@ const Timeline = memo(function Timeline({ id, seq }: { id: string; seq: Sequence
         </ContextMenuTrigger>
         <KeyMenu id={id} seq={seq} selected={selected} onDelete={deleteSelected} />
       </ContextMenu>
-      {single ? <KeyDetails id={id} seq={seq} refKey={single} byId={byId} /> : null}
+      <Collapse open={single !== null}>{single ? <KeyDetails id={id} seq={seq} refKey={single} byId={byId} /> : null}</Collapse>
     </div>
   )
 })

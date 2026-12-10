@@ -13,7 +13,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, Copy, Droplets, Ellipsis, Eye, EyeOff, FileJson, Layers, Paintbrush, Plus, Trash } from 'lucide-react'
 import type { MaterialFields } from '@shared/material'
 import { describeWhere, layerId, LAYER_DEFAULTS, MAX_SURFACE_LAYERS, normalizeRule, RULE_HINTS, RULE_LABELS, type SurfaceLayer, type SurfaceRule, type SurfaceRuleInput, type SurfaceRuleKind } from '@shared/surface/layers'
-import { Button, ColorField, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Field, IconButton, More, NumberField, Slider, Switch, Tooltip } from '@/components/ui'
+import { Button, ColorField, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Field, IconButton, More, NumberField, Slider, Switch, Tooltip, Collapse } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { MaterialField } from '@/panels/inspector/MaterialField'
 import { refSwatch } from './swatches'
@@ -349,7 +349,9 @@ export const LayersList = memo(function LayersList({ material: materialRef, enti
               </DropdownMenu>
               </span>
             </div>
-            {expanded ? <LayerEditor layer={layer} layers={layers} file={current.file} onChange={replace} onPaint={(channel) => startPainting(entityId, channel)} /> : null}
+            <Collapse open={expanded}>
+              <LayerEditor layer={layer} layers={layers} file={current.file} onChange={replace} onPaint={(channel) => startPainting(entityId, channel)} />
+            </Collapse>
           </div>
         )
       })}
@@ -360,7 +362,9 @@ export const LayersList = memo(function LayersList({ material: materialRef, enti
           <span className="min-w-0 flex-1 truncate text-2xs text-fg-subtle">{fields.base ? fields.base.charAt(0).toUpperCase() + fields.base.slice(1) : fields.map ? 'Image' : 'Color'}</span>
         </button>
       </div>
-      {open === 'base' ? <BaseEditor fields={fields} file={current.file} onChange={save} /> : null}
+      <Collapse open={open === 'base'}>
+        <BaseEditor fields={fields} file={current.file} onChange={save} />
+      </Collapse>
     </div>
   )
 })

@@ -3,6 +3,7 @@ import type { FocusEvent, ReactNode } from 'react'
 import { Tooltip as TooltipPrimitive } from 'radix-ui'
 import { cn } from '@/lib/cn'
 import { Kbd } from './Kbd'
+import { motionRef } from './motion'
 import './ui.css'
 
 const ProviderPresent = createContext(false)
@@ -56,12 +57,14 @@ export function Tooltip({ content, shortcut, side = 'top', align = 'center', sid
       </TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
+          ref={motionRef}
+          data-motion="pop"
           side={side}
           align={align}
           sideOffset={sideOffset}
           collisionPadding={8}
           className={cn(
-            'ui-pop z-50 flex max-w-72 items-center gap-2 rounded-md border border-line-strong bg-overlay px-2 py-1 text-xs text-fg shadow-popover select-none',
+            'z-50 flex max-w-72 items-center gap-2 rounded-md border border-line-strong bg-overlay px-2 py-1 text-xs text-fg shadow-popover select-none',
             'origin-(--radix-tooltip-content-transform-origin)',
           )}
         >

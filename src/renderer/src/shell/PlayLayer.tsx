@@ -13,7 +13,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { MousePointerClick, SquareDashed } from 'lucide-react'
-import { ICON_STROKE, Kbd, Spinner } from '@/components/ui'
+import { ICON_STROKE, Kbd, Spinner, motionRef } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { GameView } from '@/play'
 import { PausedEdit } from '@/play/edit/PausedEdit'
@@ -95,7 +95,7 @@ export function PlayLayer() {
       </div>
 
       {starting ? (
-        <div className="absolute inset-0 z-20 flex items-center justify-center" role="status">
+        <div ref={motionRef} data-motion="fade" className="absolute inset-0 z-20 flex items-center justify-center" role="status">
           <div className="flex h-9 items-center gap-2.5 rounded-lg border border-line-strong bg-overlay px-3.5 text-sm text-fg-muted shadow-popover">
             <Spinner size={14} label={null} className="text-accent" />
             Starting your game…

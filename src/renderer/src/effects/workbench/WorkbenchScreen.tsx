@@ -20,7 +20,7 @@ import { Flame, Redo2, Sparkles, TriangleAlert, Undo2 } from 'lucide-react'
 import { isBuiltinEffect } from '@shared/effects/format'
 import { builtinEffect } from '@shared/effects/library'
 import { effectUsers } from '@shared/effects/edit'
-import { Button, EmptyState, ICON_STROKE, IconButton, Spinner, Tooltip, toast } from '@/components/ui'
+import { Button, EmptyState, ICON_STROKE, IconButton, Spinner, Tooltip, toast, Collapse } from '@/components/ui'
 import { HelpButton } from '@/learn/HelpButton'
 import { shortcutOf } from '@/shell/commands'
 import { shellStore } from '@/shell/shell-store'
@@ -151,9 +151,9 @@ function CopyBanner({ effect }: { effect: WorkbenchEffect }) {
   const entities = useSceneStore((s) => s.doc?.entities)
   const from = target?.copiedFrom ?? null
   const users = useMemo(() => (from && entities ? effectUsers(entities, from) : []), [from, entities])
-  if (!from || isBuiltinEffect(effect.ref) || !users.length) return null
-  const builtinName = builtinEffect(from.slice(8))?.name ?? from
+  const builtinName = from ? (builtinEffect(from.slice(8))?.name ?? from) : ''
   return (
+    <Collapse open={!!from && !isBuiltinEffect(effect.ref) && users.length > 0}>
     <div role="status" className="flex min-h-9 shrink-0 items-center gap-2 border-b border-line bg-accent-soft px-4 py-1.5 text-xs text-fg" data-testid="workbench-copy-banner">
       <Sparkles size={13} strokeWidth={2} aria-hidden className="shrink-0 text-accent" />
       <span className="min-w-0 flex-1">
@@ -175,5 +175,6 @@ function CopyBanner({ effect }: { effect: WorkbenchEffect }) {
         Not now
       </Button>
     </div>
+    </Collapse>
   )
 }

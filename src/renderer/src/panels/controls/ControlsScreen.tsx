@@ -112,7 +112,7 @@ function ControlsView() {
       tabIndex={-1}
       role="region"
       aria-label="Controls"
-      className="ui-fade @container/controls flex h-full min-h-0 flex-col border-r border-line bg-panel outline-none"
+      className="@container/controls flex h-full min-h-0 flex-col border-r border-line bg-panel outline-none"
     >
       <Header />
       {!connected ? (

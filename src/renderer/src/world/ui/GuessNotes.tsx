@@ -11,7 +11,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { Info } from 'lucide-react'
-import { Button, Tooltip, floatingSurface } from '@/components/ui'
+import { Button, Tooltip, floatingSurface, motionRef } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { usePlayStore } from '@/store/play'
 import { useSceneStore } from '@/store/scene'
@@ -89,7 +89,7 @@ export function ArtGuessPill() {
     <div className="pointer-events-none absolute z-20 flex justify-center" style={{ left: zones.bottom.left, right: zones.bottom.right, bottom: zones.stack['art-guess'] ?? 12 }}>
       <div
         role="status"
-        data-testid="art-guess"
+        ref={motionRef} data-motion="rise" data-testid="art-guess"
         onPointerEnter={() => shown.hold(true)}
         onPointerLeave={() => shown.hold(false)}
         className={cn(floatingSurface, 'pointer-events-auto flex h-8 max-w-full min-w-0 items-center gap-1.5 pr-1 pl-2.5 text-xs whitespace-nowrap text-fg backdrop-blur-sm')}

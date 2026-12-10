@@ -4,6 +4,7 @@
  * planted, as a base to sculpt further. Size, height and seed are the
  * only choices; everything else has good defaults and can be changed later.
  */
+import { motionRef } from '@/components/ui'
 import { useEffect, useMemo, useState } from "react";
 import { Dices } from "lucide-react";
 import { create } from "zustand";
@@ -297,7 +298,7 @@ function TerrainJobBar() {
   if (!job) return null;
   return (
     <div
-      className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-line bg-panel/95 px-3 py-2 text-xs text-fg-muted shadow-lg"
+      ref={motionRef} data-motion="rise" className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-line bg-panel/95 px-3 py-2 text-xs text-fg-muted shadow-lg"
       data-testid="terrain-job"
     >
       <span className="font-medium text-fg">{job.label}</span>

@@ -57,6 +57,8 @@ import {
   Spinner,
   Tooltip,
   toast,
+  Collapse,
+  motionRef,
 } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
@@ -125,7 +127,7 @@ export function BoardScreen() {
       tabIndex={-1}
       role="region"
       aria-label="Plan"
-      className="ui-fade board-root @container/plan flex h-full min-h-0 flex-col border-r border-line bg-panel outline-none"
+      className="board-root @container/plan flex h-full min-h-0 flex-col border-r border-line bg-panel outline-none"
     >
       <Header doc={doc} path={activePath} readOnly={readOnly} detailsOpen={showDetails} onToggleDetails={toggleDetails} narrow={narrow} />
       {!connected ? (
@@ -147,11 +149,9 @@ export function BoardScreen() {
             <Legend doc={doc} />
             <EditHint />
           </div>
-          {showDetails ? (
-            <div className={narrow ? 'absolute inset-y-0 right-0 z-20 shadow-dialog' : 'flex'}>
-              <DetailPanel path={file.path} doc={doc} readOnly={readOnly} onClose={closeDetails} />
-            </div>
-          ) : null}
+          <Collapse open={showDetails} axis="x" className={narrow ? 'absolute inset-y-0 right-0 z-20 shadow-dialog' : undefined}>
+            <DetailPanel path={file.path} doc={doc} readOnly={readOnly} onClose={closeDetails} />
+          </Collapse>
         </div>
       )}
     </div>
@@ -484,7 +484,7 @@ function NoBoards() {
 function EmptyBoard() {
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6" data-board-overlay>
-      <div className="pointer-events-auto flex w-full max-w-lg flex-col items-center gap-4 rounded-xl border border-line bg-panel/95 p-6 text-center shadow-popover">
+      <div ref={motionRef} data-motion="rise" className="pointer-events-auto flex w-full max-w-lg flex-col items-center gap-4 rounded-xl border border-line bg-panel/95 p-6 text-center shadow-popover">
         <div className="flex flex-col gap-1">
           <h3 className="text-md font-semibold text-fg">This board is empty</h3>
           <p className="text-sm text-fg-subtle">
@@ -542,7 +542,7 @@ function Banners({ path, error, warnings, saveError }: { path: string; error: st
         </div>
       ) : null}
       {showWarnings && !error ? (
-        <div className="pointer-events-auto flex max-w-2xl items-center gap-2 rounded-lg border border-line bg-overlay px-3 py-1.5 shadow-popover">
+        <div ref={motionRef} data-motion="drop" className="pointer-events-auto flex max-w-2xl items-center gap-2 rounded-lg border border-line bg-overlay px-3 py-1.5 shadow-popover">
           <Info size={14} strokeWidth={2} aria-hidden className="shrink-0 text-info" />
           <p className="text-xs text-fg-muted">
             {warnings.length === 1 ? 'One thing in this file was' : `${warnings.length} things in this file were`} repaired when it was read.
@@ -576,7 +576,7 @@ function Legend({ doc }: { doc: BoardDoc }) {
   if (!doc.cards.length) return null
   return (
     <div
-      className="absolute bottom-3 left-3 z-10 flex items-center gap-0.5 rounded-lg border border-line bg-panel/95 p-0.5 shadow-popover"
+      ref={motionRef} data-motion="fade" className="absolute bottom-3 left-3 z-10 flex items-center gap-0.5 rounded-lg border border-line bg-panel/95 p-0.5 shadow-popover"
       role="group"
       aria-label="Show cards by status"
       data-board-overlay
@@ -615,7 +615,7 @@ function EditHint() {
   if (editing?.field !== 'title') return null
   return (
     <div className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2" data-board-overlay>
-      <div className="flex items-center gap-3 rounded-lg border border-line bg-overlay px-3 py-1.5 text-xs text-fg-muted shadow-popover">
+      <div ref={motionRef} data-motion="drop" className="flex items-center gap-3 rounded-lg border border-line bg-overlay px-3 py-1.5 text-xs text-fg-muted shadow-popover">
         <span className="flex items-center gap-1.5">
           <Kbd keys="Enter" /> next card
         </span>

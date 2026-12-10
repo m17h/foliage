@@ -127,19 +127,19 @@ export function BottomDock() {
   const sequenceOpen = useSequenceView((s) => s.id !== null)
   return (
     <div className="h-full min-h-0">
-      <div id="dock-panel-assets" role="tabpanel" aria-labelledby="dock-tab-assets" hidden={tab !== 'assets'} className="h-full min-h-0">
+      <div id="dock-panel-assets" role="tabpanel" aria-labelledby="dock-tab-assets" hidden={tab !== 'assets'} className="dock-tab h-full min-h-0">
         <AssetsPanel tabs={tab === 'assets' ? <DockTabs /> : undefined} />
       </div>
-      <div id="dock-panel-console" role="tabpanel" aria-labelledby="dock-tab-console" hidden={tab !== 'console'} className="h-full min-h-0">
+      <div id="dock-panel-console" role="tabpanel" aria-labelledby="dock-tab-console" hidden={tab !== 'console'} className="dock-tab h-full min-h-0">
         <ConsolePanel tabs={tab === 'console' ? <DockTabs /> : undefined} active={tab === 'console'} />
       </div>
       {codeOpen ? (
-        <div id="dock-panel-code" role="tabpanel" aria-labelledby="dock-tab-code" hidden={tab !== 'code'} className="h-full min-h-0">
+        <div id="dock-panel-code" role="tabpanel" aria-labelledby="dock-tab-code" hidden={tab !== 'code'} className="dock-tab h-full min-h-0">
           <CodePanel tabs={tab === 'code' ? <DockTabs /> : undefined} />
         </div>
       ) : null}
       {sequenceOpen ? (
-        <div id="dock-panel-sequence" role="tabpanel" aria-labelledby="dock-tab-sequence" hidden={tab !== 'sequence'} className="h-full min-h-0">
+        <div id="dock-panel-sequence" role="tabpanel" aria-labelledby="dock-tab-sequence" hidden={tab !== 'sequence'} className="dock-tab h-full min-h-0">
           <SequencePanel tabs={tab === 'sequence' ? <DockTabs /> : undefined} />
         </div>
       ) : null}

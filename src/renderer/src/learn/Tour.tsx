@@ -8,7 +8,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { create } from 'zustand'
-import { Button } from '@/components/ui'
+import { Button, motionRef } from '@/components/ui'
 import type { TourStep } from './howto'
 
 interface TourState {
@@ -129,12 +129,13 @@ export function TourLayer() {
   const bubbleTop = below ? box.top + box.height + pad + 8 : Math.max(8, box.top - pad - 8 - 96)
   const bubbleLeft = Math.min(Math.max(8, box.left + box.width / 2 - 140), window.innerWidth - 288)
   return createPortal(
-    <div className="pointer-events-none fixed inset-0 z-[80]" data-testid="tour">
+    <div ref={motionRef} data-motion="fade" className="pointer-events-none fixed inset-0 z-[80]" data-testid="tour">
       <div
         className="learn-ring absolute rounded-md border-2 border-accent"
         style={{ left: box.left - pad, top: box.top - pad, width: box.width + pad * 2, height: box.height + pad * 2 }}
       />
       <div
+        data-motion={below ? 'drop' : 'rise'}
         role="dialog"
         aria-label={title || 'Show me'}
         className="pointer-events-auto absolute flex w-[280px] flex-col gap-2 rounded-lg border border-line-strong bg-overlay p-3 shadow-popover"

@@ -1,78 +1,221 @@
 /*
- * Motion for floating layers. Radix toggles `data-state` and waits for exit
- * animations before unmounting. Reduced motion is handled globally in theme.css.
+ * Motion. Everything that opens or closes uses one of these (README.md,
+ * Motion). Durations and curves are tokens in styles/theme.css; reduced motion
+ * is handled globally there.
+ *
+ * `data-motion` picks the move; it plays when the element mounts. `data-leaving`
+ * is on the picture of something that closed (motion.ts): it plays the same move
+ * back. Both start from `--motion-from-*` when they interrupt each other.
  */
-@keyframes ui-pop-in {
+[data-motion] {
+  --motion-away: none;
+  animation: ui-in var(--motion-open) var(--ease-out);
+}
+[data-motion][data-leaving] {
+  animation: ui-out var(--motion-close) var(--ease-exit) forwards !important;
+  transition: none !important;
+}
+[data-leaving],
+[data-leaving] * {
+  pointer-events: none !important;
+}
+/* A picture is still: nothing in it starts over. */
+[data-leaving] * {
+  animation: none !important;
+  transition: none !important;
+}
+
+@keyframes ui-in {
   from {
-    opacity: 0;
-    transform: scale(0.96);
+    opacity: var(--motion-from-opacity, 0);
+    transform: var(--motion-from-transform, var(--motion-away));
   }
 }
-@keyframes ui-pop-out {
+@keyframes ui-out {
+  from {
+    opacity: var(--motion-from-opacity, 1);
+    transform: var(--motion-from-transform, none);
+  }
   to {
     opacity: 0;
-    transform: scale(0.97);
+    transform: var(--motion-away);
   }
 }
 @keyframes ui-fade-in {
   from {
-    opacity: 0;
+    opacity: var(--motion-from-opacity, 0);
   }
 }
 @keyframes ui-fade-out {
+  from {
+    opacity: var(--motion-from-opacity, 1);
+  }
   to {
     opacity: 0;
   }
+}
+
+/* (Opacity only: the element may be placed with a transform of its own.) */
+[data-motion='fade'] {
+  animation-name: ui-fade-in;
+}
+[data-motion='fade'][data-leaving] {
+  animation-name: ui-fade-out !important;
+}
+[data-motion='rise'] {
+  --motion-away: translateY(10px) scale(0.985);
+}
+[data-motion='drop'] {
+  --motion-away: translateY(-10px) scale(0.985);
+}
+[data-motion='left'] {
+  --motion-away: translateX(-12px);
+}
+[data-motion='right'] {
+  --motion-away: translateX(12px);
+}
+[data-motion='corner'] {
+  --motion-away: scale(0.92);
+}
+[data-motion='dialog'] {
+  --motion-away: translateY(12px) scale(0.97);
+}
+
+/* Menus, popovers, select lists, tooltips: they grow out of what opened them (Radix gives origin and side). */
+[data-motion='pop'] {
+  --motion-away: scale(0.95);
+  animation-duration: var(--motion-open-fast);
+}
+[data-motion='pop'][data-side='bottom'] {
+  --motion-away: translateY(-6px) scale(0.95);
+}
+[data-motion='pop'][data-side='top'] {
+  --motion-away: translateY(6px) scale(0.95);
+}
+[data-motion='pop'][data-side='right'] {
+  --motion-away: translateX(-6px) scale(0.95);
+}
+[data-motion='pop'][data-side='left'] {
+  --motion-away: translateX(6px) scale(0.95);
+}
+[data-motion='pop'][data-leaving] {
+  animation-duration: var(--motion-close-fast) !important;
+}
+/* Tooltips that open instantly while moving between targets only fade. */
+[data-motion='pop'][data-state='instant-open'] {
+  --motion-away: none;
+  animation-duration: 80ms;
+}
+
+/*
+ * Full-size screens (shell/CoverScreen.tsx sets --screen-from: which side the
+ * next screen comes from). Going from one screen to another, the new one comes
+ * in over the old one, which stays as it is underneath until it is covered.
+ */
+[data-motion='screen'] {
+  --motion-away: translateX(var(--screen-from, 0)) translateY(var(--screen-rise, 14px));
+  /* Solid well before it has arrived: two full pages of text are never read through each other. */
+  animation:
+    ui-slide-in var(--motion-open) var(--ease-panel),
+    ui-fade-in 70ms linear;
+}
+@keyframes ui-slide-in {
+  from {
+    transform: var(--motion-from-transform, var(--motion-away));
+  }
+}
+[data-motion='screen'][data-leaving][data-covered] {
+  animation: ui-stay var(--motion-open) !important;
+  z-index: 19;
+}
+@keyframes ui-stay {
+  from,
+  to {
+    opacity: var(--motion-from-opacity, 1);
+    transform: var(--motion-from-transform, none);
+  }
+}
+
+/* What a tab shows comes in with a short fade (a panel kept mounted replays it each time it shows). */
+.ui-swap {
+  animation: ui-fade-in var(--motion-open-fast) var(--ease-out);
+}
+
+/* Toasts: the stack makes room, the toast comes up from below and leaves to the side. */
+.ui-toast {
+  animation: ui-toast-in var(--motion-open) var(--ease-out);
+}
+.ui-collapse[data-state='closed'] .ui-toast {
+  transform: translateX(20px);
+  transition: transform var(--motion-close) var(--ease-exit);
 }
 @keyframes ui-toast-in {
   from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
-  }
-}
-@keyframes ui-toast-out {
-  to {
-    opacity: 0;
-    transform: translateX(12px);
+    transform: translateY(12px);
   }
 }
 
-/* Menus, popovers, select lists */
-.ui-pop[data-state='open'],
-.ui-pop[data-state='delayed-open'] {
-  animation: ui-pop-in 140ms var(--ease-out);
+/* Collapse: opens to its content's size. */
+.ui-collapse {
+  display: grid;
+  min-width: 0;
+  opacity: 1;
 }
-.ui-pop[data-state='closed'] {
-  animation: ui-pop-out 90ms ease-in forwards;
+.ui-collapse[data-axis='y'] {
+  grid-template: 1fr / minmax(0, 1fr);
 }
-/* Tooltips that open instantly while moving between targets only fade. */
-.ui-pop[data-state='instant-open'] {
-  animation: ui-fade-in 80ms ease-out;
+.ui-collapse[data-axis='x'] {
+  grid-template: minmax(0, 1fr) / 1fr;
+  flex-shrink: 0;
 }
-
-/* Dialog overlay and content */
-.ui-fade[data-state='open'] {
-  animation: ui-fade-in 160ms var(--ease-out);
+.ui-collapse > * {
+  min-width: 0;
 }
-.ui-fade[data-state='closed'] {
-  animation: ui-fade-out 110ms ease-in forwards;
+.ui-collapse[data-axis='x'] > * {
+  display: flex;
 }
-.ui-dialog[data-state='open'] {
-  animation: ui-pop-in 160ms var(--ease-out);
+.ui-collapse[data-axis='x'][data-anchor='end'] > * {
+  justify-content: flex-end;
 }
-.ui-dialog[data-state='closed'] {
-  animation: ui-pop-out 110ms ease-in forwards;
+.ui-collapse[data-axis='y'][data-anchor='end'] > * {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
 }
-
-/* Toasts */
-.ui-toast[data-state='open'] {
-  animation: ui-toast-in 160ms var(--ease-out);
+.ui-collapse[data-moving] {
+  transition:
+    grid-template var(--motion-open) var(--ease-panel),
+    margin var(--motion-open) var(--ease-panel),
+    opacity var(--motion-open) var(--ease-out);
 }
-.ui-toast[data-state='closed'] {
-  animation: ui-toast-out 140ms ease-in forwards;
+.ui-collapse[data-moving][data-state='closed'] {
+  transition-duration: var(--motion-close);
 }
-
-/* Collapsible sections: no height animation (keeps inspector layout crisp), only a fade. */
-.ui-collapse[data-state='open'] {
-  animation: ui-fade-in 120ms var(--ease-out);
+.ui-collapse[data-moving] > * {
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: var(--collapse-bleed, 0px);
+}
+.ui-collapse[data-axis='y'][data-state='closed'] {
+  grid-template: 0fr / minmax(0, 1fr);
+  margin-top: calc(-1 * var(--collapse-gap, 0px));
+  opacity: 0;
+}
+.ui-collapse[data-axis='x'][data-state='closed'] {
+  grid-template: minmax(0, 1fr) / 0fr;
+  margin-left: calc(-1 * var(--collapse-gap, 0px));
+  opacity: 0;
+}
+@starting-style {
+  .ui-collapse[data-axis='y'][data-moving] {
+    grid-template: 0fr / minmax(0, 1fr);
+    margin-top: calc(-1 * var(--collapse-gap, 0px));
+    opacity: 0;
+  }
+  .ui-collapse[data-axis='x'][data-moving] {
+    grid-template: minmax(0, 1fr) / 0fr;
+    margin-left: calc(-1 * var(--collapse-gap, 0px));
+    opacity: 0;
+  }
 }

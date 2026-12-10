@@ -32,6 +32,8 @@ import {
   SegmentedControl,
   Slider,
   Tooltip,
+  motionRef,
+  Collapse,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useSceneStore } from '@/store/scene'
@@ -252,7 +254,7 @@ export function WorkbenchStage({ effect }: { effect: WorkbenchEffect }) {
         <canvas ref={canvasRef} className={cn('absolute inset-0 block', setup?.pixel && '[image-rendering:pixelated]')} aria-label={doc ? `${doc.name}, playing on the stage` : 'The stage'} role="img" />
         <div ref={flashRef} aria-hidden className="pointer-events-none absolute inset-0 opacity-0" data-testid="workbench-flash" />
         {stillTrail ? (
-          <div className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md border border-line bg-panel/90 py-1 pr-1 pl-2.5 text-xs text-fg-muted shadow-sm" data-testid="workbench-trail-hint">
+          <div ref={motionRef} data-motion="drop" className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md border border-line bg-panel/90 py-1 pr-1 pl-2.5 text-xs text-fg-muted shadow-sm" data-testid="workbench-trail-hint">
             Its trail shows while it moves
             <Button size="sm" variant="secondary" icon={Move} onClick={() => workbenchStore.getState().set({ motion: moves ?? 'line' })}>
               {moves === 'swing' ? 'Swing it' : 'Move it'}
@@ -260,7 +262,7 @@ export function WorkbenchStage({ effect }: { effect: WorkbenchEffect }) {
           </div>
         ) : null}
         {holding && beforeDoc ? (
-          <span className="pointer-events-none absolute top-2 left-2 rounded-md border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs text-warning" data-testid="workbench-before">
+          <span ref={motionRef} data-motion="fade" className="pointer-events-none absolute top-2 left-2 rounded-md border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs text-warning" data-testid="workbench-before">
             Before your changes
           </span>
         ) : null}
@@ -283,7 +285,9 @@ export function WorkbenchStage({ effect }: { effect: WorkbenchEffect }) {
           onValueChange={(v) => workbenchStore.getState().set({ speed: Number(v) as Speed })}
         />
       </div>
-      {takesOpen ? <TakesStrip effect={effect} setup={setup} /> : null}
+      <Collapse open={takesOpen}>
+        <TakesStrip effect={effect} setup={setup} />
+      </Collapse>
     </div>
   )
 }

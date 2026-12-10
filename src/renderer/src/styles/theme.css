@@ -109,9 +109,20 @@
   /* Motion */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-exit: cubic-bezier(0.3, 0.2, 0.2, 1); /* leaving: answers at once, never lingers */
+  --ease-panel: cubic-bezier(0.32, 0.72, 0, 1); /* things that travel: docks, screens, sections */
 }
 
 :root {
+  /*
+   * How long things take to open and close (components/ui/README.md, Motion).
+   * Opening decelerates into place; closing is faster. Reduced motion: none.
+   */
+  --motion-open: 220ms; /* panels, screens, sections, dialogs, bars */
+  --motion-close: 160ms;
+  --motion-open-fast: 150ms; /* menus, popovers, tooltips */
+  --motion-close-fast: 100ms;
+
   /* Layout constants shared with the main process (see TITLE_BAR_HEIGHT). */
   --titlebar-height: 40px;
   color-scheme: dark;

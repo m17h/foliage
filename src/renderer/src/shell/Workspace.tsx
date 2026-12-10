@@ -12,10 +12,12 @@
  * sizes in pixels (layout-store) and converts. User drags update the pixel
  * sizes; everything else (mount, showing/hiding panels, window resizes,
  * resets) re-applies them, with the viewport taking the remaining space and
- * never shrinking below its minimum.
+ * never shrinking below its minimum. Showing, hiding and resets are drawn as a
+ * move (dock-motion.ts) over a layout that is final from the start.
  */
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import { Group, Panel, Separator, useGroupRef } from 'react-resizable-panels'
 import type { GroupImperativeHandle, Layout, LayoutChangedMeta } from 'react-resizable-panels'
 import { cn } from '@/lib/cn'
@@ -27,6 +29,7 @@ import { selectActiveThread, useAgentStore } from '@/store/agent'
 import { Viewport } from '@/viewport/Viewport'
 import { BottomDock } from './BottomDock'
 import { CoverScreen, useScreenLifecycle } from './CoverScreen'
+import { DockMotion, type DockPx } from './dock-motion'
 import { EmptyWorldCue } from './EmptyWorld'
 import {
   DOCK_SPECS,
@@ -54,61 +57,120 @@ interface AxisConfig {
   orientation: 'horizontal' | 'vertical'
   centerId: string
   centerMin: number
-  /** Side panels currently shown on this axis, in DOM order. */
-  sides: DockPanelId[]
+  /** Side panels that can show on this axis, in DOM order. */
+  order: readonly DockPanelId[]
+  /** Side panels shown now, in DOM order. */
+  sides: readonly DockPanelId[]
 }
 
+/** The Objects panel is on the left: its content slides in from there. */
+const ANCHOR_END: ReadonlySet<string> = new Set(['hierarchy'])
+
 /**
- * Keeps one Group in sync with the pixel sizes in the layout store.
- * Returns props for the Group.
+ * Keeps one Group in sync with the pixel sizes in the layout store, and moves
+ * the panels when they open, close or change size (dock-motion.ts). Returns
+ * props for the Group, and the panels to render: those shown, and those still
+ * closing.
  */
 function useDockAxis(config: AxisConfig) {
   const groupRef = useGroupRef()
   const elementRef = useRef<HTMLDivElement | null>(null)
-  const configRef = useRef(config)
   const applying = useRef(false)
 
+  // A panel that closes stays mounted until it has slid away.
+  const sidesKey = config.sides.join(',')
+  const [shownKey, setShownKey] = useState(sidesKey)
+  const [closing, setClosing] = useState<readonly DockPanelId[]>([])
+  if (shownKey !== sidesKey) {
+    setShownKey(sidesKey)
+    setClosing(config.order.filter((id) => !config.sides.includes(id) && (closing.includes(id) || shownKey.split(',').includes(id))))
+  }
+  const closingKey = closing.join(',')
+
+  const latest = useRef({ ...config, closing })
   useLayoutEffect(() => {
-    configRef.current = config
+    latest.current = { ...config, closing }
   })
 
-  const target = (): { layout: Layout; px: Partial<Sizes>; available: number } | null => {
+  /** The final sizes in px: the shown panels at theirs, closing ones at 0, the center with the rest. */
+  const target = (): { px: DockPx; sides: Partial<Sizes>; available: number } | null => {
     const element = elementRef.current
     if (!element) return null
-    const { orientation, centerId, centerMin, sides } = configRef.current
+    const { orientation, centerId, centerMin, sides, closing } = latest.current
     const size = orientation === 'horizontal' ? element.offsetWidth : element.offsetHeight
     const available = size - sides.length * SEPARATOR_PX
     if (available <= 0) return null
-    const px = fitSizes(sides, dockSizes(layoutStore.getState()), available, centerMin)
-    const layout: Layout = {}
+    const fitted = fitSizes(sides, dockSizes(layoutStore.getState()), available, centerMin)
+    const px: DockPx = {}
     let used = 0
-    for (const id of sides) {
-      const pct = ((px[id] ?? 0) / available) * 100
-      layout[id] = pct
-      used += pct
-    }
-    layout[centerId] = Math.max(0, 100 - used)
-    return { layout, px, available }
+    for (const id of sides) used += px[id] = fitted[id] ?? 0
+    for (const id of closing) px[id] = 0
+    px[centerId] = Math.max(0, available - used)
+    return { px, sides: fitted, available }
   }
 
+  /** Gives the library the final layout (once nothing is closing: a closing panel is drawn over the layout it had). */
   const apply = () => {
     const group = groupRef.current
     const next = target()
-    if (!group || !next) return
+    if (!group || !next || latest.current.closing.length) return
+    const layout: Layout = {}
+    for (const [id, px] of Object.entries(next.px)) layout[id] = (px / next.available) * 100
     const current = group.getLayout()
-    const keys = Object.keys(next.layout)
+    const keys = Object.keys(layout)
     // While a panel is being added or removed the group still has the old set; it calls back once updated.
     if (Object.keys(current).length !== keys.length || !keys.every((key) => key in current)) return
-    const off = keys.some((key) => (Math.abs((current[key] ?? 0) - (next.layout[key] ?? 0)) * next.available) / 100 > 0.75)
+    const off = keys.some((key) => (Math.abs((current[key] ?? 0) - (layout[key] ?? 0)) * next.available) / 100 > 0.1)
     if (!off) return
     applying.current = true
     try {
-      group.setLayout(next.layout)
+      group.setLayout(layout)
     } catch {
       /* the group rejected the layout (e.g. window smaller than all minimums); keep its own */
     } finally {
       applying.current = false
     }
+  }
+
+  /** Sizes on screen while nothing moves: where the next move starts. */
+  const settled = useRef<DockPx | null>(null)
+  const movedAt = useRef(0)
+  const { orientation, centerId } = config
+  const motion = useMemo(
+    () =>
+      new DockMotion({
+        axis: orientation,
+        center: centerId,
+        anchorEnd: ANCHOR_END,
+        panel: (id) => elementRef.current?.querySelector<HTMLElement>(`:scope > [data-panel][id="${id}"]`) ?? null,
+        content: (id) => elementRef.current?.querySelector<HTMLElement>(`:scope > [data-panel] [data-dock-region="${id}"]`) ?? null,
+        onSettled: (now) => {
+          if (!latest.current.closing.length) apply()
+          else if (now) flushSync(() => setClosing([]))
+          else setClosing([])
+          if (now) apply()
+        },
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `apply` reads refs only
+    [orientation, centerId],
+  )
+  useEffect(() => () => motion.dispose(), [motion])
+
+  const measure = () => {
+    const element = elementRef.current
+    return element ? (orientation === 'horizontal' ? element.offsetWidth : element.offsetHeight) : 0
+  }
+
+  /** The panels or their sizes changed (not by a drag): the final layout at once, and the way there drawn over it. */
+  const move = () => {
+    const next = target()
+    if (!next) return
+    const from = settled.current
+    settled.current = next.px
+    apply()
+    movedAt.current = measure()
+    if (from && motion.start(from, next.px)) return
+    if (latest.current.closing.length) setClosing([])
   }
 
   const onLayoutChanged = (layout: Layout, meta: LayoutChangedMeta) => {
@@ -117,40 +179,75 @@ function useDockAxis(config: AxisConfig) {
       const next = target()
       if (!next) return
       const changed: Partial<Sizes> = {}
-      for (const id of configRef.current.sides) {
+      for (const id of latest.current.sides) {
         const actual = ((layout[id] ?? 0) / 100) * next.available
-        if (Math.abs(actual - (next.px[id] ?? 0)) > 1) changed[id] = actual
+        if (Math.abs(actual - (next.sides[id] ?? 0)) > 1) changed[id] = actual
       }
       layoutStore.getState().setSizes(changed)
+      settled.current = target()?.px ?? null
       return
     }
     // Mount, panel set change, window resize: restore pixel sizes before the next paint.
-    queueMicrotask(apply)
+    queueMicrotask(() => {
+      if (motion.active) {
+        // The window changed size under a move: it ends where it was going.
+        if (measure() !== movedAt.current) motion.finish()
+        else apply()
+        return
+      }
+      apply()
+      settled.current = target()?.px ?? null
+    })
   }
 
-  const sidesKey = config.sides.join(',')
   useLayoutEffect(() => {
-    apply()
+    move()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sidesKey])
-
-  useEffect(
-    () =>
-      layoutStore.subscribe((state, prev) => {
-        if (state.revision !== prev.revision) apply()
-      }),
+  useLayoutEffect(() => {
+    if (!closingKey) apply()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  )
+  }, [closingKey])
 
-  return { groupRef, elementRef, onLayoutChanged }
+  useEffect(() => {
+    const off = layoutStore.subscribe((state, prev) => {
+      if (state.revision !== prev.revision) move()
+    })
+    // Dragging a divider is instant: grabbing one ends a running move first (before the library sees the press).
+    const onPointerDown = (event: PointerEvent) => {
+      if (!motion.active) return
+      const near = [...(elementRef.current?.querySelectorAll(':scope > .dock-sep') ?? [])].some((sep) => {
+        const r = sep.getBoundingClientRect()
+        return event.clientX > r.left - 12 && event.clientX < r.right + 12 && event.clientY > r.top - 12 && event.clientY < r.bottom + 12
+      })
+      if (near) motion.finish()
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (motion.active && event.target instanceof Element && event.target.classList.contains('dock-sep')) motion.finish()
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      off()
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [motion])
+
+  const state = (id: DockPanelId): DockPanelState => (config.sides.includes(id) ? 'open' : closing.includes(id) ? 'closing' : null)
+  return { groupRef, elementRef, onLayoutChanged, state }
 }
 
-function DockSeparator({ orientation, resets }: { orientation: 'horizontal' | 'vertical'; resets: DockPanelId }) {
+/** Null: not there. */
+type DockPanelState = 'open' | 'closing' | null
+
+function DockSeparator({ orientation, resets, state }: { orientation: 'horizontal' | 'vertical'; resets: DockPanelId; state: DockPanelState }) {
   return (
     <Separator
       disableDoubleClick
       data-reset={resets}
+      data-closing={state === 'closing' ? '' : undefined}
       className={cn('dock-sep', orientation === 'horizontal' ? 'dock-sep-v' : 'dock-sep-h')}
     />
   )
@@ -165,10 +262,10 @@ function SidePanel({ id, name, inert, children }: { id: DockPanelId; name: strin
       minSize={spec.minSize}
       maxSize={spec.maxSize}
       groupResizeBehavior="preserve-pixel-size"
-      className="bg-panel"
+      className="relative bg-panel"
       style={{ overflow: 'hidden' }}
     >
-      <div className="h-full min-h-0 min-w-0" data-dock-region={id} inert={inert}>
+      <div className="h-full min-h-0 w-full min-w-0" data-dock-region={id} inert={inert}>
         <PanelBoundary name={name}>{children}</PanelBoundary>
       </div>
     </Panel>
@@ -215,8 +312,10 @@ function CenterColumn({ bottom }: { bottom: boolean }) {
     orientation: 'vertical',
     centerId: 'viewport',
     centerMin: VIEWPORT_MIN_HEIGHT,
+    order: ['bottom'],
     sides: bottom ? ['bottom'] : [],
   })
+  const dock = axis.state('bottom')
   return (
     <Group
       id="foliage-dock-center"
@@ -230,9 +329,9 @@ function CenterColumn({ bottom }: { bottom: boolean }) {
       <Panel id="viewport" minSize={VIEWPORT_MIN_HEIGHT} style={{ overflow: 'hidden' }}>
         <ViewportArea />
       </Panel>
-      {bottom ? <DockSeparator orientation="vertical" resets="bottom" /> : null}
-      {bottom ? (
-        <SidePanel id="bottom" name="Bottom panel">
+      {dock ? <DockSeparator orientation="vertical" resets="bottom" state={dock} /> : null}
+      {dock ? (
+        <SidePanel id="bottom" name="Bottom panel" inert={dock === 'closing'}>
           <BottomDock />
         </SidePanel>
       ) : null}
@@ -240,21 +339,23 @@ function CenterColumn({ bottom }: { bottom: boolean }) {
   )
 }
 
+const SIDE_ORDER: readonly DockPanelId[] = ['hierarchy', 'inspector', 'agent']
+
 export function Workspace() {
   const panels = useEditorStore((s) => s.panels)
   // Full-size screens (Plan, Controls...) cover everything but the agent panel; what they cover must not take focus.
   const covered = useShellStore((s) => s.screen !== 'world')
   const rootRef = useRef<HTMLDivElement | null>(null)
-  const sides: DockPanelId[] = []
-  if (panels.hierarchy) sides.push('hierarchy')
-  if (panels.inspector) sides.push('inspector')
-  if (panels.agent) sides.push('agent')
+  const sides = SIDE_ORDER.filter((id) => panels[id])
 
   // The AI panel stays narrow until there is a conversation (layout-store dockSizes).
   const chatEmpty = useAgentStore((s) => selectActiveThread(s).items.length === 0)
   useLayoutEffect(() => layoutStore.getState().setAgentEmpty(chatEmpty), [chatEmpty])
 
-  const axis = useDockAxis({ orientation: 'horizontal', centerId: 'center', centerMin: VIEWPORT_MIN_WIDTH, sides })
+  const axis = useDockAxis({ orientation: 'horizontal', centerId: 'center', centerMin: VIEWPORT_MIN_WIDTH, order: SIDE_ORDER, sides })
+  const hierarchy = axis.state('hierarchy')
+  const inspector = axis.state('inspector')
+  const agent = axis.state('agent')
   useDividerReset(rootRef)
   useScreenLifecycle()
 
@@ -269,33 +370,33 @@ export function Workspace() {
         resizeTargetMinimumSize={HIT_AREA}
         className="h-full w-full"
       >
-        {panels.hierarchy ? (
-          <SidePanel id="hierarchy" name="Objects" inert={covered}>
+        {hierarchy ? (
+          <SidePanel id="hierarchy" name="Objects" inert={covered || hierarchy === 'closing'}>
             <HierarchyPanel />
           </SidePanel>
         ) : null}
-        {panels.hierarchy ? <DockSeparator orientation="horizontal" resets="hierarchy" /> : null}
+        {hierarchy ? <DockSeparator orientation="horizontal" resets="hierarchy" state={hierarchy} /> : null}
         <Panel id="center" minSize={VIEWPORT_MIN_WIDTH} style={{ overflow: 'hidden' }}>
           <div className="h-full w-full" inert={covered}>
             <CenterColumn bottom={panels.bottom} />
           </div>
         </Panel>
-        {panels.inspector ? <DockSeparator orientation="horizontal" resets="inspector" /> : null}
-        {panels.inspector ? (
-          <SidePanel id="inspector" name="Inspector" inert={covered}>
+        {inspector ? <DockSeparator orientation="horizontal" resets="inspector" state={inspector} /> : null}
+        {inspector ? (
+          <SidePanel id="inspector" name="Inspector" inert={covered || inspector === 'closing'}>
             <InspectorPanel />
           </SidePanel>
         ) : null}
-        {panels.agent ? <DockSeparator orientation="horizontal" resets="agent" /> : null}
-        {panels.agent ? (
-          <SidePanel id="agent" name="AI">
+        {agent ? <DockSeparator orientation="horizontal" resets="agent" state={agent} /> : null}
+        {agent ? (
+          <SidePanel id="agent" name="AI" inert={agent === 'closing'}>
             <AgentPanel />
           </SidePanel>
         ) : null}
       </Group>
       {SCREENS.map((screen) =>
         screen.render && screen.id !== 'world' ? (
-          <CoverScreen key={screen.id} id={screen.id}>
+          <CoverScreen key={screen.id} id={screen.id} agentPresent={agent !== null}>
             <PanelBoundary name={screen.label}>{screen.render()}</PanelBoundary>
           </CoverScreen>
         ) : null,

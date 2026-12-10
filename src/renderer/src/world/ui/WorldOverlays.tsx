@@ -23,6 +23,7 @@ import {
   Switch,
   Tooltip,
   floatingSurface,
+  motionRef,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useEditorStore } from '@/store/editor'
@@ -271,7 +272,7 @@ function EditOriginalBar() {
   if (!shown) return null
   return (
     <BottomSlot bottom={zones.stack['edit-original'] ?? 12} zones={zones}>
-    <div data-testid="edit-original-bar" className={cn(floatingSurface, 'pointer-events-auto flex h-9 max-w-full min-w-0 items-center gap-2.5 pr-1 pl-3 backdrop-blur-sm')}>
+    <div ref={motionRef} data-motion="rise" data-testid="edit-original-bar" className={cn(floatingSurface, 'pointer-events-auto flex h-9 max-w-full min-w-0 items-center gap-2.5 pr-1 pl-3 backdrop-blur-sm')}>
       <span className="size-1.5 rounded-full bg-info" aria-hidden />
       <span className="text-sm whitespace-nowrap text-fg">
         Editing <span className="font-medium">{name}</span>
@@ -296,7 +297,7 @@ function PlacingHint() {
   if (!shown) return null
   return (
     <BottomSlot bottom={(zones.stack.hint ?? 12) + 6} zones={zones}>
-      <div className="pointer-events-none max-w-full truncate rounded-full border border-line-strong bg-overlay/90 px-3 py-1 text-xs whitespace-nowrap text-fg-muted shadow-popover backdrop-blur-sm" data-testid="placing-hint">
+      <div ref={motionRef} data-motion="rise" className="pointer-events-none max-w-full truncate rounded-full border border-line-strong bg-overlay/90 px-3 py-1 text-xs whitespace-nowrap text-fg-muted shadow-popover backdrop-blur-sm" data-testid="placing-hint">
         {text}
       </div>
     </BottomSlot>
@@ -330,7 +331,7 @@ function RepeatPanel() {
   useOccupyTopLeft('repeat-panel', r.shown, 256, 220)
   if (!r.shown) return null
   return (
-    <div data-testid="repeat-panel" className={cn(floatingSurface, 'pointer-events-auto absolute top-2 left-2 z-20 flex w-64 flex-col gap-2 p-2.5 backdrop-blur-sm [--field-label-width:64px]')}>
+    <div ref={motionRef} data-motion="left" data-testid="repeat-panel" className={cn(floatingSurface, 'pointer-events-auto absolute top-2 left-2 z-20 flex w-64 flex-col gap-2 p-2.5 backdrop-blur-sm [--field-label-width:64px]')}>
       <div className="flex items-center justify-between">
         <span className="text-sm font-medium text-fg">Repeat {r.name}</span>
         <span className="text-xs text-fg-subtle tabular" data-testid="repeat-count">

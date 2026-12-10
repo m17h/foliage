@@ -17,6 +17,13 @@
 .dock-sep-h {
   height: 1px;
 }
+/* The divider of a closing panel travels with it but takes no room any more, so nothing shifts when it goes. */
+.dock-sep-v[data-closing] {
+  margin-left: -1px;
+}
+.dock-sep-h[data-closing] {
+  margin-top: -1px;
+}
 .dock-sep::after {
   content: '';
   position: absolute;
@@ -46,4 +53,9 @@
 .dock-sep:focus-visible::after {
   opacity: 1;
   transition-delay: 0ms;
+}
+
+/* Switching tabs of the bottom dock: what the tab shows fades in, the tab strip stays put. */
+.dock-tab > * > :not(header) {
+  animation: ui-fade-in var(--motion-open-fast) var(--ease-out);
 }

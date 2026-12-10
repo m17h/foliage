@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { Collapse } from './Collapse'
 import { disclosureMemory } from './disclosure-memory'
 
 export interface MoreProps {
@@ -43,16 +44,16 @@ export function More({ id, count, changed, className, children }: MoreProps) {
         className="mt-0.5 flex h-6 w-fit items-center gap-1 rounded-sm text-xs text-fg-subtle select-none hover:text-fg-muted"
         data-more={id}
       >
-        <ChevronRight size={12} strokeWidth={2} aria-hidden className={cn('shrink-0 transition-transform duration-100', open && 'rotate-90')} />
+        <ChevronRight size={12} strokeWidth={2} aria-hidden className={cn('shrink-0 transition-transform duration-200 ease-out', open && 'rotate-90')} />
         More
         {count ? <span className="text-fg-faint tabular">{count}</span> : null}
         {changed ? <span aria-label="changed" className="ml-0.5 size-1.5 rounded-full bg-accent" /> : null}
       </button>
-      {open ? (
+      <Collapse open={open} gap={4}>
         <div id={contentId} role="group" aria-label="More" className="flex flex-col gap-1">
           {children}
         </div>
-      ) : null}
+      </Collapse>
     </div>
   )
 }

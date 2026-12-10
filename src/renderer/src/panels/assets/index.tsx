@@ -60,6 +60,7 @@ import {
   PanelHeader,
   SearchInput,
   toast,
+  Collapse,
 } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
@@ -499,6 +500,16 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
     setContextPath(el ? el.getAttribute('data-path') : null)
   }
 
+  // Facts and actions of the selected file, under the list.
+  const infoNode = effectiveSelected && selectedNode?.kind === 'file' ? selectedNode : null
+  const infoBar = !infoNode ? null : isModelPath(infoNode.path) ? (
+    <ModelInfoBar node={infoNode} />
+  ) : isSpriteSource(infoNode.path) ? (
+    <AssetInfoBar node={infoNode} />
+  ) : isConvertibleModelPath(infoNode.path) ? (
+    <ConvertModelBar node={infoNode} />
+  ) : null
+
   return (
     <Panel
       ref={panelRef}
@@ -629,13 +640,7 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
                 />
               )}
               </div>
-              {effectiveSelected && selectedNode && selectedNode.kind === 'file' && isModelPath(selectedNode.path) ? (
-                <ModelInfoBar node={selectedNode} />
-              ) : effectiveSelected && selectedNode && selectedNode.kind === 'file' && isSpriteSource(selectedNode.path) ? (
-                <AssetInfoBar node={selectedNode} />
-              ) : effectiveSelected && selectedNode && selectedNode.kind === 'file' && isConvertibleModelPath(selectedNode.path) ? (
-                <ConvertModelBar node={selectedNode} />
-              ) : null}
+              <Collapse open={infoBar !== null}>{infoBar}</Collapse>
             </div>
           </ContextMenuTrigger>
           <ContextMenuContent className="min-w-52">{menuFor(contextNode, currentFolder)}</ContextMenuContent>

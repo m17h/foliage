@@ -5,7 +5,7 @@
 import { Component } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
 import { CircleAlert, RotateCcw } from 'lucide-react'
-import { Button } from '@/components/ui'
+import { Button, motionRef } from '@/components/ui'
 
 interface PanelBoundaryProps {
   /** Shown in the error state, e.g. "Inspector". */
@@ -89,7 +89,7 @@ export class OverlayBoundary extends Component<OverlayBoundaryProps, PanelBounda
     if (!error) return <PanelContents key={generation}>{this.props.children}</PanelContents>
     return (
       <div className="pointer-events-none absolute inset-x-0 bottom-4 z-40 flex justify-center px-3">
-        <div className="pointer-events-auto flex max-w-[min(520px,100%)] items-start gap-2.5 rounded-lg border border-line-strong bg-overlay/95 py-2 pr-2 pl-3 shadow-popover backdrop-blur-sm" role="alert" data-testid="overlay-error">
+        <div ref={motionRef} data-motion="rise" className="pointer-events-auto flex max-w-[min(520px,100%)] items-start gap-2.5 rounded-lg border border-line-strong bg-overlay/95 py-2 pr-2 pl-3 shadow-popover backdrop-blur-sm" role="alert" data-testid="overlay-error">
           <CircleAlert size={15} strokeWidth={1.75} aria-hidden className="mt-0.5 shrink-0 text-danger" />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <p className="text-xs font-medium text-fg">{this.props.name} stopped working. Your changes are kept.</p>

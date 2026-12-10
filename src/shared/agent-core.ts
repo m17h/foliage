@@ -245,11 +245,10 @@ restyles these by hand, also in the paused game: keep what they set by hand
 \`widget\` inside a UI file. Built-in GameRules and Hud screens are quickest; to
 change them beyond ScreenStyle, \`ui_screen\` \`from: "title"\` (topic \`ui\`).
 
-**Items, stats and lists of things** (weapons, enemies, levels, cars, cards, shop stock,
-dialogue): game data, the user's own tables in \`data/<id>.data.json\` (fields they name and
-type, one row per line) and inventories in \`data/<id>.inventory.json\` (spaces, slots, stats);
-code reads \`game.data.get(table, id)\` and \`game.inventories.get(kind)\`. The user tunes them on the
-Data screen while playing; keep what they set (topic \`data\`).
+**Items, stats, lists of things** (gear, enemies, cars, cards): game data, the user's
+tables (\`data/<id>.data.json\`, fields they name) and inventories (\`data/<id>.inventory.json\`:
+spaces, slots, stats); code: \`game.data.get(table, id)\`, \`game.inventories.get(kind)\`. The
+user tunes them on the Data screen while playing; keep what they set (topic \`data\`).
 
 **A map.** A world or dungeon map is a tilemap (rooms and roads:
 \`tilemap_edit\`); a 3D map is a terrain (\`terrain_view\`). Plans and quests
@@ -301,8 +300,8 @@ export const LAYOUT_CORE = `## Project layout
 (input actions), \`behaviors/<Name>.ts\` (one behavior each), \`game.ts\`
 (optional, game-wide), \`assets/\` (models, images, \`*.material.json\`,
 \`*.effect.json\`, \`*.sound.json\`, reusable objects in \`assets/objects/\`),
-\`terrains/\`, \`sliders.json\`, \`boards/\`, \`ui/\` (menus and screens), \`data/\` (game data:
-tables and inventories). A new project holds a camera
+\`terrains/\`, \`sliders.json\`, \`boards/\`, \`ui/\` (menus and screens), \`data/\` (tables,
+inventories). A new project holds a camera
 (\`main-camera\`) and a light, nothing else.`
 
 export const SCENE_CORE = `## Scene files

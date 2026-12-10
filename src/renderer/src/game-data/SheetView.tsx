@@ -36,7 +36,7 @@ import { useDataUi } from './ui-store'
 import { ValueControl, valueText } from './ValueControl'
 
 const ROW_H = 32
-const widthOf = (f: DataField, title: boolean): number => (title ? 220 : f.type === 'text' ? (f.long ? 260 : 170) : f.type === 'list' ? 150 : f.type === 'yesno' ? 96 : f.type === 'number' ? 112 : 160)
+const widthOf = (f: DataField, title: boolean): number => (title ? 220 : f.type === 'text' ? (f.long ? 260 : 170) : f.type === 'list' ? 150 : f.type === 'yesno' ? 96 : f.type === 'number' ? (f.unit ? 140 : 112) : 160)
 
 export function SheetView({ id, path, table, rows }: { id: string; path: string; table: DataTable; rows: DataRow[] }) {
   const files = useGameData((s) => s.files)
@@ -232,7 +232,6 @@ function ColumnHeader({ tableId, field, sticky, open: openAtFirst, onClosed, onK
           <button type="button" title={field.description ? `${fieldLabel(field)}: ${field.description}` : `${fieldLabel(field)} (${FIELD_TYPE_INFO[field.type].label}): its settings`} className={cn('flex h-full min-w-0 flex-1 items-center gap-1.5 px-2 hover:bg-hover hover:text-fg', field.type === 'number' && 'flex-row-reverse')}>
             <Icon size={12} strokeWidth={1.75} aria-hidden className="shrink-0 text-fg-subtle" />
             <span className="truncate font-medium">{fieldLabel(field)}</span>
-            {field.type === 'number' && field.unit ? <span className="shrink-0 text-fg-subtle">{field.unit}</span> : null}
           </button>
         </PopoverTrigger>
         <PopoverContent padded={false} className="w-auto">

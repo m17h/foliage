@@ -229,7 +229,7 @@ function Item({ entry, selected }: { entry: DataEntry; selected: boolean }) {
   const doc = entry.doc
   const icon = doc?.icon ?? (entry.kind === 'table' ? 'table' : 'box')
   const Icon = DATA_ICON[icon]
-  const count = !doc ? '!' : entry.kind === 'table' ? String((doc as DataTable).rows.length) : (doc as InventoryKind).slots.length ? `${(doc as InventoryKind).slots.length} slots` : `${(doc as InventoryKind).spaces}`
+  const count = !doc ? '!' : entry.kind === 'table' ? String((doc as DataTable).rows.length) : (doc as InventoryKind).slots.length ? `${(doc as InventoryKind).slots.length} ${(doc as InventoryKind).slots.length === 1 ? 'slot' : 'slots'}` : `${(doc as InventoryKind).spaces}`
   const title = doc?.name || entry.id
   return (
     <ContextMenu>

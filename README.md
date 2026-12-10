@@ -75,8 +75,8 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   is answered with what is allowed there. Projects also carry a short
   `AGENTS.md` for agents working outside the editor.
 - **One window, several screens.** The title-bar switcher moves between the
-  World (the scene editor and the game), the Plan (Mod+B) and the Controls
-  (Mod+6). Screens cover the scene editor but leave the agent panel beside
+  World (the scene editor and the game), the Plan (Mod+B), the Controls
+  (Mod+6) and the Data (Mod+8). Screens cover the scene editor but leave the agent panel beside
   them; the sprite sheet editor opens the same way for one image or sheet.
   The world gets the room by default: the bottom dock (Assets, Console)
   starts closed, the AI panel stays narrow until a conversation starts (or
@@ -892,6 +892,46 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   `engine_reference("sliders")`, and checks every control by moving it to both
   ends and comparing: pictures for looks, play tests for speeds and timing. See `src/shared/sliders`, `src/renderer/src/sliders`,
   `src/runtime/sliders`.
+- **Game data: the game's own tables and inventories (the Data screen).**
+  A table is `data/<id>.data.json` (`foliage.data`, `src/shared/game-data/format.ts`):
+  fields the user names and types (number with range and unit, text, yes or
+  no, choice, color, a picture or other project file, a link to a row of a
+  table, a list of values or of small records), each with a code name that
+  stays when the label changes, and rows (`id` plus values; a missing value
+  reads as the field's default), one field and one row per line. An
+  inventory kind is `data/<id>.inventory.json` (`foliage.inventory`): spaces
+  (a limit or growing), the tables it holds, named slots that take rows of
+  some tables (optionally only where a choice field is one of some values),
+  stats that add up what is in the slots and can change a behavior setting of
+  the owner (Health max, a motor's run speed), where things taken off go, what
+  a game starts with, and where a slot's thing shows on a character (`shows`,
+  for Equipment on characters). Both are checked when read (the file check
+  answers Claude), versioned with migrations. The Data screen (title bar ›
+  Data, Mod+8; `src/renderer/src/game-data`) lists tables and inventories;
+  a table is a list (pictures, names and key stats beside the selected row's
+  form, fields changed in place from their names) or a sheet (spreadsheet
+  keys: arrows, Enter or F2, type to replace, Tab, Delete, copy and paste,
+  Ctrl+D); starting points (items, weapons, armor, enemies, skills,
+  characters, levels, dialogue, vehicles, upgrades, cards, buildings; bag,
+  equipment, hotbar, garage, parts) are only starts. Fields and rows made on
+  the screen take their code names from their first names. Every change is
+  one undo step on the screen and in the world's Ctrl+Z, saved at once, sent
+  to a running or paused game (`set-data`; the editor sends every table when a
+  game starts), and told to Claude cell by cell with its next message; undo
+  takes back only what its step changed (`shared/game-data/merge.ts`). Game
+  code reads `game.data` (`get`, `rows`, `find`, `where`, `follow`, `item`,
+  `set` for the run, `on`; rows typed for the type check from
+  `.foliage/types/game-data.d.ts`) and `game.inventories` (per kind and owner:
+  add, remove, move, equip, unequip, use, stat), saved with progress
+  (Continue, Restart level and New game act on them, `runtime/data`). Pickup
+  gives items (and puts them on), Chest gives one, a key item held counts as
+  the counter of its name, and behavior parameters of type `data` pick a row,
+  table or inventory with pictures. UI documents read `tables.*` and
+  `inventories.*` (another owner's with `.of.<owner>`), show item pictures in
+  lists, and their buttons use, equip, take off, drop and buy items; "Make an
+  inventory screen" writes one opened by an "Inventory" action (I, Back).
+  Claude reads `engine_reference("data")`. See
+  `docs/design/2026-12-10-game-data.md`.
 - **Screen filters are the project's own post-processing.** A filter is a
   small GLSL program in `filters/<id>.filter.json` (`foliage.filter`) drawn
   over the whole finished picture, after the built-in look (bloom, grade,

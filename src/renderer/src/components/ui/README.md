@@ -148,3 +148,6 @@ return <Appear motion="drop" className="absolute top-2 …">…</Appear>      //
 | Tuning | the panel of the project's own controls (View › Tuning, Mod+7) | Sliders panel |
 | Game, Here | the Tuning panel's two views: the whole game; what is selected and this scene ("Use across the game", "Only here") | global, local |
 | screen filter | the project's own post-processing over the whole picture (`filters/*.filter.json`, the Look's Screen filters) | shader, post effect |
+| game data, Data | the project's own tables and inventories (`data/`), and the screen that shows them (title bar › Data, Mod+8) | database |
+| table, row, field | a table of game data ("Weapons"); one of its rows ("Iron sword"; buttons use the table's own word: "Add weapon"); a field is one of its named values ("Attack") | entry, record, column, property |
+| inventory, space, slot | an inventory kind ("Bag", "Gear"); a space holds one kind of thing (or a stack of it); a slot is a named place for one thing ("Head") | container, cell |

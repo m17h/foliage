@@ -155,11 +155,10 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
     const before = thread.items.length
     const store = agentStore.getState()
     textareaRef.current?.focus()
-    if (running ? queue || limited : thread.finishing || thread.queue.length > 0) {
+    // After a stop, what the user writes now goes first; what waits follows once Claude has answered it.
+    if (running ? queue || limited : thread.finishing) {
       setDraft(thread.id, '')
       store.enqueue(text)
-      // Writing again after a stop is going on: what waits goes first, then this.
-      if (!running) void store.resumeQueue(thread.id)
       return
     }
     setDraft(thread.id, '')

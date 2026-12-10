@@ -169,6 +169,17 @@ describe('steering and queueing while Claude works', () => {
     expect(sends().map((r) => r.text)).toEqual(['one', 'two'])
   })
 
+  it('after a stop, what the user writes goes first and the queue follows it', async () => {
+    const id = store().activeThreadId
+    await store().send('one')
+    store().enqueue('two')
+    await ends(id, 'interrupted')
+    await store().send('no, like this')
+    expect(sends().map((r) => r.text)).toEqual(['one', 'no, like this'])
+    await ends(id)
+    expect(sends().map((r) => r.text)).toEqual(['one', 'no, like this', 'two'])
+  })
+
   it('a message that could not be sent keeps its place, and says why', async () => {
     const id = store().activeThreadId
     await store().send('one')

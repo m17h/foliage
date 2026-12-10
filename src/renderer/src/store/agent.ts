@@ -49,6 +49,7 @@ import { sceneStore } from './scene'
 import { editorStateContext } from './agent-editor-state'
 import { forgetHandEdits, startHandEdits, takeHandEdits, type HandEditsTaken } from './hand-edits'
 import { bindTurn, draftScope, endTurn, holdScope, releaseScope, setDraftScope } from './pixel-scope'
+import { dirOfThread, experimentOfThread, noteTurnStart, takeRecap, threadInView, turnWasAway, useExperiments } from './experiments'
 
 // --- chat model -------------------------------------------------------------
 
@@ -460,7 +461,7 @@ export interface AgentState {
   /** Claude Code's installation (`refresh`: check it again now, not the answer kept for the session). */
   refreshStatus(refresh?: boolean): Promise<void>
   /** Sends a message (default: in the active conversation). Resolves false if it was not accepted. */
-  send(text: string, options?: { threadId?: string; context?: AgentEditorContext | null; limit?: PixelScope | null; review?: { members: string[] } }): Promise<boolean>
+  send(text: string, options?: { threadId?: string; context?: AgentEditorContext | null; limit?: PixelScope | null; review?: { members: string[] }; shown?: string }): Promise<boolean>
   /** Hands a message to the reply in progress: Claude reads it at its next step. Without a reply in progress it is sent. */
   steer(text: string, threadId?: string): Promise<boolean>
   /** Keeps a message until the reply in progress ends, then sends it. */
@@ -516,6 +517,19 @@ export function replyRestoreRequest(item: ReplyEnd): AgentRestoreRequest {
   return item.redo
     ? { target: item.redo, from: item.before, to: item.after, expected: item.before, reply: item.turnId, redo: true }
     : { target: item.before, from: item.before, to: item.after, expected: item.after, reply: item.turnId }
+}
+
+/** A restore of a reply made in an experiment: its restore points are the copy's. */
+function withExperiment(threadId: string, request: AgentRestoreRequest): AgentRestoreRequest {
+  const experiment = experimentOfThread(threadId)
+  return experiment ? { ...request, experiment: experiment.id } : request
+}
+
+/** Saves what the editor of the conversation's folder holds: this window's, or the hidden one's. */
+async function flushFor(threadId: string): Promise<{ ok: boolean; unsaved: { what: string; path: string | null; error: string | null }[] }> {
+  if (threadInView(threadId)) return flushEditorSaves()
+  const result = await bridge.invoke('experiments:flush', dirOfThread(threadId) ?? '').catch((err: unknown) => ({ ok: false as const, error: err instanceof Error ? err.message : String(err) }))
+  return result.ok ? { ok: true, unsaved: [] } : { ok: false, unsaved: [{ what: 'the experiment', path: null, error: result.error }] }
 }
 
 /** What the editor did during each reply (turn id), kept to send again when saving after it is retried. */
@@ -667,18 +681,23 @@ export const useAgentStore = create<AgentState>((set, get) => {
       }
 
       updateThread(threadId, (t) => ({ ...t, running: true, startedAt: Date.now(), open: true, question: null }))
+      // An experiment's conversation works in its copy, which may be open in a hidden editor (store/experiments.ts).
+      const experiment = experimentOfThread(threadId)
+      const inView = threadInView(threadId)
       // The agent reads project files from disk, and the restore point saved before it works
       // must hold what the user sees: write every edit the editor still holds, or don't send.
-      const saves = await flushEditorSaves().catch((err: unknown) => ({ ok: false, unsaved: [{ what: 'your work', path: null, error: err instanceof Error ? err.message : String(err) }] }))
+      const saves = inView
+        ? await flushEditorSaves().catch((err: unknown) => ({ ok: false, unsaved: [{ what: 'your work', path: null, error: err instanceof Error ? err.message : String(err) }] }))
+        : await bridge.invoke('experiments:flush', dirOfThread(threadId) ?? '').then((r) => (r.ok ? { ok: true, unsaved: [] } : { ok: false, unsaved: [{ what: 'the experiment', path: null, error: r.error }] }), () => ({ ok: true, unsaved: [] }))
       if (!saves.ok) {
         return notice(`${describeUnsaved(saves)} Your message wasn't sent: Claude would work on files that don't match what you see. Fix that, then press Send again.`)
       }
 
       updateThread(threadId, (t) => ({
         ...t,
-        title: !t.renamed && !t.items.some((i) => i.kind === 'user') ? titleFrom(trimmed) : t.title,
+        title: !t.renamed && !t.items.some((i) => i.kind === 'user') ? titleFrom(options.shown ?? trimmed) : t.title,
         updatedAt: Date.now(),
-        items: [...t.items, { kind: 'user', id: localId('user'), ...(options.review ? { text: `Check that ${options.review.members.map((m) => `“${m}”`).join(' and ')} fit together`, review: options.review } : { text: trimmed }) }],
+        items: [...t.items, { kind: 'user', id: localId('user'), ...(options.review ? { text: `Check that ${options.review.members.map((m) => `“${m}”`).join(' and ')} fit together`, review: options.review } : { text: options.shown ?? trimmed }) }],
       }))
 
       let hand: HandEditsTaken | null = null
@@ -699,17 +718,22 @@ export const useAgentStore = create<AgentState>((set, get) => {
         // What the user changed by hand since this conversation's last message (none with its first).
         hand = takeHandEdits(threadId)
         holdScope(threadId, limit)
+        // Moved into an experiment: a new session in the copy, told what was said before.
+        const recap = takeRecap(threadId)
+        noteTurnStart(threadId, inView)
         const result = await bridge.invoke('agent:send', {
           threadId,
           provider: thread.provider,
-          text: trimmed,
+          text: recap ? `${recap}\n\n${trimmed}` : trimmed,
           ...now.settings,
           title: now.title,
           ...(options.review ? { review: true } : {}),
+          ...(experiment ? { experiment: experiment.id } : {}),
           // Main forgets conversations when the app restarts; the provider keeps the session.
-          ...(now.sessionId ? { resume: { sessionId: now.sessionId, totals: now.sessionTotals } } : {}),
+          ...(now.sessionId && !recap ? { resume: { sessionId: now.sessionId, totals: now.sessionTotals } } : {}),
           context: {
-            ...(options.context ?? editorContext()),
+            // What the user looks at is told only when it is what this conversation works in.
+            ...(options.context ?? (inView ? editorContext() : { scenePath: null, selection: [] })),
             // Claude is told which of its replies the user undid since (and which files are back).
             ...(undone.length ? { undone } : {}),
             ...(hand.lines.length ? { handEdits: hand.lines } : {}),
@@ -736,7 +760,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
       }
       if (!thread.running) return get().send(trimmed, { threadId })
       const id = crypto.randomUUID()
-      const context = editorContext()
+      const context: AgentEditorContext = threadInView(threadId) ? editorContext() : { scenePath: null, selection: [] }
       updateThread(threadId, (t) => ({ ...t, updatedAt: Date.now(), items: [...t.items, { kind: 'user', id, text: trimmed, steer: 'sending' }] }))
       // Claude looks at the files next: they should hold what the user sees. A document that can't be saved is said with the next full message.
       await flushEditorSaves().catch(() => undefined)
@@ -904,7 +928,10 @@ export const useAgentStore = create<AgentState>((set, get) => {
 
     async finishReply(threadId, turnId) {
       // What the editor changed for Claude, and for the user by hand, during the reply (kept for a retry).
-      const tracked = finishTurnEdits(threadId, turnId)
+      let tracked = finishTurnEdits(threadId, turnId)
+      // Its editor was (also) another one: every editor says which files it wrote for this reply.
+      const away = turnWasAway(threadId)
+      if (away) tracked = { ai: await bridge.invoke('experiments:replyWrites', turnId).catch(() => [] as string[]), user: [], others: [], actions: {} }
       if (tracked || !replyReports.has(turnId)) replyReports.set(turnId, tracked)
       while (replyReports.size > 100) replyReports.delete(replyReports.keys().next().value!)
       const report = replyReports.get(turnId) ?? null
@@ -913,7 +940,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
       try {
         if (item?.kind !== 'reply-end') return
         // What Claude did through the editor (engine tools) is in the editor's stores until written.
-        const saves = await flushEditorSaves()
+        const saves = await flushFor(threadId)
         if (!saves.ok) {
           // The restore point after the reply must hold what the user sees: not taken until saving works.
           updateReply(threadId, item.id, { blocked: `${describeUnsaved(saves)} The undo point after this reply can't be saved until it is.` })
@@ -937,9 +964,9 @@ export const useAgentStore = create<AgentState>((set, get) => {
       const item = findReply(threadId, itemId)
       if (!item) return { ok: false, error: 'This reply is no longer in the conversation.' }
       // The preview must show the files as the user sees them.
-      const saves = await flushEditorSaves()
+      const saves = await flushFor(threadId)
       if (!saves.ok) return { ok: false, error: `${describeUnsaved(saves)} Fix that, then try again.` }
-      try { return await bridge.invoke('agent:planRestore', replyRestoreRequest(item)) } catch (err) {
+      try { return await bridge.invoke('agent:planRestore', withExperiment(threadId, replyRestoreRequest(item))) } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) }
       }
     },
@@ -949,11 +976,11 @@ export const useAgentStore = create<AgentState>((set, get) => {
       if (!item) return { ok: false, error: 'This reply is no longer in the conversation.' }
       if (get().threads.some((t) => t.running || t.finishing)) return { ok: false, error: 'Claude is still working. Wait for it to finish, or press Stop, then try again.' }
       // Nothing the editor still holds may be written over the files put back, and none of it may be lost.
-      const saves = await flushEditorSaves()
+      const saves = await flushFor(threadId)
       if (!saves.ok) return { ok: false, error: `${describeUnsaved(saves)} Nothing was changed. Fix that, then try again.` }
       try {
         // Bound to what the user confirmed: if the files moved on since, nothing is written.
-        const result = await bridge.invoke('agent:restore', { ...replyRestoreRequest(item), include: confirmed.include, seen: confirmed.plan.seen })
+        const result = await bridge.invoke('agent:restore', withExperiment(threadId, { ...replyRestoreRequest(item), include: confirmed.include, seen: confirmed.plan.seen }))
         if (!result.ok) return result
         if (result.value.stale) return { ok: true, value: { stale: result.value.plan } }
         const { restored, failed, savedAs } = result.value
@@ -1036,14 +1063,15 @@ export function startAgentEvents(): () => void {
 
   // Conversations belong to a project folder: the ones of the project that opens are kept on this computer.
   const saves = startConversationSaves(agentStore)
-  const unsubscribeProject = projectStore.subscribe((state, previous) => {
-    const path = state.project?.path ?? null
-    if (path === (previous.project?.path ?? null)) return
+  // The game's, also while one of its experiments is in view (store/experiments.ts).
+  const unsubscribeProject = useExperiments.subscribe((state, previous) => {
+    const path = state.home
+    if (path === previous.home) return
     saves.leave()
     agentStore.getState().reset()
     if (!path) return
     void bridge.invoke('agent:listConversations').then((list) => {
-      if (projectStore.getState().project?.path !== path) return
+      if (useExperiments.getState().home !== path) return
       saves.enter(path)
       agentStore.getState().addKept(list)
     }).catch(() => saves.enter(path))

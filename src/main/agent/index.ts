@@ -13,6 +13,8 @@ import { replyLedger } from './reply-ledger'
 import { pruneReviews, writeReviewFiles } from './review-files'
 import { pruneRefused } from './scene-lock-guard'
 import { editorWriteSeq, pathKey } from '../project/editor-writes'
+import { agentExperiments, currentHome, registerExperimentsIpc, shutdownExperiments } from '../experiments'
+import { samePath } from '../experiments/registry'
 
 /** Local listeners of agent events (the development live benchmark); the chat panel gets them over IPC. */
 const listeners = new Set<(event: AgentEvent) => void>()
@@ -30,8 +32,14 @@ function conversationsOf(projectDir: string): ConversationStore {
   if (!store) conversationStores.set(dir, (store = new ConversationStore(dir)))
   return store
 }
-const claude = new ClaudeProvider({ emit: (event) => { emit('agent:event', event); for (const listener of listeners) listener(event) }, invokeEngine, getProjectDir: () => getCurrentProject()?.path ?? null, connections: agentConnections,
+/** A project folder's restore points (the game's, or an experiment copy's). */
+export const checkpointStore = (projectDir: string) => checkpoints().for(projectDir)
+// Conversations belong to the open game, also while one of its experiments is in view (main/experiments).
+const claude = new ClaudeProvider({ emit: (event) => { emit('agent:event', event); for (const listener of listeners) listener(event) }, invokeEngine, getProjectDir: currentHome, connections: agentConnections,
+  experiments: agentExperiments,
   checkpoints: { create: async (projectDir) => (await checkpoints().for(projectDir).create('before-reply')).id } })
+/** The game, or for a conversation of an experiment, its copy. */
+const projectOf = (experiment?: string | null): string | null => (experiment ? agentExperiments.dirOf(experiment) : currentHome())
 const codex: AgentProviderStatus = { id: 'codex', label: 'Codex', supported: false, installed: false,
   executablePath: null, version: null, authenticated: null, problem: 'Codex support is coming later.', models: [] }
 let registered = false
@@ -48,7 +56,7 @@ const isRestoreRequest = (r: unknown): r is AgentRestoreRequest => {
   const seen = o?.seen
   return !!o && id(o.target) && id(o.from) && (o.to === null || id(o.to)) && (o.expected === null || id(o.expected)) &&
     (o.reply === undefined || o.reply === null || id(o.reply)) && (o.include === undefined || paths(o.include)) &&
-    (o.redo === undefined || typeof o.redo === 'boolean') &&
+    (o.redo === undefined || typeof o.redo === 'boolean') && (o.experiment === undefined || o.experiment === null || id(o.experiment)) &&
     (seen === undefined || seen === null || (typeof seen === 'object' && Object.values(seen).every((v) => v === null || typeof v === 'string')))
 }
 const replyReport = (r: unknown): AgentReplyReport | null => {
@@ -75,10 +83,9 @@ function scopeOf(request: AgentRestoreRequest): RestoreScope | undefined {
   }
   return (changed, existed) => replyLedger.scope(reply, changed, existed)
 }
-async function withCheckpoints<T>(run: (store: ReturnType<CheckpointManager['for']>) => Promise<T>): Promise<Result<T>> {
-  const project = getCurrentProject()
-  if (!project) return { ok: false, error: 'Open a project first.' }
-  try { return { ok: true, value: await run(checkpoints().for(project.path)) } } catch (error) { return checkpointFailure(error) }
+async function withCheckpoints<T>(dir: string | null, run: (store: ReturnType<CheckpointManager['for']>) => Promise<T>): Promise<Result<T>> {
+  if (!dir) return { ok: false, error: 'Open a project first.' }
+  try { return { ok: true, value: await run(checkpoints().for(dir)) } } catch (error) { return checkpointFailure(error) }
 }
 
 export function registerAgentIpc(): void {
@@ -86,7 +93,13 @@ export function registerAgentIpc(): void {
   registered = true
   // Each reply's actions are kept next to the project's restore points (they outlive a restart).
   replyLedger.configure((projectDir) => join(checkpoints().for(projectDir).dir, 'replies'))
+  registerExperimentsIpc({ checkpoints: checkpointStore, working: (dir) => claude.working(dir), busy: (dir) => claude.busy(dir) })
+  let home = currentHome()
   onCurrentProjectChanged(() => {
+    // Going between the game and its experiments keeps every conversation; another game stops them.
+    const next = currentHome()
+    if (next === home || (next && home && samePath(next, home))) return
+    home = next
     projectReset = projectReset.then(() => claude.shutdown()).catch(() => undefined)
     // Old refused versions of scenes go (the newest few and the last week's stay).
     const project = getCurrentProject()
@@ -108,17 +121,17 @@ export function registerAgentIpc(): void {
   })
   handle('agent:userEdits', (threadId, lines) => { if (typeof threadId === 'string') claude.userEdits(threadId, lines) })
   handle('agent:prepareReview', async (checkpoint, files) => {
-    const project = getCurrentProject()
+    const project = currentHome()
     if (!project || typeof checkpoint !== 'string' || !paths(files, 100)) return null
-    try { return await writeReviewFiles(project.path, files, (path) => checkpoints().for(project.path).read(checkpoint, path)) } catch { return null }
+    try { return await writeReviewFiles(project, files, (path) => checkpoints().for(project).read(checkpoint, path)) } catch { return null }
   })
   handle('agent:listConversations', async () => {
-    const project = getCurrentProject()
-    return project ? conversationsOf(project.path).list() : []
+    const project = currentHome()
+    return project ? conversationsOf(project).list() : []
   })
   handle('agent:readConversation', async (id) => {
-    const project = getCurrentProject()
-    return project && typeof id === 'string' ? conversationsOf(project.path).read(id) : null
+    const project = currentHome()
+    return project && typeof id === 'string' ? conversationsOf(project).read(id) : null
   })
   handle('agent:saveConversation', async (project, record) => {
     if (typeof project === 'string' && project) await conversationsOf(project).save(record as AgentConversationRecord)
@@ -135,7 +148,7 @@ export function registerAgentIpc(): void {
   handle('agent:saveCheckpoint', async (since, rawReport) => {
     const report = replyReport(rawReport)
     try {
-      return await withCheckpoints(async (store) => {
+      return await withCheckpoints((report && claude.cwdOfTurn(report.turnId)) ?? currentHome(), async (store) => {
         const seq = editorWriteSeq()
         const saved = await store.create('after-reply')
         if (report) replyLedger.finish(report.turnId, seq, report.ai ? { ai: report.ai, user: report.user, others: report.others, actions: report.actions } : null)
@@ -155,24 +168,24 @@ export function registerAgentIpc(): void {
   })
   handle('agent:replyFinished', (turnId) => { if (typeof turnId === 'string') claude.replyFinished(turnId) })
   handle('agent:replyActions', async (replyId) => {
-    const project = getCurrentProject()
-    if (!project) return { ok: false, error: 'Open a project first.' }
     if (typeof replyId !== 'string') return { ok: false, error: 'Invalid reply.' }
-    await replyLedger.load(project.path, replyId)
+    const project = claude.cwdOfTurn(replyId) ?? currentHome()
+    if (!project) return { ok: false, error: 'Open a project first.' }
+    await replyLedger.load(project, replyId)
     return { ok: true, value: replyLedger.actions(replyId) }
   })
   handle('agent:planRestore', async (request) => {
     if (!isRestoreRequest(request)) return { ok: false, error: 'Invalid restore request.' }
-    const project = getCurrentProject()
-    if (project && request.reply) await replyLedger.load(project.path, request.reply)
-    return withCheckpoints((store) => store.plan(request, scopeOf(request)))
+    const project = projectOf(request.experiment)
+    if (project && request.reply) await replyLedger.load(project, request.reply)
+    return withCheckpoints(project, (store) => store.plan(request, scopeOf(request)))
   })
   handle('agent:restore', async (request) => {
     if (!isRestoreRequest(request)) return { ok: false, error: 'Invalid restore request.' }
-    if (claude.busy()) return { ok: false, error: 'Claude is still working. Wait for it to finish, or press Stop, then try again.' }
-    const project = getCurrentProject()
-    if (project && request.reply) await replyLedger.load(project.path, request.reply)
-    const result = withCheckpoints(async (store) => {
+    const project = projectOf(request.experiment)
+    if (claude.busy(project ?? undefined)) return { ok: false, error: 'Claude is still working. Wait for it to finish, or press Stop, then try again.' }
+    if (project && request.reply) await replyLedger.load(project, request.reply)
+    const result = withCheckpoints(project, async (store) => {
       const outcome = await store.restore(request, scopeOf(request))
       // What "Bring them back" restores: exactly what this undo put back.
       if (!outcome.stale && request.reply) replyLedger.setUndone(request.reply, request.redo ? null : outcome.restored)
@@ -186,6 +199,7 @@ export function registerAgentIpc(): void {
 export async function shutdownAgents(): Promise<void> {
   await projectReset
   await claude.shutdown()
+  await shutdownExperiments()
   await Promise.all([...conversationStores.values()].map((store) => store.flush()))
 }
 

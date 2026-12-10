@@ -17,6 +17,9 @@ interface AgentUiState {
   listOpen: boolean
   /** The conversation about to be deleted, until the user confirms. */
   deleting: string | null
+  /** "Try separately" is on for the next message of these conversations: how many versions (store/experiments.ts). */
+  separately: Record<string, number>
+  setSeparately(threadId: string, versions: number): void
   setDraft(threadId: string, text: string): void
   setExpanded(itemId: string, open: boolean): void
   setListOpen(open: boolean): void
@@ -29,6 +32,15 @@ export const useAgentUi = create<AgentUiState>((set) => ({
   responded: {},
   listOpen: false,
   deleting: null,
+  separately: {},
+  setSeparately(threadId, versions) {
+    set((state) => {
+      const separately = { ...state.separately }
+      if (versions > 0) separately[threadId] = Math.min(3, versions)
+      else delete separately[threadId]
+      return { separately }
+    })
+  },
   setDraft(threadId, text) {
     set((state) => (state.drafts[threadId] === text ? state : { drafts: { ...state.drafts, [threadId]: text } }))
   },

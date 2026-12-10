@@ -65,7 +65,7 @@ const windowsLike = process.platform === 'win32' || process.platform === 'darwin
 const lower = (name: string) => (windowsLike ? name.toLowerCase() : name)
 const posix = (path: string) => path.split(sep).join('/')
 
-export type CheckpointReason = 'before-reply' | 'after-reply' | 'before-undo'
+export type CheckpointReason = 'before-reply' | 'after-reply' | 'before-undo' | 'experiment'
 
 export interface FileEntry {
   size: number
@@ -223,6 +223,8 @@ export class CheckpointStore {
   private known = new Map<string, FileEntry>()
   /** Paths of `known` read too soon after they were modified to trust their size and time (RACY_MS). */
   private racy = new Set<string>()
+  /** Checkpoints never pruned: the start of each experiment (experiments/registry.ts), by who holds them. */
+  private pins: Record<string, string> = {}
 
   constructor(options: CheckpointStoreOptions) {
     this.dir = options.dir
@@ -273,6 +275,10 @@ export class CheckpointStore {
     }
     this.manifests = manifests
     this.objects = objects
+    try {
+      const pins: unknown = JSON.parse(await readFile(join(this.dir, 'pins.json'), 'utf8'))
+      if (pins && typeof pins === 'object') this.pins = Object.fromEntries(Object.entries(pins).filter(([, id]) => typeof id === 'string')) as Record<string, string>
+    } catch { /* none */ }
     const latest = this.sorted().at(-1)
     if (latest) for (const [path, entry] of Object.entries(latest.files)) if (!entry.hash || objects.has(entry.hash)) this.known.set(path, entry)
     // Contents left by an interrupted checkpoint or prune.
@@ -421,7 +427,8 @@ export class CheckpointStore {
   private async prune(protect: Set<string>): Promise<void> {
     const all = this.sorted()
     const dropped = new Set<string>()
-    const removable = (m: Manifest) => !protect.has(m.id) && !dropped.has(m.id)
+    const pinned = new Set(Object.values(this.pins))
+    const removable = (m: Manifest) => !protect.has(m.id) && !pinned.has(m.id) && !dropped.has(m.id)
     for (const m of all.slice(0, Math.max(0, all.length - this.maxCheckpoints))) if (removable(m)) dropped.add(m.id)
     const bytes = () => {
       const used = new Set<string>()
@@ -474,6 +481,42 @@ export class CheckpointStore {
   /** Saves the project's files as they are now. */
   create(reason: CheckpointReason): Promise<CheckpointInfo> {
     return this.serial(() => this.createLocked(reason))
+  }
+
+  /** Keeps a checkpoint until `unpin` (by `holder`; one per holder): an experiment's start. */
+  pin(holder: string, id: string): Promise<void> {
+    return this.serial(async () => {
+      await this.load()
+      if (!this.manifests!.has(id)) throw new CheckpointError('That restore point is no longer kept.')
+      this.pins[holder] = id
+      await this.savePins()
+    })
+  }
+
+  unpin(holder: string): Promise<void> {
+    return this.serial(async () => {
+      await this.load()
+      if (!(holder in this.pins)) return
+      delete this.pins[holder]
+      await this.savePins()
+    })
+  }
+
+  private async savePins(): Promise<void> {
+    const file = join(this.dir, 'pins.json')
+    const temp = tempName(file)
+    try {
+      await writeFile(temp, JSON.stringify(this.pins, null, 2))
+      await renameRetry(temp, file)
+    } finally { await rm(temp, { force: true }).catch(() => undefined) }
+  }
+
+  /** The files a checkpoint lists (path -> size, time, hash). */
+  files(id: string): Promise<Record<string, FileEntry>> {
+    return this.serial(async () => {
+      await this.load()
+      return { ...this.manifestOf(id).files }
+    })
   }
 
   /** True while the checkpoint is still kept. */

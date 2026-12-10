@@ -69,7 +69,23 @@ export interface EngineCallOptions {
   action?: string
   /** Stopping the turn: the editor is told to drop the call if it has not applied it yet. */
   signal?: AbortSignal
+  /** The project folder the call acts on: one the window does not show goes to its hidden editor (experiments/hosts.ts). */
+  project?: string
 }
+
+/**
+ * Sends calls for a folder the window does not show to the editor that has it (experiments/index.ts):
+ * null when the window takes the call; WINDOW when it turned out to be the window's after all.
+ */
+export type EngineRouter = (method: EngineRpcMethod, params: unknown, options: EngineCallOptions & { timeoutMs: number }) => Promise<unknown> | null
+let router: EngineRouter | null = null
+export const ROUTED_TO_WINDOW = Symbol('window')
+export function setEngineRouter(next: EngineRouter | null): void {
+  router = next
+}
+/** How long a call may take in the editor (its own limit, or the method's). */
+export const engineTimeout = (method: EngineRpcMethod, timeoutMs?: number): number =>
+  Number.isFinite(timeoutMs) ? Math.max(1, Math.min(timeoutMs!, 120_000)) : DEFAULT_TIMEOUTS[method] ?? 15_000
 
 /** Tells the editor main no longer waits for request `id` (it refuses the call if it has not changed anything yet). */
 function cancelInEditor(id: number): void {
@@ -86,6 +102,10 @@ export function invokeEngine<M extends EngineRpcMethod>(
   params: EngineRpcParams<M>,
   options: EngineCallOptions = {},
 ): Promise<EngineRpcResult<M>> {
+  if (options.project && router) {
+    const routed = router(method, params, { ...options, timeoutMs: engineTimeout(method, options.timeoutMs) })
+    if (routed) return routed.then((value) => (value === ROUTED_TO_WINDOW ? invokeEngine(method, params, { ...options, project: undefined }) : value)) as Promise<EngineRpcResult<M>>
+  }
   const local = localHandlers.get(method)
   if (local) return (local as unknown as (params: EngineRpcParams<M>) => Promise<EngineRpcResult<M>>)(params)
   return new Promise<EngineRpcResult<M>>((resolve, reject) => {
@@ -135,7 +155,7 @@ export function invokeEngine<M extends EngineRpcMethod>(
       signal?.removeEventListener('abort', onAbort)
       cancelInEditor(id)
       reject(new Error(`The editor did not answer "${method}" in time. ${ENGINE_TIMEOUT_HINT}`))
-    }, Number.isFinite(options.timeoutMs) ? Math.max(1, Math.min(options.timeoutMs!, 120_000)) : DEFAULT_TIMEOUTS[method] ?? 15_000)
+    }, engineTimeout(method, options.timeoutMs))
 
     pending.set(id, {
       resolve: settle(resolve as (value: unknown) => void),

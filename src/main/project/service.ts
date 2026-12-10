@@ -38,6 +38,8 @@ import { manifestPathOf, migrateProject } from './migrate'
 import { upgradeProject } from './upgrade'
 import { getCurrentProject, setCurrentProject } from './state'
 import { buildDemoFiles, buildTemplateFiles } from './templates'
+import { isExperimentDir } from '../experiments'
+import { hostAddress } from '../experiments/host-main'
 
 const IGNORED_DIRECTORIES = new Set([
   'node_modules',
@@ -254,7 +256,8 @@ export async function openProject(path: string): Promise<Result<ProjectInfo>> {
   // The engine's types and tsconfig.json for type checking game code, in the background (game/type-check.ts).
   refreshProjectTypes(result.value.path)
   startWatching(result.value.path)
-  await touchRecent(result.value)
+  // An experiment's copy, or a game opened by a hidden editor, is not a project the user opened.
+  if (!hostAddress() && !isExperimentDir(result.value.path)) await touchRecent(result.value)
   return result
   })
 }

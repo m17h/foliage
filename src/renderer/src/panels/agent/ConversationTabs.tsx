@@ -4,7 +4,7 @@
  * browser's. Each shows what it is up to; working ones always have a tab.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Pencil, Square, Trash2, X } from 'lucide-react'
+import { FlaskConical, Pencil, Square, Trash2, X } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -19,6 +19,9 @@ import { cn } from '@/lib/cn'
 import { agentStore, useAgentStore } from '@/store/agent'
 import type { AgentThread } from '@/store/agent'
 import { StatusMark } from './StatusMark'
+import { ExperimentMark } from '@/experiments/ui'
+import { moveConversation } from '@/experiments/actions'
+import { experimentOfThread, useExperiments } from '@/store/experiments'
 import { useLeaving } from './lib/leaving'
 import { STATUS_WORDS, currentStep, threadStatus } from './lib/status'
 import { focusComposer, useAgentUi } from './lib/ui-store'
@@ -30,6 +33,7 @@ function Tab({ thread, active, alone, leaving, fresh }: { thread: AgentThread; a
   const shown = active && status === 'unread' ? 'idle' : status
   const step = currentStep(thread)
   const store = agentStore.getState()
+  const experiment = useExperiments((s) => experimentOfThread(thread.id, s)?.name ?? null)
 
   useEffect(() => {
     if (active) ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
@@ -71,7 +75,7 @@ function Tab({ thread, active, alone, leaving, fresh }: { thread: AgentThread; a
             if (event.button === 1) store.closeThread(thread.id)
           }}
         >
-          <Tooltip content={[thread.title, STATUS_WORDS[status], step].filter(Boolean).join(' · ')} side="bottom">
+          <Tooltip content={[thread.title, experiment ? `Experiment: ${experiment}` : null, STATUS_WORDS[status], step].filter(Boolean).join(' · ')} side="bottom">
             <button
               type="button"
               role={alone ? undefined : 'tab'}
@@ -91,6 +95,7 @@ function Tab({ thread, active, alone, leaving, fresh }: { thread: AgentThread; a
               )}
             >
               <StatusMark status={shown} />
+              <ExperimentMark threadId={thread.id} />
               <span className="agent-tab-name min-w-0 flex-1 overflow-hidden whitespace-nowrap">{thread.title}</span>
             </button>
           </Tooltip>
@@ -115,6 +120,11 @@ function Tab({ thread, active, alone, leaving, fresh }: { thread: AgentThread; a
         {thread.running ? <ContextMenuItem icon={Square} onSelect={() => void store.interrupt(thread.id)}>Stop</ContextMenuItem> : null}
         <ContextMenuItem icon={Pencil} onSelect={() => setTimeout(() => setRenaming(true), 120)}>Rename</ContextMenuItem>
         <ContextMenuItem icon={X} disabled={thread.running || alone} onSelect={() => store.closeThread(thread.id)}>Close tab</ContextMenuItem>
+        {experiment ? null : (
+          <ContextMenuItem icon={FlaskConical} disabled={thread.running || thread.finishing || !thread.loaded} onSelect={() => void moveConversation(thread)} description="Go on in a copy of your game; bring in what you like later">
+            Move to an experiment
+          </ContextMenuItem>
+        )}
         <ContextMenuSeparator />
         <ContextMenuItem icon={Trash2} danger disabled={!thread.items.length && thread.loaded} onSelect={() => useAgentUi.getState().askDelete(thread.id)}>Delete…</ContextMenuItem>
       </ContextMenuContent>

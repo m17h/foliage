@@ -8,7 +8,7 @@ import type { DemoCopy, DemoId } from '@shared/demos'
  * panel beside it. Only one screen shows at a time. To add a screen, add
  * its id here and register it in `screens.tsx`.
  */
-export type ScreenId = 'world' | 'make' | 'plan' | 'controls' | 'sprites' | 'pixel' | 'bake' | 'character' | 'effect'
+export type ScreenId = 'world' | 'make' | 'plan' | 'controls' | 'sprites' | 'pixel' | 'bake' | 'character' | 'effect' | 'bringIn'
 
 /**
  * Asked before the screen in front closes for `next`. Returning false keeps

@@ -53,8 +53,8 @@ export interface ProjectState {
   refreshRecent(): Promise<void>
   removeRecent(path: string): Promise<void>
   refreshFiles(): Promise<void>
-  /** Opens the project folder at `path`. Resolves true on success. */
-  open(path: string): Promise<boolean>
+  /** Opens the project folder at `path`. Resolves true on success. `name`: what the loading box calls it (an experiment's name). */
+  open(path: string, options?: { name?: string }): Promise<boolean>
   /** Shows a folder picker, then opens the chosen project. */
   openWithPicker(): Promise<boolean>
   create(options: CreateProjectOptions): Promise<boolean>
@@ -173,11 +173,11 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       if (get().project === project) set({ files })
     },
 
-    async open(path) {
+    async open(path, options) {
       if (get().busy) return false
       if (!(await confirmProjectLeave())) return false
       set({ busy: true, error: null })
-      const opening = beginOpening(get().recent.find((r) => r.path === path)?.name ?? (path.split(/[\\/]/).filter(Boolean).pop() || 'Project'), 'opening')
+      const opening = beginOpening(options?.name ?? get().recent.find((r) => r.path === path)?.name ?? (path.split(/[\\/]/).filter(Boolean).pop() || 'Project'), 'opening')
       let opened = false
       let previous: ReturnType<typeof sceneStore.getState> | null = null
       try {

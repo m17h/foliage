@@ -1787,4 +1787,39 @@ export const scenarios = [
       await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
     },
   },
+  {
+    name: 'Experiments: Claude works in a hidden copy while the game stays open, switch back and forth',
+    timeoutMs: 240_000,
+    async run(t) {
+      const { app } = t
+      const A = `${S}.agent.getState()`
+      const X = `${S}.experiments`
+      const folder = await newProject(t, '2d', 'Lantern test')
+      const sceneFile = join(folder, 'scenes', 'main.scene.json')
+      await app.waitFor(`${S}.scene.getState().doc === ${S}.scene.getState().savedDoc`, 'the scene to be saved')
+      // The conversation goes into an experiment (the store call "Move to an experiment" makes).
+      const made = await app.eval(`${X}.api.moveToExperiment(${A}.activeThreadId, 'Night version', []).then((e) => e && { id: e.id, dir: e.dir })`, 60_000)
+      expect(made?.dir, 'No experiment was made.')
+      const copyScene = join(made.dir, 'scenes', 'main.scene.json')
+      expect(existsSync(copyScene), 'The copy has no main scene.')
+      // A reply in the experiment: its engine call goes to a hidden editor of the copy.
+      const reply = await app.call('dev:scriptedChat', { text: 'Add a moon', calls: [['scene.createEntity', { preset: 'box', name: 'Moon', transform: { position: [1, 2, 0] } }]] }, 180_000)
+      expect(reply?.outcome === 'completed', `The reply in the experiment did not complete: ${JSON.stringify(reply?.results ?? reply?.error)}`)
+      for (const until = Date.now() + 30_000; !readFileSync(copyScene, 'utf8').includes('Moon'); ) {
+        expect(Date.now() < until, 'The moon never reached the copy.')
+        await new Promise((r) => setTimeout(r, 200))
+      }
+      expect(!readFileSync(sceneFile, 'utf8').includes('Moon'), 'The moon reached the game itself.')
+      expect(!(await app.eval(`${S}.scene.getState().doc.entities.some((e) => e.name === 'Moon')`)), 'The window shows the moon in the game.')
+      const hosts = await app.eval(`window.bridge.invoke('experiments:hosts')`)
+      expect(hosts.length === 1, `Expected one hidden editor, found ${JSON.stringify(hosts)}`)
+      // Switch to the experiment and back.
+      await app.eval(`${X}.api.viewExperiment(${JSON.stringify(made.id)})`, 60_000)
+      await waitForEditor(t)
+      await app.waitFor(`${S}.scene.getState().doc.entities.some((e) => e.name === 'Moon')`, 'the moon in view')
+      await app.eval(`${X}.api.viewExperiment(null)`, 60_000)
+      await waitForEditor(t)
+      await app.waitFor(`!${S}.scene.getState().doc.entities.some((e) => e.name === 'Moon')`, 'the game without the moon')
+    },
+  },
 ]

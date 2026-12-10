@@ -3,7 +3,8 @@
  * for how a screen is hosted and how to add one.
  */
 import type { ReactNode } from 'react'
-import { Brush, Flame, Gamepad2, GalleryThumbnails, Globe, Sparkles, Waypoints, PersonStanding, Wand2 } from 'lucide-react'
+import { Brush, Flame, Gamepad2, GalleryThumbnails, GitMerge, Globe, Sparkles, Waypoints, PersonStanding, Wand2 } from 'lucide-react'
+import { BringInScreen } from '@/experiments/BringInScreen'
 import { MakeScreen } from '@/learn/MakeScreen'
 import type { LucideIcon } from 'lucide-react'
 import { BoardScreen } from '@/panels/board'
@@ -118,6 +119,15 @@ export const SCREENS: readonly ScreenSpec[] = [
     description: 'Effect workbench: see one effect on its own and change every part of it',
     inSwitcher: false,
     render: () => <WorkbenchScreen />,
+  },
+  {
+    // What an experiment changed, to bring into the game part by part (experiments/BringInScreen.tsx).
+    id: 'bringIn',
+    label: 'Bring into my game',
+    icon: GitMerge,
+    description: 'Bring into my game: choose the parts of an experiment you want in your game',
+    inSwitcher: false,
+    render: () => <BringInScreen />,
   },
 ]
 

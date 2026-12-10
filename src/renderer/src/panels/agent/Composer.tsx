@@ -8,13 +8,15 @@
  */
 import { useEffect, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
-import { ArrowUp, Boxes, CornerDownRight, FileBox, FilePen, FileText, Hand, ListPlus, MousePointer2, ShieldCheck, Square, X, Zap } from 'lucide-react'
+import { ArrowUp, Boxes, Check, ChevronDown, CornerDownRight, FileBox, FilePen, FileText, FlaskConical, Hand, ListPlus, MousePointer2, ShieldCheck, Square, X, Zap } from 'lucide-react'
 import type { AgentPermissionMode, AgentProviderStatus } from '@shared/agent'
 import { findEntity } from '@shared/scene-ops'
 import { scopeParts } from '@shared/pixel/protect'
 import type { PixelScope } from '@shared/pixel/protect'
 import { setDraftScope, usePixelScopes } from '@/store/pixel-scope'
-import { Button, Collapse, Icon, IconButton, Textarea, Tooltip, isMac } from '@/components/ui'
+import { Button, Collapse, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, Icon, IconButton, Textarea, Tooltip, isMac } from '@/components/ui'
+import { joinExperiment, sendSeparately } from '@/experiments/actions'
+import { experimentOfThread, useExperiments } from '@/store/experiments'
 import { cn } from '@/lib/cn'
 import { agentStore, useAgentStore } from '@/store/agent'
 import type { AgentThread } from '@/store/agent'
@@ -125,6 +127,42 @@ function ContextChips() {
   )
 }
 
+const VERSION_WORDS = ['', 'One version', 'Two versions to compare', 'Three versions to compare']
+
+/**
+ * "Try separately": the next message goes to an experiment, a copy of the game kept out of sight
+ * (store/experiments.ts); with two or three versions, each is its own copy to compare.
+ */
+function TrySeparately({ threadId }: { threadId: string }) {
+  const versions = useAgentUi((s) => s.separately[threadId] ?? 0)
+  const setSeparately = useAgentUi((s) => s.setSeparately)
+  const on = versions > 0
+  return (
+    <span className={cn('inline-flex h-6 shrink-0 items-center rounded-md', on && 'bg-accent-soft text-accent')}>
+      <Tooltip content={on ? 'Your message goes to a copy of your game. Your game stays as it is until you bring in what you like.' : 'Try it separately: Claude works in a copy of your game, and you bring in only what you like'}>
+        <button type="button" aria-pressed={on} data-testid="try-separately" onClick={() => setSeparately(threadId, on ? 0 : 1)}
+          className={cn('inline-flex h-full items-center gap-1 rounded-md px-1.5 text-xs transition-colors duration-100', on ? 'font-medium' : 'text-fg-subtle hover:bg-hover hover:text-fg')}>
+          <FlaskConical size={13} strokeWidth={on ? 2 : 1.75} aria-hidden />
+          {on && versions > 1 ? `Try ${versions} versions` : 'Try separately'}
+        </button>
+      </Tooltip>
+      {on ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label="How many versions" className="inline-flex h-full w-4 items-center justify-center rounded-md hover:bg-accent/15"><ChevronDown size={12} aria-hidden /></button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuLabel>Each version is its own copy</DropdownMenuLabel>
+            {[1, 2, 3].map((n) => (
+              <DropdownMenuItem key={n} icon={versions === n ? Check : undefined} inset={versions !== n} onSelect={() => setSeparately(threadId, n)}>{VERSION_WORDS[n]}</DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </span>
+  )
+}
+
 export function Composer({ thread, provider }: { thread: AgentThread; provider: AgentProviderStatus | null }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const draft = useAgentUi((s) => s.drafts[thread.id] ?? '')
@@ -134,6 +172,11 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
   const setPermissionMode = useAgentStore((s) => s.setPermissionMode)
   const { running } = thread
   const written = draft.trim().length > 0
+  const inExperiment = useExperiments((s) => experimentOfThread(thread.id, s) !== null)
+  const viewingName = useExperiments((s) => s.list.find((e) => e.id === s.viewing)?.name ?? null)
+  // A new conversation started while an experiment is in view works in it.
+  const joinsViewed = !inExperiment && viewingName !== null && thread.items.length === 0
+  const separately = useAgentUi((s) => s.separately[thread.id] ?? 0)
   const canSend = thread.loaded && written
   // A limit holds for a whole reply, so a limited message can't join one in progress.
   const canSteer = canSend && !limited
@@ -165,7 +208,16 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
       return
     }
     setDraft(thread.id, '')
-    const accepted = running ? await store.steer(text) : await store.send(text)
+    let accepted: boolean
+    if (!running && separately > 0 && !inExperiment && !joinsViewed) {
+      useAgentUi.getState().setSeparately(thread.id, 0)
+      accepted = await sendSeparately(thread, text, separately)
+      if (!accepted) useAgentUi.getState().setSeparately(thread.id, separately)
+    } else {
+      const viewing = useExperiments.getState().viewing
+      if (!running && joinsViewed && viewing) await joinExperiment(viewing, thread.id)
+      accepted = running ? await store.steer(text) : await store.send(text)
+    }
     if (!accepted) {
       // Put the text back if the message never made it into the conversation (a notice may say why).
       const now = agentStore.getState().threads.find((t) => t.id === thread.id)
@@ -218,7 +270,7 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
             value={draft}
             onChange={(event) => setDraft(thread.id, event.target.value)}
             onKeyDown={onKeyDown}
-            placeholder={running ? '' : 'Describe what to build or change'}
+            placeholder={running ? '' : joinsViewed ? `Describe what to change in ${viewingName}` : separately ? 'Describe the change to try separately' : 'Describe what to build or change'}
             aria-label={running ? 'Message Claude while it works' : 'Message Claude'}
             className="px-2.5 py-2"
           />
@@ -241,6 +293,7 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
           />
           <ModelMenu settings={thread.settings} provider={provider} />
           <ConnectionsChip />
+          {!running && !thread.finishing && !inExperiment && !joinsViewed ? <TrySeparately threadId={thread.id} /> : null}
           <span className="ml-auto flex shrink-0 items-center gap-1 pl-1">
             {running ? (
               <IconButton label="Stop" shortcut="Esc" variant="subtle" icon={<Square size={9} fill="currentColor" strokeWidth={0} aria-hidden />} onClick={() => void interrupt()} />

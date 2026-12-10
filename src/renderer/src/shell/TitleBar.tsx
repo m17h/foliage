@@ -28,6 +28,8 @@ import { useAppInfo } from './platform'
 import { SCREENS } from './screens'
 import { useShellStore } from './shell-store'
 import { ProductMark } from './ProductMark'
+import { ExperimentSwitch, ThrowAwayDialog } from '@/experiments/ui'
+import { useExperiments } from '@/store/experiments'
 
 /** Width of the native caption buttons on Windows (3 x 46px) plus a little air. */
 const WINDOW_CONTROLS_WIDTH = 140
@@ -45,6 +47,8 @@ function SceneTitle() {
   const scenePath = useSceneStore((s) => s.path)
   const dirty = useSceneStore(selectIsDirty)
   const fileError = useSceneStore((s) => s.fileError !== null)
+  // With experiments, the game's name is the switch between it and them (experiments/ui.tsx).
+  const experiments = useExperiments((s) => s.list.length > 0 || s.making !== null)
 
   if (!projectName) {
     return null
@@ -53,7 +57,7 @@ function SceneTitle() {
   const sceneName = sceneDisplayName(scenePath)
   return (
     <div className="flex min-w-0 items-center gap-1.5 text-sm">
-      <span className="truncate font-medium text-fg-muted">{projectName}</span>
+      {experiments ? <ExperimentSwitch /> : <span className="truncate font-medium text-fg-muted">{projectName}</span>}
       {sceneName ? (
         <>
           <span className="text-fg-faint" aria-hidden>
@@ -215,6 +219,7 @@ export function TitleBar() {
             ))}
           </div>
         ) : null}
+        <ThrowAwayDialog />
       </div>
     </header>
   )

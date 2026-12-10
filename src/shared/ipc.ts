@@ -25,6 +25,7 @@ import type { PaintRunRequest, PaintRunResult } from './pixel/rpc'
 import type { MotionPackInfo } from './motion/format'
 import type { MyEffectExportRequest, MyEffectImportRequest, MyEffectImportResult, MyEffectInfo, MyEffectPreview, MyEffectSaveRequest, MyEffectSaveResult, MyEffectUseResult } from './effects/my-effects'
 import type { BuildMessage, BuildResult } from './play'
+import { EXPERIMENT_EVENT_CHANNELS, EXPERIMENT_INVOKE_CHANNELS, EXPERIMENT_SEND_CHANNELS, type ExperimentEventMap, type ExperimentInvokeMap, type ExperimentSendMap } from './experiments/types'
 import type {
   CreateProjectOptions,
   FileChangeEvent,
@@ -47,6 +48,8 @@ export interface AppInfo {
   platform: 'win32' | 'darwin' | 'linux'
   /** True when running from the dev server. */
   dev: boolean
+  /** A hidden editor of an experiment or of a game not in view (main/experiments/host-main.ts): no AI panel, never shown. */
+  host?: boolean
 }
 
 /** A finished build of the open project's game code. */
@@ -84,7 +87,7 @@ export interface MappedStack {
 }
 
 /** Renderer -> main, request/response (`ipcRenderer.invoke`). */
-export interface IpcInvokeMap {
+export interface IpcInvokeMap extends ExperimentInvokeMap {
   'app:getInfo': { args: []; result: AppInfo }
 
   'project:listRecent': { args: []; result: RecentProject[] }
@@ -240,7 +243,7 @@ export interface IpcInvokeMap {
 }
 
 /** Main -> renderer, push events (`webContents.send`). */
-export interface IpcEventMap {
+export interface IpcEventMap extends ExperimentEventMap {
   'project:fileChanged': FileChangeEvent
   'agent:event': AgentEvent
   'connections:changed': ConnectionsState
@@ -270,7 +273,7 @@ export interface IpcEventMap {
 }
 
 /** Renderer -> main, fire and forget (`ipcRenderer.send`). */
-export interface IpcSendMap {
+export interface IpcSendMap extends ExperimentSendMap {
   'engine-rpc:response': EngineRpcResponse
   'app:closeReady': null
   /** Asking the user about unsaved changes before closing: no flush timeout until they answer. */
@@ -288,6 +291,7 @@ export type IpcEventChannel = keyof IpcEventMap
 export type IpcSendChannel = keyof IpcSendMap
 
 export const IPC_INVOKE_CHANNELS = [
+  ...EXPERIMENT_INVOKE_CHANNELS,
   'app:getInfo',
   'project:listRecent',
   'project:removeRecent',
@@ -372,6 +376,7 @@ export const IPC_INVOKE_CHANNELS = [
 ] as const satisfies readonly IpcInvokeChannel[]
 
 export const IPC_EVENT_CHANNELS = [
+  ...EXPERIMENT_EVENT_CHANNELS,
   'project:fileChanged',
   'agent:event',
   'connections:changed',
@@ -387,7 +392,7 @@ export const IPC_EVENT_CHANNELS = [
   'models:conversionsChanged',
 ] as const satisfies readonly IpcEventChannel[]
 
-export const IPC_SEND_CHANNELS = ['engine-rpc:response', 'app:closeReady', 'app:closeWaiting', 'app:closeCancelled', 'game:running', 'export:flushed'] as const satisfies readonly IpcSendChannel[]
+export const IPC_SEND_CHANNELS = [...EXPERIMENT_SEND_CHANNELS, 'engine-rpc:response', 'app:closeReady', 'app:closeWaiting', 'app:closeCancelled', 'game:running', 'export:flushed'] as const satisfies readonly IpcSendChannel[]
 
 /** The object exposed on `window.bridge` by the preload script. */
 export interface IpcBridge {

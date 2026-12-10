@@ -1,5 +1,7 @@
 /** Panel header: every conversation (the list), the ones at hand (tabs), a new one, overflow. */
-import { Copy, Ellipsis, MessagesSquare, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Copy, Ellipsis, FlaskConical, MessagesSquare, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { moveConversation } from '@/experiments/actions'
+import { experimentOfThread, useExperiments } from '@/store/experiments'
 import type { AgentProviderStatus } from '@shared/agent'
 import {
   DropdownMenu,
@@ -40,6 +42,7 @@ export function AgentHeader({
   const providerLabel = provider?.label ?? 'Claude Code'
   const model = thread.activeModel ? prettyModel(thread.activeModel) : null
   const identity = [providerLabel, provider?.version, model].filter(Boolean).join(' · ')
+  const inExperiment = useExperiments((s) => experimentOfThread(thread.id, s) !== null)
 
   return (
     <PanelHeader
@@ -80,6 +83,11 @@ export function AgentHeader({
                   }}
                 >
                   Copy conversation
+                </DropdownMenuItem>
+              ) : null}
+              {ready && !inExperiment ? (
+                <DropdownMenuItem icon={FlaskConical} disabled={thread.running || thread.finishing || !thread.loaded} onSelect={() => void moveConversation(thread)} description="Go on in a copy of your game; bring in what you like later">
+                  Move to an experiment
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuItem icon={RefreshCw} disabled={statusLoading} onSelect={() => void refreshStatus(true)}>

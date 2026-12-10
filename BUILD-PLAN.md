@@ -519,6 +519,40 @@ everywhere, and for several Claude conversations at once that know about each ot
 
 ---
 
+## 4k. Beyond newtest, experiments, game data and equipment (owner approved 2026-12-10)
+
+**Why:** the owner's one-prompt game "newtest" is the new floor for graphics and animation, and the
+goal is always to go past it ("there is no ceiling"). Foliage is a real engine for every kind of game;
+while it is built the focus is 2D pixel art: top-down, side view and 2.5D (a 3D world seen at an angle,
+all of it in pixel art; the owner's Space Game 2 and 2.5D MMO in `Documents/AI Projects/Games` are
+references). Everything gets a hand control and a path for Claude, as always.
+
+**Order** (decided by me, the owner left it to me; three Opus agents work in parallel, each in its own
+copy, merged and reviewed here):
+
+- [ ] **Beyond newtest:** fresh one-prompt games in all three views, judged against newtest and the best
+  pixel-art games, and engine-wide fixes to what holds them back (art, animation, the guide, the tools).
+  Measured before and after; never tuned to one game
+- [ ] **Experiments** ("Try it separately"): a conversation can work in a copy of the project kept out
+  of sight. A flask on its tab; a switch at the top between "My game" and the experiment, both playable;
+  "Bring into my game" lists what changed in plain words (objects, art, code and settings, with before
+  and after), every part can be left out, what the user changed meanwhile is marked, Claude finishes the
+  merge and the overlap check runs; one undo step. Keep or throw away; several experiments of one idea
+  can be compared. Claude may suggest one before a big change; the user decides
+- [ ] **Game data** (like RPG Maker's database, but every part the user's own): tables of anything the
+  game has (items, weapons, armor, enemies, skills, classes...) with fields the user names and types
+  (stats and more), rows to fill in, change and try out; starting tables offered, never required.
+  Inventories with item types and slots the user creates, renames and deletes. Read and changed by game
+  code and by Claude
+- [ ] **Equipment on characters:** slots on a character (made, renamed and deleted by the user) and
+  whether and where each one shows on it (which part, in front of or behind, what it hides); items drawn
+  once per facing that move with the part they are on; a "try on" view; Claude makes items that fit a
+  character's size, style and colors and checks them in every animation; recolors for variants; 3D
+  items on the model's bones. Players swap gear while playing
+- Skins (UV-mapped sprites) stay an open idea for later
+
+---
+
 ## 5. Phase 3: Next (about 1–2 months)
 
 - [x] (done 2026-11-30) **Finish-a-game kit** as inspector-editable pieces: save/load, `game.pause()`,

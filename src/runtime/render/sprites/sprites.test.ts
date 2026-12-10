@@ -284,6 +284,15 @@ describe('sprite assets', () => {
     expect(requests.every((r) => r.includes('reload='))).toBe(true)
     assets.invalidate('unrelated.png')
     expect(asset.state).toBe('ready')
+    // A folder made anywhere else reloads nothing; one it has files in does.
+    await assets.whenSettled([asset.path])
+    requests.length = 0
+    assets.invalidateFolder('artwork')
+    assets.invalidateFolder('.foliage/types')
+    expect(requests).toEqual([])
+    assets.invalidateFolder('art')
+    expect(requests.length).toBeGreaterThan(0)
+    await assets.whenSettled([asset.path])
   })
 })
 

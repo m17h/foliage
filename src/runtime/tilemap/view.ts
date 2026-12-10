@@ -196,6 +196,11 @@ export class TilemapView {
     this.object.userData.tilemapView = this
   }
 
+  /** Its tile pictures are still on their way. */
+  get loadingPictures(): boolean {
+    return this.waiting || this.loading.size > 0
+  }
+
   get mapDoc(): TilemapDoc | null {
     return this.doc
   }

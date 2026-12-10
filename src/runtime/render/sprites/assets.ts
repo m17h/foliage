@@ -364,6 +364,18 @@ export class SpriteAssets {
     }
   }
 
+  /** A folder came, went or was renamed: reloads the assets with files in it, and no others. */
+  invalidateFolder(path: string): void {
+    const inside = `${normalizePath(path) ?? path}/`
+    for (const asset of this.cache.values()) {
+      const hit = [...asset.files].filter((file) => file.startsWith(inside))
+      if (!hit.length) continue
+      for (const file of hit) this.rigs.forget(file)
+      this.rigReload++
+      this.load(asset, ++this.reloads)
+    }
+  }
+
   /** Reloads everything. */
   invalidateAll(): void {
     this.rigs.clear()

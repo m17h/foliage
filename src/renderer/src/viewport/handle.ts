@@ -20,6 +20,8 @@ export interface ViewportHandle {
   frameAround(center: [number, number, number], radius: number): void
   /** 3D view: looks at a place and marks it for a moment (the way-out notice's "Show me"); nothing in the scene changes. */
   showSpot?(at: [number, number, number], radius?: number): void
+  /** Objects of the scene that need a picture or model, and how many have it (the loading box). */
+  loading?(): { done: number; total: number }
   /** Returns the camera to the default overview of the scene. */
   resetView(): void
   /** Puts the editor camera at once: looking at \`at\` from \`from\`, or keeping its direction at \`distance\` meters (2D: centered, \`distance\` half the height shown). */

@@ -59,3 +59,9 @@
 .dock-tab > * > :not(header) {
   animation: ui-fade-in var(--motion-open-fast) var(--ease-out);
 }
+
+/* The loading box's bar (ProjectLoading.tsx). */
+.loading-bar {
+  transition: transform 350ms var(--ease-out);
+  will-change: transform;
+}

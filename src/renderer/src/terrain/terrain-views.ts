@@ -35,6 +35,8 @@ interface Entry {
   file: string
   terrain: OpenTerrainLike | null
   component: TerrainComponent
+  /** Its file was asked for and is not there. */
+  missing?: boolean
 }
 
 /** Marks a terrain's root object (outlines and framing leave terrains out). */
@@ -82,6 +84,7 @@ export class EditorTerrains {
     const next: Entry = { view, file: component.file, terrain: null, component }
     this.entries.set(id, next)
     void source.open(component.file).then((terrain) => {
+      if (!terrain) next.missing = true
       if (this.entries.get(id) !== next || !terrain) return
       next.terrain = terrain
       view.setTerrain(terrain.doc, terrain.data)
@@ -89,6 +92,13 @@ export class EditorTerrains {
       view.ground.userData.entityId = id
       this.options.onChange()
     })
+  }
+
+  /** Terrains shown, and how many are there (or never will be). */
+  loadProgress(): { done: number; total: number } {
+    let done = 0
+    for (const e of this.entries.values()) if (e.terrain || e.missing) done++
+    return { done, total: this.entries.size }
   }
 
   /** An empty view (nothing drawn until a terrain is set) for an entity. */

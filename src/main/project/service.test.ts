@@ -270,6 +270,11 @@ describe('watching and file tree', () => {
     expect(options?.atomic).toBe(100)
     await mkdir(join(root, 'node_modules'))
     expect(ignored(join(root, 'node_modules'), await stat(join(root, 'node_modules')))).toBe(true)
+    // What is inside such a folder is ignored before the watcher knows what it is; so is all of the engine's own.
+    expect(ignored(join(root, 'node_modules', '@types', 'three'))).toBe(true)
+    expect(ignored(join(root, '.foliage'))).toBe(true)
+    expect(ignored(join(root, '.foliage', 'types', 'three'))).toBe(true)
+    expect(ignored(join(root, 'art', 'bat.png'))).toBe(false)
     await writeFile(join(root, 'build'), '')
     expect(ignored(join(root, 'build'), await stat(join(root, 'build')))).toBe(false)
     await writeFile(join(root, 'node_modules', 'hidden.txt'), '')

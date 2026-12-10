@@ -478,6 +478,24 @@ export class SceneSync {
     view.model.apply(model)
   }
 
+  /** Objects that need a picture, model, map or terrain, and how many of them have it (or never will: a missing file). */
+  loadProgress(): { done: number; total: number } {
+    let done = 0
+    let total = 0
+    for (const view of this.views.values()) {
+      for (const part of [view.sprite, view.model]) {
+        if (!part) continue
+        total++
+        if (part.state !== 'loading') done++
+      }
+    }
+    for (const part of [this.tilemaps.loadProgress(), this.terrains.loadProgress()]) {
+      done += part.done
+      total += part.total
+    }
+    return { done, total }
+  }
+
   /** Some sprite or model is still loading its first file. */
   spritesLoading(): boolean {
     for (const view of this.views.values()) if (view.sprite?.state === 'loading' || view.model?.state === 'loading') return true

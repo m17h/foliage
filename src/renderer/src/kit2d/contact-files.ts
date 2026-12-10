@@ -2,26 +2,31 @@
  * Pictures of the whole 2D kit for the AI (engine_reference("kit2d") points
  * at them): while a 2D scene is open, contact sheets of every item in each
  * look and view are written to `.foliage/kit2d/<look>-<view>.png` once per
- * kit version, one item per idle moment so the editor never stalls.
+ * kit version, drawn in a worker (contact.worker.ts) so the editor never stalls.
  */
 import { useEffect } from 'react'
 import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
 import { useProjectStore } from '@/store/project'
 import { useSceneStore } from '@/store/scene'
-import { bytesToBase64 } from '@shared/pixel/base64'
-import { encodePng } from '@shared/pixel/png'
-import { contactSheet, grassBackground } from '@shared/kit2d/contact'
-import { itemsForView, kitStill, viewForGravity, type KitLookId, type KitView } from '@shared/kit2d/catalog'
+import { viewForGravity, type KitLookId, type KitView } from '@shared/kit2d/catalog'
 import { KIT2D_SHEETS_DIR, KIT2D_VERSION } from '@shared/kit2d/reference'
 
-const idle = () => new Promise<void>((resolve) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => resolve(), { timeout: 200 }) : setTimeout(resolve, 16)))
+/** One sheet as PNG (base64), from the worker; throws when it could not be drawn. */
+function drawSheet(worker: Worker, sheet: { look: KitLookId; view: KitView }): Promise<string> {
+  return new Promise((resolve, reject) => {
+    worker.onmessage = (event: MessageEvent<{ png: string | null }>) => (event.data.png ? resolve(event.data.png) : reject(new Error('The sheet could not be drawn.')))
+    worker.onerror = () => reject(new Error('The worker could not start.'))
+    worker.postMessage(sheet)
+  })
+}
 
 let running: string | null = null
 
 async function writeSheets(project: string, first: { look: KitLookId; view: KitView }): Promise<void> {
   if (running === project) return
   running = project
+  let worker: Worker | null = null
   try {
     const stampPath = `${KIT2D_SHEETS_DIR}/kit.json`
     const stamp = await readProjectText(stampPath).catch(() => null)
@@ -32,19 +37,16 @@ async function writeSheets(project: string, first: { look: KitLookId; view: KitV
       const key = `${look}-${view}`
       if (done.has(key)) continue
       done.add(key)
-      const items = []
-      for (const def of itemsForView(view)) {
-        await idle()
-        if (useProjectStore.getState().project?.path !== project) return
-        items.push({ def, sheet: kitStill({ look, view, id: def.id }) })
-      }
-      const image = contactSheet(items, { look, view, background: grassBackground(look === 'rich' ? 32 : 16), width: look === 'rich' ? 1400 : 760, title: `2D kit: ${look} look, ${view === 'top' ? 'top-down' : 'side'} view (ids under each item)` })
-      await bridge.invoke('project:writeBytes', `${KIT2D_SHEETS_DIR}/${key}.png`, bytesToBase64(encodePng(image as never)))
+      worker ??= new Worker(new URL('./contact.worker.ts', import.meta.url), { type: 'module', name: 'kit2d-contact' })
+      const png = await drawSheet(worker, { look, view })
+      if (useProjectStore.getState().project?.path !== project) return
+      await bridge.invoke('project:writeBytes', `${KIT2D_SHEETS_DIR}/${key}.png`, png)
     }
     await bridge.invoke('project:writeFile', stampPath, JSON.stringify({ version: KIT2D_VERSION, sheets: [...done].map((k) => `${k}.png`) }, null, 2))
   } catch {
     // Pictures for the AI are a convenience: a failure leaves them for the next time.
   } finally {
+    worker?.terminate()
     running = null
   }
 }

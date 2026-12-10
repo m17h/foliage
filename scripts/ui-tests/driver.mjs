@@ -76,7 +76,7 @@ export class App {
       ELECTRON_ENABLE_LOGGING: '1',
     }
     delete env.ELECTRON_RUN_AS_NODE
-    this.child = spawn(require('electron'), [mainScript], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    this.child = spawn(require('electron'), [...(this.options.args ?? []), mainScript], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     this.exited = new Promise((resolve) => this.child.once('exit', (code) => resolve(code)))
     void this.exited.then(() => this.server?.close())
     this.child.stdout.on('data', (chunk) => log.write(chunk))
@@ -182,6 +182,8 @@ export class App {
   async click(target, timeoutMs = 15_000, button = 'left') {
     const what = typeof target === 'string' ? target : `"${target.text}"`
     const until = Date.now() + timeoutMs
+    // A project that is coming in is behind the loading box.
+    await this.waitFor(`!document.querySelector('[data-testid=project-loading]')`, 'the project to finish loading', 30_000)
     for (;;) {
       let box = await this.locate(target)
       for (let last = null; box && (!last || Math.hypot(box.x - last.x, box.y - last.y) > 0.5) && Date.now() < until; ) {

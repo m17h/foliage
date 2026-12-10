@@ -156,6 +156,18 @@ async function stopWatching(): Promise<void> {
   await active?.close().catch(() => undefined)
 }
 
+/**
+ * Dependency, build and engine folders (and all in them), and our own atomic-write temp files. The
+ * watcher first asks about a path without knowing whether it is a folder: what is inside an ignored
+ * folder is known by its path, so nothing in there is ever reported.
+ */
+function notWatched(path: string, isDirectory: boolean): boolean {
+  if (/\.[0-9a-f]{16}\.tmp$/i.test(path)) return true
+  const parts = (process.platform === 'win32' ? path.toLowerCase() : path).split('/')
+  if (parts[0] && (PROJECT_DATA_DIRS as readonly string[]).includes(parts[0])) return true
+  return parts.some((part, i) => (i < parts.length - 1 || isDirectory) && IGNORED_DIRECTORIES.has(part))
+}
+
 function startWatching(root: string): void {
   const notify = (kind: 'added' | 'changed' | 'removed', isDirectory: boolean) => (path: string) => {
     const event: FileChangeEvent = { path: toPosix(relative(root, path)), kind, isDirectory }
@@ -176,10 +188,7 @@ function startWatching(root: string): void {
   }
   watcher = watch(root, {
     ignoreInitial: true,
-    // Skip dependency/build folders and our own atomic-write temp files.
-    ignored: (path, stats) => pathKey(path) !== pathKey(root) &&
-      (stats?.isDirectory() === true && IGNORED_DIRECTORIES.has(process.platform === 'win32' ? basename(path).toLowerCase() : basename(path)) ||
-        /\.[0-9a-f]{16}\.tmp$/i.test(path)),
+    ignored: (path, stats) => pathKey(path) !== pathKey(root) && notWatched(toPosix(relative(root, path)), stats?.isDirectory() === true),
     followSymlinks: false,
     atomic: 100,
     // Wait for writers (agents, editors) to finish before reporting a change.

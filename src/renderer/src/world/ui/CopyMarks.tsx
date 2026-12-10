@@ -1,7 +1,7 @@
 /**
  * Inspector marks for copies of reusable objects: a quiet bar under the
- * object's name ("Copy of Crate", what it changed, Edit original and the
- * copy's menu) and a small dot on every field where this copy differs from
+ * object's name for its parts (AssetBar.tsx shows the copy itself), the
+ * copy's tools (Edit original, its menu) and a small dot on every field where this copy differs from
  * its original, with "Use the original's value" and "Apply to the original".
  */
 import { useCallback, useMemo, type ReactNode } from 'react'
@@ -127,53 +127,21 @@ export function CopyFieldMarks({ ids, children }: { ids: readonly string[]; chil
   return <FieldMarks.Provider value={marker}>{children}</FieldMarks.Provider>
 }
 
-/** "Copy of Crate · 2 changes" under the object's name, with Edit original and the copy's menu. */
-/** "Copy of Crate" when the object is a copy of a reusable object (its top object), else null. The inspector header's kind line. */
-export function useCopyKind(id: string | null): string | null {
-  const doc = useSceneStore((s) => s.doc)
-  useObjectLibrary((s) => s.version)
-  if (!id) return null
-  const info = copyInfo(doc, id)
-  return info && info.rootId === id ? `Copy of ${info.name}` : null
+/** How many settings a placed copy changed for itself (0: none, or not a copy). */
+export function useCopyChanges(id: string | null): number {
+  return useEntityChanges(id).count
 }
 
-export function CopyBar({ ids }: { ids: readonly string[] }) {
-  const id = ids.length === 1 ? ids[0]! : null
+/** Edit original, and the copy's menu. */
+export function CopyTools({ id }: { id: string }) {
   const { info, count } = useEntityChanges(id)
   const doc = useSceneStore((s) => s.doc)
-  if (!info || !id || !doc) return null
+  if (!info?.template || !doc) return null
   const isRoot = info.rootId === id
   const copies = copiesOf(doc, info.file).length
-  if (!info.template) {
-    return (
-      <div className="flex min-h-7 items-center gap-1.5 border-b border-line bg-warning-soft px-3 py-1 text-xs text-warning" data-testid="copy-bar">
-        <TriangleAlert size={12} strokeWidth={2} aria-hidden className="shrink-0" />
-        <span className="min-w-0 flex-1 truncate" title={info.file}>
-          Original not found: {info.file}
-        </span>
-      </div>
-    )
-  }
   return (
-    <div className="flex h-8 shrink-0 items-center gap-1.5 border-b border-line px-3 text-xs text-fg-subtle" data-testid="copy-bar">
-      <Link2 size={12} strokeWidth={1.75} aria-hidden className="shrink-0 text-info" />
-      <span className="min-w-0 flex-1 truncate" title={info.file}>
-        {isRoot ? (
-          // The header above already says "Copy of <name>": here, how this copy differs.
-          count ? `${count} ${count === 1 ? 'change' : 'changes'} from the original` : 'Same as the original'
-        ) : (
-          <>
-            {'Part of '}
-            <button type="button" className="font-medium text-fg hover:underline" onClick={() => void editOriginal(id)} title={`Edit the original (${info.file})`}>
-              {info.name}
-            </button>
-            {count ? <span className="text-fg-subtle">{` · ${count} ${count === 1 ? 'change' : 'changes'}`}</span> : null}
-          </>
-        )}
-      </span>
-      <Button size="sm" variant="ghost" icon={PencilRuler} onClick={() => void editOriginal(id)} data-testid="copy-edit-original">
-        Edit original
-      </Button>
+    <>
+      <IconButton label="Edit original" icon={PencilRuler} onClick={() => void editOriginal(id)} data-testid="copy-edit-original" />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <IconButton label="Copy options" icon={Ellipsis} data-testid="copy-menu" />
@@ -195,6 +163,36 @@ export function CopyBar({ ids }: { ids: readonly string[] }) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+    </>
+  )
+}
+
+/** A part of a placed copy ("Part of Crate"), or a copy whose original is missing. The copy itself: AssetBar.tsx. */
+export function CopyBar({ ids }: { ids: readonly string[] }) {
+  const id = ids.length === 1 ? ids[0]! : null
+  const { info, count } = useEntityChanges(id)
+  if (!info || !id) return null
+  if (!info.template) {
+    return (
+      <div className="flex min-h-7 items-center gap-1.5 border-b border-line bg-warning-soft px-3 py-1 text-xs text-warning" data-testid="copy-bar">
+        <TriangleAlert size={12} strokeWidth={2} aria-hidden className="shrink-0" />
+        <span className="min-w-0 flex-1 truncate" title={info.file}>
+          Original not found: {info.file}
+        </span>
+      </div>
+    )
+  }
+  return (
+    <div className="flex h-8 shrink-0 items-center gap-1.5 border-b border-line px-3 text-xs text-fg-subtle" data-testid="copy-bar">
+      <Link2 size={12} strokeWidth={1.75} aria-hidden className="shrink-0 text-info" />
+      <span className="min-w-0 flex-1 truncate" title={info.file}>
+        {'Part of '}
+        <button type="button" className="font-medium text-fg hover:underline" onClick={() => void editOriginal(id)} title={`Edit the original (${info.file})`}>
+          {info.name}
+        </button>
+        {count ? <span className="text-fg-subtle">{` · ${count} ${count === 1 ? 'change' : 'changes'}`}</span> : null}
+      </span>
+      <CopyTools id={id} />
     </div>
   )
 }

@@ -34,7 +34,8 @@ import { JointSection } from '@/joints/JointSection'
 import { SequenceSection } from '@/sequences/SequenceSection'
 import { ObjectLayerField, SpriteLayeringSection } from '@/layers2d/inspector'
 import { FieldScope } from '@/components/ui'
-import { CopyBar, CopyFieldMarks, useCopyKind } from '@/world/ui/CopyMarks'
+import { AssetBar } from '@/world/ui/AssetBar'
+import { CopyFieldMarks } from '@/world/ui/CopyMarks'
 import { WORLD_COMPONENT_KEYS } from '@/world/keys'
 import { ObjectSettings, useEditingObject } from '@/world/ui/ObjectSettings'
 import { NextPlayBadges, NotInGame, PausedEmptyHint, PausedNote, PausedSelection } from '@/play/edit/inspector'
@@ -81,8 +82,6 @@ export function InspectorPanel() {
   const layout = useSceneStore((s) => componentLayout(s.doc, s.selection))
   // A reusable object open on its own: its own settings instead of the scene's (world/ui/ObjectSettings).
   const editingObject = useEditingObject()
-  // "Copy of Crate" in the header's kind line for a copy of a reusable object.
-  const copyKind = useCopyKind(selection.length === 1 ? selection[0]! : null)
   // The paused game's own selection (an object it made, a piece of its UI): its card instead of the scene's settings.
   const gamePicked = usePauseEdit((s) => s.editing && (s.spawned !== null || s.ui !== null))
 
@@ -135,11 +134,11 @@ export function InspectorPanel() {
     <Panel aria-label="Inspector" className="@container">
       {header}
       <PausedNote />
-      <EntityHeader ids={selection} kind={copyKind} />
+      <EntityHeader ids={selection} />
       {/* Destroyed by the game while playing (the paused game knows). */}
       <NotInGame ids={selection} />
-      {/* A copy of a reusable object: what it is a copy of, and marks where it differs (world/ui/CopyMarks). */}
-      <CopyBar ids={selection} />
+      {/* The asset it is linked to and who else uses it (world/ui/AssetBar); marks where a copy differs from its original (world/ui/CopyMarks). */}
+      <AssetBar ids={selection} />
       <CopyFieldMarks ids={selection}>
       {/* "Next play" on sections whose change shows only the next time the game starts (play/edit). */}
       <NextPlayBadges ids={selection}>

@@ -6,7 +6,6 @@ import { sceneStore } from '@/store/scene'
 import { setEnabled } from '../hierarchy/commands'
 import { componentsVisual } from '../hierarchy/entity-kind'
 import { useEntitySlice } from './edit'
-import { Link2 } from 'lucide-react'
 
 /** Draft-based text input: commits on Enter / blur, reverts on Escape. */
 export function CommitInput({
@@ -59,7 +58,7 @@ export function CommitInput({
  * shape", "Sprite"). The id is one step away: Copy ID in the Objects panel's
  * right-click menu, or hover the type line.
  */
-export function EntityHeader({ ids, kind }: { ids: readonly string[]; kind?: string | null }) {
+export function EntityHeader({ ids }: { ids: readonly string[] }) {
   // Narrow slices: transform scrubs must not re-render the header.
   const names = useEntitySlice(ids, (e) => e.name)
   const enabled = useEntitySlice(ids, (e) => e.enabled)
@@ -67,14 +66,12 @@ export function EntityHeader({ ids, kind }: { ids: readonly string[]; kind?: str
   const primaryId = ids[ids.length - 1]
   const primaryEnabled = enabled[enabled.length - 1]
   const primaryComponents = components[components.length - 1]
-  // A copy of a reusable object says so ("Copy of Crate", from world/ui/CopyMarks through the inspector).
-  const copyKind = ids.length === 1 ? (kind ?? null) : null
   if (!primaryId || primaryEnabled === undefined || !primaryComponents) return null
   const name = names[names.length - 1] ?? ''
   const multi = ids.length > 1
   const enabledMixed = enabled.some((v) => v !== primaryEnabled)
   const visual = componentsVisual(primaryComponents)
-  const Icon = copyKind ? Link2 : visual.icon
+  const Icon = visual.icon
 
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-b border-line px-3 pt-2.5 pb-2">
@@ -100,14 +97,14 @@ export function EntityHeader({ ids, kind }: { ids: readonly string[]; kind?: str
         )}
       </div>
       <div className="flex h-5 min-w-0 items-center gap-1.5 pl-5.5 text-xs text-fg-subtle">
-        <Icon size={12} strokeWidth={1.75} aria-hidden className={cn('shrink-0', copyKind ? 'text-info' : visual.tone)} />
+        <Icon size={12} strokeWidth={1.75} aria-hidden className={cn('shrink-0', visual.tone)} />
         {multi ? (
           <span className="truncate" title={names.join(', ')}>
             {summarize(components.map((c) => componentsVisual(c).label))}
           </span>
         ) : (
           <span className="truncate" title={`ID: ${primaryId}`}>
-            {copyKind ?? visual.label}
+            {visual.label}
           </span>
         )}
       </div>

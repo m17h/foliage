@@ -205,6 +205,17 @@ export class ModelAssets {
     for (const asset of this.cache.values()) if (asset.files.has(key)) this.load(asset, ++this.reloads)
   }
 
+  /** A folder came, went or was renamed: reloads the models with files in it, and no others. */
+  invalidateFolder(path: string): void {
+    const inside = `${normalizePath(path) ?? path}/`
+    for (const asset of this.cache.values()) {
+      const hit = [...asset.files].filter((file) => file.startsWith(inside))
+      if (!hit.length) continue
+      for (const file of hit) this.libraries.invalidate(file)
+      this.load(asset, ++this.reloads)
+    }
+  }
+
   invalidateAll(): void {
     this.libraries.clear()
     for (const asset of this.cache.values()) this.load(asset, ++this.reloads)

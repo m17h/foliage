@@ -463,7 +463,7 @@ export class ViewportEngine implements ViewportHandle {
     if (typeof window !== 'undefined' && window.bridge) {
       this.unsubscribers.push(
         bridge.on('project:fileChanged', (event) => {
-          if (event.isDirectory) this.sync.spriteAssets.invalidateAll()
+          if (event.isDirectory) this.sync.spriteAssets.invalidateFolder(event.path)
           else {
             this.sync.spriteAssets.invalidate(event.path)
             this.sync.materials.invalidate(event.path)
@@ -3102,6 +3102,11 @@ export class ViewportEngine implements ViewportHandle {
     _sphere.radius = radius
     this.controller.frame(_sphere, true)
     this.requestRender()
+  }
+
+  /** For the loading box (store/opening.ts). */
+  loading(): { done: number; total: number } {
+    return this.sync.loadProgress()
   }
 
   resetView(): void {

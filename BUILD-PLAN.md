@@ -509,6 +509,9 @@ everywhere, and for several Claude conversations at once that know about each ot
   clashes or asks. Always visible (a card in each chat), nothing to do for the user
 - [x] (done 2026-12-10) **Duplicate** (owner's spec, 2026-12-10): in the world, another of the same (shares its asset) or as
   unique (its own copies); in Assets, always an independent copy
+- [x] (done 2026-12-10) **Which asset is this?** Under an object's name the inspector shows the asset it uses, where it
+  is and who else in the scene shares it; several objects selected say whether they use the same one
+- [x] (done 2026-12-10) **Loading box** with real progress for every project opened, made or copied
 - [ ] Later, only if wanted: **Try it separately** (a conversation works in a copy of the project; compare, keep or drop)
 - [ ] **Proposed, for the owner to decide: skins for 2D characters** (UV-mapped sprites: each animation pixel
   stores which pixel of a small skin picture it shows, so one animation set wears many skins). Best first step
@@ -1144,3 +1147,8 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   everything it is made of), in Assets always an independent copy; the rules for what belongs to each kind of asset are
   in `src/shared/duplicate/rules.ts`; Claude starts variants this way (`edit.duplicateUnique`, `assets.duplicate`).
   Not yet: duplicating folders, renaming any file in Assets, Ctrl+Z for a Duplicate made in Assets (its message has Undo).
+- 2026-12-10: 4j, opening projects: the 2D kit's pictures for Claude are drawn in a worker (they froze every new 2D
+  project for about 20 s, up to 1.9 s at a time). Folder events no longer reload every sprite and model, and the watcher
+  never reports what is inside ignored folders (the engine's own `.foliage` set off dozens on opening): the owner's
+  "newtest" went from a redraw five times a second and 106 ms frames while idle to none, worst frame 7 ms. No installer
+  until the owner asks for one.

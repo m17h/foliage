@@ -3,10 +3,11 @@
  * tree. Opening a project also loads its main scene into the scene store.
  */
 import { create } from 'zustand'
-import type { DemoId } from '@shared/demos'
+import { demoInfo, type DemoId } from '@shared/demos'
 import type { CreateProjectOptions, FileNode, ProjectInfo, RecentProject, Result } from '@shared/project'
 import { bridge } from '@/lib/bridge'
 import { toast } from '@/components/ui'
+import { beginOpening, cancelOpening, finishOpening, openingCovers, openingScene } from './opening'
 import { sceneStore } from './scene'
 
 /**
@@ -108,13 +109,16 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     }
   }
   /** Creates a project in the main process (template or demo copy), then opens it in place of the current one. */
-  const replaceWithNew = async (createInMain: () => Promise<Result<ProjectInfo>>): Promise<boolean> => {
+  const replaceWithNew = async (name: string, step: 'making' | 'copying', createInMain: () => Promise<Result<ProjectInfo>>): Promise<boolean> => {
     if (get().busy) return false
     if (!(await confirmProjectLeave())) return false
     set({ busy: true, error: null })
+    const opening = beginOpening(name, step)
+    let opened = false
     let previous: ReturnType<typeof sceneStore.getState> | null = null
     try {
       await flush()
+      if (get().project) await openingCovers()
       previous = suspend()
       const result = await createInMain()
       if (!result.ok) {
@@ -122,13 +126,17 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         set({ error: result.error })
         return false
       }
-      return await enter(result.value)
+      openingScene(opening, result.value.name)
+      return (opened = await enter(result.value))
     } catch (err) {
       if (previous) sceneStore.setState(previous)
       set({ error: String(err) })
       return false
     } finally {
       set({ busy: false })
+      // The box stays until the scene stands there (store/opening.ts).
+      if (opened) void finishOpening(opening)
+      else cancelOpening(opening)
     }
   }
   const enter = async (project: ProjectInfo): Promise<boolean> => {
@@ -169,9 +177,12 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       if (get().busy) return false
       if (!(await confirmProjectLeave())) return false
       set({ busy: true, error: null })
+      const opening = beginOpening(get().recent.find((r) => r.path === path)?.name ?? (path.split(/[\\/]/).filter(Boolean).pop() || 'Project'), 'opening')
+      let opened = false
       let previous: ReturnType<typeof sceneStore.getState> | null = null
       try {
         await flush()
+        if (get().project) await openingCovers()
         previous = suspend()
         const result = await bridge.invoke('project:open', path)
         if (!result.ok) {
@@ -180,13 +191,16 @@ export const useProjectStore = create<ProjectState>((set, get) => {
           void get().refreshRecent()
           return false
         }
-        return await enter(result.value)
+        openingScene(opening, result.value.name)
+        return (opened = await enter(result.value))
       } catch (err) {
         if (previous) sceneStore.setState(previous)
         set({ error: String(err) })
         return false
       } finally {
         set({ busy: false })
+        if (opened) void finishOpening(opening)
+        else cancelOpening(opening)
       }
     },
 
@@ -196,11 +210,11 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     },
 
     create(options) {
-      return replaceWithNew(() => bridge.invoke('project:create', options))
+      return replaceWithNew(options.name, 'making', () => bridge.invoke('project:create', options))
     },
 
     copyDemo(demo) {
-      return replaceWithNew(() => bridge.invoke('project:copyDemo', demo))
+      return replaceWithNew(demoInfo(demo).title, 'copying', () => bridge.invoke('project:copyDemo', demo))
     },
 
     async close() {

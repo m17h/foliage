@@ -24,6 +24,7 @@ import { TourLayer } from '@/learn/Tour'
 import { runForwardedShortcut, useGlobalShortcuts } from './shortcuts'
 import { bridge } from '@/lib/bridge'
 import { shellStore } from './shell-store'
+import { ProjectLoading } from './ProjectLoading'
 import { StatusBar } from './StatusBar'
 import { TitleBar } from './TitleBar'
 import { Welcome } from './Welcome'
@@ -89,6 +90,7 @@ export function Shell() {
               <Welcome />
             </Appear>
           )}
+          <ProjectLoading />
         </div>
       </div>
       <NewProjectDialog />

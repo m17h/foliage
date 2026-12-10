@@ -40,6 +40,8 @@ interface Entry {
   doc: TilemapDoc | null
   /** What the view was last given (the description changes in place, so compare a copy). */
   sig: string
+  /** Its file was asked for and is not there. */
+  missing?: boolean
 }
 
 export class EditorTilemaps {
@@ -85,9 +87,10 @@ export class EditorTilemaps {
     const next: Entry = { view, file: component.file, map: null, doc: null, sig: '' }
     this.entries.set(id, next)
     void source.open(component.file).then((map) => {
-      if (this.entries.get(id) !== next || !map) return
-      this.show(next, map)
-    })
+      if (this.entries.get(id) !== next) return
+      if (map) this.show(next, map)
+      else next.missing = true
+    }, () => { next.missing = true })
   }
 
   private show(entry: Entry, map: OpenTilemapLike): void {
@@ -144,6 +147,13 @@ export class EditorTilemaps {
 
   ids(): string[] {
     return [...this.entries.keys()]
+  }
+
+  /** Maps shown, and how many have their tiles (or never will). */
+  loadProgress(): { done: number; total: number } {
+    let done = 0
+    for (const e of this.entries.values()) if (e.missing || (e.map && !e.view.loadingPictures)) done++
+    return { done, total: this.entries.size }
   }
 
   get size(): number {

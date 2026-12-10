@@ -111,6 +111,7 @@ return <Appear motion="drop" className="absolute top-2 …">…</Appear>      //
 
 - First view of a section: what it is and the two or three things people change most. Everything else goes in one `More` at the bottom of that section.
 - One word per concept (object, Objects panel, Shape, Physics, Collision, Look, animation pack, layered character, AI; the full list is under Words below). Sentence case for every label, menu item, button and title; proper names keep capitals (Foliage, Pixel Studio, Plan, Controls, Tuning, Assets, Console, World, Look, Play).
+- What an object is linked to is said under its name (`world/ui/AssetBar.tsx`): the asset, its folder, and who else in the scene uses it.
 - Empty states: say what is missing and offer one primary action.
 - Add menus come from `shell/add-items.ts` (mode-aware: a 2D scene leads with 2D); every command lives in `shell/commands.ts` and is found by the palette (Mod+K), which shows its shortcut and where else it lives.
 - Show only what applies now: hide (don't disable) controls that cannot matter in the current mode; keep their space when hiding them would move other controls.

@@ -58,7 +58,7 @@ async function newProject(t, template, name = `UI ${template}`) {
 
 /** The editor shows an open project with its scene loaded. */
 async function waitForEditor(t, timeoutMs = 30_000) {
-  await t.app.waitFor(`${S}.project.getState().project && ${S}.scene.getState().doc && !${S}.project.getState().busy`, 'the project to open', timeoutMs)
+  await t.app.waitFor(`${S}.project.getState().project && ${S}.scene.getState().doc && !${S}.project.getState().busy && !document.querySelector('[data-testid=project-loading]')`, 'the project to open', timeoutMs)
 }
 
 /**
@@ -1671,6 +1671,35 @@ export const scenarios = [
       await app.click({ text: 'Edit', selector: 'button' })
       await app.waitFor(`document.querySelector('[data-testid="menu-edit.duplicate"]') && !document.querySelector('[data-testid="menu-edit.duplicateUnique"]')`, 'plain Duplicate alone for a plain Shape')
       await app.key('Escape')
+    },
+  },
+  {
+    name: 'The loading box shows real progress until the world is there; the inspector says which asset an object uses and who shares it',
+    async run(t) {
+      const { app } = t
+      // Every word the box says, from the click on.
+      await app.eval(`(() => { window.__box = []; const look = () => { const b = document.querySelector('[data-testid=project-loading]'); const v = b ? Number(b.querySelector('[role=progressbar]').getAttribute('aria-valuenow')) : null; if (window.__box.at(-1) !== v) window.__box.push(v); requestAnimationFrame(look) }; look() })()`)
+      await app.click({ text: 'Play the Lantern Hollow demo' })
+      await waitForEditor(t, 60_000)
+      const box = (await app.eval('window.__box')).filter((v) => v !== null)
+      expect(box.length >= 3 && box.at(-1) === 100, `The loading box went through ${JSON.stringify(box)}.`)
+      expect(box.every((v, i) => !i || v >= box[i - 1]), `The progress went back: ${JSON.stringify(box)}.`)
+
+      await newProject(t, '3d')
+      const bar = `document.querySelector('[data-testid=asset-bar]')?.innerText ?? ''`
+      const pick = (...names) => app.eval(`${S}.scene.getState().select(${S}.scene.getState().doc.entities.filter((e) => ${JSON.stringify(names)}.includes(e.name)).map((e) => e.id))`)
+      await app.eval(`${S}.scene.getState().createFromPreset('cone', { name: 'Pine', position: [0, 0.5, 0], select: true })`)
+      await app.call('editor.run', { id: 'world.saveReusable', args: { name: 'Pine' } })
+      await app.waitFor(`/Nothing else in this scene uses it/.test(${bar})`, 'the pine to be alone with its asset')
+      await app.call('editor.run', { id: 'edit.duplicate' })
+      await app.waitFor(`/Shared with 1 other/.test(${bar})`, 'the second pine to share it')
+      await app.call('editor.run', { id: 'edit.duplicateUnique', args: { name: 'Ice pine' } }, 30_000)
+      await app.waitFor(`/Ice pine/.test(${bar}) && /Nothing else in this scene uses it/.test(${bar})`, 'the unique one to have an asset of its own')
+      await pick('Pine', 'Ice pine')
+      await app.waitFor(`/Different assets: .*Pine.*leaves the others alone/.test(document.querySelector('[data-testid=asset-compared]')?.innerText ?? '')`, 'both together to say they differ')
+      await pick('Ice pine')
+      await app.click(`[data-testid=asset-bar] button[aria-label='Show in Assets']`)
+      await app.waitFor(`document.querySelector('[role=option][aria-selected=true][data-path="assets/objects/ice-pine.object.json"]')`, 'the asset to be selected in Assets')
     },
   },
   {

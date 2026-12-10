@@ -47,7 +47,7 @@ export function editorModelAssets(): ModelAssets {
   if (DEV_HOOKS) installDevHook(assets)
   if (typeof window !== 'undefined' && window.bridge) {
     bridge.on('project:fileChanged', (event) => {
-      if (event.isDirectory) assets.invalidateAll()
+      if (event.isDirectory) assets.invalidateFolder(event.path)
       else assets.invalidate(event.path)
     })
   }

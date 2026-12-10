@@ -83,6 +83,7 @@ export default defineBehavior({
     windup: { type: 'number', default: 0.3, min: 0, max: 3, step: 0.05, unit: 's', label: 'Wind-up', description: 'How long it rears back before a swing lands: the player’s chance to dodge.', group: FIGHTING, when: { attack: ['melee'] } },
     shot: { type: 'object', default: '', label: 'Shoots', description: 'A reusable object it shoots (empty: a built-in bolt).', group: FIGHTING, when: { attack: ['ranged'] } },
     shotSpeed: { type: 'number', default: 8, min: 0.5, max: 200, step: 0.5, unit: 'm/s', label: 'Shot speed', group: FIGHTING, when: { attack: ['ranged'] } },
+    flies: { type: 'boolean', default: false, label: 'Flies', description: 'Side view: moves through the air instead of walking (bats, ghosts, birds, drones, fish): no gravity, it chases straight at the player and bobs while it hovers. Top-down and 3D ignore it.', group: BRAIN },
     stomp: { type: 'boolean', default: true, label: 'Can be stomped', description: 'Side view: the player landing on its head hurts it (and bounces).', group: FIGHTING },
     boss: { type: 'boolean', default: false, label: 'Boss', description: 'Shows a health bar with its name while it fights (the HUD shows it).', group: FIGHTING },
     footsteps: { type: 'boolean', default: true, label: 'Step sounds', group: 'More' },
@@ -102,7 +103,11 @@ export default defineBehavior({
     }
     const flat = game.sceneMode === '2d'
     const side = flat && game.physics.gravity.lengthSq() > 1e-6
-    const plane = flat ? (side ? 'side' : '2d') : '3d'
+    /** Side view, through the air: moves like a top-down character (no gravity, up and down too); looks and fights as side view. */
+    const air = side && params.flies
+    /** Side view on its feet: gravity, ledges, walking. */
+    const ground = side && !air
+    const plane = flat ? (ground ? 'side' : '2d') : '3d'
     const extent = colliderExtent(entity)
     const height = flat ? extent.height : Math.max(0.5, extent.height)
     const mover = new Mover(game, entity, { plane, acceleration: flat ? 40 : 30, gravity: side ? 40 : 22 })
@@ -148,6 +153,7 @@ export default defineBehavior({
     const choices = (): Partial<Record<Situation2D, string>> => ({ idle: params.playIdle, walk: params.playWalk, run: params.playRun, attack: params.playAttack, shoot: params.playShoot, hurt: params.playHurt, die: params.playDie })
     const anim = new SpriteAnimator2D(entity, choices, true)
     let hurtFor = 0
+    const bobPhase = Math.random() * Math.PI * 2
     let swings = 0
     let shownSwing = 0
 
@@ -280,7 +286,7 @@ export default defineBehavior({
         else if (params.axis === 'y') axis.set(0, flat ? 1 : 0, flat ? 0 : -1)
         else axis.copy(startFacing.lengthSq() ? startFacing : new THREE.Vector3(1, 0, 0))
         const along = here.clone().sub(home).dot(axis)
-        const blocked = mover.wallAhead(0.12) || (side && mover.grounded && mover.ledgeAhead())
+        const blocked = mover.wallAhead(0.12) || (ground && mover.grounded && mover.ledgeAhead())
         const movingWay = mover.facing.dot(axis) * patrolSign >= 0
         if ((params.distance > 0 && along * patrolSign > params.distance) || (blocked && movingWay)) patrolSign = -patrolSign
         goal.copy(here).addScaledVector(axis, patrolSign * 2)
@@ -293,7 +299,7 @@ export default defineBehavior({
         const a = Math.random() * Math.PI * 2
         const r = Math.sqrt(Math.random()) * params.range
         goal.copy(home)
-        if (flat) goal.add(new THREE.Vector3(Math.cos(a) * r, side ? 0 : Math.sin(a) * r, 0))
+        if (flat) goal.add(new THREE.Vector3(Math.cos(a) * r, ground ? 0 : Math.sin(a) * r * (air ? 0.4 : 1), 0))
         else goal.add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r))
         wanderWait = 1 + Math.random() * 2.5
       }
@@ -348,9 +354,9 @@ export default defineBehavior({
         if (e === entity || e.destroyed || !e.enabled || healthOf(e)?.defeated) continue
         e.getWorldPosition(other)
         const dx = here.x - other.x
-        const dy = flat && !side ? here.y - other.y : 0
+        const dy = flat && !ground ? here.y - other.y : 0
         const dz = flat ? 0 : here.z - other.z
-        if (side && Math.abs(here.y - other.y) > height) continue
+        if (ground && Math.abs(here.y - other.y) > height) continue
         const d = Math.hypot(dx, dy, dz)
         if (d >= space) continue
         // Exactly on top of each other: part along a direction that differs per pair.
@@ -495,7 +501,7 @@ export default defineBehavior({
           else if (intent.move === 'keepDistance' && target) nav.away(target.getWorldPosition(goal), walk, wanted)
           // Apart from other enemies (side view: only while going after someone; patrols just pass).
           if (!side || brain.state === 'chase' || brain.state === 'attack') keepApart(run)
-          if (side && params.does !== 'guard' && mover.grounded && Math.abs(wanted.x) > 0.01) {
+          if (ground && params.does !== 'guard' && mover.grounded && Math.abs(wanted.x) > 0.01) {
             // Side view: never walk off a ledge.
             mover.face(wanted)
             if (mover.ledgeAhead()) wanted.x = 0
@@ -506,6 +512,8 @@ export default defineBehavior({
           entity.getWorldPosition(here)
           mover.face(dir.subVectors(there, here))
         }
+        // Flying: a slow bob while it hovers or patrols (not while it dives at someone).
+        if (air && brain.state !== 'chase' && brain.state !== 'attack') wanted.y += Math.sin(game.time.elapsed * 2.6 + bobPhase) * 0.6
         const scale = actions.moveScale
         wanted.multiplyScalar(scale)
         actions.velocity(aim)

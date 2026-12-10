@@ -231,7 +231,8 @@ export default defineBehavior({
         from.z = 0
         there.y += colliderExtent(t).bottom + colliderExtent(t).height * 0.5
         there.z = 0
-        if (side && Math.abs(there.y - from.y) > 3) return false
+        // On its feet it looks along its floor; a flyer sees what is below and above it too.
+        if (ground && Math.abs(there.y - from.y) > 3) return false
       } else {
         from.y += height * 0.85
         there.y += 1

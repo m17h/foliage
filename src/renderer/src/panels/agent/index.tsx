@@ -4,7 +4,7 @@
  */
 import { useEffect } from 'react'
 import type { KeyboardEvent } from 'react'
-import { ConfirmDialog, Panel, Spinner, isMac } from '@/components/ui'
+import { Appear, ConfirmDialog, Panel, Spinner, isMac } from '@/components/ui'
 import { agentStore, selectActiveThread, selectProvider, useAgentStore } from '@/store/agent'
 import { Composer } from './Composer'
 import { ConversationList } from './ConversationList'
@@ -79,13 +79,13 @@ export function AgentPanel() {
       {state === 'signin' && provider ? <SignInState provider={provider} /> : null}
       {ready ? (
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div key={thread.id} className="agent-fade-in flex min-h-0 flex-1 flex-col" inert={listOpen}>
+          <div key={thread.id} className="ui-swap flex min-h-0 flex-1 flex-col" inert={listOpen}>
             {!thread.loaded ? (
               <div className="flex flex-1 items-center justify-center text-fg-subtle"><Spinner size={16} label="Opening the conversation" /></div>
             ) : thread.items.length === 0 ? <EmptyConversation threadId={thread.id} /> : <Transcript thread={thread} />}
             <Composer thread={thread} provider={provider} />
           </div>
-          {listOpen ? <div className="agent-list-in absolute inset-0 z-10"><ConversationList onClose={() => useAgentUi.getState().setListOpen(false)} /></div> : null}
+          {listOpen ? <Appear motion="left" className="absolute inset-0 z-10"><ConversationList onClose={() => useAgentUi.getState().setListOpen(false)} /></Appear> : null}
         </div>
       ) : null}
       <DeleteConversation />

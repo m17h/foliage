@@ -178,12 +178,17 @@ export class App {
     return box
   }
 
-  /** A real click (through Chromium) on an element; waits until it exists and is enabled. */
+  /** A real click (through Chromium) on an element; waits until it exists, is enabled and stands still (panels slide open). */
   async click(target, timeoutMs = 15_000) {
     const what = typeof target === 'string' ? target : `"${target.text}"`
     const until = Date.now() + timeoutMs
     for (;;) {
-      const box = await this.locate(target)
+      let box = await this.locate(target)
+      for (let last = null; box && (!last || Math.hypot(box.x - last.x, box.y - last.y) > 0.5) && Date.now() < until; ) {
+        last = box
+        await sleep(40)
+        box = await this.locate(target)
+      }
       if (box && !box.disabled) {
         await this.call('dev:click', { x: box.x, y: box.y, ms: 50 })
         return box

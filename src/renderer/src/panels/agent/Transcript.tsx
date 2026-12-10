@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { ArrowDown, ShieldQuestion } from 'lucide-react'
-import { Button, Icon, Tooltip } from '@/components/ui'
+import { Appear, Button, Icon, Tooltip, motionRef } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import type { AgentThread, ChatItem } from '@/store/agent'
 import { AssistantText, Notice, ThinkingBlock, UserMessage, WorkingIndicator } from './Items'
@@ -172,9 +172,9 @@ export function Transcript({ thread }: { thread: AgentThread }) {
 
       {firstHidden ? (
         <div className="pointer-events-none absolute inset-x-2 bottom-2 flex justify-center">
-          <div
+          <Appear
             role="alert"
-            className="agent-rise-in pointer-events-auto flex h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-accent-line bg-overlay pr-1 pl-2.5 shadow-popover"
+            className="pointer-events-auto flex h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-accent-line bg-overlay pr-1 pl-2.5 shadow-popover"
           >
             <Icon icon={ShieldQuestion} size={14} className="shrink-0 text-accent" />
             <p className="flex min-w-0 flex-1 items-baseline gap-1.5 text-sm">
@@ -186,16 +186,18 @@ export function Transcript({ thread }: { thread: AgentThread }) {
             <Button size="sm" onClick={() => revealPermission(contentRef.current, firstHidden)}>
               Review
             </Button>
-          </div>
+          </Appear>
         </div>
       ) : !atBottom ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
           <Tooltip content="Jump to latest">
             <button
+              ref={motionRef}
+              data-motion="rise"
               type="button"
               aria-label="Jump to latest"
               onClick={() => scrollToBottom()}
-              className="agent-rise-in pointer-events-auto flex size-7 items-center justify-center rounded-full border border-line-strong bg-overlay text-fg-muted shadow-popover transition-colors duration-100 hover:bg-hover hover:text-fg"
+              className="pointer-events-auto flex size-7 items-center justify-center rounded-full border border-line-strong bg-overlay text-fg-muted shadow-popover transition-colors duration-100 hover:bg-hover hover:text-fg"
             >
               <Icon icon={ArrowDown} size={14} />
             </button>

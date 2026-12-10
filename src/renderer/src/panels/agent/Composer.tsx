@@ -12,8 +12,9 @@ import { ArrowUp, Boxes, CornerDownRight, FileBox, FilePen, FileText, Hand, List
 import type { AgentPermissionMode, AgentProviderStatus } from '@shared/agent'
 import { findEntity } from '@shared/scene-ops'
 import { scopeParts } from '@shared/pixel/protect'
+import type { PixelScope } from '@shared/pixel/protect'
 import { setDraftScope, usePixelScopes } from '@/store/pixel-scope'
-import { Button, Icon, IconButton, Textarea, Tooltip, isMac } from '@/components/ui'
+import { Button, Collapse, Icon, IconButton, Textarea, Tooltip, isMac } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { agentStore, useAgentStore } from '@/store/agent'
 import type { AgentThread } from '@/store/agent'
@@ -61,7 +62,9 @@ function ContextChip({ icon, label, tooltip }: { icon: typeof FileBox; label: st
  */
 function LimitChip({ threadId }: { threadId: string }) {
   const scope = usePixelScopes((s) => s.drafts[threadId] ?? null)
-  if (!scope) return null
+  return <Collapse open={scope !== null}>{scope ? <LimitRow threadId={threadId} scope={scope} /> : null}</Collapse>
+}
+function LimitRow({ threadId, scope }: { threadId: string; scope: PixelScope }) {
   const file = scope.path.split('/').pop() ?? scope.path
   const parts = scopeParts(scope).map((p) => p.replace(/[“”]/g, ''))
   const shown = parts.length ? parts : [`${file} only`]

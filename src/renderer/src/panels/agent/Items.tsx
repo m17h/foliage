@@ -1,7 +1,7 @@
 /** Transcript items other than tool calls. All memoized by item reference. */
 import { memo } from 'react'
 import { Check, ChevronRight, CircleAlert, CornerDownRight } from 'lucide-react'
-import { Icon } from '@/components/ui'
+import { Collapse, Icon } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import type { ChatItem } from '@/store/agent'
 import { Markdown } from './Markdown'
@@ -60,11 +60,11 @@ export const ThinkingBlock = memo(function ThinkingBlock({ item, active }: { ite
         )}
         {!open ? <span className="min-w-0 truncate text-xs text-fg-faint">{preview(item.text)}</span> : null}
       </button>
-      {open ? (
-        <div className="agent-fade-in ml-3.5 border-l border-line py-1 pr-1.5 pl-3.5">
+      <Collapse open={open}>
+        <div className="ml-3.5 border-l border-line py-1 pr-1.5 pl-3.5">
           <p className="selectable text-sm break-words whitespace-pre-wrap text-fg-subtle">{item.text.trim()}</p>
         </div>
-      ) : null}
+      </Collapse>
     </div>
   )
 })

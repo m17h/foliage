@@ -47,7 +47,7 @@ export function AgentHeader({
       tabs={ready ? (
         <>
           <IconButton label={listOpen ? 'Back to the chat' : 'All conversations'} icon={MessagesSquare} tooltipSide="bottom" pressed={listOpen} onClick={() => setListOpen(!listOpen)} />
-          {listOpen ? <span className="agent-fade-in min-w-0 flex-1 truncate px-1 text-sm font-semibold text-fg">Conversations</span> : <ConversationTabs />}
+          {listOpen ? <span className="ui-swap min-w-0 flex-1 truncate px-1 text-sm font-semibold text-fg">Conversations</span> : <ConversationTabs />}
         </>
       ) : undefined}
       actions={

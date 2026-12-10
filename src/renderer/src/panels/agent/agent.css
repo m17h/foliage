@@ -238,6 +238,30 @@
   padding-right: 14px;
   mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent);
 }
+/* Tabs share the width; a new one opens from nothing while the others move over, a closed one gives its room back. */
+.agent-tab {
+  flex: 1 1 0;
+  min-width: 80px;
+  transition:
+    flex-grow var(--motion-open) var(--ease-panel),
+    min-width var(--motion-open) var(--ease-panel),
+    opacity var(--motion-open) var(--ease-out),
+    background-color 150ms var(--ease-out);
+}
+.agent-tab[data-gone] {
+  flex-grow: 0.001;
+  min-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition-duration: var(--motion-close);
+}
+@starting-style {
+  .agent-tab[data-fresh] {
+    flex-grow: 0.001;
+    min-width: 0;
+    opacity: 0;
+  }
+}
 .agent-tabs {
   scrollbar-width: none;
 }
@@ -273,20 +297,10 @@
 }
 
 .agent-fade-in {
-  animation: agent-fade-in 140ms var(--ease-out);
+  animation: agent-fade-in var(--motion-open-fast) var(--ease-out);
 }
 .agent-rise-in {
-  animation: agent-rise-in 160ms var(--ease-out);
-}
-
-@keyframes agent-list-in {
-  from {
-    opacity: 0;
-    transform: translateX(-16px);
-  }
-}
-.agent-list-in {
-  animation: agent-list-in 220ms var(--ease-out);
+  animation: agent-rise-in var(--motion-open) var(--ease-out);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -19,10 +19,11 @@ import { cn } from '@/lib/cn'
 import { agentStore, useAgentStore } from '@/store/agent'
 import type { AgentThread } from '@/store/agent'
 import { StatusMark } from './StatusMark'
+import { useLeaving } from './lib/leaving'
 import { STATUS_WORDS, currentStep, threadStatus } from './lib/status'
 import { focusComposer, useAgentUi } from './lib/ui-store'
 
-function Tab({ thread, active, alone }: { thread: AgentThread; active: boolean; alone: boolean }) {
+function Tab({ thread, active, alone, leaving, fresh }: { thread: AgentThread; active: boolean; alone: boolean; leaving: boolean; fresh: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const [renaming, setRenaming] = useState(false)
   const status = threadStatus(thread)
@@ -58,10 +59,12 @@ function Tab({ thread, active, alone }: { thread: AgentThread; active: boolean; 
       <ContextMenuTrigger asChild>
         <div
           ref={ref}
-          data-conversation-tab={thread.id}
+          data-conversation-tab={leaving ? undefined : thread.id}
+          data-fresh={fresh || undefined}
+          data-gone={leaving || undefined}
+          inert={leaving}
           className={cn(
-            'group/tab relative flex h-6 min-w-0 items-center rounded-md transition-colors duration-150 ease-out',
-            alone ? 'max-w-full' : 'min-w-20 flex-1 basis-0',
+            'agent-tab group/tab relative flex h-6 items-center rounded-md',
             !alone && (active ? 'bg-active' : 'hover:bg-hover'),
           )}
           onAuxClick={(event) => {
@@ -123,6 +126,7 @@ export function ConversationTabs() {
   const threads = useAgentStore((s) => s.threads)
   const activeId = useAgentStore((s) => s.activeThreadId)
   const tabs = threads.filter((t) => t.open || t.running || t.id === activeId)
+  const shown = useLeaving(tabs)
   const alone = tabs.length === 1
   return (
     <div
@@ -133,8 +137,8 @@ export function ConversationTabs() {
         if (event.deltaY) event.currentTarget.scrollLeft += event.deltaY
       }}
     >
-      {tabs.map((thread) => (
-        <Tab key={thread.id} thread={thread} active={thread.id === activeId} alone={alone} />
+      {shown.map(({ item, leaving, fresh }) => (
+        <Tab key={item.id} thread={item} active={item.id === activeId} alone={alone} leaving={leaving} fresh={fresh} />
       ))}
     </div>
   )

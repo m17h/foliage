@@ -489,7 +489,7 @@ Next: the owner tries it (a night level with torches, water, swaying plants, a d
 **Why:** after a first real test ("newtest", great results) the owner asked for smooth opening and closing
 everywhere, and for several Claude conversations at once that know about each other.
 
-- [ ] **Motion:** every panel, window, screen and floating layer opens and closes smoothly, from one shared
+- [x] (done 2026-12-10) **Motion:** every panel, window, screen and floating layer opens and closes smoothly, from one shared
   set of tokens and kit pieces; reduced motion respected
 - [x] (done 2026-12-10) **Several conversations at once**, each aware of the others: told who works on what
   with a message and in the middle of a reply, `other_conversations` tool, the first change to something
@@ -1126,3 +1126,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   project; reasoning level; steer and queue; the working look. Checked live with two real conversations writing
   the same file (the second was held, re-read it and kept the first's line), a steer read mid-reply, a queued
   message, a restart and a lost session; UI test "AI conversations".
+- 2026-12-10: 4j, motion: docks, full-size screens, every kit layer, sections, floating bars and the AI panel open
+  and close from one set of tokens and pieces (UI README, Motion); docks apply their final layout at once and only
+  the picture moves. The Make screen's first opening no longer freezes (6.9 s to 0.1 s). Known: the 2D demo stalls
+  for up to 1.8 s at a time in its first 25 s after opening, also when idle.

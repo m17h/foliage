@@ -4,7 +4,7 @@
  */
 import { memo } from 'react'
 import { Check, ChevronRight, X } from 'lucide-react'
-import { Icon, Spinner } from '@/components/ui'
+import { Collapse, Icon, Spinner } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { PermissionCard } from './PermissionCard'
 import { DiffStat, ToolDetails } from './ToolDetails'
@@ -135,11 +135,11 @@ export const ToolRow = memo(function ToolRow({ item, shortcuts }: ToolRowProps) 
           {reason}
         </p>
       ) : null}
-      {open ? (
-        <div className="agent-fade-in pt-1 pr-1.5 pb-2 pl-7">
+      <Collapse open={open}>
+        <div className="pt-1 pr-1.5 pb-2 pl-7">
           <ToolDetails item={item} />
         </div>
-      ) : null}
+      </Collapse>
     </div>
   )
 })

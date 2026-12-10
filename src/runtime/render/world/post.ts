@@ -478,7 +478,6 @@ export class PostStack {
     uNear: { value: 0.1 },
     uFar: { value: 100 },
     uOrtho: { value: 0 },
-    uPixelSize: { value: 0.05 },
   })
   private readonly prefilter = quadMaterial(bloomPrefilter, { tSource: { value: null }, uTexel: { value: new Vector2() }, uThreshold: { value: 1 } })
   private readonly down = quadMaterial(bloomDown, { tSource: { value: null }, uTexel: { value: new Vector2() } })
@@ -508,6 +507,7 @@ export class PostStack {
     uNear: { value: 0.1 },
     uFar: { value: 100 },
     uOrtho: { value: 0 },
+    uPixelSize: { value: 0.05 },
   })
   private readonly fxaa = fxaaMaterial()
   private readonly pixelUp = quadMaterial(pixelUpFragment, {

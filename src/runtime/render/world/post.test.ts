@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { OrthographicCamera, PerspectiveCamera, Vector2, Vector3 } from 'three'
-import { pixelGrid, pixelSnap, POST_SHADERS } from './post'
+import { pixelGrid, pixelSnap, PostStack, POST_SHADERS } from './post'
 
 const RESERVED = ['flat', 'smooth', 'noperspective', 'centroid', 'sample', 'patch', 'input', 'output', 'filter', 'common', 'partition', 'active', 'superp', 'invariant', 'precise']
 
@@ -92,5 +92,16 @@ describe('3D pixel art (environment.pixels)', () => {
   it('draws outlines, inner edges and stepped shading only when the pixel look is on', () => {
     expect(POST_SHADERS.final).toMatch(/#ifdef PIXEL_LOOK[\s\S]*pixelLook\( clamp\( s, 0\.0, 1\.0 \) \)[\s\S]*#endif/)
     expect(POST_SHADERS.pixelUp).toMatch(/floor\( gl_FragCoord\.xy \/ uScale \+ uShift \)/)
+  })
+})
+
+describe('post stack materials', () => {
+  it('give every pass every uniform its shader declares (a missing one throws when the frame sets it)', () => {
+    const stack = new PostStack() as unknown as Record<string, { uniforms: Record<string, unknown> }>
+    const pairs: [string, string][] = [['final', POST_SHADERS.final], ['pixelUp', POST_SHADERS.pixelUp], ['ao', POST_SHADERS.ao], ['blur', POST_SHADERS.blur]]
+    for (const [name, source] of pairs) {
+      for (const [, uniform] of source.matchAll(/uniform\s+\w+\s+(\w+)\s*;/g)) expect(stack[name]!.uniforms, `${name}.${uniform}`).toHaveProperty(uniform!)
+    }
+    ;(stack as unknown as PostStack).dispose()
   })
 })

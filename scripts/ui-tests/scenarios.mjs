@@ -1863,7 +1863,7 @@ scenarios.push({
     expect(await app.eval(`${GD}.getTable('table').rows[0].id === 'roadster'`), 'Sorting changed the table itself.')
     await app.click('[role=columnheader] [aria-label^="Sorted by Top speed, low to high"]')
     await app.click('[role=columnheader] [aria-label^="Sorted by Top speed, high to low"]')
-    await app.waitFor(`${firstShown}?.includes('Roadster')`, 'the table's own order again')
+    await app.waitFor(`${firstShown}?.includes('Roadster')`, 'the table\'s own order again')
     // Claude rewrites the file meanwhile (another row); undo of the user's step keeps Claude's row.
     const doc = JSON.parse(readFileSync(file, 'utf8'))
     doc.rows.push({ id: 'van', name: 'Van', topSpeed: 120 })

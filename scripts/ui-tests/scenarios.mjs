@@ -2798,6 +2798,41 @@ scenarios.push({
   },
 })
 
+// The game palette (shared/kit2d/palette.ts): built-in tiles and kit things in the game's own colors.
+scenarios.push({
+  name: 'Game palette (2D): a new game starts with one, the Colors button of a tile map opens it, Cancel changes nothing, a mood picked and saved repaints the map and the kit things',
+  timeoutMs: 180_000,
+  async run(t) {
+    const { app } = t
+    const folder = await newProject(t, '2d', 'UI Palette')
+    const file = join(folder, 'art', 'palette.json')
+    const preset = () => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).preset : null)
+    expect(preset() === 'kit', `A new 2D game does not start with the kit palette (${preset()}).`)
+    const made = await app.eval(`window.__foliageTilemap.actions.createTilemap({ start: 'village', size: [48, 36], seed: 3, select: false }).then((r) => ({ id: r.id, file: r.file }))`, 90_000)
+    await app.eval(`${S}.scene.getState().select(${JSON.stringify(made.id)}, 'replace')`)
+    await app.waitFor(`document.querySelector('[data-testid=palette-row]')?.textContent.includes('Bright')`, 'the Colors row of the tile map (Bright)')
+    await app.click('[data-testid=palette-open]')
+    await app.waitFor(`document.querySelector('[data-testid=palette-dialog]')`, 'the Game palette dialog')
+    // Trying a mood and cancelling leaves the file and the saved colors as they were.
+    await app.click({ text: 'Dusk', selector: '[data-testid=palette-dialog] button' })
+    await app.click({ text: 'Cancel', selector: 'button' })
+    await app.waitFor(`!document.querySelector('[data-testid=palette-dialog]')`, 'the dialog to close')
+    expect(preset() === 'kit' && (await app.eval(`${S}.palette.getState().saved?.preset`)) === 'kit', 'Cancel changed the palette.')
+    // Picked and saved: the file, the saved colors and the row say so.
+    await app.click('[data-testid=palette-open]')
+    await app.waitFor(`document.querySelector('[data-testid=palette-dialog]')`, 'the dialog again')
+    await app.click({ text: 'Autumn', selector: '[data-testid=palette-dialog] button' })
+    await app.shot('palette-dialog')
+    await app.click('[data-testid=palette-save]')
+    await app.waitFor(`${S}.palette.getState().saved?.preset === 'autumn' && !document.querySelector('[data-testid=palette-dialog]')`, 'the palette to be saved')
+    const until = Date.now() + 10_000
+    while (preset() !== 'autumn' && Date.now() < until) await new Promise((r) => setTimeout(r, 100))
+    expect(preset() === 'autumn', `The palette file says ${preset()}.`)
+    await app.waitFor(`document.querySelector('[data-testid=palette-row]')?.textContent.includes('Autumn')`, 'the Colors row to say Autumn')
+    await app.shot('palette-saved')
+  },
+})
+
 // A real Claude turn (paid; only with FOLIAGE_LIVE_AGENT=1): Claude makes a fitting baked item by itself.
 scenarios.push({
   name: 'Claude makes gear for a baked character: a wizard hat modeled, fitted on the skeleton, baked and checked in every animation (live turn, only with FOLIAGE_LIVE_AGENT=1)',

@@ -164,20 +164,18 @@ only where the picture shows room (\`place_objects\` \`scatter\` with \`avoid\`;
 things put at guessed coordinates tend to land on what is there), then test with
 \`play_game\` \`input\` + \`watch\`.
 
-**A top-down RPG scene (2D).** 1. \`tilemap_create\` a dressed start
-(\`village\`, \`farm\`, \`forest\`, \`dungeon\`...: houses, wells, props and plants
-on its marked places from the 2D kit's sets). 2. Add
-what the request names with one \`place_objects\` of \`2D kit/<id>\` (barrels and
-crates by doors, berry bushes, flowers, pebbles; kit creatures and coins are
-Enemy/Pickup already; \`engine_reference("kit2d")\` has every item and set);
-custom pieces: \`foliage\` builders + ONE
-\`model_to_pixel_art\` \`models: [...]\` (\`view: "topdown"\`, \`directions: 1\`),
-placed \`solid: true\`. 3. The hero: playbook "a character" (baked, 8
-directions) for the game's own, or a 2D kit hero (\`builtin:kit/<look>/top/knight\`,
-\`?directions=8\`) to try things, then
+**A top-down RPG scene (2D).** 1. \`tilemap_create\` a start (\`village\`,
+\`farm\`, \`forest\`, \`dungeon\`...) for its layout and marked places. 2. Make it
+this game's (topic \`art-direction\`, Top-down): its own ground (\`pixel_generate\`
+autotile, \`blob47\` \`topdown\`, one per terrain, then \`tilemap_edit\` \`replace\` the
+start's terrains with them), signature buildings and props (\`foliage\` builders +
+ONE \`model_to_pixel_art\` \`models: [...]\`, \`view: "topdown"\`, \`directions: 1\`,
+placed \`solid: true\`); 2D kit items (\`engine_reference("kit2d")\`) as filler:
+barrels by doors, flowers, pebbles; kit creatures and coins are Enemy/Pickup
+already. 3. The hero: playbook "a character" (baked, 8 directions), or a 2D kit
+hero (\`builtin:kit/<look>/top/knight\`, \`?directions=8\`) to try things, then
 \`set_up_character\` (TopDownCharacter + Health + hearts Hud: attack combo,
-dodge roll, interact). The start is a base: its own ground tiles, paths and
-signature buildings make it this game (topic \`art-direction\`). 4. Finish.
+dodge roll, interact). 4. Finish.
 
 **A platformer level (2D).** 1. \`tilemap_create\` a side-view start
 (\`hills\`, \`cave-run\`, \`castle\`, \`floating-islands\`), already dressed. 2.

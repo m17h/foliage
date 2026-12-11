@@ -76,6 +76,9 @@ describe('engine MCP tools', () => {
     expect(capture.safeParse({ colliders: true }).success).toBe(true)
     expect(capture.safeParse({ colliders: 'objects', view: { at: [0, 0, 0], distance: 3 } }).success).toBe(true)
     expect(capture.safeParse({ colliders: 'tiles' }).success).toBe(false)
+    // 2D: a point of two numbers is accepted (z 0); four are not.
+    expect(capture.safeParse({ view: { at: [3, 2] } }).success).toBe(true)
+    expect(capture.safeParse({ view: { at: [3, 2, 1, 0] } }).success).toBe(false)
     const play = z.object(engineSchemas.play_game)
     expect(play.safeParse({ capture: 'colliders' }).success).toBe(true)
     expect(play.safeParse({ capture: 'outlines' }).success).toBe(false)

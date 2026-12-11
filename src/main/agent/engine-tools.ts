@@ -54,6 +54,12 @@ const inputStep = z.object({
 }).strict()
 /** Loose on the wire; checked field by field in the editor (engine_reference("look")). */
 const part = z.record(z.string(), z.unknown()).nullable().optional()
+/** A point to look at or from: [x, y, z], or [x, y] in 2D (z 0). */
+const point = z.array(z.number()).min(2).max(3)
+type Point = number[]
+const vec3 = (v: Point): [number, number, number] => [v[0]!, v[1]!, v[2] ?? 0]
+const toView = <T extends { at: Point; from?: Point }>(view: T): Omit<T, 'at' | 'from'> & { at: [number, number, number]; from?: [number, number, number] } =>
+  ({ ...view, at: vec3(view.at), ...(view.from ? { from: vec3(view.from) } : {}) })
 const components = z.record(z.string(), z.unknown()).optional().describe('Merged into what is there: behaviors per name and parameter, other components field by field; null removes a component, behavior, parameter or field. Unmentioned values stay.')
 const replace = z.boolean().optional().describe('Replace each supplied component whole instead of merging')
 
@@ -88,7 +94,7 @@ export const engineSchemas = {
   select_entities: { ids, focus: z.boolean().optional().describe('Frame selection in the viewport'), ui: z.string().max(300).optional().describe('Paused game: select a piece of its UI instead ("ui/shop.ui.json#buy", "hud", "card:title", "card:title#startText")') },
   capture_viewport: {
     maxSize: z.number().int().positive().max(4096).optional().describe('Maximum screenshot dimension in pixels'),
-    view: z.object({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().optional() }).strict().optional()
+    view: z.object({ at: point, from: point.optional(), distance: z.number().positive().optional() }).strict().optional()
       .describe('Picture from here (the user\'s view is put back after): look at "at" from "from", or keep the direction at "distance" m (2D: half the height shown)'),
     colliders: z.union([z.boolean(), z.literal('objects')]).optional().describe('Outline physics over the art: magenta solid, yellow triggers, cyan one-way; tile collision too ("objects": without it)'),
   },
@@ -113,7 +119,7 @@ export const engineSchemas = {
     pause: z.boolean().optional().describe('true pauses (then pick, view, fromGame), false continues'),
     transition: z.union([z.literal(true), z.enum(TRANSITION_KINDS)]).optional().describe('Plays a scene transition: true (the scene’s own) or a kind'),
     pick: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict().optional(),
-    view: z.object({ at: Vec3Schema, from: Vec3Schema.optional() }).strict().optional(),
+    view: z.object({ at: point, from: point.optional() }).strict().optional(),
   },
 }
 
@@ -212,7 +218,7 @@ async function pausedGame(invoke: EngineInvoker, p: PlayInput): Promise<Result> 
   if (pick && !(await step(engineToolCall(invoke, 'game.pick', pick)))) return { isError: true, content: out }
   if (view) {
     const colliders = rest.capture === 'colliders' ? { colliders: true as const } : rest.capture === 'navmesh' ? { navmesh: true } : {}
-    if (!(await step(viewCapture(invoke, view, { maxSize: rest.maxSize, ...colliders })))) return { isError: true, content: out }
+    if (!(await step(viewCapture(invoke, toView(view), { maxSize: rest.maxSize, ...colliders })))) return { isError: true, content: out }
   }
   const more = { ...rest, mode: 'running' as const, capture: view ? undefined : rest.capture }
   if (more.input || more.watch || more.capture || more.stop) {
@@ -332,7 +338,7 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
     tool('delete_entities', 'Delete entities AND all descendants from the live scene. Undoable; locked objects refuse.', engineSchemas.delete_entities, (p) => engineToolCall(invoke, 'scene.deleteEntities', p)),
     tool('set_environment', 'Change the 3D look in one undoable step: mood first, then sky/fog/look fields merged over it (null removes; fields: engine_reference("look")), then timeOfDay; sound. Colors hex. Omitted fields unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p)),
     tool('select_entities', 'Set editor selection by id; [] clears selection. Optionally focus the viewport on it.', engineSchemas.select_entities, (p) => engineToolCall(invoke, 'editor.select', p)),
-    tool('capture_viewport', 'Capture the current live viewport as an image. Use after visual changes to check the result.', engineSchemas.capture_viewport, (p) => engineToolCall(invoke, 'viewport.capture', p)),
+    tool('capture_viewport', 'Capture the current live viewport as an image. Use after visual changes to check the result.', engineSchemas.capture_viewport, ({ view, ...p }) => engineToolCall(invoke, 'viewport.capture', { ...p, ...(view ? { view: toView(view) } : {}) })),
     tool('check_game_code', "Build the project's game code (behaviors/ and game.ts) now and report syntax and import errors with file, line and column, and type errors against the engine's API (types: wrong names or arguments; they don't stop Play but are usually bugs). behaviors: true also lists the behaviors it defines with their parameters (attached in scene files under components.behaviors.<Name>). Call after editing code, before play_game.", engineSchemas.check_game_code, async (p) => {
       const check = await engineToolCall(invoke, 'game.check', {})
       if (!p.behaviors || check.isError) return check

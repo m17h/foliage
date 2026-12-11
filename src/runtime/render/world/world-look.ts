@@ -51,6 +51,7 @@ import { fogDensityFor, groundFogFor, worldFogUniforms } from './fog'
 import { IndoorLight } from './indoor'
 import { setPixelLight } from './pixel-light'
 import { mipmapMeshesForPixels } from './pixel-textures'
+import { roundFoliageForPixels } from './pixel-foliage'
 import { ModelLods } from '../models/lod'
 import { artPixelSize, pixelGrid, PostStack, type PostRenderOptions } from './post'
 
@@ -304,8 +305,13 @@ export class WorldLook {
       const size = this.renderer.getDrawingBufferSize(_size2)
       const grid = pixelGrid(size.x, size.y, pixels.height)
       const ortho = (camera as Camera & { isOrthographicCamera?: boolean }).isOrthographicCamera === true
-      setPixelLight({ tones: pixels.shades, texture: pixels.texture ?? 0, pixelSize: artPixelSize(camera, size.y / grid.scale), ortho })
-      if (this.options.meshes) mipmapMeshesForPixels(this.options.meshes())
+      setPixelLight({ tones: pixels.shades, texture: pixels.texture ?? 0, pixelSize: artPixelSize(camera, size.y / grid.scale), ortho, round: pixels.round ?? 0 })
+      if (this.options.meshes) {
+        const meshes = this.options.meshes()
+        mipmapMeshesForPixels(meshes)
+        // Leaves lit as soft round shapes (pixel-foliage.ts).
+        if ((pixels.round ?? 0) > 0) roundFoliageForPixels(meshes)
+      }
     } else setPixelLight(null)
     if (!this.active3d) {
       this.sky.mesh.visible = false

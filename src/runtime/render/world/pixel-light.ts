@@ -23,7 +23,33 @@ import { ShaderChunk, Vector4 } from 'three'
 /** x: tones (0 off); y: painted texture amount (0 off); z: meters per art pixel (ortho) or per meter of depth (perspective); w: 1 ortho. */
 export const worldPixelLightUniforms = {
   worldPixelLight: { value: new Vector4(0, 0, 0.05, 1) },
+  /** Rounded foliage (pixel-foliage.ts): how far leaves take the round normal of their crown, 0..1. */
+  worldPixelRound: { value: 0 },
 }
+
+/**
+ * Rounded foliage: meshes of leaf materials carry a `pixelRound` attribute (the direction from their
+ * crown's center, pixel-foliage.ts) and the WORLD_PIXEL_ROUND define; while the look draws, their
+ * light comes from that direction blended with the surface's own, so a crown is lit as one soft
+ * shape (a lit top-left, a middle tone, a shaded underside) instead of facet by facet.
+ */
+const ROUND_VERTEX_PARS = /* glsl */ `
+#ifdef WORLD_PIXEL_ROUND
+	attribute vec3 pixelRound;
+	varying vec3 vPixelRound;
+#endif
+`
+const ROUND_VERTEX = /* glsl */ `
+#ifdef WORLD_PIXEL_ROUND
+	vPixelRound = normalMatrix * pixelRound;
+#endif
+`
+const ROUND_NORMAL = /* glsl */ `
+#if defined( WORLD_PIXEL_ROUND ) && defined( WORLD_PIXEL_LIGHT )
+	// (A mesh without the attribute reads zeros: left as it is.)
+	if ( worldPixelRound > 0.0 && dot( vPixelRound, vPixelRound ) > 1e-4 ) normal = normalize( mix( normal, normalize( vPixelRound ), worldPixelRound ) );
+#endif
+`
 
 /** Declared for every material with the define (an unused varying costs nothing); written where three projects the vertex. */
 const COMMON = /* glsl */ `
@@ -64,6 +90,10 @@ const PARS = /* glsl */ `
 #ifdef WORLD_PIXEL_LIGHT
 	#define WORLD_PIXEL_LIT
 	uniform vec4 worldPixelLight;
+	uniform float worldPixelRound;
+	#ifdef WORLD_PIXEL_ROUND
+		varying vec3 vPixelRound;
+	#endif
 	float worldPixelHash( vec3 p ) {
 		p = fract( p * 0.3183099 + 0.1 );
 		p *= 17.0;
@@ -86,12 +116,15 @@ const PARS = /* glsl */ `
 	vec3 worldPixelPaint( vec3 c, float depth, float share ) {
 		float px = worldPixelLight.w > 0.5 ? worldPixelLight.z : worldPixelLight.z * depth;
 		vec3 p = vPixelLocal / max( px, 1e-5 );
-		float n = 0.6 * worldPixelNoise( p / 4.0 ) + 0.4 * worldPixelNoise( p / 1.7 + 31.7 );
-		// Strength on a square root, in linear color: 0.4 already reads as painted (about 18% darker and 15%
-		// lighter on screen), 1 is bold.
-		float a = sqrt( worldPixelLight.y * share );
-		if ( n < 0.41 ) return c * mix( vec3( 1.0 ), vec3( 0.45, 0.5, 0.72 ), a );
-		if ( n > 0.59 ) return min( c * mix( vec3( 1.0 ), vec3( 1.6, 1.52, 1.18 ), a ), vec3( 1.0 ) );
+		// Clusters two to three art pixels across (leaf clumps, grains of stone): blobs of a whole tone
+		// step several pixels wide read as camouflage, single pixels as noise.
+		float n = 0.65 * worldPixelNoise( p / 2.4 ) + 0.35 * worldPixelNoise( p / 1.15 + 31.7 );
+		// Strength on a square root, in linear color: 0.4 already reads as painted, 1 is bold. Dark
+		// surfaces (rock in a cave, night) take little of it: there a step reads as a blotch, not a texture.
+		float luma = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+		float a = sqrt( worldPixelLight.y * share ) * mix( 0.25, 1.0, smoothstep( 0.012, 0.16, luma ) );
+		if ( n < 0.4 ) return c * mix( vec3( 1.0 ), vec3( 0.6, 0.64, 0.8 ), a );
+		if ( n > 0.6 ) return min( c * mix( vec3( 1.0 ), vec3( 1.38, 1.32, 1.12 ), a ), vec3( 1.0 ) );
 		return c;
 	}
 	// The share of a light reaching this point (angle, falloff, cone, shadow) rounded to a few tones,
@@ -137,8 +170,10 @@ export function installPixelLight(): void {
   ShaderChunk.lights_pars_begin = ShaderChunk.lights_pars_begin + PARS
   ShaderChunk.lights_fragment_begin = bandLights(ShaderChunk.lights_fragment_begin)
   ShaderChunk.common = ShaderChunk.common + COMMON
-  ShaderChunk.project_vertex = ShaderChunk.project_vertex + PROJECT
+  ShaderChunk.project_vertex = ShaderChunk.project_vertex + PROJECT + ROUND_VERTEX
   ShaderChunk.color_fragment = ShaderChunk.color_fragment + PAINT
+  ShaderChunk.fog_pars_vertex = ShaderChunk.fog_pars_vertex + ROUND_VERTEX_PARS
+  ShaderChunk.normal_fragment_maps = ShaderChunk.normal_fragment_maps + ROUND_NORMAL
 }
 
 installPixelLight()
@@ -159,6 +194,8 @@ export interface PixelLightFrame {
   /** Meters per art pixel (ortho), or per meter of depth (perspective). */
   pixelSize: number
   ortho: boolean
+  /** Rounded foliage, 0..1 (0 off). */
+  round?: number
 }
 
 /** The pixel look's light and painted texture while its scene draws; `null`: off (other scenes, bakes, thumbnails). */
@@ -167,8 +204,10 @@ export function setPixelLight(frame: PixelLightFrame | null): void {
   if (!frame) {
     v.x = 0
     v.y = 0
+    worldPixelLightUniforms.worldPixelRound.value = 0
     return
   }
+  worldPixelLightUniforms.worldPixelRound.value = Math.max(0, Math.min(1, frame.round ?? 0))
   v.set(Math.max(0, Math.round(frame.tones)), Math.max(0, Math.min(1, frame.texture)), Math.max(1e-5, frame.pixelSize), frame.ortho ? 1 : 0)
 }
 

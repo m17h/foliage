@@ -65,6 +65,11 @@ export interface AutotileOptions {
   /** Edge wobble in pixels (default tile/8). */
   wobble?: number
   seed?: number
+  /**
+   * A seamless field of terrain A `n * tile` pixels square: its n x n pieces become the whole tiles,
+   * laid out by position (`AutotileSet.pattern`), so the inside of an area has no grid.
+   */
+  fillField?: Raster
 }
 
 export interface TileInfo {
@@ -84,6 +89,12 @@ export interface AutotileSet {
   image: Raster
   tiles: TileInfo[]
   variants: Record<number, number[]>
+  /**
+   * Whole tiles laid out by position (`size` x `size`, row-major): the full tile of cell (x, y) is
+   * `tiles[(y % size) * size + x % size]`, cut from one seamless field, so the texture flows across
+   * cells and never shows the tile grid.
+   */
+  pattern?: { size: number; tiles: number[] }
 }
 
 // --- noise --------------------------------------------------------------------------------------
@@ -612,7 +623,29 @@ export function autotileSet(o: AutotileOptions, model: PaletteModel): AutotileSe
   const nVar = o.variants ?? 3
   const fullId = keys.indexOf(full)
   const fillVars = o.fillVariants ?? []
-  for (let k = 0; k < (fillVars.length || nVar); k++) {
+  // A seamless field: its pieces are the whole tiles, by position (no random variants needed there).
+  let pattern: AutotileSet['pattern']
+  const field = o.fillField
+  const n = field && field.width === field.height && field.width % t === 0 ? field.width / t : 0
+  if (field && n >= 2) {
+    const ids: number[] = []
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const piece = createRaster(t, t)
+      for (let y = 0; y < t; y++) piece.data.set(field.data.subarray((j * t + y) * field.width + i * t, (j * t + y) * field.width + i * t + t), y * t)
+      if (i === 0 && j === 0) {
+        // The first piece replaces the plain whole tile, so edges and inside share one field.
+        rasters[fullId] = renderTile({ ...o, fill: piece }, model, maskOf(full, seed), rand, false)
+        ids.push(fullId)
+        continue
+      }
+      const id = rasters.length
+      rasters.push(renderTile({ ...o, fill: piece }, model, maskOf(full, seed), rand, false))
+      tiles.push({ ...tiles[fullId]!, id, variantOf: fullId })
+      ids.push(id)
+    }
+    pattern = { size: n, tiles: ids }
+  }
+  for (let k = 0; k < (pattern ? 0 : fillVars.length || nVar); k++) {
     const id = rasters.length
     rasters.push(fillVars.length ? renderTile({ ...o, fill: fillVars[k]! }, model, maskOf(full, seed), rand, false) : renderTile(o, model, maskOf(full, seed), rand, true))
     tiles.push({ ...tiles[fullId]!, id, variantOf: fullId })
@@ -652,7 +685,7 @@ export function autotileSet(o: AutotileOptions, model: PaletteModel): AutotileSe
     const oy = Math.floor(k / columns) * t
     for (let y = 0; y < t; y++) image.data.set(r.data.subarray(y * t, y * t + t), (oy + y) * image.width + ox)
   })
-  return { rule: o.rule, tile: t, columns, image, tiles, variants }
+  return { rule: o.rule, tile: t, columns, image, tiles, variants, ...(pattern ? { pattern } : {}) }
 }
 
 /** Copies one tile of a set out of its sheet. */
@@ -716,7 +749,9 @@ export function paintTileMap(set: AutotileSet, terrain: number[][], seed = 1): {
         if (cell(x - 1, y - 1) && m & BIT.N && m & BIT.W) m |= BIT.NW
         base = set.tiles.findIndex((ti) => ti.variantOf === undefined && ti.mask === m)
       }
-      const id = base < 0 ? -1 : pick(base)
+      // Whole tiles of a pattern go by position (as the map draws them), the rest pick a variant.
+      const whole = set.pattern && base >= 0 && set.pattern.tiles[0] === base
+      const id = base < 0 ? -1 : whole ? set.pattern!.tiles[(y % set.pattern!.size) * set.pattern!.size + (x % set.pattern!.size)]! : pick(base)
       row.push(id)
       if (id < 0) continue
       const r = tileRaster(set, id)
@@ -775,6 +810,7 @@ export function tilesetJson(set: AutotileSet, image: string): Record<string, unk
     columns: set.columns,
     tiles: set.tiles.map((t) => (t.variantOf !== undefined ? { id: t.id, variantOf: t.variantOf } : t.background ? { id: t.id, background: true } : set.rule === 'corner16' ? { id: t.id, corners: t.corners } : { id: t.id, mask: t.mask })),
     variants: set.variants,
+    ...(set.pattern ? { pattern: set.pattern } : {}),
   }
 }
 

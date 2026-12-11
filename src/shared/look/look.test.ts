@@ -190,7 +190,9 @@ describe('patchEnvironment', () => {
 
   it('turns 3D pixel art on with defaults, merges its fields, keeps it through a mood and turns it off', () => {
     const on = patchEnvironment(sceneWithSun(), { pixels: {} })
-    expect(on.environment.pixels).toEqual({ height: 270, outline: 0.45, edges: 0.25, shades: 4, texture: 0 })
+    // A look turned on now has rounded foliage; one saved without it keeps 0 (the schema's default).
+    expect(on.environment.pixels).toEqual({ height: 270, outline: 0.45, edges: 0.25, shades: 4, texture: 0, round: 0.7 })
+    expect(patchEnvironment({ ...sceneWithSun(), environment: { ...sceneWithSun().environment, pixels: { height: 200, outline: 0.45, edges: 0.25, shades: 4, texture: 0 } as never } }, { pixels: { height: 220 } }).environment.pixels).toMatchObject({ height: 220, round: 0 })
     const chunky = patchEnvironment(on, { pixels: { height: 180, shades: 4 }, mood: 'night' })
     expect(chunky.environment.pixels).toMatchObject({ height: 180, shades: 4, outline: 0.45 })
     expect(patchEnvironment(chunky, { mood: 'none' }).environment.pixels).toMatchObject({ height: 180 })

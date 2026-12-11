@@ -64,7 +64,11 @@ roots, chains) that slides past in front. Each step back is lighter, bluer
 and lower in contrast. Light shafts, mist bands and drifting particles sit
 between layers. Ground tiles: a bright lip on top (grass, moss, snow, sand),
 a textured body that darkens with depth, clean corners and slopes,
-decorations growing on surfaces. Make backdrops wide and seamless (\`repeat\`).
+decorations growing on surfaces. Never a visible tile grid: the inside of
+an area comes from one seamless field several tiles square (\`pixel_generate\`
+autotile with a texture recipe does it; your own script: a \`pattern\` in the
+tileset), plus edge, corner and scattered-detail pieces. Make backdrops wide
+and seamless (\`repeat\`).
 
 ### Top-down
 A consistent 3/4 view (fronts of walls, cliffs and buildings visible, tops lit),

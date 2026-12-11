@@ -7,7 +7,7 @@
 import { z } from 'zod'
 import { EnvironmentSchema, type SceneDoc } from '../scene'
 import { applyMood, clearMood, MOODS, setTimeOfDay } from './moods'
-import { FogSchema, IndoorSchema, LookSchema, PixelLookSchema, QUALITY_LEVELS, SkySchema } from './schema'
+import { FogSchema, IndoorSchema, LookSchema, NEW_PIXEL_ROUND, PixelLookSchema, QUALITY_LEVELS, SkySchema } from './schema'
 import { WeatherSchema } from '../effects/weather'
 import { SceneSoundSchema } from '../sound/scene'
 
@@ -80,7 +80,8 @@ export function patchEnvironment(doc: SceneDoc, patch: EnvironmentPatch): SceneD
   if (patch.indoor === null) delete env.indoor
   else if (patch.indoor) env.indoor = mergePart('indoor', IndoorSchema, env.indoor, patch.indoor)
   if (patch.pixels === null) delete env.pixels
-  else if (patch.pixels) env.pixels = mergePart('pixels', PixelLookSchema, env.pixels, patch.pixels)
+  // A look turned on now starts with rounded foliage; saved looks keep what they have.
+  else if (patch.pixels) env.pixels = mergePart('pixels', PixelLookSchema, env.pixels, env.pixels ? patch.pixels : { round: NEW_PIXEL_ROUND, ...patch.pixels })
   if (patch.quality === null) delete env.quality
   else if (patch.quality !== undefined) env.quality = patch.quality
   const parsed = EnvironmentSchema.safeParse(env)

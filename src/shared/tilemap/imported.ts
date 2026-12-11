@@ -38,6 +38,11 @@ export const TilesetFileSchema = z.object({
   surface: z.string().max(20).optional(),
   tiles: z.array(z.object({ id: z.number().int().min(0), mask: z.number().int().min(0).max(255).optional(), corners: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(), variantOf: z.number().int().optional(), background: z.boolean().optional() })).default([]),
   variants: z.record(z.string(), z.array(z.number().int())).default({}),
+  /**
+   * Whole tiles laid out by position instead of at random: cell (x, y) shows `tiles[(y % size) * size + x % size]`
+   * (pieces of one seamless field, so a big area flows without a tile grid). pixel_generate autotile writes it.
+   */
+  pattern: z.object({ size: z.number().int().min(1).max(8), tiles: z.array(z.number().int().min(0)) }).optional(),
   /** Color cycles of the art (water, lava flowing without extra frames): see color-cycle.ts. */
   cycles: ColorCyclesSchema.optional(),
 })
@@ -132,7 +137,10 @@ export function importedAtlas(path: string, sheet: RgbaSheet, file: TilesetFile 
     }
     for (let m = 0; m < 256; m++) blob[m] = blob[reduceMask(m)]! >= 0 ? blob[reduceMask(m)]! : full
     const variants = full >= 0 ? [full, ...(file.variants[String(full)] ?? []).filter((v) => v < count)] : []
-    terrains.set(spec.id, { id: spec.id, spec, period: 1, full: variants, blob, blobs: [blob], face: [], links: [], variants: [], single: full })
+    // A pattern lays the whole tiles out by position (period = its size); otherwise period 1 and the
+    // variants are picked per cell (autotile.ts).
+    const pattern = file.pattern && file.pattern.tiles.length === file.pattern.size ** 2 && file.pattern.tiles.every((v) => v < count) ? file.pattern : null
+    terrains.set(spec.id, { id: spec.id, spec, period: pattern ? pattern.size : 1, full: pattern ? [...pattern.tiles] : variants, blob, blobs: [blob], face: [], links: [], variants: [], single: full })
   }
   return { look: options.look, view: options.view, tile: tw, width, height, pixels, normals: flatNormals(width, height), slots, pics, terrains, buildMs: 0, ...(file?.cycles?.length ? { cycles: file.cycles } : {}) }
 }

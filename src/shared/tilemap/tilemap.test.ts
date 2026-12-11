@@ -248,6 +248,19 @@ describe('edit operations', () => {
     expect(spec({ ...file, blocks: false }, 'side').blocks).toBe(false)
   })
 
+  it('draws the whole tiles of an outside set by its pattern, else a variant per cell (never only the first)', () => {
+    const sheet = { width: 64, height: 64, data: new Uint8ClampedArray(64 * 64 * 4).fill(255) }
+    const tiles = BLOB_MASKS.map((mask, id) => ({ id, mask }))
+    const full = tiles.find((t) => t.mask === 255)!.id
+    const plain = TilesetFileSchema.parse({ type: 'autotile', rule: 'blob47', tileSize: [8, 8], image: 'g.png', columns: 8, tiles, variants: { [full]: [50, 51, 52] } })
+    const pics = (f: typeof plain) => [...importedAtlas('art/g.tileset.json', sheet, f, { tile: 8, look: 'classic', view: 'top' }).terrains.values()][0]!
+    expect(pics(plain)).toMatchObject({ period: 1, full: [full, 50, 51, 52] })
+    const pattern = { size: 2, tiles: [full, 50, 51, 52] }
+    expect(pics({ ...plain, pattern })).toMatchObject({ period: 2, full: [full, 50, 51, 52] })
+    // A pattern that does not fit the sheet is left out.
+    expect(pics({ ...plain, pattern: { size: 2, tiles: [full, 50, 51, 99] } }).period).toBe(1)
+  })
+
   it('names the terrains it knows when one is unknown', () => {
     const { doc, data } = blank()
     expect(() => applyOps(doc, data, [{ op: 'fill', terrain: 'lava-grass', all: true }])).toThrow(/grass/)

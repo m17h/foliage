@@ -41,15 +41,22 @@ const PROJECT = /* glsl */ `
 
 /**
  * Lit surfaces get painted clusters at the art-pixel scale: full strength on plain colors, less on
- * textured ones (a model's palette texture is flat colors too; a detailed picture keeps most of its own).
+ * textured ones (a model's palette texture is flat colors too; a detailed picture keeps most of its own),
+ * and less on walls than on what faces up.
  */
 const PAINT = /* glsl */ `
 #if defined( WORLD_PIXEL_LIT )
-	#ifdef USE_MAP
-		if ( worldPixelLight.y > 0.0 ) diffuseColor.rgb = worldPixelPaint( diffuseColor.rgb, length( vViewPosition ), 0.6 );
-	#else
-		if ( worldPixelLight.y > 0.0 ) diffuseColor.rgb = worldPixelPaint( diffuseColor.rgb, length( vViewPosition ), 1.0 );
-	#endif
+	if ( worldPixelLight.y > 0.0 ) {
+		// Facing up (ground, treetops) full, walls about a third: clusters read as grass and leaves on the
+		// one, and as blotches on plaster and planks on the other.
+		vec3 pixelFace = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
+		float pixelUp = abs( dot( pixelFace, ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) );
+		#ifdef USE_MAP
+			diffuseColor.rgb = worldPixelPaint( diffuseColor.rgb, length( vViewPosition ), 0.6 * mix( 0.35, 1.0, pixelUp ) );
+		#else
+			diffuseColor.rgb = worldPixelPaint( diffuseColor.rgb, length( vViewPosition ), mix( 0.35, 1.0, pixelUp ) );
+		#endif
+	}
 #endif
 `
 
@@ -79,10 +86,12 @@ const PARS = /* glsl */ `
 	vec3 worldPixelPaint( vec3 c, float depth, float share ) {
 		float px = worldPixelLight.w > 0.5 ? worldPixelLight.z : worldPixelLight.z * depth;
 		vec3 p = vPixelLocal / max( px, 1e-5 );
-		float n = 0.62 * worldPixelNoise( p / 3.2 ) + 0.38 * worldPixelNoise( p / 1.4 + 31.7 );
-		float a = worldPixelLight.y * share;
-		if ( n < 0.38 ) return c * mix( vec3( 1.0 ), vec3( 0.78, 0.82, 0.93 ), a );
-		if ( n > 0.64 ) return min( c * mix( vec3( 1.0 ), vec3( 1.16, 1.12, 1.0 ), a ), vec3( 1.0 ) );
+		float n = 0.6 * worldPixelNoise( p / 4.0 ) + 0.4 * worldPixelNoise( p / 1.7 + 31.7 );
+		// Strength on a square root, in linear color: 0.4 already reads as painted (about 18% darker and 15%
+		// lighter on screen), 1 is bold.
+		float a = sqrt( worldPixelLight.y * share );
+		if ( n < 0.41 ) return c * mix( vec3( 1.0 ), vec3( 0.45, 0.5, 0.72 ), a );
+		if ( n > 0.59 ) return min( c * mix( vec3( 1.0 ), vec3( 1.6, 1.52, 1.18 ), a ), vec3( 1.0 ) );
 		return c;
 	}
 	// The share of a light reaching this point (angle, falloff, cone, shadow) rounded to a few tones,

@@ -2,7 +2,8 @@
 /**
  * Quality benchmark: one-prompt games built in Foliage exactly as a user builds them (a fresh
  * project from the 2D or 3D template, the prompt sent from the chat panel with the user's own Claude
- * Code and default model, full auto), then looked at: the game when it starts, after moving, a
+ * Code and default model, full auto), then looked at with every editor panel hidden (the game fills a
+ * 1600 x 1000 window, landscape, as a player sees it): the game when it starts, after moving, a
  * strip of frames right after an attack, a strip of the hero standing (idle), the game further
  * along, the turn's numbers and play report, and contact sheets of every animated sprite the project has (scripts/sprite-strips.mjs).
  * It judges nothing by itself: the pictures are for a person (or Claude) to compare by eye, against
@@ -106,6 +107,8 @@ for (const [i, prompt] of prompts.entries()) {
   console.log(`[${i + 1}/${prompts.length}] ${prompt.id}: building (up to ${minutes} min)...`)
   const calls = [
     ['dev:chat', { text: prompt.text, timeoutMs: minutes * 60_000 }],
+    // Hide all panels (F11) so the game fills the window: landscape, framed as a player sees it.
+    ['dev:key', { key: 'F11', ms: 800 }],
     // A title card waits for Enter (as a player presses it); in games without one Enter does nothing much.
     ['tool:play_game', { mode: 'start', waitMs: 2500, input: [{ keys: ['Enter'], ms: 120 }, { ms: 900 }], capture: true, maxSize: 1280 }],
     ['tool:play_game', { mode: 'running', input: MOVE, capture: true, maxSize: 1280 }],
@@ -122,7 +125,7 @@ for (const [i, prompt] of prompts.entries()) {
   try { engine = JSON.parse(readFileSync(join(root, '.shots', `${name}.json`), 'utf8')).__engine ?? [] } catch { /* none */ }
   const pictures = []
   const keepPic = (file, as) => { if (file && existsSync(file)) { copyFileSync(file, join(dir, as)); pictures.push(as) } }
-  const [build, start, moved, attack, report, idle, further] = engine
+  const [build, , start, moved, attack, report, idle, further] = engine
   const ext = (f) => (f && f.toLowerCase().endsWith('.jpg') ? 'jpg' : 'png')
   keepPic(start?.images?.[0], `1-start.${ext(start?.images?.[0])}`)
   keepPic(moved?.images?.[0], `2-moved.${ext(moved?.images?.[0])}`)

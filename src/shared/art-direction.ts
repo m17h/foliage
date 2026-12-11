@@ -106,8 +106,10 @@ textured colors (details under one art pixel vanish), a strong key light with
 long shadows, warm point lights at night, fog for depth, emissive bits that
 bloom. Choose the pixel size (\`height\` 180-320) so the hero is about 24-48
 art pixels tall. \`shades: 3-5\` steps every light like a short shading ramp
-(lanterns cast pools in rings) and \`texture: 0.3-0.6\` paints plain colors
-in clusters, so low-poly facets read as painted pixel art. Pixel-art sprites can live in the same world (upright
+(lanterns cast pools in rings) and \`texture\` paints colors in clusters so
+low-poly facets read as painted pixel art: 0.5-0.7 where foliage and grass
+lead, 0.2-0.35 for towns, stone and dark caves (strong on dark rock it reads
+as camouflage); look at a close shot and adjust. Pixel-art sprites can live in the same world (upright
 billboards) for effects or a hand-drawn cast.
 
 ### Painting art with code

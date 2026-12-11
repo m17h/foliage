@@ -85,6 +85,33 @@ async function fileHash(path: string): Promise<string> {
 
 const textHash = (text: string) => hashBytes(new TextEncoder().encode(text))
 
+/** What a layer is made from: the character's fingerprint, the item, its model's bytes, where it sits, the pipeline. */
+async function layerFingerprint(character: string, g: PlannedGear): Promise<string> {
+  return textHash(JSON.stringify([character, g.slot, g.item, await fileHash(g.modelPath), g.mount, GEAR_PIPELINE_VERSION])).slice(0, 40)
+}
+
+/**
+ * Whether a recipe's gear layers are all current (nothing to bake or remove), checked without
+ * preparing the character: on opening a project and after data changes, most checks end here.
+ */
+export async function gearUpToDate(recipePath: string, recipe: BakeRecipe, base: Pick<ModelTemplate, 'motion' | 'skinned'>, readText: (path: string) => Promise<string | null>, files: ReadonlySet<string>): Promise<boolean> {
+  const sheetPath = bakeOutputPaths(recipePath, recipe).sheet
+  const indexPath = gearIndexPath(recipePath, recipe, sheetPath)
+  const plan = gearPlan(recipe, base)
+  const text = await readText(indexPath)
+  if (!text) return plan.length === 0
+  const parsed = parseBakedGearIndex(text)
+  if (!parsed.ok) return false
+  const layers = parsed.index.layers
+  if (layers.length !== plan.length) return false
+  const at = (rel: string) => norm(`${dirOf(indexPath) ? dirOf(indexPath) + '/' : ''}${rel}`)
+  for (const g of plan) {
+    const had = layers.find((l) => l.slot === g.slot && l.item === g.item)
+    if (!had || had.baked !== (await layerFingerprint(recipe.baked ?? '', g)) || ![had.image, had.normalMap, had.depth].every((f) => files.has(at(f)))) return false
+  }
+  return true
+}
+
 export interface GearBakeIo {
   engine: BakeEngine
   recipePath: string
@@ -151,17 +178,27 @@ export async function bakeGearLayers(o: GearBakeIo): Promise<GearBakeResult> {
   const files = await o.listFiles()
   const at = (rel: string) => norm(`${dirOf(indexPath) ? dirOf(indexPath) + '/' : ''}${rel}`)
   const layers: BakedGearLayer[] = []
-  const drawings = p.animations.length * p.directions.length
+  // Items that look the same on this character (a gold sword recolored from the iron one: same model, same place) bake once.
+  const same = new Map<string, { pngs: [Uint8Array, Uint8Array, Uint8Array]; shown: number; drawings: number }>()
   let n = 0
   for (const { plan: g, piece } of pieces) {
     const i = plan.indexOf(g)
     n++
-    const fp = textHash(JSON.stringify([o.fingerprint, g.slot, g.item, await fileHash(g.modelPath), g.mount, GEAR_PIPELINE_VERSION])).slice(0, 40)
+    const fp = await layerFingerprint(o.fingerprint, g)
     const rel = gearLayerFiles(indexPath, g.slot, g.item)
     const had = before.find((l) => l.slot === g.slot && l.item === g.item)
     if (had && had.baked === fp && [had.image, had.normalMap, had.depth].every((f) => files.has(at(f)))) {
       layers.push(had)
-      status[i] = { ...status[i]!, state: 'ready', shown: had.shown, drawings }
+      status[i] = { ...status[i]!, state: 'ready', shown: had.shown, drawings: had.drawings }
+      continue
+    }
+    const shape = JSON.stringify([o.fingerprint, await fileHash(g.modelPath), { ...g.mount, fits: g.mount.fits?.[g.item] ?? null }, GEAR_PIPELINE_VERSION])
+    const twin = same.get(shape)
+    if (twin) {
+      for (const [file, png] of [[rel.image, twin.pngs[0]], [rel.normalMap, twin.pngs[1]], [rel.depth, twin.pngs[2]]] as const) if (await o.writeBytes(at(file), png)) written.push(at(file))
+      layers.push({ slot: g.slot, item: g.item, model: g.modelPath, ...rel, baked: fp, shown: twin.shown, drawings: twin.drawings })
+      status[i] = { ...status[i]!, state: 'ready', shown: twin.shown, drawings: twin.drawings }
+      o.layers(status.map((x) => ({ ...x })))
       continue
     }
     status[i] = { ...status[i]!, state: 'baking' }
@@ -171,13 +208,16 @@ export async function bakeGearLayers(o: GearBakeIo): Promise<GearBakeResult> {
       const seqs = await o.engine.gearAll(p, gear, { signal: o.cancel, onProgress: (x) => o.progress(`Gear: ${g.name} (${n} of ${pieces.length}) · ${x.label}`, x.done, x.total) })
       const packed = o.engine.packGear(p, seqs)
       const shown = seqs.filter((s) => !s.mirrorOf).reduce((k, s) => k + s.shown, 0)
-      for (const [file, data] of [[rel.image, packed.image], [rel.normalMap, packed.normal], [rel.depth, packed.depth]] as const) {
-        if (await o.writeBytes(at(file), encodePng({ width: packed.width, height: packed.height, data }, { level: 6 }))) written.push(at(file))
+      const drawings = seqs.filter((s) => !s.mirrorOf).reduce((k, s) => k + s.frames.length, 0)
+      const pngs = [packed.image, packed.normal, packed.depth].map((data) => encodePng({ width: packed.width, height: packed.height, data }, { level: 6 })) as [Uint8Array, Uint8Array, Uint8Array]
+      same.set(shape, { pngs, shown, drawings })
+      for (const [file, png] of [[rel.image, pngs[0]], [rel.normalMap, pngs[1]], [rel.depth, pngs[2]]] as const) {
+        if (await o.writeBytes(at(file), png)) written.push(at(file))
       }
-      layers.push({ slot: g.slot, item: g.item, model: g.modelPath, ...rel, baked: fp, shown })
+      layers.push({ slot: g.slot, item: g.item, model: g.modelPath, ...rel, baked: fp, shown, drawings })
       for (const problem of gear.problems) warnings.push(`Gear: ${g.name}: ${problem}.`)
       if (!shown) warnings.push(`Gear: ${g.name} doesn't show in any drawing (hidden by the body or outside the frame); check its place on the bone "${g.mount.bone.join(', ')}".`)
-      status[i] = { ...status[i]!, state: 'ready', shown, drawings: p.plans.size ? seqs.filter((s) => !s.mirrorOf).reduce((k, s) => k + s.frames.length, 0) : 0 }
+      status[i] = { ...status[i]!, state: 'ready', shown, drawings }
     } catch (error) {
       if (error instanceof Error && error.message === 'Bake cancelled') throw error
       const message = error instanceof Error ? error.message : String(error)

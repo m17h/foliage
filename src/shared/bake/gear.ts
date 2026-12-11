@@ -36,6 +36,8 @@ export const BakedGearLayerSchema = z.strictObject({
   baked: z.string().max(120),
   /** Drawings where some of the item shows (0 means it is hidden or outside everywhere). */
   shown: z.number().int().min(0).optional(),
+  /** Drawings of the sheet (drawn directions). */
+  drawings: z.number().int().min(0).optional(),
 })
 export type BakedGearLayer = z.infer<typeof BakedGearLayerSchema>
 

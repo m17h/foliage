@@ -21,6 +21,9 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // Some tests launch Electron or compile whole projects. Keep local runs
+    // bounded even via npm test / verify. CI requests two workers explicitly.
+    maxWorkers: 4,
     // One temp folder per run, removed at the end even when tests fail (scripts/lib/vitest-temp.mjs).
     globalSetup: ['scripts/lib/vitest-temp.mjs'],
     // The default 5 s is too tight when the machine is busy (several app

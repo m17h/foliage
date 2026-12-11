@@ -261,7 +261,11 @@ export class App {
     } catch {
       // already gone
     }
-    const gone = await Promise.race([this.exited.then(() => true), sleep(8000).then(() => false)])
+    // A finished app should not keep a standalone benchmark alive for another eight seconds.
+    let timer
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(false), 8000) })
+    const gone = await Promise.race([this.exited.then(() => true), timeout])
+    clearTimeout(timer)
     if (!gone) this.kill()
   }
 

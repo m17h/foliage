@@ -83,6 +83,30 @@ describe('testing a game in one call', () => {
     expect(entityLine(tree as never)).toBe('Oak (tree) at [5, 2, 0]')
   })
 
+  it('requests only watched ids and names at startup and at every step', async () => {
+    const { invoke, calls } = fake()
+    const watch = ['player', 'Oak']
+    await playTest(invoke, { waitMs: 0 }, { watch, steps: [{ ms: 1 }, { ms: 2 }] })
+    expect(calls).toEqual([
+      ['game.play', { waitMs: 0, watch }],
+      ['game.input', { steps: [{ ms: 1 }], consoleLimit: 30, watch }],
+      ['game.input', { steps: [{ ms: 2 }], consoleLimit: 30, watch }],
+    ])
+  })
+
+  it('does not infer absence from a partial snapshot or reuse a stale snapshot after a timeout', async () => {
+    const partial = state([tree])
+    partial.snapshot.truncated = true
+    for (const snapshot of [partial.snapshot, null]) {
+      const invoke = (async (m: string) => m === 'game.play' ? { ok: true, ...state([knight(0, 'idle')]) } : { ...state([]), snapshot }) as unknown as EngineInvoker
+      const r = await playTest(invoke, {}, { watch: ['player'], steps: [{ ms: 1 }] })
+      expect(r.isError).toBe(true)
+      const text = (r.content[0] as { text: string }).text
+      expect(text).toContain(snapshot ? 'partial snapshot' : 'game did not answer')
+      expect(text).not.toContain('not in the running game')
+    }
+  })
+
   it('play_game takes the test in the same call; plain play_game answers as before', async () => {
     const { invoke, calls } = fake()
     const server = createEngineServer(invoke) as unknown as { instance: { server: { _requestHandlers: Map<string, (r: unknown, e: unknown) => Promise<{ content: { text?: string }[] }>> } } }

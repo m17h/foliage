@@ -61,7 +61,7 @@ export interface PlayState {
   /** Injects input into the running game (agent play-testing). */
   sendInput(events: SyntheticInput[]): void
   /** Asks the running game for its current state. Resolves null when not playing or on timeout. */
-  snapshot(): Promise<GameSnapshot | null>
+  snapshot(watch?: string[]): Promise<GameSnapshot | null>
 }
 
 /** The actions, implemented by the play controller (`@/play`). */
@@ -99,7 +99,7 @@ export const usePlayStore = create<PlayState>(() => ({
   step: () => controller?.step(),
   clearConsole: () => controller?.clearConsole(),
   sendInput: (events) => controller?.sendInput(events),
-  snapshot: () => controller?.snapshot() ?? Promise.resolve(null),
+  snapshot: (watch) => controller?.snapshot(watch) ?? Promise.resolve(null),
 }))
 
 /** Non-React access to the play store. */

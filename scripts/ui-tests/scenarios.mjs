@@ -204,6 +204,13 @@ export const scenarios = [
       await startFromTitle(app, rules, 'Continue to start the game')
       const x = await app.waitForGame(`(() => { const x = ${heroX}; return Math.abs(x - 30) < 2 && x })()`, 'Continue to put the hero back at the checkpoint (x 30)')
       expect(Math.abs(x - 30) < 2, `The hero continued at x ${x}.`)
+      // Watch a prop beyond the 200-object cap via both the initial report and a real input step.
+      const lateId = await app.gameEval(`(() => {
+        for (let i = 0; i < 200; i++) window.__game.spawn({ name: 'Pebble' })
+        return window.__game.spawn({ name: 'Late prop' }).id
+      })()`)
+      const watched = await app.call('tool:play_game', { mode: 'start', restart: false, waitMs: 0, input: [{ ms: 1 }], watch: [lateId] })
+      expect(!watched.isError && watched.text.split(`Late prop (${lateId})`).length === 3, `Could not watch the last prop in both snapshots: ${watched.text}`)
       await app.click({ text: 'Stop', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'the second Stop')
     },

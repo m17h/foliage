@@ -349,7 +349,7 @@ export interface GameSnapshot {
   paused: boolean
   /** The game paused itself (`game.pause()`, its pause menu). */
   gamePaused?: boolean
-  /** At most `SNAPSHOT_ENTITY_LIMIT` entities; `truncated` says whether more exist. */
+  /** At most `SNAPSHOT_ENTITY_LIMIT` entities. With a watch list, only matches count towards truncation. */
   entities: SnapshotEntity[]
   truncated: boolean
 }
@@ -445,7 +445,8 @@ export type HostMessage =
   /** The project's controls changed in the editor while playing; replaces the bindings in effect. */
   | { type: 'set-controls'; controls: ControlsDoc }
   | { type: 'input'; events: SyntheticInput[] }
-  | { type: 'snapshot'; requestId: number }
+  /** A nonempty watch list restricts the snapshot to matching ids or names, before the entity cap. */
+  | { type: 'snapshot'; requestId: number; watch?: string[] }
   /** Render a frame now and send the canvas back (a picture when the editor window is covered and the compositor shows nothing). */
   | { type: 'capture'; requestId: number; maxSize: number }
   /** The placement lint on the scene as its file places things (runtime/placement.ts). */

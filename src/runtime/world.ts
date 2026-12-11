@@ -1951,17 +1951,51 @@ export class SceneWorld {
     return resolveParams(instance.behavior.info, (entity.components as Components).behaviors?.[behavior])
   }
 
-  snapshot(scene: string, time: number, frame: number, paused: boolean): GameSnapshot {
+  /** Select before copying transforms, animation and physics across the frame boundary. */
+  private snapshotTargets(watch?: readonly string[]): { selected: Iterable<EntityImpl>; truncated: boolean } {
+    const limit = SNAPSHOT_ENTITY_LIMIT
+    if (watch?.length) {
+      const wanted = new Set(watch)
+      const firstNames = new Set<string>()
+      const required = new Set<EntityImpl>()
+      const matches: EntityImpl[] = []
+      let overflow = false
+      // Names can repeat and change during play. Scan once, preserving scene order when everything fits.
+      // Reserve exact ids and a representative for each name, even after hundreds of identically named props.
+      for (const entity of this.entities.values()) {
+        const byId = wanted.has(entity.id)
+        const byName = wanted.has(entity.name)
+        if (!byId && !byName) continue
+        if (byId || !firstNames.has(entity.name)) required.add(entity)
+        if (byName) firstNames.add(entity.name)
+        if (matches.length < limit) matches.push(entity)
+        else overflow = true
+      }
+      if (!overflow) return { selected: matches, truncated: false }
+      return { selected: new Set([...required, ...matches]), truncated: true }
+    }
+    if (this.entities.size <= limit) return { selected: this.entities.values(), truncated: false }
+
+    // Same stable priority as a full sort, but only rank each object once and keep bounded buckets.
+    const characters: EntityImpl[] = []
+    const active: EntityImpl[] = []
+    const scenery: EntityImpl[] = []
+    for (const entity of this.entities.values()) {
+      if (entity.hasTag('player') || entity.instances.some((i) => /Character$|^Enemy$|Patroller|Wanderer/.test(i.name))) {
+        characters.push(entity)
+        if (characters.length === limit) break
+      } else if (entity.instances.length || (entity.body && entity.body.kind !== 'static')) {
+        if (active.length < limit) active.push(entity)
+      } else if (scenery.length < limit) scenery.push(entity)
+    }
+    return { selected: [...characters, ...active, ...scenery], truncated: true }
+  }
+
+  snapshot(scene: string, time: number, frame: number, paused: boolean, watch?: readonly string[]): GameSnapshot {
     const entities: SnapshotEntity[] = []
-    let count = 0
-    // Within the limit, what a play test watches comes first: characters and the player, then objects
-    // with behaviors or moving bodies, then scenery (a dressed map has hundreds of props).
-    const rank = (e: { instances: { name: string }[]; body?: { kind: string } | null; hasTag?: (t: string) => boolean }) =>
-      e.instances.some((i) => /Character$|^Enemy$|Patroller|Wanderer/.test(i.name)) || e.hasTag?.('player') ? 0 : e.instances.length || (e.body && e.body.kind !== 'static') ? 1 : 2
-    const ordered = this.entities.size > SNAPSHOT_ENTITY_LIMIT ? [...this.entities.values()].sort((a, b) => rank(a as never) - rank(b as never)) : this.entities.values()
-    for (const entity of ordered) {
-      count++
-      if (entities.length >= SNAPSHOT_ENTITY_LIMIT) continue
+    const { selected, truncated } = this.snapshotTargets(watch)
+    for (const entity of selected) {
+      if (entities.length >= SNAPSHOT_ENTITY_LIMIT) break
       entity.object3D.updateWorldMatrix(true, false)
       entity.object3D.matrixWorld.decompose(_v, _q, _s)
       const rotation = eulerDegrees(_q)
@@ -1984,7 +2018,7 @@ export class SceneWorld {
       if (entity.origin) item.madeBy = madeByOf(entity.origin)
       entities.push(item)
     }
-    return { scene, time: round(time, 3), frame, paused, entities, truncated: count > entities.length }
+    return { scene, time: round(time, 3), frame, paused, entities, truncated }
   }
 }
 

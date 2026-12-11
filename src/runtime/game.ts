@@ -1247,7 +1247,7 @@ export class GameRuntime implements Game {
         this.host.post({
           type: 'snapshot',
           requestId: message.requestId,
-          snapshot: { ...this.world.snapshot(this.scenePath, this.clock.elapsed, this.clock.frame, this.clock.paused), gamePaused: this.clock.held },
+          snapshot: { ...this.world.snapshot(this.scenePath, this.clock.elapsed, this.clock.frame, this.clock.paused, message.watch), gamePaused: this.clock.held },
         })
         break
     }

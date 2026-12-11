@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Vector3 } from 'three'
+import { SNAPSHOT_ENTITY_LIMIT } from '@shared/play'
 import { defineBehavior } from './behaviors'
 import { createTestGame, type TestGame } from './testing'
 import type { Entity } from './api'
@@ -381,5 +382,31 @@ describe('behaviors in the world', () => {
     expect(child.position[2]).toBeCloseTo(3, 3)
     expect(child.rotation[1]).toBeCloseTo(90, 1)
     expect(snap.truncated).toBe(false)
+  })
+
+  it('matches watched props by id or name before the snapshot cap, tracking renames and absent targets', async () => {
+    const props = Array.from({ length: SNAPSHOT_ENTITY_LIMIT }, (_, i) => ({ id: `prop${i}`, name: 'Stone' }))
+    const t = await setup([...props, { id: 'late', name: 'Old oak' }])
+    const snapshot = (watch?: string[]) => t.world.snapshot('s', 0, 0, false, watch)
+    expect(snapshot().entities).toHaveLength(SNAPSHOT_ENTITY_LIMIT)
+    expect(snapshot([]).truncated).toBe(true)
+    expect(snapshot(['late', 'Old oak', 'late'])).toMatchObject({ truncated: false, entities: [{ id: 'late' }] })
+    t.world.getEntity('late')!.name = 'New oak'
+    expect(snapshot(['Old oak'])).toMatchObject({ truncated: false, entities: [] })
+    expect(snapshot(['New oak'])).toMatchObject({ truncated: false, entities: [{ id: 'late' }] })
+    expect(snapshot(['Stone']).truncated).toBe(false)
+  })
+
+  it('reserves watched ids and distinct names despite repeated names, and keeps default player priority', async () => {
+    const props = Array.from({ length: SNAPSHOT_ENTITY_LIMIT + 2 }, (_, i) => ({ id: `prop${i}`, name: 'Stone' }))
+    const t = await setup([...props, { id: 'late', name: 'Old oak' }, { id: 'hero', components: { tags: ['player'] } }])
+    const last = props.at(-1)!.id
+    const all = t.world.snapshot('s', 0, 0, false)
+    expect(all.entities[0]?.id).toBe('hero')
+    expect(all.entities.map((e) => e.id)).not.toContain(last)
+    const watched = t.world.snapshot('s', 0, 0, false, ['Stone', last, 'Old oak'])
+    expect(watched.truncated).toBe(true)
+    expect(new Set(watched.entities.map((e) => e.id)).size).toBe(SNAPSHOT_ENTITY_LIMIT)
+    expect(watched.entities.map((e) => e.id)).toEqual(expect.arrayContaining([last, 'late', 'prop0']))
   })
 })

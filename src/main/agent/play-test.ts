@@ -54,7 +54,10 @@ export function missingWatched(entities: readonly SnapshotEntity[], watch?: read
 function stateText(r: GameStateReport, watch?: readonly string[]): string {
   const lines = [`status ${r.status}${r.stats ? `, ${Math.round(r.stats.fps)} fps` : ''}, ${r.errorCount} errors, ${r.warningCount} warnings`]
   if (r.build.errors.length) lines.push(...r.build.errors.slice(0, 8).map((e) => `build error: ${typeof e === 'string' ? e : JSON.stringify(e)}`))
-  if (r.snapshot) lines.push(...pickWatched(r.snapshot.entities, watch).map(entityLine))
+  if (r.snapshot) {
+    lines.push(...pickWatched(r.snapshot.entities, watch).map(entityLine))
+    if (watch?.length && r.snapshot.truncated) lines.push('Only part of the snapshot was returned. Watch individual ids for a smaller result.')
+  }
   return lines.join('\n')
 }
 
@@ -139,28 +142,34 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
   let errorLines = 0
   let baseErrors: number | null = null
   let lastErrors = 0
-  let entities: SnapshotEntity[] | null = null
+  const targets = options.watch?.length ? { watch: options.watch } : {}
+  let latest: GameStateReport['snapshot'] = null
   const seen = (r: GameStateReport) => {
     const errors = r.console.filter((l) => l.level === 'error')
     errorLines += errors.length
     for (const l of errors) if (errorTexts.length < 3) errorTexts.push(`${l.text}${l.at ? ` (${l.at})` : ''}`)
     if (baseErrors === null) baseErrors = r.errorCount - errors.length
     lastErrors = r.errorCount
-    if (r.snapshot) entities = r.snapshot.entities
+    latest = r.snapshot
   }
   const finish = () => {
     const runtime = Math.max(errorLines, lastErrors - (baseErrors ?? lastErrors))
     if (runtime > 0) failures.push(`${runtime} runtime error${runtime === 1 ? '' : 's'} while playing${errorTexts.length ? `: ${errorTexts.join(' | ')}` : ''}`)
     if (started && options.watch?.length) {
-      const missing = entities ? missingWatched(entities, options.watch) : options.watch
-      if (missing.length) failures.push(entities ? `watched ${missing.map((m) => `"${m}"`).join(', ')} not in the running game` : 'the watched objects could not be seen (the game did not answer)')
+      if (!latest) failures.push('the watched objects could not be seen (the game did not answer)')
+      else {
+        const missing = missingWatched(latest.entities, options.watch).map((m) => `"${m}"`).join(', ')
+        if (missing) failures.push(latest.truncated
+          ? `could not verify ${missing} in a partial snapshot. Watch individual ids.`
+          : `watched ${missing} not in the running game`)
+      }
     }
     const text = [...failures.map((f) => `FAILED: ${f}`), ...out].join('\n')
     return { content: [{ type: 'text' as const, text }, ...content], ...(failures.length ? { isError: true } : {}) }
   }
   try {
     if (start) {
-      const played = (await invoke('game.play', start)) as GamePlayReport
+      const played = await invoke('game.play', { ...start, ...targets })
       seen(played)
       out.push(`play: ${played.ok ? 'running' : `FAILED: ${played.error ?? 'did not start'}`}`, stateText(played, options.watch))
       if (played.placement?.length) out.push(placementText(played.placement))
@@ -172,7 +181,7 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
     }
     let last: GameStateReport | null = null
     for (const [i, step] of (options.steps ?? []).entries()) {
-      last = (await invoke('game.input', { steps: [step], consoleLimit: options.consoleLimit ?? 30 })) as GameStateReport
+      last = await invoke('game.input', { steps: [step], consoleLimit: options.consoleLimit ?? 30, ...targets })
       seen(last)
       const what = [step.actions ? Object.entries(step.actions).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ') : '', step.keys?.join('+') ?? '', step.look ? `look ${step.look.dx},${step.look.dy}` : ''].filter(Boolean).join(' ') || 'wait'
       out.push(`after step ${i + 1} (${what}, ${step.ms} ms): ${stateText(last, options.watch).split('\n').slice(1).join('; ') || 'no watched objects'}`)

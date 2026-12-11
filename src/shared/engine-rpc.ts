@@ -258,7 +258,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   }
   /** Starts the game (restarting it when already running); resolves once it runs or failed. */
   'game.play': {
-    params: { scene?: string; restart?: boolean; waitMs?: number }
+    params: { scene?: string; restart?: boolean; waitMs?: number; watch?: string[] }
     result: GamePlayReport
   }
   'game.stop': {
@@ -271,7 +271,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   }
   /** Plays the steps, releases everything, then reports the state. */
   'game.input': {
-    params: { steps: GameInputStep[]; consoleLimit?: number }
+    params: { steps: GameInputStep[]; consoleLimit?: number; watch?: string[] }
     result: GameStateReport & { inputMs: number }
   }
   /** Where the game is shown, in CSS pixels of the editor page. Used by `game.capture`. */
@@ -339,6 +339,8 @@ export const KEY_CODE_PATTERN = /^(?:Mouse[0-2]|(?!Mouse)[A-Z][A-Za-z0-9]{0,31})
 export const ACTION_ID_PATTERN = /^[a-z][A-Za-z0-9]{0,39}$/
 /** Limits of `game.input`. */
 export const GAME_INPUT_LIMITS = { maxSteps: 50, maxStepMs: 15000, maxTotalMs: 15000, maxKeys: 8, maxActions: 8, maxLook: 5000 } as const
+/** Watch targets can be either the id or the name, each capped at 200 in a play snapshot. */
+export const WATCH_LIMITS = { count: 12, length: 200 } as const
 export type EngineRpcParams<M extends EngineRpcMethod> = EngineRpcMethods[M]['params']
 export type EngineRpcResult<M extends EngineRpcMethod> = EngineRpcMethods[M]['result']
 

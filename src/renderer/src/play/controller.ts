@@ -840,7 +840,7 @@ export function setGameOutlines(on: boolean, tiles = true): boolean {
   return true
 }
 
-function snapshot(): Promise<GameSnapshot | null> {
+function snapshot(watch?: string[]): Promise<GameSnapshot | null> {
   const current = running()
   if (!current) return Promise.resolve(null)
   const requestId = ++snapshotId
@@ -850,7 +850,7 @@ function snapshot(): Promise<GameSnapshot | null> {
       resolve(null)
     }, SNAPSHOT_TIMEOUT_MS)
     snapshots.set(requestId, { session: current, resolve, timer })
-    post(current, { type: 'snapshot', requestId })
+    post(current, { type: 'snapshot', requestId, ...(watch?.length ? { watch } : {}) })
   })
 }
 

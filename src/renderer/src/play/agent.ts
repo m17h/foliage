@@ -3,9 +3,9 @@
  * Results are compact and bounded so they fit in a tool result.
  */
 import type {
+  EngineRpcParams,
   GameBuildSummary,
   GameConsoleLine,
-  GameInputStep,
   GamePickMaker,
   GamePickReport,
   GamePlayReport,
@@ -96,10 +96,10 @@ export function sceneLinkLines(): string[] {
   return linkProblemLines(checkSceneLinks(doc.entities as never, playStore.getState().behaviors))
 }
 
-async function stateReport(options: { consoleLimit?: number; sinceConsoleId?: number; entities?: boolean; fromStart?: boolean; eventsSince?: number } = {}): Promise<GameStateReport> {
+async function stateReport(options: { consoleLimit?: number; sinceConsoleId?: number; entities?: boolean; fromStart?: boolean; eventsSince?: number; watch?: string[] } = {}): Promise<GameStateReport> {
   await flushConsole()
   const wantSnapshot = options.entities !== false
-  const snapshot = wantSnapshot && currentSession()?.started ? await playStore.getState().snapshot() : null
+  const snapshot = wantSnapshot && currentSession()?.started ? await playStore.getState().snapshot(options.watch) : null
   await flushConsole()
   const state = playStore.getState()
   const { lines, omitted } = selectConsole(state.console, {
@@ -128,7 +128,7 @@ export async function listBehaviors() {
   return { build: buildSummary(), behaviorsLoaded: state.behaviorsLoaded, behaviors: state.behaviors }
 }
 
-export async function playGame(params: { scene?: string; restart?: boolean; waitMs?: number }): Promise<GamePlayReport> {
+export async function playGame(params: EngineRpcParams<'game.play'>): Promise<GamePlayReport> {
   if (!projectStore.getState().project) throw new Error('No project is open.')
   if (params.scene && params.scene !== sceneStore.getState().path) {
     const opened = await projectStore.getState().openScene(params.scene)
@@ -139,7 +139,7 @@ export async function playGame(params: { scene?: string; restart?: boolean; wait
   // Claude's play tests keep saved progress of their own (play/saved-progress.ts): the person's next Play starts fresh.
   const result = store.status !== 'stopped' && params.restart === false ? { ok: true } : store.status !== 'stopped' ? await store.restart('claude') : await store.start('claude')
   if (result.ok) await sleep(Math.max(0, Math.min(params.waitMs ?? 1500, 10_000)))
-  const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: 40, fromStart: true })
+  const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: 40, fromStart: true, watch: params.watch })
   // The placement lint (things floating, stuck in walls, off the map), measured on the scene as its file has it.
   const placement = result.ok ? await placementLines() : null
   const links = sceneLinkLines()
@@ -156,7 +156,7 @@ export function gameState(params: { consoleLimit?: number; sinceConsoleId?: numb
   return stateReport(params)
 }
 
-export async function sendGameInput(params: { steps: GameInputStep[]; consoleLimit?: number }): Promise<GameStateReport & { inputMs: number }> {
+export async function sendGameInput(params: EngineRpcParams<'game.input'>): Promise<GameStateReport & { inputMs: number }> {
   const session = currentSession()
   if (!session || !session.started) throw new Error('The game is not running. Start it with play_game first.')
   if (playStore.getState().status === 'paused') throw new Error('The game is paused. Continue it with play_game({pause: false}) first (it can go in the same call as input).')
@@ -203,7 +203,7 @@ export async function sendGameInput(params: { steps: GameInputStep[]; consoleLim
     if (currentSession()) send([{ kind: 'release-all' }])
   }
   const inputMs = Math.round(performance.now() - started)
-  const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: params.consoleLimit ?? 30, eventsSince: firstEvent })
+  const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: params.consoleLimit ?? 30, eventsSince: firstEvent, watch: params.watch })
   return { ...report, inputMs }
 }
 

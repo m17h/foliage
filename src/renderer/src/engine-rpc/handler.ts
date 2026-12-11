@@ -9,6 +9,7 @@ import {
   ACTION_ID_PATTERN,
   GAME_INPUT_LIMITS,
   KEY_CODE_PATTERN,
+  WATCH_LIMITS,
   type EngineCapture,
   type EngineRpcMethods,
   type EngineRpcRequest,
@@ -443,6 +444,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
   try {
     const id = z.string().min(1)
     const ids = z.array(id).max(10_000)
+    const watch = z.array(id.max(WATCH_LIMITS.length)).max(WATCH_LIMITS.count).optional()
     const components = z.record(z.string(), z.json()).optional()
     // Zod 4 optional/default fields still fill defaults inside partial objects.
     // Patches must only contain fields the caller actually supplied.
@@ -487,6 +489,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
         scene: z.string().min(1).max(500).optional(),
         restart: z.boolean().optional(),
         waitMs: z.number().int().min(0).max(10_000).optional(),
+        watch,
       }),
       'game.stop': z.strictObject({}),
       'game.state': z.strictObject({
@@ -494,7 +497,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
         sinceConsoleId: z.number().int().min(0).optional(),
         entities: z.boolean().optional(),
       }),
-      'game.input': z.strictObject({ steps: inputSteps, consoleLimit: z.number().int().min(0).max(200).optional() }),
+      'game.input': z.strictObject({ steps: inputSteps, consoleLimit: z.number().int().min(0).max(200).optional(), watch }),
       'game.viewRect': z.strictObject({}),
       'game.canvasCapture': z.strictObject({ maxSize: z.number().int().min(16).max(4096).optional() }),
       'game.outlines': z.strictObject({ on: z.boolean(), tiles: z.boolean().optional() }),

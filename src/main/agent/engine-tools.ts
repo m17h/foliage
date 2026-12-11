@@ -6,7 +6,7 @@ import { MOODS_2D } from '../../shared/layers2d/moods'
 import { TRANSITION_KINDS } from '../../shared/transition/format'
 import { QUALITY_LEVELS } from '../../shared/look/schema'
 import { ENTITY_PRESETS } from '../../shared/scene-ops'
-import { ACTION_ID_PATTERN, GAME_INPUT_LIMITS, KEY_CODE_PATTERN, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
+import { ACTION_ID_PATTERN, GAME_INPUT_LIMITS, KEY_CODE_PATTERN, WATCH_LIMITS, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
 import type { PlayStatus } from '../../shared/play'
 import type { EngineInvoker } from './types'
 import { boardTools } from './board-tools'
@@ -108,7 +108,7 @@ export const engineSchemas = {
     restart: z.boolean().optional().describe('start while running: true (default) restarts with the latest code and saved scene; false leaves it running'),
     waitMs: z.number().int().min(0).max(10_000).optional().describe('start: ms to run before reporting (default 1500)'),
     input: z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).optional(),
-    watch: z.array(z.string().min(1)).max(12).optional().describe('Entity ids or names reported after each step (default: the player)'),
+    watch: z.array(z.string().min(1).max(WATCH_LIMITS.length)).max(WATCH_LIMITS.count).optional().describe('Entity ids or names reported after each step (default: the player)'),
     capture: z.union([z.boolean(), z.literal('colliders'), z.literal('navmesh')]).optional().describe('Screenshot as the user sees it (HUD included), at the end; "colliders": physics outlines; "navmesh" (3D): walkable area, walker routes orange'),
     frames: z.number().optional().describe('2-8 pictures over time after the input'),
     every: z.number().optional().describe('ms between frames (100)'),
@@ -296,7 +296,7 @@ function playGameIn(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'pick' |
     if (watch || capture || stop || frames) return noted(playTest(invoke, null, { steps: input, watch, capture, frames, stop, consoleLimit, maxSize }), note)
     return noted(engineToolCall(invoke, 'game.input', { steps: input, consoleLimit }), note)
   }
-  if (watch) return fail('watch reports after input steps. Without input, play_game({mode: "running"}) reports every entity.')
+  if (watch) return fail('watch reports after input steps. To check objects in the running game, use input: [{ms: 0}] with watch.')
   if (capture || stop || frames) {
     const note = ignoredNote(given({ sinceConsoleId, entities, consoleLimit }), 'they shape the report, which capture and stop do not give')
     if (frames) return noted(playTest(invoke, null, { capture, frames, stop, maxSize }), note)

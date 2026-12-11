@@ -80,7 +80,7 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
       ...editorToolLabels(p),
       ...exportToolLabels(p),
       import_pixellab_art: `Bring in PixelLab art ${JSON.stringify(p.name ?? '')}`,
-      run_blender: blenderToolTitle(p), blender_reference: 'Blender · Read the helper reference',
+      run_blender: blenderToolTitle(p), blender_reference: '3D model · Read the helper reference',
       other_conversations: typeof p.message === 'string' ? `Pass on to “${String(p.to ?? '')}”: ${p.message}` : typeof p.plan === 'string' ? `Tell the other conversations: ${p.plan}` : 'Look at the other conversations',
       engine_reference: `Read the reference: ${Array.isArray(p.topics) ? p.topics.map(String).join(', ') : ''}` }
     title = labels[action] ?? action

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Part of Foliage. Runs inside Blender and uses its Python API, so, like Blender, it is free
+# software under the GNU General Public License, version 3 or later.
 # Runs inside Blender (blender --background --python convert.py -- convert.json).
 #
 # Converts model files the engine can't show (FBX, OBJ with its MTL, Collada

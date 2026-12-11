@@ -199,6 +199,17 @@ export class ConnectionsService implements AgentConnections {
     return { ok: true, value: await this.publish() }
   }
 
+  /** Foliage's own copy of a program: download (or join the download), cancel it, or remove the copy. */
+  async programBuiltIn(id: unknown, action: unknown): Promise<ConnectionsState> {
+    const builtIn = this.program(id)?.builtIn
+    if (builtIn) {
+      if (action === 'download') builtIn.download()
+      else if (action === 'cancel') builtIn.cancel()
+      else if (action === 'remove') await builtIn.remove()
+    }
+    return this.publish()
+  }
+
   async setProgramOptions(id: unknown, options: unknown): Promise<ConnectionsState> {
     const program = this.program(id)
     if (program && options && typeof options === 'object') await program.setOptions(options as ProgramOptions)

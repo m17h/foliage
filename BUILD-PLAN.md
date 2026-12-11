@@ -561,7 +561,7 @@ copy, merged and reviewed here):
   `sprite.wear`); only changed items re-bake, in the background; the pixel-art screen's Gear section tries things on
   and fits them on the skeleton; Claude looks with `baked_pixel_art` `gear`
 - Skins (UV-mapped sprites) stay an open idea for later
-- [ ] (owner approved 2026-12-10; in progress) **3D tools built in:** Foliage gets its own copy of Blender 5.2 LTS the first time a 3D
+- [x] (done 2026-12-10; owner's yes 2026-12-10; `src/main/blender/README.md` "Foliage's own copy") **3D tools built in:** Foliage gets its own copy of Blender 5.2 LTS the first time a 3D
   model is needed (official build from Blender's mirrors, checksum checked, ~390 MB once, asked before, run only while working); an installed Blender is used instead, never a second copy.
   The composer's Blender chip goes; Settings › 3D tools keeps "Use my own Blender", ask-before-running, off and the
   license note. GPL headers on `src/main/blender/python`. Research: `docs/research/2026-12-10-blender-for-everyone.md`
@@ -1273,4 +1273,11 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   every animation by itself (97 s, $1.36 API-equivalent on the subscription). UI tests 40 to 42. Not yet: `hides` for baked characters (needs a body variant per hidden set), a
   cape with its own chain only settles per pose in the bake (skinned to animated cape bones it flows), an item in two
   slots or a recolor-only variant bakes its own layer (the gold sword repeats the iron one's pixels).
-
+- 2026-12-10: 3D tools built in. An installed Blender (4.2+) is still used first and nothing is downloaded; otherwise
+  the first model Claude makes (or the first FBX/OBJ to convert) asks once in the conversation, "Get them" / "Not
+  now", and downloads Blender 5.2.5 LTS (pinned with its SHA-256; Intel Macs 4.5.17) from several mirrors with
+  resume, a slim progress row and Cancel; the waiting call goes on by itself. Settings › 3D tools replaces the
+  Blender card (Download now, Remove, Use: automatic / Foliage's own / yours / Choose…, the license); the composer
+  chip lost Blender. Measured here: about 60 s for the 387 MB download, unpack and trim; the crate made with it.
+  macOS (dmg route) is written and tested with fakes only, not on a Mac. Also fixed: a project opened without
+  FBX/OBJ files never converted one added later (the converter's first empty round stuck it).

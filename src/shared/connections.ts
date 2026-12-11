@@ -17,6 +17,8 @@
  * `src/main/blender/`), listed in `src/main/connections/index.ts`.
  */
 
+import type { BuiltInStatus } from './blender'
+
 export const CONNECTION_IDS = ['pixellab'] as const
 export type ConnectionId = (typeof CONNECTION_IDS)[number]
 
@@ -108,10 +110,10 @@ export const PROGRAMS: readonly ProgramInfo[] = [
     kind: 'program',
     id: 'blender',
     name: 'Blender',
-    purpose: 'The free 3D modeling program: the agent can use it to build 3D models and animations for your game, ready to drag into the world.',
-    needs: 'Blender 4.2 or newer installed on this computer. The engine finds it by itself.',
+    purpose: 'Foliage’s 3D tools: Claude makes 3D models and animations for your game with them, ready to drag into the world, and FBX and OBJ files become models the engine shows.',
+    needs: 'Nothing: Foliage uses your Blender (4.2 or newer) if you have one, or downloads its own copy once.',
     cost: 'Free. Runs on your computer; nothing is sent anywhere.',
-    howItConnects: 'The agent writes a Blender script; the engine runs it in the background and saves the model and the script in your project.',
+    howItConnects: 'Claude writes a Blender script; Foliage runs it in the background and saves the model and the script in your project.',
     downloadUrl: 'https://www.blender.org/download/',
     homeUrl: 'https://www.blender.org',
     minVersion: '4.2',
@@ -176,6 +178,8 @@ export interface ProgramStatus {
   askBeforeRunning: boolean
   /** Epoch milliseconds of the last full check; null when never. */
   checkedAt: number | null
+  /** A copy the engine downloads itself (Blender: Foliage's own 3D tools); absent for other programs. */
+  builtIn?: BuiltInStatus
 }
 
 export interface ProgramOptions {
@@ -262,6 +266,23 @@ export interface AgentConnectionNotice {
   estimate: string | null
   /** Present when the call runs a program on this computer (it can do anything a command can). */
   program?: AgentProgramNotice
+  /** Present when the call needs Foliage's 3D tools, which aren't downloaded yet: the card asks to get them. */
+  download?: AgentDownloadNotice
+}
+
+export interface AgentDownloadNotice {
+  /** What Claude wants them for: make a 3D model, or open a model file (FBX, OBJ, Collada). */
+  purpose: 'model' | 'convert'
+  /** The model file to open ("hero.fbx") or make ("crate.glb"); null when unknown. */
+  subject: string | null
+  /** Size of the download in bytes. */
+  bytes: number
+  /** Space it takes once installed, in bytes. */
+  diskBytes: number
+  /** Downloaded already by a stopped attempt (it picks up from there). */
+  receivedBytes: number
+  /** Why the last attempt stopped, in plain words; null when there was none. */
+  problem: string | null
 }
 
 export interface AgentProgramNotice {

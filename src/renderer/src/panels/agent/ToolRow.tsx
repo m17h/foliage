@@ -45,9 +45,12 @@ function PathTarget({ path }: { path: string }) {
 function PermissionMarker({ item }: { item: ToolItem }) {
   const state = item.permission?.state
   if (!state || state === 'pending') return null
-  const label = state === 'allow' ? 'Allowed' : state === 'allow-always' ? (item.permission?.connection ? 'Allowed for this chat' : 'Always allowed') : 'Denied'
+  // The 3D tools question is a choice, not a refusal: "Get them" / "Not now".
+  const download = !!item.permission?.connection?.download
+  const label = download ? (state === 'deny' ? 'Not now' : 'Got them')
+    : state === 'allow' ? 'Allowed' : state === 'allow-always' ? (item.permission?.connection ? 'Allowed for this chat' : 'Always allowed') : 'Denied'
   return (
-    <span className={cn('text-2xs select-none', state === 'deny' ? 'text-danger' : 'text-fg-subtle')}>{label}</span>
+    <span className={cn('text-2xs select-none', state === 'deny' && !download ? 'text-danger' : 'text-fg-subtle')}>{label}</span>
   )
 }
 

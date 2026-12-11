@@ -218,8 +218,11 @@ export interface LiveTurnReport {
   model: string | null
 }
 
-/** Listens to one thread's events until its turn finishes; asks for outside services are refused (benchmark runs). */
-function collectTurn(threadId: string): { report: LiveTurnReport; finished: Promise<void>; stop: () => void } {
+/**
+ * Listens to one thread's events until its turn finishes; asks for outside services are refused
+ * (benchmark runs), unless `answerAsks` is false (scripted replies: the UI test answers the card).
+ */
+function collectTurn(threadId: string, answerAsks = true): { report: LiveTurnReport; finished: Promise<void>; stop: () => void } {
   const report: LiveTurnReport = { outcome: 'error', error: null, wallMs: 0, usage: null, tools: [], textChars: 0, inputChars: 0, permissionRequests: 0, model: null }
   const byCall = new Map<string, LiveTurnReport['tools'][number]>()
   let done!: () => void
@@ -241,7 +244,7 @@ function collectTurn(threadId: string): { report: LiveTurnReport; finished: Prom
       }
     } else if (event.type === 'permission-request') {
       report.permissionRequests++
-      claude.respondPermission({ requestId: event.requestId, decision: 'deny', message: 'Benchmark run: no outside services.' })
+      if (answerAsks) claude.respondPermission({ requestId: event.requestId, decision: 'deny', message: 'Benchmark run: no outside services.' })
     } else if (event.type === 'turn-finished') {
       report.outcome = event.outcome
       report.error = event.error
@@ -307,7 +310,7 @@ export async function devScriptedChatTurn(page: DevPage, text: string, calls: [s
   claude.scriptResults = []
   claude.scriptNextTurn(calls)
   try {
-    const report = await devChatTurn(page, text)
+    const report = await devChatTurn(page, text, { answerAsks: false })
     return { ...report, results: claude.scriptResults }
   } finally {
     // A message the panel refused must not leave its script for a later, real turn.
@@ -320,7 +323,12 @@ export function devScriptNextTurn(calls: [string, unknown][]): void {
   claude.scriptNextTurn(calls)
 }
 
-export async function devChatTurn(page: DevPage, text: string, options: { timeoutMs?: number; model?: string | null } = {}): Promise<LiveTurnReport & { threadId: string | null }> {
+/** Development only: what the calls of the last scripted reply returned. */
+export function devScriptResults(): unknown[] {
+  return claude.scriptResults
+}
+
+export async function devChatTurn(page: DevPage, text: string, options: { timeoutMs?: number; model?: string | null; answerAsks?: boolean } = {}): Promise<LiveTurnReport & { threadId: string | null }> {
   const started = Date.now()
   const threadId = await page.executeJavaScript(`(() => {
     const agent = window.__foliage && window.__foliage.agent && window.__foliage.agent.getState()
@@ -332,7 +340,7 @@ export async function devChatTurn(page: DevPage, text: string, options: { timeou
   if (typeof threadId !== 'string') {
     return { outcome: 'refused', error: 'The chat panel is not reachable (a build without the dev hooks?).', wallMs: 0, usage: null, tools: [], textChars: 0, inputChars: 0, permissionRequests: 0, model: null, threadId: null }
   }
-  const { report, finished, stop } = collectTurn(threadId)
+  const { report, finished, stop } = collectTurn(threadId, options.answerAsks ?? true)
   const idle = '(() => !window.__foliage.agent.getState().threads.some((t) => t.running || t.finishing))()'
   try {
     await projectReset

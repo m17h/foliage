@@ -231,7 +231,7 @@ function ModelStep({ state, onModel }: { state: PixelFlowState; onModel(path: st
   const askAI = () => {
     learnMemory.getState().markTried('character.from-3d')
     useFlows.getState().close()
-    draftAgentRequest('Model a humanoid 3D character for my game in Blender, on the engine’s skeleton so the animation packs fit it: a knight with no helmet and a red cloak. Then turn it into pixel art (model_to_pixel_art) with idle, walk, run, attack and hurt, and make it the playable character.')
+    draftAgentRequest('Model a humanoid 3D character for my game, on the engine’s skeleton so the animation packs fit it: a knight with no helmet and a red cloak. Then turn it into pixel art (model_to_pixel_art) with idle, walk, run, attack and hurt, and make it the playable character.')
   }
 
   return (
@@ -241,7 +241,7 @@ function ModelStep({ state, onModel }: { state: PixelFlowState; onModel(path: st
         {/* oxlint-disable-next-line react/rules-of-hooks -- not a React hook: a plain function whose name starts with "use" */}
         <Choice icon={UserRoundPlus} title="Built-in adventurer" line="Sword, cape and 12 animations, made by Foliage." busy={busy === 'builtin'} selected={state.source === 'builtin'} onClick={() => void useBuiltin()} testid="flow-builtin" />
         <Choice icon={FileUp} title="Import a model…" line=".glb or .gltf from your computer." busy={busy === 'import'} selected={state.source === 'import'} onClick={() => void importOne()} />
-        <Choice icon={Sparkles} title="Ask the AI to model one" line="It models it in Blender, then bakes it." onClick={askAI} accent />
+        <Choice icon={Sparkles} title="Ask the AI to model one" line="It models it in 3D, then bakes it." onClick={askAI} accent />
       </div>
       {models.length ? (
         <div className="flex flex-col gap-1.5">

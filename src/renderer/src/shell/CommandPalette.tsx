@@ -51,7 +51,7 @@ const KEYWORDS: Partial<Record<CommandId, string>> = {
   'view.data': 'database items weapons armor enemies stats table spreadsheet inventory equipment slots values',
   'view.sliders': 'sliders slider toggles switches controls knobs tweak tune buttons filters custom panel',
   'view.world': 'scene editor viewport',
-  'app.settings': 'preferences connections blender pixellab token',
+  'app.settings': 'preferences 3d tools blender connections pixellab token download',
   'tool.toggleSpace': 'world local space transform axes',
   'tool.toggleSnap': 'grid magnet',
   'play.toggle': 'run start test game',

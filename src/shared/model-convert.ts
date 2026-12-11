@@ -1,6 +1,6 @@
 /**
  * Model files the engine can't show directly (FBX, OBJ, Collada) are
- * converted to a .glb beside them through the user's Blender, in the
+ * converted to a .glb beside them through Foliage's 3D tools (Blender), in the
  * background (src/main/blender/convert*.ts). The editor shows how each one
  * is doing and places the .glb when the source is placed.
  */

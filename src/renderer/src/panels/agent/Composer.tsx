@@ -24,6 +24,7 @@ import { useSceneStore } from '@/store/scene'
 import { findBehavior, usePlayStore } from '@/store/play'
 import { usePauseEdit } from '@/play/edit/store'
 import { ConnectionsChip } from '@/panels/connections/ConnectionsChip'
+import { ToolsDownloadRow } from '@/panels/connections/ToolsDownloadRow'
 import { OptionMenu } from './OptionMenu'
 import type { MenuOption } from './OptionMenu'
 import { ModelMenu } from './ModelMenu'
@@ -245,6 +246,7 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
   return (
     <div className="shrink-0 px-2.5 pt-1 pb-2.5">
       <QueueList thread={thread} />
+      <ToolsDownloadRow />
       <div
         data-working={running || undefined}
         className={cn(

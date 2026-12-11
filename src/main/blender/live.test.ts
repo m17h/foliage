@@ -116,3 +116,62 @@ describe.skipIf(!live || process.env.FOLIAGE_BLENDER_INSTALLS !== '1')('Blender 
     console.log('guide when broken:', blenderGuide(gone))
   }, 120_000)
 })
+
+/**
+ * Foliage's own copy, for real: downloads the pinned build from the real mirrors (stopping it
+ * once part-way and resuming), checks, unpacks, trims, test-runs, then makes the crate through
+ * the agent's run path on a computer that "has no Blender" (detection sees nothing), and removes
+ * the copy again (unless FOLIAGE_BLENDER_KEEP=1). About 390 MB.
+ *
+ *   FOLIAGE_BLENDER_LIVE=1 FOLIAGE_BLENDER_DOWNLOAD=<empty folder> npx vitest run src/main/blender/live.test.ts -t "own copy"
+ */
+describe.skipIf(!live || !process.env.FOLIAGE_BLENDER_DOWNLOAD)('Blender live: Foliage’s own copy', () => {
+  it('downloads, resumes, installs and makes a model with it', async () => {
+    const { rm } = await import('node:fs/promises')
+    const { builtInBuild, formatBytes } = await import('../../shared/blender')
+    const { BuiltInBlender, folderBytes } = await import('./managed')
+    const { nodeBuiltInSystem } = await import('./managed-system')
+    const { BlenderService } = await import('./service')
+    const dir = process.env.FOLIAGE_BLENDER_DOWNLOAD!
+    const build = builtInBuild(process.platform, process.arch)
+    expect(build).not.toBeNull()
+    const builtIn = new BuiltInBlender({ root: join(dir, 'blender'), system: nodeBuiltInSystem(), build })
+    const noBlender = { ...nodeSystem(), env: {}, isFile: async () => false, listDir: async () => [], run: async () => ({ ok: false, stdout: '', stderr: '' }) }
+    const service = new BlenderService({ system: noBlender, dir, builtIn })
+    expect(await service.status()).toMatchObject({ state: 'not-found', builtIn: { state: 'absent' } })
+
+    // Stop it a third of the way, then go on: it must resume, not start over.
+    const started = Date.now()
+    const first = service.download()
+    while ((builtIn.status().receivedBytes) < build!.bytes / 3) await new Promise((r) => setTimeout(r, 200))
+    service.cancelDownload()
+    expect(await first).toMatchObject({ ok: false, cancelled: true })
+    const stoppedAt = builtIn.status().receivedBytes
+    console.log('stopped at', formatBytes(stoppedAt), 'after', ((Date.now() - started) / 1000).toFixed(1), 's')
+    const resumed = Date.now()
+    const outcome = await service.download()
+    const installedAt = Date.now()
+    console.log('outcome', JSON.stringify(outcome), 'resumed and installed in', ((installedAt - resumed) / 1000).toFixed(1), 's; total', ((installedAt - started) / 1000).toFixed(1), 's')
+    expect(outcome.ok).toBe(true)
+    const status = await service.status()
+    expect(status).toMatchObject({ state: 'found', install: { source: 'built-in', version: build!.label } })
+    console.log('on disk', formatBytes(await folderBytes(join(dir, 'blender', build!.version))), JSON.stringify(builtIn.status()))
+
+    const project = join(dir, 'project')
+    await mkdir(project, { recursive: true })
+    await writeFile(join(project, 'foliage.project.json'), JSON.stringify({ name: 'own-copy-live', version: 1 }))
+    const script = await readFile(join(__dirname, 'examples', 'crate.blender.py'), 'utf8')
+    const result = await runBlender({ purpose: 'Make crate', scriptPath: 'assets/models/crate.blender.py', script, timeoutSeconds: 300 },
+      { install: status.install as never, projectDir: project, workRoot: join(dir, 'runs'), signal: undefined })
+    console.log('crate', JSON.stringify({ ok: result.ok, error: result.error, blender: result.blender, timing: result.timing, facts: result.models.map((m) => m.facts), warnings: result.warnings }))
+    for (const [i, model] of result.models.entries()) for (const [j, p] of model.previews.entries()) await copyFile(p.file, join(dir, `crate-${i}-${j}.png`))
+    await disposeRun(result)
+    expect(result.ok).toBe(true)
+    expect(existsSync(join(project, 'assets', 'models', 'crate.glb'))).toBe(true)
+    if (process.env.FOLIAGE_BLENDER_KEEP !== '1') {
+      await service.removeBuiltIn()
+      expect(existsSync(join(dir, 'blender', build!.version))).toBe(false)
+      await rm(join(dir, 'blender'), { recursive: true, force: true })
+    }
+  }, 1_800_000)
+})

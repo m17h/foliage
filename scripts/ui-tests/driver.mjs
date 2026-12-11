@@ -24,6 +24,7 @@ export class App {
    * @param {string} options.shotBase    path prefix for screenshots (…/name → name-<step>.png)
    * @param {string} options.logFile     the app's own output goes here
    * @param {string} [options.size]      window content size, default 1600x980
+   * @param {Record<string, string>} [options.env]  extra environment (development seams such as FOLIAGE_BLENDER_FAKE_DOWNLOAD)
    */
   constructor(options) {
     this.options = options
@@ -74,6 +75,7 @@ export class App {
       // Keep rendering when another window covers this one (CI desktops, a busy screen).
       FOLIAGE_SHOT_QUIET: '1',
       ELECTRON_ENABLE_LOGGING: '1',
+      ...(this.options.env ?? {}),
     }
     delete env.ELECTRON_RUN_AS_NODE
     this.child = spawn(require('electron'), [...(this.options.args ?? []), mainScript], { env, stdio: ['ignore', 'pipe', 'pipe'] })

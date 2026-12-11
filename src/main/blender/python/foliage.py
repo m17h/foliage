@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Part of Foliage. Runs inside Blender and uses its Python API, so, like Blender, it is free
+# software under the GNU General Public License, version 3 or later.
 """foliage: the engine's helper for Blender scripts (Foliage).
 
 Already imported in every script, together with bpy, bmesh, math, random,

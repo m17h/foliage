@@ -12,14 +12,18 @@ export interface BlenderAdapterDeps {
   projectDir: () => string | null
   /** Folder for run folders and the engine's empty Blender profile. */
   workRoot: string
+  /** An .fbx / .obj / .dae of the open project still needs Blender to become a .glb. */
+  needsConversion?: (path: string) => boolean
 }
 
 export function createBlenderRunner(deps: BlenderAdapterDeps): BlenderRunner {
   return {
     async run(request: BlenderRunRequest, signal: AbortSignal | undefined): Promise<BlenderRunResult> {
-      const status = await deps.service.ready()
+      // Waits for Foliage's own copy while it downloads (the user said yes to it); the run's time limit starts after.
+      const status = await deps.service.whenReady(signal)
+      if (signal?.aborted) throw new Error('Stopped.')
       if (status.state !== 'found' || !status.install) throw new Error(status.problem ?? 'Blender is not available.')
-      if (!status.enabled) throw new Error('The user turned Blender off for the agent (Settings → Connections).')
+      if (!status.enabled) throw new Error('The user turned off 3D models for you (Settings → 3D tools).')
       const projectDir = deps.projectDir()
       if (!projectDir) throw new Error('Open a project first.')
       // One Blender at a time (background model conversions wait, and vice versa).
@@ -41,8 +45,17 @@ export function createBlenderAdapter(deps: BlenderAdapterDeps): ProgramAdapter {
     check: () => deps.service.check(),
     choose: (path) => deps.service.choose(path),
     setOptions: (options) => deps.service.setOptions(options),
+    builtIn: {
+      download: () => { void deps.service.download() },
+      cancel: () => deps.service.cancelDownload(),
+      remove: () => deps.service.removeBuiltIn(),
+    },
     async turn(mode, signal) {
-      return blenderTurn(await deps.service.ready(), mode, runner, signal)
+      return blenderTurn(await deps.service.ready(), mode, runner, signal, {
+        live: () => deps.service.snapshot(),
+        download: () => { void deps.service.download() },
+        needsConversion: deps.needsConversion,
+      })
     },
   }
 }

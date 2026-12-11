@@ -2,10 +2,13 @@
  * Inline approval request. Calm but unmistakable: what the agent wants to do,
  * the key detail (command, or file + diff), and Allow / Always allow / Deny.
  */
-import { useState } from 'react'
-import { ChevronRight, Coins, ShieldQuestion, SquareTerminal } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ChevronRight, CircleAlert, Coins, Download, ShieldQuestion, SquareTerminal } from 'lucide-react'
 import type { AgentPermissionDecision } from '@shared/agent'
+import { aboutBytes, formatBytes } from '@shared/blender'
 import { Button, Icon, Tooltip } from '@/components/ui'
+import { ConnectionGlyph } from '@/panels/connections/ConnectionGlyph'
+import { useBlenderStatus, useConnectionsStore } from '@/panels/connections/store'
 import { CommandBlock, EditCard, KeyValueList } from './ToolDetails'
 import { commandOf, editPreview, keyValues } from './lib/tools'
 import type { ToolItem } from './lib/tools'
@@ -130,7 +133,73 @@ function Detail({ item }: { item: ToolItem }) {
   )
 }
 
+/**
+ * Claude needs Foliage's 3D tools and they aren't downloaded: one small card, asked once.
+ * "Get them" starts the download and the waiting call goes on by itself when it is done;
+ * "Not now" tells Claude plainly (it uses the engine's own shapes and doesn't ask again in this
+ * conversation). When the download starts anyway (Settings, Assets, another conversation), the
+ * card answers itself.
+ */
+function DownloadAsk({ item, shortcuts }: { item: ToolItem; shortcuts: boolean }) {
+  const requestId = item.permission!.requestId
+  const d = item.permission!.connection!.download!
+  const sent = useAgentUi((s) => s.responded[requestId])
+  const builtIn = useBlenderStatus()?.builtIn
+  const load = useConnectionsStore((s) => s.load)
+  useEffect(() => { if (!useConnectionsStore.getState().state) void load() }, [load])
+  const started = builtIn?.state === 'downloading' || builtIn?.state === 'installing' || builtIn?.state === 'ready'
+  useEffect(() => {
+    if (started && !sent) answerPermission(requestId, 'allow')
+  }, [started, sent, requestId])
+  const what = d.purpose === 'convert' ? `to open ${d.subject ?? 'this model file'}` : 'to make this model'
+  const resume = d.receivedBytes > 0 && d.receivedBytes < d.bytes
+  return (
+    <section
+      data-pending-permission={requestId}
+      data-testid="three-d-tools-ask"
+      aria-label="Claude needs Foliage’s 3D tools"
+      className="agent-rise-in my-1 rounded-lg border border-accent-line bg-raised p-3"
+    >
+      <div className="flex items-start gap-2.5">
+        <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
+          <ConnectionGlyph id="blender" size={16} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-medium text-fg">Claude needs Foliage’s 3D tools {what}.</h3>
+          <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">
+            One download of {aboutBytes(d.bytes)}, once for all your projects. After that, 3D models work offline.
+            {resume ? ` ${formatBytes(d.receivedBytes)} of it is here already.` : ''}
+          </p>
+          {d.problem ? (
+            <p className="mt-1.5 flex items-start gap-1.5 text-xs text-fg-muted">
+              <Icon icon={CircleAlert} size={13} className="mt-px shrink-0 text-warning" />
+              <span>The last try stopped: {d.problem}</span>
+            </p>
+          ) : null}
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <Tooltip content={`Download ${formatBytes(d.bytes)} now; Claude goes on when it’s done`} shortcut={shortcuts ? PERMISSION_SHORTCUTS.allow : undefined}>
+              <Button variant="primary" size="sm" icon={Download} loading={sent === 'allow' && !started} disabled={!!sent && sent !== 'allow'} onClick={() => answerPermission(requestId, 'allow')}>
+                {d.problem ? 'Try again' : 'Get them'}
+              </Button>
+            </Tooltip>
+            <Tooltip content="Claude makes do with Foliage’s own shapes and won’t ask again in this conversation" shortcut={shortcuts ? PERMISSION_SHORTCUTS.deny : undefined}>
+              <Button variant="ghost" size="sm" loading={sent === 'deny'} disabled={!!sent && sent !== 'deny'} onClick={() => answerPermission(requestId, 'deny')}>
+                Not now
+              </Button>
+            </Tooltip>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function PermissionCard({ item, shortcuts }: { item: ToolItem; shortcuts: boolean }) {
+  if (item.permission?.connection?.download) return <DownloadAsk item={item} shortcuts={shortcuts} />
+  return <ApprovalCard item={item} shortcuts={shortcuts} />
+}
+
+function ApprovalCard({ item, shortcuts }: { item: ToolItem; shortcuts: boolean }) {
   const requestId = item.permission!.requestId
   const sent = useAgentUi((s) => s.responded[requestId])
   const answer = (decision: AgentPermissionDecision) => answerPermission(requestId, decision)

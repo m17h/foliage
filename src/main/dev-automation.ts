@@ -345,6 +345,11 @@ async function runCall(ctx: CallContext, index: number, method: EngineRpcMethod,
       devScriptNextTurn(Array.isArray(p.calls) ? p.calls : [])
       return { method, ms: 0, result: true }
     }
+    // "dev:scriptResults": what the calls of the last scripted reply returned (one sent with dev:scriptNext and a real click).
+    if ((method as string) === 'dev:scriptResults') {
+      const { devScriptResults } = await import('./agent')
+      return { method, ms: 0, result: devScriptResults() }
+    }
     if (method.startsWith('dev:')) {
       return { method, ms: 0, result: await windowStep(window, method.slice(4), params as never) }
     }

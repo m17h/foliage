@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Part of Foliage. Runs inside Blender and uses its Python API, so, like Blender, it is free
+# software under the GNU General Public License, version 3 or later.
 """Ready-made models for the `foliage` helper, in one style (imported into foliage: call them as
 foliage.character(...), foliage.building(...), foliage.tree(...), foliage.kit([...]) ...).
 

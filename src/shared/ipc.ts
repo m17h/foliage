@@ -203,9 +203,12 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   'connections:openPage': { args: [id: ConnectionId, page: 'token' | 'home']; result: void }
   /** Programs on this computer: look again, pick an installation (file dialog) or go back to automatic, options, pages. */
   'connections:checkProgram': { args: [id: ProgramId]; result: ConnectionsState }
-  'connections:chooseProgram': { args: [id: ProgramId, how: 'pick' | 'automatic']; result: Result<ConnectionsState> }
+  /** 'pick' opens a file dialog; 'built-in' is Foliage's own copy; { path } one of the installations found. */
+  'connections:chooseProgram': { args: [id: ProgramId, how: 'pick' | 'automatic' | 'built-in' | { path: string }]; result: Result<ConnectionsState> }
+  /** Foliage's own copy (Blender: the 3D tools): download it (or join the download), cancel, remove. */
+  'connections:programBuiltIn': { args: [id: ProgramId, action: 'download' | 'cancel' | 'remove']; result: ConnectionsState }
   'connections:setProgramOptions': { args: [id: ProgramId, options: ProgramOptions]; result: ConnectionsState }
-  'connections:openProgramPage': { args: [id: ProgramId, page: 'download' | 'home']; result: void }
+  'connections:openProgramPage': { args: [id: ProgramId, page: 'download' | 'home' | 'license' | 'source']; result: void }
 
   /**
    * Builds the open project's game code. Without `force`, returns the latest
@@ -360,6 +363,7 @@ export const IPC_INVOKE_CHANNELS = [
   'connections:openPage',
   'connections:checkProgram',
   'connections:chooseProgram',
+  'connections:programBuiltIn',
   'connections:setProgramOptions',
   'connections:openProgramPage',
   'game:build',

@@ -35,4 +35,11 @@ export interface ProgramAdapter {
   setOptions(options: ProgramOptions): Promise<ProgramStatus>
   /** `signal` ends with the turn: runs still going are stopped. */
   turn(mode: AgentPermissionMode, signal?: AbortSignal): Promise<AgentConnectionsTurn>
+  /** A copy the engine downloads itself (Blender: Foliage's own 3D tools). */
+  builtIn?: {
+    /** Starts the download (or joins it); resolves once it started. */
+    download(): void
+    cancel(): void
+    remove(): Promise<ProgramStatus>
+  }
 }

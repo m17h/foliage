@@ -10,6 +10,7 @@
 import { app, dialog, safeStorage, shell } from 'electron'
 import { DEV_SEAMS } from '../dev-seams'
 import { connectionInfo, isConnectionId, isProgramId, programInfo } from '../../shared/connections'
+import { BLENDER_LICENSE_URL, BLENDER_SOURCE_URL, BUILT_IN_CHOICE } from '../../shared/blender'
 import { blenderProgram, registerBlenderRpc } from '../blender'
 import { emit, getMainWindow, handle } from '../context'
 import type { AgentConnections } from './agent-types'
@@ -74,9 +75,17 @@ export function registerConnectionsIpc(): void {
   handle('connections:setOptions', (id, options) => connections().setOptions(id, options))
   handle('connections:checkProgram', (id) => connections().checkProgram(id))
   handle('connections:setProgramOptions', (id, options) => connections().setProgramOptions(id, options))
+  handle('connections:programBuiltIn', (id, action) => connections().programBuiltIn(id, action))
   handle('connections:chooseProgram', async (id, how) => {
     if (!isProgramId(id)) return { ok: false, error: 'Unknown program.' }
     if (how === 'automatic') return connections().chooseProgram(id, null)
+    if (how === 'built-in') return connections().chooseProgram(id, BUILT_IN_CHOICE)
+    if (how && typeof how === 'object' && typeof how.path === 'string') {
+      // Only an installation the engine itself found (the list in Settings); others go through the dialog.
+      const known = (await connections().state()).programs.find((p) => p.id === id)?.candidates.some((c) => c.path === how.path)
+      if (!known) return { ok: false, error: 'That installation isn’t on the list anymore. Check again, or choose it yourself.' }
+      return connections().chooseProgram(id, how.path)
+    }
     const name = programInfo(id).name
     const window = getMainWindow()
     const options: Electron.OpenDialogOptions = {
@@ -93,7 +102,8 @@ export function registerConnectionsIpc(): void {
   handle('connections:openProgramPage', async (id, page) => {
     if (!isProgramId(id)) return
     const info = programInfo(id)
-    await shell.openExternal(page === 'download' ? info.downloadUrl : info.homeUrl)
+    const url = page === 'download' ? info.downloadUrl : page === 'license' ? BLENDER_LICENSE_URL : page === 'source' ? BLENDER_SOURCE_URL : info.homeUrl
+    await shell.openExternal(url)
   })
   handle('connections:openPage', async (id, page) => {
     if (!isConnectionId(id)) return

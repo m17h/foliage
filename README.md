@@ -1054,10 +1054,15 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   sheets. Tokens are per user, encrypted with the system's secure storage in
   the app's user-data folder, never in a project and never shown to the agent.
   Nothing about a connection reaches the agent until one is connected.
-- **Programs on this computer are connections too.** Blender (4.2 or newer)
-  is found by itself (registry, install folders, Steam, Store, `PATH`; on
-  macOS and Linux their usual places) and verified by running it; Settings →
-  Connections shows it, can check again or use another installation. The
+- **3D tools (Blender) are built in.** A Blender already installed (4.2 or
+  newer) is found by itself (registry, install folders, Steam, Store, `PATH`;
+  on macOS and Linux their usual places), verified by running it, and used;
+  otherwise Foliage downloads its own copy (official Blender 5.2 LTS build,
+  checksum pinned in Foliage, about 390 MB, once per computer) the first time
+  it is needed, after one "Get them" / "Not now" question in the conversation
+  (or Download now in Settings). Settings → 3D tools shows which one runs, can
+  check again, use another installation or Foliage's own, remove the copy,
+  and holds the license note. The
   agent then makes 3D models with one tool, `run_blender`: a Python script
   with the engine's `foliage` helper runs headlessly in Blender (factory
   settings, offline, writing only inside the project), the script is saved
@@ -1065,14 +1070,14 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   re-running it replaces only that model's files), and the agent gets preview
   pictures and facts (size in meters, triangles, clips) back. Blender runs
   without asking in "Edit automatically" and "Full auto"; "Ask first" asks,
-  as for every action, and Settings → Connections can turn asking back on.
+  as for every action, and Settings → 3D tools can turn asking back on.
   The same Blender also turns **FBX, OBJ (with its .mtl) and Collada (.dae)
   files** in the project into a `.glb` beside them, in the background
   (animations, skeleton, materials and embedded textures kept; centimeter
   files scaled to meters): when a project opens and whenever such a file is
   added or changed (dropped in, imported, written by Claude), never over a
   file it didn't make. Assets shows how each went ("Convert to glTF" / "Convert
-  again", or "Set up Blender…" when it is missing); placing the file places
+  again", or "Get Foliage's 3D tools" while they aren't there); placing the file places
   its `.glb`; `describe_model` on the file converts it for the agent.
   See `src/main/blender/README.md`.
 - **Agents can also drive the live editor** through engine tools

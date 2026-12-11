@@ -18,7 +18,7 @@ import { refuseLockedForAi } from './locks'
 import { gameRulesLine } from '@shared/gameplay/game-rules'
 import { sceneStore } from '@/store/scene'
 import { applyPaletteInput } from '@/palette/store'
-import { activePalette, paletteSummary } from '@shared/kit2d/palette'
+import { activePalette, PaletteInputSchema, paletteSummary } from '@shared/kit2d/palette'
 
 /** What the map's colors are, and the one call that makes them this game's. */
 function paletteNote(): string {
@@ -74,7 +74,7 @@ Level: ${edges ? 'walls at both ends' : 'open ends (the player can fall off them
 export const tilemapHandlers: Handlers = {
   async 'tilemap.create'(p) {
     // The game's colors first, so the map and its dressing are drawn in them.
-    const paletteLine = p.palette !== undefined ? await applyPaletteInput(p.palette) : null
+    const paletteLine = p.palette !== undefined ? await applyPaletteInput(PaletteInputSchema.parse(p.palette)) : null
     const made = await createTilemap({ start: p.start, name: p.name, size: p.size, look: p.look, seed: p.seed, dress: p.dress, rough: p.rough, edges: p.edges, select: false })
     const map = getTilemap(made.file)!
     const entity = tilemapOfEntity(made.id)!.entity

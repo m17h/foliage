@@ -4,7 +4,6 @@
  * and are undoable like the user's own strokes. Coordinates are cells:
  * x right, y DOWN from the map's top-left cell (a cell is one meter).
  */
-import { PaletteInputSchema } from '../kit2d/palette'
 import { z } from 'zod'
 import type { EngineCapture } from '../engine-rpc'
 import { LOOKS } from './format'
@@ -23,7 +22,7 @@ export const tilemapRpcSchemas = {
     dress: z.boolean().optional().describe('Place 2D kit things on marked places (default true)'),
     rough: z.number().min(0).max(1).optional().describe('Side view: 0 long runs and ramps .. 1 more ledges, pits, jumps (default 0.5)'),
     edges: z.boolean().optional().describe('Side view: walls at both ends (default true)'),
-    palette: PaletteInputSchema.optional().describe("The game's colors for built-in tiles and 2D kit things (as set_environment palette: a preset or colors), set first"),
+    palette: z.unknown().optional().describe('As set_environment palette'),
   }),
   'tilemap.edit': z.strictObject({
     map: z.string().min(1).optional().describe('Entity id; omitted: the scene\'s tilemap'),

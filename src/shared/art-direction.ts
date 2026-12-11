@@ -89,7 +89,7 @@ becomes this game's):
    \`brightness\` and a \`tint\` toward the place's light. Use the same ramps
    for everything you draw below. The user changes it in View › Game palette.
 2. **Ground**: the built-in ground is painted (grass clumps, warm pebbles,
-   laid cobbles, lit shores) in those colors. A place that needs ground of
+   laid cobbles, leafy crowns) in those colors. A place that needs ground of
    its own (a glowing swamp, a marble court): one \`pixel_generate\` kind
    \`autotile\` per terrain (\`rule: "blob47"\`, \`view: "topdown"\`, sources
    \`{texture, ramp}\`, 3-4 variants), then \`tilemap_edit\` \`replace\` with

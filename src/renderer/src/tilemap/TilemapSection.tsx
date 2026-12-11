@@ -12,6 +12,7 @@ import { liquidFrontOf, type TilemapComponent } from '@shared/tilemap/format'
 import { tileLightOf, tileLightReachOf } from '@shared/tilemap/lights'
 import { TilemapShadowFields } from '@/layers2d/ShadowFields'
 import { Button, Checkbox, Field, IconButton, More, NumberField, Section, Select, toast } from '@/components/ui'
+import { PaletteRow } from '@/palette/PaletteRow'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import { useEditorStore } from '@/store/editor'
 import { DEFAULT_TILE_SWAY } from '@shared/tilemap/sway'
@@ -57,6 +58,7 @@ export function TilemapSection({ id }: { id: string }) {
         >
           {painting ? 'Stop painting' : 'Paint tiles'}
         </Button>
+        {map ? <PaletteRow /> : null}
         {map ? (
           <div className="flex flex-col gap-1">
             {map.doc.layers.map((l, i) => (

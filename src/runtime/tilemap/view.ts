@@ -43,6 +43,7 @@ import { spritePixelSnap } from '../render/sprites'
 import { sheetsOf } from '@shared/tilemap/imported'
 import { atlasSource, loadSheet, type ReadBytes } from './sheets'
 import { requestBuiltinAtlas } from './atlas-cache'
+import { onPaletteChange, paletteKey } from '@shared/kit2d/palette'
 import { chunkKeysOf, chunkLights, terrainGlows, tileLightOf, type TileGlow, type TileLight } from '@shared/tilemap/lights'
 import { ColorCycler, withColorCycles } from '../render/color-cycle'
 import { cycleLimitProblem } from '@shared/color-cycle'
@@ -101,6 +102,22 @@ if ( spriteSnap.x > 0.5 && projectionMatrix[ 3 ][ 3 ] == 1.0 ) {
 }`
 
 const materials = new Map<string, MeshBasicMaterial>()
+
+// A new game palette: the built-in atlases of the old one go with their textures and materials
+// (views draw their maps again with the new one, see TilemapView).
+onPaletteChange(() => {
+  const now = paletteKey()
+  for (const [atlas, t] of [...textures]) {
+    if (atlas.palette === undefined || atlas.palette === now) continue
+    for (const [key, m] of [...materials]) if (key.startsWith(`${t.map.uuid}|`)) {
+      m.dispose()
+      materials.delete(key)
+    }
+    t.map.dispose()
+    t.normalMap.dispose()
+    textures.delete(atlas)
+  }
+})
 
 /** Unlit, pixel-snapped tile material per atlas texture and opacity (shared); `sway` for chunks with plants that move. */
 export function tileMaterial(map: DataTexture, opacity: number, sway = false): MeshBasicMaterial {
@@ -199,7 +216,13 @@ export class TilemapView {
     this.object.name = 'Tilemap'
     // Effects find the solid tiles under their particles in 2D (effects/tile-ground.ts).
     this.object.userData.tilemapView = this
+    // The game palette changed: the built-in tiles are drawn again in its colors.
+    this.stopPalette = onPaletteChange(() => {
+      if (!this.disposed && this.doc && this.data) this.setMap(this.doc, this.data)
+    })
   }
+
+  private readonly stopPalette: () => void
 
   /** Its tile pictures are still on their way. */
   /** Outside tilesets still on their way (until they arrive their cells mean nothing solid). */
@@ -612,6 +635,7 @@ export class TilemapView {
 
   dispose(): void {
     this.disposed = true
+    this.stopPalette()
     this.data?.listeners.delete(this.listener)
     this.water.dispose()
     this.clear()

@@ -9,7 +9,7 @@
  * the classic look avoids dithering).
  */
 import type { Rgba, TileLook } from '../look'
-import { fbm, hash2, Img, rng } from './canvas'
+import { fbm, hash2, Img, mix, rng } from './canvas'
 
 export interface Tones {
   line: Rgba
@@ -79,6 +79,8 @@ export interface FieldOptions {
   /** Animation frame (0..frames-1) and count. */
   frame?: number
   frames?: number
+  /** The crafted ground art of game palettes (kit2d/palette.ts `tiles: "painted"`). */
+  painted?: boolean
 }
 
 /** Draws a seamless ground field. */
@@ -127,6 +129,10 @@ export function groundField(o: FieldOptions): Img {
       if (cur[0] !== c.base[0] || cur[1] !== c.base[1] || cur[2] !== c.base[2]) continue
       if (([0, 2, 3, 1][(y & 1) * 2 + (x & 1)]! + 0.5) / 4 < share) f.set(x, y, tone)
     }
+  }
+  if (o.painted) {
+    const done = paintedField(o, f, c, rand)
+    if (done) return f.img
   }
   switch (o.art) {
     case 'grass':
@@ -466,4 +472,160 @@ export function groundField(o: FieldOptions): Img {
     }
   }
   return f.img
+}
+
+
+/**
+ * The crafted ground art of game palettes (`tiles: "painted"`): what top-down games drawn by hand do.
+ * Big quiet areas in two or three tones with crisp cluster edges (no speckle, no checker patches),
+ * detail in small readable marks (grass clumps with a lit tip and a dark root, pebbles in the ground's
+ * own colors with a shadow under them, cobbles with a lit top and a dark foot), and nothing that
+ * lines up into a grid. Returns false for arts it leaves to the classic recipes.
+ */
+function paintedField(o: FieldOptions, f: Field, c: Tones, rand: () => number): boolean {
+  const S = o.size
+  const t = o.look.tile
+  const rich = t >= 32
+  const area = S * S
+  /** A pebble: lit top-left, the ground's dark below it (pebbles sit in the ground, not on a grey sticker). */
+  const pebble = (x: number, y: number, w: number, h: number, st: Tones) => {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const corner = (i === 0 || i === w - 1) && (j === 0 || j === h - 1) && w > 2 && h > 1
+      if (corner) continue
+      f.set(x + i, y + j, j === 0 && i < w - 1 ? st.light : j === h - 1 ? st.half : st.base)
+    }
+    for (let i = w > 2 ? 1 : 0; i < (w > 2 ? w - 1 : w); i++) f.set(x + i, y + h, c.shadow)
+  }
+  switch (o.art) {
+    case 'grass':
+    case 'grass-dark':
+    case 'grass-light':
+    case 'meadow': {
+      const dark = o.art === 'grass-dark'
+      const light = o.art === 'grass-light'
+      f.fill(dark ? c.half : c.base)
+      // Large-scale tone comes from the map's ground variation (continuous across cells, so edge tiles
+      // never show a seam); a full ramp step baked in here read as camouflage. Light grass is lighter.
+      if (light) f.fill(mix(c.base, c.light, 0.35))
+      // Clumps of blades: a dark root, the blade, a lit tip; leaning a little, in small groups.
+      const clumpTones = (x: number, y: number) => {
+        const under = f.get(x, y)
+        const onLight = under[0] === c.light[0] && under[1] === c.light[1] && under[2] === c.light[2]
+        const onDark = (under[0] === c.half[0] && under[1] === c.half[1]) || (under[0] === c.shadow[0] && under[1] === c.shadow[1])
+        return onDark ? { root: c.shadow, mid: c.base, tip: c.light } : onLight ? { root: c.half, mid: c.base, tip: c.light } : { root: c.half, mid: c.light, tip: c.light }
+      }
+      const lattice = S / Math.max(2, Math.round(S / (t * 2)))
+      for (const [cx, cy] of spread(S, Math.round(area / (rich ? 80 : 60)), rich ? 6 : 4, rand)) {
+        // Blades gather in some stretches and thin out in others (a lawn is never evenly combed).
+        if (fbm(cx, cy, lattice, S, o.seed + 47, 2) < 0.46) continue
+        const blades = 2 + Math.floor(rand() * (rich ? 3 : 2))
+        const tones = clumpTones(cx, cy)
+        const lean = rand() < 0.5 ? -1 : 1
+        for (let b = 0; b < blades; b++) {
+          const x = cx + (b - (blades - 1) / 2) * 2 + (rand() < 0.3 ? lean : 0)
+          const h = rich ? 2 + Math.floor(rand() * 3) : 2 + Math.floor(rand() * 2)
+          const bl = b === 0 ? -1 : b === blades - 1 ? 1 : 0
+          f.set(Math.round(x), cy, tones.root)
+          for (let k = 1; k < h; k++) f.set(Math.round(x + (k === h - 1 ? bl : 0)), cy - k, k === h - 1 ? tones.tip : tones.mid)
+        }
+      }
+      // A few single lit blades between the clumps (fine grain, never a stipple).
+      for (const [x, y] of spread(S, Math.round(area / (rich ? 260 : 200)), rich ? 6 : 4, rand)) {
+        f.set(x, y, c.light)
+        f.set(x, y + 1, dark ? c.shadow : c.half)
+      }
+      return true
+    }
+    case 'dirt':
+    case 'path':
+    case 'worn': {
+      const worn = o.art === 'worn'
+      f.fill(worn ? c.light : c.base)
+      // Grains: tiny two-pixel dashes of the darker tone, in loose groups.
+      for (const [cx, cy] of spread(S, Math.round(area / (rich ? 160 : 120)), rich ? 5 : 4, rand)) {
+        const n = 1 + Math.floor(rand() * 3)
+        for (let i = 0; i < n; i++) {
+          const x = cx + Math.round((rand() - 0.5) * 6)
+          const y = cy + Math.round((rand() - 0.5) * 4)
+          f.set(x, y, c.half)
+          if (rand() < 0.5) f.set(x + 1, y, c.half)
+        }
+      }
+      // Pebbles in the ground's own colors (warm, never grey stickers), a few bigger ones.
+      const st = tonesOf(o.look, o.material)
+      for (const [x, y] of spread(S, Math.round(area / (rich ? 300 : 220)), t * 0.5, rand)) {
+        const big = rich && rand() < 0.35
+        pebble(x, y, big ? 4 : rich ? 3 : 2, big ? 3 : 2, { ...st, light: c.light, base: worn ? c.base : c.light, half: c.half })
+      }
+      if (o.art === 'dirt') {
+        // A hairline crack here and there.
+        for (const [x0, y0] of spread(S, Math.round(area / (rich ? 900 : 700)), 12, rand)) {
+          let x = x0
+          let y = y0
+          for (let k = 0; k < (rich ? 5 : 3); k++) {
+            f.set(x, y, c.shadow)
+            x += 1
+            y += rand() < 0.4 ? (rand() < 0.5 ? 1 : -1) : 0
+          }
+        }
+      }
+      return true
+    }
+    case 'stone-floor': {
+      // Cobbles: rounded stones of a few sizes, set in dark joints; each with a lit top edge and a
+      // darker foot, tones varying stone by stone but never far from the middle (a big area under characters).
+      const cell = rich ? 9 : 6
+      const n = Math.max(1, Math.round(S / cell))
+      const step = S / n
+      const ids = new Int32Array(S * S)
+      const gap = new Uint8Array(S * S)
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        let best = Infinity
+        let second = Infinity
+        let id = 0
+        const ci = Math.floor(x / step)
+        const cj = Math.floor(y / step)
+        for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) {
+          const wi = ((i % n) + n) % n
+          const wj = ((j % n) + n) % n
+          // Rows offset by half a stone (laid, not scattered), with a little jitter.
+          const px = i * step + step / 2 + (wj % 2 ? step / 2 : 0) + (hash2(wi, wj, o.seed) - 0.5) * step * 0.35
+          const py = j * step + step / 2 + (hash2(wj, wi, o.seed + 1) - 0.5) * step * 0.3
+          const dx = x + 0.5 - px
+          const dy = (y + 0.5 - py) * 1.15
+          const d = Math.hypot(dx, dy)
+          if (d < best) {
+            second = best
+            best = d
+            id = wj * n + wi
+          } else if (d < second) second = d
+        }
+        ids[y * S + x] = id
+        gap[y * S + x] = second - best < (rich ? 1.7 : 1.2) ? 1 : 0
+      }
+      const at = (x: number, y: number) => ((y + S) % S) * S + ((x + S) % S)
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        const i = at(x, y)
+        if (gap[i]) {
+          f.set(x, y, c.shadow)
+          continue
+        }
+        const id = ids[i]!
+        const tone = hash2(id, 5, o.seed) < 0.34 ? c.half : hash2(id, 6, o.seed) < 0.12 ? c.light : c.base
+        const topEdge = gap[at(x, y - 1)] || ids[at(x, y - 1)] !== id
+        const footEdge = gap[at(x, y + 1)] || ids[at(x, y + 1)] !== id
+        const leftEdge = gap[at(x - 1, y)] || ids[at(x - 1, y)] !== id
+        f.set(x, y, topEdge && !leftEdge ? c.light : footEdge ? c.half : tone)
+      }
+      // Moss or dirt caught in a few joints.
+      const moss = tonesOf(o.look, 'moss')
+      for (const [x, y] of spread(S, Math.round(area / (rich ? 500 : 400)), 10, rand)) if (gap[at(x, y)]) {
+        f.set(x, y, moss.shadow)
+        if (gap[at(x + 1, y)]) f.set(x + 1, y, moss.half)
+      }
+      return true
+    }
+    default:
+      return false
+  }
 }

@@ -15,10 +15,12 @@
  * textures (terrain/ground-cache.ts).
  */
 import type { TilemapLook, TilemapView } from '@shared/tilemap/format'
-import { ATLAS_VERSION, builtinAtlas, builtinAtlasReady, rememberBuiltinAtlas, type TileAtlas } from '@shared/tilemap/art/atlas'
+import { ATLAS_VERSION, builtinAtlas, builtinAtlasKey, builtinAtlasReady, rememberBuiltinAtlas, type TileAtlas } from '@shared/tilemap/art/atlas'
+import { activePalette, paletteKey, type PaletteDoc } from '@shared/kit2d/palette'
 import { atlasFromData, atlasToData, type AtlasData } from '@shared/tilemap/art/atlas-data'
 
-export type AtlasMaker = (look: TilemapLook, view: TilemapView) => Promise<AtlasData>
+/** Builds the atlas of a look and view in a game palette (null: the kit's colors). */
+export type AtlasMaker = (look: TilemapLook, view: TilemapView, palette: PaletteDoc | null) => Promise<AtlasData>
 
 let maker: AtlasMaker | null = null
 
@@ -48,14 +50,15 @@ function db(): Promise<IDBDatabase | null> {
   return dbPromise
 }
 
-const keyOf = (look: string, view: string) => `${ATLAS_VERSION}:${look}:${view}`
+/** Kept atlases: by art version, look, view and palette (none for the kit's colors). */
+const keyOf = (look: string, view: string, palette: string) => `${ATLAS_VERSION}:${look}:${view}${palette ? `:${palette}` : ''}`
 
-async function load(look: TilemapLook, view: TilemapView): Promise<TileAtlas | null> {
+async function load(look: TilemapLook, view: TilemapView, palette: string): Promise<TileAtlas | null> {
   const store = await db()
   if (!store) return null
   return new Promise((resolve) => {
     try {
-      const request = store.transaction(STORE, 'readonly').objectStore(STORE).get(keyOf(look, view))
+      const request = store.transaction(STORE, 'readonly').objectStore(STORE).get(keyOf(look, view, palette))
       request.onsuccess = () => {
         const value = request.result as AtlasData | undefined
         resolve(value ? atlasFromData(value, ATLAS_VERSION) : null)
@@ -74,11 +77,17 @@ async function save(data: AtlasData): Promise<void> {
     const tx = store.transaction(STORE, 'readwrite')
     const objects = tx.objectStore(STORE)
     // Older versions' atlases go (they will never be asked for again).
+    // and those of other palettes (trying colors would otherwise fill the disk); the kit's own colors stay.
     const all = objects.getAllKeys()
+    const palette = data.palette ?? ''
     all.onsuccess = () => {
-      for (const key of all.result) if (typeof key === 'string' && !key.startsWith(`${ATLAS_VERSION}:`)) objects.delete(key)
+      for (const key of all.result) {
+        if (typeof key !== 'string') continue
+        if (!key.startsWith(`${ATLAS_VERSION}:`)) objects.delete(key)
+        else if (key.split(':').length > 3 && !key.endsWith(`:${palette}`)) objects.delete(key)
+      }
     }
-    objects.put(data, keyOf(data.look, data.view))
+    objects.put(data, keyOf(data.look, data.view, palette))
   } catch {
     // Storage full or unavailable: built again next time.
   }
@@ -92,11 +101,15 @@ export const atlasOrigin = new Map<string, string>()
 /** The built-in atlas of a look and view, found or built without holding up a frame (see above). */
 export function requestBuiltinAtlas(look: TilemapLook, view: TilemapView): Promise<TileAtlas> {
   if (builtinAtlasReady(look, view)) return Promise.resolve(builtinAtlas(look, view))
-  const key = `${look}|${view}`
+  const palette = paletteKey()
+  const doc = activePalette()
+  const key = builtinAtlasKey(look, view, palette)
   const running = pending.get(key)
   if (running) return running
   const job = (async () => {
-    const kept = await load(look, view)
+    const kept = await load(look, view, palette)
+    // The palette changed while this was on its way: whoever asks again gets the new one.
+    if (paletteKey() !== palette) return requestBuiltinAtlas(look, view)
     if (kept && !builtinAtlasReady(look, view)) {
       rememberBuiltinAtlas(kept)
       atlasOrigin.set(key, 'kept')
@@ -107,12 +120,13 @@ export function requestBuiltinAtlas(look: TilemapLook, view: TilemapView): Promi
     let data: AtlasData | null = null
     if (maker) {
       try {
-        data = await maker(look, view)
+        data = await maker(look, view, doc)
         made = atlasFromData(data, ATLAS_VERSION)
       } catch {
         made = null
       }
     }
+    if (paletteKey() !== palette) return requestBuiltinAtlas(look, view)
     if (builtinAtlasReady(look, view)) return builtinAtlas(look, view)
     if (made) {
       rememberBuiltinAtlas(made)

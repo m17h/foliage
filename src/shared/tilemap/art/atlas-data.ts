@@ -18,6 +18,8 @@ export interface AtlasData {
   /** Slots, pictures and terrains, as JSON. */
   layout: string
   buildMs: number
+  /** The game palette it was drawn in ('' or absent: the kit's colors). */
+  palette?: string
 }
 
 interface TerrainLayout extends Omit<TerrainPics, 'spec' | 'blob' | 'blobs'> {
@@ -48,6 +50,7 @@ export function atlasToData(atlas: TileAtlas, version: number): AtlasData {
     normals: atlas.normals.slice().buffer,
     layout: JSON.stringify(layout),
     buildMs: atlas.buildMs,
+    palette: atlas.palette ?? '',
   }
 }
 
@@ -77,6 +80,7 @@ export function atlasFromData(data: AtlasData, version: number): TileAtlas | nul
       pics: layout.pics,
       terrains,
       buildMs: data.buildMs,
+      palette: data.palette ?? '',
     }
   } catch {
     return null

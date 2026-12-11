@@ -15,6 +15,7 @@
 import type { PixelImage } from '../rig/image'
 import type { SpriteSheet } from '../sprite'
 import { buildKitSheetSteps, type KitItemDef, type KitSheet } from './item'
+import { activePalette, paletteKey, type PaletteDoc } from './palette'
 
 /** Bump when kit art changes: kept sheets of other versions are rebuilt (and deleted). */
 export const KIT2D_ART_VERSION = 9
@@ -28,7 +29,8 @@ export interface KitSheetData {
   frame: KitSheet['frame']
 }
 
-export type KitSheetMaker = (value: string) => Promise<KitSheetData>
+/** Builds the sheet of a sprite value in a palette (null: the kit's own colors). */
+export type KitSheetMaker = (value: string, palette: PaletteDoc | null) => Promise<KitSheetData>
 
 let maker: KitSheetMaker | null = null
 
@@ -73,7 +75,8 @@ function db(): Promise<IDBDatabase | null> {
   return dbPromise
 }
 
-const keyOf = (value: string) => `${KIT2D_ART_VERSION}:${value}`
+/** Kept sheets: by art version, palette (none for the kit's colors) and sprite value. */
+const keyOf = (value: string, palette = paletteKey()) => `${KIT2D_ART_VERSION}:${palette ? `${palette}:` : ''}${value}`
 
 export async function loadKept(value: string): Promise<KitSheetData | null> {
   const store = await db()
@@ -94,21 +97,29 @@ export async function loadKept(value: string): Promise<KitSheetData | null> {
 
 let pruned = false
 
-export async function keep(value: string, data: KitSheetData): Promise<void> {
+let prunedFor = ''
+
+export async function keep(value: string, data: KitSheetData, palette = paletteKey()): Promise<void> {
   const store = await db()
   if (!store) return
   try {
     const tx = store.transaction(STORE, 'readwrite')
     const objects = tx.objectStore(STORE)
-    if (!pruned) {
+    if (!pruned || prunedFor !== palette) {
       pruned = true
-      // Older versions' sheets go (they will never be asked for again).
+      prunedFor = palette
+      // Older versions' sheets go, and those of other palettes (trying colors would otherwise fill the disk);
+      // the kit's own colors stay.
       const all = objects.getAllKeys()
       all.onsuccess = () => {
-        for (const key of all.result) if (typeof key === 'string' && !key.startsWith(`${KIT2D_ART_VERSION}:`)) objects.delete(key)
+        for (const key of all.result) {
+          if (typeof key !== 'string') continue
+          if (!key.startsWith(`${KIT2D_ART_VERSION}:`)) objects.delete(key)
+          else if (/^\d+:p[0-9a-z]+:/.test(key) && !key.startsWith(`${KIT2D_ART_VERSION}:${palette}:`)) objects.delete(key)
+        }
       }
     }
-    objects.put(data, keyOf(value))
+    objects.put(data, keyOf(value, palette))
   } catch {
     // Storage full or unavailable: the sheet is simply built again next time.
   }
@@ -143,17 +154,18 @@ export async function buildSliced(def: KitItemDef, look: Parameters<typeof build
 
 /** Kept sheet, else the host's maker, else built in slices; the result is kept for the next session. */
 export async function obtainSheet(value: string, def: KitItemDef, look: Parameters<typeof buildKitSheetSteps>[1], view: Parameters<typeof buildKitSheetSteps>[2]): Promise<KitSheet> {
+  const palette = paletteKey()
   const kept = await loadKept(value)
   if (kept) return fromSheetData(kept)
   let sheet: KitSheet | null = null
   if (maker) {
     try {
-      sheet = fromSheetData(await maker(value))
+      sheet = fromSheetData(await maker(value, activePalette()))
     } catch {
       sheet = null
     }
   }
   sheet ??= await buildSliced(def, look, view)
-  void keep(value, toSheetData(sheet))
+  void keep(value, toSheetData(sheet), palette)
   return sheet
 }

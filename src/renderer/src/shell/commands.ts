@@ -7,6 +7,7 @@
  * Ctrl on Windows/Linux and Cmd on macOS. The first entry of `keys` is the
  * one shown in menus and tooltips; the others are extra bindings.
  */
+import { openPaletteDialog } from '@/palette/store'
 import { effectsPreview } from '@/effects/preview'
 import { filtersView } from '@/filters/view'
 import { formatShortcut, isMac, toast } from '@/components/ui'
@@ -627,6 +628,13 @@ export const COMMANDS = {
       for (const id of PANEL_IDS) editor().setPanelVisible(id, DEFAULT_PANELS[id])
       layoutStore.getState().resetSize()
     },
+  },
+  /** The game palette: colors of the built-in tiles and 2D kit things in every scene (palette/PaletteDialog.tsx). */
+  'view.palette': {
+    label: 'Game palette',
+    category: 'View',
+    editor: true,
+    run: openPaletteDialog,
   },
   /** Hides every panel; again brings the same layout back (layout-store toggleWorldFocus). */
   'view.hidePanels': {

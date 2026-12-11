@@ -22,6 +22,7 @@ import { CHARACTERS } from './items/characters'
 import { CAMP } from './items/camp'
 import { kitGameplay } from '../gameplay/kit-defaults'
 import { obtainSheet } from './sheet-cache'
+import { onPaletteChange, paletteKey } from './palette'
 
 export const KIT2D_SPRITE_PREFIX = 'builtin:kit/'
 /** Virtual folder of 2D kit objects (Assets shows it like "Starter kit"). */
@@ -134,9 +135,20 @@ export function kit2dProjectPath(ref: KitRef): string {
 const SHEETS = new Map<string, KitSheet>()
 const PENDING = new Map<string, Promise<KitSheet>>()
 
+/** Cache key of a kit sheet: its sprite value, and the game palette it is drawn in (kit2d/palette.ts). */
+function sheetKey(ref: KitRef): string {
+  const palette = paletteKey()
+  return palette ? `${kitSpriteValue(ref)}#${palette}` : kitSpriteValue(ref)
+}
+
+// Sheets of another palette are never asked for again once it changed.
+onPaletteChange(() => {
+  SHEETS.clear()
+})
+
 /** The sheet of a kit sprite (built now if needed; characters take a second or two). */
 export function kitSheet(ref: KitRef): KitSheet {
-  const key = kitSpriteValue(ref)
+  const key = sheetKey(ref)
   let sheet = SHEETS.get(key)
   if (!sheet) {
     sheet = buildKitSheet(kitItemFor(ref)!, ref.look, ref.view)
@@ -147,7 +159,7 @@ export function kitSheet(ref: KitRef): KitSheet {
 
 /** A sheet already built, or null. */
 export function cachedKitSheet(ref: KitRef): KitSheet | null {
-  return SHEETS.get(kitSpriteValue(ref)) ?? null
+  return SHEETS.get(sheetKey(ref)) ?? null
 }
 
 /**
@@ -155,7 +167,7 @@ export function cachedKitSheet(ref: KitRef): KitSheet | null {
  * while several items are made (one item at a time).
  */
 export function kitSheetAsync(ref: KitRef): Promise<KitSheet> {
-  const key = kitSpriteValue(ref)
+  const key = sheetKey(ref)
   const done = SHEETS.get(key)
   if (done) return Promise.resolve(done)
   let pending = PENDING.get(key)
@@ -164,9 +176,10 @@ export function kitSheetAsync(ref: KitRef): Promise<KitSheet> {
     const previous = [...PENDING.values()].pop() ?? Promise.resolve(null)
     pending = previous
       .catch(() => null)
-      .then(() => obtainSheet(key, kitItemFor(ref)!, ref.look, ref.view))
+      .then(() => obtainSheet(kitSpriteValue(ref), kitItemFor(ref)!, ref.look, ref.view))
       .then((sheet) => {
-        SHEETS.set(key, sheet)
+        // Drawn in the palette that was active when it was asked for: kept only if that is still the one.
+        if (sheetKey(ref) === key) SHEETS.set(key, sheet)
         return sheet
       })
       .finally(() => PENDING.delete(key))
@@ -179,8 +192,8 @@ export function kitSheetAsync(ref: KitRef): Promise<KitSheet> {
 export function kitStill(ref: KitRef): KitSheet {
   const def = BY_ID.get(ref.id)!
   if (!def.anims && !def.facings) return kitSheet(ref)
-  const key = `${kitSpriteValue(ref)}#still`
-  let sheet = SHEETS.get(key) ?? SHEETS.get(kitSpriteValue(ref))
+  const key = `${sheetKey(ref)}#still`
+  let sheet = SHEETS.get(key) ?? SHEETS.get(sheetKey(ref))
   if (!sheet) {
     const still = def.still && def.anims?.[def.still] ? def.still : Object.keys(def.anims ?? {})[0]
     const one: KitItemDef = {

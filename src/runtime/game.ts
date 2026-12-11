@@ -10,6 +10,7 @@
  *   5. lateUpdate hooks (cameras)
  *   6. render
  */
+import { applyPaletteFile, PALETTE_FILE } from '@shared/kit2d/palette'
 import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector2, Vector3, type Mesh, type MeshStandardMaterial } from 'three'
 import type { ErrorOrigin, HostMessage } from '@shared/play'
 import { parseScene, type CameraComponent, type Components, type Environment, type SceneDoc, type SceneMode } from '@shared/scene'
@@ -1152,6 +1153,17 @@ export class GameRuntime implements Game {
         if (Array.isArray(message.paths)) {
           for (const path of message.paths.slice(0, 200)) {
             if (typeof path !== 'string') continue
+            // The game palette: built-in tiles and 2D kit sprites are drawn again in its colors (they listen for it).
+            if (path === PALETTE_FILE) {
+              void applyPaletteFile(async (file) => {
+                const response = await fetch(projectUrl(file), { cache: 'no-store' })
+                return response.ok ? response.text() : null
+              }).then((problem) => {
+                if (problem) this.warn(problem)
+                this.needsRender = true
+              })
+              continue
+            }
             this.sprites.invalidate(path)
             this.view.look.invalidateFile(path)
             if (this.tilemaps.concerns(path)) void this.tilemaps.invalidate(path)

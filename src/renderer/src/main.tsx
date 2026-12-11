@@ -34,6 +34,7 @@ import { startGameDataSync } from './game-data/sync'
 import { flushGameData } from './game-data/store'
 import { startWorldBuilding } from './world'
 import { installBakeDevHook } from './bake/dev'
+import { paletteStore, startPaletteSync } from './palette/store'
 import { bakeStore } from './store/bake'
 import { shellStore } from './shell/shell-store'
 import { useSpriteEditor } from './panels/sprites/editor-store'
@@ -77,6 +78,8 @@ startBakeSync()
 startUiDocsSync()
 startGameDataSync()
 startWorldBuilding()
+// The game palette: built-in tiles and 2D kit things in the game's colors (palette/store.ts).
+startPaletteSync()
 // Another project: the character open in the editor belonged to the old one.
 projectStore.subscribe((state, previous) => {
   if (state.project?.path !== previous.project?.path && characterStore.getState().target) characterStore.getState().close()
@@ -120,13 +123,15 @@ declare global {
       /** The paused game (play/edit/dev.ts). */
       pauseEdit?: typeof pauseEditDev
       experiments?: typeof experimentsStore & { api: typeof experimentsApi }
+      /** The game palette (palette/store.ts). */
+      palette?: typeof paletteStore
     }
   }
 }
 const experimentsApi = { moveToExperiment, viewExperiment, discardExperiment, renameExperiment, refreshExperiments }
 if (DEV_HOOKS) {
   window.__foliageOpenProject = (path) => projectStore.getState().open(path)
-  window.__foliage = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor, rigs: rigsStore, pixel: pixelStore, bake: bakeStore, characters: characterStore, newCharacter: useNewCharacterDialog, motion: useMotionBrowser, sequences: useSequenceView, pauseEdit: pauseEditDev, experiments: Object.assign(experimentsStore, { api: experimentsApi }) }
+  window.__foliage = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor, rigs: rigsStore, pixel: pixelStore, bake: bakeStore, characters: characterStore, newCharacter: useNewCharacterDialog, motion: useMotionBrowser, sequences: useSequenceView, pauseEdit: pauseEditDev, experiments: Object.assign(experimentsStore, { api: experimentsApi }), palette: paletteStore }
   installBakeDevHook()
 }
 

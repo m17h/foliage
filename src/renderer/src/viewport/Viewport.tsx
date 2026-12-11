@@ -34,6 +34,7 @@ import { TerrainOverlay } from '@/terrain/TerrainOverlay'
 import { PaintBar } from '@/surfaces/PaintBar'
 import { NewTerrainDialog } from '@/terrain/NewTerrainDialog'
 import { NewTilemapDialog } from '@/tilemap/NewTilemapDialog'
+import { PaletteDialog } from '@/palette/PaletteDialog'
 import { TileOverlay } from '@/tilemap/TileOverlay'
 import { EffectPicker } from '@/effects/EffectPicker'
 import { KitPicker } from '@/kit2d/KitPicker'
@@ -175,6 +176,7 @@ export function Viewport() {
           <PaintBar />
           <NewTerrainDialog />
           <NewTilemapDialog />
+          <PaletteDialog />
           <EffectPicker />
           <KitPicker />
           <SetDialog />

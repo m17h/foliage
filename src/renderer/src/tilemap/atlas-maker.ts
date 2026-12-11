@@ -7,6 +7,7 @@
 import type { AtlasData } from '@shared/tilemap/art/atlas-data'
 import type { TilemapLook, TilemapView } from '@shared/tilemap/format'
 import { setAtlasMaker } from '@runtime/tilemap/atlas-cache'
+import type { PaletteDoc } from '@shared/kit2d/palette'
 
 let worker: Worker | null = null
 let nextId = 1
@@ -42,13 +43,13 @@ let installed = false
 export function installAtlasMaker(): void {
   if (installed) return
   installed = true
-  setAtlasMaker((look: TilemapLook, view: TilemapView) => {
+  setAtlasMaker((look: TilemapLook, view: TilemapView, palette: PaletteDoc | null) => {
     const w = start()
     if (!w) return Promise.reject(new Error('no worker'))
     const id = nextId++
     return new Promise<AtlasData>((resolve, reject) => {
       waiting.set(id, { resolve, reject })
-      w.postMessage({ id, look, view })
+      w.postMessage({ id, look, view, palette })
     })
   })
 }

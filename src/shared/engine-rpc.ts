@@ -5,6 +5,7 @@
  * through the same command path as the user's own edits, so everything an
  * agent does to the scene appears instantly and can be undone.
  */
+import type { PaletteInputValue } from './kit2d/palette'
 import type { BehaviorInfo } from './behavior'
 import type { EnvironmentPatch } from './look/patch'
 import type { BoardRpcMethods } from './board-rpc'
@@ -224,8 +225,9 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   }
   'scene.setEnvironment': {
     /** Mood, environment fields, sky / fog / look parts (merged; null removes) and time of day: see look/patch.ts. */
-    params: { environment: EnvironmentPatch }
-    result: { environment: Environment; timeOfDay: number }
+    /** `palette`: the game palette (kit2d/palette.ts), a preset id or fields merged over art/palette.json; null = the kit's colors. */
+    params: { environment: EnvironmentPatch & { palette?: PaletteInputValue } }
+    result: { environment: Environment; timeOfDay: number; palette?: string }
   }
   'editor.select': {
     /** `ui`: in the paused game, a piece of its UI instead ("ui/shop.ui.json#buy", "hud", "card:title", "card:title#startText"). */

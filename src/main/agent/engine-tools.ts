@@ -1,3 +1,4 @@
+import { PALETTE_GROUP_IDS, PALETTE_PRESETS, PaletteInputSchema } from '../../shared/kit2d/palette'
 import { createSdkMcpServer, tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { EnvironmentSchema, Vec3Schema } from '../../shared/scene'
@@ -90,6 +91,7 @@ export const engineSchemas = {
     pixels: part.describe('3D drawn as pixel art (2.5D): {} = on; height, outline, edges, shades; null = off'),
     weather: part,
     sound: part.describe('Scene sound merged: {} = on (ambience follows the mood); fields: engine_reference("sound"); null = silent'),
+    palette: PaletteInputSchema.optional().describe(`2D: the game palette (art/palette.json, every scene): built-in tiles and 2D kit things repainted in the game's colors. A preset (${PALETTE_PRESETS.map((p) => p.id).join(', ')}) or {preset?, colors: {${PALETTE_GROUP_IDS.join(', ')}: hex}, saturation 0-2, brightness -1..1, tint hex, tintAmount 0-1} merged over it; null = kit colors`),
   }).strict() },
   select_entities: { ids, focus: z.boolean().optional().describe('Frame selection in the viewport'), ui: z.string().max(300).optional().describe('Paused game: select a piece of its UI instead ("ui/shop.ui.json#buy", "hud", "card:title", "card:title#startText")') },
   capture_viewport: {
@@ -336,7 +338,7 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
       return engineToolCall(invoke, 'scene.updateEntity', { ...one, patch: one.patch ?? {} } as EngineRpcParams<'scene.updateEntity'>)
     }),
     tool('delete_entities', 'Delete entities AND all descendants from the live scene. Undoable; locked objects refuse.', engineSchemas.delete_entities, (p) => engineToolCall(invoke, 'scene.deleteEntities', p)),
-    tool('set_environment', 'Change the 3D look in one undoable step: mood first, then sky/fog/look fields merged over it (null removes; fields: engine_reference("look")), then timeOfDay; sound. Colors hex. Omitted fields unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p)),
+    tool('set_environment', 'Change the look in one undoable step: mood first, then sky/fog/look fields merged over it (null removes; fields: engine_reference("look")), then timeOfDay; sound. Colors hex. Omitted fields unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p)),
     tool('select_entities', 'Set editor selection by id; [] clears selection. Optionally focus the viewport on it.', engineSchemas.select_entities, (p) => engineToolCall(invoke, 'editor.select', p)),
     tool('capture_viewport', 'Capture the current live viewport as an image. Use after visual changes to check the result.', engineSchemas.capture_viewport, ({ view, ...p }) => engineToolCall(invoke, 'viewport.capture', { ...p, ...(view ? { view: toView(view) } : {}) })),
     tool('check_game_code', "Build the project's game code (behaviors/ and game.ts) now and report syntax and import errors with file, line and column, and type errors against the engine's API (types: wrong names or arguments; they don't stop Play but are usually bugs). behaviors: true also lists the behaviors it defines with their parameters (attached in scene files under components.behaviors.<Name>). Call after editing code, before play_game.", engineSchemas.check_game_code, async (p) => {

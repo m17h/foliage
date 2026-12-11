@@ -3,6 +3,8 @@
  * tools) against the live editor. Scene edits go through the scene store, so
  * they render immediately, autosave, and land in the user's undo history.
  */
+import { applyPaletteInput } from '@/palette/store'
+import { PaletteInputSchema } from '@shared/kit2d/palette'
 import {
   ACTION_ID_PATTERN,
   GAME_INPUT_LIMITS,
@@ -291,18 +293,23 @@ const handlers: Handlers = {
     return { deleted: existing }
   },
 
-  'scene.setEnvironment'({ environment }) {
+  async 'scene.setEnvironment'({ environment: patch }) {
     const base = requireDoc()
+    // The game palette is the project's (art/palette.json), not the scene's: written on its own.
+    const { palette, ...environment0 } = patch
+    let environment: typeof environment0 = environment0
+    const paletteLine = palette !== undefined ? await applyPaletteInput(palette) : undefined
+    const withPalette = <T extends object>(r: T) => (paletteLine ? { ...r, palette: paletteLine } : r)
     // 2D moods ("2d-dusk"...) set the fill light, look, lit layers and a wash (shared/layers2d/moods.ts).
     const mood2d = mood2dById(environment.mood)
     const doc = mood2d ? applyMood2d(base, mood2d.id) : base
     if (mood2d) environment = { ...environment, mood: undefined }
     // Mood, sky / fog / look fields and the time of day in one undo step (shared/look/patch.ts).
     const next = patchEnvironment(doc, environment)
-    if (next === base || JSON.stringify(next) === JSON.stringify(base)) return { environment: base.environment, timeOfDay: sceneTimeOfDay(base) }
+    if (next === base || JSON.stringify(next) === JSON.stringify(base)) return withPalette({ environment: base.environment, timeOfDay: sceneTimeOfDay(base) })
     const label = mood2d ? `Agent: ${mood2d.label} mood` : environment.mood ? `Agent: ${environment.mood === 'none' ? 'plain look' : `${findMood(environment.mood)?.name ?? environment.mood} mood`}` : 'Agent: edit environment'
     sceneStore.getState().commit(label, () => next)
-    return { environment: next.environment, timeOfDay: sceneTimeOfDay(next) }
+    return withPalette({ environment: next.environment, timeOfDay: sceneTimeOfDay(next) })
   },
 
   'editor.select'({ ids, focus, ui }) {
@@ -471,6 +478,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
         pixels: z.record(z.string(), z.unknown()).nullable().optional(),
         weather: z.record(z.string(), z.unknown()).nullable().optional(),
         sound: z.record(z.string(), z.unknown()).nullable().optional(),
+        palette: PaletteInputSchema.optional(),
       }) }),
       'editor.select': z.strictObject({ ids, focus: z.boolean().optional(), ui: z.string().min(1).max(300).optional() }),
       'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().max(100_000).optional() }).optional(), colliders: z.union([z.boolean(), z.literal('objects')]).optional() }),

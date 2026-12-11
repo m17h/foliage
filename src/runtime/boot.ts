@@ -9,6 +9,7 @@
  */
 import { CONTROLS_FILE } from '@shared/controls'
 import { SLIDERS_FILE } from '@shared/sliders/format'
+import { applyPaletteFile } from '@shared/kit2d/palette'
 import type { GameBootOptions, GameMode } from '@shared/play'
 import { buildRegistry } from './behaviors'
 import { BUILTIN_MODULES } from './builtin'
@@ -64,6 +65,11 @@ export async function boot(options: GameBootOptions): Promise<void> {
   if (mode === 'inspect') return
   const controls = loadControls(projectUrl(CONTROLS_FILE))
   const sliders = loadSliders(projectUrl(SLIDERS_FILE))
+  // The game palette (built-in tiles and 2D kit art in the game's colors) before anything draws.
+  const palette = applyPaletteFile(async (path) => {
+    const response = await fetch(projectUrl(path), { cache: 'no-store' })
+    return response.ok ? response.text() : null
+  })
 
   forwardConsole(host)
   let fatalReported = false
@@ -102,6 +108,8 @@ export async function boot(options: GameBootOptions): Promise<void> {
   }
 
   runtime.useControlsFile(await controls)
+  const paletteProblem = await palette
+  if (paletteProblem) runtime.warn(paletteProblem)
   const savedSliders = await sliders
   if (savedSliders.error) runtime.warn(savedSliders.error)
   runtime.sliders.useFile(savedSliders.doc)

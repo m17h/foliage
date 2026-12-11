@@ -208,7 +208,7 @@ export function edgeTile(look: TileLook, texture: Img, tones: Tones, mask: numbe
  * from the upper left into the ramp's tones, outlined, with a little
  * texture noise. `balls`: [cx, cy, r] in pixels.
  */
-export function shadedForm(look: TileLook, w: number, h: number, balls: readonly [number, number, number][], tones: Tones, options: { texture?: number; seed?: number; outline?: boolean; flatTop?: boolean } = {}): Img {
+export function shadedForm(look: TileLook, w: number, h: number, balls: readonly [number, number, number][], tones: Tones, options: { texture?: number; seed?: number; outline?: boolean; flatTop?: boolean; clumps?: boolean } = {}): Img {
   const out = new Img(w, h)
   const hgt = new Float32Array(w * h).fill(-1)
   for (const [cx, cy, r] of balls) {
@@ -242,7 +242,10 @@ export function shadedForm(look: TileLook, w: number, h: number, balls: readonly
     ny /= l
     nz /= l
     let v = nx * L[0]! + ny * L[1]! + nz * L[2]!
-    v = v * 0.75 + 0.25 + (hash2(x >> 1, y >> 1, seed) - 0.5) * tex
+    // Painted (game palettes): the texture comes in leaf-sized clumps (3 x 2, staggered), so light
+    // breaks into clusters of leaves instead of grain.
+    const grain = options.clumps ? hash2(Math.floor((x + (Math.floor(y / 2) % 2) * 1.5) / 3), Math.floor(y / 2), seed) - 0.5 : hash2(x >> 1, y >> 1, seed) - 0.5
+    v = v * 0.75 + 0.25 + grain * tex
     out.set(x, y, band(v))
   }
   if (options.outline !== false) {

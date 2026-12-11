@@ -13,6 +13,7 @@
 import type { ColorCycle } from '../../color-cycle'
 import type { TilemapLook, TilemapView } from '../format'
 import { tileLook, type TileLook } from '../look'
+import { onPaletteChange, paletteKey, paintedTiles } from '../../kit2d/palette'
 import { BUILTIN_TERRAINS, type TerrainSpec } from '../terrains'
 import { Img } from './canvas'
 import { groundField, tonesOf } from './ground'
@@ -79,6 +80,8 @@ export interface TileAtlas {
   terrains: Map<string, TerrainPics>
   /** Milliseconds it took to build (diagnostics). */
   buildMs: number
+  /** The game palette it is drawn in (`paletteKey()`; '' or absent: the kit's colors). Built-in atlases only. */
+  palette?: string
   /** Color cycles that come with the art (an outside tileset's `cycles`). */
   cycles?: ColorCycle[]
 }
@@ -211,7 +214,7 @@ function buildTerrain(p: Packer, spec: TerrainSpec, look: TileLook): TerrainPics
       const backdrop = art === 'cave-back' || art === 'brick-back' || art === 'wood-back'
       const fieldArt = art === 'earth' ? 'earth' : art === 'cave-back' ? 'cave' : art === 'brick-back' ? 'bricks' : art === 'side-water' ? 'water' : art
       const fields = Array.from({ length: frames }, (_, f) => {
-        let img = fieldOf({ art: fieldArt, look, material: spec.material, size: period * t, seed, frame: f, frames })
+        let img = fieldOf({ art: fieldArt, look, material: spec.material, size: period * t, seed, frame: f, frames, painted: paintedTiles() })
         if (backdrop) img = darken(img, 0.45)
         return img
       })
@@ -310,12 +313,12 @@ function buildTerrain(p: Packer, spec: TerrainSpec, look: TileLook): TerrainPics
       break
     }
     case 'decor': {
-      for (const v of decorFrames(art, look, spec.material, frames, seed)) out.variants.push(p.pic(v, fps))
+      for (const v of decorFrames(art, look, spec.material, frames, seed, paintedTiles())) out.variants.push(p.pic(v, fps))
       break
     }
     case 'object': {
       const fp = spec.footprint ?? [1, 1]
-      for (const v of objectFrames(art, look, spec.material, spec.material2, fp, seed)) out.variants.push(p.pic(v, fps, fp[0], fp[1], spec.below ?? 1))
+      for (const v of objectFrames(art, look, spec.material, spec.material2, fp, seed, paintedTiles())) out.variants.push(p.pic(v, fps, fp[0], fp[1], spec.below ?? 1))
       break
     }
     case 'slope': {
@@ -393,19 +396,27 @@ const cache = new Map<string, TileAtlas>()
  */
 export const ATLAS_VERSION = 9
 
-/** Is the built-in atlas of a look and view in this page already (no building)? */
+/** Cache key of a built-in atlas: look, view and the active game palette (kit2d/palette.ts). */
+export const builtinAtlasKey = (look: TilemapLook, view: TilemapView, palette = paletteKey()) => `${look}|${view}|${palette}`
+
+// Atlases of another palette are not drawn again once it changed (their textures go with the views that used them).
+onPaletteChange(() => {
+  for (const key of [...cache.keys()]) if (!key.endsWith(`|${paletteKey()}`)) cache.delete(key)
+})
+
+/** Is the built-in atlas of a look and view (in the active palette) in this page already (no building)? */
 export function builtinAtlasReady(look: TilemapLook, view: TilemapView): boolean {
-  return cache.has(`${look}|${view}`)
+  return cache.has(builtinAtlasKey(look, view))
 }
 
 /** Keeps an atlas made elsewhere (a worker, or an earlier session) as this page's built-in one. */
 export function rememberBuiltinAtlas(atlas: TileAtlas): void {
-  cache.set(`${atlas.look}|${atlas.view}`, atlas)
+  cache.set(builtinAtlasKey(atlas.look, atlas.view, atlas.palette ?? ''), atlas)
 }
 
-/** The built-in atlas of a look and view (built once per page; see the runtime's atlas cache for getting it without a stall). */
+/** The built-in atlas of a look and view in the active palette (built once per page; see the runtime's atlas cache for getting it without a stall). */
 export function builtinAtlas(look: TilemapLook, view: TilemapView): TileAtlas {
-  const key = `${look}|${view}`
+  const key = builtinAtlasKey(look, view)
   let atlas = cache.get(key)
   if (atlas) return atlas
   const started = typeof performance !== 'undefined' ? performance.now() : Date.now()
@@ -432,6 +443,7 @@ export function builtinAtlas(look: TilemapLook, view: TilemapView): TileAtlas {
     pics: p.pics,
     terrains,
     buildMs: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - started),
+    palette: paletteKey(),
   }
   cache.set(key, atlas)
   return atlas

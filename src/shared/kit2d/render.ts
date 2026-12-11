@@ -16,7 +16,8 @@ import { computeBands, cleanBands, shadeFrame, type ShadedFrame, type ShadeSetti
 import { cleanIslands, smoothSilhouette } from '../bake/forms'
 import type { BakePalette, ColorClass } from '../bake/palette'
 import { parseHex } from '../pixel/color'
-import { KIT_EMISSIVE, KIT_LOOKS, KIT_SUN, KIT_TOP_PITCH, lookRamp, type KitLook, type KitLookId, type KitView } from './looks'
+import { kitLook } from './palette'
+import { KIT_EMISSIVE, KIT_SUN, KIT_TOP_PITCH, lookRamp, type KitLook, type KitLookId, type KitView } from './looks'
 import { intersect, norm, occluded, type Hit, type Shape, type Vec3 } from './shapes'
 
 /** Per look: how light (0..1) becomes tones. Classic shades in three bands over its four tones (top faces take the light tone). */
@@ -152,7 +153,7 @@ export interface RenderOptions {
 
 /** Supersampled buffers of shapes, as the GPU renderer would give a bake. */
 export function castBuffers(shapes: readonly Shape[], o: RenderOptions): BakeBuffers {
-  const look = KIT_LOOKS[o.look]
+  const look = kitLook(o.look)
   const cam = camera(o.view)
   const S = look.samples
   const ppu = look.pixelsPerUnit
@@ -249,7 +250,7 @@ export function castBuffers(shapes: readonly Shape[], o: RenderOptions): BakeBuf
 
 /** Shades cells into a finished frame with the look's rules. `previous` keeps bands steady across an animation. */
 export function shadeCells(cells: Cells, o: RenderOptions, previous: { cells: Cells; band: Int8Array } | null): { frame: ShadedFrame; band: Int8Array } {
-  const look = KIT_LOOKS[o.look]
+  const look = kitLook(o.look)
   const shade = SHADE[o.look]
   const cam = camera(o.view)
   const sunScreen: [number, number] = [dot(KIT_SUN, cam.r), dot(KIT_SUN, cam.u)]
@@ -278,7 +279,7 @@ export function modelCells(shapes: readonly Shape[], o: RenderOptions): Cells {
   const keep = new Uint8Array(256)
   for (const s of shapes) if (s.thin) keep[classFor(o.palette, s.mat)] = 1
   const cells = resolveCells(buffers, { classify: (r) => r, keep })
-  const look = KIT_LOOKS[o.look]
+  const look = kitLook(o.look)
   cleanIslands(cells, look.pixelsPerUnit >= 32 ? 3 : 2, keep)
   smoothSilhouette(cells)
   return cells
@@ -302,7 +303,7 @@ export function groundShadowMask(shapes: readonly Shape[], o: RenderOptions): Ui
   const { width: w, height: h } = o.canvas
   const mask = new Uint8Array(w * h)
   if (o.view !== 'top') return mask
-  const look = KIT_LOOKS[o.look]
+  const look = kitLook(o.look)
   const cam = camera(o.view)
   const ppu = look.pixelsPerUnit
   const casters = shapes.filter((s) => s.castsShadow)

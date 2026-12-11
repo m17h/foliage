@@ -84,4 +84,11 @@ set `wornModel`, write the fit, look, fix. No new tool.
   what it is in front of, which handles most helmets.
 - A cape item with its own `cloak_01..` chain only settles per pose in the bake (no flow); skinned to the
   character's animated cape bones it flows.
-- Items that go in several slots bake once per slot.
+- Items that go in several slots bake once per slot (items that look the same in one slot, a recolor of another,
+  share one bake).
+
+## Proof
+`scripts/make-baked-gear-demo.mjs` (a bare ranger, helmet, sword, shield, a cape skinned to its cape bones). UI test
+40: side view and top-down in 8 facings, the Gear section, a fit change re-baking only that item, worn while playing,
+swapped, recolored, saved and continued. 41: a copy of the owner's newtest hero with a helmet and a far-arm shield.
+42 (live only): Claude makes a wizard hat by itself.

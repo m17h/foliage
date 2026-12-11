@@ -1257,7 +1257,8 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   Move/Turn/Size on the skeleton saved in the sidecar with undo, See all). Claude: `baked_pixel_art` `gear`, the gear
   topic's baked part. Proved on a bare ranger (side; top-down in 8 facings: helmet, sword, far-arm shield, a cape
   skinned to its cape bones) and on a copy of the owner's newtest hero (helmet and shield in all 12 animations, fitted
-  in three tries). UI tests 40 and 41. Not yet: `hides` for baked characters (needs a body variant per hidden set), a
+  in three tries). A real Claude turn (UI test 42, live only) made a wizard hat in Blender, fitted, baked and checked it in
+  every animation by itself (97 s, $1.36 API-equivalent on the subscription). UI tests 40 to 42. Not yet: `hides` for baked characters (needs a body variant per hidden set), a
   cape with its own chain only settles per pose in the bake (skinned to animated cape bones it flows), an item in two
   slots or a recolor-only variant bakes its own layer (the gold sword repeats the iron one's pixels).
 

@@ -50,7 +50,7 @@ function linear(hex) {
   })
 }
 
-class Gltf {
+export class Gltf {
   constructor() {
     this.json = { asset: { version: '2.0', generator: 'Foliage bake models' }, scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [] }
     this.chunks = []
@@ -108,7 +108,7 @@ const FACES = [
 ]
 
 /** Geometry per material: boxes (optionally tapered and rotated), flat normals, one joint each. */
-class Shapes {
+export class Shapes {
   constructor() { this.byMaterial = new Map() }
   group(material) {
     let g = this.byMaterial.get(material)
@@ -171,13 +171,13 @@ function normalOf(a, b, c) {
   return n.map((x) => round(x / l))
 }
 
-function materialOf(gltf, name, hex, extra = {}) {
+export function materialOf(gltf, name, hex, extra = {}) {
   const c = linear(hex)
   gltf.json.materials.push({ name, pbrMetallicRoughness: { baseColorFactor: [...c.map(round), 1], metallicFactor: extra.metal ?? 0, roughnessFactor: extra.rough ?? 0.85 } })
   return gltf.json.materials.length - 1
 }
 
-function primitives(gltf, shapes, skinned) {
+export function primitives(gltf, shapes, skinned) {
   const out = []
   for (const [material, g] of shapes.byMaterial) {
     const attributes = {
@@ -202,7 +202,7 @@ const C = {
   boots: '#5b3a2a', metal: '#c9d2dc', hilt: '#b8862e', cape: '#b8323a', scarf: '#f2c14e', eye: '#1c1622',
 }
 
-const BONES = [
+export const BONES = [
   { name: 'Root', parent: null, at: [0, 0, 0] },
   { name: 'Hips', parent: 'Root', at: [0, 0.78, 0] },
   { name: 'Spine', parent: 'Hips', at: [0, 0.12, 0] },
@@ -226,7 +226,10 @@ const BONES = [
   { name: 'Scarf', parent: 'Chest', at: [0.08, 0.16, -0.12] },
 ]
 
-function rangerParts(add, w) {
+/** `bare`: without its sword, cape and scarf (their bones stay and move): a character to dress in gear. */
+function rangerParts(add, w, bare = false) {
+  const keep = add
+  add = (mat, bone, ...rest) => (bare && ['Sword', 'Cape', 'CapeLow', 'Scarf'].includes(bone) ? undefined : keep(mat, bone, ...rest))
   const at = (bone, dx, dy, dz) => { const p = w(bone); return [p[0] + dx, p[1] + dy, p[2] + dz] }
   // Torso.
   add('pants', 'Hips', at('Hips', 0, -0.02, 0), [0.3, 0.16, 0.2])
@@ -419,7 +422,7 @@ const EXTRA_CLIPS = [
   { name: 'Wave', duration: 1.2, pose: (p) => ({ Chest: { r: [0, 6, 2] }, Head: { r: [0, 8, -4] }, 'UpperArm.L': { r: [0, 0, 150] }, 'LowerArm.L': { r: [0, 0, 25 - 30 * sin(p * 2)] }, 'UpperArm.R': { r: [10, 0, -10] }, 'LowerArm.R': { r: [-40, 0, 0] }, Cape: { r: [8, 0, 0] } }) },
 ]
 
-export function buildRanger() {
+export function buildRanger({ bare = false } = {}) {
   const gltf = new Gltf()
   const index = new Map(BONES.map((b, i) => [b.name, i]))
   const world = []
@@ -434,7 +437,7 @@ export function buildRanger() {
   })
   const materials = Object.fromEntries(Object.entries(C).map(([name, hex]) => [name, materialOf(gltf, name[0].toUpperCase() + name.slice(1), hex, name === 'metal' ? { metal: 0.6, rough: 0.35 } : {})]))
   const shapes = new Shapes()
-  rangerParts((mat, bone, center, size, opts) => shapes.box(materials[mat], center, size, index.get(bone), opts), (b) => world[index.get(b)])
+  rangerParts((mat, bone, center, size, opts) => shapes.box(materials[mat], center, size, index.get(bone), opts), (b) => world[index.get(b)], bare)
   gltf.json.meshes.push({ name: 'RangerBody', primitives: primitives(gltf, shapes, true) })
   const ibm = new Float32Array(BONES.length * 16)
   BONES.forEach((_, i) => ibm.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -world[i][0], -world[i][1], -world[i][2], 1], i * 16))

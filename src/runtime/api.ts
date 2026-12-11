@@ -610,6 +610,14 @@ export interface Sprite {
   readonly object: Mesh<BufferGeometry, Material>
   /** Layered characters (`*.rig.json`): swap parts, hear animation events, find where parts are. Null for plain images and sheets. */
   readonly rig: SpriteRig | null
+  /**
+   * Gear on a layered character or a character baked from 3D (its items' worn models are baked with it):
+   * shows an item of game data ("armor/iron-helmet") in a slot ("head"); null takes it off. Things equipped
+   * through `game.inventories` show by themselves; this is for anyone else (an NPC). Same as `rig.wear`.
+   */
+  wear(slot: string, item: string | null): void
+  /** What is worn now: slot -> "table/id" (equipped through inventories or `wear`). */
+  readonly worn: Readonly<Record<string, string>>
   /** Color cycles (the sheet's and the sprite's own): pause, resume, speed them up, turn one off. */
   readonly cycles: SpriteCycles
 }

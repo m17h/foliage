@@ -18,6 +18,7 @@
  */
 import { AnimationMixer, Box3, Vector3, type AnimationClip, type Object3D } from 'three'
 import { Poser, project, rigFacts, viewDirection, type Projection, type RigFacts } from './rig'
+import { gearTemplate, type BuiltGearTemplate, type GearPiece } from './gear-template'
 import {
   ModelBaker,
   PART_FLAG_THIN,
@@ -75,6 +76,10 @@ import {
   paletteValue,
   smearBetween,
   type FrameOverlay,
+  GEAR_PIPELINE_VERSION,
+  encodeDepth,
+  mirrorDepth,
+  occludeByBody,
 } from '@shared/bake'
 import type { PixelStyle } from '@shared/pixel/styles'
 
@@ -85,14 +90,23 @@ export interface PreparedBake {
   modelPath: string
   modelVersion: number
   template: ModelTemplate
+  /** The model as loaded (gear is put on this one; `template` may have bigger heads and hands). */
+  base: ModelTemplate
   recipe: BakeRecipe
   resolved: ResolvedBake
   style: PixelStyle | null
   canvas: { width: number; height: number; pivot: [number, number] }
+  /** The canvas without the recipe's `room` (what the character alone needs), and the facings it was fitted over. */
+  bareCanvas: { width: number; height: number; pivot: [number, number] }
+  facings: number[]
   directions: BakeDirection[]
   symmetry: { mismatch: number; symmetric: boolean; differing: string[] }
   classes: ColorClass[]
   palette: BakePalette
+  /** The style's ramps (null: the model's own colors). */
+  styleRamps: ReturnType<typeof stylePalette> | null
+  /** The single line color items share with the character (small sprites, dark outlines), else null. */
+  lineColor: [number, number, number, number] | null
   shade: ShadeSettings
   /** Thin parts by part id, and their names. */
   thin: Uint8Array
@@ -216,7 +230,10 @@ export class BakeEngine {
     const entityBounds = fitBounds(placementFit, animated)
     const allDirections = bakeDirections(resolved.view, resolved.directionCount, false)
     const facings = allDirections.map((d) => d.facing + resolved.facingOffset)
-    const canvas = fitCanvas(entityBounds, facings, resolved.pitch, resolved.renderPixelsPerUnit, 2, resolved.yScale)
+    const bareCanvas = fitCanvas(entityBounds, facings, resolved.pitch, resolved.renderPixelsPerUnit, 2, resolved.yScale)
+    // Room for gear that reaches outside the character (a spear): the same on both sides, so mirrors still line up.
+    const room = recipe.room ?? { side: 0, top: 0, bottom: 0 }
+    const canvas = { width: bareCanvas.width + room.side * 2, height: bareCanvas.height + room.top + room.bottom, pivot: [bareCanvas.pivot[0] + room.side, bareCanvas.pivot[1] + room.top] as [number, number] }
     if (canvas.width > 512 || canvas.height > 512) throw new Error(`The frames would be ${canvas.width} x ${canvas.height} pixels. Choose a smaller size (height) for this model.`)
     const renderKey = JSON.stringify([input.modelPath, input.modelVersion, resolved.view, resolved.pitch, resolved.facingOffset, resolved.renderPixelsPerUnit, canvas, resolved.light, resolved.chunky, recipe.thin ?? null])
 
@@ -436,14 +453,19 @@ export class BakeEngine {
       modelPath: input.modelPath,
       modelVersion: input.modelVersion,
       template,
+      base,
       recipe,
       resolved,
       style,
       canvas,
+      bareCanvas,
+      facings,
       directions,
       symmetry,
       classes,
       palette,
+      styleRamps,
+      lineColor: sharedLine || resolved.outline === 'dark' ? (sharedLine ? (palette.colors[(palette.ramps[0]?.[0] ?? palette.outline) - 1] ?? null) : (palette.colors[palette.outline - 1] ?? null)) : null,
       shade,
       thin,
       keep,
@@ -512,9 +534,9 @@ export class BakeEngine {
     return wrapped
   }
 
-  /** Rendered cells of one frame (cached). */
-  private renderCells(p: PreparedBake, clip: string, time: number, facing: number, classify: (r: number, g: number, b: number) => number, target: [number, number, number] = [0, 0, 0]): Cells {
-    const key = `${p.renderKey}|${p.classes.map((c) => c.key).join(',')}|${clip}|${time.toFixed(5)}|${facing}|${target.map((v) => v.toFixed(5))}|${[...p.vector].join('')}`
+  /** Rendered cells of one frame (cached); `layer` renders a gear layer's template instead of the character. */
+  private renderCells(p: PreparedBake, clip: string, time: number, facing: number, classify: (r: number, g: number, b: number) => number, target: [number, number, number] = [0, 0, 0], layer?: PreparedGear): Cells {
+    const key = `${layer ? layer.key : p.renderKey}|${(layer ?? p).classes.map((c) => c.key).join(',')}|${clip}|${time.toFixed(5)}|${facing}|${target.map((v) => v.toFixed(5))}|${[...(layer ?? p).vector].join('')}`
     const hit = this.cells.get(key)
     if (hit) {
       this.cells.delete(key)
@@ -523,7 +545,7 @@ export class BakeEngine {
     }
     const thinFlags: Record<string, number> = {}
     for (const name of p.recipe.thin ?? []) thinFlags[name] = PART_FLAG_THIN
-    const b = this.renderer().render(p.template, {
+    const b = this.renderer().render(layer ? layer.template : p.template, {
       clip: clip || null,
       time,
       inPlace: true,
@@ -534,9 +556,9 @@ export class BakeEngine {
       passes: ['ids', 'albedo', 'lightRest', 'normalDepth'],
       placement: { anchor: 'bottom' },
       lighting: { direction: p.resolved.light, ambient: 0.12 },
-      parts: { flags: thinFlags },
+      parts: layer ? { by: 'mesh', flags: thinFlags } : { flags: thinFlags },
     })
-    const cells = resolveCells(b, { classify, thin: p.thin, keep: p.keep, exclude: p.vector })
+    const cells = resolveCells(b, { classify, thin: (layer ?? p).thin, keep: (layer ?? p).keep, exclude: (layer ?? p).vector })
     this.cells.set(key, cells)
     while (this.cells.size > this.maxCells) this.cells.delete(this.cells.keys().next().value!)
     return cells
@@ -561,7 +583,8 @@ export class BakeEngine {
       const source = p.directions.find((d) => d.name === direction.mirrorOf)!
       const base = await this.sequence(p, animation, source, options)
       const frames = base.result.frames.map(mirrorFrame)
-      const out: SequenceOut = { ...base, direction: direction.name, mirrorOf: source.name, result: { ...base.result, frames }, rgba: frames.map((f) => frameRgba(f.pixels, p.palette)), ms: performance.now() - started }
+      const depth = base.result.depth?.map((d) => mirrorDepth(d, p.canvas.width))
+      const out: SequenceOut = { ...base, direction: direction.name, mirrorOf: source.name, result: { ...base.result, frames, ...(depth ? { depth } : {}) }, rgba: frames.map((f) => frameRgba(f.pixels, p.palette)), ms: performance.now() - started }
       this.remember(key, out)
       return out
     }
@@ -580,19 +603,7 @@ export class BakeEngine {
       let overlay: FrameOverlay | null = null
       if (poser && p.rig) {
         poser.pose(clipObj, t)
-        // Foot pinning: the planted (lowest) foot lands on a pixel center, so it holds its pixel while the body steps.
-        if (locomotion && p.rig.feet.length) {
-          let low: Vector3 | null = null
-          for (const f of p.rig.feet) {
-            const w = poser.boneWorld(f)
-            if (w && (!low || w.y < low.y)) low = w
-          }
-          if (low) {
-            const x = project(low, view(target)).x
-            const offset = Math.round(x - 0.5) + 0.5 - x
-            target = [-offset / ppu, 0, 0]
-          }
-        }
+        target = this.pinTarget(p, poser, locomotion, view)
         overlay = this.overlay(p, poser, view(target))
       }
       cells.push(this.renderCells(p, entry.clip, t, facing, classify, target))
@@ -625,10 +636,25 @@ export class BakeEngine {
       forms: { islands: r.islands, smooth: r.smooth, form: r.form, keep: p.keep, bandClusters: r.bandClusters },
       overlays,
       overlay: { headParts: p.headParts, eye: p.eyeValue, eyeSize: r.heightPx >= 44 ? 2 : 1 },
+      depth: true,
     })
     const out: SequenceOut = { animation, direction: direction.name, mirrorOf: null, result, plan: entry.plan, rgba: result.frames.map((f) => frameRgba(f.pixels, p.palette)), ms: performance.now() - started }
     this.remember(key, out)
     return out
+  }
+
+  /** Foot pinning (posed `poser`): the planted (lowest) foot lands on a pixel center, so it holds its pixel while the body steps. */
+  private pinTarget(p: PreparedBake, poser: Poser, locomotion: boolean, view: (target: [number, number, number]) => Projection): [number, number, number] {
+    if (!locomotion || !p.rig?.feet.length) return [0, 0, 0]
+    let low: Vector3 | null = null
+    for (const f of p.rig.feet) {
+      const w = poser.boneWorld(f)
+      if (w && (!low || w.y < low.y)) low = w
+    }
+    if (!low) return [0, 0, 0]
+    const x = project(low, view([0, 0, 0])).x
+    const offset = Math.round(x - 0.5) + 0.5 - x
+    return [-offset / p.resolved.renderPixelsPerUnit, 0, 0]
   }
 
   /** Eye marks and stroke lines of the current pose. */
@@ -703,6 +729,276 @@ export class BakeEngine {
     return jobs.map((j) => done.get(`${j.animation}|${j.direction.name}`)!)
   }
 
+  // --- gear layers (docs/design/2026-12-10-baked-gear.md) ------------------------------------
+
+  private readonly gearTemplates = new Map<string, BuiltGearTemplate>()
+  private readonly gearSequences = new Map<string, GearSequenceOut>()
+
+  /** The template of a piece (cached by what makes its pixels). */
+  gearTemplateOf(p: PreparedBake, piece: GearPiece): BuiltGearTemplate {
+    const key = JSON.stringify([p.modelPath, p.modelVersion, piece.slot, piece.item, piece.modelPath, piece.modelVersion, piece.mount, p.resolved.chunky && p.base.skinned])
+    let built = this.gearTemplates.get(key)
+    if (!built) {
+      built = gearTemplate(p.base, piece, !!(p.resolved.chunky && p.base.skinned))
+      this.gearTemplates.set(key, built)
+      while (this.gearTemplates.size > 64) this.gearTemplates.delete(this.gearTemplates.keys().next().value!)
+    }
+    return built
+  }
+
+  /**
+   * Room the character's frame needs so these pieces fit in every pose and
+   * facing (pixels beyond the character's own canvas; 0 when they fit).
+   */
+  roomFor(p: PreparedBake, pieces: readonly GearPiece[]): { side: number; top: number; bottom: number } {
+    const clipNames = p.resolved.clips.map((c) => c.clip)
+    const box = new Box3()
+    for (const piece of pieces) {
+      const t = this.gearTemplateOf(p, piece).template
+      box.union(clipNames.length ? t.animatedBounds(clipNames, { samples: 16, inPlace: true }, new Box3()) : t.bounds.clone())
+    }
+    if (box.isEmpty()) return { side: 0, top: 0, bottom: 0 }
+    const fit = modelFit(p.base.bounds, 0, 'bottom', 0)
+    const c = fitCanvas(fitBounds(fit, box), p.facings, p.resolved.pitch, p.resolved.renderPixelsPerUnit, 2, p.resolved.yScale)
+    const b = p.bareCanvas
+    return {
+      side: Math.max(0, c.pivot[0] - b.pivot[0]),
+      top: Math.max(0, c.pivot[1] - b.pivot[1]),
+      bottom: Math.max(0, c.height - c.pivot[1] - (b.height - b.pivot[1])),
+    }
+  }
+
+  /** What a gear layer needs before frames: its template, colors and ramps (the character's light and style), thin parts and lines. */
+  async prepareGear(p: PreparedBake, piece: GearPiece): Promise<PreparedGear> {
+    const built = this.gearTemplateOf(p, piece)
+    const template = built.template
+    const resolved = p.resolved
+    const baker = this.renderer()
+    const request = (clip: string | null, time: number, facing: number): BakeRequest => ({
+      clip,
+      time,
+      inPlace: true,
+      view: { facing, pitch: resolved.pitch, pixelsPerUnit: resolved.renderPixelsPerUnit, pivot: p.canvas.pivot, yScale: resolved.yScale },
+      width: p.canvas.width,
+      height: p.canvas.height,
+      samples: resolved.samples,
+      passes: ['ids', 'albedo', 'lightRest', 'normalDepth'],
+      placement: { anchor: 'bottom' },
+      lighting: { direction: resolved.light, ambient: 0.12 },
+      parts: { by: 'mesh' },
+    })
+    const facings = [...new Set(p.directions.filter((d) => !d.mirrorOf).map((d) => d.facing + resolved.facingOffset))].slice(0, 4)
+    const poses: { clip: string | null; time: number }[] = [{ clip: null, time: 0 }]
+    for (const [, entry] of [...p.plans].slice(0, 6)) {
+      const clip = entry.clip ? template.clip(entry.clip, true) : null
+      if (clip) poses.push({ clip: entry.clip, time: clip.duration * 0.37 })
+    }
+    const hist = new Map<number, ColorSample>()
+    const partSamples = new Float64Array(256)
+    const analysis: Parameters<typeof resolveCells>[0][] = []
+    for (const facing of facings) {
+      for (const pose of poses) {
+        const b = baker.render(template, request(pose.clip, pose.time, facing))
+        addToHistogram(hist, b.albedo!, b.ids, b.materials, 1)
+        countPartSamples(b.ids!, partSamples)
+        analysis.push(b)
+        await yieldToUi()
+      }
+    }
+    if (!hist.size) throw new Error(`${piece.item} doesn't show on the character in any pose (its model is empty, or far from the bone "${piece.mount.bone.join(', ')}").`)
+    // Its own colors, fewer than the character's (an item is one or two materials and their accents).
+    const maxClasses = Math.max(3, Math.min(resolved.maxClasses, 8))
+    const budget = Math.max(6, Math.round(resolved.budget * 0.6))
+    let classes = clusterColors(hist.values(), { maxClasses })
+    const sharedLine = resolved.heightPx <= 32 && resolved.outline !== 'selective'
+    const attempt = (minorWeight: number, highlightClasses: number | undefined) => buildPalette(classes, { bands: resolved.bands, style: p.styleRamps, overrides: p.recipe.colors, minorWeight, highlightClasses, sharedLine, lineColor: p.lineColor })
+    let palette = attempt(0, undefined)
+    for (const [minor, hi] of [[0.04, undefined], [0.08, 3], [0.15, 2]] as const) {
+      if (palette.colors.length <= budget) break
+      palette = attempt(minor, hi)
+    }
+    let n = maxClasses
+    while (palette.colors.length > budget && n > 3) {
+      n--
+      classes = clusterColors(hist.values(), { maxClasses: n })
+      palette = attempt(0.15, 2)
+    }
+    const classify = makeClassifier(classes)
+    const keep = detailClasses(classes)
+    const parts = analysis[0]?.parts ?? []
+    const partCells = new Float64Array(256)
+    for (const a of analysis) countPartCells(resolveCells(a, { classify, keep }), partCells)
+    const thin = new Uint8Array(256)
+    detectThinParts(partSamples, partCells, resolved.samples).forEach((v, id) => v && (thin[id] = 1))
+    parts.forEach((name, i) => {
+      if (THIN_PART_NAMES.test(name)) thin[i + 1] = 1
+    })
+    // Long thin pieces (a blade, a spear shaft) are drawn as pixel-perfect lines like the character's.
+    const ppu = resolved.renderPixelsPerUnit
+    const strokes: PreparedGear['strokes'] = []
+    const vector = new Uint8Array(256)
+    for (const m of built.meshes) {
+      const dims = [m.size.x, m.size.y, m.size.z]
+      const axis = dims.indexOf(Math.max(...dims))
+      const length = dims[axis]!
+      const thickness = Math.max(...dims.filter((_, i) => i !== axis))
+      const named = THIN_PART_NAMES.test(m.name) && length * ppu >= 4 && thickness * ppu < 2.5
+      if (!(named || (thickness * ppu < 1.7 && length >= thickness * 2.5 && length * ppu >= 3))) continue
+      const part = parts.indexOf(m.name) + 1
+      if (part <= 0) continue
+      const center = m.box.getCenter(new Vector3())
+      const half = new Vector3()
+      half.setComponent(axis, (m.box.max.getComponent(axis) - m.box.min.getComponent(axis)) / 2)
+      // The line's color: the part's most common class.
+      const votes = new Map<number, number>()
+      for (const a of analysis) {
+        const cells = resolveCells(a, { classify })
+        for (let i = 0; i < cells.cls.length; i++) if (cells.part[i] === part && cells.cls[i]) votes.set(cells.cls[i]!, (votes.get(cells.cls[i]!) ?? 0) + 1)
+      }
+      const cls = [...votes.entries()].sort((x, y) => y[1] - x[1])[0]?.[0]
+      if (!cls) continue
+      vector[part] = 1
+      strokes.push({ part, mesh: m.name, a: center.clone().sub(half), b: center.clone().add(half), cls })
+    }
+    const key = JSON.stringify([p.key, piece.slot, piece.item, piece.modelPath, piece.modelVersion, piece.mount, classes.map((c) => c.key), budget, GEAR_PIPELINE_VERSION])
+    return { key, piece, template, skinned: built.skinned, classes, palette, thin, keep, vector, strokes, problems: [...built.problems] }
+  }
+
+  /**
+   * One animation in one direction of a gear layer: drawn at the character's
+   * exact times, offsets and light, then hidden where the character's own
+   * drawing is in front (per pixel, by depth).
+   */
+  async gearSequence(p: PreparedBake, g: PreparedGear, animation: string, direction: BakeDirection): Promise<GearSequenceOut> {
+    const key = `${g.key}|${this.sequenceKey(p, animation, direction)}`
+    const hit = this.gearSequences.get(key)
+    if (hit) return hit
+    if (direction.mirrorOf) {
+      const source = p.directions.find((d) => d.name === direction.mirrorOf)!
+      const base = await this.gearSequence(p, g, animation, source)
+      const frames = base.frames.map(mirrorFrame)
+      const out: GearSequenceOut = { ...base, direction: direction.name, mirrorOf: source.name, frames, depth: base.depth.map((d) => mirrorDepth(d, p.canvas.width)), rgba: frames.map((f) => frameRgba(f.pixels, g.palette)) }
+      this.rememberGear(key, out)
+      return out
+    }
+    const body = await this.sequence(p, animation, direction)
+    const entry = p.plans.get(animation)
+    if (!entry) throw new Error(`No animation "${animation}" in this bake.`)
+    const classify = makeClassifier(g.classes)
+    const facing = direction.facing + p.resolved.facingOffset
+    const clipObj = entry.clip ? p.template.clip(entry.clip, true) : null
+    const gearClip = entry.clip ? g.template.clip(entry.clip, true) : null
+    const poser = p.rig ? this.poser(p.template) : null
+    const gearPoser = g.strokes.length ? this.poser(g.template) : null
+    const locomotion = entry.kind === 'walk' || entry.kind === 'run'
+    const ppu = p.resolved.renderPixelsPerUnit
+    const view = (target: [number, number, number]): Projection => ({ fit: p.projection.fit, facing, pitch: p.resolved.pitch, yScale: p.resolved.yScale, pixelsPerUnit: ppu, pivot: p.canvas.pivot, target, distance: p.projection.distance })
+    const cells: Cells[] = []
+    const overlays: (FrameOverlay | null)[] = []
+    for (const time of entry.plan.times) {
+      const t = clamp(time, clipObj?.duration ?? 0)
+      let target: [number, number, number] = [0, 0, 0]
+      if (poser && p.rig) {
+        poser.pose(clipObj, t)
+        target = this.pinTarget(p, poser, locomotion, view)
+      }
+      let overlay: FrameOverlay | null = null
+      if (gearPoser) {
+        gearPoser.pose(gearClip, t)
+        const v = view(target)
+        overlay = { strokes: [] }
+        for (const s of g.strokes) {
+          const mesh = gearPoser.instance.getObjectByName(s.mesh)
+          if (!mesh) continue
+          const a = project(s.a.clone().applyMatrix4(mesh.matrixWorld), v)
+          const b = project(s.b.clone().applyMatrix4(mesh.matrixWorld), v)
+          overlay.strokes!.push({ x0: a.x, y0: a.y, x1: b.x, y1: b.y, d0: a.depth, d1: b.depth, cls: s.cls, part: s.part })
+        }
+      }
+      cells.push(this.renderCells(p, entry.clip, t, facing, classify, target, g))
+      overlays.push(overlay)
+      await yieldToUi()
+    }
+    if (p.resolved.smears && (entry.kind === 'attack' || !entry.plan.loop)) {
+      for (let t = 1; t < overlays.length; t++) {
+        const prev = overlays[t - 1]?.strokes ?? []
+        const cur = overlays[t]
+        if (!cur?.strokes) continue
+        for (const s of cur.strokes) {
+          const before = prev.find((x) => x.part === s.part)
+          if (!before || !THIN_PART_NAMES.test(g.strokes.find((x) => x.part === s.part)?.mesh ?? '')) continue
+          const poly = smearBetween(before, s, { seconds: entry.plan.times[t]! - entry.plan.times[t - 1]! })
+          if (poly) (cur.smears ??= []).push({ points: poly, cls: s.cls })
+        }
+      }
+    }
+    const r = p.resolved
+    const result = bakeSequence(cells, g.palette, p.shade, {
+      loop: entry.plan.loop,
+      thin: g.thin,
+      boilEpsilon: 0.6 / ppu,
+      forms: { islands: r.islands, smooth: r.smooth, form: r.form, keep: g.keep, bandClusters: r.bandClusters },
+      overlays,
+      overlay: { headParts: new Uint8Array(256), eye: 0, eyeSize: 1 },
+      depth: true,
+    })
+    const depth = result.depth!
+    let shown = 0
+    result.frames.forEach((frame, t) => {
+      const b = body.result.frames[t]
+      const bd = body.result.depth?.[t]
+      const kept = b && bd ? occludeByBody(frame, depth[t]!, b, bd) : frame.kind.reduce((n, k) => n + (k ? 1 : 0), 0)
+      if (kept) shown++
+    })
+    const out: GearSequenceOut = { animation, direction: direction.name, mirrorOf: null, frames: result.frames, depth, rgba: result.frames.map((f) => frameRgba(f.pixels, g.palette)), shown, flicker: result.flicker.repaired }
+    this.rememberGear(key, out)
+    return out
+  }
+
+  private rememberGear(key: string, out: GearSequenceOut): void {
+    this.gearSequences.set(key, out)
+    while (this.gearSequences.size > 400) this.gearSequences.delete(this.gearSequences.keys().next().value!)
+  }
+
+  /** Every sequence of a gear layer (the character's are baked first when not cached). */
+  async gearAll(p: PreparedBake, g: PreparedGear, options: { onProgress?: (progress: BakeProgress) => void; signal?: { cancelled: boolean } } = {}): Promise<GearSequenceOut[]> {
+    const out: GearSequenceOut[] = []
+    const jobs: { animation: string; direction: BakeDirection }[] = []
+    for (const animation of p.animations) for (const direction of p.directions) jobs.push({ animation, direction })
+    let n = 0
+    for (const job of jobs) {
+      if (options.signal?.cancelled) throw new BakeCancelled()
+      options.onProgress?.({ done: n, total: jobs.length, label: `${job.animation}${job.direction.name ? ` · ${job.direction.name}` : ''}` })
+      out.push(await this.gearSequence(p, g, job.animation, job.direction))
+      n++
+    }
+    return out
+  }
+
+  /** A gear layer's three images, laid out exactly like the character's sheet. */
+  packGear(p: PreparedBake, sequences: readonly GearSequenceOut[]): { width: number; height: number; image: Uint8Array; normal: Uint8Array; depth: Uint8Array } {
+    const drawn = sequences.filter((s) => !s.mirrorOf)
+    const named = p.directions.length > 1 || p.directions[0]!.name !== ''
+    const input = (frames: (s: GearSequenceOut) => { rgba: Uint8Array; normal: Uint8Array }[]) => ({
+      frameWidth: p.canvas.width,
+      frameHeight: p.canvas.height,
+      pivot: p.canvas.pivot,
+      pixelsPerUnit: p.resolved.sheetPixelsPerUnit,
+      sequences: drawn.map((s) => {
+        const plan = p.plans.get(s.animation)!.plan
+        return { animation: s.animation, direction: s.direction, frames: frames(s), repeats: plan.repeats, fps: plan.fps, loop: plan.loop }
+      }),
+      directions: named ? p.directions.map((d) => d.name) : [],
+      mirror: {},
+      image: 'x.png',
+      normalMap: 'x.normal.png',
+    })
+    const colors = packSheet(input((s) => s.frames.map((f, i) => ({ rgba: s.rgba[i]!, normal: f.normal }))))
+    const ref = p.projection.distance
+    const depth = packSheet(input((s) => s.depth.map((d) => ({ rgba: encodeDepth(d, ref), normal: new Uint8Array(d.length * 4) }))))
+    return { width: colors.width, height: colors.height, image: colors.image, normal: colors.normal, depth: depth.image }
+  }
+
   /** The sheet, its normal map and `*.sprite.json` for finished sequences. */
   pack(p: PreparedBake, sequences: readonly SequenceOut[], files: { image: string; normalMap: string }): PackOutput {
     const named = p.directions.length > 1 || p.directions[0]!.name !== ''
@@ -728,6 +1024,35 @@ export class BakeEngine {
       normalMap: files.normalMap,
     })
   }
+}
+
+export interface PreparedGear {
+  /** Changes whenever anything that makes the layer's pixels changes. */
+  key: string
+  piece: GearPiece
+  template: ModelTemplate
+  skinned: boolean
+  classes: ColorClass[]
+  palette: BakePalette
+  thin: Uint8Array
+  keep: Uint8Array
+  /** Parts drawn as lines instead of rendered pixels, and the lines (ends in the mesh's own space). */
+  vector: Uint8Array
+  strokes: { part: number; mesh: string; a: Vector3; b: Vector3; cls: number }[]
+  problems: string[]
+}
+
+export interface GearSequenceOut {
+  animation: string
+  direction: string
+  mirrorOf: string | null
+  /** Finished drawings, already hidden where the character is in front. */
+  frames: ShadedFrame[]
+  depth: Float32Array[]
+  rgba: Uint8Array[]
+  /** Drawings where some of the item shows. */
+  shown: number
+  flicker: number
 }
 
 export class BakeCancelled extends Error {

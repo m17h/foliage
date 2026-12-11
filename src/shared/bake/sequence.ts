@@ -12,6 +12,7 @@ import { KIND_EMPTY, KIND_FILL, cleanBandClusters, cleanBands, computeBands, sha
 import { cleanIslands, formLight, smoothSilhouette } from './forms'
 import { applyOverlay, type FrameOverlay, type OverlayOptions } from './marks'
 import { boilBetween, countFlicker, repairFlicker } from './temporal'
+import { frameDepth } from './gear'
 
 export interface SequenceOptions {
   loop: boolean
@@ -28,6 +29,8 @@ export interface SequenceOptions {
   /** Eyes, strokes and smears per frame (drawn after the flicker repair). */
   overlays?: readonly (FrameOverlay | null)[]
   overlay?: OverlayOptions
+  /** Also give each finished pixel's depth (gear layers sort against the body with it). */
+  depth?: boolean
 }
 
 export interface SequenceResult {
@@ -41,6 +44,8 @@ export interface SequenceResult {
   /** Fixes applied, and fixes whose frame's pose changed (kept in the recipe, not applied). */
   fixesApplied: number
   fixesStale: number
+  /** Depth of every finished pixel per frame (meters from the camera plane, 0 empty), with `depth`. */
+  depth?: Float32Array[]
 }
 
 export function bakeSequence(rendered: readonly Cells[], palette: BakePalette, settings: ShadeSettings, options: SequenceOptions): SequenceResult {
@@ -94,7 +99,8 @@ export function bakeSequence(rendered: readonly Cells[], palette: BakePalette, s
   for (let t = 1; t < n; t++) boil += boilBetween({ frame: frames[t - 1]!, cells: cells[t - 1]! }, { frame: frames[t]!, cells: cells[t]! }, eps)
   if (options.loop && n > 2) boil += boilBetween({ frame: frames[n - 1]!, cells: cells[n - 1]! }, { frame: frames[0]!, cells: cells[0]! }, eps)
   const steps = options.loop && n > 2 ? n : Math.max(1, n - 1)
-  return { frames, poses, flicker, boil: n > 1 ? boil / steps : 0, fixesApplied: applied, fixesStale: stale }
+  const depth = options.depth ? frames.map((frame, t) => frameDepth(frame, cells[t]!, options.overlays?.[t] ?? null)) : undefined
+  return { frames, poses, flicker, boil: n > 1 ? boil / steps : 0, fixesApplied: applied, fixesStale: stale, ...(depth ? { depth } : {}) }
 }
 
 /** Paints a fix onto a frame; colors not in the palette are added to it (up to 255 colors). */

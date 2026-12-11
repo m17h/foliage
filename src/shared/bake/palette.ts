@@ -211,6 +211,8 @@ export interface RampOptions {
   highlightClasses?: number
   /** One shared dark line tone for every part (small sprites: one outline color, as drawn). */
   sharedLine?: boolean
+  /** That shared line tone, when it must match another palette's (gear baked for a character uses the character's). */
+  lineColor?: Rgba | null
 }
 
 export interface BakePalette {
@@ -279,7 +281,7 @@ export function buildPalette(classesIn: readonly ColorClass[], options: RampOpti
   const ramps: number[][] = new Array(classes.length)
   // The shared line: a deep tone of the largest color, or the style's outline.
   let shared: Rgba | null = null
-  const sharedLineColor = (): Rgba => (shared ??= options.style?.outline ?? darkenTo(classes[0]?.base ?? [60, 50, 70, 255], 0.2))
+  const sharedLineColor = (): Rgba => (shared ??= options.lineColor ?? options.style?.outline ?? darkenTo(classes[0]?.base ?? [60, 50, 70, 255], 0.2))
   let darkestLine: Rgba | null = null
   /** Derived ramp families: a long ramp (2 extra steps each way) and its base hue. */
   type Family = { long: Rgba[]; lab: [number, number, number][]; at: number; hue: number; chroma: number }
@@ -350,7 +352,7 @@ export function buildPalette(classesIn: readonly ColorClass[], options: RampOpti
     const line = tones[0]!
     if (!darkestLine || rgbToOklab(line[0], line[1], line[2])[0] < rgbToOklab(darkestLine[0], darkestLine[1], darkestLine[2])[0]) darkestLine = line
   }
-  const outlineColor = options.style?.outline ?? darkenTo(darkestLine ?? [40, 32, 48, 255], 0.2)
+  const outlineColor = options.lineColor ?? options.style?.outline ?? darkenTo(darkestLine ?? [40, 32, 48, 255], 0.2)
   const outline = add(outlineColor)
   return { colors, ramps, bands: B, outline, classes }
 }

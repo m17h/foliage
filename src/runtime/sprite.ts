@@ -419,6 +419,16 @@ export class SpriteImpl implements Sprite {
     return { ...out, ...this.wornByCode }
   }
 
+  /** Shows an item in a slot (layered and baked characters); null takes it off. */
+  wear(slot: string, item: string | null): void {
+    if (typeof slot !== 'string' || !slot) throw new TypeError('sprite.wear(slot, item) needs a slot id, e.g. "head".')
+    if (item !== null && (typeof item !== 'string' || !item)) throw new TypeError('sprite.wear(slot, item): item is "table/id" of game data (e.g. "armor/iron-helmet"), or null to take it off.')
+    if (item !== null && this.host.gear && !this.host.gear(item, slot)) throw new Error(`sprite.wear: there is no item "${item}" in the game data (use "table/id").`)
+    if (item === null) delete this.wornByCode[slot]
+    else this.wornByCode[slot] = item
+    this.refreshGear()
+  }
+
   /** What the owner's inventories have in slots that show (game data dresses the character with it). */
   dressFromInventories(worn: Record<string, { item: string; hint?: string }>): void {
     this.wornByInventory = { ...worn }
@@ -492,12 +502,7 @@ export class SpriteImpl implements Sprite {
         view.setRigOverrides({ ...view.rigOverrides, images })
       },
       wear(slot, item) {
-        if (typeof slot !== 'string' || !slot) throw new TypeError('sprite.rig.wear(slot, item) needs a slot id, e.g. "head".')
-        if (item !== null && (typeof item !== 'string' || !item)) throw new TypeError('sprite.rig.wear(slot, item): item is "table/id" of game data (e.g. "armor/iron-helmet"), or null to take it off.')
-        if (item !== null && self.host.gear && !self.host.gear(item, slot)) throw new Error(`sprite.rig.wear: there is no item "${item}" in the game data (use "table/id").`)
-        if (item === null) delete self.wornByCode[slot]
-        else self.wornByCode[slot] = item
-        self.refreshGear()
+        self.wear(slot, item)
       },
       get worn() {
         return self.worn

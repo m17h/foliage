@@ -46,6 +46,7 @@ import { prepareSheet, type SpriteImage } from './textures'
 import { lazyOpaque, type OpaqueRect } from './fit'
 import { addSpriteDissolve } from './dissolve'
 import { addSway } from './sway'
+import { composeBakedGear, isBakedGearKey, parseBakedGearKey } from './baked-gear'
 
 // --- paths -------------------------------------------------------------------------
 
@@ -324,6 +325,10 @@ export class SpriteAssets {
 
   /** Normalised cache key of a path (layered-character keys keep their runtime changes). */
   private keyOf(path: string): string {
+    if (isBakedGearKey(path)) {
+      const at = path.indexOf('#gear=')
+      return (normalizePath(path.slice(0, at)) ?? path.slice(0, at)) + path.slice(at)
+    }
     if (isRigAssetKey(path) && path.includes('#rig=')) {
       const at = path.indexOf('#rig=')
       return (normalizePath(path.slice(0, at)) ?? path.slice(0, at)) + path.slice(at)
@@ -437,6 +442,7 @@ export class SpriteAssets {
     const files: string[] = []
     const fail = (error: string) => ({ data: null, error, files })
     if (!path) return { data: null, error: null, files }
+    if (isBakedGearKey(path)) return this.buildBakedGear(path, version)
     if (isRigAssetKey(path)) return this.buildRig(path)
     if (isBuiltinSprite(path)) return this.buildBuiltin(path)
     const kitProblem = kitSpriteProblem(path)
@@ -521,6 +527,79 @@ export class SpriteAssets {
         problems,
         frameIndex: lookup,
         opaque: lazyOpaque(image, frames),
+      },
+      error: null,
+      files,
+    }
+  }
+
+  /** Pixels of a project image (for composing). */
+  private pixels(path: string, version: number): Promise<PixelImage> {
+    const url = withVersion(this.options.url(path), version)
+    return this.io.loadPixels ? this.io.loadPixels(url) : browserPixels(() => this.io.loadImage(url))
+  }
+
+  /** A baked sheet wearing gear (baked-gear.ts): the sheet with its worn layers composed over it. Never rejects. */
+  private async buildBakedGear(key: string, version: number): Promise<{ data: SpriteSheetData | null; error: string | null; files: string[] }> {
+    const { path, worn } = parseBakedGearKey(key)
+    const files: string[] = [path]
+    const fail = (error: string) => ({ data: null, error, files })
+    if (!isSpriteSheetPath(path)) return this.build(path, version)
+    let sheet: SpriteSheet
+    try {
+      const parsed = parseSpriteSheet(await this.io.fetchText(withVersion(this.options.url(path), version)))
+      if (!parsed.ok) return fail(`Sprite sheet "${path}" is not valid:
+${parsed.error}`)
+      sheet = parsed.sheet
+    } catch (error) {
+      return fail(`Sprite sheet "${path}" could not be read (${message(error)}).`)
+    }
+    const imagePath = resolveRelative(path, sheet.image)
+    if (!imagePath) return fail(`Sprite sheet "${path}": its image "${sheet.image}" is outside the project.`)
+    const normalMapPath = sheet.normalMap ? resolveRelative(path, sheet.normalMap) : null
+    files.push(imagePath)
+    if (normalMapPath) files.push(normalMapPath)
+    let image: PixelImage
+    try {
+      image = await this.pixels(imagePath, version)
+    } catch (error) {
+      return fail(`Image "${imagePath}" (used by "${path}") could not be loaded: ${message(error)}.`)
+    }
+    let normal: PixelImage | null = null
+    if (normalMapPath) normal = await this.pixels(normalMapPath, version).catch(() => null)
+    if (normal && (normal.width !== image.width || normal.height !== image.height)) normal = null
+    const composed = await composeBakedGear(path, image, normal, worn, {
+      readText: (p) => this.io.fetchText(withVersion(this.options.url(p), version)),
+      readPixels: (p) => this.pixels(p, version),
+      resolve: resolveRelative,
+    })
+    files.push(...composed.files)
+    const frames = sheetFrames(sheet, image.width, image.height)
+    if (!frames.length) return fail(`Sprite sheet "${path}": no frame fits in its ${image.width}x${image.height} image.`)
+    const problems = composed.problems.slice(0, 20)
+    const lookup = (frame: number | string) => sheetFrameIndex(sheet, frame, frames.length)
+    const clips = new Map<string, ResolvedClip>()
+    for (const [name, clip] of Object.entries(sheet.animations)) {
+      const resolved = resolveClip(name, clip, lookup, problems)
+      if (resolved) clips.set(name, resolved)
+    }
+    const prepared = prepareSheet(imageSource(composed.image), composed.normal ? imageSource(composed.normal) : null, frames, sheet.filter)
+    return {
+      data: {
+        sheet,
+        imagePath,
+        normalMapPath: prepared.normalTexture ? normalMapPath : null,
+        imageWidth: image.width,
+        imageHeight: image.height,
+        frames,
+        uvs: prepared.uvs,
+        clips,
+        texture: prepared.texture,
+        normalTexture: prepared.normalTexture,
+        problems,
+        frameIndex: lookup,
+        // Colliders fit the character, not what it holds.
+        opaque: lazyOpaque(imageSource(image), frames),
       },
       error: null,
       files,

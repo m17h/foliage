@@ -716,11 +716,20 @@ export default defineBehavior({
       } else if (CONFIRM.some((k) => menuPressed(game, k))) pick_(selected)
     }
 
+    /** When the player last came back after a lost life (game seconds, -1 not yet), and whether a fall right after was said. */
+    let backAt = -1
+    let warnedFall = false
     const rules: LoopRules = {
       lifeLost(_who, why) {
         if (state === 'lost') return 'over'
         if (state !== 'playing') return 'back'
         if (why === 'fell' && !params.falls) return 'back'
+        // A fall right after coming back: where the player comes back has no ground that holds it (it would
+        // lose every life without anyone pressing a key). Said once, for the play test and the console.
+        if (why === 'fell' && backAt >= 0 && game.time.elapsed - backAt < 1.5 && !warnedFall) {
+          warnedFall = true
+          console.warn('GameRules: the player fell again right after coming back: where it starts or comes back (the start, a checkpoint) has no solid ground under it.')
+        }
         if (counted()) lives = Math.max(0, lives - 1)
         fire(game, entity, 'lifeLost', { why, lives: counted() ? lives : null })
         if (why === 'fell' && params.fallSound) game.sound.play(params.fallSound, { volume: 0.8 })
@@ -830,6 +839,7 @@ export default defineBehavior({
     const comeBack = () => {
       if (!pendingBack || state !== 'playing') return
       pendingBack = false
+      backAt = game.time.elapsed
       if (params.fade) ui().fade(0, 0.55, params.backdrop)
       if (counted()) ui().banner(`× ${lives}`, 'life', 2)
     }

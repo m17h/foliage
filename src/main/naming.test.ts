@@ -44,7 +44,6 @@ const ALLOWED: { file: RegExp; line?: RegExp; why: string }[] = [
   { file: /^src\/renderer\/src\/panels\/agent\/dev\/shots\.sh$/, line: /AI Projects\/Agentic Game Engine/, why: "this repository's folder path" },
   { file: /^scripts\/(runtime-harness|shot)\.mjs$/, line: /agentic\.project\.json/, why: 'dev scripts open projects not yet migrated' },
   { file: /^src\/main\/blender\/(python\/(bootstrap|foliage)\.py|README\.md)$/, line: /`age`|"age": foliage/, why: 'scripts saved in projects call the Blender helper age' },
-  { file: /^scripts\/research\/headless-blender\/run_pipeline\.py$/, line: /age\.project\.json/, why: 'the research harness copies the Blender runner's list of protected files, old names included' },
   { file: /^src\/main\/blender\/(outputs|run\.test)\.ts$/, line: /\.agentic\/blender\.json/, why: 'Blender run records of projects not yet migrated' },
   { file: /^src\/shared\/material\.test\.ts$/, line: /'agentic\.material'/, why: 'tests that a format id from before the rename is read (formatField)' },
   { file: /^src\/main\/motion\/packs(\.test)?\.ts$/, line: /agePack/, why: 'animation libraries copied into projects before the rename' },

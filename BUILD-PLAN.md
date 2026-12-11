@@ -1313,3 +1313,8 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   drawn (engine bug) and seamless tile patterns, landscape bench. 11 builds, about $89 + two stopped turns.
   Top-down now cohesive in color and texture but still the kit's layout and buildings; 2.5D verified on the
   jungle; side-view grid gone with new tilesets. Review: `docs/reviews/2026-12-10-beyond-newtest-3/`.
+- 2026-12-11: session stopped here (owner's weekly usage). Open for the next session, besides 4k "Next":
+  white sparkle specks on cobblestones in the top-down knight's final-engine picture (round 3 review); 3D tools
+  untested on a Mac (dmg route, Gatekeeper) and behind proxies (Node fetch ignores them); baked gear's `hides`
+  (hair under a helmet) and composing worn sheets off the main thread; skins (UV-mapped sprites) still an idea
+  for later; GitHub checks fail on the account's billing, not the code. Everything merged into master and pushed.

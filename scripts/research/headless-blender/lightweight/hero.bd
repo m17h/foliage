@@ -1,0 +1,5 @@
+rig = biped_rig("hero", res=32, mode="cor") | cloth_cape("cape", attach="chest", width_top=0.38, width_bottom=0.66, length=0.90, cols=6, rows=8, color=(0.95,0.95,0.97))
+idle = rig | animate(name="Idle", duration=2.0, fps=30, loop=true) | idle_breathe(amp=1.0)
+walk = rig | animate(name="Walk", duration=1.0, fps=30, loop=true) | walk_cycle(stride=0.9, speed=1.2)
+slash = rig | animate(name="Slash", duration=1.0, fps=30, loop=false) | swing_attack(arm="right", damage=30, radius=0.24)
+pack = pack_clips([walk, idle, slash])

@@ -1,20 +1,22 @@
 /**
  * Settings (File → Settings…, Mod+,): app-wide preferences that belong to the
- * user, not to a project. Sections are listed on the left (Connections, for
- * now). A dialog rather than a screen so it works with or without a project
- * open, and stays reachable from the cover screen.
+ * user, not to a project. Sections are listed on the left: 3D tools (Blender,
+ * `ThreeDToolsSection.tsx`) and Connections (online art services). A dialog
+ * rather than a screen so it works with or without a project open, and stays
+ * reachable from the cover screen.
  */
-import { Plug, ShieldCheck } from 'lucide-react'
+import { Box, Plug, ShieldCheck } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { CONNECTIONS, PROGRAMS } from '@shared/connections'
+import { CONNECTIONS } from '@shared/connections'
 import { Dialog, DialogContent, Icon, Skeleton } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { ConnectionCard } from './ConnectionCard'
-import { ProgramCard } from './ProgramCard'
+import { ThreeDToolsSection } from './ThreeDToolsSection'
 import { useConnectionsStore, type SettingsSection } from './store'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
+  { id: '3d-tools', label: '3D tools', icon: Box },
   { id: 'connections', label: 'Connections', icon: Plug },
 ]
 
@@ -47,16 +49,10 @@ function ConnectionsSection() {
       <div>
         <h2 className="text-sm font-semibold text-fg">Connections</h2>
         <p className="mt-1 text-sm text-fg-muted">
-          Optional things outside the engine that the AI can use for what its own tools don’t do. The engine works
-          fully without them.
+          Online art services the AI can use, with your own account, for what Foliage’s own tools don’t do.
+          Foliage works fully without them.
         </p>
       </div>
-      <Group title="On this computer" hint="Programs you installed. The engine finds them by itself; nothing to set up.">
-        {state ? PROGRAMS.map((info) => {
-          const status = state.programs?.find((p) => p.id === info.id)
-          return status ? <ProgramCard key={info.id} info={info} status={status} /> : null
-        }) : <Loading />}
-      </Group>
       <Group title="Online services" hint="Each uses a separate account of yours and stays off until you add its token.">
         {state ? (
           CONNECTIONS.map((info) => {
@@ -91,7 +87,7 @@ export function SettingsDialog() {
         bodyClassName="flex flex-col overflow-hidden px-0 pb-0"
         onOpenAutoFocus={(event) => {
           // Straight to the token field when there is one to fill; otherwise the dialog itself.
-          // The section stays scrolled to the top (programs come first).
+          // The section stays scrolled to the top.
           event.preventDefault()
           const root = event.currentTarget as HTMLElement | null
           const field = root?.querySelector<HTMLInputElement>('input[id^="token-"]:not(:disabled)')
@@ -121,7 +117,7 @@ export function SettingsDialog() {
           </nav>
           ) : null}
           <div className="min-w-0 flex-1 overflow-y-auto px-5 py-4" data-settings-section={section}>
-            {section === 'connections' ? <ConnectionsSection /> : null}
+            {section === 'connections' ? <ConnectionsSection /> : <ThreeDToolsSection />}
           </div>
         </div>
       </DialogContent>

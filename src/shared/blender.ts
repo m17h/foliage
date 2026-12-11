@@ -146,9 +146,9 @@ const WIN_TRIM_52 = [
   'blender.crt/blender.pdb',
   '5.2/scripts/addons_core/cycles/lib',
   '5.2/datafiles/locale',
-  'OpenImageDenoise_device_hip.dll',
-  'OpenImageDenoise_device_cuda.dll',
-  'OpenImageDenoise_device_sycl.dll',
+  'blender.shared/OpenImageDenoise_device_hip.dll',
+  'blender.shared/OpenImageDenoise_device_cuda.dll',
+  'blender.shared/OpenImageDenoise_device_sycl.dll',
   '5.2/python/lib/site-packages/pip',
   '5.2/python/lib/site-packages/Cython',
 ] as const
@@ -164,7 +164,7 @@ export const BLENDER_BUILDS: readonly BlenderBuild[] = [
     platform: 'win32', arch: 'x64', version: '5.2.5', label: '5.2.5 LTS', series: 'Blender5.2',
     file: 'blender-5.2.5-windows-x64.zip', bytes: 405_726_688,
     sha256: '1fad54a676c3bb08fdcb5a2ae1eaaf02f8c492af02bd5ca292bcdbb28b6bb29a',
-    archive: 'zip', exe: 'blender.exe', installBytes: 1_450_000_000, diskBytes: 688_000_000, trim: WIN_TRIM_52,
+    archive: 'zip', exe: 'blender.exe', installBytes: 1_450_000_000, diskBytes: 675_000_000, trim: WIN_TRIM_52,
   },
   {
     platform: 'darwin', arch: 'arm64', version: '5.2.5', label: '5.2.5 LTS', series: 'Blender5.2',

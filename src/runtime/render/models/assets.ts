@@ -271,7 +271,7 @@ export class ModelAssets {
     if (!lower.endsWith('.glb') && !lower.endsWith('.gltf')) {
       const ext = lower.includes('.') ? lower.slice(lower.lastIndexOf('.')) : ''
       const hint = isConvertibleModelPath(lower)
-        ? ` In the editor, ${ext.slice(1).toUpperCase()} files are converted to a .glb beside them through Blender (Settings → Connections): use that .glb. Or export glTF 2.0 (.glb) from a 3D program.`
+        ? ` In the editor, ${ext.slice(1).toUpperCase()} files are converted to a .glb beside them through Foliage’s 3D tools (Settings → 3D tools): use that .glb. Or export glTF 2.0 (.glb) from a 3D program.`
         : ['.blend', '.stl', '.ply', '.usdz', '.3ds'].includes(ext)
           ? ` ${ext.slice(1).toUpperCase()} files can't be used directly: open it in Blender (free) and use File > Export > glTF 2.0 (.glb).`
           : ''

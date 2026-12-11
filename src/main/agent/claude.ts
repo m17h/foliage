@@ -4,7 +4,7 @@ import type { ChildProcess } from 'node:child_process'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { AGENT_EFFORTS } from '../../shared/agent'
-import type { AgentEvent, AgentPermissionResponse, AgentSendRequest, AgentSteerRequest, AgentUsage } from '../../shared/agent'
+import type { AgentEvent, AgentPermissionMode, AgentPermissionResponse, AgentSendRequest, AgentSteerRequest, AgentUsage } from '../../shared/agent'
 import type { Result } from '../../shared/project'
 import { buildAgentSystemGuide } from '../../shared/agent-guide'
 import { z } from 'zod'
@@ -350,7 +350,7 @@ export class ClaudeProvider implements AgentProvider {
       if (turn.abort.signal.aborted) return
       const script = this.scripted.shift()
       if (script) {
-        await this.runScript(request.threadId, turn, script.calls)
+        await this.runScript(request.threadId, turn, script.calls, request.permissionMode)
         return
       }
       const status = await this.discovery.status()
@@ -657,19 +657,28 @@ export class ClaudeProvider implements AgentProvider {
   }
 
   /** A scripted turn (development only): its engine calls, each an action of the reply as Claude's are. */
-  private async runScript(threadId: string, turn: Turn, calls: [string, unknown][]): Promise<void> {
+  private async runScript(threadId: string, turn: Turn, calls: [string, unknown][], mode: AgentPermissionMode = 'accept-edits'): Promise<void> {
     const results: unknown[] = []
+    const thread = this.threads.get(threadId)!
     // Each engine call is an action of the reply, stamped as Claude's are (the `engine` server of `run`).
-    const invoke = this.engineInvoker(threadId, this.threads.get(threadId)!, turn)
+    const invoke = this.engineInvoker(threadId, thread, turn)
+    // Connections' tools too (Blender), asked about as Claude's calls are (consent, Foliage's 3D tools download).
+    const connections = await this.host.connections?.forTurn(mode, turn.abort.signal).catch(() => null) ?? null
+    const canUseTool = thread.permissions.callback(mode, turn.abort.signal, connections?.verdict)
     // "tool:<name>" goes through the engine tool as Claude calls it (input checks and all).
     type ToolHandler = (request: unknown, extra: unknown) => Promise<unknown>
-    const server = createEngineServer(invoke, [conversationTool(this.conversations, threadId, (to, message) => this.relay(threadId, to, message))]) as unknown as { instance: { server: { _requestHandlers: Map<string, ToolHandler> } } }
+    const server = createEngineServer(invoke, [conversationTool(this.conversations, threadId, (to, message) => this.relay(threadId, to, message)), ...(connections?.tools ?? [])]) as unknown as { instance: { server: { _requestHandlers: Map<string, ToolHandler> } } }
     const toolCall = server.instance.server._requestHandlers.get('tools/call')
     let id = 0
     for (const [method, params] of calls) {
       if (turn.abort.signal.aborted) break
       try {
         if (method.startsWith('tool:') && toolCall) {
+          const name = `mcp__engine__${method.slice(5)}`
+          if (connections?.verdict(name, params)) {
+            const allowed = await canUseTool(name, params as Record<string, unknown>, { signal: turn.abort.signal, toolUseID: `scripted-${id + 1}`, suggestions: [] } as never)
+            if (allowed?.behavior === 'deny') { results.push({ isError: true, denied: true, text: allowed.message }); continue }
+          }
           const value = await toolCall({ method: 'tools/call', params: { name: method.slice(5), arguments: params } }, {
             signal: turn.abort.signal, requestId: ++id, sendNotification: async () => {}, sendRequest: async () => { throw new Error('not supported') },
           }) as { content?: { type: string; text?: string }[]; isError?: boolean }

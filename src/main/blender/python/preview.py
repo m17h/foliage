@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Part of Foliage. Runs inside Blender and uses its Python API, so, like Blender, it is free
+# software under the GNU General Public License, version 3 or later.
 # Preview sheets and facts for each exported model, rendered in the same
 # Blender run. The exported file is imported again into an empty scene, so
 # the pictures show exactly what the game gets (axes, applied modifiers,

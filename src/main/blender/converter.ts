@@ -1,6 +1,6 @@
 /**
  * Background conversion of FBX / OBJ / Collada files in the open project to
- * .glb through the user's Blender:
+ * .glb through Blender (Foliage's own copy, or the user's):
  *
  * - automatic: when a project opens (files not converted yet, or changed
  *   since), and when such a file is added or changed (dropped into Assets,

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Part of Foliage. Runs inside Blender and uses its Python API, so, like Blender, it is free
+# software under the GNU General Public License, version 3 or later.
 # Runs inside Blender (blender --background --python bootstrap.py -- run.json).
 #
 # 1. Installs guard rails (a Python audit hook): no network, no other

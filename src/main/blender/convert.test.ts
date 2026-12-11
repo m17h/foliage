@@ -13,7 +13,7 @@ import {
   type ConversionManifest, type ConversionRecord, type PlanFs,
 } from './convert-plan'
 import { placeConverted, projectPlanFs, runConversions, type ConvertJob, type ConvertRunResult } from './convert'
-import { ModelConverter, isProjectRelative } from './converter'
+import { ModelConverter, isProjectRelative, needsBlenderMessage } from './converter'
 import type { SpawnFn } from './process'
 
 const install: BlenderInstall = { path: 'C:\\Blender\\blender.exe', version: '4.5.3 LTS', parts: [4, 5, 3], source: 'registry' }
@@ -349,7 +349,10 @@ describe('converting in the background', () => {
     expect(runs.length).toBe(0)
     const item = c.get('assets/hero.fbx')!
     expect(item.state).toBe('needs-blender')
-    expect(item.message).toMatch(/^FBX models need Blender .*Settings → Connections/)
+    expect(item.message).toMatch(/^FBX models need Blender .*Settings → 3D tools/)
+    // Where Foliage has its own copy, the file says it waits for that download instead.
+    expect(needsBlenderMessage('assets/hero.fbx', { state: 'absent', version: '5.2.5 LTS', downloadBytes: 405_726_688, receivedBytes: 0, diskBytes: 1, error: null }))
+      .toBe('FBX models need Foliage’s 3D tools to become a .glb (one download, about 390 MB). It converts by itself once they’re ready.')
     expect(states.at(-1)!.blenderReady).toBe(false)
     const asked = await c.convert('assets/hero.fbx')
     expect(asked.state).toBe('needs-blender')

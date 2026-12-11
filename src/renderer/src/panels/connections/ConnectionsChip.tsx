@@ -1,22 +1,22 @@
 /**
  * The only mention of connections outside Settings: a quiet chip in the agent
- * composer naming the programs and services Claude can use right now (Blender
- * when it is installed: Foliage finds it by itself). Clicking it says plainly
- * what each one is for and switches it on or off for Claude, right there.
- * Nothing renders when there is nothing to use.
+ * composer naming the online services Claude can use right now (connected art
+ * services). Clicking it says plainly what each one is for and switches it on
+ * or off for Claude, right there. Nothing renders when there is nothing to use.
+ * Foliage's 3D tools (Blender) are not here: making 3D models just works, and
+ * Settings → 3D tools has their switches.
  */
 import { useEffect } from 'react'
 import { Settings } from 'lucide-react'
-import { CONNECTIONS, PROGRAMS, type ConnectionInfo, type ProgramInfo } from '@shared/connections'
+import { CONNECTIONS, type ConnectionInfo } from '@shared/connections'
 import { Button, Checkbox, Popover, PopoverContent, PopoverTrigger, Switch, Tooltip } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { ConnectionGlyph } from './ConnectionGlyph'
 import { openSettings, useConnectionsStore } from './store'
 
 interface Row {
-  info: ProgramInfo | ConnectionInfo
+  info: ConnectionInfo
   on: boolean
-  /** "Blender 4.5": what was found. */
   label: string
   what: string
   ask: { label: string; checked: boolean; set(on: boolean): void } | null
@@ -32,19 +32,6 @@ export function ConnectionsChip() {
   const store = useConnectionsStore.getState()
 
   const rows: Row[] = [
-    ...PROGRAMS.flatMap((info): Row[] => {
-      const status = state?.programs?.find((p) => p.id === info.id)
-      // Only what is installed: there is nothing to switch on otherwise (Settings says how to get it).
-      if (!status || status.state !== 'found') return []
-      return [{
-        info,
-        on: status.enabled,
-        label: `${info.name} ${status.install?.version.split(' ')[0] ?? ''}`.trim(),
-        what: info.aiUse ?? 'Claude can make 3D models with it (characters, props, buildings), in the background on this computer.',
-        ask: info.askable === false ? null : { label: 'Ask me before it runs', checked: status.askBeforeRunning, set: (on) => void store.setProgramOptions(info.id, { askBeforeRunning: on }) },
-        set: (on) => void store.setProgramOptions(info.id, { enabled: on }),
-      }]
-    }),
     ...CONNECTIONS.flatMap((info): Row[] => {
       const status = state?.connections.find((c) => c.id === info.id)
       if (!status?.connected || status.unreadable) return []

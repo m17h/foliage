@@ -118,7 +118,7 @@ Built-in components:
   its sidecar \`<model>.motion.json\` (\`{ "libraries": ["assets/motion/x.glb"] }\`),
   retargeted to its skeleton (see Shared motion). FBX, OBJ (with its .mtl)
   and Collada (.dae) files in the project become a \`.glb\` beside them
-  through the user's Blender, by themselves when it is set up (clips,
+  through Foliage's 3D tools (Blender) by themselves (clips,
   skeleton, materials and textures kept; centimeter files scaled to
   meters); \`describe_model\` on the source converts it now and names the
   \`.glb\` to use.

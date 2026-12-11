@@ -138,7 +138,7 @@ describe('Foliage’s own Blender', () => {
 
   it('throws away a file whose checksum doesn’t match and tries another mirror', async () => {
     const wrong = Buffer.from(DATA)
-    wrong[5000] ^= 0xff
+    wrong[5000] = wrong[5000]! ^ 0xff
     const system = fakeSystem({ 'a.example': { data: wrong } })
     const builtIn = make(system)
     expect((await builtIn.install()).ok).toBe(true)
@@ -147,7 +147,7 @@ describe('Foliage’s own Blender', () => {
 
   it('gives up in plain words when every copy is wrong, and keeps nothing of it', async () => {
     const wrong = Buffer.from(DATA)
-    wrong[0] ^= 0xff
+    wrong[0] = wrong[0]! ^ 0xff
     const builtIn = make(fakeSystem({ 'a.example': { data: wrong }, 'b.example': { data: wrong } }))
     const outcome = await builtIn.install()
     expect(outcome).toMatchObject({ ok: false, cancelled: false, error: expect.stringMatching(/didn’t match Blender’s official file/) })

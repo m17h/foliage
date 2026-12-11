@@ -8,7 +8,7 @@ import type { ConnectionId, ConnectionOptions, ConnectionsState, ConnectionStatu
 import { bridge } from '@/lib/bridge'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 
-export type SettingsSection = 'connections'
+export type SettingsSection = '3d-tools' | 'connections'
 
 interface ConnectionsStore {
   state: ConnectionsState | null
@@ -28,11 +28,13 @@ interface ConnectionsStore {
   setOptions(id: ConnectionId, options: ConnectionOptions): Promise<void>
   clearError(id: ConnectionId): void
   /** Programs on this computer: what each is busy with, and the last problem choosing an installation. */
-  programBusy: Partial<Record<ProgramId, 'checking' | 'choosing' | null>>
+  programBusy: Partial<Record<ProgramId, 'checking' | 'choosing' | 'removing' | null>>
   programErrors: Partial<Record<ProgramId, string | null>>
   checkProgram(id: ProgramId): Promise<void>
-  chooseProgram(id: ProgramId, how: 'pick' | 'automatic'): Promise<void>
+  chooseProgram(id: ProgramId, how: 'pick' | 'automatic' | 'built-in' | { path: string }): Promise<void>
   setProgramOptions(id: ProgramId, options: ProgramOptions): Promise<void>
+  /** Foliage's own copy (the 3D tools): download (or join the download), cancel, remove. */
+  programBuiltIn(id: ProgramId, action: 'download' | 'cancel' | 'remove'): Promise<void>
 }
 
 let subscribed = false
@@ -40,7 +42,7 @@ let subscribed = false
 export const useConnectionsStore = create<ConnectionsStore>((set, get) => ({
   state: null,
   open: false,
-  section: 'connections',
+  section: '3d-tools',
   busy: {},
   errors: {},
   programBusy: {},
@@ -117,6 +119,12 @@ export const useConnectionsStore = create<ConnectionsStore>((set, get) => ({
       set((s) => ({ programBusy: { ...s.programBusy, [id]: null } }))
     }
   },
+  async programBuiltIn(id, action) {
+    if (action === 'remove') set((s) => ({ programBusy: { ...s.programBusy, [id]: 'removing' } }))
+    try { set({ state: await bridge.invoke('connections:programBuiltIn', id, action) }) } catch { void get().load() } finally {
+      if (action === 'remove') set((s) => ({ programBusy: { ...s.programBusy, [id]: null } }))
+    }
+  },
   async setProgramOptions(id, options) {
     set((s) => s.state ? { state: { ...s.state, programs: s.state.programs.map((p) => (p.id === id ? { ...p, ...options } : p)) } } : {})
     try { set({ state: await bridge.invoke('connections:setProgramOptions', id, options) }) } catch { void get().load() }
@@ -125,7 +133,8 @@ export const useConnectionsStore = create<ConnectionsStore>((set, get) => ({
 
 export const connectionsStore = useConnectionsStore
 
-export function openSettings(section: SettingsSection = 'connections'): void {
+/** Opens Settings at `section` (or where it was last). */
+export function openSettings(section?: SettingsSection): void {
   connectionsStore.getState().setOpen(true, section)
 }
 
@@ -140,3 +149,8 @@ export function isActive(status: ConnectionStatus | undefined): boolean {
 }
 
 if (DEV_HOOKS) (window as unknown as { __foliageConnections?: typeof connectionsStore }).__foliageConnections = connectionsStore
+
+/** Blender's status (Foliage's 3D tools), from the last state the main process sent. */
+export function useBlenderStatus(): ProgramStatus | undefined {
+  return useConnectionsStore((s) => s.state?.programs?.find((p) => p.id === 'blender'))
+}

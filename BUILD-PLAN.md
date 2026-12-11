@@ -1,5 +1,9 @@
 # Foliage build plan: course correction
 
+**Start here · 2026-12-11.** The owner approved the full roadmap in [section 4l](#4l-finish-and-share-a-game).
+That section sets the current order and gives the next session its starting point. Sections 1–3 describe
+the original review and decisions. Check the dated work and the log before treating an old finding as open.
+
 The working plan for Foliage. **Check items off (`[x]`) as they are finished**, and
 add the date and commit when known. Anything new that gets discovered goes into the
 right section here, so this file stays the single source of truth across sessions.
@@ -585,6 +589,83 @@ copy, merged and reviewed here):
   model is needed (official build from Blender's mirrors, checksum checked, ~390 MB once, asked before, run only while working); an installed Blender is used instead, never a second copy.
   The composer's Blender chip goes; Settings › 3D tools keeps "Use my own Blender", ask-before-running, off and the
   license note. GPL headers on `src/main/blender/python`. Research: `docs/research/2026-12-10-blender-for-everyone.md`
+
+---
+
+## 4l. Finish and share a game
+
+Approved by the owner on 2026-12-11, including all seven feature proposals. Keep the creator in control
+from the first prompt through shipping. A change made by hand must survive a new prompt, undo, reopening
+and export. Keep the current stack. Give each creative feature a hand control and an agent path, keep
+existing projects working, and measure quality alongside latency and usage.
+
+**Handoff · 2026-12-11.** P0a–c landed locally. Read [the implementation brief](docs/design/2026-12-11-finish-and-share.md)
+and [Windows measurements](#windows-baseline--2026-12-11) before continuing. Next, extend
+`scripts/perf-bench.mjs` (P0d) with a deterministic scrolling map and animated-character workload.
+Then measure Play after a behavior edit and isolate game-frame initialization (P1a). Keep hardware
+and long-run cases listed separately so they can be run when available. Use the reference games
+to guide P1b–d. Keep 4k's unfinished visual work with P1c and section 5's other open items.
+Record actual checks and remaining risks in section 9 and refresh this paragraph at each handoff.
+
+### P0 · Protect work and make performance reproducible
+
+- [x] **P0a** (2026-12-11, 20db839) Block incomplete saves. Exercise failed HUD and game-data writes, retries, deletes and
+  independent files. Check Play, export, project switching and AI restore points.
+- [x] **P0b** (2026-12-11, d66f26e) Query watched objects directly in play tests. Cover the 200-object boundary and large worlds.
+- [x] **P0c** (2026-12-11, 5184383, tested on Windows) Check in a Windows/macOS benchmark for both demos, first and repeated Play, editor idle,
+  frame timing and increasing object counts. Publish commands and a local baseline.
+- [ ] **P0d** Extend the benchmark to large maps, animation, terrain, effects, conversations, simultaneous
+  experiments and hour-long memory tests. Compare on integrated graphics, a modest laptop and macOS.
+
+### P1 · Make iteration fast and check the game
+
+- [ ] **P1a** Profile builds, load less at startup and speed up Play. Track cold/warm times independently.
+  - [x] 2026-12-11, cf85acc. Share engine module lookups within each build. Keep project resolution
+    independent and clear the cache on rebuild. Test import vs require and freshness.
+  - [ ] Measure the cost of runtime evaluation, physics startup and asset loading separately. Recheck
+    the 11 ineffective dynamic imports in the production build. Targets remain 500 ms first and 150 ms repeat.
+- [ ] **P1b** Reduce AI round trips and context. Measure cost, time, tool calls and hand-edit survival.
+- [ ] **P1c** Finish 4k's art follow-ups and improve composition across genres. Start the three reference
+  games below and use their real production problems to prioritize fixes.
+- [ ] **P1d** Reusable no-code play tests with assertions on game state, events and persistence (section 5).
+
+### P2 · Give creators better decisions and an easier release
+
+- [ ] **P2a** Visual AI change review with per-change acceptance, conflicts, previews and undo.
+- [ ] **P2b** Persistent art direction across the game, extending the existing palette and looks.
+- [ ] **P2c** Standalone web export with local preview, validation and an upload-ready ZIP (section 5).
+- [ ] **P2d** Plain-language performance advice with reversible optimization previews.
+
+### P3 · Make it easy to revisit a moment
+
+- [ ] **P3a** Record gameplay, replay failures, rewind and verify a fix against the same input.
+- [ ] **P3b** Visual project history, selective recovery and branching from a checkpoint.
+
+### Shipping proof
+
+- [ ] Finish a top-down farming/adventure game, a side-view platformer and a small 3D exploration game.
+  Use the release checklist in the brief for each. Repeat section 8 with the current engine.
+- [ ] Ship a complete single-player game before reconsidering multiplayer, framework rewrites or new
+  large editing systems. Refactor shared responsibilities incrementally during the work above.
+
+### Windows baseline · 2026-12-11
+
+Windows x64, i9-14900KF, 64 GiB, RTX 4070 Ti SUPER. Fresh demo copies. One paired editor run with
+engine lookup reuse disabled in a temporary copy of the automation build, then enabled. Click Play
+as soon as the project opens. Earlier manual timings waited several seconds before clicking, so use
+these figures for comparisons with `npm run bench:perf -- --stress`. Times in milliseconds.
+
+| Demo | Build off → on | Click to first frame off → on | Repeat Play median (3, on) | Idle draws in 1 s |
+|---|---:|---:|---:|---:|
+| Lantern Hollow | 6088 → 2978 | 4255 → 1395 | 414 | 0 |
+| Ring Runner | 4817 → 2174 | 4248 → 1876 | 218 | 0 |
+
+Build overlaps project opening. With reuse, click to game frame creation took 647 and 1236 ms,
+then game startup through first draw took 748 and 640 ms respectively. Both demos reached 240 fps
+in the short active samples. Ring Runner plus 100 / 1,000 / 10,000 static boxes measured
+240 / 240 / 165 fps, worst half-second p95 intervals 4.4 / 4.3 / 6.5 ms. No >50 ms intervals
+in the measured windows. Warm-up and spawning excluded. A separate run with other activity
+reached 142 fps at 10,000. Repeat measurements before setting budgets. Still need weaker hardware.
 
 ---
 
@@ -1318,3 +1399,15 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   untested on a Mac (dmg route, Gatekeeper) and behind proxies (Node fetch ignores them); baked gear's `hides`
   (hair under a helmet) and composing worn sheets off the main thread; skins (UV-mapped sprites) still an idea
   for later; GitHub checks fail on the account's billing, not the code. Everything merged into master and pushed.
+- 2026-12-11: Owner approved all of §4l. First implementation in 20db839, d66f26e, cf85acc and
+  5184383. Per-file failure tracking protects HUDs, menus, tables, inventories and pending deletes.
+  Retry checks for conflicting disk content, and a disconnected experiment editor blocks a new
+  agent reply. Existing-file checks and replacements are separate operations. A concurrent write
+  in that gap is still possible. Use a guarded main-process write for follow-up work.
+  Watched snapshots select before limiting. A 10,000-prop reproduction found the last prop
+  and sent 185 bytes instead of a 20,461-byte default snapshot. The new performance command
+  replaces the missing local speed script. Independent Node build comparisons on the two demos
+  produced matching JavaScript hashes with lookup reuse on and off.
+  Windows checks: typecheck, lint, production build, 4,571 tests passed (33 skipped), then 28
+  focused passes including the added experiment-disconnect case. UI scenarios 3, 13, 27, 36 and
+  37 passed. Simulated write failures. No live Claude calls, full UI suite or Mac run this pass.

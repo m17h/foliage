@@ -1179,8 +1179,9 @@ export class GameRuntime implements Game {
         const report = () => {
           let lines: string[] = []
           try {
-            // Paused (a title card, the paused game): colliders made since the last step are not in the queries yet.
-            if (this.paused) {
+            // Colliders made since the last physics step (a tileset that arrived while a title card holds the game at
+            // time scale 0, or the paused game) are not in the queries yet: everything on them "fell out of the world".
+            if (this.paused || this.time.scale === 0) {
               this.world.flushTilemapPhysics()
               this.physics.refreshQueries()
             }

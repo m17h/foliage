@@ -111,7 +111,7 @@ export const PALETTE_PRESETS: readonly PalettePreset[] = [
   },
   {
     id: 'golden', name: 'Golden afternoon', description: 'Low warm sun: yellow-greens, honey paths, gold light on everything.',
-    doc: { colors: { grass: '#88a53f', leaves: '#679a38', earth: '#d1a062', sand: '#e7c98b', water: '#4a98be' }, tint: '#ffc870', tintAmount: 0.14 },
+    doc: { colors: { grass: '#82a542', leaves: '#639a3b', earth: '#cfa066', sand: '#e7c98b', water: '#4a98be' }, tint: '#ffc870', tintAmount: 0.1 },
   },
   {
     id: 'autumn', name: 'Autumn', description: 'Olive grass, orange and red leaves, damp brown earth.',

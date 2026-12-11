@@ -507,32 +507,35 @@ function paintedField(o: FieldOptions, f: Field, c: Tones, rand: () => number): 
       // Large-scale tone comes from the map's ground variation (continuous across cells, so edge tiles
       // never show a seam); a full ramp step baked in here read as camouflage. Light grass is lighter.
       if (light) f.fill(mix(c.base, c.light, 0.35))
-      // Clumps of blades: a dark root, the blade, a lit tip; leaning a little, in small groups.
-      const clumpTones = (x: number, y: number) => {
-        const under = f.get(x, y)
-        const onLight = under[0] === c.light[0] && under[1] === c.light[1] && under[2] === c.light[2]
-        const onDark = (under[0] === c.half[0] && under[1] === c.half[1]) || (under[0] === c.shadow[0] && under[1] === c.shadow[1])
-        return onDark ? { root: c.shadow, mid: c.base, tip: c.light } : onLight ? { root: c.half, mid: c.base, tip: c.light } : { root: c.half, mid: c.light, tip: c.light }
-      }
+      // Tufts: a fan of blades over a shadowed root (they stand up from the ground, so a lawn reads as
+      // grass at game size, not as a flat color with specks), bigger and denser in some stretches.
+      const shadowTone = dark ? c.shadow : c.half
       const lattice = S / Math.max(2, Math.round(S / (t * 2)))
-      for (const [cx, cy] of spread(S, Math.round(area / (rich ? 80 : 60)), rich ? 6 : 4, rand)) {
-        // Blades gather in some stretches and thin out in others (a lawn is never evenly combed).
-        if (fbm(cx, cy, lattice, S, o.seed + 47, 2) < 0.46) continue
-        const blades = 2 + Math.floor(rand() * (rich ? 3 : 2))
-        const tones = clumpTones(cx, cy)
+      const tuft = (cx: number, cy: number, blades: number, tall: number) => {
         const lean = rand() < 0.5 ? -1 : 1
+        // The root: a short dark row under the fan.
+        for (let i = -Math.floor(blades / 2) - 1; i <= Math.floor(blades / 2) + 1; i++) f.set(cx + i, cy + 1, shadowTone)
         for (let b = 0; b < blades; b++) {
-          const x = cx + (b - (blades - 1) / 2) * 2 + (rand() < 0.3 ? lean : 0)
-          const h = rich ? 2 + Math.floor(rand() * 3) : 2 + Math.floor(rand() * 2)
-          const bl = b === 0 ? -1 : b === blades - 1 ? 1 : 0
-          f.set(Math.round(x), cy, tones.root)
-          for (let k = 1; k < h; k++) f.set(Math.round(x + (k === h - 1 ? bl : 0)), cy - k, k === h - 1 ? tones.tip : tones.mid)
+          const off = b - (blades - 1) / 2
+          const h = Math.max(2, Math.round(tall - Math.abs(off) * 0.9 + (rand() - 0.5) * 1.5))
+          const tip = Math.sign(off) || (rand() < 0.5 ? lean : 0)
+          for (let k = 0; k < h; k++) {
+            const x = Math.round(cx + off + (k >= h - 2 ? tip : 0))
+            f.set(x, cy - k, k === 0 ? shadowTone : k === h - 1 ? c.light : k >= h - 2 && !dark ? c.light : light ? c.base : mix(c.base, c.light, 0.5))
+          }
         }
       }
-      // A few single lit blades between the clumps (fine grain, never a stipple).
-      for (const [x, y] of spread(S, Math.round(area / (rich ? 260 : 200)), rich ? 6 : 4, rand)) {
+      for (const [cx, cy] of spread(S, Math.round(area / (rich ? 46 : 40)), rich ? 5 : 4, rand)) {
+        // Thick in some stretches, thin in others (a lawn is never evenly combed).
+        const n = fbm(cx, cy, lattice, S, o.seed + 47, 2)
+        if (n < 0.4) continue
+        const big = n > 0.55 && rand() < 0.6
+        tuft(cx, cy, rich ? (big ? 5 : 3) : big ? 3 : 2, rich ? (big ? 5 : 3) : big ? 3 : 2)
+      }
+      // Fine grain between them: single lit blades with a dark foot.
+      for (const [x, y] of spread(S, Math.round(area / (rich ? 140 : 110)), rich ? 5 : 4, rand)) {
         f.set(x, y, c.light)
-        f.set(x, y + 1, dark ? c.shadow : c.half)
+        f.set(x, y + 1, shadowTone)
       }
       return true
     }

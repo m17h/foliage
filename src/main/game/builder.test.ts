@@ -113,6 +113,17 @@ describe('esbuild runner', () => {
     expect(map.sources.some((s) => s.endsWith('boot.ts'))).toBe(true)
   })
 
+  it('maps engine imports to the installed shared folder even with a project tsconfig and a shadow package', async () => {
+    const { result } = await build({
+      'tsconfig.json': JSON.stringify({ compilerOptions: { paths: { '@shared/*': ['./fake/*'] } } }),
+      'fake/play.ts': "export const GAME_CHANNEL = 'fake-channel'",
+      'node_modules/@shared/play/index.js': "exports.GAME_CHANNEL = 'shadow-channel'",
+    })
+    expect(result.errors).toEqual([])
+    expect(result.js).not.toMatch(/fake-channel|shadow-channel/)
+    expect(JSON.parse(result.map!).sources).toContainEqual(expect.stringMatching(/shared\/play\.ts$/))
+  })
+
   it('bundles behaviors, the entry, project imports and engine packages once', async () => {
     const { result, projectRoot } = await build({
       'behaviors/Spin.ts': `import { defineBehavior } from 'engine'\nimport { Vector3 } from 'three'\nimport { helper } from '../lib/helper'\nexport default defineBehavior({ name: 'Spin', v: new Vector3(), helper })\n`,

@@ -16,7 +16,7 @@ import type { EnginePaths } from './engine-paths'
 import { ENTRY_SPECIFIER, generateEntrySource, pickEntryFile, scanBehaviorFiles } from './entry'
 import { scanDataFiles, scanFilterFiles, scanObjectFiles } from './object-files'
 import { toBuildMessages, type MessageContext } from './messages'
-import { gamePlugin, isInside } from './resolve'
+import { gamePlugin, gameTsconfig, isInside } from './resolve'
 import type { LiveBuildInfo } from '@shared/live-numbers/format'
 import { createLivePlugin } from '../live-numbers/transform'
 
@@ -136,7 +136,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
           logLevel: 'silent',
           charset: 'utf8',
           // Ignore tsconfig files found on disk (including any above the project).
-          tsconfigRaw: { compilerOptions: { useDefineForClassFields: true, verbatimModuleSyntax: false } },
+          tsconfigRaw: gameTsconfig(engine),
           define: { 'process.env.NODE_ENV': '"development"' },
           plugins: [gamePlugin({ projectRoot, engine, entrySource: () => entrySource }), ...(live ? [live.plugin] : [])],
         })

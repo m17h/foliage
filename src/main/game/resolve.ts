@@ -63,6 +63,18 @@ export interface GamePluginOptions extends ResolveContext {
   entrySource: () => string
 }
 
+// Use the same paths in Play and exports. Leave baseUrl unset so bare imports
+// still resolve as packages. The plugin checks access before esbuild maps paths.
+export function gameTsconfig(engine: EnginePaths) {
+  return {
+    compilerOptions: {
+      useDefineForClassFields: true,
+      verbatimModuleSyntax: false,
+      paths: { '@shared/*': [join(engine.sharedDir, '*').replaceAll('\\', '/')] },
+    },
+  }
+}
+
 export function gamePlugin(options: GamePluginOptions): Plugin {
   const { projectRoot, engine } = options
   return {
@@ -75,8 +87,8 @@ export function gamePlugin(options: GamePluginOptions): Plugin {
         resolveDir: projectRoot,
       }))
 
-      // Hundreds of imports of the same engine packages and shared modules resolve
-      // from just two fixed directories. Share the in-flight lookup too. Keep import
+      // Hundreds of imports of the same engine packages resolve from one
+      // fixed directory. Share the in-flight lookup too. Keep import
       // and require separate (conditional exports), and recheck on every rebuild.
       const engineResolutions = new Map<string, Promise<ResolveResult>>()
       build.onStart(() => { engineResolutions.clear() })
@@ -85,11 +97,11 @@ export function gamePlugin(options: GamePluginOptions): Plugin {
         const from = classifyImporter(args.importer, args.namespace, options)
         const again = (path: string, resolveDir: string) =>
           build.resolve(path, { kind: args.kind, resolveDir, importer: args.importer, pluginData: SKIP })
-        const engineImport = (path: string, resolveDir: string) => {
+        const engineImport = () => {
           const key = `${args.kind}:${args.path}`
           let pending = engineResolutions.get(key)
           if (!pending) {
-            pending = again(path, resolveDir)
+            pending = again(args.path, dirname(engine.nodeModulesDir))
             engineResolutions.set(key, pending)
           }
           return pending
@@ -101,7 +113,7 @@ export function gamePlugin(options: GamePluginOptions): Plugin {
         if (args.path === 'engine') return { path: join(engine.runtimeDir, 'index.ts') }
 
         if (isEnginePackage(args.path)) {
-          const result = await engineImport(args.path, dirname(engine.nodeModulesDir))
+          const result = await engineImport()
           if (result.errors.length || !isInside(engine.nodeModulesDir, result.path)) {
             return { errors: [{ text: `The engine package "${args.path}" could not be loaded. The engine installation may be incomplete.` }] }
           }
@@ -112,9 +124,7 @@ export function gamePlugin(options: GamePluginOptions): Plugin {
           if (from !== 'engine') {
             return { errors: [{ text: `"${args.path}" is internal to the engine. Game code imports the engine API from "engine".` }] }
           }
-          const result = await engineImport(`./${args.path.slice('@shared/'.length)}`, engine.sharedDir)
-          if (result.errors.length) return { errors: result.errors.map((e) => ({ text: e.text })) }
-          return { path: result.path }
+          return undefined
         }
 
         if (from !== 'project') return undefined

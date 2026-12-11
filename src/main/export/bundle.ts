@@ -17,7 +17,7 @@ import { engineFolderLabels } from '../game/builder'
 import { ENTRY_SPECIFIER, generateEntrySource, pickEntryFile, scanBehaviorFiles } from '../game/entry'
 import { toBuildMessages } from '../game/messages'
 import { scanDataFiles, scanFilterFiles, scanObjectFiles } from '../game/object-files'
-import { gamePlugin } from '../game/resolve'
+import { gamePlugin, gameTsconfig } from '../game/resolve'
 
 /** A file of code loaded on demand (`engine/<name>-<hash>.js`, next to game.js). */
 export interface ExportChunk {
@@ -84,7 +84,7 @@ export async function buildExportBundle(
       legalComments: 'eof',
       logLevel: 'silent',
       charset: 'utf8',
-      tsconfigRaw: { compilerOptions: { useDefineForClassFields: true, verbatimModuleSyntax: false } },
+      tsconfigRaw: gameTsconfig(engine),
       define: { 'process.env.NODE_ENV': '"production"' },
       plugins: [gamePlugin({ projectRoot, engine, entrySource: () => entrySource })],
     })

@@ -84,7 +84,7 @@ def main():
         "project": project, "script": os.path.join(project, script_rel), "scriptRel": script_rel, "stem": stem, "lib": lib,
         "report": report, "previewDir": os.path.join(run_dir, "previews"), "previews": not a.no_previews,
         "open": None, "imports": imports, "writableRoots": [run_dir, profile], "replaceable": [],
-        "protected": ["foliage.project.json", ".foliage", ".git", "age.project.json", ".age"],
+        "protected": ["foliage.project.json", ".foliage", ".git"],
     }
     config = os.path.join(run_dir, "run.json")
     with open(config, "w", encoding="utf-8") as f:

@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CircleAlert, RotateCw, X } from 'lucide-react'
 import type { BuiltInStatus } from '@shared/blender'
-import { Button, Collapse, Icon, IconButton, Tooltip } from '@/components/ui'
+import { Button, Collapse, Icon, IconButton } from '@/components/ui'
 import { ConnectionGlyph } from './ConnectionGlyph'
 import { useBlenderStatus, useConnectionsStore } from './store'
 import { ProgressBar, isGettingBuiltIn, progressText } from './three-d-tools'
@@ -52,7 +52,7 @@ export function ToolsDownloadRow() {
             className="relative flex min-h-8 items-center gap-2 overflow-hidden rounded-md border border-line bg-panel py-1 pr-1 pl-2.5 text-xs"
           >
             {shown.kind === 'failed' ? (
-              <Icon icon={CircleAlert} size={13} className="shrink-0 text-warning" />
+              <Icon icon={CircleAlert} size={13} className="shrink-0 self-start pt-1.5 text-warning" />
             ) : (
               <span className={shown.kind === 'ready' ? 'shrink-0 text-success' : 'shrink-0 text-accent'}><ConnectionGlyph id="blender" size={13} /></span>
             )}
@@ -67,9 +67,10 @@ export function ToolsDownloadRow() {
               </>
             ) : shown.kind === 'failed' ? (
               <>
-                <Tooltip content={shown.error}>
-                  <span className="min-w-0 flex-1 truncate text-fg-muted">{shown.error}</span>
-                </Tooltip>
+                <span className="min-w-0 flex-1 py-0.5">
+                  <span className="block text-fg">Foliage’s 3D tools didn’t download.</span>
+                  <span className="line-clamp-2 text-2xs text-fg-subtle" title={shown.error}>{shown.error}</span>
+                </span>
                 <Button size="sm" variant="ghost" icon={RotateCw} onClick={() => void act('blender', 'download')}>Try again</Button>
                 <IconButton label="Hide" icon={X} size="sm" onClick={() => setDismissed(builtIn?.error ?? null)} />
               </>

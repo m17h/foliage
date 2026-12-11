@@ -1,22 +1,26 @@
-# Blender (a program on this computer)
+# Blender (Foliage's 3D tools)
 
-The agent makes 3D models with the user's own Blender through one engine tool,
+The agent makes 3D models with Blender through one engine tool,
 `mcp__engine__run_blender`, without asking where Blender is or how to run it.
-Blender appears in Settings → Connections under "On this computer".
+It is the user's own Blender when one is installed, otherwise Foliage's own
+copy, downloaded once after the user says yes (see "Foliage's own copy").
+Settings → 3D tools shows which one and its options; the product says
+"3D tools" and "3D models", and "Blender" only there and in the license.
 
 | File | What it does |
 | --- | --- |
 | `detect.ts` | Finds installations (fake-able `DetectSystem`), verifies each with `--version`, picks the newest supported release |
 | `version.ts` | Parses "Blender 4.5.3 LTS", compares, chooses (releases beat alpha/beta) |
 | `system.ts` | The real `DetectSystem` (files, folders, running programs without a shell) |
-| `service.ts` | Per-user settings (`blender.json` in user data), detection cache, cheap re-checks, the user's own installation |
+| `service.ts` | Per-user settings (`blender.json` in user data, version 3), which Blender runs (installed first, then Foliage's own), detection cache, cheap re-checks, the download job everyone waits on |
+| `managed.ts`, `managed-system.ts` | Foliage's own copy: download with resume and mirror fallback, checksum, unpack, trim, test run, atomic install (fake-able `BuiltInSystem`); `managed-fake.ts` is the development seam |
 | `run.ts` | One run end to end: validate, save the script, run, report files, facts and previews |
 | `command.ts` | Blender's arguments and clean environment |
 | `process.ts` | Child process: output cap, time limit, cancellation, whole-tree kill |
 | `output.ts` | Readable output and Python errors pointing at the script's line |
 | `outputs.ts` | Project snapshot, produced files, the replace-only-own-files manifest |
 | `tool.ts`, `guide.ts`, `reference.ts` | The agent tools, the per-turn guide, the helper reference |
-| `adapter.ts`, `index.ts` | Connections program adapter; Electron wiring and the `blender.run` / `blender.status` Engine RPC methods |
+| `adapter.ts`, `index.ts` | Program adapter (status, choose, download / cancel / remove); Electron wiring and the `blender.run` / `blender.status` Engine RPC methods |
 | `convert*.ts`, `converter.ts`, `lock.ts` | FBX / OBJ / Collada to .glb (see below) |
 | `python/` | `convert.py` (model conversion), `bootstrap.py` (guard rails, scene, script, report), `foliage.py` (the helper; scripts also see it as `age`, its name before the rename to Foliage), `preview.py` (sheets and facts) |
 
@@ -41,9 +45,49 @@ The result is cached with the executable's size and modification time. Each use
 re-checks those (no process); a changed file or a run that fails to start
 triggers full detection. While Blender is missing, the agent's turn start looks
 again at most every 30 s, so a fresh install is found by itself. A user-chosen
-installation replaces detection until they go back to automatic. Nothing is
-ever downloaded or installed, and the user's Blender settings are never read
-or written.
+installation replaces detection until they go back to automatic. The user's
+Blender settings are never read or written, and nothing is ever installed
+into their Blender.
+
+## Foliage's own copy
+
+Where no usable Blender is installed, Foliage downloads the official portable
+build pinned in `shared/blender.ts` (`BLENDER_BUILDS`: Blender 5.2.5 LTS for
+Windows x64 and Apple Silicon, 4.5.17 LTS for Intel Macs; size and SHA-256
+kept in Foliage's code) into `<userData>/blender/<version>/`, one copy per
+computer for every project. Never silently and never in the installer:
+
+- The first call that needs it (`run_blender`, or `describe_model` on a file
+  that still has to be converted) gets a "Get them" / "Not now" card in the
+  conversation (`blenderVerdict`, `download` notice). "Get them" starts the
+  download (`onAllow`) and the call waits for it (`whenReady`), then runs
+  with its own time limit. "Not now" tells Claude plainly and holds for the
+  rest of that conversation (`decline`). A download already running (Settings
+  → Download now, Assets → Get Foliage's 3D tools, another conversation) needs
+  no question: every caller waits for the same one.
+- Download (`managed.ts`): mirror after mirror (`BLENDER_MIRRORS`,
+  download.blender.org last: it often answers programs with a browser check),
+  byte ranges into `downloads/<file>.part` (resumes after Cancel, a dropped
+  connection or the app closing), 30 s stall timeout, free space checked
+  first (about 1.4 GB while installing), checksum (a wrong file is deleted and
+  the next mirror tried).
+- Install: unpack into a fresh `.install-*` folder (Windows' own `tar.exe`;
+  macOS `hdiutil attach -nobrowse -readonly` + `ditto Blender.app`, nothing
+  removed from the signed app), trim on Windows (debug symbols, GPU-only
+  kernels and denoisers, translations, pip, Cython; never
+  `cycles_kernel_oneapi_aot.dll`: blender.exe needs it to start), run
+  `blender --version`, write `foliage-install.json`, rename into place. A
+  folder without the marker is never used and is removed at the next start.
+- Errors are plain words with "Try again" (offline, checksum, disk full,
+  antivirus holding the files); the verified download is kept when unpacking
+  fails, so trying again doesn't download it again.
+- Settings → 3D tools → Remove deletes the copy (after a run in progress).
+  Older versions left by an older Foliage are removed after an update installs.
+
+Measured on Windows (2026-12-10): about 60 s from the mirrors for the 387 MB
+zip, unpack and trim included; 661 MB on disk before the GPU denoisers were
+added to the trim list (about 643 MB with them). macOS is written from the
+research's steps and tested with fakes only.
 
 ## A run
 
@@ -112,8 +156,8 @@ not found beside the file are reported. Exported like `foliage.export_glb`
 allows writes only in the run folder and the empty profile, and no network
 or other programs: the files are treated as untrusted data.
 
-Blender missing: each file says "FBX models need Blender … Settings →
-Connections" and converts by itself once Blender is found. The "Blender for
+No Blender yet: each file says it needs Foliage's 3D tools (with Get them in
+Assets) and converts by itself once they are ready, or once a Blender is found. The "Blender for
 the agent" switch doesn't stop conversions (the user's own files, not the
 agent's scripts).
 
@@ -129,11 +173,13 @@ Blender runs without asking in "Edit automatically" and "Full auto" (the
 owner's call: the agent should never have to ask to use Blender). "Ask first"
 is the mode where the user approves every action, so it asks for Blender runs
 too ("Allow for this conversation" covers every later run in the thread).
-Settings → Connections → Blender has "Ask before running Blender scripts"
+Settings → 3D tools → More has "Ask before running 3D scripts"
 (off by default) for anyone who wants it back: then "Edit automatically" asks
 once per conversation; "Full auto" still never asks. The setting lives in the
-user's `blender.json` (version 2; version 1's `allowWithoutAsking` is not
-carried over, so existing users stop being asked too). The consent card shows
+user's `blender.json` (version 3; version 2 files keep their meaning, version
+1's `allowWithoutAsking` is not carried over, so existing users stop being
+asked too). Downloading Foliage's own copy is asked separately, in every mode
+(above). The consent card shows
 Blender's version, what the run makes, the script path, and the script on
 demand.
 
@@ -143,7 +189,19 @@ demand.
 npx vitest run src/main/blender
 FOLIAGE_BLENDER_LIVE=1 FOLIAGE_BLENDER_SCRIPTS=crate,forest,hero npx vitest run src/main/blender/live.test.ts
 FOLIAGE_BLENDER_LIVE=1 FOLIAGE_BLENDER_INSTALLS=1 npx vitest run src/main/blender/live.test.ts -t installation
+FOLIAGE_BLENDER_LIVE=1 FOLIAGE_BLENDER_DOWNLOAD=<empty folder> npx vitest run src/main/blender/live.test.ts -t "own copy"
 ```
+
+The last one downloads Foliage's own copy for real (stopping and resuming it
+once), makes the crate with it on a computer that "has no Blender", and
+removes it again (`FOLIAGE_BLENDER_KEEP=1` keeps it). `npm run test:ui -- --only
+"3D tools"` covers the card, the download row and Settings with a pretend
+download (`FOLIAGE_BLENDER_FAKE_DOWNLOAD`).
+
+The Python helpers are GPL-3.0-or-later (SPDX headers): they run inside
+Blender and use its API. Foliage's own code talks to Blender only as a
+separate program (arguments, files, output), so it stays under its own
+license (docs/research/2026-12-10-blender-for-everyone.md, "License").
 
 The live test reads scripts from `.shots/blender-live/scripts/<name>.py`.
 macOS and Linux detection is tested with fakes only.

@@ -555,7 +555,7 @@ copy, merged and reviewed here):
   character's size, style and colors and checks them in every animation; recolors for variants; 3D
   items on the model's bones. Players swap gear while playing
 - Skins (UV-mapped sprites) stay an open idea for later
-- [ ] (waits for the owner's yes) **3D tools built in:** Foliage gets its own copy of Blender 5.2 LTS the first time a 3D
+- [x] (done 2026-12-10; owner's yes 2026-12-10; `src/main/blender/README.md` "Foliage's own copy") **3D tools built in:** Foliage gets its own copy of Blender 5.2 LTS the first time a 3D
   model is needed (official build from Blender's mirrors, checksum checked, ~390 MB once, run only while working).
   The composer's Blender chip goes; Settings › 3D tools keeps "Use my own Blender", ask-before-running, off and the
   license note. GPL headers on `src/main/blender/python`. Research: `docs/research/2026-12-10-blender-for-everyone.md`
@@ -1250,3 +1250,11 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   textures, UVs, skeletons and animation and can't run Claude's scripts, so not yet as capable. Real Blender run
   headless matched today's results exactly; recommended: download it on first use (plan in 4k). Recheck the light
   engines in about 6 months.
+- 2026-12-10: 3D tools built in. An installed Blender (4.2+) is still used first and nothing is downloaded; otherwise
+  the first model Claude makes (or the first FBX/OBJ to convert) asks once in the conversation, "Get them" / "Not
+  now", and downloads Blender 5.2.5 LTS (pinned with its SHA-256; Intel Macs 4.5.17) from several mirrors with
+  resume, a slim progress row and Cancel; the waiting call goes on by itself. Settings › 3D tools replaces the
+  Blender card (Download now, Remove, Use: automatic / Foliage's own / yours / Choose…, the license); the composer
+  chip lost Blender. Measured here: about 60 s for the 387 MB download, unpack and trim; the crate made with it.
+  macOS (dmg route) is written and tested with fakes only, not on a Mac. Also fixed: a project opened without
+  FBX/OBJ files never converted one added later (the converter's first empty round stuck it).

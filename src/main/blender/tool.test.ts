@@ -47,7 +47,7 @@ describe('consent', () => {
     const request = events.find((e) => e.type === 'permission-request')
     if (request?.type !== 'permission-request') throw new Error('no request')
     expect(request.connection?.program?.scriptPath).toBe('assets/models/sword.blender.py')
-    expect(request.title).toBe('Blender · Make sword.glb')
+    expect(request.title).toBe('3D model · Make sword.glb')
     permissions.respond({ requestId: request.requestId, decision: 'allow-always' })
     expect(await first).toMatchObject({ behavior: 'allow' })
     expect(permissions.granted('blender:run')).toBe(true)
@@ -88,9 +88,9 @@ describe('what the agent is told', () => {
 
 describe('chat rows and results', () => {
   it('titles the tool row plainly', () => {
-    expect(blenderToolTitle(input)).toBe('Blender · Make sword.glb')
-    expect(blenderToolTitle({ script_path: 'assets/models/tree.blender.py' })).toBe('Blender · Make tree.glb')
-    expect(toolLabel('mcp__engine__run_blender', { purpose: 'longer blade' }, resolve('p'))).toEqual({ kind: 'engine', title: 'Blender · Longer blade' })
+    expect(blenderToolTitle(input)).toBe('3D model · Make sword.glb')
+    expect(blenderToolTitle({ script_path: 'assets/models/tree.blender.py' })).toBe('3D model · Make tree.glb')
+    expect(toolLabel('mcp__engine__run_blender', { purpose: 'longer blade' }, resolve('p'))).toEqual({ kind: 'engine', title: '3D model · Longer blade' })
   })
   it('describes a run with facts the agent can check', () => {
     const result: BlenderRunResult = {

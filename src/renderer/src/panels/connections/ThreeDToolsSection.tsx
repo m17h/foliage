@@ -20,15 +20,11 @@ import { ProgressBar, canGetBuiltIn, downloadSentence, isGettingBuiltIn, progres
 
 const AUTOMATIC = 'automatic'
 
-function badge(status: ProgramStatus): { label: string; variant: BadgeVariant } {
-  const b = status.builtIn
-  if (status.state === 'found') return status.enabled ? { label: 'Ready', variant: 'success' } : { label: 'Off for Claude', variant: 'neutral' }
-  if (isGettingBuiltIn(b)) return { label: 'Downloading', variant: 'info' }
-  if (b?.state === 'failed') return { label: 'Didn’t finish', variant: 'warning' }
-  if (canGetBuiltIn(status)) return { label: 'Not downloaded', variant: 'neutral' }
-  if (status.state === 'checking') return { label: 'Checking…', variant: 'neutral' }
-  if (status.state === 'too-old' || status.state === 'broken') return { label: 'Not working', variant: 'warning' }
-  return { label: 'Not found', variant: 'neutral' }
+/** Only what the headline doesn't already say: switched off, or looking. */
+function badge(status: ProgramStatus, checking: boolean): { label: string; variant: BadgeVariant } | null {
+  if (!status.enabled) return { label: 'Off for Claude', variant: 'neutral' }
+  if (checking && status.install) return { label: 'Checking…', variant: 'neutral' }
+  return null
 }
 
 /** The first line: where the 3D tools stand, in plain words. */
@@ -65,8 +61,8 @@ export function ThreeDToolsSection() {
       <div>
         <h2 className="text-sm font-semibold text-fg">3D tools</h2>
         <p className="mt-1 text-sm text-fg-muted">
-          Claude makes 3D models with them (props, buildings, characters with animations), and FBX and OBJ files become
-          models Foliage can show. They run on this computer, only while they work; nothing is sent anywhere.
+          Claude makes 3D models with them, and FBX and OBJ files become models Foliage can show. They run on this
+          computer, only while working.
         </p>
       </div>
       {status ? <ToolsCard status={status} /> : loaded ? null : <Loading />}
@@ -96,7 +92,7 @@ function ToolsCard({ status }: { status: ProgramStatus }) {
   const ownReady = b?.state === 'ready'
   const getting = isGettingBuiltIn(b)
   const checking = status.state === 'checking' || busy === 'checking'
-  const tag = badge(status)
+  const tag = badge(status, checking)
   const chosenBroken = !install && !!status.choice && status.choice !== BUILT_IN_CHOICE && (status.state === 'broken' || status.state === 'too-old')
 
   let detail: string | null = null
@@ -123,15 +119,17 @@ function ToolsCard({ status }: { status: ProgramStatus }) {
             </p>
           ) : null}
         </div>
-        <Badge variant={tag.variant} size="md" dot={tag.variant === 'success'} className="mt-0.5 shrink-0">
-          {checking || getting ? <Spinner size={10} label={getting ? 'Downloading' : 'Checking'} /> : null}
-          {tag.label}
-        </Badge>
+        {tag ? (
+          <Badge variant={tag.variant} size="md" className="mt-0.5 shrink-0">
+            {checking ? <Spinner size={10} label="Checking" /> : null}
+            {tag.label}
+          </Badge>
+        ) : null}
       </header>
 
       <div className="flex flex-col gap-3 px-4 pt-3 pb-4">
         {getting && b ? (
-          <div className="flex flex-col gap-1.5" data-testid="three-d-tools-progress">
+          <div className="flex flex-col gap-1.5 pl-12" data-testid="three-d-tools-progress">
             <ProgressBar builtIn={b} />
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-fg-muted tabular-nums">{progressText(b)}</span>
@@ -141,12 +139,14 @@ function ToolsCard({ status }: { status: ProgramStatus }) {
             </div>
           </div>
         ) : null}
-        {b?.state === 'failed' && b.error && !install ? <Note tone="warning">{b.error}</Note> : null}
-        {error ? <Note tone="danger">{error}</Note> : null}
-        {!install && !getting && !canGetBuiltIn(status) && status.problem && !checking ? <Note tone="warning">{status.problem}</Note> : null}
-        {chosenBroken && status.problem ? <Note tone="warning">{status.problem}</Note> : null}
+        <div className="flex flex-col gap-2 pl-12 empty:hidden">
+          {b?.state === 'failed' && b.error && !install ? <Note tone="warning">{b.error}</Note> : null}
+          {error ? <Note tone="danger">{error}</Note> : null}
+          {!install && !getting && !canGetBuiltIn(status) && status.problem && !checking ? <Note tone="warning">{status.problem}</Note> : null}
+          {chosenBroken && status.problem ? <Note tone="warning">{status.problem}</Note> : null}
+        </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
+        <div className="-mt-1 flex flex-wrap items-center gap-1.5 pl-12 empty:hidden">
           {!install && !getting && canGetBuiltIn(status) && !chosenBroken ? (
             <Button size="sm" variant="primary" icon={b?.state === 'failed' ? RotateCw : Download} onClick={() => void builtInAction('blender', 'download')}>
               {b?.state === 'failed' ? 'Try again' : (b?.receivedBytes ?? 0) > 0 ? 'Go on with the download' : 'Download now'}
@@ -211,11 +211,14 @@ function MoreOptions({ status, onRemove, ownReady }: { status: ProgramStatus; on
   const usable = status.candidates.filter((c) => c.usable)
   const value = status.choice === null ? AUTOMATIC : status.choice
   const options = [
-    { value: AUTOMATIC, label: offered ? 'Automatic: your Blender if you have one, otherwise Foliage’s' : 'Automatic: the newest Blender on this computer' },
+    { value: AUTOMATIC, label: 'Automatic' },
     ...(offered ? [{ value: BUILT_IN_CHOICE, label: `Foliage’s own (Blender ${b!.version})` }] : []),
-    ...usable.map((c) => ({ value: c.path, label: `Your Blender ${c.version ?? ''} · ${c.path}` })),
-    ...(status.choice && status.choice !== BUILT_IN_CHOICE && !usable.some((c) => c.path === status.choice) ? [{ value: status.choice, label: `Your choice · ${status.choice}` }] : []),
+    ...usable.map((c) => ({ value: c.path, label: `Your Blender ${c.version ?? ''}` })),
+    ...(status.choice && status.choice !== BUILT_IN_CHOICE && !usable.some((c) => c.path === status.choice) ? [{ value: status.choice, label: 'Your chosen Blender' }] : []),
   ]
+  const hint = status.choice === null
+    ? offered ? 'Your own Blender if you have one, otherwise Foliage’s.' : 'The newest Blender on this computer.'
+    : status.choice === BUILT_IN_CHOICE ? 'Always Foliage’s own copy, even if you have Blender.' : status.choice
   const checking = status.state === 'checking' || busy === 'checking'
   return (
     <div className="flex flex-col gap-3 pt-1 pb-1">
@@ -229,7 +232,8 @@ function MoreOptions({ status, onRemove, ownReady }: { status: ProgramStatus; on
             aria-label="Which Blender Foliage uses"
           />
         </Field>
-        <div className="flex flex-wrap items-center gap-0.5 pl-[var(--field-label-width,80px)]">
+        <p className="selectable truncate pl-[var(--field-label-width,80px)] text-2xs text-fg-subtle" title={hint}>{hint}</p>
+        <div className="-ml-2 flex flex-wrap items-center gap-0.5 pl-[var(--field-label-width,80px)]">
           <Button size="sm" variant="ghost" icon={FolderSearch} loading={busy === 'choosing'} disabled={checking} onClick={() => void choose('blender', 'pick')}>Choose another…</Button>
           <Button size="sm" variant="ghost" icon={RefreshCw} disabled={checking || busy === 'choosing'} onClick={() => void check('blender')}>
             {checking ? 'Looking…' : 'Check again'}

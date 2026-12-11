@@ -245,7 +245,7 @@ describe('a conversion run', () => {
 const found = (): ProgramStatus => ({ id: 'blender', state: 'found', install, problem: null, choice: null, candidates: [], enabled: true, askBeforeRunning: false, checkedAt: 1 })
 const missing = (): ProgramStatus => ({ ...found(), state: 'not-found', install: null, problem: 'Blender isn’t installed.' })
 
-function converter(options: { blender?: () => ProgramStatus; spawn?: SpawnFn } = {}) {
+function converter(options: { blender?: () => ProgramStatus; spawn?: SpawnFn; sources?: string[] } = {}) {
   let status = options.blender ?? found
   const runs: ConvertJob[][] = []
   const states: ModelConversionsState[] = []
@@ -259,7 +259,7 @@ function converter(options: { blender?: () => ProgramStatus; spawn?: SpawnFn } =
     planFs: projectPlanFs,
     readManifest: (dir) => readFile(join(dir, '.foliage', 'model-conversions.json'), 'utf8').catch(() => null),
     writeManifest: async (dir, text) => { await mkdir(join(dir, '.foliage'), { recursive: true }); await writeFile(join(dir, '.foliage', 'model-conversions.json'), text) },
-    listSources: async () => ['assets/hero.fbx', 'assets/pillar.obj', 'assets/hero.glb', 'notes.txt'].filter(isConvertibleModelPath),
+    listSources: async () => (options.sources ?? ['assets/hero.fbx', 'assets/pillar.obj', 'assets/hero.glb', 'notes.txt']).filter(isConvertibleModelPath),
     disposeRun: (dir) => rm(dir, { recursive: true, force: true }),
     onChange: (s) => states.push(s),
     debounceMs: 5,
@@ -307,6 +307,17 @@ describe('converting in the background', () => {
     expect(runs.length).toBe(2)
   })
 
+  it('a project opened without any model files still converts one added later, and on request', async () => {
+    // (It used to stay stuck: the empty first round finished before it was stored, so nothing ran again.)
+    const { c } = converter({ sources: [] })
+    await c.open(root)
+    await put('assets/hero.fbx', 'later')
+    c.fileChanged({ path: 'assets/hero.fbx', kind: 'added', isDirectory: false })
+    await c.idle()
+    expect(await read('assets/hero.glb')).toBe('GLB:later')
+    expect(await c.convert('assets/hero.fbx')).toMatchObject({ state: 'done' })
+  })
+
   it('never overwrites a .glb that was there first or changed by hand; "Convert again" does', async () => {
     await put('assets/hero.glb', 'hand made')
     await put('assets/hero.fbx', 'hero')
@@ -352,7 +363,7 @@ describe('converting in the background', () => {
     expect(item.message).toMatch(/^FBX models need Blender .*Settings → 3D tools/)
     // Where Foliage has its own copy, the file says it waits for that download instead.
     expect(needsBlenderMessage('assets/hero.fbx', { state: 'absent', version: '5.2.5 LTS', downloadBytes: 405_726_688, receivedBytes: 0, diskBytes: 1, error: null }))
-      .toBe('FBX models need Foliage’s 3D tools to become a .glb (one download, about 390 MB). It converts by itself once they’re ready.')
+      .toBe('Needs Foliage’s 3D tools to become a .glb (one download, about 390 MB); it converts by itself once they’re ready.')
     expect(states.at(-1)!.blenderReady).toBe(false)
     const asked = await c.convert('assets/hero.fbx')
     expect(asked.state).toBe('needs-blender')

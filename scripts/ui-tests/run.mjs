@@ -92,6 +92,7 @@ for (const scenario of picked) {
     projectsDir: join(dir, 'projects'),
     shotBase: join(outDir, slug),
     logFile: join(outDir, `${slug}.log`),
+    ...(scenario.env ? { env: scenario.env } : {}),
   })
   const t = { app, dir, projectsDir: join(dir, 'projects'), root }
   const begin = Date.now()

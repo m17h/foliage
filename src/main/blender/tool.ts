@@ -127,7 +127,7 @@ export function blenderNotice(input: unknown, install: Pick<BlenderInstall, 'ver
   return {
     connection: 'blender',
     service: 'Blender',
-    action: title.replace(/^Blender · /, ''),
+    action: title.replace(/^3D model · /, ''),
     subject: null,
     spends: false,
     changesLibrary: false,

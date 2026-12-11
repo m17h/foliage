@@ -481,6 +481,129 @@ export const scenarios = [
     },
   },
   {
+    name: '3D tools: Claude asks once before the download, Not now holds for the conversation, Get them downloads and the call goes on, Settings in each state',
+    // No Blender on this computer, and a small pretend download instead of 390 MB.
+    env: { FOLIAGE_BLENDER_FAKE: 'missing', FOLIAGE_BLENDER_FAKE_DOWNLOAD: '1', FOLIAGE_BLENDER_FAKE_DOWNLOAD_MS: '7000' },
+    timeoutMs: 240_000,
+    async run(t) {
+      const { app } = t
+      const A = `${S}.agent.getState()`
+      const C = 'window.__foliageConnections.getState()'
+      const builtIn = `${C}.state?.programs?.find((p) => p.id === 'blender')?.builtIn`
+      const idle = `!${A}.threads.some((x) => x.running || x.finishing)`
+      await newProject(t, '3d')
+      await app.waitFor(`${builtIn}?.state === 'absent'`, 'the 3D tools to be known as not downloaded')
+      // Making 3D models just works: no Blender chip in the composer.
+      expect(await app.eval(`!document.querySelector('[data-testid=connections-chip]')`), 'The composer still shows a connections chip without any service connected.')
+
+      const crate = ['tool:run_blender', { purpose: 'Make crate.glb', script_path: 'assets/models/crate.blender.py', script: 'foliage.box("Crate", size=(1, 1, 1))\nfoliage.export_glb()' }]
+      const askCard = `document.querySelector('[data-testid=three-d-tools-ask]')`
+      /** A reply sent with a real Enter whose engine calls are scripted (it may wait on a card). */
+      const items = `${A}.threads.find((x) => x.id === ${A}.activeThreadId).items.length`
+      const send = async (text) => {
+        const before = await app.eval(items)
+        await app.call('dev:scriptNext', { calls: [crate] })
+        await app.click(`[data-agent-panel] textarea`)
+        await app.type(text)
+        await app.key('Enter')
+        await app.waitFor(`${items} > ${before}`, 'the message to be sent')
+      }
+      const results = async () => {
+        await app.waitFor(idle, 'the reply to finish', 60_000)
+        return app.call('dev:scriptResults')
+      }
+
+      // 1. Claude needs them: the card asks; "Not now" tells Claude plainly.
+      await send('Make a wooden crate model')
+      await app.waitFor(askCard, 'the card asking for the 3D tools')
+      const card = await app.eval(`${askCard}.innerText`)
+      expect(/Claude needs Foliage’s 3D tools to make this model/.test(card) && /about 390 MB/.test(card), `The card says: ${card}`)
+      await settledShot(app, 'ask-card')
+      await app.click({ text: 'Not now', selector: '[data-testid=three-d-tools-ask] button' })
+      const r1 = (await results())?.[0]
+      expect(r1?.denied && /chose not to download Foliage's 3D tools/.test(r1.text), `Claude was told: ${JSON.stringify(r1)}`)
+      expect(await app.eval(`${builtIn}.state`) === 'absent', 'Not now started a download.')
+      // 2. The same conversation doesn't ask again.
+      await send('Make it anyway')
+      const r2 = (await results())?.[0]
+      expect(r2?.denied, `A second call in the same conversation was not refused: ${JSON.stringify(r2)}`)
+      expect(await app.eval(`!${askCard}`), 'The card asked again in the same conversation.')
+
+      // 3. Settings → 3D tools: not downloaded yet, with the license behind More.
+      await app.eval(`${C}.setOpen(true, '3d-tools')`)
+      const headline = `document.querySelector('[data-testid=three-d-tools-headline]')?.textContent`
+      await app.waitFor(`${headline} === 'Not downloaded yet'`, 'Settings to say the 3D tools are not downloaded')
+      await settledShot(app, 'settings-not-downloaded')
+      await app.click(`[data-more='settings.3d-tools']`)
+      await app.waitFor(`document.querySelector('[data-testid=blender-license]')?.innerText.includes('GNU GPL')`, 'the license note')
+      await settledShot(app, 'settings-more')
+      await app.click(`[data-more='settings.3d-tools']`)
+      await app.key('Escape')
+      await app.waitFor(`!${C}.open`, 'Settings to close')
+
+      // 4. A new conversation: "Get them" downloads (a slim row shows how far) and the call goes on by itself.
+      const firstThread = await app.eval(`${A}.activeThreadId`)
+      await app.click(`[data-agent-panel] button[aria-label='New conversation']`)
+      await app.waitFor(`${A}.activeThreadId !== ${JSON.stringify(firstThread)}`, 'a new conversation')
+      await send('Make a wooden crate model')
+      await app.waitFor(askCard, 'the card in the new conversation')
+      await app.click({ text: 'Get them', selector: '[data-testid=three-d-tools-ask] button' })
+      await app.waitFor(`document.querySelector('[data-testid=three-d-tools-download][data-kind=progress]') && ${builtIn}.receivedBytes > ${builtIn}.downloadBytes * 0.25`, 'the download row with progress', 30_000)
+      const row = await app.eval(`document.querySelector('[data-testid=three-d-tools-download]').innerText`)
+      expect(/Downloading Foliage’s 3D tools/.test(row) && /MB of 387 MB · \d+%/.test(row), `The download row says: ${row}`)
+      expect(await app.eval(`!(${idle})`), 'The reply did not wait for the download.')
+      await app.shot('download-row')
+      // Settings while it downloads: the same progress, with Cancel.
+      await app.eval(`${C}.setOpen(true, '3d-tools')`)
+      await app.waitFor(`document.querySelector('[data-testid=three-d-tools-progress]')`, 'the progress in Settings')
+      await settledShot(app, 'settings-downloading')
+      await app.key('Escape')
+      const r3 = (await results())?.[0]
+      // The stand-in program can't really run Blender: what matters is that the call waited for the download and went on.
+      expect(r3 && !r3.denied && !/not downloaded/.test(r3.text ?? ''), `The call did not wait for the download: ${JSON.stringify(r3)}`)
+      expect(await app.eval(`${builtIn}.state`) === 'ready', 'The 3D tools are not ready after the call went on.')
+      await app.waitFor(`document.querySelector('[data-testid=three-d-tools-download][data-kind=ready]')`, 'the row to say they are ready')
+      await app.shot('download-ready')
+
+      // 5. Settings: ready, then Remove frees the space (asks first).
+      await app.eval(`${C}.setOpen(true, '3d-tools')`)
+      await app.waitFor(`${headline} === 'Ready: Foliage’s 3D tools'`, 'Settings to say the 3D tools are ready')
+      await settledShot(app, 'settings-ready')
+      await app.click({ text: 'Remove', selector: '[data-program=blender] button' })
+      await app.click({ text: 'Remove', selector: '[role=alertdialog] button' })
+      await app.waitFor(`${builtIn}.state === 'absent' && ${headline} === 'Not downloaded yet'`, 'the copy to be removed')
+    },
+  },
+  {
+    name: '3D tools offline: an FBX in Assets offers the download, it fails in plain words with Try again, in Assets, Settings and the conversation',
+    env: { FOLIAGE_BLENDER_FAKE: 'missing', FOLIAGE_BLENDER_FAKE_DOWNLOAD: 'offline' },
+    async run(t) {
+      const { app } = t
+      const C = 'window.__foliageConnections.getState()'
+      const builtIn = `${C}.state?.programs?.find((p) => p.id === 'blender')?.builtIn`
+      const folder = await newProject(t, '3d')
+      await app.waitFor(`${builtIn}?.state === 'absent'`, 'the 3D tools to be known as not downloaded')
+      // An FBX dropped into the project waits for the 3D tools, and says so.
+      mkdirSync(join(folder, 'assets'), { recursive: true })
+      writeFileSync(join(folder, 'assets', 'hero.fbx'), 'Kaydara FBX Binary (a stand-in)')
+      await app.call('editor.run', { id: 'panel.bottom' })
+      await app.doubleClick(`[role=option][data-path="assets"]`, 30_000)
+      await app.click(`[role=option][data-path="assets/hero.fbx"]`, 30_000)
+      const status = `document.querySelector('[data-testid=model-conversion-status]')?.textContent ?? ''`
+      await app.waitFor(`/Needs Foliage’s 3D tools .*about 390 MB/.test(${status})`, 'the file to say it waits for the 3D tools')
+      await settledShot(app, 'assets-needs-tools')
+      // Offline: the download fails in plain words, with Try again, wherever it shows.
+      await app.click({ text: 'Get Foliage’s 3D tools' })
+      await app.waitFor(`${builtIn}.state === 'failed'`, 'the download to fail')
+      await app.waitFor(`document.querySelector('[data-testid=three-d-tools-download][data-kind=failed]')?.innerText.includes('internet connection')`, 'the conversation row to say why')
+      await app.shot('download-failed')
+      await app.eval(`${C}.setOpen(true, '3d-tools')`)
+      await app.waitFor(`${C}.open && document.querySelector('[data-program=blender]')?.innerText.includes('internet connection')`, 'Settings to say why')
+      await app.waitFor(`[...document.querySelectorAll('[data-program=blender] button')].some((b) => b.textContent === 'Try again')`, 'Try again in Settings')
+      await settledShot(app, 'settings-failed')
+    },
+  },
+  {
     name: 'AI conversations: reasoning level, a second one with its own, tabs, the queue, rename in the list, kept when the project opens again, delete',
     async run(t) {
       const { app } = t

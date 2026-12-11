@@ -65,12 +65,11 @@ const FINAL: ReadonlySet<ModelConversionState> = new Set(['done', 'failed', 'nee
 
 /** Why a file waits: Foliage's own 3D tools aren't downloaded (where they exist), or no Blender at all. */
 export function needsBlenderMessage(source: string, builtIn?: BuiltInStatus): string {
-  const label = modelFormatLabel(source)
   if (builtIn && builtIn.state !== 'unavailable' && builtIn.state !== 'ready') {
-    if (builtIn.state === 'downloading' || builtIn.state === 'installing') return `Waiting for Foliage’s 3D tools to download; it converts by itself once they’re ready.`
-    return `${label} models need Foliage’s 3D tools to become a .glb (one download, ${aboutBytes(builtIn.downloadBytes)}). It converts by itself once they’re ready.`
+    if (builtIn.state === 'downloading' || builtIn.state === 'installing') return 'Waits for Foliage’s 3D tools (downloading); it converts by itself once they’re ready.'
+    return `Needs Foliage’s 3D tools to become a .glb (one download, ${aboutBytes(builtIn.downloadBytes)}); it converts by itself once they’re ready.`
   }
-  return `${label} models need Blender (free) to become a .glb the engine can show. Install it, or choose one in Settings → 3D tools; waiting files convert by themselves once it is found.`
+  return `${modelFormatLabel(source)} models need Blender (free) to become a .glb the engine can show. Install it, or choose one in Settings → 3D tools; waiting files convert by themselves once it is found.`
 }
 
 export class ModelConverter {
@@ -221,9 +220,12 @@ export class ModelConverter {
   }
 
   private kick(): void {
-    if (this.working) return
+    // Nothing to do: no job (one with nothing to await would finish before it is stored, and
+    // `working` would then never be cleared: nothing would convert again).
+    if (this.working || !this.pending.size) return
     const generation = this.generation
     this.working = (async () => {
+      await Promise.resolve()
       try {
         while (this.pending.size && generation === this.generation) await this.step(generation)
       } catch (error) {

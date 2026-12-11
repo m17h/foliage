@@ -66,13 +66,13 @@ export function blenderScriptStem(path: string): string {
   return file.toLowerCase().endsWith(BLENDER_SCRIPT_SUFFIX) ? file.slice(0, -BLENDER_SCRIPT_SUFFIX.length) : file.replace(/\.py$/i, '')
 }
 
-/** Chat row title: "Blender · Make sword.glb", from the call's purpose or its script. */
+/** Chat row title: "3D model · Make sword.glb", from the call's purpose or its script (the product says "3D", not "Blender"). */
 export function blenderToolTitle(input: unknown): string {
   const p = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
   const purpose = typeof p.purpose === 'string' ? p.purpose.trim().replace(/\s+/g, ' ') : ''
-  if (purpose) return `Blender · ${purpose.charAt(0).toUpperCase()}${purpose.slice(1)}`.slice(0, 120)
+  if (purpose) return `3D model · ${purpose.charAt(0).toUpperCase()}${purpose.slice(1)}`.slice(0, 120)
   const script = typeof p.script_path === 'string' ? p.script_path : ''
-  return script ? `Blender · Make ${blenderScriptStem(script)}.glb` : 'Blender · Run script'
+  return script ? `3D model · Make ${blenderScriptStem(script)}.glb` : '3D model · Run script'
 }
 
 /** `run_blender` input, as the agent sends it. */

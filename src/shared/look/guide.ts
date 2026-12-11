@@ -67,7 +67,10 @@ depth, so ordinary models read as pixel art from any camera angle. Fields:
 \`height\` art pixels from top to bottom of the screen (90-1080, default 270;
 180 chunky, 360 fine), \`outline\` 0-1 (dark lines where something stands in
 front of what is behind), \`edges\` 0-1 (light lines on ridges and corners),
-\`shades\` 0-16 (light in that many tones, 0 smooth; 3-6 looks hand-shaded).
+\`shades\` 0-16 (every lamp, torch and the sun lights in that many tones,
+like a short shading ramp, default 4; the colors and textures themselves stay as they are;
+0 smooth), \`texture\` 0-1 (plain-colored surfaces painted in clusters of a darker,
+cooler and a lighter, warmer tone at the art-pixel size, so flat facets read as painted).
 Bold shapes, flat or simply textured colors and a clear key light read best;
 details under one art pixel vanish, so make props chunky. Pair it with
 \`AngleCamera\` (topic \`characters\`) on an orthographic camera, which is

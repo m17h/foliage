@@ -146,8 +146,13 @@ export const PixelLookSchema = z.object({
   outline: unit(0.45),
   /** Light lines along creases and edges inside shapes (roof ridges, box corners): 0 none, 1 strong. */
   edges: unit(0.25),
-  /** Light falls in this many steps of brightness, like shading drawn in a few tones; 0 smooth. */
-  shades: z.number().int().min(0).max(16).default(0),
+  /**
+   * Every light (sun, lamps, torches) reaches surfaces in this many steps of brightness, like shading drawn
+   * with a short ramp; 0 smooth. Colors and textures themselves are not stepped (world/pixel-light.ts).
+   */
+  shades: z.number().int().min(0).max(16).default(4),
+  /** Plain-colored surfaces (no picture of their own) painted in clusters of a few tones at the art-pixel size: 0 flat, 1 strong. */
+  texture: unit(0),
 })
 export type PixelLook = z.infer<typeof PixelLookSchema>
 

@@ -181,7 +181,7 @@ installIndoorLight()
 /** Hands a shader the indoor uniforms and turns the code on (fog.ts's default onBeforeCompile and injectWorldFog call it). */
 export function injectIndoorLight(shader: { uniforms: Record<string, { value: unknown }>; fragmentShader: string }): void {
   Object.assign(shader.uniforms, worldIndoorUniforms)
-  if (!shader.fragmentShader.startsWith('#define WORLD_INDOOR')) shader.fragmentShader = '#define WORLD_INDOOR\n' + shader.fragmentShader
+  if (!shader.fragmentShader.includes('#define WORLD_INDOOR\n')) shader.fragmentShader = '#define WORLD_INDOOR\n' + shader.fragmentShader
 }
 
 // --- the cover map ----------------------------------------------------------------------

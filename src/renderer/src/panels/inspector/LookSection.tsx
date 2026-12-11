@@ -278,7 +278,7 @@ function IndoorRows({ environment }: { environment: Environment }) {
 
 /**
  * 3D drawn as pixel art (2.5D). The switch and how chunky the pixels are stay in view (a big
- * creative choice); outlines, inner edges and shading steps sit under More.
+ * creative choice); outlines, inner edges, shading steps and painted texture sit under More.
  */
 function PixelRows({ environment, detail }: { environment: Environment; detail: boolean }) {
   const pixels = environment.pixels
@@ -289,6 +289,7 @@ function PixelRows({ environment, detail }: { environment: Environment; detail: 
         <LookSlider label="Outlines" hint="Dark lines around shapes, where something stands in front of what is behind it" value={pixels.outline} undo="Change pixel outlines" patch={(v) => ({ pixels: { outline: v } })} />
         <LookSlider label="Inner edges" hint="Light lines along ridges and corners inside shapes (roof tops, box edges)" value={pixels.edges} undo="Change inner edges" patch={(v) => ({ pixels: { edges: v } })} />
         <LookSlider label="Shading steps" hint="Light falls in this many tones, like hand-drawn shading (0 smooth)" value={pixels.shades} min={0} max={12} step={1} precision={0} undo="Change shading steps" patch={(v) => ({ pixels: { shades: Math.round(v) } })} />
+        <LookSlider label="Painted texture" hint="Plain-colored surfaces painted in small clusters of a darker and a lighter tone, at the size of the art pixels (0 flat)" value={pixels.texture ?? 0} undo="Change painted texture" patch={(v) => ({ pixels: { texture: v } })} />
       </Group>
     )
   }

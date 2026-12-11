@@ -16,6 +16,7 @@
  */
 import { Material, ShaderChunk, Vector3, Vector4 } from 'three'
 import { injectIndoorLight } from './indoor'
+import { injectPixelLight } from './pixel-light'
 
 const parsVertex = /* glsl */ `
 #ifdef USE_FOG
@@ -137,7 +138,11 @@ const cloudShadowLights = /* glsl */ `
 export function injectWorldFog(shader: { uniforms: Record<string, { value: unknown }>; fragmentShader?: string }): void {
   Object.assign(shader.uniforms, worldFogUniforms)
   // Indoor light (indoor.ts) comes with the same uniforms.
-  if (typeof shader.fragmentShader === 'string') injectIndoorLight(shader as { uniforms: Record<string, { value: unknown }>; fragmentShader: string })
+  if (typeof shader.fragmentShader === 'string') {
+    injectIndoorLight(shader as { uniforms: Record<string, { value: unknown }>; fragmentShader: string })
+    // Stepped light for the 3D pixel look (pixel-light.ts) likewise.
+    injectPixelLight(shader as { uniforms: Record<string, { value: unknown }>; fragmentShader: string })
+  }
 }
 
 let installed = false
@@ -155,6 +160,7 @@ export function installWorldFog(): void {
   Material.prototype.onBeforeCompile = function worldFogCompile(shader: { uniforms: Record<string, { value: unknown }>; fragmentShader: string }) {
     Object.assign(shader.uniforms, worldFogUniforms)
     injectIndoorLight(shader)
+    injectPixelLight(shader)
   }
 }
 

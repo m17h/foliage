@@ -8,6 +8,7 @@ import { openBakeScreen } from '@/panels/bake/session'
 import { bakeController } from './controller'
 import { contactSheet, pictureDataUrl, stack } from './previews'
 import type { PreparedBake, SequenceOut } from './engine'
+import { describeDressed, dressedSequences } from './gear-view'
 
 function sheetsOf(p: PreparedBake, sequences: readonly SequenceOut[], scale: number) {
   const out: Record<string, string> = {}
@@ -49,6 +50,18 @@ export function installBakeDevHook(): void {
         sequenceMs: report.sequences.map((s) => Math.round(s.ms)),
         sheets: sheetsOf(report.prepared, report.sequences, options.scale ?? 4),
       }
+    },
+    /** The character wearing gear (slot -> "table/id"): a contact sheet per animation (rows = directions) and facts. */
+    async gear(recipePath: string, worn: Record<string, string>, options: { scale?: number; animations?: string[] } = {}) {
+      const recipe = await c.readRecipe(recipePath)
+      const { prepared } = await c.prepare(recipePath, recipe)
+      const dressed = await dressedSequences(c.engine, prepared, worn, { animations: options.animations })
+      const sheets: Record<string, string> = {}
+      for (const animation of new Set(dressed.sequences.map((s) => s.animation))) {
+        const rows = dressed.sequences.filter((s) => s.animation === animation)
+        sheets[animation] = pictureDataUrl(contactSheet(rows.map((s) => ({ frames: s.rgba })), prepared.canvas.width, prepared.canvas.height, { scale: options.scale ?? 4 }))
+      }
+      return { sheets, facts: describeDressed(dressed), canvas: prepared.canvas, directions: prepared.directions.map((d) => d.name), status: c.statusOf(recipePath) }
     },
     /** Opens the pixel-art screen for a model or recipe. */
     open: (target: { modelPath?: string; recipePath?: string }) => openBakeScreen(target),

@@ -96,3 +96,32 @@ export function boneSpellings(slot: string): RegExp[] {
   const word = base === 'spine' ? '(spine|chest)' : base === 'pelvis' ? '(pelvis|hips)' : base === 'thigh' ? '(thigh|upleg|upperleg)' : base
   return side ? [new RegExp(`${word}[._ -]?${side}$`, 'i'), new RegExp(`${side}[._ -]?${word}$`, 'i'), new RegExp(`${side}.*${word}|${word}.*${side}`, 'i')] : [new RegExp(`^${word}$`, 'i'), new RegExp(word, 'i')]
 }
+
+/** The mount of a slot from a model's `gear` (else the guess from `shows`) with only `item`'s fit; null when not shown. */
+export function mountForItem(gear: unknown, slot: string, hint: string, item: string): { mount: ModelGearMount; guessed: boolean } | null {
+  const own = readModelGear(gear)[slot]
+  if (own?.show === false) return null
+  const mount = own ?? guessModelMount(slot, hint || slot)
+  if (!mount || !mount.bone.length) return null
+  const fit = mount.fits?.[item]
+  const { fits: _fits, ...rest } = mount
+  void _fits
+  return { mount: fit ? { ...rest, fits: { [item]: fit } } : rest, guessed: !own }
+}
+
+/**
+ * A model's `gear` with one item's fit in a slot (null or empty: the fit removed). A guessed place is written
+ * too, so the fit has a bone; everything else in `gear` is kept.
+ */
+export function gearWithFit(gear: unknown, slot: string, item: string, mount: ModelGearMount, fit: ModelGearFit | null): Record<string, unknown> {
+  const out = { ...(isObject(gear) ? gear : {}) } as Record<string, unknown>
+  const had = out[slot]
+  const own: Record<string, unknown> = isObject(had) ? { ...had } : { bone: mount.bone.length === 1 ? mount.bone[0] : mount.bone, ...(mount.at ? { at: mount.at } : {}), ...(mount.rot ? { rot: mount.rot } : {}), ...(mount.scale ? { scale: mount.scale } : {}) }
+  const fits = { ...(isObject(own.fits) ? own.fits : {}) } as Record<string, unknown>
+  if (fit && (fit.at || fit.rot || fit.scale !== undefined)) fits[item] = fit
+  else delete fits[item]
+  if (Object.keys(fits).length) own.fits = fits
+  else delete own.fits
+  out[slot] = own
+  return out
+}

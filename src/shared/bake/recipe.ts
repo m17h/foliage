@@ -135,11 +135,19 @@ export const BakeRecipeSchema = z.strictObject({
   /** Painted corrections (see BakeFixSchema). */
   fixes: z.array(BakeFixSchema).max(512).default([]),
   /**
+   * Gear baked as layers over the character (docs/design/2026-12-10-baked-gear.md): false for none, or
+   * "slot=table/id" entries for only those. Left out: every item with a worn model that a slot that shows
+   * takes (models with a skeleton).
+   */
+  gear: z.union([z.literal(false), z.array(z.string().min(3).max(200)).max(256)]).optional(),
+  /** Extra pixels around each frame for gear reaching outside the character (written by the editor). */
+  room: z.strictObject({ side: z.number().int().min(0).max(256), top: z.number().int().min(0).max(256), bottom: z.number().int().min(0).max(256) }).optional(),
+  /**
    * The files this recipe writes, relative to its folder. Written by the
    * editor on the first bake; re-bakes replace exactly these and nothing else.
    */
   outputs: z
-    .strictObject({ image: z.string().min(1).max(200), normalMap: z.string().min(1).max(200), sheet: z.string().min(1).max(200) })
+    .strictObject({ image: z.string().min(1).max(200), normalMap: z.string().min(1).max(200), sheet: z.string().min(1).max(200), gear: z.string().min(1).max(200).optional() })
     .optional(),
   /** Fingerprint of what the outputs were made from (written by the editor); a different one means bake again. */
   baked: z.string().max(80).optional(),

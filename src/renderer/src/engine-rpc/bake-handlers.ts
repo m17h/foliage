@@ -6,6 +6,7 @@ import { isModelPath } from '@shared/scene'
 import { bakeController, type BakeReport } from '@/bake/controller'
 import type { PreparedBake, SequenceOut } from '@/bake/engine'
 import { contactSheet, pictureBase64, stack, type Picture } from '@/bake/previews'
+import { describeDressed, dressedSequences } from '@/bake/gear-view'
 
 type Handlers = { [M in keyof BakeRpcMethods]: (params: BakeRpcMethods[M]['params']) => Promise<BakeRpcMethods[M]['result']> }
 
@@ -118,7 +119,7 @@ export const bakeHandlers: Handlers = {
     await c.saveRecipe(path, next, { bake: false })
     return result(await c.bakeQueued(path))
   },
-  async 'bake.preview'({ recipe, animation, direction, scale, stability }) {
+  async 'bake.preview'({ recipe, animation, direction, scale, stability, gear }) {
     const path = recipePathOf(recipe)
     const c = bakeController()
     const r = await c.readRecipe(path)
@@ -126,6 +127,27 @@ export const bakeHandlers: Handlers = {
     const anim = animation ?? prepared.animations.find((a) => /walk|run/i.test(a)) ?? prepared.animations[0]!
     if (!prepared.animations.includes(anim)) throw new Error(`No animation "${anim}" in this bake (it has: ${prepared.animations.join(', ')}).`)
     if (direction && !prepared.directions.some((d) => d.name === direction)) throw new Error(`No direction "${direction}" (it has: ${prepared.directions.map((d) => d.name || '(one facing)').join(', ')}).`)
+    if (gear && Object.keys(gear).length) {
+      // Wearing items: every animation in the default (or given) direction, then the chosen one in every direction.
+      const d = await dressedSequences(c.engine, prepared, gear)
+      const dir = direction ?? defaultDirection(prepared)
+      const rows = prepared.animations.map((a) => d.sequences.find((s) => s.animation === a && s.direction === dir)).filter((s) => !!s)
+      const cols = Math.max(1, ...rows.map((s) => s.rgba.length))
+      const images = [image(contactSheet(rows.map((s) => ({ frames: s.rgba })), prepared.canvas.width, prepared.canvas.height, { scale: scale ?? fitScale(cols, prepared.canvas.width, 4) }))]
+      if (prepared.directions.length > 1) {
+        const all = d.sequences.filter((s) => s.animation === anim)
+        const n = Math.max(1, ...all.map((s) => s.rgba.length))
+        images.push(image(contactSheet(all.map((s) => ({ frames: s.rgba })), prepared.canvas.width, prepared.canvas.height, { scale: scale ?? fitScale(n, prepared.canvas.width, 4) })))
+      }
+      const lines = [
+        `Wearing ${Object.entries(gear).map(([s, i]) => `${s}=${i}`).join(', ')}. Picture 1: rows = animations (${prepared.animations.join(', ')})${dir ? ` facing ${dir}` : ''}${prepared.directions.length > 1 ? `; picture 2: ${anim} in every direction (${prepared.directions.map((x) => x.name).join(', ')})` : ''}. Top strip real size, below enlarged.`,
+        ...describeDressed(d),
+        `Fits live in ${prepared.modelPath.replace(/\.(glb|gltf)$/i, '')}.motion.json "gear" (meters and degrees in the bone's frame); a change re-bakes only that item.`,
+      ]
+      const status = c.statusOf(path)
+      for (const g of status?.gear ?? []) if (g.state !== 'ready') lines.push(`layer ${g.slot}=${g.item}: ${g.state}${g.error ? ` (${g.error})` : ''}`)
+      return { text: lines.join('\n'), images }
+    }
     const sequences: SequenceOut[] = []
     for (const d of prepared.directions) if (!direction || d.name === direction) sequences.push(await c.engine.sequence(prepared, anim, d))
     const images = [image(animationSheet(prepared, sequences, anim, direction, scale))]
@@ -180,7 +202,7 @@ const path = z.string().min(1).max(500)
 export const bakeSchemas = {
   'bake.create': z.strictObject({ model: path, name: path.optional(), settings: settings.optional() }),
   'bake.update': z.strictObject({ recipe: path, settings }),
-  'bake.preview': z.strictObject({ recipe: path, animation: z.string().min(1).max(60).optional(), direction: z.string().max(40).optional(), scale: z.number().int().min(1).max(12).optional(), stability: z.boolean().optional() }),
+  'bake.preview': z.strictObject({ recipe: path, animation: z.string().min(1).max(60).optional(), direction: z.string().max(40).optional(), scale: z.number().int().min(1).max(12).optional(), stability: z.boolean().optional(), gear: z.record(z.string().max(80), z.string().max(160)).optional() }),
   'bake.touchUp': z.strictObject({
     recipe: path,
     animation: z.string().min(1).max(60),

@@ -81,6 +81,12 @@ import { useSceneStore } from '@/store/scene'
 import { BACKGROUNDS, Preview, type PreviewBackground, type PreviewFrames } from './Preview'
 import { placeSprite, selectedModelEntities, swapToSprite } from './session'
 import { bakeUndoHandle } from './undo-target'
+import { GearSection } from './GearSection'
+import { dressedSequences } from '@/bake/gear-view'
+import { sidecarPathFor } from '@shared/motion'
+import { readProjectText } from '@/lib/project-files'
+import { bridge } from '@/lib/bridge'
+import { editorModelAssets } from '@/lib/model-assets'
 
 const VIEW_OPTIONS = [
   { value: 'side', label: 'Side', tooltip: 'Side view: platformers. One facing; the game flips it.' },
@@ -106,7 +112,9 @@ const DIRECTION_GRID = [
   ['down-left', 'down', 'down-right'],
 ]
 
-type Work = { prepared: PreparedBake | null; sequence: SequenceOut | null; warnings: string[]; error: string | null; busy: boolean }
+type Work = { prepared: PreparedBake | null; sequence: SequenceOut | null; warnings: string[]; error: string | null; busy: boolean; dressed?: Uint8Array[] | null }
+/** A step of the screen's history: the recipe, and the model's motion file when a gear fit changed. */
+type Step = { recipe: BakeRecipe; sidecar?: { path: string; text: string | null } }
 
 export function BakeScreen() {
   const session = useBakeStore((s) => s.session)
@@ -144,6 +152,8 @@ function Workspace({ session }: { session: BakeSession }) {
   const [touchUp, setTouchUp] = useState(false)
   const [paintColor, setPaintColor] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  /** Bumps when a gear fit was saved and the model reloaded with it (the preview dresses again). */
+  const [fitTick, setFitTick] = useState(0)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const generation = useRef(0)
   const c = bakeController()
@@ -178,7 +188,16 @@ function Workspace({ session }: { session: BakeSession }) {
         if (animation !== session.animation || direction.name !== session.direction) patchSession({ animation, direction: direction.name })
         const sequence = await c.engine.sequence(prepared, animation, direction)
         if (gen !== generation.current) return
-        setWork({ prepared, sequence, warnings, error: null, busy: false })
+        // Gear tried on: the same drawings wearing it, composed as the game does.
+        const wearing = session.wearing ?? {}
+        let dressed: Uint8Array[] | null = null
+        if (Object.keys(wearing).length && prepared.base.skinned) {
+          setWork({ prepared, sequence, warnings, error: null, busy: true, dressed: work.dressed })
+          const d = await dressedSequences(c.engine, prepared, wearing, { animations: [animation], directions: [direction.name] })
+          if (gen !== generation.current) return
+          dressed = d.sequences[0]?.rgba ?? null
+        }
+        setWork({ prepared, sequence, warnings, error: null, busy: false, dressed })
       } catch (error) {
         if (gen !== generation.current) return
         setWork((w) => ({ ...w, error: error instanceof Error ? error.message : String(error), busy: false }))
@@ -186,10 +205,10 @@ function Workspace({ session }: { session: BakeSession }) {
     }, 140)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, modelPath, recipePath, session.animation, session.direction])
+  }, [draft, modelPath, recipePath, session.animation, session.direction, session.wearing, fitTick])
 
   // Undo / redo of every change on this screen (strokes of one touch-up merge into one step).
-  const history = useRef<{ past: BakeRecipe[]; future: BakeRecipe[]; label: string; at: number }>({ past: [], future: [], label: '', at: 0 })
+  const history = useRef<{ past: Step[]; future: Step[]; label: string; at: number }>({ past: [], future: [], label: '', at: 0 })
   const [, setHistoryTick] = useState(0)
   // The draft as of the last change (strokes paint many pixels between renders).
   const latest = useRef(draft)
@@ -210,7 +229,7 @@ function Workspace({ session }: { session: BakeSession }) {
     const h = history.current
     const now = Date.now()
     const current = latest.current
-    if (!(label === h.label && label === 'paint' && now - h.at < 1200)) h.past.push(current)
+    if (!(label === h.label && label === 'paint' && now - h.at < 1200)) h.past.push({ recipe: current })
     if (h.past.length > 100) h.past.shift()
     h.future = []
     h.label = label
@@ -218,23 +237,66 @@ function Workspace({ session }: { session: BakeSession }) {
     setHistoryTick((n) => n + 1)
     commit({ ...current, ...patch } as BakeRecipe)
   }
+  const restore = (step: Step) => {
+    if (step.recipe !== latest.current) commit(step.recipe)
+    if (step.sidecar) void writeSidecar(step.sidecar.path, step.sidecar.text ?? '{}\n')
+  }
   const undo = () => {
     const h = history.current
     const prev = h.past.pop()
     if (!prev) return
-    h.future.push(draft)
+    h.future.push({ recipe: latest.current, ...(prev.sidecar ? { sidecar: { path: prev.sidecar.path, text: sidecarRef.current } } : {}) })
     h.label = ''
     setHistoryTick((n) => n + 1)
-    commit(prev)
+    restore(prev)
   }
   const redo = () => {
     const h = history.current
     const next = h.future.pop()
     if (!next) return
-    h.past.push(draft)
+    h.past.push({ recipe: latest.current, ...(next.sidecar ? { sidecar: { path: next.sidecar.path, text: sidecarRef.current } } : {}) })
     h.label = ''
     setHistoryTick((n) => n + 1)
-    commit(next)
+    restore(next)
+  }
+  // The model's motion file (where gear sits on its bones): read once, written by gear fits (one undo step each).
+  const sidecarPath = sidecarPathFor(modelPath)
+  const [sidecar, setSidecar] = useState<string | null>(null)
+  const sidecarRef = useRef<string | null>(null)
+  useEffect(() => {
+    let live = true
+    void readProjectText(sidecarPath).then((text) => {
+      if (!live) return
+      sidecarRef.current = text
+      setSidecar(text)
+    })
+    return () => {
+      live = false
+    }
+  }, [sidecarPath])
+  const writeSidecar = async (path: string, text: string) => {
+    sidecarRef.current = text
+    setSidecar(text)
+    const before = editorModelAssets().peek(modelPath)?.version
+    const result = await bridge.invoke('project:writeFile', path, text)
+    if (!result.ok) {
+      toast.error('The fit could not be saved', { description: result.error })
+      return
+    }
+    // The model reloads with its new motion file; then the preview shows the new fit.
+    for (let i = 0; i < 40 && editorModelAssets().peek(modelPath)?.version === before; i++) await new Promise((r) => setTimeout(r, 50))
+    await editorModelAssets().whenSettled([modelPath])
+    setFitTick((n) => n + 1)
+  }
+  const changeSidecar = (text: string, label: string) => {
+    const h = history.current
+    h.past.push({ recipe: latest.current, sidecar: { path: sidecarPath, text: sidecarRef.current } })
+    if (h.past.length > 100) h.past.shift()
+    h.future = []
+    h.label = label
+    h.at = Date.now()
+    setHistoryTick((n) => n + 1)
+    void writeSidecar(sidecarPath, text)
   }
   // Mod+Z / Mod+Shift+Z and the Edit menu reach this history while the screen is in front (see shell/commands.ts).
   const undoRef = useRef({ undo, redo })
@@ -270,9 +332,9 @@ function Workspace({ session }: { session: BakeSession }) {
   const frames: PreviewFrames | null = useMemo(
     () =>
       prepared && sequence
-        ? { width: prepared.canvas.width, height: prepared.canvas.height, rgba: sequence.rgba, normals: sequence.result.frames.map((f) => f.normal), repeats: sequence.plan.repeats, fps: sequence.plan.fps, loop: sequence.plan.loop, pivot: prepared.canvas.pivot }
+        ? { width: prepared.canvas.width, height: prepared.canvas.height, rgba: work.dressed && work.dressed.length === sequence.rgba.length ? work.dressed : sequence.rgba, normals: sequence.result.frames.map((f) => f.normal), repeats: sequence.plan.repeats, fps: sequence.plan.fps, loop: sequence.plan.loop, pivot: prepared.canvas.pivot }
         : null,
-    [prepared, sequence],
+    [prepared, sequence, work.dressed],
   )
 
   const create = async () => {
@@ -455,11 +517,12 @@ function Workspace({ session }: { session: BakeSession }) {
               </div>
             ) : null}
           </div>
-          <Strip prepared={prepared} sequence={sequence} session={session} drawing={drawing} setDrawing={(i) => { setPlaying(false); setDrawing(i) }} onPick={(patch) => { setDrawing(0); patchSession(patch) }} />
+          <Strip prepared={prepared} sequence={sequence} dressed={work.dressed} session={session} drawing={drawing} setDrawing={(i) => { setPlaying(false); setDrawing(i) }} onPick={(patch) => { setDrawing(0); patchSession(patch) }} />
         </div>
         <aside className="flex max-h-[45%] min-h-0 w-full shrink-0 flex-col border-t border-line @min-[760px]/bake:max-h-none @min-[760px]/bake:w-[316px] @min-[760px]/bake:border-t-0 @min-[760px]/bake:border-l">
           <div className="min-h-0 flex-1 overflow-y-auto [--field-label-width:72px]">
             {prepared ? <Animations draft={draft} update={update} prepared={prepared} modelPath={modelPath} /> : null}
+            {prepared ? <GearSection prepared={prepared} recipePath={recipePath} modelPath={modelPath} wearing={session.wearing ?? {}} onWear={(wearing) => patchSession({ wearing })} sidecar={sidecar} onSidecar={changeSidecar} layers={status?.gear ?? []} /> : null}
             <Choices draft={draft} update={update} prepared={prepared} />
             {facts || prepared ? <Facts prepared={prepared} facts={facts ?? null} sequence={sequence} /> : null}
           </div>
@@ -504,7 +567,7 @@ function Banner({ tone, text }: { tone: 'info' | 'warning'; text: string }) {
 }
 
 /** Animation chips, direction pad and the drawings of the shown sequence. */
-function Strip({ prepared, sequence, session, drawing, setDrawing, onPick }: { prepared: PreparedBake | null; sequence: SequenceOut | null; session: BakeSession; drawing: number; setDrawing(i: number): void; onPick(patch: Partial<BakeSession>): void }) {
+function Strip({ prepared, sequence, dressed, session, drawing, setDrawing, onPick }: { prepared: PreparedBake | null; sequence: SequenceOut | null; dressed?: Uint8Array[] | null; session: BakeSession; drawing: number; setDrawing(i: number): void; onPick(patch: Partial<BakeSession>): void }) {
   const names = new Set(prepared?.directions.map((d) => d.name) ?? [])
   const oneFacing = !prepared || (prepared.directions.length === 1 && prepared.directions[0]!.name === '')
   return (
@@ -525,8 +588,8 @@ function Strip({ prepared, sequence, session, drawing, setDrawing, onPick }: { p
           ))}
         </div>
         <div className="flex min-h-0 flex-1 items-end gap-1 overflow-x-auto pb-0.5" aria-label="Drawings">
-          {sequence?.rgba.map((rgba, i) => (
-            <FrameThumb key={i} rgba={rgba} width={prepared!.canvas.width} height={prepared!.canvas.height} active={i === drawing} hold={sequence.plan.repeats[i]! > 1 ? sequence.plan.repeats[i]! : 0} onClick={() => setDrawing(i)} />
+          {(dressed && sequence && dressed.length === sequence.rgba.length ? dressed : sequence?.rgba)?.map((rgba, i) => (
+            <FrameThumb key={i} rgba={rgba} width={prepared!.canvas.width} height={prepared!.canvas.height} active={i === drawing} hold={(sequence?.plan.repeats[i] ?? 0) > 1 ? sequence!.plan.repeats[i]! : 0} onClick={() => setDrawing(i)} />
           ))}
           {sequence ? (
             <span className="ml-1 shrink-0 self-center text-2xs text-fg-subtle tabular">

@@ -11,12 +11,14 @@ import { IconButton } from './IconButton'
 import { motionRef } from './motion'
 import './ui.css'
 
-export type DialogSize = 'sm' | 'md' | 'lg'
+/** `xl` is for pictures (contact sheets, previews), not forms. */
+export type DialogSize = 'sm' | 'md' | 'lg' | 'xl'
 
 const widths: Record<DialogSize, string> = {
   sm: 'max-w-96',
   md: 'max-w-120',
   lg: 'max-w-160',
+  xl: 'max-w-272',
 }
 
 const overlayClass = 'fixed inset-0 z-50 bg-black/55'

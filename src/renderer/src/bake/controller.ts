@@ -43,6 +43,8 @@ import { bakeStore, type BakeFacts } from '@/store/bake'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { BakeEngine, bakeFacts, type PreparedBake, type SequenceOut } from './engine'
+import { bakeGearLayers, gearDependsOn, gearUpToDate, sidecarHashText } from './gear-bake'
+import { gameDataStore } from '@/game-data/store'
 
 /** Bumped when the pipeline's output changes, so old bakes are redone once. */
 export const BAKE_ENGINE_VERSION = 2
@@ -77,6 +79,10 @@ export class BakeController {
   readonly engine = new BakeEngine()
   /** Recipe path -> what it depends on (project paths). */
   private readonly deps = new Map<string, { model: string; style: string | null }>()
+  /** Recipes whose next bake only needs their gear layers (the character itself is current unless its fingerprint says otherwise). */
+  private readonly gearOnly = new Set<string>()
+  /** Recipe path -> worn models its gear layers are baked from. */
+  readonly gearModels = new Map<string, Set<string>>()
   /** Paths we wrote -> hash of what we wrote (watcher events matching it are ours). */
   private readonly ownWrites = new Map<string, string>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -108,9 +114,21 @@ export class BakeController {
           void this.fileChanged(norm(event.path), event.kind)
         })
       : () => {}
+    // Game data changed (an item's worn model, a slot's `shows`): gear layers of every character are checked again.
+    let dataTimer: ReturnType<typeof setTimeout> | null = null
+    const offData = gameDataStore.subscribe((state, prev) => {
+      if (state.files === prev.files || !prev.connected) return
+      if (dataTimer) clearTimeout(dataTimer)
+      dataTimer = setTimeout(() => {
+        dataTimer = null
+        for (const path of this.deps.keys()) this.schedule(path, 0, { gearOnly: true })
+      }, 900)
+    })
     return () => {
       offProject()
       offFiles()
+      offData()
+      if (dataTimer) clearTimeout(dataTimer)
       this.engine.dispose()
     }
   }
@@ -136,6 +154,8 @@ export class BakeController {
       const missing = !parsed.recipe.outputs || !present.has(outputs.image) || !present.has(outputs.sheet)
       const fingerprint = await this.fingerprint(path, parsed.recipe).catch(() => null)
       if (missing || (fingerprint && fingerprint !== parsed.recipe.baked)) this.schedule(path, 800)
+      // Gear may have changed while the project was closed (items, fits, data): checked quietly, baked if needed.
+      else if (parsed.recipe.gear !== false) this.schedule(path, 2500, { gearOnly: true, quiet: true })
     }
     return recipes
   }
@@ -173,6 +193,7 @@ export class BakeController {
       return
     }
     if (own) return // one of our outputs (a PNG or sheet): never a reason to bake
+    for (const [recipe, models] of this.gearModels) if (models.has(path)) this.schedule(recipe, 350, { gearOnly: true })
     for (const [recipe, deps] of this.deps) {
       // The model, its style, or a file the model is built from (its .motion.json, animation libraries, buffers).
       if (deps.model === path || deps.style === path || (editorModelAssets().peek(deps.model)?.files.has(path) ?? false)) {
@@ -180,16 +201,21 @@ export class BakeController {
           bakeStore.getState().setStatus(recipe, { state: 'error', error: `The model ${path} was removed. The pixel art stays as it is.` })
           continue
         }
-        this.schedule(recipe)
+        // The sidecar's `gear` (where items sit) only changes gear layers; the fingerprint decides whether the character too.
+        this.schedule(recipe, 350, { gearOnly: gearDependsOn(path) })
       }
     }
   }
 
-  /** Bakes a recipe soon (coalescing bursts of changes). */
-  schedule(recipePath: string, delay = 350): void {
+  /** Bakes a recipe soon (coalescing bursts of changes); `gearOnly`: only gear changed (the character is checked by its fingerprint). */
+  schedule(recipePath: string, delay = 350, options: { gearOnly?: boolean; quiet?: boolean } = {}): void {
+    const pending = this.timers.has(recipePath) || this.queue.includes(recipePath)
+    if (options.gearOnly) {
+      if (!pending) this.gearOnly.add(recipePath)
+    } else this.gearOnly.delete(recipePath)
     const t = this.timers.get(recipePath)
     if (t) clearTimeout(t)
-    if (!bakeStore.getState().statuses[recipePath] || bakeStore.getState().statuses[recipePath]!.state !== 'baking') bakeStore.getState().setStatus(recipePath, { state: 'queued' })
+    if (!options.quiet && (!bakeStore.getState().statuses[recipePath] || bakeStore.getState().statuses[recipePath]!.state !== 'baking')) bakeStore.getState().setStatus(recipePath, { state: 'queued' })
     this.timers.set(
       recipePath,
       setTimeout(() => {
@@ -275,7 +301,11 @@ export class BakeController {
     await assets.whenSettled([modelPath])
     for (const file of [...(assets.peek(modelPath)?.files ?? [])].filter((f) => f !== modelPath).sort()) {
       const r = await fetch(projectFileUrl(file), { cache: 'no-store' }).catch(() => null)
-      if (r?.ok) model = hashBytes(new TextEncoder().encode(`${model}|${file}|${hashBytes(new Uint8Array(await r.arrayBuffer()))}`))
+      if (!r?.ok) continue
+      const bytes = new Uint8Array(await r.arrayBuffer())
+      // Where gear sits (the sidecar's `gear`) changes gear layers, not the character.
+      const text = sidecarHashText(file, bytes)
+      model = hashBytes(new TextEncoder().encode(`${model}|${file}|${text === null ? hashBytes(bytes) : textHash(text)}`))
     }
     const look = await this.look(recipePath, recipe)
     const { baked: _baked, outputs: _outputs, ...rest } = recipe
@@ -304,7 +334,8 @@ export class BakeController {
     const status = bakeStore.getState()
     const generation = this.generation
     const started = performance.now()
-    status.setStatus(recipePath, { state: 'baking', done: 0, total: 0, label: 'Preparing', error: null })
+    // A gear check says "baking" only once it finds something to bake.
+    if (!this.gearOnly.has(recipePath)) status.setStatus(recipePath, { state: 'baking', done: 0, total: 0, label: 'Preparing', error: null })
     const cancel = { cancelled: false }
     this.cancel = cancel
     try {
@@ -314,6 +345,28 @@ export class BakeController {
       if (!parsed.ok) throw new Error(`The recipe can’t be read: ${parsed.error}`)
       let recipe = parsed.recipe
       this.remember(recipePath, recipe)
+      const gearOnly = this.gearOnly.delete(recipePath)
+      if (gearOnly && recipe.outputs && recipe.baked) {
+        const outputs = bakeOutputPaths(recipePath, recipe)
+        const files = new Set(allFiles(await bridge.invoke('project:listFiles')))
+        if (files.has(outputs.image) && files.has(outputs.sheet) && (await this.fingerprint(recipePath, recipe)) === recipe.baked) {
+          // Nothing to do (most checks on opening and after data changes): no preparing, no status change.
+          const { template } = await this.inputs(recipePath, recipe)
+          if (await gearUpToDate(recipePath, recipe, template, readProjectText, files)) {
+            const previous = bakeStore.getState().statuses[recipePath]
+            if (previous && previous.state !== 'done' && previous.state !== 'error') bakeStore.getState().setStatus(recipePath, { state: 'done', label: 'Done' })
+            throw new Error('up to date')
+          }
+          const { prepared, warnings } = await this.prepare(recipePath, recipe)
+          const gear = await this.bakeGear(recipePath, recipe, prepared, cancel, generation)
+          if (gear.roomChanged) throw new Error('cancelled')
+          const previous = bakeStore.getState().statuses[recipePath]
+          bakeStore.getState().setStatus(recipePath, { state: 'done', done: 1, total: 1, label: 'Done', error: null, warnings: [...(previous?.warnings ?? []).filter((w) => !w.startsWith('Gear: ')), ...gear.warnings], at: Date.now() })
+          const sequences = await this.engine.all(prepared, { signal: cancel })
+          return { recipePath, recipe, outputs, prepared, sequences, facts: previous?.facts ?? ({} as BakeFacts), warnings: [...warnings, ...gear.warnings], written: gear.written }
+        }
+      }
+      if (gearOnly) bakeStore.getState().setStatus(recipePath, { state: 'baking', done: 0, total: 0, label: 'Preparing', error: null })
       const { prepared, warnings } = await this.prepare(recipePath, recipe)
       const sequences = await this.engine.all(prepared, {
         signal: cancel,
@@ -361,14 +414,19 @@ export class BakeController {
         symmetric: prepared.symmetry.symmetric,
         ms: Math.round(performance.now() - started),
       }
-      const allWarnings = [...warnings]
+      const gear = await this.bakeGear(recipePath, recipe, prepared, cancel, generation)
+      if (gear.roomChanged) throw new Error('cancelled')
+      written.push(...gear.written)
+      const allWarnings = [...warnings, ...gear.warnings]
       if (f.staleFixes) allWarnings.push(`${f.staleFixes} painted ${f.staleFixes === 1 ? 'fix no longer matches its frame' : 'fixes no longer match their frames'} (the pose changed); kept in the recipe but not applied.`)
       if (f.worstBoil > 6) allWarnings.push(`Shading changes on ${f.worstBoil}% of pixels between some frames while the surface barely moves (boil). Softer shading or fewer frames will look calmer.`)
       bakeStore.getState().setStatus(recipePath, { state: 'done', done: 1, total: 1, label: 'Done', error: null, warnings: allWarnings, facts, at: Date.now() })
       return { recipePath, recipe, outputs, prepared, sequences, facts, warnings: allWarnings, written }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      if (message === 'cancelled' || message === 'Bake cancelled') {
+      if (message === 'up to date') {
+        // Checked and current: nothing was baked.
+      } else if (message === 'cancelled' || message === 'Bake cancelled') {
         if (generation === this.generation) bakeStore.getState().setStatus(recipePath, { state: 'queued', label: 'Waiting' })
       } else bakeStore.getState().setStatus(recipePath, { state: 'error', error: message })
       throw error
@@ -377,9 +435,61 @@ export class BakeController {
     }
   }
 
+  /**
+   * Bakes the gear layers of a character whose sheet is current: only layers
+   * whose fingerprint changed, in the background with progress. When an item
+   * reaches outside the frame, the recipe gets more `room` and everything is
+   * baked again (`roomChanged`).
+   */
+  private async bakeGear(recipePath: string, recipe: BakeRecipe, prepared: PreparedBake, cancel: { cancelled: boolean }, generation: number) {
+    const result = await bakeGearLayers({
+      engine: this.engine,
+      recipePath,
+      recipe,
+      prepared,
+      cancel,
+      fingerprint: recipe.baked ?? '',
+      readText: readProjectText,
+      writeBytes: (path, bytes) => this.writeBytes(path, bytes),
+      writeText: (path, text) => this.writeText(path, text),
+      remove: (path) => this.removeOwn(path),
+      listFiles: async () => new Set(allFiles(await bridge.invoke('project:listFiles'))),
+      progress: (label, done, total, layers) => bakeStore.getState().setStatus(recipePath, { state: 'baking', label, done, total, error: null, ...(layers ? { gear: layers } : {}) }),
+      layers: (layers) => bakeStore.getState().setStatus(recipePath, { gear: layers }),
+    })
+    if (generation !== this.generation || cancel.cancelled) throw new Error('cancelled')
+    this.gearModels.set(recipePath, new Set(result.models))
+    if (result.room) {
+      await this.writeText(recipePath, serializeBakeRecipe({ ...recipe, room: result.room }))
+      this.schedule(recipePath, 50)
+      return { ...result, roomChanged: true }
+    }
+    return { ...result, roomChanged: false }
+  }
+
+  private async removeOwn(path: string): Promise<void> {
+    this.ownWrites.set(path, 'removed')
+    await bridge.invoke('project:removeFiles', [path], []).catch(() => null)
+  }
+
+  /** The status of a recipe (and its gear layers), for scripts. */
+  statusOf(recipePath: string) {
+    return bakeStore.getState().statuses[recipePath] ?? null
+  }
+
+  /** Resolves when nothing is queued or baking. */
+  async idle(): Promise<void> {
+    for (let i = 0; i < 2400; i++) {
+      if (!this.running && !this.queue.length && !this.timers.size) return
+      await (this.running ?? new Promise((r) => setTimeout(r, 250)))
+    }
+  }
+
   /** Bakes a recipe in the queue (after whatever is baking) and resolves with its report. */
   async bakeQueued(recipePath: string): Promise<BakeReport> {
     await this.running
+    // Asked for a bake (a tool, the screen): a whole one, whatever a pending gear check wanted.
+    this.gearOnly.delete(recipePath)
     return this.bakeNow(recipePath)
   }
 

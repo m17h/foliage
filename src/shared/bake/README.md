@@ -75,3 +75,12 @@ outputs.
 9. **Pack** (`sheet.ts`): one grid sheet, the sprite sheet contract's
    direction names and mirror map; the plain animation name plays the
    default direction.
+10. **Gear layers** (`gear.ts`, engine `prepareGear`/`gearSequence`, design
+   `docs/design/2026-12-10-baked-gear.md`): an item's 3D piece on the character's
+   skeleton (body meshes hidden) is baked at the character's exact times, foot
+   offsets, canvas, light thresholds and style, with its own small palette (the
+   character's line color at 32 px and below). Every finished pixel gets a depth
+   (`frameDepth`: surfaces, outlines pushed back a little, strokes along their
+   line), and item pixels behind the character's are removed (`occludeByBody`).
+   Layers are packed like the sheet plus a 16-bit depth image for item-against-item
+   order (`composeGear`). Files: `<sheet>.gear.json` and `<sheet>.gear/`.

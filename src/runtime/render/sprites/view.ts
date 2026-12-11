@@ -31,6 +31,8 @@ import type { SpriteAsset, SpriteAssets, SpriteSheetData } from './assets'
 import { directionFromVector, quadLayout, SpriteAnimator, writeQuadUvs, type QuadLayout, type ResolvedClip } from './math'
 import { directionalAnimation } from '@shared/sprite'
 import { rigAssetKey, type RigOverridesSpec } from './rig'
+import { bakedGearKey, type BakedWorn } from './baked-gear'
+import { isSpriteSheetPath } from '@shared/sprite'
 import { drawnFit, kitFit, mirrorFit, type SpriteFit } from './fit'
 import { isRigPath } from '@shared/rig/format'
 import { movesLive } from '@shared/rig/motion'
@@ -369,7 +371,18 @@ export class SpriteView {
   setImage(path: string): void {
     if (path !== this.component.image) this.rigSpec = { variants: { ...(this.component.equip ?? {}) }, ...(this.rigSpec.gear ? { gear: this.rigSpec.gear } : {}) }
     this.component.image = path
-    this.switchTo(this.assets.get(isRigPath(path) ? rigAssetKey(path, this.rigSpec) : path), false)
+    this.switchTo(this.assets.get(this.assetKey(path)), false)
+  }
+
+  /** The asset for an image with this sprite's runtime changes (a layered character's, or gear on a baked sheet). */
+  private assetKey(path: string): string {
+    if (isRigPath(path)) return rigAssetKey(path, this.rigSpec)
+    if (this.rigSpec.gear && isSpriteSheetPath(path)) {
+      const worn: BakedWorn = {}
+      for (const [slot, w] of Object.entries(this.rigSpec.gear)) worn[slot] = { item: w.item, ...(w.colors?.length ? { colors: w.colors } : {}) }
+      return bakedGearKey(path, worn)
+    }
+    return path
   }
 
   /** Runtime changes of a layered character: variants shown per part, replaced part images. */
@@ -384,8 +397,8 @@ export class SpriteView {
    */
   setRigOverrides(spec: RigOverridesSpec): void {
     this.rigSpec = { variants: { ...(spec.variants ?? {}) }, images: { ...(spec.images ?? {}) }, ...(spec.gear && Object.keys(spec.gear).length ? { gear: { ...spec.gear } } : {}) }
-    if (!isRigPath(this.component.image)) return
-    this.switchTo(this.assets.get(rigAssetKey(this.component.image, this.rigSpec)), true)
+    if (!isRigPath(this.component.image) && !isSpriteSheetPath(this.component.image)) return
+    this.switchTo(this.assets.get(this.assetKey(this.component.image)), true)
   }
 
   private switchTo(asset: SpriteAsset, keepWhileLoading: boolean): void {

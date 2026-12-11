@@ -10,8 +10,13 @@ import type { AgentConnectionNotice } from '../../shared/connections'
 export type ConnectionVerdict =
   | { action: 'allow' }
   | { action: 'deny'; reason: string }
-  /** Needs the user's OK. `grantKey` is what "Allow for this conversation" remembers. */
-  | { action: 'ask'; notice: AgentConnectionNotice; grantKey: string }
+  /**
+   * Needs the user's OK. `grantKey` is what "Allow for this conversation" remembers.
+   * `decline`: a "no" is remembered for the rest of the conversation under `key` (later calls
+   * are refused with `message`, never asked again). `onAllow` runs when the user says yes,
+   * before the call goes ahead (e.g. starting a download the call then waits for).
+   */
+  | { action: 'ask'; notice: AgentConnectionNotice; grantKey: string; decline?: { key: string; message: string }; onAllow?: () => void }
 
 export interface AgentConnectionsTurn {
   /** Remote MCP servers to add for this turn (they carry the token: never log or emit them). */

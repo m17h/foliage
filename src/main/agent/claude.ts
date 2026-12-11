@@ -394,6 +394,8 @@ export class ClaudeProvider implements AgentProvider {
           if (input.hook_event_name !== 'PreToolUse') return {}
           const connection = connections?.verdict(input.tool_name, input.tool_input) ?? null
           if (connection) {
+            const declined = thread.permissions.declined(connection)
+            if (declined) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: declined } }
             return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: connection.action === 'deny' ? 'deny'
               : connection.action === 'allow' || thread.permissions.granted(connection.grantKey) ? 'allow' : 'ask',
             ...(connection.action === 'deny' ? { permissionDecisionReason: connection.reason } : {}) } }

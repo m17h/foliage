@@ -9,14 +9,15 @@
  * - on request ("Convert to glTF" in Assets, `describe_model` on the file):
  *   `convert(path)` resolves when it is done, `force` converts again even when
  *   up to date (and replaces a .glb that was changed by hand);
- * - Blender missing: every such file says so in plain words; once Blender is
- *   found (Settings → Connections) the waiting files convert by themselves.
+ * - Blender missing: every such file says so in plain words; once a Blender is
+ *   ready (Foliage's own 3D tools downloaded, or one installed) the waiting
+ *   files convert by themselves.
  *
  * Files are planned by `convert-plan.ts`, converted in batches by
  * `convert.ts`, one Blender at a time (`lock.ts`). No Electron imports: all
  * file and process access is injected, so it is tested with fakes.
  */
-import type { BlenderInstall } from '../../shared/blender'
+import { aboutBytes, type BlenderInstall, type BuiltInStatus } from '../../shared/blender'
 import type { ProgramStatus } from '../../shared/connections'
 import {
   isConvertibleModelPath, modelFormatLabel,
@@ -42,6 +43,8 @@ export interface ConverterDeps {
   launchFailed?(): Promise<void>
   /** Runs Blender and moves the results in without another Blender run in between (`oneBlenderAtATime`). */
   exclusive?<T>(fn: () => Promise<T>): Promise<T>
+  /** Why a file waits for Blender, in plain words (default: `needsBlenderMessage`). */
+  needsBlenderMessage?(source: string): string
   /** Waits this long after a file event before converting (writers finishing). Default 400 ms. */
   debounceMs?: number
   now?: () => number
@@ -60,8 +63,14 @@ export function isProjectRelative(path: string): boolean {
 
 const FINAL: ReadonlySet<ModelConversionState> = new Set(['done', 'failed', 'needs-blender', 'kept', 'not-converted'])
 
-export function needsBlenderMessage(source: string): string {
-  return `${modelFormatLabel(source)} models need Blender (free) to become a .glb the engine can show. Set up Blender in Settings → Connections; waiting files convert by themselves once it is found.`
+/** Why a file waits: Foliage's own 3D tools aren't downloaded (where they exist), or no Blender at all. */
+export function needsBlenderMessage(source: string, builtIn?: BuiltInStatus): string {
+  const label = modelFormatLabel(source)
+  if (builtIn && builtIn.state !== 'unavailable' && builtIn.state !== 'ready') {
+    if (builtIn.state === 'downloading' || builtIn.state === 'installing') return `Waiting for Foliage’s 3D tools to download; it converts by itself once they’re ready.`
+    return `${label} models need Foliage’s 3D tools to become a .glb (one download, ${aboutBytes(builtIn.downloadBytes)}). It converts by itself once they’re ready.`
+  }
+  return `${label} models need Blender (free) to become a .glb the engine can show. Install it, or choose one in Settings → 3D tools; waiting files convert by themselves once it is found.`
 }
 
 export class ModelConverter {
@@ -258,7 +267,7 @@ export class ModelConverter {
         continue
       }
       if (!install) {
-        this.finish(this.item(source, 'needs-blender', plan.glb, needsBlenderMessage(source)))
+        this.finish(this.item(source, 'needs-blender', plan.glb, (this.deps.needsBlenderMessage ?? needsBlenderMessage)(source)))
         continue
       }
       claimed.add(plan.glb)

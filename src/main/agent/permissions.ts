@@ -52,6 +52,8 @@ export class ThreadPermissions {
   // "Allow for this conversation" on a connection's call (e.g. "pixellab:spend"): covers
   // that kind of call to that service until the thread is disposed, not just identical input.
   private grants = new Set<string>()
+  // A "no" that holds for the rest of the conversation (e.g. "Not now" to downloading the 3D tools).
+  private declinedKeys = new Set<string>()
   constructor(private readonly threadId: string, private readonly cwd: string, private readonly emit: (event: AgentEvent) => void) {}
   needsApproval(name: string, input: unknown, mode: AgentPermissionMode): boolean {
     return needsApproval(name, input, mode, this.cwd) && !this.allowed.has(this.key(name, input))
@@ -68,12 +70,18 @@ export class ThreadPermissions {
   }
   private key(name: string, input: unknown): string { return `${name}:${JSON.stringify(input)}` }
   granted(grantKey: string): boolean { return this.grants.has(grantKey) }
+  /** The refusal for a call whose kind the user already declined in this conversation; null otherwise. */
+  declined(verdict: ConnectionVerdict | null): string | null {
+    return verdict?.action === 'ask' && verdict.decline && this.declinedKeys.has(verdict.decline.key) ? verdict.decline.message : null
+  }
   /** `verdict` decides calls to connected services (PixelLab, ...) before the usual rules. */
   callback(mode: AgentPermissionMode, turnSignal: AbortSignal, verdict?: (name: string, input: unknown) => ConnectionVerdict | null): CanUseTool {
     return async (name, input, options): Promise<PermissionResult> => {
       if (turnSignal.aborted || options.signal.aborted) return { behavior: 'deny', message: 'Turn interrupted.' }
       const connection = verdict?.(name, input) ?? null
       if (connection?.action === 'deny') return { behavior: 'deny', message: connection.reason }
+      const declined = this.declined(connection)
+      if (declined) return { behavior: 'deny', message: declined }
       if (connection ? connection.action === 'allow' || this.grants.has(connection.grantKey) : !await this.shouldAsk(name, input, mode)) {
         return { behavior: 'allow', updatedInput: input }
       }
@@ -99,7 +107,18 @@ export class ThreadPermissions {
         if (connection?.action === 'ask') this.grants.add(connection.grantKey)
         else this.allowed.add(this.key(name, input))
       }
-      return decision === 'deny' ? { behavior: 'deny', message: answer.message || 'The user denied this action.' } : { behavior: 'allow', updatedInput: input }
+      if (decision === 'deny') {
+        // Only the user's own "no" is remembered, not a turn that ended.
+        if (connection?.action === 'ask' && connection.decline && !turnSignal.aborted && !options.signal.aborted) {
+          this.declinedKeys.add(connection.decline.key)
+          return { behavior: 'deny', message: connection.decline.message }
+        }
+        return { behavior: 'deny', message: answer.message || 'The user denied this action.' }
+      }
+      if (connection?.action === 'ask') {
+        try { connection.onAllow?.() } catch { /* the call says what went wrong */ }
+      }
+      return { behavior: 'allow', updatedInput: input }
     }
   }
   respond(response: AgentPermissionResponse): void { this.pending.get(response.requestId)?.resolve(response) }

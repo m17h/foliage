@@ -60,7 +60,7 @@ describe('consent', () => {
 describe('what the agent is told', () => {
   it('found: a few lines with the version, the tool, the conventions; tools offered', () => {
     const guide = blenderGuide(found)
-    expect(guide).toMatch(/Blender 4\.5\.3 LTS is set up for you/)
+    expect(guide).toMatch(/Foliage's 3D tools \(Blender 4\.5\.3 LTS\) are set up for you/)
     expect(guide).toMatch(/mcp__engine__run_blender/)
     expect(guide).toMatch(/assets\/models\/<name>\.blender\.py/)
     expect(guide).toMatch(/Never look for Blender/)
@@ -70,12 +70,12 @@ describe('what the agent is told', () => {
   it('not found: don’t try, what to tell the user, no tools', () => {
     const guide = blenderGuide(missing)
     expect(guide).toMatch(/don't try, and don't look for it/)
-    expect(guide).toMatch(/blender\.org and the engine will find it by itself/)
+    expect(guide).toMatch(/blender\.org and Foliage will find it by itself/)
     expect(guide).not.toMatch(/run_blender/)
     expect(blenderTurn(missing, 'auto', runner, undefined).tools).toEqual([])
   })
   it('turned off by the user', () => {
-    expect(blenderGuide({ ...found, enabled: false })).toMatch(/turned Blender off/)
+    expect(blenderGuide({ ...found, enabled: false })).toMatch(/turned off 3D models for you/)
     expect(blenderTurn({ ...found, enabled: false }, 'auto', runner, undefined).tools).toEqual([])
   })
   it('the reference documents every public helper function', async () => {
@@ -116,5 +116,77 @@ describe('what the agent is told when Blender is broken', () => {
     expect(guide).toMatch(/installed, but not usable/)
     expect(guide).toMatch(/don't try to run it or fix it yourself/)
     expect(guide).not.toMatch(/install Blender 4\.2/)
+  })
+})
+
+describe('Foliage’s own 3D tools, not downloaded yet', () => {
+  const builtIn = { state: 'absent' as const, version: '5.2.5 LTS', downloadBytes: 405_726_688, receivedBytes: 0, diskBytes: 688_000_000, error: null }
+  const notYet: ProgramStatus = { ...missing, problem: 'Foliage’s 3D tools aren’t downloaded yet (about 390 MB, once).', builtIn }
+
+  it('tells Claude they are built in, that the first call asks, and offers the tools', () => {
+    const guide = blenderGuide(notYet)
+    expect(guide).toMatch(/built in, not downloaded yet/)
+    expect(guide).toMatch(/first call asks the user to download them \(about 390 MB, once\)/)
+    expect(guide).toMatch(/Never ask the user to install anything/)
+    expect(guide).not.toMatch(/blender\.org/)
+    expect(guide.length).toBeLessThan(1800)
+    expect(blenderTurn(notYet, 'auto', runner, undefined).tools.map((t) => t.name)).toEqual(['run_blender', 'blender_reference'])
+    expect(blenderGuide({ ...notYet, builtIn: { ...builtIn, state: 'downloading' } })).toMatch(/downloading now[\s\S]*the call waits for them/)
+  })
+
+  it('asks once before downloading, in every mode; a download already on its way just waits', () => {
+    for (const mode of ['auto', 'accept-edits', 'ask'] as const) {
+      const verdict = blenderVerdict('mcp__engine__run_blender', input, mode, notYet)
+      expect(verdict).toMatchObject({ action: 'ask', grantKey: 'blender:download', decline: { key: 'blender:download' } })
+      if (verdict?.action !== 'ask') throw new Error('expected ask')
+      expect(verdict.notice.download).toEqual({ purpose: 'model', subject: 'sword.glb', bytes: 405_726_688, diskBytes: 688_000_000, receivedBytes: 0, problem: null })
+    }
+    expect(blenderVerdict('mcp__engine__run_blender', input, 'ask', { ...notYet, builtIn: { ...builtIn, state: 'downloading' } })).toEqual({ action: 'allow' })
+    const failed = blenderVerdict('mcp__engine__run_blender', input, 'auto', { ...notYet, builtIn: { ...builtIn, state: 'failed', error: 'No internet.' } })
+    expect(failed?.action === 'ask' && failed.notice.download?.problem).toBe('No internet.')
+    expect(blenderVerdict('mcp__engine__run_blender', input, 'auto', { ...notYet, enabled: false })).toMatchObject({ action: 'deny' })
+  })
+
+  it('opening an FBX asks too, only when it still needs converting; the switch doesn’t stop conversions', () => {
+    const fbx = { path: 'assets/hero.fbx' }
+    expect(blenderVerdict('mcp__engine__describe_model', fbx, 'auto', notYet)).toMatchObject({ action: 'ask', notice: { download: { purpose: 'convert', subject: 'hero.fbx' } } })
+    expect(blenderVerdict('mcp__engine__describe_model', fbx, 'auto', notYet, { needsConversion: () => false })).toBeNull()
+    expect(blenderVerdict('mcp__engine__describe_model', { path: 'assets/hero.glb' }, 'auto', notYet)).toBeNull()
+    expect(blenderVerdict('mcp__engine__describe_model', fbx, 'auto', found)).toBeNull()
+    expect(blenderVerdict('mcp__engine__describe_model', fbx, 'auto', { ...notYet, enabled: false })).toBeNull()
+  })
+
+  it('“Get them” starts the download and lets the call wait; “Not now” holds for the rest of the conversation', async () => {
+    const events: AgentEvent[] = []
+    const permissions = new ThreadPermissions('t', resolve('project'), (e) => events.push(e))
+    const controller = new AbortController()
+    let downloads = 0
+    const verdict = (name: string, i: unknown) => blenderVerdict(name, i, 'auto', notYet, { download: () => { downloads++ } })
+    const callback = permissions.callback('auto', controller.signal, verdict)
+    const options = (id: string) => ({ signal: controller.signal, toolUseID: id, requestId: id } as never)
+    const answer = async (decision: 'allow' | 'deny', to = permissions) => {
+      await new Promise((r) => setImmediate(r))
+      const request = events.filter((e) => e.type === 'permission-request').at(-1)
+      if (request?.type !== 'permission-request') throw new Error('no request')
+      to.respond({ requestId: request.requestId, decision })
+      return request
+    }
+    const yes = callback('mcp__engine__run_blender', input, options('a'))
+    const request = await answer('allow')
+    expect(request.connection?.download?.purpose).toBe('model')
+    expect(await yes).toMatchObject({ behavior: 'allow' })
+    expect(downloads).toBe(1)
+
+    // Another conversation says no: it is told plainly and never asked again.
+    const other = new ThreadPermissions('u', resolve('project'), (e) => events.push(e))
+    const otherCallback = other.callback('auto', controller.signal, verdict)
+    const no = otherCallback('mcp__engine__run_blender', input, options('b'))
+    await answer('deny', other)
+    expect(await no).toMatchObject({ behavior: 'deny', message: expect.stringMatching(/chose not to download Foliage's 3D tools now[\s\S]*use the engine's own shapes/) })
+    const asked = events.filter((e) => e.type === 'permission-request').length
+    expect(await otherCallback('mcp__engine__describe_model', { path: 'assets/hero.fbx' }, options('c'))).toMatchObject({ behavior: 'deny', message: expect.stringMatching(/hero\.fbx can't be converted/) })
+    expect(other.declined(verdict('mcp__engine__run_blender', input))).toMatch(/chose not to download/)
+    expect(events.filter((e) => e.type === 'permission-request').length).toBe(asked)
+    expect(downloads).toBe(1)
   })
 })

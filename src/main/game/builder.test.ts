@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BuildResult } from '@shared/play'
 import { BuildQueue, createEsbuildRunner, isCodeChange, type BuildRunner, type RawBuild } from './builder'
 import type { EnginePaths } from './engine-paths'
-import { classifyImporter, isEnginePackage, isInside, packageName } from './resolve'
+import { classifyImporter, gamePlugin, isEnginePackage, isInside, packageName } from './resolve'
 
 const repo = resolve(import.meta.dirname, '../../..')
 const temps: string[] = []
@@ -70,6 +70,39 @@ describe('resolution rules', () => {
 })
 
 describe('esbuild runner', () => {
+  it('shares engine lookups within a pass, separating require from import and refreshing on rebuild', async () => {
+    const { context } = await import('esbuild')
+    const projectRoot = dir({
+      'a.ts': 'import { Vector3 } from "three"; console.log(Vector3)',
+      'b.ts': 'import { Vector2 } from "three"; console.log(Vector2, require("three").REVISION)',
+    })
+    const lookups: string[] = []
+    const ctx = await context({
+      absWorkingDir: projectRoot, entryPoints: ['foliage:entry'], bundle: true, write: false,
+      plugins: [
+        {
+          name: 'count-engine-lookups',
+          setup(build) {
+            build.onResolve({ filter: /^three$/ }, (args) => {
+              // Only the nested build.resolve calls use the engine package directory.
+              if (args.resolveDir === repo) lookups.push(args.kind)
+              return undefined
+            })
+          },
+        },
+        gamePlugin({ projectRoot, engine: engine(), entrySource: () => 'import "./a"; import "./b"' }),
+      ],
+    })
+    try {
+      for (let i = 0; i < 2; i++) {
+        await ctx.rebuild()
+        expect(lookups.splice(0).sort()).toEqual(['import-statement', 'require-call'])
+      }
+    } finally {
+      await ctx.dispose()
+    }
+  })
+
   it('builds a project without behaviors or entry (it just renders the scene)', async () => {
     const { result } = await build({ 'foliage.project.json': '{}' })
     expect(result.ok).toBe(true)

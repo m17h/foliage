@@ -9,7 +9,7 @@
  * pixels, and wait for it (`waitFor`), never sleep.
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { App } from './driver.mjs'
@@ -2581,7 +2581,7 @@ scenarios.push({
     const worn = { head: 'armor/iron-helmet', back: 'armor/royal-cape', 'main-hand': 'weapons/iron-sword', 'off-hand': 'weapons/round-shield' }
     const looked = await app.eval(`${BAKE}.gear(${JSON.stringify(SIDE)}, ${JSON.stringify(worn)}, { scale: 4 })`, 300_000)
     saveStrips(t, 'side', looked.sheets)
-    console.log(looked.facts.join('\n'))
+    if (process.env.FOLIAGE_UI_VERBOSE) console.log(looked.facts.join('\n'))
     const index = () => JSON.parse(readFileSync(join(dir, 'assets/sprites/ranger-side.gear.json'), 'utf8'))
     const before = index()
     expect(before.layers.length === 5 && before.layers.every((l) => existsSync(join(dir, 'assets/sprites', l.image)) && existsSync(join(dir, 'assets/sprites', l.depth))), `The gear index lists every layer and its files: ${JSON.stringify(before.layers.map((l) => l.image))}`)
@@ -2605,7 +2605,7 @@ scenarios.push({
 
     // Playing: what the ranger's inventory has in slots that show is worn at once, swapped while playing.
     await app.eval(`${S}.shell.getState().setScreen('world')`)
-    await app.eval(`${S}.scene.getState().commit('Add Ranger', (doc) => ({ ...doc, entities: [...doc.entities, { id: 'ranger', name: 'Ranger', parent: null, enabled: true, transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [3, 3, 3] }, components: { sprite: { image: 'assets/sprites/ranger-side.sprite.json', animation: 'Attack' } } }] }))`)
+    await app.eval(`${S}.scene.getState().commit('Add Ranger', (doc) => ({ ...doc, entities: [...doc.entities, { id: 'ranger', name: 'Ranger', parent: null, enabled: true, transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, components: { sprite: { image: 'assets/sprites/ranger-side.sprite.json', animation: 'Attack' } } }] }))`)
     const play = `[role=group][aria-label="Play controls"] button`
     await app.click({ text: 'Play', selector: play })
     await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play', 60_000)
@@ -2622,6 +2622,14 @@ scenarios.push({
     await app.waitForGame(`${view}.asset.path.includes('gold-sword') && ${view}.asset.path.includes('#f0c850') && ${view}.asset.state === 'ready'`, 'the gold sword (recolored) in the hand', 20_000)
     await app.eval('new Promise((r) => setTimeout(r, 600))')
     await app.shot('playing-gold-sword')
+    // Saved, stopped, played again and continued: the inventory dresses the baked ranger as it was.
+    expect(await app.gameEval(`window.__game.save.write()`) === true, 'The game could not save.')
+    await app.click({ text: 'Stop', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+    await app.click({ text: 'Play', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play again', 60_000)
+    await app.waitForGame(`window.__game.save.continue().then(() => true)`, 'Continue')
+    await app.waitForGame(`(() => { const p = ${view}.asset.path; return ${view}.asset.state === 'ready' && ['back', 'iron-sword', 'off-hand'].every((s) => p.includes(s)) && !p.includes('"head"') })()`, 'Continue to dress the ranger as saved (no helmet, cape, sword, shield)', 30_000)
     await app.click({ text: 'Stop', selector: play })
     await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
 
@@ -2629,7 +2637,7 @@ scenarios.push({
     expect(top.gear.every((g) => g.state === 'ready'), `Top-down gear layers: ${JSON.stringify(top.gear)}`)
     const lookedTop = await app.eval(`${BAKE}.gear(${JSON.stringify(TOP)}, ${JSON.stringify(worn)}, { scale: 4 })`, 300_000)
     saveStrips(t, 'top', lookedTop.sheets)
-    console.log(lookedTop.facts.join('\n'))
+    if (process.env.FOLIAGE_UI_VERBOSE) console.log(lookedTop.facts.join('\n'))
   },
 })
 
@@ -2661,8 +2669,32 @@ scenarios.push({
     await bakedWithGear(app, HERO_RECIPE, 2, 1_000_000)
     const looked = await app.eval(`${BAKE}.gear(${JSON.stringify(HERO_RECIPE)}, { head: 'armor/iron-helmet', 'off-hand': 'weapons/round-shield' }, { scale: 3 })`, 600_000)
     saveStrips(t, 'hero', looked.sheets)
-    console.log(looked.facts.join('\n'))
+    if (process.env.FOLIAGE_UI_VERBOSE) console.log(looked.facts.join('\n'))
     const plain = await app.eval(`${BAKE}.gear(${JSON.stringify(HERO_RECIPE)}, {}, { scale: 3, animations: ['idle', 'attack'] })`, 600_000)
     saveStrips(t, 'hero-plain', plain.sheets)
+  },
+})
+
+// A real Claude turn (paid; only with FOLIAGE_LIVE_AGENT=1): Claude makes a fitting baked item by itself.
+scenarios.push({
+  name: 'Claude makes gear for a baked character: a wizard hat modeled, fitted on the skeleton, baked and checked in every animation (live turn, only with FOLIAGE_LIVE_AGENT=1)',
+  timeoutMs: 2_400_000,
+  async run(t) {
+    const { app } = t
+    if (process.env.FOLIAGE_LIVE_AGENT !== '1') return
+    const dir = await newProject(t, '2d', 'UI baked gear by Claude')
+    execFileSync(process.execPath, [join(t.root, 'scripts', 'make-baked-gear-demo.mjs'), dir], { stdio: 'ignore' })
+    rmSync(join(dir, 'assets/sprites/ranger-topdown.bake.json'))
+    await app.waitFor(`${GD}.getTable('armor')?.rows.length === 2`, 'the gear tables', 30_000)
+    const SIDE = 'assets/sprites/ranger-side.bake.json'
+    await bakedWithGear(app, SIDE, 5)
+    const turn = await app.call('dev:chat', { text: 'The ranger (pixel art assets/sprites/ranger-side.bake.json, made from assets/models/ranger.glb) should be able to wear a pointed wizard hat. Add a "Wizard hat" to the Armor table for the Head slot, make its 3D piece so it sits right on the ranger\'s head, and check it in every animation with pictures. Fix anything that doesn\'t line up.', timeoutMs: 2_000_000 }, 2_100_000)
+    console.log(JSON.stringify({ outcome: turn?.outcome, error: turn?.error, wallMs: turn?.wallMs, usage: turn?.usage, model: turn?.model, tools: (turn?.tools ?? []).map((x) => x.name ?? x).slice(0, 60) }))
+    const hat = await app.waitFor(`${GD}.getTable('armor')?.rows.find((r) => /wizard/i.test(r.name ?? r.id) && r.wornModel)`, 'a wizard hat row with a worn model', 60_000)
+    expect(existsSync(join(dir, hat.wornModel)), `Its worn model ${hat.wornModel} exists`)
+    await bakedWithGear(app, SIDE, 6)
+    const looked = await app.eval(`${BAKE}.gear(${JSON.stringify(SIDE)}, { head: 'armor/${hat.id}' }, { scale: 4 })`, 300_000)
+    saveStrips(t, 'claude-hat', looked.sheets)
+    console.log(looked.facts.join('\n'))
   },
 })

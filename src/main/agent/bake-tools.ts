@@ -58,6 +58,7 @@ export const bakeToolSchemas = {
     direction: z.string().max(40).optional().describe('One direction only (default: all as rows); touch-up: the direction ("" or omitted for one-facing art), not a mirrored one'),
     scale: z.number().int().min(1).max(12).optional().describe('Look: enlargement (default fits ~1500 px)'),
     stability: z.boolean().optional().describe('Look: also the frames without the anti-flicker pass (top) vs as baked (bottom)'),
+    gear: z.record(z.string(), z.string()).optional().describe('Look wearing items: { slot: "table/id" } (worn models baked as layers): every animation, and the chosen one in every direction. engine_reference("gear")'),
     frame: z.number().int().min(0).max(255).optional().describe('Touch-up: drawing index within the animation (0-based, left to right on the contact sheet)'),
     pixels: z.array(z.tuple([z.number().int().min(0), z.number().int().min(0), z.string()])).max(4096).optional().describe('Touch-up: [x, y, "#rrggbb"] (or "" to erase), frame coordinates from the top-left'),
     clear: z.boolean().optional().describe('Touch-up: remove this drawing\'s touch-ups instead'),
@@ -124,8 +125,8 @@ export function bakeTools(invoke: EngineInvoker) {
       'Look closely at one animation of a bake, or touch up one drawing of it. Look (no frame): rows = directions, drawings left to right, real size on top and enlarged below; per direction the flicker repaired, boil and pose fingerprints; stability adds the frames without the anti-flicker pass. Touch-up (animation, frame, pixels or clear): paint corrections (a face, a hand, a weapon smear), kept in the recipe and reapplied on every re-bake while that drawing\'s pose is unchanged (reported as stale otherwise); returns the drawing before and after.',
       bakeToolSchemas.baked_pixel_art,
       (p) => {
-        const { recipe, animation, direction, scale, stability, frame, pixels, clear } = p
-        if (frame === undefined && pixels === undefined && clear === undefined) return bakeCall(invoke, 'bake.preview', { recipe, animation, direction, scale, stability })
+        const { recipe, animation, direction, scale, stability, frame, pixels, clear, gear } = p
+        if (frame === undefined && pixels === undefined && clear === undefined) return bakeCall(invoke, 'bake.preview', { recipe, animation, direction, scale, stability, gear })
         if (!animation || frame === undefined) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'A touch-up needs animation and frame (plus pixels, or clear: true). Without frame, pixels and clear it shows the animation.' }] })
         if (scale !== undefined || stability !== undefined) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'scale and stability are for looking (no frame); a touch-up takes animation, direction, frame, pixels, clear.' }] })
         return bakeCall(invoke, 'bake.touchUp', { recipe, animation, direction, frame, pixels, clear })

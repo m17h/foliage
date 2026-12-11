@@ -7,7 +7,7 @@
  *   const gear = new ModelGearSet(assets)
  *   gear.set(instance, template, { 'main-hand': { item: 'weapons/axe', model: 'models/axe.glb', hint: 'main-hand' } })
  */
-import { Euler, MathUtils, Quaternion, Skeleton, Vector3, type Bone, type Object3D, type Mesh, type SkinnedMesh } from 'three'
+import { Euler, MathUtils, PropertyBinding, Quaternion, Skeleton, Vector3, type Bone, type Object3D, type Mesh, type SkinnedMesh } from 'three'
 import { boneSpellings, guessModelMount, readModelGear, type ModelGearFit, type ModelGearMount } from '@shared/gear/model'
 import type { ModelAsset, ModelAssets } from './assets'
 import type { ModelTemplate } from './template'
@@ -141,7 +141,8 @@ export function findBone(instance: Object3D, template: Pick<ModelTemplate, 'moti
     const b = instance.getObjectByName(mapped)
     if (b) return b
   }
-  const exact = instance.getObjectByName(name)
+  // Loaders drop reserved characters from names ("Hand.R" is "HandR" once loaded).
+  const exact = instance.getObjectByName(name) ?? instance.getObjectByName(PropertyBinding.sanitizeNodeName(name))
   if (exact) return exact
   const bones: Object3D[] = []
   instance.traverse((o) => {

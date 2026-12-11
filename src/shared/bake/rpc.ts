@@ -32,9 +32,9 @@ export interface BakeRpcMethods {
     params: { recipe: string; settings: Record<string, unknown> }
     result: BakeToolResult
   }
-  /** Pictures of a bake: one animation in every direction (or one direction), real size and enlarged; optionally the temporal pass before/after. */
+  /** Pictures of a bake: one animation in every direction (or one direction), real size and enlarged; optionally the temporal pass before/after; with `gear`, wearing it (every animation). */
   'bake.preview': {
-    params: { recipe: string; animation?: string; direction?: string; scale?: number; stability?: boolean }
+    params: { recipe: string; animation?: string; direction?: string; scale?: number; stability?: boolean; gear?: Record<string, string> }
     result: BakeToolResult
   }
   /** Paints pixels on one frame (kept through re-bakes while the pose is unchanged), or clears its fixes. */

@@ -2543,3 +2543,49 @@ scenarios.push({
     await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
   },
 })
+// --- gear on characters baked from 3D (docs/design/2026-12-10-baked-gear.md) ---------------------------------
+
+const BAKE = 'window.__foliageBake'
+/** Saves the data-URL pictures of a dev-hook answer as PNGs in .shots/ui-tests/baked-gear (frame strips to look at). */
+function saveStrips(t, prefix, sheets) {
+  const dir = join(t.root, '.shots', 'ui-tests', 'baked-gear')
+  mkdirSync(dir, { recursive: true })
+  for (const [name, url] of Object.entries(sheets)) writeFileSync(join(dir, `${prefix}-${name}.png`.replace(/[^\w.-]+/g, '_')), Buffer.from(url.split(',')[1], 'base64'))
+}
+/** Waits until a recipe's bake (and its gear layers) finished; returns its status. */
+async function bakedWithGear(app, recipe, layers, timeoutMs = 600_000) {
+  const status = `${S}.bake.getState().statuses[${JSON.stringify(recipe)}]`
+  for (const until = Date.now() + timeoutMs; ; ) {
+    const s = await app.eval(`(() => { const s = ${status}; return s ? { state: s.state, label: s.label, done: s.done, total: s.total, error: s.error, gear: s.gear ?? [], warnings: s.warnings } : null })()`)
+    if (process.env.FOLIAGE_UI_VERBOSE) console.log(JSON.stringify(s))
+    if (s && s.state === 'done' && s.gear.filter((g) => g.state === 'ready').length >= layers) return s
+    expect(!s || s.state !== 'error', `${recipe} failed: ${s?.error}`)
+    expect(!s || s.state !== 'done' || !s.gear.some((g) => g.state === 'error'), `${recipe}: a gear layer failed: ${JSON.stringify(s?.gear.filter((g) => g.state === 'error'))}`)
+    expect(Date.now() < until, `Timed out waiting for ${recipe} with ${layers} gear layers (${JSON.stringify(s)}).`)
+    await new Promise((r) => setTimeout(r, 2000))
+  }
+}
+
+scenarios.push({
+  name: 'Gear on characters baked from 3D: a ranger (side view, and top-down in 8 facings) wears a helmet, a sword, a shield on the far arm and a cape that swings, in every animation and facing',
+  timeoutMs: 1_200_000,
+  async run(t) {
+    const { app } = t
+    const dir = await newProject(t, '2d', 'UI baked gear')
+    execFileSync(process.execPath, [join(t.root, 'scripts', 'make-baked-gear-demo.mjs'), dir], { stdio: 'ignore' })
+    await app.waitFor(`${GD}.getTable('armor')?.rows.length === 2 && ${GD}.getInventory('equipment')?.slots.length === 4`, 'the gear tables', 30_000)
+    const SIDE = 'assets/sprites/ranger-side.bake.json'
+    const TOP = 'assets/sprites/ranger-topdown.bake.json'
+    const side = await bakedWithGear(app, SIDE, 5)
+    expect(side.gear.every((g) => g.state === 'ready'), `Side gear layers: ${JSON.stringify(side.gear)}`)
+    const worn = { head: 'armor/iron-helmet', back: 'armor/royal-cape', 'main-hand': 'weapons/iron-sword', 'off-hand': 'weapons/round-shield' }
+    const looked = await app.eval(`${BAKE}.gear(${JSON.stringify(SIDE)}, ${JSON.stringify(worn)}, { scale: 4 })`, 300_000)
+    saveStrips(t, 'side', looked.sheets)
+    console.log(looked.facts.join('\n'))
+    const top = await bakedWithGear(app, TOP, 5)
+    expect(top.gear.every((g) => g.state === 'ready'), `Top-down gear layers: ${JSON.stringify(top.gear)}`)
+    const lookedTop = await app.eval(`${BAKE}.gear(${JSON.stringify(TOP)}, ${JSON.stringify(worn)}, { scale: 4 })`, 300_000)
+    saveStrips(t, 'top', lookedTop.sheets)
+    console.log(lookedTop.facts.join('\n'))
+  },
+})

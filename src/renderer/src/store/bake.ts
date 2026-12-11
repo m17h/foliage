@@ -67,6 +67,8 @@ export interface BakeSession {
   direction: string
   /** Entities to swap to the sprite after creating (the selected 3D entity). */
   entityIds: string[]
+  /** Gear tried on in the preview: slot -> "table/id" (not saved). */
+  wearing?: Record<string, string>
 }
 
 interface BakeState {

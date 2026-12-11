@@ -805,7 +805,7 @@ export class BakeEngine {
         await yieldToUi()
       }
     }
-    if (!hist.size) throw new Error(`${piece.item} doesn't show on the character in any pose (its model is empty, or far from the bone "${piece.mount.bone.join(', ')}").`)
+    if (!hist.size) throw new Error(built.problems.length ? `${piece.item}: ${built.problems.join('; ')}` : `${piece.item} doesn't show on the character in any pose (its model is empty, or far from the bone "${piece.mount.bone.join(', ')}").`)
     // Its own colors, fewer than the character's (an item is one or two materials and their accents).
     const maxClasses = Math.max(3, Math.min(resolved.maxClasses, 8))
     const budget = Math.max(6, Math.round(resolved.budget * 0.6))

@@ -17,6 +17,7 @@ import { buildGame, getServedBuild, mapStacks, onGameBuilt, startGameService, st
 import { checkTypesForBuild, enableGameTypeChecks, typeCheckForConsole } from './type-report'
 import { createConsoleTypeChecker } from './type-console'
 import { keptStartNotes } from './kept-start'
+import { darknessNote, measureDarkness } from './darkness'
 import { getCurrentProject } from '../project/state'
 
 /** Must run before the app is ready. */
@@ -133,7 +134,9 @@ async function captureGameView(maxSize = 1280): Promise<EngineCapture> {
     image = image.resize({ width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)), quality: 'good' })
   }
   const final = image.getSize()
-  return { mimeType: 'image/jpeg', base64: image.toJPEG(88).toString('base64'), width: final.width, height: final.height }
+  // A picture mostly near-black (a murky cave or night): said in numbers, since it is easy to miss by eye (darkness.ts).
+  const dark = darknessNote(measureDarkness(image.toBitmap(), final.width, final.height))
+  return { mimeType: 'image/jpeg', base64: image.toJPEG(88).toString('base64'), width: final.width, height: final.height, ...(dark ? { note: dark } : {}) }
 }
 
 /** Call once the app is ready. Returns a function that stops the build service. */

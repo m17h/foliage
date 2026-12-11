@@ -24,6 +24,12 @@ fix it, look again.
 - **Value plan.** The playfield in mid values, the hero with the strongest
   contrast (dark outline, light face), backgrounds lower in contrast and
   closer to the sky's color; things to collect or avoid stand out by hue.
+- **Dark places are moody, not murky.** Caves, night and dungeons keep
+  the play area readable: walking surfaces lit (a bright top edge, light
+  pooling from torches, crystals, windows, one in every screen), the hero
+  and pickups brighter than what is behind, the far background darker and
+  cooler but never black. Keep about half the picture above 12% brightness;
+  \`play_game\` pictures say when most of the frame is near-black.
 - **Texture with restraint.** Clusters, not noise: 3-5 tones per surface, a
   lit edge on every top, dithering only in gradients. 2-4 variants of every
   common tile so the eye finds no grid.
@@ -68,6 +74,30 @@ in clusters by doors and walls, tall things the hero walks behind (\`sort2d\`
 feet). Characters in 4 or 8 directions (bakes do 8 at once). Night and
 interiors: dark fill, warm lights with real reach.
 
+The game's own top-down art, step by step (a start's layout stays; its look
+becomes this game's):
+1. **Palette first**: 4-6 hue-shifted ramps (greens, earth, stone, water,
+   wood, roof) that every piece below uses.
+2. **Ground**: one \`pixel_generate\` kind \`autotile\` per terrain (\`rule:
+   "blob47"\`, \`view: "topdown"\`, sources \`{texture, ramp}\` in those ramps,
+   3-4 variants), e.g. meadow grass over dirt, a worn path, sand, water with
+   a foam edge; then \`tilemap_edit\` \`replace\` the start's terrains with
+   \`"<file>#<terrain>"\`. Look at a close shot: clusters, no grid, edges that
+   meet cleanly.
+3. **Buildings and big props** (houses, well, market stalls, fences, bridge,
+   trees): modelled with the \`foliage\` builders in one \`run_blender\` and
+   baked together (\`model_to_pixel_art\` \`models: [...]\`, \`view: "topdown"\`,
+   \`directions: 1\`), so they share one light and outline with the cast;
+   small props and plants painted with a \`pixel_script\` in the same ramps.
+   Shadows under them (\`light2d-shadows\`), \`sort2d\` feet so the hero walks
+   behind roofs and trees.
+4. **Characters**: 4 or 8 facings (bakes do 8 at once), walk 6-8 frames,
+   idle that breathes, an attack with a smear; villagers and enemies get the
+   same treatment, recolored for variety.
+5. **Life and light**: swaying grass and trees (\`wind\`), water that moves
+   (cycles or \`water\`), particles (petals, fireflies, dust), cloud shadows,
+   lights at doors and windows at night.
+
 ### 2.5D (a 3D world drawn as pixel art)
 A 3D scene with \`environment.pixels\` (topic \`look\`): every model becomes pixel
 art with outlines at one pixel size, from any angle, and AngleCamera keeps a
@@ -75,7 +105,9 @@ fixed view from above. Build chunky: bold shapes and simple flat or lightly
 textured colors (details under one art pixel vanish), a strong key light with
 long shadows, warm point lights at night, fog for depth, emissive bits that
 bloom. Choose the pixel size (\`height\` 180-320) so the hero is about 24-48
-art pixels tall. Pixel-art sprites can live in the same world (upright
+art pixels tall. \`shades: 3-5\` steps every light like a short shading ramp
+(lanterns cast pools in rings) and \`texture: 0.3-0.6\` paints plain colors
+in clusters, so low-poly facets read as painted pixel art. Pixel-art sprites can live in the same world (upright
 billboards) for effects or a hand-drawn cast.
 
 ### Painting art with code

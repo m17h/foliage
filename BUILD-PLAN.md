@@ -555,6 +555,10 @@ copy, merged and reviewed here):
   character's size, style and colors and checks them in every animation; recolors for variants; 3D
   items on the model's bones. Players swap gear while playing
 - Skins (UV-mapped sprites) stay an open idea for later
+- [ ] (waits for the owner's yes) **3D tools built in:** Foliage gets its own copy of Blender 5.2 LTS the first time a 3D
+  model is needed (official build from Blender's mirrors, checksum checked, ~390 MB once, run only while working).
+  The composer's Blender chip goes; Settings › 3D tools keeps "Use my own Blender", ask-before-running, off and the
+  license note. GPL headers on `src/main/blender/python`. Research: `docs/research/2026-12-10-blender-for-everyone.md`
 
 ---
 
@@ -1242,3 +1246,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   found it). It now opens a small panel: what Claude uses Blender for, a switch to turn it off for Claude, "Ask me
   before it runs", All connections. Researching a Blender that ships with Foliage (lighter, agent-oriented options
   first; plain Blender if none is fully capable).
+- 2026-12-10: Blender research done: the new agent-oriented engines (Sculta, BoneDry) are tiny and fast but drop
+  textures, UVs, skeletons and animation and can't run Claude's scripts, so not yet as capable. Real Blender run
+  headless matched today's results exactly; recommended: download it on first use (plan in 4k). Recheck the light
+  engines in about 6 months.

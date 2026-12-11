@@ -27,6 +27,10 @@ export function startGameDataSync(): () => void {
         ? {
             list: async () => allFiles(await bridge.invoke('project:listFiles')).filter(store.followsDataPath),
             read: readProjectText,
+            create: async (path, text) => {
+              const result = await bridge.invoke('project:makeFiles', [{ path, text }])
+              return result.ok ? { ok: true } : { ok: false, error: result.error }
+            },
             write: async (path, text) => {
               const result = await bridge.invoke('project:writeFile', path, text)
               return result.ok ? { ok: true } : { ok: false, error: result.error }

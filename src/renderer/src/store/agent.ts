@@ -527,7 +527,11 @@ function withExperiment(threadId: string, request: AgentRestoreRequest): AgentRe
 
 /** Saves what the editor of the conversation's folder holds: this window's, or the hidden one's. */
 async function flushFor(threadId: string): Promise<{ ok: boolean; unsaved: { what: string; path: string | null; error: string | null }[] }> {
-  if (threadInView(threadId)) return flushEditorSaves()
+  if (threadInView(threadId)) {
+    return flushEditorSaves().catch((err: unknown) => ({
+      ok: false, unsaved: [{ what: 'your work', path: null, error: err instanceof Error ? err.message : String(err) }],
+    }))
+  }
   const result = await bridge.invoke('experiments:flush', dirOfThread(threadId) ?? '').catch((err: unknown) => ({ ok: false as const, error: err instanceof Error ? err.message : String(err) }))
   return result.ok ? { ok: true, unsaved: [] } : { ok: false, unsaved: [{ what: 'the experiment', path: null, error: result.error }] }
 }
@@ -686,9 +690,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
       const inView = threadInView(threadId)
       // The agent reads project files from disk, and the restore point saved before it works
       // must hold what the user sees: write every edit the editor still holds, or don't send.
-      const saves = inView
-        ? await flushEditorSaves().catch((err: unknown) => ({ ok: false, unsaved: [{ what: 'your work', path: null, error: err instanceof Error ? err.message : String(err) }] }))
-        : await bridge.invoke('experiments:flush', dirOfThread(threadId) ?? '').then((r) => (r.ok ? { ok: true, unsaved: [] } : { ok: false, unsaved: [{ what: 'the experiment', path: null, error: r.error }] }), () => ({ ok: true, unsaved: [] }))
+      const saves = await flushFor(threadId)
       if (!saves.ok) {
         return notice(`${describeUnsaved(saves)} Your message wasn't sent: Claude would work on files that don't match what you see. Fix that, then press Send again.`)
       }

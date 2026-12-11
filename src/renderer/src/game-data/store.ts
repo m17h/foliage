@@ -37,6 +37,7 @@ import {
 import { relinkRows } from '@shared/game-data/ops'
 import { revertChange } from '@shared/game-data/merge'
 import { newEditStamp, nextHistoryStamp } from '@/store/history-stamp'
+import { flushWrites, saveMessage, unsavedWrites, writeDocument, type DocumentWrite } from '@/store/document-writes'
 import { addWorldHistory } from '@/terrain/store'
 
 const MAX_HISTORY = 200
@@ -88,19 +89,14 @@ export interface GameDataIo {
   list(): Promise<string[]>
   read(path: string): Promise<string | null>
   write(path: string, text: string): Promise<{ ok: true } | { ok: false; error: string }>
+  create?(path: string, text: string): Promise<{ ok: true } | { ok: false; error: string }>
   remove(path: string): Promise<{ ok: true } | { ok: false; error: string }>
 }
 
 let io: GameDataIo | null = null
 let session = 0
 
-interface FileSync {
-  /** The text we believe is on disk (null: no file). */
-  disk: string | null
-  echoes: string[]
-  writing: Promise<void> | null
-  /** A newer version to write (or remove: null) once the one in flight is done. */
-  pending: { doc: DataDoc | null } | null
+interface FileSync extends DocumentWrite {
   /** An outside change that arrived during a drag (read when it ends). */
   deferred: boolean
 }
@@ -130,7 +126,7 @@ const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.s
 
 function sync(path: string): FileSync {
   let f = syncs.get(path)
-  if (!f) syncs.set(path, (f = { disk: null, echoes: [], writing: null, pending: null, deferred: false }))
+  if (!f) syncs.set(path, (f = { disk: null, echoes: [], writing: null, deferred: false }))
   return f
 }
 
@@ -187,39 +183,25 @@ export function getInventory(id: string): InventoryKind | null {
 
 // --- saving -------------------------------------------------------------------------------------------
 
-function save(path: string, doc: DataDoc | null): void {
-  const f = sync(path)
-  if (f.writing) {
-    f.pending = { doc }
-    return
-  }
-  const mine = session
-  const text = doc ? serialize(path, doc) : null
-  if (text === f.disk) return
-  if (text !== null) f.echoes = [...f.echoes.slice(-7), text]
-  f.writing = (async () => {
-    const result = !io ? { ok: false as const, error: 'no project is open' } : text === null ? await io.remove(path).catch((error: unknown) => ({ ok: false as const, error: String(error) })) : await io.write(path, text).catch((error: unknown) => ({ ok: false as const, error: String(error) }))
-    if (mine !== session) return
-    if (result.ok) {
-      f.disk = text
-      if (gameDataStore.getState().saveError) gameDataStore.setState({ saveError: null })
-    } else gameDataStore.setState({ saveError: `${path} could not be ${text === null ? 'removed' : 'saved'}: ${result.error}` })
-  })()
-  void f.writing.finally(() => {
-    f.writing = null
-    const next = f.pending
-    f.pending = null
-    if (next && mine === session) save(path, next.doc)
-  })
+function notifySave(): void {
+  gameDataStore.setState({ saveError: saveMessage(syncs) })
 }
 
-/** Waits for every save in flight (before Claude reads a file, before the project closes). */
-export async function flushGameData(): Promise<void> {
-  for (let i = 0; i < 4; i++) {
-    const busy = [...syncs.values()].map((f) => f.writing).filter((w): w is Promise<void> => !!w)
-    if (!busy.length) return
-    await Promise.all(busy)
-  }
+function write(path: string, text: string | null): void {
+  const f = sync(path)
+  writeDocument(f, path, text, io, () => syncs.get(path) === f, notifySave, dataFileChanged)
+}
+
+function save(path: string, doc: DataDoc | null): void {
+  write(path, doc ? serialize(path, doc) : null)
+}
+
+export function unsavedGameData() {
+  return unsavedWrites(syncs, gesture?.path ?? null)
+}
+
+export function flushGameData(): Promise<void> {
+  return flushWrites(syncs, gesture?.path ?? null, write)
 }
 
 // --- changing ---------------------------------------------------------------------------------------------
@@ -474,8 +456,19 @@ export async function dataFileChanged(path: string): Promise<void> {
     return
   }
   const mine = session
+  if (f.writing) await f.writing
+  if (mine !== session || syncs.get(p) !== f) return
   const text = await io.read(p).catch(() => null)
-  if (mine !== session) return
+  if (mine !== session || syncs.get(p) !== f || f.writing) return
+  // Preserve the local edit and its original disk version for a guarded retry.
+  if (f.failure) {
+    if (text !== null && text === f.failure.text && !f.writing) {
+      f.disk = text
+      delete f.failure
+      notifySave()
+    }
+    return
+  }
   const entry = gameDataStore.getState().files[p]
   const ours = entry?.doc ?? null
   if (text !== null && ((ours && text === serialize(p, ours)) || f.echoes.includes(text))) {
@@ -488,7 +481,7 @@ export async function dataFileChanged(path: string): Promise<void> {
   }
   f.disk = text
   if (text === null) {
-    if (!entry || f.writing || f.pending) return
+    if (!entry || f.writing || f.pending !== undefined) return
     // Gone from outside: its steps stay (an undo then finds it gone and leaves it so).
     show([{ path: p, doc: null }])
     return

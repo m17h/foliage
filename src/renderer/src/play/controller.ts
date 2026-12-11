@@ -24,10 +24,9 @@ import { playStore, type PlayActions, type PlayStartResult } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { flushPendingSave } from '@/store/persistence'
-import { flushTerrainSaves } from '@/terrain/store'
-import { flushUiDocs, uiDocsStore } from '@/ui-docs/store'
-import { flushGameData, gameDataStore } from '@/game-data/store'
-import { flushTilemapSaves } from '@/tilemap/store'
+import { describeUnsaved, flushEditorSaves } from '@/store/flush-editor'
+import { uiDocsStore } from '@/ui-docs/store'
+import { gameDataStore } from '@/game-data/store'
 import { linkTilemapsToGame, type TilemapLink } from './tilemap-changes'
 import { appendConsole, buildEntries, formatBuildMessage, isTypeEntry, removeConsole, replaceTypeEntries, sameEntry, typeEntries, type ConsoleInput } from './console'
 import { createGameFrame, focusPlayFrame, gameUrl, mountInspectFrame, setPlayFrame } from './frames'
@@ -629,18 +628,14 @@ async function doStart(): Promise<PlayStartResult> {
   // The game loads the scene file from disk, so unsaved edits must be written first.
   try {
     if (sceneStore.getState().gestureBase) sceneStore.getState().endGesture('Edit')
-    await flushPendingSave()
-    // Terrain tiles too (strokes save a moment after the change).
-    await flushTerrainSaves()
-    await flushTilemapSaves()
-    // UI documents changed by hand (a menu moved in Preview screens).
-    await flushUiDocs()
-    // Tables and inventories (the Data screen).
-    await flushGameData()
     // Values written into the code by hand (Live numbers).
     await flushLiveWrites()
-  } catch {
-    // Checked below.
+    const report = await flushEditorSaves()
+    // The scene gets its own retry below. A different unsaved file would
+    // make Play test an older version of the game.
+    if (report.unsaved.some((file) => file.path !== scenePath)) return fail(myToken, describeUnsaved(report))
+  } catch (error) {
+    return fail(myToken, `Could not save your changes before Play. ${error instanceof Error ? error.message : String(error)}`)
   }
   if (myToken !== token) return { ok: false, error: 'Play was stopped.' }
   // An edit can land just after the flush (a tool's last step, a reload): save again before giving up.

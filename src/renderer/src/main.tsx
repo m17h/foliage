@@ -9,29 +9,28 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { startEngineRpc } from './engine-rpc/handler'
 import { bridge } from './lib/bridge'
-import { flushPendingSave, onUnsavedEditsReplaced, startPersistence } from './store/persistence'
+import { onUnsavedEditsReplaced, startPersistence } from './store/persistence'
+import { describeUnsaved, flushEditorSaves, unsavedDocuments } from './store/flush-editor'
 import { toast } from './components/ui'
 import { agentStore, startAgentEvents } from './store/agent'
 import { flushConversations } from './store/agent-persist'
 import { startAgentNotices } from './panels/agent/notices'
 import { startPlay } from './play'
 import { controlsStore } from './store/controls'
-import { flushControlsSave, startControlsSync } from './store/controls-sync'
-import { boardsStore, flushBoardSaves } from './store/boards'
+import { startControlsSync } from './store/controls-sync'
+import { boardsStore } from './store/boards'
 import { startBoardsSync } from './store/boards-sync'
-import { flushRigSaves, rigsStore } from './store/rig'
+import { rigsStore } from './store/rig'
 import { startRigSync } from './store/rig-sync'
-import { flushPixelSaves, pixelStore } from './store/pixel'
+import { pixelStore } from './store/pixel'
 import { startPixelSync } from './store/pixel-sync'
-import { flushTerrainSaves, startTerrainSync } from './terrain/store'
-import { flushTilemapSaves, startTilemapSync } from './tilemap/store'
-import { flushSlidersSave, startSlidersSync } from './sliders/sync'
+import { startTerrainSync } from './terrain/store'
+import { startTilemapSync } from './tilemap/store'
+import { startSlidersSync } from './sliders/sync'
 import { startFiltersSync } from './filters/sync'
 import { startBakeSync } from './bake/controller'
 import { startUiDocsSync } from './ui-docs/sync'
-import { flushUiDocs } from './ui-docs/store'
 import { startGameDataSync } from './game-data/sync'
-import { flushGameData } from './game-data/store'
 import { startWorldBuilding } from './world'
 import { installBakeDevHook } from './bake/dev'
 import { paletteStore, startPaletteSync } from './palette/store'
@@ -88,14 +87,19 @@ projectStore.subscribe((state, previous) => {
 // The window is closing: write unsaved scene edits before it goes away.
 // Unsaved work that is not written automatically (a sprite sheet) asks first; Cancel keeps the window open.
 bridge.on('app:closeRequested', () => {
+  // A blur can itself start a write. Keep the window alive until those
+  // writes (including retries) have actually finished.
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  sceneStore.getState().endGesture('Edit')
   void answerCloseRequest(
     (channel) => bridge.send(channel, null),
-    () => {
-      // Fields that save when they lose focus (board cards, inline names) save now.
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-      return Promise.allSettled([flushPendingSave(), flushControlsSave(), flushBoardSaves(), flushRigSaves(), flushPixelSaves(), flushTerrainSaves(), flushTilemapSaves(), flushSlidersSave(), flushUiDocs(), flushGameData(), flushConversations()])
+    async () => {
+      const [report] = await Promise.all([flushEditorSaves(), flushConversations()])
+      if (!report.ok) toast.error('The project is still open', { description: describeUnsaved(report) })
+      return report.ok
     },
-  )
+    unsavedDocuments().length > 0,
+  ).catch((error: unknown) => toast.error('The project is still open', { description: String(error) }))
 })
 
 declare global {

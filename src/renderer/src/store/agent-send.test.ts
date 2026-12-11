@@ -28,6 +28,24 @@ beforeEach(() => {
 })
 
 describe('sending waits for the editor to have saved what the user sees', () => {
+  it('does not start a reply if the experiment editor cannot confirm its saves', async () => {
+    const { useExperiments } = await import('./experiments')
+    const previous = useExperiments.getState()
+    useExperiments.setState({ list: [{
+      id: 'night', name: 'Night', home: '/game', dir: '/copy', createdAt: 1,
+      threads: [store().activeThreadId], broughtIn: null,
+    }] })
+    try {
+      invoke.mockRejectedValueOnce(new Error('Editor disconnected'))
+      expect(await store().send('add a moon')).toBe(false)
+      expect(invoke).toHaveBeenCalledWith('experiments:flush', '/copy')
+      expect(sends()).toHaveLength(0)
+      expect(store().threads[0]!.items.at(-1)).toMatchObject({ kind: 'notice', text: expect.stringContaining('Editor disconnected') })
+    } finally {
+      useExperiments.setState(previous)
+    }
+  })
+
   it('does not send when a document could not be saved, says which, and keeps the message out of the conversation', async () => {
     saves.next = { ok: false, unsaved: [{ what: 'the scene', path: 'scenes/main.scene.json', error: 'disk full' }] }
     expect(await store().send('make a tree')).toBe(false)

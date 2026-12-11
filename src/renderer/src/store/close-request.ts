@@ -7,18 +7,15 @@ import { confirmProjectLeave, projectLeaveNeedsConfirmation } from './project'
 
 export type CloseReply = 'app:closeReady' | 'app:closeWaiting' | 'app:closeCancelled'
 
-export async function answerCloseRequest(reply: (channel: CloseReply) => void, flush: () => Promise<unknown>): Promise<void> {
-  if (projectLeaveNeedsConfirmation()) {
-    // The main process stops its flush timeout while the user decides.
-    reply('app:closeWaiting')
-    if (!(await confirmProjectLeave())) {
-      reply('app:closeCancelled')
-      return
-    }
-  }
+/** The flush returns false when the editor still holds unsaved work. */
+export async function answerCloseRequest(reply: (channel: CloseReply) => void, flush: () => Promise<boolean | void>, pendingWrites = false): Promise<void> {
+  const ask = projectLeaveNeedsConfirmation()
+  if (ask || pendingWrites) reply('app:closeWaiting')
+  let ready = false
   try {
-    await flush()
+    if (ask && !(await confirmProjectLeave())) return
+    ready = (await flush()) !== false
   } finally {
-    reply('app:closeReady')
+    reply(ready ? 'app:closeReady' : 'app:closeCancelled')
   }
 }

@@ -65,6 +65,12 @@ describe('leaving a project with unsaved work', () => {
 })
 
 describe('closing the window', () => {
+  it('keeps the window open if an outstanding save fails', async () => {
+    const replies: string[] = []
+    await close.answerCloseRequest((channel) => replies.push(channel), async () => false, true)
+    expect(replies).toEqual(['app:closeWaiting', 'app:closeCancelled'])
+  })
+
   it('tells the main process it is asking (no timeout), then keeps the window open on Cancel', async () => {
     const sheet = guard(true)
     const replies: string[] = []

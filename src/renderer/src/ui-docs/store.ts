@@ -27,6 +27,7 @@ import { applySets, type NodeSet, type SetResult } from '@shared/ui-doc/edit'
 import { parseUiDoc, serializeUiDoc, type UiDoc } from '@shared/ui-doc/format'
 import { keepHandFields, revertStep } from '@shared/ui-doc/merge'
 import { newEditStamp, nextHistoryStamp } from '@/store/history-stamp'
+import { flushWrites, saveMessage, unsavedWrites, writeDocument, type DocumentWrite } from '@/store/document-writes'
 import { addWorldHistory } from '@/terrain/store'
 
 const MAX_HISTORY = 200
@@ -72,14 +73,7 @@ let io: UiDocsIo | null = null
 /** Bumped when the project changes: answers for the old one are dropped. */
 let session = 0
 
-interface FileSync {
-  /** The text we believe is on disk (null: no file). */
-  disk: string | null
-  /** Texts we wrote whose watcher echo may still arrive. */
-  echoes: string[]
-  writing: Promise<void> | null
-  /** A newer version to write once the one in flight is done. */
-  pending: UiDoc | null
+interface FileSync extends DocumentWrite {
   loading: Promise<UiDoc | null> | null
   /** An outside change that arrived during a drag (applied when it ends). */
   deferred: boolean
@@ -92,7 +86,7 @@ const norm = (path: string) => path.replaceAll('\\', '/').replace(/^\.\//, '')
 
 function sync(path: string): FileSync {
   let f = files.get(path)
-  if (!f) files.set(path, (f = { disk: null, echoes: [], writing: null, pending: null, loading: null, deferred: false, removed: false }))
+  if (!f) files.set(path, (f = { disk: null, echoes: [], writing: null, loading: null, deferred: false, removed: false }))
   return f
 }
 
@@ -144,39 +138,25 @@ export function loadUiDoc(path: string): Promise<UiDoc | null> {
   return run
 }
 
-function save(path: string, doc: UiDoc): void {
-  const f = sync(path)
-  if (f.writing) {
-    f.pending = doc
-    return
-  }
-  const mine = session
-  const text = serializeUiDoc(doc)
-  if (text === f.disk) return
-  f.echoes = [...f.echoes.slice(-7), text]
-  f.writing = (async () => {
-    const result = io ? await io.write(path, text).catch((error: unknown) => ({ ok: false as const, error: String(error) })) : { ok: false as const, error: 'no project is open' }
-    if (mine !== session) return
-    if (result.ok) {
-      if (!f.removed) f.disk = text
-      if (uiDocsStore.getState().saveError) uiDocsStore.setState({ saveError: null })
-    } else uiDocsStore.setState({ saveError: `${path} could not be saved: ${result.error}` })
-  })()
-  void f.writing.finally(() => {
-    f.writing = null
-    const next = f.pending
-    f.pending = null
-    if (next && mine === session) save(path, next)
-  })
+function notifySave(): void {
+  uiDocsStore.setState({ saveError: saveMessage(files) })
 }
 
-/** Waits for every save in flight (before Claude reads a document, before the project closes). */
-export async function flushUiDocs(): Promise<void> {
-  for (let i = 0; i < 4; i++) {
-    const busy = [...files.values()].map((f) => f.writing).filter((w): w is Promise<void> => !!w)
-    if (!busy.length) return
-    await Promise.all(busy)
-  }
+function write(path: string, text: string | null): void {
+  const f = sync(path)
+  writeDocument(f, path, text, io, () => files.get(path) === f, notifySave, fileChanged)
+}
+
+function save(path: string, doc: UiDoc): void {
+  write(path, serializeUiDoc(doc))
+}
+
+export function unsavedUiDocs() {
+  return unsavedWrites(files, gesture?.path ?? null)
+}
+
+export function flushUiDocs(): Promise<void> {
+  return flushWrites(files, gesture?.path ?? null, write)
 }
 
 // --- changing ---------------------------------------------------------------------------------------
@@ -228,6 +208,8 @@ function commitDoc(path: string, before: UiDoc, after: UiDoc, label: string): vo
  */
 export function adoptUiDoc(path: string, doc: UiDoc): void {
   const p = norm(path)
+  files.delete(p)
+  notifySave()
   const f = sync(p)
   const text = serializeUiDoc(doc)
   f.removed = false
@@ -351,8 +333,19 @@ export async function fileChanged(path: string): Promise<void> {
     return
   }
   const mine = session
+  if (f.writing) await f.writing
+  if (mine !== session || files.get(p) !== f) return
   const text = await io.read(p).catch(() => null)
-  if (mine !== session) return
+  if (mine !== session || files.get(p) !== f || f.writing) return
+  // Preserve the local edit and its original disk version for a guarded retry.
+  if (f.failure) {
+    if (text !== null && text === f.failure.text && !f.writing) {
+      f.disk = text
+      delete f.failure
+      notifySave()
+    }
+    return
+  }
   // Our own write coming back (or one still on its way while a newer one follows).
   const ours = getUiDoc(p)
   if (text !== null && ours && (text === serializeUiDoc(ours) || f.echoes.includes(text))) {
@@ -370,7 +363,7 @@ export async function fileChanged(path: string): Promise<void> {
   if (text === null) {
     // Gone from outside: nothing of it is kept to save back, and its steps go.
     f.echoes = []
-    f.pending = null
+    delete f.pending
     setEntry(p, { doc: null, error: null, loaded: true })
     uiDocsStore.setState((s) => ({ past: s.past.filter((st) => st.path !== p), future: s.future.filter((st) => st.path !== p) }))
     return
@@ -394,13 +387,15 @@ export async function fileChanged(path: string): Promise<void> {
  */
 export function fileRestored(path: string, text: string | null): void {
   const p = norm(path)
-  const f = sync(p)
   if (gesture?.path === p) cancelUiGesture()
+  files.delete(p)
+  notifySave()
+  const f = sync(p)
   f.deferred = false
   if (text === null) {
     f.disk = null
     f.removed = true
-    f.pending = null
+    delete f.pending
     f.echoes = []
     setEntry(p, { doc: null, error: null, loaded: true })
     return

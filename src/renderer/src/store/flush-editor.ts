@@ -17,8 +17,8 @@ import { flushPixelSaves, pixelStore } from './pixel'
 import { controlsStore } from './controls'
 import { sceneStore } from './scene'
 import { flushTerrainSaves, terrainStore } from '@/terrain/store'
-import { flushUiDocs } from '@/ui-docs/store'
-import { flushGameData } from '@/game-data/store'
+import { flushUiDocs, unsavedUiDocs } from '@/ui-docs/store'
+import { flushGameData, unsavedGameData } from '@/game-data/store'
 import { flushTilemapSaves, tilemapStore } from '@/tilemap/store'
 import { flushSlidersSave } from '@/sliders/sync'
 import { slidersStore } from '@/sliders/store'
@@ -65,6 +65,8 @@ export function unsavedDocuments(): UnsavedDocument[] {
   for (const path of Object.keys(terrain.unsaved)) out.push({ what: 'a terrain', path, error: terrain.errors[path] ?? null })
   const tilemaps = tilemapStore.getState()
   for (const path of Object.keys(tilemaps.unsaved)) out.push({ what: 'a tile map', path, error: tilemaps.errors[path] ?? null })
+  for (const file of unsavedUiDocs()) out.push({ what: 'a screen', ...file })
+  for (const file of unsavedGameData()) out.push({ what: 'game data', ...file })
   for (const [path, file] of Object.entries(pixelStore.getState().files)) if (file.dirty || file.saveError) out.push({ what: 'pixel art', path, error: file.saveError })
   for (const [path, file] of Object.entries(rigsStore.getState().files)) if (file.saveError) out.push({ what: 'a character', path, error: file.saveError })
   for (const [path, file] of Object.entries(boardsStore.getState().files)) if (file.saveError) out.push({ what: 'a plan board', path, error: file.saveError })

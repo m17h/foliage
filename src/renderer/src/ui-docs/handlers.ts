@@ -22,7 +22,7 @@ import { useProjectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { currentAiOrigin } from '@/store/ai-edits'
 import { uiDocPicture } from './picture'
-import { endUiGesture, flushUiDocs, uiGesturePath } from './store'
+import { endUiGesture, flushUiDocs, uiGesturePath, unsavedUiDocs } from './store'
 
 export const uiSchemas = uiRpcSchemas
 
@@ -82,6 +82,8 @@ async function uiScreen(p: Params): Promise<Result> {
   // What the user changed by hand is on disk first (a drag going on there ends as it is).
   if (uiGesturePath() === path) endUiGesture()
   await flushUiDocs()
+  const unsaved = unsavedUiDocs().find((f) => f.path === path)
+  if (unsaved) throw new Error(`Could not save ${path} (${unsaved.error}). The screen was left unchanged.`)
   const text = await readProjectText(path)
   const lines: string[] = []
   let doc: UiDoc | null = null

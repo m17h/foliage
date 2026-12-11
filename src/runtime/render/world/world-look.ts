@@ -50,7 +50,7 @@ import { ENVIRONMENT_INTENSITY } from '../look'
 import { fogDensityFor, groundFogFor, worldFogUniforms } from './fog'
 import { IndoorLight } from './indoor'
 import { setPixelLight } from './pixel-light'
-import { mipmapMeshesForPixels } from './pixel-textures'
+import { mipmapMeshesForPixels, restoreCrispTextures } from './pixel-textures'
 import { roundFoliageForPixels } from './pixel-foliage'
 import { ModelLods } from '../models/lod'
 import { artPixelSize, pixelGrid, PostStack, type PostRenderOptions } from './post'
@@ -116,6 +116,8 @@ const _top = new Color()
 const _horizon = new Color()
 
 export class WorldLook {
+  /** This scene made color textures crisp for the pixel look (pixel-textures.ts). */
+  private crispTextures = false
   readonly sky: SkyDome
   readonly post = new PostStack()
   /** The project's screen filters, drawn over the finished picture (see ./filters.ts). */
@@ -309,10 +311,19 @@ export class WorldLook {
       if (this.options.meshes) {
         const meshes = this.options.meshes()
         mipmapMeshesForPixels(meshes)
+        this.crispTextures = true
         // Leaves lit as soft round shapes (pixel-foliage.ts).
         if ((pixels.round ?? 0) > 0) roundFoliageForPixels(meshes)
       }
-    } else setPixelLight(null)
+    } else {
+      setPixelLight(null)
+      // Color textures read crisply only while the look is on (pixel-textures.ts); only the scene that
+      // turned them crisp puts them back (previews drawn in the same page leave them be).
+      if (this.crispTextures) {
+        this.crispTextures = false
+        restoreCrispTextures()
+      }
+    }
     if (!this.active3d) {
       this.sky.mesh.visible = false
       this.scene.fog = null

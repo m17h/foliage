@@ -16,7 +16,8 @@ import type { SpriteSheet } from '../sprite'
 import { frameRgba } from '../bake/shade'
 import { repairFlicker } from '../bake/temporal'
 import type { Cells } from '../bake/resolve'
-import { KIT_LOOKS, type KitLookId, type KitView } from './looks'
+import { type KitLookId, type KitView } from './looks'
+import { kitLook } from './palette'
 import { canvasFor, camera, groundShadowMask, kitPalette, modelCells, screenBounds, shadeCells, type Bounds, type RenderOptions } from './render'
 
 /** Color of the soft ground shadow (its alpha comes from the mask). */
@@ -186,7 +187,7 @@ export function buildKitSheet(def: KitItemDef, lookId: KitLookId, view: KitView)
  */
 export function* buildKitSheetSteps(def: KitItemDef, lookId: KitLookId, view: KitView): Generator<void, KitSheet, void> {
   const started = typeof performance !== 'undefined' ? performance.now() : Date.now()
-  const look = KIT_LOOKS[lookId]
+  const look = kitLook(lookId)
   const cam = camera(view)
   const facings = facingsOf(def, view)
   const anims = Object.entries(def.anims ?? {}).filter(([, a]) => !a.views || a.views.includes(view))

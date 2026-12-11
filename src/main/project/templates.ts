@@ -10,6 +10,7 @@ import { engineGuideFileText } from '../agent/guide-file'
 import { PROJECT_TSCONFIG, projectTsconfigText } from '../game/type-check'
 import { parseBoard, serializeBoard } from '@shared/board'
 import { CONTROLS_FILE, DEFAULT_CONTROLS, serializeControls } from '@shared/controls'
+import { PALETTE_FILE, presetDoc } from '@shared/kit2d/palette'
 import { DEMO_IDS, type DemoId } from '@shared/demos'
 import {
   PROJECT_FORMAT,
@@ -109,6 +110,10 @@ export function buildTemplateFiles(name: string, template: ProjectTemplate): Pro
     // Empty folders, kept so users and agents see where things go.
     ['behaviors/.gitkeep', ''],
     ['assets/.gitkeep', ''],
+    // The game palette: built-in tiles and 2D kit things drawn with the crafted ground art, in the kit's
+    // colors until the game gets its own (Game palette, or Claude's set_environment palette).
+    [PALETTE_FILE, `${JSON.stringify(presetDoc('kit'), null, 2)}
+`],
   ])
 }
 

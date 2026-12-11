@@ -541,8 +541,23 @@ copy, merged and reviewed here):
   (`texture`) for the 3D pixel look, background unchanged when it is turned on; lives readout pops
   instead of the "×2" box; murky pictures said in numbers; placement check fixed on own tiles; Claude's
   play tests keep their own save. 2.5D and side view clearly better; top-down environment art not.
-  Next: a map palette (built-in tiles and kit props repainted in the game's ramps) or a one-call own
-  terrain set for top-down; rounded shading for 2.5D foliage
+  Third pass 2026-12-10/11 (branch t3/improve-game-art-quality, `docs/reviews/2026-12-10-beyond-newtest-3/`,
+  cut short by the owner's weekly usage: 6 before, 5 after builds, 2 stopped, 2 not started). In and verified:
+  game palette (`art/palette.json`, presets or a color per group; View › Game palette, Colors row on tile maps;
+  `set_environment`/`tilemap_create` `palette`; new projects start with one, old ones unchanged, checked on the
+  knight) used unprompted by Claude in 3 of 3 top-down builds; painted ground art (grass tufts, warm pebbles,
+  laid cobbles, flower clumps, drooping pines, leafy crowns); 2.5D painted texture without camouflage, round
+  foliage (`pixels.round`), Crisp (`pixels.crisp`: sharpened art pixels, hard terrain-layer edges, crisp color
+  textures), new looks 0.7 / 0.35, saved looks 0 (jungle after-build verified; mine not); own tilesets: interior
+  variants now drawn (engine bug: only the first was), `pattern` + seamless field in `pixel_generate` autotile
+  (fox after-build: no grid); landscape bench. Why top-down stayed kit-like: own ground took 6+ calls and no tool
+  said the map had every game's colors; the palette is one call and `tilemap_create` now says so.
+  Next (in this order): (1) re-run the unmeasured prompts (`--only topdown-desert,iso-mine,iso-castle,side-hedgehog`)
+  and check the mine's camouflage fix and Crisp + Texture grain (maybe crisp 0.25); (2) top-down buildings and
+  layout: richer kit buildings (tones, wear, roof shapes, porches, signs), denser start dressing in clusters by
+  doors and walls, and find out why Claude skips the guide's signature-buildings step (0 of 3); (3) shore foam
+  (per-pair edge art drawn by the terrain over water); (4) painted-ground edge tiles that keep the field's tuft
+  density; (5) side view: level framing (the fox's further frame was a narrow shaft)
 - [x] (done 2026-12-10; `docs/design/2026-12-10-experiments.md`) **Experiments** ("Try it separately"): a conversation can work in a copy of the project kept out
   of sight. A flask on its tab; a switch at the top between "My game" and the experiment, both playable;
   "Bring into my game" lists what changed in plain words (objects, art, code and settings, with before
@@ -1292,3 +1307,9 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   a painted texture breaks low-poly facets into clusters. Side view's murky cave and "×2" box fixed
   (darkness note, lives readout pop); false "no ground below" on own tiles fixed; Claude's play tests no
   longer leave the person's Play mid-level. Top-down: Claude still keeps the kit's ground and buildings.
+- 2026-12-11: 4k "Beyond newtest" (third pass, cut short by the owner's weekly usage): game palette (built-in
+  tiles and 2D kit props in the game's colors, one call; Claude used it in 3 of 3 top-down builds), painted
+  ground art, 2.5D round foliage and Crisp, painted texture without camouflage, own tilesets' interior variants
+  drawn (engine bug) and seamless tile patterns, landscape bench. 11 builds, about $89 + two stopped turns.
+  Top-down now cohesive in color and texture but still the kit's layout and buildings; 2.5D verified on the
+  jungle; side-view grid gone with new tilesets. Review: `docs/reviews/2026-12-10-beyond-newtest-3/`.

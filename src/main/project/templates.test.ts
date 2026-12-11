@@ -37,6 +37,8 @@ describe('bare templates', () => {
       '.gitignore',
       'AGENTS.md',
       'CLAUDE.md',
+      // The game palette (shared/kit2d/palette.ts): new projects draw the built-in 2D art with the painted ground.
+      'art/palette.json',
       'assets/.gitkeep',
       'behaviors/.gitkeep',
       'controls.json',

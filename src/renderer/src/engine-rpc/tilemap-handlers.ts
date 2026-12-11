@@ -17,6 +17,15 @@ import { discardLastWorldStep } from '@/terrain/store'
 import { refuseLockedForAi } from './locks'
 import { gameRulesLine } from '@shared/gameplay/game-rules'
 import { sceneStore } from '@/store/scene'
+import { applyPaletteInput } from '@/palette/store'
+import { activePalette, PaletteInputSchema, paletteSummary } from '@shared/kit2d/palette'
+
+/** What the map's colors are, and the one call that makes them this game's. */
+function paletteNote(): string {
+  const doc = activePalette()
+  if (!doc || !Object.keys(doc.colors).length) return `${paletteSummary(doc)} These are the kit's default colors, the same in every game: give this one its own (set_environment palette: a preset like storybook, golden, autumn, earthy, dusk, winter, desert, tropical, haunted, or colors from your art direction), so tiles, trees, houses and props match the hero and the mood.`
+  return paletteSummary(doc)
+}
 
 type Handlers = { [M in keyof TilemapRpcMethods]: (params: TilemapRpcMethods[M]['params']) => Promise<TilemapRpcMethods[M]['result']> }
 
@@ -64,6 +73,8 @@ Level: ${edges ? 'walls at both ends' : 'open ends (the player can fall off them
 
 export const tilemapHandlers: Handlers = {
   async 'tilemap.create'(p) {
+    // The game's colors first, so the map and its dressing are drawn in them.
+    const paletteLine = p.palette !== undefined ? await applyPaletteInput(PaletteInputSchema.parse(p.palette)) : null
     const made = await createTilemap({ start: p.start, name: p.name, size: p.size, look: p.look, seed: p.seed, dress: p.dress, rough: p.rough, edges: p.edges, select: false })
     const map = getTilemap(made.file)!
     const entity = tilemapOfEntity(made.id)!.entity
@@ -81,7 +92,7 @@ Player start: world [${made.start[0]}, ${made.start[1]}] (feet). ${made.moved.pl
     const level = map.doc.view === 'side' && p.start !== 'blank' ? await levelLine(map, made.settled, p.edges !== false, d?.placed.some((x) => /exit/i.test(x.name)) ?? false) : ''
     const rules = made.rules ? `
 Added ${gameRulesLine(made.rules.goal)} (on "${made.rules.on}"; its card sets the goal, lives, time limit and screen texts).` : ''
-    return { summary: `${tilemapSummary(entity.name, made.id, made.file, map.doc, map.data, origin)}${dressed}${startLine}${level}${rules}\nStarting map: ${startInfo(p.start)?.description ?? p.start}`, id: made.id, file: made.file, map: shot }
+    return { summary: `${tilemapSummary(entity.name, made.id, made.file, map.doc, map.data, origin)}${dressed}${startLine}${level}${rules}\nStarting map: ${startInfo(p.start)?.description ?? p.start}\n${paletteLine ?? paletteNote()}`, id: made.id, file: made.file, map: shot }
   },
 
   async 'tilemap.edit'(p) {

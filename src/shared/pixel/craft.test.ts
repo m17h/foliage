@@ -11,7 +11,7 @@ import { buildPaletteModel } from './palette-model'
 import { builtinPalette } from './palettes'
 import { polishRaster } from './polish'
 import { createRaster } from './raster'
-import { autotileSet, blobMasks, checkTileSeams, makeTexture, paintTileMap } from './tiles'
+import { autotileSet, blobMasks, checkTileSeams, makeTexture, paintTileMap, tilesetJson } from './tiles'
 
 const pal = builtinPalette('meadow')!
 const model = buildPaletteModel(pal.colors.map((c) => parseHex(c.color)), pal.ramps)
@@ -121,6 +121,23 @@ describe('tiles', () => {
     expect(checkTileSeams(blob).mismatched).toEqual([])
     const map = paintTileMap(corner, [[0, 1, 1], [1, 1, 0], [0, 1, 0]], 3)
     expect([map.image.width, map.image.height]).toEqual([32, 32])
+  })
+
+  it('lays whole tiles out by position from one seamless field, so a big area has no tile grid', () => {
+    const field = makeTexture(64, ramp('stone'), 'stone', 4)
+    const set = autotileSet({ rule: 'blob47', tile: 16, fill: makeTexture(16, ramp('stone'), 'stone', 4), base: null, view: 'side', seed: 1, fillField: field }, model)
+    expect(set.pattern?.size).toBe(4)
+    expect(new Set(set.pattern!.tiles).size).toBe(16)
+    // Its first piece is the plain whole tile; the others are variants of it, and no random fill variants are made.
+    const full = set.tiles.find((t) => t.variantOf === undefined && t.mask === 255)!.id
+    expect(set.pattern!.tiles[0]).toBe(full)
+    expect(set.tiles.filter((t) => t.variantOf === full).length).toBe(15)
+    expect(checkTileSeams(set).mismatched).toEqual([])
+    expect(tilesetJson(set, 'rock.png')).toMatchObject({ pattern: { size: 4 } })
+    // Inside an area (away from its edges) each cell shows the field's piece at its position.
+    const map = paintTileMap(set, Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => 1)), 2)
+    const p = set.pattern!.tiles
+    expect(map.ids[1]!.slice(1, 5)).toEqual([p[5], p[6], p[7], p[4]])
   })
 })
 

@@ -150,6 +150,18 @@ function builtinTileRef(atlas: TileAtlas, ref: string): { atlas: number; pic: nu
   return pic !== undefined && pic >= 0 ? { atlas: 0, pic } : null
 }
 
+/**
+ * The whole-tile picture of cell (x, y): by position in the terrain's period (built-in fields, an
+ * outside set's pattern), or, with period 1 and several variants (an outside set's), one picked
+ * per cell (they were declared to be used, never only the first).
+ */
+function wholeTile(pics: TerrainPics, x: number, y: number, seed: number): number | undefined {
+  const full = pics.full
+  if (!full.length) return undefined
+  if (pics.period <= 1) return full.length > 1 ? full[Math.floor(hash3(x, y, seed) * full.length)] : full[0]
+  return full[((((y % pics.period) + pics.period) % pics.period) * pics.period + (((x % pics.period) + pics.period) % pics.period)) % full.length]
+}
+
 function hash3(x: number, y: number, z: number): number {
   let h = (x * 374761393 + y * 668265263 + z * 2147483629) | 0
   h = Math.imul(h ^ (h >>> 13), 1274126177)
@@ -374,7 +386,7 @@ export function chunkQuads(doc: TilemapDoc, data: TilemapData, r: MapResolver, l
           m = maskFor(u.order)
           const up = u.pics!
           let pic: number
-          if (m === 255) pic = up.full[((y % up.period) * up.period + (x % up.period)) % up.full.length] ?? up.blob[255]!
+          if (m === 255) pic = wholeTile(up, x, y, seed + 13 + u.index) ?? up.blob[255]!
           else {
             const blobs = up.blobs ?? [up.blob]
             pic = blobs[blobs.length > 1 ? Math.floor(hash3(x, y, seed + 97 + u.index) * blobs.length) : 0]![m]!
@@ -451,7 +463,7 @@ export function chunkQuads(doc: TilemapDoc, data: TilemapData, r: MapResolver, l
             const [dx, dy] = DIRS[k]!
             if (isTop(x + dx, y + dy) || (dy > 0 && wallAt(data, r, layer, x + dx, y + dy, kind))) m |= DIRS[k]![2]
           }
-          const top = m === 255 && pics.full.length ? pics.full[((y % pics.period) * pics.period + (x % pics.period)) % pics.full.length]! : pics.blob[m]!
+          const top = m === 255 && pics.full.length ? wholeTile(pics, x, y, seed + 13 + t.index)! : pics.blob[m]!
           push(x, y, 1, 1, kind === 'wall' ? 1 : 0, t.atlas, top, kind === 'cliff' ? light(x, y) : 1)
           break
         }

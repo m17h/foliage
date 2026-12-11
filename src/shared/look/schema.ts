@@ -153,7 +153,22 @@ export const PixelLookSchema = z.object({
   shades: z.number().int().min(0).max(16).default(4),
   /** Plain-colored surfaces (no picture of their own) painted in clusters of a few tones at the art-pixel size: 0 flat, 1 strong. */
   texture: unit(0),
+  /**
+   * Leaves, bushes and crowns (materials named leaf, foliage, bush, crown, hedge...) lit as one soft round
+   * shape instead of facet by facet: 0 as modeled, 1 fully round. Looks turned on from now start at
+   * NEW_PIXEL_ROUND; saved looks keep theirs (0 when they have none).
+   */
+  round: unit(0),
+  /**
+   * Each art pixel pushed away from the average of its neighbours: soft light and averaged textures read as
+   * crisp clusters with edges. 0 as drawn. Looks turned on from now start at NEW_PIXEL_CRISP.
+   */
+  crisp: unit(0),
 })
+/** Rounded foliage of a pixel look turned on now (patch.ts). */
+export const NEW_PIXEL_ROUND = 0.7
+/** Crispness of a pixel look turned on now (patch.ts). */
+export const NEW_PIXEL_CRISP = 0.35
 export type PixelLook = z.infer<typeof PixelLookSchema>
 
 export const QUALITY_LEVELS = ['low', 'medium', 'high'] as const

@@ -3,6 +3,7 @@
  * game in an isolated frame, reads the project's behaviors after each build,
  * and turns everything the game reports into console entries and stats.
  */
+import { PALETTE_FILE } from '@shared/kit2d/palette'
 import { useSoundSettings } from '@/sound/preview'
 import { isAudioPath, isSoundPath } from '@shared/sound/format'
 import { DEFAULT_CONTROLS, type ControlsDoc } from '@shared/controls'
@@ -1126,7 +1127,9 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     const soundFile = isSoundPath(event.path) || isAudioPath(event.path)
     // UI documents too (Claude rewrote a menu): the game's screens reload them (runtime/ui-doc/screens.ts).
     const uiFile = event.path.toLowerCase().endsWith('.ui.json')
-    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile || materialFile || effectFile || soundFile || uiFile)) return
+    // The game palette too (its colors changed by hand or by Claude): the game draws its built-in art again.
+    const paletteFile = event.path.replaceAll('\\', '/') === PALETTE_FILE
+    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile || materialFile || effectFile || soundFile || uiFile || paletteFile)) return
     changedArt.push(event.path.replaceAll('\\', '/'))
     artTimer ??= setTimeout(() => {
       artTimer = null

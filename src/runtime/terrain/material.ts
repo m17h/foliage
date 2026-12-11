@@ -234,9 +234,15 @@ const MAP_FRAGMENT = /* glsl */ `
   float rough = 0.0;
   float bump = 0.0;
   float total = 0.0;
+  // How wide the band where two layers mix is: soft, or (the crisp pixel look) a hard edge that follows
+  // the layers' heights, the way pixel art draws a path into grass.
+  float terrainBand = 0.22;
+  #ifdef WORLD_PIXEL_LIGHT
+    terrainBand = mix(0.22, 0.025, min(1.0, worldPixelCrisp * 2.5));
+  #endif
   for (int i = 0; i < 8; i++) {
     if (w[i] <= 0.003) continue;
-    float b = max(w[i] + samples[i].a * 0.6 - top + 0.22, 0.0);
+    float b = max(w[i] + samples[i].a * 0.6 - top + terrainBand, 0.0);
     color += samples[i].rgb * b;
     rough += uLayerRough[i] * b;
     bump += samples[i].a * uLayerBump[i] * b;

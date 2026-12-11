@@ -165,13 +165,13 @@ things put at guessed coordinates tend to land on what is there), then test with
 \`play_game\` \`input\` + \`watch\`.
 
 **A top-down RPG scene (2D).** 1. \`tilemap_create\` a start (\`village\`,
-\`farm\`, \`forest\`, \`dungeon\`...) for its layout and marked places. 2. Make it
-this game's (topic \`art-direction\`, Top-down): its own ground (\`pixel_generate\`
-autotile, \`blob47\` \`topdown\`, one per terrain, then \`tilemap_edit\` \`replace\` the
-start's terrains with them), signature buildings and props (\`foliage\` builders +
-ONE \`model_to_pixel_art\` \`models: [...]\`, \`view: "topdown"\`, \`directions: 1\`,
-placed \`solid: true\`); 2D kit items (\`engine_reference("kit2d")\`) as filler:
-barrels by doors, flowers, pebbles; kit creatures and coins are Enemy/Pickup
+\`farm\`, \`forest\`, \`dungeon\`...) with \`palette\`: the game's colors (a preset, or
+\`colors\` from your art direction) repaint its tiles, trees, houses and props to
+match the hero and mood. 2. Make it this game's (topic \`art-direction\`, Top-down):
+signature buildings and props (\`foliage\` builders + ONE \`model_to_pixel_art\`
+\`models: [...]\`, \`view: "topdown"\`, \`directions: 1\`, placed \`solid: true\`), own
+ground where a place needs it; 2D kit items (\`engine_reference("kit2d")\`) as
+filler: barrels by doors, flowers; kit creatures and coins are Enemy/Pickup
 already. 3. The hero: playbook "a character" (baked, 8 directions), or a 2D kit
 hero (\`builtin:kit/<look>/top/knight\`, \`?directions=8\`) to try things, then
 \`set_up_character\` (TopDownCharacter + Health + hearts Hud: attack combo,

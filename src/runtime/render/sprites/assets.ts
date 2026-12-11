@@ -39,7 +39,8 @@ import {
 } from '@shared/sprite'
 import type { PixelImage } from '@shared/rig/image'
 import { builtinSpriteSheet, isBuiltinSprite } from '@shared/character2d/placeholder'
-import { kitSheetAsync, kitSpriteProblem, parseKitSprite } from '@shared/kit2d/catalog'
+import { KIT2D_SPRITE_PREFIX, kitSheetAsync, kitSpriteProblem, parseKitSprite } from '@shared/kit2d/catalog'
+import { onPaletteChange } from '@shared/kit2d/palette'
 import { resolveClip, type FrameUv, type ResolvedClip } from './math'
 import { browserPixels, imageSource, isRigAssetKey, parseRigAssetKey, RigLibrary, type RigSheetInfo } from './rig'
 import { prepareSheet, type SpriteImage } from './textures'
@@ -321,6 +322,16 @@ export class SpriteAssets {
         return io.loadPixels ? io.loadPixels(url) : browserPixels(() => io.loadImage(url))
       },
     })
+    // The game palette changed: the 2D kit's sprites are drawn again in its colors.
+    this.stopPalette = onPaletteChange(() => this.invalidateBuiltinKit())
+  }
+
+  private readonly stopPalette: () => void
+
+  /** Reloads every 2D kit sprite (`builtin:kit/...`): they are drawn in the game palette (kit2d/palette.ts). */
+  invalidateBuiltinKit(): void {
+    if (this.disposed) return
+    for (const [key, asset] of this.cache) if (key.startsWith(KIT2D_SPRITE_PREFIX)) this.load(asset, ++this.reloads)
   }
 
   /** Normalised cache key of a path (layered-character keys keep their runtime changes). */
@@ -683,6 +694,7 @@ ${parsed.error}`)
 
   dispose(): void {
     this.disposed = true
+    this.stopPalette()
     for (const asset of this.cache.values()) asset.dispose()
     this.cache.clear()
     if (this.placeholders) {

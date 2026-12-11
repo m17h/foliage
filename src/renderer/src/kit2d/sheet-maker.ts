@@ -40,13 +40,13 @@ let installed = false
 export function installKitSheetMaker(): void {
   if (installed) return
   installed = true
-  setKitSheetMaker((value) => {
+  setKitSheetMaker((value, palette) => {
     const w = start()
     if (!w) return Promise.reject(new Error('no worker'))
     const id = nextId++
     return new Promise<KitSheetData>((resolve, reject) => {
       waiting.set(id, { resolve, reject })
-      w.postMessage({ id, value })
+      w.postMessage({ id, value, palette })
     })
   })
 }

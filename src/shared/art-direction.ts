@@ -64,7 +64,11 @@ roots, chains) that slides past in front. Each step back is lighter, bluer
 and lower in contrast. Light shafts, mist bands and drifting particles sit
 between layers. Ground tiles: a bright lip on top (grass, moss, snow, sand),
 a textured body that darkens with depth, clean corners and slopes,
-decorations growing on surfaces. Make backdrops wide and seamless (\`repeat\`).
+decorations growing on surfaces. Never a visible tile grid: the inside of
+an area comes from one seamless field several tiles square (\`pixel_generate\`
+autotile with a texture recipe does it; your own script: a \`pattern\` in the
+tileset), plus edge, corner and scattered-detail pieces. Make backdrops wide
+and seamless (\`repeat\`).
 
 ### Top-down
 A consistent 3/4 view (fronts of walls, cliffs and buildings visible, tops lit),
@@ -76,14 +80,20 @@ interiors: dark fill, warm lights with real reach.
 
 The game's own top-down art, step by step (a start's layout stays; its look
 becomes this game's):
-1. **Palette first**: 4-6 hue-shifted ramps (greens, earth, stone, water,
-   wood, roof) that every piece below uses.
-2. **Ground**: one \`pixel_generate\` kind \`autotile\` per terrain (\`rule:
-   "blob47"\`, \`view: "topdown"\`, sources \`{texture, ramp}\` in those ramps,
-   3-4 variants), e.g. meadow grass over dirt, a worn path, sand, water with
-   a foam edge; then \`tilemap_edit\` \`replace\` the start's terrains with
-   \`"<file>#<terrain>"\`. Look at a close shot: clusters, no grid, edges that
-   meet cleanly.
+1. **Palette first** (one call): \`set_environment\` \`palette\` (or
+   \`tilemap_create\` \`palette\`) gives the built-in tiles, trees and 2D kit
+   houses and props the game's colors in every scene: a preset (storybook,
+   meadow, golden, autumn, earthy, dusk, winter, desert, tropical, haunted) or
+   \`colors\` per group (grass, leaves, earth, sand, stone, water, wood, roofs,
+   walls, snow) picked to suit the hero and the mood, plus \`saturation\`,
+   \`brightness\` and a \`tint\` toward the place's light. Use the same ramps
+   for everything you draw below. The user changes it in View › Game palette.
+2. **Ground**: the built-in ground is painted (grass clumps, warm pebbles,
+   laid cobbles, leafy crowns) in those colors. A place that needs ground of
+   its own (a glowing swamp, a marble court): one \`pixel_generate\` kind
+   \`autotile\` per terrain (\`rule: "blob47"\`, \`view: "topdown"\`, sources
+   \`{texture, ramp}\`, 3-4 variants), then \`tilemap_edit\` \`replace\` with
+   \`"<file>#<terrain>"\`. Look at a close shot: clusters, no grid, clean edges.
 3. **Buildings and big props** (houses, well, market stalls, fences, bridge,
    trees): modelled with the \`foliage\` builders in one \`run_blender\` and
    baked together (\`model_to_pixel_art\` \`models: [...]\`, \`view: "topdown"\`,

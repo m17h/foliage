@@ -30,7 +30,7 @@ function flower(img: Img, x: number, y: number, petals: Tones, center: Rgba, ric
   img.set(x, y, center)
 }
 
-export function decorFrames(art: string, look: TileLook, material: string, frames: number, seed: number): Frames[] {
+export function decorFrames(art: string, look: TileLook, material: string, frames: number, seed: number, painted = false): Frames[] {
   const t = look.tile
   const rich = t >= 32
   const u = t / 16
@@ -49,6 +49,26 @@ export function decorFrames(art: string, look: TileLook, material: string, frame
       switch (art) {
         case 'flowers': {
           const colors = ['flower-red', 'flower-yellow', 'flower-white', 'flower-blue', 'flower-pink']
+          if (painted) {
+            // A clump of one kind (a meadow reads as patches of color, not confetti): leaves under,
+            // flowers close together, the front ones lower; lit petals on top.
+            const stem = tonesOf(look, 'leaf')
+            const kind = [colors[2], colors[1], colors[4], colors[0], colors[2], colors[3]][v % 6]!
+            const p = tonesOf(look, kind)
+            const k = rich ? 4 + Math.floor(r() * 3) : 2 + Math.floor(r() * 2)
+            const cx = t / 2 + Math.round((r() - 0.5) * t * 0.3)
+            const cy = t / 2 + Math.round((r() - 0.5) * t * 0.2)
+            const spots: [number, number][] = []
+            for (let i = 0; i < k; i++) spots.push([cx + Math.round((r() - 0.5) * t * 0.42), cy + Math.round((r() - 0.5) * t * 0.3)])
+            spots.sort((a, b) => a[1] - b[1])
+            for (const [x, y] of spots) {
+              img.set(x - 1, y + 2, stem.shadow)
+              img.set(x + 1, y + 2, stem.half)
+              img.set(x, y + 2, stem.base)
+            }
+            for (const [x, y] of spots) flower(img, x, y, p, tonesOf(look, 'flower-yellow').light, rich, stem)
+            break
+          }
           const stem = tonesOf(look, 'leaf')
           const k = rich ? 3 + Math.floor(r() * 3) : 2 + Math.floor(r() * 2)
           const kind = colors[Math.floor(r() * colors.length)]!
@@ -287,7 +307,7 @@ export function decorFrames(art: string, look: TileLook, material: string, frame
 }
 
 /** Objects several cells big: [w, h] cells, drawn with the anchor cell at the bottom center. */
-export function objectFrames(art: string, look: TileLook, material: string, material2: string | undefined, footprint: [number, number], seed: number): Frames[] {
+export function objectFrames(art: string, look: TileLook, material: string, material2: string | undefined, footprint: [number, number], seed: number, painted = false): Frames[] {
   const t = look.tile
   const u = t / 16
   const W = footprint[0] * t
@@ -330,11 +350,15 @@ export function objectFrames(art: string, look: TileLook, material: string, mate
           balls.push([cx + Math.cos(a) * d, crownCy + Math.sin(a) * d * 0.8, R * (0.45 + 0.15 * r())])
         }
         balls.push([cx, crownCy, R * 0.75])
-        img.draw(shadedForm(look, W, H, balls, leaf, { seed: seed + v, texture: 0.3 }), 0, 0)
+        img.draw(shadedForm(look, W, H, balls, leaf, { seed: seed + v, texture: painted ? 0.34 : 0.3, clumps: painted }), 0, 0)
         if (art === 'oak' && v === 2) for (let k = 0; k < 4; k++) img.set(Math.round(cx + (r() - 0.5) * R), Math.round(crownCy + (r() - 0.3) * R * 0.6), tonesOf(look, 'apple').base)
         break
       }
       case 'pine': {
+        if (painted) {
+          paintedPine(img, look, leaf, bark, W, H, u, cx, seed + v * 17, r)
+          break
+        }
         groundShadow(img, cx + 2 * u, H - 3 * u, W * 0.3, 3 * u, 90)
         trunk(cx, H - Math.round(t * 1.1), H - Math.round(2 * u), Math.round(4 * u))
         const line = lineOf(look, leaf)
@@ -374,13 +398,13 @@ export function objectFrames(art: string, look: TileLook, material: string, mate
           const a = (k / 6) * Math.PI * 2
           for (let s = 1; s <= 5; s++) balls.push([cx + 4 * u + Math.cos(a) * s * 3.2 * u, top + Math.sin(a) * s * 1.6 * u + s * s * 0.25 * u, 2.2 * u])
         }
-        img.draw(shadedForm(look, W, H, balls, leaf, { seed: seed + v }), 0, 0)
+        img.draw(shadedForm(look, W, H, balls, leaf, { seed: seed + v, clumps: painted }), 0, 0)
         break
       }
       case 'boulder': {
         groundShadow(img, W / 2 + 2 * u, H - 4 * u, W * 0.45, 4 * u, 100)
         const balls: [number, number, number][] = [[W * 0.5, H * 0.55, W * 0.38], [W * 0.32, H * 0.62, W * 0.26], [W * 0.68, H * 0.66, W * 0.25], [W * 0.5, H * 0.4, W * 0.24]]
-        img.draw(shadedForm(look, W, H, balls, leaf, { seed: seed + v, texture: 0.12 }), 0, -Math.round(2 * u))
+        img.draw(shadedForm(look, W, H, balls, leaf, { seed: seed + v, texture: 0.12, clumps: painted }), 0, -Math.round(2 * u))
         break
       }
       case 'side-bush': {
@@ -398,3 +422,72 @@ export function objectFrames(art: string, look: TileLook, material: string, mate
 }
 
 export { withAlpha, SHADOW }
+
+
+/**
+ * A pine drawn as painted pixel art (game palettes): tiers of drooping boughs with ragged needle
+ * edges, each lit on its upper left and shaded underneath by the tier above, a dark core where
+ * the trunk is, a few bright needle tips; a soft shadow on the ground.
+ */
+function paintedPine(img: Img, look: TileLook, leaf: Tones, bark: Tones, W: number, H: number, u: number, cx: number, seed: number, r: () => number): void {
+  const t = look.tile
+  groundShadow(img, cx + 2 * u, H - 3 * u, W * 0.32, 3 * u, 96)
+  const line = lineOf(look, leaf)
+  // Trunk, only its foot shows under the lowest boughs.
+  const tw = Math.round(4 * u)
+  for (let y = H - Math.round(t * 1.0); y < H - Math.round(2 * u); y++) {
+    for (let dx = -tw / 2; dx < tw / 2; dx++) img.set(Math.round(cx + dx), y, dx < -tw / 4 ? bark.light : dx >= tw / 4 ? bark.shadow : bark.base)
+  }
+  const tiers = 5
+  const top = Math.round(1.5 * u)
+  const bottom = H - Math.round(t * 0.7)
+  const mask = new Uint8Array(W * H)
+  const tone = new Int8Array(W * H).fill(-1)
+  for (let k = 0; k < tiers; k++) {
+    const f = k / (tiers - 1)
+    const y0 = top + (bottom - top) * f * 0.78
+    const y1 = top + (bottom - top) * Math.min(1, (k + 1.35) / tiers)
+    const half = W * (0.1 + 0.36 * Math.pow((k + 1) / tiers, 0.85))
+    for (let y = Math.floor(y0); y < y1; y++) {
+      const p = (y - y0) / (y1 - y0)
+      // Boughs droop: wide at their bottom edge, with a ragged needle fringe.
+      const w = half * Math.pow(p, 0.7)
+      for (let x = Math.floor(cx - w - 2); x <= cx + w + 2; x++) {
+        const dx = x + 0.5 - cx
+        const rag = (hash2(x, k, seed) - 0.5) * 2.2 * u + Math.sin((x + k * 7) * 0.9) * 0.8 * u
+        if (Math.abs(dx) > w + (p > 0.75 ? rag : rag * 0.4)) continue
+        // Lower edge of the tier: needle tips hang down in a saw line.
+        if (p > 0.86 && hash2(x >> 1, k, seed + 3) < (p - 0.86) * 5) continue
+        const i = y * W + x
+        if (x < 0 || x >= W || y < 0 || y >= H) continue
+        mask[i] = 1
+        // Light from the upper left: lit top-left of each tier, shade on the right and underneath.
+        const side = dx / Math.max(1, w)
+        const lit = p < 0.55 && side < -0.15 ? 3 : side < 0.25 && p < 0.7 ? 2 : side > 0.55 || p > 0.86 ? 0 : 1
+        tone[i] = lit
+      }
+    }
+  }
+  // The shadow of each tier on the one below (a band just under the tier's bottom edge).
+  const toneOf = [leaf.shadow, leaf.half, leaf.base, leaf.light]
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x
+    if (!mask[i]) continue
+    let v = tone[i]!
+    // Clusters, not noise: break flat bands with a few needle strokes of the next tone.
+    if (hash2(x >> 1, y, seed + 9) < 0.12) v = Math.max(0, Math.min(3, v + (hash2(x, y, seed + 11) < 0.5 ? -1 : 1)))
+    img.set(x, y, toneOf[v]!)
+  }
+  // Outline: selective (the darkest tone where it meets the outside).
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!mask[y * W + x]) continue
+    const out = (xx: number, yy: number) => xx < 0 || yy < 0 || xx >= W || yy >= H || !mask[yy * W + xx]
+    if (out(x - 1, y) || out(x + 1, y) || out(x, y - 1) || out(x, y + 1)) img.set(x, y, out(x, y - 1) && x < cx ? leaf.half : line)
+  }
+  // Bright needle tips on the lit side.
+  for (let k = 0; k < 14; k++) {
+    const x = Math.round(cx - W * 0.3 * r())
+    const y = Math.round(top + (bottom - top) * r())
+    if (mask[y * W + x] && tone[y * W + x]! >= 2) img.set(x, y, leaf.light)
+  }
+}

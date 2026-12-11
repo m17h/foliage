@@ -3,7 +3,8 @@
  * so tiles and the props standing on them come from the same ramps.
  * Ramps run darkest first: [line, shadows..., base, light].
  */
-import { KIT_LOOKS, lookRamp, type KitLook } from '../kit2d/looks'
+import { lookRamp, type KitLook } from '../kit2d/looks'
+import { kitLook, paletteKey } from '../kit2d/palette'
 import { parseHex } from '../pixel/color'
 import type { TilemapLook } from './format'
 
@@ -25,8 +26,10 @@ export interface TileLook {
 
 const cache = new Map<string, Rgba[]>()
 
+/** The tile look of a look id, in the active game palette's colors (kit2d/palette.ts). */
 export function tileLook(id: TilemapLook): TileLook {
-  const kit: KitLook = KIT_LOOKS[id]
+  const kit: KitLook = kitLook(id)
+  const palette = paletteKey()
   const steps = kit.bands + 2
   const oc = parseHex(kit.outlineColor)
   return {
@@ -37,7 +40,7 @@ export function tileLook(id: TilemapLook): TileLook {
     outline: kit.outline,
     outlineColor: [oc[0], oc[1], oc[2], 255],
     ramp(material: string): Rgba[] {
-      const key = `${id}|${material}`
+      const key = `${id}|${palette}|${material}`
       let r = cache.get(key)
       if (!r) {
         r = lookRamp(kit, material).map((h) => {

@@ -1,6 +1,6 @@
 import { BoxGeometry, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, NearestFilter, NearestMipmapNearestFilter, Texture } from 'three'
 import { describe, expect, it } from 'vitest'
-import { mipmapForPixels, mipmapMeshesForPixels } from './pixel-textures'
+import { mipmapForPixels, mipmapMeshesForPixels, restoreCrispTextures } from './pixel-textures'
 
 const texture = (min: Texture['minFilter'], mag: Texture['magFilter']) => {
   const t = new Texture({ width: 64, height: 64 } as unknown as HTMLImageElement)
@@ -38,6 +38,20 @@ describe('textures in the 3D pixel look', () => {
     const mesh = new Mesh(new BoxGeometry(), [new MeshStandardMaterial({ map }), new MeshStandardMaterial({ emissiveMap: emissive })])
     mipmapMeshesForPixels([mesh])
     expect(map.minFilter).toBe(NearestMipmapNearestFilter)
+    // Color textures are read crisply (nearest texel of the art-pixel mip level) while the look is on...
+    expect(emissive.minFilter).toBe(NearestMipmapNearestFilter)
+    // ...and get their own filter back when it goes off; light-shaping maps stay smooth throughout.
+    const rough = texture(LinearMipmapLinearFilter, LinearFilter)
+    rough.generateMipmaps = true
+    mipmapMeshesForPixels([new Mesh(new BoxGeometry(), new MeshStandardMaterial({ roughnessMap: rough }))])
+    expect(rough.minFilter).toBe(LinearMipmapLinearFilter)
+    restoreCrispTextures()
     expect(emissive.minFilter).toBe(LinearMipmapLinearFilter)
+    expect(map.minFilter).toBe(NearestMipmapNearestFilter)
+    // A saved look without crispness leaves color textures as they were.
+    const plain = texture(LinearMipmapLinearFilter, LinearFilter)
+    plain.generateMipmaps = true
+    mipmapMeshesForPixels([new Mesh(new BoxGeometry(), new MeshStandardMaterial({ map: plain }))], false)
+    expect(plain.minFilter).toBe(LinearMipmapLinearFilter)
   })
 })

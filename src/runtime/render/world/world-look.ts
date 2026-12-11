@@ -50,7 +50,8 @@ import { ENVIRONMENT_INTENSITY } from '../look'
 import { fogDensityFor, groundFogFor, worldFogUniforms } from './fog'
 import { IndoorLight } from './indoor'
 import { setPixelLight } from './pixel-light'
-import { mipmapMeshesForPixels } from './pixel-textures'
+import { mipmapMeshesForPixels, restoreCrispTextures } from './pixel-textures'
+import { roundFoliageForPixels } from './pixel-foliage'
 import { ModelLods } from '../models/lod'
 import { artPixelSize, pixelGrid, PostStack, type PostRenderOptions } from './post'
 
@@ -115,6 +116,8 @@ const _top = new Color()
 const _horizon = new Color()
 
 export class WorldLook {
+  /** This scene made color textures crisp for the pixel look (pixel-textures.ts). */
+  private crispTextures = false
   readonly sky: SkyDome
   readonly post = new PostStack()
   /** The project's screen filters, drawn over the finished picture (see ./filters.ts). */
@@ -304,9 +307,29 @@ export class WorldLook {
       const size = this.renderer.getDrawingBufferSize(_size2)
       const grid = pixelGrid(size.x, size.y, pixels.height)
       const ortho = (camera as Camera & { isOrthographicCamera?: boolean }).isOrthographicCamera === true
-      setPixelLight({ tones: pixels.shades, texture: pixels.texture ?? 0, pixelSize: artPixelSize(camera, size.y / grid.scale), ortho })
-      if (this.options.meshes) mipmapMeshesForPixels(this.options.meshes())
-    } else setPixelLight(null)
+      setPixelLight({ tones: pixels.shades, texture: pixels.texture ?? 0, pixelSize: artPixelSize(camera, size.y / grid.scale), ortho, round: pixels.round ?? 0, crisp: pixels.crisp ?? 0 })
+      if (this.options.meshes) {
+        const meshes = this.options.meshes()
+        // Crisp color textures only with the look's crispness (new looks; saved looks keep their textures as they were).
+        const crisp = (pixels.crisp ?? 0) > 0
+        mipmapMeshesForPixels(meshes, crisp)
+        if (crisp) this.crispTextures = true
+        else if (this.crispTextures) {
+          this.crispTextures = false
+          restoreCrispTextures()
+        }
+        // Leaves lit as soft round shapes (pixel-foliage.ts).
+        if ((pixels.round ?? 0) > 0) roundFoliageForPixels(meshes)
+      }
+    } else {
+      setPixelLight(null)
+      // Color textures read crisply only while the look is on (pixel-textures.ts); only the scene that
+      // turned them crisp puts them back (previews drawn in the same page leave them be).
+      if (this.crispTextures) {
+        this.crispTextures = false
+        restoreCrispTextures()
+      }
+    }
     if (!this.active3d) {
       this.sky.mesh.visible = false
       this.scene.fog = null

@@ -76,6 +76,21 @@ async function tileSource(src: TileSource, size: number, doc: PixelDoc): Promise
   return out
 }
 
+/**
+ * A seamless field of terrain A several tiles square (autotile `fillField`), so whole tiles are laid out
+ * by position and big areas show no tile grid: a generated texture is made 4 tiles square; a source cut
+ * from a document is used as a field when its rect is a square of 2 or more whole tiles.
+ */
+async function tileField(src: TileSource, size: number, doc: PixelDoc): Promise<Raster | undefined> {
+  if ('texture' in src) {
+    const ramp = doc.ramps.find((r) => r.name === src.ramp)
+    return ramp ? makeTexture(size * 4, ramp.colors, src.texture, src.seed ?? 1) : undefined
+  }
+  const rect = src.rect
+  if (!rect || rect.w !== rect.h || rect.w < size * 2 || rect.w % size !== 0) return undefined
+  return tileSource(src, rect.w, doc)
+}
+
 /** Texture variants for a generated source (none for a source cut from a document). */
 function tileVariants(src: TileSource | null | undefined, size: number, doc: PixelDoc, count: number): Raster[] {
   if (!src || !('texture' in src)) return []
@@ -206,7 +221,8 @@ export const pixelCraftHandlers: Handlers = {
         const nVar = params.variants ?? 6
         const fillVariants = tileVariants(params.fill, T, scratch.doc, nVar)
         const baseVariants = tileVariants(params.base, T, scratch.doc, nVar)
-        const set = autotileSet({ rule, tile: T, view: params.view ?? 'topdown', fill, base, lip, variants: nVar, fillVariants, baseVariants, seed: params.seed, light: scratch.doc.light }, model)
+        const fillField = await tileField(params.fill, T, scratch.doc)
+        const set = autotileSet({ rule, tile: T, view: params.view ?? 'topdown', fill, base, lip, variants: nVar, fillVariants, baseVariants, seed: params.seed, light: scratch.doc.light, fillField }, model)
         const { path } = scratch
         const doc = createPixelDoc({ width: set.image.width, height: set.image.height, palette: scratch.doc.palette.map((p) => ({ name: p.name, color: `#${p.color.slice(0, 3).map((c) => c.toString(16).padStart(2, '0')).join('')}`, key: p.key })), ramps: scratch.doc.ramps, layers: ['Tiles'], base: pixelDocBaseName(path), normalMap: false, pixelsPerUnit: T })
         doc.light = scratch.doc.light
@@ -221,6 +237,7 @@ export const pixelCraftHandlers: Handlers = {
           `Created ${path}: ${set.tiles.length} tiles (${rule === 'corner16' ? '16 corner tiles' : '47 blob tiles'}${set.tiles.length > (rule === 'corner16' ? 16 : 47) ? ' + variants' : ''}), ${set.columns} per row, ${T} px.`,
           written.ok ? `Layout for tile painters: ${tsPath} (tile ids, ${rule === 'corner16' ? 'corners [NW, NE, SW, SE]' : 'neighbour masks N=1 NE=2 E=4 SE=8 S=16 SW=32 W=64 NW=128'}, variants).` : `The layout could not be written: ${written.error}`,
           `Seam check: ${seams.pairs} allowed neighbour pairs, ${seams.mismatched.length ? `${seams.mismatched.length} mismatched (${seams.mismatched.slice(0, 5).join(', ')})` : 'all meet exactly'}.`,
+          set.pattern ? `Inside an area the whole tiles come from one seamless field ${set.pattern.size} tiles square, laid out by position (the tileset's "pattern"), so big areas show no tile grid.` : 'Whole tiles: the plain one and its variants, picked per cell (give fill a texture recipe, or a doc rect 2-4 tiles square, for a seamless field without a grid).',
         ]
         let image = capture(renderPreview(next, { mode: 'frame', frames: [0], scale: Math.max(2, Math.floor(1024 / set.image.width)), grid: false, coords: false }), 1400)
         if (params.map?.length) {

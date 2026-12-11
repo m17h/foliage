@@ -48,5 +48,10 @@ describe('textures in the 3D pixel look', () => {
     restoreCrispTextures()
     expect(emissive.minFilter).toBe(LinearMipmapLinearFilter)
     expect(map.minFilter).toBe(NearestMipmapNearestFilter)
+    // A saved look without crispness leaves color textures as they were.
+    const plain = texture(LinearMipmapLinearFilter, LinearFilter)
+    plain.generateMipmaps = true
+    mipmapMeshesForPixels([new Mesh(new BoxGeometry(), new MeshStandardMaterial({ map: plain }))], false)
+    expect(plain.minFilter).toBe(LinearMipmapLinearFilter)
   })
 })

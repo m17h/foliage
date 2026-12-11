@@ -310,8 +310,14 @@ export class WorldLook {
       setPixelLight({ tones: pixels.shades, texture: pixels.texture ?? 0, pixelSize: artPixelSize(camera, size.y / grid.scale), ortho, round: pixels.round ?? 0, crisp: pixels.crisp ?? 0 })
       if (this.options.meshes) {
         const meshes = this.options.meshes()
-        mipmapMeshesForPixels(meshes)
-        this.crispTextures = true
+        // Crisp color textures only with the look's crispness (new looks; saved looks keep their textures as they were).
+        const crisp = (pixels.crisp ?? 0) > 0
+        mipmapMeshesForPixels(meshes, crisp)
+        if (crisp) this.crispTextures = true
+        else if (this.crispTextures) {
+          this.crispTextures = false
+          restoreCrispTextures()
+        }
         // Leaves lit as soft round shapes (pixel-foliage.ts).
         if ((pixels.round ?? 0) > 0) roundFoliageForPixels(meshes)
       }

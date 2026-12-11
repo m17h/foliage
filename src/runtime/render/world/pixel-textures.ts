@@ -45,13 +45,17 @@ export function mipmapForPixels(texture: Texture): boolean {
 }
 
 /** Every texture of these meshes' materials gets mipmaps (see the file comment). Cheap after the first time. */
-export function mipmapMeshesForPixels(meshes: readonly Mesh[]): void {
+export function mipmapMeshesForPixels(meshes: readonly Mesh[], crisp = true): void {
+  crispOn = crisp
   for (const mesh of meshes) {
     const material = mesh.material as Material | Material[]
     if (Array.isArray(material)) for (const m of material) materialTextures(m)
     else if (material) materialTextures(material)
   }
 }
+
+/** Color textures are made crisp in this pass (the look's `crisp` is on; saved looks without it keep their textures as they were). */
+let crispOn = true
 
 /** Color slots: what shows as the surface's own colors (crisp clusters); the others shape light and stay smooth. */
 const COLOR_SLOTS = new Set<string>(['map', 'emissiveMap'])
@@ -96,8 +100,9 @@ function materialTextures(material: Material): void {
   // A material is looked at once (again after its textures were put back); a texture set on it later
   // (rare) is caught when the material changes version.
   const versioned = material as Material & { version: number; __pixelMipVersion?: number; __pixelCrispRound?: number }
-  if (seen.has(material) && versioned.__pixelMipVersion === versioned.version && versioned.__pixelCrispRound === crispRound) return
-  versioned.__pixelCrispRound = crispRound
+  const round = crispOn ? crispRound : -1
+  if (seen.has(material) && versioned.__pixelMipVersion === versioned.version && versioned.__pixelCrispRound === round) return
+  versioned.__pixelCrispRound = round
   seen.add(material)
   versioned.__pixelMipVersion = versioned.version
   const slots = material as unknown as Record<string, unknown>
@@ -105,6 +110,6 @@ function materialTextures(material: Material): void {
     const texture = slots[slot] as Texture | null | undefined
     if (!texture || !(texture as { isTexture?: boolean }).isTexture) continue
     mipmapForPixels(texture)
-    if (COLOR_SLOTS.has(slot)) crispForPixels(texture)
+    if (crispOn && COLOR_SLOTS.has(slot)) crispForPixels(texture)
   }
 }

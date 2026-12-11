@@ -644,6 +644,13 @@ class Rig:
         self.obj = obj
         self.name = obj.name
 
+    def __getattr__(self, attr):
+        # Anything else is the armature object's own (rig.pose.bones, rig.data, rig.animation_data), so code
+        # written for the Blender object works on the rig too (it failed with "'Rig' object has no attribute 'pose'").
+        if attr == "obj":
+            raise AttributeError(attr)
+        return getattr(self.obj, attr)
+
     @property
     def bones(self):
         return [b.name for b in self.obj.data.bones]

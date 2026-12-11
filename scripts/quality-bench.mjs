@@ -50,6 +50,11 @@ export const PROMPTS = [
     text: 'Side view pixel art game about a deep sea diver exploring a sunken ship. Swim around, collect treasure, avoid jellyfish and an angry pufferfish. Bubbles, light rays from above, it should look beautiful.' },
   { id: 'topdown-space', view: 'top-down', template: '2d',
     text: 'top down pixel art space shooter where you fly a small ship around an asteroid field, shoot enemy drones and pick up power-ups. Make it look and feel great: explosions, screen shake, nice ship animation.' },
+  // New for the third measure (2026-12-10, round two; not seen while fixing).
+  { id: 'topdown-harbor', view: 'top-down', template: '2d',
+    text: 'top-down pixel art game in a small fishing village by the sea at sunset. wooden docks, boats, a lighthouse, villagers, seagulls, and you can catch fish. it should look gorgeous, like a real indie game' },
+  { id: 'iso-forest', view: '2.5d', template: '3d',
+    text: 'A 2.5D adventure in a sunny forest with a river and an old stone bridge: a ranger with a bow, wolves, mushrooms to gather. Real 3D world with an angled camera, but it should look like a beautiful pixel art game.' },
   { id: 'iso-mine', view: '2.5d', template: '3d',
     text: 'I want a 2.5D pixel art dungeon crawler: real 3D level but rendered so it looks like pixel art, camera at an angle above. A dwarf miner with a pickaxe goes through a torch-lit mine and fights cave spiders.' },
 ]

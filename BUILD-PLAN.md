@@ -536,8 +536,13 @@ copy, merged and reviewed here):
   Done: 3D pixel look (`environment.pixels`, Look › Pixel art), AngleCamera (fixed angle, see-through
   blockers), art-direction topic and higher-aiming playbooks, richer built-in backdrops, flying enemies,
   own tilesets (added once, solid, colliders after loading), `scripts/quality-bench.mjs`.
-  Next: top-down kit art (village, farm, characters) and an easy own-tileset path for top-down; a
-  banded "pixel" material for 2.5D models; the placement check's false "no ground below" on own tiles
+  Second pass done 2026-12-10 (branch t3/improve-pixel-art-views, `docs/reviews/2026-12-10-beyond-newtest-2/`):
+  stepped light in every material (`shades`, default 4), clean textures and a painted texture
+  (`texture`) for the 3D pixel look, background unchanged when it is turned on; lives readout pops
+  instead of the "×2" box; murky pictures said in numbers; placement check fixed on own tiles; Claude's
+  play tests keep their own save. 2.5D and side view clearly better; top-down environment art not.
+  Next: a map palette (built-in tiles and kit props repainted in the game's ramps) or a one-call own
+  terrain set for top-down; rounded shading for 2.5D foliage
 - [x] (done 2026-12-10; `docs/design/2026-12-10-experiments.md`) **Experiments** ("Try it separately"): a conversation can work in a copy of the project kept out
   of sight. A flask on its tab; a switch at the top between "My game" and the experiment, both playable;
   "Bring into my game" lists what changed in plain words (objects, art, code and settings, with before
@@ -1281,3 +1286,9 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   chip lost Blender. Measured here: about 60 s for the 387 MB download, unpack and trim; the crate made with it.
   macOS (dmg route) is written and tested with fakes only, not on a Mac. Also fixed: a project opened without
   FBX/OBJ files never converted one added later (the converter's first empty round stuck it).
+- 2026-12-10: 4k "Beyond newtest" (second pass): 12 one-prompt builds (3 before at 550c706, 9 after at e9f8ce2,
+  three new prompts; about $95 API-equivalent). The 2.5D grain was the engine's (shading steps rounded the
+  finished picture; textures without mipmaps): light now steps inside the materials, textures average,
+  a painted texture breaks low-poly facets into clusters. Side view's murky cave and "×2" box fixed
+  (darkness note, lives readout pop); false "no ground below" on own tiles fixed; Claude's play tests no
+  longer leave the person's Play mid-level. Top-down: Claude still keeps the kit's ground and buildings.

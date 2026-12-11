@@ -660,9 +660,13 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   cloud cover spreads the sun, broken clouds cast moving shadows on the
   land, and standing water mirrors the sky. `environment.pixels` draws the whole 3D picture
   as pixel art for 2.5D games: a low-resolution render enlarged by a whole number with hard
-  pixels, outlines and inner edges from the depth, optional stepped shading, an orthographic
-  camera snapped to the art-pixel grid (`pixelGrid`, `pixelSnap` in `world/post.ts`; Look ›
-  Pixel art). Moods set them all at once (scene settings,
+  pixels, outlines and inner edges from the depth, an orthographic camera snapped to the
+  art-pixel grid (`pixelGrid`, `pixelSnap` in `world/post.ts`; Look › Pixel art). Stepped
+  light (`shades`) and painted texture on plain colors (`texture`) are in every lit material
+  (`world/pixel-light.ts`: each light's reach rounded to a few tones, value-noise clusters at
+  the art-pixel size, on only while the scene draws); textures get mipmaps while the look is
+  on so they average into clusters instead of noise (`world/pixel-textures.ts`); a scene
+  without a look of its own keeps its background and sky as the plain picture shows them. Moods set them all at once (scene settings,
   or the agent's `set_environment`); a Quality choice scales the costly
   parts. Indoor light (`environment.indoor`, Look › More › Indoors, off
   unless set) keeps the sky's light out of rooms and caves: a top-down cover

@@ -42,7 +42,7 @@ describe('engine MCP tools', () => {
     expect(input.safeParse({ steps: [] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ keys: ['w'], ms: 100 }] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ keys: ['Mouse3'], ms: 100 }] }).success).toBe(false)
-    expect(input.safeParse({ steps: [{ ms: 6000 }] }).success).toBe(false)
+    expect(input.safeParse({ steps: [{ ms: 16000 }] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ ms: 100, extra: 1 }] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ actions: { move: [0, 1], jump: true, throttle: -0.5 }, ms: 1000 }] }).success).toBe(true)
     expect(input.safeParse({ steps: [{ actions: { Space: true }, ms: 100 }] }).success).toBe(false)
@@ -76,6 +76,9 @@ describe('engine MCP tools', () => {
     expect(capture.safeParse({ colliders: true }).success).toBe(true)
     expect(capture.safeParse({ colliders: 'objects', view: { at: [0, 0, 0], distance: 3 } }).success).toBe(true)
     expect(capture.safeParse({ colliders: 'tiles' }).success).toBe(false)
+    // 2D: a point of two numbers is accepted (z 0); four are not.
+    expect(capture.safeParse({ view: { at: [3, 2] } }).success).toBe(true)
+    expect(capture.safeParse({ view: { at: [3, 2, 1, 0] } }).success).toBe(false)
     const play = z.object(engineSchemas.play_game)
     expect(play.safeParse({ capture: 'colliders' }).success).toBe(true)
     expect(play.safeParse({ capture: 'outlines' }).success).toBe(false)

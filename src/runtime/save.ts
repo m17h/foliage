@@ -9,7 +9,9 @@
  *                          one key per game so games on one site don't mix
  *   the editor's Play      kept by the editor, per project, apart from exports
  *                          (Play menu › Clear saved progress); the game asks
- *                          for it when it starts and sends every save back
+ *                          for it when it starts and sends every save back.
+ *                          Claude's play tests keep one of their own, so the
+ *                          person's next Play starts fresh
  *   tests, no page         in memory
  *
  * What a save holds is written by the gameplay kit (gameplay/progress.ts):

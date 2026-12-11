@@ -24,6 +24,24 @@ export const savedProgressStore = useSavedProgress
 
 let project: string | null = null
 
+/**
+ * Who started the game now running: the person (Play) or Claude (play_game). Claude's play tests keep
+ * a save of their own, so they never leave the person's next Play continuing from where a test
+ * stopped ("Continuing where you left off" in a game they have not played yet), and the person's
+ * progress never makes Claude's tests start mid-level.
+ */
+export type PlaySaveOwner = 'player' | 'claude'
+let owner: PlaySaveOwner = 'player'
+
+/** Whose save the game that starts next reads and writes. */
+export function setPlaySaveOwner(next: PlaySaveOwner): void {
+  owner = next
+}
+
+export function playSaveOwner(): PlaySaveOwner {
+  return owner
+}
+
 function storage(): Storage | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage
@@ -32,18 +50,18 @@ function storage(): Storage | null {
   }
 }
 
-const keyOf = (projectPath: string) => `${PREFIX}${projectPath.replace(/\\/g, '/').toLowerCase()}`
+const keyOf = (projectPath: string, who: PlaySaveOwner = owner) => `${PREFIX}${projectPath.replace(/\\/g, '/').toLowerCase()}${who === 'claude' ? '#claude' : ''}`
 
-/** The project now open (null: none): what the menu shows follows it. */
+/** The project now open (null: none): what the menu shows follows it (the person's own save). */
 export function setSavedProgressProject(projectPath: string | null): void {
   project = projectPath
-  useSavedProgress.setState({ has: projectPath ? readPlaySave(projectPath) !== null : false })
+  useSavedProgress.setState({ has: projectPath ? readPlaySave(projectPath, 'player') !== null : false })
 }
 
-/** The saved progress of a project, or null. */
-export function readPlaySave(projectPath: string): string | null {
+/** The saved progress of a project (of whoever plays now), or null. */
+export function readPlaySave(projectPath: string, who: PlaySaveOwner = owner): string | null {
   try {
-    return storage()?.getItem(keyOf(projectPath)) ?? null
+    return storage()?.getItem(keyOf(projectPath, who)) ?? null
   } catch {
     return null
   }
@@ -59,12 +77,21 @@ export function writePlaySave(projectPath: string, data: string | null): void {
   } catch {
     // Storage full: the game plays on; its next save tries again.
   }
-  if (projectPath === project) useSavedProgress.setState({ has: readPlaySave(projectPath) !== null })
+  if (projectPath === project) useSavedProgress.setState({ has: readPlaySave(projectPath, 'player') !== null })
 }
 
-/** Forgets the open project's saved progress. */
+/** Forgets the open project's saved progress (the person's and Claude's tests'). */
 export function clearPlaySave(): void {
-  if (project) writePlaySave(project, null)
+  if (!project) return
+  try {
+    storage()?.removeItem(keyOf(project, 'claude'))
+  } catch {
+    // Nothing to forget.
+  }
+  const saved = owner
+  owner = 'player'
+  writePlaySave(project, null)
+  owner = saved
 }
 
 // --- the player's settings ------------------------------------------------------------------

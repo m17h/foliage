@@ -11,8 +11,8 @@
  *                 it are hidden behind objects as before
  *   FXAA       -> on low quality, where MSAA is off
  *   pixels     -> 3D as pixel art (environment.pixels): everything above runs at a low
- *                 resolution without MSAA, the final pass adds outlines, inner edges and
- *                 stepped shading, and an upscale pass enlarges it with hard square pixels
+ *                 resolution without MSAA, the final pass adds outlines and inner edges
+ *                 (stepped shading is in the materials, pixel-light.ts), and an upscale pass enlarges it with hard square pixels
  *                 (orthographic cameras snapped to the art-pixel grid, the leftover
  *                 sub-pixel move applied when enlarging, so scrolling stays smooth)
  *
@@ -262,11 +262,11 @@ const finalFragment = /* glsl */ `
   uniform float uSaturation;
   uniform float uVignette;
   uniform float uAspect;
+  uniform float uRawBackground;
   varying vec2 vUv;
   #ifdef PIXEL_LOOK
     uniform float uOutline;
     uniform float uEdges;
-    uniform float uShades;
     uniform vec2 uTexel;
     uniform float uNear;
     uniform float uFar;
@@ -284,7 +284,7 @@ const finalFragment = /* glsl */ `
     // changes depth evenly from pixel to pixel and gets no line; an edge in front of something does).
     float beyond( float c, float a, float b ) { return max( a - c - max( c - b, 0.0 ), b - c - max( c - a, 0.0 ) ); }
     // Outlines where this pixel stands in front of a neighbour; light inner edges on ridges (box corners,
-    // roof tops) found from the depth alone; brightness in a few steps when uShades > 0. Thresholds are in
+    // roof tops) found from the depth alone (stepped light is the materials' own: pixel-light.ts). Thresholds are in
     // art pixels of the world at this depth (uPixelSize: meters per art pixel in ortho, per meter of depth in perspective).
     vec3 pixelLook( vec3 s ) {
       float d0 = pixelDepth( vUv );
@@ -308,11 +308,6 @@ const finalFragment = /* glsl */ `
       float tol = uOrtho > 0.5 ? 0.8 * w : 0.8 * w / max( d0 * d0, 1e-4 );
       float near = 1.0 - step( jump, max( abs( dl - d0 ), max( abs( dr - d0 ), max( abs( dd - d0 ), abs( du - d0 ) ) ) ) );
       float inner = ( 1.0 - outline ) * near * step( tol, ridge );
-      if ( uShades > 0.5 ) {
-        float l = dot( s, vec3( 0.2126, 0.7152, 0.0722 ) );
-        float q = floor( l * uShades + 0.5 ) / uShades;
-        s *= clamp( q, 0.0, 1.2 ) / max( l, 1e-3 );
-      }
       s = mix( s, s + ( 1.0 - s ) * 0.5, uEdges * inner );
       // Ink in the pixel's own hue, darker and a little cooler (pixel artists' selective outlines).
       vec3 ink = s * vec3( 0.42, 0.4, 0.5 );
@@ -342,6 +337,9 @@ const finalFragment = /* glsl */ `
     #ifdef PIXEL_LOOK
       s = pixelLook( clamp( s, 0.0, 1.0 ) );
     #endif
+    // Where nothing was drawn (the background color, the sky, which draws no depth) of a scene without a
+    // look of its own: as the plain picture shows it, not tone mapped, so turning the pixel look on does not shift it.
+    if ( uRawBackground > 0.5 && texture2D( tDepth, vUv ).r >= 1.0 ) s = toSRGB( texture2D( tColor, vUv ).rgb * uExposure );
     vec2 q = ( vUv - 0.5 ) * vec2( uAspect, 1.0 );
     s *= 1.0 - uVignette * smoothstep( 0.25, 1.1, length( q ) * 1.15 );
     // Dither away banding in smooth gradients (sky).
@@ -521,9 +519,9 @@ export class PostStack {
     uSaturation: { value: 0 },
     uVignette: { value: 0 },
     uAspect: { value: 1 },
+    uRawBackground: { value: 0 },
     uOutline: { value: 0 },
     uEdges: { value: 0 },
-    uShades: { value: 0 },
     uTexel: { value: new Vector2() },
     uNear: { value: 0.1 },
     uFar: { value: 100 },
@@ -566,15 +564,19 @@ export class PostStack {
   /** Lightning: extra exposure, 0 none (set every frame by WorldLook.flash). */
   flash = 0
 
-  configure(look: Look, quality: QualitySettings, pixels: PixelLook | null = null): void {
+  /**
+   * `rawBackground`: the scene has no look of its own (only the pixel look asked for the stack): where
+   * nothing was drawn, the background and sky show as the plain picture shows them (not tone mapped).
+   */
+  configure(look: Look, quality: QualitySettings, pixels: PixelLook | null = null, rawBackground = false): void {
     this.look = look
     this.quality = quality
     this.pixels = pixels
     const u = this.final.uniforms
+    u.uRawBackground!.value = rawBackground ? 1 : 0
     setDefine(this.final, 'PIXEL_LOOK', !!pixels)
     u.uOutline!.value = pixels?.outline ?? 0
     u.uEdges!.value = pixels?.edges ?? 0
-    u.uShades!.value = pixels?.shades ?? 0
     const grade = gradeParams(look)
     u.uExposure!.value = look.exposure
     u.uToneMapping!.value = TONE_MAPPING_INDEX[look.toneMapping]

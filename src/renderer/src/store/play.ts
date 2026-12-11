@@ -45,11 +45,14 @@ export interface PlayState {
   /** True while the game has captured the mouse (Esc releases it). */
   pointerLocked: boolean
 
-  /** Saves pending edits, builds if needed and starts the open scene. Resolves once it is running or has failed. */
-  start(): Promise<PlayStartResult>
+  /**
+   * Saves pending edits, builds if needed and starts the open scene. Resolves once it is running or has failed.
+   * `by`: who plays (default the person; Claude's play tests keep saved progress of their own).
+   */
+  start(by?: 'player' | 'claude'): Promise<PlayStartResult>
   stop(): void
-  /** Stops and starts again from the saved scene. */
-  restart(): Promise<PlayStartResult>
+  /** Stops and starts again from the saved scene (`by` as for start). */
+  restart(by?: 'player' | 'claude'): Promise<PlayStartResult>
   pause(): void
   resume(): void
   /** While paused: advance one step. */
@@ -88,9 +91,9 @@ export const usePlayStore = create<PlayState>(() => ({
   stats: null,
   pointerLocked: false,
 
-  start: () => controller?.start() ?? Promise.resolve(notReady()),
+  start: (by) => controller?.start(by) ?? Promise.resolve(notReady()),
   stop: () => controller?.stop(),
-  restart: () => controller?.restart() ?? Promise.resolve(notReady()),
+  restart: (by) => controller?.restart(by) ?? Promise.resolve(notReady()),
   pause: () => controller?.pause(),
   resume: () => controller?.resume(),
   step: () => controller?.step(),

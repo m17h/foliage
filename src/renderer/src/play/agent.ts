@@ -136,7 +136,8 @@ export async function playGame(params: { scene?: string; restart?: boolean; wait
   }
   const firstEntry = nextConsoleId()
   const store = playStore.getState()
-  const result = store.status !== 'stopped' && params.restart === false ? { ok: true } : store.status !== 'stopped' ? await store.restart() : await store.start()
+  // Claude's play tests keep saved progress of their own (play/saved-progress.ts): the person's next Play starts fresh.
+  const result = store.status !== 'stopped' && params.restart === false ? { ok: true } : store.status !== 'stopped' ? await store.restart('claude') : await store.start('claude')
   if (result.ok) await sleep(Math.max(0, Math.min(params.waitMs ?? 1500, 10_000)))
   const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: 40, fromStart: true })
   // The placement lint (things floating, stuck in walls, off the map), measured on the scene as its file has it.

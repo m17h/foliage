@@ -189,6 +189,7 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
     if (options.capture) {
       const shot = (await invoke('game.capture', { ...(options.maxSize ? { maxSize: options.maxSize } : {}), ...(options.capture === 'colliders' ? { colliders: true } : {}), ...(options.capture === 'navmesh' ? { navmesh: true } : {}) })) as EngineCapture & { note?: string }
       content.push({ type: 'image', data: shot.base64, mimeType: shot.mimeType })
+      if (shot.note) content.push({ type: 'text', text: shot.note })
     }
   } catch (error) {
     started = false

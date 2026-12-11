@@ -36,7 +36,7 @@ import { setWalkableForCapture, useWalkableView, walkableWanted } from './walkab
 import { bindEditSession, bridge as liveBridge, editFromGame, endEditing, setGameScene, startEditing, stopSession, watchHistory } from './edit/session'
 import { pauseEditStore } from './edit/store'
 import { noteSnapBack } from './edit/snap-backs'
-import { clearPlaySave, MAX_PLAY_SAVE, MAX_PLAY_SETTINGS, readPlaySave, readPlaySettings, setPlaySettingValue, setSavedProgressProject, writePlaySave, writePlaySettings } from './saved-progress'
+import { clearPlaySave, MAX_PLAY_SAVE, playSaveOwner, setPlaySaveOwner, type PlaySaveOwner, MAX_PLAY_SETTINGS, readPlaySave, readPlaySettings, setPlaySettingValue, setSavedProgressProject, writePlaySave, writePlaySettings } from './saved-progress'
 import { playSettingChanged } from './shaking'
 
 const START_TIMEOUT_MS = 20_000
@@ -268,14 +268,14 @@ function applyTypes(info: GameTypesInfo | null): void {
 
 async function restartAfterLiveChange(): Promise<void> {
   if (!session) return
-  const result = await restart()
+  const result = await restart(playSaveOwner())
   if (!result.ok && result.error) logEngine('error', `The game could not restart: ${result.error}`)
 }
 
 async function restartAfterChange(): Promise<void> {
   if (!session) return
   logEngine('info', 'Game restarted after a code change.')
-  const result = await restart()
+  const result = await restart(playSaveOwner())
   if (!result.ok && result.error) logEngine('error', `The game could not restart: ${result.error}`)
 }
 
@@ -704,9 +704,11 @@ async function doStart(): Promise<PlayStartResult> {
   return started
 }
 
-function start(): Promise<PlayStartResult> {
+/** `by`: who starts it (the person's Play, or Claude's play test: each has its own saved progress). */
+function start(by: PlaySaveOwner = 'player'): Promise<PlayStartResult> {
   if (starting) return starting
   if (session) return Promise.resolve({ ok: true })
+  setPlaySaveOwner(by)
   const run = doStart().finally(() => {
     if (starting === run) starting = null
   })
@@ -725,10 +727,10 @@ function stop(): void {
   }
 }
 
-async function restart(): Promise<PlayStartResult> {
+async function restart(by: PlaySaveOwner = 'player'): Promise<PlayStartResult> {
   stop()
   if (starting) await starting.catch(() => undefined)
-  return start()
+  return start(by)
 }
 
 function running(): PlaySession | null {

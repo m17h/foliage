@@ -336,7 +336,7 @@ export const KEY_CODE_PATTERN = /^(?:Mouse[0-2]|(?!Mouse)[A-Z][A-Za-z0-9]{0,31})
 /** Input action ids are camelCase starting with a lowercase letter (see controls.ts). */
 export const ACTION_ID_PATTERN = /^[a-z][A-Za-z0-9]{0,39}$/
 /** Limits of `game.input`. */
-export const GAME_INPUT_LIMITS = { maxSteps: 50, maxStepMs: 5000, maxTotalMs: 15000, maxKeys: 8, maxActions: 8, maxLook: 5000 } as const
+export const GAME_INPUT_LIMITS = { maxSteps: 50, maxStepMs: 15000, maxTotalMs: 15000, maxKeys: 8, maxActions: 8, maxLook: 5000 } as const
 export type EngineRpcParams<M extends EngineRpcMethod> = EngineRpcMethods[M]['params']
 export type EngineRpcResult<M extends EngineRpcMethod> = EngineRpcMethods[M]['result']
 

@@ -190,13 +190,13 @@ describe('patchEnvironment', () => {
 
   it('turns 3D pixel art on with defaults, merges its fields, keeps it through a mood and turns it off', () => {
     const on = patchEnvironment(sceneWithSun(), { pixels: {} })
-    expect(on.environment.pixels).toEqual({ height: 270, outline: 0.45, edges: 0.25, shades: 0 })
+    expect(on.environment.pixels).toEqual({ height: 270, outline: 0.45, edges: 0.25, shades: 4, texture: 0 })
     const chunky = patchEnvironment(on, { pixels: { height: 180, shades: 4 }, mood: 'night' })
     expect(chunky.environment.pixels).toMatchObject({ height: 180, shades: 4, outline: 0.45 })
     expect(patchEnvironment(chunky, { mood: 'none' }).environment.pixels).toMatchObject({ height: 180 })
     expect(patchEnvironment(chunky, { pixels: null }).environment.pixels).toBeUndefined()
     expect(() => patchEnvironment(on, { pixels: { height: 20 } })).toThrow(/pixels\.height/)
-    expect(() => patchEnvironment(on, { pixels: { size: 3 } })).toThrow(/pixels: unknown field size\. Allowed: height, outline, edges, shades/)
+    expect(() => patchEnvironment(on, { pixels: { size: 3 } })).toThrow(/pixels: unknown field size\. Allowed: height, outline, edges, shades, texture/)
   })
 
   it('turns indoor light on and off', () => {

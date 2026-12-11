@@ -49,8 +49,10 @@ import type { Environment, SceneMode } from '@shared/scene'
 import { ENVIRONMENT_INTENSITY } from '../look'
 import { fogDensityFor, groundFogFor, worldFogUniforms } from './fog'
 import { IndoorLight } from './indoor'
+import { setPixelLight } from './pixel-light'
+import { mipmapMeshesForPixels } from './pixel-textures'
 import { ModelLods } from '../models/lod'
-import { PostStack, type PostRenderOptions } from './post'
+import { artPixelSize, pixelGrid, PostStack, type PostRenderOptions } from './post'
 
 /** A scene with the pixel look but no look of its own: the plain picture, no glow, contact shadows or vignette. */
 const PIXEL_ONLY_LOOK: Look = { ...defaultLook(), bloom: 0, ao: 0, vignette: 0 }
@@ -137,7 +139,7 @@ export class WorldLook {
   /** The post stack's settings: the scene's look, or a neutral one when only the pixel look asks for the stack. */
   private configurePost(post: PostStack = this.post): void {
     const look = this.lookSettings ?? (this.pixelSettings ? PIXEL_ONLY_LOOK : null)
-    if (look) post.configure(look, this.qualitySettings, this.pixelSettings)
+    if (look) post.configure(look, this.qualitySettings, this.pixelSettings, !this.lookSettings)
   }
   private qualityName: Quality = DEFAULT_QUALITY
   private qualityOverride: Quality | null = null
@@ -295,6 +297,16 @@ export class WorldLook {
     // Indoor light: the cover map when cover changed, then this scene's values for its draw (until endFrame).
     if (this.indoor.on && this.options.meshes) this.indoor.update(this.renderer, this.scene, this.options.meshes(), camera.getWorldPosition(_cameraAt), now)
     this.indoor.begin()
+    // The pixel look's stepped light, on only while this scene draws (pixel-light.ts), and textures that
+    // average into clean clusters at its low resolution instead of noise (pixel-textures.ts).
+    const pixels = this.mode === '3d' ? this.pixelSettings : null
+    if (pixels) {
+      const size = this.renderer.getDrawingBufferSize(_size2)
+      const grid = pixelGrid(size.x, size.y, pixels.height)
+      const ortho = (camera as Camera & { isOrthographicCamera?: boolean }).isOrthographicCamera === true
+      setPixelLight({ tones: pixels.shades, texture: pixels.texture ?? 0, pixelSize: artPixelSize(camera, size.y / grid.scale), ortho })
+      if (this.options.meshes) mipmapMeshesForPixels(this.options.meshes())
+    } else setPixelLight(null)
     if (!this.active3d) {
       this.sky.mesh.visible = false
       this.scene.fog = null
@@ -640,6 +652,7 @@ export class WorldLook {
   /** After rendering: the sun light and the camera get their own values back. */
   endFrame(): void {
     this.indoor.end()
+    setPixelLight(null)
     const saved = this.saved
     if (saved) {
       saved.light.color.copy(saved.color)

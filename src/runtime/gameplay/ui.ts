@@ -707,8 +707,21 @@ export class GameplayUI {
     if (seconds <= 0) void this.fadeBox.offsetWidth
   }
 
-  /** A short card in the middle of the view (lives left after a fall): an icon (built-in) and text, for `seconds`. */
+  /**
+   * A short card in the middle of the view: an icon (built-in) and text, for `seconds`. Lives left after a
+   * lost life (icon "life") pop the lives readout instead when it shows.
+   */
   banner(text: string, icon = '', seconds = 1.6): void {
+    // Lives left while the readout already shows them: that readout pops (above the dim) instead of a card
+    // in the middle of the play, where it covered the hero and read as a stray box once the view cleared.
+    if (icon === 'life' && this.status?.lives != null) {
+      this.drawStatus()
+      const pill = this.statusBox.style.display !== 'none' ? (this.statusBox.firstElementChild as HTMLElement | null) : null
+      if (pill) {
+        this.popLives(pill)
+        return
+      }
+    }
     const t = this.th()
     const size = t.pixel ? `${this.unit * 11}px` : '1.9em'
     const art = icon ? `<div style="width:${size};height:${size};flex:none">${iconSvg(icon, { smooth: !t.pixel })}</div>` : ''
@@ -716,6 +729,28 @@ export class GameplayUI {
     this.bannerBox.style.display = 'flex'
     this.bannerBox.style.opacity = '1'
     this.bannerUntil = performance.now() + seconds * 1000
+  }
+
+  /** The lives readout grows, flashes and settles, drawn above the dim of a lost life while it does. */
+  private popLives(pill: HTMLElement): void {
+    if (typeof pill.animate !== 'function') return
+    const box = this.statusBox.style
+    box.zIndex = '2'
+    box.opacity = '1'
+    const align = this.statusBox.style.alignItems
+    pill.style.transformOrigin = align === 'flex-start' ? 'left center' : align === 'center' ? 'center' : 'right center'
+    const run = pill.animate(
+      [
+        { transform: 'scale(1)', filter: 'brightness(1)' },
+        { transform: 'scale(1.7)', filter: 'brightness(1.9)', offset: 0.18 },
+        { transform: 'scale(1.45)', filter: 'brightness(1.3)', offset: 0.6 },
+        { transform: 'scale(1)', filter: 'brightness(1)' },
+      ],
+      { duration: 1100, easing: 'ease-out' },
+    )
+    run.onfinish = () => {
+      box.zIndex = ''
+    }
   }
 
   /** The HUD shows this counter ("coins"). */

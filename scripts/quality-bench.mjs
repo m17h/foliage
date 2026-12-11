@@ -58,6 +58,13 @@ export const PROMPTS = [
     text: 'A 2.5D adventure in a sunny forest with a river and an old stone bridge: a ranger with a bow, wolves, mushrooms to gather. Real 3D world with an angled camera, but it should look like a beautiful pixel art game.' },
   { id: 'iso-mine', view: '2.5d', template: '3d',
     text: 'I want a 2.5D pixel art dungeon crawler: real 3D level but rendered so it looks like pixel art, camera at an angle above. A dwarf miner with a pickaxe goes through a torch-lit mine and fights cave spiders.' },
+  // New for the fourth measure (2026-12-10, round three; not seen while fixing).
+  { id: 'topdown-desert', view: 'top-down', template: '2d',
+    text: 'Top-down pixel art game: a young courier delivering letters around a desert oasis town with palm trees, market tents, a well and scorpions. Make it look polished, like a real indie game.' },
+  { id: 'iso-castle', view: '2.5d', template: '3d',
+    text: '2.5D pixel art game with a real 3D world and an angled camera: a knight defends a small castle courtyard in autumn from goblins. Trees with orange leaves, a well, banners. Make it look gorgeous.' },
+  { id: 'side-hedgehog', view: 'side', template: '2d',
+    text: 'A side-scrolling pixel art platformer through an autumn forest at sunset: a little hedgehog rolls, jumps and collects acorns while avoiding wasps. Make the level look rich and alive.' },
 ]
 
 const only = option('only', '').split(',').filter(Boolean)

@@ -555,8 +555,8 @@ copy, merged and reviewed here):
   character's size, style and colors and checks them in every animation; recolors for variants; 3D
   items on the model's bones. Players swap gear while playing
 - Skins (UV-mapped sprites) stay an open idea for later
-- [ ] (waits for the owner's yes) **3D tools built in:** Foliage gets its own copy of Blender 5.2 LTS the first time a 3D
-  model is needed (official build from Blender's mirrors, checksum checked, ~390 MB once, run only while working).
+- [ ] (owner approved 2026-12-10; in progress) **3D tools built in:** Foliage gets its own copy of Blender 5.2 LTS the first time a 3D
+  model is needed (official build from Blender's mirrors, checksum checked, ~390 MB once, asked before, run only while working); an installed Blender is used instead, never a second copy.
   The composer's Blender chip goes; Settings › 3D tools keeps "Use my own Blender", ask-before-running, off and the
   license note. GPL headers on `src/main/blender/python`. Research: `docs/research/2026-12-10-blender-for-everyone.md`
 

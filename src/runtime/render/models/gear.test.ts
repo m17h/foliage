@@ -63,3 +63,35 @@ describe('gear on 3D characters', () => {
     expect(hair.visible).toBe(true)
   })
 })
+
+describe('items made on the character\'s skeleton', () => {
+  it('binds a skinned item to the character\'s own bones by name (names as loaders spell them), and its extra bones hang from their parent', async () => {
+    const { SkinnedMesh, Skeleton, Float32BufferAttribute, Uint16BufferAttribute } = await import('three')
+    const { findBone, wearItem } = await import('./gear')
+    const { root, head } = character()
+    head.name = 'Head'
+    const cape = new Bone()
+    cape.name = 'CapeLow' // not on the character: hangs from the item's Head
+    const itemHead = new Bone()
+    itemHead.name = 'Head'
+    itemHead.add(cape)
+    const geometry = new BoxGeometry(0.1, 0.1, 0.1)
+    const n = geometry.getAttribute('position').count
+    geometry.setAttribute('skinIndex', new Uint16BufferAttribute(new Array(n * 4).fill(0), 4))
+    geometry.setAttribute('skinWeight', new Float32BufferAttribute(new Array(n).fill([1, 0, 0, 0]).flat(), 4))
+    const item = new Group()
+    const mesh = new SkinnedMesh(geometry, new MeshBasicMaterial())
+    item.add(itemHead, mesh)
+    mesh.bind(new Skeleton([itemHead, cape]))
+    const added = wearItem(root, null, 'back', 'armor/cape', { instantiate: () => item }, { bone: ['spine_03'] })
+    expect(added[0]).toBe(item)
+    expect(mesh.skeleton.bones[0]).toBe(head)
+    expect(cape.parent).toBe(head)
+    expect(added).toContain(cape)
+    // "Hand.R" in a file is "HandR" once loaded.
+    const hand = new Bone()
+    hand.name = 'HandR'
+    root.add(hand)
+    expect(findBone(root, null, 'Hand.R')).toBe(hand)
+  })
+})

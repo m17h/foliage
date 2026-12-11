@@ -554,6 +554,12 @@ copy, merged and reviewed here):
   once per facing that move with the part they are on; a "try on" view; Claude makes items that fit a
   character's size, style and colors and checks them in every animation; recolors for variants; 3D
   items on the model's bones. Players swap gear while playing
+- [x] (done 2026-12-10; `docs/design/2026-12-10-baked-gear.md`) **Gear on characters baked from 3D:** each item is a small
+  3D piece on the model's skeleton (rigid on a bone, or skinned to the character's own bones), baked with the same
+  frames, facings, camera, size, light, style and outline as the character into its own layer that knows per pixel
+  where the body is in front; worn layers are composed over the sheet in the game (equip, swap, saves, recolors,
+  `sprite.wear`); only changed items re-bake, in the background; the pixel-art screen's Gear section tries things on
+  and fits them on the skeleton; Claude looks with `baked_pixel_art` `gear`
 - Skins (UV-mapped sprites) stay an open idea for later
 
 ---
@@ -1238,3 +1244,20 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   fixes (duplicates, solid, colliders after loading), and smaller fixes from the newtest session (40 motion
   clips per call, weather "clear", longer questions, `indoor` accepted by the editor, export_glb with a Rig).
   Side view lifted most, 2.5D gained a real path, top-down least (kit art remains its ceiling).
+- 2026-12-10: 4k, gear on characters baked from 3D (branch t3/baked-character-gear): an item's `wornModel` is baked by the
+  character's own bake run (same frame plan, foot pinning, canvas, light thresholds and style; its own small palette,
+  the character's line color at small sizes) with the character's meshes hidden; every finished pixel gets a depth and
+  item pixels behind the character are removed, so a far-arm shield hides behind the body and a cape only shows around
+  it; a 16-bit depth image orders items against each other. Layers sit beside the sheet (`hero.gear.json`,
+  `hero.gear/`), re-bake only when their item, fit or character changed (the sidecar's `gear` no longer changes the
+  character's fingerprint), and the frame grows once (`room`) for items reaching outside. Skinned items bind to the
+  character's bones by name (also for 3D characters); bones are found by loader-sanitized names ("Hand.R"). In the
+  game the sheet with worn layers is its own asset composed off-frame (`#gear=`), recolors shift ramps; `sprite.wear`
+  works on layered and baked characters. Pixel-art screen: Gear section (slots, try on in the preview and strip,
+  Move/Turn/Size on the skeleton saved in the sidecar with undo, See all). Claude: `baked_pixel_art` `gear`, the gear
+  topic's baked part. Proved on a bare ranger (side; top-down in 8 facings: helmet, sword, far-arm shield, a cape
+  skinned to its cape bones) and on a copy of the owner's newtest hero (helmet and shield in all 12 animations, fitted
+  in three tries). UI tests 40 and 41. Not yet: `hides` for baked characters (needs a body variant per hidden set), a
+  cape with its own chain only settles per pose in the bake (skinned to animated cape bones it flows), an item in two
+  slots or a recolor-only variant bakes its own layer (the gold sword repeats the iron one's pixels).
+

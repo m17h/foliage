@@ -140,3 +140,32 @@ describe('recolors of baked items', () => {
     expect(rgba[19]).toBe(0)
   })
 })
+
+describe('where gear sits, and what changes the character', () => {
+  it('a sidecar counts toward the character without its gear', async () => {
+    const { sidecarHashText } = await import('./gear')
+    const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v))
+    expect(sidecarHashText('a/hero.glb', enc({}))).toBeNull()
+    expect(sidecarHashText('a/hero.motion.json', enc({ libraries: ['x.glb'] }))).toBeNull()
+    const a = sidecarHashText('a/hero.motion.json', enc({ libraries: ['x.glb'], gear: { head: { bone: 'Head' } } }))
+    const b = sidecarHashText('a/hero.motion.json', enc({ libraries: ['x.glb'], gear: { head: { bone: 'Head', fits: { 'armor/h': { scale: 1.2 } } } } }))
+    expect(a).toBe(b)
+    expect(sidecarHashText('a/hero.motion.json', enc({ libraries: ['y.glb'], gear: {} }))).not.toBe(a)
+  })
+
+  it('a slot\'s mount keeps only the item\'s own fit, guesses from shows, and a fit is written with its place', async () => {
+    const { gearWithFit, mountForItem } = await import('../gear/model')
+    const gear = { head: { bone: 'Head', at: [0, 0.2, 0], fits: { 'armor/a': { scale: 1.3 }, 'armor/b': { rot: [0, 10, 0] } } }, ring: { bone: 'hand_l', show: false } }
+    expect(mountForItem(gear, 'head', 'head', 'armor/a')).toEqual({ mount: { bone: ['Head'], at: [0, 0.2, 0], fits: { 'armor/a': { scale: 1.3 } } }, guessed: false })
+    expect(mountForItem(gear, 'head', 'head', 'armor/c')?.mount.fits).toBeUndefined()
+    expect(mountForItem(gear, 'ring', 'hand', 'x/y')).toBeNull()
+    const guessed = mountForItem(gear, 'main-hand', 'main-hand', 'weapons/sword')!
+    expect(guessed.guessed).toBe(true)
+    expect(guessed.mount.bone).toEqual(['hand_r'])
+    const written = gearWithFit(gear, 'main-hand', 'weapons/sword', guessed.mount, { at: [0, 0.01, 0] }) as Record<string, Record<string, unknown>>
+    expect(written['main-hand']).toEqual({ bone: 'hand_r', rot: [90, 0, 0], fits: { 'weapons/sword': { at: [0, 0.01, 0] } } })
+    expect(written.head).toEqual(gear.head)
+    const reset = gearWithFit(written, 'main-hand', 'weapons/sword', guessed.mount, {}) as Record<string, Record<string, unknown>>
+    expect(reset['main-hand']!.fits).toBeUndefined()
+  })
+})

@@ -5,6 +5,7 @@
  * character's own sheet is current.
  */
 import { hashBytes, type ModelTemplate } from '@runtime/render/models'
+export { gearDependsOn, sidecarHashText } from '@shared/bake'
 import {
   BAKED_GEAR_VERSION,
   GEAR_PIPELINE_VERSION,
@@ -21,7 +22,7 @@ import {
   type BakedGearLayer,
 } from '@shared/bake'
 import { rowTitle, splitItemRef, type InventoryKind } from '@shared/game-data/format'
-import { guessModelMount, readModelGear, type ModelGearMount } from '@shared/gear/model'
+import { mountForItem, type ModelGearMount } from '@shared/gear/model'
 import { encodePng } from '@shared/pixel/png'
 import { inventoryEntries, tablesById } from '@/game-data/store'
 import { editorModelAssets } from '@/lib/model-assets'
@@ -44,41 +45,6 @@ export interface PlannedGear {
 }
 
 const norm = (p: string) => p.replaceAll('\\', '/').replace(/^\.?\//, '')
-
-/** Whether a changed file is a model sidecar (its `gear` moves items without changing the character). */
-export function gearDependsOn(path: string): boolean {
-  return path.toLowerCase().endsWith('.motion.json')
-}
-
-/**
- * What a model file contributes to the character's fingerprint: a sidecar
- * without its `gear` (null: hash the bytes, as before gear existed).
- */
-export function sidecarHashText(file: string, bytes: Uint8Array): string | null {
-  if (!gearDependsOn(file)) return null
-  try {
-    const raw = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>
-    if (!raw || typeof raw !== 'object' || !('gear' in raw)) return null
-    const { gear: _gear, ...rest } = raw
-    void _gear
-    return JSON.stringify(rest)
-  } catch {
-    return null
-  }
-}
-
-/** The mount of a slot on a model, with only `item`'s fit; null when the slot is not shown on it. */
-export function mountFor(base: Pick<ModelTemplate, 'motion'>, slot: string, hint: string, item: string): { mount: ModelGearMount; guessed: boolean } | null {
-  const sidecar = base.motion?.sidecar as { gear?: unknown } | null | undefined
-  const own = readModelGear(sidecar?.gear)[slot]
-  if (own?.show === false) return null
-  const mount = own ?? guessModelMount(slot, hint || slot)
-  if (!mount || !mount.bone.length) return null
-  const fit = mount.fits?.[item]
-  const { fits: _fits, ...rest } = mount
-  void _fits
-  return { mount: fit ? { ...rest, fits: { [item]: fit } } : rest, guessed: !own }
-}
 
 /** The layers a recipe bakes: its `gear` list, else every item with a worn model that a showing slot takes. */
 export function gearPlan(recipe: Pick<BakeRecipe, 'gear'>, base: Pick<ModelTemplate, 'motion' | 'skinned'>): PlannedGear[] {
@@ -105,7 +71,7 @@ export function gearPlan(recipe: Pick<BakeRecipe, 'gear'>, base: Pick<ModelTempl
     const key = `${e.slot}=${table}/${id}`
     if (seen.has(key)) continue
     seen.add(key)
-    const at = mountFor(base, e.slot, e.hint, `${table}/${id}`)
+    const at = mountForItem((base.motion?.sidecar as { gear?: unknown } | null | undefined)?.gear, e.slot, e.hint, `${table}/${id}`)
     if (!at) continue
     out.push({ slot: e.slot, item: `${table}/${id}`, name: rowTitle(t, row), modelPath, mount: at.mount, guessed: at.guessed })
   }

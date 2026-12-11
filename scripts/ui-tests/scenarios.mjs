@@ -2546,9 +2546,9 @@ scenarios.push({
 // --- gear on characters baked from 3D (docs/design/2026-12-10-baked-gear.md) ---------------------------------
 
 const BAKE = 'window.__foliageBake'
-/** Saves the data-URL pictures of a dev-hook answer as PNGs in .shots/ui-tests/baked-gear (frame strips to look at). */
+/** Saves the data-URL pictures of a dev-hook answer as PNGs in .shots/baked-gear (frame strips to look at). */
 function saveStrips(t, prefix, sheets) {
-  const dir = join(t.root, '.shots', 'ui-tests', 'baked-gear')
+  const dir = join(t.root, '.shots', 'baked-gear')
   mkdirSync(dir, { recursive: true })
   for (const [name, url] of Object.entries(sheets)) writeFileSync(join(dir, `${prefix}-${name}.png`.replace(/[^\w.-]+/g, '_')), Buffer.from(url.split(',')[1], 'base64'))
 }
@@ -2582,10 +2582,87 @@ scenarios.push({
     const looked = await app.eval(`${BAKE}.gear(${JSON.stringify(SIDE)}, ${JSON.stringify(worn)}, { scale: 4 })`, 300_000)
     saveStrips(t, 'side', looked.sheets)
     console.log(looked.facts.join('\n'))
+    const index = () => JSON.parse(readFileSync(join(dir, 'assets/sprites/ranger-side.gear.json'), 'utf8'))
+    const before = index()
+    expect(before.layers.length === 5 && before.layers.every((l) => existsSync(join(dir, 'assets/sprites', l.image)) && existsSync(join(dir, 'assets/sprites', l.depth))), `The gear index lists every layer and its files: ${JSON.stringify(before.layers.map((l) => l.image))}`)
+
+    // The pixel-art screen's Gear section: try things on, every slot listed.
+    await app.eval(`${BAKE}.open({ recipePath: ${JSON.stringify(SIDE)} })`)
+    await app.waitFor(`document.querySelector('[role=region][aria-label="Pixel art from a 3D model"]') && document.body.innerText.includes('Main hand')`, 'the Gear section')
+    await app.eval(`${S}.bake.getState().patchSession({ wearing: ${JSON.stringify(worn)}, animation: 'Attack' })`)
+    await app.eval('new Promise((r) => setTimeout(r, 2500))')
+    await app.shot('pixel-art-screen-gear')
+
+    // A fit changed (the helmet a little lower, as the Move field writes it): only that layer is baked again.
+    const bakedBefore = JSON.parse(readFileSync(join(dir, SIDE), 'utf8')).baked
+    await app.eval(`(async () => { const t = await (await fetch('age-game://game/project/assets/models/ranger.motion.json', { cache: 'no-store' })).text(); const j = JSON.parse(t); j.gear.head.fits = { 'armor/iron-helmet': { at: [0, -0.012, 0] } }; await window.bridge.invoke('project:writeFile', 'assets/models/ranger.motion.json', JSON.stringify(j, null, 2)); return true })()`)
+    await app.waitFor(`(() => { const s = ${S}.bake.getState().statuses[${JSON.stringify(SIDE)}]; return s?.state === 'baking' || s?.state === 'queued' })()`, 'the fit change to start a gear bake', 20_000).catch(() => null)
+    await bakedWithGear(app, SIDE, 5)
+    const after = index()
+    const changed = after.layers.filter((l) => before.layers.find((b) => b.slot === l.slot && b.item === l.item)?.baked !== l.baked).map((l) => l.item)
+    expect(changed.length === 1 && changed[0] === 'armor/iron-helmet', `Only the helmet should be baked again after its fit changed (changed: ${changed.join(', ') || 'none'}).`)
+    expect(JSON.parse(readFileSync(join(dir, SIDE), 'utf8')).baked === bakedBefore, 'The character itself should not be baked again for a gear fit.')
+
+    // Playing: what the ranger's inventory has in slots that show is worn at once, swapped while playing.
+    await app.eval(`${S}.shell.getState().setScreen('world')`)
+    await app.eval(`${S}.scene.getState().commit('Add Ranger', (doc) => ({ ...doc, entities: [...doc.entities, { id: 'ranger', name: 'Ranger', parent: null, enabled: true, transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [3, 3, 3] }, components: { sprite: { image: 'assets/sprites/ranger-side.sprite.json', animation: 'Attack' } } }] }))`)
+    const play = `[role=group][aria-label="Play controls"] button`
+    await app.click({ text: 'Play', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play', 60_000)
+    const view = `window.__game.world.getEntity('ranger').sprite.view`
+    await app.waitForGame(`(() => { const e = window.__game.inventories.get('equipment', 'Ranger'); for (const i of ['armor/iron-helmet', 'armor/royal-cape', 'weapons/iron-sword', 'weapons/round-shield']) { e.add(i); e.equip(i) } return true })()`, 'equipping the ranger')
+    await app.waitForGame(`${view}.asset.path.includes('#gear=') && ${view}.asset.state === 'ready' && ['head', 'back', 'main-hand', 'off-hand'].every((s) => ${view}.asset.path.includes(s))`, 'the ranger to wear four things', 30_000)
+    const problems = await app.gameEval(`${view}.sheet.problems`)
+    expect(!problems.length, `No problems composing the gear: ${problems.join('; ')}`)
+    await app.eval('new Promise((r) => setTimeout(r, 600))')
+    await app.shot('playing-baked-gear')
+    await app.waitForGame(`(window.__game.inventories.get('equipment', 'Ranger').unequip('head'), true)`, 'taking the helmet off')
+    await app.waitForGame(`!${view}.asset.path.includes('"head"') && ${view}.asset.state === 'ready'`, 'the helmet to come off', 20_000)
+    await app.waitForGame(`(window.__game.world.getEntity('ranger').sprite.wear('main-hand', 'weapons/gold-sword'), true)`, 'a gold sword from game code')
+    await app.waitForGame(`${view}.asset.path.includes('gold-sword') && ${view}.asset.path.includes('#f0c850') && ${view}.asset.state === 'ready'`, 'the gold sword (recolored) in the hand', 20_000)
+    await app.eval('new Promise((r) => setTimeout(r, 600))')
+    await app.shot('playing-gold-sword')
+    await app.click({ text: 'Stop', selector: play })
+    await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
+
     const top = await bakedWithGear(app, TOP, 5)
     expect(top.gear.every((g) => g.state === 'ready'), `Top-down gear layers: ${JSON.stringify(top.gear)}`)
     const lookedTop = await app.eval(`${BAKE}.gear(${JSON.stringify(TOP)}, ${JSON.stringify(worn)}, { scale: 4 })`, 300_000)
     saveStrips(t, 'top', lookedTop.sheets)
     console.log(lookedTop.facts.join('\n'))
+  },
+})
+
+/** The owner's own baked hero (a Blender model with motion packs), copied into a test project; skipped elsewhere. */
+const OWNER_HERO = process.env.FOLIAGE_OWNER_HERO ?? 'C:/Users/owner/Documents/Foliage Projects/newtest'
+scenarios.push({
+  name: 'Gear on a baked hero made in Blender (a copy of the owner\'s newtest hero, side view): a helmet and a shield on the far arm in every animation (skipped when that project is not on this machine)',
+  timeoutMs: 1_200_000,
+  async run(t) {
+    const { app } = t
+    if (!existsSync(join(OWNER_HERO, 'assets/models/hero.glb'))) return
+    const dir = await newProject(t, '2d', 'UI baked hero gear')
+    execFileSync(process.execPath, [join(t.root, 'scripts', 'make-baked-gear-demo.mjs'), dir, '--no-recipes'], { stdio: 'ignore' })
+    // A copy only: the owner's project is read, never written.
+    for (const rel of ['assets/models/hero.glb', ...readdirSync(join(OWNER_HERO, 'assets/motion')).map((f) => `assets/motion/${f}`)]) {
+      mkdirSync(join(dir, rel, '..'), { recursive: true })
+      writeFileSync(join(dir, rel), readFileSync(join(OWNER_HERO, rel)))
+    }
+    const sidecar = JSON.parse(readFileSync(join(OWNER_HERO, 'assets/models/hero.motion.json'), 'utf8'))
+    sidecar.gear = JSON.parse(process.env.FOLIAGE_HERO_GEAR ?? JSON.stringify({ head: { bone: 'Head', at: [0, 0.18, -0.005], rot: [-8, 0, 0], scale: 1.28 }, 'off-hand': { bone: 'hand_l', at: [0, 0.06, 0], rot: [0, 0, 90] } }))
+    writeFileSync(join(dir, 'assets/models/hero.motion.json'), JSON.stringify(sidecar, null, 2))
+    const recipe = JSON.parse(readFileSync(join(OWNER_HERO, 'assets/sprites/hero.bake.json'), 'utf8'))
+    delete recipe.outputs
+    delete recipe.baked
+    recipe.gear = ['head=armor/iron-helmet', 'off-hand=weapons/round-shield']
+    mkdirSync(join(dir, 'assets/sprites'), { recursive: true })
+    writeFileSync(join(dir, 'assets/sprites/hero.bake.json'), JSON.stringify(recipe, null, 2))
+    const HERO_RECIPE = 'assets/sprites/hero.bake.json'
+    await bakedWithGear(app, HERO_RECIPE, 2, 1_000_000)
+    const looked = await app.eval(`${BAKE}.gear(${JSON.stringify(HERO_RECIPE)}, { head: 'armor/iron-helmet', 'off-hand': 'weapons/round-shield' }, { scale: 3 })`, 600_000)
+    saveStrips(t, 'hero', looked.sheets)
+    console.log(looked.facts.join('\n'))
+    const plain = await app.eval(`${BAKE}.gear(${JSON.stringify(HERO_RECIPE)}, {}, { scale: 3, animations: ['idle', 'attack'] })`, 600_000)
+    saveStrips(t, 'hero-plain', plain.sheets)
   },
 })

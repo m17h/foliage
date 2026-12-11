@@ -31,7 +31,7 @@ mirrors, smears and is outlined with that part in every animation and facing, an
    item on this character (x, y, rot, behind, views). Keep what the user set; add, don't rewrite.
 3. **The item's look**: fields of its row. \`worn\` (asset image: a .png, or a .sprite.json with drawings per facing);
    empty uses the row's picture (fine for an icon-like held weapon; armor needs its own). \`wornColors\`: list of
-   { from, to } exact colors: one drawing, many variants (iron, gold, cursed). \`wornModel\` (asset model): 3D.
+   { from, to } exact colors: one drawing, many variants (iron, gold, cursed). \`wornModel\` (asset model): the 3D piece, for 3D characters and characters baked from 3D.
 
 ### Drawing gear that fits (2D)
 1. Read the character: view_character facts (size, parts with image sizes and pivots, facings, "Gear slots").
@@ -56,13 +56,35 @@ mirrors, smears and is outlined with that part in every animation and facing, an
 for pieces): \`rig.point('gear:main-hand')\` is where the grip is now.
 
 ### 3D characters
-The item's \`wornModel\` is attached to a bone: the model's motion sidecar (\`<model>.motion.json\`) \`gear\`:
+The item's \`wornModel\` is attached to a bone (or, when skinned, bound to the character's own bones): the model's motion sidecar (\`<model>.motion.json\`) \`gear\`:
 { "<slot>": { "bone": "hand_r", "at": [0, 0.08, 0], "rot": [0, 0, 90], "scale": 1, "hides": ["Hair"],
 "fits": { "<table/id>": { "at": [...], "rot": [...], "scale": 1.2 } } } } (meters and degrees in the bone's frame;
 items keep their size). Without an entry the bone comes from \`shows\` through the humanoid mapping (head → Head,
 main-hand → hand_r, off-hand → hand_l, body/back → spine_03, feet → both feet).
 
-### Sprite-sheet characters (drawn frame by frame)
+### Characters baked from 3D (*.bake.json: the best gear Foliage has)
+Each item is a small 3D piece on the model's skeleton, baked with the SAME frames, facings, camera, size, light,
+style and outline as the character, into its own layer that knows per pixel where the body is in front (a shield
+on the far arm hides behind it, a cape shows only where the body doesn't cover it). The game lays worn layers over
+the sheet frame by frame; equip/unequip, saves, \`wornColors\` (ramps shift, shading kept) work as above;
+\`entity.sprite.wear(slot, item)\` for NPCs. Baked by the editor in the background: every item with a \`wornModel\`
+that a showing slot takes (recipe \`gear\`: false for none, or ["slot=table/id"] for only those); a fit change
+re-bakes only that item; the frame grows once (\`room\`) when an item reaches outside it.
+1. Read the model: its bones (Blender scripts, or the .glb) and the sidecar \`gear\`.
+2. Make the piece: **rigid** (helmet, weapon, shield): its own .glb at real size in meters, modeled around the point
+   that sits on the bone (a helmet centered on the head's middle; held things upright +Y, grip at the origin); use
+   separate meshes for blade, guard, grip (a mesh named blade/sword/spear stays a crisp line). **Skinned** (armor,
+   trousers, a cape that moves): skin it in Blender to the character's own armature (same bone names and rest pose),
+   export only the piece with that armature; a cape skinned to the character's animated cape bones flows exactly.
+3. Set the row's \`wornModel\`; write the sidecar \`gear\` entry (bone, at, rot, scale) for the slot.
+4. Look: baked_pixel_art with \`gear: { "<slot>": "<table/id>" }\` shows every animation (and every facing of one)
+   wearing it, and says where each item went and how often it shows. Fix fits (\`fits\` per item: at/rot/scale)
+   until nothing clips, floats or hides the face; check attacks and the far side. Hair through a helmet: make the
+   helmet bigger (\`scale\`), not the hair smaller.
+The user does the same in the pixel-art screen's Gear section (try on, Move/Turn/Size, See all).
+
+### Sprite-sheet characters drawn frame by frame
 They can't wear gear that follows a hand: the hand isn't known in each frame. Say so plainly, and offer to turn
-the character into a layered one (character_from_image) so gear can be worn; or draw the variants into the sheet.
+the character into a layered one (character_from_image) so gear can be worn, or to remake it in 3D and bake it;
+or draw the variants into the sheet.
 `

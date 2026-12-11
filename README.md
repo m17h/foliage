@@ -967,6 +967,26 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   `node scripts/make-gear-demo.mjs <project> --ranger` writes example gear;
   `GEAR_BENCH=<project> npx vitest run src/shared/gear/gear-bench.test.ts`
   pictures it. See `docs/design/2026-12-10-gear.md`.
+- **Gear on characters baked from 3D.** An item's `wornModel` (rigid on a bone,
+  or skinned to the character's own skeleton) is baked by the same bake as the
+  character: same frames, facings, camera, light, style and outline, into its own
+  layer (`<sheet>.gear.json` and `<sheet>.gear/<slot>--<item>.png/.normal.png/.depth.png`,
+  laid out like the sheet). Each item pixel already knows whether the body is in
+  front (per-pixel depth from the bake, `shared/bake/gear.ts`), so a far-arm
+  shield hides behind the body and a cape shows only around it. The editor bakes
+  layers in the background after the character (`renderer/src/bake/gear-bake.ts`,
+  engine `prepareGear`/`gearSequence`); only items whose fingerprint changed
+  (their model, their fit in the sidecar `gear`, the character) are baked again,
+  and the sidecar's `gear` doesn't count toward the character's own fingerprint;
+  an item reaching outside the frame grows it once (recipe `room`). In the game a
+  sheet wearing items is the asset `<sheet>#gear=...`, composed off-frame from the
+  layers (nearest item pixel wins, `wornColors` shift ramps;
+  `runtime/render/sprites/baked-gear.ts`); `sprite.wear(slot, item)` for NPCs.
+  Hand control: the pixel-art screen's Gear section (try on, Move/Turn/Size on the
+  skeleton, See all; `panels/bake/GearSection.tsx`). Claude: `baked_pixel_art`
+  with `gear`. `node scripts/make-baked-gear-demo.mjs <project>` writes a bare
+  ranger, a helmet, sword, shield and skinned cape. See
+  `docs/design/2026-12-10-baked-gear.md`.
 - **Screen filters are the project's own post-processing.** A filter is a
   small GLSL program in `filters/<id>.filter.json` (`foliage.filter`) drawn
   over the whole finished picture, after the built-in look (bloom, grade,

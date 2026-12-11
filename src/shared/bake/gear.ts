@@ -118,6 +118,28 @@ export function recipeWantsGear(recipe: Pick<BakeRecipe, 'gear'>, skinned: boole
   return skinned
 }
 
+/** Whether a changed file is a model sidecar (its `gear` moves items without changing the character). */
+export function gearDependsOn(path: string): boolean {
+  return path.toLowerCase().endsWith('.motion.json')
+}
+
+/**
+ * What a model file contributes to the character's fingerprint: a sidecar
+ * without its `gear` (null: hash the bytes, as before gear existed).
+ */
+export function sidecarHashText(file: string, bytes: Uint8Array): string | null {
+  if (!gearDependsOn(file)) return null
+  try {
+    const raw = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>
+    if (!raw || typeof raw !== 'object' || !('gear' in raw)) return null
+    const { gear: _gear, ...rest } = raw
+    void _gear
+    return JSON.stringify(rest)
+  } catch {
+    return null
+  }
+}
+
 // --- depth ---------------------------------------------------------------------------------------
 
 /** How far behind its owner an outline or line pixel counts (meters): a surface at the same place wins. */

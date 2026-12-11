@@ -517,7 +517,7 @@ function Workspace({ session }: { session: BakeSession }) {
               </div>
             ) : null}
           </div>
-          <Strip prepared={prepared} sequence={sequence} session={session} drawing={drawing} setDrawing={(i) => { setPlaying(false); setDrawing(i) }} onPick={(patch) => { setDrawing(0); patchSession(patch) }} />
+          <Strip prepared={prepared} sequence={sequence} dressed={work.dressed} session={session} drawing={drawing} setDrawing={(i) => { setPlaying(false); setDrawing(i) }} onPick={(patch) => { setDrawing(0); patchSession(patch) }} />
         </div>
         <aside className="flex max-h-[45%] min-h-0 w-full shrink-0 flex-col border-t border-line @min-[760px]/bake:max-h-none @min-[760px]/bake:w-[316px] @min-[760px]/bake:border-t-0 @min-[760px]/bake:border-l">
           <div className="min-h-0 flex-1 overflow-y-auto [--field-label-width:72px]">
@@ -567,7 +567,7 @@ function Banner({ tone, text }: { tone: 'info' | 'warning'; text: string }) {
 }
 
 /** Animation chips, direction pad and the drawings of the shown sequence. */
-function Strip({ prepared, sequence, session, drawing, setDrawing, onPick }: { prepared: PreparedBake | null; sequence: SequenceOut | null; session: BakeSession; drawing: number; setDrawing(i: number): void; onPick(patch: Partial<BakeSession>): void }) {
+function Strip({ prepared, sequence, dressed, session, drawing, setDrawing, onPick }: { prepared: PreparedBake | null; sequence: SequenceOut | null; dressed?: Uint8Array[] | null; session: BakeSession; drawing: number; setDrawing(i: number): void; onPick(patch: Partial<BakeSession>): void }) {
   const names = new Set(prepared?.directions.map((d) => d.name) ?? [])
   const oneFacing = !prepared || (prepared.directions.length === 1 && prepared.directions[0]!.name === '')
   return (
@@ -588,8 +588,8 @@ function Strip({ prepared, sequence, session, drawing, setDrawing, onPick }: { p
           ))}
         </div>
         <div className="flex min-h-0 flex-1 items-end gap-1 overflow-x-auto pb-0.5" aria-label="Drawings">
-          {sequence?.rgba.map((rgba, i) => (
-            <FrameThumb key={i} rgba={rgba} width={prepared!.canvas.width} height={prepared!.canvas.height} active={i === drawing} hold={sequence.plan.repeats[i]! > 1 ? sequence.plan.repeats[i]! : 0} onClick={() => setDrawing(i)} />
+          {(dressed && sequence && dressed.length === sequence.rgba.length ? dressed : sequence?.rgba)?.map((rgba, i) => (
+            <FrameThumb key={i} rgba={rgba} width={prepared!.canvas.width} height={prepared!.canvas.height} active={i === drawing} hold={(sequence?.plan.repeats[i] ?? 0) > 1 ? sequence!.plan.repeats[i]! : 0} onClick={() => setDrawing(i)} />
           ))}
           {sequence ? (
             <span className="ml-1 shrink-0 self-center text-2xs text-fg-subtle tabular">

@@ -9,11 +9,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Eye, RotateCcw, Shirt, Sparkles } from 'lucide-react'
 import { parseSidecar, sidecarText } from '@shared/motion'
-import { readModelGear, type ModelGearFit, type ModelGearMount, type Vec3 } from '@shared/gear/model'
+import { gearWithFit, mountForItem, readModelGear, type ModelGearFit, type ModelGearMount, type Vec3 } from '@shared/gear/model'
 import { rowTitle, splitItemRef, type InventoryKind } from '@shared/game-data/format'
 import type { PreparedBake } from '@/bake/engine'
 import { bakeController } from '@/bake/controller'
-import { mountFor } from '@/bake/gear-bake'
 import { describeDressed, dressedSequences } from '@/bake/gear-view'
 import { contactSheet, pictureDataUrl } from '@/bake/previews'
 import { Badge, Button, Dialog, DialogContent, Field, NumberField, Section, Select, Spinner, Tooltip, VectorField, toast } from '@/components/ui'
@@ -38,21 +37,11 @@ export interface GearSectionProps {
   layers: readonly GearLayerStatus[]
 }
 
-/** The sidecar with one item's fit in a slot (the guessed place is written too, so the fit has a bone). */
+/** The sidecar with one item's fit in a slot; an unreadable sidecar is never replaced (it may hold the model's animation libraries). */
 export function withFit(text: string | null, slot: string, item: string, mount: ModelGearMount, fit: ModelGearFit | null): string {
   const parsed = parseSidecar(text ?? '{}')
-  // A sidecar that can't be read is never replaced (it may hold the model's animation libraries).
   if (!parsed.ok) throw new Error(`The model's motion file can't be read (${parsed.error}); fix it first.`)
-  const sidecar = parsed.sidecar
-  const gear = { ...(sidecar.gear ?? {}) } as Record<string, Record<string, unknown>>
-  const own: Record<string, unknown> = gear[slot] && typeof gear[slot] === 'object' ? { ...gear[slot] } : { bone: mount.bone.length === 1 ? mount.bone[0] : mount.bone, ...(mount.at ? { at: mount.at } : {}), ...(mount.rot ? { rot: mount.rot } : {}), ...(mount.scale ? { scale: mount.scale } : {}) }
-  const fits = { ...((own.fits as Record<string, unknown> | undefined) ?? {}) }
-  if (fit && (fit.at || fit.rot || fit.scale !== undefined)) fits[item] = fit
-  else delete fits[item]
-  if (Object.keys(fits).length) own.fits = fits
-  else delete own.fits
-  gear[slot] = own
-  return sidecarText({ ...sidecar, gear })
+  return sidecarText({ ...parsed.sidecar, gear: gearWithFit(parsed.sidecar.gear, slot, item, mount, fit) })
 }
 
 const cm = (v: Vec3 | undefined): Vec3 => (v ? [Math.round(v[0] * 1000) / 10, Math.round(v[1] * 1000) / 10, Math.round(v[2] * 1000) / 10] : [0, 0, 0])
@@ -164,7 +153,7 @@ function Fit({ prepared, recipePath, modelPath, slot, hint, item, name, sidecar,
   // The place as saved now (the sidecar text is the truth; the loaded model may lag a moment behind).
   const parsed = sidecar ? parseSidecar(sidecar) : null
   const own = parsed?.ok ? readModelGear(parsed.sidecar.gear)[slot] : undefined
-  const placed = own ? { mount: own, guessed: false } : mountFor(prepared.base, slot, hint, item)
+  const placed = own ? { mount: own, guessed: false } : mountForItem((prepared.base.motion?.sidecar as { gear?: unknown } | null | undefined)?.gear, slot, hint, item)
   if (!placed) return <p className="text-sm text-fg-muted">This slot is set not to show on this character.</p>
   const fit: ModelGearFit = own?.fits?.[item] ?? {}
   const set = (next: ModelGearFit, label: string) => {

@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseGameEnvelope } from './protocol'
-import { clearPlaySave, MAX_PLAY_SETTINGS, readPlaySave, readPlaySettings, setSavedProgressProject, writePlaySave, writePlaySettings } from './saved-progress'
+import { clearPlaySave, MAX_PLAY_SETTINGS, readPlaySave, readPlaySettings, setPlaySaveOwner, setSavedProgressProject, useSavedProgress, writePlaySave, writePlaySettings } from './saved-progress'
 
 const wrap = (message: unknown) => ({ channel: 'age-game', message })
 
@@ -28,6 +28,7 @@ afterEach(() => {
   if (had === undefined) delete g.localStorage
   else g.localStorage = had
   setSavedProgressProject(null)
+  setPlaySaveOwner('player')
 })
 
 describe('settings from Play', () => {
@@ -45,6 +46,24 @@ describe('settings from Play', () => {
     expect(readPlaySettings('C:\\Games\\One')).toBe('{"settings":1}')
     writePlaySettings('C:\\Games\\One', null)
     expect(readPlaySettings('C:\\Games\\One')).toBeNull()
+  })
+
+  it("Claude's play tests keep progress of their own: the person's next Play starts fresh, and theirs is untouched", () => {
+    g.localStorage = fakeStorage()
+    setSavedProgressProject('C:\Games\One')
+    writePlaySave('C:\Games\One', '{"mine":1}')
+    setPlaySaveOwner('claude')
+    expect(readPlaySave('C:\Games\One')).toBeNull()
+    writePlaySave('C:\Games\One', '{"test":1}')
+    expect(readPlaySave('C:\Games\One')).toBe('{"test":1}')
+    // The menu's "has saved progress" is about the person's own.
+    expect(useSavedProgress.getState().has).toBe(true)
+    setPlaySaveOwner('player')
+    expect(readPlaySave('C:\Games\One')).toBe('{"mine":1}')
+    // Clear saved progress forgets both.
+    clearPlaySave()
+    expect(readPlaySave('C:\Games\One')).toBeNull()
+    expect(readPlaySave('C:\Games\One', 'claude')).toBeNull()
   })
 
   it('the game’s "settings" message is accepted; too big is refused', () => {

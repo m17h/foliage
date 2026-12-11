@@ -307,7 +307,7 @@ export class WorldLook {
       const size = this.renderer.getDrawingBufferSize(_size2)
       const grid = pixelGrid(size.x, size.y, pixels.height)
       const ortho = (camera as Camera & { isOrthographicCamera?: boolean }).isOrthographicCamera === true
-      setPixelLight({ tones: pixels.shades, texture: pixels.texture ?? 0, pixelSize: artPixelSize(camera, size.y / grid.scale), ortho, round: pixels.round ?? 0 })
+      setPixelLight({ tones: pixels.shades, texture: pixels.texture ?? 0, pixelSize: artPixelSize(camera, size.y / grid.scale), ortho, round: pixels.round ?? 0, crisp: pixels.crisp ?? 0 })
       if (this.options.meshes) {
         const meshes = this.options.meshes()
         mipmapMeshesForPixels(meshes)

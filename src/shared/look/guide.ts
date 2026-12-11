@@ -73,7 +73,8 @@ like a short shading ramp, default 4; the colors and textures themselves stay as
 cooler and a lighter, warmer tone at the art-pixel size, so flat facets read as painted;
 small clusters, gentle on dark surfaces), \`round\` 0-1 (leaves, bushes and crowns, by a
 material name like Leaf, Foliage, Bush, Crown, Hedge, lit as one soft round shape instead of
-facet by facet; looks turned on now start at 0.7). Name foliage materials so.
+facet by facet; looks turned on now start at 0.7), \`crisp\` 0-1 (art pixels set apart from
+neighbours so soft light and textures read as clusters; new looks 0.35). Name foliage materials so.
 Bold shapes, flat or simply textured colors and a clear key light read best;
 details under one art pixel vanish, so make props chunky. Pair it with
 \`AngleCamera\` (topic \`characters\`) on an orthographic camera, which is

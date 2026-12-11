@@ -159,9 +159,16 @@ export const PixelLookSchema = z.object({
    * NEW_PIXEL_ROUND; saved looks keep theirs (0 when they have none).
    */
   round: unit(0),
+  /**
+   * Each art pixel pushed away from the average of its neighbours: soft light and averaged textures read as
+   * crisp clusters with edges. 0 as drawn. Looks turned on from now start at NEW_PIXEL_CRISP.
+   */
+  crisp: unit(0),
 })
 /** Rounded foliage of a pixel look turned on now (patch.ts). */
 export const NEW_PIXEL_ROUND = 0.7
+/** Crispness of a pixel look turned on now (patch.ts). */
+export const NEW_PIXEL_CRISP = 0.35
 export type PixelLook = z.infer<typeof PixelLookSchema>
 
 export const QUALITY_LEVELS = ['low', 'medium', 'high'] as const

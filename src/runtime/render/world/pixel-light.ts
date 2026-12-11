@@ -25,6 +25,8 @@ export const worldPixelLightUniforms = {
   worldPixelLight: { value: new Vector4(0, 0, 0.05, 1) },
   /** Rounded foliage (pixel-foliage.ts): how far leaves take the round normal of their crown, 0..1. */
   worldPixelRound: { value: 0 },
+  /** Crispness (environment.pixels `crisp`), 0..1: terrain layers meet with hard edges instead of a soft band. */
+  worldPixelCrisp: { value: 0 },
 }
 
 /**
@@ -91,6 +93,7 @@ const PARS = /* glsl */ `
 	#define WORLD_PIXEL_LIT
 	uniform vec4 worldPixelLight;
 	uniform float worldPixelRound;
+	uniform float worldPixelCrisp;
 	#ifdef WORLD_PIXEL_ROUND
 		varying vec3 vPixelRound;
 	#endif
@@ -172,7 +175,8 @@ export function installPixelLight(): void {
   ShaderChunk.common = ShaderChunk.common + COMMON
   ShaderChunk.project_vertex = ShaderChunk.project_vertex + PROJECT + ROUND_VERTEX
   ShaderChunk.color_fragment = ShaderChunk.color_fragment + PAINT
-  ShaderChunk.fog_pars_vertex = ShaderChunk.fog_pars_vertex + ROUND_VERTEX_PARS
+  // A vertex-only chunk every material keeps (the world fog replaces fog_pars_vertex with its own).
+  ShaderChunk.clipping_planes_pars_vertex = ShaderChunk.clipping_planes_pars_vertex + ROUND_VERTEX_PARS
   ShaderChunk.normal_fragment_maps = ShaderChunk.normal_fragment_maps + ROUND_NORMAL
 }
 
@@ -196,6 +200,8 @@ export interface PixelLightFrame {
   ortho: boolean
   /** Rounded foliage, 0..1 (0 off). */
   round?: number
+  /** Crispness, 0..1 (0 off). */
+  crisp?: number
 }
 
 /** The pixel look's light and painted texture while its scene draws; `null`: off (other scenes, bakes, thumbnails). */
@@ -205,9 +211,11 @@ export function setPixelLight(frame: PixelLightFrame | null): void {
     v.x = 0
     v.y = 0
     worldPixelLightUniforms.worldPixelRound.value = 0
+    worldPixelLightUniforms.worldPixelCrisp.value = 0
     return
   }
   worldPixelLightUniforms.worldPixelRound.value = Math.max(0, Math.min(1, frame.round ?? 0))
+  worldPixelLightUniforms.worldPixelCrisp.value = Math.max(0, Math.min(1, frame.crisp ?? 0))
   v.set(Math.max(0, Math.round(frame.tones)), Math.max(0, Math.min(1, frame.texture)), Math.max(1e-5, frame.pixelSize), frame.ortho ? 1 : 0)
 }
 

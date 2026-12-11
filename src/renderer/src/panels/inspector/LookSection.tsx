@@ -278,7 +278,7 @@ function IndoorRows({ environment }: { environment: Environment }) {
 
 /**
  * 3D drawn as pixel art (2.5D). The switch and how chunky the pixels are stay in view (a big
- * creative choice); outlines, inner edges, shading steps, painted texture and round foliage sit under More.
+ * creative choice); outlines, inner edges, shading steps, painted texture, crispness and round foliage sit under More.
  */
 function PixelRows({ environment, detail }: { environment: Environment; detail: boolean }) {
   const pixels = environment.pixels
@@ -290,6 +290,7 @@ function PixelRows({ environment, detail }: { environment: Environment; detail: 
         <LookSlider label="Inner edges" hint="Light lines along ridges and corners inside shapes (roof tops, box edges)" value={pixels.edges} undo="Change inner edges" patch={(v) => ({ pixels: { edges: v } })} />
         <LookSlider label="Shading steps" hint="Light falls in this many tones, like hand-drawn shading (0 smooth)" value={pixels.shades} min={0} max={12} step={1} precision={0} undo="Change shading steps" patch={(v) => ({ pixels: { shades: Math.round(v) } })} />
         <LookSlider label="Painted texture" hint="Plain-colored surfaces painted in small clusters of a darker and a lighter tone, at the size of the art pixels (0 flat)" value={pixels.texture ?? 0} undo="Change painted texture" patch={(v) => ({ pixels: { texture: v } })} />
+        <LookSlider label="Crisp" hint="Each art pixel set apart from its neighbours, so soft light and textures read as crisp clusters (0 as drawn)" value={pixels.crisp ?? 0} undo="Change crispness" patch={(v) => ({ pixels: { crisp: v } })} />
         <LookSlider label="Round foliage" hint="Leaves, bushes and crowns lit as one soft round shape, lit on top and shaded underneath, instead of facet by facet (0 as modeled)" value={pixels.round ?? 0} undo="Change round foliage" patch={(v) => ({ pixels: { round: v } })} />
       </Group>
     )

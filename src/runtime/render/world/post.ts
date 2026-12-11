@@ -267,6 +267,7 @@ const finalFragment = /* glsl */ `
   #ifdef PIXEL_LOOK
     uniform float uOutline;
     uniform float uEdges;
+    uniform float uCrisp;
     uniform vec2 uTexel;
     uniform float uNear;
     uniform float uFar;
@@ -322,6 +323,15 @@ const finalFragment = /* glsl */ `
 
   void main() {
     vec3 c = texture2D( tColor, vUv ).rgb;
+    #ifdef PIXEL_LOOK
+      // Crisp: each art pixel pushed away from the average of its four neighbours, so soft gradients and
+      // averaged textures read as clusters with edges (pixel art has no blur); 0 as drawn.
+      if ( uCrisp > 0.0 ) {
+        vec3 around = 0.25 * ( texture2D( tColor, vUv + vec2( uTexel.x, 0.0 ) ).rgb + texture2D( tColor, vUv - vec2( uTexel.x, 0.0 ) ).rgb
+          + texture2D( tColor, vUv + vec2( 0.0, uTexel.y ) ).rgb + texture2D( tColor, vUv - vec2( 0.0, uTexel.y ) ).rgb );
+        c = max( c + uCrisp * ( c - around ), vec3( 0.0 ) );
+      }
+    #endif
     if ( uUseAO > 0.5 ) c *= mix( 1.0, texture2D( tAO, vUv ).r, uAO );
     if ( uBloom > 0.0 ) c += texture2D( tBloom, vUv ).rgb * uBloom;
     c *= uExposure * uWhiteBalance;
@@ -522,6 +532,7 @@ export class PostStack {
     uRawBackground: { value: 0 },
     uOutline: { value: 0 },
     uEdges: { value: 0 },
+    uCrisp: { value: 0 },
     uTexel: { value: new Vector2() },
     uNear: { value: 0.1 },
     uFar: { value: 100 },
@@ -577,6 +588,7 @@ export class PostStack {
     setDefine(this.final, 'PIXEL_LOOK', !!pixels)
     u.uOutline!.value = pixels?.outline ?? 0
     u.uEdges!.value = pixels?.edges ?? 0
+    u.uCrisp!.value = pixels?.crisp ?? 0
     const grade = gradeParams(look)
     u.uExposure!.value = look.exposure
     u.uToneMapping!.value = TONE_MAPPING_INDEX[look.toneMapping]

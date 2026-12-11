@@ -1238,3 +1238,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   fixes (duplicates, solid, colliders after loading), and smaller fixes from the newtest session (40 motion
   clips per call, weather "clear", longer questions, `indoor` accepted by the editor, export_glb with a Rig).
   Side view lifted most, 2.5D gained a real path, top-down least (kit art remains its ceiling).
+- 2026-12-10: the composer's Blender chip looked like a button to turn Blender on (it was only a sign that Foliage had
+  found it). It now opens a small panel: what Claude uses Blender for, a switch to turn it off for Claude, "Ask me
+  before it runs", All connections. Researching a Blender that ships with Foliage (lighter, agent-oriented options
+  first; plain Blender if none is fully capable).

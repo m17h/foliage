@@ -37,6 +37,8 @@ const DEFAULT_TIMEOUTS: Partial<Record<EngineRpcMethod, number>> = {
   'game.input': 40_000,
   'game.listBehaviors': 30_000,
   'game.state': 20_000,
+  // A dressed start (a village with its river and props) can take longer on a busy machine; a timeout leaves its outcome unknown.
+  'tilemap.create': 60_000,
   'rig.fromImage': 60_000,
   'rig.view': 30_000,
   'rig.create': 30_000,

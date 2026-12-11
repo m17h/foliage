@@ -130,7 +130,8 @@ async function footprintOf(source: string): Promise<Footprint | null> {
  * screen in a top-down scene, optionally solid; one undo step.
  */
 async function place2d(params: PlaceParams, doc: SceneDoc): Promise<WorldRpcMethods['world.place']['result']> {
-  const asked = params.source === undefined ? [] : Array.isArray(params.source) ? params.source : [params.source]
+  // A name wrapped in its own quotes ('"2D kit/bridge-rail"') is the name.
+  const asked = (params.source === undefined ? [] : Array.isArray(params.source) ? params.source : [params.source]).map((s) => s.trim().replace(/^(["'])(.+)\1$/, '$2'))
   if (!asked.length) throw new Error('Give a source to place: 2D kit/<id>, a .sprite.json, an image, builtin: art, a .object.json or a Shape.')
   // Reusable objects (the 2D kit's "2D kit/<id>" in the scene's look and view, Starter kit pieces) are copied into the project first.
   const sources: string[] = []

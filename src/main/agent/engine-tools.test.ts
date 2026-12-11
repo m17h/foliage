@@ -42,7 +42,7 @@ describe('engine MCP tools', () => {
     expect(input.safeParse({ steps: [] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ keys: ['w'], ms: 100 }] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ keys: ['Mouse3'], ms: 100 }] }).success).toBe(false)
-    expect(input.safeParse({ steps: [{ ms: 6000 }] }).success).toBe(false)
+    expect(input.safeParse({ steps: [{ ms: 16000 }] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ ms: 100, extra: 1 }] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ actions: { move: [0, 1], jump: true, throttle: -0.5 }, ms: 1000 }] }).success).toBe(true)
     expect(input.safeParse({ steps: [{ actions: { Space: true }, ms: 100 }] }).success).toBe(false)

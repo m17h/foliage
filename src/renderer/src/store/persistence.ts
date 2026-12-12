@@ -30,8 +30,8 @@ let failedDoc: SceneDoc | null = null
 let inFlight: { generation: number; revision: number; text: string; promise: Promise<void> } | null = null
 /**
  * The last text this editor wrote to the open file, and the document it came from.
- * A watcher event whose file holds exactly this text is our own write coming back
- * (recognised by content, not by when it arrives), never an external change.
+ * Only suppress echoes until a newer external baseline is installed. An undo
+ * of that external change can legitimately restore our earlier bytes.
  */
 let written: { generation: number; path: string; text: string; doc: SceneDoc } | null = null
 /** A changed scene file read during a drag: reloaded when the drag ends (saving waits for it). */
@@ -74,7 +74,10 @@ async function saveNow(): Promise<void> {
         failedDoc = null
         written = { generation: session, path, text, doc }
         if (revision === diskRevision) sceneStore.getState().markSaved(doc, text)
-        else await reloadFromDisk(path)
+        else {
+          await reloadFromDisk(path)
+          if (current() && written?.doc === doc && sceneStore.getState().savedText !== text) written = null
+        }
       } else {
         failedDoc = doc
         sceneStore.getState().setFileError(result.error)
@@ -144,6 +147,7 @@ async function reloadFromDisk(path: string): Promise<void> {
     }
     pendingReload = null
     const unsaved = !!state.doc && state.doc !== state.savedDoc
+    written = null
     state.replaceFromDisk(result.doc, result.text)
     const step = sceneStore.getState().past.at(-1)
     if (unsaved && step) {

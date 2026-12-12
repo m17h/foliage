@@ -11,7 +11,7 @@ import { NONE_CHOICE, planAnimations, SITUATIONS_2D, type Situation2D } from '@s
 import { builtinSpriteSheet, isBuiltinSprite } from '@shared/character2d/placeholder'
 import { builtinCharacterCollider } from '@shared/character2d/collider'
 import { isRigPath } from '@shared/rig/format'
-import { ColliderComponentSchema, type Entity } from '@shared/scene'
+import { BodyComponentSchema, ColliderComponentSchema, type Entity } from '@shared/scene'
 import { composeForEditor } from '@/lib/rig-source'
 import { customizeBehavior } from '@/panels/animator/customize'
 import { fileVersion, readSheet } from '@/panels/sprites/sprite-assets'
@@ -118,7 +118,7 @@ export async function setUpCharacter2D(p: CharacterSetupParams, entity: Entity):
           const c = { ...next.components } as Record<string, unknown>
           const body = c.body as Record<string, unknown> | undefined
           if (!body || body.kind !== 'kinematic') {
-            c.body = { ...(body ?? {}), kind: 'kinematic' }
+            c.body = BodyComponentSchema.parse({ ...body, kind: 'kinematic' })
             changed.push('kinematic body')
           }
           if (!c.collider) {

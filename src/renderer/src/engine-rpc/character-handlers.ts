@@ -9,7 +9,7 @@
 import { z } from 'zod'
 import { animatorPathFor, isSituation, type AnimatorFile, type ClipCandidate } from '@shared/animator'
 import { CHARACTER_KINDS, KIND_BEHAVIOR, type CharacterRpcMethods, type CharacterSetupResult } from '@shared/animator/rpc'
-import { isModelPath, type Entity } from '@shared/scene'
+import { BodyComponentSchema, isModelPath, type Entity } from '@shared/scene'
 import { findEntity } from '@shared/scene-ops'
 import { newBehaviorSettings } from '@shared/gameplay/kit-defaults'
 import { bridge } from '@/lib/bridge'
@@ -173,7 +173,7 @@ function characterEntity(e: Entity, behavior: string, params: Record<string, unk
   }
   const body = c.body as Record<string, unknown> | undefined
   if (!body || body.kind !== 'kinematic') {
-    c.body = { ...(body ?? {}), kind: 'kinematic' }
+    c.body = BodyComponentSchema.parse({ ...body, kind: 'kinematic' })
     changed.push('kinematic body')
   }
   if (!c.collider) {

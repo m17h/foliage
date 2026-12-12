@@ -59,6 +59,10 @@ export async function compilePlayRuntime(engine: EnginePaths, engineFolders: Rec
     format: 'esm',
     platform: 'browser',
     target: 'es2022',
+    // Each fresh game receives the whole engine. Strip its formatting only,
+    // keeping names and source maps for stack traces and project debugging.
+    minifyWhitespace: true,
+    lineLimit: 2048,
     sourcemap: 'linked',
     sourcesContent: true,
     logLevel: 'silent',

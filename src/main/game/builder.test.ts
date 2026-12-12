@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BuildResult } from '@shared/play'
 import { BuildQueue, createEsbuildRunner, createPlayRunner, isCodeChange, type BuildRunner, type RawBuild } from './builder'
 import { PlayRuntimeCache } from './play-cache'
+import { SourceMapIndex } from './sourcemap'
 import type { EnginePaths } from './engine-paths'
 import { classifyImporter, gamePlugin, isEnginePackage, isInside, packageName } from './resolve'
 
@@ -111,6 +112,14 @@ describe('Play runtime reuse', () => {
       const out = dir({ 'package.json': '{"type":"module"}' })
       for (const [name, file] of next.runtime!) {
         expect(name).toMatch(/^play-(core|three|chunk)-[A-Z0-9]{8}\.js$/)
+        if (name.startsWith('play-core-')) {
+          const text = await file.js.text()
+          const before = text.slice(0, text.indexOf('Edit host loaded too early')).split('\n')
+          const index = new SourceMapIndex(JSON.parse(new TextDecoder().decode(file.map)))
+          const position = index.lookup(before.length, before.at(-1)!.length + 1)!
+          expect(index.sources[position.source]).toMatch(/boot\.ts$/)
+          expect(position.line).toBe(4)
+        }
         writeFileSync(join(out, name), new Uint8Array(await file.js.arrayBuffer()))
       }
       writeFileSync(join(out, 'game.js'), next.js!)

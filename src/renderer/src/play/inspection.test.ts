@@ -1,0 +1,189 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { GAME_CHANNEL, GAME_ORIGIN } from '@shared/play'
+import { createEmptyScene, serializeScene } from '@shared/scene'
+
+interface Frame {
+  contentWindow: { postMessage: () => void }
+  mode: 'play' | 'inspect'
+  url: string
+}
+const frames: Frame[] = []
+vi.mock('./frames', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./frames')>(),
+  createGameFrame: (url: string, mode: Frame['mode']) => {
+    const frame = { url, mode, contentWindow: { postMessage: vi.fn() }, remove: vi.fn() }
+    frames.push(frame)
+    return frame
+  },
+  setPlayFrame: vi.fn(),
+  focusPlayFrame: vi.fn(),
+  mountInspectFrame: vi.fn(),
+}))
+
+const mainScene = 'scenes/main.scene.json'
+const build = (id: number) => ({
+  result: { ok: true, id, errors: [], warnings: [], behaviorFiles: [], durationMs: 1 },
+  projectPath: '/game', hash: 'hash-' + id,
+})
+let latest: ReturnType<typeof build> | null
+let built: (info: ReturnType<typeof build>) => void
+let receive: (event: unknown) => void
+let play: typeof import('./controller')
+let controller: ReturnType<typeof play.startController>
+let store: typeof import('@/store/play').playStore
+let projects: typeof import('@/store/project').projectStore
+
+function send(frame: Frame, message: object) {
+  receive({ source: frame.contentWindow, origin: GAME_ORIGIN, data: { channel: GAME_CHANNEL, message } })
+}
+function ready(frame: Frame, name: string) {
+  send(frame, { type: 'ready', mode: frame.mode, behaviors: [{ name }] })
+}
+function change(id: number) {
+  latest = build(id)
+  built(latest)
+}
+async function nextFrame(index: number, mode: Frame['mode']) {
+  await vi.waitFor(() => expect(frames[index]?.mode).toBe(mode), { interval: 5 })
+  return frames[index]!
+}
+
+beforeAll(async () => {
+  vi.stubGlobal('window', {
+    bridge: {
+      invoke: async (channel: string) => channel === 'game:build' ? latest : null,
+      on: (channel: string, fn: typeof built) => {
+        if (channel === 'game:built') built = fn
+        return () => undefined
+      },
+      send: vi.fn(),
+    },
+    addEventListener: (name: string, fn: typeof receive) => { if (name === 'message') receive = fn },
+    removeEventListener: vi.fn(),
+  })
+  play = await import('./controller')
+  store = (await import('@/store/play')).playStore
+  projects = (await import('@/store/project')).projectStore
+  const scene = createEmptyScene('Test')
+  const { sceneStore } = await import('@/store/scene')
+  sceneStore.getState().load(scene, mainScene, serializeScene(scene))
+})
+beforeEach(async () => {
+  latest = null
+  frames.length = 0
+  projects.setState({ project: { path: '/game', name: 'Test', manifest: { format: 'foliage.project', version: 1, name: 'Test', mainScene } } })
+  controller = play.startController()
+  await Promise.resolve()
+})
+afterEach(async () => {
+  controller.stop()
+  projects.setState({ project: null })
+  await new Promise(resolve => setTimeout(resolve, 0))
+})
+afterAll(() => vi.unstubAllGlobals())
+
+async function start() {
+  latest = build(1)
+  const started = controller.actions.start()
+  const frame = await nextFrame(0, 'play')
+  ready(frame, 'Original')
+  send(frame, { type: 'started', scene: mainScene })
+  expect(await started).toMatchObject({ ok: true })
+  return frame
+}
+
+describe('behavior discovery during Play', () => {
+  it('uses one Play frame per build, waits for its registry and ignores a retired frame', async () => {
+    const original = await start()
+    expect(store.getState().behaviors[0]?.name).toBe('Original')
+    change(2)
+    const done = vi.fn()
+    const settled = play.behaviorsSettled(2000).then(done)
+    const second = await nextFrame(1, 'play')
+    ready(original, 'Stale')
+    expect(store.getState().behaviors[0]?.name).toBe('Original')
+    expect(done).not.toHaveBeenCalled()
+    ready(second, 'Edited')
+    send(second, { type: 'started', scene: mainScene })
+    await settled
+    expect(store.getState().behaviors[0]?.name).toBe('Edited')
+    expect(frames).toHaveLength(2)
+  })
+
+  it('retires a pending inspector when Play takes over the opening build', async () => {
+    change(1)
+    const inspector = await nextFrame(0, 'inspect')
+    const started = controller.actions.start()
+    const frame = await nextFrame(1, 'play')
+    ready(inspector, 'Retired')
+    expect(store.getState().behaviors).toEqual([])
+    ready(frame, 'FromPlay')
+    send(frame, { type: 'started', scene: mainScene })
+    expect(await started).toMatchObject({ ok: true })
+    expect(store.getState().behaviors[0]?.name).toBe('FromPlay')
+    expect(frames).toHaveLength(2)
+  })
+
+  it('falls back to inspection if Play stops before ready', async () => {
+    await start()
+    change(2)
+    const stopped = await nextFrame(1, 'play')
+    controller.actions.stop()
+    const inspector = await nextFrame(2, 'inspect')
+    expect(inspector.url).toContain('build=2')
+    ready(stopped, 'Stopped')
+    ready(inspector, 'Recovered')
+    expect(store.getState().behaviors[0]?.name).toBe('Recovered')
+    expect(store.getState().status).toBe('stopped')
+  })
+
+  it('inspects changes while paused without restarting or overwriting the paused session', async () => {
+    const paused = await start()
+    store.setState({ status: 'paused' })
+    change(2)
+    ready(await nextFrame(1, 'inspect'), 'Newer')
+    ready(paused, 'Stale')
+    expect(store.getState().behaviors[0]?.name).toBe('Newer')
+    expect(store.getState().status).toBe('paused')
+    expect(play.currentSession()?.buildId).toBe(1)
+  })
+
+  it('falls back after a fatal start error and ignores a superseded inspector', async () => {
+    latest = build(1)
+    const started = controller.actions.start()
+    send(await nextFrame(0, 'play'), { type: 'error', message: 'Boot failed', fatal: true })
+    expect(await started).toMatchObject({ ok: false })
+    const old = await nextFrame(1, 'inspect')
+    change(2)
+    const current = await nextFrame(2, 'inspect')
+    ready(old, 'Stale')
+    expect(store.getState().behaviors).toEqual([])
+    ready(current, 'Current')
+    expect(store.getState().behaviors[0]?.name).toBe('Current')
+  })
+
+  it('keeps callers waiting across a successful build until the new registry arrives', async () => {
+    await start()
+    store.setState({ buildStatus: 'building' })
+    const done = vi.fn()
+    const settled = play.behaviorsSettled(2000).then(done)
+    change(2)
+    const second = await nextFrame(1, 'play')
+    expect(done).not.toHaveBeenCalled()
+    ready(second, 'Updated')
+    send(second, { type: 'started', scene: mainScene })
+    await settled
+    expect(store.getState().behaviors[0]?.name).toBe('Updated')
+  })
+
+  it('does not inspect a closed project after an interrupted start', async () => {
+    latest = build(1)
+    const started = controller.actions.start()
+    const old = await nextFrame(0, 'play')
+    projects.setState({ project: null })
+    ready(old, 'Stale')
+    expect(await started).toMatchObject({ ok: false })
+    expect(frames).toHaveLength(1)
+    expect(store.getState().behaviors).toEqual([])
+  })
+})

@@ -74,10 +74,15 @@ interface PlaySession {
   live: LiveBuildInfo | null
 }
 
+interface BehaviorBuild {
+  id: number
+  hash: string | null
+  shape: string | null
+}
+
 interface InspectRun {
   frame: HTMLIFrameElement
-  buildId: number
-  hash: string | null
+  build: BehaviorBuild
   timer: ReturnType<typeof setTimeout>
   messages: RateLimiter
   logs: RateLimiter
@@ -100,7 +105,7 @@ let projectPath: string | null = null
 /** Bumped when the project changes; work started for an older project is dropped. */
 let generation = 0
 let lastAppliedBuild: number | null = null
-let latestOk: { id: number; hash: string | null } | null = null
+let latestOk: BehaviorBuild | null = null
 let inspect: InspectRun | null = null
 let inspectedHash: string | null | undefined
 /** The live numbers shape of the build whose behaviors are known (a build of the same shape has the same behaviors). */
@@ -223,6 +228,14 @@ function applyBuild(info: GameBuildInfo): void {
   const { result } = info
   if (lastAppliedBuild !== null && result.id <= lastAppliedBuild) return
   lastAppliedBuild = result.id
+  // Update the target before notifying subscribers. A waiter must not see
+  // 'ok' and resolve using the previous build's behavior definitions.
+  if (result.ok) {
+    latestOk = { id: result.id, hash: info.hash, shape: info.live?.shape ?? null }
+    if (inspect && inspect.build.hash !== info.hash) cancelInspect()
+    // Only live values changed (a value written back from the editor): the behaviors are the same.
+    if (info.live && inspectedShape === info.live.shape && inspectedHash !== undefined && !inspect && playStore.getState().behaviorsLoaded) inspectedHash = info.hash
+  }
   playStore.setState((state) => ({
     ...appendConsole(
       // The type check's entries stay until the check of this build replaces them (applyTypes); a failed build drops them.
@@ -234,12 +247,6 @@ function applyBuild(info: GameBuildInfo): void {
     buildStatus: result.ok ? 'ok' : 'failed',
   }))
   if (result.ok) {
-    latestOk = { id: result.id, hash: info.hash }
-    // Only live values changed (a value written back from the editor): the behaviors are the same.
-    if (info.live && inspectedShape === info.live.shape && inspectedHash !== undefined && !inspect && playStore.getState().behaviorsLoaded) inspectedHash = info.hash
-    if (inspectedHash === undefined || info.hash !== inspectedHash || !playStore.getState().behaviorsLoaded) {
-      if (!inspect || inspect.hash !== info.hash) runInspect(result.id, info.hash, info.live?.shape ?? null)
-    }
     const current = session
     if (current && info.hash !== current.hash && liveValuesOnly(current.live, info.live)) {
       // Only values the running game already has changed (written into the file from the editor): it keeps running.
@@ -252,6 +259,7 @@ function applyBuild(info: GameBuildInfo): void {
       if (playStore.getState().status === 'paused' || pauseEditStore.getState().pendingRestart) pauseEditStore.setState({ pendingRestart: true })
       else void restartAfterChange()
     }
+    inspectIfNeeded()
   } else {
     if (playStore.getState().behaviorsLoaded === false && latestOk === null) playStore.setState({ behaviorsLoaded: true })
     resolveInspectWaiters()
@@ -282,14 +290,18 @@ async function restartAfterChange(): Promise<void> {
 
 // --- behaviors (inspect mode) ----------------------------------------------
 
-function runInspect(buildId: number, hash: string | null, shape: string | null = null): void {
-  cancelInspect()
-  pendingInspectShape = shape
-  const frame = createGameFrame(gameUrl({ mode: 'inspect', build: buildId }), 'inspect')
+function needsInspection(): boolean {
+  return !!latestOk && (inspectedHash !== latestOk.hash || !playStore.getState().behaviorsLoaded)
+}
+
+// A starting Play reports the same registry as a hidden inspector. Fall
+// back to inspection if Play is stopped or fails before sending "ready".
+function inspectIfNeeded(): void {
+  if (!latestOk || starting || inspect || !needsInspection()) return
+  const frame = createGameFrame(gameUrl({ mode: 'inspect', build: latestOk.id }), 'inspect')
   const run: InspectRun = {
     frame,
-    buildId,
-    hash,
+    build: latestOk,
     messages: new RateLimiter(MESSAGE_RATE, MESSAGE_RATE * 2, now()),
     logs: new RateLimiter(LOG_RATE, LOG_BURST, now()),
     timer: setTimeout(() => finishInspect(run, null, 'the game code did not finish loading within 15 seconds (an endless loop at the top of a module?)', true), INSPECT_TIMEOUT_MS),
@@ -310,14 +322,17 @@ function cancelInspect(hung = false): void {
   if (hung) endHungFrame(run.frame)
 }
 
-/** The live numbers shape of the build being inspected. */
-let pendingInspectShape: string | null = null
+type Ready = Extract<ParsedGameMessage, { type: 'ready' }>
 
-function finishInspect(run: InspectRun, message: Extract<ParsedGameMessage, { type: 'ready' }> | null, failure?: string, hung = false): void {
+function finishInspect(run: InspectRun, message: Ready | null, failure?: string, hung = false): void {
   if (inspect !== run) return
   cancelInspect(hung)
-  inspectedHash = run.hash
-  inspectedShape = message ? pendingInspectShape : null
+  publishBehaviors(run.build, message, failure)
+}
+
+function publishBehaviors(build: BehaviorBuild, message: Ready | null, failure?: string): void {
+  inspectedHash = build.hash
+  inspectedShape = message ? build.shape : null
   if (message) {
     playStore.setState({ behaviors: message.behaviors, behaviorsLoaded: true })
     for (const problem of message.invalid) logEngine('warn', `Behavior ignored, its definition is invalid: ${problem}`)
@@ -338,7 +353,7 @@ function resolveInspectWaiters(): void {
 export function behaviorsSettled(timeoutMs: number): Promise<void> {
   const settled = () => {
     const state = playStore.getState()
-    return state.buildStatus !== 'building' && !inspect && (state.behaviorsLoaded || state.buildStatus === 'failed' || state.buildStatus === 'idle')
+    return state.buildStatus !== 'building' && !inspect && !needsInspection() && (state.behaviorsLoaded || state.buildStatus === 'failed' || state.buildStatus === 'idle')
   }
   if (settled()) return Promise.resolve()
   return new Promise((resolve) => {
@@ -367,7 +382,7 @@ function handleInspectMessage(run: InspectRun, data: unknown): void {
   if (!message) return
   if (message.type === 'ready') finishInspect(run, message)
   else if (message.type === 'error') {
-    logEntry({ time: Date.now(), level: 'error', source: 'game', text: message.message, stack: message.stack, origin: message.origin }, run.buildId)
+    logEntry({ time: Date.now(), level: 'error', source: 'game', text: message.message, stack: message.stack, origin: message.origin }, run.build.id)
     if (message.fatal) finishInspect(run, null, message.message)
   }
 }
@@ -414,6 +429,10 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
   switch (message.type) {
     case 'ready':
       sendControlsOnReady(current)
+      if (message.mode === 'play' && current.buildId === latestOk?.id && needsInspection()) {
+        cancelInspect()
+        publishBehaviors(latestOk, message)
+      }
       break
     case 'save':
       if (projectPath && (message.data === null || message.data.length <= MAX_PLAY_SAVE)) writePlaySave(projectPath, message.data)
@@ -717,9 +736,14 @@ async function doStart(): Promise<PlayStartResult> {
 function start(by: PlaySaveOwner = 'player'): Promise<PlayStartResult> {
   if (starting) return starting
   if (session) return Promise.resolve({ ok: true })
+  // Play can be clicked just after the opening build started inspection.
+  // Retire that frame now. A failed start will resume discovery below.
+  cancelInspect()
   setPlaySaveOwner(by)
   const run = doStart().finally(() => {
-    if (starting === run) starting = null
+    if (starting !== run) return
+    starting = null
+    inspectIfNeeded()
   })
   starting = run
   return run
@@ -727,7 +751,8 @@ function start(by: PlaySaveOwner = 'player'): Promise<PlayStartResult> {
 
 function stop(): void {
   token++
-  // A start in progress resolves on its own ("Play was stopped."); the next start begins afresh.
+  // A restart or project switch can replace the target within this turn.
+  if (starting) queueMicrotask(inspectIfNeeded)
   starting = null
   const current = session
   if (current) teardown(current)
@@ -1151,6 +1176,7 @@ export function startController(): { actions: PlayActions; stop: () => void } {
   return {
     actions,
     stop: () => {
+      latestOk = null
       stop()
       cancelInspect()
       for (const unsubscribe of unsubscribers) unsubscribe()

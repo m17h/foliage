@@ -273,6 +273,24 @@ after checkpoints, after saving the project as it is (that save is the
 confirmation (`laterEdits`). Refused while any turn runs; a send waits for a
 restore in progress. The editor shows the result through the file watcher.
 
+### Reviewing a completed reply
+
+For Claude and Codex, `agent:reviewReply` compares the same two checkpoints and
+uses the same ledger scope as Undo. The renderer flushes pending edits before
+each comparison. The checkpoint queue keeps both snapshots available during
+the read. Review creates no restore point and runs no provider turn.
+`reply-review.ts` reads the current files and flags uncertain authorship.
+`shared/reply-diff.ts` uses experiment parts to identify changes and compares
+the current values to the **end** of the reply. A hand edit that restored the
+original value still counts as a later edit.
+
+Preview limits are 100 files (scenes first), 2 MiB per version, 16 MiB total,
+500 parts and 1,200 fields. PNG previews allow up to 256 KiB each and 1 MiB in
+total. Unavailable content and omitted results are reported in the dialog.
+Related changes come from exact paths in the saved JSON, including document-relative
+sprite and pixel paths. They cannot establish that a file is safe to remove.
+Use the original restore plan and its stale check for whole-file Undo.
+
 ## The file check after commands
 
 `file-check-hook.ts` checks a project file Claude wrote with Write/Edit;

@@ -45,6 +45,23 @@ count follows the number of plants. Select **Market day** to change **Time to ri
 or **Wheat for pie**. Set the wheat count to zero for a single order. Open the plan
 board to find the objects and behaviors behind each step.
 
+### Review an AI reply
+
+Choose **Review changes** under a completed Claude or Codex reply that changed files.
+Select a scene to see which objects were added, removed or edited. **Before** and
+**After** show what happened during the reply. If you changed the same property
+afterward, **Current** shows its value now. **Refresh** checks again. A warning
+identifies files that may also include other edits made during the reply.
+
+With Play stopped and the scene open in the main project, choose **Show in World**
+to select an object or **Show former location** to see where a removed object was.
+Follow **Related changes** from a scene to a changed sprite sheet and its PNG.
+Small PNGs and short code excerpts appear right in the review.
+
+Review saves pending editor edits and leaves your changes in place. **Undo** is a
+separate action that restores whole files. Check its warning about later edits
+before confirming, especially if you kept working on the same scene.
+
 ### Repeat a gameplay test
 
 Open a fresh copy of **Ring Runner** and choose **Play → Play checks… → Run check**.

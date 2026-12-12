@@ -599,7 +599,7 @@ from the first prompt through shipping. A change made by hand must survive a new
 and export. Keep the current stack. Give each creative feature a hand control and an agent path, keep
 existing projects working, and measure quality alongside latency and usage.
 
-**Handoff · 2026-12-12.** P0a–c and P1d are in place. P0d, P1a–c and P2c are underway. Read
+**Handoff · 2026-12-12.** P0a–c and P1d are in place. P0d, P1a–c, P2a and P2c are underway. Read
 [the implementation brief](docs/design/2026-12-11-finish-and-share.md), [Windows measurements](#windows-baseline--2026-12-11)
 and [the benchmark guide](README.md#measuring-performance).
 
@@ -615,7 +615,7 @@ requested subscription test in a disposable game. Confirm editor actions, save,
 undo, restarting and both switch directions with a hand edit between replies.
 Check macOS separately. Keep native shell and file writes off. Test expired sessions,
 workspace restrictions, usage limits and experiment-specific model conversion.
-Continue P1a and P1c while live verification is pending. Start P2a with a read-only review.
+Continue P1a, P1c and P2a while live verification is pending.
 
 **Next for performance.** See [tracing and build memory](#tracing-and-build-memory)
 and [Honeybell Farm first Play measurements](#honeybell-farm-and-2d-kit-startup).
@@ -646,13 +646,17 @@ reopens the game within the editor. Testing an installed game's storage after re
 remains part of release verification. For P3a, reuse the editable keyboard steps and
 separate save. Capture seeds, event timing and build identity before adding rewind.
 
-**Next for visual review.** Start at `src/renderer/src/panels/agent/ReplyUndo.tsx`.
-Use a scripted reply and inspect an added object, a deleted object and a property
-changed again by hand. Show what the reply changed and flag subsequent edits before
-any writes. Follow `planReplyRestore` in `src/renderer/src/store/agent.ts` to `planLocked`
-in `src/main/agent/checkpoints.ts`. Compare the reply's before and after checkpoints
-with the current scene. Reuse `partsOfFile` in `src/shared/experiments/merge.ts` for
-per-object differences. Keep whole-reply undo until dependencies can be verified.
+**Next for visual review.** See [Review an AI reply](README.md#review-an-ai-reply)
+and [the checkpoint notes](src/main/agent/README.md#reviewing-a-completed-reply).
+Scenario 59 reviews a mixed Codex reply, including two later edits. Scenario 9
+reviews a Claude reply in 3D and undoes it. Both use scripted editor tools.
+Start the next step with a dry run of rejecting one independent scene property.
+Use the full saved values in `src/main/agent/checkpoints.ts`, never the clipped
+display strings from `src/shared/reply-diff.ts`. Preserve unrelated edits. If
+the same field changed again or ownership is uncertain, show a conflict. Test
+a second edit after preview and refuse stale choices before writing. Verify
+dependencies before offering removal. Direct JSON links alone cannot prove safety.
+Keep whole-file Undo separate and add grouped undo for a confirmed selection.
 
 **Next for web release.** File → Export game → Web only → Preview web game.
 Scenario 54 checks the exported game in a fresh Chromium partition at a nested path.
@@ -807,6 +811,12 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
 ### P2 · Give creators better decisions and an easier release
 
 - [ ] **P2a** Visual AI change review with per-change acceptance, conflicts, previews and undo.
+  - [x] 2026-12-12, 31fe974, a451dd4, 8708132 and 1c3be4f. Review completed
+    Claude and Codex replies in chat. Compare properties and code, preview small PNGs,
+    follow direct JSON references, see later edits and focus objects or former locations
+    in the open scene. Scenarios 9 and 59 passed.
+  - [ ] Preview and apply individual choices with dependency checks, conflict handling,
+    protection for later edits and grouped undo. Add before/after scene pictures.
 - [ ] **P2b** Persistent art direction across the game, extending the existing palette and looks.
 - [ ] **P2c** Standalone web export with local preview, validation and an upload-ready ZIP (section 5).
   - [x] 2026-12-11, ad8483a. Desktop, Web only and Both in the dialog and agent tool.
@@ -1906,3 +1916,15 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   Windows typecheck, lint and production build passed with six dynamic import warnings.
   The default suite passed 4,756 tests with 36 skipped. UI scenarios 3, 19, 50 and 53–58
   passed. No live subscription turns, external uploads or macOS checks.
+- 2026-12-12 — §4l P2a. 31fe974 attributed copied built-in behaviors to the
+  reply and guarded existing files. a451dd4 compared saved versions and later
+  edits within the reply ledger scope. 8708132 and 1c3be4f added review in chat,
+  World navigation and scripted coverage. Reviewed the 2D screenshots. Followed
+  a courier to its sheet and PNG, located a removed sign, and verified two later
+  stall renames without changing the saved scene or assets. Selected a new 3D
+  box from Claude's review and undid the reply back to the original scene bytes.
+  The review is read-only. Whole-file Undo can overwrite later edits. Related
+  changes cover direct JSON paths among previewed files only. Windows typecheck,
+  lint and production build passed with six dynamic import warnings. Default suite
+  passed 4,771 tests with 36 skipped. UI scenarios 9, 33–35, 48, 50 and 59 passed.
+  No live subscription turns or macOS checks.

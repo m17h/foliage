@@ -16,6 +16,7 @@ export async function loadControls(url: string, fetchFn: typeof fetch = fetch): 
   let text: string
   try {
     const response = await fetchFn(url)
+    if (!response.ok) await response.body?.cancel().catch(() => undefined)
     if (response.status === 404) return { doc: DEFAULT_CONTROLS }
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     text = await response.text()

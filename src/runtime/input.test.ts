@@ -568,7 +568,9 @@ describe('loading controls.json', () => {
   const respond = (status: number, body = '') => (async () => new Response(body, { status })) as unknown as typeof fetch
 
   it('uses the defaults without complaint when the file does not exist', async () => {
-    expect(await loadControls('x', respond(404))).toEqual({ doc: DEFAULT_CONTROLS })
+    const missing = new Response('Not found', { status: 404 })
+    expect(await loadControls('x', async () => missing)).toEqual({ doc: DEFAULT_CONTROLS })
+    expect(missing.bodyUsed).toBe(true)
   })
 
   it('uses a valid file', async () => {

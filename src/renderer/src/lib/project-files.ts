@@ -27,7 +27,11 @@ export function projectFileUrl(relativePath: string, version?: string | number):
 export async function readProjectText(relativePath: string): Promise<string | null> {
   try {
     const response = await fetch(projectFileUrl(relativePath), { cache: 'no-store' })
-    return response.ok ? await response.text() : null
+    if (response.ok) return await response.text()
+    // A missing optional file can still have a response body. Leaving it
+    // unread keeps Chromium's fetch and data pipe alive across project swaps.
+    await response.body?.cancel()
+    return null
   } catch {
     return null
   }

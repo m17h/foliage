@@ -8,7 +8,7 @@
  */
 import { create } from 'zustand'
 import { bridge } from '@/lib/bridge'
-import { projectFileUrl } from '@/lib/project-files'
+import { readProjectText } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
 import { activePalette, applyPaletteFile, mergePaletteInput, PALETTE_FILE, PaletteDocSchema, paletteSummary, setActivePalette, type PaletteDoc, type PaletteInputValue } from '@shared/kit2d/palette'
 
@@ -25,15 +25,6 @@ interface PaletteState {
 
 export const paletteStore = create<PaletteState>(() => ({ saved: null, problem: null, ready: false, dialogOpen: false }))
 
-async function readFile(path: string): Promise<string | null> {
-  try {
-    const r = await fetch(projectFileUrl(path, Date.now()), { cache: 'no-store' })
-    return r.ok ? await r.text() : null
-  } catch {
-    return null
-  }
-}
-
 /** Reads the file again and makes it the active palette (unless the dialog is previewing other colors). */
 export async function reloadPalette(): Promise<void> {
   if (!projectStore.getState().project) {
@@ -43,7 +34,7 @@ export async function reloadPalette(): Promise<void> {
   }
   const previewing = paletteStore.getState().dialogOpen
   const before = activePalette()
-  const problem = await applyPaletteFile(readFile)
+  const problem = await applyPaletteFile(readProjectText)
   const saved = problem ? paletteStore.getState().saved : activePalette()
   // While the dialog shows other colors, the file's colors wait until it closes.
   if (previewing) setActivePalette(before)

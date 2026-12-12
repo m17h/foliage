@@ -3,7 +3,13 @@ import type { Environment } from '@shared/scene'
 import type { SlidersDoc } from '@shared/sliders/format'
 import { defineBehavior } from '../behaviors'
 import { createTestGame, type TestGame } from '../testing'
-import { SlidersImpl } from './index'
+import { loadSliders, SlidersImpl } from './index'
+
+it('releases the missing file response and starts without sliders', async () => {
+  const missing = new Response('Not found', { status: 404 })
+  expect(await loadSliders('x', async () => missing)).toEqual({ doc: null })
+  expect(missing.bodyUsed).toBe(true)
+})
 
 let t: TestGame | null = null
 afterEach(() => {

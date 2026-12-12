@@ -125,6 +125,7 @@ export interface SliderHost {
 export async function loadSliders(url: string, fetchFn: typeof fetch = fetch): Promise<{ doc: SlidersDoc | null; error?: string }> {
   try {
     const response = await fetchFn(url)
+    if (!response.ok) await response.body?.cancel().catch(() => undefined)
     if (response.status === 404) return { doc: null }
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     const parsed = parseSliders(await response.text())

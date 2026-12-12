@@ -3,16 +3,17 @@ import { parsePlayCheck, type CheckResult, type CheckStep, type PlayCheck } from
 import type { GameSnapshot, SnapshotReading } from '@shared/play'
 import { playStore } from '@/store/play'
 import { playGame, sendGameInput, stopGame } from './agent'
-import { currentSession, playRunToken } from './controller'
+import { checkHasSave, closeCheckForReopen, currentSession, playRunToken, reopenCheck, setCheckSpeed } from './controller'
 import { useTraceStore } from './trace-store'
 
-type Assertion = Exclude<CheckStep, { kind: 'keys' | 'wait' }>
+type Assertion = Exclude<CheckStep, { kind: 'keys' | 'wait' | 'reopen' }>
 type Options = { signal?: AbortSignal; onStep?: (index: number) => void }
 
 function readingFor(step: Assertion): SnapshotReading | undefined {
   switch (step.kind) {
     case 'health': return { kind: 'health', id: step.id }
     case 'counter': return { kind: 'counter', name: step.name }
+    case 'item': return { kind: 'item', inventory: step.inventory, item: step.item, owner: step.owner }
     case 'score': return { kind: 'score' }
     default: return undefined
   }
@@ -20,6 +21,9 @@ function readingFor(step: Assertion): SnapshotReading | undefined {
 
 function mismatch(step: Assertion, snapshot: GameSnapshot, seen: ReadonlySet<string>): string | null {
   switch (step.kind) {
+    case 'saved':
+      if (checkHasSave() === step.present) return null
+      return step.present ? 'Expected saved progress. The game had no save.' : 'Expected no saved progress. The game had a save.'
     case 'event':
       if (seen.has(step.name)) return null
       if (useTraceStore.getState().lost) return `Could not verify “${step.name}”. Some events were dropped.`
@@ -35,10 +39,16 @@ function mismatch(step: Assertion, snapshot: GameSnapshot, seen: ReadonlySet<str
     }
     case 'health':
     case 'counter':
+    case 'item':
     case 'score': {
       if (snapshot.reading === step.value) return null
-      const what = step.kind === 'health' ? `health for “${step.id}”` : step.kind === 'counter' ? `inventory count for “${step.name}”` : 'score'
-      const actual = snapshot.reading === undefined ? 'The game did not provide that value.' : `Actual value was ${snapshot.reading}.`
+      const what = step.kind === 'health' ? `health for “${step.id}”`
+        : step.kind === 'counter' ? `inventory count for “${step.name}”`
+        : step.kind === 'item' ? `count of “${step.item}” in “${step.inventory}” for “${step.owner ?? 'player'}”`
+        : 'score'
+      const actual = snapshot.reading !== undefined ? `Actual value was ${snapshot.reading}.`
+        : step.kind === 'item' ? 'The inventory or item is missing from Data.'
+        : 'The game did not provide that value.'
       return `Expected ${what} to be ${step.value}. ${actual}`
     }
   }
@@ -51,12 +61,12 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep }: Options
   if (!parsed.ok) return failed(parsed.error)
   if (signal?.aborted) return failed('Check cancelled.')
   if (playStore.getState().status !== 'stopped') return failed('Stop Play before running a check.')
-  const { steps } = parsed.check
+  const { steps, speed = 1 } = parsed.check
 
   // Keep only requested event names, even if earlier entries roll out of the trace.
   const wanted = new Set(steps.flatMap((s) => s.kind === 'event' ? [s.name] : []))
   const seen = new Set<string>()
-  const priorRun = useTraceStore.getState().run
+  let priorRun = useTraceStore.getState().run
   const unsubscribe = useTraceStore.subscribe(({ entries, run }) => {
     if (run <= priorRun || seen.size === wanted.size) return
     for (const e of entries) {
@@ -68,14 +78,15 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep }: Options
   // Starting the current scene takes ownership synchronously, before saving and building.
   // Cancel a slow startup too. Never stop a later Play, even if it runs the same build.
   const opening = playGame({ waitMs: 250 }, 'check')
-  const token = playRunToken()
+  let token = playRunToken()
+  let reopening = false
   let cancel!: (error: Error) => void
   const cancelled = new Promise<never>((_, reject) => { cancel = reject })
   const onAbort = () => cancel(new Error('Check cancelled.'))
   signal?.addEventListener('abort', onAbort, { once: true })
   const interrupted = playStore.subscribe(({ status }) => {
     // A manual Stop can happen in the middle of a long key press or startup.
-    if (status === 'stopped' && playRunToken() !== token) cancel(new Error('Play was stopped or interrupted.'))
+    if (!reopening && status === 'stopped' && playRunToken() !== token) cancel(new Error('Play was stopped or interrupted.'))
   })
   const timer = setTimeout(() => cancel(new Error('The check took longer than 90 seconds.')), 90_000)
   const checkRun = () => {
@@ -88,13 +99,47 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep }: Options
     const start = await Promise.race([opening, cancelled])
     if (!start.ok) return failed(start.error ?? 'The game could not start.')
     checkRun()
-    for (const [index, action] of steps.entries()) {
+    if (speed !== 1) setCheckSpeed(speed)
+    const select = (index: number) => {
+      // A hold can outlive cancellation. Ignore its next row in a newer run.
+      checkRun()
       step = index
       onStep?.(index)
       checkRun()
-      if (action.kind === 'keys' || action.kind === 'wait') {
-        const command = action.kind === 'keys' ? { keys: action.keys, ms: action.ms } : { ms: action.ms }
-        const report = await Promise.race([sendGameInput({ steps: [command] }), cancelled])
+    }
+    for (let index = 0; index < steps.length; index++) {
+      const action = steps[index]!
+      select(index)
+      if (action.kind === 'reopen') {
+        await Promise.race([closeCheckForReopen(), cancelled])
+        checkRun()
+        // The old trace must not satisfy an assertion about the reopened game.
+        priorRun = useTraceStore.getState().run
+        seen.clear()
+        // Only ignore Stop during our own synchronous transition between frames.
+        reopening = true
+        const next = reopenCheck(token)
+        token = playRunToken()
+        reopening = false
+        const result = await Promise.race([next, cancelled])
+        if (!result.ok) return failed(result.error ?? 'The game could not reopen.')
+        checkRun()
+        if (speed !== 1) setCheckSpeed(speed)
+      } else if (action.kind === 'keys' || action.kind === 'wait') {
+        const first = index
+        const commands = [action.kind === 'keys' ? { keys: action.keys, ms: action.ms } : { ms: action.ms }]
+        let part = action
+        while (part.kind === 'keys' && part.join) {
+          const next = steps[index + 1]
+          if (next?.kind !== 'keys') break
+          commands.push({ keys: next.keys, ms: next.ms })
+          part = next
+          index++
+        }
+        const input = commands.length > 1 || speed !== 1
+          ? sendGameInput({ steps: commands }, (offset) => select(first + offset), speed)
+          : sendGameInput({ steps: commands })
+        const report = await Promise.race([input, cancelled])
         checkRun()
         if (!report.snapshot) return failed('The game did not respond after the step.')
       } else {

@@ -9,11 +9,12 @@ const main = 'scenes/main.scene.json'
 const snapshot: GameSnapshot = { scene: main, frame: 1, time: 0, paused: false, entities: [], truncated: false }
 const fake = vi.hoisted(() => ({
   token: 0, error: undefined as string | undefined,
-  start: vi.fn(), input: vi.fn(), stop: vi.fn(),
+  start: vi.fn(), input: vi.fn(), stop: vi.fn(), close: vi.fn(), reopen: vi.fn(), saved: vi.fn(), speed: vi.fn(),
 }))
 vi.mock('./agent', () => ({ playGame: fake.start, sendGameInput: fake.input, stopGame: fake.stop }))
 vi.mock('./controller', () => ({
   playRunToken: () => fake.token,
+  closeCheckForReopen: fake.close, reopenCheck: fake.reopen, checkHasSave: fake.saved, setCheckSpeed: fake.speed,
   currentSession: () => ({ firstError: fake.error }),
 }))
 const run = (steps: CheckStep[], options?: Parameters<typeof runPlayCheck>[1]) =>
@@ -31,6 +32,12 @@ const read = vi.fn(async (_watch?: string[], query?: SnapshotReading): Promise<G
 beforeEach(() => {
   vi.resetAllMocks()
   fake.error = undefined
+  fake.close.mockResolvedValue(undefined)
+  fake.saved.mockReturnValue(false)
+  fake.reopen.mockImplementation(() => {
+    fake.stop()
+    return fake.start()
+  })
   fake.start.mockImplementation(async () => {
     fake.token++
     beginTraceRun(main)
@@ -64,6 +71,16 @@ describe('running Play checks', () => {
     expect(read).toHaveBeenCalledWith(undefined, { kind: 'counter', name: 'rings' })
     expect(onStep.mock.calls.flat()).toEqual([0, 1, 2, 3, 4, 5, 6])
     expect(fake.stop).toHaveBeenCalledOnce()
+  })
+
+  it('asks for a specific owner and item and distinguishes missing game data from an empty inventory', async () => {
+    const check: CheckStep = { kind: 'item', inventory: 'bag', item: 'items/key', owner: 'Shop', value: 0 }
+    expect((await run([check])).ok).toBe(true)
+    expect(read).toHaveBeenCalledWith(undefined, { kind: 'item', inventory: 'bag', item: 'items/key', owner: 'Shop' })
+    read.mockResolvedValueOnce(snapshot)
+    expect(await run([check])).toMatchObject({ ok: false, message: expect.stringMatching(/items\/key.*bag.*Shop.*missing/) })
+    read.mockResolvedValueOnce({ ...snapshot, reading: 3 })
+    expect(await run([check])).toMatchObject({ ok: false, message: expect.stringMatching(/to be 0.*was 3/) })
   })
 
   it('fails on a broken object state, reports the step and passes after repair', async () => {
@@ -134,6 +151,65 @@ describe('running Play checks', () => {
     expect((await run([keys])).ok).toBe(false)
     expect(fake.stop).not.toHaveBeenCalled()
     expect(playStore.getState().status).toBe('playing')
+  })
+
+  it('waits for the final save, reopens a new run and forgets pre-quit events', async () => {
+    const reopen: CheckStep = { kind: 'reopen' }
+    fake.close.mockImplementationOnce(async () => {
+      emit()
+      fake.saved.mockReturnValue(true)
+    })
+    const result = await run([{ kind: 'saved', present: false }, reopen, { kind: 'saved', present: true }, event])
+    expect(result).toMatchObject({ ok: false, step: 3, message: expect.stringContaining('opened') })
+    expect(fake.reopen).toHaveBeenCalledOnce()
+    expect(fake.stop).toHaveBeenCalledTimes(2)
+    expect(await run([reopen, scene])).toMatchObject({ ok: true })
+    fake.close.mockRejectedValueOnce(new Error('No saved progress'))
+    expect(await run([reopen])).toMatchObject({ ok: false, step: 0, message: 'No saved progress' })
+    expect(fake.reopen).toHaveBeenCalledTimes(2)
+  })
+
+  it('reapplies speed after restart, matches input timing and leaves subsequent checks at normal speed', async () => {
+    const result = await runPlayCheck({ name: 'Faster', speed: 2, steps: [keys, { kind: 'reopen' }, wait] })
+    expect(result.ok).toBe(true)
+    expect(fake.speed.mock.calls).toEqual([[2], [2]])
+    expect(fake.input.mock.calls.map((args) => args[2])).toEqual([2, 2])
+    expect((await run([keys])).ok).toBe(true)
+    expect(fake.speed).toHaveBeenCalledTimes(2)
+    expect(fake.input.mock.calls[2]).toHaveLength(1)
+  })
+
+  it('keeps cancellation effective during closing and the new startup', async () => {
+    for (const operation of [fake.close, fake.reopen]) {
+      const controller = new AbortController()
+      operation.mockImplementationOnce(() => {
+        if (operation === fake.reopen) {
+          fake.stop()
+          fake.token++
+          playStore.setState({ status: 'starting' })
+        }
+        queueMicrotask(() => controller.abort())
+        return new Promise(() => {})
+      })
+      const result = await run([{ kind: 'reopen' }], { signal: controller.signal })
+      expect(result).toMatchObject({ ok: false, step: 0, message: expect.stringContaining('cancelled') })
+      expect(playStore.getState().status).toBe('stopped')
+    }
+    expect(fake.reopen).toHaveBeenCalledOnce()
+  })
+
+  it('plays a held chord as one sequence and reports each editable row', async () => {
+    const onStep = vi.fn()
+    fake.input.mockImplementationOnce(async (_params, select) => {
+      select(1)
+      return { snapshot }
+    })
+    const chord = { ...keys, keys: ['KeyD', 'Space'] }
+    const result = await run([{ ...keys, keys: ['KeyD'], join: true }, chord, keys], { onStep })
+    expect(result.ok).toBe(true)
+    expect(fake.input).toHaveBeenCalledTimes(2)
+    expect(fake.input.mock.calls[0]![0].steps).toEqual([{ keys: ['KeyD'], ms: 100 }, { keys: ['KeyD', 'Space'], ms: 100 }])
+    expect(onStep.mock.calls.flat()).toEqual([0, 1, 2])
   })
 
   it('times out and stops a stalled startup', async () => {

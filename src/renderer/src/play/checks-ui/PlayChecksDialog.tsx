@@ -1,6 +1,6 @@
 /** Saved, editable Play checks. Loaded only when the command opens. */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CircleAlert, CircleCheck, Play, Plus, Save, Sparkles, Square } from 'lucide-react'
+import { CircleAlert, CircleCheck, Keyboard, Play, Plus, Save, Sparkles, Square } from 'lucide-react'
 import { CHECK_LIMITS, type CheckResult, type PlayCheck } from '@shared/play-checks'
 import { Button, Collapse, ConfirmDialog, Dialog, DialogContent, Input, Select, Spinner } from '@/components/ui'
 import { cn } from '@/lib/cn'
@@ -11,6 +11,8 @@ import { guardProjectLeave, projectStore, useProjectStore } from '@/store/projec
 import { useSceneStore } from '@/store/scene'
 import { runPlayCheck } from '../checks'
 import { checkFile, loadCheck, saveCheck, type SavedCheck } from './files'
+import { Recorder } from './Recorder'
+import { recordKeys, type KeyRecorder } from './record-keys'
 import { Steps } from './Steps'
 
 const recent = new Map<string, string>()
@@ -24,7 +26,9 @@ export default function PlayChecksDialog({ projectPath }: { projectPath: string 
   const scene = useSceneStore((s) => s.path)
   const [original, setOriginal] = useState<SavedCheck | null>(null)
   const [check, setCheck] = useState(blank)
-  const [busy, setBusy] = useState<'loading' | 'saving' | 'running' | null>('loading')
+  const [busy, setBusy] = useState<'loading' | 'saving' | 'running' | 'recording' | null>('loading')
+  const [recorder, setRecorder] = useState<KeyRecorder | null>(null)
+  const [ready, setReady] = useState(false)
   const [problem, setProblem] = useState('')
   const [conflict, setConflict] = useState(false)
   const [step, setStep] = useState(-1)
@@ -81,6 +85,33 @@ export default function PlayChecksDialog({ projectPath }: { projectPath: string 
     else next()
   }
 
+  const record = async () => {
+    if (busy) return
+    const operation = new AbortController()
+    controller.current = operation
+    setReady(false)
+    setProblem('')
+    setResult(null)
+    setBusy('recording')
+    try {
+      // Only the untouched placeholder in a new check can be replaced.
+      const before = check.steps === blank.steps ? [] : check.steps
+      const capture = recordKeys(before, () => setReady(true))
+      operation.signal.addEventListener('abort', capture.cancel, { once: true })
+      setRecorder(capture)
+      const { steps, note } = await capture.outcome
+      if (operation.signal.aborted) return
+      if (steps.length) edit({ ...check, steps: [...before, ...steps] })
+      if (note) setProblem(note)
+    } catch (error) {
+      setProblem(describe(error))
+    } finally {
+      controller.current = null
+      setRecorder(null)
+      setBusy(null)
+    }
+  }
+
   const submit = async (run: boolean, copy = false) => {
     if (busy) return
     setBusy('saving')
@@ -135,6 +166,7 @@ export default function PlayChecksDialog({ projectPath }: { projectPath: string 
     : running ? step < 0 ? 'Starting…' : `Step ${step + 1} of ${check.steps.length}`
     : dirty ? 'Unsaved changes' : original ? 'Saved' : 'Run saves your check'
 
+  if (recorder) return <Recorder recorder={recorder} ready={ready} />
   return (
     <Dialog open onOpenChange={(open) => { if (!open) leave(close) }}>
       <DialogContent id="play-checks" title="Play checks" size="lg" hideClose={!!busy}
@@ -146,6 +178,9 @@ export default function PlayChecksDialog({ projectPath }: { projectPath: string 
           {running
             ? <Button icon={Square} onClick={() => controller.current?.abort()}>Cancel run</Button>
             : <>
+              <Button icon={Keyboard} disabled={!!busy || conflict}
+                title="Start a fresh game and add the recorded steps to the end of this check."
+                onClick={() => void record()}>Record keys</Button>
               <Button icon={Save} disabled={!!busy || conflict || (!dirty && !!original)} onClick={() => void submit(false)}>Save check</Button>
               <Button variant="primary" icon={Play} disabled={!!busy || conflict} onClick={() => void submit(true)}>Run check</Button>
             </>}
@@ -158,11 +193,19 @@ export default function PlayChecksDialog({ projectPath }: { projectPath: string 
               <Button variant="ghost" icon={Plus} onClick={() => leave(() => void open(null))}>New check</Button>
             </div>
           )}
-          <label className="flex flex-col gap-1.5 text-xs font-medium text-fg-muted">
-            Check name
-            <Input size="lg" aria-label="Check name" maxLength={CHECK_LIMITS.name} value={check.name}
-              placeholder="For example, Pick up a coin" onChange={(e) => edit({ ...check, name: e.target.value })} />
-          </label>
+          <div className="flex items-end gap-3 text-xs font-medium text-fg-muted">
+            <label className="flex min-w-0 flex-1 flex-col gap-1.5">
+              Check name
+              <Input size="lg" aria-label="Check name" maxLength={CHECK_LIMITS.name} value={check.name}
+                placeholder="For example, Pick up a coin" onChange={(e) => edit({ ...check, name: e.target.value })} />
+            </label>
+            <div className="flex w-28 flex-col gap-1.5">
+              Playback speed
+              <Select size="lg" aria-label="Playback speed" value={String(check.speed ?? 1)}
+                options={['1', '1.5', '2'].map((value) => ({ value, label: value + '×' }))}
+                onValueChange={(value) => edit({ ...check, speed: value === '2' ? 2 : value === '1.5' ? 1.5 : undefined })} />
+            </div>
+          </div>
           <Steps steps={check.steps} change={(steps) => edit({ ...check, steps })} active={step}
             failed={result && !result.ok ? result.step : -1} busy={!!busy} />
         </fieldset>

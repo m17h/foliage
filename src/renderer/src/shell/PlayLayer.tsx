@@ -22,6 +22,7 @@ import '@/play/edit/opener'
 import { usePlayStore } from '@/store/play'
 import { useSceneStore } from '@/store/scene'
 import { isEmptyWorld } from '@shared/scene-ops'
+import { useShellStore } from './shell-store'
 import { OverlayBoundary, PanelBoundary } from './PanelBoundary'
 
 /** Whether keyboard focus is inside the game (an iframe focus blurs the editor window). */
@@ -79,6 +80,7 @@ export function PlayLayer() {
   const pointerLocked = usePlayStore((s) => s.pointerLocked)
   const ref = useRef<HTMLDivElement>(null)
   const active = status !== 'stopped'
+  const checksOpen = useShellStore((s) => s.playChecksOpen)
   const focused = useFocusWithin(ref, active)
   const empty = useSceneStore((s) => isEmptyWorld(s.doc))
   if (!active) return null
@@ -115,7 +117,7 @@ export function PlayLayer() {
       />
 
       {/* At the top: games usually put their own prompts at the bottom. Never shown together with the Esc hint. */}
-      <Hint show={status === 'playing' && !focused && !pointerLocked} placement="top">
+      <Hint show={status === 'playing' && !focused && !pointerLocked && !checksOpen} placement="top">
         <MousePointerClick size={13} strokeWidth={ICON_STROKE} aria-hidden className="text-accent-hover" />
         Click the game to control it
       </Hint>

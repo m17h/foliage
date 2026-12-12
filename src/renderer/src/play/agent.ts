@@ -157,7 +157,9 @@ export function gameState(params: { consoleLimit?: number; sinceConsoleId?: numb
   return stateReport(params)
 }
 
-export async function sendGameInput(params: EngineRpcParams<'game.input'>): Promise<GameStateReport & { inputMs: number }> {
+/** A recorded chord can change while some keys remain down. Only check
+ * playback supplies this callback. Ordinary input steps remain separate taps. */
+export async function sendGameInput(params: EngineRpcParams<'game.input'>, joinedStep?: (offset: number) => void, speed = 1): Promise<GameStateReport & { inputMs: number }> {
   const session = currentSession()
   if (!session || !session.started) throw new Error('The game is not running. Start it with play_game first.')
   if (playStore.getState().status === 'paused') throw new Error('The game is paused. Continue it with play_game({pause: false}) first (it can go in the same call as input).')
@@ -168,15 +170,18 @@ export async function sendGameInput(params: EngineRpcParams<'game.input'>): Prom
   const token = playRunToken()
   const alive = () => playRunToken() === token && playStore.getState().status === 'playing'
   try {
-    for (const step of params.steps) {
+    for (const [i, step] of params.steps.entries()) {
       if (!alive()) throw new Error('The game stopped while input was being sent.')
+      if (i) joinedStep?.(i)
+      const previous = joinedStep ? params.steps[i - 1]?.keys : undefined
+      const next = joinedStep ? params.steps[i + 1]?.keys : undefined
       const keys = [...new Set(step.keys ?? [])]
       const actions = Object.entries(step.actions ?? {})
       const held = keys.length > 0 || actions.length > 0
-      const ms = held ? Math.max(MIN_KEY_MS, step.ms) : step.ms
+      const ms = (held ? Math.max(MIN_KEY_MS, step.ms) : step.ms) / speed
       const press: SyntheticInput[] = [
         ...actions.map(([id, value]): SyntheticInput => ({ kind: 'action', id, value })),
-        ...keys.map((code): SyntheticInput => ({ kind: 'key', code, down: true })),
+        ...keys.filter((code) => !previous?.includes(code)).map((code): SyntheticInput => ({ kind: 'key', code, down: true })),
       ]
       if (press.length) send(press)
       const look = step.look && (step.look.dx !== 0 || step.look.dy !== 0) ? step.look : null
@@ -197,7 +202,7 @@ export async function sendGameInput(params: EngineRpcParams<'game.input'>): Prom
       if (held && alive()) {
         send([
           ...actions.map(([id]): SyntheticInput => ({ kind: 'action', id, value: false })),
-          ...keys.map((code): SyntheticInput => ({ kind: 'key', code, down: false })),
+          ...keys.filter((code) => !next?.includes(code)).map((code): SyntheticInput => ({ kind: 'key', code, down: false })),
         ])
       }
     }

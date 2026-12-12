@@ -12,6 +12,8 @@ describe('Play check files', () => {
       { kind: 'health', id: 'hero', value: 2.5 },
       { kind: 'score', value: -4 },
       { kind: 'counter', name: 'gold', value: 0 },
+      { kind: 'item', inventory: 'backpack', item: 'items/old-key', value: 1 },
+      { kind: 'item', inventory: 'chest', item: 'items/potion', owner: 'Old shop', value: 0 },
     ]
     expect(parsePlayCheck({ name: '  Escape  ', steps })).toEqual({ ok: true, check: { name: 'Escape', steps } })
   })
@@ -24,10 +26,24 @@ describe('Play check files', () => {
     { kind: 'scene', path: '../main.scene.json' }, { kind: 'scene', path: '/main.scene.json' },
     { kind: 'event', name: '  ' }, { kind: 'health', id: 'a', value: -1 },
     { kind: 'counter', name: 'gem', value: Infinity }, { kind: 'score', value: '10' },
+    { kind: 'item', inventory: '', item: 'items/key', value: 0 },
+    { kind: 'item', inventory: 'bag', item: 'key', value: 0 },
+    { kind: 'item', inventory: 'bag', item: 'items/../key', value: 0 },
+    { kind: 'item', inventory: 'bag', item: 'items/key', owner: '  ', value: 0 },
+    { kind: 'item', inventory: 'bag', item: 'items/key', value: 0.5 },
+    { kind: 'item', inventory: 'bag', item: 'items/key', value: -1 },
     { kind: 'wait', ms: 1, run: 'code()' }, { kind: 'unknown' },
   ])('rejects an invalid $kind step at the correct row', (invalid) => {
     expect(parsePlayCheck({ name: 'A', steps: [{ kind: 'wait', ms: 1 }, invalid] }))
       .toMatchObject({ ok: false, error: expect.stringContaining('Step 2') })
+  })
+
+  it('bounds playback speeds and validates save and reopen steps', () => {
+    const check = { name: 'Continue', steps: [{ kind: 'saved', present: true }, { kind: 'reopen' }] }
+    for (const speed of [1, 1.5, 2]) expect(parsePlayCheck({ ...check, speed }).ok).toBe(true)
+    for (const speed of [0, 5, Infinity, '2']) expect(parsePlayCheck({ ...check, speed }).ok).toBe(false)
+    expect(parsePlayCheck({ ...check, steps: [{ kind: 'reopen', path: 'other' }] }).ok).toBe(false)
+    expect(parsePlayCheck({ ...check, steps: [{ kind: 'saved', present: 1 }] }).ok).toBe(false)
   })
 
   it('rejects unbounded, empty or unexpected content', () => {

@@ -1,6 +1,7 @@
 /** Editable Play checks. Bounded, data-only steps shared by the editor and its tools. */
 import { z } from 'zod'
 import { GAME_INPUT_LIMITS, KEY_CODE_PATTERN, WATCH_LIMITS } from './engine-rpc'
+import { ID_PATTERN, splitItemRef } from './game-data/format'
 
 export const CHECK_LIMITS = {
   name: 80,
@@ -19,8 +20,11 @@ const step = z.discriminatedUnion('kind', [
     keys: z.array(z.string().regex(KEY_CODE_PATTERN)).min(1).max(CHECK_LIMITS.maxKeys)
       .refine((keys) => new Set(keys).size === keys.length, 'Choose each key only once.'),
     ms: ms.min(CHECK_LIMITS.minKeyMs),
+    join: z.boolean().optional(),
   }),
   z.strictObject({ kind: z.literal('wait'), ms }),
+  z.strictObject({ kind: z.literal('reopen') }),
+  z.strictObject({ kind: z.literal('saved'), present: z.boolean() }),
   z.strictObject({ kind: z.literal('object'), id: label, enabled: z.boolean() }),
   z.strictObject({
     kind: z.literal('scene'),
@@ -31,10 +35,21 @@ const step = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('event'), name: label }),
   z.strictObject({ kind: z.literal('health'), id: label, value: z.number().finite().nonnegative() }),
   z.strictObject({ kind: z.literal('counter'), name: label, value: z.number().finite().nonnegative() }),
+  z.strictObject({
+    kind: z.literal('item'),
+    inventory: z.string().trim().regex(ID_PATTERN),
+    item: label.refine((ref) => {
+      const { table, id } = splitItemRef(ref)
+      return ID_PATTERN.test(table) && ID_PATTERN.test(id)
+    }),
+    owner: label.regex(/^[^\x00-\x1f]+$/).optional(),
+    value: z.number().int().nonnegative(),
+  }),
 ])
 
 const check = z.strictObject({
   name: z.string().trim().min(1).max(CHECK_LIMITS.name),
+  speed: z.union([z.literal(1), z.literal(1.5), z.literal(2)]).optional(),
   steps: z.array(step).min(1).max(CHECK_LIMITS.steps),
 })
 
@@ -48,12 +63,16 @@ export function parsePlayCheck(input: unknown): { ok: true; check: PlayCheck } |
   if (!result.success) {
     const issue = result.error.issues[0]!
     const [field, index, key] = issue.path
+    if (field === 'speed') return { ok: false, error: 'Choose a playback speed of 1×, 1.5× or 2×.' }
     if (field === 'name') return { ok: false, error: `Give the check a name up to ${CHECK_LIMITS.name} characters long.` }
     if (field === 'steps' && typeof index !== 'number') return { ok: false, error: `Use between 1 and ${CHECK_LIMITS.steps} steps.` }
     if (typeof index === 'number') {
       const detail = key === 'keys' ? `Choose 1 to ${CHECK_LIMITS.maxKeys} different key codes, such as KeyW or Enter.`
         : key === 'ms' ? `Use whole milliseconds up to ${CHECK_LIMITS.maxStepMs}. Hold keys for at least ${CHECK_LIMITS.minKeyMs} ms.`
         : key === 'id' ? 'Choose an object.'
+        : key === 'inventory' ? 'Choose an inventory from Data.'
+        : key === 'item' ? 'Choose a Data item, such as items/potion.'
+        : key === 'owner' ? 'Enter an inventory owner, such as player.'
         : key === 'name' ? 'Enter a name.'
         : key === 'path' ? 'Choose a scene in the project.'
         : key === 'value' ? 'Enter a valid number.'

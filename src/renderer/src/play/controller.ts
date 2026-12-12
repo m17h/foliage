@@ -61,6 +61,9 @@ const MAX_INPUT_EVENTS = 500
 interface PlaySession {
   token: number
   owner: PlaySaveOwner
+  /** The current check's private save never enters localStorage or the retired frame list. */
+  checkSave: string | null
+  closing?: boolean
   firstError?: string
   frame: HTMLIFrameElement
   buildId: number
@@ -476,7 +479,10 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
       }
       break
     case 'save':
-      if (projectPath && (message.data === null || message.data.length <= MAX_PLAY_SAVE)) writePlaySave(projectPath, message.data, current.owner)
+      if (current.owner === 'check') {
+        if (message.data !== null && message.data.length > MAX_PLAY_SAVE) current.firstError ??= 'The save is too large to reopen.'
+        else current.checkSave = message.data || null
+      } else if (projectPath && (message.data === null || message.data.length <= MAX_PLAY_SAVE)) writePlaySave(projectPath, message.data, current.owner)
       break
     case 'settings':
       if (current.owner === 'check') break
@@ -617,7 +623,7 @@ function onRetiredMessage(event: MessageEvent): boolean {
 
 /** Sets one of the player's settings for Play of the open project (a running game keeps it itself and sends it back). */
 export function setPlaySetting(key: string, value: unknown): void {
-  if (session) post(session, { type: 'set-setting', key, value })
+  if (session && session.owner !== 'check') post(session, { type: 'set-setting', key, value })
   else if (projectPath) setPlaySettingValue(projectPath, key, value)
   playSettingChanged()
 }
@@ -625,7 +631,7 @@ export function setPlaySetting(key: string, value: unknown): void {
 /** Forgets the open project's saved progress from Play (Play menu › Clear saved progress); a running game forgets it too. */
 export function clearSavedProgress(): void {
   clearPlaySave()
-  if (session) post(session, { type: 'set-save', data: null })
+  if (session && session.owner !== 'check') post(session, { type: 'set-save', data: null })
 }
 
 function onWindowMessage(event: MessageEvent): void {
@@ -650,7 +656,7 @@ function teardown(target: PlaySession): void {
   if (source && projectPath && !hung) {
     retired.push({ source, owner: target.owner, project: projectPath, until: now() + 3000, traceRun: target.traceRun })
     // Stopping is the game's "quit": it saves where the player is (when it saves) before it goes.
-    if (target.started) post(target, { type: 'closing' })
+    if (target.started && !target.closing) post(target, { type: 'closing' })
   }
   setPlayFrame(null, { lingerMs: hung || !target.started ? 0 : 400 })
   if (hung) endHungFrame(target.frame)
@@ -688,7 +694,7 @@ function markPlay(phase: string): void {
   performance.mark(name)
 }
 
-async function doStart(): Promise<PlayStartResult> {
+async function doStart(checkSave: string | null): Promise<PlayStartResult> {
   markPlay('request')
   const myToken = ++token
   const project = projectStore.getState().project
@@ -749,6 +755,7 @@ async function doStart(): Promise<PlayStartResult> {
   const current: PlaySession = {
     token: myToken,
     owner: playSaveOwner(),
+    checkSave,
     frame,
     buildId: result.id,
     hash: info.hash,
@@ -778,14 +785,14 @@ async function doStart(): Promise<PlayStartResult> {
 }
 
 /** `by`: who starts it (the person's Play, or Claude's play test: each has its own saved progress). */
-function start(by: PlaySaveOwner = 'player'): Promise<PlayStartResult> {
+function start(by: PlaySaveOwner = 'player', checkSave: string | null = null): Promise<PlayStartResult> {
   if (starting) return starting
   if (session) return Promise.resolve({ ok: true })
   // Play can be clicked just after the opening build started inspection.
   // Retire that frame now. A failed start will resume discovery below.
   cancelInspect()
   setPlaySaveOwner(by)
-  const run = doStart().finally(() => {
+  const run = doStart(checkSave).finally(() => {
     if (starting !== run) return
     starting = null
     inspectIfNeeded()
@@ -810,6 +817,38 @@ async function restart(by: PlaySaveOwner = 'player'): Promise<PlayStartResult> {
   stop()
   if (starting) await starting.catch(() => undefined)
   return start(by)
+}
+
+/** Close as the player would. A snapshot after closing acts as a receipt for
+ * the frozen game's preceding save, trace and error messages (same source). */
+export async function closeCheckForReopen(): Promise<void> {
+  const current = running()
+  if (current?.owner !== 'check' || current.closing) throw new Error('The check is no longer running.')
+  current.closing = true
+  post(current, { type: 'closing' })
+  if (!await snapshot() || current !== session) throw new Error('The game did not finish closing.')
+  if (!current.checkSave) throw new Error('Expected saved progress before reopening. The game had no save.')
+}
+
+/** Only pass the save to the immediate successor of this exact run. */
+export function reopenCheck(expectedToken: number): Promise<PlayStartResult> {
+  const current = running()
+  if (current?.owner !== 'check' || current.token !== expectedToken || !current.closing || !current.checkSave) {
+    throw new Error('The check was interrupted before reopening.')
+  }
+  if (current.scene !== sceneStore.getState().path || projectPath !== projectStore.getState().project?.path) {
+    throw new Error('The open project or scene changed before reopening.')
+  }
+  stop()
+  return start('check', current.checkSave)
+}
+
+export function setCheckSpeed(speed: 1 | 1.5 | 2): void {
+  if (session?.owner === 'check') post(session, { type: 'check-speed', speed })
+}
+
+export function checkHasSave(): boolean {
+  return session?.owner === 'check' && !!session.checkSave
 }
 
 function running(): PlaySession | null {
@@ -975,7 +1014,8 @@ function sendControlsOnReady(target: PlaySession): void {
   // The player's settings from earlier Play (before the save: the game starts once the save is here).
   post(target, { type: 'set-settings', data: projectPath && target.owner !== 'check' ? readPlaySettings(projectPath) : null })
   // The project's saved progress from earlier Play (the game waits for it before it starts).
-  post(target, { type: 'set-save', data: projectPath ? readPlaySave(projectPath, target.owner) : null })
+  const data = target.owner === 'check' ? target.checkSave : projectPath ? readPlaySave(projectPath, target.owner) : null
+  post(target, { type: 'set-save', data })
 }
 
 // --- live parameter edits ---------------------------------------------------

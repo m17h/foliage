@@ -6,6 +6,8 @@ import { TooltipProvider } from '@/components/ui'
 import { Steps } from './Steps'
 
 vi.mock('@/store/project', () => ({ useProjectStore: () => [] }))
+vi.mock('@/panels/sprites/AssetThumb', () => ({ AssetThumb: () => null }))
+vi.mock('@/terrain/store', () => ({ addWorldHistory: vi.fn() }))
 vi.mock('@/store/scene', () => ({
   useSceneStore: (select: (state: unknown) => unknown) => select({ path: 'main.scene.json', doc: null, selection: [] }),
 }))
@@ -34,6 +36,16 @@ describe('Play check fields', () => {
       expect(html).toContain('aria-label="' + label + '"')
     }
     expect(html).toContain('bg-danger-soft')
+  })
+
+  it('keeps missing inventory references visible and defaults the owner to player', () => {
+    const html = markup([{ kind: 'item', inventory: 'bag', item: 'items/old-key', value: 0 }])
+    for (const label of ['Inventory', 'Inventory owner', 'Data item', 'Expected item count']) {
+      expect(html).toContain('aria-label="' + label + '"')
+    }
+    expect(html).toContain('value="player"')
+    expect(html).toContain('Missing · items/old-key')
+    expect(html).toContain('Add an inventory in Data first.')
   })
 
   it('gives a next action after the last step is removed', () => {

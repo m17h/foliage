@@ -104,27 +104,30 @@ function along(points: readonly [number, number][], step: number): { x: number; 
 
 // --- rules per kind ----------------------------------------------------------------------------
 
-const BUILDINGS: { id: string; w: number; d: number }[] = [
-  { id: 'cottage', w: 5, d: 3 },
-  { id: 'cottage-thatch', w: 5, d: 3 },
-  { id: 'house-stone', w: 5, d: 3 },
-  { id: 'shop', w: 5, d: 3 },
-  { id: 'house-brick', w: 6, d: 3 },
-  { id: 'barn', w: 6, d: 4 },
-  { id: 'inn', w: 7, d: 4 },
-  { id: 'tower', w: 3, d: 3 },
-]
+// Keep the seeded order stable, but take dimensions from the actual models.
+const BUILDINGS = ['cottage', 'cottage-thatch', 'house-stone', 'shop', 'house-brick', 'barn', 'inn', 'tower'].map((id) => {
+  const def = kit2dItem(id)!
+  const [w, d] = def.footprint!
+  return { id, w, d, house: def.tags.includes('house') }
+})
 
 function building(c: Ctx, m: Mark): void {
   const r = rectOf(m)
   if (!r) return
   const fits = BUILDINGS.filter((b) => b.w <= r.w + 0.01 && b.d <= r.h + 0.01)
-  const choice = m.item && kit2dItem(m.item) ? { id: m.item, w: r.w, d: r.h } : fits.length ? pick(c, fits.slice(0, Math.max(1, fits.filter((b) => b.w >= r.w - 1).length || fits.length))) : null
+  // Generated villages mark homes as "house" and specific landmarks by id.
+  // For unmarked plots prefer buildings within a tile of the plot's width.
+  const named = m.item && kit2dItem(m.item)
+  const nearWidth = fits.filter((b) => b.w >= r.w - 1)
+  const pool = m.item === 'house' ? fits.filter((b) => b.house) : nearWidth.length ? nearWidth : fits
+  const choice = named
+    ? { id: named.id, w: named.footprint?.[0] ?? r.w, d: named.footprint?.[1] ?? r.h }
+    : pool.length ? pick(c, pool) : null
   if (!choice) return
   const x = r.x + r.w / 2
   // Houses are drawn with their door toward the bottom of the screen: the plot's front edge.
   const y = r.y
-  put(c, choice.id, x, y, Math.min(choice.w, choice.d) / 2)
+  if (!put(c, choice.id, x, y, Math.min(choice.w, choice.d) / 2)) return
   // Something by the door, and flowers along the front.
   if (chance(c, 0.8)) put(c, pick(c, ['barrel', 'crate', 'sacks', 'barrels']), x + choice.w / 2 - 0.6, y - 0.4, 0.4)
   if (chance(c, 0.5)) put(c, pick(c, ['flowers-red', 'flowers-yellow']), x - choice.w / 2 + 0.6, y - 0.3, 0.3)

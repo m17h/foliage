@@ -3063,3 +3063,28 @@ scenarios.push({
     await app.click({ text: 'Stop', selector })
   },
 })
+
+scenarios.push({
+  name: 'Village plots get homes through Populate, with one undo for the group',
+  async run(t) {
+    const { app } = t
+    await newProject(t, '2d')
+    const map = await app.eval(`window.__foliageTilemap.actions.createTilemap({
+      start: 'village', seed: 7, size: [80, 60], dress: false, select: false
+    }).then(r => r.id)`, 60_000)
+    const before = await app.eval(entityCount)
+    const result = await app.call('tool:tilemap_edit', {
+      map, ops: [{ op: 'populate', kind: ['building'], tag: 'house', seed: 7 }],
+    })
+    expect(!result.isError, result.text)
+    const names = await app.eval(S + '.scene.getState().doc.entities.slice(' + before + ').map(e => e.name)')
+    const houses = names.filter(n => /cottage|stone house|brick house/i.test(n)).map(n => n.replace(/ \d+$/, ''))
+    expect(houses.length >= 3 && new Set(houses).size > 1, 'Expected varied homes on the village plots: ' + names.join(', '))
+    expect(!names.some(n => /shop|inn|barn|tower/i.test(n)), 'A residential plot got a different building: ' + names.join(', '))
+    await app.eval('document.activeElement?.blur()')
+    await app.key('z', ['control'])
+    await app.waitFor(entityCount + ' === ' + before, 'one undo to remove the homes and their props')
+    await app.key('y', ['control'])
+    await app.waitFor(entityCount + ' === ' + (before + names.length), 'redo to restore the group')
+  },
+})

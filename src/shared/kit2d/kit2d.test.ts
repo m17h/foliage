@@ -336,6 +336,25 @@ describe('2D kit sets', () => {
     expect(a.some((p) => p.mark === 6)).toBe(false)
   })
 
+  it('picks buildings by their actual footprint and respects residential plots and named items', () => {
+    const choices = (w: number, h: number, item?: string) => {
+      const mark = { kind: 'building' as const, item, rect: { x: 0, y: 0, w, h } }
+      return new Set(Array.from({ length: 64 }, (_, seed) =>
+        dressMarks([mark], { look: 'rich', view: 'top', seed })[0]?.source))
+    }
+    expect(choices(7, 4)).toEqual(new Set(['2D kit/house-brick', '2D kit/barn', '2D kit/inn']))
+    expect(choices(7, 3)).toEqual(new Set(['2D kit/house-brick']))
+    expect(choices(8, 6, 'house')).toEqual(new Set(['2D kit/cottage', '2D kit/cottage-thatch', '2D kit/house-stone', '2D kit/house-brick']))
+    expect(choices(8, 6, 'shop')).toEqual(new Set(['2D kit/shop']))
+    expect(choices(2, 2)).toEqual(new Set([undefined]))
+  })
+
+  it('leaves no doorstep props when the building itself is blocked', () => {
+    const mark = { kind: 'building' as const, rect: { x: 0, y: 0, w: 7, h: 4 } }
+    expect(dressMarks([mark], { look: 'classic', view: 'top', density: 1, blocked: (x) => x === 3.5 })).toEqual([])
+    expect(dressMarks([mark, mark], { look: 'classic', view: 'top', density: 1 }).every((p) => p.mark === 0)).toBe(true)
+  })
+
   it('places few lamp posts, apart from each other: by the square, along the path, at doors', () => {
     const marks = [
       { kind: 'plaza' as const, rect: { x: -8, y: -5, w: 16, h: 10 } },

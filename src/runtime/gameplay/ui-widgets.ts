@@ -65,7 +65,20 @@ export function healthBarHtml(t: Theme, fraction: number, u: number, width?: str
 
 /** A counter's picture: a built-in icon, or a project image (through `url`). */
 export function iconArtHtml(t: Theme, icon: string, url: (path: string) => string): string {
-  return isBuiltinIcon(icon) ? iconSvg(icon, { smooth: !t.pixel }) : `<div style="width:100%;height:100%;background:url('${url(icon)}') center/contain no-repeat"></div>`
+  if (isBuiltinIcon(icon)) return iconSvg(icon, { smooth: !t.pixel })
+  const src = escapeHtml(url(icon).replaceAll("'", '%27'))
+  return `<div style="width:100%;height:100%;background:url('${src}') center/contain no-repeat"></div>`
+}
+
+/** Preserve the original lives icon for an empty, unknown or invalid setting. */
+export function livesArtHtml(t: Theme, picture: string, url: (path: string) => string): string {
+  if (isBuiltinIcon(picture)) return iconSvg(picture, { smooth: !t.pixel })
+  if (/\.(?:png|webp|jpe?g|gif)$/i.test(picture)) {
+    try {
+      return iconArtHtml(t, picture, url)
+    } catch { /* outside the project */ }
+  }
+  return iconSvg('life', { smooth: !t.pixel })
 }
 
 /** The box of a HUD pill (a counter; a UI document's panel with frame "pill"): its padding, its panel (none in the pixel look) and the pixel look's text shadow (CSS). */
@@ -76,18 +89,20 @@ export function pillBoxCss(t: Theme, look: HudLook, u: number): string {
 }
 
 /** One counter of the HUD: its icon, the count and (when known) how many in all. */
-export function counterPillHtml(t: Theme, look: HudLook, art: string, count: number, total: number | null, u: number): string {
+export function counterPillHtml(t: Theme, look: HudLook, art: string, count: number, total: number | null, u: number, name = ''): string {
+  const words = name.trim().replace(/_+/g, ' ')
+  const label = words ? `<span style="max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(words[0]!.toUpperCase() + words.slice(1))}</span>` : ''
   const size = t.pixel ? `${u * 9}px` : '1.35em'
-  return `<div style="display:flex;align-items:center;gap:0.4em;${pillBoxCss(t, look, u)}"><div style="width:${size};height:${size}">${art}</div><span>${count}${total !== null ? `<span style="opacity:0.75"> / ${total}</span>` : ''}</span></div>`
+  return `<div style="display:flex;align-items:center;gap:0.4em;${pillBoxCss(t, look, u)}"><div style="width:${size};height:${size}">${art}</div>${label}<span>${count}${total !== null ? `<span style="opacity:0.75"> / ${total}</span>` : ''}</span></div>`
 }
 
 /** A pill of the game rules' readout: its icon, what it counts in a quieter color ("Defeated"), and the value. */
-export function statusPillHtml(t: Theme, look: HudLook, icon: string, text: string, u: number, color = '', label = ''): string {
+export function statusPillHtml(t: Theme, look: HudLook, icon: string, text: string, u: number, color = '', label = '', art?: string): string {
   const size = t.pixel ? `${u * 9}px` : '1.35em'
   const pad = t.pixel ? `${u}px ${u * 3}px ${u}px ${u * 2}px` : '0.15em 0.65em 0.15em 0.4em'
   const panel = pillPanelCss(t, look)
   const shadow = t.pixel ? `text-shadow:${u * 0.5}px ${u * 0.5}px 0 #0b0814` : ''
-  return `<div style="display:flex;align-items:center;gap:0.4em;padding:${pad};${panel};${shadow}"><div style="width:${size};height:${size}">${iconSvg(icon, { smooth: !t.pixel })}</div>${label ? `<span style="${t.pixel ? `color:${t.text}` : `color:${t.sub};font-size:0.8em`}">${escapeHtml(label)}</span>` : ''}<span${color ? ` style="color:${color}"` : ''}>${escapeHtml(text)}</span></div>`
+  return `<div style="display:flex;align-items:center;gap:0.4em;padding:${pad};${panel};${shadow}"><div style="width:${size};height:${size}">${art ?? iconSvg(icon, { smooth: !t.pixel })}</div>${label ? `<span style="${t.pixel ? `color:${t.text}` : `color:${t.sub};font-size:0.8em`}">${escapeHtml(label)}</span>` : ''}<span${color ? ` style="color:${color}"` : ''}>${escapeHtml(text)}</span></div>`
 }
 
 /** The boss bar: its name over a bar filled `fraction`. */

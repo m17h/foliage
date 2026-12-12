@@ -83,7 +83,9 @@ decorations growing on surfaces. Never a visible tile grid: the inside of
 an area comes from one seamless field several tiles square (\`pixel_generate\`
 autotile with a texture recipe does it; your own script: a \`pattern\` in the
 tileset), plus edge, corner and scattered-detail pieces. Make backdrops wide
-and seamless (\`repeat\`).
+and seamless (\`repeat\`). Check the camera after the next two jumps as
+well as at spawn. The next landing and a reason to go there should be
+visible before takeoff. Keep room to see past tall trunks or cliffs.
 
 ### Top-down
 A consistent 3/4 view (fronts of walls, cliffs and buildings visible, tops lit),
@@ -122,6 +124,12 @@ becomes this game's):
 5. **Life and light**: swaying grass and trees (\`wind\`), water that moves
    (cycles or \`water\`), particles (petals, fireflies, dust), cloud shadows,
    lights at doors and windows at night.
+6. **Opening view**: frame the hero with a recognizable destination, a
+   clear approach and a reason to go there. Give a shop a sign and stock
+   that show its trade. Try the first interaction in Play. If the bag and
+   quest progress look alike, use \`Hud.showNames: true\`. For things the
+   player spends, consider \`Hud.totals: false\`. Set \`GameRules.livesIcon\`
+   to a small project portrait or a matching symbol.
 
 ### 2.5D (a 3D world drawn as pixel art)
 A 3D scene with \`environment.pixels\` (topic \`look\`): every model becomes pixel

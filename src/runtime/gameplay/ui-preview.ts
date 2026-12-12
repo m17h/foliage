@@ -153,6 +153,7 @@ export function previewHudSettings(inputs: PreviewInputs): Partial<HudSettings> 
     boss: bool(h, 'boss', true),
     perHeart: Math.max(0.1, num(h, 'perHeart', 1)),
     totals: bool(h, 'totals', true),
+    showNames: bool(h, 'showNames', false),
     promptAt: 'screen',
   }
 }
@@ -211,7 +212,7 @@ export class ScreenPreview {
     ui.setSample({ health: { amount: 3, max: 5 }, counters: names.map((name, i) => ({ name, count: i === 0 ? 3 : 1, total: i === 0 ? 10 : null })) })
     ui.setLook(screens ? previewLook(inputs) : previewLook(inputs, 'hud'))
     const showStatus = bool(inputs.rules, 'showStatus', true)
-    ui.setStatus(inputs.rules && showStatus ? { lives: 3, time: num(inputs.rules, 'timeLimit', 0) > 0 ? clock(num(inputs.rules, 'timeLimit', 0)) : null, goal: { icon: 'coin', label: 'Coins', text: '3 / 10' } } : null)
+    ui.setStatus(inputs.rules && showStatus ? { lives: 3, livesIcon: str(inputs.rules, 'livesIcon', '').trim(), time: num(inputs.rules, 'timeLimit', 0) > 0 ? clock(num(inputs.rules, 'timeLimit', 0)) : null, goal: { icon: 'coin', label: 'Coins', text: '3 / 10' } } : null)
     if (kind !== this.shown) {
       ui.closeDialog()
       ui.showHelp(null)

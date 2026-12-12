@@ -28,6 +28,7 @@ export default defineBehavior({
     look: { type: 'select', default: 'auto', options: [{ value: 'auto', label: 'Automatic' }, { value: 'pixel', label: 'Pixel' }, { value: 'clean', label: 'Clean' }, { value: 'storybook', label: 'Storybook' }], label: 'Look', description: 'Automatic: Pixel in 2D scenes, Clean in 3D.' },
     health: { type: 'select', default: 'hearts', options: [{ value: 'hearts', label: 'Hearts' }, { value: 'bar', label: 'A bar' }, { value: 'none', label: 'Nothing' }], label: 'Health', when: { layout: [''] } },
     counters: { type: 'string', default: 'coins, keys', label: 'Counters', description: 'Which counters show, by name, with commas ("coins, keys, gems"); "*" shows every counter the player has.', when: { layout: [''] } },
+    showNames: { type: 'boolean', default: false, label: 'Show names', description: 'Label each counter beside its picture. Useful when held items and completed tasks both appear.', when: { layout: [''] } },
     totals: { type: 'boolean', default: true, label: 'Show totals', description: 'Counters show how many there are in all ("3 / 10") when the scene’s pickups and chests tell (not for ones that come back).', when: { layout: [''] } },
     corner: { type: 'select', default: 'top-left', options: [{ value: 'top-left', label: 'Top left' }, { value: 'top-right', label: 'Top right' }, { value: 'bottom-left', label: 'Bottom left' }, { value: 'bottom-right', label: 'Bottom right' }], label: 'Where', group: 'More', when: { layout: [''] } },
     perHeart: { type: 'number', default: 1, min: 0.1, max: 1000, step: 0.5, label: 'Health per heart', description: 'How much health one heart stands for.', group: 'More', when: { health: ['hearts'], layout: [''] } },
@@ -51,7 +52,7 @@ export default defineBehavior({
     const configure = () => {
       const look: HudLook = params.look === 'auto' ? (game.sceneMode === '2d' ? 'pixel' : 'clean') : (params.look as HudLook)
       const counters = params.counters.split(',').map((s) => s.trim()).filter(Boolean)
-      const k = `${look}|${params.health}|${counters.join(',')}|${params.corner}|${params.boss}|${params.perHeart}|${params.target?.id ?? ''}|${params.totals}|${params.prompt}|${shown}|${params.layout}`
+      const k = `${look}|${params.health}|${counters.join(',')}|${params.corner}|${params.boss}|${params.perHeart}|${params.target?.id ?? ''}|${params.totals}|${params.showNames}|${params.prompt}|${shown}|${params.layout}`
       if (k === key) return
       key = k
       const ui = gameplayUI(game)
@@ -59,7 +60,7 @@ export default defineBehavior({
       showLayout(layout)
       if (!shown) return ui.hideHud()
       // A layout draws the hearts and counters; the kit keeps the look, prompts and the boss bar.
-      ui.configure({ look, health: layout ? 'none' : (params.health as 'hearts' | 'bar' | 'none'), counters: layout ? [] : counters, corner: params.corner as HudCorner, boss: params.boss, target: params.target, perHeart: params.perHeart, totals: params.totals, promptAt: params.prompt === 'screen' ? 'screen' : 'object' })
+      ui.configure({ look, health: layout ? 'none' : (params.health as 'hearts' | 'bar' | 'none'), counters: layout ? [] : counters, corner: params.corner as HudCorner, boss: params.boss, target: params.target, perHeart: params.perHeart, totals: params.totals, showNames: params.showNames, promptAt: params.prompt === 'screen' ? 'screen' : 'object' })
     }
     return {
       show() {

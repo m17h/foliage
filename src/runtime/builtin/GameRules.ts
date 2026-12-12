@@ -205,6 +205,7 @@ export default defineBehavior({
     transitionEdge: { type: 'select', default: 'soft', options: [{ value: 'soft', label: 'Soft' }, { value: 'hard', label: 'Hard' }], label: 'Edge', description: 'A soft edge (dithered in pixel art) or a hard one.', group: 'More: Scene change', when: { transition: ['iris', 'wipe', 'shutter'] } },
     transitionAt: { type: 'entity', auto: { behaviors: ['PlatformerCharacter', 'TopDownCharacter', 'ThirdPersonCharacter', 'FirstPersonCharacter'], tag: 'player' }, label: 'Iris closes on', description: 'The object the circle closes on (empty: the player). It opens on the new scene’s player.', group: 'More: Scene change', when: { transition: ['iris'] } },
     winEvent: { type: 'string', default: '', label: 'Wins on event', description: 'A game event that wins, for the game’s own code (game.events.emit("goal-reached")); empty: none.', group: 'More' },
+    livesIcon: { type: 'string', default: '', label: 'Lives picture', description: 'A small portrait from the project (e.g. art/hero.png), or a built-in icon such as heart, star or gem. Leave blank for the original character.', group: 'More' },
     showStatus: { type: 'boolean', default: true, label: 'Lives and time on screen', group: 'More' },
     fade: { type: 'boolean', default: true, label: 'Fade when a life is lost', description: 'The view dims and comes back with the lives left.', group: 'More' },
     winSound: { type: 'sound', default: 'builtin:level-complete', label: 'Win sound', group: 'More' },
@@ -346,7 +347,7 @@ export default defineBehavior({
       if (goal === 'collect' && !ui().hudShows(params.collect)) g = { icon: iconFor(params.collect), label: counterName(), text: `${Math.min(collected(), collectTarget)} / ${collectTarget}` }
       if (goal === 'defeat') g = { icon: 'sword', label: 'Defeated', text: `${seen.size - enemiesLeft()} / ${seen.size}` }
       const timeLabel = left === null ? '' : goal === 'survive' ? 'Survive' : 'Time'
-      ui().setStatus({ lives: counted() ? lives : null, time: left === null ? null : clock(left), timeLabel, hurry: left !== null && left <= 10, goal: g })
+      ui().setStatus({ lives: counted() ? lives : null, livesIcon: params.livesIcon.trim(), time: left === null ? null : clock(left), timeLabel, hurry: left !== null && left <= 10, goal: g })
     }
 
     /** How to play: the goal and the controls (built from the controls and the character), in the device's names. */
@@ -841,7 +842,7 @@ export default defineBehavior({
       pendingBack = false
       backAt = game.time.elapsed
       if (params.fade) ui().fade(0, 0.55, params.backdrop)
-      if (counted()) ui().banner(`× ${lives}`, 'life', 2)
+      if (counted()) ui().banner(`× ${lives}`, 'life', 2, params.livesIcon.trim())
     }
     game.events.on('player-respawned', () => game.after(0.3, comeBack))
     if (params.winEvent.trim()) game.events.on(params.winEvent.trim(), () => win())

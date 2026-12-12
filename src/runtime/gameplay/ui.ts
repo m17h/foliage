@@ -23,7 +23,7 @@ import type { Entity, Game } from '../api'
 import { iconSvg } from './icons'
 import { findPlayer, healthOf, iconFor, inventoryOf, lastUsable, linkUI, stillInScene } from './kit'
 import { DEFAULT_UI_STYLE, PART_HOMES, anchorOf, inkOn, UI_FONT_FACE, fontEmOf, hudHome, placeBox, placeCard, rgba, statusHome, styledTheme, type PartPlace, type Theme, type UiPart, type UiStyle } from './ui-style'
-import { bossBarHtml, cardChoiceCss, cardChoicePadding, cardFrameCss, cardTitleCss, controlsRowHtml, counterPillHtml, escapeHtml, healthBarHtml, heartsHtml, iconArtHtml, keyCapHtml, panelBoxStyle, rowBarHtml, statusPillHtml } from './ui-widgets'
+import { bossBarHtml, cardChoiceCss, cardChoicePadding, cardFrameCss, cardTitleCss, controlsRowHtml, counterPillHtml, escapeHtml, healthBarHtml, heartsHtml, iconArtHtml, keyCapHtml, livesArtHtml, panelBoxStyle, rowBarHtml, statusPillHtml } from './ui-widgets'
 import { ensurePixelFont } from './pixel-font'
 
 export const HUD_LOOKS = ['pixel', 'clean', 'storybook'] as const
@@ -45,6 +45,8 @@ export interface HudSettings {
   perHeart: number
   /** Counters show how many there are in all ("3 / 10") when the scene's pickups and chests tell. */
   totals: boolean
+  /** Name the counter beside its icon, e.g. "Letters" and "Delivered". */
+  showNames?: boolean
   /** Where the "interact" prompt is drawn: by the thing it uses, or at the bottom of the screen. */
   promptAt: 'object' | 'screen'
 }
@@ -142,6 +144,8 @@ export interface HelpSpec {
 export interface LoopStatus {
   /** Lives left (null: not counted). */
   lives: number | null
+  /** A built-in icon or project picture. Blank uses the original character. */
+  livesIcon?: string
   /** The clock, as shown ("0:45"), or null. */
   time: string | null
   /** What the clock is for, before it ("Survive"); empty: the clock alone. */
@@ -711,7 +715,7 @@ export class GameplayUI {
    * A short card in the middle of the view: an icon (built-in) and text, for `seconds`. Lives left after a
    * lost life (icon "life") pop the lives readout instead when it shows.
    */
-  banner(text: string, icon = '', seconds = 1.6): void {
+  banner(text: string, icon = '', seconds = 1.6, picture = ''): void {
     // Lives left while the readout already shows them: that readout pops (above the dim) instead of a card
     // in the middle of the play, where it covered the hero and read as a stray box once the view cleared.
     if (icon === 'life' && this.status?.lives != null) {
@@ -724,7 +728,7 @@ export class GameplayUI {
     }
     const t = this.th()
     const size = t.pixel ? `${this.unit * 11}px` : '1.9em'
-    const art = icon ? `<div style="width:${size};height:${size};flex:none">${iconSvg(icon, { smooth: !t.pixel })}</div>` : ''
+    const art = icon ? `<div style="width:${size};height:${size};flex:none">${picture ? livesArtHtml(t, picture, path => this.game.url(path)) : iconSvg(icon, { smooth: !t.pixel })}</div>` : ''
     this.bannerBox.innerHTML = `${art}<span style="font-size:1.6em">${escapeHtml(text)}</span>`
     this.bannerBox.style.display = 'flex'
     this.bannerBox.style.opacity = '1'
@@ -831,7 +835,7 @@ export class GameplayUI {
   private drawStatus(): void {
     const st = this.status
     const s = this.settings
-    const key = st ? `${st.lives}|${st.time}|${st.timeLabel}|${st.hurry}|${st.goal?.icon}|${st.goal?.label}|${st.goal?.text}|${s.look}|${this.uOf('status')}` : 'none'
+    const key = st ? `${st.lives}|${st.livesIcon ?? ''}|${st.time}|${st.timeLabel}|${st.hurry}|${st.goal?.icon}|${st.goal?.label}|${st.goal?.text}|${s.look}|${this.uOf('status')}` : 'none'
     if (key === this.lastStatus) return
     this.lastStatus = key
     if (!st || (st.lives === null && st.time === null && !st.goal)) {
@@ -843,7 +847,7 @@ export class GameplayUI {
     // A pill: its icon, what it counts in a quieter color ("Defeated"), and the value.
     const pill = (icon: string, text: string, color = '', label = '') => statusPillHtml(t, s.look, icon, text, u, color, label)
     let html = ''
-    if (st.lives !== null) html += pill('life', `× ${st.lives}`)
+    if (st.lives !== null) html += statusPillHtml(t, s.look, 'life', `× ${st.lives}`, u, '', '', st.livesIcon ? livesArtHtml(t, st.livesIcon, path => this.game.url(path)) : undefined)
     if (st.time !== null) html += pill('clock', st.time, st.hurry ? '#ff7a7a' : '', st.timeLabel ?? '')
     if (st.goal) html += pill(st.goal.icon, st.goal.text, '', st.goal.label ?? '')
     this.statusBox.innerHTML = html
@@ -1106,7 +1110,7 @@ export class GameplayUI {
       .map((n, i) => {
         const item = inv.items.find((i) => i.name.toLowerCase() === n.toLowerCase())
         const icon = (sample ? sample.counters[i]?.icon : item?.icon) ?? iconFor(n)
-        return counterPillHtml(t, s.look, iconArtHtml(t, icon, (path) => this.game.url(path)), count(n, i), totals[i] ?? null, u)
+        return counterPillHtml(t, s.look, iconArtHtml(t, icon, (path) => this.game.url(path)), count(n, i), totals[i] ?? null, u, s.showNames ? n : '')
       })
       .join('')
   }

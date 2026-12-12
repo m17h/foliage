@@ -60,6 +60,50 @@ export function drawEverything(ui: GameplayUI, look: HudLook, health: 'hearts' |
   inner.placePrompt()
 }
 
+it('labels held items and completed tasks separately, without unrequested totals or markup', () => {
+  const game = fakeGame()
+  const ui = fakeUI(game)
+  const inner = ui as unknown as Internals
+  ui.configure({ look: 'pixel', showNames: true, totals: false })
+  ui.setSample({ health: { amount: 3, max: 5 }, counters: [
+    { name: 'letters', count: 2, total: 5 },
+    { name: 'items_delivered', count: 1, total: null },
+    { name: '<b>', count: 0, total: null },
+  ] })
+  inner.drawCounters()
+  const html = JSON.stringify(dump(game.ui))
+  expect(html).toContain('Letters</span><span>2')
+  expect(html).toContain('Items delivered</span><span>1')
+  expect(html).toContain('&lt;b&gt;')
+  expect(html).not.toContain(' / 5')
+  ui.configure({ showNames: false, totals: true })
+  inner.drawCounters()
+  expect(JSON.stringify(dump(game.ui))).not.toContain('Letters</span>')
+  expect(JSON.stringify(dump(game.ui))).toContain(' / 5')
+  ui.dispose()
+})
+
+it('updates the lives picture independently of its count and keeps project paths inside the image', () => {
+  const game = fakeGame()
+  const ui = fakeUI(game)
+  const draw = (livesIcon: string) => {
+    ui.setStatus({ lives: 3, livesIcon, time: null, goal: null })
+    const inner = ui as unknown as Internals
+    inner.drawStatus()
+    return JSON.stringify(dump(game.ui))
+  }
+  const original = draw('')
+  expect(draw('art/courier.png')).toContain('game://art/courier.png')
+  expect(draw("art/player's.png")).toContain('player%27s.png')
+  expect(draw('star')).not.toEqual(original)
+  expect(draw('unknown')).toEqual(original)
+  expect(draw('')).toEqual(original)
+  ui.setStatus(null)
+  ui.banner('× 2', 'life', 2, 'art/courier.png')
+  expect(JSON.stringify(dump(game.ui))).toContain('game://art/courier.png')
+  ui.dispose()
+})
+
 describe('built-in screens and HUD without a ScreenStyle', () => {
   for (const look of ['pixel', 'clean', 'storybook'] as const) {
     for (const [w, h] of [

@@ -157,7 +157,10 @@ function start(): void {
   const check = process.env.FOLIAGE_GAME_CHECK || null
 
   app.setName(config.title)
-  app.setPath('userData', path.join(app.getPath('appData'), config.dataFolder))
+  // Export checks must not read or modify an installed player's progress.
+  const data = check ? path.resolve(check, 'profile') : path.join(app.getPath('appData'), config.dataFolder)
+  if (check) fs.mkdirSync(data, { recursive: true })
+  app.setPath('userData', data)
   if (!check && !app.requestSingleInstanceLock()) {
     app.quit()
     return

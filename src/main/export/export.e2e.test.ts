@@ -7,6 +7,7 @@
  * exported program in check mode (FOLIAGE_GAME_CHECK) and checks that the
  * game ran: its scene loaded, time passed, nothing tried to reach the network.
  * Leaves screenshot.png, console.log and check.json per demo in the output folder.
+ * On Windows, unzip the sendable archives into a clean location and start that copy.
  * Runs on the system it is on (Windows, macOS or Linux).
  */
 import { execFileSync, spawn } from 'node:child_process'
@@ -91,7 +92,26 @@ describe.skipIf(!out)('exported games run on their own', () => {
     if (!s.program) throw new Error('Missing desktop program')
     const checkDir = join(out!, which)
     rmSync(checkDir, { recursive: true, force: true })
-    const code = await runGame(s.program, checkDir, 16_000)
+    let program = s.program
+    if (platform === 'win32') {
+      if (!s.zipPath || !s.webZipPath) throw new Error('Missing desktop or web archive')
+      const clean = join(work, 'unpacked', which)
+      const web = join(work, 'site', which)
+      // Use the platform reader to catch mistakes in our own ZIP writer.
+      execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', [
+        "$ErrorActionPreference = 'Stop'",
+        'Add-Type -AssemblyName System.IO.Compression.FileSystem',
+        '[IO.Compression.ZipFile]::ExtractToDirectory($env:GAME_ARCHIVE, $env:GAME_DEST)',
+        '[IO.Compression.ZipFile]::ExtractToDirectory($env:WEB_ARCHIVE, $env:WEB_DEST)',
+      ].join('; ')], {
+        windowsHide: true, env: { ...process.env, GAME_ARCHIVE: s.zipPath, GAME_DEST: clean, WEB_ARCHIVE: s.webZipPath, WEB_DEST: web },
+      })
+      for (const file of ['index.html', 'game.js', 'project/scenes/main.scene.json']) {
+        expect(readFileSync(join(web, file)).equals(readFileSync(join(work, 'exports', which, 'web', file)))).toBe(true)
+      }
+      program = join(clean, title, title + '.exe')
+    }
+    const code = await runGame(program, checkDir, 16_000)
     expect(code).toBe(0)
     const check = JSON.parse(readFileSync(join(checkDir, 'check.json'), 'utf8'))
     const log = readFileSync(join(checkDir, 'console.log'), 'utf8')
@@ -122,7 +142,7 @@ describe.skipIf(!out)('exported games run on their own', () => {
     expect(existsSync(join(checkDir, 'screenshot.png'))).toBe(true)
     if (platform === 'win32') {
       // Explorer shows the game's name and icon, not Electron's.
-      const info = await readWindowsExeInfo(s.program)
+      const info = await readWindowsExeInfo(program)
       writeFileSync(join(checkDir, 'exe-info.json'), JSON.stringify({ strings: info.strings, iconSizes: info.iconSizes }, null, 2))
       if (info.largestIcon) writeFileSync(join(checkDir, 'exe-icon-256.png'), info.largestIcon)
       expect(info.strings).toMatchObject({ ProductName: title, FileDescription: title, OriginalFilename: `${title}.exe` })
@@ -132,7 +152,7 @@ describe.skipIf(!out)('exported games run on their own', () => {
       // And as Windows itself reads them: the file's version info and the icon Explorer shows.
       const quote = (path: string) => `'${path.replaceAll("'", "''")}'`
       const script = [
-        `$f = ${quote(s.program)}`,
+        `$f = ${quote(program)}`,
         'Add-Type -AssemblyName System.Drawing',
         `[System.Drawing.Icon]::ExtractAssociatedIcon($f).ToBitmap().Save(${quote(join(checkDir, 'explorer-icon.png'))})`,
         '(Get-Item $f).VersionInfo | Select-Object ProductName, FileDescription, CompanyName, LegalCopyright, OriginalFilename, ProductVersion | ConvertTo-Json',

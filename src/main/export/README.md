@@ -100,6 +100,10 @@ of a non-square picture), else a neutral built-in icon (icons.ts), becomes:
 an exported game write `screenshot.png`, `console.log` and `check.json`, then
 quit. `FOLIAGE_EXPORT_E2E=<folder> npx vitest run src/main/export/export.e2e.test.ts`
 exports all demos (and one whose code tries the network) and runs them that way.
+Check mode uses a separate profile under the output folder so it cannot change a
+player’s progress. On Windows the opt-in test extracts both ZIPs with the system
+reader, compares the web entry, script and scene to the original bytes and runs
+the program from the extracted desktop ZIP.
 
 ## Limits
 
